@@ -186,8 +186,7 @@ fn a_thing_of_the_game_is_followed_and_let_go() {
         let play = &mut h.studio.play.play;
         play.pair(app, agent_proto::Endpoint::Unix(game.path.clone()));
         fake::until(play, app, "the level", |p, _| p.map() == Some("example"));
-        // The game reads nothing: its answers would put lines over a button
-        // between the moment it is found and the moment it is pressed.
+        // The game reads nothing: it has none of the bodies the test has.
         let _still = game.boundary.lock().unwrap();
         content_rows::run(app, content_rows::Row::EnginePhysics);
         frames(h, app, 4);
@@ -213,6 +212,49 @@ fn a_thing_of_the_game_is_followed_and_let_go() {
         press(h, app, "pane-world-physics>###physics-stop");
         assert!(app.physics_lab.subject().is_none());
         assert!(h.scene.find("pane-world-physics>##physics-speed").is_err());
+    });
+}
+
+/// However many things the game has, and whatever it says of itself, every
+/// button of the pane is where it was.
+#[cfg(unix)]
+#[test]
+fn what_the_game_answers_moves_no_button_of_physics() {
+    use crate::app::physics_lab::Subject;
+    use crate::play::testing::fake;
+    const PARTS: [&str; 9] = ["run", "step", "around", "latest", "look", "stop", "clear", "events", "shapes"];
+    world_of([1440.0, 2200.0], "world-physics-still", |h, app| {
+        let game = fake::Game::start("world-physics-still", "example", agent_proto::sim::SessionKind::Local);
+        game.allow_world_query();
+        let play = &mut h.studio.play.play;
+        play.pair(app, agent_proto::Endpoint::Unix(game.path.clone()));
+        fake::until(play, app, "the level", |p, _| p.map() == Some("example"));
+        // The game reads nothing: it has none of the bodies the test has.
+        let _still = game.boundary.lock().unwrap();
+        content_rows::run(app, content_rows::Row::EnginePhysics);
+        frames(h, app, 4);
+        app.physics_lab.select(Some(Subject::object("crate.0")));
+        let mut at = Vec::new();
+        let mut look = |h: &mut Headless, app: &mut App| {
+            frames(h, app, 2);
+            at.push(PARTS.map(|part| h.scene.find(&format!("pane-world-physics>###physics-{part}")).unwrap().0));
+        };
+        // It is followed, and not read yet.
+        look(h, app);
+        for count in [0, 1, 30] {
+            let body = |n| agent_proto::havok::Body { entity: format!("{n:08x}"), state: "active".into(), object: Some(format!("crate.{n}")), ..Default::default() };
+            let lab = &mut app.physics_lab;
+            lab.bodies = (0..count).map(body).collect();
+            lab.record(count as u64, [1.0, 0.0, 0.0]);
+            lab.against(count);
+            lab.happened(count);
+            for note in [None, Some("the game did not answer; asking again".to_owned())] {
+                app.physics_lab.note = note;
+                app.physics_lab.gone = !app.physics_lab.gone;
+                look(h, app);
+            }
+        }
+        assert!(at.iter().all(|a| *a == at[0]), "{at:#?}");
     });
 }
 

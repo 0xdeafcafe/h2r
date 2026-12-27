@@ -140,6 +140,10 @@ fn a_game_that_never_answers_is_known_by_how_long_it_was_asked() {
     let id = live.gate(Which::Session).in_flight.unwrap();
     live.accept(Done { nonce: 1, id, job: Job::Session, answers: vec![failed("connect", None, "refused")] }, t0 + EVERY);
     assert_eq!(live.waited(Which::Session, t0 + EVERY * 7), Some(EVERY * 7), "a failure is no answer");
+    assert_eq!(live.silent(Which::Session, t0 + EVERY * 7), Some(EVERY * 7), "nor is it a word of the game's");
+    answer_with(&mut live, 1, Job::Session, vec![failed("session.status", Some(agent_proto::code::LOADING), "loading")]);
+    assert_eq!(live.waited(Which::Session, t0 + EVERY * 7), Some(EVERY * 7));
+    assert_eq!(live.silent(Which::Session, t0 + EVERY * 7), None, "it says it is loading");
     answer_with(&mut live, 1, Job::Session, vec![ok("session.status", json!({"at": {}}))]);
     assert_eq!(live.waited(Which::Session, t0 + EVERY * 9), None);
 }

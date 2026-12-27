@@ -620,6 +620,9 @@ pub struct Gate {
     asked: Option<Instant>,
     /// When the first read since the last answer went out.
     since: Option<Instant>,
+    /// When the first read went out since the game last said anything at
+    /// all, a refusal too.
+    silent: Option<Instant>,
 }
 
 impl Gate {
@@ -800,6 +803,12 @@ impl Live {
         self.gate(which).since.map(|t| now.saturating_duration_since(t))
     }
 
+    /// How long the game has been asked for the page and said nothing at
+    /// all, not even that it is loading.
+    pub fn silent(&self, which: Which, now: Instant) -> Option<Duration> {
+        self.gate(which).silent.map(|t| now.saturating_duration_since(t))
+    }
+
     pub fn state(&self, which: Which) -> State {
         let gate = self.gate(which);
         let shown = match which {
@@ -898,6 +907,7 @@ impl Live {
         let gate = &mut self.gates[which.index()];
         gate.asked = Some(now);
         gate.since.get_or_insert(now);
+        gate.silent.get_or_insert(now);
         gate.dirty = false;
         if sent {
             gate.in_flight = Some(id);
@@ -919,6 +929,10 @@ impl Live {
             return;
         }
         gate.in_flight = None;
+        // A code is the game's own word, if only that it is loading.
+        if done.answers.iter().any(|a| a.result.as_ref().map_or_else(|f| f.code.is_some(), |_| true)) {
+            gate.silent = None;
+        }
         let failures: Vec<&Failed> =
             done.answers.iter().filter_map(|a| a.result.as_ref().err()).filter(|f| !f.absent() && !f.gone()).collect();
         gate.loading = failures.iter().any(|f| f.loading());

@@ -29,8 +29,8 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{search, seeking};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::{bar, tabs};
+use crate::ui::kit::tokens::size;
+use crate::ui::kit::{bar, live, tabs};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 const SESSION: &str = "session";
@@ -42,6 +42,9 @@ const FIND: &str = "Find objects";
 const FIND_W: f32 = 220.0;
 /// How long a game may take to answer before the page says it does not.
 const PATIENCE: Duration = Duration::from_secs(3);
+/// After this long with not one word of a game it is no longer said to
+/// load.
+const HUNG: Duration = Duration::from_secs(60);
 
 const VIEWS: [(&str, &str); 2] = [
     ("Objects", "What is alive in the game, and what it holds of one of them (1)"),
@@ -94,6 +97,8 @@ enum Does {
     Set(&'static str),
     Reset,
     Leave,
+    /// Another game, in place of one that has stopped answering.
+    Choose,
 }
 
 /// Why there is nothing to show, and the one way on.
@@ -141,6 +146,11 @@ fn instead(app: &App, which: Which, now: Instant) -> Option<Instead> {
             ),
         });
     }
+    if live.state(which) != State::Ready
+        && let Some(words) = hung(app, which, now)
+    {
+        return Some(Instead::new(Icon::Warning, words, STOPPED, Some(Fix::PairGame)));
+    }
     match live.state(which) {
         State::Offline | State::Ready => None,
         State::Failed => {
@@ -176,7 +186,7 @@ fn instead(app: &App, which: Which, now: Instant) -> Option<Instead> {
 fn say(ui: &Ui, id: &str, it: &Instead, buttons: bool, room: [f32; 2]) -> Option<Fix> {
     let act = it.act.filter(|_| buttons).map(|fix| match fix {
         Fix::StartGame => ("Start the game", "Starts a game on the open level, with your edits in it"),
-        _ => ("Choose a game", "Lists the games running on this Mac, and pairs one on another"),
+        _ => CHOOSE,
     });
     let hint = if buttons { it.hint.as_str() } else { "" };
     feedback::empty(ui, id, it.icon, &it.words, hint, act, room).then_some(it.act).flatten()
@@ -189,6 +199,15 @@ fn old(at: Instant, now: Instant) -> Option<String> {
 }
 
 const LOADING: &str = "The game is loading";
+const STOPPED: &str = "It has most likely stopped. Restart in the bar starts it again, or choose another game";
+const CHOOSE: (&str, &str) = ("Choose a game", "Lists the games running on this Mac, and pairs one on another");
+
+/// That the game has said nothing at all for so long that it is not taken
+/// to be loading any more.
+fn hung(app: &App, which: Which, now: Instant) -> Option<String> {
+    let silent = app.pairing.engine_live.silent(which, now).filter(|t| *t >= HUNG)?;
+    Some(format!("The game has not answered for {} s", silent.as_secs()))
+}
 
 /// That the game is too busy with a level to answer, and how long ago it
 /// last said all that `which` shows.
@@ -225,6 +244,10 @@ fn lacking(absent: &[&'static str]) -> String {
 /// What the last read of `which` did not give, over what it did. A load is
 /// said once, and is nothing wrong.
 fn lacks(app: &App, which: Which, now: Instant) -> Vec<(Level, String)> {
+    // It is all there is to say of a game that has stopped.
+    if let Some(words) = hung(app, which, now) {
+        return vec![(Level::Warning, words)];
+    }
     let gate = app.pairing.engine_live.gate(which);
     let mut out: Vec<_> = loading(app, which, now).map(|words| (Level::Info, words)).into_iter().collect();
     out.extend(gate.refused.iter().map(|why| (Level::Warning, plain::told(why))));
@@ -234,20 +257,12 @@ fn lacks(app: &App, which: Which, now: Instant) -> Vec<(Level, String)> {
     out
 }
 
-/// Messages at the top of `room`. The room left under them.
-fn messages(ui: &Ui, said: &[(Level, String)], room: [f32; 2]) -> [f32; 2] {
-    let [x, y] = ui.cursor_screen_pos();
-    let mut high = 0.0;
-    for (level, words) in said {
-        ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON + high]);
-        feedback::message(ui, *level, words, (room[0] - 2.0 * space::EDGE).max(1.0));
-        high += size::ROW;
-    }
-    if high > 0.0 {
-        high += 2.0 * space::ICON;
-    }
-    ui.set_cursor_screen_pos([x, y + high]);
-    [room[0], (room[1] - high).max(1.0)]
+/// What is said over the page of `which`, in its own place, with another
+/// game to choose once this one has stopped. The room under it.
+fn over(app: &App, which: Which, ui: &Ui, said: &[(Level, String)], room: [f32; 2]) -> ([f32; 2], Option<Does>) {
+    let act = hung(app, which, Instant::now()).map(|_| CHOOSE);
+    let chosen = live::note_with(ui, "running-said", said, act);
+    (live::under(room), chosen.then_some(Does::Choose))
 }
 
 #[derive(Default)]
@@ -286,6 +301,7 @@ impl Running {
     fn run(&mut self, cx: &mut Cx<'_, '_>, does: Does) {
         let passes = rendering(cx.page);
         match does {
+            Does::Choose => cx.studio.run_fix(cx.ui, Fix::PairGame, cx.actions),
             Does::View(page) => {
                 if cx.page != Page::Link(page) {
                     cx.actions.push(Action::OpenPage(page.key().into()));
@@ -538,7 +554,12 @@ impl Screen for Running {
             });
         } else if let Some(at) = gate.answered {
             let now = Instant::now();
-            let words = if gate.loading { "Loading".into() } else { old(at, now).unwrap_or_else(|| "Live".into()) };
+            let which = if passes { Which::Rendering } else { Which::Objects };
+            let words = match (hung(app, which, now), gate.loading) {
+                (Some(_), _) => "No answer".into(),
+                (None, true) => "Loading".into(),
+                (None, false) => old(at, now).unwrap_or_else(|| "Live".into()),
+            };
             cells.push(Cell {
                 id: "age",
                 words,

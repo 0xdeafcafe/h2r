@@ -34,13 +34,14 @@ use crate::play::vr_bench::{Ab, BenchOp};
 use crate::play::vr_editor::{EditorOp, KeysOp, plain_words};
 use crate::ui::interact;
 use crate::ui::kit::button::Tool;
+use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Change, Combo, Number};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::words::paragraph;
-use crate::ui::kit::{bar, form, row, tabs, touch};
+use crate::ui::kit::{bar, form, live, row, tabs, touch};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 const WEAPON_W: f32 = 136.0;
@@ -554,11 +555,6 @@ fn frame_tools(cx: &mut Cx<'_, '_>) -> Option<Does> {
     if Tool::new("vr-measure", icon, name, does).key(Bound::Own("M")).on(running.is_some()).off(off).show(ui) {
         asked = Some(Does::Measure);
     }
-    if let Some(left) = running {
-        bar::next(ui);
-        bar::said(ui, &format!("Measuring, {} s left", left.as_secs()));
-        ui.same_line_with_spacing(0.0, space::WORD);
-    }
     bar::gap(ui);
     let late = cx.app.vr_desk.frames.told().judged.late.is_empty().then_some("No picture came late");
     for (id, icon, name, back, key) in [("vr-late-before", Icon::Back, "The late one before", true, ","), ("vr-late-after", Icon::Forward, "The late one after", false, ".")] {
@@ -566,6 +562,10 @@ fn frame_tools(cx: &mut Cx<'_, '_>) -> Option<Does> {
             asked = Some(Does::Late { back });
         }
         bar::next(ui);
+    }
+    // Last, so that it moves no tool as it comes and goes.
+    if let Some(left) = running {
+        bar::said(ui, &format!("Measuring, {} s left", left.as_secs()));
     }
     asked
 }
@@ -652,10 +652,8 @@ impl Screen for Vr {
         }
         self.keys(cx, true);
         let room = cx.room;
-        if let Some(why) = trouble(cx) {
-            words_row(ui, &why, t::GOLD, room[0]);
-            cx.room[1] = (room[1] - size::BAND).max(1.0);
-        }
+        let said: Vec<_> = trouble(cx).into_iter().map(|why| (Level::Warning, why)).collect();
+        cx.room = live::above(ui, "vr-trouble", &said, room);
         match cx.app.vr_desk.view {
             View::Picture => self.picture.draw(cx),
             View::Hold => self.hold.draw(cx),

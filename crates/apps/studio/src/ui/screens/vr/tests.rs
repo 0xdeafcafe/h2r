@@ -56,6 +56,23 @@ fn the_page_stands_with_its_panes_and_no_game() {
     });
 }
 
+/// What the game refuses is said in a place of its own, and what the
+/// headset says of itself fills lines that are there already.
+#[test]
+fn what_the_game_says_moves_nothing_under_it() {
+    page("vr-still", |h, app| {
+        key(h, app, Key::Key3);
+        let parts = [format!("{PAGE}##vr-gaps"), "pane-vr-headset>###vr-check".into(), "pane-vr-headset>###vr-scene".into(), "pane-vr-headset>###vr-builds".into()];
+        let find = |h: &Headless| parts.each_ref().map(|part| h.scene.find(part).unwrap().0);
+        let before = find(h);
+        app.vr_desk.trouble = Some("The game takes no stream now".into());
+        h.studio.play.play.vr.usb = "Looked on USB".into();
+        frames(h, app, 2);
+        assert!(h.scene.find(&format!("{PAGE}###vr-trouble")).is_ok());
+        assert_eq!(find(h), before);
+    });
+}
+
 #[test]
 fn the_views_have_keys_and_bring_their_panes() {
     page("vr-views", |h, app| {

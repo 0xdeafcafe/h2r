@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use dear_imgui_rs::{Key, MouseButton};
 
-use super::{Does, GO, TAG, lacks, messages, old};
+use super::{Does, GO, TAG, lacks, over, old};
 use crate::app::App;
 use crate::app::profiler::Jump;
 use crate::play::engine::live::{Live, ObjectRow, PAGE, Table, Which};
@@ -133,7 +133,7 @@ impl Objects {
             said.push((Level::Warning, format!("{words}: the list is as it was then")));
         }
         let mut rows = table.map(|t| t.value.rows.clone()).unwrap_or_default();
-        let [w, h] = messages(ui, &said, cx.room);
+        let ([w, h], mut asked) = over(cx.app, Which::Objects, ui, &said, cx.room);
         if rows.is_empty() {
             self.listed.clear();
             let filtered = live.query.filtered();
@@ -151,7 +151,7 @@ impl Objects {
             if feedback::empty(ui, "running-empty", Icon::Crate, words, hint, act, [w, h]) {
                 cx.app.pairing.engine_live.set_filter("");
             }
-            return None;
+            return asked;
         }
         order(&mut rows, self.sorted);
         self.listed = rows.iter().map(|r| r.id.clone()).collect();
@@ -159,7 +159,6 @@ impl Objects {
         if let Some(by) = self.head.draw(ui, "running-objects", &COLUMNS, self.sorted) {
             row::sort_by(&mut self.sorted, by);
         }
-        let mut asked = None;
         scroll(ui, "##running-objects", [w, (h - size::BAND).max(1.0)], || {
             self.head.measure(ui);
             let sight = Sight::of(ui);

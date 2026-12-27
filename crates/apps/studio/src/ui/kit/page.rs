@@ -39,6 +39,7 @@ mod bytes;
 pub(super) mod cells;
 mod choices;
 mod colours;
+mod live;
 mod start;
 mod steer;
 
@@ -133,6 +134,7 @@ struct Sample {
     cells: cells::Table,
     lines: lines::Pick,
     bytes: bytes::Bytes,
+    game: live::Game,
     command: CommandPane,
     said: String,
 }
@@ -169,6 +171,7 @@ impl Default for Sample {
             cells: cells::Table::default(),
             lines: lines::Pick::default(),
             bytes: bytes::Bytes::default(),
+            game: live::Game::default(),
             command: CommandPane { typed: "wart".into(), inside: "warthog.vehicle".into(), shown_only: true, ..CommandPane::default() },
             said: String::new(),
         }
@@ -774,6 +777,8 @@ fn rows(ui: &Ui, s: &mut Sample) {
         let (time, words, ink) = log[n];
         lines::line(ui, "kit-line", n, &mut s.lines, time, words, ink, false);
     });
+    heading(ui, "What the running game has");
+    s.game.draw(ui);
     ui.dummy([1.0, space::EDGE]);
     choices::draw(ui);
     ui.dummy([1.0, space::EDGE]);
