@@ -687,6 +687,7 @@ fn image_want(
         height: desc0.height,
         depth,
         planes: &refs,
+        palette: None,
     };
     let dirty: Vec<Dirty> = layers
         .iter()

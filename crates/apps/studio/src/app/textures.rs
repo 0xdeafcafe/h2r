@@ -1027,6 +1027,7 @@ impl App {
             height: u32::from(src.dimensions[1]),
             depth,
             planes: &refs,
+            palette: None,
         };
         let dirty: Vec<Dirty> = dirty
             .iter()
@@ -1079,6 +1080,7 @@ impl App {
                 height: h,
                 depth,
                 planes: &refs,
+                palette: None,
             },
             current,
         ))
@@ -2075,6 +2077,7 @@ fn plan_for(
             height,
             depth,
             planes: &refs,
+            palette: None,
         },
         dirty: &dirty,
         reshape,

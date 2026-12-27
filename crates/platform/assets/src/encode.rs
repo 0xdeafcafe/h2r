@@ -26,6 +26,11 @@
 //!   in the stored encoding, depth included for volumes). The same filter
 //!   serves a whole chain and a single dirty region, so a region written
 //!   alone equals the same region of a whole-chain write.
+//! * **`P8Bump`** texels are numbers into the game's own table of 256
+//!   directions ([`Planes::palette`]), which the caller has: the number is
+//!   stored as it is, and a mip's texel is the one nearest to the mean
+//!   direction of its box, as clear as most of it. Without the table only
+//!   an image with no mips is written.
 //!
 //! # Tiles
 //!
@@ -95,6 +100,9 @@ pub struct Planes<'a> {
     pub height: u32,
     pub depth: u32,
     pub planes: &'a [&'a [u8]],
+    /// What the numbers of a `P8Bump` image stand for, as `R,G,B,A`. Not
+    /// read for any other.
+    pub palette: Option<&'a [[u8; 4]; 256]>,
 }
 
 impl Planes<'_> {
@@ -146,7 +154,8 @@ pub struct Dirty {
 
 /// Whether [`encode_lod`] and [`encode_tiles`] write `format`: the colour
 /// formats of `FORMAT_TABLE` with known channels. The data formats (P8,
-/// bump, V8U8, G8B8) and the float formats are not pictures.
+/// bump, V8U8, G8B8) and the float formats are not pictures. `P8Bump` is
+/// written where it stands, from its own numbers, and nothing is made one.
 pub fn writable(format: tags::PixelFormat) -> bool {
     use tags::PixelFormat as P;
     matches!(
@@ -213,7 +222,7 @@ fn refuse(format: D3DFormat) -> Error {
 fn check_format(image: &Image) -> Result<()> {
     use TexelFormat::*;
     let format = d3d_of(image)?;
-    if !writable(image.format) {
+    if !writable(image.format) && image.format != tags::PixelFormat::P8Bump {
         return Err(refuse(format));
     }
     match format.texel() {
@@ -262,6 +271,60 @@ fn box_region(src: &Planes, face: u32, k: u32, z: u32, r: PixelRect) -> Vec<u8> 
         }
     }
     out
+}
+
+/// Level `k`'s texels over `r` of an image of numbers into `palette`, as
+/// [`box_region`] has a picture's: the number in every channel.
+fn number_region(src: &Planes, palette: &[[u8; 4]; 256], face: u32, k: u32, z: u32, r: PixelRect) -> Vec<u8> {
+    let (sw, sh, sd) = (src.width as usize, src.height as usize, src.depth as usize);
+    let k = k.min(31);
+    let plane = src.planes[face as usize * sd + ((z as usize) << k).min(sd - 1)];
+    let mut known: BTreeMap<[i32; 4], u8> = BTreeMap::new();
+    let mut out = Vec::with_capacity(r.w as usize * r.h as usize * 4);
+    for y in r.y..r.y + r.h {
+        let y0 = (y as usize) << k;
+        let y1 = (((y as usize) + 1) << k).min(sh).max(y0 + 1);
+        for x in r.x..r.x + r.w {
+            let x0 = (x as usize) << k;
+            let x1 = (((x as usize) + 1) << k).min(sw).max(x0 + 1);
+            let first = plane[(y0 * sw + x0) * 4];
+            let mut sum = [0i32; 4];
+            let mut same = true;
+            for yy in y0..y1 {
+                for p in plane[(yy * sw + x0) * 4..(yy * sw + x1) * 4].chunks_exact(4) {
+                    let e = palette[usize::from(p[0])];
+                    (0..3).for_each(|c| sum[c] += 2 * i32::from(e[c]) - 255);
+                    sum[3] += if e[3] < 128 { -1 } else { 1 };
+                    same &= p[0] == first;
+                }
+            }
+            let n = if same { first } else { *known.entry(sum).or_insert_with(|| nearest(palette, sum)) };
+            out.extend([n; 4]);
+        }
+    }
+    out
+}
+
+/// The entry of `palette` that looks most the way `sum` does, among those as
+/// clear as `sum[3]` says.
+fn nearest(palette: &[[u8; 4]; 256], sum: [i32; 4]) -> u8 {
+    let long = (0..3).map(|c| f64::from(sum[c]).powi(2)).sum::<f64>().sqrt().max(1.0);
+    let far = |n: u8| {
+        let e = palette[usize::from(n)];
+        let apart = (0..3).map(|c| (f64::from(sum[c]) / long * 255.0 - f64::from(2 * i32::from(e[c]) - 255)).powi(2)).sum::<f64>();
+        apart + if (e[3] < 128) == (sum[3] < 0) { 0.0 } else { 1e9 }
+    };
+    (0..=255u8).min_by(|a, b| far(*a).total_cmp(&far(*b))).unwrap_or(0)
+}
+
+/// `planes` as `image` is written from them: only one of numbers has a
+/// table to them, and one with smaller sizes needs it.
+fn read_as<'a>(image: &Image, planes: &Planes<'a>) -> Result<Planes<'a>> {
+    let numbers = image.format == tags::PixelFormat::P8Bump;
+    if numbers && planes.palette.is_none() && (image.mip_count > 0 || image.lods[1..].iter().any(Option::is_some)) {
+        return Err(invalid("the smaller sizes of a P8Bump image need the game's own table of directions"));
+    }
+    Ok(Planes { palette: planes.palette.filter(|_| numbers), ..*planes })
 }
 
 // ---- DXT ----------------------------------------------------------------
@@ -511,7 +574,10 @@ fn encode_region(
             };
             let mut unit = [0u8; 4];
             for z in zs {
-                let pixels = box_region(src, face, mip, z, region);
+                let pixels = match src.palette {
+                    Some(palette) => number_region(src, palette, face, mip, z, region),
+                    None => box_region(src, face, mip, z, region),
+                };
                 for ry in 0..region.h {
                     for rx in 0..region.w {
                         let o = (ry * region.w + rx) as usize * 4;
@@ -539,6 +605,7 @@ fn encode_region(
 pub fn encode_lod(image: &Image, lod: u32, planes: &Planes) -> Result<Vec<u8>> {
     let _scope = mem_watch::scope("assets.encode");
     check_format(image)?;
+    let planes = &read_as(image, planes)?;
     planes.check(&texture_desc(image, 0)?)?;
     let desc = texture_desc(image, lod)?;
     let layout = desc.layout()?;
@@ -583,6 +650,7 @@ fn d3d_of(image: &Image) -> Result<D3DFormat> {
 pub fn encode_tiles(image: &Image, planes: &Planes, dirty: &[Dirty]) -> Result<Vec<Span>> {
     let _scope = mem_watch::scope("assets.encode");
     check_format(image)?;
+    let planes = &read_as(image, planes)?;
     let desc0 = texture_desc(image, 0)?;
     planes.check(&desc0)?;
     let volume = desc0.kind == TextureKind::Volume;

@@ -467,6 +467,26 @@ impl Bitmap {
         })
     }
 
+    /// All of a layer's pixels anew, as one step: for one who made them out
+    /// of its own and knows what they are, so a layer that can't be painted
+    /// takes them too ([`crate::carry`]). No step when they are the same.
+    pub fn repaint(&mut self, id: LayerId, rgba: &[u8]) -> Result<Applied, Error> {
+        if self.active.is_some() {
+            return Err(Error::Busy);
+        }
+        let layer = self.layers.iter_mut().find(|l| l.id == id).ok_or(Error::NoLayer(id))?;
+        let before = layer.canvas.clone();
+        let dirty = layer.canvas.write_changed(before.bounds(), rgba)?;
+        if dirty.is_empty() {
+            layer.canvas = before;
+            return Ok(Applied { layer: id, ..Applied::default() });
+        }
+        let tiles = layer.canvas.tiles_in(dirty);
+        self.record(Step { layer: id, canvas: before });
+        self.note(id, dirty);
+        Ok(Applied { layer: id, dirty, tiles })
+    }
+
     /// Starts a stroke on a layer: for a drag, which calls
     /// [`Bitmap::stroke_to`] as the mouse moves and [`Bitmap::end_stroke`]
     /// when it lets go (one undo step).

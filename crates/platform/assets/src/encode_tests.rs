@@ -78,6 +78,7 @@ fn planes<'a>(img: &Image, data: &'a [&'a [u8]]) -> Planes<'a> {
         height: u32::from(img.dimensions[1]),
         depth,
         planes: data,
+        palette: None,
     }
 }
 
@@ -444,6 +445,7 @@ fn a_resized_image_reads_back_with_every_level() {
         height: h,
         depth: 1,
         planes: &[&px],
+        palette: None,
     };
     let mut files = ResourceFiles::new();
     for format in [
@@ -668,6 +670,7 @@ fn every_colour_format_reshapes_and_reads_back_at_every_level() {
             height: h,
             depth: 1,
             planes: &[&px],
+            palette: None,
         };
         let r = Reshape {
             width: w,
@@ -822,6 +825,7 @@ fn an_image_without_mips_stays_without_and_a_tiny_one_drops_the_lods_it_cannot_h
                 height: 2,
                 depth: 1,
                 planes: &[&px],
+                palette: None,
             },
             dirty: &[],
             reshape: Some(Reshape {
@@ -908,6 +912,7 @@ fn sizes_a_format_refuses_are_named_and_change_nothing() {
                 height: 16,
                 depth: 1,
                 planes: &[&px],
+                palette: None,
             },
             dirty: &[],
             reshape: Some(Reshape {
@@ -919,6 +924,31 @@ fn sizes_a_format_refuses_are_named_and_change_nothing() {
         &mut ResourceFiles::new(),
     );
     assert!(plan.is_err());
+}
+
+#[test]
+fn a_bump_image_keeps_its_numbers_and_its_mips_look_the_mean_way() {
+    // Straight up, and leaning four ways.
+    let mut palette = [[0u8, 0, 0, 0]; 256];
+    palette[10] = [128, 128, 255, 255];
+    palette[20] = [218, 128, 218, 255];
+    palette[30] = [38, 128, 218, 255];
+    palette[40] = [128, 128, 255, 0];
+    let img = image(PixelFormat::P8Bump, TagKind::D2, [8, 8, 1], 3, SWZ, 1);
+    let px: Vec<u8> = (0..64u32).flat_map(|n| [if n % 8 >= 4 { 40u8 } else if n % 2 == 0 { 20 } else { 30 }; 4]).collect();
+    let with = |palette| Planes { width: 8, height: 8, depth: 1, planes: &[], palette };
+    let refs: [&[u8]; 1] = [&px];
+    let bytes = encode_lod(&img, 0, &Planes { planes: &refs, ..with(Some(&palette)) }).unwrap();
+    let levels = decode(&img, 0, &bytes);
+    assert_eq!(levels[0].rgba, px);
+    assert_eq!(levels[1].rgba[0], 10, "left and right make up");
+    assert_eq!(levels[1].rgba[3 * 4], 40, "one that is clear stays clear");
+    // The part that was changed alone is what the whole write has.
+    let dirty = [Dirty { face: 0, slice: 0, rect: PixelRect::new(0, 0, 8, 8) }];
+    let mut parts = vec![0u8; bytes.len()];
+    apply(&mut parts, &encode_tiles(&img, &Planes { planes: &refs, ..with(Some(&palette)) }, &dirty).unwrap(), 0);
+    assert_eq!(parts, bytes);
+    assert!(encode_lod(&img, 0, &Planes { planes: &refs, ..with(None) }).is_err(), "no table, no smaller sizes");
 }
 
 #[test]
@@ -942,6 +972,7 @@ fn a_cube_reshape_writes_every_face_at_the_new_size() {
                 height: 16,
                 depth: 1,
                 planes: &refs,
+                palette: None,
             },
             dirty: &[],
             reshape: Some(r),
@@ -977,6 +1008,7 @@ fn the_suggested_format_follows_the_picture_and_the_size() {
                     height: h,
                     depth: 1,
                     planes: &[px.as_slice()],
+                    palette: None,
                 },
                 cur,
             )
@@ -991,6 +1023,7 @@ fn the_suggested_format_follows_the_picture_and_the_size() {
             height: 8,
             depth: 1,
             planes: &[px.as_slice()],
+            palette: None,
         })
     };
     assert_eq!(alpha(&opaque), AlphaUse::Opaque);
