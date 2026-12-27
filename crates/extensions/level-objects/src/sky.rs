@@ -5,6 +5,8 @@ use gfx::state::{CullMode, RenderStateType};
 use native_render::object_program_gpu::{MaterialConstant18, ObjectLayerEntry};
 use scene_extract::layout::sky_rows;
 
+pub mod stars;
+
 pub const LAYER: u8 = 15;
 
 /// `D3DDCC_DEPTHCLAMP`: the sky renderer `0x0004c690` pushes it to
@@ -51,6 +53,8 @@ pub struct Section {
     /// docs/engine/native-render/notes/2026-12-07-3d-sky.md, "3b. The
     /// painted art on the bodies").
     pub names: Vec<(u32, String)>,
+    /// The painted stars' pictures by day ([`stars`]).
+    pub day: Vec<stars::Day>,
 }
 
 impl Section {
@@ -465,7 +469,8 @@ pub fn load(opened: &mut Opened, mode: TagId, read: Option<ReadModel>, device: &
         let h3_parts: Vec<u8> = cpu.h3.iter().filter(|p| p.section == index).map(|p| p.part).collect();
         drawn_h3.extend(h3_parts.iter().map(|&p| (index, p)));
         if !parts.is_empty() || !h3_parts.is_empty() {
-            sections.push(Section { index, node_map: loaded.node_map.clone(), parts, h3: h3_parts, names });
+            let day = stars::offer(opened, &mut cpu.lit, index, &parts, &names);
+            sections.push(Section { index, node_map: loaded.node_map.clone(), parts, h3: h3_parts, names, day });
         }
     }
     // The Halo 3 parts of the sections drawn, uploaded to the family's
@@ -613,6 +618,8 @@ pub fn plan(
     // Layer fifteen never binds the layer-one/bloom material constant.
     let entry = ObjectLayerEntry { states: sky_states(), c18: MaterialConstant18::new([0.; 4], None, None) };
     let mut draws = Vec::new();
+    // The same under Dynamic lighting, where its stars go with the day.
+    let mut dynamic = None;
     let mut body_draws = Vec::new();
     // The painted parts the far items replace: a reflection draws them.
     let mut far_painted = Vec::new();
@@ -658,19 +665,33 @@ pub fn plan(
         if !lit.frame_pipelines_ready(&gpu, colour, depth, &draws).map_err(|why| format!("sky pipeline: {why}"))? {
             return Ok(Planned::Held);
         }
+        if let Some(share) = stars::share_now() {
+            dynamic = stars::drawn(&draws, sections, share);
+            // Until its two draws at dusk are compiled it takes one of them,
+            // whose pipeline is the sky's own.
+            if let Some(shown) = &dynamic
+                && !lit.frame_pipelines_ready(&gpu, colour, depth, shown).map_err(|why| format!("sky stars' pipeline: {why}"))?
+            {
+                dynamic = stars::drawn(&draws, sections, if share < 0.5 { 0.0 } else { 1.0 });
+            }
+        }
     }
     // Said once per layout, not per plan.
     if !hidden.is_empty() && layout_changed(mode.0, generation, &parts) {
         logging::info!(target: "native_objects", "3D sky: the sky's parts in draw order, a body's part as its mask: {parts:?}");
     }
-    let runs = split_runs(&parts, draws.into_iter().map(|(m, d)| { let key = d.key; ((m, d), key) }).collect());
+    let keyed = |draws: Vec<(u32, PlannedDraw)>| draws.into_iter().map(|(m, d)| { let key = d.key; ((m, d), key) }).collect();
+    let runs = split_runs(&parts, keyed(draws));
+    // Every part of a run has a draw in both, so they are cut alike.
+    let mut dynamic = dynamic.map(|draws| split_runs(&parts, keyed(draws)).into_iter().map(|(draws, _)| draws));
     let mut extras = mirror_runs(&parts, body_draws);
     // The far items' painted parts go with the first run.
     let mut far_painted = Some(far_painted);
     Ok(Planned::Pass(SkyPasses(runs.into_iter().enumerate().map(|(n, (draws, bodies_after))| {
         let mirror_bodies = extras.get_mut(n).map(std::mem::take).unwrap_or_default();
         let mirror_extra = if n == 0 { far_painted.take().unwrap_or_default() } else { Vec::new() };
-        ObjectsPass { slot: ViewSlot::Late, view: 0, models: Arc::clone(models), draws, mirror_extra, mirror_bodies, texaccum: None, spheres: Default::default(), bodies_after, sky: true }
+        let dynamic = dynamic.as_mut().and_then(Iterator::next);
+        ObjectsPass { slot: ViewSlot::Late, view: 0, models: Arc::clone(models), draws, dynamic, mirror_extra, mirror_bodies, texaccum: None, spheres: Default::default(), bodies_after, sky: true }
     }).collect())))
 }
 
@@ -887,6 +908,7 @@ mod tests {
             parts: (0..5u8).map(|i| (i, 0xe000_0000 | u32::from(i), 1)).collect(),
             h3: Vec::new(),
             names: vec![(0xe000_0004, "scenarios\\skies\\coagulation\\shaders\\moon".into())],
+            day: Vec::new(),
         };
         // The 3D sky leaves out the parts its bodies were read from; nothing
         // else does.
