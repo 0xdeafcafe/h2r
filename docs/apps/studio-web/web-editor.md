@@ -174,6 +174,8 @@ The Building tool makes buildings of the structures of the disc's levels ([the t
 - The Index is there when every map is in. A map that could not be read is named in the Log and left out.
 - A click on a tag the open map lacks picks it, and the line under the list names the levels that hold it. **Open** there, or a double click, opens the smallest of them, then the tag. It asks first where the open map has unsaved work, as Home does.
 - With the Index there, **Used by** lists the levels that hold a tag, and a double click on one opens the tag in that level. `map:name` in the search keeps one level's tags.
+- **Bring into** the open level, in the menu of a tag that level lacks, says which level it comes from and how many tags come with it, then writes a `take` into the package ([tag-workspace.md](../../tools/workspace/tag-workspace.md#new-from-this-and-bring-into)). [Building the package](#a-package-built) reads the tag off the disc. The open level is one of the disc's.
+- A package's changes are written for the levels that have their tags once the Index is there. Without it, a change for every level is written for the open one.
 - The Index does not have what a tag's raw data is, so two maps' copies of a tag count as one when they name the same tags.
 - The Index stays in the module's memory. A list over a 64th of it is refused (`list_too_big`).
 - Not measured: how long a disc takes to read, and what its Index takes.
@@ -441,7 +443,7 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | A HUD beside the game's own picture of it | the picture and the state come from a game `h2studio` is paired with | [the HUD page](#huds) draws it at any state that is set, and Before shows it without the edits |
 | Playlists and Modeling tools | their panels are native, and some keep their work in files | their tags |
 | A campaign's missions started, and levels of Halo and Halo 3 in it | a page cannot start the game, and `h2studio` converts the levels of the other games | [Campaigns](#skulls-and-campaigns) puts the levels of the disc in order and sets what each is played on, and Skulls makes the sets |
-| The values of every level's tags searched, and a tag of another level brought in | the search reads all of every map, and a tag is brought in as `h2studio` builds the level | [All levels](#every-maps-tags-at-once) opens a level that has the tag, and the search looks through the open level's values |
+| The values of every level's tags searched | the search reads all of every map | [All levels](#every-maps-tags-at-once) opens a level that has the tag or brings it into the open one, and the search looks through the open level's values |
 | A package shared or played, and projects | Live is reached from `h2studio`, a page cannot start the game, and a project is a folder | the package's page [builds its levels](#a-package-built) for download, and its Export is a file `h2studio` opens |
 | Saving over the source | a page cannot write the visitor's files | the `<map>.edited.map` download |
 | Play and pair | `std::process::Command`, a Unix socket, `libc::kill` | none |

@@ -4,7 +4,7 @@
 //! of a tag are one variant here when they name the same tags, and what raw
 //! data a tag holds is not known.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use tags::repo::TagKey;
 
@@ -62,6 +62,26 @@ impl Index {
     pub fn tags(&self) -> &[TagKey] {
         &self.names.keys
     }
+
+    /// The tags that come with `key` out of the map `from` to one that `has`
+    /// tells the tags of: what it names there, and what those name, as far
+    /// as they are lacking.
+    pub fn comes_with(&self, key: &TagKey, from: &str, has: &dyn Fn(&TagKey) -> bool) -> Vec<&TagKey> {
+        let keys = &self.names.keys;
+        let (Some(entry), Some(first)) = (self.maps.get(from), self.key_id(key)) else { return Vec::new() };
+        let mut seen = BTreeSet::from([first]);
+        let mut open = vec![first];
+        while let Some(k) = open.pop() {
+            let Ok(at) = entry.tags.binary_search_by_key(&k, |t| t.0) else { continue };
+            for &used in self.files.get(&entry.tags[at]).into_iter().flat_map(|e| e.uses.iter()) {
+                if !has(&keys[used as usize]) && seen.insert(used) {
+                    open.push(used);
+                }
+            }
+        }
+        seen.remove(&first);
+        seen.into_iter().map(|k| &keys[k as usize]).collect()
+    }
 }
 
 #[cfg(test)]
@@ -95,6 +115,19 @@ mod tests {
         assert_eq!(reach(b"bitm", "a\\two"), ["zanzibar"]);
         assert_eq!(index.tags().len(), 5);
         assert_eq!(index.maps["zanzibar"].scenario, Some(key(b"scnr", "zanzibar")));
+    }
+
+    #[test]
+    fn what_comes_with_a_tag_is_what_its_level_names_and_the_other_lacks() {
+        let index = two();
+        let (rifle, one, two) = (key(b"weap", "a\\rifle"), key(b"bitm", "a\\one"), key(b"bitm", "a\\two"));
+        let with = |from: &str, has: &dyn Fn(&TagKey) -> bool| index.comes_with(&rifle, from, has).into_iter().cloned().collect::<Vec<_>>();
+        assert_eq!(with("lockout", &|_| false), [one.clone()]);
+        assert_eq!(with("zanzibar", &|_| false), [two]);
+        assert!(with("lockout", &|k| *k == one).is_empty());
+        // The scenario names the rifle, whose picture comes too.
+        assert_eq!(index.comes_with(&key(b"scnr", "lockout"), "lockout", &|_| false).len(), 2);
+        assert!(with("ascension", &|_| false).is_empty());
     }
 
     #[test]

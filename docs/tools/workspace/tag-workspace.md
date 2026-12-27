@@ -311,8 +311,12 @@ own health are kept so ([model-tab.md](../../apps/studio/model-tab.md#a-look-wit
 
 In the browser **New from this** copies the open map's tag with its edits, and
 files it in the package at once (`app/browser/new_tag.rs`). There is no tag
-tree to walk: the level it is for has all the tag names. **Bring into** needs
-another level's tags, so it is `h2studio`'s alone.
+tree to walk: the level it is for has all the tag names. **Bring into** counts
+by the lists of every map's tags
+([web-editor.md](../../apps/studio-web/web-editor.md#every-maps-tags-at-once))
+and writes the same `take`. What blocks one shows when the package is built,
+which reads the donor's tags off the disc (`workspace::disc_assets`). Its donors
+are the disc's levels, with no converted ones.
 
 Before anything is written, `workspace::reach` walks the closure over each
 map the patch applies to, stopping at a tag the map holds: the tags added,

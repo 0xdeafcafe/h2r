@@ -4,8 +4,12 @@
 //! hold a tag, and what names it. It is there once every map is in, so no
 //! answer is of half a disc.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use ::tags::repo::TagKey;
+use ::workspace::patches::MapInfo;
+use content::package::MapScope;
 use h2_web::tag_lists::MapTags;
 
 use super::App;
@@ -71,6 +75,17 @@ pub(crate) fn held_by(maps: &[String]) -> String {
     match maps.len().saturating_sub(NAMED) {
         0 => format!("In {named}"),
         more => format!("In {named} and {more} more"),
+    }
+}
+
+/// The class of a map whose kind the page has as `kind`
+/// (`h2_web::report::MapReport`).
+fn class_of(kind: &str) -> MapScope {
+    match kind {
+        "campaign" => MapScope::Campaign,
+        "multiplayer" => MapScope::Multiplayer,
+        "main menu" => MapScope::Mainmenu,
+        _ => MapScope::Shared,
     }
 }
 
@@ -171,6 +186,22 @@ impl App {
             (!level, map.map_or(u64::MAX, |m| m.bytes))
         });
         held
+    }
+
+    /// The maps of the disc as a patch asks of them, each with those of
+    /// `keys` it holds; `None` until every map's list is in.
+    pub(crate) fn disc_maps(&self, keys: &[TagKey]) -> Option<BTreeMap<String, MapInfo>> {
+        let index = self.every_map.index()?;
+        let listed = self.start.disc.iter().flat_map(|disc| &disc.maps).filter(|m| index.maps.contains_key(&m.name));
+        let mut maps: BTreeMap<String, MapInfo> = listed.map(|m| (m.name.clone(), MapInfo { class: class_of(&m.kind), tags: BTreeMap::new() })).collect();
+        for key in keys {
+            for map in index.reach(&Address::tag(key)).unwrap_or_default() {
+                if let Some(info) = maps.get_mut(&map) {
+                    info.tags.insert(key.clone(), None);
+                }
+            }
+        }
+        Some(maps)
     }
 
     /// Open the level called `map`, and then the tag at `tag` in it.
