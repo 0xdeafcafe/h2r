@@ -13,7 +13,7 @@ use std::io::{self, Read, SeekFrom};
 use std::path::Path;
 use std::sync::Arc;
 
-use ::content::patch::{self, Overlay, Source as _};
+use ::content::patch::{self, Overlay};
 use ::structure_import::model::{self as file, Plan, Take};
 use ::workspace::base::{Base, Shared};
 use ::workspace::brought::{self as onto, Mesh};

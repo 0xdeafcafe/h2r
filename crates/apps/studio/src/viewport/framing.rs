@@ -161,7 +161,7 @@ impl ViewportView {
 
         if steer {
             let ray = camera.ray(uv[0], uv[1], aspect);
-            let at = CameraPointer { hovered: self.hovered && !sizes, alt, using_gizmo: frame.held.is_some(), mouse: m, ray, height: size[1] };
+            let at = CameraPointer { hovered: self.hovered && !sizes, alt, using_gizmo: frame.held.is_some(), mouse: m, ray, origin, size };
             self.camera_input(ui, stage, at);
         }
         let hot = match frame.held {

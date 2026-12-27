@@ -1887,7 +1887,7 @@ pub fn panel_body(ui: &Ui, id: &str, body: impl FnOnce()) {
 /// [`panel_body`] with additional child flags.
 pub fn panel_body_with(ui: &Ui, id: &str, flags: ChildFlags, body: impl FnOnce()) {
     let height = panel_height(ui, 0.0);
-    inset_pane_with(ui, id, [0.0, height], WindowFlags::empty(), flags, Inset::Body, body);
+    inset_pane_with(ui, id, [0.0, height], WindowFlags::empty(), flags, body);
 }
 
 /// A pane of a fixed `size` at screen position `at`, laid out by the
@@ -1912,7 +1912,7 @@ pub fn placed_pane(
 /// with window `flags`.
 pub fn panel_pane(ui: &Ui, id: &str, width: f32, flags: WindowFlags, body: impl FnOnce()) {
     let height = panel_height(ui, 0.0);
-    inset_pane_with(ui, id, [width, height], flags, ChildFlags::NONE, Inset::Pane, body);
+    inset_pane_with(ui, id, [width, height], flags, ChildFlags::NONE, body);
 }
 
 fn panel_height(ui: &Ui, reserve: f32) -> f32 {
@@ -1962,12 +1962,7 @@ pub fn fixed_pane(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) {
 /// A control column owns one inset. Nested lists and canvases
 /// use fixed_pane so the edges line up without a second inset.
 pub fn inset_pane(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) {
-    inset_pane_with(ui, id, size, WindowFlags::empty(), ChildFlags::NONE, Inset::Pane, body);
-}
-
-enum Inset {
-    Pane,
-    Body,
+    inset_pane_with(ui, id, size, WindowFlags::empty(), ChildFlags::NONE, body);
 }
 
 fn inset_pane_with(
@@ -1976,7 +1971,6 @@ fn inset_pane_with(
     size: [f32; 2],
     flags: WindowFlags,
     child_flags: ChildFlags,
-    inset: Inset,
     body: impl FnOnce(),
 ) {
     // A strip can have zero padding. Borderless children also drop the
