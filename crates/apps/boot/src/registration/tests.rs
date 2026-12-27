@@ -1966,7 +1966,7 @@ fn only_the_table_callbacks_leave_the_shared_image() {
         (crate::particle_state_methods::FEATURE, 40, 7748),
         (crate::ai_spatial_methods::FEATURE, 53, 28387),
         (crate::ai_script_runtime::FEATURE, 7, 1788),
-        (crate::multiplayer_math::FEATURE, 14, 5510),
+        (crate::multiplayer_math::FEATURE, 14, 5563),
         (crate::simulation_view_methods::FEATURE, 10, 890),
         (crate::voice_dispatch_methods::FEATURE, 13, 581),
         (crate::physics_environment_methods::FEATURE, 10, 737),
@@ -1992,7 +1992,7 @@ fn only_the_table_callbacks_leave_the_shared_image() {
         ("host:havok_shapes", 35, 6585),
         ("host:havok_world_objects", 28, 4311),
         ("host:havok_sphere_contacts", 55, 6073),
-        ("host:havok_shape_queries", 24, 2107),
+        ("host:havok_shape_queries", 24, 2111),
         ("host:havok_sphere_geometry", 13, 6780),
         ("host:havok_world_setup", 2, 2226),
         ("host:havok_io", 31, 2282),
@@ -2421,6 +2421,23 @@ fn only_the_table_callbacks_leave_the_shared_image() {
         let removed: BTreeSet<_> = old.difference(&new).copied().collect();
         let mut expected = addresses.into_iter().collect::<BTreeSet<_>>();
         let mut expected_bytes = expected_bytes;
+        // The native tree constructors retain the MOPP reference themselves.
+        // The native teleporter update likewise computes its own netpoint.
+        // These private callees leave with their callers without acquiring
+        // callback registrations of their own.
+        let private: Option<(u32, u32, &[u32])> = match feature {
+            "host:havok_shape_queries" => Some((0x3009b0, 4, &[0x2df760, 0x2df7d0])),
+            crate::multiplayer_math::FEATURE => Some((0x11c800, 53, &[0x19cf20])),
+            _ => None,
+        };
+        if let Some((callee, bytes, callers)) = private {
+            assert_eq!(graph.functions[&callee].bytes, bytes);
+            for caller in callers {
+                assert!(expected.contains(caller));
+                assert!(graph.functions[caller].targets.contains(&callee));
+            }
+            assert!(expected.insert(callee));
+        }
         // A callback can lose its last incoming edge when its Rust caller
         // becomes native. Pin these absent bodies and the exact secondary
         // roots independently of the registered entry count.
@@ -2778,7 +2795,10 @@ fn the_base_displacement_rule_drops_only_the_named_functions() {
     ];
     let data = std::fs::read(std::env::var_os("H2_XBE").expect("set H2_XBE")).unwrap();
     let x = xbe::Xbe::parse(&data).unwrap();
-    let a = analyze::analyze(&x).unwrap();
+    // Match desktop discovery before filtering the plan. A plain analysis
+    // omits the extra instruction entries registered by the image builder.
+    crate::register_image_entries();
+    let (a, _) = recomp::analyze_cached(&x, None).unwrap();
     let mut replaced = super::lift_replaced();
     replaced.entries.retain(|addr, _| a.functions.contains_key(addr));
     replaced.declared.retain(|addr, _| a.functions.contains_key(addr));

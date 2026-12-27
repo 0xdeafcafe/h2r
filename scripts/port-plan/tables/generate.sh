@@ -86,6 +86,7 @@ if ((counted)); then
         "$stage/fields.tsv" > "$stage/counted"
     mv "$stage/counted" "$stage/fields.tsv"
 fi
+awk -f "$dir/self-offsets.awk" "$stage/owners.tsv" "$stage/fields.tsv" > "$stage/self-offsets.tsv"
 cat "$stage/summary"
 mv "$stage/summary" "$stage/summary.tsv"
 mv "$stage"/*.tsv "$stage/export.cksum" "$out/"

@@ -91,7 +91,12 @@ fn gen_state(rng: &mut Rng) -> StateRecord {
     forward = forward.map(|c| c / l);
     let big = |rng: &mut Rng, span: f32| if rng.next() % 4 == 0 { rf(rng, -2.0 * span, 2.0 * span) } else { rf(rng, -span / 3.0, span / 3.0) };
     StateRecord {
-        id: pick_id(rng),
+        // State always writes its id, unlike the optional aim id. Exercise
+        // the all-ones wire value with a representable 10-bit row and salt.
+        id: match pick_id(rng) {
+            control::NONE => 0xf000_03ff,
+            id => id,
+        },
         position: std::array::from_fn(|i| rf(rng, BOUNDS[i][0], BOUNDS[i][1])),
         forward,
         up,

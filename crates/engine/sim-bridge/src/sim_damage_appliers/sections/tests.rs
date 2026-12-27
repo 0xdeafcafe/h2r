@@ -275,11 +275,11 @@ fn section_stubs(r: &mut Rng, check: u32, state: u32, steps: &'static [Answer]) 
         Stub::new(section::BARREL_MARK, 0, 0, 0x0390),
         Stub::new(section::BARREL_CLEAR, 0, 0, 0x03e0),
         Stub::new(section::DETACHED, 0, 0, 0xd4e0),
-        Stub::new(section::DETONATE, 3, 0xc, 0xc330),
+        Stub { check_live_in: true, ..Stub::new(section::DETONATE, 3, 0xc, 0xc330) },
         Stub::new(section::OBJECT_TEST, 3, 0xc, r.pick(&[0, 1, 0x100])),
         Stub::new(section::DEPLETE, 4, 0x10, 0x6800),
         Stub::new(section::ROOT_FLAG, 0, 0, r.pick(&[0, 1, 0x100])),
-        Stub::new(section::WAKE, 5, 0x14, 0xef30),
+        Stub { check_live_in: true, ..Stub::new(section::WAKE, 5, 0x14, 0xef30) },
         Stub::new(section::ANNOUNCE, 0, 0, 0x8b70),
         Stub::new(section::PARENT_NOTICE, 0, 0, 0x7360),
         Stub {

@@ -13,7 +13,7 @@
 //! | Callee | Registers in (all others dead) | Out |
 //! |---|---|---|
 //! | `d6660` data | `edx` record; stack: what | none |
-//! | `d7b80` instance | stack: record, object, all ones three times, 0 | `eax` |
+//! | `d7b80` instance | `eax` record, `ecx` carry with last flag in `cl`, `esi` vector, stack: record, object, all ones three times, 0 | `eax` |
 //! | `dbb40` levels | `eax` object | `eax` |
 //! | `db810` regions | stack: object, index | `eax` |
 //! | `1d1a20` record begin | `ebx` buffer; stack: record | none |

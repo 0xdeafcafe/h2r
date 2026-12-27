@@ -241,6 +241,8 @@ function indexedRecords(    t,s){
         s="00097f60: 1024 records from +40-4 through +0x5024 exclusive, 00098bf0: low ten bits select a record"
         owner("ReplicationViewEntity","",20,"sim-net","simulation","embedded",s)
         elements(t,"entities",36,"ReplicationViewEntity",1024,s)
+        if("ReplicationEntityManager" in known)
+            field(t,"entity_manager",20,"u32","ReplicationEntityManager","crates/engine/sim-bridge/src/net_diff/fill.rs:109-120, crates/engine/sim-net/src/tags.rs:29-33")
         field("ReplicationViewEntity","update_mask",4,"u32","",s)
         field("ReplicationViewEntity","update_time",12,"u32","",s)
     }

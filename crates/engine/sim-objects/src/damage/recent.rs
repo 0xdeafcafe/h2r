@@ -4,6 +4,8 @@
 //! "Biped leaves"). It calls nothing; its floats are retail's scalar SSE
 //! and its two `fistp`s round to nearest as the game's control word does.
 
+use std::cmp::Ordering;
+
 use guest_layout::Off;
 
 use super::guest::GuestMem;
@@ -44,7 +46,8 @@ const COUNT_MAX: i32 = 0x7f;
 /// once the count reaches its delay in ticks, by one over the rate in
 /// ticks, never below 0 (to 0 at once with a rate under `[45dbdc]`).
 /// `flag` zeroes the sum; with both at 0 the count becomes `ff`. Answers
-/// 1 in `al`, the tick rate's pointer past it.
+/// 1 in `al`, the final comparison flags in `ah` and the tick rate
+/// pointer's high word.
 pub fn recent<H: GuestMem>(h: &mut H, e: u32, eax: u32, rates: u32, count: u32, pending: u32, sum: u32, flag: u32) -> u32 {
     let c = h.read_u8(count);
     if c == DONE {
@@ -81,17 +84,30 @@ pub fn recent<H: GuestMem>(h: &mut H, e: u32, eax: u32, rates: u32, count: u32, 
             decay(h, &mut s, pending, rate, r_pend, floor, one);
         }
     }
-    let answer = (ticks & !0xff) | 1;
+    // Both exits run LAHF after comparing a float to zero. A nonzero
+    // sum returns immediately, so only read pending if that path falls through.
+    let answer = |order| {
+        let ah: u32 = match order {
+            Some(Ordering::Equal) => 0x42,
+            Some(Ordering::Greater) => 0x02,
+            Some(Ordering::Less) => 0x03,
+            None => 0x47,
+        };
+        (ticks & 0xffff_0000) | (ah << 8) | 1
+    };
     if flag as u8 != 0 {
         h.write_u32(sum, 0);
-    } else if s.differs(h.f32_at(sum), 0.0) {
-        return answer;
+    } else {
+        let order = s.ucmp(h.f32_at(sum), 0.0);
+        if order != Some(Ordering::Equal) {
+            return answer(order);
+        }
     }
-    if s.differs(h.f32_at(pending), 0.0) {
-        return answer;
+    let order = s.ucmp(h.f32_at(pending), 0.0);
+    if order == Some(Ordering::Equal) {
+        h.write_u8(count, DONE);
     }
-    h.write_u8(count, DONE);
-    answer
+    answer(order)
 }
 
 /// One float's step: less one over `rate · r` when `r` passes the floor,
@@ -105,4 +121,25 @@ fn decay<H: GuestMem>(h: &mut H, s: &mut Sse, at: u32, rate: f32, r: f32, floor:
     let step = s.div(one, per);
     let v = s.sub(h.f32_at(at), step);
     h.write_u32(at, if s.above(0.0, v) { 0 } else { v.to_bits() });
+}
+
+#[test]
+fn recent_returns_the_last_comparison_flags() {
+    use super::guest::fake::Mem;
+
+    for (sum, pending, flag, expected) in [
+        (0.0f32, 0.0f32, 0, 0x42u32),
+        (1.0, -1.0, 0, 0x02),
+        (1.0, -1.0, 1, 0x03),
+        (0.0, f32::NAN, 0, 0x47),
+    ] {
+        let mut h = Mem::new();
+        h.write_u32(global::TICK_RATE, 0x0060_3700);
+        h.write_u16(0x0060_3702, 30);
+        h.put_f32(0x1030, 1.0);
+        h.put_f32(0x2004, pending);
+        h.put_f32(0x2008, sum);
+        let eax = recent(&mut h, 0x3000, 0, 0x1000, 0x2000, 0x2004, 0x2008, flag);
+        assert_eq!(eax, 0x0060_0001 | (expected << 8));
+    }
 }

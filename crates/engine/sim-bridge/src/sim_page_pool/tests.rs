@@ -130,8 +130,30 @@ fn the_constructor_is_the_lifted_one() {
     }
 }
 
-/// Seeded sequences over one pool each: the owner's steps between ops (the
-/// stamp moved, the bounds reset, the policy set), and every op checked.
+/// A failed request at exactly priority eight writes its bound into
+/// the array pointer. Priority nine also reads that word but is clamped,
+/// so the failure path does not write it. Compare each from a fresh pool.
+#[test]
+fn the_ninth_bound_aliases_the_array_pointer() {
+    let Some(record) = made("priority boundary", 10, 0, RELEASED, LOCKED) else { return };
+    assert_eq!(layout::BOUNDS + 4 * page_pool::PRIORITY_MAX, layout::BLOCKS);
+    for (priority, expected) in [(8, 11), (9, POOL + layout::ARRAY)] {
+        let next = op(
+            &format!("eleven units in ten at priority {priority}"),
+            &record,
+            points::PAGE_POOL_ALLOCATE.base,
+            &allocate_entry,
+            Regs::default(),
+            &[POOL, 11, priority],
+            &NEVER,
+        )
+        .unwrap();
+        assert_eq!(word(&next, layout::BLOCKS), expected);
+    }
+}
+
+/// Seeded sequences with the owner's steps between ops (the stamp moved,
+/// the bounds reset, the policy set), and every op checked.
 #[test]
 fn seeded_sequences_are_the_lifted_functions() {
     for seed in 0..24u32 {
@@ -146,7 +168,8 @@ fn seeded_sequences_are_the_lifted_functions() {
             _ => &OFTEN,
         };
         let Some(mut record) = made(&format!("seed {seed}: 0x13d170"), units, shift, released, locked) else { return };
-        set(&mut record, layout::POLICY, [0, 1, 2, 7][r.next() as usize % 4]);
+        let policy = [0, 1, 2, 7][r.next() as usize % 4];
+        set(&mut record, layout::POLICY, policy);
         for n in 0..48 {
             // The owner's step.
             let stamp = word(&record, layout::STAMP);
@@ -173,7 +196,21 @@ fn seeded_sequences_are_the_lifted_functions() {
                 };
                 let priority = [0, 1, 1, 2, 3, 8, 9, u32::MAX][r.next() as usize % 8];
                 let stack = [POOL, bytes, priority];
-                op(&format!("{name}: 0x13d370({bytes:#x}, {priority})"), &record, points::PAGE_POOL_ALLOCATE.base, &allocate_entry, Regs::default(), &stack, locks)
+                let result = op(&format!("{name}: 0x13d370({bytes:#x}, {priority})"), &record, points::PAGE_POOL_ALLOCATE.base, &allocate_entry, Regs::default(), &stack, locks);
+                // Both sides have already compared the entire record. A
+                // failed priority-eight allocation destroys this pool, so
+                // start a fresh sequence instead of dereferencing its bound.
+                if let Some(after) = &result
+                    && word(after, layout::BLOCKS) != POOL + layout::ARRAY
+                {
+                    assert_eq!(priority, page_pool::PRIORITY_MAX, "{name}");
+                    assert_eq!(word(after, layout::BLOCKS), bytes.div_ceil(1 << shift), "{name}");
+                    let mut fresh = made(&format!("{name}: recreate"), units, shift, released, locked).unwrap();
+                    set(&mut fresh, layout::POLICY, policy);
+                    Some(fresh)
+                } else {
+                    result
+                }
             } else if pick < 17 {
                 let h = handles[r.next() as usize % handles.len()];
                 let regs = Regs { ebx: h, edi: POOL, ..Regs::default() };

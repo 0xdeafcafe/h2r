@@ -1175,8 +1175,20 @@ fn the_unit_decode_matches_the_lifted_one() {
     let mut rng = Rng(0x7a3f_5d1b_c0de_f00d);
     let mut seen = 0u32;
     let (mut good, mut bad) = (0, 0);
-    for case in 0..600 {
-        let data: Vec<u8> = if rng.next() % 4 == 0 {
+    for case in 0..632 {
+        let data: Vec<u8> = if case >= 600 {
+            // Valid sparse updates, independent of the random invalid slot
+            // combinations and arbitrary packet truncations above the wire.
+            let mut w = Stream::writer(256);
+            let mut u = random_unit(&mut rng);
+            u.w90 = (case % 16) as i16;
+            u.w92 = -1;
+            let mask = 0x400 | (case & 1);
+            let done = unit::encode(&u, mask, 0, true, None, IdList(&UNIT_IDS), &space(), &mut w)
+                .unwrap().expect("sparse update fits");
+            assert_eq!(done.written, mask);
+            w.bytes().to_vec()
+        } else if rng.next() % 4 == 0 {
             (0..1 + rng.next() % 80).map(|_| rng.next() as u8).collect()
         } else {
             let mut w = Stream::writer(256);
@@ -1315,11 +1327,15 @@ fn the_generic_encode_matches_the_lifted_one() {
     let Some(image) = Image::get() else { return };
     let mut rng = Rng(0x2a5d_91c3_07e4_b8f1);
     let (mut dropped, mut refused) = (0, 0);
-    for case in 0..600 {
+    for case in 0..612 {
         let o = random_object(&mut rng);
         let requested = rng.next() & 0xf_ffff;
-        let size = random_size(&mut rng);
-        let extra = (rng.next() % 12) as i32;
+        // A two-byte buffer straddles the ten presence bits plus reserve.
+        let (size, extra) = if case < 600 {
+            (random_size(&mut rng), (rng.next() % 12) as i32)
+        } else {
+            (2, case - 600)
+        };
         let flag = rng.next() & 1;
         let vtable = GENERIC_VTABLES[rng.next() as usize % 3];
         let mut ram = image.ram.clone();

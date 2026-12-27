@@ -69,6 +69,9 @@ pub struct Stub {
     pub ecx_low: bool,
     /// A second word the callee writes (address, value), on both sides.
     pub second: Option<(u32, u32)>,
+    /// With alternative destinations, write only the effect selected by
+    /// this pointer argument. Reject an unmodelled destination.
+    pub output_arg: Option<usize>,
     /// The low lane of the `xmm0` the callee answers.
     pub xmm0: u32,
     /// An integer-only callee may leave a caller's live XMM0 intact.
@@ -106,6 +109,16 @@ pub enum Pointee {
     Ebx,
 }
 
+#[test]
+fn stub_writes_only_the_selected_output() {
+    let first = (STACK - 8, 1);
+    let second = (STACK + 4, 2);
+    let stub = Stub { effect: Some(first), second: Some(second), ..Stub::new(0, 3, 12, 0) };
+    assert_eq!(stub.writes(stub.effect, Some(first.0)).collect::<Vec<_>>(), [first]);
+    assert_eq!(stub.writes(stub.effect, Some(second.0)).collect::<Vec<_>>(), [second]);
+    assert_eq!(stub.writes(stub.effect, None).collect::<Vec<_>>(), [first, second]);
+}
+
 /// One scripted call of a [`Stub`]: its `eax` and the word it writes.
 #[derive(Clone, Copy)]
 pub struct Answer {
@@ -114,6 +127,14 @@ pub struct Answer {
 }
 
 impl Stub {
+    fn writes(&self, effect: Option<(u32, u32)>, dest: Option<u32>) -> impl Iterator<Item = (u32, u32)> {
+        let writes = [effect, self.second];
+        if let Some(at) = dest {
+            assert!(writes.iter().flatten().any(|&(p, _)| p == at), "unexpected output pointer {at:#x}");
+        }
+        writes.into_iter().flatten().filter(move |&(p, _)| dest.is_none_or(|at| p == at))
+    }
+
     /// What the `n`th call (from 0) of this callee answers.
     fn answer(&self, n: usize) -> (u32, Option<(u32, u32)>) {
         match self.script.len() {
@@ -128,7 +149,7 @@ impl Stub {
 
 impl Stub {
     pub const fn new(target: u32, args: usize, pop: u32, eax: u32) -> Self {
-        Stub { target, args, pop, eax, ecx_out: None, check_live_in: false, effect: None, edx_low: false, eax_low: false, ecx_low: false, second: None, xmm0: 0, preserve_xmm0: false, script: &[], st0: None, ported_esi: None, st_pops: 0, reads: &[] }
+        Stub { target, args, pop, eax, ecx_out: None, check_live_in: false, effect: None, edx_low: false, eax_low: false, ecx_low: false, second: None, output_arg: None, xmm0: 0, preserve_xmm0: false, script: &[], st0: None, ported_esi: None, st_pops: 0, reads: &[] }
     }
 }
 
@@ -350,7 +371,8 @@ fn run(
                 cpu.x87.tag &= !(3 << (2 * top));
                 cpu.x87.status = (cpu.x87.status & !0x3800) | top << 11;
             }
-            for (at, v) in effect.into_iter().chain(stub.second) {
+            let dest = stub.output_arg.map(|i| word(&mut ram, esp + 4 + 4 * i as u32));
+            for (at, v) in stub.writes(effect, dest) {
                 assert!(ram.load(at, &v.to_le_bytes()), "{name}: {at:#x} is outside the image's RAM");
             }
             continue;
@@ -383,6 +405,9 @@ fn run(
     for (at, bytes) in case.writes {
         g.put(*at, bytes);
     }
+    // The entry's caller pushed this word on both sides. A full frame
+    // comparison can span it, as it does for the saved registers of bdb60.
+    g.put_u32(STACK, HARNESS_EXIT);
     for (i, a) in case.stack.iter().enumerate() {
         g.put_u32(STACK + 4 + 4 * i as u32, *a);
     }
@@ -414,13 +439,13 @@ fn run(
                 .collect(),
         );
         let (eax, effect) = stub.answer(n);
-        for (at, v) in effect.into_iter().chain(stub.second) {
+        for (at, v) in stub.writes(effect, stub.output_arg.map(|i| c.args[i])) {
             mem.write(at, &v.to_le_bytes()).unwrap_or_else(|e| panic!("{name}: effect at {at:#x}: {e:?}"));
         }
         // A stub leaves `xmm3..xmm7` as the caller passed them.
         let xmm_hi = std::array::from_fn(|i| c.xmm_hi[i].unwrap_or(0));
         // By default the lifted stub only writes EAX among the general registers.
-        // Pass through an explicit ECX and EDX for callers that read them
+        // Pass through explicit ECX, EDX and ESI for callers that read them
         // back, e.g. e0ef0's state gate followed by the two animation
         // queries, and the item's transform `142570` (its out in `edx`).
         if stub.check_live_in {
@@ -429,7 +454,8 @@ fn run(
             assert_eq!(missing, 0, "{name}: {:#x} missing {}", c.target, live_in::names(missing));
         }
         let xmm0 = if stub.preserve_xmm0 { c.xmm0.unwrap_or_default() } else { u128::from(stub.xmm0) };
-        Regs { eax, ecx: stub.ecx_out.or(c.ecx).unwrap_or_default(), edx: c.edx.unwrap_or_default(), xmm0, st0: stub.st0, xmm_hi, ..Default::default() }
+        Regs { eax, ecx: stub.ecx_out.or(c.ecx).unwrap_or_default(), edx: c.edx.unwrap_or_default(),
+            esi: c.esi.unwrap_or_default(), xmm0, st0: stub.st0, xmm_hi, ..Default::default() }
     });
     let ret = run.result.clone().unwrap_or_else(|e| panic!("{name}: the typed entry: {e}"));
     assert_eq!(

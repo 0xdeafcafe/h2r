@@ -80,7 +80,11 @@ fn answer(g: &mut Guest, seed: u64, n: usize, target: u32, i: &[u32], s: &Seen) 
     for w in i {
         h = (h ^ u64::from(*w)).wrapping_mul(0x0100_0000_01b3).rotate_left(7);
     }
-    h = (h ^ n as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    // badc0 reads the object table. ca0b0 checks a player's presence,
+    // then looks up the same body again with no intervening mutation.
+    // A hit followed by a miss would index player slot 0xffff at ca2b4.
+    let ordinal = if target == 0xbadc0 { 0 } else { n };
+    h = (h ^ ordinal as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
     let v = (h >> 24) as u32;
     match target {
         // The actor writes the desired facing and answers whether it did.
