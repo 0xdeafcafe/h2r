@@ -225,12 +225,12 @@ A bake is skipped, and the import stands lit flat, when `bake` is false, the bak
 
 | Method | Params | Answers |
 |---|---|---|
-| `structure.import` | `file` (a path on this machine), `title?`, `base_environment?` (default false), `map?`, `placements?` (`keep`\|`template`, with `map`), `kind?` (`multiplayer`\|`campaign`), `template?` (`courtyard`\|`empty`\|`range`, default `empty`), `scale?`, `up?`, `max_picture?`, `replace?`, `bake?` (default true) | `map`, `dir`, `map_id`, `scenario`, `opened`, `imported` (the build report), `bake` (`{job}` or `{skipped}`, "Lighting"), `seconds`, `timings` |
+| `structure.import` | `file` (a path on this machine), `title?`, `base_environment?` (default false), `map?`, `placements?` (`keep`\|`template`, with `map`), `kind?` (`multiplayer`\|`campaign`), `template?` (`courtyard`\|`empty`\|`range`, default `empty`), `scale?`, `up?`, `max_picture?`, `replace?`, `bake?` (default true) | `map`, `dir`, `map_id`, `scenario`, `opened`, `imported` (the build report), `bake` (`{job}` or `{skipped}`, "Lighting"), `replaced`, `seconds`, `timings` |
 | `structure.get` | `map?` (default the open package) | `map`, `path`, `document` (`structure.yaml`), `imported` (from `report.json`) |
 | `structure.pack`, `structure.placed`, `structure.place` | [Ready-made structures](structure-pack.md#in-a-level) | |
 | `structure.export` | `file` (ends in `.glb`, folder exists), `bsp?` (index into the scenario's BSPs, default 0), `collision?`, `portals?` (both default true) | `file`, `bsp` (the structure's tag path), `meshes`, `triangles`, `drawn_triangles`, `collision_triangles`, `portals`, `materials`, `pictures`, `bytes`, `notes`, `seconds`, `timings` |
 
-`structure.import` waits for the build, then starts the GPU bake unless `bake` is false ("Lighting"); it does not wait for the bake. Without `map` it builds a new map: `title` defaults to the file's stem, the placements (spawns, flags, crates) are the template's, and `replace` overwrites a package of that name.
+`structure.import` waits for the build, then starts the GPU bake unless `bake` is false ("Lighting"); it does not wait for the bake. Without `map` it builds a new map: `title` defaults to the file's stem, the placements (spawns, flags, crates) are the template's, and `replace` puts it in the place of the map of that name, which is kept (`replaced`, `map.bring_back`; [editor-scenario.md](editor-scenario.md#in-place-of-another-map)).
 
 On a new map, `base_environment: true` uses the first sky and scenery palette of the base while clearing its placements. A missing first sky fails the build. Supplying `base_environment` with `map` is `INVALID_PARAMS`.
 
@@ -267,7 +267,7 @@ The disc test `a_disc_level_goes_out_and_comes_back` prints the rows as `level t
 | `structure.import {map, placements}` | What happens |
 |---|---|
 | `keep` (default) | The package's structure is replaced and its scenario is kept as saved: every placement, palette, script and name (`starter_map::restructure`) |
-| `template` | The package is built again from its template (`template` param, else the one `report.json` names) as a new map, over the old package |
+| `template` | The package is built again from its template (`template` param, else the one `report.json` names) as a new map, in the place of the old one, which is kept ([editor-scenario.md](editor-scenario.md#in-place-of-another-map)) |
 
 A keep rebuild takes the package as saved, so an open package with unsaved edits is `REFUSED`. It needs a package made by `map.new` (with a `report.json`); a map edited from the disc is refused.
 

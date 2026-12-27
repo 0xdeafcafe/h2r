@@ -788,6 +788,8 @@ pub mod method {
     pub const GAME_TYPE_PRESET_IMPORT: &str = "game_type.preset.import";
     pub const GAME_TYPE_PRESET_PLAYTEST: &str = "game_type.preset.playtest";
     pub const MAP_NEW: &str = "map.new";
+    pub const MAP_REPLACED: &str = "map.replaced";
+    pub const MAP_BRING_BACK: &str = "map.bring_back";
     pub const MAP_COMPOSE: &str = "map.compose";
     pub const MAP_FORK: &str = "map.fork";
     /// The copy of a map others build from its recipe

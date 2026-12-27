@@ -233,6 +233,7 @@ fn an_import_bake_is_skipped_when_not_asked_or_the_gate_refuses() {
         dir,
         map_id: "yard".into(),
         scenario: r"levels\yard\yard".into(),
+        replaced: None,
         timings: Vec::new(),
     };
     let not_asked = crate::api::structure::import_bake(&mut app, &w, false);

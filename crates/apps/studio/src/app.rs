@@ -62,6 +62,7 @@ pub(crate) mod standing;
 pub(crate) mod structure_shelf;
 pub(crate) mod thing_pictures;
 pub(crate) mod new_map;
+pub(crate) mod replaced_map;
 pub mod notices;
 pub(crate) mod share_map;
 pub mod structure;
@@ -572,6 +573,8 @@ pub enum Action {
         title: String,
         kind: starter_map::Kind,
         template: &'static str,
+        /// In place of the map of its name (`app::replaced_map`).
+        replace: bool,
     },
     Undo,
     Redo,
@@ -2501,10 +2504,10 @@ impl App {
             }
             // Render is the running game's picture, Edit Studio's own: the
             // switch is instant, the game stays booted.
-            Action::NewMap { title, kind, template } => {
+            Action::NewMap { title, kind, template, replace } => {
                 self.dialogs.land = true;
                 let built = starter_map::Template::named(template).map_err(|why| why.to_string())
-                    .and_then(|selected| self.start_new_map_with(&title, kind, false, selected));
+                    .and_then(|selected| self.start_new_map_with(&title, kind, replace, selected));
                 if let Err(e) = built {
                     self.dialogs.land = false;
                     self.error(format!("New map: {e}"));

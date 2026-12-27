@@ -656,6 +656,14 @@ impl BuildingTool {
         }
     }
 
+    /// Another map is called `map` now: the files and the numbers are not its.
+    pub(super) fn forget(&mut self, map: &str) {
+        if self.map.as_deref() == Some(map) {
+            self.map = None;
+            self.left(Some(map));
+        }
+    }
+
     fn free(&self) -> Result<(), StructureError> {
         match &self.work {
             Some(work) => Err(Refused(work.progress().said())),

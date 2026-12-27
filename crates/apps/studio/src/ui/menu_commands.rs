@@ -22,6 +22,7 @@ impl Studio {
             OpenSource | OpenFolder | ImportWav | ImportModel => None,
             ExportMap => (!app.session.is_open()).then_some("Open a scenario first"),
             ShareMap => app.share_map_off(),
+            BringBackMap => app.bring_back_off(),
             // Local packages open with no scenario; its own are listed when one is.
             OpenPackage => None,
             CloseScenario => (!app.tabs().iter().any(|t| t.doc == Doc::Map)).then_some("Open a scenario first"),
@@ -106,6 +107,7 @@ impl Studio {
             OpenFolder => self.open_folder_dialog(actions),
             ExportMap => self.save_map_dialog(app, actions),
             ShareMap => app.run_share_map(),
+            BringBackMap => app.run_bring_back(),
             // The scenario closes here, not from the strip: World is pinned
             // (docs/apps/studio/frame.md, "Pages and focus"). Its edits are
             // asked about first.

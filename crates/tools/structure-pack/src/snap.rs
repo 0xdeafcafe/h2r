@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use mesh_edit::math::{Vec3, add, dot, length, normalize, sub};
 
-use crate::foot::foot;
+use crate::foot::Stood;
 use crate::level::{EMPTY, Level, grow, placement, points};
 use crate::matter::Words;
 use crate::recipe::{Recipe, Volume};
@@ -45,23 +45,31 @@ pub fn snap(level: &Level, recipe: &Recipe, words: &Words) -> Recipe {
         return best;
     }
     let level = near(level, recipe);
-    let first = Cost::of(&level, &best, words, None);
-    let mut cost = first.clone();
+    let Some(mut cost) = Cost::below(&level, &best, words, None, f32::INFINITY) else {
+        return best;
+    };
+    let first = cost.area;
+    // The sides that no place is better for, as the volume is.
+    let mut stay: BTreeSet<Side> = BTreeSet::new();
     for _ in 0..ROUNDS {
         let mut moved = false;
         // The side that cuts the most first.
         let mut sides: Vec<(Side, f32)> = cost.cuts.iter().map(|(s, l)| (*s, *l)).collect();
         sides.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
         for (side, _) in sides {
-            for by in places(&level, &best, side) {
-                let Some(next) = shifted(&best, side, by) else {
-                    continue;
-                };
-                let there = Cost::of(&level, &next, words, Some(first.area));
-                if there.all < BETTER * cost.all {
-                    (best, cost, moved) = (next, there, true);
-                    break;
-                }
+            if stay.contains(&side) {
+                continue;
+            }
+            let better = places(&level, &best, side).into_iter().find_map(|by| {
+                let next = shifted(&best, side, by)?;
+                let there = Cost::below(&level, &next, words, Some(first), BETTER * cost.all)?;
+                Some((next, there))
+            });
+            if let Some((next, there)) = better {
+                (best, cost, moved) = (next, there, true);
+                stay.clear();
+            } else {
+                stay.insert(side);
             }
         }
         if !moved {
@@ -72,7 +80,7 @@ pub fn snap(level: &Level, recipe: &Recipe, words: &Words) -> Recipe {
 }
 
 /// What a volume leaves open.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 struct Cost {
     all: f32,
     area: f32,
@@ -82,31 +90,47 @@ struct Cost {
 
 impl Cost {
     /// `area` is what the first volume took: one that takes much more or
-    /// less is another structure.
-    fn of(level: &Level, recipe: &Recipe, words: &Words, area: Option<f32>) -> Cost {
+    /// less is another structure. `None` when it takes nothing, or as soon
+    /// as it is known to leave `most` or more: nothing is counted that takes
+    /// away from what there is already.
+    fn below(
+        level: &Level,
+        recipe: &Recipe,
+        words: &Words,
+        area: Option<f32>,
+        most: f32,
+    ) -> Option<Cost> {
         let taken = take(level, recipe, words);
+        if taken.faces.is_empty() {
+            return None;
+        }
+        let first = area.filter(|a| *a > 0.0);
+        let apart = first.map_or(0.0, |first| (taken.area - first).abs() / first.sqrt());
+        let is_below = |all: f32| all + apart < most;
+        if !is_below(0.0) {
+            return None;
+        }
         let edges = rim(level, &taken, words);
-        let foot = foot(level, recipe, &taken, &edges, words);
+        let stood = Stood::new(level, &taken, words);
         let mut out = Cost {
             all: 0.0,
             area: taken.area,
             cuts: BTreeMap::new(),
         };
-        for (e, grounded) in edges.iter().zip(&foot.grounded) {
-            if *grounded {
+        for e in &edges {
+            if stood.grounds(recipe, e) {
                 continue;
             }
             out.all += e.length() * counts(level, &taken.faces[e.face as usize].face, e);
+            if !is_below(out.all) {
+                return None;
+            }
             if let Across::Cut(side) = e.across {
                 *out.cuts.entry(side).or_default() += e.length();
             }
         }
-        if taken.faces.is_empty() {
-            out.all = f32::INFINITY;
-        } else if let Some(first) = area.filter(|a| *a > 0.0) {
-            out.all += (taken.area - first).abs() / first.sqrt();
-        }
-        out
+        out.all += apart;
+        Some(out)
     }
 }
 
@@ -316,6 +340,25 @@ mod tests {
             points: door.to_vec(),
         });
         assert_eq!(snap(&level, &to(5.0), &Words::default()), to(6.0));
+    }
+
+    #[test]
+    fn a_try_that_leaves_as_much_open_is_given_up() {
+        let mut s = Sketch::new();
+        s.cuboid([0.0, 0.0, 5.0], [8.0, 4.0, 8.0], STONE);
+        wall(&mut s, [8.0, 20.0], STONE);
+        let (level, words) = (s.level(), Words::default());
+        let of = |x: f32, first, most| Cost::below(&level, &to(x), &words, first, most);
+        let whole = of(9.5, None, f32::INFINITY).unwrap();
+        // The wall is cut through its middle, three units up.
+        assert!((whole.all - 3.0).abs() < 1e-3, "{whole:?}");
+        assert_eq!(whole.cuts.len(), 1);
+        assert_eq!(of(9.5, None, whole.all), None);
+        assert_eq!(of(9.5, None, whole.all + 0.01), Some(whole.clone()));
+        // Another structure altogether, however little it leaves open.
+        assert_eq!(of(9.5, Some(0.1 * whole.area), whole.all), None);
+        // Nothing is there at all.
+        assert_eq!(of(-0.5, None, f32::INFINITY), None);
     }
 
     #[test]

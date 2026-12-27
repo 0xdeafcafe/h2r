@@ -505,6 +505,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("save", M::File, "Save", i::SAVE, "Save", "Save the document in front", R::Command(MenuCommand::Save)).key(K::Save),
     def("save-all", M::File, "Save", i::SAVE, "Save all", "Save every document with unsaved work", R::Act(save_all)).key(K::Row("save-all")).when(unsaved),
     def("close-scenario", M::File, "Save", i::CLOSE, "Close scenario", "Close the open scenario, asking about its edits", R::Window(W::CloseScenario)),
+    def("bring-back-map", M::File, "Save", i::UNDO, "Bring back the replaced map", "The map the open one took the place of: the two swap", R::Window(W::BringBackMap)),
     def("replace-structure", M::File, "Import", i::FOLDER_OPEN, "Replace structure from mesh...", "Swap the level's structure for a mesh", R::Window(W::ReplaceStructure)),
     def("import-png", M::File, "Import", i::FOLDER_OPEN, "Bring in a picture...", "Put a picture's file on the one in front", R::Window(W::ImportPng)),
     def("export-map", M::File, "Export", i::SAVE, "Export map...", "Write the open scenario as a .map file", R::Window(W::ExportMap)).key(K::ExportMap),
