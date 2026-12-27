@@ -31,7 +31,7 @@ Switch: none.
 
 ## Sizes
 
-Everything sits on 4 points. The only 2 is between two rows of one form.
+The grid is 4 points. Adjacent toolbar tools and the fields in a form have 2 points between them.
 
 | Part | Points |
 |---|---|
@@ -46,8 +46,8 @@ Everything sits on 4 points. The only 2 is between two rows of one form.
 | Dialog button | 24 high, 80 wide or more |
 | Tool button | 24 square, 16 icon |
 | Tool strip | 32 wide |
-| Tile of a pane's grid of tools | 50 high, four across, 20 icon over its name |
-| Layer | 42 high: its eye, a 32 picture, its name over what lays it, its share |
+| Tile of a pane's grid of tools | 52 high, four across, 20 icon over its name |
+| Layer | 44 high with its eye, a 32 picture, its name over what lays it, its share |
 | Small picture | One of many in a square: a frame, a side, one that was made. The one that is worked on has a blue edge |
 | Picture strip | A list's row with a picture under its name, a point for each of its pixels, 14 to 48 high: a font, by a line drawn in it (`tile::Strip`) |
 | Tick box | 14, and the whole row takes the click |
@@ -86,17 +86,133 @@ Text is Selawik. Its "…" has one dot, so U+2026 comes from Inter.
 | Changed | `4ea6ea` | Differs from the disc, in every level |
 | Gold | `e8c15a` | This level alone; a warning; a key on a timeline |
 | Good, bad | `7cc36e` `e8685c` | A check's answer |
-| Playing, nothing open | `c45000` `68217a` | The status bar only |
+| Playing, nothing open | `c45000` `66206f` | The status bar only |
 | Rails | `3f7fb5` `5c9a50` `b98a3a` `8a6fc0` | Which section or list a field is in; two that touch never match |
 
 A switch that is on (`Tool::switch`) has a dark face and a `55aaff` edge, not a
 blue face, which is the tool in hand (`Tool::on`).
 Colour never says a thing alone: there is an icon, a word or a mark with it.
 
-A gradient is allowed on the title, menu, toolbar, pane titles, section bars,
-buttons and the status bar, and never spans more than six steps of grey.
-Glass is for what lies over a picture: its facts line, a brush's label, a
-tooltip. Nothing else blurs, glows or has round corners.
+The frame, active tab, section, button and status ramps use the stops below.
+Floating cards and picture overlays use translucent fills and an inset light
+edge. Popups cast a soft shadow. Control corners are square.
+
+## Drawing and implementation
+
+One CSS pixel in `ick.css` is one Studio point. The tables use the final
+rule for each selector and the combinations in `Ick.pm`. The real column
+records geometry and paint in the source. It does not claim a pixel
+comparison. Locations start in `crates/apps/studio/src/ui/kit/`.
+Dimensions include borders. Colour pairs run from top to bottom. Unless a
+row specifies a state, the part inherits its parent’s ink and has no
+separate hover, press, focus or disabled face.
+
+### Frame and type
+
+| Component | Property | Drawing | Real | File and line |
+|---|---|---|---|---|
+| `*` `body` `.app` | Bounds and ground | Border box, 1440 × 900, window, text, clipped | Viewport work area, same colours, adapts to size | `../shell/chrome.rs:60` |
+| `.a` `.r` `.c` `.sp` `.g4` `.g8` | Flow | Absolute, centred row, column, spare space, 4 and 8 gaps | Screen coordinates, same line, cursor advance, available width, 4 and 8 | `tokens.rs:236` |
+| `.d` `b` `.cap` `.el` | Words | Dim, weight 600, 11/14, ellipsis | Dim, Selawik Semibold, 11 on 14, fit to measured width | `touch.rs:277` |
+| `body` | Baseline in a centred row | 12 on 16, line top 2, 3, 4 in 20, 22, 24 | Text top 4, 5, 6 for a 12 point ImGui line. Baseline adds the active font ascent. Round the origin, not individual glyph advances | `../../theme.rs:2690` |
+| `.big` `.st1` `.code` | Face and line | Semibold 16/20, Light 28/36, Mono 12/18 | Selawik Semibold 16, Semilight 28, JetBrains Mono 12, lines 20, 36, 18 on the sheet | `page/sheet.rs:71` |
+| `.title` `.lights` | Height, padding, window controls | 28, left 12 right 4, gap 8, 12 circles 8 apart, dim, 37373b to 323236 | 28, host reserves its control area, 8 before the mark elsewhere, 4 at right, dim, same ramp | `../shell/chrome.rs:84` |
+| `.menu` | Bar, headings | 24, 4 inset, 323236 to 2f2f33, 20 high words with 8 each side and .01 em tracking | 24, 4, same ramp, 20, 8, .12 per letter | `menu.rs:528` |
+| `.menu.alt` `.menu .o` | Underline and open heading | Underline offset 2 with Alt, popup and 1 line | Alt or Option and keyboard navigation reveal marked letters. Open face 1b1b1c with 3f3f46 rule | `menu.rs:528` |
+| `.bar` `.body` | Row and pane spacing | 28, side 4, gap 2, 2f2f33 to 2d2d30. Body gap 4 and inset 4 except foot | Same bar, body starts 4 below tools, inset 4 left and right, dock gaps 4 | `bar.rs:44`, `../shell/docks.rs:359` |
+| `.auto` `.auto .o` | Folded panes | 24, sides 8, gap 12, 4 underline changes line to accent | 20 label above 4 rule, gap 12, link and accent when open | `tabs.rs:289` |
+| `.status` `.play` `.none` | Height, gaps, ramps | 24, sides 8, gap 24, white. 0a80d0 to 0074c4, d45b08 to c45000, 74297f to 66206f | 24, 8, 12 each side between labels, same three ramps. Short widths drop low priority facts | `bar.rs:199`, `tokens.rs:145` |
+
+### Artwork and buttons
+
+Art bounds below are geometric extents before antialiasing. A shape
+with no stroke uses its filled path. Scale each path coordinate and its
+stroke by the box side divided by 16. The transparent part of the view
+box belongs to the drawing. A larger target does not stretch the art.
+
+| Component | Property | Drawing | Real | File and line |
+|---|---|---|---|---|
+| `svg` | Box and raster | 16 view box, fields and tabs 14, bars 16, tiles 20 | Direct SVG passes at 10, 12, 14, 16, 20 and 24. At 2× these take 20, 24, 28, 32, 40 and 48 texels, with a transparent pixel around each | `icon.rs:55`, `icon.rs:252` |
+| `.mi .ic` `.t` | Ink in 16 | Save 14 × 14, Play 11 × 13, Ground 16 × 14, all filled | Same paths, centred in a 20 column or 24 button | `icon_art.rs:58`, `icon_art.rs:94`, `icon_art.rs:102` |
+| `.v .ar` | Down in 14 | Triangle 8 × 4.5 in 16 | 7 × 3.94, filled, no outline | `icon_art.rs:122` |
+| `.sr` | Search in 14 | Circle radius 4.3, stroke 1.7, handle 2.4 in 16 | Outer ring 9.01 across, stroke 1.49, handle 2.10, combined bounds about 12.25 square | `icon_art.rs:112` |
+| `.pt .i` `.tab` | Pin and Close in 14 | Pin 8 × 13 with 1.4 stem, cross spans 9 on each axis with 1.7 stroke in 16 | Pin 7 × 11.38, stem 1.23. Cross including butt ends 8.93 square, stroke 1.49 | `icon_art.rs:118`, `icon_art.rs:120` |
+| `.t` `.t.o` `.t.h` `.t.p` | Tool | 24 square, transparent 1 edge, selected 007acc, hover 3f3f46, pressed 0061a3 | 24 with 4 around 16, same states. Compact 20 with 14 | `button.rs:296`, `button.rs:351` |
+| `.t.fo` `.t.x` `.t.m` | Keyboard, disabled, more | 1 link border plus 1 outline, greyscale 35%, 5 corner inset 1 | Two 1 rules, grey atlas at 35%, bottom right triangle | `button.rs:181`, `button.rs:368`, `icon.rs:296` |
+| `.sepv` `.seph` `.grip` | Rails | 1 × 16 or 16 × 1 in 46464a, margin 4. Grip 5 × 16 dotted 5f5f64, pitch 4, sides 2 | Same separator dimensions plus the bar gap. Grip occupies 9 | `bar.rs:100`, `bar.rs:112`, `bar.rs:145` |
+| `.strip` | Tool column | 32, 4 inset, no gap, right rule | 32 with 24 tools, 1 line | `bar.rs:69` |
+| `.b` `.b.big` | Height, padding and type | 20, sides 8, gap 4. Large 24, sides 12, minimum 80, regular 12/16 | 20 or 24. Natural widths add 18 or 26 including border, plus 14 and 4 for an icon | `button.rs:99` |
+| `.b.h` `.b.p` `.b.fo` `.b.x` | Face and edge | 46464d to 3d3d44 with 555558. Hover 4a4a52 with 6a6a70. Press 007acc. Focus double link. Off window, line, off text | Same stops and states, outer focus rule extends 1 | `button.rs:157` |
+| `.b.prim` `.b.bad` `.lk` | Action colours | 1a8ad8 to 0074c4 with 2a95e0, hover 1c97ea, press 0061a3. Red a5382e with c9584c. Link 55aaff | Same colours, white action text. Link underlines on hover and turns white when held | `button.rs:145`, `tokens.rs:150` |
+| `.seg` `.seg.w` `.seg .o` | Choices | Height 20, field and 1 field line, sides 8 or equal widths with 4, selected pane, white, inset link | 20 faces in 24 targets, 8 sides and shared 1 separators, dark selected face with link edge. Width follows text in the toolbar | `tabs.rs:205` |
+| `.t.tg` `.b.tg` | Latched | 252526 with link edge | Tool switch uses 252526 and 55aaff. Word choices use the segmented switch | `button.rs:263`, `tabs.rs:205` |
+
+### Panes, menus and fields
+
+| Component | Property | Drawing | Real | File and line |
+|---|---|---|---|---|
+| `.pn` `.pt` `.pt.o` | Title | 24, inset 8 and 2, 333337 to 2d2d30, focus 1488d8 to 0074c4 with white words | 24, same insets and ramps. Controls 20 square | `pane.rs:81` |
+| `.pt u` | Dots | 5 high, 6 margins, 4 pitch, 46464a or 59a8de | 5 high, 6 margins, pitch 4, focus lightens dots | `pane.rs:145` |
+| `.pb` `.pl` | Body and tools | Pane, 1 line, clipped below tools. Tools 28, sides 2, gap 0, dim label margins 8 and 4 | Dock frame starts under title. Bars and search occupy the start of the scroll child. Tools 28, 2, 0. Word padding 4 either side | `../shell/docks.rs:562`, `bar.rs:431` |
+| `.ft` `.ft .o` | Pane choices | 24, sides 8, line 22, selected pane, link, 1 line except top | 24, 8, 22, three selected edges, keyboard steps | `tabs.rs:251` |
+| `.tabs` `.tab` `.tab.o` `.tab.idle` `.tab.h` | Documents | 22 over 2 accent, gap 4, sides 8, active right 4. Active blue ramp, idle line, hover 1c97ea | 22 plus 2, 4 gap, 14 icons, pin and close in front. Focus ramp, idle grey and hover blue | `tabs.rs:91`, `tabs.rs:164` |
+| `.db` `.db label` | Document tools | 28, sides and gap 4, 1 bottom line, dim, left 4 | 28, 4 inset, bottom line. Shared toolbar groups use 2 between tools, labels have 4 padding | `bar.rs:26`, `bar.rs:338` |
+| `.pop` | Edge and elevation | 1b1b1c, 1 square 3f3f46, black 60% shadow at 0,4 blur 12 | 1 horizontal and 3 vertical inset including edge, sampled shadow around window, modal edge 55555a | `menu.rs:140`, `../../theme.rs:2006`, `../../theme.rs:5218` |
+| `.mi` `.mi .ic` `.mi .n` | Row | 24, left 4, icon column 20, gap 8, right 8, dim key with 24 extra left | Icon at 6,4 in row, text x 32, key gap at least 32. Submenu arrow box 12 | `menu.rs:287` |
+| `.mi.h` `.mi.x` | Pointer, keyboard, disabled | Hover 333334, disabled 7a7a7a and icon 35% | Focus and hover 333334, drag or press accent with white. Disabled has no highlight and no action | `menu.rs:309` |
+| `.ms` | Divider | 1 in 3a3a3e, margins 3 vertically, left 28, right 0 | 7 total, x 28 to inner right edge | `menu.rs:510` |
+| `.v` `.v .fill` `.v .u` `.v .in` | Value | 20, field and 1 field line, 4 padding and gap, fill 1f4a6b, dim unit at end, inner height 18 | Text at 5, 18 inside edge, range fill behind text, unit reserved on right | `field.rs:214`, `field.rs:737` |
+| `.v.ax` `.v .ar` | Ends | 2 axis line, arrow at right | Axis colour at left, 14 arrow or action in 18 pitch | `field.rs:126`, `field.rs:334`, `field.rs:836` |
+| `.v.h` `.v.fo` `.v.x` `.v.e` | States | 3f3f46 with 6a6a70 hover, 55aaff with 1 outer focus, window with line and off text, error e8685c | Same face and borders. Invalid edge stays red inside focus. Text input owns selection and cursor | `field.rs:87` |
+| `.ck` `.ck.o` `.ck.h` `.ck.x` `.ck.mix` | Check | 14, field with 8a8a8f. Checked 1b6fae with 3f93cf, hover link, off window with 555558, mixed 6 square | 14 inside row, white tick stroke 1.8, 6 mixed mark. Label gap 8, unlabelled target 20 | `field.rs:158`, `../../theme.rs:3381` |
+| `.sr` `.sr.fo` | Search | 24, full width, 8 left, 4 right and gap, line, dim, link edge and text on focus | 24 with 9 and 5 including border. 14 magnifier changes to clear. Count and clear reserve their width | `field.rs:581`, `bar.rs:255` |
+
+### Forms, rows and tables
+
+| Component | Property | Drawing | Real | File and line |
+|---|---|---|---|---|
+| `.sec` `.sec .n` | Section | 24, 4 inset and gap, 3e3e43 to 38383c, 1 top 4a4a4f, semibold title and regular dim count | 24 band, 4, same ramp and rule, hover 47474d, keyboard fold | `form.rs:241`, `form.rs:285` |
+| `.fs` `.f` `.f>.l` `.f.L` `.f>span.r` | Inspector | Vertical inset 4, 22 row, 100 right label or left with L, 8 gap, stretching value, 4 right | Container supplies inset. Right label in 100, field at 108 with 1 above and below, left names in forms. Tall controls extend the row | `form.rs:107`, `form.rs:154` |
+| `.f>.mk` `.mk.y` `.mk.g` | Change | 8 square, 77777c edge, text or gold fill, 4 from value | 8 visible, 12 hit area, 16 reserved beside field including margins, text or gold | `form.rs:178` |
+| `.form` `.fm` `.fm>.l` `.fm>.w` `.fm>.k` | Tag layout | Outer 4,8,8,0. Minimum 22, vertical 1, line 20, label 208 less depth, value 440, dim note after 8 | Form starts at caller cursor. Field y + 1, 208 less 8 per rail, up to 440, note gap 8. A narrow sheet can stack | `form.rs:209`, `../controls/sheet.rs:58` |
+| `.fm.ed` `.fm.gd` | Change bar | 2 wide at −5, top and bottom 2, info or gold | 2 in the label lead, info or gold | `form.rs:55` |
+| `.lv` `.lv.a1` `.lv.a2` `.lv.a3` `.lv.a4` | Nesting | 4 outer margin, 3 rail and 5 inset. 3f7fb5, 5c9a50, b98a3a, 8a6fc0 | 8 per level, rail 3, four colours. Inner rail differs from its parent | `form.rs:307`, `tokens.rs:45` |
+| `.crumb` | Navigation | Gap 2, words padded 4 | Clickable words with 12 separator space. Middle folds into a 32 menu at narrow widths | `form.rs:453`, `form.rs:508` |
+| `.list` | Nested list | 2b2b2f, 1 field line | 1 frame, 5 × 12 grip, 20 number column, 28 footer | `list.rs:275`, `list.rs:493` |
+| `.rw` `.rw .ar` `.rw .n` | Row | 20, 4 gap, 16 arrow, right inset 8, note dim and flush right | Full width, 16 indent, arrow in 20, 8 right, trailing action gets its own target | `row.rs:208` |
+| `.rw.h` `.rw.i` `.rw.o` `.rw.x` | States | 2f2f33 hover, idle 3f3f46, selected 2a76c9, white and e6f1fd, off text with 45% art | Same, press uses selected ink. Disabled rows suppress hover and focus. Read-only data can remain selectable | `row.rs:13`, `row.rs:46` |
+| `.rw.hd` `.hdr` | Small heading | 20 dim, 8 sides. Window and 1 line for hd | Group label 20, x + 8. Sortable column headings use the taller table head | `row.rs:322` |
+| `.tb` `.tb th` | Table and heading | Collapsed, full width, 24, sides 8, regular label, window, 1 line right and below except outer right | Full width, 24, 8, same ink and rules. Sort indicator 12. Hover and press use row colours | `row.rs:384` |
+| `.tb td` `.tb .R` | Data | 20, 8 sides, 1 right 2e2e31, last cell ellipsis and no rule. R aligns right | 20, 8, shared 1 internal rule. Values fit then align right. Secondary facts use dim ink, ordinary numeric cells retain row ink | `row.rs:425`, `row.rs:473` |
+| `.tb tr.o` `.tb tr.i` | Selection | Blue with white, idle grey | Whole row 2a76c9 and white, idle 3f3f46. Editable grids retain a separate active cell | `row.rs:22`, `grid.rs:809` |
+| `.scr` `.scr i` | Scrollbar | 12 field, thumb inset 2, 686868 | 12 square track, ImGui thumb, hover 9e9e9e, active efebef. Sheet fixes the sample thumb at 8 × 20 | `../../theme.rs:1375`, `../../theme.rs:1411`, `page/sheet_states.rs:418` |
+
+### Pictures, overlays and specialist controls
+
+| Component | Property | Drawing | Real | File and line |
+|---|---|---|---|---|
+| `.view` `.ov` `.ov .o` | Viewport | Clipped cover, 141416, full overlay, constant selection strokes | Stage clips to allocated picture, 141416 ground. Tools project marks into screen space | `stage.rs:115`, `../../theme.rs:507` |
+| `.glass` | Surface | 3c3c42c8 to 28282cc0, blur 12, 1 white at 15%, inset 8%, shadow 0,2 blur 8 at 40% | Translucent ramp, border, highlight and sampled shadow. No backdrop blur | `bar.rs:296`, `tokens.rs:168` |
+| `.chip` | Picture facts | 24, sides 8, gap 12 | 24 glass, 8 sides and 12 between facts in the sample | `page/sheet.rs:301` |
+| `.tip` | Tooltip | Padding 8, 424248f2 to 2c2c30f2, 1 edge 5a5a60, shadow 0,4 blur 12 at 53% | Same stops, padding and edge, sampled shadow, optional 104 × 66 image | `tips.rs:456`, `../../theme.rs:5218` |
+| `.kc` `.kh` | Shortcut plate and hint | 11/14, 4 sides. Plate popup with 555558 edge. Hint semibold document ink on text, shadow 0,1 blur 3 | Plate inset 5 including 1 edge. Hint 14 high, padding 4, after 300 ms, soft shadow | `tips.rs:518`, `keys.rs:307` |
+| `.th` `.card.o` | Picture and caption | 1a1a1c cover, line, selected 1f3b57 with link border and outer 1 | Cover preserves aspect. 1 frame, double selection edge, caption 34 including 16 and 14 lines | `card.rs:43`, `card.rs:101`, `card.rs:150` |
+| `.note` `.lkk` | Notes and links | Label with 8 inset. Link 24, gap 8, link ink | Pane inset 8. Start link 24 or 44 with second line | `pane.rs:170`, `start.rs:115` |
+| `.lay` `.lay.o` `.lay.on` | Layer | 44, gap and padding 8, bottom 303033. Idle 3f3f46, selected 1f3b57 | 44 with 32 image, 8 spacing, 1 bottom line and two selection strengths | `tile.rs:217`, `tile.rs:253` |
+| `.q` `.bt` `.bt.o` `.bt.h` | Tool grid | Four equal columns, 4 gaps and 4 by 8 padding. Tiles 52, selected 1f3b57 with link border, hover field hover | Caller chooses column count. 52 with 20 icon, 4 gap, 14 caption, same spacing and state colours | `tile.rs:16`, `tile.rs:55` |
+| `.cl` `.cl.o` `.cl.x` | Clip | 11/14, sides 4, black 47% rule. Picked white then 50% white inset. Faint 45% | 18 inside 20 track, 4 padding, same edges and opacity. Keys 9, ruler 20 | `timeline.rs:33`, `timeline.rs:1439` |
+| `.nd` `.nd.o` `.nd.e` | Node | Window with 46464c line, 4 foot, black shadow 0,2 blur 6 at 47%. Selected double link, error bad | 16 grid, same face, sampled shadow, link outline and error priority. Faint at 45% | `graph.rs:1054` |
+| `.nh` `.nr` `.nv` | Node contents | 24 header, 3a3a3f to 333337, 1 bottom, 4 inset and gap, semibold. Rows 20, sides 8, gap 4. Values dim, 4 before | 24 and 20 at unit zoom, 16 title icon, 4 and 8 insets, dim value. Small zoom hides text | `graph.rs:1054`, `graph.rs:1108` |
+| `.np` | Port | Circle 10 at y + 5, rim 2, document centre | 10 visible, rim 2, 20 hit box, wire 1.5 at rest | `graph.rs:25`, `graph.rs:1002` |
+
+### Comparison sheet
+
+| Component | Property | Drawing | Real | File and line |
+|---|---|---|---|---|
+| `.sys` `.panel` | Sheet and panel | 1440, document, inset 32 and 40, panel window with 1 line | 1440 × 4540, 1360 content, 314 × 338 pane example including surround | `page/sheet.rs:30`, `page/sheet_panes.rs:28` |
+| `.sys h1` `.sys h2` `.sys h3` `.sys p` | Hierarchy | 28/36, 16/20 after 32 gap and 1 line plus 12, 12/16 strong with 16 and 8 gaps. Prose 760 maximum, 8 below | Explicit section positions, 13 after rule, 760 opening prose, kit fonts and wrapping | `page/sheet.rs:19`, `page/sheet.rs:71` |
+| `.st` `.st th` `.st td` `.st tr` | Specimen table | Full width, headings dim regular with 4 below, cells padded 6 vertically and 8 right, 1 bottom 2a2a2d | 1360 × 773, headings 20, six state columns, 21 specimen rows with 6 each side vertically plus 1 line | `page/sheet_states.rs:75` |
+| `.call` `.dim-v` `.dim-h` `.numb` | Drawing annotations | ffd36b on 1e1e1ee0 at 11/14 with 4 sides, 5 brackets with 1 rule, numbered circles 20 | Reference annotations only. No interactive counterpart or extra overlay in the capture | `page/sheet.rs:30` |
 
 ## Motion
 
@@ -112,6 +228,12 @@ tooltip. Nothing else blurs, glows or has round corners.
 | Notice | 4 s, stays under the pointer |
 
 With **Reduce motion** on, all of them are 0 except the waits.
+
+Menu headings show access keys while Alt or Option is down or the bar has
+keyboard focus. Press a heading and drag to a command to choose it on
+release. With a menu open, crossing to a sibling heading opens that menu.
+The pointer can travel diagonally towards the near edge of a submenu.
+Disabled commands keep their explanation and cannot take the highlight.
 
 ## Pointer
 
@@ -488,7 +610,7 @@ says what may be dropped. It never draws its own.
 
 ```text
  28 tools    start play end repeat  Speed | key snap split | [Clips|Curves] [Seconds|Frames]      fit
- 24 ruler    4.90 of 13.70 s    |0 s   |1 s  ===range===  V playhead              |end, dark after it
+ 20 ruler    4.90 of 13.70 s    |0 s   |1 s  ===range===  V playhead              |end, dark after it
  20 track    > icon name  note  |[ clip      ][ clip     ]    <> key       |mark
 ```
 
@@ -876,6 +998,18 @@ come and go (wheels, a windscreen) have a tick each. The preview's tabs depend o
 
 
 ## Checks
+
+`headless/system_sheet.rs` contains two checks. `studio_component_sheet_2x`
+renders the kit at 2× and writes `studio-frame-shots/system-2x.png` under
+the system temporary directory. Four strips meet at section boundaries.
+Compare at native size with `system.png`. Both images are 2880 × 9080.
+The fixture uses the kit’s fallback icons for missing photographs and a
+sample ground behind the glass. The timeline and graph use live controls.
+
+`studio_kit_layout_matches_drawing_at_both_scales` reads ImGui item rectangles
+and the image quads in the window draw list at 1× and 2×. It checks button
+padding, tool spacing, the width and pitch of consecutive rows, the menu
+icon gutter and the trailing search icon.
 
 - A test counts raw drawing calls outside the kit in each file. The count is
   checked in and may only fall.
