@@ -83,7 +83,7 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        check: ${{ fromJSON(github.event_name == 'push' && '["features","wasm"]' || '["features","wasm","cli","studio","clippy","ios"]') }}
+        check: ${{ fromJSON(github.event_name == 'push' && '["features","wasm"]' || '["features","wasm","cli","studio","clippy"]') }}
     name: Types (${{ matrix.check }})
     concurrency:
       group: ci-types-${{ matrix.check }}-${{ github.ref }}
@@ -111,10 +111,10 @@ jobs:
         run: |
           cargo check --locked -p cli
           cargo check --locked -p cli --no-default-features --features host
-      - name: Check Apple builds
-        if: matrix.check == 'ios' || matrix.check == 'studio'
+      - name: Check the Studio launcher and web build
+        if: matrix.check == 'studio'
         env: *clang
-        run: scripts/ci/apple-types.sh ${{ matrix.check }}
+        run: scripts/ci/apple-types.sh studio
       # Studio's Clippy peaks above the Linux runner's memory limit.
       - name: Clippy
         if: matrix.check == 'clippy'
@@ -174,7 +174,7 @@ jobs:
     if: github.event_name != 'push'
     uses: ./.github/workflows/ios.yml
     with:
-      checked: true
+      preflight: true
 
   xbox:
     needs: repo
