@@ -96,10 +96,7 @@ pub(super) fn show(ui: &Ui, app: &App, at: &Touch, address: &str, id: Option<Tag
 
 /// Run what was asked of the tag at `address`. Whether it opens as well.
 pub(super) fn run(ui: &Ui, app: &mut App, st: &mut LibraryUi, address: &str, ask: Do, actions: &mut Vec<Action>) -> bool {
-    let tag = match Address::parse(address) {
-        Ok(Address::Tag { key, .. }) => key.to_string(),
-        _ => return false,
-    };
+    let Ok(Address::Tag { key, .. }) = Address::parse(address) else { return false };
     match ask {
         Do::Open => return true,
         Do::Uses => {
@@ -108,9 +105,9 @@ pub(super) fn run(ui: &Ui, app: &mut App, st: &mut LibraryUi, address: &str, ask
         }
         Do::Beside(id) => actions.push(Action::OpenTagBeside(id)),
         #[cfg(feature = "native")]
-        Do::Copy => bring::open(app, &tag, true),
+        Do::Copy => bring::open(app, &::workspace::edits::key_text(&key), true),
         #[cfg(feature = "native")]
-        Do::Take => bring::open(app, &tag, false),
+        Do::Take => bring::open(app, &::workspace::edits::key_text(&key), false),
         Do::Put(id) => app.put_in_package(id),
         #[cfg(feature = "native")]
         Do::Export(id) => frame::ask_export(id),
@@ -119,7 +116,7 @@ pub(super) fn run(ui: &Ui, app: &mut App, st: &mut LibraryUi, address: &str, ask
         // Their rows are off.
         #[cfg(not(feature = "native"))]
         Do::Copy | Do::Take | Do::Export(_) | Do::Favourite(_) => {}
-        Do::Path => interact::set_system_text(ui, &tag),
+        Do::Path => interact::set_system_text(ui, &key.to_string()),
     }
     false
 }

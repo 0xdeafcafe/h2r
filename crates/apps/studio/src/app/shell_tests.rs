@@ -1331,6 +1331,37 @@ fn a_level_that_lands_late_does_not_take_the_front() {
     assert!(docs(&app).contains(&Doc::Map), "the level's tab opens");
     assert_eq!(app.front_doc(), Some(Doc::Playlists));
     assert_eq!(app.front_page(), Page::Doc(Doc::Playlists));
+
+    // A page with no document of its own stays in front as well.
+    let (_t, mut app) = opened("late-load-link");
+    app.open_link_page(LinkPage::Fonts);
+    app.wait_loads();
+    app.sync_bench();
+    assert_eq!(app.front_page(), Page::Link(LinkPage::Fonts));
+    app.dispatch(Action::FocusDoc(Doc::Map));
+    app.sync_bench();
+    assert_eq!(app.front_page(), Page::World);
+}
+
+/// A level opened from a link page takes the front from it; one opened
+/// after the level is in keeps it.
+#[test]
+fn a_level_takes_the_front_from_the_page_it_was_opened_from() {
+    let t = Temp::new("load-from-link");
+    std::fs::write(t.0.join("alpha.map"), fixture::fixture()).unwrap();
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.loads.background = true;
+    app.dispatch(Action::OpenSource(t.0.clone()));
+    app.open_link_page(LinkPage::Fonts);
+    app.dispatch(Action::SelectMap("alpha".into()));
+    assert_eq!(app.front_page(), Page::Link(LinkPage::Fonts));
+    app.wait_loads();
+    assert_eq!(app.front_page(), Page::World);
+    // Before the first frame has seen the level.
+    app.open_link_page(LinkPage::Fonts);
+    app.sync_bench();
+    assert_eq!(app.front_page(), Page::Link(LinkPage::Fonts));
 }
 
 /// One asset, one tab: a page key (a review's tag), a field (a Problems

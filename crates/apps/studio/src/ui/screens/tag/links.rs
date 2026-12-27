@@ -473,7 +473,7 @@ fn open(app: &mut App, from: &Address, target: &Target, beside: bool, actions: &
     let here = match target {
         _ if app.browsing().is_some() => None,
         Target::Disc { map, tag, .. } => app.loaded_map().is_some_and(|m| m.eq_ignore_ascii_case(map)).then_some(TagId(*tag)),
-        Target::Node(Address::Tag { key, .. }) => tag_api::find_tag(&app.tags, &key.to_string()),
+        Target::Node(Address::Tag { key, .. }) => tag_api::find_key(&app.tags, key),
         Target::Node(_) => None,
     };
     if let Some(id) = here {
