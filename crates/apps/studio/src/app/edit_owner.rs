@@ -54,6 +54,10 @@ pub enum EditOwner {
     /// Undo and Redo and the keys run the same call
     /// (`App::cinematic_history_step`).
     Cinematic,
+    /// The map's timeline with the meshes' steps in it, while a model is in
+    /// front: what is changed there is in several tags and in the open
+    /// meshes (`App::model_step`).
+    Model,
     /// A tool's stack: for the scenario, the plan draft, block-out
     /// document, edit-mode target or the map's timeline in that order (the
     /// one `App::undo_redo` runs). The timeline is the placements' and the
@@ -96,6 +100,10 @@ impl App {
         // forward and named, never silently to the session behind the page.
         if matches!(self.front_page(), super::shell::Page::Cinematics) {
             return vec![EditOwner::Cinematic];
+        }
+        // A model's own page: a change to it can be in any of its tags.
+        if self.model_in_front() {
+            return vec![EditOwner::Model];
         }
         // A document in front claims the key outright.
         if let Some(doc) = self.undo_target() {
@@ -158,6 +166,7 @@ impl App {
             EditOwner::Environment => (self.environment_can_undo(true), self.environment_can_undo(false)),
             EditOwner::Font => self.font_edit.open.as_ref().map_or((false, false), |o| (o.can_undo(), o.can_redo())),
             EditOwner::Cinematic => self.cinematic_can(),
+            EditOwner::Model => self.model_can(),
             EditOwner::Tool(tool) => match tool {
                 ToolKind::Scenario => {
                     if self.plan_takes_undo() {
@@ -223,6 +232,26 @@ impl App {
         }
     }
 
+    /// Whether `page` shows the tag in front as a model: its own tab, or an
+    /// object's Model lens.
+    pub fn shows_model(&self, page: super::shell::Page) -> bool {
+        use super::frame::{Address, kind_tab};
+        use super::shell::Page;
+        if matches!(page, Page::Link(_) | Page::Scripts | Page::Cinematics) || self.textures_in_front() {
+            return false;
+        }
+        let Some(link) = self.frame.chain.current() else { return false };
+        let Address::Tag { key, .. } = &link.address else { return false };
+        let model = crate::fields::model_view::ID;
+        kind_tab(key.group).is_some_and(|k| k.rich == Some(model) && (link.lens == k.lens || link.lens == model))
+    }
+
+    /// A model of the open map is in front, with its tag's tab: a browsed
+    /// map's steps are its own draft's.
+    fn model_in_front(&self) -> bool {
+        self.tag_browse.is_none() && self.front_tag_doc().is_some() && self.shows_model(self.front_page())
+    }
+
     /// The Fonts page is in front with a font open: Undo and Redo are the
     /// font's alone.
     fn fonts_in_front(&self) -> bool {
@@ -270,6 +299,7 @@ impl App {
             EditOwner::Terrain => "Ground".into(),
             EditOwner::Environment => "Environment".into(),
             EditOwner::Font => self.font_edit.open.as_ref().map_or("Fonts", |o| o.name.as_str()).to_owned(),
+            EditOwner::Model => self.front_tag_doc().map_or_else(|| "Model".to_owned(), |id| self.doc_title(Doc::Tag(id))),
             EditOwner::Cinematic => self.cinematics.selected.clone().unwrap_or_else(|| "Cinematics".to_owned()),
             EditOwner::Tool(ToolKind::Scenario) => self.loaded_map().unwrap_or("Scenario").to_owned(),
             // The Tags tool's own edits are the browsed maps'.
@@ -307,6 +337,11 @@ impl App {
             }
             Some(EditOwner::Font) => self.font_step(!undo),
             Some(EditOwner::Cinematic) => self.run_cinematic(super::CinematicAction::Undo { redo: !undo }),
+            Some(EditOwner::Model) => {
+                if !self.model_step(undo) {
+                    self.edit_nothing(undo);
+                }
+            }
             Some(EditOwner::Tool(tool)) => self.undo_redo(tool, undo),
             None => self.edit_nothing(undo),
         }
@@ -330,6 +365,8 @@ impl App {
                     self.error(why);
                 }
             }
+            // The page in front, or nothing.
+            EditOwner::Model => {}
             EditOwner::Tool(tool) => self.bring_tool_forward(tool),
         }
         // A link page or Home in front still hides it: the one resolver

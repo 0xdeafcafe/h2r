@@ -241,6 +241,9 @@ impl App {
             self.modeling.level_collision_rev += 1;
             self.modeling.for_rev = rev;
         }
+        // The meshes, the tags and what is placed number their steps
+        // together (`app::map_undo`).
+        self.modeling.session.share_steps(self.tags.step_clock());
     }
 
     /// Set (or, with `None`, drop) structure `tag`'s level collision edit.

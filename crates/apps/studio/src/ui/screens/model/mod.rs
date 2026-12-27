@@ -246,11 +246,7 @@ pub(in crate::ui) struct Model {
 
 /// Whether the tag in front is a model or a thing with one, seen as one.
 fn front(app: &App, page: Page) -> bool {
-    if matches!(page, Page::Link(_) | Page::Scripts | Page::Cinematics) || app.textures_in_front() {
-        return false;
-    }
-    let model = |k: frame::KindTab, lens: &str| k.rich == Some(ID) && (lens == k.lens || lens == ID);
-    tag::front(app).is_some_and(|(link, key)| frame::kind_tab(key.group).is_some_and(|k| model(k, &link.lens)))
+    app.shows_model(page)
 }
 
 /// Its keys are free: nothing is typed, no list is open and no part of the

@@ -72,11 +72,15 @@ fn replaced_collision_is_one_step_and_all_or_nothing() {
     assert_eq!(s.mesh(target()).unwrap().counts(), was);
     assert!(!s.can_undo());
 
+    s.share_steps(std::sync::Arc::new(std::sync::atomic::AtomicU64::new(40)));
+    assert_eq!((s.step_serial(), s.redo_serial()), (None, None));
     s.replace_collision(vec![(target(), faces(0))]).unwrap();
+    assert_eq!((s.step_serial(), s.redo_serial()), (Some(41), None));
     assert_eq!(s.mesh(target()).unwrap().counts().2, 4);
     assert!(s.check(Some(target()))[0].refused.is_none());
     assert!(s.undo());
     assert_eq!(s.mesh(target()).unwrap().counts(), was);
+    assert_eq!((s.step_serial(), s.redo_serial()), (None, Some(41)));
 }
 
 /// Every vertex moved up by `dz`.

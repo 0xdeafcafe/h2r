@@ -188,7 +188,7 @@ impl GeometrySession {
     pub fn rebuild_collision(&mut self, tag: TagId) -> Result<(), String> {
         let target = self.collision_rebuild_target(tag)?;
         let change = self.level_over(target, &[])?;
-        self.undo.record(self.state.clone());
+        self.record(self.state.clone(), None);
         self.put_level(tag, change);
         self.rev += 1;
         Ok(())
