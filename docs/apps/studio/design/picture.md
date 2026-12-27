@@ -110,7 +110,9 @@ go. Each is cut and turned to fit every piece of the picture it meets
 The tool's options and the picked stripe are the same, and **This stripe**
 under the layers has the rest: how many bands, and how much of the old wear
 shows. The layer stays a stripe until something else paints on it. Its outline
-is on both sides, on the model only where it can be seen.
+is on both sides, on the model only where it can be seen. At the foot of the
+picture is how many pieces it met: **One stripe, 57 pieces**. The pointer on
+that outlines every one of them whole, on both sides.
 
 ## Wrap
 

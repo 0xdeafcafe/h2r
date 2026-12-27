@@ -3,6 +3,7 @@
 //! ([`hand`], [`tools`]).
 
 mod bring;
+mod chip;
 mod colour;
 mod frames;
 mod hand;
@@ -26,6 +27,7 @@ use bitmap_edit::LayerId;
 use dear_imgui_rs::{Key, Ui, sys};
 use map::{FourCC, TagId};
 
+use self::chip::Chip;
 use self::colour::Colour;
 use self::frames::Frames;
 use self::hand::{Hand, Hold};
@@ -36,7 +38,7 @@ use self::see::See;
 use self::sheet::{How, Sheet};
 use self::stripe::{Bands, Pointer, Way};
 use self::tools::Said;
-use self::wrap::Wrap;
+use self::wrap::{Of, Wrap};
 use super::parts::Run;
 use super::tag;
 pub(in crate::ui) use self::start::NewPicture;
@@ -480,7 +482,7 @@ impl Picture {
         if let Some(at) = self.wrap.go.take() {
             self.sheet.view.go(at);
         }
-        let lies = if self.view == View::Wrap || sides == Sides::Both { self.wrap.lies(cx, &self.hand) } else { wrap::Lies::default() };
+        let lies = self.wrap.lies(cx, &self.hand);
         let bands = self.bands.on_picture();
         let mut marks = lies.marks();
         marks.extend(bands.marks());
@@ -505,7 +507,17 @@ impl Picture {
             }
         }
         tools::at_pointer(ui, cx.app, &mut self.hand);
-        self.sheet.glass(ui, cx.app, [x, y + room[1]]);
+        let mut foot_at = [x, y + room[1]];
+        if let Some((words, faces)) = self.bands.said() {
+            let does = "Every piece of the picture that it meets. It is as wide on each as on the model. Outlines them on both sides";
+            let chip = Chip { id: "picture-stripe-is", words: &words, more: "cut and turned to fit each", does };
+            let on = chip.show(ui, foot_at, room[0]);
+            self.wrap.outline(Of::Stripe, on.then_some(faces));
+            foot_at[1] -= size::TOOL + space::ICON;
+        } else {
+            self.wrap.outline(Of::Stripe, None);
+        }
+        self.sheet.glass(ui, cx.app, foot_at);
         ui.set_cursor_screen_pos([x, foot]);
         let on = on_thing.or(hit.touch.hovered.then_some(hit.touch.id));
         if on.is_some_and(|id| tabbed(ui, id)) && !self.sheet.busy() {

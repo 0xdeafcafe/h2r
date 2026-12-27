@@ -229,6 +229,11 @@ fn a_stripe_is_put_on_what_wears_the_picture_and_dragged_on_either() {
     assert_eq!(steps(&app), was + 1, "a band and its first drag are one step");
     let (_, first) = app.stripe_picked().unwrap();
     assert_eq!(first.bands.len(), 1);
+    let is = h.scene.items.iter().find(|i| i.label.ends_with("###picture-stripe-is")).map(|i| i.label.clone());
+    assert_eq!(is.as_deref(), Some("One stripe, 1 piece###picture-stripe-is"));
+    // The chip is over the picture: a press on it is not one on that.
+    click(&mut h, &mut app, "screen-picture>###picture-stripe-is");
+    assert_eq!(steps(&app), was + 1);
 
     // It is taken hold of where it was let go, and slid on the picture too.
     drag(&mut h, &mut app, &on(0.52, 0.5), &on(0.48, 0.5));

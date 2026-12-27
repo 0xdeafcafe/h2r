@@ -4,6 +4,7 @@
 //! ([`bitmap_edit::unwrap`]), and where a point of the drawn preview meets
 //! it.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use bitmap_edit::unwrap::{self, FaceName, Lay, Line, Lines, Unwrap};
@@ -214,6 +215,25 @@ impl Skin {
             on_picture: unwrap::in_pixels(&lines, [self.map.width(), self.map.height()]),
             on_model: self.unwrap.on_model(self.with(n, piece)),
         }
+    }
+
+    /// The lines round every piece that one of `faces` is in.
+    pub(crate) fn around(&self, faces: &[u32]) -> Marked {
+        let of = |n: &u32| self.unwrap.piece_of(*n as usize);
+        let pieces: BTreeSet<u32> = faces.iter().filter_map(of).collect();
+        let size = [self.map.width(), self.map.height()];
+        let mut all = Marked {
+            face: faces.first().copied().unwrap_or_default(),
+            piece: true,
+            ..Marked::default()
+        };
+        for piece in pieces {
+            let lines = self.unwrap.piece_outline(piece, Lay::OnPicture);
+            all.on_picture.extend(unwrap::in_pixels(&lines, size));
+            let on_model = self.unwrap.on_model(self.unwrap.piece(piece));
+            all.on_model.extend(on_model);
+        }
+        all
     }
 
     /// The lines of `m` on the thing, in the picture of it that is drawn
@@ -544,6 +564,11 @@ mod tests {
         assert!((0..2).all(|k| lo[k] <= -0.5 && hi[k] >= 0.5));
         assert_eq!(skin.tints.len(), 2);
         assert_eq!(skin.stretched.len(), 2);
+        // The piece they are both in is round them once.
+        let both = skin.around(&[first, second]);
+        assert_eq!(both.on_picture, whole.on_picture);
+        assert_eq!(skin.seen(&both, &orbit, SIZE).len(), 4);
+        assert!(skin.around(&[]).on_picture.is_empty());
     }
 
     #[test]

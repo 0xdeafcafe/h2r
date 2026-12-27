@@ -579,9 +579,16 @@ impl Bands {
         }
     }
 
-    /// How many pieces of the picture the picked stripe is on.
-    pub(super) fn pieces(&self) -> Option<usize> {
-        self.laid.as_ref().map(|l| l.is.pieces)
+    /// What is said of the picked stripe over the picture, and the faces it
+    /// is on.
+    pub(super) fn said(&self) -> Option<(String, &[u32])> {
+        let is = &self.laid.as_ref()?.is;
+        let words = match is.pieces {
+            0 => "One stripe, on none of it".to_owned(),
+            1 => "One stripe, 1 piece".to_owned(),
+            n => format!("One stripe, {n} pieces"),
+        };
+        Some((words, &is.faces))
     }
 }
 

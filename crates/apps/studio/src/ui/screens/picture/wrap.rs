@@ -123,6 +123,21 @@ pub(super) struct Wrap {
     pub go: Option<[f32; 2]>,
     /// The pointer on the thing, while the stripe tool is in hand.
     pub band: Option<(Pointer, Way)>,
+    /// What a chip has shown while the pointer is on it: the lines round the
+    /// pieces its faces are in.
+    outlined: Option<Outlined>,
+}
+
+/// Whose faces are outlined.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Of {
+    Stripe,
+}
+
+struct Outlined {
+    of: Of,
+    faces: Vec<u32>,
+    lines: Marked,
 }
 
 /// What goes over the picture.
@@ -136,11 +151,16 @@ pub(super) struct Lies {
     /// Where the pointer on the thing is on the picture, and how wide the
     /// brush is there.
     ring: Option<([f32; 2], f32)>,
+    /// The pieces a chip shows.
+    outlined: Vec<Line>,
 }
 
 impl Lies {
     pub(super) fn marks(&self) -> Vec<Mark<'_>> {
         let mut marks = self.laid();
+        if !self.outlined.is_empty() {
+            marks.push(Mark::Wires { lines: &self.outlined, ink: t::ACCENT });
+        }
         marks.extend(self.ring.map(|(at, across)| Mark::Ring { at, across, whole: 1.0 }));
         marks
     }
@@ -216,7 +236,8 @@ impl Wrap {
     /// What goes over the picture, once the thing is drawn.
     pub(super) fn lies(&mut self, cx: &mut Cx<'_, '_>, hand: &Hand) -> Lies {
         let ring = self.ring.map(|at| (at, wide(hand)));
-        let Some(skin) = self.skin.clone().filter(|_| !self.plain) else { return Lies { ring, ..Lies::default() } };
+        let outlined = self.outlined.as_ref().map(|o| o.lines.on_picture.clone()).unwrap_or_default();
+        let Some(skin) = self.skin.clone().filter(|_| !self.plain) else { return Lies { ring, outlined, ..Lies::default() } };
         let checker = (self.ways.look == Look::Checker).then(|| {
             let squares = cx.app.bitmap_preview.checker([skin.map.width(), skin.map.height()]);
             cx.studio.map_list.picture(cx.gpu, "picture-squares", &squares)
@@ -228,7 +249,24 @@ impl Wrap {
         let picked = on(marked(picked, &skin, self.picked, whole));
         let mut lit = on(marked(here, &skin, self.here.filter(|_| !paints), whole));
         lit.extend(on(marked(there, &skin, self.there.filter(|_| self.ways.picks), whole)));
-        Lies { ways: self.ways, skin: Some(skin), checker: checker.flatten(), picked, lit, ring }
+        Lies { ways: self.ways, skin: Some(skin), checker: checker.flatten(), picked, lit, ring, outlined }
+    }
+
+    /// Has every piece that `faces` are in outlined on both sides from the
+    /// next frame on, and with `None` what `of` had is not any more.
+    pub(super) fn outline(&mut self, of: Of, faces: Option<&[u32]>) {
+        let had = self.outlined.as_ref().filter(|o| o.of == of);
+        let Some((skin, faces)) = self.skin.as_ref().zip(faces) else {
+            if had.is_some() {
+                self.outlined = None;
+                crate::perf::keep_drawing(KEY);
+            }
+            return;
+        };
+        if had.is_none_or(|o| o.faces != faces) {
+            self.outlined = Some(Outlined { of, faces: faces.to_vec(), lines: skin.around(faces) });
+            crate::perf::keep_drawing(KEY);
+        }
     }
 
     /// The thing's faces on the picture, once they are laid out.
@@ -388,6 +426,9 @@ impl Wrap {
         };
         let mut over = skin.as_ref().map(|s| self.round(s, &orbit, size)).unwrap_or_default();
         over.extend(bands.on_thing(&orbit, size, room));
+        if let (Some(skin), Some(o)) = (&skin, &self.outlined) {
+            over.extend(skin.seen(&o.lines, &orbit, size).into_iter().map(|[from, to]| Over::Line { from, to, ink: t::ACCENT }));
+        }
         over.extend(ring.windows(2).map(|p| Over::Line { from: p[0], to: p[1], ink: t::TEXT }));
         over.extend(reads.windows(2).map(|p| Over::Line { from: p[0], to: p[1], ink: t::ACCENT }));
         if let Doing::Line { from } = self.doing {
@@ -461,7 +502,7 @@ impl Wrap {
         };
         if !same {
             (self.picked, self.here, self.there, self.lines) = (None, None, None, Default::default());
-            (self.last, self.copies) = (None, None);
+            (self.last, self.copies, self.outlined) = (None, None, None);
             self.skin = skin;
         }
     }
