@@ -435,19 +435,7 @@ impl Timeline<'_> {
         let dl = theme::paint();
         fill(&dl, corner, [x + wide, foot], t::PANE);
         // The names' column, whose edge drags.
-        if names > 0.0 {
-            ui.set_cursor_screen_pos([x + names - 3.0, y]);
-            let edge = aside(ui, || touch(ui, &format!("##{}-names", self.id), [6.0, size::RULER], &Tip::new("Names", "Drag to make the names wider. Double click puts them back")));
-            if edge.hovered || edge.held {
-                ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
-            }
-            if live && edge.pressed {
-                span.hand = Hand::Names;
-            }
-            if live && edge.hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
-                span.names = NAMES[0];
-            }
-        }
+        self.edge(ui, "names", [x + names, y], size::RULER, live, span);
         ui.set_cursor_screen_pos([x + names, y]);
         let tip = Tip::new("Ruler", "Click to go there, drag to play under the pointer. Shift and a drag sets the part that repeats").key(Bound::Own("Space"));
         let on = touch(ui, &format!("##{}-ruler", self.id), [(wide - names).max(1.0), size::RULER], &tip);
@@ -520,6 +508,28 @@ impl Timeline<'_> {
         }
     }
 
+    /// The edge between the names and the bars, `high` tall from `at`.
+    /// Whether it is under the pointer or in the hand.
+    fn edge(&self, ui: &Ui, id: &str, at: [f32; 2], high: f32, live: bool, span: &mut Span) -> bool {
+        if span.names <= 0.0 {
+            return false;
+        }
+        ui.set_cursor_screen_pos([at[0] - 3.0, at[1]]);
+        let tip = Tip::new("Names", "Drag to make the names wider. Double click puts them back");
+        let edge = aside(ui, || touch(ui, &format!("##{}-{id}", self.id), [6.0, high.max(1.0)], &tip));
+        let lit = edge.hovered || edge.held;
+        if lit {
+            ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
+        }
+        if live && edge.pressed {
+            span.hand = Hand::Names;
+        }
+        if live && edge.hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
+            span.names = NAMES[0];
+        }
+        lit
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn rows(&self, ui: &Ui, room: [f32; 2], names: f32, across: &Across, live: bool, span: &mut Span, hits: &mut Vec<Hit>) {
         let [x, top] = ui.cursor_screen_pos();
@@ -541,6 +551,7 @@ impl Timeline<'_> {
         }
         // What takes a press is laid from the top down: the first one under
         // the pointer has it.
+        let lit = self.edge(ui, "names-edge", [x + names, sight], room[1], live, span);
         let mut drawn: Vec<Drawn> = Vec::new();
         for (n, row) in rows.iter().enumerate() {
             if names > 0.0 && (row.top + row.high < sight || row.top > sight + room[1]) {
@@ -586,7 +597,7 @@ impl Timeline<'_> {
         let head = across.x(span.head).round();
         fill(&dl, [head, sight], [head + 1.0, sight + room[1]], t::ON_SELECTED);
         drop(clip);
-        fill(&dl, [x + names - 1.0, sight], [x + names, sight + room[1]], t::LINE);
+        fill(&dl, [x + names - 1.0, sight], [x + names, sight + room[1]], if lit { t::LINK } else { t::LINE });
         if let Some(takes) = self.takes
             && let Some(what) = drag::land(ui, [x + names, sight], [x + width, sight + room[1]], |c| takes(c))
         {

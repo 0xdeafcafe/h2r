@@ -36,7 +36,7 @@ use native_render::gpu::Image;
 use native_render::particle_compute::{Blend, DrawBinding, GpuParticles, ParticleCompute, ParticleDraw};
 use native_render::particle_definition::{self as pd, Sheet};
 use native_render::particle_mirror::{self, Key};
-use native_render::particle_system::{Definition, GUEST, HELD_INPUTS, MAX_CAPACITY, Spawn, Sprite};
+use native_render::particle_system::{Definition, GUEST, HELD_INPUTS, MAX_CAPACITY, Spawn, Sprite, flag};
 use tags::effects::function::Tables;
 use tags::effects::particle::Particle as ParticleTag;
 
@@ -63,12 +63,15 @@ pub const CAPACITY: u32 = if (preview::MAX_PARTICLES as u32) < MAX_CAPACITY {
 } else {
     MAX_CAPACITY
 };
-/// The packed tint each birth carries (particle `+0x3c`): white.
+/// A birth's packed tint that leaves the particle's own colour as it is.
 pub const WHITE: u32 = 0x00ff_ffff;
+/// The looks one particle is drawn with in a picture at most: each is a
+/// draw of its own.
+pub const LOOKS: usize = 24;
 
 /// What the picture does not take from the game, said under it.
 pub const APPROXIMATIONS: &str = "Placed by ick's emitter model: no movement tag (gravity, drag, \
-collision), ick's random draws, emitter tint and size 1, every location at the origin. \
+collision), ick's random draws, every location at the origin. \
 Unlit, on an empty stage.";
 
 /// A `prt3` ready to draw: all the frame graph's system holds but its
@@ -76,7 +79,11 @@ Unlit, on an empty stage.";
 pub struct System {
     pub particle: TagId,
     /// `particle_definition::definition`, its look from the template, then
-    /// `particle_mirror::owned` with the emitter's tint and size at 1.
+    /// `particle_mirror::owned` with the emitter's alpha and size at 1
+    /// ([`Look`] gives a draw its own). It takes each birth's tint, which
+    /// carries the emitter's: the game tints a particle that asks for it
+    /// (flag `0x180`) by the light where it is, times [`TINT_SCALE`], and in
+    /// a plain light the two make 1.
     pub definition: Definition,
     pub sprites: Vec<Sprite>,
     pub blend: Blend,
@@ -238,10 +245,11 @@ pub fn build<R: Read + Seek>(
             tags_material::ShaderLibrary::read(map).map_err(|e| format!("the shader library does not read: {e}"))?;
         definition.look.bump = native_render::particle_material::bump_matrix(&mut library, particle).map_err(refusal)?;
     }
-    let definition = particle_mirror::owned(
+    let mut definition = particle_mirror::owned(
         &definition,
         &Key { definition: root, bitmap: bitmap_at, tint: [1f32.to_bits(); 4], size: 1f32.to_bits() },
     );
+    (definition.flags, definition.tint) = (definition.flags | flag::PARTICLE_TINT, [1.0; 4]);
     let mut sprites = sheet.as_ref().map(Sheet::sprites).unwrap_or_default();
     let mut used: Vec<u16> = pages.iter().flatten().copied().collect();
     used.sort_unstable();
@@ -290,7 +298,7 @@ pub fn words(random: [f32; 4]) -> u32 {
 /// `dot` as the mirror's birth at the preview's `clock`: at its own age
 /// and lifespan, with its draws, its spin phase and the held inputs at
 /// their schematic values (`preview::inputs`), its velocity as the axis
-/// the axis classes face along, and a white tint.
+/// the axis classes face along, and no tint of its own.
 pub fn birth(dot: &Dot, clock: f32, id: u32) -> Spawn {
     let v = preview::inputs(dot.age, dot.lived, dot.random, dot.system_age, clock);
     let axis = if dot.velocity.iter().any(|x| *x != 0.0) { dot.velocity } else { [0.0, 0.0, 1.0] };
@@ -310,11 +318,60 @@ pub fn birth(dot: &Dot, clock: f32, id: u32) -> Spawn {
     }
 }
 
-/// The births of `dots` by the particle their system draws, in the order
-/// the effect first names each (one GPU system a tag, as the game draws a
-/// definition), at most [`CAPACITY`] a tag.
-pub fn births_by_particle(effect: &Effect, dots: &[Dot], clock: f32) -> Vec<(TagId, Vec<Spawn>)> {
-    let mut out: Vec<(TagId, Vec<Spawn>)> = Vec::new();
+/// What a draw takes from the emitter for all its births: the callback's
+/// alpha and size (`particle_mirror::Key`). Its colour is each birth's tint.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Look {
+    pub alpha: f32,
+    pub size: f32,
+}
+
+impl Look {
+    pub const ONE: Self = Self { alpha: 1.0, size: 1.0 };
+
+    /// How far apart two looks are; up to 1 they are drawn as one.
+    fn apart(self, other: Self) -> f32 {
+        let size = (self.size - other.size).abs() / (0.04 * self.size.max(other.size)).max(1e-4);
+        ((self.alpha - other.alpha).abs() * 32.0).max(size)
+    }
+}
+
+/// The births one draw makes: of one particle, with one look.
+#[derive(Clone, Debug)]
+pub struct Batch {
+    pub particle: TagId,
+    pub look: Look,
+    pub births: Vec<Spawn>,
+}
+
+impl Batch {
+    /// What it shows, in words that are others when it shows another thing.
+    pub fn key(&self, out: &mut Vec<u32>) {
+        out.extend([self.particle.0, self.look.alpha.to_bits(), self.look.size.to_bits(), self.births.len() as u32]);
+        out.extend(self.births.iter().flat_map(|b| {
+            let [x, y, z] = b.position.map(f32::to_bits);
+            [b.age.to_bits(), x, y, z, b.tint]
+        }));
+    }
+}
+
+/// The particles `draws` need, each once.
+pub fn particles(draws: &[Batch]) -> Vec<TagId> {
+    let mut out = Vec::new();
+    for b in draws {
+        if !out.contains(&b.particle) {
+            out.push(b.particle);
+        }
+    }
+    out
+}
+
+/// The births of `dots` by the particle their system draws and what their
+/// emitter gives them ([`preview::given`]), a particle's together, in the
+/// order the effect first names each. A draw holds at most [`CAPACITY`], a
+/// particle has at most [`LOOKS`] of them.
+pub fn births_by_particle(effect: &Effect, dots: &[Dot], clock: f32) -> Vec<Batch> {
+    let mut out: Vec<(TagId, Vec<Batch>)> = Vec::new();
     for (n, d) in dots.iter().enumerate() {
         let Some(s) = effect.events.get(d.event).and_then(|e| e.systems.iter().find(|s| s.index as usize == d.system)) else {
             continue;
@@ -329,11 +386,27 @@ pub fn births_by_particle(effect: &Effect, dots: &[Dot], clock: f32) -> Vec<(Tag
                 out.len() - 1
             }
         };
-        if out[k].1.len() < CAPACITY as usize {
-            out[k].1.push(birth(d, clock, n as u32 + 1));
+        let mut spawn = birth(d, clock, n as u32 + 1);
+        let look = s.emitters.get(d.emitter).map_or(Look::ONE, |e| {
+            let g = preview::given(e, d, clock);
+            // The packed tint has red in the low byte.
+            spawn.tint = (g.tint >> 16) & 0xff | g.tint & 0xff00 | (g.tint & 0xff) << 16;
+            Look { alpha: g.alpha, size: g.size }
+        });
+        let batches = &mut out[k].1;
+        let near = batches
+            .iter()
+            .enumerate()
+            .map(|(i, b)| (i, b.look.apart(look)))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .filter(|(_, apart)| *apart <= 1.0 || batches.len() >= LOOKS);
+        match near {
+            Some((i, _)) if batches[i].births.len() < CAPACITY as usize => batches[i].births.push(spawn),
+            Some(_) => {}
+            None => batches.push(Batch { particle: s.particle, look, births: vec![spawn] }),
         }
     }
-    out
+    out.into_iter().flat_map(|(_, batches)| batches).collect()
 }
 
 /// A particle alone across one `life` of seconds: `n` births, birth
@@ -403,6 +476,8 @@ pub fn strip_camera(n: usize, spacing: f32, size: [u32; 2]) -> RenderCamera {
 struct Drawn {
     key: (TagId, u64),
     blend: Blend,
+    /// The particle's, without a look.
+    definition: Definition,
     particles: GpuParticles,
     binding: DrawBinding,
     _sprite: wgpu::TextureView,
@@ -501,65 +576,59 @@ impl Stage {
         self.systems.retain(|d| d.key.0 != system.particle);
         let particles = GpuParticles::new(device, &self.compute, &system.definition, &system.sprites, CAPACITY)
             .map_err(|r| format!("the GPU system was refused: {r:?}"))?;
-        particles.set_definition(queue, &system.definition);
         let draw = self
             .draws
             .entry(system.blend)
             .or_insert_with(|| ParticleDraw::new(device, FORMAT, Some(DEPTH), system.blend));
         let sprite = native_render::gpu::texture(device, queue, &system.image, "studio particle sprite");
         let binding = draw.bind_frame(device, &particles, &self.view, &sprite, &self.sampler, Some(&self.frame_view), None);
-        self.systems.push(Drawn { key, blend: system.blend, particles, binding, _sprite: sprite });
+        self.systems.push(Drawn { key, blend: system.blend, definition: system.definition, particles, binding, _sprite: sprite });
         Ok(())
     }
 
-    /// One picture: each prepared system of `draws` mirrored from its
-    /// births and drawn in order with `camera`, over `background`
-    /// (sRGB-encoded, as the picture). A system not prepared is skipped.
+    /// One picture: each of `draws` mirrored from its births and drawn in
+    /// order with `camera`, over `background` (sRGB-encoded, as the
+    /// picture). One whose system is not prepared is skipped.
     pub fn draw(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         camera: &RenderCamera,
         background: [f64; 3],
-        draws: &[(TagId, Vec<Spawn>)],
+        draws: &[Batch],
     ) {
         let view = native_render::particle_set::view(camera);
         queue.write_buffer(&self.view, 0, view.as_bytes());
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("studio particle preview"),
-        });
-        let mut order = Vec::new();
-        for (tag, births) in draws {
-            if let Some(k) = self.systems.iter().position(|d| d.key.0 == *tag) {
-                let d = &mut self.systems[k];
-                d.particles.emit(&births[..births.len().min(CAPACITY as usize)]);
-                d.particles.mirror(&self.compute, queue, &mut encoder);
-                order.push(k);
-            }
-        }
+        let commands = || {
+            device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("studio particle preview") })
+        };
         let [r, g, b] = background;
-        let clear = wgpu::Color { r, g, b, a: 1.0 };
-        let mut cleared = false;
         let extent = wgpu::Extent3d { width: self.size[0], height: self.size[1], depth_or_array_layers: 1 };
-        if order.is_empty() {
-            drop(begin(&mut encoder, &self.colour_view, &self.depth_view, Some(clear)));
-        }
-        for k in order {
-            let d = &self.systems[k];
-            // A distortion draw reads the picture as it is before it: the
-            // pass ends and the copy is made (`frame_graph::particles`).
+        let mut encoder = commands();
+        drop(begin(&mut encoder, &self.colour_view, &self.depth_view, Some(wgpu::Color { r, g, b, a: 1.0 })));
+        for batch in draws {
+            let Some(d) = self.systems.iter_mut().find(|d| d.key.0 == batch.particle) else {
+                continue;
+            };
+            let definition = Definition {
+                tint: [batch.look.alpha, d.definition.tint[1], d.definition.tint[2], d.definition.tint[3]],
+                size_scale: batch.look.size,
+                ..d.definition
+            };
+            d.particles.set_definition(queue, &definition);
+            d.particles.emit(&batch.births[..batch.births.len().min(CAPACITY as usize)]);
+            d.particles.mirror(&self.compute, queue, &mut encoder);
+            // A distortion draw reads the picture as it is before it
+            // (`frame_graph::particles`).
             if d.blend.plan().frame() {
-                if !cleared {
-                    drop(begin(&mut encoder, &self.colour_view, &self.depth_view, Some(clear)));
-                    cleared = true;
-                }
                 encoder.copy_texture_to_texture(self.colour.as_image_copy(), self.frame.as_image_copy(), extent);
             }
-            let mut pass = begin(&mut encoder, &self.colour_view, &self.depth_view, (!cleared).then_some(clear));
-            cleared = true;
             if let Some(draw) = self.draws.get(&d.blend) {
-                draw.draw(&mut pass, &d.particles, &d.binding);
+                draw.draw(&mut begin(&mut encoder, &self.colour_view, &self.depth_view, None), &d.particles, &d.binding);
             }
+            // The next batch of the same particle writes the same buffers,
+            // which hold for a whole submission.
+            queue.submit([std::mem::replace(&mut encoder, commands()).finish()]);
         }
         queue.submit([encoder.finish()]);
     }

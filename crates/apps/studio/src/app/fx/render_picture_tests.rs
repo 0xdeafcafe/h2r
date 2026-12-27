@@ -22,8 +22,10 @@ fn particle() -> Particle {
     }
 }
 
-fn at(position: [f32; 3]) -> Spawn {
-    Spawn { position, ..Default::default() }
+/// Births at `places`, seen `size` across.
+fn at(size: f32, places: &[[f32; 3]]) -> [Batch; 1] {
+    let births = places.iter().map(|&position| Spawn { position, ..Default::default() }).collect();
+    [Batch { particle: TagId(1), look: Look { size, ..Look::ONE }, births }]
 }
 
 #[test]
@@ -41,13 +43,14 @@ fn a_tag_on_another_map_is_named_by_group_and_path() {
 #[test]
 fn the_fitted_camera_holds_the_farthest_birth() {
     assert_eq!(fit_distance(&[]), DISTANCE);
-    assert_eq!(fit_distance(&[(TagId(1), vec![at([0.0; 3])])]), DISTANCE);
-    let near = fit_distance(&[(TagId(1), vec![at([0.1, 0.0, 0.0])])]);
-    let far = fit_distance(&[(TagId(1), vec![at([0.1, 0.0, 0.0]), at([0.0, 20.0, 0.0])])]);
+    assert_eq!(fit_distance(&at(1.0, &[[0.0; 3]])), DISTANCE);
+    let near = fit_distance(&at(1.0, &[[0.1, 0.0, 0.0]]));
+    let far = fit_distance(&at(1.0, &[[0.1, 0.0, 0.0], [0.0, 20.0, 0.0]]));
     assert!(near >= DISTANCE * 0.1 && near < far, "{near} {far}");
     // From `far`, a point 20 out off the view axis is inside the half-angle.
     assert!((20.0f32 / (far - 20.0)).atan() < FOV / 2.0, "{far}");
-    assert!(fit_distance(&[(TagId(1), vec![at([f32::NAN, 0.0, 0.0])])]).is_finite());
+    assert!(fit_distance(&at(1.0, &[[f32::NAN, 0.0, 0.0]])).is_finite());
+    assert!(fit_distance(&at(6.0, &[[0.1, 0.0, 0.0]])) > near, "large ones need more room");
 }
 
 #[test]
@@ -61,7 +64,7 @@ fn a_particle_alone_is_a_strip_of_one_life() {
     let p = Subject::Particle { particle: TagId(7), read: particle(), within: None };
     let plan = plan(&p, None, Orbit::default(), [480, 320]);
     assert_eq!(plan.draws.len(), 1);
-    assert_eq!(plan.draws[0].0, TagId(7));
+    assert_eq!(plan.draws[0].particle, TagId(7));
     assert_eq!(plan.particles(), ALONE);
     assert_eq!(plan.length, ALONE_LIFE);
     assert!(matches!(plan.framing, Framing::Alone { n: ALONE, .. }));

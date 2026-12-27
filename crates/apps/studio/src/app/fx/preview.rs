@@ -12,8 +12,9 @@
 //! the engine's evaluator, ported (`tags::effects::Property::evaluate`).
 //! What it leaves out: movement (`pmov`: gravity, drag, collision), the
 //! game's random stream and unit-vector table (a hash stands in), the
-//! two basis floats of shapes 6 and 7 (1 and 1), event skips, locations
-//! (every location is the origin) and the system's level of detail.
+//! two basis floats of shapes 6 and 7 (1 and 1), event skips, markers
+//! (every location is the origin; one the game names itself, such as `up`,
+//! is turned its way) and the system's level of detail.
 
 use super::{Effect, Emitter, Particle, System};
 
@@ -216,10 +217,43 @@ pub fn effect(effect: &Effect, t: f32) -> Vec<Dot> {
     let mut out = Vec::new();
     for (i, (ev, window)) in effect.events.iter().zip(effect.timeline()).enumerate() {
         for s in &ev.systems {
+            let from = out.len();
             system(s, window, t, i, &mut out);
+            if let Some(way) = effect.way(s) {
+                for dot in &mut out[from..] {
+                    (dot.position, dot.velocity) = (way.turned(dot.position), way.turned(dot.velocity));
+                }
+            }
         }
     }
     out
+}
+
+/// What an emitter multiplies its particle's own curves by.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Given {
+    pub alpha: f32,
+    /// Packed RGB, red in bits 16 to 23.
+    pub tint: u32,
+    pub size: f32,
+}
+
+/// What `emitter` gives `dot` at the preview's `clock`: its `+0x68`,
+/// `+0x58` and `+0x48`, over the particle's own inputs. The game reads those
+/// its `+0xb0` names once for the emitter; they use inputs all of its
+/// particles share, so each particle's answer is the same. One without a
+/// function changes nothing.
+pub fn given(emitter: &Emitter, dot: &Dot, clock: f32) -> Given {
+    let v = inputs(dot.age, dot.lived, dot.random, dot.system_age, clock);
+    let number = |offset: u32| {
+        let value = emitter.prop(offset).filter(|p| p.function.is_ok()).map_or(1.0, |p| p.value(&v));
+        if value.is_finite() { value.max(0.0) } else { 1.0 }
+    };
+    Given {
+        alpha: number(0x68),
+        tint: emitter.prop(0x58).and_then(|p| p.colour(&v)).unwrap_or(0xffff_ffff) & 0x00ff_ffff,
+        size: number(0x48),
+    }
 }
 
 /// What a particle looks like at its age: colour (packed ARGB, the
@@ -229,18 +263,7 @@ pub fn look(particle: Option<&Particle>, dot: &Dot) -> (u32, f32) {
         return (0xffff_ffff, 0.1);
     };
     let v = inputs(dot.age, 0.0, dot.random, 0.0, 0.0);
-    let colour = p
-        .prop(0x1c)
-        .and_then(|c| c.function.as_ref().ok().map(|f| (c, f)))
-        .map_or(0xffff_ffff, |(c, f)| {
-            // The colour property's raw output picks along the function's
-            // colour stops (`Function::output_colour`).
-            let raw = f.evaluate(
-                v.get(c.record.input.max(0) as usize).copied().unwrap_or(0.0),
-                v.get(c.record.range_input.max(0) as usize).copied().unwrap_or(0.0),
-            );
-            f.output_colour(raw)
-        });
+    let colour = p.prop(0x1c).and_then(|c| c.colour(&v)).unwrap_or(0xffff_ffff);
     let alpha = p.prop(0x2c).map_or(1.0, |a| a.value(&v)).clamp(0.0, 1.0);
     let size = p.prop(0x3c).map_or(0.1, |s| s.value(&v));
     let a = ((colour >> 24) as f32 / 255.0 * alpha * 255.0).round() as u32;

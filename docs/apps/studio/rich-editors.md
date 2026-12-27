@@ -1241,10 +1241,15 @@ The particles are Studio's, not the game's: the emitter model below
 places each one and it becomes a mirror birth at its own age and lifespan
 (`render::birth`, the shape of `particle_mirror::spawn`), so the GPU
 evaluates every curve, picks the sprite and blends it as the game does,
-but where it is comes from that model. It leaves out the movement tag, the
-game's random draws, an emitter's tint and size (1 here) and all light (no
-sun or smoke shadow). A location is at the origin unless the effect is
-**Fired from** an object that has its marker.
+but where it is comes from that model. What the emitter gives a particle
+(its size, tint and alpha, `preview::given`) goes in as the game's callback
+takes it: the tint with each birth, the alpha and size for a whole draw, so
+particles whose alpha or size differ are drawn apart (`render::Batch`). It
+leaves out the movement tag, the game's random draws and all light (no
+sun or smoke shadow; a particle the game tints by the light round it is as
+in a plain one). A location is at the origin unless the effect is
+**Fired from** an object that has its marker; one of the game's own names
+(`fx::WAYS`: `up`, `gravity`) is turned its way.
 
 The emitter model is `app::fx::preview`, not the game's
 particle code. It reads the records as the engine does (docs/formats/tags/effects.md,

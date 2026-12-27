@@ -14,6 +14,7 @@ use super::plain::icon_of;
 use super::value::{self, Dot, Unit};
 use super::Open;
 use crate::app::effect_edit::{EffectAction, Paste};
+use crate::app::fx::way;
 use crate::app::{Action, App, Doc};
 use crate::ui::kit::bar;
 use crate::ui::kit::button::Tool;
@@ -67,6 +68,12 @@ pub(super) fn code(part: Part) -> u32 {
         Part::Alone => ALONE,
         Part::Own(n) => ALONE | (n as u32 + 1),
     }
+}
+
+/// Where an item at `marker` is, beside its name: a way of the game's own,
+/// or a marker of the object.
+pub(super) fn starts_at(marker: &str) -> String {
+    way(marker).map_or_else(|| format!("at its marker {marker}"), |w| w.words.to_owned())
 }
 
 /// What the number `code` is of.
@@ -382,9 +389,9 @@ impl Line {
         let trims = item.id.list != List::Parts && open.off.is_none();
         let bar = Bar { from, to: from + (length + item.after).max(TICK) as f32, spread: None, colour: colour_of(item.kind), moves: open.off.is_none(), trims: [false, trims] };
         let note = match item.kind {
-            Kind::Particles => item.marker.as_ref().map_or_else(String::new, |m| format!("at the {m}")),
+            Kind::Particles => item.marker.as_deref().map_or_else(String::new, starts_at),
             Kind::Sound => "whole".to_owned(),
-            _ => "Seen in the game only".to_owned(),
+            _ => "In the game only".to_owned(),
         };
         let wrong = open.wrong.get(&item.id);
         let does = match (wrong, item.kind, &item.reference) {
@@ -967,6 +974,12 @@ mod tests {
         for p in parts {
             assert_eq!(part(code(p)), Some(p));
         }
+    }
+
+    #[test]
+    fn a_marker_is_told_from_a_way_of_the_games() {
+        assert_eq!(starts_at("up"), "upwards");
+        assert_eq!(starts_at("up_front"), "at its marker up_front");
     }
 
     #[test]

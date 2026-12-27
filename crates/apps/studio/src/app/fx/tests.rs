@@ -177,11 +177,54 @@ fn the_rendered_preview_births_each_particle_for_its_systems_prt3() {
     let dots = preview::effect(&e, 0.5);
     let by = render::births_by_particle(&e, &dots, 0.5);
     assert_eq!(by.len(), 1);
-    assert_eq!(by[0].0, TagId(PRT3_ID));
-    assert_eq!(by[0].1.len(), dots.len());
-    for (s, d) in by[0].1.iter().zip(&dots) {
+    assert_eq!(by[0].particle, TagId(PRT3_ID));
+    assert_eq!(by[0].births.len(), dots.len());
+    for (s, d) in by[0].births.iter().zip(&dots) {
         assert_eq!((s.position, s.age, s.lifetime), (d.position, d.lived, d.life));
+        assert_eq!(s.tint, render::WHITE);
     }
+    assert_eq!(by[0].look, render::Look::ONE, "an emitter that gives nothing changes nothing");
+}
+
+#[test]
+fn a_location_of_the_game_s_own_sends_its_particles_that_way() {
+    let mut m = effe();
+    // The system is at location 0, and its emitter sends them all along x.
+    m.u32(SYSTEMS + 8, 0);
+    m.u32(EMITTERS + 0x78, 0);
+    let mut e = effect(&m, ROOT);
+    let along = |e: &Effect| preview::effect(e, 0.5).iter().map(|d| d.velocity.map(f32::round)).collect::<Vec<_>>();
+    assert!(along(&e).iter().all(|v| *v == [1.0, 0.0, 0.0]), "a marker is not turned: {:?}", along(&e));
+    for w in WAYS {
+        e.locations[0] = w.name.to_owned();
+        assert!(along(&e).iter().all(|v| *v == w.along), "{}: {:?}", w.name, along(&e));
+        // A turn keeps up from becoming its mirror.
+        let [x, y, z] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]].map(|v| w.turned(v));
+        let cross = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]];
+        assert_eq!(cross, z, "{}", w.name);
+    }
+    assert!(way("muzzle").is_none());
+}
+
+#[test]
+fn an_emitter_gives_its_particles_their_size_tint_and_alpha() {
+    const BLOB: u32 = DATA + 0x400;
+    let mut m = effe();
+    m.constant(EMITTERS + 0x48, BLOB, 0.25);
+    m.constant(EMITTERS + 0x68, BLOB + 0x40, 0.5);
+    // An orange, as the colour of a constant function: the first word.
+    m.constant(EMITTERS + 0x58, BLOB + 0x80, 0.0);
+    m.u32(BLOB + 0x84, 0xffff_8020);
+    let e = effect(&m, ROOT);
+    let emitter = &e.events[0].systems[0].emitters[0];
+    assert_eq!(emitter.prop(0x58).unwrap().name, "Particle tint");
+    let dots = preview::effect(&e, 0.5);
+    let given = preview::given(emitter, &dots[0], 0.5);
+    assert_eq!(given, preview::Given { alpha: 0.5, tint: 0x00ff_8020, size: 0.25 });
+    let by = render::births_by_particle(&e, &dots, 0.5);
+    assert_eq!(by.len(), 1, "one look for them all");
+    assert_eq!(by[0].look, render::Look { alpha: 0.5, size: 0.25 });
+    assert!(by[0].births.iter().all(|s| s.tint == 0x0020_80ff), "red moves to the low byte");
 }
 
 #[test]
@@ -196,7 +239,7 @@ fn fx_render_plays_an_effect_at_its_first_burst_and_says_what_it_leaves_out() {
     assert_eq!(plan.first_burst, Some(first));
     assert!((plan.length - 1.2).abs() < 1e-6);
     assert_eq!(plan.draws.len(), 1);
-    assert_eq!(plan.draws[0].0, TagId(PRT3_ID));
+    assert_eq!(plan.draws[0].particle, TagId(PRT3_ID));
     assert!(plan.particles() > 0);
     assert_eq!(plan.parts, 1, "the sound part");
     assert!(plan.warnings.iter().any(|w| w.contains("1 part ")), "{:?}", plan.warnings);
