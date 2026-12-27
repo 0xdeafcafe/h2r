@@ -351,10 +351,12 @@ fn level_of(bare: &Arc<[u8]>, working: Vec<u8>, name: &str) -> Result<Option<Str
     let levels = [&new, &was].map(|s| s.scenario().ok_or_else(not_open)?.level().map_err(|e| place(&e)));
     let [new_level, was_level] = levels;
     let (new_level, was_level) = (new_level?, was_level?);
-    let path = new.source_identity().ok_or_else(not_open)?.1;
+    // The tag's own name, which `open_level` holds the document to. A map's
+    // header has the path a second time, and may have none.
+    let tag = new.scenario().ok_or_else(not_open)?.level_tag().map_err(|e| place(&e))?;
     let now = was_level.over(&new_level).map_err(|e| place(&e))?;
     let next = now.blocks.iter().map(|b| b.ids.len()).max().unwrap_or_default() as u32;
-    let doc = LevelDoc::of(name, &format!("scnr:{path}"), &new_level, &now, next).map_err(|e| place(&e))?;
+    let doc = LevelDoc::of(name, &tag, &new_level, &now, next).map_err(|e| place(&e))?;
     doc.map(|doc| doc.to_toml()).transpose().map_err(|e| place(&e))
 }
 

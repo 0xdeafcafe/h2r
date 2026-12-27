@@ -10,7 +10,7 @@ use super::button::{Tool, fly_out};
 use super::icon::{self, Icon};
 use super::tips::Tip;
 use super::tokens::{self as t, size, space};
-use super::touch::{end_at, ends_of, fill, label, line, mid, text, tight, touch, wash};
+use super::touch::{Room, end_at, fill, follows, label, line, mid, parts, text, tight, touch, wash, within};
 use crate::theme;
 
 /// The ground of a bar `width` wide and `height` tall, with a line under
@@ -55,20 +55,44 @@ pub(crate) fn centred<T>(ui: &Ui, height: f32, draw: impl FnOnce() -> T) -> T {
 }
 
 /// The ground of an upright strip of tools, [`size::STRIP`] wide, with
-/// `tools` drawn one under another in it.
-pub(crate) fn strip(ui: &Ui, height: f32, tools: impl FnOnce()) {
+/// `tools` drawn one under another in it. What does not stand whole in
+/// `height` is left out, and an arrow under the rest opens the others: it
+/// is lit while one of them is in hand, and running one closes them.
+pub(crate) fn strip(ui: &Ui, height: f32, mut tools: impl FnMut()) {
     let [x, y] = ui.cursor_screen_pos();
     let w = size::STRIP;
     let dl = theme::paint();
     fill(&dl, [x, y], [x + w, y + height], t::WINDOW);
     fill(&dl, [x + w - 1.0, y], [x + w, y + height], t::LINE);
     let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
-    ui.set_cursor_screen_pos([mid(x, w, size::TOOL), y + space::ICON]);
-    ui.group(tools);
+    let (left, top) = (mid(x, w, size::TOOL), y + space::ICON);
+    let room = (height - 2.0 * space::ICON).max(0.0);
+    let id = "strip-more";
+    let key = ui.get_id(id).raw();
+    let cut = ENDED.with_borrow(|all| all.get(&key).and_then(|ends| whole(ends, room, size::TOOL)));
+    let end = top + cut.unwrap_or(room);
+    ui.set_cursor_screen_pos([left, top]);
+    let drawn = within([x + w, y + height], || {
+        parts(ui, 1, Room::To(end), || ui.with_clip_rect([x, y], [x + w, end], true, || ui.group(&mut tools)))
+    });
+    let out = drawn.ends.iter().map(|at| *at > end + 0.5).collect();
+    ENDED.with_borrow_mut(|all| all.insert(key, drawn.ends.into_iter().map(|at| at - top).collect()));
+    if cut.is_some() {
+        ui.set_cursor_screen_pos([left, end]);
+        let open = Tool::new(id, Icon::More, "The other tools", "Shows what has no room in this strip").on(drawn.lit).show(ui);
+        fly_out(ui, id, open, || {
+            if parts(ui, 1, Room::Rest(out), &mut tools).hit {
+                ui.close_current_popup();
+            }
+        });
+    }
 }
 
 /// A line between two groups of a strip, under the last tool.
 pub(crate) fn strip_gap(ui: &Ui) {
+    if !follows() {
+        return;
+    }
     let [x, y] = ui.cursor_screen_pos();
     fill(&theme::paint(), [x + 4.0, y + 4.0], [x + size::TOOL - 4.0, y + 5.0], t::TOOL_LINE);
     ui.dummy([size::TOOL, 9.0]);
@@ -259,8 +283,8 @@ pub(crate) fn ends(ui: &Ui, width: f32, right_w: f32, mut draw: impl FnMut(End))
 }
 
 thread_local! {
-    /// Where the parts at the left of each bar of [`tools`] ended last
-    /// frame, from the bar's start.
+    /// Where the parts of each [`strip`], and at the left of each bar of
+    /// [`tools`], ended last frame, from the bar's start.
     static ENDED: RefCell<HashMap<u32, Vec<f32>>> = RefCell::default();
 }
 
@@ -285,9 +309,12 @@ pub(crate) fn tools(ui: &Ui, id: &str, width: f32, right_w: f32, mut draw: impl 
     let room = (from - space::WORD - x).max(0.0);
     let key = ui.get_id(id).raw();
     let cut = ENDED.with_borrow(|all| all.get(&key).and_then(|ends| whole(ends, room, NEXT + size::TOOL)));
-    let clip = [x + cut.unwrap_or(room), y + size::TOOL + space::ICON];
-    let ends = ends_of(ui, || ui.with_clip_rect([x, y - space::ICON], clip, true, || draw(End::Left, room)));
-    ENDED.with_borrow_mut(|all| all.insert(key, ends.into_iter().map(|end| end - x).collect()));
+    let end = x + cut.unwrap_or(room);
+    let clip = [end, y + size::TOOL + space::ICON];
+    let drawn = within([x + room, f32::MAX], || {
+        parts(ui, 0, Room::To(end), || ui.with_clip_rect([x, y - space::ICON], clip, true, || draw(End::Left, room)))
+    });
+    ENDED.with_borrow_mut(|all| all.insert(key, drawn.ends.into_iter().map(|at| at - x).collect()));
     if let Some(cut) = cut {
         ui.set_cursor_screen_pos([if cut > 0.0 { x + cut + NEXT } else { x }, y]);
         let open = Tool::new(id, Icon::More, "The other tools", "Shows what has no room in this bar").show(ui);
@@ -348,5 +375,42 @@ mod tests {
         assert_eq!(whole(&ends, 100.0, 26.0), Some(24.0), "the arrow needs room too");
         assert_eq!(whole(&ends, 30.0, 26.0), Some(0.0), "none stands beside the arrow");
         assert_eq!(whole(&[], 30.0, 26.0), None);
+    }
+
+    /// Two of the four tools of a strip have no room: they are no items,
+    /// they keep their places, and what holds the rest draws those two alone.
+    #[cfg(feature = "native")]
+    #[test]
+    fn a_tool_without_room_is_left_out_and_kept_for_the_arrow() {
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = crate::headless::Headless::new([300.0, 300.0], 1.0).unwrap();
+        let mut seen = None;
+        h.draw(|ui| {
+            let mut tools = |ends: &mut Vec<bool>| {
+                for (n, id) in ["bar-a", "bar-b", "bar-c", "bar-d"].into_iter().enumerate() {
+                    let on = touch(ui, &format!("##{id}"), [size::TOOL; 2], &Tip::new(id, "Is a tool"));
+                    ends.push(on.id != 0);
+                    if n == 3 && on.id == 0 {
+                        super::super::touch::in_hand();
+                    }
+                }
+            };
+            let _window = ui.window("##bar-parts").begin();
+            let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
+            let top = ui.cursor_screen_pos()[1];
+            let end = top + 2.0 * size::TOOL;
+            let mut drawn = Vec::new();
+            let first = parts(ui, 1, Room::To(end), || tools(&mut drawn));
+            assert_eq!(drawn, [true, true, false, false]);
+            assert_eq!(first.ends.last(), Some(&(top + 4.0 * size::TOOL)), "one left out keeps its place");
+            assert!(first.lit && !first.hit);
+            let mut rest = Vec::new();
+            let out = first.ends.iter().map(|at| *at > end + 0.5).collect();
+            parts(ui, 1, Room::Rest(out), || tools(&mut rest));
+            assert_eq!(rest, [false, false, true, true]);
+            seen = Some(());
+        })
+        .unwrap();
+        assert!(seen.is_some());
     }
 }

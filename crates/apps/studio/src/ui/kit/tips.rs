@@ -152,8 +152,9 @@ pub(super) fn draw(ui: &Ui) {
         };
         let since = s.over.filter(|(id, _)| *id == tip.id).map_or(now, |(_, at)| at);
         s.over = Some((tip.id, since));
+        // The frames the pointer's last move draws outlast the wait: a tip
+        // that waits asks for none of its own.
         if !due(since, s.shown, now) {
-            crate::perf::keep_drawing("tooltip");
             return None;
         }
         s.shown = Some(now);
