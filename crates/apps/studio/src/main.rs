@@ -848,7 +848,9 @@ impl Win {
         {
             app_icon::set_dock_icon_png(&png);
         }
-        let instance = gfx::instance();
+        // The one the pictures of agents and of the menu pages are drawn
+        // with too, on devices of their own.
+        let instance = gfx::GfxContext::shared_instance();
         let surface = instance.create_surface(window.clone())?;
         // The game's own device setup (`gfx::GfxContext`): the World viewport
         // draws with `native_render::Renderer` on this device, so the picture

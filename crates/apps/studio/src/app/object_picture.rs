@@ -60,6 +60,14 @@ pub(crate) struct Pictures {
     shapes: Shapes,
 }
 
+#[cfg(test)]
+impl Pictures {
+    /// How many frames of the game's renderer the window's pictures took.
+    pub(crate) fn frames(&self) -> u32 {
+        self.shared.frames()
+    }
+}
+
 /// The unsaved shapes of the open map's models.
 #[derive(Default)]
 struct Shapes {

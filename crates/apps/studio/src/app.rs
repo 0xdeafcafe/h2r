@@ -1313,6 +1313,9 @@ pub struct App {
     pub(crate) object_clock: object_clock::Clock,
     /// What every object picture shares (`app::object_picture`).
     pub(crate) object_pictures: object_picture::Pictures,
+    /// What the pictures a page asks for are drawn with, once one was
+    /// (`api::view::with_renderer`).
+    pub(crate) page_gpu: Option<crate::api::PageGpu>,
     pub cinematics: CinematicsTool,
     /// The Encounters editor: the open campaign level's squads and zones.
     pub encounters: EncountersTool,
@@ -1695,6 +1698,7 @@ impl App {
             object_lights: object_lights::ObjectLights::default(),
             object_clock: object_clock::Clock::default(),
             object_pictures: object_picture::Pictures::default(),
+            page_gpu: None,
             cinematics: CinematicsTool::default(),
             encounters: EncountersTool::default(),
             creatures: CreaturesTool::default(),
