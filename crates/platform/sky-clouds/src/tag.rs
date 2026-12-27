@@ -209,9 +209,82 @@ pub fn read_source(text: &str) -> Result<(SkyClouds, Vec<String>), String> {
     Ok((c, painted.into_iter().map(|p| p.1).collect()))
 }
 
+/// A number as a source writes it: the shortest form that reads back as
+/// the same `f32`, a whole number with its `.0`.
+pub fn yaml_num(v: f32) -> String {
+    let s = format!("{v}");
+    if s.contains(['.', 'e', 'E']) || s.contains("inf") || s.contains("NaN") { s } else { format!("{s}.0") }
+}
+
+/// The source's key of a field: a vector's (`wind` for `wind.x`), `flags`
+/// for a flag.
+pub fn yaml_key(field: &str) -> &str {
+    if FLAG_NAMES.contains(&field) { "flags" } else { field.split('.').next().unwrap_or(field) }
+}
+
+/// The source's value of `key` in `layer`: a number, a vector, or `flags`
+/// as `[full_res]` (`None`: the line goes, every flag clear).
+pub fn yaml_value(layer: &SkyClouds, key: &str) -> Option<String> {
+    if key == "flags" {
+        let on: Vec<&str> = FLAG_NAMES.into_iter().filter(|name| layer.field(name) == Some(1.0)).collect();
+        return (!on.is_empty()).then(|| format!("[{}]", on.join(", ")));
+    }
+    let parts: Vec<String> = LAYOUT
+        .iter()
+        .filter(|(n, _)| *n == key || n.strip_prefix(key).is_some_and(|r| r.starts_with('.')))
+        .filter_map(|(n, _)| layer.field(n).map(yaml_num))
+        .collect();
+    match parts.len() {
+        0 => None,
+        1 => parts.into_iter().next(),
+        _ => Some(format!("[{}]", parts.join(", "))),
+    }
+}
+
+/// A source [`read_source`] reads as `layer` and `painted`, the paths of the
+/// shaders it lists: every field off its default, and the coverage always.
+pub fn write_source(layer: &SkyClouds, painted: &[String]) -> String {
+    let mut text = String::new();
+    if !painted.is_empty() {
+        text.push_str("block:\n");
+        text.push_str(&"  - {path: painted_clouds, op: add}\n".repeat(painted.len()));
+    }
+    text.push_str("fields:\n");
+    let usual = SkyClouds::default();
+    let mut keys: Vec<&str> = vec!["coverage"];
+    for (field, _) in crate::FIELDS.iter().filter(|f| usual.field(f.0) != layer.field(f.0)) {
+        let key = yaml_key(field);
+        if !keys.contains(&key) {
+            keys.push(key);
+        }
+    }
+    for key in keys {
+        if let Some(value) = yaml_value(layer, key) {
+            text.push_str(&format!("  {key}: {value}\n"));
+        }
+    }
+    for (i, shader) in painted.iter().enumerate() {
+        text.push_str(&format!("  \"painted_clouds[{i}].shader\": 'shad:{shader}'\n"));
+    }
+    text
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_source_reads_back_as_what_it_was_written_from() {
+        let mut layer = SkyClouds::sheet(240.0);
+        layer.wind = [1.25, -3.0];
+        layer.own_place = true;
+        let painted = [r"maps\yard\sky\shaders\painted\clouds".to_owned(), r"another\one".to_owned()];
+        assert_eq!(read_source(&write_source(&layer, &painted)), Ok((layer, painted.to_vec())));
+        let plain = write_source(&SkyClouds::default(), &[]);
+        assert_eq!(plain.lines().count(), 2, "its fields and the coverage: {plain}");
+        assert_eq!(read_source(&plain), Ok((SkyClouds::default(), Vec::new())));
+        assert_eq!([600.0, 0.1, -2.4].map(yaml_num), ["600.0", "0.1", "-2.4"].map(str::to_owned));
+    }
 
     /// Every float field is in the layout once, the offsets tile the root
     /// up to the painted block with the flags word in its place, and a

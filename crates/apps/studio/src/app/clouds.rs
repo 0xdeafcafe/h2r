@@ -24,9 +24,8 @@ use std::sync::atomic::Ordering;
 use map::TagId;
 use serde_json::{Value, json};
 use sky_clouds::SkyClouds;
-use sky_clouds::tag::{FLAGS, LAYOUT, OFFSET, PAINTED_BLOCK, SIZE};
+use sky_clouds::tag::{FLAGS, LAYOUT, OFFSET, PAINTED_BLOCK, SIZE, yaml_key, yaml_value};
 
-use self::source::{yaml_key, yaml_value};
 use crate::app::App;
 use crate::app::environment as env;
 use crate::app::environment_undo;
@@ -43,8 +42,8 @@ mod undo_tests;
 mod weather;
 
 pub use edits::*;
-pub(in crate::app) use source::{fields_text, source_text};
-pub use source::yaml_num;
+pub use sky_clouds::tag::yaml_num;
+pub(in crate::app) use source::source_text;
 pub use weather::{Weather, weather};
 
 /// The layer in force is one for the process ([`publish`]), so the tests that
@@ -354,14 +353,6 @@ fn edited(app: &App) -> bool {
     [true, false].into_iter().any(|undo| app.tags.group_steps(undo, 0, |group| group == CLDS.word).next().is_some())
 }
 
-/// The clouds of the open map's own tag, once they were edited in it. None of
-/// a tag that a `content/sky` item gives: those are saved there.
-pub(in crate::app) fn edited_in_the_map(app: &mut App) -> Option<SkyClouds> {
-    let t = find(app).ok()?;
-    let own = t.doc.is_some() && t.item.is_none() && edited(app);
-    own.then(|| now(app, &t)).flatten()
-}
-
 /// Whether Studio's own game has [`drawn`]'s layer from its map: the open
 /// map holds the `clds` tag, so the play copy does. A disc map holds none,
 /// and the play copy is served as it is, without the `content/sky` items
@@ -539,8 +530,8 @@ pub fn plan_add(app: &mut App) -> Result<SavePlan, String> {
     if let Some(i) = &t.item {
         return Err(format!("{} already takes its clds tag from {}", t.map, i.source));
     }
-    if of_its_sky(app).is_some() {
-        return Err(format!("{} has clouds with depth in its sky: a build puts them in the map", t.map));
+    if in_its_sky(app) {
+        return Err(IN_ITS_SKY.to_owned());
     }
     let dir = sky_tags::sky_dir(app).ok_or("no content/sky package: the game named none and ick runs outside a checkout")?;
     let layer = now(app, &t).unwrap_or_default();
@@ -680,7 +671,7 @@ pub fn json(app: &mut App) -> Value {
         "layer": layer.map(|l| serde_json::to_value(l).unwrap_or(Value::Null)),
         "changed": changed,
         "problem": t.problem,
-        "can_add": t.item.is_none(),
+        "can_add": t.item.is_none() && !in_its_sky(app),
     })
 }
 

@@ -198,7 +198,9 @@ impl Play {
         // What the pane names is what is sent, whether or not the World's
         // picture has drawn since the map opened.
         crate::app::clouds::sync(app);
-        let layer = sky_clouds::get();
+        // Studio paints the clouds of a sky of the level's own, and the game
+        // gives them their depth all the same.
+        let layer = sky_clouds::get().or_else(|| crate::app::clouds::of_the_level(app));
         let in_the_map = crate::app::clouds::in_the_map(app);
         let sent = app.pairing.env.clouds_sent();
         let e = &app.pairing.environment;

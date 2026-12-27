@@ -769,7 +769,8 @@ impl Template {
         if let Some(sky) = &sky {
             timing::starts(progress::SKY);
             let none = crate::sky::Loaded::default();
-            out.worn = Some(crate::sky::dress(sky, &none, self.eye(kind), crate::sky::ROWS)?);
+            let worn = crate::sky::dress(sky, &none, self.eye(kind), crate::sky::ROWS)?;
+            out.worn = Some(worn.with_parts(sky, none.files));
         }
         if let (Some(land), None) = (&self.land, &self.laid) {
             out.laid = Some(crate::ground::ready_from(&land.recipe()?, self.common(kind).base, disc)?);
@@ -777,7 +778,8 @@ impl Template {
         Ok((out, sky))
     }
 
-    /// The pieces of the map's own sky cut from `disc`, for the map `name`.
+    /// The pieces of the map's own sky cut from `disc`, and its clouds, for
+    /// the map `name`.
     pub(crate) fn cut_sky(
         &mut self,
         kind: Kind,

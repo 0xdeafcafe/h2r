@@ -3,13 +3,13 @@
 //! picked, their order, copies and names, and a drag that turns the sky. The
 //! Sky pane, the picture and the Skybox screen all work on this one.
 //!
-//! Every layer of the sky's document is a row, and so are the level's clouds
-//! with depth ([`Item::Volume`]), which are a `clds` tag and no part of that
-//! document (`app::clouds`). The renderer draws those over all of the painted
-//! sky, so they are the first row and stay there.
+//! Every layer of the sky's document is a row. A sky has one set of clouds: a
+//! level whose document has none may have a `clds` tag (`app::clouds`), and
+//! that is a row too ([`Item::Volume`]). The renderer draws it over all of the
+//! painted sky, so it is the first row and stays there.
 
 use sky_edit::turn::between;
-use sky_edit::{Clip, Kind, Layer, Op, Sky, angles};
+use sky_edit::{Clip, Kind, Layer, Op, Sky, Worth, angles};
 use timeline::host_clock::Instant;
 
 use super::App;
@@ -29,7 +29,8 @@ use super::sky_pick;
 pub enum Item {
     /// A layer of the sky's document, by its id.
     Layer(String),
-    /// The clouds with depth.
+    /// The clouds of the level's `clds` tag, where its sky has none of its
+    /// own.
     Volume,
 }
 
@@ -42,7 +43,7 @@ impl Item {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {
     pub item: Item,
-    /// What it is; `None` for the clouds with depth.
+    /// What it is; `None` for the clouds of a tag.
     pub kind: Option<Kind>,
     pub hidden: bool,
     /// Why a build leaves it out: it is not on this disc, or does not read.
@@ -225,8 +226,8 @@ impl State {
 }
 
 pub(super) const NO_PICK: &str = "Pick something in the sky first";
-pub(crate) const VOLUME_FIRST: &str = "The clouds with depth are drawn over all of the sky, so they stay first";
-pub(crate) const VOLUME_ALONE: &str = "The clouds with depth are not of the painted sky: do this to them alone";
+pub(crate) const VOLUME_FIRST: &str = "The level's clouds are drawn over all of the sky, so they stay first";
+pub(crate) const VOLUME_ALONE: &str = "The level's clouds are not of the painted sky: do this to them alone";
 /// Where the clouds are seen from when a drag says only which way it is: to
 /// clouds so high it is the same from all of a level.
 const EYE: [f32; 3] = [0.0; 3];
@@ -236,9 +237,29 @@ const CLOUDS_UP: f32 = 30.0;
 const SUN_REACH: f32 = 2.5;
 
 impl App {
-    /// Whether the level has clouds with depth.
+    /// Whether the level's clouds are those of its `clds` tag.
     pub(crate) fn sky_has_volume(&mut self) -> bool {
-        clouds::find(self).is_ok_and(|tag| tag.found())
+        !clouds::in_its_sky(self) && clouds::find(self).is_ok_and(|tag| tag.found())
+    }
+
+    /// The nearest clouds that show in the level's own sky, and how much of it
+    /// they cover now.
+    pub(in crate::app) fn sky_cover(&self) -> Option<(&str, f32)> {
+        let hour = self.sky_hour();
+        self.level_sky()?.layers.iter().rev().filter(|l| !l.hidden).find_map(|l| match &l.kind {
+            Kind::Clouds(clouds) => Some((l.id.as_str(), sky_edit::day::at(&clouds.cover, hour))),
+            _ => None,
+        })
+    }
+
+    /// Has them cover so much. A drag that began is one step of Undo.
+    pub(in crate::app) fn sky_set_cover(&mut self, cover: f32, begin: bool) -> Result<(), String> {
+        let (id, _) = self.sky_cover().ok_or("The level's sky has no clouds that show")?;
+        let (dial, hour) = (format!("{id}.cover"), self.sky_hour());
+        let to = Worth::Number { value: cover, range: [0.0, 1.0], unit: "" };
+        let op = self.own_sky()?.turn_dial(&dial, hour, to).map_err(|e| e.to_string())?;
+        let drag = if begin { self.sky_list.next_drag() } else { self.sky_list.drags };
+        self.level_sky_drag(&[op], drag)
     }
 
     /// The list, nearest first.
@@ -284,9 +305,15 @@ impl App {
         self.sky_list.picked.set(items);
     }
 
-    /// Picks the clouds with depth in the Sky tool, which has their numbers.
+    /// Picks the level's clouds in the Sky tool, which has their numbers.
     pub fn sky_pick_volume(&mut self) -> Result<(), String> {
         self.take_world_tool(WorldTool::Sky)?;
+        if clouds::in_its_sky(self) {
+            let id = self.sky_cover().map(|(id, _)| id.to_owned());
+            self.sky_pick(id.into_iter().map(Item::Layer).collect());
+            self.sky_list.show = true;
+            return Ok(());
+        }
         self.sky_pick(vec![Item::Volume]);
         // A drag in the picture moves what is being worked on.
         self.sky_list.turns = Turns::Picked;
@@ -352,8 +379,8 @@ impl App {
             self.info(done);
             return Ok(());
         }
-        // The clouds with depth are hidden for as long as ick is open: they are
-        // the level's and not the painted sky's.
+        // The clouds of the tag are hidden for as long as ick is open: they
+        // are the level's and not the painted sky's.
         let volume = self.sky_list.picked.has(&Item::Volume);
         match what {
             Arrange::Hide(hidden) if volume => {
@@ -672,12 +699,11 @@ pub fn kind_name(kind: &Kind) -> &'static str {
 }
 
 impl Row {
-    /// Its layer's own name in words, or what the clouds with depth are
-    /// called.
+    /// Its layer's own name in words.
     pub fn name(&self) -> String {
         match &self.item {
             Item::Layer(id) => super::pools::words(id),
-            Item::Volume => "Clouds with depth".to_owned(),
+            Item::Volume => "Clouds".to_owned(),
         }
     }
 }

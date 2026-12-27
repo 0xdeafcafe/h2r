@@ -52,7 +52,7 @@ pub struct Section {
     /// docs/engine/native-render/notes/2026-12-07-3d-sky.md, "3b. The
     /// painted art on the bodies").
     pub names: Vec<(u32, String)>,
-    /// The shaders of the parts a painted-cloud template draws
+    /// The shaders of the parts that are painted clouds, by their template
     /// ([`CLOUD_TEMPLATE`]).
     pub clouds: Vec<u32>,
     /// The painted stars' pictures by day ([`stars`]).
@@ -81,6 +81,11 @@ impl Section {
     /// (`sky_bodies::names_painted_sun`).
     pub fn names_painted_sun(&self, shader: u32) -> bool {
         self.names.iter().any(|(s, n)| *s == shader && native_render::sky_bodies::names_painted_sun(n))
+    }
+
+    /// Whether part `shader` is the clouds of a sky made in Studio.
+    fn made_clouds(&self, shader: u32) -> bool {
+        self.names.iter().any(|(s, n)| *s == shader && n.to_ascii_lowercase().ends_with(MADE_CLOUDS))
     }
 
     /// The bodies (bit `i` for body `i`) whose source part `shader` is:
@@ -413,14 +418,20 @@ pub fn survey_part(p: &tags::geometry::Part, stored: bool) -> bool {
 /// a mask and a drifting tile: `two_alpha_clouds` and `sky_two_alpha_clouds`.
 pub const CLOUD_TEMPLATE: &str = "two_alpha_clouds";
 
+/// The end of the name of the shader a build paints a made sky's clouds with
+/// (`skybox::build::CLOUDS`).
+pub const MADE_CLOUDS: &str = "\\painted\\clouds";
+
 /// The keys (`PlannedDraw::key`) of `section`'s parts the clouds with depth
 /// stand in for: those drawn by a shader of `painted`, the painted clouds the
 /// map's `clds` tag lists (`sky_clouds::painted`). A layer that lists none (a
 /// level's own document, which has no tag to name them) stands in for every
-/// painted cloud of the sky ([`Section::clouds`]).
+/// painted cloud of the sky ([`Section::clouds`]). The clouds of a sky made in
+/// Studio ([`MADE_CLOUDS`]) give way to any layer: on a level of the disc that
+/// wears one, the tag lists the clouds of the sky the level came with.
 pub fn given_parts(section: &Section, painted: &[u32]) -> Vec<(u16, u8)> {
     let listed = if painted.is_empty() { section.clouds.as_slice() } else { painted };
-    section.parts.iter().filter(|p| sky_clouds::lists_painted(listed, p.1)).map(|p| (section.index, p.0)).collect()
+    section.parts.iter().filter(|p| sky_clouds::lists_painted(listed, p.1) || section.made_clouds(p.1)).map(|p| (section.index, p.0)).collect()
 }
 
 /// Uploads sky model `mode`: `read` when the object load's reader read it
@@ -940,6 +951,10 @@ mod tests {
         assert!(given_parts(&section, &[0xe1a0_0009]).is_empty(), "a sky without the listed part keeps its own clouds");
         let bare = Section { clouds: Vec::new(), ..section };
         assert!(given_parts(&bare, &[]).is_empty(), "a sky with no painted cloud gives none");
+        let made = "scenarios\\skies\\coagulation\\skybox\\shaders\\painted\\clouds".to_owned();
+        let worn = Section { names: vec![(0xe000_0002, made)], ..bare };
+        assert_eq!(given_parts(&worn, &painted), [(2, 2), (2, 3)], "clouds made in Studio give way to any layer");
+        assert_eq!(given_parts(&worn, &[]), [(2, 2)]);
     }
 
     /// `0x0004c690` draws a sky's transparent parts alone: kinds 0, 1 and

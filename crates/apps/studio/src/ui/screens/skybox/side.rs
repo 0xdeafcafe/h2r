@@ -154,7 +154,7 @@ impl Side {
         }
     }
 
-    /// The clouds with depth, as the World's Sky tool has them.
+    /// The clouds of the level's tag, as the World's Sky tool has them.
     fn clouds(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         if ui.is_mouse_clicked(MouseButton::Left) {
@@ -388,7 +388,7 @@ fn links(cx: &mut Cx<'_, '_>) {
     let (mut to_clouds, mut to_fog) = (false, false);
     land::acts(ui, |w| {
         let half = land::half(w);
-        to_clouds = Button::new("skybox-clouds", "Clouds", "Opens the tool for the clouds with depth").width(half).show(ui);
+        to_clouds = Button::new("skybox-clouds", "Clouds", "Picks the level's clouds, for their numbers").width(half).show(ui);
         ui.same_line_with_spacing(0.0, space::WORD);
         to_fog = Button::new("skybox-fog", "Fog", "Opens the level's fog in the World").width(half).show(ui);
     });

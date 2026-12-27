@@ -13,7 +13,7 @@ mod source;
 mod weather;
 
 pub use edits::*;
-pub(in crate::app) use source::{fields_text, source_text};
+pub(in crate::app) use source::source_text;
 pub use weather::Weather;
 
 use sky_clouds::SkyClouds;
@@ -41,6 +41,8 @@ pub struct CloudTag {
     pub problem: Option<String>,
     here: bool,
     given: bool,
+    /// The level's sky has painted clouds, which these stand in for.
+    over: bool,
 }
 
 impl CloudTag {
@@ -57,14 +59,16 @@ impl CloudTag {
         false
     }
 
-    /// The page keeps a level's painted clouds whole ([`listed`]), so what is
-    /// changed here never stands in for them.
+    /// Whether they stand in for painted clouds in the game: the page paints
+    /// those whole and leaves these out of the level's picture ([`listed`]).
     pub fn over_painted(&self) -> bool {
-        false
+        self.over
     }
 
-    pub fn painting_places(&self, _layer: &SkyClouds) -> bool {
-        false
+    /// Whether those say where `layer`'s are: it does not place its own
+    /// (`SkyClouds::own_place`).
+    pub fn painting_places(&self, layer: &SkyClouds) -> bool {
+        !layer.own_place && self.over
     }
 
     /// Why they are shown and cannot be changed.
@@ -82,6 +86,7 @@ pub fn find(app: &mut App) -> Result<CloudTag, String> {
         problem: level_clouds::unread(app).map(str::to_owned),
         here: known(app),
         given: level_clouds::given(app),
+        over: level_clouds::in_the_painting(app),
     })
 }
 
@@ -143,9 +148,6 @@ pub fn add(app: &mut App) -> Result<String, String> {
     level_docs::follow(app)?;
     let layer = level_clouds::add(app)?;
     publish(Some(layer));
-    if app.pairing.environment.own.made_here() {
-        return Ok("The level has clouds. Build puts them in the map".to_owned());
-    }
     let home = app.package_name(&app.patch_package(None));
     Ok(format!("The level has clouds. This browser keeps them, in {home}"))
 }

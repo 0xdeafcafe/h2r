@@ -101,8 +101,7 @@ impl Left {
             let (mut ops, done) = List::rows(cx, hour, &self.typed);
             told(cx.app, done);
             if self.typed.is_empty() {
-                let done = layers::add(cx, &sky, &mut ops);
-                told(cx.app, done);
+                layers::add(cx, &sky, &mut ops);
             }
             edit(cx.app, &ops);
             let runs = cx.app.pairing.environment.playing();

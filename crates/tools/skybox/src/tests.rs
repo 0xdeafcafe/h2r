@@ -11,10 +11,10 @@ use sky_edit::{Backdrop, Cut, Kind, Layer, Op, Piece, Sky};
 use tags::defs::{Defs, Record, StructDef, Target, Val, default_record, encode};
 use tags::repo::{Body, LooseTag, Node, Origin, RawRes, Region, TagKey, TagSource, Tree, Value, sha256};
 
-use crate::build::{Drawn, Shader, dome, model, needs, prepare, runs, sections};
+use crate::build::{CLOUDS, Drawn, Shader, dome, model, needs, prepare, runs, sections};
 use crate::edit::{at_home, own, seen_at, split};
 use crate::record::key;
-use crate::{Cutter, Error, Look, Mesh, Model, Picture, Point, Prepared, Result, Shape, Sources, library, open};
+use crate::{Cutter, Error, Look, Mesh, Model, Paint, Picture, Point, Prepared, Result, Shape, Sources, library, open};
 
 tag_defs_data::install_for_tests!();
 
@@ -437,7 +437,7 @@ fn paint_is_a_ball_behind_every_piece() {
     let (mut disc, mut cutter) = (harbour(), Cutter::default());
     let sky = opened(&mut disc, &mut cutter);
     let paint = Picture::plain([10, 20, 30, 255]);
-    let prepared = prepare(&sky, 12.0, Some(paint), FOLDER, &mut cutter, &mut disc).unwrap();
+    let prepared = prepare(&sky, 12.0, Some(paint.into()), FOLDER, &mut cutter, &mut disc).unwrap();
     assert_eq!(prepared.clear, None, "nothing shows behind it");
     let mut set = blank();
     for key in needs() {
@@ -457,7 +457,7 @@ fn what_is_painted_is_on_the_skies_template_which_takes_no_fog() {
     const SURFACES: &str = r"shaders\shader_templates\transparent\one_alpha_env";
     let (mut disc, mut cutter) = (harbour(), Cutter::default());
     let sky = Sky { layers: Vec::new(), ..Sky::default() };
-    let paint = Some(Picture::plain([100, 150, 200, 255]));
+    let paint = Some(Picture::plain([100, 150, 200, 255]).into());
     let mut prepared = prepare(&sky, 12.0, paint, FOLDER, &mut cutter, &mut disc).unwrap();
     let on = |set: &TagSet, stem: &str| made_on(set, r"painted\dome").contains(&key(b"stem", stem));
 
@@ -489,7 +489,40 @@ fn the_painted_ball_has_the_panorama_the_way_it_was_painted() {
         let (_, uv) = ball.triangles.iter().find_map(|&t| crate::shape::hit(ball.corners(t), way)).unwrap();
         let want = [(column as f32 + 0.5) / 128.0, (row as f32 + 0.5) / 64.0];
         assert!((0..2).all(|i| (uv[i] - want[i]).abs() < 0.004), "{uv:?} and not {want:?}");
+        // The clouds are laid over the top half of it.
+        let half = crate::build::overhead(1.0);
+        let over = half.triangles.iter().find_map(|&t| crate::shape::hit(half.corners(t), way)).map(|(_, uv)| uv);
+        assert_eq!(over.is_some(), row < 32, "the horizon is its edge");
+        assert!(over.is_none_or(|uv| (uv[0] - want[0]).abs() < 0.004 && (uv[1] - 2.0 * want[1]).abs() < 0.008), "{over:?}");
     }
+}
+
+/// The clouds of a sky are a part of their own over its paint and behind every
+/// piece, which a game that gives them depth can leave out.
+#[test]
+fn painted_clouds_are_a_part_of_their_own() {
+    let (mut disc, mut cutter) = (harbour(), Cutter::default());
+    let sky = opened(&mut disc, &mut cutter);
+    let over = Picture { width: 128, height: 32, rgba: [240, 240, 240, 90].repeat(128 * 32) };
+    let paint = Paint { sky: Picture::plain([10, 20, 30, 255]), clouds: Some(over) };
+    let prepared = prepare(&sky, 12.0, Some(paint), FOLDER, &mut cutter, &mut disc).unwrap();
+    let shader = format!(r"{FOLDER}\shaders\{CLOUDS}");
+    assert_eq!(prepared.clouds, [shader.clone()]);
+    let mut set = blank();
+    for key in needs() {
+        set.add_tag(key.group, &key.path, TagPayload::Empty).unwrap();
+    }
+    prepared.install(&mut set, 4_000.0).unwrap();
+    let (mut world, built) = drawn_in(&set);
+    let order: Vec<&str> = built.parts.iter().filter_map(|p| p.shader.path.rsplit('\\').next()).collect();
+    assert_eq!(order, ["dome", "clouds", "moon", "hills"]);
+    assert_eq!(built.parts[1].shader.path, shader);
+    let points = &built.parts[1].shape.points;
+    assert!(points.iter().all(|p| p.at[2] > -1.0) && points.iter().any(|p| p.at[2] > 1_000.0), "over the horizon");
+    let bitmap = key(b"bitm", &format!(r"{FOLDER}\bitmaps\{CLOUDS}"));
+    let [.., hides] = Picture::read(&mut world, &bitmap).unwrap().sample([0.5, 0.5]);
+    assert!((hides - 90.0 / 255.0).abs() < 0.02, "{hides}");
+    assert!(ready(&sky, &mut disc, &mut cutter).clouds.is_empty(), "and one with none has no such part");
 }
 
 #[test]

@@ -1,5 +1,5 @@
 //! What is in the sky before its backdrop: stars, moons, planets, a ring,
-//! clouds, far hills and pieces, and the clouds with depth over all of them.
+//! clouds, far hills and pieces, or the clouds a level has in a tag of its own.
 //! The nearest is at the top, as in a picture's layers
 //! (docs/apps/studio/design/skybox.md, "The list").
 
@@ -69,7 +69,6 @@ pub(in crate::ui::screens) fn icon(kind: &Kind) -> Icon {
 
 /// Which list a carried row belongs to.
 const LIST: &str = "sky-list";
-const HAS_DEPTH: &str = "This level has its clouds with depth. Pick them in the list";
 
 /// The changes that were asked for, and what became of what is done already.
 pub(in crate::ui::screens) type Asked = (Vec<Op>, Result<(), String>);
@@ -100,7 +99,7 @@ impl List {
         if sky.layers.is_empty() {
             land::say(ui, Level::Info, "Nothing painted is in the sky but its colours");
         }
-        let done = done.and(add(cx, sky, &mut asked));
+        add(cx, sky, &mut asked);
         let picked = cx.app.sky_picked().clone();
         let id = match picked.lead() {
             None => return (asked, done),
@@ -325,33 +324,22 @@ fn row_menu(ui: &Ui, rows: &[sky_list::Row], picked: &Picked) -> Option<Do> {
     act
 }
 
-/// The one list of all that can be put in: what is painted, and the clouds
-/// with depth.
-pub(in crate::ui::screens) fn add(cx: &mut Cx<'_, '_>, sky: &Sky, asked: &mut Vec<Op>) -> Result<(), String> {
+/// The one list of all that can be put in.
+pub(in crate::ui::screens) fn add(cx: &mut Cx<'_, '_>, sky: &Sky, asked: &mut Vec<Op>) {
     let ui = cx.ui;
     let mut picked = None;
     land::acts(ui, |w| {
         let tip = Tip::new("Add", "Puts something more in the sky");
-        let words: Vec<&str> = ADDS.iter().map(|(words, _)| *words).chain(["Clouds with depth"]).collect();
+        let words: Vec<&str> = ADDS.iter().map(|(words, _)| *words).collect();
         let full = (sky.layers.len() >= sky_edit::doc::MAX_LAYERS).then_some("A sky holds no more than this");
         picked = Combo::new("sky-add", tip, "Add to the sky", w).icon(Icon::Add).off(full).choose(ui, &words, usize::MAX);
     });
-    let Some(n) = picked else { return Ok(()) };
-    if let Some((_, word)) = ADDS.get(n) {
-        let kind = new(word);
-        let at = Some(place(&sky.layers, &kind));
-        let id = sky.new_id(word);
-        cx.app.sky_pick(vec![Item::Layer(id.clone())]);
-        asked.push(Op::PutLayer { layer: Layer::new(id, kind), at });
-        return Ok(());
-    }
-    add_volume(cx.app)
-}
-
-fn add_volume(app: &mut App) -> Result<(), String> {
-    let done = if app.sky_has_volume() { Err(HAS_DEPTH.to_owned()) } else { clouds::add(app).map(|said| app.info(said)) };
-    app.sky_pick(vec![Item::Volume]);
-    done
+    let Some((_, word)) = picked.and_then(|n| ADDS.get(n)) else { return };
+    let kind = new(word);
+    let at = Some(place(&sky.layers, &kind));
+    let id = sky.new_id(word);
+    cx.app.sky_pick(vec![Item::Layer(id.clone())]);
+    asked.push(Op::PutLayer { layer: Layer::new(id, kind), at });
 }
 
 /// Under the numbers: nearer, further and out.

@@ -30,7 +30,7 @@ use tags::repo::{TagKey, TagSource};
 use crate::carried::Carried;
 use crate::cut::Cutter;
 use crate::haze::FINE;
-use crate::picture::{Dye, Picture};
+use crate::picture::{Dye, Paint, Picture};
 use crate::record::key;
 use crate::scene::{Placed, Scene, What};
 use crate::shape::{Point, Shape, cross, dot, long};
@@ -45,6 +45,12 @@ const MOST_PARTS: usize = 250;
 const MOST_SECTIONS: usize = 16;
 /// What a triangle takes in a strip that keeps their order.
 const INDICES: usize = 6;
+/// The shader of a sky's painted clouds, under the folder of its shaders: a
+/// game that draws them with depth leaves this part out for those
+/// (`level_objects::sky::given_parts`, which knows it by this end).
+pub const CLOUDS: &str = "painted\\clouds";
+/// How the template of the game's own painted clouds ends.
+const CLOUD_TEMPLATE: &str = "two_alpha_clouds";
 /// Rings and sides of the painted dome.
 const DOME: [usize; 2] = [32, 64];
 /// As near as a surface of a sky that goes with the eye is brought: past any
@@ -93,6 +99,8 @@ pub struct Prepared {
     pub clear: Option<[f32; 3]>,
     /// What of the document is not as it says, a line each.
     pub notes: Vec<String>,
+    /// The shaders its clouds are painted with, by their tags' paths.
+    pub clouds: Vec<String>,
     /// Of all that makes it: two that are the same build the same.
     key: String,
 }
@@ -113,12 +121,12 @@ pub struct Installed {
 }
 
 /// Gets the pieces of `sky` at `hour` ready to be built, its tags to go in
-/// `folder`. `painted` is the sky's own picture ([`sky_edit::Now::panorama`]),
-/// for one that has any paint ([`Sky::is_painted`]).
+/// `folder`. `painted` is the sky's own picture, for one that has any paint
+/// ([`Sky::is_painted`]).
 pub fn prepare(
     sky: &Sky,
     hour: f32,
-    painted: Option<Picture>,
+    painted: Option<Paint>,
     folder: &str,
     cutter: &mut Cutter,
     sources: &mut dyn Sources,
@@ -130,7 +138,8 @@ pub fn prepare(
     let mut making = Making { folder: folder.trim_matches('\\').to_owned(), ..Making::default() };
     let furthest = scene.pieces.iter().flat_map(|p| &p.shape.points).map(|p| long(p.at)).fold(0.0, f32::max);
     let has_paint = painted.is_some();
-    if let Some(picture) = painted {
+    let mut clouds: Vec<String> = Vec::new();
+    if let Some(Paint { sky: picture, clouds: over }) = painted {
         let behind = sky.behind_all_the_same();
         if !scene.pieces.is_empty() && !behind.is_empty() {
             notes.push(format!("{} is painted, and so is behind every piece", behind.join(", ")));
@@ -138,12 +147,24 @@ pub fn prepare(
         // No layer's id has a `\`, so none is called this.
         let bitmap = making.bitmap("painted\\dome", picture.fitted()?);
         // A sky of nothing else has it as far off as the kit's own.
-        let shape = dome((furthest * 1.05).max(1_000.0));
-        making.parts.push(Drawn { shape, shader: Shader::Made { called: "painted\\dome".into(), bitmap } });
+        let radius = (furthest * 1.05).max(1_000.0);
+        making.parts.push(Drawn { shape: dome(radius), shader: Shader::Made { called: "painted\\dome".into(), bitmap } });
+        if let Some(over) = over {
+            let bitmap = making.bitmap(CLOUDS, over.fitted()?);
+            making.parts.push(Drawn { shape: overhead(radius), shader: Shader::Made { called: CLOUDS.into(), bitmap } });
+            clouds.push(format!("{}\\shaders\\{CLOUDS}", making.folder));
+        }
     }
     for piece in &scene.pieces {
         let shader = making.shader(piece, cutter, sources, &mut notes)?;
         if let Some(shader) = shader {
+            // Clouds cut from a sky of the game's are its painted ones too.
+            if let (What::Game { cutout, .. }, Shader::Taken(key)) = (&piece.what, &shader)
+                && cutout.look.template.ends_with(CLOUD_TEMPLATE)
+                && !clouds.contains(&key.path)
+            {
+                clouds.push(key.path.clone());
+            }
             making.parts.push(Drawn { shape: piece.shape.clone(), shader });
         }
     }
@@ -156,7 +177,7 @@ pub fn prepare(
         _ => None,
     };
     let key = fingerprint(&parts, &bitmaps, &carried, sky.follows, clear);
-    Ok(Prepared { parts, bitmaps, carried, folder, nearest, follows: sky.follows, clear, notes, key })
+    Ok(Prepared { parts, bitmaps, carried, folder, nearest, follows: sky.follows, clear, notes, clouds, key })
 }
 
 fn fingerprint(
@@ -321,12 +342,22 @@ impl Making {
 /// A ball seen from inside, laid as [`sky_edit::Panorama`] is: its left edge
 /// is south, and it goes round by west, north and east.
 pub fn dome(radius: f32) -> Shape {
-    let [rings, sides] = DOME;
+    ball(radius, DOME[0], 180.0)
+}
+
+/// Its half over the horizon, laid as [`sky_edit::Overlay`] is.
+pub fn overhead(radius: f32) -> Shape {
+    ball(radius, DOME[0] / 2, 90.0)
+}
+
+/// So many degrees of a ball, from straight up.
+fn ball(radius: f32, rings: usize, down: f32) -> Shape {
+    let sides = DOME[1];
     let mut out = Shape::default();
     for i in 0..=rings {
         for j in 0..=sides {
             let (u, v) = (j as f32 / sides as f32, i as f32 / rings as f32);
-            let way = sky_edit::way(180.0 - 360.0 * u, 90.0 - 180.0 * v);
+            let way = sky_edit::way(180.0 - 360.0 * u, 90.0 - down * v);
             // Short of the picture's top and bottom, which are next to each
             // other when it repeats.
             let uv = [u, v.clamp(0.002, 0.998)];
@@ -341,7 +372,7 @@ pub fn dome(radius: f32) -> Shape {
             if i > 0 {
                 out.triangles.push([a, c, b]);
             }
-            if i + 1 < rings {
+            if i + 1 < rings || down < 180.0 {
                 out.triangles.push([b, c, d]);
             }
         }

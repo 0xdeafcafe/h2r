@@ -157,14 +157,6 @@ pub fn picture(layout: &Layout) -> Image {
     img
 }
 
-/// The bytes a map has of `picture` when it is the dome's: packed as the kit
-/// packs it, its smaller copies after it.
-pub fn stored(picture: &Image) -> Result<Vec<u8>> {
-    let made = crate::stage::bitmaps::bitmap(picture, crate::stage::bitmaps::Use::Colour)?;
-    let raw = made.raw.into_iter().next().map(|(bytes, _)| bytes);
-    raw.ok_or_else(|| crate::stage::Error::Build("the sky's picture has no pixels".into()))
-}
-
 fn vertex(i: u32, j: u32) -> Vertex {
     let az = 180.0 - 360.0 * j as f32 / sky_data().segments as f32;
     let el = -90.0 + 180.0 * i as f32 / sky_data().rings as f32;

@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use sky_edit::{Art, Panorama, Pictures, Sky};
 use tags::repo::TagSource;
 
-use crate::{Mesh, Picture, Result, Sources, bad, of};
+use crate::{Mesh, Paint, Picture, Result, Sources, bad, of};
 
 /// The files a sky names, by their names with no ending.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -40,7 +40,7 @@ impl Files {
 
     /// What `sky` paints all round at `hour`, in so many rows, a power of
     /// two; nothing for one that paints nothing.
-    pub fn painted(&self, sky: &Sky, hour: f32, rows: usize) -> Result<Option<Picture>> {
+    pub fn painted(&self, sky: &Sky, hour: f32, rows: usize) -> Result<Option<Paint>> {
         if !sky.is_painted(hour) {
             return Ok(None);
         }
@@ -75,13 +75,12 @@ impl Files {
 }
 
 /// [`Files::painted`] with the pictures already as the document takes them.
-pub fn painted(sky: &Sky, hour: f32, rows: usize, pictures: Pictures<'_>) -> Result<Option<Picture>> {
+pub fn painted(sky: &Sky, hour: f32, rows: usize, pictures: Pictures<'_>) -> Result<Option<Paint>> {
     if !sky.is_painted(hour) {
         return Ok(None);
     }
     let now = sky.drawn(hour, 0.0, pictures).map_err(|e| bad(e.to_string()))?;
-    let round = now.panorama(rows, true).map_err(|e| bad(e.to_string()))?;
-    Ok(Some(Picture { width: round.width() as u32, height: round.height() as u32, rgba: round.to_rgba8() }))
+    Paint::of(&now, rows).map(Some)
 }
 
 type Opens<'a> = dyn FnMut(&str) -> Result<Box<dyn TagSource + 'a>> + 'a;

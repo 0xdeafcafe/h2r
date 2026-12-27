@@ -12,7 +12,7 @@ use sky_light::own_light::OwnLight;
 use super::SunAt;
 use super::level_docs::{Bake, Of, Own};
 use super::level_sky::{self, Drawn};
-use crate::app::{App, clouds};
+use crate::app::App;
 
 /// A look as this level would have it.
 #[derive(Clone, Debug)]
@@ -54,13 +54,12 @@ impl Own {
 pub(super) fn follow(app: &mut App, eye: Option<[f32; 3]>) -> bool {
     let Some(look) = app.look_asked() else {
         let Some(tried) = app.pairing.environment.own.tried.take() else { return false };
-        clouds::try_on(app, None);
         crate::perf::keep_drawing("a ready-made look goes");
         return tried.on.is_some();
     };
     crate::perf::keep_drawing("a ready-made look");
     if app.pairing.environment.own.tried.as_ref().is_none_or(|t| t.want.look != look) {
-        let sky = look.sky(clouds::of_look(app, look.clouds).is_some());
+        let sky = look.sky();
         let own = &mut app.pairing.environment.own;
         let (light, own_light) = level_sky::light_under(own, &sky);
         let want = Worn { look, light, own_light, sky: Arc::new(sky) };
@@ -83,10 +82,6 @@ pub(super) fn follow(app: &mut App, eye: Option<[f32; 3]>) -> bool {
         tried.making = Some(tried.want.clone());
         // No look has a picture or a piece of its own to load.
         tried.drawn.start(of, move || level_sky::draw(&sky, &Default::default(), eye, None, false));
-    }
-    let on = tried.on.as_ref().map(|worn| worn.look.clouds);
-    if on.is_some() {
-        clouds::try_on(app, on);
     }
     new
 }

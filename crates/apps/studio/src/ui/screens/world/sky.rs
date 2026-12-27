@@ -305,8 +305,12 @@ impl Sky {
         }
     }
 
-    /// The clouds with depth, where no list of a sky's parts has them.
+    /// The clouds of the level's tag, where no list of a sky's parts has them.
     fn clouds(&mut self, cx: &mut Cx<'_, '_>) {
+        // A map made here has them in the sky it is to be given.
+        if crate::app::clouds::in_its_sky(cx.app) {
+            return;
+        }
         if self.band(cx.ui, Part::Clouds, "sky-clouds", "Clouds", "") {
             let done = self.volume.draw(cx);
             self.heard(done);

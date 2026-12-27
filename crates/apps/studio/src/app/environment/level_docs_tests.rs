@@ -448,34 +448,33 @@ fn undo_is_the_sky_s_while_its_pane_is_in_front() {
     assert!(app.level_sky().is_some());
 }
 
-/// A map made here has clouds with depth from its sky, so a look gives it some
-/// where it has none, and they are shown before a build has put them in.
+/// The clouds of a map made here are its sky's, painted in Studio's picture. A
+/// build gives them their depth, so there are no others to change.
 #[test]
-fn a_look_gives_a_map_made_here_clouds_for_its_build() {
+fn a_map_made_here_has_one_set_of_clouds() {
+    use crate::app::clouds;
+    use crate::app::sky_list::Item;
     let _turn = clouds::CLOUD_STATE.lock().unwrap_or_else(|e| e.into_inner());
     let t = Temp::new("look-clouds");
     let mut app = app(&t);
     let sources = made(&t, &mut app, "mine");
     tick(&mut app, Instant::now());
-    assert!(app.look_has_clouds() && clouds::drawn(&mut app).is_none());
     app.look_give("clear noon").unwrap();
     flush(&mut app);
     let kept = starter_map::sky::read(&sources).unwrap().expect("a sky");
-    let (layer, painted) = sky_clouds::tag::read_source(&kept.depth).unwrap();
-    assert_eq!(crate::app::clouds_style::matching(&layer), Some("cumulus"));
-    assert!(painted.is_empty(), "a dome of its own has no painted layer to list");
     let look = sky_edit::looks::named("clear noon").unwrap();
-    assert_eq!(Sky { depth: String::new(), ..kept.clone() }, look.sky(true), "the painted ones are hidden");
-    assert_eq!(clouds::drawn(&mut app), Some(layer));
-    assert_eq!(app.look_now(), Some(look));
+    assert_eq!((&kept, app.look_now()), (&look.sky(), Some(look)));
+    assert_eq!(clouds::drawn(&mut app), None);
+    assert!(!app.sky_items().contains(&Item::Volume));
+    assert_eq!(clouds::set_field(&mut app, "altitude", Some(900.0), true), Err(clouds::IN_ITS_SKY.to_owned()));
 
-    app.level_sky_start(Some("night under the ring")).unwrap();
-    assert_eq!(app.level_sky().unwrap().depth, kept.depth, "another sky leaves them");
-    app.look_give("golden dusk").unwrap();
-    let dusk = clouds::drawn(&mut app).expect("clouds");
-    assert_eq!(crate::app::clouds_style::matching(&dusk), Some("torn"));
-    for _ in 0..3 {
-        assert!(app.environment_undo_redo(true));
+    // The clouds' tool and the cover in the time bar are the sky's own.
+    clouds::open_editor(&mut app).unwrap();
+    assert!(matches!(app.sky_picked().all(), [Item::Layer(id)] if id.contains("clouds")), "{:?}", app.sky_picked());
+    for (cover, begin) in [(0.2, true), (0.3, false)] {
+        app.sky_set_cover(cover, begin).unwrap();
+        assert_eq!(app.sky_cover().map(|(_, cover)| cover), Some(cover));
     }
-    assert!(clouds::drawn(&mut app).is_none() && app.level_sky().is_none());
+    assert!(app.environment_undo_redo(true));
+    assert_eq!(app.level_sky(), Some(&kept), "the drag was one step");
 }

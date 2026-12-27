@@ -26,7 +26,7 @@ mod kinds;
 mod pictures;
 
 pub use kinds::{of_group, of_kind};
-pub use pictures::{Large, MOST as LARGEST_PICTURE, Smaller, Swap};
+pub use pictures::{Large, MOST as LARGEST_PICTURE, Smaller};
 
 const TARGET: CacheTarget = CacheTarget::Xbox;
 
@@ -79,8 +79,6 @@ pub enum Place {
     Placements(Option<usize>),
     /// A script, or a global of the scripts.
     Script(String),
-    /// The map's own sky.
-    Sky,
 }
 
 /// What becomes of one thing.
@@ -184,9 +182,6 @@ pub struct Project<'a> {
     pub items: &'a [(&'a str, usize, &'a Item)],
     /// The map's name, for the items that name maps.
     pub map: &'a str,
-    /// Pictures the original has in the place of the map's: a sky with its
-    /// clouds painted in, for one whose clouds have depth.
-    pub skies: &'a [Swap],
     /// The map's file has flag areas after the map (`game_markers::record`).
     pub flag_areas: bool,
     /// Why some of the level is not in the map: it goes in every copy of it,
@@ -318,7 +313,7 @@ fn edited(source: &[u8], project: &Project<'_>, check: &mut Check) -> Result<Vec
     let mut map = Map::from_reader(Cursor::new(source)).map_err(text)?;
     map.validate_checksum().map_err(text)?;
     let mut fields = scripts(&mut map, check)?;
-    let pictures = pictures::plan(&mut map, project.skies).map_err(text)?;
+    let pictures = pictures::plan(&mut map).map_err(text)?;
     fields.extend(pictures.fields);
     for (tag, all) in by_tag(&pictures.smaller, |s| &s.tag) {
         let first = &all[0];
@@ -339,21 +334,6 @@ fn edited(source: &[u8], project: &Project<'_>, check: &mut Check) -> Result<Vec
             megabytes(pictures::MOST.into())
         );
         check.row(Fate::Kept, format!("{} ({w} by {h})", last(tag)), why, Place::Tag(format!("bitm:{tag}")));
-    }
-    if pictures.swapped.contains(&false) {
-        check.row(
-            Fate::LeftOut,
-            "The clouds with depth",
-            "the sky was changed after the level was built with it: build the level again and they are painted in",
-            Place::Sky,
-        );
-    } else if !pictures.swapped.is_empty() {
-        check.row(
-            Fate::Turned,
-            "The clouds with depth",
-            "they are painted into the sky, and stand still there",
-            Place::Sky,
-        );
     }
     sounds_and_shaders(&mut map, check)?;
     if fields.is_empty() && pictures.raw.is_empty() {
@@ -463,11 +443,7 @@ fn sounds_and_shaders(map: &mut Map<Cursor<&[u8]>>, check: &mut Check) -> Result
 
 /// What the export took out of the map.
 fn of_report(report: &cache_export::Report, check: &mut Check) {
-    let painted = check.rows.iter().any(|r| r.place == Place::Sky);
     for r in &report.removed {
-        if painted && r.tag.group == FourCC(*b"clds") {
-            continue;
-        }
         let (fate, why) = kinds::of_group(r.tag.group);
         let place = Place::Tag(format!("{}:{}", r.tag.group, r.tag.name));
         check.row(fate, format!("{} ({})", last(&r.tag.name), r.tag.group), why, place);
