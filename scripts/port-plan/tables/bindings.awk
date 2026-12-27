@@ -8,11 +8,11 @@ function number(s,    i,n){
     for(i=3;i<=length(s);i++)n=n*16+index("0123456789abcdef",substr(s,i,1))-1
     return n
 }
-function owner(t,original,bytes,crate,side,storage,src){
+function owner(t,original,bytes,crate,side,storage,src,capacity){
     if(!original)original=t
     if((t in known) || (original in alias))fail("duplicate owner " t)
     alias[original]=t;known[t]=1;size[t]=bytes;dest[t]=crate;domain[t]=side
-    print t,original,bytes,crate,side,src,storage,"" > owners
+    print t,original,bytes,crate,side,src,storage,capacity > owners
 }
 function reserve(t,n,pos,w,    i){
     if(!(t in known) || (t,n) in names || w<1 || pos<0 || (size[t]!="" && pos+w>size[t]))fail("invalid field " t "." n)
@@ -66,7 +66,7 @@ BEGIN{
     hk="crates/engine/sim-havok/src/layout.rs"
     guest="crates/hooking/guest-layout/src/global.rs"
     net="crates/apps/boot/src/simulation_records.rs:1187-1215,1563-1583"
-    layouts()
+    layouts();catalogSetup()
     link("Kpcr","self_pcr",28,"Kpcr",kernel)
     link("Kpcr","prcb",32,"ProcessorControlBlock",kernel)
     link("Kpcr","current_thread",40,"KernelThread",kernel)
@@ -76,6 +76,10 @@ FILENAME==ARGV[1]{
     if(NF!=8)fail("owner schema")
     if(FNR>1){
         applyLayout($1)
+        if($1=="HavokComponent"){
+            if(($7!="" && $7!="datum_array") || ($8!="" && $8!=512))fail("component storage conflict")
+            $7="datum_array";$8=512
+        }
         if($2 in alias && alias[$2]!=$1)fail("ambiguous alias " $2)
         alias[$2]=$1;known[$1]=1;size[$1]=$3;dest[$1]=$4;domain[$1]=$5
     }
@@ -102,6 +106,7 @@ FILENAME==ARGV[4]{
     if($1=="tags" && ($3=="tag_matg" || $3=="tag_hudg") && $6=="")
         owner($3=="tag_matg"?"TagMatg":"TagHudg",$3,$4,"sim-tags","shared","embedded",$5)
     if($1!="structs")next
+    catalogField()
     if($3=="AiGlobals" && $5~/^crates\/engine\/sim-ai\/src\/records\/ai_globals.rs:/)t="AiGlobals"
     else if($3=="TagIndex" && $5~/^crates\/hooking\/guest-layout\/src\/tag.rs:/)t="TagIndex"
     else next
@@ -148,6 +153,7 @@ END{
     platformRecords();networkRecords();screenRecords()
     owner("ProcessorControlBlock","","","kernel","platform","embedded",kernel)
     field("ProcessorControlBlock","current_thread",0,"u32","KernelThread",kernel)
+    usageRecords()
     for(k in target)if(k in names)needed[target[k]]=1
     islands=hk ":7-18, crates/live/live-telemetry/src/havok.rs:160-177,276-283"
     pointerArray("HkWorld","active_islands",8,"HkSimulationIsland",islands)

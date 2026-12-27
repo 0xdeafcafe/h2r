@@ -392,7 +392,7 @@ func TestPointerBindings(t *testing.T) {
 		return string(b)
 	}
 	owners := "type\toriginal\tsize\tcrate\tside\tsource\tstorage\tcapacity\n"
-	for _, name := range strings.Fields("Scenario GameGlobals GameEngineGlobals GameTime PlayerGlobals HkWorld HkSimulationIsland HkEntity NetworkSession RealVector3d Kpcr NetworkChannel NetworkObserver NetworkSessionPeer D3dCDevice D3dCMiniport") {
+	for _, name := range strings.Fields("Scenario GameGlobals GameEngineGlobals GameTime PlayerGlobals HkWorld HkSimulationIsland HkEntity NetworkSession RealVector3d Kpcr NetworkChannel NetworkObserver NetworkSessionPeer D3dCDevice D3dCMiniport HavokComponent HkRigidBody DamageOwner BehaviorState") {
 		owners += name + "\t" + name + "\t\t\t\tfixture\t\t\n"
 	}
 	write("owners", owners)
@@ -400,6 +400,8 @@ func TestPointerBindings(t *testing.T) {
 	write("fields", fields)
 	write("knowledge", "structs\t0\tAiGlobals\t884\tcrates/engine/sim-ai/src/records/ai_globals.rs:3\t\t\t\t\t\t\n"+
 		"structs\t1\tTagIndex\t28\tcrates/hooking/guest-layout/src/tag.rs:6\t\t\t\t\t\t\n"+
+		"structs\t4\tDamageOwner\t12\tcrates/engine/sim-objects/src/projectile_detonate.rs:211\t\t\t\t\t\t\n"+
+		"structs\t4\tDamageOwner\t12\tcrates/engine/sim-objects/src/projectile_detonate.rs:211\tplayer\t0\t4\tu32\t1\t\n"+
 		"tags\t2\ttag_matg\t772\tdefs\t\t\t\t\t\t\n"+
 		"tags\t3\ttag_hudg\t1160\tdefs\t\t\t\t\t\t\n")
 	header := "address\tbytes\towner\tfield\tkind\tstride\tcount\trust_type\tsource\n"
@@ -429,6 +431,10 @@ func TestPointerBindings(t *testing.T) {
 		t.Fatalf("expected one NV2A register block, got %d", devices)
 	}
 	for _, row := range []string{
+		"DamageOwner\tplayer\t0\t4\tu32",
+		"HavokComponent\tbodies\t112\t4\tu32\tHavokRigidBodyRecord",
+		"HsThreadDatum\tcurrent_frame\t16\t4\tu32\tHsStackFrame",
+		"BehaviorState\tpayload\t12\t52\t[u8; 52]\t\tunion:per-state",
 		"NetworkObserver\tchannels\t168\t19800\t[NetworkObserverChannel; 15]",
 		"NetworkObserverChannel\ttransport_index\t12\t4\tu32",
 		"D3dCDevice\tput\t0\t4\tu32\tD3dPushWord",
@@ -437,6 +443,36 @@ func TestPointerBindings(t *testing.T) {
 	} {
 		if !strings.Contains(read("fields"), row) {
 			t.Fatalf("missing layout %s", row)
+		}
+	}
+}
+
+func TestUsageReport(t *testing.T) {
+	dir := t.TempDir()
+	var paths []string
+	for i, data := range []string{
+		"type\toriginal\tsize\tcrate\tside\tsource\tstorage\tcapacity\nThing\tDatum\t8\tgame\tsimulation\tfixture\tdatum_array\t16\nIo\tIo\t4\td3d\tplatform\tfixture\tdevice\t\n",
+		"type\tfield\toffset\twidth\trust_type\tpointee\tsource\textension\tparam\nThing\tnext\t4\t4\tu32\tThing\tfixture\t\t\n",
+		"type\tfield\toffset\twidth\treads\twrites\tpointee\tstatus\tfunctions\n" +
+			"Datum\ta\t4\t4\t2\t3\tDatum\tdeclared from usage\t1\n" +
+			"Thing\tb\t4\t2\t1\t1\t\tdeclared from usage\t1\n" +
+			"Thing\tc\t4\t4\t1\t1\t\tconflicting widths\t1\n" +
+			"Thing\td\t4\t4\t1\t1\tIo\tdeclared from usage\t1\n" +
+			"Io\te\t0\t4\t1\t1\t\tdeclared from usage\t1\n",
+	} {
+		path := filepath.Join(dir, []string{"owners", "fields", "usage"}[i])
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		paths = append(paths, path)
+	}
+	out, err := exec.Command("awk", "-f", "tables/usage.awk", paths[0], paths[1], paths[2]).CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	for _, want := range []string{"Datum\t4\t4\t5\tmatched\tThing\tnext\tThing", "\tunresolved\t", "\tconflicting widths\t", "\tpointer disagreement\t", "\tdevice\t"} {
+		if !strings.Contains(string(out), want) {
+			t.Fatalf("missing %q in %s", want, out)
 		}
 	}
 }

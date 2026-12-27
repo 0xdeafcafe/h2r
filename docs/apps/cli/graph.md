@@ -470,6 +470,17 @@ values stay blank. A field's `pointee` identifies the referenced record
 while the field retains its original byte width. The tables make no
 changes to game memory, allocation or object identity.
 
+Run `awk -f scripts/port-plan/tables/usage.awk owners.tsv fields.tsv usage-fields.tsv`
+on private tables to report exact owner, offset and width matches. The
+site weight is reads plus writes across the supplied export. Conflicting
+widths stay separate from matches. A pointer disagreement needs review.
+The generator takes names from scoped record declarations and documented
+layouts. A usage-derived name or pointer alone cannot create a field.
+
+The actor behaviour layer's last 52 bytes carry the source marker
+`union:per-state`. The current behaviour determines their interpretation.
+The behaviour index, state and start tick remain independent header fields.
+
 Run `scripts/port-plan/tables/blockers.sh PRIVATE_DIRECTORY` from a clean
 checkout to inventory the migration. `sites.tsv` records category, path,
 line and evidence. `totals.tsv` and `crates.tsv` give matches and distinct

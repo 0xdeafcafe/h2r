@@ -1,0 +1,101 @@
+# Map a catalog declaration only when its module, record and exported owner
+# agree. Some layout! records are prefixes, so do not narrow the owner size.
+function catalogRecord(r,path,bytes){
+    catalogPath[r]="crates/engine/sim-objects/src/" path ".rs"
+    catalogBytes[r]=bytes
+}
+function catalogSetup(){
+    assignLayout("HavokComponent",160,"sim-havok","simulation","crates/engine/sim-objects/src/machine_slots.rs:93-102, arrays.tsv 0051e9b8")
+    assignLayout("SimulationView","","sim-net","simulation","c_simulation_view::attach_observer_channel 00085650")
+    assignLayout("DamageOwner",12,"sim-objects","simulation","crates/engine/sim-objects/src/projectile_detonate.rs:211")
+    catalogRecord("PlayerGlobals","mark_walks",172)
+    catalogRecord("ObjectIterator","item/flags",16)
+    catalogRecord("DamageOwner","projectile_detonate",12)
+    catalogRecord("AnimationChannel","unit_update/anim_leaves",32)
+}
+function catalogField(    r,path){
+    r=$3;path=$5;sub(/:[0-9]+$/,"",path)
+    if(!(r in known) || !(r in catalogPath) || path!=catalogPath[r])return
+    if(NF!=11 || $4!=catalogBytes[r])fail("catalog extent " r)
+    if($6==""){
+        if(r in declaration)fail("ambiguous layout " r)
+        declaration[r]=$2
+        return
+    }
+    if(!(r in declaration) || $2!=declaration[r] || $10!=1 || !($9 in width) || $8!=width[$9] || $7+$8>$4)
+        fail("catalog member " r "." $6)
+    field(r,$6,$7,$9,"",$5 ", h2-knowledge.json:structs[" $2 "]")
+}
+function usageRecords(    s,t){
+    # The layer installer copies 16 words and stamps the common header.
+    # Callbacks read the same tail as different types depending on behaviour.
+    if("BehaviorState" in known){
+        s="union:per-state, crates/engine/sim-ai/src/behaviour/table.rs:460-491, callbacks.rs:225-260, joint.rs:15-26"
+        elements("BehaviorState","payload",12,"u8",52,s)
+    }
+    # Only the slot read by both indirect dispatches is known.
+    s="RtlFreeHeap 002d4e0b and XWriteTitleInfoAndRebootA 002d0979, PRCB+592 dispatch"
+    owner("ProcessorCallbacks","","","kernel","platform","",s)
+    field("ProcessorControlBlock","callbacks",592,"u32","ProcessorCallbacks",s)
+    field("ProcessorCallbacks","callback_14",20,"u32","",s)
+
+    s="docs/formats/hs/hs_vm.md:92-102, crates/engine/sim-bridge/src/sim_native/hs_differential.rs:341-362"
+    t="HsThreadDatum"
+    owner(t,"",1048,"sim-script","simulation","datum_array",s,320)
+    field(t,"salt",0,"u16","",s)
+    field(t,"category",2,"u8","",s)
+    field(t,"flags",3,"u8","",s)
+    field(t,"script_index",4,"u16","",s)
+    field(t,"wake_tick",8,"i32","",s)
+    field(t,"saved_wake",12,"i32","",s)
+    field(t,"current_frame",16,"u32","HsStackFrame",s)
+    owner("HsStackFrame","","","sim-script","simulation","embedded",s)
+    field("HsStackFrame","parent",0,"u32","HsStackFrame",s)
+    field("HsStackFrame","expression",4,"u32","",s)
+    field("HsStackFrame","destination",8,"u32","",s)
+    field("HsStackFrame","cursor",12,"u16","",s)
+
+    # NetworkObserver is identified by its 15 channels at +0xa8, not the
+    # fixture's SESSION variable name. NetworkSession is a different object.
+    s="crates/engine/sim-bridge/src/net_diff.rs:393-448, crates/extensions/game-core/src/lobby_quality.rs:85-93"
+    t="NetworkObserverConfiguration"
+    owner(t,"","","sim-net","simulation","",s)
+    field("NetworkObserver","configuration",16,"u32",t,s)
+    field("NetworkObserver","large_link",19969,"u8","",s)
+    field("NetworkObserver","upstream",19972,"i32","",s)
+    field("NetworkObserver","reset_time",20268,"u32","",s)
+    field("NetworkObserverChannel","measured_rate",1172,"i32","",s)
+    field("NetworkObserverChannel","second_rate",1176,"i32","",s)
+    field(t,"second_floor",224,"i32","",s)
+    field(t,"floor",332,"i32","",s)
+    field(t,"grace_ms",340,"i32","",s)
+    field(t,"base",344,"i32","",s)
+    field(t,"cap",348,"i32","",s)
+    field(t,"cap_large",352,"i32","",s)
+    field(t,"per_machine",356,"i32","",s)
+    field("NetworkSession","session_class",18816,"u32","",sessionSrc)
+    if("SimulationView" in known){
+        s="c_simulation_view::attach_observer_channel 00085650, observer index times 0x528"
+        field("SimulationView","observer",32,"u32","NetworkObserver",s)
+        field("SimulationView","observer_index",36,"u32","",s)
+        field("SimulationView","transport_index",60,"u32","",s)
+    }
+    s="crates/live/live-telemetry/src/havok.rs:182-195, " hk ":19-22"
+    owner("HkProperty","",8,"sim-havok","simulation","embedded",s)
+    field("HkProperty","key",0,"u32","",s)
+    field("HkProperty","value",4,"u32","",s)
+    field("HkEntity","properties",48,"u32","HkProperty",s)
+    if("HkShape" in known)field("HkEntity","shape",12,"u32","HkShape",hk ":54-57")
+    if("HavokComponent" in known){
+        s="crates/engine/sim-objects/src/machine_slots.rs:93-102,299-325, " hk ":26-27,50-53"
+        t="HavokComponent"
+        if("HavokComponentDatum" in alias || "HavokComponentDatum" in known)fail("ambiguous component alias")
+        print t,"HavokComponentDatum",size[t],dest[t],domain[t],layoutSrc[t],"datum_array",512 > owners
+        field(t,"object_handle",8,"u32","",s)
+        field(t,"bodies",112,"u32","HavokRigidBodyRecord",s)
+        field(t,"body_count",116,"i32","",s)
+        owner("HavokRigidBodyRecord","",96,"sim-havok","simulation","embedded",s)
+        field("HavokRigidBodyRecord","body",64,"u32","HkRigidBody",s)
+        field("HavokRigidBodyRecord","node_count",76,"i32","",s)
+    }
+}
