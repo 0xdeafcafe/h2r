@@ -45,7 +45,8 @@ mod range;
 pub mod stage;
 
 pub use kind::Kind;
-pub use place::Place;
+pub use place::{Place, TryOptions};
+use place::Effects;
 use stage::{Pose, Spot};
 
 /// The player's saved place, kept in the game while a tag is tried.
@@ -98,6 +99,7 @@ pub enum Op {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct View {
     pub place: Place,
+    effects: Effects,
     /// The player has the subject and the pane can show its first frame.
     pub live: bool,
     pub restart: Option<String>,
@@ -173,11 +175,19 @@ impl View {
 pub fn wire(app: &App) -> Value {
     let v = &app.pairing.trying;
     let waiting = queued(app).is_some();
-    let place = if v.on.is_some() { v.place } else { app.pairing.try_place };
+    let place = if v.on.is_some() { v.place } else { app.pairing.trial_options.place };
+    let options = app.pairing.trial_options;
+    let effects = if v.on.is_some() { v.effects } else { options.for_trial(crate::theme::motion::reduced()) };
     let name = |id: TagId| crate::app::edit_lines::tag_ref(&app.tags, id);
     json!({
         "phase": v.phase(waiting),
         "place": place.id(),
+        "effects": options.effects,
+        "range_effects": match effects {
+            Effects::Off => "off",
+            Effects::Glow => "glow",
+            Effects::Full => "full",
+        },
         "restart": v.restart,
         "body": v.vitality.map(|v| v[0]),
         "shield": v.vitality.map(|v| v[1]),
@@ -211,7 +221,7 @@ pub fn off(app: &App, kind: Kind, tag: TagId) -> Option<String> {
     if app.cinematics.possessed.is_some() || app.cinematics.take.is_some() {
         return Some("Release the actor in Cinematics first".into());
     }
-    if app.pairing.try_place == Place::Range {
+    if app.pairing.trial_options.place == Place::Range {
         if app.pairing.game_start() == super::pair::GameStart::Never {
             return Some(super::pair::GAME_NEVER.into());
         }
@@ -433,6 +443,7 @@ struct Before {
 
 struct On {
     world: u64,
+    effects: Effects,
     building: Option<range::Building>,
     range: Option<range::Running>,
     frame: Option<u64>,
@@ -537,7 +548,9 @@ impl Play {
         weapon: Option<TagId>,
         seat: Option<String>,
     ) -> Result<(), String> {
-        let range = app.pairing.try_place == Place::Range;
+        let options = app.pairing.trial_options;
+        let range = options.place == Place::Range;
+        let effects = options.for_trial(crate::theme::motion::reduced());
         let needs: &[&str] = match kind {
             Kind::Drive => &[sim::STATE_SET, sim::SPAWN, sim::OBJECT_DELETE, sim::UNIT_ENTER],
             Kind::Fire => &[sim::STATE_SET, sim::GIVE],
@@ -583,6 +596,7 @@ impl Play {
         queue.push_back(Step::Keys);
         self.trying.on = Some(Box::new(On {
             world: app.session.world_rev(),
+            effects,
             building,
             range: None,
             frame: None,
@@ -1038,6 +1052,7 @@ impl Play {
         app.pairing.trying = match &self.trying.on {
             None => View { why: was.why, of: was.of, ..View::default() },
             Some(on) => View {
+                effects: on.effects,
                 place: if on.range.is_some() || on.building.is_some() { Place::Range } else { Place::Level },
                 live: on.live && !on.leaving,
                 restart: on.restart.clone(),

@@ -2455,7 +2455,7 @@ impl Play {
             // The range starts a private package, including when there is
             // no game. Never warm up the document for this request.
             if let Request::Try(op) = &r
-                && (self.trying.in_range() || app.pairing.try_place == try_it::Place::Range)
+                && (self.trying.in_range() || app.pairing.trial_options.place == try_it::Place::Range)
             {
                 if matches!(op, try_it::Op::Try { .. }) {
                     app.pairing.play_due = None;

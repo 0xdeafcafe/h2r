@@ -15,13 +15,13 @@ use crate::play::try_it::{self, Kind, Op, Part, Place};
 #[derive(Default)]
 pub struct TryIt;
 
-const STATE: &str = r#"{"on":"boolean","as":"drive|fire|damage|null","tag":"string|null","place":"range|level","phase":"still|starting|running|stopping","ready":"boolean (setup is complete and the pane, if open, has its first frame)","busy":"string|null (what it waits for)","stage":"boolean (the ramp, slope and drop stand)","body":"number|null (remaining body fraction)","shield":"number|null (remaining shield fraction)","thing":"string|null (the object in the game)","seats":"[string]","seat":"string|null","holds":"string|null (the weapon handed over)","keys":"boolean (the keyboard drives it)","restart":"string|null (why a restart is needed)","why":"string|null (why the last one ended, or what could not be done)","starting":"string|null (what a starting try is waiting for)"}"#;
+const STATE: &str = r#"{"on":"boolean","as":"drive|fire|damage|null","tag":"string|null","place":"range|level","effects":"boolean (remembered range switch)","range_effects":"off|glow|full (active or next trial)","phase":"still|starting|running|stopping","ready":"boolean (setup is complete and the pane, if open, has its first frame)","busy":"string|null (what it waits for)","stage":"boolean (the ramp, slope and drop stand)","body":"number|null (remaining body fraction)","shield":"number|null (remaining shield fraction)","thing":"string|null (the object in the game)","seats":"[string]","seat":"string|null","holds":"string|null (the weapon handed over)","keys":"boolean (the keyboard drives it)","restart":"string|null (why a restart is needed)","why":"string|null (why the last one ended, or what could not be done)","starting":"string|null (what a starting try is waiting for)"}"#;
 
 const METHODS: &[MethodDef] = &[
     def(
         m::PREVIEW_TRY,
-        "Try a tag in ick's own game. Drive a vehicle, fire a weapon (or the first weapon of the level that fires a projectile or shows an effect), or shoot at a vehicle, a biped, a crate or a model to see its damage. Use the Range or the open level. Studio remembers the place when it accepts the request, and the initial choice is Range. Answers at once. Read preview.state for readiness or failure. Use input.pad on the game's own socket to drive it",
-        r#"{"tag":"string","as?":"drive|fire|damage (default: the first its kind has)","seat?":"string (drive: a seat's label, default the first)","place?":"range|level (default: the remembered place)"}"#,
+        "Try a tag in ick's own game. Drive a vehicle, fire a weapon (or the first weapon of the level that fires a projectile or shows an effect), or shoot at a vehicle, a biped, a crate or a model to see its damage. Use the Range or the open level. Studio remembers the place and range effects when it accepts the request. The initial choice is Range with effects on. Answers at once. Read preview.state for readiness or failure. Use input.pad on the game's own socket to drive it",
+        r#"{"tag":"string","as?":"drive|fire|damage (default: the first its kind has)","seat?":"string (drive: a seat's label, default the first)","place?":"range|level (default: the remembered place)","effects?":"boolean (remember Ground and Chief effects for the Range, initially true)"}"#,
         STATE,
         r#"{"tag":"vehi:invented\\cart"}"#,
     ),
@@ -84,13 +84,16 @@ fn start(app: &mut App, p: &P) -> Reply {
         return Err(invalid("seat: only a vehicle that is driven has one"));
     }
 
-    let previous = app.pairing.try_place;
+    let previous = app.pairing.trial_options;
+    if p.has("effects") {
+        app.pairing.trial_options.effects = p.bool("effects")?;
+    }
     if let Some(place) = place {
-        app.pairing.try_place = place;
+        app.pairing.trial_options.place = place;
     }
     let answer = ask(app, Op::Try { kind, tag, seat });
     if answer.is_err() {
-        app.pairing.try_place = previous;
+        app.pairing.trial_options = previous;
     }
     answer
 }
@@ -149,14 +152,17 @@ mod tests {
 
         let still = api.call(&mut app, m::PREVIEW_STATE, json!({})).unwrap();
         assert_eq!(still["place"], "range");
+        assert_eq!(still["effects"], true);
         assert_eq!(still["phase"], "still");
         assert_eq!(still["restart"], Value::Null);
 
         let start = api.call(&mut app, m::PREVIEW_TRY, json!({"tag": tag, "place": "level"})).unwrap();
         assert_eq!(start["place"], "level");
+        assert_eq!(start["effects"], true);
+        assert_eq!(start["range_effects"], "off");
         assert_eq!(start["phase"], "starting");
         assert_eq!(start["ready"], false);
-        assert_eq!(app.pairing.try_place, Place::Level);
+        assert_eq!(app.pairing.trial_options.place, Place::Level);
         assert_eq!(app.pairing.requests, vec![fire()]);
 
         let stopped = api.call(&mut app, m::PREVIEW_STOP, json!({})).unwrap();
@@ -164,15 +170,33 @@ mod tests {
         assert!(app.pairing.requests.is_empty());
         let again = api.call(&mut app, m::PREVIEW_TRY, json!({"tag": tag})).unwrap();
         assert_eq!(again["place"], "level");
-        assert_eq!(app.pairing.try_place, Place::Level);
+        assert_eq!(app.pairing.trial_options.place, Place::Level);
         assert_eq!(app.pairing.requests, vec![fire()]);
+    }
+
+    #[test]
+    fn only_a_successful_try_changes_the_range_switch() {
+        let (_temp, mut app) = editor("preview-effects");
+        let mut api = Api::new();
+        let tag = format!("{:#010x}", tag_tests::weap_id().0);
+        let bad = api.call(&mut app, m::PREVIEW_TRY, json!({"tag": tag, "effects": "yes"})).unwrap_err();
+        assert_eq!(bad.code, code::INVALID_PARAMS);
+        assert!(app.pairing.trial_options.effects);
+        let off = api.call(&mut app, m::PREVIEW_TRY, json!({"tag": tag, "effects": false})).unwrap();
+        assert_eq!(off["range_effects"], "off");
+        assert_eq!(off["effects"], false);
+        let busy = api.call(&mut app, m::PREVIEW_TRY, json!({"tag": tag, "effects": true})).unwrap_err();
+        assert_eq!(busy.code, code::REFUSED);
+        api.call(&mut app, m::PREVIEW_STOP, json!({})).unwrap();
+        let still = api.call(&mut app, m::PREVIEW_STATE, json!({})).unwrap();
+        assert_eq!(still["effects"], false);
     }
 
     #[test]
     fn invalid_or_refused_tries_keep_the_previous_place() {
         let (_temp, mut app) = editor("preview-refused-place");
         let mut api = Api::new();
-        app.pairing.try_place = Place::Level;
+        app.pairing.trial_options.place = Place::Level;
         let tag = format!("{:#010x}", tag_tests::weap_id().0);
 
         for place in [json!("elsewhere"), json!(42)] {
@@ -183,7 +207,7 @@ mod tests {
 
         let e = api.call(&mut app, m::PREVIEW_TRY, json!({"tag": tag, "as": "drive", "place": "range"})).unwrap_err();
         assert_eq!(e.code, code::REFUSED);
-        assert_eq!(app.pairing.try_place, Place::Level);
+        assert_eq!(app.pairing.trial_options.place, Place::Level);
         assert!(app.pairing.requests.is_empty());
     }
 

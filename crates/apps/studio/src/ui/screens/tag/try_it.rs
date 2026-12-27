@@ -17,7 +17,8 @@ use crate::play::picture::State;
 use crate::play::try_it::{self, Kind, Op, Part, Place};
 use crate::ui::{game_view, interact};
 use crate::ui::kit::bar;
-use crate::ui::kit::button::{Button, Tone, Tool};
+use crate::ui::kit::button::{Button, Tone, Tool, toggle};
+use crate::ui::kit::menu;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::Icon;
@@ -184,7 +185,7 @@ fn launch(
     error: &mut Option<String>,
 ) -> (Option<Op>, Option<String>) {
     let places = ["Range", "Open level"];
-    let on = match app.pairing.try_place { Place::Range => 0, Place::Level => 1 };
+    let on = match app.pairing.trial_options.place { Place::Range => 0, Place::Level => 1 };
     let words = match kind {
         Kind::Drive => "Drive this vehicle in the game",
         Kind::Fire => "Fire this weapon or try its shot in the game",
@@ -193,10 +194,24 @@ fn launch(
     let button = Button::new("tag-try-launch", "Try it", words).tone(Tone::Primary);
     let tip = Tip::new("Test location", "Choose the grid range or the level open in Studio");
     let damage = if kind == Kind::Damage { 2.0 * size::TOOL + 2.0 * bar::NEXT } else { 0.0 };
-    let width = (right - ui.cursor_screen_pos()[0] - button.natural(ui) - bar::NEXT - damage).clamp(size::FIELD, 116.0);
+    let spare = size::TOOL + bar::NEXT;
+    let width = (right - ui.cursor_screen_pos()[0] - button.natural(ui) - bar::NEXT - damage - spare).clamp(size::FIELD, 116.0);
     if let Some(n) = Combo::new("tag-try-place", tip, places[on], width).bar().choose(ui, &places, on) {
-        app.pairing.try_place = [Place::Range, Place::Level][n];
+        app.pairing.trial_options.place = [Place::Range, Place::Level][n];
         *error = None;
+    }
+    if app.pairing.trial_options.place == Place::Range {
+        const OPTIONS: &str = "##tag-range-options";
+        ui.same_line_with_spacing(0.0, bar::NEXT);
+        if Tool::new("tag-try-options", Icon::More, "Range options", "Change the look of the range").show(ui) {
+            menu::open_below(ui, OPTIONS, false);
+        }
+        if let Some(_popup) = menu::popup(ui, OPTIONS) {
+            let tip = Tip::new("Ground and Chief effects", "Light the grid at contact and use simulator armour in the range");
+            if toggle(ui, "tag-range-effects", &tip, &mut app.pairing.trial_options.effects, false, None) {
+                *error = None;
+            }
+        }
     }
     let off = try_it::off(app, kind, id);
     ui.same_line_with_spacing(0.0, bar::NEXT);

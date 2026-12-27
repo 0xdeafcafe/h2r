@@ -47,7 +47,7 @@ fn playing(name: &str, holds: bool) -> (Temp, Game, App, Play, Calls) {
     play.child = Some(std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap().into());
     play.live_edits = true;
     app.pairing.play_state = PlayState::Playing;
-    app.pairing.try_place = Place::Level;
+    app.pairing.trial_options.place = Place::Level;
     (t, game, app, play, log)
 }
 
@@ -104,6 +104,9 @@ fn stop_puts_the_level_back_in_order() {
     assert_eq!(wire(&app)["phase"], "starting");
     ready(&mut app, &mut play);
     assert_eq!(wire(&app)["phase"], "running");
+    assert_eq!(wire(&app)["range_effects"], "off");
+    assert!(play.trying.on.as_ref().unwrap().range.is_none());
+    assert!(play.package_preview.is_none());
     log.lock().unwrap().clear();
     request(&mut app, Op::Stop).unwrap();
     until(&mut play, &mut app, "it is put away", |p, a| !p.trying.is_on() && a.pairing.trying.on.is_none());

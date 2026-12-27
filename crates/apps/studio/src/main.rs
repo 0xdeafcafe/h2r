@@ -419,7 +419,7 @@ fn run() -> Result<()> {
         app.pairing.set_game_start(start);
     }
     app.pairing.game_warms = studio::play::pair::game_warms_from_ini(&ini);
-    app.pairing.try_place = studio::play::try_it::Place::from_ini(&ini);
+    app.pairing.trial_options = studio::play::try_it::TryOptions::from_ini(&ini);
     app.frame.read_ini(&ini);
     app.model_view.backdrop = studio::app::pose_background::Backdrop::from_ini(&ini);
     app.pose.background = app.model_view.backdrop.background();
@@ -1376,7 +1376,7 @@ impl Win {
         ini.push_str(&studio::play::pair::game_start_ini(app.pairing.game_start(), app.pairing.game_warms));
         ini.push_str(&app.frame.ini());
         ini.push_str(&app.model_view.backdrop.ini());
-        ini.push_str(&app.pairing.try_place.ini());
+        ini.push_str(&app.pairing.trial_options.ini());
         if let Err(e) = std::fs::write(ini_path(), ini) {
             eprintln!("h2studio: the layout was not saved: {e}");
         }
