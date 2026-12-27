@@ -16,7 +16,6 @@ mod on {
     use crate::app::pieces::Front;
     use crate::app::screen_kit::{self, DiscFiles};
     use crate::app::shell::{Doc, Page};
-    use crate::app::ui_screens::edit::EditAction;
     use crate::app::{Action, Pick};
     use crate::web::start::Ask;
 
@@ -201,7 +200,7 @@ mod on {
             self.ui_screens.edit.dirty()
         }
 
-        /// Whether Save is our screens': one of them is picked, and changed.
+        /// Whether Ctrl+S is our screens': one of them is picked, and changed.
         pub(crate) fn screens_save(&self) -> bool {
             self.screens_in_front() && matches!(self.ui_screens.pick, Some(Pick::Native { .. })) && self.screens_dirty()
         }
@@ -230,11 +229,6 @@ mod on {
             if !self.ui_undo_redo(undo) {
                 self.edit_nothing(undo);
             }
-        }
-
-        /// The one shown is saved as [`EditAction::Save`] does.
-        pub(in crate::app) fn save_shown_screen(&mut self) {
-            self.run_ui_edit(EditAction::Save);
         }
     }
 }
@@ -272,8 +266,6 @@ impl App {
     }
 
     pub(super) fn step_screens(&mut self, _undo: bool) {}
-
-    pub(super) fn save_shown_screen(&mut self) {}
 
     pub(super) fn open_flat(&mut self, key: &str) -> Result<(), String> {
         Err(format!("there is no {key}"))

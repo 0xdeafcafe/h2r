@@ -182,7 +182,7 @@ fn plain() -> Picture {
 }
 
 fn material(name: &str, picture: Option<Picture>) -> Material {
-    Material { name: name.into(), colour: [1.0; 4], picture, two_sided: false }
+    Material { name: name.into(), colour: [1.0; 4], picture, two_sided: false, cut_out: false }
 }
 
 fn empty_mesh(name: &str) -> SceneMesh {

@@ -1243,6 +1243,7 @@ mod brushed_parts {
                 height: side,
                 pixels: vec![255; (side * side * 4) as usize],
             },
+            cut_out: false,
         }
     }
 
@@ -1467,10 +1468,14 @@ mod brushed_parts {
         built_on(super::base::make(), b).unwrap()
     }
 
-    fn built_on(
+    fn built_on(on: (super::base::Fake, crate::stage::map::Base), b: Brushed) -> crate::stage::Result<crate::stage::map::Report> {
+        whole_on(on, b).map(|f| f.report)
+    }
+
+    fn whole_on(
         (mut src, base): (super::base::Fake, crate::stage::map::Base),
         b: Brushed,
-    ) -> crate::stage::Result<crate::stage::map::Report> {
+    ) -> crate::stage::Result<crate::stage::map::Built> {
         use crate::stage::kit::Facts;
         use crate::stage::map::{Over, build_key, build_over, edit_scenario, keys_free};
         use tags::repo::TagSource;
@@ -1495,7 +1500,7 @@ mod brushed_parts {
             volume: None,
             live_surfaces: None,
         };
-        build_over(&mut src, &base, &p, over).map(|f| f.report)
+        build_over(&mut src, &base, &p, over)
     }
 
     /// The stage's floor as open ground: two blends that share a picture.
@@ -1542,6 +1547,69 @@ mod brushed_parts {
     fn open_ground_needs_the_base_to_have_its_stem() {
         let why = built_on(super::base::make(), ground()).unwrap_err().to_string();
         assert!(why.contains(h1_convert::shad::TEX_BUMP_DETAIL_BLEND_DETAIL.stem), "{why}");
+    }
+
+    /// The stage's floor under a tree: one picture with holes, one whole.
+    fn leaves() -> Brushed {
+        let mut leaf = picture("leaf", 8);
+        for texel in leaf.image.pixels.chunks_exact_mut(4).step_by(2) {
+            texel.fill(0);
+        }
+        leaf.cut_out = true;
+        let mut b = zoned();
+        b.materials = vec![Material::Picture(leaf), Material::Picture(picture("bark", 8))];
+        for m in &mut b.material {
+            *m %= 2;
+        }
+        b
+    }
+
+    #[test]
+    fn a_picture_with_holes_is_drawn_with_the_stem_that_cuts_it_out() {
+        use h1_convert::shad::{TEX_BUMP, TEX_BUMP_ALPHA_TEST};
+        let b = leaves();
+        b.check().unwrap();
+        let keys = Keys::new(r"scenarios\multi\stage\stage");
+        let made: Vec<String> = b.made_keys(&keys).into_iter().map(|k| k.path).collect();
+        let at = |what: &str| format!(r"scenarios\multi\stage\{what}");
+        assert_eq!(
+            made,
+            [
+                at(r"bitmaps\import\leaf"),
+                at(r"shaders\import\leaf"),
+                at(r"bitmaps\import\bark"),
+                at(r"shaders\import\bark"),
+                at(r"bitmaps\import\cut\leaf"),
+            ]
+        );
+
+        let (mut src, mut base) = super::base::make();
+        let key = TagKey::new(crate::stage::kit::STEM, TEX_BUMP_ALPHA_TEST.stem);
+        let mut stem = src.tags.iter().find(|t| t.key.group == crate::stage::kit::STEM).unwrap().clone();
+        stem.key = key.clone();
+        src.tags.push(stem);
+        base.keys.push(key);
+        let bytes = whole_on((src, base), b).unwrap().bytes;
+
+        // What each shader is drawn with: its template, the second word of
+        // the reference it starts with.
+        let mut map = ::map::Map::from_reader(std::io::Cursor::new(bytes)).unwrap();
+        let mut template = |name: &str| {
+            let is_it = |t: &&::map::Tag| t.name.as_deref().is_some_and(|n| n.ends_with(name));
+            let id = map.tags().iter().find(is_it).unwrap().id;
+            let head = map.read_tag_bytes(id).unwrap();
+            let stem = ::map::TagId(u32::from_le_bytes(head[4..8].try_into().unwrap()));
+            map.tag(stem).unwrap().name.clone().unwrap()
+        };
+        assert_eq!(template(r"shaders\import\leaf"), TEX_BUMP_ALPHA_TEST.stem);
+        assert_eq!(template(r"shaders\import\bark"), TEX_BUMP.stem);
+    }
+
+    #[test]
+    fn a_picture_with_holes_needs_the_base_to_have_its_stem() {
+        let why = built_on(super::base::make(), leaves()).unwrap_err().to_string();
+        assert!(why.contains(h1_convert::shad::TEX_BUMP_ALPHA_TEST.stem), "{why}");
+        assert!(why.contains("leaf"), "{why}");
     }
 
     #[test]

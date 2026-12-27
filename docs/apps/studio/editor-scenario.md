@@ -1004,6 +1004,8 @@ it off, with that as the reason.
 | | How |
 |---|---|
 | Lay | With the brush or `place.scatter`, alone or mixed with other things. A rock stands upright and turns; it keeps its size and its lean |
+| How deep | As deep as it was in its own level ([level-palettes.md](level-palettes.md#how-it-stands)). On a slope it goes by the lowest ground under its edge, and sinks by no more than half of what shows. `place.rocks` says where each stands |
+| Raise or sink | Once built, as [any structure](structure-pack.md#moved-by-hand): the up arrow, Position, or `structure.place` `move`. Its height is that of the ground on it. Laid with `ground: false`, over or under the ground, it keeps the height it was given |
 | Undo | One step a stroke, while laying it was the last thing done to the level. A mixed stroke is two: its rocks first |
 | Build them in | In Paint, or `place.rocks {build: true}`. All that wait go in with one build, up to 200 |
 | Take back | In Paint, or `place.rocks {clear: true}`: takes up every one that waits |

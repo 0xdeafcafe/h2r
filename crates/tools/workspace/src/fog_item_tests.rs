@@ -288,6 +288,21 @@ fn a_map_s_file_takes_a_document_by_itself() {
     assert!(lay_fog(&off.bytes, &none).unwrap().is_none());
 }
 
+/// A map has one such tag, so clouds are not laid over clouds.
+#[test]
+fn a_map_s_own_clouds_with_depth_are_laid_once() {
+    let original = level_set().0.build().unwrap().0;
+    let text = "fields:\n  coverage: 0.6\n  sun_tint: [1.0, 0.5, 0.27]\n";
+    let built = lay_clouds(&original, "tiny", text).unwrap();
+    let there = |file: &[u8]| {
+        let map = Map::from_reader(Cursor::new(file.to_vec())).unwrap();
+        map.tags().iter().any(|t| t.group == cc(b"clds") && t.name.as_deref() == Some("sky\\clouds"))
+    };
+    assert!(!there(&original) && there(&built.bytes));
+    assert!(lay_clouds(&built.bytes, "tiny", text).is_err());
+    assert!(lay_clouds(&original, "tiny", "fields:\n  soup: 1.0\n").is_err());
+}
+
 #[test]
 fn a_mist_under_the_level_is_said_and_one_that_cannot_be_built_is_refused() {
     let (mut set, _) = level_set();

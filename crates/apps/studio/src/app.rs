@@ -1140,6 +1140,10 @@ pub enum Answer {
 }
 
 /// The whole studio state.
+///
+/// It is moved by value, and an unoptimised build copies it more than once in
+/// each function that hands it on, on a stack of 2 MB in a thread. So what is
+/// large is boxed, and `an_app_is_small_enough_to_hand_on` holds the size.
 pub struct App {
     pub(crate) campaign_evolved_scan: Option<campaign_evolved_scan::Scan>,
     pub(crate) campaign_evolved_scan_request: Option<Option<PathBuf>>,
@@ -1232,7 +1236,7 @@ pub struct App {
     /// place of its group's editor (`Action::OpenFields`).
     pub(crate) fields_only: std::collections::BTreeSet<map::TagId>,
     /// The Forge map variant open as a document (`app::forge_variants`).
-    pub forge_variants: forge_variants::ForgeVariants,
+    pub forge_variants: Box<forge_variants::ForgeVariants>,
     /// The Live account Studio is signed in to ([`live_account`]).
     pub live_account: live_account::LiveAccount,
     /// Forge mode: the open scenario edited as a map variant.
@@ -1281,7 +1285,7 @@ pub struct App {
     pub tool_options: crate::viewport::placing::ToolOptions,
     /// Scatter and the launcher (docs/apps/studio/editor-scenario.md,
     /// "Scatter" and "Launchers").
-    pub place_tools: place_tools::PlaceTools,
+    pub place_tools: Box<place_tools::PlaceTools>,
     /// The Fog tool.
     pub fog: level_fog::FogTool,
     /// What the open level has from other maps.
@@ -1334,9 +1338,9 @@ pub struct App {
     /// map is in Custom Maps at once.
     pub(crate) game_maps_stale: bool,
     /// The UI Screens tool.
-    pub ui_screens: UiScreens,
+    pub ui_screens: Box<UiScreens>,
     /// The HUD tool.
-    pub hud: HudTool,
+    pub hud: Box<HudTool>,
     /// The Scripts tool: the open map's scripts, read.
     pub scripts: ScriptsTool,
     /// The Cinematics panel: the open map's cutscenes and camera points.
@@ -1383,10 +1387,10 @@ pub struct App {
     pub events: EventsTool,
     /// Skull sets, campaigns and the Firefight and Siege tools
     /// (docs/apps/studio/game-setup.md).
-    pub game_setup: game_setup::GameSetup,
+    pub game_setup: Box<game_setup::GameSetup>,
     /// Pairing with a running game: what the agent API asks of it and what
     /// it publishes back (`crate::play::pair`).
-    pub pairing: crate::play::pair::Bridge,
+    pub pairing: Box<crate::play::pair::Bridge>,
     /// The live physics inspector (docs/apps/studio/physics-lab.md).
     pub physics_lab: physics_lab::PhysicsLab,
     /// The Profiler: the game's frames, and the recordings kept of them.
@@ -1408,7 +1412,7 @@ pub struct App {
     /// The disc folder's sources for Home (`content_sources`).
     content: content_sources::ContentSources,
     /// The Light tool's bakes, the game's reload and the recipe editor (`light_bake`).
-    pub light_bake: light_bake::LightBake,
+    pub light_bake: Box<light_bake::LightBake>,
     /// The Lighting tool: its selection, filters, solo and mute (`lighting`).
     pub lighting_tool: lighting::Editor,
     /// A mesh waiting on the owner's answer (`structure::MeshAsk`).
@@ -1431,7 +1435,7 @@ pub struct App {
     /// The superbounce simulation of the same panel (`app::simulation`).
     pub sim: simulation::Sim,
     /// Clanker training (docs/apps/studio/design/training.md).
-    pub training: training::Training,
+    pub training: Box<training::Training>,
     /// Each document's preview target and the Preview in game ask
     /// (`app::preview_switch`).
     pub preview: preview_switch::PreviewSwitch,
@@ -1458,7 +1462,7 @@ pub struct App {
     /// Inspect's soups and face explanations of the open level (`app::inspect`).
     pub inspect_cache: inspect::Cache,
     /// The World's block-out mode: the level's brushes (`app::blockout`).
-    pub blockout: blockout::Blockout,
+    pub blockout: Box<blockout::Blockout>,
     /// The block-out's plan and the proposals generated from it (`app::blockout_plan`).
     pub plan: blockout_plan::Plans,
     /// Block-out to concepts: estimates, sets, the owner's picks (`app::concepts`).
@@ -1498,7 +1502,7 @@ pub struct App {
     /// The game's own skies, for the pieces of a level's (`app::sky_scene`).
     sky_scene: sky_scene::State,
     /// Where the Skybox screen looks from, and what it has hold of.
-    pub sky_screen: sky_screen::State,
+    pub sky_screen: Box<sky_screen::State>,
     /// The pieces of every sky on the disc, as they are read.
     pub sky_shelf: sky_shelf::State,
     /// The skies the maker kept (`app::sky_place`).
@@ -1531,7 +1535,7 @@ pub struct App {
     pub(crate) colours: colours::Colours,
     /// Each tag tab's view: the one in front and the parked ones
     /// (`app::tag_view`).
-    pub tag_views: tag_view::TagViews,
+    pub tag_views: Box<tag_view::TagViews>,
     /// The selected tag's shared-map line, for the tag and revision.
     tag_homes: std::cell::RefCell<Option<(map::TagId, u64, Option<String>, Option<String>)>>,
     /// Another map of the source shown and edited in the Tags tool (a
@@ -1560,14 +1564,14 @@ pub struct App {
     pub(crate) last_tag_export: Option<(PathBuf, tag_bundle::ExportReport)>,
     pub(crate) last_tag_import: Option<tag_bundle::ImportReport>,
     /// Sound audition: the decoded sound, the audio output and what plays.
-    pub audition: audition::Audition,
+    pub audition: Box<audition::Audition>,
     /// Model poses: the graph read, its clips and the models that use it.
     pub anim: anim::Anim,
     /// The Pose page (`app::pose`; docs/apps/studio/pose-studio.md).
     pub pose: pose::PoseStudio,
     /// The Model tab's state (`model_view`), shared with `model.setup.*`
     /// and `anim.play`.
-    pub model_view: model_view::ModelView,
+    pub model_view: Box<model_view::ModelView>,
     /// The Announcer: its voice source and the last line made.
     pub announcer: announcer::Announcer,
     /// Voices: the clone's datasets, jobs and sidecar (`voices`).
@@ -1752,8 +1756,8 @@ impl App {
             sharing: Default::default(),
             structure_read: 0.0,
             game_maps_stale: false,
-            ui_screens: UiScreens::default(),
-            hud: HudTool::default(),
+            ui_screens: Default::default(),
+            hud: Default::default(),
             scripts: ScriptsTool::default(),
             cinematic_drafts: cinematic_drafts::Drafts::default(),
             font_edit: font_edit::FontEdit::default(),
@@ -1776,11 +1780,11 @@ impl App {
             encounters: EncountersTool::default(),
             creatures: CreaturesTool::default(),
             events: EventsTool::default(),
-            game_setup: game_setup::GameSetup::default(),
+            game_setup: Default::default(),
             // Studio's game starts under the game's own lighting
             // (`Engine::lighting` is `None` until one is chosen); an
             // Environment change that needs Dynamic (the live sun) chooses it.
-            pairing: crate::play::pair::Bridge::default(),
+            pairing: Default::default(),
             physics_lab: Default::default(),
             profiler: Default::default(),
             vr_desk: Default::default(),
@@ -2207,7 +2211,7 @@ impl App {
                 self.forget_library_state();
             }
             ToolKind::Playlists => self.hoppers.close(),
-            ToolKind::Hud => self.hud = HudTool::default(),
+            ToolKind::Hud => self.hud = Default::default(),
             ToolKind::UiScreens => {
                 self.ui_screens.edit.ours.discard();
                 self.ui_screens.edit.drop_text();

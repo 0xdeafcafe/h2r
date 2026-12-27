@@ -303,6 +303,11 @@ impl Games {
                 self.in_levels = false;
                 return Some(Ask::Level(None));
             }
+        } else if part == DETAILS {
+            let level = cx.app.imports.picked.as_deref().and_then(|p| row.level(p));
+            if let Some(hit) = level.and_then(|level| levels::act(cx, &row, level)) {
+                return Some(hit);
+            }
         } else if part.is_empty() {
             for (key, by) in [(K::UpArrow, -1), (K::DownArrow, 1)] {
                 if ui.is_key_pressed(key) {

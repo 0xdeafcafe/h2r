@@ -1,6 +1,6 @@
 //! What uses a look: the things that start with it, the ones the level has
 //! in it, the squads, spawners and characters that give it
-//! (docs/apps/studio/design/model.md, "Its looks"). A look is named by its
+//! (docs/apps/studio/design/model.md, "Looks"). A look is named by its
 //! name everywhere, so each says so in a name of its own; where the name is
 //! empty, the thing wears the one it starts with.
 use std::collections::BTreeSet;

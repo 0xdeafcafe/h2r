@@ -261,21 +261,30 @@ mod tests {
     fn a_level_has_one_name_everywhere_and_the_next_start_has_it_at_once() {
         let t = Temp::new("one-name");
         let data = t.0.join("data");
-        let mut app = started(&data);
+        read_and_named(&data);
+        named("the next, with nothing read", &mut started(&data));
+    }
+
+    /// The first start over `data`, which reads what the files say.
+    fn read_and_named(data: &Path) {
+        let mut app = started(data);
         for (kind, path, map, _) in LEVELS {
             app.remember_level(Opened::Content { slug: kind.slug().to_owned(), path: path.to_owned(), map: map.to_owned() });
         }
         for ((_, path, map, _), name) in LEVELS.into_iter().zip([Some("Death Valley V2"), None, Some("Uplift")]) {
             app.level_seen_for_test(Path::new(path), map, Seen { name: name.map(str::to_owned), picture: None });
         }
-        for (run, mut app) in [("the first start", app), ("the next, with nothing read", started(&data))] {
-            for ((_, _, file, map), name) in LEVELS.into_iter().zip(["Death Valley V2", "Foundry", "Uplift"]) {
-                for (place, says) in called(&mut app, file, map) {
-                    assert_eq!(says, name, "{place} in {run}");
-                }
-                let found = app.level_catalog(file);
-                assert!(found.tabs.iter().flat_map(|t| &t.groups).flat_map(|g| &g.entries).any(|e| e.stem == file), "{file} is found by its file");
+        named("the first start", &mut app);
+    }
+
+    /// Every place has the name of every level.
+    fn named(run: &str, app: &mut App) {
+        for ((_, _, file, map), name) in LEVELS.into_iter().zip(["Death Valley V2", "Foundry", "Uplift"]) {
+            for (place, says) in called(app, file, map) {
+                assert_eq!(says, name, "{place} in {run}");
             }
+            let found = app.level_catalog(file);
+            assert!(found.tabs.iter().flat_map(|t| &t.groups).flat_map(|g| &g.entries).any(|e| e.stem == file), "{file} is found by its file");
         }
     }
 

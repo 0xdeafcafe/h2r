@@ -78,6 +78,7 @@ fn tower(key: &str, things: Vec<Thing>) -> Packed {
             shader: "shaders\\stone".into(),
             kind: MaterialKind::Built,
             picture: None,
+            cut_out: true,
         }],
         faces: vec![face([a, b, c]), face([a, c, d])],
         openings: Vec::new(),
@@ -207,10 +208,37 @@ fn a_building_is_read_from_the_players_own_folder_and_needs_no_pack() {
     let made = tower("temple-1", Vec::new());
     keep_building(data.path(), &made).unwrap();
     assert!(has_building(data.path(), "temple-1"));
-    assert_eq!(read_all(data.path(), &want).unwrap(), [made]);
+    assert_eq!(
+        read_all(data.path(), &want).unwrap(),
+        std::slice::from_ref(&made)
+    );
+    // One an older build kept is made again, not drawn without its holes.
+    let file = data.path().join(BUILDINGS).join(file_of("temple-1"));
+    let mut old = made.encode();
+    old[4] = 1;
+    std::fs::write(&file, disc_mark::seal(&old)).unwrap();
+    assert!(!has_building(data.path(), "temple-1"));
+    let why = read_all(data.path(), &want).unwrap_err().to_string();
+    assert!(why.contains("open temple.building.yaml"), "{why}");
+    assert!(why.contains("an older build"), "{why}");
+    keep_building(data.path(), &made).unwrap();
     // The structures beside it still come from the pack.
     want.add(&recipe("tower"), stand);
     let why = read_all(data.path(), &want).unwrap_err().to_string();
+    assert!(why.contains("h2 structures pack"), "{why}");
+}
+
+#[test]
+fn a_pack_cut_before_says_it_is_old() {
+    let data = tempfile::tempdir().unwrap();
+    write_pack(data.path(), &[tower("tower", Vec::new())]);
+    let mut index = Pack::open(data.path()).unwrap().index;
+    index.format = 1;
+    let list = data.path().join(FOLDER).join(INDEX);
+    std::fs::write(&list, disc_mark::seal(&index.encode())).unwrap();
+    let want = placed([0.0; 3], 0.0);
+    let why = in_the_pack(data.path(), &want).unwrap_err().to_string();
+    assert!(why.contains("an older build cut it"), "{why}");
     assert!(why.contains("h2 structures pack"), "{why}");
 }
 
@@ -224,6 +252,8 @@ fn a_structure_is_a_scene_where_it_stands_with_its_own_collision() {
     assert_eq!(scene.check(), Ok(()));
     let names: Vec<&str> = scene.materials.iter().map(|m| m.name.as_str()).collect();
     assert_eq!(names, ["shaders\\stone", "shaders\\stone@"]);
+    let cut_out: Vec<bool> = scene.materials.iter().map(|m| m.cut_out).collect();
+    assert_eq!(cut_out, [true, false], "what is drawn, not what is solid");
     let [drawn, solid] = scene.meshes.as_slice() else {
         panic!("{}", scene.meshes.len())
     };

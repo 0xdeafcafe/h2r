@@ -29,6 +29,7 @@ fn material(name: &str) -> SceneMaterial {
         colour: [1.0; 4],
         picture: None,
         two_sided: false,
+        cut_out: false,
     }
 }
 
@@ -158,6 +159,29 @@ fn materials_resolve_by_shader_picture_or_the_dev_ruler() {
     assert!(b.report.problems.contains(
         &"material mystery: no shader of that name in the base and no picture; drawn with the dev ruler".to_string()
     ));
+}
+
+#[test]
+fn a_material_that_cuts_out_has_a_picture_of_its_own_that_does() {
+    let leaf = |cut_out| {
+        let rgba = [[40, 60, 20, 255], [0, 0, 0, 0]].concat().repeat(8);
+        let picture = ScenePicture { name: "leaf".into(), width: 4, height: 4, rgba };
+        SceneMaterial { picture: Some(picture), cut_out, ..material("leaf") }
+    };
+    let mut scene = scene_of(&[], vec![room([Some(0), Some(0), Some(1), Some(1), Some(2), Some(2)])]);
+    scene.materials = vec![leaf(true), leaf(false), leaf(true)];
+    let b = build(&scene, &Options::default(), &no_shader).unwrap();
+    b.brushed.check().unwrap();
+    let made: Vec<(&str, bool, u8)> = b
+        .brushed
+        .materials
+        .iter()
+        .map(|m| match m {
+            Material::Picture(p) => (p.name.as_str(), p.cut_out, p.image.pixels[7]),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(made, [("leaf", true, 0), ("leaf_2", false, 0)]);
 }
 
 #[test]

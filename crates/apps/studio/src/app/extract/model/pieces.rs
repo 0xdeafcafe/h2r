@@ -56,6 +56,7 @@ pub(crate) fn parts(app: &App, tag: TagId) -> Result<Parts, String> {
         name: m.name,
         colour: [1.0; 4],
         two_sided: false,
+        cut_out: m.blend == live::Blend::Mask,
     };
     Ok(Parts { meshes, materials: Arc::new(looks.into_iter().map(material).collect()) })
 }

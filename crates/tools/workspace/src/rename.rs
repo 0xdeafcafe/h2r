@@ -1,9 +1,9 @@
 //! A new name for a picture that a package adds
-//! (docs/apps/studio/design/picture.md, "New"). [`rename_picture`] gives
-//! the item its new tag, moves the files kept under the old name, and
-//! writes the new one wherever the package's own files name the picture
-//! (`bitm:<path>`): its tags, its edits, its patches. All of it is done or
-//! none of it is.
+//! (docs/apps/studio/design/picture.md, "A picture of a package").
+//! [`rename_picture`] gives the item its new tag, moves the files kept under
+//! the old name, and writes the new one wherever the package's own files name
+//! the picture (`bitm:<path>`): its tags, its edits, its patches. All of it is
+//! done or none of it is.
 //!
 //! Another package that names it is left as it is: [`names`] finds one, for
 //! the caller to say so.

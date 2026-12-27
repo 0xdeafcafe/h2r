@@ -109,6 +109,9 @@ impl Chart {
 pub struct Picture {
     pub name: String,
     pub image: Image,
+    /// Its clear texels are holes. Without this it is drawn whole, whatever
+    /// alpha the image has.
+    pub cut_out: bool,
 }
 
 /// How one material is drawn beyond its shader.
@@ -283,11 +286,24 @@ impl Brushed {
         TagKey::new(BITM, keys.beside(&format!("bitmaps\\import\\{name}")))
     }
 
+    /// The key of the bump that cuts out the picture `name`, in a folder no
+    /// picture is in.
+    pub fn cut_key(name: &str, keys: &Keys) -> TagKey {
+        TagKey::new(BITM, keys.beside(&format!("bitmaps\\import\\cut\\{name}")))
+    }
+
     /// Every tag the build makes for the materials.
     pub fn made_keys(&self, keys: &Keys) -> Vec<TagKey> {
         let mut out: Vec<TagKey> = self.picture_keys(keys).into_iter().flat_map(|(b, s)| [b, s]).collect();
         for m in &self.materials {
-            let Material::Blend(b) = m else { continue };
+            let b = match m {
+                Material::Picture(p) if p.cut_out => {
+                    out.push(Self::cut_key(&p.name, keys));
+                    continue;
+                }
+                Material::Blend(b) => b,
+                _ => continue,
+            };
             out.extend(Self::blend_keys(b, keys));
             for p in &b.pictures {
                 let key = Self::bitmap_key(&p.name, keys);

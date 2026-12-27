@@ -348,7 +348,7 @@ impl Editor {
         self.app.screens_off()
     }
 
-    /// Whether Save is a changed screen of ours.
+    /// Whether Ctrl+S is for a changed screen of ours.
     pub fn screen_in_front(&self) -> bool {
         self.app.screens_save()
     }
@@ -356,8 +356,9 @@ impl Editor {
     /// Keep the changed screens. Whether one is in front.
     pub fn save_screen(&mut self) -> bool {
         let front = self.screen_in_front();
+        #[cfg(feature = "web-screens")]
         if front {
-            self.app.dispatch(Action::Save);
+            self.app.dispatch(Action::UiEdit(crate::app::ui_screens::edit::EditAction::Save));
         }
         front
     }

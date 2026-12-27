@@ -113,6 +113,8 @@ multiplayer is listed as the others are.
 | ⌫ | Takes the game off the list. On a level that is converted, deletes that level |
 | ⌘O | Adds a game |
 
+With a level picked, U, S, ⏎ and ⌫ are for that level in Details too.
+
 ## The states of a game
 
 | Dot | State | Shows | Next |

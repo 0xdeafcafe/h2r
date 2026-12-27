@@ -17,6 +17,7 @@ use building_kit::picture::Rgb;
 use building_kit::{Library, Style};
 use content_hash::Sha256;
 use editor_core::MapSource;
+use structure_pack::pack::Drawn;
 use structure_pack::{Kind, Proposal, Recipes, Settings, choose, find, number};
 use timeline::host_clock::Instant;
 
@@ -75,15 +76,15 @@ impl Ready {
         }
     }
 
-    /// Writes the picture of each of `materials` under `dir`, and gives the
-    /// file of each that has one. Every level of the style is looked in
+    /// Writes the picture of each of `materials` under `dir`, and gives what
+    /// each that has one is drawn with. Every level of the style is looked in
     /// until all are found.
     pub fn textures(
         &self,
         source: &MapSource,
         dir: &Path,
         materials: &[u16],
-    ) -> Result<BTreeMap<u16, String>> {
+    ) -> Result<BTreeMap<u16, Drawn>> {
         let mut out = BTreeMap::new();
         for level in &self.style.levels {
             let left = |m: &&u16| !out.contains_key(*m);
@@ -94,9 +95,13 @@ impl Ready {
             let mut looks = Looks::open(source, level)?;
             for m in left {
                 let name = &self.styled.materials[usize::from(m)].name;
-                let shader = looks.shader(name);
-                if let Some(picture) = shader.and_then(|s| looks.picture(s, name)) {
-                    out.insert(m, looks::keep(dir, &picture)?);
+                let Some(shader) = looks.shader(name) else {
+                    continue;
+                };
+                if let Some(picture) = looks.picture(shader, name) {
+                    let cut_out = looks.cuts_out(shader);
+                    let file = looks::keep(dir, &picture)?;
+                    out.insert(m, Drawn { file, cut_out });
                 }
             }
         }

@@ -43,7 +43,7 @@ and none of this, whatever is in force (`mist::drawn_with`).
 | Which document | the map's own package's (`Package::fog`), else the one a package that is on has for the map (`level_mist::install_packaged`) |
 | When | the document is read once a map load (`level_mist::ensure`); its mists are put in force again when the clock's hour or the level's light set changes (`level_mist::frame`). With no clock it is noon |
 | Lamps | the level's baked lights (`ClusterSet::lights`), which shine all round |
-| The plane of the same mist | a build writes the whole level's mist as a plane of fog too (`fog_doc::MIST_TAG`). The planar layer draws nothing while the volume stands in for it (`stands_in`), and draws as ever under Retail. A map made here has no other plane. A disc map can have one of its own, and it goes too |
+| The plane of the same mist | a build writes the whole level's mist as a plane of fog too (`fog_doc::MIST_TAG`). While the volume stands in for it (`stands_in`) the planar layer draws nothing, and the screen's fog (`0x00025d50`) lays the sky tag's own air with the plane taken out of the view's fog block (`native_fog_quad_glue/air.rs`), from over the mist and from down in it alike. That air leaves the sky as it is. Under Retail both draw as ever. A map made here has no other plane. A disc map can have one of its own, and it goes too |
 | A plan | keeps its memory while the document's is the same, so it goes to the GPU once |
 
 The browser host hands its packages' documents over (`web-runtime/src/content.rs`,

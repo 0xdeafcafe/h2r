@@ -303,6 +303,7 @@ impl Host for Glue {
         clusters: &[u16],
         placements: &[u16],
     ) {
+        crate::native_fog_quad_glue::place_air(mem);
         let ready = {
             let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
             let Some(ready) = crate::native_world_glue::ready_or_pending(&state, mem, "fog") else {

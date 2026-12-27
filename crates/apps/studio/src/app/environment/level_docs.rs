@@ -37,7 +37,7 @@ use water_edit::Waters;
 use super::super::environment_undo::MERGE;
 use super::super::package_doc;
 use super::{level_clouds, level_look, level_sky, level_water};
-use crate::app::{App, light_sets, sky_scene};
+use crate::app::{App, clouds, light_sets, sky_scene};
 use crate::viewport::worn::Worn;
 
 /// How long a document is left alone before it is drawn finely and the game
@@ -385,7 +385,7 @@ pub(in crate::app) fn follow(app: &mut App) -> Result<(), String> {
     if let Home::Edits(package) = &key.home {
         level_clouds::opened(app, package, &key.map);
     }
-    level_sky::opened(app, sources.as_deref());
+    level_sky::opened(app, sources.as_deref(), &key.map);
     Ok(())
 }
 
@@ -469,6 +469,21 @@ fn note_mist(app: &mut App) {
     }
 }
 
+/// A build lays the clouds with depth of a map made here from its sky and not
+/// from the map before, so what was changed of them in the open map goes there.
+fn note_clouds(app: &mut App) {
+    let own = &app.pairing.environment.own;
+    if !own.made_here() || own.sky.doc.is_none() || own.key != open_key(app) {
+        return;
+    }
+    let Some(text) = clouds::edited_in_the_map(app).map(|layer| clouds::fields_text(&layer)) else { return };
+    let own = &mut app.pairing.environment.own;
+    if let Some(sky) = own.sky.doc.as_mut().filter(|sky| sky.depth != text) {
+        sky.depth = text;
+        own.sky.touch();
+    }
+}
+
 /// The package that has the level's sky, clouds, water and fog, where any of
 /// them is there and a copy of the map has none of it.
 #[cfg(not(feature = "native"))]
@@ -497,6 +512,7 @@ pub(crate) fn read_again(app: &mut App) {
 /// Writes what is not written yet: before a build, a save, and another level.
 pub(crate) fn flush(app: &mut App) {
     note_mist(app);
+    note_clouds(app);
     if let Err(why) = write(app) {
         app.error(format!("The level's sky, clouds, water and mist: {why}"));
         app.pairing.environment.own.problem = Some(why);

@@ -8,6 +8,7 @@ use structure_pack::recipe::{Kind as Build, Leave, LevelRow, State};
 use structure_pack::{Recipe, Style};
 
 use crate::evidence::{Evidence, Kind, Moves, Need};
+use crate::footing::Footing;
 use crate::loose::{Loose, Subject};
 use crate::maker::{Look, lower};
 use crate::names::plain_path;
@@ -68,11 +69,13 @@ pub struct Entry {
     /// How a rock or a plant no tag places is built again from the player's
     /// own disc: a structure of one piece, placed as the structure pack's are.
     pub recipe: Option<Recipe>,
+    /// How that rock or plant stands: `recipe`'s ground is this one's.
+    pub footing: Option<Footing>,
 }
 
 /// Goes up when `sort` puts things elsewhere or more is read off the disc, so
 /// a kept catalogue of the old rules does not read and is made again.
-const RULES: u32 = 3;
+const RULES: u32 = 4;
 
 fn these_rules<'de, D: Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
     match u32::deserialize(d)? {
@@ -212,6 +215,7 @@ fn placed_by_tag(tags: Vec<Evidence>, names: &dyn Fn(&[String]) -> Vec<String>) 
             materials: e.materials,
             needs: e.needs,
             recipe: None,
+            footing: None,
             source: Source::Tag {
                 group: e.group,
                 path: e.path,
@@ -289,6 +293,7 @@ fn in_levels(loose: Vec<Loose>, levels: &[LevelRow]) -> Vec<Entry> {
                 physics: false,
                 materials: l.materials,
                 needs: Vec::new(),
+                footing: recipe.is_some().then_some(l.footing),
                 recipe,
             },
         ));
@@ -341,7 +346,7 @@ fn one_piece(l: &Loose, style: Style) -> Option<Recipe> {
         kind: Build::Props,
         // It is built when a person places it, which is the judging.
         state: State::Named,
-        ground: l.foot,
+        ground: l.footing.ground,
         front: 0.0,
         keep_ground: false,
         placements: Some(vec![l.first?]),
@@ -501,8 +506,11 @@ pub(crate) mod tests {
             (first.key.as_str(), first.name.as_str()),
             ("one-rock-0-1", "Rock 1 (ONE)")
         );
-        // The rocks stand at a height of 6.
-        assert_eq!((first.ground, &first.placements), (6.0, &Some(vec![20])));
+        // The rocks stand at a height of 6, no ground near them, and are sunk
+        // by a tenth of their height, which is 3.
+        assert_eq!((first.ground, &first.placements), (6.3, &Some(vec![20])));
+        let rocks = c.palette(Palette::Rocks);
+        assert!(rocks.eq(c.entries.iter().filter(|e| e.footing.is_some())));
         let file = Recipes {
             format: structure_pack::recipe::FORMAT,
             levels: levels(),

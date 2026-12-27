@@ -73,7 +73,7 @@ goes to it, and the mark at its end saves that one.
 | Turn off, Turn on | For tag changes. A file has no switch of its own: the package's is its switch |
 | Take out | Out of the package. Its files stay, and History puts it back |
 
-## History
+## History of a package
 
 Every save of the package, day by day, read from its
 [journal](../../../tools/workspace/package-journal.md): its name, who made it

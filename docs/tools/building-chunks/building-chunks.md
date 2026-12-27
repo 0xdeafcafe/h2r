@@ -414,8 +414,8 @@ it, as it does for Studio.
    is flat, since nothing is baked, and it prints the
    `h2 lighting lightmaps` command that bakes them.
 2. The same command after the bake uses the maps that are there and draws
-   them with their baked light. `--again` builds them again, and the bakes
-   are then out of date.
+   them with their baked light. A map an older build made is built again, as
+   all are with `--again`, and its bake is then out of date.
 
 `level-view` draws, on its [socket](../../apps/studio/level-view.md). It is
 the program beside `h2-tools`, or the one `--viewer` names. What it says goes
@@ -474,6 +474,8 @@ keeps them from being shared.
 - `h2 building stand` draws a material the template's map lacks with its own
   picture, not its whole shader, so its shine and glow are missing.
 - The Spartan there stands in the pose his model is made in.
+- The sheets of `h2 building make` have no pictures on the materials, so a
+  grating or leaves are drawn whole there. `h2 building stand` cuts them out.
 
 ## Not verified
 

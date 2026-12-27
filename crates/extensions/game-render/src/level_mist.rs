@@ -7,7 +7,8 @@
 //! layer is read (`native_world_glue`'s `load_bsp`). [`frame`] puts its mists
 //! at the clock's hour in force, lit by the level's own lights, and lets go of
 //! the last map's when another loads. While they draw, the plane of fog the
-//! build wrote for the same mist does not ([`stands_in`], `native_fog_glue`).
+//! build wrote for the same mist does not ([`stands_in`], `native_fog_glue`,
+//! `native_fog_quad_glue`).
 //!
 //! The lights that move and switch with the game shine in it too: [`shine`]
 //! gives them for each view of each frame, where the frame's glow lights are
@@ -155,12 +156,18 @@ pub fn shine(mem: &dyn GuestMemory, scene: &FrameScene, view: &View, made: &[Lig
     mist::shine(scene.id, view.key.view, lamps);
 }
 
+/// Whether the loaded map has a mist over the whole level, which its build
+/// wrote as a plane of fog too.
+pub fn has_level_mist() -> bool {
+    let own = |l: &Loaded| l.mists.as_ref().is_some_and(LevelMists::has_level_mist);
+    loaded().as_ref().is_some_and(own)
+}
+
 /// Whether the volume draws the mist that lies over the whole level, for a
 /// frame under `lighting`: the planes of fog are then left out. A map made here
 /// has no other plane. A disc map can have one of its own, which goes too.
 pub fn stands_in(lighting: Lighting) -> bool {
-    let own = |l: &Loaded| l.mists.as_ref().is_some_and(LevelMists::has_level_mist);
-    lighting != Lighting::Retail && loaded().as_ref().is_some_and(own)
+    lighting != Lighting::Retail && has_level_mist()
 }
 
 #[cfg(test)]

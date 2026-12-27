@@ -525,7 +525,7 @@ element table, as `glyph-*.png` in `<temp>/studio-frame-shots/`):
 **Rename** changes the journal entry's name. **Move…** files the rows
 written by the Save in another package and takes those rows out of the
 source package. **Show in Changes** opens the entry in
-[the package's history](design/changes.md#history).
+[the package's history](design/changes.md#history-of-a-package).
 
 After a save that applied, **Applies to** shows where the tag's saves
 apply. A pick moves the tag's patches in the package to the chosen reach

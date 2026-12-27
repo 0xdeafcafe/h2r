@@ -39,6 +39,10 @@ pub struct Material {
     pub picture: Option<Picture>,
     /// Drawn from both sides.
     pub two_sided: bool,
+    /// Drawn only where the picture covers: its clear texels are holes, as
+    /// between the leaves of a tree. Elsewhere a picture's alpha says nothing
+    /// of holes, since the game keeps masks in it.
+    pub cut_out: bool,
 }
 
 /// One triangle: three vertices of its mesh and its material.

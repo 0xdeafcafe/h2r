@@ -146,6 +146,7 @@ impl BspGeometry {
                     rgba: swatch.repeat(16),
                 }),
                 two_sided: false,
+                cut_out: false,
             });
             scene.meshes.push(mesh);
         }

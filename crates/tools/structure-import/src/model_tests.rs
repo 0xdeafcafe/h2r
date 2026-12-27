@@ -107,7 +107,7 @@ fn an_obj_from_the_disc_keeps_its_mark() {
 
 fn material(name: &str, picture: Option<[u32; 2]>) -> Material {
     let picture = picture.map(|[width, height]| Picture { name: name.to_owned(), width, height, rgba: vec![128; (width * height * 4) as usize] });
-    Material { name: name.to_owned(), colour: [1.0; 4], picture, two_sided: false }
+    Material { name: name.to_owned(), colour: [1.0; 4], picture, two_sided: false, cut_out: false }
 }
 
 fn scene(meshes: Vec<Mesh>, materials: Vec<Material>) -> Scene {

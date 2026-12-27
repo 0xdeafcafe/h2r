@@ -1264,7 +1264,6 @@ impl App {
                     self.error(why);
                 }
             }
-            Action::Save if self.screens_save() => self.save_shown_screen(),
             #[cfg(feature = "web-screens")]
             Action::UiPick(_) | Action::UiBrowse(_) | Action::UiPress(_) | Action::UiExport | Action::UiEdit(_) => self.run_screens(action),
             #[cfg(feature = "web-screens")]

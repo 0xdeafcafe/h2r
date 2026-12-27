@@ -55,6 +55,10 @@ Each edit is one step of one list:
 | Clouds or world, on a map with no such tag | the Sky tool's list (`app::environment_undo`), which keeps the draft before it |
 | Every other edit of the sky | the Sky tool's list |
 
+A new change in the Sky tool drops what was undone of its list and of those
+tags (`App::sky_made`). The map's own Redo, which follows the tool's when that
+has none, leaves the dropped ones out too (`App::tags_undone`).
+
 A cloud drag that is put back is no step (`clouds::take_back`). The unsaved
 clouds, which are what differs from the source, follow the tag's Undo and Redo
 (`clouds::sync`).

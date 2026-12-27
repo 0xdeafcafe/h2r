@@ -176,11 +176,12 @@ impl Sound<'_> {
         let wide = wide.max(1e-9);
         let solid = self.half * (1.0 - f64::from(self.of.edge)) - wide * 0.5;
         let end = self.half + wide * 0.5;
-        // A band thinner than the pixel has no more of it than its width.
-        let most = (self.half * 2.0 / wide).min(1.0);
-        let covers = |b: &f32| ((end - (at - f64::from(*b)).abs()) / (end - solid)).clamp(0.0, 1.0);
-        let cover = self.of.bands.iter().map(covers).fold(0.0, f64::max);
-        (cover * most) as f32
+        // A band thinner than the pixel has no more of it than its width, of
+        // which a soft edge is half there. Between two pixels it is part on
+        // each.
+        let most = (self.half * (2.0 - f64::from(self.of.edge)) / wide).min(1.0);
+        let covers = |b: &f32| ((end - (at - f64::from(*b)).abs()) / (end - solid)).clamp(0.0, most);
+        self.of.bands.iter().map(covers).fold(0.0, f64::max) as f32
     }
 }
 

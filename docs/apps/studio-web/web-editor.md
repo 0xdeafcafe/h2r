@@ -172,6 +172,7 @@ A sound's header, its take and the codec's tables are read on demand like a pict
 
 - `mainmenu.map` and the open level, or `shared.map`, are read through `UiScreens::drawn`. While bytes are on their way the picture of before stays, and nothing drawn of zeroes is kept (`Disc::with_lacks`).
 - With no map open, ours are drawn with the kit's stand-ins and the game's are not listed.
+- With a changed screen of ours in front, Ctrl or Cmd S and File > **Keep the UI screens** keep it (`Editor::save_screen`). **Save into the package** saves the open map, whatever is in front.
 - A changed screen of ours is kept at `/data/ui/content/ui/screens/<name>.yaml`, and Export downloads that file beside the picture, for a checkout.
 - 128 small pictures are kept, about 40 MiB.
 
@@ -297,7 +298,7 @@ A visitor's packages are folders under `/data/packages`, read and written by the
 
 | Part | What it has |
 |---|---|
-| Menu bar | File (Open disc image, Open game folder, Open map files, New material, Open material, New sound, New picture, Open a sound, Open game type script, Continue with *name*, Open or Show the level, Save the material, Save the sound, Save the picture, Save the script, Save into the package, Save patched copy, Close map, Open a package, Back to h2r), Edit (Undo, Redo), Window (the panes round the page in front, Reset the panes), Tools (Game type script, Skybox, Scripts, Cinematics, Changes, and each gated tool with why), Help (Keyboard shortcuts, What is not in the browser) |
+| Menu bar | File (Open disc image, Open game folder, Open map files, New material, Open material, New sound, New picture, Open a sound, Open game type script, Continue with *name*, Open or Show the level, Save the material, Save the sound, Save the picture, Save the script, Keep the UI screens, Save into the package, Save patched copy, Close map, Open a package, Back to h2r), Edit (Undo, Redo), Window (the panes round the page in front, Reset the panes), Tools (Game type script, Skybox, Scripts, Cinematics, UI Screens, Changes, and each gated tool with why), Help (Keyboard shortcuts, What is not in the browser) |
 | Tabs | Home, Games, the guide, the level, its Skybox, its scripts, its cinematics, Keyboard shortcuts, and a tab for each open tag, material of your own, sound and picture, the game type script and the package, with the native tabs' menu |
 | Home | what to open, and the open disc's maps: double click, Return or **Open** opens one |
 | Games | the disc or folder that is open, its maps, and what is only in ick for the computer |
