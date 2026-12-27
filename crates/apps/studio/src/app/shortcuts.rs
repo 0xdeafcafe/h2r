@@ -503,9 +503,9 @@ pub const TABLE: &[Shortcut] = &[
     shell(key("Escape"), X::Scene, C::StepOut, "Step out: the tool, edit mode, then the selection"),
     // The World's tools (docs/apps/studio/design/world.md, "Tools").
     shell(key("Q"), X::Scene, C::Take(T::Select), "Select"),
-    shell(key("G"), X::Scene, C::Take(T::Move), "Move: then X, Y or Z, a number and Return"),
-    shell(key("R"), X::Scene, C::Take(T::Rotate), "Rotate: then X, Y or Z, degrees and Return"),
-    shell(key("S"), X::Scene, C::Take(T::Scale), "Scale: then X, Y or Z, a factor and Return"),
+    shell(key("G"), X::Scene, C::Take(T::Move), "Move with the pointer: X, Y or Z, a number, Return keeps"),
+    shell(key("R"), X::Scene, C::Take(T::Rotate), "Rotate with the pointer: X, Y or Z, degrees, Return keeps"),
+    shell(key("S"), X::Scene, C::Take(T::Scale), "Scale with the pointer: X, Y or Z, a factor, Return keeps"),
     shell(key("A"), X::Scene, C::Take(T::Place), "Place"),
     shell(key("P"), X::Scene, C::Take(T::Path), "Path"),
     shell(key("V"), X::Scene, C::Take(T::Volume), "Volume"),

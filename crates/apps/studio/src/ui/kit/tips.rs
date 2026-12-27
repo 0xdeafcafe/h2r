@@ -235,7 +235,8 @@ pub(crate) fn says_key(ui: &Ui, does: impl AsRef<str>, key: Bound) {
     let does = does.as_ref();
     if TIPS.with(|s| s.borrow().home) != here() {
         // The Game window has no kit frame of its own.
-        ui.set_item_tooltip(does);
+        let keys = key.chord();
+        ui.set_item_tooltip(if keys.is_empty() { does.to_owned() } else { format!("{does} ({keys})") });
         return;
     }
     // SAFETY: as in [`drawn`].
@@ -445,7 +446,32 @@ pub(crate) fn specimen(ui: &Ui, tip: &Tip<'_>, why: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::{due, named, words};
+    use super::{Bound, due, named, words};
+
+    /// A row renamed in the table leaves no part naming the old one, which
+    /// would show no key.
+    #[test]
+    fn every_panel_row_a_part_names_is_in_the_table() {
+        const CALL: &str = "Bound::Panel(\"";
+        let mut left = vec![std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui")];
+        let (mut seen, mut lost) = (0, Vec::new());
+        while let Some(at) = left.pop() {
+            if at.is_dir() {
+                left.extend(at.read_dir().unwrap().map(|e| e.unwrap().path()));
+                continue;
+            }
+            let source = if at.extension().is_some_and(|e| e == "rs") { std::fs::read_to_string(&at).unwrap() } else { continue };
+            for row in source.split(CALL).skip(1).filter_map(|rest| rest.split('"').next()).filter(|row| !row.ends_with('\\')) {
+                seen += 1;
+                let row: &'static str = Box::leak(row.to_owned().into_boxed_str());
+                if Bound::Panel(row).chord().is_empty() {
+                    lost.push(format!("{}: {row}", at.display()));
+                }
+            }
+        }
+        assert!(seen > 0);
+        assert!(lost.is_empty(), "not in the shortcut table:\n{}", lost.join("\n"));
+    }
 
     #[test]
     fn a_tip_waits_and_the_next_does_not() {

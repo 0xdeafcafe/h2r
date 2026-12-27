@@ -5,6 +5,8 @@
 #[cfg(feature = "native")]
 use crate::app::game_setup::{MapMode, SetupAction};
 #[cfg(feature = "native")]
+use crate::app::shortcuts::Command;
+#[cfg(feature = "native")]
 use crate::app::{Action, App};
 #[cfg(feature = "native")]
 use crate::ui::content_rows::Row as Go;
@@ -12,6 +14,8 @@ use crate::ui::content_rows::Row as Go;
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
+#[cfg(feature = "native")]
+use crate::ui::kit::tips::Bound;
 #[cfg(feature = "native")]
 use crate::ui::kit::tokens::{size, space};
 #[cfg(feature = "native")]
@@ -56,7 +60,9 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, setup: &mut Setup) {
     let words = format!("{} needs nothing of its own on a map", cx.app.rules.display_name());
     let open = cx.app.session.is_open();
     let hint = "It plays on the map's own spawns, which Forge sets";
-    if feedback::empty(ui, "rules-map-none", Icon::Level, &words, hint, Some(way_out(open)), room) {
+    let (act, does) = way_out(open);
+    let key = if open { Bound::None } else { Bound::Shell(Command::Row("maps")) };
+    if feedback::empty_keyed(ui, "rules-map-none", Icon::Level, &words, hint, Some((act, does, key)), room) {
         cx.actions.push(if open { Action::OpenForge } else { Action::Row(Go::Maps) });
     }
 }

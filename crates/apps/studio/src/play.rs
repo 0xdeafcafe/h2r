@@ -292,6 +292,9 @@ pub struct LinkView {
     pub can_play: bool,
     pub playtest_busy: bool,
     pub can_stop: bool,
+    /// Stop ends the game, its start or its lost link for good, rather than
+    /// keep a game that works for the next Play (`Play::stop_ends`).
+    pub stop_ends: bool,
     /// No game runs and one is about to: the level's game is being prepared,
     /// or its restart is due. `game.stop` calls that off.
     pub start_due: bool,
@@ -880,6 +883,7 @@ impl Play {
                 && !matches!(self.conn, Conn::Connecting | Conn::Reconnecting { .. }),
             playtest_busy: self.waiting != Waiting::Idle || self.builds_for_play(),
             can_stop: self.child.is_some() || self.own_game() || self.builds_for_play(),
+            stop_ends: Self::stop_ends(app),
             start_due: self.rest_due.is_some() || self.rest_copy.is_some() || self.builds_package()
                 || app.pairing.requests.contains(&Request::StartAtRest),
             own: self.own_view(),
@@ -1935,11 +1939,33 @@ impl Play {
         }
     }
 
+    /// Whether the status screen is up with a game there is nothing to keep
+    /// of: none answers yet, the link is lost, the level did not load, or a
+    /// start is due. A game being played whose level only loads again is
+    /// kept, until that takes too long (`recovery::SLOW`).
+    fn stop_ends(app: &App) -> bool {
+        use recovery::{Recovery, Step};
+        let pairing = &app.pairing;
+        match &pairing.recovery {
+            Recovery::None | Recovery::Crashed(_) | Recovery::Failed { .. } | Recovery::Stopped => false,
+            Recovery::Starting(s) if matches!(s.step, Step::Load | Step::Picture) => {
+                s.slow.is_some() || pairing.held || matches!(pairing.play_state, PlayState::Booting | PlayState::Idle)
+            }
+            _ => true,
+        }
+    }
+
     /// Stop: the World returns to the map at once. A game Studio started
     /// stays loaded for the next Play when "Keep the game loaded after Stop"
     /// is on (at rest when it offers `sim.mount`, else paused); a boot under
-    /// way, or the setting off, ends it.
+    /// way, or the setting off, ends it. One that does not come up, is lost
+    /// or is about to start again is ended for good ([`Play::stop_world`]):
+    /// Shift+F5 and the status screen's Stop are this one request.
     fn stop_request(&mut self, app: &mut App) {
+        if Self::stop_ends(app) {
+            self.stop_world(app);
+            return;
+        }
         if self.drop_asked_build() && self.child.is_none() && !self.own_game() {
             Self::back_to_map(app);
             return;

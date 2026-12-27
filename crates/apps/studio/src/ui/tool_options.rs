@@ -8,7 +8,8 @@ use dear_imgui_rs::{Key, Ui};
 
 use crate::app::{Action, App};
 use crate::theme::{self, icon};
-use crate::ui::kit::tips;
+use crate::app::shortcuts::Command;
+use crate::ui::kit::tips::{self, Bound};
 use crate::viewport::placing::{self, Nudge};
 use crate::viewport::{GizmoOp, ViewportView};
 
@@ -24,7 +25,7 @@ pub(super) fn button(ui: &Ui, app: &mut App, viewport: &mut ViewportView) -> boo
         crate::ui::controls::open_popup_below(ui, "tool-options");
     }
     let hovered = ui.is_item_hovered();
-    tips::says(ui, "Tool options: nudge steps, gravity, snaps and random turns");
+    tips::says_key(ui, "Tool options: nudge steps, gravity, snaps and random turns", Bound::Shell(Command::Tool("options")));
     let popup = {
         let _style = theme::popup_style(ui);
         crate::ui::controls::begin_popup_below(ui, "tool-options")

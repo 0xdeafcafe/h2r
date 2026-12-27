@@ -21,7 +21,8 @@ use super::map_list::MapListUi;
 use crate::app::font_edit::{self, FontEdit, Origin, PAGE, label, parse_units, search_units};
 use crate::app::{Action, App};
 use crate::theme::{self, ButtonKind, ValueBar, icon};
-use crate::ui::kit::tips;
+use crate::app::shortcuts::Command;
+use crate::ui::kit::tips::{self, Bound};
 use crate::viewport::Gpu;
 
 /// A grid cell's side and the gap between cells, in points; the most and
@@ -171,17 +172,23 @@ fn header(ui: &Ui, app: &mut App, dialogs: bool) {
         HeadAction { text: "Undo", id: "font-undo", kind: ButtonKind::Secondary, off: (!can_undo).then_some("Nothing to undo") },
         HeadAction { text: "Redo", id: "font-redo", kind: ButtonKind::Secondary, off: (!can_redo).then_some("Nothing to redo") },
     ];
+    // The commands File > Save, Cmd+S, Cmd+Z and Shift+Cmd+Z run on this
+    // page too (`Action::SaveFont`, `EditOwner::Font`).
+    let does = [
+        ("Writes the font to its file", Bound::Shell(Command::Save)),
+        ("Writes the font to a file you pick", Bound::None),
+        ("Takes back the last change to the font", Bound::Shell(Command::Undo)),
+        ("Makes the change again that was taken back last", Bound::Shell(Command::Redo)),
+    ];
     let shown: &[HeadAction<'_>] = if open.is_some() { &actions } else { &[] };
-    let clicked = controls::page_header(ui, &PageHead {
+    let clicked = controls::page_header_told(ui, &PageHead {
         glyph: theme::type_glyph::fonts_page(),
         title: &title,
         kind: "",
         path: &path,
         write,
         actions: shown,
-    });
-    // The commands File > Save, Cmd+S, Cmd+Z and Shift+Cmd+Z run on this
-    // page too (`Action::SaveFont`, `EditOwner::Font`).
+    }, &does);
     match clicked {
         Some(0) => app.dispatch(Action::SaveFont),
         Some(1) => {

@@ -24,7 +24,7 @@ use std::cell::RefCell;
 use dear_imgui_rs::Ui;
 
 use crate::theme::ButtonKind;
-use crate::ui::kit::tips;
+use crate::ui::kit::tips::{self, Bound};
 
 use crate::app::App;
 use crate::app::panel_state::{Failure, Fix, Kind, Loading, Panel, Stale, State, line};
@@ -309,8 +309,9 @@ fn banner(
             crate::ui::message::line(ui, what, why, theme::DIM);
         }
         if let Some((action, does)) = action {
+            let (does, command) = crate::app::panel_state::action_does(action, does);
             pressed = theme::button(ui, &format!("{action}##state-{what}"), ButtonKind::Secondary);
-            tips::says(ui, does);
+            tips::says_key(ui, does, command.map_or(tips::Bound::None, tips::Bound::Shell));
         }
     });
     ui.unindent_by(BANNER_INDENT);
@@ -439,7 +440,7 @@ pub fn draw_with_also(ui: &Ui, state: &State, also: Fix) {
 /// pane's content follows it: a state beside the content is one line over
 /// it.
 pub(crate) fn pane(ui: &Ui, state: &State, id: &str, icon: Icon, room: [f32; 2]) -> bool {
-    let act = state.fix().map(|fix| (fix.label(), fix.does()));
+    let act = state.fix().map(|fix| (fix.label(), fix.does(), fix.command().map_or(Bound::None, Bound::Shell)));
     let line = |level, words: &str| {
         feedback::message(ui, level, words, room[0]);
         true
@@ -454,9 +455,9 @@ pub(crate) fn pane(ui: &Ui, state: &State, id: &str, icon: Icon, room: [f32; 2])
         State::Empty(e) if e.quiet => return false,
         State::Empty(e) => {
             let (title, hint) = split_what(&e.what);
-            feedback::empty(ui, id, icon, title, &hint, act, room)
+            feedback::empty_keyed(ui, id, icon, title, &hint, act, room)
         }
-        State::Error(f) => feedback::empty(ui, id, Icon::Error, &f.what, &f.why, act, room),
+        State::Error(f) => feedback::empty_keyed(ui, id, Icon::Error, &f.what, &f.why, act, room),
     };
     if pressed && let Some(fix) = state.fix() {
         press(fix);

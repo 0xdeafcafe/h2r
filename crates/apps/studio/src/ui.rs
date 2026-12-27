@@ -121,13 +121,14 @@ use crate::app::playlist_live::PlaylistLiveAction;
 use crate::app::shell::{Dest, Scope};
 use crate::app::shortcuts::{self, Context};
 use crate::app::world_tool::WorldTool;
-use crate::ui::kit::tips;
+use crate::ui::kit::tips::{self, Bound};
 use crate::viewport::menus::Ask;
 use crate::viewport::modal::{Axis as ModalAxis, Kind as ModalKind};
 use crate::app::{Action, Answer, App, Doc, NavAction, SaveTarget, Surface};
 use crate::theme::{self, Fonts, icon};
 use crate::viewport::{Gpu, ViewportView};
 use layout::Keys;
+use screens::world::arrange;
 
 const UNSAVED: &str = "Unsaved changes###unsaved";
 const OPEN_PACKAGE: &str = "Open package###open-package";
@@ -1240,18 +1241,12 @@ impl Studio {
                 // with them.
                 C::Take(_) | C::Along(_) | C::LocalAxes | C::Frame | C::FrameAll if self.viewport.looking() => {}
                 C::Take(_) if app.front_page() != crate::app::shell::Page::World => {}
-                C::Take(tool) => app.press_world_tool(tool, ui.time()),
+                C::Take(tool) => arrange::key(ui, app, &mut self.viewport, tool, ui.time()),
                 C::Along(_) if app.front_page() != crate::app::shell::Page::World => {}
                 // X, Y and Z keep a move or a try to an axis (viewport/bsp_whole.rs).
                 C::Along(_) if self.viewport.tools.under_way() || app.desk().whole_trying().is_some() => {}
                 C::Along(axis) => {
-                    let kind = match app.world_tool() {
-                        WorldTool::Move => Some(ModalKind::Grab),
-                        WorldTool::Rotate => Some(ModalKind::Rotate),
-                        WorldTool::Scale => Some(ModalKind::Scale),
-                        _ => None,
-                    };
-                    match kind.filter(|_| app.session.selected_transform().is_some()) {
+                    match arrange::run_of(app.world_tool()).filter(|_| app.session.selected_transform().is_some()) {
                         Some(kind) => self.viewport.begin_modal(ui, app, kind, Some(ModalAxis::ALL[usize::from(axis)])),
                         None if axis == 2 => actions.push(app.other_light()),
                         None => {}
@@ -1435,11 +1430,11 @@ impl Studio {
             ),
             None => (Some("Select a placement"), Some("Select a placement")),
         };
-        if tips::told(ui, controls::action_off(ui, &format!("{} Duplicate", icon::COPY), "outline-duplicate", add), "Adds a copy of each selected placement beside it") {
+        if tips::told_key(ui, controls::action_off(ui, &format!("{} Duplicate", icon::COPY), "outline-duplicate", add), "Adds a copy of each selected placement beside it", Bound::Shell(shortcuts::Command::Duplicate)) {
             actions.push(Action::Duplicate);
         }
         ui.same_line();
-        if tips::told(ui, controls::action_off(ui, &format!("{} Delete", icon::TRASH), "outline-delete", remove), "Takes the selected placements out of the map") {
+        if tips::told_key(ui, controls::action_off(ui, &format!("{} Delete", icon::TRASH), "outline-delete", remove), "Takes the selected placements out of the map", Bound::Shell(shortcuts::Command::Delete)) {
             actions.push(Action::Delete);
         }
         if many {
@@ -1930,7 +1925,7 @@ impl Studio {
                     if has_run {
                         controls::strip_rule(ui);
                     }
-                    if tips::told(ui, controls::picker(ui, "Find placements", "find-placements"), "Searches this map's placements by name or tag and moves the view to one")
+                    if tips::told_key(ui, controls::picker(ui, "Find placements", "find-placements"), "Searches this map's placements by name or tag and moves the view to one", Bound::Shell(shortcuts::Command::Find))
                         || app.session.is_open() && interact::find_requested(interact::Panel::Outliner)
                     {
                         crate::ui::controls::open_popup_below(ui, "viewport-placements");
@@ -2323,7 +2318,12 @@ fn volume_menu(ui: &Ui, session: &scenario_edit::Session, actions: &mut Vec<Acti
 fn placement_filter(ui: &Ui, app: &mut App) {
     ui.set_next_item_width(-1.0);
     interact::find_here(ui, interact::Panel::Outliner);
-    tips::told(ui, ui.input_text("##outliner-filter", &mut app.filter).hint(format!("{} Filter placements", icon::SEARCH)).build(), "Filter: shows only the placements whose name or tag has these words");
+    tips::told_key(
+        ui,
+        ui.input_text("##outliner-filter", &mut app.filter).hint(format!("{} Filter placements", icon::SEARCH)).build(),
+        "Filter: shows only the placements whose name or tag has these words",
+        Bound::Shell(shortcuts::Command::Find),
+    );
 }
 
 /// The tree of a Halo 1 map shown read-only: its placements by kind.

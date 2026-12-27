@@ -7,7 +7,8 @@ use scenario_edit::marker_view::game_markers::Style;
 
 use crate::app::{Action, App};
 use crate::theme;
-use crate::ui::kit::tips;
+use crate::app::shortcuts::Command;
+use crate::ui::kit::tips::{self, Bound};
 
 pub(super) fn placement_drag_over(ui: &Ui) -> bool {
     super::interact::dragging_over(ui, |p| matches!(p, crate::app::interact::Payload::Placements(_)))
@@ -17,7 +18,7 @@ pub(super) fn placement_drag_over(ui: &Ui) -> bool {
 pub(super) fn view_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     if let Some(_popup) = super::controls::drop_menu(
         ui, "View", "viewport-overlays", "Choose what the viewport draws",
-        || placement_drag_over(ui),
+        Bound::Shell(Command::Tool("view")), || placement_drag_over(ui),
     ) {
         if ui.is_key_pressed(Key::Escape) {
             ui.close_current_popup();
@@ -55,7 +56,7 @@ fn preset_does(preset: Preset) -> &'static str {
 pub(super) fn show_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     if let Some(_popup) = super::controls::drop_menu(
         ui, "Show", "viewport-show", "Choose whose markers stay drawn",
-        || false,
+        Bound::None, || false,
     ) {
         if ui.is_key_pressed(Key::Escape) {
             ui.close_current_popup();

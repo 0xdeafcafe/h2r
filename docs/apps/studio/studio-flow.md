@@ -422,7 +422,7 @@ The mode refuses to start with Block-out on, with no scenario open, or
 while another map's variant has unsaved edits.
 
 **The gizmo.** Select a placement in the World, the map's own or one the
-variant added, and drag it with Move (W) or Rotate (E). The placement moves on
+variant added, and drag it with Move (G) or Rotate (R). The placement moves on
 screen as it does outside the mode; the finished drag is one entry op of the
 variant, a move or a turn of `base:<block>:<index>` or of `added:<op>`
 (`ForgeAction::Move`, `ForgeAction::Rotate`). A base entry's print comes from

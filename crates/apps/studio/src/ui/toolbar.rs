@@ -12,7 +12,8 @@ use crate::app::{Action, App};
 use crate::camera::{MAX_SPEED, MIN_SPEED};
 use crate::play::{Play, presence::CameraMode};
 use crate::theme::{self, icon};
-use crate::ui::kit::tips;
+use crate::app::shortcuts::{self, Command};
+use crate::ui::kit::tips::{self, Bound};
 use crate::viewport::tools::PLACEABLE;
 use crate::viewport::{ANGLE_STEPS, GRID_STEPS, GizmoOp, ViewportView};
 
@@ -297,7 +298,7 @@ pub(super) fn draw(
     } else {
         ui.set_cursor_screen_pos([at, ui.cursor_screen_pos()[1]]);
     }
-    if let Some(_popup) = controls::drop_menu(ui, "More", "toolbar-more", "The viewport's other tools, by what they do", || {
+    if let Some(_popup) = controls::drop_menu(ui, "More", "toolbar-more", "The viewport's other tools, by what they do", Bound::None, || {
         !menus.contains(&Tool::View) && layers::placement_drag_over(ui)
     }) {
         let hidden: Vec<Tool> = strip.hidden().collect();
@@ -499,20 +500,25 @@ fn tool_id(tool: Tool) -> &'static str {
     }
 }
 
-/// The key of a tool, from the table: a gizmo, snap, duplicate and delete
-/// have rows of their own commands, the rest a `Command::Tool` row.
-fn key_text(tool: Tool) -> String {
-    use crate::app::shortcuts::{Command as C, text};
+/// The row of the table that does what a tool does: a gizmo, snap,
+/// duplicate and delete have commands of their own, the rest
+/// `Command::Tool`.
+fn command_of(tool: Tool) -> Command {
     match tool {
-        Tool::Move => text(C::Take(WorldTool::Move)),
-        Tool::Rotate => text(C::Take(WorldTool::Rotate)),
-        Tool::Scale => text(C::Take(WorldTool::Scale)),
-        Tool::Axes => text(C::LocalAxes),
-        Tool::Drop => text(C::SnapToGround),
-        Tool::Duplicate => text(C::Duplicate),
-        Tool::Delete => text(C::Delete),
-        other => text(C::Tool(tool_id(other))),
+        Tool::Move => Command::Take(WorldTool::Move),
+        Tool::Rotate => Command::Take(WorldTool::Rotate),
+        Tool::Scale => Command::Take(WorldTool::Scale),
+        Tool::Axes => Command::LocalAxes,
+        Tool::Drop => Command::SnapToGround,
+        Tool::Duplicate => Command::Duplicate,
+        Tool::Delete => Command::Delete,
+        other => Command::Tool(tool_id(other)),
     }
+}
+
+/// The key of a tool, from the table.
+fn key_text(tool: Tool) -> String {
+    shortcuts::text(command_of(tool))
 }
 
 /// What a More tool's key does.
@@ -606,15 +612,12 @@ fn tool_row_base(app: &mut App, viewport: &ViewportView, tool: Tool) -> MenuItem
         Tool::BlockoutPlan => item("more-plan", icon::MAP_PLUS, "Plan", "Draw regions, paths and points on the top view")
             .switch(app.plan.tool.kind.is_some()),
         Tool::Move => item("more-move", icon::MOVE, "Move", "Drag the selection along its axes")
-            .shortcut("W")
             .current(viewport.op == GizmoOp::Translate),
         Tool::Rotate => item("more-rotate", icon::ROTATE, "Rotate", "Turn the selection about its axes")
-            .shortcut("E")
             .current(viewport.op == GizmoOp::Rotate),
         Tool::Scale => item("more-scale", icon::MAXIMIZE, "Scale", "Grow or shrink the selection")
             .current(viewport.op == GizmoOp::Scale),
         Tool::Axes => item("more-axes", icon::BOX, "Local axes", "The gizmo follows the placement, not the world")
-            .shortcut("Alt+X")
             .switch(viewport.local),
         Tool::Drop => item("more-ground-snap", icon::MOUNTAIN, "Snap to ground", "Put the selection on the surface below it"),
         Tool::Snap => {
@@ -641,10 +644,8 @@ fn tool_row_base(app: &mut App, viewport: &ViewportView, tool: Tool) -> MenuItem
             .switch(app.path_tool.on)
             .off(app.desk().path_off()),
         Tool::Delete => item("more-delete", icon::TRASH, "Delete", "Remove the selected placements or volume")
-            .shortcut("Del")
             .off((nothing && app.session.selected_volume().is_none() && app.session.selected_stood().is_none()).then_some("Select something first")),
         Tool::Duplicate => item("more-duplicate", icon::COPY, "Duplicate", "Copy the selection in place")
-            .shortcut("Cmd+D")
             .off((nothing && app.session.selected_stood().is_none()).then_some("Select a placement first")),
         Tool::View => item("more-view", icon::EYE, "View", "Shading, layers and what the viewport draws").value(app.lighting.name()),
         Tool::Camera => {
@@ -750,12 +751,11 @@ fn draw_tool_base(
     match tool {
         Tool::Forge => {
             let on = app.forge_mode_on();
-            if tips::told(ui, controls::named_tool(ui, "Forge", "forge-mode", on), "Shows the pieces of a Forge map and lets you place, move and change them") {
-                if let Err(e) = app.forge_mode_set(!on) {
-                    app.error(format!("Forge mode: {e}"));
-                }
+            let clicked = controls::named_tool(ui, "Forge", "forge-mode", on); // tip: describe gives it
+            describe(ui, hint, "Shows the pieces of a Forge map and lets you place, move and change them", Bound::Shell(command_of(tool)));
+            if clicked && let Err(e) = app.forge_mode_set(!on) {
+                app.error(format!("Forge mode: {e}"));
             }
-            describe(ui, hint, "Edit the map as a map variant: what a variant can hold");
         }
         Tool::Objects | Tool::Geometry => {
             let mode = if tool == Tool::Objects { AreaMode::Objects } else { AreaMode::Geometry };
@@ -763,71 +763,71 @@ fn draw_tool_base(
             let on = app.areas.mode == mode;
             let id = if tool == Tool::Objects { "#area-objects" } else { "#area-geometry" };
             let tip = if tool == Tool::Objects { "Select objects, spawns and volumes" } else { mode.hint() };
-            if button(ui, hint, glyph, id, tip, on) && !on {
+            if button(ui, hint, tool, glyph, id, tip, on) && !on {
                 actions.push(Action::Area(AreaAction::Mode(mode)));
             }
         }
         Tool::Blockout | Tool::BlockoutCut | Tool::BlockoutPlan => {
             let (glyph, id, tip, on) = match tool {
                 Tool::Blockout => (
-                    icon::PENCIL_RULER, "#blockout-mode", "Block-out · Drag on the grid to lay brushes", app.blockout.on,
+                    icon::PENCIL_RULER, "#blockout-mode", "Block-out: drag on the grid to lay brushes", app.blockout.on,
                 ),
                 Tool::BlockoutCut => (
-                    icon::DIFF, "#blockout-cut", "Cut brush · Cut holes with new brushes", app.blockout.new_cut,
+                    icon::DIFF, "#blockout-cut", "Cut brush: new brushes cut holes", app.blockout.new_cut,
                 ),
                 _ => (
-                    icon::MAP_PLUS, "#blockout-plan-tool", "Plan · Draw regions, paths and points", app.plan.tool.kind.is_some(),
+                    icon::MAP_PLUS, "#blockout-plan-tool", "Plan: draws regions, paths and points", app.plan.tool.kind.is_some(),
                 ),
             };
-            if button(ui, hint, glyph, id, tip, on) {
+            if button(ui, hint, tool, glyph, id, tip, on) {
                 run_tool(app, viewport, actions, tool);
             }
         }
         Tool::BlockoutBrush => {
-            if let Some(_popup) = controls::menu(ui, &capitalised(&app.blockout.tool), "blockout-brush", "Choose a brush shape") {
+            if let Some(_popup) = controls::menu_key(ui, &capitalised(&app.blockout.tool), "blockout-brush", "Choose a brush shape", Bound::Shell(command_of(tool))) {
                 brush_body(ui, app);
             }
         }
-        Tool::Move => gizmo(ui, viewport, hint, GizmoOp::Translate, icon::MOVE, "Move (W)"),
-        Tool::Rotate => gizmo(ui, viewport, hint, GizmoOp::Rotate, icon::ROTATE, "Rotate (E)"),
-        Tool::Scale => gizmo(ui, viewport, hint, GizmoOp::Scale, icon::MAXIMIZE, "Scale (Shift+S)"),
+        Tool::Move => gizmo(ui, viewport, hint, tool, GizmoOp::Translate, icon::MOVE, "Move: drags the selection along its axes"),
+        Tool::Rotate => gizmo(ui, viewport, hint, tool, GizmoOp::Rotate, icon::ROTATE, "Rotate: turns the selection about its axes"),
+        Tool::Scale => gizmo(ui, viewport, hint, tool, GizmoOp::Scale, icon::MAXIMIZE, "Scale: grows or shrinks the selection"),
         Tool::Axes => {
             let (glyph, name) = if viewport.local {
-                (icon::BOX, "Local axes · Switch to world axes (Alt+X)")
+                (icon::BOX, "Local axes: press for the world's")
             } else {
-                (icon::CROSSHAIR, "World axes · Switch to local axes (Alt+X)")
+                (icon::CROSSHAIR, "World axes: press for the selection's own")
             };
-            if button(ui, hint, glyph, "#toolbar-axes", name, viewport.local) {
+            if button(ui, hint, tool, glyph, "#toolbar-axes", name, viewport.local) {
                 viewport.local = !viewport.local;
             }
         }
         Tool::Inspect => {
             let on = app.pairing.inspect.on;
             let tip = "Inspect: a click on the picture picks what is under it (Shift: the pixel)";
-            if button(ui, hint, icon::EYE, "##inspect-tool", tip, on) {
+            if button(ui, hint, tool, icon::EYE, "##inspect-tool", tip, on) {
                 app.pairing.inspect.on = !on;
             }
         }
         Tool::Drop => {
-            let tip = "Snap the selection to the ground below it (End)";
-            if button(ui, hint, icon::MOUNTAIN, "#toolbar-to-ground", tip, false) {
+            let tip = "Snap to ground: puts the selection on what is below it";
+            if button(ui, hint, tool, icon::MOUNTAIN, "#toolbar-to-ground", tip, false) {
                 actions.push(super::snap_to_ground_action(app));
             }
         }
-        Tool::Snap => snap(ui, app, viewport, actions, hint),
+        Tool::Snap => snap(ui, app, viewport, actions, hint, tool),
         Tool::Options => {
             if super::tool_options::button(ui, app, viewport) {
                 *hint = Some("Nudge steps, gravity, snaps and random turns".to_owned());
             }
         }
-        Tool::Place => place(ui, app, viewport, hint),
+        Tool::Place => place(ui, app, viewport, hint, tool),
         Tool::Volume => {
             let refusal = app
                 .session
                 .volume_add_refusal(scenario_edit::volumes::VolumeKind::Trigger);
             let off = theme::off(ui, refusal.as_deref());
             let name = "Draw trigger volume";
-            if button(ui, hint, icon::BOX, name, name, viewport.drawing_volume) {
+            if button(ui, hint, tool, icon::BOX, name, name, viewport.drawing_volume) {
                 if viewport.drawing_volume {
                     viewport.disarm();
                 } else {
@@ -838,8 +838,8 @@ fn draw_tool_base(
         }
         Tool::Path => {
             let off = theme::off(ui, app.desk().path_off());
-            let tip = "Path · Repeat pieces along a curve (Alt+L)";
-            if button(ui, hint, icon::BOXES, "#path-tool", tip, app.path_tool.on) {
+            let tip = "Path: repeats pieces along a curve";
+            if button(ui, hint, tool, icon::BOXES, "#path-tool", tip, app.path_tool.on) {
                 run_tool(app, viewport, actions, tool);
             }
             drop(off);
@@ -848,7 +848,8 @@ fn draw_tool_base(
             let any =
                 !app.session.selection().is_empty() || app.session.selected_volume().is_some() || app.session.selected_stood().is_some();
             let off = theme::off_if(ui, !any, "Select an object or volume first");
-            if button(ui, hint, icon::TRASH, "Delete (Del)", "Delete (Del)", false) {
+            // "Delete (Del)" is its script target.
+            if button(ui, hint, tool, icon::TRASH, "Delete (Del)", "Delete: takes the selection out of the level", false) {
                 actions.push(Action::Delete);
             }
             drop(off);
@@ -856,8 +857,7 @@ fn draw_tool_base(
         Tool::Duplicate => {
             let none = app.session.selection().is_empty() && app.session.selected_stood().is_none();
             let off = theme::off_if(ui, none, "Select an object first");
-            let name = "Duplicate (Ctrl+D)";
-            if button(ui, hint, icon::COPY, name, name, false) {
+            if button(ui, hint, tool, icon::COPY, "Duplicate (Ctrl+D)", "Duplicate: copies the selection in place", false) {
                 actions.push(Action::Duplicate);
             }
             drop(off);
@@ -882,7 +882,7 @@ fn draw_tool_base(
         Tool::Ground => {
             let building = app.ground_state() == crate::app::ground::GroundState::Building;
             let name = "Build AI ground";
-            if button(ui, hint, icon::FLAG, name, name, building) {
+            if button(ui, hint, tool, icon::FLAG, name, name, building) {
                 actions.push(Action::BuildGround);
             }
         }
@@ -893,6 +893,7 @@ fn gizmo(
     ui: &Ui,
     viewport: &mut ViewportView,
     hint: &mut Option<String>,
+    tool: Tool,
     op: GizmoOp,
     glyph: &str,
     name: &str,
@@ -903,7 +904,7 @@ fn gizmo(
         GizmoOp::Rotate => "#toolbar-transform-1",
         GizmoOp::Scale => "#toolbar-transform-2",
     };
-    if button(ui, hint, glyph, id, name, viewport.op == op) {
+    if button(ui, hint, tool, glyph, id, name, viewport.op == op) {
         viewport.op = op;
     }
 }
@@ -921,14 +922,14 @@ fn snap_tip(grid: Option<f32>, angle: Option<f32>) -> String {
 /// Grid and angle snapping: one button, lit while either is on, and one
 /// popover with both switches and their steps. Picking a step turns its
 /// snapping on.
-fn snap(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut Vec<Action>, hint: &mut Option<String>) {
+fn snap(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut Vec<Action>, hint: &mut Option<String>, tool: Tool) {
     let snap = &mut viewport.snap;
     let tip = snap_tip(
         snap.grid.then_some(snap.grid_step),
         snap.angle.then_some(snap.angle_step),
     );
     // The space keeps the glyph out of Dear ImGui's `###`.
-    if list_button(ui, hint, "# ", "Snap", &tip, snap.grid || snap.angle) {
+    if list_button(ui, hint, tool, "# ", "Snap", &tip, snap.grid || snap.angle) {
         crate::ui::controls::open_popup_below(ui, "##toolbar-snap");
     }
     if let Some(_popup) = begin_sub(ui, "##toolbar-snap") {
@@ -992,16 +993,16 @@ fn step_row(ui: &Ui, width: f32) {
 /// The Add placement button: its list arms placing a new entry of a block (a
 /// spawn point, a netgame flag, an object from its palette) at the next
 /// click on the level. Its tooltip names the armed placement.
-fn place(ui: &Ui, app: &mut App, viewport: &mut ViewportView, hint: &mut Option<String>) {
+fn place(ui: &Ui, app: &mut App, viewport: &mut ViewportView, hint: &mut Option<String>, tool: Tool) {
     let armed = viewport.placing.map(|(kind, _)| kind);
     let tip = PLACEABLE
         .iter()
         .find(|(kind, _)| Some(*kind) == armed)
         .map_or_else(
-            || "Add placement · Choose what to place at the next click".to_owned(),
+            || "Add placement: choose what to place at the next click".to_owned(),
             |(_, name)| format!("Placing {name}: click on the level"),
         );
-    if list_button(ui, hint, icon::PLUS, "#viewport-place", &tip, armed.is_some()) {
+    if list_button(ui, hint, tool, icon::PLUS, "#viewport-place", &tip, armed.is_some()) {
         crate::ui::controls::open_popup_below(ui, "##toolbar-place");
     }
     if let Some(_popup) = begin_sub(ui, "##toolbar-place") {
@@ -1080,7 +1081,7 @@ pub(crate) fn camera_choice(app: &App) -> Option<&'static str> {
 
 fn camera_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     let tip = "Frame the level, fly speed and lens";
-    if let Some(_popup) = controls::menu(ui, "Camera", "Camera mode", tip) {
+    if let Some(_popup) = controls::menu_key(ui, "Camera", "Camera mode", tip, Bound::Shell(command_of(Tool::Camera))) {
         camera_body(ui, app, actions);
     }
 }
@@ -1101,9 +1102,9 @@ fn camera_body(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     }
     let rows: Vec<MenuRow<Frame>> = vec![
         MenuRow::group("Frame"),
-        MenuItem::new(Frame::Map, "camera-frame-map", icon::MAP, "Frame scenario", "Fit the whole level in the view").shortcut("Home").row(),
+        MenuItem::new(Frame::Map, "camera-frame-map", icon::MAP, "Frame scenario", "Fit the whole level in the view").shortcut(shortcuts::text(Command::FrameAll)).row(),
         MenuItem::new(Frame::Selection, "camera-frame-selection", icon::FOCUS, "Frame selection", "Fit the selection in the view")
-            .shortcut("F")
+            .shortcut(shortcuts::text(Command::Frame))
             .row(),
     ];
     let labels: Vec<String> = CameraMode::ALL.iter().map(|m| format!("{} {}", camera_glyph(*m), m.label())).collect();
@@ -1179,21 +1180,24 @@ fn camera_glyph(mode: CameraMode) -> &'static str {
     }
 }
 
-/// An icon button. `id` is its stable script target, `tip` its one-line
-/// tooltip and the status bar's hint.
-fn button(ui: &Ui, hint: &mut Option<String>, glyph: &str, id: &str, tip: &str, active: bool) -> bool {
-    tool_button(ui, hint, glyph, id, tip, active, false)
+/// The icon button of `tool`, whose key goes with its tooltip. `id` is its
+/// stable script target, `tip` its one-line tooltip and the status bar's
+/// hint.
+fn button(ui: &Ui, hint: &mut Option<String>, tool: Tool, glyph: &str, id: &str, tip: &str, active: bool) -> bool {
+    tool_button(ui, hint, tool, glyph, id, tip, active, false)
 }
 
 /// A [`button`] that opens a list: its corner is marked
 /// (docs/apps/studio/frame.md, "Controls").
-fn list_button(ui: &Ui, hint: &mut Option<String>, glyph: &str, id: &str, tip: &str, active: bool) -> bool {
-    tool_button(ui, hint, glyph, id, tip, active, true)
+fn list_button(ui: &Ui, hint: &mut Option<String>, tool: Tool, glyph: &str, id: &str, tip: &str, active: bool) -> bool {
+    tool_button(ui, hint, tool, glyph, id, tip, active, true)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn tool_button(
     ui: &Ui,
     hint: &mut Option<String>,
+    tool: Tool,
     glyph: &str,
     id: &str,
     tip: &str,
@@ -1201,7 +1205,7 @@ fn tool_button(
     opens: bool,
 ) -> bool {
     let clicked = controls::tool(ui, glyph, id, active, opens); // tip: describe gives it
-    describe(ui, hint, tip);
+    describe(ui, hint, tip, Bound::Shell(command_of(tool)));
     clicked
 }
 
@@ -1229,15 +1233,18 @@ fn step(
             tips::says(ui, format!("{s}{suffix}: {does}"));
         }
     }
-    describe(ui, hint, &format!("{name}: {does}"));
+    describe(ui, hint, &format!("{name}: {does}"), Bound::None);
     changed
 }
 
-fn describe(ui: &Ui, hint: &mut Option<String>, text: &str) {
+/// The last item's tooltip with the key that does the same, and the status
+/// bar's hint.
+fn describe(ui: &Ui, hint: &mut Option<String>, text: &str, key: Bound) {
     if ui.is_item_hovered() {
-        *hint = Some(text.to_owned());
+        let chord = key.chord();
+        *hint = Some(controls::tip_with_key(text, (!chord.is_empty()).then_some(chord.as_str())));
     }
-    tips::says(ui, text);
+    tips::says_key(ui, text, key);
 }
 
 #[cfg(test)]

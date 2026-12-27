@@ -6,7 +6,8 @@ use dear_imgui_rs::{MouseButton, Ui, WindowFlags};
 use crate::app::App;
 use crate::app::frame;
 use crate::app::level_catalog::{Entry, OpenWith, What};
-use crate::ui::kit::tips;
+use crate::app::shortcuts::Command;
+use crate::ui::kit::tips::{self, Bound};
 use super::controls;
 use super::map_list::MapListUi;
 use crate::viewport::Gpu;
@@ -209,7 +210,7 @@ fn source_setup(ui: &Ui, app: &App, state: &mut LevelPicker) -> Option<Pick> {
     if ui.is_window_appearing() {
         ui.set_keyboard_focus_here();
     }
-    if tips::told(ui, controls::picker(ui, "Choose disc or map", "here-source-choose"), "Picks a disc image or a map file on this Mac and opens it")
+    if tips::told_key(ui, controls::picker(ui, "Choose disc or map", "here-source-choose"), "Picks a disc image or a map file on this Mac and opens it", Bound::Shell(Command::OpenSource))
         && let Some(p) = crate::ui::file_dialog::FileDialog::new()
             .set_title("Open a disc image or map")
             .add_filter("Disc image or map", &["iso", "xiso", "map"])
