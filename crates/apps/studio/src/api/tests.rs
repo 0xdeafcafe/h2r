@@ -925,8 +925,8 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             std::fs::create_dir_all(t.path("out")).unwrap();
             std::fs::write(t.path("out/clip.wav"), import_tests::tone(1, 22_050, 640)).unwrap();
             app.audition.headless = true;
-            c(m::MIX_OPEN, json!({"file": t.path("out/clip.wav").display().to_string(), "wait": true}));
-            c(m::MIX_TRACK, json!({"op": "add"}));
+            call(api, app, m::MIX_OPEN, json!({"file": t.path("out/clip.wav").display().to_string(), "wait": true}));
+            call(api, app, m::MIX_TRACK, json!({"op": "add"}));
         }
         m::EVENTS_LIST | m::EVENTS_SELECT | m::EVENTS_EDIT | m::EVENTS_TRY => {
             // A script of the level's own, with an event.
