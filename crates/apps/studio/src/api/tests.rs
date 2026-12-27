@@ -524,7 +524,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             call(api, app, m::TAG_SET, json!({"tag":"weap", "path":"speed", "value":4.0}));
         }
         // Unsorted holds one patch; `br` is where a move takes it.
-        m::CHANGE_ROWS | m::CHANGE_MOVE => {
+        m::CHANGE_ROWS | m::CHANGE_MOVE | m::CHANGE_PAGE | m::CHANGE_DISC => {
             c(m::PACKAGE_NEW, json!({"id": "br", "name": "Reach BR"}));
             let patch = crate::app::patch_store::tests::guarded("p-0001", Default::default());
             app.patches_write(crate::app::patch_store::SCRATCH, &[patch]).unwrap();
@@ -1212,7 +1212,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         // that are written down, and a saved clanker.
         _ if name.starts_with("train.") => training_tests::example(name, app, t),
         // The kit methods' examples meet a kit HUD of a temporary checkout.
-        m::HUD_KIT_LIST | m::HUD_KIT_READ | m::HUD_KIT_SET | m::HUD_KIT_REVERT | m::HUD_KIT_NEW | m::HUD_KIT_RENDER => {
+        m::HUD_KIT_LIST | m::HUD_KIT_READ | m::HUD_KIT_SET | m::HUD_KIT_REVERT | m::HUD_KIT_NEW | m::HUD_KIT_COPY | m::HUD_KIT_DELETE | m::HUD_KIT_MOVE | m::HUD_KIT_RENDER => {
             hud_kit_tests::kit_example(api, app, t);
         }
         m::UI_SELECT
@@ -2838,7 +2838,7 @@ fn every_method_in_methods_has_a_test() {
             // The clips' examples name that film too (`api/films.rs`'s
             // tests make one and its clips).
             (None, Err(e))
-                if matches!(d.name, m::FILMS_CLIPS_OPEN | m::FILMS_CLIPS_ADD | m::FILMS_CLIPS_RENAME | m::FILMS_CLIPS_DELETE)
+                if matches!(d.name, m::FILMS_CLIPS_OPEN | m::FILMS_CLIPS_ADD | m::FILMS_CLIPS_RENAME | m::FILMS_CLIPS_TRIM | m::FILMS_CLIPS_DELETE)
                     && e.code == code::INVALID_PARAMS => {}
             // The invented stickman has no brow bones (`pose_tests`).
             (None, Err(e)) if d.name == m::POSE_BROW && e.message.contains("brow") => {}
@@ -5006,6 +5006,18 @@ fn hud_read_check_move_set_render_and_save_through_the_hud_tool() {
     assert_eq!(r["width"], 640);
     assert!(png.exists());
     assert_eq!(app.hud.state.shield, 0.5);
+    // Every shape in one picture, each cell with its place.
+    let r = call(&mut api, &mut app, m::HUD_RENDER, json!({"out": png.display().to_string(), "shapes": true}));
+    let cells = r["cells"].as_array().unwrap();
+    assert_eq!(cells.len(), 9, "{r}");
+    let wide = cells.iter().find(|c| c["window"] == "16:9" && c["mode"] == "half").unwrap();
+    assert_eq!(wide["size"], json!([853, 240]));
+    assert!(r["width"].as_u64().unwrap() > 853);
+    assert_eq!(app.hud.state.mode, hud_edit::Mode::Full, "the shape shown stays");
+    assert_eq!(
+        code_of(api.call(&mut app, m::HUD_RENDER, json!({"out": png.display().to_string(), "shapes": true, "before": true}))),
+        code::INVALID_PARAMS
+    );
     let inside = Path::new(env!("CARGO_MANIFEST_DIR")).join("hud.png");
     assert_eq!(
         code_of(api.call(&mut app, m::HUD_RENDER, json!({"out": inside.display().to_string()}))),

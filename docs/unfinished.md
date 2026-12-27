@@ -190,6 +190,19 @@ but boot is written. Size M, needs a game and two machines. Boot has to:
 | 3 | Put the shared copy in the lobby when the host picks a working map that has a current one. Otherwise say `Share this map in Studio to host it.` Until then the host picks the copy itself, under Mods | `starter_map::shared::copy_of`, its `current` |
 | 4 | See that the copy is on Live before anyone joins, unlisted, as a lobby's Forge variant is sent. Until then the maker sends it by hand | `h2 live maps publish DIR --unlisted`, `live_maps::publish_member` |
 
+#### HUDs and menus on wide windows
+
+The game lays out every HUD and menu at 640 by 480 and only moves the result to
+fit the window ([Every shape](tools/hud-edit/hud-editor.md#every-shape)). Studio
+offers what the game reads and nothing more. For more, the engine needs:
+
+| Missing | Where | Do | Size | Needs |
+|---|---|---|---|---|
+| An offset for a wide window. A piece has one for each split screen alone | `Place` (`crates/engine/hud-kit-core/src/model.rs:437`), `PlaceFile` (`crates/engine/hud-kit-core/src/data.rs:240`), `group_fit` (`crates/engine/render-bridge/src/ui_layout.rs:98`) | Add `at.wide` to a kit piece and add its difference from `at.full` to the fit when `stretch_ratio` is above 1. A disc HUD's tag has no field for one | M | game |
+| Holding a piece to the middle of the top or the bottom, or a line of text to the centre. Converted widgets have it | `widget_fit` (`crates/engine/render-bridge/src/native_hud/walk.rs:445`) reads the high byte of the flags at `+0x1e`; the kit writes the low byte alone (`crates/engine/hud-kit-core/src/records.rs`) | Add `top`, `bottom` and `middle` to the kit's `AnchorName` and write `tags::hud_fit` in the record. On the disc's own HUDs see first that retail never sets those bits | S | game |
+| A safe area of the player's own: the frame is 7.5 % in on every side | `Frame::for_mode` (`crates/tools/hud-edit/src/place.rs:141`); the game's is the camera's `+0x38` | A setting that moves the camera's frame in | M | game |
+| A menu that uses the width. Its widgets stay in the centred 4:3 box; only art that reaches both edges is stretched over the window | `menu_fit` (`crates/engine/render-bridge/src/ui_layout.rs:59`), `is_background` (`crates/extensions/game-core/src/render_aspect.rs:619`) | Give a widget of our screens (`crates/extensions/game-core/src/ui_kit/view.rs`, `Widget`) an anchor and fit each about it, as a HUD's | L | owner, game |
+
 ## Built, never tried for real
 
 | Feature | Still to do | Size | Needs |

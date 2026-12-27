@@ -108,7 +108,7 @@ fn a_film_older_than_the_installed_hooks_is_retired_and_does_not_open() {
     app.open_film(&path);
     assert!(app.pairing.requests.is_empty(), "an older film is not started");
     assert_eq!(app.films.notice.as_deref(), Some(film::installed::OLDER_HOOKS));
-    assert_eq!(app.films.selected.as_deref(), Some(path.as_path()));
+    assert_eq!(app.films.selected(), Some(&Key::File(path)));
 }
 
 #[test]
@@ -468,4 +468,100 @@ fn opening_a_clip_opens_its_film_with_the_range() {
     orphan.film_path = None;
     orphan.problem = Some("gone".into());
     assert_eq!(app.open_clip(&orphan).unwrap_err(), "gone");
+}
+
+/// Two films, a screenshot and a clip, read into a page.
+fn page_of(dir: &Path) -> (Films, PathBuf) {
+    let path = dir.join("films/match.h2film");
+    write_film(&path, "lockout", 3000);
+    write_film(&dir.join("films/later.h2film"), "ascension", 9000);
+    let texts = ShotMeta { map: Some("zanzibar".into()), ..ShotMeta::default() }.texts();
+    write_png(&dir.join("screenshots/h2-1.png"), 2, 2, &texts);
+    let mut films = Films::default();
+    films.take(scan(&[dir.to_owned()]));
+    films.roots = vec![dir.to_owned()];
+    films.add_clip(&path, 300, 600, None).unwrap();
+    (films, path)
+}
+
+#[test]
+fn the_page_is_narrowed_to_a_level_a_player_and_a_folder() {
+    let dir = root();
+    let (mut films, _) = page_of(dir.path());
+    let facets = films.facets();
+    assert_eq!(facets.maps, [("ascension".to_owned(), 1), ("lockout".to_owned(), 1), ("zanzibar".to_owned(), 1)]);
+    assert_eq!(facets.players, [("Arbiter".to_owned(), 2), ("Chief".to_owned(), 2)]);
+    assert_eq!(facets.roots, [(dir.path().to_owned(), 3)]);
+    films.only.map = Some("lockout".into());
+    assert_eq!(films.items().len(), 1);
+    assert_eq!(films.facets(), facets, "the lists stay as they were, to pick another");
+    films.only = Only { player: Some("Chief".into()), ..Only::default() };
+    assert_eq!(films.items().len(), 2, "a screenshot says no player");
+    films.kind = Kind::Clips;
+    assert_eq!(films.items().len(), 1, "a clip has its film's players");
+    assert_eq!((films.count(Kind::All), films.count(Kind::Clips)), (3, 1));
+    films.only = Only { root: Some("/elsewhere".into()), ..Only::default() };
+    assert!(films.items().is_empty());
+}
+
+#[test]
+fn more_than_one_is_picked_and_what_is_gone_is_not() {
+    let dir = root();
+    let (mut films, path) = page_of(dir.path());
+    films.sort = Sort::Map;
+    let keys: Vec<Key> = films.items().iter().map(Item::key).collect();
+    films.pick(Some(keys[0].clone()));
+    films.pick_to(keys[2].clone());
+    assert_eq!(films.picked().len(), 3);
+    assert_eq!(films.selected(), Some(&keys[0]), "a range goes from the one picked before");
+    films.pick_also(keys[2].clone());
+    assert_eq!(films.picked().len(), 2);
+    films.pick(Some(Key::File(path.clone())));
+    films.pick_also(keys[0].clone());
+    films.delete(&path).unwrap();
+    assert_eq!(films.picked().iter().collect::<Vec<_>>(), [&keys[0]]);
+    assert_eq!(films.selected(), Some(&keys[0]));
+}
+
+#[test]
+fn a_clip_is_trimmed_and_its_edits_are_undone() {
+    let dir = root();
+    let (mut films, _) = page_of(dir.path());
+    let root = dir.path().to_owned();
+    let made = films.clips[0].clone();
+    films.pick(Some(Key::of_clip(&made)));
+    assert!(films.trim_clip(&root, &made.clip, 600, 300).is_err(), "it ends before it starts");
+    assert!(films.trim_clip(&root, &made.clip, 300, 3001).is_err(), "past the film's end");
+    let trimmed = films.trim_clip(&root, &made.clip, 240, 660).unwrap();
+    assert_eq!((trimmed.clip.from_tick, trimmed.clip.to_tick), (240, 660));
+    assert_eq!(trimmed.title(), made.title(), "it keeps its name");
+    assert_eq!(films.selected(), Some(&Key::of_clip(&trimmed)), "and stays picked");
+    assert_eq!(films.can_step(), (true, false));
+    films.step(true).unwrap();
+    assert_eq!(films.clips[0].clip, made.clip);
+    films.step(false).unwrap();
+    assert_eq!(films.clips[0].clip, trimmed.clip);
+    // Deleted, and put back.
+    films.delete_clip(&root, &trimmed.clip).unwrap();
+    assert!(films.clips.is_empty());
+    films.step(true).unwrap();
+    assert_eq!(films.clips[0].clip, trimmed.clip);
+    // Theater saves one of its own: no step is taken over it.
+    boot::theater_ui::adapter::update_clips(&clips_file(&root), |clips| clips.push(theater_clip("match", 900, 1200, "Its own"))).unwrap();
+    assert!(films.step(true).unwrap_err().contains("Theater has changed"));
+    assert_eq!(films.clips.len(), 2, "and the page has both");
+    assert_eq!(films.can_step(), (false, false));
+}
+
+#[test]
+fn a_heading_is_the_day_or_the_level() {
+    let dir = root();
+    let (mut films, _) = page_of(dir.path());
+    films.sort = Sort::Map;
+    let heads = |films: &Films| films.items().iter().map(|i| films.heading(i, 1_765_000_000_000)).collect::<Vec<_>>();
+    assert_eq!(heads(&films), ["Ascension", "Lockout", "Zanzibar"]);
+    films.sort = Sort::Newest;
+    assert!(heads(&films).iter().all(|h| !h.is_empty()));
+    films.sort = Sort::Largest;
+    assert!(heads(&films).iter().all(String::is_empty));
 }

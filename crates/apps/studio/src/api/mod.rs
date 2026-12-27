@@ -37,6 +37,7 @@ mod layout;
 mod assets;
 mod bitmaps;
 mod card;
+mod change_page;
 mod change_rows;
 pub(crate) mod blockout;
 mod blockout_doc;
@@ -662,7 +663,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::CHANGE_ROWS,
-        "A local package's rows as the Changes page's Now tab lists them: its patches by tag (`row` is the patch id) and its items no patch lowers to (`row` is `item:<source>`). `package` defaults to the working package, else Unsorted (`scratch`)",
+        "A local package's rows, as the Changes page has them: its patches by tag (`row` is the patch id) and its items no patch lowers to (`row` is `item:<source>`). `package` defaults to the working package, else Unsorted (`scratch`)",
         r#"{"package?":"string"}"#,
         r#"{"package":"string","name":"string","tags":"[{tag,name,on,rows:[{row,what,reach,on}]}]","items":"[{row,kind,name,maps}]"}"#,
         r#"{"package":"scratch"}"#,
@@ -673,6 +674,20 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"from":"string","to?":"string","new_name?":"string","rows":"[string]"}"#,
         r#"{"from":"string","to":"string","rows":"integer","patches":"[string]","left":"[{row,why}]"}"#,
         r#"{"from":"scratch","to":"br","rows":["p-0001"]}"#,
+    ),
+    def(
+        m::CHANGE_PAGE,
+        "What the Changes page shows and has picked, after setting what is given: the `package` shown, its `view`, the words it is narrowed to (`find`), whose changes its history lists (`by`), the rows picked (`pick`, their `row` ids) and the entry of the history that is open (`entry`, \"\" for none; it shows the history). Each row says what it `sets` (the field in `words` and its `path`, the `game`'s value and the `package`'s), which other packages set the same field and whose value `wins`, the levels that skip it with why, and whether it `waits` for a reload. `saves_here`: new saves go to this package",
+        r#"{"package?":"string","view?":"changes|history|levels","find?":"string","by?":"anyone|you|agents","pick?":"[string]","entry?":"string"}"#,
+        r#"{"package":"string","name":"string","saves_here":"boolean","unsaved":"integer","view":"string","find":"string","by":"string","picked":"[string]","entry":"string|null","count":"integer","tags":"[{tag,name,rows:[{row,on,levels,sets:[{words,path,game,package}],over:[{field,package,wins}],skipped:[{level,why}],waits}]}]","items":"[{row,kind,name}]","entries":"[{id,name,by,at,levels}]","error":"string|null"}"#,
+        r#"{"package":"scratch","view":"changes","pick":["p-0001"]}"#,
+    ),
+    def(
+        m::CHANGE_DISC,
+        "A package against the disc (`package`, else the package new changes join), for every level it reaches or for one `level`: the tag fields that end up other than the disc's, with both values, the other changes that reach the level, and the changes the level skips with why. `row` is the change (`change.rows`). `tree` says whether the tag tree was read: without it only the open level and those the changes name are known, and no value was checked. `off` counts the changes that are turned off",
+        r#"{"package?":"string","level?":"string"}"#,
+        r#"{"package":"string","tree":"boolean","off":"integer","errors":"[string]","levels":"[{level,fields:[{row,tag,name,path,disc,package}],others:[{row,name,what}],skipped:[{row,name,what,why}]}]"}"#,
+        r#"{"package":"scratch"}"#,
     ),
     def(
         m::PACKAGE_IMPORT_CHECK,
@@ -1307,9 +1322,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::UI_RENDER,
-        "Render the screen shown to a PNG (default: the cache directory's studio/ui/; never into a Git checkout). `before` draws it without the edits",
-        r#"{"out?":"string","before?":"boolean"}"#,
-        r#"{"path":"string","width":"integer","height":"integer","findings":"integer"}"#,
+        "Render the screen shown to a PNG (default: the cache directory's studio/ui/; never into a Git checkout). `before` draws it without the edits. `shapes` draws it at 4:3, 16:9 and 21:9 side by side",
+        r#"{"out?":"string","before?":"boolean","shapes?":"boolean"}"#,
+        r#"{"path":"string","width":"integer","height":"integer","findings":"integer","cells?":"[{window,mode,at:[x,y],size:[w,h],frame:[left,top,right,bottom]}]"}"#,
         r#"{"out":"$OUT/screen.png"}"#,
     ),
     def(

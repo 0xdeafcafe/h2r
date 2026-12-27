@@ -393,7 +393,7 @@ fn changes(ui: &Ui, app: &App, status: &Status, st: &mut HistoryUi, actions: &mu
 }
 
 /// Paint a line of a text diff, with wrapping for narrow detail panes.
-pub(super) fn diff_line(ui: &Ui, line: &str, wrap: bool) {
+fn diff_line(ui: &Ui, line: &str, wrap: bool) {
     let colour = if line.starts_with('+') && !line.starts_with("+++") {
         theme::OK
     } else if line.starts_with('-') && !line.starts_with("---") {

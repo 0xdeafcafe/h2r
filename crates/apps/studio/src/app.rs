@@ -64,6 +64,7 @@ pub mod hud;
 pub mod hud_doc;
 pub mod pieces;
 pub mod package_hud;
+pub mod shapes;
 pub mod kinds;
 pub mod live;
 pub mod live_account;
@@ -102,7 +103,9 @@ pub mod string_drafts;
 pub mod pending_edits;
 pub mod changes;
 pub mod changes_disc;
+pub mod changes_history;
 pub mod changes_rows;
+pub mod changes_view;
 pub mod blockout;
 pub mod blockout_bench;
 pub mod blockout_live;
@@ -1257,6 +1260,8 @@ pub struct App {
     pub font_edit: font_edit::FontEdit,
     /// Films & Screenshots (docs/apps/studio/films.md).
     pub films: films::Films,
+    /// What the Changes page shows and has picked.
+    pub changes_page: changes_view::ChangesPage,
     pub map_text: map_text::MapText,
     /// Unsaved string edits, kept across a switch of map, language or
     /// package (`app/string_drafts.rs`).
@@ -1340,6 +1345,8 @@ pub struct App {
     pub bench_stage: bench_stage::BenchStage,
     /// What the picture of the HUD or menu in front shows.
     pub board: pieces::Board,
+    /// It in every shape of the window and of the split screen at once.
+    pub shapes: shapes::Shapes,
     /// The HUDs of packages that were opened.
     pub package_huds: package_hud::PackageHuds,
     /// The fan-out of every write to the Preview, the own game and an
@@ -1545,6 +1552,7 @@ impl App {
             preview: Default::default(),
             bench_stage: Default::default(),
             board: Default::default(),
+            shapes: Default::default(),
             package_huds: Default::default(),
             fly_speed: crate::camera::DEFAULT_SPEED,
             camera_fov: crate::camera::DEFAULT_FOV,
@@ -1637,6 +1645,7 @@ impl App {
             cinematic_drafts: cinematic_drafts::Drafts::default(),
             font_edit: font_edit::FontEdit::default(),
             films: films::Films::default(),
+            changes_page: changes_view::ChangesPage::default(),
             map_text: map_text::MapText::default(),
             string_drafts: string_drafts::StringDrafts::default(),
             tag_run: None,

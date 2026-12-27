@@ -222,9 +222,12 @@ pub mod method {
     pub const PACKAGE_IMPORT: &str = "package.import";
     pub const PACKAGE_PLAY: &str = "package.play";
     pub const PACKAGE_DIFF: &str = "package.diff";
-    // The Changes page (docs/apps/studio/changes-page.md; api/change_rows.rs).
+    // The Changes page (docs/apps/studio/design/changes.md; api/change_rows.rs,
+    // api/change_page.rs).
     pub const CHANGE_ROWS: &str = "change.rows";
     pub const CHANGE_MOVE: &str = "change.move";
+    pub const CHANGE_PAGE: &str = "change.page";
+    pub const CHANGE_DISC: &str = "change.disc";
     // A package's journal: its changes, named, renamed and reverted
     // (api/changes.rs; docs/tools/workspace/package-journal.md).
     pub const CHANGE_LIST: &str = "change.list";
@@ -1373,7 +1376,10 @@ pub mod method {
     pub const FILMS_CLIPS_OPEN: &str = "films.clips.open";
     pub const FILMS_CLIPS_ADD: &str = "films.clips.add";
     pub const FILMS_CLIPS_RENAME: &str = "films.clips.rename";
+    pub const FILMS_CLIPS_TRIM: &str = "films.clips.trim";
     pub const FILMS_CLIPS_DELETE: &str = "films.clips.delete";
+    // The Captures page (docs/apps/studio/design/captures.md).
+    pub const FILMS_PAGE: &str = "films.page";
     // The Font editor (docs/apps/studio/fonts.md).
     pub const FONT_LIST: &str = "font.list";
     pub const FONT_READ: &str = "font.read";
@@ -1533,6 +1539,9 @@ pub mod method {
     pub const HUD_KIT_SET: &str = "hud.kit.set";
     pub const HUD_KIT_REVERT: &str = "hud.kit.revert";
     pub const HUD_KIT_NEW: &str = "hud.kit.new";
+    pub const HUD_KIT_COPY: &str = "hud.kit.copy";
+    pub const HUD_KIT_DELETE: &str = "hud.kit.delete";
+    pub const HUD_KIT_MOVE: &str = "hud.kit.move";
     pub const HUD_KIT_RENDER: &str = "hud.kit.render";
     pub const MODEL_LIST: &str = "model.list";
     pub const MODEL_READ: &str = "model.read";

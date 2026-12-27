@@ -332,15 +332,5 @@ impl App {
     }
 }
 
-/// Which maps each package of the stack reaches is `App::patch_receipt`'s;
-/// this keeps the summary line of a row.
-pub fn row_line(r: &StackRow) -> String {
-    let mut s = r.name.clone();
-    if r.patches_total > 0 {
-        s.push_str(&format!("  {} of {} patches", r.patches_on, r.patches_total));
-    }
-    s
-}
-
 #[cfg(test)]
 mod tests;

@@ -60,6 +60,9 @@ pub enum EditOwner {
     Model,
     /// The file of the package's HUD in front (`app::package_hud`).
     PackageHud,
+    /// The saved clips, while the Captures page is in front
+    /// (`app::films::gallery`).
+    Captures,
     /// A tool's stack: for the scenario, the plan draft, block-out
     /// document, edit-mode target or the map's timeline in that order (the
     /// one `App::undo_redo` runs). The timeline is the placements' and the
@@ -87,6 +90,9 @@ impl App {
                 // What is picked for a bone is kept, no step.
                 RigBench::Match => Vec::new(),
             };
+        }
+        if self.front_page() == super::shell::Page::Link(super::shell::LinkPage::Films) {
+            return vec![EditOwner::Captures];
         }
         // Home and a link page (Strings, Session, Devices, ...) show no
         // editor's stack: the tool behind them is not in front, so a step
@@ -170,6 +176,7 @@ impl App {
             EditOwner::Cinematic => self.cinematic_can(),
             EditOwner::Model => self.model_can(),
             EditOwner::PackageHud => self.package_hud_front().map_or((false, false), |name| self.package_huds.can(&name)),
+            EditOwner::Captures => self.films.can_step(),
             EditOwner::Tool(tool) => match tool {
                 ToolKind::Scenario => {
                     if self.plan_takes_undo() {
@@ -299,6 +306,7 @@ impl App {
             EditOwner::Model => self.front_tag_doc().map_or_else(|| "Model".to_owned(), |id| self.doc_title(Doc::Tag(id))),
             EditOwner::Cinematic => self.cinematics.selected.clone().unwrap_or_else(|| "Cinematics".to_owned()),
             EditOwner::PackageHud => self.package_hud_front().unwrap_or_else(|| "HUD".to_owned()),
+            EditOwner::Captures => "Captures".into(),
             EditOwner::Tool(ToolKind::Scenario) => self.loaded_map().unwrap_or("Scenario").to_owned(),
             // The Tags tool's own edits are the browsed maps'.
             EditOwner::Tool(ToolKind::Tags) if self.tool_dirty(ToolKind::Tags) => {
@@ -347,6 +355,10 @@ impl App {
                     self.error(why);
                 }
             }
+            Some(EditOwner::Captures) => match self.films.step(undo) {
+                Ok(name) => self.info(format!("{} {name}", if undo { "Undid" } else { "Redid" })),
+                Err(why) => self.error(why),
+            },
             Some(EditOwner::Tool(tool)) => self.undo_redo(tool, undo),
             None => self.edit_nothing(undo),
         }
@@ -373,7 +385,7 @@ impl App {
             // The page in front, or nothing.
             EditOwner::Model => {}
             // It owns a step only while it is in front.
-            EditOwner::PackageHud => {}
+            EditOwner::PackageHud | EditOwner::Captures => {}
             EditOwner::Tool(tool) => self.bring_tool_forward(tool),
         }
         // A link page or Home in front still hides it: the one resolver
@@ -432,6 +444,7 @@ impl App {
             {
                 self.pose_step_title(undo)
             }
+            EditOwner::Captures => self.films.step_name(undo).map(str::to_owned),
             _ => None,
         }
     }

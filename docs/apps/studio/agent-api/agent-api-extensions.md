@@ -198,11 +198,12 @@ the window and the API stay one path.
   and `scrub` are the editor's list, side view and World handles: one
   selection, one undo, one pitch. `preview` writes through `tune.plan` and
   `tune.apply` and is `REFUSED` without a paired game that takes edits.
-- **Films & Screenshots.** `api/films.rs` registers `Films` for
-  `films.list`, `screenshots.list`, `film.open` and `film.control`, over
+- **Captures.** `api/films.rs` registers `Films` for
+  `films.page`, `films.list`, `screenshots.list`, `film.open` and `film.control`, over
   `app/films.rs` ([films.md](../films.md), "Interfaces"). The lists read
   every data root that exists (or the one `root` names) and take `search`
-  and `sort`. `film.open {path, replace?}` starts the theater player as
+  and `sort`; `films.page` reads and sets what the Captures page shows and
+  has picked. `film.open {path, replace?}` starts the theater player as
   Studio's game session (`pair::Request::Film`) and requires the window or
   `--serve`. It refuses to stop a running Studio game unless `replace` is
   true. An external game must be disconnected first.
@@ -212,7 +213,7 @@ the window and the API stay one path.
   player?, look?, movement?}`, `screenshot`, `state` and `close`, and
   answers with the player: phase, tick, length, speed, camera and, while a
   jump back restarts the film's game, `seeking {target, progress, line}`.
-  `films.clips.list`, `.open`, `.add`, `.rename` and `.delete` read and
+  `films.clips.list`, `.open`, `.add`, `.rename`, `.trim` and `.delete` read and
   edit Theater's saved clips (`<root>/films/theater-clips.json`), each
   found by its film and tick range. `.open` plays the film from the
   clip's in and pauses it at the out ([films.md](../films.md), "Clips").
@@ -360,7 +361,8 @@ the window and the API stay one path.
   [HUD and menu screen](../design/hud-ui.md); `hud.render` and `hud.check` draw at a `state`
   (mode, shield, body, grenade, frags, plasmas, rounds, heat, battery,
   zoomed, gate, words, inputs; `Action::HudState`) and give the PNG and
-  the checks' findings, `hud.render` with `before` without the edits.
+  the checks' findings, `hud.render` with `before` without the edits, and with `shapes` in every shape of
+  the window and of the split screen at once, as `hud.kit.render` does for a package's and `ui.render` for a menu.
   While that screen shows a HUD of the open document, an edit is the
   document's, with its undo and its patches. Any other HUD's is a patch
   of the write target: after
@@ -382,12 +384,17 @@ the window and the API stay one path.
   registration, read from the kit's synthetic map), `hud.kit.set {hud,
   element, field, value}` (a dotted path as `at.full` or `why`; the file is
   read as a kit HUD before it is written, so a value the kit refuses is
-  `REFUSED` and the file stays; the comment lines at the top of the file are
-  kept, comments between elements are not), `hud.kit.revert {hud, element}` (the
-  element as it was when Studio opened its HUD), `hud.kit.new {hud, id, template,
-  kind?, package?}` (an element made from the template `<hud>:<widget>`,
-  copying its anchor, offsets and registration; no blank element; a new HUD
-  needs `package` and is listed as a `hud` item of its manifest) and
+  `REFUSED` and the file stays; every other line and
+  every comment stays), `hud.kit.revert {hud, element}` (the
+  element as it was when Studio opened its HUD), `hud.kit.new {hud, id, template?,
+  kind?, at?, package?}` (an `icon` or a `meter` made from the template
+  `<hud>:<widget>`, copying its anchor, offsets and registration, so no picture
+  is blank; or a `text`, `message`, `prompt`, `banner`, `training`, `navpoint` or
+  `bar`, which take no template; a new HUD needs `package` and is listed as a
+  `hud` item of its manifest), `hud.kit.copy {hud, elements, to?, at?}` (with
+  their lines and comments, into the same HUD or another; a taken id is
+  numbered), `hud.kit.delete {hud, elements}`, `hud.kit.move {hud, elements, at}`
+  (the order they are drawn in) and
   `hud.kit.render {hud, state?, mode?, layout?, out?}` (the Draft PNG
   outside Git). `layout` accepts `halo1`, `halo2` (default) or `halo3`.
   Each element reports the translated offset for the selected mode,
@@ -395,7 +402,7 @@ the window and the API stay one path.
   (`firefight`) is drawn with a stand-in of the plate under it, its second
   score row and time left faint (`hud_kit_core::plate`). The HUD and menu screen
   ([hud-ui.md](../design/hud-ui.md), "A package's HUD") shows the same named states,
-  and a `set` or a `revert` is a step of its Undo: `doc.undo` takes it back while
+  and every one of these writes is a step of its Undo: `doc.undo` takes it back while
   the HUD is in front. Use `base` with
   `superbounce` for records or `superbounce-all` with `3-primed-targets`
   for the combined fullscreen guide. The synthetic preview translates

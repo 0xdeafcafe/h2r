@@ -41,6 +41,12 @@ pub enum Context {
     Sound,
     /// The Package screen: what is in a package, and its words.
     Package,
+    /// The Changes screen: what a package changes, and its history.
+    Changes,
+    /// The Captures screen: its library, and a screenshot of it.
+    Captures,
+    /// A film of the Captures screen: its picture and its timeline.
+    Film,
     /// The Playlists screen: what Xbox Live's playlists play.
     Playlists,
     /// The Voice screen: its lines and its steps.
@@ -65,7 +71,7 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 20] = [
+    pub const ALL: [Context; 23] = [
         Context::Global,
         Context::Scene,
         Context::Viewport,
@@ -77,6 +83,9 @@ impl Context {
         Context::Cinematic,
         Context::Sound,
         Context::Package,
+        Context::Changes,
+        Context::Captures,
+        Context::Film,
         Context::Playlists,
         Context::Voice,
         Context::Clip,
@@ -99,6 +108,9 @@ impl Context {
             | Context::Cinematic
             | Context::Sound
             | Context::Package
+            | Context::Changes
+            | Context::Captures
+            | Context::Film
             | Context::Playlists
             | Context::Voice
             | Context::Clip
@@ -145,6 +157,9 @@ impl Context {
             Context::Cinematic => "cinematic",
             Context::Sound => "sound",
             Context::Package => "package",
+            Context::Changes => "changes",
+            Context::Captures => "captures",
+            Context::Film => "film",
             Context::Playlists => "playlists",
             Context::Voice => "voice",
             Context::Clip => "clip",
@@ -171,6 +186,9 @@ impl Context {
             Context::Cinematic => "Cinematic",
             Context::Sound => "Sound",
             Context::Package => "Package",
+            Context::Changes => "Changes",
+            Context::Captures => "Captures",
+            Context::Film => "Film",
             Context::Playlists => "Playlists",
             Context::Voice => "Voice",
             Context::Clip => "Clip",
@@ -625,6 +643,56 @@ pub const TABLE: &[Shortcut] = &[
     // The Package screen (`ui::screens::package`).
     over(panel(cmd("Enter"), X::Package, "Send the package to a game")),
     panel(key("Delete"), X::Package, "Take the item out"),
+    // The Changes screen (`ui::screens::changes`).
+    panel(key("Up"), X::Changes, "The change above"),
+    panel(key("Down"), X::Changes, "The change below"),
+    panel(shift("Up"), X::Changes, "Pick up to the change above"),
+    panel(shift("Down"), X::Changes, "Pick down to the change below"),
+    panel(cmd("A"), X::Changes, "Pick every change shown"),
+    panel(key("Enter"), X::Changes, "Open the change where it is edited"),
+    panel(key("M"), X::Changes, "Move the changes picked to another package"),
+    panel(key("O"), X::Changes, "Turn the changes picked on or off"),
+    panel(key("Delete"), X::Changes, "Take the changes picked out"),
+    panel(key("Escape"), X::Changes, "Pick no change"),
+    panel(key("1"), X::Changes, "What the package changes"),
+    panel(key("2"), X::Changes, "The package's history"),
+    panel(key("3"), X::Changes, "The levels the package reaches"),
+    panel(alt("Up"), X::Changes, "Load the package earlier"),
+    panel(alt("Down"), X::Changes, "Load the package later"),
+    // The Captures screen (`ui::screens::captures`): the library, and a
+    // screenshot that is open.
+    panel(key("Left"), X::Captures, "The capture before"),
+    panel(key("Right"), X::Captures, "The capture after"),
+    panel(key("Up"), X::Captures, "The row of captures above"),
+    panel(key("Down"), X::Captures, "The row of captures below"),
+    panel(key("Enter"), X::Captures, "Open the capture picked"),
+    panel(cmd("A"), X::Captures, "Pick every capture shown"),
+    panel(key("Delete"), X::Captures, "Delete the captures picked"),
+    panel(key("Escape"), X::Captures, "Pick nothing"),
+    panel(key("F"), X::Captures, "The whole picture in sight"),
+    panel(key("0"), X::Captures, "The picture at its own size"),
+    panel(key("="), X::Captures, "Nearer the picture"),
+    panel(key("-"), X::Captures, "Farther from the picture"),
+    // A film that is open. The kit's timeline answers some of them itself
+    // while it has the focus.
+    over(panel(key("Space"), X::Film, "Play the film, or pause it")),
+    panel(key("Left"), X::Film, "Back 10 seconds"),
+    panel(key("Right"), X::Film, "On 10 seconds"),
+    panel(key(","), X::Film, "A tick back"),
+    panel(key("."), X::Film, "A tick on"),
+    panel(key("Home"), X::Film, "To the start of the film"),
+    panel(key("End"), X::Film, "To the end of the film"),
+    panel(key("-"), X::Film, "Play it slower"),
+    panel(key("="), X::Film, "Play it faster"),
+    panel(key("I"), X::Film, "A clip starts here"),
+    panel(key("O"), X::Film, "The clip ends here"),
+    panel(key("C"), X::Film, "Save the clip that is marked"),
+    panel(key("P"), X::Film, "Take a picture of the film"),
+    panel(key("1"), X::Film, "Go where you like in the film"),
+    panel(key("2"), X::Film, "Follow a player"),
+    panel(key("3"), X::Film, "See what a player sees"),
+    panel(key("F"), X::Film, "Show the clip picked, or the whole film"),
+    panel(key("Delete"), X::Film, "Delete the clip picked"),
     // The Playlists screen (`ui::screens::playlists`).
     panel(key("N"), X::Playlists, "Add a map"),
     panel(key("L"), X::Playlists, "Another level for the map picked"),

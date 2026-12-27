@@ -52,7 +52,6 @@ pub mod file_dialog;
 mod dialog_sync;
 mod text;
 mod font_edit;
-mod films;
 pub(crate) mod reference;
 mod toolbar;
 mod viewport_menus;
@@ -72,7 +71,6 @@ mod palette;
 mod menu_commands;
 pub(crate) mod native_menu;
 mod history;
-pub(crate) mod changes_page;
 mod package_bar;
 mod bring;
 mod pending_edits;
@@ -248,8 +246,6 @@ pub struct Studio {
     text: text::TextUi,
     reference: reference::CardUi,
     article: reference::ArticleUi,
-    /// Films & Screenshots' pictures and the viewer's drag (`ui::films`).
-    films: films::FilmsUi,
     pub hud: hud::HudUi,
     modeling: modeling::ModelingPanel,
     /// Play and pair (the Game panel; `crate::play`).
@@ -438,7 +434,6 @@ impl Studio {
             text: text::TextUi::default(),
             reference: reference::CardUi::default(),
             article: reference::ArticleUi::default(),
-            films: films::FilmsUi::default(),
             hud: hud::HudUi::default(),
             modeling: modeling::ModelingPanel::default(),
             play: play::PlayUi::default(),
@@ -852,6 +847,12 @@ impl Studio {
         }
         if screens::package::has_keys(app) {
             return Context::Package;
+        }
+        if let Some(context) = screens::captures::context(app) {
+            return context;
+        }
+        if let Some(context) = screens::changes::context(app) {
+            return context;
         }
         if screens::playlists::has_keys(app) {
             return Context::Playlists;

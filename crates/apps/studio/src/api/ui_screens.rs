@@ -211,7 +211,23 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
             if app.ui_screens.shot().is_none() {
                 return Err(err(code::FAILED, app_last(app)));
             }
-            let shot = app.ui_screens.shot().expect("drawn");
+            if p.bool("shapes")? {
+                if p.bool("before")? {
+                    return Err(err(code::INVALID_PARAMS, "shapes: it is drawn with the edits, so not with `before`"));
+                }
+                let findings = app.ui_screens.shot().map_or(0, |s| s.findings.len());
+                let sheet = app.menu_sheet().ok_or_else(|| err(code::FAILED, app_last(app)))?;
+                sheet.canvas.write_png(&out).map_err(|e| err(code::FAILED, format!("{e:#}")))?;
+                return Ok(json!({
+                    "path": out.display().to_string(),
+                    "width": sheet.canvas.width,
+                    "height": sheet.canvas.height,
+                    "findings": findings,
+                    "cells": super::hud::cells(&sheet, Some(app.menu_safe())),
+                }));
+            }
+            let shot = if p.bool("before")? { app.ui_screens.before() } else { app.ui_screens.shot() };
+            let shot = shot.ok_or_else(|| err(code::FAILED, "it could not be drawn without the edits"))?;
             shot.canvas
                 .write_png(&out)
                 .map_err(|e| err(code::FAILED, format!("{e:#}")))?;

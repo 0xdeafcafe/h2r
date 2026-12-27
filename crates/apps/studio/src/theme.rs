@@ -388,13 +388,8 @@ pub const fn white(alpha: f32) -> [f32; 4] {
 pub const fn black(alpha: f32) -> [f32; 4] {
     [0.0, 0.0, 0.0, alpha]
 }
-/// The Films page's bars drawn over a picture: the player's bar, a card's
-/// footer and a tooltip, each a near-black wash.
-pub const PICTURE_BAR: [f32; 4] = [0.08, 0.08, 0.09, 0.88];
-pub const PICTURE_CARD: [f32; 4] = [0.07, 0.07, 0.08, 0.86];
+/// A few words over a picture, on a near-black wash.
 pub const PICTURE_TIP: [f32; 4] = [0.05, 0.05, 0.06, 0.92];
-/// A picture drawn dimmed (a poster's still behind its play mark).
-pub const PICTURE_DIM: [f32; 4] = [0.35, 0.35, 0.35, 1.0];
 /// Wells: text inputs, number fields, search, a checkbox's box, a
 /// waveform, the hex dump, the terminal, the code editor, a picture stage.
 pub const INPUT: [f32; 4] = rgb(51, 51, 55);

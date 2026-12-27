@@ -83,6 +83,12 @@ fn is(kind: &str) -> Is {
     Is { group: GROUPS[group], words, icon }
 }
 
+/// What an item of `kind` is, in words, and its icon.
+pub(in crate::ui::screens) fn words_of(kind: &str) -> (&'static str, Icon) {
+    let is = is(kind);
+    (is.words, is.icon)
+}
+
 /// `edits/kit.weap.yaml` as `kit`.
 fn stem(path: &str) -> &str {
     let file = path.rsplit(['/', '\\']).next().unwrap_or(path);

@@ -113,6 +113,7 @@ the machine that made it.
 | `change.rename {id, name, package?}` | a new name |
 | `change.revert {id, package?}` | the revert, answered as the new change |
 | `change.rows`, `change.move` | a package's rows, and moving some to another package |
+| `change.page` | the Changes page: its history (`entries`) and the save that is open (`entry`) |
 | `tag.save` | gains `change: {package, id, name}` |
 
 `package` defaults to the package new changes join (the edit target, else

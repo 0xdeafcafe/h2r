@@ -378,15 +378,14 @@ fn the_frame_screens_render_with_one_shape() {
     );
     app.frame.chain.restore(kept);
 
-    // The Changes page: the [K] bench.
+    // The Changes screen.
     app.frame.drawer = Some(Drawer::Patches);
     app.frame.chain.restore(None);
     hop(&mut app, Address::Other { kind: "pkg".into(), rest: "kit-test".into() }, "primary", Scope::Everywhere);
     shot(&mut h, &mut app, &dir, "7-packages");
-    assert!(rect(&h, "bench-packages").is_some());
-    // Its header is the page's one title, with its commands.
-    assert!(h.scene.find("Import\u{2026}###changes-import").is_ok());
-    assert!(h.scene.find("New package\u{2026}###changes-new").is_ok());
+    assert!(rect(&h, "screen-changes").is_some());
+    assert!(h.scene.find("pane-changes-packages>##changes-import").is_ok());
+    assert!(h.scene.find("pane-changes-packages>##changes-new").is_ok());
 
     // Game types are global: the Game menu opens their workspace
     // over whatever level is open (the menu also shows the floating
@@ -1033,7 +1032,7 @@ fn scene_rgba(w: u32, h: u32, seed: f32) -> Vec<u8> {
     out
 }
 
-/// Films & Screenshots (docs/apps/studio/films.md): the browser, the film
+/// Captures (docs/apps/studio/design/captures.md): the library, the film
 /// player on an injected picture and state, and the screenshot viewer, at
 /// 1600x1000, each one large picture or grid with the inspector at the right.
 #[test]
@@ -1103,9 +1102,11 @@ fn films_and_screenshots_render_the_browser_player_and_viewer() {
 
     // 1. The browser, a film selected.
     app.dispatch(Action::OpenFilms);
-    app.films.selected = Some(film.clone());
+    app.films.pick(Some(film.clone().into()));
     shot(&mut h, &mut app, &dir, "films-1-browser");
-    assert!(rect(&h, "bench-films").is_some(), "the browser is the bench");
+    for part in ["screen-captures", "pane-captures-show", "pane-captures-properties"] {
+        assert!(rect(&h, part).is_some(), "{part}");
+    }
 
     // 2. The player: its session's picture and state injected, as the
     // theater player would publish them.

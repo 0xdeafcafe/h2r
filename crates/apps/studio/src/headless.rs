@@ -702,10 +702,10 @@ mod cine_shots;
 mod glyph_shots;
 
 #[cfg(all(test, unix))]
-mod package_shots;
+pub(crate) mod package_shots;
 
 #[cfg(all(test, unix))]
-mod changes_disc_shots;
+mod changes_shots;
 
 #[cfg(all(test, unix))]
 mod launch_shots;

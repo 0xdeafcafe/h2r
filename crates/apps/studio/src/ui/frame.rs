@@ -543,19 +543,6 @@ impl Studio {
             self.tool_bench(ui, app, gpu, r, actions);
             return;
         }
-        // Films & Screenshots draws its own head: the browser's search, the
-        // player's and the viewer's way back (`ui::films`).
-        if let Bench::Link(link) = &bench
-            && let Address::Other { kind, rest } = &link.address
-            && crate::app::films::is_kind(kind)
-        {
-            let (kind, rest) = (kind.clone(), rest.clone());
-            let window = pinned(ui.window("Films###bench-films"), r, WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE);
-            window.build(|| {
-                super::films::draw(ui, app, gpu, &mut self.films, &mut self.map_list, &mut self.play.game_view, &self.fonts, &kind, &rest);
-            });
-            return;
-        }
         let head_lines = match &bench {
             // The level's own column has no head: the Map home's tool row
             // names it (`level_panel`).
@@ -563,8 +550,6 @@ impl Studio {
             // The VR workspace has its own scene and test toolbar.
             Bench::Link(l) if l.lens == "primary"
                 && matches!(&l.address, Address::Other { kind, rest } if kind == "game" && rest == "vr") => 0.0,
-            // The Changes page owns its one title (`changes_page::screen`).
-            Bench::Link(l) if matches!(&l.address, Address::Other { kind, .. } if kind == "pkg") => 0.0,
             // Strings and Fonts own their one title (`controls::page_header`).
             Bench::Link(l) if matches!(&l.address, Address::Other { kind, .. } if kind == "text" || kind == "font") => 0.0,
             // A tag's head measures itself (`tag_header::height`).
@@ -959,12 +944,6 @@ impl Studio {
                         }
                     });
                 });
-            }
-            (Address::Other { kind, rest }, _) if kind == "pkg" || kind == "patch" => {
-                let named = (kind == "pkg").then(|| rest.clone());
-                let dialogs = self.dialogs;
-                let window = pinned(ui.window("Changes###bench-packages"), r, WindowFlags::empty());
-                window.build(|| super::changes_page::screen(ui, app, named.as_deref(), lens, dialogs, actions));
             }
             _ => {
                 let window = pinned(ui.window("##bench-other"), r, WindowFlags::empty());
