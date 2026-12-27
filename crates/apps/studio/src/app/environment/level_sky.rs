@@ -304,6 +304,26 @@ fn edit_all(app: &mut App, ops: &[Op]) -> Result<Option<Sent>, String> {
     Ok(put(app, Some(next)))
 }
 
+/// Does all of `ops` or none, and answers the sky before: the caller has it
+/// in a step of its own. `None` when nothing changed.
+pub(in crate::app) fn unlisted(app: &mut App, ops: &[Op]) -> Result<Option<Before>, String> {
+    if ops.is_empty() {
+        return Ok(None);
+    }
+    level_docs::follow(app)?;
+    let sky = app.pairing.environment.own.sky.open()?.ok_or(NONE)?;
+    let mut next = sky.clone();
+    for op in ops {
+        next.apply(op).map_err(|e| e.to_string())?;
+    }
+    if next == *sky {
+        return Ok(None);
+    }
+    let was = Before::now(app, None);
+    put(app, Some(next));
+    Ok(Some(was))
+}
+
 fn day(app: &App) -> Result<Day, String> {
     app.pairing.environment.own.sky.doc.as_ref().map(|sky| sky.day).ok_or_else(|| NONE.to_owned())
 }

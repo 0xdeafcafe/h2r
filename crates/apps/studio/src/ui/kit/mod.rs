@@ -10,6 +10,7 @@ pub(crate) mod card;
 pub(crate) mod chart;
 #[cfg(feature = "native")]
 pub(crate) mod code;
+pub(crate) mod colour;
 pub(crate) mod curve;
 pub(crate) mod day;
 pub(crate) mod drag;
@@ -38,6 +39,7 @@ pub(crate) mod plot;
 mod raw;
 pub(crate) mod row;
 pub(crate) mod splash;
+pub(crate) mod split;
 pub(crate) mod stage;
 pub(crate) mod start;
 pub(crate) mod steer;
@@ -57,10 +59,12 @@ use dear_imgui_rs::Ui;
 /// Before the window's first part draws.
 pub(crate) fn begin_frame(ui: &Ui) {
     keys::begin(ui);
+    colour::begin(ui);
 }
 
 /// After its last: what floats over every window.
 pub(crate) fn end_frame(ui: &Ui) {
+    colour::end(ui);
     drag::draw(ui);
     tips::draw(ui);
     keys::draw(ui);

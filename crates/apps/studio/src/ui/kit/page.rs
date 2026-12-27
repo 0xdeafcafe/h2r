@@ -36,13 +36,14 @@ mod boards;
 mod bytes;
 pub(super) mod cells;
 mod choices;
+mod colours;
 mod start;
 mod steer;
 
 /// The page's parts, in the order of its tabs.
-pub(crate) const PARTS: [&str; 11] = [
+pub(crate) const PARTS: [&str; 12] = [
     "Look", "Buttons", "Fields", "Tag form", "Rows and tabs", "Panes and bars", "Menus and messages", "Graph and timeline", "Command pane",
-    "Start and splash", "Steer in 3D",
+    "Start and splash", "Colour", "Steer in 3D",
 ];
 
 /// A state a specimen is held in.
@@ -111,6 +112,7 @@ struct Sample {
     angle: f32,
     vector: [f32; 3],
     colour: [f32; 3],
+    colours: colours::Colours,
     slider: f32,
     flags: u32,
     string: String,
@@ -147,6 +149,7 @@ impl Default for Sample {
             angle: 90.0,
             vector: [0.0, -1.8, 0.9],
             colour: [0.0, 0.48, 0.8],
+            colours: colours::Colours::default(),
             slider: 0.6,
             flags: 0b10_0101,
             string: "driver".into(),
@@ -213,6 +216,7 @@ pub(crate) fn draw(ui: &Ui, fonts: &Fonts) {
             7 => boards::draw(ui, &mut s.boards),
             8 => command(ui, &mut s),
             9 => start::draw(ui, fonts, &mut s.head),
+            10 => colours::draw(ui, &mut s.colours),
             _ => steer::draw(ui, &mut s.steer),
         }
     });

@@ -4,6 +4,7 @@
 
 use sky_edit::{Dial, Kind, Op, Sky, Worth};
 
+use crate::fields::colour::STRONGEST;
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::field::Number;
 use crate::ui::kit::icon::Icon;
@@ -153,7 +154,7 @@ impl<'a> Dials<'a> {
                     let ends = [*lo, said.most.max(*value).min(*hi)];
                     Number::new(&id, tip, w).ends(ends).step(step, decimals).unit(of).off(off).show(ui, value)
                 }
-                Worth::Colour(value) => swatch::colour_in(ui, &id, tip, value, w, off),
+                Worth::Colour(value) => swatch::colour_in(ui, &id, tip, value, w, STRONGEST, off),
             };
             ui.same_line_with_spacing(0.0, space::ICON);
             let (name, does) = match (here, keyed) {

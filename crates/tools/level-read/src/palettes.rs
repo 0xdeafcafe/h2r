@@ -191,6 +191,13 @@ fn level(source: &MapSource, row: &LevelRow) -> Result<(Vec<Loose>, usize)> {
     Ok((out, read.failed))
 }
 
+/// The shaders the decorator set `id` draws with.
+pub fn decorator_shaders(ctx: &Context, id: TagId) -> Result<Vec<TagId>> {
+    let (address, _) = ctx.catalog.root_tag(id)?.location.context("no data")?;
+    let shaders = block(&ctx.meta, address, DECORATOR_SHADER)?;
+    Ok(shaders.chunks_exact(8).map(|r| TagId(u32_at(r, 4))).collect())
+}
+
 fn one<R: Read + Seek>(
     map: &mut Map<R>,
     ctx: &Context,
@@ -205,9 +212,7 @@ fn one<R: Read + Seek>(
     let mut needs = BTreeSet::new();
 
     if kind == Kind::Decorator {
-        let shaders = block(&ctx.meta, address, DECORATOR_SHADER)?;
-        let ids = shaders.chunks_exact(8).map(|r| TagId(u32_at(r, 4)));
-        let ids: Vec<TagId> = ids.collect();
+        let ids = decorator_shaders(ctx, id)?;
         e.materials = names(ctx, &ids);
         needs.extend(ids.iter().filter_map(|id| need(ctx, *id)));
         e.needs = needs.into_iter().collect();

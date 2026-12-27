@@ -57,6 +57,7 @@ mod stage;
 mod stage_act;
 pub(crate) mod stage_checks;
 mod collision;
+mod colour_sets;
 mod colours;
 pub(crate) mod command;
 mod campaign_evolved_scan;

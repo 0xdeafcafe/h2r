@@ -13302,6 +13302,7 @@ dependencies = [
  "input",
  "jma",
  "js-sys",
+ "key-curves",
  "level-frame",
  "level-light",
  "level-packs",

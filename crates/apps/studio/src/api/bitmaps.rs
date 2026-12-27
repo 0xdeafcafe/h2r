@@ -136,7 +136,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::BITMAP_RECOLOUR,
-        "The open level's own pictures in other colours. `set` keeps a recipe for each picture it names, all or none, in the level's package; one with no numbers takes the picture's out. Written at once, no undo step; the package build makes the pixels in the format, mips and alpha the picture has, for this level alone. A recipe: `hue` (degrees), `richness` and `light` (-1 to 1), `tint` ({colour: [r,g,b] 0 to 1, how_far, keep_brightness}), `gradient` ({how_far, stops: [[how bright, [r,g,b]], ...]} darkest first), done in that order. Answers every recipe kept. REFUSED with why for a normal, height, detail or mask picture, a light map, and one kept as greys",
+        "The open level's own pictures in other colours. `set` keeps a recipe for each picture it names, all or none, in the level's package, as one step of Undo; one with no numbers takes the picture's out. Written at once, and the World shows it; the package build makes the pixels in the format, mips and alpha the picture has, for this level alone. A recipe: `hue` (degrees), `richness` and `light` (-1 to 1), `tint` ({colour: [r,g,b] 0 to 1, how_far, keep_brightness}), `gradient` ({how_far, stops: [[how bright, [r,g,b]], ...]} darkest first), done in that order. Answers every recipe kept. REFUSED with why for a normal, height, detail or mask picture, a light map, and one kept as greys",
         r#"{"set?":"[{bitmap,hue?,richness?,light?,tint?,gradient?}]"}"#,
         r#"{"said":"[string]","pictures":"[{bitmap,name,recipe}]"}"#,
         r#"{}"#,
@@ -271,7 +271,7 @@ fn recolour(app: &mut App, set: &Value) -> Result<Vec<String>, RpcError> {
         let how: Recolour = serde_json::from_value(row).map_err(|e| bad(format!("{key}: {e}")))?;
         recipes.push((named(app, key)?, how));
     }
-    app.recolour_keep(&recipes)
+    app.pictures_change(&recipes)
         .map_err(|e| err(code::REFUSED, e))
 }
 

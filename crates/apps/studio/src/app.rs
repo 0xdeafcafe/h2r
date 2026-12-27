@@ -177,6 +177,7 @@ pub mod rules_view;
 pub mod camera_keys;
 pub mod cinematic_drafts;
 pub mod cinematics;
+pub(crate) mod colours;
 pub mod creatures;
 pub mod encounters;
 pub mod events;
@@ -462,6 +463,10 @@ pub enum Action {
     /// each BSP's lightmap among it
     /// (`App::show_lightmaps`, `lighting.view`).
     OpenLightmaps,
+    /// Level > Change colours together: the open level's sky, water, fog,
+    /// lights and pictures (docs/apps/studio/design/colour.md, "Change
+    /// many").
+    LevelColours,
     /// Content > Sky: the open level's Sky tool, where its 3D sky
     /// is chosen (`env.sky`; docs/apps/studio/light-lens.md, "Original sky
     /// or 3D sky").
@@ -1385,6 +1390,9 @@ pub struct App {
     /// How the field panel shows unnamed fields, saved with the layout
     /// (`fields::Settings`).
     pub tag_fields: crate::fields::Settings,
+    /// The sets of colours, and many colours changed together
+    /// (`app::colours`).
+    pub(crate) colours: colours::Colours,
     /// Each tag tab's view: the one in front and the parked ones
     /// (`app::tag_view`).
     pub tag_views: tag_view::TagViews,
@@ -1647,6 +1655,7 @@ impl App {
             maker: Default::default(),
             reference: Default::default(),
             tag_fields: Default::default(),
+            colours: Default::default(),
             tag_views: Default::default(),
             tag_homes: Default::default(),
             tag_browse: None,
@@ -2190,6 +2199,11 @@ impl App {
             Action::SetLighting(lighting) => self.lighting = lighting,
             Action::OpenLightmaps => {
                 if let Err(why) = self.show_lightmaps() {
+                    self.error(why);
+                }
+            }
+            Action::LevelColours => {
+                if let Err(why) = self.colours_many(crate::ui::kit::colour::swatches::Source::Level) {
                     self.error(why);
                 }
             }

@@ -113,6 +113,7 @@ mod path_tests;
 mod palettes_tests;
 mod place_bring_tests;
 mod place_tests;
+mod colour_tests;
 mod level_sky_tests;
 mod level_water_tests;
 mod terrain_tests;
@@ -360,7 +361,9 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         // Room for the pieces, and a path to change (api/tests/path_tests.rs).
         n if n.starts_with("path.") => path_tests::setup(api, app, n),
         // A folder with every map in it, as far as its names go.
-        m::PALETTES_READ => palettes_tests::disc(t),
+        m::PALETTES_READ | m::COLOUR_READ_GAME => palettes_tests::disc(t),
+        // A set to change (api/tests/colour_tests.rs).
+        m::COLOUR_CHANGE => colour_tests::setup(api, app),
         // A catalogue of a few invented things (api/tests/palettes_tests.rs).
         n if n.starts_with("palettes.") => palettes_tests::catalogue(t),
         // A level to nudge over and drop onto, a spawn point selected and
@@ -783,7 +786,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                 );
             }
         }
-        m::TAG_COLOURS => {
+        m::TAG_COLOURS | m::COLOUR_FOUND | m::COLOUR_SHIFT | m::COLOUR_PICTURES => {
             // A map whose weapon tag has an invented colour field of
             // every form.
             let map = t.path("colour.map");

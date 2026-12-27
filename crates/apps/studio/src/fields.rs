@@ -186,11 +186,8 @@ pub struct Settings {
     /// ([`rich::tab`]): `""` or `fields` for the field panel. Not saved
     /// with the layout.
     pub tab: String,
-    /// The colour picker's recent colours, newest first, as `#aarrggbb`
-    /// ([`colour::remember`]).
+    /// The colours picked last, newest first ([`colour::to_remember`]).
     pub recent_colours: Vec<String>,
-    /// The colour picker's saved palette, as `#aarrggbb`.
-    pub saved_colours: Vec<String>,
     /// The colour a swatch's **Copy** holds, as `#aarrggbb`, for any
     /// colour field's **Paste**. Not saved with the layout.
     pub colour_clip: String,
@@ -218,9 +215,6 @@ impl Settings {
         }
         for hex in &self.recent_colours {
             out.push_str(&format!("RecentColour={hex}\n"));
-        }
-        for hex in &self.saved_colours {
-            out.push_str(&format!("SavedColour={hex}\n"));
         }
         for key in &self.open_lists {
             out.push_str(&format!("OpenList={key}\n"));
@@ -254,15 +248,10 @@ impl Settings {
             {
                 out.view_as.insert(key.to_owned(), kind);
             } else if let Some(v) = line.strip_prefix("RecentColour=")
-                && colour::parse_hex(v).is_some()
+                && colour::remembered(v).is_some()
                 && out.recent_colours.len() < colour::RECENT
             {
                 out.recent_colours.push(v.to_owned());
-            } else if let Some(v) = line.strip_prefix("SavedColour=")
-                && colour::parse_hex(v).is_some()
-                && out.saved_colours.len() < colour::SAVED
-            {
-                out.saved_colours.push(v.to_owned());
             } else if let Some(v) = line.strip_prefix("OpenList=")
                 && !v.is_empty()
             {
@@ -457,8 +446,6 @@ pub struct PanelState {
     /// The page draws the curve editor in a panel of its own
     /// ([`curve::panel`]), not as a dialog over the form.
     pub curve_docked: bool,
-    /// The colour dialog, while open.
-    colour: Option<colour::Open>,
     /// The review of a paste of copied fields, while open.
     review: Option<paste::Review>,
     /// The labels the pick dialog lists this frame (every one, clipped or
@@ -860,7 +847,6 @@ pub(crate) fn panel_with_marks(
     drop(density);
     picker::draw(ui, doc, st, actions);
     curve::draw(ui, doc, st, actions);
-    colour::draw(ui, doc, st, actions);
     paste::draw(ui, doc, tag, st, actions);
 }
 

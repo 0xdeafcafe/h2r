@@ -81,6 +81,8 @@ dear-imguizmo = { version = "0.23", default-features = false }
 wgpu = "30"
 # The wgpu instance, with the backends per host (gfx::GpuHost).
 gfx = { path = "../../platform/gfx", default-features = false, features = ["gpu"] }
+# A gradient's stops (src/ui/kit/colour/gradient.rs).
+key-curves.workspace = true
 # The host clock: the viewport's and the documents'; the web build sets it
 # from the page's.
 timeline = { path = "../../runtime/timeline" }

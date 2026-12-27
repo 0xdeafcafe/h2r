@@ -13,6 +13,8 @@ mod blockout;
 #[cfg(feature = "native")]
 mod building;
 #[cfg(feature = "native")]
+mod colours;
+#[cfg(feature = "native")]
 mod creatures;
 #[cfg(feature = "native")]
 mod events;
@@ -129,6 +131,8 @@ pub(super) struct World {
     /// the pointer.
     carried: Option<String>,
     properties: Properties,
+    #[cfg(feature = "native")]
+    colours: colours::Together,
     /// What the browser's picture lacks of the level.
     #[cfg(not(feature = "native"))]
     gaps: usize,
@@ -152,6 +156,8 @@ impl Default for World {
             beside: Vec::new(),
             carried: None,
             properties: Properties::default(),
+            #[cfg(feature = "native")]
+            colours: Default::default(),
             #[cfg(not(feature = "native"))]
             gaps: 0,
             #[cfg(not(feature = "native"))]
@@ -378,6 +384,8 @@ impl Screen for World {
         let ui = cx.ui;
         let [x, y] = ui.cursor_screen_pos();
         let [w, h] = cx.room;
+        #[cfg(feature = "native")]
+        self.colours.follow(cx);
         if let Some(id) = self.bring.take() {
             cx.show_pane(id);
         }
@@ -431,13 +439,19 @@ impl Screen for World {
         if !self.picture(cx) {
             return;
         }
+        #[cfg(feature = "native")]
+        let foot = self.colours.over(cx, [x, y], [w, h]);
+        #[cfg(not(feature = "native"))]
+        let foot = false;
         self.landing(cx, [x, y], [x + w, y + h]);
-        if let Some((name, facts)) = self.hand(cx.app).facts(cx.app) {
+        if !foot && let Some((name, facts)) = self.hand(cx.app).facts(cx.app) {
             bar::facts(ui, [x + space::WORD, y + h - space::WORD], w - 2.0 * space::WORD, &name, &facts);
         }
         #[cfg(feature = "native")]
         {
-            let corner = [x + space::WORD, y + space::WORD];
+            // Under the word at the top of a level as it was.
+            let under = if cx.app.level_colours_open() { size::TOOL + space::WORD } else { 0.0 };
+            let corner = [x + space::WORD, y + space::WORD + under];
             if !structures::ask(cx, corner) {
                 self.bake_ask(cx, corner);
             }
@@ -451,6 +465,8 @@ impl Screen for World {
         panes.push(Pane::new(PROPERTIES, "Properties", Icon::Settings, Place::Right).size(size::RIGHT.0));
         #[cfg(feature = "native")]
         panes.extend(aside::here(app).into_iter().map(aside::Aside::pane));
+        #[cfg(feature = "native")]
+        panes.extend(colours::panes(app));
         panes
     }
 
@@ -467,7 +483,7 @@ impl Screen for World {
         match id {
             PROPERTIES => self.properties.draw(cx),
             #[cfg(feature = "native")]
-            _ if self.asides.draw(id, cx) => {}
+            _ if self.asides.draw(id, cx) || self.colours.draw(id, cx) => {}
             _ => {
                 let n = self.at(cx.app.world_tool());
                 self.hands[n].pane(id, cx);
@@ -483,13 +499,21 @@ impl Screen for World {
         let (ui, w) = (cx.ui, cx.room[0]);
         let n = self.at(cx.app.world_tool());
         let _rests = theme::off(ui, playing(cx.app));
-        bar::tools(ui, "world-more", w, view::WIDTH, |end, room| match end {
+        #[cfg(feature = "native")]
+        let right = view::WIDTH + colours::width(ui, cx.app);
+        #[cfg(not(feature = "native"))]
+        let right = view::WIDTH;
+        bar::tools(ui, "world-more", w, right, |end, room| match end {
             bar::End::Left => {
                 let whole = std::mem::replace(&mut cx.room[0], room);
                 self.hands[n].options(cx);
                 cx.room[0] = whole;
             }
-            bar::End::Right => view::draw(cx),
+            bar::End::Right => {
+                #[cfg(feature = "native")]
+                colours::tools(ui, cx.app);
+                view::draw(cx);
+            }
         });
         // The World's keys go on after a press here.
         interact::viewport(ui);
@@ -527,6 +551,11 @@ impl Screen for World {
         #[cfg(not(feature = "native"))]
         let hint = self.moving.clone().unwrap_or(hint);
         let mut cells = hand.cells;
+        #[cfg(feature = "native")]
+        let hint = colours::status(app).map_or(hint, |(says, cell)| {
+            cells.push(cell);
+            says
+        });
         if app.world.structure {
             let does = "A press on the ground or a wall picks that part of it. Press to stop";
             cells.push(Cell { id: "world-structure", words: "Working on the structure".to_owned(), does, acts: true });

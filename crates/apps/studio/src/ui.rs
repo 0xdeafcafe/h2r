@@ -569,6 +569,27 @@ impl Studio {
         }
     }
 
+    /// The frame just laid out is to be drawn into a picture that can be
+    /// read, and handed to [`Self::read_picture`]: the eyedropper reads the
+    /// window (`kit::colour::dropper`).
+    pub fn wants_picture(&self) -> bool {
+        kit::colour::dropper::wants()
+    }
+
+    /// The picture [`Self::wants_picture`] asked for, as red, green, blue
+    /// and alpha bytes, or why there is none.
+    pub fn read_picture(&self, read: Result<(Vec<u8>, [u32; 2]), String>) {
+        match read {
+            Ok((rgba, size)) => kit::colour::dropper::give(rgba, size),
+            Err(why) => kit::colour::dropper::give_up(&why),
+        }
+    }
+
+    /// The frame loop reads the window back when it is asked to.
+    pub fn can_read_picture(&self) {
+        kit::colour::dropper::can_read();
+    }
+
     /// Build one frame of UI and run the actions it produced.
     pub fn frame(&mut self, ui: &Ui, app: &mut App, api: &mut crate::api::Api, gpu: &mut Gpu<'_>) {
         use crate::perf::span;
@@ -651,6 +672,10 @@ impl Studio {
         if let Some(text) = app.take_clipboard_text() {
             interact::set_system_text(ui, &text);
         }
+        if let Some(words) = kit::colour::dropper::said() {
+            app.info(words);
+        }
+        crate::app::colours::serve(app);
         interact::begin_frame(
             ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP),
         );
@@ -925,6 +950,10 @@ impl Studio {
         // Escape) is Studio's (docs/apps/studio/game-view.md, "Input").
         if app.pairing.input.captured() || app.rules_view.focus_owner == "editor" {
             app.frame.placement_keys = false;
+            return;
+        }
+        if kit::colour::dropper::key(ui) {
+            kit::colour::dropper::start();
             return;
         }
         // A tool's key held for long only lent the tool.
