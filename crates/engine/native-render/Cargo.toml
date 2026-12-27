@@ -11,10 +11,13 @@ default = ["gpu"]
 # The map loader and the wgpu pass. Without it only the pure parts
 # (world, camera, cull, skip) build: what the feature crate's hooks need.
 gpu = ["dep:mem-watch", "dep:assets", "dep:map", "dep:tags", "dep:tags-material", "dep:wgpu", "dep:shaders", "dep:gfx", "dep:pollster", "dep:background", "dep:content-hash", "dep:level-packs", "dep:hot-render"]
+# Only the live game resolves textures, shaders and HUD inputs through
+# the simulation's tag and object stores. Studio can draw from owned data.
+simulation-readers = ["scene-extract/simulation-readers"]
 # Seeded differential tests of the object lighting and model-row ports
 # against the lifted original (tests/*_differential.rs; need the user's
 # XBE). The lifter they run is a dev-dependency.
-differential = ["scene-extract/frame-step"]
+differential = ["simulation-readers", "scene-extract/frame-step"]
 
 [dependencies]
 # The `vr-grip` item (`hand_pose::package`).
@@ -45,8 +48,8 @@ serde_json.workspace = true
 font = { path = "../../formats/font" }
 frame-scene = { path = "../../engine/frame-scene" }
 frame-types = { path = "../../platform/frame-types" }
-# The water waves the simulation shares (`water::sim`, `sim_core::water`).
-sim-core.workspace = true
+# The water waves the simulation shares (`water::sim`, `wave`).
+wave = { path = "../wave" }
 sky-clouds = { path = "../../platform/sky-clouds" }
 # The sun's one angles-to-direction conversion (sun_live.rs, day_cycle.rs).
 sky-light = { path = "../../platform/sky-light" }

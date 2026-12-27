@@ -17,7 +17,8 @@ In the `engine` domain. `frame-scene` owns the shared draw records and transpare
 ## Features
 
 - `gpu` (default): the map loader and the wgpu passes. Without it only the pure parts (world, camera, cull, skip) build.
-- `differential` enables `scene-extract/frame-step` for comparisons of object lighting, offscreen casters and model rows against the lifted original.
+- `simulation-readers` enables the live game's tag, lighting and HUD input readers through `scene-extract`. The bridge selects it. A renderer drawing from owned data can leave it off.
+- `differential` enables `simulation-readers` and `scene-extract/frame-step` for comparisons of object lighting, offscreen casters and model rows against the lifted original.
 
 ## Tests
 

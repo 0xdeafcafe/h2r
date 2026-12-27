@@ -1,0 +1,56 @@
+name: Engine isolation
+on:
+  workflow_dispatch:
+  push:
+    branches: [port/zero, master]
+    paths:
+      - 'crates/engine/**'
+      - 'crates/live/sim-bench/**'
+      - 'crates/**/Cargo.toml'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/engine-domain.yml'
+      - 'scripts/ci/engine-domain.sh'
+permissions:
+  contents: read
+env:
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+  RUSTC_WRAPPER: ''
+jobs:
+  isolated:
+    strategy:
+      fail-fast: false
+      matrix:
+        domain: [renderer, simulation, simulator]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/lfs
+      - run: scripts/ci/install-rust.sh
+      - run: bash scripts/ci/engine-domain.sh "${{ matrix.domain }}"
+  manifests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: scripts/ci/install-rust.sh
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
+        with:
+          go-version-file: scripts/buck/go.mod
+      - name: Check generated first-party rules, including new crates
+        run: |
+          go -C scripts/buck run . update --first-party
+          git add -N -- 'crates/**/BUCK'
+          git diff --exit-code -- 'crates/**/BUCK' > "$RUNNER_TEMP/rules.patch"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: failure()
+        with:
+          name: first-party-rules
+          path: ${{ runner.temp }}/rules.patch
+          if-no-files-found: ignore

@@ -28,6 +28,7 @@
 //! and both choosers, lifted, on the IR interpreter and compares memory and
 //! answers; `engine/tests/light_passes.rs` checks invented lights.
 
+pub use frame_scene::light_pass_selection;
 use crate::light_constants::{Error, LightGlobals, Sse};
 use guest_layout::memory::{GuestMemory, MemFault};
 
@@ -80,25 +81,25 @@ pub mod constant {
 /// Bits of `[0x004ba014]`.
 pub mod flag {
     /// The effective volume is spherical (shape code 0 at `0x0003121d`).
-    pub use sim_core::light_pass_selection::CONTEXT_ZERO;
+    pub use super::light_pass_selection::CONTEXT_ZERO;
     /// A colour B component above the threshold: layer 13 draws (with
     /// [`CONTEXT_ZERO`]).
-    pub use sim_core::light_pass_selection::SPECULAR;
+    pub use super::light_pass_selection::SPECULAR;
     /// The light casts its shadow: layer 10, and the shadow setup.
-    pub use sim_core::light_pass_selection::SHADOW;
+    pub use super::light_pass_selection::SHADOW;
     /// With [`SHADOW`]: falloff word 4 above zero and definition word
     /// `+0x14` not 2.
-    pub use sim_core::light_pass_selection::SHADOW_FALLOFF;
+    pub use super::light_pass_selection::SHADOW_FALLOFF;
     /// Always cleared here (layer 10 into target 10 when set).
-    pub use sim_core::light_pass_selection::TARGET_10;
+    pub use super::light_pass_selection::TARGET_10;
     /// Set with [`SHADOW`].
-    pub use sim_core::light_pass_selection::SHADOW_B;
+    pub use super::light_pass_selection::SHADOW_B;
 }
 
 /// The light definition's first byte, bit 5: layer 12 takes implementation
 /// 4 (and layer 11 draws). The same bit picks the special frame in
 /// `0x000497a0` (with `0x40000`).
-pub use sim_core::light_pass_selection::DEFINITION_BIT_5;
+pub use light_pass_selection::DEFINITION_BIT_5;
 
 /// The shadow word `0x00031170` hands `0x0004a1e0`: the caller's, with its
 /// low byte kept only while scene flag bit 10 is set (`mov [esp+1Ch], bl`
@@ -136,7 +137,7 @@ impl PassFlags {
 
     /// Layer 13 draws (`0x0003145b`..`0x00031468`).
     pub fn specular_layer(&self) -> bool {
-        sim_core::light_pass_selection::has_specular_layer(self.flags)
+        light_pass_selection::has_specular_layer(self.flags)
     }
 
     /// The shadow setup and layer 10 run.
@@ -231,7 +232,7 @@ pub fn flags_of(m: &dyn GuestMemory, i: &FlagInputs, shadow: u8, mxcsr: u32) -> 
 /// implementation, from the flags, the light definition's first byte and
 /// whether the shader's integer input 4 is non-zero.
 pub fn diffuse(flags: u32, definition_byte: u8, int_input: bool) -> u32 {
-    use sim_core::light_pass_selection::{self, DiffuseInput};
+    use light_pass_selection::DiffuseInput;
 
     light_pass_selection::diffuse(flags, |input| {
         Ok::<_, std::convert::Infallible>(match input {
@@ -246,7 +247,7 @@ pub fn diffuse(flags: u32, definition_byte: u8, int_input: bool) -> u32 {
 /// `0x00030e00`: layer 13's implementation, `None` for no entry (the
 /// original's -1).
 pub fn specular(flags: u32, int_input: bool) -> Option<u32> {
-    sim_core::light_pass_selection::specular(flags, || Ok::<_, std::convert::Infallible>(int_input))
+    light_pass_selection::specular(flags, || Ok::<_, std::convert::Infallible>(int_input))
         .unwrap()
 }
 

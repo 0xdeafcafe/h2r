@@ -1,0 +1,9 @@
+[package]
+name = "wave"
+description = "Tick clock and surface displacement for water queries and drawing"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true

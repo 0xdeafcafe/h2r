@@ -7087,7 +7087,6 @@ dependencies = [
  "serde_json",
  "serde_yaml_ng",
  "shaders",
- "sim-core",
  "sky-clouds",
  "sky-light",
  "tags",
@@ -7095,6 +7094,7 @@ dependencies = [
  "timeline",
  "vr-grip",
  "vr-tuning",
+ "wave",
  "wgpu",
  "xbe",
  "xiso",
@@ -10245,6 +10245,7 @@ name = "sim-core"
 version = "0.1.0"
 dependencies = [
  "simd",
+ "wave",
  "x87",
 ]
 
@@ -12623,6 +12624,10 @@ dependencies = [
  "hashbrown 0.17.1",
  "libm",
 ]
+
+[[package]]
+name = "wave"
+version = "0.1.0"
 
 [[package]]
 name = "wayland-backend"

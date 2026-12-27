@@ -11,7 +11,7 @@
 //! and stage states, and its combiner words with each draw's animated
 //! constants and frames ([`HudShader::sample`]). A shader whose engine
 //! inputs change per draw is resolved again with the draw's
-//! ([`HudShader::draw_inputs`], [`HudShader::resolve_with`]), as the layer
+//! (`HudShader::draw_inputs`, [`HudShader::resolve_with`]), as the layer
 //! planner resolves an item's. A shader whose setup reads anything else
 //! (a texture the engine supplies other than the widget's bitmap or the
 //! text stage, an animated render or stage state, an engine-driven state)
@@ -21,15 +21,15 @@ use frame_scene::{OverlayBlend, OverlayTexture, Sampler};
 use gfx::state::{RenderState, RenderStateType, TextureAddress, TextureFilter};
 use gfx::xdk::{HALO2_BUILD, RenderStateTable};
 use map::TagId;
-use scene_extract::GuestRead;
-use scene_extract::layout::layer_inputs;
+#[cfg(feature = "simulation-readers")]
+use scene_extract::{GuestRead, layout::layer_inputs};
 use tags_material::{AnimationKind, EngineInputs, ResolvedImplementation, ShaderLibrary, TextureSource};
 use tags::shader::AnimatedProperty;
 
 use crate::layer_pass::{
     FRAME_COMPONENT, Input, LayerRefusal, ObjectInputs, frame_image, give, input_key, sample_with_inputs_and_frames,
 };
-use crate::object_lighting::{Lighting, LightingRead, ShaderValues};
+use crate::object_lighting::{Lighting, ShaderValues};
 
 /// The lighting record the HUD shader quad makes current (`0x0001bd50`
 /// with `0x005021d0`, after clearing it with 0): the HUD's input provider,
@@ -126,7 +126,7 @@ pub struct HudShader {
     frame_counts: [Option<u32>; 4],
     /// The instance's own engine inputs (integers 4 and 5, scalar 21) and
     /// its two input scales (`shad +0x44`, `+0x48`): what a draw's inputs
-    /// start from ([`HudShader::draw_inputs`]).
+    /// start from (`HudShader::draw_inputs`).
     own: EngineInputs,
     values: ShaderValues,
 }
@@ -270,7 +270,7 @@ impl HudShader {
 
     /// Whether the implementation reads an engine input that changes per
     /// draw (`ResolvedImplementation::per_draw_inputs`): its words are then
-    /// those of [`Self::resolve_with`] the draw's [`Self::draw_inputs`].
+    /// those of [`Self::resolve_with`] the draw's `Self::draw_inputs`.
     pub fn per_draw(&self) -> bool {
         self.implementation.per_draw_inputs
     }
@@ -280,13 +280,16 @@ impl HudShader {
     /// from the render context (`layer_inputs::read`: the HUD's vectors
     /// 33 to 39 at `0x004e6950`, the view's scalar 40), the lighting's
     /// from [`HUD_LIGHTING`], the instance's own as resolved.
+    #[cfg(feature = "simulation-readers")]
     pub fn draw_inputs(&self, mem: &dyn GuestRead) -> Result<EngineInputs, HudRefusal> {
+        use crate::object_lighting::LightingRead;
+
         let view = layer_inputs::read(mem);
         let lighting = <Lighting as LightingRead>::read(mem, HUD_LIGHTING);
         self.inputs_with(&view, lighting.as_ref())
     }
 
-    /// [`Self::draw_inputs`] over inputs already read.
+    /// `Self::draw_inputs` over inputs already read.
     pub fn inputs_with(
         &self,
         view: &frame_scene::LayerInputs,

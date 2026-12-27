@@ -220,11 +220,10 @@ pub fn scalar(mem: &dyn GuestRead, input: u32) -> Option<f32> {
             None => 0.0,
         },
         40 => {
-            let view = mem.read_u32(VIEW_SELECT)? as i32;
-            match sim_objects::hud_fade::source_for_output_user(view) {
-                sim_objects::hud_fade::FadeSource::User(slot) => f(mem, VIEW_VALUES + 4 * u32::from(slot))?,
-                _ => one()?,
-            }
+            // VIEW_VALUES holds four words. Negative selectors also fall
+            // outside that range when read as unsigned.
+            let slot = mem.read_u32(VIEW_SELECT)?;
+            if slot < 4 { f(mem, VIEW_VALUES + 4 * slot)? } else { one()? }
         }
         41 | 42 => f(mem, SCALARS_41 + (input - 41) * 4)?,
         _ => return None,
@@ -425,6 +424,20 @@ mod tests {
         m.w(FOG_PLANE, 0);
         m.f(FOG_FAR, 10.0);
         assert_eq!(read(&m).scalar(39), Some(0.0), "an empty fog range is no fog");
+    }
+
+    #[test]
+    fn view_fade_only_reads_the_four_view_words() {
+        let mut m = context();
+        for view in 0..4 {
+            m.f(VIEW_VALUES + 4 * view, view as f32 / 4.0);
+            m.w(VIEW_SELECT, view);
+            assert_eq!(scalar(&m, 40), Some(view as f32 / 4.0));
+        }
+        for view in [4, u32::MAX, i32::MIN as u32] {
+            m.w(VIEW_SELECT, view);
+            assert_eq!(scalar(&m, 40), Some(1.0));
+        }
     }
 
     #[test]

@@ -5,10 +5,10 @@
 /// Retail's Fresnel exponent (`static_per_pixel`: `(1 - N.V)^2.5`).
 pub const RETAIL_FRESNEL_POWER: f32 = 2.5;
 
-// The wave displacement is the simulation's (`sim_core::water`, docs/engine/
+// The wave displacement is the simulation's (`wave`, docs/engine/
 // native-render/water.md, "Waves as simulation state"): the shader's vertex
 // stage and the sim's water height share this one source.
-pub use sim_core::water::{Wave, displace, displacement_texel, signed};
+pub use wave::{Wave, displace, displacement_texel, signed};
 
 /// The level of detail a vertex's slope is divided by: its distance over
 /// `wave_visual_damping_distance`, at least 1.

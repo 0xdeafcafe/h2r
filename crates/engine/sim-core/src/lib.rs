@@ -10,7 +10,6 @@
 pub mod controller_buttons;
 pub mod dirty_message;
 pub mod hash_table_reset;
-pub mod light_pass_selection;
 pub mod lowest_set_bit;
 pub mod section_size;
 pub mod static_string;

@@ -1,10 +1,11 @@
 //! The shape the particle and contrail materials share
 //! ([`crate::particle_material`], [`crate::contrail_material`]): what a
 //! guest material setup leaves on the device, as data. The bitmap image
-//! and the vertex program are named by their tags here; [`texture_header`]
-//! and [`program`] resolve them from guest memory as the guest's own
+//! and the vertex program are named by their tags here; `texture_header`
+//! and `program` resolve them from guest memory as the guest's own
 //! binders do, for the device's supplied draw.
 
+#[cfg(feature = "simulation-readers")]
 use scene_extract::tags::{Bitm, BitmImages, MatgRasterizerData, TagEntry, Vrtx, VrtxPrograms, tag_view};
 pub use scene_extract::tags::TAG_ENTRIES_GLOBAL as TAG_TABLE;
 
@@ -36,7 +37,7 @@ pub enum Texture {
     /// An engine texture that is a render target
     /// (`crate::screen_look::EngineTexture::Target`): the colour of guest
     /// target `target` as the frame holds it, which the draw supplies, so
-    /// [`resolve`] reads no header for it.
+    /// `resolve` reads no header for it.
     Target { target: u32 },
 }
 
@@ -78,6 +79,7 @@ pub type Unresolved = &'static str;
 
 /// Resolves `m`'s stage textures ([`texture_header`]) and program
 /// ([`program`]).
+#[cfg(feature = "simulation-readers")]
 pub fn resolve(
     m: &Material,
     word: &dyn Fn(u32) -> Option<u32>,
@@ -106,6 +108,7 @@ pub fn resolve(
 /// texture `+0x50` when resident (`0x00012310`). A streaming image binds
 /// what the loader returns (`texture_streaming`); a bitmap without images
 /// binds nothing (`texture_unbound`).
+#[cfg(feature = "simulation-readers")]
 pub fn texture_header(word: &dyn Fn(u32) -> Option<u32>, bitmap: u32, image: i32) -> Result<u32, Unresolved> {
     let at = image_record(word, bitmap, image)?;
     let stamp = word(at.wrapping_add(0x70)).ok_or(UNREAD)? as i32;
@@ -121,6 +124,7 @@ pub fn texture_header(word: &dyn Fn(u32) -> Option<u32>, bitmap: u32, image: i32
 /// for the loader's answer, which nothing here asks for. The renderer
 /// decodes the bound image from the map ([`bound_image`]), so residency
 /// changes nothing it draws; a bitmap that binds nothing still refuses.
+#[cfg(feature = "simulation-readers")]
 fn resident_header(word: &dyn Fn(u32) -> Option<u32>, bitmap: u32, image: i32) -> Result<u32, Unresolved> {
     match texture_header(word, bitmap, image) {
         Err("texture_streaming") => Ok(0),
@@ -128,6 +132,7 @@ fn resident_header(word: &dyn Fn(u32) -> Option<u32>, bitmap: u32, image: i32) -
     }
 }
 
+#[cfg(feature = "simulation-readers")]
 const UNREAD: &str = "texture_unread";
 
 /// The bitmap datum and image `0x000143c0` binds for `bitmap`'s `image`
@@ -135,11 +140,13 @@ const UNREAD: &str = "texture_unread";
 /// (`+0x64`, image 0) for datum -1 or an image out of range. A bitmap
 /// without images binds nothing (`texture_unbound`). The renderer decodes
 /// the pair from the map.
+#[cfg(feature = "simulation-readers")]
 pub fn bound_image(word: &dyn Fn(u32) -> Option<u32>, bitmap: u32, image: i32) -> Result<(u32, u32), Unresolved> {
     bound(word, bitmap, image).map(|(datum, image, _)| (datum, image))
 }
 
 /// [`bound_image`] with the bitmap's tag data.
+#[cfg(feature = "simulation-readers")]
 fn bound(word: &dyn Fn(u32) -> Option<u32>, bitmap: u32, image: i32) -> Result<(u32, u32, Bitm), Unresolved> {
     let rasterizer = word(RASTERIZER).ok_or(UNREAD)?;
     let default = || word(rasterizer.checked_add(MatgRasterizerData::DEFAULT_2D.offset)?);
@@ -166,6 +173,7 @@ fn bound(word: &dyn Fn(u32) -> Option<u32>, bitmap: u32, image: i32) -> Result<(
 
 /// The image record `0x000143c0` hands `0x00012310` for `bitmap`'s
 /// `image` ([`bound`]).
+#[cfg(feature = "simulation-readers")]
 fn image_record(word: &dyn Fn(u32) -> Option<u32>, bitmap: u32, image: i32) -> Result<u32, Unresolved> {
     let (_, image, tag) = bound(word, bitmap, image)?;
     let first = word(tag.addr.checked_add(Bitm::IMAGES.offset).ok_or(UNREAD)?).ok_or(UNREAD)?;
@@ -175,6 +183,7 @@ fn image_record(word: &dyn Fn(u32) -> Option<u32>, bitmap: u32, image: i32) -> R
 
 /// The datum of engine vertex shader `slot` (`[[0x00485a80] + 0x5c] + 8 *
 /// slot + 4`).
+#[cfg(feature = "simulation-readers")]
 pub fn engine_vertex_shader(word: &dyn Fn(u32) -> Option<u32>, slot: u32) -> Option<u32> {
     let table = word(word(RASTERIZER)?.checked_add(MatgRasterizerData::GLOBAL_VERTEX_SHADERS.offset)?)?;
     word(table.checked_add(slot.checked_mul(8)?)?.checked_add(4)?)
@@ -184,6 +193,7 @@ pub fn engine_vertex_shader(word: &dyn Fn(u32) -> Option<u32>, slot: u32) -> Opt
 /// block at `+8` (`0x1c` bytes an element), its bytes at `+0x10`, their
 /// count at `+0xc`. Datum -1 (the built-in table at `0x004670ec`) is
 /// `vertex_builtin`.
+#[cfg(feature = "simulation-readers")]
 pub fn program(
     word: &dyn Fn(u32) -> Option<u32>,
     bytes: &dyn Fn(u32, usize) -> Option<Vec<u8>>,
@@ -194,6 +204,7 @@ pub fn program(
 }
 
 /// Keep the validated entry for callers that also need the input streams.
+#[cfg(feature = "simulation-readers")]
 fn read_program(
     word: &dyn Fn(u32) -> Option<u32>,
     bytes: &dyn Fn(u32, usize) -> Option<Vec<u8>>,
@@ -231,6 +242,7 @@ fn read_program(
 /// register, as `0x0001c330` reads them when it builds the declaration:
 /// the element's `+4` count of u16 at `+8`, register `i` reading entry
 /// `i`. The element is [`program`]'s, so its refusals are the same.
+#[cfg(feature = "simulation-readers")]
 pub fn program_semantics(
     word: &dyn Fn(u32) -> Option<u32>,
     bytes: &dyn Fn(u32, usize) -> Option<Vec<u8>>,
@@ -250,6 +262,7 @@ pub fn program_semantics(
 
 #[cfg(test)]
 pub(crate) mod tests {
+    #[cfg(feature = "simulation-readers")]
     use super::*;
     use std::collections::HashMap;
 
@@ -268,6 +281,7 @@ pub(crate) mod tests {
     /// A tag table at 0x1000 with bitmap 2 (two images at 0x3000, the
     /// second streaming), default bitmap 3 (one image at 0x4000) and
     /// `vrtx` 5 (two programs).
+    #[cfg(feature = "simulation-readers")]
     pub(crate) fn guest() -> Words {
         let mut w = Words::default();
         w.set(TAG_TABLE, 0x1000);
@@ -300,6 +314,7 @@ pub(crate) mod tests {
         w
     }
 
+    #[cfg(feature = "simulation-readers")]
     fn material(textures: [Option<Texture>; 4]) -> Material {
         Material {
             states: Vec::new(),
@@ -313,6 +328,7 @@ pub(crate) mod tests {
         }
     }
 
+    #[cfg(feature = "simulation-readers")]
     #[test]
     fn a_rasterizer_engine_texture_binds_the_bitmap_its_data_names() {
         let w = guest();
@@ -321,6 +337,7 @@ pub(crate) mod tests {
         assert_eq!(r.textures, [Some(Some(0xc000)), Some(None), None, None]);
     }
 
+    #[cfg(feature = "simulation-readers")]
     #[test]
     fn a_render_target_engine_texture_resolves_without_a_header() {
         let w = guest();
@@ -329,6 +346,7 @@ pub(crate) mod tests {
         assert_eq!(r.textures, [Some(None), Some(None), None, None], "the draw supplies the target's colour");
     }
 
+    #[cfg(feature = "simulation-readers")]
     #[test]
     fn a_resident_image_binds_its_texture_and_others_fall_back_as_the_binder_does() {
         let w = guest();
@@ -340,6 +358,7 @@ pub(crate) mod tests {
         assert_eq!(texture_header(&word, u32::MAX, 5), Ok(0xc000));
     }
 
+    #[cfg(feature = "simulation-readers")]
     #[test]
     fn a_material_binding_a_streaming_image_still_resolves() {
         let w = guest();
@@ -348,6 +367,7 @@ pub(crate) mod tests {
         assert_eq!(r.textures, [Some(Some(0)), None, None, None]);
     }
 
+    #[cfg(feature = "simulation-readers")]
     #[test]
     fn the_bound_image_is_the_bitmaps_or_the_rasterizer_defaults() {
         let w = guest();
@@ -359,6 +379,7 @@ pub(crate) mod tests {
         assert_eq!(at(u32::MAX, 0), Ok((0xe000_0003, 0)));
     }
 
+    #[cfg(feature = "simulation-readers")]
     #[test]
     fn a_program_is_the_vrtx_element_at_its_index() {
         let w = guest();
@@ -371,6 +392,7 @@ pub(crate) mod tests {
         assert_eq!(engine_vertex_shader(&word, 4), Some(0xe000_0005));
     }
 
+    #[cfg(feature = "simulation-readers")]
     #[test]
     fn material_program_reads_reject_stale_slots_and_invalid_ranges() {
         let mut w = guest();
@@ -385,6 +407,7 @@ pub(crate) mod tests {
         assert_eq!(engine_vertex_shader(&|a| w.word(a), u32::MAX), None);
     }
 
+    #[cfg(feature = "simulation-readers")]
     #[test]
     fn a_programs_inputs_are_its_elements_semantic_list_by_register() {
         let mut w = guest();

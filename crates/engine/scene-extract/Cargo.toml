@@ -8,7 +8,9 @@ license.workspace = true
 [features]
 # The game builds complete views. Offline renderer builds only need record readers.
 default = ["frame-step"]
-frame-step = ["dep:engine", "dep:hud-kit-core", "dep:logging", "dep:xbe"]
+# The render bridge also reads live records independently of the full walk.
+simulation-readers = ["dep:sim-state", "dep:sim-core", "dep:sim-objects", "dep:sim-tags"]
+frame-step = ["simulation-readers", "dep:engine", "dep:hud-kit-core", "dep:logging", "dep:sim-effects", "dep:xbe"]
 
 [dependencies]
 frame-scene = { path = "../frame-scene" }
@@ -17,14 +19,14 @@ bytemuck = { version = "1", features = ["derive"] }
 engine = { path = "../engine", optional = true }
 logging = { workspace = true, optional = true }
 guest-layout = { path = "../../hooking/guest-layout" }
-sim-state = { path = "../sim-state" }
+sim-state = { path = "../sim-state", optional = true }
 # The typed tag records the casters' shadow policy and level-of-detail reads
 # go through (docs/engine/sim-tags/tag-store.md).
-sim-core.workspace = true
-sim-objects.workspace = true
-sim-tags.workspace = true
+sim-core = { workspace = true, optional = true }
+sim-objects = { workspace = true, optional = true }
+sim-tags = { workspace = true, optional = true }
 # The decal store the view's decals are read from once the game installs it (src/decals.rs).
-sim-effects.workspace = true
+sim-effects = { workspace = true, optional = true }
 level-geo = { path = "../level-geo", default-features = false }
 # The HUD walk the guest readers in `hud` feed.
 hud-kit-core = { path = "../hud-kit-core", optional = true }

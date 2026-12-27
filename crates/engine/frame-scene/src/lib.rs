@@ -18,6 +18,7 @@ pub mod effect;
 pub mod flares;
 pub mod late;
 pub mod layer;
+pub mod light_pass_selection;
 pub mod layer_sort;
 pub mod light;
 pub mod light_group;

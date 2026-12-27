@@ -127,7 +127,7 @@ pub fn plate_draws(plate: bool, share: f32) -> bool {
 /// |---|---|
 /// | target 3 at stage 0: the depth buffer's `D24S8` words as `LIN_A8R8G8B8`, clamp, point | the bound depth written as those words into an `Rgba8Unorm` copy ([`FogQuadGpu::record_other`]), sampled at texel centres; its guest size the stage's scale (coordinate 0 is in its pixels) |
 /// | stages 1 and 2 `DOTPRODUCT` and `DOT_ST` of the `HILO_1` halves with coordinates 1 and 2 | the block translated as the post's are (`psh`'s texture shader) |
-/// | the rasterizer's bitmap `[[0x00485a80] + 0x14]` at stage 2, clamp, linear | the bitmap decoded from the map ([`ramp_bitmap`]), stage scale 1 (the dots are its normalised coordinates) |
+/// | the rasterizer's bitmap `[[0x00485a80] + 0x14]` at stage 2, clamp, linear | the bitmap decoded from the map (`ramp_bitmap`), stage scale 1 (the dots are its normalised coordinates) |
 /// | W-buffered `GL_GREATER`, no depth write, or no test with `[0x0048575d]` set | [`FogOtherDraw::depth_test`]: the strip's stored depth tested `Greater` against the bound depth |
 /// | the planar fog's blend, constant `0x00ffffff` | [`blend`] with [`blend_constant`] |
 /// | the weather plate's block when `0x0003a5c0` returns true: stage 0 alone, W-buffered `GL_LEQUAL` unless its depth was held | [`FogOtherDraw::plate`]: no ramp, the strip tested `LessEqual` |
@@ -144,7 +144,7 @@ pub struct FogOtherDraw {
     /// The weather plate's block (`engine::planar_fog::Other::Plate`):
     /// stage 0 alone, tested less or equal.
     pub plate: bool,
-    /// Stage 2's ramp bitmap datum ([`ramp_bitmap`], image 0); `None` for
+    /// Stage 2's ramp bitmap datum (`ramp_bitmap`, image 0); `None` for
     /// the plate.
     pub ramp: Option<u32>,
 }
@@ -174,6 +174,7 @@ impl FogOtherDraw {
 /// `Err` names what the guest would do that this does not: `ramp_unbound`
 /// (nothing bound, the stage keeps the last texture), `ramp_image`,
 /// `ramp_unread`.
+#[cfg(feature = "simulation-readers")]
 pub fn ramp_bitmap(word: &dyn Fn(u32) -> Option<u32>) -> Result<u32, &'static str> {
     use crate::effect_material::RASTERIZER;
     use scene_extract::tags::{Bitm, MatgRasterizerData, bitmap_element, tag_view};
@@ -537,6 +538,7 @@ mod tests {
         assert_eq!(FogOtherDraw::from_fan([0; WORDS], p, bad, true), Err(Shape::NotFinite));
     }
 
+    #[cfg(feature = "simulation-readers")]
     #[test]
     fn the_ramp_is_image_0_of_the_rasterizers_bitmap_or_its_default() {
         use crate::effect_material::{RASTERIZER, TAG_TABLE};
