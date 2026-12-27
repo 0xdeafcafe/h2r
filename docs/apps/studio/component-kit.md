@@ -159,7 +159,8 @@ and, for several things, a count.
 - One pane has the keyboard. Its title is blue, and one part inside it has a
   2 point ring.
 - **Tab** and **⇧Tab** move between parts. Arrows move inside one: rows, tabs,
-  a grid, the choices of a combo.
+  a grid, the choices of a combo. When the part with the ring goes, Tab begins
+  at the window's first part and ⇧Tab at its last.
 - **⌃Tab** moves between open documents. **⌥1** to **⌥4** go to the panes at
   the left, the right, below that and the foot, **⌥0** to the document and
   **⌥F6** to the next of them.
