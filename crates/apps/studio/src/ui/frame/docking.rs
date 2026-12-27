@@ -15,7 +15,7 @@
 //! main region shows, the rail chooses the World's tool, and the side shows
 //! the Inspector when no tool is in front. The panels draw as they always
 //! did, into the rectangle their region gets (`dock_panel`).
-use dear_imgui_rs::{MouseButton, MouseCursor, StyleColor};
+use dear_imgui_rs::{MouseButton, StyleColor};
 
 use super::*;
 use crate::app::dock::{Area, Cut, Divider, GAP, Leaf, Panel, Region, Side};
@@ -345,19 +345,13 @@ impl Studio {
         pinned(ui.window(&name), r, flags).build(|| {
             drop(look);
             let _popups = theme::popup_padding(ui);
-            let _disabled = theme::off_if(ui, locked, "The panel is locked: unlock it to move this divider");
-            let tip = tips::Tip::new("Divider", "Drag to resize, double-click to follow the window");
-            let on = touch::aside(ui, || touch::touch(ui, "##divider", r.size, &tip));
-            let hot = on.hovered || on.held;
-            if hot && !locked {
-                ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
-            }
+            let on = crate::ui::kit::pane::dock_divider(ui, r.size, locked);
             let p = d.parent;
-            if ui.is_item_hovered() && ui.is_mouse_double_clicked(MouseButton::Left) {
+            if on.hovered && !locked && ui.is_mouse_double_clicked(MouseButton::Left) {
                 match d.cut {
                     Cut::Side => app.frame.dock.follow_window(),
                 }
-            } else if ui.is_item_active() && ui.is_mouse_dragging(MouseButton::Left) {
+            } else if on.held && !locked && ui.is_mouse_dragging(MouseButton::Left) {
                 let m = ui.io().mouse_pos();
                 match d.cut {
                     Cut::Side => {
@@ -369,11 +363,6 @@ impl Studio {
                         dock.set_side_width(width);
                     }
                 }
-            }
-            // Nothing at rest: the gap under it is the rule.
-            if hot {
-                let x = r.pos[0] + r.size[0] * 0.5;
-                ui.get_window_draw_list().add_line([x, r.pos[1]], [x, r.pos[1] + r.size[1]], theme::DIM).thickness(2.0).build();
             }
         });
     }

@@ -31,6 +31,21 @@ pub(crate) fn ground(ui: &Ui, width: f32, height: f32) {
     ui.set_cursor_screen_pos([x + space::ICON, mid(y, height, size::TOOL)]);
 }
 
+/// The viewport's own ground behind the gaps between panes.
+pub(crate) fn window_ground(ui: &Ui, min: [f32; 2], max: [f32; 2]) {
+    ui.get_background_draw_list().add_rect(min, max, t::WINDOW).filled(true).build();
+}
+
+/// The rule at a title band's lower edge.
+pub(crate) fn bottom_border([x, bottom]: [f32; 2], width: f32) {
+    fill(&theme::paint(), [x, bottom - 1.0], [x + width, bottom], t::DIALOG_LINE);
+}
+
+/// A divider between measured groups of commands.
+pub(crate) fn command_divider_at([x, centre]: [f32; 2]) {
+    divider_at(x.round(), centre - RULE_LENGTH * 0.5, t::LINE);
+}
+
 /// A row of the window's top.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Top {
@@ -220,9 +235,13 @@ fn divide(ui: &Ui, margin: f32, height: f32) {
     ui.same_line_with_spacing(0.0, margin);
     let [x, y] = ui.cursor_screen_pos();
     let top = mid(y, height, RULE_LENGTH);
-    fill(&theme::paint(), [x, top], [x + 1.0, top + RULE_LENGTH], RULE);
+    divider_at(x, top, RULE);
     ui.dummy([1.0, height]);
     ui.same_line_with_spacing(0.0, margin);
+}
+
+fn divider_at(x: f32, top: f32, ink: [f32; 4]) {
+    fill(&theme::paint(), [x, top], [x + 1.0, top + RULE_LENGTH], ink);
 }
 
 /// One part of the status bar.

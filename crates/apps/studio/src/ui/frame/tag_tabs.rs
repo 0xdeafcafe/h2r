@@ -3,20 +3,13 @@
 //! docs/apps/studio/tag-editing.md, "Tabs"): underline tabs from the grid's
 //! edge, in a fixed order (the kind tab, Tag data, Bytes, Live, Changes,
 //! `frame::tag_tabs`), Changes marked while the tag has unsaved changes and
-//! Live while a game takes its edits. Only the kinds with a page of their
-//! own have it: the Tag screen has a bar (`screens::tag::bar`).
+//! Live while a game takes its edits. The Bench uses this row for tags
+//! it draws. The Tag screen has its own bar (`screens::tag::bar`).
 use super::*;
 use crate::app::live::Target;
-use crate::ui::kit::{tips, touch};
+use crate::ui::kit::{tabs::marked, tips, tokens as t};
 use crate::ui::tags::grid::TABS_H;
 use crate::ui::tags::keys;
-
-/// The gap between two tabs' words, and the selected tab's underline.
-const TAB_GAP: f32 = theme::GROUP_GAP;
-const UNDERLINE: f32 = 2.0;
-/// A mark's dot after a tab's words, and the gap before it.
-const MARK: f32 = 6.0;
-const MARK_GAP: f32 = theme::TIGHT;
 
 /// What a tab says after its words.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,59 +70,20 @@ impl Studio {
         [x0, y0]: [f32; 2],
         unsaved: usize,
     ) {
-        let [wx, wy] = ui.window_pos();
-        let full = ui.window_size()[0];
-        let (sx, sy) = (wx + x0, wy + y0);
-        {
-            let dl = theme::paint();
-            dl.add_rect([wx, sy], [wx + full, sy + TABS_H], theme::HEADER).rounding(theme::PANE_R).filled(true).build();
-        }
-        let tab = frame::tab_of(&l.address, &l.lens);
+        let selected = frame::tab_of(&l.address, &l.lens);
         let live = live_mark(app, id);
-        let mut go: Option<&'static str> = None;
-        let text_y = (sy + (TABS_H - ui.text_line_height()) * 0.5).round();
-        let mut x = sx;
-        for (i, (tab_id, label)) in frame::tag_tabs(&l.address).into_iter().enumerate() {
-            let on = tab_id == tab;
-            let words = ui.calc_text_size(label)[0];
-            let m = mark(tab_id, unsaved, live);
-            let count = match m {
-                Some(Mark::Unsaved(n)) => n.to_string(),
-                _ => String::new(),
-            };
-            let count_w = if count.is_empty() { 0.0 } else { ui.calc_text_size(&count)[0] + MARK_GAP };
-            let mark_w = if m.is_some() { MARK_GAP + MARK + count_w } else { 0.0 };
-            let w = words + mark_w;
-            // The hit area reaches half a gap either side of the words.
-            ui.set_cursor_screen_pos([x - TAB_GAP * 0.5, sy]);
+        let tabs: Vec<_> = frame::tag_tabs(&l.address).into_iter().enumerate().map(|(i, (id, label))| {
             let key = ["tab_1", "tab_2", "tab_3", "tab_4", "tab_5"].get(i).map_or(tips::Bound::None, |id| keys::bound(id));
             let tip = tips::Tip::new(label, view_does(label)).key(key);
-            let hit = touch::touch(ui, &format!("##tag-tab-{tab_id}"), [w + TAB_GAP, TABS_H], &tip);
-            let dl = theme::paint();
-            dl.add_text([x, text_y], if on || hit.hovered || hit.held { theme::TEXT } else { theme::DIM }, label);
-            if let Some(m) = m {
-                let c = [x + words + MARK_GAP + MARK * 0.5, sy + TABS_H * 0.5];
-                let ink = match m {
-                    Mark::Unsaved(_) => theme::WARN,
-                    Mark::Live { sending: true } => theme::ACTIVITY,
-                    Mark::Live { sending: false } => theme::OK,
-                };
-                dl.add_circle(c, MARK * 0.5, ink).filled(true).build();
-                if !count.is_empty() {
-                    dl.add_text([x + words + MARK_GAP + MARK + MARK_GAP, text_y], theme::DIM, &count);
-                }
-            }
-            if on {
-                dl.add_rect([x, sy + TABS_H - UNDERLINE], [x + w, sy + TABS_H], theme::ACCENT).filled(true).build();
-            }
-            hit.ring(ui, &dl, false);
-            if hit.clicked && !on {
-                go = Some(tab_id);
-            }
-            x += w + TAB_GAP;
-        }
-        if let Some(tab) = go
-            && let Some(lens) = frame::lens_of(&l.address, tab, None)
+            let mark = mark(id, unsaved, live).map(|mark| match mark {
+                Mark::Unsaved(n) => (t::WARN, Some(n)),
+                Mark::Live { sending: true } => (theme::ACTIVITY, None),
+                Mark::Live { sending: false } => (t::OK, None),
+            });
+            marked::Tab { id, words: label, tip, mark }
+        }).collect();
+        if let Some(i) = marked::row(ui, [x0, y0], TABS_H, &tabs, selected)
+            && let Some(lens) = frame::lens_of(&l.address, tabs[i].id, None)
         {
             super::tag_header::select_lens(app, lens);
         }

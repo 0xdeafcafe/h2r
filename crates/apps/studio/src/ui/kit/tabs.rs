@@ -2,6 +2,9 @@
 //! page's parts, the tabs at a pane's foot and along the window's edge,
 //! and the switch between workspaces.
 
+pub(crate) mod marked;
+
+
 use dear_imgui_rs::{MouseButton, Ui};
 
 use super::button::Tool;

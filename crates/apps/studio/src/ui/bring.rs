@@ -15,25 +15,11 @@ use super::kit::touch::{end_at, text};
 use crate::app::App;
 use crate::app::patch_store::bring::BringOpen;
 use crate::theme;
-use crate::ui::kit::tips;
 
 /// The dialog's ID; its title says which of the two was asked.
 const DIALOG: &str = "###bring-dialog";
 /// The lines of a count that show; the rest are named by their number.
 const LINES: usize = 8;
-
-/// The old head's two asks for the tag `tag` (`<group>:<path>`).
-pub(super) fn strip(ui: &Ui, app: &mut App, tag: &str) {
-    if crate::ui::kit::button::action(ui, "New from this", "bring-copy") {
-        open(app, tag, true);
-    }
-    tips::says(ui, "Copy this tag to a new path in the write target…");
-    ui.same_line();
-    if crate::ui::kit::button::action(ui, "Bring into", "bring-take") {
-        open(app, tag, false);
-    }
-    tips::says(ui, "Bring this tag into the open scenario from a map that has it…");
-}
 
 /// Ask for tag `tag` (`<group>:<path>`): a copy to a new path (`copy`), or
 /// bringing it into the open scenario. The dialog opens on the next

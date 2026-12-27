@@ -14,15 +14,13 @@ use crate::app::tag_api;
 use crate::app::tag_doc::Access;
 use crate::theme::icon;
 use crate::ui::console::TagRequest;
-use crate::ui::kit::{button::Tool, icon::Icon, tips, touch};
+use crate::ui::kit::{bar, button::Tool, form::header::{self, CHIP_H, Chip, Dot, TILE}, icon::Icon, tips, touch};
 use crate::ui::tags as sheet;
 use crate::ui::tags::grid::{EDGE, GAP, HEAD_H, HEAD_ROW2_H, HEAD_TWO_ROWS_UNDER};
 use crate::ui::tags::keys;
 
-/// The kind tile: its side, its top and its glyph's size.
-const TILE: f32 = 32.0;
+/// The kind tile sits between the title and path lines.
 const TILE_TOP: f32 = 12.0;
-const TILE_GLYPH: f32 = 18.0;
 /// The title line's top and height, and the path line's.
 const TITLE_TOP: f32 = 8.0;
 const TITLE_H: f32 = 26.0;
@@ -30,22 +28,14 @@ const PATH_TOP: f32 = TITLE_TOP + TITLE_H;
 const PATH_H: f32 = 18.0;
 /// The least of the title kept before the chips give way.
 const MIN_TITLE: f32 = 112.0;
-/// A chip's height and its inner padding.
-const CHIP_H: f32 = 22.0;
-const CHIP_PAD: f32 = 8.0;
-/// A chip's dot and the gap after it; a chip's chevron and the gap before it.
-const DOT: f32 = 6.0;
-const DOT_GAP: f32 = theme::TIGHT;
-const CHEVRON: f32 = 8.0;
 /// The least the scope chip is cut to: it never drops.
 const MIN_SCOPE: f32 = 72.0;
 /// The commands: their height, Save's fixed width, the nav pair's buttons
-/// and the gap between them, and the divider's height.
+/// and the gap between them.
 const COMMAND_H: f32 = 26.0;
 const SAVE_W: f32 = 64.0;
 const NAV: f32 = 26.0;
 const NAV_GAP: f32 = theme::TIGHT;
-const DIVIDER_H: f32 = 16.0;
 /// Copy path's button side, and the gap before it.
 const COPY: f32 = 18.0;
 const COPY_GAP: f32 = 4.0;
@@ -60,7 +50,7 @@ const ICONS_UNDER: f32 = 900.0 + RAIL_GROWTH;
 const SHORT_UNDER: f32 = 720.0 + RAIL_GROWTH;
 const TAG_ACTIONS: &str = "Tag actions";
 const SAVE: &str = "Save";
-/// The scope chip's menu's ID (`crate::ui::kit::popup_anchor::popup_anchor`).
+/// The scope chip's menu's ID (`kit::popup_anchor`).
 const SCOPE_MENU: &str = "##tag-scope-menu";
 
 /// What the scope chip says, owned: the maps edits reach (the package is
@@ -339,122 +329,6 @@ pub(crate) fn issue_of(app: &App, id: map::TagId) -> Option<crate::play::issues:
         .map(|r| r.kind)
 }
 
-/// The scope chip's dot: the tag as its file, unsaved changes, or saved
-/// into the package.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Dot {
-    Clean,
-    Unsaved,
-    Saved,
-}
-
-/// One chip of the head: a rounded fill, a dot or a glyph, the words, a
-/// chevron when it opens a menu.
-struct Chip<'a> {
-    fill: [f32; 4],
-    edge: Option<[f32; 4]>,
-    dot: Option<Dot>,
-    glyph: Option<&'a str>,
-    text: &'a str,
-    chevron: bool,
-}
-
-impl Chip<'_> {
-    fn decoration_width(&self, ui: &Ui) -> f32 {
-        let mut w = 2.0 * CHIP_PAD;
-        if self.dot.is_some() {
-            w += DOT + DOT_GAP;
-        }
-        if let Some(g) = self.glyph {
-            w += ui.calc_text_size(g)[0] + DOT_GAP;
-        }
-        if self.chevron {
-            w += DOT_GAP + CHEVRON;
-        }
-        w
-    }
-
-    /// The chip's width with its words whole.
-    fn width(&self, ui: &Ui) -> f32 {
-        (self.decoration_width(ui) + theme::caption_width(ui, self.text)).ceil()
-    }
-
-    /// Draw it `w` wide at screen `at` (its top-left) under `id`; its words
-    /// cut in the middle to fit. Whether it was clicked.
-    fn draw(&self, ui: &Ui, id: &str, at: [f32; 2], w: f32, tip: &tips::Tip<'_>) -> bool {
-        ui.set_cursor_screen_pos(at);
-        let on = touch::touch(ui, id, [w.max(1.0), CHIP_H], tip);
-        let hot = on.hovered || on.held;
-        let dl = theme::paint();
-        let [x, y] = at;
-        let fill = if hot && self.chevron { theme::CONTROL_HOVER } else { self.fill };
-        dl.add_rect([x, y], [x + w, y + CHIP_H], fill).rounding(theme::pill_r(CHIP_H)).filled(true).build();
-        if let Some(edge) = self.edge {
-            dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + CHIP_H - 0.5], edge).rounding(theme::pill_r(CHIP_H)).build();
-        }
-        let mid = y + CHIP_H * 0.5;
-        let mut tx = x + CHIP_PAD;
-        if let Some(dot) = self.dot {
-            let c = [tx + DOT * 0.5, mid];
-            match dot {
-                Dot::Clean => dl.add_circle(c, DOT * 0.5 - 0.5, theme::FAINT).build(),
-                Dot::Unsaved => dl.add_circle(c, DOT * 0.5, theme::WARN).filled(true).build(),
-                Dot::Saved => dl.add_circle(c, DOT * 0.5, theme::OK).filled(true).build(),
-            }
-            tx += DOT + DOT_GAP;
-        }
-        if let Some(g) = self.glyph {
-            let size = ui.calc_text_size(g);
-            dl.add_text([tx, (mid - size[1] * 0.5).round()], theme::TEXT, g);
-            tx += size[0] + DOT_GAP;
-        }
-        let end = x + w - CHIP_PAD - if self.chevron { DOT_GAP + CHEVRON } else { 0.0 };
-        // Measured in the font it is drawn in, as `width` measured it.
-        let shown = theme::caption_fit_middle(ui, self.text, (end - tx).max(0.0) + 0.5);
-        theme::caption_text(ui, &dl, [tx, (mid - theme::CAPTION_SIZE * 0.5).round() - 1.0], theme::TEXT, &shown);
-        if self.chevron {
-            theme::chevron_on(&dl, [x + w - CHIP_PAD - CHEVRON * 0.5, mid], theme::Chevron::Down, 3.5, theme::DIM);
-        }
-        on.ring(ui, &dl, false);
-        on.clicked
-    }
-}
-
-/// The soft fill of a kind's ink: the tile's and the kind chip's.
-fn soft(ink: [f32; 4]) -> [f32; 4] {
-    let t = 0.2;
-    let [r, g, b, _] = theme::PANE;
-    [r + (ink[0] - r) * t, g + (ink[1] - g) * t, b + (ink[2] - b) * t, 1.0]
-}
-
-/// The folders and name of `path` as crumbs, cut to `room` (at `measure`'s
-/// widths, the separators' included): whole while they fit, else the
-/// middle crumbs give way to `…` from the inside out, keeping the first
-/// and the last two. `short` keeps only those.
-fn crumbs(path: &str, room: f32, short: bool, measure: impl Fn(&str) -> f32) -> Vec<String> {
-    let parts: Vec<&str> = path.split('\\').filter(|p| !p.is_empty()).collect();
-    let sep = measure(CRUMB_SEP);
-    let width = |list: &[String]| list.iter().map(|s| measure(s)).sum::<f32>() + sep * list.len().saturating_sub(1) as f32;
-    let whole: Vec<String> = parts.iter().map(|p| (*p).to_owned()).collect();
-    if parts.len() <= 3 || (!short && width(&whole) <= room) {
-        return whole;
-    }
-    // Keep `head` crumbs from the start and the last two.
-    let mut head = if short { 1 } else { parts.len() - 3 };
-    loop {
-        let mut list: Vec<String> = parts[..head].iter().map(|p| (*p).to_owned()).collect();
-        list.push(theme::ELLIPSIS.to_owned());
-        list.extend(parts[parts.len() - 2..].iter().map(|p| (*p).to_owned()));
-        if head <= 1 || width(&list) <= room {
-            return list;
-        }
-        head -= 1;
-    }
-}
-
-/// Between two crumbs of the path line.
-const CRUMB_SEP: &str = " \u{203a} ";
-
 impl Studio {
     pub(super) fn tag_head_rows(&mut self, ui: &Ui, app: &mut App, l: &frame::Link, actions: &mut Vec<Action>) {
         let Address::Tag { key, .. } = &l.address else {
@@ -499,7 +373,7 @@ impl Studio {
             Some(game) => format!("{group} \u{b7} {game}"),
             None => group.clone(),
         };
-        let kind_chip = Chip { fill: soft(ink), edge: None, dot: None, glyph: None, text: &kind_text, chevron: false };
+        let kind_chip = Chip { fill: header::kind_fill(ink), edge: None, dot: None, glyph: None, text: &kind_text, chevron: false };
         let reach = match (&target, &scope) {
             (Writes::To(reach), Scope::Level(map)) => app.halo2_card(map)
                 .map_or_else(|| reach.clone(), |card| format!("{} only", card.name)),
@@ -528,10 +402,6 @@ impl Studio {
             let _title = ui.push_font(self.fonts.title);
             ui.calc_text_size(&name)[0]
         };
-        let path_w = {
-            let _font = ui.push_font(self.fonts.caption);
-            ui.calc_text_size(key.path.replace('\\', CRUMB_SEP))[0]
-        };
         let request = TagRequest::current(app);
         let widths = Widths {
             title: title_w.ceil(),
@@ -539,7 +409,7 @@ impl Studio {
             scope: scope_chip.width(ui),
             unsaved: if unsaved > 0 { unsaved_chip(false).width(ui) } else { 0.0 },
             unsaved_short: if unsaved > 0 { unsaved_chip(true).width(ui) } else { 0.0 },
-            path: path_w.ceil(),
+            path: header::path_width(ui, &key.path).ceil(),
             actions: crate::ui::kit::menu::rich::menu_button_width(ui, TAG_ACTIONS, false),
             actions_icon: crate::ui::kit::menu::rich::menu_button_width(ui, "", false),
             ask: TagRequest::width_as(ui, false),
@@ -548,23 +418,10 @@ impl Studio {
         };
         let head = Layout::new(width, &widths);
 
-        // The band, and the kind tile.
-        let tile = [sx + EDGE, sy + TILE_TOP];
-        {
-            let dl = theme::paint();
-            dl.add_rect([sx, sy], [sx + width, sy + head.height], theme::PANE).rounding(theme::PANE_R).filled(true).build();
-            dl.add_rect(tile, [tile[0] + TILE, tile[1] + TILE], soft(ink)).rounding(theme::CONTAINER_R).filled(true).build();
-        }
-        {
-            let _icon = theme::icon_size(ui, TILE_GLYPH);
-            let size = ui.calc_text_size(glyph);
-            ui.set_cursor_screen_pos([(tile[0] + (TILE - size[0]) * 0.5).round(), (tile[1] + (TILE - size[1]) * 0.5).round()]);
-            ui.text_colored(ink, glyph);
-        }
-        ui.set_cursor_screen_pos(tile);
+        header::band([sx, sy], width, head.height);
         let kind_explain = format!("{kind_word} ({group})");
         let kind_tip = tips::Tip::new(&kind_explain, "");
-        touch::aside(ui, || touch::touch(ui, "##tag-head-tile", [TILE, TILE], &kind_tip));
+        header::kind_tile(ui, "##tag-head-tile", [sx + EDGE, sy + TILE_TOP], glyph, ink, &kind_tip);
 
         // The title line: every part on its centre.
         let line_mid = sy + TITLE_TOP + TITLE_H * 0.5;
@@ -611,33 +468,14 @@ impl Studio {
             }
         }
 
-        // The path line: the crumbs, then Copy.
+        // The path line and its Copy command.
         let path_mid = sy + PATH_TOP + PATH_H * 0.5;
-        {
-            let _font = ui.push_font(self.fonts.caption);
-            let measure = |s: &str| ui.calc_text_size(s)[0];
-            let list = crumbs(&key.path, head.path.w, head.short_path, measure);
-            let text_y = (path_mid - ui.text_line_height() * 0.5).round();
-            let start = sx + head.path.x;
-            let mut x = start;
-            {
-                let dl = theme::paint();
-                for (i, crumb) in list.iter().enumerate() {
-                    if i > 0 {
-                        dl.add_text([x, text_y], theme::DISABLED, CRUMB_SEP);
-                        x += measure(CRUMB_SEP);
-                    }
-                    dl.add_text([x, text_y], theme::FAINT, crumb);
-                    x += measure(crumb);
-                }
-            }
-            ui.set_cursor_screen_pos([start, text_y]);
-            touch::aside(ui, || touch::touch(ui, "##tag-head-path", [(x - start).max(1.0), ui.text_line_height()], &tips::Tip::new(&key.path, "")));
-            let copy_at = [(start + (x - start).min(head.path.w) + COPY_GAP).round(), (path_mid - COPY * 0.5).round()];
-            ui.set_cursor_screen_pos(copy_at);
-            if Tool::new("tag-path-copy", Icon::Copy, "Copy path", "Puts the tag's name and kind on the clipboard").side(COPY).show(ui) {
-                crate::ui::interact::set_system_text(ui, &tag);
-            }
+        let start = sx + head.path.x;
+        let drawn = header::path(ui, "##tag-head-path", [start, path_mid], &key.path, head.path.w, head.short_path);
+        let copy_at = [(start + drawn.min(head.path.w) + COPY_GAP).round(), (path_mid - COPY * 0.5).round()];
+        ui.set_cursor_screen_pos(copy_at);
+        if Tool::new("tag-path-copy", Icon::Copy, "Copy path", "Puts the tag's name and kind on the clipboard").side(COPY).show(ui) {
+            crate::ui::interact::set_system_text(ui, &tag);
         }
 
         // The commands, on the title line's centre (or the second row's).
@@ -648,18 +486,14 @@ impl Studio {
         ] {
             ui.set_cursor_screen_pos([sx + span.x, top]);
             let off = theme::off_if(ui, !can_step(app, forward), if forward { "Nothing to go forward to" } else { "Nothing to go back to" });
-            if theme::chevron_button(ui, if forward { "bench-forward" } else { "bench-back" }, "", dir) {
+            if crate::ui::kit::button::inline::chevron_button(ui, if forward { "bench-forward" } else { "bench-back" }, "", dir) {
                 step(app, forward);
             }
             tips::says_key(ui, tip, keys::bound(if forward { "forward" } else { "back" }));
             off.end();
             history_menu(ui, app, here.as_deref(), if forward { "bench-forward" } else { "bench-back" });
         }
-        {
-            let x = (sx + head.divider).round() + 0.5;
-            let mid = top + COMMAND_H * 0.5;
-            theme::paint().add_line([x, mid - DIVIDER_H * 0.5], [x, mid + DIVIDER_H * 0.5], theme::LINE).build();
-        }
+        bar::command_divider_at([sx + head.divider, top + COMMAND_H * 0.5]);
         ui.set_cursor_screen_pos([sx + head.ask.x, top]);
         request.draw_as(ui, head.icons, widths.ask_chip, actions);
         ui.set_cursor_screen_pos([sx + head.actions.x, top]);
@@ -679,9 +513,9 @@ impl Studio {
             None
         };
         let off = theme::off(ui, why);
-        let kind = if none { theme::ButtonKind::Secondary } else { theme::ButtonKind::Primary };
+        let kind = if none { crate::ui::kit::button::ButtonKind::Secondary } else { crate::ui::kit::button::ButtonKind::Primary };
         let save = format!("{SAVE}###tag-save");
-        let pressed = kind.draw_sized(ui, &save, SAVE_W);
+        let pressed = crate::ui::kit::button::Button::from_label(&save, kind).width(SAVE_W).show(ui);
         // An action of the controls' grammar, at the head's fixed width.
         crate::ui::kit::audit::record(crate::ui::kit::audit::Kind::Action, &save);
         off.end();
@@ -772,7 +606,7 @@ fn history_menu(ui: &Ui, app: &mut App, here: Option<&str>, id: &str) {
             Some(lens) => format!("{name} \u{203a} {lens}"),
             None => name,
         };
-        if theme::MenuEntry::new(&format!("{text}###tag-history-{i}")).checked(chain.cursor == Some(i)).show(ui) {
+        if crate::ui::kit::menu::rich::MenuEntry::new(&format!("{text}###tag-history-{i}")).checked(chain.cursor == Some(i)).show(ui) {
             go = Some(i);
         }
     }
@@ -866,20 +700,6 @@ mod tests {
         // Wide, nothing gives way.
         let wide = Layout::new(1440.0, &widths(true));
         assert!(wide.kind.is_some() && !wide.unsaved_short && wide.title.w == 74.0, "{wide:?}");
-    }
-
-    #[test]
-    fn crumbs_cut_in_the_middle() {
-        let m = |s: &str| s.chars().count() as f32 * 6.0;
-        let path = r"sound\dialog\multiplayer\games\names\assault";
-        assert_eq!(crumbs(path, 1000.0, false, m).len(), 6);
-        let cut = crumbs(path, 200.0, false, m);
-        assert_eq!(cut.first().map(String::as_str), Some("sound"));
-        assert!(cut.contains(&theme::ELLIPSIS.to_owned()), "{cut:?}");
-        assert_eq!(cut[cut.len() - 2..], ["names".to_owned(), "assault".to_owned()]);
-        let short = crumbs(path, 1000.0, true, m);
-        assert_eq!(short, ["sound", "\u{2026}", "names", "assault"]);
-        assert_eq!(crumbs(r"a\b", 1.0, true, m), ["a", "b"]);
     }
 
     #[test]

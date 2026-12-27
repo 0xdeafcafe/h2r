@@ -200,6 +200,14 @@ impl<'a> Row<'a> {
         self.draw_below(ui, f32::NEG_INFINITY)
     }
 
+    /// A group held at the top of a scrolling tree, with a rule under it.
+    pub(crate) fn pinned(self, ui: &Ui) -> RowHit {
+        let row = self.draw(ui);
+        let y = row.max[1] - 0.5;
+        theme::paint().add_line([row.min[0], y], [row.max[0], y], t::LINE).build();
+        row
+    }
+
     /// Keep a partially visible row on its pitch, with both its ink and
     /// its button starting below the pinned head at `top` in screen space.
     pub(crate) fn draw_below(self, ui: &Ui, top: f32) -> RowHit {

@@ -251,6 +251,22 @@ impl Splitter<'_> {
     }
 }
 
+/// The dock divider, in the gap between two panes. It only paints a rule
+/// while it is under the pointer or held.
+pub(crate) fn dock_divider(ui: &Ui, area: [f32; 2], locked: bool) -> super::touch::Touch {
+    let _off = theme::off_if(ui, locked, "The panel is locked: unlock it to move this divider");
+    let tip = Tip::new("Divider", "Drag to resize, double-click to follow the window");
+    let on = super::touch::aside(ui, || touch(ui, "##divider", area, &tip));
+    if on.hovered || on.held {
+        if !locked {
+            ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
+        }
+        let x = mid(on.min[0], area[0], 2.0);
+        fill(&theme::paint(), [x, on.min[1]], [x + 2.0, on.min[1] + area[1]], t::DIM);
+    }
+    on
+}
+
 /// A side of a pane.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Side {

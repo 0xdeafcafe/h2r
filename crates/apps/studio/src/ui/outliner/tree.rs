@@ -403,12 +403,11 @@ pub fn draw(ui: &Ui, state: &mut TreeState, lines: &[Line], reveal: Option<usize
         if let Some((glyph, tone)) = l.glyph {
             row = row.glyph(glyph, tone);
         }
-        let hit = row.draw(ui);
+        let hit = row.pinned(ui);
         if hit.clicked {
             state.set_open(&l.key, false);
             ui.set_scroll_y((top + g as f32 * row_h).max(0.0));
         }
-        theme::paint().add_line([x, hit.max[1] - 0.5], [x + w, hit.max[1] - 0.5], theme::RULE).build();
         ui.set_cursor_screen_pos(back);
         let _tight = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([0.0; 2]));
         ui.dummy([0.0, 0.0]);

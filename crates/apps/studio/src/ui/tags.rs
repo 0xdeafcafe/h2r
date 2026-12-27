@@ -118,15 +118,6 @@ pub struct SheetDrawn {
 }
 
 impl TagsUi {
-    /// The user has chosen where this tag's edits go on the open map (a
-    /// level scope, or every map), not just been handed the default.
-    #[cfg(feature = "native")]
-    pub(super) fn scope_chosen(&self, key: &TagKey, package: &str, map: Option<&str>) -> bool {
-        self.scopes.get(&(key.clone(), package.to_owned())).is_some_and(|scope| {
-            matches!(scope, Scope::Everywhere) || matches!(scope, Scope::Level(m) if map == Some(m.as_str()))
-        })
-    }
-
     /// A scope picked in the head's scope menu: the link in front takes `scope`, and the
     /// tag keeps it for the package while the map is open.
     pub(in crate::ui) fn set_scope(&mut self, app: &mut App, key: &TagKey, scope: Scope) {
