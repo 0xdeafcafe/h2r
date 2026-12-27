@@ -103,7 +103,7 @@ A screen builds in the browser when it names only what these two files have. The
 | Screen | Browser |
 |---|---|
 | Keyboard shortcuts | the native one |
-| World | the native one, with the tools of `world::hand::all` the browser has: Select, Move, Rotate, Size, Place, Path, Volume, Ground, Paint's layers, Water, Sky, Light, Squad, Geometry and Event. The rest stand in the strip as `world::hand::AWAY`, off, with the reason from `App::world_tool_off`. `World::picture` draws the page's own picture ("The picture") |
+| World | the native one, with the tools of `world::hand::all` the browser has: Select, Move, Rotate, Size, Place, Path, Volume, Ground, Paint's layers, Water, Sky, Fog, Light, Squad, Geometry and Event. The rest stand in the strip as `world::hand::AWAY`, off, with the reason from `App::world_tool_off`. `World::picture` draws the page's own picture ("The picture") |
 | the Level pane | the native tree: every kind of placement, the trigger volumes and the bots' goals, with its search, its folds, its eyes and its menus. One row names what it leaves out |
 | Properties | the native ones of the level, of placements (one or many) and of a volume, a flag's area among them |
 | Home | `browser_start` |
@@ -322,7 +322,7 @@ Plain data the game and the viewport share needs no trait and sits with the view
 | the level's shape, collision, navigation, volumes | yes, by `scenario_edit::render::Viewport`; the shape in grey, as Geometry has edited it |
 | the light of the hour | yes, on the level's shape and the ground (`app::environment::picture_light`): that of the level's own sky, else the time of day over the map's sun. No shadows |
 | the ground's sheet | yes, in the colours of its layers (`viewport/ground_picture.rs`), over the level's shape; the blocks a stroke changed are uploaded again |
-| the level's own sky and fog | yes, by `level_picture::dress`: the dome at 64 rows while a control is dragged and 512 at rest (a build's has more). A view with no perspective has neither |
+| the level's own sky, fog and mist | yes, by `level_picture::dress` and `level_picture::air`: the dome at 64 rows while a control is dragged and 512 at rest (a build's has more). A view with no perspective has none of them |
 | water | yes, by `level_picture::dress`, in the colour of its look, with its ripples and what it mirrors of the level's own sky. Placed water is a flat pool in one colour (`viewport/water_picture.rs`) |
 | the level's art | only when the session reads it (`Session::build_scenes`), through `level-picture` |
 | placements | as the viewport's marks; no models |

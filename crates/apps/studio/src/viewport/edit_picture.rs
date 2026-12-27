@@ -16,7 +16,7 @@
 //! its own air, then every mark.
 
 use std::collections::BTreeSet;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use dear_imgui_rs::TextureId;
 use dear_imgui_wgpu::ExternalTextureId;
@@ -30,11 +30,15 @@ use scenario_edit::layers::{LayerId, Layers};
 use scenario_edit::native_view::render_camera;
 use scenario_edit::render::{DEPTH_FORMAT, DayLight, HostedBase, UI_FORMAT, Viewport, Wear};
 use sky_edit::Veils;
+use timeline::host_clock::Instant;
 
 use super::desk::Desk;
 use super::edited_surface::EditedSurface;
 use super::worn::Worn;
 use super::{Gpu, ground_picture, nav, upload_collision, water_picture};
+
+/// Mist drifts from here, whichever level is on show.
+static DRIFTS_SINCE: LazyLock<Instant> = LazyLock::new(Instant::now);
 
 /// What was uploaded last: the level, its placements and its marks, as the
 /// session counts them, and the layers shown.
@@ -234,8 +238,10 @@ impl Open {
         let own_air = land.air.as_ref().is_some_and(|air| !air.air_is_drawn);
         let air = land.air.as_ref().filter(|_| fog);
         if let Some(air) = air {
-            // The air of a sky holds no mist, so nothing in it drifts.
-            self.air.wear(air, 0.0);
+            self.air.wear(air, DRIFTS_SINCE.elapsed().as_secs_f32());
+            if air.moves() {
+                crate::perf::keep_drawing("mist that drifts");
+            }
         }
         let placed = desk.water.shown();
         if self.placed.0 != placed {

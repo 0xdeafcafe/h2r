@@ -180,7 +180,8 @@ The World's tools and the game type page write the package files `h2studio` writ
 - `Kept::changed` looks over the files after a frame in which one changed (`MemFs::changes`) and no button is held, and asks the host to keep each one whose bytes are others. The host writes a frame's changes in one transaction.
 - A file that comes back does not cover one written since the page opened.
 - Two pages open at once keep the files of whichever wrote last.
-- The disc, its maps and their edits are not kept. File > Save patched copy is what keeps an edit of the map. The ground is no part of that copy.
+- The disc, its maps and their edits are not kept. File > Save patched copy is what keeps an edit of the map. The ground and the mist are no part of that copy.
+- A level's sky, its water and its mist are written as they change, and are over the level again when it opens ([fog.md](../studio/design/fog.md#where-it-is-kept)).
 - A browser that cannot keep a file says so in the Log.
 
 | Tool | File |

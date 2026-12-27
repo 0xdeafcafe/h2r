@@ -41,14 +41,11 @@ use crate::viewport::stage::Fogs;
 
 /// Why nothing can be done with no level.
 const NO_LEVEL: &str = "Open a level first";
-/// Why the air of a map made here cannot be changed.
+/// Why the air of a level cannot be changed that has it from its sky.
 #[cfg(feature = "native")]
 pub const NO_SKY: &str = "The air of a map made here is part of its sky: give it a sky first, with the Sky tool";
 #[cfg(not(feature = "native"))]
 pub const NO_SKY: &str = "In the browser a level's air is part of its sky: give it a sky first, with the Sky tool";
-/// Why the page lays no mist.
-#[cfg(not(feature = "native"))]
-const NO_MIST: &str = "Not in the browser: h2studio keeps mist in a package of the game's";
 /// Why a map with a file of its own has no mist.
 #[cfg(feature = "native")]
 pub const OWN_FILE: &str = "Fog over a level is kept in a package, and this map is saved as a file of its own";
@@ -195,18 +192,24 @@ impl App {
 
     /// Why the level's mist cannot be changed, and its air where that is not
     /// its sky's.
-    #[cfg(not(feature = "native"))]
-    pub fn fog_refusal(&self) -> Option<String> {
-        Some(if self.session.is_open() { NO_MIST } else { NO_LEVEL }.into())
-    }
-
-    /// Why the level's mist cannot be changed, and its air where that is not
-    /// its sky's.
-    #[cfg(feature = "native")]
     pub fn fog_refusal(&self) -> Option<String> {
         if !self.session.is_open() {
             return Some(NO_LEVEL.into());
         }
+        self.fog_file_refusal()
+    }
+
+    /// [`Self::fog_refusal`] of an open level: the document the page keeps
+    /// for it did not open.
+    #[cfg(not(feature = "native"))]
+    fn fog_file_refusal(&self) -> Option<String> {
+        let why = self.pairing.environment.own.mist_unread()?;
+        Some(format!("The fog kept for this level did not open ({why}), and a change would replace it"))
+    }
+
+    /// [`Self::fog_refusal`] of an open level, by where a save puts it.
+    #[cfg(feature = "native")]
+    fn fog_file_refusal(&self) -> Option<String> {
         if !self.fog_in_sky() && !self.kept_in_package() {
             return Some(OWN_FILE.into());
         }
@@ -236,7 +239,7 @@ impl App {
     /// built for the hour its sky starts at, and a map of the disc for the
     /// hour there is most of it.
     pub fn tag_hour(&self) -> f32 {
-        if self.fog_in_sky() {
+        if self.pairing.environment.own.made_here() {
             return self.level_sky().map_or(starter_map::fog::NOON, |sky| sky.day.hour(0.0));
         }
         self.level_mist().map_or_else(|| self.fog_hour(), LevelMist::fullest)
@@ -453,20 +456,7 @@ impl App {
     }
 
     /// Gives the level a preset's air and mist ([`fogs::NAMES`]), as one step
-    /// of Undo. In the browser the level gets its air alone.
-    #[cfg(not(feature = "native"))]
-    pub fn fog_preset(&mut self, name: &str) -> Result<(), String> {
-        if let Some(why) = self.air_refusal() {
-            return Err(why);
-        }
-        self.fog_let_go();
-        let ops = fogs::give(self.level_sky().ok_or(NO_SKY)?, name).map_err(|e| e.to_string())?;
-        self.level_sky_edit_all(&ops)
-    }
-
-    /// Gives the level a preset's air and mist ([`fogs::NAMES`]), as one step
     /// of Undo.
-    #[cfg(feature = "native")]
     pub fn fog_preset(&mut self, name: &str) -> Result<(), String> {
         if let Some(why) = self.air_refusal().or_else(|| self.fog_refusal()) {
             return Err(why);
