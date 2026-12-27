@@ -174,7 +174,7 @@ picked or under the pointer in one of the three views is lit in all of them.
 | **Join**, `Shift+C` | The smaller piece comes to lie along the larger where they are one edge of the model, turned, sized and turned over as that needs. The edge it goes to is lit, dashed |
 | **From ahead**, **From six sides**, **Round it** | The picked faces as one, seen from where they look to; each from the side it looks to; or as a label goes round a tin, cut open once. As sharp as the rest, and where there is room |
 | **Pin**, `Shift+P` | What is picked stays where it lies: a move goes without it and the faces round it stretch, and **Lay flat** brings what it lays out to it. Again unpins it, and with nothing picked all of them |
-| **Pack**, `P` | Every piece beside the others with 4 pixels between, smaller only when they must be. Those that share a place still do |
+| **Pack**, `P` | Every piece beside the others, and beside what the model's other materials show on the same picture, with 4 pixels between, smaller only when they must be: the status bar says how much. Those that share a place still do |
 | **Even out**, `E` | Gives what is picked, or every piece with nothing picked, the sharpness that is usual here, and packs them again. The new places show as outlines first: `E` or Return keeps them, Escape leaves them |
 | **Give this its own** | One of several on a place goes to where nothing lies. The pane says how much it needs and how much is free |
 
@@ -191,6 +191,11 @@ picked or under the pointer in one of the three views is lit in all of them.
   pinned, and a join leaves the pinned piece where it is.
 - **Lay flat** round pins fits each piece it makes to them by a move, a turn
   and a size, and with one pin by a move alone (`app/model_view/wrap_pins.rs`).
+- What finds room on the picture (**Pack**, **Even out**, **Lay flat**, **Give
+  this its own**, **From six sides**) takes none that other materials of the
+  model lie on, nor versions that are not shown
+  (`app/model_view/laid/taken.rs`): their paint stays, so a piece laid there
+  would show it. What is free is told without theirs.
 - An edge both sides of which are in one piece is joined halfway between them.
   What a piece comes to lie on is not moved out of the way: **Pack** makes
   room.

@@ -739,21 +739,43 @@ fn keep_shot(rgba: &[u8], [w, h]: [u32; 2]) {
     static SEQ: AtomicUsize = AtomicUsize::new(0);
     let Some(dir) = std::env::var_os("H2_STUDIO_SHOT_DIR") else { return };
     let dir = std::path::PathBuf::from(dir);
-    let thread = std::thread::current();
-    let who: String = thread
-        .name()
-        .unwrap_or("studio")
-        .replace("::", ".")
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') { c } else { '_' })
-        .collect();
-    let path = dir.join(format!("{who}-{}.png", SEQ.fetch_add(1, Ordering::Relaxed)));
+    let path = dir.join(format!("{}-{}.png", who(), SEQ.fetch_add(1, Ordering::Relaxed)));
     let written = std::fs::create_dir_all(&dir)
         .map_err(|e| e.to_string())
         .and_then(|()| bitmap_edit::encode_png(w, h, rgba).map_err(|e| e.to_string()))
         .and_then(|png| std::fs::write(&path, png).map_err(|e| e.to_string()));
     if let Err(why) = written {
         eprintln!("H2_STUDIO_SHOT_DIR: {}: {why}", path.display());
+    }
+}
+
+/// The thread's name, which is the test's under a test runner, as a file can
+/// have it.
+fn who() -> String {
+    let thread = std::thread::current();
+    let name = thread.name().unwrap_or("studio").replace("::", ".");
+    name.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') { c } else { '_' }).collect()
+}
+
+/// Prints a figure a test measured and keeps it as a line of `<test>.txt`,
+/// since a runner drops what a test that passes prints: in
+/// `$H2_STUDIO_SHOT_DIR` with the frames, else in `studio-figures` of
+/// `$RUSH_KEEP` or of the temporary folder. Each run starts the file anew.
+#[cfg(all(test, unix))]
+pub(crate) fn note(line: &str) {
+    use std::io::Write as _;
+    static BEGUN: std::sync::Mutex<std::collections::BTreeSet<std::path::PathBuf>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
+    eprintln!("{line}");
+    let var = |name| std::env::var_os(name).map(std::path::PathBuf::from);
+    let dir = var("H2_STUDIO_SHOT_DIR").unwrap_or_else(|| var("RUSH_KEEP").unwrap_or_else(std::env::temp_dir).join("studio-figures"));
+    let path = dir.join(format!("{}.txt", who()));
+    let first = BEGUN.lock().unwrap_or_else(|e| e.into_inner()).insert(path.clone());
+    let kept = std::fs::create_dir_all(&dir).and_then(|()| {
+        let mut file = if first { std::fs::File::create(&path)? } else { std::fs::File::options().append(true).open(&path)? };
+        writeln!(file, "{line}")
+    });
+    if let Err(why) = kept {
+        eprintln!("{}: {why}", path.display());
     }
 }
 

@@ -106,13 +106,14 @@ source block `encode(decode(block))` is the block.
   write past a view's mask and fault
   ([multiplayer.md](../../games/h1/multiplayer/multiplayer.md), "The converted structure
   BSP"). `unknown_0c`, the opaque vertex count, sizes lightmap bucket
-  ranges ([structure-bsp.md](../../formats/tags/structure-bsp.md)): a section
-  that a lightmap bucket reference reaches keeps its vertex count and
-  order, so an edit that changes either is refused when it is made (`GeometrySession::stage`), and a selection or a move never is. A definition is reached
-  through its placements' instance references; a cluster's reference is
-  chosen by a render-key field that is not mapped to clusters, so any
-  cluster reference with an offset in a flagged bucket refuses every
-  cluster of the BSP (**Design**).
+  ranges ([structure-bsp.md](../../formats/tags/structure-bsp.md)): an
+  instanced definition that a lightmap bucket reaches through a placement's
+  reference keeps its vertex count and order, so an edit that changes either
+  is refused when it is made (`GeometrySession::stage`), and a selection or a
+  move never is. No bucket lights a cluster: its section has its own lightmap
+  coordinates, and the group's cluster references are for objects
+  ([native-world.md](../../engine/native-render/world/native-world.md)), so a
+  cluster's counts can change.
 - **Deferred.** New materials (the block at `sbsp+0xa4` grows and the
   cluster's predicted resources change), new clusters, new instanced
   definitions, the second visibility code (`0x1000` entries), in-tag
@@ -222,7 +223,7 @@ where its *section's* cluster is seen, wherever the face is.
 ## Lightmaps
 
 A cluster's lightmap is a page of the `ltmp` group's bitmap sampled at
-each vertex's `1f` coordinate; instances and some clusters are lit per
+each vertex's `1f` coordinate; instances and placed scenery are lit per
 vertex from bucket streams (`2e`, `2f`), reached by first-vertex offsets
 ([lighting.md](../../formats/tags/lighting.md)). Three policies, in the order
 they are built (**Design**):

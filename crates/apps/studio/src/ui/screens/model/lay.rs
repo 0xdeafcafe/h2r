@@ -32,7 +32,7 @@ use crate::app::model_view::bright;
 use crate::app::model_view::laid::held::{Held, Map};
 use crate::app::model_view::laid::points::{Loose, Mode, Spot};
 use crate::app::model_view::laid::points::project::Seen;
-use crate::app::model_view::laid::{Laid, Made, Met, Sheet, Shown, Skinned, Survey, Tile};
+use crate::app::model_view::laid::{Laid, Made, Met, Sheet, Shown, Skinned, Survey, Tile, others};
 use crate::app::model_view::wearers::Wearers;
 use crate::app::model_view::wrap_edit::{Done, Named, PINNED, WrapOp};
 use crate::app::model_view::wrap_paint::Paint;
@@ -769,11 +769,13 @@ impl Lay {
     }
 
     /// Where Even out would lay every piece, to look at first.
-    fn plan(&self) -> Result<(Vec<Line>, String), String> {
+    fn plan(&self, app: &mut App) -> Result<(Vec<Line>, String), String> {
         let shows = self.shows.as_ref().ok_or("Nothing it shows has a material")?;
         let faces = self.picked.map_or_else(Vec::new, |w| shows.whole(w));
         let mut lines = Vec::new();
-        for (held, map) in shows.laid.evened(&faces)? {
+        // Where the change itself will lay them.
+        let wider = self.tag.map(|tag| app.laid_by_hidden(tag, &shows.laid)).transpose()?.flatten();
+        for (held, map) in wider.as_ref().unwrap_or(&shows.laid).evened(&faces)? {
             let of: Vec<u32> = held.parts.iter().flat_map(|p| p.faces.iter().copied()).collect();
             lines.extend(shows.laid.rim_of(&of).into_iter().map(|l| l.map(|p| map.at(p))));
         }
@@ -787,7 +789,7 @@ impl Lay {
         self.refresh();
         // New sizes are looked at before they are kept.
         if self.plan.take().is_none() && op == WrapOp::Even && self.off.is_none() {
-            match self.plan() {
+            match self.plan(cx.app) {
                 Ok(plan) => (self.plan, self.why) = (Some(plan), None),
                 Err(why) => {
                     cx.app.info(why.clone());
@@ -978,6 +980,7 @@ impl Lay {
     /// one that is picked.
     fn follow(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &Desk, piece: &Arc<Piece>) {
         self.drawn = Some(cx.ui.frame_count());
+        let mut anew = false;
         let tags = cx.app.shown_tags().rev();
         if self.read.as_ref().is_none_or(|r| r.tags != tags || !Arc::ptr_eq(&r.piece, piece)) {
             // Its triangles are numbered anew.
@@ -1000,7 +1003,7 @@ impl Lay {
                 self.material = made.iter().find(|m| Some(&m.shader) == shader.as_ref()).map(|m| m.material);
                 (self.kept, self.again) = (None, false);
             }
-            self.read = Some(Read { piece: piece.clone(), tags, made });
+            (self.read, anew) = (Some(Read { piece: piece.clone(), tags, made }), true);
         }
         if self.part != desk.part {
             let mut waits = false;
@@ -1050,18 +1053,25 @@ impl Lay {
         let [cuts, pins] = cx.app.wrap_cuts(f.tag, piece);
         let old = old.filter(|(laid, ..)| laid.size == flat.size() && laid.cuts == cuts);
         if let Some((laid, survey, cards)) = old {
-            let laid = if laid.pins == pins {
-                laid
+            // Other materials can have come to its picture, or gone.
+            let there = anew.then(|| others(piece, &read.made, made.material)).filter(|there| there != laid.others());
+            let (laid, survey) = if laid.pins == pins && there.is_none() {
+                (laid, survey)
             } else {
                 // It lies as it did, so what is picked stays, and is taken
                 // hold of anew.
                 self.of[PICKED] = None;
-                Arc::new(Laid::clone(&laid).with_pins(pins))
+                let now = Laid::clone(&laid).with_pins(pins);
+                match there {
+                    Some(there) => (Arc::new(now.with_others(there)), OnceCell::new()),
+                    None => (Arc::new(now), survey),
+                }
             };
             let several = several.map(|(_, s)| s).unwrap_or_default();
             self.shows = Some(Shows { material: made.material, tile, flat, under: below, laid, survey, cards, several });
         } else {
-            let laid = Arc::new(Laid::cut(piece, made.material, tile, flat.size(), cuts).with_pins(pins));
+            let there = others(piece, &read.made, made.material);
+            let laid = Arc::new(Laid::cut(piece, made.material, tile, flat.size(), cuts).with_pins(pins).with_others(there));
             // The pieces and the points are numbered anew.
             (self.picked, self.lit, self.next) = (None, None, None);
             let now = several.filter(|_| one_by_one).map(|(old, Several { picks, .. })| {

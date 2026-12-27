@@ -299,6 +299,13 @@ fn cuts_of(piece: &Piece, meshes: &[(MeshTarget, Arc<Mesh>)]) -> [Cuts; 2] {
 /// Faces, and what is done to them once they alone are picked.
 type Doing = (Vec<u32>, Vec<MeshOp>);
 
+/// How wide the pieces of `doing` are beside what they were, when all are
+/// moved and made smaller alike.
+fn narrowed(doing: &[Doing]) -> Option<f32> {
+    let [MeshOp::UvTransform { matrix }] = &doing.first()?.1[..] else { return None };
+    (matrix[0][0] < 0.995).then_some(matrix[0][0])
+}
+
 /// What `op` does to `faces` of `laid`, mesh by mesh of it.
 fn plan(laid: &Laid, faces: &[u32], op: WrapOp) -> Result<Vec<Doing>, String> {
     let moved = |held: &held::Held, map: Map| {
@@ -473,6 +480,10 @@ impl App {
     /// step of Undo with what `paint` says becomes of its pictures, and with
     /// the copies of its parts that are drawn from further away.
     pub(crate) fn wrap_edit(&mut self, tag: TagId, laid: &Laid, faces: &[u32], op: WrapOp, paint: Paint) -> Result<Done, String> {
+        // These look for room on the picture.
+        let finds = matches!(op, WrapOp::Pack | WrapOp::Even | WrapOp::Own | WrapOp::Flat);
+        let wider = if finds { self.laid_by_hidden(tag, laid)? } else { None };
+        let laid = wider.as_ref().unwrap_or(laid);
         // Pinned points stay, and the rest of it stretches after what moves.
         let pinned = laid.pins.iter().any(|(n, _)| faces.contains(n));
         if let Some(map) = op.map(laid.hold(faces).map_or([[0.0; 2]; 2], |h| h.ends)).filter(|_| pinned) {
@@ -483,7 +494,9 @@ impl App {
         let names = self.wrap_names(tag)?;
         let meshes = self.wrap_meshes(tag)?;
         let mut steps: Steps = Vec::new();
-        for (faces, ops) in plan(laid, faces, op)? {
+        let doing = plan(laid, faces, op)?;
+        let smaller = if op == WrapOp::Pack { narrowed(&doing) } else { None };
+        for (faces, ops) in doing {
             let mut by: Vec<(MeshTarget, Vec<u32>)> = Vec::new();
             for (target, face) in names.of(&faces) {
                 match by.iter_mut().find(|(t, _)| *t == target) {
@@ -517,7 +530,10 @@ impl App {
                 }
             }
         }
-        let said = self.wrap_do(tag, steps, paint)?;
+        let mut said = self.wrap_do(tag, steps, paint)?;
+        if let Some(by) = smaller {
+            said.insert(0, format!("There was no room for the pieces at their size, so each is {:.0}% as wide", by * 100.0));
+        }
         Ok(Done { names: names.of(faces), said })
     }
 
@@ -586,6 +602,8 @@ impl App {
         if laid.pins.iter().any(|(n, _)| faces.contains(n)) {
             return Err(PINNED.to_owned());
         }
+        let wider = self.laid_by_hidden(tag, laid)?;
+        let laid = wider.as_ref().unwrap_or(laid);
         let names = self.wrap_names(tag)?;
         let mut whole: HashMap<Named, u32> = HashMap::new();
         for n in faces {

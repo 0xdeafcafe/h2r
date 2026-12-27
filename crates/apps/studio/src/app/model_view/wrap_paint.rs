@@ -15,7 +15,7 @@ use geometry_edit::{GeometrySession, Target as MeshTarget, TargetKind};
 use map::TagId;
 use tags::PixelFormat;
 
-use super::laid::Made;
+use super::laid::{Laid, Made, lain_on};
 use super::wrap_edit::{Change, Key};
 use crate::app::App;
 use crate::app::bitmap_preview::{NormalAxes, Role, role_of};
@@ -195,6 +195,23 @@ impl App {
             out.push((want.bitmap, at, picture));
         }
         Ok((out, said))
+    }
+
+    /// `laid`, the model `tag` shows, with where the versions of its parts
+    /// that are not shown lie on its pictures taken too, when they do.
+    pub(crate) fn laid_by_hidden(&mut self, tag: TagId, laid: &Laid) -> Result<Option<Laid>, String> {
+        self.read_rest(tag)?;
+        let (rest, session) = (&self.model_view.wraps.rest, &self.modeling.session);
+        let faces = rest.hidden.iter().flat_map(move |(target, mesh)| {
+            let mesh = session.mesh(*target).unwrap_or(mesh);
+            mesh.face_ids().flat_map(move |f| lies(mesh, f).into_iter().map(move |t| (mesh.face_material(f), t)))
+        });
+        let mut all = lain_on(&rest.made, laid.material, faces);
+        if all.is_empty() {
+            return Ok(None);
+        }
+        all.extend(laid.others());
+        Ok(Some(laid.clone().with_others(all)))
     }
 
     /// `want`'s picture repainted, and how many of its pixels were others'.

@@ -106,14 +106,26 @@ pub struct Room {
 
 const ACROSS: usize = CELLS as usize;
 
+/// Whether each cell is one of `cells`.
+fn grid(cells: &HashSet<u32>) -> Vec<bool> {
+    let mut out = vec![false; ACROSS * ACROSS];
+    for n in cells {
+        if let Some(cell) = out.get_mut(*n as usize) {
+            *cell = true;
+        }
+    }
+    out
+}
+
 impl Room {
-    fn new(cells: &HashSet<u32>) -> Self {
+    /// With the cells of [`grid`] that are in use.
+    fn new(cells: &[bool]) -> Self {
         let wide = ACROSS + 1;
         let mut used = vec![0u32; wide * wide];
         for y in 0..ACROSS {
             let mut row = 0;
             for x in 0..ACROSS {
-                row += u32::from(cells.contains(&((y * ACROSS + x) as u32)));
+                row += u32::from(cells[y * ACROSS + x]);
                 used[(y + 1) * wide + x + 1] = used[y * wide + x + 1] + row;
             }
         }
@@ -141,12 +153,35 @@ impl Room {
     }
 }
 
+/// Which of the boxes `of` such sizes is put down when: the tallest first.
+fn tallest(of: &[[f32; 2]]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..of.len()).collect();
+    order.sort_by(|a, b| of[*b][1].total_cmp(&of[*a][1]).then(a.cmp(b)));
+    order
+}
+
+/// Where `put` has all boxes stand at the largest scale it finds room at,
+/// 1 being the most.
+fn largest(put: impl Fn(f32) -> Option<Vec<[f32; 2]>>) -> Option<(f32, Vec<[f32; 2]>)> {
+    if let Some(at) = put(1.0) {
+        return Some((1.0, at));
+    }
+    let (mut lo, mut hi, mut best) = (0.0f32, 1.0f32, None);
+    for _ in 0..24 {
+        let mid = (lo + hi) * 0.5;
+        match put(mid) {
+            Some(at) => (lo, best) = (mid, Some((mid, at))),
+            None => hi = mid,
+        }
+    }
+    best.filter(|(scale, _)| *scale > 1e-3)
+}
+
 /// Puts boxes `of` such sizes on a picture of `size` with `gap` round each,
 /// on shelves, the tallest first: how much smaller they all are, and where
 /// each stands.
 pub fn shelves(of: &[[f32; 2]], size: [f32; 2], gap: f32) -> Option<(f32, Vec<[f32; 2]>)> {
-    let mut order: Vec<usize> = (0..of.len()).collect();
-    order.sort_by(|a, b| of[*b][1].total_cmp(&of[*a][1]).then(a.cmp(b)));
+    let order = tallest(of);
     let put = |scale: f32| {
         let mut at = vec![[0.0; 2]; of.len()];
         let (mut x, mut y, mut tall) = (gap, gap, 0.0f32);
@@ -165,18 +200,30 @@ pub fn shelves(of: &[[f32; 2]], size: [f32; 2], gap: f32) -> Option<(f32, Vec<[f
         }
         Some(at)
     };
-    if let Some(at) = put(1.0) {
-        return Some((1.0, at));
-    }
-    let (mut lo, mut hi, mut best) = (0.0f32, 1.0f32, None);
-    for _ in 0..24 {
-        let mid = (lo + hi) * 0.5;
-        match put(mid) {
-            Some(at) => (lo, best) = (mid, Some((mid, at))),
-            None => hi = mid,
+    largest(put)
+}
+
+/// The same on a picture that others lie on, at `taken`: each box stands in
+/// the first place that has room for it.
+fn between(taken: &HashSet<u32>, of: &[[f32; 2]], size: [f32; 2], gap: f32) -> Option<(f32, Vec<[f32; 2]>)> {
+    let (order, taken) = (tallest(of), grid(taken));
+    let share = |v: [f32; 2]| [0, 1].map(|i| v[i] / size[i].max(1.0));
+    let put = |scale: f32| {
+        let (mut at, mut used) = (vec![[0.0; 2]; of.len()], taken.clone());
+        for &n in &order {
+            let wide = of[n].map(|v| (v * scale).ceil());
+            let to = Room::new(&used).find(share(wide), share([gap; 2]))?;
+            // Each starts on a whole pixel.
+            at[n] = [0, 1].map(|i| (to[i] * size[i]).ceil());
+            let from = share(at[n]).map(|v| (v * CELLS as f32) as usize);
+            let end = share([0, 1].map(|i| at[n][i] + wide[i])).map(|v| ((v * CELLS as f32).ceil() as usize).min(ACROSS));
+            for y in from[1]..end[1] {
+                used[y * ACROSS + from[0].min(end[0])..y * ACROSS + end[0]].fill(true);
+            }
         }
-    }
-    best.filter(|(scale, _)| *scale > 1e-3)
+        Some(at)
+    };
+    largest(put)
 }
 
 /// Evening out makes a piece no more times as large or as small than this,
@@ -237,10 +284,11 @@ impl Laid {
         })
     }
 
-    /// The room on the picture with `faces` taken off it.
+    /// The room on the picture with `faces` taken off it. What others of the
+    /// model lie on has none.
     pub fn room_without(&self, faces: &[u32]) -> Room {
         let gone: HashSet<u32> = faces.iter().copied().collect();
-        let mut used = HashSet::new();
+        let mut used = self.others().clone();
         for (n, f) in self.unwrap.faces().iter().enumerate().filter(|(_, f)| !gone.contains(&f.name.face)) {
             if f.uv != [f.uv[0]; 3]
                 && let Some(uv) = self.unwrap.on_picture(n)
@@ -248,7 +296,7 @@ impl Laid {
                 cells(&uv, &mut used);
             }
         }
-        Room::new(&used)
+        Room::new(&grid(&used))
     }
 
     /// Where `held` would have a place of its own, as a move of it.
@@ -292,8 +340,8 @@ impl Laid {
         [[x, 0.0, left], [0.0, y, top]]
     }
 
-    /// Where every piece goes to lie on the picture beside the others: those
-    /// that share a place still do.
+    /// Where every piece goes to lie on the picture beside the others and
+    /// what else of the model is there: those that share a place still do.
     pub fn packed(&self) -> Result<Vec<(Held, Map)>, String> {
         self.arranged(|_| 1.0)
     }
@@ -331,7 +379,11 @@ impl Laid {
         }
         let held: Vec<(Held, f32)> = places.into_values().filter_map(|(by, faces)| Some((self.hold(&faces)?, by))).collect();
         let sizes: Vec<[f32; 2]> = held.iter().map(|(h, by)| h.size().map(|v| v * by)).collect();
-        let (all, at) = shelves(&sizes, self.pixels(), GAP).ok_or("There are more pieces than the picture has room for")?;
+        let (all, at) = if self.others().is_empty() {
+            shelves(&sizes, self.pixels(), GAP).ok_or("There are more pieces than the picture has room for")?
+        } else {
+            between(self.others(), &sizes, self.pixels(), GAP).ok_or("There is no room for them, as other faces of the model lie on the rest of the picture")?
+        };
         let to = |(held, by): (Held, f32), at: [f32; 2]| {
             let scale = all * by;
             let map = Map([[scale, 0.0, at[0] - scale * held.ends[0][0]], [0.0, scale, at[1] - scale * held.ends[0][1]]]);
