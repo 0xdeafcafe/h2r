@@ -25,7 +25,18 @@ use crate::viewport::desk::{Desk, DeskMut};
 use crate::viewport::placing::ToolOptions;
 use crate::viewport::stage::Stage;
 
+/// The clips a model plays. The Clip screen's documents are h2studio's.
+pub mod anim {
+    mod loaded;
+    pub mod player;
+    mod transport;
+    mod tree;
+    pub(crate) use loaded::{BACKGROUND, GraphKey, sphere_of};
+    pub use loaded::{AnimError, AnimSummary, ModelUser};
+    pub use transport::{HZ, Transport};
+}
 pub(crate) mod art_reads;
+pub(crate) mod attach;
 pub mod byte_map;
 pub mod byte_place;
 pub mod crumbs;
@@ -36,6 +47,7 @@ pub mod field_addr;
 pub mod field_clip;
 pub mod field_range;
 pub mod field_units;
+pub(crate) mod flat_picture;
 pub mod frame;
 pub mod graph;
 pub mod graph_picture;
@@ -54,6 +66,13 @@ pub mod map_tags;
 mod map_undo;
 pub mod material;
 pub mod mesh_tool;
+pub mod model_damage;
+pub mod model_view;
+/// A page opens no model's shape to edit.
+pub(crate) mod modeling {
+    mod section;
+    pub(crate) use section::section_edit;
+}
 pub mod navigation;
 pub(crate) mod object_light;
 pub(crate) mod object_picture;
@@ -72,6 +91,7 @@ pub mod string_ids;
 pub mod tag_api;
 pub mod tag_changes;
 pub mod tag_doc;
+pub(crate) mod tag_raw;
 pub mod tag_record;
 pub mod tag_run;
 pub mod tag_shared;
@@ -114,6 +134,8 @@ mod materials;
 mod pages;
 #[path = "browser/patch_lines.rs"]
 mod patch_lines;
+#[path = "browser/played.rs"]
+mod played;
 #[path = "browser/tables.rs"]
 mod tables;
 
@@ -177,6 +199,8 @@ pub enum Action {
     DuplicateEntry(BlockKind, usize),
     SetFlySpeed(f32),
     SetCameraFov(f32),
+    /// See `App::light_action`.
+    SetLit(bool),
     SetLayers(Layers),
     Tag(TagAction),
     Structure(tag_structure::Command),
@@ -240,6 +264,7 @@ pub struct App {
     log: Log,
     fly_speed: f32,
     camera_fov: f32,
+    unlit: bool,
     /// What the Level pane finds rows by.
     pub filter: String,
     /// The open map's tags and their edits.
@@ -255,6 +280,10 @@ pub struct App {
     /// The materials of our own that are open.
     pub(crate) shader_graphs: shader_edit::ShaderGraphs,
     pub(crate) art_reads: art_reads::ArtReads,
+    /// The reads of the disc that a screen makes in its own frame.
+    disc_waits: disc_reads::Waits,
+    /// What the Preview pane and the Model screen show of a model.
+    pub(crate) model_view: model_view::ModelView,
     /// The game's own tables, of the open disc.
     tables: tables::Tables,
     tag_homes: std::cell::RefCell<Option<(map::TagId, u64, Option<String>, Option<String>)>>,
@@ -283,6 +312,7 @@ impl App {
             log: Log::default(),
             fly_speed: crate::camera::DEFAULT_SPEED,
             camera_fov: crate::camera::DEFAULT_FOV,
+            unlit: false,
             filter: String::new(),
             tags: TagDoc::new(tags::registry::Registry::builtin()),
             tag_views: Default::default(),
@@ -292,6 +322,8 @@ impl App {
             tag_run: None,
             shader_graphs: Default::default(),
             art_reads: Default::default(),
+            disc_waits: Default::default(),
+            model_view: Default::default(),
             tables: Default::default(),
             tag_homes: Default::default(),
             nav: Default::default(),
@@ -373,9 +405,19 @@ impl App {
         }
     }
 
-    /// The page's pictures are drawn in light: nothing turns it off.
+    /// Whether models and materials are drawn in light. The level always is.
     pub(crate) fn lit(&self) -> bool {
-        true
+        !self.unlit
+    }
+
+    /// What lights them, or shows their plain colours.
+    pub(crate) fn light_action(lit: bool) -> Action {
+        Action::SetLit(lit)
+    }
+
+    /// The light button, and Z.
+    pub(crate) fn other_light(&self) -> Action {
+        Self::light_action(self.unlit)
     }
 
     /// The camera's lens: horizontal degrees across 4:3.
@@ -473,6 +515,7 @@ impl App {
             Action::Duplicate => self.duplicate_picked(),
             Action::SetFlySpeed(speed) => self.set_fly_speed(speed),
             Action::SetCameraFov(fov) => self.set_camera_fov(fov),
+            Action::SetLit(lit) => self.unlit = !lit,
             Action::SetLayers(layers) => self.layers = layers,
             Action::Tag(action) => self.run_map_tag(action),
             Action::Structure(command) => self.run_structure(command),

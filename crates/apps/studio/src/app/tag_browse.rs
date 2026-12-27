@@ -27,7 +27,7 @@
 //!
 //! [`TagEntry::elsewhere`]: super::tag_doc::TagEntry::elsewhere
 use std::fs::File;
-use std::io::{BufReader, Read, Seek};
+use std::io::BufReader;
 use std::path::PathBuf;
 
 use editor_core::MapSource;
@@ -36,6 +36,7 @@ use game_render::native_objects_glue::host::{MapReader, NativeMap};
 use map::{Map, ResourceFile, TagId};
 use serde_json::{Value, json};
 
+use super::flat_picture::bitmap_picture;
 use super::map_pack::Picture;
 use super::edit_target::TagsOf;
 pub(super) use super::edited_map::open_reader;
@@ -665,37 +666,7 @@ impl Locator {
     }
 }
 
-pub(crate) fn bitmap_picture<R: Read + Seek>(
-    map: &mut Map<R>,
-    files: &mut assets::ResourceFiles,
-    id: TagId,
-    image: usize,
-) -> Result<Picture, String> {
-    let decoded = tags::DecodedTag::read(map, id).map_err(|e| e.to_string())?;
-    let tags::TagData::Bitmap(b) = decoded.data else {
-        return Err("not a bitmap".into());
-    };
-    let img = b
-        .images
-        .get(image)
-        .ok_or_else(|| format!("the bitmap has {} images", b.images.len()))?;
-    let d = assets::decode_image(img, files).map_err(|e| e.to_string())?;
-    let l = d
-        .levels
-        .into_iter()
-        .find(|l| l.level == 0 && l.face == 0)
-        .ok_or("the image has no base level")?;
-    let n = (l.width * l.height * 4) as usize;
-    let rgba = l.rgba.get(..n).ok_or("the base level is short")?.to_vec();
-    Ok(Picture {
-        width: l.width,
-        height: l.height,
-        rgba,
-    })
-}
-
 impl App {
-
     /// What tag `id` of the shown map's resources are: for a bitmap its
     /// images, for a sound its pitch ranges, permutations and chunks
     /// (through the map's `ugh!`); `null` for other groups.

@@ -3,13 +3,15 @@
 //! not the whole disc: a read runs in the frame that asks for it, and again
 //! once the bytes it lacked are here (`h2_web::on_demand`).
 
+use std::cell::RefCell;
 use std::marker::PhantomData;
+use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 use h2_web::on_demand::{DiscBytes, Wait};
 
 use super::App;
-use super::art_reads::Got;
+use super::art_reads::{Got, Place, READING};
 
 const NO_MAP: &str = "no map is open";
 
@@ -57,6 +59,56 @@ impl<K: Clone + PartialEq, V> Reads<K, V> {
         let got = read(from.as_ref(), &mut self.waiting[i].1, job)?;
         self.waiting.remove(i);
         Some(got)
+    }
+}
+
+/// The reads of [`Disc`] whose bytes are on their way, the newest last.
+#[derive(Clone, Default)]
+pub(crate) struct Waits(Rc<RefCell<Vec<(Place, Wait)>>>);
+
+impl Waits {
+    /// Taken out while it runs: one read may be made inside another.
+    fn take(&self, what: Place) -> Wait {
+        let mut waits = self.0.borrow_mut();
+        let at = waits.iter().position(|(w, _)| *w == what);
+        at.map(|i| waits.remove(i).1).unwrap_or_default()
+    }
+
+    fn keep(&self, what: Place, wait: Wait) {
+        let mut waits = self.0.borrow_mut();
+        if waits.len() >= PLACES {
+            waits.remove(0);
+        }
+        waits.push((what, wait));
+    }
+}
+
+/// The open map's files, read in the frame that asks. It holds nothing of
+/// the app, so a read can fill what the app keeps.
+pub(crate) struct Disc {
+    from: Option<DiscBytes>,
+    waits: Waits,
+}
+
+impl Disc {
+    /// What `job` makes of them, or [`READING`] while their bytes are on
+    /// their way. A run that lacks bytes sees zeroes in their place: what
+    /// `job` filled then is not the disc's and has to be dropped.
+    pub(crate) fn read<T>(&self, what: Place, job: impl FnOnce() -> Got<T>) -> Got<T> {
+        let mut wait = self.waits.take(what);
+        match read(self.from.as_ref(), &mut wait, || Ok(job)) {
+            Some(got) => got,
+            None => {
+                self.waits.keep(what, wait);
+                Err(READING.to_owned())
+            }
+        }
+    }
+}
+
+impl App {
+    pub(crate) fn disc(&self) -> Disc {
+        Disc { from: self.start.bytes.clone(), waits: self.disc_waits.clone() }
     }
 }
 

@@ -5,7 +5,7 @@ use std::sync::mpsc::{self, TryRecvError};
 use std::sync::{Arc, Mutex};
 
 use super::super::App;
-use super::Got;
+use super::{Got, Place};
 use crate::viewport::level::Loading;
 
 /// Reads in flight at once: a material names eight pictures.
@@ -97,6 +97,24 @@ impl App {
     }
 }
 
+/// The open map's files, read in the frame that asks. It holds nothing of
+/// the app, so a read can fill what the app keeps.
+pub(crate) struct Disc;
+
+impl Disc {
+    /// What `job` makes of them. In the browser it can say
+    /// [`super::READING`] instead, and runs again when it is asked again.
+    pub(crate) fn read<T>(&self, _: Place, job: impl FnOnce() -> Got<T>) -> Got<T> {
+        job()
+    }
+}
+
+impl App {
+    pub(crate) fn disc(&self) -> Disc {
+        Disc
+    }
+}
+
 /// One thing read again as its tags are edited, one read at a time: the
 /// count of the document's changes it was started at, and the read.
 pub(crate) struct Again<T>(Option<(u64, Loading<T>)>);
@@ -167,6 +185,14 @@ mod tests {
             std::thread::yield_now();
         };
         assert_eq!((got, reads.busy()), (Ok(10), false));
+    }
+
+    #[test]
+    fn a_read_on_its_way_is_told_from_one_that_failed() {
+        let about = format!("the gun: {}", super::super::READING);
+        assert!(super::super::is_reading(super::super::READING) && super::super::is_reading(&about));
+        assert!(!super::super::is_reading("no map is open"));
+        assert_eq!(Disc.read(("piece", 3), || Ok(7)), Ok(7));
     }
 
     #[test]

@@ -27,7 +27,7 @@ use scenario_edit::native_view::preview::{self, Matrix, Pickable, Piece};
 use serde_json::{Value, json};
 use tags::object::{Context, ResolvedModel};
 
-use super::{elements, string_at, tag_data, tag_id, tag_ref, word};
+use super::tag_raw::{elements, string_at, tag_data, tag_id, tag_ref, word};
 
 /// `hlmt +0x50`, `+0x60`, `+0x70`: the variants, the damage information and
 /// the regions (`crates/formats/tag-defs-data/defs/hlmt.txt`, as every

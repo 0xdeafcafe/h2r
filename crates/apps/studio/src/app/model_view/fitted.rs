@@ -11,9 +11,9 @@ use scenario_edit::native_view::preview::{self, Matrix, Piece};
 use tags::object::Context;
 
 use super::{Setup, tag_api};
-use crate::api::models::attach;
-use crate::app::App;
 use crate::app::anim::{player, sphere_of};
+use crate::app::art_reads::is_reading;
+use crate::app::{App, attach};
 
 /// A thing's pieces, placed from the point it hangs on.
 pub(super) type Pieces = Vec<(Arc<Piece>, Matrix)>;
@@ -38,10 +38,10 @@ pub(super) struct Carried {
 impl App {
     /// What the look of `setup` carries, on `body` posed as `nodes`. What
     /// cannot be drawn is said in `notes`.
-    pub(super) fn model_carried(&mut self, setup: &Setup, body: &Piece, nodes: &[Matrix], bounds: Bounds, notes: &mut Vec<String>) -> Carried {
+    pub(super) fn model_carried(&mut self, setup: &Setup, body: &Piece, nodes: &[Matrix], bounds: Bounds, notes: &mut Vec<String>) -> Result<Carried, String> {
         let mut out = Carried { things: Vec::new(), bounds };
         if !self.model_view.state.fitted {
-            return out;
+            return Ok(out);
         }
         let state = &self.model_view.state;
         let hurt = (state.show_damage && !state.blows.is_empty()).then(|| self.model_hurt_of(setup).ok()).flatten();
@@ -60,6 +60,7 @@ impl App {
             };
             let pieces = match self.model_hung(object, &o.child_marker, notes) {
                 Ok(pieces) => pieces,
+                Err(why) if is_reading(&why) => return Err(why),
                 Err(why) => {
                     notes.push(format!("{} is not drawn: {why}", short(object)));
                     continue;
@@ -75,9 +76,8 @@ impl App {
                 out.things.push(Thing { marker: o.marker.clone(), piece, nodes, sphere });
             }
         }
-        out
+        Ok(out)
     }
-
 
     /// `object`, a tag as `group:name`, as it stands on its point `child`.
     fn model_hung(&mut self, object: &str, child: &str, notes: &mut Vec<String>) -> Result<Pieces, String> {
@@ -89,6 +89,9 @@ impl App {
         }
         let mut said = Vec::new();
         let read = self.read_hung(object, child, &mut said);
+        if read.as_ref().is_err_and(|why| is_reading(why)) {
+            return read;
+        }
         notes.extend_from_slice(&said);
         if let Some(source) = self.model_view.source.as_mut() {
             source.hung.insert(key, (read.clone(), said));
@@ -98,10 +101,15 @@ impl App {
 
     fn read_hung(&mut self, object: &str, child: &str, notes: &mut Vec<String>) -> Result<Pieces, String> {
         let id: TagId = tag_api::find_tag(self.shown_tags(), object).ok_or("this level does not have it")?;
-        let mut map = self.open_shown_map()?;
-        let mut files = self.shown_raw_files()?;
-        let ctx = Context::read(&mut map).map_err(|e| format!("the map's tags: {e}"))?;
-        let pieces = attach::hung(&mut map, &ctx, &mut files, id, child, (Matrix::IDENTITY, 1), notes)?;
+        let (pieces, said) = self.disc().read(("model thing", u64::from(id.0)), || {
+            let mut said = Vec::new();
+            let mut map = self.open_shown_map()?;
+            let mut files = self.shown_raw_files()?;
+            let ctx = Context::read(&mut map).map_err(|e| format!("the map's tags: {e}"))?;
+            let pieces = attach::hung(&mut map, &ctx, &mut files, id, child, (Matrix::IDENTITY, 1), &mut said)?;
+            Ok((pieces, said))
+        })?;
+        notes.extend(said);
         Ok(pieces.into_iter().map(|(piece, at)| (Arc::new(piece), at)).collect())
     }
 }

@@ -37,8 +37,10 @@ use crate::app::live::Change;
 use crate::app::tag_doc::TagDoc;
 use crate::app::{tag_api, world::Source};
 
+mod kind;
 pub mod stage;
 
+pub use kind::Kind;
 use stage::{Pose, Spot};
 
 /// The player's saved place, kept in the game while a tag is tried.
@@ -51,40 +53,6 @@ const QUIET: Duration = Duration::from_millis(400);
 const UNSEEN: u32 = 30;
 /// Player starts looked over for room.
 const STARTS: usize = 8;
-
-/// What is done with the tag.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
-    Drive,
-    Fire,
-    Damage,
-}
-
-impl Kind {
-    pub const ALL: [Self; 3] = [Self::Drive, Self::Fire, Self::Damage];
-
-    pub fn id(self) -> &'static str {
-        match self {
-            Self::Drive => "drive",
-            Self::Fire => "fire",
-            Self::Damage => "damage",
-        }
-    }
-
-    pub fn parse(id: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|k| k.id() == id)
-    }
-
-    /// What can be done with a tag of `group`, the likeliest first.
-    pub fn of(group: map::FourCC) -> &'static [Self] {
-        match &group.0 {
-            b"vehi" => &[Self::Drive, Self::Damage],
-            b"weap" | b"proj" | b"effe" => &[Self::Fire],
-            b"hlmt" | b"bipd" | b"bloc" => &[Self::Damage],
-            _ => &[],
-        }
-    }
-}
 
 /// A part of the stage a vehicle is put at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

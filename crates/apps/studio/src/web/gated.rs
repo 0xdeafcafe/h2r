@@ -95,7 +95,7 @@ pub const GATED: &[Gated] = &[
     },
     Gated {
         name: "Sound audition",
-        why: "the page reads no sound data",
+        why: "the page has no way to play one yet",
         instead: "none",
     },
     Gated {

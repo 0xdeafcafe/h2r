@@ -29,15 +29,6 @@ use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{end_at, mid, scroll};
 use crate::ui::shell::Cx;
 
-/// A tab's word and what it is for.
-pub(super) fn tab(kind: Kind) -> (&'static str, &'static str) {
-    match kind {
-        Kind::Drive => ("Drive", "Puts you in it, in the running game"),
-        Kind::Fire => ("Fire", "Puts it in your hands, in the running game"),
-        Kind::Damage => ("Damage", "Hurts it, here and in the running game"),
-    }
-}
-
 fn icon(kind: Kind) -> Icon {
     match kind {
         Kind::Drive => Icon::Vehicle,

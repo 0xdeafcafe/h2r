@@ -12,7 +12,9 @@ use ::tags::repo::TagKey;
 
 use crate::app::model_view::{Setup, SetupEdit};
 use crate::app::tag_doc::TagEntry;
-use crate::app::{Action, App, Doc, tag_tree};
+#[cfg(feature = "native")]
+use crate::app::{Action, Doc};
+use crate::app::{App, tag_tree};
 use crate::fields::model_view;
 use crate::play::try_it::Kind;
 use crate::theme;
@@ -68,6 +70,15 @@ enum Tab {
     Try(Kind),
 }
 
+/// The word of the tab that tries it, and what it is for.
+fn try_words(kind: Kind) -> (&'static str, &'static str) {
+    match kind {
+        Kind::Drive => ("Drive", "Puts you in it, in the running game"),
+        Kind::Fire => ("Fire", "Puts it in your hands, in the running game"),
+        Kind::Damage => ("Damage", "Hurts it, here and in the running game"),
+    }
+}
+
 /// The pane's tabs for what it shows of a tag of `group`.
 fn tabs_of(shows: Shows, group: FourCC) -> Vec<(Tab, (&'static str, &'static str))> {
     let look = match shows {
@@ -79,7 +90,7 @@ fn tabs_of(shows: Shows, group: FourCC) -> Vec<(Tab, (&'static str, &'static str
     if shows == Shows::Model {
         out.push((Tab::Materials, ("Materials", "What its parts wear")));
     }
-    out.extend(Kind::of(group).iter().map(|kind| (Tab::Try(*kind), super::try_it::tab(*kind))));
+    out.extend(Kind::of(group).iter().map(|kind| (Tab::Try(*kind), try_words(*kind))));
     out
 }
 
@@ -165,6 +176,12 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut Preview, t: &TagEntry) {
                 }
             }
         }
+        #[cfg(not(feature = "native"))]
+        Shows::Effect => {
+            let why = "An effect is drawn in h2studio. Its fields are here";
+            feedback::empty(ui, "tag-preview-none", Icon::Show, "Not in the browser", why, None, room);
+        }
+        #[cfg(feature = "native")]
         Shows::Effect => {
             let studio = &mut *cx.studio;
             scroll(ui, "##tag-preview-effect", room, || studio.tags.fx.hover(ui, cx.app, t.id, cx.gpu, &mut studio.map_list, w));
@@ -189,10 +206,16 @@ fn tools(cx: &mut Cx<'_, '_>, id: TagId, what: Shows, end: [f32; 2]) -> f32 {
         }
         ui.same_line_with_spacing(0.0, 0.0);
     }
-    let doc = Doc::Tag(id);
-    let off = cx.app.in_game_off(doc);
-    if Tool::new("tag-preview-game", Icon::Play, "Show in the game", "Puts it in front of you in the running game").off(off.as_deref()).show(ui) {
-        cx.actions.push(Action::PreviewInGame(Some(doc)));
+    let game = Tool::new("tag-preview-game", Icon::Play, "Show in the game", "Puts it in front of you in the running game");
+    #[cfg(not(feature = "native"))]
+    game.off(Some("Not in the browser: no game runs beside the page")).show(ui);
+    #[cfg(feature = "native")]
+    {
+        let doc = Doc::Tag(id);
+        let off = cx.app.in_game_off(doc);
+        if game.off(off.as_deref()).show(ui) {
+            cx.actions.push(Action::PreviewInGame(Some(doc)));
+        }
     }
     width + 2.0 * space::ICON
 }
@@ -345,6 +368,13 @@ fn picture(cx: &mut Cx<'_, '_>, key: &TagKey, [_, h]: [f32; 2]) {
     studio.tags.visual.draw_in_well(cx.ui, cx.app, key, cx.gpu, &mut studio.map_list, "tag-form", tall);
 }
 
+#[cfg(not(feature = "native"))]
+fn sound(cx: &mut Cx<'_, '_>, _: TagId, _: bool, room: [f32; 2]) {
+    let why = "A sound plays in h2studio. Its fields are here";
+    feedback::empty(cx.ui, "tag-preview-none", Icon::Sound, "Not in the browser", why, None, room);
+}
+
+#[cfg(feature = "native")]
 fn sound(cx: &mut Cx<'_, '_>, id: TagId, looping: bool, room: [f32; 2]) {
     let ui = cx.ui;
     let [x, y] = ui.cursor_screen_pos();

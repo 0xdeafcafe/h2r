@@ -45,7 +45,6 @@ pub mod form;
 pub mod fx;
 mod level;
 mod marks;
-#[cfg(feature = "native")]
 pub mod model_view;
 mod paste;
 pub mod picker;

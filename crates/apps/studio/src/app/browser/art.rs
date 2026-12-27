@@ -4,13 +4,16 @@
 //! read of them runs inside `app::art_reads`', which waits for the bytes the
 //! page has not got yet (`h2_web::on_demand`).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
+use geometry_edit::mesh_edit::Mesh;
 use h2_web::scenario::maps_path;
-use map::{Map, MapReader, NativeMap, ResourceFile};
+use map::{Map, MapReader, NativeMap, ResourceFile, TagId};
 use scenario_edit::geometry::SHARED_CACHES;
+use tags::repo::TagKey;
 
-use super::App;
+use super::{App, tag_api};
 use super::art_reads::MapKey;
 use super::edited_map::{AnyMap, Reader, edited_reader, open_reader};
 
@@ -20,6 +23,10 @@ pub(crate) struct ShownMap {
     /// The files its raw pointers select.
     files: Vec<(ResourceFile, PathBuf)>,
     patches: Vec<(u32, Vec<u8>)>,
+}
+
+fn open_file(path: &Path) -> Result<hostfs::portable::File, String> {
+    hostfs::portable::File::open(path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 impl ShownMap {
@@ -36,16 +43,20 @@ impl ShownMap {
         Ok((Map::from_reader(r).map_err(|e| format!("{name}: {e}"))?, files))
     }
 
-    fn reader(self) -> Result<(Reader, assets::ResourceFiles), String> {
-        let name = self.path.display().to_string();
-        let open = |path: &PathBuf| hostfs::portable::File::open(path).map_err(|e| format!("{}: {e}", path.display()));
+    fn files(&self) -> Result<assets::ResourceFiles, String> {
         let mut files = assets::ResourceFiles::new();
         for (which, path) in &self.files {
-            let file = open(path)?;
+            let file = open_file(path)?;
             let len = file.metadata().map_err(|e| format!("{}: {e}", path.display()))?.len();
             files.set_reader(*which, file, 0, len);
         }
-        let reader = || -> Result<Reader, String> { Ok((Box::new(open(&self.path)?), None, name.clone())) };
+        Ok(files)
+    }
+
+    fn reader(self) -> Result<(Reader, assets::ResourceFiles), String> {
+        let name = self.path.display().to_string();
+        let files = self.files()?;
+        let reader = || -> Result<Reader, String> { Ok((Box::new(open_file(&self.path)?), None, name.clone())) };
         Ok((edited_reader(reader, self.patches)?, files))
     }
 }
@@ -64,6 +75,30 @@ impl App {
 
     pub fn open_shown_map_edited(&self) -> Result<AnyMap, String> {
         Ok(self.shown_map()?.open()?.0)
+    }
+
+    /// The same as it is in its file, without the edits.
+    pub fn open_shown_map(&self) -> Result<AnyMap, String> {
+        let map = ShownMap { patches: Vec::new(), ..self.shown_map()? };
+        Ok(map.open()?.0)
+    }
+
+    /// The files its raw pointers select.
+    pub fn shown_raw_files(&self) -> Result<assets::ResourceFiles, String> {
+        self.shown_map()?.files()
+    }
+
+    /// What a preview of `key` is read from.
+    pub(crate) fn tag_preview_source(&mut self, key: &TagKey) -> Result<(AnyMap, assets::ResourceFiles, TagId), String> {
+        let tag = format!("{}:{}", tags::defs::fourcc_text(key.group), key.path);
+        let id = tag_api::find_tag(&self.tags, &tag).ok_or("This level does not have it")?;
+        let (map, files) = self.shown_map()?.open()?;
+        Ok((map, files, id))
+    }
+
+    /// The meshes of the model's open sections: a page opens none.
+    pub(crate) fn model_section_meshes(&self, _: TagId, _: usize) -> Vec<(usize, Arc<Mesh>)> {
+        Vec::new()
     }
 
     /// The map the art screens read from. A page's sessions each count from

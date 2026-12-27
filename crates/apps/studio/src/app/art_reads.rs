@@ -21,11 +21,24 @@ use super::{App, object_light, shader_users, tag_api};
 #[cfg(feature = "native")]
 mod aside;
 #[cfg(feature = "native")]
-pub(crate) use aside::{Again, Reads};
+pub(crate) use aside::{Again, Disc, Reads};
 #[cfg(not(feature = "native"))]
-pub(crate) use super::disc_reads::{Again, Reads};
+pub(crate) use super::disc_reads::{Again, Disc, Reads};
 
 pub(crate) type Got<V> = Result<V, String>;
+
+/// What a read of [`Disc`] is of: its kind, and which.
+pub(crate) type Place = (&'static str, u64);
+
+/// What [`Disc::read`] says while its bytes are on their way. It is no
+/// answer: nothing may keep it, and asking again a frame later is how the
+/// bytes come.
+pub(crate) const READING: &str = "Reading it from the disc";
+
+/// Whether `why` is [`READING`], said by itself or about something.
+pub(crate) fn is_reading(why: &str) -> bool {
+    why.ends_with(READING)
+}
 
 /// Which map reads are of: the open level's count of what it opened, and the
 /// map browsed instead of it.

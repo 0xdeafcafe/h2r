@@ -100,7 +100,7 @@ impl Studio {
         self.keys(ui, app, &mut actions);
         let page = app.front_page();
         self.page_frame(ui, app, gpu, page, r, &mut actions);
-        self.card.draw(ui, app);
+        self.card.draw(ui, app, gpu, &mut self.map_list);
         shell::doc_tabs::answer(&mut self.shell, app, &mut actions);
         if let Some(address) = shell::tab_menu::take_reveal() {
             self.library.select(&address);

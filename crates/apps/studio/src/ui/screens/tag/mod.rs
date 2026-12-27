@@ -19,7 +19,6 @@ pub(in crate::ui) mod jump;
 mod levels;
 mod links;
 pub(in crate::ui) mod path;
-#[cfg(feature = "native")]
 mod preview;
 mod rename;
 pub(in crate::ui) mod side;
@@ -29,7 +28,7 @@ mod try_it;
 mod views;
 
 #[cfg(not(feature = "native"))]
-use browser::{history, levels, preview};
+use browser::{history, levels, try_it};
 pub(super) use form::missing;
 pub(super) use rename::draw as renames;
 
