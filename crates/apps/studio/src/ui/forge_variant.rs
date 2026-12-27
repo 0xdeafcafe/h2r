@@ -226,7 +226,7 @@ fn picker_dialog(ui: &Ui, app: &mut App, st: &mut ForgeVariantUi, actions: &mut 
             actions.push(Action::OpenAsset { asset, map: None });
             close = true;
         }
-        close | controls::ghost(ui, "Close", "forge-open-close")
+        close | tips::told(ui, controls::ghost(ui, "Close", "forge-open-close"), "Closes the list and leaves the open variant as it is")
     });
     app.forge_variants.picker = want;
 }
@@ -248,7 +248,7 @@ fn live(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
             actions.push(Action::Forge(ForgeAction::Refresh));
         }
         tips::says(ui, "Read the game's things again");
-    } else if controls::ghost(ui, &format!("{} Start in Forge", icon::MAP), "forge-live-start") {
+    } else if tips::told(ui, controls::ghost(ui, &format!("{} Start in Forge", icon::MAP), "forge-live-start"), "Runs the map in the game's Forge, where edits here show at once") {
         actions.push(Action::Forge(ForgeAction::Play));
     }
     if let Some(e) = &state.error {
@@ -398,7 +398,7 @@ fn field_control(ui: &Ui, st: &mut ForgeVariantUi, target: &str, field: &str, va
     let id = format!("forge-field-{key}");
     let width = ui.content_region_avail()[0];
     if let FieldValue::Bool(on) = value {
-        if controls::switch(ui, field, &id, *on) {
+        if tips::told(ui, controls::switch(ui, field, &id, *on), "Turns this property of the picked piece on or off") {
             actions.push(Action::Forge(ForgeAction::Set {
                 target: target.to_owned(),
                 field: field.to_owned(),
@@ -416,12 +416,12 @@ fn field_control(ui: &Ui, st: &mut ForgeVariantUi, target: &str, field: &str, va
         let changed = match value {
             FieldValue::Int(_) => {
                 let mut i = entry.1[0] as i64;
-                let changed = theme::number_i64(ui, &id, &mut i, width, 0.2, -1_000_000_000, 1_000_000_000);
+                let changed = tips::told(ui, theme::number_i64(ui, &id, &mut i, width, 0.2, -1_000_000_000, 1_000_000_000), format!("{field}: drag, or type a whole number"));
                 entry.1[0] = i as f32;
                 changed
             }
-            FieldValue::Float(_) => theme::number_f32(ui, &id, &mut entry.1[0], width, 0.05, 3),
-            _ => theme::number_row_f32(ui, &id, &mut entry.1, width, 0.05, 3, true),
+            FieldValue::Float(_) => tips::told(ui, theme::number_f32(ui, &id, &mut entry.1[0], width, 0.05, 3), format!("{field}: drag, or type a number")),
+            _ => tips::told(ui, theme::number_row_f32(ui, &id, &mut entry.1, width, 0.05, 3, true), format!("{field}: drag a number, or type it")),
         };
         if changed {
             st.pending = Some(Pending {
@@ -503,14 +503,14 @@ pub(crate) fn properties(
         actions.push(Action::Forge(ForgeAction::SetProperty { target: target.to_owned(), property }));
     };
     // One row of chips: `none` clears, the rest set a value.
-    let chips = |ui: &Ui, title: &str, key: &str, options: &[String], current: Option<usize>| -> Option<Option<usize>> {
+    let chips = |ui: &Ui, title: &str, key: &str, does: &str, options: &[String], current: Option<usize>| -> Option<Option<usize>> {
         ui.text_disabled(title);
         let mut picked = None;
         controls::action_group(ui, |row| {
             for (i, text) in std::iter::once("None".to_owned()).chain(options.iter().cloned()).enumerate() {
                 let width = controls::filter_chip_width(row.ui(), None, &text);
                 let on = current.map_or(0, |c| c + 1) == i;
-                if row.item(width, |ui| controls::filter_chip(ui, None, &text, &format!("forge-prop-{key}-{target}-{i}"), on)) && !on {
+                if row.item(width, |ui| tips::told(ui, controls::filter_chip(ui, None, &text, &format!("forge-prop-{key}-{target}-{i}"), on), does)) && !on {
                     picked = Some(i.checked_sub(1));
                 }
             }
@@ -520,21 +520,21 @@ pub(crate) fn properties(
     match block {
         BlockKind::NetgameEquipment => {
             let teams: Vec<String> = (0..forge_doc::PROPERTY_TEAMS).map(|t| (t + 1).to_string()).collect();
-            if let Some(p) = chips(ui, "Team", "team", &teams, now.team.map(usize::from)) {
+            if let Some(p) = chips(ui, "Team", "team", "Whose the piece is: this team's, or anyone's with None", &teams, now.team.map(usize::from)) {
                 set(Property::Team(p.map(|t| t as u8)));
             }
             let clips: Vec<String> = (0..=forge_doc::SPARE_CLIPS_MAX).map(|c| c.to_string()).collect();
-            if let Some(p) = chips(ui, "Spare clips", "clips", &clips, now.spare_clips.map(usize::from)) {
+            if let Some(p) = chips(ui, "Spare clips", "clips", "How many spare clips the weapon lies there with", &clips, now.spare_clips.map(usize::from)) {
                 set(Property::SpareClips(p.map(|c| c as u8)));
             }
-            if controls::switch(ui, "Placed at round start", &format!("forge-prop-start-{target}"), !now.held) {
+            if tips::told(ui, controls::switch(ui, "Placed at round start", &format!("forge-prop-start-{target}"), !now.held), "Puts the piece on the map as a round starts, not only once it respawns") {
                 set(Property::PlaceAtStart(if now.held { None } else { Some(false) }));
             }
         }
         BlockKind::StartingLocations => {
             let weights = vec!["Low".to_owned(), "High".to_owned()];
             let current = now.weight.map(|w| usize::from(w == SpawnWeight::High));
-            if let Some(p) = chips(ui, "Spawn weight", "weight", &weights, current) {
+            if let Some(p) = chips(ui, "Spawn weight", "weight", "How likely the game is to start a player here", &weights, current) {
                 set(Property::Weight(p.map(|i| if i == 0 { SpawnWeight::Low } else { SpawnWeight::High })));
             }
         }
@@ -545,7 +545,7 @@ pub(crate) fn properties(
                 for (index, name) in ENGINES {
                     let width = controls::filter_chip_width(row.ui(), None, name);
                     let on = set_now.has(index);
-                    if row.item(width, |ui| controls::filter_chip(ui, None, name, &format!("forge-prop-game-{target}-{index}"), on)) {
+                    if row.item(width, |ui| tips::told(ui, controls::filter_chip(ui, None, name, &format!("forge-prop-game-{target}-{index}"), on), "Uses the piece in this game type")) {
                         let mut engines = set_now.engines();
                         if on {
                             engines.retain(|e| *e != index);
@@ -692,7 +692,7 @@ pub(super) fn window(
                         properties(ui, &open.doc, thing.block, &target, actions);
                         controls::action_group(ui, |row| {
                             turn(row, thing, &target, actions);
-                            if row.ghost("Delete", &format!("forge-delete-{target}")) {
+                            if tips::told(row.ui(), row.ghost("Delete", &format!("forge-delete-{target}")), "Takes the piece out of the variant") {
                                 actions.push(Action::Forge(ForgeAction::Delete { target: target.clone() }));
                             }
                         });

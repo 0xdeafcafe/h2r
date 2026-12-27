@@ -18,7 +18,17 @@ const WIDTH: f32 = 540.0;
 const SCOPE_LABELS: [&str; 3] = ["Current map", "Maps...", "All custom maps"];
 const BSP_LABELS: [&str; 2] = ["All BSPs", "One BSP"];
 const TIER_LABELS: [&str; 3] = ["Draft", "Standard", "Final"];
+const TIER_DOES: [&str; 3] = [
+    "The quickest bake, at the level's own density. About 6 s a BSP",
+    "Bakes at the level's own density. About 6 s a BSP",
+    "Bakes at the density the map's recipe asks for, which takes longer",
+];
 const MEMORY_LABELS: [&str; 3] = ["Low", "Balanced", "High"];
+const MEMORY_DOES: [&str; 3] = [
+    "Holds one group of 384 MiB at a time, and leaves the rest of the Mac free",
+    "Holds larger groups than Low, for a quicker bake",
+    "Holds the largest groups, for the quickest bake",
+];
 
 /// The Generate lightmaps page's body (`LinkPage::GenerateLightmaps`,
 /// docs/apps/studio/frame.md, "Tool pages"), open while
@@ -44,7 +54,7 @@ fn form(ui: &Ui, app: &mut App) -> bool {
     let d = &mut app.light_bake.dialog;
 
     theme::section(ui, "Maps");
-    if let Some(i) = controls::segmented(ui, &SCOPE_LABELS, "lq-scope", d.scope as usize) {
+    if let Some(i) = controls::segmented_tips(ui, &SCOPE_LABELS, &["Bakes the level that is open", "Bakes the maps you pick below", "Bakes every map made here"], "lq-scope", d.scope as usize) {
         d.scope = [Scope::Current, Scope::Maps, Scope::All][i];
     }
     match d.scope {
@@ -60,20 +70,20 @@ fn form(ui: &Ui, app: &mut App) -> bool {
     }
 
     theme::section(ui, "Tier");
-    if let Some(i) = controls::segmented(ui, &TIER_LABELS, "lq-tier", d.tier) {
+    if let Some(i) = controls::segmented_tips(ui, &TIER_LABELS, &TIER_DOES, "lq-tier", d.tier) {
         d.tier = i;
     }
-    tips::says(ui, "Draft and Standard bake at 1x (about 6 s a BSP); Final at the recipe's density");
+
     ui.spacing();
     controls::toggle(ui, "Skip maps already up to date", "lq-skip", &mut d.skip_up_to_date);
     tips::says(ui, 
         "On keeps BSPs already baked at this tier or higher; off bakes this tier again",
     );
     theme::section(ui, "Memory");
-    if let Some(i) = controls::segmented(ui, &MEMORY_LABELS, "lq-memory", d.memory) {
+    if let Some(i) = controls::segmented_tips(ui, &MEMORY_LABELS, &MEMORY_DOES, "lq-memory", d.memory) {
         d.memory = i;
     }
-    tips::says(ui, "How much a bake holds at once: Low one 384 MiB page group; Balanced and High larger groups");
+
 
     ui.separator();
     let plan = d.plan(current.as_deref(), &all);
@@ -89,13 +99,13 @@ fn form(ui: &Ui, app: &mut App) -> bool {
         Err(why) => Some(why.as_str()),
         Ok(_) => None,
     };
-    let generate = controls::primary_action_off(ui, "Generate", "lq-generate", off);
+    let generate = tips::told(ui, controls::primary_action_off(ui, "Generate", "lq-generate", off), "Adds these maps to the queue and starts baking");
     ui.same_line();
-    let cancel = controls::ghost(ui, "Cancel", "lq-cancel");
+    let cancel = tips::told(ui, controls::ghost(ui, "Cancel", "lq-cancel"), "Closes this without baking anything");
     let has_queue = !app.light_bake.queue.items.is_empty();
     if has_queue {
         ui.same_line();
-        if controls::ghost(ui, "Show queue", "lq-show-queue") {
+        if tips::told(ui, controls::ghost(ui, "Show queue", "lq-show-queue"), "Goes back to the maps that are baking or waiting") {
             app.light_bake.dialog.setup = false;
         }
     }
@@ -117,13 +127,13 @@ fn current_map(ui: &Ui, d: &mut Dialog, current: Option<&str>) {
         Some(map) => controls::readout(ui, &format!("Map: {map}"), None),
         None => controls::readout(ui, "No level is open: pick maps, or all maps", Some(theme::WARN)),
     }
-    if let Some(i) = controls::segmented(ui, &BSP_LABELS, "lq-bsps", usize::from(!d.all_bsps)) {
+    if let Some(i) = controls::segmented_tips(ui, &BSP_LABELS, &["Bakes every part of the level", "Bakes the one part whose number you give"], "lq-bsps", usize::from(!d.all_bsps)) {
         d.all_bsps = i == 0;
     }
     if !d.all_bsps {
         ui.same_line();
         ui.set_next_item_width(90.0);
-        if ui.input_int("BSP###lq-bsp", &mut d.bsp) {
+        if tips::told(ui, ui.input_int("BSP###lq-bsp", &mut d.bsp), "BSP: which part of the level to bake, by its number from 0") {
             d.bsp = d.bsp.clamp(0, i32::from(u16::MAX));
         }
     }
@@ -148,7 +158,7 @@ fn map_list(ui: &Ui, d: &mut Dialog, sections: &[Section]) {
             let all_on = section.maps.iter().all(|(stem, _)| d.picked.contains(stem));
             controls::readout(ui, &section.label.to_uppercase(), Some(theme::FAINT));
             ui.same_line_with_pos(width - 110.0);
-            if controls::ghost(ui, if all_on { "Clear" } else { "Select all" }, &format!("lq-section-{n}")) {
+            if tips::told(ui, controls::ghost(ui, if all_on { "Clear" } else { "Select all" }, &format!("lq-section-{n}")), "Picks every map of this group, or none of them") {
                 for (stem, _) in &section.maps {
                     if all_on {
                         d.picked.remove(stem);
@@ -160,7 +170,7 @@ fn map_list(ui: &Ui, d: &mut Dialog, sections: &[Section]) {
             for (stem, title) in &section.maps {
                 let label = if title.eq_ignore_ascii_case(stem) { title.clone() } else { format!("{title} \u{b7} {stem}") };
                 let mut on = d.picked.contains(stem);
-                if controls::toggle(ui, &label, &format!("lq-map-{n}-{stem}"), &mut on) {
+                if tips::told(ui, controls::toggle(ui, &label, &format!("lq-map-{n}-{stem}"), &mut on), "Bakes this map with the others that are on") {
                     if on {
                         d.picked.insert(stem.clone());
                     } else {
@@ -199,15 +209,15 @@ fn queue_view(ui: &Ui, app: &mut App) -> bool {
     }
     let mut close = false;
     if active {
-        if controls::action(ui, "Cancel queue", "lq-cancel-queue") {
+        if tips::told(ui, controls::action(ui, "Cancel queue", "lq-cancel-queue"), "Stops the bake that is running and drops those that wait") {
             app.light_bake.dialog.note = app.light_queue_cancel().err();
         }
         ui.same_line();
-    } else if controls::action(ui, "New bake", "lq-new") {
+    } else if tips::told(ui, controls::action(ui, "New bake", "lq-new"), "Chooses maps and a tier for another bake") {
         app.light_bake.dialog.setup = true;
         ui.same_line();
     }
-    if controls::ghost(ui, "Close", "lq-close") {
+    if tips::told(ui, controls::ghost(ui, "Close", "lq-close"), "Closes this. Bakes that are running carry on") {
         close = true;
     }
     if let Some(note) = &app.light_bake.dialog.note {
