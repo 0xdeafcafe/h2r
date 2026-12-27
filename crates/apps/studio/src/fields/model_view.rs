@@ -185,10 +185,7 @@ pub(crate) fn look(
 
 /// Look at the model from `by` further round and up, `nearer` times as near.
 pub(crate) fn turn(app: &mut App, by: [f32; 2], nearer: f32) {
-    let orbit = &mut app.model_view.state.orbit;
-    orbit.yaw -= by[0];
-    orbit.pitch = (orbit.pitch + by[1]).clamp(-1.5, 1.5);
-    orbit.zoom = (orbit.zoom / nearer.max(0.01)).clamp(0.05, 20.0);
+    app.model_view.state.orbit.turn(by, nearer);
 }
 
 /// The posed model drawn for the well: Textured on the GPU, Shaded and

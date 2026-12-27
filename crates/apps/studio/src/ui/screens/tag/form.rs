@@ -4,7 +4,7 @@
 
 use dear_imgui_rs::{ChildFlags, PopupQueryFlags, Ui, WindowFlags};
 
-use super::{View, copy_to, find, front, jump, show};
+use super::{View, copy_to, find, front, jump, show, steer};
 use crate::app::disc::DiscAction;
 use crate::app::panel_state::Panel;
 use crate::app::shell::LinkPage;
@@ -44,6 +44,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, t: &TagEntry) {
         }
         return;
     }
+    steer::draw(cx, t);
     let dialogs = cx.studio.dialogs;
     let (app, st, actions) = (&mut *cx.app, &mut cx.studio.tags, &mut *cx.actions);
     st.data_active = true;

@@ -17,6 +17,7 @@ mod links;
 pub(in crate::ui) mod path;
 mod preview;
 pub(in crate::ui) mod side;
+pub(in crate::ui) mod steer;
 mod try_it;
 mod views;
 

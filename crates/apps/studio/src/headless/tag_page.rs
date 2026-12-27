@@ -14,9 +14,14 @@ const SIZES: [[f32; 2]; 3] = [[900.0, 640.0], [1280.0, 800.0], [1920.0, 1080.0]]
 
 /// The weapon's page in front on its Tag data tab, as a hop from Here.
 fn open_weapon(h: &mut Headless, app: &mut App) {
+    open_tag(h, app, *b"weap", "objects\\test\\blaster", crate::app::tag_tests::weap_id());
+}
+
+/// The same, of the tag `id`.
+fn open_tag(h: &mut Headless, app: &mut App, group: [u8; 4], path: &str, id: map::TagId) {
     // The page alone at the reference width: World beside off.
     app.frame.world_beside = Some(false);
-    let key = ::tags::repo::TagKey::new(map::FourCC(*b"weap"), "objects\\test\\blaster");
+    let key = ::tags::repo::TagKey::new(map::FourCC(group), path);
     app.frame.chain.restore(None);
     app.frame.chain.hop(crate::app::frame::Link {
         address: crate::app::graph::Address::tag(&key),
@@ -25,9 +30,9 @@ fn open_weapon(h: &mut Headless, app: &mut App) {
         scope: crate::app::frame::Scope::Everywhere,
     });
     h.frames(app, 2).unwrap();
-    let weapon = Doc::Tag(crate::app::tag_tests::weap_id());
-    if app.front_doc() != Some(weapon) {
-        app.dispatch(Action::OpenDoc(weapon));
+    let doc = Doc::Tag(id);
+    if app.front_doc() != Some(doc) {
+        app.dispatch(Action::OpenDoc(doc));
     }
     h.frames(app, 4).unwrap();
 }
@@ -558,5 +563,77 @@ fn a_string_opens_what_uses_it() {
     assert!(h.scene.find("###string-ids-ok").is_err());
     h.screenshot(&mut app, 4, &super::frame_shots::out_dir().join("tag-string-used.png")).unwrap();
     assert_eq!(scans(), before, "nothing drawn read the level");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// **Steer in 3D**: a marker is dragged over its model, put back, looked
+/// through and kept. Keep is one undo step and Escape writes nothing.
+#[test]
+fn a_marker_is_steered_over_its_model() {
+    use dear_imgui_rs::Key;
+
+    use crate::script::Button::Left;
+    const FIELD: &str = "marker_groups[0].markers[0].translation";
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(mut h) = super::gate::renderer([1280.0, 800.0], 1.0) else {
+        return;
+    };
+    let dir = temp("steer");
+    let map = crate::api::anim::tests::anim_map_parts(true, true, &["gun"], &|_, _| ());
+    let (mut app, ..) = crate::app::tag_tests::app_with_registry(&dir, map, tags::registry::Registry::builtin());
+    let (mode, name) = app.shown_tags().tags().iter().find(|t| t.group.0 == *b"mode").map(|t| (t.id, t.name.clone())).unwrap();
+    h.frames(&mut app, 4).unwrap();
+    open_tag(&mut h, &mut app, *b"mode", &name, mode);
+    let place = app.steer_place(mode, FIELD).unwrap();
+    let was = app.steer_read(&place).unwrap();
+    let steps = app.shown_tags().undo_len();
+    let shots = super::frame_shots::out_dir();
+    let _ = std::fs::create_dir_all(&shots);
+    let open = |h: &mut Headless, app: &mut App| {
+        h.studio.tags.panel.steer = Some((mode, FIELD.to_owned()));
+        h.frames(app, 5).unwrap();
+        assert!(h.scene.find("###tag-steer-ok").is_ok(), "the dialog is up");
+    };
+    let drag = |h: &mut Headless, app: &mut App, from: &str, by: [f32; 2]| {
+        h.step(app, &Step::Hover(from.into())).unwrap();
+        let [x, y] = h.scene.find(from).unwrap().1;
+        for step in [Step::Down, Step::Move(format!("{},{}", x + by[0], y + by[1])), Step::Up, Step::Wait(3)] {
+            h.step(app, &step).unwrap();
+        }
+    };
+
+    // Moved, then Escape: nothing is written.
+    open(&mut h, &mut app);
+    h.screenshot(&mut app, 4, &shots.join("tag-steer-outside.png")).unwrap();
+    drag(&mut h, &mut app, "##tag-steer-move", [60.0, 20.0]);
+    h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
+    h.frames(&mut app, 3).unwrap();
+    assert!(h.scene.find("###tag-steer-ok").is_err(), "Escape closes it");
+    assert_eq!((app.steer_read(&place).unwrap(), app.shown_tags().undo_len()), (was, steps));
+
+    // Moved and put back, then Keep: it is where it was, so no step.
+    open(&mut h, &mut app);
+    drag(&mut h, &mut app, "##tag-steer-move", [60.0, 20.0]);
+    h.step(&mut app, &Step::Click("###tag-steer-back".into(), Left)).unwrap();
+    h.step(&mut app, &Step::Click("###tag-steer-ok".into(), Left)).unwrap();
+    h.frames(&mut app, 3).unwrap();
+    assert_eq!((app.steer_read(&place).unwrap(), app.shown_tags().undo_len()), (was, steps));
+
+    // The corner looks through it: a drag turns it, the wheel goes ahead.
+    open(&mut h, &mut app);
+    h.step(&mut app, &Step::Click("##tag-steer-sees".into(), Left)).unwrap();
+    h.frames(&mut app, 3).unwrap();
+    drag(&mut h, &mut app, "###tag-steer-through", [80.0, 0.0]);
+    h.step(&mut app, &Step::Wheel(2.0)).unwrap();
+    h.screenshot(&mut app, 4, &shots.join("tag-steer-through.png")).unwrap();
+    h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
+    h.frames(&mut app, 3).unwrap();
+    assert!(h.scene.find("###tag-steer-ok").is_err(), "Return keeps it");
+    let now = app.steer_read(&place).unwrap();
+    assert!(now.at != was.at && now.turn != was.turn, "{now:?}");
+    assert!((now.at[2] - was.at[2]).abs() < 1e-3, "level still: {now:?}");
+    assert_eq!(app.shown_tags().undo_len(), steps + 1);
+    app.shown_tags_mut().undo();
+    assert_eq!(app.steer_read(&place).unwrap(), was);
     let _ = std::fs::remove_dir_all(&dir);
 }
