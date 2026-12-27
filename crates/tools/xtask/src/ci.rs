@@ -60,6 +60,7 @@ struct Pass {
 struct Plan {
     previous: Ledger,
     keys: Map,
+    libraries: Map,
     parts: usize,
 }
 
@@ -188,7 +189,8 @@ pub fn plan(ws: &Workspace, args: &[String]) -> Result<()> {
     let output = format!("packages={}\ndocs={}\nmatrix={}\n", joined(&run), joined(&docs), serde_json::to_string(&matrix)?);
     fs::write(dir.join("selection.txt"), &output)?;
     fs::OpenOptions::new().append(true).open(std::env::var("GITHUB_OUTPUT")?)?.write_all(output.as_bytes())?;
-    fs::write(dir.join("plan.json"), serde_json::to_vec(&Plan { previous, keys, parts })?)?;
+    let libraries = docs.iter().filter_map(|p| ws.packages[p].lib_name.clone().map(|lib| (lib, p.clone()))).collect();
+    fs::write(dir.join("plan.json"), serde_json::to_vec(&Plan { previous, keys, libraries, parts })?)?;
     Ok(())
 }
 
@@ -221,6 +223,35 @@ pub fn failure_summary(args: &[String]) -> Result<()> {
     let [path, plan] = args else { bail!("ci-summary JUNIT PLAN"); };
     let plan: Plan = serde_json::from_slice(&fs::read(plan)?)?;
     let cases = report::junit_cases(&xml::parse(&fs::read_to_string(path)?)?);
+    describe_failures(&plan, &cases)
+}
+
+// A named doctest failure must not cancel the nextest parts. Carry it
+// into the report merge and fail that job after invalidating the pass.
+// A compiler error still fails the archive matrix immediately.
+pub fn doc_failures(args: &[String]) -> Result<()> {
+    let [directory, path] = args else { bail!("ci-docs DIR LOG"); };
+    let dir = Path::new(directory);
+    let plan: Plan = serde_json::from_slice(&fs::read(dir.join("plan.json"))?)?;
+    let log = fs::read_to_string(path)?;
+    let mut cases = Vec::new();
+    let mut names = Names::new();
+    for block in report::parse_libtest(&log).into_iter().filter(|b| b.doc && b.failed > 0) {
+        let package = plan.libraries.get(&block.header).context("unrecognised doctest library")?;
+        ensure!(block.failed == block.failures.len(), "unexplained doctest failures");
+        names.insert(package.clone());
+        for (name, output) in block.failures {
+            cases.push(report::Case { package: package.clone(), name, failed: true, output, secs: 0.0 });
+        }
+    }
+    describe_failures(&plan, &cases)?;
+    ensure!(!cases.is_empty() && !log.contains("error: could not compile"), "doctests failed to build");
+    println!("::error::Doctests failed for {}. See this job's summary.", joined(&names));
+    fs::write(dir.join("failed-docs.json"), serde_json::to_vec(&names)?)?;
+    Ok(())
+}
+
+fn describe_failures(plan: &Plan, cases: &[report::Case]) -> Result<()> {
     let mut out = fs::OpenOptions::new().append(true).create(true).open(std::env::var("GITHUB_STEP_SUMMARY")?)?;
     for case in cases.iter().filter(|c| c.failed) {
         writeln!(out, "### {} {}\n", case.package, case.name)?;
@@ -250,7 +281,13 @@ pub fn record(args: &[String]) -> Result<()> {
     }
     let failures = reports.iter().flatten().any(|c| c.failed && plan.keys.contains_key(&c.package));
     let complete = status == "success" || (status == "failure" && failures);
-    let result = finish(plan, &reports, complete, &std::env::var("GITHUB_RUN_ID")?);
+    let mut result = finish(plan, &reports, complete, &std::env::var("GITHUB_RUN_ID")?);
+    let failed_docs = dir.join("failed-docs.json");
+    if failed_docs.is_file() {
+        for p in serde_json::from_slice::<Names>(&fs::read(failed_docs)?)? {
+            result.passed.remove(&p);
+        }
+    }
     fs::write(dir.join("ledger.json"), serde_json::to_vec(&result)?)?;
     Ok(())
 }
@@ -263,6 +300,7 @@ mod tests {
         let plan = || Plan {
             previous: Ledger { passed: BTreeMap::from([("bad".into(), Pass { key: "b".into(), run: "1".into() })]), ..Ledger::default() },
             keys: Map::from([("ok".into(), "a".into()), ("bad".into(), "b".into()), ("empty".into(), "c".into())]),
+            libraries: Map::new(),
             parts: 2,
         };
         let report = |name: &str, failed| report::Case {

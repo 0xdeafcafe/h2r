@@ -230,7 +230,22 @@ jobs:
         name: Doctests
         if: "!cancelled() && inputs.docs && env.DOCS != '' && (steps.archive.outcome == 'success' || steps.run.outcome == 'success' || steps.run.outcome == 'failure')"
         shell: bash
-        run: scripts/ci/test-packages.sh docs
+        run: |
+          dir="$RUNNER_TEMP/proof"
+          if ! scripts/ci/test-packages.sh docs 2>&1 | tee "$RUNNER_TEMP/docs.log"; then
+            if [[ -n $FILTER ]]; then exit 1; fi
+            chmod +x "$dir/xtask"
+            "$dir/xtask" ci-docs "$dir" "$RUNNER_TEMP/docs.log"
+            echo 'failed=true' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: "!cancelled() && steps.docs.outputs.failed == 'true'"
+        with:
+          name: ${{ inputs.suite }}-junit-docs
+          path: ${{ runner.temp }}/proof/failed-docs.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
       - name: Cache statistics
         if: always() && runner.os == 'Linux'
         run: sccache --show-stats
@@ -302,3 +317,6 @@ jobs:
         with:
           path: ${{ runner.temp }}/proof/ledger.json
           key: passes-v1-${{ inputs.suite }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Fail for reported doctests
+        shell: bash
+        run: test ! -f "$RUNNER_TEMP/proof/failed-docs.json"
