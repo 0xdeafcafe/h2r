@@ -512,9 +512,16 @@ impl Studio {
         }
         app.frame.dock_seen.clear();
         let r = Rect::new(origin[0], origin[1] + top, extent[0], extent[1] - top);
-        self.page_frame(ui, app, gpu, page, r, actions);
-        app.frame.body_drawn = Some(shown.id());
-        app.check_body(page, shown);
+        if let Some(title) = app.restart_opening() {
+            pinned(ui.window("##restart-opening"), r, WindowFlags::NO_FOCUS_ON_APPEARING).build(|| {
+                ui.text_disabled(format!("Opening {title}…"));
+            });
+            app.frame.body_drawn = Some("opening");
+        } else {
+            self.page_frame(ui, app, gpu, page, r, actions);
+            app.frame.body_drawn = Some(shown.id());
+            app.check_body(page, shown);
+        }
         // A tab picked changes the page in front, so it waits until the
         // page is drawn and checked.
         super::shell::doc_tabs::answer(&mut self.shell, app, actions);

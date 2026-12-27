@@ -44,6 +44,7 @@ use super::textures::BitmapAction;
 use super::{Action, App, Pick, TagAction, ToolKind};
 
 pub(crate) mod page;
+mod restore;
 mod tool_pages;
 mod view;
 pub use page::{CloseBatch, Doc, told_apart};

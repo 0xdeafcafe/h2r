@@ -697,3 +697,64 @@ mod tests {
         assert_eq!(program.pictures.iter().map(|p| p.path.as_str()).collect::<Vec<_>>(), [r"objects\paint"]);
     }
 }
+
+#[derive(serde::Deserialize, serde::Serialize)]
+struct Restart {
+    turn: Option<[f32; 2]>,
+    near: f32,
+    typed: String,
+    shape: String,
+    object: Option<String>,
+}
+
+const RESTART: &str = "material preview";
+
+impl Preview {
+    /// One record per material. The subject uses a tag address so a saved
+    /// datum cannot become a different object after a reload.
+    pub(super) fn with_restart(&mut self, cx: &mut Cx<'_, '_>, identity: &str, draw: impl FnOnce(&mut Self, &mut Cx<'_, '_>)) {
+        use crate::app::graph::Address;
+
+        if let Some(record) = cx.studio.tags.open_preview::<Restart>(cx.app, RESTART, identity) {
+            let on = match (record.shape.as_str(), record.object.as_deref()) {
+                ("sphere", _) => Some(OnShape::Sphere),
+                ("quad", _) => Some(OnShape::Quad),
+                ("object", Some(address)) => match Address::parse(address) {
+                    Ok(Address::Tag { key, .. }) => cx.app.shown_tags().tags().iter()
+                        .find(|t| t.group == key.group && t.name.eq_ignore_ascii_case(&key.path))
+                        .map(|t| OnShape::Object(t.id)),
+                    _ => None,
+                },
+                _ => None,
+            };
+            if let Some(on) = on
+                && record.turn.is_none_or(|[yaw, pitch]| yaw.is_finite() && (-1.5..=1.5).contains(&pitch))
+                && (NEAR[0]..=NEAR[1]).contains(&record.near)
+            {
+                self.stand_on(on);
+                self.turn = record.turn;
+                self.near = record.near;
+                self.typed = record.typed;
+                self.chosen = true;
+            } else {
+                cx.app.info(format!("Restart: {identity} dropped a material camera whose subject or view no longer fits."));
+            }
+        }
+        draw(self, cx);
+        if self.chosen || self.whose.is_none() {
+            let object = match self.on {
+                OnShape::Object(id) => cx.app.shown_tags().tag(id).map(|t| {
+                    Address::tag(&::tags::repo::TagKey::new(t.group, &t.name)).to_string()
+                }),
+                _ => None,
+            };
+            cx.studio.tags.keep_preview(RESTART, &Restart {
+                turn: self.turn,
+                near: self.near,
+                typed: self.typed.clone(),
+                shape: self.on.id().to_owned(),
+                object,
+            });
+        }
+    }
+}

@@ -16,6 +16,7 @@ use ::workspace::xbox::Check;
 
 use super::files::Files;
 use super::made::Built;
+use super::restart::Workspace;
 use super::shell::{Cut, Tone, Unsaved};
 use super::start::{Lay, Start};
 use crate::app::environment::level_docs;
@@ -87,8 +88,10 @@ impl Editor {
     /// Open the tags of the map at `path` of `files`, in place of the map
     /// that is open, which stays when they cannot be read. The level's own
     /// tag comes to the front. Whether the map has a level to read.
-    pub fn open_tags(&mut self, files: &Files, path: &Path) -> Result<bool, String> {
+    pub fn open_tags(&mut self, files: &Files, path: &Path, background: bool) -> Result<bool, String> {
         let app = &mut self.app;
+        let previous = app.front_page();
+        let link = background.then(|| app.frame.chain.current().cloned()).flatten();
         files.scoped(|| {
             let file = hostfs::portable::File::open(path).map_err(|e| e.to_string())?;
             let mut map = map::Map::from_reader(file).map_err(|e| e.to_string())?;
@@ -99,10 +102,18 @@ impl Editor {
         let tags = app.tags.tags();
         let scenario = tags.iter().find(|t| t.group == FourCC(*b"scnr")).map(|t| t.id);
         self.first = scenario.or_else(|| tags.first().map(|t| t.id)).map(Doc::Tag);
-        if let Some(doc) = self.first {
-            app.dispatch(Action::OpenDoc(doc));
+        if background {
+            if let Some(link) = link {
+                app.frame.chain.open(link);
+            } else if let Page::Doc(doc) = previous {
+                app.dispatch(Action::FocusDoc(doc));
+            }
+        } else {
+            if let Some(doc) = self.first {
+                app.dispatch(Action::OpenDoc(doc));
+            }
+            app.show_awaited();
         }
-        app.show_awaited();
         Ok(scenario.is_some())
     }
 
@@ -113,16 +124,48 @@ impl Editor {
 
     /// Show the level, read from the same map. It comes to the front unless
     /// another page was opened while it was read.
-    pub fn open_level(&mut self, session: Session) {
+    pub fn open_level(&mut self, session: Session, background: bool) {
+        let previous = self.app.front_page();
+        let link = background.then(|| self.app.frame.chain.current().cloned()).flatten();
         let waiting = match self.app.front_page() {
             Page::Doc(doc) => Some(doc) == self.first,
             Page::Link(page) => page == LinkPage::Home,
             _ => true,
         };
         self.app.open_level(session);
-        if waiting {
+        if background {
+            if let Some(link) = link {
+                self.app.frame.chain.open(link);
+            } else if previous == Page::Link(LinkPage::Home) {
+                self.show_home();
+            }
+        } else if waiting {
             self.show_level();
         }
+    }
+
+    pub fn workspace(&self) -> Workspace {
+        let camera = self.studio.world_camera_for_restart(&self.app);
+        let mut state = self.app.workspace(&camera);
+        state.ui = self.studio.restart_view(&self.app);
+        state
+    }
+
+    pub fn prepare_workspace(&mut self, workspace: &Workspace) {
+        self.app.prepare_workspace(workspace);
+        self.studio.restore_restart_view(&mut self.app, &workspace.ui);
+    }
+
+    pub fn restore_workspace(&mut self, workspace: &Workspace, focus: bool) {
+        self.app.restore_workspace(workspace, focus);
+    }
+
+    pub fn cancel_restore_focus(&mut self) {
+        self.studio.cancel_restore_focus();
+    }
+
+    pub fn restart_needs_save(&self) -> bool {
+        !self.app.pending_edits(crate::app::pending_edits::Scope::Exit).is_empty()
     }
 
     /// Close the level alone, for its memory: the tags stay, edits and all.

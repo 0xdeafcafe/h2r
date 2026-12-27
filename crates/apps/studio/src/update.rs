@@ -7,14 +7,24 @@
 //! `studio.restart` acts on it.
 
 use std::ffi::OsString;
+use std::fs::{File, Metadata};
+use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::{Value, json};
 
-/// How often a watched path is looked at, and how long a changed identity
-/// must hold still before it counts.
+use crate::app::kept::Kept;
+
+mod executable;
+mod publication;
+
+/// How often a watched game binary is looked at, and how long a changed
+/// identity must hold still before it counts.
 pub const POLL_INTERVAL: Duration = Duration::from_secs(1);
+const STUDIO_POLL: Duration = Duration::from_millis(100);
+const RESTART_SETTINGS: &str = "restart.json";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct Identity {
@@ -29,6 +39,13 @@ struct Identity {
 impl Identity {
     fn read(path: &Path) -> Option<Self> {
         let metadata = std::fs::metadata(path).ok()?;
+        Self::of(&metadata)
+    }
+
+    fn of(metadata: &Metadata) -> Option<Self> {
+        if !metadata.is_file() {
+            return None;
+        }
         let modified = metadata.modified().ok()?;
         #[cfg(unix)]
         use std::os::unix::fs::MetadataExt;
@@ -40,6 +57,16 @@ impl Identity {
             #[cfg(unix)]
             inode: metadata.ino(),
         })
+    }
+
+    #[cfg(unix)]
+    fn same_file(&self, other: &Self) -> bool {
+        self.device == other.device && self.inode == other.inode
+    }
+
+    #[cfg(not(unix))]
+    fn same_file(&self, _other: &Self) -> bool {
+        false
     }
 }
 
@@ -65,11 +92,6 @@ impl Watch {
             last_check: Instant::now(),
             candidate: None,
         })
-    }
-
-    /// Watch the running executable.
-    pub fn from_current_exe() -> Option<Self> {
-        Self::new(std::env::current_exe().ok()?)
     }
 
     /// Returns true once the path names a newer image.
@@ -113,6 +135,83 @@ impl Watch {
     }
 }
 
+struct StudioWatch {
+    program: PathBuf,
+    cargo: bool,
+    original: Identity,
+    ready: Option<Identity>,
+    rejected: Option<Identity>,
+    checking: Option<(Identity, Receiver<io::Result<()>>)>,
+    checked_at: Option<Instant>,
+}
+
+impl StudioWatch {
+    fn new(program: PathBuf) -> Option<Self> {
+        let original = Identity::read(&program)?;
+        let cargo = publication::profile(&program).is_some();
+        Some(Self {
+            program,
+            cargo,
+            original,
+            ready: None,
+            rejected: None,
+            checking: None,
+            checked_at: None,
+        })
+    }
+
+    fn poll(&mut self, now: Instant) -> bool {
+        let mut just_ready = false;
+        if let Some((identity, rx)) = self.checking.take() {
+            match rx.try_recv() {
+                Ok(Ok(())) if Identity::read(&self.program).as_ref() == Some(&identity) => {
+                    self.ready = Some(identity);
+                    just_ready = true;
+                }
+                Ok(Err(why)) if why.kind() != io::ErrorKind::WouldBlock => {
+                    self.rejected = Some(identity)
+                }
+                Err(TryRecvError::Empty) => self.checking = Some((identity, rx)),
+                _ => {}
+            }
+        }
+        if self
+            .checked_at
+            .is_some_and(|at| now.saturating_duration_since(at) < STUDIO_POLL)
+        {
+            return just_ready;
+        }
+        self.checked_at = Some(now);
+        let current = Identity::read(&self.program);
+        if self.ready != current {
+            self.ready = None;
+        }
+        if let Some(identity) = current
+            && identity != self.original
+            && self.ready.as_ref() != Some(&identity)
+            && self.rejected.as_ref() != Some(&identity)
+            && self.checking.is_none()
+        {
+            let program = self.program.clone();
+            let expect = identity.clone();
+            let (tx, rx) = mpsc::channel();
+            if std::thread::Builder::new()
+                .name("ick-build-check".into())
+                .spawn(move || {
+                    let result = publication::check(&program, &expect, true).map(drop);
+                    if tx.send(result).is_ok() {
+                        crate::api::server::wake();
+                    }
+                })
+                .is_ok()
+            {
+                self.checking = Some((identity, rx));
+            }
+        }
+        just_ready
+    }
+}
+
 /// What a bar item restarts.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Restart {
@@ -129,22 +228,66 @@ pub struct BarItem {
 }
 
 /// The state behind the bar items and `studio.update`.
-#[derive(Default)]
 pub struct Update {
-    studio: Option<Watch>,
+    studio: Option<StudioWatch>,
     studio_ready: bool,
     game_stale: bool,
     restart_needed: Vec<String>,
     /// The window can start itself again (`h2studio` with a window).
     can_relaunch: bool,
     relaunch: bool,
+    restart_when_built: Kept<Option<bool>>,
+    automatic_taken: bool,
+    automatic_pending_since: Option<Instant>,
+    automatic_deferred: bool,
+}
+
+impl Default for Update {
+    fn default() -> Self {
+        Self {
+            studio: None,
+            studio_ready: false,
+            game_stale: false,
+            restart_needed: Vec::new(),
+            can_relaunch: false,
+            relaunch: false,
+            restart_when_built: Kept::named(RESTART_SETTINGS),
+            automatic_taken: false,
+            automatic_pending_since: None,
+            automatic_deferred: false,
+        }
+    }
 }
 
 impl Update {
     /// Watch the running executable (the window does; tests and `--serve`
     /// do not).
-    pub fn watch_studio(&mut self, watch: Option<Watch>) {
-        self.studio = watch;
+    pub fn watch_studio(&mut self) {
+        self.studio = program_path().ok().and_then(StudioWatch::new);
+    }
+
+    pub fn load_settings(&mut self, data_root: &Path) {
+        self.restart_when_built = Kept::at(data_root, RESTART_SETTINGS);
+    }
+
+    pub fn restart_when_built(&self) -> bool {
+        self.restart_when_built
+            .now()
+            .unwrap_or(cfg!(debug_assertions))
+    }
+
+    pub fn set_restart_when_built(&mut self, on: bool) -> io::Result<()> {
+        self.restart_when_built
+            .change(|setting| *setting = Some(on))?;
+        self.automatic_taken = false;
+        self.automatic_pending_since = None;
+        self.automatic_deferred = false;
+        Ok(())
+    }
+
+    /// An installed binary can offer an update without a Cargo receipt.
+    pub fn can_restart_when_built(&self) -> bool {
+        self.can_relaunch && self.studio.as_ref().is_some_and(|watch| watch.cargo)
     }
 
     /// The window runs the restart, so `studio.restart` may ask for it.
@@ -158,17 +301,42 @@ impl Update {
 
     /// Look at the watched executable. True when it has just become newer.
     pub fn poll(&mut self) -> bool {
-        if self.studio_ready {
+        let Some(watch) = &mut self.studio else {
             return false;
+        };
+        let just_ready = watch.poll(Instant::now());
+        self.studio_ready = watch.ready.is_some();
+        if just_ready || !self.studio_ready {
+            self.automatic_taken = false;
+            self.automatic_pending_since = None;
+            self.automatic_deferred = false;
         }
-        let ready = self.studio.as_mut().is_some_and(Watch::updated);
-        self.studio_ready |= ready;
-        ready
+        just_ready
     }
 
     /// Whether the executable on disk is newer than the running one.
     pub fn studio_ready(&self) -> bool {
         self.studio_ready
+    }
+
+    /// Ask through the ordinary restart action once, after a notice can
+    /// draw. A cancelled save prompt leaves the offer in the bar.
+    pub fn take_auto_restart(&mut self, blocked: bool, now: Instant) -> bool {
+        if !self.can_restart_when_built()
+            || self.relaunch
+            || self.automatic_taken
+            || !self.studio_ready
+            || !self.restart_when_built()
+        {
+            return false;
+        }
+        self.automatic_deferred = blocked;
+        let announced = *self.automatic_pending_since.get_or_insert(now);
+        if blocked || announced == now {
+            return false;
+        }
+        self.automatic_taken = true;
+        true
     }
 
     /// The game this Studio started runs an `h2` that has been replaced.
@@ -201,18 +369,61 @@ impl Update {
         self.relaunch
     }
 
+    pub fn cancel_relaunch(&mut self) {
+        self.relaunch = false;
+        self.studio_ready = false;
+        if let Some(watch) = self.studio.as_mut() {
+            watch.ready = None;
+        }
+    }
+
+    /// Preflight while the old window is still available. Keep Cargo's
+    /// profile lock until the prepared program has been started.
+    pub fn prepare_relaunch(&self) -> io::Result<LaunchImage> {
+        let program = self
+            .studio
+            .as_ref()
+            .map(|watch| watch.program.clone())
+            .map_or_else(program_path, Ok)?;
+        let current = Identity::read(&program).ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("{} is missing", program.display()),
+            )
+        })?;
+        let needs_receipt = self.studio.as_ref().is_none_or(|watch| {
+            watch.original != current && watch.ready.as_ref() != Some(&current)
+        });
+        if needs_receipt && publication::profile(&program).is_some() {
+            // The worker verifies Cargo's unit, including a possible
+            // byte comparison on file systems which copy its outputs.
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "the newer build has not been verified yet",
+            ));
+        }
+        LaunchImage::prepare(&program, &current)
+    }
+
     /// The items the bar shows, Studio's first. A pending update restarts
     /// for the settings that wait on a restart too.
     pub fn bar_items(&self) -> Vec<BarItem> {
         let mut items = Vec::new();
         if self.studio_ready {
-            let mut tip = "A newer ick is on disk. Restart opens it on the same level and chain."
-                .to_owned();
+            let mut tip = if self.automatic_deferred {
+                "A new build is ready. Restart waits while you work. Turn off Restart when built in Settings to restart by hand."
+            } else {
+                "A newer ick is on disk. Restart reopens your workspace."
+            }.to_owned();
             for reason in &self.restart_needed {
                 tip.push_str("\nAlso applies on restart: ");
                 tip.push_str(reason);
             }
-            items.push(BarItem { kind: Restart::Studio, label: "Update ready · Restart", tip });
+            items.push(BarItem {
+                kind: Restart::Studio,
+                label: "Update ready · Restart",
+                tip,
+            });
         } else if !self.restart_needed.is_empty() {
             items.push(BarItem {
                 kind: Restart::Studio,
@@ -238,6 +449,9 @@ impl Update {
                 "update_ready": self.studio_ready,
                 "watching": self.studio.is_some(),
                 "can_restart": self.can_relaunch,
+                "restart_when_built": self.restart_when_built(),
+                "can_restart_when_built": self.can_restart_when_built(),
+                "restart_deferred": self.automatic_deferred,
             },
             "game": {"out_of_date": self.game_stale},
             "restart_needed": self.restart_needed,
@@ -250,7 +464,7 @@ impl Update {
     }
 }
 
-/// Where the level and chain wait for the Studio that starts next.
+/// Where the workspace waits for the Studio that starts next.
 pub fn restore_path() -> PathBuf {
     std::env::temp_dir().join(format!("h2studio-restore-{}.json", std::process::id()))
 }
@@ -272,19 +486,97 @@ pub fn relaunch_args(args: impl IntoIterator<Item = OsString>, restore: &Path) -
     out
 }
 
-/// Start Studio again with this one's arguments. The caller has closed the
-/// window and its socket; this returns once the new process is running.
-pub fn relaunch(restore: &Path) -> std::io::Result<()> {
+fn program_path() -> io::Result<PathBuf> {
     let exe = std::env::current_exe()?;
     // Linux names a replaced image "<path> (deleted)".
     let exe = match exe.to_str().and_then(|s| s.strip_suffix(" (deleted)")) {
         Some(path) => PathBuf::from(path),
         None => exe,
     };
-    std::process::Command::new(exe)
-        .args(relaunch_args(std::env::args_os().skip(1), restore))
-        .spawn()
-        .map(|_| ())
+    if cfg!(windows)
+        && exe
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .is_some_and(|s| s.starts_with("h2studio.running-"))
+    {
+        return Ok(exe.with_file_name("h2studio.exe"));
+    }
+    Ok(exe)
+}
+
+/// A preflighted Studio binary. Its build directory stays locked until
+/// the operating system has opened it.
+pub struct LaunchImage {
+    program: PathBuf,
+    verified: Identity,
+    _lock: Option<File>,
+}
+
+impl LaunchImage {
+    fn prepare(program: &Path, expect: &Identity) -> io::Result<Self> {
+        let lock = publication::check(program, expect, false)?;
+        let launch = crate::play::running_copy::of(program)?;
+        let verified = if launch == program {
+            expect.clone()
+        } else {
+            // Validate the Windows running copy as well as Cargo's output.
+            let mut file = File::open(&launch)?;
+            executable::check(&mut file)?;
+            Identity::of(&file.metadata()?).ok_or(io::ErrorKind::InvalidData)?
+        };
+        Ok(Self {
+            program: launch,
+            verified,
+            _lock: lock,
+        })
+    }
+
+    /// Start Studio with the old window's arguments and its restart record.
+    pub fn relaunch(self, restore: &Path) -> io::Result<()> {
+        self.start(relaunch_args(std::env::args_os().skip(1), restore))
+    }
+
+    fn start(self, args: impl IntoIterator<Item = OsString>) -> io::Result<()> {
+        if Identity::read(&self.program).as_ref() != Some(&self.verified) {
+            return Err(io::Error::other(
+                "the verified Studio executable changed before launch",
+            ));
+        }
+        std::process::Command::new(&self.program)
+            .args(args)
+            .spawn()
+            .map(|_| ())
+    }
+}
+
+/// On Windows the runnable copy leaves the linker's file free to rebuild.
+/// A direct launch of the Cargo binary hands the window over to that copy.
+pub fn run_from_build_copy() -> io::Result<bool> {
+    if !cfg!(windows) {
+        return Ok(false);
+    }
+    let exe = std::env::current_exe()?;
+    let program = program_path()?;
+    if program != exe || publication::profile(&program).is_none() {
+        return Ok(false);
+    }
+    let meta = program.metadata()?;
+    let expect = Identity::of(&meta).ok_or(io::ErrorKind::InvalidData)?;
+    LaunchImage::prepare(&program, &expect)?.start(std::env::args_os().skip(1))?;
+    Ok(true)
+}
+
+/// Start Studio again when no window is left to do a preflight.
+pub fn relaunch(restore: &Path) -> io::Result<()> {
+    let program = program_path()?;
+    let expect = Identity::read(&program).ok_or(io::ErrorKind::NotFound)?;
+    let lock = publication::check(&program, &expect, true)?;
+    let program = crate::play::running_copy::of(&program)?;
+    LaunchImage {
+        program,
+        _lock: lock,
+    }
+    .relaunch(restore)
 }
 
 #[cfg(test)]
@@ -400,34 +692,77 @@ mod tests {
     }
 
     #[test]
-    fn poll_latches_the_update_from_the_watched_executable() {
+    fn a_checked_build_is_ready_without_a_second_stability_poll() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("h2studio");
         fs::write(&path, b"launch image").unwrap();
-        let start = Instant::now();
-        let mut update = Update::default();
-        update.watch_studio(Some(watcher(path.clone(), start - POLL_INTERVAL * 3)));
-        assert!(!update.poll());
+        let mut watch = StudioWatch::new(path.clone()).unwrap();
         fs::write(&path, b"a newer image of another size").unwrap();
-        // The first look sees the change, the second one finds it held still.
-        std::thread::sleep(POLL_INTERVAL + Duration::from_millis(50));
-        assert!(!update.poll());
-        std::thread::sleep(POLL_INTERVAL + Duration::from_millis(50));
-        assert!(update.poll());
+        let now = Instant::now();
+        watch.checked_at = Some(now);
+        let (tx, rx) = mpsc::channel();
+        watch.checking = Some((Identity::read(&path).unwrap(), rx));
+        tx.send(Ok(())).unwrap();
+        assert!(watch.poll(now));
+        assert!(!watch.poll(now));
+    }
+
+    #[test]
+    fn a_build_waits_for_the_hand_and_is_offered_only_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("h2studio");
+        fs::write(&path, b"launch image").unwrap();
+        File::create(dir.path().join(".cargo-lock")).unwrap();
+        let mut update = Update::default();
+        update.studio = StudioWatch::new(path);
+        update.studio_ready = true;
+        update.set_can_relaunch(true);
+        update.set_restart_when_built(true).unwrap();
+        let now = Instant::now();
+        assert!(!update.take_auto_restart(true, now));
+        assert_eq!(update.json()["studio"]["restart_deferred"], true);
+        assert!(update.take_auto_restart(false, now + Duration::from_millis(1)));
+        assert!(!update.take_auto_restart(false, now + Duration::from_millis(2)));
         assert!(update.studio_ready());
-        assert!(!update.poll());
-        assert_eq!(update.json()["studio"]["update_ready"], true);
         assert_eq!(update.json()["items"][0]["restart"], "studio");
     }
 
     #[test]
+    fn the_restart_setting_is_kept_with_the_persons_settings() {
+        let data = tempfile::tempdir().unwrap();
+        let mut before = Update::default();
+        before.load_settings(data.path());
+        assert_eq!(before.restart_when_built(), cfg!(debug_assertions));
+        before.set_restart_when_built(false).unwrap();
+        let mut after = Update::default();
+        after.load_settings(data.path());
+        assert!(!after.restart_when_built());
+    }
+
+    #[test]
     fn a_relaunch_keeps_the_arguments_and_swaps_the_restore_file() {
-        let args = ["--disc", "a.iso", "--restore", "old.json", "--tool", "tags", "--restore=older.json"]
-            .map(OsString::from);
+        let args = [
+            "--disc",
+            "a.iso",
+            "--restore",
+            "old.json",
+            "--tool",
+            "tags",
+            "--restore=older.json",
+        ]
+        .map(OsString::from);
         let out = relaunch_args(args, Path::new("/tmp/new.json"));
         assert_eq!(
             out,
-            ["--disc", "a.iso", "--tool", "tags", "--restore", "/tmp/new.json"].map(OsString::from)
+            [
+                "--disc",
+                "a.iso",
+                "--tool",
+                "tags",
+                "--restore",
+                "/tmp/new.json"
+            ]
+            .map(OsString::from)
         );
         let none = relaunch_args(Vec::new(), Path::new("r.json"));
         assert_eq!(none, ["--restore", "r.json"].map(OsString::from));

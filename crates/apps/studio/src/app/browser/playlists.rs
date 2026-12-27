@@ -47,6 +47,58 @@ pub enum PlaylistsFrom {
 }
 
 impl App {
+    /// A package playlist has a stable file. A clean imported or new
+    /// playlist without one uses the portable hopper file and variant table.
+    pub(super) fn restart_playlists(&self) -> serde_json::Value {
+        let path = self.hoppers.path();
+        let working = if path.is_none() && !self.hoppers.is_dirty() {
+            self.hoppers.build().ok().zip(self.hoppers.format()).and_then(|(file, format)| {
+                let bytes = hopper_edit::write_file(&file, format).ok()?;
+                let table = self.hoppers.hoppers().map(map_variants::table).unwrap_or_default();
+                Some(serde_json::json!({
+                    "file": bytes,
+                    "variants": live_proto::hopper::map_variants::rows(&table),
+                }))
+            })
+        } else {
+            None
+        };
+        let selected = self.hoppers.hoppers().and_then(|hoppers| hoppers.get(self.hopper_selected))
+            .map(|hopper| &hopper.name).filter(|name| !name.is_empty());
+        serde_json::json!({"path": path, "working": working, "selected": selected})
+    }
+
+    pub(super) fn restore_playlists(&mut self, value: &serde_json::Value) -> Result<(), String> {
+        if let Some(path) = value["path"].as_str().map(Path::new).filter(|path| path.starts_with(self.data_root())) {
+            self.open_playlist_item(path)?;
+        } else if let Some(working) = value.get("working").filter(|working| !working.is_null()) {
+            let bytes: Vec<u8> = serde_json::from_value(working["file"].clone()).map_err(|why| why.to_string())?;
+            let variants: Vec<live_proto::hopper::map_variants::Row> =
+                serde_json::from_value(working["variants"].clone()).map_err(|why| why.to_string())?;
+            if !self.playlists_give_way() {
+                return Err("the open playlists have edits".into());
+            }
+            let table = live_proto::hopper::map_variants::table(&variants)?;
+            self.hoppers.open_served(&bytes, &table)?;
+            self.playlists_opened();
+        } else {
+            self.open_doc(Doc::Playlists);
+        }
+        if let Some(name) = value["selected"].as_str() {
+            let at = self.hoppers.hoppers().and_then(|hoppers| {
+                let mut matching = hoppers.iter().enumerate().filter(|(_, row)| row.name == name);
+                let first = matching.next()?.0;
+                matching.next().is_none().then_some(first)
+            });
+            if let Some(at) = at {
+                self.hopper_selected = at;
+            } else {
+                self.error(format!("Workspace: playlist {name:?} is unavailable"));
+            }
+        }
+        Ok(())
+    }
+
     /// The Playlists are in front.
     pub(crate) fn playlists_in_front(&self) -> bool {
         self.front_page() == Page::Doc(Doc::Playlists) && self.hoppers.is_open()

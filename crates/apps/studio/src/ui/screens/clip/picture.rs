@@ -291,6 +291,17 @@ impl View {
             feedback::empty(ui, "clip-nobody", Icon::Players, "Nobody in this level plays these", "The tracks and the numbers are here. Open a level he is in to see him move", None, room);
             return;
         };
+        const RESTART: &str = "clip stage";
+        use crate::ui::tags::restart::OrbitRecord;
+        let page = cx.app.page_key(cx.page);
+        let identity = serde_json::to_string(&(page, &s.summary.name, &c.group, &c.name)).unwrap_or_default();
+        if let Some(record) = cx.studio.tags.open_preview::<OrbitRecord>(cx.app, RESTART, &identity) {
+            if let Some(view) = record.pose() {
+                cx.app.anim.bench.view = view;
+            } else {
+                cx.app.info(format!("Restart: {} dropped an invalid clip camera.", s.summary.name));
+            }
+        }
         let now = of(cx.app, s);
         if self.made.as_ref().is_none_or(|m| m.0 != now) {
             self.count += 1;
@@ -422,6 +433,8 @@ impl View {
         }
         over.facts(ui, &format!("frame {frame}"), &facts);
         over.count(ui, &super::clips::whose(&s.summary));
+        let camera = OrbitRecord::from(app.anim.bench.view);
+        cx.studio.tags.keep_preview(RESTART, &camera);
         parts::left_out(cx, "clip-left-out", corner, room, &lacks);
         end_at(ui, [corner[0], corner[1] + room[1]]);
     }

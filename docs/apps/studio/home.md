@@ -35,7 +35,7 @@ work. How it looks is in [design/start.md](design/start.md).
 | **Open: A console, phone or headset** | [Devices](design/devices.md) |
 | **Read** | [The guide](design/guide.md), and every key |
 | The foot | What the levels are read from, and **Games** |
-| **Show Home when ick opens** | Off, an ordinary launch carries on with the last session at once (`App::open_last_session`), unless the last run did not end or the session does not check out. Kept in the layout's file (`Frame::ini`, `StartHidden`) |
+| **Show Home when ick opens** | An ordinary launch shows Home with the workspace held for **Carry on**. The option is off with fresh settings. Kept in the layout file (`Frame::ini`, `StartHidden`) |
 | **Where you were** | [What was open](#where-you-were), the last of it large |
 | **Getting started** | The four steps done of a disc added, a level opened, something changed and the game played, and ten things to make. The bar goes once all four are done. A card opens [Getting started](design/guide.md#getting-started) with that thing picked |
 | **Needs you** | [What needs an answer](#needs-attention), each row with its button |
@@ -133,8 +133,9 @@ Map Pack, the tag store, or the saved folder's or loose map's own list
 (`LevelCheck::Found`). Otherwise the open checks it
 (`LevelCheck::Unchecked`, `ContinuePlan::check_line`). **Only the level**
 opens the level without its documents and layout. When the source is gone,
-**Find it** asks for the disc. After a run that did not end, **Start safe**
-stands beside it ([frame.md](frame.md#the-session-and-a-safe-start)).
+**Find it** asks for the disc. If the same workspace is implicated in two
+unexpected exits, **Start safe** stands beside **Carry on**
+([frame.md](frame.md#the-session-and-a-safe-start)).
 
 | Check | Result |
 |---|---|
@@ -154,8 +155,8 @@ Opening anything else makes that the session saved at the next close.
 A window run journals its unsaved string drafts as they change to
 `<data>/studio/drafts.json` (`app/draft_journal.rs`,
 `StringDrafts::persist`): each with its map, package, language, key, text
-and when it changed. The workspace session is written only at a clean
-close, so the journal is what carries typed text past a crash.
+and when it changed. The workspace checkpoint keeps its undo and redo
+stacks. If the journal contains a newer draft, Home offers that text.
 
 | Step | Result |
 |---|---|
@@ -169,7 +170,7 @@ A second Studio on the same data folder (its run marker alive) neither
 sets the journal aside nor journals.
 
 A start that names what to show (`--map`, `--disc`, `--tool`, ...) opens that page
-in front of it. A restart's `--restore` applies at once. Agents read the
+in front of it. A plain launch and a relaunch reopen the workspace. Agents read the
 page with `get_started.read` and run Continue with `get_started.continue`
 ([agent API](agent-api/agent-api.md#get_startedread-and-get_startedcontinue)).
 The safe start and saving are in [frame.md](frame.md#the-session-and-a-safe-start).

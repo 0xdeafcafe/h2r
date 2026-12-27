@@ -19,14 +19,14 @@ impl Provider for Update {
                 m::STUDIO_UPDATE,
                 "Whether ick's own executable on disk is newer than the running one, whether the h2 of the game ick started has been rebuilt, and the settings that wait on a restart; items are what the bar shows (restart names what its button restarts)",
                 "{}",
-                r#"{"studio":"{update_ready,watching,can_restart}","game":"{out_of_date}","restart_needed":"[string]","items":"[{restart:studio|game,label,tip}]"}"#,
+                r#"{"studio":"{update_ready,watching,can_restart,restart_when_built,can_restart_when_built,restart_deferred}","game":"{out_of_date}","restart_needed":"[string]","items":"[{restart:studio|game,label,tip}]"}"#,
                 "null",
             ),
             def(
                 m::STUDIO_RESTART,
-                "Restart ick (it closes and starts again with the same arguments, reopening the level and chain; unsaved edits hold it behind the save prompt, held answers true) or the game ick started (stop, then start on the open document). ick needs the window; the game needs the game link and a game ick started",
-                r#"{"what":"studio|game"}"#,
-                r#"{"requested":"boolean","held?":"boolean, the unsaved-changes prompt is waiting"}"#,
+                "Restart the Studio window or its game. For Studio, held means the save question is open. Use what:status on the replacement window for the reopened records and timings. from_pid identifies the window that asked for restart",
+                r#"{"what":"studio|game|status"}"#,
+                r#"{"requested?":"boolean","held?":"boolean","from_pid?":"u32","state?":"idle|opening|opened|interrupted","pending?":"boolean","first_frame_ms?":"number","usable_frame_ms?":"number","parts?":"object"}"#,
                 r#"{"what":"game"}"#,
             ),
         ]
@@ -43,6 +43,7 @@ impl Provider for Update {
 
 fn restart(app: &mut App, p: &P) -> Reply {
     match p.str("what")? {
+        "status" => Ok(app.restart_status()),
         "studio" => {
             if !app.update.can_relaunch() {
                 return Err(err(
@@ -52,7 +53,7 @@ fn restart(app: &mut App, p: &P) -> Reply {
             }
             app.dispatch(Action::RestartStudio);
             let held = app.pending().is_some();
-            Ok(json!({"requested": true, "held": held}))
+            Ok(json!({"requested": true, "held": held, "from_pid": std::process::id()}))
         }
         "game" => {
             app.pairing.resolver.may_stop().map_err(|why| err(code::REFUSED, why))?;
@@ -61,7 +62,7 @@ fn restart(app: &mut App, p: &P) -> Reply {
         }
         other => Err(err(
             code::INVALID_PARAMS,
-            format!("what is studio or game, not {other:?}"),
+            format!("Unknown restart target {other:?}. Use studio, game or status"),
         )),
     }
 }

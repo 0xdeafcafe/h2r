@@ -308,7 +308,7 @@ A HUD of another map is shown once that map is the open one. The page has no map
 
 **String IDs > New…** adds a name using the shared [String IDs dialog](../studio/string-ids.md#saving-new-strings). A field can use that name. File > **Save patched copy** keeps an unused name once the level is open. Packages keep new names through the fields that use them. A new name alone has no localised text.
 
-Map labels, editing directly over a Menu or HUD preview, and recovery of string drafts after reloading the browser tab are desktop features. Icon pictures use the disc fonts when available with `web-screens`. The text field uses Studio's own fonts, whose glyphs determine what it can display.
+Map labels and editing directly over a Menu or HUD preview are desktop features. Icon pictures use the disc fonts when available with `web-screens`. The text field uses Studio's own fonts, whose glyphs determine what it can display.
 
 ## Camera tracks
 
@@ -416,6 +416,20 @@ Each file of a tool is in its package's folder, here Unsorted's:
 | A tag, once it is saved | `packages/scratch/patches.yaml` |
 | A tag, until it is saved | `drafts/<map>.yaml` |
 | The time of day | `environment/<map>.json`, written as a drag of the bar or the sun ends |
+
+## Reloading the workspace
+
+Studio checkpoints the workspace in the browser's IndexedDB file store
+(`web/restart.rs`) and keeps the latest sample for a reload in the same tab.
+It reuses the saved level, ordered pages, front page, pane and preview state
+when the document still matches the source. Placement keys are resolved
+against the opened level. The console records a missing document or an
+incompatible record. A disc that needs permission is offered for reopening.
+
+Strings drafts travel with their undo and redo stacks. Other pending edits
+use the browser's page-leave confirmation. Screen bounds and full-screen
+permission belong to the browser. The desktop and browser use the same
+record validation. See [Updates and restart](../studio/update.md#the-workspace).
 
 ## Packages
 

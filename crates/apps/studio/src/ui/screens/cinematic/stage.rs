@@ -67,8 +67,11 @@ fn rest(app: &mut App, control: &mut Controller) {
 
 /// The view of the level itself, whatever the picture looks through.
 pub(super) fn level_view(app: &App) -> Camera {
-    let kept = FREE.with_borrow(|free| free.as_ref().map(|f| f.camera));
-    kept.unwrap_or(*app.session.camera())
+    borrowed_world_camera(app).unwrap_or(*app.session.camera())
+}
+
+pub(in crate::ui) fn borrowed_world_camera(app: &App) -> Option<Camera> {
+    FREE.with_borrow(|free| free.as_ref().filter(|f| f.map.as_deref() == app.session.map_name()).map(|f| f.camera))
 }
 
 /// Look at `at` from near by, in the view of the level.

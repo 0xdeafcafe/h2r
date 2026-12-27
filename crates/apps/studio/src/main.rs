@@ -1,13 +1,15 @@
 //! h2studio: the Dear ImGui editor suite. See crates/apps/studio/README.md.
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow, bail};
-use dear_imgui_rs::Context;
+use dear_imgui_rs::{Context, PopupQueryFlags};
 use dear_imgui_wgpu::{FramebufferExtent, GammaMode, WgpuInitInfo, WgpuRenderer};
 use dear_imgui_winit::{HiDpiMode, WinitPlatform};
+use serde_json::{Value, json};
 use studio::app::game_window::{Placement, Rect as GameRect};
-use studio::app::{Action, App, ToolKind};
+use studio::app::{Action, App, RestartWriter, ToolKind};
 use studio::ui::Studio;
 use studio::viewport::Gpu;
 use winit::application::ApplicationHandler;
@@ -20,10 +22,12 @@ use winit::window::{Window, WindowId};
 
 #[cfg(all(target_os = "macos", feature = "rules-web"))]
 mod library;
+mod restart_window;
 mod rules_window;
 mod side_window;
 mod splash_window;
 
+use restart_window::SavedWindow;
 use side_window::SideWindow;
 use splash_window::SplashWindow;
 
@@ -306,7 +310,9 @@ fn nudge_selection(app: &mut App, d: [f32; 3]) {
 /// commit, as the game's window shows it, so a screenshot says which
 /// build it came from.
 fn window_title(app: &App) -> String {
-    format!("{} \u{b7} {}", app.title(), ::app::BuildInfo::baked().sha)
+    let title = app.restart_opening().map(|title| studio::brand::title(Some(title)))
+        .unwrap_or_else(|| app.title());
+    format!("{} \u{b7} {}", title, ::app::BuildInfo::baked().sha)
 }
 
 fn imgui_err(e: impl std::fmt::Display) -> anyhow::Error {
@@ -334,6 +340,7 @@ fn main() -> Result<()> {
 }
 
 fn run() -> Result<()> {
+    let started = Instant::now();
     // The games, before any subcommand runs: a sandbox file names its games
     // by their keys, and the level store's games are theirs.
     boot::register_games();
@@ -376,6 +383,10 @@ fn run() -> Result<()> {
         return studio::tasks::command(&std::env::args().skip(2).collect::<Vec<_>>());
     }
     let args = args()?;
+    let window_session = !args.serve && args.screenshot.is_none();
+    if window_session && studio::update::run_from_build_copy()? {
+        return Ok(());
+    }
     library::install();
     if args.serve && args.with_stdin {
         studio::stop::with_stdin();
@@ -424,9 +435,9 @@ fn run() -> Result<()> {
         .clone()
         .or_else(h1_view::view::default_source)
         .filter(|_| !args.no_disc);
-    let window_session = !args.serve && args.screenshot.is_none();
     app.no_window = !window_session;
-    let normal_session = !args.no_disc && window_session;
+    // A no-disc window with its own data directory has its own workspace.
+    let normal_session = window_session && (!args.no_disc || args.data.is_some());
     // What to show, named past the source: read before anything after it.
     let names_document = args.pick.is_some()
         || args.package.is_some()
@@ -445,166 +456,172 @@ fn run() -> Result<()> {
         || args.camera.is_some()
         || args.nudge.is_some()
         || args.dialog.is_some();
-    // A run that did not end last time offers a safe start (Home,
-    // the default layout, no game) over its session; this run's marker
-    // goes down now and comes up at a clean exit (`App::begin_run`).
+    let workspace = normal_session && !explicit_document && !scripted;
     if normal_session {
-        app.begin_run(!explicit_document && args.restore.is_none());
+        app.begin_run(workspace);
     }
-    // A plain start shows the splash first, then opens the sources and
-    // holds the last session for Home, which checks it before it
-    // reopens anything (docs/apps/studio/home.md, "Home"). A start that
-    // names what to show (`--map`, `--tool`, ...) skips both and reads it
-    // all here; `--restore` (a restart) applies at once.
+    let record = if window_session {
+        app.read_window_restart(args.restore.as_deref(), workspace)
+    } else {
+        None
+    };
+    let restored = record.is_some();
+    let held = !restored && app.continue_check().is_some();
+    let mut saved_window = SavedWindow::default();
+    if let Some(view) = record.as_ref().and_then(|record| record.get("window")).or_else(|| app.held_window_record()) {
+        match serde_json::from_value(view.clone()) {
+            Ok(window) => saved_window = window,
+            Err(why) => app.notice(format!("Restart: window placement was skipped ({why})")),
+        }
+    }
+    if let Some(record) = record {
+        app.prepare_window_restart(record, started);
+    }
     let sources: Vec<PathBuf> = [disc, mappack, halo1].into_iter().flatten().collect();
     let mut startup = None;
-    if window_session && !names_document && !scripted {
-        if let Some(first) = sources.first() {
+    if restored || (!held && window_session && !names_document && !scripted) {
+        if !restored && let Some(first) = sources.first() {
             app.info(format!("Opening {}", first.display()));
         }
-        startup = Some(Startup {
-            sources,
-            restore: args.restore.clone(),
-            session: normal_session && !explicit_document && args.restore.is_none(),
-        });
-    } else {
+        startup = Some(Startup { sources, restored });
+    } else if !held {
         for src in sources {
             app.dispatch(Action::OpenSource(src));
         }
+        if !window_session && let Some(file) = &args.restore {
+            restore_from(&mut app, file);
+        }
     }
-    if startup.is_some() {
-        // The window's first turn restores ([`Startup::run`]).
-    } else if let Some(file) = &args.restore {
-        restore_from(&mut app, file);
-    } else if normal_session && !explicit_document {
-        app.load_session_snapshot();
-    }
-    if let Some(name) = &args.pick {
-        app.dispatch(Action::SelectMap(name.clone()));
-    }
-    if let Some(key) = &args.package {
-        app.dispatch(Action::OpenPackageEntry(key.clone()));
-    }
-    if let Some(name) = &args.halo1_map {
-        app.dispatch(Action::SelectHalo1Map(name.clone()));
-    }
-    if let Some(on) = args.overlay {
-        app.dispatch(Action::SetOverlay(on));
-    }
-    // The Playlists tool is a Live admin's: `--hopper` and `--tool
-    // playlists` say so and open nothing for anyone else.
-    let playlists = args.hopper.is_some() || args.tool == Some(ToolKind::Playlists);
-    let refused = if playlists { app.playlists_refusal() } else { None };
-    if let Some(why) = refused {
-        eprintln!("h2studio: {why}");
-        app.error(why);
-    }
-    match args.hopper.as_deref().filter(|_| refused.is_none()) {
-        Some("default") => app.dispatch(Action::NewDefaultHopper),
-        Some(path) => app.dispatch(Action::OpenHopper(path.into())),
-        None => {}
-    }
-    if let Some(tool) = args.tool.filter(|_| refused.is_none() || args.tool != Some(ToolKind::Playlists)) {
-        app.dispatch(Action::Show(tool.into()));
-    }
-    if let Some(pick) = &args.ui_screen {
-        let (screen, state) = pick.split_once('/').unwrap_or((pick, ""));
-        let state = match state {
-            "" => studio::app::UiScreens::tree()
-                .into_iter()
-                .find(|(n, _)| *n == screen)
-                .and_then(|(_, s)| s.into_iter().next())
-                .unwrap_or_default(),
-            s => s.to_owned(),
-        };
-        app.dispatch(Action::SetTool(ToolKind::UiScreens));
-        app.dispatch(Action::UiPick(studio::app::Pick::Native {
-            screen: screen.to_owned(),
-            state,
-        }));
-        for p in args.ui_press.iter().flat_map(|p| p.split(',')) {
-            match boot::ui_kit::input::Input::named(p.trim()) {
-                Some(i) => app.dispatch(Action::UiPress(i)),
-                None => bail!("--ui-press: no input {p:?}"),
+    // A handoff's workspace takes precedence over document arguments from
+    // the original launch. The same arguments still supply data and socket paths.
+    if !restored {
+        if let Some(name) = &args.pick {
+            app.dispatch(Action::SelectMap(name.clone()));
+        }
+        if let Some(key) = &args.package {
+            app.dispatch(Action::OpenPackageEntry(key.clone()));
+        }
+        if let Some(name) = &args.halo1_map {
+            app.dispatch(Action::SelectHalo1Map(name.clone()));
+        }
+        if let Some(on) = args.overlay {
+            app.dispatch(Action::SetOverlay(on));
+        }
+        // The Playlists tool is a Live admin's: `--hopper` and `--tool
+        // playlists` say so and open nothing for anyone else.
+        let playlists = args.hopper.is_some() || args.tool == Some(ToolKind::Playlists);
+        let refused = if playlists { app.playlists_refusal() } else { None };
+        if let Some(why) = refused {
+            eprintln!("h2studio: {why}");
+            app.error(why);
+        }
+        match args.hopper.as_deref().filter(|_| refused.is_none()) {
+            Some("default") => app.dispatch(Action::NewDefaultHopper),
+            Some(path) => app.dispatch(Action::OpenHopper(path.into())),
+            None => {}
+        }
+        if let Some(tool) = args.tool.filter(|_| refused.is_none() || args.tool != Some(ToolKind::Playlists)) {
+            app.dispatch(Action::Show(tool.into()));
+        }
+        if let Some(pick) = &args.ui_screen {
+            let (screen, state) = pick.split_once('/').unwrap_or((pick, ""));
+            let state = match state {
+                "" => studio::app::UiScreens::tree()
+                    .into_iter()
+                    .find(|(n, _)| *n == screen)
+                    .and_then(|(_, s)| s.into_iter().next())
+                    .unwrap_or_default(),
+                s => s.to_owned(),
+            };
+            app.dispatch(Action::SetTool(ToolKind::UiScreens));
+            app.dispatch(Action::UiPick(studio::app::Pick::Native {
+                screen: screen.to_owned(),
+                state,
+            }));
+            for p in args.ui_press.iter().flat_map(|p| p.split(',')) {
+                match boot::ui_kit::input::Input::named(p.trim()) {
+                    Some(i) => app.dispatch(Action::UiPress(i)),
+                    None => bail!("--ui-press: no input {p:?}"),
+                }
             }
         }
-    }
-    if args.hud_map.is_some() || args.hud_package.is_some() {
-        app.dispatch(Action::SetTool(ToolKind::Hud));
-        if let Some(m) = &args.hud_map {
-            app.dispatch(Action::HudOpenMap(m.clone()));
+        if args.hud_map.is_some() || args.hud_package.is_some() {
+            app.dispatch(Action::SetTool(ToolKind::Hud));
+            if let Some(m) = &args.hud_map {
+                app.dispatch(Action::HudOpenMap(m.clone()));
+            }
+            if let Some(k) = &args.hud_package {
+                app.dispatch(Action::HudOpenPackage(k.clone()));
+            }
+            let session = app.hud.session.as_ref();
+            if let Some(name) = &args.hud {
+                let id = session
+                    .and_then(|s| s.huds.iter().find(|e| e.name == *name || e.name.ends_with(&format!("\\{name}"))))
+                    .map(|e| e.id)
+                    .ok_or_else(|| anyhow!("--hud: no HUD {name:?}"))?;
+                app.dispatch(Action::HudPick(id));
+            }
+            if let Some(name) = &args.hud_widget {
+                let key = app
+                    .hud
+                    .session
+                    .as_ref()
+                    .and_then(|s| s.hud())
+                    .and_then(|h| h.widgets.iter().find(|w| w.name == *name))
+                    .map(|w| w.key)
+                    .ok_or_else(|| anyhow!("--hud-widget: no widget {name:?}"))?;
+                app.dispatch(Action::HudSelect(Some(key)));
+            }
         }
-        if let Some(k) = &args.hud_package {
-            app.dispatch(Action::HudOpenPackage(k.clone()));
+        if let Some(m) = &args.tags_map {
+            app.dispatch(Action::SetTool(ToolKind::Tags));
+            app.dispatch(Action::BrowseTags(Some(m.clone())));
+            if app.browsing().is_none() {
+                bail!("--tags-map: {m} could not be browsed (the log says why)");
+            }
         }
-        let session = app.hud.session.as_ref();
-        if let Some(name) = &args.hud {
-            let id = session
-                .and_then(|s| s.huds.iter().find(|e| e.name == *name || e.name.ends_with(&format!("\\{name}"))))
-                .map(|e| e.id)
-                .ok_or_else(|| anyhow!("--hud: no HUD {name:?}"))?;
-            app.dispatch(Action::HudPick(id));
+        if let Some(t) = &args.tag {
+            app.dispatch(Action::SetTool(ToolKind::Tags));
+            match studio::app::tag_api::find_tag(app.shown_tags(), t) {
+                Some(id) => app.dispatch(Action::Tag(studio::app::TagAction::Select(id))),
+                None => bail!("--tag: no tag {t:?} in the map shown"),
+            }
         }
-        if let Some(name) = &args.hud_widget {
-            let key = app
-                .hud
-                .session
-                .as_ref()
-                .and_then(|s| s.hud())
-                .and_then(|h| h.widgets.iter().find(|w| w.name == *name))
-                .map(|w| w.key)
-                .ok_or_else(|| anyhow!("--hud-widget: no widget {name:?}"))?;
-            app.dispatch(Action::HudSelect(Some(key)));
+        if let Some(i) = args.playlist {
+            app.hopper_selected = i;
         }
-    }
-    if let Some(m) = &args.tags_map {
-        app.dispatch(Action::SetTool(ToolKind::Tags));
-        app.dispatch(Action::BrowseTags(Some(m.clone())));
-        if app.browsing().is_none() {
-            bail!("--tags-map: {m} could not be browsed (the log says why)");
+        if let Some(action) = args.open.as_deref().and_then(studio::app::films::opens) {
+            app.dispatch(action);
         }
-    }
-    if let Some(t) = &args.tag {
-        app.dispatch(Action::SetTool(ToolKind::Tags));
-        match studio::app::tag_api::find_tag(app.shown_tags(), t) {
-            Some(id) => app.dispatch(Action::Tag(studio::app::TagAction::Select(id))),
-            None => bail!("--tag: no tag {t:?} in the map shown"),
+        if let Some(sel) = &args.select {
+            app.dispatch(Action::Select(Some(parse_selection(sel)?)));
         }
-    }
-    if let Some(i) = args.playlist {
-        app.hopper_selected = i;
-    }
-    if let Some(action) = args.open.as_deref().and_then(studio::app::films::opens) {
-        app.dispatch(action);
-    }
-    if let Some(sel) = &args.select {
-        app.dispatch(Action::Select(Some(parse_selection(sel)?)));
-    }
-    if let Some(i) = args.preset {
-        app.hopper_preset = Some(i);
-    }
-    if args.focus {
-        app.dispatch(Action::FocusSelected);
-    }
-    if let Some([yaw, pitch, distance]) = args.camera {
-        let c = app.session.camera_mut();
-        c.yaw = yaw.to_radians();
-        c.pitch = pitch.to_radians();
-        c.distance = distance;
-    }
-    if let Some(d) = args.nudge {
-        nudge_selection(&mut app, d);
-    }
-    match args.dialog.as_deref() {
-        None => {}
-        Some("edit-target") => app.edits.open_picker(),
-        // An unsaved edit (the selection nudged, or a variant copy) and
-        // Quit: the unsaved-changes prompt.
-        Some("unsaved") => {
-            nudge_selection(&mut app, [0.5, 0.0, 0.0]);
-            app.dispatch(Action::Quit);
+        if let Some(i) = args.preset {
+            app.hopper_preset = Some(i);
         }
-        Some(d) => bail!("unknown dialog {d}\n{USAGE}"),
+        if args.focus {
+            app.dispatch(Action::FocusSelected);
+        }
+        if let Some([yaw, pitch, distance]) = args.camera {
+            let c = app.session.camera_mut();
+            c.yaw = yaw.to_radians();
+            c.pitch = pitch.to_radians();
+            c.distance = distance;
+        }
+        if let Some(d) = args.nudge {
+            nudge_selection(&mut app, d);
+        }
+        match args.dialog.as_deref() {
+            None => {}
+            Some("edit-target") => app.edits.open_picker(),
+            // An unsaved edit (the selection nudged, or a variant copy) and
+            // Quit: the unsaved-changes prompt.
+            Some("unsaved") => {
+                nudge_selection(&mut app, [0.5, 0.0, 0.0]);
+                app.dispatch(Action::Quit);
+            }
+            Some(d) => bail!("unknown dialog {d}\n{USAGE}"),
+        }
     }
     if let Some(out) = &args.screenshot {
         // The map grid's names and pictures, so a shot shows them.
@@ -687,8 +704,20 @@ fn run() -> Result<()> {
     let mut api = studio::api::Api::new();
     api.window = true;
     // The window watches its own executable, and can start itself again.
-    app.update.watch_studio(studio::update::Watch::from_current_exe());
-    app.update.set_can_relaunch(true);
+    app.update.watch_studio();
+    let data_root = app.data_root();
+    app.update.load_settings(&data_root);
+    let writer = match RestartWriter::spawn() {
+        Ok(writer) => {
+            app.enable_restart_drafts();
+            Some(writer)
+        }
+        Err(why) => {
+            app.error(format!("The workspace writer did not start ({why})"));
+            None
+        }
+    };
+    app.update.set_can_relaunch(writer.is_some());
     // The app menu and the Dock read the process name (src/brand.rs).
     Studio::name_process();
     let event_loop = EventLoop::new()?;
@@ -719,21 +748,21 @@ fn run() -> Result<()> {
         redraw,
         redraw_covered_at: std::time::Instant::now(),
         save_session: normal_session,
+        writer,
+        save_window: saved_window,
+        checkpoint: None,
+        checkpoint_at: Instant::now() + CHECKPOINT_INTERVAL,
+        checkpoint_writing: false,
+        finalising: false,
+        handoff: None,
         reach: Default::default(),
         keys: Default::default(),
         buttons: Default::default(),
     };
     event_loop.run_app(&mut runner)?;
-    // A restart: the level and chain wait in a file for the next Studio,
-    // which starts once this one has let go of its window and socket.
-    if runner.app.update.relaunch_requested() {
-        let restore = studio::update::restore_path();
-        let written = std::fs::write(&restore, runner.app.restore_snapshot().to_string());
+    if let Some((launch, file)) = runner.handoff.take() {
         drop(runner);
-        if let Err(e) = written {
-            eprintln!("h2studio: restart: the level and chain were not kept: {e}");
-        }
-        studio::update::relaunch(&restore)?;
+        launch.relaunch(&file)?;
     }
     Ok(())
 }
@@ -777,6 +806,7 @@ fn restore_from(app: &mut App, file: &std::path::Path) {
     match std::fs::read_to_string(file)
         .map_err(|e| e.to_string())
         .and_then(|text| serde_json::from_str(&text).map_err(|e| e.to_string()))
+        .and_then(studio::restart_record::open)
     {
         Ok(snapshot) => app.apply_restore(&snapshot),
         Err(e) => app.error(format!("restart: {} was not read: {e}", file.display())),
@@ -784,29 +814,26 @@ fn restore_from(app: &mut App, file: &std::path::Path) {
     let _ = std::fs::remove_file(file);
 }
 
-/// What a plain start opens once the splash is on screen: the sources,
-/// then the restart's level (its level loads on its worker,
-/// `studio::app::loading`), or Home with the last session held.
+/// Work deferred until a window or splash has had a frame.
 struct Startup {
     sources: Vec<PathBuf>,
-    restore: Option<PathBuf>,
-    session: bool,
+    restored: bool,
 }
 
 impl Startup {
     fn run(self, app: &mut App) {
-        app.frame.panes.fresh = true;
-        for src in self.sources {
-            app.dispatch(Action::OpenSource(src));
-        }
-        if let Some(file) = &self.restore {
-            restore_from(app, file);
-        } else if self.session {
-            app.load_session_snapshot();
-            app.open_last_session();
+        if self.restored {
+            app.start_window_restart();
+        } else {
+            app.frame.panes.fresh = true;
+            for src in self.sources {
+                app.dispatch(Action::OpenSource(src));
+            }
         }
     }
 }
+
+const CHECKPOINT_INTERVAL: Duration = Duration::from_secs(3);
 
 /// How often a covered window tries a frame ([`Win::covered`]).
 const COVERED_RETRY: std::time::Duration = std::time::Duration::from_millis(100);
@@ -835,6 +862,13 @@ struct Runner {
     /// The next frame tried while the window is covered ([`Win::covered`]).
     redraw_covered_at: std::time::Instant,
     save_session: bool,
+    writer: Option<RestartWriter>,
+    save_window: SavedWindow,
+    checkpoint: Option<Value>,
+    checkpoint_at: Instant,
+    checkpoint_writing: bool,
+    finalising: bool,
+    handoff: Option<(studio::update::LaunchImage, PathBuf)>,
     /// The system's notifications, and the Dock icon or the taskbar.
     reach: studio::app::notices::Reach,
     /// Keys and mouse buttons held: the viewport's fly keys and drags
@@ -878,6 +912,7 @@ struct Win {
     /// keeps Studio busy, and polling a surface that gives nothing spun a
     /// core.
     covered: bool,
+    restart_blocked: bool,
     // Declared last: dropped after the platform and renderer. `None` only
     // while a side window's context is current (`side_window`).
     ctx: Option<Context>,
@@ -885,8 +920,9 @@ struct Win {
 
 impl Win {
     /// `shown`: at once, not after the splash.
-    fn new(event_loop: &ActiveEventLoop, title: String, shown: bool) -> Result<Self> {
+    fn new(event_loop: &ActiveEventLoop, title: String, shown: bool, saved: &SavedWindow) -> Result<Self> {
         let look = Window::default_attributes().with_title(&title).with_inner_size(LogicalSize::new(1600.0, 1000.0)).with_visible(shown);
+        let look = saved.attributes(look, event_loop);
         // Studio draws the title row itself (`ui::shell::chrome`), with the
         // system's lights over it.
         #[cfg(target_os = "macos")]
@@ -973,6 +1009,7 @@ impl Win {
             game: None,
             drew: std::time::Instant::now(),
             covered: false,
+            restart_blocked: false,
             ctx: Some(ctx),
         })
     }
@@ -1013,7 +1050,7 @@ impl Win {
         }
     }
 
-    fn redraw(&mut self, app: &mut App, api: &mut studio::api::Api) -> Result<()> {
+    fn redraw(&mut self, app: &mut App, api: &mut studio::api::Api) -> Result<bool> {
         let _scope = mem_watch::scope("studio.render");
         studio::perf::begin_frame();
         let r = self.draw(app, api);
@@ -1028,7 +1065,7 @@ impl Win {
             self.draw_game(app);
         }
         studio::perf::end_frame();
-        r.map(|_| ())
+        r
     }
 
     /// The Game window's frame, when it is open.
@@ -1174,6 +1211,8 @@ impl Win {
             self.studio.title_lights(cfg!(target_os = "macos") && self.window.fullscreen().is_none());
             self.studio.frame(ui, app, api, &mut gpu);
         }
+        self.restart_blocked = ui.io().want_text_input()
+            || ui.is_any_item_active() || ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP);
         self.platform
             .prepare_render(ui, &self.window)
             .map_err(imgui_err)?;
@@ -1280,6 +1319,11 @@ impl Win {
         // A capture frame is not shown: the window draws the next one.
         if shot.is_none() && let Some(frame) = frame {
             self.queue.present(frame);
+            if app.restart_needs_view_observation() {
+                let observed = self.studio.restart_views(app);
+                app.restart_view_observed(observed);
+            }
+            app.restart_frame_presented();
         }
         drop(present);
         if reconfigure {
@@ -1499,13 +1543,161 @@ impl Runner {
     }
 }
 
+impl Runner {
+    fn snapshot(&mut self, drafts: bool) -> Value {
+        let mut snapshot = self.app.checkpoint_snapshot();
+        if let Some(win) = self.win.as_ref() {
+            self.save_window.remember(&win.window);
+            if self.app.restart_opening().is_none() && !snapshot["world"].is_null() {
+                let camera = win.studio.world_camera_for_restart(&self.app);
+                snapshot["world"]["camera"] = json!(studio::restart_record::CameraRecord::from_camera(&camera));
+            }
+            if self.app.restart_opening().is_none() || snapshot["views"].is_null() {
+                snapshot["views"] = win.studio.restart_views(&self.app);
+            }
+        }
+        snapshot["window"] = json!(self.save_window);
+        if drafts {
+            snapshot["string_drafts"] = json!(self.app.restart_string_drafts());
+        } else {
+            snapshot.as_object_mut().expect("workspace record").remove("string_drafts");
+        }
+        snapshot.as_object_mut().expect("workspace record").remove("draft_report");
+        snapshot.as_object_mut().expect("workspace record").remove("from_pid");
+        snapshot
+    }
+
+    fn finish_or_checkpoint(&mut self, event_loop: &ActiveEventLoop) -> bool {
+        let written = self.writer.as_ref().map(RestartWriter::written).transpose();
+        match written {
+            Ok(Some(Some(written))) => {
+                if written.final_write {
+                    match written.result {
+                        Ok(()) => self.finish_exit(event_loop),
+                        Err(why) => self.exit_failed(&why),
+                    }
+                    return true;
+                }
+                self.checkpoint_writing = false;
+                if let Err(why) = written.result {
+                    self.checkpoint = None;
+                    self.app.notice(format!("Workspace checkpoint failed ({why})"));
+                }
+            }
+            Err(why) => {
+                self.writer = None;
+                if self.finalising {
+                    self.exit_failed(&why);
+                    return true;
+                }
+                self.app.update.set_can_relaunch(false);
+                self.app.notice(format!("Workspace checkpoint failed ({why})"));
+            }
+            _ => {}
+        }
+        if self.finalising {
+            event_loop.set_control_flow(ControlFlow::Wait);
+            return true;
+        }
+        if self.app.should_quit() && self.win.is_some() {
+            self.start_exit(event_loop);
+            return true;
+        }
+        let now = Instant::now();
+        if now >= self.checkpoint_at && self.save_session && self.app.owns_workspace()
+            && self.app.checkpoint_available() && !self.app.loads.busy()
+            && !self.checkpoint_writing && self.writer.is_some() && self.drawn
+        {
+            self.checkpoint_at = now + CHECKPOINT_INTERVAL;
+            let snapshot = self.snapshot(true);
+            if self.checkpoint.as_ref() != Some(&snapshot) {
+                let sent = self.writer.as_ref().expect("writer checked").queue(
+                    Some(self.app.session_dir()), None, snapshot.clone(), false,
+                );
+                match sent {
+                    Ok(()) => {
+                        self.checkpoint_writing = true;
+                        self.checkpoint = Some(snapshot);
+                    }
+                    Err(why) => self.app.notice(format!("Workspace checkpoint failed ({why})")),
+                }
+            }
+        }
+        false
+    }
+
+    fn start_exit(&mut self, event_loop: &ActiveEventLoop) {
+        let restart = self.app.update.relaunch_requested();
+        if restart {
+            match self.app.update.prepare_relaunch() {
+                Ok(launch) => self.handoff = Some((launch, studio::update::restore_path())),
+                Err(why) => {
+                    self.exit_failed(&why.to_string());
+                    return;
+                }
+            }
+        }
+        let session = (self.save_session && self.app.owns_workspace() && self.app.workspace_can_write())
+            .then(|| self.app.session_dir());
+        if self.writer.is_none() || (session.is_none() && self.handoff.is_none()) {
+            if restart {
+                self.exit_failed("the workspace writer is unavailable");
+            } else {
+                self.finish_exit(event_loop);
+            }
+            return;
+        }
+        let mut snapshot = self.snapshot(restart);
+        let handoff = self.handoff.as_ref().map(|(_, file)| file.clone());
+        if handoff.is_some() {
+            snapshot["from_pid"] = json!(std::process::id());
+        }
+        match self.writer.as_ref().expect("writer checked").queue(session, handoff, snapshot, true) {
+            Ok(()) => {
+                self.finalising = true;
+                event_loop.set_control_flow(ControlFlow::Wait);
+            }
+            Err(why) => self.exit_failed(&why),
+        }
+    }
+
+    fn exit_failed(&mut self, why: &str) {
+        self.handoff = None;
+        self.finalising = false;
+        self.app.cancel_window_exit();
+        self.app.error(format!("Studio stayed open ({why})"));
+        self.redraw.wake(Instant::now(), "restart refused");
+        if let Some(win) = &self.win {
+            win.window.request_redraw();
+        }
+    }
+
+    fn finish_exit(&mut self, event_loop: &ActiveEventLoop) {
+        if self.save_session {
+            self.app.note_work_now();
+            self.app.end_run();
+        }
+        if let Some(win) = self.win.as_mut() {
+            if let Some(splash) = self.splash.take() {
+                splash.close(win);
+            }
+            win.shutdown(&self.app);
+        }
+        event_loop.exit();
+    }
+}
+
 impl ApplicationHandler for Runner {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.win.is_none() {
             // A plain start has the splash first, and the window after it.
-            let opening = self.startup.as_ref().map(|s| s.sources.first().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()));
-            match Win::new(event_loop, window_title(&self.app), opening.is_none()) {
+            let restored = self.startup.as_ref().is_some_and(|s| s.restored);
+            let opening = self.startup.as_ref().filter(|s| !s.restored)
+                .map(|s| s.sources.first().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()));
+            let created_at = Instant::now();
+            match Win::new(event_loop, window_title(&self.app), opening.is_none() && !restored, &self.save_window) {
                 Ok(mut w) => {
+                    self.app.report_restart("window", json!(self.save_window), created_at);
                     if let Some(opening) = opening {
                         match SplashWindow::open(event_loop, &mut w, opening) {
                             Ok(splash) => self.splash = Some(splash),
@@ -1531,6 +1723,13 @@ impl ApplicationHandler for Runner {
                         }
                         self.app.rules_view.record();
                     }
+                    if restored {
+                        // Some compositors give a surface while it is still
+                        // hidden, so the first frame can already be queued.
+                        self.drawn = matches!(w.redraw(&mut self.app, &mut self.api), Ok(true));
+                        w.window.set_visible(true);
+                        w.window.request_redraw();
+                    }
                     self.win = Some(w);
                     // The Game panel can pop out into a window of its own.
                     self.app.game_window.set_hosted(true);
@@ -1544,6 +1743,22 @@ impl ApplicationHandler for Runner {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        if self.finalising {
+            return;
+        }
+        if matches!(&event,
+            WindowEvent::MouseInput { state: ElementState::Pressed, .. }
+            | WindowEvent::KeyboardInput { event: winit::event::KeyEvent { state: ElementState::Pressed, .. }, .. }
+            | WindowEvent::Ime(winit::event::Ime::Commit(_))
+            | WindowEvent::DroppedFile(_)
+            | WindowEvent::MouseWheel { .. }
+            | WindowEvent::Touch(_)
+        ) {
+            self.app.restart_user_input();
+            if let Some(win) = self.win.as_mut() {
+                win.studio.cancel_restart_views();
+            }
+        }
         #[cfg(all(target_os = "macos", feature = "rules-web"))]
         if self.route_rules_event(id, &event) {
             return;
@@ -1608,8 +1823,10 @@ impl ApplicationHandler for Runner {
             // never shows the last frame stretched to it.
             WindowEvent::Resized(size) => {
                 win.resize(size.width, size.height);
+                self.save_window.remember(&win.window);
                 win.window.request_redraw();
             }
+            WindowEvent::Moved(_) => self.save_window.remember(&win.window),
             WindowEvent::ScaleFactorChanged { .. } => {
                 let size = win.window.inner_size();
                 win.resize(size.width, size.height);
@@ -1639,25 +1856,12 @@ impl ApplicationHandler for Runner {
             }
             _ => {}
         }
-        if self.app.should_quit() {
-            if self.save_session {
-                self.app.note_work_now();
-            }
-            if self.save_session && let Err(why) = self.app.save_session_snapshot() {
-                eprintln!("h2studio: the workspace was not saved: {why}");
-            }
-            if self.save_session {
-                self.app.end_run();
-            }
-            if let Some(splash) = self.splash.take() {
-                splash.close(win);
-            }
-            win.shutdown(&self.app);
-            event_loop.exit();
-        }
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if self.finish_or_checkpoint(event_loop) {
+            return;
+        }
         #[cfg(all(target_os = "macos", feature = "rules-web"))]
         self.pump_rules_view();
         // The sources and the last level, once the splash or the window is
@@ -1681,7 +1885,27 @@ impl ApplicationHandler for Runner {
         }
         // A level read on its worker, before the agent calls waiting on it.
         if self.app.poll_loads() {
-            self.redraw.wake(std::time::Instant::now(), "level loaded");
+            self.redraw.wake(Instant::now(), "level loaded");
+        }
+        if self.win.as_ref().is_some_and(|w| w.studio.native_menu_picked()) {
+            self.app.restart_user_input();
+        }
+        let was_restoring = self.app.restart_working();
+        if let Some(views) = self.app.poll_window_restart()
+            && let Some(w) = self.win.as_mut()
+        {
+            let at = Instant::now();
+            let result = match w.studio.restore_restart_views(&mut self.app, &views) {
+                Ok(()) => json!({"installed": true}),
+                Err(why) => {
+                    self.app.notice(format!("Restart: views were skipped ({why})"));
+                    json!({"skipped": why})
+                }
+            };
+            self.app.report_restart("views", result, at);
+        }
+        if was_restoring && !self.app.restart_working() {
+            self.redraw.wake(Instant::now(), "workspace reopened");
         }
         if self.save_session {
             self.app.note_work();
@@ -1696,10 +1920,25 @@ impl ApplicationHandler for Runner {
             self.redraw.wake(std::time::Instant::now(), "cinematic seek");
         }
         if self.app.update.poll() {
-            self.app
-                .info("ick update ready. Restart from the bar to use it.");
-            self.redraw
-                .wake(std::time::Instant::now(), "release update");
+            self.app.info(if self.app.update.can_restart_when_built() && self.app.update.restart_when_built() {
+                "Studio build ready. Restart when built is in Settings."
+            } else {
+                "Studio update ready. Restart from the status bar."
+            });
+            self.redraw.wake(Instant::now(), "update");
+        }
+        let blocked = self.splash.is_some() || !self.drawn || !self.keys.is_empty() || !self.buttons.is_empty()
+            || self.win.as_ref().is_some_and(|w| w.restart_blocked)
+            || self.app.pending().is_some() || self.app.loads.busy() || self.app.saves.busy()
+            || self.app.restart_working()
+            || self.app.session.in_gesture() || self.app.session.dragging() || self.app.terrain.dragging()
+            || self.app.rules_view.composing || self.app.rules_view.focus_owner == "editor";
+        if self.app.update.take_auto_restart(blocked, Instant::now()) {
+            self.app.dispatch(Action::RestartStudio);
+            self.redraw.wake(Instant::now(), "restart");
+        }
+        if self.app.should_quit() && self.finish_or_checkpoint(event_loop) {
+            return;
         }
         if let Some(win) = &self.win {
             let back = self.reach.turn(&mut self.app);

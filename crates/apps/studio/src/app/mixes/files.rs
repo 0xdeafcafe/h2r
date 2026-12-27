@@ -15,7 +15,7 @@ use super::super::shell::Doc;
 use super::super::into_package::words;
 use super::super::{Action, App};
 use super::open::stem;
-use super::{Goes, MixAction};
+use super::{Goes, MixAction, MixInput};
 
 /// What a document's file ends in.
 pub(super) const MIX: &str = ".mix.yaml";
@@ -53,7 +53,13 @@ impl App {
             self.show_mix(open);
             return Ok(open);
         }
-        let id = if is_mix(path) { self.mix_load(path)? } else { self.mix_of(&stem(path), read(path)?, &[], None)? };
+        let id = if is_mix(path) {
+            self.mix_load(path)?
+        } else {
+            let id = self.mix_of(&stem(path), read(path)?, &[], None)?;
+            self.mixes.get_mut(id)?.opened_from = Some(MixInput::File(path.to_owned()));
+            id
+        };
         self.show_mix(id);
         Ok(id)
     }
@@ -100,7 +106,9 @@ impl App {
             self.show_mix(id);
             id
         };
-        self.mixes.get_mut(id)?.package = Some(package.to_owned());
+        let mix = self.mixes.get_mut(id)?;
+        mix.package = Some(package.to_owned());
+        mix.opened_from = Some(MixInput::Package { id: package.to_owned(), path: source.to_owned() });
         Ok(id)
     }
 

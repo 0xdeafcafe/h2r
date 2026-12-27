@@ -188,6 +188,15 @@ pub(in crate::ui) struct Clip {
     wrong: usize,
 }
 
+#[derive(serde::Deserialize, serde::Serialize)]
+struct Restart {
+    clip: String,
+    model: Option<String>,
+    frame: f32,
+}
+
+const RESTART: &str = "selected clip";
+
 fn pressed(ui: &Ui, key: Key) -> bool {
     ui.is_key_pressed_with_repeat(key, false)
 }
@@ -216,6 +225,28 @@ impl Clip {
         if let Some(Err(why)) = &app.anim.bench.info {
             return Front::Unread(why.clone());
         }
+        let identity = crate::app::graph::Address::tag(&::tags::repo::TagKey::new(entry.group, &entry.name)).to_string();
+        let mut frame = None;
+        if let Some(info) = app.clip_info()
+            && let Some(record) = cx.studio.tags.open_preview::<Restart>(app, RESTART, &identity)
+            && cx.studio.tags.restart_selection_allowed()
+        {
+            let mut matching = info.animations.iter().filter(|clip| clip.name == record.clip);
+            if let Some(clip) = matching.next().filter(|_| matching.next().is_none()) {
+                app.clip_restore(Shown::Retail(clip.index));
+                frame = Some(record.frame);
+                if let Some(model) = record.model {
+                    let mut matching = info.users.iter().enumerate().filter(|(_, row)| row.name == model);
+                    if let Some((at, _)) = matching.next().filter(|_| matching.next().is_none()) {
+                        app.anim.bench.model = at;
+                    } else {
+                        app.info(format!("Restart: {identity} dropped the missing or ambiguous clip model {model}."));
+                    }
+                }
+            } else {
+                app.info(format!("Restart: {identity} dropped the missing or ambiguous clip {}.", record.clip));
+            }
+        }
         let shown = app.clip_showing().or_else(|| {
             // The clip shown went away: the first there is.
             let own = app.clip_info().is_some_and(|i| !i.animations.is_empty());
@@ -225,6 +256,16 @@ impl Clip {
         });
         app.clip_hold(shown.as_ref());
         let Some(s) = shown else { return Front::Nothing };
+        if let Some(frame) = frame {
+            app.anim.bench.head.scrub(frame, s.frames);
+        }
+        if s.retail().is_some() {
+            cx.studio.tags.keep_preview(RESTART, &Restart {
+                clip: s.summary.name.clone(),
+                model: s.model.clone(),
+                frame: app.anim.bench.head.frame,
+            });
+        }
         if !ui.is_mouse_down(MouseButton::Left) && !ui.is_any_item_active() && !self.view.goes() {
             app.clip_let_go();
         }

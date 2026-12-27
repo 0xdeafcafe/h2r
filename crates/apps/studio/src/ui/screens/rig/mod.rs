@@ -201,6 +201,15 @@ fn light_tools(cx: &mut Cx<'_, '_>) {
 
 type Picked = (Option<usize>, Does);
 
+#[derive(serde::Deserialize, serde::Serialize)]
+struct Restart {
+    map: String,
+    group: String,
+    name: String,
+}
+
+const RESTART: &str = "rig character";
+
 #[derive(Default)]
 pub(in crate::ui) struct Rig {
     hand: Hand,
@@ -228,7 +237,31 @@ impl Rig {
             return who.clone();
         }
         let studio = &mut *cx.studio;
+        if let Some(record) = studio.tags.open_preview::<Restart>(cx.app, RESTART, "rig")
+            && studio.tags.restart_selection_allowed()
+        {
+            let object = (cx.app.shown_map_name() == Some(record.map.as_str())).then(|| {
+                let mut matching = cx.app.shown_tags().tags().iter().filter(|t| {
+                    t.group.0.as_slice() == record.group.as_bytes() && t.name.eq_ignore_ascii_case(&record.name)
+                });
+                matching.next().filter(|_| matching.next().is_none()).map(|t| t.id)
+            }).flatten();
+            if let Some(object) = object {
+                cx.app.pose_show(&record.map, object);
+            } else {
+                cx.app.info(format!("Restart: the rig character {} is unavailable in {}.", record.name, record.map));
+            }
+        }
         let who = Rc::new(studio.pose.who(cx.app, cx.gpu, &mut studio.map_list));
+        if let Who::Here(character) = who.as_ref()
+            && let Some(map) = &character.map
+        {
+            studio.tags.keep_preview(RESTART, &Restart {
+                map: map.clone(),
+                group: character.group.clone(),
+                name: character.name.clone(),
+            });
+        }
         self.who = Some((frame, who.clone()));
         if !ui.is_mouse_down(MouseButton::Left) && !ui.is_any_item_active() && !self.view.goes() {
             self.hand.drag = None;

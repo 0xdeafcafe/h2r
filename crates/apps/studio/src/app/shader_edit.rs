@@ -147,6 +147,13 @@ impl ShaderGraphs {
         Ok(self.take(doc, Some(path.to_owned())))
     }
 
+    /// Reopen a named, clean, untitled graph from the session record.
+    pub(super) fn restore_graph(&mut self, text: &str) -> Result<u64, String> {
+        let graph = parse("restored material", text)?;
+        let doc = Document::open(graph).map_err(|why| why.to_string())?;
+        Ok(self.take(doc, None))
+    }
+
     /// Makes changes, one undo step, all or none; `run` names a drag.
     pub(crate) fn edit(
         &mut self,

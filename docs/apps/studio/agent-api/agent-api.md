@@ -232,13 +232,19 @@ CPU per thread name since the last call:
 
 ## studio.update and studio.restart
 
-Whether Studio's own executable, or the `h2` of the game it started, is
-newer on disk, and the restart that answers it
-([update.md](../update.md)). `h2 studio studio.update` lists what the bar
-shows; `h2 studio studio.restart '{"what":"studio"}'` closes Studio and
-starts it again on the same level and chain (`held: true` when the save
-prompt is waiting; refused in `--serve`), `{"what":"game"}` stops the game
-Studio started and starts it again.
+Studio and the game it starts report the state of their executables on
+disk through `h2 studio studio.update`. Use
+`h2 studio studio.restart '{"what":"studio"}'` to restart the window.
+The answer gives `from_pid` for the request, and `held: true` if the
+save question is open. The old socket closes with the window.
+
+On the replacement socket,
+`h2 studio studio.restart '{"what":"status"}'` reports the records and
+timings, including the first frame and the first usable frame. Wait for
+`pending: false` and `usable_frame_ms` before comparing the results.
+The status is also available on a window that has not restarted.
+`{"what":"game"}` stops and starts the game Studio owns.
+See [Updates and restart](../update.md#agent-api).
 
 ## The command layer
 

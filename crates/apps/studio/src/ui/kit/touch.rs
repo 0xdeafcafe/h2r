@@ -370,7 +370,12 @@ pub(crate) fn still(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) {
 }
 
 fn child(ui: &Ui, id: &str, size: [f32; 2], flags: WindowFlags, body: impl FnOnce()) {
-    ui.child_window(id).size(size).child_flags(dear_imgui_rs::ChildFlags::NAV_FLATTENED).flags(flags).build(ui, body);
+    ui.child_window(id).size(size).child_flags(dear_imgui_rs::ChildFlags::NAV_FLATTENED).flags(flags).build(ui, || {
+        if !flags.contains(WindowFlags::NO_SCROLLBAR) {
+            crate::ui::restart_scroll::scroll(ui);
+        }
+        body();
+    });
 }
 
 /// The part just drawn is as thin as it should be and as near to others like
