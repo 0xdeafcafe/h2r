@@ -5,18 +5,14 @@
 mod firefight;
 mod siege;
 
-use dear_imgui_rs::Ui;
-
 use super::land;
 use crate::app::Action;
 use crate::app::game_setup::{Check, MapMode, Saved, SetupAction};
 use crate::ui::content_rows::Row as Go;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
-use crate::ui::kit::field::{Combo, Number};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::space;
 use crate::ui::kit::touch::scroll;
 use crate::ui::shell::Cx;
@@ -124,27 +120,6 @@ fn head(cx: &mut Cx<'_, '_>, open: &mut bool, h: &Head) -> Option<bool> {
 
 fn send(actions: &mut Vec<Action>, asked: SetupAction) {
     actions.push(Action::GameSetup(asked));
-}
-
-/// A whole number. The other one it was set to.
-fn whole(ui: &Ui, id: &str, tip: Tip<'_>, now: u32, ends: [u32; 2], unit: &str) -> Option<u32> {
-    let mut value = now as f32;
-    let mut changed = false;
-    land::property(ui, id, tip, None, |w| {
-        changed = Number::new(id, tip, w).ends(ends.map(|e| e as f32)).step(0.1, 0).unit(unit).show(ui, &mut value);
-    });
-    let to = (value.round().max(0.0) as u32).clamp(ends[0], ends[1]);
-    (changed && to != now).then_some(to)
-}
-
-/// A list to add one of: `words` on the field, and what was picked.
-fn add(ui: &Ui, id: &str, tip: Tip<'_>, words: &str, of: &[String], none: &str) -> Option<usize> {
-    let names: Vec<&str> = of.iter().map(String::as_str).collect();
-    let mut picked = None;
-    land::property(ui, id, tip, None, |w| {
-        picked = Combo::new(id, tip, words, w).off(of.is_empty().then_some(none)).choose(ui, &names, names.len());
-    });
-    picked
 }
 
 impl Setup {

@@ -29,8 +29,6 @@ mod level_assets;
 mod level_editors;
 mod inspect;
 mod layout;
-mod light;
-mod light_bake;
 mod mesh_ask;
 mod playlist_table;
 mod string_ids;
@@ -40,13 +38,6 @@ mod tool_pages;
 mod extract_page;
 mod light_dialog;
 mod rebuild;
-mod light_ab;
-mod light_inspect;
-mod world_pick;
-mod physics_lab;
-mod light_env;
-mod light_sky;
-mod light_sky3d;
 mod pose;
 /// The Clouds editor (the `clds` tag's own editor); `fields::rich` names its tab.
 pub(crate) mod clouds_editor;
@@ -67,14 +58,12 @@ mod toolbar;
 mod viewport_menus;
 mod blockout;
 pub(crate) mod tool_options;
-pub(crate) mod path_tool;
 mod place_tools;
-pub(crate) mod inspector;
+pub(crate) mod issue_marks;
 mod props;
 mod areas;
 mod layers;
 pub mod map_list;
-mod model_edit;
 mod modeling;
 mod uv;
 pub(crate) mod outliner;
@@ -84,22 +73,17 @@ mod palette;
 mod menu_commands;
 pub(crate) mod native_menu;
 mod history;
-mod package;
 pub(crate) mod changes_page;
 mod package_bar;
 mod bring;
 mod pending_edits;
-mod pixels;
 mod play;
 mod play_setup;
 #[cfg(test)]
 pub(crate) use play::vr_shots;
-mod playlists;
 mod cinematic_drafts;
 /// The menu over a camera point or a mark of a cinematic in the picture.
 pub(crate) use screens::cinematic::world_menu as cinematic_menu;
-pub mod playtest;
-pub mod simulation;
 pub mod render_passes;
 pub mod bench;
 // The Engine pages of the running game: Session, Rendering and Objects
@@ -117,8 +101,6 @@ mod concepts;
 mod look;
 mod preview_switch;
 pub(crate) mod sound;
-mod lipsync;
-mod lipsync_face;
 mod music;
 pub(crate) mod sky;
 pub mod scripts;
@@ -127,11 +109,9 @@ pub(crate) mod states;
 pub mod tags;
 mod ui_screens;
 mod hud;
-mod image_gen;
+mod small_picture;
 mod asset_maker;
-mod codex_menu;
-mod new_asset;
-mod textures;
+mod destination;
 mod game_setup;
 mod game_content;
 mod game_presets;
@@ -150,6 +130,7 @@ use dear_imgui_rs::{
 use scenario_edit::BlockKind;
 
 use crate::app::panel_state::{Fix, Panel};
+use crate::app::playlist_live::PlaylistLiveAction;
 use crate::app::shell::{Dest, Scope};
 use crate::app::shortcuts::{self, Context};
 use crate::app::world_tool::WorldTool;
@@ -197,6 +178,12 @@ fn slow_step(action: &Action, background: bool) -> Option<String> {
         }
         Action::SelectEvolvedMap { map, .. } => Some(format!("Opening {map}")),
         Action::RefreshProblems(_) => Some("Checking every source".to_owned()),
+        Action::PlaylistLive(PlaylistLiveAction::Open | PlaylistLiveAction::Compare) => {
+            Some("Reading the playlists on Live".to_owned())
+        }
+        Action::PlaylistLive(PlaylistLiveAction::Publish | PlaylistLiveAction::PutBack) => {
+            Some("Sending the playlists to Live".to_owned())
+        }
         _ => None,
     }
 }
@@ -259,7 +246,6 @@ pub struct Studio {
     /// The state widgets the last frame drew, by window (`ui::states`).
     pub states: Vec<states::Shown>,
     pub game_setup: game_setup::GameSetupUi,
-    playlists: playlists::PlaylistsUi,
     text: text::TextUi,
     reference: reference::CardUi,
     article: reference::ArticleUi,
@@ -267,10 +253,6 @@ pub struct Studio {
     films: films::FilmsUi,
     pub ui_screens: ui_screens::UiScreensUi,
     pub hud: hud::HudUi,
-    /// The HUD and Screen benches' Game, Diff and kit pictures on the GPU.
-    stage_image: frame::stage_lens::StageImage,
-    pub textures: textures::TexturesUi,
-    inspector: inspector::InspectorState,
     modeling: modeling::ModelingPanel,
     /// Play and pair (the Game panel; `crate::play`).
     pub play: play::PlayUi,
@@ -284,11 +266,8 @@ pub struct Studio {
     pub library: library::LibraryUi,
     /// The level sidebar's Tags list (`sidebar_tags`).
     sidebar_tags: sidebar_tags::SidebarTagsUi,
-    /// The level's Environment tool: its save under review (`ui::light`).
-    light: light::LightUi,
     /// The Outline lists kinds with no placement too.
     pub(crate) outline_empty: bool,
-    package: package::PackageUi,
     history: history::HistoryUi,
     /// The Problems panel's state.
     pub problems: problems::ProblemsUi,
@@ -300,17 +279,13 @@ pub struct Studio {
     rebuild: rebuild::RebuildUi,
     /// The Open level picker's search and group.
     level_picker: chain_row::LevelPicker,
-    image_editor: image_gen::Editor,
-    /// The New asset window's picture on the GPU (`ui::new_asset`).
-    new_asset_ui: new_asset::Pictures,
     /// The Sound window over the Tags tool's selected `snd!`.
     sound: sound::SoundUi,
+    /// The face on the Lips screen.
+    lips_face: screens::lips::Portrait,
     music: music::MusicUi,
-    /// The Pixels bench's pictures (`ui::pixels`).
-    pixels: pixels::PixelsUi,
     /// The Rig screen's picture of its character, and its dialogs.
     pose: pose::PoseUi,
-    playtest_ui: playtest::PlaytestUi,
     /// The Forge map variant document (`Doc::Forge`).
     forge_variant: forge_variant::ForgeVariantUi,
     forge_palette: forge_palette::Palette,
@@ -465,16 +440,12 @@ impl Studio {
             imgui_errors_seen: std::collections::HashSet::new(),
             states: Vec::new(),
             game_setup: game_setup::GameSetupUi::default(),
-            playlists: playlists::PlaylistsUi::default(),
             text: text::TextUi::default(),
             reference: reference::CardUi::default(),
             article: reference::ArticleUi::default(),
             films: films::FilmsUi::default(),
             ui_screens: ui_screens::UiScreensUi::default(),
             hud: hud::HudUi::default(),
-            stage_image: Default::default(),
-            textures: textures::TexturesUi::default(),
-            inspector: inspector::InspectorState::default(),
             modeling: modeling::ModelingPanel::default(),
             play: play::PlayUi::default(),
             grip_view: Default::default(),
@@ -482,22 +453,17 @@ impl Studio {
             scripts: scripts::ScriptsUi::default(),
             library: library::LibraryUi::default(),
             sidebar_tags: Default::default(),
-            light: light::LightUi::default(),
             outline_empty: false,
-            package: package::PackageUi::default(),
             history: history::HistoryUi::default(),
             problems: problems::ProblemsUi::default(),
             review: review::ReviewUi::default(),
             map_list: map_list::MapListUi::default(),
             rebuild: Default::default(),
             level_picker: Default::default(),
-            image_editor: Default::default(),
-            new_asset_ui: Default::default(),
-            sound: sound::SoundUi::new(),
+            sound: sound::SoundUi::default(),
+            lips_face: screens::lips::Portrait::default(),
             music: music::MusicUi::default(),
-            pixels: pixels::PixelsUi::default(),
             pose: pose::PoseUi::default(),
-            playtest_ui: playtest::PlaytestUi::default(),
             forge_variant: Default::default(),
             forge_palette: Default::default(),
             workspace: workspace::WorkspaceUi::default(),
@@ -582,6 +548,7 @@ impl Studio {
         app.poll_disc_values();
         app.poll_workspace();
         app.poll_jobs();
+        app.training_tick();
         app.light_queue_tick();
         app.films_tick();
         app.poll_content();
@@ -614,9 +581,7 @@ impl Studio {
         // The system's Reduce Motion snaps every transition (theme::motion).
         theme::motion::set_reduced(theme::motion::system_reduced());
         app.tool_options.shown = None;
-        // The Bitmaps canvas drawn in the frame before is the one a PNG
-        // dropped now goes into (`Textures::png_drop`).
-        app.textures.canvas_frame();
+        app.pixels.begin_frame();
         // What the frame before held back behind its notice.
         self.run_held(app);
         // A level read on its worker, made the open level once it is in.
@@ -637,6 +602,7 @@ impl Studio {
         // reads its progress.
         app.poll_workspace();
         app.poll_jobs();
+        app.training_tick();
         app.light_queue_tick();
         // Films & Screenshots: a finished scan, and a camera waiting for
         // the level a screenshot opened.
@@ -649,7 +615,7 @@ impl Studio {
         // game link sends the reload they queue.
         screens::game_type::poll(app);
         self.play.update(app);
-        self.playtest_ui.service(app, api);
+        crate::app::playtest_ask::serve(app, |app, method, params| api.call(app, method, params).map_err(|e| e.message));
         self.play.game_view.retain_feed(app.pairing.picture.as_ref(), gpu);
         self.play.level_view.retain_feed(app.pairing.level_view.picture(), gpu);
         let paired = self.play.play.is_paired();
@@ -670,14 +636,14 @@ impl Studio {
         // frame itself never changes shape with it.
         app.sync_tabs();
         app.sync_tool_pages();
-        model_edit::sync(app, &mut self.modeling.model_edit);
+        let shaped = app.sync_shape();
         self.scope = app.scope();
         let scope = self.scope;
         let scope_changed = self.previous_scope != Some(scope);
         if scope_changed && self.previous_scope == Some(Scope::Level) {
             app.pairing.input.request_release();
         }
-        let mut actions = Vec::new();
+        let mut actions: Vec<Action> = shaped.into_iter().collect();
         self.service_window_menu(app, &mut actions);
         // Save left edits a package cannot hold (placements): Export map...
         // for them, once (`App::save_to_edit_target`).
@@ -800,7 +766,7 @@ impl Studio {
         self.finish_actions(app, actions);
         self.open_find();
         drop(actions_span);
-        self.sound.face.end_frame(gpu);
+        self.lips_face.end_frame(gpu);
         self.busy = self.moving(app, own);
     }
 
@@ -830,7 +796,7 @@ impl Studio {
             return;
         }
         match bare.as_str() {
-            "generate" => app.image_panel.open = true,
+            "generate" => app.new_asset.form.open = true,
             "browser" | "library" => frame::show_repository(app),
             // Imports is a page of the strip, not a drawer tab.
             "imports" => app.imports_show(true, None),
@@ -867,8 +833,20 @@ impl Studio {
         if screens::sound::has_keys(app) {
             return Context::Sound;
         }
+        if screens::package::has_keys(app) {
+            return Context::Package;
+        }
+        if screens::playlists::has_keys(app) {
+            return Context::Playlists;
+        }
         if screens::clip::has_keys(app) {
             return Context::Clip;
+        }
+        if screens::lips::has_keys(app) {
+            return Context::Lips;
+        }
+        if screens::picture::has_keys(app) {
+            return Context::Picture;
         }
         if map && (crate::viewport::mesh_tool::mesh_target(&app.modeling).is_some() || app.bsp.whole.is_some()) {
             return Context::MeshEdit;
@@ -902,67 +880,7 @@ impl Studio {
         use shortcuts::Command as C;
         let clip = |a: ClipAction| Some(Action::Clipboard(a));
         match context {
-            Context::TagData => {
-                // Rows picked with Cmd/Ctrl-click or Shift-click copy as
-                // a group; a group on the clipboard pastes through its
-                // review (fields/paste.rs).
-                if command == C::Copy
-                    && let Some(rows) = interact::picked_rows().filter(|r| r.names.len() > 1)
-                    && let Some(tag) = rows.tag
-                {
-                    return clip(ClipAction::Copy(Source::Fields {
-                        tag,
-                        element: rows.element(),
-                        names: rows.names,
-                    }));
-                }
-                let f = interact::picked_field()?;
-                if command == C::Paste
-                    && let Some(crate::app::interact::Clip::Fields(group)) =
-                        app.clip_with(interact::system_text(ui).as_deref())
-                {
-                    let element = match interact::picked_rows() {
-                        Some(rows) if rows.tag == Some(f.tag) => rows.element(),
-                        _ => f.path.rsplit_once('.').map_or("", |(e, _)| e).to_owned(),
-                    };
-                    interact::ask_review(f.tag, element, group);
-                    return None;
-                }
-                // A chunk picked on a list's element strip copies and cuts
-                // as that chunk.
-                if f.list && matches!(command, C::Copy | C::Cut) {
-                    let indices = interact::picked_elements(f.tag, &f.path);
-                    if indices.len() > 1 {
-                        let chunk = Source::Elements { tag: f.tag, path: f.path.clone(), indices };
-                        return clip(if command == C::Copy {
-                            ClipAction::Copy(chunk)
-                        } else {
-                            ClipAction::Cut(chunk)
-                        });
-                    }
-                }
-                let field = || Source::Field { tag: f.tag, path: f.path.clone() };
-                // A list's cut and duplicate are of the element its bar
-                // shows; a value's are refused with the reason.
-                let element = || {
-                    if f.list {
-                        let shown = app.tag_fields.form.element(f.tag, &f.path);
-                        Source::Element { tag: f.tag, path: format!("{}[{shown}]", f.path) }
-                    } else {
-                        field()
-                    }
-                };
-                match command {
-                    C::Copy => clip(ClipAction::Copy(field())),
-                    C::Cut => clip(ClipAction::Cut(element())),
-                    C::Duplicate => clip(ClipAction::Duplicate(element())),
-                    C::Paste => clip(ClipAction::Paste {
-                        to: PasteTo::Field { tag: f.tag, path: f.path.clone() },
-                        system: interact::system_text(ui),
-                    }),
-                    _ => None,
-                }
-            }
+            Context::TagData => interact::tag_clip(ui, app, command),
             Context::Scene | Context::Viewport | Context::Outliner
                 if app.surface() == Surface::Scene && app.session.is_open() =>
             {
@@ -976,6 +894,13 @@ impl Studio {
                     && let Some(target) = app.desk().encounter_in_hand()
                 {
                     return Some(Action::Encounter(crate::app::EncounterAction::Remove(target)));
+                }
+                if let Some(pick) = app.desk().creature_in_hand() {
+                    match command {
+                        C::Delete => return Some(Action::Creature(crate::app::CreatureAction::Remove(pick))),
+                        C::Duplicate => return Some(Action::Creature(crate::app::CreatureAction::Copy(pick.flock()))),
+                        _ => {}
+                    }
                 }
                 let some = !app.session.selection().is_empty();
                 match command {
@@ -1116,11 +1041,11 @@ impl Studio {
                     | C::Home
                     | C::PreviewInGame
             );
-            // The model editor has the plain keys while the pointer is
-            // over it or its modal runs (Esc cancels the modal, Backspace
-            // edits its number, Home frames the model): only the rows
-            // live everywhere run.
-            if (popup || self.modeling.model_edit.has_keys()) && !everywhere {
+            // A part's shape has the plain keys while the pointer is over
+            // its picture or something of it is dragged (Esc takes that
+            // back, Backspace edits its number): only the rows live
+            // everywhere run.
+            if (popup || app.shape_has_keys()) && !everywhere {
                 continue;
             }
             match command {
@@ -1163,7 +1088,7 @@ impl Studio {
                 C::PreviewInGame => actions.push(Action::PreviewInGame(None)),
                 C::LightLens => {
                     if map {
-                        app.choose_level_tab(crate::app::level_tab::LevelTab::Environment);
+                        app.dispatch(Action::OpenSky);
                     }
                 }
                 // The tag page's side panel, the user's setting on every tag.
@@ -1319,9 +1244,9 @@ impl Studio {
         if typing || !map {
             return;
         }
-        // The model editor has them while the pointer is over it or its
-        // modal G, R or S runs (docs/apps/studio/model-editor.md, "Keys").
-        if self.modeling.model_edit.has_keys() {
+        // The Model screen has them while a part's shape is worked on
+        // (docs/apps/studio/design/model.md, "Shape").
+        if app.shape_has_keys() {
             return;
         }
         // Edit mode has the keys: the Blender preset on the open mesh
@@ -1347,7 +1272,10 @@ impl Studio {
             && !self.viewport.looking()
             && !io.key_alt()
             && app.surface() == Surface::Scene
-            && !matches!(context, Context::Cinematic | Context::Sound | Context::Voice | Context::Clip)
+            && !matches!(
+                context,
+                Context::Cinematic | Context::Sound | Context::Voice | Context::Clip | Context::Lips | Context::Picture
+            )
             && self.viewport.hovered()
         {
             tool_options::nudge_keys(ui, app, self.viewport.local, actions);
@@ -1428,21 +1356,6 @@ impl Studio {
             .build(|| game_content::page(ui, app, actions));
     }
 
-    fn playlist_windows(&mut self, ui: &Ui, app: &mut App, r: [frame::Rect; 3], actions: &mut Vec<Action>) {
-        let fonts = &self.fonts;
-        let dialogs = self.dialogs;
-        let keys = &self.keys.playlists;
-        let st = &mut self.playlists;
-        let window = frame::pinned(ui.window(&keys.list), r[0], WindowFlags::empty());
-        frame::side_panel(ui, window, || playlists::list(ui, app, st, fonts, dialogs, actions));
-        frame::pinned(ui.window(&keys.center), r[1], WindowFlags::empty())
-            .build(|| {
-                playlists::entries(ui, app, fonts, actions);
-            });
-        let window = frame::pinned(ui.window(&keys.inspector), r[2], WindowFlags::empty());
-        frame::side_panel(ui, window, || playlists::inspector(ui, app, st, fonts, dialogs, actions));
-    }
-
     fn ui_screen_windows(
         &mut self,
         ui: &Ui,
@@ -1476,20 +1389,6 @@ impl Studio {
             });
         let window = frame::pinned(ui.window(&keys.inspector), r[2], WindowFlags::empty());
         frame::side_panel(ui, window, || hud::inspector(ui, app, st, fonts, self.dialogs, actions));
-    }
-
-    fn textures_windows(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: [frame::Rect; 3], actions: &mut Vec<Action>) {
-        let fonts = &self.fonts;
-        let st = &mut self.textures;
-        let keys = &self.keys.textures;
-        let window = frame::pinned(ui.window(&keys.list), r[0], WindowFlags::empty());
-        frame::side_panel(ui, window, || textures::list(ui, app, st, actions));
-        frame::pinned(ui.window(&keys.center), r[1], WindowFlags::HORIZONTAL_SCROLLBAR)
-            .build(|| {
-                textures::canvas(ui, app, st, fonts, gpu, actions);
-            });
-        let window = frame::pinned(ui.window(&keys.inspector), r[2], WindowFlags::empty());
-        frame::side_panel(ui, window, || textures::inspector(ui, app, st, self.dialogs, actions));
     }
 
     /// The placement list: the Outliner's tree (`hierarchy`, drawn in the
@@ -1610,7 +1509,7 @@ impl Studio {
         if hierarchy && let Some(b) = scenario.blocks.iter().find(|b| !b.is_empty()) {
             state.seed(&format!("block-{:?}", b.def.kind));
         }
-        let issues = inspector::issues(app);
+        let issues = issue_marks::issues(app);
         let mut b = tree::Build::new(state);
         for block in &scenario.blocks {
             let kind = block.def.kind;
@@ -1646,7 +1545,7 @@ impl Studio {
                     (Some(n), _) => (n.to_owned(), ty.clone().filter(|t| t.as_str() != n).unwrap_or_default(), theme::TEXT),
                     (None, _) => (ty.clone().unwrap_or_else(|| block.def.label.to_owned()), format!("#{i}"), theme::DIM),
                 };
-                if let Some((mark, tone)) = inspector::issue_mark(issues.placement_row(kind, i)) {
+                if let Some((mark, tone)) = issue_marks::of_row(issues.placement_row(kind, i)) {
                     title = format!("{title}  [{mark}]");
                     ink = tone;
                 }
@@ -2161,6 +2060,7 @@ impl Studio {
                     Some("opening another source")
                 }
                 Some(Action::OpenHopper(_)) => Some("opening another playlist file"),
+                Some(Action::PlaylistLive(_)) => Some("opening the playlists Live serves"),
                 Some(Action::NewHopper | Action::NewDefaultHopper) => {
                     Some("starting a new playlist file")
                 }
@@ -2175,7 +2075,6 @@ impl Studio {
                 Surface::Hud => "The HUD map".to_owned(),
                 Surface::Tags => "The scenario's tags".to_owned(),
                 Surface::Scripts => "The scenario's scripts".to_owned(),
-                Surface::Textures => "The scenario's bitmaps".to_owned(),
                 Surface::Package => "The package".to_owned(),
             };
             use theme::ButtonKind::{Danger, Ghost, Primary};
@@ -2208,7 +2107,7 @@ impl Studio {
             // Cancel, Discard, then the save, which Enter runs (ringed);
             // Escape is Cancel.
             let enter = controls::enter_pressed(ui);
-            let saves = !matches!(tool, Surface::UiScreens | Surface::Tags | Surface::Scripts | Surface::Textures | Surface::Package);
+            let saves = !matches!(tool, Surface::UiScreens | Surface::Tags | Surface::Scripts | Surface::Package);
             let answer = controls::action_group(ui, |row| {
                 let cancel = row.button("Cancel", Ghost) || ui.is_key_pressed(Key::Escape);
                 let discard = row.button("Discard", Danger);
@@ -2231,7 +2130,7 @@ impl Studio {
                             None
                         }
                     }
-                    Surface::UiScreens | Surface::Tags | Surface::Scripts | Surface::Textures | Surface::Package => None,
+                    Surface::UiScreens | Surface::Tags | Surface::Scripts | Surface::Package => None,
                 };
                 if saves {
                     theme::enter_ring(ui);

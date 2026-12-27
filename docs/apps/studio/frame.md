@@ -168,10 +168,10 @@ catalogue ──► the window's menus, and the system's on macOS
 | The product's (macOS only) | About, Hide, Hide Others, Show All, Quit. In the window About is in Help and Quit in File |
 | File | New ▸ (scenario, scenario from mesh, picture), Open ▸ (disc or map, maps folder, package), Games, Imports..., Save, Save all, Close scenario, Import ▸, Export ▸ |
 | Edit | Undo, Redo, Cut, Copy, Paste, Duplicate, Delete, Snap to ground, Command pane..., the two write rules. Edit follows the panel with the keys |
-| View | Back, Forward, Start page (Cmd+1), World, Frame scenario, Frame selection, Snapping ▸, Halo 1 overlay, Environment, Review, Chat, Layout ▸ (Lock layout, Side panel, Side panel on the other edge, Reset layout), Panels ▸ (the side panel's) |
+| View | Back, Forward, Start page (Cmd+1), World, Frame scenario, Frame selection, Snapping ▸, Halo 1 overlay, Sky and air, Review, Chat, Layout ▸ (Lock layout, Side panel, Side panel on the other edge, Reset layout), Panels ▸ (the side panel's) |
 | Level | Scenarios (⇧⌘O), Scripts (⌥⌘S), Cinematics (⌥⌘C), Lightmaps (⌥⌘L), Forge (⇧F), Block-out (⇧B), then the World's tools as its strip has them: Select (Q), Move (G), Rotate (R), Size (S), Along its own axes (⌥X); Place (A), Path (P), Volume (V); Ground (T), Paint (B), Water (W), Sky and air (K), Light (L). A tool's row takes it in hand and brings World forward |
 | Tag | Tag library, Clear tag filters, Extract, Strings, Fonts, UI screens, HUD |
-| Game | Play, Stop, Pause, Resume, Step, Edit, Preview in game, Game types ▸ (Game types, Skulls, Campaigns, Firefight, Siege, Rules script, Playlists for a Live admin and their files), the game switches, Start the game ▸, Pending edits, Inspect ▸ (Session, Rendering, Objects, VR) |
+| Game | Play, Stop, Pause, Resume, Step, Edit, Preview in game, Game types ▸ (Game types, Skulls, Campaigns, Firefight, Siege, Rules script, Playlists for a Live admin and their files), the game switches, Start the game ▸, Pending edits, Inspect ▸ (Session, Rendering, Objects, Physics, Profiler, VR) |
 | Animate | Pose, New cinematic, Cinematic drafts, Captures (Theater's clips are inside it) |
 | Tools | Check, Devices, Live account, Component kit |
 | Window | Next and Previous tab, Close page, Close others, Reopen closed tab, Minimize, Zoom, Bring All to Front, then the panes of the page in front, each with its key (⌥1 to ⌥4). A row shows its pane and goes to it, or closes one that shows |
@@ -241,11 +241,11 @@ package or a file brings it in front of the Start Page.
 | Devices | `devices` | its own page (`page:devices`): device builds |
 | Games | `games` | its own page (`page:games`): the disc folder's sources by game and the package lists, a source list beside the picked source ([home.md](home.md#the-games-page)) |
 | Imports | `imports` | its own page (`page:imports`): the Halo 1, Halo 3 and Campaign Evolved conversions, the maps on the left and the picked map beside them ([imports.md](imports.md)) |
+| Bots and training | `training` | its own page (`page:training`): [a clanker's training](design/training.md), and the open level's matches and superbounces |
 | Pose | `pose` | its own page (`page:pose`): the [Rig](design/rig.md) screen |
-| Make, Image editor, Model editor, History, Clouds, Keyboard shortcuts, New picture, Generate lightmaps, Component kit | `make`, `image-editor`, `model-editor`, `history`, `clouds`, `shortcuts`, `new-asset`, `generate-lightmaps`, `kit` | its own page (`page:<key>`): the tool, under its page header ([Tool pages](#tool-pages)) |
+| Make, History, Clouds, Keyboard shortcuts, New picture, Generate lightmaps, Component kit | `make`, `history`, `clouds`, `shortcuts`, `new-asset`, `generate-lightmaps`, `kit` | its own page (`page:<key>`): the tool, under its page header ([Tool pages](#tool-pages)) |
 | VR, Captures, Packages, Strings, Fonts | `vr`, `films`, `packages`, `strings`, `fonts` | `bench` (full width), the link with its head |
 | UI, HUD | `ui`, `hud` | `bench`: their tool's document tab, open with no screen or HUD in it |
-| Textures | `textures` | `bench` with the bitmap list, canvas and inspector. The tab opens even with no scenario selected |
 | Playlists, Skulls, Campaigns, Game content | `playlists`, `skulls`, `campaigns`, `game-content` | `bench`: a tab of its own, open with nothing in it until it is closed |
 | Game content | `game-content`, or `game-content:<kind>` for one kind of row (`variant`, `clip`, ...) | `bench`: the Game setup document's list (`game_setup.hub`). Closing it hides it, with no prompt |
 | The game type page | `rules`, or `game-type:<game type>` (`game-type:Slayer (built in)`) | `bench`: the script editor and its Script, Variants and Map setup lenses. One tab; another game type replaces the script through Save, Discard or Cancel (`App::rules_replace`) |
@@ -407,15 +407,14 @@ as one page of the strip, never as a window over the frame
 
 | Tool | Key | Opened by | Its switch |
 |---|---|---|---|
-| Make | `make` | the image editor's **Make one like this** and **Make with code** | `maker.ui.open` |
-| Image editor | `image-editor` | **Generate** on a bitmap's slot (Textures, a HUD bitmap, a UI picture) | `image_panel.open` |
-| Model editor | `model-editor` | a model section entering edit mode | edit mode (`ui::model_edit::sync`) |
+| Make | `make` | Tools > Make, `shell.dialog {id: "make"}` | `maker.ui.open` |
 | History | `history` | the inspector's and Tags' **History** | `history.shown` |
-| Clouds | `clouds` | the Environment tool's Clouds group, the inspector's Clouds panel, a click on the clouds | `environment.clouds_editor` |
+| Clouds | `clouds` | the Sky tool's Clouds band, a double-click on the clouds | `environment.clouds_editor` |
 | Keyboard shortcuts | `shortcuts` | Help > Keyboard shortcuts, Cmd+/ | none |
 | New picture | `new-asset` | File > New > New picture..., File > New, the command pane, `asset.new.open` | `new_asset.form.open` |
-| Generate lightmaps | `generate-lightmaps` | the Environment tool's Bake section | `light_bake.dialog.open` |
+| Generate lightmaps | `generate-lightmaps` | the Light tool's **Bake several levels** | `light_bake.dialog.open` |
 | Component kit | `kit` | Tools > Component kit | none |
+| Bots and training | `training` | Tools > Bots and training, `train.*`; Engine simulations opens its Superbounce view | none |
 
 - **One tab each.** Opening a tool that is open brings its tab forward.
   `shell.open {page: "<key>"}` and `shell.dialog {id: "<key>"}` open the
@@ -423,9 +422,6 @@ as one page of the strip, never as a window over the frame
 - **In step.** `App::sync_tool_pages` keeps each switch and its tab
   together from what changed since the last frame: the switch on opens the
   tab, the tab opened turns the switch on, closing either closes the other.
-  The model editor's tab follows edit mode: a section entering it brings
-  the tab forward unless the tab was closed on that section, and edit mode
-  ending closes it.
 - **The page.** The [page head](design-standards.md#page-head) (its glyph,
   its name, and the section or bitmap it is on as the subtitle), then the
   tool's controls and body, scrolling under it.
@@ -520,7 +516,7 @@ foot.
 |---|---|---|
 | Library | the tag library sidebar | `frame.library`; folded it is a 40 pt rail ([The tag library sidebar](#the-tag-library-sidebar)) |
 | Main | World | the page strip ([Pages and focus](#pages-and-focus)); it never hides |
-| Side | the Inspector (the Bench), or one of the World's tools: Outliner, Environment, Geometry, Encounters, Firefight, Siege, Playtests and Simulations, Scripts, Cinematics | the rail; the Inspector shows when no tool is in front (`front_of`) |
+| Side | the Inspector (the Bench), or one of the World's tools: Outliner, Geometry, Encounters, Firefight, Siege, Playtest, Scripts, Cinematics | the rail; the Inspector shows when no tool is in front (`front_of`) |
 
 A region with nothing to show now (no level open, the Inspector while the
 tools are in front) takes no room.
@@ -551,9 +547,9 @@ so going back to the level finds them as they were, and a parked World
 releases captured input. A share set for the class in front (below) turns the
 switch back to unset, which shows the World.
 
-The Inspector beside the World edits a placement's tags in place
-([editor-tags.md](editor-tags.md#the-side-inspector)): no edit there opens
-another page.
+A tag's page edits it with the World beside it
+([editor-tags.md](editor-tags.md#beside-the-world)): no edit there moves the
+level's selection.
 
 The viewport's share follows what is in front of the Bench
 (`app::bench_share`); a share the user sets beats it, per class.
@@ -582,7 +578,7 @@ stack use the full work area. A pane docked at the foot takes its height from th
 |---|---|
 | the link's editor | the chain has a link in front (`bench_of`) |
 | an editor with no address yet (variants, playlists, screens, HUD, voice, Forge, a source asset, a package) | it is the document in front; the chain goes back to Here (`sync::off_chain`), except when the bench in front opened it: a HUD link's HUD tool, a screen link's UI Screens (`sync::brought_by`) |
-| the Scenario home's tools, each a panel of the side panel beside the viewport (Outliner, Environment, Geometry, Playtests and Simulations, Scripts, Cinematics) | at Here, the scenario, or a placement in a level; Environment is [light-lens.md](light-lens.md) |
+| the Scenario home's tools, each a panel of the side panel beside the viewport (Outliner, Geometry, Playtest, Scripts, Cinematics) | at Here, the scenario, or a placement in a level |
 | a bench of [benches.md](benches.md) (design) | its destination's link is in front |
 | Start in place of the Bench | nothing open |
 
@@ -739,6 +735,7 @@ front, beside the tool in hand's (`ui/screens/world/aside.rs`):
 | **Block-out** ([blockout.md](blockout.md#the-block-out-tools)) | **Level > Block-out**, ⇧B, or a pick of a brush | **Leave block-out** |
 | **Firefight**, **Siege** ([game-setup.md](game-setup.md#game-types--modes)) | **Game > Firefight** and **Siege**, or a game type's **Show on the map** | **Done** |
 | **Playtest** ([playtest.md](playtest.md)) | `chain.layout {level_tab}` and the command pane | **Done** |
+| **Physics** ([physics-lab.md](physics-lab.md)) | **Game > Inspect > Physics** | **Done** |
 
 **Walk here** or **Launch** plays the level ([editor-play.md](editor-play.md#walk-here-and-launch)). The game's
 menu in the status bar carries pause, resume and stop controls across tabs.
@@ -817,7 +814,7 @@ Studio saves the last tool for each level in the session
 | Library, left | The tags, and the pieces to place |
 | Properties, right | The fields of what is selected |
 | The tool's own, right | Place, Water, Sky and air ([light-lens.md](light-lens.md)), Light: in front when the tool is taken |
-| Block-out, Firefight, Siege, Playtest, right | Each while it is in front |
+| Block-out, Firefight, Siege, Playtest, Physics, right | Each while it is in front |
 
 | Document | Holds |
 |---|---|
@@ -902,7 +899,7 @@ What stands over the list is the same for every scope
 | Scope | Three tabs: **All tags** lists the library's tree (`ui/library.rs`), the open level's name lists its tags (`map_tags_tool`) and is off with no level open, and **Changed** lists the tags edited here or changed by a package of your own, with their number. A tag a package that ships with the game changes has that package's name on its row and does not count. The level's tab has the gold underline |
 | Fold | The pin in the title, or **Hide** in its menu, folds the sidebar to its strip, a rail 40 pt wide like every rail ([Docked columns and stage corners](design-standards.md#docked-columns-and-stage-corners)). Click the Tags icon on the strip to open it |
 | Narrow window | under 1200 pt the sidebar starts folded; a click on the strip opens it over the page, with a hairline and a scrim at its right edge. A click on the page, Escape or a tag opened folds it |
-| Pages | the sidebar stands beside World, Scripts, Cinematics, a tag's tab, a document's editor and the tag tools (Textures, Strings, Fonts, Make, the Image editor, the Model editor and Clouds; `LinkPage::library_beside`). Every other page (Start, Games, Devices, Imports, the Engine pages, Pose, Extract, VR, the films, the packages, History, Shortcuts, New picture, Lightmaps) takes the whole width. Cmd+L or **Tag > Tag library** there opens the sidebar over the page's left edge, and a click on the page, Escape or a tag opened closes it. Home itself offers **Set up tag library** in a notice above its hero when there is no tag tree |
+| Pages | the sidebar stands beside World, Scripts, Cinematics, a tag's tab, a document's editor and the tag tools (Strings, Fonts, Make and Clouds; `LinkPage::library_beside`). Every other page (Start, Games, Devices, Imports, the Engine pages, Pose, Extract, VR, the films, the packages, History, Shortcuts, New picture, Lightmaps) takes the whole width. Cmd+L or **Tag > Tag library** there opens the sidebar over the page's left edge, and a click on the page, Escape or a tag opened closes it. Home itself offers **Set up tag library** in a notice above its hero when there is no tag tree |
 | Tag with no tab | a tag opened from the library with no level and no tab shows as the `tag` page, in the strip only while in front |
 
 Every row is one line (`kit::row::Row`, 18 points): its class's icon

@@ -82,7 +82,6 @@ const PICTURE: [f32; 2] = [640.0, 480.0];
 /// packages, so the lists below keep the height), the open map's HUDs by
 /// who uses them, and the HUD's widgets.
 pub fn tree(ui: &Ui, app: &mut App, st: &mut HudUi, fonts: &Fonts, actions: &mut Vec<Action>) {
-    super::frame::stage_lens::kit_menu(ui, app, None);
     let target = app.hud.session.as_mut().map(|session| session.map_mut().header().name.clone());
     let no_map = target.as_ref().is_none_or(String::is_empty);
     let clicked = {
@@ -767,8 +766,8 @@ fn properties(ui: &Ui, h: &mut HudTool, panel: &mut PanelState, key: WidgetKey, 
             }
         }
     }
-    // A bitmap widget's picture: the Generate window on its bitmap (image 0
-    // to start; the window picks another), in the map open in Studio.
+    // A bitmap widget's picture: Make on its bitmap's page (image 0
+    // to start), in the map open in Studio.
     if key.kind == WidgetKind::Bitmap
         && let Some(f) = key.kind.fields().iter().find(|f| f.key == "bitmap")
         && let Value::Tag(id) = w.get_field(f)

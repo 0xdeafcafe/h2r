@@ -10,8 +10,9 @@
 //! - [`Index`] is every string ID field of every tag that has a name, kept
 //!   in the document until an edit writes one of them
 //!   ([`TagDoc::string_uses`]). A level has thousands of tags to read, so
-//!   the window never waits for it: it counts on a thread of its own, and
-//!   what is shown fills in ([`TagDoc::string_uses_kept`]).
+//!   the window never waits for it: it counts on a thread of its own, or a
+//!   few tags at a time in the browser, which has none, and what is shown
+//!   fills in ([`TagDoc::string_uses_kept`]).
 //! - [`names`] lists the map's names, [`plan`] works out a rename or a
 //!   merge with nothing changed, and [`App::string_apply`] runs it.
 //! - The game finds some lists' entries by binary search over their string
@@ -118,16 +119,21 @@ impl Index {
         #[cfg(test)]
         SCANS.with(|n| n.set(n.get() + 1));
         let mut index = Self::default();
-        let mut walk = Walk { doc, named: HashMap::new(), index: &mut index };
-        for t in doc.tags() {
+        index.read(doc, 0, usize::MAX);
+        index.reads.sort_unstable();
+        index
+    }
+
+    /// Read `many` of `doc`'s tags, from the one at `from`.
+    fn read(&mut self, doc: &TagDoc, from: usize, many: usize) {
+        let mut walk = Walk { doc, named: HashMap::new(), index: self };
+        for t in doc.tags().iter().skip(from).take(many) {
             if matches!(t.access, Access::None(_)) {
                 walk.index.unread += 1;
             } else if let Some(layout) = doc.layout(t.id) {
                 walk.element(t.id, t.address, layout, "", 0);
             }
         }
-        index.reads.sort_unstable();
-        index
     }
 
     pub fn uses(&self, value: u32) -> &[Use] {
@@ -161,12 +167,46 @@ pub struct Counting {
     turns: u64,
 }
 
-/// A count on a thread of its own, over a copy of the document.
+/// A count under way, over a copy of the document.
 struct Job {
-    index: Receiver<Index>,
+    work: Work,
     shape: u64,
     /// What was written since it began.
     since: BTreeSet<(u32, u32)>,
+}
+
+enum Work {
+    /// On a thread of its own.
+    Thread(Receiver<Index>),
+    /// Here, [`SLICE`] tags each time it is looked at: where there are no
+    /// threads.
+    Here(Box<Slices>),
+}
+
+/// How many tags one look reads.
+const SLICE: usize = 24;
+
+struct Slices {
+    doc: TagDoc,
+    at: usize,
+    index: Index,
+}
+
+impl Work {
+    fn look(&mut self) -> Result<Index, TryRecvError> {
+        match self {
+            Self::Thread(index) => index.try_recv(),
+            Self::Here(s) => {
+                s.index.read(&s.doc, s.at, SLICE);
+                s.at += SLICE;
+                if s.at < s.doc.tags().len() {
+                    return Err(TryRecvError::Empty);
+                }
+                s.index.reads.sort_unstable();
+                Ok(std::mem::take(&mut s.index))
+            }
+        }
+    }
 }
 
 impl Counting {
@@ -188,8 +228,8 @@ impl Counting {
     fn look(&mut self, shape: u64) {
         self.fresh &= self.shape == shape;
         self.shape = shape;
-        let Some(job) = &self.job else { return };
-        match job.index.try_recv() {
+        let Some(job) = &mut self.job else { return };
+        match job.work.look() {
             Ok(index) => {
                 let fresh = job.shape == shape && !job.since.iter().any(|&(at, n)| index.read_at(at, n));
                 self.keep(index, fresh);
@@ -199,13 +239,20 @@ impl Counting {
         }
     }
 
+    fn begin(&mut self, work: Work) {
+        self.job = Some(Job { work, shape: self.shape, since: BTreeSet::new() });
+    }
+
     fn start(&mut self, doc: TagDoc) {
+        if cfg!(target_arch = "wasm32") {
+            return self.begin(Work::Here(Box::new(Slices { doc, at: 0, index: Index::default() })));
+        }
         let (tx, index) = mpsc::channel();
         let run = move || {
             let _ = tx.send(Index::build(&doc));
         };
         match std::thread::Builder::new().name("studio-string-uses".into()).spawn(run) {
-            Ok(_) => self.job = Some(Job { index, shape: self.shape, since: BTreeSet::new() }),
+            Ok(_) => self.begin(Work::Thread(index)),
             Err(_) => self.stuck = Some(self.shape),
         }
     }
@@ -904,7 +951,7 @@ mod tests {
     fn a_count_that_was_written_under_is_not_the_last_one() {
         for (at, fresh) in [(0x100, false), (0x104, true)] {
             let (tx, index) = mpsc::channel();
-            let mut count = Counting { job: Some(Job { index, shape: 0, since: BTreeSet::new() }), ..Counting::default() };
+            let mut count = Counting { job: Some(Job { work: Work::Thread(index), shape: 0, since: BTreeSet::new() }), ..Counting::default() };
             count.look(0);
             assert!(count.done.is_none() && count.job.is_some(), "nothing came in yet");
             count.wrote(at, 4);
@@ -941,6 +988,12 @@ mod tests {
         assert_eq!(kept.used(gunner), Some(1));
         assert_eq!(app.tags.string_uses().uses(gunner).len(), 1);
         assert_eq!(SCANS.with(std::cell::Cell::get), before, "and what came in is the count");
+
+        // The browser's way: a few tags each look, and the same count.
+        let mut here = Work::Here(Box::new(Slices { doc: app.tags.search_snapshot(), at: 0, index: Index::default() }));
+        let index = (0..10_000).find_map(|_| here.look().ok()).expect("it comes to an end");
+        assert_eq!(index.uses, app.tags.string_uses().uses);
+        assert_eq!(index.reads, app.tags.string_uses().reads);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

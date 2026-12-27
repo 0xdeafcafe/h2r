@@ -21,9 +21,9 @@ true sun ──> atmosphere: shape (sky, floor), SkyTint ──> painted sky, fo
 
 Choose **Video → Graphics → Lighting → Dynamic** to see the light change
 on the level as well as in the sky. In [Studio](../../../apps/studio/light-lens.md),
-open **Environment**, choose **Static** and an hour, then **Save environment**
-to keep that time on each load. **Cycle** saves the start hour and the
-number of game minutes a day takes. **Scripted** leaves the clock to Halo Script.
+take the World's **Sky** tool, set the hour under **The day**, then press **Save**
+to keep that time on each load. A clock that **Runs** saves the start hour and the
+number of game minutes a day takes. The cycle type **Scripted** leaves the clock to Halo Script.
 The saved file is local to the map in the player's data folder.
 
 A host can choose **Game Setup → Quick Options → Day-night cycle → On**.
@@ -112,7 +112,7 @@ at `sky\world` from `tags/<name>.wrld.yaml` for every Halo 2 level
 ([clouds.md](../post/clouds.md), "Every level's world and sky light").
 
 **Live edits.** An edit of the `wrld` tag on a running game (Studio's
-Environment tool World rows or `env.set {world}`, or `edit.set` or
+Sky tool's What it stands on, or `env.set {world}`, or `edit.set` or
 `edit.batch` on `wrld:sky\world`; [light-lens.md](../../../apps/studio/light-lens.md),
 "Clouds and the world as tags") is in force at the next
 frame, with no restart and no map reload: the write's `TagWrite` reaches

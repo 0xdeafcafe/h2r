@@ -100,6 +100,7 @@ pub fn check_id_conflicts(notes: &[String]) -> Vec<String> {
 /// Kinds listed with nothing in them (`...  (0)`) while **Show empty
 /// kinds** is off.
 #[cfg_attr(not(test), allow(dead_code))]
+#[cfg(feature = "native")]
 pub fn check_empty_kinds(items: &[crate::probe::Item], show_empty: bool) -> Vec<String> {
     if show_empty {
         return Vec::new();
@@ -135,7 +136,10 @@ fn record_shown(kind: Kind, label: &str, shown: &str) {
                 kind,
                 label: label.to_owned(),
                 shown: shown.to_owned(),
+                #[cfg(feature = "native")]
                 window: crate::probe::current_window(),
+                #[cfg(not(feature = "native"))]
+                window: Default::default(),
                 cut,
                 field: None,
             });
@@ -152,6 +156,7 @@ pub fn tab(ui: &Ui, text: &str, id: &str, selected: bool) -> bool {
 /// A tool of the Map home, one tab of its rail: the accent bar marks
 /// the tool shown, and the tooltip names it. Its label is the glyph it
 /// draws, so the probe's text checks measure the icon, not the name.
+#[cfg(feature = "native")]
 pub(super) fn level_tab(ui: &Ui, tab: crate::app::level_tab::LevelTab, selected: bool, tip: &str) -> bool {
     let glyph = theme::type_glyph::level_tab(tab);
     let label = format!("{}###level-tab-{}", glyph.0, tab.label());
@@ -919,6 +924,7 @@ fn name(label: &str) -> String {
 /// its kind's, a labelled widget of [`CHROME`] drawn without a kind, and
 /// two controls with one name.
 #[cfg_attr(not(test), allow(dead_code))]
+#[cfg(feature = "native")]
 pub fn check(items: &[crate::probe::Item], drawn: &[Drawn]) -> Vec<String> {
     let mut out = Vec::new();
     for d in drawn {
@@ -979,8 +985,8 @@ pub fn check(items: &[crate::probe::Item], drawn: &[Drawn]) -> Vec<String> {
 /// The labels of a drawn frame (the items the probe saw and the controls
 /// drawn, ids cut) with a character neither Inter nor the icon font has:
 /// Dear ImGui draws a "?" for it.
-#[cfg(feature = "native")]
 #[cfg_attr(not(test), allow(dead_code))]
+#[cfg(feature = "native")]
 pub fn check_glyphs(items: &[crate::probe::Item], drawn: &[Drawn]) -> Vec<String> {
     let mut out = Vec::new();
     let labels = items

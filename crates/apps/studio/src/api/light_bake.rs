@@ -1,7 +1,7 @@
 //! `lighting.bake`, `.bake.result`, `.bake.cancel`, `.bake.reload`,
 //! `lighting.recipe` and `.recipe.set` (docs/apps/studio/light-lens.md,
 //! "Bake" and "Recipe"; docs/apps/studio/agent-api/agent-api-workspace.md):
-//! the Environment tool's bake as a background job, its phases and outcome, the
+//! the Light tool's bake as a background job, its phases and outcome, the
 //! paired game's `lighting.reload`, and the map's lightmap recipe. The
 //! window's Bake row and recipe editor run the same `App` functions
 //! (`app::light_bake`, `app::light_recipe`).
@@ -40,7 +40,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::LIGHTING_VIEW,
-        "The lightmaps in the World (Level > Lightmaps; docs/apps/studio/light-lens.md, \"Lightmaps\"): `open: true` shows the Environment tool's Bake section (each BSP's lightmap, the shading views and Bake) with the side panel, REFUSED with no level open; `shading` sets how the World shades (an id of view.lighting). Bake with lighting.bake (its `ask` is the Bake confirm). Answers whether the Bake section shows (`open`) and what the paired game was told: `game.told` is the shading sent to it (render.mode) and `game.mode` the mode it draws, both null while no game takes one",
+        "The lightmaps in the World (Level > Lightmaps; docs/apps/studio/light-lens.md, \"Lightmaps\"): `open: true` shows the Light tool's Bake section (each BSP's lightmap, the shading views and Bake) with the side panel, REFUSED with no level open; `shading` sets how the World shades (an id of view.lighting). Bake with lighting.bake (its `ask` is the Bake confirm). Answers whether the Bake section shows (`open`) and what the paired game was told: `game.told` is the shading sent to it (render.mode) and `game.mode` the mode it draws, both null while no game takes one",
         r#"{"open?":"true","shading?":"game|flat|lightmap|lightmap_density|collision"}"#,
         r#"{"open":"boolean","shading":"string","shadings":"[string]","game":"{told:string|null,mode:string|null}"}"#,
         r#"{"open":true,"shading":"lightmap"}"#,
@@ -61,7 +61,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::LIGHTING_BAKE,
-        "Bake a custom map's lightmaps beside ick (a map made with File > New scenario; Halo 1, 2 and 3 maps, and maps built from them, keep the lighting they shipped with and are REFUSED): `h2 lighting lightmaps <map> [--bsp N | --all] --tier T --data <data root>` as a background job (job.list has it as bake-lightmaps), answered at once with its id; lighting.bake.result has its phases. `map` defaults to the open level's, else the paired game's; `bsp` (default 0) or `all`; `tier` draft, standard (the default) or final. About 6 s a BSP at standard, about 30 s the first time after a trace change. When it succeeds ick asks the paired game, if one is paired, to reread its lightmaps (lighting.reload). REFUSED while another bake runs, with no map, for a map that is not custom, or when the h2 executable is not found. `maps` (a list, or `all`: every custom map under the data root) queues them (lighting.bake.queue); REFUSED whole when any is not custom. The Environment tool's Bake button asks first: `ask: true` does what the click does (the same map, bsp and tier params, nothing starts: `asked` true with the `question` the dialog shows), then `confirm: true` starts that bake (answering as above) and `confirm: false` drops it; REFUSED when none waits. Without `ask` or `confirm` a call bakes at once",
+        "Bake a custom map's lightmaps beside ick (a map made with File > New scenario; Halo 1, 2 and 3 maps, and maps built from them, keep the lighting they shipped with and are REFUSED): `h2 lighting lightmaps <map> [--bsp N | --all] --tier T --data <data root>` as a background job (job.list has it as bake-lightmaps), answered at once with its id; lighting.bake.result has its phases. `map` defaults to the open level's, else the paired game's; `bsp` (default 0) or `all`; `tier` draft, standard (the default) or final. About 6 s a BSP at standard, about 30 s the first time after a trace change. When it succeeds ick asks the paired game, if one is paired, to reread its lightmaps (lighting.reload). REFUSED while another bake runs, with no map, for a map that is not custom, or when the h2 executable is not found. `maps` (a list, or `all`: every custom map under the data root) queues them (lighting.bake.queue); REFUSED whole when any is not custom. The Light tool's Bake button asks first: `ask: true` does what the click does (the same map, bsp and tier params, nothing starts: `asked` true with the `question` the dialog shows), then `confirm: true` starts that bake (answering as above) and `confirm: false` drops it; REFUSED when none waits. Without `ask` or `confirm` a call bakes at once",
         r#"{"map?":"string","maps?":"[string] | all","bsp?":"integer","all?":"boolean","tier?":"draft|standard|final","quality?":"draft|standard|final (tier, by its other name)","memory?":"low|balanced|high","skip_up_to_date?":"boolean","ask?":"boolean (arm the Bake confirm, start nothing)","confirm?":"boolean (settle the waiting confirm: true starts it, false drops it)"}"#,
         r#"{"asked?":"boolean (with ask)","question?":"string (with ask)","dropped?":"boolean (confirm false)","id?":"integer (one map)","map?":"string (one map)","queued?":"integer (with maps)","maps?":"[string] (with maps)","queue?":"lighting.bake.queue (with maps)","bsp":"integer|null","all":"boolean","tier":"string"}"#,
         r#"{"bsp":0,"tier":"standard","ask":true}"#,
@@ -82,7 +82,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::LIGHTING_STATUS,
-        "Where the \"Bake lightmaps\" job stands: `progress` (the line the Environment tool shows), `percent`, `done`, `failed` with `error`, and the result when it ends: the BSPs' outcomes, `outputs` and the paired game's `reload`. The same answer as lighting.bake.result; `id` defaults to the last bake. `wait_ms` (at most 60000) holds the call until the bake ends",
+        "Where the \"Bake lightmaps\" job stands: `progress` (the line the Light tool shows), `percent`, `done`, `failed` with `error`, and the result when it ends: the BSPs' outcomes, `outputs` and the paired game's `reload`. The same answer as lighting.bake.result; `id` defaults to the last bake. `wait_ms` (at most 60000) holds the call until the bake ends",
         r#"{"id?":"integer","wait_ms?":"integer"}"#,
         RESULT_SHAPE,
         "{}",

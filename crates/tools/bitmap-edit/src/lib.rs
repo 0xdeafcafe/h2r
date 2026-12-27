@@ -60,6 +60,7 @@ mod document;
 mod engine;
 mod error;
 mod fill;
+mod foreign;
 mod gradient;
 mod heal;
 mod mask;
@@ -91,6 +92,7 @@ pub use document::{
 pub use engine::{Across, BrushStroke, Build, PaintBrush, Pressure, Sample, Tip};
 pub use error::Error;
 pub use fill::{fill_rect, flood};
+pub use foreign::decode_picture;
 pub use gradient::{Gradient, GradientKind, Stop};
 pub use mask::{Combine, MAX_FEATHER, MAX_GROW, Mask};
 pub use masking::MaskStart;

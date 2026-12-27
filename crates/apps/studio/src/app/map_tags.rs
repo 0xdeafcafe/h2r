@@ -246,6 +246,7 @@ pub fn size_text(bytes: u32) -> String {
 
 /// The state as `chain.layout` answers it, with the groups listed when a
 /// map's tags are given.
+#[cfg(feature = "native")]
 pub fn json(view: &MapTags, listed: Option<(&[TagEntry], &[Group], &dyn Fn(FourCC) -> String)>) -> Value {
     let mut v = json!({
         "types": view.classes.iter().collect::<Vec<_>>(),

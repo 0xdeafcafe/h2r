@@ -5,22 +5,32 @@
 //! ([`bytes`]) and to the tag's other views ([`views`]), and back.
 
 pub(in crate::ui::screens) mod bar;
+#[cfg(not(feature = "native"))]
+mod browser;
 mod bytes;
 pub(in crate::ui) mod changes;
 mod copy_to;
 pub(in crate::ui) mod find;
 mod form;
+#[cfg(feature = "native")]
 mod history;
 pub(in crate::ui) mod jump;
+#[cfg(feature = "native")]
 mod levels;
 mod links;
 pub(in crate::ui) mod path;
+#[cfg(feature = "native")]
 mod preview;
 pub(in crate::ui) mod side;
+#[cfg(feature = "native")]
 pub(in crate::ui) mod steer;
+#[cfg(feature = "native")]
 mod try_it;
+#[cfg(feature = "native")]
 mod views;
 
+#[cfg(not(feature = "native"))]
+use browser::{history, levels, preview};
 pub(super) use form::missing;
 
 use map::TagId;
@@ -29,11 +39,13 @@ use tags::repo::TagKey;
 use crate::app::App;
 use crate::app::frame::{self, Link};
 use crate::app::graph::Address;
+#[cfg(feature = "native")]
 use crate::app::live::Target;
 use crate::app::shell::Page;
 use crate::app::tag_doc::TagEntry;
 use crate::app::{Doc, tag_api};
 use crate::fields::{self, rich};
+#[cfg(feature = "native")]
 use crate::play::issues::Kind;
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
@@ -118,6 +130,7 @@ pub(super) fn front(app: &App) -> Option<(&Link, &TagKey)> {
 
 /// The view this screen draws of the link in front, if it does: not the
 /// editor of a kind that is a page of its own (a sound, a picture, a level).
+#[cfg(feature = "native")]
 fn view_of(app: &App) -> Option<View> {
     let (link, key) = front(app)?;
     let kind = frame::kind_tab(key.group);
@@ -137,6 +150,17 @@ fn view_of(app: &App) -> Option<View> {
     }
 }
 
+/// The browser draws a tag as its fields or its bytes, but on the page of
+/// its kind where that is here.
+#[cfg(not(feature = "native"))]
+fn view_of(app: &App) -> Option<View> {
+    let (link, key) = front(app)?;
+    if crate::app::shell::kind_here(key.group) && frame::kind_tab(key.group).is_some_and(|k| k.lens == link.lens) {
+        return None;
+    }
+    Some(if link.lens == "bytes" { View::Bytes } else { View::Form })
+}
+
 /// The tag in front, where it is in the document shown: the one selected
 /// there when two have its name.
 pub(super) fn entry(app: &App) -> Option<&TagEntry> {
@@ -144,7 +168,7 @@ pub(super) fn entry(app: &App) -> Option<&TagEntry> {
     let doc = app.shown_tags();
     let is = |t: &&TagEntry| t.group == key.group && t.name.eq_ignore_ascii_case(&key.path);
     let picked = doc.selected.and_then(|id| doc.tag(id)).filter(is);
-    picked.or_else(|| tag_api::find_tag(doc, &::workspace::edits::key_text(key)).and_then(|id| doc.tag(id)))
+    picked.or_else(|| tag_api::find_tag(doc, &key.to_string()).and_then(|id| doc.tag(id)))
 }
 
 /// Show the tag in front through `lens`.
@@ -156,6 +180,7 @@ pub(in crate::ui) fn show(app: &mut App, lens: &str) {
 
 /// How the game takes the tag's edits, in the status bar: its words, what
 /// they mean.
+#[cfg(feature = "native")]
 fn game(target: Target, issue: Option<Kind>) -> (&'static str, &'static str) {
     let words = match (target, issue) {
         (_, Some(Kind::Mismatch | Kind::Refused)) => "The game refused an edit",
@@ -168,7 +193,14 @@ fn game(target: Target, issue: Option<Kind>) -> (&'static str, &'static str) {
     (words, crate::ui::frame::delivery(target, issue).1)
 }
 
+/// The cells of the status bar for tag `id`: the page runs no game.
+#[cfg(not(feature = "native"))]
+pub(in crate::ui) fn cells(_app: &App, _id: TagId) -> Vec<Cell> {
+    vec![Cell { id: "live", words: "Not in a game".to_owned(), does: "The page runs no game beside the tags. Save the map to play it with your edits", acts: false }]
+}
+
 /// The cells of the status bar for tag `id`.
+#[cfg(feature = "native")]
 pub(in crate::ui) fn cells(app: &App, id: TagId) -> Vec<Cell> {
     let mut cells = Vec::new();
     let problems = app.doc_problem_count(Doc::Tag(id));
@@ -186,7 +218,7 @@ impl Screen for Tag {
     }
 
     fn shows(&self, app: &App, page: Page) -> bool {
-        view_of(app).is_some() && !app.textures_in_front() && !matches!(page, Page::Link(_) | Page::Scripts | Page::Cinematics)
+        view_of(app).is_some() && !matches!(page, Page::Link(_) | Page::Scripts | Page::Cinematics)
     }
 
     fn panes(&self, app: &App) -> Vec<Pane> {
@@ -247,9 +279,13 @@ impl Screen for Tag {
                 self.bytes.draw(cx, &t);
                 self.help = self.bytes.hint();
             }
+            #[cfg(feature = "native")]
             view => views::draw(cx, &t, view),
+            #[cfg(not(feature = "native"))]
+            View::Kind | View::Grips | View::Live => {}
         }
         // The Library's **What uses it** opened the tag.
+        #[cfg(feature = "native")]
         if std::mem::take(&mut cx.studio.library.show_uses) {
             cx.app.frame.aside_folded = false;
             cx.show_pane("used-by");

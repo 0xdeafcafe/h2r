@@ -45,7 +45,7 @@ use super::{Action, App, Pick, TagAction, ToolKind};
 pub(crate) mod page;
 mod tool_pages;
 mod view;
-pub use page::Doc;
+pub use page::{CloseBatch, Doc, told_apart};
 pub use tool_pages::TOOL_PAGES;
 pub use view::{Body, Dest, LinkPage, Mismatch, Page, level_page};
 
@@ -109,7 +109,6 @@ pub enum Surface {
     Playlists,
     UiScreens,
     Hud,
-    Textures,
     Package,
 }
 
@@ -119,10 +118,9 @@ impl Surface {
     /// [`Surface::Hud`] stay the surfaces their documents show on, but
     /// are opened from a link: `screen:` and `hud:` addresses, `wgit`,
     /// `nhdt`; docs/apps/studio/benches.md).
-    pub const EDITORS: [(Surface, &'static str); 3] = [
+    pub const EDITORS: [(Surface, &'static str); 2] = [
         (Surface::Scene, "Scenario"),
         (Surface::Playlists, "Playlists"),
-        (Surface::Textures, "Textures"),
     ];
 
     /// The surface shares the map's panels (browser, scene, tags,
@@ -140,7 +138,6 @@ impl Surface {
             Surface::Playlists => ToolKind::Playlists,
             Surface::UiScreens => ToolKind::UiScreens,
             Surface::Hud => ToolKind::Hud,
-            Surface::Textures => ToolKind::Textures,
             Surface::Package => ToolKind::Package,
         }
     }
@@ -150,12 +147,12 @@ impl From<ToolKind> for Surface {
     fn from(tool: ToolKind) -> Self {
         match tool {
             ToolKind::Scenario => Surface::Scene,
-            ToolKind::Tags => Surface::Tags,
+            // A picture is a tag with a page of its own.
+            ToolKind::Tags | ToolKind::Textures => Surface::Tags,
             ToolKind::Scripts => Surface::Scripts,
             ToolKind::Playlists => Surface::Playlists,
             ToolKind::UiScreens => Surface::UiScreens,
             ToolKind::Hud => Surface::Hud,
-            ToolKind::Textures => Surface::Textures,
             ToolKind::Package => Surface::Package,
         }
     }
@@ -338,18 +335,9 @@ impl Doc {
 }
 
 impl App {
-    /// The standalone canvas leaves the document behind it intact.
-    pub(crate) fn textures_in_front(&self) -> bool {
-        self.frame.chain.current().and_then(|link| LinkPage::of(&link.address)) == Some(LinkPage::Textures)
-    }
-
     /// The surface the front page brings forward.
     pub fn surface(&self) -> Surface {
-        if self.textures_in_front() {
-            Surface::Textures
-        } else {
-            Surface::from(self.tool)
-        }
+        Surface::from(self.tool)
     }
 
     /// The surface the guard's pending action asks about.
@@ -406,14 +394,6 @@ pub struct Tab {
     /// A tag's preview tab: the next tag previewed takes its place. An
     /// edit, a double-click or a keeping open makes it a kept tab.
     pub preview: bool,
-}
-
-/// A tab menu's batch close ([`App::batch_close`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CloseBatch {
-    Others,
-    Right,
-    Saved,
 }
 
 /// The open tabs, in order, the one in front, and the order they were
@@ -621,7 +601,7 @@ impl App {
 
     /// The tag's tab is open as Tag data ([`super::Action::OpenFields`]): the
     /// field panel shows it, and its group's own editor (the sound editor,
-    /// the animation window, the Textures canvas) stays away.
+    /// the animation window, a picture) stays away.
     pub fn as_fields(&self, id: TagId) -> bool {
         self.fields_only.contains(&id)
     }
@@ -736,7 +716,10 @@ impl App {
             }
             // The game type page: its script, its variant and its map setup.
             Doc::Rules => super::game_setup::game_type::Lens::ALL.iter().any(|&lens| self.game_type_dirty(lens)),
-            Doc::SourceAsset(_) => self.vr_grip(doc).is_some_and(|grip| grip.dirty()),
+            Doc::SourceAsset(_) => match self.own_picture(doc) {
+                Some(own) => self.pixels.is_edited(&own.tag),
+                None => self.vr_grip(doc).is_some_and(|grip| grip.dirty()),
+            },
             Doc::Material(id) => self.shader_graphs.get(id).is_ok_and(|g| g.is_changed()),
             Doc::Sound(id) => self.mixes.get(id).is_ok_and(|m| m.is_changed()),
             // Lines that are said and not kept are the batch's, not a
@@ -821,6 +804,11 @@ impl App {
                     mix.discard();
                 }
             }
+            Doc::SourceAsset(_) => {
+                if let Some(own) = self.own_picture(doc) {
+                    self.pixels.forget(&own.tag);
+                }
+            }
             _ => {}
         }
     }
@@ -858,6 +846,7 @@ impl App {
             }
             Doc::Rules => self.rules.form.can(&self.rules.text),
             // A camera track's is its editor's (`app::assets::camera_track`).
+            Doc::SourceAsset(_) if self.own_picture(doc).is_some() => self.own_picture_can(doc),
             Doc::SourceAsset(_) => match self.camera_track_tab(doc) {
                 Some(asset) => self.camera_track_can(&asset),
                 None => self.vr_grip(doc).map_or((false, false), |grip| grip.can()),
@@ -1668,6 +1657,15 @@ impl App {
                 _ => self.edit_nothing(undo),
             };
         }
+        if self.own_picture(doc).is_some() {
+            let done = self.own_picture_show(doc).and_then(|()| self.pixels_undo(!undo));
+            match done {
+                Ok(true) => {}
+                Ok(false) => self.edit_nothing(undo),
+                Err(why) => self.error(why),
+            }
+            return;
+        }
         if matches!(doc, Doc::SourceAsset(_)) {
             if let Some(grip) = self.vr_grip_mut(doc) {
                 grip.undo_redo(undo);
@@ -1730,7 +1728,7 @@ impl App {
 
     /// The document whose undo stack Undo and Redo take: the tab in front
     /// while the Tags tool shows it (a camera track's: its editor's), the
-    /// bitmap on the Textures canvas (its tab or not), or a tab drawn over
+    /// bitmap that was last chosen (its tab or not), or a tab drawn over
     /// the Engine bench in front (Game variants: the open variant's; Skulls
     /// and Campaigns: their own histories); else none (the tool's own).
     pub(super) fn undo_target(&self) -> Option<Doc> {
@@ -1786,6 +1784,7 @@ impl App {
                 super::assets::SourceView::Tag(_) => "tag_source",
                 super::assets::SourceView::Sound { .. } => "audition",
                 super::assets::SourceView::Model(_) => "modeling",
+                super::assets::SourceView::Picture(_) => "picture",
                 super::assets::SourceView::VrGrip(_) => "vr_grip",
                 super::assets::SourceView::CampaignEvolved { .. } => "campaign_evolved_source",
             });
@@ -1837,37 +1836,4 @@ mod front_tests {
         assert_eq!(app.front_doc(), Some(Doc::Tag(kit_id())));
         assert!(app.as_fields(kit_id()));
     }
-}
-
-/// Tab names told apart: a name two tabs share gains the nearest part of
-/// its key that differs from the others' (`kit · test` beside
-/// `kit · other`), so two tags of one name, or one tag of two groups,
-/// read apart. A name no other tab shares stays as it is.
-pub fn told_apart(names: &[String], keys: &[String]) -> Vec<String> {
-    let parts = |key: &str| key.split([':', '\\', '/']).filter(|p| !p.is_empty()).map(str::to_owned).collect::<Vec<_>>();
-    let parts: Vec<_> = keys.iter().map(|k| parts(k)).collect();
-    names
-        .iter()
-        .enumerate()
-        .map(|(i, name)| {
-            let twins: Vec<_> = (0..names.len()).filter(|&j| j != i && names[j] == *name).collect();
-            if twins.is_empty() {
-                return name.clone();
-            }
-            let mine = &parts[i];
-            // The part nearest the end, counted from the end, where every
-            // twin's key differs from this one, else where one of them does.
-            let differ = |j: usize, back: usize| {
-                let theirs = &parts[j];
-                theirs.len() < back || theirs[theirs.len() - back] != mine[mine.len() - back]
-            };
-            let differs = (1..=mine.len())
-                .find(|&back| twins.iter().all(|&j| differ(j, back)))
-                .or_else(|| (1..=mine.len()).find(|&back| twins.iter().any(|&j| differ(j, back))));
-            match differs.map(|back| &mine[mine.len() - back]) {
-                Some(part) if part != name => format!("{name} \u{b7} {part}"),
-                _ => name.clone(),
-            }
-        })
-        .collect()
 }

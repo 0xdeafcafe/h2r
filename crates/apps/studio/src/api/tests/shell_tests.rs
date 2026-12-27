@@ -865,11 +865,11 @@ fn shell_menu_runs_the_content_rows_that_had_no_id() {
     let mut api = Api::new();
     call(&mut api, &mut app, m::SHELL_MENU, json!({"item": "imports"}));
     assert!(app.dialog_open("imports"));
-    // Lightmaps brings the World's Environment tool on the map's
-    // lightmaps section: a shipped map has no Bake section, so it is
-    // Lightmaps (`bounce`, `App::lightmaps_section`).
+    // Lightmaps brings the World's Light tool on the map's lightmaps
+    // section: a shipped map is not baked, so it is how its baked light is
+    // drawn (`bounce`, `App::lightmaps_section`).
     call(&mut api, &mut app, m::SHELL_MENU, json!({"item": "lightmaps"}));
-    assert_eq!(app.level_tab(), Some(crate::app::level_tab::LevelTab::Environment));
+    assert_eq!(app.level_tab(), Some(crate::app::level_tab::LevelTab::Lighting));
     assert!(app.light_bake_custom_map().is_none(), "the test's level is a shipped map");
     assert_eq!(app.env_tab.now, "bounce");
     assert!(app.lightmaps_shown());
@@ -1028,7 +1028,7 @@ fn shell_open_page_opens_each_page_once_and_close_gives_the_front_back() {
     let mut api = Api::new();
     call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "world"}));
     let links = [
-        "games", "session", "rendering", "objects", "devices", "imports", "pose", "extract", "vr", "strings", "fonts", "films", "textures",
+        "games", "session", "rendering", "objects", "devices", "imports", "pose", "extract", "vr", "strings", "fonts", "films",
     ];
     let documents = ["ui", "hud", "playlists", "rules", "skulls", "campaigns", "game-content"];
     for page in ["home"].into_iter().chain(links).chain(documents) {

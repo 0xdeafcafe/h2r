@@ -4,12 +4,16 @@
 
 use dear_imgui_rs::{ChildFlags, PopupQueryFlags, Ui, WindowFlags};
 
-use super::{View, copy_to, find, front, jump, show, steer};
+#[cfg(feature = "native")]
+use super::steer;
+use super::{View, copy_to, find, front, jump, show};
 use crate::app::disc::DiscAction;
+#[cfg(feature = "native")]
 use crate::app::panel_state::Panel;
 use crate::app::shell::LinkPage;
 use crate::app::tag_doc::{Access, TagEntry};
 use crate::app::tag_view::PaneRects;
+#[cfg(feature = "native")]
 use crate::app::tags_side::{self, lost_query};
 use crate::app::{Action, App, tag_api};
 use crate::fields;
@@ -22,7 +26,9 @@ use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::end_at;
 use crate::ui::shell::Cx;
 use crate::ui::tags::{self, SheetDrawn, TagsUi, keys, layout, receipt};
-use crate::ui::{bring, interact, states};
+use crate::ui::interact;
+#[cfg(feature = "native")]
+use crate::ui::{bring, states};
 
 /// Under this the results of a search take the form's place.
 const BESIDE_FROM: f32 = 560.0;
@@ -44,8 +50,12 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, t: &TagEntry) {
         }
         return;
     }
+    #[cfg(feature = "native")]
     steer::draw(cx, t);
+    #[cfg(feature = "native")]
     let dialogs = cx.studio.dialogs;
+    #[cfg(not(feature = "native"))]
+    let dialogs = false;
     let (app, st, actions) = (&mut *cx.app, &mut cx.studio.tags, &mut *cx.actions);
     st.data_active = true;
     st.drawn = SheetDrawn { top: y, bottom: y, ..SheetDrawn::default() };
@@ -63,7 +73,10 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, t: &TagEntry) {
     let mut over = 0.0;
     ui.group(|| {
         let from = ui.cursor_screen_pos()[1];
+        #[cfg(feature = "native")]
         from_elsewhere(ui, app, t);
+        #[cfg(not(feature = "native"))]
+        super::browser::no_editor(ui, t);
         tags::access_band(ui, app, t);
         receipt::bands(ui, app, st, t, actions);
         problem(ui, st);
@@ -196,14 +209,15 @@ fn problem(ui: &Ui, st: &mut TagsUi) {
 
 /// The tag is read out of a level that is not the one open, which has no
 /// such tag.
+#[cfg(feature = "native")]
 fn from_elsewhere(ui: &Ui, app: &mut App, t: &TagEntry) {
     let Some((from, open)) = app.browsing().zip(app.loaded_map()).filter(|(from, open)| from != open) else { return };
     let Some((_, key)) = front(app) else { return };
-    let tag = ::workspace::edits::key_text(key);
+    let tag = key.to_string();
     if t.name.starts_with('#') || tag_api::find_tag(&app.tags, &tag).is_some() {
         return;
     }
-    let name = |map: &str| app.halo2_card(map).map_or_else(|| map.to_owned(), |card| card.name.clone());
+    let name = |map: &str| app.name_of_map(map);
     let words = format!("From {}. Not in {}.", name(from), name(open));
     if line(ui, "tag-bring-in", Level::Info, &words, "Bring it in", "Copies the tag and what it uses into the open level") {
         bring::open(app, &tag, false);
@@ -212,12 +226,24 @@ fn from_elsewhere(ui: &Ui, app: &mut App, t: &TagEntry) {
 
 /// The open level names the tag and does not hold it: why, and the level
 /// that does.
+#[cfg_attr(not(feature = "native"), allow(unused_variables))]
 pub(super) fn elsewhere(cx: &mut Cx<'_, '_>, t: &TagEntry, why: &str) {
+    #[cfg(feature = "native")]
     let act = t.elsewhere.as_ref().map(|map| format!("Show it in {map}"));
+    // The map that holds it is opened from Home.
+    #[cfg(not(feature = "native"))]
+    let act: Option<String> = None;
     let act = act.as_deref().map(|words| (words, "Opens the tag in the level that holds it"));
     if !feedback::empty(cx.ui, "tag-elsewhere", Icon::Level, "Nothing to show of this tag here", why, act, cx.room) {
         return;
     }
+    #[cfg(feature = "native")]
+    show_there(cx, t);
+}
+
+/// Open `t` in the level that holds it.
+#[cfg(feature = "native")]
+fn show_there(cx: &mut Cx<'_, '_>, t: &TagEntry) {
     let Some(map) = &t.elsewhere else { return };
     let found = cx.app.disc_index.borrow_mut().index(cx.app).data_home(cx.app, map, t);
     match found {
@@ -228,6 +254,7 @@ pub(super) fn elsewhere(cx: &mut Cx<'_, '_>, t: &TagEntry, why: &str) {
 
 /// The document of a link whose tag is not in the document shown: it is
 /// being read, there is nothing to read, or the open level has none.
+#[cfg(feature = "native")]
 pub(in crate::ui::screens) fn missing(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
     let level = cx.app.loaded_map().filter(|_| cx.app.browsing().is_none() && cx.app.loaded_halo1().is_none());
@@ -244,4 +271,10 @@ pub(in crate::ui::screens) fn missing(cx: &mut Cx<'_, '_>) {
             cx.app.error("The search cannot be opened now");
         }
     }
+}
+
+#[cfg(not(feature = "native"))]
+pub(in crate::ui::screens) fn missing(cx: &mut Cx<'_, '_>) {
+    let map = cx.app.loaded_map().unwrap_or("the open map").to_owned();
+    feedback::empty(cx.ui, "tag-lost", Icon::Search, &format!("This tag is not in {map}"), "Open the map that has it", None, cx.room);
 }

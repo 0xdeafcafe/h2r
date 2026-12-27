@@ -6,58 +6,42 @@
 
 use dear_imgui_rs::{PopupQueryFlags, Ui};
 
-use crate::app::shell::{LinkPage, Page};
+use crate::app::frame::LibraryScope;
+use crate::app::interact::{ClipAction, PasteTo, Source};
+use crate::app::shell::{CloseBatch, LinkPage, Page};
 use crate::app::shortcuts::{self, Command, Context};
 use crate::app::world_tool::WorldTool;
-use crate::app::{Action, App};
+use crate::app::{Action, App, NavAction};
+use crate::theme;
 use crate::viewport::edit_picture::EditPicture;
 use crate::viewport::modal::{Axis, Kind};
 use crate::viewport::{Gpu, ViewportView};
 
 pub mod kit;
+pub(crate) mod interact;
+pub mod library;
 pub mod map_list;
+/// How a level's rows are named, found and picked.
+pub mod outliner {
+    mod rows;
+    pub(in crate::ui) use rows::{instance_columns, matches};
+    pub(crate) use rows::placement_matches;
+    pub use rows::{Click, click, folds};
+}
 pub(crate) mod screens;
 pub(crate) mod shell;
+mod string_ids;
+mod tag_explorer;
+pub mod tag_tree;
+pub mod tags;
 
 /// What the kit and the viewport use of the native controls.
-pub mod controls {
-    pub mod anchored;
-    pub mod overlay;
-    pub mod popup_anchor;
-
-    pub use anchored::{Anchor, Host, anchored_window};
-    pub(crate) use overlay::card_keep_out;
-    pub use overlay::{OverlayText, check_overlay, fit_text, overlay_texts, record_overlay, record_overlay_block};
-    pub use popup_anchor::{
-        begin_popup_below, context_menu, enter_pressed, next_popup_at, next_popup_size, next_popup_under_right, open_popup_below, open_popup_from,
-    };
-}
+pub mod controls;
 
 /// A part of the window.
 pub(crate) mod frame {
     pub(crate) mod rect;
     pub(crate) use rect::{PANE, Rect, pinned};
-}
-
-pub(crate) mod interact {
-    use dear_imgui_rs::Ui;
-
-    mod keys;
-    pub(crate) use keys::{key_of, pressed};
-
-    /// The pinch since it was last taken: a page gets none of its own.
-    pub(crate) fn pinch_take() -> f32 {
-        0.0
-    }
-
-    /// Put `text` on the clipboard: Dear ImGui's own, which other pages
-    /// cannot read (`web::gated`, "Clipboard").
-    pub(crate) fn set_system_text(ui: &Ui, text: &str) {
-        if let Ok(text) = std::ffi::CString::new(text.replace('\0', " ")) {
-            // SAFETY: the owned C string outlives the synchronous clipboard call.
-            ui.with_bound_context(|| unsafe { dear_imgui_rs::sys::igSetClipboardText(text.as_ptr()) });
-        }
-    }
 }
 
 /// The window's state that outlives a level.
@@ -66,9 +50,19 @@ pub(crate) struct Studio {
     /// The level's picture. The native build's is the game's.
     pub(crate) picture: EditPicture,
     map_list: map_list::MapListUi,
+    /// The Library pane's search, its folders and the tag picked.
+    library: library::LibraryUi,
     shell: shell::Shell,
     /// What the shell leaves for its status bar.
     chrome: shell::chrome::Chrome,
+    /// The tags' form and its panes.
+    pub(crate) tags: tags::TagsUi,
+    /// The names of the level, and what uses each.
+    string_ids: string_ids::StringIds,
+    /// The card of the tag under the pointer.
+    card: tags::preview::Card,
+    /// A menu or a dialog was open in the frame before.
+    popup: bool,
 }
 
 impl Studio {
@@ -77,8 +71,13 @@ impl Studio {
             viewport: ViewportView::new(),
             picture: EditPicture::default(),
             map_list: Default::default(),
+            library: Default::default(),
             shell: shell::Shell::new(),
             chrome: Default::default(),
+            tags: Default::default(),
+            string_ids: Default::default(),
+            card: Default::default(),
+            popup: false,
         }
     }
 
@@ -87,14 +86,35 @@ impl Studio {
     pub(crate) fn frame(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: frame::Rect) {
         kit::icon::upload(gpu, &mut self.map_list);
         kit::begin_frame(ui);
+        app.sync_chain();
+        let popup = ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP);
+        if let Some(text) = app.take_clipboard_text() {
+            interact::set_system_text(ui, &text);
+        }
+        interact::begin_frame(popup);
+        // A popup can have closed on Escape before the frame starts.
+        self.tags.panel.block_keys = std::mem::replace(&mut self.popup, popup) || self.viewport.modal_active();
         let mut actions = Vec::new();
         self.keys(ui, app, &mut actions);
         let page = app.front_page();
         self.page_frame(ui, app, gpu, page, r, &mut actions);
+        string_ids::draw(ui, app, &mut self.string_ids, &mut actions);
+        self.card.draw(ui, app);
+        shell::doc_tabs::answer(&mut self.shell, app, &mut actions);
+        if let Some(address) = shell::tab_menu::take_reveal() {
+            self.library.select(&address);
+            app.set_library_scope(LibraryScope::Scenario);
+            app.frame.library.focus = true;
+        }
         kit::end_frame(ui);
         for action in actions {
             app.dispatch(action);
         }
+    }
+
+    /// The fonts the page's context was made with.
+    pub(crate) fn fonts(&self) -> theme::Fonts {
+        theme::fonts().expect("the context loads the fonts before a frame")
     }
 
     /// The panes round the page in front for the page's own Window menu
@@ -108,7 +128,13 @@ impl Studio {
         self.shell.pick(id);
     }
 
-    /// The level's keys, from the one table (`app::shortcuts`), as the
+    /// Bring the list of what the browser leaves out to the foot of the page.
+    pub(crate) fn show_missing(&mut self, app: &mut App) {
+        self.open_missing(app);
+        self.shell.go_foot();
+    }
+
+    /// The window's keys and the level's, from the one table (`app::shortcuts`), as the
     /// native window's `Studio::shortcuts` runs them. Undo and Redo are the
     /// page's (`web/shell.rs`), which has the tags' too.
     fn keys(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
@@ -124,6 +150,12 @@ impl Studio {
         }
         let typing = ui.io().want_text_input();
         let world = app.front_page() == Page::World;
+        let context = match app.front_page() {
+            Page::World => Context::Viewport,
+            Page::Doc(_) => Context::TagData,
+            _ => Context::Global,
+        };
+        interact::set_context(context);
         for chord in interact::pressed(ui) {
             let go = shortcuts::resolve(Context::Global, chord).and_then(shell::Go::of);
             if let Some(go) = go {
@@ -141,11 +173,41 @@ impl Studio {
             if self.viewport.looking() && shortcuts::flies(chord) {
                 continue;
             }
-            let Some(command) = shortcuts::resolve(Context::Viewport, chord) else { continue };
+            // The Library's search, on a page it stands beside.
+            if (chord.key, chord.cmd, chord.shift, chord.alt) == ("L", true, false, false) {
+                app.frame.library.focus = !matches!(app.front_page(), Page::Link(_));
+                continue;
+            }
+            let Some(command) = shortcuts::resolve(context, chord) else { continue };
             match command {
-                Command::CheatSheet if world => app.show_page(Page::Link(LinkPage::Shortcuts)),
-                Command::CheatSheet => app.close_tool_page(LinkPage::Shortcuts),
+                Command::CheatSheet => interact::toggle_sheet(app),
+                Command::Home => app.open_tool_page(LinkPage::Home),
+                Command::Find => {
+                    let first = if world { interact::Panel::Outliner } else { interact::Panel::TagData };
+                    interact::find(interact::find_target(first));
+                }
+                Command::NextPage => app.step_page(true),
+                Command::PreviousPage => app.step_page(false),
+                Command::ClosePage => match app.front_page() {
+                    Page::Doc(doc) => actions.push(Action::CloseDoc(doc)),
+                    Page::Link(page) => app.close_link_page(page),
+                    _ => app.info("The level stays: File > Close map closes it"),
+                },
+                Command::CloseOthers => actions.push(Action::CloseBatch(None, CloseBatch::Others)),
+                Command::ReopenClosed => actions.push(Action::ReopenClosed),
+                Command::ToggleAside => app.frame.aside_folded = !app.frame.aside_folded,
+                Command::ChainBack | Command::ChainForward => step(app, command == Command::ChainForward, actions),
+                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if !world => {
+                    actions.extend(interact::tag_clip(ui, app, command));
+                }
                 _ if !world => {}
+                Command::NavBack => actions.push(Action::Navigate(NavAction::Back)),
+                Command::NavForward => actions.push(Action::Navigate(NavAction::Forward)),
+                Command::Copy | Command::Cut if !app.session.selection().is_empty() => {
+                    let what = Source::Selection;
+                    actions.push(Action::Clipboard(if command == Command::Copy { ClipAction::Copy(what) } else { ClipAction::Cut(what) }));
+                }
+                Command::Paste => actions.push(Action::Clipboard(ClipAction::Paste { to: PasteTo::Cursor(None), system: interact::system_text(ui) })),
                 Command::Take(tool) => app.press_world_tool(tool, ui.time()),
                 Command::Along(axis) => {
                     let kind = match app.world_tool() {
@@ -166,7 +228,7 @@ impl Studio {
                     }
                 }
                 Command::StepOut => {
-                    if app.world_tool() == WorldTool::Volume {
+                    if !app.world_tool().arranges() {
                         let _ = app.take_world_tool(WorldTool::Select);
                     } else {
                         actions.push(Action::Select(None));
@@ -177,8 +239,27 @@ impl Studio {
                 Command::FrameAll => actions.push(Action::FrameAll),
                 Command::Duplicate if app.session.selected().is_some() => actions.push(Action::Duplicate),
                 Command::Delete => actions.push(Action::Delete),
+                Command::SnapToGround => actions.push(snap_to_ground_action(app)),
                 _ => {}
             }
         }
+    }
+}
+
+/// What End and the bar's Drop do: the native window's also rest a squad's
+/// place on the ground, which the browser does not have.
+pub(crate) fn snap_to_ground_action(_app: &App) -> Action {
+    Action::SnapToGround { align: None }
+}
+
+/// Back or forward along the chain: its links, else the tags walked.
+fn step(app: &mut App, forward: bool, actions: &mut Vec<Action>) {
+    let chain = &mut app.frame.chain;
+    let hop = if forward { chain.can_forward() } else { chain.cursor.is_some_and(|c| c > 0) };
+    if hop {
+        // It was asked whether there is a link there.
+        let _ = if forward { chain.forward() } else { chain.back(None) };
+    } else if app.can_navigate(forward) {
+        actions.push(Action::Navigate(if forward { NavAction::Forward } else { NavAction::Back }));
     }
 }

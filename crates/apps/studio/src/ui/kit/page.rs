@@ -23,7 +23,7 @@ use super::pane::{self, Splitter, Title};
 use super::row::{self, Column, Row};
 use super::string_id::{self, Known, StringField, StringHit};
 use super::tabs::{self, DocTab};
-use super::tile::{Layer, Tile};
+use super::tile::{Layer, Small, Tile};
 use super::tips::{self, Bound, Tip};
 use super::tokens::{self as t, size, space};
 use super::touch::{busy, end_at, fill, line, passed_by, scroll, text};
@@ -668,6 +668,10 @@ fn rows(ui: &Ui, s: &mut Sample) {
             let tip = Tip::new("Dirt", "The layer a stroke paints");
             let shown = Some(state != State::Changed);
             Layer { id: "layer", tip, note: "Painted by hand", share: "18%", picture: None, icon: Icon::Material, selected: state.on(), focused: true, shown }.show(ui);
+        });
+        row("Small picture", &mut |state| {
+            let tip = Tip::new("Picture 3", "Works on this one").note("64 \u{d7} 64");
+            Small { id: "small", tip, picture: None, size: [64, 64], on: state.on() }.show(ui, 44.0);
         });
         row("Card row", &mut |state| {
             let tip = Tip::new("Coagulation", "Opens the level");

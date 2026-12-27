@@ -334,13 +334,10 @@ pub enum Panel {
     HudList,
     HudPreview,
     HudInspector,
-    TextureList,
-    TextureCanvas,
-    TextureInspector,
 }
 
 impl Panel {
-    pub const ALL: [Panel; 28] = [
+    pub const ALL: [Panel; 25] = [
         Panel::Browser,
         Panel::Levels,
         Panel::Scene,
@@ -366,9 +363,6 @@ impl Panel {
         Panel::HudList,
         Panel::HudPreview,
         Panel::HudInspector,
-        Panel::TextureList,
-        Panel::TextureCanvas,
-        Panel::TextureInspector,
     ];
 
     /// The panel's window id in the scope that is its home
@@ -400,9 +394,6 @@ impl Panel {
             Panel::HudList => "hud-list",
             Panel::HudPreview => "hud-preview",
             Panel::HudInspector => "hud-inspector",
-            Panel::TextureList => "textures-list",
-            Panel::TextureCanvas => "textures-canvas",
-            Panel::TextureInspector => "textures-inspector",
         }
     }
 
@@ -417,15 +408,14 @@ impl Panel {
             Panel::Inspector
             | Panel::PlaylistInspector
             | Panel::ScreenInspector
-            | Panel::HudInspector
-            | Panel::TextureInspector => "Inspector",
+            | Panel::HudInspector => "Inspector",
             Panel::Game => "Game",
             Panel::RenderPasses => "Render passes",
             Panel::Bench => "Bench",
             Panel::Patches => "Patches",
             Panel::Log => "Log",
             Panel::Problems => "Problems",
-            Panel::Playtest => "Playtests and Simulations",
+            Panel::Playtest => "Playtest",
             Panel::Cinematics => "Cinematics",
             Panel::GameScript => "Game type script",
             Panel::Package => "Package",
@@ -435,8 +425,6 @@ impl Panel {
             Panel::ScreenPreview => "Preview",
             Panel::HudList => "HUDs",
             Panel::HudPreview => "HUD",
-            Panel::TextureList => "Bitmaps",
-            Panel::TextureCanvas => "Canvas",
         }
     }
 
@@ -505,20 +493,23 @@ impl App {
     /// the order `ui::Studio::frame` builds them.
     pub fn panels_shown(&self) -> Vec<Panel> {
         use Panel as P;
-        if self.textures_in_front() {
-            return vec![P::TextureList, P::TextureCanvas, P::TextureInspector];
-        }
         let surface = self.surface();
         let mut out = match self.scope() {
             Scope::Project => vec![P::Browser, P::Levels],
             Scope::Level => {
-                let mut v = if surface == Surface::Textures {
-                    vec![P::TextureList, P::TextureCanvas, P::TextureInspector]
-                } else {
-                    vec![P::Browser, P::Scripts, P::Scene, P::Viewport, P::Inspector]
-                };
-                v.extend([P::Playtest, P::Cinematics, P::Patches, P::Game, P::RenderPasses, P::Bench]);
-                v
+                vec![
+                    P::Browser,
+                    P::Scripts,
+                    P::Scene,
+                    P::Viewport,
+                    P::Inspector,
+                    P::Playtest,
+                    P::Cinematics,
+                    P::Patches,
+                    P::Game,
+                    P::RenderPasses,
+                    P::Bench,
+                ]
             }
             Scope::Engine => {
                 let mut v = match surface {
@@ -746,26 +737,6 @@ impl App {
                     if panel == P::HudInspector { state.quiet() } else { state }
                 }
             }
-            // Without a level the canvas alone asks for one, with the one
-            // action; the list and the inspector wait quietly until a
-            // level gives them something to show.
-            P::TextureList => {
-                if self.session.is_open() {
-                    State::Ready
-                } else {
-                    no_level("edit its bitmaps").quiet()
-                }
-            }
-            P::TextureCanvas | P::TextureInspector => {
-                let state = if !self.session.is_open() {
-                    no_level("edit its bitmaps")
-                } else if self.textures.layer().is_none() {
-                    State::empty("Pick a bitmap in the list to paint it")
-                } else {
-                    State::Ready
-                };
-                if panel == P::TextureInspector { state.quiet() } else { state }
-            }
         }
     }
 
@@ -981,18 +952,15 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// A missing level is asked for once: the textures canvas says it with
-    /// its action, and the list and inspector beside it stay quiet.
+    /// A missing level is asked for once: the preview says it with its
+    /// action, and the inspector beside it stays quiet.
     #[test]
     fn a_missing_prerequisite_is_asked_for_in_one_panel() {
         let app = App::new();
         let quiet = |p: Panel| matches!(app.panel_state(p), State::Empty(Empty { quiet: true, .. }));
-        let canvas = app.panel_state(Panel::TextureCanvas);
-        assert!(matches!(canvas, State::Empty(Empty { quiet: false, fix: Some(_), .. })), "{canvas:?}");
-        assert!(quiet(Panel::TextureList) && quiet(Panel::TextureInspector));
         assert!(!quiet(Panel::ScreenPreview) && quiet(Panel::ScreenInspector));
         assert!(!quiet(Panel::HudPreview) && quiet(Panel::HudInspector));
         // Quiet in the window, answered all the same.
-        assert_eq!(app.panel_state(Panel::TextureList).kind(), Kind::Empty);
+        assert_eq!(app.panel_state(Panel::HudInspector).kind(), Kind::Empty);
     }
 }

@@ -7,8 +7,10 @@
 //! API ([`crate::api`]) turns JSON calls into the same actions and
 //! [`App::perform`]s them. Both reach [`App::run`], so nothing the window
 //! edits is out of the API's reach.
-use hopper_edit::map_variants::MapVariantChoice;
+use hopper_edit::map_variants::{self, MapVariantChoice, level_name};
 use hopper_edit::model::{self, EditHopper, MAX_WEIGHT};
+use hopper_edit::players::Players;
+use hopper_edit::presets::{self, PRESETS};
 use live_proto::hopper::defaults;
 use live_proto::hopper::{MAX_DESCRIPTION, MAX_RECORDS, MAX_TITLE};
 use scenario_edit::layout::{self, Role};
@@ -23,7 +25,8 @@ mod quick_open;
 pub(crate) use quick_open::QuickTags;
 
 use super::assets::{self, Query, Root};
-use super::editing::refusal_text;
+pub use super::editing::field_name;
+use super::word_match::{placement_matches, words_match};
 use super::{Action, App, NavAction, Selection, Surface, ToolKind};
 
 /// Commands that the menus and the palette can dispatch directly. Each is
@@ -270,18 +273,6 @@ impl Palette {
             });
         }
     }
-}
-
-fn words_match(query: &str, label: &str, detail: &str) -> bool {
-    let haystack = format!("{label} {detail}").to_ascii_lowercase();
-    query
-        .split_whitespace()
-        .all(|word| haystack.contains(&word.to_ascii_lowercase()))
-}
-
-/// Matches the outliner row's block, placement label or explicit index.
-pub(crate) fn placement_matches(query: &str, block: &str, label: &str, index: usize) -> bool {
-    words_match(query, label, &format!("{block} #{index}"))
 }
 
 /// The command pane searches mounted tags and the extracted tree, packages, items
@@ -626,9 +617,30 @@ pub enum PlaylistEdit {
         entry: usize,
         variant: Option<MapVariantChoice>,
     },
-    /// Add an entry (a copy of the last one).
+    /// Add an entry: the last one's game type, on `map` when it is given
+    /// (a map id), else on the last one's too.
     Add {
         playlist: usize,
+        map: Option<u32>,
+    },
+    /// The level an entry is played on, by map id. Another level drops the
+    /// entry's map variant.
+    Map {
+        playlist: usize,
+        entry: usize,
+        map: u32,
+    },
+    /// How many play it ([`hopper_edit::players`]).
+    Players {
+        playlist: usize,
+        players: Players,
+    },
+    /// Fill the playlist from a preset ([`App::playlist_preset`]).
+    Preset {
+        playlist: usize,
+        /// The preset, and what of it could not be used, for the receipt.
+        from: String,
+        filled: Box<EditHopper>,
     },
     /// Make the playlist one of a template's kind
     /// ([`live_proto::hopper::defaults::templates`], by default playlist
@@ -658,7 +670,10 @@ impl PlaylistEdit {
             | PlaylistEdit::Duplicate { playlist, .. }
             | PlaylistEdit::Remove { playlist, .. }
             | PlaylistEdit::MapVariant { playlist, .. }
-            | PlaylistEdit::Add { playlist }
+            | PlaylistEdit::Add { playlist, .. }
+            | PlaylistEdit::Map { playlist, .. }
+            | PlaylistEdit::Players { playlist, .. }
+            | PlaylistEdit::Preset { playlist, .. }
             | PlaylistEdit::Kind { playlist, .. }
             | PlaylistEdit::Clear { playlist }
             | PlaylistEdit::Restore { playlist } => *playlist,
@@ -682,7 +697,11 @@ impl PlaylistEdit {
             PlaylistEdit::MapVariant { entry, variant: None, .. } => {
                 format!("entry {} plays its map with no map variant", entry + 1)
             }
-            PlaylistEdit::Add { .. } => "entry added".to_owned(),
+            PlaylistEdit::Add { map: None, .. } => "entry added".to_owned(),
+            PlaylistEdit::Add { map: Some(map), .. } => format!("entry added on {}", level_name(*map)),
+            PlaylistEdit::Map { entry, map, .. } => format!("entry {} is on {}", entry + 1, level_name(*map)),
+            PlaylistEdit::Players { players, .. } => players.words(),
+            PlaylistEdit::Preset { from, .. } => format!("filled from {from}"),
             PlaylistEdit::Kind { .. } => "kind set".to_owned(),
             PlaylistEdit::Clear { .. } => {
                 "removed when the file is saved (Undo removal on its page, or Edit > Undo, brings it back)".to_owned()
@@ -764,11 +783,33 @@ impl PlaylistEdit {
                     .map_err(|why| format!("entry {}: {why}", entry + 1))?;
                 true
             }
-            PlaylistEdit::Add { .. } => {
+            PlaylistEdit::Add { map, .. } => {
                 if len >= MAX_RECORDS {
                     return Err(format!("a playlist holds at most {MAX_RECORDS} entries"));
                 }
-                model::add_record(h)
+                map.map_or(Ok(()), level_ok)?;
+                let added = model::add_record(h);
+                if let (Some(map), Some(last)) = (map, h.records.last_mut()) {
+                    hopper_edit::map_variants::set_map(last, *map);
+                }
+                added
+            }
+            PlaylistEdit::Map { entry, map, .. } => {
+                entry_ok(*entry)?;
+                level_ok(*map)?;
+                hopper_edit::map_variants::set_map(&mut h.records[*entry], *map);
+                true
+            }
+            PlaylistEdit::Players { players, .. } => {
+                hopper_edit::players::set(h, *players)?;
+                true
+            }
+            PlaylistEdit::Preset { filled, .. } => {
+                if model::is_unused(h) {
+                    return Err("this slot is unused: make it a playlist first".into());
+                }
+                *h = (**filled).clone();
+                true
             }
             PlaylistEdit::Kind { template, .. } => {
                 if defaults::template(*template).is_none() {
@@ -792,6 +833,14 @@ impl PlaylistEdit {
         } else {
             Err("the playlist refused the edit".into())
         }
+    }
+}
+
+fn level_ok(map: u32) -> Result<(), String> {
+    if map_variants::levels().any(|(id, _)| id == map) {
+        Ok(())
+    } else {
+        Err(format!("no multiplayer level has the map id {map}"))
     }
 }
 
@@ -829,23 +878,6 @@ impl std::fmt::Display for Refused {
             Refused::Failed(e) => f.write_str(e),
         }
     }
-}
-
-/// The `&'static` name of a block's field (commands keep field names
-/// static), or why there is none.
-pub fn field_name(kind: BlockKind, field: &str) -> Result<&'static str, String> {
-    layout::block(kind)
-        .fields
-        .iter()
-        .find(|f| f.name == field)
-        .map(|f| f.name)
-        .ok_or_else(|| {
-            let names: Vec<_> = layout::block(kind).fields.iter().map(|f| f.name).collect();
-            format!(
-                "{kind:?} has no field {field:?} (fields: {})",
-                names.join(", ")
-            )
-        })
 }
 
 impl App {
@@ -950,58 +982,6 @@ impl App {
         self.log.mark()
     }
 
-    /// [`Action::SetField`].
-    pub(super) fn set_field(
-        &mut self,
-        block: BlockKind,
-        index: usize,
-        field: &str,
-        value: Value,
-        merge: Option<u64>,
-    ) {
-        let field = match field_name(block, field) {
-            Ok(f) => f,
-            Err(e) => return self.error(e),
-        };
-        let mut command = Command::set(block, index, field, value);
-        if let Some(key) = merge {
-            command = command.merging(key);
-        }
-        if let Err(e) = self.session.apply(command) {
-            self.error(e.to_string());
-        }
-    }
-
-    /// [`Action::ConvertHill`].
-    pub(super) fn convert_hill(&mut self, index: usize) {
-        match self.session.convert_hill(index) {
-            Ok(_) => self.info("converted the hill to one flag with an area"),
-            Err(e) => self.error(refusal_text(&e)),
-        }
-    }
-
-    /// [`Action::SnapToGround`].
-    pub(super) fn snap_to_ground(&mut self, align: Option<bool>) {
-        let align = align.unwrap_or(self.tool_options.ground_align);
-        match self.session.snap_to_ground(align) {
-            Ok(moved) => self.info(format!(
-                "snapped {} placement{} to the ground",
-                moved.len(),
-                if moved.len() == 1 { "" } else { "s" }
-            )),
-            Err(e) => self.error(refusal_text(&e)),
-        }
-    }
-
-    /// [`Action::FacePoint`]: the camera's eye when no point is given.
-    pub(super) fn face_point(&mut self, point: Option<[f32; 3]>) {
-        let point = point.unwrap_or_else(|| self.session.camera().eye());
-        match self.session.face_point(point) {
-            Ok(n) => self.info(format!("turned {n} placement{} to face the point", if n == 1 { "" } else { "s" })),
-            Err(e) => self.error(refusal_text(&e)),
-        }
-    }
-
     /// [`Action::MovePlacement`]: the position and, given, the rotation (or
     /// facing) as one undo step.
     pub(super) fn move_placement(
@@ -1034,6 +1014,28 @@ impl App {
             Ok(()) => self.info(format!("moved {block:?} {index}")),
             Err(e) => self.error(e.to_string()),
         }
+    }
+
+    /// The edit that fills playlist `playlist` from the preset `key`: its
+    /// title, words, sizes and the games of it that can be used here.
+    pub fn playlist_preset(&self, playlist: usize, key: &str) -> Result<PlaylistEdit, String> {
+        let preset = PRESETS.iter().find(|p| p.key == key).ok_or_else(|| format!("no preset {key} (playlist.list lists them)"))?;
+        let (Some(hoppers), Some(baseline)) = (self.hoppers.hoppers(), self.hoppers.baseline()) else {
+            return Err("no playlist file is open".into());
+        };
+        let found = presets::resolve(preset, self.hoppers.catalog(), baseline);
+        let gone = found.games.iter().filter(|g| g.missing.is_some()).count();
+        if found.records.is_empty() {
+            let why = found.games.iter().find_map(|g| g.missing.clone()).unwrap_or_default();
+            return Err(format!("None of {}'s games can be used here: {why}", preset.label));
+        }
+        let from = match gone {
+            0 => preset.label.to_owned(),
+            1 => format!("{}, without 1 game that can't be used here", preset.label),
+            n => format!("{}, without {n} games that can't be used here", preset.label),
+        };
+        let h = hoppers.get(playlist).ok_or_else(|| format!("no playlist {}", playlist + 1))?;
+        Ok(PlaylistEdit::Preset { playlist, from, filled: Box::new(presets::apply(h, &found)) })
     }
 
     /// [`Action::EditPlaylist`].
@@ -1072,6 +1074,8 @@ pub fn playlist_change(before: &[EditHopper], after: &[EditHopper]) -> Option<(u
         if a.clear { "removal of" } else { "return of" }
     } else if b.template != a.template || b.hopper_type != a.hopper_type {
         "kind change of"
+    } else if b.ranges != a.ranges {
+        "player count change of"
     } else if b.title != a.title {
         "Title change in"
     } else if b.description != a.description {

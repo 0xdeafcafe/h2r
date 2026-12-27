@@ -1,5 +1,5 @@
-//! What is drawn flat over the game: a HUD, one of its menus, or a screen
-//! of ours (docs/apps/studio/design/hud-ui.md). The picture is the document
+//! What is drawn flat over the game: a HUD, one a package draws over it, a
+//! menu, or a screen of ours (docs/apps/studio/design/hud-ui.md). The picture is the document
 //! ([`picture`]), with its pieces at the left ([`tree`]), the values of the
 //! one picked at the right ([`values`]) over the state it is all drawn at
 //! ([`state`]), and what the checks found at the foot.
@@ -7,6 +7,7 @@
 //! What is drawn, picked and changed is the app's (`app::pieces`), which
 //! `hud.*` and `ui.*` work on too.
 
+mod package;
 mod picture;
 mod state;
 mod tree;
@@ -72,12 +73,21 @@ impl Facts {
         self.off.as_deref()
     }
 
+    /// It has a place for its pieces in each shape of the screen.
+    fn shapes(&self) -> bool {
+        match &self.front {
+            Front::Package(name) => *name != hud_kit::views::superbounce_all::NAME,
+            front => front.is_hud(),
+        }
+    }
+
     /// Why the piece picked can't be copied or deleted.
     fn fixed(&self) -> Option<&str> {
         let Some(piece) = self.piece() else { return Some("Pick a piece first") };
         match &self.front {
             _ if self.off.is_some() => self.off(),
             Front::Ours(_) => Some("Its code makes the pieces of a screen of ours"),
+            Front::Package(_) => Some("The package's code draws its pieces by their names"),
             Front::Menu(_) if piece.stays.is_some() => piece.stays,
             Front::Menu(_) if piece.sort == Sort::List => Some("A menu keeps its lists"),
             _ => None,
@@ -163,7 +173,7 @@ pub(in crate::ui) struct Hud {
 }
 
 fn front(app: &App, page: Page) -> Option<Front> {
-    if matches!(page, Page::Link(_) | Page::Scripts | Page::Cinematics) || app.textures_in_front() {
+    if matches!(page, Page::Link(_) | Page::Scripts | Page::Cinematics) {
         return None;
     }
     app.flat_front()
@@ -239,7 +249,7 @@ impl Hud {
         if ui.is_key_pressed_with_repeat(Key::Delete, false) || ui.is_key_pressed_with_repeat(Key::Backspace, false) {
             self.desk.copy(cx, f, true);
         }
-        if matches!(f.front, Front::Hud(_)) {
+        if f.shapes() {
             for (key, mode) in [Key::Key1, Key::Key2, Key::Key3].into_iter().zip(Mode::ALL) {
                 if ui.is_key_pressed(key) {
                     shape(cx, mode);
@@ -265,12 +275,14 @@ impl Hud {
         if Tool::new("hud-delete", Icon::Delete, "Delete", "Takes the piece out of the tag").key(Bound::Own("Delete")).off(f.fixed()).show(ui) {
             self.desk.copy(cx, f, true);
         }
-        if matches!(f.front, Front::Hud(_)) {
+        if f.shapes() {
             bar::gap(ui);
             let mode = cx.app.hud.state.mode;
             if let Some(n) = tabs::switch(ui, "hud-shape", &SHAPES, mode as usize) {
                 shape(cx, Mode::ALL[n]);
             }
+        }
+        if f.front.is_hud() {
             bar::gap(ui);
             packages(cx);
         }
@@ -341,7 +353,7 @@ impl Hud {
         let another = matches!(&front, Front::Hud(_)) && cx.app.hud.follows.is_none() && cx.app.hud.why.is_none();
         if another {
             let act = Some(("Show it", "Draws the HUD in front again"));
-            if feedback::empty(ui, "hud-another", Icon::Picture, "Another HUD was opened", "An agent or the old HUD page has the drawing", act, cx.room)
+            if feedback::empty(ui, "hud-another", Icon::Picture, "Another HUD was opened", "An agent has the drawing", act, cx.room)
                 && let Front::Hud(name) = &front
                 && !cx.app.hud_show_tag(name)
             {
@@ -349,7 +361,7 @@ impl Hud {
             }
             return;
         }
-        let act = fields.filter(|_| !matches!(front, Front::Ours(_)));
+        let act = fields.filter(|_| !matches!(front, Front::Ours(_) | Front::Package(_)));
         if feedback::empty(ui, "hud-unread", Icon::Warning, "It could not be drawn", why, act, cx.room) {
             tag::show(cx.app, "data");
         }
@@ -360,6 +372,7 @@ impl Hud {
 fn unread(app: &App, front: &Front) -> String {
     let said = match front {
         Front::Hud(_) => app.hud.why.as_deref(),
+        Front::Package(_) => app.package_why(),
         _ => app.ui_screens.disc_error().or(app.ui_screens.last.as_deref()),
     };
     match (said, front) {
@@ -378,7 +391,7 @@ fn shape(cx: &mut Cx<'_, '_>, mode: Mode) {
     }
 }
 
-/// The HUDs packages add, which open on the page they still have.
+/// The HUDs packages draw over the game's.
 fn packages(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
     if Tool::new("hud-packages", Icon::Layers, "HUDs of packages", "Opens the extra fields a package draws over the HUD").more().show(ui) {
@@ -390,8 +403,8 @@ fn packages(cx: &mut Cx<'_, '_>) {
     rows.push(serde_json::json!({"name": hud_kit::views::superbounce_all::NAME, "package": "superbounce"}));
     for row in rows {
         let (Some(name), Some(package)) = (row["name"].as_str(), row["package"].as_str()) else { continue };
-        if MenuRow::new(&format!("hud-package-{package}-{name}"), name).does(package).icon(Icon::Layers).show(ui) {
-            cx.app.bench_stage.view = Default::default();
+        let on = matches!(cx.app.flat_front(), Some(Front::Package(front)) if front == name);
+        if MenuRow::new(&format!("hud-package-{package}-{name}"), name).does(package).radio(on).show(ui) {
             crate::ui::frame::hop(cx.app, crate::app::graph::Address::Other { kind: "hud".into(), rest: format!("{package}/{name}") });
         }
     }
@@ -495,6 +508,10 @@ impl Screen for Hud {
         let zoom = format!("{:.0} %", self.canvas.view.zoom() * 100.0);
         cells.push(Cell { id: "zoom", words: zoom, does: "How large the picture is shown", acts: false });
         cells.extend(tag.map(|id| tag::cells(app, id)).unwrap_or_default());
+        if let (Front::Package(_), Some(path)) = (&f.front, app.package_huds.path()) {
+            let words = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            cells.push(Cell { id: "file", words, does: "The file it is in. A change is written as it is made", acts: false });
+        }
         Status { hint: self.hint(app, f), cells }
     }
 
@@ -509,7 +526,7 @@ impl Screen for Hud {
 
 impl Hud {
     fn hint(&self, app: &App, f: &Facts) -> String {
-        if !matches!(f.front, Front::Hud(_))
+        if f.front.is_menu()
             && let Some(why) = &app.ui_screens.edit.last_error
         {
             return why.clone();
@@ -529,7 +546,12 @@ impl Hud {
 /// Where a piece is, in words.
 fn where_is(front: &Front, app: &App, p: &Piece) -> String {
     let [left, top, right, bottom] = p.at;
-    if !matches!(front, Front::Hud(_)) {
+    if let Front::Package(name) = front {
+        let e = app.package_huds.piece(name, &p.id).filter(|_| p.held.is_some());
+        let at = e.and_then(|e| Some((e.at.offset(app.package_mode(name))?, values::CORNERS.get(e.at.anchor as usize)?)));
+        return at.map_or_else(|| format!("{left:.0}, {top:.0}"), |((x, y), corner)| format!("{x}, {y} from the {}", corner.to_lowercase()));
+    }
+    if front.is_menu() {
         return format!("{left:.0}, {top:.0}, {:.0} by {:.0}", right - left, bottom - top);
     }
     let corner = key_of(&p.id).and_then(|k| Some((app.hud.offset(k)?, app.hud.session.as_ref()?.hud()?.widget(k)?.anchor())));

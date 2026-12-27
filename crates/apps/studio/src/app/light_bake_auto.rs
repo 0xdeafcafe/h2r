@@ -553,7 +553,7 @@ impl App {
         v
     }
 
-    /// The foot line of the Environment tool: the bake's state in words.
+    /// The foot line of the Light tool: the bake's state in words.
     pub fn light_bake_words(&self, now_ms: u64) -> Option<String> {
         let auto = &self.light_bake.auto;
         if auto.refused.is_some() {

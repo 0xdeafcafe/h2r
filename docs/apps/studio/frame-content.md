@@ -335,7 +335,7 @@ addresses of a package's own content, so it has a chain link; the chip says
 both forms.
 
 The bodies of the HUD, Screen, Timeline, Motion and Effect destinations, a
-sound's Mouth lens and a level's Environment tool are designed in
+sound's Mouth lens and a level's Sky tool are designed in
 [benches.md](benches.md), with the groups each takes. What every one of them
 stands on is built: the registry above, the stage's Draft, Game and Diff
 switch (`bench.stage`, `bench.compare`, `app::bench_stage`) and the reloads

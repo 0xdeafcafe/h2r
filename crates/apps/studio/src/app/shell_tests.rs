@@ -1623,7 +1623,7 @@ fn an_open_brings_the_bench_to_the_tag_in_front() {
 }
 
 /// The side panel's Inspector beside the World edits a placement's tag in
-/// place (docs/apps/studio/editor-tags.md, "The side inspector"): the write
+/// place (docs/apps/studio/editor-tags.md, "Beside the World"): the write
 /// is the tag's change in the one document, the World stays in front with
 /// the placement selected, the paired game is sent it, and the tag's own
 /// Undo takes it back. A refusal is kept for the Inspector to say, with

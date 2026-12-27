@@ -12,6 +12,7 @@ export type HostEvent =
   | { kind: "opened"; file: string; ranges: Uint8Array }
   | { kind: "scenario"; file: string; files: Uint8Array }
   | { kind: "saved"; name: string; bytes: number }
+  | { kind: "file"; name: string; bytes: Uint8Array }
   | { kind: "remembered"; name: string | null }
   | { kind: "failed"; why: string };
 

@@ -161,7 +161,8 @@ pub fn tags<'d>(
     let mut kind_words: Vec<(FourCC, String)> = Vec::new();
     let mut out: Vec<(u8, &TagEntry)> = Vec::new();
     for t in doc.tags() {
-        if !doc.fits(t.group, groups) || kind.is_some_and(|k| t.group != k) {
+        // A tag of the map can't name one that only its package makes.
+        if !doc.fits(t.group, groups) || kind.is_some_and(|k| t.group != k) || doc.copied(t.id).is_some() {
             continue;
         }
         if words.is_empty() {
@@ -208,7 +209,7 @@ pub fn recent<'d>(doc: &'d TagDoc, recent: &[TagId], groups: &[FourCC], kind: Op
     recent
         .iter()
         .filter_map(|id| doc.tag(*id))
-        .filter(|t| doc.fits(t.group, groups) && kind.is_none_or(|k| t.group == k))
+        .filter(|t| doc.fits(t.group, groups) && kind.is_none_or(|k| t.group == k) && doc.copied(t.id).is_none())
         .take(RECENT)
         .collect()
 }

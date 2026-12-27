@@ -9,9 +9,7 @@ use dear_imgui_rs::{PopupQueryFlags, StyleVar, Ui, WindowFlags};
 use super::focus::{self, Holder, Part};
 use super::places::{self, Placed};
 use super::window_panes::{self, WindowPane};
-#[cfg(feature = "native")]
-use super::doc_tabs;
-use super::{Cx, FLAGS, Pane, Place, Rect, Shell};
+use super::{Cx, FLAGS, Pane, Place, Rect, Shell, doc_tabs};
 use crate::app::App;
 use crate::app::panes::{Layout, PAGES, Seen, WINDOW};
 use crate::app::shell::Page;
@@ -329,17 +327,10 @@ impl Shell {
                 seen.push((g.front(), at));
             }
             self.parts.push((Part::Document, placed.document));
-            #[cfg(feature = "native")]
-            let document = {
-                let (strip, rest) = placed.document.cut_top(doc_tabs::HEIGHT);
-                // Answered once the frame is drawn: a tab picked changes
-                // the page the rest is drawing.
-                self.tab = doc_tabs::draw(ui, cx.app, strip, self.has == Part::Document, cx.actions);
-                rest
-            };
-            // The level is the one document open in the browser: no tab.
-            #[cfg(not(feature = "native"))]
-            let document = placed.document;
+            let (strip, document) = placed.document.cut_top(doc_tabs::HEIGHT);
+            // Answered once the frame is drawn: a tab picked changes the page
+            // the rest is drawing.
+            self.tab = doc_tabs::draw(ui, cx.app, strip, self.has == Part::Document, cx.actions);
             self.document(cx, n, document);
             if !locked {
                 targets(ui, &items, &docked, &placed, r, &mut asks);

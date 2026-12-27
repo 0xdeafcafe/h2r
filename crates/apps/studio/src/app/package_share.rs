@@ -1,0 +1,417 @@
+//! Sharing a package through Live (docs/apps/studio/design/package.md,
+//! "Sharing"). [`check`] says, before anything is sent, everything that
+//! keeps a package here and everything worth knowing about it, in words.
+//! What passes goes to [`super::live_account::LiveClient::publish`].
+//!
+//! Live runs its own check over what arrives
+//! (`live_proto::packages::check`). [`check`] runs the same one last, so
+//! what Live would refuse is said here first where this machine can know it.
+//! The operator's list of retail files, what an admin took down and which
+//! accounts may share models are Live's alone.
+
+use std::path::Path;
+
+use ::workspace::{Finding, Loaded, check_package, forbidden_files, store_findings};
+use content::disc_mark::{self, Way};
+use live_proto::Xuid;
+use live_proto::packages::{self, FileState, Holdings, MODEL_KINDS, PackageDocument, PackageSummary};
+use serde_json::{Value, json};
+
+use super::App;
+use super::live_account::{Publish, Published};
+use super::package_doc::loaded_local;
+use super::patch_store::{SCRATCH, UNSORTED_OFF};
+
+/// What puts a [`Said`] right.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fix {
+    /// Sign in to Live.
+    SignIn,
+    /// Save the open edits.
+    Save,
+    /// The item at this place in the package.
+    Item(usize),
+    /// The package's name, picture, description or credit.
+    Words,
+}
+
+impl Fix {
+    fn word(self) -> &'static str {
+        match self {
+            Fix::SignIn => "sign_in",
+            Fix::Save => "save",
+            Fix::Item(_) => "item",
+            Fix::Words => "words",
+        }
+    }
+}
+
+/// One thing the check found.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Said {
+    /// Whether it keeps the package from being shared.
+    pub stops: bool,
+    pub words: String,
+    pub fix: Option<Fix>,
+}
+
+/// How a package is shared.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Form {
+    /// As its files.
+    #[default]
+    Files,
+    /// As the recipe others build it from with their own disc
+    /// ([`recipe_of`]).
+    Recipe,
+}
+
+/// What [`check`] found.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Check {
+    pub id: String,
+    pub name: String,
+    pub form: Form,
+    /// The `PackageId` it has on Live: the same files make the same one.
+    pub package_id: Option<String>,
+    pub files: usize,
+    pub bytes: u64,
+    pub said: Vec<Said>,
+    /// The gamertag it is shared as.
+    pub who: Option<String>,
+}
+
+impl Check {
+    fn stop(&mut self, words: impl Into<String>, fix: Option<Fix>) {
+        self.say(true, words.into(), fix);
+    }
+
+    fn note(&mut self, words: impl Into<String>, fix: Option<Fix>) {
+        self.say(false, words.into(), fix);
+    }
+
+    fn say(&mut self, stops: bool, words: String, fix: Option<Fix>) {
+        if !self.said.iter().any(|s| s.words == words) {
+            self.said.push(Said { stops, words, fix });
+        }
+    }
+
+    pub fn stops(&self) -> impl Iterator<Item = &Said> {
+        self.said.iter().filter(|s| s.stops)
+    }
+
+    /// Why it can't be shared, one reason a line.
+    pub fn refusal(&self) -> Option<String> {
+        let all: Vec<&str> = self.stops().map(|s| s.words.as_str()).collect();
+        (!all.is_empty()).then(|| all.join("\n"))
+    }
+
+    /// `package.share.check`'s answer.
+    pub fn json(&self) -> Value {
+        json!({
+            "id": self.id,
+            "name": self.name,
+            "ready": self.stops().next().is_none(),
+            "form": match self.form { Form::Files => "files", Form::Recipe => "recipe" },
+            "package_id": self.package_id,
+            "files": self.files,
+            "bytes": self.bytes,
+            "gamertag": self.who,
+            "said": self.said.iter().map(|s| json!({
+                "stops": s.stops,
+                "words": s.words,
+                "fix": s.fix.map(Fix::word),
+                "item": match s.fix { Some(Fix::Item(i)) => Some(i), _ => None },
+            })).collect::<Vec<_>>(),
+        })
+    }
+}
+
+/// The recipe `loaded` can be shared as: the same package holding how each
+/// thing built from the disc is made instead of the thing itself, so that
+/// others build it from their own disc. `None` when there is none, and a
+/// package built from the disc then stays here.
+///
+/// The seam for shared recipes: nothing writes a recipe yet. Once
+/// something does, this returns it; the check, the share and the page all
+/// read [`Check::form`] and need no change.
+pub fn recipe_of(_loaded: &Loaded) -> Option<Loaded> {
+    None
+}
+
+/// Live's own answers where only Live has them: taken as good here, and
+/// said by Live when they are not.
+struct Unknown;
+
+impl Holdings for Unknown {
+    fn is_retail(&self, _: &content_hash::Sha256) -> bool {
+        false
+    }
+    fn file(&self, _: &content_hash::Sha256) -> FileState {
+        FileState::Stored
+    }
+    fn model_uploads(&self, _: Xuid) -> bool {
+        true
+    }
+}
+
+/// Whether package `id` under `data` can be shared by `who`, and what goes
+/// when it can. `store` is the tag store, whose files are never shared;
+/// `unsaved` is how many open edits would go to this package.
+pub fn check(data: &Path, store: &Path, id: &str, who: Option<(&str, Xuid)>, unsaved: usize) -> (Check, Option<Publish>) {
+    let mut c = Check { id: id.to_owned(), name: id.to_owned(), who: who.map(|w| w.0.to_owned()), ..Check::default() };
+    let (mut loaded, dir) = match loaded_local(data, id) {
+        Ok(found) => found,
+        Err(e) => {
+            c.stop(e.to_string(), None);
+            return (c, None);
+        }
+    };
+    c.name = loaded.package.manifest.package.name.clone();
+    if id == SCRATCH {
+        c.stop(UNSORTED_OFF, None);
+    }
+    if loaded.package.manifest.items.is_empty() {
+        c.stop("There is nothing in it yet.", None);
+    }
+    let from_disc = {
+        let files = loaded.files.iter().map(|(name, bytes)| (name.as_str(), bytes.as_slice()));
+        disc_mark::check_package(&loaded.package.manifest, files, Way::Publish).err()
+    };
+    if let Some(why) = from_disc {
+        match recipe_of(&loaded) {
+            Some(recipe) => {
+                loaded = recipe;
+                c.form = Form::Recipe;
+            }
+            None => {
+                c.stop(why.to_string(), None);
+                c.note("Studio can't make its recipe yet, so it stays on this Mac.", None);
+            }
+        }
+    }
+    for what in forbidden_files(&dir) {
+        c.stop(format!("{what}. A package can't hold it."), None);
+    }
+    for f in store_findings(store, &loaded) {
+        let file = f.file.as_deref().unwrap_or("A file");
+        c.stop(format!("{file} is one of the game's own files, so it can't be shared."), f.item.map(Fix::Item));
+    }
+    for f in check_package(&loaded) {
+        c.stop(finding_words(&f), f.item.map(Fix::Item));
+    }
+
+    let manifest = &loaded.package.manifest;
+    for (i, item) in manifest.items.iter().enumerate() {
+        if packages::FIRST_PARTY_KINDS.contains(&item.kind) {
+            c.stop(format!("Item {} is one only the built-in packages hold.", i + 1), Some(Fix::Item(i)));
+        }
+    }
+    let models = manifest.items.iter().filter(|i| MODEL_KINDS.contains(&i.kind)).count();
+    if models > 0 {
+        let what = if models == 1 { "a model or animation" } else { "models or animations" };
+        c.note(format!("It has {what} in it. Live takes those only from accounts an admin approved."), None);
+    }
+
+    let document =
+        PackageDocument { manifest: manifest.clone(), lock: loaded.package.lock.clone(), credit: None };
+    c.files = loaded.files.len();
+    c.bytes = loaded.files.values().map(|b| b.len() as u64).sum();
+    match document.id() {
+        Ok(package) => {
+            c.package_id = Some(package.to_string());
+            // What is said already is said better above.
+            if c.refusal().is_none()
+                && let Err(why) = packages::check(&document, &packages::stream(&package), who.map_or(Xuid(0), |w| w.1), &Unknown)
+            {
+                c.stop(sentence(&why.to_string()), Some(Fix::Words));
+            }
+        }
+        Err(why) => c.stop(sentence(&why.to_string()), None),
+    }
+    if who.is_none() {
+        c.stop("Sign in to Live first, with your gamertag and sign-in code.", Some(Fix::SignIn));
+    }
+
+    if unsaved > 0 {
+        c.note(
+            format!("{} not saved yet, and won't be in it.", if unsaved == 1 { "1 edit is".to_owned() } else { format!("{unsaved} edits are") }),
+            Some(Fix::Save),
+        );
+    }
+    let p = &document.manifest.package;
+    if p.image.is_none() {
+        c.note("It has no picture.", Some(Fix::Words));
+    }
+    if p.description.as_deref().is_none_or(|d| d.trim().is_empty()) {
+        c.note("It has no description.", Some(Fix::Words));
+    }
+    if document.credit().is_none() {
+        c.note("It doesn't say who made it.", Some(Fix::Words));
+    }
+    let needs = not_built_in(&p.requires);
+    if !needs.is_empty() {
+        c.note(format!("It needs {} too. Share those as well.", needs.join(", ")), None);
+    }
+
+    let ready = c.refusal().is_none();
+    let files = loaded.files;
+    (c, ready.then(|| Publish { document, files: files.into_iter().collect() }))
+}
+
+/// The packages of `ids` that don't come with the game.
+fn not_built_in(ids: &[String]) -> Vec<&str> {
+    if ids.is_empty() {
+        return Vec::new();
+    }
+    let (baked, _) = boot::packages::baked();
+    ids.iter().map(String::as_str).filter(|id| !baked.iter().any(|l| l.package.name() == *id)).collect()
+}
+
+fn finding_words(f: &Finding) -> String {
+    let what = sentence(&f.what);
+    match (&f.file, f.item) {
+        (Some(file), _) => format!("{file}: {what}"),
+        (None, Some(i)) => format!("Item {}: {what}", i + 1),
+        (None, None) => what,
+    }
+}
+
+/// `s` as a sentence of its own.
+fn sentence(s: &str) -> String {
+    let mut chars = s.trim().chars();
+    let first = chars.next().map(|c| c.to_uppercase().collect::<String>()).unwrap_or_default();
+    let all = first + chars.as_str();
+    if all.ends_with(['.', '!', '?']) { all } else { all + "." }
+}
+
+/// What Live has of a package its owner shared.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OnLive {
+    Nothing,
+    /// The package as it is here, shared at this time.
+    Same { at: String },
+    /// Only older ones: the last at this time, and how many there are.
+    Older { at: String, count: usize },
+}
+
+impl OnLive {
+    /// What `list` has of package `slug` by `who`, when it is
+    /// `package_id` here now.
+    pub fn of(list: &[PackageSummary], who: Xuid, slug: &str, package_id: Option<&str>) -> Self {
+        let mine: Vec<&PackageSummary> = list.iter().filter(|p| p.publisher.xuid == who && p.slug == slug).collect();
+        if let Some(same) = mine.iter().find(|p| package_id == Some(p.id.to_string().as_str())) {
+            return OnLive::Same { at: same.published_at.clone() };
+        }
+        match mine.iter().max_by_key(|p| p.position) {
+            Some(last) => OnLive::Older { at: last.published_at.clone(), count: mine.len() },
+            None => OnLive::Nothing,
+        }
+    }
+
+    pub fn words(&self) -> String {
+        let day = |at: &str| at.get(..10).unwrap_or(at).to_owned();
+        match self {
+            OnLive::Nothing => "Not on Live.".to_owned(),
+            OnLive::Same { at } => format!("On Live as it is here, since {}.", day(at)),
+            OnLive::Older { at, count: 1 } => {
+                format!("Live has an older one, from {}. Sharing adds this one beside it.", day(at))
+            }
+            OnLive::Older { at, count } => {
+                format!("Live has {count} older ones, the last from {}. Sharing adds this one beside them.", day(at))
+            }
+        }
+    }
+
+    fn json(&self) -> Value {
+        match self {
+            OnLive::Nothing => json!({"on_live": "nothing", "words": self.words()}),
+            OnLive::Same { at } => json!({"on_live": "same", "at": at, "words": self.words()}),
+            OnLive::Older { at, count } => {
+                json!({"on_live": "older", "at": at, "count": count, "words": self.words()})
+            }
+        }
+    }
+}
+
+/// The page's last [`check`], and what it was over.
+#[derive(Default)]
+pub struct Share {
+    seen: Option<(Stamp, Check)>,
+}
+
+/// What a check depends on: the package, its revision, the account and the
+/// unsaved edits.
+type Stamp = (String, u64, Option<Xuid>, usize);
+
+impl App {
+    /// The open edits that would go to package `id`.
+    fn unsaved_for(&self, id: &str) -> usize {
+        let to = self.edit_target().unwrap_or_else(|| SCRATCH.to_owned());
+        if to == id { self.unsaved_count() } else { 0 }
+    }
+
+    /// [`check`] for the signed-in account.
+    pub fn share_check(&mut self, id: &str) -> (Check, Option<Publish>) {
+        let who = self.live_account.entry().map(|e| (e.gamertag.clone(), e.xuid));
+        let unsaved = self.unsaved_for(id);
+        check(&self.data_root(), &self.tags_root(), id, who.as_ref().map(|(g, x)| (g.as_str(), *x)), unsaved)
+    }
+
+    /// The open package's check for its page, done again only when
+    /// something it reads has changed.
+    pub(crate) fn share_shown(&mut self, id: &str) -> Check {
+        let who = self.live_account.entry_ref().map(|e| e.xuid);
+        let stamp = (id.to_owned(), self.package_document.revision, who, self.unsaved_for(id));
+        if let Some((at, c)) = &self.package_share.seen
+            && *at == stamp
+        {
+            return c.clone();
+        }
+        let (c, _) = self.share_check(id);
+        self.package_share.seen = Some((stamp, c.clone()));
+        c
+    }
+
+    /// `package.share`: waits for Live's answer.
+    pub fn share_now(&mut self, id: &str) -> Result<Published, String> {
+        let (c, ready) = self.share_check(id);
+        let publish = ready.ok_or_else(|| c.refusal().unwrap_or_default())?;
+        self.live_account.publish(id, &publish)
+    }
+
+    /// The page's **Share**: starts it on a thread.
+    pub(crate) fn share_start(&mut self, id: &str) {
+        let (c, ready) = self.share_check(id);
+        let started = ready
+            .ok_or_else(|| c.refusal().unwrap_or_default())
+            .and_then(|publish| self.live_account.start_publish(id, publish));
+        match started {
+            Ok(()) => self.info(format!("Sharing {}", c.name)),
+            Err(why) => self.error(why),
+        }
+    }
+
+    /// What Live has of package `id`, from a list read already; `None` when
+    /// signed out or before the list is in.
+    pub(crate) fn on_live(&self, id: &str, package_id: Option<&str>) -> Option<OnLive> {
+        let who = self.live_account.entry_ref()?.xuid;
+        let list = self.live_account.packages.as_ref()?.as_ref().ok()?;
+        Some(OnLive::of(list, who, id, package_id))
+    }
+
+    /// `package.shared`: reads Live's list again.
+    pub fn shared(&mut self, id: &str) -> Result<Value, String> {
+        let (c, _) = self.share_check(id);
+        self.live_account.read_packages()?;
+        let on = self.on_live(id, c.package_id.as_deref()).unwrap_or(OnLive::Nothing);
+        let mut v = on.json();
+        v["id"] = json!(id);
+        v["package_id"] = json!(c.package_id);
+        Ok(v)
+    }
+}
+
+#[cfg(test)]
+#[path = "package_share_tests.rs"]
+pub(crate) mod tests;
