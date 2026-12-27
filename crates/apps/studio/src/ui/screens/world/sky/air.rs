@@ -213,7 +213,7 @@ mod tests {
     fn fog_that_is_added_is_one_the_sky_takes() {
         let mut sky = Sky::default();
         for _ in 0..2 {
-            sky.apply(Op::PutFog { fog: haze(&sky), at: Some(0) }).unwrap();
+            sky.apply(&Op::PutFog { fog: haze(&sky), at: Some(0) }).unwrap();
         }
         assert_eq!(sky.fog.iter().map(|f| f.id.as_str()).collect::<Vec<_>>(), ["fog-2", "fog-1"]);
     }

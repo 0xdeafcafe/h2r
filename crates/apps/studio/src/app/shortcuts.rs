@@ -39,6 +39,8 @@ pub enum Context {
     Cinematic,
     /// The Sound screen: a sound's tracks.
     Sound,
+    /// The Voice screen: its lines and its steps.
+    Voice,
     /// The Clip screen: a clip's bones and its timeline.
     Clip,
     /// The Lips screen: a line, its words and the mouth that says them.
@@ -59,7 +61,7 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 17] = [
+    pub const ALL: [Context; 18] = [
         Context::Global,
         Context::Scene,
         Context::Viewport,
@@ -70,6 +72,7 @@ impl Context {
         Context::Form,
         Context::Cinematic,
         Context::Sound,
+        Context::Voice,
         Context::Clip,
         Context::Lips,
         Context::Textures,
@@ -89,6 +92,7 @@ impl Context {
             | Context::Browser
             | Context::Cinematic
             | Context::Sound
+            | Context::Voice
             | Context::Clip
             | Context::Lips
             | Context::Textures
@@ -132,6 +136,7 @@ impl Context {
             Context::Browser => "browser",
             Context::Cinematic => "cinematic",
             Context::Sound => "sound",
+            Context::Voice => "voice",
             Context::Clip => "clip",
             Context::Lips => "lips",
             Context::Textures => "textures",
@@ -155,6 +160,7 @@ impl Context {
             Context::Browser => "Browser",
             Context::Cinematic => "Cinematic",
             Context::Sound => "Sound",
+            Context::Voice => "Voice",
             Context::Clip => "Clip",
             Context::Lips => "Lips",
             Context::Textures => "Textures",
@@ -596,6 +602,20 @@ pub const TABLE: &[Shortcut] = &[
     panel(cmd("I"), X::Sound, "Import a sound"),
     panel(key("F"), X::Sound, "Fit what is picked, or all of it"),
     panel(key("Escape"), X::Sound, "Stop, or pick nothing"),
+    over(panel(key("Space"), X::Voice, "Play what is picked, or stop")),
+    panel(key("Enter"), X::Voice, "Keep the take, or open the line"),
+    over(panel(cmd("Enter"), X::Voice, "Say the line")),
+    panel(key("Left"), X::Voice, "The take before"),
+    panel(key("Right"), X::Voice, "The take after"),
+    panel(key("Up"), X::Voice, "The line above"),
+    panel(key("Down"), X::Voice, "The line below"),
+    panel(key("A"), X::Voice, "Say the take again"),
+    panel(key("C"), X::Voice, "Hear it beside a real line"),
+    panel(key("N"), X::Voice, "Start another line"),
+    panel(key("1"), X::Voice, "Show the lines"),
+    panel(key("2"), X::Voice, "Show the steps that set it up"),
+    panel(key("Delete"), X::Voice, "Remove the picked line"),
+    panel(key("Escape"), X::Voice, "Stop the takes, or what plays"),
     // The Clip screen (`ui::screens::clip`). The kit's timeline answers
     // some of these while it has the keyboard, and the page the rest.
     over(panel(key("Space"), X::Clip, "Play it here, or stop")),

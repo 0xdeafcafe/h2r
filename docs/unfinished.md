@@ -157,6 +157,19 @@ tables; this page does not copy them.
 | Fast start | opt-in, without direct calls or native floating point | [cranelift-tier.md](recompiler/clif/cranelift-tier.md) |
 | WebAssembly | passes fixtures, no run of the retail image | [wasm-tier.md](recompiler/wasmgen/wasm-tier.md) |
 
+#### Engine refactor: what is ready and waits on `crates/apps/boot`
+
+Joining a lobby on a map that is
+[shared as a recipe](apps/studio/shared-recipes.md#what-boot-needs). Everything
+but boot is written. Size M, needs a game and two machines. Boot has to:
+
+| # | Do | With |
+|---|---|---|
+| 1 | Give the lobby's map gate a builder. Without one a join is refused before it downloads | `live_hle::maps::MapGate::on_recipe`, given `starter_map::shared::build_for(manifest, recipe, data directory, &Tools)` over a `level_read::cutter::OffDisc` of the mounted disc. `with` in `crates/apps/h2-tools/src/recipe_cmd.rs` is the same few lines |
+| 2 | Show what the build is doing on the join's status line, and keep the join waiting for it: it takes longer than a download | `MapGate::doing` |
+| 3 | Put the shared copy in the lobby when the host picks a working map that has a current one. Otherwise say `Share this map in Studio to host it.` Until then the host picks the copy itself, under Mods | `starter_map::shared::copy_of`, its `current` |
+| 4 | See that the copy is on Live before anyone joins, unlisted, as a lobby's Forge variant is sent. Until then the maker sends it by hand | `h2 live maps publish DIR --unlisted`, `live_maps::publish_member` |
+
 ## Built, never tried for real
 
 | Feature | Still to do | Size | Needs |

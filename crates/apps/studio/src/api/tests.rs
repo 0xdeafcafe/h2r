@@ -786,13 +786,30 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         m::VOICE_NEWLINE_WRITE
         | m::VOICE_NEWLINE_OFFER
         | m::VOICE_NEWLINE_PICK
+        | m::VOICE_NEWLINE_SET
         | m::VOICE_NEWLINE_GENERATE
+        | m::VOICE_NEWLINE_SAY_ALL
         | m::VOICE_NEWLINE_BATCH
         | m::VOICE_NEWLINE_DISCARD => super::voice_newline::test_draft(app, false),
         m::VOICE_NEWLINE_STATUS | m::VOICE_NEWLINE_PLAY | m::VOICE_NEWLINE_KEEP => {
             // A draft of Cortana's with a take, and a package for it.
             super::voice_newline::test_draft(app, true);
         }
+        m::VOICE_READ => {
+            super::voice_clone::test_setup(app, false, false);
+        }
+        m::VOICE_STATE
+        | m::VOICE_LISTEN
+        | m::VOICE_STOP
+        | m::VOICE_LINES
+        | m::VOICE_LINE_PLAY
+        | m::VOICE_COMPARE
+        | m::VOICE_MADE_OPEN
+        | m::VOICE_MADE_REMOVE
+        | m::VOICE_CAST_SET
+        | m::VOICE_CAST_ADD
+        | m::VOICE_VIEW => super::voice_screen::test_voice(app, false),
+        m::VOICE_CAST_REMOVE => super::voice_screen::test_voice(app, true),
         m::VOICE_SAY | m::VOICE_LIST => {
             // The fake voice (never the service), a headless output.
             app.audition.headless = true;
@@ -908,8 +925,8 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             std::fs::create_dir_all(t.path("out")).unwrap();
             std::fs::write(t.path("out/clip.wav"), import_tests::tone(1, 22_050, 640)).unwrap();
             app.audition.headless = true;
-            c(m::MIX_OPEN, json!({"file": t.path("out/clip.wav").display().to_string(), "wait": true}));
-            c(m::MIX_TRACK, json!({"op": "add"}));
+            call(api, app, m::MIX_OPEN, json!({"file": t.path("out/clip.wav").display().to_string(), "wait": true}));
+            call(api, app, m::MIX_TRACK, json!({"op": "add"}));
         }
         m::EVENTS_LIST | m::EVENTS_SELECT | m::EVENTS_EDIT | m::EVENTS_TRY => {
             // A script of the level's own, with an event.

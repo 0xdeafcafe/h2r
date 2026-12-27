@@ -73,9 +73,21 @@ impl Portrait {
     /// points of `scale` pixels. While `held` it keeps the size it has.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn face(&mut self, app: &mut App, gpu: &mut Gpu<'_>, actor: TagId, byte: u8, room: [f32; 2], scale: f32, held: bool) -> Result<Shot, String> {
-        self.seen = true;
         let was = self.shown.as_ref().map(|s| s.0.size).filter(|_| held);
         let of = Of { actor: app.anim_graph_key(actor), byte, view: app.lips.view, size: was.unwrap_or_else(|| pixels(room, scale)), lit: app.lit() };
+        self.shot(app, gpu, actor, of)
+    }
+
+    /// `actor`'s face from the front with its mouth shut, for a square
+    /// picture `side` points large: the picture and its size in pixels.
+    pub(in crate::ui) fn shut(&mut self, app: &mut App, gpu: &mut Gpu<'_>, actor: TagId, side: f32, scale: f32) -> Result<(TextureId, [u32; 2]), String> {
+        let of = Of { actor: app.anim_graph_key(actor), byte: 0, view: FaceView::default(), size: pixels([side; 2], scale), lit: app.lit() };
+        let size = of.size;
+        self.shot(app, gpu, actor, of).map(|shot| (shot.picture, size))
+    }
+
+    fn shot(&mut self, app: &mut App, gpu: &mut Gpu<'_>, actor: TagId, of: Of) -> Result<Shot, String> {
+        self.seen = true;
         if let Some((made, shot)) = &self.shown
             && *made == of
         {

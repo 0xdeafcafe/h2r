@@ -315,7 +315,7 @@ impl Lips {
         let tip = Tip::new("Or from", "Draws the mouth from another sound: one that will take the line's place");
         Combo::new("lips-or-from", tip, "Or from", OR_FROM_W).bar().off(off).list(ui, || {
             let said = app.sound_lines(&s.path).iter().find(|r| r.said.is_some()).map(|r| r.id);
-            let none = said.is_none().then_some("No new line has been said for this sound: New line on its wave says one");
+            let none = said.is_none().then_some("No new line has been said for this sound: New line under Lines says one");
             if MenuRow::new("lips-from-line", "The new line").does("The newest take a voice said for this sound").icon(Icon::Mic).off(none).show(ui) {
                 act(app, &Act::FromSound { file: None, line: said });
             }

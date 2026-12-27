@@ -13,6 +13,7 @@ Switch: none.
 | [Start](start.md), [Material](material.md), [Effect](effect.md), [Picture](picture.md) | One screen each |
 | [Model](model.md), [Rig](rig.md), [Animation](animation.md), [Cinematic](cinematic.md) | Things, their bones and how they move |
 | [Sound](sound.md) | One sound: its tracks, its changes and where it goes |
+| [Voice](voice.md) | One voice: its lines, new ones for it, and what it needs first |
 | [Game types](game-types.md) | A game type's script, its options, its scenarios and the game that plays it |
 | [HUD and menus](hud-ui.md) | What is drawn flat over the game: its pieces, their values and the state |
 | [Component kit](../component-kit.md) | The parts, their sizes and what they do |
@@ -64,7 +65,7 @@ Each has its own tab. **Views** are the switch at the right of its bar.
 | Clip | One animation | Timeline, Check | camera track |
 | Cinematic | A cinematic | Timeline, Curves | Cinematics page, drafts, theatre recordings |
 | Sound | `snd!`, `lsnd` | Wave, Loops, Lips | Sound editor, music, lip sync |
-| Voice | A character's voice | Lines, Training | Voice document, new line, batch |
+| Voice | A character's voice | Lines, Set up | Voice document, new line |
 | Script | A level's scripts | Script, Events | Scripts tab |
 | Game type | A `.rules` file, a skull set, a campaign, Firefight, Siege | Rules, Presets, Map setup | Game type script, Presets, Game content, Game setup, Skulls, Campaigns |
 | Screen | A HUD, a menu, a font | Draw, Try | HUD, UI Screens, Fonts |
@@ -151,7 +152,7 @@ and the file of the same name.
 | Start | `workspace.rs`, `workspace/get_started.rs`, `map_list.rs` |
 | Command pane | `palette.rs`, `palette/*` |
 | Level: select, place, path | `toolbar.rs`, `tool_options.rs`, `viewport_menus.rs`, `layers.rs`, `world_pick.rs`, `inspect.rs`, `props.rs`, `inspector/*`, `place_tools.rs`, `path_tool.rs`, `forge_palette.rs`, `forge_thumbnails.rs`, `forge_variant.rs`, `outliner/*`, `frame/level_panel.rs`, `level_editors.rs` |
-| Level: ground, block-out, plan | `blockout.rs`, `frame/brush_lens.rs`, `frame/plan_lens.rs` |
+| Level: ground, block-out, plan | built: `screens/world/blockout/*`; `blockout.rs` |
 | Level: sky, light | `sky.rs`, `light.rs`, `lighting.rs`, `light_ab.rs`, `light_bake.rs`, `light_dialog.rs`, `light_env/*`, `light_inspect.rs`, `light_sky.rs`, `light_sky3d.rs`, `clouds_editor.rs` |
 | Level: geometry, buildings | built: `screens/world/geometry/*`; `areas.rs`, `bsp_summary.rs` |
 | Level: squads, events | built: `screens/world/squads/*`, `screens/world/events/*` |
@@ -165,7 +166,7 @@ and the file of the same name.
 | Animation graph, Clip | `screens/clip/`, `camera_track.rs` |
 | Cinematic | `screens/cinematic/`, `cinematic_drafts.rs` |
 | Sound | `screens/sound/`, `screens/lips/`, `sound.rs`, `music.rs`, `dialog_sync.rs` |
-| Voice | `voices/*` |
+| Voice | `screens/voice/` |
 | Script | `scripts.rs`, `script_ai.rs` |
 | Game type: the script | built: `screens/game_type/*`, with `rules_slot.rs` for the web editor's trial |
 | Game type: the rest | `game_content.rs`, `game_presets.rs`, `game_setup.rs` |

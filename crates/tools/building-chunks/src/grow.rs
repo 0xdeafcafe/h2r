@@ -7,6 +7,7 @@
 //! when it holds its own among them.
 
 use std::borrow::Cow;
+use std::sync::OnceLock;
 
 use building_kit::Material;
 use building_kit::geom::{QUARTERS, Transform, Vec2, Vec3, dot, length, sub};
@@ -20,6 +21,7 @@ use crate::form::Form;
 use crate::judge::{APART, Band, Judged, judge};
 use crate::luck::Luck;
 use crate::mass::{Axis, Mass, Side};
+use crate::parts::{Patch, Storey, patches, storeys};
 use crate::section::{CLOSED, Section};
 use crate::source::Source;
 use crate::step::{Seam, Step, apply, closed_at, placed};
@@ -39,8 +41,8 @@ pub(crate) const FACES: usize = 0x7fff;
 const CREASED: f32 = 0.08;
 /// The share of a cut whose material may change where structures of one
 /// level join, and where no level has both.
-const CHANGES: f32 = 0.2;
-const FOREIGN: f32 = 0.01;
+pub(crate) const CHANGES: f32 = 0.2;
+pub(crate) const FOREIGN: f32 = 0.01;
 /// Cuts looked at for one step, and how many ways on are found among them.
 const LOOKED: usize = 100;
 const FOUND: usize = 12;
@@ -183,6 +185,7 @@ pub(crate) struct Way {
 pub struct Study {
     pub cuts: Cuts,
     pub chunks: Vec<Chunk>,
+    pub storeys: Vec<Storey>,
     pub judged: Judged,
 }
 
@@ -191,6 +194,7 @@ impl Study {
         let cuts = Cuts::new(&source.mass);
         Study {
             chunks: chunks(&cuts),
+            storeys: storeys(&source.mass),
             judged: judge(&source.mass, materials),
             cuts,
         }
@@ -211,6 +215,8 @@ pub struct Styled {
     weights: Vec<f32>,
     areas: Vec<f32>,
     largest: [f32; 2],
+    /// Its openings and stairs, found when one is first asked for.
+    patches: OnceLock<Vec<Patch>>,
 }
 
 impl Styled {
@@ -273,7 +279,14 @@ impl Styled {
             studies,
             sources,
             materials,
+            patches: OnceLock::new(),
         }
+    }
+
+    /// Every opening and flight of its structures that may go in another.
+    pub(crate) fn patches(&self) -> &[Patch] {
+        self.patches
+            .get_or_init(|| patches(&self.sources, &self.materials))
     }
 
     /// How often a structure is begun from: 1 for as often as any, 0 for
@@ -495,6 +508,19 @@ impl Styled {
         base: usize,
         whole: Option<usize>,
     ) -> Vec<Way> {
+        self.joins_of(luck, own, base, whole, &|_, _, _| true)
+    }
+
+    /// Those of them that `may` lets by: an end of the building, a source
+    /// and an end of that.
+    pub(crate) fn joins_of(
+        &self,
+        luck: &mut Luck,
+        own: Vec<End>,
+        base: usize,
+        whole: Option<usize>,
+        may: &dyn Fn(&Place, usize, &Place) -> bool,
+    ) -> Vec<Way> {
         let mut pairs: Vec<(End, usize, Transform, End)> = Vec::new();
         for here in luck.some(own, LOOKED) {
             let long = here.section.long;
@@ -503,7 +529,7 @@ impl Styled {
                 if e.long > long + NEAR {
                     break;
                 }
-                if self.sources[e.source].backdrop {
+                if self.sources[e.source].backdrop || !may(&here.place, e.source, &e.place) {
                     continue;
                 }
                 let there = e.end(&self.studies[e.source].cuts);
@@ -610,12 +636,18 @@ impl Styled {
         out
     }
 
-    /// The joints still open after a step that stood another structure
-    /// against a building.
+    /// The joints still open after a step.
     pub(crate) fn left_open(&self, joints: &[Joint], step: &Step, mass: &Mass) -> Vec<Joint> {
+        let is_open = |j: &Joint| {
+            let first = j.edges.first();
+            first.is_some_and(|e| mass.open.iter().any(|o| o == e))
+        };
         let Step::Attach { with, moved, .. } = step else {
-            // A cut moves or takes what a joint was at.
-            return Vec::new();
+            // A cut moves or takes what a joint was at. A block leaves what
+            // is beside it where it was.
+            let stays = matches!(step, Step::Swap { .. });
+            let left = joints.iter().filter(|j| stays && is_open(j));
+            return left.cloned().collect();
         };
         let other = self.sources.iter().find(|s| s.key == *with);
         let theirs = other.iter().flat_map(|s| &s.joints).map(|j| Joint {
@@ -624,10 +656,6 @@ impl Styled {
             edges: j.edges.iter().map(|e| e.map(|p| moved.point(p))).collect(),
             ..j.clone()
         });
-        let is_open = |j: &Joint| {
-            let first = j.edges.first();
-            first.is_some_and(|e| mass.open.iter().any(|o| o == e))
-        };
         let all = joints.iter().cloned().chain(theirs);
         all.filter(is_open).collect()
     }
@@ -682,7 +710,7 @@ impl Styled {
 }
 
 /// Quarter turns, as they are and mirrored.
-fn turns() -> impl Iterator<Item = Transform> {
+pub(crate) fn turns() -> impl Iterator<Item = Transform> {
     [false, true].into_iter().flat_map(|mirror| {
         QUARTERS.into_iter().map(move |turn| Transform {
             mirror,

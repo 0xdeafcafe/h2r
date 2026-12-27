@@ -1,14 +1,14 @@
 # The Announcer: announcer lines from text, in Studio
 
 Status: Built, unproven against the live service (the tests use a fake voice).
-Code: `crates/apps/studio/src/voice.rs` (the `VoiceSource` trait, the request, the cache), `voice/fish.rs` (Fish Audio), `voice/key.rs` (the Keychain), `voice/audio.rs` (trim, normalise, WAV), `crates/apps/studio/src/app/announcer.rs` (the pipeline), `api/voice.rs` (`voice.*`), `ui/voices.rs` and `ui/voices/lines.rs` (the voice document). Tests: `voice/tests.rs`, `api/voice/tests.rs`.
+Code: `crates/apps/studio/src/voice.rs` (the `VoiceSource` trait, the request, the cache), `voice/fish.rs` (Fish Audio), `voice/key.rs` (the Keychain), `voice/audio.rs` (trim, normalise, WAV), `crates/apps/studio/src/app/announcer.rs` (the pipeline), `api/voice.rs` (`voice.*`), `ui/screens/voice/` (the [Voice screen](design/voice.md)). Tests: `voice/tests.rs`, `api/voice/tests.rs`.
 Switch: none. The key is read from the Keychain; there is no environment variable.
 
 Studio makes an announcer line from text: a voice says it, Studio trims
 it, brings it to the loudness of the retail announcer, saves it in the
 format of our announcer clips (`content/announcer/README.md`), plays it and
-says how it sits against the retail lines. The announcer's voice document (the Browser's **Voices** kind, or Go to
-anything; the announcer engine) and the agent API (`voice.say`, `voice.list`,
+says how it sits against the retail lines. The announcer on the [Voice screen](design/voice.md) (the Library's
+**Voices** kind, or Go to anything) and the agent API (`voice.say`, `voice.list`,
 `voice.commit`, in [agent-api.md](agent-api/agent-api.md)) go through the same `App`
 methods. The same pipeline says a game character's lines with a local
 clone (`Engine::Clone`, `voice.clone.say`); that engine, its dataset and
@@ -96,7 +96,7 @@ Committing is a separate, explicit step. The announcer's clips are
 `boot::medal_announcer::CLIPS`. `voice.say` with `clip: "<id>"` says what
 that takes (`ready`). `voice.commit {tag}` adds the saved line to the edit target as a
 `sound` item of that `snd!`, and a dataset or weights path is refused.
-The document header's **Save** and `voice.commit {clip}` make a
+**Keep** on the Voice screen and `voice.commit {clip}` make a
 standalone `sound` item of the edit target. For bundled announcer art,
 `voice.commit {clip, repo}` exports a clip to
 `content/announcer/<clip>.wav` in the specified checkout. An existing
@@ -107,8 +107,8 @@ commit are the user's.
 
 ## What is not here
 
-- The window waits while the voice is asked; there is no progress or
-  cancel.
+- `voice.say` waits while the voice is asked. The Voice screen's takes are
+  said away from the window and can be stopped.
 - Only Fish Audio among services, only the Keychain, only macOS. The other
   engine is local ([voice-cloning.md](voice-cloning.md)).
 - No per-line voice settings beyond `speed` and `model`.
