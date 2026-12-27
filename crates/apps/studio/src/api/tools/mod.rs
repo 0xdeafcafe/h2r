@@ -207,7 +207,7 @@ pub(super) fn call(api: &mut Api, app: &mut App, method: &str, p: &P) -> Reply {
     let name = p.str("name")?;
     let tool = list::named(name).ok_or_else(|| err(code::INVALID_PARAMS, format!("no tool {name:?}: one of {}", list::names())))?;
     let given = p.get("arguments").cloned().unwrap_or_else(|| json!({}));
-    let work = || {
+    let mut work = || {
         let mut desk = Desk { api, app };
         let told = match list::refusal(tool, &given) {
             Some(why) => Err(err(code::INVALID_PARAMS, why)),
