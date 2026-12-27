@@ -592,7 +592,9 @@ impl<'a> Number<'a> {
         // a change too: it is one for the others.
         let mut now = if self.differs { value.next_up() } else { *value };
         let says = self.differs.then_some(DIFFER);
-        let mut moved = bare(|| theme::number_f32_shown(ui, &format!("##{}", self.id), &mut now, self.width, self.speed, self.decimals, says));
+        let (mut moved, invalid) = bare(|| {
+            theme::number_f32_with_unit(ui, &format!("##{}", self.id), &mut now, self.width, self.speed, self.decimals, says, self.unit)
+        });
         if moved {
             *value = now;
         }
@@ -600,7 +602,12 @@ impl<'a> Number<'a> {
             *value = value.clamp(lo, hi);
             moved = true;
         }
-        tips::offer(ui, &self.tip, [x, y], max);
+        let reason = invalid.then(|| match self.unit.trim() {
+            "" => "Enter a finite number or sum, or press Escape to restore the value".to_owned(),
+            unit => format!("Enter a finite number or sum, with \"{unit}\" if needed. Press Escape to restore the value"),
+        });
+        let tip = Tip { does: reason.as_deref().unwrap_or(self.tip.does), ..self.tip };
+        tips::offer(ui, &tip, [x, y], max);
         let focused = item_focused(ui);
         let unit_w = ui.calc_text_size(self.unit)[0];
         if !focused && self.width > unit_w + 48.0 {
