@@ -13,6 +13,22 @@ log="$dir/boot.log"
 H2_OPT=0 H2_TIER=clang H2_OBJ_CACHE="$dir/obj" H2_BOOT_STOP_AT_PRESENT=$presents \
   "$h2" run "$xbe" --out "$dir/img" --data "$dir/data" --tier clang >"$log" 2>&1
 code=$?
+# The converted job publishes only this fixed vocabulary. Never print
+# the matched input, which can include addresses and guest data.
+LC_ALL=C awk -v code="$code" '
+  /^emit:/ { emit=1 }
+  /^build:/ { build=1 }
+  /^registered [1-9][0-9]* entries/ { registered=1 }
+  /^tier:/ { tier=1 }
+  /panicked at/ { panic=1 }
+  /^stop:/ { stop="other" }
+  /^stop: .*Unmodelled/ { stop="unmodelled" }
+  /^stop: .*Fault/ { stop="fault" }
+  /^stop: SliceLimit/ { stop="slice_limit" }
+  END {
+    printf "xbe-boot: exit=%d emit=%d build=%d registered=%d tier=%d panic=%d stop=%s\n", code, emit, build, registered, tier, panic, (stop ? stop : "absent")
+  }
+' "$log" > "$dir/diagnostics.txt"
 grep -E '^(emit:|build:|registered |tier:|stop:)' "$log" | cut -c1-200
 fail() {
   echo "xbe-boot: $1" >&2

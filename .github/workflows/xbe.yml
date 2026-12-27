@@ -224,7 +224,10 @@ jobs:
           CXX: clang++
         run: |
           if ! scripts/ci/xbe-boot.sh target/debug/h2 disc/default.xbe "$RUNNER_TEMP/converted-boot" > "$RUNNER_TEMP/converted-boot.log" 2>&1; then
-            echo "::error::Converted clang boot failed before the present limit"
+            if test -s "$RUNNER_TEMP/converted-boot/diagnostics.txt"; then
+              cat "$RUNNER_TEMP/converted-boot/diagnostics.txt" | tee -a "$GITHUB_STEP_SUMMARY"
+            fi
+            echo "::error::Converted clang boot check failed"
             exit 1
           fi
           grep '^xbe-boot: booted to present ' "$RUNNER_TEMP/converted-boot.log"
