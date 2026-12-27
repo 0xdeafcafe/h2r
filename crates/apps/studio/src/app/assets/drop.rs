@@ -94,13 +94,7 @@ impl App {
                         "no package to add the bitmap to: show a package in the Browser, or set the edit target",
                     );
                 };
-                let done = crate::app::bitmap_import::import_bitmap(
-                    &self.data_root(),
-                    &file,
-                    &package,
-                    &tag,
-                );
-                return match done {
+                return match self.bring_bitmap(&file, &package, &tag) {
                     Ok(v) => {
                         self.refresh_package_document();
                         self.info(format!(

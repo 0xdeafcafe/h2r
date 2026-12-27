@@ -22,6 +22,21 @@ const POINT: &str = "Save point";
 /// What the point is called that trying something goes back to.
 const TRYING: &str = "Before trying something";
 
+/// The last change of each package that has one.
+pub(super) type Marks = BTreeMap<String, String>;
+
+/// Files that were brought in one after the other.
+#[derive(Clone, Debug)]
+#[cfg_attr(not(feature = "native"), expect(dead_code, reason = "a page brings in no file by its path"))]
+pub(super) struct Batch {
+    /// The save point before the first.
+    point: u64,
+    first: String,
+    more: usize,
+    /// How things stood after the last.
+    marks: Marks,
+}
+
 /// What is said of what waits.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Verdict {
@@ -495,17 +510,77 @@ impl App {
     /// A point ick makes by itself before something big, where anything
     /// changed since the last one.
     pub fn past_own_point(&mut self, words: &str) -> Result<(), String> {
+        match self.past_moment() {
+            Some((at, marks)) if !marks.is_empty() => self.past_point_of(words, at, marks).map(drop),
+            _ => Ok(()),
+        }
+    }
+
+    /// This moment, for a point of it: when it is, and the last change of
+    /// each package.
+    fn past_moment(&mut self) -> Option<(u64, Marks)> {
         if self.past.fixed {
-            return Ok(());
+            return None;
         }
         self.past_points_read();
-        let marks = self.past_marks();
-        if marks.is_empty() || self.past.reading.points.all.last().is_some_and(|p| p.marks == marks) {
-            return Ok(());
+        Some((crate::app::dates::now_ms(), self.past_marks()))
+    }
+
+    /// The point of ick's own for a moment. `None` where the last one is of
+    /// the same.
+    fn past_point_of(&mut self, words: &str, at: u64, marks: Marks) -> Result<Option<u64>, String> {
+        if self.past.reading.points.all.last().is_some_and(|p| p.marks == marks) {
+            return Ok(None);
         }
-        self.past_points(|points| {
-            points.add(words, crate::app::dates::now_ms(), true, marks);
-        })
+        let mut id = 0;
+        self.past_points(|points| id = points.add(words, at, true, marks))?;
+        Ok(Some(id))
+    }
+
+    /// Does `work`, and where that went well leaves a save point of the
+    /// moment before it. One that cannot be written is said, and undoes
+    /// nothing.
+    pub(crate) fn past_around<T, E>(&mut self, words: &str, work: impl FnOnce(&mut Self) -> Result<T, E>) -> Result<T, E> {
+        let before = self.past_moment();
+        let done = work(self)?;
+        if let Some((at, marks)) = before
+            && let Err(why) = self.past_point_of(words, at, marks)
+        {
+            self.error(format!("No save point was made: {why}"));
+        }
+        self.past.reading.forget();
+        Ok(done)
+    }
+
+    /// [`Self::past_around`] for `work` that brings `file` into a package.
+    /// Files that come one after the other, with nothing else changed between
+    /// them, have the point of the first.
+    #[cfg(feature = "native")]
+    pub(crate) fn past_brings<T, E>(&mut self, file: &Path, work: impl FnOnce(&mut Self) -> Result<T, E>) -> Result<T, E> {
+        let before = self.past_moment();
+        let done = work(self)?;
+        let Some((at, marks)) = before else { return Ok(done) };
+        let after = self.past_marks();
+        let batch = self.past.reading.batch.take();
+        let same = |b: &Batch| b.marks == marks && self.past.reading.points.get(b.point).is_some_and(|p| p.by_itself);
+        let made = match batch.filter(same) {
+            Some(b) => {
+                let more = b.more + 1;
+                let words = format!("Before {} and {more} more were brought in", b.first);
+                self.past_points(|points| points.says(b.point, &words)).map(|()| Some(Batch { more, marks: after, ..b }))
+            }
+            None => {
+                let first = file.file_name().map_or_else(|| "a file".to_owned(), |n| n.to_string_lossy().into_owned());
+                let point = self.past_point_of(&format!("Before {first} was brought in"), at, marks);
+                point.map(|point| point.map(|point| Batch { point, first, more: 0, marks: after }))
+            }
+        };
+        match made {
+            Ok(batch) => self.past.reading.batch = batch,
+            Err(why) => self.error(format!("No save point was made: {why}")),
+        }
+        self.past.reading.forget();
+        Ok(done)
     }
 
     /// [`Self::past_own_point`] for what goes on without one: a point that

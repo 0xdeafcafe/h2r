@@ -250,9 +250,16 @@ going back to it is exact. **Forget it** takes it off the list and changes
 nothing else.
 
 ick makes one by itself before a package is built for every level, before a
-map takes another's place, before an assistant's work is kept, and before
-going back. It makes none where nothing changed since the last one. It keeps
-the newest 100 of its own, and every one that a person made or renamed.
+map takes another's place, before a file or a package is brought in, before
+an assistant's work is kept, and before going back. Files that are brought in
+one after the other have one. It makes none where nothing changed since the
+last one. It keeps the newest 100 of its own, and every one that a person made
+or renamed.
+
+A file that is brought in is an entry of its package, and **Undo it** takes
+the file out again. A package from a file that takes the place of one with the
+same id is one entry too, so the old one comes back whole. A package that was
+not here before starts with no history: it is off until it is turned on.
 
 **Try something** saves everything and marks the moment. Then a person works
 and plays as always. The page says since when, with **Keep it** and **Drop
@@ -395,7 +402,11 @@ this with 20,000 entries: one counts the changes that are read
   the level can.
 - **Look at it then** shows what is different. The open level itself stays as
   it is now.
-- An import makes no save point of its own.
+- A mesh that takes the place of a map's structure, and a sound or music that
+  is replaced a second time, are not in the history: the file that was there
+  is written over.
+- What comes from another game goes to the store of tags, which is no package,
+  and is no entry.
 - A package cannot be put in a repository from its Properties. The Git page
   does that.
 

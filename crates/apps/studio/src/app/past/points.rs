@@ -93,6 +93,14 @@ impl Points {
         true
     }
 
+    /// Other words of ick's own for point `id`, which it made.
+    #[cfg(feature = "native")]
+    pub fn says(&mut self, id: u64, words: &str) {
+        if let Some(point) = self.all.iter_mut().find(|p| p.id == id) {
+            point.words = words.to_owned();
+        }
+    }
+
     /// The point that something is tried from, while it is.
     pub fn trying(&self) -> Option<&SavePoint> {
         self.get(self.trying?)

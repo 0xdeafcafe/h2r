@@ -261,6 +261,35 @@ fn the_preflight_refuses_what_a_package_may_not_be() {
 }
 
 #[test]
+fn a_package_that_an_archive_replaced_comes_back_from_the_history() {
+    use crate::app::past::{Ask, Stands};
+    let t = Temp::new("stack-replaced");
+    let mut sender = person(&t, "sender", names(&["lockout", "midship"]));
+    let file = t.path("br.h2pkg");
+    sender.export_h2pkg("br", Some(&file)).unwrap();
+    let mut app = person(&t, "taker", names(&["lockout"]));
+    let dir = app.data_root().join("packages/br");
+    std::fs::write(dir.join("notes.txt"), "mine").unwrap();
+    let maps = |app: &App| app.patches_read("br").unwrap()[0].maps.clone();
+    let mine = maps(&app);
+
+    app.import_read(&file).unwrap();
+    app.import_apply(true).unwrap();
+    assert_eq!(maps(&app), names(&["lockout", "midship"]));
+    assert!(!dir.join("notes.txt").exists());
+    assert_eq!(app.change_list("br").unwrap().len(), 2, "its history goes on");
+
+    app.past_follow();
+    let book = app.past.book.clone().unwrap();
+    let words: Vec<&str> = book.entries.iter().map(|e| e.words.as_str()).collect();
+    assert_eq!(words[..2], ["BR was replaced by the one from a file", "Before BR was replaced"]);
+    assert_eq!(book.entries[1].stands, Stands::Point { by_itself: true });
+    app.run_past(Ask::Undo { key: book.entries[0].key.clone(), thing: None });
+    assert_eq!(maps(&app), mine);
+    assert_eq!(std::fs::read_to_string(dir.join("notes.txt")).unwrap(), "mine");
+}
+
+#[test]
 fn what_an_archive_requires_and_is_missing_is_listed() {
     let t = Temp::new("stack-requires");
     let mut sender = person(&t, "sender", Maps::default());

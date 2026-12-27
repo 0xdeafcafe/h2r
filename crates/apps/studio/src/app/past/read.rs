@@ -87,6 +87,8 @@ pub(super) struct Reading {
     points_of: Option<PathBuf>,
     /// Counts up as they change.
     points_rev: usize,
+    /// The files that were brought in last.
+    pub batch: Option<super::act::Batch>,
     pub commits: Commits,
     pub shots: Shots,
     /// The entries whose small picture was made, or that have none.
@@ -111,6 +113,17 @@ impl Reading {
         let (package, _) = key.strip_prefix("change:")?.split_once('/')?;
         let (_, ids) = self.journals.get(package)?.entry(key)?;
         Some(Source::Changes { package: package.to_owned(), ids: ids.clone() })
+    }
+
+    /// Whether entry `key`, of a journal, came after save point `point`.
+    fn is_after(&self, key: &str, point: &SavePoint) -> bool {
+        let Some(Source::Changes { package, ids }) = self.source(key) else { return false };
+        // An id counts up.
+        let nth = |id: &String| (id.len(), id.clone());
+        match (point.marks.get(&package), ids.last()) {
+            (Some(mark), Some(id)) => nth(id) > nth(mark),
+            _ => true,
+        }
     }
 
     /// Takes `kept` as what package `package`'s journal says, unless it was
@@ -386,6 +399,17 @@ impl App {
         all.extend(others.into_iter().map(|(entry, _)| Arc::new(entry)));
         // Of two at one time the one read later is the later.
         all.sort_by_key(|entry| entry.at);
+        // A journal keeps whole seconds. What was changed after a save point
+        // comes after it, within its second too.
+        for point in &reading.points.all {
+            let (second, key) = (point.at / 1000, format!("point:{}", point.id));
+            let from = all.partition_point(|entry| entry.at / 1000 < second);
+            let Some(mut at) = all[from..].iter().position(|entry| entry.key == key).map(|n| from + n) else { continue };
+            while at > from && reading.is_after(&all[at - 1].key, point) {
+                all.swap(at - 1, at);
+                at -= 1;
+            }
+        }
         all.extend(last.into_iter().map(|(entry, _)| Arc::new(entry)));
         all.reverse();
         Book { more: reading.journals.values().any(|k| !k.whole), ..Book::new(all) }
