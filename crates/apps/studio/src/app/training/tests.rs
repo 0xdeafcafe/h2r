@@ -153,7 +153,8 @@ fn nothing_plays_until_it_is_started_and_never_beside_a_game() {
     app.training.gate = Gate::Free;
     now = turns(&mut app, now, 10);
     assert!(matches!(app.training.state, State::Held(_)));
-    now = turns(&mut app, now, 12);
+    // The last of these turns starts them; the next would end them.
+    now = turns(&mut app, now, 11);
     assert_eq!(log.lock().unwrap().len(), 1);
     // A game that comes stops the rounds that play.
     app.training.gate = Gate::Game("The level is being played");
