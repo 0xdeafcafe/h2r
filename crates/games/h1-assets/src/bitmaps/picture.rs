@@ -1,8 +1,11 @@
 //! A decoded picture of our own as a Halo 2 `bitm`: a mip chain boxed down
 //! from it, every level DXT5, laid out as retail's are (power of two,
-//! compressed, cached, LOD 0 one raw resource with the whole chain).
+//! compressed, cached, LOD 0 one raw resource with the whole chain). A bump
+//! map ([`bump`]) is 32-bit instead: DXT5 leaves too few directions.
 
-use h1_map::bitmap::{Bitmap, FLAG_COMPRESSED, FLAG_POWER_OF_TWO, IMAGE_LEN, Image, ImageKind, PixelFormat};
+use h1_map::bitmap::{
+    Bitmap, FLAG_COMPRESSED, FLAG_POWER_OF_TWO, FLAG_SWIZZLED, IMAGE_LEN, Image, ImageKind, PixelFormat,
+};
 
 use super::convert::convert_with;
 use super::decode::texture_desc;
@@ -12,6 +15,9 @@ use crate::models::Converted;
 
 /// The bitmap header's usage word for an ordinary colour map.
 const USAGE_DEFAULT: u16 = 1;
+/// The usage word for a bump map, and the encoding word for 32-bit colour.
+const USAGE_BUMP: u16 = 2;
+const TRUE_COLOUR: u16 = 4;
 /// The smallest side a mip level is boxed down to: one DXT block.
 pub const SMALLEST_SIDE: u32 = 4;
 /// The largest side a picture has.
@@ -71,6 +77,29 @@ pub fn cut_out(width: u32, height: u32, rgba: &[u8]) -> Result<[Converted; 2]> {
     Ok([convert(&header, chain)?, convert(&bump, bytes)?])
 }
 
+/// The `bitm` of a bump map whose sides are powers of two: its pixels are
+/// directions, red along the picture, green down it and blue out of it, each
+/// 0 to 255 for -1 to 1. Every level's are a unit long.
+pub fn bump(width: u32, height: u32, rgba: &[u8]) -> Result<Converted> {
+    check(width, height, rgba)?;
+    let mut image = blank(width, height, PixelFormat::A8R8G8B8, FLAG_POWER_OF_TWO | FLAG_SWIZZLED);
+    let chain = chain_of(&image, rgba, |w, h, pixels| {
+        let texels: Vec<u8> = pixels.chunks_exact(4).flat_map(direction).collect();
+        gfx::swizzle::swizzle(&texels, w, h, 1, 4).map_err(|e| Error::Invalid(format!("a bump map: {e:?}")))
+    })?;
+    image.pixel_size = chain.len() as u32;
+    convert(&header_of(image, TRUE_COLOUR, USAGE_BUMP), chain)
+}
+
+/// A texel's direction made a unit long, as it lies in memory: blue, green,
+/// red and an alpha of 1.
+fn direction(p: &[u8]) -> [u8; 4] {
+    let way = [p[0], p[1], p[2]].map(|v| f32::from(v) / 127.5 - 1.0);
+    let long = way.iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-3);
+    let [x, y, z] = way.map(|v| ((v / long + 1.0) * 127.5).round() as u8);
+    [z, y, x, 255]
+}
+
 fn convert(header: &Bitmap, chain: Vec<u8>) -> Result<Converted> {
     let mut chain = Some(chain);
     let (converted, _) = convert_with(header, |_| Ok(chain.take().unwrap_or_default()))?;
@@ -79,6 +108,18 @@ fn convert(header: &Bitmap, chain: Vec<u8>) -> Result<Converted> {
 
 /// The picture's header, of one image, and its chain of levels.
 fn stored(width: u32, height: u32, rgba: &[u8], covers: bool) -> Result<(Bitmap, Vec<u8>)> {
+    check(width, height, rgba)?;
+    let mut image = blank(width, height, PixelFormat::Dxt5, FLAG_POWER_OF_TWO | FLAG_COMPRESSED);
+    let chain = chain_of(&image, rgba, |w, h, pixels| {
+        let alpha: Vec<u8> = pixels.chunks_exact(4).map(|p| if covers { p[3] } else { 255 }).collect();
+        Ok(encode_dxt5(w, h, pixels, &alpha))
+    })?;
+    image.pixel_size = chain.len() as u32;
+    Ok((header_of(image, INTERPOLATED_ALPHA, USAGE_DEFAULT), chain))
+}
+
+/// Whether a picture's sides and its pixels can be a bitmap.
+fn check(width: u32, height: u32, rgba: &[u8]) -> Result<()> {
     let side = |s: u32| s.is_power_of_two() && (SMALLEST_SIDE..=LARGEST_SIDE).contains(&s);
     if !side(width) || !side(height) {
         return Err(Error::Invalid(format!(
@@ -88,22 +129,32 @@ fn stored(width: u32, height: u32, rgba: &[u8], covers: bool) -> Result<(Bitmap,
     if rgba.len() != (width * height * 4) as usize {
         return Err(Error::Invalid(format!("{} bytes for {width}x{height} in RGBA", rgba.len())));
     }
-    let mut image = Image {
+    Ok(())
+}
+
+/// The record of an image this size with its mip levels, and no pixels yet.
+fn blank(width: u32, height: u32, format: PixelFormat, flags: u16) -> Image {
+    Image {
         width: width as u16,
         height: height as u16,
         depth: 1,
         kind: ImageKind::D2,
-        format: PixelFormat::Dxt5,
-        flags: FLAG_POWER_OF_TWO | FLAG_COMPRESSED,
+        format,
+        flags,
         registration: [(width / 2) as i16, (height / 2) as i16],
         mip_count: mip_count(width, height),
         pixel_offset: 0,
         pixel_size: 0,
         raw: [0; IMAGE_LEN],
-    };
-    let layout = texture_desc(&image)?.layout()?;
+    }
+}
+
+/// The levels of `image`, each boxed down from `rgba` and packed by `pack`,
+/// which is given its size and its pixels.
+fn chain_of(image: &Image, rgba: &[u8], pack: impl Fn(u32, u32, &[u8]) -> Result<Vec<u8>>) -> Result<Vec<u8>> {
+    let layout = texture_desc(image)?.layout()?;
     let mut chain = vec![0u8; layout.total_size];
-    let mut level = (width, height, rgba.to_vec());
+    let mut level = (u32::from(image.width), u32::from(image.height), rgba.to_vec());
     for l in &layout.levels {
         while level.0 > l.width || level.1 > l.height {
             level = halve(level.0, level.1, &level.2);
@@ -114,22 +165,25 @@ fn stored(width: u32, height: u32, rgba: &[u8], covers: bool) -> Result<(Bitmap,
                 l.level, l.width, l.height, level.0, level.1
             )));
         }
-        let alpha: Vec<u8> = level.2.chunks_exact(4).map(|p| if covers { p[3] } else { 255 }).collect();
-        let blocks = encode_dxt5(level.0, level.1, &level.2, &alpha);
-        let n = blocks.len().min(l.size);
-        chain[l.offset..l.offset + n].copy_from_slice(&blocks[..n]);
+        let packed = pack(level.0, level.1, &level.2)?;
+        let n = packed.len().min(l.size);
+        chain[l.offset..l.offset + n].copy_from_slice(&packed[..n]);
     }
-    image.pixel_size = chain.len() as u32;
-    let header = Bitmap {
+    Ok(chain)
+}
+
+/// The header of a bitmap of `image` alone.
+fn header_of(image: Image, encoding: u16, usage: u16) -> Bitmap {
+    Bitmap {
         kind: 0,
-        encoding: INTERPOLATED_ALPHA,
-        usage: USAGE_DEFAULT,
+        encoding,
+        usage,
         flags: 0,
         detail_fade: 0.0,
         sharpen: 0.0,
         bump_height: 0.0,
         sprite_budget: [0, 0],
-        color_plate: [width as u16, height as u16],
+        color_plate: [image.width, image.height],
         blur: 0.0,
         alpha_bias: 0.0,
         mipmap_count: 0,
@@ -137,13 +191,26 @@ fn stored(width: u32, height: u32, rgba: &[u8], covers: bool) -> Result<(Bitmap,
         sprite_spacing: 0,
         sequences: Vec::new(),
         images: vec![image],
-    };
-    Ok((header, chain))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bump_map_s_directions_are_a_unit_long_at_every_level() {
+        // Leaning left and right by turns: half as large, they are level.
+        let lean: Vec<u8> = (0..128).flat_map(|i| [if i % 2 == 0 { 218 } else { 38 }, 128, 218, 255]).collect();
+        let made = bump(16, 8, &lean).expect("a bitmap");
+        let texel = |at: usize| made.raw[0].0[at * 4..at * 4 + 4].to_vec();
+        for at in [0, 1, 127] {
+            let way: Vec<f32> = texel(at)[..3].iter().map(|v| f32::from(*v) / 127.5 - 1.0).collect();
+            assert!((way.iter().map(|v| v * v).sum::<f32>() - 1.0).abs() < 0.03, "{way:?}");
+        }
+        assert_eq!(texel(128)[2..], [128, 255], "the next level leans no way, after the first's 128 texels");
+        assert!(texel(128)[0] > 250 && bump(16, 9, &lean).is_err());
+    }
 
     #[test]
     fn a_picture_keeps_its_cover_only_when_it_is_asked_to() {
