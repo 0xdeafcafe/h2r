@@ -165,7 +165,7 @@ pub(super) fn entry(app: &App) -> Option<&TagEntry> {
     let doc = app.shown_tags();
     let is = |t: &&TagEntry| t.group == key.group && t.name.eq_ignore_ascii_case(&key.path);
     let picked = doc.selected.and_then(|id| doc.tag(id)).filter(is);
-    picked.or_else(|| tag_api::find_tag(doc, &key.to_string()).and_then(|id| doc.tag(id)))
+    picked.or_else(|| tag_api::find_key(doc, key).and_then(|id| doc.tag(id)))
 }
 
 /// Show the tag in front through `lens`.

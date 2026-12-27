@@ -663,14 +663,18 @@ fn a_placement_shows_its_own_rows_and_its_mark_puts_a_value_back() {
 #[test]
 fn a_value_the_game_changed_is_taken_or_sent_again() {
     world("world-placed-conflict", |h, app| {
-        app.pairing.pending.push(serde_json::json!({
+        let row = serde_json::json!({
             "target": {"block": "netgame_flags", "index": 0},
             "field": "position", "at": 0x7b, "conflict": true, "why": "the game changed the field"
-        }));
-        app.pairing.link = Some(crate::play::Play::new().link_view(app).into());
+        });
         for (kind, marked) in [(BlockKind::NetgameFlags, true), (BlockKind::StartingLocations, false)] {
             app.dispatch(Action::Select(Some((kind, 0))));
             frames(h, app, 3);
+            // The link lists what waits afresh after a selection, and keeps
+            // its list until something changes: the conflict goes in then.
+            *app.pairing.pending = vec![row.clone()];
+            frames(h, app, 3);
+            assert_eq!(*app.pairing.pending, [row.clone()], "the conflict stands");
             for part in ["###take-7b", "###overwrite-7b"] {
                 assert_eq!(h.scene.find(&format!("{PROPERTIES}>{part}")).is_ok(), marked, "{kind:?} {part}");
             }
@@ -961,9 +965,16 @@ fn a_light_is_picked_from_the_list_copied_and_taken_away() {
 
 #[test]
 fn the_playtest_pane_checks_the_level_and_leads_to_the_matches() {
-    world("world-playtest", |h, app| {
+    // High enough for what the check finds and Map Review under it.
+    world_of([1440.0, 2800.0], "world-playtest", |h, app| {
         app.choose_level_tab(LevelTab::Playtest);
         frames(h, app, 4);
+        // The check comes by itself in a moment, and its rows move the rest.
+        app.recheck_readiness();
+        app.want_bot_nav();
+        app.wait_bot_nav();
+        frames(h, app, 3);
+        assert!(app.readiness.report.is_some(), "it is checked");
         assert!(h.scene.find("pane-world-playtest>##playtest-check").is_ok());
         press(h, app, "pane-world-playtest>###playtest-review");
         assert!(app.map_review.open, "Map Review opens in it");

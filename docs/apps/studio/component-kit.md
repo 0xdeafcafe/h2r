@@ -261,6 +261,7 @@ draw.
 | Small card: a pane's picture, its name and a note | Picks it | | Return |
 | Card to choose by (`Card::choice`): a small picture, a name and what it does, in one row | Chooses it | | Return |
 | Card of a set (`Card::member`): the same, with a box at its right that says whether the set has it; its picture is faint while it has not | The card picks it, the box puts it in or takes it out | | Return on the card, Space on the box |
+| Card of hardware (`Card::drawn`): the same, with a drawing in the place of its icon (`kit::portrait`), under the head of who makes it (`portrait::maker`) | Picks it | | Return, and the screen's own number |
 | Level by its picture (`card::Shot`): the picture cut to 16 by 9 and never stretched, its name as a link, a small dim line; `alone` is the picture by itself, `pick` is one of a grid to pick from, on a face that says whether it is picked, with a tag in the picture's corner | Opens it | | Return |
 | Link row (`start::Link`): an icon, the words as a link, its keys at the right; with `line`, a dim sentence under it. 24 high, 44 with the sentence | Runs it | | Return |
 | Section line of a page (`start::section`, `section_note`, `section_link`): a title on a band, with a note, a link or tools at the right | The link does it | | Tab |
@@ -667,8 +668,9 @@ under its picture and facts, and only what it takes is there:
 | Up and Down, Page Up and Page Down | the next result, the next group |
 
 A press picks a result and a press on the picked one opens it. One that is off
-can be picked, and says why. Closing the pane puts the focus back where it
-was.
+can be picked, and says why. With nothing to search inside it, Tab goes on from
+the picked result to its actions, past the other results. Closing the pane puts
+the focus back where it was.
 
 The picture is made off the window's thread, so typing never waits for one
 (`App::tag_picture`, [level-palettes.md](level-palettes.md#pictures)):

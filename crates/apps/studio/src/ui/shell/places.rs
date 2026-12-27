@@ -4,8 +4,9 @@
 use super::{Place, Rect};
 use crate::ui::kit::tokens::size::PANE_GAP;
 
-/// The least the document keeps, across and down.
-pub(super) const DOCUMENT: [f32; 2] = [320.0, 160.0];
+/// The least the document keeps, across and down. Across, the World's bar
+/// has its right end whole there, and the arrow for the tools at its left.
+pub(super) const DOCUMENT: [f32; 2] = [352.0, 160.0];
 /// The least a pane is given.
 pub(super) const PANE: f32 = 80.0;
 

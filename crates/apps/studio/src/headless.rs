@@ -383,7 +383,7 @@ impl Headless {
         write_png(path, &out, x1 - x0, y1 - y0)
     }
 
-    fn frames(&mut self, app: &mut App, n: usize) -> Result<()> {
+    pub(crate) fn frames(&mut self, app: &mut App, n: usize) -> Result<()> {
         for _ in 0..n {
             self.frame(app, 1.0 / 60.0)?;
         }
@@ -1361,6 +1361,7 @@ mod tests {
             ("theme/", "the tokens"),
             ("ui/kit/tokens.rs", "the kit's tokens"),
             ("app/rig.rs", "a quaternion"),
+            ("app/training/watch.rs", "how fast a round is watched"),
             ("ui/screens/rig/bench.rs", "a quaternion"),
             ("viewport.rs", "the viewport overlay"),
             ("app/pose.rs", "a quaternion"),

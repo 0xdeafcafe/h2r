@@ -17,10 +17,15 @@ pub struct MapUnpin {
 
 impl MapUnpin {
     /// Read `map`'s metadata once. `map` is the file `TagSet::from_map`
-    /// decomposed.
+    /// decomposed. It may be one the scenario editor saved or wrote to
+    /// play: the lists that outgrew the scenario are read from past the
+    /// tags (`MapEditor::append_metadata`), and what they left behind in it
+    /// does not stop it being laid out.
     pub fn new<R: Read + Seek>(map: &mut Map<R>) -> Result<Self, String> {
-        let relocator = Relocator::new(Schema::builtin(), map)
-            .map_err(|e| format!("reading the map's tags: {e}"))?;
+        let read = |e: &dyn std::fmt::Display| format!("reading the map's tags: {e}");
+        let mut relocator = Relocator::new(Schema::builtin(), map).map_err(|e| read(&e))?;
+        relocator.memory_mut().add_regions(unowned(map).map_err(|e| read(&e))?);
+        relocator.allow_left_behind(map.tags().iter().filter(|t| t.group.0 == *b"scnr").map(|t| t.id));
         Ok(Self {
             relocator,
             preserve: BTreeSet::new(),
@@ -47,6 +52,30 @@ impl MapUnpin {
         };
         tree.map_err(|r| format!("the tag schema cannot lay the tag out anew: {r}"))
     }
+}
+
+/// What `map`'s metadata holds between and after its tags, by address, but
+/// for the gaps that align a tag. An edit's list starts on 16 bytes.
+fn unowned<R: Read + Seek>(map: &mut Map<R>) -> map::Result<Vec<(u32, Vec<u8>)>> {
+    let Some(space) = map.metadata_space() else { return Ok(Vec::new()) };
+    let mut owned: Vec<(u32, u32)> = map
+        .tags()
+        .iter()
+        .filter_map(|t| t.location.filter(|l| l.space == space))
+        .map(|l| (l.address, l.address.saturating_add(l.size)))
+        .collect();
+    owned.sort_unstable();
+    let end = space.virtual_base.saturating_add(space.size);
+    let mut out = Vec::new();
+    let mut at = space.virtual_base;
+    for (from, to) in owned.into_iter().chain([(end, end)]) {
+        if from.saturating_sub(at) >= 16 {
+            let offset = map.file_offset(at, from - at)?;
+            out.push((at, map.read_file_range(offset, u64::from(from - at))?));
+        }
+        at = at.max(to);
+    }
+    Ok(out)
 }
 
 impl Unpin for MapUnpin {

@@ -115,7 +115,7 @@ updates to keep the app's saved data: the key is this Mac's
 `~/.android/debug.keystore`, and `adb install` refuses an update signed
 with another one. To build the update on another Mac, **Export key** on
 the first Mac's Devices page in Studio and **Import key** on the other
-([Android signing](../studio/home.md#device-builds)).
+([Android signing](../studio/design/devices.md#signing)).
 
 ### Install from another Mac
 

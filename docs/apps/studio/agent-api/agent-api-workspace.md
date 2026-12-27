@@ -129,7 +129,7 @@ name and id, so a refresh keeps the order.
 | `H2_XBOX` | The console Studio was started with. The repo has no network discovery for dev kits, and `device.build` accepts only this address. |
 | Disc folder (`content.sources`) | Disc images. `carried_as` names the recipe argument one fills: `iso`, `mappack`, `halo1` or `halo3`. A folder of maps has `why`. |
 | Tag store | Halo 1 and Halo 3 levels under `<data>/tags/<game>/levels`, as `origin: store`. When the disc image the store's `sources.txt` names is in the disc folder, `carried_as` is `halo1` or `halo3` and `carry_iso` is that image; otherwise `why` names the missing image. |
-| `<data>/maps` | Custom maps, as `origin: map`. A package the pack step can carry has `carried_as: custom` and `custom` {name, map, files, lightmaps, bytes, mode}: `name` is the `custom` value, `mode` the `[package] mode` it is a variant for (`firefight`) or null, `files` the manifest and every file it names, `lightmaps` the newest bundle of each BSP, each with `bytes`. A stale package (a file changed since its manifest), one missing a named file or its manifest, and a loose `.map` file have `why` instead ([Device builds](../home.md#device-builds)). |
+| `<data>/maps` | Custom maps, as `origin: map`. A package the pack step can carry has `carried_as: custom` and `custom` {name, map, files, lightmaps, bytes, mode}: `name` is the `custom` value, `mode` the `[package] mode` it is a variant for (`firefight`) or null, `files` the manifest and every file it names, `lightmaps` the newest bundle of each BSP, each with `bytes`. A stale package (a file changed since its manifest), one missing a named file or its manifest, and a loose `.map` file have `why` instead ([Device builds](../design/devices.md#signing)). |
 | `<data>/packages` | Content packages, as `origin: package`, with `why`: they stay on the Mac. |
 
 Quest headsets are not listed.
@@ -163,7 +163,7 @@ import on the file as it was checked; one that changed since is `REFUSED`
 and the call is made again. Discard moves nothing, and
 `device.signing {"op":"status"}` then shows the key; no call returns key
 material. The Devices page's **Export key** and **Import key** do the same
-without a review ([Android signing](../home.md#device-builds)).
+without a review ([Android signing](../design/devices.md#signing)).
 
 `device.build` uses the last look. For Apple run, debug, install, data and
 reload, a blank `device` becomes the one available device's UDID, a name or
