@@ -13970,7 +13970,6 @@ dependencies = [
  "anyhow",
  "assets",
  "burn",
- "content",
  "editor-core",
  "gfx",
  "map",
