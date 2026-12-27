@@ -39,9 +39,9 @@ pub const GATED: &[Gated] = &[
         instead: "the level's placements, areas, collision and paths are drawn and edited",
     },
     Gated {
-        name: "Sky, light, building and geometry in a level",
+        name: "Light, building and geometry in a level",
         why: "each works on the level's art or on files beside the map",
-        instead: "the World's Select, Move, Rotate, Size, Place, Volume, Ground, Paint and Water",
+        instead: "the World's Select, Move, Rotate, Size, Place, Volume, Ground, Paint, Water and Sky",
     },
     Gated {
         name: "Painting with things, and building the ground into the map",

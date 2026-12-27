@@ -731,6 +731,28 @@ pub fn preview_now(app: &mut App, now: Instant) -> Option<Preview> {
     preview(&w, &day_cycle::night(), tag, at, strength, cover)
 }
 
+/// The light the page's own picture shows the level in now: the sky's the
+/// level has of its own, else the time of day over the map's. `None` for the
+/// light the level is modelled in.
+#[cfg(any(test, not(feature = "native")))]
+pub(crate) fn picture_light(app: &mut App, now: Instant) -> Option<scenario_edit::render::DayLight> {
+    use scenario_edit::render::{AMBIENT_SHARE, DayLight, SUN_SHARE};
+    let hour = app.pairing.environment.hour_now(now).rem_euclid(24.0);
+    if let Some(sky) = app.level_sky_now(Some(hour)) {
+        let light = sky.light();
+        let lamp = light.casts();
+        return Some(DayLight {
+            to_light: lamp.map_or([0.0, 0.0, 1.0], |l| l.way),
+            light: lamp.map_or([0.0; 3], |l| l.colour.map(|c| c / SUN_SHARE)),
+            tag_to_sun: [0.0, 0.0, 1.0],
+            ambient: light.above.map(|c| c / AMBIENT_SHARE),
+            sky: [1.0; 3],
+        });
+    }
+    let p = preview_now(app, now)?;
+    Some(DayLight { to_light: p.to_light, light: p.light, tag_to_sun: p.tag, ambient: p.ambient, sky: p.sky })
+}
+
 /// The map the environment is kept for (the open level, else the paired
 /// game's), with its saved doc read once it changes. A new map seeds the
 /// renderer's state: its `sky-light` item (the atmosphere's look), its

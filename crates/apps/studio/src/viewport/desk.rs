@@ -12,11 +12,12 @@ use scenario_edit::{BlockKind, Session};
 use scenario_edit::geometry::Ray;
 use scenario_edit::layers::Layers;
 
+use crate::app::level_tab::LevelTab;
 use crate::app::log::Log;
 #[cfg(feature = "native")]
 use crate::app::{
     NavHistory, NavLocation, blockout::Blockout, blockout_plan::Plans, bsp_areas::BspAreas, bsp_edit::BspEdit, bsp_surgery::Surgery,
-    building::BuildingTool, cinematics::CinematicsTool, encounters::EncountersTool, game_setup::GameSetup, level_tab::LevelTab,
+    building::BuildingTool, cinematics::CinematicsTool, encounters::EncountersTool, game_setup::GameSetup,
     lighting::Editor, map_text::MapText, modeling::Modeling, path_tool::PathTool, physics_lab::PhysicsLab, place_tools::PlaceTools, playtest_shown::Shown,
     playtest_static::Readiness, standing::Standing, tag_doc::TagDoc, textures::Textures,
 };
@@ -54,7 +55,6 @@ pub(crate) struct Desk<'a> {
     #[cfg(feature = "native")]
     pub(crate) browsing: Option<&'a str>,
     /// The open level's tab, with a level open.
-    #[cfg(feature = "native")]
     pub(crate) level_tab: Option<LevelTab>,
     /// Forge mode is on: its panel places, not the level's tools.
     #[cfg(feature = "native")]
@@ -213,7 +213,6 @@ pub(crate) struct DeskMut<'a> {
     pub(crate) nav: &'a NavHistory,
     #[cfg(feature = "native")]
     pub(crate) browsing: Option<&'a str>,
-    #[cfg(feature = "native")]
     pub(crate) level_tab: Option<LevelTab>,
     #[cfg(feature = "native")]
     pub(crate) forge_mode: bool,
@@ -286,7 +285,6 @@ impl DeskMut<'_> {
             nav: self.nav,
             #[cfg(feature = "native")]
             browsing: self.browsing,
-            #[cfg(feature = "native")]
             level_tab: self.level_tab,
             #[cfg(feature = "native")]
             forge_mode: self.forge_mode,

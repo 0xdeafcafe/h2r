@@ -4,7 +4,7 @@
 //! window's state here: what a screen asks of it that is not a field below
 //! does not build in the browser.
 
-use dear_imgui_rs::{PopupQueryFlags, Ui};
+use dear_imgui_rs::{MouseButton, PopupQueryFlags, Ui};
 
 use crate::app::environment::level_docs;
 use crate::app::frame::LibraryScope;
@@ -94,6 +94,7 @@ impl Studio {
         app.desk_mut().terrain_tick();
         app.water_keep_up();
         level_docs::tick(app, timeline::host_clock::Instant::now());
+        app.keep_time_of_day(ui.is_mouse_down(MouseButton::Left));
         let popup = ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP);
         if let Some(text) = app.take_clipboard_text() {
             interact::set_system_text(ui, &text);

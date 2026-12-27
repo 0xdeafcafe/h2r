@@ -16,9 +16,18 @@ use crate::app::tag_doc::TagDoc;
 use crate::app::tag_run::TagsOf;
 use crate::app::tag_shared::SharedAsk;
 use crate::app::edit_lines;
+use crate::web::start::Ask;
 
 /// How many tags the picker offers as opened of late.
 const RECENT: usize = 12;
+
+/// A picture the visitor is asked for: what it is for, and the file they
+/// picked.
+#[derive(Default)]
+pub struct Pictures {
+    asked: Option<String>,
+    came: Option<(String, Vec<u8>)>,
+}
 
 /// What the last edits left to say.
 #[derive(Default)]
@@ -205,6 +214,51 @@ impl App {
     /// No map made here is open: they are built where the whole disc is read.
     pub fn opened_package(&self) -> Option<&str> {
         None
+    }
+
+    /// Shows the picker for a picture. What is picked is for `id`.
+    pub(crate) fn ask_picture(&mut self, id: &str) {
+        self.pictures = Pictures { asked: Some(id.to_owned()), came: None };
+        self.start.ask(Ask::Picture);
+    }
+
+    pub(crate) fn picture_came(&mut self, name: String, bytes: Vec<u8>) {
+        if self.pictures.asked.is_none() {
+            self.error(format!("{name}: nothing here takes this file"));
+            return;
+        }
+        self.pictures.came = Some((name, bytes));
+    }
+
+    /// The picture that was picked for `id`, once: its file's name and bytes.
+    pub(crate) fn take_picture(&mut self, id: &str) -> Option<(String, Vec<u8>)> {
+        if self.pictures.asked.as_deref() != Some(id) {
+            return None;
+        }
+        self.pictures.came.take()
+    }
+
+    /// Writes the level's time of day once nothing is `held`: the browser has
+    /// no Save for it. A sky of the level's own is kept with its light.
+    pub(crate) fn keep_time_of_day(&mut self, held: bool) {
+        let env = &self.pairing.environment;
+        if held || !env.dirty() || self.level_sky().is_some() || self.unkept.as_ref() == Some(&env.draft) {
+            return;
+        }
+        let draft = env.draft.clone();
+        if let Err(why) = crate::app::environment::save(self) {
+            self.unkept = Some(draft);
+            self.error(format!("The time of day is not kept: {why}"));
+        }
+    }
+
+    /// The files of the last visit are back: the time of day is read again,
+    /// unless it was changed since.
+    pub(crate) fn time_of_day_came_back(&mut self) {
+        let env = &mut self.pairing.environment;
+        if !env.dirty() {
+            env.map = None;
+        }
     }
 
     /// The package Save writes to: none.

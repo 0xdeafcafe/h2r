@@ -23,11 +23,11 @@ use super::live_records::Hit;
 use super::mirror::ModelBounds;
 use super::placed::Placed;
 use crate::app::Refused;
+use crate::app::environment::{CycleKind, EnvState, SkyPick};
+use crate::app::sky_pick::Lights;
 #[cfg(feature = "native")]
 use crate::app::{
-    environment::{CycleKind, EnvState, SkyPick},
     interact::{Payload, Target},
-    sky_pick::Lights,
     tag_browse::AnyMap,
     world_pick::{Picked, Source},
 };
@@ -63,11 +63,9 @@ pub(crate) trait Stage {
         None
     }
     /// The level's time of day and clouds, where they can be changed.
-    #[cfg(feature = "native")]
     fn sky(&self) -> Option<&dyn Sky> {
         None
     }
-    #[cfg(feature = "native")]
     fn sky_mut(&mut self) -> Option<&mut dyn Sky> {
         None
     }
@@ -152,7 +150,6 @@ pub(crate) trait Pools {
 }
 
 /// The level's time of day, its sun and its clouds.
-#[cfg(feature = "native")]
 pub(crate) trait Sky {
     /// Reads the open level's; false with none open.
     fn ensure(&mut self) -> bool;

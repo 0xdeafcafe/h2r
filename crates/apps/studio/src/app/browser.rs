@@ -103,6 +103,11 @@ pub mod tags_side {
     mod folder;
     pub use folder::{SideView, TagsSide};
 }
+/// What the viewport asks of the level.
+mod stage {
+    mod sky;
+}
+pub mod sky_pick;
 pub mod terrain;
 pub mod water;
 pub(crate) mod word_match;
@@ -301,6 +306,9 @@ pub struct App {
     recent: Vec<map::TagId>,
     /// What the page has to open, which Home shows.
     pub(crate) start: crate::web::start::Start,
+    pub(crate) pictures: documents::Pictures,
+    /// The time of day that could not be kept, so it is not tried each frame.
+    unkept: Option<environment::EnvDoc>,
 }
 
 impl App {
@@ -328,6 +336,8 @@ impl App {
             interact: Default::default(),
             tag_run: None,
             shader_graphs: Default::default(),
+            pictures: Default::default(),
+            unkept: None,
             art_reads: Default::default(),
             tag_homes: Default::default(),
             nav: Default::default(),
@@ -629,6 +639,7 @@ impl App {
             filter: &self.filter,
             terrain: &self.terrain,
             water: &self.water,
+            level_tab: self.level_tab(),
             tool_options: &self.tool_options,
         }
     }
@@ -641,6 +652,7 @@ impl App {
     pub(crate) fn desk_mut(&mut self) -> DeskMut<'_> {
         self.log.front = Some(Doc::Map);
         let store = self.tool_store();
+        let level_tab = self.level_tab();
         DeskMut {
             session: &mut self.session,
             highlighted: &self.highlighted,
@@ -650,6 +662,7 @@ impl App {
             terrain: &mut self.terrain,
             water: &mut self.water,
             tool_options: &mut self.tool_options,
+            level_tab,
             store: Box::new(store),
             log: &mut self.log,
         }
@@ -679,6 +692,14 @@ impl Stage for App {
 
     fn set_fly_speed(&mut self, speed: f32) {
         App::set_fly_speed(self, speed);
+    }
+
+    fn sky(&self) -> Option<&dyn crate::viewport::stage::Sky> {
+        Some(self)
+    }
+
+    fn sky_mut(&mut self) -> Option<&mut dyn crate::viewport::stage::Sky> {
+        Some(self)
     }
 
     fn pools(&mut self) -> Option<&mut dyn crate::viewport::stage::Pools> {

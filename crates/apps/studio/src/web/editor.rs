@@ -169,6 +169,7 @@ impl Editor {
     pub fn files_came_back(&mut self) {
         self.app.water_read_again();
         level_docs::read_again(&mut self.app);
+        self.app.time_of_day_came_back();
         if self.app.terrain.sheet().is_none() {
             self.app.desk_mut().terrain_forget();
         }
@@ -187,6 +188,11 @@ impl Editor {
     /// Open the material whose file is `name` and holds `bytes`.
     pub fn open_material(&mut self, name: &str, bytes: &[u8]) {
         self.app.open_material(name, bytes);
+    }
+
+    /// A picture was picked, for what asked for one.
+    pub fn picture_came(&mut self, name: String, bytes: Vec<u8>) {
+        self.app.picture_came(name, bytes);
     }
 
     /// Save the material in front. Whether there is one.

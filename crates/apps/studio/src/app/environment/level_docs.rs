@@ -353,6 +353,12 @@ pub(crate) fn tick(app: &mut App, now: Instant) {
         flush(app);
     }
     follow_ground(app);
+    // The page has no map a build put under a sky of its own: its picture
+    // takes the fog where one looks.
+    #[cfg(not(feature = "native"))]
+    let seen = Some(app.session.camera().target);
+    #[cfg(feature = "native")]
+    let seen = None;
     let own = &mut app.pairing.environment.own;
     let mut new = own.sky_drawn.poll() | own.water_drawn.poll();
     let sky_rests = own.sky.rests(now, STILL);
@@ -361,7 +367,7 @@ pub(crate) fn tick(app: &mut App, now: Instant) {
     if let Some(sky) = &own.sky.doc {
         let of = Of { rev: [own.sky.rev, 0], fine: sky_rests };
         if own.sky_drawn.wants(of) {
-            let (sky, loaded, eye) = (sky.clone(), Arc::clone(&own.loaded), own.made.as_ref().map(|m| m.eye));
+            let (sky, loaded, eye) = (sky.clone(), Arc::clone(&own.loaded), own.made.as_ref().map(|m| m.eye).or(seen));
             own.sky_drawn.start(of, move || level_sky::draw(&sky, &loaded, eye, of.fine));
         }
     } else if own.sky_drawn.out.is_some() || own.sky_drawn.of.is_some() {

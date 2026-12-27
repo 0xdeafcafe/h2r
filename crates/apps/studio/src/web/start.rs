@@ -25,6 +25,8 @@ pub enum Ask {
     Last,
     /// The map at this [`DiscMap::path`].
     Map(String),
+    /// The picker for a picture.
+    Picture,
     /// Give the visitor a file of this name.
     Download { name: String, bytes: Vec<u8> },
 }

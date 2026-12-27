@@ -100,7 +100,7 @@ Between Studio and the host (`globalThis.h2rStudioHost`):
 | Direction | Form | Kinds |
 |---|---|---|
 | host to Studio, taken each frame (`take()`) | `{kind, ...}` | `reading {name}`, `disc {name, maps: [{path, name, kind, scenario, bytes}]}`, `opened {file, ranges: Uint8Array}`, `scenario {file, files: Uint8Array}`, `saved {name, bytes}`, `file {name, bytes: Uint8Array}`, `remembered {name \| null}`, `kept {path, bytes: Uint8Array}`, `failed {why}` |
-| Studio to host (`request(kind, text, bytes?)`) | a kind, a text, a buffer | `pickDisc`, `pickFolder`, `pickMap`, `continue`, `openMap` (the map's path), `openScenario`, `save` (the file name, the patches), `pickMaterial`, `download` (the file name, its bytes), `keep` (a file's path, its bytes), `drop` (a file's path) |
+| Studio to host (`request(kind, text, bytes?)`) | a kind, a text, a buffer | `pickDisc`, `pickFolder`, `pickMap`, `continue`, `openMap` (the map's path), `openScenario`, `save` (the file name, the patches), `pickMaterial`, `pickPicture`, `download` (the file name, its bytes), `keep` (a file's path, its bytes), `drop` (a file's path) |
 
 A failure in the host, the worker or the module comes back as `failed`; closing a picker says nothing.
 
@@ -140,6 +140,8 @@ The World's tools write the package files `h2studio` writes, by the same code (`
 | Ground, Paint | `packages/scratch/sources/<map>/terrain.json` |
 | Water that is placed | `packages/scratch/water/<map>.water.yaml` |
 | Water that is drawn | `packages/scratch/sources/<map>/water.json`, and what the game reads of it, `packages/scratch/water/<map>-document.water.yaml` |
+| A sky of the level's own | `packages/scratch/sources/<map>/sky.json`, with the pictures it uses beside it |
+| The time of day | `environment/<map>.json`, written as a drag of the bar or the sun ends |
 
 ## The window
 
@@ -151,11 +153,11 @@ The World's tools write the package files `h2studio` writes, by the same code (`
 | Library | the open map's tags by folder, by words or by class, and the changed ones, beside every page but Home and Keyboard shortcuts |
 | A tag | the native tag screen ([tag-editing.md](../studio/tag-editing.md)). A map opens on its scenario's tag until the level is read |
 | A material | the native Material screen ([material.md](../studio/design/material.md)): one of the disc as a form, as nodes and as code, and one of your own as nodes or a form with its preview |
-| The level | the native World screen: picking, Move, Rotate, Size, Place, Volume, Ground, Paint and Water, the Level pane's rows, and Properties for what is selected ([viewport-desk.md](viewport-desk.md#the-shell)) |
+| The level | the native World screen: picking, Move, Rotate, Size, Place, Volume, Ground, Paint, Water and Sky, the Level pane's rows, and Properties for what is selected ([viewport-desk.md](viewport-desk.md#the-shell)) |
 | Foot | **Log**: each open, write, undo, save, refusal and failure. **Not in the browser**: the table of `gated::GATED` |
 | Status bar | the page's hint, what is being read, the newest error nobody has seen |
 
-Undo is Ctrl or Cmd Z, redo Shift+Z or Y, except while a text field has focus. They step the map's one timeline, its placements and its tags together, as in `h2studio`; the ground has its own while Ground or Paint is in hand, water has its own while Water is, and a material of your own in front has one too. The panes start in the same places every visit.
+Undo is Ctrl or Cmd Z, redo Shift+Z or Y, except while a text field has focus. They step the map's one timeline, its placements and its tags together, as in `h2studio`; the ground has its own while Ground or Paint is in hand, water has its own while Water is, the sky and the time of day have theirs while Sky is, and a material of your own in front has one too. The panes start in the same places every visit.
 
 ## One command set
 
@@ -180,7 +182,7 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 |---|---|---|
 | The level's art | the worker's read leaves out the models, textures and light; the sky and the lit objects draw through the game's renderer ([viewport-desk.md](viewport-desk.md#the-picture)) | the level's shape in grey, with its placements, volumes and gizmo |
 | Block-out, cinematics, encounters and lighting in a level | each has a document of its own with files beside the map | placements, areas, collision and paths |
-| Sky, light, building and geometry in a level | each works on the level's art or on files beside the map | the World's Select, Move, Rotate, Size, Place, Volume, Ground, Paint and Water |
+| Light, building and geometry in a level | each works on the level's art or on files beside the map | the World's Select, Move, Rotate, Size, Place, Volume, Ground, Paint, Water and Sky |
 | Painting with things, and building the ground into the map | both read every map of the disc | Place, and Ground's **Download the ground** |
 | Pictures and sounds of a tag | the page is not sent the raw data they are made of ([viewport-desk.md](viewport-desk.md#what-the-page-is-sent)) | the form, the bytes and what uses the tag |
 | A material of the disc drawn on something | its pictures and the models are not sent | its form, nodes and code; a material of your own is drawn, its pictures grey |

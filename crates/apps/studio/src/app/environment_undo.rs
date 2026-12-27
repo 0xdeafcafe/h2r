@@ -203,9 +203,6 @@ impl App {
     /// tab in front, or a pane of the level's own sky or water is
     /// (`App::level_docs_in_front`).
     pub(super) fn environment_takes_undo(&self) -> bool {
-        #[cfg(not(feature = "native"))]
-        let tab = false;
-        #[cfg(feature = "native")]
         let tab = self.level_tab() == Some(super::level_tab::LevelTab::Environment);
         tab || self.pairing.environment.own.in_front
     }

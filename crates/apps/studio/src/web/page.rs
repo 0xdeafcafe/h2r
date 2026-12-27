@@ -112,6 +112,7 @@ pub fn ask(request: Request) -> Option<Incoming> {
         Request::OpenScenario => host_request("openScenario", "", None),
         Request::Save { name, patches } => host_request("save", &name, Some(Uint8Array::from(&patches[..]))),
         Request::PickMaterial => host_request("pickMaterial", "", None),
+        Request::PickPicture => host_request("pickPicture", "", None),
         Request::Download { name, bytes } => host_request("download", &name, Some(Uint8Array::from(&bytes[..]))),
         Request::Keep { path, bytes: Some(bytes) } => host_request("keep", &path, Some(Uint8Array::from(&bytes[..]))),
         Request::Keep { path, bytes: None } => host_request("drop", &path, None),

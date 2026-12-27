@@ -19,7 +19,7 @@ flowchart LR
   stage -->|"desk()"| desk["Desk: the level, the tools' state, the log"]
   stage -->|"dispatch, drop_check"| own["each build's own"]
   stage -->|"live(): None in the browser"| live["the running game"]
-  stage -->|"sky(): None in the browser"| sky["the time of day and the clouds"]
+  stage -->|"sky()"| sky["the time of day and the clouds"]
   desk --> vp["the viewport's modules"]
 ```
 
@@ -29,7 +29,7 @@ flowchart LR
 | `DeskMut<'a>` (built, `viewport/desk.rs`) | the same with `&'a mut` borrows of what the tools change; `read(&self) -> Desk<'_>` lends the shared one | `App::desk_mut(&mut self)` (`app/desk.rs`, `app/browser.rs`) |
 | `Stage` (built, `viewport/stage.rs`) | what each build does its own way | the native `App` (`app/stage.rs`) and the browser's (`app/browser.rs`) |
 | `ToolStore` (built, `viewport/desk.rs`) | where a tool keeps its document: the package an edit goes to, the files beside the map | `HostStore` (`app/desk.rs`) over the packages and the data folder; in the browser, one that answers that there is nothing |
-| `Sky` (built, `viewport/stage.rs`) | the time of day, the sun and the clouds, which edit tags and the running game | `App`; the browser has none |
+| `Sky` (built, `viewport/stage.rs`) | the time of day, the sun and the clouds, which edit tags and the running game | `App`, by the one file both builds have (`app/stage/sky.rs`). In the browser no script moves the sun and no cloud tag is read |
 | `Live` (built, `viewport/stage.rs`) | the running game's picture and picks | `App`, over `play::pair::Bridge`; the browser has none |
 | `MapFiles` (built, `viewport/stage.rs`) | other maps of the open source | `App`; the browser's sent files |
 
@@ -73,12 +73,12 @@ A function takes the least it needs:
 
 ### The tools
 
-A tool with a document of its own builds under `native`: block-out, sculpt, paint, the BSP tools, paths, encounters, cinematics, lighting, decals, Forge. The ground and water build in both. `ViewportView::draw` calls them through one module with two files, and `viewport.rs` names neither.
+A tool with a document of its own builds under `native`: block-out, sculpt, paint, the BSP tools, paths, encounters, cinematics, lighting, decals, Forge. The ground, the water and the sky build in both. `ViewportView::draw` calls them through one module with two files, and `viewport.rs` names neither.
 
 | File | Built | What it answers |
 |---|---|---|
 | `viewport/level_tools.rs` | `native` | each tool's marks, input and keys |
-| `viewport/no_tools.rs` | `web` | the same for the ground (`viewport/terrain_tool.rs`) and water (`viewport/water_tool.rs`, `pool_tool.rs`); of the rest, that none is in hand |
+| `viewport/no_tools.rs` | `web` | the same for the ground (`viewport/terrain_tool.rs`) and water (`viewport/water_tool.rs`, `pool_tool.rs`), and the time-of-day bar with the sun's handle (`viewport/daylight.rs`); of the rest, that none is in hand |
 
 `Desk`, `DeskMut`, `Stage` and `StageAction` leave out the same tools' fields, calls and variants under `web`. A tool turned on in the browser gets its lines in the second file, in the first one's order, and loses its `cfg`s. A tool's document goes through `ToolStore`: `app::desk::HostStore` answers it in both builds, over the page's own packages in the browser ([web-editor.md](web-editor.md#what-is-kept)).
 
@@ -103,7 +103,7 @@ A screen builds in the browser when it names only what these two files have. The
 | Screen | Browser |
 |---|---|
 | Keyboard shortcuts | the native one |
-| World | the native one, with the tools of `world::hand::all` the browser has: Select, Move, Rotate, Size, Place, Volume, Ground, Paint's layers, and Water. `App::world_tool_off` refuses the rest. `World::picture` draws the page's own picture ("The picture") |
+| World | the native one, with the tools of `world::hand::all` the browser has: Select, Move, Rotate, Size, Place, Volume, Ground, Paint's layers, Water and Sky. `App::world_tool_off` refuses the rest. `World::picture` draws the page's own picture ("The picture") |
 | the Level pane | the native tree: every kind of placement, the trigger volumes and the bots' goals, with its search, its folds, its eyes and its menus. One row names what it leaves out |
 | Properties | the native ones of the level, of placements (one or many) and of a volume, a flag's area among them |
 | Home | `browser_start` |
@@ -118,8 +118,9 @@ What each waits for:
 | the shell's rows | the title, the menus and the account (`ui/shell/chrome.rs`) read the native `App`'s catalogue, game and account; the browser's menu bar is `crates/apps/studio/src/web/shell.rs`'s. The document tabs, the toolbar's row, the docks and the foot are the native files |
 | keys | the browser's `Studio::keys` runs the rows of `shortcuts::TABLE` for the tabs, the chain, search, the clipboard and the level; the nudge keys and the number keys of the lenses are in `ui.rs` |
 | the pie and the add menu | `ui::viewport_menus` over the native `App`'s catalogues |
-| World: sky, light, building, geometry, squads, events, Path | each tool's document is the native `App`'s, with files beside the map |
+| World: light, building, geometry, squads, events, Path | each tool's document is the native `App`'s, with files beside the map |
 | Ground: who climbs it, the ground in the built map | the block-out's base map, and a build of a map, which reads the whole disc. **Download the ground** hands over its file, which goes in a package at `sources/<map>/terrain.json` |
+| Sky: the cloud layer, the planet and the light settings, and what a script does to the sun | tags of the map's sky and a running game's dials. The time bar has no cloud cover |
 | Paint: the pictures of the materials, and painting with things | the disc's textures, and the palettes of every map |
 | Water: the list of what the level came with, looks beyond the plain one | a running game lists the first, and its materials make the second. What is placed or drawn keeps its look, and a build uses it |
 | World: Scatter, Lean and Turn in Place, the pieces in the Library | the level palettes, which are read off every map of the disc. Place puts down a new entry of a kind; a tag is dragged out of the Library |
@@ -189,7 +190,7 @@ It keeps one `ViewportView` for as long as the screen lives, and draws nothing b
 | `tags` (`rev`, `map_palette`, `fx::level_decals`) | `decals`, `picture_marks`, `placements` | no | `app/tag_doc.rs` has host calls; the browser build gates them, and its `App` has the same `TagDoc` |
 | `physics_lab` | `world_marks` | no | `app/physics_lab.rs` names `crate::play` |
 | `filter`, `highlighted` | `gameplay`, `placements`, `viewport.rs` | no | nothing: std types |
-| `level_tab`, `browsing`, `forge_mode`, `loaded_map` (on `DeskMut`), `nav` (read through `location()`) | `bsp_area`, `daylight`, `decals`, `encounters`, `game_setup`, `lighting`, `placements`, `readiness`, `forge_palette::armed` | no | plain values filled when the desk is made; `NavHistory` is std types |
+| `level_tab`, `browsing`, `forge_mode`, `loaded_map` (on `DeskMut`), `nav` (read through `location()`) | `bsp_area`, `daylight`, `decals`, `encounters`, `game_setup`, `lighting`, `placements`, `readiness`, `forge_palette::armed` | no | plain values filled when the desk is made, `level_tab` by the tool in hand in the browser; `NavHistory` is std types |
 | `store` (`Box<dyn ToolStore>`) | the calls of `water`, `path_tool` and `blockout` below | no | the browser's own answers `None`: the document stays in memory |
 | `log` | everything that calls `info` or `error` | through both | nothing: `app::log::Log`, on the host clock; the desk's maker sets its `front` tab |
 
@@ -300,11 +301,15 @@ Plain data the game and the viewport share needs no trait and sits with the view
 | Part | Drawn |
 |---|---|
 | the level's shape, collision, navigation, volumes | yes, by `scenario_edit::render::Viewport`; the shape in grey |
+| the light of the hour | yes, on the level's shape and the ground (`app::environment::picture_light`): that of the level's own sky, else the time of day over the map's sun. No shadows |
 | the ground's sheet | yes, in the colours of its layers (`viewport/ground_picture.rs`), over the level's shape; the blocks a stroke changed are uploaded again |
-| water | yes, placed and drawn both, as flat sheets in the colour of each look (`viewport/water_picture.rs`): no waves, ripples or reflections |
+| the level's own sky and fog | yes, by `level_picture::dress`: the dome at 64 rows while a control is dragged and 512 at rest (a build's has more). A view with no perspective has neither |
+| water | yes, by `level_picture::dress`, in the colour of its look, with its ripples and what it mirrors of the level's own sky. Placed water is a flat pool in one colour (`viewport/water_picture.rs`) |
 | the level's art | only when the session reads it (`Session::build_scenes`), through `level-picture` |
 | placements | as the viewport's marks; no models |
 | the sky model, lit objects | no: game crates draw them (`level_picture::GAPS`) |
+
+`Viewport::render_worn` draws them in this order: the level's shape and the ground, what the level wears, then every mark. What it wears reads the depth of the first and is hidden by it.
 
 The page's level has no art because `h2_web::scenario::open` turns `build_scenes` off and `record` keeps only the blocks that read touched. With it on, `record` also touches `native_world()` and `native_models()`, which are lazy, so the page finds their blocks; `Session::native_art` then reads them in one step on the page's thread, and `max_level_bytes` needs a new measurement.
 
@@ -318,7 +323,7 @@ The browser's picture follows the snapshot's path, kept between frames:
 | the first frames | up to `WARM_FRAMES` draws with a 20 ms sleep between | one draw a frame; what is not loaded yet is missing from it |
 | `World` | the game's camera | `camera: *session.camera()`, `steer: true`, as `ui/level_editors.rs` does for `Stage::Studio` |
 | the marks | the game's, or `picture_marks` over its frame | `picture_marks` alone, which holds the tools' marks too. `Placements::sync` still uploads the collision and navigation layers, and takes an argument that leaves out its own glyphs, so no placement is drawn twice. `set_overlays(false)` is no use here: it drops the layers with the glyphs |
-| `Inputs` | `app::environment::level_inputs(app, now)` | `Inputs::default()` until there is a `Sky` |
+| `Inputs` | `app::environment::level_inputs(app, now)` | `Land` (`viewport/edit_picture.rs`): the light of the hour, and what the level wears |
 
 `draw_framed`'s part that makes and fills the three moves out of `api/` as a function over `&Desk`, and both builds call it.
 
@@ -372,7 +377,7 @@ Steps 1 to 6 change nothing on screen: they are native refactors the host's test
 | 4 (built) | `Desk` and `App::desk`; the files that only read it (`nav`, `gameplay`, `spots_overlay`, `playtest`, `readiness`, `decals`, `paint`, `picture_marks`), and `mirror::label_sources` | `app::desk::tests`, and their own with `app.desk()` |
 | 5 (built) | `DeskMut`, then one tool a commit: its calls to `impl DeskMut`, its file to `&mut DeskMut`, its `world` and `overlay` to `&Desk`. `water` with `path_tool`, then `place_tools`, `blockout` with `plan`, the BSP tools, `encounters`, `cinematics`, `game_setup`, `lighting`. What dispatches, or edits a tag, is step 6's | each tool's tests |
 | 6 (built) | `Stage`, `Live`, `Sky` and `MapFiles`; `ViewportView::draw` and the dispatching files on them; `App` implements them (`app/stage.rs`) | the viewport's tests, which pass an `App` as the stage; a native Studio, paired and not, and with the renderer's process on show beside a paired game |
-| 7 (written, not yet run) | the modules build under `web`; the browser's `App` implements `Stage` with `session`, `layers` and `tool_options`, the tools off and no `Sky`; `EditPicture` draws the picture | the wasm32 check, then a level in the page |
+| 7 (written, not yet run) | the modules build under `web`; the browser's `App` implements `Stage` with `session`, `layers` and `tool_options`, the tools off; `EditPicture` draws the picture | the wasm32 check, then a level in the page |
 | 8 | tools turned on in the browser one at a time, as their host calls go | each tool in the page |
 
 Steps 2 to 6 touch files the component kit changes, so they wait for it. Step 1 touches `viewport/level.rs`, `app/environment.rs` and `api/view.rs` only.

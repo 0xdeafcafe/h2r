@@ -88,7 +88,7 @@ pub enum Incoming {
     Scenario { file: String, files: Vec<u8> },
     /// The disc worker wrote the patched map and the browser downloads it.
     Saved { name: String, bytes: u64 },
-    /// A file of the visitor's own that was picked: a material.
+    /// A file of the visitor's own that was picked: a material or a picture.
     File { name: String, bytes: Vec<u8> },
     /// The disc or folder the site remembers (`web/src/halo2/remember.ts`),
     /// which File > Continue opens, or none.
@@ -121,6 +121,8 @@ pub enum Request {
     Save { name: String, patches: Vec<u8> },
     /// Show the picker for a material saved before (`.h2shader`).
     PickMaterial,
+    /// Show the picker for a picture (PNG or JPEG).
+    PickPicture,
     /// Download `bytes` as the file `name`.
     Download { name: String, bytes: Vec<u8> },
     /// Keep a file of the tools' own for the next visit, or drop it when it
@@ -211,7 +213,8 @@ impl WebStudio {
                 self.editor.saved(bytes);
                 self.say(Tone::Info, format!("Saved {name}: {bytes} bytes. Your browser downloads it"));
             }
-            Incoming::File { name, bytes } => self.editor.open_material(&name, &bytes),
+            Incoming::File { name, bytes } if name.to_ascii_lowercase().ends_with(".h2shader") => self.editor.open_material(&name, &bytes),
+            Incoming::File { name, bytes } => self.editor.picture_came(name, bytes),
             Incoming::Remembered(name) => self.editor.start_mut().remembered = name,
             Incoming::Kept { path, bytes } => match self.kept.put_back(&self.files, &path, &bytes) {
                 Ok(()) => self.editor.files_came_back(),
@@ -430,6 +433,7 @@ impl WebStudio {
                 Ask::Files => self.requests.push(Request::PickMap),
                 Ask::Last => self.requests.push(Request::ContinueLast),
                 Ask::Map(path) => self.ask_map(&path),
+                Ask::Picture => self.requests.push(Request::PickPicture),
                 Ask::Download { name, bytes } => self.requests.push(Request::Download { name, bytes }),
             }
         }

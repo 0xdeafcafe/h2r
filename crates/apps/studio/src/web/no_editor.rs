@@ -109,6 +109,8 @@ impl Editor {
 
     pub fn open_material(&mut self, _name: &str, _bytes: &[u8]) {}
 
+    pub fn picture_came(&mut self, _name: String, _bytes: Vec<u8>) {}
+
     pub fn save_material(&mut self) -> bool {
         false
     }

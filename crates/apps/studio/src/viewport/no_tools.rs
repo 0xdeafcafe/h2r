@@ -12,11 +12,13 @@ use super::desk::Desk;
 use super::stage::Stage;
 use super::tools::{Pointer, Press};
 use super::world_marks::Marks;
-use super::{GizmoAt, GizmoSurface, Gpu, Over, Snap, StageAction, ViewportView, picture_marks, pool_tool, terrain_tool, water_tool};
+use super::{GizmoAt, GizmoSurface, Gpu, Over, Snap, StageAction, ViewportView, daylight, picture_marks, pool_tool, terrain_tool, water_tool};
 
 /// What the tools keep between frames.
 #[derive(Default)]
-pub(crate) struct ToolView;
+pub(crate) struct ToolView {
+    daylight: daylight::Daylight,
+}
 
 impl ToolView {
     pub(super) fn ate_right(&self) -> bool {
@@ -83,7 +85,8 @@ impl ViewportView {
         pool_tool::overlay(ui, stage, over.camera, over.origin, over.size);
         // Ground's and Paint's ring, and the last hill's arrow.
         terrain_tool::overlay(ui, &stage.desk(), over.camera, over.origin, over.size, over.by_game);
-        (false, false)
+        // The time-of-day bar along the foot and the sun's handle in the sky.
+        self.tools.daylight.run(ui, stage, over.origin, over.size, over.camera)
     }
 
     pub(super) fn hover_rest(

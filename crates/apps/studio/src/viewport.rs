@@ -8,6 +8,7 @@
 //! a new entry where the cursor meets the level.
 pub(crate) mod action;
 pub(crate) mod area;
+pub(crate) mod daylight;
 pub(crate) mod desk;
 #[cfg(not(feature = "native"))]
 pub(crate) mod edit_picture;
@@ -63,8 +64,6 @@ pub(crate) mod camera_keys;
 pub(crate) mod camera_track;
 #[cfg(feature = "native")]
 pub(crate) mod cinematics;
-#[cfg(feature = "native")]
-pub(crate) mod daylight;
 #[cfg(feature = "native")]
 mod decals;
 #[cfg(feature = "native")]

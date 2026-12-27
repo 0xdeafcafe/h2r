@@ -33,7 +33,6 @@ pub(super) mod parts;
 pub(in crate::ui) mod pieces;
 mod place;
 mod properties;
-#[cfg(feature = "native")]
 mod sky;
 #[cfg(feature = "native")]
 mod squads;
@@ -555,7 +554,8 @@ impl World {
         let size = [cx.room[0] * scale[0], cx.room[1] * scale[1]].map(|v| v.max(1.0) as u32);
         let level = cx.app.level;
         let dug = std::mem::take(&mut cx.app.terrain.undrawn);
-        let land = Land { dug: &dug, worn: cx.app.pairing.environment.own.dressing() };
+        let day = crate::app::environment::picture_light(cx.app, timeline::host_clock::Instant::now());
+        let land = Land { dug: &dug, worn: cx.app.pairing.environment.own.dressing(), day };
         let Some(picture) = cx.studio.picture.draw(cx.gpu, &cx.app.desk(), level, &land, &camera, size) else {
             feedback::empty(ui, "no-picture", Icon::Warning, "The level could not be drawn", "The browser would not make its picture", None, cx.room);
             return false;
