@@ -396,6 +396,12 @@ pub struct TerrainTool {
     pub outbox: BTreeSet<BlockId>,
     /// What the game said of the last blocks it was sent, when it refused.
     pub game_refused: Option<String>,
+    /// Why the running game still has the ground its map was built with,
+    /// besides the one it is sent.
+    pub built_stays: Option<String>,
+    /// Goes up when a map is built here: a game that runs one has it as it
+    /// was when it loaded.
+    pub builds: u64,
     /// Paint lays things from the palettes, not a layer of the ground. When
     /// nothing was chosen it does on a level without a sheet.
     pub things: Option<bool>,
@@ -440,6 +446,8 @@ impl Default for TerrainTool {
             held: Held::default(),
             outbox: BTreeSet::new(),
             game_refused: None,
+            built_stays: None,
+            builds: 0,
             things: None,
             picked: coat::Picked::default(),
             said: None,

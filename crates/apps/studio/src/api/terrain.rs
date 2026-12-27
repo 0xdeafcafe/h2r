@@ -18,11 +18,11 @@ use crate::app::world_tool::WorldTool;
 const MOST_OPS: usize = 64;
 
 const STATE_PARAMS: &str = r#"{"offers?":"boolean"}"#;
-const STATE_RESULT: &str = r#"{"map":"string","ground":"{at,blocks,size,of,z,water,layers,steps,last,holes,cannot_climb,counted,in_map}|null","plate":"[string]","opening":"{done,of}|null","running":"{name,done,of}|null","problem":"string|null","game_refused":"string|null","tool":"{hand,tool,size,strength,soft,layer,things,picked}","can_undo":"boolean","can_redo":"boolean","offers?":"[{material,kind}]"}"#;
+const STATE_RESULT: &str = r#"{"map":"string","ground":"{at,blocks,size,of,z,water,layers,steps,last,holes,cannot_climb,counted,in_map}|null","plate":"[string]","opening":"{done,of}|null","running":"{name,done,of}|null","problem":"string|null","game_refused":"string|null","built_stays":"string|null","tool":"{hand,tool,size,strength,soft,layer,things,picked}","can_undo":"boolean","can_redo":"boolean","offers?":"[{material,kind}]"}"#;
 
 const STATE: MethodDef = def(
     m::TERRAIN_STATE,
-    "The open level's height sheet, its painted layers and the tool in hand. `ground` is null where the level has no sheet: its ground is structure, and terrain.new lays one. `ground.at` and `size` are its south-west corner and its size in world units, `blocks` its blocks east and north, of `of` at most, `layers` what it is painted in from the bottom up, each with its share of the ground, `cannot_climb` the share of it each vehicle or player cannot pass (null when not known), `counted` whether those shares are whole yet, `in_map` whether the built map has the ground as it is now (terrain.build puts it there). `plate` names the floor plate a ground can take the place of (terrain.take_plate). `opening` and `running` say how far a file being opened, or weather and new ground, is. With `offers`, what a ground can be made of (each with its title, its kind and the level it is from), by the names Paint takes. NO_DOCUMENT with no level open. See docs/apps/studio/ground.md",
+    "The open level's height sheet, its painted layers and the tool in hand. `ground` is null where the level has no sheet: its ground is structure, and terrain.new lays one. `ground.at` and `size` are its south-west corner and its size in world units, `blocks` its blocks east and north, of `of` at most, `layers` what it is painted in from the bottom up, each with its share of the ground, `cannot_climb` the share of it each vehicle or player cannot pass (null when not known), `counted` whether those shares are whole yet, `in_map` whether the built map has the ground as it is now (terrain.build puts it there). `plate` names the floor plate a ground can take the place of (terrain.take_plate). `game_refused` is why the running game does not show the ground, `built_stays` why it still draws the one its map was built with as well. `opening` and `running` say how far a file being opened, or weather and new ground, is. With `offers`, what a ground can be made of (each with its title, its kind and the level it is from), by the names Paint takes. NO_DOCUMENT with no level open. See docs/apps/studio/ground.md",
     STATE_PARAMS,
     STATE_RESULT,
     r#"{"offers":true}"#,
@@ -195,6 +195,7 @@ fn state(app: &App) -> Value {
         "running": g.running().map(|(name, done, of)| json!({"name": name, "done": done, "of": of})),
         "problem": g.problem(),
         "game_refused": g.game_refused,
+        "built_stays": g.built_stays,
         "tool": {
             "hand": hand,
             "tool": if paints { g.coat.id() } else { g.tool.id() },

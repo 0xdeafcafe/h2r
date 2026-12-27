@@ -222,6 +222,9 @@ pub(super) fn ready(cx: &mut Cx<'_, '_>) -> bool {
     if let Some(why) = &cx.app.terrain.game_refused {
         say(ui, Level::Warning, &format!("The game does not show it: {why}"));
     }
+    if let Some(why) = &cx.app.terrain.built_stays {
+        say(ui, Level::Warning, &format!("The game still shows the ground its map was built with: {why}"));
+    }
     true
 }
 

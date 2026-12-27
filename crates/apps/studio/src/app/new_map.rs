@@ -331,6 +331,7 @@ impl App {
                     .unwrap_or_else(|| w.name.clone());
                 self.dispatch(Action::OpenPackageEntry(key));
                 self.desk_mut().terrain_see_built();
+                self.terrain.builds += 1;
                 if std::mem::take(&mut self.dialogs.land) {
                     self.land_new_map(&w.name);
                 }
