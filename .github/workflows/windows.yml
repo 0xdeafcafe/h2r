@@ -28,22 +28,31 @@ jobs:
     if: "!inputs.preflight"
     uses: ./.github/workflows/preflight.yml
 
-  desktop:
+  # Stop a release build when the workspace fails to compile. Studio's
+  # test parts run outside this matrix and report every test failure.
+  build:
+    name: ${{ matrix.target }}
+    strategy:
+      fail-fast: true
+      matrix:
+        target: [desktop, package]
     needs: repo
     if: "!cancelled() && (inputs.preflight || needs.repo.result == 'success')"
     runs-on: windows-latest
-    timeout-minutes: 90
+    timeout-minutes: ${{ matrix.target == 'package' && 120 || 90 }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: ./.github/actions/setup
         with:
           platform: windows
+          cache: ${{ matrix.target == 'package' && 'dependencies' || 'registry' }}
           rust: --target x86_64-pc-windows-msvc
       # The workspace includes test targets outside the desktop smoke tests.
       # Keep the check here, off the package and Studio critical paths.
       - id: check
+        if: matrix.target == 'desktop'
         name: Check workspace and tests
-        run: cargo check --locked --workspace --tests --keep-going
+        run: cargo check --locked --workspace --tests
       # Report every independent test failure after a successful check.
       - name: Run synthetic unit tests
         if: ${{ !cancelled() && steps.check.outcome == 'success' }}
@@ -128,35 +137,12 @@ jobs:
           cargo test --locked -p recomp --features desktop-runtime --lib windows_auto_without_clang_builds_the_fast_tier -- --nocapture
           exit $LASTEXITCODE
 
-  studio:
-    name: Studio
-    needs: repo
-    if: "!cancelled() && (inputs.preflight || needs.repo.result == 'success')"
-    uses: ./.github/workflows/tests.yml
-    with:
-      suite: windows
-      parts: 3
-      docs: false
-      all: ${{ !inputs.preflight || inputs.all }}
-
-  # The packaged build, kept as a run artifact and not published: release-profile h2.exe, h2studio.exe and
-  # level-view.exe, and the lld-link that links the fast tier's module. Starts
-  # with no LLVM on PATH.
-  package:
-    needs: repo
-    if: "!cancelled() && (inputs.preflight || needs.repo.result == 'success')"
-    runs-on: windows-latest
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      - uses: ./.github/actions/setup
-        with:
-          platform: windows
-          rust: --target x86_64-pc-windows-msvc
-          cache: dependencies
+      # The zip is a run artifact. Start it without LLVM or the MSVC environment.
       - name: Build the release executables
+        if: matrix.target == 'package'
         run: cargo build --locked --release -p cli -p studio -p level-view --bin h2 --bin h2studio --bin level-view
       - name: Assemble the zip
+        if: matrix.target == 'package'
         shell: pwsh
         run: |
           $dir = 'h2recomp-windows-x64'
@@ -168,6 +154,7 @@ jobs:
           Get-ChildItem $dir | Format-Table Name, Length
           Compress-Archive -Path $dir -DestinationPath h2recomp-windows-x64.zip
       - name: Unpack and start it with no LLVM
+        if: matrix.target == 'package'
         shell: pwsh
         run: |
           $out = Join-Path $env:RUNNER_TEMP 'unzipped'
@@ -183,7 +170,19 @@ jobs:
           & (Join-Path $out 'h2recomp-windows-x64\level-view.exe') --help
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: matrix.target == 'package'
         with:
           name: h2recomp-windows-x64
           path: h2recomp-windows-x64.zip
           if-no-files-found: error
+
+  studio:
+    name: Studio
+    needs: repo
+    if: "!cancelled() && (inputs.preflight || needs.repo.result == 'success')"
+    uses: ./.github/workflows/tests.yml
+    with:
+      suite: windows
+      parts: 3
+      docs: false
+      all: ${{ !inputs.preflight || inputs.all }}
