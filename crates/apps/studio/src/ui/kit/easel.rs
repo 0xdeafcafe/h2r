@@ -10,7 +10,7 @@ use dear_imgui_rs::{Key, MouseButton, MouseCursor, TextureId, Ui, sys};
 
 use super::tips::{self, Tip};
 use super::tokens as t;
-use super::touch::{Touch, end_at, fill, label, line, touch};
+use super::touch::{Touch, end_at, fill, hair, label, line, touch};
 use crate::theme::{self, Paint};
 
 /// The nearest and the farthest, in points for a pixel.
@@ -33,6 +33,8 @@ const CORNER: f32 = 4.0;
 const CORNER_HIT: f32 = 10.0;
 /// The most thin lines in sight at once.
 const WIRES: usize = 12_000;
+/// How wide the line round something is.
+const RIM: f32 = 2.0;
 /// How strong the colour of a filled triangle is.
 const TINT: f32 = 0.7;
 /// How faint the picture is round itself.
@@ -102,8 +104,9 @@ impl View {
     }
 }
 
-/// A triangle of the picture, in its pixels, and a colour for it.
-pub(crate) type Tinted = ([[f32; 2]; 3], [u8; 3]);
+/// A triangle of the picture, in its pixels, and one with a colour for it.
+pub(crate) type Corners = [[f32; 2]; 3];
+pub(crate) type Tinted = (Corners, [u8; 3]);
 
 /// Something over the picture, placed in its pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -112,9 +115,15 @@ pub(crate) enum Mark<'a> {
     Ring { at: [f32; 2], across: f32, whole: f32 },
     /// The line round what is selected, by its edges.
     Dashes(&'a [[[f32; 2]; 2]]),
+    /// One line that is being drawn, over any picture.
     Line { from: [f32; 2], to: [f32; 2], ink: [f32; 4] },
-    /// Thin lines, as round each piece of a model's skin.
+    /// Lines one pixel of the screen wide, as round each piece of a model's
+    /// skin.
     Wires { lines: &'a [[[f32; 2]; 2]], ink: [f32; 4] },
+    /// The lines round something, over any picture: whole, or in dashes.
+    Rim { lines: &'a [[[f32; 2]; 2]], ink: [f32; 4], dashed: bool },
+    /// Triangles filled in one colour, which is as strong as `ink` says.
+    Wash { faces: &'a [Corners], ink: [f32; 4] },
     /// Triangles filled so that the picture shows through a little.
     Tints(&'a [Tinted]),
     /// Something to take hold of ([`Lies::on_corner`]).
@@ -343,8 +352,28 @@ fn paint_mark(ui: &Ui, dl: &Paint, lies: &Lies, on: &Touch, mark: &Mark<'_>) {
             }
         }
         Mark::Wires { lines, ink } => {
+            let wide = hair(ui);
             for [a, b] in in_sight(lines, lies, on) {
-                dl.add_line(a, b, theme::ink(*ink)).build();
+                dl.add_line(a, b, theme::ink(*ink)).thickness(wide).build();
+            }
+        }
+        Mark::Rim { lines, ink, dashed } => {
+            let ink = theme::ink(*ink);
+            for [a, b] in in_sight(lines, lies, on) {
+                if *dashed && lines.len() <= DASHED {
+                    for [p, q] in dashes(a, b, on) {
+                        dl.add_line(p, q, ink).thickness(RIM).build();
+                    }
+                } else {
+                    dl.add_line(a, b, ink).thickness(RIM).build();
+                }
+            }
+        }
+        Mark::Wash { faces, ink } => {
+            let draw = ui.get_window_draw_list();
+            for corners in in_view(faces.iter().copied(), lies, on) {
+                let [p, q, s] = corners;
+                draw.add_triangle(p, q, s, theme::ink(*ink)).filled(true).build();
             }
         }
         Mark::Tints(faces) => {
@@ -387,6 +416,12 @@ fn paint_mark(ui: &Ui, dl: &Paint, lies: &Lies, on: &Touch, mark: &Mark<'_>) {
 fn in_sight<'a>(lines: &'a [[[f32; 2]; 2]], lies: &'a Lies, on: &'a Touch) -> impl Iterator<Item = [[f32; 2]; 2]> + 'a {
     let there = |[a, b]: &[[f32; 2]; 2]| (0..2).all(|i| a[i].max(b[i]) >= on.min[i] && a[i].min(b[i]) <= on.max[i]);
     lines.iter().map(|l| l.map(|p| lies.screen(p))).filter(there).take(WIRES)
+}
+
+/// The triangles on the screen that are in sight.
+fn in_view<'a>(faces: impl Iterator<Item = Corners> + 'a, lies: &'a Lies, on: &'a Touch) -> impl Iterator<Item = Corners> + 'a {
+    let there = |c: &Corners| (0..2).all(|i| c.iter().any(|p| p[i] >= on.min[i]) && c.iter().any(|p| p[i] <= on.max[i]));
+    faces.map(|c| c.map(|p| lies.screen(p))).filter(there)
 }
 
 /// The light dashes of the line from `a` to `b` that are in sight. They

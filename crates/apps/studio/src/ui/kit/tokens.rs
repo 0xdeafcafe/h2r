@@ -99,10 +99,11 @@ pub(crate) const ON_NOW: [f32; 4] = PLAY_ON;
 /// Over a picture: a model's bones, and the points things go on.
 pub(crate) const BONE: [f32; 4] = [0.941, 0.894, 0.259, 1.0];
 pub(crate) const POINT: [f32; 4] = [0.8, 0.475, 0.655, 1.0];
-/// Over a picture: the edges of the mesh that is worked on, and a face of it
-/// that is picked.
-pub(crate) const MESH_EDGE: [f32; 4] = [1.0, 1.0, 1.0, 0.28];
-pub(crate) const MESH_FACE: [f32; 4] = [ACCENT[0], ACCENT[1], ACCENT[2], 0.32];
+/// Over a picture: the edges of a mesh, one pixel of the screen wide, a face
+/// of it that is picked, and the one under the pointer.
+pub(crate) const MESH_EDGE: [f32; 4] = [1.0, 1.0, 1.0, 0.3];
+pub(crate) const MESH_FACE: [f32; 4] = [ACCENT[0], ACCENT[1], ACCENT[2], 0.18];
+pub(crate) const MESH_UNDER: [f32; 4] = [KEYFRAME[0], KEYFRAME[1], KEYFRAME[2], 0.45];
 /// Over a picture: the shapes a thing moves by, and the skin shots hit.
 pub(crate) const BUMP_BODY: [f32; 4] = [0.349, 0.769, 0.706, 1.0];
 pub(crate) const BUMP_SKIN: [f32; 4] = [0.925, 0.545, 0.318, 0.7];

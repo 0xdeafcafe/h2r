@@ -98,7 +98,7 @@ impl Default for Boards {
 fn worked_on(ui: &Ui, over: &Over) {
     let round = [[0.3, 0.62], [0.42, 0.58], [0.46, 0.76], [0.33, 0.82]];
     let edges: Vec<_> = (0..4).map(|k| [round[k], round[(k + 1) % 4]]).chain([[round[0], [0.24, 0.7]], [[0.24, 0.7], round[3]]]).collect();
-    over.mesh(&Mesh { edges: &edges, points: &round, picked_faces: &[round.to_vec()], picked_edges: &edges[..4], picked_points: &round[..1], near: Some(edges[4]) });
+    over.mesh(ui, &Mesh { edges: &edges, points: &round, picked_faces: &[round.to_vec()], picked_edges: &edges[..4], picked_points: &round[..1], near: Some(edges[4]) });
     over.arms(&Arms { at: [0.38, 0.7], ends: [Some([0.48, 0.66]), Some([0.34, 0.6]), Some([0.38, 0.52])], square: false }, Some(2));
     let ring = |r: [f32; 2]| (0..=24).map(|n| (n as f32 * std::f32::consts::TAU / 24.0).sin_cos()).map(|(s, c)| [0.9 + c * r[0], 0.8 + s * r[1]]).collect();
     over.rings(&[ring([0.05, 0.1]), ring([0.02, 0.1]), ring([0.05, 0.04])], None);

@@ -1503,6 +1503,7 @@ pub mod method {
     pub const MODEL_LOOK_OWN_HEALTH: &str = "model.look.own_health";
     pub const MODEL_LOOK_USERS: &str = "model.look.users";
     pub const MODEL_WRAP_READ: &str = "model.wrap.read";
+    pub const MODEL_VIEW: &str = "model.view";
     pub const MODEL_NEEDS: &str = "model.needs";
     pub const MODEL_START: &str = "model.start";
     pub const MODEL_FILE_READ: &str = "model.file.read";

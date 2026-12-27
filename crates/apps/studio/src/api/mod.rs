@@ -141,6 +141,7 @@ mod model_file;
 mod model_file_tests;
 mod model_looks;
 mod model_start;
+mod model_bench;
 mod model_wrap;
 mod try_it;
 pub(crate) mod models;

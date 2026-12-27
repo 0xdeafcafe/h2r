@@ -16,11 +16,12 @@ use scenario_edit::native_view::preview::Piece;
 use super::parts::{short, thousands, words_in};
 use super::{Bench, Desk, Facts};
 use crate::app::map_pack::Picture;
+use crate::app::model_view::bright;
 use crate::app::model_view::laid::{Laid, Made, Sheet, Shown, Skinned, Tile};
 use crate::app::{Action, Doc};
 use crate::ui::kit::bar::{self, End};
 use crate::ui::kit::button::Tool;
-use crate::ui::kit::easel::{Easel, Mark, View};
+use crate::ui::kit::easel::{Corners, Easel, Mark, View};
 use crate::ui::kit::feedback;
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::Icon;
@@ -41,6 +42,9 @@ const BLANK: [u32; 2] = [256; 2];
 struct Marked {
     face: u32,
     whole: bool,
+    /// It, or all of its piece, and where that lies.
+    faces: Vec<u32>,
+    lies: Vec<Corners>,
     on_picture: Vec<Line>,
     rim: Vec<[u32; 2]>,
 }
@@ -58,7 +62,22 @@ struct Shows {
     tile: Tile,
     material: u16,
     picture: Result<Arc<Picture>, String>,
+    /// How much brighter that starts, and it as it is shown.
+    usual: f32,
+    solid: Option<(f32, Arc<Picture>)>,
     laid: Arc<Laid>,
+}
+
+impl Shows {
+    /// The picture solid, and as bright as was asked for.
+    fn solid(&mut self, bright: Option<f32>) -> Option<Arc<Picture>> {
+        let picture = self.picture.as_ref().ok()?;
+        let by = bright.unwrap_or(self.usual);
+        if self.solid.as_ref().is_none_or(|(at, _)| *at != by) {
+            self.solid = Some((by, Arc::new(bright::shown(picture, by))));
+        }
+        self.solid.as_ref().map(|(_, p)| p.clone())
+    }
 }
 
 pub(super) struct Lay {
@@ -194,8 +213,8 @@ impl Lay {
         for (n, face) in faces.into_iter().enumerate() {
             let Some(face) = face else { continue };
             if let Some(m) = self.mark(n, face, Some(on)) {
-                let lines = on.seen(&m.rim, camera, aspect);
-                over.lines(&lines, if n == 0 { t::ACCENT } else { t::TEXT }, n == 0);
+                over.wash(&on.front(&m.faces, camera, aspect), if n == 0 { t::MESH_FACE } else { t::MESH_UNDER });
+                over.lines(&on.seen(&m.rim, camera, aspect), if n == 0 { t::MARK } else { t::KEYFRAME }, true);
             }
         }
     }
@@ -218,8 +237,9 @@ impl Lay {
         let whole = self.ways.whole;
         let held = self.marked[n].as_ref().filter(|m| (m.face, m.whole) == (face, whole));
         if held.is_none_or(|m| m.rim.is_empty() && on.is_some()) {
-            let rim = on.map(|on| on.rim(&laid.with(face, whole))).unwrap_or_default();
-            self.marked[n] = Some(Marked { face, whole, on_picture: laid.round(face, whole), rim });
+            let faces = laid.with(face, whole);
+            let rim = on.map(|on| on.rim(&faces)).unwrap_or_default();
+            self.marked[n] = Some(Marked { face, whole, lies: laid.lie(&faces), on_picture: laid.round(face, whole), rim, faces });
         }
         self.marked[n].as_ref()
     }
@@ -262,7 +282,8 @@ impl Lay {
             let laid = Arc::new(Laid::new(piece, made.material, tile, across));
             self.picked = self.picked.filter(|n| laid.has(*n));
             self.marked = [None, None, None];
-            self.shows = Some(Shows { bitmap, tile, material: made.material, picture, laid });
+            let usual = picture.as_ref().map_or(1.0, |p| bright::usual(p));
+            self.shows = Some(Shows { bitmap, tile, material: made.material, picture, usual, solid: None, laid });
         }
     }
 
@@ -367,16 +388,19 @@ impl Lay {
 
     fn easel(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2]) {
         let ui = cx.ui;
-        let on = |m: Option<&Marked>| m.map(|m| m.on_picture.clone()).unwrap_or_default();
-        let picked = self.picked.map(|n| on(self.mark(0, n, None))).unwrap_or_default();
-        let mut lit = self.here.map(|n| on(self.mark(1, n, None))).unwrap_or_default();
-        lit.extend(self.there.map(|n| on(self.mark(2, n, None))).unwrap_or_default());
-        let Some(shows) = &self.shows else { return };
+        let on = |m: Option<&Marked>| m.map(|m| (m.on_picture.clone(), m.lies.clone())).unwrap_or_default();
+        let (picked, picked_faces) = self.picked.map(|n| on(self.mark(0, n, None))).unwrap_or_default();
+        let (mut lit, mut lit_faces) = self.here.map(|n| on(self.mark(1, n, None))).unwrap_or_default();
+        let (there, there_faces) = self.there.map(|n| on(self.mark(2, n, None))).unwrap_or_default();
+        lit.extend(there);
+        lit_faces.extend(there_faces);
+        let bright = cx.app.model_view.wearing.bright;
+        let Some(shows) = &mut self.shows else { return };
+        let picture = shows.solid(bright).and_then(|p| cx.studio.map_list.picture(cx.gpu, "model-lay", &p));
         let laid = &shows.laid;
-        let picture = shows.picture.as_ref().ok().and_then(|p| cx.studio.map_list.picture(cx.gpu, "model-lay", p));
         let checker = (self.ways.look == Look::Checker).then(|| cx.app.bitmap_preview.checker(laid.size));
         let checker = checker.and_then(|p| cx.studio.map_list.picture(cx.gpu, "model-lay-squares", &p));
-        let lies = Unwrapped { size: laid.size, faces: &laid.faces_round, pieces: &laid.pieces_round, stretched: &laid.stretched, checker, picked: &picked, lit: &lit };
+        let lies = Unwrapped { size: laid.size, faces: &laid.faces_round, pieces: &laid.pieces_round, stretched: &laid.stretched, checker, picked: &picked, lit: &lit, picked_faces: &picked_faces, lit_faces: &lit_faces, ..Unwrapped::default() };
         let tip = Tip::new("The picture", "Its faces lie on it. Press one to see it on the model too, again for the next one there");
         let easel = Easel { id: "model-lay-easel", tip, picture, size: laid.size, around: false, grid: None };
         let marks: Vec<Mark<'_>> = lies.marks(&self.ways);

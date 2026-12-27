@@ -9,7 +9,7 @@ generator Studio can ask makes one. The browser's build has no Shape,
 no Bumps, no Wrap, no health for one look and no bringing in of clips or a model, and a
 thing of a package can't start from another there: each says so where it would be.
 Code: `crates/apps/studio/src/ui/screens/model/` (`Model`), `crates/apps/studio/src/app/model_view.rs` (`App::model_setup_edit`), `crates/apps/studio/src/app/model_view/own_health.rs`, `crates/apps/studio/src/app/model_view/shape.rs` (`App::sync_shape`), `crates/apps/studio/src/app/model_view/bumps.rs` (`App::model_bumps`), `crates/apps/studio/src/app/model_view/blank.rs` (`App::start_model`), `crates/apps/studio/src/app/mesh_model.rs` (`App::bring_model`), `crates/apps/studio/src/app/model_view/laid.rs` (`App::model_materials`), `crates/apps/studio/src/app/model_damage.rs`.
-Tests: `ui::screens::model`, `app::model_view`, `app::model_damage`, `api::anim::own_health_tests`, `api::anim::bumps_tests`, `api::anim::start_tests`, `api::anim::wrap_tests`.
+Tests: `ui::screens::model`, `app::model_view`, `app::model_damage`, `api::anim::own_health_tests`, `api::anim::bumps_tests`, `api::anim::start_tests`, `api::anim::wrap_tests`, `api::anim::bench_tests`.
 Switch: none.
 
 ```text
@@ -158,6 +158,10 @@ flat at the foot, with the faces that show it over it
 - A model has one place on a picture for each corner. Every picture of a
   material uses it, and differs only in how often it repeats.
 - A face that lies on a later copy of the picture is drawn on the first.
+- The picture is shown solid, as its alpha is how much it shines, and a dark
+  one is shown brighter (`app/model_view/bright.rs`). Neither is saved.
+- What the model hides of a line or a tint is left out of its own picture
+  (`app/model_view/depth.rs`), here and on Shape.
 - Damage hits nothing while **Pick faces** is on and the pane is open.
 - On Bumps a press on the model picks what it bumps into, not a face.
 - On Shape the pane moves the faces instead ([Shape](#shape)).
@@ -287,7 +291,7 @@ package, and the row says so. What is made of the file and its limits are in
 ## Calls
 
 `model.parts`, `model.read`, `model.setup.read`, `model.setup.set`,
-`model.damage.read`, `model.damage.set`, `model.damage.hit`, `model.look.own_health`, `model.look.users`, `model.bumps.read`, `model.bumps.make`, `model.wrap.read`, `model.needs`, `model.start`, `model.file.read`, `model.file.take`, `model.attachments`, `model.colors`, `model.check`,
+`model.damage.read`, `model.damage.set`, `model.damage.hit`, `model.look.own_health`, `model.look.users`, `model.bumps.read`, `model.bumps.make`, `model.wrap.read`, `model.view`, `model.needs`, `model.start`, `model.file.read`, `model.file.take`, `model.attachments`, `model.colors`, `model.check`,
 `model.render`, `model.physics.shapes`, `model.physics.set`,
 `model.collision_from_render`, `mesh.open`, `mesh.mode`, `mesh.select`,
 `mesh.op`, `mesh.transform`, `mesh.stats`, `mesh.save`, `tag.set`,

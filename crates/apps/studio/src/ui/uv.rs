@@ -10,6 +10,7 @@ use std::sync::Arc;
 use super::controls::{self, Mark, ToolItem};
 use super::map_list::MapListUi;
 use crate::theme::tool_glyph::ToolGlyph;
+use crate::app::model_view::bright;
 use crate::app::{Action, map_pack::Picture, modeling::ModelAction};
 use crate::{App, theme, viewport::Gpu};
 
@@ -92,7 +93,7 @@ pub(super) fn picture(app: &App, t: Target, material: u16) -> Option<Arc<Picture
                 .is_some_and(|name| bitmap_role(name) == BitmapRole::Diffuse)
         })
         .or(bitmaps.first())?;
-    app.bitmap_picture(*id, 0).ok().map(Arc::new)
+    app.bitmap_picture(*id, 0).ok().map(|p| Arc::new(bright::shown(&p, bright::usual(&p))))
 }
 
 impl Panel {

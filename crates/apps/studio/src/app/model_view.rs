@@ -53,10 +53,14 @@ use super::tag_structure::{self, Command, Op};
 use super::{App, tag_api};
 use crate::fields::reference::datum;
 
+pub mod bench;
 pub(crate) mod blank;
+#[cfg(feature = "native")]
+pub mod bright;
 /// The browser has no Bumps bench and no Wrap pane.
 #[cfg(feature = "native")]
 pub(crate) mod bumps;
+pub mod depth;
 pub mod fitted;
 #[cfg(feature = "native")]
 pub(crate) mod laid;
@@ -569,6 +573,9 @@ pub struct ModelView {
     hurt: Option<(Arc<Plan>, Vec<Blow>, Arc<Hurt>)>,
     #[cfg(feature = "native")]
     shaping: shape::Shaping,
+    /// How the way a picture lies is looked at.
+    #[cfg(feature = "native")]
+    pub wearing: bench::Wearing,
     #[cfg(feature = "native")]
     bumps: bumps::Kept,
     /// The mesh file that is looked at, and the thing it is for

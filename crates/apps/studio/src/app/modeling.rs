@@ -443,6 +443,7 @@ impl App {
     }
 
     fn open_model_target(&mut self, t: Target) -> Result<(), String> {
+        self.shape_opened(t);
         let source = self.session.source().cloned().ok_or("no scenario is open")?;
         let read = self.take_model(&Want::Model { rev: self.session.world_rev(), target: t });
         let info = if let Some(read) = read {

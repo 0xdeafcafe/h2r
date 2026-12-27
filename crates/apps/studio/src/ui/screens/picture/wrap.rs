@@ -132,6 +132,7 @@ impl Lies {
             checker: self.checker,
             picked: &self.picked,
             lit: &self.lit,
+            ..Unwrapped::default()
         };
         laid.marks(&self.ways)
     }
