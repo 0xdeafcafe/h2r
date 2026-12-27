@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use scenario_edit::{BlockKind, Command, Value, fixture};
 
 use super::*;
+use crate::app::changes_rows::RowKey;
 use crate::app::{Action, SaveTarget, Status};
 
 /// A folder with the map `example` and Studio's data.
@@ -189,4 +190,77 @@ fn a_level_stays_in_the_package_that_has_it() {
     assert!(said(&app).contains("placements in mine"), "{}", said(&app));
     assert!(!t.level("other").exists());
     assert_eq!(flag_x(&t.open()), 8.0);
+}
+
+/// The key of the level's row on the pages of a package.
+fn level_row() -> RowKey {
+    RowKey::Item(level_doc::file("example"))
+}
+
+#[test]
+fn a_level_is_saved_in_the_package_it_was_moved_to() {
+    let t = Temp::new("moved");
+    let mut app = t.open();
+    t.package("other");
+    app.packages_changed();
+    move_flag(&mut app, 7.0);
+    app.dispatch(Action::Save);
+    let rows = app.package_rows("mine");
+    assert_eq!(rows.items.iter().map(|i| i.key.clone()).collect::<Vec<_>>(), [level_row()]);
+
+    let moved = app.move_rows("mine", "other", &[level_row()]).unwrap();
+    assert_eq!((moved.rows, moved.left.len()), (1, 0), "{moved:?}");
+    assert!(app.package_rows("mine").items.is_empty());
+    move_flag(&mut app, 8.0);
+    app.dispatch(Action::Save);
+    assert!(said(&app).contains("placements in other"), "{}", said(&app));
+    assert!(app.package_rows("mine").items.is_empty(), "it has one home");
+    assert_eq!(flag_x(&t.open()), 8.0);
+
+    // Back again, over the file it left there.
+    let back = app.move_rows("other", "mine", &[level_row()]).unwrap();
+    assert_eq!((back.rows, back.left.len()), (1, 0), "{back:?}");
+    let again = t.open();
+    assert_eq!(flag_x(&again), 8.0);
+    assert_eq!(again.level_file.package.as_deref(), Some("mine"));
+}
+
+#[test]
+fn a_level_taken_out_is_the_maps_own_when_it_opens_again() {
+    let t = Temp::new("taken-out");
+    let mut app = t.open();
+    let was = flag_x(&app);
+    move_flag(&mut app, 7.0);
+    app.dispatch(Action::Save);
+    assert_eq!(app.revert_rows("mine", &[level_row()]).unwrap(), 1);
+    assert_eq!(flag_x(&t.open()), was);
+
+    // The level is still open here, so a save goes to the write target.
+    t.package("other");
+    package_doc::edit_target(&app.data_root(), Some("other"), false).unwrap();
+    app.packages_changed();
+    move_flag(&mut app, 9.0);
+    app.dispatch(Action::Save);
+    assert!(said(&app).contains("placements in other"), "{}", said(&app));
+    assert_eq!(flag_x(&t.open()), 9.0);
+}
+
+#[test]
+fn a_level_takes_the_recipes_of_its_paths_to_another_package() {
+    let t = Temp::new("moved-paths");
+    let mut app = t.open();
+    t.package("other");
+    app.packages_changed();
+    move_flag(&mut app, 7.0);
+    app.dispatch(Action::Save);
+    let recipes = |id: &str| t.level(id).with_file_name("example.paths.json");
+    std::fs::write(recipes("mine"), "{}").unwrap();
+    app.move_rows("mine", "other", &[level_row()]).unwrap();
+    assert_eq!(std::fs::read_to_string(recipes("other")).unwrap(), "{}");
+
+    // A level with no paths leaves none of another's.
+    std::fs::write(recipes("mine"), "older").unwrap();
+    std::fs::remove_file(recipes("other")).unwrap();
+    app.move_rows("other", "mine", &[level_row()]).unwrap();
+    assert!(!recipes("mine").exists());
 }
