@@ -650,23 +650,6 @@ impl App {
         })
     }
 
-    /// Plays `character`'s first line.
-    pub fn new_line_sample_play(&mut self, character: &str) -> Result<(), String> {
-        let s = self
-            .voices
-            .new_lines
-            .setup(character)
-            .and_then(|s| s.sample.as_ref())
-            .and_then(|t| t.said.clone())
-            .ok_or_else(|| format!("{character}'s first line has not been said"))?;
-        let clip = super::audition::Clip {
-            rate: s.levels.rate,
-            channels: 1,
-            pcm: s.pcm.clone(),
-        };
-        self.sound_play_clip(&clip).map(|_| ()).map_err(|e| e.to_string())
-    }
-
     /// Runs the chains and the takes to their end, now (jobs run on their
     /// own threads: this waits for them). `limit` bounds the wait.
     pub fn new_line_run(&mut self, limit: std::time::Duration) {

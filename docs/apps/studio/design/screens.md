@@ -13,6 +13,7 @@ Switch: none.
 | [Start](start.md), [Material](material.md), [Effect](effect.md), [Picture](picture.md) | One screen each |
 | [Model](model.md), [Rig](rig.md), [Animation](animation.md), [Cinematic](cinematic.md) | Things, their bones and how they move |
 | [Sound](sound.md) | One sound: its tracks, its changes and where it goes |
+| [Voice](voice.md) | One voice: its lines, new ones for it, and what it needs first |
 | [Game types](game-types.md) | A game type's script, its options, its scenarios and the game that plays it |
 | [Component kit](../component-kit.md) | The parts, their sizes and what they do |
 
@@ -63,7 +64,7 @@ Each has its own tab. **Views** are the switch at the right of its bar.
 | Clip | One animation | Timeline, Curves | Animation window, camera track |
 | Cinematic | A cinematic | Timeline, Curves | Cinematics page, drafts, theatre recordings |
 | Sound | `snd!`, `lsnd` | Wave, Loops, Lips | Sound editor, music, lip sync |
-| Voice | A character's voice | Lines, Training | Voice document, new line, batch |
+| Voice | A character's voice | Lines, Set up | Voice document, new line |
 | Script | A level's scripts | Script, Events | Scripts tab |
 | Game type | A `.rules` file, a skull set, a campaign, Firefight, Siege | Rules, Presets, Map setup | Game type script, Presets, Game content, Game setup, Skulls, Campaigns |
 | Screen | A HUD, a menu, a font | Draw, Try | HUD, UI Screens, Fonts |
@@ -164,7 +165,7 @@ and the file of the same name.
 | Animation graph, Clip | `anim.rs`, `anim/edit.rs`, `anim/pose.rs`, `anim/checks.rs`, `camera_track.rs` |
 | Cinematic | `screens/cinematic/`, `cinematic_drafts.rs` |
 | Sound | `screens/sound/`, `sound.rs`, `music.rs`, `lipsync.rs`, `lipsync_face.rs`, `dialog_sync.rs` |
-| Voice | `voices/*` |
+| Voice | `screens/voice/` |
 | Script | `scripts.rs`, `script_ai.rs` |
 | Game type: the script | built: `screens/game_type/*`, with `rules_slot.rs` for the web editor's trial |
 | Game type: the rest | `game_content.rs`, `game_presets.rs`, `game_setup.rs` |

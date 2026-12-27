@@ -1320,10 +1320,10 @@ mod tests {
         assert_eq!(compression_words("Unknown(9)"), "Unknown (9)");
     }
 
-    /// Only speech has the Lines pane: a dialogue class, or a voiced
+    /// Only speech is offered a new line: a dialogue class, or a voiced
     /// take. A weapon's fire has none.
     #[test]
-    fn only_speech_has_the_lines_pane() {
+    fn only_speech_is_offered_a_new_line() {
         let info = |class| SoundInfo {
             sample_rate: Some(22_050),
             encoding: "Mono".into(),

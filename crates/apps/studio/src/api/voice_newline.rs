@@ -120,7 +120,7 @@ const KEEP: MethodDef = def(
 );
 const BATCH: MethodDef = def(
     m::VOICE_NEWLINE_BATCH,
-    "Many new lines at once: a draft with takes for each line. Lines come from `lines` (one per line of the text), `csv` (text, `text,tag` or `character,text[,tag]`; a header row and quoted fields allowed) or `file` (a CSV or text file of at most 1 MB). `character` is the voice of rows that name none. Everything is read before a draft is made. Takes are said one per frame; with `wait` the call returns when every take is done. Keep each with voice.newline.keep",
+    "Many new lines at once: a draft with takes for each line. Lines come from `lines` (one per line of the text), `csv` (text, `text,tag` or `character,text[,tag]`; a header row and quoted fields allowed) or `file` (a CSV or text file of at most 1 MB). `character` is the voice of rows that name none. Everything is read before a draft is made. Takes are said one after another; with `wait` the call returns when every take is done. Keep each with voice.newline.keep",
     r#"{"character?":"string","lines?":"string","csv?":"string","file?":"string","tag?":"string (beside this sound, for every row without its own)","context?":"string","takes?":"integer (1 to 6, default 3)","backend?":"string","wait?":"boolean (default false)"}"#,
     r#"{"drafts":"[draft]","failed":"[{line,why}]"}"#,
     r#"{"character":"cortana","lines":"Hold on, Chief.","takes":1,"wait":true}"#,

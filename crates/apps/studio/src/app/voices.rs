@@ -941,7 +941,7 @@ impl App {
     /// Starts a new line for the game sound `tag`: the batch gets a row
     /// whose target is it, said by the voice its path maps to, unless a
     /// row already targets it (one row per sound, however often this is
-    /// asked). The sound document's Lines pane shows it. The row's id.
+    /// asked). The row's id.
     pub fn sound_new_line(&mut self, tag: &str) -> u64 {
         let voice = super::links::voice_of(tag);
         let batch = &mut self.voices.batch;
