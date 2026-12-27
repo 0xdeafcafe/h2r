@@ -526,7 +526,7 @@ fn set(app: &mut App, p: &P) -> Reply {
     let field = p.str("field")?;
     let value = p.get("value").ok_or_else(|| err(code::INVALID_PARAMS, "value is required"))?;
     // The screen's own route, so it is a step of its Undo.
-    app.package_set(name, element, &[(field.to_owned(), value.clone())], None).map_err(|e| err(code::REFUSED, e))?;
+    app.package_put(name, element, &[(field.to_owned(), value.clone())], None).map_err(|e| err(code::REFUSED, e))?;
     let hud = preview_hud(app, name)?.0;
     let mut src = Source::synthetic().map_err(failed)?;
     let differs: Vec<Value> = departures(&mut src, &hud)
@@ -661,7 +661,7 @@ fn new(app: &mut App, p: &P) -> Reply {
             if hud.element(id).is_some() {
                 return Err(err(code::REFUSED, format!("{id:?} is an element already")));
             }
-            app.package_put(hud_name, at, &[piece]).map_err(|e| err(code::REFUSED, e))?;
+            app.package_insert(hud_name, at, &[piece]).map_err(|e| err(code::REFUSED, e))?;
             path
         }
         None => {
@@ -711,7 +711,7 @@ fn copy(app: &mut App, p: &P) -> Reply {
     let refused = |e: String| err(code::REFUSED, e);
     let copies = app.package_take(from, &ids).map_err(refused)?;
     let at = p.opt_usize("at")?.or_else(|| (to == from).then(|| app.package_after(from, &ids)).flatten());
-    let made = app.package_put(to, at, &copies).map_err(refused)?;
+    let made = app.package_insert(to, at, &copies).map_err(refused)?;
     Ok(json!({"path": file.path.display().to_string(), "elements": made}))
 }
 

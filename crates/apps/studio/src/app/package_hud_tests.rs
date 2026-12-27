@@ -123,7 +123,7 @@ fn what_the_file_refuses_leaves_it_as_it_was() {
     let mut d = Desk::new("refused");
     d.app.package_follow("tried").unwrap();
     let fields = [("at.anchor".to_owned(), json!("the middle"))];
-    assert!(d.app.package_set("tried", "tried.words", &fields, None).is_err());
+    assert!(d.app.package_put("tried", "tried.words", &fields, None).is_err());
     assert_eq!(d.text(), HUD);
     std::fs::write(&d.file, "name: tried\nelements: 4\n").unwrap();
     let front = d.front();
@@ -147,7 +147,7 @@ fn another_corner_leaves_it_where_it_is() {
     for corner in 0..5 {
         let e = d.app.package_huds.piece("tried", "tried.words").unwrap().clone();
         let fields = held_to(&e, corner).unwrap();
-        d.app.package_set("tried", "tried.words", &fields, None).unwrap();
+        d.app.package_put("tried", "tried.words", &fields, None).unwrap();
         assert_eq!(d.piece("tried.words").at, was, "{corner}");
     }
     let banner = d.app.package_huds.piece("tried", "tried.banner").unwrap();
@@ -161,7 +161,7 @@ fn the_one_put_together_has_no_file_to_change() {
     app.hud.state.mode = Mode::Quarter;
     assert!(app.package_draw(name, false).is_some(), "{:?}", app.package_why());
     assert!(!app.package_pieces(name).unwrap().is_empty());
-    assert_eq!(app.package_set(name, "sb.arm", &[], None), Err(TOGETHER.to_owned()));
+    assert_eq!(app.package_put(name, "sb.arm", &[], None), Err(TOGETHER.to_owned()));
 }
 
 #[test]
@@ -248,7 +248,7 @@ fn a_hud_can_be_left_with_no_pieces() {
     assert_eq!(d.app.package_huds.on(), None);
     let front = d.front();
     assert!(d.app.pieces(&front).is_some_and(|p| p.is_empty()), "{:?}", d.app.package_why());
-    assert!(d.app.package_put("tried", None, &[]).is_err(), "nothing is copied");
+    assert!(d.app.package_insert("tried", None, &[]).is_err(), "nothing is copied");
     d.app.dispatch(Action::Undo);
     assert_eq!(d.text(), HUD);
 }

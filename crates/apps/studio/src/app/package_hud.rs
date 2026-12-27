@@ -562,30 +562,30 @@ impl App {
             PackageHudAction::Copy(ids) => self.package_huds.copied = self.package_take(name, &ids)?,
             PackageHudAction::Paste(at) => {
                 let copied = self.package_huds.copied.clone();
-                self.package_put(name, Some(at), &copied).map(drop)?;
+                self.package_insert(name, Some(at), &copied).map(drop)?;
             }
             PackageHudAction::Duplicate(ids) => {
                 let copies = self.package_take(name, &ids)?;
                 let at = self.package_after(name, &ids);
-                self.package_put(name, at, &copies).map(drop)?;
+                self.package_insert(name, at, &copies).map(drop)?;
             }
             PackageHudAction::Delete(ids) => self.package_delete(name, &ids)?,
             PackageHudAction::Move { pieces, at, copies: true } => {
                 let copies = self.package_take(name, &pieces)?;
-                self.package_put(name, Some(at), &copies).map(drop)?;
+                self.package_insert(name, Some(at), &copies).map(drop)?;
             }
             PackageHudAction::Move { pieces, at, copies: false } => self.package_move(name, &pieces, at)?,
             PackageHudAction::Add(at, what) => self.package_add(name, Some(at), &what).map(drop)?,
             PackageHudAction::Layout(to) => self.package_huds.layout = to.min(LAYOUTS.len() - 1),
             PackageHudAction::State(to) => self.package_huds.state = to,
-            PackageHudAction::Set { piece, fields, run } => self.package_set(name, &piece, &fields, run)?,
+            PackageHudAction::Set { piece, fields, run } => self.package_put(name, &piece, &fields, run)?,
             PackageHudAction::PutBack(piece) => self.package_put_back(name, &piece)?,
         }
         Ok(())
     }
 
     /// Sets fields of `piece` in the file, as one step.
-    pub fn package_set(&mut self, name: &str, piece: &str, fields: &[(String, Json)], run: Option<u64>) -> Result<(), String> {
+    pub fn package_put(&mut self, name: &str, piece: &str, fields: &[(String, Json)], run: Option<u64>) -> Result<(), String> {
         self.package_follow(name)?;
         let mut text = self.package_huds.open.as_ref().map(|o| o.text.clone()).unwrap_or_default();
         if let Some(why) = Self::package_refusal(name) {
@@ -608,10 +608,10 @@ impl App {
         let (old, new) = (first.why(piece), read.why(piece));
         let changed = FIELDS.into_iter().map(|f| (f, field(was, old, f), field(now, new, f))).filter(|(_, was, now)| was != now);
         let fields: Vec<_> = changed.map(|(f, was, _)| (f.to_owned(), was)).collect();
-        self.package_set(name, piece, &fields, None)
+        self.package_put(name, piece, &fields, None)
     }
 
-    /// The lines of pieces of `name`, for [`App::package_put`].
+    /// The lines of pieces of `name`, for [`App::package_insert`].
     pub fn package_take(&mut self, name: &str, ids: &[String]) -> Result<Vec<String>, String> {
         let text = self.package_text(name)?;
         pieces::take(&text, ids)
@@ -625,7 +625,7 @@ impl App {
 
     /// Puts pieces before piece number `at`, after the last when there is
     /// none, and picks them. The names they have there.
-    pub fn package_put(&mut self, name: &str, at: Option<usize>, copies: &[String]) -> Result<Vec<String>, String> {
+    pub fn package_insert(&mut self, name: &str, at: Option<usize>, copies: &[String]) -> Result<Vec<String>, String> {
         if copies.is_empty() {
             return Err("Nothing is copied".into());
         }
@@ -645,7 +645,7 @@ impl App {
             NewPiece::Like { widget, .. } => widget.as_str(),
         };
         let piece = kit::piece_of(what, &format!("{stem}.{word}")).map_err(|e| e.message)?;
-        let ids = self.package_put(name, at, &[piece])?;
+        let ids = self.package_insert(name, at, &[piece])?;
         ids.into_iter().next().ok_or_else(|| "It was not made".into())
     }
 
