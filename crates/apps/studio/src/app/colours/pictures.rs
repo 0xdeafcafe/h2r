@@ -2,7 +2,8 @@
 //! (docs/apps/studio/design/colour.md, "The level's pictures").
 //!
 //! ```text
-//!  the level's map ─ read ─> what it wears, once a level (read.rs)
+//!  the level's map ─ read ─> what it wears, once a level (read.rs), and
+//!                            which other levels have the same
 //!  the pane's bars ─> draft ─┐
 //!  the package's recipes ────┴─> paint, on a thread ─> the World's picture
 //!  Keep ─> the package's recipes (`app::recolour`), one step of Undo
@@ -13,7 +14,7 @@
 //! While a pane is open what it does is a draft, over the recipes the
 //! package has: putting it back leaves nothing.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
@@ -24,6 +25,7 @@ use map::TagId;
 use scenario_edit::scene;
 use timeline::host_clock::Instant;
 
+use crate::app::films::title_words;
 use crate::app::map_pack::Picture;
 use crate::app::App;
 
@@ -50,9 +52,16 @@ pub(crate) enum Stage {
     Failed(String),
 }
 
+/// What the reader has, in this order.
+enum Answer {
+    All(Result<Vec<Worn>, String>),
+    /// It takes a moment longer: the sheet does not wait for it.
+    Elsewhere(read::Elsewhere),
+}
+
 /// The level being read. It stops when nobody waits for it.
 struct Reading {
-    answer: Receiver<Result<Vec<Worn>, String>>,
+    answer: Receiver<Answer>,
     stop: Arc<AtomicBool>,
 }
 
@@ -105,6 +114,8 @@ pub(crate) struct Pictures {
     stage: Stage,
     reading: Option<Reading>,
     all: Arc<Vec<Worn>>,
+    /// The other levels that have a picture, in words, by its tag.
+    elsewhere: BTreeMap<u32, Arc<Vec<String>>>,
     /// What an open pane does, over what is kept.
     draft: Recipes,
     /// The draft waits, and the World wears what is kept.
@@ -133,6 +144,11 @@ impl Pictures {
         self.all.clone()
     }
 
+    /// The other levels that have picture `tag`, none until they are read.
+    pub(crate) fn elsewhere(&self, tag: TagId) -> Arc<Vec<String>> {
+        self.elsewhere.get(&tag.0).cloned().unwrap_or_default()
+    }
+
     /// The recipe the World wears of each picture that has one.
     pub(crate) fn worn(&self) -> &Recipes {
         &self.worn
@@ -153,6 +169,23 @@ impl Pictures {
     pub(crate) fn painted(&self) -> impl Iterator<Item = (TagId, &Painted)> {
         self.painted.iter().map(|(tag, p)| (TagId(*tag), p))
     }
+}
+
+/// What to say of pictures that are in other levels too, each of `of` the
+/// levels one of them is in: none with none of them in another.
+fn said_of(of: &[Arc<Vec<String>>]) -> Option<String> {
+    let shared: Vec<_> = of.iter().filter(|levels| !levels.is_empty()).collect();
+    let levels: BTreeSet<&String> = shared.iter().flat_map(|levels| levels.iter()).collect();
+    let (are, stay) = match shared.len() {
+        1 => ("1 of the pictures is".to_owned(), "stays as it is"),
+        n => (format!("{n} of the pictures are"), "stay as they are"),
+    };
+    let other = match levels.len() {
+        0 => return None,
+        1 => "1 other level".to_owned(),
+        n => format!("{n} other levels"),
+    };
+    Some(format!("{are} in {other} too, and {stay} there. This level gets its own."))
 }
 
 /// `over` in the place of what `kept` has for the same picture. A recipe
@@ -246,7 +279,11 @@ impl App {
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = stop.clone();
         let thread = std::thread::Builder::new().name("studio-worn-pictures".into()).spawn(move || {
-            let _ = send.send(read::read(&from, &stands, &stopped));
+            let all = read::read(&from, &stands, &stopped);
+            let kept = all.as_ref().map(Clone::clone).unwrap_or_default();
+            if send.send(Answer::All(all)).is_ok() && !kept.is_empty() {
+                let _ = send.send(Answer::Elsewhere(read::elsewhere(&from, &kept, &stopped)));
+            }
         });
         let p = &mut self.colours.pictures;
         match thread {
@@ -269,12 +306,23 @@ impl App {
         let answer = match reading.answer.try_recv() {
             Err(TryRecvError::Empty) => return,
             Ok(answer) => answer,
-            Err(TryRecvError::Disconnected) => Err("the level's pictures did not read: the reader stopped".into()),
+            Err(TryRecvError::Disconnected) => {
+                p.reading = None;
+                if p.stage == Stage::Reading {
+                    p.stage = Stage::Failed("the level's pictures did not read: the reader stopped".into());
+                }
+                return;
+            }
         };
-        p.reading = None;
         match answer {
-            Ok(all) => (p.all, p.stage) = (Arc::new(all), Stage::Read),
-            Err(why) => p.stage = Stage::Failed(why),
+            Answer::All(Ok(all)) => (p.all, p.stage) = (Arc::new(all), Stage::Read),
+            Answer::All(Err(why)) => (p.stage, p.reading) = (Stage::Failed(why), None),
+            Answer::Elsewhere(levels) => {
+                p.reading = None;
+                let title = |map: String| self.halo2_card(&map).map(|c| c.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| title_words(&map));
+                let words = levels.into_iter().map(|(tag, maps)| (tag, Arc::new(maps.into_iter().map(title).collect()))).collect();
+                self.colours.pictures.elsewhere = words;
+            }
         }
     }
 
@@ -337,6 +385,12 @@ impl App {
     /// written. A recipe that does nothing shows it as the disc has it.
     pub(crate) fn pictures_draft(&mut self, to: impl IntoIterator<Item = (TagId, Recolour)>) {
         self.colours.pictures.draft = to.into_iter().map(|(tag, how)| (tag.0, how)).collect();
+    }
+
+    /// What Keep does to the other levels that have the drafted pictures.
+    pub(crate) fn pictures_copies(&self) -> Option<String> {
+        let p = &self.colours.pictures;
+        said_of(&p.draft.keys().map(|tag| p.elsewhere(TagId(*tag))).collect::<Vec<_>>())
     }
 
     /// What picture `tag` is to be: the draft's recipe before the package's.
@@ -435,6 +489,14 @@ mod tests {
         let draft = Recipes::from([(2, Recolour::default()), (3, turn(30.0))]);
         assert_eq!(laid(kept.clone(), &draft), Recipes::from([(1, turn(10.0)), (3, turn(30.0))]));
         assert_eq!(laid(kept, &Recipes::new()).len(), 2);
+    }
+
+    #[test]
+    fn a_picture_other_levels_have_is_said_to_stay_there() {
+        let of = |levels: &[&str]| Arc::new(levels.iter().map(|l| (*l).to_owned()).collect::<Vec<_>>());
+        assert_eq!(said_of(&[of(&[]), of(&[])]), None);
+        assert_eq!(said_of(&[of(&["A"]), of(&[])]).unwrap(), "1 of the pictures is in 1 other level too, and stays as it is there. This level gets its own.");
+        assert!(said_of(&[of(&["A", "B"]), of(&["B", "C"])]).unwrap().starts_with("2 of the pictures are in 3 other levels too, and stay"));
     }
 
     #[test]

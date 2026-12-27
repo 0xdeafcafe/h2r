@@ -11,22 +11,28 @@
 //! told the change itself.
 
 use std::cell::{Cell, RefCell};
+use std::sync::Arc;
 
-use dear_imgui_rs::{FocusedFlags, Key, PopupQueryFlags, TextureId, Ui};
-use key_curves::{Curve, Ease, Keyed};
+use dear_imgui_rs::{FocusedFlags, Key, PopupQueryFlags, Ui};
 
 use super::dropper;
 use super::pane::floating;
 use super::value::{Colour, to_hsv};
 use crate::ui::kit::keys as steer;
 
+mod cards;
 mod changes;
+mod lanes;
 mod sheet;
 mod shift;
 
+pub(crate) use cards::{Face, in_corner};
 pub(crate) use changes::changes;
+pub(crate) use lanes::Tones;
 pub(crate) use sheet::sheet;
-pub(crate) use shift::{BRIGHTEST, Ramp, Shift, Toward};
+pub(crate) use shift::{Ramp, Shift, Stuff, Toward};
+
+use lanes::{Lane, Wear};
 
 /// The floating window's room, and the sheet's part of it.
 const W: f32 = 340.0;
@@ -50,6 +56,11 @@ pub(crate) struct Item {
     /// How many times stronger than white it can be.
     pub most: f32,
     pub picture: bool,
+    /// What a picture is of.
+    pub stuff: Stuff,
+    /// A picture's sides, and its colours from dark to light.
+    pub size: [u32; 2],
+    pub tones: Option<Arc<Tones>>,
     /// It tells the teams apart.
     pub team: bool,
     /// What a picture has been recoloured with before.
@@ -118,17 +129,23 @@ impl Shows {
 }
 
 /// What was told last, so the same is not told each frame.
-type Last = (Shift, Vec<bool>, Vec<Own>, [bool; 2]);
+type Last = (Wear, Vec<bool>, Vec<Own>, [bool; 2]);
 
 struct Open {
     title: String,
     items: Vec<Item>,
     on: Vec<bool>,
     own: Vec<Own>,
+    /// What is done to them all. The gradients are `lanes`'.
     shift: Shift,
-    /// The gradient as its field has it: `shift.ramp` is made of it.
-    ramp: Keyed<[f32; 3]>,
-    /// The ready-made gradient under the pointer.
+    lanes: Vec<Lane>,
+    /// The one last used.
+    lane: usize,
+    /// It was opened for the pictures: they are ticked, not the colours.
+    textures: bool,
+    /// What there is to say of the copies a Keep makes.
+    copies: Option<String>,
+    /// The ready-made gradients under the pointer.
     trying: Option<usize>,
     /// Greys, and what tells the teams apart, stay as they are.
     leave: [bool; 2],
@@ -137,7 +154,7 @@ struct Open {
     close_to: ([f32; 3], f32),
     /// The groups folded.
     folded: Vec<String>,
-    bands: [bool; 5],
+    bands: [bool; 6],
     picked: Option<usize>,
     scopes: Vec<Scope>,
     scope: usize,
@@ -155,43 +172,68 @@ thread_local! {
     static HELD: Cell<Option<usize>> = const { Cell::new(None) };
 }
 
-/// Black to white: laid all the way it is the brightness alone.
-fn plain_ramp() -> Keyed<[f32; 3]> {
-    let keys = [(0.0, [0.0; 3]), (BRIGHTEST, [1.0; 3])].map(|(at, c)| key_curves::Key::eased(at, c, Ease::Linear));
-    Curve::new(keys.to_vec()).map_or(Keyed::Fixed([1.0; 3]), Keyed::Curve)
-}
-
 /// Open the pane on `items`, every colour ticked and no picture.
 pub(crate) fn open(title: &str, items: Vec<Item>) {
     SHOWS.set(Shows::Now);
-    let on: Vec<bool> = items.iter().map(ticked_at_first).collect();
+    let on: Vec<bool> = items.iter().map(|i| ticked_at_first(i, false)).collect();
     let own = vec![Own::With; items.len()];
     let leave = [false, true];
-    let last = (Shift::default(), on.clone(), own.clone(), leave);
-    let o = Open {
+    let last = (Wear::default(), on.clone(), own.clone(), leave);
+    let mut o = Open {
         title: title.to_owned(),
         items,
         on,
         own,
         shift: Shift::default(),
-        ramp: plain_ramp(),
+        lanes: Vec::new(),
+        lane: 0,
+        textures: false,
+        copies: None,
         trying: None,
         leave,
         typed: String::new(),
         close_to: ([0.5; 3], 100.0),
         folded: Vec::new(),
-        bands: [true; 5],
+        bands: [true; 6],
         picked: None,
         scopes: Vec::new(),
         scope: 0,
         waits: None,
         last,
     };
+    o.lanes_follow();
     OPEN.with(|open| *open.borrow_mut() = Some(o));
 }
 
-fn ticked_at_first(item: &Item) -> bool {
-    !item.picture && item.off.is_none()
+/// The colours are, or in one that was opened for the pictures those of the
+/// ground and what grows on it: a wall is what it was built of.
+fn ticked_at_first(item: &Item, textures: bool) -> bool {
+    let wanted = if textures { item.picture && item.stuff != Stuff::Made } else { !item.picture };
+    wanted && item.off.is_none()
+}
+
+/// It is open for the level's pictures: they are ticked, and the colours are
+/// folded away. Said once it is open.
+pub(crate) fn for_textures() {
+    OPEN.with(|o| {
+        if let Some(o) = o.borrow_mut().as_mut() {
+            o.textures = true;
+            o.on = o.items.iter().map(|i| ticked_at_first(i, true)).collect();
+            let mut groups: Vec<String> = o.items.iter().filter(|i| !i.picture).map(|i| i.group.clone()).collect();
+            groups.dedup();
+            o.folded = groups;
+            o.last.1 = o.on.clone();
+        }
+    });
+}
+
+/// What a Keep does to the levels that have the same pictures.
+pub(crate) fn copies(words: Option<String>) {
+    OPEN.with(|o| {
+        if let Some(o) = o.borrow_mut().as_mut() {
+            o.copies = words;
+        }
+    });
 }
 
 /// The scopes it can show, and which one these are.
@@ -217,13 +259,14 @@ pub(crate) fn add(items: Vec<Item>) {
     OPEN.with(|o| {
         if let Some(o) = o.borrow_mut().as_mut() {
             for item in items.into_iter().filter(|new| !o.items.iter().any(|i| i.key == new.key)).collect::<Vec<_>>() {
-                let on = ticked_at_first(&item);
+                let on = ticked_at_first(&item, o.textures);
                 o.on.push(on);
                 o.own.push(Own::With);
                 o.last.1.push(on);
                 o.last.2.push(Own::With);
                 o.items.push(item);
             }
+            o.lanes_follow();
         }
     });
 }
@@ -288,14 +331,10 @@ fn with(ui: &Ui, body: impl FnOnce(&Ui, &mut Open) -> Option<Told>) {
 }
 
 impl Open {
-    /// What is done to the ticked ones, a gradient under the pointer with
+    /// What is done to the ticked ones, the gradients under the pointer with
     /// it.
-    fn worn(&self) -> Shift {
-        let mut shift = self.shift.clone();
-        if let Some(n) = self.trying {
-            shift.ramp = changes::ready(n, shift.ramp.how_far);
-        }
-        shift
+    fn worn(&self) -> Wear {
+        self.wear(self.trying)
     }
 
     /// Whether the change is `n`'s too.
@@ -312,9 +351,10 @@ impl Open {
         item.kept.as_ref().map_or(item.colour, |k| k.of(item.colour, item.most))
     }
 
-    /// What it is to be with `shift`.
-    fn to_be(&self, n: usize, shift: &Shift) -> Colour {
+    /// What it is to be with `wear`.
+    fn to_be(&self, n: usize, wear: &Wear) -> Colour {
         let item = &self.items[n];
+        let shift = wear.of(item);
         match self.own[n] {
             Own::Colour(c) => c,
             Own::Disc => item.colour,
@@ -328,28 +368,33 @@ impl Open {
         self.moved() > 0
     }
 
-    /// How many come to be another colour or picture.
+    /// Whether `n` comes to be another colour or picture with `wear`.
+    fn moves(&self, n: usize, wear: &Wear) -> bool {
+        match self.own[n] {
+            Own::With => self.goes(n) && !wear.of(&self.items[n]).is_nothing(),
+            Own::Colour(c) => c != self.items[n].colour,
+            Own::Disc => self.items[n].kept.is_some(),
+        }
+    }
+
+    /// How many do.
     fn moved(&self) -> usize {
-        let nothing = self.shift.is_nothing();
-        let moves = |n: &usize| match self.own[*n] {
-            Own::With => self.goes(*n) && !nothing,
-            Own::Colour(c) => c != self.items[*n].colour,
-            Own::Disc => self.items[*n].kept.is_some(),
-        };
-        (0..self.items.len()).filter(moves).count()
+        let wear = self.wear(None);
+        (0..self.items.len()).filter(|n| self.moves(*n, &wear)).count()
     }
 
     fn now(&self) -> Told {
-        let shift = self.worn();
+        let wear = self.worn();
         let (mut to, mut back, mut pictures) = (Vec::new(), Vec::new(), Vec::new());
         for (n, item) in self.items.iter().enumerate() {
             let key = item.key.clone();
+            let shift = wear.of(item);
             match (item.picture, self.own[n]) {
                 (true, Own::Disc) => pictures.push((key, Shift::default())),
-                (true, _) if self.goes(n) && !shift.is_nothing() => pictures.push((key, shift.clone())),
+                (true, _) if self.goes(n) && !shift.is_nothing() => pictures.push((key, shift)),
                 (true, _) => {}
                 (false, Own::With) if !self.goes(n) => back.push(key),
-                (false, _) => to.push((key, self.to_be(n, &shift))),
+                (false, _) => to.push((key, self.to_be(n, &wear))),
             }
         }
         Told::Now { to, back, pictures }
@@ -366,7 +411,7 @@ impl Open {
 
     fn put_back(&mut self) {
         self.shift = Shift::default();
-        self.ramp = plain_ramp();
+        self.lanes.iter_mut().for_each(Lane::clear);
         self.own.fill(Own::With);
         self.trying = None;
     }
@@ -426,7 +471,7 @@ pub(super) fn end(ui: &Ui) {
     let mut told = None;
     let (_, shut) = floating(ui, "colours", &title, &mut at, W, || {
         told = o.keys(ui);
-        o.sheet(ui, [W, TALL], &mut |_| [None; 2]);
+        o.sheet(ui, [W, TALL], &mut |_| Face::default());
         told = told.take().or(o.changes(ui, [W, changes::FLOATS]));
     });
     AT.set(at);
@@ -438,8 +483,8 @@ pub(super) fn end(ui: &Ui) {
     }
 }
 
-/// A picture's textures by its key: as it was, and as it is to be.
-pub(crate) type Faces<'a> = dyn FnMut(&str) -> [Option<TextureId>; 2] + 'a;
+/// A picture's card by its key.
+pub(crate) type Faces<'a> = dyn FnMut(&str) -> Face + 'a;
 
 #[cfg(test)]
 mod tests {
@@ -494,7 +539,7 @@ mod tests {
         let was = Item { kept: Some(green()), ..picture("p") };
         let (o, now) = after(vec![was.clone()], |o| o.on[0] = true);
         assert!(matches!(now, Told::Now { pictures, .. } if pictures.is_empty()) && !o.changed());
-        assert_eq!(o.to_be(0, &o.shift).bytes(), [0, 255, 0]);
+        assert_eq!(o.to_be(0, &o.worn()).bytes(), [0, 255, 0]);
         let (o, now) = after(vec![was], |o| o.own[0] = Own::Disc);
         assert!(matches!(now, Told::Now { pictures, .. } if pictures == [("p".to_owned(), Shift::default())]));
         assert!(o.changed());
@@ -528,6 +573,38 @@ mod tests {
         add(vec![item("a"), picture("p")]);
         let o = OPEN.with(|o| o.borrow_mut().take()).unwrap();
         assert_eq!((o.items.len(), o.on.len(), o.own.len()), (2, 2, 2));
+        assert_eq!(o.last, (o.worn(), o.on.clone(), o.own.clone(), o.leave));
+    }
+
+    /// Leaves take one gradient and the rock behind them another, and the
+    /// colours a third.
+    #[test]
+    fn each_group_has_a_gradient_of_its_own() {
+        let of = |key: &str, group: &str, stuff| Item { group: group.into(), stuff, ..picture(key) };
+        let all = vec![item("sky"), of("leaf", "Leaves", Stuff::Leaves), of("moss", "Leaves", Stuff::Leaves), of("cliff", "Rock", Stuff::Rock)];
+        let (o, now) = after(all, |o| {
+            o.on.fill(true);
+            let autumn = shift::READY.iter().position(|r| r.name == "Autumn").unwrap();
+            o.wear_ready(autumn);
+            o.lanes[2].clear();
+        });
+        assert_eq!(o.lanes.iter().map(|l| l.name.as_str()).collect::<Vec<_>>(), ["Colours", "Leaves", "Rock"]);
+        let Told::Now { to, pictures, .. } = now else { panic!() };
+        let keys: Vec<&str> = pictures.iter().map(|(key, _)| key.as_str()).collect();
+        assert_eq!((to.len(), keys), (1, vec!["leaf", "moss"]), "the rock has none");
+        assert_eq!(pictures[0].1, pictures[1].1);
+        assert_ne!(pictures[0].1.ramp.stops, o.lanes[0].laid().stops);
+        assert_eq!(o.moved(), 3);
+    }
+
+    #[test]
+    fn opened_for_the_pictures_it_ticks_what_grows_and_not_what_was_built() {
+        open("", vec![item("sky")]);
+        for_textures();
+        let of = |key: &str, stuff| Item { stuff, ..picture(key) };
+        add(vec![of("grass", Stuff::Ground), of("wall", Stuff::Made), Item { off: Some("why".into()), ..of("fine", Stuff::Rock) }]);
+        let o = OPEN.with(|o| o.borrow_mut().take()).unwrap();
+        assert_eq!(o.on, [false, true, false, false]);
         assert_eq!(o.last, (o.worn(), o.on.clone(), o.own.clone(), o.leave));
     }
 

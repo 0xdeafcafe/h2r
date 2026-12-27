@@ -5,6 +5,9 @@
 //! own geometry and of each thing that stands in it, in square units. Two
 //! pictures of one material (a wall's own and its fine grain) each cover all
 //! of it, so the shares of a level come to more than one.
+//!
+//! After that it looks which other levels of the disc have each of them, by
+//! the names of their tags alone.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -20,11 +23,16 @@ use tags::object::Context;
 
 use super::original::{Origin, original};
 use crate::app::map_pack::Picture;
+use crate::ui::kit::colour::many::Tones;
 
 /// The sheet's pictures are no larger than this a side.
 const SMALL: u32 = 96;
+/// A pixel with less in the alpha is seen through.
+const SOLID: u8 = 128;
 /// Folders of pictures every level has and none looks like.
 const PLAIN: [&str; 3] = ["default_bitmaps", "rasterizer\\", "ui\\"];
+/// Maps of the disc that are no level.
+const NO_LEVEL: [&str; 3] = ["shared", "single_player_shared", "mainmenu"];
 
 /// What a picture is of, as the sheet groups them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -94,8 +102,12 @@ pub(crate) struct Worn {
     pub share: Option<f32>,
     /// The materials that have it, the largest first.
     pub on: Vec<String>,
+    /// Across and down.
+    pub size: [u32; 2],
     /// It, no larger than the sheet shows it.
     pub small: Arc<Picture>,
+    /// How much of it is how light.
+    pub tones: Arc<Tones>,
     /// The colour there is most light of.
     pub colour: [u8; 3],
 }
@@ -106,6 +118,9 @@ impl Worn {
         self.path.rsplit('\\').next().unwrap_or(&self.path).replace('_', " ")
     }
 }
+
+/// The names of the other levels that have a picture, by its tag.
+pub(super) type Elsewhere = BTreeMap<u32, Vec<String>>;
 
 /// How often each object stands in the level, each time by its size
 /// squared.
@@ -229,10 +244,45 @@ pub(super) fn read(from: &Origin, stands: &Stands, stop: &AtomicBool) -> Result<
         let kind = sum.kinds.iter().max_by(|a, b| a.1.total_cmp(b.1)).map_or(Kind::Built, |(kind, _)| *kind);
         let share = (sum.area > 0.0 && seen > 0.0).then(|| (sum.area / seen) as f32);
         let on = sum.on.into_iter().map(|(_, name)| name).collect();
-        out.push(Worn { tag, path, kind, share, on, small: Arc::new(small(picture)), colour });
+        let size = [picture.width, picture.height];
+        let small = small(picture);
+        let tones = Arc::new(tones(&small));
+        out.push(Worn { tag, path, kind, share, on, size, small: Arc::new(small), tones, colour });
     }
     out.sort_by(|a, b| b.share.unwrap_or(0.0).total_cmp(&a.share.unwrap_or(0.0)).then_with(|| a.path.cmp(&b.path)));
     Ok(out)
+}
+
+/// By picture of `all`, the other levels of the disc that have one of the
+/// same name. Those in none are left out. `stop` ends it early.
+pub(super) fn elsewhere(from: &Origin, all: &[Worn], stop: &AtomicBool) -> Elsewhere {
+    let mut out = Elsewhere::new();
+    let Some(disc) = &from.whole else { return out };
+    let ours: BTreeMap<String, u32> = all.iter().map(|w| (w.path.to_ascii_lowercase(), w.tag.0)).collect();
+    for name in disc.map_names() {
+        if stop.load(Ordering::Relaxed) {
+            break;
+        }
+        if name.eq_ignore_ascii_case(&from.name) || NO_LEVEL.iter().any(|n| name.eq_ignore_ascii_case(n)) {
+            continue;
+        }
+        let Ok(map) = disc.open_map(&name) else { continue };
+        for tag in map.tags().iter().filter(|t| t.group == tags::shader::BITM) {
+            let Some(path) = tag.name.as_deref() else { continue };
+            if let Some(ours) = ours.get(&path.to_ascii_lowercase()) {
+                out.entry(*ours).or_default().push(name.clone());
+            }
+        }
+    }
+    out
+}
+
+/// How much of `picture` is how light: of what is not seen through, unless
+/// that is all of it.
+fn tones(picture: &Picture) -> Tones {
+    let pixels = || picture.rgba.as_chunks::<4>().0.iter();
+    let solid = pixels().any(|p| p[3] >= SOLID);
+    Tones::of(pixels().filter(|p| !solid || p[3] >= SOLID).map(|p| [p[0], p[1], p[2]]))
 }
 
 /// `picture`, no larger than the sheet shows it.
@@ -282,6 +332,15 @@ mod tests {
     fn a_face_has_its_area_and_a_broken_one_none() {
         assert_eq!(area([0.0; 3], [2.0, 0.0, 0.0], [0.0, 3.0, 0.0]), 3.0);
         assert_eq!(area([0.0; 3], [f32::NAN, 0.0, 0.0], [0.0, 3.0, 0.0]), 0.0);
+    }
+
+    #[test]
+    fn what_is_seen_through_is_no_part_of_a_picture_s_tones() {
+        let of = |rgba: Vec<u8>| tones(&Picture { width: 2, height: 1, rgba });
+        let leaf = of(vec![20, 90, 30, 255, 0, 0, 0, 0]);
+        assert_eq!(leaf, Tones::of([[20, 90, 30]].into_iter()));
+        // One whose alpha is something else has all of its own.
+        assert_eq!(of(vec![20, 90, 30, 0, 200, 0, 0, 0]), Tones::of([[20, 90, 30], [200, 0, 0]].into_iter()));
     }
 
     #[test]
