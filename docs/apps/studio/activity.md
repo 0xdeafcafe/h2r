@@ -20,6 +20,7 @@ status bar, after the hint:
 
 | Producer | Task (`key`, name) | Amount |
 |---|---|---|
+| A desktop source opening (`App::opening_source`) | `source-open`, `Opening <source>`, step the stage | the preparation steps |
 | A level opening, after 750 ms (`Loads::progress`) | `open`, `Opening <level>`, step the stage | the stages read: the bar fills, no number (design-standards.md, "Editor words") |
 | The disc read (`Workspace::extraction`) | `disc`, `Reading the disc`, step the last map | `n of m maps`; none before the plan counts them |
 | A scan for installed games (`App::content_scanning`) | `games-scan`, `Looking for games` | none |
@@ -51,9 +52,10 @@ sweeping the track (`drawer::bar`).
    install or a Campaign Evolved import (`App::imports_task`), or the
    [Extract page](extract.md) when the lead is an Extract run. The tooltip
    lists every task.
-2. **Cancel** for a cancellable lead task. The level or disc read, games
-   listing, extraction and conversion each supply a tooltip for their Cancel
-   button. `App::cancel_work` routes it to the task it describes.
+2. **Cancel** for a cancellable lead task. A source or level opening,
+   listing games, extracting a disc and converting content each supply
+   a tooltip for their Cancel button. `App::cancel_work` routes it to
+   the task it describes.
 3. An error nobody has seen (`App::unseen_error`). It stays until a press
    opens the Console, the cross beside it puts it away, or the Console is in
    front (`App::error_seen`). The same error logged again shows again.
@@ -80,11 +82,12 @@ the status bar shows (`42%`, `3 of 41 maps`); `job` is the Jobs id or null.
 ## Rules and limits
 
 - `App::activity` only reads: it starts and polls nothing.
+- A cancelled source opening leaves the open source and level available.
 - A cancelled game listing leaves the displayed list available. A disc
   extraction or conversion keeps complete maps and files. A full reset
   of an existing tag store completes as one operation once it begins.
-- An opening and a capture show only past 750 ms, so a quick one never
-  flashes.
+- A level opening and a capture show only past 750 ms, so a quick one
+  never flashes.
 
 ## Evidence
 

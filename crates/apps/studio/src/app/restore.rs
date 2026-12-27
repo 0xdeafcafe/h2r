@@ -612,21 +612,26 @@ impl App {
     }
 
     fn open_saved_workspace(&mut self, snap: &Value) {
-        if let Some(path) = snap["source"].as_str().map(PathBuf::from)
-            && self.source().map(|s| s.path()) != Some(path.as_path())
-        {
+        let sources = [
+            ("source", self.source().map(|s| s.path())),
+            ("mappack", self.mappack().map(|s| s.path())),
+            ("halo1_source", self.halo1_source().map(|s| s.path())),
+        ];
+        let paths: std::collections::VecDeque<PathBuf> = sources.into_iter().filter_map(|(key, open)| {
+            let path = PathBuf::from(snap[key].as_str()?);
+            (open != Some(path.as_path())).then_some(path)
+        }).collect();
+        if self.loads.reads_aside() {
+            self.restore_source_paths(paths, snap.clone());
+            return;
+        }
+        for path in paths {
             self.dispatch(Action::OpenSource(path));
         }
-        if let Some(path) = snap["mappack"].as_str().map(PathBuf::from)
-            && self.mappack().map(|s| s.path()) != Some(path.as_path())
-        {
-            self.dispatch(Action::OpenSource(path));
-        }
-        if let Some(path) = snap["halo1_source"].as_str().map(PathBuf::from)
-            && self.halo1_source().map(|s| s.path()) != Some(path.as_path())
-        {
-            self.dispatch(Action::OpenSource(path));
-        }
+        self.open_saved_level(snap);
+    }
+
+    pub(super) fn open_saved_level(&mut self, snap: &Value) {
         if let Some(key) = snap["package"].as_str() {
             self.dispatch(Action::OpenPackageEntry(key.to_owned()));
         } else if let Some(map) = snap["halo1_map"].as_str() {

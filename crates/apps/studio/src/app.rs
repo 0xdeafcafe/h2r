@@ -103,6 +103,7 @@ pub mod interact;
 mod editing;
 mod library;
 pub mod loading;
+mod source_open;
 mod navigation;
 mod desk;
 mod stage;
@@ -2234,6 +2235,9 @@ impl App {
         let Some((action, owner)) = self.pending.take() else {
             return;
         };
+        if matches!(&answer, Answer::Cancel) {
+            self.discard_prepared_source(&action);
+        }
         let tool = match owner {
             Unsaved::Tool(tool) => tool,
             Unsaved::List(list) => return self.resolve_list(action, list, answer),
@@ -2351,6 +2355,12 @@ impl App {
     }
 
     fn run_action(&mut self, action: Action) {
+        if matches!(&action, Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::OpenMapPack(_) | Action::OpenPackageEntry(_))
+            && let Some(source) = self.loads.source.as_mut()
+        {
+            source.then = Some(source_open::After::Action(action));
+            return;
+        }
         if matches!(&action, Action::OpenSource(_) | Action::OpenContent { .. } | Action::SelectEvolvedMap { .. } | Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::OpenStoreLevel { .. } | Action::OpenMapPack(_)) { if let Some(scan) = self.campaign_evolved_scan.take() { scan.cancel(); } }
         if matches!(&action,
             Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::SelectEvolvedMap { .. } | Action::OpenMapPack(_) | Action::OpenContent { .. }
@@ -3256,124 +3266,6 @@ impl App {
     /// own reads them from, until another is given or it is `None`.
     pub(crate) fn set_halo2_fallback(&mut self, disc: Option<PathBuf>) {
         self.halo2_fallback = disc;
-    }
-
-    fn open_source(&mut self, path: &Path) {
-        let opened = self.open_source_checked(path);
-        if let Err(e) = &opened {
-            self.error(e.clone());
-        }
-        self.source_outcome = Some(opened);
-    }
-
-    /// How the last [`Action::OpenSource`] went, taken: `None` when none ran
-    /// since (the unsaved-changes prompt holds it).
-    pub(crate) fn take_source_outcome(&mut self) -> Option<Result<(), String>> {
-        self.source_outcome.take()
-    }
-
-    /// [`Action::OpenSource`], answering why the source did not open.
-    fn open_source_checked(&mut self, path: &Path) -> Result<(), String> {
-        let _scope = mem_watch::scope("studio.map");
-        if self.campaign_evolved_scan_request.is_some() || campaign_evolved_scan::detects(path) {
-            let definitions = self.campaign_evolved_scan_request.take().flatten().or_else(|| self.campaign_evolved_definitions());
-            self.games_folder(if path.is_file() { path.parent().unwrap_or(path) } else { path });
-            self.campaign_evolved_scan = Some(campaign_evolved_scan::Scan::start(path.to_owned(), definitions));
-            self.imports_show(true, Some(::campaign_evolved_import::game()));
-            self.imports.picked = None;
-            self.imports.log = None;
-            self.info(format!("scanning Campaign Evolved source {}", path.display()));
-            return Ok(());
-        }
-        // The Map Pack is told by its contents. It joins the open source
-        // rather than replacing it: its maps need the Halo 2 disc's caches.
-        if self.try_open_mappack(path) {
-            return Ok(());
-        }
-        if self.try_open_halo1(path) {
-            return Ok(());
-        }
-        if path.is_dir() {
-            let facts = level_sources::Facts::gather(path);
-            let no_maps = facts.dirs.iter().all(|dir| dir.maps.is_empty());
-            let evolved = level_catalog::registry().find(&facts).into_iter().filter(|source| source.game == campaign_evolved_view::GAME);
-            let levels: usize = evolved.map(|source| source.levels.len()).sum();
-            if no_maps && levels > 0 {
-                self.games_folder(path);
-                if !self.content_wait(std::time::Duration::from_secs(60)) {
-                    return Err(format!("{}: Campaign Evolved source scan did not finish", path.display()));
-                }
-                self.info(format!("opened Campaign Evolved source {} ({levels} levels)", path.display()));
-                return Ok(());
-            }
-        }
-        match MapSource::open(path) {
-            Ok(source) => {
-                // A loose derived map replaces the visible source, but still
-                // needs the last opened retail disc's shared art and fonts.
-                // Remember the declared cache source before that transition.
-                match &source {
-                    MapSource::Disc(disc) => self.halo2_fallback = Some(disc.path().to_owned()),
-                    MapSource::Folder(maps) if ["shared.map", "single_player_shared.map", "mainmenu.map"]
-                        .iter().any(|name| maps.join(name).is_file()) => {
-                        self.halo2_fallback = Some(maps.clone());
-                    }
-                    _ => {}
-                }
-                self.maps = source.map_names();
-                self.h2_map_groups = source.map_groups();
-                self.info(format!(
-                    "opened {} ({} maps)",
-                    path.display(),
-                    self.maps.len()
-                ));
-                // Supply the retail data before opening a map compiles its passes.
-                let exe = match source.executable() {
-                    Ok(found) => Ok(found),
-                    // A source with no `default.xbe` of its own (a Halo 1
-                    // level card's built map) reads the Halo 2 disc's.
-                    Err(own) => match &self.halo2_fallback {
-                        Some(disc) => halo2_disc::executable(disc),
-                        None => Err(format!("{own:#}")),
-                    },
-                };
-                self.session.scene_palette = self.install_retail_tables(exe);
-                // What is built here keeps bumps as the game does.
-                ::workspace::bumps::lend(self.bump_table());
-                // A level still loading from the source before is dropped.
-                self.loads.supersede("another source was opened");
-                self.source = Some(source);
-                self.forget_skies();
-                self.forget_sky_shelf();
-                self.disc = Default::default();
-                self.disc_index.get_mut().invalidate();
-                // Another source: its maps are not the browsed ones, whose
-                // unsaved edits the unsaved-edits list asked about.
-                self.tag_browse = None;
-                self.browse_kept.clear();
-                self.read_halo2_cards(path.to_owned());
-                self.session.close();
-                self.loaded = None;
-                self.forget_library_state();
-                self.saved_path = None;
-                // A loose map has nothing to pick between.
-                if let (Some(MapSource::Loose(_)), [only]) = (&self.source, self.maps.as_slice()) {
-                    let only = only.clone();
-                    self.select_map(&only);
-                }
-                // The other tools read the new source when shown.
-                match self.tool {
-                            ToolKind::Playlists => self.refresh_playlist_sources(),
-                    ToolKind::UiScreens => self.sync_ui_disc(),
-                    ToolKind::Scenario | ToolKind::Hud | ToolKind::Package => {}
-                    ToolKind::Tags => self.sync_tags(),
-                    ToolKind::Scripts => self.sync_scripts(),
-                    ToolKind::Textures => self.sync_textures(),
-                }
-                Ok(())
-            }
-            Err(e) => Err(format!("{}: {e:#}", path.display())),
-        }
     }
 
     /// Open a map of the source (or the Map Pack) by name: read on a

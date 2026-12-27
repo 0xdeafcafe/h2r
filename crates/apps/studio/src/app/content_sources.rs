@@ -21,6 +21,7 @@ use super::level_catalog::OpenWith;
 use super::level_names::LevelNames;
 use super::map_cards::Seen;
 use super::map_pack::Picture;
+use super::source_open::Expected;
 use super::store_levels::{self, FromStore, StoreLevels};
 use super::{Action, App};
 
@@ -692,10 +693,11 @@ impl App {
             self.error(format!("{map}: {why}"));
             return;
         }
+        let after = || Action::OpenContent { kind, path: path.to_owned(), map: map.to_owned() };
         match kind {
             Kind::Halo1Xbox | Kind::Halo1Ce => {
                 if self.halo1_source().is_none_or(|s| s.path() != path) {
-                    self.open_source(path);
+                    if self.open_source_before(path, after(), Expected::Halo1) { return; }
                 }
                 let name = self.halo1_maps().iter().find(|m| m.eq_ignore_ascii_case(map)).cloned();
                 match name {
@@ -713,7 +715,9 @@ impl App {
                         f.scan.sources.iter().find(|s| s.kind == Kind::Halo2Xbox).map(|s| s.path.clone())
                     });
                     match disc {
-                        Some(disc) => self.open_source(&disc),
+                        Some(disc) => {
+                            if self.open_source_before(&disc, after(), Expected::Halo2) { return; }
+                        }
                         None => {
                             self.error("a Map Pack map reads the Halo 2 disc's shared maps: put the disc in the folder");
                             return;
@@ -721,13 +725,13 @@ impl App {
                     }
                 }
                 if self.mappack().is_none_or(|p| p.path() != path) {
-                    self.open_source(path);
+                    if self.open_source_before(path, after(), Expected::Pack) { return; }
                 }
                 self.run_action(Action::OpenMapPack(map.to_owned()));
             }
             _ => {
                 if self.source().is_none_or(|s| s.path() != path) {
-                    self.open_source(path);
+                    if self.open_source_before(path, after(), Expected::Halo2) { return; }
                 }
                 let name = self.maps.iter().find(|m| m.eq_ignore_ascii_case(map)).cloned();
                 match name {
@@ -805,7 +809,10 @@ impl App {
                 f.scan.sources.iter().find(|s| s.kind == Kind::Halo2Xbox).map(|s| s.path.clone())
             });
             match disc {
-                Some(disc) => self.open_source(&disc),
+                Some(disc) => {
+                    let after = Action::OpenStoreLevel { game, map: stem.to_owned() };
+                    if self.open_source_before(&disc, after, Expected::Halo2) { return; }
+                }
                 None => {
                     return self.error(format!(
                         "{name} {stem} is built on Halo 2's shared maps: put the Halo 2 disc in the content folder"

@@ -230,6 +230,14 @@ ended with "a newer open took this one's place". Picking the level that is
 already loading starts nothing. **Cancel** in the footer stops the open
 and leaves no level (`App::cancel_load`, logged `stopped opening <map>`).
 
+On the desktop, a disc, maps folder or loose map is prepared on a worker
+(`app::source_open`). The Open picker, status bar and Output show its
+stage and offer **Cancel**. The worker checks the source, lists its maps
+and reads the executable where one is available. The open source and
+level stay available until the result lands. Cancelling drops the result
+and stops the worker at its next check. A loose map then opens through
+the level reader.
+
 In the browser, Home, Games and the status bar offer **Cancel** while a
 disc, level or structure export is being read. The host stops issuing
 read requests when the current request returns, releases the temporary

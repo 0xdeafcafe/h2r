@@ -165,7 +165,7 @@ struct Held {
 /// The footer handles background reads without a preceding notice.
 fn slow_step(action: &Action, background: bool) -> Option<String> {
     match action {
-        Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::SelectEvolvedMap { .. } | Action::OpenMapPack(_) if background => None,
+        Action::OpenSource(_) | Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::SelectEvolvedMap { .. } | Action::OpenMapPack(_) if background => None,
         Action::OpenSource(path) => {
             let name = path
                 .file_name()
@@ -2476,7 +2476,8 @@ mod slow_step_tests {
         assert_eq!(slow_step(&open, true), None);
         assert_eq!(slow_step(&open, false).as_deref(), Some("Opening alpha"));
         let source = Action::OpenSource("discs/invented.map".into());
-        assert_eq!(slow_step(&source, true).as_deref(), Some("Opening invented.map"));
+        assert_eq!(slow_step(&source, true), None);
+        assert_eq!(slow_step(&source, false).as_deref(), Some("Opening invented.map"));
     }
 }
 

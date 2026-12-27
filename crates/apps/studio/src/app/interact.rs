@@ -2493,6 +2493,7 @@ impl App {
         }
         match task.key.as_str() {
             "open" => self.cancel_load(),
+            "source-open" => self.cancel_source_open(),
             "disc" => self.cancel_workspace_extract(),
             "games-scan" => self.cancel_content_scan(),
             "extract" => self.cancel_extract(),

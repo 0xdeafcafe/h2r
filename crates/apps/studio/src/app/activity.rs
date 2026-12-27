@@ -51,6 +51,7 @@ impl Amount {
 /// The key of the game on its way to a device, before the device's id.
 pub(crate) const ON_DEVICE: &str = "on-device:";
 
+pub(crate) const CANCEL_SOURCE: &str = "Stops opening the source. What is open stays";
 pub(crate) const CANCEL_DISC: &str = "Stops after the current map. Finished maps are kept";
 pub(crate) const CANCEL_EXTRACT: &str = "Stops extracting. Finished tags are kept";
 pub(crate) const CANCEL_LIST: &str = "Stops listing games and keeps the last list";
@@ -125,6 +126,14 @@ impl App {
     /// then the rest in a fixed order. Reads, never starts or polls.
     pub fn activity(&self) -> Vec<Task> {
         let mut out = Vec::new();
+        if let Some(p) = self.opening_source() {
+            out.push(Task::new(
+                "source-open",
+                format!("Opening {}", p.label),
+                p.stage,
+                Amount::Steps { done: p.step as u64, of: p.of as u64 },
+            ).with_cancel(true, CANCEL_SOURCE));
+        }
         if let Some(p) = self.loading().filter(|p| p.show_notice()) {
             out.push(Task::new(
                 "open",
