@@ -23,7 +23,7 @@ and none of this, whatever is in force (`mist::drawn_with`).
 | Patches | the clouds' shape volume thins a mist and never thickens it. The patches blow; the plan stands still |
 | The clouds over it | a cell takes the clouds' shadow at its own place (`clouds_share`, [clouds.md](clouds.md#the-shadow)), so the gaps between them are rays in the mist |
 | Shafts | a cell's share of the sun, jittered along the ray and blended with last frame's. Only this has a history, so a moving lamp leaves no trail |
-| Its light | the hour's sun or moon and sky, as the clouds take them (`Light::noted`). On a level with a sky document whose clock stands, that sky's lamp and its light from above and below ([clouds.md](clouds.md#a-sky-of-the-levels-own)), so mist under a moon is as dim as the moon and has to glow to be seen as more |
+| Its light | the hour's sun or moon and sky, as the clouds take them (`Light::noted`). On a level with a sky document whose clock stands, that sky's lamp and its light from above and below ([clouds.md](clouds.md#a-sky-of-the-levels-own)), so mist under a moon is as dim as the moon, unless it takes more of the light (`Body::takes`) or glows. The lamp's colour goes half way to white (`own_light::in_mist`): the mist's own colour has some of its sky's hue already |
 | Colour | the clouds' exposure (`EXPOSURE`), over the scene's display values, so cloud, haze and mist store one light alike |
 | Place in the frame | after the clouds and before the view's transparents, one set of cells for each game view |
 

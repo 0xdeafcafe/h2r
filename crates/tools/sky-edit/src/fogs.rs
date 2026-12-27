@@ -32,6 +32,8 @@ pub struct Moves {
     /// World units a second.
     pub speed: f32,
     pub glow: f32,
+    /// How much of the light on it comes back, over its colour.
+    pub takes: f32,
 }
 
 /// The ground a mist lies on.
@@ -55,9 +57,9 @@ fn made(name: &str, on: &Ground) -> Option<(Fog, Lies)> {
         sight: 12.0.into(),
         colour: colour.into(),
         soft: 0.6,
-        moves: Moves { torn: 0.35, size: 8.0, towards: 0.0, speed: 0.25, glow: 0.0 },
+        moves: Moves { torn: 0.35, size: 8.0, towards: 0.0, speed: 0.25, glow: 0.0, takes: 1.0 },
     };
-    let moves = |torn: f32, size: f32, towards: f32, speed: f32| Moves { torn, size, towards, speed, glow: 0.0 };
+    let moves = |torn: f32, size: f32, towards: f32, speed: f32| Moves { torn, size, towards, speed, glow: 0.0, takes: 1.0 };
     let over = |keys: &[(f64, f32)]| -> Number { keyed(&keys.iter().map(|k| (k.0, on.low + k.1)).collect::<Vec<_>>()) };
     Some(match name {
         "dawn mist" => {
@@ -96,13 +98,14 @@ fn made(name: &str, on: &Ground) -> Option<(Fog, Lies)> {
             (Fog { colour: own([0.13, 0.16, 0.09]), ..air(4.0, 95.0, 0.78) }, mist)
         }
         // A brown haze over what is far, and green mist that is brightest on
-        // the ground.
+        // the ground. Its moon is dim and orange: it takes more of that than
+        // its colour says, and glows.
         "graveyard" => {
             let mist = Lies {
                 sight: 18.0.into(),
-                moves: Moves { glow: 3.0, ..moves(0.45, 12.0, 20.0, 0.25) },
+                moves: Moves { glow: 1.25, takes: 5.0, ..moves(0.45, 12.0, 20.0, 0.25) },
                 soft: 1.0,
-                ..lies(2.6, [0.095, 0.12, 0.04])
+                ..lies(2.6, [0.075, 0.125, 0.045])
             };
             (Fog { colour: own([0.065, 0.025, 0.032]), ..air(12.0, 190.0, 0.82) }, mist)
         }

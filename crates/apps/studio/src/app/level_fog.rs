@@ -225,6 +225,7 @@ fn plane(mist: &MistNow) -> Plane {
 fn body(moves: fogs::Moves) -> Body {
     Body {
         glow: moves.glow,
+        takes: moves.takes,
         patches: Patches { torn: moves.torn, size: moves.size, seed: 0 },
         drift: Drift { towards: moves.towards, speed: moves.speed },
         ..Body::default()
@@ -570,7 +571,7 @@ impl App {
             amount: 1.0.into(),
             deep: plane.deep,
             sheets: None,
-            body: body(fogs::Moves { torn: 0.35, size: 8.0, towards: 0.0, speed: 0.25, glow: 0.0 }),
+            body: body(fogs::Moves { torn: 0.35, size: 8.0, towards: 0.0, speed: 0.25, glow: 0.0, takes: 1.0 }),
         }
     }
 

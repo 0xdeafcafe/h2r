@@ -239,8 +239,8 @@ and each can be picked by itself:
 The sky's moon lights the clouds and the mist, whichever clouds are picked
 ([clouds.md](../../../engine/native-render/post/clouds.md#a-sky-of-the-levels-own)).
 **Moonlit** also brings a moon's colour and strength of its own, for a level
-that has no sky document. The moon is dim, so most of the mist's green is its
-own glow.
+that has no sky document. The moon is dim, so the mist takes five times the
+light its colour says and glows a little, and the trees' shade shows in it.
 
 ## Handles in the picture
 

@@ -251,7 +251,7 @@ impl Light {
     pub fn noted() -> Self {
         if let Some(own) = crate::own_light::now() {
             let to_light = crate::sun_live::noted_light().map_or([0.0, 0.0, 1.0], |l| l.to_light);
-            return Self { to_light, light: own.lamp, sky: own.above, ground: own.below };
+            return Self { to_light, light: crate::own_light::in_mist(&own), sky: own.above, ground: own.below };
         }
         let tint = crate::atmosphere::noted_tint();
         Self::of(crate::sun_live::noted_light().as_ref(), tint.as_ref(), crate::sun_live::scale())
