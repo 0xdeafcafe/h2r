@@ -10,7 +10,7 @@ Switch: none.
 | [The shell](shell.md) | The frame every screen stands in |
 | [The World](world.md) | The World and its tools |
 | [Tags](tags.md) | The form, its search and its bytes |
-| [Start](start.md), [Material](material.md), [Effect](effect.md), [Picture](picture.md) | One screen each |
+| [Home](start.md), [Material](material.md), [Effect](effect.md), [Picture](picture.md) | One screen each |
 | [Model](model.md), [Rig](rig.md), [Animation](animation.md), [Cinematic](cinematic.md) | Things, their bones and how they move |
 | [Sound](sound.md) | One sound: its tracks, its changes and where it goes |
 | [Voice](voice.md) | One voice: its lines, new ones for it, and what it needs first |
@@ -58,7 +58,7 @@ Each has its own tab. **Views** are the switch at the right of its bar.
 
 | Document | Opens for | Views | Takes in |
 |---|---|---|---|
-| Start | Every launch, ⌘1 | | The last level, the levels before it, what needs you, the disc on a first run |
+| Home | Every launch, ⌘1 | | Where you were, the ways in, what needs you, what can be made, the disc on a first run |
 | Level | A level, a map variant, a sketch | | World, Block-out, Plan, Path, Geometry, Environment, Lighting, Clouds, Encounters, Events, Forge |
 | Tag | Any tag with no editor of its own | Form, Bytes | Tag page, Bytes lens, source item |
 | Model | `hlmt`, `mode`, `coll`, `phmo` | Look, Damage, Mesh, UV, Physics | Model tab, Modeling, UV, physics shapes |
@@ -155,7 +155,7 @@ and the file of the same name.
 |---|---|
 | Shell | `frame.rs`, `frame/docking.rs`, `frame/footer.rs`, `bar.rs`, `layout.rs`, `interact.rs`, `document_tabs/*`, `chain_row.rs`, `native_menu/*`, `menu_commands.rs`, `content_rows.rs`, `toast.rs`, `message.rs`, `states.rs`, `package_bar.rs`, `preview_switch.rs`, `rebuild.rs`, `update` rows of `workspace.rs` |
 | Kit | `kit/*`, `controls/*`, `text` styles in `theme.rs` |
-| Start | built: `screens/start/*` |
+| Home | built: `screens/home/*` |
 | Command pane | `palette.rs`, `palette/*` |
 | Level: select, place, path | `toolbar.rs`, `tool_options.rs`, `viewport_menus.rs`, `layers.rs`, `inspect.rs`, `place_tools.rs`, `forge_palette.rs`, `forge_thumbnails.rs`, `forge_variant.rs`, `outliner/*`, `frame/level_panel.rs`, `level_editors.rs` |
 | Level: ground, block-out, plan | built: `screens/world/blockout/*`; `blockout.rs` |

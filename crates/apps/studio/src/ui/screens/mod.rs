@@ -1,8 +1,6 @@
 //! The window's screens (docs/apps/studio/screens.md), one a file. Add a
 //! new one to [`all`] and take its page out of the old panels.
 
-#[cfg(not(feature = "native"))]
-mod browser_start;
 /// The browser build has no files of films and screenshots.
 #[cfg(feature = "native")]
 pub(in crate::ui) mod captures;
@@ -22,6 +20,7 @@ mod hud;
 #[cfg(feature = "native")]
 mod game_content;
 pub(in crate::ui) mod game_type;
+pub(in crate::ui) mod home;
 mod colour;
 mod lit_by;
 mod library;
@@ -47,8 +46,6 @@ mod script;
 pub(in crate::ui) mod setup;
 mod shortcuts;
 pub(in crate::ui) mod sound;
-#[cfg(feature = "native")]
-mod start;
 pub(in crate::ui) mod tag;
 #[cfg(feature = "native")]
 mod training;
@@ -67,7 +64,7 @@ use super::shell::{Screen, SharedPane};
 #[cfg(feature = "native")]
 pub(super) fn all() -> Vec<Box<dyn Screen>> {
     vec![
-        Box::new(start::Start::default()),
+        Box::new(home::Home::default()),
         Box::new(world::World::default()),
         Box::new(cinematic::Cinematic::default()),
         Box::new(shortcuts::Shortcuts::default()),
@@ -104,7 +101,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
 pub(super) fn all() -> Vec<Box<dyn Screen>> {
     vec![
         Box::new(world::World::default()),
-        Box::new(browser_start::BrowserStart::default()),
+        Box::new(home::Home::default()),
         Box::new(shortcuts::Shortcuts::default()),
         Box::new(material::Material::default()),
         Box::new(model::Model::default()),

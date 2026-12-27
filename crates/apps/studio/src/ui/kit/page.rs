@@ -43,7 +43,7 @@ mod steer;
 /// The page's parts, in the order of its tabs.
 pub(crate) const PARTS: [&str; 12] = [
     "Look", "Buttons", "Fields", "Tag form", "Rows and tabs", "Panes and bars", "Menus and messages", "Graph and timeline", "Command pane",
-    "Start and splash", "Colour", "Steer in 3D",
+    "Home and splash", "Colour", "Steer in 3D",
 ];
 
 /// A state a specimen is held in.
@@ -125,7 +125,6 @@ struct Sample {
     wheels: bool,
     lit: usize,
     tab: usize,
-    head: usize,
     split: f32,
     boards: boards::Boards,
     steer: steer::Steer,
@@ -162,7 +161,6 @@ impl Default for Sample {
             wheels: true,
             lit: 0,
             tab: 1,
-            head: 0,
             split: 200.0,
             boards: boards::Boards::default(),
             steer: steer::Steer::default(),
@@ -215,7 +213,7 @@ pub(crate) fn draw(ui: &Ui, fonts: &Fonts) {
             6 => floats(ui),
             7 => boards::draw(ui, &mut s.boards),
             8 => command(ui, &mut s),
-            9 => start::draw(ui, fonts, &mut s.head),
+            9 => start::draw(ui, fonts),
             10 => colours::draw(ui, &mut s.colours),
             _ => steer::draw(ui, &mut s.steer),
         }

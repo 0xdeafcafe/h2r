@@ -470,7 +470,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     // View: where it looks, and what it shows.
     def("back", M::View, "History", i::SKIP_BACK, "Back", "What the editor showed before", R::Window(W::Back)).key(K::ChainBack),
     def("forward", M::View, "History", i::SKIP_FORWARD, "Forward", "Forward again along the history", R::Window(W::Forward)).key(K::ChainForward),
-    def("home", M::View, "Pages", i::FOLDER_OPEN, "Start page", "Home: the last level, those before it and what needs you", R::Page("home")).key(K::Home),
+    def("home", M::View, "Pages", i::FOLDER_OPEN, "Home", "Where you were, the ways in and what needs you", R::Page("home")).key(K::Home),
     def("world", M::View, "Pages", i::MAP, "World", "The open level's viewport and tools", R::Page("world")).when(world_open),
     def("frame-all", M::View, "Frame", i::MAXIMIZE, "Frame scenario", "Fit the whole level in the viewport", R::Command(MenuCommand::FrameAll)).key(K::FrameAll),
     def("focus-selected", M::View, "Frame", i::FOCUS, "Frame selection", "Fit the selection in the viewport", R::Command(MenuCommand::FocusSelected)).key(K::Frame),
@@ -806,7 +806,7 @@ mod tests {
         assert_eq!(get("new-map").shortcut(), "Cmd+N");
         assert_eq!(get("fold-panes").shortcut(), "F11");
         assert_eq!(get("play").shortcut(), "F5");
-        assert_eq!(get("home").label, "Start page");
+        assert_eq!(get("home").label, "Home");
         assert_eq!(get("home").shortcut(), "Cmd+1");
         // The strip's keys are Window > Tabs rows.
         assert_eq!(get("close-page").shortcut(), "Cmd+W");
@@ -879,12 +879,12 @@ mod tests {
     fn close_page_is_off_on_home_even_with_other_pages_open() {
         let mut app = App::new();
         let close = keyed(K::ClosePage).unwrap();
-        assert_eq!(off(&app, close).as_deref(), Some("Start is pinned and cannot be closed"));
+        assert_eq!(off(&app, close).as_deref(), Some("Home is pinned and cannot be closed"));
         app.open_page("games").unwrap();
         assert!(matches!(action(&app, close), Some(Action::ClosePage)));
         app.open_page("home").unwrap();
         assert!(action(&app, close).is_none());
-        assert_eq!(off(&app, close).as_deref(), Some("Start is pinned and cannot be closed"));
+        assert_eq!(off(&app, close).as_deref(), Some("Home is pinned and cannot be closed"));
     }
 
     /// The rows of the open scenario are off with none open and say why;

@@ -7,6 +7,9 @@ mod about;
 mod bsp_summary;
 pub(crate) mod controls;
 pub(crate) mod kit;
+/// What can be made, the first steps and what is new, for Home and the
+/// guide.
+mod guide;
 mod screens;
 #[cfg(feature = "native")]
 pub(crate) use screens::world_tools;
@@ -835,6 +838,9 @@ impl Studio {
         let level_shown = app.surface() != Surface::Scene
             || matches!(app.front_page(), Page::World | Page::Scripts | Page::Cinematics);
         let map = app.surface().is_map() && level_shown;
+        if screens::home::has_keys(app) {
+            return Context::Home;
+        }
         if screens::cinematic::has_keys(app) {
             return Context::Cinematic;
         }

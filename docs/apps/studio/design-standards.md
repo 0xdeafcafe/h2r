@@ -280,7 +280,7 @@ and right edges.
 
 ## Page head
 
-The [Start Page](design/start.md) has a head of its own. The other full-width link
+[Home](design/start.md) has a head of its own. The other full-width link
 pages (Session, Rendering, Objects, Devices, Games, Imports, Pose,
 Extract and the tool pages) share the standard `controls::page_head`
 (`ui/controls/page_head.rs`).

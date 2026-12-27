@@ -40,7 +40,7 @@ pub const TITLE_SIZE: f32 = 15.0;
 pub const PANE_TITLE_SIZE: f32 = 12.0;
 /// Chip and badge text and key caps, Medium.
 pub const MICRO_SIZE: f32 = 11.0;
-/// The Start Page's name and the Agent's setup only: one per screen.
+/// Home's name and the Agent's setup only: one per screen.
 pub const HERO_SIZE: f32 = 30.0;
 /// Code (JetBrains Mono): hex, digests, paths in a well.
 pub const CODE_SIZE: f32 = 12.0;
@@ -87,7 +87,7 @@ pub struct Fonts {
     pub pane_title: FontId,
     /// Selawik at [`MICRO_SIZE`]: chip and badge text, key caps.
     pub micro: FontId,
-    /// Selawik Semilight at [`HERO_SIZE`]: the Start Page's name, the Agent's setup.
+    /// Selawik Semilight at [`HERO_SIZE`]: Home's name, the Agent's setup.
     pub hero: FontId,
     /// The Lucide icons on their own (Inter merged in after them), for
     /// glyphs at sizes other than 13 through `push_font_with_size`; its
@@ -5017,7 +5017,7 @@ pub fn caption(ui: &Ui, fonts: &Fonts, text: &str, colour: Option<[f32; 4]>) {
     ui.text_colored(colour.unwrap_or(DIM), text);
 }
 
-/// A hero line: the Start Page's name and the Agent's setup only
+/// A hero line: Home's name and the Agent's setup only
 /// (one per screen).
 pub fn hero(ui: &Ui, fonts: &Fonts, text: &str) {
     let _font = ui.push_font(fonts.hero);

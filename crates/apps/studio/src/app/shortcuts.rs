@@ -35,6 +35,8 @@ pub enum Context {
     TagData,
     /// The Browser has the focus.
     Browser,
+    /// Home: where somebody was, and the ways in.
+    Home,
     /// The Cinematic screen, its timeline and its picture.
     Cinematic,
     /// The Sound screen: a sound's tracks.
@@ -73,8 +75,9 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 23] = [
+    pub const ALL: [Context; 24] = [
         Context::Global,
+        Context::Home,
         Context::Scene,
         Context::Viewport,
         Context::Outliner,
@@ -108,6 +111,7 @@ impl Context {
             Context::Scene
             | Context::TagData
             | Context::Browser
+            | Context::Home
             | Context::Cinematic
             | Context::Sound
             | Context::Package
@@ -158,6 +162,7 @@ impl Context {
             Context::MeshEdit => "mesh-edit",
             Context::TagData => "data",
             Context::Browser => "browser",
+            Context::Home => "home",
             Context::Cinematic => "cinematic",
             Context::Sound => "sound",
             Context::Package => "package",
@@ -188,6 +193,7 @@ impl Context {
             Context::MeshEdit => "Edit mode",
             Context::TagData => "Tag data",
             Context::Browser => "Browser",
+            Context::Home => "Home",
             Context::Cinematic => "Cinematic",
             Context::Sound => "Sound",
             Context::Package => "Package",
@@ -417,7 +423,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(cmd("Y"), X::Global, C::Redo, "Redo"),
     shell(cmd("F"), X::Global, C::Find, "Search the focused panel, else the page"),
     shell(cmd(";"), X::Global, C::SearchLeft, "Search the pane at the left"),
-    shell(cmd("1"), X::Global, C::Home, "Start page"),
+    shell(cmd("1"), X::Global, C::Home, "Home"),
     shell(cmd("Enter"), X::Global, C::PreviewInGame, "Preview in game"),
     shell(key("Space"), X::Global, C::Peek, "Peek the chip under the mouse"),
     shell(cmd("["), X::Global, C::ChainBack, "Back to what the editor showed before"),
@@ -658,6 +664,18 @@ pub const TABLE: &[Shortcut] = &[
     panel(cmd("I"), X::Sound, "Import a sound"),
     panel(key("F"), X::Sound, "Fit what is picked, or all of it"),
     panel(key("Escape"), X::Sound, "Stop, or pick nothing"),
+    // Home (`ui::screens::home`).
+    panel(cmd("N"), X::Home, "Make something new"),
+    over(panel(cmd("O"), X::Home, "Open a level")),
+    panel(key("Up"), X::Home, "The one opened after"),
+    panel(key("Down"), X::Home, "The one opened before"),
+    panel(key("Enter"), X::Home, "Open it where you left it"),
+    panel(key("Delete"), X::Home, "Take it off the list"),
+    panel(key("1"), X::Home, "Open the first of the list"),
+    panel(key("2"), X::Home, "Open the second"),
+    panel(key("3"), X::Home, "Open the third"),
+    panel(key("4"), X::Home, "Open the fourth"),
+    panel(key("5"), X::Home, "Open the fifth"),
     // The Package screen (`ui::screens::package`).
     over(panel(cmd("Enter"), X::Package, "Send the package to a game")),
     panel(key("Delete"), X::Package, "Take the item out"),
