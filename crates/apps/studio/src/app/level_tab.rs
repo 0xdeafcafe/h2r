@@ -168,7 +168,10 @@ impl App {
 /// The tool Done and Esc return to from Geometry: the one before it, else
 /// the Outliner.
 pub(crate) fn leave_target(before: Option<LevelTab>) -> LevelTab {
-    before.filter(|t| *t != LevelTab::Geometry).unwrap_or(LevelTab::Outliner)
+    // The rest go with a tool of the World's, which would come into the
+    // hand again in place of the one that was asked for.
+    let own = |t: &LevelTab| matches!(t, LevelTab::Geometry | LevelTab::Environment | LevelTab::Lighting | LevelTab::Encounters);
+    before.filter(|t| !own(t)).unwrap_or(LevelTab::Outliner)
 }
 
 #[cfg(test)]
@@ -179,8 +182,10 @@ mod exit_tests {
     /// Done and Esc go back to the tool before Geometry, else the Outliner.
     #[test]
     fn leaving_geometry_returns_to_the_tool_before_it() {
-        assert_eq!(leave_target(Some(LevelTab::Environment)), LevelTab::Environment);
-        assert_eq!(leave_target(Some(LevelTab::Geometry)), LevelTab::Outliner);
+        assert_eq!(leave_target(Some(LevelTab::Firefight)), LevelTab::Firefight);
+        for own in [LevelTab::Geometry, LevelTab::Environment, LevelTab::Lighting, LevelTab::Encounters] {
+            assert_eq!(leave_target(Some(own)), LevelTab::Outliner, "{own:?} is a tool's own");
+        }
         assert_eq!(leave_target(None), LevelTab::Outliner);
     }
 

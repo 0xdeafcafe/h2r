@@ -1,4 +1,4 @@
-//! The Look tab's **Background** card (docs/apps/studio/pose-studio.md,
+//! The Light and background pane's **Background** card (docs/apps/studio/pose-studio.md,
 //! "Background"): the kind's switch (Studio, Colour, Sky, Level, Transparent),
 //! then the kind's rows: the sweep's floor and backdrop colours, its Floor
 //! switch and its contact shadow; the Colour's swatch and chips; the Sky's
@@ -10,7 +10,7 @@
 use super::*;
 use crate::app::pose_background::{CHIPS, Kind};
 
-/// The card, first in the Look tab.
+/// The card, first in its pane.
 pub(super) fn background_card(ui: &Ui, app: &mut App, st: &PoseUi) {
     let changed = app.pose.background != Default::default() || app.pose.sky.is_some() || app.pose.level.is_some() || app.pose.spot.is_some();
     let acts = [controls::drawer::Act::button("Reset", "pose-background-reset", ButtonKind::Ghost)

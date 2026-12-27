@@ -335,7 +335,7 @@ fn in_sight(across: f32, left: f32, wide: f32, held: f32, room: f32) -> f32 {
 }
 
 /// The text typed this frame, without control characters.
-fn typed_now() -> String {
+pub(super) fn typed_now() -> String {
     // SAFETY: copies the queue of the UI thread's context before any other
     // call can change it.
     let queue = unsafe { &(*sys::igGetIO_Nil()).InputQueueCharacters };
@@ -351,7 +351,7 @@ fn typed_now() -> String {
         .collect()
 }
 
-fn popup_open(ui: &Ui) -> bool {
+pub(super) fn popup_open(ui: &Ui) -> bool {
     ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP)
 }
 

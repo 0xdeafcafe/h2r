@@ -1808,7 +1808,7 @@ impl Session {
     /// that changed are written.
     pub fn gesture_set(&mut self, position: Vec3, ypr: Vec3) -> Result<()> {
         self.begin_gesture();
-        if self.stood_selected.is_some() {
+        if self.selected_stood().is_some() {
             self.move_stood(position, ypr[0]);
             return Ok(());
         }

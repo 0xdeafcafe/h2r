@@ -50,8 +50,6 @@ fn surgery_needs_an_open_area_and_the_floor_grows_to_its_piece() {
     app.dispatch(act(SurgeryAction::SelectConnected));
     assert_eq!(app.bsp_status().unwrap().selected, 2);
 
-    app.dispatch(act(SurgeryAction::ShowOpenEdges(true)));
-    assert!(app.surgery.show_open_edges);
     app.dispatch(act(SurgeryAction::PickInstance(Some((0, 0)))));
     assert_eq!(app.surgery.instance, Some((0, 0)));
     let _ = std::fs::remove_dir_all(dir);

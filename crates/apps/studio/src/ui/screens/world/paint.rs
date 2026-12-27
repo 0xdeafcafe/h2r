@@ -3,19 +3,23 @@
 //! editor"). What a layer or a thing does is `app::terrain::coat`'s.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
-use dear_imgui_rs::Ui;
+use dear_imgui_rs::{TextureId, Ui};
 use ground_edit::{By, Look, Paint as Coat, Rule, When};
-use level_palettes::{Entry, Filter, Palette, Route, Source, Within};
+use level_palettes::{Catalogue, Entry, Filter, Palette, Route, Within};
 use map::FourCC;
 
 use super::hand::Hand;
 use super::land::{self, Draft};
+use super::pieces;
 use crate::app::App;
+use crate::app::map_pack::Picture;
 use crate::app::terrain::coat::{LAYERS, THINGS, material_words, rule_of, usual_room};
 use crate::app::terrain::{CoatTool, Under};
 use crate::app::world_tool::WorldTool;
 use crate::ui::kit::button::{self, Button, Tool};
+use crate::ui::kit::card::{Card, SMALL};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{self, Combo, Number};
 use crate::ui::kit::icon::Icon;
@@ -32,6 +36,11 @@ const PANE: &str = "paint";
 const SIDES: [(&str, &str); 2] = [("Ground", "What the ground is made of, in layers"), ("Things", "Rocks, plants, animals and the rest of the palettes")];
 /// The things listed until the rest are asked for.
 const FEW: usize = 60;
+/// Tiles beside each other in the pane, and the room between them.
+const ACROSS: usize = 3;
+const GAP: f32 = space::ICON;
+/// What the pictures' textures are kept under.
+const PICTURES: &str = "paint:";
 /// The least and most a height limit is, in world units.
 const DEEP: f32 = 4_096.0;
 
@@ -39,8 +48,11 @@ const DEEP: f32 = 4_096.0;
 struct Thing {
     id: String,
     name: String,
-    size: String,
+    /// The level it is from.
+    from: String,
     does: String,
+    /// Its palette's.
+    icon: Icon,
     /// Why the brush cannot lay it, if it cannot.
     off: Option<&'static str>,
 }
@@ -65,6 +77,10 @@ pub(super) struct Paint {
     palette: Option<usize>,
     find: String,
     all: bool,
+    /// The things as words, not as pictures.
+    words: bool,
+    /// The store the pictures on the GPU are of (`ThingPictures::turn`).
+    turn: u32,
     listed: Option<(Key, Vec<Thing>)>,
     /// Why the disc was not read, until it is tried again.
     unread: Option<String>,
@@ -72,7 +88,17 @@ pub(super) struct Paint {
 
 impl Default for Paint {
     fn default() -> Self {
-        Self { open: [true; 6], rule: Draft::default(), palette: Some(0), find: String::new(), all: false, listed: None, unread: None }
+        Self {
+            open: [true; 6],
+            rule: Draft::default(),
+            palette: Some(0),
+            find: String::new(),
+            all: false,
+            words: false,
+            turn: 0,
+            listed: None,
+            unread: None,
+        }
     }
 }
 
@@ -231,19 +257,21 @@ fn cannot(route: &Route<'_>, rocks: Option<&'static str>) -> Option<&'static str
     }
 }
 
-fn thing(entry: &Entry, held: &HashSet<(FourCC, &str)>, rocks: Option<&'static str>) -> Thing {
+fn thing(catalogue: &Catalogue, entry: &Entry, held: &HashSet<(FourCC, &str)>, rocks: Option<&'static str>) -> Thing {
     let holds = |group: &str, path: &str| tags::defs::parse_fourcc(group).is_some_and(|g| held.contains(&(g, path)));
-    let path = match &entry.source {
-        Source::Tag { path, .. } => path.as_str(),
-        Source::Level(_) => entry.why.as_str(),
-    };
     Thing {
         id: entry.id(),
-        name: entry.name.clone(),
-        size: entry.extents.map_or_else(String::new, |[x, y, z]| format!("{x:.1} \u{d7} {y:.1} \u{d7} {z:.1}")),
-        does: format!("{path}. In {}", entry.maps.join(", ")),
+        name: entry.own_name().to_owned(),
+        from: catalogue.from(entry),
+        does: pieces::does(entry),
+        icon: pieces::icon_of(entry),
         off: cannot(&entry.route(holds), rocks),
     }
+}
+
+/// `picture` on the GPU, once it is drawn.
+fn texture(cx: &mut Cx<'_, '_>, id: &str, picture: Option<Arc<Picture>>) -> Option<TextureId> {
+    cx.studio.map_list.picture(cx.gpu, &format!("{PICTURES}{id}"), &picture?)
 }
 
 impl Paint {
@@ -277,12 +305,14 @@ impl Paint {
             // The last lies over the rest, so it is first in the list.
             for (at, material) in coat.materials.iter().enumerate().rev() {
                 let (name, note) = (material_words(&material.name), lays(&coat, at));
+                let picture = cx.app.material_picture(&material.name);
+                let picture = texture(cx, &material.name, picture);
                 let hit = Layer {
                     id: &format!("paint-layer-{at}"),
                     tip: Tip::new(&name, "A stroke paints the picked layer").note(&material.name),
                     note: &note,
                     share: &land::percent(shares.get(at).copied().unwrap_or(0.0)),
-                    picture: None,
+                    picture,
                     icon: Icon::Material,
                     selected: at == picked,
                     focused: cx.focused,
@@ -427,8 +457,22 @@ impl Paint {
                 (self.palette, self.all) = (n.checked_sub(1), false);
             }
         });
-        let w = ui.content_region_avail()[0];
+        let at = ui.cursor_screen_pos();
+        let w = ui.content_region_avail()[0] - 2.0 * size::TOOL - space::ICON;
         field::search(ui, "paint-find", Tip::new("Find a thing", "By its name, what it is made of, or its tag"), "Find a thing", &mut self.find, w);
+        for (n, (id, icon, name, does)) in [
+            ("paint-tiles", Icon::Tiles, "Pictures", "Shows each thing by its picture"),
+            ("paint-list", Icon::List, "List", "Shows the things by name, one under another"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            ui.set_cursor_screen_pos([at[0] + w + space::ICON + n as f32 * size::TOOL, mid(at[1], size::SEARCH, size::TOOL)]);
+            if Tool::new(id, icon, name, does).switch(self.words == (n == 1)).show(ui) {
+                self.words = n == 1;
+            }
+        }
+        end_at(ui, [at[0], at[1] + size::SEARCH + space::ICON]);
         self.list(cx.app);
         let Some((_, things)) = &self.listed else { return None };
         if things.is_empty() {
@@ -437,14 +481,29 @@ impl Paint {
         let full = format!("The brush lays up to {THINGS} things at once");
         let shown = if self.all { things.len() } else { things.len().min(FEW) };
         let mut asked = None;
-        for thing in &things[..shown] {
+        let [x, y] = ui.cursor_screen_pos();
+        let room = ui.content_region_avail()[0] - 2.0 * space::EDGE;
+        let w = ((room - (ACROSS - 1) as f32 * GAP) / ACROSS as f32).floor().max(40.0);
+        for (n, thing) in things[..shown].iter().enumerate() {
             let on = picked.contains(&thing.id);
             let off = thing.off.or((picked.len() >= THINGS && !on).then_some(full.as_str()));
-            let icon = if on { Icon::Done } else { Icon::Scenery };
-            let row = Row::new(&thing.id, &thing.name).icon(icon).note(&thing.size).list().selected(on, cx.focused).does(&thing.does).off(off).show(ui);
-            if row.clicked {
+            let clicked = if self.words {
+                let icon = if on { Icon::Done } else { thing.icon };
+                Row::new(&thing.id, &thing.name).icon(icon).note(&thing.from).list().selected(on, cx.focused).does(&thing.does).off(off).show(ui).clicked
+            } else {
+                ui.set_cursor_screen_pos([x + space::EDGE + (n % ACROSS) as f32 * (w + GAP), y + GAP + (n / ACROSS) as f32 * (SMALL[1] + GAP)]);
+                // Only what is on screen is drawn off the disc.
+                let picture = if ui.is_rect_visible([w, SMALL[1]]) { cx.app.thing_picture(&thing.id) } else { None };
+                let picture = texture(cx, &thing.id, picture);
+                let tip = Tip::new(&thing.name, &thing.does);
+                Card { id: &thing.id, tip, note: &thing.from, picture, icon: thing.icon, selected: on, off }.small(ui, w, "").clicked
+            };
+            if clicked && off.is_none() {
                 asked = Some((thing.id.clone(), !on));
             }
+        }
+        if !self.words && shown > 0 {
+            end_at(ui, [x, y + 2.0 * GAP + shown.div_ceil(ACROSS) as f32 * (SMALL[1] + GAP)]);
         }
         if shown < things.len() {
             let words = format!("Show all {}", things.len());
@@ -497,7 +556,7 @@ impl Paint {
         let within = self.palette.map_or(Within::Palettes, |n| Within::One(Palette::ALL[n]));
         let filter = Filter { within, text: key.find.clone(), ..Filter::default() };
         let held: HashSet<(FourCC, &str)> = app.tags.tags().iter().map(|t| (t.group, t.name.as_str())).collect();
-        let mut things: Vec<Thing> = catalogue.entries.iter().filter(|e| filter.takes(e)).map(|e| thing(e, &held, rocks)).collect();
+        let mut things: Vec<Thing> = catalogue.entries.iter().filter(|e| filter.takes(e)).map(|e| thing(catalogue, e, &held, rocks)).collect();
         things.sort_by_key(|t| t.off.is_some());
         self.listed = Some((key, things));
     }
@@ -660,10 +719,17 @@ impl Hand for Paint {
 
     fn pane(&mut self, _id: &str, cx: &mut Cx<'_, '_>) {
         let (ui, room) = (cx.ui, cx.room);
+        let turn = cx.app.thing_pictures.turn();
+        if std::mem::replace(&mut self.turn, turn) != turn {
+            cx.studio.map_list.forget(cx.gpu, PICTURES);
+        }
         self.sides(cx);
         scroll(ui, "##paint-pane", [room[0], (room[1] - size::PANE_TOOLS).max(1.0)], || {
             if cx.app.paints_things() { self.things(cx) } else { self.layers(cx) }
         });
+        if cx.app.thing_pictures.waiting() {
+            crate::perf::keep_drawing("paint pictures");
+        }
     }
 
     fn facts(&self, app: &App) -> Option<(String, String)> {

@@ -98,6 +98,7 @@ pub(super) fn all() -> Vec<Box<dyn Hand>> {
     all.push(Box::new(super::water::Water::default()));
     all.push(Box::new(nature::Sky));
     all.push(Box::new(nature::Light));
+    all.push(Box::new(super::geometry::Geometry::default()));
     all.push(Box::new(squads::Squads::default()));
     all.push(Box::new(events::Events::default()));
     all

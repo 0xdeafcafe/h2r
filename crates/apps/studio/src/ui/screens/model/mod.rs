@@ -10,7 +10,7 @@
 mod clips;
 mod damage;
 mod looks;
-mod parts;
+pub(super) mod parts;
 mod picture;
 mod port;
 mod side;
@@ -216,7 +216,7 @@ fn front(app: &App, page: Page) -> bool {
 
 /// Its keys are free: nothing is typed, no list is open and no part of the
 /// window has the ring.
-fn free(ui: &Ui) -> bool {
+pub(super) fn free(ui: &Ui) -> bool {
     let popup = ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP);
     !popup && !ui.io().want_text_input() && !keys::steering()
 }

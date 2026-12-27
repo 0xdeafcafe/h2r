@@ -238,6 +238,16 @@ error (`scenario: unknown field ...`) and every field is optional.
   `pickup` or `drop` of an objective sets or clears its carrier. A zone
   that living players of one team alone are inside is held by it, which
   is what `ticks_held(zone, team)` counts.
+- `expect` makes it a test: `{"scores": {"0": 3}, "teams": {"0": 3},
+  "ended": true, "calls": {"spawn_objective": 2}}`, each part optional.
+  A miss prints `FAIL <file>:<line>: player 0 scored 2, not 3` with the
+  line of the handler behind it, and the exit status is 1. With no
+  `expect`, a run with no script error passes (`rules::expect`).
+- Keep a script's scenarios in `scenarios/` beside it, named for it:
+  `my_mode_steal.json` is `my_mode.rules`'s. Studio's Game types screen
+  lists and runs those, the built-in's own for a built-in
+  (`rules::builtin::scenarios`), and compares a `.expected` printout
+  beside one.
 - Output: `tick N: K calls`, the final player rows (team, score, lives,
   alive), team scores, then `result:` one of `the round was still running`,
   `the script ended the round at tick T`, or `script error <kind> at tick

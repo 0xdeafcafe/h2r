@@ -520,7 +520,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("engine-vr", M::Game, "Inspect", i::GLASSES, "VR", "Hands, grips and test scenes in a headset", R::Page("vr")),
     // Animate: poses, cinematics and films.
     def("pose", M::Animate, "", i::RUN, "Pose", "Pose a character and its face, drawn live", R::Page("pose")),
-    def("new-cinematic", M::Animate, "Cinematics", i::CLAPPERBOARD, "New cinematic", "Start a cinematic draft in the open level", R::Act(new_cinematic)),
+    def("new-cinematic", M::Animate, "Cinematics", i::CLAPPERBOARD, "New cinematic", "Asks how it starts, and makes it in the open level", R::Act(new_cinematic)),
     def("cinematic-drafts", M::Animate, "Cinematics", i::CLAPPERBOARD, "Cinematic drafts", "The open level's cinematic drafts", R::Act(cinematic_drafts)),
     def("films", M::Animate, "Films", i::FILM, "Captures", "Films, screenshots and Theater's clips", R::Page("films")),
     // Tools.
