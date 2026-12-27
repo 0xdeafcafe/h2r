@@ -8,7 +8,7 @@
 
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use bitmap_edit::unwrap::{self, FaceName, Lay, Line, Lines, Look, Unwrap};
 use map::TagId;
@@ -24,6 +24,7 @@ use crate::app::{App, tag_api};
 
 pub mod held;
 mod pieces;
+pub mod points;
 pub use self::pieces::{EVEN, Row, Survey};
 
 /// The one material an [`Unwrap`] of [`Laid`] has.
@@ -166,6 +167,7 @@ pub struct Laid {
     /// usual.
     pub spread: [f32; 2],
     colours: HashMap<u32, [u8; 3]>,
+    points: OnceLock<points::Points>,
 }
 
 impl Laid {
@@ -192,7 +194,7 @@ impl Laid {
                 stretched.push((uv.map(|p| [p[0] * size[0] as f32, p[1] * size[1] as f32]), colour));
             }
         }
-        Self { material, size, tile, unwrap, faces_round, pieces_round, stretched, spread, colours }
+        Self { material, size, tile, unwrap, faces_round, pieces_round, stretched, spread, colours, points: OnceLock::new() }
     }
 
     pub fn faces(&self) -> usize {
@@ -228,6 +230,16 @@ impl Laid {
         on.map(|uv| uv.map(|p| [p[0] * size[0], p[1] * size[1]])).collect()
     }
 
+}
+
+/// Where the pointer meets the model: the face there with its material, and
+/// which of its corners and of its sides is the nearest.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Met {
+    pub face: u32,
+    pub material: u16,
+    pub corner: u8,
+    pub side: [u8; 2],
 }
 
 /// The faces of a posed model where they are, to find one under the pointer
@@ -289,6 +301,26 @@ impl Skinned {
         Some((face, material, far))
     }
 
+    /// What is the nearest to `at` of `face`, which [`Self::at`] found there.
+    pub fn met(&self, (face, material): (u32, u16), camera: &Camera, aspect: f32, at: [f32; 2]) -> Met {
+        let flat = |[x, y]: [f32; 2]| [x * aspect, y];
+        let corners = || {
+            let mut out = [[0.0; 2]; 3];
+            for (to, i) in out.iter_mut().zip(self.faces.get(*self.by.get(&face)?)?) {
+                *to = flat(project(camera, aspect, self.points[*i as usize])?.0);
+            }
+            Some(out)
+        };
+        let (mut corner, mut side) = (0, 0);
+        if let Some(c) = corners() {
+            let to = flat(at);
+            let least = |far: [f32; 3]| (0..3u8).min_by(|a, b| far[usize::from(*a)].total_cmp(&far[usize::from(*b)])).unwrap_or(0);
+            corner = least(c.map(|p| (p[0] - to[0]).hypot(p[1] - to[1])));
+            side = least([0, 1, 2].map(|k| points::beside(to, [c[k], c[(k + 1) % 3]])));
+        }
+        Met { face, material, corner, side: [side, (side + 1) % 3] }
+    }
+
     /// The sides of `faces` that only one of them has, by their corners.
     /// Corners in one place at rest are one, whatever their pictures do.
     pub fn rim(&self, faces: &[u32]) -> Vec<[u32; 2]> {
@@ -309,6 +341,12 @@ impl Skinned {
         let mut alone: Vec<usize> = seen.into_values().filter_map(|(at, times)| (times == 1).then_some(at)).collect();
         alone.sort_unstable();
         alone.into_iter().map(|at| sides[at]).collect()
+    }
+
+    /// Sides by their face and which two of its corners they are between, as
+    /// [`Self::rim`] has them.
+    pub fn sides(&self, of: impl IntoIterator<Item = (u32, [u8; 2])>) -> Vec<[u32; 2]> {
+        of.into_iter().filter_map(|(n, side)| Some(side.map(|k| self.faces.get(*self.by.get(&n)?)?.get(usize::from(k)).copied()))).filter_map(|[a, b]| Some([a?, b?])).collect()
     }
 
     /// `rim` as `camera` sees it, 0 to 1 from the top left. A side that is
@@ -456,7 +494,7 @@ impl App {
 
 #[cfg(test)]
 #[path = "laid_tests.rs"]
-mod tests;
+pub(crate) mod tests;
 
 #[cfg(test)]
 #[path = "laid/held_tests.rs"]

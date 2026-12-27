@@ -139,7 +139,7 @@ pub(super) mod lay {
     use scenario_edit::native_view::preview::Piece;
 
     use super::super::side::Side;
-    use super::laid::{Shown, Skinned};
+    use super::laid::{Met, Shown, Skinned};
     use super::{Cx, Desk, Facts, Icon, feedback};
     use crate::ui::kit::marks::Over;
 
@@ -174,9 +174,9 @@ pub(super) mod lay {
             None
         }
 
-        pub(in super::super) fn over(&mut self, _: Option<(u32, u16)>) {}
+        pub(in super::super) fn over(&mut self, _: Option<Met>) {}
 
-        pub(in super::super) fn press(&mut self, _: Option<(u32, u16)>, _: Option<&str>) {}
+        pub(in super::super) fn press(&mut self, _: Option<Met>, _: bool, _: Option<&str>) {}
 
         pub(in super::super) fn on_model(&mut self, _: &Over, _: &Skinned, _: &Camera, _: f32) {}
 
@@ -239,6 +239,9 @@ pub(super) mod laid {
         []
     }
 
+    /// Where the pointer meets a face.
+    pub(in super::super) struct Met;
+
     pub(in super::super) struct Skinned;
 
     impl Skinned {
@@ -252,6 +255,10 @@ pub(super) mod laid {
 
         pub(in super::super) fn at(&self, _: &Camera, _: f32, _: [f32; 2]) -> Option<(u32, u16, f32)> {
             None
+        }
+
+        pub(in super::super) fn met(&self, _: (u32, u16), _: &Camera, _: f32, _: [f32; 2]) -> Met {
+            Met
         }
     }
 }

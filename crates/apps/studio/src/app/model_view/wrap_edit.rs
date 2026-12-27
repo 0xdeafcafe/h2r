@@ -7,7 +7,7 @@
 //! shown, by where their corners are and lie, and each change is one step of
 //! Undo over all of those.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use geometry_edit::mesh_edit::{FaceId, Mesh, MeshOp, SelectHow, SelectMode};
@@ -53,6 +53,21 @@ pub(crate) enum WrapOp {
     Own,
     /// Every piece of the material, beside each other.
     Pack,
+}
+
+impl WrapOp {
+    /// What it does to the box `ends`, when it is a matter of that alone:
+    /// those can be done to points too.
+    pub(crate) fn map(self, ends: held::Ends) -> Option<Map> {
+        let middle = [0, 1].map(|i| (ends[0][i] + ends[1][i]) * 0.5);
+        match self {
+            Self::By(map) => Some(map),
+            Self::Move(by) => Some(Map::shift(by)),
+            Self::Turn(by) => Some(Map::turn(middle, by)),
+            Self::Size(by) => Some(Map::size(middle, by)),
+            _ => None,
+        }
+    }
 }
 
 /// What is known of the parts that are shown.
@@ -140,6 +155,32 @@ impl Names {
     }
 }
 
+/// What is done to each mesh.
+type Steps = Vec<(MeshTarget, Vec<MeshOp>)>;
+
+/// The step that lays corners of `meshes` where `to` says: each by its face
+/// as it is drawn, where it is on the model, and where it goes.
+fn laid_at(names: &Names, meshes: &[(MeshTarget, Arc<Mesh>)], to: &[(u32, [f32; 3], [f32; 2])]) -> Steps {
+    let bits = |p: [f32; 3]| p.map(|v| (v + 0.0).to_bits());
+    let mut all: BTreeMap<(usize, u32, u32), [f32; 2]> = BTreeMap::new();
+    for (face, at, uv) in to {
+        for (target, f) in names.of(&[*face]) {
+            let Some(n) = meshes.iter().position(|(t, _)| *t == target) else { continue };
+            let mesh = &meshes[n].1;
+            for (k, l) in mesh.face_loops(f).into_iter().enumerate() {
+                if bits(mesh.position(mesh.loop_vert(l))) == bits(*at) {
+                    all.insert((n, f.0, k as u32), *uv);
+                }
+            }
+        }
+    }
+    let mut out: BTreeMap<usize, Vec<(u32, u32, [f32; 2])>> = BTreeMap::new();
+    for ((n, face, corner), uv) in all {
+        out.entry(n).or_default().push((face, corner, uv));
+    }
+    out.into_iter().map(|(n, corners)| (meshes[n].0, vec![MeshOp::UvPlace { corners }])).collect()
+}
+
 /// Faces, and what is done to them once they alone are picked.
 type Doing = (Vec<u32>, Vec<MeshOp>);
 
@@ -158,12 +199,11 @@ fn plan(laid: &Laid, faces: &[u32], op: WrapOp) -> Result<Vec<Doing>, String> {
         return Ok(out);
     }
     let held = laid.hold(faces).ok_or("Pick a face first")?;
+    if let Some(map) = op.map(held.ends) {
+        return moved(&held, map);
+    }
     let middle = held.middle();
     let map = match op {
-        WrapOp::By(map) => map,
-        WrapOp::Move(by) => Map::shift(by),
-        WrapOp::Turn(by) => Map::turn(middle, by),
-        WrapOp::Size(by) => Map::size(middle, by),
         WrapOp::Mirror => Map::size(middle, [-1.0, 1.0]),
         WrapOp::Straighten => match held.leans() {
             Some(by) if by.abs() > 0.05 => Map::turn(middle, -by),
@@ -176,7 +216,7 @@ fn plan(laid: &Laid, faces: &[u32], op: WrapOp) -> Result<Vec<Doing>, String> {
             let to = MeshOp::UvTransform { matrix: laid.from_square(square, at) };
             return Ok(vec![(faces.to_vec(), vec![lay, to])]);
         }
-        WrapOp::Pack => unreachable!("done above"),
+        _ => unreachable!("done above"),
     };
     moved(&held, map)
 }
@@ -293,7 +333,7 @@ impl App {
     /// the copies of its parts that are drawn from further away.
     pub(crate) fn wrap_edit(&mut self, tag: TagId, laid: &Laid, faces: &[u32], op: WrapOp, paint: Paint) -> Result<Done, String> {
         let names = self.wrap_names(tag)?;
-        let mut steps: Vec<(MeshTarget, Vec<MeshOp>)> = Vec::new();
+        let mut steps: Steps = Vec::new();
         for (faces, ops) in plan(laid, faces, op)? {
             let mut by: Vec<(MeshTarget, Vec<u32>)> = Vec::new();
             for (target, face) in names.of(&faces) {
@@ -319,6 +359,27 @@ impl App {
                 }
             }
         }
+        let said = self.wrap_do(tag, steps, paint)?;
+        Ok(Done { names: names.of(faces), said })
+    }
+
+    /// The same for points: `points` of [`Laid::points`] go where `map` puts
+    /// them, with the corners alone that are there.
+    pub(crate) fn wrap_points(&mut self, tag: TagId, laid: &Laid, points: &[u32], map: Map, paint: Paint) -> Result<Done, String> {
+        let to = laid.corners_at(points, &held::sound(map)?)?;
+        let names = self.wrap_names(tag)?;
+        let steps = laid_at(&names, &self.wrap_meshes(tag)?, &to);
+        if steps.is_empty() {
+            return Err(NOWHERE.to_owned());
+        }
+        let said = self.wrap_do(tag, steps, paint)?;
+        let faces: BTreeSet<u32> = to.into_iter().map(|(face, ..)| face).collect();
+        Ok(Done { names: names.of(&faces.into_iter().collect::<Vec<_>>()), said })
+    }
+
+    /// Does `steps` to the parts that are shown, with all that goes along:
+    /// what there is to say of that.
+    fn wrap_do(&mut self, tag: TagId, mut steps: Steps, paint: Paint) -> Result<Vec<String>, String> {
         self.modeling.session.seal();
         let changes = self.wrap_changes(tag, &steps)?;
         let (copies, mut said) = self.wrap_far(tag, &changes)?;
@@ -331,7 +392,7 @@ impl App {
             self.repaint_with(serial, pictures)?;
         }
         self.push_geometry_changes();
-        Ok(Done { names: names.of(faces), said })
+        Ok(said)
     }
 }
 
@@ -349,7 +410,7 @@ mod tests {
         let vertex = |n: usize| ModelVertex { position: e.positions[n], uv: e.corners[n].uv, ..ModelVertex::default() };
         let draws = vec![ModelDraw { material: e.materials[0], first_index: 0, index_count: e.triangles.len() as u32 * 3 }];
         let model = Model { vertices: (0..e.positions.len()).map(vertex).collect(), indices: e.triangles.iter().flatten().copied().collect(), draws, ..Model::default() };
-        Piece { model: NativeModel::of_model(TagId(1), model), mode: TagId(1), untextured: Vec::new(), picked: Vec::new(), skeleton: Vec::new(), node_names: Vec::new() }
+        Piece { model: NativeModel::of_model(TagId(1), model), mode: TagId(1), untextured: Vec::new(), picked: Vec::new(), left_off: Vec::new(), skeleton: Vec::new(), node_names: Vec::new() }
     }
 
     fn hand(mesh: Mesh) -> (Names, Laid, MeshTarget, Mesh) {
@@ -382,6 +443,25 @@ mod tests {
         let mut back: Vec<FaceId> = names.of(&both).into_iter().map(|(_, f)| f).collect();
         back.dedup();
         assert_eq!(back, faces);
+    }
+
+    #[test]
+    fn a_point_moves_alone_and_with_every_face_it_is_of() {
+        let (names, laid, target, mut mesh) = hand(fixtures::grid(2, 1, 1.0));
+        // The point both faces share, at the middle of the picture's top.
+        let point = laid.points().near([64.0, 0.0], 0.5);
+        assert_eq!(point.len(), 1);
+        let to = laid.corners_at(&point, &Map::shift([12.8, 6.4])).unwrap();
+        let steps = laid_at(&names, &[(target, Arc::new(mesh.clone()))], &to);
+        let [(_, ops)] = &steps[..] else { panic!("one mesh: {steps:?}") };
+        let MeshOp::UvPlace { corners } = &ops[0] else { panic!("corners are laid") };
+        assert_eq!(corners.len(), 2, "a corner of each of its two faces, once");
+        let before: Vec<[f32; 2]> = mesh.face_ids().flat_map(|f| mesh.face_corners(f)).map(|c| c.uv).collect();
+        mesh.apply(&ops[0]).unwrap();
+        let after: Vec<[f32; 2]> = mesh.face_ids().flat_map(|f| mesh.face_corners(f)).map(|c| c.uv).collect();
+        let gone: Vec<_> = before.iter().zip(&after).filter(|(a, b)| a != b).collect();
+        assert_eq!(gone.len(), 2);
+        assert!(gone.iter().all(|(_, b)| (b[0] - 0.6).abs() < 1e-5 && (b[1] - 0.05).abs() < 1e-5));
     }
 
     #[test]
