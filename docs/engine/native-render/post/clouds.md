@@ -228,13 +228,13 @@ change is the sun's direction and colour in the block.
                           └─ back one ┘            └─ back ───────┘
 ```
 
-A fine step is the longer of the tag's shortest (`fine_step`: a 28th of the layer's thickness, `FINE_STEPS_ACROSS`, and no more than 0.5 of optical depth through a full cloud, `STEP_OD`) and 3.5% of the distance (`DT_GROWTH`), so a cloud is sampled as a volume near the eye and far cloud takes longer steps. The growth stops at a 14th of the ray's way through the layer (`ACROSS`), so a thin sheet high up is still a volume and not one sample of it. The ray starts a coarse step times the dither into the slab. A coarse step samples weather and shape only (clear weather costs one fetch, two where the weather is pushed aside, and strides two coarse steps, `CLEAR_STRIDE`); one that finds cloud backs up a coarse step, never over ground searched already, and goes on fine, with the larger sample and the detail; nine fine steps without cloud, each 1.3 of a fine step (`EMPTY_RUN`, `EMPTY_STEP`), go back to coarse. A ray takes at most 128 samples.
+A fine step is the longer of the tag's shortest (`fine_step`: a 28th of the layer's thickness, `FINE_STEPS_ACROSS`, and no more than 0.5 of optical depth through a full cloud, `STEP_OD`) and 4.5% of the distance (`DT_GROWTH`), so a cloud is sampled as a volume near the eye and far cloud takes longer steps. The growth stops at a 14th of the ray's way through the layer (`ACROSS`), so a thin sheet high up is still a volume and not one sample of it. The ray starts a coarse step times the dither into the slab. A coarse step samples weather and shape only (clear weather costs one fetch, two where the weather is pushed aside, and strides two coarse steps, `CLEAR_STRIDE`); one that finds cloud backs up a coarse step, never over ground searched already, and goes on fine, with the larger sample and the detail; nine fine steps without cloud, each 1.3 of a fine step (`EMPTY_RUN`, `EMPTY_STEP`), go back to coarse. A ray takes at most 128 samples.
 
 A fine step far off is longer than a rim is deep, so the first one that finds cloud goes back: two halvings (`FACE_HALVINGS`) find the face between it and the last clear place, and the steps start again there at 0.6 of a fine one, each twice the last up to a whole one (`FACE_STEP`, `FACE_GROWTH`). Only these steps take the light and the cloud above. So a rim is a slope, not hit or missed, and a lit face takes its light at the face.
 
 It ends at the transmittance floor (`transmittance_floor`: 0.01 for cumulus up to 0.05 for wisps, and a step never takes it lower; the cover is counted over the floor, so a ray that stops there is opaque), at `max_distance` along the ray, and where the coverage is gone (0.8 of `max_distance` across the ground). The cover fades below `horizon_fade_deg` of elevation (4 to 10 degrees on the shipped tags), so the painted horizon stays, by the haze's share, and, where the sky keeps a painted cloud layer (`keep_painted`), in over the blend band (`volume_share`, [The painted clouds](#the-painted-clouds)). The cirrus fades the same way.
 
-The dither is a lattice over the ray's world direction in cells of a march texel's angle (`cone`, `DITHER`), so march texels side by side start evenly apart, which the resolve's tent adds up, and both eyes share it; it moves on by the golden ratio each time the texel is marched, every fourth frame.
+The dither is a lattice over the ray's world direction in cells of a march texel's angle (`cone`, `DITHER`), so march texels side by side start evenly apart, which the resolve's tent adds up, and both eyes share it; it moves on by the golden ratio each time the texel is marched, every fourth frame. It sets where the coarse steps start, and where the fine ones do when a coarse step's way back ends at ground searched already (the layer's own base, for far cloud): without it whole rows of texels would start alike there and draw a lit rim as lines.
 
 
 ### The shafts
@@ -684,9 +684,9 @@ Measured with `air-view` on an M1 Max at 2560x1440 (history 1280x720, 640x360 ra
 
 | Pass | GPU |
 |---|---|
-| March: scattered cumulus | 1.2 to 1.4 ms |
+| March: scattered cumulus | 1.4 to 2.1 ms |
 | March: a closed deck over the whole view | 1.7 ms |
-| March: the shipped Halo 2 layers, each in one view | 1.5 to 1.8 ms |
+| March: a shipped Halo 2 layer (Delta Halo's) | 1.6 ms |
 | Resolve, shaft source, shafts and composite: 0.04, 0.05, 0.07 and 0.10 | 0.3 ms |
 | March with the row at Fast: scattered cumulus, a closed deck | 0.7 to 1.0 ms, 0.9 ms |
 

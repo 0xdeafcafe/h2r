@@ -132,7 +132,7 @@ struct PaintStats {
 // light at the face and not half a step in.
 const COARSE: f32 = 3.0;
 const MAX_STEPS: i32 = 128;
-const DT_GROWTH: f32 = 0.035;
+const DT_GROWTH: f32 = 0.045;
 // The growth stops where the ray would cross the whole layer in fewer steps
 // than ACROSS: a thin sheet high up is a volume and not one sample of it.
 const ACROSS: f32 = 14.0;
@@ -1348,7 +1348,9 @@ fn march_layer(px: vec2f, stored: f32) -> Marched {
                 coarse = false;
                 empty = 0;
                 part = 0.0;
-                t = max(t - big, done);
+                // At ground searched already the fine steps start as the ray's
+                // own dither says, or every ray of a row would start alike.
+                t = select(t - big, done + dt * dither(dir), t - big < done);
             } else {
                 t += big;
             }

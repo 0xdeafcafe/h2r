@@ -21,6 +21,25 @@ the straight upright sides of its cells. At a turn of one degree a frame no
 ghost is seen; cloud that has just come into view is grainy at the picture's
 edge for a few frames.
 
+## Towers with no upright columns
+
+On top of `973afa0c72`, the same bench at Coagulation's eye with its own layer
+(the wind 185 seconds on, the picture 70 degrees wide), the machine in use. The
+march's GPU milliseconds, least, over two or three runs in turn.
+
+| View | `973afa0c72` | the shape and its light | and steps growing by 4.5% |
+|---|---|---|---|
+| yaw 185, pitch 20, noon | 2.03 to 2.07 | 2.44 to 2.50 | 2.05 to 2.06 |
+| yaw 5, pitch 15, dusk | 1.67 to 1.70 | 1.72 to 1.76 | 1.47 to 1.50 |
+| yaw 5, pitch 60, noon | 1.31 to 1.32 | 1.54 to 1.59 | 1.37 to 1.42 |
+| yaw 95, pitch 25, noon | 1.53 to 1.57 | 1.80 to 1.85 | 1.58 to 1.59 |
+| closed deck, noon | 1.73 to 1.78 | 1.90 to 1.98 | 1.64 to 1.65 |
+
+What changed: a tower's shape goes by faster upwards (`UPRIGHT`), which leaves
+more broken cloud for a ray to cross; `DT_GROWTH` went from 0.035 to 0.045 to
+pay for it. Still, the pictures with both step lengths look alike; at a turn of a
+quarter of a degree a frame the longer one has a little more grain.
+
 ## The Fast setting
 
 On top of `0960a48524`, the same bench: a history of a third of the picture
