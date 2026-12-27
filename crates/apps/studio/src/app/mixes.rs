@@ -177,6 +177,14 @@ struct Check {
     samples: Vec<f32>,
 }
 
+/// A sound source that can be read again after a restart.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum MixInput {
+    File(PathBuf),
+    Package { id: String, path: String },
+}
+
 /// One open sound.
 pub struct Mix {
     pub id: u64,
@@ -194,6 +202,7 @@ pub struct Mix {
     saved: Project,
     /// Its `.mix.yaml`, once there is one.
     pub path: Option<PathBuf>,
+    pub(crate) opened_from: Option<MixInput>,
     /// The package a save goes to; `None` is where Studio saves.
     package: Option<String>,
     /// Counts the changes.
@@ -250,6 +259,7 @@ impl Mix {
             overviews: Default::default(),
             spectra: Default::default(),
             path: None,
+            opened_from: None,
             package: None,
             revision: 0,
             run: None,
