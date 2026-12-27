@@ -7746,6 +7746,7 @@ dependencies = [
  "frame-scene",
  "frame-types",
  "gfx",
+ "guest-layout",
  "h1-render",
  "h3-render",
  "level-light",

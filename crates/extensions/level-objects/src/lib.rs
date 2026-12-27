@@ -62,6 +62,7 @@ pub mod layers;
 mod loading;
 mod models;
 pub mod object_light;
+pub mod particle_templates;
 mod pass;
 pub mod plan;
 pub mod plants;

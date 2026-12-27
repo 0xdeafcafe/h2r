@@ -19,6 +19,8 @@ engine = { path = "../../engine/engine", features = ["runtime-glue"] }
 frame-scene = { path = "../../engine/frame-scene" }
 frame-types = { path = "../../platform/frame-types" }
 gfx = { path = "../../platform/gfx" }
+# A `prt3`'s compiled shader is read as the game holds it (src/particle_templates.rs).
+guest-layout = { path = "../../hooking/guest-layout" }
 # The game families' looks and object parts; the same known gap as
 # game-render's (docs/dev/multi-game.md).
 h1-render = { path = "../../games/h1-render" }

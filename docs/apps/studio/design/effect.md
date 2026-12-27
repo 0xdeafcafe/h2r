@@ -80,6 +80,10 @@ curves with the space between them filled.
 | Again | Plays it once more from the start |
 | Behind it | Dark or light. No light of the level is on the particles |
 
+The screen is the same in the browser, its picture drawn by the page's own
+device. **Play it there** is off there, and says that a page can't reach a
+running game.
+
 ## States
 
 | State | Shows |
