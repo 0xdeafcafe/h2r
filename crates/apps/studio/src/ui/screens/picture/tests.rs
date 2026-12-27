@@ -7,8 +7,9 @@ use dear_imgui_rs::Key;
 use scenario_edit::fixture;
 
 use super::hand::Hold;
-use crate::app::Action;
 use super::*;
+use crate::app::Action;
+use crate::app::bitmap_preview::{Shape, Subject};
 use crate::app::textures::BitmapAction;
 use crate::app::{tag_api, tag_tests};
 use crate::headless::{Headless, ONE_CONTEXT};
@@ -140,6 +141,38 @@ fn a_stroke_goes_on_a_layer_of_its_own_and_into_the_level() {
     assert_eq!((shown(&app, [1, 1]), in_map(&app, [1, 1])), (WAS, WAS));
     assert!(app.pixels_undo(false).unwrap());
     assert_eq!(in_map(&app, [1, 1]), PAINT);
+}
+
+#[test]
+fn the_preview_shows_a_stroke_while_it_is_painted() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("preview");
+    let (mut app, mut h) = opened(&dir);
+    let stage = "pane-picture-preview>###picture-preview";
+    assert!(h.scene.find(stage).is_ok());
+    let looks = |app: &mut App| {
+        let shown = app.bitmap_preview([64, 64]).unwrap();
+        (shown.subject.clone(), shown.picture.rgba.clone())
+    };
+    let (on, before) = looks(&mut app);
+    assert_eq!(on, Subject::Shape(Shape::Plane), "nothing in the level wears it");
+    let (a, b) = (pixel(&h, 0.0, 0.0), pixel(&h, 3.0, 3.0));
+    for one in [Step::Move(a), Step::Down, Step::Move(b)] {
+        step(&mut h, &mut app, &one);
+    }
+    let during = looks(&mut app).1;
+    assert_ne!(during, before);
+    step(&mut h, &mut app, &Step::Up);
+    frames(&mut h, &mut app, 2);
+    assert_eq!(looks(&mut app).1, during);
+
+    // It is turned by a drag, and goes on a ball.
+    let yaw = app.bitmap_preview.orbit.yaw;
+    drag(&mut h, &mut app, stage, &format!("{stage}@40,0"));
+    assert_ne!(app.bitmap_preview.orbit.yaw, yaw);
+    app.bitmap_preview.pick(&format!("bitm:{FLOOR}"), Subject::Shape(Shape::Sphere));
+    frames(&mut h, &mut app, 2);
+    assert_eq!(looks(&mut app).0, Subject::Shape(Shape::Sphere));
 }
 
 #[test]

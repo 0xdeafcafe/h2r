@@ -60,7 +60,7 @@ bitm ──named by──▶ shad ──material of──▶ mode ──drawn by
 | a user | its model at rest (`preview::object`, or `preview::render_model` for a lone render model); faces of a material that names the bitmap sample the document, the others keep their own base map, else grey |
 | Sphere | one wrap of the bitmap round the middle, top to bottom |
 | Cube | the whole bitmap on each face |
-| Plane | the bitmap once, lying flat |
+| Plane | the bitmap twice each way, lying flat, so how it repeats shows |
 
 Which subject shows (`bitmap_preview::choose`):
 
@@ -70,11 +70,11 @@ Which subject shows (`bitmap_preview::choose`):
 | 2 | the user the bitmap was opened from: the frame chain's links before the bitmap, nearest first, naming the object itself, its render model or one of its shaders (`App::bitmap_preview_from`; `bitmap.preview {from}` stands in for it) |
 | 3 | the window's last pick for this bitmap |
 | 4 | the first user (the open scenario's first) |
-| 5 | the sphere |
+| 5 | the plane |
 
 A chain only counts while the link in front is the bitmap. The tooltip on the subject's button and the API's `why` say which rule chose it.
 
-The picture is drawn on the CPU (`model_view::raster::Canvas::triangle_with`, perspective-correct), nearest texel, UVs wrapping, alpha ignored: in Halo 2 a bitmap's alpha is mostly a mask. It is drawn again when the document's revision, the subject, the mode, the orbit, the size or the map changes, so a stroke shows on the object the frame it lands. A shader's own scale of the bitmap is not applied: a detail map tiles once per UV unit.
+The picture is drawn on the CPU (`model_view::raster::Canvas::triangle_with`, perspective-correct), nearest texel, UVs wrapping, alpha ignored: in Halo 2 a bitmap's alpha is mostly a mask. It is drawn again when a pixel, the subject, the mode, the orbit, the size or the map changes, so a stroke shows on the object while it is painted. The window reads the users and the model on a worker (`App::bitmap_preview_waits`); a model that does not read is drawn as the plane, with why. A shader's own scale of the bitmap is not applied: a detail map tiles once per UV unit.
 
 ## Mapping and Shaded
 
@@ -82,7 +82,7 @@ The picture is drawn on the CPU (`model_view::raster::Canvas::triangle_with`, pe
 |---|---|---|
 | Mapping (default) | `bitmap_preview::render`: the draft's colour on every face of a material that names it, whatever its slot; other materials their base map; flat, lit from the eye | where the bitmap lands, fast |
 | Shaded | `shading::render_shaded`: the draft in the slot it fills, every face lit by a key light above left of the camera plus ambient, vertex normals interpolated, two-sided | how a base, detail or bump edit reads on the mesh |
-| Rendered | not offered | the game's material program (`native_render::object_program`) runs only inside a level frame on the GPU; Studio has no offscreen object pass for one model. While `live`, the paired game draws the edit with the real material |
+| Rendered | not offered | the game's material program (`native_render::object_program`) draws an object with the pictures the map has, not with what is being painted. While `live`, the paired game draws the edit with the real material |
 
 A cache map keeps a shader's compiled bindings, not its template's parameter names, so the slot is read from the bitmap (`shading::role_of`): its `image_usage` (`bitm +0x4`), then its name (`native_render::load::is_base_map_name`).
 

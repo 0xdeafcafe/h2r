@@ -9,6 +9,7 @@ mod hand;
 mod inter;
 mod laid;
 mod layers;
+mod preview;
 mod see;
 mod sheet;
 mod side;
@@ -23,6 +24,7 @@ use self::colour::Colour;
 use self::frames::Frames;
 use self::hand::Hand;
 use self::layers::{Layers, is_disc};
+use self::preview::Preview;
 use self::see::See;
 use self::sheet::{How, Sheet};
 use self::tools::Said;
@@ -94,6 +96,7 @@ pub(in crate::ui) struct Picture {
     layers: Layers,
     colour: Colour,
     frames: Frames,
+    preview: Preview,
     said: Said,
     run: Run,
     see: See,
@@ -296,6 +299,7 @@ impl Screen for Picture {
                     self.bring(cx.app, &path);
                 }
             }
+            "preview" if self.state == State::Open => self.preview.draw(cx),
             "colour" if self.state == State::Open => {
                 let off = self.off.clone();
                 let (ui, room, disc) = (cx.ui, cx.room, is_disc(cx.app));
