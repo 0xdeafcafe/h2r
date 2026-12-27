@@ -61,6 +61,7 @@ impl App {
         self.session = session;
         self.level = super::next_level();
         self.highlighted.clear();
+        self.lighting_tool = Default::default();
         self.sync_tags();
         self.push_tag_patches();
         self.hold_level();
@@ -72,6 +73,7 @@ impl App {
         self.session = scenario_edit::Session::new();
         self.level = super::next_level();
         self.highlighted.clear();
+        self.lighting_tool = Default::default();
         self.sync_tags();
         self.drop_level();
     }
@@ -100,6 +102,7 @@ impl App {
         self.level = super::next_level();
         self.map = None;
         self.highlighted.clear();
+        self.lighting_tool = Default::default();
         self.recent.clear();
         self.edits = Edits::default();
         self.nav = Default::default();
@@ -214,6 +217,23 @@ impl App {
     /// No map made here is open: they are built where the whole disc is read.
     pub fn opened_package(&self) -> Option<&str> {
         None
+    }
+
+    /// An edit of the level goes in the patched copy, with the tags'.
+    pub fn level_goes_to_package(&self) -> bool {
+        false
+    }
+
+    /// Nothing here lists what the packages hold.
+    pub fn packages_changed(&self) {}
+
+    /// Takes back the tag steps past `mark` (an undo-length mark), for an
+    /// edit that was refused after it changed something.
+    pub(crate) fn roll_back_tags(&mut self, mark: usize) {
+        if self.tags.undo_len() > mark {
+            self.tags.rollback(mark);
+            self.push_tag_patches();
+        }
     }
 
     /// Shows the picker for a picture. What is picked is for `id`.

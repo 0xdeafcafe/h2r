@@ -121,7 +121,7 @@ A material of the visitor's own is a file, not a part of the map. File > New mat
 
 ## What is kept
 
-The World's tools write the package files `h2studio` writes, by the same code (`app::desk::HostStore`, `app/package_doc/files.rs`), into a memory file system under `/data` (`web/files.rs`). A package is **Unsorted**, made by the first edit. The page keeps those files from one visit to the next:
+The World's tools write the package files `h2studio` writes, by the same code (`app::desk::HostStore`, `app/package_doc/files.rs`), into a memory file system under `/data` (`crates/apps/studio/src/web/files.rs`). A package is **Unsorted**, made by the first edit. The page keeps those files from one visit to the next:
 
 ```text
  tool ─> /data (MemFs) ─> web/kept.rs ─ keep, drop ─> kept.ts ─> IndexedDB "h2studio"
@@ -153,7 +153,7 @@ The World's tools write the package files `h2studio` writes, by the same code (`
 | Library | the open map's tags by folder, by words or by class, and the changed ones, beside every page but Home and Keyboard shortcuts |
 | A tag | the native tag screen ([tag-editing.md](../studio/tag-editing.md)). A map opens on its scenario's tag until the level is read |
 | A material | the native Material screen ([material.md](../studio/design/material.md)): one of the disc as a form, as nodes and as code, and one of your own as nodes or a form with its preview |
-| The level | the native World screen: picking, Move, Rotate, Size, Place, Volume, Ground, Paint, Water and Sky, the Level pane's rows, and Properties for what is selected ([viewport-desk.md](viewport-desk.md#the-shell)) |
+| The level | the native World screen: picking, Move, Rotate, Size, Place, Volume, Ground, Paint, Water, Sky and Light, the Level pane's rows, and Properties for what is selected ([viewport-desk.md](viewport-desk.md#the-shell)) |
 | Foot | **Log**: each open, write, undo, save, refusal and failure. **Not in the browser**: the table of `gated::GATED` |
 | Status bar | the page's hint, what is being read, the newest error nobody has seen |
 
@@ -181,8 +181,9 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | Part | Why not in the browser | Instead |
 |---|---|---|
 | The level's art | the worker's read leaves out the models, textures and light; the sky and the lit objects draw through the game's renderer ([viewport-desk.md](viewport-desk.md#the-picture)) | the level's shape in grey, with its placements, volumes and gizmo |
-| Block-out, cinematics, encounters and lighting in a level | each has a document of its own with files beside the map | placements, areas, collision and paths |
-| Light, building and geometry in a level | each works on the level's art or on files beside the map | the World's Select, Move, Rotate, Size, Place, Volume, Ground, Paint, Water and Sky |
+| Block-out, cinematics, encounters and baked light in a level | each has a document of its own with files beside the map | placements, areas, collision and paths |
+| Building and geometry in a level | each works on the level's art or on files beside the map | the World's Select, Move, Rotate, Size, Place, Volume, Ground, Paint, Water, Sky and Light |
+| A light with a look of its own | it is a new tag, which a package's build adds to a map | Light puts down any light the level has, and changes how they shine |
 | Painting with things, and building the ground into the map | both read every map of the disc | Place, and Ground's **Download the ground** |
 | Pictures and sounds of a tag | the page is not sent the raw data they are made of ([viewport-desk.md](viewport-desk.md#what-the-page-is-sent)) | the form, the bytes and what uses the tag |
 | A material of the disc drawn on something | its pictures and the models are not sent | its form, nodes and code; a material of your own is drawn, its pictures grey |

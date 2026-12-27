@@ -63,6 +63,8 @@ web = [
     "dep:water-edit", "dep:sky-edit", "dep:sky-light", "dep:starter-map", "dep:hot-render",
     # The pictures a sky is made from.
     "dep:image",
+    # The fields of a light tag as a package has them.
+    "dep:serde_yaml_ng",
     "dear-imgui-rs/wasm",
     "dear-imgui-rs/wasm-font-atlas-experimental",
     "dear-imgui-wgpu/webgpu",

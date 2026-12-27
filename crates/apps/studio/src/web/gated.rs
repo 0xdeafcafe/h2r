@@ -34,14 +34,19 @@ pub const GATED: &[Gated] = &[
         instead: "the tag's form, its bytes and what uses it",
     },
     Gated {
-        name: "Block-out, cinematics, encounters and lighting in a level",
+        name: "Block-out, cinematics, encounters and baked light in a level",
         why: "each has a document of its own that reads and writes files beside the map",
         instead: "the level's placements, areas, collision and paths are drawn and edited",
     },
     Gated {
-        name: "Light, building and geometry in a level",
+        name: "Building and geometry in a level",
         why: "each works on the level's art or on files beside the map",
-        instead: "the World's Select, Move, Rotate, Size, Place, Volume, Ground, Paint, Water and Sky",
+        instead: "the World's Select, Move, Rotate, Size, Place, Volume, Ground, Paint, Water, Sky and Light",
+    },
+    Gated {
+        name: "A light with a look of its own",
+        why: "it is a new tag, which a package's build adds to a map",
+        instead: "Light puts down any light the level has, and changes how they shine",
     },
     Gated {
         name: "Painting with things, and building the ground into the map",

@@ -13,12 +13,13 @@ use scenario_edit::geometry::Ray;
 use scenario_edit::layers::Layers;
 
 use crate::app::level_tab::LevelTab;
+use crate::app::lighting::Editor;
 use crate::app::log::Log;
 #[cfg(feature = "native")]
 use crate::app::{
     NavHistory, NavLocation, blockout::Blockout, blockout_plan::Plans, bsp_areas::BspAreas, bsp_edit::BspEdit, bsp_surgery::Surgery,
     building::BuildingTool, cinematics::CinematicsTool, encounters::EncountersTool, game_setup::GameSetup,
-    lighting::Editor, map_text::MapText, modeling::Modeling, path_tool::PathTool, physics_lab::PhysicsLab, place_tools::PlaceTools, playtest_shown::Shown,
+    map_text::MapText, modeling::Modeling, path_tool::PathTool, physics_lab::PhysicsLab, place_tools::PlaceTools, playtest_shown::Shown,
     playtest_static::Readiness, standing::Standing, tag_doc::TagDoc, textures::Textures,
 };
 use crate::app::terrain::TerrainTool;
@@ -90,7 +91,6 @@ pub(crate) struct Desk<'a> {
     #[cfg(feature = "native")]
     pub(crate) game_setup: &'a GameSetup,
     /// The Lighting tool: its selection and the drag of a light.
-    #[cfg(feature = "native")]
     pub(crate) lighting_tool: &'a Editor,
     /// How new entries land, and the footer's readout.
     pub(crate) tool_options: &'a ToolOptions,
@@ -249,7 +249,6 @@ pub(crate) struct DeskMut<'a> {
     #[cfg(feature = "native")]
     pub(crate) game_setup: &'a GameSetup,
     /// The Lighting tool: its selection and the drag of a light.
-    #[cfg(feature = "native")]
     pub(crate) lighting_tool: &'a mut Editor,
     /// How new entries land, and the footer's readout.
     pub(crate) tool_options: &'a mut ToolOptions,
@@ -312,7 +311,6 @@ impl DeskMut<'_> {
             cinematics: self.cinematics,
             #[cfg(feature = "native")]
             game_setup: self.game_setup,
-            #[cfg(feature = "native")]
             lighting_tool: self.lighting_tool,
             tool_options: self.tool_options,
             #[cfg(feature = "native")]

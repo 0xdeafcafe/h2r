@@ -285,7 +285,7 @@ impl App {
     pub fn world_tool_off(&self, tool: WorldTool) -> Option<String> {
         match tool {
             tool if tool.arranges() => None,
-            WorldTool::Place | WorldTool::Volume | WorldTool::Ground | WorldTool::Paint | WorldTool::Sky => (!self.session.is_open()).then(|| "Open a level first".into()),
+            WorldTool::Place | WorldTool::Volume | WorldTool::Ground | WorldTool::Paint | WorldTool::Sky | WorldTool::Light => (!self.session.is_open()).then(|| "Open a level first".into()),
             WorldTool::Water => self.water_off(),
             _ => Some("This tool is not in the browser yet".into()),
         }
@@ -311,6 +311,8 @@ impl App {
             WorldTool::Place => self.world.pieces_asked = true,
             _ => {}
         }
+        self.lighting_tool.moving = tool == WorldTool::Light;
+        self.lighting_tool.grab = None;
         self.world.hand = tool;
         Ok(())
     }

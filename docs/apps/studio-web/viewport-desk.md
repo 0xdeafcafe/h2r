@@ -73,12 +73,12 @@ A function takes the least it needs:
 
 ### The tools
 
-A tool with a document of its own builds under `native`: block-out, sculpt, paint, the BSP tools, paths, encounters, cinematics, lighting, decals, Forge. The ground, the water and the sky build in both. `ViewportView::draw` calls them through one module with two files, and `viewport.rs` names neither.
+A tool with a document of its own builds under `native`: block-out, sculpt, paint, the BSP tools, paths, encounters, cinematics, decals, Forge. The ground, the water, the sky and the lights build in both. `ViewportView::draw` calls them through one module with two files, and `viewport.rs` names neither.
 
 | File | Built | What it answers |
 |---|---|---|
 | `viewport/level_tools.rs` | `native` | each tool's marks, input and keys |
-| `viewport/no_tools.rs` | `web` | the same for the ground (`viewport/terrain_tool.rs`) and water (`viewport/water_tool.rs`, `pool_tool.rs`), and the time-of-day bar with the sun's handle (`viewport/daylight.rs`); of the rest, that none is in hand |
+| `viewport/no_tools.rs` | `web` | the same for the ground (`viewport/terrain_tool.rs`) and water (`viewport/water_tool.rs`, `pool_tool.rs`), the lights (`viewport/light_tool.rs`, `lighting.rs`), and the time-of-day bar with the sun's handle (`viewport/daylight.rs`); of the rest, that none is in hand |
 
 `Desk`, `DeskMut`, `Stage` and `StageAction` leave out the same tools' fields, calls and variants under `web`. A tool turned on in the browser gets its lines in the second file, in the first one's order, and loses its `cfg`s. A tool's document goes through `ToolStore`: `app::desk::HostStore` answers it in both builds, over the page's own packages in the browser ([web-editor.md](web-editor.md#what-is-kept)).
 
@@ -103,7 +103,7 @@ A screen builds in the browser when it names only what these two files have. The
 | Screen | Browser |
 |---|---|
 | Keyboard shortcuts | the native one |
-| World | the native one, with the tools of `world::hand::all` the browser has: Select, Move, Rotate, Size, Place, Volume, Ground, Paint's layers, Water and Sky. `App::world_tool_off` refuses the rest. `World::picture` draws the page's own picture ("The picture") |
+| World | the native one, with the tools of `world::hand::all` the browser has: Select, Move, Rotate, Size, Place, Volume, Ground, Paint's layers, Water, Sky and Light. `App::world_tool_off` refuses the rest. `World::picture` draws the page's own picture ("The picture") |
 | the Level pane | the native tree: every kind of placement, the trigger volumes and the bots' goals, with its search, its folds, its eyes and its menus. One row names what it leaves out |
 | Properties | the native ones of the level, of placements (one or many) and of a volume, a flag's area among them |
 | Home | `browser_start` |
@@ -118,14 +118,15 @@ What each waits for:
 | the shell's rows | the title, the menus and the account (`ui/shell/chrome.rs`) read the native `App`'s catalogue, game and account; the browser's menu bar is `crates/apps/studio/src/web/shell.rs`'s. The document tabs, the toolbar's row, the docks and the foot are the native files |
 | keys | the browser's `Studio::keys` runs the rows of `shortcuts::TABLE` for the tabs, the chain, search, the clipboard and the level; the nudge keys and the number keys of the lenses are in `ui.rs` |
 | the pie and the add menu | `ui::viewport_menus` over the native `App`'s catalogues |
-| World: light, building, geometry, squads, events, Path | each tool's document is the native `App`'s, with files beside the map |
+| World: building, geometry, squads, events, Path | each tool's document is the native `App`'s, with files beside the map |
 | Ground: who climbs it, the ground in the built map | the block-out's base map, and a build of a map, which reads the whole disc. **Download the ground** hands over its file, which goes in a package at `sources/<map>/terrain.json` |
 | Sky: the cloud layer, the planet and the light settings, and what a script does to the sun | tags of the map's sky and a running game's dials. The time bar has no cloud cover |
 | Paint: the pictures of the materials, and painting with things | the disc's textures, and the palettes of every map |
 | Water: the list of what the level came with, looks beyond the plain one | a running game lists the first, and its materials make the second. What is placed or drawn keeps its look, and a build uses it |
 | World: Scatter, Lean and Turn in Place, the pieces in the Library | the level palettes, which are read off every map of the disc. Place puts down a new entry of a kind; a tag is dragged out of the Library |
 | World: the structure, a structure of the player's pack | what a press picks of the structure is the running game's answer; the pack is a package |
-| World: Light, frames a second, "In the game", what the game says of a field | the running game, and the level's art |
+| Light: one with a look of its own, the baked light, one light alone, the surfaces that glow | the first is a new tag, which a package's build adds; a bake works on files beside the map; a running game has the other two. **Same as** puts down any light the level has. No light shines in the page's picture: each is a dot, and the picked one shows its reach |
+| World: the light button, frames a second, "In the game", what the game says of a field | the running game, and the level's art |
 | Properties: the level's name, scripts and cinematics | the level cards and the two tools' documents |
 | the squads tool | `App::frame_selection` (`app/editing.rs`) frames the squad in hand in the native build alone: `encounter_in_hand` and `run_encounter` are the native `App`'s. They edit the scenario, which the browser has, so they belong in both |
 | Material: the disc's look, thumbnails, an object to stand on | the textures and the models ("What the page is sent"). `app/browser/art.rs` answers each read of one, and `app/browser/object_picture.rs` stands for the game's object stage |
@@ -180,7 +181,7 @@ It keeps one `ViewportView` for as long as the screen lives, and draws nothing b
 | `bsp` | `viewport.rs`, `bsp_whole` | `whole_tools` | `app/bsp_whole.rs` names `crate::api` |
 | `surgery` | `mesh_tool` | no | nothing |
 | `textures` (`fg`, `brush`, the painted pictures) | `bsp_whole`, `paint` | no | host calls in `app/textures.rs`; the paint state alone is enough |
-| `lighting_tool` (`moving`, `selected`, `drag`, `said`) | `lighting` | `drag`, `said` | those four apart from `app/lighting.rs`, which edits tags and level patches |
+| `lighting_tool` | `lighting`, `light_tool` | `drag`, `grab`, `said` | nothing: `app/lighting.rs` edits the level and its tags in both builds. `app/new_light.rs` writes a package only natively |
 | `lighting` | `level` | no | nothing: `scenario_edit::native_view::Lighting` |
 | `encounters` | `viewport.rs`, `encounters` | no | nothing |
 | `cinematics` | `viewport.rs`, `cinematics` | no | `app/cinematics.rs` names `crate::api` and `crate::play` |
@@ -242,7 +243,7 @@ Free functions that take the whole `App` change their parameter the same way:
 | `drop_check` | `ViewportView::draw` | `Stage::drop_check` | refuses a payload it has no document for |
 | `fly_speed`, `set_fly_speed` | the camera | `Stage`'s two of the same names | a field of the shell |
 | `sync_map_text`, `clouds::sync`, `frame.picture_aspect` | `ViewportView::draw` | `Stage::begin_world`, the first call of a frame | nothing |
-| `lighting::{find, edit}` | `lighting` | `Stage::light_position`, `Stage::move_light` | no light |
+| `lighting::{find, edit}` | `lighting` | `Stage::light_position`, `Stage::move_light` | the same, of the level and its tags |
 | `ui::forge_palette::{armed, armed_block, place_at_hit}`, `forge_variants.armed` | `viewport.rs`, `tools` | `Stage::{forge_armed, forge_block, forge_place, forge_disarm}` | nothing armed |
 | `camera_track_opened`, `camera_track_gesture`, `camera_track_end_gesture`, `api::camera_track::scrub_at` | `camera_track` | `Stage::{camera_track_opened, camera_track_gesture, camera_track_end_gesture, camera_track_scrub}`: the end writes a package | no track is open |
 | `ui::path_tool::{panel, pieces_dialog}` | `ViewportView::draw` | `Stage::path_panel` | nothing |

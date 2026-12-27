@@ -60,6 +60,9 @@ pub mod light_sets {
     mod of_map;
     pub use of_map::{bare, map_of};
 }
+pub mod light_hand;
+pub mod light_inspect;
+pub mod lighting;
 pub mod live;
 pub mod log;
 mod map_facts;
@@ -68,6 +71,7 @@ mod map_undo;
 pub mod material;
 pub mod mesh_tool;
 pub mod navigation;
+pub mod new_light;
 /// The packages the World's tools keep their documents in.
 pub mod package_doc {
     mod files;
@@ -273,6 +277,8 @@ pub struct App {
     pub terrain: terrain::TerrainTool,
     /// Water.
     pub water: water::Water,
+    /// Light.
+    pub lighting_tool: lighting::Editor,
     /// The level's light, air and water of its own.
     pub pairing: crate::play::Bridge,
     /// Where the panes round the level are.
@@ -322,6 +328,7 @@ impl App {
             world: Default::default(),
             terrain: Default::default(),
             water: Default::default(),
+            lighting_tool: Default::default(),
             pairing: Default::default(),
             frame: Default::default(),
             highlighted: BTreeSet::new(),
@@ -639,6 +646,7 @@ impl App {
             filter: &self.filter,
             terrain: &self.terrain,
             water: &self.water,
+            lighting_tool: &self.lighting_tool,
             level_tab: self.level_tab(),
             tool_options: &self.tool_options,
         }
@@ -661,6 +669,7 @@ impl App {
             loaded_map: self.map.as_deref(),
             terrain: &mut self.terrain,
             water: &mut self.water,
+            lighting_tool: &mut self.lighting_tool,
             tool_options: &mut self.tool_options,
             level_tab,
             store: Box::new(store),
@@ -704,5 +713,21 @@ impl Stage for App {
 
     fn pools(&mut self) -> Option<&mut dyn crate::viewport::stage::Pools> {
         Some(self)
+    }
+
+    fn light_position(&mut self, id: &str) -> Option<geometry::Vec3> {
+        lighting::find(self, id)?.position
+    }
+
+    fn move_light(&mut self, id: &str, to: geometry::Vec3) -> Result<(), String> {
+        lighting::edit(self, id, &lighting::Edit { position: Some(to), ..Default::default() }, false).map(drop)
+    }
+
+    fn pick_light(&mut self, id: Option<String>) {
+        self.light_pick(id);
+    }
+
+    fn lay_light(&mut self, at: geometry::Vec3, ray: geometry::Vec3) -> Result<(), String> {
+        self.light_lay(at, ray)
     }
 }

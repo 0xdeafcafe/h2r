@@ -4,6 +4,7 @@
 //! none picked the pane is of the light a press puts down.
 
 mod all;
+#[cfg(feature = "native")]
 mod baked;
 mod look;
 
@@ -24,7 +25,14 @@ use crate::ui::kit::tokens::size;
 use crate::ui::kit::touch::scroll;
 use crate::ui::shell::{Cx, Pane, Place, Status};
 
-const NO_GAME: &str = "Play the level first: this turns the game's own lights off";
+const NO_GAME: &str = if cfg!(feature = "native") {
+    "Play the level first: this turns the game's own lights off"
+} else {
+    "Not in the browser: this turns the lights of a running game off"
+};
+/// What Baked light says where no bake runs.
+#[cfg(not(feature = "native"))]
+const NO_BAKE: &str = "Not in the browser: a bake reads and writes files beside the map. The level keeps the light it came with";
 
 /// `n` of `one`, in words: "1 place", "6 places".
 fn many(n: usize, one: &str) -> String {
@@ -53,12 +61,18 @@ pub(super) struct Light {
     /// uses it, what is baked, and all there is.
     open: [bool; 7],
     looks: look::Looks,
+    #[cfg(feature = "native")]
     baked: baked::Baked,
 }
 
 impl Default for Light {
     fn default() -> Self {
-        Self { open: [true; 7], looks: Default::default(), baked: Default::default() }
+        Self {
+            open: [true; 7],
+            looks: Default::default(),
+            #[cfg(feature = "native")]
+            baked: Default::default(),
+        }
     }
 }
 
@@ -119,7 +133,10 @@ impl Light {
         }
         form::band(ui, "light-baked", "Baked light", "", &mut self.open[5]);
         if self.open[5] {
+            #[cfg(feature = "native")]
             self.baked.draw(cx);
+            #[cfg(not(feature = "native"))]
+            land::say(ui, Level::Info, NO_BAKE);
         }
         let n = cx.app.lighting_tool.rows.len();
         form::band(ui, "light-all", "In this level", &n.to_string(), &mut self.open[6]);

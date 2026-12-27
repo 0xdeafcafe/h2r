@@ -19,6 +19,11 @@ mod library;
 mod material;
 #[cfg(feature = "native")]
 mod model;
+/// What the Light tool has of it.
+#[cfg(not(feature = "native"))]
+mod model {
+    pub(super) mod parts;
+}
 mod parts;
 mod pick;
 #[cfg(feature = "native")]

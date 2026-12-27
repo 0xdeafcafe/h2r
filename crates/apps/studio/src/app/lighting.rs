@@ -26,7 +26,9 @@ use ::tags::registry::Kind as FieldKind;
 use ::tags::repo::TagKey;
 
 use super::light_inspect::{LightInfo, PICK_REACH};
-use super::new_light::{Coming, InPlay};
+use super::new_light::Coming;
+#[cfg(feature = "native")]
+use super::new_light::InPlay;
 use super::{Action, App, TagAction, TagDoc, tag_api};
 
 /// The level's list of light placements.
@@ -309,6 +311,7 @@ pub struct Editor {
     /// hold, by the id the open level places them by.
     pub(super) coming: BTreeMap<TagId, Coming>,
     /// What the play copies hold of them.
+    #[cfg(feature = "native")]
     pub(super) in_play: InPlay,
 }
 
@@ -782,6 +785,7 @@ fn tag_set(app: &mut App, tag: TagId, path: &str, v: Value, drag: bool) -> Resul
         app.roll_back_tags(mark);
         return Err(match r {
             super::Refused::Failed(e) => e,
+            #[cfg(feature = "native")]
             super::Refused::Unsaved(_) => "another tool has unsaved edits: save or revert them first".to_owned(),
         });
     }
@@ -893,7 +897,10 @@ fn coming_look(app: &mut App, tag: TagId, e: &Edit, drag: bool, wrote: &mut Wrot
     if e.flicker == Some(true) {
         return Err(MAKE_FLICKER.into());
     }
-    app.lighting_tool.in_play.rev += 1;
+    #[cfg(feature = "native")]
+    {
+        app.lighting_tool.in_play.rev += 1;
+    }
     for (path, v) in look_sets(&|path| c.field(path), e)? {
         c.set(&path, &v)?;
         wrote.push(json!({"to": "tag", "path": path, "value": v}));
@@ -1226,6 +1233,7 @@ pub fn tick(app: &mut App, now: Instant) {
 }
 
 /// The light's BSP baked again through the bake queue.
+#[cfg(feature = "native")]
 pub fn rebake(app: &mut App, row: &Row) -> Result<String, String> {
     let map = super::places::here_map(app).ok_or("no level is open")?;
     let bsp = row.bsp.unwrap_or(0);

@@ -25,10 +25,21 @@ pub mod tag_sync {
     pub use super::effect::{Effect, LOADED_BSP_NOTE, effect, row};
 }
 
+/// What a game says of its lights: nothing comes here.
+pub mod light_tools {
+    #[derive(Debug, Default)]
+    pub struct LightTools {
+        pub inspect: crate::app::light_inspect::Inspector,
+    }
+}
+
 /// What the native build keeps beside its game: here, the level's light, air
 /// and water of its own.
 #[derive(Debug, Default)]
 pub struct Bridge {
+    /// The game that is paired: none.
+    pub published: Option<()>,
+    pub light_tools: light_tools::LightTools,
     pub engine: engine::Engine,
     pub environment: crate::app::environment::EnvState,
 }

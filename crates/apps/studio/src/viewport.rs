@@ -78,9 +78,7 @@ pub(crate) mod ghost;
 pub(crate) mod launch;
 #[cfg(feature = "native")]
 pub(crate) mod level;
-#[cfg(feature = "native")]
 mod light_tool;
-#[cfg(feature = "native")]
 mod lighting;
 #[cfg(feature = "native")]
 pub(crate) mod mesh_tool;

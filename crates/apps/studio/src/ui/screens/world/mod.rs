@@ -21,7 +21,6 @@ mod hand;
 pub(super) mod land;
 #[cfg(feature = "native")]
 mod lay;
-#[cfg(feature = "native")]
 mod light;
 pub(super) mod level;
 mod materials;
