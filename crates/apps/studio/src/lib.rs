@@ -135,6 +135,9 @@ pub mod update;
 pub mod viewport;
 #[cfg(feature = "native")]
 pub mod voice;
+#[cfg(all(feature = "web", not(feature = "native")))]
+#[path = "voice/browser.rs"]
+pub mod voice;
 // Also in the native test build, so `cargo xtask test -p studio` runs the
 // web shell's host tests.
 #[cfg(any(feature = "web", test))]

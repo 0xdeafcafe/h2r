@@ -96,6 +96,13 @@ impl App {
             }
             missed.extend(not);
         }
+        // The desktop's are kept by its Save before this one.
+        #[cfg(not(feature = "native"))]
+        if self.edits.uses_target() {
+            let (kept, not) = self.save_lines();
+            held.extend(kept);
+            missed.extend(not);
+        }
         self.settle_level_home();
         // What the level places of other maps goes in before the level,
         // which names it.

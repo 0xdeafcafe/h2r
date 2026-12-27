@@ -46,7 +46,6 @@ use super::App;
 
 pub mod bench;
 mod document;
-#[cfg(feature = "native")]
 pub(crate) mod face;
 pub mod find;
 pub(crate) mod grab;
@@ -59,7 +58,6 @@ mod transport;
 pub(crate) mod tree;
 pub mod view;
 pub use document::save::{AnimationPlacement, SavedAnimation};
-#[cfg(feature = "native")]
 pub use face::{Drive, FacePose, FaceWeight, mouth_weight};
 pub use document::transfer::{RetargetOptions, Transfer};
 #[cfg(feature = "native")]
@@ -882,7 +880,6 @@ impl App {
         let mut files = self
             .shown_raw_files()
             .map_err(|e| AnimError::Failed(format!("the map's resource files: {e}")))?;
-        #[cfg(feature = "native")]
         if portrait.is_some()
             && let Some(talk) = face::find(&loaded.tree, face::LOOKUP, face::TALK, true)
             && talk.graph_index >= 0

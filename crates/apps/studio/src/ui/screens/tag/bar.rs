@@ -61,8 +61,9 @@ fn views(link: &Link) -> Vec<(&'static str, &'static str, &'static str)> {
     if let Some(k) = kind {
         let at = usize::from(k.lens != "primary");
         out.insert(at, (k.label, "Shows the tag in the editor for its kind", k.lens));
-        // The headset's poses and the mouths are kept in a package.
-        let more = if cfg!(feature = "native") { k.views } else { &[] };
+        // No headset is beside the page.
+        let sound = matches!(&link.address, Address::Tag { key, .. } if key.group.0 == *b"snd!");
+        let more = if cfg!(feature = "native") || sound { k.views } else { &[] };
         for (n, (lens, words)) in more.iter().skip(1).enumerate() {
             let does = if *lens == "mouth" { "Shows the words of a line, and the mouth that says them" } else { "Shows how it is held in a headset" };
             out.insert(at + 1 + n, (*words, does, *lens));

@@ -29,6 +29,9 @@
 //! the paired game (`Action::PreviewInGame`, `game.preview` with
 //! `what: "sound"`), which hears a replacement once its package is built.
 //!
+//! The browser's Tag screen draws the same page (`super::screens::tag`), of a
+//! sound the open map holds.
+//!
 //! The window is one scrolling body. The waveform has a height of its own;
 //! it never takes the leftover height.
 use std::sync::Arc;
@@ -36,11 +39,17 @@ use std::sync::Arc;
 use dear_imgui_rs::{MouseButton, Ui};
 use map::TagId;
 
-use crate::app::audition::{Clip, HeldRead, SoundError, SoundInfo, SoundRead, SoundRow};
+#[cfg(feature = "native")]
+use crate::app::audition::HeldRead;
+use crate::app::audition::{Clip, SoundError, SoundInfo, SoundRead, SoundRow};
 use crate::app::mixes::MixAction;
+#[cfg(feature = "native")]
 use crate::app::tag_doc::Access;
-use crate::app::{Action, App, Doc};
+use crate::app::{Action, App};
+#[cfg(feature = "native")]
+use crate::app::Doc;
 use crate::ui::kit::tips;
+#[cfg(feature = "native")]
 use tags::repo::TagKey;
 use crate::theme::{self, icon};
 use super::controls;
@@ -143,7 +152,7 @@ pub fn row_cells(row: &SoundRow, ranges: bool) -> RowCells {
 /// How a permutation touches full scale: its runs of
 /// [`audio::meter::CLIP_RUN`] or more samples (clipping), and its lone
 /// samples at the rail (a codec's overshoot, which Xbox ADPCM clamps).
-fn rail_words(l: &crate::api::sound_measure::meter::Levels) -> String {
+fn rail_words(l: &audio::meter::Levels) -> String {
     let run = audio::meter::CLIP_RUN;
     let samples = format!("{} sample{} at full scale", l.clipped, if l.clipped == 1 { "" } else { "s" });
     match l.clip_runs {
@@ -206,6 +215,7 @@ pub fn is_dialogue(info: &SoundInfo, rows: &[SoundRow]) -> bool {
 /// tag the Tag data tab and its player read. `None` when no map is open, or
 /// the shown one does not hold it (the Wave tab then reads it from the
 /// source map that does, [`held`]).
+#[cfg(feature = "native")]
 pub fn shown_id(app: &App, key: &TagKey) -> Option<TagId> {
     let doc = app.shown_tags();
     let id = crate::app::tag_api::find_tag(doc, &::workspace::edits::key_text(key))?;
@@ -216,6 +226,7 @@ pub fn shown_id(app: &App, key: &TagKey) -> Option<TagId> {
 /// the selection or the front tab (a New line's map reads, another tab,
 /// or a browse must not take it away). Something is always drawn: the
 /// sound, its read in progress, or why it can't be read.
+#[cfg(feature = "native")]
 pub fn window(ui: &Ui, app: &mut App, st: &mut SoundUi, key: &TagKey) {
     let shown = shown_id(app, key);
     // The tab's content stands on the tag document's edge, as the head's
@@ -230,7 +241,7 @@ pub fn window(ui: &Ui, app: &mut App, st: &mut SoundUi, key: &TagKey) {
                 held(ui, app, st, key);
                 return;
             };
-            body(ui, app, st, id, (app.shown_map_name().map(str::to_owned), id));
+            page(ui, app, st, id);
             // A new line beside this one is the Voice screen's
             // (docs/apps/studio/design/voice.md). Only speech asks for it: a
             // dialogue class or a voiced take.
@@ -246,7 +257,13 @@ pub fn window(ui: &Ui, app: &mut App, st: &mut SoundUi, key: &TagKey) {
     drop(pad);
 }
 
+/// The page of sound `id` of the shown map, in the window it is drawn in.
+pub(in crate::ui) fn page(ui: &Ui, app: &mut App, st: &mut SoundUi, id: TagId) {
+    body(ui, app, st, id, (app.shown_map_name().map(str::to_owned), id));
+}
+
 /// The way to the Voice screen, with a line started beside sound `tag`.
+#[cfg(feature = "native")]
 fn new_line(ui: &Ui, app: &mut App, tag: &str) {
     theme::section_gap(ui);
     let off = crate::app::links::voice_of(tag).is_none().then_some("No voice here says this sound: make one on the Voice screen, with this sound's folder");
@@ -275,6 +292,7 @@ fn reading(ui: &Ui, map: &str, ms: u64) {
 /// permutation's length, waveform and **Play** / **Stop**. Read only: its
 /// edits (Replace, the mouth curve, New line) need the map that holds it
 /// open, and the line under the format says so.
+#[cfg(feature = "native")]
 fn held(ui: &Ui, app: &mut App, st: &mut SoundUi, key: &TagKey) {
     let sound = match app.sound_held(key) {
         HeldRead::Reading { ms } => {
@@ -381,6 +399,7 @@ fn draw_waveform(ui: &Ui, origin: [f32; 2], width: f32, peaks: &[[i16; 2]]) {
 }
 
 /// A WAV source has a waveform and playback before its map permutations exist.
+#[cfg(feature = "native")]
 pub(super) fn source(ui: &Ui, app: &mut App, doc: Doc) {
     let Some(asset) = app.source_asset(doc) else { return; };
     let crate::app::assets::SourceView::Sound { clip, peaks } = &asset.view
@@ -516,16 +535,61 @@ fn play_from(app: &mut App, st: &mut SoundUi, id: TagId, from: u64, duration: u6
     }
 }
 
+/// What plays sound `id` in the running game, or why it cannot.
+#[cfg(feature = "native")]
+fn in_game(app: &App, id: TagId) -> Result<Action, String> {
+    super::preview_switch::in_game(app, Some(Doc::Tag(id)))
+}
+
+#[cfg(not(feature = "native"))]
+fn in_game(_: &App, _: TagId) -> Result<Action, String> {
+    Err("Not in the browser: the page runs no game beside the sound".to_owned())
+}
+
+/// The key that does it.
+#[cfg(feature = "native")]
+fn in_game_key(app: &App, id: TagId) -> tips::Bound {
+    super::preview_switch::key(app, Doc::Tag(id))
+}
+
+#[cfg(not(feature = "native"))]
+fn in_game_key(_: &App, _: TagId) -> tips::Bound {
+    tips::Bound::None
+}
+
+/// Asks for the file that takes the picked permutation's place.
+#[cfg(feature = "native")]
+fn pick_replacement(app: &mut App, st: &mut SoundUi, id: TagId) {
+    let dialog = crate::ui::file_dialog::FileDialog::new().set_title("Replace this permutation with a WAV or FLAC file").add_filter("Audio", &["wav", "flac"]);
+    let Some(path) = dialog.pick_file() else { return };
+    let (range, permutation) = st.pick;
+    st.note = None;
+    match app.sound_replace(id, range, permutation, &path, 0.0, None, None) {
+        Ok(r) => {
+            st.problem = None;
+            st.note = Some(r.said());
+        }
+        Err(e) => st.problem = Some(e),
+    }
+}
+
+/// The page's picker hands it over later, and what came of it is in the log.
+#[cfg(not(feature = "native"))]
+fn pick_replacement(app: &mut App, st: &mut SoundUi, id: TagId) {
+    let (range, permutation) = st.pick;
+    app.pick_level_sound(id, crate::app::level_sound::SoundFor::Take { range, permutation });
+}
+
 /// **Edit on tracks**, **Replace…**, **Play replacement** and **Preview in
 /// game**.
 fn replace_row(ui: &Ui, app: &mut App, st: &mut SoundUi, id: TagId) {
     let (range, permutation) = st.pick;
-    let ready = super::preview_switch::in_game(app, Some(Doc::Tag(id)));
-    let preview_key = super::preview_switch::key(app, Doc::Tag(id));
+    let ready = in_game(app, id);
+    let preview_key = in_game_key(app, id);
     let replacement = app.sound_replacement(id, range, permutation);
     let (tracks, replace, listen, preview) = controls::action_group(ui, |row| {
         let tracks = tips::told(row.ui(), row.action_off("Edit on tracks", "sound-tracks", None), "Opens the sound on tracks, to cut it and lay other sounds over it");
-        let replace = tips::told(row.ui(), row.action_off("Replace…", "sound-replace", None), "Picks a sound file on this Mac to play in place of this one");
+        let replace = tips::told(row.ui(), row.action_off("Replace…", "sound-replace", None), "Picks a sound file of yours to play in place of this one");
         let listen = replacement.is_some() && tips::told(row.ui(), row.action_off("Play replacement", "sound-replacement", None), "Plays the file that takes this sound's place");
         let preview = tips::told_key(row.ui(), row.action_off("Preview in game", "sound-in-game", ready.as_ref().err().map(String::as_str)), "Plays the sound with your edits in the running game", preview_key);
         (tracks, replace, listen, preview)
@@ -533,23 +597,8 @@ fn replace_row(ui: &Ui, app: &mut App, st: &mut SoundUi, id: TagId) {
     if tracks {
         app.dispatch(Action::Mix(MixAction::Sound { tag: id, range, permutation }));
     }
-    if replace
-        && let Some(path) = crate::ui::file_dialog::FileDialog::new()
-            .set_title("Replace this permutation with a WAV or FLAC file")
-            .add_filter("Audio", &["wav", "flac"])
-            .pick_file()
-    {
-        st.note = None;
-        match app.sound_replace(id, range, permutation, &path, 0.0, None, None) {
-            Ok(r) => {
-                st.problem = None;
-                st.note = Some(format!(
-                    "replaced in {} ({}): {} permutations as Xbox ADPCM when the package builds",
-                    r.package, r.patch, r.permutations
-                ));
-            }
-            Err(e) => st.problem = Some(e),
-        }
+    if replace {
+        pick_replacement(app, st, id);
     }
     if listen && let Some(w) = replacement {
         let clip = Clip { rate: w.rate, channels: w.channels, pcm: w.pcm.clone().into() };
@@ -692,9 +741,9 @@ fn sides(ui: &Ui, app: &mut App, st: &SoundUi, id: TagId) {
 }
 
 fn body(ui: &Ui, app: &mut App, st: &mut SoundUi, id: TagId, key: Key) {
-    // The read runs on a worker (`App::sound_read`): until it lands the
+    // The read runs on a worker (`App::sound_read_all`): until it lands the
     // tab draws its shape and what it reads, never an empty page.
-    match app.sound_read(id) {
+    match app.sound_read_all(id) {
         SoundRead::Reading { map, ms } => {
             reading(ui, &map, ms);
             return;

@@ -106,6 +106,9 @@ pub mod light_hand;
 pub mod light_inspect;
 pub mod lighting;
 pub mod live;
+pub mod lips;
+pub mod lipsync;
+pub mod lipsync_face;
 pub mod log;
 mod kept_geometry;
 pub mod level_file;
@@ -146,8 +149,8 @@ pub mod package_doc {
     mod patches_file;
     mod read;
     pub(crate) use document::Document;
-    pub(super) use files::keep_item;
-    pub use files::{Refusal, ensure_unsorted, item_file, loaded, loaded_local, local_dir, new, package_dir, put_item_file};
+    pub(super) use files::{Moved, keep_item, sound_sources};
+    pub use files::{Refusal, ensure_items, ensure_unsorted, item_file, loaded, loaded_local, local_dir, new, package_dir, put_item_file};
     pub use load_set::{TARGET_FILE, edit_target, enable, order, target};
     pub use manifest::{item_add, item_remove, item_set, picture, picture_of, restore_file, set};
     pub(super) use manifest::{item_add_as, item_remove_as, manifest_of, restore_manifest};
@@ -206,6 +209,8 @@ pub mod shortcuts;
 pub mod slug;
 pub mod split;
 pub(crate) mod source_asset;
+pub mod sound_mouth;
+pub mod sound_replace;
 pub mod string_ids;
 /// Why a building's call came to nothing.
 pub mod structure {
@@ -275,6 +280,8 @@ mod level_art;
 mod level_objects;
 #[path = "browser/level_scenery.rs"]
 pub(crate) mod level_scenery;
+#[path = "browser/level_sound.rs"]
+pub(crate) mod level_sound;
 #[path = "browser/links.rs"]
 pub mod links;
 #[path = "browser/materials.rs"]
@@ -549,6 +556,10 @@ pub struct App {
     pub mixes: mixes::Mixes,
     /// The sound read last, and what plays.
     pub audition: audition::Audition,
+    /// The line of the Lips screen.
+    pub lips: lips::Bench,
+    /// What the sound the page is asked for goes into.
+    pub(crate) sound_for: Option<((String, map::TagId), level_sound::SoundFor)>,
     /// What was copied of an effect.
     pub(crate) effect_clip: Option<::effect_edit::Clip>,
     /// What the last edit of an effect made, for its screen to pick.
@@ -672,6 +683,8 @@ impl App {
 
             mixes: Default::default(),
             audition: Default::default(),
+            lips: Default::default(),
+            sound_for: None,
             effect_clip: None,
             effect_made: None,
             pixels: Default::default(),
@@ -743,8 +756,8 @@ impl App {
         if let Some(doc) = self.picture_in_front() {
             return self.picture_can(doc);
         }
-        if let Some(id) = self.graph_in_front() {
-            return (self.graph_next(id, true).is_some(), self.graph_next(id, false).is_some());
+        if let Some(id) = self.stepped_in_front() {
+            return (self.tag_next(id, true).is_some(), self.tag_next(id, false).is_some());
         }
         if self.model_in_front() {
             return self.model_can();
@@ -756,36 +769,50 @@ impl App {
         (undo || self.tool_steps(true).is_some(), redo || self.tool_steps(false).is_some())
     }
 
-    /// The animation graph in front.
-    fn graph_in_front(&self) -> Option<map::TagId> {
-        self.front_tag_doc().filter(|&id| self.is_graph(id))
+    /// The tag in front when more than its fields has steps: an animation
+    /// graph has its clips, a sound its mouths.
+    fn stepped_in_front(&self) -> Option<map::TagId> {
+        self.front_tag_doc().filter(|&id| self.tags.tag(id).is_some_and(|t| matches!(&t.group.0, b"jmad" | b"snd!")))
     }
 
     fn is_graph(&self, id: map::TagId) -> bool {
         self.tags.tag(id).is_some_and(|t| t.group.0 == *b"jmad")
     }
 
-    /// The step Undo (`undo`) or Redo of graph `id` takes next, the tag's or
-    /// one of its clips' (`true`), as their steps were made.
-    fn graph_next(&self, id: map::TagId, undo: bool) -> Option<(u64, bool)> {
-        let top = self.tags.step_serial(id).map(|n| (n, false)).into_iter().chain(self.anim_step_serial(id).map(|n| (n, true))).max();
+    /// Whether tag `doc` has a step to undo and one to redo.
+    pub fn doc_can(&self, doc: Doc) -> (bool, bool) {
+        let Doc::Tag(id) = doc else { return (false, false) };
+        (self.tag_next(id, true).is_some(), self.tag_next(id, false).is_some())
+    }
+
+    /// The step Undo (`undo`) or Redo of tag `id` takes next, the tag's or
+    /// one of its clips' or its mouths' (`true`), as their steps were made.
+    fn tag_next(&self, id: map::TagId, undo: bool) -> Option<(u64, bool)> {
+        let clips = self.is_graph(id);
+        let own = if clips { self.anim_step_serial(id) } else { self.sound_mouth_step(id) };
+        let top = self.tags.step_serial(id).map(|n| (n, false)).into_iter().chain(own.map(|n| (n, true))).max();
         if undo {
             return top;
         }
         let floor = top.map_or(0, |(n, _)| n);
+        let own = if clips { self.anim_redo_serial(id, floor) } else { self.sound_mouth_redo_step(id).filter(|n| *n > floor) };
         let tag = self.tags.redo_serial(id).filter(|n| *n > floor).map(|n| (n, false));
-        tag.into_iter().chain(self.anim_redo_serial(id, floor).map(|n| (n, true))).min()
+        tag.into_iter().chain(own.map(|n| (n, true))).min()
     }
 
-    /// Take it, when it is a clip's. Whether it was.
-    fn step_clip(&mut self, id: map::TagId, undo: bool) -> bool {
-        if !self.graph_next(id, undo).is_some_and(|(_, clip)| clip) {
+    /// Take it, when it is not the tag's own. Whether it was.
+    fn step_beside(&mut self, id: map::TagId, undo: bool) -> bool {
+        if !self.tag_next(id, undo).is_some_and(|(_, beside)| beside) {
             return false;
         }
-        let floor = self.graph_next(id, true).map_or(0, |(n, _)| n);
-        let done = if undo { self.anim_undo_in(id) } else { self.anim_redo_in(id, floor) };
+        let floor = self.tag_next(id, true).map_or(0, |(n, _)| n);
+        let (what, done) = match (self.is_graph(id), undo) {
+            (true, true) => ("the animation", self.anim_undo_in(id)),
+            (true, false) => ("the animation", self.anim_redo_in(id, floor)),
+            (false, _) => ("the mouth", self.sound_mouth_step_in(id, undo)),
+        };
         if done {
-            self.info(format!("{} the animation in {}", if undo { "undid" } else { "redid" }, self.doc_title(Doc::Tag(id))));
+            self.info(format!("{} {what} in {}", if undo { "undid" } else { "redid" }, self.doc_title(Doc::Tag(id))));
         } else {
             self.edit_nothing(undo);
         }
@@ -952,8 +979,8 @@ impl App {
                     self.step_picture(doc, action == Action::Undo);
                 }
             }
-            Action::Undo | Action::Redo if self.graph_in_front().is_some() => {
-                if let Some(id) = self.graph_in_front() {
+            Action::Undo | Action::Redo if self.stepped_in_front().is_some() => {
+                if let Some(id) = self.stepped_in_front() {
                     self.step_doc(Doc::Tag(id), action == Action::Undo);
                 }
             }
@@ -1125,7 +1152,7 @@ impl App {
         let Doc::Tag(id) = doc else {
             return self.dispatch(if undo { Action::Undo } else { Action::Redo });
         };
-        if self.is_graph(id) && self.step_clip(id, undo) {
+        if self.step_beside(id, undo) {
             return;
         }
         let step = if undo { self.tags.undo_tag(id) } else { self.tags.redo_tag(id) };

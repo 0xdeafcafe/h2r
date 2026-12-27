@@ -38,8 +38,8 @@ use sound_edit::{Edit, Permutation, SoundDoc, Wave};
 
 use super::App;
 pub(super) use super::into_package::package_dir_in;
+use super::into_package::write_file;
 use super::audition::wave_of;
-use super::music::write_file;
 use super::package_doc::Moved;
 
 /// What [`App::sound_replace`] wrote.
@@ -58,6 +58,13 @@ pub struct Replaced {
     pub duration_ms: u64,
     /// Ticks of the new mouth curve; none for a sound that moves none.
     pub mouth_ticks: Option<usize>,
+}
+
+impl Replaced {
+    /// It in a sentence.
+    pub fn said(&self) -> String {
+        format!("replaced in {} ({}): {} permutations as Xbox ADPCM when the package builds", self.package, self.patch, self.permutations)
+    }
 }
 
 /// The label a sound's replacement patch carries, so a later one replaces
@@ -157,7 +164,7 @@ fn places(doc: &SoundDoc) -> Vec<Place> {
 /// each pitch range, and may have more.
 fn settings_at(dir: &Path, stem: &str, counts: &[usize]) -> Option<SoundDoc> {
     let first = format!("{stem}-0.wav");
-    let text = std::fs::read_to_string(dir.join(::workspace::import::sidecar_path(&first))).ok()?;
+    let text = hostfs::read_to_string(dir.join(::workspace::import::sidecar_path(&first))).ok()?;
     let doc = SoundDoc::from_yaml(&text).ok().filter(|d| d.replace)?;
     let has = places(&doc);
     let whole = has.iter().all(|(r, _)| *r < counts.len()) && counts.iter().enumerate().all(|(r, n)| (0..*n).all(|i| has.contains(&(r, i))));
@@ -174,7 +181,7 @@ fn written(dir: &Path, stem: &str, counts: &[usize]) -> Option<(BTreeMap<Place, 
     let takes = std::iter::once(own)
         .chain(doc.permutations)
         .map(|p| {
-            let bytes = std::fs::read(dir.join(&p.file)).ok()?;
+            let bytes = hostfs::read(dir.join(&p.file)).ok()?;
             Some((Wave::from_wav(&bytes).ok()?, p))
         })
         .zip(at)
@@ -188,7 +195,7 @@ impl App {
     /// of `id` made here, after its trim.
     pub fn sound_replacement(&self, id: TagId, range: usize, permutation: usize) -> Option<Arc<Wave>> {
         let (map, id) = self.sound_key(id);
-        self.audition.music.replaced.get(&(map, id, range, permutation)).cloned()
+        self.audition.replaced.get(&(map, id, range, permutation)).cloned()
     }
 
     /// Replace permutation `permutation` of pitch range `range` of sound
@@ -206,7 +213,7 @@ impl App {
         end_ms: Option<f64>,
         package: Option<&str>,
     ) -> Result<Replaced, String> {
-        let bytes = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
+        let bytes = hostfs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
         let wave = Wave::from_audio(&bytes).map_err(|e| format!("{}: {e}", file.display()))?;
         let edits: Vec<Edit> = trim(start_ms, end_ms, wave.duration_ms() as f64)?.into_iter().collect();
         self.sound_replace_with(id, range, permutation, NewTake { wave, edits, placing: None }, package)
@@ -269,7 +276,7 @@ impl App {
     /// after it that were made here are heard as one less.
     pub(super) fn replaced_out(&mut self, id: TagId, range: usize, permutation: usize) {
         let (map, id) = self.sound_key(id);
-        let replaced = &mut self.audition.music.replaced;
+        let replaced = &mut self.audition.replaced;
         let all: Vec<_> = replaced.keys().filter(|k| (&k.0, k.1, k.2) == (&map, id, range) && k.3 >= permutation).cloned().collect();
         let after: Vec<_> = all.into_iter().filter_map(|k| Some((k.3, replaced.remove(&k)?))).collect();
         for (at, wave) in after {
@@ -370,7 +377,7 @@ impl App {
         let names: Vec<String> = takes.iter().map(|(_, p)| p.file.clone()).collect();
         let sidecar = ::workspace::import::sidecar_path(&names[0]);
         let own = &takes[0].1;
-        let before = std::fs::read_to_string(dir.join(&sidecar)).ok();
+        let before = hostfs::read_to_string(dir.join(&sidecar)).ok();
         let subtitle = before.and_then(|text| SoundDoc::from_yaml(&text).ok()?.subtitle);
         let doc = SoundDoc {
             replace: true,
@@ -426,11 +433,11 @@ impl App {
         })?;
         // What is given to the sound's own audio is in these files now.
         self.mouths_leave(&pkg, &path)?;
+        #[cfg(feature = "native")]
         self.play_sound_saved(&pkg);
         let key = self.sound_key(id);
         let duration_ms = trimmed.duration_ms();
         self.audition
-            .music
             .replaced
             .insert((key.0, key.1, range, permutation), Arc::new(trimmed));
         Ok(Replaced {

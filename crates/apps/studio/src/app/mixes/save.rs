@@ -25,7 +25,8 @@ use sound_edit::{Permutation, SoundDoc, Target};
 use tags::repo::TagKey;
 
 use super::super::audition::sound_named;
-use super::super::music::{SND, write_file};
+use super::super::into_package::write_file;
+use super::super::music::SND;
 use super::super::sound_replace::{NewTake, Placing, take_file};
 use super::super::package_doc::Moved;
 use super::super::{App, package_doc};

@@ -316,27 +316,26 @@ fn file_shapes(doc: &TagDoc, shapes: Vec<super::modeling::OwnShape>, list: &[Pat
 /// lacks the tag.
 #[cfg(not(feature = "native"))]
 fn not_shown(doc: &TagDoc, patches: &mut Vec<(String, Patch)>) -> Vec<String> {
-    let mut said: BTreeMap<(String, &'static str), usize> = BTreeMap::new();
+    let mut said: BTreeMap<String, usize> = BTreeMap::new();
     let mut copies: BTreeSet<String> = BTreeSet::new();
     patches.retain(|(pkg, p)| {
-        if super::level_patches::places(p) {
+        // A mouth is read from its file as its sound is
+        // (`App::sound_mouth_given`).
+        let mouth = p.raw.as_ref().is_some_and(|raw| raw.source.ends_with(sound_edit::mouths::EXTENSION));
+        if mouth || super::level_patches::places(p) {
             return false;
         }
-        let why = if p.tag.starts_with("scnr:") {
-            "of the level itself"
-        } else if p.raw.as_ref().is_some_and(|raw| raw.source.ends_with(sound_edit::mouths::EXTENSION)) {
-            "of the mouth that says a line"
-        } else {
-            if p.new.is_some() {
-                copies.insert(p.tag.clone());
-            }
-            return copies.contains(&p.tag) || matches!(p.maps, Maps::Names(_)) || tag_by_ref(doc, &p.tag).is_some();
-        };
-        *said.entry((pkg.clone(), why)).or_default() += 1;
-        false
+        if p.tag.starts_with("scnr:") {
+            *said.entry(pkg.clone()).or_default() += 1;
+            return false;
+        }
+        if p.new.is_some() {
+            copies.insert(p.tag.clone());
+        }
+        copies.contains(&p.tag) || matches!(p.maps, Maps::Names(_)) || tag_by_ref(doc, &p.tag).is_some()
     });
-    let line = |((pkg, why), n): ((String, &str), usize)| {
-        format!("{}: {} {why}. h2studio shows it", super::patch_store::package_label(&pkg), super::frame::plural(n, "change", "changes"))
+    let line = |(pkg, n): (String, usize)| {
+        format!("{}: {} of the level itself. h2studio shows it", super::patch_store::package_label(&pkg), super::frame::plural(n, "change", "changes"))
     };
     said.into_iter().map(line).collect()
 }

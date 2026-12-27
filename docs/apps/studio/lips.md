@@ -56,6 +56,9 @@ A map saved as a file, or opened from a map package of its own, keeps a curve it
 came with in that file, at the length it came with (`App::kept_in_package`).
 **Save as** takes the package's into it (`App::mouths_into_map`).
 
+A browser writes no map, so every curve goes into the package there. A patched
+copy keeps the mouths its sounds came with, and says so.
+
 One change is one step of the sound's own Undo, with the words and the curve
 in it. A drag is one step however long it is (`Bench::run`). Undo works past a
 Save: the next one writes the package again, and takes the patch out of it

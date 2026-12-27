@@ -193,6 +193,15 @@ pub(super) fn package_dir_in(data: &Path, pkg: &str) -> Result<PathBuf, String> 
     package_dir(data, pkg).map_err(words)
 }
 
+/// Write `bytes` at `rel` inside the package `dir`, making its folder.
+pub(super) fn write_file(dir: &Path, rel: &str, bytes: &[u8]) -> Result<(), String> {
+    let path = dir.join(rel);
+    if let Some(parent) = path.parent() {
+        hostfs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+    }
+    content::store::write_atomic(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))
+}
+
 impl App {
     /// The package `package` names (the write target, else `scratch`, made
     /// when missing) and its folder.

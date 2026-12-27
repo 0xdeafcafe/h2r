@@ -181,6 +181,38 @@ fn a_line_in_a_shared_cache_is_drawn_in_the_packages_own_copy() {
     assert!(kept(&app).is_none(), "nothing in it differs");
 }
 
+/// The browser draws over a mouth in the package alone, and the build lays
+/// that over the map's: it is the one shown here too, and the one drawn on.
+#[test]
+fn a_mouth_the_package_has_for_a_take_goes_before_the_maps() {
+    let t = Temp::new("lips-package-first");
+    let mut app = bench_of(&t, half_voiced_map());
+    let id = app.lips_sound().unwrap();
+    let came = shown(&mut app).curve.clone();
+    app.lips.show((0, 1));
+    act(&mut app, json!({"do": "from_sound"})).unwrap();
+    app.dispatch(Action::Save);
+    let source = given_in(&app).pop().expect("the second take's");
+    let file = app.data_root().join(::workspace::PACKAGES_DIR).join(app.patch_package(None)).join(source);
+    let kept = || sound_edit::Mouths::from_yaml(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    let mut mouths = kept();
+    mouths.put(0, 0, Some(&[40; TICKS]));
+    std::fs::write(&file, mouths.to_yaml()).unwrap();
+    app.packages_changed();
+    assert_eq!(app.sound_mouth(id, 0, 0).unwrap().as_deref(), Some(&[40; TICKS][..]));
+
+    app.lips.show((0, 0));
+    act(&mut app, json!({"do": "from_sound"})).unwrap();
+    let drawn = shown(&mut app).curve.clone();
+    assert!(!app.session.is_dirty(), "the map keeps the one it has");
+    app.dispatch(Action::Save);
+    assert_eq!(kept().get(0, 0), Some(&*drawn));
+    act(&mut app, json!({"do": "revert"})).unwrap();
+    app.dispatch(Action::Save);
+    assert_eq!((kept().get(0, 0), kept().get(0, 1).is_some()), (None, true));
+    assert_eq!(app.sound_mouth(id, 0, 0).unwrap(), Some(came));
+}
+
 /// Another sound in a line's place has a mouth of its own, and what was
 /// given to the old one goes with it.
 #[test]

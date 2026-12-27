@@ -50,6 +50,7 @@ pub use sound_clips::{
 #[cfg(test)]
 pub(crate) use sound_clips::Raw as raw;
 
+mod mouths;
 #[cfg(feature = "native")]
 mod native;
 #[cfg(feature = "native")]
@@ -66,7 +67,8 @@ mod read;
 #[path = "browser/audition_read.rs"]
 mod read;
 #[cfg(feature = "native")]
-pub use native::{HeldSound, HeldTake, SoundRow, SoundTag};
+pub use native::{HeldSound, HeldTake};
+pub use mouths::{SoundRow, SoundTag};
 pub use output::Output;
 #[cfg(feature = "native")]
 pub use read::HeldRead;
@@ -294,6 +296,9 @@ struct Loaded {
     clips: HashMap<(usize, usize), Arc<Clip>>,
     /// Mouth curves, one per permutation read (`None` is unvoiced).
     mouths: HashMap<(usize, usize), Option<Arc<[u8]>>>,
+    /// Every take of it is here, or does not read ([`App::sound_read_all`]).
+    #[cfg(not(feature = "native"))]
+    whole: bool,
 }
 
 /// The audition's state in the [`App`].
@@ -311,8 +316,10 @@ pub struct Audition {
     now: Option<(TagId, usize, usize)>,
     draft: Option<(String, String, Option<usize>, bool)>,
     /// The mouth curves redrawn and not yet saved (`app::sound_mouth`).
-    #[cfg(feature = "native")]
     pub(super) mouth: super::sound_mouth::Edits,
+    /// The takes replaced here, after their trim, by map, sound, range and
+    /// permutation (`app::sound_replace`).
+    pub(super) replaced: HashMap<(String, TagId, usize, usize), Arc<Wave>>,
     /// The music editor's remixes and decoded pieces (`app::music`).
     #[cfg(feature = "native")]
     pub(super) music: super::music::Music,
@@ -422,6 +429,8 @@ impl App {
             sound,
             clips: HashMap::new(),
             mouths: HashMap::new(),
+            #[cfg(not(feature = "native"))]
+            whole: false,
         });
         Ok(())
     }

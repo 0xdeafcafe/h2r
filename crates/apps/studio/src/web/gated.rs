@@ -109,11 +109,6 @@ pub const GATED: &[Gated] = &[
         instead: "the Log pane shows what was said and done",
     },
     Gated {
-        name: "Every take of a sound, its levels and its lip movements",
-        why: "their page is not built for the browser yet",
-        instead: "a sound's Preview pane plays its first take, and Edit on tracks opens it",
-    },
-    Gated {
         name: "A sound put into the game",
         why: "a package's build does that, and it reads the whole disc",
         instead: "File > Save the sound downloads the finished WAV",
