@@ -38,6 +38,7 @@ mod editor;
 pub mod files;
 pub mod gated;
 pub mod kept;
+pub mod made;
 pub mod shell;
 pub mod start;
 
@@ -94,7 +95,7 @@ mod tests {
     }
 
     fn open(path: &str, lay: Option<Lay>) -> Request {
-        Request::OpenMap { path: path.to_owned(), lay }
+        Request::OpenMap { path: path.to_owned(), lay, own: None }
     }
 
     fn disc_map(path: &str) -> DiscMap {
@@ -202,6 +203,40 @@ mod tests {
         s.incoming(Incoming::Opened { file: "tiny.map".into(), ranges: sent(&tiny()), laid: false });
         assert!(!s.editor().start().laid);
         assert!(s.editor().said.iter().any(|(tone, text)| *tone == Tone::Bad && text.contains("tiny.map is not shown: it was made")));
+    }
+
+    /// A map made here opens from its package, which the page is given, and is
+    /// known for one while it is open.
+    #[test]
+    fn a_map_made_here_opens_with_its_package() {
+        use super::made::{self, Built};
+        let manifest = format!(
+            "[package]\nformat = 1\nname = \"Tiny\"\ntool = \"studio\"\n\n[base]\nmap = \"tiny\"\nderived = true\n\n[[patch]]\nfile = \"tiny.map\"\nsha256 = \"{}\"\n",
+            "01".repeat(32)
+        );
+        let files = vec![("/data/maps/tiny/manifest.toml".to_owned(), manifest.into_bytes())];
+        let mut s = WebStudio::new();
+        let path = made::path_of("tiny");
+        s.ask_map(&path);
+        assert!(s.take_requests().is_empty(), "there is no such map");
+        s.files().in_written(|| made::put(&Built { name: "tiny".into(), files: files.clone(), ..Built::default() })).unwrap();
+        s.ask_map(&path);
+        assert!(s.take_requests().is_empty(), "its sounds are on the disc, which is not open");
+        s.incoming(Incoming::Disc { name: "halo2.iso".into(), maps: vec![disc_map("/maps/tiny.map"), disc_map("/maps/other.map")], executable: 0, fonts: vec![] });
+        s.ask_map(&path);
+        let asked = s.take_requests();
+        let [Request::OpenMap { path: at, lay: None, own: Some(own) }] = asked.as_slice() else { panic!("{asked:?}") };
+        assert_eq!((at, &own.name, &own.layer, &own.files), (&path, &"tiny".to_owned(), &"01".repeat(32), &files));
+        s.incoming(Incoming::Opened { file: "tiny.map".into(), ranges: sent(&tiny()), laid: false });
+        assert_eq!(s.editor().start().made.as_deref(), Some("tiny"));
+        s.incoming(Incoming::Failed("it has no level".into()));
+        s.take_requests();
+        s.ask_bare();
+        assert!(matches!(s.take_requests().as_slice(), [Request::OpenMap { own: Some(_), .. }]));
+        // The disc's map of that name is another.
+        s.ask_map("/maps/tiny.map");
+        s.incoming(Incoming::Opened { file: "tiny.map".into(), ranges: sent(&tiny()), laid: false });
+        assert_eq!(s.editor().start().made, None);
     }
 
     /// A picture in a shared cache nothing was sent of: its bytes are asked

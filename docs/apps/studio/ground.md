@@ -341,7 +341,7 @@ sheet, one for each level.
 | A step | One drag, press or setting is one step of Undo. It counts once it is written: one that cannot be written is taken back |
 | The game | Each block is one live patch. The changed ones go up to 16 in a call, one call at a time. Every 2 seconds the game's patches are listed, and what a map load dropped is sent again |
 | No game | The picture shows the sheet's lines round the pointer, not its materials |
-| The browser | The same tools, but for who climbs it and the build. The page draws the sheet in the colours of its layers and keeps the file from visit to visit ([web-editor.md](../studio-web/web-editor.md#what-is-kept)) |
+| The browser | The same tools, but for who climbs it. The page draws the sheet in the colours of its layers and keeps the file from visit to visit ([web-editor.md](../studio-web/web-editor.md#what-is-kept)). A map made there has its ground built in ([a map made here](../studio-web/web-editor.md#a-map-made-here)) |
 
 ### What stands on it
 

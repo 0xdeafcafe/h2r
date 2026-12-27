@@ -25,6 +25,9 @@ export type HostEvent =
   | { kind: "listing"; map: string; done: number; of: number }
   | { kind: "listed"; map: string; bytes: Uint8Array }
   | { kind: "lists"; missing: number; of: number; failed: string[]; unkept?: string }
+  | { kind: "building"; doing: string; done: number; of: number }
+  | { kind: "built"; name: string; notes: string[]; files: OwnFile[]; bytes: Uint8Array; gone: string[]; unkept?: string }
+  | { kind: "built"; why: string }
   | { kind: "file"; name: string; bytes: Uint8Array }
   | { kind: "dropped"; name: string; bytes: Uint8Array }
   | { kind: "remembered"; name: string | null }
@@ -54,9 +57,21 @@ export function hostEvents(name: string, report: DiscReport): HostEvent[] {
   return out;
 }
 
+/** One of Studio's own files, in a buffer that has several one after another. */
+export interface OwnFile { path: string; len: number }
+
+/** The package of a map built here (madeMaps.ts): `files` are in the buffer
+ * beside it. `layer` is the SHA-256 of its map, which this browser keeps. */
+export interface MadeAsk { name: string; layer: string; files: OwnFile[] }
+
 /** What Studio asks to open: a map's path, and the SHA-256 of the map that
- * the patch beside it was made for. */
-export interface MapAsk { path: string; sha256?: string }
+ * the patch beside it was made for. A map built here comes with its package,
+ * whose files are in the buffer after the `patch` bytes of the patch. */
+export interface MapAsk { path: string; sha256?: string; patch: number; made?: MadeAsk }
+
+/** What Studio asks to build: `ask` for the worker
+ * (crates/apps/h2-web/src/made_maps.rs), and the package it changes. */
+export interface BuildAsk { ask: unknown; own?: MadeAsk }
 
 /** The last part of a map's path: a disc lists `/maps/zanzibar.map`. */
 export const fileName = (path: string) => path.split(/[\\/]/).pop() || path;

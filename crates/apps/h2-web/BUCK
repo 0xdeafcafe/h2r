@@ -37,6 +37,7 @@ workspace_library(
         "boot",
         "buildings",
         "default",
+        "maps",
         "module",
         "movie",
         "scenario",
@@ -61,6 +62,7 @@ workspace_library(
         "//crates/tools/editor-core:editor-core",
         "//crates/tools/level-read:level-read",
         "//crates/tools/scenario-edit:scenario-edit",
+        "//crates/tools/starter-map:starter-map",
     ],
 )
 
@@ -73,6 +75,7 @@ workspace_test(
         "boot",
         "buildings",
         "default",
+        "maps",
         "module",
         "movie",
         "scenario",
@@ -85,6 +88,7 @@ workspace_test(
         "//build/third-party/rust:infinitier_bik_decoder",
         "//build/third-party/rust:serde",
         "//build/third-party/rust:serde_json",
+        "//build/third-party/rust:tempfile",
         "//crates/apps/studio-proto:studio-proto",
         "//crates/engine/level-geo:level-geo",
         "//crates/formats/font:font",
@@ -98,5 +102,6 @@ workspace_test(
         "//crates/tools/editor-core:editor-core",
         "//crates/tools/level-read:level-read",
         "//crates/tools/scenario-edit:scenario-edit",
+        "//crates/tools/starter-map:starter-map",
     ],
 )

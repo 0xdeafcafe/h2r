@@ -58,9 +58,9 @@ pub const GATED: &[Gated] = &[
         instead: "the Picture page paints any of its textures. Geometry works on the whole level, or on one part of a large one with the keys, and puts any of the level's materials on a face",
     },
     Gated {
-        name: "Painting with things, and building the ground into the map",
-        why: "both read every map of the disc",
-        instead: "Place puts down what is in the level, and Ground saves its land as a file for h2studio",
+        name: "Painting with things, and new ground in a level of the disc",
+        why: "the things come from a list of what every map of the disc has, and only a map made here is built again",
+        instead: "Place puts down what is in the level. Ground is built into a map made with File > New scenario, and saves its land as a file for any other level",
     },
     Gated {
         name: "The scene behind a menu, new screen tags and the sheet of every screen",

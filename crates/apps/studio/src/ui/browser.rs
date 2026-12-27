@@ -31,6 +31,7 @@ mod guide;
 pub(crate) mod interact;
 pub mod library;
 pub mod map_list;
+mod new_map_dialog;
 mod package_dialogs;
 #[path = "browser/pose.rs"]
 mod pose;
@@ -156,6 +157,7 @@ impl Studio {
         self.page_frame(ui, app, gpu, page, r, &mut actions);
         string_ids::draw(ui, app, &mut self.string_ids, &mut actions);
         bring::dialog(ui, app);
+        new_map_dialog::modal(ui, app, &mut actions);
         package_dialogs::import_dialog(ui, app);
         package_dialogs::picker_dialog(ui, app, &mut actions);
         tags::keep::draw(ui, app);

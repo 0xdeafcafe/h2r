@@ -12,6 +12,7 @@ use map::FourCC;
 use scenario_edit::{SaveJob, Saved};
 
 use super::files::Files;
+use super::made::Built;
 use super::shell::{Cut, Tone, Unsaved};
 use super::start::{Lay, Start};
 use crate::app::environment::level_docs;
@@ -159,7 +160,9 @@ impl Editor {
     /// "Saving"). [`Self::saved`] once it is written.
     pub fn save(&mut self, name: &str) -> Result<Option<Vec<u8>>, String> {
         if !self.app.level_changed() && !self.app.tags_changed() {
-            return Ok(None);
+            // One made here is nowhere else.
+            let made = self.app.opened_package().map(|_| h2_web::ranges::encode_patches(&[]));
+            return Ok(made);
         }
         let tags = &self.app.tags;
         if !tags.copies().is_empty() {
@@ -228,6 +231,21 @@ impl Editor {
     /// No more lists come (`Incoming::Lists`).
     pub fn maps_listed(&mut self, missing: usize, of: usize, failed: Vec<String>, unkept: Option<String>) {
         self.app.maps_listed(missing, of, failed, unkept);
+    }
+
+    /// The New scenario dialog.
+    pub fn new_map(&mut self) {
+        self.app.dialogs.new_map.get_or_insert_default();
+    }
+
+    /// The step the build of a map is at.
+    pub fn map_building(&mut self, doing: String, done: usize, of: usize) {
+        self.app.map_building(doing, done, of);
+    }
+
+    /// The map that was built, or why there is none.
+    pub fn map_built(&mut self, got: Result<Built, String>) {
+        self.app.map_built(got);
     }
 
     /// Whether a save may write a level's geometry.
@@ -543,6 +561,7 @@ impl Editor {
     pub fn frame(&mut self, ui: &Ui, gpu: &mut Gpu<'_>, pos: [f32; 2], size: [f32; 2]) {
         // Once for all of them: a package is several files.
         if std::mem::take(&mut self.came_back) {
+            self.app.made_maps.look();
             self.app.lay_what_came();
         }
         self.app.read_tables();
@@ -550,6 +569,7 @@ impl Editor {
         self.app.poll_reads();
         self.app.poll_building();
         self.app.poll_every_map();
+        self.app.poll_new_map();
         self.app.keep_screens();
         if !self.app.session.is_open() {
             // What the picture of a level held goes with it.

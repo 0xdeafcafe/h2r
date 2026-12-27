@@ -23,6 +23,7 @@ use std::mem::take;
 use std::sync::Arc;
 
 use level_objects::ShadowGround;
+use level_objects::ground::draws_built;
 use map::TagId;
 use native_render::gpu::Image;
 use native_render::load;
@@ -94,7 +95,7 @@ struct Reading {
     step: Step,
     /// The structures; the one whose materials are read is the first.
     shapes: Vec<Shape>,
-    surface: Arc<Surface>,
+    surface: Arc<[Surface; 2]>,
     /// The pages that are not read, each of the structure at that place, and
     /// how large it is decoded.
     pages: Vec<(usize, LightmapKey, usize)>,
@@ -387,11 +388,14 @@ impl Reading {
         self.page_side = side_that_fits(pages.iter().map(|(_, _, image)| image), &PAGE_SIDES, PAGES);
         self.pages = pages.into_iter().map(|(n, key, image)| (n, key, bytes_within(&image, self.page_side))).collect();
         self.page_bytes = self.pages.iter().map(|(_, _, size)| size).sum();
-        let parts = |shape: &Shape| {
+        let mut surface: [Surface; 2] = Default::default();
+        for shape in &self.shapes {
             let bsp = shape.bsp();
-            shape.surface().into_iter().map(move |(owner, tris)| ((bsp, owner), tris)).collect::<Vec<_>>()
-        };
-        self.surface = Arc::new(self.shapes.iter().flat_map(parts).collect());
+            for (all, own) in surface.iter_mut().zip(shape.surface(&draws_built)) {
+                all.extend(own.into_iter().map(|(owner, tris)| ((bsp, owner), tris)));
+            }
+        }
+        self.surface = Arc::new(surface);
     }
 
     fn start_pictures(&mut self, side: u32) {

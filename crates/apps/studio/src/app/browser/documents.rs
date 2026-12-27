@@ -457,13 +457,14 @@ impl App {
         crate::web::files::DATA.into()
     }
 
-    /// No map made here is open: they are built where the whole disc is read.
+    /// The package of the map that is open, when it was made here
+    /// ([`super::made_maps`]).
     pub fn opened_package(&self) -> Option<&str> {
-        None
+        self.start.made.as_deref()
     }
 
-    /// Whether what is made here can be kept beside the level: always, as
-    /// no map opens here but the disc's.
+    /// Whether what is made here can be kept beside the level: always, in
+    /// the package saves go to or in the map's own.
     pub(crate) fn kept_in_package(&self) -> bool {
         self.level_goes_to_package()
     }

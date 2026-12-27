@@ -27,6 +27,10 @@
 //! The buildings a level has (`buildings`, feature `buildings`, on by
 //! default) are cut out of it for Studio's Building tool.
 //!
+//! A map of the visitor's own (`made_maps`, feature `maps`, on by default) is
+//! built over the disc for Studio's New scenario, and built again as it is
+//! changed.
+//!
 //! For Studio's Index of every level `h2w_tag_list` reads what tags one map
 //! holds and which of them each names ([`tag_lists`]).
 //!
@@ -44,6 +48,10 @@ mod buildings;
 #[cfg(feature = "boot")]
 pub mod boot;
 pub mod doc;
+#[cfg(feature = "maps")]
+pub mod made_maps;
+#[cfg(all(target_arch = "wasm32", feature = "module", feature = "maps"))]
+mod map_exports;
 #[cfg(feature = "movie")]
 pub mod movie;
 #[cfg(feature = "module")]

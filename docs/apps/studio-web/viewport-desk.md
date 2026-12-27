@@ -138,7 +138,7 @@ What each waits for:
 | Geometry: painting a texture, one part's own panel, "In the game", new light | the Picture editor's documents, the older panel (`ui/areas.rs`, `ui/modeling.rs`), a running game, and a bake, which works on files beside the map |
 | Event: **Try this event** | a running game |
 | Squad: "In the game", **Ask Agent** | a running game, and an agent |
-| Ground: who climbs it, the ground in the built map | the block-out's base map, and a build of a map, which reads the whole disc. **Download the ground** hands over its file, which goes in a package at `sources/<map>/terrain.json` |
+| Ground: who climbs it, and its build into a level of the disc | the block-out's base map, and only [a map made here](web-editor.md#a-map-made-here) is built again. **Download the ground** hands over its file, which goes in a package at `sources/<map>/terrain.json` |
 | Creature: one of another level, its picture | a package brings the first in; the second is the model's own picture. Each stands as a mark ([creatures.md](../studio/creatures.md#in-a-browser)) |
 | Sky: the planet and the light settings | tags of the map's sky and a running game's dials |
 | Paint: the pictures of the materials, and painting with things | the disc's textures, and the palettes of every map |
@@ -337,7 +337,7 @@ Plain data the game and the viewport share needs no trait and sits with the view
 | an area Geometry has edited | yes, in grey, in place of the art or the shape it was (`viewport/edited_surface.rs`) |
 | collision, navigation, volumes | yes, by `scenario_edit::render::Viewport` |
 | the light of the hour | yes, on the level and the ground (`app::environment::picture_light`): that of the level's own sky, else the time of day over the map's sun. No shadows |
-| the ground's sheet | yes, in the colours of its layers (`viewport/ground_picture.rs`), over the level's shape; the blocks a stroke changed are uploaded again |
+| the ground's sheet | yes, in the colours of its layers (`viewport/ground_picture.rs`), over the level's shape; the blocks a stroke changed are uploaded again. In a map made here the sheet stands in for the ground that is built (`Viewport::leave_native_out`), and is not drawn while it is as built |
 | the level's own sky, fog and mist | yes, by `level_picture::dress` and `level_picture::air`: the dome at 64 rows while a control is dragged and 512 at rest (a build's has more). A view with no perspective has none of them |
 | the clouds with depth | yes, by the game's own pass (`level_picture::clouds`), with their shade on the level. Their light is that of the level's own sky, else the hour's (`clouds_render::over_level`). While there is wind on them the picture is drawn every frame |
 | water | yes, by `level_picture::dress`, in the colour of its look, with its ripples and what it mirrors of the level's own sky. Placed water is a flat pool in one colour (`viewport/water_picture.rs`) |

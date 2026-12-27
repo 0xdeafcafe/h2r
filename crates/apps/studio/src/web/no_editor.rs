@@ -13,6 +13,7 @@ use map::FourCC;
 use scenario_edit::{SaveJob, Saved};
 
 use super::files::Files;
+use super::made::Built;
 use super::shell::{Cut, Tone, Unsaved};
 use super::start::{Lay, Start};
 
@@ -150,6 +151,19 @@ impl Editor {
             Ok(cut) => (Tone::Info, format!("{level}: {} bytes", cut.bytes.len())),
             Err(why) => (Tone::Bad, format!("{level}: {why}")),
         });
+    }
+
+    pub fn new_map(&mut self) {}
+
+    pub fn map_building(&mut self, doing: String, done: usize, of: usize) {
+        self.said.push((Tone::Info, format!("{doing}, {done} of {of}")));
+    }
+
+    pub fn map_built(&mut self, got: Result<Built, String>) {
+        match got {
+            Ok(built) => self.start.ask(super::start::Ask::Map(super::made::path_of(&built.name))),
+            Err(why) => self.said.push((Tone::Bad, why)),
+        }
     }
 
     pub fn map_listing(&mut self, file: &str, done: usize, of: usize) {

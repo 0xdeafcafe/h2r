@@ -178,6 +178,35 @@ The Building tool makes buildings of the structures of the disc's levels ([the t
 - The Index stays in the module's memory. A list over a 64th of it is refused (`list_too_big`).
 - Not measured: how long a disc takes to read, and what its Index takes.
 
+## A map made here
+
+**File > New scenario…**, or **New scenario…** on Home, builds a map out of the open disc with `h2studio`'s own dialog and builder ([New maps](../studio/editor-scenario.md#new-maps)): its ground, sky, clouds with depth and the things on it.
+
+```text
+ dialog ─> build {ask, package} ─> worker of its own ─> starter_map over the disc
+             ▲                       "Lighting it, step 5 of 9"          │
+             │ building {doing, done, of}   stopBuild ends it            ▼
+ Studio's files  <── the package: scenario, ground, sky, report ── built {files, gone}
+ IndexedDB "h2studio-from-your-disc", store "maps" <── the map itself, its layer 1
+```
+
+| Part | Where |
+|---|---|
+| The build in its worker | `crates/apps/h2-web/src/made_maps.rs` (`Ask`, `run`, `whole`), `starter_map::build::{build_from, rebuild_from}` |
+| The page's half: the worker, what is kept, Stop | `web/src/halo2/studio/madeMaps.ts` |
+| The package among Studio's files | `crates/apps/studio/src/web/made.rs` |
+| The build as Studio sees it: running, done, opened | `crates/apps/studio/src/app/browser/made_maps.rs` |
+| Its list on Home | `crates/apps/studio/src/ui/screens/home/made.rs` |
+
+- The builder needs a file system and nothing else of a computer. What it needs of the disc is the base map (`coagulation`, or `05a_deltaapproach` for a campaign map), the shared maps, and each level that a material of the ground or a piece of the sky is from. The shared maps alone are 183 MiB (`shared`) and 429 MiB (`single_player_shared`), more than a worker should hold, so they are read where they lie (`starter_map::disc::Folder`). The map is the one `h2studio` builds.
+- The dialog and Ground's pane name the step and count it. **Stop** ends the worker, and nothing of that build is kept.
+- The package is in `/data/maps/<name>/`, as `h2studio` keeps it. Its map is made of the visitor's own game, so the page keeps it apart, marked "built from your disc", by the SHA-256 the manifest names it with. It is never sent anywhere, and **Export** has no copy of it.
+- It opens from `/data/maps/<name>/<name>.map` (`made::path_of`). The worker lays the package over it (`starter_map::package_map`) and holds the result as it holds any file of the disc. The disc must be open too: the map's pictures and sounds are in the shared maps.
+- **Build it in** in Ground builds the open map again with the ground as it is, after a save. It is refused while there are edits that are not saved. The map opens again with the same tool.
+- Save puts what is edited into the package saves go to, as for a level of the disc. File > **Save patched copy** downloads the whole map, which the game plays.
+- A browser with no room keeps the map until the page is closed, and says so.
+- **Delete…** on Home asks once more, then drops the package and the map. What other packages change of it stays in them.
+
 ## How a sound plays
 
 One `AudioContext`, opened by the first play, since a browser starts none before a click or a key (`app/browser/audition_output.rs`). `Editor::frame` tops it up once a frame (`App::feed_sound`): what plays is written to it as blocks of samples that follow each other, 200 ms ahead (`Playback::TARGET_MS`), through the native window's own `Playback` and `Streaming`. A page in the background draws no frames, so its sound stops there and goes on when it is back.
@@ -293,7 +322,7 @@ The World's tools and the game type page write the package files `h2studio` writ
 - `Kept::changed` looks over the files after a frame in which one changed (`MemFs::changes`) and no button is held, and asks the host to keep each one whose bytes are others. The host writes a frame's changes in one transaction.
 - A file that comes back does not cover one written since the page opened.
 - Two pages open at once keep the files of whichever wrote last.
-- The disc and its maps are not kept. What is made of them, the [buildings](#buildings) and the [lists of tags](#every-maps-tags-at-once), is in a database of its own, marked "built from your disc". What is placed on a level is, once it is saved. The ground, the sky and its clouds, the mist and the flocks are no part of a patched copy.
+- The disc and its maps are not kept. What is made of them, the [buildings](#buildings) and the [lists of tags](#every-maps-tags-at-once), is in a database of its own, marked "built from your disc", and so is the map of each package [made here](#a-map-made-here). What is placed on a level is, once it is saved. The ground, the sky and its clouds, the mist and the flocks are no part of a patched copy.
 - A level's sky, its water and its mist are written as they change, and are over the level again when it opens ([fog.md](../studio/design/fog.md#where-it-is-kept)).
 - A browser that cannot keep a file says so in the Log.
 
@@ -329,7 +358,7 @@ A visitor's packages are folders under `/data/packages`, read and written by the
 - A package with parts made from the disc is marked in its files (`content::disc_mark`). It stays in the browser's own storage: Export refuses it and names the part, and the page has no way to publish or upload any package.
 - **Not saved yet** on the Changes page lists the open map's changed tags as one row and what is placed on it as another. Both save into the package saves go to.
 - What a change reaches is counted over the open level and the levels it names: [All levels](#every-maps-tags-at-once) is not asked.
-- A package turned on is one that `h2studio` builds. The page builds no level.
+- A package turned on is one that `h2studio` builds. The page builds only [a map made here](#a-map-made-here).
 
 ## The window
 
@@ -381,7 +410,7 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | Painting a texture on the level, and a part's own tool panel | the page draws the level with the disc's pictures, so paint on it would not show, and the panel is `h2studio`'s older one | the Picture page paints any of its textures; Geometry works on the whole level, or on one part of a large one with the keys, and puts any of the level's materials on a face |
 | A model put together of pieces (**Build it here**) | the pieces are read by Extract, which writes files on the computer | **Bring in a model** takes one from a file, and a thing can start from one in the game |
 | A sky and its clouds put in a map, and other clouds for a level the game gives some | both are tags that `h2studio` puts in the map as it builds one | the Skybox makes the sky, with pieces of every level's sky on your disc, and gives a level clouds with depth. This browser keeps them for `h2studio` to build |
-| Painting with things, and building the ground into the map | both read every map of the disc | Place, and Ground's **Download the ground** |
+| Painting with things, and new ground in a level of the disc | the things come from a list of what every map of the disc has, and only a map made here is built again | Place. Ground is built into [a map made here](#a-map-made-here), and **Download the ground** hands over its file for any other level |
 | A picture made from words, and a painted one as the game draws it | a page cannot start the program that makes pictures, and `native-render` has the disc's pictures alone there (`crates/apps/studio/src/app/bitmap_preview/game_off.rs`) | the Picture page paints, brings a file in and saves into the package, and shows the paint plainly on what wears it |
 | The scene behind a menu, new screen tags and the sheet of every screen | the scene is the menu's level as the game's renderer draws it, and a new screen is built into the menu's map | [UI Screens](#ui-screens) shows each screen as it moves, and Export downloads the one that is picked |
 | A HUD beside the game's own picture of it | the picture and the state come from a game `h2studio` is paired with | [the HUD page](#huds) draws it at any state that is set, and Before shows it without the edits |

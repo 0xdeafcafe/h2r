@@ -14,6 +14,7 @@ use starter_map::Kind;
 
 use super::App;
 use super::assets::NewTagScope;
+use super::new_map::NewMapForm;
 
 /// One dialog an agent can open and close.
 pub struct DialogInfo {
@@ -43,23 +44,6 @@ pub const DIALOGS: &[DialogInfo] = &[
     DialogInfo { id: "open-package", label: "Open package", about: "A local package, or one made for the open scenario", window: true },
     DialogInfo { id: "about", label: concat!("About ", crate::product!()), about: "ick's mark, the version, the credits and the .ASS Error photo", window: true },
 ];
-
-/// The New scenario dialog's fields.
-#[derive(Clone, Debug)]
-pub struct NewMapForm {
-    pub title: String,
-    pub kind: Kind,
-    /// A starter's name (`map.templates`).
-    pub template: &'static str,
-    /// Build was pressed: the dialog closes when the new map opens.
-    pub built: bool,
-}
-
-impl Default for NewMapForm {
-    fn default() -> Self {
-        Self { title: String::new(), kind: Kind::Multiplayer, template: starter_map::FIRST, built: false }
-    }
-}
 
 /// What the dialogs hold that the app owns, and the requests between the
 /// socket and the window's popups.

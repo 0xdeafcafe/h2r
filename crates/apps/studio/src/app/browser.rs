@@ -323,6 +323,14 @@ pub(crate) mod disc_reads;
 mod documents;
 #[path = "browser/every_map.rs"]
 pub(crate) mod every_map;
+#[path = "browser/made_maps.rs"]
+pub(crate) mod made_maps;
+/// The form of a new map's dialog.
+pub(crate) mod new_map {
+    mod form;
+    pub use form::NewMapForm;
+    pub(crate) use form::holds_line;
+}
 #[path = "browser/geometry.rs"]
 mod geometry_page;
 #[path = "browser/level_art.rs"]
@@ -460,6 +468,8 @@ pub enum Action {
     Event(EventAction),
     Cinematic(CinematicAction),
     GameSetup(game_setup::SetupAction),
+    /// Build a new map from a starter (`starter_map::TEMPLATES`).
+    NewMap { title: String, kind: starter_map::Kind, template: &'static str },
     SaveRules,
     Script(ScriptAction),
     /// What is done to the level's own sky.
@@ -739,6 +749,9 @@ pub struct App {
     pub(crate) pictures: documents::Pictures,
     /// The tags of every map of the disc.
     pub(crate) every_map: every_map::EveryMap,
+    /// The maps the visitor built, and the one that is being built.
+    pub(crate) made_maps: made_maps::MadeMaps,
+    pub dialogs: made_maps::Dialogs,
     /// The time of day that could not be kept, so it is not tried each frame.
     unkept: Option<environment::EnvDoc>,
     /// The packages of the page's files, read when they change.
@@ -812,6 +825,8 @@ impl App {
             shader_graphs: Default::default(),
             pictures: Default::default(),
             every_map: Default::default(),
+            made_maps: Default::default(),
+            dialogs: Default::default(),
             unkept: None,
             package_sets: Default::default(),
             edit_target_seen: Default::default(),
@@ -1268,6 +1283,7 @@ impl App {
             Action::Creature(action) => self.run_creature(action),
             Action::Event(action) => self.run_event(action),
             Action::GameSetup(action) => self.run_game_setup(action),
+            Action::NewMap { title, kind, template } => self.run_new_map(&title, kind, template),
             Action::SaveRules => self.save_rules(),
             Action::Script(action) => self.run_script(action),
             Action::Cinematic(action) => self.run_cinematic(action),
@@ -1404,7 +1420,7 @@ impl App {
     /// Where the tools keep their documents, of the page's files.
     fn tool_store(&self) -> desk::HostStore {
         let level = self.level_file.package.clone();
-        desk::HostStore { data_root: self.data_root(), package: self.patch_package(None), level, opened: None }
+        desk::HostStore { data_root: self.data_root(), package: self.patch_package(None), level, opened: self.opened_package().map(str::to_owned) }
     }
 
     pub(crate) fn desk_mut(&mut self) -> DeskMut<'_> {

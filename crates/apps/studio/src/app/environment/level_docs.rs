@@ -417,14 +417,21 @@ pub(in crate::app) fn mist_opened(app: &mut App) {
     app.pairing.environment.own.mist = Kept { doc, ..Kept::default() };
 }
 
-/// Lays the fog the page keeps for the level just opened over it. One it has
-/// already stays: the files of the last visit came after it was laid.
+/// Lays the fog the page keeps for the level just opened over it: a map made
+/// here has it among its sources, as its build read it. Mist it has already stays: the files of the last visit came after it was laid.
 #[cfg(not(feature = "native"))]
 fn lay_kept_mist(app: &mut App, key: &Key) -> Result<(), String> {
-    let Home::Edits(package) = &key.home else { return Ok(()) };
     if app.session.fog().is_none_or(|fog| !fog.is_empty()) {
         return Ok(());
     }
+    let package = match &key.home {
+        Home::Edits(package) => package,
+        Home::Map(_) => {
+            let Some(sources) = made_sources(app) else { return Ok(()) };
+            let Some(doc) = FogDoc::made_here(&sources)? else { return Ok(()) };
+            return app.session.open_fog(&doc).map_err(|e| e.to_string());
+        }
+    };
     let Some(doc) = kept_mist(&app.data_root(), package, &key.map)? else { return Ok(()) };
     app.session.open_fog(&doc).map_err(|e| e.to_string())?;
     let home = app.package_name(package);

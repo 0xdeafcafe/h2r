@@ -1,0 +1,143 @@
+//! A map built for Studio in the browser (docs/apps/studio-web/web-editor.md,
+//! "A map made here"): `starter_map`, as `h2studio` runs it, over a disc whose
+//! maps are read where they lie. The page runs it in a worker of its own.
+//!
+//! A job works on Studio's files as they are under one folder, and what it
+//! answers is which of them it changed. A map's own file, the first layer of
+//! its package, is one of them, and stays with the page: it is made of the
+//! visitor's game and goes nowhere else.
+
+use std::collections::BTreeMap;
+use std::io;
+use std::path::Path;
+
+use hostfs::PathExt;
+use serde::{Deserialize, Serialize};
+use starter_map::disc::Folder;
+use starter_map::{Kind, Request, Template, progress};
+
+/// What is asked of a job.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Ask {
+    /// A new map called `title`. `replace` takes the place of a map of that
+    /// name.
+    New { title: String, kind: String, template: String, replace: bool },
+    /// The map `name` again, out of what its package keeps now.
+    Again { name: String },
+}
+
+/// The files of a folder by their path in it, each part after a `/`.
+pub type Files = BTreeMap<String, Vec<u8>>;
+
+/// What a job made.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Made {
+    /// The map's name, which its package has too.
+    pub name: String,
+    /// What there is to say of it, a line each.
+    pub notes: Vec<String>,
+    /// The files that are new, or not as they were.
+    pub files: Files,
+    /// Those that are gone.
+    pub gone: Vec<String>,
+}
+
+/// Every file under `folder`.
+pub fn files_of(folder: &Path) -> io::Result<Files> {
+    fn walk(folder: &Path, named: &str, out: &mut Files) -> io::Result<()> {
+        for entry in hostfs::read_dir(folder)? {
+            let entry = entry?;
+            let name = format!("{named}{}", entry.file_name().to_string_lossy());
+            if entry.file_type()?.is_dir() {
+                walk(&entry.path(), &format!("{name}/"), out)?;
+            } else {
+                out.insert(name, hostfs::read(entry.path())?);
+            }
+        }
+        Ok(())
+    }
+    let mut out = Files::new();
+    if folder.fs_exists() {
+        walk(folder, "", &mut out)?;
+    }
+    Ok(out)
+}
+
+/// Does `ask` on Studio's files in `data`, with the disc's maps in the folder
+/// `maps`. `says` hears each step as it starts, how many are done and of how
+/// many.
+pub fn run(ask: &Ask, data: &Path, maps: &Path, says: impl Fn(&str, usize, usize) + 'static) -> Result<Made, String> {
+    let read = |e: io::Error| format!("the files of the map do not read: {e}");
+    let before = files_of(data).map_err(read)?;
+    let disc = Folder(maps.to_owned());
+    let written = progress::watched(says, || match ask {
+        Ask::New { title, kind, template, replace } => {
+            let request = Request::new(title, Kind::parse(kind)?)?;
+            let built = starter_map::build::build_from(&Template::named(template)?, &request, &disc, None)?;
+            starter_map::write(&built, data, *replace)
+        }
+        Ask::Again { name } => starter_map::build::rebuild_from(data, name, None, &disc),
+    });
+    let written = written.map_err(|e| e.to_string())?;
+    let mut files = files_of(data).map_err(read)?;
+    let report = files.get(&format!("maps/{}/report.json", written.name));
+    let notes = report.map_or_else(Vec::new, |bytes| notes_of(bytes));
+    let gone = before.keys().filter(|path| !files.contains_key(*path)).cloned().collect();
+    files.retain(|path, bytes| before.get(path) != Some(bytes));
+    Ok(Made { name: written.name, notes, files, gone })
+}
+
+/// The map of package `name` in `data` whole, with what is saved in the
+/// package on it.
+pub fn whole(data: &Path, name: &str) -> Result<Vec<u8>, String> {
+    starter_map::package_map(data, name).map_err(|e| e.to_string())
+}
+
+fn notes_of(report: &[u8]) -> Vec<String> {
+    #[derive(Deserialize)]
+    struct Report {
+        #[serde(default)]
+        notes: Vec<String>,
+    }
+    serde_json::from_slice::<Report>(report).map(|r| r.notes).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_ask_is_read_as_the_page_writes_it() {
+        let read = |text: &str| serde_json::from_str::<Ask>(text).expect("an ask");
+        let new = Ask::New { title: "High Hill".into(), kind: "multiplayer".into(), template: "ground".into(), replace: false };
+        assert_eq!(read(r#"{"new":{"title":"High Hill","kind":"multiplayer","template":"ground","replace":false}}"#), new);
+        assert_eq!(read(r#"{"again":{"name":"high_hill"}}"#), Ask::Again { name: "high_hill".into() });
+    }
+
+    #[test]
+    fn a_folder_s_files_are_named_by_their_path_in_it() {
+        let dir = tempfile::tempdir().expect("a folder");
+        assert_eq!(files_of(&dir.path().join("none")).expect("no folder has no files"), Files::new());
+        std::fs::create_dir_all(dir.path().join("maps/hill")).expect("a folder");
+        std::fs::write(dir.path().join("maps/hill/report.json"), "{}").expect("a file");
+        std::fs::write(dir.path().join("one"), "1").expect("a file");
+        let named = files_of(dir.path()).expect("they read");
+        let want = [("maps/hill/report.json".to_owned(), b"{}".to_vec()), ("one".to_owned(), b"1".to_vec())];
+        assert_eq!(named, Files::from(want));
+    }
+
+    #[test]
+    fn a_disc_without_the_base_makes_no_map_and_says_what_is_missing() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let ask = Ask::New { title: "Hill".into(), kind: "multiplayer".into(), template: "courtyard".into(), replace: false };
+        let why = run(&ask, &dir.path().join("data"), &dir.path().join("maps"), |_, _, _| {}).expect_err("no disc");
+        assert!(why.contains("coagulation"), "{why}");
+    }
+
+    #[test]
+    fn the_notes_of_a_report_are_its_own() {
+        assert_eq!(notes_of(br#"{"notes":["ground: 4 by 4"],"kind":"multiplayer"}"#), ["ground: 4 by 4"]);
+        assert!(notes_of(b"not a report").is_empty());
+    }
+}

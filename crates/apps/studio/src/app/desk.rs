@@ -77,14 +77,8 @@ impl ToolStore for HostStore {
     }
 
     fn built_ground(&self) -> Option<ground_edit::Recipe> {
-        // A map made here is built where the whole disc is read.
-        #[cfg(not(feature = "native"))]
-        return None;
-        #[cfg(feature = "native")]
-        {
-            let name = self.opened.as_ref()?;
-            starter_map::ground::read_built(&content::store::maps_dir(&self.data_root).join(name).join("sources").join(name))
-        }
+        let name = self.opened.as_ref()?;
+        starter_map::ground::read_built(&content::store::maps_dir(&self.data_root).join(name).join("sources").join(name))
     }
 
     fn write_terrain(&self, map: &str, text: &str) -> Result<String, String> {

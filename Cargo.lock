@@ -6391,9 +6391,11 @@ dependencies = [
  "scenario-edit",
  "serde",
  "serde_json",
+ "starter-map",
  "studio-proto",
  "tag-defs-data",
  "tags",
+ "tempfile",
  "xbe",
  "xiso",
 ]

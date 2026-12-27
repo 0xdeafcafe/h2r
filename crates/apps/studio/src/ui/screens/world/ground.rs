@@ -257,7 +257,6 @@ fn checks(ui: &Ui, app: &App) {
 
 /// What the built map has of the ground, what puts the rest in, and the
 /// floor plate it can take the place of.
-#[cfg(feature = "native")]
 fn built(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
     let mut asked = Ok(());
@@ -274,10 +273,14 @@ fn built(cx: &mut Cx<'_, '_>) {
         land::say(ui, Level::Info, "A map is being built");
         land::progress(ui, None);
         crate::perf::keep_drawing("ground-build");
+        #[cfg(not(feature = "native"))]
+        building(cx);
     } else if cx.app.terrain.as_built() && cx.app.deep_level().is_empty() {
         land::say(ui, Level::Done, "The built map has the ground as it is");
     } else if cx.app.opened_package().is_none() {
         land::say(ui, Level::Info, "Only a map you made can have its ground built in");
+        #[cfg(not(feature = "native"))]
+        download(cx);
     } else {
         let (level, words) = if !cx.app.deep_level().is_empty() {
             (Level::Warning, "The game cannot walk this map as it was built: build the ground in again before you play it")
@@ -300,10 +303,23 @@ fn built(cx: &mut Cx<'_, '_>) {
     }
 }
 
+/// The step of the build that runs in a worker of the page's, and its Stop.
 #[cfg(not(feature = "native"))]
-fn built(cx: &mut Cx<'_, '_>) {
+fn building(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
-    land::say(ui, Level::Info, "Not in the browser: a map is built where the whole disc is read");
+    let Some(step) = cx.app.new_map_running().map(|r| r.step()) else { return };
+    land::say(ui, Level::Info, &step);
+    land::acts(ui, |_| {
+        if Button::new("ground-stop", "Stop", "Ends the build. The map stays as it was").show(ui) {
+            cx.app.stop_new_map();
+        }
+    });
+}
+
+/// The ground of a level of the disc, for a map somebody makes of it.
+#[cfg(not(feature = "native"))]
+fn download(cx: &mut Cx<'_, '_>) {
+    let ui = cx.ui;
     land::acts(ui, |_| {
         let does = "Saves the ground as a file, for h2studio to build into a map";
         if !Button::new("ground-download", "Download the ground", does).show(ui) {

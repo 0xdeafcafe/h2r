@@ -31,7 +31,7 @@ fn sum(bytes: &[u8]) -> u64 {
 }
 
 /// Every file under `folder`, by its path.
-fn walk(folder: &Path, out: &mut Vec<(String, Vec<u8>)>) -> io::Result<()> {
+pub(super) fn walk(folder: &Path, out: &mut Vec<(String, Vec<u8>)>) -> io::Result<()> {
     for entry in fs::read_dir(folder)? {
         let entry = entry?;
         let path = entry.path();

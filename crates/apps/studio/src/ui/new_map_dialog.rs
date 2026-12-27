@@ -5,6 +5,8 @@
 //! in the background (`App::start_new_map_with`); the dialog shows its progress,
 //! closes when the new map opens, or says why it did not build. The map
 //! then opens with its first tool in hand (`App::land_new_map`).
+//! In the browser a build runs in a worker of the page's
+//! (`app/browser/made_maps.rs`), and the dialog can stop it.
 //! The fields are `app.dialogs.new_map`, so an agent can set them.
 
 use std::cell::OnceCell;
@@ -13,11 +15,15 @@ use dear_imgui_rs::{ChildFlags, Key, StyleVar, Ui};
 use starter_map::{Kind, Template};
 
 use super::{controls, states};
-use crate::app::{Action, App};
+use crate::app::{Action, App, new_map};
 use crate::theme::{self, icon};
 use crate::ui::kit::tips;
 
 pub(super) const POPUP: &str = "New scenario###new-map";
+
+/// A build in the browser ends with its worker. The native one is a thread,
+/// which runs to its end.
+const STOPS: bool = cfg!(not(feature = "native"));
 
 /// The kinds, as the dialog lists them, each with what it makes.
 const KINDS: [(Kind, &str, &str); 2] = [
@@ -82,7 +88,7 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     if !ui.is_popup_open(POPUP) {
         ui.open_popup(POPUP);
     }
-    let running = app.new_map_running().map(|r| r.started.elapsed().as_secs());
+    let running = app.new_map_running().map(|r| (r.step(), r.started.elapsed().as_secs()));
     let mut shown = true;
     let Some(_modal) = controls::auto_dialog(ui, POPUP, running.is_none().then_some(&mut shown)) else {
         if !shown {
@@ -165,7 +171,7 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
                 {
                     let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
                     ui.text(short(&chosen.description));
-                    ui.text_disabled(crate::api::new_map_holds_line(chosen, form.kind));
+                    ui.text_disabled(new_map::holds_line(chosen, form.kind));
                 }
                 app.new_map_refusal_for(chosen, form.kind)
             });
@@ -182,17 +188,27 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             ui.text_disabled(format!("Made as maps/{n}/"));
         }
     }
-    if let Some(secs) = running {
-        states::loading_step(ui, &format!("Building the map, {secs} s so far"));
+    if let Some((step, secs)) = &running {
+        states::loading_step(ui, &format!("{step}, {secs} s so far"));
     } else if let Some(e) = app.new_map_error() {
         states::failed(ui, "The map was not built", e);
     }
 
     ui.spacing();
-    // Cancel, then Build map: the primary on the right. The build cannot
-    // stop once it runs, so Cancel is off until it ends.
+    // Cancel, then Build map: the primary on the right. A build that cannot
+    // stop holds Cancel until it ends, and one that can has Stop in its place.
     let building = running.is_some().then_some("The map is building");
-    let cancel = (tips::told(ui, controls::action_off(ui, "Cancel", "new-map-cancel", building), "Closes this without making a map") || ui.is_key_pressed(Key::Escape)) && running.is_none();
+    #[cfg(not(feature = "native"))]
+    if running.is_some() && tips::told(ui, controls::action_off(ui, "Stop", "new-map-stop", None), "Ends the build. Nothing of the map is kept") {
+        app.stop_new_map();
+        form.built = false;
+    }
+    let pressed = if STOPS && running.is_some() {
+        false
+    } else {
+        tips::told(ui, controls::action_off(ui, "Cancel", "new-map-cancel", building), "Closes this without making a map")
+    };
+    let cancel = (pressed || ui.is_key_pressed(Key::Escape)) && running.is_none();
     ui.same_line();
     let build = tips::told(ui, controls::primary_action_off(ui, "Build map", "new-map-build", building.or(reason.as_deref())), "Makes the map in a package of yours and opens it");
     if build {
