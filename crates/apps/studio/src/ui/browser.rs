@@ -125,6 +125,7 @@ impl Studio {
         string_ids::draw(ui, app, &mut self.string_ids, &mut actions);
         package_dialogs::import_dialog(ui, app);
         package_dialogs::picker_dialog(ui, app, &mut actions);
+        tags::keep::draw(ui, app);
         self.card.draw(ui, app, gpu, &mut self.map_list);
         toast::draw(ui);
         shell::doc_tabs::answer(&mut self.shell, app, &mut actions);

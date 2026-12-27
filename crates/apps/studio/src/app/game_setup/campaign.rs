@@ -122,6 +122,22 @@ pub enum CampaignEdit {
     New,
 }
 
+/// What differs between two of the campaign's states, as the name of a step.
+fn did(before: &Snapshot, after: &Snapshot) -> String {
+    let (was, now) = (&before.missions, &after.missions);
+    let missing = |of: &[LevelInfo], from: &[LevelInfo]| of.iter().find(|m| !from.contains(m)).map(|m| if m.name.is_empty() { m.map.clone() } else { m.name.clone() });
+    match now.len().cmp(&was.len()) {
+        std::cmp::Ordering::Greater => format!("add {}", missing(now, was).unwrap_or_else(|| "a mission".into())),
+        std::cmp::Ordering::Less => format!("remove {}", missing(was, now).unwrap_or_else(|| "a mission".into())),
+        std::cmp::Ordering::Equal => match missing(now, was) {
+            Some(name) => format!("change {name}"),
+            None if was != now => "move a mission".to_owned(),
+            None if before.info.name != after.info.name => "change the name".to_owned(),
+            None => "change the campaign".to_owned(),
+        },
+    }
+}
+
 impl CampaignEditor {
     pub fn manifest(&self) -> CampaignManifest {
         CampaignManifest { format: FORMAT, campaign: self.info.clone(), levels: self.missions.clone() }
@@ -145,6 +161,13 @@ impl CampaignEditor {
             return Some("a campaign has at least one mission".into());
         }
         self.manifest().validate().err().map(|e| e.0)
+    }
+
+    /// The names of the steps Undo (`undo`), or Redo, takes, the next one
+    /// first and at most `most`.
+    pub fn step_names(&self, undo: bool, most: usize) -> Vec<String> {
+        let now = self.snapshot();
+        self.steps.changes(&now, undo).take(most).map(|(before, after)| did(before, after)).collect()
     }
 
     fn snapshot(&self) -> Snapshot {

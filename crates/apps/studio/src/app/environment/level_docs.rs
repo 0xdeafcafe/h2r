@@ -35,8 +35,6 @@ use water_edit::Waters;
 
 use super::super::environment_undo::MERGE;
 use super::super::package_doc;
-#[cfg(not(feature = "native"))]
-use super::super::patch_store::package_label;
 use super::{level_look, level_sky, level_water};
 use crate::app::{App, light_sets, sky_scene};
 use crate::viewport::worn::Worn;
@@ -412,7 +410,8 @@ fn lay_kept_mist(app: &mut App, key: &Key) -> Result<(), String> {
     }
     let Some(doc) = kept_mist(&app.data_root(), package, &key.map)? else { return Ok(()) };
     app.session.open_fog(&doc).map_err(|e| e.to_string())?;
-    app.info(format!("{}: with the fog this browser keeps for it, in {}", key.map, package_label(package)));
+    let home = app.package_name(package);
+    app.info(format!("{}: with the fog this browser keeps for it, in {home}", key.map));
     Ok(())
 }
 

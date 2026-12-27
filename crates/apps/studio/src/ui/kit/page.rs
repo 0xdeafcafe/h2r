@@ -661,7 +661,7 @@ fn rows(ui: &Ui, s: &mut Sample) {
         });
         row("With a tick", &mut |state| {
             let live = state == State::Live;
-            let hit = Row::new("tick", "Mountains").picture(Art::Ring.picture().map(|p| p.0)).icon(Icon::Sky).list().does("A part that comes along").tick(!live || s.ticked).selected(state.on(), true).off(state.off()).show(ui);
+            let hit = Row::new("tick", "Mountains").picture(Art::Splash.picture().map(|p| p.0)).icon(Icon::Sky).list().does("A part that comes along").tick(!live || s.ticked).selected(state.on(), true).off(state.off()).show(ui);
             s.ticked ^= live && hit.clicked;
         });
         row("Whose it is", &mut |state| {

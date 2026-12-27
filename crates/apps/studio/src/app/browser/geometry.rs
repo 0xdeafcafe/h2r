@@ -50,7 +50,8 @@ impl App {
     }
 
     /// Save the geometry's edits. The disc's worker has the whole map and
-    /// makes the patch; [`Self::geometry_patched`] puts it in Unsorted.
+    /// makes the patch; [`Self::geometry_patched`] puts it in the package
+    /// saves go to.
     pub(super) fn save_bsp(&mut self) -> Result<(), String> {
         self.bsp_save_ready()?;
         if let Some(what) = &self.start.reading {
@@ -71,36 +72,34 @@ impl App {
         let map = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
         let put = got.and_then(|(sum, patch)| {
             let sum = sum.parse().map_err(|_| "the patch names no map".to_owned())?;
-            let data = self.data_root();
-            package_doc::ensure_unsorted(&data).map_err(|e| e.to_string())?;
-            let put = package_doc::put_map_patch(&data, super::patch_store::SCRATCH, map, sum, &patch).map_err(|e| e.to_string())?;
-            Ok((put.patch, patch.len()))
+            let package = self.save_package(None)?;
+            let put = package_doc::put_map_patch(&self.data_root(), &package, map, sum, &patch).map_err(|e| e.to_string())?;
+            self.packages_changed();
+            Ok((package, put.patch, patch.len()))
         });
         match put {
-            Ok((file, bytes)) => self.info(format!(
-                "Saved the level's geometry in {}: {file} ({bytes} bytes), kept by this browser. The level opens with it from now on, and File > Save patched copy makes a map with it",
-                super::patch_store::SCRATCH_LABEL
-            )),
+            Ok((package, file, bytes)) => {
+                let package = self.package_name(&package);
+                self.info(format!(
+                    "Saved the level's geometry in {package}: {file} ({bytes} bytes), kept by this browser. The level opens with it from now on, and File > Save patched copy makes a map with it"
+                ));
+            }
             Err(why) => self.error(format!("The level's geometry was not saved: {why}")),
         }
     }
 
     /// The package whose saved geometry the open level is shown with.
     pub fn laid_geometry(&self) -> Option<&str> {
-        self.start.laid.then_some(super::patch_store::SCRATCH)
+        self.laid_from.as_deref().filter(|_| self.start.laid)
     }
 
     /// The geometry that was saved of the map `file`, which the worker lays
-    /// over the disc's own as it opens. One that does not read is said.
+    /// over the disc's own as it opens.
     pub(crate) fn saved_geometry(&mut self, file: &str) -> Option<Lay> {
         let map = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
-        match package_doc::kept_map_patch(&self.data_root(), super::patch_store::SCRATCH, map) {
-            Ok(kept) => kept.map(|(sum, patch)| Lay { sha256: sum.to_string(), patch }),
-            Err(e) => {
-                self.error(format!("The geometry you saved for {map} does not read, so the level opens as the disc has it: {e}"));
-                None
-            }
-        }
+        let kept = self.kept_geometry(map)?;
+        self.laid_from = Some(kept.package);
+        Some(Lay { sha256: kept.sum.to_string(), patch: kept.patch })
     }
 }
 

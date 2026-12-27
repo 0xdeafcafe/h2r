@@ -39,6 +39,7 @@ pub mod bot_nav;
 pub mod ground;
 pub mod commands;
 pub mod edit_owner;
+pub mod step_names;
 pub mod content_sources;
 pub mod content_library;
 pub mod disc;
@@ -52,6 +53,7 @@ pub mod game_window;
 pub mod window_capture;
 mod favourites;
 mod kept;
+mod kept_geometry;
 pub(crate) mod building;
 pub(crate) mod palettes;
 pub(crate) mod standing;
@@ -540,6 +542,9 @@ pub enum Action {
     },
     Undo,
     Redo,
+    /// Undo (`undo`), or redo, the next `count` steps: one picked in the list
+    /// held behind the tool goes back to it (`app::step_names`).
+    Steps { undo: bool, count: usize },
     /// Undo or redo in a given tool, whichever is shown (the agent API's
     /// `doc.undo`).
     UndoIn(ToolKind),
@@ -2430,6 +2435,7 @@ impl App {
             // (`app::edit_owner`).
             Action::Undo => self.edit_run(true),
             Action::Redo => self.edit_run(false),
+            Action::Steps { undo, count } => self.edit_run_many(undo, count),
             Action::OpenAsset { asset, map } => self.open_asset(&asset, map.as_deref()),
             Action::OpenWork { id, landed } => self.open_work(&id, landed),
             Action::TryIt { id, landed } => self.try_it(&id, landed),
@@ -3308,7 +3314,7 @@ impl App {
                 let archive = (matches!(self.source(), Some(MapSource::Disc(_)))
                     && !self.is_mappack_map(name))
                     .then(|| content::store::tags_root(&self.data_root()));
-                let saved = if saved { self.saved_geometry(name) } else { None };
+                let saved = if saved { self.kept_geometry(name) } else { None };
                 self.start_open(open, loading::Prep::Source { source, archive, saved });
             }
             Err(e) => self.open_failed(open, e),

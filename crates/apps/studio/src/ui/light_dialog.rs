@@ -76,7 +76,7 @@ fn form(ui: &Ui, app: &mut App) -> bool {
 
     ui.spacing();
     controls::toggle(ui, "Skip maps already up to date", "lq-skip", &mut d.skip_up_to_date);
-    tips::says(ui, 
+    tips::says(ui,
         "On keeps BSPs already baked at this tier or higher; off bakes this tier again",
     );
     theme::section(ui, "Memory");

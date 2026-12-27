@@ -20,7 +20,7 @@ pub(crate) mod docking;
 mod level_panel;
 pub(crate) mod rect;
 mod tag_actions;
-pub(in crate::ui) use tag_actions::{ask_export, ask_keep};
+pub(in crate::ui) use tag_actions::ask_export;
 mod tag_header;
 mod tag_tabs;
 pub(crate) use rect::{PANE, Rect, next, pane, pinned};

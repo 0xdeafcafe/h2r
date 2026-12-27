@@ -34,6 +34,11 @@ impl GripSource {
         (!self.undo.is_empty(), !self.redo.is_empty())
     }
 
+    /// How many steps there are to undo (`undo`), or to redo.
+    pub fn steps(&self, undo: bool) -> usize {
+        if undo { self.undo.len() } else { self.redo.len() }
+    }
+
     pub fn edit(&mut self, draft: VrGripDoc, active: bool) {
         if self.draft != draft {
             let previous = std::mem::replace(&mut self.draft, draft);

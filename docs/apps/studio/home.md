@@ -59,7 +59,7 @@ is opened.
 ### Where you were
 
 Every document that was in front is written to `<data>/studio/work.json`
-(`app/work.rs`), the newest 120: a level, its scripts and cinematics, a tag,
+(`app/work.rs`), the newest 120: a level, its scripts, cinematics and sky, a tag,
 a package, a game type, a HUD, a voice, a film, a picture taken of the game.
 An entry has its level, the camera, what was picked, and what to say about
 it: the base it was near, and what was changed in the package's journal

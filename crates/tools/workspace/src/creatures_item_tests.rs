@@ -141,5 +141,5 @@ fn a_scenario_an_edit_grew_takes_the_flocks() {
     let tag = map.read_tag_bytes(scenario.id).unwrap();
     let view = TagView::new(&tag, scenario.location.unwrap().address);
     let list = view.block(view.at(0, 0x3e0).unwrap(), VOLUMES.0 as usize, VOLUMES.1 as usize).unwrap();
-    assert_eq!(list.iter().collect::<Vec<_>>().concat(), volumes(3));
+    assert_eq!(list.concat(), volumes(3));
 }

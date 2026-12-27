@@ -83,9 +83,15 @@ impl Editor {
         self.level.as_ref()
     }
 
-    pub fn edited(&self) -> bool {
+    pub fn level_edited(&self) -> bool {
         self.level.as_ref().is_some_and(Session::is_dirty)
     }
+
+    pub fn tags_edited(&self) -> bool {
+        false
+    }
+
+    pub fn save_tags(&mut self) {}
 
     pub fn save(&mut self, name: &str) -> Result<Option<Vec<u8>>, String> {
         let Some(level) = self.level.as_mut().filter(|l| l.is_dirty()) else {

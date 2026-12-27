@@ -12,8 +12,6 @@ use crate::app::Action;
 use crate::app::environment as env;
 #[cfg(feature = "native")]
 use crate::app::environment::level_sky::Built;
-#[cfg(not(feature = "native"))]
-use crate::app::patch_store::package_label;
 use crate::app::sky_screen::{From, Hand};
 use crate::ui::interact;
 use crate::ui::kit::button::{Button, Tone, Tool};
@@ -100,7 +98,7 @@ fn left(cx: &mut Cx<'_, '_>) {
 #[cfg(not(feature = "native"))]
 fn build(cx: &mut Cx<'_, '_>) {
     let kept = cx.app.patch_package(None);
-    let why = format!("Not in the browser: a map is built where the whole disc is read. The sky is kept in {}, for h2studio to build", package_label(&kept));
+    let why = format!("Not in the browser: a map is built where the whole disc is read. The sky is kept in {}, for h2studio to build", cx.app.package_name(&kept));
     Button::new("skybox-build", "Build", "Puts the sky in the level").tone(Tone::Primary).width(BUILD_W).beside_field().off(Some(&why)).show(cx.ui);
 }
 

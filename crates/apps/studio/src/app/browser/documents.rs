@@ -1,7 +1,7 @@
 //! The open map's tags in the browser, under the names the native build's
-//! `App` gives them. One map is open and its edits go into the copy the page
-//! downloads: there is no browsed map and no game, and a tag's edits go into
-//! no package, so each of those answers that there is none.
+//! `App` gives them. One map is open: there is no browsed map and no game, so
+//! each of those answers that there is none. What the edits of a tag are, and
+//! the package they go into, is `app/edit_target.rs`, in both builds.
 
 use std::sync::Arc;
 
@@ -9,16 +9,11 @@ use map::{Map, TagId};
 
 use super::App;
 use super::environment::level_docs;
-use super::patch_store::package_label;
 use crate::app::frame::LibraryScope;
 use crate::app::graph::Index;
-use crate::app::level_values::{FieldValues, Reach, Stamp};
-use crate::app::tag_changes::{Record, SaveReceipt, State};
+use crate::app::edit_target::{DraftNotes, EditState};
 use crate::app::tag_doc::TagDoc;
 use crate::app::tag_run::TagsOf;
-use crate::app::tag_shared::SharedAsk;
-use crate::app::edit_lines;
-use crate::app::working_package::Picker;
 use crate::web::start::Ask;
 
 /// How many tags the picker offers as opened of late.
@@ -32,26 +27,6 @@ pub struct Pictures {
     came: Option<(String, Vec<u8>)>,
 }
 
-/// What the last edits left to say.
-#[derive(Default)]
-pub struct Edits {
-    /// The question a refused write into shared data asks the tab.
-    pub(in crate::app) shared_ask: Option<SharedAsk>,
-    /// Why the last edit to a tag was refused.
-    pub(in crate::app) refused: Option<(TagId, String)>,
-    /// The package picker, while it is open.
-    pub picker: Option<Picker>,
-}
-
-impl Edits {
-    pub fn open_picker(&mut self) {
-        Picker::open(&mut self.picker);
-    }
-}
-
-/// Said of every value a level could have of its own.
-const NO_PACKAGES: &str = "Not in the browser: a value for one level alone is kept in a package, and a tag's edits here go into the copy of the map";
-
 impl App {
     /// Read the tags of `map`, in place of the open one's, which stay when
     /// these cannot be read.
@@ -62,9 +37,55 @@ impl App {
         if let Some(read) = tags.into_read() {
             self.tags.adopt(read);
         }
+        // What was said of another map's edits is not said of this one's.
+        self.tags.for_rev = Some(super::next_level());
         self.map = Some(name.to_owned());
-        self.tags_saved = None;
+        self.map_class = Some(::workspace::scope_of(map.header().cache_type));
+        self.lay_saved();
         Ok(())
+    }
+
+    /// Lay what the packages give the open map under its edits. A list may
+    /// grow for it: the level, which says whether one may, is read later.
+    fn lay_saved(&mut self) {
+        let grows = std::mem::replace(&mut self.tags.allow_growth, true);
+        self.apply_saved_baseline();
+        self.tags.allow_growth = grows;
+    }
+
+    /// The packages of the last visit came after the map that is open: what
+    /// they give it is laid under it, unless there is an edit already.
+    pub(crate) fn lay_what_came(&mut self) {
+        if self.tags.is_open() && !self.tags_changed() {
+            self.lay_saved();
+        }
+    }
+
+    /// Whether the tags differ from the disc's, saved or not.
+    pub(crate) fn tags_changed(&self) -> bool {
+        let tags = &self.tags;
+        tags.has_edits()
+            || !tags.patches().is_empty()
+            || !tags.bsp_patches().is_empty()
+            || !tags.grown().is_empty()
+            || !tags.grown_trees().is_empty()
+            || !tags.copies().is_empty()
+    }
+
+    /// Save what is changed of the tags into the package saves go to.
+    pub(crate) fn save_map_tags(&mut self) -> Result<(), String> {
+        if !self.tags.has_edits() {
+            self.info("No tag is changed");
+            return Ok(());
+        }
+        let package = self.save_package(None)?;
+        let receipt = self.save_tags(TagsOf::Open, &package, None, None)?;
+        let line = receipt.line_to(&self.package_name(&package));
+        if receipt.clean() {
+            self.info(line);
+            return Ok(());
+        }
+        Err(line)
     }
 
     /// Show the level `session` has open beside the tags already read, with
@@ -123,12 +144,12 @@ impl App {
         self.settle_pieces()?;
         self.push_tag_patches();
         if self.keeps_flocks() {
-            let package = package_label(&self.patch_package(None)).to_owned();
-            self.info(format!("The flocks are no part of a patched copy: this browser keeps them, in {package}"));
+            let home = self.flocks_home();
+            self.info(format!("The flocks are no part of a patched copy: this browser keeps them, in {home}"));
         }
         if let Some(package) = level_docs::kept_in(self) {
-            let words = format!("The level's own sky, water and fog are no part of a patched copy: this browser keeps them, in {}", package_label(package));
-            self.info(words);
+            let home = self.package_name(package);
+            self.info(format!("The level's own sky, water and fog are no part of a patched copy: this browser keeps them, in {home}"));
         }
         self.session.file_save(name).map_err(|e| e.to_string())
     }
@@ -142,7 +163,7 @@ impl App {
         self.session = scenario_edit::Session::new();
         self.level = super::next_level();
         self.map = None;
-        self.tags_saved = None;
+        self.map_class = None;
         self.set_highlighted_uses(Vec::new());
         self.lighting_tool = Default::default();
         self.path_tool = Default::default();
@@ -151,7 +172,10 @@ impl App {
         self.forget_creatures();
         self.events = Default::default();
         self.recent.clear();
-        self.edits = Edits::default();
+        // Edits that were not saved stay in the map's draft, which is
+        // offered when it opens again.
+        self.edits = EditState::default();
+        self.edits_to_target();
         self.nav = Default::default();
         self.doc_trail = Default::default();
         self.tag_views = Default::default();
@@ -221,6 +245,28 @@ impl App {
         self.map.clone()
     }
 
+    pub(super) fn resolve_of(&self, _of: TagsOf) -> TagsOf {
+        TagsOf::Open
+    }
+
+    pub(super) fn notes_of(&mut self, _of: TagsOf) -> &mut DraftNotes {
+        &mut self.edits.open
+    }
+
+    pub(super) fn notes_ref(&self, _of: TagsOf) -> &DraftNotes {
+        &self.edits.open
+    }
+
+    /// The class of `map`, when it is the open one: the page reads no other.
+    pub(super) fn map_class(&self, map: &str) -> Option<content::package::MapScope> {
+        self.map_class.filter(|_| self.map.as_deref().is_some_and(|m| m.eq_ignore_ascii_case(map)))
+    }
+
+    /// Download the copy that holds what no package can.
+    pub fn ask_export(&mut self) {
+        self.start.ask(Ask::Copy);
+    }
+
     /// What to call map `name`: the page reads no level cards.
     pub(crate) fn name_of_map(&self, name: &str) -> String {
         name.to_owned()
@@ -244,6 +290,10 @@ impl App {
         None
     }
 
+    pub fn index(&mut self) -> Result<Arc<Index>, &'static str> {
+        Err(crate::app::disc::ONE_MAP)
+    }
+
     pub fn sharing_text(&self, _key: &tags::repo::TagKey, _map: Option<&str>) -> Option<String> {
         None
     }
@@ -259,18 +309,9 @@ impl App {
         None
     }
 
-    /// An edit of the level goes in the patched copy, with the tags'.
+    /// An edit of what is placed goes in the patched copy.
     pub fn level_goes_to_package(&self) -> bool {
         false
-    }
-
-    /// Takes back the tag steps past `mark` (an undo-length mark), for an
-    /// edit that was refused after it changed something.
-    pub(crate) fn roll_back_tags(&mut self, mark: usize) {
-        if self.tags.undo_len() > mark {
-            self.tags.rollback(mark);
-            self.push_tag_patches();
-        }
     }
 
     /// Shows the picker for a picture. What is picked is for `id`.
@@ -321,70 +362,6 @@ impl App {
         if !env.dirty() {
             env.map = None;
         }
-    }
-
-    pub(crate) fn put_refusal(&self, _tag: TagId) -> Option<&'static str> {
-        Some("Not in the browser: a tag's edits go into the copy of the map, not into a package. File > Save patched copy keeps every change")
-    }
-
-    pub(crate) fn put_in_package(&mut self, _tag: TagId) {}
-
-    pub(crate) fn reach_in_force(&self, _of: TagsOf, _tag: &str) -> Reach {
-        Reach::Everywhere
-    }
-
-    pub(crate) fn set_reach(&mut self, _reach: Reach) -> Result<(), String> {
-        Err(NO_PACKAGES.to_owned())
-    }
-
-    // ---- the changes of the tags -------------------------------------------
-
-    /// What the open map's edits changed of tag `only`, or of every tag:
-    /// each field's value on the disc and in the draft. All are unsaved
-    /// until the page downloads the patched copy.
-    pub fn tag_records(&mut self, only: Option<TagId>, _saved: bool) -> Vec<Record> {
-        let lines = match only {
-            Some(id) => edit_lines::of_one(&self.tags, id),
-            None => edit_lines::of_doc(&self.tags),
-        };
-        lines.items.into_iter().map(|item| self.record(item)).collect()
-    }
-
-    fn record(&self, item: edit_lines::Item) -> Record {
-        Record {
-            owners: self.tags.owners(item.addr.tag, item.addr.at, item.addr.len).tags,
-            addr: item.addr,
-            disc: item.disc,
-            saved: item.saved,
-            draft: item.draft,
-            // The download holds every changed byte, whether a line says it
-            // or not.
-            state: State::Unsaved,
-            package: None,
-            patch: None,
-            reach: None,
-        }
-    }
-
-    /// No package takes a save here.
-    pub fn save_receipt(&self) -> Option<&SaveReceipt> {
-        None
-    }
-
-    pub(crate) fn level_stamp(&self) -> Stamp {
-        Stamp::of_map(self.map.clone(), self.level)
-    }
-
-    pub(crate) fn level_values(&mut self, _only: Option<TagId>) -> Result<Vec<FieldValues>, String> {
-        Ok(Vec::new())
-    }
-
-    pub(crate) fn level_clear(&mut self, _tag: TagId, _path: &str) -> Result<FieldValues, String> {
-        Err(NO_PACKAGES.to_owned())
-    }
-
-    pub(crate) fn level_move(&mut self, _tag: TagId, _path: &str, _to: Reach) -> Result<FieldValues, String> {
-        Err(NO_PACKAGES.to_owned())
     }
 
     /// Said when Undo or Redo has no step to take.

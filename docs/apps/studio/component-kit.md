@@ -270,6 +270,7 @@ adds why.
 | Graph line | Selects; double click bends it | A bend moves | Delete takes it away |
 | [Timeline](#the-timeline) | Goes there, or picks | Moves, trims, scrubs | Space, K, J, L, `,` and `.` |
 | [Strip of bars](#the-strip-of-bars) | Picks a bar | Picks as it goes | Left and Right a bar, Home, End |
+| [Sweep of places](#the-sweep) | Picks the place | Moves it, and answers the drag as one | Left and Right a place, Home, End |
 | Stage: a picture looked round | Answers where, so a screen can pick what is there | Turns it; the wheel goes nearer | Arrows turn, `+` and `-` go nearer and further |
 | Second picture (`inset::Inset`): the same thing from somewhere else, in a corner of a large one, with its name over it | Its button makes it the large one | Turns it, as a stage | |
 | Flat picture (`easel::Easel`): one that is painted on | Answers the pixel, for the tool in hand | The tool's; with Space or the middle button it moves the picture | The wheel zooms on the pointer; `+` and `-` zoom, the arrows move it. A screen with no tool in hand moves it on a drag (`View::slide`). `Mark::Wires` draws lines one pixel wide over it, `Mark::Rim` a line 2 wide or in dashes, `Mark::Wash` faces in one tint, `Mark::Tints` faces in colours, `Mark::Line` the line that is being drawn |

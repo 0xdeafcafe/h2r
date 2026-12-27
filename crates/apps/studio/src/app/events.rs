@@ -626,6 +626,14 @@ impl App {
         (self.events_hold() && step.before == self.rules.text && step.serial > floor).then_some(step.serial)
     }
 
+    /// The number and the label of each of those steps, the next one first.
+    pub fn events_steps(&self, undo: bool) -> impl Iterator<Item = (u64, &'static str)> {
+        let stack = if undo { &self.events.steps } else { &self.events.undone };
+        let follows = |s: &Step| self.rules.text == if undo { s.after.as_str() } else { s.before.as_str() };
+        let held = self.events_hold() && stack.last().is_some_and(follows);
+        stack.iter().rev().filter(move |_| held).map(|s| (s.serial, s.label))
+    }
+
     fn events_hold(&self) -> bool {
         self.rules.opened && self.events.world == Some(self.session.world_rev())
     }

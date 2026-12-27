@@ -386,6 +386,14 @@ impl AnimDoc {
         }
     }
 
+    /// The number of each step an undo (`undo`), or a redo, takes, the next
+    /// one first, with its name where it has one ([`Self::name_step`]).
+    pub fn steps(&self, undo: bool) -> impl Iterator<Item = (u64, Option<&str>)> {
+        let done = self.undo.iter().rev().filter(move |_| undo).map(|u| (u.serial, u.label.as_deref()));
+        let undone = self.redo.iter().rev().filter(move |_| !undo).map(|(_, serial, label)| (*serial, label.as_deref()));
+        done.chain(undone)
+    }
+
     /// The name of the step an undo takes ([`Self::name_step`]).
     pub fn step_label(&self) -> Option<&str> {
         self.undo.last().and_then(|u| u.label.as_deref())

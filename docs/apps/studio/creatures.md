@@ -136,7 +136,7 @@ The tool, its panes and the preview are the ones here. What differs:
 
 | Part | In a page |
 |---|---|
-| Kept | the flocks are written as they change (`app/browser/flocks.rs`), to the documents Save writes here: `levels/<map>.creatures.toml` in Unsorted, and `levels/<map>.level.toml` with the level's volumes and no other edit (`Scenario::volumes_doc`). Both are over the level again when it opens |
+| Kept | the flocks are written as they change (`app/browser/flocks.rs`), to the documents Save writes here: `levels/<map>.creatures.toml` in the package that has some for the map, else in the one saves go to, and `levels/<map>.level.toml` with the level's volumes and no other edit (`Scenario::volumes_doc`). Both are over the level again when it opens. A package whose level document has more than volumes in it is refused, as a page would lose the rest |
 | A patched copy | has the boxes the flocks stay in and not the flocks. Saving one says so |
 | The level opened from such a copy | keeps its own flocks: the documents are for the disc's level, so the tool is off there and says why |
 | Creatures of other levels | not offered: a package brings one in |

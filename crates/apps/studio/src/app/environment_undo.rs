@@ -109,6 +109,15 @@ impl Step {
         matches!(self, Step::LevelSky(before) if before.is_drag())
     }
 
+    /// What it does, for the name of an undo step.
+    fn does(&self) -> String {
+        match self {
+            Step::Draft { edit: DraftEdit::Reset, .. } => "reset to the preset".into(),
+            Step::Draft { edit: DraftEdit::Read, .. } => "read the sky again".into(),
+            step => format!("change {}", step.what()),
+        }
+    }
+
     /// A word for what it changes, for the status line.
     fn what(&self) -> String {
         match self {
@@ -219,6 +228,22 @@ impl History {
             Step::LevelColours(many) => Some(many.serial),
             _ => None,
         }
+    }
+
+    /// What each step Undo (`undo`), or Redo, takes does, the next one first.
+    pub fn names(&self, undo: bool) -> impl Iterator<Item = String> {
+        let done = self.done.iter().rev().filter(move |_| undo).map(|(step, _)| step);
+        done.chain(self.undone.iter().rev().filter(move |_| !undo)).map(Step::does)
+    }
+
+    /// The number of each change of colours the map's Undo, or Redo, can take
+    /// before it meets another of the sky's edits, and what it does.
+    pub fn many(&self, undo: bool) -> impl Iterator<Item = (u64, String)> {
+        let done = self.done.iter().rev().filter(move |_| undo).map(|(step, _)| step);
+        done.chain(self.undone.iter().rev().filter(move |_| !undo)).map_while(|step| match step {
+            Step::LevelColours(many) => Some((many.serial, step.does())),
+            _ => None,
+        })
     }
 
     /// Whether the newest step is the change of colours `run`.
