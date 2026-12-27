@@ -131,12 +131,17 @@ const EMPTY_RUN: i32 = 6;
 const FOOT_STEP: f32 = 0.1;
 // A coarse step in clear weather is CLEAR_STRIDE coarse steps long.
 const CLEAR_STRIDE: f32 = 2.0;
-// Samples of the sun's light march, each longer than the last, reaching
-// LIGHT_REACH world units; the first FINE_LIGHT take the detail itself, so
-// a billow's near side is shaded by its own strands.
+// Samples of the sun's light march, each LIGHT_GROWTH times the last, so
+// the first are short enough for a billow to shade itself and the last
+// reach the far side of a deep cloud. Together they span the layer's
+// thickness along the sun, whose elevation's sine counts as LIGHT_LOW at
+// least. The first FINE_LIGHT take the detail itself; from OWN_WEATHER on
+// they read the weather where they are, not the point's own.
 const LIGHT_STEPS: i32 = 6;
-const LIGHT_REACH: f32 = 400.0;
+const LIGHT_GROWTH: f32 = 1.8;
+const LIGHT_LOW: f32 = 0.35;
 const FINE_LIGHT: i32 = 2;
+const OWN_WEATHER: i32 = 4;
 // Octaves of the multiple-scattering approximation (Wrenninge; Hillaire,
 // "Physically based sky, atmosphere and cloud rendering in Frostbite"):
 // each octave's extinction and phase eccentricity are the last's times
@@ -946,25 +951,42 @@ fn shaped_cloud(w: vec3f, wc: vec3f, big: vec4f, detail: i32, foot: f32, near: f
     return vec2f(soften(c) * thin, hn);
 }
 
+// How far the light march goes: the layer's thickness along a sun of
+// elevation sine `up` (from below as from above).
+fn light_reach(thickness: f32, up: f32) -> f32 {
+    return thickness / clamp(abs(up), LIGHT_LOW, 1.0);
+}
+
 // The optical depth from `w` towards the sun `sun`, at the full extinction
 // (the multiple-scattering octaves stand in for the light that gets
-// through): LIGHT_STEPS samples, each longer than the last, out to
-// LIGHT_REACH world units, so a cloud shades its own base and the far
-// side of its billows. The first FINE_LIGHT are the cloud with its detail
-// (at the detail's share `near`), so the strands the eye sees shade
-// themselves; the rest the shape eroded by the detail's mean. The samples
-// take the weather `wc` and the larger sample `big` of the point itself:
-// both span far more than a light march, and it saves the fetches.
+// through): LIGHT_STEPS samples over `light_reach`, each LIGHT_GROWTH
+// times the last, so a cloud shades its own base and the far side of its
+// billows whatever its depth. The first FINE_LIGHT are the cloud with its
+// detail (at the detail's share `near`), so the strands the eye sees shade
+// themselves; the rest the shape eroded by the detail's mean. The near
+// samples take the weather `wc` of the point itself; from OWN_WEATHER on
+// they span more than a cloud under a low sun and read their own. All take
+// the larger sample `big` of the point.
 fn light_depth(w: vec3f, sun: vec3f, wc: Weather, big: vec4f, foot: f32, near: f32) -> f32 {
-    let n = f32(LIGHT_STEPS);
-    let stride = LIGHT_REACH / (n * (n + 3.0) * 0.25);
+    let reach = light_reach(cp.layer.y - cp.layer.x, sun.z);
+    var len = reach * (LIGHT_GROWTH - 1.0) / (pow(LIGHT_GROWTH, f32(LIGHT_STEPS)) - 1.0);
     var od = 0.0;
     var at = 0.0;
     for (var i = 0; i < LIGHT_STEPS; i++) {
-        let len = stride * (1.0 + f32(i) * 0.5);
-        at += len;
+        let p = w + sun * (at + 0.5 * len);
+        // Past the layer there is no more cloud.
+        if p.z >= cp.layer.y || p.z <= cp.layer.x {
+            break;
+        }
         let detail = select(SHADE, FINE, i < FINE_LIGHT);
-        od += cloud_in(w + sun * (at - 0.5 * len), wc, big, detail, max(foot, 0.5 * len), near).x * len;
+        let wide = max(foot, 0.5 * len);
+        var weather = wc;
+        if i >= OWN_WEATHER {
+            weather = weather_at(p, wide);
+        }
+        od += cloud_in(p, weather, big, detail, wide, near).x * len;
+        at += len;
+        len *= LIGHT_GROWTH;
     }
     return od * cp.layer.w;
 }

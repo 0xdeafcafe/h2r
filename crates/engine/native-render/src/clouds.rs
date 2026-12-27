@@ -439,10 +439,16 @@ pub mod light {
     pub const CIRRUS_ALPHA: f32 = 0.7;
     /// A sample's footprint's least share of its step (`FOOT_STEP`).
     pub const FOOT_STEP: f32 = 0.1;
-    /// The light march's reach, world units (`LIGHT_REACH`), and the
-    /// samples of it that take the detail itself (`FINE_LIGHT`).
-    pub const LIGHT_REACH: f32 = 400.0;
+    /// The light march's samples, each one's length over the last's, the
+    /// least elevation sine its reach is measured at, the samples that take
+    /// the detail itself and the first to read its own weather
+    /// (`LIGHT_STEPS`, `LIGHT_GROWTH`, `LIGHT_LOW`, `FINE_LIGHT`,
+    /// `OWN_WEATHER`).
+    pub const LIGHT_STEPS: i32 = 6;
+    pub const LIGHT_GROWTH: f32 = 1.8;
+    pub const LIGHT_LOW: f32 = 0.35;
     pub const FINE_LIGHT: i32 = 2;
+    pub const OWN_WEATHER: i32 = 4;
     /// The larger shape sample: its frequency over the shape's, its offset
     /// in tiles, the coverage scale's range, and how far its Worley
     /// octaves curl the shape's lookup, in tiles at `curl` 1 (`LARGE`,
@@ -678,6 +684,25 @@ pub mod light {
             k *= MS_ECC;
         }
         sum
+    }
+
+    /// How far the light march goes through a layer `thickness` deep under
+    /// a sun of elevation sine `up`.
+    pub fn light_reach(thickness: f32, up: f32) -> f32 {
+        thickness / up.abs().clamp(LIGHT_LOW, 1.0)
+    }
+
+    /// The light march's samples over `reach`: each one's middle and
+    /// length, world units.
+    pub fn light_samples(reach: f32) -> [(f32, f32); LIGHT_STEPS as usize] {
+        let mut len = reach * (LIGHT_GROWTH - 1.0) / (LIGHT_GROWTH.powi(LIGHT_STEPS) - 1.0);
+        let mut at = 0.0;
+        std::array::from_fn(|_| {
+            let sample = (at + 0.5 * len, len);
+            at += len;
+            len *= LIGHT_GROWTH;
+            sample
+        })
     }
 
     /// The powder term on the single scattering at a point of cloud `c`
@@ -2623,7 +2648,8 @@ mod tests {
             ("COVER_FADE_END", COVER_FADE_END),
             ("SKY_LEVEL", SKY_LEVEL),
             ("RAMP_LOW", RAMP_LOW),
-            ("LIGHT_REACH", LIGHT_REACH),
+            ("LIGHT_GROWTH", LIGHT_GROWTH),
+            ("LIGHT_LOW", LIGHT_LOW),
             ("LARGE", LARGE),
             ("LARGE_LOW", LARGE_LOW),
             ("LARGE_HIGH", LARGE_HIGH),
@@ -2651,7 +2677,9 @@ mod tests {
         ] {
             has(format!("const {name}: f32 = {v:?};"));
         }
+        has(format!("const LIGHT_STEPS: i32 = {LIGHT_STEPS};"));
         has(format!("const FINE_LIGHT: i32 = {FINE_LIGHT};"));
+        has(format!("const OWN_WEATHER: i32 = {OWN_WEATHER};"));
         has(format!("const PAINT_BINS: u32 = {PAINT_BINS}u;"));
         let [x, y, z] = LARGE_OFFSET;
         has(format!("const LARGE_OFFSET: vec3f = vec3f({x:?}, {y:?}, {z:?});"));
@@ -2806,6 +2834,23 @@ mod tests {
         let bare = sun_scatter(0.0, -1.0, d0.multi, d0.silver, 0.0);
         assert!(bare > 0.5 * scatter(0.0, -1.0), "{bare}");
         assert!(bare < scatter(0.0, -1.0));
+    }
+
+    /// The light march spans the layer whatever its depth, its first
+    /// samples short enough for a billow to shade itself.
+    #[test]
+    fn the_light_march_spans_the_layer_from_short_steps_to_long() {
+        for thickness in [200.0, 650.0, 3600.0] {
+            for up in [1.0, 0.7, 0.1, 0.0, -0.2] {
+                let reach = light_reach(thickness, up);
+                assert!(reach >= thickness && reach <= thickness / LIGHT_LOW + 1.0, "{thickness} {up}: {reach}");
+                let samples = light_samples(reach);
+                let total: f32 = samples.iter().map(|s| s.1).sum();
+                assert!((total / reach - 1.0).abs() < 1e-3, "{total} of {reach}");
+                assert!(samples[0].1 < 0.03 * reach, "a short first step: {}", samples[0].1);
+                assert!(samples.windows(2).all(|w| w[1].0 > w[0].0 && w[1].1 > w[0].1));
+            }
+        }
     }
 
     #[test]
