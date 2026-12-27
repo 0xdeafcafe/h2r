@@ -252,6 +252,22 @@ impl Controller {
         self.last = Some(*cam);
     }
 
+    /// Take the camera along with what it looks at, which moved by `by`.
+    pub(crate) fn carry(&mut self, cam: &mut Camera, by: Vec3) {
+        let moved = |cam: &mut Camera| {
+            cam.target = add(cam.target, by);
+            if let Some(exact) = &mut cam.exact {
+                exact.eye = add(exact.eye, by);
+            }
+        };
+        moved(cam);
+        if let Some(glide) = &mut self.glide {
+            moved(&mut glide.from);
+            moved(&mut glide.to);
+        }
+        self.last = Some(*cam);
+    }
+
     /// Start orbiting about `pivot` (Alt + left button went down).
     pub fn begin_orbit(&mut self, pivot: Vec3) {
         self.pivot = Some(pivot);

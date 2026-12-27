@@ -1046,6 +1046,10 @@ impl ViewportView {
     /// game's camera are not Studio's to move, and a shot of a cinematic has
     /// nowhere to go but where it is put.
     fn pad(&self, ui: &Ui, stage: &dyn Stage, at: CameraPointer, mode: camera::CameraMode) -> Fly {
+        // What is steered has it (`viewport::modal`), and takes the camera along.
+        if self.modal.as_ref().is_some_and(|run| run.kind == modal::Kind::Steer) {
+            return Fly::default();
+        }
         let picked = (!stage.desk().cinematics.in_shot).then_some("Goes to what is picked");
         let does = match mode {
             camera::CameraMode::Free => Does { slides: true, picked },

@@ -99,6 +99,10 @@ With a controller plugged in, and no game being played on it:
 | Left and right bumper | Fly slower, faster |
 | A, or Cross | Frame the selection |
 
+To fly a thing instead of the camera, select it and press **Steer in 3D** in
+Properties. The same sticks move and turn it, or W, A, S, D, Q, E and the
+arrow keys. Return or A keeps it; Escape or B puts it back.
+
 The same sticks turn and move the picture of a model, a character, an
 animation or an effect.
 

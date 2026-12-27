@@ -2881,6 +2881,66 @@ mod tests {
         assert!(h.studio.viewport.modal.is_none());
     }
 
+    /// **Steer in 3D** flies a placement through the level: a controller
+    /// moves it with the camera, B puts both back, and A keeps it in one
+    /// undo step.
+    #[cfg(unix)]
+    #[test]
+    fn a_placement_is_steered_through_the_level() {
+        use crate::ui::kit::pad::{Has, give};
+        use crate::viewport::modal::Kind;
+        use dear_imgui_rs::Key;
+        let Some((_turn, mut h)) = headless() else { return };
+        let (mut app, _dir, _world) = over_the_world(&mut h, "world-steer", Some((BlockKind::Scenery, 0)));
+        h.frames(&mut app, 60).unwrap();
+        let place = |app: &App| app.session.selected_transform().expect("a scenery transform");
+        let start = place(&app);
+        let begin = |h: &mut Headless, app: &mut App| {
+            h.step(app, &Step::Click("###placed-steer".into(), Button::Left)).unwrap();
+            h.frames(app, 60).unwrap();
+            assert!(matches!(h.studio.viewport.modal.as_ref().map(|m| m.kind), Some(Kind::Steer)), "it is steered");
+        };
+        let fly = |h: &mut Headless, app: &mut App| {
+            give(Has::Studio);
+            h.stick(Key::GamepadLStickUp, 1.0);
+            h.stick(Key::GamepadR2, 1.0);
+            h.frames(app, 8).unwrap();
+            h.stick(Key::GamepadLStickUp, 0.0);
+            h.stick(Key::GamepadR2, 0.0);
+            h.frames(app, 3).unwrap();
+        };
+        let press = |h: &mut Headless, app: &mut App, key: Key| {
+            h.stick(key, 1.0);
+            h.frames(app, 2).unwrap();
+            h.stick(key, 0.0);
+            h.frames(app, 3).unwrap();
+            assert!(h.studio.viewport.modal.is_none(), "{key:?} ends it");
+        };
+
+        begin(&mut h, &mut app);
+        let looked = app.session.camera().target;
+        fly(&mut h, &mut app);
+        let moved = place(&app);
+        assert!(moved.position[2] > start.position[2], "the right trigger lifts it: {moved:?}");
+        let went = |i: usize| moved.position[i] - start.position[i];
+        assert!(went(0).hypot(went(1)) > 0.01, "the left stick takes it ahead: {moved:?}");
+        let target = app.session.camera().target;
+        assert!((0..3).all(|i| (target[i] - looked[i] - went(i)).abs() < 0.01), "the camera goes along: {looked:?} {target:?}");
+        let shots = frame_shots::out_dir();
+        let _ = std::fs::create_dir_all(&shots);
+        h.screenshot(&mut app, 2, &shots.join("world-steer.png")).unwrap();
+        press(&mut h, &mut app, Key::GamepadFaceRight);
+        assert_eq!(place(&app).position, start.position, "B puts it back");
+
+        begin(&mut h, &mut app);
+        fly(&mut h, &mut app);
+        press(&mut h, &mut app, Key::GamepadFaceDown);
+        assert_ne!(place(&app).position, start.position, "A keeps it");
+        app.dispatch(Action::Undo);
+        assert_eq!(place(&app).position, start.position, "in one undo step");
+        give(Has::Nobody);
+    }
+
     /// Shift+A opens the Add menu and a middle click the pie at the cursor over the
     /// game's picture; Esc closes them.
     #[cfg(unix)]
