@@ -68,6 +68,9 @@ pub struct Change {
     pub after: Result<String, String>,
 }
 
+/// The fields that place a piece, by its mode.
+const PLACES: [&str; 3] = ["at.full", "at.half", "at.quarter"];
+
 const FILES: [(&str, &str); 8] = [
     ("counter", include_str!("../../../../content/ui/hud-parts/counter.hud.yaml")),
     ("counter-wide", include_str!("../../../../content/ui/hud-parts/counter-wide.hud.yaml")),
@@ -174,14 +177,19 @@ fn less(a: (i16, i16), b: (i16, i16)) -> (i16, i16) {
     (a.0 - b.0, a.1 - b.1)
 }
 
+/// `id`, with a number when pieces of `hud` have it.
+fn free(hud: &Hud, id: &str) -> String {
+    let taken = |id: &str| hud.elements.iter().any(|e| e.id.strip_prefix(id).is_some_and(|rest| rest.is_empty() || rest.starts_with('.')));
+    std::iter::once(id.to_string()).chain((2..).map(|n| format!("{id}-{n}"))).find(|id| !taken(id)).unwrap_or_default()
+}
+
 /// `yaml` with `part` in it before piece number `n` (past the last, after
 /// it), its pieces named from `id`, and the name they were given: a taken
 /// one gets a number. Without `at` it goes where its file has it, which is
 /// the only place for a part the game places.
 pub fn put(yaml: &str, n: usize, part: &Part, id: &str, at: Option<&At>) -> Result<(String, String), String> {
     let hud = data::parse(yaml).map_err(|e| e.to_string())?;
-    let taken = |id: &str| hud.elements.iter().any(|e| e.id.strip_prefix(id).is_some_and(|rest| rest.is_empty() || rest.starts_with('.')));
-    let id = std::iter::once(id.to_string()).chain((2..).map(|n| format!("{id}-{n}"))).find(|id| !taken(id)).unwrap_or_default();
+    let id = free(&hud, id);
     let mut made = part.as_pieces_of(&id);
     if let Some(at) = at {
         let first = &part.hud.elements[0];
@@ -211,10 +219,41 @@ pub fn put(yaml: &str, n: usize, part: &Part, id: &str, at: Option<&At>) -> Resu
     Ok((pieces::put(yaml, n, &lines)?.0, id))
 }
 
+/// `yaml` with another of part `u` before piece number `n`, its words and
+/// its places as they are, and the name it was given.
+pub fn again(yaml: &str, n: usize, u: &Use) -> Result<(String, String), String> {
+    let hud = data::parse(yaml).map_err(|e| e.to_string())?;
+    let id = free(&hud, &u.id);
+    let own = |piece: &'static str| match piece.strip_prefix(u.id.as_str()) {
+        Some(rest) if u.pieces.contains(&piece) => data::intern(&format!("{id}{rest}")),
+        _ => piece,
+    };
+    let whys = data::whys(yaml);
+    let mut lines = Vec::new();
+    for piece in &u.pieces {
+        let e = hud.element(piece).ok_or_else(|| format!("the HUD has no {piece}"))?;
+        let why = whys.iter().find(|(id, _)| id == e.id).map(|(_, why)| why.as_str());
+        lines.push(written(&Element { id: own(e.id), over: e.over.map(own), ..e.clone() }, why));
+    }
+    Ok((pieces::put(yaml, n, &lines)?.0, id))
+}
+
+/// `yaml` with every piece of `u` where its part has it.
+pub fn straight(yaml: &str, u: &Use) -> Result<String, String> {
+    let hud = data::parse(yaml).map_err(|e| e.to_string())?;
+    let mut out = yaml.to_string();
+    for d in &u.drift {
+        let at = hud.element(d.piece).and_then(|e| e.at.offset(d.mode)).ok_or_else(|| format!("the HUD has no {}", d.piece))?;
+        let (x, y) = less(at, d.by);
+        out = pieces::set(&out, d.piece, PLACES[d.mode.index()], &format!("[{x}, {y}]"))?;
+    }
+    Ok(out)
+}
+
 /// `yaml` with part `u` moved whole in `mode`.
 pub fn moved(yaml: &str, u: &Use, mode: Mode, by: (i16, i16)) -> Result<String, String> {
     let hud = data::parse(yaml).map_err(|e| e.to_string())?;
-    let field = ["at.full", "at.half", "at.quarter"][mode.index()];
+    let field = PLACES[mode.index()];
     let mut out = yaml.to_string();
     for id in &u.pieces {
         let e = hud.element(id).ok_or_else(|| format!("the HUD has no {id}"))?;
