@@ -14,7 +14,7 @@ use crate::app::frame::Scope;
 use crate::app::graph::Address;
 use crate::app::tag_tree;
 use crate::app::disc::DiscAction;
-use crate::app::{Action, App, NavAction, tag_api};
+use crate::app::{Action, App, Doc, NavAction, tag_api};
 use crate::fields::{self, PanelState};
 use crate::play::issues::IssueIndex;
 use crate::play::pair::Request;
@@ -227,11 +227,12 @@ pub(in crate::ui) fn go_to(app: &App, id: TagId, path: &str, actions: &mut Vec<A
     }
 }
 
-/// Open the tag `id` of the document shown.
+/// Open the tag `id` of the document shown, in a tab when it is the open
+/// map's. ([`NavAction::Go`] alone moves within the tag in front.)
 pub(in crate::ui) fn go_to_tag(app: &App, id: TagId, actions: &mut Vec<Action>) {
     actions.push(match app.browsing() {
         Some(map) => Action::Disc(DiscAction::Open { map: map.to_owned(), tag: id, field: None }),
-        None => Action::Navigate(NavAction::Go { tag: id, path: None, element: None }),
+        None => Action::OpenDoc(Doc::Tag(id)),
     });
 }
 

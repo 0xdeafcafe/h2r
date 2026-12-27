@@ -157,12 +157,13 @@ pub struct FakeSidecar {
     launcher: FakeLauncher,
 }
 
-/// What the fake says: a 220 Hz tone with silence around it, at 24 kHz.
+/// What the fake says: an 800 Hz tone with silence around it, at 24 kHz.
+/// That is where an open mouth sounds, so its lips are heard to move.
 pub fn clone_signal() -> Vec<i16> {
     let rate = 24_000.0;
     let mut out = vec![0i16; 6_000];
     out.extend((0..36_000u32).map(|i| {
-        let v = 0.1 * (2.0 * std::f64::consts::PI * 220.0 * f64::from(i) / rate).sin();
+        let v = 0.1 * (2.0 * std::f64::consts::PI * 800.0 * f64::from(i) / rate).sin();
         (v * 32767.0).round() as i16
     }));
     out.extend(vec![0i16; 6_000]);
