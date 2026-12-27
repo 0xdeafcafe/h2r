@@ -102,16 +102,28 @@ function usageRecords(    s,t){
 
 # The count at +6 is a word even when a caller reads the containing dword.
 # Do not mark the adjacent bytes as a union or widen the count.
-function islandRecords(    s,t){
+function islandRecords(    s,t,header){
     s="crates/engine/sim-havok/src/island_ops.rs:18-41,170-194,235-245"
+    header="crates/engine/engine/src/havok_agent.rs:479-480,569-575, havok_world_build.rs:474-479, havok_split.rs:804-809"
     if("HkReferencedObject" in known){
         t="HkReferencedObject"
+        field(t,"size_and_flags",4,"u16","",header)
         field(t,"reference_count",6,"u16","",s)
         s="crates/engine/engine/src/havok_level_body.rs:125-128,307-318"
         owner("HkReferenceMethods","","","sim-havok","simulation","",s)
         field(t,"methods",0,"u32","HkReferenceMethods",s)
         field("HkReferenceMethods","destructor",0,"u32","",s)
     }
+    field("HkWorld","size_and_flags",4,"u16","",header)
+    field("HkSimulationIsland","size_and_flags",4,"u16","",header)
+    s="crates/engine/engine/src/havok_passes.rs:88-110,344-350,563-566, havok_shell.rs:2822-2835"
+    field("HkSimulationIsland","world",32,"u32","HkWorld",s)
+    # World+0xcc is the source of the four-word copy. The separate
+    # world+0x254 record must not inherit these offsets.
+    owner("HkWorldInputSource","","","sim-havok","simulation","",s)
+    field("HkWorld","input_source",204,"u32","HkWorldInputSource",s)
+    field("HkSimulationIsland","input",152,"u32","HkWorldInputSource",s)
+    field("HkWorldInputSource","tolerance",8,"f32","",s)
 }
 function islandConstant(key,pos,s,    t,n,ptr){
     if(key=="ISLAND_INDEX" || key=="ISLAND_ACTIVE"){

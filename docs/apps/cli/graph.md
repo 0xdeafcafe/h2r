@@ -481,6 +481,12 @@ The actor behaviour layer's last 52 bytes carry the source marker
 `union:per-state`. The current behaviour determines their interpretation.
 The behaviour index, state and start tick remain independent header fields.
 
+The Havok reference header declares two adjacent 16-bit words at offsets
+4 and 6 for size and flags, then the reference count. A read spanning
+both leaves their declared widths intact. The world's input source at
+`+0xcc` supplies the island's input pointer and is distinct from the
+collision record at `+0x254`.
+
 Run `scripts/port-plan/tables/blockers.sh PRIVATE_DIRECTORY` from a clean
 checkout to inventory the migration. `sites.tsv` records category, path,
 line and evidence. `totals.tsv` and `crates.tsv` give matches and distinct
