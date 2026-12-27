@@ -234,3 +234,23 @@ be read and not typed over. How it works: [bytes-lens.md](../bytes-lens.md).
 | Beside it | `tag.changes`, `tag.uses`, `tag.refs`, `tag.checkpoint.list`, `tag.checkpoint.restore`, `game.preview` |
 | In the game | `preview.try`, `preview.do`, `preview.stop`, `preview.state`, `model.damage.hit` |
 | Bytes | `tag.bytes`, `edit.raw.append` |
+
+## By thing
+
+In the Library choose **By thing** and open **Weapons**, then **Sniper
+rifle**. Its row opens the weapon and shows its picture on hover. The
+first child is the weapon tag. Open a part to see its tags. A mounted gun
+is a link to a weapon with its own parts.
+
+Membership follows tag references in the level or across the Library.
+The path supplies a fallback name only. Each walk visits a tag once and
+stops at another thing. Two or more distinct things using a part put it
+in **Shared with others** under each owner. This section starts closed
+and gives the number of owners on each row. A common effect and its
+pictures stay out of the way without losing the links. **Everything
+else** groups the remaining tags by class.
+
+Filters keep the parents of matching tags. Search puts matching things
+before individual tags. **Go to the open tag** prefers the thing itself
+over a link to it. The Library and the agent read the same parts from
+the reference index.
