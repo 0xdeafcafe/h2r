@@ -199,7 +199,7 @@ pub mod package_doc {
     pub(super) use closure::build_folders;
     pub(crate) use document::Document;
     pub(super) use sources::{document_place, item_tag, put_after_sounds, put_document, put_sound};
-    pub(super) use files::{Moved, keep_item, move_files, relock, sound_sources, tag_sources};
+    pub(super) use files::{Moved, add_items, keep_item, move_files, relock, sound_sources, tag_sources};
     pub use files::{Refusal, ensure_items, ensure_unsorted, item_file, loaded, loaded_local, local_dir, new, package_dir, put_item_file};
     pub use load_set::{TARGET_FILE, edit_target, enable, order, target};
     pub use manifest::{item_add, item_remove, item_set, picture, picture_of, set};

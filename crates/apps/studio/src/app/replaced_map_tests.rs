@@ -179,7 +179,8 @@ fn a_new_structure_is_an_entry_that_is_undone_and_done_again() {
     app.run_past(Ask::Undo { key: new.key.clone(), thing: None });
     assert!(!ground.exists());
     assert_eq!(entry(&mut app, "Yard has a new structure").stands, Stands::Undone);
-    assert_eq!(app.past.page.picked, Some(entry(&mut app, "Undid: Yard has a new structure").key));
+    let undid = entry(&mut app, "Undid: Yard has a new structure").key;
+    assert_eq!(app.past.page.picked, Some(undid));
 
     app.wait_loads();
     app.run_past(Ask::Again(new.key));

@@ -1004,12 +1004,12 @@ mod tests {
         }
         assert_eq!(app.string_drafts.len(), 3);
         // Save one map's drafts: its lines are written, the other map's stay.
-        let saved = api
+        let done = api
             .call(&mut app, m::STRINGS_DRAFT_SAVE, json!({"map": "tiny"}))
             .unwrap();
-        assert_eq!(saved["saved"].as_array().unwrap().len(), 2);
-        assert_eq!(saved["failed"], json!([]));
-        assert_eq!(saved["remaining"], 1);
+        assert_eq!(done["saved"].as_array().unwrap().len(), 2);
+        assert_eq!(done["failed"], json!([]));
+        assert_eq!(done["remaining"], 1);
         let list = saved(&data, SCRATCH, "tiny");
         assert_eq!(
             list.iter().map(|o| (o.language, o.text.as_str())).collect::<Vec<_>>(),
