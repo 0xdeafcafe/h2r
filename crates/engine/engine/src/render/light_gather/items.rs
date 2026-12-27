@@ -128,8 +128,6 @@ const ITEM_BUILD: u32 = 0x0004_cbf0;
 const ITEM_DRAW: u32 = 0x0004_d0b0;
 const ITEM: u32 = 0x18;
 pub(super) const PART: u32 = 0x48;
-/// The shader groups whose definition is reached through a virtual call.
-const VIRTUAL_GROUPS: [u32; 2] = [u32::from_be_bytes(*b"MTPR"), u32::from_be_bytes(*b"3trp")];
 /// The record walk's part selector (`0x00040f09`).
 const SELECTOR: u32 = 0x1f;
 const SLOT_RECORDS: i16 = 32;
@@ -312,7 +310,7 @@ impl Lod {
         }
         let table = m.u32(TAGS)?;
         let entry = table.wrapping_add(index * 16);
-        if VIRTUAL_GROUPS.contains(&m.u32(entry)?) {
+        if crate::particle_walk::is_particle_group(m.u32(entry)?) {
             return Err(Refusal::Unsupported);
         }
         let data = m.u32(entry.wrapping_add(8))?;
@@ -725,6 +723,22 @@ pub async fn run(cx: &Cx, plan: Plan) -> Result<(Ret, LightItems), EntryError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn particle_lod_refuses_before_reading_the_shader_payload() {
+        // Only the group word is mapped. An ordinary shader must try entry + 8.
+        let mut mem = guest_layout::memory::FlatMemory::new(TAGS, 8);
+        mem.write(TAGS, &(TAGS + 4).to_le_bytes()).unwrap();
+        // Immediate bytes of the two little-endian comparisons at 0x1bf6c and 0x1bf73.
+        for bytes in [b"MTPR", b"3trp"] {
+            mem.write(TAGS + 4, bytes).unwrap();
+            assert!(matches!(Lod::read(&mem, 0), Err(Refusal::Unsupported)));
+        }
+        for bytes in [b"dahs", b"PRTM", b"prt3"] {
+            mem.write(TAGS + 4, bytes).unwrap();
+            assert!(matches!(Lod::read(&mem, 0), Err(Refusal::Memory)));
+        }
+    }
 
     #[test]
     fn the_scratch_is_inside_the_record_walks_frame() {
