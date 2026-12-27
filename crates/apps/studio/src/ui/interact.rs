@@ -846,8 +846,6 @@ mod tests {
         assert_eq!(dragged(), None);
     }
 
-    /// Blind-5 ux #28: Cmd+F goes to a search box that is on screen: the
-    /// focused panel's, else the page's (Game content, UI Screens).
     #[test]
     fn escape_drops_the_payload_before_delivery() {
         with(|s| {
@@ -859,6 +857,7 @@ mod tests {
         assert!(!cancel_drag());
     }
 
+    /// Cmd+F goes to the focused panel's visible search box, else the page's.
     #[test]
     fn find_goes_to_a_search_box_on_screen() {
         use Panel::*;

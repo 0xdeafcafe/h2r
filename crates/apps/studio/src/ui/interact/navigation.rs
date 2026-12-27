@@ -98,6 +98,29 @@ mod tests {
     use crate::app::shell::{Doc, LinkPage};
     use crate::app::shortcuts::{Chord, Command, resolve};
 
+    #[test]
+    fn every_link_page_is_in_the_shared_cases() {
+        // Check both directions. Adding a variant requires naming it here,
+        // and adding it here without registering it also fails.
+        macro_rules! links {
+            ($($name:ident),+ $(,)?) => {{
+                let position = |link: LinkPage| match link {
+                    $(LinkPage::$name => stringify!($name)),+
+                };
+                let named = [$(LinkPage::$name),+];
+                assert_eq!(LinkPage::ALL.len(), named.len());
+                for link in named {
+                    assert!(pages().any(|page| page == Page::Link(link)), "{}", position(link));
+                }
+            }}
+        }
+        links!(
+            Home, Vr, Session, Rendering, Objects, Profiler, Devices, Guide, Games, Pose, Extract,
+            Films, Packages, Strings, Fonts, Make, History, Git, Shortcuts, NewPicture,
+            GenerateLightmaps, Training, Settings, Kit,
+        );
+    }
+
     fn pages() -> impl Iterator<Item = Page> {
         use crate::app::shell::Doc::{Campaigns, Forge, GameContent, Hud, Map, Material, Package, Playlists,
             Rules, Skulls, Sound, SourceAsset, Tag, Ui, Voice};
@@ -194,6 +217,30 @@ mod tests {
             super::super::with(|s| s.focused = Some(Panel::Library));
             super::super::enter_page(other, 1);
             assert_eq!(super::super::focused(), Some(Panel::Library), "{page:?}");
+        }
+    }
+
+    #[test]
+    fn copying_rows_and_cancelling_a_drop_are_independent_on_every_page() {
+        use super::super::{begin_frame, cancel_drag, copy_table, dragged, enter_page, take_row_copy, with};
+        use crate::app::Action;
+        use crate::app::interact::{ClipAction, Payload, Source};
+        for page in pages() {
+            begin_frame(false);
+            enter_page(page, 1);
+            with(|s| {
+                s.drag = Some(Payload::Tag("tag:weap:x".into()));
+                s.dragging = true;
+            });
+            copy_table([vec!["one".into(), "two".into()], vec!["three".into(), String::new()]]);
+            assert!(cancel_drag(), "{page:?}");
+            assert!(dragged().is_none(), "{page:?}");
+            assert!(matches!(take_row_copy(), Some(Action::Clipboard(ClipAction::Copy(Source::Text(text))))
+                if text == "one\ttwo\nthree\t"), "{page:?}");
+            assert!(take_row_copy().is_none(), "{page:?}");
+            copy_table([vec!["old".into()]]);
+            begin_frame(false);
+            assert!(take_row_copy().is_none(), "{page:?}");
         }
     }
 
