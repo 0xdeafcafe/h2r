@@ -126,7 +126,7 @@ What a click picks, and Alt-click cycling, is in [editor-scenario.md](editor-sce
 Open sky is a ray no pick takes and no shown surface meets
 (`viewport::open_sky`). Studio's viewport draws no volumetric clouds, so
 the clouds are the high band of the open sky, not a shape: a map has a
-cloud layer when it has a `clds` tag (as `clouds::find` last read it), its
+cloud layer when it has a `clds` tag (as `clouds::find` last read it) and its clouds are not its sky's own, its
 draft sets a cloud field or a paired game lists `clouds.*` params
 (`sky_pick::has_clouds`).
 

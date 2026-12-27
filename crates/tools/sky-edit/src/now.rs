@@ -76,6 +76,38 @@ pub struct Now<'a> {
     layers: Vec<Drawn<'a>>,
 }
 
+/// The colour one way, and what of it is cloud.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Parts {
+    pub whole: Vec3,
+    /// With no cloud in it.
+    pub clear: Vec3,
+    /// The share of that which clouds hide, 0 to 1. Behind what stands before
+    /// them they hide none.
+    pub clouds: f32,
+}
+
+impl Parts {
+    /// Light over all there is.
+    fn add(&mut self, light: Vec3) {
+        self.whole = plus(self.whole, light);
+        self.clear = plus(self.clear, light);
+    }
+
+    /// Something in front that hides `on` of what is behind it.
+    fn cover(&mut self, own: Vec3, on: f32) {
+        self.whole = mix3(self.whole, own, on);
+        self.clear = mix3(self.clear, own, on);
+        self.clouds *= 1.0 - on;
+    }
+
+    /// Cloud in front.
+    fn cloud(&mut self, own: Vec3, on: f32) {
+        self.whole = mix3(self.whole, own, on);
+        self.clouds += (1.0 - self.clouds) * on;
+    }
+}
+
 /// The light round a body.
 struct Round {
     way: Vec3,
@@ -347,7 +379,17 @@ impl Sky {
 impl Now<'_> {
     /// The colour one sees looking that way.
     pub fn colour(&self, to: Vec3) -> Vec3 {
+        self.seen(unit(to), true).whole
+    }
+
+    /// The same with what of it is cloud told apart.
+    pub(crate) fn parts(&self, to: Vec3) -> Parts {
         self.seen(unit(to), true)
+    }
+
+    /// Whether any of it is cloud.
+    pub(crate) fn has_clouds(&self) -> bool {
+        self.layers.iter().any(|layer| matches!(layer.what, What::Clouds(_)))
     }
 
     /// The painted layers there is something of that way, the nearest first:
@@ -372,7 +414,7 @@ impl Now<'_> {
     /// The same without the sun's disc: the sky a map is lit by beside the
     /// sun.
     pub fn colour_without_sun(&self, to: Vec3) -> Vec3 {
-        self.seen(unit(to), false)
+        self.seen(unit(to), false).whole
     }
 
     /// The colour the air has that way: the sky low over the horizon, with
@@ -438,7 +480,7 @@ impl Now<'_> {
         plus(back, scaled(self.glows, self.glow * near * shown))
     }
 
-    fn seen(&self, to: Vec3, sun: bool) -> Vec3 {
+    fn seen(&self, to: Vec3, sun: bool) -> Parts {
         let [azimuth, up] = angles(to);
         let (clear, round) = (self.clear(to), self.round(to));
         let air = plus(clear, round);
@@ -455,35 +497,34 @@ impl Now<'_> {
             let on = smooth((self.disc - apart(to, self.sun)) / (self.disc * 0.1) + 0.5) * above;
             c = plus(c, scaled(self.glows, DISC * on));
         }
+        let mut seen = Parts { whole: c, clear: c, clouds: 0.0 };
         for layer in &self.layers {
             let tint = layer.colour;
-            c = match &layer.what {
+            match &layer.what {
                 What::Stars(field) => {
                     let low = if self.horizon { smooth(up / 14.0) } else { 1.0 };
-                    plus(c, times(tint, scaled(field.at(still), field.shown * low)))
+                    seen.add(times(tint, scaled(field.at(still), field.shown * low)));
                 }
-                What::Orb(disc, art, dark) => match disc.at(to) {
+                What::Orb(disc, art, dark) => {
                     // It is behind the air: its dark side is sky.
-                    Some((bright, on)) => {
+                    if let Some((bright, on)) = disc.at(to) {
                         let (paint, cover) = art.map_or(([1.0; 3], 1.0), |a| disc.paint(a, to));
                         let own = match dark {
                             Some(dark) => mix3(*dark, tint, luma(paint).clamp(0.0, 1.0)),
                             None => times(tint, paint),
                         };
-                        mix3(c, plus(before, scaled(own, bright)), on * cover * above)
+                        seen.cover(plus(before, scaled(own, bright)), on * cover * above);
                     }
-                    None => c,
-                },
-                What::Ring(band, art) => match band.at(to, self.sun, art.is_none()) {
-                    Some((bright, on)) => {
+                }
+                What::Ring(band, art) => {
+                    if let Some((bright, on)) = band.at(to, self.sun, art.is_none()) {
                         let low = if self.horizon { smooth(up / 12.0) } else { 1.0 };
                         let (paint, cover) = art.map_or(([1.0; 3], 1.0), |a| band.paint(a, to));
-                        mix3(c, plus(air, scaled(times(tint, paint), bright)), on * cover * low)
+                        seen.cover(plus(air, scaled(times(tint, paint), bright)), on * cover * low);
                     }
-                    None => c,
-                },
-                What::Clouds(cover) => match cover.at(to) {
-                    Some(puff) => {
+                }
+                What::Clouds(cover) => {
+                    if let Some(puff) = cover.at(to) {
                         // Thin cloud before a light glows with it.
                         let on = puff.thick;
                         let glare = |off: f32| (-off / 14.0).exp() * (1.0 - on * 0.7);
@@ -497,19 +538,18 @@ impl Now<'_> {
                             let much = mix(0.06, 1.0, cover.lit(&puff, moon.way)) * near + glare(off);
                             light = plus(light, scaled(moon.colour, cover.moonlit * much));
                         }
-                        mix3(c, times(tint, light), on * 0.96 * smooth((up - 0.5) / 9.0))
+                        seen.cloud(times(tint, light), on * 0.96 * smooth((up - 0.5) / 9.0));
                     }
-                    None => c,
-                },
+                }
                 What::Far(hills) => {
                     let on = smooth((hills.height(angles(still)[0]) - up) / 0.12 + 0.5) * smooth(up / 0.1 + 1.0);
                     let light = plus(scaled(self.sunlight, 0.35), self.air(way(azimuth, 50.0)));
                     let own = times(times([0.13, 0.14, 0.12], tint), light);
-                    mix3(c, mix3(own, self.air(way(azimuth, 1.0)), hills.haze), on)
+                    seen.cover(mix3(own, self.air(way(azimuth, 1.0)), hills.haze), on);
                 }
-            };
+            }
         }
-        c
+        seen
     }
 }
 

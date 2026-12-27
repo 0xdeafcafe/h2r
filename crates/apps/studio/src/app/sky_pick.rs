@@ -34,8 +34,12 @@ pub fn open_sky_pick(dir: [f32; 3], clouds: bool) -> SkyPick {
 
 /// Whether the map has a cloud layer to pick: a `clds` tag as
 /// `app::clouds::find` last read it (the time bar reads it each frame),
-/// or cloud fields in the environment's draft.
+/// or cloud fields in the environment's draft. Those of a sky of its own are
+/// layers of it, picked where they are.
 pub fn has_clouds(app: &App) -> bool {
+    if crate::app::clouds::in_its_sky(app) {
+        return false;
+    }
     crate::app::clouds::known(app) || !app.pairing.environment.draft.clouds.is_empty()
 }
 

@@ -5,10 +5,11 @@
 use std::time::Duration;
 
 use sky_clouds::SkyClouds;
+use sky_edit::Kind;
 use timeline::host_clock::Instant;
 
 use super::{CloudTag, Layer, Weather, Wrote, before_drag, find, follow, none, note, now, put};
-use crate::app::{App, clouds_style};
+use crate::app::App;
 
 /// The cloud field that is the cover: the share of the sky that is cloud,
 /// 0 clear to 1 overcast.
@@ -72,6 +73,22 @@ pub fn set_layer(app: &mut App, layer: SkyClouds, label: &str) -> Result<Wrote, 
     put(app, &t, layer, How::Step(label, true))
 }
 
+/// Why the clouds with depth are not changed by themselves in a level whose own
+/// sky has its clouds.
+pub const IN_ITS_SKY: &str = "This level's clouds are part of its sky: pick Clouds in the list of what is in it. A build gives them their depth";
+
+/// Whether the clouds of the level are the painted ones of a sky of its own: a
+/// map's made here, and any level's that was given a sky with some. What has
+/// depth stands in for them, so there is one set to change
+/// (docs/apps/studio/design/skybox.md, "One set of clouds").
+pub fn in_its_sky(app: &App) -> bool {
+    app.pairing.environment.own.made_here() || app.level_sky().is_some_and(has_clouds)
+}
+
+fn has_clouds(sky: &sky_edit::Sky) -> bool {
+    sky.layers.iter().any(|l| matches!(l.kind, Kind::Clouds(_)))
+}
+
 /// Opens the clouds' pane in the World with them picked: a double-click on the
 /// clouds in the viewport, and the Clouds tab of their tag.
 pub fn open_editor(app: &mut App) -> Result<(), String> {
@@ -79,8 +96,15 @@ pub fn open_editor(app: &mut App) -> Result<(), String> {
     app.sky_pick_volume()
 }
 
-/// The map's clouds, for a change of them.
+/// The map's clouds, for a change of them by hand.
 fn open(app: &mut App) -> Result<CloudTag, String> {
+    if in_its_sky(app) {
+        return Err(IN_ITS_SKY.to_owned());
+    }
+    changeable(app)
+}
+
+fn changeable(app: &mut App) -> Result<CloudTag, String> {
     let t = find(app)?;
     match t.stays() {
         Some(why) => Err(why.to_owned()),
@@ -88,35 +112,15 @@ fn open(app: &mut App) -> Result<CloudTag, String> {
     }
 }
 
-/// The map's clouds with the shape of style `name`; `None` where the map has
-/// none that can be changed, or has had them taken away.
-pub(in crate::app) fn in_style(app: &mut App, name: &str) -> Option<Layer> {
-    if app.pairing.environment.cloud_removed {
+/// The clouds with depth a ready-made sky gives the level, `sky`'s own
+/// ([`sky_edit::Sky::depth`]). `None` where the level has no layer to change: a
+/// map made here gets one from its build.
+pub(in crate::app) fn of_look(app: &mut App, sky: &sky_edit::Sky) -> Option<Layer> {
+    if app.pairing.environment.cloud_removed || app.pairing.environment.own.made_here() {
         return None;
     }
-    let t = open(app).ok().filter(CloudTag::found)?;
-    let now = now(app, &t)?;
-    Some(clouds_style::styled(&now, clouds_style::style(name)?))
-}
-
-/// The clouds with depth a build gives the open level from its sky
-/// (`Sky::depth`): a map's made here, and no other's.
-pub(in crate::app) fn of_its_sky(app: &App) -> Option<Layer> {
-    let sky = app.level_sky().filter(|sky| !sky.depth.is_empty() && app.pairing.environment.own.made_here())?;
-    sky_clouds::tag::read_source(&sky.depth).ok().map(|(layer, _)| layer)
-}
-
-/// The clouds a look with those of style `name` gives the level: its own in that
-/// style, and in a map made here new ones too, which its next build puts in.
-/// `None` where it can have none.
-pub(in crate::app) fn of_look(app: &mut App, name: &str) -> Option<Layer> {
-    if app.pairing.environment.cloud_removed {
-        return None;
-    }
-    in_style(app, name).or_else(|| {
-        let style = clouds_style::style(name).filter(|_| app.pairing.environment.own.made_here())?;
-        Some(clouds_style::styled(&of_its_sky(app).unwrap_or_default(), style))
-    })
+    changeable(app).ok().filter(CloudTag::found)?;
+    sky.depth(sky.day.hour(0.0))
 }
 
 /// Puts a whole layer in force with no step of its own: the caller has it in
@@ -124,22 +128,13 @@ pub(in crate::app) fn of_look(app: &mut App, name: &str) -> Option<Layer> {
 /// before, `None` when that was the same.
 pub(in crate::app) fn put_unlisted(app: &mut App, layer: Layer) -> Result<Option<Layer>, String> {
     layer.check().map_err(|e| format!("the clouds: {e}"))?;
-    let t = open(app)?;
+    let t = changeable(app)?;
     let before = now(app, &t).ok_or_else(|| none(&t))?;
     if before == layer {
         return Ok(None);
     }
     put(app, &t, layer, How::Unlisted)?;
     Ok(Some(before))
-}
-
-/// Shows the map's clouds in style `name` for a moment, or its own again.
-pub(in crate::app) fn try_on(app: &mut App, name: Option<&str>) {
-    match name.map(|name| of_look(app, name)) {
-        Some(Some(layer)) => show_now(app, layer),
-        Some(None) => {}
-        None => show_over(app),
-    }
 }
 
 /// The `clds` light fields the cover's weather moves.
@@ -158,7 +153,7 @@ pub fn set_cover(app: &mut App, cover: Option<f32>, begin: bool) -> Result<Wrote
         fields.extend(WEATHER_FIELDS.iter().map(|f| (*f, None)));
         return set_fields(app, &fields, "cloud cover", begin);
     };
-    let t = find(app)?;
+    let t = open(app)?;
     let now_layer = now(app, &t).ok_or_else(|| none(&t))?;
     let anchor = match t.saved {
         Some(s) => s,
@@ -184,7 +179,7 @@ pub fn set_cover(app: &mut App, cover: Option<f32>, begin: bool) -> Result<Wrote
 /// open map's tag as built, else the source's); `None` with no cloud
 /// layer or nothing to compare with.
 pub fn cover_over_built(app: &mut App) -> Option<(f32, f32)> {
-    let t = find(app).ok()?;
+    let t = find(app).ok().filter(|_| !in_its_sky(app))?;
     let c = now(app, &t)?;
     let base = t.built.or(t.saved)?;
     Some((c.coverage, base.coverage))
@@ -247,9 +242,10 @@ pub fn hidden(app: &App) -> bool {
 /// The layer the viewport must draw, the one the Clouds panels describe:
 /// the open map's tag (or its source with the draft over it), and none
 /// when the map has none, when no level is open, after a Remove, or while they
-/// are hidden. A map made here that was not built with them yet has its sky's
-/// ([`of_its_sky`]). A layer shown for a moment ([`show_now`]) comes first.
-/// The only source of what the picture draws ([`sync`] puts it in force).
+/// are hidden. A layer shown for a moment ([`show_now`]) comes first. None
+/// either where the picture has a sky of the level's own with clouds in it
+/// ([`painted_whole`]). The only source of what the picture draws ([`sync`]
+/// puts it in force).
 pub fn drawn(app: &mut App) -> Option<SkyClouds> {
     if app.pairing.environment.cloud_removed {
         return None;
@@ -257,11 +253,23 @@ pub fn drawn(app: &mut App) -> Option<SkyClouds> {
     if let Some(layer) = look(app) {
         return Some(layer);
     }
-    if hidden(app) {
+    if painted_whole(app) { None } else { of_the_level(app) }
+}
+
+/// The layer the level has in the game, where Studio paints its clouds whole
+/// ([`painted_whole`]) too; none while they are hidden.
+pub fn of_the_level(app: &mut App) -> Option<SkyClouds> {
+    if app.pairing.environment.cloud_removed || hidden(app) {
         return None;
     }
-    let own = find(app).ok().filter(CloudTag::found).and_then(|t| now(app, &t));
-    own.or_else(|| of_its_sky(app))
+    find(app).ok().filter(CloudTag::found).and_then(|t| now(app, &t))
+}
+
+/// Whether the picture's sky is one of the level's own, or of a look that is
+/// pointed at, with its clouds painted: Studio paints such a sky whole, and a
+/// sky has one kind of cloud.
+fn painted_whole(app: &App) -> bool {
+    in_its_sky(app) || app.pairing.environment.own.look().is_some_and(|look| has_clouds(&look.sky))
 }
 
 /// Makes the state the renderer reads exactly [`drawn`]: the open map's
@@ -280,13 +288,17 @@ pub fn sync(app: &mut App) {
     if sky_clouds::loaded() != layer {
         publish(layer);
     }
+    let listed = listed(app);
+    if sky_clouds::painted() != listed {
+        sky_clouds::set_painted(listed);
+    }
 }
 
 /// The cloud cover now and whether it differs from the source's (the
 /// open map's tag as built, with no source); `None`
-/// when the map has no cloud layer.
+/// when the map has no cloud layer, or its clouds are in its sky.
 pub fn cover(app: &mut App) -> Option<(f32, bool)> {
-    let t = find(app).ok()?;
+    let t = find(app).ok().filter(|_| !in_its_sky(app))?;
     let c = now(app, &t)?;
     let saved = t.saved.or(t.built).map(|s| s.coverage);
     Some((c.coverage, saved.is_some_and(|s| s != c.coverage)))

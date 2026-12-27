@@ -1,16 +1,16 @@
-# Clouds: a volumetric cloud layer over open skies
+# Clouds: a sky's own clouds, with depth
 
-Status: Partly built. The passes, the noise, the cloud tag, the Graphics row and live tuning are built and tested on a headless device; the march is timed on a bench and not in the game ([Cost](#cost)). The layer draws on a running game (Coagulation under Evolve). The shipped Halo 2 layers are judged on the bench; the other styles by game, the painted mask and the sky's local light are written with their tests and not seen on a running game ([the review](../notes/2026-12-12-clouds-review.md) lists the captures that judge it). Studio's Sky tool and Clouds panel edit and save the `clds` and `wrld` tags; they are unit-tested on sources and the API, not yet on a running game. The `clds` and `wrld` tags are built and unit-tested (the layout, the guest index scan, a live edit put in force); no game has yet loaded a map built with them.
-Code: `crates/engine/native-render/src/clouds.rs` (`Clouds::apply`, `frame_passes`, `Clouds::make_noise`, `Clouds::sky_cube`, `SkyCube`, `SkyCube::poll_report`, `PaintCube`, `paint_scope`, `painting`, `Sun`, `SunSource`, `sky_report`, `note_sun`, `Params`, `fine_step`, `clock`, `noise`, `light`; in `clouds.wgsl` also `cirrus`, `march_layer`, `marched`, `edge_erode`, `thinned`, `paint_at`, `paint_rank`, `paint_opacity`, `masked_weather`, `weather_at`, `sky_light_at`, `ground_light_at`, `grained`, `shaped_cloud`), `clouds_noise.wgsl`, `clouds_make.wgsl`, `clouds.wgsl`, `clouds_sky.wgsl`, `clouds_paint.wgsl`, `frame_graph.rs` (`walk_with`, `cloud_anchors`, `Walk::clouds`, `Walk::note_clouds`, `CLOUDS_STAGE`), `frame_graph/probe.rs` (`Walk::sky_cube`, `Walk::paint_cube`, `Walk::cube_faces`, `face_camera_of`, `Mips`, `Mips::kept_groups`, `Mips::encode_kept`), `frame_graph/targets.rs` (`Targets::clouds`), `options.rs` (`Clouds`), `object_program.rs` (`sky_fade_module`), `object_program_gpu.rs` (`PlannedDraw::sky_fade`, `LitObjects::issued`); `crates/formats/shaders/src/psh/wgsl.rs` (`PixelOptions::sky_fade`, `SKY_FADE_WGSL`, `sky_fade_rows`); `crates/platform/sky-clouds/src/lib.rs` (`SkyClouds`, `FIELDS`, `get`, `loaded`, `set`, `set_override`, `overrides`, `set_painted`, `lists_painted`, `fade_band_now`, `painted_share`, `note_fading`, `fading`), `crates/platform/sky-clouds/src/tag.rs` (`LAYOUT`, `read_root`, `write_root`, `painted_block`, `read_source`); `crates/platform/sky-light/src/world/tag.rs` (the `wrld` root); `crates/formats/tag-defs-data/defs/clds.txt`, `wrld.txt`; `crates/extensions/game-render/src/native_objects_glue/sky.rs` (`faded_parts`, `draw`), `native_objects_glue.rs` (`ObjectsPass::mirrored_packets`, the paint cube's draws); `crates/extensions/game-core/src/sky_tag_store.rs` (`find`, `entries_of`, `read_clouds`, `read_world`, `written`), `crates/engine/level-light/src/sky_tag_store.rs` (`install`, `in_force`, `world_of`, `Found`, `InForce`), `crates/extensions/game-render/src/sky_tags.rs` (`ensure`, `level_layer`, `state`, `report`, `sky_json`), `crates/extensions/game-core/src/hot_glue.rs` (`declare_cloud_params`, `tag_written`), `crates/extensions/game-core/src/sandbox.rs` (`level_clouds`), `crates/games/h1-convert/src/sky_clouds.rs` (a converted level's layer), `native_world_glue.rs` (`load_bsp`, the call at a map's first BSP); `crates/apps/studio/src/play/engine.rs` (`clouds_of`, `Engine::clouds_json`, `Engine::set_param`), `crates/apps/studio/src/play/look.rs` (`dials`, `CLOUDS_IN_TAG`), `crates/apps/studio/src/ui/screens/world/sky/volume.rs`, `crates/apps/studio/src/api/world.rs` (`clouds.params`, `clouds.set`, `clouds.save`, `light.params`, `light.set`); `crates/extensions/game-core/src/graphics_options.rs` (`CLOUDS`), `content/ui/settings/graphics.yaml`; `content/sky/` (`tags/*.clds.yaml`, `tags/*.wrld.yaml`, `edits/`). Tests: `clouds::tests`, `crates/engine/native-render/tests/clouds_gpu.rs`, `sky_clouds::tests`, `sky_clouds::tag::tests`, `sky-light/tests/converted.rs`, `game_core::sky_tag_store::tests`, `game_render::sky_tags::tests`, `play::engine::tests`, `play::look::tests`, `api::tests::world_tests`, `options::tests`, `graphics_options::tests`.
-Switch: `H2_CLOUDS` (`off`), listed in [switches.md](../../../runtime/switches.md).
+Status: Built. The march, the noise, the light and the painting's place are scored against the painted skies on a viewer ([Against the original](#against-the-original)); the layer has run in the game under Evolve on Coagulation. The sections "Not verified" and "Rules and limits" say what has not been seen.
+Code: `crates/engine/native-render/src/clouds.rs` (`Clouds::apply`, `frame_passes`, `Clouds::make_noise`, `Clouds::sky_cube`, `Clouds::standing_in`, `drawn_with`, `SkyCube`, `SkyCube::poll_report`, `PaintCube`, `Replay`, `replay_scope`, `Sun`, `SunSource`, `sky_report`, `note_sun`, `Params`, `fine_step`, `clock`, `noise`, `light`; in `clouds.wgsl` also `cirrus`, `march_layer`, `marched`, `followed`, `beyond`, `edge_erode`, `thinned`, `paint_at`, `paint_cover`, `paint_top`, `paint_weight`, `masked_weather`, `weather_at`, `sky_light_at`, `ground_light_at`), `clouds_noise.wgsl`, `clouds_make.wgsl`, `clouds.wgsl`, `clouds_sky.wgsl`, `clouds_paint.wgsl`, `frame_graph.rs` (`walk_with`, `cloud_anchors`, `gives_clouds`, `Walk::clouds`, `Walk::note_clouds`, `CLOUDS_STAGE`), `frame_graph/probe.rs` (`Walk::sky_cube`, `Walk::paint_cube`, `Walk::cube_faces`, `face_camera_of`, `Mips`, `Mips::kept_groups`, `Mips::encode_kept`), `frame_graph/targets.rs` (`Targets::clouds`), `stage.rs` (`Stage::gives_clouds`), `options.rs` (`Clouds`); `crates/platform/sky-clouds/src/lib.rs` (`SkyClouds`, `SkyClouds::sheet`, `FIELDS`, `RETIRED`, `get`, `loaded`, `set`, `set_override`, `overrides`, `set_painted`, `lists_painted`, `note_drawn`, `drawn`, `over_painted`), `crates/platform/sky-clouds/src/tag.rs` (`LAYOUT`, `read_root`, `write_root`, `painted_block`, `read_source`, `write_source`); `crates/platform/sky-light/src/world/tag.rs` (the `wrld` root); `crates/formats/tag-defs-data/defs/clds.txt`, `wrld.txt`; `crates/extensions/level-objects/src/sky.rs` (`given_parts`, `CLOUD_TEMPLATE`, `MADE_CLOUDS`), `crates/extensions/game-render/src/native_objects_glue/sky.rs` (`draw`), `native_objects_glue.rs` (`ObjectsPass::mirrored_packets`, the paint cube's draws); `crates/extensions/game-core/src/sky_tag_store.rs` (`find`, `entries_of`, `read_clouds`, `read_world`, `written`), `crates/engine/level-light/src/sky_tag_store.rs` (`install`, `in_force`, `world_of`, `Found`, `InForce`), `crates/extensions/game-render/src/sky_tags.rs` (`ensure`, `level_layer`, `state`, `report`, `sky_json`), `crates/extensions/game-core/src/hot_glue.rs` (`declare_cloud_params`, `tag_written`), `crates/extensions/game-core/src/sandbox.rs` (`level_clouds`), `crates/games/h1-convert/src/sky_clouds.rs` (a converted level's layer), `native_world_glue.rs` (`load_bsp`, the call at a map's first BSP); `crates/apps/studio/src/play/engine.rs` (`clouds_of`, `Engine::clouds_json`, `Engine::set_param`), `crates/apps/studio/src/play/look.rs` (`dials`, `CLOUDS_IN_TAG`), `crates/apps/studio/src/ui/screens/world/sky/volume.rs`, `crates/apps/studio/src/api/world.rs` (`clouds.params`, `clouds.set`, `clouds.save`, `light.params`, `light.set`); `crates/extensions/game-core/src/graphics_options.rs` (`CLOUDS`), `content/ui/settings/graphics.yaml`; `content/sky/` (`tags/*.clds.yaml`, `tags/*.wrld.yaml`); `scripts/sky-compare` (the score against the painted skies). Tests: `clouds::tests`, `crates/engine/native-render/tests/clouds_gpu.rs`, `sky_clouds::tests`, `sky_clouds::tag::tests`, `sky-light/tests/converted.rs`, `game_core::sky_tag_store::tests`, `game_render::sky_tags::tests`, `level_objects::sky::tests`, `play::engine::tests`, `play::look::tests`, `api::tests::world_tests`, `options::tests`, `graphics_options::tests`.
+Switch: `H2_CLOUDS` (`off`, `on`, `fast`), listed in [switches.md](../../../runtime/switches.md).
 
-Clouds draws a layer of raymarched cloud over the scene's colour, built as Horizon Zero Dawn and Frostbite describe, high above the terrain with gaps of sky between the clouds. The clouds sit in the map's painted retail sky rather than replace it: their light, their haze and their brightness come from that sky ([The sky cube](#the-sky-cube)), the sun from the map's tag (or the Dynamic lighting), the far layer thins into it, and the painted horizon (its haze and mountains) stays in view. The look is the map's own game's clouds given depth ([The styles by game](#the-styles-by-game)): a converted Halo 1 level draws Halo 1's thin sheet of small puffs, a Halo 2 map full clouds of the kind its sky has painted, a Halo 3 map Halo 3's heaped cumulus in the haze. In each the cloud's colour is the sun's and the sky's light where the cloud is, never a constant: a lit rim towards the sun, an underside in the colour of the horizon it hangs over, far cloud taken by the haze; not dense rounded blobs with soft shells (the owner's "blobs of mayo", [the review](../notes/2026-12-12-clouds-review.md)).
+Clouds draws a sky's own clouds with depth: a layer of raymarched cloud over the scene's colour, built as Horizon Zero Dawn and Frostbite describe, in the place of the clouds the sky paints. A sky has one kind of clouds at a time, painted or with depth, and never both ([One kind at a time](#one-kind-at-a-time)). Where they stand in for painted clouds they are those clouds: the painting gives their place, their cover and their colour, and the layer gives them form, parallax and soft edges ([In the painting's place](#in-the-paintings-place)).
 
-Over a sky with painted cloud layers a tag may take the painted layer as its mask ([The painted mask](#the-painted-mask)): it places the cloud, and the shape noise is the pattern within it. No shipped tag does: a mask that is a quarter opaque makes a thin sheet, not a cloud. The painted layer gives way to the volume while it draws; with the tag's `keep_painted` it stays below the blend band ([The painted clouds](#the-painted-clouds)).
+A layer can also place its own clouds ([The cloud tag](#the-cloud-tag), `own_place`), as a sky made for it does. Then the clouds sit in the map's sky and take from it: their light, their haze and their brightness ([The sky cube](#the-sky-cube)), the sun from the map's tag (or the Dynamic lighting). Such a cloud's colour is the sun's and the sky's light where the cloud is, never a constant: a lit rim towards the sun, an underside in the colour of the horizon it hangs over, far cloud taken by the haze; not dense rounded blobs with soft shells (the owner's "blobs of mayo", [the review](../notes/2026-12-12-clouds-review.md)).
 
-Each map's tag mixes decks and towers (`deck`) and picks a style for the rims (cumulus billows or wispy fibres) to match its retail sky. A weather map places the clouds and sets each one's type and height; shape and detail noise volumes build them, a finer octave of the detail frays their thin parts (`edge`), the detail is drawn out along the wind (`streak`) and thin cloud is thinned further (`thin`); the sun's light is marched through them in four scattering octaves (Hillaire's and Nubis's approximation, the later octaves' weight `multi`) with a two-lobe Henyey-Greenstein phase (`silver`) and a powder term on the single scattering only (`powder`); the sky's light comes from above, from the painted sky's upper hemisphere (`sky_strength`), shaded by the cloud above, with the bounce of its horizon from below (`bounce`); a sheet of cirrus streaks lies above the layer (`cirrus`); one history texel of each 2x2 is marched a frame (a sixteenth of the screen's pixels at the half-size history) and the rest reprojected from last frame's result; the sun's shafts are blurred from the clear sky round it,; and the scene's depth puts terrain and towers in front.
+A tag mixes decks and towers (`deck`) and picks a style for the rims (cumulus billows or wispy fibres). A weather map places the clouds and sets each one's type and height; shape and detail noise volumes build them, a finer octave of the detail frays their thin parts (`edge`), the detail is drawn out along the wind (`streak`) and thin cloud is thinned further (`thin`); the sun's light is marched through them in four scattering octaves (Hillaire's and Nubis's approximation, the later octaves' weight `multi`) with a two-lobe Henyey-Greenstein phase (`silver`) and a powder term on the single scattering only (`powder`); the sky's light comes from above, from the painted sky's upper hemisphere (`sky_strength`), shaded by the cloud above, with the bounce of its horizon from below (`bounce`); a sheet of cirrus streaks lies above the layer (`cirrus`); one history texel of each 2x2 is marched a frame (a sixteenth of the screen's pixels at the half-size history) and the rest reprojected from last frame's result; the sun's shafts are blurred from the clear sky round it; and the scene's depth puts terrain and towers in front.
 
-It is an experiment: the Graphics row Clouds (`graphics.clouds`: Off, On or Fast) defaults to Off and both presets write Off. A map draws clouds only when it has a `clds` tag ([The cloud tag](#the-cloud-tag)), and never under Lighting Retail, where the row does nothing and the painted clouds are whole (`clouds::drawn_with`). The rule: a cloud reads the same in both eyes of a headset.
+The Graphics row Clouds (`graphics.clouds`: Off, On or Fast) is On by default and in both presets ([graphics-options.md](graphics-options.md)). A map draws clouds with depth only when it has a `clds` tag ([The cloud tag](#the-cloud-tag)), and never under Lighting Retail, where the painted clouds are whole at every value of the row (`clouds::drawn_with`). The rule: a cloud reads the same in both eyes of a headset.
 
 ## Where it runs
 
@@ -26,15 +26,15 @@ It is an experiment: the Graphics row Clouds (`graphics.clouds`: Off, On or Fast
 | Step | When | What | Code |
 |---|---|---|---|
 | Sky cube | the first frame, a cut, and every 600 frames (`SKY_REFRESH`) | the view's sky stages drawn into six 32² faces, their mips, and one compute invocation for the numbers | `Walk::sky_cube`, `SkyCube::finish`, `clouds_sky.wgsl` |
-| Paint cube | with `paint_shape` over 0: all six faces on the first frame and a cut, then one face a frame in turn (`PAINT_FACES`, `PaintCube::due`) | the sky's painted cloud layers alone drawn over black into the cube's 512² faces, the drawn faces' mips, and one workgroup for the numbers and the painting's 32-bin histogram ([The painted mask](#the-painted-mask)) | `Walk::paint_cube`, `PaintCube::finish`, `clouds_paint.wgsl` |
+| Paint cube | where the layer stands in for painted clouds: all six faces on the first frame and a cut, then one face a frame in turn (`PAINT_FACES`, `PaintCube::due`) | the sky's model from the eye into a 512² face twice, whole and without those clouds, one compute dispatch for the clouds alone, and the face's mips ([In the painting's place](#in-the-paintings-place)) | `Walk::paint_cube`, `PaintCube::split`, `PaintCube::finish`, `clouds_paint.wgsl` |
 | Noise | the first frame a target set draws clouds | five compute passes: shape 128³, detail 64³, weather 256² (`Rgba8Unorm`), then each volume's mip chain, each level the mean of the one above | `Clouds::make_noise`, `clouds_make.wgsl` (`cs_down`) |
 | Shade map | 256 by 256, every frame the level's sun casts | what the clouds let through on the way to the sun from each place on their base ([The shadow](#the-shadow)) | `fs_shade_map`, `clouds::shade` |
 | Shade | full size, scissored to the view, every frame the level's sun casts | the scene times what the shadow leaves of it, before the clouds go over it | `fs_shade` |
-| March | every frame, one texel of each 2x2 of the history (half width by half height, a third with the row at Fast, full size with `full_res`) in a Bayer order over four frames (`march_phase`), into a target a quarter of the history's size (`sparse_size`) | each marched texel's ray through the layer's slab: coarse steps in clear sky, fine steps in cloud, at most 128 samples; 6 towards the sun at a step in cloud; reads the sky cube's numbers and its blurred texel along the ray; then the cirrus behind what the layer lets by. Under a painted mask each weather lookup reads the paint cube twice ([The painted mask](#the-painted-mask)) | `fs_march`, `march`, `march_layer`, `cirrus` |
+| March | every frame, one texel of each 2x2 of the history (half width by half height, a third with the row at Fast, full size with `full_res`) in a Bayer order over four frames (`march_phase`), into a target a quarter of the history's size (`sparse_size`) | each marched texel's ray through the layer's slab: coarse steps in clear sky, fine steps in cloud, at most 128 samples; 6 towards the sun at a step in cloud; reads the sky cube's numbers and its blurred texel along the ray; then the cirrus behind what the layer lets by. In the painting's place each weather lookup reads the paint cube once ([In the painting's place](#in-the-paintings-place)) | `fs_march`, `march`, `march_layer`, `cirrus` |
 | Resolve | the history's size | last frame's result reprojected, held near the march's 3x3 neighbourhood in YCoCg; the march under a tent over those nine texels (`TENT`) blends in at `HISTORY_WEIGHT` for a texel marched this frame, at a quarter of it for the rest; under a cloud that stands still on the screen each march counts for less (`STILL_SHARE`) | `fs_resolve`, `sparse_of` |
 | Shaft source | the march's size, into the march's colour (free after the resolve) | each texel's clear sky (the resolved transmittance) by the share of its scene pixels that are sky by the glow round the sun | `fs_shaft_source`, `shaft_line` |
 | Shafts | the march's size | 24 filtered taps of the source from each texel towards the sun's place on the screen (one channel, `R16Float`) | `fs_shafts` |
-| Composite | full size, scissored to the view | the result upsampled over the scene, `scene * transmittance + light`, its opacity carved by the painting's full-resolution grain with `paint_grain` over 0, plus the shafts in the sun's colour | `fs_composite`, `grained`, the blend state |
+| Composite | full size, scissored to the view | the result upsampled over the scene, `scene * transmittance + light`, plus the shafts in the sun's colour | `fs_composite`, the blend state |
 
 ### The passes
 
@@ -53,7 +53,7 @@ It is an experiment: the Graphics row Clouds (`graphics.clouds`: Off, On or Fast
  pass N+2  SceneColour SceneDepth   effects place, layers, ... the transparents, over the clouds
 ```
 
-Each pass is one draw named in `vs`, with the texture it draws in `target` (`clouds::frame_passes`). A `snap` of the clouds' pass reads the scene with the layer in it. A headless `h2 serve` with `H2_BOOT_GFX` walks the same graph on its headless device, so a whole-frame `render.capture` holds the layer at the capture's size ([agent-api-render.md](../../../extensions/agent/agent-api-render.md#renderframe)). A sparse layer (Infinity's `coverage` 0.2) shows as a few faint puffs above the painted horizon at 640x480; `render.param clouds.coverage` thickens it for a check. Test: `a_headless_frame_with_clouds_on_records_the_cloud_passes` (`clouds_gpu.rs`).
+Each pass is one draw named in `vs`, with the texture it draws in `target` (`clouds::frame_passes`). A `snap` of the clouds' pass reads the scene with the layer in it. A headless `h2 serve` with `H2_BOOT_GFX` walks the same graph on its headless device, so a whole-frame `render.capture` holds the layer at the capture's size ([agent-api-render.md](../../../extensions/agent/agent-api-render.md#renderframe)). Test: `a_headless_frame_with_clouds_on_records_the_cloud_passes` (`clouds_gpu.rs`).
 
 ### The sky cube
 
@@ -92,10 +92,10 @@ At a world point, with `h` its height in the layer (0 base, 1 top; outside the l
 
 | Step | Formula | Code |
 |---|---|---|
-| Coverage | ends with distance: times `1 - smoothstep(0.35 R, 0.8 R, dist)`, `R` the tag's `max_distance`, `dist` across the ground from the eye (`COVER_FADE_START`, `COVER_FADE_END`), so a deck breaks up into scattered clouds and then stops, with no lid where the march ends. Towers `(smoothstep(lo, lo + 0.34, g) - 0.2) / 0.8`, `lo = 1 - 1.15 · coverage · (1 - deck / 2)`, `g = weather.r + 0.6 · (weather.a - 0.5) + 0.06` (`GATHER`): the broad field gathers them, so a lone cell in its clear part goes, and the low end, which would leave only specks, is clear. Decks `smoothstep(m - 0.1, m + 0.1, weather.a)`, `m = 0.5 + (0.5 - coverage) / 2`: full over about `coverage` of the sky, ramping in at a sheet's rim. The point's coverage is `max(towers, sheet · min(2 · deck, 1))`: the sheets at full strength from `deck` 0.5, a higher `deck` thinning the towers; its share of deck (`flat`) is `deck` where the sheet is the larger, 0 where the towers are: towers stand in a deck's gaps. A deck at a coverage near 1 is closed (`closed_deck`, from 0.75): no towers, and its cover never under 0.64 (`DECK_THIN`), so a hole in the field is a thin place. Under a painted mask (`paint_shape`) the painted cover stands in for the sheet's broad field and the towers go, by the mask's weight ([The painted mask](#the-painted-mask)) | `weather_at`, `masked_weather`, `light::masked_weather`, `light::distance_cover`, `light::coverage`, `light::sheet_coverage`, `light::weather_cloud` |
+| Coverage | ends with distance: times `1 - smoothstep(0.35 R, 0.8 R, dist)`, `R` the tag's `max_distance`, `dist` across the ground from the eye (`COVER_FADE_START`, `COVER_FADE_END`), so a deck breaks up into scattered clouds and then stops, with no lid where the march ends. Towers `(smoothstep(lo, lo + 0.34, g) - 0.2) / 0.8`, `lo = 1 - 1.15 · coverage · (1 - deck / 2)`, `g = weather.r + 0.6 · (weather.a - 0.5) + 0.06` (`GATHER`): the broad field gathers them, so a lone cell in its clear part goes, and the low end, which would leave only specks, is clear. Decks `smoothstep(m - 0.1, m + 0.1, weather.a)`, `m = 0.5 + (0.5 - coverage) / 2`: full over about `coverage` of the sky, ramping in at a sheet's rim. The point's coverage is `max(towers, sheet · min(2 · deck, 1))`: the sheets at full strength from `deck` 0.5, a higher `deck` thinning the towers; its share of deck (`flat`) is `deck` where the sheet is the larger, 0 where the towers are: towers stand in a deck's gaps. A deck at a coverage near 1 is closed (`closed_deck`, from 0.75): no towers, and its cover never under 0.64 (`DECK_THIN`), so a hole in the field is a thin place. In the painting's place the painted cover stands in for the sheet's broad field and the towers go ([In the painting's place](#in-the-paintings-place)) | `weather_at`, `masked_weather`, `light::masked_weather`, `light::distance_cover`, `light::coverage`, `light::sheet_coverage`, `light::weather_cloud` |
 | Wind frame | weather, shape and detail are sampled in the wind's frame (along, across); the weather and the shape squeezed along the wind by `stretch`, so clouds are drawn out along it, and the detail and the edge noise by `streak`, so torn strands stream downwind | `along_wind`, `light::along_wind` |
 | Type and top | type `cloud_type + (weather.g - 0.5) / 2`; a tower's top `mix(0.5, 1, type) · mix(0.4, 0.95, weather.b)` of the layer, lower where the coverage is low (`rim_top`: the rims round off), a deck's `mix(0.2, 1, weather.b²)` (mostly low, a few parts heaving up the whole layer), a closed deck's `0.55 + 0.45 · weather.b`, mixed by `flat`; `hn = h / top` | `light::cloud_kind`, `light::cloud_top`, `light::deck_top`, `light::rim_top` |
-| Base | a tower's own base stands up to 0.22 of the layer over the layer's by the weather's type (`BASES`), and `h` and `top` are over it. Its lumps lift it: broad ones from the larger sample by up to 0.11 of the cloud (`HANG`), small ones from the shape by 0.05 (`RAG`), and the detail eats into its lowest part (`FRAY`), so an underside is broken and its rim no even curve. Below 0.14 of its height a tower is its slice there drawn down (`BASE_SHARE`), so the base cuts it wide. In a layer of towers a cloud is less than one lump of the shape high, so its shape goes by 2.4 times as fast upwards as across (`UPRIGHT`): a lump rounds off and another starts over it, where it would go through the cloud as an upright column. How much a layer is one of towers (`towering`) is the product of three: its thickness over `shape_size` from 0.35 to 0.45, its `cloud_type` from 0.5 to 0.55 and its `stretch` from 1.75 down to 1.25. A layer of low, long or flat banks has none of it and stays broad and soft: of the shipped Halo 2 layers only Coagulation's is one of towers. A deck stands on the layer's base; a veil with gaps has no lumps, a closed deck has | `light::point_of`, `light::base_of`, `light::hang`, `light::footed` |
+| Base | a tower's own base stands up to 0.22 of the layer over the layer's by the weather's type (`BASES`), and `h` and `top` are over it. Its lumps lift it: broad ones from the larger sample by up to 0.11 of the cloud (`HANG`), small ones from the shape by 0.05 (`RAG`), and the detail eats into its lowest part (`FRAY`), so an underside is broken and its rim no even curve. Below 0.14 of its height a tower is its slice there drawn down (`BASE_SHARE`), so the base cuts it wide. In a layer of towers a cloud is less than one lump of the shape high, so its shape goes by 2.4 times as fast upwards as across (`UPRIGHT`): a lump rounds off and another starts over it, where it would go through the cloud as an upright column. How much a layer is one of towers (`towering`) is the product of three: its thickness over `shape_size` from 0.35 to 0.45, its `cloud_type` from 0.5 to 0.55 and its `stretch` from 1.75 down to 1.25. A layer of low, long or flat banks has none of it and stays broad and soft, as the body of the shipped layers does. A deck stands on the layer's base; a veil with gaps has no lumps, a closed deck has | `light::point_of`, `light::base_of`, `light::hang`, `light::footed` |
 | Profile | by `style` and `flat`: cumulus (0) full within 3% of the layer above the base (a flat base), wispy (1) fading in over the lower 40% of its own cloud and a deck over 30%, between by `style²` (a soft base, no cut edge underneath); then `1 - hn^p`, `p` 2 for a tower (narrowing to nothing at the top) to 2.5 for a deck (full further up, its top billowing) | `light::height_gradient` |
 | Larger sample | the shape again at 0.23 of its frequency and an offset (`LARGE`, `LARGE_OFFSET`): its Perlin-Worley scales the coverage from 0.75 to 1.2 (`large_scale`), so the shape's tile does not repeat across the sky, and its Worley octaves curl the shape's own lookup by up to 0.05 of a tile times `curl` (`SHAPE_CURL`) | `large_at`, `light::large_scale`, `light::column` |
 | Shape | the shape's r remapped by its Worley octaves (weighted 0.45, 0.35, 0.2: the finer billows count) and stretched to 0..1 from 0.4..1 for a tower, so its lumps join into one heaped mass, and from 0.5..0.95 for a deck, so its lumps still read; then cut: `remap(base, 1 - k, 1, 0, 1) · smoothstep(0, 0.3, k)` with `k` the scaled coverage times the profile, so the cut rises towards the top and only the billows reach it; inside the cut a cloud runs up to 1 at its cores whatever the coverage, so low coverage makes fewer, smaller clouds, each still a solid mass. Where a tower's coverage is low the shape takes up to 0.9 of what is missing off it (`LEAN`), so its rim is no upright wall. A closed deck has a body of 0.65 under its noise (`DECK_BODY`), thinner and ragged where its cover is low | `light::base_shape`, `light::shape_cloud`, `light::cloud` |
@@ -105,9 +105,9 @@ At a world point, with `h` its height in the layer (0 base, 1 top; outside the l
 | Thinning | times `mix(1, smoothstep(0, 0.9, k), thin)`, `k` the scaled coverage times the profile: where little is kept (a sheet's rim, a small cloud, the top of the profile) the cloud is thinner, so thin cloud is see-through and only the fuller banks are solid | `thinned`, `light::thinned` |
 | Extinction | the cloud times `density` per world unit (at 0.06 a full cloud's optical depth reaches 1 in about 17 units, so its edge is a surface, not a haze); with an `opacity` set, `-ln(1 - opacity) / (thickness · 0.567)` in its place, so the layer's fullest column (a deck the whole layer deep, its profile integrating to `FULL_COLUMN`) hides that share of the sky | `march`, `light::density_of` |
 
-`light::cloud` is the CPU twin of `cloud_in` (the edge noise left out: it only eats cloud), and `light::column` gives a column's densest cloud and optical depth near the eye (no distance end). Every Halo 2 layer's weather and Valhalla's cumulus leave over 30% of the columns of a weather tile clear and have no cloud below the base, and a cloudy column's mean optical depth is under its full column's: `decks_and_towers_leave_gaps` (the CPU's noise, which also holds a deep slab to about half the sky whatever its share of deck) and `both_styles_leave_clear_sky_and_nothing_below_the_base` (the GPU's textures). `a_deck_is_a_sheet_with_a_soft_base` holds the deck's profile, `the_opacity_sets_a_full_columns_depth` the opacity's density.
+`light::cloud` is the CPU twin of `cloud_in` (the edge noise left out: it only eats cloud), and `light::column` gives a column's densest cloud and optical depth near the eye (no distance end). Heaped bodies in a deep slab leave over 30% of the columns of a weather tile clear and have no cloud below the base, and a cloudy column's mean optical depth is under its full column's: `decks_and_towers_leave_gaps` (the CPU's noise, which also holds a deep slab to about half the sky whatever its share of deck) and `both_styles_leave_clear_sky_and_nothing_below_the_base` (the GPU's textures). `a_deck_is_a_sheet_with_a_soft_base` holds the deck's profile, `the_opacity_sets_a_full_columns_depth` the opacity's density.
 
-The weather map, a tile of `weather_size` over ten times the shape's, places the clouds; the larger sample breaks the shape's repeat between them. Each point looks the weather up as much as a tenth of a shape tile aside, as the shape itself says there at a level down (`BANK_PUSH`, `BANK_FINE`), and in a layer of towers a seventh, at twice the shape's scale (`CELL_PUSH`, `CELL_FINE`), so a cell of the weather has no straight upright side; a full deck or a whole painted mask has no such sides and takes no push. The weather map and the shape drift with `wind` from the tag's `offset`; the detail drifts half as fast again.
+The weather map, a tile of `weather_size` over ten times the shape's, places the clouds; the larger sample breaks the shape's repeat between them. Each point looks the weather up as much as a tenth of a shape tile aside, as the shape itself says there at a level down (`BANK_PUSH`, `BANK_FINE`), and in a layer of towers a seventh, at twice the shape's scale (`CELL_PUSH`, `CELL_FINE`), so a cell of the weather has no straight upright side; a full deck or a layer in the painting's place has no such sides and takes no push. The weather map and the shape drift with `wind` from the tag's `offset`; the detail drifts half as fast again.
 
 ### The light
 
@@ -161,7 +161,7 @@ alike. The layer's own light stays in its tag and is not seen there.
 
 ### The paint grade
 
-No shipped layer grades (`paint` 0, `contrast` 1): a constant tone does not follow the sky or the hour, and at a cloud's opacity it reads as a cream surface. The grade stays for an item that wants it; the shipped tags keep each painted mask's measured tones as the reference a capture is judged against.
+No shipped layer grades (`paint` 0, `contrast` 1): a constant tone does not follow the sky or the hour, and at a cloud's opacity it reads as a cream surface. The grade stays for a layer of its own place that wants it; in the painting's place it does nothing, the painting's own colour goes on ([In the painting's place](#in-the-paintings-place)).
 
 ```
  volumetric colour ──▶ squeeze luma to mid tone's (contrast) ──┐
@@ -236,7 +236,7 @@ A fine step is the longer of the tag's shortest (`fine_step`: a 28th of the laye
 
 A fine step far off is longer than a rim is deep, so the first one that finds cloud goes back: two halvings (`FACE_HALVINGS`) find the face between it and the last clear place, and the steps start again there at 0.6 of a fine one, each twice the last up to a whole one (`FACE_STEP`, `FACE_GROWTH`). Only these steps take the light and the cloud above. So a rim is a slope, not hit or missed, and a lit face takes its light at the face.
 
-It ends at the transmittance floor (`transmittance_floor`: 0.01 for cumulus up to 0.05 for wisps, and a step never takes it lower; the cover is counted over the floor, so a ray that stops there is opaque), at `max_distance` along the ray, and where the coverage is gone (0.8 of `max_distance` across the ground). The cover fades below `horizon_fade_deg` of elevation (4 to 10 degrees on the shipped tags), so the painted horizon stays, by the haze's share, and, where the sky keeps a painted cloud layer (`keep_painted`), in over the blend band (`volume_share`, [The painted clouds](#the-painted-clouds)). The cirrus fades the same way.
+It ends at the transmittance floor (`transmittance_floor`: 0.01 for cumulus up to 0.05 for wisps, and a step never takes it lower; the cover is counted over the floor, so a ray that stops there is opaque), at `max_distance` along the ray, and where the coverage is gone (0.8 of `max_distance` across the ground). The cover fades below `horizon_fade_deg` of elevation, so the painted horizon stays, by the haze's share, and the cirrus fades the same way. In the painting's place neither goes: the painted cloud ends where the painting ends it, and takes over from the march where the coverage is gone (`beyond`).
 
 The dither is a lattice over the ray's world direction in cells of a march texel's angle (`cone`, `DITHER`), so march texels side by side start evenly apart, which the resolve's tent adds up, and both eyes share it; it moves on by the golden ratio each time the texel is marched, every fourth frame. It sets where the coarse steps start, and where the fine ones do when a coarse step's way back ends at ground searched already (the layer's own base, for far cloud): without it whole rows of texels would start alike there and draw a lit rim as lines.
 
@@ -295,6 +295,99 @@ Each eye of a stereo draw walks the frame on its own targets ([stereo-single-pas
 
 `the_eyes_share_the_dither` and `two_eyes_see_the_same_clouds` (each eye its own `Clouds`, 6.4 cm apart) hold this.
 
+## One kind at a time
+
+Painted clouds and clouds with depth do not look alike, so a sky shows one kind or the other, whole, in every frame.
+
+| | The clouds of the sky |
+|---|---|
+| Lighting Retail | painted, as the game draws them |
+| Lighting Evolve, Clouds On or Fast, a map with a layer | with depth; the painted ones they stand in for are left out of the view |
+| Lighting Evolve, Clouds On or Fast, a map with no layer | painted |
+| Lighting Evolve, Clouds Off | painted, never none |
+
+There is no blend between the two: no fade by height, no far clouds that thin into the painted ones, no painted scud left below.
+
+```text
+ frame graph, before the first stage
+   does this sky have painted clouds the layer stands in for?   Stage::gives_clouds
+     yes, or the layer lists none ─► clouds with depth ─► sky_clouds::note_drawn(true)
+     no, and the layer lists some ─► the sky keeps its own ─► note_drawn(false)
+ the sky's stage
+   sky_clouds::drawn() ─► leaves the given parts out of the view
+```
+
+A Halo 2 sky model draws its painted clouds in one of two ways, read from the disc's tags (each sky's `mode`, its `shad`s and their `stem`s; `h2 shader <map> <tag>` prints one):
+
+- **A part of its own**: a part whose shader is a cloud template, `two_alpha_clouds` or `sky_two_alpha_clouds` (a mask times a tiled cloud texture, alpha blended), over the dome's other parts. It can be left out of the picture, so clouds with depth can stand in for it.
+- **In the dome's picture**: the dome's own picture has cloud in it. It cannot be taken out, so such a sky keeps its painted clouds whole.
+
+The parts a layer stands in for (`level_objects::sky::given_parts`):
+
+| The layer | Its painted clouds |
+|---|---|
+| lists shaders (`painted_clouds`) | the sky's parts drawn by those shaders. A sky with none of them keeps its own clouds and the layer does not draw in it (the High Charity sky of The Great Journey) |
+| lists none (a converted level's document, which has no tag to name them) | every part whose template's name ends in `two_alpha_clouds` |
+| either | the clouds of a sky made in Studio, by their shader's name (`painted\clouds`, `MADE_CLOUDS`): a disc level that wears one has a tag that lists the clouds it came with |
+
+A reflection, a probe and a mirror's sky show the painting, whole: no clouds with depth are drawn in them, so there too the sky has one kind. `render.clouds` says which kind the last frame drew (`kind`). Tests: `a_listed_painted_cloud_gives_way_and_the_others_stay` (`level_objects::sky`), `retail_never_has_the_layer` (`clouds::tests`), `the_package_gives_depth_to_the_maps_whose_painted_clouds_come_away` and `each_layer_lists_the_painted_clouds_it_stands_in_for` (`game_render::sky_tags`).
+
+## In the painting's place
+
+The painted cloud alone is held in a cube round the eye, and the layer is a body for it.
+
+```text
+ paint cube (one face a frame)                   march and draw
+ ┌─────────────────────────────────────────┐     ┌──────────────────────────────────────────────┐
+ │ the sky's model from the eye, twice      │     │ is there painted cloud along this ray?        │
+ │   whole W, its alpha the clouds' cover A │     │   yes: a body of cloud, deep where the        │
+ │   bare S, the same without the clouds    │ ──► │        painting is full; its lumps drift      │
+ │ P = W - S · (1 - A)   what they add      │     │        with the wind                          │
+ │ mips                                     │     │ drawn: sky · (1 - body · A)                   │
+ └─────────────────────────────────────────┘     │        + body · P · relief (0.8 to 1.22)      │
+                                                  └──────────────────────────────────────────────┘
+```
+
+With no relief the drawn sky is the painted one again, so what the layer changes is only form: the clouds stay where the painting has them, as thin, as wide and as bright, and the ring and the stars show through a thin one as they do in the original.
+
+| Step | How | Code |
+|---|---|---|
+| Capture | the view's sky model alone (`Replay::Painted`, then `Replay::Clear`) drawn into a face of 512² through the probe's face cameras, over the view's clear colour. The first draw keeps the clouds' cover in the target's alpha: a cloud lays its own over what is there, any later part of the sky takes what it hides of it. All six faces on the first frame and on a cut, then one a frame in turn, so the tile's scroll is followed with no step | `Walk::paint_cube`, `Replay::state`, `PaintCube::due` |
+| Split | `P` and `A` into the cube's face, then its levels | `cs_paint`, `light::painted_alone`, `PaintCube::finish` |
+| Body | the cube is read along the direction from the map's origin to the point, at the march's footprint: whole cloud where the painted cover is over 0.08, none under 0.004. A quarter-opaque cloud has a whole body; its thinness is in what it takes from the painting | `paint_at`, `paint_cover`, `light::paint_cover` |
+| Top | half the layer's own top where the painting is thin to all of it from a cover of 0.6: a bank is deepest in its middle | `paint_top`, `light::paint_top` |
+| Depth | the density times the elevation's sine (0.05 at least), so a ray meets as much cloud at every height in the sky | `paint_at` |
+| Form | the noise shapes the body and makes no holes the painting has not (`PAINT_BODY` 0.6 under it); half the erosion | `cloud_in` |
+| Relief | the painted light times 0.8 to 1.22 (`RELIEF_LOW`, `RELIEF_HIGH`) by how the body is there: 0.8 of it the dents of its face, the rest its own light. The broad light, the sun's glow and the haze are the painting's already, so the exposure, the cap and the haze of a free layer do not go over it | `followed`, `march_layer` |
+| Far off | past the march's reach, to the horizon and under it, the painted cloud alone, at an even relief: too far for form or parallax | `beyond` |
+| The hour | the painting takes the hour's tint as the sky does | `hour_at` |
+
+The sky cube the layer takes its light from is drawn without the painted clouds (`Replay::Bare`). The level's own light, made under those clouds, already has their shade in it, so a layer in their place casts none on the ground.
+
+Tests: `the_painted_clouds_alone_put_the_sky_together_again`, `the_painted_mask_places_the_sheet`, `the_painted_draw_keeps_the_clouds_cover_in_its_alpha`, `a_replay_scope_nests_and_ends`, `the_shipped_layers_are_bodies_for_their_paintings` (`clouds::tests`), and on the GPU `the_clouds_stand_where_the_painting_has_them_in_its_colour` and `the_paint_cube_draws_a_face_a_frame` (`clouds_gpu.rs`).
+
+### The body
+
+Every layer that stands in for a painting has one body, `SkyClouds::sheet(height)`, so no two maps are in two styles (`every_maps_clouds_are_one_body`).
+
+| Part | At a base of 700 | With the base's height |
+|---|---|---|
+| Base, depth | 700, 700 world units | in proportion |
+| Lumps, detail | 650, 160 | in proportion |
+| Density | 0.08 | the other way, so a sheet is as solid at any height |
+| Cover, deck | 1, 1: cloud everywhere, for the painting to cut | the same |
+| Softness, thinning, erosion | 0.6, 0.4, 0.7 | the same |
+
+A map's own fields are its wind and its fallback sun. The wind is the painted tile's drift at the sheet's height, in its direction and at its speed, so the lumps and the painting go by together (`scripts/sky-compare` prints both).
+
+#### Halo 1
+
+A converted Halo 1 level's sky draws its clouds with a two-map cloud shader, which the import turns into a part of its own. The import writes the body for it as the level's `clouds.yaml` (`h1_convert::sky_clouds`): the sheet at the base's height, the wind and the grain of the painted tile, the level's sun, and an empty list, so it stands in for whatever the sky paints. An interior, a space or an underground level has none and keeps its painting ([sky.md](../../../games/h1/assets/sky.md), "Clouds").
+
+#### Halo 3
+
+A Halo 3 sky is cloud meshes at several depths, lit by their vertex colours and fogged by the sky's own atmosphere ([objects.md](../../../games/h3/objects.md), "The sky's atmosphere"). They are not painted clouds of a kind a layer can stand in for, so Halo 3 levels keep them whole and have no layer.
+
 ## The cloud tag
 
 A map's cloud layer is a tag of our own group `clds`, and its world (what the day cycle moves the sun by, [day-night.md](../lighting/day-night.md)) one of the group `wrld`. Each holds every field of its type by the same name: `sky_clouds::SkyClouds` and `sky_light::world::SkyWorld`. Their definitions are `crates/formats/tag-defs-data/defs/clds.txt` and `wrld.txt`, with names, ranges, units, defaults and a line each; the byte layout is `sky_clouds::tag::LAYOUT` and `sky_light::world::tag`, and `the_definition_is_the_layout` holds the two to each other.
@@ -311,11 +404,11 @@ A map's cloud layer is a tag of our own group `clds`, and its world (what the da
 | a `clds` tag that reads | that layer |
 | a `clds` tag with a value out of range | as with none, and `problems` says which value |
 | no `clds` tag, served from a converted store level with a `clouds.yaml` | the level's layer (`sky_tags::level_layer`) |
-| no `clds` tag | no clouds |
+| no `clds` tag | no layer: the clouds its sky paints |
 | no `wrld` tag, served from a converted store level with a `world.yaml` | the level's world (`sky_tags::level_world`) |
 | no `wrld` tag | the default planet, its noon sun the sky tag's |
 
-A converted level (from the store) has its own layer: the Halo 1 import writes a `sky-clouds` document (`SkyClouds` as YAML) from the level's sky ([sky.md](../../../games/h1/assets/sky.md), "Clouds"), and the Halo 3 import one from the level's authored `[clouds]` in `content/halo3/levels/<stem>.toml`, its fallback sun the sky's ([scenario.md](../../../games/h3/scenario.md)), to `<data>/tags/<game>/levels/<stem>/clouds.yaml`. The map load takes it when the map is served from a store level's image and has no `clds` tag that reads (`game_core::sandbox::level_clouds`, `sky_tags::level_layer`). Its world is the same: the Halo 1 import writes `world.yaml` from the level's lore (`h1_convert::sky_world::WORLDS`), the Halo 3 import from the level's `[world]`, and the map load takes it when the map has no `wrld` tag that reads (`game_core::sandbox::level_world`, `sky_tags::level_world`; `render.clouds` names it under `world.source`, `level`). A store level's image is built without the content packages, so a `content/sky` tag item never reaches it; the import's files are its layer and its world.
+A converted level (from the store) has its own layer: the Halo 1 import writes a `sky-clouds` document (`SkyClouds` as YAML) from the level's sky ([sky.md](../../../games/h1/assets/sky.md), "Clouds"), and the Halo 3 import one where a level's `content/halo3/levels/<stem>.toml` has a `[clouds]` (none does), its fallback sun the sky's ([scenario.md](../../../games/h3/scenario.md)), to `<data>/tags/<game>/levels/<stem>/clouds.yaml`. The map load takes it when the map is served from a store level's image and has no `clds` tag that reads (`game_core::sandbox::level_clouds`, `sky_tags::level_layer`). Its world is the same: the Halo 1 import writes `world.yaml` from the level's lore (`h1_convert::sky_world::WORLDS`), the Halo 3 import from the level's `[world]`, and the map load takes it when the map has no `wrld` tag that reads (`game_core::sandbox::level_world`, `sky_tags::level_world`; `render.clouds` names it under `world.source`, `level`). A store level's image is built without the content packages, so a `content/sky` tag item never reaches it; the import's files are its layer and its world.
 
 The log names each map's source once a load, at target `clouds`: `tag`, `level` or `none`, with what did not read.
 
@@ -329,15 +422,15 @@ The renderer reads `sky_clouds::get` every frame: the layer in force with the se
 block:                       # one add a painted layer
   - {path: painted_clouds, op: add}
 fields:
-  coverage: 0.3
-  wind: [3.0, 1.0]
-  flags: [keep_painted]      # `full_res` and `keep_painted`
-  "painted_clouds[0].shader": 'shad:scenarios\skies\multi\zanzibar\shaders\clouds_low'
+  coverage: 1.0
+  wind: [6.1, 5.2]
+  flags: []                  # `full_res`, `own_place`
+  "painted_clouds[0].shader": 'shad:scenarios\skies\multi\halo\coagulation\shaders\coag_cloudcover'
 ```
 
-A map made in Studio has its layer in its own sky document (`Sky::depth`, a source's fields as text), and each build lays it as the map's `clds` tag (`workspace::lay_clouds`; [water-and-sky.md](../../../apps/studio/water-and-sky.md)).
+A map made in Studio describes its clouds once, as the Clouds layers of its sky document. A build paints them on a part of their own (`painted\clouds`) and lays the `clds` tag that stands in for it, from the same numbers (`Sky::depth_source`; [skybox.md](../../../apps/studio/design/skybox.md), "One set of clouds").
 
-A field left out keeps its default. Two maps that share a layer but not a sky model take their painted layers from an `edits` item on those maps alone (`edits/coagulation.yaml`), since a reference the map lacks stops the build.
+A field left out keeps its default. Maps share an item only when they share a sky model, since a reference the map lacks stops the build.
 
 **The fields.** Floats at the offsets of `LAYOUT`, little-endian; `wind` is `f32[2]`, the colours `f32[3]`.
 
@@ -354,7 +447,7 @@ A field left out keeps its default. Two maps that share a layer but not a sky mo
 | 0x24 | `deck` | f32 | 0 to 1 | fraction | 0 |
 | 0x28 | `stretch` | f32 | 1 to 16 | times | 1 |
 | 0x2c | `curl` | f32 | 0 to 2 | | 0 |
-| 0x30 | `flags` | flags32 | bit 0 `full_res`, bit 1 `keep_painted` | | clear |
+| 0x30 | `flags` | flags32 | bit 0 `full_res`, bit 1 `own_place` | | clear |
 | 0x34 | `shape_size` | f32 | above 0 | world units | 700 |
 | 0x38 | `detail_size` | f32 | above 0 | world units | 70 |
 | 0x3c | `weather_size` | f32 | above 0 | world units | 12000 |
@@ -389,18 +482,7 @@ A field left out keeps its default. Two maps that share a layer but not a sky mo
 | 0xc0 | `shadow_tone` | f32[3] | 0 to 1 | display colour | 0.6, 0.62, 0.66 |
 | 0xcc | `mid_tone` | f32[3] | 0 to 1 | display colour | 0.76, 0.78, 0.8 |
 | 0xd8 | `lit_tone` | f32[3] | 0 to 1 | display colour | 0.88, 0.9, 0.91 |
-| 0xe4 | `blend_low_deg` | f32 | 0 to 90, below `blend_high_deg` | degrees | 15 |
-| 0xe8 | `blend_high_deg` | f32 | 0 to 90 | degrees | 30 |
-| 0xec | `paint_shape` | f32 | 0 to 1 | fraction | 0 |
-| 0xf0 | `paint_mean` | f32 | 0.02 to 0.95 | | 0.35 |
-| 0xf4 | `paint_spread` | f32 | 0 to 1 | fraction | 1 |
-| 0xf8 | `paint_gain` | f32 | 0.1 to 4 | | 1 |
-| 0xfc | `paint_detail` | f32 | 0 to 2 | | 0.5 |
-| 0x100 | `paint_height` | f32 | 0 to 1 | fraction | 0.6 |
-| 0x104 | `paint_slant` | f32 | 0 to 1 | fraction | 1 |
-| 0x108 | `paint_clear_share` | f32 | 0 to 0.3 | | 0.1 |
-| 0x10c | `paint_opaque_share` | f32 | 0 to 0.3 | | 0.05 |
-| 0x110 | `paint_grain` | f32 | 0 to 2 | | 0 |
+| 0xe4 | (none) | 48 bytes | | | zero |
 | 0x114 | `painted_clouds` | block of 8 bytes | `shader`: a `shad` tagref | | empty |
 | 0x11c | `offset` | f32[2] | any | world units | 0, 0 |
 
@@ -435,7 +517,7 @@ Studio edit.set / edit.batch (or any hot tag write)
 
 A root that fails its check leaves the last good one in force and adds a line to `problems`; `live_edits` counts the edits taken. The `clouds.*` `render.param` overrides stay over the tag's values, so a dial set this session still wins until it is reset. A change to a `content/sky` source reaches the game when the map is next built and loaded.
 
-**Agent methods.** On the game: `render.clouds` reports the layer in force, `source` (`tag`, `level`, `none`), `tag` (the `clds` datum), `painted_listed` (the painted layers' datums), `world` (`tag`, `in_force`), `live_edits`, `problems`, the overrides and the layer as YAML ([agent-api-render.md](../../../extensions/agent/agent-api-render.md#renderclouds)); `render.param` `clouds.<field>` sets an override. On Studio: `edit.set` and `edit.batch` on `clds:sky\clouds` or `wrld:sky\world` write the tag live. `clouds.save` saves the tag into its source, `env.set {cloud_cover, world}` edits the tags. Studio names the groups `clouds` and `world` (`app::kinds::extension_known`).
+**Agent methods.** On the game: `render.clouds` reports the layer in force, `source` (`tag`, `level`, `none`), `tag` (the `clds` datum), `painted_listed` (the painted layers' datums), `kind` (`depth` or `painted`: what the last frame drew), `world` (`tag`, `in_force`), `live_edits`, `problems`, the overrides and the layer as YAML ([agent-api-render.md](../../../extensions/agent/agent-api-render.md#renderclouds)); `render.param` `clouds.<field>` sets an override. On Studio: `edit.set` and `edit.batch` on `clds:sky\clouds` or `wrld:sky\world` write the tag live. `clouds.save` saves the tag into its source, `env.set {cloud_cover, world}` edits the tags. Studio names the groups `clouds` and `world` (`app::kinds::extension_known`).
 
 **In Studio.** The Sky tool's Clouds and What it stands on, a drag on the clouds in the picture, the time bar's cover and `env.set` write the map's tags as tag edits (live on a paired game through the path above) and save the fields changed into the item's `tags/<name>.clds.yaml` or `.wrld.yaml`, each line in place; a map with no item gets its own (**Add clouds**, **Give it its own**, `clouds.save {add}`) ([light-lens.md](../../../apps/studio/light-lens.md), "Clouds and the world as tags").
 
@@ -481,124 +563,11 @@ The fields in words:
 | `paint` | 0 | the volumetric light (0) blended to the painted tones (1) |
 | `side` | 0 | how far the sky's glow warms the lit tone on the sun's side and the sky opposite cools the shadow tone, 0 to 1 |
 | `shadow_tone`, `mid_tone`, `lit_tone` | blue-greys | display colours, 0 to 1: the painted mask's darkest, middle and brightest thirds |
-| `keep_painted` | off | whether the sky's painted cloud layers stay low in the sky under the volume; off, they give way to it everywhere |
-| `blend_low_deg`, `blend_high_deg` | 15, 30 (4, 10 on Headlong) | degrees of elevation, read with `keep_painted`: the painted layers alone below the first, the volume alone above the second (low below high) |
-| `paint_shape` | 0 | the painted mask's weight, 0 (the procedural weather places the cloud) to 1 (the sky's painted cloud layers do), a blend between ([The painted mask](#the-painted-mask)) |
-| `paint_mean` | 0.35 | a typical painted cloud's cover, 0.02 to 0.95: low is separate puffs, high (0.85) a veil with few gaps |
-| `paint_spread` | 1 | the cover's spread from the mean, 0 to 1: at 1 the plateau runs 0.6 to 1.5 times the mean with the clear and full shares at its ends, at 0 the mean wherever there is cloud |
-| `paint_gain` | 1 | the painted value's gain before the cover, 0.1 to 4 |
-| `paint_detail` | 0.5 | how much the painting's fine texture carves the cover, 0 to 2 |
-| `paint_height` | 0.6 | how much the layer's top follows the blurred painting's cover, 0 (its own top everywhere) to 1 (0.3 of it where the painting is thin) |
-| `paint_slant` | 1 | how much the masked density follows the elevation's sine from the map's origin, 0 to 1: at 1 the layer is as see-through at every elevation, at 0 the slab's own depth, denser towards the horizon |
-| `paint_clear_share` | 0.1 | the faintest share of the painted cloud that is clear, 0 to 0.3, times `paint_spread` |
-| `paint_opaque_share` | 0.05 | the brightest share of the painted cloud that is opaque, 0 to 0.3, times `paint_spread` |
-| `paint_grain` | 0 | the painting's full-resolution grain at the composite, 0 (off) to 2: the cloud's opacity times `(m / m_blur)^paint_grain` |
+| `own_place` | false | over a sky whose painted clouds the layer stands in for: false, the painting places, colours and thins it; true, its own weather and light do. The painted ones are left out of the view either way |
 
-The defaults are the Halo 1 converter's base (`h1_convert::sky_clouds`, which scales the sizes and the density by the level's height); the shipped tags set their own.
+The defaults are a field's of scattered cumulus over a level; a layer that stands in for painted clouds starts from `SkyClouds::sheet` ([The body](#the-body)). A saved layer that holds one of `sky_clouds::RETIRED`'s names still reads, and the name is passed over.
 
-The tag's `painted_clouds` block lists the sky model's painted cloud layers it crossfades with, as `shad` references ([The painted clouds](#the-painted-clouds)). The list is the tag's, not the layer's: `SkyClouds` has no field for it, and `sky_clouds::set_painted` holds the datums.
-
-### The painted clouds
-
-A Halo 2 sky model draws its painted clouds in one of two ways, read from the disc's tags (each sky's `mode`, its `shad`s and their `stem`s; `h2 shader <map> <tag>` prints one):
-
-- **A layer of its own**: a part whose shader is a cloud template, `two_alpha_clouds` or `sky_two_alpha_clouds` (a mask times a tiled cloud texture, alpha blended), over the dome's other parts. It gives way to the volumetric layer.
-- **In the dome picture**: the dome's own picture has cloud in it. It stays; it cannot be taken out without new art.
-
-While the volumetric layer draws, each sky part whose shader the map's tag lists is not seen, and the volume covers the sky at every elevation. With the tag's `keep_painted` the painted clouds stay low in the sky:
-
-```
- elevation 90° ┐ volume alone: parallax, form, both eyes
-     blend_high ┤ ── painted α × (1 - w), volume cover × w, w = smoothstep(sin low, sin high, sin el) ──
-     blend_low  ┤ painted layer alone: its far banks, the dome's horizon banks, haze, mountains
-             0° ┘
-```
-
-A listed part then fades out over the tag's blend band (`blend_low_deg`, `blend_high_deg`) and the volume's cover fades in over it, so the two meet with no seam. Headlong keeps its mist this way. Without the flag the band is one under every direction (`sky_clouds::NOWHERE`), so the same draw has no share anywhere. `native_objects_glue/sky.rs` (`faded_parts`) marks such a part's draws with the band (`PlannedDraw::sky_fade`, `sky_clouds::fade_band_now`) where it records the sky's draws, and notes whether any part faded this frame (`sky_clouds::note_fading`), which the march reads for the volume's side (`sky_clouds::fading`, `Params::blend`: only with `keep_painted`). A marked draw takes its program's sky fade variant (`object_program::sky_fade_module`: the pixel shader translated again with `PixelOptions::sky_fade`), whose output alpha is scaled by `xps_sky_fade` of the fragment's elevation (`1 - smoothstep(sin low, sin high, sin el)`, `sky_clouds::painted_share`). The elevation comes from the view's own rays: at the encode, `shaders::psh::sky_fade_rows` inverts the view's clip rows x, y and w over directions (`c[0..4]`) and its window (`c[10..12]`, guest pixels over host) into the program's `bump_mat` rows, which a cloud template never reads (a pixel shader that reads them is refused its variant, logged, and draws nothing while the layers crossfade). Each eye takes its own rows, so a fading draw is left out of a multiview pass (`stereo_ready`).
-
-That holds when the last frame drew the layer (the Clouds row On and a layer in force; the frame graph notes it, `sky_clouds::note_drawn`) and the `clouds.crossfade` toggle is on (the default). A tag whose list names no part of this map's sky (Terminal, whose tag lists none) fades nothing and the volume covers every elevation. The sky cube and the live probe replay the same draws through their own face rays, so the clouds are lit by the sky as it is drawn behind them. `render.toggle clouds.crossfade` off draws both whole, for an A/B ([agent-api-edit.md](../../../extensions/agent/agent-api-edit.md#cloud-toggles)); `render.clouds` reports the list, whether its layers are hidden or crossfade, and over which band. A painted cloud the tag does not list, or one painted into a dome picture, stays behind the volume. Tests: `the_document_has_no_painted_list`, `a_source_reads_its_fields_flags_and_painted_layers` (`sky_clouds::tag`), `a_painted_layer_fades_only_under_the_volumetric_layer_with_the_toggle_on` (`sky-clouds`), `a_painted_cloud_part_fades_and_the_others_draw_whole` (`sky.rs`), `the_sky_fade_rows_rebuild_the_views_rays` (`shaders`), `the_sky_fade_variant_keeps_the_vertex_half_and_fades_the_alpha` (`object_program.rs`), `each_open_map_lists_the_painted_clouds_it_replaces` (`game_render::sky_tags`).
-
-| Map | Sky's painted clouds (shader: what the mask shows) | Dome | Tag's list |
-|---|---|---|---|
-| Coagulation, Beaver Creek | `coag_cloudcover` (`two_alpha_clouds`): soft flat clumps over about a quarter of the sky (mean alpha 0.25), white shaded blue-grey, a fine tile eight times over | blue starfield (`coag_stars`), no cloud | `coag_cloudcover` |
-| Zanzibar, Dune | `clouds_low` (`sky_two_alpha_clouds`): a soft disc of warm cream cloud overhead (mean alpha 0.19) | cumulus ring painted round the horizon (`sky_dome`) | `clouds_low` |
-| Headlong | `nm_clouds_low`: a broad amber patch overhead (0.25); `ec_misty`: a mist band on the horizon (0.18) | dusk panorama with cloud in it (`nm_sky_dome_color`) | both |
-| Burial Mounds | `moon_clouds` (`sky_two_alpha_clouds`): a sparse dusky orange patch overhead (0.11) | sunset cloud panorama (`sky_dome` times `sky_dome_color`) | `moon_clouds` |
-| Containment | `sky_shq_stormcloud_noon` (`two_alpha_clouds`): one soft grey storm patch (0.12) | clear blue gradient (`sky_shq_noon`) | `sky_shq_stormcloud_noon` |
-| Ascension | `ascension_cloudcover` (`two_alpha_clouds`): an overcast grey cover (mean alpha 0.89) that is the sky's colour | dark starfield (`ascension_stars`) | none: without it the sky is near black |
-| Delta Tap | none of its own: `sanc_sky` and `overhead` are dome pictures with the clouds painted in | cloud panorama | no `clds` tag: the painted sky alone |
-
-### The painted mask
-
-Halo's painted cloud layer is a mask times a tile: the mask, once over the dome, says where the cloud is; the tile, repeated across it, is the cloud's pattern. With the tag's `paint_shape` the volumetric layer is built the same way: the sky's painted cloud layers are its mask and the shape noise is its tile. The painting places the cloud where the painted sky has it; the layer's depth, pattern, density and light stay the layer's own.
-
-```
- paint cube (one face a frame)                    march, at a point w in the slab
- ┌───────────────────────────────────┐            ┌───────────────────────────────────────────────┐
- │ sky stages replayed into 6 × 512²  │            │ dir = w / |w|   (from the map's origin)        │
- │ under paint_scope: only the draws  │   cube     │ m, m_blur = luma(cube(dir)), 2 levels down     │
- │ with a fade band (the tag's       │──────────▶ │ r = gain · (m + detail·(m − m_blur)) / typical │
- │ painted layers), whole, over black │            │ cover = curve(rank(r)): clear share → 0,       │
- │ = mask × scrolled tile × alpha     │  numbers,  │     median → paint_mean, full share → 0.985    │
- │ mips; typical m; 32-bin histogram  │  histogram │ weather: cover in place of the broad field,    │
- │ of m / typical (cumulative shares) │──────────▶ │   no towers; top by cover(m_blur); σ by slant  │
- └───────────────────────────────────┘            │ then the shape, the detail, the light as ever  │
-                                                  └───────────────────────────────────────────────┘
-```
-
-#### The painted shape
-
-| Step | How | Code |
-|---|---|---|
-| Capture | `Walk::paint_cube` replays the view's sky stages into a cube of 512² faces through the probe's face cameras, as the sky cube does, cleared to black, under `clouds::paint_scope`: the sky's objects stage then draws only its draws with a fade band (the parts the tag's `painted_clouds` lists, `PlannedDraw::sky_fade`), each with the band `PAINT_BAND` (past the zenith, so whole at every elevation), and no other sky stage draws. A texel holds what the painting adds to the sky there: the mask times the tile, times its alpha, at the tile's scroll that frame. All six faces on the first frame and a cut, then one a frame in turn with its levels. The level groups and the numbers' group are made with the cube (`Mips::kept_groups`), so a frame's redraw makes nothing | `Walk::paint_cube`, `Walk::cube_faces`, `ObjectsPass::mirrored_packets`, `PaintCube::due`, `PaintCube::finish` |
-| Numbers | one workgroup reads 4096 directions over the sky above 0.2 of elevation sine (`PAINT_DIRS`, `PAINT_LOW`) at level 2 (128² a face): the mean painted value (luma) over the directions that hold cloud (over 0.02, `PAINT_CLOUDY`), their share, the peak, and whether any does; then the same directions at level 0 (`PAINT_HIST_LEVEL`) binned by value over that mean into 32 bins over 0 to 3 (`PAINT_BINS`, `PAINT_BIN_TOP`) with workgroup atomics, written as cumulative shares (`PaintStats.cdf`; 144 bytes in all) | `cs_paint_stats`, `light::paint_stats`, `light::paint_cdf` |
-| Lookup | a point `w` of the slab reads the cube along `w / |w|`, the direction from the map's origin to the point itself, so the mask stays where the painting is at every elevation. The level is the march's footprint over the cube's texel angle there | `paint_at` |
-| Value | `r = max(gain · (m + detail · (m − m_blur)) / typical, 0)`: `m` the texel's luma, `m_blur` the same two levels down (`PAINT_BLUR`), `typical` the numbers' mean: a typical painted cloud is 1 | `light::paint_value` |
-| Rank | the value's cumulative share in the histogram, linear within a bin: the share of the painting's cloud fainter than it | `paint_rank`, `light::paint_rank` |
-| Cover | by rank `f`: 0 under the clear share `c` (`paint_clear_share` times `spread`); rising over 0.1 of the ranks (`PAINT_EDGE`) to `0.6 · mean`; `mean` at the median; `1.5 · mean` 0.1 short of the full share `o` (`paint_opaque_share` times `spread`); 0.985 over it (`PAINT_PLATEAU_LOW`, `PAINT_PLATEAU_HIGH`, `PAINT_MAX`); none where `r` is at or under 0.01 (`PAINT_CLEAR`). The curve is the same whatever the painting's own histogram | `paint_opacity`, `paint_alpha`, `light::paint_opacity` |
-| Weather | by the mask's weight `k` (`paint_shape` times whether the cube holds painted cloud): the layer's cover is `max(towers · (1 − k), mix(field · min(2 · deck, 1), cover, k))`, `field` the procedural weather's broad field: at `k` 1 the painted cover is the coverage and there are no towers. A low cover leaves separate puffs of the shape noise, a high one a sheet with few gaps (`paint_mean`) | `masked_weather`, `light::masked_weather` |
-| Top | the layer's own top times `mix(1, mix(0.3, 1, smoothstep(0, 0.6, cover(m_blur))), paint_height)` (`PAINT_LOW_TOP`): a painted bank is deepest in its middle | `paint_top`, `light::paint_top` |
-| Slant | the density times `mix(1, max(sin e, 0.05), paint_slant)`, `e` the elevation of `w / |w|` (`PAINT_MIN_SINE`): a ray from the origin crosses `1 / sin e` of the slab, so at 1 the layer is as see-through at every elevation; at 0.5 the far reach thickens towards the horizon without closing | `paint_slant`, `light::paint_slant` |
-| Grain | with `paint_grain` over 0 the composite scales each full-resolution pixel's cloud opacity by `(m + 0.02) / (m_blur + 0.02)` to the power `paint_grain`, held within 1/4 to 4 (`PAINT_GRAIN_FLOOR`, `PAINT_GRAIN_SPAN`), read along the direction from the origin to the cloud's front. Two cube fetches a pixel with cloud; no shipped tag sets it | `grained` |
-| No painting | a cube with no painted cloud (no listed layer drew: `clouds.crossfade` off, the first frames after a load, a sky with none, Terminal under the shared tag) has weight 0: the procedural weather places the cloud | `paint_weight`, `weather_at` |
-
-The march, the shape, the erosion, the light, the crossfade, the haze and the horizon fade are the layer's own, as for any cloud. `the_painted_mask_places_the_sheet`, `the_painted_value_maps_to_mostly_translucent_patches`, `the_slant_holds_the_sheets_opacity_at_every_elevation`, `the_paint_cubes_numbers_find_the_typical_cloud`, `the_paint_cubes_histogram_ranks_the_painting` and `the_paint_scope_draws_the_painted_layers_whole` hold the twins; `the_painted_shape_stands_where_the_painting_has_cloud` and `the_paint_cubes_histogram_is_the_twins` (`clouds_gpu.rs`) hold the GPU's numbers and histogram to them, the clouds to the painting's half of the sky, and the face-a-frame turn.
-
-### The styles by game
-
-Each game paints its clouds its own way, and a map's volumetric layer is its own game's clouds given depth ([the review](../notes/2026-12-12-clouds-review.md) has each game's sources).
-
-| | Halo 1 | Halo 2 | Halo 3 |
-|---|---|---|---|
-| The game's clouds | one flat card: a mask times a picture of small puffs, six across the dome, alpha blended, unlit | flat cards: a coloured, shaded mask times a faint mottle tile, eight across the dome; soft, low in contrast, a quarter opaque; banks painted into the dome's horizon | cloud meshes at several depths (cumulus, a front-lit bank, a patchy layer, a horizon bank, additive wisps), lit by vertex colours, fogged by a scattering atmosphere |
-| Our layer | a thin, soft, half see-through veil, no crisp rims | full clouds of the kind the sky has painted, in the painted layer's place | heaped cumulus bodies in the haze, wisps above |
-| Where it is set | `h1_convert::sky_clouds::sheet` (the level's `clouds.yaml`) | `content/sky/tags/*.clds.yaml` | `content/sky/tags/valhalla.clds.yaml`, `content/halo3/levels/<stem>.toml` `[clouds]` |
-| `deck`, `cloud_type`, `style` | 1, 0.2, 0.3 | 0.1 to 0.7, 0.3 to 0.55, 0.15 to 0.3 (0.9 on Burial Mounds) | 0.25, 0.6, 0.1 |
-| `thickness` over the base's height | 0.12 | 0.7 to 1.6; 0.2 and 0.4 for the high puffs and rags | 0.72 |
-| `shape_size` over the base's height | 0.6 | 1.3 to 5; 0.45 for the high puffs | 1.4 |
-| `opacity` (the fullest column) | 0.9: a puff has a core | 0, so `density` holds (0.018 to 0.05): solid | 0.95: solid |
-| `softness`, `thin` | 0.6, 0.3 | 0.4 to 0.7, 0.4 | 0.45, 0.4 |
-| `multi`, `silver`, `powder` | 0.55, 0.55, 0 | 0.7, 0.4, 0 | 0.5, 0.5, 0.3 |
-| `bounce`, `ambient_bottom`, `sky_strength` | 0.75, 0.6, 2 | 0.75, 0.6, 2 | 0.6, 0.5, 2 |
-| Mask | none: the layer's own noise places it | none: the layer's own weather places it | none: the sky's cloud meshes are not painted layers |
-| Second layer | none | cirrus 0.2 to 0.5 | cirrus 0.35 (the hazy wisps) |
-| Reach | the defaults scaled to the base | 40000: the haze takes the far bodies | 18 times the base's height: the haze takes the far bodies |
-
-All three take their colour from the sun and the sky alone (`paint` 0, `contrast` 1) and none marches at full size.
-
-#### The Halo 1 sheet
-
-Halo 1's layer is a card with one pattern: the tile's field of small puffs, seen through where the mask or the tile is thin ([sky.md](../../../games/h1/assets/sky.md), "Clouds"). The converted level's layer is a soft, low-contrast veil: a slab a fifth of its base's height deep, all deck, whose shape tile is as wide as that height (a soft patch about 14° overhead, the picture's broad mottling over the dome). A fullest column is half opaque, so the sky and its stars show through; its density rises over the whole patch (`softness` 0.65) and thins where little is kept (`thin` 0.6), and the detail takes little off the rim (`detail` 0.3, `style` 0, `curl` 0.3, `edge` 0.2), so there are no crisp rims or strands. The sun lights it (`multi` 0.55) at a strength that puts a lit rim at the tile's own brightness (`sheet_sun`), its forward lobe and shafts (`silver` 0.65, `shafts` 0.6) make it glow towards the sun, and the horizon lights it from below. The level's judged coverage places it; the mask as its weather map is not built. `the_layer_is_halo_1s_soft_thin_veil` (`h1_convert::sky_clouds`) holds it.
-
-#### The Halo 2 clouds
-
-Halo 2's painted clouds are flat cards a quarter opaque (mean alpha 0.11 to 0.25; [the 12-07 note](../notes/2026-12-07-halo-style-volumetric-clouds.md) has each mask's numbers). A volume that thin has no form to light: it is a grey blur overhead. So each map's layer is the full cloud its card is a picture of, in the card's place: heaps over Coagulation and Zanzibar, long rolls over Headlong, Containment and Delta Halo, torn rags over Burial Mounds, a mackerel sky over Outskirts.
-
-The shape is the layer's own (`paint_shape` 0) and a full column is solid (an optical depth of 4 or more). The light is the sun's in the map's own tint and the sky cube's, so the clouds keep the painted sky's colour; the tones each mask was painted in stay in the tag as the reference. `the_halo_2_items_are_full_clouds_of_their_own_shape` and `each_open_maps_layer_is_its_games` hold the tags to it.
-
-#### The Halo 3 cumulus
-
-Halo 3's sky is built of cloud meshes at several depths, lit by their vertex colours and fogged by the sky's own scattering atmosphere, whose inscatter is also the sky's blue ([objects.md](../../../games/h3/objects.md), "The sky's atmosphere"; Valhalla's: `clouds_cumulus`, `clouds_fore_frontlit`, `clouds_patchy`, `clouds_horizon`, `clouds_hazy_wisps`). Valhalla's layer is that sky's cumulus: separate heaped bodies (`deck` 0.25, `cloud_type` 0.6) in a slab three quarters of the base's height deep, solid at the core (`opacity` 0.95), modelled by the sun (`multi` 0.5, `powder` 0.3: a shaded core and crevices; `silver` 0.5: a lit rim), under a sheet of wisps (the cirrus). Its reach is short (16000 over a base of 900), so the haze takes the far bodies as the atmosphere takes the sky's cloud meshes; the haze's colour is the sky cube's, which holds that atmosphere. The sky's cloud meshes are not painted layers and draw whole beside it. `the_halo_3_item_is_heaped_cumulus_in_the_haze` holds it.
+The tag's `painted_clouds` block lists the painted clouds of the sky it stands in for, as `shad` references ([One kind at a time](#one-kind-at-a-time)). The list is the tag's, not the layer's: `SkyClouds` has no field for it, and `sky_clouds::set_painted` holds the datums.
 
 ## Tuning live
 
@@ -613,23 +582,25 @@ h2 agent render.clouds          # in_force, overrides, yaml, sky (cube numbers, 
 
 Studio's clouds pane ([clouds-editor.md](../../../apps/studio/clouds-editor.md)) edits the map's `clds` tag, saved into the source ([light-lens.md](../../../apps/studio/light-lens.md), "Clouds and the world as tags"); the `render.param` overrides above stay over the tag until reset. Its API is `env.set {cloud_cover}`, `clouds.save {write?, add?}`, and for the overrides `clouds.params` and `clouds.set {name, value}` ([agent-api-workspace.md](../../../apps/studio/agent-api/agent-api-workspace.md)).
 
-## Levels
+## The maps
 
-| Level | Game | Map | Source | Style | Why |
-|---|---|---|---|---|---|
-| Coagulation, Beaver Creek | Halo 2 | `coagulation`, `beavercreek` | `tags/multiplayer.clds.yaml` | cumulus heaps | in place of `coag_cloudcover`: base 900, 1400 deep, coverage 0.4, white sun 1.0 at 45 degrees; reference tones `[0.59, 0.62, 0.64]`, `[0.76, 0.79, 0.81]`, `[0.88, 0.90, 0.91]` (blue-grey) |
-| Terminal | Halo 2 | `triplicate` | `tags/multiplayer.clds.yaml` | cumulus heaps | the same layer; its sky has no painted layer to give way |
-| Zanzibar, Dune | Halo 2 | `zanzibar`, `dune` | `tags/zanzibar.clds.yaml` | fair-weather heaps | in place of `clouds_low`: base 1400, 1000 deep, coverage 0.5, warm sun `[1.0, 0.93, 0.82]` 0.95; reference tones `[0.52, 0.51, 0.51]`, `[0.71, 0.68, 0.64]`, `[0.86, 0.82, 0.73]` (cream) |
-| Headlong | Halo 2 | `headlong` | `tags/headlong.clds.yaml` | long rolls drawn out along the wind | in place of `nm_clouds_low`, with `ec_misty` kept on the horizon (`keep_painted`, 4 to 10 degrees): base 1000, 900 deep, coverage 0.6, amber sun 0.7 at 15 degrees; reference tones `[0.39, 0.30, 0.25]`, `[0.49, 0.37, 0.29]`, `[0.63, 0.43, 0.27]` (amber) |
-| Burial Mounds | Halo 2 | `burial_mounds` | `tags/burial_mounds.clds.yaml` | torn rags | in place of `moon_clouds`: base 1200, 450 deep, coverage 0.45, dusk sun 0.8 at 15 degrees; reference tones `[0.59, 0.42, 0.36]`, `[0.675, 0.495, 0.405]` (between the measured two), `[0.76, 0.57, 0.45]` (brown-orange) |
-| Containment | Halo 2 | `containment` | `tags/containment.clds.yaml` | broken rolls, grey beneath | in place of `sky_shq_stormcloud_noon`: base 800, 900 deep, coverage 0.55, noon sun 0.95 at 50 degrees; storm-grey tones estimated (its map is not on the disc image) |
-| Delta Halo, Regret, Quarantine Zone, Uprising, `08b_deltacontrol` | Halo 2 | `05a_deltaapproach`, `05b_deltatowers`, `06b_floodzone`, `08a_deltacliffs`, `08b_deltacontrol` | `tags/delta.clds.yaml` | heavy broken rolls | base 900, 700 deep, coverage 0.6, dusk sun 0.75 at 285 degrees and 12 up, cirrus 0.45; the sky's own cloud cards are not listed and draw beside it |
-| Outskirts, Metropolis | Halo 2 | `03a_oldmombasa`, `03b_newmombasa` | `tags/earth.clds.yaml` | mackerel sky | small puffs in rows high over the city in a warm late sun: base 2200, 450 deep, coverage 0.65, shape tile 1000, cirrus 0.5, sun 0.85; the sky's own painted layers are not listed and draw behind it |
-| Ascension | Halo 2 | `ascension` | `tags/ascension.clds.yaml` | a cloud sea under the map, not a veil | the spire stands above a sea of cloud: deep sunlit tops and broken sheets below it (base -760, top 40), frayed rims, dark gaps; its painted cover (`ascension_cloudcover`) is its sky's colour and stays |
-| Valhalla | Halo 3 | `riverworld` | `tags/valhalla.clds.yaml` (the level's `[clouds]` holds the same values) | cumulus | heaped bodies over the valley, base 900, 650 deep, coverage 0.45, the sky's sun (heading 25, elevation 45), reach 16000, wisps at 3200; the sky's cloud meshes draw beside it |
-| Blood Gulch | Halo 1 | `bloodgulch` | the store's `clouds.yaml`, converted at import | soft veil | Halo 1's `clouds puffy light`: base 276 (250 over the canyon's top), 55 deep, shape tile 277, judged coverage 0.05, wind along the tile's slide ([sky.md](../../../games/h1/assets/sky.md), "Clouds") |
+| Clouds with depth | The painted clouds they stand in for |
+|---|---|
+| Coagulation, Beaver Creek | `coag_cloudcover` |
+| Ascension, Warlock | `ascension_cloudcover` |
+| Containment | `sky_shq_stormcloud_noon` |
+| Sacred Icon (`06a_sentinelwalls`) | `sky_shq_stormcloud`, `stormcloud3`, `stormcloudjungle`, `cloudcover`, `cloudcover_jungle` |
+| Quarantine Zone (`06b_floodzone`) | `sky_shq_stormcloud`, `stormcloud3`, `stormcloud4`, `cloudcover` |
+| Uprising (`08a_deltacliffs`) | `dcr_cloudcover` |
+| The Great Journey (`08b_deltacontrol`) | `dcr_cloudcover_b`; its High Charity sky has none of it and keeps its own |
 
-Delta Tap (Sanctuary) has no `clds` tag: its clouds are in its dome picture. Interiors (Lockout, Midship, Cairo Station) have none; Halo 3's Guardian has none (a forest canopy). Every shipped tag keeps a fine step at or under 0.5 of optical depth (`a_fine_step_keeps_a_full_clouds_depth_under_half`).
+| Painted clouds, whole | Why |
+|---|---|
+| Zanzibar, Relic, Burial Mounds, Headlong, Ivory Tower, Foundation, Waterworks, Lockout, Colossus, Sanctuary, Turf, Terminal, Gemini, the main menu | all or some of their clouds are in the dome's own picture, or in the horizon's, and cannot be taken out |
+| Outskirts, Metropolis, The Arbiter, The Oracle, Delta Halo, Regret, the High Charity skies | the same |
+| Halo 3's levels | cloud meshes ([Halo 3](#halo-3)) |
+
+Midship, The Armory, Elongation and Backwash show no clouds. Tombstone and Desolation are on neither disc and keep what their skies paint. A map with some clouds of each kind keeps all of them painted: depth for a few of them would be two kinds in one sky.
 
 ### Every level's world and sky light
 
@@ -677,12 +648,32 @@ Converted store levels take no package tag item (their image is built without th
 | Halo 1, closed (`boardingaction`, `carousel`, `chillout`, `longest`, `putput`, `ratrace`, `a10`, `c20`, `d20`, `d40`) | `fixed` | `enclosed` |
 | Halo 3 (`content/halo3/levels/<stem>.toml`) | `[world]`: `riverworld` planet 40, `cyberdyne` planet -3.4, `zanzibar` planet -6.2, `chill`, `shrine` fixed (the Ark), the rest planet at the sky's noon | `clear` (`riverworld`, `guardian`, `cyberdyne`, `deadlock`, `construct`), `haze` (`shrine`, `salvation`), `storm` (`isolation`), `snow` (`chill`, `snowbound`) |
 
-## The preview
+## Against the original
 
-`preview_frames` in `tests/clouds_gpu.rs` renders a tag source's review sheet: five views (`horizon`, `level`, `up`, `into-sun`, `away`) from 20 units above the ground at a 70 degree field of view and 2560x1662, over a plausible painted sky in Delta Halo's manner (`painted_sky`: a dusky indigo dome, a warm glow low on the sun's side, painted mountains to about 9 degrees) with a ridge of real ground to about 7 degrees of elevation 3000 units off (in the depth too, so the clouds and the shafts go behind it), each as the sky alone, the clouds and the clouds through Glamour; then eight frames yawing 6 degrees a frame with the wind a second on, through one history. The sky cube is filled from the same painted sky (`fill_sky_cube`), so the clouds take their light, haze and cap from it as in a game without the Dynamic lighting. The sun (and the painted glow round it) is `CLOUDS_PREVIEW_SUN` (the map's own) else the tag's.
+`scripts/sky-compare` (Go, standing alone) draws each stock sky with a layer twice from the same places, painted and with depth, up, towards the sun, away from it and along the horizon, puts them side by side and scores them. It reads the skies from the disc and the layers and the shaders from the tree, and draws with the viewer `air-view`, so a change to `clouds.wgsl` or a tag is judged without a game.
 
 ```sh
-CLOUDS_PREVIEW_OUT=$TMPDIR/clouds CLOUDS_PREVIEW_ITEM=content/sky/tags/delta.clds.yaml \
+cd scripts/sky-compare
+go run . -disc halo2.iso -addons mappack.iso -viewer <air-view> -out <dir>   # every map, about three minutes
+go run . -disc halo2.iso -viewer <air-view> -out <dir> -map coagulation      # one map, about ten seconds
+```
+
+| Score | Alike is | The shipped layers |
+|---|---|---|
+| `cover`: the share of the view that is cloud | 0% apart | 0 to 4% |
+| `worst`: the same in the worst of its regions | 0% | 2 to 20%; up to 47% on Ascension and 36% on Sacred Icon and Quarantine Zone, where a dark cloud on a dark sky counts as cloud or as sky by a hair |
+| `colour`: the worst region's mean colour | 0 of 255 | 2 to 14 |
+| `contrast`: the spread of the light | 1.0x | 0.91 to 1.23x |
+| `edges`: how wide a cloud's edge is | over 1.0x: softer | 0.95 to 1.41x |
+
+The numbers and how they were taken are in [the note](../notes/2026-12-27-clouds-against-the-original.md). The pictures are the disc's and stay on the machine that made them.
+
+## The preview
+
+`preview_frames` in `tests/clouds_gpu.rs` renders a tag source's review sheet: five views (`horizon`, `level`, `up`, `into-sun`, `away`) from 20 units above the ground at a 70 degree field of view and 2560x1662, over an invented painted sky (`painted_sky`: a dusky indigo dome, a warm glow low on the sun's side, painted mountains to about 9 degrees) with a ridge of real ground to about 7 degrees of elevation 3000 units off (in the depth too, so the clouds and the shafts go behind it), each as the sky alone, the clouds and the clouds through Glamour; then eight frames yawing 6 degrees a frame with the wind a second on, through one history. The sky cube is filled from the same painted sky (`fill_sky_cube`), so the clouds take their light, haze and cap from it as in a game without the Dynamic lighting. The sun (and the painted glow round it) is `CLOUDS_PREVIEW_SUN` (the map's own) else the tag's.
+
+```sh
+CLOUDS_PREVIEW_OUT=$TMPDIR/clouds CLOUDS_PREVIEW_ITEM=content/sky/tags/coagulation.clds.yaml \
   cargo xtask test -p native-render -E 'test(preview_frames)' --run-ignored only
 ```
 
@@ -694,7 +685,7 @@ Measured with `air-view` on an M1 Max at 2560x1440 (history 1280x720, 640x360 ra
 |---|---|
 | March: scattered cumulus | 1.4 to 2.1 ms |
 | March: a closed deck over the whole view | 1.7 ms |
-| March: a shipped Halo 2 layer (Delta Halo's) | 1.7 ms |
+| March: heavy broken rolls | 1.7 ms |
 | Resolve, shaft source, shafts and composite: 0.04, 0.05, 0.07 and 0.10 | 0.3 ms |
 | March with the row at Fast: scattered cumulus, a closed deck | 0.7 to 1.0 ms, 0.9 ms |
 
@@ -704,13 +695,13 @@ Fast (`clouds::fast`) marches a history a third of the picture each way in place
 
 A dense deck ends its rays early (the transmittance floor within a few fine steps); a thin overcast with a low sun takes the most samples. A `full_res` layer costs about four times the march; no shipped tag sets it. A headset draws each eye.
 
-The painted mask (`paint_shape` over 0), estimated, not measured:
+In the painting's place:
 
-| Part | Work | GPU | Memory |
-|---|---|---|---|
-| Paint cube | one face of the painted layers at 512² a frame (each eye's view its own turn), its nine mip dispatches, one workgroup of 8192 fetches and 32 atomic bins | about 0.1 ms a frame, no six-face spike | 7 MB with its face targets, a 144-byte block; no buffer, view or group after its first frame |
-| March | two cube fetches at each weather lookup (the texel and its blurred twin), none where the distance ends the cover; a whole mask with no painting at a point skips the weather fetch | under a tenth over the procedural march's fetches | none added |
-| Grain | with `paint_grain` over 0, two cube fetches a full-resolution pixel with cloud | 0.1 to 0.2 ms a 4K eye | none |
+| Part | Work | GPU |
+|---|---|---|
+| March | a cube fetch at each weather lookup and one a ray for the colour | 0.47 to 0.73 ms at 960x540 over the shipped skies ([the note](../notes/2026-12-27-clouds-against-the-original.md)) |
+| Paint cube | the sky's model twice into one face of 512² a frame, one compute dispatch and the face's nine levels | not timed |
+| The painted clouds | not drawn in the view | less than the painted sky's |
 
 The sky cube costs six draws of the sky model at 32² and one compute invocation, once per level. The noise is made once (about 2 M shape texels of 12 Worley and 4 gradient evaluations, and the mip chains: tens of ms, once). Memory per target set: the noise 11 MB with its mips; at 4K the march, front, shafts and two history textures 62 MB (245 MB with `full_res`).
 
@@ -720,12 +711,12 @@ The sky cube costs six draws of the sky model at 32² and one compute invocation
 - The noise is made by the first frame a target set draws clouds, not at map load: the renderer has no load hook for it. Each eye's target set makes its own copy.
 - Split screen: the history is one per target set, so views drawn in turn resolve from their own march alone (`Sized::view`).
 - The layer is a flat slab in world z, not a sphere: no horizon curvature; the coverage's end with distance, the haze's thinning and the fade below `horizon_fade_deg` hide the edge.
-- The layer draws over the whole sky model, its mountain cards included: the haze thins far cloud into the painted sky, and the horizon fade keeps the painted horizon. The painted cloud layers a tag lists give way to it ([The painted clouds](#the-painted-clouds)); cloud painted into a dome picture stays. Drawing the clouds between the sky's dome and its mountain cards is not built (see below).
-- A painted layer fades from the frame after the first that draws the volumetric layer: the sky records its draws before the frame graph notes the row, so a frame that turns Clouds On draws the painted layer whole once and the volume at every elevation once.
-- The sky fade scales the painted layer's alpha: right for the alpha-blended cloud templates, not for an additive one.
-- The painted mask reads the painting along the direction from the world's origin: a player far from the origin sees the mask off the painting's own place by about the angle the distance makes at the layer's height (about 3 degrees at 150 units under a base of 2600). The shadow map reads it the same way. The mask needs the crossfade: with `clouds.crossfade` off no draw has a fade band, the paint cube holds nothing and the procedural weather places the cloud.
-- The paint cube redraws one face a frame: a face shows the tile's scroll up to five frames late, and the numbers mix faces drawn up to five frames apart.
-- The histogram bins the level-0 painting without the march's `paint_detail` carving, so a value the carving pushes past the painting's own range ranks as clear or as full.
+- The layer draws over the whole sky model, its mountain cards included. In the painting's place a card in front of the painted cloud hides it as it does in the painting, since the paint cube's cover is what the later parts leave of it. A layer of its own place has the haze and the horizon fade alone to keep the painted horizon. Drawing the clouds between the sky's dome and its mountain cards is not built (see below).
+- In the painting's place `coverage` does nothing: the painting has the cover. So a script's `cloud_cover_set`, the time bar's cover and `render.param clouds.coverage` change a layer with `own_place`, or one over a sky with no painted clouds, and no other.
+- The painting is read along the direction from the world's origin: a player far from the origin sees the clouds off the painting's own place by about the angle the distance makes at the layer's height, which is the parallax the painting has not.
+- The paint cube redraws one face a frame: a face shows the tile's scroll up to five frames late.
+- Reflections, probes and mirrors draw the painted sky, whole: a cloud's relief and parallax are not in them.
+- A layer in the painting's place casts no shadow on the level.
 - The sky cube is the sky model alone: the atmosphere's fog screen pass, which fogs the sky on Halo 2 maps, is not in it, so its colours are the unfogged painted sky's.
 - The shafts are screen-space: none from a sun off the view, and none from cloud the view does not show.
 - The scene's colour is `Rgba8Unorm`: a lit rim stops at white, and the glare past it is Glamour's.
@@ -736,17 +727,12 @@ The sky cube costs six draws of the sky model at 32² and one compute invocation
 - Each map's terrain and tower heights against its `altitude`; tune it live (`render.param` `clouds.*`).
 - The cost of the deeper layer, the larger sample, the shafts and the shadow's two passes: no `profile.gpu` yet.
 - The shadow on a level: drawn on a flat ground on the bench alone, not in a game.
-- Each tag's style against its retail sky: set from each game's sky data (the styles' tables), not judged on frames.
-- That the Dynamic lighting's sun and each tag's sun agree with each map's sky light. Delta Halo's 285 degrees is read off the in-game frames (the warm band at the horizon just left of a 270 degree view, `2026-12-06-j29`), not from its sky tag's lights; `render.clouds`'s `sky.cube.lobe` and `sky.noted` give the cube's and the tag's headings to check it by.
-- Ascension's layer (`tags/ascension.clds.yaml`) keeps heaped bodies under the spire, judged on the review sheet only ([the note](../notes/2026-12-06-clouds-decks.md)); it is not one of the styles by game.
+- That the Dynamic lighting's sun and each tag's sun agree with each map's sky light: `render.clouds`'s `sky.cube.lobe` and `sky.noted` give the cube's and the tag's headings to check it by.
 - The terracing a dense cloud's steep density shows between fine steps up close (8 units at density 0.06) once the history has settled in motion.
 - Whether a map's sky model holds its painted mountain cards as their own regions (`native_objects_glue/sky.rs` draws each region's first permutation as one stage). If they are, the sky stage could split into the dome and the cards and the clouds composite between them; if not, a mask from a sky-only capture (the cube's faces against the clear, or the sky drawn alone into the view's size) could hold the clouds behind the cards. Neither is built.
-- The open maps' sun headings: their tags keep 40 degrees; `render.clouds`'s `sky.cube.lobe` gives each sky's glow to aim them by.
-- The styles on a running game: Halo 1's sheet, and Halo 3's cumulus are set from each game's data and the CPU twin's numbers, and Halo 2's layers on the bench under a plain sky, none on the game's own frames. The tones are the masks' alone; for a `DXT1` tile (Zanzibar's, Burial Mounds') the painting is the mask times the tile, which the tones leave out. Halo 3's cloud bitmaps and vertex colours are not measured. The captures that judge each are in [the review](../notes/2026-12-12-clouds-review.md).
-- The painted mask, the sky's local light and the face-a-frame cube: not built, run or seen. The shaders are not validated and the twins and the GPU tests not run. The risks to look for: a seam between faces drawn frames apart, the mask's edge where the crossfade band ends, and the local light's cube level showing the cube's faces.
-- The painted mask on a running game: that the paint cube's replay draws the listed layers alone (the stats' cloudy share against the mask's measured cover, about a quarter on Coagulation), that the face cameras put the painting where the view's sky has it (the crossfade's band should show no seam), and its see-through against the lab sheet's painted sky.
-- The sky fade's rows on a split-screen view and a VR eye (each view's own `c[0..4]` and window), and that the band lines up with the volume's on a running game.
-- The campaign skies' painted cloud layers under their tags: Outskirts and Metropolis (`clouds_low2`, `clouds_low`, `ec_misty`, `skysmoke`, `nm_clouds_low`), Delta Halo (`stormclouds` and `sky_stormfront` cards on Delta Approach, `dcr_cloudcover` on Uprising, `dcr_cloudcover_b` on 08b, `sky_shq_stormcloud*` on Quarantine Zone). Their tags list none, so both sets draw there.
+- A layer in the painting's place on a running game: that the sky's replay puts the painting where the view has it, on a split-screen view and in a VR eye, and the parallax as the player goes far from the origin. The score is the viewer's, from the origin ([Against the original](#against-the-original)).
+- Halo 1's levels with the body: their import, their painting and the grain of the tile, on any picture.
+- The hour over a painting (`hour_at`), with the day running.
 
 ## Related
 

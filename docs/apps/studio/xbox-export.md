@@ -57,7 +57,7 @@ the file as it is.
 |---|---|---|---|
 | Structure, collision, placements, models, animations, strings, cutscenes | the World, Blender, the packages | as they are | kept |
 | The sky, its fog, the planar fog | the sky screen | as they are | kept |
-| Clouds with depth | the sky screen | painted into the sky, standing still | turned into |
+| Clouds with depth | the sky screen | the painted ones they stand in for, standing still ([the sky of a map made here](water-and-sky.md)) | left out |
 | The light of the sky (Evolve) | the sky screen | the lightmaps baked into the level | turned into |
 | Lightmaps of our own bake | the package | the ones in the level, coarser | turned into |
 | A picture larger than any on the disc | its `bitm` tag | half the bytes with the same colours, else a smaller copy of it | turned into |
@@ -83,9 +83,6 @@ does not compile until it says what the original gets of it. The groups are
 `xbox::of_group`. The bounds are `map::CacheTarget::Xbox`'s, and what the
 export takes out of a map is on
 [cache-targets.md](../../formats/map/cache-targets.md).
-
-A sky changed after the level was built with it is not the one in the map, so
-its clouds cannot be painted there: the check says to build the level again.
 
 ## Play it as the original has it
 

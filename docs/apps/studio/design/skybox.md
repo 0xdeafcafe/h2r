@@ -83,10 +83,12 @@ The top is nearest. The game draws a sky without depth, so the order is what
 hides what, and a sheet of cloud over a hill has to be above it in the list.
 
 It is one list for the whole sky (`app::sky_list`), and the Sky tool, the
-picture and this screen pick in the same one. The level's clouds with depth
-([clouds-editor.md](../clouds-editor.md)) are a row of it though they are no
+picture and this screen pick in the same one. A sky's clouds are its Clouds
+layers ([one set of clouds](#one-set-of-clouds)). A level whose sky document has
+none may have clouds with depth of the game's
+([clouds-editor.md](../clouds-editor.md)): they are a row too though they are no
 layer of the document. The renderer draws them over all of the sky, so theirs
-is the first row and stays there. **Add** has them beside the painted clouds.
+is the first row and stays there. **Add** has one Clouds.
 
 | Gesture | Does |
 |---|---|
@@ -109,6 +111,42 @@ says **left out** until the level's package has them.
 | A run goes from the row pressed before it, and Command takes one more | `a_run_goes_from_the_one_pressed_before_it`, `one_more_is_picked_and_let_go_of_with_command` |
 | All that is done to the picked rows is one step of Undo | `the_list_is_picked_ordered_named_and_taken_from_in_steps_of_undo` |
 | Copy, Cut, Paste, Duplicate and Delete are the sky's while its tool is in hand and something of it is picked | `the_levels_keys_are_the_skys_while_its_tool_is_in_hand` |
+
+## One set of clouds
+
+A sky has its clouds once: the Clouds layers of its document. Their cover,
+height, colour, shape and wind are the numbers of both kinds a game draws.
+
+```text
+ the Clouds layers of the sky
+   │
+   ├─► painted, on a part of its own over the dome ──► Lighting Retail,
+   │   (`painted\clouds`)                              the original Xbox,
+   │                                                   Clouds off
+   └─► the map's `clds` tag, which stands in for it ─► Lighting Evolve
+       (`Sky::depth`: height, wind, sun)
+```
+
+The painting gives their place, cover and colour under both, so the two are
+the same clouds, and a game shows one or the other and never both
+([clouds.md](../../../engine/native-render/post/clouds.md#one-kind-at-a-time)).
+
+| Part | How |
+|---|---|
+| The dome | The sky without its clouds. Layers over the clouds in the list (a hill, a moon in front of them) are cut out of the clouds' picture, and layers under them are on the dome (`Now::layered`) |
+| The clouds' part | A half ball a little inside the dome, before the pieces, with a picture of the clouds alone and their cover in its alpha (`skybox::build::CLOUDS`) |
+| The tag | The body every sky's clouds have (`SkyClouds::sheet`) at the nearest layer's height, going with its wind, lit from where the sky's sun or moon is at the hour the level is built at. It lists the painted shader, and those of any cloud piece the sky took from one of the game's (`Sky::depth_source`) |
+| A sky with no clouds to see at that hour | No such part and no tag |
+| Where the build is | A map made here has both from its build. A level of the disc has the painted part from the package's item; one with a layer of its own from the game has that stand in for it, and one with none keeps them painted |
+| A document that had clouds with depth beside its layers | Read into one: the painted clouds it had hidden for them are shown again, and one with none gets a Clouds layer of their cover and height |
+
+In Studio's picture, here, in the World and in a level's, they are painted: the
+picture is the document's, and depth comes with the build. The painted ones
+stand still in a game, and what has depth drifts with the wind.
+
+(**Test** `a_build_lays_a_sky_s_clouds_with_depth_over_its_painted_ones`,
+`painted_clouds_are_a_part_of_their_own`,
+`a_map_is_built_again_for_clouds_of_another_height`)
 
 ## Ways in
 
@@ -137,8 +175,8 @@ of the package and an **Add a mesh** card, which takes a `.glb`.
 | **Swap** at the right, then a press on a piece | Swaps that piece's shape and keeps its place, size and keys. Escape keeps the one there is |
 
 The sun, stars, moon, ring, clouds and far hills of the Sky pane are layers of
-the same list, under **Add**. They are painted together on the dome behind all
-pieces, in their order.
+the same list, under **Add**. They are painted together behind all pieces, in
+their order: the clouds on a part of their own, the rest on the dome.
 
 ## The picture
 
@@ -158,8 +196,8 @@ pieces, in their order.
 | Double click | Looks straight at it |
 | Escape while dragging | Puts it back |
 
-With the [clouds with depth](../clouds-editor.md#in-the-sky) picked and
-nothing else, the marks are round them (`picture.rs`, `Clouds`):
+With the clouds of the level's [`clds` tag](../clouds-editor.md#in-the-sky)
+picked and nothing else, the marks are round them (`picture.rs`, `Clouds`):
 
 | Mark | Drag |
 |---|---|
@@ -263,7 +301,8 @@ began, so a corner that is taken too small and back has lost nothing.
 
 **Sky**, the tab beside it, has the sky's own: what is behind it all, its turn,
 the sun and what the hour gives the level. **Clouds** and **Fog** open the
-World with the [clouds with depth](../clouds-editor.md) picked, or on the
+World with the level's clouds picked, a layer of the sky or
+[its tag's](../clouds-editor.md), or on the
 level's fog (`env.tab fog`). With those clouds picked in the list, **Picked**
 has their pictures, ready-made skies and numbers, as the World does.
 
@@ -274,24 +313,24 @@ double click on the bar adds one, up to 8 between the ends, and Delete takes one
 ## Ready-made looks
 
 The first band of **Sky** here and of the World's Sky tool. A look sets the sky,
-clouds with depth and fog in one step of Undo (`App::look_give`).
+with its clouds, and fog in one step of Undo (`App::look_give`).
 
-| Look | Sky | Clouds with depth | Air and mist |
+| Look | Sky | Its clouds | Air and mist |
 |---|---|---|---|
-| Clear noon | Clear day, at 12:00 | Cumulus | a thin haze, no mist |
-| Golden dusk | Golden evening | Torn | the sky's haze, no mist |
-| Overcast | grey, one deck of painted cloud | Overcast | a grey haze, no mist |
-| Storm | Storm, with its rain and lightning | Nimbus | the sky's murk, no mist |
+| Clear noon | Clear day, at 12:00 | the clear day's | a thin haze, no mist |
+| Golden dusk | Golden evening | the evening's | the sky's haze, no mist |
+| Overcast | Clear day, grey | one deck, 95% cover | a grey haze, no mist |
+| Storm | Storm, with its rain and lightning | the storm's | the sky's murk, no mist |
 
-- Each card is the look over a small valley, with its painted clouds, and names
+- Each card is the look over a small valley, with its clouds, and names
   the parts it sets. Its tip has each part by its name in its own list.
 - One that is pointed at is in the level's picture: sky, light, clouds, air and
   mist, under Evolve, which giving it chooses. The level keeps its own. How
   bright its night is comes only with the press.
-- A level that has clouds with depth gets their style, and Clear noon and Golden
-  dusk hide the painted ones. So does a map made here: with no such clouds yet
-  it gets new ones, which its next build puts in. Any other level with none gets
-  the painted ones.
+- The clouds come with the sky, once ([one set of clouds](#one-set-of-clouds)).
+  A map made here gets their depth from its next build. A level of the disc that
+  has a layer of clouds with depth has it made this sky's (`clouds::of_look`:
+  its height, wind and sun); one with none has them painted.
 - A ready-made look clears mist over the whole ground. Each mist that was
   placed stays, which the band says.
 - A map saved as a file of its own takes none, since its fog has nowhere to be
@@ -325,14 +364,15 @@ another level's package has to be given those (**Test**
 ## In a game
 
 A build writes a sky tag with a model of its own: the painted dome first, then
-each piece as a part with its game shader. A piece that is not tinted or
+its clouds, then each piece as a part with its game shader. A piece that is not tinted or
 swapped keeps the very shader it had. One that is has a copy of it with its
 picture replaced, so it blends, tiles and moves as before. The renderer draws
 only a sky's transparent parts whose shader has a sky pass
 (`crates/extensions/level-objects/src/sky.rs`), and every game sky's does.
 
 A part made here, the painted dome or a mesh of the map's own, is on the
-game's sky template. A sky has its air in its picture, so its shader takes none
+game's sky template. The clouds are a part of their own between the dome and the
+pieces. A sky has its air in its picture, so its shader takes none
 of the level's fog.
 
 | Template | Past a level's fog of density 0.8 | A part made here uses it |
@@ -413,7 +453,7 @@ go to, Unsorted with none chosen, so closing the tab loses nothing
 | A level with no sky document | Its own sky is not drawn, which the picture says. **Change this sky** takes it apart, and then it is |
 | **Standing at** | The level's starts |
 | The level in the picture | Its own surfaces by their textures, in the light of the hour ([viewport-desk.md](../../studio-web/viewport-desk.md#the-levels-art)) |
-| The clouds with depth | As in the native window, and kept in the package with the sky. Those the game gives a level itself are shown and stay as they are ([clouds-editor.md](../clouds-editor.md#in-the-browser)) |
+| The clouds of a level's `clds` tag | As in the native window, and kept in the package beside the sky. Those the game gives a level itself are shown and stay as they are ([clouds-editor.md](../clouds-editor.md#in-the-browser)) |
 | **Build** | Builds [a map made here](../../studio-web/web-editor.md#a-map-made-here) under its sky. For a level of the disc it builds the package the sky is in on that level ([A package built](../../studio-web/web-editor.md#a-package-built)), then is **Download** until the sky or a package changes. It is **Stop** meanwhile |
 
 The disc's worker sends the page the parts of a level that a sky needs

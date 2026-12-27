@@ -297,9 +297,9 @@ pub struct PixelOptions {
     /// program, byte for byte, and is left out of persisted keys.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub layered: u8,
-    /// The pass is a sky's painted cloud layer crossfading with the
-    /// volumetric clouds (docs/engine/native-render/post/clouds.md, "The
-    /// painted clouds"): the output's alpha is scaled by
+    /// The pass is a sky part that goes out between two elevations, which no
+    /// sky asks for (docs/engine/native-render/post/clouds.md, "One kind at a
+    /// time"): the output's alpha is scaled by
     /// [`SKY_FADE_WGSL`]'s `xps_sky_fade` of the fragment's elevation, 1
     /// below the band, 0 above it. The program must not read
     /// `xps.bump_mat` (no `BUMPENVMAP` stage): its rows carry the view's

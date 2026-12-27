@@ -23,7 +23,7 @@ fn a_levels_clouds_are_a_tag_of_the_package_that_a_build_puts_in_its_map() {
     let data = t.0.join("data");
     assert_eq!(read(&data, "scratch", "example"), Ok(None), "there is no package yet");
 
-    let layer = SkyClouds { coverage: 0.7, wind: [3.0, -1.5], keep_painted: true, ..SkyClouds::default() };
+    let layer = SkyClouds { coverage: 0.7, wind: [3.0, -1.5], own_place: true, ..SkyClouds::default() };
     swap(&mut app, Some(layer));
     level_docs::flush(&mut app);
     assert_eq!(app.pairing.environment.own.problem(), None);
@@ -69,17 +69,11 @@ fn clouds_are_added_changed_and_taken_out_a_step_at_a_time() {
 fn a_map_made_here_has_its_clouds_in_its_sky() {
     let t = Temp::new("level-clouds-made");
     let mut app = opened(&t);
-    let layer = SkyClouds { coverage: 0.6, ..SkyClouds::default() };
     let own = &mut app.pairing.environment.own;
     own.made = Some(super::super::level_sky::Made { eye: [0.0; 3], worn: None });
-    assert!(add(&mut app).unwrap_err().contains("a sky first"));
-    let depth = crate::app::clouds::fields_text(&layer);
-    app.pairing.environment.own.sky = level_docs::Kept::read(Ok(Some(sky_edit::Sky { depth, ..sky_edit::Sky::default() })));
-    assert_eq!(now(&app), Some(layer));
-    // An edit is held until it is written, and so is taking them out.
-    let more = SkyClouds { coverage: 0.9, ..layer };
-    assert_eq!((swap(&mut app, Some(more)), now(&app)), (Some(layer), Some(more)));
-    assert_eq!((swap(&mut app, None), now(&app)), (Some(more), None));
+    assert_eq!(add(&mut app), Err(IN_ITS_SKY.to_owned()), "with no sky it has none");
+    app.pairing.environment.own.sky = level_docs::Kept::read(Ok(Some(sky_edit::Sky::default())));
+    assert_eq!((add(&mut app), now(&app)), (Err(IN_ITS_SKY.to_owned()), None), "and the painted ones are all there is to change");
 }
 
 #[test]

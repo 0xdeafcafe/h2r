@@ -492,6 +492,15 @@ pub trait Stage: Send {
         0
     }
 
+    /// Whether the stage holds painted clouds that the clouds with depth
+    /// stand in for (`sky_clouds::painted`): a sky with one leaves it out of
+    /// the view while they draw (`sky_clouds::drawn`), and they draw in no
+    /// sky without one (docs/engine/native-render/post/clouds.md, "One kind
+    /// at a time").
+    fn gives_clouds(&self) -> bool {
+        false
+    }
+
     /// Whether the stage draws the 3D sky's far models
     /// (`crate::sky_far_layer`): the walk draws it on a colour and depth of
     /// their own, cleared for the view, where the models hide only one

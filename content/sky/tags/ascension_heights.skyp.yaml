@@ -22,6 +22,5 @@ layers:
       bitmap: 'scenarios\skies\multi\ascension\bitmaps\ascension_heavenly_glow'
     - shader: 'scenarios\skies\multi\ascension\shaders\ascension_cloudcover'
       bitmap: 'scenarios\skies\multi\ascension\bitmaps\ascension_cloudcover_mask'
-  cloud: ascension
 atmosphere:
   eye: ground

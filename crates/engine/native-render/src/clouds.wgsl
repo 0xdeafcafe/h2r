@@ -11,19 +11,20 @@
 //                 capped by the painted sky behind it, its luma squeezed
 //                 towards the middle tone, blended to the painted tones by
 //                 how lit it is, hazed towards the sky cube along the
-//                 ray) times its cover, thinned by the haze and, over a
-//                 sky with painted cloud layers, faded in over the blend
-//                 band (rgb), with the transmittance left (a), and the
+//                 ray) times its cover, thinned by the haze (rgb), with
+//                 the transmittance left (a), and the
 //                 view depth of the cloud's front (a second target). The
 //                 sky's light, the ground's bounce, the haze and the cap
 //                 come from the map's sky cube (`sky`, `sky_cube`); the sun
 //                 is the block's (the Dynamic lighting's, else the noted
-//                 or the item's), never the cube's. With the item's
-//                 `paint_shape` the sky's painted cloud layers (the paint
+//                 or the item's), never the cube's. In the place
+//                 of the sky's painted clouds, the painted sky (the paint
 //                 cube, `paint_cube`), read along the direction from the
-//                 map's origin (`paint_at`), are the sheet's mask: they
+//                 map's origin (`paint_at`), is the sheet's mask: they
 //                 place the cloud and the noise is its pattern
-//                 (`masked_weather`).
+//                 (`masked_weather`), and the cloud takes the colour the
+//                 painting gives the sky there (`followed`), its own light
+//                 the relief on it.
 //   fs_resolve    the history's size: last frame's result reprojected
 //                 through its camera, clamped to the march's 3x3
 //                 neighbourhood in YCoCg; a texel marched this frame takes
@@ -35,9 +36,7 @@
 //                 (one channel).
 //   fs_composite  full size, over the scene: the history upsampled, and
 //                 zero where the pixel's surface is in front of the cloud,
-//                 its opacity carved by the painting's full-resolution
-//                 grain (`grained`, the item's `paint_grain`), plus the
-//                 shafts in the sun's colour.
+//                 plus the shafts in the sun's colour.
 //                 The blend state does scene * a + rgb.
 //
 // Lengths are world units; `t` along a ray is view depth (the ray's
@@ -64,13 +63,9 @@ struct Params {
     light2: vec4f,    // powder, multiple scattering, bounce, the forward lobe's weight
     light3: vec4f,    // the sky's light's strength, the edge's softness, the contrast, the paint grade
     cirrus: vec4f,    // the cirrus's amount, its altitude, 1 / its tile size, its stretch along the wind
-    blend: vec4f,     // the blend band's low and high elevation sines; 1 when the cover crossfades with painted layers
-    shadow_tone: vec4f, // the painted shadow tone (display); unused
+    shadow_tone: vec4f, // the painted shadow tone (display); 1 when the paint cube holds the sky's painted clouds
     mid_tone: vec4f,  // the painted middle tone (display); unused
     lit_tone: vec4f,  // the painted lit tone (display); unused
-    paint_map: vec4f, // the painted mask's share, the painted value's gain, its fine texture's carving, the top's follow of the painted cover
-    paint_form: vec4f, // a typical painted cloud's cover, the cover's spread, the paint cube's texel angle at level 0 (radians), the slant (how much the density follows the elevation's sine)
-    paint_look: vec4f, // the painted cloud's clear share, its full share, the painting's grain at the composite; unused
     prev: mat4x4f,    // last frame's world-to-clip for this eye
     shade: vec4f,     // the shadow map (`clouds_over.wgsl`): its middle x, y on the base, its side, the share that falls
     shade_way: vec4f, // the way to the sun x, y for each unit up; the base, the top
@@ -90,15 +85,6 @@ struct SkyStats {
     sun_hue: vec4f,   // the lobe's light at luma 1; the mean luma
 };
 
-// The paint cube's numbers (`clouds_paint.wgsl`): the mean painted value
-// over the directions that hold painted cloud, their share, the peak, and
-// 1 when any does (0: no painted layer drew; the procedural weather stays);
-// and the painting's histogram as a cumulative share per bin (`paint_rank`).
-struct PaintStats {
-    v: vec4f,
-    cdf: array<vec4f, 8>,
-};
-
 @group(0) @binding(0) var<uniform> cp: Params;
 @group(0) @binding(1) var tile_smp: sampler;
 @group(0) @binding(2) var edge_smp: sampler;
@@ -108,11 +94,10 @@ struct PaintStats {
 @group(0) @binding(6) var scene_depth: texture_depth_2d;
 @group(0) @binding(7) var<uniform> sky: SkyStats;
 @group(0) @binding(8) var sky_cube: texture_cube<f32>;
-// The sky's painted cloud layers alone over black (`clouds::PaintCube`,
-// `clouds_paint.wgsl`): their visible light, premultiplied, the faces
-// drawn with world z turned as the sky cube's; and its numbers.
+// The sky's painted clouds alone (`clouds::PaintCube`, `clouds_paint.wgsl`):
+// their light as the painted sky shows it, premultiplied, and their cover; the
+// faces drawn with world z turned as the sky cube's.
 @group(0) @binding(9) var paint_cube: texture_cube<f32>;
-@group(0) @binding(10) var<uniform> paint: PaintStats;
 // The resolve, the shafts and the composite; the march reads nothing of
 // the group (it is bound for the layout).
 @group(1) @binding(0) var tex_a: texture_2d<f32>;
@@ -297,31 +282,24 @@ const LOCAL_SKY: f32 = 0.5;
 const LOCAL_UP: f32 = 0.5;
 const GROUND_LEVEL: f32 = 3.0;
 const GROUND_UP: f32 = 0.2;
-// The painted mask (`clouds::light`'s twins): a painted value at or under
-// PAINT_CLEAR of the typical cloud is clear sky; where the painting is
-// thin the sheet's top at the item's `paint_height` 1 is PAINT_LOW_TOP of
-// its own; the fullest painted cover is PAINT_MAX; the painting's blurred
-// twin is PAINT_BLUR levels down; the cover ramps over PAINT_EDGE of the
-// painting's ranks at its clear and full ends, its plateau runs from
-// PAINT_PLATEAU_LOW to PAINT_PLATEAU_HIGH times the mean at
-// `paint_spread` 1; the histogram's PAINT_BINS bins span 0 to
-// PAINT_BIN_TOP times the typical cloud; the elevation's sine the density
-// follows is at least PAINT_MIN_SINE.
-const PAINT_CLEAR: f32 = 0.01;
-const PAINT_LOW_TOP: f32 = 0.3;
-const PAINT_MAX: f32 = 0.985;
-const PAINT_BLUR: f32 = 2.0;
-const PAINT_EDGE: f32 = 0.1;
-const PAINT_PLATEAU_LOW: f32 = 0.6;
-const PAINT_PLATEAU_HIGH: f32 = 1.5;
-const PAINT_BINS: u32 = 32u;
-const PAINT_BIN_TOP: f32 = 3.0;
+// The painted mask (`clouds::light`'s twins): a painted cover at or under
+// PAINT_CLEAR is clear sky and one of PAINT_WHOLE or more is whole cloud;
+// where the painting is thin the sheet's top is PAINT_LOW_TOP of its own;
+// the elevation's sine the density follows is at least PAINT_MIN_SINE.
+const PAINT_CLEAR: f32 = 0.004;
+const PAINT_WHOLE: f32 = 0.08;
+const PAINT_LOW_TOP: f32 = 0.5;
 const PAINT_MIN_SINE: f32 = 0.05;
-// The painting's grain at the composite: the full-resolution value over
-// its blurred twin, each offset by PAINT_GRAIN_FLOOR, held within
-// 1 / PAINT_GRAIN_SPAN to PAINT_GRAIN_SPAN.
-const PAINT_GRAIN_FLOOR: f32 = 0.02;
-const PAINT_GRAIN_SPAN: f32 = 4.0;
+// How much of the painted cloud's light the darkest and the brightest parts of
+// the cloud in its place have (`followed`).
+const RELIEF_LOW: f32 = 0.8;
+const RELIEF_HIGH: f32 = 1.22;
+// Where between the two the painting is as it was.
+const RELIEF_EVEN: f32 = (1.0 - RELIEF_LOW) / (RELIEF_HIGH - RELIEF_LOW);
+// The share of the relief that is the dents of the cloud's face, not its light.
+const RELIEF_DENTS: f32 = 0.8;
+// The body a cloud in the painting's place has under its noise.
+const PAINT_BODY: f32 = 0.6;
 // The edge noise (the detail again, `cp.shape2.w` of its size) at
 // EDGE_OFFSET of a tile, so its strands are not the detail's.
 const EDGE_OFFSET: vec3f = vec3f(0.29, 0.53, 0.81);
@@ -806,15 +784,15 @@ fn painted(u: f32, dir: vec3f, cos_sun: f32) -> vec3f {
     return ramp(u, shadow, cp.mid_tone.rgb, lit);
 }
 
-// The volumetric layer's share of the sky at elevation sine `up`: with the
-// crossfade on, none below the blend band, all above it, as the painted
-// layers fade the other way (`sky_clouds::painted_share`, `xps_sky_fade`);
-// off, all of it.
-fn volume_share(up: f32) -> f32 {
-    if cp.blend.z < 0.5 {
-        return 1.0;
-    }
-    return smoothstep(cp.blend.x, max(cp.blend.y, cp.blend.x + 1e-4), up);
+// What a cloud seen along `dir` from the map's origin adds and hides, in the
+// painting's place: the painted cloud there (its light, premultiplied, and
+// its cover), its light times the relief the cloud's own form gives it, `u`
+// from its darkest to its brightest: about 1 over a cloud. So the sky keeps
+// the painting's colour, brightness and thinness everywhere, and what stands
+// behind a thin cloud shows through it as it is.
+fn followed(dir: vec3f, u: f32) -> vec4f {
+    let p = textureSampleLevel(paint_cube, edge_smp, vec3f(dir.xy, -dir.z), 0.0);
+    return vec4f(min(p.rgb * hour_at(dir) * mix(RELIEF_LOW, RELIEF_HIGH, u), vec3f(1.0)), p.a);
 }
 
 // The edge erosion: a finer octave of the detail (`e`, the edge noise's
@@ -872,8 +850,7 @@ fn sheet_coverage(layer: f32, weather: f32) -> f32 {
 // full strength from `deck` 0.5 (a higher `deck` thins the towers). Where
 // a deck covers the point it is a deck; in its gaps the towers stand, so
 // towers rise where the coverage is low. `mask` is the sky's painted cloud
-// layer there: its cover (x) and its weight (y, the item's `paint_shape`
-// where the paint cube holds a painting). By that weight the painted
+// cloud there: its cover (x) and its weight (y, `paint_weight`). By that weight the painted
 // cover stands in for the sheets' broad field and the towers go, so the
 // painting places the cloud and the shape noise is its pattern, as a
 // painted layer's mask and tile.
@@ -910,126 +887,46 @@ fn weather_cloud(layer: f32, deck: f32, kind: f32, w: vec4f) -> vec3f {
 // ---------------------------------------------------------------- the painted mask
 // `clouds::light` holds the same on the CPU, under test.
 
-// The painted mask's weight: the item's `paint_shape` where the paint cube
-// holds painted cloud, else 0 (the procedural weather places the cloud).
+// The painted mask's weight: 1 where the paint cube holds the sky's painted
+// clouds, else 0 (the procedural weather places the cloud).
 fn paint_weight() -> f32 {
-    return cp.paint_map.x * paint.v.w;
+    return cp.shadow_tone.w;
 }
 
-// The painted value at a point over the painting's `typical` cloud (1 at a
-// typical cloud): the painting's light there `m` (premultiplied luma) plus
-// `detail` of its fine texture (`m` over its blurred value), times `gain`.
-fn paint_value(m: f32, blurred: f32, typical: f32, gain: f32, detail: f32) -> f32 {
-    let v = m + detail * (m - blurred);
-    return max(gain * v / max(typical, 1e-3), 0.0);
+// The body the sheet has where the painted cloud covers `m` of the sky: whole
+// but where there is next to none. A thin painted cloud is a cloud too, and
+// its thinness is in what it takes from the painting (`followed`).
+fn paint_cover(m: f32) -> f32 {
+    return smoothstep(PAINT_CLEAR, PAINT_WHOLE, m);
 }
 
-// The cumulative share of the painting's histogram (`PaintStats.cdf`) at
-// bin `b`.
-fn paint_cdf(b: u32) -> f32 {
-    return paint.cdf[b / 4u][b % 4u];
-}
-
-// The rank of a painted value `r` (over the typical cloud) among the
-// painting's cloudy directions, 0 to 1: the histogram's cumulative share,
-// linear within a bin.
-fn paint_rank(r: f32) -> f32 {
-    let x = clamp(r, 0.0, PAINT_BIN_TOP) * f32(PAINT_BINS) / PAINT_BIN_TOP;
-    let b = min(u32(x), PAINT_BINS - 1u);
-    let below = select(0.0, paint_cdf(max(b, 1u) - 1u), b > 0u);
-    return mix(below, paint_cdf(b), clamp(x - f32(b), 0.0, 1.0));
-}
-
-// The painted cover at rank `rank` in its painting: clear below the
-// `clear` share (times `spread`), rising over PAINT_EDGE of the ranks to
-// the plateau's low end, `mean` at the median, the plateau's high end
-// PAINT_EDGE short of the `opaque` share (times `spread`), and PAINT_MAX
-// over it. The plateau runs PAINT_PLATEAU_LOW to PAINT_PLATEAU_HIGH times
-// the mean at `spread` 1 and is the mean alone at 0; so most of the
-// painted cloud is near the mean whatever the painting's own histogram,
-// with patches from full to clear.
-fn paint_opacity(rank: f32, mean: f32, spread: f32, clear: f32, opaque: f32) -> f32 {
-    let s = clamp(spread, 0.0, 1.0);
-    let m = clamp(mean, 0.02, 0.95);
-    let c = clamp(clear, 0.0, 0.3) * s;
-    let o = clamp(opaque, 0.0, 0.3) * s;
-    let lo = m * mix(1.0, PAINT_PLATEAU_LOW, s);
-    let hi = min(m * mix(1.0, PAINT_PLATEAU_HIGH, s), PAINT_MAX);
-    let top = mix(hi, PAINT_MAX, s);
-    let f = clamp(rank, 0.0, 1.0);
-    if f <= c {
-        return 0.0;
-    }
-    if f >= 1.0 - o {
-        return top;
-    }
-    if f < c + PAINT_EDGE {
-        return lo * smoothstep(c, c + PAINT_EDGE, f);
-    }
-    if f < 0.5 {
-        return mix(lo, m, (f - c - PAINT_EDGE) / max(0.5 - c - PAINT_EDGE, 1e-4));
-    }
-    let knee = 1.0 - o - PAINT_EDGE;
-    if f < knee {
-        return mix(m, hi, (f - 0.5) / max(knee - 0.5, 1e-4));
-    }
-    return mix(hi, top, smoothstep(knee, 1.0 - o, f));
-}
-
-// A painted value's cover (`paint_value`, `paint_rank`, `paint_opacity`):
-// none at or under PAINT_CLEAR of the typical cloud, so clear sky stays
-// clear and the march strides over it.
-fn paint_alpha(r: f32) -> f32 {
-    if r <= PAINT_CLEAR {
-        return 0.0;
-    }
-    return paint_opacity(paint_rank(r), cp.paint_form.x, cp.paint_form.y, cp.paint_look.x, cp.paint_look.y);
-}
-
-// The share of its own top the sheet keeps under the painted mask, by the
-// blurred painting's cover `alpha`: with `height` 1, PAINT_LOW_TOP where
-// the painting is thin and all of it where it is full (0.6 and over), so
-// the sheet is deepest in a painted bank's middle; with `height` 0 all of
-// it everywhere.
-fn paint_top(alpha: f32, height: f32) -> f32 {
-    return mix(1.0, mix(PAINT_LOW_TOP, 1.0, smoothstep(0.0, 0.6, alpha)), height);
-}
-
-// The density's scale by the elevation's sine `up` from the map's origin,
-// with the item's slant `slant`: at 1 a ray from the origin through the
-// slab at any elevation meets the painted column's optical depth (the
-// slab's `1 / sin` length taken out), so the painting's opacity holds from
-// the zenith to the horizon; at 0 the slab's own physical depth.
-fn paint_slant(up: f32, slant: f32) -> f32 {
-    return mix(1.0, max(up, PAINT_MIN_SINE), clamp(slant, 0.0, 1.0));
+// The share of its own top the sheet keeps where `m` of the painted sky is
+// cloud: PAINT_LOW_TOP where the painting is thin, all of it where it is
+// full, so the sheet is deepest in a painted bank's middle.
+fn paint_top(m: f32) -> f32 {
+    return mix(PAINT_LOW_TOP, 1.0, smoothstep(0.0, 0.6, m));
 }
 
 // The painted mask at world point `w` for a footprint of `foot` world
-// units: its cover (x), the blurred painting's cover (y, the sheet's top)
-// and the density's scale (z, `paint_slant`). The paint cube is read along
-// the direction from the map's origin to `w` itself, so the mask stands
-// where the sky paints it at every height and elevation; at the cube's
-// level for the footprint, carved by the painting's fine texture
-// (`paint_value`, `paint_alpha`). 0 where there is no mask.
-fn paint_at(w: vec3f, foot: f32) -> vec4f {
+// units: its cover (x), the share of its top the sheet keeps (y) and the
+// density's scale (z: the elevation's sine from the map's origin, so a ray
+// through the slab at any elevation meets one depth of cloud). The paint
+// cube is read along the direction from the map's origin to `w` itself, so
+// the mask stands where the sky paints it at every height and elevation, at
+// the cube's level for the footprint. 0 where there is no mask.
+fn paint_at(w: vec3f, foot: f32) -> vec3f {
     if paint_weight() <= 0.0 {
-        return vec4f(0.0);
+        return vec3f(0.0);
     }
     let len = max(length(w), 1.0);
     let dir = w / len;
     if dir.z <= 0.0 {
-        return vec4f(0.0);
+        return vec3f(0.0);
     }
-    let lod = max(log2(max(foot / (len * max(cp.paint_form.z, 1e-6)), 1e-4)), 0.0);
-    let at = vec3f(dir.xy, -dir.z);
-    let m = luma_of(textureSampleLevel(paint_cube, edge_smp, at, lod).rgb);
-    let blurred = luma_of(textureSampleLevel(paint_cube, edge_smp, at, lod + PAINT_BLUR).rgb);
-    let alpha = paint_alpha(paint_value(m, blurred, paint.v.x, cp.paint_map.y, cp.paint_map.z));
-    if alpha <= 0.0 {
-        return vec4f(0.0);
-    }
-    let broad = paint_alpha(paint_value(blurred, blurred, paint.v.x, cp.paint_map.y, 0.0));
-    return vec4f(alpha, broad, paint_slant(dir.z, cp.paint_form.w), 0.0);
+    let texel = 0.5 * PI / f32(textureDimensions(paint_cube).x);
+    let lod = max(log2(max(foot / (len * texel), 1e-4)), 0.0);
+    let m = textureSampleLevel(paint_cube, edge_smp, vec3f(dir.xy, -dir.z), lod).a;
+    return vec3f(paint_cover(m), paint_top(m), max(dir.z, PAINT_MIN_SINE));
 }
 
 // ---------------------------------------------------------------- march
@@ -1144,7 +1041,7 @@ const NO_LARGE: vec4f = vec4f(1.0, 0.5, 0.5, 0.5);
 
 // The weather at a point: its coverage, the cloud's top and how much of a
 // deck it is (`c`, `masked_weather`), and the density's scale there (`s`:
-// 1, or the painted mask's slant, `paint_slant`), and its own base over the
+// 1, or by the elevation in the painting's place, `paint_at`), and its own base over the
 // layer's (`base`, a share of the layer).
 struct Weather {
     c: vec3f,
@@ -1168,11 +1065,11 @@ fn base_of(kind: f32, flat: f32) -> f32 {
 // `paint_at`), its top lowered where the painting is thin (`paint_top`),
 // ending with the distance across the ground from the eye
 // (`distance_cover`). Clear, with no weather fetch, past that distance
-// and where a whole mask (`paint_shape` 1) paints no cloud.
+// and, in the painting's place, where it has no cloud.
 fn weather_at(w: vec3f, foot: f32) -> Weather {
     let fade = distance_cover(length(w.xy - cp.eye.xy), cp.depth.z);
     let k = paint_weight();
-    var p = vec4f(0.0);
+    var p = vec3f(0.0);
     if k > 0.0 && fade > 0.0 {
         p = paint_at(w, foot);
     }
@@ -1188,9 +1085,10 @@ fn weather_at(w: vec3f, foot: f32) -> Weather {
     let weather = textureSampleLevel(weather_tex, tile_smp, place * cp.scale.z + push * mix(BANK_PUSH, CELL_PUSH, towering()) * cp.scale.z / cp.scale.x, 0.0);
     let c = masked_weather(cp.layer.z, cp.march.w, cp.sun_light.w, weather, vec2f(p.x, k));
     let base = base_of(weather.g, c.z);
-    let top = min(c.y * rim_top(c.x, c.z), 1.0 - base) * mix(1.0, paint_top(p.y, cp.paint_map.w), k);
+    let top = min(c.y * rim_top(c.x, c.z), 1.0 - base) * mix(1.0, p.y, k);
     let scale = select(1.0, mix(1.0, p.z, k), p.x > 0.0);
-    return Weather(vec3f(c.x * fade, top, c.z), scale, base);
+    // In the painting's place `beyond` takes over from the march.
+    return Weather(vec3f(c.x * mix(fade, 1.0, k), top, c.z), scale, base);
 }
 
 // World point `w` in the shape's tiles (in the wind's frame).
@@ -1251,6 +1149,10 @@ fn shaped_cloud(w: vec3f, wc: vec3f, big: vec4f, detail: i32, foot: f32, near: f
     let thin = veil * thinned(scaled * height_gradient(hb, top, cp.ray_y.w, wc.z), cp.shape2.z);
     var c = shape_cloud(s, scaled, top, hb, cp.ray_y.w, wc.z);
     c = max(c, shut * DECK_BODY * (0.8 + 0.4 * s.g) * height_gradient(hb, top, cp.ray_y.w, wc.z));
+    // What the painting covers is cloud all over: the noise is its form and
+    // makes no holes the painting has not.
+    let body = paint_weight() * smoothstep(0.1, 0.6, cover);
+    c = max(c, body * PAINT_BODY * (0.6 + 0.8 * s.g) * height_gradient(hb, top, cp.ray_y.w, wc.z));
     if detail == SHAPE || c <= 0.0 {
         return vec4f(soften(c) * thin, hn, c, hollow);
     }
@@ -1272,7 +1174,8 @@ fn shaped_cloud(w: vec3f, wc: vec3f, big: vec4f, detail: i32, foot: f32, near: f
     let low = 1.0 - smoothstep(0.05, 0.3, hn);
     c = clamp(remap(c, FRAY * hangs * fray * low * (1.0 - 0.7 * wc.z), 1.0, 0.0, 1.0), 0.0, 1.0);
     let pit = min(hollow + 0.5 * fray * low, 1.0);
-    c = erode(c, d, hn, cp.scale.w * (1.0 - 0.6 * shut), cp.ray_y.w);
+    let whole_body = max(shut, body);
+    c = erode(c, d, hn, cp.scale.w * (1.0 - 0.6 * whole_body), cp.ray_y.w);
     if detail == EDGE_FINE && near > 0.0 && c > 0.0 && cp.shape2.x > 0.0 {
         // The edge noise: the detail again at `cp.shape2.w` of its size,
         // drawn out and curled as the detail, eating the thin parts.
@@ -1280,7 +1183,7 @@ fn shaped_cloud(w: vec3f, wc: vec3f, big: vec4f, detail: i32, foot: f32, near: f
         let pe = vec3f(along_wind(w.xy + cp.wind.xy * 2.0, cp.shape2.y), w.z) * inv + vec3f(d.g - 0.5, d.b - 0.5, 0.0) * 0.3 + EDGE_OFFSET;
         let edge_lod = lod_of(foot, inv, f32(textureDimensions(detail_tex).x));
         let e = mix(vec4f(0.5), textureSampleLevel(detail_tex, tile_smp, pe, edge_lod), near);
-        c = edge_erode(c, e, hn, cp.shape2.x * near * (1.0 - 0.6 * shut));
+        c = edge_erode(c, e, hn, cp.shape2.x * near * (1.0 - 0.6 * whole_body));
     }
     return vec4f(soften(c) * thin, hn, lump, pit);
 }
@@ -1421,6 +1324,7 @@ fn march_layer(px: vec2f, stored: f32) -> Marched {
     let open_sky = luma_of(sky_lit);
     let ground_luma = luma_of(ground);
     let overcast = closed();
+    let mask_share = paint_weight();
     let sun_hue = sqrt(hue_of(sun_light));
     let detail_reach = DETAIL_REACH * reach;
     let widest = (r.y - r.x) / ACROSS;
@@ -1514,7 +1418,10 @@ fn march_layer(px: vec2f, stored: f32) -> Marched {
             // Energy-conserving: what one step scatters, as the step's
             // own extinction lets it (albedo 1).
             light += trans * shown * (1.0 - tr);
-            lit += trans * clamp(luma_of(s) / max(open_light, 1e-5), 0.0, 1.0) * (1.0 - tr);
+            // In the painting's place the relief is mostly the dents of the
+            // cloud's own face: the painting has the broad light already.
+            let own_lit = clamp(luma_of(s) / max(open_light, 1e-5), 0.0, 1.0);
+            lit += trans * mix(own_lit, smoothstep(0.85, 0.15, c.w), RELIEF_DENTS * mask_share) * (1.0 - tr);
             front += t * trans * (1.0 - tr);
             trans *= tr;
             t += step;
@@ -1556,15 +1463,20 @@ fn marched(light: vec3f, lit: f32, front: f32, trans: f32, dir: vec3f, len: f32,
     let h = haze(dist, reach);
     let volumetric = squeeze(tone_capped(light / gathered, dir, white), luma_of(cp.mid_tone.rgb), cp.light3.z);
     let graded = mix(volumetric, painted(ramp_at(lit / gathered), dir, cos_sun), cp.light3.w);
-    let colour = mix(graded, haze_colour(dir), h);
+    let own = mix(graded, haze_colour(dir), h);
+    // In the painting's place the cloud has the painted cloud's colour, which
+    // has the haze in it, and its cover, and goes where the painting goes.
+    if paint_weight() > 0.0 {
+        let there = cover * followed(normalize(cp.eye.xyz + dir * dist), lit / gathered);
+        return Marched(vec4f(there.rgb, 1.0 - there.a), front_t);
+    }
     // The cover also fades below the fade's elevation at the horizon, so
-    // the painted horizon (its haze and mountains) stays, and over a sky
-    // with painted cloud layers below the blend band, where they draw.
-    let alpha = cover * smoothstep(0.0, max(cp.sun.w, 1e-3), abs(dir.z)) * volume_share(dir.z);
+    // the painted horizon (its haze and mountains) stays.
+    let alpha = cover * smoothstep(0.0, max(cp.sun.w, 1e-3), abs(dir.z));
     if alpha <= 1e-4 {
         return nothing();
     }
-    return Marched(vec4f(colour * alpha, 1.0 - alpha), front_t);
+    return Marched(vec4f(own * alpha, 1.0 - alpha), front_t);
 }
 
 // The cirrus along a ray: its display colour, its alpha and its view depth.
@@ -1601,7 +1513,7 @@ fn cirrus(d: vec3f, stop: f32) -> Cirrus {
     let dist = t * len;
     let reach = 2.0 * cp.depth.z;
     let across = length(w.xy - cp.eye.xy);
-    let fade = (1.0 - smoothstep(0.5 * reach, reach, across)) * smoothstep(0.0, max(cp.sun.w, 1e-3), abs(dir.z)) * volume_share(dir.z);
+    let fade = (1.0 - smoothstep(0.5 * reach, reach, across)) * smoothstep(0.0, max(cp.sun.w, 1e-3), abs(dir.z));
     if fade <= 0.0 {
         return none;
     }
@@ -1637,11 +1549,36 @@ fn cirrus(d: vec3f, stop: f32) -> Cirrus {
     return Cirrus(colour, alpha, t);
 }
 
+// The layer beyond the march's reach, down to the horizon and under it, in the
+// painting's place: where the ray `d` (unit along forward) meets the sheet
+// farther off than its cloud goes (`distance_cover`), the painted cloud alone,
+// too far for form or parallax, takes over from the marched `near`, up to the
+// scene's surface at `stop`.
+fn beyond(near: Marched, d: vec3f, stop: f32) -> Marched {
+    if paint_weight() <= 0.0 {
+        return near;
+    }
+    let reach = cp.depth.z / length(d);
+    var enter = reach;
+    if d.z > 1e-6 {
+        enter = clamp((cp.layer.x - cp.eye.z) / d.z, 0.0, reach);
+    }
+    let gone = 1.0 - distance_cover(enter * length(d.xy), cp.depth.z);
+    if gone <= 0.0 || enter >= stop {
+        return near;
+    }
+    let far = followed(normalize(d), RELIEF_EVEN);
+    if far.a <= 0.0 {
+        return near;
+    }
+    return Marched(mix(near.colour, vec4f(far.rgb, 1.0 - far.a), gone), min(near.front, enter));
+}
+
 // The layer along the ray through scene texel `px`, over the cirrus
 // above it: the layer's light, then the cirrus's through what the layer
 // lets by.
 fn march(px: vec2f, stored: f32) -> Marched {
-    let layer = march_layer(px, stored);
+    let layer = beyond(march_layer(px, stored), ray_at(px), surface_t(stored));
     let ci = cirrus(ray_at(px), surface_t(stored));
     if ci.alpha <= 0.0 {
         return layer;
@@ -1814,7 +1751,7 @@ fn shaft_line() -> ShaftLine {
 // the share of the texel's scene pixels that are sky, by the glow round
 // the sun. The shafts' taps read it filtered, one fetch each, rather than
 // the history, a full-resolution depth and the glow at every tap
-// (docs/engine/native-render/post/clouds.md, "Shafts").
+// (docs/engine/native-render/post/clouds.md, "The shafts").
 @fragment
 fn fs_shaft_source(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     let line = shaft_line();
@@ -1874,42 +1811,13 @@ fn fs_shafts(@builtin(position) pos: vec4f) -> @location(0) vec4f {
 
 // ---------------------------------------------------------------- composite
 
-// The painting's grain over the half-resolution cloud `c` (premultiplied,
-// transmittance in a) at the full-resolution ray `d` (unit along forward)
-// whose cloud's front is at view depth `front`: its opacity times the
-// painting's value over its blurred twin there (`(m / m_blur)^k`, `k` the
-// item's `paint_grain`), read along the direction from the map's origin
-// as the march reads it (`paint_at`), so the painted tile's texture is
-// sharp over a soft body (Sea of Thieves's full-resolution detail).
-fn grained(c: vec4f, d: vec3f, front: f32) -> vec4f {
-    let k = cp.paint_look.z;
-    let alpha = 1.0 - c.a;
-    if k <= 0.0 || paint_weight() <= 0.0 || alpha <= 1e-3 || front >= 0.5 * FAR {
-        return c;
-    }
-    let w = cp.eye.xyz + d * front;
-    let len = max(length(w), 1.0);
-    let dir = w / len;
-    if dir.z <= 0.0 {
-        return c;
-    }
-    let foot = front * length(d) * cone() / max(cp.march.x, 1.0);
-    let lod = max(log2(max(foot / (len * max(cp.paint_form.z, 1e-6)), 1e-4)), 0.0);
-    let at = vec3f(dir.xy, -dir.z);
-    let m = luma_of(textureSampleLevel(paint_cube, edge_smp, at, lod).rgb);
-    let blurred = luma_of(textureSampleLevel(paint_cube, edge_smp, at, lod + PAINT_BLUR).rgb);
-    let ratio = clamp((m + PAINT_GRAIN_FLOOR) / (blurred + PAINT_GRAIN_FLOOR), 1.0 / PAINT_GRAIN_SPAN, PAINT_GRAIN_SPAN);
-    let a = clamp(alpha * pow(ratio, k * paint_weight()), 0.0, 1.0);
-    return vec4f(c.rgb * (a / alpha), 1.0 - a);
-}
-
 @fragment
 fn fs_composite(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     let uv = pos.xy / (cp.march.x * cp.sizes.xy);
     // The front is the march's (a quarter of the history's texels).
     let m = clamp(vec2i(floor(sparse_of(floor(pos.xy / cp.march.x)))), vec2i(0), vec2i(textureDimensions(dist_tex)) - 1);
     let front = textureLoad(dist_tex, m, 0).r;
-    let c = grained(textureSampleLevel(tex_a, edge_smp, uv, 0.0), ray_at(pos.xy), front);
+    let c = textureSampleLevel(tex_a, edge_smp, uv, 0.0);
     let surface = surface_t(textureLoad(scene_depth, vec2i(floor(pos.xy)), 0));
     // 0 where the pixel's surface stands in front of the cloud.
     let shown = smoothstep(front * 0.9, front, surface);

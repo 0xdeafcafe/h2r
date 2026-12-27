@@ -36,6 +36,9 @@ impl Sky for App {
     }
 
     fn cover(&mut self) -> Option<(f32, bool)> {
+        if clouds::in_its_sky(self) {
+            return self.sky_cover().map(|(_, cover)| (cover, false));
+        }
         clouds::cover(self)
     }
 
@@ -64,6 +67,9 @@ impl Sky for App {
     }
 
     fn set_cover(&mut self, cover: Option<f32>, begin: bool) -> Result<(), String> {
+        if clouds::in_its_sky(self) {
+            return cover.map_or(Ok(()), |cover| self.sky_set_cover(cover, begin));
+        }
         clouds::set_cover(self, cover, begin).map(drop)
     }
 

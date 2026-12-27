@@ -103,7 +103,6 @@ fn the_check_lists_its_rows_in_problems_while_it_is_on() {
 fn a_row_says_where_it_opens() {
     let row = |place: Place| problem("left_out", Severity::Note, "x".into(), "x", &place);
     assert_eq!(row(Place::Tag("bitm:a\\b".into())).asset.as_deref(), Some("tag:bitm:a\\b"));
-    assert_eq!(row(Place::Sky).field.as_deref(), Some("sky"));
     assert_eq!(row(Place::Script("day".into())).field.as_deref(), Some("script day"));
     assert_eq!(row(Place::Placements(Some(11))).field.as_deref(), Some("placements"));
     assert_eq!(row(Place::Map).field, None);

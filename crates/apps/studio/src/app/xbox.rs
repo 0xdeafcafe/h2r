@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 use ::content::disc_mark::{self, Way};
 use ::content::package::Item;
 use ::content::store::write_atomic;
-use ::workspace::xbox::{self, Fate, Place, Project, Swap, Unit};
+use ::workspace::xbox::{self, Fate, Place, Project, Unit};
 use scenario_edit::marker_view::game_markers::record::tail_len;
 use scenario_edit::save::PreviewSnapshot;
 use serde_json::json;
@@ -167,8 +167,6 @@ struct Work {
     with: Option<Arc<With>>,
     tree: PathBuf,
     items: Vec<(String, usize, Item)>,
-    /// `sources/<map>` of a level made here.
-    sources: Option<PathBuf>,
     of_disc: bool,
     lacks: Vec<String>,
 }
@@ -213,12 +211,8 @@ impl Work {
         let mut level = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
         let tail = tail_len(&mut Cursor::new(&level), level.len() as u64) as usize;
         level.truncate(level.len() - tail);
-        let painted = self.sources.as_deref().map(starter_map::sky::with_clouds_painted).transpose();
-        let painted = painted.map_err(|e| e.to_string())?.flatten();
-        let skies: Vec<_> = painted.into_iter().map(|[was, now]| Swap { was, now }).collect();
         let items: Vec<_> = self.items.iter().map(|(package, n, item)| (package.as_str(), *n, item)).collect();
-        let project =
-            Project { items: &items, map: &self.map, skies: &skies, flag_areas: tail > 0, lacks: &self.lacks };
+        let project = Project { items: &items, map: &self.map, flag_areas: tail > 0, lacks: &self.lacks };
         let made = xbox::make(&level, &project)?;
         Ok(Made { check: made.check, bytes: made.bytes, of_disc: self.of_disc || disc_mark::holds(&level) })
     }
@@ -353,14 +347,12 @@ impl App {
         }
         let with = self.level_package().cloned();
         lacks.extend(with.iter().flat_map(|w| w.left.iter().cloned()));
-        let made_here = self.structure_package().and_then(|name| self.structure_package_dir(&name).ok());
         let work = Work {
             dir,
             map: job.map.clone(),
             with,
             tree: self.tags_root(),
             items: self.carried_items(),
-            sources: made_here.map(|dir| dir.join("sources").join(&job.map)),
             of_disc: job.of_disc,
             lacks,
         };
@@ -608,7 +600,6 @@ pub(crate) fn place_word(place: &Place) -> Option<String> {
         Place::Map | Place::Item { .. } | Place::Tag(_) => None,
         Place::Placements(_) => Some("placements".into()),
         Place::Script(name) => Some(format!("script {name}")),
-        Place::Sky => Some("sky".into()),
     }
 }
 
@@ -684,7 +675,6 @@ impl App {
     /// Opens what a row that is no tag and no item is about.
     pub(super) fn open_xbox_row(&mut self, p: &Problem) -> Result<(), String> {
         match p.field.as_deref() {
-            Some("sky") => return self.open_skybox(None),
             Some("placements") => {
                 self.open_world()?;
                 self.choose_level_tab(LevelTab::Outliner);

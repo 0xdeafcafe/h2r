@@ -181,16 +181,16 @@ fn a_script_does_not_call_what_the_original_has_not() {
 }
 
 #[test]
-fn clouds_with_depth_are_painted_and_the_sky_keeps_its_size() {
+fn a_made_sky_keeps_its_size_and_the_clouds_with_depth_are_left_out() {
     let mut set = plain();
     set.add_group(cc(b"clds"), None, None);
     set.add_tag(cc(b"clds"), "sky\\clouds", TagPayload::Built(Block::zeroed(0x124))).unwrap();
-    bitmap(&mut set, DOME, picture(1));
-    let source = built(&set);
-    let swaps = [Swap { was: picture(1), now: picture(2) }];
-    let made = make(&source, &Project { map: "tiny", skies: &swaps, ..Project::default() }).unwrap();
-    assert_eq!(told(&made.check, Fate::LeftOut), [""; 0], "the clouds are told once");
-    assert_eq!(told(&made.check, Fate::Turned), ["stage (2048 by 1024)", "The clouds with depth"]);
+    bitmap(&mut set, DOME, picture(2));
+    let made = made(&set);
+    let left: Vec<_> = made.check.of(Fate::LeftOut).collect();
+    let [left] = left[..] else { panic!("{:?}", made.check.rows) };
+    assert!(left.what == "clouds (clds)" && left.why.contains("the clouds painted"), "{left:?}");
+    assert_eq!(told(&made.check, Fate::Turned), ["stage (2048 by 1024)"]);
 
     let bytes = made.bytes.unwrap();
     let mut map = Map::from_reader(Cursor::new(&bytes[..])).unwrap();
@@ -201,12 +201,7 @@ fn clouds_with_depth_are_painted_and_the_sky_keeps_its_size() {
     let lod = image.lods[0].unwrap();
     assert_eq!(lod.size, LARGEST_PICTURE);
     let texels = map.read_file_range(lod.pointer.offset.into(), 4).unwrap();
-    assert_eq!(texels, [2, 0x80, 2, 0x40], "the painted one, the higher colour first");
-    // A sky that is not the one the map has is not put in it.
-    let other = [Swap { was: picture(3), now: picture(4) }];
-    let made = make(&source, &Project { map: "tiny", skies: &other, ..Project::default() }).unwrap();
-    assert_eq!(told(&made.check, Fate::LeftOut), ["The clouds with depth"]);
-    assert!(made.check.rows[0].why.contains("build the level again"), "{:?}", made.check.rows);
+    assert_eq!(texels, [2, 0x80, 2, 0x40], "the higher colour first");
 }
 
 #[test]

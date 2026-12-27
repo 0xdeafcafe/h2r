@@ -182,7 +182,7 @@ The Building tool makes buildings of the structures of the disc's levels ([the t
 
 ## A map made here
 
-**File > New scenario…**, or **New scenario…** on Home, builds a map out of the open disc with `h2studio`'s own dialog and builder ([New maps](../studio/editor-scenario.md#new-maps)): its ground, sky, clouds with depth and the things on it.
+**File > New scenario…**, or **New scenario…** on Home, builds a map out of the open disc with `h2studio`'s own dialog and builder ([New maps](../studio/editor-scenario.md#new-maps)): its ground, sky with its clouds and the things on it.
 
 ```text
  dialog ─> build {ask, package} ─> worker of its own ─> starter_map over the disc
@@ -207,7 +207,7 @@ The Building tool makes buildings of the structures of the disc's levels ([the t
 - **Build it in** in Ground builds the open map again with the ground as it is, and **Build** in the Skybox under the sky and the clouds it has. Both build the map as it is saved, and are refused while it has edits that are not. The map opens again with the same tool or page, seen as before.
 - **Place** and **Update** of the Building tool stand the building in hand in the map, and **Take it out** builds the map without it. Studio keeps the building's shape in `/data/studio/buildings`, sealed as made of the disc, and the build finds its materials' pictures on the disc (`made_maps::Building`, `level_read::chunks::textures`).
 - **Tools > Block-out** draws the plain shapes the map is made of, as in `h2studio` ([blockout.md](../studio/blockout.md#in-the-browser)). **Build** in its pane builds the map with them. Ground's **Take the floor plate away** is an edit of them too.
-- Its clouds with depth are kept in its sky (`sky_edit::Sky::depth`), where the build reads them. In any other level they are an item of a package ([clouds-editor.md](../studio/clouds-editor.md#in-the-browser)).
+- Its clouds are its sky's, once, and the build gives them their depth ([one set of clouds](../studio/design/skybox.md#one-set-of-clouds)). A level of the disc may have clouds with depth beside its sky, as an item of a package ([clouds-editor.md](../studio/clouds-editor.md#in-the-browser)).
 - Save puts what is edited into the package saves go to, as for a level of the disc. File > **Save patched copy** downloads the whole map, which the game plays.
 - A browser with no room keeps the map until the page is closed, and says so.
 - **Delete…** on Home asks once more, then drops the package and the map. What other packages change of it stays in them.

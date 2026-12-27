@@ -24,6 +24,9 @@ pub struct LevelLook {
     /// of the light the layer was made for.
     #[serde(with = "own_light", skip_serializing_if = "Option::is_none")]
     pub own_light: Option<OwnLight>,
+    /// The sky's painted clouds they stand in for, by their shaders' datums.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub painted: Vec<u32>,
     /// The Lighting row: Dynamic, or Retail.
     pub dynamic: bool,
     /// The Lighting look, by its id.
@@ -48,6 +51,7 @@ impl Default for LevelLook {
             tag_sun: None,
             clouds: None,
             own_light: None,
+            painted: Vec::new(),
             dynamic: true,
             view: View::Game,
             world: true,

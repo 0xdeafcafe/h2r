@@ -14,7 +14,8 @@
 //! the cycle from the hour shown at the chosen speed; the cycle type and
 //! speed are menus (Real time is the map's world's day,
 //! `environment::speeds`). The cloud slider sets the cover of the level's
-//! clouds with depth from clear to overcast (`app::clouds::set_cover`), live
+//! clouds from clear to overcast, those of its own sky
+//! (`App::sky_set_cover`) or of its tag (`app::clouds::set_cover`), live
 //! while it drags; a level that has none reads None. Grabbing the
 //! sun moves it over the dome (`environment::set_sun`): on the world's
 //! day path the bar follows its hour, off it the bar reads "Custom sun"
@@ -405,7 +406,7 @@ impl Daylight {
         cloud_icon(&dl, icon_at, if icon_hover { theme::TEXT } else { theme::DIM });
         if icon_hover {
             ui.tooltip_text(match (cover, cover_set) {
-                (None, _) => "Cloud cover: this level has no clouds with depth. The Sky tool adds them".to_owned(),
+                (None, _) => "Cloud cover: this level has no clouds to change. The Sky tool adds them".to_owned(),
                 (Some(_), true) => format!("Cloud cover: changed. Click for {}", clouds::WAS_ONE),
                 (Some(_), false) => "Cloud cover: how much of the sky is cloud. Drag the slider to change it".to_owned(),
             });

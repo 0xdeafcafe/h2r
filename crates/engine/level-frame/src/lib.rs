@@ -233,6 +233,9 @@ pub struct Look {
     pub tag_sun: Option<[f32; 3]>,
     /// The map's cloud layer (`clds`), none for a clear sky.
     pub clouds: Option<sky_clouds::SkyClouds>,
+    /// The sky's painted clouds they stand in for, by their shaders' datums
+    /// (the `clds` tag's list, `sky_clouds::set_painted`).
+    pub painted: Vec<u32>,
     /// The view's fog ramps (`ViewFog::of_sky` from the sky tag), which the
     /// stages' constants and the graph's volumes read; `None`: no fog.
     pub fog: Option<frame_scene::ViewFog>,
@@ -255,6 +258,7 @@ impl Look {
             tag_sun: None,
             fog: None,
             clouds: None,
+            painted: Vec::new(),
             sky: [0.45, 0.6, 0.85, 1.0],
             lighting: Lighting::Dynamic,
             debug: native_render::debug_mode::DebugMode::Lit,
@@ -297,6 +301,7 @@ impl Look {
         }
         sun_live::set_scale(self.sun_scale);
         sky_clouds::set(self.clouds);
+        sky_clouds::set_painted(self.painted.clone());
     }
 }
 
@@ -528,12 +533,14 @@ mod tests {
     /// layer away with `None`: the frame draws the look, not what was there.
     #[test]
     fn the_look_puts_its_clouds_in_force() {
-        let look = Look { clouds: Some(sky_clouds::SkyClouds::default()), ..Look::noon() };
+        let look = Look { clouds: Some(sky_clouds::SkyClouds::default()), painted: vec![0xe1a0_0003], ..Look::noon() };
         look.put_in_force();
         assert_eq!(sky_clouds::loaded(), look.clouds);
+        assert_eq!(sky_clouds::painted(), look.painted, "with the painted clouds they stand in for");
         assert_eq!(look.options().clouds, Clouds::On);
         Look::noon().put_in_force();
         assert_eq!(sky_clouds::loaded(), None, "no layer in the look, none in force");
+        assert!(sky_clouds::painted().is_empty());
         assert_eq!(Look::noon().options().clouds, Clouds::Off);
     }
 

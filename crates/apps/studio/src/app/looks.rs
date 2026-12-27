@@ -1,11 +1,10 @@
 //! Ready-made looks (docs/apps/studio/design/skybox.md, "Ready-made looks"):
-//! a sky, clouds with depth and mist given to a level as one step of Undo.
+//! a sky with its clouds, and mist, given to a level as one step of Undo.
 //! One that is pointed at is in Studio's picture for as long as it is
 //! ([`super::environment::level_look`]), and the level keeps its own.
 
 use std::time::Duration;
 
-use sky_edit::Sky;
 use sky_edit::looks::{self, LOOKS, Look};
 use timeline::host_clock::Instant;
 
@@ -39,12 +38,6 @@ impl App {
         self.fog_refusal()
     }
 
-    /// A look sets clouds with depth in the level: it has some, or is a map
-    /// made here, which a build gives them.
-    pub fn look_has_clouds(&mut self) -> bool {
-        LOOKS.first().is_some_and(|look| clouds::of_look(self, look.clouds).is_some())
-    }
-
     /// What of the level a look leaves alone, in words: the mist that was
     /// placed in it.
     pub fn look_keeps(&self) -> Option<String> {
@@ -55,16 +48,15 @@ impl App {
         }
     }
 
-    /// The look the level's sky and mist still are, whatever its clouds with
-    /// depth.
+    /// The look the level's sky and mist still are.
     pub fn look_now(&self) -> Option<&'static Look> {
-        let sky = Sky { depth: String::new(), ..self.level_sky()?.clone() };
-        LOOKS.iter().find(|look| [true, false].iter().any(|&depth| look.sky(depth) == sky) && self.fog_is_of(look))
+        let sky = self.level_sky()?;
+        LOOKS.iter().find(|look| look.sky() == *sky && self.fog_is_of(look))
     }
 
-    /// Gives the level the look `name`: its sky, its clouds with depth where
-    /// the level has some or is a map made here, and its mist over the ground,
-    /// all in one step of Undo or none of it.
+    /// Gives the level the look `name`: its sky, and its mist over the ground,
+    /// all in one step of Undo or none of it. The layer of a level that has
+    /// clouds with depth is made that of the sky's clouds.
     pub fn look_give(&mut self, name: &str) -> Result<(), String> {
         let look = looks::named(name).ok_or_else(|| {
             let names: Vec<&str> = LOOKS.iter().map(|look| look.name).collect();
@@ -77,11 +69,8 @@ impl App {
         if let Some(why) = self.look_off() {
             return Err(why);
         }
-        let (layer, clouds) = (clouds::in_style(self, look.clouds), clouds::of_look(self, look.clouds));
-        let mut sky = look.sky(clouds.is_some());
-        if self.pairing.environment.own.made_here() {
-            sky.depth = clouds.as_ref().map(clouds::fields_text).unwrap_or_default();
-        }
+        let sky = look.sky();
+        let layer = clouds::of_look(self, &sky);
         let fog = self.fog_of_look(look, &sky)?;
         self.fog_let_go();
         self.level_look_change(sky, fog, layer)?;

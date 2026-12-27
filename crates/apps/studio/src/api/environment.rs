@@ -203,6 +203,9 @@ fn set(app: &mut App, p: &P) -> Reply {
             if c.is_some_and(|c| !(0.0..=1.0).contains(&c)) {
                 return Err(err(code::INVALID_PARAMS, "cloud_cover is 0 (clear) to 1 (overcast)"));
             }
+            if clouds::in_its_sky(app) {
+                return Err(refused(clouds::IN_ITS_SKY));
+            }
             if !clouds::has_layer(app) {
                 return Err(refused(clouds::find(app).map_or_else(|w| w, |t| format!("{} has no clds tag: clouds.save {{add: true}} makes one", t.map))));
             }

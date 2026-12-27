@@ -52,16 +52,6 @@ pub(super) struct Plan {
     pub raw: Vec<(RawPointer, u32, Vec<u8>)>,
     pub smaller: Vec<Smaller>,
     pub large: Vec<Large>,
-    /// Which of the swaps found their picture.
-    pub swapped: Vec<bool>,
-}
-
-/// A picture of the map to put another in the place of: the bytes it is
-/// stored as, and those that go there, as many.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Swap {
-    pub was: Vec<u8>,
-    pub now: Vec<u8>,
 }
 
 /// A two-dimensional picture as it is stored, its largest copy first.
@@ -187,10 +177,10 @@ fn word(b: &[u8], at: usize) -> u32 {
     u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
 }
 
-/// What to write over `map` so that its own pictures are the ones `swaps`
-/// has and none is too large. The disc's shared pictures are the disc's.
-pub(super) fn plan<R: Read + Seek>(map: &mut Map<R>, swaps: &[Swap]) -> map::Result<Plan> {
-    let mut out = Plan { swapped: vec![false; swaps.len()], ..Plan::default() };
+/// What to write over `map` so that none of its own pictures is too large.
+/// The disc's shared pictures are the disc's.
+pub(super) fn plan<R: Read + Seek>(map: &mut Map<R>) -> map::Result<Plan> {
+    let mut out = Plan::default();
     // What became of the bytes a pointer names: two records may share them.
     let mut done: BTreeMap<u32, Option<Stored>> = BTreeMap::new();
     let mut seen = BTreeSet::new();
@@ -214,40 +204,26 @@ pub(super) fn plan<R: Read + Seek>(map: &mut Map<R>, swaps: &[Swap]) -> map::Res
             else {
                 continue;
             };
-            let swap = swaps.iter().position(|s| s.was.len() == size as usize);
-            if size <= MOST && swap.is_none() {
+            if size <= MOST {
                 continue;
             }
             let sides = [half(&record, 4), half(&record, 6)];
             let fitted = match done.get(&raw.offset) {
                 Some(done) => done.clone(),
                 None => {
-                    let mut bytes = map.read_file_range(raw.offset.into(), size.into())?;
-                    if let Some(n) = swap.filter(|n| swaps[*n].was == bytes) {
-                        out.swapped[n] = true;
-                        bytes.clone_from(&swaps[n].now);
-                        out.raw.push((raw, size, bytes.clone()));
-                    }
+                    let bytes = map.read_file_range(raw.offset.into(), size.into())?;
                     let stored = Stored { format: half(&record, 0xc), size: sides, copies: half(&record, 0x14), bytes };
                     // A cube or a volume, and one whose copies are kept in
                     // places of their own, is as it is.
                     let plain = half(&record, 0xa) == 0 && word(&record, 0x38) == 0 && word(&record, 0x3c) == 0;
-                    let fitted = if size <= MOST {
-                        Some(stored)
-                    } else {
-                        Some(stored).filter(|_| plain).and_then(Stored::fitted)
-                    };
-                    if let Some(f) = fitted.as_ref().filter(|_| size > MOST) {
-                        out.raw.retain(|(at, ..)| at.offset != raw.offset);
+                    let fitted = Some(stored).filter(|_| plain).and_then(Stored::fitted);
+                    if let Some(f) = &fitted {
                         out.raw.push((raw, size, f.bytes.clone()));
                     }
                     done.insert(raw.offset, fitted.clone());
                     fitted
                 }
             };
-            if size <= MOST {
-                continue;
-            }
             let Some(now) = fitted else {
                 out.large.push(Large { tag: tag.clone(), size: sides, bytes: size });
                 continue;

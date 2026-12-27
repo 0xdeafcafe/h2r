@@ -687,7 +687,8 @@ pub(in crate::ui) fn page_picture(cx: &mut Cx<'_, '_>, room: [f32; 2]) -> Result
     let day = crate::app::environment::picture_light(cx.app, now);
     // What is shown for a moment, or hidden, is in no document.
     crate::app::clouds::sync(cx.app);
-    let clouds = sky_clouds::loaded().map(|layer| crate::app::clouds_render::over_level(cx.app, &layer, now, camera.eye()[2]));
+    let clouds = sky_clouds::loaded().filter(|_| !crate::app::environment::level_clouds::in_the_painting(cx.app));
+    let clouds = clouds.map(|layer| crate::app::clouds_render::over_level(cx.app, &layer, now, camera.eye()[2]));
     let given = crate::app::environment::picture_clouds_light(cx.app, now).map(|(_, light)| light);
     let land = Land {
         art: cx.app.read_level_art(cx.gpu.ctx),
