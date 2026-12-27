@@ -17,7 +17,8 @@
 //! The mist of a map made here (`starter_map::fog`) is changed as any level's
 //! is, in its session ([`crate::app::level_fog`]), and written here as it goes.
 //! So is every level's in the browser, which has no Save for it: there it is
-//! the fog document `h2studio` saves, in Unsorted ([`keep_mist`]).
+//! the fog document `h2studio` saves, in the package edits go to
+//! ([`keep_mist`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
@@ -34,6 +35,8 @@ use water_edit::Waters;
 
 use super::super::environment_undo::MERGE;
 use super::super::package_doc;
+#[cfg(not(feature = "native"))]
+use super::super::patch_store::package_label;
 use super::{level_look, level_sky, level_water};
 use crate::app::{App, light_sets, sky_scene};
 use crate::viewport::worn::Worn;
@@ -409,7 +412,7 @@ fn lay_kept_mist(app: &mut App, key: &Key) -> Result<(), String> {
     }
     let Some(doc) = kept_mist(&app.data_root(), package, &key.map)? else { return Ok(()) };
     app.session.open_fog(&doc).map_err(|e| e.to_string())?;
-    app.info(format!("{}: with the fog this browser keeps for it", key.map));
+    app.info(format!("{}: with the fog this browser keeps for it, in {}", key.map, package_label(package)));
     Ok(())
 }
 
@@ -448,6 +451,15 @@ fn note_mist(app: &mut App) {
         Ok(doc) => app.pairing.environment.own.mist.put(doc),
         Err(why) => app.pairing.environment.own.problem = Some(why.to_string()),
     }
+}
+
+/// The package that has the level's sky, water and fog, where any of them is
+/// there and a copy of the map has none of it.
+#[cfg(not(feature = "native"))]
+pub(crate) fn kept_in(app: &App) -> Option<&str> {
+    let own = &app.pairing.environment.own;
+    let Home::Edits(package) = &own.key.as_ref()?.home else { return None };
+    (own.sky.doc.is_some() || own.water.doc.is_some() || own.mist.doc.is_some()).then_some(package)
 }
 
 /// The sky tags the open level has, and how strong the light of the first is.
@@ -492,7 +504,10 @@ fn write(app: &mut App) -> Result<(), String> {
     if mist {
         match &key.home {
             Home::Map(_) => starter_map::fog::write(&sources, own.mist.doc.as_ref()).map_err(|e| e.to_string())?,
-            Home::Edits(package) => keep_mist(&data, package, &key.map, own.mist.doc.as_ref())?,
+            Home::Edits(package) => {
+                keep_mist(&data, package, &key.map, own.mist.doc.as_ref())?;
+                app.package_sets.changed();
+            }
         }
         if still_open {
             app.session.mark_fog_saved();
@@ -706,6 +721,9 @@ fn give_game(app: &mut App) -> Result<(), String> {
         &text,
     )
     .map_err(|e| e.to_string())?;
+    if changed {
+        app.packages_changed();
+    }
     // A paired game loads its world again, as it does for placed water.
     app.water.reload_outbox |= changed;
     Ok(())

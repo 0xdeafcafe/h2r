@@ -54,7 +54,7 @@ const LOOKED: &str = "sky-looked";
 const OWN: &str = "sky-own";
 
 #[cfg(feature = "native")]
-fn shows(app: &App) -> bool {
+pub(in crate::ui) fn shows(app: &App) -> bool {
     app.front_page() == Page::Sky && app.loaded_halo1().is_none() && app.campaign_evolved_view().is_none()
 }
 
@@ -360,7 +360,7 @@ impl Skybox {
             return "Reading your disc. What you asked for is done as soon as it is read.".to_owned();
         }
         if app.level_sky().is_none() {
-            return "This is the sky the level was made with. Make it yours to change it, or open another".to_owned();
+            return "This is the sky the level was made with.".to_owned();
         }
         match app.level_sky_reading().len() {
             0 => {}

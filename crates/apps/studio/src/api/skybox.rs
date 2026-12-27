@@ -26,7 +26,7 @@ const LIBRARY: MethodDef = def(
 
 const OPEN: MethodDef = def(
     m::SKYBOX_OPEN,
-    "One of the game's skies as a sky of pieces: each part of its model a piece where it is, with the level's light. The open level's own sky with nothing given, the first of `map` with no `sky`. Nothing changes: skybox.take puts it, or some of its layers, on the level. `notes` says what did not come across. REFUSED for a map or a sky that is not there",
+    "One of the game's skies as a sky of pieces, each where it is, with the level's light. The open level's own sky with nothing given, the first of `map` with no `sky`. Nothing changes: skybox.take puts it, or some of its layers, on the level. `notes` says what did not come across. REFUSED for a map or a sky that is not there",
     r#"{"map?":"string","sky?":"string (a sky tag's path)"}"#,
     r#"{"sky":"object","notes":"[string]"}"#,
     r#"{}"#,

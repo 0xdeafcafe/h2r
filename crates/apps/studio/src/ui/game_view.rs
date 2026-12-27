@@ -62,9 +62,10 @@ pub struct GameViewUi {
 }
 
 /// Whether the picture leaves room under it for a line of words. The
-/// cutscene stage and the World say theirs elsewhere.
+/// cutscene stage, the World and the Skybox say theirs elsewhere.
 pub(super) fn keeps_line(app: &App) -> bool {
-    !super::frame::cinematics_in_front(app) && !super::screens::world::shows(app)
+    use super::screens::{skybox, world};
+    !super::frame::cinematics_in_front(app) && !world::shows(app) && !skybox::shows(app)
 }
 
 /// One measurement for both the launch and later resize requests.

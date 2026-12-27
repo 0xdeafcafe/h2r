@@ -193,10 +193,15 @@ fn a_turn_takes_what_is_picked_round_and_one_undo_puts_it_back() {
 
     call(&mut api, &mut app, m::SKYBOX_TURN, json!({"what": "sky", "round": -10}));
     assert_eq!(app.level_sky().map(|s| s.turn), Some(-10.0));
-    let hour = |app: &App| app.level_sky().unwrap().day.hour(0.0);
-    let was = hour(&app);
-    call(&mut api, &mut app, m::SKYBOX_TURN, json!({"what": "sun", "round": -20}));
-    assert_ne!(hour(&app), was, "a sun that goes across stands at another hour");
+    // Along its path the sun stands at another hour, and off it where it is put.
+    let day = |app: &App| app.level_sky().unwrap().day;
+    let was = day(&app);
+    let [from, to] = [was.hour(0.0), 15.0].map(|hour| sky_edit::angles(was.sun(hour)));
+    call(&mut api, &mut app, m::SKYBOX_TURN, json!({"what": "sun", "round": to[0] - from[0], "up": to[1] - from[1]}));
+    near(&json!(day(&app).hour(0.0)), 15.0);
+    assert_eq!(day(&app).path, was.path);
+    call(&mut api, &mut app, m::SKYBOX_TURN, json!({"what": "sun", "up": 20}));
+    assert!(matches!(day(&app).path, sky_edit::Path::Fixed { .. }));
 }
 
 #[test]

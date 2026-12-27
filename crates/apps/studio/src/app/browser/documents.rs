@@ -9,6 +9,7 @@ use map::{Map, TagId};
 
 use super::App;
 use super::environment::level_docs;
+use super::patch_store::package_label;
 use crate::app::frame::LibraryScope;
 use crate::app::graph::Index;
 use crate::app::level_values::{FieldValues, Reach, Stamp};
@@ -122,7 +123,12 @@ impl App {
         self.settle_pieces()?;
         self.push_tag_patches();
         if self.keeps_flocks() {
-            self.info("The flocks are no part of a patched copy: this browser keeps them, in Unsorted");
+            let package = package_label(&self.patch_package(None)).to_owned();
+            self.info(format!("The flocks are no part of a patched copy: this browser keeps them, in {package}"));
+        }
+        if let Some(package) = level_docs::kept_in(self) {
+            let words = format!("The level's own sky, water and fog are no part of a patched copy: this browser keeps them, in {}", package_label(package));
+            self.info(words);
         }
         self.session.file_save(name).map_err(|e| e.to_string())
     }

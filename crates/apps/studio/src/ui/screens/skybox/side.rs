@@ -146,8 +146,8 @@ impl Side {
             _ => {
                 let hint = match sky {
                     Some(_) => "Press something in the picture or in the list",
-                    None if cfg!(feature = "native") => "Make the level's sky yours to change what is in it",
-                    None => "Pick a sky at the left to change what is in it",
+                    // The left pane and the picture say how it is made one's own.
+                    None => "",
                 };
                 feedback::empty(ui, "skybox-unpicked", Icon::Select, "Nothing is picked", hint, None, room);
             }

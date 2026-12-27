@@ -118,6 +118,8 @@ fn the_mist_of_a_map_made_here_is_written_as_it_goes_and_a_preset_is_one_step() 
     app.fog_preset("marsh").unwrap();
     assert!(app.level_mist().is_some() && app.level_sky().unwrap().fog != air);
     assert!(app.mist_waits_for_build());
+    // The frame after the change notes it, and one that finds it at rest writes.
+    tick(&mut app, Instant::now());
     tick(&mut app, Instant::now() + MERGE);
     assert_eq!(starter_map::fog::read(&sources).unwrap().as_ref(), app.session.fog());
     assert!(!app.session.is_dirty(), "what is written is saved");
