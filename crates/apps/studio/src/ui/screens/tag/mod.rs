@@ -218,7 +218,7 @@ impl Screen for Tag {
     }
 
     fn shows(&self, app: &App, page: Page) -> bool {
-        view_of(app).is_some() && !matches!(page, Page::Link(_) | Page::Scripts | Page::Cinematics)
+        view_of(app).is_some() && !matches!(page, Page::Link(_) | Page::Scripts | Page::Cinematics | Page::Sky)
     }
 
     fn panes(&self, app: &App) -> Vec<Pane> {

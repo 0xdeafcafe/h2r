@@ -66,6 +66,7 @@ impl LinkPage {
 pub enum Body {
     Scripts,
     Cinematics,
+    Sky,
     /// A full-width editor with no dock.
     Bench,
     /// The dock: World, the Tags home and the Bench beside them.
@@ -80,6 +81,7 @@ impl Body {
         match self {
             Body::Scripts => "scripts",
             Body::Cinematics => "cinematics",
+            Body::Sky => "sky",
             Body::Bench => "bench",
             Body::Dock => "dock",
             Body::Page(LinkPage::Home) => "page:home",
@@ -174,6 +176,7 @@ pub fn level_page(key: &str) -> Option<(Page, Option<&str>)> {
     let page = match word {
         "scripts" => Page::Scripts,
         "cinematics" => Page::Cinematics,
+        "sky" => Page::Sky,
         _ => return None,
     };
     Some((page, map))
@@ -253,6 +256,7 @@ impl App {
             Page::Tag => "tag".to_owned(),
             Page::Scripts => level("scripts"),
             Page::Cinematics => level("cinematics"),
+            Page::Sky => level("sky"),
             Page::Link(link) => link.key().to_owned(),
             Page::Doc(doc) => self.doc_key(doc),
         }
@@ -265,6 +269,9 @@ impl App {
             Page::Tag => self.frame.chain.current().map_or_else(|| "Tag".to_owned(), |l| frame::short_name(&l.address)),
             Page::Scripts => "Scripts".to_owned(),
             Page::Cinematics => "Cinematics".to_owned(),
+            // Beside the level's own tab, so it says whose sky it is.
+            Page::Sky if self.tabs.has(Doc::Map) => format!("{} sky", self.doc_title(Doc::Map)),
+            Page::Sky => "Sky".to_owned(),
             Page::Link(link) => link.title().to_owned(),
             Page::Doc(doc) => self.doc_title(doc),
         }
@@ -320,6 +327,7 @@ impl App {
         match self.level_tab().filter(|_| tools)? {
             LevelTab::Scripts => Some(Page::Scripts),
             LevelTab::Cinematics => Some(Page::Cinematics),
+            LevelTab::Sky => Some(Page::Sky),
             _ => None,
         }
     }
@@ -331,6 +339,7 @@ impl App {
         match page {
             Page::Scripts => Body::Scripts,
             Page::Cinematics => Body::Cinematics,
+            Page::Sky => Body::Sky,
             Page::World | Page::Tag => Body::Dock,
             Page::Link(link) => link.body(),
             Page::Doc(doc) => self.doc_body(doc),
@@ -392,7 +401,7 @@ impl App {
     /// stays until it is closed.
     pub fn sync_pages(&mut self) {
         let front = self.front_page();
-        if matches!(front, Page::Scripts | Page::Cinematics)
+        if matches!(front, Page::Scripts | Page::Cinematics | Page::Sky)
             && let Some(key) = self.level_tab_key()
             && !self.tabs.level.iter().any(|(level, page)| *level == key && *page == front)
         {
@@ -557,7 +566,7 @@ impl App {
     pub fn visible_doc(&self) -> Option<Doc> {
         match self.front_page() {
             Page::Doc(doc) => Some(doc),
-            Page::World | Page::Scripts | Page::Cinematics => self.tabs.has(Doc::Map).then_some(Doc::Map),
+            Page::World | Page::Scripts | Page::Cinematics | Page::Sky => self.tabs.has(Doc::Map).then_some(Doc::Map),
             Page::Tag | Page::Link(_) => None,
         }
     }
@@ -682,7 +691,7 @@ impl App {
                 self.frame.chain.restore(None);
                 Ok(())
             }
-            page @ (Page::Scripts | Page::Cinematics) => {
+            page @ (Page::Scripts | Page::Cinematics | Page::Sky) => {
                 self.close_level_page(page);
                 Ok(())
             }
@@ -697,6 +706,7 @@ impl App {
         let tab = match page {
             Page::Scripts => LevelTab::Scripts,
             Page::Cinematics => LevelTab::Cinematics,
+            Page::Sky => LevelTab::Sky,
             _ => return,
         };
         if self.level_tab() == Some(tab) {
@@ -857,7 +867,8 @@ impl App {
         let tab = match (page, self.level_tab().unwrap_or_default()) {
             (Page::Scripts, _) => LevelTab::Scripts,
             (Page::Cinematics, _) => LevelTab::Cinematics,
-            (_, LevelTab::Scripts | LevelTab::Cinematics) => LevelTab::Outliner,
+            (Page::Sky, _) => LevelTab::Sky,
+            (_, LevelTab::Scripts | LevelTab::Cinematics | LevelTab::Sky) => LevelTab::Outliner,
             (_, kept) => kept,
         };
         self.leave_home();

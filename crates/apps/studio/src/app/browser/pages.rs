@@ -153,6 +153,7 @@ impl App {
             Page::Tag => "Tag".to_owned(),
             Page::Scripts => "Scripts".to_owned(),
             Page::Cinematics => "Cinematics".to_owned(),
+            Page::Sky => "Sky".to_owned(),
         }
     }
 

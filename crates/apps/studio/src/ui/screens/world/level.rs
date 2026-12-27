@@ -1001,7 +1001,7 @@ impl SharedPane for Level {
     }
 
     fn beside(&self, app: &App, page: Page) -> bool {
-        matches!(page, Page::World | Page::Cinematics) && app.session.is_open()
+        matches!(page, Page::World | Page::Cinematics | Page::Sky) && app.session.is_open()
     }
 
     fn draw(&mut self, cx: &mut Cx<'_, '_>) {

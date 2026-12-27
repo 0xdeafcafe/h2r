@@ -58,9 +58,14 @@ pub struct Checked {
 }
 
 impl Skies {
-    fn new(disc: Disc) -> Skies {
+    pub(super) fn new(disc: Disc) -> Skies {
         let held = Held { disc, cutter: Cutter::default(), own: Arc::default(), library: BTreeMap::new() };
         Skies { held: Mutex::new(held) }
+    }
+
+    /// Lets go of what was cut and read so far, but for the library.
+    pub(super) fn forget(&self) {
+        self.lock().cutter = Cutter::default();
     }
 
     fn lock(&self) -> MutexGuard<'_, Held> {

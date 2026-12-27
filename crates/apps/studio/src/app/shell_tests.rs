@@ -1410,7 +1410,7 @@ fn routes_that_edit_the_level_bring_world_forward() {
 fn scripts_and_cinematics_are_keyed_by_the_open_level() {
     let t = Temp::new("go-level-keys");
     let mut app = level_app(&t.0);
-    for page in [Page::Scripts, Page::Cinematics] {
+    for page in [Page::Scripts, Page::Cinematics, Page::Sky] {
         let key = app.page_key(page);
         let (word, map) = key.split_once(':').expect("a level's key names it");
         assert_eq!(Some(map), app.loaded_map());

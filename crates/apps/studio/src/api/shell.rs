@@ -242,7 +242,7 @@ fn open_page(app: &mut App, p: &P, page: &str, discard: bool) -> Reply {
     // pages are the map's).
     let front = match app.front_page() {
         Page::Doc(doc) => Some(doc),
-        Page::World | Page::Scripts | Page::Cinematics => Some(Doc::Map),
+        Page::World | Page::Scripts | Page::Cinematics | Page::Sky => Some(Doc::Map),
         _ => None,
     };
     let tab = front

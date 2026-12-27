@@ -26,6 +26,7 @@ pub(crate) mod grid;
 pub(crate) mod hex;
 pub(crate) mod icon;
 mod icon_art;
+pub(crate) mod inset;
 pub(crate) mod keys;
 pub(crate) mod lines;
 pub(crate) mod list;

@@ -30,10 +30,12 @@ pub enum LevelTab {
     Playtest,
     Scripts,
     Cinematics,
+    /// What is in the sky, a page of its own.
+    Sky,
 }
 
 impl LevelTab {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Outliner,
         Self::Environment,
         Self::Lighting,
@@ -44,6 +46,7 @@ impl LevelTab {
         Self::Playtest,
         Self::Scripts,
         Self::Cinematics,
+        Self::Sky,
     ];
 
     pub fn label(self) -> &'static str {
@@ -58,6 +61,7 @@ impl LevelTab {
             Self::Playtest => "Playtest",
             Self::Scripts => "Scripts",
             Self::Cinematics => "Cinematics",
+            Self::Sky => "Sky",
         }
     }
 
@@ -79,6 +83,7 @@ impl LevelTab {
             Self::Playtest => "playtest",
             Self::Scripts => "scripts",
             Self::Cinematics => "cinematics",
+            Self::Sky => "sky",
         }
     }
 
@@ -91,6 +96,7 @@ impl LevelTab {
             "playtest" => Self::Playtest,
             "scripts" => Self::Scripts,
             "cinematics" => Self::Cinematics,
+            "skybox" => Self::Sky,
             _ => return None,
         })
     }

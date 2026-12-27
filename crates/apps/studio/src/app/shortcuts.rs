@@ -37,6 +37,8 @@ pub enum Context {
     Browser,
     /// The Cinematic screen, its timeline and its picture.
     Cinematic,
+    /// The Skybox screen: the sky's pieces, its paint and its day.
+    Skybox,
     /// The Sound screen: a sound's tracks.
     Sound,
     /// The Package screen: what is in a package, and its words.
@@ -65,7 +67,7 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 20] = [
+    pub const ALL: [Context; 21] = [
         Context::Global,
         Context::Scene,
         Context::Viewport,
@@ -75,6 +77,7 @@ impl Context {
         Context::Browser,
         Context::Form,
         Context::Cinematic,
+        Context::Skybox,
         Context::Sound,
         Context::Package,
         Context::Playlists,
@@ -91,7 +94,8 @@ impl Context {
     /// The context whose rows are live too, behind this one's.
     pub const fn parent(self) -> Option<Context> {
         match self {
-            Context::Global => None,
+                        | Context::Skybox
+Context::Global => None,
             Context::Viewport | Context::Outliner | Context::MeshEdit => Some(Context::Scene),
             Context::Scene
             | Context::TagData
@@ -143,6 +147,7 @@ impl Context {
             Context::TagData => "data",
             Context::Browser => "browser",
             Context::Cinematic => "cinematic",
+            Context::Skybox => "skybox",
             Context::Sound => "sound",
             Context::Package => "package",
             Context::Playlists => "playlists",
@@ -169,6 +174,7 @@ impl Context {
             Context::TagData => "Tag data",
             Context::Browser => "Browser",
             Context::Cinematic => "Cinematic",
+            Context::Skybox => "Skybox",
             Context::Sound => "Sound",
             Context::Package => "Package",
             Context::Playlists => "Playlists",
@@ -407,6 +413,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(alt_cmd("C"), X::Global, C::Row("cinematics"), "The level's cinematics"),
     shell(alt_cmd("L"), X::Global, C::Row("lightmaps"), "The level's lightmaps"),
     shell(alt_cmd("I"), X::Global, C::Row("level-picture"), "The picture the game lists the level by"),
+    shell(alt_cmd("K"), X::Global, C::Row("skybox"), "What is in the level's sky"),
     shell(alt_cmd("P"), X::Global, C::Row("profiler"), "The running game's frame times"),
     shell(cmd("B"), X::Global, C::Row("rebuild-game"), "Build the game from your source"),
     shell(cmd("W"), X::Global, C::ClosePage, "Close the page in front"),
@@ -580,6 +587,38 @@ pub const TABLE: &[Shortcut] = &[
     panel(cmd("D"), X::Cinematic, "Duplicate what is picked"),
     panel(key("Delete"), X::Cinematic, "Delete what is picked"),
     panel(key("Escape"), X::Cinematic, "Stop it in the game, or playing somebody there"),
+    // The Skybox screen (`ui::screens::skybox`).
+    panel(key("W"), X::Skybox, "Move"),
+    panel(key("E"), X::Skybox, "Turn"),
+    panel(key("R"), X::Skybox, "Size"),
+    panel(key("Q"), X::Skybox, "Pick"),
+    panel(key("Tab"), X::Skybox, "From the level, or from outside"),
+    panel(key("F"), X::Skybox, "Look at what is picked"),
+    panel(key("K"), X::Skybox, "A key at this hour on what is picked"),
+    panel(key("H"), X::Skybox, "Hide what is picked, or show it"),
+    panel(shift("H"), X::Skybox, "Show nothing else, or all again"),
+    panel(key("["), X::Skybox, "Nearer"),
+    panel(key("]"), X::Skybox, "Further"),
+    panel(key(","), X::Skybox, "Back a quarter of an hour"),
+    panel(key("."), X::Skybox, "On a quarter of an hour"),
+    panel(key("Left"), X::Skybox, "What is picked half a degree left"),
+    panel(key("Right"), X::Skybox, "What is picked half a degree right"),
+    panel(key("Up"), X::Skybox, "What is picked half a degree up"),
+    panel(key("Down"), X::Skybox, "What is picked half a degree down"),
+    panel(shift("Left"), X::Skybox, "Five degrees left"),
+    panel(shift("Right"), X::Skybox, "Five degrees right"),
+    panel(shift("Up"), X::Skybox, "Five degrees up"),
+    panel(shift("Down"), X::Skybox, "Five degrees down"),
+    panel(key("A"), X::Skybox, "Add a piece from the Library"),
+    over(panel(cmd("O"), X::Skybox, "Open one of the game's skies")),
+    panel(cmd("C"), X::Skybox, "Copy what is picked"),
+    panel(cmd("X"), X::Skybox, "Cut what is picked"),
+    panel(cmd("V"), X::Skybox, "Paste before what is picked"),
+    panel(cmd("D"), X::Skybox, "Duplicate what is picked"),
+    panel(cmd("M"), X::Skybox, "To the other side of the sky"),
+    panel(key("Delete"), X::Skybox, "Take what is picked out of the sky"),
+    panel(key("Backspace"), X::Skybox, "Take what is picked out of the sky"),
+    panel(key("Escape"), X::Skybox, "Put a drag back, or let go of what is picked"),
     // The Sound screen (`ui::screens::sound`). The kit's timeline answers
     // some of these while it has the keyboard, and the page the rest.
     over(panel(key("Space"), X::Sound, "Play it, or stop")),

@@ -79,6 +79,8 @@ pub enum Page {
     Scripts,
     /// The open level's cinematics.
     Cinematics,
+    /// The open level's sky, piece by piece (docs/apps/studio/design/skybox.md).
+    Sky,
     /// A page a link of the chain opens, with no document tab of its own.
     Link(LinkPage),
     /// An open document other than the map.

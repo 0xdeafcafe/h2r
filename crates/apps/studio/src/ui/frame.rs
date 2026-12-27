@@ -508,6 +508,8 @@ impl Studio {
                 self.sidebar_tags.release(app);
                 self.cinematics_document(ui, app, gpu, body, actions);
             }
+            // Of a level of Halo 2 alone, whose Skybox screen draws it.
+            Body::Sky => self.sidebar_tags.release(app),
             Body::Bench => self.bench(ui, app, gpu, body, actions),
             Body::Page(page) if page.is_tool() => self.tool_page(ui, app, page, gpu, body, actions),
             Body::Page(page) => self.page(ui, app, gpu, page, body),
@@ -1167,7 +1169,7 @@ pub(super) fn cinematics_in_front(app: &App) -> bool {
 /// scripts or cinematics, a full-width editor or a page of its own
 /// ([`App::page_body`]).
 pub(super) fn full_width_editor(app: &App) -> bool {
-    matches!(app.page_body(app.front_page()), Body::Scripts | Body::Cinematics | Body::Bench | Body::Page(_))
+    matches!(app.page_body(app.front_page()), Body::Scripts | Body::Cinematics | Body::Sky | Body::Bench | Body::Page(_))
 }
 
 #[cfg(test)]

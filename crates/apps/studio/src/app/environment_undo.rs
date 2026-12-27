@@ -92,6 +92,12 @@ impl Step {
         }
     }
 
+    /// It is of one numbered drag, which is one step however long the pointer
+    /// rests on its way.
+    fn is_held(&self) -> bool {
+        matches!(self, Step::LevelSky(before) if before.is_drag())
+    }
+
     /// A word for what it changes, for the status line.
     fn what(&self) -> String {
         match self {
@@ -165,7 +171,7 @@ impl History {
         self.undone.clear();
         if let Some((last, at)) = self.done.last_mut()
             && last.same_control(&step)
-            && now.duration_since(*at) < MERGE
+            && (last.is_held() || now.duration_since(*at) < MERGE)
         {
             *at = now;
             return;
@@ -274,7 +280,7 @@ impl App {
         use super::level_tab::LevelTab;
         let env = &self.pairing.environment;
         match self.level_tab() {
-            Some(LevelTab::Environment) => true,
+            Some(LevelTab::Environment | LevelTab::Sky) => true,
             Some(LevelTab::Lighting) if env.history.dial_at == Some(self.session.step_serial()) => true,
             _ => env.own.in_front || self.colours.on_level_docs(),
         }

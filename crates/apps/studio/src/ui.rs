@@ -843,10 +843,13 @@ impl Studio {
     fn key_context(&self, app: &App) -> Context {
         use crate::app::shell::Page;
         let level_shown = app.surface() != Surface::Scene
-            || matches!(app.front_page(), Page::World | Page::Scripts | Page::Cinematics);
+            || matches!(app.front_page(), Page::World | Page::Scripts | Page::Cinematics | Page::Sky);
         let map = app.surface().is_map() && level_shown;
         if screens::cinematic::has_keys(app) {
             return Context::Cinematic;
+        }
+        if screens::skybox::has_keys(app) {
+            return Context::Skybox;
         }
         if screens::voice::has_keys(app) {
             return Context::Voice;
@@ -1305,7 +1308,7 @@ impl Studio {
             && app.surface() == Surface::Scene
             && !matches!(
                 context,
-                Context::Cinematic | Context::Sound | Context::Voice | Context::Clip | Context::Lips | Context::Picture
+                Context::Cinematic | Context::Skybox | Context::Sound | Context::Voice | Context::Clip | Context::Lips | Context::Picture
             )
             && self.viewport.hovered()
         {

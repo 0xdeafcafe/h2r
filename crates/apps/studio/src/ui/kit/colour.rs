@@ -1,5 +1,6 @@
 //! Colours (docs/apps/studio/design/colour.md): what a stored colour is
-//! ([`value`]), one along a distance, a height or a day ([`gradient`]), and
+//! ([`value`]), one along a distance, a height or a day ([`gradient`]), upright as a
+//! sky's are ([`upright`]), and
 //! the pieces they are changed with: a field ([`field`]), its picker
 //! ([`picker`]), the eyedropper ([`dropper`]), sets of colours
 //! ([`swatches`]) and many changed together ([`many`]). A part here takes the numbers as the
@@ -15,10 +16,12 @@ pub(crate) mod many;
 mod pane;
 mod picker;
 pub(crate) mod swatches;
+pub(crate) mod upright;
 pub(crate) mod value;
 
 pub(crate) use field::ColourField;
 pub(crate) use gradient::{Along, Gradient};
+pub(crate) use upright::{Stop, Upright};
 pub(crate) use value::{Colour, Kept};
 
 /// Before the window's first part draws.

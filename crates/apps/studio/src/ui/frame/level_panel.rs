@@ -108,7 +108,7 @@ impl Studio {
             LevelTab::Environment | LevelTab::Lighting | LevelTab::Firefight | LevelTab::Siege | LevelTab::Playtest => {
                 super::super::controls::note(ui, "This tool is for the levels of Halo 2", None);
             }
-            LevelTab::Outliner | LevelTab::Scripts | LevelTab::Cinematics => {}
+            LevelTab::Outliner | LevelTab::Scripts | LevelTab::Cinematics | LevelTab::Sky => {}
         }
     }
 

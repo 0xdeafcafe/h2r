@@ -128,7 +128,7 @@ pub(in crate::ui) fn has_keys(app: &App) -> bool {
 /// is shown, and none of the panes beside it has the focus.
 pub(in crate::ui) fn wave_has_keys(app: &App) -> bool {
     use interact::Panel;
-    !matches!(app.front_page(), Page::Link(_) | Page::Scripts | Page::Cinematics)
+    !matches!(app.front_page(), Page::Link(_) | Page::Scripts | Page::Cinematics | Page::Sky)
         && !matches!(interact::focused(), Some(Panel::Outliner | Panel::TagData | Panel::Library))
 }
 

@@ -15,6 +15,7 @@ use timeline::host_clock::Instant;
 use super::App;
 use super::environment::level_sky::NONE;
 use super::environment::{self as env, SkyPick};
+use super::level_tab::LevelTab;
 use super::shortcuts::Command;
 use super::world_tool::WorldTool;
 use super::{clouds, sky_pick};
@@ -143,7 +144,7 @@ pub enum Arrange {
 /// A command of the sky that a menu or a key gives.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SkyAction {
-    /// The Sky tool with the list in view.
+    /// The Skybox screen.
     Open,
     /// One of the game's skies over the open level, each part of it a piece
     /// ([`App::sky_take`]).
@@ -207,7 +208,15 @@ pub struct State {
     pub show: bool,
 }
 
-const NO_PICK: &str = "Pick something in the sky first";
+impl State {
+    /// The number of a drag that begins now: all of it is one step of Undo.
+    pub(super) fn next_drag(&mut self) -> u64 {
+        self.drags += 1;
+        self.drags
+    }
+}
+
+pub(super) const NO_PICK: &str = "Pick something in the sky first";
 pub(crate) const VOLUME_FIRST: &str = "The clouds with depth are drawn over all of the sky, so they stay first";
 pub(crate) const VOLUME_ALONE: &str = "The clouds with depth are not of the painted sky: do this to them alone";
 /// How near the sun a click picks it, in degrees.
@@ -263,8 +272,8 @@ impl App {
         Ok(())
     }
 
-    /// Opens the sky of the level that is open, to change what is in it: the
-    /// Sky tool with its list in view, and `id` picked when it is named.
+    /// Opens the sky of the level that is open on the Skybox screen, with
+    /// `id` picked when it is named.
     pub fn open_skybox(&mut self, id: Option<&str>) -> Result<(), String> {
         if !self.session.is_open() {
             return Err("Open a level first: its sky is what this changes".to_owned());
@@ -275,7 +284,11 @@ impl App {
             return Err(format!("the sky has no layer called {id:?}"));
         }
         self.open_world()?;
+        // The level's keys are the sky's too when the World is in front.
         self.take_world_tool(WorldTool::Sky)?;
+        if self.level_tools() {
+            self.choose_level_tab(LevelTab::Sky);
+        }
         if let Some(id) = id {
             self.sky_pick(vec![Item::Layer(id.to_owned())]);
         }
@@ -425,7 +438,7 @@ impl App {
     }
 
     /// The hour the sky stands at.
-    fn sky_hour(&self) -> f32 {
+    pub(crate) fn sky_hour(&self) -> f32 {
         self.pairing.environment.hour_now(Instant::now()).rem_euclid(24.0)
     }
 
@@ -459,8 +472,7 @@ impl App {
             }
             _ => [0.0; 2],
         };
-        self.sky_list.drags += 1;
-        let (hour, number) = (self.sky_hour(), self.sky_list.drags);
+        let (hour, number) = (self.sky_hour(), self.sky_list.next_drag());
         let sky = self.level_sky().cloned().map(Box::new);
         let turning = Turning { what, from, sun, sky, hour, number };
         // What cannot be turned says so before it is dragged.

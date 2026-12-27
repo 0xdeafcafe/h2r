@@ -34,6 +34,10 @@ const SAME_WAY: f32 = 0.5;
 /// The strongest sun the game takes.
 const STRONGEST: f32 = 2.0;
 
+/// Before the number of a drag, as the control its step is of. No dial has a
+/// space in its name.
+const DRAG: &str = "drag ";
+
 /// Why a level with none has nothing to change.
 pub(crate) const NONE: &str = "This level has no sky of its own yet: start one from a preset first";
 
@@ -298,6 +302,11 @@ impl Before {
         self.control.is_some() && self.control == other.control
     }
 
+    /// Whether it is of one drag, by its number ([`App::level_sky_drag`]).
+    pub(crate) fn is_drag(&self) -> bool {
+        self.control.as_deref().is_some_and(|c| c.starts_with(DRAG))
+    }
+
     /// Puts it back, and answers the step the other way.
     pub(crate) fn put_back(self, app: &mut App) -> Result<Before, String> {
         let inverse = Before::now(app, None);
@@ -550,7 +559,7 @@ impl App {
     /// The same while something is dragged: all of the drag `number` is one
     /// step.
     pub(in crate::app) fn level_sky_drag(&mut self, ops: &[Op], number: u64) -> Result<(), String> {
-        edit_as(self, ops, |_| Some(format!("drag {number}"))).map(drop)
+        edit_as(self, ops, |_| Some(format!("{DRAG}{number}"))).map(drop)
     }
 
     /// The pictures the sky names and the package lacks, and why.
@@ -613,6 +622,11 @@ impl App {
     pub fn level_docs_in_front(&mut self, on: bool) {
         self.pairing.environment.own.in_front = on;
     }
+}
+
+/// Where the sky's own files are kept: made when there is none yet.
+pub(in crate::app) fn folder(app: &mut App) -> Result<std::path::PathBuf, String> {
+    level_docs::folder(app)
 }
 
 /// Puts `bytes`, made of the file `from`, among the sky's own files. Answers
