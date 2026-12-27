@@ -14,7 +14,7 @@ use crate::app::kept::Kept;
 pub(crate) mod stand_in;
 pub(crate) mod told;
 
-use crate::devices::{Ask, Board, Device, Kind, Play, Reach, Run, Sends};
+use crate::devices::{Ask, Board, Device, Kind, Live, Play, Reach, Run, Sends};
 
 /// What finds the devices, sends the game and follows it. It is taken out of
 /// the app while it works, so it can read and change the rest of it.
@@ -48,11 +48,13 @@ pub struct Hub {
     sends: Kept<BTreeMap<String, Sends>>,
     /// The device the page shows.
     pub(crate) picked: Option<String>,
+    /// The page is asked to show what can be added.
+    pub(crate) adds: bool,
 }
 
 impl Default for Hub {
     fn default() -> Self {
-        Self { board: Board::default(), machine: None, goes: Kept::named("play-on.json"), sends: Kept::named("device-sends.json"), picked: None }
+        Self { board: Board::default(), machine: None, goes: Kept::named("play-on.json"), sends: Kept::named("device-sends.json"), picked: None, adds: false }
     }
 }
 
@@ -91,6 +93,29 @@ impl Hub {
         let goes = self.goes();
         goes.device.as_ref()?;
         Some(self.target().map_or(goes.name.as_str(), |d| d.name.as_str()))
+    }
+
+    /// The game that runs where Play goes.
+    pub(crate) fn target_live(&self) -> Option<&Live> {
+        self.board.live(self.goes().device.as_deref()?)
+    }
+
+    /// The game runs where Play goes, or is on its way there.
+    pub(crate) fn target_busy(&self) -> bool {
+        self.goes().device.as_deref().is_some_and(|id| self.under_way(id).is_some() || self.board.live(id).is_some())
+    }
+
+    /// Why Play can't go to the device it goes to now, for its menu row and
+    /// its tool; [`Self::play_off`] says it with the device's name.
+    pub(crate) fn goes_off(&self) -> Option<&'static str> {
+        let Some(device) = self.target() else { return Some("That device is not found. Pick another beside Play, or look for it on the Devices page") };
+        self.play_off(device)?;
+        Some(match device.reach {
+            _ if device.never.is_some() => "Nothing can be played on that device from here",
+            _ if self.under_way(&device.id).is_some() => "The game is on its way there",
+            Reach::Untrusted => "That device is not set up yet. The Devices page goes through it",
+            _ => "That device is not here. Turn it on, and connect it to this network or with a cable",
+        })
     }
 
     /// The device the page shows: the one picked, else where Play goes, else
@@ -166,6 +191,17 @@ impl App {
             }
         };
         self.devices.goes.change(|now| *now = goes).map_err(|e| format!("It is not kept: {e}"))
+    }
+
+    /// What Play sends to `device`: the tag in front where the game runs
+    /// there already and can show it, else the level that is open, else the
+    /// game from its own start.
+    pub(crate) fn what_plays(&self, device: &str) -> Play {
+        match self.front_tag_doc() {
+            Some(tag) if self.devices.board.live(device).is_some_and(|l| l.edits) => Play::Tag(tag.0),
+            _ if self.session.map_name().is_some() => Play::Front,
+            _ => Play::Game,
+        }
     }
 
     /// Sends what is in front to where Play goes. `None` when that is this

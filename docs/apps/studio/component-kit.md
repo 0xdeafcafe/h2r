@@ -357,6 +357,22 @@ writes nothing.
 | `hex::width` | How wide it is, for a page that shares its room out |
 | `hex::colours` | What each ink is, two to a row |
 
+## Devices
+
+`kit::device::Model` is the picture of a device wherever one is shown: a card,
+the Devices page, the box beside Play and the VR page.
+
+| Part | Takes | Draws |
+|---|---|---|
+| `Model::new(kind, code).plate(ui, fonts, at, [w, h], bright)` | The kind of device and its exact model code | Its picture whole, in its own proportions, on a soft lighter plate; `bright` under 1 for one that is away |
+| With no picture of that very model | | The maker's mark on the same plate. Never another model's picture, and never a drawing |
+| `stages::line(ui, id, stops, width)` | A name, a time and a `Mark` for each stage | Something under way as a line of ticks. In a narrow place only the stage that matters has its words |
+| `Button::big()` | | The one large button of a page |
+
+Sides: 112 on the Devices page (64 where it is narrow), 20 in a menu and the
+toolbar. Where each picture comes from is in
+[Devices](design/devices.md#a-devices-picture).
+
 ## Over a picture
 
 `marks::Over` (`crates/apps/studio/src/ui/kit/marks.rs`) draws on a stage's

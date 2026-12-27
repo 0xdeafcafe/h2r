@@ -1,0 +1,77 @@
+//! `device.*` over devices that are nobody's (docs/apps/studio/design/devices.md).
+use super::*;
+use crate::app::device_hub::stand_in;
+use crate::devices::{Ask, Play, View};
+
+/// Six devices; on the Apple TV a game that is paused.
+pub(super) fn setup(app: &mut App) -> std::rc::Rc<std::cell::RefCell<Vec<Ask>>> {
+    let mut live = stand_in::live("tv", View::Live);
+    live.paused = true;
+    let board = crate::devices::Board { live: vec![live], ..stand_in::board() };
+    stand_in::give(app, board)
+}
+
+#[test]
+fn the_devices_are_listed_by_their_own_names_with_what_they_do() {
+    let t = Temp::new("devices-list");
+    let (mut app, mut api) = (app(&t), Api::new());
+    app.device_build.scan.set_for_test(crate::device_discovery::Found::default());
+    setup(&mut app);
+    let said = call(&mut api, &mut app, m::DEVICES_LIST, json!({}));
+    let yours = said["yours"].as_array().unwrap();
+    assert_eq!(yours.len(), 6);
+    assert_eq!((yours[0]["name"].as_str(), yours[0]["state"].as_str(), yours[0]["code"].as_str()), (Some("Living Room"), Some("paused"), Some("AppleTV14,1")));
+    assert_eq!(said["live"]["tv"]["plays"], "Coagulation, Slayer");
+    assert!(said["content"].is_array(), "what device.build picks from is still there");
+}
+
+#[test]
+fn play_goes_where_it_is_told_and_says_why_it_cannot() {
+    let t = Temp::new("devices-play");
+    let (mut app, mut api) = (app(&t), Api::new());
+    let asked = setup(&mut app);
+    let said = call(&mut api, &mut app, m::DEVICE_TARGET, json!({"device": "phone"}));
+    assert_eq!(said["name"], "Sam's iPhone");
+    call(&mut api, &mut app, m::DEVICE_PLAY, json!({"what": "game"}));
+    assert_eq!(asked.borrow().last(), Some(&Ask::Play { device: "phone".into(), play: Play::Game }));
+    app.poll_devices();
+    let again = api.call(&mut app, m::DEVICE_PLAY, json!({"what": "game"}));
+    assert_eq!(code_of(again), code::REFUSED, "one is on its way there");
+    assert_eq!(code_of(api.call(&mut app, m::DEVICE_PLAY, json!({"device": "xbox", "what": "game"}))), code::REFUSED, "it is not here");
+    assert_eq!(code_of(api.call(&mut app, m::DEVICE_PLAY, json!({"device": "quest", "tag": 7}))), code::REFUSED, "no game there to show it");
+    let here = call(&mut api, &mut app, m::DEVICE_TARGET, json!({"device": "here"}));
+    assert!(here["device"].is_null());
+}
+
+#[test]
+fn the_game_there_is_held_and_stepped_and_its_log_read_on() {
+    let t = Temp::new("devices-live");
+    let (mut app, mut api) = (app(&t), Api::new());
+    let asked = setup(&mut app);
+    let tv = json!({"device": "tv"});
+    call(&mut api, &mut app, m::DEVICE_STEP, tv.clone());
+    call(&mut api, &mut app, m::DEVICE_PAUSE, json!({"device": "tv", "paused": false}));
+    assert!(matches!(asked.borrow().last(), Some(Ask::Resume { .. })));
+    app.poll_devices();
+    assert_eq!(code_of(api.call(&mut app, m::DEVICE_STEP, tv.clone())), code::REFUSED, "it runs");
+    let log = call(&mut api, &mut app, m::DEVICE_LOG, tv);
+    let lines = log["lines"].as_array().unwrap();
+    let last = lines.last().unwrap()["n"].as_u64().unwrap();
+    let rest = call(&mut api, &mut app, m::DEVICE_LOG, json!({"device": "tv", "after": last}));
+    assert_eq!(rest["lines"], json!([]), "nothing new since the last line read");
+    assert_eq!(code_of(api.call(&mut app, m::DEVICE_LOG, json!({"device": "phone"}))), code::REFUSED);
+}
+
+#[test]
+fn a_save_that_is_only_there_is_not_removed_by_a_slip() {
+    let t = Temp::new("devices-files");
+    let (mut app, mut api) = (app(&t), Api::new());
+    let asked = setup(&mut app);
+    let remove = |sure: bool| json!({"device": "tv", "op": "remove", "items": ["s1"], "sure": sure});
+    assert_eq!(code_of(api.call(&mut app, m::DEVICE_FILES, remove(false))), code::REFUSED);
+    assert!(asked.borrow().is_empty());
+    call(&mut api, &mut app, m::DEVICE_FILES, json!({"device": "tv", "op": "bring", "items": ["s1"]}));
+    call(&mut api, &mut app, m::DEVICE_FILES, remove(true));
+    assert_eq!(asked.borrow().len(), 2);
+    assert_eq!(code_of(api.call(&mut app, m::DEVICE_FILES, json!({"device": "tv", "op": "send", "items": ["s1"]}))), code::REFUSED);
+}

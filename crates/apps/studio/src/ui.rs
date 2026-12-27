@@ -77,6 +77,8 @@ mod bring;
 mod pending_edits;
 mod play;
 mod play_as;
+#[cfg(feature = "native")]
+mod play_on;
 mod play_setup;
 
 mod cinematic_drafts;

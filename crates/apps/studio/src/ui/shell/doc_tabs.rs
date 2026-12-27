@@ -416,7 +416,7 @@ fn link_tip(link: LinkPage) -> &'static str {
         LinkPage::Vr => "Poses and the headset view of the running game",
         LinkPage::Session | LinkPage::Rendering | LinkPage::Objects => "The running game's level, objects, passes, timing and memory",
         LinkPage::Profiler => "The running game's frame times, what took them, and recordings",
-        LinkPage::Devices => "Builds, installs and debugs the apps for Apple, Quest and Xbox",
+        LinkPage::Devices => "Plays the game on your phone, Apple TV, Quest or Xbox, and follows it there",
         LinkPage::Games => "Your discs and folders of maps, and what opens from them",
         LinkPage::Pose => "Poses a character's bones and face",
         LinkPage::Extract => "Writes tags out as glb, wav, png and json files",

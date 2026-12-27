@@ -8,6 +8,13 @@ use serde_json::{Value, json};
 
 use crate::devices::{Beside, Board, Crash, Device, Holds, Item, Kind, Level, Line, Live, Mend, Met, Need, Reach, Run, SetUp, Sort, Stage, Stands, Step, Store, Trouble, View};
 
+/// This computer at the start of a line: `This Mac`.
+pub fn here() -> String {
+    let words = this_computer();
+    let mut chars = words.chars();
+    chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
+}
+
 /// How long ago `time` was, in a few words.
 pub fn ago(time: SystemTime) -> String {
     let s = SystemTime::now().duration_since(time).unwrap_or_default().as_secs();
@@ -289,6 +296,21 @@ pub fn share(run: &Run) -> f32 {
     done.sum::<f32>() / run.steps.len().max(1) as f32
 }
 
+/// The lines of `log` that are as serious as `level` and have every word of
+/// `find` in them, by their place.
+pub fn found(log: &[Line], level: Level, find: &str) -> Vec<usize> {
+    let find = find.to_lowercase();
+    let asked: Vec<&str> = find.split_whitespace().collect();
+    let has = |line: &Line| {
+        if asked.is_empty() {
+            return true;
+        }
+        let whole = format!("{} {}", line.from, line.words).to_lowercase();
+        asked.iter().all(|word| whole.contains(word))
+    };
+    log.iter().enumerate().filter(|(_, line)| line.level >= level && has(line)).map(|(n, _)| n).collect()
+}
+
 /// A line of the log as text.
 pub fn log_line(line: &Line) -> String {
     format!("{} {:7} {}: {}", clock(line.at_s), line.level.key(), line.from, line.words)
@@ -342,7 +364,7 @@ pub fn device_json(board: &Board, of: &Device, goes: bool) -> Value {
         _ => "idle",
     };
     json!({
-        "id": of.id, "name": of.name, "kind": of.kind.key(), "model": of.model, "os": of.os,
+        "id": of.id, "name": of.name, "kind": of.kind.key(), "model": of.model, "code": of.code, "os": of.os,
         "reach": reach, "holds": holds, "never": of.never, "state": state, "target": goes,
     })
 }
@@ -462,6 +484,17 @@ mod tests {
             }
             assert_eq!(Need::of(kind).last(), Some(&Need::Disc));
         }
+    }
+
+    #[test]
+    fn the_log_is_searched_by_words_and_by_how_serious_a_line_is() {
+        let live = stand_in::live("tv", View::Live);
+        assert_eq!(found(&live.log, Level::Debug, "").len(), live.log.len());
+        let bad = found(&live.log, Level::Warning, "");
+        assert!(!bad.is_empty() && bad.iter().all(|n| live.log[*n].level >= Level::Warning));
+        let render = found(&live.log, Level::Debug, "RENDER draws");
+        assert!(!render.is_empty() && render.iter().all(|n| live.log[*n].from == "render"), "any case, every word, and the part it is from");
+        assert!(found(&live.log, Level::Debug, "no such words").is_empty());
     }
 
     #[test]

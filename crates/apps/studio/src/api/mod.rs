@@ -160,6 +160,7 @@ pub(crate) mod models;
 mod names;
 mod nav;
 mod new_map;
+mod devices;
 mod xbox;
 pub(crate) use new_map::holds_line as new_map_holds_line;
 mod scenery;

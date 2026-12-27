@@ -48,11 +48,14 @@ impl Amount {
     }
 }
 
+/// The key of the game on its way to a device, before the device's id.
+pub(crate) const ON_DEVICE: &str = "on-device:";
+
 /// One running task.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Task {
     /// Stable while it runs: `open`, `disc`, `index`, `palettes`, `building`, `share`, `job:7`, `training`, `import:3`,
-    /// `device`, `capture`, `ai:12`.
+    /// `device`, `on-device:ID`, `capture`, `ai:12`.
     pub key: String,
     /// What it is: `Opening Guardian`, `Bake lightmaps`.
     pub name: String,
@@ -210,6 +213,13 @@ impl App {
             }
             out.push(Task::new("device", format!("Device {action} ({})", device.target.name()), step, Amount::Unknown));
         }
+        for run in self.devices.board.runs.iter().filter(|r| !r.failed()) {
+            let name = self.devices.board.device(&run.device).map_or("your device", |d| d.name.as_str());
+            let done = run.steps.iter().filter(|s| matches!(s.stands, crate::devices::Stands::Done(_))).count();
+            let amount = Amount::Steps { done: done as u64, of: run.steps.len() as u64 };
+            let step = super::device_hub::told::doing(run);
+            out.push(Task::new(format!("{ON_DEVICE}{}", run.device), format!("Playing on {name}"), step, amount));
+        }
         if self.window_capture.running_for().is_some_and(|t| t >= CAPTURE_SHOWS) {
             out.push(Task::new("capture", "Capturing the window", "", Amount::Unknown));
         }
@@ -262,6 +272,9 @@ impl App {
             self.imports_show(true, None);
         } else if lead.key == "extract" {
             self.extract_show();
+        } else if let Some(device) = lead.key.strip_prefix(ON_DEVICE) {
+            self.devices.picked = Some(device.to_owned());
+            self.dispatch(super::Action::OpenPage(super::shell::LinkPage::Devices.key().into()));
         } else {
             self.frame.drawer = Some(super::frame::Drawer::Jobs);
             self.jobs.focus = Some(lead.key.clone());
