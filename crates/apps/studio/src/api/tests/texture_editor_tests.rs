@@ -6,7 +6,6 @@
 //! into a package.
 
 use bitmap_edit::{LayerId, Rect};
-use map::TagId;
 use ::tags::PixelFormat;
 
 use super::*;
