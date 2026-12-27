@@ -239,9 +239,11 @@ the window and the API stay one path.
   step, exactly as the dialog's drags and type picker write.
 - **Colours (rich editors C1).** `api/colours.rs` registers `Colours`
   for `tag.colours`, over the field panel's rows (`fields::find`) and
-  the colour picker's helpers (`fields/colour.rs`); a colour's `tag.set`
+  the field's helpers (`fields/colour.rs`); a colour's `tag.set`
   is `app::tag_api::set_field` with `fields::colour::from_json`, a
-  `TagAction::Write` of the field's own length, as the dialog writes.
+  `TagAction::Write` of the field's own length, as the picker writes.
+  `api/colour_sets.rs` registers `colour.*` over `app::colours`
+  ([colour.md](../design/colour.md#for-agents)).
 - **Shaders (rich editors S1, S2).** `api/shader.rs` registers `Shader` for
   `shader.read`, `shader.set`, `shader.preview`, `shader.code`,
   `shader.override`, `shader.push` and `shader.revert` (S5; the link sends

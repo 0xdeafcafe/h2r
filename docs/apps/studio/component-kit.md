@@ -205,7 +205,8 @@ short shows its whole name.
 | Text of several lines (`field::area`) | Types | Picks words | Return is a new line; ⌘Return and Tab leave it |
 | Number | Selects the value, ready to type sums such as `12*3` | Sideways scrubs. Shift is a tenth, ⌥ ten times | Up and Down step |
 | Vector | As a number | On one axis, or on the label for all | Tab goes x, y, z |
-| Colour | Opens the picker beside it | Onto another colour copies it | Return opens; arrows move in it |
+| Colour | Opens the [picker](design/colour.md#the-picker) beside its window. The pin docks it at the page's side, where it follows the next colour that is pressed | Onto another colour copies it | Return opens; arrows step the part last pressed, Return keeps, Escape puts back |
+| Gradient | Opens the picker with its stops | Onto another gradient copies it, stretched to that one's length | Tab goes through the stops, A adds one, Backspace takes it out |
 | Slider | Jumps there | Follows; double click resets | Arrows, Home, End |
 | Tag reference | The path opens the picker; the open icon opens the tag | Out of it carries the tag; onto it sets it | Return opens the picker, ⌘Return opens the tag, Delete clears |
 | Number field | Types a value | Left and right changes it, Shift finer, Option coarser; the fill shows where it sits in its range | Arrows step, Return keeps, Escape puts back. For several things that do not agree it says **differ**, and any number typed is a change |
