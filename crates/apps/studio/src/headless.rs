@@ -640,12 +640,6 @@ mod game_type_shots;
 mod narrow_pages;
 
 #[cfg(all(test, unix))]
-mod games_tab_shots;
-
-#[cfg(all(test, unix))]
-mod imports_shots;
-
-#[cfg(all(test, unix))]
 mod pose_page;
 
 #[cfg(all(test, target_os = "macos"))]
@@ -2917,24 +2911,27 @@ mod tests {
         assert_eq!(app.filter, "crate");
     }
 
-    /// G, R and S take their tool over the game's picture, and an axis key
-    /// then runs it from the keyboard (`viewport/modal.rs`): a click keeps
-    /// a move, Esc takes a turn back.
+    /// G, R and S begin their run at once over the game's picture
+    /// (`viewport/modal.rs`), and an axis key keeps it to a line: a click
+    /// keeps a move, Esc takes a turn back. With the pointer off the picture
+    /// they begin nothing.
     #[cfg(unix)]
     #[test]
     fn g_r_and_s_run_over_the_game_picture() {
+        use crate::app::world_tool::WorldTool;
         use crate::viewport::modal::Kind;
         use dear_imgui_rs::Key;
         let Some((_turn, mut h)) = headless() else { return };
         let (mut app, _dir, _world) = over_the_world(&mut h, "world-grs", Some((BlockKind::Scenery, 0)));
         let start = app.session.selected_transform().expect("a scenery transform");
         h.step(&mut app, &Step::Key(Key::G, 1)).unwrap();
-        assert!(h.studio.viewport.modal.is_none(), "the tool alone moves nothing");
-        h.step(&mut app, &Step::Key(Key::X, 1)).unwrap();
         assert!(
             matches!(h.studio.viewport.modal.as_ref().map(|m| m.kind), Some(Kind::Grab)),
-            "G then X moves along X over the game's picture"
+            "G moves it at once over the game's picture"
         );
+        assert_eq!((app.world_tool(), app.world_tool_pressed()), (WorldTool::Move, None), "Move stays in hand after the key");
+        h.step(&mut app, &Step::Key(Key::X, 1)).unwrap();
+        assert!(h.studio.viewport.modal.as_ref().is_some_and(|m| m.hint().contains(" X ·")), "X keeps it to a line");
         let r = h.studio.viewport.shown().unwrap();
         let aside = format!("{},{}", r[0] + r[2] * 0.7, r[1] + r[3] * 0.6);
         h.step(&mut app, &Step::Move(aside.clone())).unwrap();
@@ -2943,19 +2940,57 @@ mod tests {
         let moved = app.session.selected_transform().unwrap();
         assert_ne!(moved.position, start.position, "the grab moved the scenery");
 
+        assert_eq!((moved.position[1], moved.position[2]), (start.position[1], start.position[2]), "along X alone");
+
         h.step(&mut app, &Step::Key(Key::R, 1)).unwrap();
-        h.step(&mut app, &Step::Key(Key::Z, 1)).unwrap();
         assert!(matches!(h.studio.viewport.modal.as_ref().map(|m| m.kind), Some(Kind::Rotate)));
+        h.step(&mut app, &Step::Key(Key::Z, 1)).unwrap();
         h.step(&mut app, &Step::Move(world_middle(&h))).unwrap();
         h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
         assert!(h.studio.viewport.modal.is_none(), "Esc ends the rotate");
         assert_eq!(app.session.selected_transform().unwrap().ypr(), moved.ypr(), "and takes it back");
 
         h.step(&mut app, &Step::Key(Key::S, 1)).unwrap();
-        h.step(&mut app, &Step::Key(Key::X, 1)).unwrap();
         assert!(matches!(h.studio.viewport.modal.as_ref().map(|m| m.kind), Some(Kind::Scale)));
         h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
         assert!(h.studio.viewport.modal.is_none());
+
+        h.step(&mut app, &Step::Move("2,2".into())).unwrap();
+        h.step(&mut app, &Step::Key(Key::G, 1)).unwrap();
+        assert!(h.studio.viewport.modal.is_none(), "nothing begins with the pointer off the picture");
+    }
+
+    /// The pie's Move, Rotate and Scale are G, R and S: the same tool in
+    /// hand and the same run.
+    #[cfg(unix)]
+    #[test]
+    fn the_pies_move_rotate_and_scale_are_their_keys() {
+        use crate::app::world_tool::WorldTool;
+        use dear_imgui_rs::Key;
+        let Some((_turn, mut h)) = headless() else { return };
+        let (mut app, _dir, _world) = over_the_world(&mut h, "world-pie-runs", Some((BlockKind::Scenery, 0)));
+        for (key, slot, tool) in [(Key::G, "###pie-move", WorldTool::Move), (Key::R, "###pie-rotate", WorldTool::Rotate), (Key::S, "###pie-scale", WorldTool::Scale)] {
+            let mut runs = Vec::new();
+            for pie in [false, true] {
+                app.take_world_tool(WorldTool::Select).unwrap();
+                h.step(&mut app, &Step::Move(world_middle(&h))).unwrap();
+                if pie {
+                    h.button(dear_imgui_rs::MouseButton::Middle, true);
+                    h.frames(&mut app, 1).unwrap();
+                    h.button(dear_imgui_rs::MouseButton::Middle, false);
+                    h.frames(&mut app, 2).unwrap();
+                    h.step(&mut app, &Step::Click(slot.into(), Button::Left)).unwrap();
+                } else {
+                    h.step(&mut app, &Step::Key(key, 1)).unwrap();
+                }
+                runs.push((h.studio.viewport.modal.as_ref().map(|m| m.kind), app.world_tool()));
+                h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
+                assert!(h.studio.viewport.modal.is_none(), "{slot}: Esc ends the run");
+            }
+            assert!(runs[0].0.is_some(), "{tool:?} began a run");
+            assert_eq!(runs[0].1, tool);
+            assert_eq!(runs[0], runs[1], "{slot} and its key");
+        }
     }
 
     /// **Steer in 3D** flies a placement through the level: a controller
@@ -3513,7 +3548,7 @@ mod tests {
                 return;
             }
             let source = std::fs::read_to_string(file).unwrap();
-            for call in ["set_item_tooltip(", "tooltip_text(", "tips::says(", "tips::told("] {
+            for call in ["set_item_tooltip(", "tooltip_text(", "tips::says(", "tips::told(", "tips::says_key(", "tips::told_key("] {
                 for (at, _) in source.match_indices(call) {
                     // The call's arguments, to its closing bracket.
                     let rest = &source[at + call.len()..];

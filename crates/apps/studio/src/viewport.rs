@@ -109,6 +109,8 @@ pub use action::StageAction;
 pub use tools::{Pointer, Press};
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
+
 use dear_imgui_rs::{Key, MouseButton, Ui};
 use dear_imgui_wgpu::WgpuRenderer;
 use dear_imguizmo::{GizmoUi, GuizmoExt, Mode, MoveType, Operation};
@@ -540,6 +542,9 @@ pub struct ViewportView {
     selection_chip: Option<([f32; 4], String)>,
     /// The placements' captions over the game's picture.
     picture_marks: picture_marks::PictureMarks,
+    /// The placements that the picture under it has no model of: their marks
+    /// draw whatever Show says.
+    pub(crate) unseen: Arc<BTreeSet<(BlockKind, usize)>>,
     /// The Outliner row whose marks draw, one a tree (`ui::placement_tree`),
     /// and the frame it was last drawn picked on.
     listed: [Option<(ListRow, usize)>; 2],
@@ -614,6 +619,7 @@ impl ViewportView {
             gizmo_seen: None,
             selection_chip: None,
             picture_marks: Default::default(),
+            unseen: Default::default(),
             listed: [None; 2],
             world_marks: Default::default(),
             #[cfg(feature = "native")]
@@ -651,7 +657,7 @@ impl ViewportView {
     /// row, what the armed tool places, and what the pointer is over.
     fn focus(&self, stage: &dyn Stage, frame: usize) -> picture_marks::Focus {
         let volumes = self.drawing_volume || self.tools.on_volumes();
-        let mut focus = picture_marks::Focus { volumes, hover: self.hover, ..Default::default() };
+        let mut focus = picture_marks::Focus { volumes, hover: self.hover, unseen: Arc::clone(&self.unseen), ..Default::default() };
         // A tree that is not drawn any more says nothing.
         for (row, _) in self.listed.iter().flatten().filter(|(_, at)| frame.saturating_sub(*at) <= 2) {
             match row {

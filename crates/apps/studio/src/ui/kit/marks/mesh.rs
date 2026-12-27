@@ -110,6 +110,16 @@ impl Over {
         }
     }
 
+    /// Points that are picked, in one colour.
+    pub(crate) fn dots(&self, points: &[[f32; 2]], ink: [f32; 4]) {
+        let dl = theme::paint();
+        let _clip = dl.clip(self.min, self.max);
+        for p in points {
+            dl.add_circle(self.at(*p), PICKED_DOT + 1.0, theme::ink(t::MARK_EDGE)).filled(true).build();
+            dl.add_circle(self.at(*p), PICKED_DOT, theme::ink(ink)).filled(true).build();
+        }
+    }
+
     /// The lines round something else that lies where what is picked does.
     pub(crate) fn dashed(&self, lines: &[Edge], ink: [f32; 4]) {
         const DASH: f32 = 4.0;

@@ -1,7 +1,7 @@
 # Placed objects with no guest
 
 Status: World and Pose draw placed models with level lighting, overlays, sorted parts and shadows. Studio estimates the light from the BSP and sky tags.
-Code: `crates/extensions/level-objects/src/host.rs` (`HostObjects`, `RestModel`), `src/loading.rs` and `src/models.rs` (`load_definition`), `src/read_ahead.rs` (`ReadAhead`), `src/casters.rs` (`CasterSet`), `src/plan.rs` (`opaque`, `held_objects`, `issue`), `src/seams.rs` (`Seams`). `crates/engine/scene-extract/src/layout/nearby_casters.rs` (`host_casters`). Tests: `level_objects::host::tests` (`posed_nodes_replace_rest_matrices`), `nearby_casters::tests::a_hosts_roots_are_ranked_as_the_pools`, `object_lighting::tests::the_defaults_read_from_the_executables_image`; the disc tests `studio::viewport::level::tests::the_coagulation_objects_draw_and_cast` and `studio::headless::pose_page::disc_pose_stage_by_the_game_renderer`.
+Code: `crates/extensions/level-objects/src/host.rs` (`HostObjects`, `RestModel`), `src/host/loader.rs` (`HostLoader`), `src/loading.rs` and `src/models.rs` (`load_definition`), `src/read_ahead.rs` (`ReadAhead`), `src/casters.rs` (`CasterSet`), `src/plan.rs` (`opaque`, `held_objects`, `issue`), `src/seams.rs` (`Seams`). `crates/engine/scene-extract/src/layout/nearby_casters.rs` (`host_casters`). Tests: `level_objects::host::tests` (`posed_nodes_replace_rest_matrices`), `nearby_casters::tests::a_hosts_roots_are_ranked_as_the_pools`, `object_lighting::tests::the_defaults_read_from_the_executables_image`; the disc tests `studio::viewport::level::tests::the_coagulation_objects_draw_and_cast` and `studio::headless::pose_page::disc_pose_stage_by_the_game_renderer`.
 Switch: none.
 
 A host with no game (Studio's own drawing) draws a scenario's placed objects
@@ -25,6 +25,29 @@ the caller uploads the definitions in their own order (`src/read_ahead.rs`,
 the host's form of the
 [game's read-ahead](native-objects-residency.md)). A model no reader sent is
 read at its upload.
+
+### One by one
+
+Every load of a host goes through `HostLoader`. A host with one thread, whose
+bytes come late or whose memory is small (the
+[browser](../../../apps/studio-web/viewport-desk.md#the-levels-objects)),
+drives it itself:
+
+```text
+ open ─> share ─> read(definition) ─> bytes ─> add ─> objects
+                  the map alone                the device   what is loaded so far
+```
+
+| Step | Does |
+|---|---|
+| `share` | reads what every model draws with, so a later `read` leaves nothing in the loader but decoded images |
+| `read` | resolves a definition and reads its model. It uploads nothing, so a caller can drop the answer and ask again |
+| `release` | lets the decoded images go |
+| `bytes` | what `add` would put on the device: images a model before it brought are not counted again |
+| `add` | uploads it. What does not load is a gap |
+| `objects` | a `HostObjects` of all that is loaded, which shares its models with the one before |
+
+### The rest model
 
 The host keeps one thing the game's load does not: each definition's rest
 model (`RestModel`), made beside its caster model from the same default

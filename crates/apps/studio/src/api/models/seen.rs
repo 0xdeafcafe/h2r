@@ -122,6 +122,8 @@ pub(crate) struct Seen {
     pub weapon: bool,
     /// Each way it can be seen, or why it cannot.
     pub ways: Vec<(Way, Result<Stance, String>)>,
+    /// It has no model for whoever holds it: the one on the ground stands in.
+    pub bare: bool,
     /// Who can hold it, by number and name, and who does.
     pub players: Vec<(usize, String)>,
     pub player: Option<usize>,
@@ -160,16 +162,68 @@ fn player_words(path: &str) -> String {
     name.unwrap_or_else(|| leaf.replace('_', " "))
 }
 
+/// Whoever of a level's own holds a weapon is numbered from here on, after
+/// the players.
+pub(crate) const OTHERS: usize = 100;
+const CHAR_UNIT: usize = 0xc;
+const CHAR_WEAPONS: usize = 0xcc;
+const CHAR_WEAPON_SIZE: usize = 0xcc;
+const UNIT_WEAPONS: usize = 0x1c0;
+
+/// A unit that is no player, in words.
+fn unit_words(path: &str) -> String {
+    let leaf = path.rsplit('\\').next().unwrap_or(path);
+    let known = [("tartarus", "Tartarus"), ("masterchief", "Spartan"), ("dervish", "Arbiter")];
+    let known = known.iter().find(|(part, _)| leaf.contains(part)).map(|(_, name)| (*name).to_owned());
+    known.unwrap_or_else(|| {
+        let words = leaf.replace('_', " ");
+        let mut letters = words.chars();
+        letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
+    })
+}
+
+/// The units of the level that are given `weapon`: its characters by what
+/// they fight with, and bodies that carry it. Each of a name once.
+fn others(ctx: &Context, weapon: TagId) -> Vec<(TagId, String)> {
+    let gives = |data: &[u8], at: usize, stride: usize, tag: usize| elements(ctx, data, at, stride).iter().any(|e| tag_ref(e, tag) == Some(weapon));
+    let mut all: Vec<(TagId, String)> = Vec::new();
+    for tag in ctx.catalog.tags.values() {
+        let Some(data) = tag_data(ctx, tag.id) else { continue };
+        let unit = match &tag.group.0 {
+            b"char" if gives(data, CHAR_WEAPONS, CHAR_WEAPON_SIZE, 4) => tag_ref(data, CHAR_UNIT),
+            b"bipd" if gives(data, UNIT_WEAPONS, 8, 0) => Some(tag.id),
+            _ => None,
+        };
+        let Some(unit) = unit.and_then(|id| ctx.catalog.get(id)).filter(|t| t.group == FourCC(*b"bipd")) else { continue };
+        all.push((unit.id, unit_words(unit.name.as_deref().unwrap_or("Someone"))));
+    }
+    all.sort_by(|(a, x), (b, y)| (x, a.0).cmp(&(y, b.0)));
+    all.dedup_by(|a, b| a.1 == b.1);
+    all
+}
+
+/// The render models that weapons of `ctx` have in their holder's hands,
+/// each once, with its weapon.
+pub(crate) fn in_hands(ctx: &Context) -> Vec<(TagId, TagId)> {
+    let mut all = Vec::new();
+    for tag in ctx.catalog.tags.values().filter(|t| t.group == FourCC(*b"weap")) {
+        let Some(data) = tag_data(ctx, tag.id) else { continue };
+        let models = elements(ctx, data, WEAP_FIRST_PERSON, FIRST_PERSON_SIZE);
+        all.extend(models.iter().filter_map(|e| Some((tag_ref(e, 0)?, tag.id))));
+    }
+    all.sort_unstable_by_key(|(mode, weapon)| (mode.0, weapon.0));
+    all.dedup_by_key(|(mode, _)| mode.0);
+    all
+}
+
 /// The weapon of `ctx` that has the render model `mode` in its holder's
 /// hands.
 fn weapon_with(ctx: &Context, mode: TagId) -> Option<TagId> {
-    let holds = |id: TagId| {
-        let Some(data) = tag_data(ctx, id) else { return false };
-        elements(ctx, data, WEAP_FIRST_PERSON, FIRST_PERSON_SIZE).iter().any(|e| tag_ref(e, 0) == Some(mode))
-    };
-    let weapons = ctx.catalog.tags.values().filter(|t| t.group == FourCC(*b"weap"));
-    weapons.map(|t| t.id).filter(|id| holds(*id)).min_by_key(|id| id.0)
+    in_hands(ctx).into_iter().find(|(held, _)| *held == mode).map(|(_, weapon)| weapon)
 }
+
+/// Said of a weapon that is made for nobody's hands.
+const BARE: &str = "No arms or pose";
 
 struct Reader<'a> {
     map: &'a mut AnyMap,
@@ -207,6 +261,12 @@ impl Reader<'_> {
         Stance { things, bases, wears, lacks }
     }
 
+    /// `gun` where a first-person model would be, nobody's arms round it.
+    fn bare(&mut self, gun: &Piece) -> Stance {
+        let nodes = rest_nodes(&gun.model.model, &Matrix::IDENTITY);
+        self.stance(vec![(gun.clone(), nodes)], Some(BARE.to_owned()))
+    }
+
     /// The first-person model, in the hands of `player`.
     fn hands(&mut self, path: &str, player: Option<usize>) -> Result<Stance, String> {
         let held = held::read_as(self.map, self.files, self.ctx, path, player)?;
@@ -215,10 +275,10 @@ impl Reader<'_> {
         Ok(self.stance(things, lacks))
     }
 
-    /// `gun` in the hand of the unit `player` is.
-    fn held(&mut self, weapon: TagId, gun: &Piece, player: usize) -> Result<Stance, String> {
+    /// `gun` in the hand of `unit`.
+    fn held(&mut self, weapon: TagId, gun: &Piece, unit: Option<TagId>) -> Result<Stance, String> {
         let ctx = self.ctx;
-        let unit = player_unit(ctx, player).ok_or("This level has no one to hold it")?;
+        let unit = unit.ok_or("This level has no one to hold it")?;
         let body = preview::object(self.map, ctx, self.files, unit, None).map_err(|e| format!("Who holds it does not read: {e}"))?;
         let (definition, model) = resolve(ctx, unit).map_err(|e| e.to_string())?;
         let hand = tag_data(ctx, definition).and_then(|d| string_at(ctx, d, UNIT_RIGHT_HAND));
@@ -277,16 +337,29 @@ pub(crate) fn read(map: ShownMap, of: TagId, picture: &str, player: Option<usize
             }
         }
     }
+    // Only a player has hands of its own to see it in.
+    let bare = weapon && players.is_empty();
+    let hands = players.first().map(|(n, _)| *n);
+    let others = if weapon { others(&ctx, object) } else { Vec::new() };
+    let named: Vec<String> = players.iter().map(|(_, w)| w.clone()).collect();
+    let more = others.iter().enumerate().filter(|(_, (_, words))| !named.contains(words));
+    players.extend(more.map(|(n, (_, words))| (OTHERS + n, words.clone())));
     let known = |p: &usize| players.iter().any(|(n, _)| n == p);
     let player = player.filter(known).or(players.first().map(|(n, _)| *n));
+    let hands = player.filter(|p| *p < OTHERS).or(hands);
+    let unit = match player.unwrap_or_default() {
+        p if p >= OTHERS => others.get(p - OTHERS).map(|(unit, _)| *unit),
+        p => player_unit(&ctx, p),
+    };
 
     let near = preview::object(&mut map, &ctx, &mut files, object, None);
     let mut reader = Reader { map: &mut map, files: &mut files, ctx: &ctx, picture };
     let mut ways = Vec::new();
     if weapon {
-        ways.push((Way::Hands, reader.hands(&path, player)));
-        let held = near.as_ref().map_err(Clone::clone);
-        ways.push((Way::Held, held.and_then(|gun| reader.held(object, gun, player.unwrap_or_default()))));
+        let gun = near.as_ref().map_err(Clone::clone);
+        let seen = if bare { gun.clone().map(|gun| reader.bare(gun)) } else { reader.hands(&path, hands) };
+        ways.push((Way::Hands, seen));
+        ways.push((Way::Held, gun.and_then(|gun| reader.held(object, gun, unit))));
     }
     let far = near.as_ref().map_err(Clone::clone).and_then(|near| reader.far(near));
     let ground = near.map(|piece| {
@@ -295,7 +368,7 @@ pub(crate) fn read(map: ShownMap, of: TagId, picture: &str, player: Option<usize
     });
     ways.push((Way::Ground, ground));
     ways.push((Way::Far, far));
-    Ok(Seen { object, path, weapon, ways, players, player })
+    Ok(Seen { object, path, weapon, ways, bare, players, player })
 }
 
 #[cfg(test)]
@@ -359,8 +432,36 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A weapon the level gives to one of its own, made for nobody's hands.
+    #[test]
+    fn a_weapon_with_no_arms_is_seen_as_it_lies_and_held_by_who_has_it() {
+        let dir = std::env::temp_dir().join(format!("h2s-seen-bare-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("court.map");
+        std::fs::write(&path, super::super::tests::with_a_holder()).unwrap();
+        let map = || ShownMap::of(MapSource::file(&path));
+        let ctx = Context::read(&mut map().open().unwrap().0).unwrap();
+        let name = r"objects\weapons\multiplayer\pogo\unsc\pogo_unsc";
+        let weapon = ctx.catalog.tags.values().find(|t| t.group == FourCC(*b"weap") && t.name.as_deref() == Some(name)).unwrap().id;
+        let units = others(&ctx, weapon);
+        assert_eq!(units.iter().map(|(_, w)| w.as_str()).collect::<Vec<_>>(), ["Tartarus"], "a character and a body of one name are one");
+
+        let seen = read(map(), weapon, name, None).unwrap();
+        assert!(seen.bare);
+        assert_eq!((seen.players.clone(), seen.player), (vec![(OTHERS, "Tartarus".to_owned())], Some(OTHERS)));
+        let [hands, ground] = [Way::Hands, Way::Ground].map(|w| seen.way(w).unwrap().as_ref().unwrap());
+        assert_eq!((hands.lacks.as_deref(), hands.faces()), (Some(BARE), ground.faces()));
+        assert_eq!((&hands.wears, hands.things.len()), (&ground.wears, 1));
+        // He is there, but nothing of him reads.
+        let why = seen.way(Way::Held).unwrap().as_ref().err().unwrap();
+        assert!(why.starts_with("Who holds it"), "{why}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn who_holds_it_is_named_in_words() {
+        assert_eq!(unit_words(r"objects\characters\brute\brute_tartarus"), "Tartarus");
+        assert_eq!(unit_words(r"objects\characters\elite\elite_honor_guard"), "Elite honor guard");
         assert_eq!(player_words(r"objects\characters\masterchief\masterchief_mp"), "Spartan");
         assert_eq!(player_words(r"objects\characters\dervish\dervish"), "Arbiter");
         assert_eq!(player_words(r"objects\characters\marine\marine_female"), "marine female");

@@ -248,6 +248,28 @@ fn a_picture_painted_over_the_maps_takes_that_images_place() {
 }
 
 #[test]
+fn bumps_kept_as_numbers_are_kept_whole_once_painted() {
+    let mut set = base();
+    let id = retail(&mut set, WALL, &[(8, 8)]);
+    let TagPayload::Built(root) = &mut set.tag_mut(id).unwrap().payload else {
+        panic!("not built");
+    };
+    let fix = root.fixups.iter_mut().find(|f| f.offset == 0x44).unwrap();
+    let FixupKind::Block { child, .. } = &mut fix.kind else {
+        panic!("not a block");
+    };
+    child.bytes[0x0c..0x0e].copy_from_slice(&17u16.to_le_bytes());
+    child.bytes[0x0e..0x10].copy_from_slice(&13u16.to_le_bytes());
+    let leans = [218, 128, 218, 255];
+    let p = picture(Some(0), &[("sources/stone.png", &flat(8, 8, leans))]);
+    build(&mut set, &[p], &target(), None).unwrap();
+    let (image, got) = levels(&set, 0);
+    assert_eq!(image.format, PixelFormat::Argb8888);
+    assert_eq!(image.wire.flags.0 & 4, 0, "it has no list of colours");
+    assert!(is_all(&got[0], leans));
+}
+
+#[test]
 fn a_picture_painted_over_one_that_is_not_there_is_refused() {
     let red = flat(4, 4, RED);
     let why = |set: &mut TagSet, image: u32| {

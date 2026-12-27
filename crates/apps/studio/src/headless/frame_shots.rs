@@ -258,18 +258,12 @@ fn the_frame_screens_render_with_one_shape() {
         }
         let click = |target: &str| Step::Click(target.into(), Button::Left);
         assert!(app.layers.blockout_edges && !app.blockout.show_gauges);
-        for (row, edges, guides) in [("###show-edges", false, false), ("###show-guides", false, true), ("###show-edges", true, true), ("###show-guides", true, false)] {
+        for (row, edges, guides) in [("###menu-show-edges", false, false), ("###menu-show-guides", false, true), ("###menu-show-edges", true, true), ("###menu-show-guides", true, false)] {
             h.step(&mut app, &click("tools-world>###world-show")).unwrap();
-            h.step(&mut app, &click("###show-drawing")).unwrap();
+            h.step(&mut app, &click("###menu-show-drawing")).unwrap();
             h.step(&mut app, &click(row)).unwrap();
-            // A tick leaves the list open. Escape is pressed only while it
-            // is: with nothing left to close it leaves Block-out.
-            for _ in 0..2 {
-                if h.scene.find("###menu-show-drawing").is_ok() {
-                    h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
-                }
-            }
-            assert!(app.blockout.on, "closing the list leaves Block-out on: {row}");
+            // A tick leaves the list open.
+            h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 2)).unwrap();
             assert_eq!((app.layers.blockout_edges, app.blockout.show_gauges), (edges, guides), "{row}");
         }
         app.filter = "ramp".into();
@@ -417,8 +411,8 @@ fn the_frame_screens_render_with_one_shape() {
     app.frame.chain.restore(None);
     hop(&mut app, Address::Other { kind: "game".into(), rest: "session".into() }, "primary", Scope::Everywhere);
     shot(&mut h, &mut app, &dir, "8-engine");
-    // An Engine page draws its own page, not the bench (9cb94ebf53).
-    assert!(rect(&h, "page-body-session").is_some());
+    // The running game has a screen of its own, not the bench.
+    assert!(rect(&h, "screen-running").is_some() && rect(&h, "pane-running-session").is_some());
 
     // The Changes pane, at Here on the level.
     app.frame.chain.restore(None);

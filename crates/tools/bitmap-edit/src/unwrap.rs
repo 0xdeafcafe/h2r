@@ -11,7 +11,7 @@
 //! Places on a picture are 0 to 1 across and down it, and past that where
 //! it repeats.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Corners are one within this much of a picture.
 const SAME_UV: f32 = 4096.0;
@@ -106,6 +106,8 @@ pub struct Unwrap {
     pieces: Vec<u32>,
     count: u32,
     first: HashMap<FaceName, usize>,
+    /// The sides that hold nothing together.
+    cuts: HashSet<(FaceName, u8)>,
 }
 
 fn key_uv(p: [f32; 2]) -> [i64; 2] {
@@ -159,6 +161,13 @@ fn root(of: &mut [u32], mut n: u32) -> u32 {
 impl Unwrap {
     /// Lays out `faces`. One whose numbers are not sound is left out.
     pub fn new(faces: Vec<Face>) -> Unwrap {
+        Self::cut(faces, &HashSet::new())
+    }
+
+    /// The same, with `cuts` between faces that lie side by side: sides that
+    /// hold nothing together, each by its face and the corner it starts from.
+    /// Both faces beside one are to name it.
+    pub fn cut(faces: Vec<Face>, cuts: &HashSet<(FaceName, u8)>) -> Unwrap {
         let faces: Vec<Face> = faces.into_iter().filter(sound).collect();
         let mut of: Vec<u32> = (0..faces.len() as u32).collect();
         let mut first = HashMap::new();
@@ -171,6 +180,9 @@ impl Unwrap {
             };
             join(*first.entry(f.name).or_insert(n as usize) as u32);
             for k in 0..3 {
+                if cuts.contains(&(f.name, k as u8)) {
+                    continue;
+                }
                 let end = |i: usize| (key_at(f.at[i]), key_uv(f.uv[i]));
                 // One edge of the model that lies in one place on the
                 // picture holds the faces beside it together.
@@ -190,7 +202,12 @@ impl Unwrap {
             faces,
             pieces,
             first,
+            cuts: cuts.clone(),
         }
+    }
+
+    fn is_cut(&self, f: &Face, k: usize) -> bool {
+        !self.cuts.is_empty() && self.cuts.contains(&(f.name, k as u8))
     }
 
     pub fn faces(&self) -> &[Face] {
@@ -286,7 +303,7 @@ impl Unwrap {
                 *times.entry(side(f, k)).or_insert(0) += 1;
             }
         }
-        let alone = |f: &Face| [0, 1, 2].map(|k| times[&side(f, k)] == 1);
+        let alone = |f: &Face| [0, 1, 2].map(|k| times[&side(f, k)] == 1 || self.is_cut(f, k));
         self.faces.iter().map(alone).collect()
     }
 
@@ -322,7 +339,7 @@ impl Unwrap {
         // the corners say they are: on the picture itself, two that meet at
         // the end of a copy lie at both ends of it.
         let mut times: HashMap<_, u32> = HashMap::new();
-        let mut laid = std::collections::HashSet::new();
+        let mut laid = HashSet::new();
         for &n in &of {
             let uv = &self.faces[n].uv;
             // The halves of a mirrored model lie in the same place: once is
@@ -333,7 +350,7 @@ impl Unwrap {
                 (0..3).for_each(|k| *times.entry((round(n), side(uv, k))).or_insert(0) += 1);
             }
         }
-        let mut drawn = std::collections::HashSet::new();
+        let mut drawn = HashSet::new();
         let mut all = Vec::new();
         for n in of {
             let uv = self.faces[n].uv;
@@ -342,7 +359,9 @@ impl Unwrap {
                 Lay::AsItIs => uv,
             };
             for k in 0..3 {
-                if times[&(round(n), side(&uv, k))] == 1 && drawn.insert(side(&to, k)) {
+                // A cut shows, though it goes no further than into a piece.
+                let ends = times[&(round(n), side(&uv, k))] == 1 || self.is_cut(&self.faces[n], k);
+                if ends && drawn.insert(side(&to, k)) {
                     all.push([to[k], to[(k + 1) % 3]]);
                 }
             }

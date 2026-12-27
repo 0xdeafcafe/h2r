@@ -12,7 +12,7 @@ use geometry_edit::{DEFAULT_LOD_RATIOS, WriteClass};
 use map::TagId;
 
 use super::super::parts::{property, short, thousands, words_in};
-use super::super::{Desk, Facts};
+use super::super::{Bench, Desk, Facts};
 use super::ops::{self, Look, Op, Slot};
 use super::{Now, Shape, act, step};
 use crate::app::mesh_tool;
@@ -277,13 +277,14 @@ impl Shape {
         buttons(ui, || {
             again = act(ui, "shape-unwrap", "Unwrap", Op::Unwrap.does(), off);
             ui.same_line_with_spacing(0.0, space::WORD);
-            open = act(ui, "shape-open-wrap", "Open the wrap", "Shows where on their picture the faces lie, to move them there", None);
+            open = act(ui, "shape-open-wrap", "Open the wrap", "Goes to Wrap, where the picture is flat and the faces are moved on it. 4", None);
         });
         if again {
             self.run(cx, now, Op::Unwrap);
         }
         if open {
-            cx.show_pane("wrap");
+            self.opens = of.flatten();
+            cx.app.model_view.state.set_bench(Bench::Wrap);
         }
     }
 

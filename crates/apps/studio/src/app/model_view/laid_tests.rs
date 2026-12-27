@@ -8,7 +8,7 @@ use super::*;
 use crate::app::model_view::{Orbit, Preset};
 
 /// Two squares facing +x, side by side, their corners their own.
-pub(super) fn piece() -> Piece {
+pub(crate) fn piece() -> Piece {
     let mut vertices = Vec::new();
     for middle in [-0.5f32, 0.5] {
         for [y, z] in [[-0.5f32, -0.5f32], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]] {

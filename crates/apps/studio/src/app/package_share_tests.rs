@@ -142,8 +142,11 @@ fn a_share_lands_on_live_and_the_same_one_again_adds_nothing() {
     assert_eq!(fake.packages.lock().unwrap().len(), 1);
     assert_eq!(app.shared("mine").unwrap()["on_live"], "same");
 
-    // A changed package is another one beside it.
+    // A changed package is another one beside it. Its words alone are no
+    // change: a package is known by what it does (`PackageId`).
     package(&t.0, "description = \"Better\"", EDIT_ITEM);
+    assert_eq!(app.shared("mine").unwrap()["on_live"], "same");
+    std::fs::write(t.0.join("packages/mine/edits/kit.yaml"), EDITS.replace("value: 1", "value: 2")).unwrap();
     let older = app.shared("mine").unwrap();
     assert_eq!((older["on_live"].as_str(), older["count"].as_u64()), (Some("older"), Some(1)));
     assert!(app.share_now("mine").unwrap().created);

@@ -40,7 +40,7 @@ const STEPS: [(&str, &str); 4] = [
     ("Add your Halo 2 disc", "A disc image, or a folder with the game's maps in it. It is read where it is, a few kilobytes at a time, and never changed."),
     ("Open a level", "Its tags open first, then the level itself."),
     ("Change something", "Pick a rock and drag it, or change a field of a tag."),
-    ("Take your copy", "File, then Save patched copy, downloads the map with your changes in it."),
+    ("Save it", "Ctrl or Cmd S keeps your changes in a package in this browser. File, then Save patched copy, downloads the map with them in it."),
 ];
 
 const FACTS: [&str; 3] =
@@ -48,6 +48,13 @@ const FACTS: [&str; 3] =
 
 #[derive(Default)]
 pub(in crate::ui::screens) struct Home {
+    maps: Maps,
+}
+
+/// The levels of the disc that is open, to find one and open it. Games
+/// has them too.
+#[derive(Default)]
+pub(in crate::ui::screens) struct Maps {
     find: String,
     /// The map picked, by its path.
     picked: Option<String>,
@@ -58,7 +65,8 @@ fn megabytes(bytes: u64) -> String {
     format!("{} MB", bytes.div_ceil(1_000_000))
 }
 
-fn busy(app: &App) -> Option<&'static str> {
+/// Why nothing can be opened now.
+pub(in crate::ui::screens) fn busy(app: &App) -> Option<&'static str> {
     app.start.reading.is_some().then_some("Something is being read")
 }
 
@@ -94,7 +102,7 @@ impl Screen for Home {
             let left = pen.x;
             reading(ui, cx.app, &mut pen);
             if cx.app.start.disc.is_some() {
-                self.maps(ui, cx.app, &mut pen, focused);
+                self.maps.draw(ui, cx.app, &mut pen, focused);
             } else {
                 first(ui, cx.app, &mut pen);
             }
@@ -146,6 +154,10 @@ fn ways(ui: &Ui, app: &mut App) {
             asked = Some(ask);
         }
     }
+    let games = Tip::new("Games", "The disc that is open, and what the browser does with it");
+    if list.put(ui, |w| Link::new("home-games", Icon::Disc, games).show(ui, w)) {
+        app.open_tool_page(LinkPage::Games);
+    }
     pen.y = list.y + space::WORD;
     pen.put(ui, |w| start::section_note(ui, "Carry on", "", w));
     let mut list = pen.inside(INSET);
@@ -179,7 +191,7 @@ fn ways(ui: &Ui, app: &mut App) {
 }
 
 /// What is being read, over the rest of the page.
-fn reading(ui: &Ui, app: &App, pen: &mut Pen) {
+pub(in crate::ui::screens) fn reading(ui: &Ui, app: &App, pen: &mut Pen) {
     let Some(name) = &app.start.reading else { return };
     let mut inner = Pen { y: pen.y + INSET, ..pen.inside(INSET) };
     inner.put(ui, |w| start::outcome(ui, Icon::Refresh, &format!("Reading {name}"), "", w));
@@ -216,9 +228,8 @@ fn first(ui: &Ui, app: &mut App, pen: &mut Pen) {
     }
 }
 
-impl Home {
-    /// The disc's levels.
-    fn maps(&mut self, ui: &Ui, app: &mut App, pen: &mut Pen, focused: bool) {
+impl Maps {
+    pub(in crate::ui::screens) fn draw(&mut self, ui: &Ui, app: &mut App, pen: &mut Pen, focused: bool) {
         let Some(disc) = &app.start.disc else { return };
         let shown: Vec<&DiscMap> = disc.maps.iter().filter(|m| find::fits(&format!("{} {} {}", m.name, m.file(), m.kind), &self.find).is_some()).collect();
         let picked = shown.iter().find(|m| Some(&m.path) == self.picked.as_ref());

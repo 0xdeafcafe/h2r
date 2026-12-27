@@ -35,10 +35,15 @@ frame's tools, overlays and picks work on both.
 Studio's own viewport and for the browser editor. It has no socket, no
 process and no game crate, and builds for wasm32.
 
+`level-view` is a process by its feature `process`, which is on by default.
+Without it the crate is the layers of a level's scene (`scene.rs`,
+`carried.rs`, `decals.rs`, `plants.rs`, `fog.rs`), which the
+[browser's Studio](../studio-web/viewport-desk.md#the-levels-objects) links.
+
 | In | From |
 |---|---|
 | `Level`: the worlds, the objects for the model pass, the collision, the fog, the camera | the caller's reading of the map |
-| `Level::scene`: layers of the caller's own | Studio's viewport and the process add the sky model and the lit objects (`level-objects`, which does not build for wasm32) |
+| `Level::scene`: layers of the caller's own | Studio's viewport and the process add the sky model and the lit objects (`level-objects`), and the browser the lit objects by the process's own layer |
 | `Level::dressing`: a sky and water the map does not have yet, drawn over it in the Game look (`dress.rs`; [water and sky](water-and-sky.md#in-studios-picture)) | `level_inputs` in Studio, `level.dress` in the process |
 | `LevelLook`: sun, its strength, the sky tag's sun, clouds, Lighting row, Lighting look, and whether the world, its transparent geometry, the objects, the fog and the sky model are drawn | `Inputs::with_layers` in Studio, `level.look` in the process |
 

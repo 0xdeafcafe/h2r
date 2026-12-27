@@ -540,6 +540,105 @@ fn an_alpha_of_its_own_stays_under_paint_and_has_layers_of_its_own() {
     assert!(!d.is_apart());
 }
 
+/// A picture of flat bumps, 8 by 8, and a layer of relief over it with `ink`
+/// in its right half.
+fn pressed(ink: [u8; 4]) -> (Document, NodeId) {
+    const FLAT: [u8; 4] = [128, 128, 255, 200];
+    let canvas = Canvas::from_rgba(8, 8, &solid(8, 8, FLAT)).unwrap();
+    let mut d = Document::open("bumps", canvas);
+    d.set_reliefs(true);
+    let id = d.add_layer("press", Place::Top).unwrap();
+    assert!(d.node(id).unwrap().relief);
+    d.write_pixels(id, Rect::new(4, 0, 4, 8), &solid(4, 8, ink))
+        .unwrap();
+    (d, id)
+}
+
+#[test]
+fn relief_leans_the_bumps_at_its_edges_alone() {
+    let (mut d, id) = pressed(WHITE);
+    let flat = [128, 128, 255, 200];
+    // Going right it stands out, so there it looks back to the left.
+    let edge = at(&d, 3, 4);
+    assert!(edge[0] < 60 && edge[1] == 128 && edge[2] > 180, "{edge:?}");
+    assert_eq!(
+        (edge, edge[3]),
+        (at(&d, 4, 4), 200),
+        "its alpha is as it was"
+    );
+    assert_eq!([at(&d, 1, 4), at(&d, 6, 4)], [flat; 2]);
+    d.set(id, Change::Opacity(0.5)).unwrap();
+    assert!(at(&d, 3, 4)[0] > edge[0], "half as high leans less");
+    d.set(id, Change::Opacity(1.0)).unwrap();
+    d.set(id, Change::Relief(false)).unwrap();
+    assert_eq!(at(&d, 6, 4), WHITE, "now it is paint");
+
+    let (d, _) = pressed(BLACK);
+    assert!(at(&d, 3, 4)[0] > 195, "what sinks in looks into it");
+    let (d, _) = pressed([255, 255, 255, 0]);
+    assert_eq!(at(&d, 3, 4), flat);
+}
+
+#[test]
+fn what_is_drawn_again_has_the_pixels_beside_relief() {
+    // Two tiles wide: what changes is told by the tile.
+    let flat = Canvas::from_rgba(300, 8, &solid(300, 8, [128, 128, 255, 255])).unwrap();
+    let mut d = Document::open("bumps", flat);
+    d.set_reliefs(true);
+    let id = d.add_layer("press", Place::Top).unwrap();
+    d.take_dirty();
+    d.write_pixels(id, Rect::new(256, 2, 1, 1), &WHITE).unwrap();
+    assert_eq!(d.take_dirty(), Rect::new(255, 0, 45, 8));
+    let whole = d.composite();
+    assert_ne!(at(&d, 255, 2), [128, 128, 255, 255]);
+    let from = (2 * 300 + 255) * 4;
+    assert_eq!(
+        at(&d, 255, 2),
+        whole[from..from + 4],
+        "a part is drawn as the whole"
+    );
+    d.undo();
+    assert_eq!(d.take_dirty(), Rect::new(255, 0, 45, 8));
+    let copy = d.layer_via_copy(d.nodes()[0].id, "copy").unwrap();
+    assert!(
+        !d.node(copy).unwrap().relief,
+        "a copy of directions is directions"
+    );
+}
+
+#[test]
+fn layers_of_relief_add_up_and_merge_as_what_they_are() {
+    let (mut d, id) = pressed([255, 255, 255, 100]);
+    let second = d.duplicate(id).unwrap();
+    let seen = d.composite();
+    d.merge_down(second).unwrap();
+    let near = |a: &[u8], b: &[u8]| a.iter().zip(b).all(|(a, b)| a.abs_diff(*b) <= 1);
+    assert!(near(&d.composite(), &seen));
+    let one = d.nodes().last().unwrap();
+    assert!(one.relief && one.rgba()[28..32] == [255, 255, 255, 200]);
+    // Directions from elsewhere lie over it, and are not relief.
+    let art = d.add_pixels("art", 8, 8, &solid(8, 8, [90, 140, 220, 255]), Place::Top);
+    let art = art.unwrap();
+    assert!(!d.node(art).unwrap().relief);
+    assert!(d.merge_down(art).is_err());
+    d.remove(art).unwrap();
+    let grey = d.add_pixels("marks", 8, 8, &solid(8, 8, GREY), Place::Top);
+    let grey = grey.unwrap();
+    assert!(
+        d.node(grey).unwrap().relief,
+        "a picture of greys is heights"
+    );
+    d.remove(grey).unwrap();
+    // Into the picture itself it is as it was seen.
+    d.merge_down(d.nodes()[1].id).unwrap();
+    assert!(d.nodes().len() == 1 && near(&d.composite(), &seen));
+    // What another tool drew is directions too.
+    d.add_layer("press", Place::Top).unwrap();
+    d.take_in("elsewhere", Rect::new(0, 0, 1, 1), &[1, 2, 3, 255])
+        .unwrap();
+    assert_eq!(at(&d, 0, 0), [1, 2, 3, 255]);
+}
+
 #[test]
 fn several_edits_made_as_one_are_one_step() {
     let (mut d, base) = doc(GREY);

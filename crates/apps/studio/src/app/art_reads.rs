@@ -92,6 +92,9 @@ pub(crate) struct ArtReads {
     pub(super) bitmap_users: Reads<String, Users>,
     #[cfg(feature = "native")]
     pub(super) worn: Reads<String, Worn>,
+    /// The same of all that wear the picture in front, for its row of cards.
+    #[cfg(feature = "native")]
+    pub(super) worn_by: Reads<String, Worn>,
     #[cfg(feature = "native")]
     pub(super) skins: Reads<(String, [u32; 2]), Arc<Skin>>,
     #[cfg(feature = "native")]

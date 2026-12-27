@@ -13,13 +13,14 @@ use crate::app::patch_store::package_label;
 use crate::app::review::State;
 use crate::app::tags_side::{now, opened_ago, opened_on};
 use crate::app::{Action, App};
-use crate::ui::games_page;
+use crate::ui::file_dialog::NO_WINDOW;
 use crate::ui::guide::{self, NEWS, Seen};
 use crate::ui::kit::button::{Button, Tone, open_web};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::start::{self, Answer, INSET, Running, RunningHit, Want};
 use crate::ui::kit::tokens::space;
+use crate::ui::screens::games;
 use crate::ui::shell::{Cx, show_work};
 use crate::update::Restart;
 
@@ -121,7 +122,7 @@ impl Waits {
                 Row::new("home-disc", Weight::Stops, Icon::Disc, "Your disc", act, Do::Disc)
                     .note("Nothing can be opened without it")
                     .why("The levels, the models and the sounds are read from it")
-                    .off((!dialogs).then_some(games_page::NO_WINDOW)),
+                    .off((!dialogs).then_some(NO_WINDOW)),
             );
         }
         if let Some(at) = app.before_safe_start() {
@@ -306,13 +307,13 @@ fn repairs(app: &mut App, dialogs: bool, rows: &mut Vec<Row>) {
     let installing = app.content_progress().is_some();
     for (n, row) in app.home_attention().into_iter().enumerate() {
         let off = match &row.action {
-            Repair::ChooseFolder if !dialogs => Some(games_page::NO_WINDOW),
+            Repair::ChooseFolder if !dialogs => Some(NO_WINDOW),
             Repair::Retry(_) | Repair::Update(_) if installing => Some("Wait for the one that is running"),
             _ => None,
         };
         let (weight, icon) = if row.action.is_stale() { (Weight::Stops, Icon::Refresh) } else { (Weight::Wrong, Level::Error.icon()) };
         let (does, why) = match &row.action {
-            Repair::Imports { .. } => ("Opens Imports on that level", "A part of the level is not as the game had it"),
+            Repair::Imports { .. } => ("Opens Games on that level", "A part of the level is not as the game had it"),
             Repair::Retry(_) => ("Converts it again", "Its levels do not open until it is converted"),
             Repair::Recheck(_) => ("Looks at it again", "Its levels do not open until it reads"),
             Repair::Update(_) => ("Converts what changed since", "This version of ick converts it better. Its levels still open"),
@@ -376,7 +377,7 @@ fn run(cx: &mut Cx<'_, '_>, disc: &mut Disc, does: Do, answer: Answer) {
         }
         Do::Job(id, _) => cx.app.job_again(id).map(drop),
         Do::Repair(Repair::ChooseFolder) => {
-            games_page::choose_folder(cx.app);
+            games::choose_folder(cx.app);
             Ok(())
         }
         Do::Repair(Repair::Retry(id) | Repair::Update(id)) if go => {
@@ -392,9 +393,10 @@ fn run(cx: &mut Cx<'_, '_>, disc: &mut Disc, does: Do, answer: Answer) {
             Ok(())
         }
         Do::Convert => {
-            let sources = cx.app.conversion_sources().map(source_id).collect();
-            cx.studio.workspace.games.show_conversions(sources);
-            cx.app.dispatch(Action::OpenPage("games".into()));
+            let first = cx.app.conversion_sources().next().map(source_id);
+            if let Some(first) = first {
+                cx.app.games_show(&first);
+            }
             Ok(())
         }
         Do::Review => {

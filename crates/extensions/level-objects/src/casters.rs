@@ -84,12 +84,13 @@ impl CasterSet {
         Ok(())
     }
 
-    pub fn finish(self) -> SunModels {
-        SunModels::of(self.by_definition, self.cutouts_by_definition)
+    /// Whether `mode` was built with `regions`, or refused with them.
+    pub fn has(&self, mode: TagId, regions: &[tags::object::RegionChoice]) -> bool {
+        self.built.get(&mode).is_some_and(|seen| seen.iter().any(|(own, _)| own == regions))
     }
 
-    /// The models built so far, as [`Self::finish`] makes them, while the
-    /// load goes on adding to the set: a publication's.
+    /// The models built so far, while the load goes on adding to the set: a
+    /// publication's.
     pub fn snapshot(&self) -> SunModels {
         SunModels::of(self.by_definition.clone(), self.cutouts_by_definition.clone())
     }

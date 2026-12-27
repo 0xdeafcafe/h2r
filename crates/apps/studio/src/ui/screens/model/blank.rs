@@ -198,7 +198,6 @@ pub(super) fn foot(id: &str) -> Option<&'static str> {
         "looks" => "Parts show here once there is a model. Each look says which version of each part it wears.",
         "damage" => "Parts show here once there is a model. Each has a share of its health, and what shows as it wears down.",
         "bumps" => "What it moves by and what shots hit show here once there is a model.",
-        "wrap" => "Where its faces lie on their pictures shows here once there is a model.",
         "clips" | "port" => "Its clips show here once there is a model.",
         _ => return None,
     })
@@ -219,7 +218,7 @@ mod tests {
 
     #[test]
     fn every_table_says_something_until_there_is_a_model() {
-        for id in ["looks", "damage", "bumps", "wrap", "clips", "port"] {
+        for id in ["looks", "damage", "bumps", "clips", "port"] {
             assert!(foot(id).is_some(), "{id}");
         }
         assert_eq!(foot("properties"), None);

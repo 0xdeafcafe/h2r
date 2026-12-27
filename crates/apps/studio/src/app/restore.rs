@@ -1100,14 +1100,14 @@ mod tests {
 
         // Until a level lands, a restored page can be in front. With no
         // saved page or open document, the pinned Home is already there.
-        for front in [LinkPage::Home, LinkPage::Imports] {
+        for front in [LinkPage::Home, LinkPage::Games] {
             let data = tempfile::tempdir().unwrap();
             let folder = data.path().join("maps");
             std::fs::create_dir_all(&folder).unwrap();
             let mut snapshot = json!({"source": folder.display().to_string(), "map": "nowhere"});
-            if front == LinkPage::Imports {
+            if front == LinkPage::Games {
                 let mut saved = App::new();
-                saved.open_page("imports").unwrap();
+                saved.open_page("games").unwrap();
                 snapshot["chain"] = saved.restore_snapshot()["chain"].clone();
             }
             write_session(data.path(), &snapshot);

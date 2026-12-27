@@ -4,7 +4,6 @@
 //! `App`'s fields have. A file that takes a [`Desk`] or a [`DeskMut`] names
 //! no `App`, so any holder of these pieces can draw and edit with it.
 use std::collections::BTreeSet;
-#[cfg(feature = "native")]
 use std::path::{Path, PathBuf};
 
 use scenario_edit::{BlockKind, Session};
@@ -185,10 +184,8 @@ pub(crate) trait ToolStore {
     fn write_terrain(&self, map: &str, text: &str) -> Result<String, String>;
     /// The recipe file of `map`'s paths beside its level document; `None`
     /// when no package has one.
-    #[cfg(feature = "native")]
     fn level_paths_file(&self, map: &str) -> Option<PathBuf>;
     /// The text of the recipe file `file`; `None` when there is none.
-    #[cfg(feature = "native")]
     fn read_paths(&self, file: &Path) -> std::io::Result<Option<String>>;
     /// Writes the block-out document `file`, whose folder is there.
     #[cfg(feature = "native")]

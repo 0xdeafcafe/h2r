@@ -584,16 +584,12 @@ impl WebStudio {
         }
     }
 
-    /// Save what is edited of the open map where it goes: the tags into the
-    /// package saves go to, and what is placed as a copy of the map.
+    /// Save what is edited of the open map, its tags and its level, into the
+    /// package saves go to.
     fn save_map(&mut self) {
-        let (level, tags) = (self.editor.level_edited(), self.editor.tags_edited());
-        if tags {
-            self.editor.save_tags();
-        }
-        if level {
-            self.save();
-        } else if !tags && let Some(file) = self.file().map(str::to_owned) {
+        if self.editor.can_save() {
+            self.editor.save_map();
+        } else if let Some(file) = self.file().map(str::to_owned) {
             self.say(Tone::Info, format!("{file} has no edits to save"));
         }
     }
@@ -746,13 +742,12 @@ impl WebStudio {
             if theme::menu_item(ui, "Save the sound", sound.then_some("Ctrl+S"), false, no_sound) {
                 self.editor.save_sound();
             }
-            let (level, tags) = (self.editor.level_edited(), self.editor.tags_edited());
             let map_key = (!material && !script && !sound).then_some("Ctrl+S");
-            let no_tags = no_map.or((!tags).then_some("No tag has a change to save"));
-            if theme::menu_item(ui, format!("{} Save the tags into the package", icon::SAVE), map_key.filter(|_| tags), false, no_tags) {
-                self.editor.save_tags();
+            let no_edits = no_map.or((!self.editor.can_save()).then_some("The map has no change to save"));
+            if theme::menu_item(ui, format!("{} Save into the package", icon::SAVE), map_key, false, no_edits) {
+                self.save_map();
             }
-            if theme::menu_item(ui, "Save patched copy", map_key.filter(|_| level), false, no_map) {
+            if theme::menu_item(ui, "Save patched copy", None, false, no_map) {
                 self.save();
             }
             if theme::menu_item(ui, "Close map", None, false, no_map) {

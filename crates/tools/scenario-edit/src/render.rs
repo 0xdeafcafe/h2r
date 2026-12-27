@@ -1428,6 +1428,24 @@ impl Viewport {
             .collect();
     }
 
+    /// Draws `dressed`, more of a BSP by its materials' own programs, and
+    /// `rest` in place of the sketch there was of it
+    /// ([`crate::native_view::materials`]).
+    pub fn dress_native(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        rest: &crate::native_view::NativeLoad,
+        dressed: &crate::native_view::NativeLoad,
+    ) {
+        let world = |load: &crate::native_view::NativeLoad| crate::native_view::NativeWorld::new(device, queue, load, self.lighting);
+        let mut worlds = lock(&self.native);
+        if let Some(sketch) = worlds.iter_mut().find(|w| w.is_sketch() && w.bsp() == rest.bsp) {
+            *sketch = world(rest);
+        }
+        worlds.push(world(dressed));
+    }
+
     /// The Lighting look the native worlds draw in.
     pub fn lighting(&self) -> crate::native_view::Lighting {
         self.lighting

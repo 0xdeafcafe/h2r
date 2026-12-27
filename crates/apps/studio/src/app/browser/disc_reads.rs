@@ -91,6 +91,12 @@ pub(crate) struct Disc {
 }
 
 impl Disc {
+    /// Whether the job that runs lacks bytes, so that it stops before it
+    /// follows what may be zeroes.
+    pub(crate) fn lacks(&self) -> bool {
+        self.from.as_ref().is_some_and(DiscBytes::lacks)
+    }
+
     /// What `job` makes of them, or [`READING`] while their bytes are on
     /// their way. A run that lacks bytes sees zeroes in their place: what
     /// `job` filled then is not the disc's and has to be dropped.

@@ -8,7 +8,8 @@
 //! sets the field when the control is let go ([`ForgeAction::Set`]); the
 //! header's Undo, Redo and Save act on the document (`app::forge_variants`).
 use crate::ui::controls;
-use crate::ui::kit::tips;
+use crate::app::shortcuts::Command;
+use crate::ui::kit::tips::{self, Bound};
 use std::collections::{BTreeMap, HashMap};
 
 use dear_imgui_rs::{StyleColor, Ui};
@@ -135,7 +136,7 @@ fn header(ui: &Ui, app: &App, head: &Head, actions: &mut Vec<Action>) -> bool {
         if row.action_off("Save", "forge-save", (!head.can_save).then_some("No edits since it was opened or saved")) {
             actions.push(Action::Forge(ForgeAction::Save));
         }
-        tips::says(row.ui(), "Write the variant as a map-variant item of the edit target (Cmd+S)");
+        tips::says_key(row.ui(), "Writes the variant into the package your edits go to", Bound::Shell(Command::Save));
         let pick = picker(row, "Open variant", "forge-open");
         tips::says(row.ui(), "Another Forge variant, of this map or any other");
         if picker(row, "Export", "forge-export") {

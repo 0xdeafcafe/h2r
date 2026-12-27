@@ -145,8 +145,8 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>) {
     } else if last.is_none() {
         let why = off(cx.app);
         let hint = why.as_deref().unwrap_or("Reload starts ick's own game with the script in it. A game paired in the game link takes it too");
-        let act = why.is_none().then_some(("Reload into the game", "Starts ick's own game with the script in it"));
-        if feedback::empty(ui, "rules-game-none", Icon::Play, "No game plays it yet", hint, act, room) {
+        let act = why.is_none().then_some(("Reload into the game", "Starts ick's own game with the script in it", Bound::Panel("Reload the script into the game")));
+        if feedback::empty_keyed(ui, "rules-game-none", Icon::Play, "No game plays it yet", hint, act, room) {
             reload(cx.app);
         }
         return;

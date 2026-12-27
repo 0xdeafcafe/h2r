@@ -911,7 +911,7 @@ fn a_path_is_placed_changed_and_taken_out_from_its_pane() {
         assert!(placed > before);
         // Upright is one step of Undo, and is written at once.
         press(h, app, &format!("{PATH}>###path-align"));
-        press(h, app, "###path-align-1");
+        press(h, app, "###menu-path-align-1");
         assert_eq!(app.path_tool.doc.recipe.align, path_array::Align::Upright);
         assert!(!app.path_tool.dirty, "it is written");
         press(h, app, &format!("{PATH}>###path-remove"));
@@ -1059,6 +1059,7 @@ fn the_playtest_pane_checks_the_level_and_leads_to_the_matches() {
         assert!(h.scene.find("win:pane-world-physics").is_ok(), "it has a pane of its own");
         press(h, app, "pane-world-physics>##aside-leave");
         assert!(!app.physics_lab.open);
+        assert!(h.scene.find("win:pane-world-playtest").is_ok(), "the pane it was opened from is in front again");
         press(h, app, "pane-world-playtest>##playtest-spots");
         assert_eq!(app.training.view, crate::app::training::View::Superbounce);
         assert!(h.scene.find("win:screen-training").is_ok());
@@ -1097,5 +1098,26 @@ fn a_level_with_nowhere_to_keep_a_picture_says_so() {
         app.dispatch(Action::LevelPicture);
         frames(h, app, 3);
         assert!(h.scene.find("win:pane-world-picture").is_err() && !app.map_picture.open());
+    });
+}
+
+#[test]
+fn a_place_typed_in_the_status_bar_is_gone_to() {
+    world("world-go", |h, app| {
+        let looks = app.session.camera().yaw;
+        press(h, app, "##status-row>###world-at");
+        h.step(app, &Step::Type("12.5, -3, 4".into())).unwrap();
+        h.step(app, &Step::Key(Key::Enter, 1)).unwrap();
+        frames(h, app, 3);
+        assert_eq!(app.session.camera().target, [12.5, -3.0, 4.0]);
+        assert_eq!(app.session.camera().yaw, looks, "the view keeps the way it looks");
+        assert!(h.scene.find("###world-go").is_err(), "the box closes");
+        // Two numbers are no place.
+        press(h, app, "##status-row>###world-at");
+        h.step(app, &Step::Type("1 2".into())).unwrap();
+        h.step(app, &Step::Key(Key::Enter, 1)).unwrap();
+        frames(h, app, 3);
+        assert_eq!(app.session.camera().target, [12.5, -3.0, 4.0]);
+        assert!(h.scene.find("###world-go").is_ok(), "it stays until there is a place");
     });
 }

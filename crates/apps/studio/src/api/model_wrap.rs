@@ -1,6 +1,8 @@
 //! `model.wrap.read` and `model.wrap.set`: how the pictures of a model's
 //! materials lie on it, and changes of that (`app/model_view/laid.rs`,
 //! `app/model_view/wrap_edit.rs`; docs/apps/studio/design/model.md, "Wrap").
+use std::collections::BTreeSet;
+
 use agent_proto::RpcError;
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
@@ -10,6 +12,7 @@ use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
 use crate::app::edit_lines::tag_ref;
 use crate::app::model_view::laid::{Laid, Made, Sheet};
+use crate::app::model_view::laid::points::project::Seen;
 use crate::app::model_view::wrap_edit::{Done, WrapOp};
 use crate::app::model_view::wrap_paint::{MOST_ROOM, Paint};
 
@@ -24,16 +27,16 @@ const BLANK: [u32; 2] = [256; 2];
 
 const READ: MethodDef = def(
     m::MODEL_WRAP_READ,
-    "How a picture of one of a model's materials lies on what the picture of the model shows. materials lists each material that is drawn, by its element in the render model, with its shader and the pictures of it that lie on the faces: repeats is how often one goes across and down and starts where, both null while the shader doesn't say. A model's corners have one place on a picture each, so every picture of a material uses the same. lies is about one picture: material (default the first with one) and its picture by name (default the first): its size in pixels, the faces that show it, the pieces they hang together in, and stretch, how wide its pixels are where they are narrowest and widest beside the usual. check is what the Wrap bench says of it: far, the faces whose pixels are over twice as wide or as narrow as usual; nowhere, the faces with no room on the picture; over, the pieces a little past its edge and by how many pixels; around, the faces of pieces that go round the picture, which is no fault; and places, how many places the pieces lie on. at, a place on the picture from 0 to 1, adds the faces that lie there. worn (default false) adds who else wears the pictures of the material that lie on it once, which model.wrap.set paints for them too: models by name, and whether surfaces of the level do",
-    r#"{"tag":"string (hlmt, mode, vehi, bipd, weap or another object)","material?":"integer","picture?":"string","at?":"[number,number]","worn?":"bool"}"#,
-    r#"{"materials":"[{material,shader,pictures:[{name,bitmap,image,repeats:[x,y]|null,starts:[x,y]|null}]}]","lies":"{material,picture,size,faces,pieces,stretch:[least,most],check:{far:[integer],nowhere:[integer],over:[{faces:[integer],pixels}],around:[integer],places},at?:[integer]}|null","worn?":"{models:[string],level:bool}"}"#,
+    "How a picture of one of a model's materials lies on what the picture of the model shows. materials lists each material that is drawn, by its element in the render model, with its shader and the pictures of it that lie on the faces: repeats is how often one goes across and down and starts where, both null while the shader doesn't say. A model's corners have one place on a picture each, so every picture of a material uses the same. lies is about one picture: material (default the first with one) and its picture by name (default the first): its size in pixels, the faces that show it, the pieces they hang together in, and stretch, how wide its pixels are where they are narrowest and widest beside the usual. check is what the Wrap bench says of it: far, the faces whose pixels are over twice as wide or as narrow as usual; nowhere, the faces with no room on the picture; over, the pieces a little past its edge and by how many pixels; around, the faces of pieces that go round the picture, which is no fault; and places, how many places the pieces lie on. at, a place on the picture from 0 to 1, adds the faces that lie there. corners, some of its faces, adds where the three corners of each lie, in pixels. worn (default false) adds who else wears the pictures of the material that lie on it once, which model.wrap.set paints for them too: models by name, and whether surfaces of the level do",
+    r#"{"tag":"string (hlmt, mode, vehi, bipd, weap or another object)","material?":"integer","picture?":"string","at?":"[number,number]","corners?":"[integer]","worn?":"bool"}"#,
+    r#"{"materials":"[{material,shader,pictures:[{name,bitmap,image,repeats:[x,y]|null,starts:[x,y]|null}]}]","lies":"{material,picture,size,faces,pieces,stretch:[least,most],check:{far:[integer],nowhere:[integer],over:[{faces:[integer],pixels}],around:[integer],places},at?:[integer],corners?:[[[x,y]]]}|null","worn?":"{models:[string],level:bool}"}"#,
     r#"{"tag":"bipd:invented\\stickman"}"#,
 );
 
 const SET: MethodDef = def(
     m::MODEL_WRAP_SET,
-    "Changes how the pictures of one of a model's materials lie on it, as one step of Undo. material and picture are as in model.wrap.read, and faces its numbers for them; whole takes every piece one of them is in. op: move by [across,down] pixels; turn by degrees, clockwise, and size by [across,down] times, about the middle of them; mirror, left to right; straighten, the least turn that lines their longest side up; flat, laid out again from the model as sharp as the rest; own, to room nothing lies on; pack, every piece of the material beside the others (it takes no faces). Every picture of the material lies the same way. paint (default true) takes what is painted along: what the faces showed is painted where they go, on every picture they share, in the same step, with room rings of pixels round it (0 to 16, default 2), and what other faces of the model show is not painted over; false, and they show what is painted where they go. faces are what they are called after it, and said what there is to know of the pictures: one that repeats is not painted, and pixels others show are left. Refused when a picture can't be painted and paint is not false. Refused for a shape in a file every level shares, and with no level open to edit",
-    r#"{"tag":"string (hlmt, mode, vehi, bipd, weap or another object)","material?":"integer","picture?":"string","faces?":"[integer]","whole?":"bool","op":"move|turn|size|mirror|straighten|flat|own|pack","by?":"number or [number,number]","paint?":"bool","room?":"integer"}"#,
+    "Changes how the pictures of one of a model's materials lie on it, as one step of Undo. material and picture are as in model.wrap.read, and faces its numbers for them; whole takes every piece one of them is in. corners instead moves, turns or sizes points alone, each as [face, corner from 0 to 2]: every face of the piece that has the point there stretches after it. op: move by [across,down] pixels; turn by degrees, clockwise, and size by [across,down] times, about the middle of them; mirror, left to right; straighten, the least turn that lines their longest side up; flat, laid out again from the model as sharp as the rest; own, to room nothing lies on; pack, every piece of the material beside the others (it takes no faces); even, the same with the pieces faces are of made as sharp as usual there, or all of them with no faces; cut, along the sides that go from corners to the next corner of their faces, so what is cut off is a piece of its own though nothing moves yet; join, the smaller piece laid along the larger at those sides, where both are one edge of the model. pin, corners stay where they are, or may move again when all of them are pinned: flat brings what it lays out to them; ahead, sides and round lay faces out as they are seen: from where they look to, each from the side it looks to, or all round. A cut nothing was moved at, and pins, are kept while the level is open. Every picture of the material lies the same way. paint (default true) takes what is painted along: what the faces showed is painted where they go, on every picture they share, in the same step, with room rings of pixels round it (0 to 16, default 2), and what other faces of the model show is not painted over; false, and they show what is painted where they go. faces are what they are called after it, and said what there is to know of the pictures: one that repeats is not painted, and pixels others show are left. Refused when a picture can't be painted and paint is not false. Refused for a shape in a file every level shares, and with no level open to edit",
+    r#"{"tag":"string (hlmt, mode, vehi, bipd, weap or another object)","material?":"integer","picture?":"string","faces?":"[integer]","whole?":"bool","corners?":"[[integer,integer]]","op":"move|turn|size|mirror|straighten|flat|own|pack|even|cut|join|pin|ahead|sides|round","by?":"number or [number,number]","paint?":"bool","room?":"integer"}"#,
     r#"{"faces":"[integer]","said":"[string]"}"#,
     r#"{"tag":"bipd:invented\\stickman","faces":[0],"op":"flat"}"#,
 );
@@ -68,7 +71,14 @@ fn op(p: &P) -> Result<WrapOp, RpcError> {
         "flat" => WrapOp::Flat,
         "own" => WrapOp::Own,
         "pack" => WrapOp::Pack,
-        _ => return Err(invalid("op: move, turn, size, mirror, straighten, flat, own or pack")),
+        "even" => WrapOp::Even,
+        "cut" => WrapOp::Cut,
+        "join" => WrapOp::Join,
+        "pin" => WrapOp::Pin,
+        "ahead" => WrapOp::Lay(Seen::Ahead),
+        "sides" => WrapOp::Lay(Seen::Sides),
+        "round" => WrapOp::Lay(Seen::Round),
+        _ => return Err(invalid("op: move, turn, size, mirror, straighten, flat, own, pack, even, cut, join, pin, ahead, sides or round")),
     })
 }
 
@@ -93,6 +103,30 @@ fn set(app: &mut App, p: &P) -> Reply {
     let (op, paint) = (op(p)?, paint(p)?);
     let (tag, of) = (resolve(app, p)?, one_of(app, p)?);
     let Some(laid) = of.laid else { return Err(err(code::REFUSED, "nothing it shows has a material")) };
+    if let Some(v) = p.get("corners") {
+        let corners: Vec<(u32, u8)> = serde_json::from_value(v.clone()).map_err(|_| err(code::INVALID_PARAMS, "corners: a list of [face, corner]"))?;
+        if p.get("faces").is_some() || p.get("whole").is_some() {
+            return Err(err(code::INVALID_PARAMS, "corners: go without faces and whole"));
+        }
+        let points = points(&laid, &corners).map_err(|why| err(code::INVALID_PARAMS, why))?;
+        if matches!(op, WrapOp::Cut | WrapOp::Join) {
+            let sides = corners.iter().filter_map(|(face, k)| laid.points().side_of(*face, [*k, (*k + 1) % 3])).collect();
+            let done = if op == WrapOp::Cut { app.wrap_cut(tag, &laid, &sides) } else { app.wrap_join(tag, &laid, &sides, paint) };
+            let Done { names, said } = done.map_err(|why| err(code::REFUSED, why))?;
+            return Ok(json!({ "faces": app.wrap_drawn(tag, &names), "said": said }));
+        }
+        if op == WrapOp::Pin {
+            let Done { names, said } = app.wrap_pin(tag, &laid, &points).map_err(|why| err(code::REFUSED, why))?;
+            return Ok(json!({ "faces": app.wrap_drawn(tag, &names), "said": said }));
+        }
+        let map = laid.loose(&points).and_then(|l| op.map(l.ends)).ok_or_else(|| err(code::INVALID_PARAMS, "op: corners take move, turn or size"))?;
+        let points: Vec<u32> = points.into_iter().collect();
+        let Done { names, said } = app.wrap_points(tag, &laid, &points, map, paint).map_err(|why| err(code::REFUSED, why))?;
+        return Ok(json!({ "faces": app.wrap_drawn(tag, &names), "said": said }));
+    }
+    if matches!(op, WrapOp::Cut | WrapOp::Join | WrapOp::Pin) {
+        return Err(err(code::INVALID_PARAMS, "corners: pin takes some, and cut and join the sides that start from them"));
+    }
     let mut faces: Vec<u32> = match p.get("faces") {
         None => Vec::new(),
         Some(v) => serde_json::from_value(v.clone()).map_err(|_| err(code::INVALID_PARAMS, "faces: a list of whole numbers"))?,
@@ -101,11 +135,36 @@ fn set(app: &mut App, p: &P) -> Reply {
         return Err(err(code::INVALID_PARAMS, format!("faces: no face {n} of the material is shown")));
     }
     if p.bool("whole")? {
-        let pieces: std::collections::BTreeSet<u32> = faces.iter().filter_map(|n| laid.piece_of(*n)).collect();
+        let pieces: BTreeSet<u32> = faces.iter().filter_map(|n| laid.piece_of(*n)).collect();
         faces = pieces.into_iter().flat_map(|n| laid.faces_in(n)).collect();
     }
-    let Done { names, said } = app.wrap_edit(tag, &laid, &faces, op, paint).map_err(|why| err(code::REFUSED, why))?;
+    let done = match op {
+        WrapOp::Lay(seen) => app.wrap_seen(tag, &laid, &faces, seen, paint),
+        _ => app.wrap_edit(tag, &laid, &faces, op, paint),
+    };
+    let Done { names, said } = done.map_err(|why| err(code::REFUSED, why))?;
     Ok(json!({ "faces": app.wrap_drawn(tag, &names), "said": said }))
+}
+
+/// The points that `corners` of faces are.
+fn points(laid: &Laid, corners: &[(u32, u8)]) -> Result<BTreeSet<u32>, String> {
+    if corners.is_empty() {
+        return Err("corners: name one at least".to_owned());
+    }
+    let point = |(face, corner): &(u32, u8)| {
+        let of = laid.points().of(*face).ok_or_else(|| format!("corners: no face {face} of the material is shown"))?;
+        of.get(usize::from(*corner)).copied().ok_or_else(|| format!("corners: {corner} is not 0, 1 or 2"))
+    };
+    corners.iter().map(point).collect()
+}
+
+#[cfg(test)]
+#[test]
+fn corners_name_points_once() {
+    let laid = Laid::new(&crate::app::model_view::laid::tests::piece(), 0, Default::default(), [64, 32]);
+    let all: Vec<(u32, u8)> = [0, 1].into_iter().flat_map(|f| [(f, 0), (f, 1), (f, 2)]).collect();
+    assert_eq!(points(&laid, &all).unwrap().len(), 4, "two of a square's faces share two");
+    assert!(points(&laid, &[(9, 0)]).is_err() && points(&laid, &[(0, 3)]).is_err() && points(&laid, &[]).is_err());
 }
 
 /// What a call is about: one picture of one material, and how it lies.
@@ -133,7 +192,8 @@ fn one_of(app: &mut App, p: &P) -> Result<Of, RpcError> {
         None => one.sheets.first(),
     };
     let size = sheet.and_then(|s| app.bitmap_picture(s.bitmap, s.image).ok()).map_or(BLANK, |p| [p.width.max(1), p.height.max(1)]);
-    let laid = Laid::new(&piece, one.material, sheet.and_then(|s| s.tile).unwrap_or_default(), size);
+    let [cuts, pins] = app.wrap_cuts(tag, &piece);
+    let laid = Laid::cut(&piece, one.material, sheet.and_then(|s| s.tile).unwrap_or_default(), size, cuts).with_pins(pins);
     let picture = sheet.map(|s| s.name.clone());
     Ok(Of { mode, materials, picture, size, laid: Some(laid) })
 }
@@ -158,6 +218,12 @@ fn read(app: &mut App, p: &P) -> Reply {
     lies["check"] = json!({ "far": found.far, "nowhere": found.nowhere, "over": over, "around": found.outside, "places": found.places });
     if let Some(at) = at {
         lies["at"] = json!(laid.all_at(at, MOST));
+    }
+    if let Some(v) = p.get("corners") {
+        let faces: Vec<u32> = serde_json::from_value(v.clone()).map_err(|_| invalid("corners: a list of whole numbers".into()))?;
+        let all = laid.points();
+        let of = |n: &u32| all.of(*n).map(|of| of.map(|p| all.at[p as usize])).ok_or_else(|| invalid(format!("corners: no face {n} of the material is shown")));
+        lies["corners"] = json!(faces.iter().map(of).collect::<Result<Vec<_>, _>>()?);
     }
     let mut out = json!({ "materials": materials, "lies": lies });
     if p.bool("worn")?

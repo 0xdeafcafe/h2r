@@ -15,6 +15,7 @@ use crate::app::level_tab::LevelTab;
 use crate::app::{Action, App};
 use crate::theme::{self, ButtonKind};
 use crate::ui::controls::{self, HeadAction, PageHead, ViewState};
+use crate::ui::kit::tips::Bound;
 
 /// Why a library tag names no one structure of the open scenario.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -111,14 +112,19 @@ pub(super) fn draw(ui: &Ui, app: &mut App, key: &TagKey, actions: &mut Vec<Actio
         HeadAction { text: "Edit geometry", id: "bsp-open-geometry", kind: ButtonKind::Primary, off },
         HeadAction { text: "Frame scenario", id: "bsp-frame", kind: ButtonKind::Secondary, off: None },
     ];
-    let clicked = controls::page_header(ui, &PageHead {
+    // Home frames the level only while the World is in front.
+    let does = [
+        ("Opens this BSP in the World's Geometry tab, to change its surface", Bound::None),
+        ("Goes to the World and fits the whole level in the view", Bound::None),
+    ];
+    let clicked = controls::page_header_told(ui, &PageHead {
         glyph: theme::type_glyph::tag(key.group),
         title,
         kind: "structure BSP",
         path: &key.path,
         write: None,
         actions: &head,
-    });
+    }, &does);
     match clicked {
         Some(0) => {
             if let Ok(group) = found

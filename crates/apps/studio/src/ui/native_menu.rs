@@ -791,10 +791,8 @@ mod tests {
         for id in ["open-source", "save", "export-map", "close-scenario"] {
             assert_eq!(menu_of(id), Some("File"), "{id}");
         }
-        // File > Sources: Games and Imports, a section between rules.
-        for id in ["games", "imports"] {
-            assert_eq!(menu_of(id), Some("File"), "{id}");
-        }
+        // File > Sources: Games, a section between rules.
+        assert_eq!(menu_of("games"), Some("File"));
         // Game > Inspect: the running game's pages and VR.
         for id in ["engine-session", "engine-rendering", "engine-objects", "engine-physics", "profiler", "engine-vr"] {
             assert_eq!(menu_of(id), Some("Game"), "{id}");

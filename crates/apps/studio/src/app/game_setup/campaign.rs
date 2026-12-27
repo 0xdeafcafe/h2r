@@ -337,7 +337,7 @@ pub struct Pickable {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LevelState {
     Ready,
-    /// Its source is to import first (the Imports page).
+    /// Its source is to import first (the Games page).
     NeedsImport,
     /// Its source is being imported: it opens when that is done.
     Importing,
@@ -364,7 +364,7 @@ impl LevelState {
     pub fn why(&self) -> Option<String> {
         match self {
             LevelState::Ready => None,
-            LevelState::NeedsImport => Some("Its level is in a source not imported yet: import it on the Imports page, then it opens".into()),
+            LevelState::NeedsImport => Some("Its level is in a source not imported yet: convert it on the Games page, then it opens".into()),
             LevelState::Importing => Some(super::super::level_catalog::IMPORTING.into()),
             LevelState::Unsupported(why) => Some(why.clone()),
             LevelState::Missing => Some("Its level is in no game file Studio has: open the disc or map it is from".into()),

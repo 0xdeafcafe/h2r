@@ -27,7 +27,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tile::Small;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{scroll, text};
+use crate::ui::kit::touch::{end_at, scroll, text};
 use crate::ui::screens::parts::named;
 use crate::ui::shell::Cx;
 
@@ -115,6 +115,8 @@ impl Make {
             let left = x + ((room[0] - w) * 0.5).max(0.0).floor();
             ui.set_cursor_screen_pos([left, y + 2.0 * space::EDGE]);
             self.ask(cx, left, w, of, off);
+            // The page ends here until four were asked for.
+            end_at(ui, ui.cursor_screen_pos());
             chosen = self.four(cx, left, w, room[1], of, off);
         });
         chosen

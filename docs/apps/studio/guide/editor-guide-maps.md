@@ -42,7 +42,7 @@ its file names.
 - **Viewport**: the level in 3D with its textures and baked lighting, its
   sky, the placed objects' models, and a small coloured marker for each
   placement. Hover a toolbar icon to see its action and shortcut:
-  **Move (W)**, **Rotate (E)**, **Scale (R)** and **Local/World (X)**.
+  **Move (G)**, **Rotate (R)**, **Scale (S)** and **Local/World axes (Alt+X)**.
   Grid and angle snapping each have a toggle and a step dropdown.
   **Place** picks what the next click on the level adds (a spawn point,
   a netgame flag, a weapon, a vehicle and so on), **Draw trigger
@@ -118,11 +118,11 @@ move in world units or the turn in degrees while you drag.
 
 ![Close up on Ascension: a battle rifle spawn selected with the move gizmo, red, green and blue arrows](../../../images/editor/gizmo-move.jpg)
 
-***Move (W)**: drag an arrow to move along one axis.*
+***Move (G)**: drag an arrow to move along one axis.*
 
-![The same spawn with the rotate gizmo, a ring around the selection, and Rotate (E) lit in the toolbar](../../../images/editor/gizmo-rotate.jpg)
+![The same spawn with the rotate gizmo, a ring around the selection, and Rotate lit in the toolbar](../../../images/editor/gizmo-rotate.jpg)
 
-***Rotate (E)**: drag a ring to turn the selection.*
+***Rotate (R)**: drag a ring to turn the selection.*
 
 ![Lockout: a battle rifle spawn selected among the towers, flags and spawn points marked around it](../../../images/editor/scenario-lockout.jpg)
 

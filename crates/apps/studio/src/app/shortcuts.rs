@@ -42,6 +42,8 @@ pub enum Context {
     Home,
     /// The guide: its list of pages and the cards of what can be made.
     Guide,
+    /// Games: the discs and folders of maps, and the levels of one.
+    Games,
     /// The Cinematic screen, its timeline and its picture.
     Cinematic,
     /// The Skybox screen: the sky's pieces, its paint and its day.
@@ -82,10 +84,11 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 28] = [
+    pub const ALL: [Context; 29] = [
         Context::Global,
         Context::Home,
         Context::Guide,
+        Context::Games,
         Context::Scene,
         Context::Viewport,
         Context::Fog,
@@ -124,6 +127,7 @@ impl Context {
             | Context::Browser
             | Context::Home
             | Context::Guide
+            | Context::Games
             | Context::Cinematic
             | Context::Skybox
             | Context::Sound
@@ -178,6 +182,7 @@ impl Context {
             Context::Browser => "browser",
             Context::Home => "home",
             Context::Guide => "guide",
+            Context::Games => "games",
             Context::Cinematic => "cinematic",
             Context::Skybox => "skybox",
             Context::Sound => "sound",
@@ -212,6 +217,7 @@ impl Context {
             Context::Browser => "Browser",
             Context::Home => "Home",
             Context::Guide => "Guide",
+            Context::Games => "Games",
             Context::Cinematic => "Cinematic",
             Context::Skybox => "Skybox",
             Context::Sound => "Sound",
@@ -497,9 +503,9 @@ pub const TABLE: &[Shortcut] = &[
     shell(key("Escape"), X::Scene, C::StepOut, "Step out: the tool, edit mode, then the selection"),
     // The World's tools (docs/apps/studio/design/world.md, "Tools").
     shell(key("Q"), X::Scene, C::Take(T::Select), "Select"),
-    shell(key("G"), X::Scene, C::Take(T::Move), "Move: then X, Y or Z, a number and Return"),
-    shell(key("R"), X::Scene, C::Take(T::Rotate), "Rotate: then X, Y or Z, degrees and Return"),
-    shell(key("S"), X::Scene, C::Take(T::Scale), "Scale: then X, Y or Z, a factor and Return"),
+    shell(key("G"), X::Scene, C::Take(T::Move), "Move with the pointer: X, Y or Z, a number, Return keeps"),
+    shell(key("R"), X::Scene, C::Take(T::Rotate), "Rotate with the pointer: X, Y or Z, degrees, Return keeps"),
+    shell(key("S"), X::Scene, C::Take(T::Scale), "Scale with the pointer: X, Y or Z, a factor, Return keeps"),
     shell(key("A"), X::Scene, C::Take(T::Place), "Place"),
     shell(key("P"), X::Scene, C::Take(T::Path), "Path"),
     shell(key("V"), X::Scene, C::Take(T::Volume), "Volume"),
@@ -758,6 +764,21 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("Enter"), X::Guide, "Try it"),
     panel(key("Space"), X::Guide, "Read its page"),
     panel(key("Escape"), X::Guide, "Back to Home"),
+    // Games (`ui::screens::games`). The arrows are the levels' while one of
+    // those is picked.
+    over(panel(cmd("O"), X::Games, "Add a game")),
+    panel(key("Up"), X::Games, "The game before, or the row of levels above"),
+    panel(key("Down"), X::Games, "The game after, or the row of levels below"),
+    panel(key("Right"), X::Games, "Go to its levels, or the next one"),
+    panel(key("Left"), X::Games, "The level before, or back to the games"),
+    panel(key("Enter"), X::Games, "The one thing the game needs next, or open the level"),
+    panel(key("U"), X::Games, "Convert the game, or update it"),
+    panel(key("R"), X::Games, "Try again what failed"),
+    panel(key("N"), X::Games, "The next one that needs you"),
+    panel(key("L"), X::Games, "The conversion's log"),
+    panel(key("E"), X::Games, "Only what went wrong, in the log"),
+    panel(key("Delete"), X::Games, "Take the game off the list"),
+    panel(key("Escape"), X::Games, "Back to the games, or show every one"),
     // The Package screen (`ui::screens::package`).
     over(panel(cmd("Enter"), X::Package, "Send the package to a game")),
     panel(key("Delete"), X::Package, "Take the item out"),

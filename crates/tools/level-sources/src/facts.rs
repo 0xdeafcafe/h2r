@@ -131,23 +131,23 @@ impl Facts {
     /// Also read the explicitly selected disc if it is a file outside the
     /// scan or its name has no image extension.
     pub fn gather_with_disc(dir: &Path, explicit: Option<&Path>) -> Self {
+        let explicit: Vec<PathBuf> = explicit.filter(|p| p.is_file()).map(Path::to_owned).into_iter().collect();
+        Self::gather_with_places(dir, &explicit, &[])
+    }
+
+    /// Also read `places` outside `dir`: a file is a disc image whatever its
+    /// name says, a folder is read as `dir` is. What is found twice stays as
+    /// it was found first, and a place that is not there gives nothing. A
+    /// disc or a folder of maps in `away` is not read, wherever it is.
+    pub fn gather_with_places(dir: &Path, places: &[PathBuf], away: &[PathBuf]) -> Self {
         let mut out = Self { folder: dir.to_owned(), ..Self::default() };
-        let entries = read_dir_sorted(dir);
-        let subs: Vec<_> = entries.iter().filter(|p| p.is_dir()).cloned().collect();
-        out.read_files(dir, entries);
-        for sub in subs {
-            out.read_files(&sub, read_dir_sorted(&sub));
-        }
-        if let Some(path) = explicit
-            && let Ok(meta) = std::fs::metadata(path)
-            && meta.is_file()
-            && !out.discs.iter().any(|d| d.path == path)
-        {
-            // The caller may spell a file already in the folder with an
-            // absolute path or a symlink. Keep its existing picker identity.
-            let target = path.canonicalize().ok();
-            if !out.discs.iter().any(|d| target.is_some() && d.path.canonicalize().ok() == target) {
-                out.discs.push(read_disc(path, meta.len(), modified(&meta)));
+        out.read_folder(dir, away);
+        for place in places {
+            let Ok(meta) = std::fs::metadata(place) else { continue };
+            if meta.is_dir() {
+                out.read_folder(place, away);
+            } else if meta.is_file() && !away.contains(place) && !out.has_disc(place) {
+                out.discs.push(read_disc(place, meta.len(), modified(&meta)));
             }
         }
         out.discs.sort_by(|a, b| a.path.cmp(&b.path));
@@ -155,12 +155,46 @@ impl Facts {
         out
     }
 
-    fn read_files(&mut self, dir: &Path, entries: Vec<PathBuf>) {
+    /// Whether the disc at `path` was read, by this path or by another that
+    /// leads to the same file.
+    fn has_disc(&self, path: &Path) -> bool {
+        if self.discs.iter().any(|d| d.path == path) {
+            return true;
+        }
+        let target = path.canonicalize().ok();
+        target.is_some() && self.discs.iter().any(|d| d.path.canonicalize().ok() == target)
+    }
+
+    /// The same for a folder of maps.
+    fn has_dir(&self, path: &Path) -> bool {
+        if self.dirs.iter().any(|d| d.path == path) {
+            return true;
+        }
+        let target = path.canonicalize().ok();
+        target.is_some() && self.dirs.iter().any(|d| d.path.canonicalize().ok() == target)
+    }
+
+    /// Read a folder and its immediate subfolders.
+    fn read_folder(&mut self, dir: &Path, away: &[PathBuf]) {
+        let entries = read_dir_sorted(dir);
+        let subs: Vec<_> = entries.iter().filter(|p| p.is_dir()).cloned().collect();
+        self.read_files(dir, entries, away);
+        for sub in subs {
+            self.read_files(&sub, read_dir_sorted(&sub), away);
+        }
+    }
+
+    fn read_files(&mut self, dir: &Path, entries: Vec<PathBuf>, away: &[PathBuf]) {
         let mut maps = Vec::new();
         let mut tocs = Vec::new();
+        let no_maps = away.iter().any(|a| a == dir);
         for path in entries {
             let is_toc = ext_is(&path, "utoc");
-            if !is_toc && !ext_is(&path, "iso") && !ext_is(&path, "map") {
+            let is_disc = ext_is(&path, "iso");
+            if !is_toc && !is_disc && !ext_is(&path, "map") {
+                continue;
+            }
+            if away.contains(&path) || (no_maps && !is_disc) {
                 continue;
             }
             let meta = std::fs::metadata(&path);
@@ -169,8 +203,10 @@ impl Facts {
             }
             let bytes = meta.as_ref().map_or(0, |m| m.len());
             let mtime = meta.as_ref().map(modified).unwrap_or_default();
-            if ext_is(&path, "iso") {
-                self.discs.push(read_disc(&path, bytes, mtime));
+            if is_disc {
+                if !self.has_disc(&path) {
+                    self.discs.push(read_disc(&path, bytes, mtime));
+                }
             } else if is_toc {
                 // A container index: its fixed head is enough for a finder
                 // to claim it by content.
@@ -195,7 +231,7 @@ impl Facts {
                 maps.push(MapFile { stem: crate::stem_of(&path), path, bytes, mtime, head, error });
             }
         }
-        if !maps.is_empty() || !tocs.is_empty() {
+        if (!maps.is_empty() || !tocs.is_empty()) && !self.has_dir(dir) {
             maps.sort_by(|a, b| a.stem.cmp(&b.stem));
             tocs.sort_by(|a, b| a.stem.cmp(&b.stem));
             self.dirs.push(MapDir { path: dir.to_owned(), maps, tocs });

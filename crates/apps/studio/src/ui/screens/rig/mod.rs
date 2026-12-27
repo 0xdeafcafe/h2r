@@ -26,6 +26,7 @@ use super::model::free;
 use crate::app::pose::{Angle, Character, RigBench, RigPane, Space, Step, Tool as Does};
 use crate::app::pose_stage::Quality;
 use crate::app::shell::{LinkPage, Page};
+use crate::app::shortcuts::Command;
 use crate::app::{Action, App, frame, pose_ik, stage_light};
 use crate::theme;
 use crate::ui::interact;
@@ -651,8 +652,8 @@ impl Screen for Rig {
         pose::dialogs(ui, cx.app, cx.gpu, &mut studio.map_list, &mut studio.pose);
         match who.as_ref() {
             Who::NoSource => {
-                let act = Some(("Open Home", "Goes to where a game or a level is opened"));
-                if feedback::empty(ui, "rig-no-game", Icon::Disc, "No game is open", "Its characters are what is posed here", act, room) {
+                let act = Some(("Open Home", "Goes to where a game or a level is opened", Bound::Shell(Command::Home)));
+                if feedback::empty_keyed(ui, "rig-no-game", Icon::Disc, "No game is open", "Its characters are what is posed here", act, room) {
                     cx.actions.push(Action::ShowHome);
                 }
             }
