@@ -149,7 +149,7 @@ lit.
 |---|---|
 | World, in and out of Play, `view.snapshot` | the renderer's `flat`: base colours, no lightmap, no sun |
 | Pose stage, `pose.render` | the Flat rig; the level's light under the spot is left off |
-| Animation stage, `anim.pose`, the face | base colours alone |
+| Animation stage, `anim.pose`, the face | base colours alone, with no floor |
 | An object's picture (below) | base colours alone, with no shadow and no floor |
 | Shader tab, a tag's model preview | base colours alone |
 
@@ -157,8 +157,8 @@ These stay as they are:
 
 - Shaded, Solid and Wireframe in the Model tab and editor. Their shading is
   the shape, not a light.
-- `model.render`, `model.grip_draft` and `shader.preview`, whose pictures are
-  compared with one another. `model.render` takes its own `lit`.
+- `model.grip_draft` and `shader.preview`, whose pictures are compared with
+  one another. `model.render` takes its own `lit`.
 - Thumbnails, a sky's dome and a menu's scene in the UI screens, which show
   the menu as the game draws it.
 - The level behind a character in the Pose stage's Level background.
@@ -220,7 +220,12 @@ It stays where the game's renderer refuses the object, or a save would refuse
 its shape: the foot of the picture says why. A shape that is worked on is
 plain after each edit until it is read, which goes without saying.
 
-`model.render`, `anim.sample` and `anim.pose` are always plain.
+An agent's pictures are drawn the same way, so it sees what the owner sees:
+`model.render`, `anim.sample`, `anim.pose`, `anim.port` and `sound.face`. The
+call waits until the picture is whole. Its answer names the `light`, says in
+`plain` why it is the plain picture, and lists what was `left_out`. With
+`plain: true` a call asks for the plain one, as the Forge palette's small
+pictures and `check.sweep` do.
 
 ### What the pictures share
 
@@ -237,6 +242,11 @@ once:
 The renderer's targets are of the last size drawn, so a picture is laid into
 its own texture before another is drawn. A read goes when the last picture of
 it does. A picture of a model and one of an object that has it are two reads.
+
+An agent's pictures have a device and a renderer of their own
+(`object_picture::offscreen`), made by the first call, and keep the last four
+reads: a call can come while the window has no frame in hand, and there may
+be no window.
 
 `view.object_light {}` lists the lights with their floors, `{"name": "Start
 2"}` picks one and `{"name": null}` goes back to the level's own.

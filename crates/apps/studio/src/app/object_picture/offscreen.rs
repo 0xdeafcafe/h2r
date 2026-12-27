@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use scenario_edit::MapSource;
 use scenario_edit::render::lock;
+use serde_json::{Value, json};
 
 use super::shared::{Missed, NO_TABLES, Of, Read, Shared};
 use super::{Shot, Stood, picture_texture};
@@ -34,10 +35,25 @@ pub(crate) struct Still {
     /// Opaque, a row after another from the top.
     pub rgba: Vec<u8>,
     pub size: [u32; 2],
-    /// The light it stands in, by name.
-    pub light: String,
+    /// The light it stands in, by name; none by its base maps alone.
+    pub light: Option<String>,
     /// What of the objects it lacks, each named.
     pub left_out: Vec<String>,
+}
+
+/// Why a picture is plain that a call asked to be.
+pub(crate) const ASKED_PLAIN: &str = "it was asked for plain";
+
+/// What a call's answer says of its picture: the light it stands in, why it
+/// is plain, and what it lacks. `got` is none for a call that has no
+/// picture.
+pub(crate) fn told(got: Option<&Result<Still, String>>) -> [(&'static str, Value); 3] {
+    let (light, plain, left_out) = match got {
+        Some(Ok(still)) => (json!(still.light), Value::Null, json!(still.left_out)),
+        Some(Err(why)) => (Value::Null, json!(why), json!([])),
+        None => (Value::Null, Value::Null, json!([])),
+    };
+    [("light", light), ("plain", plain), ("left_out", left_out)]
 }
 
 impl App {
@@ -95,6 +111,6 @@ impl App {
         ctx.queue.submit([encoder.finish()]);
         let rgba = crate::headless::read_texture(&ctx.device, &ctx.queue, &texture)
             .map_err(|e| format!("the picture did not read back: {e:#}"))?;
-        Ok(Still { rgba, size: taken.size, light: light.name, left_out: taken.left_out })
+        Ok(Still { rgba, size: taken.size, light: (!shot.flat).then_some(light.name), left_out: taken.left_out })
     }
 }

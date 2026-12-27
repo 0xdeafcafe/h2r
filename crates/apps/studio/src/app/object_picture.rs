@@ -39,7 +39,7 @@ use crate::viewport::Gpu;
 mod offscreen;
 mod shared;
 
-pub(crate) use offscreen::Still;
+pub(crate) use offscreen::{ASKED_PLAIN, Still, told};
 use shared::{Missed, Read, Taken, Whole};
 
 /// `light` on a shape that is not an object.
@@ -440,6 +440,20 @@ impl App {
         self.object_pictures.shapes.changes.clone().filter(|_| self.browsing().is_none())
     }
 
+    /// The Model screen's picture of `posed`, read back; `flat` by its base
+    /// maps alone.
+    pub(crate) fn posed_still(&mut self, posed: &Posed, camera: Camera, size: [u32; 2], flat: bool) -> Result<Still, String> {
+        self.unsaved_shapes();
+        if let Some(why) = self.unsaved_refused(posed) {
+            return Err(why);
+        }
+        let Stood { object, wears, .. } = Stood::of(&posed.piece);
+        let wears = Worn { far: self.model_view_far(), ..wears.unwrap_or_default() };
+        let floor = Floor::At(posed.bounds.0[2]);
+        let shot = Shot { camera, size, seconds: 0.0, flat, background: BACKGROUND, floor };
+        self.object_still(None, &stood_as(object, wears, posed), &shot)
+    }
+
     /// Why what `posed` has that is not saved cannot be read.
     fn unsaved_refused(&self, posed: &Posed) -> Option<String> {
         let refused = self.object_pictures.shapes.refused.as_ref()?;
@@ -450,6 +464,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use game_render::native_objects_glue::host::LightRules;
+    use serde_json::json;
 
     use super::*;
 
@@ -501,5 +516,8 @@ mod tests {
         };
         let why = App::new().object_still(None, &[Stood::alone(TagId(0xe000_0001))], &shot).unwrap_err();
         assert!(why.contains("the game's own tables did not read"), "{why}");
+        let said = told(Some(&Err(why.clone())));
+        assert_eq!(said, [("light", json!(null)), ("plain", json!(why)), ("left_out", json!([]))]);
+        assert_eq!(told(None)[1].1, json!(null), "no picture is not a plain one");
     }
 }

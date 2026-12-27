@@ -238,7 +238,7 @@ given, all three say `no content given`.
 | `scale` | the object's bounds differ from the size the kit declares, or exceed the pillar by the kit's class bar | a model in the wrong units |
 | `loud` | a level is outside the band around the reference | a clip mastered too hot |
 | `fits` | the content's `Costs` exceed the tag memory left in a multiplayer map on the user's disc; one row per map | the stage's own headroom hiding a retail map that is full |
-| `agrees` | `model.render` from the same named camera and the game's shot disagree in silhouette or mean colour past a loose bar | Studio's renderer drifting from the game's |
+| `agrees` | `model.render {plain: true}` from the same named camera and the game's shot disagree in silhouette or mean colour past a loose bar | Studio's renderer drifting from the game's |
 | `golden` | with accepted references, a shot is outside `render.compare`'s bar | a change nobody meant |
 
 The empty stage's shots are those of a `stage.run` with no content,

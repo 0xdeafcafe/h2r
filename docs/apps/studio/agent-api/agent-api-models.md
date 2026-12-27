@@ -115,7 +115,7 @@ several tags is `INVALID_PARAMS` with the candidates.
   mass properties on a change and is null if the value matches.
 - `model.grip_draft {tag, grip, scene?, variant?, character?, biped?,
   hands?, size?, out?}`: the VR grip tool's Draft. The weapon's model as
-  `model.render` draws it (`scene` `first_person`, the default, or
+  `model.render {plain: true}` draws it (`scene` `first_person`, the default, or
   `third_person`), from a side camera and a top camera side by side in one
   PNG (`size` is each view's), with the `grip` document's marks over both:
   the barrel axis, the muzzle on the model, the hand box and its thumb,
@@ -124,11 +124,23 @@ several tags is `INVALID_PARAMS` with the candidates.
   the background before the marks), `pieces`, `cameras` and `notes`.
   `bench.stage {tool: "vr_grip"}` calls it for the open grip.
 - `model.render {tag, view?, variant?, parts?, character?, biped?, pose?, hands?, hands_model?, lit?,
-  animation?, frame?, size?, camera?, out?}`: the model drawn offscreen through the
-  viewport's native object renderer
-  (`scenario_edit::native_view::preview`, wgpu headless) to a PNG under
+  plain?, animation?, frame?, size?, camera?, out?}`: the model drawn offscreen to a PNG under
   the cache directory's `studio/model/`, never into a Git checkout
-  (`REFUSED`). `NO_GPU` where there is no adapter. `view` is one of:
+  (`REFUSED`). `NO_GPU` where there is no adapter.
+
+  The picture is the game's own renderer's, as the owner's screens show it
+  ([level-lights.md](../level-lights.md#the-light-of-an-objects-picture)):
+  the light `view.object_light` names, a shadow and a floor (none in
+  `first_person`), and the open map's unsaved edits. The first one on a level
+  waits for the level's light and the object's pipelines, at most 30 s each.
+  `light` names the light, and `left_out` what that renderer left out.
+
+  Where that renderer refuses it, the picture is the quick preview
+  (`scenario_edit::native_view::preview`: base maps on an even background)
+  and `plain` says why. `plain: true` asks for that one: it is quicker and has
+  no floor, so it suits a silhouette or a row of small pictures.
+
+  `view` is one of:
   - `ground` (the default): the object's world model at its variant, or a standalone `mode`,
     orbited to fit (`camera` takes `yaw`, `pitch` in degrees, `distance`,
     `target`). `parts` (`{"turret": "gauss", "wheels": "off"}`) draws the
@@ -193,14 +205,14 @@ several tags is `INVALID_PARAMS` with the candidates.
   the diffuse texture bound at stage zero of the shader's first LOD, with
   its image index, skipping engine default bitmaps and palettised bump
   maps (`bound_base_map` in `native_view/preview.rs`). A material with no
-  base map the renderer decodes is drawn grey (`untextured` in the piece).
+  base map the preview decodes is drawn grey there (`untextured` in the piece).
   A part whose shader blends its surface over what is behind it (the first
   pass of its first LOD additive or alpha blended: a shield, a glow), or
   whose template is filed under `shaders\shader_templates\transparent\`
   (a plasma shield), is left out like the geometry's own transparent
   parts, rather than drawn solid; a model of only such parts draws them (`ShaderFacts::see_through` in
   `native_view/preview.rs`). The answer gives `covered`, how many
-  pixels differ from the background, and `notes`; a first-person picture
+  pixels of the quick preview differ from its background, and `notes`; a first-person picture
   with nothing in view says so.
 - `model.check {tag, variant?}`: the content's findings. A standalone
   `mode` checks geometry decoding, skin node indices (`skin_nodes`) and
@@ -294,7 +306,7 @@ and with the tag's unsaved edits.
   names why a damaged clip does not build (inline data is refused by
   name). With them: `nodes`, and `users`, the map's objects whose `hlmt`
   names the graph.
-- `anim.pose {tag, animation, frame?, overlay?, model?, size?, out?}`:
+- `anim.pose {tag, animation, frame?, overlay?, model?, plain?, size?, out?}`:
   one animation sampled at `frame` (a fractional frame blends the
   neighbours; the default 0; a frame past the end holds the last) and
   posed on the model. `animation` is its name or index. `overlay` is
@@ -314,11 +326,12 @@ and with the tag's unsaved edits.
   model's are the same list, and the merged locals compose up the model
   node tree (animation.md, "Composing a pose"; a node-count
   disagreement is refused by name). The model is also drawn offscreen
-  through the viewport's native object renderer to a PNG (`out`, or the
+  as `model.render` draws it to a PNG (`out`, or the
   cache directory's `studio/anim/`; never into a Git checkout), with
-  `width`, `height`, `covered` as `model.render` gives them; without a
+  `width`, `height`, `covered`, `light`, `plain` and `left_out` as
+  `model.render` gives them; without a
   renderer the transforms still answer and a note names why.
-- `anim.pose {doc, frame?, base?, overlay?, model?, size?, out?}`:
+- `anim.pose {doc, frame?, base?, overlay?, model?, plain?, size?, out?}`:
   the same reply sampled from an editable document using its key
   interpolation. For an overlay document, `base` names or indexes a
   base animation in the same graph. Without `base` the overlay applies
@@ -521,8 +534,8 @@ Code: `api/anim/player.rs`.
 | `model.look.own_health` | `{tag, look, place?}` | `{tag, hlmt, made, placed, on_level}` |
 | `model.look.users` | `{tag, look}` | `{look, uses: [{name, how, times}]}` |
 | `anim.play` | `{tag, animation?, frame?, playing?, looping?, speed?, root_motion?, overlay?, list?, filter?}` | `{tag, animation, frame, frames, playing, looping, speed, root_motion, overlay, count, animations?, notes}` |
-| `anim.sample` | `{tag, animation?, frame?, overlay?, variant?, picks?, shading?, bones?, markers?, fitted?, camera?, root_motion?, size?, out?}` | `{tag, animation, frame, frames, shading, picks, triangles, fitted, png, width, height, covered, notes}` |
-| `anim.port` | `{from, to, animations, map?, labels?, from_model?, to_model?, preview?, save?, package?, frame?, size?, out?}` | `{from, to, nodes, unmatched_source, unmatched_target, clips, png, width, height, covered, notes}` |
+| `anim.sample` | `{tag, animation?, frame?, overlay?, variant?, picks?, shading?, bones?, markers?, fitted?, camera?, root_motion?, plain?, size?, out?}` | `{tag, animation, frame, frames, shading, picks, triangles, fitted, png, width, height, covered, notes, light, plain, left_out}` |
+| `anim.port` | `{from, to, animations, map?, labels?, from_model?, to_model?, preview?, save?, package?, frame?, plain?, size?, out?}` | `{from, to, nodes, unmatched_source, unmatched_target, clips, png, width, height, covered, notes, light, plain, left_out}` |
 
 - `model.setup.read`: `variants` is `[{index, name, regions: [{region,
   permutations: [{name, probability, hidden}]}]}]`, read from the Tags tool's
@@ -603,8 +616,8 @@ Code: `api/anim/player.rs`.
   `playing`; an agent reads frames with `anim.sample`.
 - `anim.sample` draws the tab's picture to a PNG outside Git. Its
   params apply to this picture only; the shared state is put back.
-  `shading` is `textured` (the native object renderer; shaded, with a
-  note, where there is no renderer), `shaded` or `wireframe`. `camera`
+  `shading` is `textured` (as `model.render` draws it, `plain` too; shaded,
+  with a note, where there is no renderer), `shaded` or `wireframe`. `camera`
   is a preset: `three_quarter`, `front`, `back`, `left`, `right`, `top`.
   `picks` is `{region: permutation or null}`.
 - `anim.port`: `from` and `to` are `jmad` tags, or models whose graph is
