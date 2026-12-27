@@ -115,22 +115,24 @@ fn a_locked_track_has_bars_that_stay() {
 
 #[test]
 fn a_levels_own_says_about_where_play_decides() {
-    let src = "(script static void intro\n  (begin (cinematic_start)\n  (camera_set cam_a 0) (sleep 30)\n  \
+    let src = "(script static void intro\n  (begin (cinematic_start)\n  (camera_set cam_c 0) (sleep 30)\n  (camera_set cam_a 0) (sleep 30)\n  \
         (sleep_until (some_test)) (camera_set cam_b 0) (object_teleport chief flag_one) (sleep 60) (cinematic_stop)))\n";
     let piece = read(src, "intro", &|_| false).unwrap();
     let flags = [Flag { name: "flag_one".into(), position: [0.0; 3], facing: [0.0; 2] }];
     let tracks = script::tracks(&piece, &flags, Some(src));
     let sheet = of_script(&piece, &tracks, piece.ticks);
     let camera = &sheet.lines[0];
-    assert_eq!((camera.name.as_str(), camera.note.as_str()), ("Camera", "2 shots"));
+    assert_eq!((camera.name.as_str(), camera.note.as_str()), ("Camera", "3 shots"));
     let about: Vec<bool> = camera.bars.iter().map(|b| b.about).collect();
-    assert_eq!(about, [false, true]);
-    assert!(camera.bars[1].name.starts_with("about: "), "{}", camera.bars[1].name);
+    // Nobody knows how long the wait in the second is, so where that shot
+    // ends is as open as where the third starts.
+    assert_eq!(about, [false, true, true]);
+    assert!(camera.bars[2].name.starts_with("about: "), "{}", camera.bars[2].name);
     // Each bar is a number of its own, and stands for what it shows.
     let all: Vec<u32> = sheet.lines.iter().flat_map(|l| &l.bars).map(|b| b.id).collect();
     assert_eq!(all.len(), sheet.targets.len());
-    let Some(Target::Shot(1, _)) = sheet.targets.get(&camera.bars[1].id) else {
-        panic!("{:?}", sheet.targets.get(&camera.bars[1].id))
+    let Some(Target::Shot(2, _)) = sheet.targets.get(&camera.bars[2].id) else {
+        panic!("{:?}", sheet.targets.get(&camera.bars[2].id))
     };
 }
 

@@ -830,7 +830,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                 c(m::CINEMATIC_MARKER_ADD, json!({"tick": 30}));
             }
             if name == m::CINEMATIC_VIEW {
-                c(m::CINEMATIC_VIEW, json!({"zoom": 4.0}));
+                c(m::CINEMATIC_VIEW, json!({"from": 0, "to": 60}));
             }
         }
         // The blaster sound of `sound.*`'s map, for Extract to write.
