@@ -183,11 +183,15 @@ impl ShaderTag {
         }));
         out.nodes.extend(curves);
 
+        let names = self.names();
         for kind in [SlotKind::Bitmap, SlotKind::Colour, SlotKind::Vector] {
             let list = block(compiled, super::list_of(kind))?;
             for (index, r) in list.iter().enumerate() {
                 let slot = Slot::new(kind, index);
-                let node = self.slot_node(slot, r, lod);
+                let title = names
+                    .of(slot)
+                    .map_or_else(|| super::names::unnamed(slot), |n| n.name.clone());
+                let node = self.slot_node(slot, title, r, lod);
                 if let Some(t) = &self.state.template {
                     for u in t.uses(slot).iter().filter(|u| u.at.lod == lod) {
                         wires.insert(Wire {
@@ -341,7 +345,7 @@ impl ShaderTag {
             .map_or_else(|| pass_id(at), NodeId::Slot)
     }
 
-    fn slot_node(&self, slot: Slot, r: &Record, lod: usize) -> ViewNode {
+    fn slot_node(&self, slot: Slot, title: String, r: &Record, lod: usize) -> ViewNode {
         let path = |field: &str| {
             format!(
                 "postprocess[0].{}[{}].{field}",
@@ -426,7 +430,7 @@ impl ShaderTag {
             .is_none_or(|t| t.uses(slot).iter().any(|u| u.at.lod == lod));
         ViewNode {
             id: NodeId::Slot(slot),
-            title: self.name(slot),
+            title,
             detail: if used {
                 value
             } else {
