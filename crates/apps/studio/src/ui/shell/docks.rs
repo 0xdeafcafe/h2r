@@ -233,7 +233,7 @@ impl Shell {
                 self.want = (id != PAGES).then_some((Part::Document, TRIES));
             }
         }
-        if popup {
+        if popup || std::mem::take(&mut self.stepped) {
             return;
         }
         if let Some((to, tries)) = self.want.filter(|(to, _)| *to != Part::Out) {
@@ -615,6 +615,7 @@ impl Shell {
         let inside = self.has != Part::Document;
         if inside {
             self.go(Go::Document);
+            self.stepped = true;
         }
         inside
     }

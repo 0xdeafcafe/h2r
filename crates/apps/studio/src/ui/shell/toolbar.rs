@@ -204,6 +204,12 @@ impl Studio {
         if MenuRow::new("launch", words).does(does).icon(Icon::Play).off(why).show(ui) {
             self.play.launch_chosen(app);
         }
+        if !campaign {
+            let words = format!("Launch in {}", crate::play::start::forge_label(app));
+            if MenuRow::new("launch-forge", &words).does("Starts the level in Forge, with the map variant that is open").off(why).show(ui) {
+                self.play.launch_forge(app);
+            }
+        }
     }
 
     /// What the open level is played as: "Slayer, 4 bots".
