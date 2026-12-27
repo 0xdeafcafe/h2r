@@ -7,7 +7,7 @@ Code: `crates/apps/studio/src/ui/screens/world/` (`World`, `hand::Hand`), `crate
 Switch: none.
 
 ```text
- options of the tool in hand                [Perspective] [Show] | [light] [Retail]
+ options of the tool in hand   [Perspective] [Show] [This game] | [light] [Retail]
  +--+------------------------------------------------------+   +--------------+
  |Q | the running game's picture                           |   | Properties,  |
  |G |                                                      |   | or the tool  |
@@ -82,6 +82,9 @@ click does. Everything else stays put. The frame round it is
 **Show** ticks what is drawn over the picture: names, player starts, flags,
 areas, lights, sounds, collision, rooms, walkable ground, the grid. A name's
 arrow shows only that one.
+
+**Preview as** picks what Play plays: this game, or the file the original
+Xbox gets ([xbox-export.md](../xbox-export.md#play-it-as-the-original-has-it)).
 
 **Light** is one button: on, the game's lighting; off, plain. Beside it is
 **Retail** or **Evolve**. There is nothing else to choose.

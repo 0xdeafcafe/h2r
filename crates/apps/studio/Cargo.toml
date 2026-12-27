@@ -431,6 +431,9 @@ content-kit = { path = "../../tools/content-kit", features = ["fixture"] }
 # anim.*'s tests build the invented two-bone model and its graph with the
 # Halo 1 converter's writers (api/anim/tests.rs).
 h1-assets = { path = "../../games/h1-assets" }
+# The original's own map loader, for a level written for the original Xbox
+# (src/headless/xbox_disc.rs).
+lifted = { path = "../../runtime/lifted" }
 # The agent's real server behind an invented game (src/play/tests.rs).
 agent = { path = "../../extensions/agent" }
 # Invented script tables and an invented executable for the Scripts tool.

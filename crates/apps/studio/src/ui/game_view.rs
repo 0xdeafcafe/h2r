@@ -125,7 +125,15 @@ impl GameViewUi {
             return;
         }
         let cinema = super::frame::cinematics_in_front(app);
-        let (room, pane_px) = pane(ui, app);
+        let (mut room, mut pane_px) = pane(ui, app);
+        // The original's own picture keeps its size and shape, with bars.
+        let screen = app.xbox_picture();
+        if let Some(px) = screen {
+            let whole = std::mem::replace(&mut room, crate::play::pane_size::letterbox(room, px));
+            pane_px = px;
+            let at = ui.cursor_screen_pos();
+            ui.set_cursor_screen_pos(std::array::from_fn(|i| at[i] + ((whole[i] - room[i]) * 0.5).floor()));
+        }
         let still = intentionally_still(app, play);
         let Some(picture) = app.pairing.picture.as_mut() else { return };
         picture.show(now);
@@ -157,7 +165,7 @@ impl GameViewUi {
             // cropped to the pane's shape: square pixels, no bars, never
             // stretched (`pane_size::cover`).
             use crate::play::pane_size;
-            let wide = app.pairing.view.drawn().is_some() && pane_size::overscan(app);
+            let wide = screen.is_none() && app.pairing.view.drawn().is_some() && pane_size::overscan(app);
             let size = room;
             let aspect = size[0] / size[1];
             let half_y = (app.session.camera().fov_y * 0.5).tan();

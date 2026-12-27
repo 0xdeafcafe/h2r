@@ -333,7 +333,7 @@ impl Play {
             sandbox: Some(setup::Sandbox::Native), bots: None, sim_speed: 1,
             forge: false, map_variant_file: None, size: self.world_size.map(|size| app.pairing.pane.launch_size(size)),
             hold: true, editor_view: None, walkthrough: false, mission_file: None,
-            audio: app.pairing.game_audio, film: None,
+            audio: app.pairing.game_audio, film: None, original: false, stock_variant: None,
         };
         let started = Instant::now();
         let binary = crate::update::Watch::new(launch.h2.clone());
@@ -504,7 +504,7 @@ mod tests {
             editor: true, variant_file: None, sandbox: Some(setup::Sandbox::Native),
             bots: None, sim_speed: 1, forge: false, map_variant_file: None,
             size: None, hold: true, editor_view: None, walkthrough: false, mission_file: None,
-            audio: false, film: None,
+            audio: false, film: None, original: false, stock_variant: None,
         };
         let mut opening = Opening {
             generation: 1, launch: launch.clone(), child: child.into(), dir,

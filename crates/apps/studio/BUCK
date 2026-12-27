@@ -336,6 +336,7 @@ workspace_test(
         "//crates/platform/sky-light:sky-light",
         "//crates/platform/sound-clips:sound-clips",
         "//crates/platform/wma:wma",
+        "//crates/runtime/lifted:lifted",
         "//crates/runtime/mem-watch:mem-watch",
         "//crates/runtime/timeline:timeline",
         "//crates/runtime/vfs:vfs",

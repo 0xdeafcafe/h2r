@@ -795,6 +795,10 @@ pub mod method {
     /// The copy of a map others build from its recipe
     /// (docs/apps/studio/shared-recipes.md).
     pub const MAP_SHARE: &str = "map.share";
+    /// What the open level is on the original Xbox, and its map file for this
+    /// game or for that one (docs/apps/studio/xbox-export.md).
+    pub const MAP_CHECK: &str = "map.check";
+    pub const MAP_EXPORT: &str = "map.export";
     pub const SCENERY_PLACE: &str = "scenery.place";
     /// The data directory's Custom Maps packages: the map packages Studio
     /// made (`[package] tool = "studio"`). The game's `maps.list` lists

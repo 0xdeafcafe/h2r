@@ -271,8 +271,10 @@ verify them.
 
 - No exported map has been loaded by retail Halo 2 on an Xbox or in an
   emulator. The tests show a retail map's tag memory survives the round
-  trip; it does not show retail accepts a map whose tags this engine's
-  tools built.
+  trip, and the disc tests put exported maps through retail's own loading
+  code on the interpreter
+  ([xbox-export.md](../../apps/studio/xbox-export.md#tried-on-the-originals-loader)).
+  Neither shows what the game does with the tags once they are loaded.
 - Real maps exported so far: two retail maps of `h2x/` and a map this
   engine built, byte for byte, and one retail map with a `clds` tag added
   ("Compaction of a pinned map"). No real map with a cleared reference,
