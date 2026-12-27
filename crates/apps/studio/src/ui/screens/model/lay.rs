@@ -16,7 +16,6 @@ use scenario_edit::native_view::preview::Piece;
 use super::parts::{short, thousands, words_in};
 use super::{Bench, Desk, Facts};
 use crate::app::map_pack::Picture;
-use crate::app::model_view::Posed;
 use crate::app::model_view::laid::{Laid, Made, Sheet, Shown, Skinned, Tile};
 use crate::app::{Action, Doc};
 use crate::ui::kit::bar::{self, End};
