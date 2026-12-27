@@ -343,6 +343,29 @@ fn a_reach_stays_inside_the_limits() {
 }
 
 #[test]
+fn a_joint_past_its_limit_is_found_at_its_furthest() {
+    let (_, rest) = skeleton();
+    let on = Body {
+        rest: &rest,
+        overlay: false,
+    };
+    let mut doc = clip();
+    for (f, d) in [(0, 0.0), (20, 80.0)] {
+        doc.set_key(2, Kind::Rotation, f, turn(2, d), None).unwrap();
+    }
+    assert!(past_limits(&doc, &on).unwrap().is_empty(), "no limits yet");
+    let edits: Vec<ClipEdit> = serde_yaml_ng::from_str(
+        "[{do: limit, bone: tail1, limit: {kind: cone, swing: 40, twist: [-5, 5]}}]",
+    )
+    .unwrap();
+    doc.edit(&edits, Some(&on)).unwrap();
+    let past = past_limits(&doc, &on).unwrap();
+    assert_eq!(past.len(), 1, "{past:?}");
+    assert_eq!((past[0].bone, past[0].frame), (2, 20));
+    assert!((past[0].by - 40.0).abs() < 0.2, "{}", past[0].by);
+}
+
+#[test]
 fn joints_past_their_limits_come_back_and_a_source_keeps_them() {
     let (_, rest) = skeleton();
     let on = Body {

@@ -276,9 +276,9 @@ with the saved map's name reads the edit.
 
 `anim.*` reads a `jmad` tag of the map the Tags tool shows, poses it
 on the model that uses it (slice M1 of rich-editors.md) and
-lists a clip's channels as keys. The Animation window and the API share
-the same editable documents in `app::anim`. See the animation editor
-in [studio-redesign.md](../studio-redesign.md) (AN1, AN3 and AN4). `tag` takes
+lists a clip's channels as keys. The Clip screen and the API share
+the same editable documents in `app::anim`. See
+[animation-editor.md](../animation-editor.md). `tag` takes
 the same form as `sound.*`. Document IDs last for the Studio session,
 and edits live in memory.
 
@@ -461,8 +461,20 @@ and with the tag's unsaved edits.
   package builder checks the graph and writes its records and raw
   stream when the package builds. The game takes the rebuilt graph on
   map load.
-- `anim.check {doc, model?}` returns `{doc, nodes, feet_checked,
-  feet_below_ground, loop_seam}`. Each `nodes` row has
+- `clip.view {clip?, doc?, frame?, bones?, keys?, hands?, ...}` answers
+  what the Clip screen shows and has picked, with its tracks, and shows
+  and picks what it is given. `clip.do {do, ...}` does there what a press
+  does, on what is picked, as one step of Undo: `key`, `put`, `reach`,
+  `unkey`, `clear`, `thin`, `mirror`, `copy`, `paste`, `between`, `shift`,
+  `length`, `fewer`, `edit`, `moment`, `move_moment`, `remove_moment`,
+  `repeats`, `name`, `plays`, `new`, `duplicate`, `from`, `bring`
+  (`app::anim::bench::Act`). `clip.view` first: `clip.do` has no bones or
+  frame of its own.
+- `anim.check {doc, model?}` returns `{doc, found, size, nodes,
+  feet_checked, feet_below_ground, loop_seam}`. `found` is what the Clip
+  screen's Check says, the worst first: `{level, words, more, frame?,
+  node?, fix?}`, where `fix` is a `clip.do`. `size` is the clip's bytes as
+  Save writes them. Each `nodes` row has
   `{node, rotation_degrees, translation, scale}` and records the
   largest quantisation error across all baked frames for codecs 1
   and 3. `loop_seam` uses the same row shape for the difference in
@@ -691,7 +703,7 @@ transport (scrub, play, step, loop, speed) is `app::anim::Transport`,
 tested in `app/anim.rs`. The same invented graph tests animation
 documents, including gizmo/RPC equivalence and single-step drag undo.
 `crates/tools/anim-edit/src/tests.rs` covers interpolation, history,
-diagnostics and angle display. `ui/anim/edit.rs` tests that plotting
+diagnostics and angle display. `app/anim/grab.rs` tests that plotting
 the rotation leaves its stored quaternions unchanged.
 `api/tests/anim_save_tests.rs` verifies source clip replacement,
 map scoping, lock updates and key round-trips through `anim.save`.

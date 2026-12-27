@@ -9,7 +9,7 @@ Switch: none.
 | 1 | [HUD](#1-hud) | `U`, HUD | `nhdt`, `hudg`, a kit HUD (`hud:`) | the HUD tool (`ui/hud.rs`, `hud-edit`), the kit's preview (`hud-kit`) | the game's frame, the HUD at the bench's state |
 | 2 | [Screen](#2-screen) | `U`, Screen | `wgit`, `wgtz`, `wigl`, `skin`, a screen of ours (`screen:`) | UI Screens (`ui/ui_screens/`) | the game on that screen |
 | 3 | [Cutscene](#3-cutscene) | `C`, Plan | `cine:` | the Cinematic screen (`ui/screens/cinematic/`), Recordings | the level through the shot's camera |
-| 4 | [Motion](#4-motion) | `A`, Animate; Rig on `mode`, `hlmt` | `jmad` | the Animation window (`ui/anim/`), `ui/modeling/physics.rs`, `ui/vr_grip.rs` | the object in the level, on the bench's frame |
+| 4 | [Motion](#4-motion) | `A`, Animate; Rig on `mode`, `hlmt` | `jmad` | the Clip screen (`ui/screens/clip/`), `ui/modeling/physics.rs`, `ui/vr_grip.rs` | the object in the level, on the bench's frame |
 | 5 | [Lip sync](#5-lip-sync) | `S`, the Mouth lens | `snd!`, `udlg` | the Sound window's mouth track and face (`ui/sound.rs`), Voices (`ui/screens/voice/`) | the speaker in the level, saying the line |
 | 6 | [Effect](#6-effect) | `F`, Effect | `effe`, `prt3`, `PRTM`, `pmov`, `cont`, `deca`, `lens`, `MGS2`, `tdtl`, `egor` | the field panel's groups, the curve and colour editors | the effect where the level fires it |
 | 7 | [Light](#7-light) | `L`, the Environment tool | a level; `sky `, `fog `, `fpch`, `ligh`, `ltmp` | `ui/sky.rs`, `ui/layers.rs`, `h2 lighting` | the level in a lighting view |
@@ -375,7 +375,7 @@ plays the clip; **Scrub in game** holds the object on the bench's frame
 
 | Slice | What | Proof |
 |---|---|---|
-| M1 | The Animation window is the `jmad` bench; the clip, base and model pickers are dialogs | `headless::frame_shots`; `chain.open` on a `jmad` then `anim.list` |
+| M1 | The Clip screen is the `jmad` bench; its clips are a pane | `headless::frame_shots`; `chain.open` on a `jmad` then `anim.list` |
 | M2 | Rig, read: the node tree, markers, weight heat, masks, physics bodies | an invented model: `rig.read`'s counts; a heat render against a golden |
 | M3 | Rig, write: markers, masks, weights | a moved marker is one `set` patch; painted weights sum to one a vertex and are one `raw` patch |
 | M4 | Grip: `ui/vr_grip.rs` as a view of the bench, on the first-person rig | a `game.grip` step is one YAML change and one `vr.grip.set` on the fake game |

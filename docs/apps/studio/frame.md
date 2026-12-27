@@ -169,7 +169,7 @@ catalogue ──► the window's menus, and the system's on macOS
 | File | New ▸ (scenario, scenario from mesh, picture), Open ▸ (disc or map, maps folder, package), Games, Imports..., Save, Save all, Close scenario, Import ▸, Export ▸ |
 | Edit | Undo, Redo, Cut, Copy, Paste, Duplicate, Delete, Snap to ground, Command pane..., the two write rules. Edit follows the panel with the keys |
 | View | Back, Forward, Home (Cmd+1), World, Frame scenario, Frame selection, Snapping ▸, Halo 1 overlay, Environment, Review, Chat, Layout ▸ (Lock layout, Side panel, Side panel on the other edge, Reset layout), Panels ▸ (the side panel's) |
-| Level | Scenarios (⇧⌘O), Scripts (⌥⌘S), Cinematics (⌥⌘C), Lightmaps (⌥⌘L), Forge (⇧F), then the World's tools as its strip has them: Select (Q), Move (G), Rotate (R), Size (S), Along its own axes (⌥X); Place (A), Path (P), Volume (V); Ground (T), Paint (B), Water (W), Sky and air (K), Light (L). A tool's row takes it in hand and brings World forward |
+| Level | Scenarios (⇧⌘O), Scripts (⌥⌘S), Cinematics (⌥⌘C), Lightmaps (⌥⌘L), Forge (⇧F), Block-out (⇧B), then the World's tools as its strip has them: Select (Q), Move (G), Rotate (R), Size (S), Along its own axes (⌥X); Place (A), Path (P), Volume (V); Ground (T), Paint (B), Water (W), Sky and air (K), Light (L). A tool's row takes it in hand and brings World forward |
 | Tag | Tag library, Clear tag filters, Extract, Strings, Fonts, UI screens, HUD |
 | Game | Play, Stop, Pause, Resume, Step, Edit, Preview in game, Game types ▸ (Game types, Skulls, Campaigns, Firefight, Siege, Rules script, Playlists for a Live admin and their files), the game switches, Start the game ▸, Pending edits, Inspect ▸ (Session, Rendering, Objects, VR) |
 | Animate | Pose, New cinematic, Cinematic drafts, Captures (Theater's clips are inside it) |
@@ -726,14 +726,18 @@ with every tool (`ui/screens/world/`, [the design](design/world.md)):
 | At the right | Holds |
 |---|---|
 | **View** (reads **Perspective**) | Top, North, South, East and West; Show the whole level (Home), Go to what is selected (F); the flying speed; the field of view |
-| **Show** | What the picture marks: names, player starts, flags and goals, volumes, lights, sounds, collision, walkable ground; **Show for** (the presets); every layer by group; **Drawing** (through walls, glass, the building grid, block-out edges, size guides) |
+| **Show** | What the picture marks: names, player starts, flags and goals, volumes, lights, sounds, collision, walkable ground; **Show for** (the presets); every layer by group; **Drawing** (through walls, glass, areas as in the game, the building grid, block-out edges, a plan, size guides) |
 | The lamp (Z) | The game's light, or plain colours |
 | **Retail**, **Evolve** | The game's lighting as it shipped, or with Evolve. Off while the lamp is out |
 
-What has no place of its own in the World yet is in the pane **More tools**
-(`ui/screens/world/old.rs`): Firefight, Siege, Playtest,
-the block-out settings, and under **More** the older toolbar (`ui/toolbar.rs`,
-`ui/layers.rs`).
+Work on a level that is no tool's has a pane at the right while it is in
+front, beside the tool in hand's (`ui/screens/world/aside.rs`):
+
+| Pane | Comes with | Goes with |
+|---|---|---|
+| **Block-out** ([blockout.md](blockout.md#the-block-out-tools)) | **Level > Block-out**, ⇧B, or a pick of a brush | **Leave block-out** |
+| **Firefight**, **Siege** ([game-setup.md](game-setup.md#game-types--modes)) | **Game > Firefight** and **Siege**, or a game type's **Show on the map** | **Done** |
+| **Playtest** ([playtest.md](playtest.md)) | `chain.layout {level_tab}` and the command pane | **Done** |
 
 **Walk here** or **Launch** plays the level ([editor-play.md](editor-play.md#walk-here-and-launch)). The game's
 menu in the status bar carries pause, resume and stop controls across tabs.
@@ -784,12 +788,12 @@ picture runs flush to the pane's left, right and bottom edges under a 34 pt
 strip (8 pt in, 4 pt above and below its row).
 
 Cmd/Ctrl+F is the search of the [Level pane](#the-level-pane). **Areas drawn**
-in **More tools** lists each BSP as a rich row under **Switch BSP** (its clusters and faces, the open one
+in **Properties**, with nothing selected, lists each BSP as a rich row under **Switch BSP** (its clusters and faces, the open one
 current) and **Draw BSP switch volume…**, then the area picker. Double-click
 a BSP row or a surface to enter geometry editing.
 
 **New tag…** in the tag library creates a tag source scoped to all maps.
-**New scenario tag…** in the viewport’s **More** menu scopes it to the open Halo 2
+**New scenario tag…** (⇧⌘N) scopes it to the open Halo 2
 map. **New screen tag…** in UI Screens offers screen groups for the main menu.
 **New HUD tag…** offers HUD groups for the map open in the HUD editor. All four
 open one New tag flow, prefilled from the page in front ([new-asset.md](new-asset.md#new-tag)). Studio writes a tag source
@@ -812,7 +816,7 @@ Studio saves the last tool for each level in the session
 | Library, left | The tags, and the pieces to place |
 | Properties, right | The fields of what is selected |
 | The tool's own, right | Place, Water, Sky and air ([light-lens.md](light-lens.md)), Light: in front when the tool is taken |
-| More tools, right | The tools with no pane of their own yet |
+| Block-out, Firefight, Siege, Playtest, right | Each while it is in front |
 
 | Document | Holds |
 |---|---|
@@ -826,7 +830,7 @@ build status while you work.
 
 Pick a tag in the [sidebar](#map-tags) to preview it beside the World.
 Selecting a block-out brush or plan mark in the viewport
-shows its properties in the column until the selection changes.
+shows its settings in the **Block-out** pane.
 
 ### The Level pane
 

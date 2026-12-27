@@ -13,7 +13,7 @@
 //! memory: its codec functions are picked by the image's function
 //! pointers and it needs the guest's MXCSR and constants, none of which
 //! Studio has. The player samples with [`tags::anim_sample`], the decoder
-//! `anim.pose` and the Animation window use. A clip's channels go to the
+//! `anim.pose` and the Clip screen use. A clip's channels go to the
 //! model's nodes by index when the graph's skeleton is the model's (the
 //! engine's rule), else by node name (an inherited graph with its own
 //! skeleton); a node neither gives keeps its rest transform.
@@ -232,7 +232,7 @@ impl Chain {
 
     /// Entry `entry` sampled at `frame` (fractional frames blend; past the
     /// end holds the last) and laid on the model's nodes `model` by
-    /// [`remap`]. Documents sample their keys as the Animation window
+    /// [`remap`]. Documents sample their keys as the Clip screen
     /// does.
     pub fn sample(
         &mut self,
@@ -387,7 +387,7 @@ impl App {
                 to_model: to_model.as_deref(),
                 preview: req.preview,
             };
-            // The source clip's own document (the Animation window's, with
+            // The source clip's own document (the Clip screen's, with
             // any session edits) is what is retargeted; opening it adds no
             // row to the source graph's documents.
             let source_doc = self.anim_open(req.from, index)?;

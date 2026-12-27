@@ -3,10 +3,11 @@
 //! map's `jmad` tag as an [`anim_edit::graph::Host`], through the tag
 //! document, so a batch is one undo step and saves as any field edit does.
 
-use anim_edit::graph::{self, Edit, Graph, Host, Source, Value};
+use anim_edit::graph::{self, Cue, Edit, Graph, Host, Pick, Source, Value};
 use map::{FourCC, TagId};
 use serde_json::json;
 
+use super::anim::bench::Starts;
 use super::tag_structure::{self, Command, Op};
 use super::{App, BlockOp, tag_api};
 
@@ -140,5 +141,42 @@ impl App {
             Ok(())
         })?;
         Ok(done)
+    }
+
+    /// Something starts at `frame` of clip `clip`, one undo step: a sound or
+    /// an effect the graph does not name yet is named first.
+    pub(crate) fn anim_cue(&mut self, tag: TagId, clip: usize, frame: i16, starts: &Starts) -> Result<String, String> {
+        let pick = Pick::Index(i16::try_from(clip).map_err(|_| format!("no clip {clip}"))?);
+        let add = |event, sound, effect| Edit::AddEvent { clip: pick.clone(), frame, event, sound, marker: None, effect };
+        let (group, path, label) = match starts {
+            Starts::Event(n) => return self.edit_anim_graph(tag, &[add(Some(Cue::Number(*n)), None, None)]).map(|done| done.join(". ")),
+            Starts::Sound(path) => ("snd!", path, "start a sound"),
+            Starts::Effect(path) => ("effe", path, "start an effect"),
+        };
+        let text = if path.starts_with(&format!("{group}:")) { path.clone() } else { format!("{group}:{path}") };
+        let named = |t: &super::tag_doc::TagEntry| format!("{}:{}", ::tags::defs::fourcc_text(t.group), t.name);
+        let found = self.shown_tags().tags().iter().find(|t| named(t).eq_ignore_ascii_case(&text));
+        let (wanted, text) = found.map(|t| (t.id.0, named(t))).ok_or_else(|| format!("{path} is not in this level"))?;
+        let graph = self.anim_graph(tag)?;
+        let (list, field, have) = if group == "snd!" { ("sound_references", "sound", &graph.sounds) } else { ("effect_references", "effect", &graph.effects) };
+        let have = have.iter().position(|id| *id == wanted);
+        let mut done = Vec::new();
+        self.tag_step(label.to_owned(), |app| {
+            let root = app.graph_root(tag)?;
+            let at = match have {
+                Some(at) => at as u32,
+                None => {
+                    let at = TagHost { app: &mut *app, tag, root }.add(list)?;
+                    let action = tag_api::set_field(app.shown_tags(), tag, &format!("{list}[{at}].{field}"), &json!(text))?;
+                    app.tag_edit(action)?;
+                    at
+                }
+            };
+            let at = i16::try_from(at).map_err(|_| "the graph names too many already".to_owned())?;
+            let edit = if group == "snd!" { add(None, Some(at), None) } else { add(None, None, Some(at)) };
+            done = graph::apply(&mut TagHost { app, tag, root }, &[edit])?;
+            Ok(())
+        })?;
+        Ok(done.join(". "))
     }
 }

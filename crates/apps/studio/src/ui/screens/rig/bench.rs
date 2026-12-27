@@ -17,7 +17,7 @@ use super::tell;
 use crate::app::App;
 use crate::app::pose::{Character, RigPane};
 use crate::app::rig::bones::{BoneEdit, BoneFacts};
-use crate::ui::anim::{matrix_rotation, parent_local};
+use crate::app::anim::grab::{matrix_rotation, parent_local};
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::field::{Change, Combo, TextField, Vector};
 use crate::ui::kit::form::Property;

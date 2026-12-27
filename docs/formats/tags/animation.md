@@ -155,8 +155,13 @@ static stream     static_size bytes   (present when type == base and static_size
 animated stream   animated_size bytes (present when animated_size != 0)
 static flag set   3 arrays            (follows the streams; read only for a static stream)
 animated flag set 3 arrays            (static_flags bytes after the first set)
-(movement / frame-info data follows; not decoded)
+movement          frames times 8, 12 or 16 bytes, by the frame-info type
 ```
+
+The movement is what the clip moves its object by at each frame, as floats:
+`dx dy` for type 1, `dx dy dyaw` for type 2, `dx dy dz dyaw` for type 3 (S).
+Units and radians, x forward as the object faces at that frame
+(`tags::anim_move`).
 
 Each flag set holds three bit arrays (rotation, translation, scale) of
 `((nodes + 31) >> 3) & !3` bytes, bit `n % 8` of byte `n / 8` for node `n`. A
@@ -433,8 +438,7 @@ not a proof of every value.
 - `reverse_*` codecs: same functions as the plain keyframe codecs. The two ints in
   each codec table record (`(1,0)`, `(2,1)`, `(2,2)`) and the engine's reason for
   separate ids are not explained.
-- The sampler leaves the movement and per-frame offset streams after the flag
-  sets undecoded. It checks the size and finite values of the blend-screen
+- The per-frame offset stream after the movement is not decoded. It checks the size and finite values of the blend-screen
   fields. The graph sentinel's purpose remains unconfirmed.
 - The blocks at `+0x3c`, `+0x44`, the `+0x54` string-ID pairs, `+0x5c..+0x88`,
   the `ik` blocks inside modes and classes, and the three unmodelled blocks of a

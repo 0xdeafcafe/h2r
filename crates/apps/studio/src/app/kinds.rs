@@ -33,7 +33,7 @@ pub enum Editor {
     UiScreens,
     /// The Scripts tool, read only.
     Scripts,
-    /// The animation editor: the Animation window's pick, pose and
+    /// The animation editor: the Clip screen's pick, pose and
     /// timeline (docs/apps/studio/studio-redesign.md, "The animation editor").
     Animation,
 }
@@ -232,7 +232,7 @@ pub const KINDS: &[KindRow] = &[
         preview: Preview::None,
         subject: Subject::None,
         classes: FIELD_SHAPE,
-        missing: "keys and curves, the write back (AN3 to AN6 of studio-redesign.md); events and root movement are counted, not decoded",
+        missing: "changing how a clip plays and how it moves him",
     },
     KindRow {
         label: "Sounds",

@@ -30,7 +30,7 @@ pub(crate) static HELP: Help = Help {
     name: "h2 building",
     usage: &[
         "h2 building report [MAP...] --out <DIR> [--style <KEY>] [--edges <N>] [--no-pictures] [--disc <ISO>]",
-        "h2 building make --style <KEY> --out <DIR> [--count <N>] [--tries <N>] [--plan <FILE>] [--fresh] [--no-pictures] [--disc <ISO>]",
+        "h2 building make --style <KEY> --out <DIR> [--count <N>] [--tries <N>] [--plan <FILE>] [--fresh] [--by-hand] [--no-pictures] [--disc <ISO>]",
     ],
     summary: "Make new buildings from the disc's own structures, and report what its levels cut into.",
     commands: &[
@@ -68,6 +68,10 @@ pub(crate) static HELP: Help = Help {
         (
             "--fresh",
             "with make: read the structures off the disc again, not from the cache folder",
+        ),
+        (
+            "--by-hand",
+            "with make: also try what Studio changes by hand on each structure (storeys, roofs, openings, stairs), as a table and a sheet",
         ),
         ("--no-pictures", "leave the sheets out"),
         (
@@ -355,7 +359,7 @@ mod tests {
     #[test]
     fn help_names_every_flag() {
         // `make` is read in `building_make`.
-        let make = ["--count", "--tries", "--plan", "--fresh"];
+        let make = ["--count", "--tries", "--plan", "--fresh", "--by-hand"];
         cli_help::assert_help_documented!(super::HELP, &make);
     }
 

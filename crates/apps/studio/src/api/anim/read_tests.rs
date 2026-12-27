@@ -797,7 +797,7 @@ fn a_gizmo_drag_and_a_socket_key_write_the_same_document() {
                 0.0, 0.0, 1.0, 0.0,
                 x, 3.0, 4.0, 1.0,
             ];
-            assert!(crate::ui::anim::key_gizmo(
+            assert!(crate::app::anim::grab::key_gizmo(
                 doc,
                 1,
                 Kind::Translation,

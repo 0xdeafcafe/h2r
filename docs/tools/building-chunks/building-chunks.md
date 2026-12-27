@@ -1,7 +1,7 @@
 # Buildings from whole structures
 
 Status: Built.
-Code: `crates/tools/building-chunks/src/source.rs` (`Source`), `crates/tools/building-chunks/src/section.rs` (`Section`), `crates/tools/building-chunks/src/wing.rs` (`Cuts`, `Place`), `crates/tools/building-chunks/src/chunk.rs` (`chunks`), `crates/tools/building-chunks/src/stairs.rs` (`stairs`), `crates/tools/building-chunks/src/step.rs` (`apply`, `unmet`), `crates/tools/building-chunks/src/judge.rs` (`judge`), `crates/tools/building-chunks/src/grow.rs` (`Styled`), `crates/tools/building-chunks/src/form.rs` (`Form`), `crates/tools/building-chunks/src/body.rs` (`bodies`), `crates/tools/building-chunks/src/glow.rs` (`unlit`), `crates/tools/building-chunks/src/stock.rs` (`Stock`), `crates/tools/building-chunks/src/hold.rs` (`Held`, `Handle`), `crates/tools/building-chunks/src/card.rs` (`Card`), `crates/tools/building-chunks/src/outline.rs` (`outline`), `crates/tools/building-chunks/src/stand.rs` (`footing`, `Frame`), `crates/tools/level-read/src/chunks.rs` (`Ready`, `styles`), `crates/apps/h2-tools/src/building_make.rs`. Tests: each module's own, and `level_read::chunks::tests`.
+Code: `crates/tools/building-chunks/src/source.rs` (`Source`), `crates/tools/building-chunks/src/section.rs` (`Section`), `crates/tools/building-chunks/src/wing.rs` (`Cuts`, `Place`), `crates/tools/building-chunks/src/chunk.rs` (`chunks`), `crates/tools/building-chunks/src/stairs.rs` (`stairs`), `crates/tools/building-chunks/src/step.rs` (`apply`, `unmet`), `crates/tools/building-chunks/src/judge.rs` (`judge`), `crates/tools/building-chunks/src/grow.rs` (`Styled`), `crates/tools/building-chunks/src/form.rs` (`Form`), `crates/tools/building-chunks/src/body.rs` (`bodies`), `crates/tools/building-chunks/src/glow.rs` (`unlit`), `crates/tools/building-chunks/src/stock.rs` (`Stock`), `crates/tools/building-chunks/src/hold.rs` (`Held`, `Handle`), `crates/tools/building-chunks/src/parts.rs` (`Part`, `storeys`), `crates/tools/building-chunks/src/patch.rs` (`Block`), `crates/tools/building-chunks/src/shape.rs` (`Shape`), `crates/tools/building-chunks/src/card.rs` (`Card`), `crates/tools/building-chunks/src/outline.rs` (`outline`), `crates/tools/building-chunks/src/stand.rs` (`footing`, `Frame`), `crates/tools/level-read/src/chunks.rs` (`Ready`, `styles`), `crates/apps/h2-tools/src/building_make.rs`, `crates/apps/h2-tools/src/building_hand.rs`. Tests: each module's own, and `level_read::chunks::tests`.
 Switch: none.
 
 How [the Building tool](../../apps/studio/building-tool.md) makes a
@@ -50,6 +50,7 @@ the ground does not count.
 | `Mirror` | one end is the other's mirror image, where nearly nothing leans into the cut |
 | `Join` | an end, a wing or a top is another structure's, turned by quarters or mirrored. Up to 20% of the cut may change material between structures of one level, and 1% between levels |
 | `Attach` | another structure of the same level stands against this one where both are open at a joint |
+| `Swap` | a block of the building is the same block of another structure, or of its own wall further along. Only a person asks for one |
 
 A chunk keeps its thickness, trim, base and top, since the cut goes through
 all of it. A placed object under 2 units along the cut is not cut, and goes
@@ -79,7 +80,7 @@ it. A step that runs it into another wing is refused (`Error::Crowded`).
 ### Joints
 
 A structure cut out of something larger is open where it was parted
-([Structures](structure-pack.md), "Joints"). That counts as open until
+([Structures](../../apps/studio/structure-pack.md), "Joints"). That counts as open until
 another structure with a joint of the same kind and size, within 0.03
 units, stands against it edge to edge. Away from the joint the two may not
 stand on the same ground.
@@ -182,6 +183,45 @@ this". `Card` draws a building in its materials' average colours, from its
 front or from higher up. `outline` gives its longest folds and ends as
 lines, and `Styled::frame` where its own space lies once it stands.
 
+### By hand
+
+`Styled::parts` lists what else a person changes by itself. Each change is
+one step, and one that would open a seam, part the building or break its
+stairs is not offered.
+
+| Part | What it is | Changed by |
+|---|---|---|
+| `storey-1` and on | from one floor to the next, or to the roof. A floor is a height where 15% of the box round the building is level | `raise`: more or less of the longest stretch of it whose cuts are all the same, down to none of it and up to five times over. Its `ends` say how low and how high that is |
+| `roof` | what is over the wall of the last storey | `fits_for`: another structure's, joined on in that wall as far under its top as here, within half a unit |
+| `opening-1` and on | a doorway, window or arch, as `doors` finds them | `fits_for`: another in its place. `close`: wall |
+| `stairs-1` and on | a flight or a ramp, as `flights` finds them | `close`: wall |
+
+An opening or a flight goes in with the wall round it, as one `Block`:
+
+```
+   ┌──────────────┐  the block: 0.25 to 0.9 units of wall round the opening,
+   │ ▒▒▒▒▒▒▒▒▒▒▒▒ │  from 0.6 before the wall to behind its niche
+   │ ▒▒┌──────┐▒▒ │
+   │ ▒▒│      │▒▒ │  every edge the block cuts here has to go on in what is
+   │ ▒▒│      │▒▒ │  put in, and every edge of that has to go on here
+   └───┴──────┴───┘
+```
+
+`Styled::wall_at` gives the wall nearest a place and the floor it is on.
+`Styled::fits_on` tries every opening or flight of the style's structures
+there, up to half a unit to each side. No more than 0.05 units of the edges
+round the block may be left alone, and material may change along as much of
+them as at a `Join`. So a doorway goes in where the two walls are as thick
+and cut the same, and a flight only where it climbs just as high as the
+floor it leads to.
+
+`Styled::close` looks for the building's own wall up to 12 units to each
+side, clear of every other opening and flight. Where none meets the block
+all the way round, the opening stays.
+
+`Shape` is how high a building reaches over each place, seen from above.
+`Styled::nearest` keeps the buildings most like one, whatever style they
+are of, each with the quarter turn that lays the one over the other.
 ## Making from the disc
 
 `h2 building make --style KEY --out DIR` finds and closes the style's
@@ -197,11 +237,15 @@ the recipes and `stock::CUTTER`; raise `CUTTER` when a structure would be
 found, cut out, closed or set down differently. `--fresh` reads the disc
 again. The file is the game's own geometry and stays in that folder.
 
+`--by-hand` also tries every change of [By hand](#by-hand) on each structure
+buildings are begun from.
+
 | File | Holds |
 |---|---|
 | `<style>-made.txt` | how long each part took; each structure with its numbers, bays, storeys, wings and joints; why tries came to nothing; each building under the numbers of the structure it began as |
 | `<style>-game.png` | the game's own structures on level ground |
 | `<style>-made.png` | the buildings, drawn the same way |
+| `<style>-by-hand.png` | with `--by-hand`: up to six structures for each kind of change, after it. The table in `<style>-made.txt` says of how many it could be done |
 | `each/<style>-<seed>.png` | one building, large |
 | `each/<style>-<seed>.yaml` | its `Form`: the structures' recipes and the steps, with no geometry |
 
@@ -222,6 +266,10 @@ size, height and number of ways out. It does not follow the plan's rooms.
 | `Styled::new(sources, materials)` | a style's structures cut and measured; `studied` takes that work done side by side |
 | `Styled::attempt(seed, wish)` | the `Made` building of a seed, or the `Miss` |
 | `Styled::best(made, count)` | the best, nearest the game's own numbers first, no two alike |
+| `Styled::hold(base, steps)`, `take(held, step)` | a building in hand, and it after one more step |
+| `Styled::handles(held)`, `pull`, `fits` | its ends and wings, and what is done at one |
+| `Styled::parts(held)`, `raise`, `close`, `fits_for`, `fits_on` | its storeys, roof, openings and stairs, and what is done to one |
+| `Styled::nearest(made, shape, count)` | those most like a `Shape` |
 | `Stock::to_bytes()`, `from_bytes(bytes)` | a style's structures for a cache, or `None` for another version's |
 | `Form::parse(yaml)`, `to_yaml`, `build(sources)` | a building's file, and the building from it |
 
@@ -241,12 +289,17 @@ size, height and number of ways out. It does not follow the plan's rooms.
 - A strip whose shader is drawn see-through is not known as a light, and
   keeps its glow.
 - An opening is only seen from the four sides the walls are square to.
+- An opening is put in or taken away in a straight wall square to the axes,
+  and stairs lean on one. A flight between two floors inside a building is
+  only found where a wall is behind it.
+- A niche over 4 units deep goes in as far as 2 units behind its wall, and
+  only where what is behind the two walls is the same there.
 
 ## Not verified
 
 - The limits at the top of `section.rs`, `wing.rs`, `chunk.rs`,
-  `stairs.rs`, `judge.rs` and `grow.rs` are set by reasoning.
-  `<style>-made.txt` is there to judge them by.
+  `stairs.rs`, `judge.rs`, `grow.rs`, `parts.rs` and `patch.rs` are set by
+  reasoning. `<style>-made.txt` is there to judge them by.
 
 ## Related
 

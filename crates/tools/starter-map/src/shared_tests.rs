@@ -124,6 +124,28 @@ fn another_version_of_the_game_says_which_is_newer() {
     assert!(why(11, 30).contains("older version"));
 }
 
+#[test]
+fn light_baked_for_these_very_bytes_is_left_out() {
+    let data = tempfile::tempdir().unwrap();
+    let bytes = fixture::fixture();
+    let map = Map::from_reader(Cursor::new(&bytes[..])).unwrap();
+    let (name, checksum) = (map.header().name.clone(), map.header().checksum);
+    let baked = || has_baked_light(data.path(), &bytes).unwrap();
+    let bake = |bsp: u16, checksum: u32, state: &[u8]| {
+        let state = Sha256::of(state);
+        let m = lightmap_bundle::Manifest::new(&name, checksum, 1, bsp, state, "draft", 1, Vec::new());
+        let at = lightmap_bundle::path_for(data.path(), &name, bsp, &state);
+        hostfs::create_dir_all(at.parent().unwrap()).unwrap();
+        Bundle::halo2(m, Vec::new()).write(&at).unwrap();
+    };
+    assert!(!baked(), "nothing was baked");
+    bake(0, checksum ^ 1, b"before it was changed");
+    bake(1, checksum, b"another structure");
+    assert!(!baked());
+    bake(0, checksum, b"now");
+    assert!(baked());
+}
+
 fn few_maps(stem: &str) -> std::result::Result<Vec<u8>, String> {
     match stem {
         "gone" => Err("no such map".to_owned()),

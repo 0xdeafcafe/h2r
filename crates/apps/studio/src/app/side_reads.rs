@@ -360,7 +360,7 @@ impl App {
 
     /// Run `f` with every read and save inline: its caller needs what was
     /// read or written as soon as it returns.
-    pub(super) fn inline<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
+    pub(crate) fn inline<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
         let was = std::mem::replace(&mut self.reads.calling, Calling::Inline);
         let r = f(self);
         self.reads.calling = was;

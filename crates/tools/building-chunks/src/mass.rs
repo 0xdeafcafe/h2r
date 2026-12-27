@@ -169,15 +169,15 @@ pub(crate) fn crossing(a: &Corner, b: &Corner, k: usize, at: f32) -> Corner {
     }
 }
 
-/// The part of a face on one side of a cut, as a polygon.
-pub(crate) fn half(corners: &[Corner; 3], k: usize, at: f32, side: Side) -> Vec<Corner> {
+/// The part of a face, or of a part of one, on one side of a cut.
+pub(crate) fn half(corners: &[Corner], k: usize, at: f32, side: Side) -> Vec<Corner> {
     let off = |c: &Corner| match side {
         Side::Low => c.position[k] - at,
         Side::High => at - c.position[k],
     };
-    let mut out = Vec::with_capacity(4);
-    for i in 0..3 {
-        let (a, b) = (&corners[i], &corners[(i + 1) % 3]);
+    let mut out = Vec::with_capacity(corners.len() + 1);
+    for i in 0..corners.len() {
+        let (a, b) = (&corners[i], &corners[(i + 1) % corners.len()]);
         let (da, db) = (off(a), off(b));
         if da <= 0.0 {
             out.push(*a);

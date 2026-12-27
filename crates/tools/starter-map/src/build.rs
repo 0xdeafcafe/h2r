@@ -6,6 +6,7 @@ use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use content::disc_mark;
 use content::manifest::{ListInfo, MANIFEST_FILE};
 use map::scenario_layout::game_types;
 use map::{FourCC, Map, ResourceFile};
@@ -150,35 +151,46 @@ pub struct Mesh {
     /// written as a GLB ([`Mesh::settled`]). `None` writes the scene when
     /// it is needed.
     pub kept: Option<Arc<[u8]>>,
+    /// Whether its file was marked as taken from the disc
+    /// ([`disc_mark`]): the source and the map built with it are too.
+    pub of_the_disc: bool,
 }
 
 impl Mesh {
     /// A mesh with no source kept: a scene made in code.
     pub fn new(scene: structure_import::Scene, options: structure_import::Options, origin: impl Into<String>) -> Mesh {
-        Mesh { scene, options, origin: origin.into(), kept: None }
+        Mesh { scene, options, origin: origin.into(), kept: None, of_the_disc: false }
     }
 
     /// The mesh file at `file` with `options`, keeping a `.glb` or
     /// `.gltf` that stands alone as its source.
     pub fn read(file: &Path, options: structure_import::Options) -> structure_import::Result<Mesh> {
         let (scene, kept) = structure_import::read_kept(file)?;
+        let of_the_disc = match &kept {
+            Some(bytes) => disc_mark::holds(bytes),
+            None => hostfs::read(file).is_ok_and(|bytes| disc_mark::holds(&bytes)),
+        };
         Ok(Mesh {
             scene,
             options,
             origin: file.display().to_string(),
             kept: kept.map(Arc::from),
+            of_the_disc,
         })
     }
 
     /// The source the package keeps: [`Mesh::kept`], or the scene written
-    /// as a GLB when there is none.
+    /// as a GLB when there is none, marked when its file was.
     pub fn source(&self) -> Result<Arc<[u8]>> {
-        match &self.kept {
-            Some(bytes) => Ok(bytes.clone()),
-            None => structure_import::glb::write(&self.scene)
-                .map(Arc::from)
-                .map_err(|e| Error::Structure(e.to_string())),
+        if let Some(bytes) = &self.kept {
+            return Ok(bytes.clone());
         }
+        let glb = structure_import::glb::write(&self.scene).map_err(|e| Error::Structure(e.to_string()))?;
+        if !self.of_the_disc {
+            return Ok(glb.into());
+        }
+        let marked = disc_mark::seal_glb(&glb);
+        marked.map(Arc::from).ok_or_else(|| Error::Structure("the mesh can't be marked as built from your disc".into()))
     }
 
     /// This mesh with its source made once ([`Mesh::source`]), so the
@@ -605,8 +617,9 @@ pub fn build_over_with(
         (bytes, pieces, installed.report.tag_memory)
     };
 
-    // The pictures of its ground are the disc's.
-    let bytes = if template.land.is_some() { placed::marked(&bytes)? } else { bytes };
+    // The pictures of its ground are the disc's, and its mesh may be.
+    let of_the_disc = template.land.is_some() || mesh.is_some_and(|m| m.of_the_disc);
+    let bytes = if of_the_disc { placed::marked(&bytes)? } else { bytes };
 
     // 3. The placements.
     let (session, placed) = place(template, req, bytes)?;
@@ -1287,7 +1300,8 @@ fn rebuild(
     )?;
     let timings = run_timings(imported.as_ref(), &floor.report, started);
 
-    let of_the_disc = !structures.is_empty() || template.land.is_some();
+    let mesh_is = matches!(&own, Own::Mesh(mesh) if mesh.of_the_disc);
+    let of_the_disc = !structures.is_empty() || template.land.is_some() || mesh_is;
     let floor_bytes = if of_the_disc { placed::marked(&floor.bytes)? } else { floor.bytes };
 
     // The package saved in place: the new map its first layer, and what the
@@ -1470,6 +1484,7 @@ pub fn load_mesh(package_dir: &Path, name: &str) -> Result<Option<Mesh>> {
         scene,
         options,
         origin: doc.origin,
+        of_the_disc: disc_mark::holds(&bytes),
         kept: alone.then(|| Arc::from(bytes)),
     }))
 }

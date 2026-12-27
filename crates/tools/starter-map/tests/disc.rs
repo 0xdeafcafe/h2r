@@ -381,6 +381,37 @@ fn a_mesh_becomes_a_map_and_comes_back() -> Res<()> {
     Ok(())
 }
 
+/// A mesh with the disc's mark marks the map built with it, new or in place of
+/// a structure, and every build after; a mesh of the player's own does not.
+#[test]
+#[ignore = "reads the Halo 2 disc ($H2_DISC)"]
+fn a_mesh_taken_from_the_disc_marks_its_map() -> Res<()> {
+    use content::disc_mark;
+
+    let maps = disc_maps()?;
+    let disc = |stem: &str| read_map(&maps, stem);
+    let data = tempfile::tempdir()?;
+    let at = data.path().join("room.glb");
+    let glb = glb::write(&room())?;
+    std::fs::write(&at, &glb)?;
+    let own = Mesh::read(&at, Options::default())?;
+    std::fs::write(&at, disc_mark::seal_glb(&glb).ok_or("not a glb")?)?;
+    let taken = Mesh::read(&at, Options::default())?;
+
+    let request = Request::new("Taken", Kind::Multiplayer)?;
+    let built = build_with(&Template::named("empty")?, &request, &disc, Some(&taken))?;
+    let written = write(&built, data.path(), false)?;
+    let marked = || -> Res<bool> { Ok(disc_mark::holds(&package_map(data.path(), &written.name)?)) };
+    assert!(marked()?, "a new map");
+    restructure(data.path(), &written.name, &own, &disc)?;
+    assert!(!marked()?, "nothing of the disc's geometry is in it any more");
+    restructure(data.path(), &written.name, &taken, &disc)?;
+    assert!(marked()?, "in place of its structure");
+    starter_map::build_again(data.path(), &written.name, &disc)?;
+    assert!(marked()?, "built again from what the package keeps");
+    Ok(())
+}
+
 /// A structure of a pack, made up here, stands in a map of brushes: the map
 /// is marked, keeps its scenario and says which and where; taken away, the
 /// map is as it was and unmarked.

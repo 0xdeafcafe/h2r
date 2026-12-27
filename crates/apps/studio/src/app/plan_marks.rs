@@ -709,7 +709,7 @@ pub struct Proposal {
     pub ready: bool,
 }
 
-/// What the Plan bench shows (`ui/frame/plan_lens.rs` draws it).
+/// What the Plan bench shows (`ui/screens/world/blockout/plan.rs` draws it).
 #[derive(Clone, Debug)]
 pub struct Bench {
     pub map: String,

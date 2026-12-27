@@ -1010,6 +1010,7 @@ pub mod method {
     pub const BUILDING_OFFER: &str = "building.offer";
     pub const BUILDING_OPEN: &str = "building.open";
     pub const BUILDING_HANDLES: &str = "building.handles";
+    pub const BUILDING_PARTS: &str = "building.parts";
     pub const BUILDING_STEP: &str = "building.step";
     pub const BUILDING_FITS: &str = "building.fits";
     pub const BUILDING_CHECKS: &str = "building.checks";
@@ -1357,6 +1358,9 @@ pub mod method {
     // Time, loop, mirror, foot lock and layers of an open document.
     pub const ANIM_CLIP_EDIT: &str = "anim.clip.edit";
     pub const ANIM_CLIP_LAYERS: &str = "anim.clip.layers";
+    // What the Clip screen shows, and what is done there.
+    pub const CLIP_VIEW: &str = "clip.view";
+    pub const CLIP_DO: &str = "clip.do";
     // Mouth shapes, a line's keys and the clip they make.
     pub const ANIM_MOUTH_SHAPES: &str = "anim.mouth.shapes";
     pub const ANIM_MOUTH_AUTO: &str = "anim.mouth.auto";

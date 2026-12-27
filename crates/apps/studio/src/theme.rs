@@ -5473,7 +5473,7 @@ pub mod icon {
     pub const SHIELD: &str = "\u{e158}";
     pub const USERS: &str = "\u{e1a4}";
     pub const SOUND: &str = "\u{e1ab}";
-    /// A posed model (the Animation window), play, cinematics. U+E566 is
+    /// A posed model (the Clip screen), play, cinematics. U+E566 is
     /// not in the Lucide subset, so this is the zap glyph.
     pub const RUN: &str = ZAP;
     pub const COG: &str = "\u{e30b}";

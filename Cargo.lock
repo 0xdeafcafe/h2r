@@ -11079,6 +11079,7 @@ dependencies = [
  "ground-edit",
  "h1-convert",
  "hostfs",
+ "level-packs",
  "map",
  "pathfind",
  "png 0.18.1",

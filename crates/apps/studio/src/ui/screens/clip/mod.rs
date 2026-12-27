@@ -1,0 +1,627 @@
+//! A clip and its keys (docs/apps/studio/design/animation.md, "Clip"): him
+//! as he moves ([`picture`]) over the clip's tracks ([`tracks`]), his clips
+//! and his bones at the left ([`clips`], [`bones`]), what is at the playhead
+//! and the clip itself at the right ([`side`]), and what is wrong with it
+//! ([`check`]). A new clip asks how it starts ([`start`]).
+//!
+//! What it shows and does is the app's (`app::anim::bench`), which
+//! `clip.view` and `clip.do` work on too.
+
+mod bones;
+mod check;
+mod clips;
+mod menus;
+mod picture;
+mod side;
+mod start;
+mod tracks;
+
+use std::collections::BTreeSet;
+use std::rc::Rc;
+
+use anim_edit::AnimDoc;
+use dear_imgui_rs::{Key, MouseButton, StyleVar, Ui};
+
+use super::model::free;
+use super::model::parts::short;
+use super::rig::{LIGHT_TOOLS_W, light_tools};
+use super::tag;
+use crate::app::anim::bench::{Act, Showing, Tool as Does};
+use crate::app::anim::node_label;
+use crate::app::anim::view::Clip as Shown;
+use crate::app::pose::Angle;
+use crate::app::shell::Page;
+use crate::app::tag_doc::TagEntry;
+use crate::app::{App, frame};
+use crate::ui::interact;
+use crate::ui::kit::button::{Tool, check as check_box};
+use crate::ui::kit::field::Combo;
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::{bar, feedback};
+use crate::ui::kit::tokens::size;
+use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
+
+const CLIPS: &str = "clips";
+const BONES: &str = "bones";
+const TIMELINE: &str = "timeline";
+const CHECK: &str = "check";
+const PROPERTIES: &str = "properties";
+
+const ON_W: f32 = 104.0;
+const HOLDING_W: f32 = 80.0;
+const SHOW_W: f32 = 72.0;
+
+/// Do `act` to what is picked. What came of it is in the status bar.
+fn act(app: &mut App, act: &Act) {
+    let _said = app.clip_act(act);
+}
+
+/// Why a drag did nothing, until another does something.
+fn tell(app: &mut App, done: Result<(), String>) {
+    app.anim.bench.said = done.err().map(Err);
+}
+
+fn doc_of<'a>(app: &'a App, s: &Showing) -> Option<&'a AnimDoc> {
+    app.anim_doc(s.doc?).ok()
+}
+
+fn bone_name(app: &App, s: &Showing, node: usize) -> String {
+    doc_of(app, s).map_or_else(|| format!("bone {node}"), |d| node_label(d.nodes(), node))
+}
+
+/// The bones with a key at the playhead.
+fn keyed_here(app: &App, s: &Showing) -> BTreeSet<usize> {
+    let frame = app.anim.bench.frame();
+    let Some(doc) = doc_of(app, s) else { return BTreeSet::new() };
+    doc.channels().filter(|(.., keys)| keys.binary_search_by_key(&frame, |k| k.frame).is_ok()).map(|(n, ..)| n).collect()
+}
+
+/// The clip has no key yet.
+fn nothing_keyed(app: &App, s: &Showing) -> bool {
+    doc_of(app, s).is_some_and(|d| d.channels().next().is_none())
+}
+
+/// The frames with a key on the bones picked, or on any with none picked.
+fn stops(app: &App, s: &Showing) -> BTreeSet<usize> {
+    let bones = &app.anim.bench.bones;
+    let Some(doc) = doc_of(app, s) else { return BTreeSet::new() };
+    doc.channels().filter(|(n, ..)| bones.is_empty() || bones.contains(n)).flat_map(|(.., keys)| keys).map(|k| k.frame).collect()
+}
+
+/// Put the playhead on frame `to`.
+fn go(app: &mut App, s: &Showing, to: usize) {
+    app.anim.bench.head.scrub(to as f32, s.frames);
+}
+
+/// The keys picked once more, from the playhead on.
+fn duplicate(app: &mut App) {
+    if app.anim.bench.keys.is_empty() {
+        tell(app, Err("Pick the keys to copy first".to_owned()));
+        return;
+    }
+    act(app, &Act::Copy {});
+    act(app, &Act::Paste { across: false });
+}
+
+/// Start or end the part that repeats at the playhead.
+fn repeat(app: &mut App, s: &Showing, end: usize) {
+    let last = s.frames.saturating_sub(1);
+    let bench = &mut app.anim.bench;
+    let mut range = bench.range.unwrap_or([0, last]);
+    range[end] = bench.frame().min(last);
+    bench.range = (range[0] < range[1] && range != [0, last]).then_some(range);
+}
+
+/// Move the playhead on by `dt` seconds of play, inside the part that
+/// repeats when it is there.
+fn advance(app: &mut App, dt: f32, frames: usize) {
+    let bench = &mut app.anim.bench;
+    let was = bench.head.frame;
+    match bench.range.filter(|r| was <= r[1] as f32) {
+        Some([from, to]) => {
+            bench.head.advance(dt, to + 1);
+            // Round from its end is back at its start, not the clip's.
+            if bench.head.playing && bench.head.frame < was {
+                bench.head.frame = (bench.head.frame + from as f32).min(to as f32);
+            }
+        }
+        None => bench.head.advance(dt, frames),
+    }
+}
+
+/// Ask for a file and bring its clip in.
+fn bring(app: &mut App) {
+    let dialog = crate::ui::file_dialog::FileDialog::new().set_title("Bring in a clip").add_filter("Animation", &["glb", "gltf", "GLB", "GLTF"]);
+    if let Some(file) = dialog.pick_file() {
+        act(app, &Act::Bring { file });
+    }
+}
+
+/// Whether the keyboard is the Clip's: it is in front, and none of the panes
+/// beside it with keys of their own has the focus.
+pub(in crate::ui) fn has_keys(app: &App) -> bool {
+    use interact::Panel;
+    app.clip_in_front() && !matches!(interact::focused(), Some(Panel::Outliner | Panel::TagData | Panel::Library))
+}
+
+/// What there is to show of the graph in front.
+enum Front {
+    /// The map shown has no such tag.
+    Missing,
+    /// It does not read, and why.
+    Unread(String),
+    /// It has no clip.
+    Nothing,
+    Here(Showing),
+}
+
+/// The part of the screen that has the keyboard.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum At {
+    Picture,
+    /// The kit's timeline answers its own.
+    Tracks,
+    Beside,
+}
+
+#[derive(Default)]
+pub(in crate::ui) struct Clip {
+    front: Option<(usize, Rc<Front>)>,
+    tag: Option<TagEntry>,
+    beside: tag::side::Panes,
+    /// What was picked, and the tool, in the last frame.
+    was: (Option<usize>, Does),
+    view: picture::View,
+    clips: clips::Clips,
+    bones: bones::Bones,
+    tracks: tracks::Tracks,
+    side: side::Side,
+    /// How many things are wrong, after the pane's name.
+    wrong: usize,
+}
+
+fn pressed(ui: &Ui, key: Key) -> bool {
+    ui.is_key_pressed_with_repeat(key, false)
+}
+
+impl Clip {
+    /// What is in front, asked once a frame before any part draws.
+    fn ready(&mut self, cx: &mut Cx<'_, '_>) -> Rc<Front> {
+        let at = cx.ui.frame_count();
+        if let Some((frame, front)) = &self.front
+            && *frame == at
+        {
+            return front.clone();
+        }
+        let front = Rc::new(self.look(cx));
+        self.front = Some((at, front.clone()));
+        front
+    }
+
+    fn look(&mut self, cx: &mut Cx<'_, '_>) -> Front {
+        self.tag = tag::entry(cx.app).cloned();
+        let Some(entry) = self.tag.clone() else { return Front::Missing };
+        self.beside.sync(cx, &entry);
+        let ui = cx.ui;
+        let app = &mut *cx.app;
+        app.clip_follow(entry.id);
+        if let Some(Err(why)) = &app.anim.bench.info {
+            return Front::Unread(why.clone());
+        }
+        let shown = app.clip_showing().or_else(|| {
+            // The clip shown went away: the first there is.
+            let own = app.clip_info().is_some_and(|i| !i.animations.is_empty());
+            let new = app.anim_docs(entry.id).first().copied().filter(|_| !own);
+            app.clip_pick(new.map_or(Shown::Retail(0), Shown::Draft));
+            app.clip_showing()
+        });
+        app.clip_hold(shown.as_ref());
+        let Some(s) = shown else { return Front::Nothing };
+        if !ui.is_mouse_down(MouseButton::Left) && !ui.is_any_item_active() {
+            app.clip_let_go();
+        }
+        advance(app, ui.io().delta_time(), s.frames);
+        let now = (app.anim.bench.lead, app.anim.bench.hands.tool);
+        if self.was != now {
+            self.was = now;
+            app.anim.bench.said = None;
+        }
+        self.wrong = app.clip_found(&s).map_or(0, |f| f.list.len());
+        Front::Here(s)
+    }
+
+    /// The page's keys (`app::shortcuts`, "Clip"), in the part that has the
+    /// keyboard.
+    fn keys(&mut self, cx: &mut Cx<'_, '_>, s: &Showing, at: At) {
+        let ui = cx.ui;
+        let io = ui.io();
+        if !cx.focused || !free(ui) || ui.is_any_item_active() || io.key_alt() {
+            return;
+        }
+        let shift = io.key_shift();
+        let app = &mut *cx.app;
+        if io.key_super() || io.key_ctrl() {
+            if pressed(ui, Key::C) {
+                act(app, &Act::Copy {});
+            } else if pressed(ui, Key::V) {
+                act(app, &Act::Paste { across: shift });
+            } else if pressed(ui, Key::D) && at != At::Tracks {
+                duplicate(app);
+            } else if pressed(ui, Key::DownArrow) {
+                cx.show_pane(BONES);
+            } else if pressed(ui, Key::UpArrow) {
+                cx.show_pane(CLIPS);
+            }
+            return;
+        }
+        if shift {
+            if pressed(ui, Key::K) {
+                self.tracks.ask(app.anim.bench.frame());
+                cx.show_pane(TIMELINE);
+            }
+            return;
+        }
+        for (key, tool) in [(Key::Q, Does::Pick), (Key::E, Does::Turn), (Key::W, Does::Move), (Key::R, Does::Size)] {
+            if pressed(ui, key) {
+                app.anim.bench.hands.tool = tool;
+            }
+        }
+        let hands = &mut app.anim.bench.hands;
+        for (key, on) in [(Key::H, &mut hands.bones), (Key::G, &mut hands.hold), (Key::A, &mut hands.key_as_i_go)] {
+            if pressed(ui, key) {
+                *on = !*on;
+            }
+        }
+        for (key, angle) in [Key::Key1, Key::Key2, Key::Key3, Key::Key4].into_iter().zip(Angle::ALL) {
+            if pressed(ui, key) {
+                app.anim.bench.view.turn_to(angle);
+            }
+        }
+        if pressed(ui, Key::Key0) {
+            app.anim.bench.view.reset();
+        }
+        if pressed(ui, Key::M) {
+            act(app, &Act::Mirror {});
+        }
+        for (key, on) in [(Key::J, false), (Key::L, true)] {
+            if ui.is_key_pressed(key) {
+                let (now, all) = (app.anim.bench.frame(), stops(app, s));
+                let to = if on { all.range(now + 1..).next() } else { all.range(..now).next_back() };
+                if let Some(to) = to.copied() {
+                    go(app, s, to);
+                }
+            }
+        }
+        if at == At::Tracks {
+            return;
+        }
+        if pressed(ui, Key::Space) {
+            app.anim.bench.head.toggle(s.frames);
+        }
+        if pressed(ui, Key::Home) {
+            go(app, s, 0);
+        }
+        if pressed(ui, Key::End) {
+            go(app, s, s.frames.saturating_sub(1));
+        }
+        for (key, by) in [(Key::Comma, -1), (Key::Period, 1)] {
+            if ui.is_key_pressed(key) {
+                app.anim.bench.head.step(by, s.frames);
+            }
+        }
+        for (key, end) in [(Key::I, 0), (Key::O, 1)] {
+            if pressed(ui, key) {
+                repeat(app, s, end);
+            }
+        }
+        if pressed(ui, Key::K) {
+            act(app, &Act::Key {});
+        }
+        if pressed(ui, Key::F) {
+            self.view.fit(app);
+        }
+        if pressed(ui, Key::Delete) || pressed(ui, Key::Backspace) {
+            self.tracks.delete(app);
+        }
+        if pressed(ui, Key::Escape) {
+            let bench = &mut app.anim.bench;
+            // The keys first, then the bones.
+            if bench.keys.is_empty() { bench.pick_bone(None) } else { bench.keys.clear() }
+        }
+        if at == At::Picture {
+            picture::View::walk(ui, app, s);
+        }
+    }
+
+    fn hand_tools(&mut self, cx: &mut Cx<'_, '_>, s: &Showing) {
+        let ui = cx.ui;
+        let app = &mut *cx.app;
+        let off = s.why.as_deref();
+        if Tool::new("clip-key-here", Icon::Key, "Key it here", "Keys the bones picked as they stand at this frame, or the whole body with none picked").key(Bound::Panel("Key what is picked here, or the whole body")).off(off).show(ui) {
+            act(app, &Act::Key {});
+        }
+        bar::next(ui);
+        let hands = &mut app.anim.bench.hands;
+        let does = "A bone you turn, move or size gets a key at this frame. Off, it changes for the whole clip";
+        let tip = Tip::new("Key as I go", does).key(Bound::Panel("Key as I go, or not"));
+        bar::centred(ui, size::CHECK, || check_box(ui, "clip-as-i-go", &tip, &mut hands.key_as_i_go, false, off));
+        bar::gap(ui);
+        for (id, icon, name, does, key, on) in [
+            ("clip-both", Icon::Mirror, "Both sides", "The other side does the same. Option does the other while it is down", Bound::None, &mut hands.mirror),
+            ("clip-hold", Icon::Link, "Hold", "A hand or a foot is dragged where it should be, and the limb follows", Bound::Panel("Move a hand or a foot with its limb, or alone"), &mut hands.hold),
+            ("clip-turns", Icon::Snap, "Snap", "Turns by 5 degrees at a time. Command does the other while it is down", Bound::None, &mut hands.snap),
+        ] {
+            if Tool::new(id, icon, name, does).key(key).switch(*on).show(ui) {
+                *on = !*on;
+            }
+            bar::next(ui);
+        }
+        bar::gap(ui);
+        self.wearer(cx, s);
+    }
+
+    /// Who wears the clip, what he holds, and what an overlay goes over.
+    fn wearer(&mut self, cx: &mut Cx<'_, '_>, s: &Showing) {
+        let ui = cx.ui;
+        let app = &mut *cx.app;
+        let names: Vec<String> = app.clip_info().map(|i| i.users.iter().map(|u| short(&u.name).to_owned()).collect()).unwrap_or_default();
+        let shown: Vec<&str> = names.iter().map(String::as_str).collect();
+        let on = app.anim.bench.model;
+        bar::word(ui, "On");
+        let tip = Tip::new("On", "Who the clip is seen on. What is wrong with it is checked on him too");
+        let none = shown.is_empty().then_some("Nobody in this level plays these clips");
+        if let Some(n) = Combo::new("clip-on", tip, shown.get(on).copied().unwrap_or("Nobody"), ON_W).bar().off(none).choose(ui, &shown, on) {
+            app.anim.bench.model = n;
+            // Another body is another size.
+            app.anim.bench.view.bounds = None;
+        }
+        bar::gap(ui);
+        if s.overlay() {
+            let info = app.clip_info();
+            let under = s.base.and_then(|i| Some(info.as_ref()?.animations.get(i)?.name.as_str()));
+            bar::word(ui, "Over");
+            let tip = Tip::new("Over", "The clip this one is added to. Another is picked in Clips, by the plus at its right");
+            let mut to_clips = false;
+            Combo::new("clip-over", tip, under.unwrap_or("Nothing"), ON_W).bar().list(ui, || {
+                if MenuRow::new("clip-over-none", "Nothing").does("Shows what the clip adds by itself").radio(s.base.is_none()).show(ui) {
+                    app.anim.bench.base = None;
+                }
+                to_clips = MenuRow::new("clip-over-pick", "Another\u{2026}").does("Goes to the clips. The plus at the right of one puts this one over it").show(ui);
+            });
+            if to_clips {
+                cx.show_pane(CLIPS);
+            }
+        } else {
+            bar::word(ui, "Holding");
+            let tip = Tip::new("Holding", "The weapon in his hand");
+            Combo::new("clip-holding", tip, "Nothing", HOLDING_W).bar().off(Some("A weapon is not drawn in his hand here yet")).list(ui, || {});
+        }
+    }
+
+    fn view_tools(&mut self, cx: &mut Cx<'_, '_>, s: &Showing) {
+        let ui = cx.ui;
+        let tip = Tip::new("Show", "What stands over him, and where he is seen from");
+        Combo::new("clip-show", tip, "Show", SHOW_W).bar().list(ui, || {
+            let app = &mut *cx.app;
+            let shown = &mut app.anim.bench.hands.bones;
+            if MenuRow::new("clip-show-bones", "Bones").does("His bones, over him").key(Bound::Panel("Show his bones, or not")).check(*shown).show(ui) {
+                *shown = !*shown;
+            }
+            menu::rule(ui);
+            for (angle, key) in Angle::ALL.into_iter().zip(["1", "2", "3", "4"]) {
+                if MenuRow::new(angle.name(), angle.label()).does("Looks at him from there").key(Bound::Own(key)).show(ui) {
+                    app.anim.bench.view.turn_to(angle);
+                }
+            }
+            if menus::fit(ui) {
+                self.view.fit(app);
+            }
+        });
+        bar::gap(ui);
+        light_tools(cx, ["clip-light", "clip-lit-by"], Bound::None);
+        bar::next(ui);
+        if let Some(link) = tag::front(cx.app).map(|(link, _)| link.clone()) {
+            tag::bar::whole(cx, &link, Some(s.tag));
+        }
+    }
+
+    /// What a drag does with the tool in hand.
+    fn hint(&self, app: &App, s: &Showing) -> String {
+        let hands = app.anim.bench.hands;
+        let bones = &app.anim.bench.bones;
+        if let Some(why) = &s.why {
+            return why.clone();
+        }
+        if nothing_keyed(app, s) {
+            return "K keys the whole body at this frame.".to_owned();
+        }
+        let Some(lead) = app.anim.bench.lead.filter(|_| !bones.is_empty()) else {
+            return "Click a bone to pick it. Drag to turn him, scroll to go nearer.".to_owned();
+        };
+        let goes = if hands.key_as_i_go { "It keys as you go." } else { "It changes for the whole clip." };
+        match hands.tool {
+            Does::Pick => "Click another bone, or walk them with the arrows. Drag to turn him.".to_owned(),
+            Does::Turn => format!("Drag a ring to turn {}. {goes}", bone_name(app, s, lead)),
+            Does::Move if hands.hold => format!("Drag a hand or a foot where it should be: the limb follows. {goes}"),
+            Does::Move => format!("Drag an arrow to move {}. {goes}", bone_name(app, s, lead)),
+            Does::Size => format!("Drag the cube to size {}. {goes}", bone_name(app, s, lead)),
+        }
+    }
+
+    /// The graph plays nothing yet.
+    fn nothing(&mut self, cx: &mut Cx<'_, '_>) {
+        let act_words = Some(("New clip", "A clip of 60 frames with nothing in it. Clips has ones of other bodies to start from"));
+        if feedback::empty(cx.ui, "clip-none", Icon::Film, "Nothing plays yet", "Make a clip, or take one from another body in the Clips pane", act_words, cx.room) {
+            act(cx.app, &clips::new());
+        }
+    }
+}
+
+impl Screen for Clip {
+    fn id(&self) -> &'static str {
+        "clip"
+    }
+
+    fn shows(&self, app: &App, _page: Page) -> bool {
+        app.clip_in_front()
+    }
+
+    fn panes(&self, app: &App) -> Vec<Pane> {
+        let Some(entry) = tag::entry(app) else { return Vec::new() };
+        let mut panes = vec![
+            Pane::new(CLIPS, "Clips", Icon::Film, Place::Left).size(size::LEFT.0),
+            Pane::new(BONES, "Bones", Icon::Bone, Place::Left).size(size::LEFT.0),
+            Pane::new(TIMELINE, "Timeline", Icon::Clock, Place::Foot).size(tracks::HIGH),
+            Pane::new(CHECK, "Check", Icon::Warning, Place::Foot).size(tracks::HIGH),
+        ];
+        if !app.frame.aside_folded {
+            panes.push(Pane::new(PROPERTIES, "Properties", Icon::Settings, Place::Right).size(size::RIGHT.0));
+            panes.extend(tag::side::panes(entry.group, false));
+        }
+        panes
+    }
+
+    fn starts_on(&self, place: Place) -> Option<&'static str> {
+        match place {
+            Place::Left => Some(BONES),
+            Place::Right => Some(PROPERTIES),
+            Place::Foot => Some(TIMELINE),
+            _ => None,
+        }
+    }
+
+    fn note(&self, _app: &App, id: &str) -> Option<String> {
+        if id == CHECK { (self.wrong > 0).then(|| self.wrong.to_string()) } else { self.beside.note(id) }
+    }
+
+    fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
+        let front = self.ready(cx);
+        let own = [CLIPS, BONES, TIMELINE, CHECK, PROPERTIES].contains(&id);
+        if !own {
+            if let Some(entry) = self.tag.clone() {
+                self.beside.draw(id, cx, &entry);
+            }
+            return;
+        }
+        // The clips of a graph with none are where the first one is made.
+        let s = match front.as_ref() {
+            Front::Here(s) => Some(s),
+            Front::Nothing if id == CLIPS => None,
+            _ => return,
+        };
+        let _tight = cx.ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
+        let Some(s) = s else { return self.clips.draw(cx, None) };
+        self.keys(cx, s, if id == TIMELINE { At::Tracks } else { At::Beside });
+        match id {
+            CLIPS => self.clips.draw(cx, Some(s)),
+            BONES => self.bones.draw(cx, s, &self.view),
+            TIMELINE => self.tracks.draw(cx, s, &self.view),
+            CHECK => check::draw(cx, s),
+            _ => self.side.draw(cx, s),
+        }
+    }
+
+    fn bars(&self, _app: &App) -> Bars {
+        Bars { tools: true, strip: true }
+    }
+
+    fn tools(&mut self, cx: &mut Cx<'_, '_>) {
+        let front = self.ready(cx);
+        let Front::Here(s) = front.as_ref() else {
+            if let Some((link, id)) = tag::front(cx.app).map(|(link, _)| (link.clone(), self.tag.as_ref().map(|t| t.id))) {
+                tag::bar::whole(cx, &link, id);
+            }
+            return;
+        };
+        let right = SHOW_W + bar::GAP + LIGHT_TOOLS_W + bar::NEXT + size::TOOL;
+        bar::ends(cx.ui, cx.room[0], right, |end| match end {
+            bar::End::Left => self.hand_tools(cx, s),
+            bar::End::Right => self.view_tools(cx, s),
+        });
+    }
+
+    fn strip(&mut self, cx: &mut Cx<'_, '_>) {
+        let front = self.ready(cx);
+        let Front::Here(s) = front.as_ref() else { return };
+        let ui = cx.ui;
+        let app = &mut *cx.app;
+        let off = s.why.as_deref();
+        for (tool, id, icon, name, does, key) in [
+            (Does::Pick, "clip-pick", Icon::Select, "Pick", "Picks bones and turns the picture, and changes nothing", "Pick bones and change nothing"),
+            (Does::Turn, "clip-turn", Icon::Rotate, "Turn", "Rings round the bone turn it", "Turn the bone picked"),
+            (Does::Move, "clip-move", Icon::Move, "Move", "Arrows move the bone, or a whole limb by its hand or foot", "Move the bone picked"),
+            (Does::Size, "clip-size", Icon::Scale, "Size", "A cube on the bone makes it bigger or smaller", "Size the bone picked"),
+        ] {
+            let off = off.filter(|_| tool != Does::Pick);
+            if Tool::new(id, icon, name, does).key(Bound::Panel(key)).on(app.anim.bench.hands.tool == tool).off(off).show(ui) {
+                app.anim.bench.hands.tool = tool;
+            }
+        }
+        bar::strip_gap(ui);
+        let shown = &mut app.anim.bench.hands.bones;
+        if Tool::new("clip-bones", Icon::Bone, "Bones", "Shows his bones over him").key(Bound::Panel("Show his bones, or not")).switch(*shown).show(ui) {
+            *shown = !*shown;
+        }
+        if Tool::new("clip-mirror", Icon::Mirror, "Mirror it", "Gives the other side what the bones picked have here, or swaps the sides of the whole clip with none picked").key(Bound::Panel("Mirror what is picked, or the whole clip")).off(off).show(ui) {
+            act(app, &Act::Mirror {});
+        }
+        bar::strip_gap(ui);
+        Tool::new("clip-act", Icon::Record, "Act it out", "Take a character in the game and record what you do").off(Some(start::NOT_RECORDED)).show(ui);
+    }
+
+    fn document(&mut self, cx: &mut Cx<'_, '_>) {
+        interact::panel(cx.ui, interact::Panel::Page);
+        let front = self.ready(cx);
+        match front.as_ref() {
+            Front::Missing => tag::missing(cx),
+            Front::Unread(why) => {
+                feedback::empty(cx.ui, "clip-unread", Icon::Warning, "Its clips could not be read", why, None, cx.room);
+            }
+            Front::Nothing => self.nothing(cx),
+            Front::Here(s) => {
+                self.keys(cx, s, At::Picture);
+                let at = cx.ui.cursor_screen_pos();
+                self.view.draw(cx, s);
+                if start::shows(cx.app, s) {
+                    cx.ui.set_cursor_screen_pos(at);
+                    start::draw(cx, s, &mut self.clips);
+                }
+            }
+        }
+    }
+
+    fn status(&self, app: &App) -> Status {
+        let Some(Front::Here(s)) = self.front.as_ref().map(|(_, front)| front.as_ref()) else { return Status::default() };
+        let mut cells = Vec::new();
+        let words = format!("frame {} of {}", app.anim.bench.frame(), s.frames.saturating_sub(1));
+        cells.push(Cell { id: "clip-frame", words, does: "Where the playhead is. Press to go to the start", acts: true });
+        if nothing_keyed(app, s) {
+            cells.push(Cell { id: "clip-empty", words: "Nothing keyed".to_owned(), does: "No bone has a key yet: he stands at rest", acts: false });
+        }
+        let state = s.doc.and_then(|d| app.anim_doc_status(d).ok());
+        if state.is_some_and(|d| d.edited || (!d.source_clip && d.saved.is_none())) {
+            let does = "The clip's keys are only here until they are saved into the package";
+            cells.push(Cell { id: "clip-unsaved", words: "Not saved".to_owned(), does, acts: false });
+        }
+        cells.extend(tag::cells(app, s.tag));
+        let hint = match &app.anim.bench.said {
+            Some(Ok(words) | Err(words)) => words.clone(),
+            None => self.hint(app, s),
+        };
+        Status { hint, cells }
+    }
+
+    fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
+        match id {
+            "clip-frame" => cx.app.anim.bench.head.scrub(0.0, 1),
+            "live" => tag::show(cx.app, "live"),
+            "problems" => cx.app.frame.drawer = Some(frame::Drawer::Problems),
+            _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;
