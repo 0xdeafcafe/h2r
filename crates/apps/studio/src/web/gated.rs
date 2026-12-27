@@ -41,7 +41,7 @@ pub const GATED: &[Gated] = &[
     Gated {
         name: "Building, geometry and events in a level",
         why: "a building is made of pieces of every level on the disc, the page reads only the shape of the level's own surface, and an event is a line of a game type's script",
-        instead: "the World's Select, Move, Rotate, Size, Place, Volume, Ground, Paint, Water, Sky, Light and Squad",
+        instead: "the World's Select, Move, Rotate, Size, Place, Path, Volume, Ground, Paint, Water, Sky, Light and Squad",
     },
     Gated {
         name: "A light with a look of its own",

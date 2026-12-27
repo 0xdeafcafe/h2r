@@ -182,7 +182,7 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 |---|---|---|
 | The level's art | the worker's read leaves out the models, textures and light; the sky and the lit objects draw through the game's renderer ([viewport-desk.md](viewport-desk.md#the-picture)) | the level's shape in grey, with its placements, volumes and gizmo |
 | Block-out, cinematics and baked light in a level | each has a document of its own with files beside the map | placements, areas, collision and paths |
-| Building, geometry and events in a level | a building is made of pieces of every level on the disc; the worker sends the shape of the level's own surface alone, not the raw data an edit of it writes; an event is a line of a game type's script | the World's Select, Move, Rotate, Size, Place, Volume, Ground, Paint, Water, Sky, Light and Squad |
+| Building, geometry and events in a level | a building is made of pieces of every level on the disc; the worker sends the shape of the level's own surface alone, not the raw data an edit of it writes; an event is a line of a game type's script | the World's Select, Move, Rotate, Size, Place, Path, Volume, Ground, Paint, Water, Sky, Light and Squad |
 | A light with a look of its own | it is a new tag, which a package's build adds to a map | Light puts down any light the level has, and changes how they shine |
 | Painting with things, and building the ground into the map | both read every map of the disc | Place, and Ground's **Download the ground** |
 | Pictures and sounds of a tag | the page is not sent the raw data they are made of ([viewport-desk.md](viewport-desk.md#what-the-page-is-sent)) | the form, the bytes and what uses the tag |

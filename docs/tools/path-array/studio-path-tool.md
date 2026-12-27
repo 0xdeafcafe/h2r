@@ -21,7 +21,7 @@ The Path tool repeats scenery, crates, weapons or any other palette item along a
 
 ## The tool
 
-**Path** is in the World's strip and in the command pane as **Draw a path**. It needs an open level. Forge mode refuses it.
+**Path** is in the World's strip and in the command pane as **Draw a path**. It needs an open level. Forge mode refuses it. In the browser a piece starts as 1 unit long, whatever its model, and the paths go with the level when it is closed; the pieces stay in the copy that is saved.
 
 | Input in the World | Does |
 |---|---|

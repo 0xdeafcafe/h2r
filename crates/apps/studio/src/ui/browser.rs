@@ -29,6 +29,7 @@ pub mod inspector {
 pub mod library;
 pub mod map_list;
 /// How a level's rows are named, found and picked.
+pub(crate) mod path_tool;
 pub mod outliner {
     mod rows;
     pub(in crate::ui) use rows::{instance_columns, matches};
@@ -235,6 +236,10 @@ impl Studio {
                     }
                 }
                 Command::StepOut => {
+                    if app.path_tool.on {
+                        app.desk_mut().path_step_out();
+                        continue;
+                    }
                     if app.water.on {
                         app.water_step_out();
                         continue;
@@ -260,10 +265,12 @@ impl Studio {
                 Command::Frame => actions.push(Action::FocusSelected),
                 Command::FrameAll => actions.push(Action::FrameAll),
                 Command::Duplicate if app.session.selected().is_some() => actions.push(Action::Duplicate),
-                Command::Delete => actions.push(match app.desk().encounter_in_hand() {
-                    Some(target) => Action::Encounter(EncounterAction::Remove(target)),
-                    None => Action::Delete,
-                }),
+                Command::Delete => match app.desk().encounter_in_hand() {
+                    Some(target) => actions.push(Action::Encounter(EncounterAction::Remove(target))),
+                    None if app.session.selected().is_some() || app.session.selected_volume().is_some() => actions.push(Action::Delete),
+                    // Path and Water take the key over the picture.
+                    None => {}
+                },
                 Command::SnapToGround => actions.push(snap_to_ground_action(app)),
                 _ => {}
             }

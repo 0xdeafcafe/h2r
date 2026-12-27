@@ -10,7 +10,6 @@ use path_array::{Align, Spacing};
 use scenario_edit::{BlockKind, Role};
 
 use super::controls::{self, Mark, ToolItem};
-use super::place_tools::{block_mark, palette_name};
 use crate::app::App;
 use crate::app::path_tool::{auto_handles, is_smooth, split};
 use crate::theme::{self, ValueBar, icon};
@@ -32,6 +31,33 @@ pub(crate) fn body(ui: &Ui, app: &mut App) {
     if !ui.is_any_item_active() {
         app.desk_mut().path_settle();
     }
+}
+
+/// A block's glyph: its type's, as the type table gives it.
+pub(super) fn block_mark(block: BlockKind) -> Mark {
+    Mark::Font(match block {
+        BlockKind::Scenery => icon::MOUNTAIN,
+        BlockKind::Crates => icon::BOX,
+        BlockKind::Weapons => icon::SWORDS,
+        BlockKind::Equipment => icon::SHIELD,
+        BlockKind::Vehicles => icon::CAR,
+        BlockKind::Machines => icon::COG,
+        // The bundled icons have no animal, and the people are the spawns'.
+        BlockKind::Creatures => icon::SPARKLES,
+        BlockKind::StartingLocations => icon::USERS,
+        BlockKind::NetgameEquipment => icon::ZAP,
+        _ => icon::BOX,
+    })
+}
+
+/// What a palette's item `i` is called.
+pub(super) fn palette_name(app: &App, block: BlockKind, i: usize) -> String {
+    let Some(s) = app.session.scenario() else { return format!("{i}") };
+    s.block(block)
+        .palette
+        .get(i)
+        .and_then(|r| s.tag_name(r.id))
+        .map_or_else(|| format!("item {i}"), str::to_owned)
 }
 
 /// A bar over one of the recipe's numbers.
@@ -351,7 +377,10 @@ pub(crate) fn pieces_dialog(ui: &Ui, app: &mut App) {
         theme::search(ui, "path-piece-search", "Search this level's palettes", &mut query, width);
         let groups = items(app, &query);
         if groups.is_empty() {
+            #[cfg(feature = "native")]
             crate::ui::states::empty(ui, "No piece matches");
+            #[cfg(not(feature = "native"))]
+            controls::note(ui, "No piece matches", Some(theme::DIM));
         }
         let count: usize = groups.iter().map(|(_, g)| g.len() + 1).sum();
         theme::bounded_list(ui, "##path-piece-list", width, 38.0, count, 10, || {

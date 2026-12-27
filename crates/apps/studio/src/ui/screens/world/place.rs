@@ -317,10 +317,8 @@ impl Place {
 }
 
 /// Path: things laid out along a line drawn on the ground.
-#[cfg(feature = "native")]
 pub(super) struct Path;
 
-#[cfg(feature = "native")]
 impl Hand for Path {
     fn tool(&self) -> WorldTool {
         WorldTool::Path
@@ -342,8 +340,11 @@ impl Hand for Path {
         let ui = cx.ui;
         parts::snap(cx);
         bar::gap(ui);
-        ways(cx, Way::Along);
-        bar::gap(ui);
+        #[cfg(feature = "native")]
+        {
+            ways(cx, Way::Along);
+            bar::gap(ui);
+        }
         let mut asked = Ok(());
         if Tool::new("path-new", Icon::Add, "New path", "Leaves this path as it is, and the next press starts another").show(ui) {
             asked = cx.app.desk_mut().path_select(None);

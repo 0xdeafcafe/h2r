@@ -934,7 +934,6 @@ impl DeskMut<'_> {
         if holding != Holding::Nothing {
             self.terrain_follow()?;
             // One tool has the pointer.
-            #[cfg(feature = "native")]
             if self.path_tool.on {
                 self.path_set_tool(false)?;
             }

@@ -67,7 +67,6 @@ pub(super) fn head(a: [f32; 2], b: [f32; 2]) -> [[f32; 2]; 2] {
 /// Whether the ground has the pointer: another tool of the World that was
 /// taken over it has it first.
 fn on(desk: &Desk<'_>) -> bool {
-    #[cfg(feature = "native")]
     if desk.path_tool.on {
         return false;
     }

@@ -12,7 +12,8 @@
 //!   brings back the pieces and the recipe that made them together.
 //! - **On disk** the recipes are a JSON file beside the saved map
 //!   ([`FILE`]); the map holds plain placements only. Opening the map again
-//!   finds each path's pieces by where the recipe puts them.
+//!   finds each path's pieces by where the recipe puts them. The browser keeps
+//!   no recipe: a level opened again there is as its file has it.
 //!
 //! The pointer and the panel are `viewport::path_tool`; `path.*`
 //! (`api::path`) calls the functions here.
@@ -31,7 +32,9 @@ use scenario_edit::{BlockKind, Role};
 use serde::{Deserialize, Serialize};
 
 use super::App;
-use crate::viewport::desk::{Desk, DeskMut, ToolStore};
+#[cfg(feature = "native")]
+use crate::viewport::desk::ToolStore;
+use crate::viewport::desk::{Desk, DeskMut};
 
 /// The recipes' file in a map package's `sources/<map>/`. Beside a map file
 /// it is the map's name with this as its extension.
@@ -460,16 +463,23 @@ impl App {
         }
         self.path_tool.revisions.retain(|r| r.id != id);
         self.path_tool.placed_at = None;
-        // The file it is in, or will be once the write under way lands.
-        let file = self.saved_path().map(paths_file_beside).or_else(|| self.desk().paths_file(&self.tool_store()));
-        if file.is_some_and(|f| self.path_tool.unread.as_ref() != Some(&f) && (self.saves.busy() || f.exists())) {
-            self.path_tool.baked += 1;
+        #[cfg(feature = "native")]
+        {
+            // The file it is in, or will be once the write under way lands.
+            let file = self.saved_path().map(paths_file_beside).or_else(|| self.desk().paths_file(&self.tool_store()));
+            if file.is_some_and(|f| self.path_tool.unread.as_ref() != Some(&f) && (self.saves.busy() || f.exists())) {
+                self.path_tool.baked += 1;
+            }
         }
         self.desk_mut().paths_follow();
         self.info(format!("{id} is {n} plain placements"));
         Ok(n)
     }
+}
 
+/// What a save writes beside the map.
+#[cfg(feature = "native")]
+impl App {
     /// The recipe file of the open map in the map package at `dir`.
     pub fn paths_file_in(&self, dir: &Path) -> PathBuf {
         paths_file_in(&self.session, dir)
@@ -552,7 +562,11 @@ impl Desk<'_> {
         if self.session.scenario().is_none() {
             return Some(NO_LEVEL);
         }
-        self.forge_mode.then_some(super::forge_mode::USE_PANEL)
+        #[cfg(feature = "native")]
+        if self.forge_mode {
+            return Some(super::forge_mode::USE_PANEL);
+        }
+        None
     }
 
     /// Each path's newest revision with a piece in the scenario.
@@ -735,6 +749,7 @@ impl Desk<'_> {
     /// The recipe file of the open map: its map package's, else the one
     /// beside its level document, else the one beside its map file. `None`
     /// for a level of the game's own nobody saved.
+    #[cfg(feature = "native")]
     fn paths_file(&self, store: &dyn ToolStore) -> Option<PathBuf> {
         if let Some(dir) = self.session.package_dir() {
             return Some(paths_file_in(self.session, &self.session.maps_dir().join(dir)));
@@ -1049,7 +1064,12 @@ impl DeskMut<'_> {
 
     // The recipes on disk.
 
+    /// The page keeps no recipes, nor the placements they made.
+    #[cfg(not(feature = "native"))]
+    fn paths_load(&mut self) {}
+
     /// Read the open map's recipes and find their pieces in it.
+    #[cfg(feature = "native")]
     fn paths_load(&mut self) {
         if self.session.scenario().is_none() {
             return;

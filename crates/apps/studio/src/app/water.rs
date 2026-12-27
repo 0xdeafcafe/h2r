@@ -439,7 +439,6 @@ impl DeskMut<'_> {
         if on {
             self.water_follow()?;
             // One tool has the pointer.
-            #[cfg(feature = "native")]
             if self.path_tool.on {
                 self.path_set_tool(false)?;
             }

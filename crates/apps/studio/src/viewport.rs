@@ -84,7 +84,6 @@ pub(crate) mod mesh_tool;
 mod paint;
 #[cfg(feature = "native")]
 pub(crate) mod palette;
-#[cfg(feature = "native")]
 pub(crate) mod path_tool;
 #[cfg(feature = "native")]
 pub(crate) mod place_tools;

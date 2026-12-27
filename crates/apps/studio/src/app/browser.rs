@@ -81,6 +81,7 @@ pub mod package_doc {
 }
 pub mod package_journal;
 pub mod panes;
+pub mod path_tool;
 pub mod patch_store {
     mod unsorted;
     pub use unsorted::{SCRATCH, SCRATCH_LABEL, UNSORTED_OFF, package_label};
@@ -283,6 +284,8 @@ pub struct App {
     pub water: water::Water,
     /// Light.
     pub lighting_tool: lighting::Editor,
+    /// Path.
+    pub path_tool: path_tool::PathTool,
     /// Squad.
     pub encounters: EncountersTool,
     /// The level's light, air and water of its own.
@@ -335,6 +338,7 @@ impl App {
             terrain: Default::default(),
             water: Default::default(),
             lighting_tool: Default::default(),
+            path_tool: Default::default(),
             encounters: Default::default(),
             pairing: Default::default(),
             frame: Default::default(),
@@ -655,6 +659,7 @@ impl App {
             terrain: &self.terrain,
             water: &self.water,
             lighting_tool: &self.lighting_tool,
+            path_tool: &self.path_tool,
             encounters: &self.encounters,
             level_tab: self.level_tab(),
             tool_options: &self.tool_options,
@@ -679,6 +684,7 @@ impl App {
             terrain: &mut self.terrain,
             water: &mut self.water,
             lighting_tool: &mut self.lighting_tool,
+            path_tool: &mut self.path_tool,
             encounters: &self.encounters,
             tool_options: &mut self.tool_options,
             level_tab,
@@ -719,6 +725,10 @@ impl Stage for App {
 
     fn sky_mut(&mut self) -> Option<&mut dyn crate::viewport::stage::Sky> {
         Some(self)
+    }
+
+    fn path_pieces(&mut self, ui: &dear_imgui_rs::Ui) {
+        crate::ui::path_tool::pieces_dialog(ui, self);
     }
 
     fn pools(&mut self) -> Option<&mut dyn crate::viewport::stage::Pools> {

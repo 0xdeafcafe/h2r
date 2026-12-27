@@ -276,8 +276,9 @@ impl App {
 impl App {
     pub fn world_tool(&self) -> WorldTool {
         match self.world.hand {
+            _ if self.path_tool.on => WorldTool::Path,
             _ if self.water.on => WorldTool::Water,
-            WorldTool::Water => WorldTool::Select,
+            WorldTool::Path | WorldTool::Water => WorldTool::Select,
             tool => tool,
         }
     }
@@ -287,7 +288,7 @@ impl App {
             tool if tool.arranges() => None,
             WorldTool::Place | WorldTool::Volume | WorldTool::Ground | WorldTool::Paint | WorldTool::Sky | WorldTool::Light | WorldTool::Squad => (!self.session.is_open()).then(|| "Open a level first".into()),
             WorldTool::Water => self.water_off(),
-            WorldTool::Path => Some("Not in the browser yet".into()),
+            WorldTool::Path => self.desk().path_off().map(str::to_owned),
             WorldTool::Building => Some("Not in the browser: a building is made of pieces of every level on the disc, and stands in a map made in h2studio".into()),
             WorldTool::Geometry => Some("Not in the browser: the page reads the shape of the level's surface, not the data an edit of it writes".into()),
             WorldTool::Event => Some("Not in the browser: an event is a line of a game type's script, which the page does not open".into()),
@@ -304,11 +305,13 @@ impl App {
             return Err(why);
         }
         match before {
+            WorldTool::Path => self.desk_mut().path_set_tool(false)?,
             WorldTool::Water => self.desk_mut().water_set_tool(false)?,
             WorldTool::Ground | WorldTool::Paint => self.terrain_let_go()?,
             _ => {}
         }
         match tool {
+            WorldTool::Path => self.desk_mut().path_set_tool(true)?,
             WorldTool::Water => self.desk_mut().water_set_tool(true)?,
             WorldTool::Ground => self.terrain_hold(Holding::Shape)?,
             WorldTool::Paint => self.paint_hold(None)?,

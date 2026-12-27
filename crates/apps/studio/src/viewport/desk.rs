@@ -16,11 +16,12 @@ use crate::app::level_tab::LevelTab;
 use crate::app::encounters::EncountersTool;
 use crate::app::lighting::Editor;
 use crate::app::log::Log;
+use crate::app::path_tool::PathTool;
 #[cfg(feature = "native")]
 use crate::app::{
     NavHistory, NavLocation, blockout::Blockout, blockout_plan::Plans, bsp_areas::BspAreas, bsp_edit::BspEdit, bsp_surgery::Surgery,
     building::BuildingTool, cinematics::CinematicsTool, game_setup::GameSetup,
-    map_text::MapText, modeling::Modeling, path_tool::PathTool, physics_lab::PhysicsLab, place_tools::PlaceTools, playtest_shown::Shown,
+    map_text::MapText, modeling::Modeling, physics_lab::PhysicsLab, place_tools::PlaceTools, playtest_shown::Shown,
     playtest_static::Readiness, standing::Standing, tag_doc::TagDoc, textures::Textures,
 };
 use crate::app::terrain::TerrainTool;
@@ -97,7 +98,6 @@ pub(crate) struct Desk<'a> {
     /// The recorded physics samples, for their trail.
     #[cfg(feature = "native")]
     pub(crate) physics_lab: &'a PhysicsLab,
-    #[cfg(feature = "native")]
     pub(crate) path_tool: &'a PathTool,
     /// Where the ready-made structures stand.
     #[cfg(feature = "native")]
@@ -254,7 +254,6 @@ pub(crate) struct DeskMut<'a> {
     /// The recorded physics samples, for their trail.
     #[cfg(feature = "native")]
     pub(crate) physics_lab: &'a PhysicsLab,
-    #[cfg(feature = "native")]
     pub(crate) path_tool: &'a mut PathTool,
     #[cfg(feature = "native")]
     pub(crate) standing: &'a Standing,
@@ -313,7 +312,6 @@ impl DeskMut<'_> {
             tool_options: self.tool_options,
             #[cfg(feature = "native")]
             physics_lab: self.physics_lab,
-            #[cfg(feature = "native")]
             path_tool: self.path_tool,
             #[cfg(feature = "native")]
             standing: self.standing,
