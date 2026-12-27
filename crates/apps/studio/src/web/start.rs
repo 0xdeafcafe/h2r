@@ -62,6 +62,11 @@ pub enum Ask {
     Cut(String),
     /// End the cut that runs.
     StopCut,
+    /// The list of every map's tags: those this browser has when it has all,
+    /// or with `read` the rest read too.
+    Lists { read: bool },
+    /// End that reading.
+    StopLists,
     /// Give the visitor a file of this name.
     Download { name: String, bytes: Vec<u8> },
 }

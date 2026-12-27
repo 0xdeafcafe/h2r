@@ -61,7 +61,7 @@ pub fn bring_ui(files: &'static [(&'static str, &'static [u8])]) {
 mod tests {
     use super::gated::{GATED, TOOLS, TOOLS_ROW, find};
     use super::shell::{
-        Cut, DiscMap, Incoming, MAX_HELD_BYTES, Request, Tone, Unsaved, WebStudio, cut_too_big, edited_name, file_too_big, left_behind, level_too_big, max_level_bytes, too_big,
+        Cut, DiscMap, Incoming, MAX_HELD_BYTES, Request, Tone, Unsaved, WebStudio, cut_too_big, list_too_big, edited_name, file_too_big, left_behind, level_too_big, max_level_bytes, too_big,
     };
     use super::start::Lay;
     use map::build::{Block, TagPayload, TagSet};
@@ -270,6 +270,20 @@ mod tests {
         );
         assert_eq!(cut_too_big("one", 64 << 20, 512 << 20), None);
         assert!(cut_too_big("one", 65 << 20, 512 << 20).unwrap().contains("the most is 64 MiB"));
+    }
+
+    #[test]
+    fn the_lists_of_the_maps_come_one_after_another_and_then_word_of_the_end() {
+        let mut s = WebStudio::new();
+        let map = || "lockout.map".to_owned();
+        s.incoming(Incoming::Listing { map: map(), done: 0, of: 2 });
+        s.incoming(Incoming::Listed { map: map(), got: Ok(vec![0; 3]) });
+        s.incoming(Incoming::Listed { map: map(), got: Err("it is cut short".into()) });
+        s.incoming(Incoming::Lists { missing: 0, of: 2, failed: vec!["shared.map: no".into()], unkept: None });
+        let said: Vec<&str> = s.editor().said.iter().map(|(_, text)| text.as_str()).collect();
+        assert_eq!(said, ["lockout.map: 0 of 2", "lockout.map: a list of 3 bytes", "lockout.map: it is cut short", "0 of 2 are to be read, and 1 failed"]);
+        assert_eq!(list_too_big(4 << 20, 256 << 20), None);
+        assert!(list_too_big((4 << 20) + 1, 256 << 20).unwrap().contains("the most is 4 MiB"));
     }
 
     #[test]

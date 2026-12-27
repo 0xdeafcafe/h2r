@@ -11,6 +11,7 @@ use super::nodes::index_of;
 use super::{MethodDef, P, Provider, Reply, RpcError, def, err};
 use crate::App;
 use crate::app::frame::{self, NodeType};
+use crate::app::frame::columns::{Groups, index_groups};
 use crate::app::graph::{Address, DEFAULT_LIMIT, Index};
 use crate::app::places::{self, Place};
 
@@ -89,56 +90,6 @@ fn exists(app: &mut App, ix: Option<&Index>, a: &Address) -> bool {
 }
 
 // ---- node.column ---------------------------------------------------------
-
-/// The groups of a column, in the order they are drawn.
-struct Groups<'a> {
-    out: Vec<Value>,
-    ix: Option<&'a Index>,
-}
-
-impl Groups<'_> {
-    fn push(&mut self, edge: &str, ty: Option<&str>, count: usize, items: &[Address]) {
-        if count == 0 {
-            return;
-        }
-        self.out.push(json!({
-            "edge": edge,
-            "type": ty,
-            "count": count,
-            "items": items.iter().map(|a| frame::chip(a, self.ix)).collect::<Vec<_>>(),
-        }));
-    }
-}
-
-/// The Index's edges of a node, as groups.
-fn index_groups(ix: &Index, a: &Address, limit: usize, g: &mut Groups) {
-    let Some((out, inn)) = ix.links(a, limit) else {
-        return;
-    };
-    let (out, inn) = (out.json(None), inn.json(None));
-    let sides = [
-        (&out, "uses", "uses"),
-        (&out, "holds", "holds"),
-        (&inn, "uses", "used by"),
-        (&inn, "holds", "held by"),
-        (&out, "in", "in maps"),
-        (&inn, "in", "holds"),
-    ];
-    for (side, edge, label) in sides {
-        let Some(types) = side[edge].as_object() else {
-            continue;
-        };
-        for (ty, v) in types {
-            let items: Vec<Address> = v["items"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|t| t.as_str().and_then(|t| Address::parse(t).ok()))
-                .collect();
-            g.push(label, Some(ty), v["count"].as_u64().unwrap_or(0) as usize, &items);
-        }
-    }
-}
 
 /// The Links column with up to `limit` items of each edge.
 pub(crate) fn links_up_to(app: &mut App, a: &Address, limit: usize) -> Option<serde_json::Value> {

@@ -134,6 +134,15 @@ pub enum Incoming {
     /// The buildings of a level asked for by [`Request::Cut`], or why there
     /// are none. A cut that was stopped sends nothing.
     Cut { level: String, got: Result<Cut, String> },
+    /// The map `map` is next of those whose tags are listed, after `done` of
+    /// `of`.
+    Listing { map: String, done: usize, of: usize },
+    /// The tags of one map (`h2_web::tag_lists`), or why they are not taken.
+    Listed { map: String, got: Result<Vec<u8>, String> },
+    /// No more lists come for a [`Request::Lists`]: `missing` maps of `of` are
+    /// still to be read, `failed` could not be, and `unkept` is why the
+    /// browser does not have them for the next visit.
+    Lists { missing: usize, of: usize, failed: Vec<String>, unkept: Option<String> },
     /// A file of the visitor's own that was picked: a material, a script, a
     /// sound, a package or a picture.
     File { name: String, bytes: Vec<u8> },
@@ -199,6 +208,12 @@ pub enum Request {
     Cut(String),
     /// End the cut that runs, which then sends nothing.
     StopCut,
+    /// The tags of every map of the disc, as the browser has them from before,
+    /// or with `read` the maps it lacks read too
+    /// (docs/apps/studio-web/web-editor.md, "Every map's tags at once").
+    Lists { read: bool },
+    /// End that reading, which then sends nothing.
+    StopLists,
     /// Download `bytes` as the file `name`.
     Download { name: String, bytes: Vec<u8> },
     /// Keep a file of the tools' own for the next visit, or drop it when it
@@ -259,6 +274,13 @@ pub fn cut_too_big(level: &str, held: u64, memory: u64) -> Option<String> {
             most >> 20
         )
     })
+}
+
+/// Why the list of a map's tags is not taken into a module of `memory`
+/// bytes: what every map holds stays in it.
+pub fn list_too_big(held: u64, memory: u64) -> Option<String> {
+    let most = memory / 64;
+    (held > most).then(|| format!("the list of its tags takes {} MiB, and the most is {} MiB", held.div_ceil(1 << 20), most >> 20))
 }
 
 /// The download name for an edited copy of `file`: `zanzibar.map` gives
@@ -351,6 +373,9 @@ impl WebStudio {
             Incoming::Summed { file, got } => self.editor.map_summed(&file, got),
             Incoming::Cutting { level, doing, done, of } => self.editor.building_heard(&level, &doing, done, of),
             Incoming::Cut { level, got } => self.editor.building_cut(&level, got),
+            Incoming::Listing { map, done, of } => self.editor.map_listing(&map, done, of),
+            Incoming::Listed { map, got } => self.editor.map_listed(&map, got),
+            Incoming::Lists { missing, of, failed, unkept } => self.editor.maps_listed(missing, of, failed, unkept),
             Incoming::File { name, bytes } if name.to_ascii_lowercase().ends_with(".h2shader") => self.editor.open_material(&name, &bytes),
             Incoming::File { name, bytes } if name.to_ascii_lowercase().ends_with(".rules") => self.editor.open_script(&name, &bytes),
             Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if self.editor.takes_camera(&name) => self.editor.camera_came(&name, &bytes),
@@ -682,6 +707,8 @@ impl WebStudio {
                 Ask::Sum => self.requests.push(Request::Sum),
                 Ask::Cut(level) => self.requests.push(Request::Cut(level)),
                 Ask::StopCut => self.requests.push(Request::StopCut),
+                Ask::Lists { read } => self.requests.push(Request::Lists { read }),
+                Ask::StopLists => self.requests.push(Request::StopLists),
                 Ask::Download { name, bytes } => self.requests.push(Request::Download { name, bytes }),
             }
         }

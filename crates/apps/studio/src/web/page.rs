@@ -18,7 +18,7 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlElement;
 
-use super::shell::{Cut, DiscMap, Incoming, Request, cut_too_big, file_too_big, level_too_big, memory, too_big};
+use super::shell::{Cut, DiscMap, Incoming, Request, cut_too_big, file_too_big, level_too_big, list_too_big, memory, too_big};
 
 /// The page's status line over the canvas (`web/halo2/editor/index.html`).
 const STATUS_ID: &str = "studio-status";
@@ -43,6 +43,10 @@ fn field(o: &JsValue, name: &str) -> JsValue {
 
 fn string(o: &JsValue, name: &str) -> String {
     field(o, name).as_string().unwrap_or_default()
+}
+
+fn count(o: &JsValue, name: &str) -> usize {
+    field(o, name).as_f64().unwrap_or(0.0) as usize
 }
 
 /// One event from the host as the shell takes it.
@@ -109,10 +113,7 @@ fn incoming(e: &JsValue) -> Option<Incoming> {
             };
             Incoming::Summed { file: string(e, "file"), got }
         }
-        "cutting" => {
-            let count = |name| field(e, name).as_f64().unwrap_or(0.0) as usize;
-            Incoming::Cutting { level: string(e, "level"), doing: string(e, "doing"), done: count("done"), of: count("of") }
-        }
+        "cutting" => Incoming::Cutting { level: string(e, "level"), doing: string(e, "doing"), done: count(e, "done"), of: count(e, "of") },
         "cut" => {
             let level = string(e, "level");
             let got = match field(e, "bytes").dyn_into::<Uint8Array>() {
@@ -124,6 +125,25 @@ fn incoming(e: &JsValue) -> Option<Incoming> {
                 Err(_) => Err(string(e, "why")),
             };
             Incoming::Cut { level, got }
+        }
+        "listing" => Incoming::Listing { map: string(e, "map"), done: count(e, "done"), of: count(e, "of") },
+        "listed" => {
+            let bytes = field(e, "bytes").dyn_into::<Uint8Array>().ok()?;
+            // Refused before it is copied into the shared memory.
+            let got = match list_too_big(u64::from(bytes.length()), memory()) {
+                Some(why) => Err(why),
+                None => Ok(bytes.to_vec()),
+            };
+            Incoming::Listed { map: string(e, "map"), got }
+        }
+        "lists" => {
+            let failed = field(e, "failed").dyn_into::<Array>();
+            Incoming::Lists {
+                missing: count(e, "missing"),
+                of: count(e, "of"),
+                failed: failed.map(|a| a.iter().filter_map(|why| why.as_string()).collect()).unwrap_or_default(),
+                unkept: field(e, "unkept").as_string(),
+            }
         }
         kind @ ("file" | "dropped") => {
             let name = string(e, "name");
@@ -177,6 +197,8 @@ pub fn ask(request: Request) -> Option<Incoming> {
         Request::PickPackage => host_request("pickPackage", "", None),
         Request::Cut(level) => host_request("cut", &level, None),
         Request::StopCut => host_request("stopCut", "", None),
+        Request::Lists { read } => host_request("lists", if read { "read" } else { "" }, None),
+        Request::StopLists => host_request("stopLists", "", None),
         Request::Download { name, bytes } => host_request("download", &name, Some(Uint8Array::from(&bytes[..]))),
         Request::Keep { path, bytes: Some(bytes) } => host_request("keep", &path, Some(Uint8Array::from(&bytes[..]))),
         Request::Keep { path, bytes: None } => host_request("drop", &path, None),

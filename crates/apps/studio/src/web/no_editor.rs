@@ -152,6 +152,21 @@ impl Editor {
         });
     }
 
+    pub fn map_listing(&mut self, file: &str, done: usize, of: usize) {
+        self.said.push((Tone::Info, format!("{file}: {done} of {of}")));
+    }
+
+    pub fn map_listed(&mut self, file: &str, got: Result<Vec<u8>, String>) {
+        self.said.push(match got {
+            Ok(list) => (Tone::Info, format!("{file}: a list of {} bytes", list.len())),
+            Err(why) => (Tone::Bad, format!("{file}: {why}")),
+        });
+    }
+
+    pub fn maps_listed(&mut self, missing: usize, of: usize, failed: Vec<String>, _unkept: Option<String>) {
+        self.said.push((Tone::Info, format!("{missing} of {of} are to be read, and {} failed", failed.len())));
+    }
+
     pub fn unverified_geometry(&self) -> bool {
         false
     }

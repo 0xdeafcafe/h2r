@@ -321,6 +321,8 @@ pub mod disc;
 pub(crate) mod disc_reads;
 #[path = "browser/documents.rs"]
 mod documents;
+#[path = "browser/every_map.rs"]
+pub(crate) mod every_map;
 #[path = "browser/geometry.rs"]
 mod geometry_page;
 #[path = "browser/level_art.rs"]
@@ -735,6 +737,8 @@ pub struct App {
     /// What the page has to open, which Home shows.
     pub(crate) start: crate::web::start::Start,
     pub(crate) pictures: documents::Pictures,
+    /// The tags of every map of the disc.
+    pub(crate) every_map: every_map::EveryMap,
     /// The time of day that could not be kept, so it is not tried each frame.
     unkept: Option<environment::EnvDoc>,
     /// The packages of the page's files, read when they change.
@@ -807,6 +811,7 @@ impl App {
             string_ids_asked: None,
             shader_graphs: Default::default(),
             pictures: Default::default(),
+            every_map: Default::default(),
             unkept: None,
             package_sets: Default::default(),
             edit_target_seen: Default::default(),

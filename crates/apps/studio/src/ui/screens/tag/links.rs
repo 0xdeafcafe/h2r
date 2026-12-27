@@ -2,16 +2,21 @@
 //! the form"): the tags and the levels a tag is linked to, under what they
 //! are. A double click opens one at the field the link goes through. The
 //! fields come from the open level's own links (`ui::disc`); until those
-//! are read, and for what they do not hold, the rows are the Index's.
+//! are read, and for what they do not hold, the rows are the Index's. The
+//! browser has an Index once every map is read (`app::every_map`).
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use dear_imgui_rs::{ListClipper, Ui};
 use map::{FourCC, TagId};
 use serde_json::Value;
+#[cfg(not(feature = "native"))]
+use serde_json::json;
 use ::tags::repo::TagKey;
 
 use crate::app::disc::DiscAction;
+#[cfg(not(feature = "native"))]
+use crate::app::frame::columns::{Groups, index_groups};
 use crate::app::frame::{TabOpen, short_name};
 use crate::app::graph::Address;
 use crate::app::shell::Dest;
@@ -33,7 +38,6 @@ use crate::ui::tags::{TagsUi, class, disc, preview};
 /// A group shows this many until it is asked for the rest.
 const FEW: usize = 4;
 /// The rows the Index is asked for of each kind of link.
-#[cfg(feature = "native")]
 const LISTED: usize = 200;
 
 /// The two panes.
@@ -250,9 +254,12 @@ impl Links {
         if self.index.as_ref().is_none_or(|(a, m, data)| *a != address || *m != map || data.is_none()) {
             #[cfg(feature = "native")]
             let data = crate::api::bench::links_up_to(app, &address, LISTED);
-            // The page has no index of every map: the open one's links are all.
             #[cfg(not(feature = "native"))]
-            let data = None;
+            let data = app.index_now().map(|index| {
+                let mut found = Groups { out: Vec::new(), ix: Some(&*index) };
+                index_groups(&index, &address, LISTED, &mut found);
+                json!({ "groups": found.out })
+            });
             self.index = Some((address.clone(), map.clone(), data));
         }
         let data = self.index.as_ref().and_then(|(_, _, data)| data.as_ref());
@@ -489,7 +496,6 @@ fn row_menu(ui: &Ui, id: &str, at: &crate::ui::kit::touch::Touch, item: &Item) -
 /// Open what a row of the tag at `from` goes to, in a tab `beside` the
 /// front one or a tab of its own. A level opens with the tag in front, but
 /// from the scenario it is the level itself.
-#[cfg_attr(not(feature = "native"), allow(unused_variables))]
 fn open(app: &mut App, from: &Address, target: &Target, beside: bool, actions: &mut Vec<Action>) {
     #[cfg(feature = "native")]
     if let (Target::Node(Address::Map(map)), Address::Tag { key, .. }) = (target, from)
@@ -498,6 +504,14 @@ fn open(app: &mut App, from: &Address, target: &Target, beside: bool, actions: &
         app.leave_home();
         app.frame.tab_open = TabOpen::Keep;
         actions.push(Action::OpenAsset { asset: from.to_string(), map: Some(map.clone()) });
+        return;
+    }
+    #[cfg(not(feature = "native"))]
+    if let Target::Node(Address::Map(map)) = target {
+        let tag = Some(from).filter(|from| !matches!(from, Address::Tag { key, .. } if key.group.0 == *b"scnr"));
+        if let Err(why) = app.open_in(map, tag) {
+            app.error(why);
+        }
         return;
     }
     // The open level's own tag, when it is one.

@@ -360,11 +360,12 @@ impl App {
         &mut self.tags
     }
 
-    /// The Library lists the open map's tags, or those changed.
+    /// The Library lists the open map's tags, those changed or every map's.
+    /// The browser keeps no favourites.
     pub fn library_scope(&self) -> LibraryScope {
         match self.frame.library.scope {
-            LibraryScope::Changed => LibraryScope::Changed,
-            _ => LibraryScope::Scenario,
+            LibraryScope::Favourites => LibraryScope::Scenario,
+            scope => scope,
         }
     }
 
@@ -441,18 +442,13 @@ impl App {
         self.recent.truncate(RECENT);
     }
 
-    /// The Index of what every map holds is built from the extracted tag
-    /// library, which the page has none of.
+    /// What every map of the disc holds, once all of them are read.
     pub fn index_now(&self) -> Option<Arc<Index>> {
-        None
+        self.every_map.index()
     }
 
     pub fn index(&mut self) -> Result<Arc<Index>, &'static str> {
-        Err(crate::app::disc::ONE_MAP)
-    }
-
-    pub fn sharing_text(&self, _key: &tags::repo::TagKey, _map: Option<&str>) -> Option<String> {
-        None
+        self.index_now().ok_or("The tags of every level are not read yet: All levels in the Library reads them")
     }
 
     /// Where the World's tools keep their documents

@@ -13,8 +13,8 @@
 //! A click shows the tag, Enter or a double-click keeps its tab, Alt shows
 //! its fields; rows offer the shared hover card (`tags::preview::offer`).
 //! The tree follows the chain: the tag in front is the one selected, its
-//! folders open. The browser lists the open map's tags alone: no packages,
-//! no other map's.
+//! folders open. The browser lists the open map's tags, or every map's once
+//! they are read (`every_map`), and no package's.
 #[cfg(feature = "native")]
 use std::collections::BTreeMap;
 use std::collections::{BTreeSet, HashMap};
@@ -61,6 +61,8 @@ use crate::theme;
 
 #[cfg(feature = "native")]
 pub(super) mod converted;
+#[cfg(not(feature = "native"))]
+mod every_map;
 mod row_menu;
 
 const TYPES: [(&str, &str); 9] = [
@@ -293,7 +295,10 @@ impl LibraryUi {
         let changed = matches!(scope, LibraryScope::Changed | LibraryScope::Favourites);
         let mut own: Option<Vec<Tag>> = None;
         match scope {
+            #[cfg(feature = "native")]
             LibraryScope::Everything => {}
+            #[cfg(not(feature = "native"))]
+            LibraryScope::Everything => query["every"] = json!(app.every_map.rev()),
             LibraryScope::Changed => query["changed"] = json!(self.changed_reads),
             LibraryScope::Scenario => query["level"] = json!(self.level_rev),
             LibraryScope::Favourites => {
@@ -315,6 +320,8 @@ impl LibraryUi {
                 tags.sort_by(|a, b| a.path.cmp(&b.path).then_with(|| a.group.cmp(&b.group)));
                 own = Some(tags);
             }
+            #[cfg(not(feature = "native"))]
+            LibraryScope::Everything => own = index.map(every_map::listed),
             _ => {}
         }
         let tags: Result<Vec<Tag>, String> = match own {
@@ -323,7 +330,7 @@ impl LibraryUi {
                 Ok(tags)
             }
             #[cfg(not(feature = "native"))]
-            None => Err("Not in the browser: the tag library is read from every map of a disc on this computer".to_owned()),
+            None => Err("The tags of every level are not read yet".to_owned()),
             #[cfg(feature = "native")]
             None => crate::api::bench::library_tags(app, None, tag_type, query["origin"].as_str())
                 .map(|rows| rows.into_iter().map(|r| Tag { path: r.path, group: kinds::normalise_group(&r.group), address: r.address }).collect()),
@@ -664,7 +671,7 @@ pub(in crate::ui) fn pane(ui: &Ui, app: &mut App, st: &mut LibraryUi, actions: &
 }
 
 /// The room the tools beside the search take. The browser has none: it
-/// makes no tags, and lists one map's.
+/// makes no tags.
 const TOOLS: f32 = if cfg!(feature = "native") { 2.0 * size::TOOL } else { 0.0 };
 
 /// What the list shows, and a new tag with every other kind there is to
@@ -740,6 +747,11 @@ fn list(ui: &Ui, app: &mut App, st: &mut LibraryUi, scope: LibraryScope, actions
         st.converted = Default::default();
     }
     let index = app.index_now();
+    #[cfg(not(feature = "native"))]
+    if scope == LibraryScope::Everything && index.is_none() {
+        st.read = None;
+        return every_map::waiting(ui, app);
+    }
     let tk = tokens(&st.text);
     let home = app.frame.tags_home.clone();
     // Words list the ranked matches flat; as a tree (In folders) they
@@ -751,6 +763,11 @@ fn list(ui: &Ui, app: &mut App, st: &mut LibraryUi, scope: LibraryScope, actions
         st.show_all(app);
     }
     let height = tag_explorer::list_height(ui);
+    #[cfg(not(feature = "native"))]
+    let (away, height) = match every_map::away(app, st) {
+        Some(levels) if scope == LibraryScope::Everything => (Some(levels), (height - every_map::FOOT).max(size::ROW)),
+        _ => (None, height),
+    };
     let asked = match &st.read {
         None => return,
         Some((_, Err(why))) => {
@@ -763,6 +780,10 @@ fn list(ui: &Ui, app: &mut App, st: &mut LibraryUi, scope: LibraryScope, actions
         Some((_, Ok(View::Search { .. }))) => results(ui, app, st, height),
         Some((_, Ok(View::Tree(..)))) => tree(ui, app, st, &home, height),
     };
+    #[cfg(not(feature = "native"))]
+    if let Some(levels) = &away {
+        every_map::foot(ui, app, st, levels);
+    }
     let mut opened = asked.opened;
     if let Some((address, ask)) = asked.menu
         && row_menu::run(ui, app, st, &address, ask, actions)
@@ -771,6 +792,15 @@ fn list(ui: &Ui, app: &mut App, st: &mut LibraryUi, scope: LibraryScope, actions
     }
     let keep = opened.is_some();
     if let Some(address) = opened.or(asked.picked) {
+        // The page has one map's tags: another's are a level away.
+        #[cfg(not(feature = "native"))]
+        if scope == LibraryScope::Everything && !st.level_tags.contains_key(&address) {
+            if keep {
+                every_map::open(app, &address);
+            }
+            st.selected = Some(address);
+            return;
+        }
         pick_tag(app, &address, None, st.level_tags.get(&address).copied(), keep, ui.io().key_alt() || st.show_uses);
         st.selected = Some(address);
     }

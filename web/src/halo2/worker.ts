@@ -5,7 +5,10 @@
 // few kilobytes at a time and nothing is copied whole or uploaded.
 
 import { TWO_VERSIONS } from "./protocol";
-import type { BuildingsCut, DiscFile, DocLaid, DocOpened, DocPatched, DocSaved, DocSummed, FilesRead, Heard, MovieFrame, Request, Reply, ScenarioOpened } from "./protocol";
+import type { BuildingsCut, DiscFile, DocLaid, DocOpened, DocPatched, DocSaved, DocSummed, FilesRead, Heard, MovieFrame, Request, Reply, ScenarioOpened, TagsListed } from "./protocol";
+
+/** Said when the browser kept the module from before the site changed. */
+const OLD_MODULE = "this page is part old and part new. Reload the page, then try again.";
 
 interface Exports {
   memory: WebAssembly.Memory;
@@ -35,6 +38,10 @@ interface Exports {
   // module built without the `buildings` feature.
   h2w_buildings_key?(filesPtr: number, filesLen: number, levelPtr: number, levelLen: number): number;
   h2w_buildings_cut?(filesPtr: number, filesLen: number, levelPtr: number, levelLen: number): number;
+  // What tags a map holds (crates/apps/h2-web/src/tag_lists.rs); missing in a
+  // module the browser kept from before it was there.
+  h2w_tag_list_key?(handle: number, pathPtr: number, pathLen: number): number;
+  h2w_tag_list?(handle: number, pathPtr: number, pathLen: number): number;
   h2w_saved_ptr(): number;
   h2w_saved_len(): number;
   h2w_saved_free(): void;
@@ -287,6 +294,25 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
         if (!read) throw new Error(TWO_VERSIONS);
         const path = new TextEncoder().encode(q.inside ?? "");
         reply({ ok: callWith(m, ([pp, pl]) => read(q.handle, pp!, pl!), path) as DocSummed });
+        break;
+      }
+      case "tags.key": {
+        const read = m.h2w_tag_list_key;
+        if (!read) throw new Error(OLD_MODULE);
+        reply({ ok: call(m, (p, n) => read(q.handle, p, n), q.inside ?? "") });
+        break;
+      }
+      case "tags.list": {
+        const read = m.h2w_tag_list;
+        if (!read) throw new Error(OLD_MODULE);
+        const h = hold(q.file.file);
+        try {
+          const tags = call(m, (p, n) => read(h, p, n), q.file.inside ?? "") as number;
+          const list = takeSaved(m).buffer as ArrayBuffer;
+          reply({ ok: { tags, list } satisfies TagsListed }, [list]);
+        } finally {
+          files.delete(h);
+        }
         break;
       }
       case "buildings.key":

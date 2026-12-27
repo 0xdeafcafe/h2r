@@ -83,9 +83,9 @@ pub const GATED: &[Gated] = &[
         instead: "Campaigns puts the levels of your disc in order and sets what each is played on, and Skulls makes the sets",
     },
     Gated {
-        name: "Every map's tags at once",
-        why: "the Library's index of every map is built from files extracted from the disc",
-        instead: "the Library lists the open map's tags, and the ones you changed",
+        name: "The values of every level's tags searched, and a tag of another level brought in",
+        why: "the search reads all of every map, more than the page can hold, and a tag is brought in as h2studio builds the level",
+        instead: "All levels in the Library lists every level's tags and opens a level that has the one you want, and the search looks through the open level's values",
     },
     Gated {
         name: "A package built, shared or played, and projects",
