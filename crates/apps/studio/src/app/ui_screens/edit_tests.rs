@@ -230,6 +230,91 @@ fn what_stands_in_for_the_rows_is_typed_over() {
     assert!(text.contains("Looking\"") && text.contains("No games") && !text.contains("\"Loading\""), "{text}");
 }
 
+/// A card's name, its line of numbers and the help of the one picked are the
+/// file's. The cards of a row that is bound are its code's.
+#[test]
+fn a_cards_words_are_typed_over() {
+    let set = |app: &mut App, id: &str, text: &str| edit(app, EditAction::SetText { id: id.into(), text: text.into() });
+    for screen in ["kit.cards", "layout.cards.grid"] {
+        let t = Temp::new(&format!("cards-{screen}"));
+        let file = shipped(&t, screen);
+        let mut app = app_on(&t, screen);
+        assert_eq!(widget(&mut app, "card.1.name").text(), Some("Ascension"));
+        assert!(set(&mut app, "card.1.name", " ").is_err(), "a card has a name");
+        assert!(set(&mut app, "cards.count", "x").unwrap_err().contains("count of the cards"));
+        set(&mut app, "card.1.name", "Relic").unwrap();
+        set(&mut app, "card.0.stats", "2 to 4").unwrap();
+        set(&mut app, "cards.help", "Say who plays.").unwrap();
+        assert_eq!(widget(&mut app, "card.1.name").text(), Some("Relic"));
+        assert_eq!(widget(&mut app, "card.0.stats").text(), Some("2 to 4"));
+        assert_eq!(widget(&mut app, "cards.help").text(), Some("Say who plays."));
+        edit(&mut app, EditAction::Revert(Some("card.1.name".into()))).unwrap();
+        assert_eq!(widget(&mut app, "card.1.name").text(), Some("Ascension"));
+        assert_eq!(widget(&mut app, "card.0.stats").text(), Some("2 to 4"), "only that one goes back");
+        edit(&mut app, EditAction::Save).unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(text.contains("stats: \"2 to 4\"") && text.contains("help: \"Say who plays.\"") && text.contains("Ascension"), "{text}");
+    }
+    let t = Temp::new("bound-cards");
+    let mut app = app_on(&t, "firefight.wavesets");
+    assert!(set(&mut app, "row.0.label", "Without end").unwrap_err().contains("the game's code gives"));
+}
+
+/// A carousel has its cards' names as the rows of its list, and the help of
+/// the one picked as the list's description.
+#[test]
+fn a_carousels_rows_are_its_cards() {
+    use crate::app::screen_kit::ui_kit::{data, view};
+    let mut doc = (*data::baked("firefight.wavesets").unwrap()).clone();
+    doc.cards.as_mut().unwrap().bind = None;
+    let t = Temp::new("carousel");
+    let mut app = app_on(&t, "firefight.wavesets");
+    let mut like = |id: &str, words: &str| {
+        let mut w = widget(&mut app, "title");
+        w.id = id.into();
+        if let view::Kind::Text { text, .. } = &mut w.kind {
+            *text = words.into();
+        }
+        w
+    };
+    let (name, help) = (like("row.1.label", "Basin"), like("description", "This map's\nown set."));
+    ours::apply("firefight.wavesets", &mut doc, &name, &Change::Text("Hollow".into())).unwrap();
+    ours::apply("firefight.wavesets", &mut doc, &help, &Change::Text("The set of this map.".into())).unwrap();
+    let card = &doc.cards.as_ref().unwrap().items["card.1"];
+    assert_eq!((card.name.as_str(), card.help.as_deref()), ("Hollow", Some("The set of this map.")));
+}
+
+/// A picture cuts a name with no room, and what is typed over is all of it.
+#[test]
+fn a_cut_name_is_typed_over_whole() {
+    use crate::app::pieces::Front;
+    let t = Temp::new("cut-name");
+    let mut app = app_on(&t, "kit.cards");
+    let long = "A level with a very long name that no card of any size has the room for";
+    edit(&mut app, EditAction::SetText { id: "card.0.name".into(), text: long.into() }).unwrap();
+    assert!(widget(&mut app, "card.0.name").text().unwrap().ends_with("..."));
+    let pieces = app.pieces(&Front::Ours("kit.cards".into())).unwrap();
+    assert_eq!(pieces.iter().find(|p| p.id == "card.0.name").unwrap().text.as_deref(), Some(long));
+}
+
+/// The actions of a floating menu are drawn as rows, and are the file's.
+#[test]
+fn an_action_of_a_floating_menu_is_typed_over() {
+    let t = Temp::new("floating");
+    let file = shipped(&t, "layout.floating");
+    let mut app = app_on(&t, "layout.floating");
+    let set = |app: &mut App, text: &str| edit(app, EditAction::SetText { id: "row.1.label".into(), text: text.into() });
+    assert_eq!(widget(&mut app, "row.1.label").text(), Some("Action 2"));
+    assert!(set(&mut app, "").is_err(), "an action has a label");
+    set(&mut app, "Turn round").unwrap();
+    assert_eq!(widget(&mut app, "row.1.label").text(), Some("Turn round"));
+    edit(&mut app, EditAction::Save).unwrap();
+    assert!(std::fs::read_to_string(&file).unwrap().contains("text: \"Turn round\""));
+    set(&mut app, "Another").unwrap();
+    edit(&mut app, EditAction::Revert(Some("row.1.label".into()))).unwrap();
+    assert_eq!(widget(&mut app, "row.1.label").text(), Some("Turn round"));
+}
+
 /// A settings dialog's header lines edit its `settings:` block (the
 /// about line the caller's help when the dialog takes it from there), its
 /// help block edits the shown row's help, and none of them moves: the

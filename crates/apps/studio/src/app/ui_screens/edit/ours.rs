@@ -4,8 +4,9 @@
 //! widget id: a widget's `text`, `at` and `size`, or a row's `text`. On a
 //! settings dialog the header's lines set its `settings:` block and the
 //! help under the rows sets the shown row's `help`
-//! ([`apply_settings`]). Fields Rust owns are refused with the owner
-//! named.
+//! ([`apply_settings`]). A card's words and a floating menu's actions set
+//! their entry in the `cards:` or `floating:` block ([`Part`]). Fields Rust
+//! owns are refused with the owner named.
 //!
 //! The sink keeps the docs as edited, the docs as last read or saved, and
 //! an undo stack of whole-doc snapshots. Save writes `data::to_yaml` into
@@ -33,6 +34,7 @@ use hostfs::{self as fs, PathExt};
 use timeline::host_clock::Instant;
 
 use crate::app::package_doc;
+use crate::app::screen_kit::ui_kit::card;
 pub use crate::app::screen_kit::ui_kit::data::game_links::SENT;
 use crate::app::screen_kit::ui_kit::data::game_links::{self, FILE};
 pub use crate::app::screen_kit::ui_kit::data::links::SHARED;
@@ -248,6 +250,10 @@ fn rust_owned(screen: &str, id: &str) -> String {
         "an entry cell, filled as the page is typed into"
     } else if id.starts_with("row.") {
         "part of a row, laid out by the list"
+    } else if id == "cards.count" {
+        "the count of the cards, kept by the row of cards"
+    } else if id.starts_with("card.") || id.starts_with("cards.") {
+        "part of a card, laid out by the row of cards"
     } else if id.starts_with("frame.") || id.starts_with("panel.") || id.starts_with("backing.")
     {
         "the layout's frame art, placed by the screen's layout"
@@ -266,14 +272,100 @@ fn label_row(id: &str) -> Option<&str> {
     n.parse::<usize>().ok().map(|_| row)
 }
 
-/// Which of the doc's `blank` texts `w` shows: what a list says in place of
-/// its rows (loading, empty, failed) is drawn as its first row and is none.
-fn stand_in(doc: &ScreenDoc, w: &Widget) -> Option<String> {
-    let Kind::Text { text: shown, .. } = &w.kind else { return None };
-    if label_row(&w.id) != Some("row.0") || doc.rows.get("row.0").is_some_and(|r| r.text == *shown) {
-        return None;
+/// A text of the doc that is no widget's and no row's, by the id of its
+/// entry in its block.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Part {
+    /// What a list says in place of its rows (`blank:`).
+    Blank(String),
+    /// A card's words (`cards.items`).
+    Name(String),
+    Stats(String),
+    Help(String),
+    /// An action of a floating menu (`floating.actions`).
+    Action(String),
+}
+
+impl Part {
+    /// Its text in `doc`. A card with no help has none.
+    fn of<'a>(&self, doc: &'a ScreenDoc) -> Option<&'a str> {
+        let card = |id: &str| doc.cards.as_ref()?.items.get(id);
+        Some(match self {
+            Part::Blank(id) => doc.blank.get(id)?.text.as_str(),
+            Part::Name(id) => card(id)?.name.as_str(),
+            Part::Stats(id) => card(id)?.stats.as_str(),
+            Part::Help(id) => card(id)?.help.as_deref()?,
+            Part::Action(id) => doc.floating.as_ref()?.actions.get(id)?.text.as_str(),
+        })
     }
-    doc.blank.iter().find(|(_, b)| b.text == *shown).map(|(which, _)| which.clone())
+
+    /// Where a text typed over it lands in `doc`.
+    fn slot<'a>(&self, doc: &'a mut ScreenDoc) -> Option<Slot<'a>> {
+        Some(match self {
+            Part::Blank(id) => Slot::Row(&mut doc.blank.get_mut(id)?.text),
+            Part::Name(id) => Slot::Row(&mut doc.cards.as_mut()?.items.get_mut(id)?.name),
+            Part::Stats(id) => Slot::Row(&mut doc.cards.as_mut()?.items.get_mut(id)?.stats),
+            Part::Help(id) => Slot::Widget(&mut doc.cards.as_mut()?.items.get_mut(id)?.help),
+            Part::Action(id) => Slot::Row(&mut doc.floating.as_mut()?.actions.get_mut(id)?.text),
+        })
+    }
+}
+
+/// Whether `shown` is `words` as a picture has them: on other lines, or cut
+/// with dots where they have no room.
+fn says(shown: &str, words: &str) -> bool {
+    let line = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ");
+    let (shown, words) = (line(shown), line(words));
+    shown == words || shown.strip_suffix("...").is_some_and(|start| words.starts_with(start.trim_end()))
+}
+
+/// The part of `doc` that widget `w` shows, when it is one, or why its words
+/// are not the file's.
+fn part_of(doc: &ScreenDoc, w: &Widget) -> Result<Option<Part>, String> {
+    let Kind::Text { text: shown, .. } = &w.kind else { return Ok(None) };
+    let id = w.id.as_str();
+    let row = label_row(id);
+    if let Some(cards) = &doc.cards {
+        let ours = row.is_some() || id == "description" || id == "cards.help" || id.ends_with(".name") || id.ends_with(".stats");
+        // The file's cards are only a sample of those the code gives
+        // (`card::Row::of`), and no picture has them.
+        if ours && cards.bind.as_deref().and_then(card::bound).is_some_and(|given| given.len() >= 2) {
+            return Err(format!("refused: {id} is of a card the game's code gives, and not one of the file's"));
+        }
+        // A carousel's names are the rows of its list, and its help the
+        // list's description.
+        let n = row.and_then(|r| r.strip_prefix("row."));
+        let part = if let Some(n) = n {
+            Part::Name(format!("card.{n}"))
+        } else if let Some(card) = id.strip_suffix(".name").filter(|c| c.starts_with("card.")) {
+            Part::Name(card.to_owned())
+        } else if let Some(card) = id.strip_suffix(".stats").filter(|c| c.starts_with("card.")) {
+            Part::Stats(card.to_owned())
+        } else if matches!(id, "cards.help" | "description") {
+            let with: Vec<&String> = cards.items.iter().filter(|(_, c)| c.help.as_deref().is_some_and(|h| says(shown, h))).map(|(id, _)| id).collect();
+            match with[..] {
+                [card] => Part::Help(card.clone()),
+                [] => return Err(format!("refused: no card of the file has the help {shown:?}")),
+                _ => return Err(format!("refused: {} cards have this help: change it in the file", with.len())),
+            }
+        } else {
+            return Ok(None);
+        };
+        return Ok(Some(part));
+    }
+    if doc.floating.is_some() {
+        return Ok(row.and_then(|r| r.strip_prefix("row.")).map(|n| Part::Action(format!("action.{n}"))));
+    }
+    if row != Some("row.0") || doc.rows.get("row.0").is_some_and(|r| r.text == *shown) {
+        return Ok(None);
+    }
+    Ok(doc.blank.iter().find(|(_, b)| b.text == *shown).map(|(which, _)| Part::Blank(which.clone())))
+}
+
+/// All the words of `w` where its picture may have cut them: a card's and a
+/// floating menu's. They are what is typed over.
+pub fn whole(doc: &ScreenDoc, w: &Widget) -> Option<String> {
+    part_of(doc, w).ok()??.of(doc).map(str::to_owned)
 }
 
 /// The widgets of a settings dialog the `settings` component places
@@ -364,12 +456,17 @@ pub fn apply(screen: &str, doc: &mut ScreenDoc, w: &Widget, change: &Change) -> 
             if !matches!(w.kind, Kind::Text { .. }) {
                 return Err(format!("refused: {id} is art, not a text"));
             }
-            let stands_in = stand_in(doc, w);
-            if stands_in.is_some() && text.trim().is_empty() {
-                return Err(format!("refused: {id} says something in place of the rows"));
+            let part = part_of(doc, w)?;
+            if text.trim().is_empty() {
+                match &part {
+                    Some(Part::Blank(_)) => return Err(format!("refused: {id} says something in place of the rows")),
+                    Some(Part::Name(_)) => return Err("refused: a card has a name".into()),
+                    Some(Part::Action(_)) => return Err("refused: an action has a label".into()),
+                    Some(Part::Stats(_) | Part::Help(_)) | None => {}
+                }
             }
-            let slot = match (label_row(id), &stands_in) {
-                (_, Some(which)) => doc.blank.get_mut(which).map(|b| Slot::Row(&mut b.text)),
+            let slot = match (label_row(id), &part) {
+                (_, Some(part)) => part.slot(doc),
                 (Some(row), None) => doc.rows.get_mut(row).map(|r| Slot::Row(&mut r.text)),
                 (None, None) => match doc.widgets.get_mut(id) {
                     Some(entry) if entry.prompts.is_some() => {
@@ -465,6 +562,36 @@ fn revert_widget(doc: &mut ScreenDoc, base: &ScreenDoc, id: &str) -> Result<(), 
             }
             _ => return Err(format!("{id} has no entry to revert")),
         }
+        return Ok(());
+    }
+    if let (Some(cards), Some(was)) = (&mut doc.cards, &base.cards) {
+        if matches!(id, "cards.help" | "description") {
+            for (card, c) in &mut cards.items {
+                if let Some(b) = was.items.get(card) {
+                    c.help.clone_from(&b.help);
+                }
+            }
+            return Ok(());
+        }
+        let card = id.strip_suffix(".name").or_else(|| id.strip_suffix(".stats")).map(str::to_owned);
+        if let Some(card) = card.or_else(|| label_row(id).map(|row| row.replacen("row.", "card.", 1))) {
+            let (Some(c), Some(b)) = (cards.items.get_mut(&card), was.items.get(&card)) else {
+                return Err(format!("{id} has no card in the file to revert"));
+            };
+            if id.ends_with(".stats") {
+                c.stats.clone_from(&b.stats);
+            } else {
+                c.name.clone_from(&b.name);
+            }
+            return Ok(());
+        }
+    }
+    if let (Some(floating), Some(was), Some(row)) = (&mut doc.floating, &base.floating, label_row(id)) {
+        let action = row.replacen("row.", "action.", 1);
+        let (Some(a), Some(b)) = (floating.actions.get_mut(&action), was.actions.get(&action)) else {
+            return Err(format!("{id} has no action in the file to revert"));
+        };
+        a.text.clone_from(&b.text);
         return Ok(());
     }
     if let Some(row) = label_row(id) {
