@@ -725,7 +725,7 @@ Moved to [agent-api-workspace.md](agent-api-workspace.md#sound-edits).
 
 ### Pixels
 
-`pixels.import`, `pixels.stroke`, `pixels.layer`, `pixels.mips`, `pixels.save`, `pixels.rename`, `pixels.keep`, `pixels.view` and `bitmap.preview`: moved to [agent-api-workspace.md](agent-api-workspace.md#pixels).
+`pixels.import`, `pixels.stroke`, `pixels.layer`, `pixels.mips`, `pixels.save`, `pixels.rename`, `pixels.keep`, `pixels.view`, `pixels.stripe`, `pixels.seen`, `pixels.levels` and `bitmap.preview`: moved to [agent-api-workspace.md](agent-api-workspace.md#pixels).
 
 ### Pictures into a package
 

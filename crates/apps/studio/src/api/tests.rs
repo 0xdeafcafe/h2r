@@ -566,7 +566,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         n if n.starts_with("bsp.mesh.") => bsp_mesh_tests::setup(api, app, t, n),
         // The same map with its whole BSP open and every face selected.
         n if n.starts_with("bsp.whole.") => bsp_whole_tests::setup(api, app, t, n),
-        m::PIXELS_IMPORT | m::PIXELS_STROKE | m::PIXELS_LAYER | m::PIXELS_MIPS | m::PIXELS_SAVE | m::PIXELS_RENAME | m::PIXELS_KEEP | m::PIXELS_VIEW | m::BITMAP_PREVIEW => {
+        m::PIXELS_IMPORT | m::PIXELS_STROKE | m::PIXELS_LAYER | m::PIXELS_MIPS | m::PIXELS_SAVE | m::PIXELS_RENAME | m::PIXELS_KEEP | m::PIXELS_VIEW | m::PIXELS_STRIPE | m::PIXELS_LEVELS | m::BITMAP_PREVIEW => {
             // A package `mine`, the invented ramp, and the document open on it.
             pixels_tests::setup(api, app, t, name);
         }
@@ -1279,7 +1279,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         // The grip's Draft draws the weapon's first-person model: the map
         // holds the stick in a render model that loads (the kit's copied
         // view names the fixture's invented models, which do not).
-        m::MODEL_GRIP_DRAFT => {
+        m::MODEL_GRIP_DRAFT | m::PIXELS_SEEN => {
             super::models::tests::open_court(app, &t.path("court.map"), &super::models::tests::with_first_person());
         }
         // The sweep's invented kit (a biped, four weapons), as court.map;

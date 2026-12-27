@@ -175,7 +175,7 @@ impl App {
         };
         let id = self.picture_on_map();
         let at = self.pixels.at;
-        let asked = id.and_then(|id| self.textures.reshape.get(&(id, at.image as usize)));
+        let asked = id.and_then(|id| self.textures.wanted(id, at.image as usize));
         let size = asked.map_or((w, h), |r| (r.width, r.height));
         let own = self.own_stored().ok().map(|(stored, _)| stored);
         self.copies_of(id, own, at, size).min(mip_levels(w, h))

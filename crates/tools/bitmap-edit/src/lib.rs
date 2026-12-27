@@ -104,7 +104,7 @@ pub use painting::{Bucket, CopyFrom, Ink, Paint, Target};
 pub use png_io::{decode_png, encode_png};
 pub use recolour::{Known, MAX_STOPS, Ramp, Recolour, Tint, mean_colour};
 pub use rect::Rect;
-pub use resample::resample;
+pub use resample::{resample, resample_part};
 pub use select::{crop, move_pixels, paste, place};
 pub use selection::{Select, ellipse, lasso, rectangle, wand};
 pub use text::{Align, Glyph, GlyphSource, Text};

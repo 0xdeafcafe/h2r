@@ -2177,6 +2177,7 @@ mod fp_pose;
 mod grip;
 pub(crate) mod held;
 mod hold;
+pub(crate) mod seen;
 #[cfg(test)]
 pub(crate) mod tests;
 

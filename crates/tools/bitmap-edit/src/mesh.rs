@@ -27,7 +27,9 @@
 //! are painted together, as the picture has one place for both.
 
 mod copy;
+mod over;
 mod stripe;
+mod worn;
 
 use serde::{Deserialize, Serialize};
 
