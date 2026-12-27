@@ -317,6 +317,7 @@ fn screen_doc(name: &str, states: &[(String, ScreenSpec)], design: &mut Design) 
         widgets: IndexMap::new(),
         rows: IndexMap::new(),
         blank: IndexMap::new(),
+        parts: IndexMap::new(),
         props: IndexMap::new(),
         cards: None,
         floating: None,

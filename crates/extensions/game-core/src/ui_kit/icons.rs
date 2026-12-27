@@ -402,10 +402,17 @@ impl Icon {
 
 // ---- the installed catalogue ----
 
+static READ: OnceLock<Icons> = OnceLock::new();
+
+/// Uses `icons` when none are in use yet: a package's own, for a tool that
+/// checks it with no docs installed.
+pub fn offer(icons: Icons) {
+    let _ = READ.set(icons);
+}
+
 /// The catalogue of the installed docs. Panics when it does not read, as a
 /// screen's doc does.
 fn catalogue() -> &'static Icons {
-    static READ: OnceLock<Icons> = OnceLock::new();
     READ.get_or_init(|| Icons::parse(&docs::installed().icons).unwrap_or_else(|e| panic!("{e}")))
 }
 

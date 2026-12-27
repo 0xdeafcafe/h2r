@@ -88,6 +88,14 @@ fn widget(out: &mut String, id: &str, w: &WidgetDoc) {
     }
 }
 
+/// Widget `id` as its lines under `widgets:`, which a part's pieces are
+/// written as too.
+pub(crate) fn widget_lines(id: &str, w: &WidgetDoc) -> String {
+    let mut out = String::new();
+    widget(&mut out, id, w);
+    out
+}
+
 fn row(out: &mut String, id: &str, r: &RowDoc) {
     let _ = writeln!(out, "  {}:", key(id));
     if !r.kind.is_empty() {
@@ -251,6 +259,21 @@ pub fn to_yaml(doc: &ScreenDoc) -> String {
             if let Some(h) = &b.help {
                 let _ = writeln!(out, "    help: {}", quoted(h));
             }
+        }
+    }
+    if !doc.parts.is_empty() {
+        out.push_str("parts:\n");
+        for (id, u) in &doc.parts {
+            let mut fields = Vec::new();
+            for (name, value) in [("part", &u.part), ("icon", &u.icon)] {
+                fields.extend(value.as_ref().map(|v| format!("{name}: {}", key(v))));
+            }
+            fields.push(format!("at: {}", pair(u.at)));
+            if !u.texts.is_empty() {
+                let texts: Vec<String> = u.texts.iter().map(|(p, t)| format!("{}: {}", key(p), quoted(t))).collect();
+                fields.push(format!("texts: {{ {} }}", texts.join(", ")));
+            }
+            let _ = writeln!(out, "  {}: {{ {} }}", key(id), fields.join(", "));
         }
     }
     if !doc.props.is_empty() {
