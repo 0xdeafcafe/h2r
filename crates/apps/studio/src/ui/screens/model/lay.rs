@@ -13,6 +13,7 @@ mod pick;
 mod side;
 
 use std::cell::OnceCell;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use bitmap_edit::unwrap::{Line, Look};
@@ -54,6 +55,7 @@ use crate::ui::kit::unwrap::{Unwrapped, Ways};
 use crate::ui::shell::Cx;
 
 const HINT: &str = "Drag a piece on the picture to move it on every picture of the material, or press G, R or S to move, turn or size it. Tab goes to the next piece, N to the next thing wrong.";
+const HINT_EDGE: &str = "Drag an edge on the picture, or press G, R or S. C cuts the piece along what is picked, Shift and C joins it to what is beside it on the model. Shift and a press adds.";
 const HINT_LOOSE: &str = "Drag what is picked on the picture, or press G, R or S. Shift and a press adds, a drag beside it all goes round some. Shift with 1, 2, 3 or 4 picks points, edges, faces or pieces.";
 const GRABS: &str = "X or Y keeps it to a line. Type a number, then click or Return. Escape takes it back.";
 /// Why one point is not turned.
@@ -234,6 +236,26 @@ impl Shows {
 
     fn marked(&self, faces: Vec<u32>) -> Option<Marked> {
         (!faces.is_empty()).then(|| Marked { lies: self.laid.lie(&faces), round: self.laid.rim_of(&faces), faces, ..Marked::default() })
+    }
+
+    /// What lies elsewhere and is the same part of the model as `what`: the
+    /// faces that wear its place, or the edges it can be joined with.
+    fn shares(&self, what: What) -> Option<Marked> {
+        let sides: Vec<[u32; 2]> = match what {
+            What::Edge(s) => vec![s],
+            What::Several(_) => self.several.picks.sides.iter().copied().collect(),
+            _ => Vec::new(),
+        };
+        if sides.is_empty() {
+            return self.marked(self.laid.sharing(&self.faces(what)));
+        }
+        let all = self.laid.points();
+        let there: Vec<[u32; 2]> = sides.iter().filter_map(|s| self.laid.across(*s)).collect();
+        (!there.is_empty()).then(|| Marked {
+            round: there.iter().map(|s| all.side(*s)).collect(),
+            sides: there.iter().filter_map(|s| all.on_face(*s)).collect(),
+            ..Marked::default()
+        })
     }
 
     /// `what` lit: its faces, or its edges or points alone.
@@ -560,7 +582,7 @@ impl Lay {
                 (self.own, self.why, self.grab) = (OnceCell::new(), None, None);
             }
             self.marks[n] = what.and_then(|w| match n {
-                SHARED => shows.marked(shows.laid.sharing(&shows.faces(w))),
+                SHARED => shows.shares(w),
                 _ => shows.lights(w),
             });
         }
@@ -643,8 +665,20 @@ impl Lay {
         if self.grabs() {
             return GRABS.to_owned();
         }
-        let usual = if self.mode == Mode::Piece { HINT } else { HINT_LOOSE };
+        let usual = match self.mode {
+            Mode::Piece => HINT,
+            Mode::Edge => HINT_EDGE,
+            _ => HINT_LOOSE,
+        };
         self.why.as_ref().or(self.off.as_ref()).map_or_else(|| usual.to_owned(), |why| format!("{why}."))
+    }
+
+    /// The edges that are picked, or those round the faces that are: what is
+    /// cut and joined.
+    fn edges(&self) -> BTreeSet<[u32; 2]> {
+        let Some((shows, What::Several(_))) = self.shows.as_ref().zip(self.picked) else { return BTreeSet::new() };
+        let picks = &shows.several.picks;
+        if picks.mode == Mode::Face { shows.laid.round(&picks.faces) } else { picks.sides.clone() }
     }
 
     /// Does `op` to what is picked, or says why not.
@@ -667,10 +701,13 @@ impl Lay {
         // Some of a piece can be laid out again without the rest of it.
         let faces = if op == WrapOp::Flat { picked.or(whole) } else { whole }.unwrap_or_default();
         let several = matches!(self.picked, Some(What::Several(_)));
-        let spots = map.filter(|_| several).map(|map| (shows.several.picks.mode, laid.spots(&shows.several.picks, &map)));
+        let along = matches!(op, WrapOp::Cut | WrapOp::Join);
+        let spots = map.or(along.then_some(Map::NONE)).filter(|_| several).map(|map| (shows.several.picks.mode, laid.spots(&shows.several.picks, &map)));
         let done = match (self.off.clone(), alone) {
             (Some(off), _) => Err(off),
             _ if straightens.is_some_and(|by| by.abs() < 0.05) => Err("The edge is straight already".to_owned()),
+            (None, _) if op == WrapOp::Cut => cx.app.wrap_cut(tag, &laid, &self.edges()),
+            (None, _) if op == WrapOp::Join => cx.app.wrap_join(tag, &laid, &self.edges(), self.paint),
             (None, Some((points, map))) => cx.app.wrap_points(tag, &laid, &points, map, self.paint),
             (None, None) => cx.app.wrap_edit(tag, &laid, &faces, op, self.paint),
         };
@@ -852,12 +889,13 @@ impl Lay {
             held.unwrap_or_else(|| (s.name.clone(), Flat::read(cx.app, Some(s))))
         });
         // Another picture of the same size lies the same way.
-        let old = old.filter(|(laid, ..)| laid.size == flat.size());
+        let cuts = cx.app.wrap_cuts(f.tag, piece);
+        let old = old.filter(|(laid, ..)| laid.size == flat.size() && laid.cuts == cuts);
         if let Some((laid, survey, cards)) = old {
             let several = several.map(|(_, s)| s).unwrap_or_default();
             self.shows = Some(Shows { material: made.material, tile, flat, under: below, laid, survey, cards, several });
         } else {
-            let laid = Arc::new(Laid::new(piece, made.material, tile, flat.size()));
+            let laid = Arc::new(Laid::cut(piece, made.material, tile, flat.size(), cuts));
             // The pieces and the points are numbered anew.
             (self.picked, self.lit, self.next) = (None, None, None);
             let now = several.filter(|_| one_by_one).map(|(old, Several { picks, .. })| {
@@ -1244,6 +1282,9 @@ impl Lay {
             } else {
                 self.picked = None;
             }
+        }
+        if ui.is_key_pressed_with_repeat(Key::C, false) {
+            self.change(cx, if back { WrapOp::Join } else { WrapOp::Cut });
         }
         for (key, op) in [(Key::U, WrapOp::Flat), (Key::P, WrapOp::Pack)] {
             if ui.is_key_pressed(key) && !back {

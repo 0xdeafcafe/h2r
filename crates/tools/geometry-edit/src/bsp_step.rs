@@ -49,6 +49,7 @@ pub fn changes_surface(op: &MeshOp) -> bool {
             | MeshOp::UvTransform { .. }
             | MeshOp::UvProject { .. }
             | MeshOp::UvPlace { .. }
+            | MeshOp::UvSeam { .. }
             | MeshOp::UvUnwrap { .. }
     )
 }

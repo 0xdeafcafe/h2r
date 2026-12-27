@@ -11,7 +11,7 @@ use super::hand::Hold;
 use super::{Lay, ONE_POINT, What, Wrong, repeats, sheet_of};
 use crate::app::frame::plural;
 use crate::app::model_view::laid::{EVEN, Laid, Row as Piece, Survey};
-use crate::app::model_view::wrap_edit::WrapOp;
+use crate::app::model_view::wrap_edit::{NO_EDGE, WrapOp};
 use crate::app::model_view::wrap_paint::{MOST_ROOM, Paint};
 use crate::theme;
 use crate::ui::kit::button::{self, Button};
@@ -195,13 +195,18 @@ impl Lay {
             let to = self.draft.number(ui, "lay-size", tip, 1.0, w, |n| n.step(0.005, 3).unit("\u{d7}").ends([0.01, 100.0]).off(one));
             asked = to.map(|v| WrapOp::Size([v; 2])).or(asked);
         });
-        let rows: [&[(&str, &str, &str, Option<&str>, WrapOp)]; 2] = [
+        let seam = off.or(self.edges().is_empty().then_some(NO_EDGE));
+        let rows: [&[(&str, &str, &str, Option<&str>, WrapOp)]; 3] = [
             &[
                 ("lay-mirror", "Mirror", "Turns the whole piece over, left to right", None, WrapOp::Mirror),
                 ("lay-straighten", "Straighten", "The least turn of the whole piece that lines the edge that is picked up with the picture, or else its longest side", None, WrapOp::Straighten),
                 ("lay-pack", "Pack", &pack, Some("P"), WrapOp::Pack),
             ],
-            &[("lay-flat", "Lay flat", "Lays the picked faces out again from the model, as sharp as the rest, cut where they bend", Some("U"), WrapOp::Flat)],
+            &[("lay-flat", "Lay flat", "Lays the picked faces out again from the model, as sharp as the rest, cut where they bend and where you cut", Some("U"), WrapOp::Flat)],
+            &[
+                ("lay-cut", "Cut here", "Cuts the piece along the edges that are picked, or round the faces. Nothing moves yet: what is cut off is a piece of its own", Some("C"), WrapOp::Cut),
+                ("lay-join", "Join", "Lays the smaller piece along the larger where they are one edge of the model, with its paint. The edge it goes to is lit, dashed", Some("Shift+C"), WrapOp::Join),
+            ],
         ];
         for row in rows {
             let [x, y] = ui.cursor_screen_pos();
@@ -210,6 +215,7 @@ impl Lay {
                 if n > 0 {
                     ui.same_line_with_spacing(0.0, space::WORD);
                 }
+                let off = if matches!(op, WrapOp::Cut | WrapOp::Join) { seam } else { off };
                 let button = Button::new(id, words, does).key(key.map_or(Bound::None, Bound::Own)).off(off);
                 if button.show(ui) {
                     asked = Some(*op);

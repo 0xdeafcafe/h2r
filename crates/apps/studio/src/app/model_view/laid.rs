@@ -7,7 +7,7 @@
 //! it repeats.
 
 use std::cell::OnceCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 
 use bitmap_edit::unwrap::{self, FaceName, Lay, Line, Lines, Look, Unwrap};
@@ -168,10 +168,19 @@ pub struct Laid {
     pub spread: [f32; 2],
     colours: HashMap<u32, [u8; 3]>,
     points: OnceLock<points::Points>,
+    pub cuts: Cuts,
 }
+
+/// Where faces that lie side by side are cut apart: each by its triangle in
+/// the piece and the corner of that the side starts from, for both faces.
+pub type Cuts = Arc<BTreeSet<(u32, u8)>>;
 
 impl Laid {
     pub fn new(piece: &Piece, material: u16, tile: Tile, size: [u32; 2]) -> Self {
+        Self::cut(piece, material, tile, size, Cuts::default())
+    }
+
+    pub fn cut(piece: &Piece, material: u16, tile: Tile, size: [u32; 2], cuts: Cuts) -> Self {
         let vertices = &piece.model.model.vertices;
         let face = |(n, t, _): (u32, [u32; 3], u16)| {
             let corner = |i: u32| vertices.get(i as usize);
@@ -182,7 +191,8 @@ impl Laid {
             near.then_some(unwrap::Face { name, material: OURS, at: [a.position, b.position, c.position], uv })
         };
         let of = triangles(piece).into_iter().filter(|t| t.2 == material);
-        let unwrap = Unwrap::new(of.filter_map(face).collect());
+        let along = cuts.iter().map(|(face, k)| (FaceName { section: 0, face: *face }, *k)).collect();
+        let unwrap = Unwrap::cut(of.filter_map(face).collect(), &along);
         let round = |lines| unwrap::in_pixels(&unwrap.outline(OURS, lines, Lay::OnPicture), size);
         let (faces_round, pieces_round) = (round(Lines::Faces), round(Lines::Pieces));
         let (mut spread, mut stretched, mut colours) = ([1.0f32; 2], Vec::new(), HashMap::new());
@@ -194,7 +204,7 @@ impl Laid {
                 stretched.push((uv.map(|p| [p[0] * size[0] as f32, p[1] * size[1] as f32]), colour));
             }
         }
-        Self { material, size, tile, unwrap, faces_round, pieces_round, stretched, spread, colours, points: OnceLock::new() }
+        Self { material, size, tile, unwrap, faces_round, pieces_round, stretched, spread, colours, points: OnceLock::new(), cuts }
     }
 
     pub fn faces(&self) -> usize {

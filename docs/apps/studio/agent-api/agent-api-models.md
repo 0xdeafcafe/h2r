@@ -570,8 +570,9 @@ Code: `api/anim/player.rs`.
   piece one of them is in. `corners`, `[[face, corner]]` with corners from 0
   to 2, moves, turns or sizes those points alone, and the faces of the piece
   that have them stretch after them. `op` is `move`, `turn`, `size`, `mirror`,
-  `straighten`, `flat`, `own` or `pack`, and `by` is in pixels, degrees or
-  times. Every picture of the material lies the same way. `paint` (default
+  `straighten`, `flat`, `own`, `pack`, `cut` or `join`, and `by` is in
+  pixels, degrees or times. `cut` and `join` take the sides from each of
+  `corners` to the next corner of its face. Every picture of the material lies the same way. `paint` (default
   `true`) paints what the faces showed where they go, on every picture they
   share, in the same step, with `room` rings of pixels round it (0 to 16,
   default 2). `false` leaves the pictures. The result has the numbers of the

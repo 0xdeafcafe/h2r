@@ -34,8 +34,8 @@ const READ: MethodDef = def(
 
 const SET: MethodDef = def(
     m::MODEL_WRAP_SET,
-    "Changes how the pictures of one of a model's materials lie on it, as one step of Undo. material and picture are as in model.wrap.read, and faces its numbers for them; whole takes every piece one of them is in. corners instead moves, turns or sizes points alone, each as [face, corner from 0 to 2]: every face of the piece that has the point there stretches after it. op: move by [across,down] pixels; turn by degrees, clockwise, and size by [across,down] times, about the middle of them; mirror, left to right; straighten, the least turn that lines their longest side up; flat, laid out again from the model as sharp as the rest; own, to room nothing lies on; pack, every piece of the material beside the others (it takes no faces). Every picture of the material lies the same way. paint (default true) takes what is painted along: what the faces showed is painted where they go, on every picture they share, in the same step, with room rings of pixels round it (0 to 16, default 2), and what other faces of the model show is not painted over; false, and they show what is painted where they go. faces are what they are called after it, and said what there is to know of the pictures: one that repeats is not painted, and pixels others show are left. Refused when a picture can't be painted and paint is not false. Refused for a shape in a file every level shares, and with no level open to edit",
-    r#"{"tag":"string (hlmt, mode, vehi, bipd, weap or another object)","material?":"integer","picture?":"string","faces?":"[integer]","whole?":"bool","corners?":"[[integer,integer]]","op":"move|turn|size|mirror|straighten|flat|own|pack","by?":"number or [number,number]","paint?":"bool","room?":"integer"}"#,
+    "Changes how the pictures of one of a model's materials lie on it, as one step of Undo. material and picture are as in model.wrap.read, and faces its numbers for them; whole takes every piece one of them is in. corners instead moves, turns or sizes points alone, each as [face, corner from 0 to 2]: every face of the piece that has the point there stretches after it. op: move by [across,down] pixels; turn by degrees, clockwise, and size by [across,down] times, about the middle of them; mirror, left to right; straighten, the least turn that lines their longest side up; flat, laid out again from the model as sharp as the rest; own, to room nothing lies on; pack, every piece of the material beside the others (it takes no faces); cut, along the sides that go from corners to the next corner of their faces, so what is cut off is a piece of its own though nothing moves yet; join, the smaller piece laid along the larger at those sides, where both are one edge of the model. A cut nothing was moved at is kept while the level is open. Every picture of the material lies the same way. paint (default true) takes what is painted along: what the faces showed is painted where they go, on every picture they share, in the same step, with room rings of pixels round it (0 to 16, default 2), and what other faces of the model show is not painted over; false, and they show what is painted where they go. faces are what they are called after it, and said what there is to know of the pictures: one that repeats is not painted, and pixels others show are left. Refused when a picture can't be painted and paint is not false. Refused for a shape in a file every level shares, and with no level open to edit",
+    r#"{"tag":"string (hlmt, mode, vehi, bipd, weap or another object)","material?":"integer","picture?":"string","faces?":"[integer]","whole?":"bool","corners?":"[[integer,integer]]","op":"move|turn|size|mirror|straighten|flat|own|pack|cut|join","by?":"number or [number,number]","paint?":"bool","room?":"integer"}"#,
     r#"{"faces":"[integer]","said":"[string]"}"#,
     r#"{"tag":"bipd:invented\\stickman","faces":[0],"op":"flat"}"#,
 );
@@ -70,7 +70,9 @@ fn op(p: &P) -> Result<WrapOp, RpcError> {
         "flat" => WrapOp::Flat,
         "own" => WrapOp::Own,
         "pack" => WrapOp::Pack,
-        _ => return Err(invalid("op: move, turn, size, mirror, straighten, flat, own or pack")),
+        "cut" => WrapOp::Cut,
+        "join" => WrapOp::Join,
+        _ => return Err(invalid("op: move, turn, size, mirror, straighten, flat, own, pack, cut or join")),
     })
 }
 
@@ -98,13 +100,22 @@ fn set(app: &mut App, p: &P) -> Reply {
     if let Some(v) = p.get("corners") {
         let corners: Vec<(u32, u8)> = serde_json::from_value(v.clone()).map_err(|_| err(code::INVALID_PARAMS, "corners: a list of [face, corner]"))?;
         if p.get("faces").is_some() || p.get("whole").is_some() {
-            return Err(err(code::INVALID_PARAMS, "corners: goes without faces and whole"));
+            return Err(err(code::INVALID_PARAMS, "corners: go without faces and whole"));
         }
         let points = points(&laid, &corners).map_err(|why| err(code::INVALID_PARAMS, why))?;
+        if matches!(op, WrapOp::Cut | WrapOp::Join) {
+            let sides = corners.iter().filter_map(|(face, k)| laid.points().side_of(*face, [*k, (*k + 1) % 3])).collect();
+            let done = if op == WrapOp::Cut { app.wrap_cut(tag, &laid, &sides) } else { app.wrap_join(tag, &laid, &sides, paint) };
+            let Done { names, said } = done.map_err(|why| err(code::REFUSED, why))?;
+            return Ok(json!({ "faces": app.wrap_drawn(tag, &names), "said": said }));
+        }
         let map = laid.loose(&points).and_then(|l| op.map(l.ends)).ok_or_else(|| err(code::INVALID_PARAMS, "op: corners take move, turn or size"))?;
         let points: Vec<u32> = points.into_iter().collect();
         let Done { names, said } = app.wrap_points(tag, &laid, &points, map, paint).map_err(|why| err(code::REFUSED, why))?;
         return Ok(json!({ "faces": app.wrap_drawn(tag, &names), "said": said }));
+    }
+    if matches!(op, WrapOp::Cut | WrapOp::Join) {
+        return Err(err(code::INVALID_PARAMS, "corners: cut and join take the sides that start from some"));
     }
     let mut faces: Vec<u32> = match p.get("faces") {
         None => Vec::new(),
@@ -167,7 +178,8 @@ fn one_of(app: &mut App, p: &P) -> Result<Of, RpcError> {
         None => one.sheets.first(),
     };
     let size = sheet.and_then(|s| app.bitmap_picture(s.bitmap, s.image).ok()).map_or(BLANK, |p| [p.width.max(1), p.height.max(1)]);
-    let laid = Laid::new(&piece, one.material, sheet.and_then(|s| s.tile).unwrap_or_default(), size);
+    let cuts = app.wrap_cuts(tag, &piece);
+    let laid = Laid::cut(&piece, one.material, sheet.and_then(|s| s.tile).unwrap_or_default(), size, cuts);
     let picture = sheet.map(|s| s.name.clone());
     Ok(Of { mode, materials, picture, size, laid: Some(laid) })
 }

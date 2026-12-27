@@ -10,6 +10,8 @@ use bitmap_edit::unwrap::corner_key;
 use super::Laid;
 use super::held::{Ends, Map};
 
+mod seams;
+
 /// What a press picks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mode {
@@ -35,10 +37,23 @@ pub struct Points {
     of: BTreeMap<u32, [u32; 3]>,
     /// The sides, each once, by the points at their ends.
     sides: Vec<[u32; 2]>,
+    /// The same by the edge of the model each is.
+    edges: HashMap<[OnKey; 2], Vec<[u32; 2]>>,
 }
 
-fn ordered(a: u32, b: u32) -> [u32; 2] {
-    [a.min(b), a.max(b)]
+/// A place on the model, as far as two can be told apart.
+type OnKey = [i64; 3];
+
+/// A corner of the mesh and where it goes: its face as it is drawn, where it
+/// is on the model, and its new place as the mesh has it.
+pub(in crate::app::model_view) type Corner = (u32, [f32; 3], [f32; 2]);
+
+fn on_key(at: [f32; 3]) -> OnKey {
+    corner_key(at, [0.0; 2]).0
+}
+
+fn ordered<T: Ord>(a: T, b: T) -> [T; 2] {
+    if a <= b { [a, b] } else { [b, a] }
 }
 
 fn sides([a, b, c]: [u32; 3]) -> [[u32; 2]; 3] {
@@ -142,7 +157,17 @@ impl Points {
             every.extend(sides(points).into_iter().filter(|[a, b]| a != b));
         }
         out.sides = every.into_iter().collect();
+        for side in &out.sides {
+            let [a, b] = side.map(|p| on_key(out.on[p as usize]));
+            if a != b {
+                out.edges.entry(ordered(a, b)).or_default().push(*side);
+            }
+        }
         out
+    }
+
+    fn on_key(&self, point: u32) -> OnKey {
+        on_key(self.on[point as usize])
     }
 
     pub fn of(&self, face: u32) -> Option<[u32; 3]> {
@@ -176,8 +201,13 @@ impl Points {
 
     /// A face `side` is of, and which of its corners that is between.
     pub fn on_face(&self, side: [u32; 2]) -> Option<(u32, [u8; 2])> {
-        let of = |p: u32| self.corners[p as usize].iter();
-        of(side[0]).find_map(|(face, a)| of(side[1]).find(|(f, _)| f == face).map(|(_, b)| (*face, [*a, *b])))
+        self.faces_of(side).next()
+    }
+
+    /// Every such face.
+    pub fn faces_of(&self, side: [u32; 2]) -> impl Iterator<Item = (u32, [u8; 2])> {
+        let of = move |p: u32| self.corners[p as usize].iter();
+        of(side[0]).filter_map(move |(face, a)| of(side[1]).find(|(f, _)| f == face).map(|(_, b)| (*face, [*a, *b])))
     }
 }
 
@@ -262,16 +292,22 @@ impl Laid {
 
     /// Where the corners that are `points` lie once `map` moves those, as the
     /// mesh has them: the face and the place on the model of each.
-    pub(in crate::app::model_view) fn corners_at(&self, points: &[u32], map: &Map) -> Result<Vec<(u32, [f32; 3], [f32; 2])>, String> {
+    pub(in crate::app::model_view) fn corners_at(&self, points: &[u32], map: &Map) -> Result<Vec<Corner>, String> {
+        let all = self.points();
+        self.corners_to(points.iter().map(|p| (*p, map.at(all.at[*p as usize]), all.copy[*p as usize])))
+    }
+
+    /// The same for points that each go to a place of their own, on a copy
+    /// of the picture.
+    fn corners_to(&self, points: impl Iterator<Item = (u32, [f32; 2], [f32; 2])>) -> Result<Vec<Corner>, String> {
         let (size, all) = (self.pixels(), self.points());
         if self.tile.times.contains(&0.0) {
             return Err("Its material does not lay this picture over it".to_owned());
         }
         let mut out = Vec::new();
-        for p in points.iter().map(|p| *p as usize) {
-            let to = map.at(all.at[p]);
-            let uv = [0, 1].map(|i| (to[i] / size[i] + all.copy[p][i] - self.tile.from[i]) / self.tile.times[i]);
-            out.extend(all.corners[p].iter().map(|(face, _)| (*face, all.on[p], uv)));
+        for (p, to, copy) in points {
+            let uv = [0, 1].map(|i| (to[i] / size[i] + copy[i] - self.tile.from[i]) / self.tile.times[i]);
+            out.extend(all.corners[p as usize].iter().map(|(face, _)| (*face, all.on[p as usize], uv)));
         }
         Ok(out)
     }
@@ -290,35 +326,49 @@ impl Laid {
     /// What is at `spots` now.
     pub fn at_spots(&self, mode: Mode, spots: &[Vec<Spot>]) -> Picks {
         let all = self.points();
-        let key = |at: [f32; 3]| corner_key(at, [0.0; 2]).0;
-        let mut by: HashMap<_, Vec<u32>> = HashMap::new();
-        for (n, at) in all.on.iter().enumerate() {
-            by.entry(key(*at)).or_default().push(n as u32);
+        // Pieces that are apart have points in one place of the model: it is
+        // the one all of which lies the nearest.
+        fn nearest<T: Copy>(all: &Points, there: &[T], of: impl Fn(T) -> Vec<u32>, spot: &[Spot]) -> Option<T> {
+            let far = |t: &T| -> f32 {
+                let to = |p: &u32| {
+                    let same = spot.iter().filter(|(on, _)| on_key(*on) == all.on_key(*p));
+                    same.map(|(_, at)| (all.at[*p as usize][0] - at[0]).hypot(all.at[*p as usize][1] - at[1])).fold(f32::MAX, f32::min)
+                };
+                of(*t).iter().map(to).sum()
+            };
+            there.iter().copied().min_by(|a, b| far(a).total_cmp(&far(b)))
         }
-        let find = |(on, at): &Spot| {
-            let far = |p: &u32| (all.at[*p as usize][0] - at[0]).hypot(all.at[*p as usize][1] - at[1]);
-            by.get(&key(*on))?.iter().copied().min_by(|a, b| far(a).total_cmp(&far(b)))
-        };
+        fn by<const N: usize, T: Copy>(all: &Points, every: impl Iterator<Item = (T, [u32; N])>) -> HashMap<[OnKey; N], Vec<T>> {
+            let mut out: HashMap<_, Vec<T>> = HashMap::new();
+            for (what, points) in every {
+                out.entry(in_order(points.map(|p| all.on_key(p)))).or_default().push(what);
+            }
+            out
+        }
+        fn at<const N: usize>(spot: &[Spot]) -> Option<[OnKey; N]> {
+            let keys: Vec<OnKey> = spot.iter().map(|(on, _)| on_key(*on)).collect();
+            Some(in_order(keys.try_into().ok()?))
+        }
         let mut out = Picks { mode, ..Picks::default() };
-        let faces: HashMap<[u32; 3], u32> = all.of.iter().map(|(f, of)| (in_order(*of), *f)).collect();
-        for spot in spots {
-            let Some(points) = spot.iter().map(find).collect::<Option<Vec<u32>>>() else { continue };
-            match points[..] {
-                [p] => {
-                    out.points.insert(p);
-                }
-                [a, b] => {
-                    out.sides.insert(ordered(a, b));
-                }
-                [a, b, c] => out.faces.extend(faces.get(&in_order([a, b, c]))),
-                _ => {}
+        match mode {
+            Mode::Point => {
+                let there = by(all, (0..all.at.len() as u32).map(|p| (p, [p])));
+                out.points = spots.iter().filter_map(|s| nearest(all, there.get(&at::<1>(s)?)?, |p| vec![p], s)).collect();
+            }
+            Mode::Edge => {
+                let there = by(all, all.sides.iter().map(|s| (*s, *s)));
+                out.sides = spots.iter().filter_map(|s| nearest(all, there.get(&at::<2>(s)?)?, |p| p.to_vec(), s)).collect();
+            }
+            Mode::Face | Mode::Piece => {
+                let there = by(all, all.of.iter().map(|(f, of)| (*f, *of)));
+                out.faces = spots.iter().filter_map(|s| nearest(all, there.get(&at::<3>(s)?)?, |f| all.of[&f].to_vec(), s)).collect();
             }
         }
         out
     }
 }
 
-fn in_order(mut of: [u32; 3]) -> [u32; 3] {
+fn in_order<T: Ord, const N: usize>(mut of: [T; N]) -> [T; N] {
     of.sort_unstable();
     of
 }

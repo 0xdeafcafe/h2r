@@ -172,6 +172,8 @@ picked or under the pointer in one of the three views is lit in all of them.
 | Turn it | Drag beside a corner. `Shift` goes by 15 degrees |
 | **Mirror**, **Straighten** | The whole piece, left to right; the least turn that lines the edge that is picked up, or else its longest side |
 | **Lay flat**, `U` | The picked faces again from the model, as sharp as the rest, cut where they bend past 66 degrees |
+| **Cut here**, `C` | Cuts the piece along the edges that are picked, or round the faces. Nothing moves: what is cut off is a piece of its own, and **Lay flat** opens a cut that goes only part of the way |
+| **Join**, `Shift+C` | The smaller piece comes to lie along the larger where they are one edge of the model, turned, sized and turned over as that needs. The edge it goes to is lit, dashed |
 | **Pack**, `P` | Every piece beside the others with 4 pixels between, smaller only when they must be. Those that share a place still do |
 | **Give this its own** | One of several on a place goes to where nothing lies. The pane says how much it needs and how much is free |
 
@@ -180,6 +182,12 @@ picked or under the pointer in one of the three views is lit in all of them.
   of the picture are one point while they are of one piece, so a seam stays
   one. One point is moved, and not turned or sized. **Mirror**,
   **Straighten**, **Pack** and **Give this its own** take the whole piece.
+- A cut nothing was moved at has no place in the tags. The mesh flags it
+  (`edge_flags::SEAM`), so it is kept while the level is open and is gone once
+  the level is read again. One whose sides lie apart needs no flag.
+- An edge both sides of which are in one piece is joined halfway between them.
+  What a piece comes to lie on is not moved out of the way: **Pack** makes
+  room.
 - What is picked is found again by where it is once the model is drawn anew,
   and on another picture of the material.
 - `G`, `R` and `S` move, turn and size what is picked with the pointer and no
@@ -247,7 +255,8 @@ picked or under the pointer in one of the three views is lit in all of them.
 
 The reading is `crates/apps/studio/src/app/model_view/laid.rs`, what is said
 of the pieces `app/model_view/laid/pieces.rs`, what a move is to their corners
-and where there is room `app/model_view/laid/held.rs`, the change of the
+and where there is room `app/model_view/laid/held.rs`, cuts and joins
+`app/model_view/laid/points/seams.rs`, the change of the
 meshes `app/model_view/wrap_edit.rs`, the bench
 `crates/apps/studio/src/ui/screens/model/lay.rs`.
 
@@ -331,6 +340,7 @@ In Wrap:
 | Click, ⇧ click, drag, ⇧ drag | Pick, add or take away, pick in a box, add what is in it |
 | G, R, S | Move, turn, size with the pointer. X, Y keep it to a line |
 | U, P | Lay flat, pack |
+| C, ⇧C | Cut along the edges that are picked, join them |
 | Tab, N, with ⇧ back | The next piece, the next thing wrong |
 | Q, V, ⇧V | The next look, the next picture, two at once |
 
