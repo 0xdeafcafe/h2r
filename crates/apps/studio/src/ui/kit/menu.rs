@@ -138,11 +138,12 @@ pub(crate) fn popup<'ui>(ui: &'ui Ui, id: &str) -> Option<AnchoredPopup<'ui>> {
 }
 
 fn begin_popup<'ui>(ui: &'ui Ui, id: &str) -> Option<AnchoredPopup<'ui>> {
-    let _face = ui.push_style_color(StyleColor::PopupBg, t::POPUP);
-    let _edge = ui.push_style_color(StyleColor::Border, t::LINE);
-    let _padding = ui.push_style_var(StyleVar::WindowPadding(POPUP_INSET));
-    let _square = ui.push_style_var(StyleVar::PopupRounding(0.0));
-    let _border = ui.push_style_var(StyleVar::PopupBorderSize(1.0));
+    let _look = theme::Around::default()
+        .colour(StyleColor::PopupBg, t::POPUP)
+        .colour(StyleColor::Border, t::LINE)
+        .pair(sys::ImGuiStyleVar_WindowPadding, POPUP_INSET)
+        .one(sys::ImGuiStyleVar_PopupRounding, 0.0)
+        .one(sys::ImGuiStyleVar_PopupBorderSize, 1.0);
     popup_anchor::begin_placed(ui, id)
 }
 

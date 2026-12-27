@@ -2341,6 +2341,42 @@ fn push_frame(var: dear_imgui_rs::sys::ImGuiStyleVar, v: f32) {
     unsafe { dear_imgui_rs::sys::igPushStyleVar_Float(var, v) };
 }
 
+/// Styles round a popup's or a window's Begin, on the raw stack: they are on
+/// before it and come off once it is open, which the crate's tokens refuse.
+/// Dropping it takes them off.
+#[derive(Default)]
+pub(crate) struct Around {
+    colours: i32,
+    vars: i32,
+}
+
+impl Around {
+    pub(crate) fn colour(mut self, c: StyleColor, v: [f32; 4]) -> Self {
+        push_colour(c, v);
+        self.colours += 1;
+        self
+    }
+
+    pub(crate) fn pair(mut self, var: dear_imgui_rs::sys::ImGuiStyleVar, v: [f32; 2]) -> Self {
+        push_padding(var, v);
+        self.vars += 1;
+        self
+    }
+
+    pub(crate) fn one(mut self, var: dear_imgui_rs::sys::ImGuiStyleVar, v: f32) -> Self {
+        push_frame(var, v);
+        self.vars += 1;
+        self
+    }
+}
+
+impl Drop for Around {
+    fn drop(&mut self) {
+        pop_vars(self.vars);
+        pop_colours(self.colours);
+    }
+}
+
 /// A window with no padding, no round corners and no border, for one that
 /// draws its own: pushed on the raw stack around its Begin, where a token
 /// may not be dropped once it is open. Take the three back with
