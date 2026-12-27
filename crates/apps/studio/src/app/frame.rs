@@ -744,6 +744,8 @@ pub struct TagsHome {
     pub shared: bool,
     /// Under their classes rather than their folders.
     pub by_type: bool,
+    /// An owner and its parts, with other owners shown as links.
+    pub by_thing: bool,
     /// Search results as the folder tree rather than a flat list.
     pub search_tree: bool,
 }

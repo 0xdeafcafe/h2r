@@ -136,6 +136,8 @@ pub struct Start {
     pub can_cancel_read: bool,
     /// The open map's file name.
     pub file: Option<String>,
+    /// The open document's outgoing references, read by the disc worker.
+    pub links: Option<h2_web::tag_lists::MapTags>,
     /// The package of the open map when it was made here ([`super::made`]).
     pub made: Option<String>,
     /// It opened with the geometry that was saved of it ([`Lay`]).

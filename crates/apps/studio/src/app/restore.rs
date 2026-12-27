@@ -235,6 +235,7 @@ impl App {
             "tags_home": {
                 "maps": self.frame.tags_home.maps,
                 "shared": self.frame.tags_home.shared,
+                "by_thing": self.frame.tags_home.by_thing,
                 "by_type": self.frame.tags_home.by_type,
                 "search_tree": self.frame.tags_home.search_tree,
             },
@@ -679,6 +680,7 @@ impl App {
         self.frame.tags_home = super::frame::TagsHome {
             maps: home["maps"].as_array().into_iter().flatten().filter_map(|m| m.as_str().map(str::to_owned)).collect(),
             shared: home["shared"].as_bool().unwrap_or_default(),
+            by_thing: home["by_thing"] == true,
             by_type: home["by_type"].as_bool().unwrap_or_default(),
             search_tree: home["search_tree"].as_bool().unwrap_or_default(),
         };

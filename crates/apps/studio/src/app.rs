@@ -1660,6 +1660,7 @@ pub struct App {
     pub workspace: workspace::Workspace,
     /// The Index over the tags tree (`app::graph`).
     pub graph: graph::GraphState,
+    pub(crate) things: graph::things::Cache,
     /// The frame: the chain of hops (`app::frame`).
     pub frame: Box<frame::Frame>,
     /// Here's share per kind of bench (`app::bench_share`).
@@ -1924,6 +1925,7 @@ impl App {
             command_panel: None,
             workspace: Default::default(),
             graph: Default::default(),
+            things: Default::default(),
             frame: Default::default(),
             bench_share: Default::default(),
             patch_state: Default::default(),

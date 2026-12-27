@@ -699,9 +699,13 @@ impl WebStudio {
     /// the map that is open, and ask for its level.
     pub fn open_ranges(&mut self, file: String, sent: Vec<u8>, laid: bool) {
         self.read();
-        let loaded = Ranges::decode(&sent).and_then(|r| match too_big(&file, r.held()) {
-            Some(why) => Err(why),
-            None => SentMap::new(r),
+        let loaded = Ranges::decode(&sent).and_then(|mut r| {
+            if let Some(why) = too_big(&file, r.held() + r.links.len() as u64) {
+                return Err(why);
+            }
+            let links = (!r.links.is_empty()).then(|| h2_web::tag_lists::MapTags::decode(&r.links)).transpose()?;
+            r.links = Vec::new();
+            Ok((SentMap::new(r)?, links))
         });
         // The decoded ranges are the copy that is kept.
         drop(sent);
@@ -709,14 +713,15 @@ impl WebStudio {
         let made = self.awaits.take().filter(|name| made::path_of(name).ends_with(&format!("/{file}")));
         let start = self.editor.start_mut();
         let was = (start.file.replace(file.clone()), std::mem::replace(&mut start.made, made));
-        let loaded = loaded.and_then(|map| {
+        let loaded = loaded.and_then(|(map, links)| {
             let bytes = self.disc_bytes(vec![(file.clone(), map)]);
             let files = self.files.with_disc(&bytes).map_err(|e| e.to_string())?;
             let level = self.editor.open_tags(&files, &scenario::maps_path(&file), self.restart.opening)?;
-            Ok((files, bytes, level))
+            Ok((files, bytes, level, links))
         });
         match loaded {
-            Ok((files, bytes, level)) => {
+            Ok((files, bytes, level, links)) => {
+                self.editor.start_mut().links = links;
                 files.install();
                 self.files = files;
                 self.map = self.map_requested.take();
@@ -948,7 +953,7 @@ impl WebStudio {
         if let Some(file) = self.editor.start_mut().file.take() {
             self.editor.close();
             let start = self.editor.start_mut();
-            (start.bytes, start.made) = (None, None);
+            (start.bytes, start.made, start.links) = (None, None, None);
             self.files = self.files.without_map();
             self.files.install();
             self.say(Tone::Info, format!("Closed {file}"));

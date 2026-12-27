@@ -119,3 +119,28 @@ fn a_map_has_the_key_of_its_header_wherever_it_lies() {
     other[0x2d0] ^= 1;
     assert_ne!(key(Bytes::new(&other), 0, len).unwrap(), alone);
 }
+
+#[test]
+fn the_worker_keeps_player_slots_even_when_the_model_is_shared() {
+    let mut set = TagSet::new(CacheType::Multiplayer, "slots", "invented\\slots");
+    for group in [b"matg", b"scnr", b"weap", b"mode"] {
+        set.add_group(cc(group), None, None);
+    }
+    let model = set.add_tag(cc(b"mode"), "draw", TagPayload::Built(Block::zeroed(4))).unwrap();
+    let mut players = Block::zeroed(0xbc);
+    players.tag_ref(0, model);
+    let mut globals = Block::zeroed(0x284);
+    globals.block(0x138, 1, players);
+    set.globals = set.add_tag(cc(b"matg"), "globals", TagPayload::Built(globals)).unwrap();
+    set.scenario = set.add_tag(cc(b"scnr"), "invented\\slots", TagPayload::Built(Block::zeroed(0x3e0))).unwrap();
+    let mut arms = Block::zeroed(0x20);
+    arms.tag_ref(0, model).tag_ref(0x10, model);
+    let mut weapon = Block::zeroed(0x31c);
+    weapon.block(0x2a8, 2, arms);
+    set.add_tag(cc(b"weap"), "bolt", TagPayload::Built(weapon)).unwrap();
+    let list = listed(set.build().unwrap().0, Registry::builtin());
+    let it = |s| list.tags.iter().find(|t| t.key.path == s).unwrap();
+    assert_eq!(it("globals").slots, [(0, 0, 0)]);
+    assert_eq!(it("bolt").slots, [(0, 0, 0), (1, 0, 0)]);
+    assert_eq!(MapTags::decode(&list.encode()).unwrap(), list);
+}

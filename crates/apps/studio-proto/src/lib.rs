@@ -313,6 +313,7 @@ pub mod method {
     // and the Timeline (api/bench.rs; docs/apps/studio/frame.md).
     pub const NODE_COLUMN: &str = "node.column";
     pub const LIBRARY_LIST: &str = "library.list";
+    pub const LIBRARY_THING: &str = "library.thing";
     // What fills the Tags home beside the tree (api/tags_side.rs).
     pub const TAGS_SIDE: &str = "tags.side";
     pub const BENCH_LIVE: &str = "bench.live";

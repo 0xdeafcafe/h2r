@@ -132,8 +132,8 @@ impl App {
         let map = self.map_called(file);
         match got.and_then(MapTags::decode) {
             Ok(list) => {
-                let tags = list.tags.into_iter().map(|t| (t.key, t.uses)).collect();
-                self.every_map.gathered.add(&map, list.scenario, tags);
+                let tags = list.tags.into_iter().map(|t| (t.key, t.uses, t.slots)).collect();
+                self.every_map.gathered.add_slots(&map, list.scenario, tags);
             }
             Err(why) => self.every_map.failed.push(format!("{file}: {why}")),
         }
