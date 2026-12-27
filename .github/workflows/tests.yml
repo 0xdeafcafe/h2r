@@ -299,6 +299,16 @@ jobs:
           pattern: ${{ inputs.suite }}-junit-*
           merge-multiple: true
           path: ${{ runner.temp }}/proof
+      # A different lane can finish while this one compiles. Merge into
+      # the latest snapshot so we do not restore an unrelated failed pass.
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        if: &publish >-
+          inputs.filter == '' && github.ref == 'refs/heads/master' &&
+          (github.event_name == 'schedule' || github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        with:
+          path: ${{ runner.temp }}/proof/ledger.json
+          key: passes-v1-${{ inputs.suite }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: passes-v1-${{ inputs.suite }}-
       - name: Compare with previous passes
         shell: bash
         env:
@@ -312,7 +322,7 @@ jobs:
           if [[ $RUNNER_OS == Windows ]]; then tool=xtask.exe; fi
           "$dir/$tool" ci-record "$dir" "$RESULT"
       - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        if: inputs.filter == '' && github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+        if: *publish
         with:
           path: ${{ runner.temp }}/proof/ledger.json
           key: passes-v1-${{ inputs.suite }}-${{ github.run_id }}-${{ github.run_attempt }}

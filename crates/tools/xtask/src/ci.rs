@@ -277,7 +277,13 @@ fn describe_failures(plan: &Plan, cases: &[report::Case]) -> Result<()> {
 pub fn record(args: &[String]) -> Result<()> {
     let [directory, status] = args else { bail!("ci-record DIR success|failure|incomplete"); };
     let dir = Path::new(directory);
-    let plan: Plan = serde_json::from_slice(&fs::read(dir.join("plan.json"))?)?;
+    let mut plan: Plan = serde_json::from_slice(&fs::read(dir.join("plan.json"))?)?;
+    // The part summaries compare against the original plan. Preserve
+    // unrelated results published by other lanes since planning.
+    let latest = dir.join("ledger.json");
+    if latest.is_file() {
+        plan.previous.passed = read_previous(&latest)?.passed;
+    }
     let mut reports = Vec::new();
     for part in 1..=plan.parts {
         let path = dir.join(format!("part-{part}.xml"));
@@ -302,6 +308,27 @@ pub fn record(args: &[String]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn full_suites_include_every_package_and_the_standalone_apple_checks() {
+        let names: Names = [MAC, STUDIO, APPLE, "another"].into_iter()
+            .flat_map(|group| group.split(',')).map(str::to_owned).collect();
+        let members: Vec<_> = names.iter().map(|name| serde_json::json!({
+            "name": name, "manifest_path": format!("/repo/{name}/Cargo.toml")
+        })).collect();
+        let ws = Workspace::from_metadata(&serde_json::json!({
+            "workspace_root": "/repo", "packages": members
+        }).to_string()).unwrap();
+        let suite = |id| packages(&ws, id, "").unwrap();
+        let mac = suite("mac");
+        let linux = suite("studio");
+        let other = suite("workspace");
+        assert!(suite("apple").is_subset(&mac));
+        assert_eq!(mac.intersection(&linux).cloned().collect::<Names>(), Names::from(["studio".into()]));
+        assert_eq!(other, Names::from(["another".into()]));
+        assert_eq!(mac.into_iter().chain(linux).chain(other).collect::<Names>(), names);
+        assert!(packages(&ws, "branch", "studio,missing").is_err());
+    }
+
     #[test]
     fn only_a_complete_run_can_prove_the_other_packages() {
         let plan = || Plan {
