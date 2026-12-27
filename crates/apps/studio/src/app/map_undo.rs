@@ -10,8 +10,12 @@
 //!
 //! Redo takes the oldest undone step, unless a newer one was made after it
 //! was undone: that step made it wrong. A tag's tab still steps its own
-//! edits alone (`App::undo_redo_doc`).
+//! edits alone (`App::undo_redo_doc`). A model's page steps the timeline
+//! with the meshes' steps in their place in it ([`App::model_step`]): the
+//! geometry session numbers its steps on the same counter.
 use super::App;
+#[cfg(feature = "native")]
+use super::modeling::ModelAction;
 
 /// Which stack a step of the map is on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,7 +50,11 @@ impl App {
 
     /// The map's step Redo takes next, and its number.
     fn map_redo(&self) -> Option<(Stack, u64)> {
-        let floor = self.map_top().map_or(0, |(_, serial)| serial);
+        self.map_redo_over(self.map_top().map_or(0, |(_, serial)| serial))
+    }
+
+    /// The map's oldest undone step newer than `floor`.
+    fn map_redo_over(&self, floor: u64) -> Option<(Stack, u64)> {
         let placements = self.session.redo_serial().filter(|serial| *serial > floor);
         [
             (Stack::Placements, placements),
@@ -66,15 +74,58 @@ impl App {
         (self.map_top().is_some(), self.map_redo().is_some())
     }
 
+    /// The step Undo (`undo`) or Redo takes next on a model's page: a
+    /// mesh's (`None`), or one of the map's.
+    #[cfg(feature = "native")]
+    fn model_next(&self, undo: bool) -> Option<Option<(Stack, u64)>> {
+        let mesh = &self.modeling.session;
+        let (top, mesh_top) = (self.map_top(), mesh.step_serial());
+        let number = |step: Option<(Stack, u64)>| step.map(|(_, serial)| serial);
+        if undo {
+            return if mesh_top > number(top) { Some(None) } else { top.map(Some) };
+        }
+        let floor = number(top).max(mesh_top).unwrap_or(0);
+        let (redo, mesh_redo) = (self.map_redo_over(floor), mesh.redo_serial().filter(|serial| *serial > floor));
+        match (redo, mesh_redo) {
+            (Some((_, map)), Some(mesh)) if mesh < map => Some(None),
+            (Some(step), _) => Some(Some(step)),
+            (None, Some(_)) => Some(None),
+            (None, None) => None,
+        }
+    }
+
+    /// Whether a model's page can undo, and redo.
+    #[cfg(feature = "native")]
+    pub(super) fn model_can(&self) -> (bool, bool) {
+        (self.model_next(true).is_some(), self.model_next(false).is_some())
+    }
+
+    /// One step of the model in front back (`undo`) or again: the newest of
+    /// the map's and the open meshes'. `false` with none to take.
+    #[cfg(feature = "native")]
+    pub(super) fn model_step(&mut self, undo: bool) -> bool {
+        self.sync_tags();
+        match self.model_next(undo) {
+            None => false,
+            Some(Some(step)) => self.take_map_step(step, undo),
+            Some(None) => {
+                self.run_model(if undo { ModelAction::Undo } else { ModelAction::Redo });
+                true
+            }
+        }
+    }
+
     /// One step of the map back (`undo`) or again, said in the log.
     /// `false` with none to take. One a compiled script stands on is not
     /// taken, and the log says why.
     pub(super) fn map_step(&mut self, undo: bool) -> bool {
         self.sync_tags();
         let next = if undo { self.map_top() } else { self.map_redo() };
-        let Some((stack, serial)) = next else {
-            return false;
-        };
+        next.is_some_and(|step| self.take_map_step(step, undo))
+    }
+
+    /// Step `serial` of `stack` back (`undo`) or again.
+    fn take_map_step(&mut self, (stack, serial): (Stack, u64), undo: bool) -> bool {
         match stack {
             Stack::Placements => {
                 if let Some(why) = self.session.step_refusal(undo) {

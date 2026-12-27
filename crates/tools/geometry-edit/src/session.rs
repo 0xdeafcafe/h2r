@@ -6,6 +6,7 @@ use tags::bytes::u32_at;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::io::{Read, Seek};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use collision_build::coll;
@@ -372,6 +373,9 @@ struct State {
     /// The bones a section's weights name once an edit added some
     /// ([`rig`]): its own node map and then the new ones.
     bones: Vec<(Target, Arc<Vec<u8>>)>,
+    /// The number of the step that made this state
+    /// ([`GeometrySession::step_serial`]).
+    step: u64,
 }
 
 impl State {
@@ -389,6 +393,8 @@ pub struct GeometrySession {
     drafted: BTreeMap<TagId, Vec<rig::Bone>>,
     state: State,
     undo: UndoStack<State>,
+    /// What the steps are numbered on ([`Self::share_steps`]).
+    steps: Arc<AtomicU64>,
     /// The target the window shows in edit mode.
     pub active: Option<Target>,
     /// Bumps on every change of a mesh (undo included), for redraws.
@@ -818,7 +824,7 @@ impl GeometrySession {
             return Ok(false);
         }
         let before = self.state.clone();
-        self.undo.record(before);
+        self.record(before, None);
         if on {
             self.state.lower_lods.push(t);
         } else {
@@ -1061,6 +1067,34 @@ impl GeometrySession {
         self.apply(target, &[MeshOp::ReplacePolygons { faces }], None)
     }
 
+    /// The polygons of each open collision BSP of `made` replaced, as ONE
+    /// undo step: all of them or, when one does not compile, none. The
+    /// refusal names the BSP.
+    pub fn replace_collision(&mut self, made: Vec<(Target, Vec<PolygonFace>)>) -> Result<(), Error> {
+        let mut staged = Vec::with_capacity(made.len());
+        for (t, faces) in made {
+            let Some(Source::Coll { source, index }) = self.find(t).map(|o| &o.source) else {
+                return Err(Error::NotOpen(t.id()));
+            };
+            let ops = vec![MeshOp::ReplacePolygons { faces }];
+            let (mesh, _) = self.stage(t, &ops)?;
+            source
+                .writes(*index, &coll::polygons_from_mesh(&mesh))
+                .map_err(|reason| Error::Refused { target: t.id(), reason })?;
+            staged.push((t, ops, mesh));
+        }
+        if staged.is_empty() {
+            return Ok(());
+        }
+        let before = self.state.clone();
+        self.record(before, None);
+        for (t, ops, mesh) in staged {
+            self.put_mesh(t, &ops, mesh);
+        }
+        self.rev += 1;
+        Ok(())
+    }
+
     /// `ops` run on a copy of an open target's mesh: the result and what
     /// the last op did, with the refusals that hold before any write.
     fn stage(&self, t: Target, ops: &[MeshOp]) -> Result<(Mesh, OpResult), Error> {
@@ -1165,10 +1199,7 @@ impl GeometrySession {
             })?
         };
         let before = self.state.clone();
-        match merge {
-            Some(key) => self.undo.record_coalesced(before, key),
-            None => self.undo.record(before),
-        }
+        self.record(before, merge);
         self.put_mesh(t, ops, mesh);
         if let Some(change) = level {
             self.put_level(t.tag, change);
@@ -1239,10 +1270,7 @@ impl GeometrySession {
             }
         }
         let before = self.state.clone();
-        match merge {
-            Some(key) => self.undo.record_coalesced(before, key),
-            None => self.undo.record(before),
-        }
+        self.record(before, merge);
         let mut out = Vec::with_capacity(staged.len());
         for (t, ops, mesh, last) in staged {
             self.put_mesh(t, ops, mesh);
@@ -1375,7 +1403,7 @@ impl GeometrySession {
             return false;
         }
         self.seal();
-        self.undo.record(self.state.clone());
+        self.record(self.state.clone(), None);
         if let Some(edit) = edit {
             self.state.boxes.insert(tag, Arc::new(edit));
         } else {
@@ -1383,6 +1411,32 @@ impl GeometrySession {
         }
         self.rev += 1;
         true
+    }
+
+    /// Number the steps from here on `steps`, which the map's other
+    /// documents number theirs on: whoever holds them can undo in one order.
+    pub fn share_steps(&mut self, steps: Arc<AtomicU64>) {
+        self.steps = steps;
+    }
+
+    /// The number of the step [`Self::undo`] takes.
+    pub fn step_serial(&self) -> Option<u64> {
+        self.undo.can_undo().then_some(self.state.step)
+    }
+
+    /// The number of the step [`Self::redo`] takes.
+    pub fn redo_serial(&self) -> Option<u64> {
+        self.undo.next_redo().map(|state| state.step)
+    }
+
+    /// `before` as an undo step, or with `merge` as part of the last one
+    /// that had it. The change itself follows.
+    fn record(&mut self, before: State, merge: Option<u64>) {
+        match merge {
+            Some(key) => self.undo.record_coalesced(before, key),
+            None => self.undo.record(before),
+        }
+        self.state.step = self.steps.fetch_add(1, Ordering::Relaxed) + 1;
     }
 
     /// End a run of merged steps. A drag on a cluster in step has its

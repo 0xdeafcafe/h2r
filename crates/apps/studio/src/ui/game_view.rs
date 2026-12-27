@@ -584,25 +584,11 @@ const KEYS: &[(Key, &str)] = &[
     (Key::GraveAccent, "Backquote"),
 ];
 
-/// The first gamepad's buttons as the window reports them: imgui folds the
-/// platform's pads into its gamepad keys (the sticks and triggers lean on
-/// or off: they are digital here).
-const PAD_KEYS: &[(Key, &str)] = &[
-    (Key::GamepadFaceDown, "a"), (Key::GamepadFaceRight, "b"),
-    (Key::GamepadFaceLeft, "x"), (Key::GamepadFaceUp, "y"),
-    (Key::GamepadR1, "black"), (Key::GamepadL1, "white"),
-    (Key::GamepadL2, "lt"), (Key::GamepadR2, "rt"),
-    (Key::GamepadDpadUp, "up"), (Key::GamepadDpadDown, "down"),
-    (Key::GamepadDpadLeft, "left"), (Key::GamepadDpadRight, "right"),
-    (Key::GamepadStart, "start"), (Key::GamepadBack, "back"),
-    (Key::GamepadL3, "ls"), (Key::GamepadR3, "rs"),
-];
-
-/// The devices this frame, for `play::input`.
+/// The devices this frame, for `play::input`. The controller is not Dear
+/// ImGui's: [`crate::pads::held`] has how far its sticks are over.
 fn sample(ui: &Ui) -> Frame {
     let io = ui.io();
     let down = |k: Key| ui.is_key_down(k);
-    let axis = |neg: Key, pos: Key| f32::from(u8::from(down(pos))) - f32::from(u8::from(down(neg)));
     let mouse = [
         (MouseButton::Left, PadMouse::Left),
         (MouseButton::Right, PadMouse::Right),
@@ -611,28 +597,11 @@ fn sample(ui: &Ui) -> Frame {
         (MouseButton::Extra2, PadMouse::Forward),
     ];
     let delta = io.mouse_delta();
-    let buttons: Vec<&'static str> = PAD_KEYS
-        .iter()
-        .filter(|(k, name)| down(*k) && !matches!(*name, "lt" | "rt"))
-        .map(|(_, name)| *name)
-        .collect();
     Frame {
         keys: KEYS.iter().filter(|(k, _)| down(*k)).map(|(_, name)| *name).collect(),
         mouse: mouse.iter().filter(|(b, _)| ui.is_mouse_down(*b)).map(|(_, m)| *m).collect(),
         look: (f64::from(delta[0]), f64::from(delta[1])),
-        pad: PadSample {
-            buttons,
-            left: [
-                axis(Key::GamepadLStickLeft, Key::GamepadLStickRight),
-                axis(Key::GamepadLStickDown, Key::GamepadLStickUp),
-            ],
-            right: [
-                axis(Key::GamepadRStickLeft, Key::GamepadRStickRight),
-                axis(Key::GamepadRStickDown, Key::GamepadRStickUp),
-            ],
-            lt: f32::from(u8::from(down(Key::GamepadL2))),
-            rt: f32::from(u8::from(down(Key::GamepadR2))),
-        },
+        pad: PadSample::of(&crate::pads::held()),
     }
 }
 

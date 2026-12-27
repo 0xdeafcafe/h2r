@@ -30,6 +30,7 @@ pub mod outliner {
 }
 pub(crate) mod screens;
 pub(crate) mod shell;
+mod string_ids;
 mod tag_explorer;
 pub mod tag_tree;
 pub mod tags;
@@ -56,6 +57,8 @@ pub(crate) struct Studio {
     chrome: shell::chrome::Chrome,
     /// The tags' form and its panes.
     pub(crate) tags: tags::TagsUi,
+    /// The names of the level, and what uses each.
+    string_ids: string_ids::StringIds,
     /// The card of the tag under the pointer.
     card: tags::preview::Card,
     /// A menu or a dialog was open in the frame before.
@@ -72,6 +75,7 @@ impl Studio {
             shell: shell::Shell::new(),
             chrome: Default::default(),
             tags: Default::default(),
+            string_ids: Default::default(),
             card: Default::default(),
             popup: false,
         }
@@ -94,6 +98,7 @@ impl Studio {
         self.keys(ui, app, &mut actions);
         let page = app.front_page();
         self.page_frame(ui, app, gpu, page, r, &mut actions);
+        string_ids::draw(ui, app, &mut self.string_ids, &mut actions);
         self.card.draw(ui, app);
         shell::doc_tabs::answer(&mut self.shell, app, &mut actions);
         if let Some(address) = shell::tab_menu::take_reveal() {

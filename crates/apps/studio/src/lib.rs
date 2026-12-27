@@ -22,6 +22,7 @@
 //!   pinned view, the request rules and adherence.
 //! - [`look`]: chosen concept to look: a key painting's regions qualified,
 //!   materials ranked, and the typed patch over the block-out.
+//! - [`pads`]: a controller plugged in, for what steers by one.
 //! - [`perf`]: frame timing (`studio.perf`, View > Performance) and when
 //!   the window redraws.
 //! - [`api`]: the agent API: every edit as a JSON method on a local
@@ -102,6 +103,8 @@ pub mod codex_link;
 #[cfg(feature = "native")]
 pub mod imagegen;
 pub mod imgui_errors;
+#[cfg(feature = "native")]
+pub mod pads;
 #[cfg(any(feature = "native", all(feature = "web", not(test))))]
 #[cfg_attr(not(feature = "native"), allow(dead_code))]
 pub mod perf;
@@ -157,7 +160,7 @@ static REGISTER_LEAF_SCREENS_FOR_TESTS: extern "C" fn() = {
     register
 };
 
-use dear_imgui_rs::{ConfigFlags, Context};
+use dear_imgui_rs::{BackendFlags, ConfigFlags, Context};
 
 /// A Dear ImGui context set up the studio's way: docking on (the web
 /// shell's panels dock; the window's frame pins its parts and docks
@@ -188,6 +191,9 @@ pub fn context(ini: Option<std::path::PathBuf>) -> (Context, theme::Fonts) {
     let mut flags = io.config_flags();
     flags.insert(ConfigFlags::DOCKING_ENABLE);
     io.set_config_flags(flags);
+    // Without it Dear ImGui lets go of every gamepad key each frame, whoever
+    // fills them (`ui::kit::pad`).
+    io.set_backend_flags(io.backend_flags() | BackendFlags::HAS_GAMEPAD);
     install_clipboard(&mut ctx);
     settle(&mut ctx);
     let fonts = theme::load_fonts(&mut ctx);

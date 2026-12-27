@@ -44,6 +44,8 @@ With no level open there is no choice and the bar says **Every level**.
 | Drag a number | Changes it; ⇧ finer, ⌥ coarser. The game shows it as it moves |
 | Click the old value | Puts it back |
 | Drop a tag on a reference | Sets it, if the field takes that kind |
+| **used by 9** on a name | How many fields use it. The icon beside it lists them, and every other name of the level, to pick, make, rename or merge |
+| **Steer in 3D** beside a marker, a camera, a bone or a joint | Places it over the model ([below](#steer-in-3d)) |
 | ⌘C, ⌘V on rows | Copies fields by name, so they paste into another tag |
 
 The value column never moves. A deeper level takes its rail from the label's
@@ -51,6 +53,50 @@ side. A number with two ends, a vector or an angle pair shares the column.
 
 A blue bar is a change for every level. A gold bar is a change for this level
 alone, and the grey words after the field say what it is everywhere else.
+
+## Steer in 3D
+
+A field that places a camera, a marker, a bone or a joint has **Steer in 3D**
+at its right and on its right click. It opens the model with the thing on it
+(`ui/screens/tag/steer.rs`, `app/steer.rs`). A thing placed in the level is
+steered in the World ([editor-scenario.md](../editor-scenario.md#steer-in-3d)).
+
+```text
+ Steer turret
+ [From outside|From the marker]                                  [light][fit]
+                     the model, and the thing with its rings
+                                                             [What it sees  ]
+ Drag a ring to turn it          [Back to 0.00, 0.00, 1.00]  [Keep]  [Cancel]
+```
+
+| Field | Steers | Shown over |
+|---|---|---|
+| `translation` of a render model's marker | The marker, on its bone | The render model |
+| `camera_marker_name` and `camera_submerged_marker_name` of a vehicle, a character or a seat, and a seat's `seat_marker_name` and `entry_marker_name` | The marker of that name, in the render model | The vehicle or the character |
+| `position` of a camera track's point | The point, from the camera marker of the first vehicle or character that uses the track. It moves and tilts only | That vehicle or character |
+| `translation` of a render model's or a model's `nodes` | The bone at rest, from the one it hangs from. What hangs from it goes along, and no vertex moves | The model |
+| Either `position` of a physics model's ragdoll joint, limited hinge or ball and socket | The joint, on that body. The other body's place moves by as much, so the two stay joined at rest (`app/steer/joint.rs`) | The first model that uses the physics |
+
+| Way | From outside | Through it |
+|---|---|---|
+| Mouse | A ring turns it, a drag on the thing moves it across the view, a drag beside them looks round, the wheel goes nearer | A drag turns it, the wheel goes ahead |
+| Keyboard | Tab to the thing or to a ring's knob, then the arrows, Page Up and Page Down | The arrows, + and -. W A S D fly it, Q and E down and up |
+| Controller | Left stick moves it, right stick turns and tilts it, triggers lower and lift it, bumpers lean it, A keeps, B cancels | The same |
+
+⇧ makes the mouse and the keys ten times finer. The corner shows the other
+view, and a press changes the two over. Through a camera the picture has the
+game's shape, 70 degrees across at 4:3.
+
+Nothing is written while it is steered. Return keeps it in one undo step, and
+Escape or Cancel leaves the tag as it was. A marker of the render model is
+shared by everything that uses the model, so the change shows on all of them.
+A bone is written in every list that has it, as the Rig screen does
+(`App::edit_bones`); the picture shows it moved once it is kept.
+The order of a camera track's points is not checked here; the
+[camera track editor](../camera-tracks.md) says when they are out of order.
+
+A controller works the dialog only while Studio is the window in front and no
+game on this machine is being played.
 
 ## Library
 
@@ -67,7 +113,7 @@ alone, and the grey words after the field say what it is everywhere else.
 
 | Pane | Holds |
 |---|---|
-| Preview | A model turned by a drag, a sound, a picture, an effect. Its tabs depend on the kind: **Look**, **Materials**, **Play**, and **Drive**, **Fire**, **Damage** in the running game. **Show in the game** sends the tag there |
+| Preview | A model turned by a drag or a [controller](../component-kit.md#a-controller), a sound, a picture, an effect. Its tabs depend on the kind: **Look**, **Materials**, **Play**, and **Drive**, **Fire**, **Damage** in the running game. **Show in the game** sends the tag there |
 | Changes | What differs, with the old and the new value, blue for every level and gold for the open one. Click goes to the field, the arrow puts it back. **Put in** the package saves this tag's changes and no other's (`App::put_in_package`). Right click: the same, **On in** the package that holds it, and **Levels it is for** |
 | Used by, Uses | Tags and levels, grouped, with a count on the tab. Double click opens at the field |
 | History | Kept points; a click compares, **Put back** restores. Under them the saved changes that touched the tag |

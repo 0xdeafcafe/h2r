@@ -157,7 +157,9 @@ Scenario tool's commands, and save as those do.
   another document of the map takes one. `doc.undo {"doc": "map"}` and
   `{"doc": "tags"}` name the same timeline. A tag's tab steps that tag's
   edits alone, and a browsed map's draft has a stack of its own
-  (`app/map_undo.rs`).
+  (`app/map_undo.rs`). A model's page steps the timeline with the steps of
+  the meshes in it (`EditOwner::Model`, `App::model_step`): the geometry
+  session numbers its steps on the same counter.
 - **Live apply.** With a paired game in Edit, each edit goes to the game
   by its effect (live-mirror.md, "How an edit applies"): the same
   chips, the same pending list, the same session rules. A unique copy

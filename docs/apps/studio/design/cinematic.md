@@ -35,7 +35,7 @@ What a row, a bar or a key is of shows in **Properties** at the right.
 
 | **See** | Shows |
 |---|---|
-| The shot | Through the camera at this moment. Drag moves the camera while the lock is on |
+| The shot | Through the camera at this moment. A drag or a [controller](../component-kit.md#a-controller) moves the camera while the lock is on |
 | The level | From anywhere, with each camera, its path and each mark drawn. Drag a camera or a mark |
 | Both | The shot in the corner of the level. A click swaps them |
 

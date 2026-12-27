@@ -1083,6 +1083,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::BITMAP_TURN
         | m::BITMAP_MOVE
         | m::BITMAP_ADJUST_PREVIEW
+        | m::BITMAP_RECOLOUR
         | m::BITMAP_SAVE => {
             // The invented textured map: its floor bitmap is 4 by 4,
             // one `A8R8G8B8` colour.
@@ -1336,9 +1337,14 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         // The Model tab's fixture: the two-bone model with a second
         // permutation and an hlmt variant (api/anim/player_tests.rs).
         m::MODEL_SETUP_READ | m::MODEL_SETUP_SET | m::MODEL_DAMAGE_READ | m::MODEL_DAMAGE_SET | m::MODEL_DAMAGE_HIT
-        | m::MODEL_LOOK_OWN_HEALTH | m::MODEL_LOOK_USERS | m::ANIM_PLAY | m::ANIM_SAMPLE | m::ANIM_PORT => {
+        | m::MODEL_LOOK_OWN_HEALTH | m::MODEL_LOOK_USERS | m::MODEL_BUMPS_READ | m::MODEL_BUMPS_MAKE | m::MODEL_WRAP_READ | m::MODEL_NEEDS | m::MODEL_START
+        | m::ANIM_PLAY | m::ANIM_SAMPLE | m::ANIM_PORT => {
             let map = t.path("model.map");
-            std::fs::write(&map, super::anim::tests::anim_map_with(true, true)).unwrap();
+            let bytes = match name {
+                m::MODEL_BUMPS_READ | m::MODEL_BUMPS_MAKE | m::MODEL_WRAP_READ | m::MODEL_NEEDS | m::MODEL_START => super::anim::tests::anim_map_solid(),
+                _ => super::anim::tests::anim_map_with(true, true),
+            };
+            std::fs::write(&map, bytes).unwrap();
             if name == m::MODEL_LOOK_OWN_HEALTH {
                 app.edits_to_target();
             }

@@ -5,17 +5,20 @@
 //! the app's (`app::model_view`), shared with `model.setup.*`, `anim.play`
 //! and `anim.port`; this keeps only the uploaded picture.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use dear_imgui_rs::{TextureId, Ui};
 use dear_imgui_wgpu::ExternalTextureId;
 use map::TagId;
+use scenario_edit::geometry::Camera;
 
 use super::rich::ViewCx;
 use crate::App;
 use crate::app::Action;
 use crate::app::map_pack::Picture;
 use crate::app::model_view::{self, Posed, Shading};
+use crate::ui::kit::stage::StageHit;
 use crate::ui::map_list::MapListUi;
 use crate::viewport::Gpu;
 
@@ -35,6 +38,8 @@ enum Texture {
 struct Drawn {
     texture: Texture,
     triangles: usize,
+    /// The model at rest.
+    bounds: ([f32; 3], [f32; 3]),
 }
 
 /// The picture last drawn, and what it was drawn of.
@@ -46,25 +51,76 @@ pub struct ModelUi {
 impl ModelUi {
     fn forget(&mut self, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
         if let Some((_, Ok(drawn))) = self.shown.take() {
-            match drawn.texture {
-                Texture::Gpu { id, .. } => {
-                    let _ = gpu.renderer.unregister_external_texture(id);
-                }
-                Texture::Cpu(_) => pictures.forget(gpu, "model-view"),
-            }
+            drawn.forget(gpu, pictures, "model-view");
         }
     }
 }
 
-/// The model posed for a well `view` points wide and high, drawn again only
-/// when anything it shows changes.
-fn redraw(ui: &Ui, app: &mut App, tag: TagId, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, st: &mut ModelUi, view: [f32; 2]) {
-    let scale = ui.io().display_framebuffer_scale();
-    let size = [0, 1].map(|i| (view[i] * scale[i]).round().max(1.0) as u32);
-    let state = app.model_view.state.clone();
-    let lit = app.lit();
-    let key = format!(
-        "{tag:?}|{}|{}|{lit}|{:?}|{:?}|{:?}|{:?}|{}|{:?}|{:?}|{}|{}|{size:?}",
+impl Drawn {
+    /// Free the picture, uploaded as `name`.
+    fn forget(self, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, name: &str) {
+        match self.texture {
+            Texture::Gpu { id, .. } => {
+                let _ = gpu.renderer.unregister_external_texture(id);
+            }
+            Texture::Cpu(_) => pictures.forget(gpu, name),
+        }
+    }
+}
+
+/// Pictures of a model from cameras of the caller's own, each by a name.
+/// The model's own view keeps its orbit and its picture.
+#[derive(Default)]
+pub(crate) struct Shots {
+    posed: Option<(String, Result<Arc<Posed>, String>)>,
+    shown: HashMap<&'static str, (String, Drawn)>,
+}
+
+impl Shots {
+    /// `tag`'s model as its own view has it, read again only when that
+    /// changes.
+    pub(crate) fn posed(&mut self, app: &mut App, tag: TagId) -> Result<Arc<Posed>, String> {
+        app.model_view.state_for(tag);
+        let key = pose_key(app, tag);
+        if self.posed.as_ref().map(|(k, _)| k) != Some(&key) {
+            // The model may be read only now, which its revision is of.
+            let posed = app.model_view_pose(tag).map(Arc::new);
+            self.posed = Some((pose_key(app, tag), posed));
+        }
+        self.posed.as_ref().map_or_else(|| Err("There is no picture of it".to_owned()), |(_, posed)| posed.clone())
+    }
+
+    /// The picture `name` of `posed` through `camera`, `view` points wide
+    /// and high.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn shot(
+        &mut self, ui: &Ui, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, name: &'static str, posed: &Arc<Posed>, camera: &Camera, view: [f32; 2], lit: bool,
+    ) -> Option<TextureId> {
+        let size = pixels(ui, view);
+        let key = format!("{:p}|{lit}|{size:?}|{camera:?}", Arc::as_ptr(posed));
+        if self.shown.get(name).map(|(k, _)| k) != Some(&key) {
+            if let Some((_, was)) = self.shown.remove(name) {
+                was.forget(gpu, pictures, name);
+            }
+            self.shown.insert(name, (key, render(gpu, posed, Shading::Textured, camera, size, lit)));
+        }
+        self.shown.get(name).and_then(|(_, drawn)| uploaded(drawn, gpu, pictures, name))
+    }
+
+    /// Free every picture.
+    pub(crate) fn forget(&mut self, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
+        for (name, (_, drawn)) in self.shown.drain() {
+            drawn.forget(gpu, pictures, name);
+        }
+        self.posed = None;
+    }
+}
+
+/// What the pose of `tag`'s model, and what it wears, is made of.
+fn pose_key(app: &App, tag: TagId) -> String {
+    let state = &app.model_view.state;
+    format!(
+        "{tag:?}|{}|{}|{:?}|{:?}|{:?}|{:?}|{}|{}|{}",
         app.shown_tags().rev(),
         app.model_view_revision(),
         state.variant,
@@ -72,23 +128,39 @@ fn redraw(ui: &Ui, app: &mut App, tag: TagId, gpu: &mut Gpu<'_>, pictures: &mut 
         state.animation,
         state.overlay,
         state.transport.frame.to_bits(),
-        state.shading,
-        state.orbit,
         state.root_motion,
         state.fitted,
-    );
+    )
+}
+
+/// How many pixels `view` points are.
+fn pixels(ui: &Ui, view: [f32; 2]) -> [u32; 2] {
+    let scale = ui.io().display_framebuffer_scale();
+    [0, 1].map(|i| (view[i] * scale[i]).round().max(1.0) as u32)
+}
+
+/// The model posed for a well `view` points wide and high, drawn again only
+/// when anything it shows changes.
+fn redraw(ui: &Ui, app: &mut App, tag: TagId, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, st: &mut ModelUi, view: [f32; 2]) {
+    let size = pixels(ui, view);
+    let state = app.model_view.state.clone();
+    let lit = app.lit();
+    let key = format!("{}|{lit}|{:?}|{:?}|{size:?}", pose_key(app, tag), state.shading, state.orbit);
     if st.shown.as_ref().map(|(k, _)| k) != Some(&key) {
         st.forget(gpu, pictures);
-        let drawn = app.model_view_pose(tag).map(|posed| render(gpu, &posed, &state, size, lit));
+        let drawn = app.model_view_pose(tag).map(|posed| {
+            let camera = model_view::camera_for(&posed, &state.orbit, size);
+            render(gpu, &posed, state.shading, &camera, size, lit)
+        });
         st.shown = Some((key, drawn));
     }
 }
 
-/// The picture of `drawn`, uploaded.
-fn uploaded(drawn: &Drawn, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) -> Option<TextureId> {
+/// The picture of `drawn`, uploaded as `name`.
+fn uploaded(drawn: &Drawn, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, name: &str) -> Option<TextureId> {
     match &drawn.texture {
         Texture::Gpu { id, .. } => Some(id.texture_id()),
-        Texture::Cpu(pic) => pictures.picture(gpu, "model-view", pic),
+        Texture::Cpu(pic) => pictures.picture(gpu, name, pic),
     }
 }
 
@@ -96,6 +168,7 @@ fn uploaded(drawn: &Drawn, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) -> Optio
 pub(crate) struct Look {
     pub(crate) picture: TextureId,
     pub(crate) triangles: usize,
+    pub(crate) bounds: ([f32; 3], [f32; 3]),
 }
 
 /// The picture of `tag`'s model in the pose and the variant picked for it,
@@ -106,40 +179,39 @@ pub(crate) fn look(
     redraw(ui, app, tag, gpu, pictures, st, view);
     match &st.shown {
         Some((_, Ok(drawn))) => {
-            let picture = uploaded(drawn, gpu, pictures).ok_or("The picture did not upload")?;
-            Ok(Look { picture, triangles: drawn.triangles })
+            let picture = uploaded(drawn, gpu, pictures, "model-view").ok_or("The picture did not upload")?;
+            Ok(Look { picture, triangles: drawn.triangles, bounds: drawn.bounds })
         }
         Some((_, Err(why))) => Err(why.clone()),
         None => Err("There is no picture of it".to_owned()),
     }
 }
 
-/// Look at the model from `by` further round and up, `nearer` times as near.
-pub(crate) fn turn(app: &mut App, by: [f32; 2], nearer: f32) {
+/// Look at the model, `bounds` big in a picture `view` points wide and high,
+/// from where the stage says.
+pub(crate) fn turn(app: &mut App, bounds: ([f32; 3], [f32; 3]), view: [f32; 2], hit: &StageHit) {
     let orbit = &mut app.model_view.state.orbit;
-    orbit.yaw -= by[0];
-    orbit.pitch = (orbit.pitch + by[1]).clamp(-1.5, 1.5);
-    orbit.zoom = (orbit.zoom / nearer.max(0.01)).clamp(0.05, 20.0);
+    orbit.slide(bounds, view, hit.slid);
+    orbit.turn(hit.turn, hit.nearer);
 }
 
 /// The posed model drawn for the well: Textured on the GPU, Shaded and
 /// Wireframe on the CPU (`model_view::raster`).
-fn render(gpu: &mut Gpu<'_>, posed: &Posed, state: &model_view::ViewState, size: [u32; 2], lit: bool) -> Drawn {
-    let camera = model_view::camera_for(posed, &state.orbit, size);
-    let texture = match state.shading {
+fn render(gpu: &mut Gpu<'_>, posed: &Posed, shading: Shading, camera: &Camera, size: [u32; 2], lit: bool) -> Drawn {
+    let texture = match shading {
         Shading::Textured => {
-            let texture = model_view::textured(gpu.device, gpu.queue, posed, &camera, size, lit);
+            let texture = model_view::textured(gpu.device, gpu.queue, posed, camera, size, lit);
             let view = texture.create_view(&Default::default());
             match gpu.renderer.register_external_texture(&view) {
                 Ok(id) => Texture::Gpu { id, _texture: texture },
                 // One that does not upload is drawn shaded.
-                Err(_) => cpu(model_view::shaded(posed, &camera, size, false)),
+                Err(_) => cpu(model_view::shaded(posed, camera, size, false)),
             }
         }
-        Shading::Shaded => cpu(model_view::shaded(posed, &camera, size, false)),
-        Shading::Wireframe => cpu(model_view::shaded(posed, &camera, size, true)),
+        Shading::Shaded => cpu(model_view::shaded(posed, camera, size, false)),
+        Shading::Wireframe => cpu(model_view::shaded(posed, camera, size, true)),
     };
-    Drawn { texture, triangles: posed.piece.triangles() }
+    Drawn { texture, triangles: posed.piece.triangles(), bounds: posed.bounds }
 }
 
 fn cpu(canvas: model_view::raster::Canvas) -> Texture {

@@ -100,6 +100,43 @@ and the place that was hit (`MeshHit`: a face and its barycentrics).
 `Document::pad_islands` fills the padding from inside each island, for a
 picture that came without it.
 
+## How it lies on a model
+
+`unwrap::Unwrap` is the same faces to look at: the caller gives each a name
+(`FaceName`: a section and a face), so a face with more than one triangle is
+one face.
+
+| Call | Answers |
+|---|---|
+| `at`, `all_at` | the face at a place of the picture, on any copy of one that repeats |
+| `next_at` | the same, and the next one there each time it is asked with the last |
+| `index_of`, `piece_of`, `piece` | a face by its name, and the piece it hangs together with |
+| `outline`, `face_outline`, `piece_outline` | the lines to draw, round every face or round each piece, on the picture (`Lay::OnPicture`) or where the corners say (`Lay::AsItIs`) |
+| `on_picture`, `on_model` | one face's corners on the picture, and the lines round some faces on the model |
+| `in_pixels` | those lines of a picture of one size |
+| `stretches`, `stretch_colour` | how much wider or narrower each face's pixels are than the usual, and a colour for it |
+| `checker` | squares to lay in the picture's place |
+| `Look` | which of the three is drawn: its own pixels, squares, or the stretch |
+
+Faces hang together where they share an edge on the model and that edge has
+one place on the picture.
+
+## Recolouring
+
+`Recolour` changes colours and nothing else. Each colour goes to one other
+wherever it is, so a stored picture is recoloured block by block in every
+size of it, and how see-through a pixel is never changes.
+
+| Order | Field | Does |
+|---|---|---|
+| 1 | `hue` | turns round the wheel, in degrees |
+| 1 | `richness` | -1 is grey; 1 is as rich as it goes, a weak colour four times as rich |
+| 2 | `light` | -1 is a quarter as light; 1 lifts the darks four times and leaves white white |
+| 3 | `tint` | pulls towards a colour, as through glass or with each pixel's brightness kept |
+| 4 | `gradient` | lays colours by how bright a pixel is, from the dark to the light |
+
+The default changes no byte. `check` says what is wrong with a recipe.
+
 ## To the game's formats
 
 `picture_output` flattens documents (one, a cube's six faces, or a volume's
@@ -156,8 +193,7 @@ to bring back.
 
 ## Not verified
 
-- A painted model and a developed screenshot in Studio: no tool calls
-  `MeshMap` or `Develop`.
+- A developed screenshot in Studio: no tool calls `Develop`.
 - An image from `picture_output` in the running game.
 
 ## Related

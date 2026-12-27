@@ -35,7 +35,7 @@ pub(super) fn named(doc: &TagDoc, tag: TagId, path: &str) -> Option<TagId> {
 }
 
 /// A look's name as the end of a path.
-fn end_of(look: &str) -> String {
+pub(super) fn end_of(look: &str) -> String {
     look.trim().to_ascii_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect()
 }
 
@@ -137,7 +137,7 @@ impl App {
     /// and `end`. Its package makes it from the tag as the packages before
     /// have it, and what is of this package or not saved yet is its own
     /// edits.
-    fn copy_as_it_stands(&mut self, like: TagId, end: &str) -> Result<TagId, String> {
+    pub(super) fn copy_as_it_stands(&mut self, like: TagId, end: &str) -> Result<TagId, String> {
         let map = self.session.map_name().ok_or("open a map first")?.to_owned();
         let name = edit_lines::tag_ref(&self.tags, like).ok_or("the map gives the tag no path, so it can't be copied")?;
         let from = self.tags.tag(like).ok_or("no such tag")?;

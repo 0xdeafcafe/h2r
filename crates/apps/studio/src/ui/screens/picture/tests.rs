@@ -18,6 +18,8 @@ use crate::script::{Button as Mouse, Step};
 use crate::ui::screens::parts::open_tag;
 
 const FLOOR: &str = r"levels\test\bitmaps\floor";
+/// The level's floor, which wears it.
+const SURFACE: &str = r"sbsp:levels\test\floor#levels\test\shaders\floor";
 const WAS: [u8; 4] = [200, 60, 20, 255];
 const PAINT: [u8; 4] = [0x56, 0x63, 0x4a, 255];
 const SHEET: &str = "screen-picture>###picture-sheet";
@@ -156,7 +158,7 @@ fn the_preview_shows_a_stroke_while_it_is_painted() {
         (shown.subject.clone(), shown.picture.rgba.clone())
     };
     let (on, before) = looks(&mut app);
-    assert_eq!(on, Subject::Shape(Shape::Plane), "nothing in the level wears it");
+    assert_eq!(on, Subject::User(SURFACE.into()), "the level's floor wears it");
     let (a, b) = (pixel(&h, 0.0, 0.0), pixel(&h, 3.0, 3.0));
     for one in [Step::Move(a), Step::Down, Step::Move(b)] {
         step(&mut h, &mut app, &one);
@@ -186,7 +188,7 @@ fn a_stroke_on_what_wears_it_goes_into_the_picture() {
     let stage = "screen-picture>###picture-wrap";
     let ([a, b, c, d], _) = h.scene.find(stage).unwrap();
     assert!(h.scene.find(SHEET).unwrap().0[0] >= c, "the picture is beside it");
-    // Nothing wears the floor, so it is a flat sheet, seen from above.
+    // The level's floor wears it, seen from above.
     let on = |x: f32, y: f32| format!("{},{}", a + (c - a) * x, b + (d - b) * y);
     drag(&mut h, &mut app, &on(0.48, 0.5), &on(0.52, 0.5));
     assert_eq!(names(&app)[1..], ["Paint"]);
@@ -200,6 +202,66 @@ fn a_stroke_on_what_wears_it_goes_into_the_picture() {
     drag(&mut h, &mut app, &on(0.02, 0.05), &on(0.2, 0.05));
     assert_ne!(app.bitmap_preview.orbit.yaw, yaw);
     assert!(!painted(&app));
+}
+
+/// Beside the picture stands what wears it, over a list of all that does.
+/// A face picked on either is one that can be looked at.
+#[test]
+fn a_face_is_picked_on_the_picture_or_on_what_wears_it() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("faces");
+    let (mut app, mut h) = opened(&dir);
+    click(&mut h, &mut app, "tools-picture>###picture-view-1");
+    frames(&mut h, &mut app, 2);
+    let near = |app: &App| app.bitmap_preview.orbit.on.is_some();
+    let look = "screen-picture>##picture-look-at";
+    click(&mut h, &mut app, look);
+    assert!(!near(&app), "there is nothing to look at yet");
+
+    click(&mut h, &mut app, "screen-picture>##lies-pick");
+    let ([a, b, c, d], _) = h.scene.find(SHEET).unwrap();
+    click(&mut h, &mut app, &format!("{},{}", (a + c) * 0.5 + 12.0, (b + d) * 0.5 + 4.0));
+    assert_eq!(names(&app).len(), 1, "it picks, and paints nothing");
+    click(&mut h, &mut app, look);
+    assert!(near(&app));
+    click(&mut h, &mut app, look);
+    assert!(!near(&app));
+
+    // Beside the model nothing is picked; on it the face there is.
+    let ([a, b, c, d], _) = h.scene.find("screen-picture>###picture-wrap").unwrap();
+    let on = |x: f32, y: f32| format!("{},{}", a + (c - a) * x, b + (d - b) * y);
+    click(&mut h, &mut app, &on(0.02, 0.05));
+    click(&mut h, &mut app, look);
+    assert!(!near(&app));
+    click(&mut h, &mut app, &on(0.47, 0.5));
+    click(&mut h, &mut app, look);
+    assert!(near(&app));
+    assert_eq!(names(&app).len(), 1);
+
+    // The list has the level's floor, and brings it back.
+    let tag = format!("bitm:{FLOOR}");
+    app.bitmap_preview.pick(&tag, Subject::Shape(Shape::Sphere));
+    frames(&mut h, &mut app, 3);
+    click(&mut h, &mut app, "##picture-worn>floor");
+    let users = app.bitmap_users(&tag).unwrap();
+    assert_eq!(app.bitmap_preview_subject(&users), Subject::User(SURFACE.into()));
+}
+
+#[test]
+fn nothing_is_painted_under_the_squares() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("squares");
+    let (mut app, mut h) = opened(&dir);
+    click(&mut h, &mut app, "tools-picture>###picture-view-1");
+    frames(&mut h, &mut app, 2);
+    let ([a, b, c, d], _) = h.scene.find(SHEET).unwrap();
+    let at = |x: f32| format!("{},{}", (a + c) * 0.5 + x, (b + d) * 0.5);
+    click(&mut h, &mut app, "screen-picture>##lies-checker");
+    drag(&mut h, &mut app, &at(-10.0), &at(10.0));
+    assert_eq!(names(&app).len(), 1);
+    click(&mut h, &mut app, "screen-picture>##lies-checker");
+    drag(&mut h, &mut app, &at(-10.0), &at(10.0));
+    assert_eq!(names(&app)[1..], ["Paint"]);
 }
 
 /// Four are made at once: one is stopped and asked for again, one is chosen
@@ -412,7 +474,7 @@ fn the_disc_s_picture_stays_and_what_is_lifted_from_it_moves() {
     let dir = Temp::new("move");
     let (mut app, ..) = tag_tests::app_with_registry(&dir.0, fixture::fixture_with_textured_bsp(), tags::registry::Registry::builtin());
     app.pixels_open(FLOOR, None).unwrap();
-    let how = |app: &App| How { see: See::Colour, copy: 0, around: false, grid: false, mask: false, disc: is_disc(app), cut: None, skin: &[], off: None };
+    let how = |app: &App| How { see: See::Colour, copy: 0, around: false, grid: false, mask: false, disc: is_disc(app), cut: None, lies: &[], picks: false, off: None };
     let disc = how(&app);
     assert!(disc.disc);
     assert!(sheet::shift_layer(&mut app, &disc, None, [1.0, 0.0]).is_err());

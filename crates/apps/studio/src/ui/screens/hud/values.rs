@@ -16,15 +16,16 @@ use super::picture::bitmap_of;
 use super::{Desk, Facts, block_of};
 use crate::app::map_pack::Picture;
 use crate::app::pieces::{Front, Piece, Sort, key_of};
-use crate::app::string_ids::{Asked, names};
+use crate::app::string_ids::{Ask, Field};
 use crate::app::ui_screens::edit::EditAction;
 use crate::app::{Action, App, TagAction, TagDoc, tag_api};
-use crate::fields::RenameName;
+use crate::fields::string_id::find;
 use crate::ui::kit::button::{self, Flag};
 use crate::ui::kit::feedback;
-use crate::ui::kit::field::{self, Change, Combo, Known, Number, StringHit, TagField, TagHit, TextField};
+use crate::ui::kit::field::{Change, Combo, Number, TagField, TagHit, TextField};
 use crate::ui::kit::form::{Property, RowHit};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::string_id::{StringField, StringHit};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::scroll;
@@ -39,8 +40,6 @@ pub(super) const LINES_UP: [&str; 3] = ["Starts there", "Is centred there", "End
 const FONTS: [&str; 3] = ["None", "Font 6", "Font 8"];
 /// The shapes as the tag names their fields, and as a row does.
 pub(super) const SHAPES: [(&str, &str); 3] = [("full", "Full"), ("half", "Half"), ("quarter", "Quarter")];
-/// How many names a search of the strings lists.
-const FOUND: usize = 200;
 
 /// The values the game is known to hand a piece.
 const READS: [(u8, &str); 9] = [
@@ -460,28 +459,32 @@ impl Values {
         let address = at + f.offset;
         let id = doc.read(of.tag, address, 4).and_then(|b| b.try_into().ok()).map_or(0, u32::from_le_bytes);
         let value = doc.string(id).unwrap_or_default().to_owned();
-        let used = if value.is_empty() { 0 } else { doc.string_uses().uses(id).len() };
+        let uses = doc.string_uses_kept();
+        if uses.counting {
+            crate::perf::keep_drawing("string uses");
+        }
+        let used = doc.string_id(&value).and_then(|name| uses.used(name));
+        let stamp = doc.rev() + uses.turn();
         let stands = cx.studio.tags.panel.stands(doc, of.tag, &path);
         let tip = Tip::new("Words", does).note(&path);
-        let find = |query: &str| -> Vec<Known> {
-            let asked = Asked { query, ..Asked::default() };
-            names(doc, &asked).into_iter().take(FOUND).map(|n| Known { name: n.text, used: n.uses }).collect()
-        };
         let mut hit = None;
         let row = Property { id: &path, tip, change: stands.change, was: &stands.was, value: &value, selected: desk.type_it, off: of.off, ..Property::default() };
         let done = row.show(ui, |w, _| {
             if desk.type_it {
                 ui.set_keyboard_focus_here();
             }
-            hit = field::string_id(ui, &path, tip, &value, used, w, stands.change, of.off, find);
+            let field = StringField { id: &path, tip, value: &value, used, stamp, width: w, change: stands.change, off: of.off };
+            hit = field.show(ui, &mut cx.studio.tags.panel.typing, |text| find(doc, &uses, text));
         });
         match hit {
             Some(StringHit::Set(text) | StringHit::New(text)) => {
                 let label = format!("words set to {text}");
                 cx.actions.push(Action::Tag(TagAction::SetString { tag: of.tag, address, text, label }));
             }
-            Some(StringHit::Rename(to)) => cx.studio.tags.panel.rename = Some(RenameName { from: value.clone(), to }),
-            Some(StringHit::UsedBy) => cx.app.info(format!("{value} is used in {used} places of the level's tags")),
+            Some(StringHit::Open) => {
+                let field = Field { tag: of.tag, address, label: field.to_owned(), off: of.off.map(str::to_owned) };
+                cx.actions.push(Action::StringIds(Ask::Show { name: value.clone(), field }));
+            }
             None => {}
         }
         back(cx, of, &path, &done);

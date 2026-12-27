@@ -1183,6 +1183,8 @@ pub mod method {
     pub const BITMAP_MOVE: &str = "bitmap.move";
     pub const BITMAP_ADJUST_PREVIEW: &str = "bitmap.adjust.preview";
     pub const BITMAP_SAVE: &str = "bitmap.save";
+    /// The level's own pictures in other colours (docs/tools/workspace/level-colours.md).
+    pub const BITMAP_RECOLOUR: &str = "bitmap.recolour";
 
     // Image generation (docs/apps/studio/agent-api/agent-api.md, "Generating images").
     pub const IMAGE_GENERATE: &str = "image.generate";
@@ -1452,6 +1454,11 @@ pub mod method {
     pub const MODEL_DAMAGE_HIT: &str = "model.damage.hit";
     pub const MODEL_LOOK_OWN_HEALTH: &str = "model.look.own_health";
     pub const MODEL_LOOK_USERS: &str = "model.look.users";
+    pub const MODEL_WRAP_READ: &str = "model.wrap.read";
+    pub const MODEL_NEEDS: &str = "model.needs";
+    pub const MODEL_START: &str = "model.start";
+    pub const MODEL_BUMPS_READ: &str = "model.bumps.read";
+    pub const MODEL_BUMPS_MAKE: &str = "model.bumps.make";
     pub const ANIM_PLAY: &str = "anim.play";
     pub const ANIM_SAMPLE: &str = "anim.sample";
     pub const ANIM_PORT: &str = "anim.port";

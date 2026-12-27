@@ -206,7 +206,9 @@ picture (a sound, or a tag that does not read) has its palette's icon.
 disc, draws it on the CPU and keeps it in `<cache>/studio/thing-pictures`,
 under a name made from the disc and the thing, so each is made once. Six wait
 at most, and only what is on screen is asked for. The worker keeps the map and
-the level it read last. Tests draw invented triangles
+the level it read last. `App::tag_picture` asks for any tag's, twice as large,
+for the command pane
+([component-kit.md](component-kit.md#command-pane)). Tests draw invented triangles
 (`app::thing_pictures`).
 
 ### The calls

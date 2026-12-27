@@ -169,7 +169,8 @@ no menu bar of its own: the menus are the system's
   speed (also adjustable in the toolbar) and Shift four times faster. Alt+left
   drag orbits about the selection, else about the point of the level
   under the cursor; middle drag pans; the wheel dollies; F frames the
-  selection to its size. Motion eases in and out by elapsed time, the
+  selection to its size. A [controller](component-kit.md#a-controller) flies
+  it with no button held, and its bumpers set the same speed. Motion eases in and out by elapsed time, the
   same at any frame rate, and the camera glides to a new focus. The
   selection has an ImGuizmo gizmo ([look](editor-scenario.md#the-gizmo)): G moves, R rotates (facing-only
   placements turn about z), S scales (objects with a scale field); Alt+X or the axes button on the bar over the picture switches the axes. X, Y or Z after one of them works along that axis from the keys, Shift+A adds and a middle click opens a pie menu ([Blender keys](editor-scenario.md#blender-keys)). Toolbar icons show their shortcuts on
