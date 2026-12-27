@@ -17,7 +17,7 @@ type coverageInstall struct {
 }
 
 func coverageFixture() *coverageInstall {
-	discovery := discoveryFixture()
+	discovery := directInstallFixture()
 	discovery["returns.tsv"] = "entry\tcleanup_bytes\tfnv64\n00001000\t4\t123456789abcdef0\n00003000\t0\tfedcba9876543210\n"
 	discovery["native-hosts.tsv"] = "entry\n00004000\n"
 	discovery["hooked.tsv"] = "entry\n"
@@ -37,6 +37,24 @@ func coverageFixture() *coverageInstall {
 			"src/lib.rs":                ".chain(std::iter::once(native_callbacks(&sim_bridge::boundary::FAMILY)))",
 			"src/registration/tests.rs": "        (\"host:simulation_boundary\", 1, 2),",
 		},
+	}
+}
+
+func TestSparseCallbackResults(t *testing.T) {
+	for _, kind := range []string{"stored", "held", "table", "slot"} {
+		t.Run(kind, func(t *testing.T) {
+			c := coverageFixture()
+			switch kind {
+			case "slot":
+				c.discovery["functions.tsv"] = strings.Replace(c.discovery["functions.tsv"], "Entry\t\t\t", "Entry\t\t00400000\t", 1)
+			case "stored":
+				c.discovery["edges.tsv"] += "00400000\tstored\t00001000\t00001000\n"
+			default:
+				c.discovery["edges.tsv"] += "00002000\t" + kind + "\t00001000\t00001000\n"
+				c.discovery["functions.tsv"] = strings.Replace(c.discovery["functions.tsv"], "Entry\t\t", "Entry\t00002000\t", 1)
+			}
+			c.retained(t, "incomplete callback results")
+		})
 	}
 }
 
@@ -263,7 +281,9 @@ func TestCoverageInstallGeneratedHostCalls(t *testing.T) {
 		return c
 	}
 	t.Run("unhooked", func(t *testing.T) {
-		discovery, export, tree, out := linked(t).write(t)
+		c := linked(t)
+		c.discovery["edges.tsv"] += "00400004\tstored\t00003000\t00003000\n"
+		discovery, export, tree, out := c.write(t)
 		if err := generate(discovery, export, tree, out); err != nil {
 			t.Fatal(err)
 		}

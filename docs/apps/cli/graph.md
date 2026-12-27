@@ -317,7 +317,10 @@ The `hooked.tsv` list covers hook chains and replacements in every desktop
 profile. Direct calls must preserve those entry points.
 The generator resolves linked Rust callees and the targets in `bridges.tsv`.
 A generated target needs an unhooked entry, a matching stack cleanup and
-results for all seven word registers. Each callee gets its own target list.
+results for all seven word registers. Stored, held and table callbacks
+also require all seven results at registration, even in the host-free
+subset. Indirect callers can observe registers unused by direct callers.
+Each callee gets its own target list.
 Cycles and unresolved host calls keep the caller lifted. The runtime checks
 each target and cleanup pair before dispatch. Held and table references
 keep their exact callback addresses, including interior targets. Unconverted

@@ -48,8 +48,17 @@ func TestHostTargetsIncludeLinkedCalls(t *testing.T) {
 	}
 }
 
-func TestInstallOverlay(t *testing.T) {
+// Sparse results are valid in these fixtures only for direct callers.
+func directInstallFixture() map[string]string {
 	files := discoveryFixture()
+	files["functions.tsv"] = strings.NewReplacer("00400000", "", "00400004", "").Replace(files["functions.tsv"])
+	files["edges.tsv"] = strings.ReplaceAll(files["edges.tsv"], "00400000\tstored\t00001000\t00001000\n", "")
+	files["edges.tsv"] = strings.ReplaceAll(files["edges.tsv"], "00002000\ttable\t00003000", "00002000\ttransfer\t00003000")
+	return files
+}
+
+func TestInstallOverlay(t *testing.T) {
+	files := directInstallFixture()
 	files["returns.tsv"] = "entry\tcleanup_bytes\tfnv64\n00001000\t4\t123456789abcdef0\n00002000\t0\t123456789abcdef0\n"
 	files["native-hosts.tsv"] = "entry\n00004000\n"
 	discovery := discoveryWrite(t, files)

@@ -137,6 +137,9 @@ func discoveryEdges(dir string, inv *Inventory) error {
 		if inv.Methods[owner] == nil {
 			return bad("unknown owner")
 		}
+		if kind == "stored" || kind == "held" || kind == "table" {
+			inv.Methods[owner].AddressTaken = true
+		}
 		switch kind {
 		case "stored", "rust":
 			// The origin is a data slot or native code, not a caller.

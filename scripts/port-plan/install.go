@@ -93,6 +93,12 @@ func generateInstall(discovery, export, tree, out string, subset bool) error {
 			retained[va] = "no isolated return contract"
 			continue
 		}
+		// Direct caller liveness cannot prove a virtual caller ignores a
+		// result. An omitted word would silently retain its incoming value.
+		if (m.AddressTaken || len(m.Slots) != 0) && !completeWordResults(row[7]) {
+			retained[va] = "incomplete callback results"
+			continue
+		}
 		pop, err := strconv.ParseUint(contract[1], 10, 16)
 		if err != nil || !fingerprint.MatchString(contract[2]) {
 			return fmt.Errorf("bad return contract at %s", va)
