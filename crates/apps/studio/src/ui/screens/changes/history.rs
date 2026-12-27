@@ -293,7 +293,8 @@ fn text_of(cx: &Cx<'_, '_>, text: &Result<Vec<String>, String>, pick: &mut Pick,
         crate::ui::interact::set_system_text(ui, &words);
         crate::ui::toast::push("Copied");
     }
-    lines::list(ui, "##changes-text", room, all.len(), false, None, |n| {
+    let reveal = pick.navigate(ui, cx.focused, all.len());
+    lines::list(ui, "##changes-text", room, all.len(), false, reveal, |n| {
         let ink = match all[n].chars().next() {
             Some('+') => t::OK,
             Some('-') => t::ERROR,
