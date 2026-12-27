@@ -329,11 +329,11 @@ impl Skybox {
         if let Some(hint) = self.library.hint() {
             return hint;
         }
-        if app.level_sky().is_none() {
-            return "This is the sky the level was made with. Make it mine to change it, or open another".to_owned();
-        }
         if let Some(hint) = self.picture.hint(app) {
             return hint;
+        }
+        if app.level_sky().is_none() {
+            return "This is the sky the level was made with. Make it mine to change it, or open another".to_owned();
         }
         match app.sky_screen.from {
             From::Level => "Click what is in the sky to pick it, and again for what is behind it. Drag nothing to look round.".to_owned(),

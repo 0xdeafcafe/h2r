@@ -153,6 +153,22 @@ pieces, in their order.
 | Double click | Looks straight at it |
 | Escape while dragging | Puts it back |
 
+With the [clouds with depth](../clouds-editor.md#in-the-sky) picked and
+nothing else, the marks are round them (`picture.rs`, `Clouds`):
+
+| Mark | Drag |
+|---|---|
+| Inside the ring, or anywhere with Move in hand | Moves the clouds. The wheel takes them nearer or further, Shift keeps them as far off |
+| A square of the ring, or anywhere with Size in hand | How large they are |
+| The square on the dashed ring | How much of the sky they cover |
+| The handle over the middle | How deep they are |
+| The handle at the side | Where the wind takes them, and how fast |
+
+The arrows move them too. Where the painted sky says where they are, only the
+wind and the depth have marks, and a drag on a cloud says why it stays. Only
+the picture from the level has these clouds in it: from outside the status bar
+says so (**Test** `a_press_on_the_clouds_takes_the_mark_under_it_or_a_cloud`).
+
 A drag is one step of Undo (`App::sky_hold`, `sky_pull`, `sky_let_go`): each
 move works out the whole sky it wants from the one there was when it began and
 sends what differs.
@@ -234,8 +250,9 @@ began, so a corner that is taken too small and back has lost nothing.
 
 **Sky**, the tab beside it, has the sky's own: what is behind it all, its turn,
 the sun and what the hour gives the level. **Clouds** and **Fog** open the
-tools that have the [clouds with depth](../clouds-editor.md) and the level's
-fog (`env.tab fog`).
+World with the [clouds with depth](../clouds-editor.md) picked, or on the
+level's fog (`env.tab fog`). With those clouds picked in the list, **Picked**
+has their pictures, ready-made skies and numbers, as the World does.
 
 The colours behind it all stand under the list, from overhead to the horizon,
 as an upright bar with a mark for each. A mark is dragged to another height, a

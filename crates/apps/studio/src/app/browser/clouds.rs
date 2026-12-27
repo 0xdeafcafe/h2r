@@ -23,9 +23,37 @@ pub mod hands {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum CloudGrip {
         Body,
+        Size,
+        Cover,
+        Depth,
+        Wind,
+    }
+
+    /// The marks round them, each a way from the eye.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct CloudMarks {
+        pub mid: [f32; 3],
+        pub edge: Vec<[f32; 3]>,
+        pub size: [[f32; 3]; 4],
+        pub reach: Vec<[f32; 3]>,
+        pub cover: [f32; 3],
+        pub top: [f32; 3],
+        pub wind: [f32; 3],
     }
 
     impl App {
+        pub fn cloud_marks(&mut self, _eye: [f32; 3], _way: [f32; 3]) -> Option<CloudMarks> {
+            None
+        }
+
+        pub fn clouds_stay(&mut self) -> Option<&'static str> {
+            None
+        }
+
+        pub fn clouds_wheel(&mut self, _times: f32) -> Result<(), String> {
+            Ok(())
+        }
+
         pub fn clouds_hold(&mut self, _grip: CloudGrip, _eye: [f32; 3], _way: [f32; 3], _middle: [f32; 3]) -> Result<(), String> {
             Err("The browser has no clouds with depth".to_owned())
         }

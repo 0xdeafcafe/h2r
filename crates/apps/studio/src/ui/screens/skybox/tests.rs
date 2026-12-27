@@ -174,3 +174,13 @@ fn the_panes_a_call_can_name_are_the_ones_there_are_and_each_comes_in_front() {
         assert!(!app.sky_screen.window && h.scene.find("win:###skybox-open-window").is_err(), "it is closed");
     });
 }
+
+#[test]
+fn clouds_a_level_does_not_have_are_let_go_of() {
+    page("sky-clouds", Some("harvest moon"), |h, app| {
+        app.sky_pick(vec![Item::Volume]);
+        frames(h, app, 3);
+        assert!(!app.sky_picked().has(&Item::Volume));
+        assert!(app.clouds_held().is_none());
+    });
+}

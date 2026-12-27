@@ -1,6 +1,6 @@
 # The clouds' pane: the `clds` tag, by eye
 
-Status: Partly built. No picture draws the marks of [In the sky](#in-the-sky) yet, and nothing here has been seen in a window.
+Status: Partly built. Nothing here has been seen in a window.
 Code: `crates/apps/studio/src/ui/screens/world/sky/volume.rs` (`Volume`), `volume/dials.rs` (`BANDS`), `volume/pictures.rs` (`Pictures`), `app/clouds_style.rs` (`STYLES`, `apply`), `app/clouds_hands.rs` (`CloudGrip`, `CloudMarks`), `app/clouds_render.rs` (`CloudPreview`, `render_png`), `app/clouds_view.rs` (`look_up`, `camera`), `app/clouds.rs` (`set_fields`, `set_layer`, `show_now`, `set_hidden`, `open_editor`), `api/world.rs` (`clouds.style`, `clouds.render`). Tests: beside each of them; `api/tests/env_tests.rs` (`clouds_style_shapes_the_clds_tag_and_render_draws_it`, `the_clouds_are_dragged_in_the_sky_and_hidden_from_it`); `ui/screens/world/tests.rs` (`a_level_is_given_clouds_and_a_ready_made_sky_from_the_pane`).
 Switch: none.
 
@@ -143,6 +143,10 @@ meets it, so they are as large to the eye as a cloud there.
 and `clouds_let_go` ends or undoes it. Each step is worked out from the layer
 the drag began on, so it does not drift. Clouds the painted sky places cannot
 be moved, sized or given a cover, and `clouds_hold` says so.
+
+The Skybox screen draws the marks and takes the drags
+([skybox.md](design/skybox.md#the-picture), `ui/screens/skybox/picture.rs`).
+The World's Sky tool drags the clouds with no marks.
 
 The eye on the clouds' row takes them out of every picture here and leaves
 the level as it is (`clouds::set_hidden`).

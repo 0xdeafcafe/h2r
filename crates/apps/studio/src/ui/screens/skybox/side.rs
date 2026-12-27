@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use dear_imgui_rs::Ui;
+use dear_imgui_rs::{MouseButton, Ui};
 use sky_edit::{Cut, Held, Kind, Layer, Op, Place};
 
 use super::library::Library;
@@ -24,6 +24,7 @@ use crate::ui::screens::world::land;
 use crate::ui::screens::world::sky::dials::Dials;
 use crate::ui::screens::world::sky::layers::{self, List};
 use crate::ui::screens::world::sky::Sky;
+use crate::ui::screens::world::sky::volume::Volume;
 use crate::ui::shell::Cx;
 
 const DEGREES: &str = "\u{b0}";
@@ -79,11 +80,23 @@ pub(super) struct Side {
     /// A piece's height goes with its width.
     keep_shape: bool,
     sizing: Option<Sizing>,
+    clouds: Volume,
+    /// Why the last change of the clouds was not made. The next press clears
+    /// it.
+    refused: Option<String>,
 }
 
 impl Default for Side {
     fn default() -> Self {
-        Self { whole: Sky::beside_the_list(), list: List::default(), folded: BTreeSet::new(), keep_shape: true, sizing: None }
+        Self {
+            whole: Sky::beside_the_list(),
+            list: List::default(),
+            folded: BTreeSet::new(),
+            keep_shape: true,
+            sizing: None,
+            clouds: Volume::default(),
+            refused: None,
+        }
     }
 }
 
@@ -128,14 +141,25 @@ impl Side {
                 let dials = Dials::new(sky, cx.app.sky_hour(), runs);
                 scroll(ui, "##skybox-picked", room, || self.layer(cx, &dials, &layer, library));
             }
-            (_, _, Some(Item::Volume)) => {
-                land::say(ui, Level::Info, "The clouds with depth are drawn over all of the sky, and have a tool of their own");
-                links(cx);
-            }
+            (_, _, Some(Item::Volume)) => scroll(ui, "##skybox-volume", room, || self.clouds(cx)),
             _ => {
                 let hint = if sky.is_some() { "Press something in the picture or in the list" } else { "Make the level's sky yours to change what is in it" };
                 feedback::empty(ui, "skybox-unpicked", Icon::Select, "Nothing is picked", hint, None, room);
             }
+        }
+    }
+
+    /// The clouds with depth, as the World's Sky tool has them.
+    fn clouds(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        if ui.is_mouse_clicked(MouseButton::Left) {
+            self.refused = None;
+        }
+        if let Some(why) = &self.refused {
+            land::say(ui, Level::Warning, why);
+        }
+        if let Err(why) = self.clouds.draw(cx) {
+            self.refused = Some(why);
         }
     }
 

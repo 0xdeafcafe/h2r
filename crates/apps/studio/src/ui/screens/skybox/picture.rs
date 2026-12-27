@@ -14,6 +14,7 @@ use super::library::Library;
 use super::{LOOKED, OWN, SHELF, act, arrange, told};
 use crate::app::cinematics::authored::look_at;
 use crate::app::cinematics::camera_at;
+use crate::app::clouds_hands::CloudGrip;
 use crate::app::environment as env;
 use crate::app::sky_list::{Arrange, Item, Press, SkyAction};
 use crate::app::sky_outside::{from_the_eye, onto};
@@ -87,6 +88,9 @@ struct View {
     cam: Camera,
     /// The ball the paint is on, from outside; `None` from the level.
     ball: Option<f32>,
+    /// Where in the level it was drawn from, when the level is in it: only
+    /// such a picture has the clouds with depth.
+    stands: Option<[f32; 3]>,
     origin: [f32; 2],
     room: [f32; 2],
 }
@@ -103,6 +107,11 @@ impl View {
     /// Which way a place of the picture looks.
     fn to(&self, at: [f32; 2]) -> [f32; 3] {
         self.cam.way(at, self.pixels())
+    }
+
+    /// The way its middle looks.
+    fn looks(&self) -> [f32; 3] {
+        way(self.cam.azimuth, self.cam.up)
     }
 
     /// Which way from the level's eye the paint there is.
@@ -227,6 +236,95 @@ fn body(app: &mut App, view: &View, id: &str) -> Option<Body> {
     Some(Body { mid, edge, frame, glow, way: to, across })
 }
 
+/// The marks round the clouds with depth, 0 to 1 over a picture
+/// (`app::clouds_hands`).
+#[derive(Clone, Debug, Default)]
+struct Clouds {
+    mid: Option<[f32; 2]>,
+    edge: Vec<Option<[f32; 2]>>,
+    reach: Vec<Option<[f32; 2]>>,
+    size: [Option<[f32; 2]>; 4],
+    cover: Option<[f32; 2]>,
+    top: Option<[f32; 2]>,
+    wind: Option<[f32; 2]>,
+    /// The painted sky says where they are, so they cannot be moved, sized or
+    /// spread.
+    stay: bool,
+}
+
+/// The marks of the clouds, in a picture that has them.
+fn clouds(app: &mut App, view: &View) -> Option<Clouds> {
+    let marks = app.cloud_marks(view.stands?, view.looks())?;
+    let closed = |ways: &[[f32; 3]]| -> Vec<_> { ways.iter().chain(ways.first()).map(|w| view.painted(*w)).collect() };
+    Some(Clouds {
+        mid: view.painted(marks.mid),
+        edge: closed(&marks.edge),
+        reach: closed(&marks.reach),
+        size: marks.size.map(|w| view.painted(w)),
+        cover: view.painted(marks.cover),
+        top: view.painted(marks.top),
+        wind: view.painted(marks.wind),
+        stay: app.clouds_stay().is_some(),
+    })
+}
+
+/// Whether the clouds with depth are all that is picked.
+fn on_clouds(app: &App) -> bool {
+    matches!(app.sky_picked().all(), [Item::Volume])
+}
+
+impl Clouds {
+    /// What a press at `at`, in points, takes hold of.
+    fn grip(&self, room: [f32; 2], at: [f32; 2], hand: Hand) -> Option<CloudGrip> {
+        let marks = Over::new([0.0; 2], room);
+        let on = |p: Option<[f32; 2]>| p.is_some_and(|p| marks.on_handle(p, at));
+        if on(self.top) {
+            return Some(CloudGrip::Depth);
+        }
+        if on(self.wind) {
+            return Some(CloudGrip::Wind);
+        }
+        if !self.stay && on(self.cover) {
+            return Some(CloudGrip::Cover);
+        }
+        if !self.stay && self.size.into_iter().any(on) {
+            return Some(CloudGrip::Size);
+        }
+        match hand {
+            Hand::Move => Some(CloudGrip::Body),
+            Hand::Size if !self.stay => Some(CloudGrip::Size),
+            _ => within(&self.edge, [0, 1].map(|i| at[i] / room[i].max(1.0))).then_some(CloudGrip::Body),
+        }
+    }
+
+    fn draw(&self, marks: &Over, local: &Over, mouse: [f32; 2]) {
+        let hot = |p: [f32; 2]| local.on_handle(p, mouse);
+        marks.trace(&self.edge, t::MARK, false);
+        if !self.stay {
+            marks.trace(&self.reach, t::GOLD, true);
+            for square in self.size.into_iter().chain([self.cover]).flatten() {
+                marks.square(square, hot(square));
+            }
+        }
+        for end in [self.top, self.wind] {
+            if let Some((mid, end)) = self.mid.zip(end) {
+                marks.handle(mid, end, hot(end));
+            }
+        }
+    }
+}
+
+/// Whether `p` is inside the closed line `edge`. One with a place out of
+/// sight has no inside.
+fn within(edge: &[Option<[f32; 2]>], p: [f32; 2]) -> bool {
+    let Some(edge) = edge.iter().copied().collect::<Option<Vec<_>>>() else { return false };
+    let crossed = |w: &&[[f32; 2]]| {
+        let (a, b) = (w[0], w[1]);
+        (a[1] > p[1]) != (b[1] > p[1]) && p[0] < a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0])
+    };
+    edge.windows(2).filter(crossed).count() % 2 == 1
+}
+
 /// How far `p` is from a line through `points`, all in points of the screen.
 fn off(points: &[Option<[f32; 2]>], room: [f32; 2], p: [f32; 2]) -> f32 {
     let far = |a: [f32; 2], b: [f32; 2]| {
@@ -251,6 +349,8 @@ enum Grip {
     /// A piece's corner with Option: its shape goes.
     Stretch,
     Glow,
+    /// A part of the clouds with depth.
+    Clouds(CloudGrip),
 }
 
 #[derive(Clone, Debug)]
@@ -278,7 +378,7 @@ fn pull(drag: &Drag, view: &View, at: [f32; 2], level: bool) -> Option<Pull> {
     let away = |p: [f32; 2]| [p[0] - drag.mid[0], p[1] - drag.mid[1]];
     let (was, is) = (away(drag.from), away(at));
     match drag.grip {
-        Grip::Look => None,
+        Grip::Look | Grip::Clouds(_) => None,
         Grip::Take(arm) => {
             let [round, up] = sky_edit::turn::between(drag.way?, view.paint(view.to(at))?);
             Some(Pull::Move(match arm {
@@ -318,7 +418,11 @@ impl Picture {
 
     /// What the drag in hand does, for the status bar.
     pub(super) fn hint(&self, app: &App) -> Option<String> {
-        let drag = self.drag.as_ref().filter(|d| d.moves && d.grip != Grip::Look)?;
+        let drag = self.drag.as_ref().filter(|d| d.moves && d.grip != Grip::Look);
+        if on_clouds(app) {
+            return Some(clouds_hint(drag.map(|d| d.grip), app.sky_screen.from).to_owned());
+        }
+        let drag = drag?;
         let id = app.sky_picked().lead()?.layer()?;
         let name = pools::words(id).to_lowercase();
         let piece = matches!(app.level_sky()?.layer(id)?.kind, Kind::Piece(_));
@@ -350,12 +454,10 @@ impl Picture {
             _ => self.level(cx, origin, room),
         };
         if let (Some(view), None) = (&view, wears) {
-            if has {
-                self.hands(cx, view, hovered);
-            }
+            self.hands(cx, view, hovered);
             ui.with_clip_rect(origin, [origin[0] + room[0], origin[1] + room[1]], true, || self.marks(cx, view));
             self.landing(cx, view, library);
-            if has {
+            if has || on_clouds(cx.app) {
                 self.menu(cx);
             }
         }
@@ -429,7 +531,7 @@ impl Picture {
             let across = 2.0 * ((by.camera.fov_y * 0.5).tan() * aspect).atan().to_degrees();
             let [azimuth, up] = angles(by.camera.forward());
             let cam = Camera { eye: [0.0; 3], azimuth, up, across };
-            return (Some(View { cam, ball: None, origin: by.origin, room: by.size }), by.hovered);
+            return (Some(View { cam, ball: None, stands: Some(by.camera.eye()), origin: by.origin, room: by.size }), by.hovered);
         }
         if !alone {
             return (None, false);
@@ -438,7 +540,7 @@ impl Picture {
         let cam = Camera { eye: [0.0; 3], azimuth: screen.look[0], up: screen.look[1], across: screen.across };
         let made = cx.app.sky_by_itself(&cam, fine(room, 1.0));
         let hovered = self.drawn(cx, "sky-level-large#", made, origin, room);
-        (Some(View { cam, ball: None, origin, room }), hovered)
+        (Some(View { cam, ball: None, stands: None, origin, room }), hovered)
     }
 
     /// The whole sky from outside.
@@ -446,7 +548,7 @@ impl Picture {
         let quick = self.busy(cx.ui);
         let made = cx.app.sky_outside(fine(room, if quick { 0.5 } else { 1.0 }), quick);
         let (view, picture) = match made {
-            Ok(out) => (Some(View { cam: out.camera, ball: Some(out.radius), origin, room }), Ok(std::sync::Arc::clone(&out.picture))),
+            Ok(out) => (Some(View { cam: out.camera, ball: Some(out.radius), stands: None, origin, room }), Ok(std::sync::Arc::clone(&out.picture))),
             Err(why) => (None, Err(why)),
         };
         let hovered = self.drawn(cx, "sky-outside-large#", picture, origin, room);
@@ -463,7 +565,7 @@ impl Picture {
         }
         let made = self.worn.as_ref().map(|w| std::sync::Arc::clone(&w.2)).ok_or_else(String::new);
         let hovered = self.drawn(cx, "sky-worn#", made, origin, room);
-        (Some(View { cam, ball: None, origin, room }), hovered)
+        (Some(View { cam, ball: None, stands: None, origin, room }), hovered)
     }
 
     /// A picture Studio drew itself, over the room. Whether the pointer is on
@@ -527,6 +629,7 @@ impl Picture {
         if let Some(mut drag) = self.drag.take() {
             crate::perf::keep_drawing("sky drag");
             if ui.is_key_pressed(Key::Escape) {
+                cx.app.clouds_let_go(true);
                 let done = cx.app.sky_let_go(true);
                 told(cx.app, done);
                 return;
@@ -534,14 +637,24 @@ impl Picture {
             let far = (at[0] - drag.from[0]).hypot(at[1] - drag.from[1]);
             if !drag.moves && far > SLOP {
                 drag.moves = true;
-                if drag.grip != Grip::Look {
-                    drag.refused = !begin(cx.app, drag.on.as_ref());
-                }
+                drag.refused = match drag.grip {
+                    Grip::Look => false,
+                    Grip::Clouds(grip) => !begin_clouds(cx.app, view, &drag, grip),
+                    _ => !begin(cx.app, drag.on.as_ref()),
+                };
             }
             if drag.moves && !drag.refused {
                 if drag.grip == Grip::Look {
                     let by = [at[0] - drag.from[0], at[1] - drag.from[1]];
                     follow(cx.app, view, &drag, by);
+                } else if let Grip::Clouds(_) = drag.grip {
+                    let mut done = cx.app.clouds_pull(to, io.key_shift());
+                    if wheel != 0.0 {
+                        done = done.and(cx.app.clouds_wheel(WHEEL.powf(-wheel)));
+                    }
+                    drag.refused = done.is_err();
+                    told(cx.app, done);
+                    ui.set_mouse_cursor(Some(MouseCursor::ResizeAll));
                 } else {
                     if wheel != 0.0 {
                         cx.app.sky_hold_away(WHEEL.powf(-wheel));
@@ -558,9 +671,10 @@ impl Picture {
             if ui.is_mouse_down(MouseButton::Left) {
                 self.drag = Some(drag);
             } else if drag.moves {
+                cx.app.clouds_let_go(false);
                 let done = cx.app.sky_let_go(false);
                 told(cx.app, done);
-            } else {
+            } else if cx.app.level_sky().is_some() {
                 click(cx.app, &drag, view, press(ui));
             }
             return;
@@ -586,8 +700,11 @@ impl Picture {
             }
         }
         let over = cx.app.sky_screen.over.clone();
+        let grip = self.grip(cx.app, view, at, over.as_ref(), io.key_alt());
         if ui.is_mouse_clicked(MouseButton::Right) {
-            if let Some(over) = &over {
+            if let Grip::Clouds(_) = grip {
+                menu::open_here(ui, MENU);
+            } else if let Some(over) = &over {
                 if !cx.app.sky_picked().has(over) {
                     cx.app.sky_pick(vec![over.clone()]);
                 }
@@ -595,11 +712,10 @@ impl Picture {
             }
             return;
         }
-        let grip = self.grip(cx.app, view, at, over.as_ref(), io.key_alt());
         if grip != Grip::Look {
             ui.set_mouse_cursor(Some(MouseCursor::Hand));
         }
-        if ui.is_mouse_double_clicked(MouseButton::Left) && over.is_some() {
+        if ui.is_mouse_double_clicked(MouseButton::Left) && over.is_some() && !matches!(grip, Grip::Clouds(_)) {
             let done = cx.app.sky_look_at_picked();
             told(cx.app, done);
             return;
@@ -631,6 +747,11 @@ impl Picture {
     /// What a press at `at` would take hold of.
     fn grip(&self, app: &mut App, view: &View, at: [f32; 2], over: Option<&Item>, alt: bool) -> Grip {
         let hand = app.sky_screen.hand;
+        if on_clouds(app)
+            && let Some(grip) = clouds(app, view).and_then(|c| c.grip(view.room, at, hand))
+        {
+            return Grip::Clouds(grip);
+        }
         let lead = app.sky_picked().lead().and_then(Item::layer).map(str::to_owned);
         let picked = lead.and_then(|id| body(app, view, &id));
         if let Some(picked) = &picked {
@@ -666,6 +787,17 @@ impl Picture {
         if let Some(radius) = view.ball {
             level_marks(app, &marks, view, radius);
         }
+        let local = Over::new([0.0; 2], view.room);
+        let mouse = view.at(ui.io().mouse_pos());
+        if on_clouds(app) {
+            if let Some(clouds) = clouds(app, view) {
+                clouds.draw(&marks, &local, mouse);
+            }
+        } else if app.sky_over() == Some(&Item::Volume)
+            && let Some(clouds) = clouds(app, view)
+        {
+            marks.trace(&clouds.edge, t::MARK_PART, false);
+        }
         let over = app.sky_over().and_then(Item::layer).map(str::to_owned);
         let picked = app.sky_picked().layers();
         if let Some(over) = over.filter(|id| !picked.contains(id))
@@ -677,8 +809,6 @@ impl Picture {
             marks.trace(&drag.ghost, t::MARK_PART, true);
         }
         let lead = app.sky_picked().lead().and_then(Item::layer).map(str::to_owned);
-        let mouse = view.at(ui.io().mouse_pos());
-        let local = Over::new([0.0; 2], view.room);
         for id in &picked {
             let Some(body) = body(app, view, id) else { continue };
             marks.trace(&body.edge, t::MARK, false);
@@ -854,6 +984,28 @@ fn begin(app: &mut App, on: Option<&Item>) -> bool {
     may
 }
 
+/// Takes hold of the clouds with depth. Whether it may: why not is said.
+fn begin_clouds(app: &mut App, view: &View, drag: &Drag, grip: CloudGrip) -> bool {
+    let (Some(eye), Some(from)) = (view.stands, drag.way) else { return false };
+    let held = app.clouds_hold(grip, eye, from, view.looks());
+    let may = held.is_ok();
+    told(app, held);
+    may
+}
+
+/// What a hand on the clouds does, for the status bar.
+fn clouds_hint(grip: Option<Grip>, from: From) -> &'static str {
+    match (grip, from) {
+        (Some(Grip::Clouds(CloudGrip::Body)), _) => "Moving the clouds. The wheel takes them nearer or further, Shift keeps them as far off, Escape puts them back.",
+        (Some(Grip::Clouds(CloudGrip::Size)), _) => "How large the clouds are. Escape puts them back.",
+        (Some(Grip::Clouds(CloudGrip::Cover)), _) => "How much of the sky is cloud. Escape puts it back.",
+        (Some(Grip::Clouds(CloudGrip::Depth)), _) => "How deep the clouds are. Escape puts it back.",
+        (Some(Grip::Clouds(CloudGrip::Wind)), _) => "Where the wind takes the clouds, and how fast. Escape puts it back.",
+        (_, From::Outside) => "The clouds with depth are only drawn from the level. Tab looks at them from there.",
+        _ => "Drag a cloud to move them, its squares for how large they are, the dashed ring's for how much of the sky they cover. The handles are the wind and how deep they are.",
+    }
+}
+
 /// Looks round from the level, by degrees, and sees less when `nearer` is
 /// over 1.
 fn looked(app: &mut App, by: [f32; 2], nearer: f32) {
@@ -1001,7 +1153,7 @@ mod tests {
     use super::*;
 
     fn level() -> View {
-        View { cam: Camera { eye: [0.0; 3], azimuth: 90.0, up: 0.0, across: 90.0 }, ball: None, origin: [100.0, 50.0], room: [800.0, 400.0] }
+        View { cam: Camera { eye: [0.0; 3], azimuth: 90.0, up: 0.0, across: 90.0 }, ball: None, stands: Some([0.0; 3]), origin: [100.0, 50.0], room: [800.0, 400.0] }
     }
 
     fn drag(grip: Grip, from: [f32; 2]) -> Drag {
@@ -1066,6 +1218,45 @@ mod tests {
         let edge = round(vec![[0.0, 0.0], [1.0, 0.0], [0.5, 0.5], [1.0, 1.0], [0.0, 1.0], [0.4, 0.2]]);
         assert_eq!(edge.len(), 4, "{edge:?}");
         assert!(!edge.contains(&[0.5, 0.5]));
+    }
+
+    #[test]
+    fn a_press_on_the_clouds_takes_the_mark_under_it_or_a_cloud() {
+        let ring = |r: f32| [[0.5 - r, 0.5 - r], [0.5 + r, 0.5 - r], [0.5 + r, 0.5 + r], [0.5 - r, 0.5 + r], [0.5 - r, 0.5 - r]].map(Some).to_vec();
+        let mut clouds = Clouds {
+            mid: Some([0.5; 2]),
+            edge: ring(0.2),
+            reach: ring(0.4),
+            size: [[0.5, 0.3], [0.3, 0.5], [0.5, 0.7], [0.7, 0.5]].map(Some),
+            cover: Some([0.1, 0.1]),
+            top: Some([0.5, 0.1]),
+            wind: Some([0.9, 0.5]),
+            stay: false,
+        };
+        let room = [800.0, 400.0];
+        let at = |x: f32, y: f32| [x * room[0], y * room[1]];
+        for (press, hand, grip) in [
+            (at(0.5, 0.1), Hand::Pick, Some(CloudGrip::Depth)),
+            (at(0.9, 0.5), Hand::Move, Some(CloudGrip::Wind)),
+            (at(0.1, 0.1), Hand::Pick, Some(CloudGrip::Cover)),
+            (at(0.3, 0.5), Hand::Pick, Some(CloudGrip::Size)),
+            (at(0.45, 0.45), Hand::Pick, Some(CloudGrip::Body)),
+            (at(0.05, 0.9), Hand::Pick, None),
+            (at(0.05, 0.9), Hand::Move, Some(CloudGrip::Body)),
+            (at(0.05, 0.9), Hand::Size, Some(CloudGrip::Size)),
+        ] {
+            assert_eq!(clouds.grip(room, press, hand), grip, "{press:?} {hand:?}");
+        }
+        // Where the painted sky places them only the wind and the depth go. A
+        // press on one is still a cloud, which says why it stays.
+        clouds.stay = true;
+        assert_eq!(clouds.grip(room, at(0.1, 0.1), Hand::Pick), None);
+        assert_eq!(clouds.grip(room, at(0.45, 0.45), Hand::Pick), Some(CloudGrip::Body));
+        assert_eq!(clouds.grip(room, at(0.9, 0.5), Hand::Pick), Some(CloudGrip::Wind));
+        assert!(clouds_hint(None, From::Outside).contains("only drawn from the level"));
+        // Partly behind the eye there is no inside.
+        clouds.edge[2] = None;
+        assert_eq!(clouds.grip(room, at(0.45, 0.45), Hand::Pick), None);
     }
 
     #[test]
