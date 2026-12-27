@@ -722,7 +722,7 @@ fn run() -> Result<()> {
     Studio::name_process();
     let event_loop = EventLoop::new()?;
     event_loop.set_control_flow(ControlFlow::Poll);
-    #[cfg(debug_assertions)]
+    #[cfg(all(feature = "native", debug_assertions))]
     {
         let proxy = event_loop.create_proxy();
         if let Err(why) = studio::theme::start_live_look(&data_root, move || {
@@ -1208,7 +1208,7 @@ impl Win {
             .map_err(imgui_err)?;
         #[cfg(all(target_os = "macos", feature = "rules-web"))]
         studio::ui::rules_slot::begin();
-        #[cfg(debug_assertions)]
+        #[cfg(all(feature = "native", debug_assertions))]
         studio::theme::apply_live_look(main_ctx(&mut self.ctx)?.style_mut());
         let ui = main_ctx(&mut self.ctx)?.frame();
         let mut gpu = Gpu {
@@ -1979,7 +1979,7 @@ impl ApplicationHandler for Runner {
             }
         };
         let now = std::time::Instant::now();
-        #[cfg(debug_assertions)]
+        #[cfg(all(feature = "native", debug_assertions))]
         if studio::theme::poll_live_look() {
             self.redraw.wake(now, "live look");
         }
