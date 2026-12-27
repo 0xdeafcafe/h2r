@@ -73,12 +73,12 @@ A function takes the least it needs:
 
 ### The tools
 
-A tool with a document of its own builds under `native`: block-out, sculpt, paint, the BSP tools, cinematics, creatures, decals, Forge. The ground, the water, the sky, the lights, the squads, the events and the paths build in both. `ViewportView::draw` calls them through one module with two files, and `viewport.rs` names neither.
+A tool with a document of its own builds under `native`: block-out, sculpt, paint, cinematics, creatures, decals, Forge. The ground, the water, the sky, the lights, the squads, the events, the paths and the level's geometry build in both. `ViewportView::draw` calls them through one module with two files, and `viewport.rs` names neither.
 
 | File | Built | What it answers |
 |---|---|---|
 | `viewport/level_tools.rs` | `native` | each tool's marks, input and keys |
-| `viewport/no_tools.rs` | `web` | the same for the ground (`viewport/terrain_tool.rs`) and water (`viewport/water_tool.rs`, `pool_tool.rs`), the lights (`viewport/light_tool.rs`, `lighting.rs`), the squads (`viewport/encounters.rs`), the events (`viewport/event_tool.rs`), the paths (`viewport/path_tool.rs`), and the time-of-day bar with the sun's handle (`viewport/daylight.rs`); of the rest, that none is in hand |
+| `viewport/no_tools.rs` | `web` | the same for the ground (`viewport/terrain_tool.rs`) and water (`viewport/water_tool.rs`, `pool_tool.rs`), the lights (`viewport/light_tool.rs`, `lighting.rs`), the squads (`viewport/encounters.rs`), the events (`viewport/event_tool.rs`), the paths (`viewport/path_tool.rs`), the level's geometry (`viewport/geometry_tool.rs`, over `bsp_area.rs`, `bsp_whole.rs` and `mesh_tool.rs`), and the time-of-day bar with the sun's handle (`viewport/daylight.rs`); of the rest, that none is in hand |
 
 `Desk`, `DeskMut`, `Stage` and `StageAction` leave out the same tools' fields, calls and variants under `web`. A tool turned on in the browser gets its lines in the second file, in the first one's order, and loses its `cfg`s. A tool's document goes through `ToolStore`: `app::desk::HostStore` answers it in both builds, over the page's own packages in the browser ([web-editor.md](web-editor.md#what-is-kept)).
 
@@ -103,7 +103,7 @@ A screen builds in the browser when it names only what these two files have. The
 | Screen | Browser |
 |---|---|
 | Keyboard shortcuts | the native one |
-| World | the native one, with the tools of `world::hand::all` the browser has: Select, Move, Rotate, Size, Place, Path, Volume, Ground, Paint's layers, Water, Sky, Light, Squad and Event. The rest stand in the strip as `world::hand::AWAY`, off, with the reason from `App::world_tool_off`. `World::picture` draws the page's own picture ("The picture") |
+| World | the native one, with the tools of `world::hand::all` the browser has: Select, Move, Rotate, Size, Place, Path, Volume, Ground, Paint's layers, Water, Sky, Light, Squad, Geometry and Event. The rest stand in the strip as `world::hand::AWAY`, off, with the reason from `App::world_tool_off`. `World::picture` draws the page's own picture ("The picture") |
 | the Level pane | the native tree: every kind of placement, the trigger volumes and the bots' goals, with its search, its folds, its eyes and its menus. One row names what it leaves out |
 | Properties | the native ones of the level, of placements (one or many) and of a volume, a flag's area among them |
 | Home | `browser_start` |
@@ -123,7 +123,7 @@ What each waits for:
 | the pie and the add menu | `ui::viewport_menus` over the native `App`'s catalogues |
 | Path: a piece's own length, a path changed after its map was closed | the model of the piece: each starts as 1 unit long, and the pane's **Length** sets it. The recipes are kept beside a map, and the page keeps no level |
 | World: building | a building stands only in a map made in h2studio, and its pieces are read off every map of the disc |
-| World: geometry | the raw data of the level's geometry, which the worker does not send, and a package to keep the edit in |
+| Geometry: painting a texture, one part's own panel, "In the game", new light | the Picture editor's documents, the older panel (`ui/areas.rs`, `ui/modeling.rs`), a running game, and a bake, which works on files beside the map |
 | Event: **Try this event**, a cinematic to play | a running game, and the level's scripts, which the page does not read |
 | Game type: presets as forms, Firefight's and Siege's places | the older panels they are in, and the map variants they save |
 | Squad: "In the game", **Ask Agent** | a running game, and an agent |
@@ -141,6 +141,15 @@ What each waits for:
 | a sound's takes, levels and lip movements | the native **Wave** tab (`ui::sound`) |
 | Model: Shape, Bumps, Wrap and Bring clips | a package to keep what they make in |
 | Preview: Drive, Fire and Damage | the running game |
+
+### Geometry in a page
+
+| Step | Native | Browser |
+|---|---|---|
+| the level's parts, a part's mesh, the whole surface | a thread of its own (`app/side_reads.rs`) | `App::poll_reads` tries each read once a frame until its bytes are here ([web-editor.md](web-editor.md#bytes-read-on-demand)), and then the action that needed it runs again (`app/browser/side_reads.rs`). The page stands still while the surface is made |
+| how much opens | the whole level | up to 200,000 faces together (`WHOLE_FACES` in `app/browser/geometry.rs`, some 650 bytes a face). Of a larger level one part opens at a time |
+| the picture | the game's renderer | the level's triangles, without those of a part that has edits, and that part's mesh in their place (`viewport/edited_surface.rs`) |
+| Save | a `map-patch` item in the open package, or the map itself | the worker makes the patch, and the page keeps it in Unsorted ([web-editor.md](web-editor.md#saving)) |
 
 ### What the page is sent
 
@@ -310,7 +319,7 @@ Plain data the game and the viewport share needs no trait and sits with the view
 
 | Part | Drawn |
 |---|---|
-| the level's shape, collision, navigation, volumes | yes, by `scenario_edit::render::Viewport`; the shape in grey |
+| the level's shape, collision, navigation, volumes | yes, by `scenario_edit::render::Viewport`; the shape in grey, as Geometry has edited it |
 | the light of the hour | yes, on the level's shape and the ground (`app::environment::picture_light`): that of the level's own sky, else the time of day over the map's sun. No shadows |
 | the ground's sheet | yes, in the colours of its layers (`viewport/ground_picture.rs`), over the level's shape; the blocks a stroke changed are uploaded again |
 | the level's own sky and fog | yes, by `level_picture::dress`: the dome at 64 rows while a control is dragged and 512 at rest (a build's has more). A view with no perspective has neither |

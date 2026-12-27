@@ -395,6 +395,44 @@ mod editor {
         })())
     }
 
+    /// The patch from the map `h2w_doc_open` named to itself with Studio's
+    /// changes in it (`scenario::patch`), into the binary result. `text` is
+    /// its description. Answers `{sha256, bytes}`. The map is read whole
+    /// here, and given up with the answer.
+    ///
+    /// # Safety
+    /// Each pointer and length is from `h2w_alloc`, or the length is 0.
+    #[cfg(feature = "scenario")]
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn h2w_doc_patch(
+        handle: u32,
+        path_ptr: *const u8,
+        path_len: u32,
+        text_ptr: *const u8,
+        text_len: u32,
+        changes_ptr: *const u8,
+        changes_len: u32,
+    ) -> u32 {
+        // SAFETY: the caller's contract.
+        let (path, text) = unsafe { (path_arg(path_ptr, path_len), path_arg(text_ptr, text_len)) };
+        // SAFETY: the caller's contract.
+        let changes = unsafe { std::slice::from_raw_parts(changes_ptr, changes_len as usize) };
+        answer((|| -> Result<scenario::Patched, String> {
+            let (base, len) = region(handle, &path)?;
+            let mut map = vec![0; len as usize];
+            let mut at = 0;
+            while at < map.len() {
+                match page_read(handle, base + at as u64, &mut map[at..]).map_err(|e| e.to_string())? {
+                    0 => return Err("the map is cut short".into()),
+                    n => at += n as usize,
+                }
+            }
+            let (patched, patch) = scenario::patch(&map, changes, &text)?;
+            SAVED.with_borrow_mut(|s| *s = patch);
+            Ok(patched)
+        })())
+    }
+
     #[unsafe(no_mangle)]
     pub extern "C" fn h2w_saved_ptr() -> *const u8 {
         SAVED.with_borrow(|s| s.as_ptr())

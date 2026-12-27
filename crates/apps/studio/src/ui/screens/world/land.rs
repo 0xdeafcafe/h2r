@@ -6,7 +6,6 @@ use dear_imgui_rs::Ui;
 
 use crate::app::terrain::coat::material_words as spoken;
 use crate::app::terrain::{Bristles, LEAST, a_climber, no_sheet};
-#[cfg(feature = "native")]
 use crate::app::world_tool::WorldTool;
 use crate::app::App;
 use crate::ui::kit::bar;
@@ -272,18 +271,15 @@ pub(super) fn ready(cx: &mut Cx<'_, '_>) -> bool {
         {
             cx.app.error(why);
         }
-        #[cfg(feature = "native")]
+        let [x, y] = ui.cursor_screen_pos();
+        let edit = Button::new("land-geometry", "Edit as geometry", "Changes the level's own ground, corner by corner");
+        ui.set_cursor_screen_pos([x + ((room[0] - edit.natural(ui)) * 0.5).max(0.0).round(), y + space::ICON]);
+        if edit.show(ui)
+            && let Err(why) = cx.app.take_world_tool(WorldTool::Geometry)
         {
-            let [x, y] = ui.cursor_screen_pos();
-            let edit = Button::new("land-geometry", "Edit as geometry", "Changes the level's own ground, corner by corner");
-            ui.set_cursor_screen_pos([x + ((room[0] - edit.natural(ui)) * 0.5).max(0.0).round(), y + space::ICON]);
-            if edit.show(ui)
-                && let Err(why) = cx.app.take_world_tool(WorldTool::Geometry)
-            {
-                cx.app.info(why);
-            }
-            end_at(ui, [x, y + size::BUTTON + 2.0 * space::ICON]);
+            cx.app.info(why);
         }
+        end_at(ui, [x, y + size::BUTTON + 2.0 * space::ICON]);
         return false;
     }
     if let Some(why) = &cx.app.terrain.game_refused {
