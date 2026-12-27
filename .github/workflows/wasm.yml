@@ -1,0 +1,80 @@
+name: Browser checks
+on:
+  workflow_call:
+    inputs:
+      commit:
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  wasm32:
+    name: wasm32 check
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CARGO_BUILD_JOBS: 4
+      CARGO_INCREMENTAL: '0'
+      RUSTC_WRAPPER: ''
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ inputs.commit || github.sha }}
+      - uses: ./.github/actions/setup
+        with:
+          lfs: 'false'
+          rust: --target wasm32-unknown-unknown
+      - name: Check for wasm32
+        run: >-
+          cargo check --locked --target wasm32-unknown-unknown
+          -p sim-core -p sim-world -p frame-scene -p assets -p font
+          -p h2-web -p studio-web -p building-kit -p structure-pack
+          -p building-chunks
+          -p level-palettes
+          -p wasmgen-abi -p wasmgen -p lift-web
+          -p gfx -p native-render -p scene-extract
+          -p level-picture
+      # Studio's documents (docs/apps/studio-web/studio-crates.md): the
+      # crates behind its tools, without scenario-edit's viewport. Its own
+      # step, as --no-default-features applies to every package named.
+      - name: Check Studio's documents for wasm32
+        if: ${{ !cancelled() }}
+        run: >-
+          cargo check --locked --target wasm32-unknown-unknown
+          --no-default-features
+          -p hostfs -p zstd-any -p map -p content -p variants
+          -p level-packs -p live-proto
+          -p anim-edit -p sound-edit -p bitmap-edit -p geometry-edit
+          -p hopper-edit -p hud-edit -p content-kit -p shader-edit
+          -p effect-edit
+          -p editor-core -p scenario-core -p scenario-edit -p workspace
+          -p starter-map -p starter-templates -p forge-build -p forge-nav
+          -p path-array -p plan-gen -p blockout-build -p building-kit
+      # The web runtime's page contract (docs/apps/web-runtime/web-runtime.md): std
+      # only. Its own step, as --no-default-features applies to every
+      # package named.
+      - name: Check the web runtime's page contract for wasm32
+        if: ${{ !cancelled() }}
+        run: >-
+          cargo check --locked --target wasm32-unknown-unknown
+          -p web-runtime --no-default-features
+      # The whole stack under it: runtime, kernel (without zstd), vfs, x87,
+      # ir, and the lifted module's glue (src/lifted.rs, src/exports.rs).
+      # Advisory until it first checks clean on CI, as Pages treats
+      # Studio's full build.
+      - name: Check the web runtime's machine for wasm32
+        continue-on-error: true
+        run: >-
+          cargo check --locked --target wasm32-unknown-unknown
+          -p web-runtime
+      # The services and the draw on the machine (web-runtime.md,
+      # "Services"): xapi, dsound, audio and input without default
+      # features, hooks, render-bridge (with sim-bridge and engine's
+      # runtime-glue), native-render on WebGPU. Advisory, as the machine.
+      - name: Check the web runtime's services for wasm32
+        continue-on-error: true
+        run: >-
+          cargo check --locked --target wasm32-unknown-unknown
+          -p web-runtime --features draw

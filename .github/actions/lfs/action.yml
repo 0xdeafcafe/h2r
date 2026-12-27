@@ -20,6 +20,7 @@ runs:
       run: |
         rm .lfs-ids
         git lfs pull
+        git lfs ls-files --json | jq -e 'all(.files[]; .checkout)'
     - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       if: github.ref == 'refs/heads/master' && steps.objects.outputs.cache-hit != 'true'
       with:
