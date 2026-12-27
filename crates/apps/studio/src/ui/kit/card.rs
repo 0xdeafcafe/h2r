@@ -214,7 +214,8 @@ impl Card<'_> {
     /// `draw` is given the middle of the room it has, and how big that is.
     pub(crate) fn drawn(&self, ui: &Ui, width: f32, art: f32, draw: impl FnOnce([f32; 2], [f32; 2])) -> Touch {
         let off = theme::off(ui, self.off);
-        let on = touch(ui, &label(self.tip.name, self.id), [width, CHOICE], &self.tip.key(Bound::Focused("Return")));
+        let tip = if self.tip.key == Bound::None { self.tip.key(Bound::Focused("Return")) } else { self.tip };
+        let on = touch(ui, &label(self.tip.name, self.id), [width, CHOICE], &tip);
         self.ground(&on, on.max[0]);
         let room = [art, CHOICE - 2.0 * space::EDGE];
         draw([on.min[0] + space::EDGE + art * 0.5, (on.min[1] + on.max[1]) * 0.5], room);

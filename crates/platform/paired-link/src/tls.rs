@@ -1,5 +1,5 @@
-//! TLS 1.3 with the host's Ed25519 public key pinned during pairing: the
-//! driver's end ([`connect`]) and the host's ([`accept`]).
+//! TLS 1.3 with the listener's Ed25519 public key pinned during pairing: the
+//! asking end ([`connect`]) and the listening one ([`accept`]).
 
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -22,18 +22,40 @@ use rustls::{
 
 use super::{Key, fingerprint};
 
-const ALPN: &[u8] = b"h2lab/1";
+/// What is spoken inside, and what the other end is called in a failure.
+#[derive(Clone, Copy, Debug)]
+pub struct Speaks {
+    pub alpn: &'static [u8],
+    /// `lab host`, `device`.
+    pub other: &'static str,
+}
+
+/// What a listener shows of itself, for each connection it accepts.
+pub type Listener = ServerConfig;
+
 const AUTH_TIMEOUT: Duration = Duration::from_secs(8);
 
 pub type ServerStream = StreamOwned<ServerConnection, Socket>;
 pub type ClientStream = StreamOwned<ClientConnection, Socket>;
 
-pub fn identity(private_key: Vec<u8>) -> Result<(Key, Arc<ServerConfig>)> {
+/// The pin of a listener whose private key is `private_key`.
+pub fn pin_of(private_key: Vec<u8>) -> Result<Key> {
+    let key = default_provider()
+        .key_provider
+        .load_private_key(PrivatePkcs8KeyDer::from(private_key).into())?;
+    Ok(fingerprint(
+        key.public_key()
+            .context("getting the TLS public key")?
+            .as_ref(),
+    ))
+}
+
+pub fn identity(speaks: Speaks, private_key: Vec<u8>) -> Result<(Key, Arc<ServerConfig>)> {
     let provider = Arc::new(default_provider());
     let key = provider
         .key_provider
         .load_private_key(PrivatePkcs8KeyDer::from(private_key).into())?;
-    let public_key = key.public_key().context("getting the lab TLS public key")?;
+    let public_key = key.public_key().context("getting the TLS public key")?;
     let pin = fingerprint(public_key.as_ref());
     let raw_key = CertificateDer::from(public_key.as_ref().to_vec());
     let certified = Arc::new(CertifiedKey::new(vec![raw_key], key));
@@ -41,55 +63,63 @@ pub fn identity(private_key: Vec<u8>) -> Result<(Key, Arc<ServerConfig>)> {
         .with_protocol_versions(&[&version::TLS13])?
         .with_no_client_auth()
         .with_cert_resolver(Arc::new(AlwaysResolvesServerRawPublicKeys::new(certified)));
-    config.alpn_protocols = vec![ALPN.to_vec()];
+    config.alpn_protocols = vec![speaks.alpn.to_vec()];
     config.send_tls13_tickets = 0;
     Ok((pin, Arc::new(config)))
 }
 
-pub fn accept(config: Arc<ServerConfig>, socket: TcpStream) -> Result<ServerStream> {
+pub fn accept(
+    speaks: Speaks,
+    config: Arc<ServerConfig>,
+    socket: TcpStream,
+) -> Result<ServerStream> {
     let mut stream = StreamOwned::new(ServerConnection::new(config)?, Socket::new(socket)?);
     stream.conn.complete_io(&mut stream.sock)?;
     ensure!(
-        stream.conn.alpn_protocol() == Some(ALPN),
-        "incompatible lab TLS protocol"
+        stream.conn.alpn_protocol() == Some(speaks.alpn),
+        "it speaks another version"
     );
     Ok(stream)
 }
 
-pub fn connect(addr: SocketAddr, pins: Vec<Key>) -> Result<(ClientStream, Key)> {
+pub fn connect(speaks: Speaks, addr: SocketAddr, pins: Vec<Key>) -> Result<(ClientStream, Key)> {
+    let other = speaks.other;
     let mut config = ClientConfig::builder_with_provider(default_provider().into())
         .with_protocol_versions(&[&version::TLS13])?
         .dangerous()
-        .with_custom_certificate_verifier(Arc::new(PinnedKeys(pins)))
+        .with_custom_certificate_verifier(Arc::new(PinnedKeys { pins, other }))
         .with_no_client_auth();
     config.enable_sni = false;
-    config.alpn_protocols = vec![ALPN.to_vec()];
+    config.alpn_protocols = vec![speaks.alpn.to_vec()];
     config.resumption = Resumption::disabled();
 
     // The pin is the server identity, independent of an address or Bonjour name.
-    let conn = ClientConnection::new(config.into(), ServerName::try_from("h2lab")?)?;
+    let conn = ClientConnection::new(config.into(), ServerName::try_from("h2link")?)?;
     let socket = TcpStream::connect_timeout(&addr, AUTH_TIMEOUT)
-        .with_context(|| format!("connecting to the lab at {addr}"))?;
+        .with_context(|| format!("connecting to the {other} at {addr}"))?;
     let mut stream = StreamOwned::new(conn, Socket::new(socket)?);
     stream
         .conn
         .complete_io(&mut stream.sock)
-        .context("verifying the lab host's pinned TLS key")?;
+        .with_context(|| format!("verifying the {other}'s pinned TLS key"))?;
     ensure!(
-        stream.conn.alpn_protocol() == Some(ALPN),
-        "incompatible lab TLS protocol"
+        stream.conn.alpn_protocol() == Some(speaks.alpn),
+        "the {other} speaks another version"
     );
     let key = stream
         .conn
         .peer_certificates()
         .and_then(|keys| keys.first())
-        .context("the lab host's TLS handshake returned no verified key")?;
+        .with_context(|| format!("the {other}'s TLS handshake returned no verified key"))?;
     let pin = fingerprint(key.as_ref());
     Ok((stream, pin))
 }
 
 #[derive(Debug)]
-struct PinnedKeys(Vec<Key>);
+struct PinnedKeys {
+    pins: Vec<Key>,
+    other: &'static str,
+}
 
 impl ServerCertVerifier for PinnedKeys {
     fn verify_server_cert(
@@ -100,12 +130,13 @@ impl ServerCertVerifier for PinnedKeys {
         _ocsp_response: &[u8],
         _now: UnixTime,
     ) -> Result<ServerCertVerified, rustls::Error> {
-        if intermediates.is_empty() && self.0.contains(&fingerprint(raw_key.as_ref())) {
+        if intermediates.is_empty() && self.pins.contains(&fingerprint(raw_key.as_ref())) {
             Ok(ServerCertVerified::assertion())
         } else {
-            Err(rustls::Error::General(
-                "lab host TLS key does not match the pairing".into(),
-            ))
+            Err(rustls::Error::General(format!(
+                "the {}'s TLS key does not match the pairing",
+                self.other
+            )))
         }
     }
 
@@ -115,7 +146,7 @@ impl ServerCertVerifier for PinnedKeys {
         _key: &CertificateDer<'_>,
         _signature: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        Err(rustls::Error::General("the lab requires TLS 1.3".into()))
+        Err(rustls::Error::General("only TLS 1.3 is spoken here".into()))
     }
 
     fn verify_tls13_signature(
@@ -141,8 +172,8 @@ impl ServerCertVerifier for PinnedKeys {
     }
 }
 
-// Keep the handshake deadline across TLS records and short reads. Lab
-// requests can take as long as the build or game requires after authentication.
+// Keep the handshake deadline across TLS records and short reads. What is
+// asked after it can take as long as a build or a game does.
 pub struct Socket {
     tcp: TcpStream,
     deadline: Option<Instant>,
@@ -161,6 +192,10 @@ impl Socket {
         self.deadline = None;
         self.tcp.set_read_timeout(idle_timeout)?;
         self.tcp.set_write_timeout(idle_timeout)
+    }
+
+    pub(crate) fn into_tcp(self) -> TcpStream {
+        self.tcp
     }
 
     fn remaining(&self) -> io::Result<Duration> {

@@ -296,7 +296,7 @@ and shows while Option is held. An empty state's button takes one through
 | Small card: a pane's picture, its name and a note | Picks it | | Return |
 | Card to choose by (`Card::choice`): a small picture, a name and what it does, in one row | Chooses it | | Return |
 | Card of a set (`Card::member`): the same, with a box at its right that says whether the set has it; its picture is faint while it has not | The card picks it, the box puts it in or takes it out | | Return on the card, Space on the box |
-| Card of hardware (`Card::drawn`): the same, with a drawing in the place of its icon (`kit::portrait`), under the head of who makes it (`portrait::maker`) | Picks it | | Return, and the screen's own number |
+| Card of hardware (`Card::drawn`): the same, with a [device's picture](#devices) in the place of its icon | Picks it | | Return, and the screen's own number |
 | Level by its picture (`card::Shot`): the picture cut to 16 by 9 and never stretched, its name as a link, a small dim line; `alone` is the picture by itself, `pick` is one of a grid to pick from, on a face that says whether it is picked, with a tag in the picture's corner | Opens it | | Return |
 | One of a list of things (`things::Thing`): an icon, a name over where it is, what it has, a dot with its state, its size and the one thing it needs next. 36 high. `Columns::of` gives every row the same columns; in a narrow list what it has and its size go under the name | Picks it; the words at the end do that | | Return does what it needs next |
 | The heads of those columns (`things::heads`), and a group's name with a note (`things::group`) | | | |
@@ -363,6 +363,22 @@ writes nothing.
 | Tab | Goes by field while there is one, then on to the next part of the window |
 | `hex::width` | How wide it is, for a page that shares its room out |
 | `hex::colours` | What each ink is, two to a row |
+
+## Devices
+
+`kit::device::Model` is the picture of a device wherever one is shown: a card,
+the Devices page, the box beside Play and the VR page.
+
+| Part | Takes | Draws |
+|---|---|---|
+| `Model::new(kind, code).plate(ui, fonts, at, [w, h], bright)` | The kind of device and its exact model code | Its picture whole, in its own proportions, on a soft lighter plate; `bright` under 1 for one that is away |
+| With no picture of that very model | | The maker's mark on the same plate. Never another model's picture, and never a drawing |
+| `stages::line(ui, id, stops, width)` | A name, a time and a `Mark` for each stage | Something under way as a line of ticks. In a narrow place only the stage that matters has its words |
+| `Button::big()` | | The one large button of a page |
+
+Sides: 112 on the Devices page (64 where it is narrow), 20 in a menu and the
+toolbar. Where each picture comes from is in
+[Devices](design/devices.md#a-devices-picture).
 
 ## Over a picture
 

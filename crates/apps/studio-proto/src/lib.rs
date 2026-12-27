@@ -123,6 +123,20 @@ pub mod method {
     pub const DEVICE_BUILD: &str = "device.build";
     /// The devices and game content Device builds can pick from.
     pub const DEVICES_LIST: &str = "devices.list";
+    /// The person's own devices: where Play goes, playing there, the game
+    /// that runs there and what is on the device
+    /// (docs/apps/studio/design/devices.md).
+    pub const DEVICE_TARGET: &str = "device.target";
+    pub const DEVICE_PLAY: &str = "device.play";
+    pub const DEVICE_STOP: &str = "device.stop";
+    pub const DEVICE_PAUSE: &str = "device.pause";
+    pub const DEVICE_STEP: &str = "device.step";
+    pub const DEVICE_DEBUGGER: &str = "device.debugger";
+    pub const DEVICE_LOG: &str = "device.log";
+    pub const DEVICE_PICTURE: &str = "device.picture";
+    pub const DEVICE_CRASHES: &str = "device.crashes";
+    pub const DEVICE_FILES: &str = "device.files";
+    pub const DEVICE_SETUP: &str = "device.setup";
     /// The Android debug key this Mac signs Quest APKs with.
     pub const DEVICE_SIGNING: &str = "device.signing";
 

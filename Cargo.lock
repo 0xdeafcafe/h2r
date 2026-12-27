@@ -3900,6 +3900,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "device-link"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "content-hash",
+ "libc",
+ "paired-link",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "device-pack"
 version = "0.1.0"
 dependencies = [
@@ -3907,6 +3919,13 @@ dependencies = [
  "guest-layout",
  "recomp",
  "xiso",
+]
+
+[[package]]
+name = "device-play"
+version = "0.1.0"
+dependencies = [
+ "serde",
 ]
 
 [[package]]
@@ -6326,7 +6345,7 @@ dependencies = [
  "libc",
  "live-proto",
  "mem-watch",
- "ring",
+ "paired-link",
  "rustls",
  "serde",
  "serde_json",
@@ -9907,6 +9926,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "paired-link"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "ring",
+ "rustls",
+]
+
+[[package]]
 name = "palette"
 version = "0.7.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -13363,6 +13391,7 @@ dependencies = [
  "dear-imgui-winit",
  "dear-imguizmo",
  "dev-texture",
+ "device-play",
  "editor-core",
  "effect-edit",
  "film",

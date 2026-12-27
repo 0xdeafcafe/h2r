@@ -1,4 +1,5 @@
-//! Whose signature a build carries, in the Build step. Apple signing shows
+//! Whose signature a build carries, in Details and in the set-up of Apple's
+//! devices. Apple signing shows
 //! public identities only. Xcode and the Xbox packaging tools read key
 //! material when the operator actually starts the recipe. The Android debug
 //! key is the one key this page moves: it shows that key's certificate and
@@ -252,6 +253,16 @@ impl Signing {
         std::thread::spawn(move || {
             let _ = tx.send(signing::discover(&root));
         });
+    }
+
+    /// What is kept for `target`: its team, and the Xbox signing folder.
+    pub(super) fn load(&mut self, target: Target, team: &str, xbox_folder: &str) {
+        if target.apple() {
+            let slot = usize::from(target == Target::Tvos);
+            team.clone_into(&mut self.selected[slot]);
+            self.manual[slot] = false;
+        }
+        xbox_folder.clone_into(&mut self.xbox_folder);
     }
 
     pub(super) fn team(&self, target: Target) -> String {

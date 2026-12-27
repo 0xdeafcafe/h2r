@@ -96,6 +96,8 @@
 //!   `voice_lines`, `voice_made` and `voice_cast`.
 //! - **New map**: `map.new` builds a starter map and opens it
 //!   ([`super::new_map`], `app::new_map`, the `starter_map` crate).
+//! - **Devices**: `device.target`, `device.play` and the rest of `device.*`
+//!   ([`super::devices`], `app::device_hub`).
 //! - **Export**: `map.check` and `map.export`, for this game or the original
 //!   Xbox ([`super::xbox`], `app::xbox`, the `workspace` crate's `xbox`).
 //!
@@ -447,6 +449,8 @@ pub fn register(api: &mut Api) {
     // map.check, map.export: what the open level is on the original Xbox, and
     // its file for that game or this one (app::xbox).
     api.register(Box::new(super::xbox::XboxMap));
+    // device.*: playing on the person's own devices (app::device_hub).
+    api.register(Box::new(super::devices::Devices));
     api.register(Box::new(super::scenery::Scenery));
     // history.*: the authoring folder's Git history, status, diff, stage,
     // commit, restore and per-asset log (workspace::history).

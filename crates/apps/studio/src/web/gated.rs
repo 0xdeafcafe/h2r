@@ -179,6 +179,16 @@ pub const GATED: &[Gated] = &[
         instead: "the Log pane shows what was said and done",
     },
     Gated {
+        name: "A sound put into the game",
+        why: "a package's build does that, and it reads the whole disc",
+        instead: "File > Save the sound downloads the finished WAV",
+    },
+    Gated {
+        name: "Playing on a phone, an Apple TV, a Quest or an Xbox",
+        why: "a page can't reach your devices, nor build and sign the game for one",
+        instead: "ick on a computer has a Devices page that does it",
+    },
+    Gated {
         name: "Recording a sound",
         why: "the page has no microphone",
         instead: "File > Open a sound and Import take a WAV or a FLAC",

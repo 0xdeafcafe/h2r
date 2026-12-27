@@ -161,6 +161,7 @@ pub(crate) mod models;
 mod names;
 mod nav;
 mod new_map;
+mod devices;
 mod xbox;
 mod scenery;
 mod game;
