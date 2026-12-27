@@ -67,6 +67,7 @@ pub mod tags;
 pub mod toast;
 /// Where the faces picked take their part of the picture from.
 pub(crate) mod uv;
+mod xbox_dialog;
 
 /// What the kit and the viewport use of the native controls.
 pub mod controls;
@@ -169,6 +170,7 @@ impl Studio {
         string_ids::draw(ui, app, &mut self.string_ids, &mut actions);
         bring::dialog(ui, app);
         new_map_dialog::modal(ui, app, &mut actions);
+        xbox_dialog::modal(ui, app);
         package_dialogs::import_dialog(ui, app);
         package_dialogs::picker_dialog(ui, app, &mut actions);
         tags::keep::draw(ui, app);

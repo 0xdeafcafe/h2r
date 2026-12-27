@@ -12,6 +12,7 @@ use map::FourCC;
 use scenario_edit::{SaveJob, Saved};
 
 use ::workspace::one_level::LevelRow;
+use ::workspace::xbox::Check;
 
 use super::files::Files;
 use super::made::Built;
@@ -268,6 +269,26 @@ impl Editor {
     /// The levels a package was built on, or why there are none.
     pub fn package_built(&mut self, got: Result<Vec<LevelRow>, String>) {
         self.app.package_built(got);
+    }
+
+    /// Why the open level can't go to the original Xbox, if it can't.
+    pub fn xbox_off(&self) -> Option<&'static str> {
+        self.app.xbox_export_off()
+    }
+
+    /// The window of the export for the original Xbox.
+    pub fn export_xbox(&mut self) {
+        self.app.ask_xbox_export();
+    }
+
+    /// The step the file for the original Xbox is at.
+    pub fn xbox_making(&mut self, doing: String, done: usize, of: usize) {
+        self.app.xbox_making(doing, done, of);
+    }
+
+    /// What came of that file, or why there is none.
+    pub fn xbox_made(&mut self, got: Result<(Check, bool), String>) {
+        self.app.xbox_made(got);
     }
 
     /// Whether a save may write a level's geometry.
@@ -646,6 +667,7 @@ impl Editor {
         self.app.poll_new_map();
         self.app.poll_blockout();
         self.app.poll_package_build();
+        self.app.poll_xbox();
         self.app.keep_screens();
         if !self.app.session.is_open() {
             // What the picture of a level held goes with it.

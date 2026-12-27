@@ -32,6 +32,9 @@ export type HostEvent =
   | { kind: "packing"; doing: string; done: number; of: number }
   | { kind: "packed"; rows: string }
   | { kind: "packed"; why: string }
+  | { kind: "makingXbox"; doing: string; done: number; of: number }
+  | { kind: "madeXbox"; check: string; ofDisc: boolean }
+  | { kind: "madeXbox"; why: string }
   | { kind: "file"; name: string; bytes: Uint8Array }
   | { kind: "dropped"; name: string; bytes: Uint8Array }
   | { kind: "remembered"; name: string | null }
@@ -80,6 +83,11 @@ export interface BuildAsk { ask: unknown; own?: MadeAsk }
 /** What Studio asks to build of a package: `ask` for packageLevels.ts, and the
  * packages' files, in the buffer beside it. */
 export interface PackAsk { ask: PackageAsk; files: OwnFile[] }
+
+/** What Studio asks to make for the original Xbox: `ask` for the worker
+ * (crates/apps/h2-web/src/xbox.rs), the package of a level that was built here,
+ * and the files of what goes in. The buffer has the package's files first. */
+export interface XboxAsk { ask: unknown; own?: MadeAsk | null; files: OwnFile[] }
 
 /** The last part of a map's path: a disc lists `/maps/zanzibar.map`. */
 export const fileName = (path: string) => path.split(/[\\/]/).pop() || path;

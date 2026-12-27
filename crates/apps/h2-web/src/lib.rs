@@ -66,6 +66,8 @@ pub mod report;
 #[cfg(feature = "scenario")]
 pub mod scenario;
 pub mod tag_lists;
+#[cfg(feature = "maps")]
+pub mod xbox;
 
 // The page calls the module's own installer; a test binary needs one too.
 #[cfg(test)]

@@ -15,6 +15,7 @@ use h2_web::on_demand::{self, DiscBytes};
 use h2_web::ranges::{Ranges, SentMap};
 use h2_web::scenario::{self, Session};
 use ::workspace::one_level::LevelRow;
+use ::workspace::xbox::Check;
 
 use super::editor::{Editor, Gpu};
 use super::files::Files;
@@ -155,6 +156,12 @@ pub enum Incoming {
     /// What a [`Request::Pack`] made of each level the package changes, or why
     /// it made none. A build that was stopped sends nothing.
     Packed(Result<Vec<LevelRow>, String>),
+    /// The step a [`Request::Xbox`] is at: `done` of `of` are behind it.
+    MakingXbox { doing: String, done: usize, of: usize },
+    /// What came of it: what the original Xbox gets of the level, and whether
+    /// something of the disc is in the file, or why there is none. One that
+    /// was stopped sends nothing.
+    MadeXbox(Result<(Check, bool), String>),
     /// A file of the visitor's own that was picked: a material, a script, a
     /// sound, a package or a picture.
     File { name: String, bytes: Vec<u8> },
@@ -240,6 +247,14 @@ pub enum Request {
     StopPack,
     /// Download this level as that build made it.
     PackedLevel(String),
+    /// Make a level of the open disc for the original Xbox
+    /// (docs/apps/studio/xbox-export.md, "In the browser"), with the `files`
+    /// of what goes in and the package `own` of one that was made here.
+    Xbox { ask: String, own: Option<Own>, files: Vec<(String, Vec<u8>)> },
+    /// End that, which then sends nothing, and let go of the file it made.
+    StopXbox,
+    /// Download that file under this name.
+    SaveXbox(String),
     /// Let go of the maps built for the package of this name.
     ForgetMade(String),
     /// Download `bytes` as the file `name`.
@@ -410,6 +425,8 @@ impl WebStudio {
             Incoming::Built(got) => self.editor.map_built(got),
             Incoming::Packing { doing, done, of } => self.editor.package_building(doing, done, of),
             Incoming::Packed(got) => self.editor.package_built(got),
+            Incoming::MakingXbox { doing, done, of } => self.editor.xbox_making(doing, done, of),
+            Incoming::MadeXbox(got) => self.editor.xbox_made(got),
             Incoming::File { name, bytes } if name.to_ascii_lowercase().ends_with(".h2shader") => self.editor.open_material(&name, &bytes),
             Incoming::File { name, bytes } if name.to_ascii_lowercase().ends_with(".rules") => self.editor.open_script(&name, &bytes),
             Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if self.editor.takes_camera(&name) => self.editor.camera_came(&name, &bytes),
@@ -775,6 +792,9 @@ impl WebStudio {
                 Ask::Pack { ask, files } => self.requests.push(Request::Pack { ask, files }),
                 Ask::StopPack => self.requests.push(Request::StopPack),
                 Ask::PackedLevel(map) => self.requests.push(Request::PackedLevel(map)),
+                Ask::Xbox { ask, own, files } => self.requests.push(Request::Xbox { ask, own, files }),
+                Ask::StopXbox => self.requests.push(Request::StopXbox),
+                Ask::SaveXbox(name) => self.requests.push(Request::SaveXbox(name)),
                 Ask::ForgetMade(name) => self.requests.push(Request::ForgetMade(name)),
                 Ask::Download { name, bytes } => self.requests.push(Request::Download { name, bytes }),
             }
@@ -910,6 +930,9 @@ impl WebStudio {
             }
             if theme::menu_item(ui, "Save patched copy", None, false, no_map) {
                 self.save();
+            }
+            if theme::menu_item(ui, "Export map for the original Xbox (2004)...", None, false, self.editor.xbox_off()) {
+                self.editor.export_xbox();
             }
             if theme::menu_item(ui, "Close map", None, false, no_map) {
                 self.close();

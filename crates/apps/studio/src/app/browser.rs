@@ -352,6 +352,8 @@ pub(crate) mod every_map;
 pub(crate) mod made_maps;
 #[path = "browser/package_levels.rs"]
 pub(crate) mod package_levels;
+#[path = "browser/xbox.rs"]
+pub(crate) mod xbox;
 /// The form of a new map's dialog.
 pub(crate) mod new_map {
     mod form;
@@ -821,6 +823,8 @@ pub struct App {
     pub dialogs: made_maps::Dialogs,
     /// The levels a package was built on, and the build that runs.
     pub(crate) package_levels: package_levels::PackageLevels,
+    /// The level as it is made for the original Xbox.
+    pub(crate) xbox: xbox::Xbox,
     /// What the visitor is told of a long job while they look at something
     /// else.
     pub notices: notices::Notices,
@@ -908,6 +912,7 @@ impl App {
             every_map: Default::default(),
             made_maps: Default::default(),
             package_levels: Default::default(),
+            xbox: Default::default(),
             dialogs: Default::default(),
             notices: Default::default(),
             together: Default::default(),

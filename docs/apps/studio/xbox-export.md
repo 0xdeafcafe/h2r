@@ -1,7 +1,7 @@
 # One project, two games: the original Xbox
 
 Status: Partly built. The export, the check in Problems, the window and the preview are written and have tests on an invented map. No exported file has been played by a console.
-Code: `crates/tools/workspace/src/xbox.rs` (what the file is), `xbox/kinds.rs` (each kind of thing), `xbox/pictures.rs`, `crates/apps/studio/src/app/xbox.rs` (the work in Studio), `crates/apps/studio/src/ui/xbox_dialog.rs` (the window), `crates/apps/studio/src/ui/play_as.rs` (the choice of game, in the World's bar and beside Play), `crates/apps/studio/src/play/as_xbox.rs` (playing the file), `crates/apps/studio/src/api/xbox.rs` (the agent API). Tests: `crates/tools/workspace/src/xbox_tests.rs`, `crates/apps/studio/src/app/xbox_tests.rs`, `crates/apps/studio/src/api/tests/xbox_tests.rs`, the tests in `as_xbox.rs`, and with the disc [those on the original's loader](#tried-on-the-originals-loader).
+Code: `crates/tools/workspace/src/xbox.rs` (what the file is), `xbox/kinds.rs` (each kind of thing), `xbox/pictures.rs`, `crates/apps/studio/src/app/xbox.rs` (the work in Studio), `crates/apps/studio/src/ui/xbox_dialog.rs` (the window), `crates/apps/studio/src/app/browser/xbox.rs` and `crates/apps/h2-web/src/xbox.rs` (the browser's), `crates/apps/studio/src/ui/play_as.rs` (the choice of game, in the World's bar and beside Play), `crates/apps/studio/src/play/as_xbox.rs` (playing the file), `crates/apps/studio/src/api/xbox.rs` (the agent API). Tests: `crates/tools/workspace/src/xbox_tests.rs`, `h2_web::xbox::tests`, `crates/apps/studio/src/app/xbox_tests.rs`, `crates/apps/studio/src/api/tests/xbox_tests.rs`, the tests in `as_xbox.rs`, and with the disc [those on the original's loader](#tried-on-the-originals-loader).
 Switch: the Original Xbox switch in Problems, and **Preview as** in the World's bar.
 
 A level made in Studio is one project with two outputs: a map for this build
@@ -154,6 +154,36 @@ goes to its maker's own Xbox and nowhere else. The mark is in the project and
 in the words beside the file. It is not in the file's own bytes, since only
 what the original reads goes there. The words are written first, so a marked
 file is never without them.
+
+## In the browser
+
+Studio in a page has the same item under File and the same window, over the
+same code. The work holds the whole level some four times over
+(`workspace::xbox::memory`), so it is done in a worker of its own while the
+page goes on, and the window says what it takes before anything begins.
+
+```text
+the window: "about 1064 MB of memory" ─► Make the file
+      │ what is saved of the level: its geometry's patch, the package saves go to and those it needs
+      ▼
+ a worker of its own (h2_web::xbox::make) ── each step ─► the window's line of progress
+      │ asks for all of the memory first: none, and it says so and ends
+      ▼
+ rows and gauges ─► the window ─► Save to downloads: <name>.map.txt, then <name>.map
+```
+
+| Step | Code |
+|---|---|
+| Ask | `App::start_xbox` (`crates/apps/studio/src/app/browser/xbox.rs`). Edits that are not saved are refused: the file is made from what is saved |
+| Drive | `makeXbox` (`web/src/halo2/studio/xbox.ts`). A worker that the browser ends for want of memory is told in the same words as a refusal |
+| Make | `h2_web::xbox::make`: the level of the disc, or a map made here, with its saved geometry laid over it, the packages built in, then `workspace::xbox::make_step` |
+| Give out | the file stays with the page until **Save to downloads**, and goes when the window closes |
+
+- **Cancel** ends the worker, and its memory goes back to the browser.
+- The file is made of the visitor's own disc and is sent nowhere. One with
+  something built from the disc in it says so in the window and in its words.
+- There is no check in Problems: it would lay the level out again at every
+  change. The agent API's calls and **Preview as** are `h2studio`'s.
 
 ## Onto a console
 

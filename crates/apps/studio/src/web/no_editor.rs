@@ -13,6 +13,7 @@ use map::FourCC;
 use scenario_edit::{SaveJob, Saved};
 
 use ::workspace::one_level::LevelRow;
+use ::workspace::xbox::Check;
 
 use super::files::Files;
 use super::made::Built;
@@ -181,6 +182,23 @@ impl Editor {
     pub fn package_built(&mut self, got: Result<Vec<LevelRow>, String>) {
         self.said.push(match got {
             Ok(rows) => (Tone::Info, format!("{} levels built", rows.len())),
+            Err(why) => (Tone::Bad, why),
+        });
+    }
+
+    pub fn xbox_off(&self) -> Option<&'static str> {
+        Some("Open a level first")
+    }
+
+    pub fn export_xbox(&mut self) {}
+
+    pub fn xbox_making(&mut self, doing: String, done: usize, of: usize) {
+        self.said.push((Tone::Info, format!("{doing}, {done} of {of}")));
+    }
+
+    pub fn xbox_made(&mut self, got: Result<(Check, bool), String>) {
+        self.said.push(match got {
+            Ok((check, of_disc)) => (Tone::Info, format!("{} rows, of the disc: {of_disc}", check.rows.len())),
             Err(why) => (Tone::Bad, why),
         });
     }

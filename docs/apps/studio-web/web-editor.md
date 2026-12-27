@@ -401,6 +401,7 @@ A visitor's packages are folders under `/data/packages`, read and written by the
 
 - The build streams: the level stays on the disc and only what changes of it is held. An item that cannot be built so has the level read whole into the worker's memory, as in `h2studio`.
 - **Stop** ends it, and the levels before it go with it.
+- A level for the original Xbox is made in a worker too, out of what is saved of it, and refused in words by a browser that gives no memory for it ([xbox-export.md](../studio/xbox-export.md#in-the-browser)).
 - Built levels are not stored. They go with the tab, with another disc and with the next build, and are made of the visitor's own game, so nothing sends them anywhere.
 - A level's file lacks what the game reads out of the package itself (`workspace::changes_map`): geometry, water and light. Its row names them.
 - A build has what is saved. The pane says so when edits are not saved, and when the package has changed since.
@@ -409,7 +410,7 @@ A visitor's packages are folders under `/data/packages`, read and written by the
 
 | Part | What it has |
 |---|---|
-| Menu bar | File (Open disc image, Open game folder, Open map files, New material, Open material, New sound, New picture, Open a sound, Open game type script, Continue with *name*, Open or Show the level, Save the material, Save the sound, Download the sound, Save the picture, Save the script, Keep the UI screens, Save the skull set, Save the campaign or Save the playlists while they are in front, Save into the package, Save patched copy, Close map, Open a package, Back to h2r), Edit (Undo, Redo), Window (the panes round the page in front, Reset the panes), Tools (HUD, Game type script, Skulls, Campaigns, Playlists, Skybox, Changes, Scripts, Cinematics, UI Screens, each gated tool with why, and Settings), Help (Keyboard shortcuts, What is not in the browser) |
+| Menu bar | File (Open disc image, Open game folder, Open map files, New material, Open material, New sound, New picture, Open a sound, Open game type script, Continue with *name*, Open or Show the level, Save the material, Save the sound, Download the sound, Save the picture, Save the script, Keep the UI screens, Save the skull set, Save the campaign or Save the playlists while they are in front, Save into the package, Save patched copy, Export map for the original Xbox, Close map, Open a package, Back to h2r), Edit (Undo, Redo), Window (the panes round the page in front, Reset the panes), Tools (HUD, Game type script, Skulls, Campaigns, Playlists, Skybox, Changes, Scripts, Cinematics, UI Screens, each gated tool with why, and Settings), Help (Keyboard shortcuts, What is not in the browser) |
 | Tabs | Home, Games, the guide, the level, its Skybox, its scripts, its cinematics, Keyboard shortcuts, Settings, and a tab for each open tag, material of your own, sound and picture, the game type script and the package, with the native tabs' menu |
 | Home | what to open, and the open disc's maps: double click, Return or **Open** opens one |
 | Games | the disc or folder that is open, its maps, and what is only in ick for the computer |
@@ -468,7 +469,7 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | The values of every level's tags searched | the search reads all of every map | [All levels](#every-maps-tags-at-once) opens a level that has the tag or brings it into the open one, and the search looks through the open level's values |
 | A package shared or played, and projects | Live is reached from `h2studio`, a page cannot start the game, and a project is a folder | the package's page [builds its levels](#a-package-built) for download, and its Export is a file `h2studio` opens |
 | Saving over the source | a page cannot write the visitor's files | the `<map>.edited.map` download |
-| A level for the original Xbox, and its check in Problems | `workspace::xbox::make` lays the whole level out again, and the page holds only what it shows of a level | **Save patched copy**, which `h2studio` opens and exports ([xbox-export.md](../studio/xbox-export.md)) |
+| The check for the original Xbox as a level changes | `workspace::xbox::make` lays the whole level out again each time, in some four times the level's size of memory | File > **Export map for the original Xbox (2004)...** makes the file and lists the same rows when it is asked to ([xbox-export.md](../studio/xbox-export.md#in-the-browser)) |
 | Play and pair | `std::process::Command`, a Unix socket, `libc::kill` | none |
 | What a running game is doing (Session, Rendering, Objects, Physics, Profiler) | it comes from a game that `h2studio` started | none |
 | Matches and missions run with no picture, and bots that are trained | each is a process of its own | none |

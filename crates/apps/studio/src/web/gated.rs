@@ -114,9 +114,9 @@ pub const GATED: &[Gated] = &[
         instead: "File > Save patched copy downloads <map>.edited.map",
     },
     Gated {
-        name: "A level for the original Xbox, and its check in Problems",
-        why: "h2studio lays the whole level out again to make it, and the page holds only what it shows of a level",
-        instead: "File > Save patched copy downloads the level, which h2studio opens and exports",
+        name: "The check for the original Xbox as you change a level",
+        why: "it lays the whole level out again each time, which takes some four times the level's size in memory",
+        instead: "File > Export map for the original Xbox does it when you ask, and lists the same things before you save the file",
     },
     Gated {
         name: "Play and pair",

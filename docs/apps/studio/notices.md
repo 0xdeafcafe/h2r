@@ -23,7 +23,7 @@ path.
 
 | Kind | Jobs | In the browser |
 |---|---|---|
-| Builds | `build-*` jobs, a building, a rebuild of the game, a device build | a building, a map made here, a package built on the disc's levels |
+| Builds | `build-*` jobs, a building, a rebuild of the game, a device build | a building, a map made here, a package built on the disc's levels, a level for the original Xbox |
 | Light | `bake-lightmaps` | |
 | Exports | Extract, `extract-disc` | |
 | Imports | `import-*`, `install-content`, `convert-halo1`, `open-geometry`, Campaign Evolved | |
