@@ -66,6 +66,9 @@ pub(super) struct Shot {
     pub kept: Kept,
     /// For before and after: this change and all since are taken back.
     pub back: [Option<String>; 2],
+    /// Before is the game with nothing of the package in it, whatever its
+    /// journal says.
+    pub whole: bool,
     pub map: String,
     pub what: What,
     /// What changed cannot be seen on it: it is drawn once.
@@ -102,6 +105,14 @@ impl Shot {
         let words = |e: package_doc::Refusal| e.to_string();
         let manifest = package_doc::manifest_of(&self.data, &self.package).map_err(words)?;
         let now = State::new(package_doc::read_patches(&self.data, &self.package).map_err(words)?, manifest);
+        if self.whole {
+            let mut without = State::new(Vec::new(), now.manifest.clone());
+            without.manifest.items.clear();
+            let mut files = Vec::new();
+            list(dir, dir, &mut files).map_err(|e| format!("{}: {e}", dir.display()))?;
+            without.files = files.into_iter().map(|(file, _)| (file, None)).collect();
+            return Ok([without, now].into_iter().skip(usize::from(self.one)).collect());
+        }
         // The package and its journal were read at two times.
         if last_id(dir)?.as_ref() != self.kept.changes().next_back().map(|c| &c.id) {
             return Err("It changed while it was to be drawn".into());
@@ -539,6 +550,7 @@ pub(super) mod tests {
             package: "br".into(),
             kept: package(data),
             back: [Some("c-0002".into()), None],
+            whole: false,
             map: "coast".into(),
             what: What::Level(places),
             one: false,
@@ -563,6 +575,15 @@ pub(super) mod tests {
         let first = Shot { back: [Some("c-0001".into()), Some("c-0002".into())], ..shot.clone() };
         let first = pair(&first, &mut hand, &keep).unwrap();
         assert_eq!((red(&first.before), red(&first.after)), (Some(0), Some(b'a')));
+        // Of the whole package, before is the game with none of its files.
+        let whole = Shot { whole: true, back: [None, None], ..shot.clone() };
+        let bare = temp.path("bare");
+        let dir = dir_of(&data, "br").unwrap().unwrap();
+        let states = whole.states(&dir).unwrap();
+        whole.lay(&dir, &states[0], &bare).unwrap();
+        assert!(!bare.join("packages/br/sources/coast/sky.json").exists() && bare.join("packages/br").join(MANIFEST_FILE).is_file());
+        whole.lay(&dir, &states[1], &bare).unwrap();
+        assert_eq!(std::fs::read(bare.join("packages/br/sources/coast/sky.json")).unwrap(), b"b");
         let once = pair(&Shot { one: true, ..shot }, &mut hand, &keep).unwrap();
         assert!(once.before.is_none() && once.after.is_some());
         assert_eq!(hand.opened, 5);

@@ -137,6 +137,8 @@ impl Context {
             Context::Global => None,
             Context::Viewport | Context::Outliner | Context::MeshEdit => Some(Context::Scene),
             Context::Fog => Some(Context::Viewport),
+            // What a package changes is on its own page.
+            Context::Package => Some(Context::Changes),
             Context::Scene
             | Context::TagData
             | Context::Browser
@@ -146,7 +148,6 @@ impl Context {
             | Context::Cinematic
             | Context::Skybox
             | Context::Sound
-            | Context::Package
             | Context::Changes
             | Context::Versions
             | Context::History
@@ -839,10 +840,13 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("Escape"), X::Games, "Back to the games, or show every one"),
     // The Package screen (`ui::screens::package`).
     over(panel(cmd("Enter"), X::Package, "Send the package to a game")),
-    panel(key("Delete"), X::Package, "Take the item out"),
+    over(panel(key("Delete"), X::Package, "Take the item out")),
+    panel(key("4"), X::Package, "What the package is made of"),
     // The Changes screen (`ui::screens::changes`).
     panel(key("Up"), X::Changes, "The change above"),
     panel(key("Down"), X::Changes, "The change below"),
+    panel(key("Left"), X::Changes, "The card before, or the line between before and after"),
+    panel(key("Right"), X::Changes, "The card after, or the line between before and after"),
     panel(shift("Up"), X::Changes, "Pick up to the change above"),
     panel(shift("Down"), X::Changes, "Pick down to the change below"),
     panel(cmd("A"), X::Changes, "Pick every change shown"),

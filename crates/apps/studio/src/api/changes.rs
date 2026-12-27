@@ -80,8 +80,18 @@ fn rename(app: &mut App, p: &P) -> Reply {
     Ok(json!({ "package": pkg, "change": change_json(&c) }))
 }
 
+/// `change.revert {id | value, package?}`: a change of the journal, or one
+/// value of a patch by its `change.page` id.
 fn revert(app: &mut App, p: &P) -> Reply {
     let pkg = package(app, p)?;
+    if let Some(value) = p.opt_str("value")? {
+        if p.opt_str("id")?.is_some() {
+            return Err(err(code::INVALID_PARAMS, "pass id or value, not both"));
+        }
+        app.value_out(&pkg, value).map_err(|e| err(code::REFUSED, e))?;
+        let last = app.change_list(&pkg).map_err(|e| err(code::FAILED, e))?.pop();
+        return Ok(json!({ "package": pkg, "reverted": value, "change": last.as_ref().map(change_json) }));
+    }
     let id = p.str("id")?;
     let c = app.change_revert(&pkg, id).map_err(|e| err(code::REFUSED, e))?;
     Ok(json!({ "package": pkg, "reverted": id, "change": change_json(&c) }))

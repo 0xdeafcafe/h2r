@@ -1,6 +1,7 @@
 //! `change.page` and `change.disc` (docs/apps/studio/agent-api/agent-api-workspace.md,
-//! "Changes"), routed from `api/changes.rs`: what the Changes page shows and
-//! has picked, read and set, and a package against the disc, level by level.
+//! "Changes"), routed from `api/changes.rs`: what a package's page and the
+//! Changes page show and have picked, read and set, and a package against the
+//! disc, level by level.
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
@@ -9,6 +10,7 @@ use crate::app::App;
 use crate::app::changes_disc::MapDiff;
 use crate::app::changes_rows::RowKey;
 use crate::app::changes_view::{By, Line, Saved, View};
+use crate::app::past::{Drawing, Hold, Sides};
 
 pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
     match method {
@@ -22,11 +24,11 @@ fn bad(why: impl Into<String>) -> agent_proto::RpcError {
     err(code::INVALID_PARAMS, why.into())
 }
 
-/// `change.page {package?, view?, find?, by?, pick?, entry?}`.
+/// `change.page {package?, view?, list?, find?, by?, pick?, thing?, entry?}`.
 fn page(app: &mut App, p: &P) -> Reply {
     app.changes_follow();
     // Everything given is read before anything is set.
-    let view = p.opt_str("view")?.map(|w| View::parse(w).ok_or_else(|| bad(format!("view {w:?}: changes, history or levels")))).transpose()?;
+    let view = p.opt_str("view")?.map(|w| View::parse(w).ok_or_else(|| bad(format!("view {w:?}: changes, history, levels or files")))).transpose()?;
     let by = p.opt_str("by")?.map(|w| By::parse(w).ok_or_else(|| bad(format!("by {w:?}: anyone, you or agents")))).transpose()?;
     if let Some(id) = p.opt_str("package")? {
         app.changes_show(id).map_err(bad)?;
@@ -37,6 +39,10 @@ fn page(app: &mut App, p: &P) -> Reply {
     if let Some(by) = by {
         app.changes_page.by = by;
     }
+    if p.has("list") {
+        app.changes_page.list = p.bool("list")?;
+    }
+    app.holds_follow();
     let held = app.changes_held();
     if let Some(pick) = p.get("pick").filter(|v| !v.is_null()) {
         let words = pick.as_array().ok_or_else(|| bad("pick: a list of row ids (p-0001, item:<source>)"))?;
@@ -55,6 +61,16 @@ fn page(app: &mut App, p: &P) -> Reply {
                 app.changes_page.pick_also(key);
             }
         }
+        app.changes_page.sought += 1;
+    }
+    if let Some(id) = p.opt_str("thing")? {
+        let hold = app.past.holds.things().iter().find(|h| h.thing.id == id).cloned();
+        match hold {
+            Some(hold) => app.changes_page.pick_set(&hold.keys),
+            None if id.is_empty() => app.changes_page.pick(None),
+            None => return Err(bad(format!("the package changes no {id:?}"))),
+        }
+        app.changes_page.thing = (!id.is_empty()).then(|| id.to_owned());
         app.changes_page.sought += 1;
     }
     if let Some(id) = p.opt_str("entry")? {
@@ -95,6 +111,7 @@ fn page(app: &mut App, p: &P) -> Reply {
         "saves_here": app.working_summary().id == pkg,
         "unsaved": app.unsaved_count(),
         "view": page.view.word(),
+        "list": page.list,
         "find": page.find,
         "by": page.by.word(),
         "picked": page.picked().iter().map(RowKey::word).collect::<Vec<_>>(),
@@ -102,12 +119,35 @@ fn page(app: &mut App, p: &P) -> Reply {
         "count": held.keys().len(),
         "tags": tags,
         "items": items,
+        "thing": app.changes_front().map(|n| &app.past.holds.things()[n].thing.id),
+        "things": app.past.holds.things().iter().map(|h| thing(h)).collect::<Vec<_>>(),
         "error": held.error,
     });
     let entries = app.changes_entries();
     let all = app.changes_history();
     out["entries"] = all.iter().flatten().enumerate().filter(|(n, _)| entries.contains(n)).map(|(_, e)| json!({"id": e.change.id, "name": e.change.name, "by": e.change.by, "at": e.change.at, "levels": e.levels})).collect();
     Ok(out)
+}
+
+/// A thing the package changes, as its card and the pane under it have it.
+fn thing(hold: &Hold) -> Value {
+    let thing = &hold.thing;
+    let picture = match (&thing.drawing, &thing.sides) {
+        (Drawing::Failed(why), _) => why.as_str(),
+        (Drawing::Coming, _) => "coming",
+        (Drawing::Same, _) => "same",
+        (_, Sides::None) => "none",
+        _ => "ready",
+    };
+    let value = |v: &crate::app::past::Value| json!({"value": v.id, "name": v.name, "game": v.was, "package": v.is, "fixed": v.off});
+    json!({
+        "thing": thing.id,
+        "name": thing.name,
+        "kind": thing.kind.words(),
+        "rows": hold.keys.iter().map(RowKey::word).collect::<Vec<_>>(),
+        "values": thing.values.iter().map(value).collect::<Vec<_>>(),
+        "picture": picture,
+    })
 }
 
 fn line(l: &Line) -> Value {

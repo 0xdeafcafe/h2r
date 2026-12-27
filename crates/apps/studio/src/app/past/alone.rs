@@ -68,6 +68,10 @@ impl App {
 
     pub(super) fn past_draw(&mut self, _: &str, _: &str) {}
 
+    pub(super) fn past_ask(&mut self, _: &str, _: &str, _: &Thing, _: bool) -> Option<Result<(), String>> {
+        None
+    }
+
     pub(super) fn past_ask_small(&mut self, _: &str, _: &[Thing]) {}
 
     pub(super) fn past_reviews(&mut self) -> Vec<(Entry, Source)> {

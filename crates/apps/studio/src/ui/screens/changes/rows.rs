@@ -29,8 +29,8 @@ const COLUMNS: [Column<'static>; 5] = [
 /// The columns there is room for, the widest set first.
 const FITS: [(f32, &[usize]); 3] = [(720.0, &[0, 1, 2, 3, 4]), (520.0, &[0, 1, 2, 4]), (0.0, &[0, 2, 4])];
 
-const OFF: &str = "Off";
-const ON: &str = "On";
+pub(super) const OFF: &str = "Off";
+pub(super) const ON: &str = "On";
 const WAITS: &str = "Waits for a reload";
 
 /// What the table is made from.
@@ -46,7 +46,7 @@ pub(super) struct Rows {
 }
 
 /// How the change stands, in a word or two.
-fn state(s: &Saved, waits: bool) -> String {
+pub(super) fn state(s: &Saved, waits: bool) -> String {
     if !s.row.on {
         OFF.into()
     } else if s.beaten() {
@@ -163,7 +163,7 @@ impl Rows {
 }
 
 /// What is edited and not saved, over what is.
-fn unsaved_band(ui: &Ui, unsaved: &[(PendingEdit, String)], shut: &mut bool) -> Option<Ask> {
+pub(super) fn unsaved_band(ui: &Ui, unsaved: &[(PendingEdit, String)], shut: &mut bool) -> Option<Ask> {
     if unsaved.is_empty() {
         return None;
     }
@@ -186,7 +186,7 @@ fn unsaved_band(ui: &Ui, unsaved: &[(PendingEdit, String)], shut: &mut bool) -> 
 }
 
 /// Why the list is empty, and what would put something in it.
-fn nothing(cx: &mut Cx<'_, '_>, pack: &Pack, room: [f32; 2]) -> Option<Ask> {
+pub(super) fn nothing(cx: &mut Cx<'_, '_>, pack: &Pack, room: [f32; 2]) -> Option<Ask> {
     if !cx.app.changes_page.find.trim().is_empty() {
         let act = Some(("Show everything", "Empties the search"));
         if feedback::empty(cx.ui, "changes-everything", Icon::Search, "Nothing here fits", "Try a tag, a field, a value or a level", act, room) {

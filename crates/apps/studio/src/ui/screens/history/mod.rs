@@ -10,6 +10,7 @@
 mod list;
 #[cfg(test)]
 pub(crate) mod sample;
+pub(in crate::ui::screens) mod seen;
 mod settle;
 mod shown;
 
@@ -50,7 +51,7 @@ pub(in crate::ui) fn has_keys(app: &App) -> bool {
 }
 
 /// The icon of a sort of thing.
-fn icon(kind: Kind) -> Icon {
+pub(in crate::ui::screens) fn icon(kind: Kind) -> Icon {
     match kind {
         Kind::Values => Icon::Settings,
         Kind::Level => Icon::Level,
@@ -73,7 +74,7 @@ fn hour(ms: u64) -> String {
 }
 
 /// A picture on the GPU, kept under `key` until it is another one.
-fn upload(pictures: &mut MapListUi, gpu: &mut Gpu<'_>, key: &str, art: &Art) -> Option<Shown> {
+pub(in crate::ui::screens) fn upload(pictures: &mut MapListUi, gpu: &mut Gpu<'_>, key: &str, art: &Art) -> Option<Shown> {
     Some((pictures.picture(gpu, key, art)?, [art.width, art.height]))
 }
 

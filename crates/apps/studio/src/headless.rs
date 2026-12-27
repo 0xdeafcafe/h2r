@@ -734,6 +734,9 @@ pub(crate) mod package_shots;
 mod changes_shots;
 
 #[cfg(all(test, unix))]
+mod package_page_shots;
+
+#[cfg(all(test, unix))]
 mod launch_shots;
 
 #[cfg(all(test, unix))]

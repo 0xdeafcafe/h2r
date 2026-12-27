@@ -271,7 +271,8 @@ pub mod method {
     pub const PACKAGE_IMPORT: &str = "package.import";
     pub const PACKAGE_PLAY: &str = "package.play";
     pub const PACKAGE_DIFF: &str = "package.diff";
-    // The Changes page (docs/apps/studio/design/changes.md; api/change_rows.rs,
+    // What a package changes (docs/apps/studio/design/package.md,
+    // docs/apps/studio/design/changes.md; api/change_rows.rs,
     // api/change_page.rs).
     pub const CHANGE_ROWS: &str = "change.rows";
     pub const CHANGE_MOVE: &str = "change.move";

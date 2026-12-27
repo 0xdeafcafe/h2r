@@ -437,8 +437,10 @@ this with 20,000 entries: one counts the changes that are read
 - A map that was replaced has no picture before and after. What it holds is
   said in words.
 
-- What comes from another game goes to the store of tags, which is no package,
-  and is no entry.
+- A game that is converted is no entry. Converting it again makes the same
+  levels again, and the Games page has a deleted one back
+  ([games.md](games.md)). It could be one by a log beside `maps.json`, with
+  **Undo it** and **Do it again** as the Games page's own delete and put back.
 - A package cannot be put in a repository from its Properties. The Git page
   does that.
 

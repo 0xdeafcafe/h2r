@@ -11,7 +11,6 @@ use super::items::Pictures;
 use super::command;
 #[cfg(feature = "native")]
 use crate::app::Action;
-use crate::app::graph::Address;
 use crate::app::package_doc::method as m;
 use crate::app::patch_store::SCRATCH;
 #[cfg(feature = "native")]
@@ -274,7 +273,7 @@ fn marks(ui: &Ui, read: &Value) {
     }
 }
 
-/// How much it changes, and the way to its Changes page.
+/// How much it changes, and the way to what was done to it.
 fn changes(cx: &mut Cx<'_, '_>, read: &Value, open: &mut bool) {
     let ui = cx.ui;
     let id = read["id"].as_str().unwrap_or_default();
@@ -292,8 +291,8 @@ fn changes(cx: &mut Cx<'_, '_>, read: &Value, open: &mut bool) {
     words_in(ui, &words);
     let [x, y] = ui.cursor_screen_pos();
     ui.set_cursor_screen_pos([x + space::EDGE, y]);
-    if Button::new("package-changes-open", "Show them", "Opens its Changes page: what each one is, and the way to undo it").show(ui) {
-        cx.app.hop_to(Address::Other { kind: "pkg".into(), rest: id.to_owned() }, "primary");
+    if Button::new("package-changes-open", "Its history", "Everything that was done to it, in History, and the way to undo each").show(ui) {
+        cx.app.changes_past(id);
     }
 }
 

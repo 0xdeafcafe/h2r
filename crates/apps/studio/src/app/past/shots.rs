@@ -10,6 +10,8 @@ use std::time::Duration;
 
 use editor_core::MapSource;
 
+use super::holds::HOLDS;
+use super::kept::Kept;
 use super::level::{Place, Spot, map_of};
 use super::read::Source;
 use super::shoot::{self, Hand, Pair, Shot, What};
@@ -209,7 +211,9 @@ impl App {
     }
 
     fn past_thing(&mut self, shown: &str, id: &str, edit: impl FnOnce(&mut Thing)) {
-        if let Some(detail) = self.past.details.get_mut(shown)
+        if let Some(package) = shown.strip_prefix(HOLDS) {
+            self.past.holds.edit(package, id, edit);
+        } else if let Some(detail) = self.past.details.get_mut(shown)
             && let Some(n) = detail.things.iter().position(|t| t.id == id)
         {
             edit(&mut Arc::make_mut(detail).things[n]);
@@ -228,7 +232,11 @@ impl App {
             let id = (shown.to_owned(), thing.id.clone());
             let gone = self.past.reading.shots.ask(id, shot, looked_at, || Box::new(shoot::Studio::default()))?;
             for (key, thing) in gone {
-                self.past.reading.tried.remove(&key);
+                if key.starts_with(HOLDS) {
+                    self.past.holds.tried.remove(&thing);
+                } else {
+                    self.past.reading.tried.remove(&key);
+                }
                 self.past_thing(&key, &thing, |thing| thing.drawing = Drawing::No);
             }
             Ok(())
@@ -237,19 +245,10 @@ impl App {
 
     fn past_shot(&mut self, key: &str, shown: &str, thing: &Thing, (what, named, one): (What, Option<String>, bool)) -> Result<Shot, String> {
         let source = source_of(self).ok_or("Open your Halo 2 disc to see it")?;
-        let entry = self.past.reading.source(key).ok_or("It is not in the history by now")?;
-        let (kept, back) = if shown == key {
-            let Source::Changes { package, ids } = &entry else {
-                return Err(if matches!(entry, Source::Unsaved(_)) { "It has one once it is saved" } else { "It has one once it is kept" }.into());
-            };
-            let kept = self.past_back_to(package, ids.first());
-            let last = ids.last().and_then(|id| kept.changes().position(|c| c.id == *id)).ok_or("It is not in the history by now")?;
-            let after = kept.changes().nth(last + 1).map(|c| c.id.clone());
-            (kept, [ids.first().cloned(), after])
-        } else {
-            let later = self.past_later(&entry, key, &thing.package);
-            (self.past_back_to(&thing.package, later.first()), [later.first().cloned(), None])
-        };
+        // What a package does to the game is not of a journal.
+        let whole = shown.starts_with(HOLDS);
+        let entry = if whole { None } else { Some(self.past.reading.source(key).ok_or("It is not in the history by now")?) };
+        let (kept, back) = if let Some(entry) = entry { self.past_shot_back(key, shown, thing, &entry)? } else { (Kept::default(), [None, None]) };
         let on_disc = |map: &str| self.maps().iter().find(|m| m.eq_ignore_ascii_case(map)).cloned();
         let map = match (&named, &what) {
             (Some(map), _) => on_disc(map).ok_or_else(|| format!("{map} is not on your disc"))?,
@@ -259,7 +258,23 @@ impl App {
             },
             (None, _) => self.loaded_map().map(str::to_owned).ok_or("Open a level that has it to see it")?,
         };
-        Ok(Shot { data: self.data_root(), package: thing.package.clone(), kept, back, map, what, one, source })
+        Ok(Shot { data: self.data_root(), package: thing.package.clone(), kept, back, whole, map, what, one, source })
+    }
+
+    /// The changes that are taken back for entry `key` before and after.
+    fn past_shot_back(&mut self, key: &str, shown: &str, thing: &Thing, entry: &Source) -> Result<(Kept, [Option<String>; 2]), String> {
+        Ok(if shown == key {
+            let Source::Changes { package, ids } = entry else {
+                return Err(if matches!(entry, Source::Unsaved(_)) { "It has one once it is saved" } else { "It has one once it is kept" }.into());
+            };
+            let kept = self.past_back_to(package, ids.first());
+            let last = ids.last().and_then(|id| kept.changes().position(|c| c.id == *id)).ok_or("It is not in the history by now")?;
+            let after = kept.changes().nth(last + 1).map(|c| c.id.clone());
+            (kept, [ids.first().cloned(), after])
+        } else {
+            let later = self.past_later(entry, key, &thing.package);
+            (self.past_back_to(&thing.package, later.first()), [later.first().cloned(), None])
+        })
     }
 
     /// Puts the pictures that came where they are shown.
@@ -275,6 +290,7 @@ impl App {
     fn past_put(&mut self, shown: &str, id: &str, pair: Pair) {
         // What everything was then is not what the entry did.
         if !shown.starts_with("then:")
+            && !shown.starts_with(HOLDS)
             && let Some(art) = pair.after.as_ref().or(pair.before.as_ref())
         {
             self.past.small.entry(shown.to_owned()).or_insert_with(|| small(art));
@@ -291,6 +307,9 @@ impl App {
                 thing.drawing = Drawing::Done;
             }
         });
+        if shown.starts_with(HOLDS) {
+            self.past.holds.drawn(id);
+        }
     }
 
     /// Asks for a small picture of entry `key`, of the first thing in
@@ -338,6 +357,7 @@ mod tests {
             package: "br".into(),
             kept: kept.clone(),
             back: [Some("c-0002".into()), None],
+            whole: false,
             map,
             what: What::Level(Vec::new()),
             one: true,

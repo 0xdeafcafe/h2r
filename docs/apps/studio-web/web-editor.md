@@ -398,7 +398,7 @@ A visitor's packages are folders under `/data/packages`, read and written by the
 | Open one | **Import**, File > Open a package, or a `.h2pkg` dropped on the window. What it holds is shown first, and it is off until it is turned on |
 | Download one | **Export**: the `.h2pkg` that `h2studio` opens (`App::download_h2pkg`) |
 | Undo a save | its **History**, as in `h2studio` |
-| See what is in one | its own page, [the native one](../studio/design/package.md): **Open its page** on the Changes page. Its words and its picture are changed there, and an item is opened over its level or taken out |
+| See what is in one | its own page, [the native one](../studio/design/package.md): **Open its page** on the Changes page. What it changes stands there beside the game's own, each value with **Undo it**. Its words and its picture are changed there, and an item is opened over its level or taken out |
 
 - A package with parts made from the disc is marked in its files (`content::disc_mark`). It stays in the browser's own storage: Export refuses it and names the part, and the page has no way to publish or upload any package.
 - **Not saved yet** on the Changes page lists the open map's changed tags and placements, and the string drafts. Tags and placements save into the working package. Each string draft saves into the package it was typed for.

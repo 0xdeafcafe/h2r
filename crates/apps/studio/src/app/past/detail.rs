@@ -132,7 +132,7 @@ fn value_words_of(v: Option<&serde_yaml_ng::Value>) -> String {
 }
 
 /// Field `path` of tag `key` as `v`, as its form writes it.
-fn said(key: &str, path: &str, v: Option<&serde_yaml_ng::Value>) -> String {
+pub(super) fn said(key: &str, path: &str, v: Option<&serde_yaml_ng::Value>) -> String {
     let Some(v) = v else { return String::new() };
     serde_json::to_value(v).map_or_else(|_| value_words(v), |json| field_says::value(key, path, &json, Angles::Stored))
 }
@@ -208,7 +208,7 @@ pub(super) fn field_words(key: &str, path: &str) -> String {
 }
 
 /// Both numbers on one scale from nothing to a little past the larger.
-fn scale(was: Option<&serde_yaml_ng::Value>, is: Option<&serde_yaml_ng::Value>) -> Option<[f32; 2]> {
+pub(super) fn scale(was: Option<&serde_yaml_ng::Value>, is: Option<&serde_yaml_ng::Value>) -> Option<[f32; 2]> {
     let (was, is) = (was?.as_f64()?, is?.as_f64()?);
     let most = was.max(is) * ROOM;
     (was >= 0.0 && is >= 0.0 && most > 0.0).then(|| [was, is].map(|v| (v / most) as f32))

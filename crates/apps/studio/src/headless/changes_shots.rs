@@ -1,6 +1,6 @@
 //! The Changes screen (docs/apps/studio/design/changes.md) as pictures, at
 //! 1440x900 and 1100x760, in `<temp>/studio-package-shots/`:
-//! `changes-<w>.png` (a change picked), `changes-many-<w>.png` (two, and
+//! `changes-<w>.png` (the list, a change picked), `changes-many-<w>.png` (two, and
 //! the question of where they go), `changes-levels-<w>.png` (a level that
 //! skips a change), `changes-empty-<w>.png` (nothing saved yet) and
 //! `changes-history-<w>.png` (what a save did).
@@ -24,6 +24,7 @@ fn the_changes_screen_and_its_three_views() {
         app.open_page("packages").unwrap();
         h.frames(&mut app, 4).unwrap();
         app.changes_show(SCRATCH).unwrap();
+        app.changes_page.list = true;
         app.changes_page.pick(Some(RowKey::Patch("p-0001".into())));
         shot(&mut h, &mut app, "changes");
         for part in ["changes-table>##changes-row-p-0001-0", "changes-table>##changes-row-p-0002-0", "changes-packs>##changes-pack-br", "pane-changes-properties"] {

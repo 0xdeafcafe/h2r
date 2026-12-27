@@ -13,6 +13,7 @@
 //! | `read` | the book read from the packages' journals, what waits, what is not saved, the save points and the commits |
 //! | `says` | what was done, in a sentence |
 //! | `detail` | what an entry changed, before and after |
+//! | `holds` | what a whole package changes of the game, by thing |
 //! | `level` | what changed in a level's document |
 //! | `shots` | which pictures are drawn of what an entry changed, and where they go |
 //! | `shoot` | draws them, in a Studio with no window, and keeps them on disk |
@@ -31,6 +32,7 @@ mod alone;
 #[cfg(feature = "native")]
 mod commits;
 mod detail;
+mod holds;
 mod kept;
 mod level;
 #[cfg(feature = "native")]
@@ -55,6 +57,7 @@ use std::sync::Arc;
 
 use super::map_pack::Picture;
 
+pub use holds::{Hold, Holds};
 #[cfg(feature = "native")]
 pub(crate) use maps::MapChange;
 pub use points::SavePoint;
@@ -507,6 +510,8 @@ pub struct Past {
     /// for is only noted, in `asked`.
     pub fixed: bool,
     pub asked: Option<Ask>,
+    /// What the package that is shown changes, by thing.
+    pub holds: Holds,
     reading: read::Reading,
 }
 

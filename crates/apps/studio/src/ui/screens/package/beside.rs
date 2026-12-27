@@ -10,7 +10,6 @@ use serde_json::Value;
 
 use super::items::{changed, grouped, levels, name, open};
 use super::kinds::is;
-use crate::app::graph::Address;
 use crate::app::shell::{Doc, Page};
 use crate::app::{Action, App};
 use crate::ui::kit::bar;
@@ -107,7 +106,7 @@ impl SharedPane for Beside {
         Pane::new("package", "Package", Icon::Package, Place::Left).size(size::LEFT.0)
     }
 
-    /// Not beside its own page and Changes, which show packages themselves.
+    /// Not beside a package's own page, which lists the packages itself.
     fn beside(&self, _app: &App, page: Page) -> bool {
         match page {
             Page::Link(link) => link.library_beside(),
@@ -125,12 +124,12 @@ impl SharedPane for Beside {
         let [x, y] = ui.cursor_screen_pos();
         bar::ground(ui, w, size::PANE_TOOLS);
         let none = read.is_none().then_some("Nothing is saved in it yet");
-        if Tool::new("package-beside-page", Icon::Open, "Open its page", "Its pictures, its words and the ways it goes to others").off(none).show(ui) {
+        if Tool::new("package-beside-page", Icon::Open, "Open its page", "What it changes, before and after, its words and the ways it goes to others").off(none).show(ui) {
             open_page(cx, &working.id);
         }
         bar::next(ui);
-        if Tool::new("package-beside-changes", Icon::List, "Changes", "Every value it changes, and the way to undo each").off(none).show(ui) {
-            cx.app.hop_to(Address::Other { kind: "pkg".into(), rest: working.id.clone() }, "primary");
+        if Tool::new("package-beside-past", Icon::Clock, "Its history", "Everything that was done to it, and the way to undo each").off(none).show(ui) {
+            cx.app.changes_past(&working.id);
         }
         ui.set_cursor_screen_pos([x, y + size::PANE_TOOLS]);
         let tip = Tip::new("Find in the package", "Shows only what has these words, by name, kind or tag");

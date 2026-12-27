@@ -10,7 +10,7 @@ use super::packages::{no_export, switch};
 use super::parts::{NONE, Pack, band, below, counted, fact};
 use crate::app::changes_history::{Entry, author};
 use crate::app::changes_rows::RowKey;
-use crate::app::changes_view::{Part, Saved, View};
+use crate::app::changes_view::{Part, Saved};
 use crate::app::{App, dates};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::TextField;
@@ -44,12 +44,13 @@ pub(super) struct Side {
 }
 
 impl Side {
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, pack: &Pack) -> Option<Ask> {
+    /// What is picked: of the changes, or with `entries` of the history.
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, pack: &Pack, entries: bool) -> Option<Ask> {
         let (ui, room) = (cx.ui, cx.room);
         let mut ask = None;
         scroll(ui, "##changes-side", room, || {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
-            if cx.app.changes_page.view == View::History {
+            if entries {
                 ask = match cx.app.changes_entry() {
                     Some(entry) => self.entry(cx, pack, &entry),
                     None => self.package(cx, pack),
