@@ -11,6 +11,7 @@ use super::{Studio, controls, map_is_visible};
 use crate::app::frame::{self, NodeType};
 use crate::app::graph::Address;
 use crate::app::shell::{Body, LinkPage, Page};
+use crate::app::shortcuts::Command;
 use crate::app::{Action, App, Doc, Surface};
 use crate::theme;
 use crate::ui::kit::tips;
@@ -826,12 +827,13 @@ impl Studio {
                 let pressed = window
                     .build(|| {
                         if no_map && !repository(app) {
-                            theme::empty_state_action(
+                            theme::empty_state_keyed(
                                 ui,
                                 theme::icon::MAP,
                                 "No scenario open",
                                 "Open a scenario to see its level and tags.",
                                 "Open a scenario\u{2026}",
+                                tips::Bound::Shell(Command::CommandBar),
                             )
                             .then_some(EmptyBench::OpenScenario)
                         } else if bible {

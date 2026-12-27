@@ -223,7 +223,8 @@ adds why.
 
 A control names a key only where the shortcut table's row does the same thing.
 The key is given as a `Bound`, never spelt in the words, so it follows the table
-and shows while Option is held.
+and shows while Option is held. An empty state's button takes one through
+`feedback::empty_keyed`, and through `theme::empty_state_keyed` in the old panels.
 
 ## The parts
 

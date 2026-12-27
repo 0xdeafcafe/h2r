@@ -422,8 +422,8 @@ impl Was {
             pen.put(ui, |w| feedback::empty(ui, "home-none", Icon::Clock, &words, "", Some(("Show everything", "Lists all you had open")), [w, TALL]))
         } else {
             let words = format!("Nothing you opened is called \u{201c}{find}\u{201d}");
-            let act = ("Search every level and tag", "Goes to anything by its name");
-            pen.put(ui, |w| feedback::empty(ui, "home-none", Icon::Search, &words, "", Some(act), [w, TALL]))
+            let act = ("Search every level and tag", "Goes to anything by its name", Bound::Shell(Command::CommandBar));
+            pen.put(ui, |w| feedback::empty_keyed(ui, "home-none", Icon::Search, &words, "", Some(act), [w, TALL]))
         };
         pen.y = foot;
         if hit && find.is_empty() {
