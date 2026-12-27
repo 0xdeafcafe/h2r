@@ -457,12 +457,14 @@ impl Sky {
         let mut changed = false;
         let now = cx.app.level_sky_now(Some(dials.hour)).map(|now| now.light());
         let from = |of: fn(&sky_edit::Light) -> [f32; 3]| now.as_ref().map_or([0.2; 3], of);
+        let moonlight = from(|l| l.moon.map_or([0.62, 0.78, 1.0], |m| m.colour.map(|v| v / m.colour.into_iter().fold(1e-6, f32::max))));
         let sides = [
             ("sky-light-above", "From above", "The light from straight up", "above", from(|l| l.above), &mut next.above),
             ("sky-light-below", "From below", "The light the ground gives back", "below", from(|l| l.below), &mut next.below),
+            ("sky-light-moon", "Moonlight is", "The colour it has on the ground", "moon_colour", moonlight, &mut next.moon_colour),
         ];
         for (id, name, does, field, colour, side) in sides {
-            let picked = land::choice(ui, id, Tip::new(name, does), &["As the sky is", "Its own"], usize::from(side.is_some()));
+            let picked = land::choice(ui, id, Tip::new(name, does), &["As the sky has it", "Its own"], usize::from(side.is_some()));
             if side.is_some() {
                 asked.extend(dials.show(cx, "light", &[field]));
             }

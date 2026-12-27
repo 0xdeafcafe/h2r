@@ -62,13 +62,7 @@ fn the_package_s_document_and_pictures_are_what_is_worn() {
     let at = dir.path();
     assert!(from_package(at, EYE).expect("no document is no fault").is_none());
     let mut sky = Sky { backdrop: Backdrop::Picture(Picture::new("dusk")), ..Sky::default() };
-    let moon = Orb {
-        place: Place::At { azimuth: 0.0.into(), up: 40.0.into() },
-        size: 20.0.into(),
-        roll: 0.0.into(),
-        lit: false,
-        art: Some("face".into()),
-    };
+    let moon = Orb { lit: false, art: Some("face".into()), ..Orb::new(Place::At { azimuth: 0.0.into(), up: 40.0.into() }, 20.0) };
     sky.layers = vec![sky_edit::Layer::new("moon", Layer::Moon(moon))];
     std::fs::write(at.join(FILE), serde_json::to_vec(&sky).expect("JSON")).expect("written");
     assert_eq!(read(at).expect("read").as_ref(), Some(&sky));

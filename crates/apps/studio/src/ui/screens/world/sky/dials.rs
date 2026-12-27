@@ -48,7 +48,8 @@ fn words(part: &str, field: &str) -> Option<Words> {
         ("sun", "glow") => ("Glow", "How bright the sky round it is", 1.0),
         ("sun", "redden") => ("Reddens", "How much the air reddens and dims it when it is low", 1.0),
         ("sky", "top") => ("Overhead", "The colour straight up", 0.0),
-        ("sky", "middle") => ("Part way up", "The colour a third of the way up", 0.0),
+        ("sky", "middle") => ("Part way up", "The colour between the horizon's and the one overhead", 0.0),
+        ("sky", "middle_up") => ("That is", "How far up it is. Low keeps the horizon's colour in a narrow band", 80.0),
         ("sky", "horizon") => ("Horizon", "The colour at the horizon. Fog in the sky's colour takes it too", 0.0),
         ("sky", "below") => ("Below", "The colour under the horizon", 0.0),
         ("sky", "colour") => ("Colour", "What is behind everything", 0.0),
@@ -60,6 +61,7 @@ fn words(part: &str, field: &str) -> Option<Words> {
         ("light", "above") => ("From above", "The light from straight up", 0.0),
         ("light", "below") => ("From below", "The light the ground gives back", 0.0),
         ("light", "moon") => ("Moonlight", "How strong a full moon is, of full daylight", 1.0),
+        ("light", "moon_colour") => ("Its colour", "What moonlight is on the ground", 0.0),
         ("rain", "amount") => ("Rain", "How much falls: 0 is none, 1 as heavy as it gets", 1.0),
         ("rain", "speed") => ("Rain falls at", "How fast it comes down", 10.0),
         ("snow", "amount") => ("Snow", "How much falls: 0 is none, 1 as heavy as it gets", 1.0),
@@ -79,10 +81,14 @@ fn words(part: &str, field: &str) -> Option<Words> {
         ("clouds", "cover") => ("Cover", "The share of the sky they cover", 1.0),
         ("clouds", "height") => ("Height", "How high they are over the map", 1_000.0),
         ("clouds", "drift") => ("Drift", "How fast they go, the wind's way", 20.0),
+        ("clouds", "moonlit") => ("Moonlit", "How much of the moon's colour they take on the side to it", 1.0),
         ("orb", "azimuth") => ("Towards", "Which way it is: 0 is north, 90 west", 360.0),
         ("orb", "up") => ("Height", "How far up it is", 90.0),
         ("orb", "roll") => ("Rolled", "How far it is turned over", 360.0),
         ("orb", "size") => ("Size", "How far across it is", 40.0),
+        ("orb", "glow") => ("Glow", "How bright the air round it is, of itself", 1.0),
+        ("orb", "glow_reach") => ("Glow reaches", "How far out from its edge the glow goes", 90.0),
+        ("orb", "glow_colour") => ("Glow colour", "The colour of the light round it", 0.0),
         ("stars", "size") => ("Size", "How far across the largest is", 1.0),
         ("piece", "x") => ("North", "How far north its middle is", 2_000.0),
         ("piece", "y") => ("West", "How far west its middle is", 2_000.0),
@@ -204,6 +210,20 @@ mod tests {
         for dial in sky.dials(12.0) {
             let (part, field) = dial.name.rsplit_once('.').unwrap();
             assert!(words(part_of(&sky, part), field).is_some(), "{}", dial.name);
+        }
+    }
+
+    #[test]
+    fn a_glow_and_moonlight_with_colours_of_their_own_have_words() {
+        let mut orb = sky_edit::Orb::new(sky_edit::Place::AcrossSun { on: 0.0 }, 2.0);
+        orb.halo.colour = Some([1.0; 3].into());
+        let mut sky = Sky { layers: vec![sky_edit::Layer::new("moon", Kind::Moon(orb))], ..Sky::default() };
+        sky.light.moon_colour = Some([1.0; 3].into());
+        let names: Vec<String> = sky.dials(12.0).into_iter().map(|d| d.name).collect();
+        for name in ["moon.glow_colour", "light.moon_colour"] {
+            assert!(names.iter().any(|n| n == name), "{name}");
+            let (part, field) = name.rsplit_once('.').unwrap();
+            assert!(words(part_of(&sky, part), field).is_some(), "{name}");
         }
     }
 
