@@ -87,11 +87,12 @@ row_values!(
     Glamour, "H2_GLAMOUR", [Off = "off", On = "on"]
 );
 row_values!(
-    /// The Clouds row: On draws the volumetric cloud layer of
-    /// `crate::clouds` over the sky of a map whose content names one
+    /// The Clouds row: On draws the cloud layer of `crate::clouds` in place
+    /// of a sky's painted clouds, on a map whose content names one
     /// (`sky_clouds`), before Edge and Glamour. Fast draws it, and a level's
-    /// mist, from fewer texels (`crate::clouds::fast`). An experiment:
-    /// Off in every preset and by default.
+    /// mist, from fewer texels (`crate::clouds::fast`). Off draws the
+    /// painted clouds whole, and so does Lighting Retail
+    /// (`crate::clouds::drawn_with`). [`RenderOptions`] starts it On.
     Clouds, "H2_CLOUDS", [Off = "off", On = "on", Fast = "fast"]
 );
 
@@ -355,7 +356,7 @@ pub const FIELDS: [&str; 12] = [
 
 /// What the render thread draws a frame with: one value per Graphics row
 /// and per knob the Lighting row drives.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct RenderOptions {
     pub lighting: Lighting,
     pub shadows: Shadows,
@@ -371,6 +372,28 @@ pub struct RenderOptions {
     pub soft_particles: SoftParticles,
 }
 
+/// The Retail preset: every row at its first value but Clouds, which
+/// Lighting Retail never draws, so raising Lighting alone gives the clouds
+/// their depth.
+impl Default for RenderOptions {
+    fn default() -> Self {
+        Self {
+            lighting: Lighting::default(),
+            shadows: Shadows::default(),
+            reflections: Reflections::default(),
+            anti_aliasing: AntiAliasing::default(),
+            texture_filtering: TextureFiltering::default(),
+            glamour: Glamour::default(),
+            clouds: Clouds::On,
+            sun_glare: SunGlare::default(),
+            lightmap_filtering: LightmapFiltering::default(),
+            lightmaps: Lightmaps::default(),
+            sharpen: Sharpen::default(),
+            soft_particles: SoftParticles::default(),
+        }
+    }
+}
+
 impl RenderOptions {
     /// What the Enhanced preset writes ("The preset"): Lighting Dynamic
     /// (and the knobs it sets), drawn sharply.
@@ -381,7 +404,7 @@ impl RenderOptions {
         anti_aliasing: AntiAliasing::Edge,
         texture_filtering: TextureFiltering::X16,
         glamour: Glamour::On,
-        clouds: Clouds::Off,
+        clouds: Clouds::On,
         sun_glare: SunGlare::On,
         lightmap_filtering: LightmapFiltering::Bicubic,
         lightmaps: Lightmaps::Retail,
@@ -791,12 +814,14 @@ mod tests {
     }
 
     #[test]
-    fn clouds_are_off_in_every_preset_while_an_experiment() {
-        assert_eq!(RenderOptions::default().clouds, Clouds::Off);
-        assert_eq!(RenderOptions::ENHANCED.clouds, Clouds::Off);
+    fn clouds_have_depth_in_every_preset_and_retail_lighting_draws_none() {
+        assert_eq!(RenderOptions::default().clouds, Clouds::On);
+        assert_eq!(RenderOptions::ENHANCED.clouds, Clouds::On);
+        assert!(!crate::clouds::drawn_with(&RenderOptions::default()), "Lighting Retail keeps the painted clouds");
+        assert!(crate::clouds::drawn_with(&RenderOptions::ENHANCED));
         let mut o = RenderOptions::default();
-        o.apply("clouds", "on").unwrap();
-        assert_eq!(o.name_of("clouds"), Some("on"));
+        o.apply("clouds", "off").unwrap();
+        assert_eq!(o.name_of("clouds"), Some("off"));
         assert_eq!(Preset::of(&o), Preset::Custom);
         assert_eq!(o.unbuilt(), None, "On has its stage (clouds)");
     }

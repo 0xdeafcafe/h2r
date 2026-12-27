@@ -180,8 +180,8 @@ turns off an overlay Collision turned on.
 Shading sets the game's `render.mode`. The Light/Sky panel sends the 3D sky
 and the whole cloud layer through `render.environment` (`play::env_sync`).
 A map without a `clds` tag needs the whole layer before it can accept a
-`clouds.<field>` edit. Studio enables `graphics.clouds` for that layer
-(`env_sync::Sync::step_clouds_row`).
+`clouds.<field>` edit. Studio puts `graphics.clouds` on for that layer, where the player's own
+setting may hold it off (`env_sync::Sync::step_clouds_row`).
 
 The 3D sky follows the clock under either Lighting setting
 (`sky_draw::SkyDraw::encode_sky`). Retail keeps the level's baked lighting.
