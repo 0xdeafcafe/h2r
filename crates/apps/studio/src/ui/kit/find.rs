@@ -587,7 +587,11 @@ impl CommandPane {
             ui.set_keyboard_focus_here();
         }
         let room = [x + wide - w - 20.0 - left, HEAD_H];
+        // Inside a tag it is another box: one that is being typed in keeps
+        // its own words, and would put the last ones back over these.
+        let inside = (!self.within.is_empty()).then(|| ui.push_id("inside"));
         let (typed, typing) = super::field::line_edit(ui, "command-pane-search", tip, &hint, &mut self.typed, &mut self.caret, room);
+        drop(inside);
         // A window still finding its size drops the request: it is asked
         // for until the search has the keyboard.
         self.wants &= !typing;
