@@ -671,29 +671,29 @@ checkpoints and browser behaviour.
 ## Controls
 
 The rows over the page, the foot and every [screen](screens.md) are drawn from
-the [component kit](component-kit.md). The old pages' bars use one helper per kind. The standard specifies their colours, states and dimensions. [Studio design standards](design-standards.md)
+the [component kit](component-kit.md). The standard specifies their colours, states and dimensions. [Studio design standards](design-standards.md)
 
-| Kind | Meaning | Helper in `ui/controls.rs` |
+| Kind | Meaning | Kit part |
 |---|---|---|
-| Breadcrumb, tab, segmented control | Follow a path or choose a view | `breadcrumb`, `crumb_separator`, `tab`, `segmented` |
+| Breadcrumb, tab, segmented control | Follow a path or choose a view | `form::crumb_row`, `tabs::DocTab`, `tabs::segmented` |
 | Action | Perform the named verb immediately | `ghost` on bars, `primary_action_off` for the scenario run command, `action` in forms |
-| Menu | Open a list | `menu`, `field_menu` for inspector values |
+| Menu | Open a list | `menu::rich::menu`, `field::Combo` for inspector values |
 | Rich menu | A menu of commands, settings and options, each row with its icon, title, explainer and shortcut ([Menus](design-standards.md#menus)) | `rich_menu`, `rich_rows`, `rich_row`, `rich_tiles` |
 | Picker | Open a dialog or placement chooser | `picker` |
 | Status | Read the current state | `readout` |
 | Toggle | Turn a setting on or off | `toggle`, `switch` |
 | Tool | Select a viewport editing tool | `named_tool`, `tool` |
 
-A label cut to fit ends in **…** (`controls::fit_text`), with the whole
+A label cut to fit ends in **…** (`overlay::fit_text`), with the whole
 text as its tooltip; the gate reads it as cut, not as a picker.
 
 | Rule | |
 |---|---|
-| One lens | a segmented control of one option is not drawn (`controls::segmented`): a lone lens is no tab bar |
-| Off actions | an action that cannot be done now is greyed with its reason in a one-line tooltip (`controls::action_off`), as **Duplicate** and **Delete** in the placement picker with nothing picked |
+| One lens | a segmented control of one option is not drawn (`tabs::segmented`): a lone lens is no tab bar |
+| Off actions | an action that cannot be done now is greyed with its reason in a one-line tooltip (`button::action_off`), as **Duplicate** and **Delete** in the placement picker with nothing picked |
 | Say it once | the map tab names the level. The Scenario tab names its job and Properties identifies the selection. A level's own node says `this level` without its origin `level` (`place_facts`) |
 | World text | overlay text stays inside the picture and clears adjacent labels. Scale guides stack their labels with leader lines |
-| Off options | a segmented option that cannot be picked is greyed and says why in a one-line tooltip (`segmented_off`, `Some(reason)` per option) |
+| Off options | a segmented option that cannot be picked is greyed and says why in a one-line tooltip (`tabs::segmented_all`, `Some(reason)` per option) |
 | Row menus | a row with many commands has one **Filter v** or ellipsis menu, not a run of inline words: the field panel's filters are one **Filter** menu beside its search, and a list's commands one ellipsis menu on its hovered line ([tag-editing.md](tag-editing.md#lists-blocks)) |
 | Names | fixed controls have distinct names. Breadcrumb labels come from the project and their position gives them context |
 | Actions | keep commands out of navigation groups. The list of open documents follows the tabs; the level picker is the toolbar's **Open** |
@@ -701,7 +701,7 @@ text as its tooltip; the gate reads it as cut, not as a picker.
 | Chips | a chip in a list says only what the row's place does not: inside a group of one type there is no type chip. The library with a class chosen and command-bar results of one kind leave it out; the Outliner's rows carry their tag as faint meta instead |
 | Folded rows | unnamed placements of one tag are one row, `cooke_cutter_1x1 ×11` (`outliner::folds`); its chevron opens it to the numbered placements, and a click on it selects them all ([The Level pane](#the-level-pane)) |
 
-The UI gate and frame shots run `controls::check`.
+The UI gate and frame shots run `audit::check`.
 They check that labelled chrome uses a control kind, follows that kind's
 marks, and has a distinct name.
 

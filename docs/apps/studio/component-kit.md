@@ -1,6 +1,6 @@
 # Studio component kit
 
-Status: In progress. Every control in ick comes from one kit. This page is how
+Every control in ick comes from one kit. This page describes how
 each part looks, its size, and what it does under the pointer, the keyboard
 and a drag. Sizes and colours are named in `tokens.rs`: a screen uses the names.
 The kit's own page is Tools > Component kit.
@@ -23,8 +23,8 @@ Switch: none.
   selected, changed, disabled and busy. The Kit page shows them all.
 - Every part answers the pointer and the keyboard, and does the same thing
   for both.
-- Every part has a tooltip. The kit refuses one without a name, so a missing
-  tooltip fails a test.
+- Every interactive part gives a named tooltip through the kit. The kit
+  records missing names for its checks.
 - One gesture is one undo step: a whole drag, a whole stroke, one typed value.
 - Nothing the running game answers moves a row or a button
   ([What follows the running game](#what-follows-the-running-game)).
@@ -335,23 +335,18 @@ is no card over it.
 | 3 | Its shortcut, its limits and unit, or why it is off |
 
 A tag reference's tooltip adds a picture and the full path. A list row cut
-short shows its whole name. `tips::last` gives one to an item the kit did not
-draw.
+short shows its whole name. `tips::last` adds context to the last item,
+including a marker over the 3D picture.
 
 The words say what the thing does and its unit or range, and never repeat its
 name. They are one line of at most 90 characters with no full stop at the end.
 
-A control of the old panels (`ui::controls`, `theme`, Dear ImGui's own) takes
-its tooltip from the kit too:
-
-| Call | Gives |
-|---|---|
-| `tips::told(ui, control, does)` | The control and its tooltip in one expression |
-| `tips::told_key(ui, control, does, key)` | The same, with the keys that do it |
-| `tips::says(ui, does)`, after the control | The same, as a line of its own |
-| `controls::segmented_tips` | A tooltip for each option of a segmented control |
-| `controls::menu_key` | `controls::menu`, with the keys that open the same list |
-| `controls::page_header_told` | A page's header, with a tooltip and the keys for each of its commands |
+A part takes a `Tip` or its name and explanation. When the page has extra
+context, `tips::told`, `tips::told_key` and `tips::says` add it to the item.
+`tabs::segmented_tips` gives each choice its own explanation.
+`menu::rich::menu_key` names the key that opens a detailed menu, and
+`view_head::page_header_told` gives each header command its explanation
+and shortcut.
 
 The words on the control are the tooltip's name. A control that shows only an
 icon or a value starts `does` with a name and a colon: `Search: shows only the
@@ -361,7 +356,7 @@ adds why.
 A control names a key only where the shortcut table's row does the same thing.
 The key is given as a `Bound`, never spelt in the words, so it follows the table
 and shows while Option is held. An empty state's button takes one through
-`feedback::empty_keyed`, and through `theme::empty_state_keyed` in the old panels.
+`feedback::empty_keyed`.
 
 ## The parts
 
@@ -377,7 +372,10 @@ and shows while Option is held. An empty state's button takes one through
 | Menu row with a menu | Pointing at it opens its menu beside it | Down into the menu picks on release | Right opens, Left closes; a pick closes every menu |
 | Find box | Opens the command pane, and is lit while it is open; the typing happens there. A right press has **Paste and search**, and a tag dropped on it lists what uses it | | ⌘K |
 | Status cell | Goes to what it names, when it lights under the pointer. One for running work holds a bar | | |
-| Text of several lines (`field::area`) | Types | Picks words | Return is a new line; ⌘Return and Tab leave it |
+| Text of several lines (`field::area`) | Edit or select text. A read-only box still allows copying | Selects text | Return begins a line. Tab leaves the field, or types a tab when the editor accepts literal tabs |
+| Script text (`code::editor`) | Edits the source under the syntax overlay | Selects source | The editor handles completion and checking. Escape closes completion or leaves the editor |
+| Dialog frame (`dialog`) | The title's close button dismisses it when the caller provides one. The body scrolls within the workspace | | Escape dismisses a picker when its own menu is closed. A form supplies its own submit and cancel keys |
+| Mixed-content table (`row::Table`) | Rows can select across columns, and cells can hold other kit parts | The table can expose its column dividers for resizing | Reach the row or cell controls with Tab |
 | Number | Selects the value, ready to type sums such as `12*3` | Sideways scrubs. Shift is a tenth, ⌥ ten times | Up and Down step |
 | Vector | As a number | On one axis, or on the label for all | Tab goes x, y, z |
 | Colours by their height (`colour::Upright`): an upright bar in them, with a mark for each beside it | On a mark picks it, for the colour field under it. A double click on the bar asks for one there | A mark that moves goes up and down | Up and Down a degree, Delete takes it out |
@@ -727,7 +725,7 @@ page names (`Chart::show_in`: the physics pane's speeds).
 ## What follows the running game
 
 The game answers when it likes, also between the press of a button and its
-release. So what it has now, and what it says, never moves what is under it.
+release. So its contents and status, never moves what is under it.
 Code: `crates/apps/studio/src/ui/kit/live.rs`.
 
 | What changes | Rule | Part |
@@ -777,7 +775,7 @@ picked; the part keeps only the drag.
 | A dot with a short line | A place, and the way it faces |
 | White, larger | Picked |
 | Red | Something is wrong with it |
-| Green | Where it is now, between two places |
+| Green | Its position between two places |
 | A gold cross | 0, 0, with its name |
 
 A press picks a place and a drag moves it, in the fit of the press until it is let go.
@@ -1038,20 +1036,19 @@ The other 2× fixtures use the same directory and keep the 1× files.
 | `studio_tag_page_2x` | `tag-page-1440x900-2x.png` and `tag-page-900x640-2x.png` |
 | `studio_list_states_2x` | `card-states-2x.png` and `thumb-row-states-2x.png` |
 
-- A test counts raw drawing calls outside the kit in each file. The count is
-  checked in and may only fall.
-- A test counts the controls of the old panels in each file that give no
-  tooltip (`ui/kit/told.rs`, against `untold_counts.txt`). A file that is not
-  listed may have none, so a new control needs one. A control whose tooltip is
-  given elsewhere says where in a comment on its line, `// tip: the caller's`.
-- A box means that a value can be changed. A test reads the screens for a combo
-  with an empty list and a field with a reason to be off that is always there
-  (`ui/kit/never.rs`): each is drawn with `field::Shown`. A field that is off
-  for now keeps its box.
-- Tests read Studio's source for raw buttons, folds, child windows, tooltips
-  and colours outside the tokens (`headless.rs`, `headless/gate.rs`). They read
-  it through `source_scan.rs`, which blanks comments and what is quoted, so
-  sample code in a text is not taken for a call.
+- `studio_widgets_draw_through_the_kit` in `source_scan.rs` reports the file
+  and line of each raw Dear ImGui widget call outside `ui/kit`. It ignores
+  comments, quoted samples and test code. Native and browser sources
+  follow the same rule.
+- The draw-list and tooltip counts in `ui/kit/raw.rs` and `ui/kit/told.rs`
+  track drawing and tooltip call sites. Give a caller-supplied tooltip
+  where the control is drawn, or name its source on that line with `// tip:`.
+- A box means that a value can be changed. `ui/kit/never.rs` checks for
+  empty choices and fields that can never be edited. Draw these with
+  `field::Shown`. A field that is temporarily unavailable keeps its box.
+- The headless checks also review folds, child windows and colours outside
+  the tokens.
+
 - A test walks the Kit page by keyboard and fails on a part that can't be
   reached.
 - The Kit page's picture is taken for every state after each change to a part.

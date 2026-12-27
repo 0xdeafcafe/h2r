@@ -1,7 +1,7 @@
 # Studio interaction
 
 Status: Built. Studio shares menu, focus and motion rules across its pages.
-Code: `crates/apps/studio/src/ui/controls.rs`, `crates/apps/studio/src/theme.rs`.
+Code: `crates/apps/studio/src/ui/kit/`, `crates/apps/studio/src/theme.rs`.
 Switch: none.
 
 | Guide | Covers |
@@ -55,7 +55,7 @@ The verbs the owner chose keep their names: **Walk here**, **Launch**,
 ## Menus
 
 Every menu draws one row, `theme::menu_row`: the bar dropdowns and
-viewport popovers as rich menus (`ui/controls.rs` `rich_menu`,
+viewport popovers as rich menus (`ui/kit/menu/rich.rs` `rich_menu`,
 `rich_rows`, `rich_row`), and every other menu item, a right-click menu's
 or a ⋯ menu's, as a `theme::MenuEntry` (or `theme::menu_item`). A row is
 44 pt tall (30 without an explainer) and reads left to right:
@@ -98,7 +98,7 @@ A popup a button opens (a ▾ menu or dropdown, a filter menu, **Tag
 actions**, a ⋯ row menu, a picker's list, a toolbar ▾ button, a top bar
 menu) never covers that button. Dear ImGui opens a popup at the mouse;
 Studio places it against the button instead
-(`ui/controls/popup_anchor.rs`, `place`):
+(`ui/kit/popup_anchor.rs`, `place`):
 
 ```text
   [ Filter ▾ ]                       [ More ▾ ]     left half: left edges level
@@ -115,7 +115,7 @@ Studio places it against the button instead
 | Across | left edges level; right edges level when the button's centre is in the viewport's right half or a left-aligned popup would cross its right edge |
 | Edges | kept 4 pt inside the viewport's work area |
 | Width | never narrower than the button; a caller's own size bounds still hold |
-| Closing | **Escape** closes it, in the frame the key is pressed (`controls::popup_anchor::AnchoredPopup`, returned by every popup's Begin: `begin_popup_below` and `begin_placed`, which the menu, dropdown, context menu and pane-dot helpers go through; a dropdown's list closes the same way in `theme::combo_face`). A body with an Escape of its own sees the key first, and a text field in it (a filter) keeps the key. Dear ImGui's own cancel does not close a popup in Studio: before this, only bodies that handled the key themselves closed |
+| Closing | **Escape** closes it, in the frame the key is pressed (`kit::popup_anchor::AnchoredPopup`, returned by every popup's Begin: `begin_popup_below` and `begin_placed`, which the menu, dropdown, context menu and pane-dot helpers go through; a choice field uses the same popup frame through `field::Combo`). A body with an Escape of its own sees the key first, and a text field in it (a filter) keeps the key. |
 
 `controls::menu`, `drop_menu`, `field_menu` and the pane menus
 do this for every menu they draw. A site with its own popup opens it with
@@ -160,7 +160,7 @@ A modal only asks, and blocks until answered:
 | The OS file picker | Open, Import, Export |
 
 A new tool gets a `LinkPage` and its `tool:<key>` address, never a
-window; a new modal goes through `controls::dialog` or `auto_dialog`.
+window; a new modal goes through `dialog::dialog` or `auto_dialog`.
 
 ### Views are anchored
 
@@ -171,7 +171,7 @@ a place it is re-placed at every frame:
 |---|---|---|
 | Pane, and a tool's page | a region of the frame's docking layout; a tool is a page of the strip ([A tool is a tab](#a-tool-is-a-tab-a-modal-only-asks)) | `frame::pinned`, `frame::pane` (`PANE` flags) |
 | Overlay (toolbar, chip, tool panel, peek card, completion list) | a named corner or edge of its host rect, a fixed offset in | `controls::anchored_window(ui, name, host, Anchor::TopRight, offset, flags)` |
-| Modal (it asks) | the main window's centre | `controls::dialog`, `auto_dialog`, `theme::dialog_surface` |
+| Modal (it asks) | the main window's centre | `dialog::dialog`, `auto_dialog`, `theme::dialog_surface` |
 | Toast | the bottom-right corner, one stack | `controls::toast_window` |
 
 Tooltips and popups follow [Popups open beside their button](#popups-open-beside-their-button).
@@ -191,7 +191,7 @@ The offset points inward from the anchor. The pivot is the anchor's
 fraction (0, 0.5 or 1 on each axis), so a window grows away from its
 anchor: anchored right grows left, anchored bottom grows up.
 
-`ui/controls/anchored.rs` holds the helpers. `Host` is the rect a window
+`ui/kit/anchored.rs` holds the helpers. `Host` is the rect a window
 hangs off (`Host::main` for the main window's work area, `Host::rect`,
 `Host::point` for a caret or a field). `anchored_window` sets the next
 window's position every frame with the anchor's fraction as its pivot,
@@ -360,7 +360,7 @@ A read-only value (`theme::read_only`) has the not-allowed cursor,
 no scrub handle and no choice chevron. Tag data keeps the lined well
 and value ink. Elsewhere the value appears as faint text without a frame.
 
-Shared drawing lives in `crates/apps/studio/src/theme.rs`, `theme/type_glyph.rs`, `theme/tool_glyph.rs`, `ui/controls.rs` and `ui/controls/visual.rs`. [Frame controls](frame.md#controls)
+Shared drawing lives in `crates/apps/studio/src/theme.rs`, `theme/type_glyph.rs`, `theme/tool_glyph.rs`, `ui/kit/`. [Frame controls](frame.md#controls)
 
 ## Motion
 

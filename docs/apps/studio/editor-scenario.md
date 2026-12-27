@@ -107,7 +107,7 @@ side panel (300 pt)                  narrow (170 pt)
 | Thumbnail | The card's picture, 30 % of the row within 48–96 pt and no taller than 64 pt. Where the text beside it would keep less than 120 pt, the thumbnail waits in the details |
 | Name and summary | The card's name in bold, then the BSP and face counts from the area list (`App::level_outline`). A cut name is whole on hover |
 | Description | Its first two lines, wrapped; a cut description ends in an ellipsis and is whole on hover and in the details |
-| **Level details** | The tree's first row, closed at first. The picture when the card had no room for it, the whole description when the card cut it, then the size, dimensions, BSPs, faces, scripts and cutscenes as `controls::fact_row`s in one label column, each unit after its value (`204.0 MB`, `1200 x 1200 x 630 wu`); the scenario path, checksum and game types fold under **File**. What could not be read is dim and says why. The map's header, the bounds, the scripts and the cutscenes are read only while the fold is open (`App::level_counts`) |
+| **Level details** | The tree's first row, closed at first. The picture when the card had no room for it, the whole description when the card cut it, then the size, dimensions, BSPs, faces, scripts and cutscenes as `form::layout::fact_row`s in one label column, each unit after its value (`204.0 MB`, `1200 x 1200 x 630 wu`); the scenario path, checksum and game types fold under **File**. What could not be read is dim and says why. The map's header, the bounds, the scripts and the cutscenes are read only while the fold is open (`App::level_counts`) |
 
 ### Geometry picks
 

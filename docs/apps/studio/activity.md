@@ -37,7 +37,7 @@ status bar, after the hint:
 
 An amount is a share (`42%`), a count (`3 of 41 maps`), steps (the bar
 only) or unknown. Unknown draws an indeterminate bar: an accent segment
-sweeping the track (`drawer::bar`).
+sweeping the track (`feedback::progress_at`).
 
 ### The status bar's cells
 

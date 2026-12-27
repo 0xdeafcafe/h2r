@@ -70,8 +70,8 @@ scrollbars stay pill-shaped at half their height (or width, for a vertical pill)
 Level details, sky and environment views measure a label column for
 each section. The tag form uses [one column across all sections](#the-sheet-row).
 The kit lives in
-`ui/controls/page.rs` (header, section, states), `ui/controls/form.rs`
-(rows) and `ui/controls/pane.rs` (value bars).
+`ui/kit/view_head.rs` (header, section, states), `ui/kit/form/layout.rs`
+(rows) and `ui/kit/pane/value_row.rs` (value bars).
 
 ```
 wide (900 pt)
@@ -103,13 +103,13 @@ narrow (260 pt)
 
 | Part | Call | How it holds at any width |
 |---|---|---|
-| Header | `controls::page_header`, `PageHead` | Type glyph and title in the title font, the write chip and commands at the right, the type chip and path under them, then a rule. Where the title would keep less than 160 pt, the chip and commands take a wrapping row under the path. A docked tool whose dock head names it passes no title: its header is the path line, then that row. The title is cut at its end and the path in its middle; both are whole on hover |
+| Header | `view_head::page_header`, `PageHead` | Type glyph and title in the title font, the write chip and commands at the right, the type chip and path under them, then a rule. Where the title would keep less than 160 pt, the chip and commands take a wrapping row under the path. A docked tool whose dock head names it passes no title: its header is the path line, then that row. The title is cut at its end and the path in its middle; both are whole on hover |
 | Page column | `controls::page_column` | A page whose data has a readable width (a table of names, the Package page at 760 pt) keeps its header, rows and data in one column that wide at most, from the left, so the commands end where the data ends. A table row is `theme::row_h` high, as its head is |
 | Write chip | `PageHead::write`, `WriteChip` | See below |
 | Section | `controls::page_section` | The transform editor's fold with a faint count. A long title is cut, count kept, whole on hover. The open state follows the section's id, not its title |
 | Label column | `controls::section_column` | The widest label and unit of the section, held to 45 % of the width. A longer label stacks its own value under it instead of pushing every value aside |
 | Editable field | `controls::field_row` | Value beside its label, or under it where the value would be narrower than 120 pt |
-| Read-only field | `controls::fact_row` | The value wraps in its column. A word, path or number wider than the column breaks after `,` `.` `/` `\` `_` or `-`, so nothing is cut |
+| Read-only field | `form::layout::fact_row` | The value wraps in its column. A word, path or number wider than the column breaks after `,` `.` `/` `\` `_` or `-`, so nothing is cut |
 | Value bar | `controls::value_row` | The name goes above the bar when it is wider than the column or leaves less than 60 pt of bar. Numbers group their thousands past 9999 (`125,000.0 lx`) |
 | Field note | `controls::field_note` | Under the value, from the value column: why a value is invalid in `theme::ERROR`, where it came from in dim |
 | Commands | `controls::action_row` | From the value column, wrapping back to it; from the left edge where the value column has no room |
@@ -118,7 +118,7 @@ narrow (260 pt)
 ### The Sheet row
 
 The tag form uses one grid across all sections and at every depth
-(`ui/controls/sheet.rs`, `Cx::label` and `Cx::tail` in `fields/rows.rs`).
+(`ui/kit/form/sheet.rs`, `Cx::label` and `Cx::tail` in `fields/rows.rs`).
 Its parts are the kit's ([component-kit.md](component-kit.md), "Tag forms").
 
 ```text
@@ -256,7 +256,7 @@ visible.
 
 ## Cards
 
-A card (`ui/controls/card.rs`) groups controls on the pane's own face.
+A card (`ui/kit/pane/section_card.rs`) groups controls on the pane's own face.
 A single rule separates its untinted title from the body.
 Keep this group flat. A card with its own face uses the container radius.
 
@@ -264,21 +264,14 @@ Keep this group flat. A card with its own face uses the container radius.
 |---|---|
 | Head | `CARD_HEAD_H` is 30 pt, or 26 pt in compact views. Put the count after the title and anchor ghost commands at the right |
 | Fold | With `CardHead::fold`, the title and chevron share a hit area up to the commands. Folding leaves the head visible |
-| Body | `CARD_PAD` gives 12 × 8 pt at every density. Use `card_filling` for a scrolling list or `card_filling_above` to reserve space for the next group |
-| Between | `card_gap()` leaves 8 pt between groups. The first starts at the top of the pane |
+| Body | `CARD_PAD` gives 12 × 8 pt at every density. Use `card_filling` for a scrolling list at the end of the card |
+| Between | Leave 8 pt between groups. The first starts at the top of the pane |
 
 ## Docked columns and stage corners
 
-Dock the columns beside the stage with `ui/controls/dock.rs`. Use the
-[panel colours](#colour) and a 1 pt hairline at each join. Each pane
-has a 1 pt bevel with light top and left edges and dark bottom
-and right edges.
-
-| Part | Rule |
-|---|---|
-| Column | `dock::column` uses a 12 × 8 pt inset. Align the 56 pt head with its neighbours. When the body scrolls, reserve a 28 pt gutter below it and show a down chevron while more remains below |
-| Rail | One rail everywhere (`theme::RAIL_W`, `RAIL_ICON`, `RAIL_STEP`, `RAIL_INSET`, `RAIL_BG`): 40 pt wide on the chrome surface, 32 pt tabs at a 36 pt pitch from 4 pt down, a 16 pt glyph dim at rest and in its colour on hover, a 2 pt accent bar at the left edge of the one shown, a hairline down the edge that faces the page. `dock::rail` folds a column to it (Pose), and `docking::dock_rail` holds the World's tools |
-| Corner bar | `dock::corner` places controls on the lighter front face 8 pt from the stage corner. Grow away from the corner and keep clicks inside its rectangle off the picture |
+The frame places the panes alongside the stage using `ui/shell/docks.rs`
+and the kit's pane parts. An overlay anchored to a stage corner uses
+`kit::anchored` and grows away from its anchor.
 
 ## Scrub bar
 
@@ -292,8 +285,8 @@ and right edges.
 
 [Home](design/start.md) has a head of its own. The other full-width link
 pages that are not made from the component kit yet (the tool pages
-Kit and Generate lightmaps) share the standard `controls::page_head`
-(`ui/controls/page_head.rs`).
+Kit and Generate lightmaps) share the standard `kit::page_head`
+(`ui/kit/page_head.rs`).
 
 The page, sidebar, inspector, outline and
 panes at the foot use the same 56 pt head and 12 pt left inset. Centre their first
@@ -313,24 +306,23 @@ row below the first.
 | Band | `band_h()` takes `grid::HEAD_H` from `ui/tags/grid.rs` at every density |
 | Glyph, title | the title face, their line box centred on the band's centre line |
 | Subtitle | dim, on the title's baseline; static words only (the character, the map, the device picked) |
-| Filter, search, commands | at control height, centred on the line, from the right edge (`Band::filter`, `Band::search`, `Band::acts`) |
+| Commands | use the right-hand room held by the band, centred on its line |
 | Rule | under the band, then an 8 pt gap before the body |
 
 The head holds only what stays put while the page is open: its title,
-subtitle and actions. A count, a share or a state that changes is the body's stat line (`controls::stat_line`) at the top of
+subtitle and actions. A count, a share or a state that changes is the body's stat line at the top of
 the body, so nothing in the head moves when a number does. A filter's
 segments carry their words, not their counts.
 
-`controls::page_head::tests::page_heads_centre_every_part_on_one_line`
+`kit::page_head::tests::page_heads_centre_every_part_on_one_line`
 checks every standard head. Each part is centred within 0.5 pt of the
 line, the two baselines agree within 0.5 pt and the line sits at the
 same height on each page.
 
 ## Drawer panels
 
-Pages that are not made from the [component kit](component-kit.md) yet
-(the level's outline is one) use `ui/controls/drawer.rs`
-under the title the [frame](frame.md#docking) gives every pane.
+The Level pane and Properties use `ui/kit/drawer.rs` beneath the pane's
+title in the [frame](frame.md#docking).
 Each pane has the [pane bevel](#colour) and the pane in front
 has a lighter face.
 
@@ -349,15 +341,12 @@ under neighbouring heads and leave 8 pt before the body. The
 
 | Part | Call | Rule |
 |---|---|---|
-| Mark | `drawer::mark` | The panel's glyph, count and the count's tone. The tab and the head both read it, so they never disagree |
-| Head | `drawer::head` | The mark's glyph in the accent, the title in Medium, its count in a pill. Then, in reading order, the summary, the filter, a search; the commands end at the right edge. A part that does not fit starts a line of its own. `Head::end` rules the head off across the pane |
-| Summary | `Head::summary` | Passive counts, dot separated, each in its tone (`3 errors · 1 warning`) |
-| Filter | `Head::filter` | One well of text segments, the current one raised, each with its row count. Segments that do not fit become a menu (**Source: UI 3 ▾**). Segment ids are `{id}-{i}` |
-| Commands | `Head::actions`, `Act` | Buttons, switches and passive notes at the right edge. One primary at most |
-| Section | `drawer::section`, `section_note` | A row-high head inside the body: the title in Medium dim, the faint count, a hairline. A note at the hairline's right end says what the rows reach together (`1 map · 2 skipped`), never the count again |
+| Count | `shell/window_panes.rs` | Each pane supplies its count to its title |
+| Head | `drawer::head` | A title and rule inside a pane |
+| Commands | `drawer::Act` | A measured button with its own tooltip and shortcut |
 | Row | `drawer::Row` | `row_h` high, with the row radius and control inset |
 | Row controls | `Row::trailing`, `RowHit::trailing`, `RowHit::end` | A row's own controls (a switch, **Revert**, **Review**) sit at its right in room the row leaves; the row's hover covers them |
-| Empty | `drawer::empty` | One state for the panel, centred in the body: glyph, bold title, a dim hint naming the next step and at most one button |
+| Empty | `feedback::empty_card` | One state for the panel, centred in the body: glyph, bold title, a dim hint naming the next step and at most one button |
 
 A drawer row has a glyph in its tone, a title and a faint detail at the right.
 Show the full title on hover and mark filter matches with `Row::marks`.
@@ -375,7 +364,7 @@ the title. A running job fills a 2 pt bar along the foot of the row or
 | A list and its item | The list's rows on the left and the item beside them where the item is a glance, a hairline between (`drawer::beside`) so the list's scrollbar stands against it. A full page gives the list a column of its own (a third of the page, 300 to 480 pt) and the item the rest, the list's first row standing for the whole (the game's sources) while no item is picked | Extract |
 | Words, not ids | A row names its thing as a person would: a patch by its tag, the field's label path and the change, its id in the tooltip. The row's meta (where it applies, a map's code) sits in the faint slot at its right, by its controls | the Changes page |
 
-Code: `ui/controls/drawer.rs`, `ui/screens/changes/`.
+Code: `ui/kit/drawer.rs`, `ui/screens/changes/`.
 
 ## Foot panes
 

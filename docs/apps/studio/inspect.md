@@ -292,7 +292,7 @@ so the plates are there at the moment that matters.
 ## Layers
 
 One tree, one rule for every row: `On  Off  Solo` as a segmented control,
-drawn by `controls::segmented`. It replaces the Render passes panel's
+drawn by `tabs::segmented`. It replaces the Render passes panel's
 buttons and moves the tree from **Level tools** to the game's Layers lens.
 
 ```text
