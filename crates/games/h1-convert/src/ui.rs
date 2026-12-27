@@ -35,6 +35,10 @@ pub const MP_ORDER: [&str; 13] = [
     "longest",
 ];
 
+/// The maps Halo for Windows added, in the order its list has them after
+/// [`MP_ORDER`]; its pictures ([`MP_PICTURES`]) go on in the same order.
+pub const WINDOWS_ORDER: [&str; 6] = ["icefields", "deathisland", "dangercanyon", "infinity", "timberland", "gephyrophobia"];
+
 /// The campaign's play order, kept in `h1-contract` (the game picker
 /// reads it).
 pub use h1_contract::campaign::CAMPAIGN_ORDER;
@@ -72,6 +76,17 @@ pub fn mp_preview(ui: &H1Map, stem: &str) -> Result<Option<Vec<u8>>> {
     match MP_ORDER.iter().position(|m| *m == stem) {
         Some(index) => menu_picture(ui, MP_PICTURES, index).map(Some),
         None => Ok(None),
+    }
+}
+
+/// The picture the menu of Halo for Windows shows for one of the maps it
+/// added ([`WINDOWS_ORDER`]); `None` for another map, and for the Xbox
+/// game's `ui.map`, which has a question mark in the place of the first.
+/// Its pixels are in `bitmaps.map` (`H1Map::open` reads it from beside).
+pub fn windows_preview(ui: &H1Map, stem: &str) -> Result<Option<Vec<u8>>> {
+    match WINDOWS_ORDER.iter().position(|m| *m == stem) {
+        Some(index) if ui.version() == h1_map::Version::CustomEdition => menu_picture(ui, MP_PICTURES, MP_ORDER.len() + index).map(Some),
+        _ => Ok(None),
     }
 }
 
@@ -253,6 +268,27 @@ mod tests {
         assert_eq!(mp_preview(&ui, "a10").unwrap(), None);
         assert_eq!(menu_preview(&ui, "a10").unwrap(), campaign_preview(&ui, "a10").unwrap());
         assert_eq!(menu_preview(&ui, "dangercanyon").unwrap(), None, "Halo PC's own map");
+    }
+
+    /// D: the 21 images of Halo for Windows are the 13 of the Xbox game, its
+    /// own six, a question mark and one more.
+    #[test]
+    #[ignore = "needs H1_CE_DIR, a folder with the ui.map and bitmaps.map of Halo for Windows"]
+    fn halo_for_windows_pictures_the_maps_it_added() {
+        let dir = std::env::var_os("H1_CE_DIR").expect("set H1_CE_DIR");
+        let ui = H1Map::open(std::path::Path::new(&dir).join("ui.map")).unwrap();
+        let mut images = std::collections::HashSet::new();
+        for stem in WINDOWS_ORDER {
+            assert!(images.insert(windows_preview(&ui, stem).unwrap().unwrap()), "{stem} reuses another map's picture");
+        }
+        assert!(images.insert(mp_preview(&ui, "bloodgulch").unwrap().unwrap()));
+        assert_eq!(windows_preview(&ui, "bloodgulch").unwrap(), None);
+    }
+
+    #[test]
+    fn the_xbox_menu_pictures_no_map_of_halo_for_windows() {
+        let ui = H1Map::from_reader(std::io::Cursor::new(h1_map::testing::tiny_map())).unwrap();
+        assert_eq!(windows_preview(&ui, "icefields").unwrap(), None);
     }
 
     #[test]

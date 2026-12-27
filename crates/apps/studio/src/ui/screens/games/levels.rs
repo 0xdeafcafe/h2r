@@ -103,6 +103,11 @@ impl Levels {
     }
 }
 
+/// The file a level is, for its tip: its name is not always the file's.
+fn map_file(level: &Level) -> String {
+    format!("Map file: {}", level.file)
+}
+
 /// A level's picture, from its game's own files.
 pub(super) fn picture(cx: &mut Cx<'_, '_>, row: &Row, level: &Level) -> Option<Shown> {
     let pic = cx.app.level_picture(&row.path, &level.file).cloned()?;
@@ -193,7 +198,8 @@ impl Games {
             _ => "Double-click opens it, and so does letting it go on the tabs over the page",
         };
         let picture = picture(cx, row, level);
-        let card = things::Level { id: &id, tip: Tip::new(&level.title, does), picture, icon: Icon::Level, dot, state: words };
+        let file = map_file(level);
+        let card = things::Level { id: &id, tip: Tip::new(&level.title, does).note(&file), picture, icon: Icon::Level, dot, state: words };
         let hit = card.show(ui, grid, on);
         level_drag::carry(ui, &hit, &level.title, picture.map(|p| p.0), || {
             let shut = if level.state == LevelState::InGame { "The game plays it. ick does not open it" } else { SHUT };

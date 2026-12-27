@@ -302,6 +302,27 @@ fn a_main_menu_map_s_lists_name_their_pictures() {
     assert_eq!(c.picture, Some(pictures[0].0));
 }
 
+/// A level that came after the disc is in no menu list: its scenario names
+/// it, in the layout of the globals' own data.
+#[test]
+fn a_scenario_names_its_own_level() {
+    let own = |mp: &[Vec<u8>], select: &[Vec<u8>]| {
+        let (matg, mem) = globals_with(mp, &[], select);
+        let mut scnr = vec![0u8; 0x3e0];
+        scnr[SCNR_LEVELS..SCNR_LEVELS + 8].copy_from_slice(&matg[MATG_LEVELS..MATG_LEVELS + 8]);
+        own_level(&scnr, &mut |a, s| mem.read(a, s)).unwrap()
+    };
+    let yard = own(&[slot(7, "Yard", "A yard.", "scenarios\\multi\\old\\old", 0, 0xe001_0002)], &[]).unwrap();
+    assert_eq!((yard.campaign, yard.name.as_str(), yard.description.as_str()), (false, "Yard", "A yard."));
+    assert_eq!(yard.picture, Some(0xe001_0002));
+    let pier = own(&[], &[select_level(1, 3, u32::MAX, "The Pier", "Boats.")]).unwrap();
+    assert_eq!((pier.campaign, pier.name.as_str(), pier.picture), (true, "The Pier", None));
+    assert_eq!(own(&[slot(7, "", "", "", 0, 1)], &[]), None, "no name");
+    assert_eq!(own(&[], &[]), None, "no entry");
+    assert_eq!(own_level(&[0u8; 0x3e0], &mut |_, _| None).unwrap(), None, "no level data");
+    assert!(own_level(&[0u8; 4], &mut |_, _| None).is_err());
+}
+
 /// An edit of a level names its slot by where it is in the block, so free
 /// slots count, and says when another level has the same picture.
 #[test]

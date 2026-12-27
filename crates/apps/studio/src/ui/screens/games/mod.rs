@@ -365,6 +365,10 @@ impl Games {
                 self.starting = Some(Starting { id, stem, from, name, why: None, ask: true });
             }
             Ask::Convert(id, what) => {
+                // The one looked at stays in front if another fails meanwhile.
+                if self.picked().is_some_and(|r| r.id == id) {
+                    cx.app.games_pick(&id);
+                }
                 if let Err(why) = cx.app.games_convert(&id, what) {
                     cx.app.games.said = Some(crate::app::games::Said::Refused(why));
                 }

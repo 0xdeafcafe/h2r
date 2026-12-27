@@ -558,3 +558,19 @@ fn home_counts_what_opens_what_to_import_and_an_empty_install() {
     let ready = ContentSummary { scanned: true, levels: 3, ..ContentSummary::default() };
     assert_eq!(ready.state(), StartState::Ready);
 }
+
+/// A source that is not open lists its levels by the names their own files
+/// have, and still opens them by their map files.
+#[test]
+fn a_level_of_a_source_that_is_not_open_has_the_name_in_its_file() {
+    let t = Temp::new("catalog-seen");
+    let mut app = scanned(&t);
+    app.wait_level_pictures();
+    let path = app.content().unwrap().levels.iter().find(|s| s.levels.iter().any(|l| l.stem == "ascension")).unwrap().path.clone();
+    app.level_seen_for_test(&path, "ascension", super::map_cards::Seen { name: Some("The Tower".into()), picture: None });
+    let c = app.level_catalog("");
+    let tab = c.tabs.iter().find(|t| t.key == "halo2").unwrap();
+    let e = tab.groups.iter().flat_map(|g| &g.entries).find(|e| e.stem == "ascension").unwrap();
+    assert_eq!(e.title, "The Tower");
+    assert!(matches!(&e.what, What::Open(OpenWith::Content { map, .. }) if map == "ascension"), "{:?}", e.what);
+}

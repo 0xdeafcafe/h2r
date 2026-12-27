@@ -307,7 +307,8 @@ impl App {
         }
     }
 
-    /// A level's name and card when its source is the open one, else its
+    /// A level's name and card when its source is the open one, else the
+    /// name its game's own files give it ([`App::level_seen_name`]), else its
     /// file name; a menu or shared map that no level list names goes by
     /// its own name (`mainmenu` is **Main menu**, `map_cards::shared_map_name`).
     pub(super) fn level_name(&self, kind: Kind, path: &std::path::Path, stem: &str) -> (String, Option<&Card>) {
@@ -320,7 +321,8 @@ impl App {
         fn find<'a>(entries: Vec<MapEntry<'a>>, stem: &str) -> Option<(String, Option<&'a Card>)> {
             entries.into_iter().find(|e| e.stem.eq_ignore_ascii_case(stem)).map(|e| (e.label.to_owned(), e.card))
         }
-        let own = (stem.to_owned(), None);
+        let pack = || content::map_pack::title(stem).filter(|_| kind == Kind::MapPack);
+        let own = (self.level_seen_name(path, stem).or_else(pack).unwrap_or(stem).to_owned(), None);
         if !self.source_is_open(kind, path) {
             return own;
         }
@@ -329,6 +331,8 @@ impl App {
             Kind::MapPack => return (self.pack_map_named(stem).map_or(own.0, |m| m.name.clone()), None),
             _ => find(self.halo2_map_entries(), stem),
         }
+        // A map its menu does not list is there by its file name alone.
+        .filter(|(name, card)| card.is_some() || !name.eq_ignore_ascii_case(stem))
         .unwrap_or(own)
     }
 

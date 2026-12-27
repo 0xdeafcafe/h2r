@@ -7,6 +7,7 @@ use cmd_import::{Install, Scan};
 
 use super::*;
 use crate::app::home_attention::failed_import_fixture;
+use crate::app::map_cards::Seen;
 use crate::app::map_cards_tests::Temp;
 
 /// A folder at `dir` with a Custom Edition map for each of `stems`.
@@ -329,4 +330,70 @@ fn what_was_left_out_is_by_reason_the_errors_first() {
     assert_eq!(all.len(), 2, "{all:?}");
     assert!(all[0].error && all[0].why == "No template");
     assert_eq!((all[1].error, all[1].of.len()), (false, 2), "the same reason is one, with or without its full stop");
+}
+
+#[test]
+fn a_group_has_its_own_game_first_and_its_added_levels_after_it() {
+    let t = Temp::new("games-order");
+    let mut app = app(&t);
+    let sources = vec![
+        source(Kind::Halo2Vista, "/discs/a-windows", &["needle"]),
+        source(Kind::Halo2XboxDlc, "/discs/b-downloaded", &["derelict"]),
+        source(Kind::Halo1Ce, "/discs/c-custom", &["timberland"]),
+        source(Kind::MapPack, "/discs/d-pack.iso", &["street_sweeper"]),
+        source(Kind::Halo3XboxDlc, "/discs/e-downloaded", &["warehouse"]),
+        source(Kind::Halo1Xbox, "/discs/halo.iso", &["bloodgulch"]),
+        source(Kind::Halo2Xbox, "/discs/halo2.iso", &["lockout"]),
+        source(Kind::Halo3Xbox, "/discs/halo3.iso", &["010_jungle"]),
+    ];
+    app.set_content_for_shot(Found::for_test(t.0.join("disc"), Scan { sources, unknown: vec![] }, vec![]));
+    let rows = app.games_rows();
+    let of = |game: Game| rows.iter().filter(|r| r.game == Some(game)).filter_map(|r| r.kind).collect::<Vec<_>>();
+    assert_eq!(of(Game::Halo2), [Kind::Halo2Xbox, Kind::MapPack, Kind::Halo2XboxDlc, Kind::Halo2Vista]);
+    assert_eq!(of(Game::Halo1), [Kind::Halo1Xbox, Kind::Halo1Ce]);
+    assert_eq!(of(Game::Halo3), [Kind::Halo3Xbox, Kind::Halo3XboxDlc]);
+    assert_eq!(app.games_picked(&rows).and_then(|r| r.kind), Some(Kind::Halo2Xbox), "with nothing to do, the first");
+}
+
+#[test]
+fn what_needs_somebody_is_picked_first_until_another_is() {
+    let t = Temp::new("games-first-pick");
+    let (mut app, [halo2, _, halo3]) = three(&t);
+    stored(&mut app, StoreGame::Halo3, "0.0.0", &[], &["010_jungle"]);
+    let rows = app.games_rows();
+    assert_eq!(app.games_picked(&rows).map(|r| &r.id), Some(&halo3));
+    app.games_pick(&halo2);
+    assert_eq!(app.games_picked(&rows).map(|r| &r.id), Some(&halo2));
+}
+
+#[test]
+fn a_level_has_its_games_name_and_keeps_its_files() {
+    let t = Temp::new("games-names");
+    let mut app = app(&t);
+    let windows = PathBuf::from("/discs/windows");
+    let custom = PathBuf::from("/discs/custom");
+    let sources = vec![
+        source(Kind::Halo2Vista, &windows, &["needle", "street_sweeper"]),
+        source(Kind::Halo1Ce, &custom, &["timberland", "yoyorast island v2"]),
+        source(Kind::Halo3XboxDlc, "/discs/more", &["warehouse"]),
+    ];
+    let ids = [0, 1, 2].map(|n: usize| source_id(&sources[n]));
+    app.set_content_for_shot(Found::for_test(t.0.join("disc"), Scan { sources, unknown: vec![] }, vec![]));
+    let titles = |app: &mut App, id: &str| {
+        let mut all: Vec<(String, String)> = row(app, id).levels.into_iter().map(|l| (l.file, l.title)).collect();
+        all.sort();
+        all
+    };
+    let pairs = |all: &[(&str, &str)]| all.iter().map(|(f, t)| ((*f).to_owned(), (*t).to_owned())).collect::<Vec<_>>();
+    assert_eq!(titles(&mut app, &ids[0]), pairs(&[("needle", "Needle"), ("street_sweeper", "Street sweeper")]), "until its file was read");
+
+    let named = |name: &str| Seen { name: Some(name.to_owned()), picture: None };
+    app.level_seen_for_test(&windows, "needle", named("Uplift"));
+    app.level_seen_for_test(&windows, "street_sweeper", named("District"));
+    app.level_seen_for_test(&custom, "yoyorast island v2", named("Yoyorast Island V2"));
+    assert_eq!(titles(&mut app, &ids[0]), pairs(&[("needle", "Uplift"), ("street_sweeper", "District")]));
+    assert_eq!(titles(&mut app, &ids[1]), pairs(&[("timberland", "Timberland"), ("yoyorast island v2", "Yoyorast Island V2")]));
+    assert_eq!(titles(&mut app, &ids[2]), pairs(&[("warehouse", "Foundry")]));
+    let windows = row(&mut app, &ids[0]);
+    assert!(windows.fits("uplift") && windows.fits("needle"), "it is found by either name");
 }

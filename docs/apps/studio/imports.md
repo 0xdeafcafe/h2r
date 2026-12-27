@@ -72,7 +72,8 @@ kind (the first word of the line: `bitm`, `shdr`, `effe`).
 A map has the game's name, and is a level of the campaign, of multiplayer, or
 neither: `b30` is
 The Silent Cartographer, `010_jungle` is Sierra 117, `bloodgulch` is Blood
-Gulch. `app/imports_titles.rs` holds a static table of the shipped maps; a
+Gulch. `app/imports_titles.rs` holds a static table of the shipped maps and of
+those that were downloaded for Halo 3 (`warehouse` is Foundry); a
 stem it does not know reads as its prettified stem, in the group the store's
 level entry says (`kind`), else by its shape (`a10`, `010_x` are missions),
 else Other. The menus and shared resources (`ui`, `mainmenu`, `campaign`,
