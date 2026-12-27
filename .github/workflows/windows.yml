@@ -82,7 +82,7 @@ jobs:
         run: cargo test --locked -p gfx --lib surface -- --nocapture
       - name: Watch and end other processes
         if: ${{ !cancelled() }}
-        run: cargo test --locked -p agent-proto --lib process::
+        run: "cargo test --locked -p agent-proto --lib process::"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: ${{ !cancelled() }}
         with:
