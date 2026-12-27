@@ -8,7 +8,7 @@
 use std::collections::BTreeSet;
 
 use dear_imgui_rs::{MouseButton, Ui};
-use dear_imguizmo::{GizmoUi, Mode};
+use dear_imguizmo::{GizmoUi, GuizmoExt, Mode, Operation};
 use scenario_edit::{BlockKind, geometry};
 
 use super::desk::Desk;
