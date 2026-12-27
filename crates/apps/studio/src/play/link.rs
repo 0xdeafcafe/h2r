@@ -121,6 +121,9 @@ pub enum Purpose {
     WorldPick(u64),
     /// One call of a physics inspector cycle (`play::physics_lab`).
     PhysicsLab(u64),
+    /// The Profiler's `world.object`, for the object a costly call was
+    /// given (`play::profiler`).
+    Profiler(crate::app::profiler::Jump),
     /// The film player's `theater.*` calls (`play::film`); the method's
     /// short name.
     Film(&'static str),
