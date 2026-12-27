@@ -40,7 +40,7 @@ reads a constant the view does not give (`program::ungiven_view_read`,
 
 ## Tests and limits
 
-Tests: `native_decals_glue.rs` (`each_decal_slot_is_pushed_in_the_carried_slot_that_spans_it`,
+Tests: `level-objects/src/decals.rs` (`each_decal_slot_is_pushed_in_the_carried_slot_that_spans_it`,
 `every_modes_state_is_the_one_the_stage_admits`, `a_window_is_the_cameras_viewport_as_a_rectangle`),
 `decal_scene.rs`, `decal_material.rs`, `native-render/tests/decals_gpu.rs`.
 

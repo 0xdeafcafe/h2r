@@ -6347,6 +6347,7 @@ dependencies = [
  "scene-extract",
  "shaders",
  "sim-collision",
+ "sim-effects",
  "sky-clouds",
  "sky-light",
  "surface-materials",

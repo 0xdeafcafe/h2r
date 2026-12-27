@@ -1,7 +1,7 @@
 # The level without the game
 
 Status: Partly built. Slices 1 to 4, 6 and 7 are built; what is not is marked **Design** in [the slices](#slices).
-Code: `crates/tools/level-picture` (one frame of a level: `LevelPicture::draw`, `LevelLook`, the stages); `crates/extensions/level-objects` (the sky model and the lit objects); `crates/apps/level-view` (`read.rs` reads the level, `scene.rs` holds its sky and its objects, `ground.rs` its height sheet, `level.rs` draws it, `draw.rs` decides when, `server.rs` answers, `picture.rs` publishes, `wire.rs` is the protocol); in Studio `crates/apps/studio/src/play/level_view.rs` (the process, the start's priority, a Play that waits), `play/level_view/edits.rs` (what a person changes), `play/level_view/ground.rs` (the height sheet's blocks on their way), `play/level_view/compare.rs` (the comparison with the game) and `ui/play/level.rs` (the World). Tests: the same files, `play/level_view/tests.rs`, `play/level_view/edits_tests.rs`, `play/level_view/compare_tests.rs`, `crates/apps/level-view/tests/process.rs`.
+Code: `crates/tools/level-picture` (one frame of a level: `LevelPicture::draw`, `LevelLook`, the stages); `crates/extensions/level-objects` (the sky model and the lit objects); `crates/apps/level-view` (`read.rs` reads the level, `scene.rs` holds its sky and its objects, `decals.rs` its decals, `ground.rs` its height sheet, `level.rs` draws it, `draw.rs` decides when, `server.rs` answers, `picture.rs` publishes, `wire.rs` is the protocol); in Studio `crates/apps/studio/src/play/level_view.rs` (the process, the start's priority, a Play that waits), `play/level_view/edits.rs` (what a person changes), `play/level_view/ground.rs` (the height sheet's blocks on their way), `play/level_view/compare.rs` (the comparison with the game) and `ui/play/level.rs` (the World). Tests: the same files, `play/level_view/tests.rs`, `play/level_view/edits_tests.rs`, `play/level_view/compare_tests.rs`, `crates/apps/level-view/tests/process.rs`.
 Setting: `game_start` in `game.settings` and the Game menu (`background`), saved with the layout.
 
 Opening a level starts two processes. `level-view` has the renderer and no
@@ -42,8 +42,8 @@ process and no game crate, and builds for wasm32.
 | `LevelLook`: sun, its strength, the sky tag's sun, clouds, Lighting row, Lighting look, and whether the world, its transparent geometry, the objects, the fog and the sky model are drawn | `Inputs::with_layers` in Studio, `level.look` in the process |
 
 Out come the renderer's frame, the names of its stages and what they could
-not draw. `level_picture::GAPS` is what every level lacks; `NO_SKY_GAP` and
-`NO_OBJECTS_GAP` are what it lacks without those two layers.
+not draw. `level_picture::GAPS` is what every level lacks; `NO_SKY_GAP`,
+`NO_OBJECTS_GAP` and `NO_DECALS_GAP` are what it lacks without those layers.
 
 ### The order of the pictures
 
@@ -97,9 +97,9 @@ on show:
   the readers run at a higher priority.
 - If the materials do not read, the sketch stays and the reason is among
   the gaps.
-- The sky model and the lit objects are read on threads of their own once
-  the objects' models are, and join the picture that is on show when they
-  are ready.
+- The sky model, the lit objects and the decals are read on threads of their
+  own once the objects' models are, and join the picture that is on show when
+  they are ready.
 - An edited copy shows no sketch: the picture before it stays until the
   whole copy is ready, its sky, its objects and its collision with it.
 - The last two levels read stay in the process, decoded and compiled.
@@ -138,6 +138,17 @@ piece of scenery and a vehicle on the same floor differ only in how much
 light is around them. The base maps are the sketches' coarse ones. Studio's
 own viewport and the Pose stage have a rule of their own
 (`host::floor_light`).
+
+### The decals
+
+A structure places its own decals: signs, stains, the marks under lamps. The
+game builds each one when its cluster comes into play. `placed.rs` in
+`level_objects::decals` builds all of them once, with the game's own builder
+and no guest ([native-decals.md](../../engine/native-render/objects/native-decals.md#a-levels-own-with-no-game)).
+
+They are drawn in the Game look with the World layer on, over the world and
+under the objects. A decal that is not drawn is counted among the gaps with
+its reason.
 
 ### The ground
 
@@ -315,7 +326,8 @@ picture; they follow in the first copy.
 | The ground's own shading: what each place sees of sky and sun, shadows on it, and its colour in the Lighting looks | the game traces rays for it (`built_light` in `game-render`) | the trace in a crate with no game |
 | Weather | the rain and snow particles are the simulation's; the fog and the sky's colour are drawn | none planned |
 | Dynamic lights | the light table is filled by the game | scenario light placements as typed rows |
-| Decals and decorators | planned from guest tables by `game-render` | the BSP tag's own blocks through `native_render::load` |
+| Decals the game throws: bullet holes, scorches, blood | the simulation makes them | none planned |
+| Decorators | planned from guest tables by `game-render` | the BSP tag's own blocks through `native_render::load` |
 | Water and mirrors | their passes take the game's camera stack | `World::water` planes as stages |
 | Bloom and screen effects | read from the game's post state; the screen fog is drawn | the sky's and scenario's values as a struct |
 
@@ -446,7 +458,9 @@ and answers one JSON-RPC line per request.
 - Edits a save refuses are refused in a copy too, with the same reason.
 - `level.image` paints the world's surfaces. A bitmap only objects use is
   shown by a copy.
-- An edited copy loads its sky and every object again.
+- An edited copy loads its sky, every object and its decals again.
+- Decals are drawn after the world's glass, where the game sorts the glass
+  after them.
 - A floor with no base map lights no object: it takes the sky's sun.
 
 ## Not verified
@@ -459,6 +473,7 @@ and answers one JSON-RPC line per request.
 - The memory both processes hold with one level open.
 - The time from an edit to its picture.
 - The ground beside the game's, on any map.
+- The decals beside the game's, on any map.
 - A real build of the renderer by `game.rebuild`.
 - A comparison of two real pictures, and how far apart they are on any level.
 

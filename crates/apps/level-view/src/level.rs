@@ -18,13 +18,14 @@ use std::time::{Duration, Instant};
 use agent_proto::picture::PictureCamera;
 use level_frame::SharedScene;
 use level_picture::layers::NO_COLLISION_GAP;
-use level_picture::{GAPS, LevelLook, LevelPicture, NO_OBJECTS_GAP, NO_SKY_GAP};
+use level_picture::{GAPS, LevelLook, LevelPicture, NO_DECALS_GAP, NO_OBJECTS_GAP, NO_SKY_GAP};
 use native_render::HostedFrame;
 use scenario_edit::collision_view::LevelCollision;
 use scenario_edit::geometry::{Camera, Marker};
 use scenario_edit::native_view::Lighting;
 use scenario_edit::render::{AtmosphereUniforms, SharedWorlds, Viewport, lock};
 
+use crate::decals::Decals;
 use crate::fog::Fog;
 use crate::ground::Ground;
 use crate::picture::Frame;
@@ -54,6 +55,7 @@ struct Loaded {
     collision: Option<Arc<LevelCollision>>,
     sky: Option<Part<Sky>>,
     lit: Option<Part<Lit>>,
+    decals: Option<Part<Decals>>,
     /// The last frame wore a sky of the map's own ([`Wanted::dressing`]).
     own_sky: bool,
     /// The screen fog, which comes with the game's own worlds.
@@ -88,6 +90,7 @@ impl Loaded {
                 self.lit = Some(lit);
                 self.placed = None;
             }
+            Step::Decals(decals) => self.decals = Some(decals),
             step => return Err(step),
         }
         Ok(())
@@ -114,6 +117,10 @@ impl Loaded {
             Some(lit) => gaps.extend(scene::gaps(lit, "objects", Lit::gaps)),
             None => gaps.push(NO_OBJECTS_GAP.to_owned()),
         }
+        match &self.decals {
+            Some(decals) => gaps.extend(scene::gaps(decals, "decals", Decals::gaps)),
+            None => gaps.push(NO_DECALS_GAP.to_owned()),
+        }
         if let Some(fog) = &self.fog {
             gaps.extend(scene::gaps(fog, "screen fog", Fog::gaps));
         }
@@ -136,6 +143,12 @@ impl Loaded {
         (look.sky && !worn).then_some(sky)
     }
 
+    /// The world's own decals, when `look` draws them: a debug view has none.
+    fn decals_in(&self, look: &LevelLook) -> Option<&Arc<Mutex<Decals>>> {
+        let decals = self.decals.as_ref()?.as_ref().ok()?;
+        (look.world && look.view == Lighting::Game).then_some(decals)
+    }
+
     /// The screen fog, when `look` draws it: a debug view has none.
     fn fog_in(&self, look: &LevelLook) -> Option<&Arc<Mutex<Fog>>> {
         let fog = self.fog.as_ref()?.as_ref().ok()?;
@@ -151,6 +164,10 @@ impl Loaded {
         // Part of the world: every view that draws the world draws it.
         if look.world && look.view.draws_world() && !lock(ground).is_empty() {
             layers.push(Arc::clone(ground) as SharedScene);
+        }
+        // On the world, and under what stands in it.
+        if let Some(decals) = self.decals_in(look) {
+            layers.push(Arc::clone(decals) as SharedScene);
         }
         if let Some(lit) = self.lit_in(look) {
             whole = lock(lit).is_whole();
@@ -466,7 +483,11 @@ impl Level {
             Err(step) => step,
         };
         match step {
-            Step::Camera(_) | Step::Collision(_) | Step::Sky(_) | Step::Lit(_) => {}
+            Step::Camera(_)
+            | Step::Collision(_)
+            | Step::Sky(_)
+            | Step::Lit(_)
+            | Step::Decals(_) => {}
             Step::Facts(facts) => self.coming.facts = Some(facts),
             Step::Objects(objects) => self.coming.objects = Some(objects),
             Step::Sketch(worlds) => self.coming.put(worlds, false),

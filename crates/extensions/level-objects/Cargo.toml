@@ -32,6 +32,8 @@ scene-extract = { path = "../../engine/scene-extract" }
 shaders = { path = "../../formats/shaders" }
 # The live ground's grids and sections, and its materials' names (src/ground).
 sim-collision.workspace = true
+# The decal builder, for a level's own decals (src/decals/placed.rs).
+sim-effects.workspace = true
 sky-clouds = { path = "../../platform/sky-clouds" }
 sky-light = { path = "../../platform/sky-light" }
 surface-materials = { path = "../../formats/surface-materials" }
