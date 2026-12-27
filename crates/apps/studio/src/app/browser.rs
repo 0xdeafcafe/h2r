@@ -500,6 +500,8 @@ pub enum Action {
     FacePoint(Option<[f32; 3]>),
     AddVolume { frame: Option<Frame>, kill: bool },
     SetVolumeFrame { index: usize, frame: Frame, merge: Option<u64> },
+    NameObject { block: BlockKind, index: usize, name: Option<String> },
+    NameVolume { index: usize, name: Option<String> },
     RemoveVolume(VolumeKind, usize),
     LinkBsp(BspSwitch),
     /// Let a full list of the level grow.
@@ -1436,6 +1438,14 @@ impl App {
             Action::SetVolumeFrame { index, frame, merge } => {
                 let r = self.session.edit_volume_frame(index, &frame, merge);
                 self.ok_or_log(r);
+            }
+            Action::NameObject { block, index, name } => {
+                let result = self.session.name_object(block, index, name.as_deref());
+                self.ok_or_log(result);
+            }
+            Action::NameVolume { index, name } => {
+                let result = self.session.name_volume(index, name.as_deref());
+                self.ok_or_log(result);
             }
             Action::RemoveVolume(kind, i) => self.remove_volume(kind, i),
             Action::LinkBsp(link) => {

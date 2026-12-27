@@ -30,6 +30,8 @@ use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::{Row, RowHit};
+use crate::ui::kit::rename::Draft;
+use crate::ui::kit::selection::{self, Bounds, Drag, Follow};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
 use crate::ui::kit::{bar, feedback, field, touch};
@@ -40,6 +42,35 @@ use crate::ui::shell::{Cx, Pane, Place, SharedPane};
 const FEW: usize = 100;
 
 type Entry = (BlockKind, usize);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Named {
+    Object(Entry),
+    Volume(usize),
+    Squad(usize),
+}
+
+impl Named {
+    fn draft(self, name: &str) -> Draft<Self> {
+        let draft = Draft::new(self, name);
+        match self {
+            Self::Object((BlockKind::DeviceGroups, _)) | Self::Squad(_) => draft,
+            _ => draft.allows_empty(),
+        }
+    }
+
+    fn set(self, words: String) -> Action {
+        let name = (!words.is_empty()).then_some(words);
+        match self {
+            Self::Object((block, index)) => Action::NameObject { block, index, name },
+            Self::Volume(index) => Action::NameVolume { index, name },
+            Self::Squad(index) => Action::Encounter(EncounterAction::Set {
+                target: SquadTarget::Squad(index),
+                fields: vec![("name".into(), scenario_edit::encounters::Val::Text(name.unwrap_or_default()))],
+            }),
+        }
+    }
+}
 
 /// The kinds of thing that are placed, in the tree's order.
 const KINDS: [(BlockKind, Icon, &str, &str); 16] = [
@@ -143,7 +174,10 @@ pub(in crate::ui) struct Level {
     visible: Vec<Entry>,
     anchor: Option<Entry>,
     cursor: Option<Entry>,
+    sweep: Option<Drag<Vec<Entry>>>,
     seen_volume: Option<usize>,
+    naming: Option<Draft<Named>>,
+    named_world: u64,
     seen_structure: Option<u32>,
     /// The row to bring into view this frame.
     to: Option<String>,
@@ -157,7 +191,7 @@ impl Default for Level {
     fn default() -> Self {
         let open = [KINDS[0].0, KINDS[2].0, KINDS[3].0].map(|k| k.name().to_owned()).into();
         Self { open, whole: BTreeSet::new(), seen: None, visible: Vec::new(), anchor: None, cursor: None,
-            seen_volume: None, seen_structure: None, to: None, short: false, folds: true }
+            sweep: None, seen_volume: None, naming: None, named_world: 0, seen_structure: None, to: None, short: false, folds: true }
     }
 }
 
@@ -188,11 +222,31 @@ struct Tree<'a> {
     /// Something was drawn for the search.
     any: bool,
     did: Vec<Did>,
+    origin: [f32; 2],
+    swept: bool,
+    box_rect: Option<Bounds>,
+    inside: BTreeSet<Entry>,
 }
 
 impl Tree<'_> {
     fn finding(&self) -> bool {
         !self.find.is_empty()
+    }
+
+    fn box_row(&mut self, hit: &RowHit, ids: &[Entry], app: &App) {
+        let part = [hit.at.min, hit.at.max];
+        if self.box_rect.is_some_and(|rect| selection::overlaps(rect, part)) {
+            self.inside.extend(ids.iter().copied());
+        }
+        let ui = self.ui;
+        let point = ui.io().mouse_pos();
+        let gutter = size::FIELD;
+        if !self.swept && !drag::carrying() && hit.at.pressed
+            && (selection::Mode::at_press(ui) != selection::Mode::Replace || point[0] < self.origin[0] + gutter)
+        {
+            let from = [point[0] - self.origin[0], point[1] - self.origin[1]];
+            self.level.sweep = Some(Drag::new(ui, from, app.session.selection()));
+        }
     }
 
     /// A group's row, or nothing when the search leaves it empty. Whether
@@ -315,14 +369,17 @@ impl Tree<'_> {
             let note = theme::thousands(rows.len());
             let does = format!("{path}. A click selects them all");
             let hit = Row::new(&fold, name).icon(icon_of(rows[0])).note(&note).tree(2, Some(open)).selected(selected, self.focused).does(&does).show(ui);
-            if let Some(to) = hit.fold {
-                self.level.fold(&fold, to);
-            }
-            if hit.opened {
-                actions.push(Action::FocusSelected);
-            } else if hit.clicked {
-                self.level.seen = all.first().copied();
-                actions.push(Action::SelectMany(all));
+            self.box_row(&hit, &all, app);
+            if !self.swept {
+                if let Some(to) = hit.fold {
+                    self.level.fold(&fold, to);
+                }
+                if hit.opened {
+                    actions.push(Action::FocusSelected);
+                } else if hit.clicked {
+                    self.level.seen = all.first().copied();
+                    actions.push(Action::SelectMany(all));
+                }
             }
             if open {
                 for &i in self.few(&fold, rows) {
@@ -340,12 +397,25 @@ impl Tree<'_> {
         let ui = self.ui;
         let (kind, i) = entry;
         let id = address(entry);
+        let named = Named::Object(entry);
+        let editable = kind == BlockKind::DeviceGroups || scenario_edit::layout::block(kind).field("name index").is_some();
+        let own = || app.session.scenario().and_then(|s| tag_api::placement_name(s, kind, i)).unwrap_or_default();
+        if editable && self.name_row(named, &id, actions) {
+            return;
+        }
         let (name, what) = parts::called(app, kind, i);
         let (words, note) = if depth > 2 { (format!("#{i}"), String::new()) } else { (name.clone(), what) };
         let path = app.session.scenario().and_then(|s| s.tag_name(s.object_tag(kind, i)?.id)).unwrap_or_default();
         let selected = app.session.is_selected(entry);
         let hit = Row::new(&id, &words).icon(icon).note(&note).name_first().tree(depth, None).selected(selected, self.focused).does(path).dim(!app.layers.placement(kind)).show(ui);
         self.land(&id);
+        self.box_row(&hit, &[entry], app);
+        if self.swept {
+            return;
+        }
+        if editable && hit.rename {
+            self.level.naming = Some(named.draft(own()));
+        }
         if hit.opened {
             if !selected {
                 actions.push(Action::Select(Some(entry)));
@@ -359,7 +429,9 @@ impl Tree<'_> {
             self.level.anchor = Some(entry);
             actions.push(Action::Select(Some(entry)));
         }
-        drag::carry(ui, &hit.at, || Carried { what: Cargo::Thing(id.clone()), name, icon, picture: None, count: 1 });
+        if self.level.sweep.is_none() {
+            drag::carry(ui, &hit.at, || Carried { what: Cargo::Thing(id.clone()), name, icon, picture: None, count: 1 });
+        }
         // Another of its kind dropped here takes its place in the list.
         let from = std::cell::Cell::new(None);
         let landed = drag::land(ui, hit.at.min, hit.at.max, |c| {
@@ -372,8 +444,22 @@ impl Tree<'_> {
             actions.push(Action::Drop { payload: Payload::Placements(vec![other]), target: Target::Placement(kind, i) });
         }
         if let Some(_menu) = menu::context(ui, &id, &hit.at) {
+            if editable && rename_menu(ui, "entry-rename", "Changes the name scripts call it") {
+                self.level.naming = Some(named.draft(own()));
+            }
             self.entry_rows(app, actions, entry);
         }
+    }
+
+    fn name_row(&mut self, named: Named, id: &str, actions: &mut Vec<Action>) -> bool {
+        let Some(draft) = self.level.naming.as_mut().filter(|draft| draft.of == named) else { return false };
+        if let Some(answer) = draft.row(self.ui, &format!("{id}-rename"), size::ROW) {
+            self.level.naming = None;
+            if let Some(words) = answer {
+                actions.push(named.set(words));
+            }
+        }
+        true
     }
 
     /// The right-click menu of one placement.
@@ -482,6 +568,10 @@ impl Tree<'_> {
         let picked = app.session.selected_volume();
         for &i in self.few("volumes", &found) {
             let id = format!("volume-{i}");
+            let named = Named::Volume(i);
+            if self.name_row(named, &id, actions) {
+                continue;
+            }
             let hit = Row::new(&id, &volumes.caption(i)).icon(Icon::Volume).tree(2, None).selected(picked == Some(i), self.focused).does("Trigger volume").show(ui);
             self.land(&id);
             if hit.opened {
@@ -489,6 +579,13 @@ impl Tree<'_> {
             } else if hit.clicked {
                 self.level.seen_volume = Some(i);
                 actions.push(Action::SelectVolume(Some(i)));
+            }
+            let mut rename = hit.rename;
+            if let Some(_menu) = menu::context(ui, &id, &hit.at) {
+                rename |= rename_menu(ui, "volume-rename", "Changes the name scripts call it");
+            }
+            if rename {
+                self.level.naming = Some(named.draft(volumes.triggers[i].name.as_deref().unwrap_or_default()));
             }
         }
         self.rest("volumes", found.len());
@@ -567,7 +664,7 @@ impl Tree<'_> {
         }
     }
 
-    fn squads(&mut self, app: &App) {
+    fn squads(&mut self, app: &App, actions: &mut Vec<Action>) {
         let ui = self.ui;
         let Some(state) = app.session.encounters() else { return };
         let names: Vec<String> = state.now.squads.iter().map(|s| s.name()).collect();
@@ -578,16 +675,27 @@ impl Tree<'_> {
         for &i in self.few("squads", &found) {
             let on = app.encounters.selected == Some(SquadTarget::Squad(i));
             let starts = state.now.squads[i].starts.len();
-            if Row::new(&format!("squad-{i}"), &names[i])
+            let id = format!("squad-{i}");
+            let named = Named::Squad(i);
+            if self.name_row(named, &id, actions) {
+                continue;
+            }
+            let hit = Row::new(&id, &names[i])
                 .icon(Icon::Squad)
                 .note(&starts.to_string())
                 .tree(2, None)
                 .selected(on, self.focused)
                 .does("Squad, and how many places it starts from")
-                .show(ui)
-                .clicked
-            {
+                .show(ui);
+            if hit.clicked {
                 self.did.push(Did::Squad(i));
+            }
+            let mut rename = hit.rename;
+            if let Some(_menu) = menu::context(ui, &id, &hit.at) {
+                rename |= rename_menu(ui, "squad-rename", "Changes the name scripts call the squad");
+            }
+            if rename {
+                self.level.naming = Some(named.draft(&names[i]));
             }
         }
         self.rest("squads", found.len());
@@ -741,6 +849,10 @@ fn structure_rows(ui: &Ui, actions: &mut Vec<Action>, id: u32) {
 }
 
 /// The ways to a new volume.
+fn rename_menu(ui: &Ui, id: &str, tip: &str) -> bool {
+    MenuRow::new(id, "Rename").icon(Icon::Label).does(tip).key(Bound::Own("F2")).show(ui)
+}
+
 fn volume_rows(ui: &Ui, app: &App, actions: &mut Vec<Action>, did: &mut Vec<Did>) {
     let trigger = app.session.volume_add_refusal(VolumeKind::Trigger);
     let kill = trigger.clone().or_else(|| app.session.volume_add_refusal(VolumeKind::Kill));
@@ -898,12 +1010,35 @@ impl Level {
     fn rows(&mut self, cx: &mut Cx<'_, '_>, did: &mut Vec<Did>) {
         let ui = cx.ui;
         self.visible.clear();
+        let world = cx.app.session.world_rev();
+        if self.named_world != world {
+            self.naming = None;
+            self.sweep = None;
+            self.named_world = world;
+        }
         #[cfg(feature = "native")]
         let ground = cx.app.ground_state();
         let find = cx.app.filter.trim().to_owned();
         if find.is_empty() {
             Self::heads(ui, cx.app, did);
         }
+        let origin = ui.cursor_screen_pos();
+        let view = selection::window(ui);
+        let sweep = self.sweep.take().map(|mut sweep| {
+            let follow = sweep.follow(ui);
+            (sweep, follow)
+        });
+        let swept = matches!(&sweep, Some((_, Follow::Box { .. } | Follow::Cancelled)));
+        let box_rect = match &sweep {
+            Some((sweep, Follow::Box { point, done })) => {
+                if !done {
+                    selection::scroll(ui, *point, view);
+                }
+                let start = [origin[0] + sweep.from[0], origin[1] + sweep.from[1]];
+                Some(selection::bounds(start, selection::clamp(*point, view)))
+            }
+            _ => None,
+        };
         let app = &*cx.app;
         let mut tree = Tree {
             ui,
@@ -914,7 +1049,14 @@ impl Level {
             focused: cx.focused,
             any: false,
             did: Vec::new(),
+            origin,
+            swept,
+            box_rect,
+            inside: BTreeSet::new(),
         };
+        if let Some((sweep, Follow::Waiting)) = &sweep {
+            tree.level.sweep = Some(sweep.clone());
+        }
         #[cfg(feature = "native")]
         tree.structures(app, cx.actions);
         #[cfg(feature = "native")]
@@ -924,11 +1066,41 @@ impl Level {
             tree.placements(app, cx.actions, kind);
         }
         tree.volumes(app, cx.actions);
-        tree.squads(app);
+        tree.squads(app, cx.actions);
         tree.brushes(app);
         tree.goals(app, cx.actions);
         let any = tree.any;
         did.append(&mut tree.did);
+        let inside = std::mem::take(&mut tree.inside);
+        drop(tree);
+        if selection::pressed(ui, [[origin[0], ui.cursor_screen_pos()[1]], view[1]]) {
+            let point = ui.io().mouse_pos();
+            let from = [point[0] - origin[0], point[1] - origin[1]];
+            self.sweep = Some(Drag::new(ui, from, app.session.selection()));
+        }
+        if let Some((sweep, follow)) = sweep {
+            let all = match follow {
+                Follow::Waiting | Follow::Click => None,
+                Follow::Cancelled => Some(sweep.before),
+                Follow::Box { done, .. } => {
+                    let base = sweep.before.iter().copied().collect();
+                    let all = selection::primary_first(sweep.mode.apply(&base, inside), sweep.before.first().copied());
+                    if !done {
+                        self.sweep = Some(sweep);
+                        if let Some(rect) = box_rect {
+                            selection::paint(view, rect);
+                        }
+                    }
+                    Some(all)
+                }
+            };
+            if let Some(all) = all.filter(|all| *all != app.session.selection()) {
+                self.anchor = all.first().copied();
+                self.seen = self.anchor;
+                cx.actions.push(Action::SelectMany(all));
+                crate::perf::keep_drawing("Level selection");
+            }
+        }
         // A row that is not drawn cannot be brought into view.
         self.to = None;
         let room = [cx.room[0], 5.0 * size::ROW];
@@ -942,6 +1114,9 @@ impl Level {
     }
 
     fn select_visible(&mut self, cx: &mut Cx<'_, '_>, height: f32) {
+        if self.sweep.is_some() {
+            return;
+        }
         let ui = cx.ui;
         let io = ui.io();
         let command = io.key_ctrl() || io.key_super();
