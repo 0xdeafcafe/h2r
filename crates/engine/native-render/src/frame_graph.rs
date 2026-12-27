@@ -704,14 +704,12 @@ impl<'a, 'g> Walk<'a, 'g> {
         // mean tint. The noted sun is the light that casts, but for the
         // twilight after the ground's sunset, when the true sun still
         // lights the layer from under its base.
-        let followed = if self.options.lighting == crate::lighting::Lighting::Dynamic {
-            crate::sun_live::noted_light().zip(crate::atmosphere::noted_tint()).map(|(light, tint)| {
-                let base = crate::atmosphere::cloud_height_km(look.altitude, camera.position[2]);
-                lit_clouds(look, &light, &tint, crate::atmosphere::cloud_sun(&tint, base))
-            })
-        } else {
-            None
-        };
+        let live = self.options.lighting == crate::lighting::Lighting::Dynamic;
+        let painted = if live { crate::atmosphere::noted_tint() } else { None };
+        let followed = painted.as_ref().zip(crate::sun_live::noted_light()).map(|(tint, light)| {
+            let base = crate::atmosphere::cloud_height_km(look.altitude, camera.position[2]);
+            lit_clouds(look, &light, tint, crate::atmosphere::cloud_sun(tint, base))
+        });
         let twilight = followed.as_ref().and_then(|f| f.1);
         let look = followed.as_ref().map_or(look, |f| &f.0);
         use crate::clouds::{Sun, SunSource};
@@ -737,7 +735,7 @@ impl<'a, 'g> Walk<'a, 'g> {
             queue: self.gpu.queue,
             encoder: &mut self.encoder,
         };
-        let passes = self.targets.clouds(self.gpu.device).fast(fast).apply(
+        let passes = self.targets.clouds(self.gpu.device).fast(fast).under(painted.as_ref()).apply(
             &mut uploads,
             &scene.view,
             scene.size,
