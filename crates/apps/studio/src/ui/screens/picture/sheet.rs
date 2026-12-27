@@ -49,8 +49,10 @@ pub(super) struct How<'a> {
     /// The part of the picture that is picked among its frames, by its near
     /// corner and its far one.
     pub cut: Option<Cut>,
-    /// The outline of the skin of what wears it, in pixels.
-    pub skin: &'a [[[f32; 2]; 2]],
+    /// How it lies on what wears it.
+    pub lies: &'a [Mark<'a>],
+    /// A press picks one of those faces: the tool in hand rests.
+    pub picks: bool,
     /// Why nothing can be painted.
     pub off: Option<&'a str>,
 }
@@ -101,8 +103,9 @@ pub(super) struct Sheet {
     /// The selection its edges were found for.
     selected: Option<Mask>,
     edges: Vec<[[f32; 2]; 2]>,
-    /// The pixel the pointer is on.
+    /// The pixel the pointer is on, and the part of it.
     over: Option<[u32; 2]>,
+    near: Option<[f32; 2]>,
 }
 
 /// The picture in front.
@@ -267,6 +270,11 @@ impl Sheet {
         self.drag != Drag::None || self.laid.as_ref().is_some_and(|(l, _)| l.is_held())
     }
 
+    /// The place on the picture the pointer is on.
+    pub(super) fn pointer(&self) -> Option<[f32; 2]> {
+        self.near
+    }
+
     /// Something is on the picture that is not put down yet.
     pub(super) fn laying(&self) -> bool {
         self.laid.is_some()
@@ -323,12 +331,8 @@ impl Sheet {
         if mem::take(&mut self.drag) == Drag::Stroke {
             let _ = app.picture_end();
         }
-        (self.last, self.over, self.laid) = (None, None, None);
+        (self.last, self.over, self.near, self.laid) = (None, None, None, None);
         self.view = View::default();
-    }
-
-    pub(super) fn forget(&mut self, cx: &mut Cx<'_, '_>) {
-        self.shown.forget(cx.gpu);
     }
 
     /// Draws it over the page, and works on it with the tool in hand.
@@ -358,11 +362,12 @@ impl Sheet {
         let (drag, edges, tag) = (&self.drag, if how.copy == 0 { &self.edges[..] } else { &[] }, (cx.app.pixels.tag.as_deref(), cx.app.pixels.at));
         let straight = ui.io().key_shift();
         let laid = self.laid.as_ref().map(|(l, _)| l);
+        let rests = how.picks && *drag == Drag::None && laid.is_none();
         let sides = laid.map(Laid::sides).unwrap_or_default();
         let marks = |hit: &EaselHit| {
             let mut marks = Vec::new();
-            if !how.skin.is_empty() && how.copy == 0 {
-                marks.push(Mark::Wires { lines: how.skin, ink: t::LINK });
+            if how.copy == 0 {
+                marks.extend_from_slice(how.lies);
             }
             if !edges.is_empty() {
                 marks.push(Mark::Dashes(edges));
@@ -379,7 +384,7 @@ impl Sheet {
             if let Some(laid) = laid {
                 marks.push(Mark::Dashes(&sides));
                 marks.extend(laid.corners.iter().enumerate().map(|(n, at)| Mark::Corner { at: *at, held: laid.held_corner() == Some(n) }));
-            } else if !hit.moving && how.off.is_none() && (hit.touch.hovered || hit.touch.held) {
+            } else if !rests && !hit.moving && how.off.is_none() && (hit.touch.hovered || hit.touch.held) {
                 drag_marks(drag, hand, straight, hit, &mut marks);
                 tool_marks(hand, tag, hit, &mut marks);
             }
@@ -396,8 +401,11 @@ impl Sheet {
         let hit = easel.show(ui, room, &mut self.view, marks);
         self.lies = hit.lies;
         let on = |i: usize| hit.at[i] >= 0.0 && hit.at[i] < size[i] as f32;
-        self.over = (hit.touch.hovered && on(0) && on(1)).then(|| hit.at.map(|v| v as u32));
-        let went = if hit.touch.pressed && !hit.moving {
+        self.near = (hit.touch.hovered && on(0) && on(1)).then_some(hit.at);
+        self.over = self.near.map(|at| at.map(|v| v as u32));
+        let went = if rests {
+            Ok(())
+        } else if hit.touch.pressed && !hit.moving {
             match how.off {
                 Some(why) => Err(why.to_owned()),
                 None => self.press(ui, cx.app, hand, how, run, hit.at),

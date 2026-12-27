@@ -16,6 +16,7 @@ mod sheet;
 mod side;
 mod start;
 mod tools;
+mod worn;
 mod wrap;
 
 use std::path::Path;
@@ -284,7 +285,11 @@ impl Picture {
 
     /// What holds a tool back in this view.
     fn holds(&self) -> Option<&str> {
-        let elsewhere = (self.view == View::Make).then_some("Go back to Paint to use it");
+        let elsewhere = match self.view {
+            View::Make => Some("Go back to Paint to use it"),
+            View::Wrap => self.wrap.holds(),
+            View::Paint => None,
+        };
         self.off.as_deref().or(elsewhere)
     }
 
@@ -320,8 +325,8 @@ impl Picture {
                 self.bring(cx.app, &path);
             }
         }
-        let skin = if self.view == View::Wrap { self.wrap.skin() } else { None };
-        let how = How {
+        let wraps = self.view == View::Wrap;
+        let mut how = How {
             see: self.see,
             copy: self.copy,
             around: self.hand.across.repeat,
@@ -329,22 +334,34 @@ impl Picture {
             mask: self.layers.mask,
             disc: is_disc(cx.app),
             cut: tag.and_then(|tag| self.frames.cut(cx.app, tag, self.at)),
-            skin: skin.as_ref().map_or(&[][..], |s| s.outline.as_slice()),
-            off: self.off.as_deref(),
+            lies: &[],
+            picks: wraps && self.wrap.picks(),
+            off: self.off.as_deref().or(self.wrap.holds().filter(|_| wraps)),
         };
         if !self.sheet.busy() {
             tools::keys(cx, &mut self.hand, &mut self.sheet, &how, &mut self.run);
         }
-        if self.view == View::Wrap {
+        let lies = if wraps {
             let half = [((room[0] - size::PANE_GAP) * 0.5).floor().max(1.0), room[1]];
             self.wrap.draw(cx, half, &mut self.hand, &self.sheet, &how);
             let on = half[0] + size::PANE_GAP;
             (x, room[0]) = (x + on, (room[0] - on).max(1.0));
             ui.set_cursor_screen_pos([x, y]);
-        }
+            if let Some(at) = self.wrap.go.take() {
+                self.sheet.view.go(at);
+            }
+            self.wrap.lies(cx)
+        } else {
+            wrap::Lies::default()
+        };
+        let marks = lies.marks();
+        how.lies = &marks;
         let hit = self.sheet.draw(cx, room, &mut self.hand, &how, &mut self.run);
         if hit.touch.asks_menu(ui) && how.off.is_none() {
             tools::ask_menu(ui);
+        }
+        if how.picks && hit.touch.clicked && !hit.moving && !self.sheet.laying() {
+            self.wrap.pick(hit.at);
         }
         tools::at_pointer(ui, cx.app, &mut self.hand);
         self.sheet.glass(ui, cx.app, [x, y + room[1]]);
@@ -533,7 +550,7 @@ impl Screen for Picture {
         let hint = match &self.off {
             Some(why) => format!("{why}."),
             None if self.sheet.laying() => "Drag its corners to bend it, with Shift to keep its shape. Return puts it down, Escape takes it off.".to_owned(),
-            None if self.view == View::Wrap => wrap::HINT.to_owned(),
+            None if self.view == View::Wrap => self.wrap.hint().to_owned(),
             None if self.view == View::Make => make::HINT.to_owned(),
             None => self.hand.hold.face().hint.to_owned(),
         };
