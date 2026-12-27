@@ -1,9 +1,10 @@
 //! The picture document: how layers blend, how groups and adjustments act,
 //! and what an undo step holds.
 
+use bitmap_edit::carry::{Holds, Moved};
 use bitmap_edit::{
-    Adjustment, BlendMode, Canvas, Change, Content, Curve, Document, HISTORY_LIMIT, Level, NodeId,
-    Place, Rect, StepKind, composite_pixel,
+    Adjustment, BlendMode, Canvas, Change, Content, Curve, Document, HISTORY_LIMIT, Level, Mask,
+    NodeId, Place, Rect, StepKind, composite_pixel,
 };
 
 const RED: [u8; 4] = [255, 0, 0, 255];
@@ -686,6 +687,91 @@ fn layers_of_relief_add_up_and_merge_as_what_they_are() {
     d.take_in("elsewhere", Rect::new(0, 0, 1, 1), &[1, 2, 3, 255])
         .unwrap();
     assert_eq!(at(&d, 0, 0), [1, 2, 3, 255]);
+}
+
+/// The two triangles of the pixel at `from`, which moves to `to` in a picture
+/// of 4 by 4.
+fn pixel_moves(from: [u32; 2], to: [u32; 2]) -> [Moved; 2] {
+    let corner = |[x, y]: [u32; 2], n: usize| {
+        let [dx, dy] = [[0, 0], [1, 0], [1, 1], [0, 1]][n];
+        [(x + dx) as f32 / 4.0, (y + dy) as f32 / 4.0]
+    };
+    [[0, 1, 2], [0, 2, 3]].map(|t| Moved {
+        was: t.map(|n| corner(from, n)),
+        now: t.map(|n| corner(to, n)),
+    })
+}
+
+#[test]
+fn what_faces_show_goes_along_in_every_layer_by_itself() {
+    let (mut d, base) = doc(GREY);
+    d.write_pixels(base, Rect::new(0, 0, 1, 1), &[1, 2, 3, 255])
+        .unwrap();
+    let mark = d.add_layer("mark", Place::Top).unwrap();
+    d.group("marks", &[mark]).unwrap();
+    d.write_pixels(mark, Rect::new(0, 0, 1, 1), &RED).unwrap();
+    d.write_pixels(mark, Rect::new(3, 3, 1, 1), &RED).unwrap();
+    d.set(mark, Change::Opacity(0.5)).unwrap();
+    let still = d.add_pixels("still", 4, 4, &[0; 64], Place::Top).unwrap();
+    let mut cover = vec![255u8; 16];
+    cover[0] = 0;
+    d.set_mask(still, Some(Mask::from_bytes(4, 4, &cover).unwrap()))
+        .unwrap();
+    let (was, steps) = (d.composite(), d.undo_len());
+
+    let kept = d
+        .carry(&pixel_moves([0, 0], [3, 3]), &[], 0, Holds::Colours)
+        .unwrap();
+    assert_eq!((kept, d.undo_len()), (0, steps + 1));
+    let pixel = |d: &Document, id| d.node(id).unwrap().canvas().unwrap().pixel(3, 3);
+    assert_eq!((pixel(&d, base), pixel(&d, mark)), ([1, 2, 3, 255], RED));
+    assert_eq!(at(&d, 3, 3), at(&d, 0, 0), "it looks as it did");
+    let mask = &d.node(still).unwrap().mask.as_ref().unwrap().cover;
+    assert_eq!((mask.value(3, 3), mask.value(2, 2)), (0, 255));
+    d.undo();
+    assert_eq!(d.composite(), was);
+    d.redo();
+
+    // Where another face lies all of them stay.
+    let theirs = pixel_moves([1, 1], [1, 1]).map(|m| m.was);
+    let kept = d.carry(&pixel_moves([0, 0], [1, 1]), &theirs, 0, Holds::Colours);
+    assert_eq!(
+        (kept.unwrap(), d.undo_len()),
+        (1, steps + 1),
+        "and is no step"
+    );
+}
+
+#[test]
+fn a_clear_pixel_gives_no_colour_to_what_goes_along() {
+    let (mut d, _) = doc(GREY);
+    let id = d.add_layer("mark", Place::Top).unwrap();
+    d.write_pixels(id, Rect::new(0, 0, 1, 4), &solid(1, 4, RED))
+        .unwrap();
+    // Half a pixel to the right, so each is between two.
+    let mut moved = pixel_moves([0, 1], [2, 1]);
+    for p in moved.iter_mut().flat_map(|m| &mut m.was) {
+        p[0] += 0.125;
+    }
+    d.carry(&moved, &[], 0, Holds::Colours).unwrap();
+    let px = d.node(id).unwrap().canvas().unwrap().pixel(2, 1);
+    assert_eq!(px, [255, 0, 0, 128]);
+}
+
+#[test]
+fn a_picture_becomes_a_changed_copy_of_itself_in_one_step() {
+    let (mut d, id) = doc(GREY);
+    let mut other = d.clone();
+    d.become_as(other.clone()).unwrap();
+    assert_eq!(d.undo_len(), 0, "the same is no step");
+    other.write_pixels(id, Rect::new(0, 0, 1, 1), &RED).unwrap();
+    let new = over(&mut other, [0; 4], Place::Top);
+    d.become_as(other).unwrap();
+    assert_eq!((at(&d, 0, 0), d.undo_len()), (RED, 1));
+    assert_ne!(over(&mut d, [0; 4], Place::Top), new);
+    d.undo();
+    d.undo();
+    assert_eq!(at(&d, 0, 0), GREY);
 }
 
 #[test]

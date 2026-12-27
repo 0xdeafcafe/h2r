@@ -202,6 +202,25 @@ impl App {
         each.collect()
     }
 
+    /// How many smaller copies of picture `at` of `tag` have paint of their
+    /// own, open or in the package it is kept in.
+    pub(super) fn copies_with_paint(&mut self, tag: &str, at: LayerId) -> usize {
+        let home = self.picture_home_of(tag, at);
+        let mut painted = 0;
+        for copy in 1..=MOST {
+            let has = match (self.pixels.find(tag, at, copy), &home) {
+                (Some((doc, _)), _) => has_paint(doc),
+                (None, Some(home)) => {
+                    let kept = home.copy(copy, None).ok().flatten();
+                    kept.is_some_and(|doc| has_paint(&doc))
+                }
+                (None, None) => false,
+            };
+            painted += usize::from(has);
+        }
+        painted
+    }
+
     /// The full size of the picture in front.
     pub fn picture_whole(&self) -> Option<(u32, u32)> {
         let px = &self.pixels;

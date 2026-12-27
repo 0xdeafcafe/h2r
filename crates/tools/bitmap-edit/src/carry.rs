@@ -120,12 +120,22 @@ fn pixels(t: &[P; 3], most: f64, mut each: impl FnMut(i64, i64)) {
     }
 }
 
+/// Pixels added up: each number, and the colours by their alpha.
+#[derive(Default)]
+struct Sum {
+    plain: [f64; 4],
+    colour: [f64; 3],
+}
+
 /// Reads a picture between its pixels. It goes round at its edges.
 struct Source<'a> {
     w: i64,
     h: i64,
     rgba: &'a [u8],
     holds: Holds,
+    /// The alpha is how clear a pixel is, so a clear one has no colour to
+    /// give.
+    clear: bool,
 }
 
 impl Source<'_> {
@@ -138,19 +148,34 @@ impl Source<'_> {
         self.stored(x, y).map(f64::from)
     }
 
+    /// Adds `v` to `sum`, `share` of it: its colour by how much of that
+    /// there is.
+    fn add(&self, sum: &mut Sum, v: [f64; 4], share: f64) {
+        (0..4).for_each(|c| sum.plain[c] += v[c] * share);
+        (0..3).for_each(|c| sum.colour[c] += v[c] * v[3] * share);
+    }
+
+    /// What was added up, all of it `whole` shares.
+    fn mean(&self, sum: &Sum, whole: f64) -> [f64; 4] {
+        let mut v = sum.plain.map(|s| s / whole);
+        if self.clear && sum.plain[3] > 0.0 {
+            (0..3).for_each(|c| v[c] = sum.colour[c] / sum.plain[3]);
+        }
+        v
+    }
+
     fn between(&self, p: P) -> [f64; 4] {
         let q = p.map(|v| v - 0.5);
         let lo = q.map(f64::floor);
         let part = [0, 1].map(|i| q[i] - lo[i]);
-        let mut out = [0.0; 4];
+        let mut sum = Sum::default();
         for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
             let share = [dx, dy].iter().zip(part).map(|(d, f)| if *d == 1 { f } else { 1.0 - f }).product::<f64>();
             if share > 0.0 {
-                let v = self.value(lo[0] as i64 + dx, lo[1] as i64 + dy);
-                (0..4).for_each(|c| out[c] += v[c] * share);
+                self.add(&mut sum, self.value(lo[0] as i64 + dx, lo[1] as i64 + dy), share);
             }
         }
-        out
+        self.mean(&sum, 1.0)
     }
 
     /// What the pixel at `x`, `y` of a face shows that is read through
@@ -163,13 +188,13 @@ impl Source<'_> {
         if reads == 1 && !turns && whole.iter().all(|v| (v - v.round()).abs() < ON) {
             return self.stored(whole[0].round() as i64, whole[1].round() as i64);
         }
-        let mut sum = [0.0; 4];
+        let mut sum = Sum::default();
         for n in 0..reads * reads {
             let part = |k: u32| (f64::from(k) + 0.5) / f64::from(reads);
             let v = self.between(back.at([x as f64 + part(n % reads), y as f64 + part(n / reads)]));
-            (0..4).for_each(|c| sum[c] += v[c]);
+            self.add(&mut sum, v, 1.0);
         }
-        let mut v = sum.map(|s| s / f64::from(reads * reads));
+        let mut v = self.mean(&sum, f64::from(reads * reads));
         if !matches!(self.holds, Holds::Colours) {
             let n = [0, 1, 2].map(|c| v[c] / 127.5 - 1.0);
             let n = [turn[0][0] * n[0] + turn[0][1] * n[1], turn[1][0] * n[0] + turn[1][1] * n[1], n[2]];
@@ -187,66 +212,106 @@ impl Source<'_> {
 /// round it. `stay` are the other faces that show the picture: what they
 /// show stays.
 pub fn carry(w: u32, h: u32, rgba: &[u8], moved: &[Moved], stay: &[[[f32; 2]; 3]], room: u32, holds: Holds) -> Result<Carried, Error> {
-    check_size(w, h)?;
-    let cells = w as usize * h as usize;
-    if rgba.len() != cells * 4 {
-        return Err(Error::Rect(format!("{w}x{h} needs {} bytes, got {}", cells * 4, rgba.len())));
-    }
-    if room > MAX_PAD {
-        return Err(Error::Params(format!("{room} rings is more than {MAX_PAD}")));
-    }
-    let corners = moved.iter().flat_map(|m| m.was.iter().chain(&m.now)).chain(stay.iter().flatten());
-    if corners.flatten().any(|v| !v.is_finite()) {
-        return Err(Error::Params("a corner is nowhere".to_owned()));
-    }
-    let size = [f64::from(w), f64::from(h)];
-    let most = MOST_TILES * size[0] * size[1];
-    let laid = |t: &[[f32; 2]; 3]| t.map(|p| [0, 1].map(|i| f64::from(p[i]) * size[i]));
-    let cell = |x: i64, y: i64| (y.rem_euclid(i64::from(h)) * i64::from(w) + x.rem_euclid(i64::from(w))) as usize;
+    let plan = Plan::new(w, h, moved, stay, room)?;
+    Ok(Carried { rgba: plan.paint(rgba, holds, false)?, kept: plan.kept })
+}
 
-    let mut theirs = vec![false; cells];
-    for t in stay {
-        pixels(&laid(t), most, |x, y| theirs[cell(x, y)] = true);
-    }
-    // Which face each pixel is on, and which copy of the picture that is.
-    let mut on: Vec<Option<(u32, i64, i64)>> = vec![None; cells];
-    let backs: Vec<Option<(Back, [[f64; 2]; 2])>> = moved
-        .iter()
-        .map(|m| Back::new(&laid(&m.now), &laid(&m.was)).map(|b| (b, b.turn())))
-        .collect();
-    for (n, m) in moved.iter().enumerate().filter(|(n, _)| backs[*n].is_some()) {
-        pixels(&laid(&m.now), most, |x, y| {
-            on[cell(x, y)].get_or_insert((n as u32, x, y));
-        });
-    }
+/// Which pixels of a picture what moved is painted on, and where each is
+/// read: the same for every layer of it.
+pub(crate) struct Plan {
+    w: u32,
+    h: u32,
+    /// For each moved face that has a place, the way back to its old one.
+    backs: Vec<Option<(Back, [[f64; 2]; 2])>>,
+    /// The pixels on a moved face: where, which face, and which copy of the
+    /// picture.
+    on: Vec<(usize, u32, i64, i64)>,
+    /// Those of `on` that other faces show.
+    theirs: Vec<bool>,
+    /// The pixels round them, each with the one of `on` it is like.
+    rings: Vec<(usize, usize)>,
+    /// How many pixels of what moved lie on other faces.
+    pub(crate) kept: usize,
+}
 
-    let source = Source { w: i64::from(w), h: i64::from(h), rgba, holds };
-    let mut out = rgba.to_vec();
-    let mut kept = 0;
-    let mut paint = vec![None; cells];
-    for (at, on) in on.iter().enumerate() {
-        let Some((n, x, y)) = *on else { continue };
-        let Some((back, turn)) = &backs[n as usize] else { continue };
-        let v = source.read(back, turn, x, y);
-        paint[at] = Some(v);
-        if theirs[at] {
-            kept += 1;
-        } else {
-            out[at * 4..at * 4 + 4].copy_from_slice(&v);
+impl Plan {
+    pub(crate) fn new(w: u32, h: u32, moved: &[Moved], stay: &[[[f32; 2]; 3]], room: u32) -> Result<Plan, Error> {
+        check_size(w, h)?;
+        let cells = w as usize * h as usize;
+        if room > MAX_PAD {
+            return Err(Error::Params(format!("{room} rings is more than {MAX_PAD}")));
         }
-    }
-    if room > 0 {
-        let known: Vec<bool> = paint.iter().map(Option::is_some).collect();
-        let near = homes(w, h, &known, room, true);
-        // The game reads a pixel past their edges too.
-        let beside = homes(w, h, &theirs, 1, true);
-        for (at, from) in near.iter().enumerate().filter(|(at, from)| **from != NONE && !known[*at]) {
-            if beside[at] == NONE && let Some(v) = paint[*from as usize] {
-                out[at * 4..at * 4 + 4].copy_from_slice(&v);
+        let corners = moved.iter().flat_map(|m| m.was.iter().chain(&m.now)).chain(stay.iter().flatten());
+        if corners.flatten().any(|v| !v.is_finite()) {
+            return Err(Error::Params("a corner is nowhere".to_owned()));
+        }
+        let size = [f64::from(w), f64::from(h)];
+        let most = MOST_TILES * size[0] * size[1];
+        let laid = |t: &[[f32; 2]; 3]| t.map(|p| [0, 1].map(|i| f64::from(p[i]) * size[i]));
+        let cell = |x: i64, y: i64| (y.rem_euclid(i64::from(h)) * i64::from(w) + x.rem_euclid(i64::from(w))) as usize;
+
+        let mut theirs = vec![false; cells];
+        for t in stay {
+            pixels(&laid(t), most, |x, y| theirs[cell(x, y)] = true);
+        }
+        // Which face each pixel is on, and which copy of the picture that is.
+        let mut on: Vec<Option<(u32, i64, i64)>> = vec![None; cells];
+        let backs: Vec<Option<(Back, [[f64; 2]; 2])>> = moved
+            .iter()
+            .map(|m| Back::new(&laid(&m.now), &laid(&m.was)).map(|b| (b, b.turn())))
+            .collect();
+        for (n, m) in moved.iter().enumerate().filter(|(n, _)| backs[*n].is_some()) {
+            pixels(&laid(&m.now), most, |x, y| {
+                on[cell(x, y)].get_or_insert((n as u32, x, y));
+            });
+        }
+
+        let known: Vec<bool> = on.iter().map(Option::is_some).collect();
+        let on: Vec<(usize, u32, i64, i64)> = on.iter().enumerate().filter_map(|(at, on)| on.map(|(n, x, y)| (at, n, x, y))).collect();
+        let mut rings = Vec::new();
+        if room > 0 {
+            let mut nth = vec![0; cells];
+            for (i, (at, ..)) in on.iter().enumerate() {
+                nth[*at] = i;
+            }
+            let near = homes(w, h, &known, room, true);
+            // The game reads a pixel past their edges too.
+            let beside = homes(w, h, &theirs, 1, true);
+            for (at, from) in near.iter().enumerate().filter(|(at, from)| **from != NONE && !known[*at]) {
+                if beside[at] == NONE {
+                    rings.push((at, nth[*from as usize]));
+                }
             }
         }
+        let theirs: Vec<bool> = on.iter().map(|(at, ..)| theirs[*at]).collect();
+        let kept = theirs.iter().filter(|t| **t).count();
+        Ok(Plan { w, h, backs, on, theirs, rings, kept })
     }
-    Ok(Carried { rgba: out, kept })
+
+    /// `rgba`, a layer of the picture, with what moved painted at its new
+    /// place. Its alpha is how `clear` a pixel is, or a number of its own.
+    pub(crate) fn paint(&self, rgba: &[u8], holds: Holds, clear: bool) -> Result<Vec<u8>, Error> {
+        let (w, h) = (self.w, self.h);
+        let bytes = w as usize * h as usize * 4;
+        if rgba.len() != bytes {
+            return Err(Error::Rect(format!("{w}x{h} needs {bytes} bytes, got {}", rgba.len())));
+        }
+        let source = Source { w: i64::from(w), h: i64::from(h), rgba, holds, clear };
+        let read = |&(at, n, x, y): &(usize, u32, i64, i64)| match &self.backs[n as usize] {
+            Some((back, turn)) => source.read(back, turn, x, y),
+            None => source.stored((at % w as usize) as i64, (at / w as usize) as i64),
+        };
+        let paint: Vec<[u8; 4]> = self.on.iter().map(read).collect();
+        let mut out = rgba.to_vec();
+        let mut put = |at: usize, v: &[u8; 4]| out[at * 4..at * 4 + 4].copy_from_slice(v);
+        for (((at, ..), v), _) in self.on.iter().zip(&paint).zip(&self.theirs).filter(|(_, theirs)| !**theirs) {
+            put(*at, v);
+        }
+        for (at, from) in &self.rings {
+            put(*at, &paint[*from]);
+        }
+        Ok(out)
+    }
 }
 
 #[cfg(test)]

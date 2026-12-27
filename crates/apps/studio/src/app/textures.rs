@@ -45,6 +45,7 @@ use tags::bitmap_grow::{self, IMAGE_LEN, Parts, Sequence, SpriteView};
 use tags::{PixelFormat, TagData};
 
 use super::{App, tag_api};
+use super::model_view::wrap_paint::{Repaint, Repainted};
 use super::modeling::ModelAction;
 use super::side_reads::{Kind, Then, Want};
 use super::texture_editor::Clip;
@@ -1424,19 +1425,33 @@ impl App {
 
     /// Puts pictures repainted with step `serial` of a model's meshes into
     /// their bitmaps, which are open: a part of that step.
-    pub(super) fn repaint_with(&mut self, serial: u64, pictures: Vec<(TagId, LayerId, Vec<u8>)>) -> Result<(), String> {
-        for (tag, layer, rgba) in pictures {
-            let applied = self.open_mut(tag)?.bitmap.repaint(layer, &rgba).map_err(|e| e.to_string())?;
-            if !applied.dirty.is_empty() {
-                self.textures.history.push(Step { serial, kind: EditKind::Pixels(tag) });
-                self.textures.redo.clear();
-                let with = self.textures.carried.entry(serial).or_default();
-                if !with.contains(&tag) {
-                    with.push(tag);
+    pub(super) fn repaint_with(&mut self, serial: u64, pictures: Repaint) -> Result<(), String> {
+        for (tag, layer, made) in pictures {
+            let from = self.textures.history.len();
+            match made {
+                Repainted::Flat(rgba) => {
+                    let applied = self.open_mut(tag)?.bitmap.repaint(layer, &rgba).map_err(|e| e.to_string())?;
+                    if !applied.dirty.is_empty() {
+                        self.textures.history.push(Step { serial, kind: EditKind::Pixels(tag) });
+                        self.textures.redo.clear();
+                        self.textures.last = Some((tag, applied));
+                    }
                 }
-                self.textures.last = Some((tag, applied));
-                self.textures.preview.take_if(|(t, _)| *t == tag);
+                Repainted::Layers(made) => {
+                    let name = super::pixels::tag_text(&self.open_mut(tag)?.name);
+                    self.picture_become(&name, layer, *made)?;
+                }
             }
+            let steps = self.textures.history.get_mut(from..).unwrap_or_default();
+            if steps.is_empty() {
+                continue;
+            }
+            steps.iter_mut().for_each(|s| s.serial = serial);
+            let with = self.textures.carried.entry(serial).or_default();
+            if !with.contains(&tag) {
+                with.push(tag);
+            }
+            self.textures.preview.take_if(|(t, _)| *t == tag);
         }
         Ok(())
     }

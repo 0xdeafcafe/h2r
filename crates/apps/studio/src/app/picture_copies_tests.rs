@@ -426,6 +426,69 @@ fn a_larger_picture_is_painted_as_fine_and_the_map_s_copy_follows() {
     assert!(app.textures.wanted(id, 0).is_some());
 }
 
+/// Faces of a model that moves take what they show with them in each layer,
+/// as fine as it is painted, and that goes back and again with the step of
+/// the mesh.
+#[test]
+fn a_picture_in_layers_goes_along_with_the_faces_that_show_it() {
+    use crate::app::model_view::wrap_paint::Repainted;
+    use bitmap_edit::carry::{Holds, Moved};
+    let t = Temp::new("along");
+    let src = fixture::fixture_with_textured_bsp();
+    let (mut app, ..) =
+        tag_tests::app_with_registry(&t.0, src, tags::registry::Registry::builtin());
+    app.packages_changed();
+    let at = LayerId::default();
+    app.picture_open(FLOOR, at, None).unwrap();
+    let id = tag_api::find_tag(app.shown_tags(), FLOOR).unwrap();
+    app.picture_resize([8, 8]).unwrap();
+    app.picture_edit(None, |d| {
+        let mark = d.add_layer("mark", Place::Top)?;
+        d.write_pixels(mark, bitmap_edit::Rect::new(0, 0, 1, 1), &RED)
+    })
+    .unwrap();
+    let on_map = |app: &App| {
+        let layer = app.textures.open[&id].bitmap.layer(at);
+        layer.unwrap().canvas.to_rgba()
+    };
+    let painted = |app: &App| app.pixels.canvas().unwrap().to_rgba();
+    let was = (painted(&app), on_map(&app));
+    let steps = app.pixels.doc.as_ref().unwrap().undo_len();
+
+    // The first quarter of it goes to the last.
+    let faces = [[0, 1, 2], [0, 2, 3]].map(|t: [usize; 3]| {
+        let corner = |n: usize| [[0.0, 0.0], [0.5, 0.0], [0.5, 0.5], [0.0, 0.5]][n];
+        Moved {
+            was: t.map(corner),
+            now: t.map(|n| corner(n).map(|v: f32| v + 0.5)),
+        }
+    });
+    assert!(app.picture_has_layers(FLOOR, at));
+    let (made, kept) = app
+        .picture_as_if(FLOOR, at, |d| d.carry(&faces, &[], 0, Holds::Colours))
+        .unwrap();
+    assert_eq!(kept, 0);
+    assert_eq!((painted(&app), on_map(&app)), was, "nothing is done yet");
+    let serial = 0x7000_0000;
+    app.repaint_with(serial, vec![(id, at, Repainted::Layers(Box::new(made)))])
+        .unwrap();
+    let doc = app.pixels.doc.as_ref().unwrap();
+    assert_eq!((doc.layers().len(), doc.undo_len()), (2, steps + 1));
+    let mark = doc.layers()[1].canvas().unwrap();
+    assert_eq!((mark.pixel(4, 4), mark.pixel(5, 5)), (RED, [0; 4]));
+    assert_eq!(seen(&app, 4, 4), RED);
+    assert_eq!(app.textures.step_serial(id), Some(serial));
+    let now = (painted(&app), on_map(&app));
+    assert_ne!(now.1, was.1, "the level shows it");
+
+    app.carried_follow(serial, true);
+    assert_eq!((painted(&app), on_map(&app)), was);
+    app.carried_follow(serial, false);
+    assert_eq!((painted(&app), on_map(&app)), now);
+    app.pixels_follow();
+    assert_eq!(layers(&app), 2, "no other tool painted it");
+}
+
 /// What is painted is for the open level until every level is asked for. What
 /// the package holds already goes with the choice.
 #[test]

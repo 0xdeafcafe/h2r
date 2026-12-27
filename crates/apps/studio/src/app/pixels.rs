@@ -115,6 +115,8 @@ pub(super) struct OnMap {
     todo: Rect,
     /// The document's steps that are in the bitmap's undo list.
     steps: u64,
+    /// The map's copy was made from it, so it is read from that no more.
+    sent: bool,
 }
 
 impl OnMap {
@@ -125,7 +127,7 @@ impl OnMap {
         // The tiles that are the same are then the same memory, and quick to
         // compare.
         let shown = if same { seen.clone() } else { shown };
-        OnMap { shown, seen, same, todo: Rect::default(), steps: doc.picture().steps_made() }
+        OnMap { shown, seen, same, todo: Rect::default(), steps: doc.picture().steps_made(), sent: false }
     }
 
     /// Draws again what changed in the layers.
@@ -436,7 +438,7 @@ impl Pixels {
     pub(super) fn park(&mut self) {
         let front = (self.tag.take(), self.doc.take());
         if let (Some(tag), Some(doc)) = front
-            && (doc.is_edited() || doc.undo_len() + doc.redo_len() > 0)
+            && (doc.is_edited() || doc.undo_len() + doc.redo_len() > 0 || self.map.sent)
         {
             let draft = Draft { doc, active: self.active, alpha: self.alpha, map: std::mem::take(&mut self.map) };
             self.drafts.insert((tag, self.at, self.copy), draft);
@@ -987,7 +989,7 @@ impl App {
         open.bitmap.show(r, &rgba).map_err(|e| e.to_string())?;
         let flat = open.bitmap.layer(px.at).map(|l| l.canvas.clone());
         px.map.seen = flat;
-        px.map.same = true;
+        (px.map.same, px.map.sent) = (true, true);
         px.looked = Some(open.bitmap.rev());
         Ok(())
     }
@@ -1189,6 +1191,35 @@ impl App {
             self.pixels.active = active;
         }
         done
+    }
+
+    /// Whether picture `at` of `tag` is a document: one that is open, or that
+    /// a package has.
+    pub(super) fn picture_has_layers(&mut self, tag: &str, at: LayerId) -> bool {
+        self.pixels.find(tag, at, 0).is_some() || self.picture_home_of(tag, at).is_some()
+    }
+
+    /// The document of picture `at` of `tag` as `f` makes it, and what `f`
+    /// answers. The picture itself is as it was: [`App::picture_become`] has
+    /// it be that.
+    pub(super) fn picture_as_if<T>(&mut self, tag: &str, at: LayerId, f: impl FnOnce(&mut Document) -> Result<T, bitmap_edit::Error>) -> Result<(Document, T), String> {
+        self.with_picture(tag, at, |app| {
+            if app.textures.stroke.is_some() {
+                return Err("a stroke is being painted: finish it first".into());
+            }
+            // What there is to take in or to show first is no part of it.
+            app.pixels_follow();
+            app.pixels_send()?;
+            let mut made = app.pixels_doc()?.picture().clone();
+            let said = f(&mut made).map_err(|e| e.to_string())?;
+            Ok((made, said))
+        })
+    }
+
+    /// Has picture `at` of `tag` be what [`App::picture_as_if`] made of it, as
+    /// one step.
+    pub(super) fn picture_become(&mut self, tag: &str, at: LayerId, made: Document) -> Result<(), String> {
+        self.with_picture(tag, at, |app| app.picture_edit(None, |d| d.become_as(made)))
     }
 
     /// Has picture `at` of the open map's bitmap `id` be `rgba`, `size` large,

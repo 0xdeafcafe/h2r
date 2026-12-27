@@ -151,6 +151,7 @@ fn on_a_model(t: &Temp) -> App {
 /// goes back before it.
 #[test]
 fn a_repainted_picture_goes_with_the_step_of_its_mesh() {
+    use super::super::model_view::wrap_paint::Repainted;
     use super::super::modeling::ModelAction;
     use super::super::textures::{BitmapAction, OpenBitmap};
     use bitmap_edit::{Bitmap, BitmapOp, Canvas, LayerId};
@@ -184,7 +185,7 @@ fn a_repainted_picture_goes_with_the_step_of_its_mesh() {
         app.dispatch(Action::Model(ModelAction::Apply { target, ops, merge: None }));
     });
     let serial = app.modeling.session.step_serial().unwrap();
-    app.repaint_with(serial, vec![(tag, layer, vec![9; 8])]).unwrap();
+    app.repaint_with(serial, vec![(tag, layer, Repainted::Flat(vec![9; 8]))]).unwrap();
     assert_eq!((pixels(&app), app.textures.step_serial(tag)), (vec![9; 8], Some(serial)));
 
     app.dispatch(Action::Undo);

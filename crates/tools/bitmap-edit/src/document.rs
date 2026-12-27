@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use crate::adjustment::Adjustment;
 use crate::blend::{BlendMode, bytes, composite, fractions, luma};
 use crate::canvas::{Canvas, check_size};
+use crate::carry::{Holds, Moved, Plan};
 use crate::error::Error;
 use crate::mask::Mask;
 use crate::mesh::Stripe;
@@ -1272,6 +1273,46 @@ impl Document {
         Ok(())
     }
 
+    /// Takes the paint of `moved` faces along to where they lie now, in every
+    /// layer and mask, as one step: each keeps what is its own, and the
+    /// picture they make goes with the faces. `stay` are the other faces that
+    /// show the picture and `room` the rings of pixels round what moved, as
+    /// for [`crate::carry::carry`]; `holds` is what the picture is. Answers
+    /// how many pixels of what moved lie on other faces, which keep theirs.
+    pub fn carry(
+        &mut self,
+        moved: &[Moved],
+        stay: &[[[f32; 2]; 3]],
+        room: u32,
+        holds: Holds,
+    ) -> Result<usize, Error> {
+        let plan = Plan::new(self.width(), self.height(), moved, stay, room)?;
+        self.edit(StepKind::Pixels, |s| {
+            let (mut apart, mut any) = (s.apart, false);
+            for n in &mut s.nodes {
+                any |= take_along(n, &plan, holds, apart)?;
+                apart = false;
+            }
+            Ok(any.then_some(()))
+        })?;
+        Ok(plan.kept)
+    }
+
+    /// Has the picture be as `other`, a copy of it that was changed since,
+    /// as one step. No step when they are the same.
+    pub fn become_as(&mut self, other: Document) -> Result<(), Error> {
+        let next = self.next.max(other.next);
+        self.edit(StepKind::Pixels, |s| {
+            if *s == other.state {
+                return Ok(None);
+            }
+            *s = other.state;
+            Ok(Some(()))
+        })?;
+        self.next = next;
+        Ok(())
+    }
+
     /// The format the picture is written in. Setting what is set is no step.
     pub fn set_format(&mut self, format: &str) {
         if format == self.state.format {
@@ -1408,6 +1449,46 @@ fn walk(nodes: &[Arc<Node>], f: &mut dyn FnMut(&Node)) {
         f(n);
         walk(n.children(), f);
     }
+}
+
+/// Paints what moved at its new place in layer `n`, its mask and what it
+/// holds. Whether that changed anything: what it does not change stays
+/// shared.
+fn take_along(n: &mut Arc<Node>, plan: &Plan, holds: Holds, apart: bool) -> Result<bool, Error> {
+    let mut made = Node::clone(n);
+    let mut any = false;
+    if let Some(m) = &mut made.mask {
+        let cover = m.cover.to_bytes();
+        let px: Vec<u8> = cover.iter().flat_map(|v| [*v, *v, *v, 255]).collect();
+        let px = plan.paint(&px, Holds::Colours, false)?;
+        let cover: Vec<u8> = px.chunks_exact(4).map(|p| p[0]).collect();
+        let all = m.cover.bounds();
+        any |= !m.cover.write_changed(all, &cover)?.is_empty();
+    }
+    let mut painted = false;
+    match &mut made.content {
+        Content::Pixels(c) => {
+            // Heights and an alpha mean the same whichever way a face lies.
+            let plain = n.relief || n.fourth;
+            let holds = if plain { Holds::Colours } else { holds };
+            let px = plan.paint(&c.to_rgba(), holds, !apart)?;
+            let all = c.bounds();
+            painted = !c.write_changed(all, &px)?.is_empty();
+        }
+        Content::Group(g) => {
+            for n in &mut g.children {
+                any |= take_along(n, plan, holds, false)?;
+            }
+        }
+        Content::Adjustment(_) => {}
+    }
+    if painted {
+        made.is_painted();
+    }
+    if painted || any {
+        *n = Arc::new(made);
+    }
+    Ok(painted || any)
 }
 
 fn scale(

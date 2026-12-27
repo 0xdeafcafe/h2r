@@ -229,6 +229,10 @@ picked or under the pointer in one of the three views is lit in all of them.
   shown among them, and what was painted at the old place is left there. The
   status bar says how much was in the way. A picture that repeats over the
   model is no piece's own and is not painted.
+- A picture painted in layers, open or in the package that takes the edits,
+  keeps them: each goes along by itself, as finely as it is painted
+  (`App::picture_as_if`, `App::picture_become`). Paint of a smaller copy's own
+  stays where it is, and the status bar says so.
 - A picture that can't be painted refuses the move before anything is
   changed, and says to have the paint stay.
 - What is painted on a picture since goes back before the move does.
