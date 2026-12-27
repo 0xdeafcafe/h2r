@@ -1737,7 +1737,7 @@ impl App {
     /// `tool` has unsaved edits.
     pub fn tool_dirty(&self, tool: ToolKind) -> bool {
         match tool {
-            ToolKind::Scenario => self.session.is_dirty() || self.paths_unsaved(),
+            ToolKind::Scenario => self.session.is_dirty() || self.paths_unsaved() || self.mouths_unsaved(None),
             ToolKind::Playlists => self.hoppers.is_dirty(),
             ToolKind::Hud => self.hud.is_dirty(),
             // Our screens' edits are files of the checkout; a retail
@@ -2104,7 +2104,20 @@ impl App {
                         Err(e) => self.error(e),
                     }
                 }
-                if !browsed || self.tool_dirty(ToolKind::Scenario) {
+                // The mouths given to its lines go to the package: with
+                // nothing else changed they are all there is to save.
+                let given = match self.mouths_keep() {
+                    Ok((0, _)) => false,
+                    Ok((n, package)) => {
+                        self.info(format!("saved the mouth of {} in {package}", frame::plural(n, "line", "lines")));
+                        true
+                    }
+                    Err(why) => {
+                        self.error(format!("not every line's mouth was saved: {why}"));
+                        true
+                    }
+                };
+                if !(browsed || given) || self.session.is_dirty() || self.paths_unsaved() {
                     self.save_map();
                 }
                 // The words of its lines are no part of the map.

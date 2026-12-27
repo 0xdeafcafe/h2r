@@ -22,28 +22,21 @@ fn span(file: ResourceFile, len: usize) -> MouthSpan {
 #[test]
 fn a_same_length_curve_in_the_local_file_may_be_written() {
     assert_eq!(
-        check_writable(&span(ResourceFile::Local, 4), 1, &[9, 9, 9, 9]),
-        Ok(())
-    );
-    // No chunks (a sound with no audio) is not a chain.
-    assert_eq!(
-        check_writable(&span(ResourceFile::Local, 2), 0, &[0, 0]),
+        check_writable(&span(ResourceFile::Local, 4), &[9, 9, 9, 9]),
         Ok(())
     );
 }
 
 #[test]
-fn a_shared_cache_a_split_chain_and_another_length_are_refused_by_name() {
-    let why = check_writable(&span(ResourceFile::Shared, 4), 1, &[0; 4]).unwrap_err();
+fn a_shared_cache_and_another_length_are_refused_by_name() {
+    let why = check_writable(&span(ResourceFile::Shared, 4), &[0; 4]).unwrap_err();
     assert!(
         why.contains("shared cache") && why.contains("never writes"),
         "{why}"
     );
-    let why = check_writable(&span(ResourceFile::MainMenu, 4), 1, &[0; 4]).unwrap_err();
+    let why = check_writable(&span(ResourceFile::MainMenu, 4), &[0; 4]).unwrap_err();
     assert!(why.contains("MainMenu"), "{why}");
-    let why = check_writable(&span(ResourceFile::Local, 4), 3, &[0; 4]).unwrap_err();
-    assert!(why.contains("split chain of 3 chunks"), "{why}");
-    let why = check_writable(&span(ResourceFile::Local, 4), 1, &[0; 5]).unwrap_err();
+    let why = check_writable(&span(ResourceFile::Local, 4), &[0; 5]).unwrap_err();
     assert!(why.contains("4 ticks and 5 were given"), "{why}");
 }
 

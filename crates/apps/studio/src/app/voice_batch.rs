@@ -425,6 +425,9 @@ impl App {
                     .map_err(|e| e.to_string())
             } else {
                 self.save_package(package).and_then(|target| {
+                    if let Some(tag) = &tag {
+                        self.mouths_leave(&target, tag)?;
+                    }
                     self.save_voice_item(&target, &file, &clip, tag.as_deref())
                         .map(|path| path.display().to_string())
                 })

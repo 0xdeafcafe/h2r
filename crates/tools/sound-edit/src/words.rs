@@ -13,7 +13,8 @@
 //! [`curve`] is how far the shapes open the jaw, which is all the game
 //! keeps of a mouth. Times are in ticks, [`HZ`](lipsync::HZ) a second.
 
-pub use key_curves::mouth::{Amounts, Shape};
+pub use key_curves::mouth::{Amounts, MouthKeys, Shape};
+use key_curves::{Curve, Keyed};
 use serde::{Deserialize, Serialize};
 
 use crate::Wave;
@@ -515,6 +516,31 @@ pub fn shapes_at(words: &[Word], tick: f64) -> Amounts {
         out.set(piece.shape, (out.get(piece.shape) + much).min(1.0));
     }
     out
+}
+
+/// The mouth of a line that says `text`: the shapes of its words where they
+/// are said, a key where each comes and goes. Refused when nothing in the
+/// text can be said or there is no time for all of it.
+pub fn mouth(wave: &Wave, ticks: usize, text: &str) -> Result<MouthKeys, String> {
+    let words = fit(wave, ticks, text)?;
+    if words.is_empty() {
+        return Err("There are no words to shape the mouth by".into());
+    }
+    let mut drawn = [const { Vec::<f64>::new() }; Shape::ALL.len()];
+    for tick in 0..ticks {
+        for (shape, much) in shapes_at(&words, tick as f64).iter() {
+            drawn[shape as usize].push(much.clamp(0.0, 1.0));
+        }
+    }
+    let mut keys = MouthKeys::default();
+    for shape in Shape::ALL {
+        let samples = &drawn[shape as usize];
+        if samples.iter().any(|w| *w > 0.0) {
+            let curve = Curve::from_samples(0.0, 1.0, samples, 0.02).map_err(|e| e.to_string())?;
+            keys.set(shape, Keyed::Curve(curve)).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(keys)
 }
 
 /// The game's curve for these words: how far each shape opens the jaw is

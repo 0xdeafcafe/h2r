@@ -180,3 +180,33 @@ fn the_sentence_round_a_word_ends_where_it_is_written_to() {
     assert_eq!(at(&words, words[2].from), Some(2));
     assert_eq!(at(&words, -1.0), None);
 }
+
+#[test]
+fn a_lines_mouth_has_the_shapes_of_its_words() {
+    // Silence, a tone, silence: a word with an "oo" in it.
+    let tone = |i: usize| (f64::from(i as u32) * TAU * 220.0 / 22_050.0).sin() * 12_000.0;
+    let voiced = |i: usize| (11_025..22_050).contains(&i);
+    let wave = Wave {
+        channels: 1,
+        rate: 22_050,
+        pcm: (0..33_075)
+            .map(|i| if voiced(i) { tone(i) as i16 } else { 0 })
+            .collect(),
+    };
+    let ticks = 45;
+    let keys = mouth(&wave, ticks, "moon").unwrap();
+    let most = |shape: Shape| {
+        let at = (0..ticks).map(|t| keys.weights_at(t as f64).get(shape));
+        at.fold(0.0, f64::max)
+    };
+    assert!(most(Shape::Round) > 0.3, "round {}", most(Shape::Round));
+    assert_eq!(most(Shape::Teeth), 0.0, "nothing in the word needs them");
+    // It is the curve of the same words, within a tick's rounding.
+    let words = fit(&wave, ticks, "moon").unwrap();
+    let (drawn, kept) = (curve(&words, ticks, &Amounts::JAW), keys.bytes(ticks, &Amounts::JAW));
+    for (t, (a, b)) in drawn.iter().zip(&kept).enumerate() {
+        assert!(a.abs_diff(*b) <= 12, "tick {t}: {a} drawn, {b} kept");
+    }
+    assert!(mouth(&wave, ticks, "...").is_err());
+    assert!(mouth(&wave, 2, "a line far too long for it").is_err());
+}

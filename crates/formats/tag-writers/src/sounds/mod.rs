@@ -3,7 +3,7 @@
 pub mod convert;
 pub mod gestalt;
 pub mod merge;
-mod mouth;
+pub mod mouth;
 pub mod payload;
 pub mod repo;
 

@@ -481,8 +481,8 @@ pub struct SoundRow {
     pub encoded_bytes: u32,
     /// Measured on the decoded audio, or the refusal's words.
     pub levels: Result<audio::meter::Levels, String>,
-    /// Ticks of the mouth curve; `None` when the permutation is unvoiced
-    /// or the curve did not read.
+    /// Ticks of the mouth curve; `None` when the permutation has none or
+    /// the curve did not read.
     pub mouth_ticks: Option<usize>,
 }
 
@@ -739,9 +739,10 @@ impl App {
     /// The mouth curve of permutation `permutation` of pitch range `range`
     /// of sound `id`: one jaw-aperture byte per 30 Hz tick
     /// ([`tags::sound::MOUTH_HZ`]), read from the sound's extra-info
-    /// resource. `Ok(None)` when the permutation is unvoiced. Read once,
-    /// then kept; it needs no executable, so it is read even when the
-    /// audio is not decoded.
+    /// resource, or the one the package Studio saves to gives a permutation
+    /// that came without. `Ok(None)` when it has neither. Read once, then
+    /// kept; it needs no executable, so it is read even when the audio is
+    /// not decoded.
     pub fn sound_mouth(
         &mut self,
         id: TagId,
@@ -751,7 +752,14 @@ impl App {
         let stored = self.sound_mouth_stored(id, range, permutation)?;
         // A redrawn curve shows in place of the stored one until it is
         // saved or reverted.
-        Ok(self.mouth_edited(id, range, permutation).or(stored))
+        let drawn = self.mouth_edited(id, range, permutation);
+        if stored.is_some() {
+            return Ok(drawn.or(stored));
+        }
+        match drawn {
+            Some(drawn) => Ok(drawn.iter().any(|&open| open != 0).then_some(drawn)),
+            None => self.sound_mouth_given(id, range, permutation),
+        }
     }
 
     /// Where permutation `permutation` of range `range` of sound `id` keeps
@@ -787,9 +795,17 @@ impl App {
         Ok(span.map(|s| (s, p)))
     }
 
+    /// The cache file sound `id` has its mouths in, when it came with any.
+    pub(super) fn sound_mouths_file(&mut self, id: TagId) -> Result<Option<map::ResourceFile>, SoundError> {
+        self.ensure_sound(id)?;
+        let l = self.audition.loaded.as_ref().expect("loaded");
+        let own = l.gestalt.extra_infos.get(usize::from(l.header.extra_info));
+        Ok(own.map(|e| e.pointer.file))
+    }
+
     /// The curve as the file stores it ([`Self::sound_mouth`] without the
-    /// redrawn ones).
-    fn sound_mouth_stored(
+    /// redrawn and the given ones).
+    pub(super) fn sound_mouth_stored(
         &mut self,
         id: TagId,
         range: usize,

@@ -428,7 +428,7 @@ digit, and another language is read as if it were English.
 | Line | Keeps |
 |---|---|
 | a package's sound | the keys, in `.sound.yaml` (`mouth`). The build works out the game's curve, for an added sound and for one that replaces the map's |
-| a sound of the open map | the jaw's curve alone, at its stored length |
+| a sound of the open map | the jaw's curve alone, at its stored length. One that came without a mouth keeps it in the package, in `.mouth.yaml` ([sound.md](../../formats/tags/sound.md#giving-a-sound-a-mouth)) |
 | a cutscene | an overlay clip of the shapes, one frame a tick (`anim.mouth.clip`), laid over what the actor does |
 
 ## Not built

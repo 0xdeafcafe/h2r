@@ -102,7 +102,7 @@ impl Lines {
         self.rows.as_ref().map_or(&[], |r| &r.1)
     }
 
-    /// `s` is none while the sound in front has no mouth.
+    /// `s` is none while the sound in front can have no mouth.
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, front: Option<TagId>, s: Option<&Showing>) {
         let (ui, room) = (cx.ui, cx.room);
         tools(ui, || self.tools(cx, front, s));
