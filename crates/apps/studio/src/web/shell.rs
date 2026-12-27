@@ -339,6 +339,7 @@ impl WebStudio {
             Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if is_package(&name) => self.editor.package_came(&name, &bytes),
             Incoming::File { name, bytes } if is_sound(&name) => self.editor.sound_came(&name, &bytes),
             Incoming::File { name, bytes } => self.editor.picture_came(name, bytes),
+            Incoming::Dropped { name, bytes } if Editor::takes_picture(&name) => self.editor.picture_dropped(&name, &bytes),
             Incoming::Dropped { name, bytes } => self.editor.sound_dropped(&name, &bytes),
             Incoming::Remembered(name) => self.editor.start_mut().remembered = name,
             Incoming::Kept { path, bytes } => match self.kept.put_back(&self.files, &path, &bytes) {
@@ -526,7 +527,7 @@ impl WebStudio {
             return self.say(Tone::Info, format!("{name} is being read: open {path} after it"));
         }
         if let Some(file) = self.file()
-            && let Some(why) = left_behind(file, path, self.editor.level_edited(), self.editor.tags_edited())
+            && let Some(why) = left_behind(file, path, self.editor.placed_edited(), self.editor.tags_edited(), self.editor.meshes_edited())
             && self.switch_to.as_deref() != Some(path)
         {
             self.say(Tone::Bad, why);
@@ -599,6 +600,10 @@ impl WebStudio {
     /// read from the disc there, not here.
     pub fn save(&mut self) {
         let Some(file) = self.file().map(str::to_owned) else { return };
+        // What is painted is written beside bytes that may be on their way.
+        if self.editor.save_waits() {
+            return self.editor.start_mut().ask(Ask::Copy);
+        }
         let name = edited_name(&file);
         match self.editor.save(&name) {
             Ok(Some(patches)) => {
@@ -668,7 +673,7 @@ impl WebStudio {
         if ui.is_key_pressed(Key::O) && !(shift && self.editor.script_in_front()) {
             self.requests.push(if shift { Request::PickFolder } else { Request::PickDisc });
         }
-        if ui.is_key_pressed(Key::S) && !self.editor.save_material() && !self.editor.save_script() && !self.editor.save_sound() {
+        if ui.is_key_pressed(Key::S) && !self.editor.save_material() && !self.editor.save_script() && !self.editor.save_sound() && !self.editor.save_picture() {
             self.save_map();
         }
         // A text field keeps its own undo while it has the keyboard.
@@ -707,6 +712,9 @@ impl WebStudio {
             if theme::MenuEntry::new("Open game type script...").show(ui) {
                 self.requests.push(Request::PickScript);
             }
+            if theme::MenuEntry::new("New picture").icon(icon::IMAGE).show(ui) {
+                self.editor.new_picture();
+            }
             if theme::MenuEntry::new("New sound").icon(icon::SOUND).show(ui) {
                 self.editor.new_sound();
             }
@@ -742,7 +750,12 @@ impl WebStudio {
             if theme::menu_item(ui, "Save the sound", sound.then_some("Ctrl+S"), false, no_sound) {
                 self.editor.save_sound();
             }
-            let map_key = (!material && !script && !sound).then_some("Ctrl+S");
+            let picture = self.editor.picture_in_front();
+            let no_picture = (!picture).then_some("Open a picture that a package adds first");
+            if theme::menu_item(ui, "Save the picture", picture.then_some("Ctrl+S"), false, no_picture) {
+                self.editor.save_picture();
+            }
+            let map_key = (!material && !script && !sound && !picture).then_some("Ctrl+S");
             let no_edits = no_map.or((!self.editor.can_save()).then_some("The map has no change to save"));
             if theme::menu_item(ui, format!("{} Save into the package", icon::SAVE), map_key, false, no_edits) {
                 self.save_map();
@@ -811,12 +824,14 @@ impl WebStudio {
 
 /// What is not saved of the open map `file` when the map at `path` takes its
 /// place, or nothing. The tags' edits are kept as a draft.
-pub fn left_behind(file: &str, path: &str, level: bool, tags: bool) -> Option<String> {
-    let what = match (level, tags) {
-        (true, true) => "Things you placed and changes to its tags are not saved. The tags' changes are offered when it opens again, and what you placed is lost",
-        (true, false) => "What you placed is not saved, and is lost",
-        (false, true) => "Changes to its tags are not saved, and are offered when it opens again",
-        (false, false) => return None,
+pub fn left_behind(file: &str, path: &str, level: bool, tags: bool, meshes: bool) -> Option<String> {
+    let what = match (level, meshes, tags) {
+        (true, true, _) => "What you placed and the shapes you changed are not saved, and are lost. Changes to its tags are offered when it opens again",
+        (true, false, true) => "Things you placed and changes to its tags are not saved. The tags' changes are offered when it opens again, and what you placed is lost",
+        (true, false, false) => "What you placed is not saved, and is lost",
+        (false, true, _) => "Shapes you changed are not saved, and are lost. Changes to its tags are offered when it opens again",
+        (false, false, true) => "Changes to its tags are not saved, and are offered when it opens again",
+        (false, false, false) => return None,
     };
     Some(format!("{file}: {what}. Save from the File menu, or open {path} again to go on"))
 }

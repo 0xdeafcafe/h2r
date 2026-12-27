@@ -23,6 +23,7 @@ use map::TagId;
 use self::ops::{Numbers, Op, Seed, Slot};
 use super::parts::{Draft, thousands};
 use super::{Desk, Facts};
+use crate::app::art_reads::is_reading;
 use crate::app::frame;
 use crate::app::mesh_tool::{self, Dispatch, ToolKey, ToolParams};
 use crate::app::model_view::SetupEdit;
@@ -297,7 +298,10 @@ impl Shape {
     fn is_local(&mut self, app: &mut App, t: Target) -> bool {
         let key = (app.session.world_rev(), t.tag);
         if self.local.as_ref().is_none_or(|(at, _)| *at != key) {
-            let list = app.modeling_targets(Some(t.tag)).unwrap_or_default();
+            let list = match app.modeling_targets(Some(t.tag)) {
+                Err(why) if is_reading(&why) => return true,
+                list => list.unwrap_or_default(),
+            };
             self.local = Some((key, list.iter().map(|i| (i.target.index, i.local)).collect()));
         }
         // One that was not listed is not called shared.

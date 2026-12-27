@@ -1178,13 +1178,17 @@ impl Session {
     /// tools changed: the tag editor's edits are not counted, for a document
     /// that saves those by themselves.
     pub fn is_level_dirty(&self) -> bool {
-        self.is_geometry_dirty()
-            || self.doc.as_ref().is_some_and(|d| {
-                *d.scenario.plants() != d.saved_plants
-                    || *d.scenario.fog() != d.saved_fog
-                    || d.scenario.flocks() != d.saved_flocks
-                    || d.scenario.placed_changes() != d.saved_level.placed
-            })
+        self.is_geometry_dirty() || self.is_placed_dirty()
+    }
+
+    /// [`Self::is_level_dirty`] without the Modeling tool's edits.
+    pub fn is_placed_dirty(&self) -> bool {
+        self.doc.as_ref().is_some_and(|d| {
+            *d.scenario.plants() != d.saved_plants
+                || *d.scenario.fog() != d.saved_fog
+                || d.scenario.flocks() != d.saved_flocks
+                || d.scenario.placed_changes() != d.saved_level.placed
+        })
     }
 
     /// [`Self::is_level_dirty`] of the Modeling tool's edits alone.

@@ -60,6 +60,7 @@ struct OwnSize {
 pub(crate) type BumpTable = [[u8; 4]; 256];
 
 /// Why an export is refused inside a Git checkout.
+#[cfg(feature = "native")]
 const GIT_REFUSAL: &str =
     "maps and renders from your disc stay out of repositories; pick a path outside it";
 
@@ -591,6 +592,11 @@ impl Textures {
         (o.bitmap.rev(), self.reshape_rev)
     }
 
+    /// Whether any bitmap that is open is edited, kept in a package or not.
+    pub(crate) fn changed(&self) -> bool {
+        self.open.values().any(|o| self.edited(o))
+    }
+
     /// The edited bitmaps no package was given as they are.
     pub(super) fn not_kept(&self) -> Vec<TagId> {
         let open = self.open.values().filter(|o| self.edited(o) && self.kept.get(&o.tag) != Some(&self.stamp(o)));
@@ -930,11 +936,23 @@ pub enum BitmapAction {
 impl App {
     /// Drop the tool's bitmaps when another map (or none) opens.
     pub(crate) fn sync_textures(&mut self) {
-        let rev = Some(self.session.world_rev());
+        let rev = Some(self.picture_world());
         if self.textures.for_rev != rev {
             self.textures.clear();
             self.textures.for_rev = rev;
         }
+    }
+
+    /// The number of the map whose bitmaps are open: another map has another.
+    #[cfg(feature = "native")]
+    pub(crate) fn picture_world(&self) -> u64 {
+        self.session.world_rev()
+    }
+
+    /// Whether a map is open whose bitmaps there are.
+    #[cfg(feature = "native")]
+    pub(crate) fn has_bitmaps(&self) -> bool {
+        self.session.is_open()
     }
 
     /// The open map's bitmap tags, by id and path.
@@ -954,7 +972,7 @@ impl App {
     pub fn resolve_bitmap(&mut self, key: &str) -> Result<TagId, String> {
         let all = self.texture_tags();
         if all.is_empty() {
-            return Err(if self.session.is_open() {
+            return Err(if self.has_bitmaps() {
                 "the open scenario has no bitmaps".to_owned()
             } else {
                 "no scenario is open".to_owned()
@@ -999,7 +1017,7 @@ impl App {
     fn load_bitmap(&mut self, tag: TagId) -> Result<OpenBitmap, String> {
         self.sync_tags();
         let (source, name) = self.bitmap_source(tag)?;
-        let want = Want::Bitmap { rev: self.session.world_rev(), tag };
+        let want = Want::Bitmap { rev: self.picture_world(), tag };
         let table = self.bump_table();
         self.take_bitmap(&want).unwrap_or_else(|| read_bitmap(&source, tag, name, table.as_ref()))
     }
@@ -1007,20 +1025,26 @@ impl App {
     /// The open map's source and the name of its bitmap `tag`, or why it
     /// cannot be opened for editing.
     pub(super) fn bitmap_source(&self, tag: TagId) -> Result<(EditSource, String), String> {
-        if self.tag_browse.is_some() {
-            return Err(
-                "a shared cache is open in the Tags tool: close it to edit the map's bitmaps"
-                    .to_owned(),
-            );
-        }
+        let source = self.bitmap_base()?;
         let name = self
             .tags
             .tag(tag)
             .filter(|t| t.group.0 == *b"bitm")
             .map(|t| t.name.clone())
             .ok_or_else(|| format!("{:#010x} is not a bitmap of the open scenario", tag.0))?;
-        let source = self.session.source().cloned().ok_or("no scenario is open")?;
         Ok((source, name))
+    }
+
+    /// The file the open map's bitmaps are read from.
+    #[cfg(feature = "native")]
+    pub(super) fn bitmap_base(&self) -> Result<EditSource, String> {
+        if self.tag_browse.is_some() {
+            return Err(
+                "a shared cache is open in the Tags tool: close it to edit the map's bitmaps"
+                    .to_owned(),
+            );
+        }
+        self.session.source().cloned().ok_or_else(|| "no scenario is open".to_owned())
     }
 
     /// Hand the map's save what the Textures tool has changed: every edited
@@ -1035,7 +1059,21 @@ impl App {
         if !self.session.is_open() {
             return;
         }
-        let changes = self.bitmap_changes();
+        let changes = self.written_bitmaps();
+        self.hand_bitmap_changes(changes);
+        // Every save runs this first: the redrawn mouth curves ride with it.
+        #[cfg(feature = "native")]
+        self.push_sound_changes();
+    }
+
+    /// [`Self::bitmap_changes`]. In the browser it waits for the disc.
+    #[cfg(feature = "native")]
+    fn written_bitmaps(&self) -> GeometryChanges {
+        self.bitmap_changes()
+    }
+
+    /// Hands the session `changes`, what the bitmaps as they are now write.
+    pub(super) fn hand_bitmap_changes(&mut self, changes: GeometryChanges) {
         let stamps: Vec<_> = self
             .textures
             .open
@@ -1045,8 +1083,6 @@ impl App {
         self.textures.pushed = stamps.into_iter().collect();
         let r = self.session.set_bitmap_changes(changes);
         self.ok_or_log(r);
-        // Every save runs this first: the redrawn mouth curves ride with it.
-        self.push_sound_changes();
     }
 
     /// What [`Self::push_bitmap_changes`] hands the save.
@@ -1319,7 +1355,7 @@ impl App {
         if let BitmapAction::Select { tag, .. } = &action {
             // The bitmap picked last is the one shown.
             self.reads.forget(Kind::Bitmap);
-            let want = Want::Bitmap { rev: self.session.world_rev(), tag: *tag };
+            let want = Want::Bitmap { rev: self.picture_world(), tag: *tag };
             if !self.textures.open.contains_key(tag) {
                 self.sync_tags();
                 if self.read_waits(&want, Some(Then::Run(super::Action::Bitmap(action.clone())))) {
@@ -1327,7 +1363,13 @@ impl App {
                 }
             }
         }
+        #[cfg(not(feature = "native"))]
+        let again = action.clone();
         if let Err(e) = self.bitmap_action(action) {
+            #[cfg(not(feature = "native"))]
+            if self.bitmap_again(&again, &e) {
+                return;
+            }
             self.error(format!("textures: {e}"));
         }
     }
@@ -1835,7 +1877,9 @@ impl App {
                     let info = open.images.pop()?;
                     let layers = open.bitmap.remove_image(info.index as u32);
                     self.textures.reshape.remove(&(tag, info.index));
+                    #[cfg(feature = "native")]
                     let (name, index) = (open.name.clone(), info.index);
+                    #[cfg(feature = "native")]
                     self.ui_screens.show_image(&name, index, None);
                     Shape::AddImage {
                         kept: Some(Box::new((info, layers))),
@@ -2010,7 +2054,7 @@ impl App {
                 rect,
                 path,
             } => {
-                let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+                let bytes = hostfs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
                 let (width, height, rgba) =
                     decode_png(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
                 return self.bitmap_action(BitmapAction::Apply {
@@ -2210,17 +2254,32 @@ impl App {
         mip: u32,
         path: &Path,
     ) -> Result<(), String> {
-        let dir = path
-            .parent()
-            .filter(|d| !d.as_os_str().is_empty())
-            .unwrap_or(Path::new("."));
-        if let Some(repo) = super::ui_screens::git_checkout(dir) {
-            return Err(format!(
-                "refused: {} is inside the Git checkout {}: {GIT_REFUSAL}",
-                path.display(),
-                repo.display()
-            ));
+        #[cfg(feature = "native")]
+        {
+            let dir = path
+                .parent()
+                .filter(|d| !d.as_os_str().is_empty())
+                .unwrap_or(Path::new("."));
+            if let Some(repo) = super::ui_screens::git_checkout(dir) {
+                return Err(format!(
+                    "refused: {} is inside the Git checkout {}: {GIT_REFUSAL}",
+                    path.display(),
+                    repo.display()
+                ));
+            }
         }
+        let (png, [ow, oh]) = self.bitmap_png(tag, layer, mip)?;
+        if let Some(parent) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+            hostfs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+        }
+        hostfs::write(path, png).map_err(|e| format!("{}: {e}", path.display()))?;
+        self.info(format!("exported {ow}x{oh} to {}", path.display()));
+        Ok(())
+    }
+
+    /// Level `mip` of `layer` of bitmap `tag`, as it is painted, as a PNG, and
+    /// its size.
+    pub(crate) fn bitmap_png(&mut self, tag: TagId, layer: LayerId, mip: u32) -> Result<(Vec<u8>, [u32; 2]), String> {
         self.ensure_bitmap(tag)?;
         let open = self.open_mut(tag)?;
         let l = open
@@ -2237,12 +2296,7 @@ impl App {
             rgba = resample(&rgba, w, h, ow, oh).map_err(|e| e.to_string())?;
         }
         let png = encode_png(ow, oh, &rgba).map_err(|e| e.to_string())?;
-        if let Some(parent) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
-            std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
-        }
-        std::fs::write(path, png).map_err(|e| format!("{}: {e}", path.display()))?;
-        self.info(format!("exported {ow}x{oh} to {}", path.display()));
-        Ok(())
+        Ok((png, [ow, oh]))
     }
 
     /// Undo (or redo) the last Textures edit, whichever bitmap it was in.

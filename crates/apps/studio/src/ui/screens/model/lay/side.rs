@@ -195,9 +195,7 @@ impl Lay {
             cx.app.model_view.state.show_hands(n == 0);
         }
         if matches {
-            let done = cx.app.wrap_match(f.tag);
-            cx.app.info(done.as_ref().map_or_else(Clone::clone, |said| said.join(". ")));
-            self.why = done.err();
+            self.match_other(cx, f.tag);
         }
     }
 

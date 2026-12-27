@@ -7,7 +7,7 @@ use std::sync::Arc;
 use map::TagId;
 use shader_edit::instance::{Edit, Glow, GlowEdit, Names, ShaderTag, Slot, SlotKind, SlotValue};
 
-use super::art_reads::{Got, MapKey};
+use super::art_reads::{Got, MapKey, is_reading};
 use super::bitmap_preview::{Subject, User};
 use super::model_view::laid::{Tile, named_sheets};
 use super::pixels::tag_text;
@@ -178,7 +178,11 @@ impl App {
     /// what wears the picture is still being read, on a worker.
     pub(crate) fn picture_material(&mut self) -> Option<Got<Arc<Material>>> {
         let tag = self.pixels.tag.clone()?;
-        (!self.bitmap_users_wait(&tag)).then(|| self.picture_material_now())
+        if self.bitmap_users_wait(&tag) {
+            return None;
+        }
+        // On a page the material's bytes may be on their way.
+        Some(self.picture_material_now()).filter(|read| !read.as_ref().is_err_and(|why| is_reading(why)))
     }
 
     /// The same, read here and now.
@@ -199,6 +203,9 @@ impl App {
             return read.clone();
         }
         let read = self.read_material(&key.2, &key.3).map(Arc::new);
+        if read.as_ref().is_err_and(|why| is_reading(why)) {
+            return read;
+        }
         self.picture_material.read = Some((key, read.clone()));
         read
     }
@@ -206,7 +213,7 @@ impl App {
     fn read_material(&self, front: &str, path: &str) -> Got<Material> {
         let find = |name: &str| tag_api::find_tag(self.shown_tags(), name);
         let shader = find(&format!("shad:{path}")).ok_or_else(|| format!("{path} is not in this level"))?;
-        let open = self.shader_doc(shader)?;
+        let open = self.disc().read(("picture material", u64::from(shader.0)), || self.shader_doc(shader))?;
         Ok(Material::of(shader, path.to_owned(), &open.shader, front, |p| find(&tag_text(p))))
     }
 

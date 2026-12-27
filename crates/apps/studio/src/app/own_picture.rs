@@ -13,10 +13,10 @@ use ::workspace::stored_picture::keep;
 use bitmap_edit::{LayerId, encode_png};
 use content::package::Kind as ItemKind;
 
-use super::assets::{SourceView, source_asset};
+use super::into_package::{import_bytes, package_dir};
 use super::new_asset::{keep_tag, keep_words};
 use super::pixels::{file_name, kept, tag_text};
-use super::sound_import::{import_bytes, package_dir};
+use super::source_asset::{SourceView, source_asset};
 use super::{App, Doc};
 
 /// The item of a package that a picture is.
@@ -92,7 +92,7 @@ impl App {
             return Ok(None);
         };
         let path = dir.join(&own.source);
-        let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let bytes = hostfs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let p = ::workspace::decode_png(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
         Ok(Some((u32::from(p.width), u32::from(p.height), p.rgba)))
     }

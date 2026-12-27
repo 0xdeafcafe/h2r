@@ -99,10 +99,10 @@ export function askedFiles<F extends { name: string }>(files: readonly F[], ask:
   });
 }
 
-/** The files of the visitor's own that were dropped, sounds and packages,
+/** The files of the visitor's own that were dropped, sounds, pictures and packages,
  * when nothing else was. */
 export function droppedOwn<F extends { name: string }>(files: F[]): F[] {
-  return files.every((f) => /\.(wav|flac|h2pkg)$/i.test(f.name)) ? files : [];
+  return files.every((f) => /\.(wav|flac|png|jpe?g|tga|psd|dds|h2pkg)$/i.test(f.name)) ? files : [];
 }
 
 /** Which dropped files to open: a disc image, or .map files. A folder is
@@ -110,7 +110,7 @@ export function droppedOwn<F extends { name: string }>(files: F[]): F[] {
  * folder picker. */
 export function routeDrop<F extends { name: string; webkitRelativePath?: string }>(files: F[]): { files: F[] } | { why: string } {
   const p = pick(files);
-  if (p.kind === "none") return { why: `${p.why} Drop a disc image, .map files, a WAV or FLAC or a .h2pkg package, or use File > Open game folder.` };
+  if (p.kind === "none") return { why: `${p.why} Drop a disc image, .map files, a WAV or FLAC, a picture or a .h2pkg package, or use File > Open game folder.` };
   if (p.kind === "iso") return { files: [p.image] };
   if (p.maps.length === 0) return { why: "Drop a disc image or .map files; open a game folder with File > Open game folder." };
   return { files: p.maps };

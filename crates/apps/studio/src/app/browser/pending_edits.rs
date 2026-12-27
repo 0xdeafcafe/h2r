@@ -1,6 +1,6 @@
 //! What is edited in the browser and not saved, under the native build's
 //! names (`app/pending_edits.rs`): the open map's level and its tags, and
-//! each material, script and sound of the visitor's own. Nothing waits on
+//! each material, script, sound and picture of the visitor's own. Nothing waits on
 //! these here: a map with edits is asked about as another opens
 //! (`web::shell`), and a document as its tab closes.
 
@@ -22,9 +22,10 @@ pub enum Scope {
 /// Edits that are not saved.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PendingEdit {
-    /// The changes of the open map's tags.
+    /// The changes of the open map's tags and pictures.
     Tags,
-    /// What is placed on the open map (`Doc::Map`), or a document.
+    /// What is placed on the open map and changed of the meshes
+    /// (`Doc::Map`), or a document.
     Doc(Doc),
 }
 
@@ -34,6 +35,7 @@ impl PendingEdit {
         match self {
             Self::Tags => "Saves them into the package saves go to",
             Self::Doc(Doc::Map) => "Saves it into the package saves go to",
+            Self::Doc(Doc::SourceAsset(_)) => "Saves it into its package",
             Self::Doc(Doc::Rules) => "Saves it into the package saves go to",
             Self::Doc(_) => "Gives you its file",
         }
@@ -41,16 +43,21 @@ impl PendingEdit {
 }
 
 impl App {
-    /// What is placed on the open map has edits that are not saved. A tag's
-    /// are [`PendingEdit::Tags`].
+    /// What is placed on the open map, or a mesh of it, has edits that are not
+    /// saved. A tag's are [`PendingEdit::Tags`].
     pub(crate) fn map_edited(&self) -> bool {
         self.session.is_level_dirty()
     }
 
+    /// [`Self::map_edited`] of what is placed on it alone.
+    pub(crate) fn placed_edited(&self) -> bool {
+        self.session.is_placed_dirty()
+    }
+
     pub fn pending_edits(&self, _scope: Scope) -> Vec<PendingEdit> {
-        let tags = self.tags.has_edits().then_some(PendingEdit::Tags);
+        let tags = self.tags_unsaved().then_some(PendingEdit::Tags);
         let map = self.map_edited().then_some(Doc::Map);
-        let own = self.tabs().iter().map(|t| t.doc).filter(|&d| matches!(d, Doc::Material(_) | Doc::Rules | Doc::Sound(_)));
+        let own = self.tabs().iter().map(|t| t.doc).filter(|&d| matches!(d, Doc::Material(_) | Doc::Rules | Doc::Sound(_) | Doc::SourceAsset(_)));
         let docs = map.into_iter().chain(own.filter(|&d| self.doc_dirty(d))).map(PendingEdit::Doc);
         tags.into_iter().chain(docs).collect()
     }
@@ -60,10 +67,14 @@ impl App {
         let map = || self.name_of_map(self.loaded_map().unwrap_or("The level"));
         let name = |e: &PendingEdit| match *e {
             PendingEdit::Tags => {
-                let n = self.tags.tags().iter().filter(|t| self.tags.is_changed(t.id)).count();
+                let n = self.tags.tags().iter().filter(|t| self.doc_dirty(Doc::Tag(t.id))).count();
                 format!("{}, {}", map(), super::frame::plural(n, "changed tag", "changed tags"))
             }
-            PendingEdit::Doc(Doc::Map) => format!("{}, what is placed on it", map()),
+            PendingEdit::Doc(Doc::Map) => {
+                let what = [(self.placed_edited(), "what is placed on it"), (self.meshes_unsaved(), "changed meshes")];
+                let what: Vec<&str> = what.into_iter().filter_map(|(there, what)| there.then_some(what)).collect();
+                format!("{}, {}", map(), what.join(", "))
+            }
             PendingEdit::Doc(doc) => self.doc_title(doc),
         };
         self.pending_edits(Scope::Exit).into_iter().map(|e| (e, name(&e))).collect()
@@ -93,6 +104,7 @@ impl App {
                 }
                 PendingEdit::Doc(Doc::Material(id)) => Action::Material(MaterialAction::Save(id)),
                 PendingEdit::Doc(Doc::Sound(id)) => Action::Mix(MixAction::Save(id)),
+                PendingEdit::Doc(doc @ Doc::SourceAsset(_)) => Action::SavePicture(doc),
                 PendingEdit::Doc(_) => Action::SaveRules,
             };
             if let Err(Refused::Failed(why)) = self.perform(action, false) {
@@ -107,7 +119,7 @@ impl App {
         match *edit {
             // The first that changed.
             PendingEdit::Tags => {
-                let changed = self.tags.tags().iter().map(|t| t.id).find(|&id| self.tags.is_changed(id));
+                let changed = self.tags.tags().iter().map(|t| t.id).find(|&id| self.doc_dirty(Doc::Tag(id)));
                 if let Some(id) = changed {
                     self.open_doc(Doc::Tag(id));
                 }

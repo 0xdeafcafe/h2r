@@ -5,7 +5,7 @@
 use bitmap_edit::{BlendMode, Combine, Document, Error, NodeId, Select, Text};
 use dear_imgui_rs::{Key, Ui};
 
-use super::bring;
+use super::bring::{self, For};
 use super::hand::{FACES, Hand, Hold, SIZES, mix_words};
 use super::laid::Decal;
 use super::layers::{is_disc, stays};
@@ -160,12 +160,28 @@ fn decal_rows(ui: &Ui, app: &mut App, hand: &mut Hand) {
     }
     let from = MenuRow::new("mark-file", "From a file\u{2026}").icon(Icon::Open).does("An emblem of your own: a PNG, JPG, TGA, PSD or DDS");
     if from.show(ui)
-        && let Some(path) = bring::ask()
+        && let Some(path) = bring::ask(app, For::Decal)
     {
-        match picture_files::open(&path) {
-            Ok((name, clip)) => hand.decal = Decal::Own(name, std::sync::Arc::new(clip)),
-            Err(why) => app.error(why),
-        }
+        take_decal(app, hand, &path);
+    }
+}
+
+/// The picture at `path` as the emblem that is put down.
+fn take_decal(app: &mut App, hand: &mut Hand, path: &std::path::Path) {
+    match picture_files::open(path) {
+        Ok((name, clip)) => hand.decal = Decal::Own(name, std::sync::Arc::new(clip)),
+        Err(why) => app.error(why),
+    }
+}
+
+/// Takes the brush or the emblem that was asked for in a menu, once its file
+/// is here.
+pub(super) fn take_picked(app: &mut App, hand: &mut Hand) {
+    if let Some(path) = bring::came(app, For::Brush) {
+        add_brush(app, hand, &path);
+    }
+    if let Some(path) = bring::came(app, For::Decal) {
+        take_decal(app, hand, &path);
     }
 }
 
@@ -350,7 +366,7 @@ fn brush_rows(ui: &Ui, app: &mut App, hand: &mut Hand) {
     menu::rule(ui);
     let from = MenuRow::new("brush-file", "From a picture\u{2026}").icon(Icon::Open).does("Dark parts of it paint and light parts do not. A picture dropped on the brush does the same");
     if from.show(ui)
-        && let Some(path) = bring::ask()
+        && let Some(path) = bring::ask(app, For::Brush)
     {
         add_brush(app, hand, &path);
     }

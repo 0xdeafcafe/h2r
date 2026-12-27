@@ -393,6 +393,8 @@ impl Shape {
         } else if edited && let Some(why) = cx.app.geometry_save_refusal() {
             words_in(ui, &why);
         }
+        // No game runs beside a page.
+        #[cfg(feature = "native")]
         if let Some(game) = cx.app.modeling_in_game(now.target) {
             words_in(ui, &game.line());
             if let Some(hint) = game.hint() {

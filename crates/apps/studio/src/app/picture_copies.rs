@@ -22,10 +22,10 @@ use bitmap_edit::{Canvas, LayerId, mip_levels};
 use map::TagId;
 
 use super::App;
+use super::into_package::package_dir;
 use super::new_asset::keep_words;
 use super::own_picture::OwnPicture;
 use super::pixels::{Draft, OnMap, file_name, kept, kind_words, tag_text};
-use super::sound_import::package_dir;
 
 /// Why a change to the lowest layer of a copy is not made.
 pub(super) const STAYS: &str =
@@ -111,7 +111,7 @@ fn has_paint(doc: &Doc) -> bool {
 
 /// The files under `sources/` that `name`'s layers are in.
 fn layer_files(dir: &Path, name: &str) -> Vec<String> {
-    let Ok(all) = std::fs::read_dir(dir.join("sources")) else {
+    let Ok(all) = hostfs::read_dir(dir.join("sources")) else {
         return Vec::new();
     };
     let names = all.filter_map(|f| f.ok()?.file_name().into_string().ok());
@@ -138,8 +138,15 @@ impl App {
             .or_else(|| px.whole.and_then(|w| w.live))
     }
 
+    /// No game is paired with a page.
+    #[cfg(not(feature = "native"))]
+    pub fn picture_sending(&self) -> Option<u64> {
+        None
+    }
+
     /// How many bytes of what was painted the paired game still has to be
     /// sent: `None` while it has it all, takes no edits or refused them.
+    #[cfg(feature = "native")]
     pub fn picture_sending(&self) -> Option<u64> {
         let tag = format!("{:#010x}", self.picture_on_map()?.0);
         if self.play_edits_blocked().is_some() {
@@ -234,7 +241,7 @@ impl App {
         package: Option<&str>,
     ) -> Result<(), String> {
         let here = self.pixels.copy == copy && self.copy_in_front(&tag_text(tag), at);
-        if here && self.pixels.world_is(self.session.world_rev()) {
+        if here && self.pixels.world_is(self.picture_world()) {
             return Ok(());
         }
         self.picture_open(tag, at, package)?;
@@ -343,7 +350,7 @@ impl App {
         let Some(dir) = package.and_then(|p| package_dir(&self.data_root(), &p).ok()) else {
             return Ok(None);
         };
-        let read = |p: &str| std::fs::read(dir.join(p)).ok();
+        let read = |p: &str| hostfs::read(dir.join(p)).ok();
         Doc::load(&copy_name(tag, at.image, copy), &read)
     }
 
@@ -361,7 +368,7 @@ impl App {
         all: u32,
     ) -> Result<Files, String> {
         let mut out = Files::default();
-        let read = |p: &str| std::fs::read(dir?.join(p)).ok();
+        let read = |p: &str| hostfs::read(dir?.join(p)).ok();
         for copy in 1..=MOST {
             let name = copy_name(tag, at.image, copy);
             let open = self.pixels.find(tag, at, copy).map(|(d, _)| d.clone());
@@ -466,7 +473,7 @@ impl App {
             return Ok(None);
         };
         let file = settings_file(&own.source);
-        match std::fs::read_to_string(dir.join(&file)) {
+        match hostfs::read_to_string(dir.join(&file)) {
             Ok(text) => Stored::parse(&text)
                 .map(Some)
                 .map_err(|e| format!("{file}: {e}")),

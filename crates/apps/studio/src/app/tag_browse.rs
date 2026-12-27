@@ -38,13 +38,11 @@ use map::{Map, ResourceFile, TagId};
 use scenario_edit::GeometryChanges;
 use serde_json::{Value, json};
 
-use super::flat_picture::bitmap_picture;
-use super::map_pack::Picture;
 use super::edit_target::TagsOf;
 pub(super) use super::edited_map::open_reader;
 pub use super::edited_map::{AnyMap, Patched, ReadSeek};
-use super::edited_map::{Reader, edited_reader, open_edited};
-use super::mesh_model::{with_models, with_moved, with_resources};
+use super::edited_map::{Reader, edited_reader, open_edited, with_moved};
+use super::mesh_model::{with_models, with_resources};
 use super::model_view::Painting;
 use super::side_reads::{Kind, Then, Want};
 use super::tag_doc::{Access, BroughtMap, TagDoc};
@@ -582,13 +580,6 @@ impl App {
             Some((base, len)) => ::map::Map::from_region(reader, base, len),
         }
         .map_err(|e| format!("{}: {e}", path.display()))
-    }
-
-    /// Bitmap tag `id`'s image `image` at its base level, as RGBA.
-    pub fn bitmap_picture(&self, id: TagId, image: usize) -> Result<Picture, String> {
-        let mut map = self.open_shown_map()?;
-        let mut files = self.shown_raw_files()?;
-        bitmap_picture(&mut map, &mut files, id, image)
     }
 
     /// Resolve a visual preview from the shown map, or from a source map

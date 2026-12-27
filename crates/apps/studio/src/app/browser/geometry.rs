@@ -42,6 +42,12 @@ impl App {
         self.modeling.forget();
     }
 
+    /// Whether a mesh of the level or of a model has edits that no package
+    /// has.
+    pub(crate) fn meshes_unsaved(&self) -> bool {
+        self.session.is_geometry_dirty()
+    }
+
     /// Done and Escape: back to Select. The open areas and their edits stay.
     pub fn leave_geometry(&mut self) {
         if self.areas.mode == AreaMode::Geometry {

@@ -89,7 +89,6 @@ impl App {
             }
             self.push_geometry_changes();
         }
-        #[cfg(feature = "native")]
         if self.edits.uses_target() {
             let (kept, not) = self.save_pictures(id);
             match kept.as_slice() {

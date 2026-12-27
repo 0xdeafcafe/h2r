@@ -8,7 +8,7 @@ use std::sync::Arc;
 use dear_imgui_rs::{Key, TextureId};
 use shader_edit::instance::{Glow, Swing};
 
-use crate::api::models::seen::{OTHERS, Way, Wears};
+use crate::app::in_hands::seen::{OTHERS, Way, Wears};
 use crate::app::{Action, App, NavAction};
 use crate::app::bitmap_preview::{FarPaint, Sight, Skin, Subject, User, Ways, things};
 use crate::app::object_picture::ObjectPicture;

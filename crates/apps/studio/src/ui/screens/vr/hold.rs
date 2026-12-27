@@ -10,7 +10,7 @@ use scenario_edit::geometry::Camera;
 use scenario_edit::native_view::preview;
 
 use super::{Does, Num, Request, buttons, fact, note, part, run};
-use crate::api::models::held::Held;
+use crate::app::in_hands::held::Held;
 use crate::app::App;
 use crate::app::model_view::{self, Orbit, Preset};
 use crate::app::vr_desk::VrDesk;

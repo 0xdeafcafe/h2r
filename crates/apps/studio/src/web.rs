@@ -320,13 +320,16 @@ mod tests {
 
     #[test]
     fn a_map_left_with_edits_says_which_are_lost_and_which_are_offered_again() {
-        let said = |level, tags| left_behind("zanzibar.map", "/maps/lockout.map", level, tags);
+        let said = |level, tags| left_behind("zanzibar.map", "/maps/lockout.map", level, tags, false);
         assert_eq!(said(false, false), None);
         assert!(said(true, false).unwrap().contains("is lost"));
         let tags = said(false, true).unwrap();
         assert!(tags.contains("offered when it opens again") && !tags.contains("lost"), "{tags}");
         let both = said(true, true).unwrap();
         assert!(both.contains("offered when it opens again") && both.contains("is lost"), "{both}");
+        // A mesh is no part of a draft: its edits go with the page.
+        let shapes = left_behind("zanzibar.map", "/maps/lockout.map", false, true, true).unwrap();
+        assert!(shapes.contains("Shapes you changed") && shapes.contains("are lost"), "{shapes}");
     }
 
     #[test]

@@ -15,6 +15,7 @@ use super::art_reads::{Disc, Got as Read, is_reading};
 use super::bsp_areas::AreaMode;
 use super::bsp_whole::{StructureRead, WholeMaterial, read_materials};
 use super::modeling::structure_targets;
+use super::textures::OpenBitmap;
 use super::{Action, App};
 
 /// What a read is of. A `rev` is the open level's
@@ -28,6 +29,9 @@ pub(super) enum Want {
     Model { rev: u64, target: Target },
     /// Every area of a structure BSP.
     Structure { rev: u64, tag: TagId, instances: bool },
+    /// The images of a bitmap, to paint. It is read in the frame that asks,
+    /// and again the next, so it is never under way here.
+    Bitmap { rev: u64, tag: TagId },
 }
 
 /// Which reads stand in for one another: of the meshes, the newest asked for
@@ -35,12 +39,13 @@ pub(super) enum Want {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Kind {
     Model,
+    Bitmap,
 }
 
 impl Want {
     fn rev(&self) -> u64 {
         match self {
-            Want::Areas { rev } | Want::Model { rev, .. } | Want::Structure { rev, .. } => *rev,
+            Want::Areas { rev } | Want::Model { rev, .. } | Want::Structure { rev, .. } | Want::Bitmap { rev, .. } => *rev,
         }
     }
 }
@@ -56,6 +61,7 @@ enum Got {
     Areas(Vec<BspGroup>, Vec<AreaGeom>),
     Model(TargetRead),
     Structure(StructureRead),
+    Bitmap(OpenBitmap),
 }
 
 /// How many parts of a level one run reads: the picker's triangles, and
@@ -168,7 +174,10 @@ impl SideReads {
 
     /// Open nothing that was asked for so far: the user has moved on. The
     /// areas are still read.
-    pub(super) fn forget(&mut self, _: Kind) {
+    pub(super) fn forget(&mut self, kind: Kind) {
+        if kind == Kind::Bitmap {
+            return;
+        }
         self.pending.retain(|p| matches!(p.want, Want::Areas { .. }));
         for p in &mut self.pending {
             p.then = None;
@@ -190,6 +199,19 @@ impl App {
     pub(super) fn read_waits(&mut self, want: &Want, then: Option<Then>) -> bool {
         if self.reads.ready.as_ref().is_some_and(|(w, _)| w == want) {
             return false;
+        }
+        if let Want::Bitmap { tag, .. } = *want {
+            let read = self.read_disc_bitmap(tag);
+            let waits = read.as_ref().is_err_and(|why| is_reading(why));
+            if waits {
+                if let Some(Then::Run(action)) = then {
+                    self.reads.again = Some(action);
+                }
+                crate::perf::keep_drawing("picture");
+            } else {
+                self.reads.ready = Some((*want, read.map(Got::Bitmap)));
+            }
+            return waits;
         }
         match self.reads.pending.iter_mut().find(|p| p.want == *want) {
             Some(p) => p.then = then.or(p.then.take()),
@@ -213,12 +235,16 @@ impl App {
     /// Try the reads under way, and go on with what waited on those that
     /// are in. Called once a frame, before the window is drawn.
     pub(crate) fn poll_reads(&mut self) {
+        let again = self.reads.again.take();
         if !self.session.is_open() {
             self.reads = SideReads::default();
-            return;
         }
-        if let Some(action) = self.reads.again.take() {
+        // A bitmap is painted with no level open.
+        if let Some(action) = again {
             self.run(action);
+        }
+        if !self.session.is_open() {
+            return;
         }
         let rev = self.session.world_rev();
         // The pointer finds an area by them.
@@ -306,12 +332,22 @@ impl App {
                     Ok(Part::Structure { tag, reader, materials })
                 })
             }
+            // Read where it is asked for (`Self::read_waits`).
+            Want::Bitmap { .. } => Err(MIXED.to_owned()),
         }
     }
 
     /// The read of `want`, when it is in.
     fn take_read(&mut self, want: &Want) -> Option<Read<Got>> {
         self.reads.ready.take_if(|(w, _)| w == want).map(|(_, got)| got)
+    }
+
+    /// Bitmap `want`, when it was asked for and is in.
+    pub(super) fn take_ready_bitmap(&mut self, want: &Want) -> Option<Read<OpenBitmap>> {
+        self.take_read(want).map(|got| match got? {
+            Got::Bitmap(read) => Ok(read),
+            _ => Err(MIXED.to_owned()),
+        })
     }
 
     pub(super) fn take_model(&mut self, want: &Want) -> Option<Read<TargetRead>> {

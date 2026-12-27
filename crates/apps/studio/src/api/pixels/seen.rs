@@ -1,5 +1,5 @@
 //! `pixels.seen`: the object that wears the picture in front, everywhere it
-//! is seen (`app::bitmap_preview`, `api::models::seen`). The Picture page's
+//! is seen (`app::bitmap_preview`, `app::in_hands::seen`). The Picture page's
 //! pane has the same. docs/apps/studio/agent-api/agent-api-workspace.md,
 //! "Pixels".
 
@@ -8,7 +8,7 @@ use studio_proto::method as m;
 
 use super::{bad, no_doc, open};
 use crate::App;
-use crate::api::models::seen::{Way, Wears};
+use crate::app::in_hands::seen::{Way, Wears};
 use crate::api::{MethodDef, P, Reply, RpcError, def};
 use crate::app::bitmap_preview::{FarPaint, NONE, Subject, User, looks, thing_of, things};
 use crate::app::model_view::Orbit;

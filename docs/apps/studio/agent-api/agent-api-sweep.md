@@ -1,7 +1,7 @@
 # The editor's agent API: sweeps
 
 Status: Partly built. One kind (`held-weapons`) at one tier (`draft`); the game tier and the other kinds are design.
-Code: `crates/apps/studio/src/api/sweep.rs` (`KINDS`, the runner), `crates/apps/studio/src/api/sweep/held_weapons.rs`, the holding pose in `crates/apps/studio/src/api/models/hold.rs`. Tests: `crates/apps/studio/src/api/sweep/tests.rs`, `api::models::hold::tests`.
+Code: `crates/apps/studio/src/api/sweep.rs` (`KINDS`, the runner), `crates/apps/studio/src/api/sweep/held_weapons.rs`, the holding pose in `crates/apps/studio/src/app/in_hands/hold.rs`. Tests: `crates/apps/studio/src/api/sweep/tests.rs`, `app::in_hands::hold::tests`.
 Switch: none.
 
 `check.sweep` runs one content check over many items and gives back a
@@ -123,4 +123,4 @@ directory by default and a Git checkout is refused; bad requests are
 refused before a job starts; the loop draws `workers` items a turn.
 Pictures are checked where there is a GPU; elsewhere the drawable rows
 fail `no_gpu` and every other failure is still checked.
-`api::models::hold::tests` checks the lookup order on its own.
+`app::in_hands::hold::tests` checks the lookup order on its own.

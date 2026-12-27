@@ -65,7 +65,8 @@ impl App {
         if worn.is_empty() {
             return Err(NOBODY.to_owned());
         }
-        let slots = slots(&self.shader_doc(shader)?.shader, &worn, |path| tag_api::find_tag(self.shown_tags(), &format!("bitm:{path}")));
+        let open = self.disc().read(("own pictures", u64::from(shader.0)), || self.shader_doc(shader))?;
+        let slots = slots(&open.shader, &worn, |path| tag_api::find_tag(self.shown_tags(), &format!("bitm:{path}")));
         let of: Vec<Picture> = worn.into_iter().filter(|p| slots.iter().any(|(_, at)| at == p)).collect();
         if of.is_empty() {
             return Err(NO_SLOT.to_owned());

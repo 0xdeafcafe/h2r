@@ -112,7 +112,7 @@ A screen builds in the browser when it names only what these two files have. The
 | Games | `games/browser` ([games.md](../studio/design/games.md#narrow-and-in-the-browser)) |
 | Tag | the native one: the form, Bytes, Changes, History and Links, with its Preview pane and the hover card over a disc's pictures, models and sounds (`ui::tags::preview`, `app::model_view`, `app::audition`). A part that needs the running game or a package says "Not in the browser" where it would show |
 | Material | the native one: a material of the disc as its form, its nodes, its curves and its code, and one of our own (`app::shader_edit`) as nodes or a form, with its problems. The page's own device draws its preview, its pictures and the object it stands on (`app::graph_picture`, `app::object_picture`). Code has no Override |
-| Model | the native one: the picture with its parts picked in it, Looks, Damage, and the clips it plays, all from the disc's own files (`app::model_view`). Shape, Bumps, Wrap and Bring clips say "Not in the browser" (`ui/screens/model/browser.rs`) |
+| Model | the native one: the picture with its parts picked in it, Looks, Damage, Shape, Bumps, Wrap, and the clips it plays, from the disc's own files and the saved meshes (`app::model_view`). Bring clips says "Not in the browser" (`ui/screens/model/browser.rs`) |
 | Effect | the native one: an effect on its timeline or as its fields, and a particle, a decal, a flare or a light alone (`app::effect_edit`, `app::fx`). The page's own device draws its particles as the game's draw does (`app::fx::render`, over `level_objects::particle_templates`). **Play it there** says "Not in the browser" |
 | Sound | the native one: a take of the disc or a file of the visitor's own as tracks, heard through the page's own output (`app::mixes`, `app/browser/{mix_files,audition_output}.rs`). Save downloads the finished WAV. Hear it in the game says "Not in the browser" |
 | Game type | the native one: the script with its check, its options, its problems and its scenarios. Presets and Map setup, Open in, and Reload into the game say "Not in the browser" ([game-types.md](../studio/design/game-types.md#in-a-browser)) |
@@ -148,7 +148,7 @@ What each waits for:
 | Properties: the level's name, scripts and cinematics | the level cards and the two tools' documents |
 | Sound: its tracks saved, and a sound put into the game | `app/mixes/save.rs`, which keeps a sound's tracks beside its package, and a package's build |
 | a sound's takes, levels and lip movements | the native **Wave** tab (`ui::sound`) |
-| Model: Shape, Bumps, Wrap and Bring clips | the documents they keep in a package, and a package's build, which adds what they make to a level |
+| Model: Bring clips, a model made of a file, a look with a health of its own | the clip editor's documents, and a package's build, which adds a new tag to a level |
 | Preview: Drive, Fire and Damage | the running game |
 
 ### Geometry in a page

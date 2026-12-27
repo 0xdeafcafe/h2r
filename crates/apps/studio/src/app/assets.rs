@@ -221,11 +221,6 @@ impl AssetId {
     }
 }
 
-/// The id of a tag.
-pub fn tag_id(key: &TagKey) -> String {
-    format!("tag:{}:{}", fourcc_text(key.group), key.path)
-}
-
 /// What the packages do to the tree.
 #[derive(Default)]
 pub(super) struct Overlay {
@@ -349,6 +344,7 @@ fn applies(maps: &Maps, map: &str, scope: Option<MapScope>) -> bool {
 
 /// The set the browser reads: the baked packages and the folders under
 /// the data root.
+pub use super::into_package::CopyRefusal;
 pub use super::package_set::read_set;
 
 /// One tag of the tree: the maps holding each version of it.
@@ -807,17 +803,6 @@ pub fn thumb(set: &GameSet, id: &AssetId, out: &Path) -> Result<Value, ThumbRefu
     }
 }
 
-/// Why a copy is refused.
-#[derive(Debug)]
-pub enum CopyRefusal {
-    /// A parameter is wrong.
-    Params(String),
-    /// The package or the tag cannot take it.
-    Refused(String),
-    /// A file did not write.
-    Failed(String),
-}
-
 /// `asset.copy`: a new `tag` item in a local package, `like:` the tag, so
 /// the package holds none of the source's bytes. The new path is `to`, or
 /// the source's path with `_copy` added.
@@ -1269,11 +1254,13 @@ mod creation;
 mod drop;
 mod forge;
 mod thumbs;
-mod vr_grip;
+pub(super) mod vr_grip;
 pub use drop::DropKind;
 pub use forge::forge_items;
 pub use super::flat_picture::shrink;
 pub use thumbs::{THUMB_EDGE, has_thumb};
 pub use browse::{Browse, BrowseMode, BrowseRow, BrowseView};
 pub use creation::CreateAsset;
-pub(crate) use creation::{NewTagContext, NewTagDraft, NewTagScope, NewTagWritten, SourceAsset, SourceView, new_tag_offers, new_tag_path, source_asset};
+pub(crate) use creation::{NewTagContext, NewTagDraft, NewTagScope, NewTagWritten, new_tag_offers, new_tag_path};
+pub(crate) use super::source_asset::{SourceAsset, SourceView, source_asset};
+pub use super::source_asset::tag_id;

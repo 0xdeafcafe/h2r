@@ -55,7 +55,7 @@ pub mod player;
 pub mod port;
 pub mod sheet;
 mod transport;
-mod tree;
+pub(crate) mod tree;
 pub mod view;
 pub use document::save::{AnimationPlacement, SavedAnimation};
 pub use face::{Drive, FacePose, FaceWeight, mouth_weight};

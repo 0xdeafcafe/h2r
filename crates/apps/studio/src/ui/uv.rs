@@ -1,16 +1,14 @@
 //! The selected face corners in texture space. One drag is one modeling action.
 use dear_imgui_rs::Ui;
 use geometry_edit::{
-    Target, TargetKind,
+    Target,
     mesh_edit::{MeshOp, Projection},
 };
-use scenario_edit::scene::{BitmapRole, bitmap_role, shader_bitmaps};
 use std::sync::Arc;
 
 use super::controls::{self, Mark, ToolItem};
 use super::map_list::MapListUi;
 use crate::theme::tool_glyph::ToolGlyph;
-use crate::app::model_view::bright;
 use crate::app::{Action, map_pack::Picture, modeling::ModelAction};
 use crate::ui::kit::tips;
 use crate::{App, theme, viewport::Gpu};
@@ -55,46 +53,15 @@ fn projection_op(i: usize) -> MeshOp {
     MeshOp::UvProject { projection }
 }
 
+mod picture;
+pub(super) use picture::picture;
+
 #[derive(Default)]
 pub struct Panel {
     binding: Option<((u64, u64, Target, u16), Option<Arc<Picture>>)>,
     tool: usize,
     // Keep the canvas coordinates fixed until the mouse is released.
     drag_view: Option<([f32; 2], f32)>,
-}
-
-/// The diffuse picture of `material` of target `t`, as the UV layout shows
-/// it.
-fn picture(app: &App, t: Target, material: u16) -> Option<Arc<Picture>> {
-    let mut map = app.open_shown_map_edited().ok()?;
-    let shader = match t.kind {
-        TargetKind::ModeSection => {
-            let mut raw = scenario_edit::geometry::RawFiles::open(app.session.source()?).ok()?;
-            tags::model::RenderModelGeometry::read(&mut map, t.tag, &mut raw)
-                .ok()?
-                .materials
-                .get(material as usize)?
-                .shader
-                .id
-        }
-        TargetKind::Cluster | TargetKind::InstanceDef => {
-            *scenario_edit::geometry::bsp_shaders(&mut map, t.tag)
-                .ok()?
-                .get(material as usize)?
-        }
-        TargetKind::Coll => return None,
-    };
-    let (_, bitmaps) = shader_bitmaps(&mut map, shader).ok()?;
-    let id = bitmaps
-        .iter()
-        .find(|&&id| {
-            map.tag(id)
-                .ok()
-                .and_then(|t| t.name.as_deref())
-                .is_some_and(|name| bitmap_role(name) == BitmapRole::Diffuse)
-        })
-        .or(bitmaps.first())?;
-    app.bitmap_picture(*id, 0).ok().map(|p| Arc::new(bright::shown(&p, bright::usual(&p))))
 }
 
 impl Panel {
@@ -183,7 +150,7 @@ impl Panel {
         );
         if !mixed {
             if self.binding.as_ref().is_none_or(|(k, _)| k != &key) {
-                self.binding = Some((key, picture(app, target, material)));
+                self.binding = Some((key, picture(app, target, material).ok()));
             }
             if let Some((_, Some(pic))) = &self.binding {
                 if let Some(id) = pictures.picture(gpu, "uv-layout", pic) {

@@ -4,8 +4,8 @@
 //!
 //! The native window's tabs also hold the documents of tools the browser has
 //! not got (playlists, a HUD), and each keeps a dock layout. Here a tab is the
-//! level, a tag, a material of our own, a sound or the script, and what is in
-//! front is read from the chain first, as there: [`App::front_page`].
+//! level, a tag, a material of our own, a sound, a picture of a package or the
+//! script, and what is in front is read from the chain first, as there: [`App::front_page`].
 
 use map::TagId;
 use tags::repo::TagKey;
@@ -78,7 +78,7 @@ impl Tabs {
 /// Why the browser does not open link page `page`, if it does not.
 fn page_off(page: LinkPage) -> Option<String> {
     match page {
-        LinkPage::Home | LinkPage::Guide | LinkPage::Games | LinkPage::Shortcuts | LinkPage::Packages => None,
+        LinkPage::Home | LinkPage::Guide | LinkPage::Games | LinkPage::Shortcuts | LinkPage::Packages | LinkPage::NewPicture => None,
         other => Some(format!("{} is not in the browser: open it in h2studio", other.title())),
     }
 }
@@ -86,7 +86,7 @@ fn page_off(page: LinkPage) -> Option<String> {
 /// Whether the page has the editor of the kind of tag `group` is.
 pub fn kind_here(group: map::FourCC) -> bool {
     let effect = matches!(&group.0, b"effe" | b"prt3" | b"deca" | b"lens" | b"ligh");
-    effect || group == super::shader::SHAD || matches!(&group.0, b"hlmt" | b"mode" | b"bipd" | b"vehi" | b"weap")
+    effect || group == super::shader::SHAD || matches!(&group.0, b"hlmt" | b"mode" | b"bipd" | b"vehi" | b"weap" | b"bitm")
 }
 
 impl App {
@@ -183,6 +183,7 @@ impl App {
             Doc::Rules => self.rules.display_name(),
             Doc::Sound(id) => self.mixes.get(id).map(|m| m.title()).unwrap_or_default(),
             Doc::Package => self.package_document.name().unwrap_or("Package").to_owned(),
+            Doc::SourceAsset(_) => self.source_asset(doc).map(|s| s.title().to_owned()).unwrap_or_default(),
             // No other document opens here.
             _ => String::new(),
         }
@@ -214,6 +215,7 @@ impl App {
             Page::Doc(Doc::Material(id)) => format!("material:{id}"),
             Page::Doc(Doc::Rules) => "rules".to_owned(),
             Page::Doc(Doc::Sound(id)) => format!("mix:{id}"),
+            Page::Doc(doc @ Doc::SourceAsset(_)) => self.source_asset(doc).map(|s| s.id.clone()).unwrap_or_default(),
             Page::Doc(Doc::Package) => format!("package:{}", self.package_document.id().unwrap_or_default()),
             other => format!("{other:?}"),
         }
@@ -222,7 +224,8 @@ impl App {
     /// The tab's document has edits the map on the disc has not.
     pub fn doc_dirty(&self, doc: Doc) -> bool {
         match doc {
-            Doc::Tag(id) => self.tags.is_changed(id),
+            Doc::Tag(id) => self.tags.is_changed(id) || self.picture_dirty(id),
+            Doc::SourceAsset(_) => self.own_picture(doc).is_some_and(|own| self.pixels.is_edited(&own.tag)),
             Doc::Map => self.map_edited(),
             Doc::Material(id) => self.shader_graphs.get(id).is_ok_and(|g| g.is_changed()),
             Doc::Rules => self.rules.dirty(),
@@ -277,7 +280,7 @@ impl App {
     /// the script, the sounds, the package and the tool pages stay.
     pub(super) fn close_tabs(&mut self) {
         let mut open = std::mem::take(&mut self.tabs.open);
-        open.retain(|t| matches!(t.doc, Doc::Material(_) | Doc::Rules | Doc::Sound(_) | Doc::Package));
+        open.retain(|t| matches!(t.doc, Doc::Material(_) | Doc::Rules | Doc::Sound(_) | Doc::Package | Doc::SourceAsset(_)));
         let links = std::mem::take(&mut self.tabs.links);
         self.tabs = Tabs { open, links, ..Tabs::default() };
         self.frame.chain = Default::default();
@@ -316,6 +319,7 @@ impl App {
                 self.add_tag(doc, false);
             }
             Doc::Sound(id) if self.mixes.get(id).is_ok() => self.add_tag(doc, false),
+            Doc::SourceAsset(_) if self.own_picture(doc).is_some() => self.add_tag(doc, false),
             // One tab, for the package read last.
             Doc::Package if self.package_document.read.is_some() => self.add_tag(doc, false),
             _ => return self.error("that document is not in the browser: open it in h2studio"),
@@ -364,6 +368,32 @@ impl App {
         }
         self.tabs.set_front(doc);
         self.doc_trail.visit(doc);
+    }
+
+    /// Has tag `to` in the place of the tag in front: its tab, the page it
+    /// is looked at in and the way that was come by stay. One with a tab of
+    /// its own is shown in that.
+    pub(crate) fn turn_tag(&mut self, to: TagId) -> Result<(), String> {
+        let address = self.tags.tag(to).map(|t| Address::tag(&TagKey::new(t.group, &t.name))).ok_or("no such tag")?;
+        let Some(from @ Doc::Tag(_)) = self.front_doc() else { return Err("no tag is in front".to_owned()) };
+        let chain = &mut self.frame.chain;
+        let link = chain.cursor.and_then(|c| chain.links.get_mut(c)).ok_or("no tag is in front")?;
+        (link.address, link.selection) = (address, None);
+        let to = Doc::Tag(to);
+        if !self.tabs.has(to) {
+            for tab in self.tabs.open.iter_mut().filter(|t| t.doc == from) {
+                (tab.doc, tab.link) = (to, None);
+            }
+            for doc in self.tabs.history.iter_mut().filter(|d| **d == from) {
+                *doc = to;
+            }
+            for page in self.tabs.order.iter_mut().filter(|p| **p == Page::Doc(from)) {
+                *page = Page::Doc(to);
+            }
+            self.tabs.front = Some(to);
+        }
+        self.focus_doc(to);
+        Ok(())
     }
 
     /// The front tab keeps the link it is left on.
@@ -428,6 +458,9 @@ impl App {
             Doc::Sound(_) if self.doc_dirty(doc) => {
                 Some("has changes that are not saved. Close it again to drop them, or File > Save the sound first")
             }
+            Doc::SourceAsset(_) if self.doc_dirty(doc) => {
+                Some("has changes that are not saved. Close it again to drop them, or File > Save the picture first")
+            }
             // The download is the finished sound alone.
             Doc::Sound(id) if self.mixes.get(id).is_ok_and(|m| m.can().0) => {
                 Some("was saved as a finished sound, without its tracks. Close it again to drop them")
@@ -454,6 +487,12 @@ impl App {
                     self.mix_stop(false);
                 }
                 self.mixes.close(id);
+            }
+            Doc::SourceAsset(n) => {
+                if let Some(own) = self.own_picture(doc) {
+                    self.pixels.forget(&own.tag);
+                }
+                self.source_assets[n] = None;
             }
             Doc::Rules => {
                 self.rules.revert();
@@ -611,6 +650,9 @@ impl App {
         if let Some(id) = key.strip_prefix("mix:").and_then(|id| id.parse().ok()) {
             self.open_doc(Doc::Sound(id));
             return Ok(());
+        }
+        if key.starts_with("item:") {
+            return if self.open_source_asset(key, true) { Ok(()) } else { Err(format!("{key} is no picture of a package here")) };
         }
         if let Some(id) = key.strip_prefix("package:") {
             self.open_package_document(id);

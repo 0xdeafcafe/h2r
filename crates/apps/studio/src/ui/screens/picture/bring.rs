@@ -9,14 +9,63 @@ use map::TagId;
 use super::hand::Brush;
 use super::sheet::{doc, picked};
 use crate::app::App;
-use crate::app::picture_files::{self, KINDS};
+#[cfg(feature = "native")]
+use crate::app::picture_files::KINDS;
+use crate::app::picture_files;
 use crate::app::texture_editor::Clip;
 use crate::app::textures::BitmapAction;
+#[cfg(feature = "native")]
 use crate::ui::file_dialog::FileDialog;
 
-/// Asks for a picture's file.
-pub(super) fn ask() -> Option<PathBuf> {
+/// What a picture's file is asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum For {
+    /// A layer of the picture in front.
+    Layer,
+    Brush,
+    /// The emblem that is put down.
+    Decal,
+    /// One to make others like.
+    #[cfg(feature = "native")]
+    Make,
+    /// A picture of its own.
+    New,
+}
+
+/// Asks for a picture's file, for `what`. In the browser the page picks it,
+/// and it is [`came`] that has it, some frames later.
+#[cfg(feature = "native")]
+pub(super) fn ask(_app: &mut App, _what: For) -> Option<PathBuf> {
     FileDialog::new().set_title("Bring in a picture").add_filter("Pictures", &KINDS).pick_file()
+}
+
+/// The file that was picked for `what`, once. Here [`ask`] has it.
+#[cfg(feature = "native")]
+pub(super) fn came(_app: &mut App, _what: For) -> Option<PathBuf> {
+    None
+}
+
+#[cfg(not(feature = "native"))]
+impl For {
+    fn id(self) -> &'static str {
+        match self {
+            Self::Layer => "picture-layer",
+            Self::Brush => "picture-brush",
+            Self::Decal => "picture-decal",
+            Self::New => "picture-new",
+        }
+    }
+}
+
+#[cfg(not(feature = "native"))]
+pub(super) fn ask(app: &mut App, what: For) -> Option<PathBuf> {
+    app.ask_picture(what.id());
+    None
+}
+
+#[cfg(not(feature = "native"))]
+pub(super) fn came(app: &mut App, what: For) -> Option<PathBuf> {
+    app.picked_picture(what.id())
 }
 
 /// Asks where the picture in front goes, and writes it there as a PNG: what
@@ -27,9 +76,23 @@ pub(super) fn write_out(app: &mut App, tag: Option<TagId>, copy: u32) -> Option<
         write_front(app);
         return None;
     };
-    let name = app.textures.open.get(&tag).map_or("picture", |o| o.name.rsplit('\\').next().unwrap_or(&o.name));
-    let path = FileDialog::new().set_title("Write out the picture").set_file_name(format!("{name}.png")).add_filter("PNG", &["png"]).save_file()?;
-    Some(BitmapAction::Export { tag, layer: app.pixels.at, mip: copy, path })
+    let name = app.textures.open.get(&tag).map_or("picture", |o| o.name.rsplit('\\').next().unwrap_or(&o.name)).to_owned();
+    #[cfg(feature = "native")]
+    return Some(BitmapAction::Export { tag, layer: app.pixels.at, mip: copy, path: to_file(&name)? });
+    #[cfg(not(feature = "native"))]
+    {
+        match app.bitmap_png(tag, app.pixels.at, copy) {
+            Ok((png, _)) => app.download_picture(&name, png),
+            Err(why) => app.error(why),
+        }
+        None
+    }
+}
+
+/// Asks where the picture `name` goes.
+#[cfg(feature = "native")]
+fn to_file(name: &str) -> Option<PathBuf> {
+    FileDialog::new().set_title("Write out the picture").set_file_name(format!("{name}.png")).add_filter("PNG", &["png"]).save_file()
 }
 
 /// As [`write_out`], for what no level has: the document in front.
@@ -38,11 +101,15 @@ fn write_front(app: &mut App) {
     if app.pixels.copy > 0 {
         name += &format!("_copy{}", app.pixels.copy + 1);
     }
-    let Some(path) = FileDialog::new().set_title("Write out the picture").set_file_name(format!("{name}.png")).add_filter("PNG", &["png"]).save_file() else { return };
+    #[cfg(feature = "native")]
+    let Some(path) = to_file(&name) else { return };
     let png = app.pixels.doc.as_ref().ok_or_else(|| "No picture is open".to_owned()).and_then(|d| d.png());
-    match png.and_then(|png| std::fs::write(&path, png).map_err(|e| format!("{}: {e}", path.display()))) {
-        Ok(()) => app.info(format!("Wrote {}", path.display())),
-        Err(why) => app.error(why),
+    #[cfg(feature = "native")]
+    let done = png.and_then(|png| std::fs::write(&path, png).map_err(|e| format!("{}: {e}", path.display()))).map(|()| app.info(format!("Wrote {}", path.display())));
+    #[cfg(not(feature = "native"))]
+    let done = png.map(|png| app.download_picture(&name, png));
+    if let Err(why) = done {
+        app.error(why);
     }
 }
 

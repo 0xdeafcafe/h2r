@@ -3,7 +3,7 @@
 //!
 //! - `hold` (the default view): `pose: "hold"`, the biped at frame 0 of
 //!   its graph's `combat` idle for the weapon's class and type, the
-//!   weapon at the posed hand marker (`api/models/hold.rs`).
+//!   weapon at the posed hand marker (`app/in_hands/hold.rs`).
 //! - `rest`: the biped unanimated, the weapon at the hand marker's rest
 //!   frame.
 

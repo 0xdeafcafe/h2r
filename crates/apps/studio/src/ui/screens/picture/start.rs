@@ -4,18 +4,24 @@
 //! level (`app::own_picture`). `asset.new.open` shows this page with its
 //! fields filled; what `asset.new` made waits here to be kept.
 
+#[cfg(feature = "native")]
 use std::collections::HashMap;
 use std::path::Path;
+#[cfg(feature = "native")]
 use std::sync::Arc;
 
 use bitmap_edit::MAX_SIZE;
-use dear_imgui_rs::{Key, Ui};
+use dear_imgui_rs::Key;
 use map::TagId;
 
 use super::hand::Hand;
-use super::{BITM, VIEWS, bring, side, tools};
+use super::bring::{self, For};
+use super::{BITM, VIEWS, side, tools};
+#[cfg(feature = "native")]
 use crate::app::map_pack::Picture;
-use crate::app::new_asset::{AssetKind, KINDS, Made, TargetCheck, keep_tag, keep_words, name_from, scaled};
+use crate::app::new_asset::{AssetKind, KINDS, Made, TargetCheck, keep_tag, name_from, scaled};
+#[cfg(feature = "native")]
+use crate::app::new_asset::keep_words;
 use crate::app::pixels::{MakeFrom, tag_text};
 use crate::app::shell::{LinkPage, Page};
 use crate::app::{App, picture_files, tag_api};
@@ -25,6 +31,7 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Combo, TextField};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
+#[cfg(feature = "native")]
 use crate::ui::kit::tile::Small;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
@@ -39,6 +46,8 @@ const KEY: &str = "new-picture";
 const FROM_GAME: &str = "new-picture-from";
 const WIDE: f32 = 347.0;
 const GAP: f32 = 8.0;
+/// Why none is made here.
+const NO_MAKER: Option<&str> = if cfg!(feature = "native") { None } else { Some("Not in the browser: a page cannot start the program that makes pictures") };
 const NOT_YET: &str = "Make the picture first";
 /// The pictures that wait to be kept: how many are shown, and how large.
 const WAITING: usize = 4;
@@ -62,6 +71,7 @@ pub(in crate::ui) struct NewPicture {
     pick: Pick,
     check: TargetCheck,
     /// What `asset.new` made, by its job.
+    #[cfg(feature = "native")]
     came: HashMap<u64, Option<Arc<Picture>>>,
     why: Option<String>,
     folded: bool,
@@ -151,6 +161,7 @@ impl NewPicture {
         if self.ready.replace(frame) == Some(frame) {
             return;
         }
+        #[cfg(feature = "native")]
         cx.app.imagegen.poll();
         if cx.app.new_asset.form.name.is_empty() && !cx.ui.is_any_item_active() {
             self.call_it(cx.app, "new picture");
@@ -194,10 +205,10 @@ impl NewPicture {
     /// pixels are the disc's, which no package holds.
     fn begin_like(&mut self, app: &mut App, tag: TagId) -> Result<(), String> {
         let path = app.shown_tags().tag(tag).map(|t| t.name.clone()).ok_or("That picture is gone")?;
-        let picture = app.bitmap_picture(tag, 0)?;
+        let size = app.bitmap_size(tag)?;
         app.new_asset.form.kind = kind_of(&path);
         self.call_it(app, leaf(&path));
-        self.size = Some([picture.width, picture.height].map(|n| n.clamp(1, MAX_SIZE)));
+        self.size = Some(size.map(|n| n.clamp(1, MAX_SIZE)));
         self.begin_empty(app)
     }
 
@@ -213,7 +224,7 @@ impl NewPicture {
                 }
                 begun
             }
-            Way::BringIn => match cx.studio.dialogs.then(bring::ask).flatten() {
+            Way::BringIn => match cx.studio.dialogs.then(|| bring::ask(cx.app, For::New)).flatten() {
                 Some(path) => self.begin_with(cx.app, &path),
                 None => Ok(()),
             },
@@ -235,7 +246,7 @@ impl NewPicture {
             (Way::Paint, Icon::Paint, "Paint it", empty.as_str(), None),
             (Way::FromGame, Icon::Picture, "Start from one in the game", "Copies its size and kind", level),
             (Way::BringIn, Icon::Download, "Bring one in", "PNG, JPG, TGA, PSD or DDS, or drop it here", None),
-            (Way::Make, Icon::Star, "Have one made", "From words, or from a picture of your own", None),
+            (Way::Make, Icon::Star, "Have one made", "From words, or from a picture of your own", NO_MAKER),
         ];
         let mut to = None;
         for (n, (way, icon, name, note, off)) in ways.into_iter().enumerate() {
@@ -263,6 +274,64 @@ impl NewPicture {
         to
     }
 
+    fn rows(&mut self, cx: &mut Cx<'_, '_>) {
+        let (ui, app) = (cx.ui, &mut *cx.app);
+        let wrong = self.path(app).err();
+        let tip = Tip::new("Name", "What it is called. It can be changed later");
+        Property { id: "new-picture-name-row", tip, ..Property::default() }.show(ui, |w, _| {
+            TextField::new("new-picture-name", tip, "A name", w).show(ui, &mut app.new_asset.form.name);
+        });
+        let now = app.new_asset.form.kind.min(KINDS.len() - 1);
+        let tip = Tip::new("Used as", KINDS[now].about);
+        Property { id: "new-picture-use-row", tip, value: KINDS[now].label, ..Property::default() }.show(ui, |w, _| {
+            let names = KINDS.iter().map(|k| k.label).collect::<Vec<_>>();
+            if let Some(n) = Combo::new("new-picture-use", tip, names[now], w).choose(ui, &names, now) {
+                app.new_asset.form.kind = n;
+                self.size = None;
+            }
+        });
+        let locals = app.local_packages();
+        let to = package(app);
+        let tip = Tip::new("Kept in", "The package it goes into");
+        let shown = locals.iter().find(|(id, _)| *id == to).map_or(to.as_str(), |(_, name)| name.as_str());
+        Property { id: "new-picture-package-row", tip, value: shown, ..Property::default() }.show(ui, |w, _| {
+            let names: Vec<&str> = locals.iter().map(|(_, name)| name.as_str()).collect();
+            let at = locals.iter().position(|(id, _)| *id == to).unwrap_or(usize::MAX);
+            if let Some(n) = Combo::new("new-picture-package", tip, shown, w).choose(ui, &names, at) {
+                app.new_asset.form.package.clone_from(&locals[n].0);
+            }
+        });
+        if let Some(why) = wrong {
+            let [x, y] = ui.cursor_screen_pos();
+            ui.set_cursor_screen_pos([x + space::EDGE, y]);
+            feedback::explain(ui, Level::Error, &why, (cx.room[0] - 2.0 * space::EDGE).max(1.0));
+        }
+        let mut open = !self.folded;
+        if opens(ui, "new-picture-about", "Picture", "", &mut open) {
+            let (w, h) = kind(app).size;
+            let size = self.size(app);
+            if let Some(size) = side::new_size(ui, size, [w, h]) {
+                self.size = Some(size);
+            }
+            let path = format!("{}\\{}", kind(app).folder, app.new_asset.form.name);
+            side::own_facts(ui, &path, size);
+        }
+        self.folded = !open;
+    }
+}
+
+/// What `asset.new` made. Nothing is made on a page.
+#[cfg(not(feature = "native"))]
+impl NewPicture {
+    fn waiting(&self, _app: &App) -> Vec<u64> {
+        Vec::new()
+    }
+
+    fn made(&mut self, _cx: &mut Cx<'_, '_>, _jobs: &[u64], _at: [f32; 2]) {}
+}
+
+#[cfg(feature = "native")]
+impl NewPicture {
     /// The pictures `asset.new` made, or is making, that nobody has kept.
     fn waiting(&self, app: &App) -> Vec<u64> {
         app.new_asset.made.iter().rev().filter(|m| m.kept.is_none() && app.imagegen.job(m.job).is_some()).take(WAITING).map(|m| m.job).collect()
@@ -312,51 +381,6 @@ impl NewPicture {
         self.done(app);
         Ok(())
     }
-
-    fn rows(&mut self, cx: &mut Cx<'_, '_>) {
-        let (ui, app) = (cx.ui, &mut *cx.app);
-        let wrong = self.path(app).err();
-        let tip = Tip::new("Name", "What it is called. It can be changed later");
-        Property { id: "new-picture-name-row", tip, ..Property::default() }.show(ui, |w, _| {
-            TextField::new("new-picture-name", tip, "A name", w).show(ui, &mut app.new_asset.form.name);
-        });
-        let now = app.new_asset.form.kind.min(KINDS.len() - 1);
-        let tip = Tip::new("Used as", KINDS[now].about);
-        Property { id: "new-picture-use-row", tip, value: KINDS[now].label, ..Property::default() }.show(ui, |w, _| {
-            let names = KINDS.iter().map(|k| k.label).collect::<Vec<_>>();
-            if let Some(n) = Combo::new("new-picture-use", tip, names[now], w).choose(ui, &names, now) {
-                app.new_asset.form.kind = n;
-                self.size = None;
-            }
-        });
-        let locals = app.local_packages();
-        let to = package(app);
-        let tip = Tip::new("Kept in", "The package it goes into");
-        let shown = locals.iter().find(|(id, _)| *id == to).map_or(to.as_str(), |(_, name)| name.as_str());
-        Property { id: "new-picture-package-row", tip, value: shown, ..Property::default() }.show(ui, |w, _| {
-            let names: Vec<&str> = locals.iter().map(|(_, name)| name.as_str()).collect();
-            let at = locals.iter().position(|(id, _)| *id == to).unwrap_or(usize::MAX);
-            if let Some(n) = Combo::new("new-picture-package", tip, shown, w).choose(ui, &names, at) {
-                app.new_asset.form.package.clone_from(&locals[n].0);
-            }
-        });
-        if let Some(why) = wrong {
-            let [x, y] = ui.cursor_screen_pos();
-            ui.set_cursor_screen_pos([x + space::EDGE, y]);
-            feedback::explain(ui, Level::Error, &why, (cx.room[0] - 2.0 * space::EDGE).max(1.0));
-        }
-        let mut open = !self.folded;
-        if opens(ui, "new-picture-about", "Picture", "", &mut open) {
-            let (w, h) = kind(app).size;
-            let size = self.size(app);
-            if let Some(size) = side::new_size(ui, size, [w, h]) {
-                self.size = Some(size);
-            }
-            let path = format!("{}\\{}", kind(app).folder, app.new_asset.form.name);
-            side::own_facts(ui, &path, size);
-        }
-        self.folded = !open;
-    }
 }
 
 impl Screen for NewPicture {
@@ -389,7 +413,7 @@ impl Screen for NewPicture {
             bar::End::Left => tools::options(ui, cx.app, &mut self.hand, None, Some(NOT_YET)),
             bar::End::Right => to = tabs::switch(ui, "new-picture-view", views, 0),
         });
-        if to == Some(super::View::Make as usize) {
+        if to == Some(super::View::Make as usize) && NO_MAKER.is_none() {
             self.go(cx, Way::Make);
         }
     }
@@ -403,7 +427,8 @@ impl Screen for NewPicture {
         interact::panel(cx.ui, interact::Panel::Page);
         let ui = cx.ui;
         cx.app.pixels.take_files();
-        if let Some(path) = std::mem::take(&mut cx.app.pixels.dropped).into_iter().next() {
+        let picked = bring::came(cx.app, For::New);
+        if let Some(path) = std::mem::take(&mut cx.app.pixels.dropped).into_iter().next().or(picked) {
             self.why = self.begin_with(cx.app, &path).err();
             return;
         }

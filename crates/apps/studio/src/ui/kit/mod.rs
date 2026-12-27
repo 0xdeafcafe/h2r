@@ -60,7 +60,6 @@ pub(crate) mod tips;
 pub(crate) mod tokens;
 pub(crate) mod timeline;
 pub(crate) mod touch;
-#[cfg(feature = "native")]
 pub(crate) mod unwrap;
 pub(crate) mod words;
 pub(crate) mod works;

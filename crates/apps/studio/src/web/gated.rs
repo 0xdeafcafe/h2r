@@ -15,10 +15,10 @@ pub struct Gated {
 }
 
 /// The tools of [`TOOLS_ROW`], as the Tools menu lists them.
-pub const TOOLS: [&str; 6] = ["Scripts", "Playlists", "UI Screens", "Textures", "Modeling", "Animation"];
+pub const TOOLS: [&str; 5] = ["Scripts", "Playlists", "UI Screens", "Modeling", "Animation"];
 
 /// The row of [`GATED`] that [`TOOLS`] point at.
-pub const TOOLS_ROW: &str = "Scripts, Playlists, UI Screens, Textures, Modeling and Animation tools";
+pub const TOOLS_ROW: &str = "Scripts, Playlists, UI Screens, Modeling and Animation tools";
 
 /// The HUD editor and every other part the web build leaves out. The order
 /// is the pane's.
@@ -29,14 +29,19 @@ pub const GATED: &[Gated] = &[
         instead: "the level's materials in their baked light as far as 128 MiB go, and its base maps for the rest, with its sky, fog, decals and plants, the models of its placements as far as 96 MiB go, and marks for the rest",
     },
     Gated {
-        name: "A picture and an animation on their own pages",
-        why: "their editors are not built for the page yet",
-        instead: "the tag's form, its bytes and what uses it, with a picture in its Preview pane",
+        name: "An animation on its own page",
+        why: "its editor is not built for the page yet",
+        instead: "the tag's form, its bytes and what uses it",
     },
     Gated {
-        name: "A model's Shape, Bumps, Wrap and Bring clips",
-        why: "what they make is a new tag, which a package's build adds to a map, or the pane is not built for the page yet",
-        instead: "the Model page's Looks, Damage and Clips",
+        name: "A picture made from words, and a painted one as the game draws it",
+        why: "a page cannot start the program that makes pictures, and the game's drawing there has the disc's pictures alone",
+        instead: "the Picture page paints, brings a file in and saves into the package, and shows the paint plainly on what wears it",
+    },
+    Gated {
+        name: "Bring clips to a model, and a model made of a file",
+        why: "the clip editor is not built for the page yet, and a model of a file is a new tag, which a package's build adds to a map",
+        instead: "the Model page's Looks, Damage, Shape, Bumps, Wrap and Clips",
     },
     Gated {
         name: "Block-out, cinematics and baked light in a level",
@@ -55,8 +60,8 @@ pub const GATED: &[Gated] = &[
     },
     Gated {
         name: "Painting a texture on the level, and a part's own tool panel",
-        why: "a texture is painted in the Picture editor's documents, and the panel is h2studio's older one",
-        instead: "Geometry works on the whole level, or on one part of a large one with the keys, and puts any of the level's materials on a face",
+        why: "the page draws the level with the disc's pictures, so paint on it would not show, and the panel is h2studio's older one",
+        instead: "the Picture page paints any of its textures. Geometry works on the whole level, or on one part of a large one with the keys, and puts any of the level's materials on a face",
     },
     Gated {
         name: "A light with a look of its own",

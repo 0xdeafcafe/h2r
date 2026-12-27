@@ -9,7 +9,7 @@
 //! `0x0010fcd0`, which asks `0x001cc3f0` for `idle` and refuses on none
 //! (`h1_objects::arsenal::WEAPON_CLASS`). The lookup tries mode, class
 //! and type each exact and then `any` (`0x2963f0`;
-//! `crate::app::anim::face::find`).
+//! `crate::app::anim::tree::find`).
 //!
 //! **What the preview does (Design).** The mode is `combat`, the stance a
 //! standing player holds a weapon in; frame 0 of the action found. An
@@ -23,12 +23,12 @@ use scenario_edit::native_view::preview::{Matrix, Piece};
 use tags::anim::{AnimationGraph, AnimationType};
 use tags::object::Context;
 
-use crate::app::anim::face::{self, TreeEntry};
+use crate::app::anim::tree::{self, TreeEntry};
 
 /// The mode a standing player holds a weapon in.
-pub(super) const MODE: &str = "combat";
+pub(crate) const MODE: &str = "combat";
 /// The action the engine asks for when a unit takes a weapon.
-pub(super) const ACTION: &str = "idle";
+pub(crate) const ACTION: &str = "idle";
 
 /// `weap +0x288`: the weapon class the holder's graph is looked up by.
 const WEAPON_CLASS: usize = 0x288;
@@ -37,7 +37,7 @@ const WEAPON_TYPE: usize = 0x28c;
 
 /// Why a holding pose was not built.
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum Refused {
+pub(crate) enum Refused {
     /// The graph has no idle for the weapon (`no_animation_for_weapon_class`).
     NoClip(String),
     /// The clip or graph does not pose the biped (`pose_fails`).
@@ -46,7 +46,7 @@ pub(super) enum Refused {
 
 /// The weapon's class and type, as the lookup takes them: the type is
 /// `any` when the weapon names none.
-pub(super) fn labels(ctx: &Context, weap: TagId) -> Result<(String, String), String> {
+pub(crate) fn labels(ctx: &Context, weap: TagId) -> Result<(String, String), String> {
     let data = super::tag_data(ctx, weap).ok_or("the weap has no tag data")?;
     let class = super::string_at(ctx, data, WEAPON_CLASS)
         .filter(|s| !s.is_empty())
@@ -60,12 +60,12 @@ pub(super) fn labels(ctx: &Context, weap: TagId) -> Result<(String, String), Str
 /// The `idle` action the engine's lookup finds for `class` and `kind` in
 /// `tree`, or why there is none (the label asked for, and the classes
 /// the graph has under the mode).
-pub(super) fn pick<'t>(
+pub(crate) fn pick<'t>(
     tree: &'t [TreeEntry],
     class: &str,
     kind: &str,
 ) -> Result<&'t TreeEntry, String> {
-    if let Some(e) = face::find(tree, [MODE, class, kind], ACTION, false) {
+    if let Some(e) = tree::find(tree, [MODE, class, kind], ACTION, false) {
         return Ok(e);
     }
     let mut classes: Vec<&str> = tree
@@ -86,7 +86,7 @@ pub(super) fn pick<'t>(
 }
 
 /// A holding pose: the body's posed nodes and where the action was found.
-pub(super) struct Held {
+pub(crate) struct Held {
     pub nodes: Vec<Matrix>,
     /// `mode:class:type:idle` as found.
     pub path: String,
@@ -96,7 +96,7 @@ pub(super) struct Held {
 
 /// `body` (the biped's model, drawn from `graph`) posed at frame 0 of the
 /// idle for `class` and `kind`.
-pub(super) fn sample(
+pub(crate) fn sample(
     ctx: &Context,
     files: &mut assets::ResourceFiles,
     graph_id: TagId,
@@ -106,7 +106,7 @@ pub(super) fn sample(
 ) -> Result<Held, Refused> {
     let graph = decode(ctx, graph_id).map_err(Refused::Fails)?;
     let strings = &ctx.catalog.strings;
-    let tree = face::tree(&graph, strings);
+    let tree = tree::tree(&graph, strings);
     let entry = pick(&tree, class, kind).map_err(Refused::NoClip)?;
     let fallback = entry.class != class || entry.kind != kind;
     let path = entry.path();

@@ -383,7 +383,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("h2s-seen-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("court.map");
-        std::fs::write(&path, super::super::tests::with_first_person()).unwrap();
+        std::fs::write(&path, crate::api::models::tests::with_first_person()).unwrap();
         let map = || ShownMap::of(MapSource::file(&path));
         let ctx = {
             let (mut map, _) = map().open().unwrap();

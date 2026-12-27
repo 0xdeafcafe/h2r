@@ -11,6 +11,10 @@ mod hand;
 mod inter;
 mod laid;
 mod layers;
+#[cfg(feature = "native")]
+mod make;
+#[cfg(not(feature = "native"))]
+#[path = "make_off.rs"]
 mod make;
 mod preview;
 mod see;
@@ -31,6 +35,7 @@ use bitmap_edit::LayerId;
 use dear_imgui_rs::{Key, MouseButton, Ui, sys};
 use map::{FourCC, TagId};
 
+use self::bring::For;
 use self::chip::Chip;
 use self::colour::Colour;
 use self::frames::Frames;
@@ -125,9 +130,14 @@ pub(in crate::ui) fn is_open(app: &App, to_paint: bool) -> bool {
 
 /// Asks for a picture's file, and puts it on the one in front.
 pub(in crate::ui) fn bring_in(app: &mut App) {
-    if let Some(path) = bring::ask()
-        && !app.picture_drop(&path)
-    {
+    if let Some(path) = bring::ask(app, For::Layer) {
+        put_on(app, &path);
+    }
+}
+
+/// The file at `path` goes on the picture in front.
+fn put_on(app: &mut App, path: &Path) {
+    if !app.picture_drop(path) {
         app.error(format!("{} does not go on this picture", path.display()));
     }
 }
@@ -279,7 +289,7 @@ impl Picture {
             cx.studio.tags.panel.follow_level(cx.app, entry.id);
             self.beside.sync(cx, &entry);
         }
-        let of = (at, cx.app.session.world_rev());
+        let of = (at, cx.app.picture_world());
         if self.of != Some(of) {
             self.of = Some(of);
             self.at = LayerId::default();
@@ -338,6 +348,10 @@ impl Picture {
         } else {
             cx.app.pixels.dropped.clear();
         }
+        if let Some(path) = bring::came(cx.app, For::Layer) {
+            put_on(cx.app, &path);
+        }
+        tools::take_picked(cx.app, &mut self.hand);
         if cx.app.pixels.dropped.is_empty() {
             self.dropped = None;
         } else if self.dropped.is_none() {

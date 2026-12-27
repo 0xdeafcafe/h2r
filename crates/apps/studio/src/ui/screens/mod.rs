@@ -52,7 +52,6 @@ pub(in crate::ui) mod package;
 pub(in crate::ui) mod playlists;
 mod parts;
 mod pick;
-#[cfg(feature = "native")]
 pub(in crate::ui) mod picture;
 #[cfg(feature = "native")]
 mod profiler;
@@ -148,6 +147,8 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(material::Material::default()),
         Box::new(model::Model::default()),
         Box::new(effect::EffectScreen::default()),
+        Box::new(picture::Picture::default()),
+        Box::new(picture::NewPicture::default()),
         Box::new(sound::Sound::default()),
         Box::new(package::Package::default()),
         Box::new(changes::Changes::default()),

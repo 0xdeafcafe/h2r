@@ -26,7 +26,7 @@ fn bind<T: PartialEq + std::fmt::Debug>(
         .collect()
 }
 
-pub(super) fn sample(
+pub(crate) fn sample(
     ctx: &Context,
     files: &mut assets::ResourceFiles,
     graph_id: TagId,
@@ -144,7 +144,7 @@ pub(super) fn sample(
 /// Changes in triangle edge length under skinning, measured in model space.
 /// Count shared edges once per triangle, so the percentile has the same
 /// sampling density as the mesh. Coincident rest endpoints have no ratio.
-pub(super) fn deformation(piece: &Piece, nodes: &[Matrix]) -> serde_json::Value {
+pub(crate) fn deformation(piece: &Piece, nodes: &[Matrix]) -> serde_json::Value {
     let model = &piece.model.model;
     let points: Vec<_> = model
         .vertices

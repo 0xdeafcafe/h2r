@@ -46,7 +46,8 @@ impl App {
     }
 
     /// Save what is edited of the open map into the package saves go to: its
-    /// tags, and what is placed on its level once that is open.
+    /// tags and pictures, and what is placed on its level and changed of the
+    /// meshes once that is open.
     pub(crate) fn save_open_map(&mut self) -> Result<(), String> {
         if !self.session.is_open() {
             return self.save_map_tags();
@@ -89,6 +90,12 @@ impl App {
         self.creatures.on = on;
     }
 
+    /// Whether a tag or a bitmap's pixels has edits that no package has. A
+    /// mesh's are the level's ([`App::map_edited`]).
+    pub(crate) fn tags_unsaved(&self) -> bool {
+        self.tags.has_edits() || self.pictures_edited()
+    }
+
     /// Whether the tags differ from the disc's, saved or not.
     pub(crate) fn tags_changed(&self) -> bool {
         let tags = &self.tags;
@@ -98,22 +105,27 @@ impl App {
             || !tags.grown().is_empty()
             || !tags.grown_trees().is_empty()
             || !tags.copies().is_empty()
+            || self.pictures_changed()
     }
 
-    /// Save what is changed of the tags into the package saves go to.
+    /// Save what is changed of the tags and what is painted into the package
+    /// saves go to.
     pub(crate) fn save_map_tags(&mut self) -> Result<(), String> {
-        if !self.tags.has_edits() {
+        if !self.tags_unsaved() {
             self.info("No tag is changed");
             return Ok(());
         }
         let package = self.save_package(None)?;
-        let receipt = self.save_tags(TagsOf::Open, &package, None, None)?;
-        let line = receipt.line_to(&self.package_name(&package));
-        if receipt.clean() {
-            self.info(line);
-            return Ok(());
+        let mut left = Vec::new();
+        if self.pictures_edited() {
+            left.extend(self.keep_pictures(&package));
         }
-        Err(line)
+        if self.tags.has_edits() {
+            let receipt = self.save_tags(TagsOf::Open, &package, None, None)?;
+            let line = receipt.line_to(&self.package_name(&package));
+            if receipt.clean() { self.info(line) } else { left.push(line) }
+        }
+        if left.is_empty() { Ok(()) } else { Err(left.join(". ")) }
     }
 
     /// Show the level `session` has open beside the tags already read, with

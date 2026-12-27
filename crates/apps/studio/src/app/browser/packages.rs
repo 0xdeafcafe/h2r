@@ -149,6 +149,11 @@ impl App {
                 }
                 Ok(())
             }
+            // One a package adds is painted with no level open.
+            (Kind::Bitmap, _) => {
+                let opened = self.open_source_asset(&format!("item:{package}:{n}"), true);
+                if opened { Ok(()) } else { Err("Its picture did not read".to_owned()) }
+            }
             (Kind::Edits, _) => {
                 self.on_map(map)?;
                 let edits = package_doc::edits_of(&loaded, &item)?;

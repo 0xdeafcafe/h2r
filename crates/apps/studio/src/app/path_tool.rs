@@ -513,12 +513,8 @@ impl App {
     pub fn edits_beyond_lines(&self) -> Vec<&'static str> {
         let mut beyond = self.session.edits_beyond_lines();
         if self.level_goes_to_package() {
-            // A package was given the pictures as they are. The page keeps
-            // a picture as a file of its own.
-            #[cfg(feature = "native")]
+            // A package was given the pictures as they are.
             let pictures = self.textures.not_kept().is_empty();
-            #[cfg(not(feature = "native"))]
-            let pictures = false;
             beyond.retain(|kind| !matches!(*kind, "placements" | "areas" | "AI marks" | "encounters" | "plants" | "creatures" | "fog") && !(pictures && *kind == "bitmaps"));
         } else {
             beyond.extend(self.paths_unsaved().then_some("paths"));

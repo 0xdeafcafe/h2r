@@ -13,8 +13,8 @@ use tags::repo::TagKey;
 
 use super::{App, tag_api};
 use super::art_reads::{LightKey, MapKey};
-use super::edited_map::{AnyMap, Reader, edited_reader, open_reader};
-use super::model_view::{OwnHealth, Setup};
+use super::edited_map::{AnyMap, Reader, edited_reader, open_reader, with_moved};
+use super::model_view::{OwnHealth, Painting, Setup};
 
 const NO_OWN_HEALTH: &str = "Not in the browser: the copy is a new tag, which a package's build adds to a level";
 
@@ -24,6 +24,8 @@ pub(crate) struct ShownMap {
     /// The files its raw pointers select.
     files: Vec<(ResourceFile, PathBuf)>,
     patches: Vec<(u32, Vec<u8>)>,
+    /// What is painted on its pictures.
+    painting: Painting,
 }
 
 fn open_file(path: &Path) -> Result<hostfs::portable::File, String> {
@@ -31,6 +33,12 @@ fn open_file(path: &Path) -> Result<hostfs::portable::File, String> {
 }
 
 impl ShownMap {
+    /// The same with what is painted on its pictures, and with the pictures
+    /// that are new.
+    pub(crate) fn with_painting(self, painting: Painting) -> Self {
+        Self { painting, ..self }
+    }
+
     /// The map, and the files its raw pointers select.
     pub(crate) fn open(self) -> Result<(AnyMap, assets::ResourceFiles), String> {
         let ((r, region, name), files) = self.reader()?;
@@ -56,9 +64,10 @@ impl ShownMap {
 
     fn reader(self) -> Result<(Reader, assets::ResourceFiles), String> {
         let name = self.path.display().to_string();
-        let files = self.files()?;
+        let mut files = self.files()?;
+        let moved = self.painting.lay(&mut files)?;
         let reader = || -> Result<Reader, String> { Ok((Box::new(open_file(&self.path)?), None, name.clone())) };
-        Ok((edited_reader(reader, self.patches)?, files))
+        Ok((with_moved(|| edited_reader(reader, self.patches.clone()), &moved)?, files))
     }
 }
 
@@ -71,7 +80,7 @@ impl App {
             let shared = SHARED_CACHES.iter().map(|(which, name)| (*which, format!("{name}.map")));
             files.extend(shared.filter(|(_, name)| disc.has(name)).map(|(which, name)| (which, maps_path(&name))));
         }
-        Ok(ShownMap { path, files, patches: self.tags.patches() })
+        Ok(ShownMap { path, files, patches: self.tags.patches(), painting: Painting::default() })
     }
 
     pub fn open_shown_map_edited(&self) -> Result<AnyMap, String> {
@@ -89,35 +98,6 @@ impl App {
         LightKey::default()
     }
 
-    /// No picture is painted on here.
-    pub(crate) fn painted_now(&mut self) -> Vec<(TagId, u64)> {
-        Vec::new()
-    }
-
-    pub(super) fn is_painting(&self) -> bool {
-        false
-    }
-
-    /// How many pictures the bitmap at `path` has: none is added here.
-    pub(crate) fn image_count(&self, path: &str) -> u16 {
-        tag_api::bitmap_images(self.shown_tags(), path)
-    }
-
-    pub(super) fn grown_now(&self) -> u64 {
-        0
-    }
-
-    pub(crate) fn painted_shown_map(&mut self) -> Result<ShownMap, String> {
-        self.shown_map()
-    }
-
-    /// No picture goes with a step of the meshes here.
-    pub(super) fn carried_refusal(&self, _serial: u64, _undo: bool) -> Option<String> {
-        None
-    }
-
-    pub(super) fn carried_follow(&mut self, _serial: u64, _undo: bool) {}
-
     /// The files its raw pointers select.
     pub fn shown_raw_files(&self) -> Result<assets::ResourceFiles, String> {
         self.shown_map()?.files()
@@ -134,6 +114,12 @@ impl App {
     /// Why a mesh file can't be brought in as a model on a page.
     pub(crate) fn mesh_refusal(&self, _: TagId) -> Option<String> {
         Some("A model made of a file is a new tag, which a package's build adds to a level".to_owned())
+    }
+
+    /// Whether a render model is made of a file: none is here, as
+    /// [`Self::mesh_refusal`] says.
+    pub(crate) fn own_file(&self, _: TagId) -> Option<Result<(), String>> {
+        None
     }
 
     /// Why a look can't have a health of its own on a page.

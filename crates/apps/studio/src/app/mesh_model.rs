@@ -9,7 +9,6 @@
 //! raw data beside it. A Save puts the file in the package with the patch
 //! that makes the model of it (`edit_target`), and it is built in again when
 //! the map is opened ([`App::open_brought`]).
-use std::io::{self, Read, SeekFrom};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -18,11 +17,9 @@ use ::structure_import::model::{self as file, Plan, Take};
 use ::workspace::base::{Base, Shared};
 use ::workspace::brought::{self as onto, Mesh};
 use map::TagId;
-use scenario_edit::TagMove;
-use scenario_edit::save::move_tag;
 use serde_json::json;
 
-use super::edited_map::{ReadSeek, Reader, open_reader};
+use super::edited_map::{Built, MapBytes, Reader};
 use super::model_view::set;
 use super::package_doc;
 use super::tag_doc::{Brought, BroughtMap, TagDoc};
@@ -31,92 +28,12 @@ use super::{App, tag_api};
 /// The files a model is brought in from.
 pub(crate) const ENDINGS: &[&str] = &structure_import::EXTENSIONS;
 
-/// A map's bytes in the file or disc image that holds it.
-struct MapBytes {
-    from: Box<dyn ReadSeek>,
-    base: u64,
-    len: u64,
-    /// Where `from` is, when known: a read that starts there does not seek
-    /// it, which would drop its buffer.
-    at: Option<u64>,
-}
-
-impl MapBytes {
-    fn new(mut from: Box<dyn ReadSeek>, region: Option<(u64, u64)>) -> Result<Self, String> {
-        let (base, len) = match region {
-            Some(region) => region,
-            None => (0, from.seek(SeekFrom::End(0)).map_err(|e| e.to_string())?),
-        };
-        Ok(Self { from, base, len, at: None })
-    }
-}
-
-impl patch::Source for MapBytes {
-    fn size(&self) -> u64 {
-        self.len
-    }
-
-    fn read_at(&mut self, offset: u64, buf: &mut [u8]) -> io::Result<usize> {
-        let want = self.len.saturating_sub(offset).min(buf.len() as u64) as usize;
-        if want == 0 {
-            return Ok(0);
-        }
-        let at = self.base + offset;
-        if self.at != Some(at) {
-            self.from.seek(SeekFrom::Start(at))?;
-        }
-        self.at = None;
-        let n = self.from.read(&mut buf[..want])?;
-        self.at = Some(at + n as u64);
-        Ok(n)
-    }
-}
-
-/// A map's bytes with the models brought in built into them.
-struct Built {
-    overlay: Arc<Overlay>,
-    map: MapBytes,
-}
-
-impl patch::Source for Built {
-    fn size(&self) -> u64 {
-        self.overlay.len()
-    }
-
-    fn read_at(&mut self, offset: u64, buf: &mut [u8]) -> io::Result<usize> {
-        self.overlay.read_at(&mut self.map, offset, buf)
-    }
-}
-
 /// `reader` of a map, with the models brought into `doc` built into it.
 pub(super) fn with_models(reader: Reader, map: Option<&Arc<BroughtMap>>) -> Result<Reader, String> {
     let Some(map) = map else { return Ok(reader) };
     let (from, region, name) = reader;
     let source = Built { overlay: map.overlay.clone(), map: MapBytes::new(from, region)? };
     Ok((Box::new(patch::Reader::new(source)), None, name))
-}
-
-/// The map `reader` opens with `moved` in it: tags written whole after
-/// everything else, where a save writes them ([`move_tag`]). They name raw
-/// data that is there already.
-pub(super) fn with_moved(reader: impl Fn() -> Result<Reader, String>, moved: &[TagMove]) -> Result<Reader, String> {
-    if moved.is_empty() {
-        return reader();
-    }
-    let (from, region, name) = reader()?;
-    let mut map = open_reader(from, region, &name)?;
-    let mut editor = map.edit();
-    for tag in moved {
-        move_tag(&mut editor, tag).map_err(|e| format!("{name}: {e}"))?;
-    }
-    let runs = editor.over_source().map_err(|e| format!("{name}: {e}"))?;
-    let (from, region, name) = reader()?;
-    let map = MapBytes::new(from, region)?;
-    let mut overlay = Overlay::new(map.len);
-    for (at, bytes) in runs {
-        overlay.write_owned(at, bytes);
-    }
-    Ok((Box::new(patch::Reader::new(Built { overlay: Arc::new(overlay), map })), None, name))
 }
 
 /// The raw data of a map with models built into it: their meshes and

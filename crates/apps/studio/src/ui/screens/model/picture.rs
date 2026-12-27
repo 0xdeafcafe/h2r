@@ -14,8 +14,6 @@ use map::TagId;
 use scenario_edit::geometry::Camera;
 use scenario_edit::native_view::preview::Piece;
 
-#[cfg(not(feature = "native"))]
-use super::browser::laid::{Met, Shown, Skinned, stretch_inks};
 use super::bumps;
 use super::lay::Lay;
 use super::parts::{short, thousands, tidy};
@@ -24,7 +22,6 @@ use super::{Bench, Desk, Facts};
 use crate::app::art_reads::is_reading;
 use crate::app::map_pack::Picture;
 use crate::app::model_damage::hit::Blow;
-#[cfg(feature = "native")]
 use crate::app::model_view::laid::{Met, Shown, Skinned, stretch_inks};
 use crate::app::model_view::pick::{self, PartShape};
 use crate::app::model_view::raster::Canvas;

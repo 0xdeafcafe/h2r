@@ -87,6 +87,14 @@ impl Editor {
         self.level.as_ref().is_some_and(Session::is_dirty)
     }
 
+    pub fn placed_edited(&self) -> bool {
+        self.level_edited()
+    }
+
+    pub fn meshes_edited(&self) -> bool {
+        false
+    }
+
     pub fn tags_edited(&self) -> bool {
         false
     }
@@ -161,6 +169,26 @@ impl Editor {
     pub fn open_material(&mut self, _name: &str, _bytes: &[u8]) {}
 
     pub fn picture_came(&mut self, _name: String, _bytes: Vec<u8>) {}
+
+    pub fn picture_dropped(&mut self, _name: &str, _bytes: &[u8]) {}
+
+    pub fn takes_picture(_name: &str) -> bool {
+        false
+    }
+
+    pub fn new_picture(&mut self) {}
+
+    pub fn picture_in_front(&self) -> bool {
+        false
+    }
+
+    pub fn save_picture(&mut self) -> bool {
+        false
+    }
+
+    pub fn save_waits(&mut self) -> bool {
+        false
+    }
 
     pub fn save_material(&mut self) -> bool {
         false

@@ -38,6 +38,10 @@ use super::pose_backdrop_gpu::{self as backdrop, Scene, stage_view};
 use super::pose_background::Background;
 use crate::viewport::Gpu;
 
+#[path = "../object_picture/stood.rs"]
+mod stood;
+pub(crate) use stood::{Floor, Shot, Stood};
+
 /// No game runs beside the page to answer the stage's questions of one.
 const SEAMS: level_objects::Seams = level_objects::Seams::ALONE;
 
@@ -201,40 +205,6 @@ pub(crate) enum Stands<'a> {
     },
     /// Why the game's renderer does not draw it.
     Refused(&'a str),
-}
-
-/// One object of a picture.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Stood {
-    pub object: TagId,
-}
-
-impl Stood {
-    pub(crate) fn alone(object: TagId) -> Self {
-        Self { object }
-    }
-}
-
-/// The floor the objects of a picture stand on, which the page does not draw.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum Floor {
-    /// Under the first of them.
-    Under,
-}
-
-/// How the picture is taken.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Shot {
-    pub camera: Camera,
-    pub size: [u32; 2],
-    /// Where the clock of what moves in its materials stands; none is the
-    /// one the pictures share (`app::object_clock`).
-    pub seconds: Option<f64>,
-    /// By its colours alone, with what shines by itself.
-    pub flat: bool,
-    /// Behind it, as the screen shows it.
-    pub background: [f64; 3],
-    pub floor: Floor,
 }
 
 struct Target {
@@ -435,6 +405,14 @@ impl ObjectPicture {
     /// The picture as it last was.
     pub(crate) fn last(&self) -> Option<TextureId> {
         self.id.filter(|_| self.shows.is_some()).map(|id| id.texture_id())
+    }
+
+    /// The first of `stood` as `shot` has it, read again as its map is
+    /// edited.
+    pub(crate) fn stands(&mut self, app: &mut App, gpu: &mut Gpu<'_>, shot: Shot, stood: &[Stood]) -> Option<TextureId> {
+        let objects: Vec<TagId> = stood.iter().map(|s| s.object).collect();
+        self.follow(app, &objects, gpu.ctx);
+        self.draw(app, gpu, shot, stood)
     }
 
     /// The page draws a model's look and its pose plainly.

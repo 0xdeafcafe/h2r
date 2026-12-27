@@ -1,6 +1,7 @@
 # Picture
 
-Status: Built, in the desktop window. Painting a picture in layers and seeing
+Status: Built, in the desktop window and in the browser, where Make and the
+game's own drawing are left out. Painting a picture in layers and seeing
 it on the model as it is painted.
 Code: `crates/apps/studio/src/ui/screens/picture/` (`Picture`, `NewPicture`), `crates/apps/studio/src/ui/kit/easel.rs` (`Easel`), `crates/apps/studio/src/ui/kit/unwrap.rs` (`Unwrapped`), `crates/apps/studio/src/app/pixels.rs` (`Pixels`), `crates/apps/studio/src/app/own_picture.rs` (`OwnPicture`), `crates/apps/studio/src/app/bitmap_preview.rs`, `crates/apps/studio/src/app/picture_material.rs` (`Material`), `crates/tools/bitmap-edit`, `crates/tools/scenario-edit/src/native_view/surface.rs` (`Surface`).
 Tests: `ui::screens::picture`, `ui::kit::easel`, `ui::kit::unwrap`, `native_view::surface`, `app::own_picture`, `app::picture_files`, `app::bitmap_preview`, `app::picture_material`, `crates/tools/bitmap-edit/tests/`.
@@ -120,7 +121,7 @@ another object has the last two, **As it stands** and **From far**.
 | Stops a glow anywhere in its swing | While a glow that swings is painted a card after these has one swing of it side by side, on the thing as the page has it. A drag across stands the clock there, on everything that is drawn as in the game |
 | Paints its small picture from far too | **Paint it too**, on **From far** while what is painted is not on that one. **Paint it again** after more paint |
 
-`api::models::seen` reads them once, on a worker: the first-person model in
+`app::in_hands::seen` reads them once, on a worker: the first-person model in
 its rest clip, the weapon in the hand of the player's unit, the model by
 itself, and its sections for the furthest distance. What is painted is what
 differs from the lowest layer. `app::bitmap_preview::far` takes it to the small

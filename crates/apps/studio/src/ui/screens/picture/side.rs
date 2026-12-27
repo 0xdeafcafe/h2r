@@ -271,7 +271,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, at: Front, copy: u32, open: &mut bool, n
     ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
     let mut from = None;
     if Button::new("picture-in", "Bring in\u{2026}", "Puts a picture on as a new layer: a PNG, JPG, TGA, PSD or DDS, or drop one on the page").off(off).show(ui) {
-        from = bring::ask();
+        from = bring::ask(cx.app, bring::For::Layer);
     }
     ui.same_line_with_spacing(0.0, space::WORD);
     if Button::new("picture-out", "Write out\u{2026}", "Writes what is shown to a PNG").show(ui)

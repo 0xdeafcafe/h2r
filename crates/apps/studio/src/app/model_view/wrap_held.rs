@@ -106,7 +106,10 @@ impl App {
         if let Some((_, same)) = self.model_view.wraps.two.as_ref().filter(|(at, _)| *at == key) {
             return *same;
         }
-        let same = !pairs(&self.all_materials(b), &self.all_materials(a)).is_empty();
+        let two = (u64::from(a.0) << 32) | u64::from(b.0);
+        let read = self.disc().read(("two models", two), || Ok(!pairs(&self.all_materials(b), &self.all_materials(a)).is_empty()));
+        // While a page waits for the disc it is not known yet.
+        let Ok(same) = read else { return false };
         self.model_view.wraps.two = Some((key, same));
         same
     }
@@ -132,6 +135,7 @@ impl App {
         let most = if near { 1 } else { usize::MAX };
         let all: BTreeSet<usize> = self.model_copies(mode)?.into_iter().flat_map(|c| c.sections.into_iter().take(most)).collect();
         let targets: Vec<MeshTarget> = all.difference(&shared).map(|s| MeshTarget::new(TargetKind::ModeSection, mode, *s as u32)).collect();
+        // Those that do not read are counted as missing.
         self.open_meshes(&targets)?;
         let session = &self.modeling.session;
         let read: Vec<Opened> = targets.into_iter().filter_map(|t| Some((t, session.original(t)?.clone(), session.mesh(t)?.clone()))).collect();
@@ -158,7 +162,8 @@ impl App {
             let reshaped = reshaped.filter_map(|t| Some((session.original(t)?, session.mesh(t)?))).any(|(was, now)| !one_shape(was, now));
             return Err(if reshaped { RESHAPED } else { NOTHING }.to_owned());
         }
-        let wears = pairs(&self.all_materials(other), &self.all_materials(mode));
+        let two = (u64::from(mode.0) << 32) | u64::from(other.0);
+        let wears = self.disc().read(("wears of two models", two), || Ok(pairs(&self.all_materials(other), &self.all_materials(mode))))?;
         let (steps, lost) = matched(&near, &far, &wears)?;
         let mut said = Vec::new();
         if missing > 0 {

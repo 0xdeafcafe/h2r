@@ -29,7 +29,7 @@ use map::TagId;
 
 use super::bitmap_preview::{NormalAxes, Role, role_of};
 use super::picture_copies::{Own, Whole};
-use super::sound_import::package_dir;
+use super::into_package::package_dir;
 use super::side_reads::Want;
 use super::textures::BitmapAction;
 use super::{Action, App};
@@ -571,7 +571,7 @@ impl App {
                 && let Some(pkg) = package.map(str::to_owned).or_else(|| own.as_ref().map(|o| o.package.clone())).or_else(|| self.edit_target())
                 && let Ok(dir) = package_dir(&self.data_root(), &pkg)
             {
-                let read = |p: &str| std::fs::read(dir.join(p)).ok();
+                let read = |p: &str| hostfs::read(dir.join(p)).ok();
                 if let Some(mut saved) = Doc::load(&file_name(&tag, at.image), &read)? {
                     // The saved layers win over the disc's pixels: they are
                     // what the package patches the tag to. What was painted
@@ -691,7 +691,7 @@ impl App {
         if self.pixels.refusal(id).is_some() {
             return false;
         }
-        let world = self.session.world_rev();
+        let world = self.picture_world();
         let opened = if self.copy_in_front(tag, at) { Ok(()) } else { self.picture_open(tag, at, None) };
         let opened = opened.and_then(|()| match self.pixels.doc {
             Some(_) => Ok(()),
@@ -701,7 +701,10 @@ impl App {
             },
         });
         if let Err(why) = opened {
-            self.pixels.failed = Some((world, id, why));
+            // Bytes that are on their way are no refusal.
+            if !super::art_reads::is_reading(&why) {
+                self.pixels.failed = Some((world, id, why));
+            }
             return false;
         }
         self.pixels_follow();
@@ -713,7 +716,7 @@ impl App {
     pub fn picture_waits(&mut self, id: TagId) -> bool {
         self.sync_textures();
         self.sync_tags();
-        let want = Want::Bitmap { rev: self.session.world_rev(), tag: id };
+        let want = Want::Bitmap { rev: self.picture_world(), tag: id };
         !self.textures.open.contains_key(&id) && self.pixels.refusal(id).is_none() && self.read_waits(&want, None)
     }
 
@@ -754,13 +757,15 @@ impl App {
     /// next shown.
     fn pixels_world(&mut self) {
         self.sync_textures();
-        let world = self.session.world_rev();
+        let world = self.picture_world();
         if self.pixels.world == Some(world) {
             return;
         }
         let first = self.pixels.world.replace(world).is_none();
-        // A copy is made from its picture, which is another now.
-        let of_copy = self.pixels.front().filter(|(.., copy)| *copy > 0);
+        // A copy is made from its picture, which is another now. In the
+        // browser that picture is read over some frames, so any is put away:
+        // its page opens it again.
+        let of_copy = self.pixels.front().filter(|(.., copy)| *copy > 0 || cfg!(not(feature = "native")));
         if of_copy.is_some() {
             if let Some(d) = self.pixels.doc.as_mut() {
                 d.picture_mut().cancel_stroke();
@@ -776,10 +781,12 @@ impl App {
         }
         if let Some((tag, at, copy)) = of_copy {
             // One that is gone from here has nothing in front.
-            let _ = self.picture_open_copy(&tag, at, copy, None);
+            if cfg!(feature = "native") {
+                let _ = self.picture_open_copy(&tag, at, copy, None);
+            }
             return;
         }
-        let Some(tag) = self.pixels.tag.clone().filter(|_| !first || self.session.is_open()) else {
+        let Some(tag) = self.pixels.tag.clone().filter(|_| !first || self.has_bitmaps()) else {
             return;
         };
         if let Some(d) = self.pixels.doc.as_mut() {
@@ -1393,7 +1400,7 @@ impl App {
         // Once the patch names them no more: a package that names a file it
         // does not have cannot be read.
         for file in &beside.gone {
-            match std::fs::remove_file(dir.join(file)) {
+            match hostfs::remove_file(dir.join(file)) {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("{file}: {e}")),
                 _ => {}
             }
@@ -1408,6 +1415,9 @@ impl App {
         let (mut held, mut missed) = (Vec::new(), Vec::new());
         let mut done = Vec::new();
         let tags: Vec<String> = self.pixels.unsaved().map(str::to_owned).collect();
+        // One that another package adds is saved on its own page.
+        let theirs = |tag: &String| self.own_picture_of(tag).is_some_and(|own| own.package != id);
+        let tags: Vec<String> = tags.into_iter().filter(|tag| !theirs(tag)).collect();
         for tag in tags {
             for at in self.pixels.edited_of(&tag) {
                 if self.not_flat(&tag, at.image).is_some() {
@@ -1478,7 +1488,7 @@ pub(super) fn write_files(dir: &std::path::Path, files: &[(String, Vec<u8>)]) ->
     for (rel, bytes) in files {
         let path = dir.join(rel);
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+            hostfs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
         }
         content::store::write_atomic(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
     }

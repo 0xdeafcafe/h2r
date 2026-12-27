@@ -61,10 +61,14 @@ use super::map_pack::Picture;
 use super::model_view::{self, Orbit, raster::Canvas};
 use super::object_picture::Stood;
 use super::tag_browse::AnyMap;
-use crate::api::models::seen::{self, Bases, Way};
+use crate::app::in_hands::seen::{self, Bases, Way};
 
 mod bands;
 mod far;
+#[cfg(feature = "native")]
+mod game;
+#[cfg(not(feature = "native"))]
+#[path = "bitmap_preview/game_off.rs"]
 mod game;
 mod shading;
 mod shared;

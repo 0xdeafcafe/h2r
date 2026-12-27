@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 use scenario_edit::native_view::invert;
 use scenario_edit::native_view::preview::Matrix;
 
+#[cfg(feature = "native")]
 use super::super::anim::AnimError;
 use super::super::pose_ik;
 use super::super::tag_doc::{Access, TagWrite};
@@ -700,11 +701,17 @@ impl App {
                 return Err(format!("the skin of {} follows {name}", session.name(t).unwrap_or("a part")));
             }
         }
+        #[cfg(feature = "native")]
         for (&graph, _) in kin.iter().filter(|(_, l)| **l == &JMAD) {
             let used = self.anim_moving(graph, n).map_err(|e: AnimError| e.to_string())?;
             if !used.is_empty() {
                 return Err(format!("{} it: {}", if used.len() == 1 { "1 clip uses".into() } else { format!("{} clips use", used.len()) }, some_of(&used)));
             }
+        }
+        // The Rig screen, which takes bones out, is h2studio's.
+        #[cfg(not(feature = "native"))]
+        if kin.values().any(|l| *l == &JMAD) {
+            return Err(format!("only h2studio reads which clips move {name}"));
         }
         Ok(())
     }
