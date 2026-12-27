@@ -12,6 +12,9 @@ Switch: none.
 | [Tags](tags.md) | The form, its search and its bytes |
 | [Start](start.md), [Material](material.md), [Effect](effect.md), [Picture](picture.md) | One screen each |
 | [Model](model.md), [Rig](rig.md), [Animation](animation.md), [Cinematic](cinematic.md) | Things, their bones and how they move |
+| [Colour](colour.md) | One colour, a gradient, or many colours at once |
+| [Level textures](level-textures.md) | A level's pictures as a sheet, recoloured together as its own copies |
+| [Wrap](wrap.md) | How a picture lies on a model, from either side |
 | [Sound](sound.md) | One sound: its tracks, its changes and where it goes |
 | [Voice](voice.md) | One voice: its lines, new ones for it, and what it needs first |
 | [Game types](game-types.md) | A game type's script, its options, its scenarios and the game that plays it |
