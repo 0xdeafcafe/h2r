@@ -524,11 +524,11 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("open-source", M::File, "Open", Some(Icon::Disc), "Open disc or map...", "Open a disc image or a .map file", R::Window(W::OpenSource)).key(K::OpenSource),
     def("open-folder", M::File, "Open", Some(Icon::FolderOpen), "Open maps folder...", "Open a folder of .map files", R::Window(W::OpenFolder)),
     def("open-package", M::File, "Open", Some(Icon::Package), "Open package...", "A local package, or one made for the open scenario", R::Window(W::OpenPackage)),
-    def("games", M::File, "Sources", None, "Games", "Your discs and folders of maps, and what opens from them", R::Row(Row::Games)),
+    def("games", M::File, "Sources", Some(Icon::Disc), "Games", "Your discs and folders of maps, and what opens from them", R::Row(Row::Games)),
     def("save", M::File, "Save", Some(Icon::Save), "Save", "Save the document in front", R::Command(MenuCommand::Save)).key(K::Save),
     def("save-all", M::File, "Save", Some(Icon::SaveAll), "Save all", "Save every document with unsaved work", R::Act(save_all)).key(K::Row("save-all")).when(unsaved),
-    def("close-scenario", M::File, "Save", None, "Close scenario", "Close the open scenario, asking about its edits", R::Window(W::CloseScenario)),
-    def("bring-back-map", M::File, "Save", None, "Bring back the replaced map", "The map the open one took the place of: the two swap", R::Window(W::BringBackMap)),
+    def("close-scenario", M::File, "Save", Some(Icon::Close), "Close scenario", "Close the open scenario, asking about its edits", R::Window(W::CloseScenario)),
+    def("bring-back-map", M::File, "Save", Some(Icon::Undo), "Bring back the replaced map", "The map the open one took the place of: the two swap", R::Window(W::BringBackMap)),
     def("replace-structure", M::File, "Import", Some(Icon::Mesh), "Replace structure from mesh...", "Swap the level's structure for a mesh", R::Window(W::ReplaceStructure)),
     def("import-png", M::File, "Import", Some(Icon::Picture), "Bring in a picture...", "Put a picture's file on the one in front", R::Window(W::ImportPng)),
     def("export-map", M::File, "Export", Some(Icon::Upload), "Export map for this game...", "Write the open scenario as a .map file", R::Window(W::ExportMap)).key(K::ExportMap),
@@ -538,15 +538,15 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("export-structure", M::File, "Export", Some(Icon::Mesh), "Export structure as GLB...", "Write the level's structure as a GLB mesh", R::Window(W::ExportStructure)),
     def("export-png", M::File, "Export", Some(Icon::Picture), "Write out the picture...", "Write the picture in front as a PNG", R::Window(W::ExportPng)),
     // Codex's rows: agent methods.
-    def("codex-status", M::File, "New picture", None, "Codex status", "Whether Codex is signed in and ready", R::Methods(&["codex.status"])),
+    def("codex-status", M::File, "New picture", Some(Icon::Info), "Codex status", "Whether Codex is signed in and ready", R::Methods(&["codex.status"])),
     def("codex-sign-in", M::File, "New picture", None, "Codex: Sign in", "Sign Codex in for picture generation", R::Methods(&["codex.sign_in"])),
     def("codex-sign-out", M::File, "New picture", None, "Codex: Sign out", "Sign Codex out on this Mac", R::Methods(&["codex.sign_out"])),
-    def("codex-test", M::File, "New picture", None, "Codex: Test", "Make one small picture to test Codex", R::Methods(&["codex.test"])),
-    def("codex", M::File, "New picture", None, "Codex", "Codex's settings, for the pictures it makes", R::Methods(&["codex.status", "codex.model", "codex.sign_in", "codex.sign_out", "codex.test", "asset.new.open"])),
+    def("codex-test", M::File, "New picture", Some(Icon::Picture), "Codex: Test", "Make one small picture to test Codex", R::Methods(&["codex.test"])),
+    def("codex", M::File, "New picture", Some(Icon::Settings), "Codex", "Codex's settings, for the pictures it makes", R::Methods(&["codex.status", "codex.model", "codex.sign_in", "codex.sign_out", "codex.test", "asset.new.open"])),
     // Edit: follows the keyboard's focus.
     def("undo", M::Edit, "", Some(Icon::Undo), "Undo", "Undo the last edit of the focused document", R::Command(MenuCommand::Undo)).key(K::Undo),
     def("redo", M::Edit, "", Some(Icon::Redo), "Redo", "Redo the edit undone last", R::Command(MenuCommand::Redo)).key(K::Redo),
-    def("cut", M::Edit, "Clipboard", None, "Cut", "Cut from the focused panel", R::Clip(K::Cut)).key(K::Cut),
+    def("cut", M::Edit, "Clipboard", Some(Icon::Slice), "Cut", "Cut from the focused panel", R::Clip(K::Cut)).key(K::Cut),
     def("copy", M::Edit, "Clipboard", Some(Icon::Copy), "Copy", "Copy from the focused panel", R::Clip(K::Copy)).key(K::Copy),
     def("paste", M::Edit, "Clipboard", Some(Icon::Paste), "Paste", "Paste into the focused panel", R::Clip(K::Paste)).key(K::Paste),
     def("duplicate", M::Edit, "Selection", Some(Icon::Duplicate), "Duplicate", "Copy the selected placements in place", R::Command(MenuCommand::Duplicate)).key(K::Duplicate),
@@ -569,10 +569,10 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("light-lens", M::View, "Show", Some(Icon::Sky), "Sky and air", "The level's day, its sky, its clouds and its air", R::Window(W::LightLens)).key(K::LightLens),
     def("review", M::View, "Show", Some(Icon::Done), "Review", "The review queue, in its pane at the foot", R::Window(W::Review)),
     def("assistant", M::View, "Show", Some(Icon::Chat), "Assistant", "Ask Claude or Codex about what is open, and have it make changes", R::Window(W::Assistant)).key(K::Row("assistant")),
-    def("fold-panes", M::View, "Layout", None, "Fold the panes away", "Leaves the document alone in the window", R::Window(W::FoldPanes)).key(K::FoldPanes),
+    def("fold-panes", M::View, "Layout", Some(Icon::Split), "Fold the panes away", "Leaves the document alone in the window", R::Window(W::FoldPanes)).key(K::FoldPanes),
     def("lock-layout", M::View, "Layout", Some(Icon::Lock), "Lock layout", "Keep every pane where it is, at the size it is", R::Window(W::LockLayout)),
-    def("side-panel", M::View, "Layout", None, "Side panel", "Show the Inspector and the World's tools", R::Window(W::SidePanel)),
-    def("dock-side", M::View, "Layout", None, "Side panel on the other edge", "Move the side panel to the other edge", R::Window(W::DockSide)),
+    def("side-panel", M::View, "Layout", Some(Icon::Split), "Side panel", "Show the Inspector and the World's tools", R::Window(W::SidePanel)),
+    def("dock-side", M::View, "Layout", Some(Icon::Split), "Side panel on the other edge", "Move the side panel to the other edge", R::Window(W::DockSide)),
     def("reset-layout", M::View, "Layout", Some(Icon::Refresh), "Reset layout", "Put every pane back where it starts", R::Window(W::ResetLayout)),
     // Level: which one is open and its own pages, then the World's tools
     // in the strip's order and groups, under the strip's names.
@@ -623,7 +623,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("stop", M::Game, "Run", Some(Icon::Stop), "Stop", "Stop the game and return to the editor", R::Window(W::Stop)).panel_key("Stop the game"),
     def("pause", M::Game, "Run", Some(Icon::Pause), "Pause", "Hold the game where it is", R::Window(W::Pause)).panel_key("Pause or resume the game"),
     def("resume", M::Game, "Run", Some(Icon::Play), "Resume", "Let the paused game run again", R::Window(W::Resume)),
-    def("step", M::Game, "Run", None, "Step", "Run the paused game a few ticks", R::Window(W::Step)),
+    def("step", M::Game, "Run", Some(Icon::ToEnd), "Step", "Run the paused game a few ticks", R::Window(W::Step)),
     def("hand-controller", M::Game, "Run", Some(Icon::Controller), "Hand over the controller", "To the game you play, or back to the Free cam", R::Act(hand_over_controller)).when(controller_stays),
     def("take-over", M::Game, "Run", Some(Icon::Hand), "Get in or take over", "Drive or be what is picked, or what the player looks at", R::Act(take_over)).when(nobody),
     def("give-back", M::Game, "Run", Some(Icon::Hand), "Get out or give back", "Out of the vehicle, or back to your own body", R::Act(give_back)).when(own_body),
@@ -883,13 +883,13 @@ mod tests {
     }
 
     #[test]
-    fn file_menu_keeps_plain_rows_and_distinct_save_icons() {
+    fn file_menu_shares_command_art_and_distinguishes_save_all() {
         for (id, icon) in [
-            ("games", None),
+            ("games", Some(Icon::Disc)),
             ("save", Some(Icon::Save)),
             ("save-all", Some(Icon::SaveAll)),
-            ("close-scenario", None),
-            ("bring-back-map", None),
+            ("close-scenario", Some(Icon::Close)),
+            ("bring-back-map", Some(Icon::Undo)),
             ("quit", None),
         ] {
             assert_eq!(get(id).icon, icon, "{id}");
