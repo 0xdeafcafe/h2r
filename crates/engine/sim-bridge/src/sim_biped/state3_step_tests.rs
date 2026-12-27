@@ -3,7 +3,8 @@
 //! without running). `e4050` runs in the lifted body; so do `e16b0`, `e1a80`
 //! and `e0e00`, which run as kernels on the typed side (their frames lie
 //! below the one compared), and `e1b60`, which the animation start runs
-//! in Rust on the typed side. Other callees are stubs. What a callee
+//! in Rust on the typed side. So do `1ecef0` and `1ed430`
+//! ([`state3_step::relax`]), which also have their own comparisons. Other callees are stubs. What a callee
 //! would leave in the frame is written into it first, on both sides. The body, the
 //! cluster rows and the frame are compared. Each seed fills the body, the
 //! definitions and the frame with pseudo-random words, sets the words the
@@ -14,8 +15,11 @@ use guest_layout::datum::layout::DATA;
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, Regs, Ret};
 use guest_layout::points;
 use sim_objects::biped::place;
+use sim_objects::biped::ragdoll_transition::TRANSITION_RATE;
 use sim_objects::biped::state1::{START_FRAME_BYTES, callee as s1, global as s1g};
 use sim_objects::biped::state3_step::{self, callee as a, global as g};
+use sim_objects::damage::guest::GuestMem;
+use sim_objects::kinds::biped::tail;
 use sim_objects::x80::f80_from_f64;
 
 use crate::lifted_diff::{Answer, Case, Rng, STACK, Stub, Writes, check_masked, fill, put, putf};
@@ -42,6 +46,10 @@ const TAG: u32 = 0xe3e3_0009;
 const TAG2: u32 = 0xe3e3_000a;
 const HANDLE: u32 = 3;
 const NONE: u32 = u32::MAX;
+/// The body's timer block.
+const TIMER: u32 = 0x3ec;
+const RELAX_SECONDS: u32 = 0x0045_dc5c;
+const ACCELERATION_SECONDS: u32 = 0x0045_dc68;
 
 async fn entry(cx: Cx) -> EntryResult {
     let e = cx.entry();
@@ -126,7 +134,11 @@ fn check(seed: u32, state: u8) -> bool {
     put(&mut w, g::WAKE_VECTOR, 0x1111_2222);
     put(&mut w, g::CLOCK, CLOCK_AT);
     w.push((CLOCK_AT + 2, 30u16.to_le_bytes().to_vec()));
-    put(&mut w, CLOCK_AT + 8, rng.next() & 0xffff);
+    // `1ec5f0`, which the lifted side runs: the tick length, the rate and
+    // a start tick, or none.
+    putf(&mut w, CLOCK_AT + 4, 1.0 / 30.0);
+    putf(&mut w, TRANSITION_RATE, 2.0);
+    put(&mut w, tail::STATE3_STAMP.at(BODY), rng.pick(&[NONE, 0, 0x8000]));
     for i in 0..3u32 {
         putf(&mut w, VEC_A + 4 * i, rng.float());
         putf(&mut w, VEC_B + 4 * i, rng.float());
@@ -136,6 +148,8 @@ fn check(seed: u32, state: u8) -> bool {
         (g::K_ONE, 1.0f32),
         (g::K_RATE, 1.0),
         (0x0045_dc70, 1.0e-3),
+        (RELAX_SECONDS, 0.2),
+        (ACCELERATION_SECONDS, 0.1),
         (0x0045_dd1c, 2.0),
         (0x0045_dc28, -1.0),
         (0x0045_dc0c, 0.5),
@@ -156,12 +170,14 @@ fn check(seed: u32, state: u8) -> bool {
     w.push((f + place::slot::RECORD + 4, vec![rng.pick(&[0, 1, 2, 2, 0x80]) as u8]));
 
     let pass = |rng: &mut Rng| u32::from(rng.next() % 8 != 0);
-    let (unit, gate, start, cluster) = (pass(&mut rng), pass(&mut rng), pass(&mut rng), pass(&mut rng));
+    let (gate, start) = (pass(&mut rng), pass(&mut rng));
+    let now = rng.next() & 0xffff;
+    put(&mut w, CLOCK_AT + 8, now);
+    timer_block(&mut w, BODY + TIMER, now, &mut rng);
     let animation = ANIMATIONS[rng.next() as usize % 4];
     let object_new = rng.pick(&[NONE, 5, 7, 7, 2]);
     let st0 = f80_from_f64(f64::from(0.5 + (rng.next() % 8) as f32 * 0.25));
     let stubs = [
-        Stub::new(a::UNIT_GATE, 0, 0, unit),
         Stub::new(a::STATE_GATE, 1, 4, gate),
         Stub { script: animation, ..Stub::new(a::ANIMATION_READY, 1, 4, 0) },
         Stub { edx_low: true, ..Stub::new(a::SETTLE, 1, 4, 0) },
@@ -171,10 +187,8 @@ fn check(seed: u32, state: u8) -> bool {
         Stub::new(place::callee::TRY, 7, 0x1c, rng.pick(&[0, 1, 0x100, 0xffff_ff01])),
         Stub::new(place::callee::APPLY, 7, 0x1c, start),
         Stub::new(s1::UNIT_RESET, 0, 0, 0),
-        Stub { xmm0: rng.pick(&[0, 1.0f32.to_bits(), 0.5f32.to_bits()]), ..Stub::new(s1::FADE, 0, 0, 0) },
         Stub::new(s1::CHANNEL_WEIGHT, 1, 4, 0),
         Stub { xmm0: rng.pick(&[0, 1.0f32.to_bits()]), ..Stub::new(s1::RECORD_WEIGHT, 0, 0, 0) },
-        Stub::new(a::CLUSTER, 1, 4, cluster),
         Stub::new(a::CLUSTER_OBJECT, 1, 4, object_new),
         Stub { st0: Some(st0), ..Stub::new(a::RANDOM_RANGE, 2, 8, 0) },
         Stub { xmm0: (1.0 + (rng.next() % 3) as f32).to_bits(), ..Stub::new(a::RECORD_WEIGHT, 0, 0, 0) },
@@ -203,6 +217,108 @@ fn the_typed_state3_step_matches_the_lifted_one() {
             if !check(seed, state) {
                 return;
             }
+        }
+    }
+}
+
+/// The timer block's bytes and recorded death, around `now`. The bytes at
+/// `+11` and `+12` are the caller's to set.
+fn timer_block(w: &mut Writes, timer: u32, now: u32, rng: &mut Rng) {
+    for at in [0x0c, 0x0e] {
+        w.push((timer + at, vec![rng.pick(&[0, 1]) as u8]));
+    }
+    // Both sides of the six tick wait.
+    w.push((timer + 0x10, vec![rng.pick(&[0, 5, 6, 7, 0xff]) as u8]));
+    let age = rng.pick(&[0, 2, 3, 4, 100, 0xffff_ffff]);
+    put(w, timer + 0x60, rng.pick(&[NONE, now.wrapping_sub(age), now.wrapping_sub(age)]));
+    put(w, timer + 0x64, rng.next() & 7);
+    for k in 0..3 {
+        put(w, timer + 0x68 + 4 * k, rng.next());
+    }
+}
+
+/// The waits' clock and constants.
+fn waits(w: &mut Writes, rng: &mut Rng) -> u32 {
+    let now = rng.next() & 0xffff;
+    put(w, g::CLOCK, CLOCK_AT);
+    w.push((CLOCK_AT + 2, rng.pick(&[30u32, 60, 0, 0xffff]).to_le_bytes()[..2].to_vec()));
+    put(w, CLOCK_AT + 8, now);
+    putf(w, RELAX_SECONDS, 0.2);
+    putf(w, ACCELERATION_SECONDS, 0.1);
+    now
+}
+
+async fn can_relax_entry(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let rt = Rt::new(&cx, e.esp);
+    let relaxes = state3_step::relax::can_relax(&rt, e.eax);
+    Ok(Ret::new(u32::from(relaxes), 0))
+}
+
+fn can_relax_fn(cx: Cx) -> EntryFuture {
+    Box::pin(can_relax_entry(cx))
+}
+
+async fn death_acceleration_entry(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let out = cx.arg(0)?;
+    let mut rt = Rt::new(&cx, e.esp);
+    let death = state3_step::relax::death_acceleration(&rt, e.ecx);
+    if let Some(death) = death {
+        rt.write_u32(out, death.node);
+        for (k, word) in (0..).zip(death.vector) {
+            rt.write_u32(e.esi + 4 * k, word);
+        }
+    }
+    Ok(Ret::new(u32::from(death.is_some()), 4))
+}
+
+fn death_acceleration_fn(cx: Cx) -> EntryFuture {
+    Box::pin(death_acceleration_entry(cx))
+}
+
+#[test]
+fn can_relax_matches_the_lifted_one() {
+    for seed in 1..=200 {
+        let mut rng = Rng::new(seed);
+        let mut w = Writes::new();
+        let now = waits(&mut w, &mut rng);
+        timer_block(&mut w, BODY, now, &mut rng);
+        w.push((BODY + 0x11, vec![rng.pick(&[0, 1, 1, 1]) as u8]));
+        w.push((BODY + 0x12, vec![rng.pick(&[0, 0, 0, 1]) as u8]));
+        let case = Case {
+            point: 0x001e_cef0,
+            writes: &w,
+            regs: Regs { eax: BODY, ..Default::default() },
+            stack: &[],
+            stubs: &[],
+            watch: &[],
+        };
+        if !check_masked(&format!("1ecef0 seed {seed}"), &case, &can_relax_fn, u32::MAX) {
+            return;
+        }
+    }
+}
+
+#[test]
+fn death_acceleration_matches_the_lifted_one() {
+    for seed in 1..=200 {
+        let mut rng = Rng::new(seed);
+        let mut w = Writes::new();
+        let now = waits(&mut w, &mut rng);
+        timer_block(&mut w, BODY, now, &mut rng);
+        fill(&mut w, VEC_A, 0x10, &mut rng);
+        put(&mut w, VEC_B, rng.next());
+        let case = Case {
+            point: 0x001e_d430,
+            writes: &w,
+            regs: Regs { ecx: BODY, esi: VEC_A, ..Default::default() },
+            stack: &[VEC_B],
+            stubs: &[],
+            watch: &[(VEC_A, 0x10), (VEC_B, 4)],
+        };
+        if !check_masked(&format!("1ed430 seed {seed}"), &case, &death_acceleration_fn, 0xff) {
+            return;
         }
     }
 }

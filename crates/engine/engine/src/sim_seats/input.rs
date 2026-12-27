@@ -242,7 +242,7 @@ pub fn look_rates(m: &mut impl Memory, user: u32) -> Result {
     word(&mut r, 4, m.u32(SENSITIVITY_RATES[1] + 4 * sensitivity)?);
     // Only to read them as the original does: both are overwritten above.
     let _ = (m.u32(DEFAULT_RATES[0])?, m.u32(DEFAULT_RATES[1])?);
-    r[8..0x18].copy_from_slice(&[0, 4, 2, 3, 1, 5, 6, 7, 0xc, 0xd, 0xe, 0xf, 0xa, 0xb, 0, 1]);
+    r[8..0x18].copy_from_slice(&sim_players::gamepad_preferences::default_preferences().buttons);
     half(&mut r, 0x18, u16::from(p[5].min(3)));
     match p[4] {
         1 => (r[0xe], r[0xf]) = (7, 6),

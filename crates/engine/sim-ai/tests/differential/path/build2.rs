@@ -6,7 +6,27 @@
 //! The words a case leaves as the stack held them are masked: the high half of a record's point's last dword.
 
 use sim_ai::case::{Case, Cmp, Fixture, RAW_BASE};
-use sim_ai::entry::{Args, Reg};
+use sim_ai::entry::{Args, Entry, Reg, Ret, RetKind, Sig, Slot};
+
+/// `272740` runs under native callers only. This gives the oracle retail's registers for it.
+pub fn attractor_entries(addr: u32) -> Option<Entry> {
+    fn vector(cx: &mut sim_ai::AiCx<'_>, at: u32) -> [f32; 3] {
+        std::array::from_fn(|i| f32::from_bits(cx.mem_u32(at.wrapping_add(4 * i as u32))))
+    }
+
+    (addr == 0x272740).then(|| {
+        Entry::new(addr, Sig::new(&[Reg::Eax, Reg::Edx, Reg::Esi, Reg::Ecx], 0, RetKind::None), |cx, args| {
+            Box::pin(async move {
+                let (start, end, near) = (vector(cx, args.eax()), vector(cx, args.edx()), vector(cx, args.esi()));
+                let out = sim_ai::path::build2::closest_point_to_attractor(start, end, near);
+                for (i, v) in out.into_iter().enumerate() {
+                    cx.set_mem_u32(args.ecx() + 4 * i as u32, v.to_bits());
+                }
+                Ret::none()
+            })
+        })
+    })
+}
 
 /// The out blocks of `270750`: the cost, the near distance and the direction.
 const OUT: u32 = RAW_BASE;
@@ -288,6 +308,16 @@ fn start_goal_masked(f: &mut Fixture) {
     masks(f);
 }
 
+/// `272740`: a segment and the point it is measured from.
+fn segment_args(start: [f32; 3], end: [f32; 3], near: [f32; 3]) -> Args {
+    let words = |v: [f32; 3]| v.map(f32::to_bits);
+    Args::none()
+        .with_mem(Slot::Reg(Reg::Eax), &words(start))
+        .with_mem(Slot::Reg(Reg::Edx), &words(end))
+        .with_mem(Slot::Reg(Reg::Esi), &words(near))
+        .with_mem(Slot::Reg(Reg::Ecx), &[0; 3])
+}
+
 pub fn cases() -> Vec<Case> {
     use Cmp::*;
     vec![
@@ -312,6 +342,11 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x2715a0, "no first record: the counter wraps to 0", seed: wrapping, args: search_args(), compare: [Ret, Raw]),
         sim_ai::case!(0x271630, "an open list of one entry has nothing to expand", seed: start_masked, args: loop_args(), compare: [Ret, Raw]),
         sim_ai::case!(0x271630, "a popped record at the goal's sector is the best", seed: reaches_goal, args: loop_args(), compare: [Ret, Raw]),
+        sim_ai::case!(0x272740, "a point on the segment", seed: |_| {}, args: segment_args([3.5, 1.1, 0.2], [5.7, 1.3, -0.1], [3.0, 1.0, 0.3]), compare: [Mem]),
+        sim_ai::case!(0x272740, "before the start: the end", seed: |_| {}, args: segment_args([1.0, 1.1, 0.0], [2.5, 1.5, 0.0], [3.0, 1.0, 0.3]), compare: [Mem]),
+        sim_ai::case!(0x272740, "past the end: the end", seed: |_| {}, args: segment_args([9.0, 1.1, 0.0], [9.5, 1.5, 0.1], [3.0, 1.0, 0.3]), compare: [Mem]),
+        sim_ai::case!(0x272740, "a segment with no length: the start", seed: |_| {}, args: segment_args([4.0, 1.1, 0.0], [4.0, 1.1, 0.0], [3.0, 1.0, 0.3]), compare: [Mem]),
+        sim_ai::case!(0x272740, "a length that is not a number: the start", seed: |_| {}, args: segment_args([4.0, 1.1, 0.0], [f32::NAN, 1.1, 0.0], [3.0, 1.0, 0.3]), compare: [Mem]),
         sim_ai::case!(0x272700, "a sector's record in its own slot", seed: plain, args: record_args(0x42), compare: [Ret, Raw]),
         sim_ai::case!(0x272700, "no record for the sector", seed: plain, args: record_args(0x43), compare: [Ret, Raw]),
         sim_ai::case!(0x272700, "an empty hash", seed: none, args: record_args(0x41), compare: [Ret, Raw]),

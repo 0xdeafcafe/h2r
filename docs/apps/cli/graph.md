@@ -79,6 +79,7 @@ affect the lift. Keep the reports with the local tables.
 | `summary.json` | Image hash, keep digest, discovered and emitted counts, symbol coverage and one joint replay of the selected batches |
 | `functions.tsv` | Each emitted address, symbol, aliases, guest bytes, first keep reason, callers, pointer slots, interior sites, Rust calls or resumes, gap evidence and instruction shape |
 | `edges.tsv` | Source, edge kind, target address and owning entry for transfers into live code. Stored sources are table slots. Rust sources use zero. |
+| `jump-targets.tsv` | CFG jump and switch targets. A held interior address outside this set keeps its owner reachable without declaring a callable entry. |
 | `tables.tsv` | Contiguous runs of code pointers, live and dropped readers, slots pointed to by data and emitted targets |
 | `batches.tsv` | Proposed entry addresses, estimated losses, replayed losses and any proposed entries that stay live |
 
@@ -289,3 +290,392 @@ An entry is a CALL or JUMP that reaches the function through the runner. A funct
 - The database builds by piping SQL to `sqlite3`; the queries read it with `sqlite3 -json`. No test runs the tool.
 - Regions have no extents except where a source gives one, so a region matches by its start address (`--span` widens it by hand). Store address lists that are arrays rather than constants are not read.
 - Pointer tracking stops at block ends and calls; vtable calls through an object held in a local are `unresolved`.
+
+### Testing a converted workspace
+
+The XBE workflow's manual 0xidise job creates a private export and installs
+it only in its runner checkout. The discovery report includes
+`returns.tsv` with the cleanup byte count and FNV-1a fingerprint for bodies
+with consistent decoded returns. Use the same image for discovery and
+conversion. Record its lowercase SHA-256 in the export's `image.sha256`.
+
+In a disposable checkout, with a trusted bridge-enabled workspace outside
+the game repository, generate the boot module and dependency together.
+
+```sh
+go -C scripts/port-plan run . -discover ../../reports/lift -oxidise ../../local/export -install ../.. -out ../../reports/bindings
+```
+
+`bindings.tsv` separates installed addresses from retained candidates.
+The generated family uses the standard boot callback installation and
+replacement plan. A body with interior entries, an unsupported register
+signature or an unknown return contract stays lifted. Discovery includes
+dispatcher jump targets inside a body even when no incoming edge names
+them. Replacing the primary address alone would strand those jumps.
+Discovery lists
+synchronous callbacks without hooks in any profile in `native-hosts.tsv`.
+The `hooked.tsv` list covers hook chains and replacements in every desktop
+profile. Direct calls must preserve those entry points.
+The generator resolves linked Rust callees and the targets in `bridges.tsv`.
+A generated host target needs an unhooked entry and matching stack cleanup.
+It must account for all seven word registers, as must stored, held and table
+callbacks even in the host-free subset. Indirect callers can observe
+registers unused by direct callers.
+
+Without `results.tsv` these entries must explicitly return all seven words.
+With the file, callbacks and generated host targets may omit only
+`unchanged` words. A `restored` word relies on private stack slots and
+callee-save conventions. It and `dropped_all_callers_known` are accepted
+only for direct calls. The installer checks the eight ordered rows per
+exported function against the register signature. A constant ESP delta
+must match the return word plus the discovered cleanup. A returned ESP
+uses the explicit post-return value instead. An `unproven` ESP keeps the
+body lifted and cannot appear as a returned register.
+
+The integer host interface cannot deliver XMM results. A callback or
+generated host target therefore needs `results-xmm.tsv` to prove all 32
+lanes unchanged. The installer checks one row per lane in register order
+against the extra results in `entries.tsv`. Missing proof keeps indirect
+targets lifted. An explicit `unproven` lane keeps even a direct entry
+lifted. Conditional restoration and caller-specific drops are valid only
+for direct calls.
+
+Each callee gets its own target list.
+Cycles and unresolved host calls keep the caller lifted. The runtime checks
+each target and cleanup pair before dispatch. Held and table references
+keep their exact callback addresses, including interior targets. Unconverted
+callees stay rooted so each removal has a matching binding.
+The install log groups candidates by export status and retention reason.
+
+These experimental bindings project integer results and guest memory.
+They do not establish parity for flags, fault PCs, vector state or x87.
+Keep generated bindings separate from the typed port ledger.
+
+The image job compares generated register and immediate MOV returns
+through the standard callback harness, including CPU state and scratch
+memory. The harness requires at least one matching binding.
+
+For an inner entry that returns ESP as the final tuple field, the
+converter supplies the post-return stack pointer. The binding subtracts
+the return word and the agreed cleanup size before the runtime reads the
+return target. An ambiguous cleanup still excludes the entry.
+
+### Verify generated replacements
+
+Run discovery again with the game executable built against the generated
+workspace. Compare that discovery with the one that supplied the install
+targets. Both reports and the bindings ledger stay on the private runner.
+
+```sh
+go -C scripts/port-plan run . -baseline ../../reports/lift -discover ../../reports/converted -verify-bindings ../../reports/bindings/bindings.tsv
+```
+
+The exported count describes compiler output. The installed count covers
+ABI-compatible bindings. Only the comparison of the two discovery reports
+shows how many lifted functions leave the game.
+
+### Owner tables for a signed export
+
+Run `scripts/port-plan/tables/generate.sh EXPORT RAW_SIGNATURES` from the
+checkout. Place `target.txt` beside the original four-column signatures
+file. The export supplies its own signature decisions and source index.
+Output stays private under `~/Library/Caches/h2recomp/rewrite-pairs/tables/`.
+The optional third argument selects another private directory.
+
+For converters supporting counted arrays, use
+`generate.sh --counted EXPORT RAW_SIGNATURES OUTPUT` with a separate
+output directory. This appends the `count` column to `fields.tsv`. The
+default nine-column format remains compatible with the CI converter.
+A variable loop bound alone does not establish a trailing array. The
+scenario count controls visits to the 100 equipment slots embedded at
+byte 2012 in the retail game engine globals. Each slot contains an object
+handle and two signed counters. The
+[extended equipment allocation](../../engine/engine/netgame-equipment.md)
+uses a separate location.
+
+The final field naming pass reserves `read_` and `set_` for converter
+accessors. Decorator groups and decals use `decorator_set_index`. Other
+fields with a reserved prefix gain `field_`. A name collision within an
+owner stops publication.
+
+For the retail render-submit signature at `00041040`, `tables/render.awk`
+adds camera vectors, LOD scales, 850 render records, particle interfaces,
+tag lookup, primitive lists and the transparent queue. Model sections,
+clusters, instance definitions and placements each have a signed block
+count and a pointer to the element type. A render record holds a model
+tag index. Its low 16 bits select a render model payload. A template index
+selects a template payload. Neither lookup tests the tag group.
+The LOD lookup uses the particle interface for `PRTM` and `prt3`.
+Submission also reads a word at `+0x3c` before dispatch and a byte at
+`+0x16` on the transparent path. `variants.tsv` lists the concrete
+`TagPayload` types. For `PRTM` these reads take the low word of the
+scale Y function address and a padding byte. For `prt3` they take the
+size input bits and the third byte of the parameter count.
+Shader and template fields lead to packed 10-byte LOD levels.
+The placement definition uses a signed 16-bit index in the image.
+
+`globals.tsv` maps each fixed image address to an
+owner and field with a byte extent, kind, array stride and count, Rust type
+and evidence. A pointer row covers the pointer slot only. The three list
+headers point to separate item allocations. Their capacities in list order
+are 2,560, 1,024 and 512. Missing payload types and callback targets stay
+unbound. Conflicting field evidence stops generation.
+
+- `modules.tsv` assigns original object-file modules by the ordered rules
+  in `scripts/port-plan/tables/modules.tsv`. An empty placement needs
+  evidence. Generated crate names do not decide renderer or simulation ownership.
+  The fifth column, `folder`, comes from the first matching rule for that
+  crate in `scripts/port-plan/tables/folders.tsv`. Rules match the module
+  without its library prefix. A blank folder leaves placement undecided.
+- `owners.tsv` uses exact symbol names and recovered record names as keys.
+  A view needs a traced base and at least one matching field. The minimum
+  of four possible target accesses applies across the owner. Layouts
+  without an established identity stay in `layouts.tsv` and `layout-fields.tsv`.
+  Declared byte spans may cover only a prefix of a larger allocation.
+- `fields.tsv` gives decimal offsets and byte widths. Conversion requires
+  both to match. An unmatched access remains unresolved. Extraction
+  conflicts appear in `extraction-rejects.tsv`.
+  `geometry_part` and `geometry_section_info` retain the symbol names
+  `GeometryPart` and `GeometrySectionInfo`. Widening is an extension policy.
+  For `override:widen` rows, the original byte span identifies the source
+  field. The core retains retail widths. The `extension` column names the
+  provider of the wider `rust_type`, and `param` names the associated type
+  selected by the app. For array fields it selects the element type.
+  Blank cells leave the field independent of extensions. These rows come from
+  `scripts/port-plan/tables/widen.awk` and take precedence over inferred
+  fields. Use the cited decoder for packed bits, flags and sentinels.
+  `sites.sh` lists overlapping reads and writes in `width-review.tsv` for
+  known owners. Review the converted uses for narrowing casts, 16-bit
+  comparisons and sign extension. This report cannot see register-only
+  operations or accesses with an unresolved base.
+- `ranked.tsv` orders owners by target access counts. Each read or write
+  aggregate contributes to the upper bound when any accessor is a target
+  and to the lower bound when all are. Named counts require a matching
+  field. `summary.tsv` reports export totals separately. Region totals
+  include accesses without recovered views and cannot serve as a denominator
+  for these aggregates.
+
+For exports produced with `analysis.access_sites`, run
+`scripts/port-plan/tables/sites.sh EXPORT TABLES` against the same export
+and its generated tables. `object-coverage.tsv` partitions target object
+sites into exact matches, missing views, unknown owners, undeclared
+offsets and width disagreements. `object-ranked.tsv` ranks known owners
+by sites and `unplaced.tsv` ranks the remaining views. A read-modify-write
+row counts once.
+
+The Port plan workflow runs synthetic data through both scripts without a disc or private tables.
+
+For symbol-based layouts, pass the private output directory followed by
+the JSON from `h2 zword export` and the matching `annotations.csv` as
+arguments three through five. This mode requires `jq`. `knowledge.tsv`
+preserves the record catalog and `arguments.tsv` joins point arguments to
+annotation names by address. The symbol mapping uses the exact C++ name
+and repository source path to distinguish records with the same name.
+Declared fields take priority over inferred names.
+
+With the knowledge catalog, `tables/tag-fields.awk` follows named block
+elements from mapped tag roots until no new records are reachable. It
+splits eight-byte block descriptors into counts and typed pointers.
+Tag references split into a group word and a datum index. Neither word
+is a pointer to the payload. Existing runtime fields and extension
+parameters take precedence. An ambiguous owner or inconsistent record
+size stops the import. The catalog stays outside the repository.
+
+`tables/records.awk` uses initializer allocation sizes for GameTime (36
+bytes), GameGlobals (4,608) and PlayerGlobals (304) across all aliases.
+It adds bitstream fields, vectors, matrices, datum array headers, session
+peer indices and the common behaviour layer header. Behaviour-specific
+payloads require a variant discriminator.
+
+The generator projects game options and variant fields into GameGlobals
+at their embedded offsets. It reads observer command offsets from the
+seat validator and expands vector components in storage order. The
+fog fields follow the view block writer and the frame ramp reader.
+
+`tables/datum.awk` binds the knowledge catalog's player, effect and AI
+records by declaration name and source path. It checks each stride,
+preserves the pool salt at offset zero and records the retail capacity.
+An array without a symbol uses its array type as the lookup key. Only
+inferred view fields yield to overlapping declared fields. Conflicting
+declared fields stop generation.
+
+`tables/observation.awk` moves the matching fields of `PropDatum` at
+offset 88 and `TrackingDatum` at offset 4 into one embedded `PropState`.
+The 106-byte extent comes from `sim-ai/src/l2.rs`. A copy that also
+includes the next two bytes does not extend the record. Conflicting
+storage types or fields spanning the boundary stop generation.
+
+`tables/records-extra.awk` binds global pointer slots to records using
+the native allocation and access code. The slot is four bytes even when
+the allocation size is unknown. Player controls have a 20-byte header
+followed by four 148-byte records. The training text ID and shown flag
+follow the four training records. An observed access alone does not set
+the allocation size.
+`tables/bindings.awk` reads global pointer slots from Rust declarations,
+links fields to their pointee records, and represents arrays of pointers
+with a separate slot type. Overlapping globals, conflicting field widths
+and missing target records stop generation before publication.
+The team relation root stores the count at byte zero and eight 20-byte
+timers at byte four, followed by two pair bitsets. The command script
+root uses the catalog's actor handles and countdowns. Each of the four
+108-byte HUD user records stores shield strength at byte zero and nine
+four-byte dashlights at byte 44. The current HUD record pointer sits at
+byte 444 of the root, before the visibility byte and fade values.
+Collision features have 256 slots per shape. Spheres start at byte 8,
+cylinders at 8200 and prisms at 19464, with strides of 32, 44 and 108.
+The replication
+view holds 1024 entities at byte 36 with stride 20. The static aim-assist
+array starts at zero and holds 64 targets of 96 bytes. Cloth vertex storage
+spans bytes 32 through 4639 before the bitset. Its 128 slots describe capacity,
+independent of the live vertex count.
+The D3D namespace itself is excluded from object types. The concrete
+device record uses the documented push-buffer layout. Network session
+and observer arrays carry their element type, base offset and full extent.
+The observer's 15 channels start at byte 168 with a stride of 1320 bytes.
+Each observer channel embeds a 20-byte transport address at byte 92.
+The separate 248-byte network channel embeds one at byte 112, where
+its open routine copies five words from the incoming address. The first 16
+bytes hold the address, followed by the port and signed length. Inferred
+view fields starting beyond the address record are discarded. Explicit
+out-of-bounds fields still stop generation.
+
+The asynchronous work queue packs a slot and generation into the task ID
+at byte 4 of each 64-byte entry. The active lightmap stores a group count
+at byte 128 and its group pointer at byte 132. Only the pointer names a
+pointee in the ownership tables.
+
+An indexed pointer can point to a single element. The contact point and
+path link each occupy 48 bytes per element. A full contact manifold keeps
+four points and uses a separate temporary for the next candidate. In
+contrast, the sound mixbin record contains eight 8-byte pairs followed by
+its count. The antenna record contains room for 21 vertices including
+the terminal point. These capacities do not determine live counts.
+The portal stack begins with a count, then 256 records of 108 bytes
+before the point count at byte 27652. A vertex declaration holds 16
+attributes of 16 bytes each. The statistics owner has separate arrays
+for 16 player records and eight team records, with strides of 28 and
+18 bytes respectively.
+
+Word-indexed flag sets use the number of 32-bit words needed for the
+declared bit count. The cluster portal membership bits occupy the first
+64 bytes before 512 signed list heads. The sound debugger's reference
+bits precede the byte counters at offset 576. These layouts describe the
+indexed storage without assigning a size to the enclosing type.
+
+The miniport and device reference the same NV2A register type.
+Only the register block has storage `device`. This marks memory-mapped
+I/O for host reads and writes. The converter must skip generated
+accessors and usage-derived fields for these records.
+
+The `storage` and `capacity` columns describe existing storage. Unknown
+values stay blank. A field's `pointee` identifies the referenced record
+while the field retains its original byte width. The tables make no
+changes to game memory, allocation or object identity.
+
+Run `awk -f scripts/port-plan/tables/usage.awk owners.tsv fields.tsv usage-fields.tsv`
+on private tables to report exact owner, offset and width matches. The
+site weight is reads plus writes across the supplied export. Conflicting
+widths stay separate from matches. A pointer disagreement needs review.
+The generator takes names from scoped record declarations and documented
+layouts. A usage-derived name or pointer alone cannot create a field.
+
+The reliable queue array points to `NetworkConnection` records. The
+constructor installs the connection vtable at offset zero and advances
+by 2,428 bytes. The scoreboard's acknowledgement time and round-trip
+measurement belong to that same record. The collision `Location` record
+holds a leaf and two signed 16-bit indices for the cluster and BSP.
+
+The actor behaviour layer's last 52 bytes carry the source marker
+`union:per-state`. The current behaviour determines their interpretation.
+The behaviour index, state and start tick remain independent header fields.
+
+The Havok reference header declares two adjacent 16-bit words at offsets
+4 and 6 for size and flags, then the reference count. A read spanning
+both leaves their declared widths intact. The world's input source at
+`+0xcc` supplies the island's input pointer and is distinct from the
+collision record at `+0x254`.
+
+Run `scripts/port-plan/tables/blockers.sh PRIVATE_DIRECTORY` from a clean
+checkout to inventory the migration. `sites.tsv` records category, path,
+line and evidence. `totals.tsv` and `crates.tsv` give matches and distinct
+files. The all count includes every tracked Rust line under crates naming
+`GuestMemory`. Outside excludes runtime and recompiler. Production further
+restricts to source paths and skips common test modules and comments.
+
+Read and write counts cover direct same-line method calls on the first
+explicit guest-memory parameter. Candidates are scalar calls at a literal,
+constant or base plus fixed offset. The five layout categories flag files
+in known subsystems with guest type or mapping references. This lexical
+screen can miss aliases, wrappers and multiline calls or count shadowed
+names. Each candidate still needs a matching owner, all its readers and
+writers migrated together, and replay evidence for identity and order.
+
+### Existing native owners
+
+Run `scripts/port-plan/tables/native.sh TARGET FUNCTIONS LEDGER PRIVATE_DIR`
+with the target list, discovery’s `functions.tsv`, the typed port ledger
+and the private table directory. The ledger columns are `address`, `symbol`,
+`typed_owner`, `shim`, `patch` and `commit`. Use a full commit ID and a
+source location like `crates/engine/sim-ai/src/pair_timers.rs:game_team_is_traitor`.
+
+The generator checks ancestry and looks for a named declaration in the
+source file. It derives the Rust path using conventional module names.
+This does not resolve visibility, re-exports or conditional compilation.
+The `rust` discovery column records incoming guest calls and resumes.
+Endpoints without a typed ledger owner go to `native-unresolved.tsv`.
+
+In `native.tsv`, the columns are `entry`, `crate`, `rust_path` and
+`evidence`. Only the exact first token `proved` permits aliasing. By
+default every owner is `unproved`. An optional fifth argument supplies
+reviewed proof attestations as TSV with header `entry`, `crate`,
+`rust_path`, `revision`, `status`, `proof`. Each must match the owner,
+name the current full checkout revision, have status `proved` and cite
+the accepted evidence. Approve only callable paths with replay coverage
+for the required behaviour. Regenerate after changing revisions.
+
+### Stage replayed Rust for review
+
+Use the Port plan workflow's `port-plan-darwin-arm64` binary on a private
+export. Keep the output and all image-derived inputs outside the repository.
+
+```sh
+port-plan -clean "$EXPORT" -tables "$TABLES" -signatures "$SIGNATURES" -targets "$TARGETS" -out "$NEW_DIRECTORY"
+```
+
+`README.tsv` has the columns `entry`, `name`, `signature`, `file`,
+`replay_cases`, `paths_covered`, and `address_taken`. Entries are sorted eight-digit lowercase
+hex target addresses. Each relative Rust file supplies one public function.
+Both fractions use decimal counts with a positive denominator. All replay
+cases must pass. The converter keeps rejected entries in a separate file.
+
+The last column is exactly `0` or `1`. An address in the image or a possible
+call from the host or refused code gives `1`. Intake treats legacy six-column
+manifests as all ones and holds these entries for caller review. Clean bodies
+may omit register results. Even a zero requires review of all direct Rust
+callers together before integration. Never register a clean body at a guest
+address. Indirect calls require a verified bridge or the lifted implementation.
+
+`DIGEST` is the lowercase SHA-256 of the concatenated entry, tab, lowercase
+file SHA-256 and LF for each row in order. Both files end in LF. This binds
+addresses to source bytes. Replay metadata and signatures still require a
+trusted producer.
+
+Place `entry-copies.tsv` beside the target list. Its columns are
+`entry`, `name`, `inside`, `inside_name`, and `sites`. Use a header-only file
+when the analysis finds no secondary entries. Both addresses must be
+targets. Intake rejects cycles and records the outermost `container` for
+each `secondary-entry` in `intake.tsv`. These entries stay in the target
+graph and share their container's module. Intake never stages a separate
+source file for them.
+
+The command joins raw signatures to `modules.tsv` and checks `native.tsv`.
+It records every decision in `intake.tsv`. A pointer or reference in the
+demangled declaration before the argument list requires review even when
+the Rust body returns an integer. For known integer and boolean returns,
+the manifest and source must both match the symbol's signedness and width.
+A mismatch requires review even when the current callers use only the low
+bits. Existing claims, incomplete path
+coverage, missing placements, destination collisions and lexical screening
+failures stay out of the candidate tree. Review each candidate's types,
+callees and live callers before integrating it. Staging changes no game
+sources and counts as zero replacements.

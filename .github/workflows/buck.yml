@@ -56,18 +56,19 @@ jobs:
       # that differ from the checked-in ones, puts the committed ones back
       # and exits 1 when any is stale.
       - name: Regenerate the rules and compare
+        id: regenerate
         run: devenv shell -- go -C scripts/buck run . update --check
       # On a stale tree, write this runner's own Reindeer output as a patch,
       # so it can be applied as is (a local Reindeer of another version
       # lays the rules out differently).
       - name: Keep the regenerated rules as a patch
-        if: failure()
+        if: failure() && steps.regenerate.outcome == 'failure'
         run: |
           devenv shell -- go -C scripts/buck run . update
           git diff > buck-rules.patch
           git diff --stat
       - name: Upload the patch
-        if: failure()
+        if: failure() && steps.regenerate.outcome == 'failure'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: buck-rules-patch

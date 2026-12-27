@@ -5,7 +5,7 @@ use guest_layout::memory::{GuestMemory, MemFault};
 
 use super::players::{Iter, Skip, datum_get, out_of_lives, user_ready};
 use super::timers::player_entity_mark;
-use super::{ENGINE, PLAYER, PLAYERS, TIME, fistp};
+use super::{ENGINE, FADE_TICKS, PLAYER, PLAYERS, TIME, fade_ticks, fistp};
 
 /// The announce flag bytes `0x510ca0` (the results are shown) and `0x510ca1`
 /// (held quiet), as `0x1967d0` reads them.
@@ -196,8 +196,8 @@ pub fn player_update(m: &mut dyn GuestMemory, handle: u32) -> Result<(), MemFaul
         let rate = i32::from(m.u16(t.wrapping_add(2))? as i16);
         let cap = fistp(rate as f32 * f32::from_bits(m.u32(0x0045_dc20)?));
         let slot = i32::from(m.u16(p.wrapping_add(0x28))? as i16);
-        let idle = i32::from(m.u8(0x004e_9af0u32.wrapping_add(slot as u32))?) + 1;
-        m.set_u8(0x004e_9af0u32.wrapping_add(slot as u32), idle.min(cap) as u8)?;
+        let idle = i32::from(fade_ticks(m, slot)?) + 1;
+        FADE_TICKS.write(m, slot as u32, idle.min(cap) as u8)?;
         if record == 0 {
             return Ok(());
         }
@@ -209,9 +209,8 @@ pub fn player_update(m: &mut dyn GuestMemory, handle: u32) -> Result<(), MemFaul
         return m.set_u32(at, v.to_bits());
     }
     let slot = i32::from(m.u16(p.wrapping_add(0x28))? as i16);
-    let at = 0x004e_9af0u32.wrapping_add(slot as u32);
-    let idle = i32::from(m.u8(at)?) - 1;
-    m.set_u8(at, if idle <= 0 { 0 } else { idle as u8 })
+    let idle = i32::from(fade_ticks(m, slot)?) - 1;
+    FADE_TICKS.write(m, slot as u32, if idle <= 0 { 0 } else { idle as u8 })
 }
 
 /// `0x15ba90 (edi: team)`: on a host once a second while the engine is

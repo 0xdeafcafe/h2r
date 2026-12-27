@@ -64,6 +64,11 @@
 
 #![forbid(unsafe_code)]
 
+pub mod vertex_shader_cache;
+pub mod occlusion;
+pub mod particle_registers;
+pub mod screen_interpolators;
+pub mod screen_quad;
 pub mod attachment;
 pub mod bodies;
 pub mod character;

@@ -921,7 +921,6 @@ fn install_thunks(b: &mut Builder) {
         (0x0021_6240, "variant-store"),
         (0x0021_73d0, "variant-load-store"),
         (0x002d_67c7, "handle-close"),
-        (0x0024_6c60, "collision-model-bsp-physics"),
     ] {
         b.calls_guest_at(target, name);
     }
@@ -946,7 +945,12 @@ fn install_thunks(b: &mut Builder) {
     thunk!(VARIANT_SAVE, t::variant_save, "VARIANT_SAVE");
     thunk!(VARIANT_LOAD, t::variant_load, "VARIANT_LOAD");
     thunk!(HANDLE_CLOSE, t::handle_close, "HANDLE_CLOSE");
-    thunk!(COLLISION_MODEL_POSTPROCESS, model_postprocess, "COLLISION_MODEL_POSTPROCESS");
+    b.raw()
+        .implement(&points::COLLISION_MODEL_POSTPROCESS, COLLISION, |cpu, ctx, pc| {
+            model_postprocess::run(cpu, &mut *ctx.memory(), pc)
+        })
+        .optional()
+        .replaces_guest();
     thunk!(OBJECT_FILTER, t::object_filter, "OBJECT_FILTER");
     thunk!(RECORD_FLAGS_CLEAR, t::flag_clear, "RECORD_FLAGS_CLEAR");
 }

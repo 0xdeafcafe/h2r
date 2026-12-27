@@ -12,6 +12,12 @@ on:
   schedule:
     - cron: "40 */6 * * *"
   workflow_dispatch:
+    inputs:
+      job:
+        description: Jobs to run
+        type: choice
+        options: [all, oxidise, oxidise-subset]
+        default: all
 
 permissions:
   contents: read
@@ -29,6 +35,7 @@ env:
 jobs:
   xbe:
     name: emit, clang build, boot (XBE only)
+    if: github.event_name != 'workflow_dispatch' || inputs.job == 'all'
     runs-on: macos-latest
     timeout-minutes: 120
     env:
@@ -79,3 +86,83 @@ jobs:
       - name: Boot the clang module with no DVD
         if: ${{ env.HAVE_KEY == 'true' && !cancelled() }}
         run: scripts/ci/xbe-boot.sh target/play/h2 disc/default.xbe "$RUNNER_TEMP/xbe"
+
+  oxidise:
+    name: 0xidise runtime and image differentials
+    if: github.event_name == 'workflow_dispatch'
+    # Keep the host-free run independent of the full export.
+    concurrency:
+      group: xbe-oxidise-${{ github.ref }}${{ inputs.job == 'oxidise-subset' && '-subset' || '' }}
+      cancel-in-progress: true
+    runs-on: macos-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: ./.github/actions/lfs
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: 0xdeafcafe/0xidise
+          # The bundled networks (models/*.bin) are LFS objects; without them
+          # the converter does not compile.
+          lfs: true
+          # Advance only after a whole-image export with scripts/port-plan/max-budget.toml.
+          ref: eafc413cd75adbb6ae03e174eddfcda59c653596
+          path: .converter
+          persist-credentials: false
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        with:
+          go-version-file: scripts/port-plan/go.mod
+          cache: false
+      - name: Prepare tools
+        run: |
+          scripts/ci/install-rust.sh
+          go -C scripts/port-plan test ./...
+          mkdir "$RUNNER_TEMP/nextest"
+          curl -fLsS https://get.nexte.st/0.9/mac | tar zxf - -C "$RUNNER_TEMP/nextest"
+          echo "$RUNNER_TEMP/nextest" >> "$GITHUB_PATH"
+          mv .converter "$RUNNER_TEMP/oxidise-source"
+          cargo build --release --target-dir "$RUNNER_TEMP/converter" --manifest-path "$RUNNER_TEMP/oxidise-source/Cargo.toml"
+      - name: Build h2 for discovery
+        run: cargo build --locked -p cli --bin h2
+      - name: Fetch the retail image
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.H2_CI_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.H2_CI_R2_SECRET_ACCESS_KEY }}
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: scripts/ci/fetch-xbe.sh disc/default.xbe
+      - name: Export the remaining lifted functions
+        run: |
+          export_dir="$RUNNER_TEMP/oxidised"
+          target/debug/h2 graph discover disc/default.xbe "$RUNNER_TEMP/discovery"
+          tail -n +2 "$RUNNER_TEMP/discovery/functions.tsv" | cut -f1 > "$RUNNER_TEMP/target.txt"
+          test -s "$RUNNER_TEMP/target.txt"
+          "$RUNNER_TEMP/converter/release/oxidise" binary disc/default.xbe --entries "$RUNNER_TEMP/target.txt" --profile scripts/port-plan/max-budget.toml --hooks --learned-reconstruction --out "$export_dir"
+          shasum -a 256 disc/default.xbe | cut -d' ' -f1 > "$export_dir/image.sha256"
+      - name: Install exported functions and report coverage
+        shell: bash
+        run: |
+          export_dir="$RUNNER_TEMP/oxidised"
+          go -C scripts/port-plan run . -discover "$RUNNER_TEMP/discovery" -oxidise "$export_dir" -install "$GITHUB_WORKSPACE" -subset=${{ inputs.job == 'oxidise-subset' }} -out "$RUNNER_TEMP/bindings" > "$RUNNER_TEMP/install.log"
+      - name: Publish aggregate install counts before compilation
+        if: ${{ !cancelled() }}
+        run: |
+          if test -s "$RUNNER_TEMP/install.log"; then
+            echo "### Installation decisions before compilation" >> "$GITHUB_STEP_SUMMARY"
+            awk '/^coverage / {print "    " $0}' "$RUNNER_TEMP/install.log" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Build h2 with the exported functions
+        run: |
+          # Keep the same profile and memory limit for the test build.
+          echo 'CARGO_BUILD_JOBS=2' >> "$GITHUB_ENV"
+          cargo build -j 2 -p cli --bin h2
+      - name: Confirm installed entries leave the lifted image
+        run: |
+          target/debug/h2 graph discover disc/default.xbe "$RUNNER_TEMP/converted"
+          go -C scripts/port-plan run . -baseline "$RUNNER_TEMP/discovery" -discover "$RUNNER_TEMP/converted" -verify-bindings "$RUNNER_TEMP/bindings/bindings.tsv" > "$RUNNER_TEMP/verified.log"
+          tee -a "$GITHUB_STEP_SUMMARY" < "$RUNNER_TEMP/verified.log"
+      - name: Exercise boot registration and image differentials
+        env:
+          H2_CENSUS_OUT: ${{ runner.temp }}/census.tsv
+          H2_DECLARED_OUT: ${{ runner.temp }}/declared.tsv
+          H2_REPLACED_OUT: ${{ runner.temp }}/replaced.tsv
+        run: cargo xtask test --disc --no-ledger -p boot -p sim-bridge

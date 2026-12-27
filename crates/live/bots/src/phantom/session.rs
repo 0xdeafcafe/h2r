@@ -14,6 +14,7 @@
 
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points;
+use live_proto::session::PeerNames;
 
 use crate::guest;
 
@@ -78,11 +79,9 @@ pub mod at {
     pub const PROPS_SIZE: u32 = 0xc8;
     /// Properties `+0`: the name (15 units and a NUL, from `0x4cd86a`).
     pub const PEER_NAME: u32 = 0x28;
-    pub const PEER_NAME_UNITS: u32 = 15;
     /// Properties `+0x20`: a second name (31 units and a NUL, from
     /// `0x4cd88a`; both set by `0x645d0` from the lobby's profiles).
     pub const PEER_NAME2: u32 = 0x48;
-    pub const PEER_NAME2_UNITS: u32 = 31;
     /// Properties `+0x60`: the map status (`[0x4cd8f8]`: 1 failed, 2
     /// loading, 3 and 4 loaded), `+0x64` its progress (`[0x4cd8fc]`).
     pub const PEER_MAP_STATUS: u32 = 0x88;
@@ -714,20 +713,33 @@ fn local_peer(m: &dyn GuestMemory, s: u32) -> R<Option<u32>> {
 /// The two fixed-width peer names and the effective player name/appearance,
 /// all derived from the same immutable gamertag when the seat is registered.
 pub(super) struct PeerIdentity {
-    names: [u8; (PEER_MAP_STATUS - PEER_PROPS) as usize],
-    player: [u8; CONFIG_LOOK + 8],
+    names: PeerNames,
+    display_name: [u16; CONFIG_NAME_UNITS],
+    appearance: [u8; 8],
 }
 
 impl PeerIdentity {
-    pub(super) fn new(name: &str) -> Self {
-        let mut names = [0; (PEER_MAP_STATUS - PEER_PROPS) as usize];
-        for (start, units) in [(PEER_NAME, PEER_NAME_UNITS), (PEER_NAME2, PEER_NAME2_UNITS)] {
-            let field = &mut names[(start - PEER_PROPS) as usize..];
-            for (dst, unit) in field.chunks_exact_mut(2).zip(name.encode_utf16().take(units as usize)) {
-                dst.copy_from_slice(&unit.to_le_bytes());
-            }
-        }
-        Self { names, player: identity_bytes(name) }
+    pub(super) fn new(gamertag: &str) -> Self {
+        let mut names = PeerNames::default();
+        names.set_local_name(gamertag.encode_utf16(), gamertag.encode_utf16());
+        let mut display_name = [0; CONFIG_NAME_UNITS];
+        let marked = marked_name(gamertag);
+        display_name[..marked.len()].copy_from_slice(&marked);
+        Self { names, display_name, appearance: guest::bot_look(gamertag) }
+    }
+
+    fn player_config(&self) -> [u8; CONFIG_LOOK + 8] {
+        let mut config = [0; CONFIG_LOOK + 8];
+        write_name(&mut config[..CONFIG_LOOK], &self.display_name);
+        config[CONFIG_LOOK..].copy_from_slice(&self.appearance);
+        config
+    }
+}
+
+fn write_name(field: &mut [u8], name: &[u16]) {
+    debug_assert_eq!(field.len(), 2 * name.len());
+    for (bytes, unit) in field.chunks_exact_mut(2).zip(name) {
+        bytes.copy_from_slice(&unit.to_le_bytes());
     }
 }
 
@@ -741,7 +753,10 @@ pub(super) fn host_properties(m: &dyn GuestMemory, s: u32) -> R<Option<Propertie
 }
 
 fn named_properties(mut host: Properties, identity: &PeerIdentity) -> Properties {
-    host[..identity.names.len()].copy_from_slice(&identity.names);
+    let split = (PEER_NAME2 - PEER_PROPS) as usize;
+    let end = (PEER_MAP_STATUS - PEER_PROPS) as usize;
+    write_name(&mut host[..split], identity.names.short_name());
+    write_name(&mut host[split..end], identity.names.long_name());
     host
 }
 
@@ -1310,20 +1325,8 @@ pub fn marked_name(tag: &str) -> Vec<u16> {
 
 // The configuration begins with the wide display name immediately followed
 // by the eight appearance bytes that retail validates at 0x153750.
-fn identity_bytes(name: &str) -> [u8; CONFIG_LOOK + 8] {
-    let mut bytes = [0; CONFIG_LOOK + 8];
-    for (dst, u) in bytes[..CONFIG_LOOK]
-        .chunks_exact_mut(2)
-        .zip(marked_name(name))
-    {
-        dst.copy_from_slice(&u.to_le_bytes());
-    }
-    bytes[CONFIG_LOOK..].copy_from_slice(&guest::bot_look(name));
-    bytes
-}
-
 fn set_identity(c: &mut [u8; CONFIG_SIZE], name: &str) {
-    c[..CONFIG_LOOK + 8].copy_from_slice(&identity_bytes(name));
+    c[..CONFIG_LOOK + 8].copy_from_slice(&PeerIdentity::new(name).player_config());
 }
 
 // The host can rebuild a player's effective configuration while the phantom
@@ -1337,7 +1340,7 @@ pub(super) fn write_identity(
     let Some(a) = seated_player(m, s, p)? else {
         return Ok(false);
     };
-    let want = &identity.player;
+    let want = &identity.player_config();
     let mut have = [0; CONFIG_LOOK + 8];
     let mut changed = false;
     for at in [a + P_REQUESTED, a + P_EFFECTIVE] {
@@ -1395,8 +1398,13 @@ pub fn add_peer(m: &mut dyn GuestMemory, s: u32, mac: [u8; 6], name: &str) -> R<
     zero(m, a, PEER_SIZE)?;
     // The XNADDR: only its MAC (the machine id) is ours to set.
     m.write(a + PEER_MAC, &mac)?;
-    for (i, u) in (0u32..).zip(name.encode_utf16().take(PEER_NAME_UNITS as usize)) {
-        m.set_u16(a + PEER_NAME + 2 * i, u)?;
+    let mut names = PeerNames::default();
+    names.set_local_name(name.encode_utf16(), []);
+    for (i, &u) in names.short_name().iter().enumerate() {
+        if u == 0 {
+            break;
+        }
+        m.set_u16(a + PEER_NAME + 2 * i as u32, u)?;
     }
     for u in 0..4 {
         m.set_u32(a + PEER_SLOTS + 4 * u, u32::MAX)?;

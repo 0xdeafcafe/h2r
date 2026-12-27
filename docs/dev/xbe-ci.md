@@ -65,3 +65,68 @@ with nothing beside it for the game to import.
 ## Related
 
 [build-speed.md](build-speed.md) ("CI"), [build-cache.md](../recompiler/emit/build-cache.md).
+
+## 0xidise runtime
+
+Manual dispatch fetches the converter and its LFS models at the commit
+pinned in `.github/workflows/xbe.yml`. Update the pin only after a
+whole-image export succeeds with `scripts/port-plan/max-budget.toml`.
+Use the full SHA from the converter checkout log. Commit timestamps
+alone cannot identify the revision a runner fetched.
+
+The job builds the converter before h2, then runs
+[port-plan](../apps/cli/graph.md) against the same image as discovery.
+The generated Rust workspace and its boot registrations exist only in
+the runner checkout. The job builds the game with those registrations
+and compares a second discovery against the bindings ledger before
+running the boot and simulation bridge differential suites. A separate
+comparison runs generated integer returns against the original image
+and fails if no matching entry runs. This job requires the R2 secrets.
+
+The export job has a six-hour budget. Both discovery runs use the dev
+profile so the differential suites can reuse compatible dependencies.
+The workspace optimizes the analysis and lifting crates in this profile.
+Generated code compiles without optimization or incremental state.
+The converted build and subsequent test builds use two Cargo jobs.
+
+The run summary separates installation decisions from measured graph
+removals. The first count is available before the second build. Only a
+successful discovery comparison publishes the removal count in both the
+job log and the run summary. The bindings
+ledger and source files stay on the runner.
+
+The job derives `target.txt` from the entry column of the checkout’s
+desktop discovery. It passes that file to `--entries` with
+`scripts/port-plan/max-budget.toml`, hooks and learned reconstruction.
+The profile enables `block_loops` to limit duplication of shared paths,
+plus `stack_results` and `partial_cleanup` for call recovery.
+`exclude_instruction_interiors` filters speculative starts inside an
+instruction. The installer retains entries with XMM results and requires
+proof that all 32 XMM lanes are unchanged for indirect bindings. The
+pinned export supplies integer results only in its proof table, so
+indirect bindings stay disabled.
+The list follows the build’s remaining functions as typed ports land.
+
+The dispatch input `job` defaults to `all`. Both export modes skip the clang
+boot job when selected individually.
+
+```sh
+gh workflow run xbe.yml --ref port/zero -f job=oxidise
+gh workflow run xbe.yml --ref port/zero -f job=oxidise-subset
+```
+
+The subset passes `-subset` to the installer. It registers only compatible
+host-free entries from the small packages listed in
+`scripts/port-plan/subset.go`. If the export includes `crate-parts.tsv`,
+each part inherits eligibility from its listed parent. A name suffix
+alone never grants eligibility. The subset excludes the entire `math` family
+because a single function in it can exhaust the runner's memory.
+A private Cargo package re-exports those
+packages and the converter runtime so unrelated large address groups
+stay out of the build. Discovery, fingerprints, graph verification and
+disc suites use the same checks as the full job. The ledger records
+excluded entries as retained.
+
+Full and subset exports have separate concurrency groups per branch.
+A newer dispatch replaces the running export in its group. Scheduled
+runs take only the clang boot job.

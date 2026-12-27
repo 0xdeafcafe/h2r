@@ -109,20 +109,14 @@ pub fn try_place_part(mem: &mut dyn GuestMemory, part: Overlay, what: &str) -> b
     true
 }
 
-/// `0x0013c050`: the rectangle fill.
-fn rect_call(cpu: &mut CpuAbi, ctx: &mut ExecCtx, _addr: u32) -> Result<TransferAbi, GuestFault> {
-    let rt = Arc::clone(ctx.runtime());
-    let mut mem = rt.memory();
-    let esp = cpu.esp;
-    let ret = mem.u32(esp)?;
-    let read = Ro(&*mem);
-    let [top, left, bottom, right] =
-        bitmaps::view(&read, cpu.ecx).unwrap_or_else(|| unimplemented!("ui rectangle: the bounds did not read")).map(f32::from);
-    match bitmaps::rect_bitmap(&read, [left, top, right, bottom], cpu.eax) {
+/// Draw a UI rectangle from its canvas bounds and packed ARGB colour.
+pub(crate) fn draw_rectangle(mem: &mut dyn GuestMemory, bounds: [i16; 4], argb: u32) {
+    let [top, left, bottom, right] = bounds.map(f32::from);
+    match bitmaps::rect_bitmap(&Ro(mem), [left, top, right, bottom], argb) {
         Ok(Some(quad)) => {
             let mut part = Overlay::new(scene_extract::ui::CANVAS);
             match scene_extract::ui::push_bitmap(&mut part, &quad) {
-                Ok(_) => place_part(&mut *mem, part, "ui rectangle"),
+                Ok(_) => place_part(mem, part, "ui rectangle"),
                 Err(e) => {
                     crate::gap::once(format_args!("ui rectangle: the overlay refused it: {e:?}"));
                 }
@@ -133,6 +127,17 @@ fn rect_call(cpu: &mut CpuAbi, ctx: &mut ExecCtx, _addr: u32) -> Result<Transfer
                 crate::gap::once(format_args!("ui rectangle: {why:?}"));
             }
     }
+}
+
+/// `0x0013c050`: the rectangle fill.
+fn rect_call(cpu: &mut CpuAbi, ctx: &mut ExecCtx, _addr: u32) -> Result<TransferAbi, GuestFault> {
+    let rt = Arc::clone(ctx.runtime());
+    let mut mem = rt.memory();
+    let esp = cpu.esp;
+    let ret = mem.u32(esp)?;
+    let bounds = bitmaps::view(&Ro(&*mem), cpu.ecx)
+        .unwrap_or_else(|| unimplemented!("ui rectangle: the bounds did not read"));
+    draw_rectangle(&mut *mem, bounds, cpu.eax);
     cpu.esp = esp.wrapping_add(4);
     Ok(TransferAbi::ret(ret))
 }

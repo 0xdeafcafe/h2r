@@ -207,3 +207,143 @@ fn the_movement_block_builders_match_the_lifted_ones() {
         }
     }
 }
+
+fn original_leaf(mut cpu: Cpu, mem: &mut FlatMemory, stack: &[u32]) -> Cpu {
+    let image = lifted::image::Image::get().expect("image");
+    let mut code = image.original();
+    code.prime(cpu.eip);
+    cpu.gpr[4] = STACK;
+    cpu.x87.control = 0x027f;
+    cpu.mxcsr = 0x1f80;
+    put(mem, STACK, EXIT);
+    for (offset, word) in (4u32..).step_by(4).zip(stack) {
+        put(mem, STACK + offset, *word);
+    }
+    for _ in 0..5_000 {
+        lifted::code::step(&mut code, &mut cpu, mem).expect("original leaf instruction");
+        if cpu.eip == EXIT {
+            return cpu;
+        }
+    }
+    panic!("original leaf did not return");
+}
+
+#[test]
+fn the_move_input_record_matches_the_original() {
+    use sim_objects::biped::movement_block::{MoveInput, initialize_move};
+
+    let Some(seed) = image_ram() else { return };
+    let (state, position, direction, throttle) = (UNIT_BODY, VECTOR, VECTOR + 0x10, VECTOR + 0x20);
+    for flags in 0..32u32 {
+        let mut mem = seed.clone();
+        let mut r = Rng(u64::from(flags) + 1);
+        for at in [state, position, direction, throttle] {
+            for offset in [0, 4, 8, 12] {
+                put(&mut mem, at + offset, r.next());
+            }
+        }
+        for offset in (0..0x50).step_by(4) {
+            put(&mut mem, OUT + offset, r.next());
+        }
+        let profile = DEFS + 0x264;
+        let component = 0xf355_0006;
+        let early_mover = 0xffff_ffff;
+        let mut ours = FakeGuest::new();
+        ours.put(0, &mem.bytes);
+        let flag = |bit: u32| 0x8000_0000 | ((flags >> bit) & 1);
+        let mut cpu = Cpu { eip: 0x001e_68a0, ..Default::default() };
+        cpu.gpr[0] = OUT;
+        cpu.gpr[1] = state;
+        cpu.gpr[3] = flag(0);
+        original_leaf(cpu, &mut mem, &[profile, component, early_mover, flag(1), flag(2), flag(3), flag(4), position, direction, throttle]);
+        initialize_move(&mut ours, OUT, state, MoveInput {
+            profile,
+            component,
+            early_mover,
+            flags: std::array::from_fn(|bit| flag(bit as u32) as u8 != 0),
+            position,
+            direction,
+            throttle,
+        }).unwrap();
+        same_ram(&mem, &ours, &format!("move input flags {flags:#x}"));
+    }
+}
+
+#[test]
+fn the_actor_damage_velocity_matches_the_original() {
+    use sim_ai::actor_helpers::maximum_damage_velocity_at;
+    use sim_world::Handle;
+
+    let Some(seed) = image_ram() else { return };
+    let (actors, records, character, parent, movement) = (VIEW, VIEW + 0x100, DEFS, DEFS + 0x400, DEFS + 0x800);
+    let actor = 0xaaaa_0001;
+    for class in [-1i16, 0, 1, 2, 5, 6, 7, 8] {
+        let mut mem = seed.clone();
+        put(&mut mem, guest_layout::points::ACTORS.base, actors);
+        put(&mut mem, actors + guest_layout::datum::layout::DATA, records);
+        put(&mut mem, records + 0x888 + 0x54, 2);
+        put(&mut mem, guest_layout::points::TAG_ENTRIES.base, TAGS);
+        put(&mut mem, TAGS + 2 * 16 + 8, character);
+        put(&mut mem, TAGS + 3 * 16 + 8, parent);
+        put(&mut mem, character + 8, 3);
+        put(&mut mem, character + 0x5c, 0);
+        put(&mut mem, parent + 8, NONE);
+        put(&mut mem, parent + 0x5c, 1);
+        put(&mut mem, parent + 0x60, movement);
+        put8(&mut mem, movement + 0x1a, &class.to_le_bytes());
+        put(&mut mem, 0x004e_034c, GLOBALS);
+        put(&mut mem, GLOBALS + 0xc8, 1);
+        put(&mut mem, GLOBALS + 0xcc, SPEEDS);
+        for i in 0..6 {
+            putf(&mut mem, SPEEDS + 0x98 + 4 * i, (i + 1) as f32 * 0.125);
+        }
+        let mut ours = FakeGuest::new();
+        ours.put(0, &mem.bytes);
+        let mut cpu = Cpu { eip: 0x001e_20b0, ..Default::default() };
+        cpu.gpr[0] = actor;
+        let cpu = original_leaf(cpu, &mut mem, &[]);
+        let speed = maximum_damage_velocity_at(&ours, Handle::from_raw(actor)).unwrap();
+        assert_eq!(speed.to_bits(), cpu.xmm[0] as u32, "speed class {class}");
+    }
+}
+
+#[test]
+fn the_creature_ground_record_matches_the_original() {
+    use sim_bridge::sim_creature::CreatureCalls;
+    use sim_objects::creature::CreatureHost;
+
+    let Some(seed) = image_ram() else { return };
+    let entry = |cx: entry::Cx| -> EntryFuture {
+        Box::pin(async move {
+            let (out, state, flag) = (cx.arg(0)?, cx.arg(1)?, cx.arg(2)?);
+            CreatureCalls::new(cx, 0).ai_idle(out, state, flag).await;
+            Ok(entry::Ret::new(0, 12))
+        })
+    };
+    for (profile_flags, flags, x) in [(0, 0, 0.0), (0, 8, 1.0), (4, 0, 3.0), (4, 4, -0.5)] {
+        let mut mem = seed.clone();
+        let state = UNIT_BODY;
+        let mut r = Rng(u64::from(flags) + 1);
+        for at in (0..0x150).step_by(4) {
+            put(&mut mem, OUT + at, r.next());
+            put(&mut mem, state + at, r.next());
+        }
+        put(&mut mem, OUT + 8, DEFS);
+        put(&mut mem, OUT + 0x14, flags);
+        put(&mut mem, DEFS, profile_flags);
+        put(&mut mem, 0x004e_034c, GLOBALS);
+        put(&mut mem, GLOBALS + 0x134, SPEEDS);
+        for i in 0..19 {
+            putf(&mut mem, SPEEDS + 4 * i, (i + 1) as f32 * 0.125);
+        }
+        for (i, v) in (0u32..).zip([x, 0.25, 0.125]) {
+            putf(&mut mem, OUT + 0xdc + 4 * i, v);
+        }
+        let (_, _, native) = ours(&entry, &[OUT, state, 0x1234_5678], Init::default(), &[], &|_, _, _| 0, &mem);
+        let mut cpu = Cpu { eip: 0x001e_6120, ..Default::default() };
+        cpu.gpr[0] = OUT;
+        cpu.gpr[2] = state;
+        original_leaf(cpu, &mut mem, &[0, 0, 0x1234_5678, 0]);
+        same_ram(&mem, &native, &format!("ground profile {profile_flags:#x}, flags {flags:#x}"));
+    }
+}

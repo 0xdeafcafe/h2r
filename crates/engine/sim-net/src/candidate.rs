@@ -80,7 +80,11 @@ pub struct Candidate {
 /// `0x97a80`: the sort's comparison, `b.priority - a.priority` as a sign.
 /// Equal and unordered (NaN) compare equal.
 pub fn compare(a: &Candidate, b: &Candidate) -> i32 {
-    let d = b.priority.value - a.priority.value;
+    compare_priority_difference(b.priority.value - a.priority.value)
+}
+
+/// Order requests by the signed difference of their priorities.
+pub fn compare_priority_difference(d: f32) -> i32 {
     if d > 0.0 {
         1
     } else if 0.0 > d {

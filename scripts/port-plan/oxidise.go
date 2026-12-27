@@ -19,6 +19,9 @@ const (
 // annotate adds a 0xidise export's evidence to the methods it names by entry.
 // The export's paths are recorded, never opened. On error inv is unchanged.
 func annotate(dir string, inv *Inventory) error {
+	return joinExport(dir, inv, true)
+}
+func joinExport(dir string, inv *Inventory, requireOwnership bool) error {
 	index, err := oxTable(dir, "index.tsv", oxIndexHeader)
 	if err != nil {
 		return err
@@ -28,6 +31,9 @@ func annotate(dir string, inv *Inventory) error {
 		return err
 	}
 	ownership, err := oxTable(dir, "ownership.tsv", oxOwnershipHeader)
+	if !requireOwnership && os.IsNotExist(err) {
+		err = nil
+	}
 	if err != nil {
 		return err
 	}
@@ -40,12 +46,12 @@ func annotate(dir string, inv *Inventory) error {
 		if n, err := strconv.Atoi(line); err != nil || n < 1 || strconv.Itoa(n) != line {
 			return fmt.Errorf("index.tsv: %s: bad line %q", va, line)
 		}
-		if e, ok := entries[va]; ok && e[1] != "emitted" {
+		if e, ok := entries[va]; ok && e[1] != "emitted" && e[1] != "bridged" {
 			return fmt.Errorf("index.tsv: %s is %q in entries.tsv", va, e[1])
 		}
 	}
 	for va, row := range entries {
-		if row[1] != "emitted" && row[1] != "skipped" {
+		if row[1] != "emitted" && row[1] != "bridged" && row[1] != "skipped" {
 			return fmt.Errorf("entries.tsv: %s: unknown status %q", va, row[1])
 		}
 	}

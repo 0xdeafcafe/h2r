@@ -516,6 +516,29 @@ pub fn layer_report(pkgs: &[Pkg], rules: &Rules, root: &Path) -> LayerReport {
             }
         }
     }
+    // Direct exceptions must never smuggle an extension into the core.
+    // Include optional, target-specific and build edges from the same
+    // dependency set as the regular layer check.
+    for root in sorted_names.iter().copied() {
+        if root != "h2-game" && where_[root].0.as_deref() != Some("engine") {
+            continue;
+        }
+        let mut seen = HashSet::from([root]);
+        let mut queue = std::collections::VecDeque::from([(root, root.to_owned())]);
+        while let Some((from, path)) = queue.pop_front() {
+            for &to in deps.get(from).into_iter().flatten() {
+                if !seen.insert(to) {
+                    continue;
+                }
+                let next = format!("{path} -> {to}");
+                if where_[to].0.as_deref() == Some("extensions") {
+                    problems.push(format!("core reaches an extension: {next}. Select its implementation in the app"));
+                } else {
+                    queue.push_back((to, next));
+                }
+            }
+        }
+    }
     let mut report = LayerReport { moved, ..LayerReport::default() };
     for (name, _) in &rules.domains {
         let mut members: Vec<String> =
@@ -955,6 +978,21 @@ mod tests {
         ];
         let r = layer_report(&pkgs, &rules(Vec::new()), Path::new("/nonexistent-root"));
         assert!(r.problems.is_empty(), "{:?}", r.problems);
+    }
+
+    #[test]
+    fn core_cannot_reach_an_extension_through_an_allowed_domain() {
+        let mut rules = rules(Vec::new());
+        rules.domains.push(("extensions".into(), domain(&[], &["wide"], &[])));
+        rules.domains.push(("games".into(), domain(&["formats"], &["h2-game"], &[])));
+        rules.domains[0].1.uses.push("extensions".into());
+        let pkgs = vec![
+            pkg("h2-game", "crates/h2-game", vec![dep("tags", None)]),
+            pkg("tags", "crates/tags", vec![dep("wide", Some("build"))]),
+            pkg("wide", "crates/wide", vec![]),
+        ];
+        let report = layer_report(&pkgs, &rules, Path::new("/nonexistent-root"));
+        assert!(report.problems.iter().any(|p| p.contains("h2-game -> tags -> wide")));
     }
 
     #[test]

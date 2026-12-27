@@ -171,12 +171,14 @@ The `obje`, `unit` and `bipd` levels' function imports (slot `+4c`, called throu
 
 | Entry | Kernel | Answers | Guest calls left |
 |---|---|---|---|
-| `0xbcc20` (stack: object, name, value, active; `al`) | `sim_objects::base_import::base_import` | constants, body `+ec`..`+f8`, the `+10a` bit, the model variant fraction, the per-object random value (x87), the facing angle (`fpatan`), the world's `+70`..`+7c`, the shield test; `E-4`, `E+4` and `E+8` as retail leaves them | `0xb8bd0`, `0xbff60`, `0xbca70`, `0xbcbb0`, `0xbcad0`, `0xbcb10`, `0xbcb60`, `0xc18e0`, `0x1588b0`, `0xbc970` |
+| `0xbcc20` (stack: object, name, value, active; `al`) | `sim_objects::base_import::base_import` | constants, body `+ec`..`+f8`, the `+10a` bit, model variant fraction, per-object random value (x87), facing angle (`fpatan`), world values `+70`..`+7c`, shield test, quiet fraction, emblem channels, clock hands and holiday value. Writes `E-4`, `E+4` and `E+8` in retail order | `0xb8bd0`, `0xbff60`, `0xc18e0`, `0x1588b0` |
 | `0xc6b90` (stack: object, name, value, active; `eax`) | `sim_objects::unit_import::unit_import`, `0xd1410` run inline at its `ESP` | unit fields, `aiming_change`, `horizontal_aiming_change`, `can_blink`, driver and gunner occupancy, `boost`, `unit_open`, `unit_closed` and the held weapon's two names | `0xd1210`, `0xff5f0`, `0x1c6e30` |
 | `0xd1410` (`eax` unit; `xmm0`) | `sim_objects::unit_import::unit_animation` | the animation record's ratio, its complement, or 0 or 1 | `0x1c6e30` |
 | `0xde3b0` (stack: object, name, value, active; `eax`) | `sim_objects::biped_import::biped_import` | the state byte, the flag byte, the `+88` length over the definition's `+2dc` (x87), stored in `E+4` | none |
 
-The four have no direct lifted caller left: `0xc6b90` was `0xd1410`'s only caller, and the three slot imports are reached only through the descriptor. `xmm2`, which `0xbcc20` reads after `0xbca70`, `0x1588b0` and `0xbc970`, is zero there: none of the three writes it. The differential (`sim_type_imports_a/tests.rs`, `crate::lifted_diff`) runs each lifted body (with the lifted `0xd1410` inside `0xc6b90`) against its entry over seeded bodies for every name and unknown names beside each range, every callee a stub on both sides, and compares the callee log, `eax` (`al` for `0xbcc20`, `xmm0` for `0xd1410`), the bytes popped, the balanced x87 stack, the outs, the body and the frame bytes.
+The three slot imports run through the type descriptor. The unit import runs `0xd1410` inline. The base import reads the kernel calendar for the clock hands and holiday value. It shares `sim_objects::base_import::holiday_id` with the match-state holiday query. Only IDs 1 through 4 have nonzero object values.
+
+The differential in `sim_type_imports_a/tests.rs` runs the original quiet and emblem helpers inside `0xbcc20` and the original `0xd1410` inside `0xc6b90`. For the calendar cases it supplies the same date and time to the original's `GetLocalTime` and the typed entry, then compares `al`, bytes popped, outputs and frame words. For the other names and unknown names beside each range, `crate::lifted_diff` stubs the remaining guest calls on both sides and compares the call log, `eax` (`al` for `0xbcc20`, `xmm0` for `0xd1410`), bytes popped, x87 stack balance, outputs, body and frame bytes.
 
 ## Wake leaves and getters
 

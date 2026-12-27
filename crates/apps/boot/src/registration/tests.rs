@@ -91,7 +91,8 @@ fn a_desktop_player_registers_only_the_films_render_groups() {
             &[
                 "h1-particle-physics", "h1-flag", "h1-glow", "h1-lightning",
                 "h1-sound-promotion", "h1-conversations", "h1-command-atoms",
-                "campaign-squad-pools", "ai-pools", "ai-order-areas", "hs-runtime", "h1-health", "h1-ai-control",
+                "campaign-squad-pools", "ai-pools", "ai-order-areas", "hs-runtime",
+                "h1-health", "h1-ai-control",
                 "h1-script-builtins", "data-salts",
             ],
             &["h1-hud", "h1-hud-text"],
@@ -1903,7 +1904,6 @@ fn only_the_table_callbacks_leave_the_shared_image() {
         (crate::team_picker_methods::FEATURE, 51, 4707),
         (crate::first_person_methods::FEATURE, 20, 4034),
         (crate::list_display_methods::FEATURE, 21, 1973),
-        (crate::usb_tree_methods::FEATURE, 5, 234),
         (crate::voice_state_methods::FEATURE, 57, 4451),
         (crate::behavior_transitions::FEATURE, 32, 7072),
         (crate::havok_motion_methods::FEATURE, 59, 9272),
@@ -1982,6 +1982,7 @@ fn only_the_table_callbacks_leave_the_shared_image() {
         ("host:screen_progress", 25, 5285),
         ("host:saved_game_screens", 37, 2685),
         ("host:screen_widgets", 32, 3368),
+        ("host:simulation_boundary", 158, 11633),
         ("host:havok_convex_shape", 28, 3861),
         ("host:havok_simulation_island", 20, 3385),
         ("host:havok_world_listeners", 12, 1397),
@@ -2078,20 +2079,26 @@ fn only_the_table_callbacks_leave_the_shared_image() {
         assert_eq!(xbe.bytes_at(0x4020d4, 12).unwrap(), &[0x8b, 0x83, 0xf4, 7, 0, 0, 0x89, 0x86, 0x80, 8, 0x40, 0]);
         assert_eq!(analysis.claim(target), Some(('I', Some(evaluator))));
         assert!(!graph.jump_targets.contains(&target));
-        assert!(after.kept.contains(&writer));
+        // Force the NV2A writer into both controls so this test isolates
+        // the immediate even when desktop has no GPU startup route.
+        assert!(!after.kept.contains(&writer));
+        let mut control = plan.clone();
+        control.calls.insert(writer);
+        let native = control.keep_graph(&xbe, &graph).keep;
+        assert!(native.kept.contains(&writer));
         assert!(!graph.functions[&writer].targets.contains(&target));
         // The instruction's owner enters the interior map when the
         // immediate is classified as a held reference.
         let prior = graph.interior.insert(target, evaluator);
         assert!(graph.functions.get_mut(&writer).unwrap().refs.insert(target));
-        let old = lifted(&plan.keep_graph(&xbe, &graph).keep);
+        let old = lifted(&control.keep_graph(&xbe, &graph).keep);
         assert!(graph.functions.get_mut(&writer).unwrap().refs.remove(&target));
         if prior.is_none() {
             graph.interior.remove(&target);
         } else {
             assert_eq!(prior, Some(evaluator));
         }
-        let new = lifted(&after);
+        let new = lifted(&native);
         assert!(new.is_subset(&old));
         assert_eq!(old.difference(&new).copied().collect::<Vec<_>>(), [evaluator]);
         assert_eq!(after.dropped[&evaluator].bytes, 989);
@@ -2414,6 +2421,29 @@ fn only_the_table_callbacks_leave_the_shared_image() {
         let removed: BTreeSet<_> = old.difference(&new).copied().collect();
         let mut expected = addresses.into_iter().collect::<BTreeSet<_>>();
         let mut expected_bytes = expected_bytes;
+        // A callback can lose its last incoming edge when its Rust caller
+        // becomes native. Pin these absent bodies and the exact secondary
+        // roots independently of the registered entry count.
+        let (absent, added): (&[u32], &[u32]) = match feature {
+            crate::match_state_methods::FEATURE => (&[0x139030, 0x139090], &[]),
+            crate::vehicle_weapon_math::FEATURE => (&[0xeec90], &[0x2053c0, 0x2054b0]),
+            crate::unit_queries::FEATURE => (&[0xcc380], &[]),
+            crate::simple_methods::FEATURE => (&[0x40b13b], &[]),
+            _ => (&[], &[]),
+        };
+        for entry in absent {
+            assert!(expected.remove(entry));
+            assert!(!old.contains(entry) && !new.contains(entry));
+            expected_bytes -= graph.functions[entry].bytes;
+        }
+        // Site fingerprints include trailing bytes outside the decoded graph.
+        if feature == "host:simulation_boundary" {
+            for (pc, excess) in [(0x632e0, 3), (0x6b800, 3), (0x6b890, 3), (0x8cc00, 6), (0x210e20, 3), (0x22ca70, 10), (0x214ed0, 22), (0x320cd1, 10)] {
+                let site = sim_bridge::boundary::SITES.iter().find(|s| s.entry == pc).unwrap();
+                assert_eq!(site.len as u32, graph.functions[&pc].bytes + excess);
+                expected_bytes -= excess;
+            }
+        }
         if feature == crate::keyboard_methods::FEATURE {
             // The final lookup and epilogue are part of next_key's byte
             // fingerprint. Discovery gives this private tail its own row.
@@ -2428,7 +2458,7 @@ fn only_the_table_callbacks_leave_the_shared_image() {
             expected_bytes += 28;
         }
         let bytes: u32 = removed.iter().map(|entry| after.dropped[entry].bytes).sum();
-        if removed != expected || !new.is_subset(&old) || bytes != expected_bytes {
+        if removed != expected || !new.difference(&old).copied().eq(added.iter().copied()) || bytes != expected_bytes {
             let missing = expected.difference(&removed).collect::<Vec<_>>();
             let extra = removed.difference(&expected).collect::<Vec<_>>();
             let added = new.difference(&old).collect::<Vec<_>>();
@@ -2802,10 +2832,18 @@ fn the_base_displacement_rule_drops_only_the_named_functions() {
         assert!(!after.kept.contains(entry), "{entry:#x} ({why}) is still kept");
     }
     assert!(after.kept.difference(&before.kept).next().is_none(), "the rule only removes");
-    // The D3D library is outside the rule (`OWN_CODE_SECTION`): 0x3ff240's
-    // `[ecx+0x401a88]` and `[ecx+0x40186c]` still hold 0x401690.
+    // The library displacement still resolves even with the retail GPU
+    // interrupt path retired. Replay it with the interrupt handler rooted.
+    assert!(graph.functions[&0x003f_f240].refs.contains(&0x0040_186c));
+    assert_eq!(graph.interior[&0x0040_186c], 0x0040_1690);
+    replaced.calls.insert(0x003f_f240);
+    for addr in [0x0040_1690, 0x003f_9f00] {
+        assert_eq!(replaced.entries.remove(&addr).unwrap().feature, "retired-xbox");
+    }
+    let replay = replaced.keep_graph(&x, &graph).keep;
     for f in [0x0040_1690, 0x0040_1230, 0x0040_11e0, 0x003f_9f00] {
-        assert!(after.kept.contains(&f), "{f:#x} left the kept set: the rule reached a library section");
+        assert!(!after.kept.contains(&f), "{f:#x} still reached on desktop");
+        assert!(replay.kept.contains(&f), "{f:#x} left the kept set: the rule reached a library section");
     }
 }
 

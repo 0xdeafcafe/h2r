@@ -8,6 +8,7 @@ description = "Hand-written Rust replacements for Halo 2 engine functions, over 
 autotests = false
 
 [dependencies]
+frame-scene = { path = "../frame-scene" }
 # Guest structure layouts, the globals table, the guest boundary and the
 # named points; src/lib.rs re-exports the modules.
 guest-layout = { path = "../../hooking/guest-layout" }

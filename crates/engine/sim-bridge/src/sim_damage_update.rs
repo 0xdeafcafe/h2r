@@ -31,13 +31,16 @@
 //! | `dbfb0` pending damage | `edi` object, `esi` 0; stack: two flag words, 0 | none |
 //! | `1588b0` player rate | `ecx` player; stack: the game mode | `xmm0` |
 //! | `14de90` overshield owner | `eax` object | `eax` |
-//! | `13a6e8` overshield drain | `eax` the owner; stack: amount | none |
 //! | `a7a30` replicate | `eax` object; stack: bits | none |
 //! | `1e9720` team rate | `eax` 3, `ecx` team | `xmm0` |
 //! | `ba7f0` shield effect | stack: object, all ones, 2, 0 | none |
 //! | `176780` recharge effect | `edx` object, `ebx` `S+40`, `xmm0` 0; stack: effect, 0, 0, 0 | none |
 //! | `138880` stun hold | none | `al` |
 //! | `d8b50` recent damage | `eax` (`al`) flag, `edx` actor, `esi` count byte, `ebx` pending float, `edi` running sum; stack: flag word | `eax` |
+//!
+//! The overshield drain's HUD step `13a6e8` calls nothing: the kernel runs
+//! it (`damage_update::tick_hud_shield`) over the player's row and the
+//! user's HUD row.
 //!
 //! The lifted C is `/Volumes/Builds/h2recomp/image/src/shard_000d5.c` (the
 //! caller) and the shards of the callees. `dbfb0`'s and `d8b50`'s flag
@@ -46,7 +49,7 @@
 //! and reproduces `dbfb0`'s from its own history, and the callees read a
 //! byte.
 
-use guest_layout::RecordImage;
+use guest_layout::{Player, RecordImage};
 use guest_layout::datum::layout::DATA;
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Ret};
 use guest_layout::memory::MemFault;
@@ -54,8 +57,8 @@ use guest_layout::points;
 use hooks::Builder;
 use sim_objects::damage::section;
 use sim_objects::damage_update::{
-    self, ActorRecord, Constants, DamageBody, DamageHost, DamageInfo, DamageSection, Owner, Recent,
-    SectionDefinition, SectionOut, actor, at, info,
+    self, ActorRecord, Constants, DamageBody, DamageHost, DamageInfo, DamageSection, HudUser, Owner,
+    Recent, SectionDefinition, SectionOut, actor, at, info,
 };
 use x87::abi as fp;
 
@@ -68,6 +71,8 @@ pub const LABEL: &str = "damage update: typed";
 
 /// The Black Eye skull's byte.
 const BLACK_EYE: u32 = 0x004f_55e4;
+/// The pointer to the local users' HUD rows ([`HudUser`]).
+const HUD_USERS: u32 = 0x0051_0c4c;
 /// Image constants, read where retail reads them.
 const ONE: u32 = 0x0045_dbc0;
 const THRESHOLD: u32 = 0x0045_dbd8;
@@ -86,7 +91,6 @@ const DEPLETE: u32 = 0x000d_6800;
 const PENDING: u32 = 0x000d_bfb0;
 const PLAYER_RATE: u32 = 0x0015_88b0;
 const OVERSHIELD_OWNER: u32 = 0x0014_de90;
-const OVERSHIELD_DRAIN: u32 = 0x0013_a6e8;
 const REPLICATE: u32 = 0x000a_7a30;
 const TEAM_RATE: u32 = 0x001e_9720;
 const SHIELD_EFFECT: u32 = 0x000b_a7f0;
@@ -161,6 +165,11 @@ impl DamageCalls {
     fn sections_base(&self) -> u32 {
         let offset = self.u16_at(self.body + at::BODY + 0x3e) as i16 as i32 as u32;
         self.body.wrapping_add(offset)
+    }
+
+    /// The address of `user`'s HUD row.
+    fn hud_user(&self, user: i16) -> u32 {
+        self.u32_at(HUD_USERS).wrapping_add((i32::from(user) as u32).wrapping_mul(HudUser::SIZE))
     }
 
     /// A callout's `xmm0`, the low float.
@@ -265,6 +274,16 @@ impl DamageHost for DamageCalls {
         stored.value
     }
 
+    fn local_user(&self, player: u32) -> i16 {
+        let rows = self.u32_at(self.u32_at(points::PLAYERS.base).wrapping_add(DATA));
+        let row = rows.wrapping_add((player & 0xffff).wrapping_mul(Player::SIZE));
+        self.u16_at(Player::LOCAL_USER.at(row)) as i16
+    }
+
+    fn hud_shield(&self, user: i16) -> f32 {
+        self.f32_at(HudUser::SHIELD.at(self.hud_user(user)))
+    }
+
     fn set_stun(&mut self, v: u16) {
         self.set_u16(0x104, v);
     }
@@ -296,6 +315,10 @@ impl DamageHost for DamageCalls {
     fn set_section(&mut self, index: i32, section: &DamageSection) {
         let at = self.sections_base().wrapping_add((index as u32).wrapping_mul(DamageSection::SIZE as u32));
         self.put(at, &section.to_retail());
+    }
+
+    fn set_hud_shield(&mut self, user: i16, v: f32) {
+        self.put(HudUser::SHIELD.at(self.hud_user(user)), &v.to_bits().to_le_bytes());
     }
 
     async fn damage_info(&mut self, object: u32) -> u32 {
@@ -404,15 +427,6 @@ impl DamageHost for DamageCalls {
         .eax
     }
 
-    async fn overshield_drain(&mut self, owner: u32, amount: f32) {
-        call(
-            &self.cx,
-            "damage overshield drain 13a6e8",
-            self.frame().below(GuestCall::new(OVERSHIELD_DRAIN).eax(owner).args([amount.to_bits()])),
-        )
-        .await;
-    }
-
     async fn replicate(&mut self, object: u32, bits: u32) {
         call(
             &self.cx,
@@ -504,7 +518,6 @@ pub async fn update_entry(cx: Cx) -> EntryResult {
 pub const GUEST_CALLS: &[u32] = &[
     ACTOR,
     DEPLETE,
-    OVERSHIELD_DRAIN,
     OVERSHIELD_OWNER,
     OWNER,
     PENDING,

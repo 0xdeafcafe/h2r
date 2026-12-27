@@ -566,5 +566,4 @@ pub(crate) fn forget(b: u32) {
 }
 
 #[cfg(test)]
-#[path = "state_tests.rs"]
 mod tests;

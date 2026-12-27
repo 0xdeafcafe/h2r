@@ -228,10 +228,20 @@ fn model_postprocess_matches_the_guest() {
         const PERMS: u32 = 0x0068_3000;
         const PHYSICS: u32 = 0x0068_4000;
         const HAVOK: u32 = 0x0068_5000;
-        // Region and permutation counts, including empty levels.
-        for (n, (regions, perms, bsps)) in
-            [(0u32, 0u32, 0u32), (1, 0, 0), (1, 1, 0), (2, 2, 0), (3, 2, 0)].into_iter().enumerate()
-        {
+        // Distinct surface counts make a wrong BSP or slot stride visible.
+        let cases: &[(u32, u32, &[i32])] = &[
+            (0, 0, &[]),
+            (1, 0, &[]),
+            (1, 1, &[]),
+            (2, 2, &[]),
+            (3, 2, &[]),
+            (1, 1, &[0]),
+            (1, 1, &[-1]),
+            (1, 1, &[1]),
+            (1, 1, &[2, 7]),
+            (2, 2, &[1, 0, -3, 4]),
+        ];
+        for (n, &(regions, perms, surfaces)) in cases.iter().enumerate() {
             let mut m = m0.clone();
             m.word(0x004e_3b44, TAGS);
             m.word(TAGS + 0x10 * 5 + 8, TAG);
@@ -243,16 +253,27 @@ fn model_postprocess_matches_the_guest() {
                 m.word(region + 8, PERMS + 0x100 * r);
                 for p in 0..perms {
                     let perm = PERMS + 0x100 * r + 0x14 * p;
-                    m.word(perm + 0xc, bsps);
-                    m.word(perm + 8, PHYSICS);
-                    m.word(perm + 0x10, HAVOK);
+                    let offset = (r * perms + p) * 0x200;
+                    let bsps = PHYSICS + offset;
+                    let slots = HAVOK + offset;
+                    m.word(perm + 0xc, surfaces.len() as u32);
+                    m.word(perm + 8, bsps);
+                    m.word(perm + 0x10, slots);
+                    for (i, &count) in surfaces.iter().enumerate() {
+                        let bsp = bsps + 0x44 * i as u32;
+                        let shape = slots + 0x70 * i as u32;
+                        m.word(bsp + 4 + 0x28, count as u32);
+                        // Empty BSPs must leave the entire slot intact.
+                        m.store(shape, &[0xa5; 0x70]);
+                        m.word(shape + 0x68, 0x0068_6000 + offset + 4 * i as u32);
+                    }
                 }
             }
             let mut rng = Rng(0x1234_5678_9abc_def0 ^ (n as u64 + 1));
             let mut c = entry_cpu(&mut rng, post::ENTRY);
             c.esp = STACK;
             c.eax = 5 | (rng.next() & 0xffff_0000);
-            compare(oracle, &c, &m, &format!("postprocess {regions}x{perms}"), post::ENTRY, post::SITES,
+            compare(oracle, &c, &m, &format!("postprocess {regions}x{perms} surfaces {surfaces:?}"), post::ENTRY, post::SITES,
                 &|c, g, pc| post::run(c, g, pc));
         }
     });

@@ -22,6 +22,53 @@ use guest_layout::tags::entry_layout;
 use sim_core::det;
 use sim_tags::generated::layout::{Jmad, JmadAnimations, JmadInheritance};
 
+/// The four string ID bases used by the emblem channels.
+pub(crate) struct EmblemNames {
+    pub active: u32,
+    pub toggle: u32,
+    pub foreground: u32,
+    pub first_flag: u32,
+}
+
+/// Unclamped value and whether the emblem answered. Only an enabled
+/// index channel needs to read its byte. A failed read propagates to the
+/// evaluator separately from a disabled emblem.
+pub(crate) fn object_compute_emblem_function_value(
+    fp: &mut det::Fp,
+    name: u32,
+    names: EmblemNames,
+    flags: Option<u8>,
+    scenario_enabled: impl FnOnce() -> Option<bool>,
+    read_index: impl FnOnce(u32) -> Option<u8>,
+    one: u32,
+    emblem: super::Emblem,
+) -> Option<(u32, bool)> {
+    let Some(flags) = flags else { return Some((0, false)) };
+    if flags & 8 == 0 && !scenario_enabled()? {
+        return Some((0, false));
+    }
+    let bit = |mask: u8, set, clear| if flags & mask != 0 { set } else { clear };
+    let value = if name == names.toggle {
+        bit(1, 0, one)
+    } else if name == names.active {
+        one
+    } else if name == names.foreground || name == names.foreground.wrapping_add(1) {
+        let (offset, scale) = if name == names.foreground {
+            (0x24, emblem.foreground_scale)
+        } else {
+            (0x25, emblem.background_scale)
+        };
+        fp.mul(det::from_int(i32::from(read_index(offset)?)), scale)
+    } else if name == names.first_flag {
+        bit(2, one, emblem.clear)
+    } else if name == names.first_flag.wrapping_add(1) {
+        bit(4, one, emblem.clear)
+    } else {
+        0
+    };
+    Some((value, true))
+}
+
 /// `c6b90`'s string IDs: the imm32 of each `cmp ecx, imm32` and `sub eax,
 /// imm32`, named by the address it is read at, and the held weapon's
 /// import names (the imm32 of `mov esi, imm32` at `c6d52` and `c6d9a`).
@@ -181,40 +228,28 @@ impl<M: Memory> Eval<'_, M> {
     /// know answers 0, active. The value is clamped as `bcfc0` does.
     pub(super) fn component(&mut self, handle: u32, body: u32, name: u32) -> R<Option<(u32, u8)>> {
         let k = *self.k();
-        if handle == NONE {
-            return Ok(Some((0, 0)));
-        }
-        let flags = self.b(body.wrapping_add(0x26))?;
-        if flags & 8 == 0 {
-            let scenario = self.w(k.globals.scenario)?;
-            if scenario != 0 && self.h(scenario.wrapping_add(0x10))? == 0 {
-                return Ok(Some((0, 0)));
-            }
-        }
-        let n = k.base;
-        let foreground = n.component_lo.wrapping_add(1);
-        let flag_one = n.component_lo_b.wrapping_add(1);
-        let bit = |bits: u8, set: u32, clear: u32| if flags & bits != 0 { set } else { clear };
-        let value = if name == n.component_b {
-            bit(1, 0, k.one)
-        } else if name == n.component {
-            k.one
-        } else if name == foreground || name == foreground.wrapping_add(1) {
-            let (at, scale) = if name == foreground {
-                (0x24, k.emblem.foreground_scale)
-            } else {
-                (0x25, k.emblem.background_scale)
-            };
-            let x = det::from_int(i32::from(self.b(body.wrapping_add(at))?));
-            self.fp.mul(x, scale)
-        } else if name == flag_one {
-            bit(2, k.one, k.emblem.clear)
-        } else if name == flag_one.wrapping_add(1) {
-            bit(4, k.one, k.emblem.clear)
-        } else {
-            0
+        let m = self.m;
+        let names = EmblemNames {
+            active: k.base.component,
+            toggle: k.base.component_b,
+            foreground: k.base.component_lo.wrapping_add(1),
+            first_flag: k.base.component_lo_b.wrapping_add(1),
         };
-        Ok(Some((self.clamp(value), 1)))
+        let flags = if handle == NONE { None } else { Some(self.b(body.wrapping_add(0x26))?) };
+        let (raw, active) = object_compute_emblem_function_value(
+            &mut self.fp,
+            name,
+            names,
+            flags,
+            || {
+                let scenario = m.u32(k.globals.scenario)?;
+                Some(scenario == 0 || m.u16(scenario.wrapping_add(0x10))? != 0)
+            },
+            |offset| m.u8(body.wrapping_add(offset)),
+            k.one,
+            k.emblem,
+        ).ok_or(Decline::Fault)?;
+        Ok(Some((self.clamp(raw), u8::from(active))))
     }
 
     /// `c6b90`: the unit level.

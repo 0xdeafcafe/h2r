@@ -154,7 +154,9 @@ flowchart TD
 
 | Guest call kept | What it does | Its draws |
 |---|---|---|
-| `0x0014de70`, `0x00159170`, `0x00155760`, `HUD_SHOWN`, `0x0013ac42`, `0x001591e0`, `0x0015dea0`, `0x00161b60`, `0x0013992a`, `0x0015fef0`, `0x0013a690`, `0x001396c7` | the player, the gates, the fade scale, the record and the sensor's anchor | none |
+| `0x0014de70`, `0x00155760`, `HUD_SHOWN`, `0x0013ac42`, `0x0015dea0`, `0x00161b60`, `0x0013992a`, `0x0015fef0`, `0x0013a690`, `0x001396c7` | the player, the gates, the record and the sensor's anchor | none |
+
+`one_frame::hud::fade` computes the player visibility gate and the HUD fade multiplier from the shared engine state and local-user fade counter.
 
 The widgets' gate (`0x00139596`..`0x001395a9`, `one_frame::hud::widgets_shown`):
 

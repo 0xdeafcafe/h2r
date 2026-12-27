@@ -83,10 +83,6 @@ pub mod constant {
 /// The texel count past which a convolution is scaled down.
 pub const AREA_CAP: i32 = 0x12c00;
 
-/// The groups whose shader goes through a virtual call (`0x00137bd0`): not
-/// planned.
-const VIRTUAL_GROUPS: [u32; 2] = [0x5052_544d, 0x7072_7433];
-
 /// One vertex the strip pushes: four texture coordinates and the
 /// position's x and y (f32 bits).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -175,7 +171,7 @@ pub fn implementations(mem: &dyn GuestMemory, shader: u32) -> Result<u32, Error>
     let table = mem.u32(TAG_TABLE)?;
     let index = i32::from(shader as u16 as i16);
     let group = mem.u32(table.wrapping_add((index as u32) << 4))?;
-    if VIRTUAL_GROUPS.contains(&group) {
+    if crate::particle_walk::is_particle_group(group) {
         return Err(Error::Data);
     }
     let template = mem.u32(mem.u32(def(mem, shader)?.wrapping_add(0x24))?)?;

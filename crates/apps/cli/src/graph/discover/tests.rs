@@ -63,6 +63,17 @@ fn a_dsp_word_does_not_make_an_ordinary_callee_a_callback() {
 }
 
 #[test]
+fn dispatcher_entry_pins_its_owner_without_a_stored_edge() {
+    let mut g = graph();
+    g.interior.extend([(41, 40), (42, 40)]);
+    g.jump_targets.insert(41);
+    let keep = keep_in(&g, &Entries::new(), &Entries::new());
+    let links = Links::build(&g, &keep, &Entries::new());
+    assert_eq!(links.incoming[&40].interior, Entries::from([41]));
+    assert!(links.incoming[&40].pinned());
+}
+
+#[test]
 fn no_island_claims_a_shared_callback_or_resume() {
     let mut g = graph();
     g.stored.insert(50);

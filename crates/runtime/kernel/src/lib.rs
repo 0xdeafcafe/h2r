@@ -354,6 +354,11 @@ impl Kernel {
         runtime.set_guest_clock(Some(Arc::new(move || {
             Some(clock.upgrade()?.lock().clock.counter())
         })));
+        let calendar = Arc::downgrade(&kernel);
+        runtime.set_calendar(Some(Arc::new(move || {
+            let time = calendar.upgrade()?.lock().clock.system_time();
+            Some(rtl::calendar(time))
+        })));
         runtime.edit_dispatch(|dispatch| {
             for import in runtime::kernel::FUNCTION_IMPORTS {
                 if dispatch

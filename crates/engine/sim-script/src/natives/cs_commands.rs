@@ -17,8 +17,8 @@
 //! | Shape | Evaluators | Body |
 //! |---|---|---|
 //! | atom | `0x2a6b30`..`0x2a70d0`, `0x2a7160`, `0x2a7850`, `0x2a78e0`, `0x2a7970`, `0x2a7a00`, `0x2a7d70`, `0x2a7fc0`, `0x2a8040`, `0x2a80c0`, `0x2a8130` | the record's kind word `+4`, then its cells (`+0x28`, `+0x2c`, a real at `+8`, `+0xc`, a word at `+6`), then the park |
-//! | guest call | `0x2a6920`, `0x2a71e0`, `0x2a7620`, `0x2a7690`, `0x2a7c60`, `0x2a7cf0`, `0x2a7df0`, `0x2a81b0`, `0x2a8220`, `0x2a8290`, `0x2a8300`, `0x2a8370`, the faces `0x2a74a0`, `0x2a7520`, `0x2a75a0` | the AI's command-script entry as a [`SoundCall`] (the driver runs it between segments), then the park |
-//! | field | `0x2a72a0`, `0x2a7350`, `0x2a76f0`, `0x2a77d0` | bytes, words and reals stored in the record |
+//! | guest call | `0x2a6920`, `0x2a71e0`, `0x2a7c60`, `0x2a7cf0`, `0x2a7df0`, `0x2a81b0`, `0x2a8220`, `0x2a8290`, `0x2a8300`, `0x2a8370`, the faces `0x2a74a0`, `0x2a7520`, `0x2a75a0` | the AI's command-script entry as a [`SoundCall`] (the driver runs it between segments), then the park |
+//! | field | `0x2a72a0`, `0x2a7350`, `0x2a76f0`, `0x2a77d0`, `0x2a7620`, `0x2a7690` | bytes, words and reals stored in the record; the last two through [`super::cs_motion`], then the park |
 //!
 //! The park is `[[0x004f9384] + 0x44] + 0x418 * thread + 8 = -3` after the
 //! answer: the thread waits for its command. A body asks for it with
@@ -29,6 +29,7 @@
 //!
 //! Each leaf's register reads were checked with the generator's `live_in`:
 //! the leaf reads no register the evaluator does not load.
+use super::cs_motion;
 use super::sound::{SoundCall, SoundThen};
 use super::{Body, Host, HostResult, NONE, Spec, VOID};
 use hs::vm::Cell;
@@ -332,20 +333,19 @@ fn go_to_nearest(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
     call_then_park(h, c)
 }
 
-/// `0x2a7620` (`cs_move_in_direction`, real, real, real):
-/// `0x277120(a0, a2; xmm0 a1)`.
+/// `0x2a7620` (`cs_move_in_direction`, real, real, real): the bearing, the
+/// distance and the facing ([`cs_motion::move_in_direction`]).
 fn move_in_direction(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
-    let mut c = SoundCall::new(0x0027_7120, SoundThen::Void);
-    c.stack = vec![a[0].0, a[2].0];
-    c.xmm = vec![(0, a[1].0)];
-    call_then_park(h, c)
+    h.park_thread()?;
+    cs_motion::move_in_direction(h, a[0].0, a[1].0, a[2].0)?;
+    Ok(VOID)
 }
 
-/// `0x2a7690` (`cs_pause`, real): `0x277250(a0)`.
+/// `0x2a7690` (`cs_pause`, real): the seconds ([`cs_motion::pause`]).
 fn pause(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
-    let mut c = SoundCall::new(0x0027_7250, SoundThen::Void);
-    c.stack = vec![a[0].0];
-    call_then_park(h, c)
+    h.park_thread()?;
+    cs_motion::pause(h, a[0].0)?;
+    Ok(VOID)
 }
 
 /// `0x2a7c60` (`cs_custom_animation`, graph, name, real, boolean):
@@ -473,8 +473,6 @@ fn face_object(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
 pub const GUEST_CALLS: &[u32] = &[
     0x0027_68d0,
     0x0027_69d0,
-    0x0027_7120,
-    0x0027_7250,
     0x0027_72b0,
     0x0029_1ea0,
     0x0027_73d0,

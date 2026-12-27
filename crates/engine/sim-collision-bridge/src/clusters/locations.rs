@@ -501,12 +501,11 @@ pub mod plane_test {
     }
 }
 
-/// `0x11c380`: apply the placement record at index EAX; three guest calls.
+/// `0x11c380`: apply the placement record at index EAX; two guest calls.
 pub mod placement_apply {
     use super::*;
     pub const ENTRY: u32 = 0x0011_c380;
-    pub const SITES: &[u32] = &[AFTER_MARKER, AFTER_FRAME, AFTER_COMPOSE, AFTER_FRAME_ONLY];
-    const MARKER: u32 = 0x0016_da90;
+    pub const SITES: &[u32] = &[AFTER_FRAME, AFTER_COMPOSE, AFTER_FRAME_ONLY];
     const FRAME: u32 = 0x0014_20f0;
     const COMPOSE: u32 = 0x0014_2a60;
     const MODEL_REFS: u32 = 0x004d_e2d0;
@@ -514,6 +513,37 @@ pub mod placement_apply {
     const AFTER_FRAME: u32 = 0x0011_c41c;
     const AFTER_COMPOSE: u32 = 0x0011_c442;
     const AFTER_FRAME_ONLY: u32 = 0x0011_c458;
+
+    struct PlacementNodes<'a, M> {
+        cpu: &'a mut CpuAbi,
+        memory: &'a mut M,
+        names: u32,
+    }
+
+    impl<M: Memory> sim_anim::model_nodes::NodeNames for PlacementNodes<'_, M> {
+        type Error = runtime::GuestFault;
+
+        fn count(&mut self, index: u16) -> std::result::Result<i32, Self::Error> {
+            let c = &mut *self.cpu;
+            c.edx = self.memory.u32(TAG_DATA)?;
+            c.ecx = self.memory.u32(guest_layout::tags::entry_layout::data_field(c.edx, index.into()))?;
+            push(c, self.memory, c.esi)?;
+            c.esi = self.memory.u32(c.ecx.wrapping_add(0x78))?;
+            c.edx = 0;
+            Ok(c.esi as i32)
+        }
+
+        fn open(&mut self) -> std::result::Result<(), Self::Error> {
+            self.names = self.memory.u32(self.cpu.ecx.wrapping_add(0x7c))?;
+            Ok(())
+        }
+
+        fn name(&mut self, index: u32) -> std::result::Result<u32, Self::Error> {
+            self.cpu.ecx = self.names.wrapping_add(index.wrapping_mul(0x5c));
+            self.cpu.edx = index;
+            self.memory.u32(self.cpu.ecx)
+        }
+    }
 
     fn unmatched(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
         c.edi = pop(c, g)?;
@@ -579,9 +609,21 @@ pub mod placement_apply {
                 c.ecx <<= 4;
                 c.eax = g.u32(c.ecx.wrapping_add(c.edx).wrapping_add(8))?;
                 c.ecx = g.u32(c.eax.wrapping_add(0x38))?;
-                call(c, g, MARKER, AFTER_MARKER)
-            }
-            AFTER_MARKER => {
+                // Keep the two scratch stores visible to the placement hook.
+                push(c, g, AFTER_MARKER)?;
+                let (model, name) = (c.ecx, c.edi);
+                let mut nodes = PlacementNodes { cpu: c, memory: g, names: 0 };
+                use sim_anim::model_nodes::{NodeSearch, find_node};
+                let result = find_node(&mut nodes, model, name)?;
+                c.eax = result.index() as u32;
+                if let NodeSearch::Exhausted(count) = result {
+                    c.ecx = c.ecx.wrapping_add(0x5c);
+                    c.edx = count;
+                }
+                if result != NodeSearch::NoModel {
+                    c.esi = pop(c, g)?;
+                }
+                let _ = pop(c, g)?;
                 c.edi = c.eax;
                 sub_flags(c, c.edi, u32::MAX, 32);
                 if c.edi == u32::MAX {

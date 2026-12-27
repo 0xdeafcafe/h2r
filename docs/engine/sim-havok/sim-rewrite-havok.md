@@ -48,11 +48,11 @@ assumed bar D.
 
 Read with [havok-runtime.md](havok-runtime.md) (layouts),
 [sim-budget.md](../../live/sim-bench/sim-budget.md) (the profile) and
-[FLOAT.md](../../recompiler/float.md) (the float contract). The two existing
-ports in `crates/engine/engine/src/sim_physics` (`havok.rs` with `solver_rows.rs`
-and `solver_pairs.rs`, `support.rs`) are oracles. They are not
-the architecture: they model registers and the guest stack, which this
-design drops.
+[FLOAT.md](../../recompiler/float.md) (the float contract). The register-level
+solver in `crates/engine/engine/src/sim_physics/tests/` (`solver.rs`,
+`solver_rows.rs` and `solver_pairs.rs`) builds only with `differential`.
+It and `sim_physics/support.rs` model the guest stack for comparison tests.
+The game runs the typed solver in `sim-havok`.
 
 Static reading of the owner's `default.xbe` with `h2 disasm`. Nothing here
 was checked in a running game. No Havok SDK source or headers were used;
@@ -381,7 +381,7 @@ crates/engine/sim-havok/      no runtime dependency; deps: sim-core, simd, x87
   src/broadphase.rs             the incremental three-axis endpoint sweep and the batch update's kernel
   (planned) shape, gjk, manifold, contact, island, step, fixture
 crates/engine/engine/src/sim_physics/   the adapters and the oracle ports
-  world.rs                      the step, island collide and island integrate entries
+  world.rs                      monitor stream precondition for world passes
   alloc.rs                      the four memory-system entries
   broadphase.rs                 the batch update's adapter: register file, spans, decline counters
   motion.rs                     the two motion methods' capture arms
@@ -828,7 +828,6 @@ answered and declined since start.
 | `physics.motion.pose` | `31b060`, `ret 4` | compare-only |
 | `physics.motion.forces` | `31b1c0`, `ret 8` | compare-only |
 | `physics.mopp.box` | `300150` | compare-only |
-| `physics.island.integrate` | `316a20`, `ret 4` | answers |
 | `physics.island.deactivation` | `316b30`, `ret 8` | answers |
 | `physics.agent.convex` | `2eeb40`, `ret 0x10` | answers |
 | `physics.agent.query` | `3048a0`, `ret 0x14` | answers |
@@ -856,20 +855,7 @@ answered and declined since start.
   not writable RAM). Test:
   `the_broadphase_batch_matches_the_lifted_entry`
   (`crates/engine/engine/tests/sim_havok_differential.rs`).
-- **Island integrate.** The same at `316a20`.
-  `island_integrate::capture` runs the whole entry in Rust on a journal:
-  the island solve with the nine arguments the entry pushes, or, with no
-  constraint, each entity's forces and pose virtuals last to first
-  ([havok-integrate.md](havok-integrate.md#the-island-integrate)). The prediction is
-  every journalled word and ecx, ebx, ebp, esi, edi and esp; eax, edx and
-  the arithmetic flags are dead in the one caller (`0x0030fef0`, read at
-  `0x0031000b..0x0031000f`). The XMM registers, the x87 condition codes
-  and the sticky exception flags are left as they were, as the island
-  solve's entry leaves them. When the entry
-  declines, the entry's frame replay (`sim_physics::ISLAND_INTEGRATE`)
-  runs it, and the solve inside is the island solve's own entry. Its
-  declines are counted by reason as well (`memory`, `action`, `motion`,
-  `float`, `solve`, `monitor`, `unobserved`; `havok.islands`).
+- **Island integrate.** The [shell](havok-integrate.md#the-island-integrate) runs integration and solving directly. Only differential tests capture the original call frame.
 - **Deactivation test.** The same at `316b30`, one `implement` whose guest answer
   is the lifted original ([havok-integrate.md](havok-integrate.md)). The
   test's prediction is its journal (the timers, the counter, the

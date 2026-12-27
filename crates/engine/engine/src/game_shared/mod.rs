@@ -27,6 +27,7 @@
 //! host extension may hook one. The guest functions this slice does not own
 //! are declared in [`GUEST_CALLS`] and called by name.
 
+use guest_layout::Off;
 use guest_layout::entry::{Cx, EntryError, GuestCall};
 use guest_layout::memory::{GuestMemory, MemFault};
 
@@ -76,6 +77,25 @@ pub const PLAYER: u32 = 0x21c;
 
 /// The clamp's `[0x45dbc0]`: one.
 pub const ONE: u32 = 0x0045_dbc0;
+
+/// Each local user's fade counter, indexed by the signed user slot.
+pub const FADE_TICKS: Off<u8> = Off::new(0x004e_9af0);
+
+fn engine_object(mem: &dyn GuestMemory) -> Result<u32, MemFault> {
+    let game = mem.u32(GAME)?;
+    let index = mem.u32(game.wrapping_add(INDEX))?;
+    mem.u32(ENGINES.wrapping_add(index.wrapping_mul(4)))
+}
+
+/// Whether the current game has an engine object.
+pub fn engine_loaded(mem: &dyn GuestMemory) -> Result<bool, MemFault> {
+    Ok(engine_object(mem)? != 0)
+}
+
+/// The fade counter for a local user.
+pub fn fade_ticks(mem: &dyn GuestMemory, local_user: i32) -> Result<u8, MemFault> {
+    FADE_TICKS.read(mem, local_user as u32)
+}
 
 /// The guest functions the shared steps call that no module here owns:
 /// the event post, the entity update flags (Rust in [`crate::game_seam::leaves`],
@@ -172,9 +192,7 @@ impl Mem<'_> {
     }
     /// The engine object in the table at `G+0xc14`; 0 for none.
     pub fn engine_object(&self) -> R<u32> {
-        let g = self.game()?;
-        let index = self.u32(g.wrapping_add(INDEX))?;
-        self.u32(ENGINES.wrapping_add(index.wrapping_mul(4)))
+        Ok(self.0.read(engine_object)?)
     }
     /// Player `handle`'s record: `[[0x4e8c24] + 0x44] + (handle & 0xffff) * 0x21c`.
     pub fn player(&self, handle: u32) -> R<u32> {

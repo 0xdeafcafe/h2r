@@ -96,6 +96,7 @@ macro_rules! callback_families {
             )+].into_iter()
                 .chain(screen_bridge::FAMILIES.iter().map(native_callbacks))
                 .chain(physics_bridge::FAMILIES.iter().map(native_callbacks))
+                .chain(std::iter::once(native_callbacks(&sim_bridge::boundary::FAMILY)))
                 .collect());
     };
 }
@@ -195,7 +196,6 @@ callback_families!(
     team_picker_methods,
     first_person_methods,
     list_display_methods,
-    usb_tree_methods => crate::ai_swarm_methods::usb_tree,
     voice_state_methods,
     behavior_transitions,
     havok_motion_methods => sim_bridge::havok_motion_methods,
@@ -347,8 +347,8 @@ pub mod registration {
     mod declared;
     mod profiles;
     pub use profiles::{
-        HookRow, HostAnswers, PlanFacts, check_host_answers, check_pruned, host_answers, lift_replaced,
-        plan_facts, replaced_entries,
+        HookRow, HostAnswers, PlanFacts, check_host_answers, check_pruned, hooked_entries,
+        host_answers, lift_replaced, plan_facts, replaced_entries, synchronous_export_targets,
     };
     pub(crate) use profiles::rig_registry;
 

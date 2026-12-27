@@ -291,6 +291,11 @@ ran. They now join the lobby as a real peer does.
   = 1, `+0x28` the `0xc8` bytes); a client sends them as message `0x1a`,
   and the host's handler `0x5ed90` copies them into the sender's peer
   whole, sets its `+0x24` and bumps both counters.
+  Phantom peers use `live_proto::session::PeerNames::set_local_name`
+  to update independent short and long UTF-16 fields. Each stops at the
+  first NUL and clears unused units. `PeerIdentity` keeps the marked
+  player name and appearance separate. Only the session encoder writes
+  these fields into the peer properties and player configurations.
 - **Its players.** `0x60000(peer, user, id)`: a slot holding another id
   is cleared; an id already in the session is refused (`0x5f890`); the
   listener's veto (`[S+0x78a8]` vtable `+0xc`, the object at

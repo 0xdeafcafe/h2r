@@ -23,6 +23,9 @@ struct Fake {
     out: SectionOut,
     recent: u32,
     deplete: u32,
+    /// The overshield owner's local user, and the shield its HUD shows.
+    user: i16,
+    hud_shield: f32,
     /// The frame's leftover word at `+24`, as the entry finds it.
     frame: u32,
     log: Vec<String>,
@@ -51,6 +54,8 @@ impl Fake {
             out: SectionOut::default(),
             recent: 0,
             deplete: 0,
+            user: 1,
+            hud_shield: 4.0,
             frame: 0,
             log: Vec::new(),
             recents: Vec::new(),
@@ -121,6 +126,14 @@ impl DamageHost for Fake {
     fn round(&self, v: f32) -> i32 {
         v.round_ties_even() as i32
     }
+    fn local_user(&self, player: u32) -> i16 {
+        assert_eq!(player, 0x1234);
+        self.user
+    }
+    fn hud_shield(&self, user: i16) -> f32 {
+        assert_eq!(user, self.user);
+        self.hud_shield
+    }
     fn set_stun(&mut self, v: u16) {
         self.body.set_stun(v);
     }
@@ -144,6 +157,10 @@ impl DamageHost for Fake {
     }
     fn set_section(&mut self, index: i32, section: &DamageSection) {
         self.sections[index as usize] = section.clone();
+    }
+    fn set_hud_shield(&mut self, user: i16, v: f32) {
+        self.log.push(format!("hud shield {user} {v}"));
+        self.hud_shield = v;
     }
 
     async fn damage_info(&mut self, _: u32) -> u32 {
@@ -185,9 +202,6 @@ impl DamageHost for Fake {
     async fn overshield_owner(&mut self, _: u32) -> u32 {
         self.log.push("overshield owner".into());
         0x1234
-    }
-    async fn overshield_drain(&mut self, owner: u32, amount: f32) {
-        self.log.push(format!("drain {owner:#x} {amount}"));
     }
     async fn replicate(&mut self, _: u32, bits: u32) {
         self.log.push(format!("replicate {bits:#x}"));
@@ -412,14 +426,32 @@ fn the_overshield_drains_toward_the_ceiling() {
     run(&mut f);
     assert_eq!(f.body.shield(), 2.5);
     assert_eq!(f.flags(), 0);
-    assert_eq!(f.log[..4], ["info", "overshield owner", "drain 0x1234 2.5", "replicate 0x80"]);
+    assert_eq!(f.log[..4], ["info", "overshield owner", "hud shield 1 1.5", "replicate 0x80"]);
 
     // Less than the step above one: down to the ceiling, the rest drained.
     let mut f = shielded();
     f.body.set_shield(2.0);
     run(&mut f);
     assert_eq!(f.body.shield(), 1.0);
-    assert_eq!(f.log[2], "drain 0x1234 1");
+    assert_eq!(f.log[2], "hud shield 1 3");
+}
+
+#[test]
+fn a_remote_players_drain_leaves_the_hud() {
+    let mut f = shielded();
+    f.body.set_shield(5.0);
+    f.user = -1;
+    run(&mut f);
+    assert_eq!((f.body.shield(), f.hud_shield), (2.5, 4.0));
+    assert_eq!(f.log[..3], ["info", "overshield owner", "replicate 0x80"]);
+}
+
+#[test]
+fn an_infinite_hud_shield_less_itself_is_sses_default_nan() {
+    let mut f = shielded();
+    f.hud_shield = f32::INFINITY;
+    tick_hud_shield(&mut f, 0x1234, f32::INFINITY);
+    assert_eq!(f.hud_shield.to_bits(), 0xffc0_0000);
 }
 
 #[test]

@@ -86,6 +86,19 @@ impl SortKey {
     }
 }
 
+/// Primitive list selection at `0x00040de0`. The main view uses list 0.
+/// In light views the receiver list takes precedence. A part that also
+/// casts is submitted separately to list 2 before this selection.
+pub fn primitive_list_index(view_kind: u32, receiver: bool, caster: bool) -> i16 {
+    if view_kind == 0 {
+        return 0;
+    }
+    if receiver {
+        return 1;
+    }
+    if !caster { -1 } else { 2 }
+}
+
 /// `0x00040e10`: a geometry entry's class from its shader's flags `+0x16`
 /// (bit 0 and bit 1).
 pub fn geometry_class(flags: u8) -> i32 {
@@ -143,6 +156,18 @@ mod tests {
             tie: 0,
             plane: None,
             position: [0.0; 3],
+        }
+    }
+
+    #[test]
+    fn primitive_lists_cover_main_view_and_light_flags() {
+        for (receiver, caster, expected) in [
+            (false, false, -1), (false, true, 2), (true, false, 1), (true, true, 1),
+        ] {
+            assert_eq!(primitive_list_index(0, receiver, caster), 0);
+            for kind in [1, 2, 3, u32::MAX] {
+                assert_eq!(primitive_list_index(kind, receiver, caster), expected);
+            }
         }
     }
 

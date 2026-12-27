@@ -98,7 +98,7 @@ fn world(entry: u32, k: u32, cpu: &mut CpuAbi, put: Put) {
     put(SP + 0xc, C);
     put(SP + 0x10, P);
     match entry {
-        0x2d_e890 | 0x2d_f760 => {
+        0x2d_e890 => {
             put(SP + 4, CHILD);
             put(SP + 8, INNER);
         }
@@ -107,7 +107,7 @@ fn world(entry: u32, k: u32, cpu: &mut CpuAbi, put: Put) {
             put(B + 8, P);
         }
         0x2d_ec70 => put(A + 4, CHILD),
-        0x2d_f7d0 | 0x2f_e200 => {
+        0x2f_e200 => {
             put(A + 4, CHILD);
             put(A + 8, INNER);
         }
@@ -119,19 +119,25 @@ fn world(entry: u32, k: u32, cpu: &mut CpuAbi, put: Put) {
 #[test]
 #[ignore = "needs the retail default.xbe in $H2_XBE"]
 fn every_shape_query_matches_retail_cpu_memory_and_calls() {
-    crate::harness::compare(
-        &SITES,
-        &CALLEES,
-        &REFERENCES,
-        crate::harness::Fixture {
-            virtuals: &VIRTUALS,
-            regions: &REGIONS,
-            sp: SP,
-            cases: CASES,
-            world,
-            answer,
-        },
-    );
+    // Boot's MOPP constructor differential runs the original retain call
+    // inline. The call-boundary harness applies to the remaining sites.
+    let first_constructor = SITES.partition_point(|site| site.entry < 0x2d_f760);
+    let after_constructors = SITES.partition_point(|site| site.entry <= 0x2d_f7d0);
+    for sites in [&SITES[..first_constructor], &SITES[after_constructors..]] {
+        crate::harness::compare(
+            sites,
+            &CALLEES,
+            &REFERENCES,
+            crate::harness::Fixture {
+                virtuals: &VIRTUALS,
+                regions: &REGIONS,
+                sp: SP,
+                cases: CASES,
+                world,
+                answer,
+            },
+        );
+    }
 }
 
 #[test]

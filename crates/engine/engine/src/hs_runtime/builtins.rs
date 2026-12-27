@@ -254,24 +254,36 @@ const MARKER_COUNT: u32 = 0x78;
 const MARKERS: u32 = 0x7c;
 const MARKER: u32 = 0x5c;
 
-/// `0x0016da90(datum, id)`: the index of the marker `id` in the model tag
-/// `datum`'s record list (`+0x78` count, `+0x7c` array), or -1.
+/// The volume's marker names a node in the object's model.
 pub(crate) fn volume_marker(m: &dyn GuestMemory, datum: u32, id: u32) -> Result<i32, MemFault> {
-    if datum == NONE {
-        return Ok(-1);
+    struct Names<'a> {
+        memory: &'a dyn GuestMemory,
+        array: u32,
     }
-    let entries = m.u32(TAG_ENTRIES)?;
-    let tag = m.u32(
-        entries.wrapping_add((datum & 0xffff).wrapping_mul(0x10)).wrapping_add(8),
-    )?;
-    let count = m.i32(tag.wrapping_add(MARKER_COUNT))?;
-    let array = m.u32(tag.wrapping_add(MARKERS))?;
-    for i in 0..count {
-        if m.u32(array.wrapping_add(i as u32 * MARKER))? == id {
-            return Ok(i);
+
+    impl sim_anim::model_nodes::NodeNames for Names<'_> {
+        type Error = MemFault;
+
+        fn count(&mut self, index: u16) -> Result<i32, MemFault> {
+            let entries = self.memory.u32(TAG_ENTRIES)?;
+            let tag = self.memory.u32(guest_layout::tags::entry_layout::data_field(entries, index.into()))?;
+            let count = self.memory.i32(tag.wrapping_add(MARKER_COUNT))?;
+            // The script reader validates both block fields even for an empty list.
+            self.array = self.memory.u32(tag.wrapping_add(MARKERS))?;
+            Ok(count)
+        }
+
+        fn open(&mut self) -> Result<(), MemFault> {
+            Ok(())
+        }
+
+        fn name(&mut self, index: u32) -> Result<u32, MemFault> {
+            self.memory.u32(self.array.wrapping_add(index.wrapping_mul(MARKER)))
         }
     }
-    Ok(-1)
+
+    let mut names = Names { memory: m, array: 0 };
+    Ok(sim_anim::model_nodes::find_node(&mut names, datum, id)?.index())
 }
 
 /// `0x0011c380`: the volume's world transform, or none when its

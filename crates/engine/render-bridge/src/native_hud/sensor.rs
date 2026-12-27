@@ -188,7 +188,12 @@ fn bitmap(mem: &dyn GuestMemory, field: u32) -> Result<OverlayTexture, Why> {
 /// low byte.
 pub fn hud_alpha(mem: &dyn GuestMemory, user: u32) -> Result<u8, Why> {
     let unread = |_| Why::Read("the HUD value does not read".into());
-    let value = if user < 4 { mem.f32(PLAYER_VALUES + 4 * user).map_err(unread)? } else { mem.f32(ONE).map_err(unread)? };
+    use sim_objects::hud_fade::{self, FadeSource};
+    let fade_address = match hud_fade::source_for_output_user(user as i32) {
+        FadeSource::User(slot) => PLAYER_VALUES + 4 * u32::from(slot),
+        FadeSource::Unassigned | FadeSource::OutsideLocalUsers => ONE,
+    };
+    let value = mem.f32(fade_address).map_err(unread)?;
     let product = f64::from(value) * f64::from(mem.f32(PACK).map_err(unread)?);
     let whole = if product.is_finite() && product.abs() < 9.0e18 { product.trunc() as i64 } else { i64::MIN };
     Ok(whole as u8)

@@ -8,7 +8,7 @@ const LIST_ENTRIES: u32 = 0x004b_6288;
 const LIST_ORDER: u32 = 0x004b_628c;
 const CAMERA: u32 = 0x004b_9da0;
 const STRIDE: u32 = 0x70;
-const CAPACITY: u32 = 0x400;
+const CAPACITY: u32 = frame_scene::submission::TRANSPARENT_CAPACITY;
 
 const LIST_OVERFLOW: u32 = 0x004b_6291;
 const ENTRY_CAMERA: u32 = 0x0048_5618;
@@ -17,7 +17,7 @@ const POLYGON_HANDLER: u32 = 0x0003_5b00;
 
 struct Entry {
     address: u32,
-    count: u32,
+    next_count: u32,
     bytes: [u8; STRIDE as usize],
 }
 
@@ -27,22 +27,19 @@ impl Entry {
         if count > CAPACITY {
             return Err(Refusal::Layout);
         }
-        if count == CAPACITY {
+        let mut next = count;
+        let Some(slot) = frame_scene::submission::reserve_node(&mut next) else {
             return Ok(None);
-        }
-        Self::at(m, ptr(m, LIST_ENTRIES)?, count).map(Some)
-    }
-
-    fn at(m: &dyn GuestMemory, entries: u32, count: u32) -> Result<Self> {
-        let address = at(entries, count * STRIDE)?;
+        };
+        let address = at(ptr(m, LIST_ENTRIES)?, slot * STRIDE)?;
         let mut bytes = [0; STRIDE as usize];
         m.read(address, &mut bytes)?;
         bytes[0xc] = 0;
-        Ok(Self {
+        Ok(Some(Self {
             address,
-            count,
+            next_count: next,
             bytes,
-        })
+        }))
     }
 
     fn word(&mut self, offset: usize, value: u32) {
@@ -87,16 +84,14 @@ impl Entry {
 
     fn publish(self, out: &mut Output) {
         out.array(self.address, self.bytes.to_vec());
-        out.word(LIST_END, self.count + 1);
+        out.word(LIST_END, self.next_count);
     }
 }
 
 fn entry_depth(m: &dyn GuestMemory, position: [f32; 3], radius: Option<f32>) -> Result<f32> {
     let camera = m.vec3(ENTRY_CAMERA)?;
-    let [x, y, z] = std::array::from_fn(|i| position[i] - camera[i]);
-    let [fx, fy, fz] = m.vec3(ENTRY_FORWARD)?;
-    let depth = 0.0 - ((z * fz + y * fy) + x * fx);
-    let depth = radius.map_or(depth, |radius| depth - radius);
+    let forward = m.vec3(ENTRY_FORWARD)?;
+    let depth = frame_scene::layer_sort::view_depth(position, camera, forward, radius.unwrap_or(0.0));
     if !depth.is_finite() {
         return Err(Refusal::Unsupported(UnsupportedRefusal::EntryDepth {
             bits: depth.to_bits(),
@@ -105,7 +100,7 @@ fn entry_depth(m: &dyn GuestMemory, position: [f32; 3], radius: Option<f32>) -> 
     Ok(depth)
 }
 
-fn geometry_class(flags: u8) -> u32 { [3, 1, 2, 0][usize::from(flags & 3)] }
+fn geometry_class(flags: u8) -> u32 { frame_scene::layer_sort::geometry_class(flags) as u32 }
 
 fn full(m: &dyn GuestMemory, eax: u32) -> Result<Output> {
     let mut out = Output {

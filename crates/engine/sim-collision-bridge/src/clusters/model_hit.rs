@@ -7,12 +7,9 @@
 //! first that holds the record's point fills the hit's region, triangle,
 //! weights and node.
 //!
-//! The body replays retail register, spill and flag producer for each exit
-//! with its 0x58-byte frame. Its guest callees (the chain test `0x12de70`,
-//! the matrix multiply `0x142700` twice, the model lookups `0x1efb40` and
-//! `0x1efd80`, the vertex fetch `0x23ac30` three times and the triangle
-//! test) are call transfers resumed at the retail site after each
-//! (`guest_layout::points::COLLISION_MODEL_HIT`).
+//! The chain, transforms, model lookup and triangle test resume this
+//! entry after a guest call. The BSP lookup and vertex reads use the same
+//! typed functions as the lightmap sampler.
 use crate::glue::{Memory, Result, add_flags, call, pop, push, ret};
 use crate::queries::regs::low8;
 use runtime::{CpuAbi, GuestFault};
@@ -22,24 +19,18 @@ pub const SITES: &[u32] = &[
     AFTER_MATRIX_A,
     AFTER_MATRIX_B,
     AFTER_MODEL,
-    AFTER_PARTS,
-    AFTER_VERTEX,
     AFTER_TRIANGLE,
 ];
 const AFTER_CHAIN: u32 = 0x0014_a9a3;
 const AFTER_MATRIX_A: u32 = 0x0014_aa0c;
 const AFTER_MATRIX_B: u32 = 0x0014_aa24;
 const AFTER_MODEL: u32 = 0x0014_aa31;
-const AFTER_PARTS: u32 = 0x0014_aa45;
-const AFTER_VERTEX: u32 = 0x0014_ab6d;
 const AFTER_TRIANGLE: u32 = 0x0014_ab93;
 
 /// The guest functions the body calls.
 pub const CHAIN: u32 = 0x0012_de70;
 pub const MATRIX: u32 = 0x0014_2700;
 pub const MODEL: u32 = 0x001e_fb40;
-pub const PARTS: u32 = 0x001e_fd80;
-pub const VERTEX: u32 = 0x0023_ac30;
 pub const TRIANGLE: u32 = 0x0011_e800;
 
 /// The tag data table and the object table header.
@@ -58,6 +49,92 @@ fn sx16(v: u16) -> u32 {
     v as i16 as i32 as u32
 }
 
+/// Locate the BSP selected by the region, permutation and BSP bytes of a model key.
+pub fn collision_bsp<E>(
+    mut read_word: impl FnMut(u32) -> std::result::Result<u32, E>,
+    parts: u32,
+    key: u32,
+) -> std::result::Result<u32, E> {
+    let [_, bsp, permutation, region] = key.to_le_bytes();
+    let model = read_word(at(parts, 8))?;
+    let regions = read_word(at(model, 0x20))?;
+    let permutations = read_word(at(regions, u32::from(region) * 12 + 8))?;
+    let bsps = read_word(at(permutations, u32::from(permutation) * 20 + 8))?;
+    Ok(at(bsps, u32::from(bsp) * 0x44 + 4))
+}
+
+const POSITION_UNPACK: [u32; 4] = [0x0045_dc0c, 0x0045_dbc0, 0x0045_ddd0, 0x0045_dbbc];
+const DEFAULT_POSITION: u32 = 0x0046_8788;
+
+/// Read a position and node from a section's vertex block. The position is
+/// stored as three `f32` bit patterns and the node is zero for unskinned blocks.
+pub fn geometry_section_vertex(
+    mem: &impl Memory,
+    mxcsr: &mut u32,
+    section: u32,
+    compression: u32,
+    index: u32,
+) -> Fault<([u32; 3], u32)> {
+    let block = mem.u32(at(section, 0x3c))?;
+    let kind = mem.u8(block)?;
+    let (stride, packed, node_offset) = match kind {
+        1 => (12, false, None),
+        2 => (6, true, None),
+        3 => (16, false, Some(12)),
+        4 => (8, true, Some(6)),
+        _ => return Ok((position_words(mem, mem.u32(DEFAULT_POSITION)?)?, 0)),
+    };
+    let base = mem.u32(at(block, 0xc))?.wrapping_add(mem.u32(at(block, 8))?);
+    let vertex = at(base, index.wrapping_mul(stride));
+    let position = if packed {
+        unpack_position(mem, mxcsr, compression, vertex)?
+    } else {
+        position_words(mem, vertex)?
+    };
+    let node = match node_offset {
+        Some(offset) => u32::from(mem.u8(at(vertex, offset))?),
+        None => 0,
+    };
+    Ok((position, node))
+}
+
+fn position_words(mem: &impl Memory, base: u32) -> Fault<[u32; 3]> {
+    Ok([mem.u32(base)?, mem.u32(at(base, 4))?, mem.u32(at(base, 8))?])
+}
+
+fn unpack_position(mem: &impl Memory, mxcsr: &mut u32, bounds: u32, vertex: u32) -> Fault<[u32; 3]> {
+    let [scale, bias, norm, origin] = [
+        mem.u32(POSITION_UNPACK[0])?,
+        mem.u32(POSITION_UNPACK[1])?,
+        mem.u32(POSITION_UNPACK[2])?,
+        mem.u32(POSITION_UNPACK[3])?,
+    ];
+    let mut position = [0; 3];
+    for (axis, out) in (0u32..).zip(&mut position) {
+        let source = at(vertex, axis * 2);
+        let packed = mem.u16(source)? as i16;
+        let lo = mem.u32(at(bounds, axis * 8))?;
+        let hi = mem.u32(at(bounds, axis * 8 + 4))?;
+        let lane = |result: std::result::Result<u128, simd::Xm>| {
+            result.map(|value| value as u32).map_err(|_| GuestFault {
+                addr: source,
+                len: 2,
+                access: runtime::guest::Access::Read,
+                reason: runtime::guest::FaultReason::InvalidOperation,
+            })
+        };
+        let extent = lane(simd::subss(mxcsr, u128::from(hi), lo))?;
+        let coordinate = lane(simd::cvtsi2ss(mxcsr, 0, packed as i32 as u32))?;
+        let scaled = lane(simd::mulss(mxcsr, u128::from(coordinate), scale))?;
+        let biased = lane(simd::addss(mxcsr, u128::from(scaled), bias))?;
+        let normalized = lane(simd::mulss(mxcsr, u128::from(biased), norm))?;
+        let relative = lane(simd::addss(mxcsr, u128::from(normalized), origin))?;
+        let distance = lane(simd::mulss(mxcsr, u128::from(relative), extent))?;
+        *out = lane(simd::addss(mxcsr, u128::from(distance), lo))?;
+    }
+    Ok(position)
+}
+
 fn signed(v: u32) -> i32 {
     v as i32
 }
@@ -70,8 +147,6 @@ pub fn run(c: &mut CpuAbi, g: &mut impl Memory, pc: u32) -> Result {
         AFTER_MATRIX_A => after_matrix_a(c, g),
         AFTER_MATRIX_B => after_matrix_b(c, g),
         AFTER_MODEL => after_model(c, g),
-        AFTER_PARTS => after_parts(c, g),
-        AFTER_VERTEX => after_vertex(c, g),
         AFTER_TRIANGLE => after_triangle(c, g),
         _ => unimplemented!("collision: model hit: entered at {pc:#x}"),
     }
@@ -204,19 +279,12 @@ fn after_model(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
     if c.eax & 0xff == 0 {
         return exit(c, g);
     }
-    c.edx = g.u32(at(c.edi, 0x48))?;
-    push(c, g, c.edx)?;
-    c.eax = c.esi;
-    push(c, g, c.eax)?;
-    call(c, g, PARTS, AFTER_PARTS)
-}
-
-/// `0x14aa45`: the model's parts, in `eax`.
-fn after_parts(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
+    let key = g.u32(at(c.edi, 0x48))?;
+    let bsp = collision_bsp(|address| g.u32(address), c.esi, key)?;
     let sp = c.esp;
     c.ecx = g.u32(at(c.ebp, 0x14))?;
     c.edx = g.u32(at(c.ebx, 0x80))?;
-    g.set_u32(at(sp, 0x10), c.eax)?;
+    g.set_u32(at(sp, 0x10), bsp)?;
     c.eax = at(c.edx, c.ecx.wrapping_mul(8));
     c.ecx = g.u32(at(sp, 0x14))?;
     c.ecx = g.u32(at(c.ecx, 0x34))?;
@@ -290,9 +358,7 @@ fn scan(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
                     c.eax = at(c.ecx, c.eax.wrapping_mul(2));
                     g.set_u32(at(sp, 0x20), c.edx)?;
                     g.set_u32(at(sp, 0x24), c.eax)?;
-                    c.esi = 0;
-                    c.ebx = at(sp, 0x44);
-                    return vertex(c, g);
+                    return triangle(c, g);
                 }
                 c.ecx = g.u32(at(sp, 0x18))?;
             }
@@ -310,24 +376,19 @@ fn scan(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
     }
 }
 
-/// `0x14ab55`: fetch the triangle's vertex `esi` into the buffer at `ebx`.
-fn vertex(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
-    c.ecx = g.u32(at(c.esp, 0x24))?;
-    c.eax = u32::from(g.u16(at(c.ecx, c.esi.wrapping_mul(2)))?);
-    push(c, g, c.eax)?;
-    c.eax = g.u32(at(c.esp, 0x2c))?;
-    c.edi = at(c.esp, 0x38);
-    c.ecx = c.ebx;
-    call(c, g, VERTEX, AFTER_VERTEX)
-}
-
-/// `0x14ab6d`: a vertex fetched; after the third, the triangle test.
-fn after_vertex(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
-    c.esi = c.esi.wrapping_add(1);
-    c.ebx = c.ebx.wrapping_add(0xc);
-    if signed(c.esi) < 3 {
-        c.edx = g.u32(at(c.esp, 0x20))?;
-        return vertex(c, g);
+/// Read the triangle's three vertices and invoke the triangle test.
+fn triangle(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
+    let section = g.u32(at(c.esp, 0x20))?;
+    let indices = g.u32(at(c.esp, 0x24))?;
+    let compression = g.u32(at(c.esp, 0x28))?;
+    for corner in 0..3u32 {
+        let index = u32::from(g.u16(at(indices, 2 * corner))?);
+        let (position, node) = geometry_section_vertex(g, &mut c.mxcsr, section, compression, index)?;
+        let out = at(c.esp, 0x44 + 12 * corner);
+        for (offset, word) in [0, 4, 8].into_iter().zip(position) {
+            g.set_u32(at(out, offset), word)?;
+        }
+        g.set_u32(at(c.esp, 0x34), node)?;
     }
     c.ecx = at(c.ebp, 0x34);
     push(c, g, c.ecx)?;

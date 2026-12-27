@@ -32,35 +32,89 @@ impl Model {
     /// 1efbd0 builds this list each time because damage and permutations
     /// can change between successive rays against the same object.
     fn permutations(&self, g: &impl GuestRead) -> Result<[i8; 16], Bail> {
-        let mut selected = [-1i8; 16];
-        if self.states == 0 {
-            return Ok([0; 16]);
+        use crate::collision_permutations::{self, Region, SLOTS, Selection};
+
+        struct RaySelection<'a, G> {
+            g: &'a G,
+            model: &'a Model,
+            slots: [i8; SLOTS],
+            limit: i32,
+            regions: u32,
+            region: u32,
         }
-        if self.hlmt == 0 {
-            let mut raw = [0; 16];
-            g.read(self.states, &mut raw)?;
-            return Ok(raw.map(|v| v as i8));
-        }
-        let n = (g.u32(self.hlmt.wrapping_add(0x70))? as i32).clamp(0, 16);
-        if n == 0 {
-            return Ok(selected);
-        }
-        let regions = g.u32(self.hlmt.wrapping_add(0x74))?;
-        for i in 0..n as u32 {
-            let region = regions.wrapping_add(i * 16);
-            let slot = g.u8(region.wrapping_add(4))? as i8;
-            let state = g.u8(self.states.wrapping_add(i))? as i8;
-            if slot == -1 || state < 0 || i32::from(state) >= g.u32(region.wrapping_add(8))? as i32
-            {
-                continue;
+
+        impl<G: GuestRead> Selection for RaySelection<'_, G> {
+            type Error = Bail;
+
+            fn defaults(&mut self, value: i8) -> Result<(), Bail> {
+                self.slots.fill(value);
+                Ok(())
             }
-            let perms = g.u32(region.wrapping_add(12))?;
-            let perm = g.u8(perms.wrapping_add(state as u32 * 8 + 5))? as i8;
-            if perm != -1 {
-                *selected.get_mut(slot as usize).ok_or(Bail::Data)? = perm;
+
+            fn copy_states(&mut self) -> Result<(), Bail> {
+                let mut raw = [0; SLOTS];
+                self.g.read(self.model.states, &mut raw)?;
+                self.slots = raw.map(|v| v as i8);
+                Ok(())
+            }
+
+            fn region_count(&mut self, capacity: i32) -> Result<i32, Bail> {
+                self.limit = capacity;
+                Ok(self.g.u32(self.model.hlmt.wrapping_add(0x70))? as i32)
+            }
+
+            fn limit(&mut self, count: i32) -> Result<(), Bail> {
+                self.limit = count;
+                Ok(())
+            }
+
+            fn reset(&mut self, empty: i8) -> Result<i32, Bail> {
+                self.slots.fill(empty);
+                Ok(self.limit)
+            }
+
+            fn begin_regions(&mut self) -> Result<(), Bail> {
+                self.regions = self.g.u32(self.model.hlmt.wrapping_add(0x74))?;
+                Ok(())
+            }
+
+            fn region(&mut self, index: u32) -> Result<Region, Bail> {
+                self.region = self.regions.wrapping_add(index * 16);
+                Ok(Region {
+                    slot: self.g.u8(self.region.wrapping_add(4))? as i8,
+                    state: self.g.u8(self.model.states.wrapping_add(index))? as i8,
+                })
+            }
+
+            fn state_count(&mut self) -> Result<i32, Bail> {
+                Ok(self.g.u32(self.region.wrapping_add(8))? as i32)
+            }
+
+            fn permutation(&mut self, state: u32) -> Result<i8, Bail> {
+                let perms = self.g.u32(self.region.wrapping_add(12))?;
+                Ok(self.g.u8(perms.wrapping_add(state * 8 + 5))? as i8)
+            }
+
+            fn select(&mut self, slot: i8, permutation: i8) -> Result<(), Bail> {
+                *self.slots.get_mut(slot as usize).ok_or(Bail::Data)? = permutation;
+                Ok(())
+            }
+
+            fn advance(&mut self, _: u32) -> Result<i32, Bail> {
+                Ok(self.limit)
             }
         }
-        Ok(selected)
+
+        let mut output = RaySelection {
+            g,
+            model: self,
+            slots: [0; SLOTS],
+            limit: 0,
+            regions: 0,
+            region: 0,
+        };
+        collision_permutations::initialize(&mut output, self.states != 0, self.hlmt != 0)?;
+        Ok(output.slots)
     }
 
     /// 1eff40 resets the result fraction once, then passes each part the
@@ -80,28 +134,59 @@ impl Model {
         if count > selected.len() as i32 {
             return Err(Bail::Data);
         }
+        use crate::model_bsps::{self, Part, Regions};
+
+        struct RayRegions<'a, G> {
+            g: &'a G,
+            model: &'a Model,
+            selected: &'a [i8],
+            index: u32,
+            region: u32,
+            permutation: u32,
+        }
+
+        impl<G: GuestRead> Regions for RayRegions<'_, G> {
+            type Error = Bail;
+
+            fn selected(&mut self, region: u32) -> Result<i8, Bail> {
+                self.index = region;
+                Ok(self.selected[region as usize])
+            }
+
+            fn permutation_count(&mut self) -> Result<i32, Bail> {
+                let regions = self.g.u32(self.model.coll.wrapping_add(0x20))?;
+                self.region = regions.wrapping_add(12 * self.index);
+                Ok(self.g.u32(self.region.wrapping_add(4))? as i32)
+            }
+
+            fn part_count(&mut self, permutation: u8) -> Result<i32, Bail> {
+                let perms = self.g.u32(self.region.wrapping_add(8))?;
+                self.permutation = perms.wrapping_add(20 * u32::from(permutation));
+                Ok(self.g.u32(self.permutation.wrapping_add(4))? as i32)
+            }
+        }
+
         let mut winner = None;
-        for (r, &p) in selected.iter().take(count.max(0) as usize).enumerate() {
-            if p < 0 {
-                continue;
-            }
-            let regions = g.u32(self.coll.wrapping_add(0x20))?;
-            let region = regions.wrapping_add(12 * r as u32);
-            if i32::from(p) >= g.u32(region.wrapping_add(4))? as i32 {
-                continue;
-            }
-            let perms = g.u32(region.wrapping_add(8))?;
-            let perm = perms.wrapping_add(20 * p as u32);
-            let count = g.u32(perm.wrapping_add(4))? as i32;
-            if count > 256 {
+        let mut start_region = 0;
+        loop {
+            let mut regions = RayRegions {
+                g: &*g,
+                model: self,
+                selected: &selected,
+                index: 0,
+                region: 0,
+                permutation: 0,
+            };
+            let Some(run) = model_bsps::next_region(&mut regions, start_region, count)? else {
+                break;
+            };
+            start_region = run.first.region + 1;
+            if run.count > 256 {
                 return Err(Bail::Data);
             }
-            if count <= 0 {
-                continue;
-            }
-            let parts = g.u32(perm.wrapping_add(8))?;
+            let parts = g.u32(regions.permutation.wrapping_add(8))?;
             let one = g.u32(UNIT)?;
-            for i in 0..count as u32 {
+            for i in 0..run.count {
                 let part = parts.wrapping_add(i * 0x44);
                 let node = g.u8(part)?;
                 let matrix =
@@ -141,7 +226,7 @@ impl Model {
                 )?;
                 if let Some(hit) = outcome.hit {
                     fraction = hit.fraction;
-                    let key = u32::from_le_bytes([node, i as u8, p as u8, r as u8]);
+                    let key = Part { index: i, ..run.first }.key(node);
                     winner = Some(PartHit {
                         key,
                         bsp: part.wrapping_add(4),

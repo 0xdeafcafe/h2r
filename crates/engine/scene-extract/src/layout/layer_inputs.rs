@@ -221,7 +221,10 @@ pub fn scalar(mem: &dyn GuestRead, input: u32) -> Option<f32> {
         },
         40 => {
             let view = mem.read_u32(VIEW_SELECT)? as i32;
-            if (0..4).contains(&view) { f(mem, VIEW_VALUES + view as u32 * 4)? } else { one()? }
+            match sim_objects::hud_fade::source_for_output_user(view) {
+                sim_objects::hud_fade::FadeSource::User(slot) => f(mem, VIEW_VALUES + 4 * u32::from(slot))?,
+                _ => one()?,
+            }
         }
         41 | 42 => f(mem, SCALARS_41 + (input - 41) * 4)?,
         _ => return None,
