@@ -57,6 +57,8 @@ web = [
     "dep:shader-edit", "dep:ab_glyph",
     # The game's fonts, and the characters made for one.
     "dep:font",
+    # Which sequence of a bitmap a HUD draws.
+    "dep:hud-edit",
     # The game types of what is placed.
     "dep:forge-doc",
     # The picture of a material of our own, and what a map's reader takes.
