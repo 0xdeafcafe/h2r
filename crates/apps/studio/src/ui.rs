@@ -136,6 +136,7 @@ use crate::app::{Action, Answer, App, Doc, NavAction, SaveTarget, Surface};
 use crate::theme::{self, Fonts, icon};
 use crate::viewport::{Gpu, ViewportView};
 use layout::Keys;
+use screens::world::arrange;
 
 const UNSAVED: &str = "Unsaved changes###unsaved";
 const OPEN_PACKAGE: &str = "Open package###open-package";
@@ -1248,18 +1249,12 @@ impl Studio {
                 // with them.
                 C::Take(_) | C::Along(_) | C::LocalAxes | C::Frame | C::FrameAll if self.viewport.looking() => {}
                 C::Take(_) if app.front_page() != crate::app::shell::Page::World => {}
-                C::Take(tool) => app.press_world_tool(tool, ui.time()),
+                C::Take(tool) => arrange::key(ui, app, &mut self.viewport, tool, ui.time()),
                 C::Along(_) if app.front_page() != crate::app::shell::Page::World => {}
                 // X, Y and Z keep a move or a try to an axis (viewport/bsp_whole.rs).
                 C::Along(_) if self.viewport.tools.under_way() || app.desk().whole_trying().is_some() => {}
                 C::Along(axis) => {
-                    let kind = match app.world_tool() {
-                        WorldTool::Move => Some(ModalKind::Grab),
-                        WorldTool::Rotate => Some(ModalKind::Rotate),
-                        WorldTool::Scale => Some(ModalKind::Scale),
-                        _ => None,
-                    };
-                    match kind.filter(|_| app.session.selected_transform().is_some()) {
+                    match arrange::run_of(app.world_tool()).filter(|_| app.session.selected_transform().is_some()) {
                         Some(kind) => self.viewport.begin_modal(ui, app, kind, Some(ModalAxis::ALL[usize::from(axis)])),
                         None if axis == 2 => actions.push(app.other_light()),
                         None => {}

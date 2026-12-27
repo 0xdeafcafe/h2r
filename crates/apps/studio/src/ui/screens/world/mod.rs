@@ -5,7 +5,7 @@
 //! [`hand::all`] that need nothing but the level, and a picture of its own
 //! (docs/apps/studio-web/viewport-desk.md, "The shell").
 
-mod arrange;
+pub(in crate::ui) mod arrange;
 #[cfg(feature = "native")]
 mod aside;
 #[cfg(feature = "native")]

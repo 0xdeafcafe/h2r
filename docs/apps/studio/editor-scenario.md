@@ -719,10 +719,11 @@ selection is edited as in Blender. Each key is a row of
 | Key | Does |
 |---|---|
 | Shift+A | The add menu at the cursor (`ui::viewport_menus`): a search box over the groups Scenery, Crates, Spawns, Flags, Equipment, Weapons and Vehicles. Each lists a new entry of its block and a copy of each object type the level already places. A pick places through the placing tool's path (`ViewportView::place_at_hit`: tool options, grid snap, ground), where the cursor met the level when the menu opened, and selects it. Enter picks the first row |
-| X, Y or Z after G, R or S | Move, rotate or scale the selection along that world axis (`viewport::modal`). The mouse moves it; X, Y and Z change the axis (the same key again frees it); typed digits, `-` and `.` give an exact distance, degrees (Z yaw, Y pitch, X roll) or scale factor; Backspace deletes a digit; Enter or a left click keeps it; Esc or a right click puts it back. Scale refuses a placement with no scale field. Grid and angle snapping apply |
+| G, R, S | Move, rotate or scale the selection with the pointer, at once and with no button held (`viewport::modal`). The tool stays in hand. With the pointer off the picture or nothing selected they only take the tool (`arrange::key`) |
+| X, Y or Z, in a run or with one of those tools in hand | Keep it to that world axis, or begin a run along it. The mouse moves it; X, Y and Z change the axis (the same key again frees it); typed digits, `-` and `.` give an exact distance, degrees (Z yaw, Y pitch, X roll) or scale factor; Backspace deletes a digit; Enter or a left click keeps it; Esc or a right click puts it back. Scale refuses a placement with no scale field. Grid and angle snapping apply |
 | Shift+D | Duplicate the selection and grab the copies. A cancel takes the copies away too |
 | Delete, Backspace | Delete the selection; Cmd+Z brings it back |
-| A middle click that does not drag | The pie menu on the cursor: Move, Rotate, Scale, Duplicate, Delete, To ground, Frame and Add. A middle drag still pans |
+| A middle click that does not drag | The pie menu on the cursor: Move, Rotate, Scale, Duplicate, Delete, To ground, Frame and Add. Each does what its key does. A middle drag still pans |
 
 A run is the gizmo's own gesture (`Action::GestureSet`,
 `Action::GestureScale`, `Action::EndGesture`), so it is one undo step and
