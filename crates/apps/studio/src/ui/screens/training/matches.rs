@@ -8,7 +8,7 @@ use super::setup::{choice, whole};
 use crate::app::App;
 use crate::app::frame::plural;
 use crate::app::level_tab::LevelTab;
-use crate::app::playtest::{BOTS, MAX_MINUTES, MAX_SEEDS, Run, SCRIPT, SUPERBOUNCE};
+use crate::app::playtest::{BOTS, Films, MAX_MINUTES, MAX_SEEDS, JobId, Run, SCRIPT, SUPERBOUNCE};
 use crate::app::playtest_ask::Ask;
 use crate::app::playtest_words::{Tone, failures, rows, speed};
 use crate::ui::kit::button::Tool;
@@ -148,6 +148,12 @@ pub(super) fn setup(cx: &mut Cx<'_, '_>) {
         let tip = Tip::new("Bots", "How many play in each match, from 2");
         whole(ui, wide, "playtest-bots", tip, &mut ask.bots, base.bots, *BOTS.end());
         ask.bots = ask.bots.max(*BOTS.start());
+        let words = Films::ALL.map(Films::words);
+        let on = Films::ALL.iter().position(|f| *f == ask.films).unwrap_or(0);
+        let tip = Tip::new("Films", "Which matches can be watched as they were, with every model. A film takes room on the disc");
+        if let Some(n) = choice(ui, wide, "playtest-films", tip, &words, on, 0, "") {
+            ask.films = Films::ALL[n];
+        }
         words_in(ui, "The level is played as it is saved, so save your changes first.");
     });
 }
@@ -211,9 +217,14 @@ impl Matches {
                 touch::end_at(ui, [x, ui.item_rect_max()[1].max(y + size::ROW)]);
             }
             let Some(run) = shown.current_run() else { return };
+            let now: Vec<&JobId> = run.going().filter(|j| j.game_type == shown.game_type || shown.game_type.is_empty()).collect();
+            if !now.is_empty() {
+                group(ui, "Being played");
+                watch = going_rows(ui, &now).map(|id| (run.id.clone(), id));
+            }
             let played = run.matches().filter(|(j, ..)| j.game_type == shown.game_type).count();
             if played > 0 && opens(ui, "playtest-played", "Matches that were played", &played.to_string(), &mut self.played) {
-                watch = played_rows(ui, run, &shown.game_type).map(|id| (run.id.clone(), id));
+                watch = played_rows(ui, run, &shown.game_type).map(|id| (run.id.clone(), id)).or(watch.take());
             }
             if !run.failed().is_empty() && opens(ui, "playtest-failed", "Matches that failed", &run.failed().len().to_string(), &mut self.failed) {
                 failed_rows(ui, run);
@@ -251,13 +262,33 @@ impl Matches {
     }
 }
 
+/// What a match is called in a list of its game type's.
+fn seeded(job: &JobId) -> String {
+    format!("Seed {}{}", job.seed, if job.swapped { ", sides swapped" } else { "" })
+}
+
+/// Each match that is played now and leaves a film. Answers the one that was
+/// pressed, to be watched as far as it is.
+fn going_rows(ui: &Ui, now: &[&JobId]) -> Option<String> {
+    let mut pressed = None;
+    for job in now {
+        let id = job.id();
+        let does = "Watches it in the World while it is played, a few seconds behind it";
+        let hit = Row::new(&format!("playtest-now-{id}"), &seeded(job)).list().icon(Icon::Film).of(&job.game_type).does(does).show(ui);
+        if hit.clicked || hit.opened {
+            pressed = Some(id);
+        }
+    }
+    pressed
+}
+
 /// Each match of `game_type` that was played, with what it came to. Answers
 /// the one that was pressed, to be gone over in the World.
 fn played_rows(ui: &Ui, run: &Run, game_type: &str) -> Option<String> {
     let mut pressed = None;
     for (job, trace, outcome) in run.matches().filter(|(j, ..)| j.game_type == game_type) {
         let id = job.id();
-        let name = format!("Seed {}{}", job.seed, if job.swapped { ", sides swapped" } else { "" });
+        let name = seeded(job);
         let score = outcome.map(|o| o.score()).unwrap_or_default();
         let long = trace.header.seconds() as u32;
         let fast = outcome.and_then(|o| o.speed()).map_or_else(String::new, |x| format!(", {}", speed(x)));

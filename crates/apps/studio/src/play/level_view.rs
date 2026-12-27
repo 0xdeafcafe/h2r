@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use agent_proto::{CallError, Client, Endpoint};
 use ::level_view::wire::{
-    self, AirParams, Bakes, DressParams, ImageParams, LevelLook, OpenParams, Pixels, PlaceParams, Placement, State, Status, StoreAt,
+    self, AirParams, Bakes, BodiesParams, DressParams, ImageParams, LevelLook, OpenParams, Pixels, PlaceParams, Placement, State, Status, StoreAt,
 };
 use scenario_edit::MapSource;
 use scenario_edit::geometry::Camera;
@@ -30,6 +30,7 @@ use serde_json::{Value, json};
 use self::compare::Comparison;
 use self::edits::{Edits, Painting};
 use self::ground::Laid;
+use super::bodies::{Key, Now, hides};
 use super::camera::{DEFAULT_ASPECT, Pose};
 use super::launch::{self, OwnedChild};
 use super::pair::{GameStart, Request};
@@ -128,6 +129,9 @@ struct Wanted {
     place: Option<(u64, Vec<Placement>)>,
     /// The creatures that go about that level.
     life: Option<(u64, Vec<Placement>)>,
+    /// What a run of the simulation has in that level; its serial is set
+    /// when it is sent.
+    bodies: Option<(u64, BodiesParams)>,
     /// The open level's bitmaps being painted, by tag; none lets one go.
     images: BTreeMap<u32, Option<Painting>>,
     /// What the level that opened at this `world_rev` wears.
@@ -158,6 +162,7 @@ impl Wanted {
             || self.size.is_some()
             || self.place.is_some()
             || self.life.is_some()
+            || self.bodies.is_some()
             || self.dress.is_some()
             || self.air.is_some()
             || self.ground.is_some()
@@ -172,7 +177,7 @@ impl Wanted {
         if let Some(open) = newer.open {
             if !open.1.params.keep {
                 (self.place, self.life, self.dress, self.air) = (None, None, None, None);
-                (self.ground, self.plants, self.pose) = (None, None, None);
+                (self.ground, self.plants, self.pose, self.bodies) = (None, None, None, None);
                 self.images.clear();
             }
             self.open = Some(open);
@@ -182,6 +187,7 @@ impl Wanted {
         self.size = newer.size.or(self.size.take());
         self.place = newer.place.or(self.place.take());
         self.life = newer.life.or(self.life.take());
+        self.bodies = newer.bodies.or(self.bodies.take());
         self.dress = newer.dress.or(self.dress.take());
         self.air = newer.air.or(self.air.take());
         self.ground = match (self.ground.take(), newer.ground) {
@@ -350,6 +356,11 @@ fn talk(endpoint: &Endpoint, control: &Control, files: &Path) -> Result<(), Stri
             && let Some((_, serial)) = on.filter(|(w, _)| *w == world)
         {
             let _ = call(&mut client, control, wire::method::LIFE, json!(PlaceParams { serial, placements }))?;
+        }
+        if let Some((world, bodies)) = wanted.bodies
+            && let Some((_, serial)) = on.filter(|(w, _)| *w == world)
+        {
+            let _ = call(&mut client, control, wire::method::BODIES, json!(BodiesParams { serial, ..bodies }))?;
         }
         if let Some((world, worn)) = wanted.dress
             && let Some((_, serial)) = on.filter(|(w, _)| *w == world)
@@ -581,6 +592,26 @@ fn life(life: &crate::app::creatures::life::Life, sent: Option<(u64, Instant)>, 
     due.then(|| life.shown().iter().enumerate().filter_map(of).collect())
 }
 
+/// How often a run of the simulation that moves is given.
+const RUN_EVERY: Duration = Duration::from_millis(50);
+
+/// What the World shows of a run, for the process, when that is another
+/// moment than `sent`. No run any more is a call with nothing in it.
+fn run(now: Now, sent: Option<Key>, at: Option<Instant>, time: Instant, bodies: impl FnOnce() -> Vec<wire::Body>) -> Option<(Option<Key>, BodiesParams)> {
+    match now {
+        Now::Coming => None,
+        Now::Nothing => sent.map(|_| (None, BodiesParams::default())),
+        Now::Moment { key, .. } if sent == Some(key) => None,
+        Now::Moment { .. } if at.is_some_and(|at| time.saturating_duration_since(at) < RUN_EVERY) => None,
+        Now::Moment { key, over } => {
+            // Another run's things did not come from where this one's are.
+            let over = if sent.is_some_and(|(of, _)| of == key.0) { over } else { Duration::ZERO };
+            let over_ms = u32::try_from(over.as_millis()).unwrap_or(wire::BODIES_OVER).min(wire::BODIES_OVER);
+            Some((Some(key), BodiesParams { serial: 0, over_ms, hides: hides(), bodies: bodies() }))
+        }
+    }
+}
+
 /// What the process was last told of the open level.
 #[derive(Debug, Default)]
 struct Sent {
@@ -589,6 +620,9 @@ struct Sent {
     placements: Option<u64>,
     /// The preview of the flocks it was last given, and when.
     life: Option<(u64, Instant)>,
+    /// The moment of a run it was last given, and when.
+    run: Option<Key>,
+    run_at: Option<Instant>,
     look: Option<LevelLook>,
     dress: Worn,
     air: Haze,
@@ -641,6 +675,8 @@ pub struct LevelView {
     /// The footer said that the program is not there ([`missing`]): once a
     /// run, whatever levels open.
     missing_said: bool,
+    /// The World shows this picture, not the game's.
+    run_seen: bool,
     /// `view.compare_renderers`.
     pub(crate) compare: Comparison,
 }
@@ -664,6 +700,7 @@ impl Default for LevelView {
             hidden: None,
             last_end: None,
             missing_said: false,
+            run_seen: false,
             compare: Comparison::default(),
         }
     }
@@ -769,6 +806,26 @@ impl LevelView {
         })
     }
 
+    /// The things of the run in the level at `world` that the picture lacks,
+    /// by their ids. `None` when it shows no run: whoever marks them marks
+    /// them all.
+    fn run_lacks(&self, world: u64) -> Option<&[u32]> {
+        let status = &self.said.status;
+        let drawn = self.shows(world) && self.sent.run.is_some() && (status.bodies > 0 || !status.missing.is_empty());
+        drawn.then_some(status.missing.as_slice())
+    }
+
+    /// How many things of a run the picture shows with their models.
+    pub fn run_count(&self) -> usize {
+        self.sent.run.map_or(0, |_| self.said.status.bodies)
+    }
+
+    /// [`Self::run_lacks`] while the World shows this picture.
+    pub fn run_undrawn(&self) -> Option<&[u32]> {
+        let (world, _) = self.asked.filter(|_| self.run_seen)?;
+        self.run_lacks(world)
+    }
+
     /// The decorator sets whose laid plants the picture of the level at
     /// `world` shows.
     fn plants_drawn(&self, world: u64) -> BTreeSet<String> {
@@ -855,6 +912,8 @@ impl LevelView {
             "kept": status.kept,
             "settled": status.settled,
             "gaps": status.gaps,
+            "bodies": status.bodies,
+            "bodies_missing": status.missing.len(),
             "edits": self.edits_json(world),
             "refused": self.said.refused,
         })
@@ -1000,6 +1059,7 @@ impl LevelView {
             self.sent.air = Haze::default();
             self.sent.ground = false;
             self.sent.life = None;
+            (self.sent.run, self.sent.run_at) = (None, None);
             self.sent.spare = false;
             self.sent.plants.clear();
             self.edits = Edits::default();
@@ -1030,6 +1090,10 @@ impl LevelView {
         if let Some(living) = life(&app.creatures.life, self.sent.life, now) {
             self.sent.life = Some((app.creatures.life.serial(), now));
             wanted.life = Some((world, living));
+        }
+        if let Some((key, bodies)) = run(app.run_now(), self.sent.run, self.sent.run_at, now, || app.run_bodies()) {
+            (self.sent.run, self.sent.run_at) = (key, Some(now));
+            wanted.bodies = Some((world, bodies));
         }
         if let Some(size) = size.filter(|s| self.sent.size != Some(*s)) {
             let held = self.sizing.filter(|(s, _)| *s == size).unwrap_or((size, now));
@@ -1074,7 +1138,8 @@ impl Play {
         }
         view.step(app, self.world_size, || launch::find_h2(named.as_deref()), now);
         // The running game has the creatures of its own copy.
-        let by_game = self.picture_shown(app) && !self.upkeep.renderer_stays();
+        let by_game = self.picture_shown(app) && !self.upkeep.renderer_stays() && !app.run_takes_the_world();
+        view.run_seen = !by_game;
         app.creatures.drawn = !by_game && view.shows(app.session.world_rev());
         // Where the game draws the World, the plants are as its last build
         // had them.

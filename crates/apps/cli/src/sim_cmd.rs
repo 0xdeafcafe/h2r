@@ -432,6 +432,13 @@ impl Common {
 const LIVE_SIM_SLOTS: usize = 2;
 const BATCH_ID_ENV: &str = "H2_SIM_BATCH_ID";
 const BATCH_LOCKS_ENV: &str = "H2_SIM_BATCH_LOCKS";
+/// The runs of a local batch that leave a film, by id, with commas between;
+/// `all` for every one.
+const FILMS_ENV: &str = "H2_SIM_FILMS";
+/// The folder each run of a local batch opens its socket in.
+const SOCKETS_ENV: &str = "H2_SIM_SOCKETS";
+/// What a child records its film to (docs/live/film/film-format.md).
+const FILM_ENV: &str = "H2_FILM_OUT";
 
 /// What `h2 sim run` sets for the bot think mode (`bots::think::Mode`),
 /// as the values of `H2_BOT_THREADS` and `H2_BOT_PIPELINE`; `None` leaves
@@ -838,6 +845,13 @@ impl RunDir {
     fn data(&self) -> PathBuf {
         self.dir.join("data")
     }
+    fn film(&self) -> PathBuf {
+        self.dir.join("match.h2film")
+    }
+    /// Names the socket the run answers on, while it is played.
+    fn socket(&self) -> PathBuf {
+        self.dir.join("socket")
+    }
     /// A superbounce run's verified and ghosts files as it began.
     fn harvest_start(&self) -> PathBuf {
         self.dir.join("harvest").join("start")
@@ -973,6 +987,46 @@ fn stage_map_pack(run: &RunDir, shared: &Path, map: &str) -> Result<()> {
     Ok(())
 }
 
+/// How whoever started a batch follows its runs while they are played
+/// (docs/live/sim-bench/sim-parallel.md, "Following a run"). Out of the
+/// environment, so an `h2` that knows nothing of it plays the batch the same.
+#[derive(Default)]
+struct Followed {
+    films: Vec<String>,
+    sockets: Option<PathBuf>,
+}
+
+impl Followed {
+    fn asked() -> Followed {
+        let films = std::env::var(FILMS_ENV).unwrap_or_default();
+        Followed {
+            films: films.split(',').map(str::trim).filter(|id| !id.is_empty()).map(str::to_owned).collect(),
+            sockets: std::env::var_os(SOCKETS_ENV).filter(|v| !v.is_empty()).map(PathBuf::from),
+        }
+    }
+
+    /// Gives run `n`, called `id`, its film and its socket.
+    fn give(&self, child: &mut Command, run: &RunDir, id: &str, n: usize) -> Result<()> {
+        child.env_remove(FILMS_ENV).env_remove(SOCKETS_ENV);
+        if self.films.iter().any(|f| f == id || f == "all") {
+            // A recording starts on no file that is there.
+            let _ = std::fs::remove_file(run.film());
+            let _ = std::fs::remove_file(run.film().with_extension("h2stats"));
+            child.env(FILM_ENV, run.film());
+        }
+        if let Some(dir) = &self.sockets {
+            std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+            // Not in the run's own folder: a socket's path is about a
+            // hundred bytes at most.
+            let socket = dir.join(format!("{n}.sock"));
+            let _ = std::fs::remove_file(&socket);
+            std::fs::write(run.socket(), socket.as_os_str().as_encoded_bytes())?;
+            child.arg("--socket").arg(socket);
+        }
+        Ok(())
+    }
+}
+
 /// The child's arguments for one `h2 sim run`.
 fn child_args(common: &Common, run: &RunDir) -> Vec<String> {
     let mut v = vec![
@@ -994,6 +1048,7 @@ fn spawn(
     batch: Option<(&str, &Path)>,
     audit: bool,
     cache_seed: &[PathBuf],
+    followed: impl FnOnce(&mut Command) -> Result<()>,
 ) -> Result<Child> {
     let log = std::fs::File::create(run.log())?;
     let err = log.try_clone()?;
@@ -1023,6 +1078,7 @@ fn spawn(
             }
         }
     }
+    followed(&mut child)?;
     child
         .stdin(Stdio::null())
         .stdout(log)
@@ -1257,6 +1313,7 @@ fn play_runs(
     // batches: a warm N:").
     let template = cache_template::Template::for_batch(&common.out(), dylib, disc);
     let gate = cache_template::Gate::default();
+    let followed = Followed::asked();
     let next = AtomicUsize::new(0);
     let lines = Mutex::new(Vec::new());
     let failed = AtomicUsize::new(0);
@@ -1283,7 +1340,11 @@ fn play_runs(
                             let start =
                                 cache_template::start(template.as_ref(), &gate, &rd.data(), &r.map);
                             cache = start.label();
-                            let status = spawn(common, &rd, batch, audit, start.seed())?.wait()?;
+                            let status = spawn(common, &rd, batch, audit, start.seed(), |child| {
+                                followed.give(child, &rd, &r.id, n)
+                            })?
+                            .wait()?;
+                            let _ = std::fs::remove_file(rd.socket());
                             if let (Some(parts), Some(t)) = (start.saves(), &template)
                                 && status.success()
                             {
@@ -2487,6 +2548,30 @@ mod tests {
         );
         // The shared data directory is never the child's.
         assert!(!a.iter().any(|x| x == "/shared"));
+    }
+
+    #[test]
+    fn a_followed_run_gets_its_film_and_a_socket_of_its_own() {
+        let dir = scratch("followed");
+        let rd = RunDir::new(&dir, "lockout-slayer-s1");
+        std::fs::create_dir_all(&rd.dir).unwrap();
+        std::fs::write(rd.film(), "the last one's").unwrap();
+        let given = |f: &Followed, id: &str| {
+            let mut child = Command::new("h2");
+            f.give(&mut child, &rd, id, 3).unwrap();
+            let args: Vec<_> = child.get_args().map(PathBuf::from).collect();
+            let film = child.get_envs().any(|(k, v)| k == FILM_ENV && v.is_some());
+            (args, film)
+        };
+        assert_eq!(given(&Followed::default(), "lockout-slayer-s1"), (Vec::new(), false));
+        assert!(rd.film().exists() && !rd.socket().exists());
+        let f = Followed { films: vec!["lockout-slayer-s1".into()], sockets: Some(dir.join("s")) };
+        let socket = dir.join("s").join("3.sock");
+        assert_eq!(given(&f, "lockout-slayer-s1"), (vec!["--socket".into(), socket.clone()], true));
+        assert!(!rd.film().exists(), "a recording starts on no file that is there");
+        assert_eq!(std::fs::read_to_string(rd.socket()).unwrap(), socket.display().to_string());
+        assert!(!given(&f, "lockout-slayer-s2").1);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

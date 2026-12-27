@@ -32,6 +32,8 @@ use dear_imgui_rs::MouseButton;
 use form::{About, Form};
 use list::{List, Shown};
 use names::Names;
+#[cfg(feature = "native")]
+pub(in crate::ui::screens) use names::TEAMS;
 
 /// What a press on the level puts there, as the bar has them.
 const PUTS: [(Placing, &str, Icon, &str, &str); 3] = [
