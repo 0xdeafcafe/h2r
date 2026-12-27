@@ -908,6 +908,11 @@ fn a_headless_frame_with_clouds_on_records_the_cloud_passes() {
     let with = renderer.capture_frame_with(&mut cloud_frame(Some(told.clone())), size, on);
     let lines = told.lock().unwrap().clone();
     let without = native_render::Renderer::new(ctx.clone(), size).capture_frame_with(&mut cloud_frame(None), size, off);
+    let retail = |clouds: Row| {
+        let options = native_render::RenderOptions { lighting: native_render::lighting::Lighting::Retail, clouds, ..Default::default() };
+        native_render::Renderer::new(ctx.clone(), size).capture_frame_with(&mut cloud_frame(None), size, options)
+    };
+    assert_eq!(retail(Row::On).rgba, retail(Row::Off).rgba, "Retail draws the same frame whatever the row says");
     sky_clouds::set(None);
 
     let at = |line: &str| lines.iter().position(|l| l == line).unwrap_or_else(|| panic!("{line:?} in {lines:#?}"));

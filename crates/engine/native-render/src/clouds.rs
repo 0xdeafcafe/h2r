@@ -107,6 +107,14 @@ pub fn frame_passes(scene: (u32, u32), scale: u32) -> [(&'static str, Option<((u
     ]
 }
 
+/// Whether a frame drawn with `options` has the volumetric layer: the Clouds
+/// row On, and never under Retail, whose sky is the map's painted one alone.
+/// All that goes with the layer (the painted clouds' fade, the sky and paint
+/// cubes) follows this one answer.
+pub fn drawn_with(options: &crate::RenderOptions) -> bool {
+    options.clouds == crate::options::Clouds::On && options.lighting != crate::lighting::Lighting::Retail
+}
+
 /// The label of the noise's passes ([`Clouds::make_noise`]), recorded
 /// once, ahead of the first frame's.
 pub const NOISE_LABEL: &str = "Clouds noise";
@@ -2705,6 +2713,16 @@ mod tests {
         validate(&make_source());
         validate(sky_source());
         validate(paint_source());
+    }
+
+    #[test]
+    fn retail_never_has_the_layer() {
+        use crate::{RenderOptions, lighting::Lighting, options::Clouds as Row};
+        let with = |lighting, clouds| drawn_with(&RenderOptions { lighting, clouds, ..Default::default() });
+        assert!(!with(Lighting::Retail, Row::On));
+        assert!(!with(Lighting::Retail, Row::Off));
+        assert!(with(Lighting::Dynamic, Row::On));
+        assert!(!with(Lighting::Dynamic, Row::Off));
     }
 
     /// The shader's lighting constants are the twin's.
