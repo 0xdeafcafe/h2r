@@ -1,8 +1,8 @@
-//! The `mist` item on an invented level of one structure with four clusters:
+//! The `fog` item on an invented level of one structure with four clusters:
 //! built whole, laid over the file of a built map, and laid again.
 use std::io::Cursor;
 
-use content::mist_doc::{DriftSheets, file};
+use content::fog_doc::{DriftSheets, LevelFog, file};
 use map::Map;
 use map::build::{BspField, TagPayload, TagSet};
 use tags::decorators::read_bsp;
@@ -16,6 +16,9 @@ use crate::{Loaded, build, build_map, check_package};
 const SCENARIO: &str = "invented\\scenarios\\tiny";
 const SPARE: &str = "invented\\fog\\water";
 const DRIFTS: &str = "invented\\fog\\drifts";
+/// A sky with a fog, and one with none.
+const OUT: &str = "invented\\skies\\out";
+const IN: &str = "invented\\skies\\in";
 /// Each cluster's bottom and top. The last has a fog of its own.
 const HEIGHTS: [[f32; 2]; 4] = [[-9.0, -5.0], [-2.0, 6.0], [3.0, 9.0], [-9.0, 9.0]];
 
@@ -35,10 +38,18 @@ fn structure() -> Block {
     root
 }
 
+fn sky(foggy: bool) -> Block {
+    let mut root = Block::zeroed(0xac);
+    if foggy {
+        root.block(SKY_FOGS[1], 1, Block::zeroed(SKY_FOG));
+    }
+    root
+}
+
 /// A level with a water of its own in its list of fogs.
 fn level_set() -> (TagSet, TagId) {
     let mut set = base();
-    for g in [b"scnr", b"sbsp", b"fog ", b"fpch"] {
+    for g in [b"scnr", b"sbsp", b"fog ", b"fpch", b"sky "] {
         set.add_group(cc(g), None, None);
     }
     let mut add = |group, name, payload| set.add_tag(cc(group), name, payload).unwrap();
@@ -46,6 +57,8 @@ fn level_set() -> (TagSet, TagId) {
     let bsp = add(b"sbsp", SCENARIO, TagPayload::Built(structure()));
     let water = add(b"fog ", SPARE, TagPayload::Built(Block::zeroed(0x60)));
     add(b"fpch", DRIFTS, TagPayload::Built(Block::zeroed(0x50)));
+    let skies = [(IN, false), (OUT, true)]
+        .map(|(name, foggy)| add(b"sky ", name, TagPayload::Built(sky(foggy))));
     let section = set.add_bsp(bsp, None);
     let mut descriptor = Block::zeroed(DESCRIPTOR);
     for (at, field) in [
@@ -61,7 +74,10 @@ fn level_set() -> (TagSet, TagId) {
     let mut palette = Block::zeroed(PALETTE.1 as usize);
     palette.tag_ref(ENTRY_TAG, water);
     let mut root = Block::zeroed(0x3e0);
+    let mut listed = Block::zeroed(2 * SKIES.1 as usize);
+    listed.tag_ref(0, skies[0]).tag_ref(SKIES.1, skies[1]);
     root.block(DESCRIPTORS, 1, descriptor)
+        .block(SKIES.0, 2, listed)
         .block(PALETTE.0, 1, palette);
     set.tag_mut(scenario).unwrap().payload = TagPayload::Built(root);
     set.scenario = scenario;
@@ -81,15 +97,25 @@ fn mist(height: f32) -> LevelMist {
 }
 
 fn lays(id: &str, mist: LevelMist) -> Loaded {
-    let doc = MistDoc {
+    gives(
+        id,
+        LevelFog {
+            air: None,
+            mist: Some(mist),
+        },
+    )
+}
+
+fn gives(id: &str, fog: LevelFog) -> Loaded {
+    let doc = FogDoc {
         map: "tiny".into(),
         scenario: format!("scnr:{SCENARIO}"),
-        mist,
+        fog,
     };
     pkg(
         id,
         &[],
-        &[("mist", &file("tiny"), None, "[\"tiny\"]")],
+        &[("fog", &file("tiny"), None, "[\"tiny\"]")],
         &[(&file("tiny"), doc.to_toml().unwrap().as_bytes())],
     )
 }
@@ -107,12 +133,21 @@ struct Lies {
 
 fn lies(file: &[u8], bsp: TagId) -> Lies {
     let mut map = Map::from_reader(Cursor::new(file)).unwrap();
-    let scenario = map.tags().iter().find(|t| t.group == cc(b"scnr")).unwrap().clone();
+    let scenario = map
+        .tags()
+        .iter()
+        .find(|t| t.group == cc(b"scnr"))
+        .unwrap()
+        .clone();
     let from = scenario.location.unwrap().address;
     let bytes = map.read_tag_bytes(scenario.id).unwrap();
     let list = TagView::new(&bytes, from);
     let list = list
-        .block(list.at(0, 0x3e0).unwrap(), PALETTE.0 as usize, PALETTE.1 as usize)
+        .block(
+            list.at(0, 0x3e0).unwrap(),
+            PALETTE.0 as usize,
+            PALETTE.1 as usize,
+        )
         .unwrap();
     let named = list.iter().map(|e| {
         let id = TagId(u32::from_le_bytes(e[8..12].try_into().unwrap()));
@@ -128,7 +163,9 @@ fn lies(file: &[u8], bsp: TagId) -> Lies {
     if from + count as usize * PLANE > bytes.len() {
         let space = map.metadata_space().unwrap();
         let offset = space.file_offset + u64::from(at - space.virtual_base);
-        let own = map.read_file_range(offset, u64::from(count) * PLANE as u64).unwrap();
+        let own = map
+            .read_file_range(offset, u64::from(count) * PLANE as u64)
+            .unwrap();
         bytes.resize(from + own.len(), 0);
         bytes[from..].copy_from_slice(&own);
     }
@@ -143,10 +180,16 @@ fn lies(file: &[u8], bsp: TagId) -> Lies {
             .map(|p| {
                 assert_eq!(p[4..12], [0; 8], "it lies level");
                 assert_eq!(p[12..16], 1.0f32.to_le_bytes());
-                (u16::from_le_bytes([p[0], p[1]]), f32::from_le_bytes(p[16..20].try_into().unwrap()))
+                (
+                    u16::from_le_bytes([p[0], p[1]]),
+                    f32::from_le_bytes(p[16..20].try_into().unwrap()),
+                )
             })
             .collect(),
-        clusters: clusters.iter().map(|c| [c[LIES_IN], c[LIES_IN + 1]]).collect(),
+        clusters: clusters
+            .iter()
+            .map(|c| [c[LIES_IN], c[LIES_IN + 1]])
+            .collect(),
     }
 }
 
@@ -172,7 +215,10 @@ fn a_mist_lies_in_every_cluster_under_its_height() {
         panic!("it was built")
     };
     let float = |at: usize| f32::from_le_bytes(fog.bytes[at..at + 4].try_into().unwrap());
-    assert_eq!([0xc, 0x10, 0x14, 0x24, 0x28, 0x2c].map(float), [0.75, 9.0, 2.5, 0.4, 0.6, 0.2]);
+    assert_eq!(
+        [0xc, 0x10, 0x14, 0x24, 0x28, 0x2c].map(float),
+        [0.75, 9.0, 2.5, 0.4, 0.6, 0.2]
+    );
     assert_eq!(lies(&set.build().unwrap().0, bsp), up_to_two());
 }
 
@@ -180,7 +226,11 @@ fn a_mist_lies_in_every_cluster_under_its_height() {
 fn a_mist_is_laid_over_a_maps_own_file_and_takes_the_place_of_its_last() {
     let (set, bsp) = level_set();
     let original = set.build().unwrap().0;
-    let over = |file: &[u8], height| build_map(file, &[lays("mine", mist(height))], &target()).unwrap().0;
+    let over = |file: &[u8], height| {
+        build_map(file, &[lays("mine", mist(height))], &target())
+            .unwrap()
+            .0
+    };
     let once = over(&original, 2.0);
     assert_eq!(lies(&once, bsp), up_to_two());
     let twice = lies(&over(&once, -6.0), bsp);
@@ -194,19 +244,80 @@ fn a_mist_is_laid_over_a_maps_own_file_and_takes_the_place_of_its_last() {
 fn a_mist_under_the_level_is_said_and_one_that_cannot_be_built_is_refused() {
     let (mut set, _) = level_set();
     let report = build(&mut set, &[lays("mine", mist(-20.0))], &target(), None).unwrap();
-    assert!(report.skipped[0].contains("lower than all of"), "{:?}", report.skipped);
+    assert!(
+        report.skipped[0].contains("lower than all of"),
+        "{:?}",
+        report.skipped
+    );
 
     let refused = |packages: &[Loaded], why: &str| {
         let e = build(&mut level_set().0, packages, &target(), None).unwrap_err();
         assert!(e.why.contains(why), "{e}");
     };
     let two = [lays("mine", mist(1.0)), lays("theirs", mist(2.0))];
-    refused(&two, "a map takes one mist document");
+    refused(&two, "a map takes one fog document");
     let like = |like: &str| LevelMist {
-        sheets: Some(DriftSheets { like: like.into(), amount: 0.5, far: 20.0, speed: 0.25 }),
+        sheets: Some(DriftSheets {
+            like: like.into(),
+            amount: 0.5,
+            far: 20.0,
+            speed: 0.25,
+        }),
         ..mist(1.0)
     };
-    refused(&[lays("mine", like("fpch:invented\\lost"))], "which the map does not have");
+    refused(
+        &[lays("mine", like("fpch:invented\\lost"))],
+        "which the map does not have",
+    );
+}
+
+#[test]
+fn the_air_goes_in_the_skies_that_have_a_fog() {
+    let near = AirFog {
+        colour: [0.4, 0.3, 0.2],
+        starts: 12.0,
+        full: 190.0,
+        thickest: 0.75,
+    };
+    let (mut set, _) = level_set();
+    let air = LevelAir {
+        near: Some(near),
+        beyond: None,
+    };
+    build(
+        &mut set,
+        &[gives(
+            "mine",
+            LevelFog {
+                air: Some(air),
+                mist: None,
+            },
+        )],
+        &target(),
+        None,
+    )
+    .unwrap();
+    let fogs = |name: &str| {
+        let id = set.find(FourCC(*b"sky "), name).unwrap();
+        let TagPayload::Built(sky) = &set.tag(id).unwrap().payload else {
+            panic!("it was built")
+        };
+        SKY_FOGS.map(|at| {
+            let rows = elements(sky, at, SKY_FOG as u32).unwrap();
+            let row = rows.first().map(|(bytes, _)| bytes.clone())?;
+            Some(
+                row.chunks_exact(4)
+                    .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
+                    .collect::<Vec<_>>(),
+            )
+        })
+    };
+    assert_eq!(
+        fogs(OUT),
+        [Some(vec![0.4, 0.3, 0.2, 0.75, 12.0, 190.0]), None],
+        "the one it had is gone"
+    );
+    assert_eq!(fogs(IN), [None, None]);
 }
 
 #[test]
@@ -214,7 +325,12 @@ fn drifting_sheets_have_a_wind_of_their_own() {
     let (mut set, _) = level_set();
     let mut mist = mist(1.0);
     let like = format!("fpch:{DRIFTS}");
-    mist.sheets = Some(DriftSheets { like, amount: 0.5, far: 20.0, speed: 0.25 });
+    mist.sheets = Some(DriftSheets {
+        like,
+        amount: 0.5,
+        far: 20.0,
+        speed: 0.25,
+    });
     build(&mut set, &[lays("mine", mist)], &target(), None).unwrap();
     let wind = |name: &str| {
         let id = set.find(DRIFT, name).unwrap();
@@ -223,5 +339,8 @@ fn drifting_sheets_have_a_wind_of_their_own() {
         };
         f32::from_le_bytes(tag.bytes[WIND..WIND + 4].try_into().unwrap())
     };
-    assert_eq!((wind(DRIFTS), wind("invented\\scenarios\\level_mist")), (0.0, 0.25));
+    assert_eq!(
+        (wind(DRIFTS), wind("invented\\scenarios\\level_mist")),
+        (0.0, 0.25)
+    );
 }

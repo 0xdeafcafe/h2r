@@ -1,5 +1,5 @@
 //! A map's structure BSPs as a build finds them, for the items that write
-//! over parts of them (the plants, mist and level items). A decomposed map's
+//! over parts of them (the plants, fog and level items). A decomposed map's
 //! BSPs stay where they are in its file; a build lays out its own.
 use map::TagId;
 use map::build::{Block, BspArray, FixupKind, TagPayload};

@@ -255,10 +255,10 @@ static REGISTRY: &[Builder] = &[
         check: crate::plants_item::check,
     },
     Builder {
-        kind: Kind::Mist,
-        name: "mist",
-        apply: crate::mist_item::apply,
-        check: crate::mist_item::check,
+        kind: Kind::Fog,
+        name: "fog",
+        apply: crate::fog_item::apply,
+        check: crate::fog_item::check,
     },
     Builder {
         kind: Kind::Creatures,

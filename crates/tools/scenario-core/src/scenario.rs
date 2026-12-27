@@ -18,11 +18,11 @@ pub mod devices;
 mod devices_tests;
 pub mod flag_rules;
 pub mod flocks;
+pub mod fog;
 pub mod ground;
 pub mod level;
 #[cfg(test)]
 mod level_tests;
-pub mod mist;
 pub mod names;
 #[cfg(test)]
 mod names_tests;
@@ -591,8 +591,8 @@ pub struct Scenario {
     encounters: crate::encounters::EncounterState,
     /// The plants laid on the level ([`plants`]).
     plants: ::content::plants_doc::Plants,
-    /// The mist over the level ([`mist`]).
-    mist: Option<::content::mist_doc::LevelMist>,
+    /// The level's own fog ([`fog`]).
+    fog: ::content::fog_doc::LevelFog,
     /// The level's flocks ([`flocks`]).
     flocks: flocks::FlockState,
     /// The spawn zones ([`crate::spawn_zones`]), read only.
@@ -849,7 +849,7 @@ impl Scenario {
             level_ids: std::collections::BTreeMap::new(),
             level_next: 1,
             plants: Default::default(),
-            mist: None,
+            fog: Default::default(),
             flocks,
             encounters,
             spawn_zones,
@@ -1160,8 +1160,8 @@ impl Scenario {
     /// The kinds of edit the map holds that no edit line says, by name. A
     /// local package holds the tag editor's changes as edit lines and the
     /// Modeling tool's geometry as a map patch. It holds "placements" as a
-    /// level document ([`level`]), and "plants", "mist" and "creatures" as
-    /// documents of their own ([`plants`], [`mist`], [`flocks`]), which the
+    /// level document ([`level`]), and "plants", "fog" and "creatures" as
+    /// documents of their own ([`plants`], [`fog`], [`flocks`]), which the
     /// whole map does not write. The rest (the
     /// encounters, the resized data, the areas, and the recordings,
     /// scripts, cinematics, bitmaps and sounds written into the map) saves
@@ -1182,8 +1182,8 @@ impl Scenario {
         if !self.plants.is_empty() {
             out.push("plants");
         }
-        if self.mist.is_some() {
-            out.push("mist");
+        if !self.fog.is_empty() {
+            out.push("fog");
         }
         if self.flocks() != self.source_flocks() {
             out.push("creatures");

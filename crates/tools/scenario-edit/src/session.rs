@@ -22,12 +22,12 @@ use std::sync::atomic::AtomicU64;
 mod area;
 mod collision;
 mod flocks;
+mod fog;
 mod ground;
 mod level;
 mod multi;
 mod names;
 mod nav;
-mod mist;
 mod plants;
 mod props;
 mod read;
@@ -59,8 +59,8 @@ struct Doc {
     saved: Changes,
     /// The plants at the last save to a package: no map file has them.
     saved_plants: content::plants_doc::Plants,
-    /// The mist at the last save to a package, as the plants.
-    saved_mist: Option<content::mist_doc::LevelMist>,
+    /// The fog at the last save to a package, as the plants.
+    saved_fog: content::fog_doc::LevelFog,
     /// The flocks at the last save to a package, as the plants.
     saved_flocks: Vec<content::creatures_doc::Flock>,
     world: Vec<Tri>,
@@ -1146,7 +1146,7 @@ impl Session {
             .as_ref()
             .is_some_and(|d| {
                 *d.scenario.plants() != d.saved_plants
-                    || d.scenario.mist() != d.saved_mist.as_ref()
+                    || *d.scenario.fog() != d.saved_fog
                     || d.scenario.flocks() != d.saved_flocks
                     || d.scenario.changes() != d.saved
             })
@@ -1167,7 +1167,7 @@ impl Session {
         if let Some(doc) = self.doc.as_mut() {
             doc.saved = doc.scenario.changes();
             doc.saved_plants = doc.scenario.plants().clone();
-            doc.saved_mist = doc.scenario.mist().cloned();
+            doc.saved_fog = doc.scenario.fog().clone();
             doc.saved_flocks = doc.scenario.flocks().to_vec();
             doc.history.seal();
         }

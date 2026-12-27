@@ -99,9 +99,9 @@ pub enum Op {
     /// Make the plants laid on the level these ([`Scenario::plants`]). The
     /// sets that did not change share their rows with the ones before.
     Plants(content::plants_doc::Plants),
-    /// Make the mist over the level this ([`Scenario::mist`]). In a merge
-    /// run the newest replaces the last.
-    Mist(Option<content::mist_doc::LevelMist>),
+    /// Make the level's own fog this ([`Scenario::fog`]). In a merge run the
+    /// newest replaces the last.
+    Fog(content::fog_doc::LevelFog),
     /// Make the level's flocks these ([`Scenario::flocks`]). In a merge run
     /// the newest replaces the last.
     Flocks(Vec<content::creatures_doc::Flock>),
@@ -201,7 +201,7 @@ impl Command {
     fn only_sets(&self) -> bool {
         self.ops
             .iter()
-            .all(|o| matches!(o, Op::Set(_) | Op::VolumeSet { .. } | Op::Area { .. } | Op::Encounters(_) | Op::Mist(_) | Op::Flocks(_)))
+            .all(|o| matches!(o, Op::Set(_) | Op::VolumeSet { .. } | Op::Area { .. } | Op::Encounters(_) | Op::Fog(_) | Op::Flocks(_)))
     }
 }
 
@@ -250,8 +250,8 @@ enum Undo {
     Encounters(Box<crate::encounters::Encounters>),
     /// The plants before.
     Plants(content::plants_doc::Plants),
-    /// The mist before.
-    Mist(Option<content::mist_doc::LevelMist>),
+    /// The level's own fog before.
+    Fog(content::fog_doc::LevelFog),
     /// The flocks before.
     Flocks(Vec<content::creatures_doc::Flock>),
 }
@@ -455,7 +455,7 @@ fn same_op(a: &Op, b: &Op) -> bool {
             },
         ) => kind == k && index == i,
         (Op::Area { index, .. }, Op::Area { index: i, .. }) => index == i,
-        (Op::Encounters(_), Op::Encounters(_)) | (Op::Mist(_), Op::Mist(_)) | (Op::Flocks(_), Op::Flocks(_)) => true,
+        (Op::Encounters(_), Op::Encounters(_)) | (Op::Fog(_), Op::Fog(_)) | (Op::Flocks(_), Op::Flocks(_)) => true,
         _ => false,
     }
 }
@@ -470,7 +470,7 @@ fn same_undo(a: &Undo, b: &Undo) -> bool {
             },
         ) => kind == k && index == i,
         (Undo::Area { index, .. }, Undo::Area { index: i, .. }) => index == i,
-        (Undo::Encounters(_), Undo::Encounters(_)) | (Undo::Mist(_), Undo::Mist(_)) | (Undo::Flocks(_), Undo::Flocks(_)) => true,
+        (Undo::Encounters(_), Undo::Encounters(_)) | (Undo::Fog(_), Undo::Fog(_)) | (Undo::Flocks(_), Undo::Flocks(_)) => true,
         _ => false,
     }
 }
@@ -545,7 +545,7 @@ fn apply_all(
                 .set_encounters((**next).clone())
                 .map(|old| Undo::Encounters(Box::new(old))),
             Op::Plants(next) => scenario.set_plants(next.clone()).map(Undo::Plants),
-            Op::Mist(next) => scenario.set_mist(next.clone()).map(Undo::Mist),
+            Op::Fog(next) => scenario.set_fog(next.clone()).map(Undo::Fog),
             Op::Flocks(next) => scenario.set_flocks(next.clone()).map(Undo::Flocks),
             Op::BspLink(link) => scenario.add_bsp_link(*link).map(|entry| Undo::VolumeAdded {
                 kind: VolumeKind::BspSwitch,
@@ -602,8 +602,8 @@ fn revert(scenario: &mut Scenario, before: &[Undo]) -> Result<()> {
             Undo::Plants(old) => {
                 scenario.set_plants(old.clone())?;
             }
-            Undo::Mist(old) => {
-                scenario.set_mist(old.clone())?;
+            Undo::Fog(old) => {
+                scenario.set_fog(old.clone())?;
             }
             Undo::Flocks(old) => {
                 scenario.set_flocks(old.clone())?;
