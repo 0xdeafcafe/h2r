@@ -61,6 +61,7 @@ pub(crate) fn draw(ui: &Ui, fonts: &Fonts, top: i32) {
             section(ui, X, 0.0, W, "Timelines and graphs");
             super::sheet_boards::draw(ui, [X, 45.0]);
             motion(ui, 205.0);
+            flag_boxes(ui, 488.0);
             section(ui, X, 633.0, W, "Icons");
             icons(ui, 678.0);
         }
@@ -385,6 +386,32 @@ fn motion(ui: &Ui, top: f32) {
     facts(ui, [right + 16.0, y + 16.0], "16:20", "Sun 28° up, west");
     carried(ui, [right + 220.0, y + 16.0], true);
     words(ui, right, y + 132.0, 660.0, "No rounded corners, no shadows inside the window, no glow, no colour behind a word unless it is selected.");
+}
+
+fn flag_boxes(ui: &Ui, y: f32) {
+    use super::super::flags::{Flag, Flags, State};
+
+    let x = X + 700.0;
+    section(ui, x, y, 660.0, "Flags");
+    let names = [
+        "Burst fire", "Automatic fire", "Casing ejects", "Can zoom", "Can dual wield",
+        "Tracks targets", "Shows ammo", "Holds charge", "Fires underwater", "Locks on",
+        "Lowers in sprint", "Keeps reserve", "Drops casings", "Starts loaded", "Can overheat",
+        "Slows movement", "Fast reload", "Empty reload", "Quiet reload", "Lights when ready",
+        "Hides when empty", "Allows melee", "Draws a reticle", "Shows heat", "Chamber reload",
+        "Plays idle sound", "", "",
+    ];
+    let list: Vec<_> = names.iter().enumerate()
+        .map(|(bit, name)| Flag { bit: bit as u32, name, does: "Toggles this bit" })
+        .collect();
+    for (left, id, query) in [(x, "sheet-flags-closed", ""), (x + 338.0, "sheet-flags-open", "reload")] {
+        let mut state = State::default();
+        state.page_search(query);
+        let mut value = (1 << 1) | (1 << 24);
+        ui.set_cursor_screen_pos([left, y + 38.0]);
+        Flags { id, list: &list, width: 322.0, was: Some(value | 1 << 20), off: None }
+            .show(ui, &mut value, &mut state, None);
+    }
 }
 
 fn icons(ui: &Ui, top: f32) {

@@ -28,7 +28,7 @@ What each field type edits is in [tag-fields.md](../tag-fields.md).
 |---|---|---|
 | A step of the path | Goes there | Right click: its siblings |
 | Edits apply to | **Only here**, **Everywhere on this map** or **In every map**, with all that uses the tag ([click-to-edit.md](../click-to-edit.md#only-here-everywhere-on-this-map-in-every-map)) | ⌥⌘E. Gold edge while it is not every map |
-| Find a field | Results at the left of the form | ⌘F. Up and Down walk them and the form follows |
+| Find a field | Results at the left of the form, including flag names | ⌘F. Up and Down walk them and the form follows |
 | Form, Bytes | The same field in the other view | ⌘⇧B |
 | Vehicle, Biped, Weapon | Its model and how it is put together, under the same bar | A tag opens on its form. A material, an effect or a sky opens on this view |
 
@@ -53,6 +53,22 @@ side. A number with two ends, a vector or an angle pair shares the column.
 
 A blue bar is a change for every level. A gold bar is a change for this level
 alone, and the grey words after the field say what it is everywhere else.
+
+### Flags
+
+A field with more than ten named flags starts compact. It shows every
+named flag that is on or changed, then fills up to eight in definition
+order. Turning off a visible flag leaves it in place while the box is
+closed. **Show all** opens the list in place, with search at the top and
+unnamed bits at the end. **Show fewer** closes it. Studio keeps the
+open choice for the field name as you move between tags.
+
+**Find a field** matches flag names. Following one of those results
+opens that box and shows its matches. The local search accepts words in
+any order or a number such as `bit 7`. Return flips the only match or
+moves to the first. Escape clears the words, then closes the box.
+Arrows move through the shown flags and the fold. The row menu can
+turn all bits on or off, copy the whole value or paste it.
 
 ## Steer in 3D
 
