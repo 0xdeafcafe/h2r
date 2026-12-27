@@ -175,6 +175,11 @@ pub(super) fn clip(cx: &mut Cx<'_, '_>, line: &Timeline, id: u64) {
         }
         did.push(set);
     }
+    if matches!(clip.what.kind(), Kind::Dialogue | Kind::Face)
+        && row("cine-clip-mouth", "Shape the mouth", "Gives the face of whoever says it the shapes of the words, to change by hand").icon(Icon::Mouth).key(Bound::Panel("Shape the mouth of the picked line or face")).show(ui)
+    {
+        cx.actions.push(act(CinematicAction::Mouth(id)));
+    }
     menu::rule(ui);
     if row("cine-clip-copy", "Duplicate", "Another right after it").icon(Icon::Duplicate).key(Bound::Panel("Duplicate what is picked")).show(ui) {
         did.push(Change::Duplicate { clips: vec![id] });

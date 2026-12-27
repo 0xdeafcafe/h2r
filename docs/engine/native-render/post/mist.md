@@ -1,7 +1,7 @@
 # Mist: fog as a volume the light falls into
 
 Status: Partial. The frame graph draws the mist of a map made here from its fog document. Not seen in a running game.
-Code: `crates/engine/native-render/src/mist.rs` (`Level`, `Volume`, `Mists::apply`), `mist.wgsl` (`cs_shade`, `cs_light`, `cs_gather`, `fs_mist`), `frame_graph.rs` (`Walk::mist`); `crates/extensions/game-render/src/level_mist.rs`, `level_mist/drawn.rs` (`LevelMists`).
+Code: `crates/engine/native-render/src/mist.rs` (`Level`, `Volume`, `Mists::apply`), `mist.wgsl` (`cs_shade`, `cs_light`, `cs_gather`, `fs_mist`), `frame_graph.rs` (`Walk::mist`); `crates/extensions/game-render/src/level_mist.rs`; `crates/extensions/level-mist/src/lib.rs` (`LevelMists`, `Shown`).
 Switch: none.
 
 Under Evolve a level's mist is a volume in front of the camera, lit by the
@@ -32,6 +32,9 @@ and none of this, whatever is in force (`mist::drawn_with`).
  a map's own fog.toml ─┐
                        ├─► content Volumes::at(hour) ─► LevelMists::at ─► mist::set ─► the frame graph
  a package's .fog.toml ┘
+
+ Studio's Fog tool ─► level_mist::Shown ─► LevelMists::shown ─► mist::set for one frame of the level's picture
+                                                             └─► Mists::apply over the browser's
 ```
 
 | Part | How |
@@ -61,8 +64,11 @@ Lights the game moves or switches do not light the mist.
 
 - At most 33 mists: the whole level's and 32 placed. The 16 lamps that matter
   most at the eye light them.
-- A view of its own (an editor's) makes a `Level` and calls `Mists::apply`;
-  `mist::set` is the game's. A plan is sent again only when its `Arc` changes.
+- `mist::set` is the whole process's. The game holds its level there.
+  `LevelPicture::draw` puts an editor's there for one frame and takes it out
+  again, behind a lock, so the two are not in one process. A picture that is no
+  frame of the graph's calls `Mists::apply` (`level_picture::mist::MistLayer`).
+- A plan is sent again only when its `Arc` changes.
 - Glass and particles draw after the mist and are not dimmed by it.
 - Mist past the volume's reach is not drawn.
 - Lamps have no shadows in the mist.

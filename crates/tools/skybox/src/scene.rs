@@ -3,9 +3,10 @@
 
 use std::sync::Arc;
 
-use sky_edit::{Cut, Sky, Stands, day};
+use sky_edit::{Backdrop, Cut, Sky, Stands, day};
 
 use crate::cut::{Cutout, Cutter, Mesh};
+use crate::haze::{self, Haze};
 use crate::look::Laid;
 use crate::picture::{Dye, Picture};
 use crate::shape::{Shape, hit};
@@ -28,6 +29,8 @@ pub struct Placed {
     pub dye: Dye,
     /// The map's own picture in place of its first.
     pub art: Option<String>,
+    /// The air before it.
+    pub haze: Option<Haze>,
     /// Seen from the eye, and drawn in this order.
     pub shape: Shape,
 }
@@ -38,6 +41,8 @@ pub struct Scene {
     pub pieces: Vec<Placed>,
     /// The pieces that are left out, each with why.
     pub missing: Vec<(String, String)>,
+    /// What of a piece that is there is not as the document has it.
+    pub notes: Vec<(String, String)>,
 }
 
 impl Placed {
@@ -64,7 +69,7 @@ impl Placed {
 
     /// Whether its shader and its pictures are its own sky's.
     pub fn is_untouched(&self) -> bool {
-        self.dye == Dye::NONE && self.art.is_none() && matches!(self.what, What::Game { .. })
+        self.dye == Dye::NONE && self.art.is_none() && self.haze.is_none() && matches!(self.what, What::Game { .. })
     }
 
     /// What it is drawn with.
@@ -95,6 +100,7 @@ impl Placed {
             adds,
             times: self.dye.tint.map(|t| (t * light).max(0.0).powf(1.0 / 2.2)),
             cover: if adds { 1.0 } else { self.dye.strength.clamp(0.0, 1.0) },
+            haze: self.haze.clone(),
         })
     }
 }
@@ -114,18 +120,23 @@ pub struct Paint {
     pub adds: bool,
     pub times: [f32; 3],
     pub cover: f32,
+    pub haze: Option<Haze>,
 }
 
 impl Paint {
     /// The colour at a place on the piece and how much it hides, each 0 to 1.
     pub fn at(&self, [u, v]: [f32; 2]) -> [f32; 4] {
         let mut out = [self.times[0], self.times[1], self.times[2], self.cover];
+        let mut first = None;
         for laid in &self.pictures {
             let place = [&laid.across, &laid.down].map(|r| r[0] * u + r[1] * v + r[3]);
+            first = first.or(Some(place));
             let s = laid.picture.sample(place);
             out = std::array::from_fn(|i| out[i] * s[i]);
         }
-        out
+        let Some(haze) = &self.haze else { return out };
+        let [r, g, b] = haze.before([out[0], out[1], out[2]], first.unwrap_or([u, v]), self.adds);
+        [r, g, b, out[3]]
     }
 
     /// `behind` with the piece's colour at a place over it.
@@ -149,6 +160,18 @@ impl Scene {
     /// and is in [`Scene::missing`].
     pub fn at(sky: &Sky, hour: f32, cutter: &mut Cutter, sources: &mut dyn Sources) -> Scene {
         let mut out = Scene::default();
+        // The air is asked for only where a piece has some before it.
+        let shown = |strength: &sky_edit::Number| day::at(strength, hour) > 0.0;
+        let hazy = sky.pieces().any(|(layer, piece)| shown(&layer.strength) && haze::has(piece, hour));
+        let round = match &sky.backdrop {
+            Backdrop::Picture(picture) if hazy => cutter.round(sources, &picture.name).map(Some),
+            _ => Ok(None),
+        };
+        let air = match &round {
+            _ if !hazy => None,
+            Ok(round) => Some(sky.at(hour, 0.0, round.as_deref()).map_err(|e| e.to_string())),
+            Err(why) => Some(Err(why.to_string())),
+        };
         for (layer, piece) in sky.pieces() {
             let strength = day::at(&layer.strength, hour);
             if strength <= 0.0 {
@@ -176,7 +199,28 @@ impl Scene {
                 p.normal = stands.normal(p.normal);
             }
             let dye = Dye { tint: day::at(&layer.tint, hour), strength };
-            let mut placed = Placed { id: layer.id.clone(), what, stands, dye, art: piece.art.clone(), shape };
+            let laid = match &what {
+                What::Game { cutout, .. } => cutout.look.pictures.first().cloned(),
+                What::Own { .. } => None,
+            };
+            let mut note = |why: String| out.notes.push((layer.id.clone(), why));
+            let haze = match &air {
+                Some(Ok(now)) if haze::has(piece, hour) => {
+                    let place = |uv: [f32; 2]| laid.as_ref().map_or(uv, |laid| laid.place(uv));
+                    let (haze, why) = Haze::of(piece, hour, now, &shape, place);
+                    if let Some(why) = why {
+                        note(format!("there is no more haze at its foot: {why}"));
+                    }
+                    Some(haze)
+                }
+                Some(Err(why)) if haze::has(piece, hour) => {
+                    note(format!("there is no haze before it: {why}"));
+                    None
+                }
+                _ => None,
+            };
+            let art = piece.art.clone();
+            let mut placed = Placed { id: layer.id.clone(), what, stands, dye, art, haze, shape };
             if !placed.is_as_it_was(sky.turn) {
                 placed.shape.sort_far_first();
             }

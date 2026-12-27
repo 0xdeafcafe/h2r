@@ -230,12 +230,24 @@ pub struct Compiled {
     pub end_source: String,
     /// The sounds the build makes of the package's sound projects.
     pub sounds: Vec<Mixed>,
+    /// The sounds of the map the build makes a copy of that moves no mouth.
+    pub quiet: Vec<Quiet>,
     /// The animations the build makes of actors on their way along a path.
     pub walks: Vec<Walk>,
     /// The weapons the build places for actors to hold.
     pub held: Vec<Held>,
     /// What of the timeline the game doesn't play, or plays another way.
     pub limits: Vec<Limit>,
+}
+
+/// A sound of the map once more, which doesn't move the mouth of whoever says
+/// it: a Face clip does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Quiet {
+    /// The path the script plays it by.
+    pub tag: String,
+    /// The path of the sound it is a copy of.
+    pub of: String,
 }
 
 /// A weapon the build places in the scenario, which the script makes and ties
@@ -672,6 +684,7 @@ impl Cinematic {
             titles: self.titles.clone(),
             subtitles: Vec::new(),
             sounds: Vec::new(),
+            quiet: Vec::new(),
             walks: Vec::new(),
             held: Vec::new(),
             limits: Vec::new(),

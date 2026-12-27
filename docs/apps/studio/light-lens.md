@@ -49,6 +49,7 @@ takes the tool that has a section, opens its band and brings it into view:
 | `sun` | [Sun](#sun) | the sky's Sun |
 | `sky` | Skies | Skies |
 | `clouds` | [Clouds](#clouds) | In the sky |
+| `fog` | The air | Fog |
 | `world` | What it stands on | The day |
 | `bounce` | How the baked light is drawn | the same |
 | `bake` | [Baked light](#bake), on a [custom map](light-bake-background.md#which-maps-bake) | the same |
@@ -248,7 +249,7 @@ in World to select it. The Sky tool and the viewport change the same state.
 
 ## Clouds and the world as tags
 
-Code: `crates/apps/studio/src/app/clouds.rs` (`find`, `CloudTag`, `now`, `set_field`, `set_cover`, `weather`, `Weather`, `mirror`, `reset_live`, `undo`, `pending`, `plan_save`, `save`, `plan_add`, `add`, `plan_remove`, `remove`, `fields`, `json`), `crates/apps/studio/src/app/world_tag.rs` (`find`, `WorldTag`, `now`, `set`, `with_kind`, `apply_json`, `plan_save`, `save`, `plan_add`, `add`, `plan_remove`, `remove`), `crates/apps/studio/src/app/sky_tags.rs` (`item_of`, `doc_tag`, `write_root`, `set_field`, `plan_add`, `plan_remove`), `crates/apps/studio/src/ui/screens/world/sky/own.rs`, `crates/apps/studio/src/api/world.rs` (`clouds.save`), `crates/apps/studio/src/api/environment.rs` (`env.set` `cloud_cover`, `world`, `world_tag`). Tests: `app::clouds::tests`, `app::world_tag::tests`, `app::sky_tags::tests`, `api::tests::env_tests`, `api::tests::world_tests`.
+Code: `crates/apps/studio/src/app/clouds.rs` (`find`, `CloudTag`, `now`, `set_field`, `set_cover`, `mirror`, `reset_live`, `undo`, `pending`, `plan_save`, `save`, `plan_add`, `add`, `plan_remove`, `remove`, `fields`, `json`), `crates/apps/studio/src/app/clouds/weather.rs` (`weather`, `Weather`), `crates/apps/studio/src/app/world_tag.rs` (`find`, `WorldTag`, `now`, `set`, `with_kind`, `apply_json`, `plan_save`, `save`, `plan_add`, `add`, `plan_remove`, `remove`), `crates/apps/studio/src/app/sky_tags.rs` (`item_of`, `doc_tag`, `write_root`, `set_field`, `plan_add`, `plan_remove`), `crates/apps/studio/src/ui/screens/world/sky/own.rs`, `crates/apps/studio/src/api/world.rs` (`clouds.save`), `crates/apps/studio/src/api/environment.rs` (`env.set` `cloud_cover`, `world`, `world_tag`). Tests: `app::clouds::tests`, `app::world_tag::tests`, `app::sky_tags::tests`, `api::tests::env_tests`, `api::tests::world_tests`.
 
 A map's cloud layer is its `clds` tag and its world its `wrld` tag
 ([clouds.md](../../engine/native-render/post/clouds.md), "The cloud tag",
@@ -342,7 +343,7 @@ game draws the tag's fields with no shader of its own changed.
 
 The game's `clouds.<field>` `render.param` overrides (`clouds.set`) stay
 over the tag's values until reset; the Sky tool's Clouds band counts them and
-**Let go of them** resets them. The tag library lists both groups under "Sky, fog,
+**Let go of them** resets them. The Library lists both groups under "Sky, fog,
 clouds and world" (`app::kinds`), each field with its label from the
 definitions (`tag-defs-data/defs/clds.txt`, `wrld.txt`), so `edit.set` on
 `clds:sky\clouds` or `wrld:sky\world` is the same edit.

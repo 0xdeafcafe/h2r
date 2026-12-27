@@ -22,8 +22,8 @@
 //! |---|---|---|
 //! | `set` | an `edits` item of one entry, `maps` the maps that apply; a line may also be raw bytes at an offset (`+0x14`) or a data payload (`#data`, [`crate::edit`]) | each line's `from`, read from the variant the map holds (hex bytes, or the payload's SHA-256) |
 //! | `block` | an `edits` item of one entry: `add`, `remove` and `move` lines | none |
-//! | `raw` | the `bitmap`, `sound` or `model` item of the tag's group, `replaces` = `was` | the builder's own `replaces` check |
-//! | `new` | a `tag` item; with `like`, the item's file is derived (`like: <tag>`), so the copy is a new tag over the tag it copies | none |
+//! | `raw` | the `bitmap`, `sound` or `model` item of the tag's group, `replaces` = `was`; a `bitmap`'s `like` is the image it replaces, its `inputs` the patch's; a `.mouth.yaml` source gives a sound mouths and leaves its audio | the builder's own `replaces` check |
+//! | `new` | a `tag` item; with `like`, the item's file is derived (`like: <tag>`), so the copy is a new tag over the tag it copies; a `.glb` source on an `hlmt` is a `model` item | none |
 //! | `take` | a `tag` item whose file is `take: <map>` (derived): the project build adds the tag and what it reaches that the map lacks | a Halo 2 donor map holds the tag as main content, a converted donor level ([`World::donors`]) holds it cleanly; a map that holds it is skipped |
 //!
 //! A `raw` patch scoped to some maps replaces the tag in those maps only:
@@ -67,18 +67,31 @@ pub struct RawOp {
     pub image: Option<u32>,
     /// The source, in the package.
     pub source: String,
+    /// More files of the package the builder reads with it: a bitmap's
+    /// smaller copies ([`crate::stored_picture`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub inputs: Vec<String>,
     /// The asset hash of what it replaces.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub was: Option<String>,
 }
 
-/// `new`: a tag no map has, built from a source or `like` another tag.
+/// `new`: a tag no map has, built from a source or `like` another tag. A
+/// `.glb` source is a mesh file brought in as a model of its own, and the
+/// tag its `hlmt` (docs/apps/studio/structure-import.md, "A model of its own").
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NewOp {
     pub source: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub like: Option<String>,
+}
+
+impl NewOp {
+    /// Whether it is a mesh file, which becomes a model and all it is made of.
+    pub fn is_mesh(&self) -> bool {
+        self.like.is_none() && self.source.ends_with(".glb")
+    }
 }
 
 /// `take`: a tag and what it reaches, from a map that has it. The package
@@ -89,6 +102,10 @@ pub struct TakeOp {
     pub from: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hash: Option<String>,
+    /// A converted vehicle's physics: the Halo 2 vehicle (`vehi:<path>`)
+    /// whose drive it runs. Its own game's when it is not named.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drive: Option<String>,
 }
 
 /// One patch.
@@ -187,6 +204,28 @@ impl Patch {
         })
     }
 
+    /// "Bring in a model": the mesh file `source` of the package as the
+    /// model `tag` (`hlmt:<path>`).
+    pub fn bring(id: &str, tag: &str, source: &str, maps: Maps) -> Result<Self, String> {
+        let made = Self {
+            id: id.to_owned(),
+            label: None,
+            tag: tag.to_owned(),
+            maps,
+            on: true,
+            block: Vec::new(),
+            set: Vec::new(),
+            raw: None,
+            new: Some(NewOp { source: source.to_owned(), like: None }),
+            take: None,
+        };
+        if !made.new.as_ref().is_some_and(NewOp::is_mesh) {
+            return Err(format!("{source} is not a .glb"));
+        }
+        made.check()?;
+        Ok(made)
+    }
+
     /// "Bring into": tag `tag` taken from map `from`, which holds it as its
     /// main content (`hash` names a variant otherwise).
     pub fn take(id: &str, tag: &str, from: &str, hash: Option<String>, maps: Maps) -> Result<Self, String> {
@@ -207,6 +246,7 @@ impl Patch {
             take: Some(TakeOp {
                 from: from.trim().to_owned(),
                 hash,
+                drive: None,
             }),
         })
     }
@@ -286,8 +326,20 @@ impl Patch {
                 return Err(format!("patch {}: a copy is a tag of the group it copies", self.id));
             }
         }
-        if self.take.as_ref().is_some_and(|t| t.from.trim().is_empty()) {
-            return Err(format!("patch {}: take names no map", self.id));
+        if self.new.as_ref().is_some_and(NewOp::is_mesh) && group.0 != *b"hlmt" {
+            return Err(format!("patch {}: a mesh file is a model of its own, an hlmt: {} is not one", self.id, self.tag));
+        }
+        if let Some(take) = &self.take {
+            if take.from.trim().is_empty() {
+                return Err(format!("patch {}: take names no map", self.id));
+            }
+            if let Some(drive) = &take.drive {
+                let vehi = map::FourCC(*b"vehi");
+                let (of, _) = parse_group_ref(drive).map_err(|e| format!("patch {}: drive: {e}", self.id))?;
+                if of != vehi || group != vehi {
+                    return Err(format!("patch {}: `drive` puts a vehicle on a vehicle's physics", self.id));
+                }
+            }
         }
         if op == OpKind::Raw {
             let ok = [b"bitm", b"snd!", b"mode"].iter().any(|g| **g == group.0);
@@ -296,6 +348,9 @@ impl Patch {
                     "patch {}: raw replaces pixels, samples or vertices: {} is not a bitm, snd! or mode",
                     self.id, self.tag
                 ));
+            }
+            if group.0 != *b"bitm" && self.raw.as_ref().is_some_and(|r| !r.inputs.is_empty()) {
+                return Err(format!("patch {}: only a bitm's raw has `inputs`", self.id));
             }
         }
         Ok(())
@@ -518,19 +573,39 @@ impl Resolution {
 /// The tags the `new` patches of a list add, each with the maps that get it.
 /// A later patch of the list changes one as it changes a map's own tag.
 #[derive(Debug, Clone, Default)]
-pub struct Made(BTreeMap<TagKey, BTreeSet<String>>);
+pub struct Made {
+    tags: BTreeMap<TagKey, BTreeSet<String>>,
+    /// The paths of the models brought in as mesh files, whose tags are told
+    /// by where they are ([`Made::of_mesh`]).
+    meshes: BTreeMap<String, BTreeSet<String>>,
+}
 
 impl Made {
     /// What `patch`, resolved as `res`, adds to the maps it applies to.
     pub fn note(&mut self, patch: &Patch, res: &Resolution) -> Result<(), String> {
         if patch.on && patch.op()? == OpKind::New {
-            self.0.entry(patch.key()?).or_default().extend(res.applying());
+            let key = patch.key()?;
+            if patch.new.as_ref().is_some_and(NewOp::is_mesh) {
+                self.meshes.entry(key.path.clone()).or_default().extend(res.applying());
+            }
+            self.tags.entry(key).or_default().extend(res.applying());
         }
         Ok(())
     }
 
     fn holds(&self, key: &TagKey, map: &str) -> bool {
-        self.0.get(key).is_some_and(|maps| maps.contains(map))
+        self.tags.get(key).is_some_and(|maps| maps.contains(map))
+            || self.meshes.iter().any(|(path, maps)| maps.contains(map) && Self::of_mesh(key, path))
+    }
+
+    /// Whether `key` is one of the tags the model at `path` is made of: its
+    /// shapes at the path, and the picture and shader of a material under it.
+    fn of_mesh(key: &TagKey, path: &str) -> bool {
+        match &key.group.0 {
+            b"mode" | b"coll" | b"phmo" => key.path == path,
+            b"bitm" | b"shad" => key.path.strip_prefix(path).and_then(|r| r.strip_prefix('\\')).is_some_and(|name| !name.contains('\\')),
+            _ => false,
+        }
     }
 }
 
@@ -787,12 +862,18 @@ pub fn lower(
             }
             OpKind::Raw => {
                 let raw = p.raw.as_ref().expect("op is raw");
-                out.items.push(item(
-                    raw_kind(&p.tag)?,
+                let kind = raw_kind(&p.tag)?;
+                let mut made = item(
+                    kind,
                     raw.source.clone(),
                     Some(path_of(&p.tag)?),
                     raw.was.clone(),
-                ));
+                );
+                if kind == Kind::Bitmap {
+                    made.like = Some(raw.image.unwrap_or(0));
+                    made.inputs.clone_from(&raw.inputs);
+                }
+                out.items.push(made);
             }
             OpKind::New => {
                 let new = p.new.as_ref().expect("op is new");
@@ -803,7 +884,7 @@ pub fn lower(
                         .insert(new.source.clone(), format!("like: '{like}'\n").into_bytes());
                 }
                 out.items.push(item(
-                    Kind::Tag,
+                    if new.is_mesh() { Kind::Model } else { Kind::Tag },
                     new.source.clone(),
                     Some(path_of(&p.tag)?),
                     None,
@@ -816,6 +897,9 @@ pub fn lower(
                 let mut body = format!("take: '{}'\n", take.from);
                 if let Some(h) = &take.hash {
                     body.push_str(&format!("hash: '{h}'\n"));
+                }
+                if let Some(d) = &take.drive {
+                    body.push_str(&format!("drive: '{d}'\n"));
                 }
                 out.files.insert(source.clone(), body.into_bytes());
                 out.items

@@ -3,7 +3,6 @@ use serde_json::json;
 use super::*;
 use crate::app::Action;
 use crate::app::graph::Address;
-use crate::app::pieces::Front;
 
 const HUD: &str = "\
 # The top of the file stays.
@@ -176,4 +175,92 @@ fn every_field_that_is_put_back_is_one_that_is_read() {
     let known = |name: &&str| hud.elements.iter().any(|e| !field(e, Some("a reason"), name).is_null());
     let unknown: Vec<_> = FIELDS.into_iter().filter(|name| !known(name)).collect();
     assert!(unknown.iter().all(|n| *n == "art.name"), "{unknown:?}");
+}
+
+impl Desk {
+    fn act(&mut self, action: PackageHudAction) {
+        self.app.dispatch(Action::PackageHud("tried".into(), action));
+    }
+
+    fn ids(&mut self) -> Vec<&'static str> {
+        self.app.package_follow("tried").unwrap();
+        self.app.package_huds.read("tried").unwrap().hud.elements.iter().map(|e| e.id).collect()
+    }
+}
+
+fn own(ids: &[&str]) -> Vec<String> {
+    ids.iter().map(|id| (*id).to_owned()).collect()
+}
+
+#[test]
+fn pieces_are_copied_deleted_and_put_in_another_order_with_undo() {
+    let mut d = Desk::new("list");
+    assert_eq!(d.ids(), ["tried.words", "tried.banner"]);
+    assert_eq!(d.app.package_huds.on(), Some("tried.words"), "the first until another is picked");
+    let both = own(&["tried.words", "tried.banner"]);
+    d.act(PackageHudAction::PickAll { on: "tried.banner".into(), all: both.clone() });
+    assert_eq!((d.app.package_huds.on(), d.app.package_huds.all()), (Some("tried.banner"), both.clone()));
+
+    d.act(PackageHudAction::Duplicate(own(&["tried.words"])));
+    assert_eq!(d.ids(), ["tried.words", "tried.words-2", "tried.banner"]);
+    assert_eq!(d.app.package_huds.all(), ["tried.words-2"], "the copy is picked");
+    assert!(d.piece("tried.words-2").changed && d.piece("tried.words-2").drawn);
+
+    d.act(PackageHudAction::Move { pieces: own(&["tried.words"]), at: 3, copies: false });
+    assert_eq!(d.ids(), ["tried.words-2", "tried.banner", "tried.words"]);
+    d.act(PackageHudAction::Copy(both));
+    d.act(PackageHudAction::Paste(0));
+    assert_eq!(d.ids(), ["tried.banner-2", "tried.words-3", "tried.words-2", "tried.banner", "tried.words"]);
+    d.act(PackageHudAction::Delete(own(&["tried.banner-2", "tried.words-3"])));
+    assert_eq!(d.app.package_huds.all(), ["tried.words-2"], "the one in their place is picked");
+
+    d.app.dispatch(Action::Undo);
+    assert_eq!(d.app.package_huds.all(), ["tried.banner-2", "tried.words-3"], "what comes back is picked");
+    for _ in 0..3 {
+        d.app.dispatch(Action::Undo);
+    }
+    assert_eq!(d.text(), HUD, "each was one step, and the text is as it was");
+}
+
+#[test]
+fn every_new_piece_is_drawn_and_named_after_the_others() {
+    let mut d = Desk::new("new");
+    for (at, (kind, _)) in kit::PLAIN.iter().enumerate() {
+        d.act(PackageHudAction::Add(at, NewPiece::Plain(*kind)));
+        let id = d.ids()[at];
+        assert_eq!(id, format!("tried.{}", if *kind == "banner" { "banner-2" } else { *kind }));
+        assert_eq!(d.app.package_huds.on(), Some(id));
+        d.piece(id);
+    }
+    let hud = r"ui\hud\scoreboard".to_owned();
+    let widget = kit::widgets_of(&HudRef::Named(r"ui\hud\scoreboard")).remove(0);
+    d.act(PackageHudAction::Add(99, NewPiece::Like { hud, widget: widget.clone(), meter: false }));
+    let id = *d.ids().last().unwrap();
+    assert_eq!(id, format!("tried.{widget}"));
+    assert!(d.piece(id).notes.is_empty(), "it is as the one it copies");
+}
+
+#[test]
+fn a_hud_can_be_left_with_no_pieces() {
+    let mut d = Desk::new("none");
+    d.act(PackageHudAction::Delete(own(&["tried.words", "tried.banner"])));
+    assert!(d.ids().is_empty());
+    assert_eq!(d.app.package_huds.on(), None);
+    let front = d.front();
+    assert!(d.app.pieces(&front).is_some_and(|p| p.is_empty()), "{:?}", d.app.package_why());
+    assert!(d.app.package_insert("tried", None, &[]).is_err(), "nothing is copied");
+    d.app.dispatch(Action::Undo);
+    assert_eq!(d.text(), HUD);
+}
+
+#[test]
+fn a_piece_the_packages_code_does_not_know_is_said() {
+    let text = data::BUILTIN.iter().find(|(name, _)| *name == "oddball").unwrap().1;
+    let known = Read::of(text).unwrap();
+    assert!(!known.hud.elements.iter().any(|e| known.waits(e.id)), "{:?}", known.fed);
+    let (copied, ids) = pieces::put(text, 0, &pieces::take(text, &own(&["odd.time"])).unwrap()).unwrap();
+    let read = Read::of(&copied).unwrap();
+    assert!(read.waits(&ids[0]) && !read.waits("odd.time"));
+    let gone = Read::of(&pieces::remove(text, &own(&["odd.time"])).unwrap()).unwrap();
+    assert_eq!(gone.fed.lost, ["odd.time"]);
 }

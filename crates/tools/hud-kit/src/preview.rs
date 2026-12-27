@@ -14,6 +14,7 @@ use hud_edit::Mode;
 use hud_edit::model::Widget;
 use hud_edit::place::{self, Frame, Rect};
 use hud_edit::render::{self, Answers, Canvas, Cover, FALLBACK_CHAR, Fonts, Look, Placed, Sprite};
+use hud_edit::shapes::{self, Held};
 use hud_edit::state::{Grenade, HudState};
 use serde_json::{Value as Json, json};
 
@@ -158,6 +159,8 @@ pub struct Drawn {
     /// A world mark or navpoint placed at a sample position. Its preview
     /// bounds check the drawing, but claim no fixed place on the screen.
     pub projected: bool,
+    /// What holds it on a window that is not 4:3 (`hud_edit::shapes`).
+    pub held: shapes::Anchor,
     /// Where it landed in this state (`None`: hidden in this mode, or
     /// nothing to place).
     pub rect: Option<Rect>,
@@ -214,9 +217,31 @@ impl Shot {
     pub fn element(&self, id: &str) -> Option<&Drawn> {
         self.elements.iter().find(|d| d.id == id)
     }
+    /// Its pieces for the sheet of every shape ([`shapes::Sheet::put`]):
+    /// the retail HUD's under the kit's.
+    pub fn held(&self) -> Vec<Held<'_>> {
+        let ours = self.elements.iter().map(|d| {
+            let rect = d.rect.or(d.world.as_ref().and_then(|w| w.bounds)).filter(|_| d.drawn);
+            Held { anchor: d.held, rect, cover: d.cover.as_ref() }
+        });
+        self.retail.iter().map(Held::from).chain(ours).collect()
+    }
     /// `<hud>-<state>-<mode>`.
     pub fn stem(&self) -> String {
         format!("{}-{}-{}", self.hud, self.state, mode_name(self.mode))
+    }
+}
+
+/// What holds a channel on a window that is not 4:3, as the game's own
+/// lines are: the prompt and the notifications with the top left corner,
+/// the timed line with the middle of the bottom
+/// (`render_aspect`, `centre_message_lines`). A mark goes with the world
+/// under it, whose middle stays the window's.
+fn channel_held(kind: &Kind) -> shapes::Anchor {
+    match kind {
+        Kind::Message { .. } | Kind::Prompt { .. } => shapes::Anchor::TopLeft,
+        Kind::Banner { .. } => shapes::Anchor::Bottom,
+        _ => shapes::Anchor::Centre,
     }
 }
 
@@ -481,6 +506,7 @@ fn gauge(
         kind: e.kind.name(),
         channel: false,
         projected: false,
+        held: shapes::Anchor::Centre,
         rect,
         reserved: rect,
         text: None,
@@ -589,6 +615,7 @@ fn channel(
         kind: e.kind.name(),
         channel: true,
         projected: false,
+        held: channel_held(&e.kind),
         rect: None,
         reserved: in_mode.then_some(reserved),
         text: v.shown.then(|| v.text.clone()),
@@ -739,6 +766,7 @@ fn navpoint(
         kind: e.kind.name(),
         channel: true,
         projected: true,
+        held: channel_held(&e.kind),
         rect: None,
         reserved: None,
         text: v.shown.then(|| v.text.clone()),
@@ -907,6 +935,7 @@ fn world_mark(
         kind: e.kind.name(),
         channel: true,
         projected: true,
+        held: channel_held(&e.kind),
         rect: None,
         reserved: None,
         text: label.clone(),
@@ -1154,7 +1183,7 @@ pub fn shot_with_layout(
             .find(|p| p.hud == KIT && p.name == e.id)
             .with_context(|| format!("{} was not placed", e.id))?;
         if let Kind::Gauge { glyphs } = &e.kind {
-            elements.push(gauge(&mut canvas, &src.colours, mode, e, glyphs, &v, p.point));
+            elements.push(Drawn { held: p.held, ..gauge(&mut canvas, &src.colours, mode, e, glyphs, &v, p.point) });
             continue;
         }
         let in_mode = e.at.offset(mode).is_some();
@@ -1186,6 +1215,7 @@ pub fn shot_with_layout(
             kind: e.kind.name(),
             channel: false,
             projected: false,
+            held: p.held,
             rect: if in_mode { p.rect } else { None },
             reserved: if in_mode { reserved } else { None },
             text: match e.kind {

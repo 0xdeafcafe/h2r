@@ -23,6 +23,8 @@ use scenario_edit::session::{ReadMap, ReadStage, package_source, read_map_offeri
 
 use crate::play::PlayCopy;
 
+use super::package_doc;
+use super::patch_store::package_label;
 use super::tag_browse::SharedCacheFiles;
 use super::tag_doc::{TagDoc, TagRead};
 use super::{App, ToolKind};
@@ -57,7 +59,8 @@ impl Open {
 /// Where the worker gets the map's bytes.
 pub(super) enum Prep {
     /// A source map and, for a disc entry, its possible extracted copy.
-    Source { source: EditSource, archive: Option<PathBuf> },
+    /// `saved` is the geometry a package keeps of it, laid over it.
+    Source { source: EditSource, archive: Option<PathBuf>, saved: Option<SavedGeometry> },
     /// A package's patch over its disc map `base`; the base alone when
     /// the package does not resolve.
     Package { maps: PathBuf, base: EditSource },
@@ -75,6 +78,29 @@ pub(super) enum Prep {
     },
 }
 
+/// The geometry that a package keeps of a map as a `map-patch` item
+/// (docs/apps/studio/bsp-editing.md, "Saving").
+pub(super) struct SavedGeometry {
+    package: String,
+    /// The map it was made for.
+    sum: content_hash::Sha256,
+    patch: Vec<u8>,
+}
+
+impl SavedGeometry {
+    /// `source` with it laid over, in memory over the same base, and the
+    /// package it is from. Any other copy of the map stays as it is, with
+    /// why.
+    fn laid(self, source: EditSource) -> (EditSource, Result<String, String>) {
+        let Self { package, sum, patch } = self;
+        let map = source.read_base().and_then(|base| scenario_edit::save::carry::lay_patch(base, sum, &patch));
+        match map {
+            Ok(bytes) => (EditSource { bytes: Some(Arc::from(bytes)), ..source }, Ok(package)),
+            Err(why) => (source, Err(format!("the geometry saved in {} is not shown: {why}", package_label(&package)))),
+        }
+    }
+}
+
 /// What the worker hands back.
 pub(super) enum Landed {
     Level {
@@ -82,6 +108,9 @@ pub(super) enum Landed {
         /// A package's `MapId` and name; `Err` when the package did not
         /// resolve and the disc's map was read instead.
         package: Option<Result<(content::MapId, String), String>>,
+        /// The package whose saved geometry is laid over the map, or why
+        /// what one keeps is not.
+        laid: Option<Result<String, String>>,
         /// Its tag document, when the worker read it beside the level.
         tags: Option<TagsAhead>,
         /// The play copy started beside the read ("The play copy").
@@ -233,6 +262,9 @@ pub struct Loads {
     /// The play copy the last landed open started, under its generation,
     /// until Play takes it (`Play::begin_rest_copy`) or another open starts.
     play_copy: Option<(u64, PlayCopy)>,
+    /// The open level that has a package's saved geometry laid over it
+    /// ([`scenario_edit::Session::world_rev`]), and the package.
+    laid: Option<(u64, String)>,
 }
 
 impl Loads {
@@ -367,12 +399,18 @@ fn work(
     stage: &AtomicUsize,
     cancel: &AtomicBool,
 ) -> Result<Landed, String> {
+    let mut laid = None;
     let (source, name, package) = match (prep, open) {
-        (Prep::Source { source, archive }, Open::Map { name }) => {
-            let source = match archive {
+        (Prep::Source { source, archive, saved }, Open::Map { name }) => {
+            let mut source = match archive {
                 Some(root) => super::store_levels::disc_source(&root, source, name)?,
                 None => source,
             };
+            if let Some(saved) = saved {
+                let (with, how) = saved.laid(source);
+                source = with;
+                laid = Some(how);
+            }
             (source, name.clone(), None)
         }
         (Prep::Package { maps, base }, Open::Package { entry, .. }) => {
@@ -450,7 +488,7 @@ fn work(
         let read = read_map_offering(source, &name, cache_key, options, &mut progress, offer)
             .map_err(|e| e.to_string())?;
         log_times(&read);
-        return Ok(Landed::Level { read, package, tags: None, copy: early });
+        return Ok(Landed::Level { read, package, laid, tags: None, copy: early });
     };
     // The tag document reads beside the level, from its own cursor over
     // the same source: the landing takes both at once.
@@ -474,7 +512,7 @@ fn work(
     });
     let read = read.map_err(|e| e.to_string())?;
     log_times(&read);
-    Ok(Landed::Level { read, package, tags, copy: early })
+    Ok(Landed::Level { read, package, laid, tags, copy: early })
 }
 
 /// One line of Studio's log: what each part of a level's read took. The
@@ -484,6 +522,42 @@ fn log_times(read: &ReadMap) {
 }
 
 impl App {
+    /// The geometry that a package keeps of the map `name`: the package a
+    /// save goes to before the others that are on. One that is not shown,
+    /// or does not read, is said.
+    pub(super) fn saved_geometry(&mut self, name: &str) -> Option<SavedGeometry> {
+        let first = self.patch_package(None);
+        let mut from = self.stack_packages();
+        from.reverse();
+        from.retain(|p| *p != first);
+        from.insert(0, first);
+        let mut out: Option<SavedGeometry> = None;
+        for (package, kept) in package_doc::kept_map_patches(&self.data_root(), &from, name) {
+            let label = package_label(&package).to_owned();
+            let (sum, patch) = match kept {
+                Ok(kept) => kept,
+                Err(why) => {
+                    self.notice(format!("{name}: the geometry saved in {label} does not read: {why}"));
+                    continue;
+                }
+            };
+            match &out {
+                None => out = Some(SavedGeometry { package, sum, patch }),
+                Some(shown) => {
+                    let shown = package_label(&shown.package).to_owned();
+                    self.notice(format!("{name}: {label} has geometry of it too, and only {shown}'s is shown"));
+                }
+            }
+        }
+        out
+    }
+
+    /// The package whose saved geometry the open level is shown with.
+    pub fn laid_geometry(&self) -> Option<&str> {
+        let (rev, package) = self.loads.laid.as_ref()?;
+        (self.session.is_open() && *rev == self.session.world_rev()).then_some(package.as_str())
+    }
+
     /// How far the open in flight is, for the status line and the
     /// viewport's placeholder.
     pub fn loading(&self) -> Option<Progress> {
@@ -732,8 +806,8 @@ impl App {
         self.saved_path = None;
         self.level_file = Default::default();
         self.set_browse(None);
-        let (read, package) = match landed {
-            Landed::Level { read, package, .. } => (read, package),
+        let (read, package, laid) = match landed {
+            Landed::Level { read, package, laid, .. } => (read, package, laid),
             Landed::Halo1 { reference, view } => {
                 let Open::Halo1 { name } = open else {
                     unreachable!("a Halo 1 read lands for a Halo 1 open")
@@ -777,6 +851,14 @@ impl App {
                 self.loaded = Some(name.clone());
                 let msg = format!("opened {name}: {}", self.session.status());
                 self.info(msg);
+                match laid {
+                    Some(Ok(package)) => {
+                        self.info(format!("{name}: shown with the geometry saved in {}", package_label(&package)));
+                        self.loads.laid = Some((self.session.world_rev(), package));
+                    }
+                    Some(Err(why)) => self.notice(format!("{name}: {why}")),
+                    None => {}
+                }
                 self.open_saved_level();
             }
             Open::Package { key, entry } => {

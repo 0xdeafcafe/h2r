@@ -7,6 +7,7 @@ mod airs;
 mod documents;
 mod fogs;
 mod games;
+mod gradients;
 mod hands;
 mod moments;
 mod pictures;
@@ -20,7 +21,7 @@ fn keyed(keys: &[(f64, f32)]) -> Number {
 fn plain(colour: Vec3) -> Sky {
     let c = || colour.into();
     let backdrop =
-        Gradient { top: c(), middle: c(), horizon: c(), below: c(), darkens: 0.0.into(), ..Gradient::default() };
+        Gradient { top: c(), stops: Vec::new(), horizon: c(), below: c(), darkens: 0.0.into(), ..Gradient::default() };
     let mut sky = Sky { backdrop: Backdrop::Gradient(backdrop), layers: Vec::new(), ..Sky::default() };
     sky.sun.glow = 0.0.into();
     sky

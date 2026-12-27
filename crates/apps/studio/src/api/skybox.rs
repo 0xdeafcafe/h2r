@@ -26,10 +26,10 @@ const LIBRARY: MethodDef = def(
 
 const OPEN: MethodDef = def(
     m::SKYBOX_OPEN,
-    "One of the game's skies as a sky of pieces: each part of its model a piece where it is, with the level's light. The open level's own sky with nothing given, the first of `map` with no `sky`. `wear` puts it on the open level in place of the sky it has, as one step of Undo, to be changed with level_sky.do; without it nothing changes. `notes` says what did not come across. REFUSED for a map or a sky that is not there",
-    r#"{"map?":"string","sky?":"string (a sky tag's path)","wear?":"boolean"}"#,
-    r#"{"sky":"object","notes":"[string]","worn":"boolean"}"#,
-    r#"{"wear":true}"#,
+    "One of the game's skies as a sky of pieces: each part of its model a piece where it is, with the level's light. The open level's own sky with nothing given, the first of `map` with no `sky`. Nothing changes: skybox.take puts it, or some of its layers, on the level. `notes` says what did not come across. REFUSED for a map or a sky that is not there",
+    r#"{"map?":"string","sky?":"string (a sky tag's path)"}"#,
+    r#"{"sky":"object","notes":"[string]"}"#,
+    r#"{}"#,
 );
 
 const PIECES: MethodDef = def(
@@ -119,7 +119,7 @@ fn invalid(why: impl Into<String>) -> RpcError {
 }
 
 /// `[a, b]` of finite numbers.
-fn two(p: &P, k: &str) -> Result<Option<[f32; 2]>, RpcError> {
+pub(super) fn two(p: &P, k: &str) -> Result<Option<[f32; 2]>, RpcError> {
     let Some(v) = p.get(k) else { return Ok(None) };
     let read: Option<[f32; 2]> = serde_json::from_value(v.clone()).ok();
     read.filter(|n| n.iter().all(|n| n.is_finite())).map(Some).ok_or_else(|| invalid(format!("{k}: two numbers")))
@@ -178,14 +178,8 @@ fn listed(app: &mut App, p: &P) -> Reply {
 }
 
 fn opened(app: &mut App, p: &P) -> Reply {
-    let wear = p.bool("wear")?;
     let opened = app.sky_open(p.opt_str("map")?, p.opt_str("sky")?).map_err(refused)?;
-    let sky = json!(opened.sky);
-    if wear {
-        app.level_sky_wear(opened.sky).map_err(refused)?;
-        written(app);
-    }
-    Ok(json!({"sky": sky, "notes": opened.notes, "worn": wear}))
+    Ok(json!({"sky": opened.sky, "notes": opened.notes}))
 }
 
 fn pieces(app: &mut App, p: &P) -> Reply {

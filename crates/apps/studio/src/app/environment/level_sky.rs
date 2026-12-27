@@ -22,10 +22,18 @@ use crate::app::App;
 use crate::app::environment_undo::Step;
 use crate::app::sky_scene::{self, Skies};
 
-/// Rows of the picture while a control is dragged.
-const ROWS_DRAGGED: usize = 256;
-/// Rows once it rests: a build's own. An unoptimised test draws few.
-pub(super) const ROWS_AT_REST: usize = if cfg!(test) { 64 } else { built::ROWS };
+/// Rows of the picture while a control is dragged. The page draws it in the
+/// frame that asks.
+const ROWS_DRAGGED: usize = if cfg!(feature = "native") { 256 } else { 64 };
+/// Rows once it rests: a build's own, but in the page, which builds none. An
+/// unoptimised test draws few.
+pub(super) const ROWS_AT_REST: usize = if cfg!(test) {
+    64
+} else if cfg!(feature = "native") {
+    built::ROWS
+} else {
+    512
+};
 /// Texels a side of a face of what water mirrors.
 const MIRROR: u32 = 32;
 /// The furthest a map's light may be from the one it was baked under and
@@ -33,6 +41,10 @@ const MIRROR: u32 = 32;
 const SAME_WAY: f32 = 0.5;
 /// The strongest sun the game takes.
 const STRONGEST: f32 = 2.0;
+
+/// Before the number of a drag, as the control its step is of. No dial has a
+/// space in its name.
+const DRAG: &str = "drag ";
 
 /// Why a level with none has nothing to change.
 pub(crate) const NONE: &str = "This level has no sky of its own yet: start one from a preset first";
@@ -294,6 +306,11 @@ impl Before {
         self.control.is_some() && self.control == other.control
     }
 
+    /// Whether it is of one drag, by its number ([`App::level_sky_drag`]).
+    pub(crate) fn is_drag(&self) -> bool {
+        self.control.as_deref().is_some_and(|c| c.starts_with(DRAG))
+    }
+
     /// Puts it back, and answers the step the other way.
     pub(crate) fn put_back(self, app: &mut App) -> Result<Before, String> {
         let inverse = Before::now(app, None);
@@ -547,7 +564,7 @@ impl App {
     /// The same while something is dragged: all of the drag `number` is one
     /// step.
     pub(in crate::app) fn level_sky_drag(&mut self, ops: &[Op], number: u64) -> Result<(), String> {
-        edit_as(self, ops, |_| Some(format!("drag {number}"))).map(drop)
+        edit_as(self, ops, |_| Some(format!("{DRAG}{number}"))).map(drop)
     }
 
     /// The pictures the sky names and the package lacks, and why.
@@ -558,9 +575,17 @@ impl App {
     /// Puts the picture `from` (PNG or JPEG) in the package, for the sky to
     /// name: its backdrop, or the art on a moon, a planet or a ring. Answers
     /// the name.
+    #[cfg(feature = "native")]
     pub fn level_sky_add_picture(&mut self, from: &Path) -> Result<String, String> {
+        let bytes = std::fs::read(from).map_err(|e| format!("{}: {e}", from.display()))?;
+        self.level_sky_take_picture(from, &bytes)
+    }
+
+    /// [`Self::level_sky_add_picture`] of a file that was read: `from` names
+    /// it, `bytes` are what it holds.
+    pub fn level_sky_take_picture(&mut self, from: &Path, bytes: &[u8]) -> Result<String, String> {
         let said = |e: &dyn std::fmt::Display| format!("{}: {e}", from.display());
-        let picture = image::load_from_memory(&std::fs::read(from).map_err(|e| said(&e))?).map_err(|e| said(&e))?;
+        let picture = image::load_from_memory(bytes).map_err(|e| said(&e))?;
         let picture = picture.to_rgba8();
         let most = sky_edit::art::MAX_SIDE as u32;
         if picture.width() > most || picture.height() > most {
@@ -612,6 +637,11 @@ impl App {
     }
 }
 
+/// Where the sky's own files are kept: made when there is none yet.
+pub(in crate::app) fn folder(app: &mut App) -> Result<std::path::PathBuf, String> {
+    level_docs::folder(app)
+}
+
 /// Puts `bytes`, made of the file `from`, among the sky's own files. Answers
 /// the name the sky calls it by: that of the same file when it is there.
 pub(crate) fn keep_file(app: &mut App, from: &Path, ending: &str, bytes: &[u8]) -> Result<String, String> {
@@ -620,7 +650,7 @@ pub(crate) fn keep_file(app: &mut App, from: &Path, ending: &str, bytes: &[u8]) 
     for name in names(&stem) {
         let at = if ending == "glb" { built::mesh_file(&sources, &name) } else { built::picture_file(&sources, &name) };
         let at = at.map_err(|e| e.to_string())?;
-        match std::fs::read(&at) {
+        match hostfs::read(&at) {
             Ok(there) if there == bytes => return Ok(name),
             Ok(_) => {}
             Err(_) => {

@@ -16,6 +16,7 @@
 //! Rotations come out as `[x, y, z, w]` unit quaternions in the engine's own
 //! component order (the first three i16 words are the vector part).
 use crate::anim::{Animation, AnimationType};
+use crate::anim_keys::{Kind, lerp as between};
 use crate::bytes::{f32_at, u32_at};
 use crate::{Error, Result};
 use std::ops::Range;
@@ -96,6 +97,39 @@ impl Default for NodeTransform {
     }
 }
 impl NodeTransform {
+    /// Lays `t` (0 to 1) of `from` over this, for the channels `from` has:
+    /// a rotation along the shorter arc. A channel this doesn't have it
+    /// takes whole.
+    pub fn mix(&mut self, from: &Self, t: f32) {
+        let over = |kind: Kind, has: bool, a: [f32; 4], b: [f32; 4]| {
+            if has && t < 1.0 {
+                between(kind, a, b, t)
+            } else {
+                b
+            }
+        };
+        let wide = |[x, y, z]: [f32; 3]| [x, y, z, 0.0];
+        if from.has_rotation {
+            self.rotation = over(Kind::Rotation, self.has_rotation, self.rotation, from.rotation);
+            self.has_rotation = true;
+        }
+        if from.has_translation {
+            let [x, y, z, _] = over(
+                Kind::Translation,
+                self.has_translation,
+                wide(self.translation),
+                wide(from.translation),
+            );
+            self.translation = [x, y, z];
+            self.has_translation = true;
+        }
+        if from.has_scale {
+            let one = |v: f32| [v, 0.0, 0.0, 0.0];
+            self.scale = over(Kind::Scale, self.has_scale, one(self.scale), one(from.scale))[0];
+            self.has_scale = true;
+        }
+    }
+
     /// Column-major 4x4 matrix `T * R * S` (uniform scale), for direct upload.
     pub fn matrix(&self) -> [[f32; 4]; 4] {
         let [x, y, z, w] = self.rotation;
@@ -191,6 +225,13 @@ pub fn hamilton(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
 }
 
 impl Pose {
+    /// [`NodeTransform::mix`] for each node both have.
+    pub fn mix(&mut self, from: &Self, t: f32) {
+        for (to, from) in self.nodes.iter_mut().zip(&from.nodes) {
+            to.mix(from, t);
+        }
+    }
+
     /// Local transforms with `defaults` under the channels the animation
     /// supplies none for: the sampled value replaces the node's own
     /// default per channel, everything else stays. `has_*` keeps the

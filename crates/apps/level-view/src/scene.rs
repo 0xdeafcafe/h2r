@@ -14,12 +14,12 @@ use std::time::Instant;
 
 use frame_types::{RenderCamera, Slot};
 use level_frame::SceneLayer;
-use level_objects::Seams;
 use level_objects::host::{
-    HostObjects, HostPlacement, HostSky, HostStage, ObjectLight, SkyConstants, floor_light,
-    sampled_light,
+    FloorTexels, HostLight, HostObjects, HostPlacement, HostSky, HostStage, SkyConstants,
+    floor_light,
 };
 use level_objects::plants::PlantConstants;
+use level_objects::{Seams, ShadowGround};
 use map::{MapReader, TagId};
 use native_render::decal_material::OFFSET_CONSTANT_ADDRESS;
 use native_render::frame_graph::targets::{COLOUR_FORMAT, DEPTH_FORMAT};
@@ -299,13 +299,21 @@ impl Lit {
 
     /// The game's light for an object there, from the floor under it; the
     /// sky's sun with no floor.
-    fn light(&self, definition: TagId, at: &frame_scene::NodeMatrix) -> Option<ObjectLight> {
-        let point = self.objects.light_point(definition, at);
-        let (middle, unit) = point.unwrap_or((at.position, false));
-        match self.lights.sample(middle) {
-            Some(floor) => Some(sampled_light(floor.page, floor.base, floor.way, unit)),
-            None => floor_light(None, self.sun),
+    fn light(&self, definition: TagId, at: &frame_scene::NodeMatrix) -> Option<HostLight> {
+        let middle = self.objects.light_point(definition, at);
+        match self.lights.sample(middle.unwrap_or(at.position)) {
+            Some(floor) => {
+                let (page, base, way) = (floor.page, floor.base, floor.way);
+                let floor = FloorTexels { page, base, way };
+                Some(self.objects.light_over(definition, &floor))
+            }
+            None => floor_light(None, self.sun).map(HostLight::from),
         }
+    }
+
+    /// Gives the objects the level their shadows fall on.
+    pub fn stand_on(&mut self, ground: ShadowGround) {
+        self.objects.stand_on(ground);
     }
 
     /// The last frame drew every object, so nothing need stand in for them.
@@ -328,10 +336,7 @@ impl Lit {
             .chain(&self.error)
             .map(|gap| format!("objects: {gap}"))
             .collect();
-        if let Some(first) = self.left_out.first() {
-            let count = self.left_out.len();
-            gaps.push(format!("objects: {first} ({count} left out in all)"));
-        }
+        gaps.extend(by_reason(&self.left_out));
         let unlit = self.placements.iter().filter(|p| p.light.is_none()).count();
         if unlit > 0 {
             gaps.push(format!(
@@ -392,10 +397,52 @@ impl SceneLayer for Lit {
     }
 }
 
+/// What was left out of the objects, a line for each reason with one part it
+/// holds for. `left_out` names the part, then `: ` and why.
+fn by_reason(left_out: &[String]) -> Vec<String> {
+    let mut reasons: Vec<(&str, &String, usize)> = Vec::new();
+    for line in left_out {
+        let why = line.split_once(": ").map_or(line.as_str(), |(_, why)| why);
+        match reasons.iter_mut().find(|(known, ..)| *known == why) {
+            Some((.., count)) => *count += 1,
+            None => reasons.push((why, line, 1)),
+        }
+    }
+    let line = |(_, first, count): (&str, &String, usize)| match count {
+        1 => format!("objects: {first}"),
+        _ => format!("objects: {first} ({count} left out for this)"),
+    };
+    reasons.into_iter().map(line).collect()
+}
+
 /// The gaps of a loaded layer, or why it did not load.
 pub fn gaps<T>(part: &Part<T>, what: &str, of: impl Fn(&T) -> Vec<String>) -> Vec<String> {
     match part {
         Ok(layer) => of(&*lock(layer)),
         Err(why) => vec![format!("{what}: {why}")],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every reason is told, and not the first part's alone.
+    #[test]
+    fn what_is_left_out_is_told_by_its_reason() {
+        let left_out = [
+            "model 0x1 section 2 part 3 pass 0 (layer 15): no scalar",
+            "model 0x1 section 2: its rows (none)",
+            "model 0x5 section 0 part 1 pass 0 (layer 15): no scalar",
+        ]
+        .map(str::to_owned);
+        assert_eq!(
+            by_reason(&left_out),
+            [
+                "objects: model 0x1 section 2 part 3 pass 0 (layer 15): no scalar (2 left out for this)",
+                "objects: model 0x1 section 2: its rows (none)",
+            ]
+        );
+        assert!(by_reason(&[]).is_empty());
     }
 }

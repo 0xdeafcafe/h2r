@@ -1,0 +1,160 @@
+//! The VR page as a person works it, on the files and frames the tests hand
+//! it: no game runs and no headset is there.
+
+use super::*;
+use crate::app::Action;
+use crate::app::vr_desk::hold::CM_PER_UNIT;
+use crate::headless::{Headless, ONE_CONTEXT};
+use crate::play::testing::Temp;
+use crate::script::{Button, Step};
+
+const TOOLS: &str = "tools-vr>";
+const PAGE: &str = "screen-vr>";
+
+fn frames(h: &mut Headless, app: &mut App, count: usize) {
+    for _ in 0..count {
+        h.frame(app, 1.0 / 60.0).unwrap();
+    }
+}
+
+fn key(h: &mut Headless, app: &mut App, key: Key) {
+    h.step(app, &Step::Key(key, 1)).unwrap();
+    frames(h, app, 3);
+}
+
+fn press(h: &mut Headless, app: &mut App, part: &str) {
+    h.step(app, &Step::Click(part.to_owned(), Button::Left)).unwrap();
+    frames(h, app, 3);
+}
+
+/// `test` on the page, with three weapons' files, thirty live frames of
+/// which two came late, and the keyboard in the document.
+fn page(name: &str, test: impl FnOnce(&mut Headless, &mut App)) {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    let dir = Temp::new(name);
+    let mut app = App::new();
+    app.set_data_root(dir.0.join("data"));
+    crate::api::vr_desk::test_setup(&mut app, &dir.0);
+    app.vr_desk.discard();
+    app.dispatch(Action::OpenEngineVr);
+    frames(&mut h, &mut app, 4);
+    press(&mut h, &mut app, "win:screen-vr@300,300");
+    test(&mut h, &mut app);
+}
+
+#[test]
+fn the_page_stands_with_its_panes_and_no_game() {
+    page("vr-page", |h, app| {
+        for part in ["win:screen-vr", "win:pane-vr-headset", "win:pane-vr-controls"] {
+            assert!(h.scene.find(part).is_ok(), "{part}");
+        }
+        assert!(h.scene.find(&format!("{TOOLS}##vr-start")).is_ok(), "a test can be started");
+        assert!(h.scene.find(&format!("{TOOLS}##vr-stop")).is_err(), "nothing runs to stop");
+        press(h, app, &format!("{TOOLS}##vr-stream"));
+        assert!(!h.studio.play.play.vr.on(), "no stream without a game");
+    });
+}
+
+#[test]
+fn the_views_have_keys_and_bring_their_panes() {
+    page("vr-views", |h, app| {
+        key(h, app, Key::Key2);
+        assert_eq!(app.vr_desk.view, View::Hold);
+        assert!(h.scene.find("win:pane-vr-hold").is_ok());
+        assert!(h.scene.find(&format!("{TOOLS}##vr-two-hands")).is_ok());
+        key(h, app, Key::Key3);
+        assert_eq!(app.vr_desk.view, View::Frames);
+        assert!(h.scene.find("win:pane-vr-late").is_ok());
+        assert!(h.scene.find(&format!("{PAGE}##vr-gaps")).is_ok());
+        press(h, app, &format!("{TOOLS}###vr-view-0"));
+        assert_eq!(app.vr_desk.view, View::Picture);
+        key(h, app, Key::E);
+        assert_eq!(app.vr_desk.see, See::ALL[1]);
+    });
+}
+
+#[test]
+fn a_point_is_picked_and_moved_with_the_keys_as_one_step_each() {
+    page("vr-hold-keys", |h, app| {
+        key(h, app, Key::Key2);
+        press(h, app, "win:screen-vr@300,300");
+        assert_eq!(app.vr_desk.hold.weapon.as_deref(), Some("battle_rifle"));
+        let at = |app: &App, p: Point| p.at(app.vr_desk.hold.docs().unwrap()).unwrap();
+        let was = at(app, Point::Hand);
+        key(h, app, Key::RightArrow);
+        let now = at(app, Point::Hand);
+        assert!((now[0] - was[0] - 0.5 / CM_PER_UNIT).abs() < 1e-6, "{was:?} {now:?}");
+        assert_eq!(now[1..], was[1..]);
+        assert_eq!(app.vr_desk.unsaved(), ["Battle rifle's hold"]);
+        assert_eq!(app.vr_desk.step(true).as_deref(), Some("Move right hand"));
+        assert_eq!(at(app, Point::Hand), was);
+
+        key(h, app, Key::P);
+        assert_eq!(app.vr_desk.hold.point, Point::Support);
+        key(h, app, Key::UpArrow);
+        key(h, app, Key::T);
+        assert!(!app.vr_desk.hold.docs().unwrap().two_hands());
+        assert_eq!(app.vr_desk.hold.point, Point::Hand, "the left hand is gone, and so is its point");
+        assert_eq!(app.vr_desk.step(true).as_deref(), Some("Hold it in one hand"));
+        assert_eq!(app.vr_desk.step(true).as_deref(), Some("Move left hand"));
+        assert!(!app.vr_desk.dirty());
+
+        key(h, app, Key::W);
+        assert_eq!(app.vr_desk.hold.weapon.as_deref(), Some("smg"));
+        press(h, app, &format!("{TOOLS}##vr-two-hands"));
+        assert!(!app.vr_desk.hold.docs().unwrap().two_hands(), "with no gun read, where the left hand goes is not known");
+    });
+}
+
+#[test]
+fn the_late_ones_are_gone_through_and_let_go() {
+    page("vr-late", |h, app| {
+        key(h, app, Key::Key3);
+        press(h, app, "win:screen-vr@300,300");
+        key(h, app, Key::Escape);
+        key(h, app, Key::Period);
+        assert_eq!(app.vr_desk.frames.picked, Some(10), "the encoder's");
+        assert!(app.vr_desk.frames.held(), "a frame looked at does not run away");
+        assert!(h.scene.find(&format!("{PAGE}##vr-frame-ruler")).is_ok(), "where its time went");
+        key(h, app, Key::Period);
+        assert_eq!(app.vr_desk.frames.picked, Some(21), "the headset's");
+        key(h, app, Key::LeftArrow);
+        assert_eq!(app.vr_desk.frames.picked, Some(19), "20 was never seen");
+        press(h, app, "pane-vr-late>###vr-late-10");
+        assert_eq!(app.vr_desk.frames.picked, Some(10));
+        key(h, app, Key::Escape);
+        assert_eq!(app.vr_desk.frames.picked, None);
+        assert!(h.scene.find(&format!("{PAGE}##vr-frame-ruler")).is_err());
+    });
+}
+
+#[test]
+fn frames_are_kept_and_held_against() {
+    page("vr-keep", |h, app| {
+        key(h, app, Key::Key3);
+        press(h, app, "win:screen-vr@300,300");
+        key(h, app, Key::K);
+        let Shown::Kept(first) = app.vr_desk.frames.shown.clone() else { panic!("what was kept is shown") };
+        key(h, app, Key::A);
+        assert_eq!(app.vr_desk.frames.against, None, "nothing else is kept");
+        app.vr_desk.frames.show(Shown::Live);
+        frames(h, app, 2);
+        press(h, app, "win:screen-vr@300,300");
+        key(h, app, Key::A);
+        assert_eq!(app.vr_desk.frames.against, Some(first));
+        assert!(h.scene.find(&format!("{PAGE}###vr-hop-6")).is_ok(), "the encoder's part is listed");
+        key(h, app, Key::A);
+        assert_eq!(app.vr_desk.frames.against, None);
+    });
+}
+
+#[test]
+fn no_two_keys_of_a_view_do_two_things() {
+    for (n, (key, only, _)) in KEYS.iter().enumerate() {
+        for (other, o, _) in &KEYS[n + 1..] {
+            let meet = only.is_none() || o.is_none() || only == o;
+            assert!(!(meet && key == other), "{key:?}");
+        }
+    }
+}

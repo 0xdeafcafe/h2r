@@ -48,6 +48,7 @@ use crate::edits::{self, EditFile, Edited, Origin, Problem};
 use crate::game::{CACHE_DIR, PACKAGES_DIR};
 use crate::layer::Layered;
 use crate::maps::{MapSpec, Mode, SHARED_FILE, SharedSpec};
+use crate::sandbox_source::refit::Refit;
 
 /// Where the packages in Git live: `content/<dir>/package.toml`.
 pub const CONTENT_DIR: &str = "content";
@@ -592,6 +593,8 @@ pub struct Opened {
     /// How many of the stack's edit files, from the first, are the
     /// package's shared ones.
     pub shared_edits: usize,
+    /// Each tag the map takes from another map, and which map.
+    pub takes: Vec<(TagKey, String)>,
 }
 
 /// The edit files `list` names, then the local file `own` when `list` does
@@ -805,18 +808,29 @@ pub fn open_stack(roots: &Roots, file: &ProjectFile, keep: bool) -> Result<Opene
     let takes = authored::take_keys(&file.packages, &project.served())
         .map_err(|why| invalid(format!("the taken tags of {}: {why}", project.name)))?;
     let mut stamps: BTreeMap<TagKey, String> = BTreeMap::new();
-    if takes.iter().any(|(_, from)| !top.has_manifest(from)) {
+    if let Some((key, taken)) = takes.iter().find(|(_, t)| t.drive.is_some() && top.has_manifest(&t.from)) {
+        return Err(invalid(format!(
+            "taking {} from {}: a Halo 2 map's vehicles run Halo 2's physics, so `drive` says nothing",
+            edits::key_text(key),
+            taken.from
+        )));
+    }
+    if takes.iter().any(|(_, t)| !top.has_manifest(&t.from)) {
         let held: BTreeMap<TagKey, Option<String>> = base_tags.iter().cloned().collect();
         let mut given: BTreeMap<TagKey, (String, Option<String>)> = BTreeMap::new();
-        for (key, from) in &takes {
+        for (key, taken) in &takes {
+            let from = &taken.from;
             if top.has_manifest(from) {
                 continue;
             }
-            let Some((layer, stamp)) =
+            let Some((layer, mut stamp)) =
                 donor::take_layer(&roots.tree, from, key, &project.base, &held).map_err(invalid)?
             else {
                 continue;
             };
+            if let Some(drive) = &taken.drive {
+                stamp = format!("{stamp} on {}", edits::key_text(drive));
+            }
             for (k, copy) in layer.copies() {
                 let copy = copy.map(str::to_owned);
                 match given.get(k) {
@@ -832,7 +846,13 @@ pub fn open_stack(roots: &Roots, file: &ProjectFile, keep: bool) -> Result<Opene
                     }
                 }
             }
-            layered.push(Box::new(layer));
+            match &taken.drive {
+                Some(drive) => {
+                    let refit = Refit::of(&roots.tree, layer, key, drive);
+                    layered.push(Box::new(refit.map_err(|why| invalid(format!("taking {} from {from}: {why}", edits::key_text(key))))?));
+                }
+                None => layered.push(Box::new(layer)),
+            }
             lower.push(LayerInfo {
                 kind: "donor",
                 name: format!("{key} from {stamp}"),
@@ -875,7 +895,7 @@ pub fn open_stack(roots: &Roots, file: &ProjectFile, keep: bool) -> Result<Opene
     // (it holds every map's tags), so each is checked and named, and its key
     // joins the roots of a fresh closure and the adds of an onto build.
     let mut authored = authored;
-    for (key, from) in &takes {
+    for (key, crate::tagitem::Taken { from, .. }) in &takes {
         let held = layered
             .read(key)
             .map_err(|e| invalid(format!("taking {key} from {from}: {e}")))?
@@ -904,6 +924,7 @@ pub fn open_stack(roots: &Roots, file: &ProjectFile, keep: bool) -> Result<Opene
         layers: infos,
         authored,
         shared_edits,
+        takes: takes.into_iter().map(|(key, taken)| (key, taken.from)).collect(),
     })
 }
 

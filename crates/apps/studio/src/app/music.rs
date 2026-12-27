@@ -43,6 +43,7 @@ use sim_sound::segments::stopping::OutSegment;
 use sound_edit::tempo::{self, Tempo};
 use sound_edit::{Edit, SoundDoc, Wave};
 
+use super::audition::sound_named;
 use super::fx::{Bytes, DocBytes};
 use super::{App, TagDoc};
 
@@ -258,15 +259,6 @@ pub fn track_address(doc: &TagDoc, tag: TagId, track: usize) -> Result<u32, Stri
         return Err(format!("track {track}: the loop has {n}"));
     }
     Ok(u32_at(&m, t.address + 0x20) + track as u32 * TRACK_LEN)
-}
-
-/// The `snd!` called `path` in the document (any case).
-pub fn sound_named(doc: &TagDoc, path: &str) -> Option<TagId> {
-    let path = path.strip_prefix("snd!:").unwrap_or(path);
-    doc.tags()
-        .iter()
-        .find(|t| t.group == SND && t.name.eq_ignore_ascii_case(path))
-        .map(|t| t.id)
 }
 
 /// The write that sets track `track`'s `field` of `tag` to `value`: a
@@ -997,6 +989,7 @@ impl App {
                     raw: Some(RawOp {
                         image: None,
                         source: wav.clone(),
+                        inputs: Vec::new(),
                         was: None,
                     }),
                     new: None,

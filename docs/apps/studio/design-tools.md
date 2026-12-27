@@ -148,14 +148,14 @@ middle when that component alone is too wide.
 
 ## Picture framing
 
-A fixed-size picture (the UI Screens and HUD previews, 640 by 480) is framed the same way in every editor (`ui::controls::framing`):
+A fixed-size picture (the HUD preview, 640 by 480) is framed the same way in every editor (`ui::controls::framing`):
 
 | Part | Rule |
 |---|---|
 | **Fit \| 100%** | Fit shows the whole picture, aspect kept, as large as the room under the toolbar allows. 100% draws a picture pixel to a point. Editors open in Fit |
 | **Zoom** bar | Beside the segments, with its label outside the fill. Its number is the scale shown (`75%`). A drag sets a pixel scale from 25% to 300% |
 | Placement | Centred on each axis where the picture is smaller than its room. Larger, it scrolls in a pane of its own under the toolbar, which stays in view |
-| Toolbar | Wrap before a control that would cross the pane's edge (`action_group`). Keep each label beside its bar (`ActionGroup::labelled_bar`). UI Screens gives playback a row of its own and lets the timeline shrink first |
+| Toolbar | Wrap before a control that would cross the pane's edge (`action_group`). Keep each label beside its bar (`ActionGroup::labelled_bar`) |
 
 ## Type glyphs
 

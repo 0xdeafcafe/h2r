@@ -1,7 +1,7 @@
 //! Editing HaloScript in the Scripts tab (docs/apps/studio/rich-editors.md,
 //! "Scripts"): the language service `h2 hs lsp` runs (`hs::ide`) over a
 //! draft, with the map's other definitions declared ahead of it, and what
-//! the editor makes of the answers: colour runs, completions, snippets put
+//! the editor makes of the answers: completions, snippets put
 //! in at the cursor and the signature of the call being typed.
 
 use hs::Item;
@@ -363,68 +363,6 @@ pub fn insert(text: &str, cursor: usize, snippet: &str) -> Edit {
         cursor: select.map_or(end, |s| s.1),
         select,
     }
-}
-
-/// A piece of one line of the read-only source.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Run {
-    pub start: usize,
-    pub end: usize,
-    /// The index of the link it is.
-    pub link: Option<usize>,
-    pub colour: Option<TokenKind>,
-}
-
-/// The line at bytes `line` cut into its links, its coloured tokens and the
-/// text between. `links` are (start, end) in the whole text and `spans` the
-/// line's own (offsets within it), both in order.
-pub fn runs(line: (usize, usize), links: &[(usize, usize)], spans: &[Span]) -> Vec<Run> {
-    let (from, to) = line;
-    let mut marks: Vec<(usize, usize, Option<usize>, Option<TokenKind>)> = links
-        .iter()
-        .enumerate()
-        .filter(|(_, l)| l.0 >= from && l.1 <= to && l.0 < l.1)
-        .map(|(i, l)| (l.0, l.1, Some(i), None))
-        .collect();
-    for s in spans {
-        let (a, b) = (from + s.start, (from + s.end).min(to));
-        // A link covers its token.
-        if a < b && !marks.iter().any(|m| m.2.is_some() && a < m.1 && m.0 < b) {
-            marks.push((a, b, None, Some(s.kind)));
-        }
-    }
-    marks.sort_by_key(|m| m.0);
-    let mut out = Vec::new();
-    let mut at = from;
-    for (start, end, link, colour) in marks {
-        if start < at {
-            continue;
-        }
-        if start > at {
-            out.push(Run {
-                start: at,
-                end: start,
-                link: None,
-                colour: None,
-            });
-        }
-        out.push(Run {
-            start,
-            end,
-            link,
-            colour,
-        });
-        at = end;
-    }
-    if at < to {
-        out.push(Run {
-            start: at,
-            end: to,
-            link: None,
-            colour: None,
-        });
-    }
-    out
 }
 
 #[cfg(test)]

@@ -62,7 +62,7 @@ enum Front {
 fn front(app: &App, page: Page) -> Option<Front> {
     match page {
         Page::Doc(Doc::Material(id)) => return app.shader_graphs.get(id).is_ok().then_some(Front::Graph(id)),
-        Page::Link(_) | Page::Scripts | Page::Cinematics => return None,
+        Page::Link(_) | Page::Scripts | Page::Cinematics | Page::Sky => return None,
         _ => {}
     }
     let (link, key) = tag::front(app)?;
@@ -364,12 +364,7 @@ impl Screen for Material {
                 }
             }
             Some(Front::Disc(tag)) => match pane {
-                #[cfg(feature = "native")]
                 "preview" => self.preview.disc(cx, &mut self.disc),
-                #[cfg(not(feature = "native"))]
-                "preview" => {
-                    feedback::empty(cx.ui, "material-no-preview", Icon::Show, "Not in the browser", crate::app::art::NO_LOOK, None, cx.room);
-                }
                 "curve" => inset(cx, "curve", |cx| {
                     fields::curve::panel(cx.ui, cx.app.shown_tags(), &mut cx.studio.tags.panel, cx.actions);
                 }),

@@ -1,0 +1,71 @@
+//! `model.view`: which bench the Model page is on, and how the way a picture
+//! lies is looked at there (`app/model_view/bench.rs`;
+//! docs/apps/studio/design/model.md).
+use serde_json::{Value, json};
+use studio_proto::{code, method as m};
+
+use super::tag_fields::resolve;
+use super::{MethodDef, P, Provider, Reply, def, err};
+use crate::App;
+use crate::app::edit_lines::tag_ref;
+use crate::app::model_view::bench::{Bench, Wearing};
+use crate::app::model_view::bright;
+use crate::app::{Action, NavAction};
+
+/// The provider.
+#[derive(Default)]
+pub struct ModelBench;
+
+const VIEW: MethodDef = def(
+    m::MODEL_VIEW,
+    "What the Model page is set up for, and how the way a picture lies on the model is looked at there. bench is the page's tab: looks, damage, shape or bumps (benches lists the model's; a render model by itself has looks and shape). wrap is what the model and the Wrap pane show of its picture: picture, squares in its place, or stretch, each face coloured by how far it pulls the picture; saying it brings the pane to the front. brighter, 1 to 4, is how much brighter the flat picture is shown (null, which it starts as, goes by the picture); it is never saved. tag comes to the front as shell.open brings it. With nothing but tag it changes nothing else. model.setup.set has the look worn, tag.view the camera",
+    r#"{"tag":"string (hlmt, mode, vehi, bipd, weap or another object)","bench?":"looks|damage|shape|bumps","wrap?":"picture|squares|stretch","brighter?":"number|null"}"#,
+    r#"{"tag":"string","bench":"string","benches":"[string]","wrap":"picture|squares|stretch","brighter":"number|null"}"#,
+    r#"{"tag":"bipd:invented\\stickman","bench":"looks","wrap":"squares"}"#,
+);
+
+impl Provider for ModelBench {
+    fn methods(&self) -> Vec<MethodDef> {
+        vec![VIEW]
+    }
+
+    fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
+        (method == m::MODEL_VIEW).then(|| view(app, &P(params)))
+    }
+}
+
+fn view(app: &mut App, p: &P) -> Reply {
+    let invalid = |why: String| err(code::INVALID_PARAMS, why);
+    let tag = resolve(app, p)?;
+    let bench = p.opt_str("bench")?.map(|id| Bench::parse(id).ok_or_else(|| invalid(format!("bench: looks, damage, shape or bumps, not {id}")))).transpose()?;
+    let wrap = p.opt_str("wrap")?.map(|id| Wearing::parse(id).ok_or_else(|| invalid(format!("wrap: picture, squares or stretch, not {id}")))).transpose()?;
+    // Null says to go by the picture, and nothing said leaves it.
+    let brighter = match p.0.get("brighter") {
+        None => None,
+        Some(Value::Null) => Some(None),
+        Some(v) => match v.as_f64().map(|n| n as f32).filter(|n| (1.0..=bright::MOST).contains(n)) {
+            Some(n) => Some(Some(n)),
+            None => return Err(invalid(format!("brighter: 1 to {}, or null, not {v}", bright::MOST))),
+        },
+    };
+    let alone = app.model_setup(tag).map_err(|e| err(code::REFUSED, e))?.target.hlmt.is_none();
+    let benches = Bench::of(alone);
+    if let Some(bench) = bench.filter(|b| !benches.contains(b)) {
+        return Err(err(code::REFUSED, format!("a render model by itself has no {}", bench.id())));
+    }
+    if app.front_tag_doc() != Some(tag) {
+        app.dispatch(Action::Navigate(NavAction::Go { tag, path: None, element: None }));
+    }
+    let state = app.model_view.state_for(tag);
+    if let Some(bench) = bench {
+        state.set_bench(bench);
+    }
+    let on = state.bench();
+    let wearing = &mut app.model_view.wearing;
+    if let Some(look) = wrap {
+        (wearing.look, wearing.asked) = (look, true);
+    }
+    wearing.bright = brighter.unwrap_or(wearing.bright);
+    let (wrap, brighter) = (wearing.look_id(), wearing.bright);
+    Ok(json!({ "tag": tag_ref(app.shown_tags(), tag), "bench": on.id(), "benches": benches.iter().map(|b| b.id()).collect::<Vec<_>>(), "wrap": wrap, "brighter": brighter }))
+}

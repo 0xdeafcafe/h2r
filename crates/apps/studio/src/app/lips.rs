@@ -9,6 +9,12 @@
 //! a change to them is a step of the sound's own document with the curve it
 //! makes ([`App::sound_mouth_put`]), and Save writes them into the package
 //! beside it, `lips/<sound>-<range>-<take>.yaml`.
+//!
+//! A take that came without a mouth is a line like any other, with a curve
+//! that is shut from end to end ([`By::Missing`]): the first thing that
+//! draws it gives it one. One whose mouth is in a shared cache is drawn in
+//! the package's copy of it ([`Showing::copied`]). Only a sound the game
+//! would move no mouth to is not shown ([`Front::Silent`], with why).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -22,8 +28,8 @@ use sound_edit::words::{self, Amounts, Shape, Word};
 use tags::localization::{Language, Localization};
 
 use super::anim::GraphKey;
-use super::audition::{Clip, SoundError};
-use super::lipsync::{AutoSource, TOLERANCE, wave_of};
+use super::audition::{Clip, SoundError, wave_of};
+use super::lipsync::{AutoSource, TOLERANCE};
 use super::lipsync_face::{Actor, ActorSource, FaceView, leaf};
 use super::shell::Page;
 use super::{App, frame, package_doc};
@@ -46,6 +52,8 @@ pub enum By {
     /// It is the one the sound came with.
     #[default]
     Sound,
+    /// It has none: it is shut all through.
+    Missing,
     Loudness,
     Words,
     Hand,
@@ -56,6 +64,7 @@ impl By {
     pub fn words(self) -> &'static str {
         match self {
             By::Sound => "as it came",
+            By::Missing => "none yet",
             By::Loudness => "from the sound",
             By::Words => "from the words",
             By::Hand => "by hand",
@@ -172,8 +181,13 @@ pub struct Showing {
     pub id: TagId,
     pub path: String,
     pub take: Take,
-    /// Every take with a mouth.
+    /// Every take that has a mouth or can be given one.
     pub takes: Vec<Take>,
+    /// It came without a mouth: what is drawn goes into the package.
+    pub given: bool,
+    /// It came with one that is in a shared cache: what is drawn goes into
+    /// the package, in a copy of the sound's mouths.
+    pub copied: bool,
     pub curve: Arc<[u8]>,
     pub sheet: Arc<Sheet>,
     pub keys: Vec<Key>,
@@ -213,8 +227,8 @@ pub fn secs(tick: f64) -> f32 {
 /// What there is of the sound in front.
 #[derive(Clone, Debug)]
 pub enum Front {
-    /// It has no mouth: an effect, or a line without a curve.
-    Silent,
+    /// The game would move no mouth to it, and why: an effect, most of all.
+    Silent(String),
     Unread(String),
     Here(Arc<Showing>),
 }
@@ -257,6 +271,10 @@ pub struct Bench {
     showing: Option<Arc<Showing>>,
     /// Whether the line can be changed, and what that was asked of.
     why: Option<((String, TagId, Take, bool), Option<String>)>,
+    /// How long the mouth of a take without one would be, or why it cannot
+    /// have one, and what that was asked of: the line, the packages and the
+    /// tag's edits.
+    room: Option<((String, TagId, Take, u64, u64), Result<usize, String>)>,
     /// The line's words before anything changed them.
     fresh: Option<((String, TagId, Take), Arc<Sheet>)>,
     /// Them, with a curve that was drawn by something that has no words.
@@ -292,6 +310,7 @@ impl Default for Bench {
             runs: 0,
             showing: None,
             why: None,
+            room: None,
             fresh: None,
             loose: None,
             kept: BTreeMap::new(),
@@ -352,7 +371,7 @@ pub enum Act {
     FromSound { file: Option<PathBuf>, line: Option<u64> },
     /// Put the words where they are said.
     Fit {},
-    /// The curve the sound came with.
+    /// The curve the sound came with, or the one that was saved for it.
     Revert {},
     /// What is said. The words are fitted again.
     Words { text: String },
@@ -373,7 +392,7 @@ pub enum Act {
     Speaker { who: Option<String> },
 }
 
-fn refused(e: SoundError) -> String {
+pub(super) fn refused(e: SoundError) -> String {
     match e {
         SoundError::Refused(why) | SoundError::Failed(why) => why,
     }
@@ -413,11 +432,16 @@ fn loudness(clip: &Clip, length: f32) -> Arc<[f32]> {
     (0..columns).map(one).collect()
 }
 
-/// The file of a line's words in a package.
-fn file_of(path: &str, (range, permutation): Take) -> String {
+/// The path of the sound at `path` as a file's in a package.
+pub(super) fn file_stem(path: &str) -> String {
     let safe = |c: char| if c.is_ascii_alphanumeric() || matches!(c, '_' | '-') { c.to_ascii_lowercase() } else { '_' };
     let parts: Vec<String> = path.split(['\\', '/']).map(|p| p.chars().map(safe).collect()).collect();
-    format!("lips/{}-{range}-{permutation}.yaml", parts.join("/"))
+    parts.join("/")
+}
+
+/// The file of a line's words in a package.
+fn file_of(path: &str, (range, permutation): Take) -> String {
+    format!("lips/{}-{range}-{permutation}.yaml", file_stem(path))
 }
 
 fn read_sheet(path: &Path) -> Option<Sheet> {
@@ -430,7 +454,7 @@ impl App {
     /// Whether the page in front is a line's mouth.
     pub(crate) fn lips_in_front(&self) -> bool {
         let sound = self.frame.chain.current().is_some_and(|l| l.lens == "mouth" && matches!(&l.address, super::graph::Address::Tag { key, .. } if key.group.0 == *b"snd!"));
-        sound && !matches!(self.front_page(), Page::Link(_) | Page::Scripts | Page::Cinematics)
+        sound && !matches!(self.front_page(), Page::Link(_) | Page::Scripts | Page::Cinematics | Page::Sky)
     }
 
     /// The sound the bench is on.
@@ -446,41 +470,72 @@ impl App {
             (bench.of, bench.take) = (of, (0, 0));
             (bench.view, bench.showing) = (FaceView::default(), None);
             bench.rest();
-            // The first take with a mouth, not always the first.
+            // The first take with a mouth, not always the first; else the
+            // first that can have one.
             let takes = self.lips_takes(id).unwrap_or_default();
-            if let Some(first) = takes.first() {
+            let voiced = |app: &mut Self, take: &Take| matches!(app.sound_mouth(id, take.0, take.1), Ok(Some(_)));
+            let first = takes.iter().find(|take| voiced(self, take)).or(takes.first());
+            if let Some(first) = first {
                 self.lips.take = *first;
             }
         }
     }
 
-    /// The takes of sound `id` that have a mouth.
+    /// The takes of sound `id` that have a mouth, or can be given one.
     fn lips_takes(&mut self, id: TagId) -> Result<Vec<Take>, String> {
         let info = self.sound_info(id).map_err(refused)?;
-        let all = info.ranges.iter().enumerate().flat_map(|(r, takes)| (0..takes.len()).map(move |p| (r, p)));
+        let never = self.sound_mouth_never(id).map_err(refused)?.is_some();
         let mut out = Vec::new();
-        for (r, p) in all {
-            if self.sound_mouth(id, r, p).map_err(refused)?.is_some_and(|c| !c.is_empty()) {
-                out.push((r, p));
+        for (r, takes) in info.ranges.iter().enumerate() {
+            for (p, take) in takes.iter().enumerate() {
+                if (!never && take.chunks > 0) || self.sound_mouth(id, r, p).map_err(refused)?.is_some_and(|c| !c.is_empty()) {
+                    out.push((r, p));
+                }
             }
         }
         Ok(out)
     }
 
+    /// How long the mouth of the take in front would be, or why it cannot
+    /// have one.
+    fn lips_room(&mut self, id: TagId) -> Result<usize, String> {
+        let take = self.lips.take;
+        let edits = self.shown_tags().draft_mark(id);
+        let asked = (self.sound_key(id).0, id, take, self.package_sets.rev(), edits);
+        if let Some((of, room)) = &self.lips.room
+            && *of == asked
+        {
+            return room.clone();
+        }
+        let room = self.sound_mouth_ticks(id, take.0, take.1).map_err(refused);
+        self.lips.room = Some((asked, room.clone()));
+        room
+    }
+
+    /// What the curve the line in front has is, when nothing here says.
+    fn lips_by(&mut self, id: TagId, (range, permutation): Take) -> By {
+        if !matches!(self.sound_mouth(id, range, permutation), Ok(Some(_))) {
+            return By::Missing;
+        }
+        // The package may have another in its copy of the sound's mouths.
+        let came = self.sound_mouth_stored(id, range, permutation).ok().flatten();
+        if came.is_some() && matches!(self.sound_mouth(id, range, permutation), Ok(shown) if shown == came) { By::Sound } else { By::Hand }
+    }
+
     /// The line on the bench, as it is now.
     pub fn lips_front(&mut self) -> Front {
         let Some(id) = self.lips_sound() else { return Front::Unread("No sound is shown".to_owned()) };
-        match self.lips_look(id) {
-            Ok(Some(s)) => Front::Here(s),
-            Ok(None) => Front::Silent,
-            Err(why) => Front::Unread(why),
-        }
+        self.lips_look(id).unwrap_or_else(Front::Unread)
     }
 
-    fn lips_look(&mut self, id: TagId) -> Result<Option<Arc<Showing>>, String> {
+    fn lips_look(&mut self, id: TagId) -> Result<Front, String> {
         let (range, permutation) = self.lips.take;
-        let Some(curve) = self.sound_mouth(id, range, permutation).map_err(refused)?.filter(|c| !c.is_empty()) else {
-            return Ok(None);
+        let curve = match self.sound_mouth(id, range, permutation).map_err(refused)?.filter(|c| !c.is_empty()) {
+            Some(curve) => curve,
+            None => match self.lips_room(id) {
+                Ok(ticks) => vec![0; ticks].into(),
+                Err(why) => return Ok(Front::Silent(why)),
+            },
         };
         let sheet = self.lips_sheet(id, &curve);
         let why = self.lips_why(id);
@@ -491,7 +546,7 @@ impl App {
             && Arc::ptr_eq(&s.sheet, &sheet)
             && s.why == why
         {
-            return Ok(Some(s.clone()));
+            return Ok(Front::Here(s.clone()));
         }
         // What is the same as it was is not asked again.
         let was = self.lips.showing.take().filter(|s| s.id == id && s.take == (range, permutation));
@@ -506,9 +561,11 @@ impl App {
         };
         let path = self.shown_tags().tag(id).map(|t| t.name.clone()).ok_or("the level has no such sound")?;
         let keys = sheet.keys(&curve);
-        let s = Arc::new(Showing { id, path, take: (range, permutation), takes, keys, curve, sheet, length, why, wave });
+        let came = self.sound_mouth_stored(id, range, permutation).map_err(refused)?.is_some();
+        let copied = came && self.sound_mouths_shared(id).map_err(refused)?;
+        let s = Arc::new(Showing { id, path, take: (range, permutation), takes, given: !came, copied, keys, curve, sheet, length, why, wave });
         self.lips.showing = Some(s.clone());
-        Ok(Some(s))
+        Ok(Front::Here(s))
     }
 
     /// Why the line cannot be changed.
@@ -551,7 +608,7 @@ impl App {
         {
             return last.clone();
         }
-        let by = if self.sound_mouth_is_edited(id, take.0, take.1) { By::Hand } else { By::Sound };
+        let by = self.lips_by(id, take);
         let sheet = Arc::new(Sheet { text: sheet.text.clone(), words: sheet.words.clone(), ..Sheet::of(curve, by) });
         self.lips.loose = Some((at, sheet.clone()));
         sheet
@@ -567,7 +624,7 @@ impl App {
             return (*sheet).clone();
         }
         let text = self.lips_texts(leaf(&path)).into_iter().find(|(l, _)| *l == Language::English).map(|t| t.1).unwrap_or_default();
-        let mut sheet = Sheet::of(curve, By::Sound);
+        let mut sheet = Sheet::of(curve, self.lips_by(id, take));
         // A sound that cannot be heard still has its words, to be put
         // where they are by hand once it can.
         sheet.words = self.lips_fit(id, take, curve.len(), &text).unwrap_or_default();
@@ -707,8 +764,7 @@ impl App {
     fn lips_do(&mut self, act: &Act, run: Option<u64>) -> Result<String, String> {
         let s = match self.lips_front() {
             Front::Here(s) => s,
-            Front::Silent => return Err("This take has no mouth, and one cannot be added to it yet".to_owned()),
-            Front::Unread(why) => return Err(why),
+            Front::Silent(why) | Front::Unread(why) => return Err(why),
         };
         if let Act::Speaker { who } = act {
             return self.lips_speaks(s.id, who.as_deref());
@@ -764,9 +820,18 @@ impl App {
                 fitted(sheet)
             }
             Act::Revert {} => {
-                let (span, _) = self.sound_mouth_open(s.id, s.take.0, s.take.1).map_err(refused)?;
-                sheet.draw(span.curve, By::Sound);
-                "The mouth the sound came with".to_owned()
+                let place = self.sound_mouth_open(s.id, s.take.0, s.take.1).map_err(refused)?;
+                let own = match self.sound_mouth_stored(s.id, s.take.0, s.take.1).map_err(refused)? {
+                    Some(came) => came.to_vec(),
+                    None => self.sound_mouth_own(&place, s.id, s.take.0, s.take.1).map_err(refused)?.to_vec(),
+                };
+                let (by, said) = match (s.given, own.iter().any(|&open| open != 0)) {
+                    (false, _) => (By::Sound, "The mouth the sound came with"),
+                    (true, true) => (By::Hand, "The mouth that was saved"),
+                    (true, false) => (By::Missing, "The line has no mouth, as it came"),
+                };
+                sheet.draw(own, by);
+                said.to_owned()
             }
             Act::Word { word, from, to } => {
                 let was = sheet.words.get(*word).ok_or_else(|| no_word(*word, sheet))?;

@@ -38,7 +38,7 @@ full resolution so their text reads. Section 13 says how they are made.
 4. [Scenario: editing what is on a map](#4-scenario-editing-what-is-on-a-map)
 5. [Game type scripts](#5-game-type-scripts)
 6. [Playlists (hoppers)](#6-playlists-hoppers)
-7. [UI Screens](#7-ui-screens)
+7. [UI screens](#7-ui-screens)
 8. [HUD](#8-hud)
 9. [Tags: every field of a tag](#9-tags-every-field-of-a-tag)
 10. [Undo and redo](#10-undo-and-redo)
@@ -432,7 +432,7 @@ Moved to [editor-guide-variants.md](editor-guide-variants.md#give-an-entry-anoth
 
 Moved to [editor-guide-variants.md](editor-guide-variants.md#publish-it).
 
-## 7. UI Screens
+## 7. UI screens
 
 Moved to [editor-guide-content.md](editor-guide-content.md#7-ui-screens).
 

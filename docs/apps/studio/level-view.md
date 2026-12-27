@@ -126,7 +126,8 @@ game (`Seams::ALONE`).
 | From | the scenario's first `sky ` tag | the open document's placements (`level.place`), else the map's |
 | Drawn in | every look | the Game look; the debug views have the model pass's |
 | Layers | its transparent layer | depth, main, emblems and glass (`HostObjects::stage_sorted`) |
-| Light | its own materials | the game's rule over the floor under each (`host::sampled_light`, `0x000d4080`), else the sky's sun |
+| Light | its own materials | the game's rule over the floor under each (`HostObjects::light_over`, `0x000d4080`), else the sky's sun |
+| Shadows | none | on the built ground, below ([Object shadows](#object-shadows)) |
 | Moves | with the camera, as the game's | with an edit, at once: its light is looked up where it stands |
 | Carries | nothing | the objects its model's default variant attaches, on their markers and in its light: the Warthog's gun (`carried.rs`) |
 
@@ -135,14 +136,30 @@ compiled, and again while a new one compiles. An object is at rest: the
 simulation gives it its pose and its function values.
 
 The game's rule reads the lightmap's texel and the base map's under the
-middle of the object (`LevelLights::sample`), as they are stored. A crate, a
-piece of scenery and a vehicle on the same floor differ only in how much
-light is around them. The texel is the one the game reads, which is not the one
+middle of the object's bounding sphere (`HostObjects::light_point`,
+`LevelLights::sample`), as they are stored. What it makes of them is in the
+map's own globals: a `gldf` tag, which every retail map names
+([the light over a floor](../../engine/native-render/objects/native-objects-host.md#the-light-over-a-floor)).
+The texel is the one the game reads, which is not the one
 drawn there: the game takes a swizzled page's bytes for rows (`game_texel`), so
 an object in a shadow can take the light of a lit place. The base maps are the
 sketches' coarse ones. Studio's
 own viewport and the Pose stage have a rule of their own
 (`host::floor_light`).
+
+A vehicle stands where the scenario puts it. The game drops it onto its
+suspension, so its floor texel can be a neighbour of the one read here.
+
+### Object shadows
+
+Under every lighting but Dynamic the frame graph draws the game's object
+shadows (`native_render::frame_graph::shadows`), which need the ground they
+fall on. The reader gives the objects the level's BSPs
+(`Lit::stand_on`, `level_objects::ShadowGround`). How dark a shadow is comes
+from the light under its object: on a dark floor it is faint, as in the game.
+Under Dynamic the sun's cascades carry the objects.
+
+Not built: a shadow on a ground sheet laid over the built ground.
 
 ### The decals
 
@@ -343,7 +360,8 @@ picture; they follow in the first copy.
 ### What the renderer alone does not draw
 
 `level.status` names each one that applies to the open level, and
-`game.status` passes the list on as `level_view.gaps`.
+`game.status` passes the list on as `level_view.gaps`. Object parts that are
+not drawn have a line for each reason, with one part and how many it holds for.
 
 | Missing at rest | Cause | What closes it |
 |---|---|---|
@@ -392,7 +410,9 @@ comparisons' are kept. It is refused while the game plays, draws from its
 player's view or is on another level: `game.pause` or stopping Play holds
 the game's picture still. A game that has just come up is waited for until
 it draws from the editor's camera. Both draw the Lighting row Studio shows, but not
-on one clock, so water and moving clouds differ. To see what a change alone
+on one clock, so water and moving clouds differ. The renderer has each object
+where the scenario puts it. Once the game has run, a vehicle can be somewhere
+else in its picture (`result.game.tick` past 0). To see what a change alone
 does, compare before and after it: the gaps are the same in both.
 
 ### Rebuilding the renderer
@@ -445,7 +465,7 @@ and answers one JSON-RPC line per request.
 | `level.image` | a bitmap's first image from a file of RGBA pixels, for the open its `serial` names; without `pixels` it lets the bitmap go |
 | `level.look` | sun, clouds, Lighting look and the layers shown: a whole `LevelLook`, where a field left out is its default |
 | `level.dress` | what the map wears over it, for the open its `serial` names: `sky`, a file of RGBA pixels twice as wide as high, and `water`, a file with a JSON list of bodies. With none of them the level is drawn as the map has it |
-| `level.air` | the air and the mist drawn in place of the level's own fog, for the open its `serial` names: `air`, a `sky_edit::Veils`. Without it the level has its own, and with an empty one the air is clear |
+| `level.air` | the air and the mist drawn in place of the level's own fog, for the open its `serial` names: `air`, a `sky_edit::Veils`. Without it the level has its own, and with an empty one the air is clear. `mist`, a `level_mist::Shown`, is the level's mists and the hour they are drawn at, as volumes. Retail's lighting draws none of them |
 | `level.ground` | blocks of the height sheet under the level, for the open its `serial` names: at most 16 `blocks`, painted with `materials`, and `cells`, every block the sheet has. Answers how many `blocks` it holds |
 | `level.plants` | plants laid on the level, for the open its `serial` names: `sets`, each a decorator set's `tag`, a `file` of 36 bytes a plant (`wire::PLANT_BYTES`), `held` for the stroke in hand and `built` for those the level may have been built with, which it does not draw of its own. A set not named stays as it was; one with no file has none. Answers how many `plants` are laid, without the `built` |
 | `level.place` | the placements to draw, all of them, for the open its `serial` names |

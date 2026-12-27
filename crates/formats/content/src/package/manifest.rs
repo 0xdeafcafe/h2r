@@ -98,7 +98,9 @@ pub struct Item {
     pub was: Option<String>,
     /// `like = 3`, on a `bitmap-images` item: the retail image of its
     /// bitmap that the appended images are shaped like (format and size).
-    /// Omitted is image 0.
+    /// Omitted is image 0. On a `bitmap` item: the image of the map's own
+    /// bitmap at `tag` that the picture takes the place of. Omitted, the
+    /// item adds the bitmap.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub like: Option<u32>,
     /// `preset = "<game type>/<preset name>"`, on a `variant` or `rules`
@@ -112,7 +114,8 @@ pub struct Item {
 }
 
 impl Item {
-    pub(super) fn files(&self) -> impl Iterator<Item = &str> {
+    /// The files of the package it is made from: its source, then its inputs.
+    pub fn files(&self) -> impl Iterator<Item = &str> {
         self.source
             .as_deref()
             .into_iter()
@@ -245,6 +248,11 @@ pub enum Kind {
     /// its map (docs/tools/scenario-edit/creatures-document.md). The build
     /// writes them into the map's scenario.
     Creatures,
+    /// How a level's own pictures are recoloured: a colours document
+    /// (`levels/<map>.colours.toml`, `workspace::colours`), scoped to its
+    /// map (docs/tools/workspace/level-colours.md). The build gives the map
+    /// recoloured copies of them.
+    Colours,
     /// A level's sky (`sky_edit::Sky`, JSON) in place of the one it has: its
     /// pieces and its paint as the model of its `sky ` tag
     /// (docs/apps/studio/design/skybox.md). `inputs` are the pictures and
@@ -272,8 +280,8 @@ impl Kind {
         match self {
             Tag | Edits | Model | Animation | Rules | Variant | MapVariant | Map | MapPatch
             | Convert | TagDelta | Sandbox | Cinematic | Level | Fog | Creatures => ItemScope::Sim,
-            // Nothing in the simulation reads a plant.
-            Plants => ItemScope::Client,
+            // Nothing in the simulation reads a plant, or a colour.
+            Plants | Colours => ItemScope::Client,
             Bitmap | BitmapImages | Sound | Screens | ScreenEdits | Skin | Settings | Hud | Strings | Primitives | VrGrip | VrTuning | SkyLight | MaterialLook | Material | Card | Lightmap | Water | SkyPreset | Skybox => ItemScope::Client,
             Playlist => ItemScope::Live,
             Data | Kit => ItemScope::PerFeature,

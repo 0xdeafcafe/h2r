@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use frame_types::{RenderCamera, Slot};
 use gfx::external::{ExternalAttachments, ExternalEncoded};
-use level_frame::SceneLayer;
+use level_frame::{Attached, SceneLayer};
 use native_render::Stage;
 use native_render::program::ViewInputs;
 use native_render::stage::StageWork;
@@ -303,6 +303,35 @@ impl AirLayer {
     pub fn wear(&mut self, veils: &Arc<Veils>, seconds: f32) {
         (self.veils, self.seconds) = (Arc::clone(veils), seconds);
     }
+
+    fn frame(&self, camera: &RenderCamera) -> Option<Frame> {
+        let veils = Some(Arc::clone(&self.veils)).filter(|v| !v.is_empty())?;
+        Some(Frame { veils, seconds: self.seconds, camera: *camera })
+    }
+
+    /// Draws it on `on` over what is there, for a host with no frame of its
+    /// own. Returns how many draws it made.
+    pub fn lay(&self, on: &Attached, encoder: &mut wgpu::CommandEncoder, camera: &RenderCamera) -> usize {
+        let Some(frame) = self.frame(camera) else { return 0 };
+        let on = On {
+            device: on.device.clone(),
+            queue: on.queue.clone(),
+            color: on.color.clone(),
+            format: on.color_format,
+            depth: on.depth.clone(),
+        };
+        lay(&self.gpu, &on, encoder, &frame);
+        1
+    }
+}
+
+/// Draws `frame` with what `gpu` keeps, made when it is not there.
+fn lay(gpu: &Mutex<Option<Gpu>>, on: &On, encoder: &mut wgpu::CommandEncoder, frame: &Frame) {
+    let mut gpu = gpu.lock().unwrap_or_else(PoisonError::into_inner);
+    if gpu.as_ref().is_some_and(|g| g.format != on.format) {
+        *gpu = None;
+    }
+    gpu.get_or_insert_with(|| Gpu::new(&on.device, &on.queue, on.format)).draw(on, encoder, frame);
 }
 
 impl SceneLayer for AirLayer {
@@ -311,10 +340,7 @@ impl SceneLayer for AirLayer {
     }
 
     fn build(&mut self, _: &mut frame_scene::SceneBuilder, camera: &RenderCamera) -> Vec<(Slot, Box<dyn Stage>)> {
-        if self.veils.is_empty() {
-            return Vec::new();
-        }
-        let frame = Frame { veils: Arc::clone(&self.veils), seconds: self.seconds, camera: *camera };
+        let Some(frame) = self.frame(camera) else { return Vec::new() };
         vec![(Slot::AfterLights, Box::new(Pass { frame, gpu: Arc::clone(&self.gpu) }))]
     }
 }
@@ -346,14 +372,7 @@ impl Stage for Pass {
             ranges: 1,
             draws: 1,
             passes: 1,
-            commands: Box::new(move |encoder| {
-                let mut gpu = gpu.lock().unwrap_or_else(PoisonError::into_inner);
-                if gpu.as_ref().is_some_and(|g| g.format != on.format) {
-                    *gpu = None;
-                }
-                let gpu = gpu.get_or_insert_with(|| Gpu::new(&on.device, &on.queue, on.format));
-                gpu.draw(&on, encoder, &frame);
-            }),
+            commands: Box::new(move |encoder| lay(&gpu, &on, encoder, &frame)),
         })
     }
 }

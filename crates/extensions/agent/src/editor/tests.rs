@@ -619,6 +619,24 @@ fn pause_menu_asks_the_pad_gate_for_one_start_press() {
     assert!(!pause_menu::take(), "a refused call asks for nothing");
 }
 
+#[test]
+fn the_editor_takes_the_controller_and_gives_it_back() {
+    use agent_proto::editor::controller;
+    let agent = Agent::new();
+    install(&agent, None);
+    let (conn, rx) = connect(&agent);
+    for editor in [true, false] {
+        let reply = call(&agent, conn, &rx, method::CONTROLLER, json!({"editor": editor}));
+        assert_eq!(reply["result"]["editor"], editor, "{reply}");
+        assert_eq!(controller::taken(), editor);
+    }
+    for bad in [Value::Null, json!({}), json!({"editor": 1}), json!({"editor": true, "x": 1})] {
+        let reply = call(&agent, conn, &rx, method::CONTROLLER, bad);
+        assert_eq!(reply["error"]["code"], code::INVALID_PARAMS, "{reply}");
+        assert!(!controller::taken());
+    }
+}
+
 fn gizmo_mark(tool: &str, extra: Value) -> Value {
     let mut gizmo = json!({
         "origin": [4.0, 5.0, 6.0],

@@ -25,6 +25,8 @@
 //! - [`coll_target`]: a `coll` BSP as a polygon mesh, compiled back with
 //!   `collision_build::coll::rebuild` and written as patches and grown
 //!   blocks in the ordinary metadata.
+//! - [`shots`]: collision polygons made from drawn triangles, brought down
+//!   to a number of faces.
 //! - [`level_rebuild`]: a sculpted structure's level collision, portals
 //!   and pathfinding rebuilt and written with the stroke.
 //! - [`level_collision`]: a solid added to a structure's level collision
@@ -46,6 +48,7 @@ pub mod level_collision;
 pub mod level_rebuild;
 pub mod live;
 mod session;
+pub mod shots;
 mod skin;
 mod target;
 mod visibility;
@@ -58,7 +61,8 @@ pub use mesh_edit;
 pub use collision_build;
 pub use session::{
     AutoLod, Check, DEFAULT_LOD_RATIOS, Error, GeometrySession, OpenInfo, Patches,
-    RAW_ALIGN, RawAppend, RawWrite, RegionWrite, TargetRead, WriteClass, lod_ratio,
+    RAW_ALIGN, RawAppend, RawWrite, RegionWrite, StructurePart, StructureReader, TargetRead,
+    WriteClass, lod_ratio,
 };
 pub use target::{Target, TargetInfo, TargetKind, list, list_model};
 /// A model section's bones and weights

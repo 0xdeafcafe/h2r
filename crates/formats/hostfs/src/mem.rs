@@ -4,6 +4,7 @@ use crate::fs::{FileOps, Fs, OpenFlags, Stat};
 use std::collections::BTreeMap;
 use std::io::{self, ErrorKind, SeekFrom};
 use std::path::{Component, Path};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 type Bytes = Arc<Mutex<Vec<u8>>>;
@@ -17,6 +18,7 @@ enum Node {
 /// permissions, times or links.
 pub struct MemFs {
     root: Mutex<Node>,
+    changes: Arc<AtomicU64>,
 }
 
 impl Default for MemFs {
@@ -98,7 +100,18 @@ impl MemFs {
     pub fn new() -> Self {
         Self {
             root: Mutex::new(Node::Dir(BTreeMap::new())),
+            changes: Arc::default(),
         }
+    }
+
+    /// Goes up with every write, every file made or taken away and every
+    /// name changed: who keeps a copy of the files looks again when it moved.
+    pub fn changes(&self) -> u64 {
+        self.changes.load(Ordering::Relaxed)
+    }
+
+    fn changed(&self) {
+        self.changes.fetch_add(1, Ordering::Relaxed);
     }
 
     /// Bytes held in all files.
@@ -142,6 +155,7 @@ impl Fs for MemFs {
                 }
                 let d: Bytes = Arc::new(Mutex::new(Vec::new()));
                 dir.insert(name.clone(), Node::File(Arc::clone(&d)));
+                self.changed();
                 d
             }
         };
@@ -150,9 +164,11 @@ impl Fs for MemFs {
                 return Err(err(ErrorKind::InvalidInput, "truncating needs write"));
             }
             lock(&data).clear();
+            self.changed();
         }
         Ok(Box::new(MemFile {
             data,
+            changes: Arc::clone(&self.changes),
             pos: 0,
             flags,
         }))
@@ -184,6 +200,7 @@ impl Fs for MemFs {
             return Err(err(ErrorKind::AlreadyExists, "file exists"));
         }
         dir.insert(name.clone(), Node::Dir(BTreeMap::new()));
+        self.changed();
         Ok(())
     }
 
@@ -194,6 +211,7 @@ impl Fs for MemFs {
         match dir.get(name).map(|n| matches!(n, Node::Dir(_))) {
             Some(false) => {
                 dir.remove(name);
+                self.changed();
                 Ok(())
             }
             Some(true) => Err(err(ErrorKind::IsADirectory, "is a directory")),
@@ -212,6 +230,7 @@ impl Fs for MemFs {
         }) {
             Some(Some(true)) => {
                 dir.remove(name);
+                self.changed();
                 Ok(())
             }
             Some(Some(false)) => Err(err(ErrorKind::DirectoryNotEmpty, "directory not empty")),
@@ -246,6 +265,7 @@ impl Fs for MemFs {
         };
         let (dir, name) = parent_of(&mut root, &to)?;
         dir.insert(name.clone(), node);
+        self.changed();
         Ok(())
     }
 }
@@ -253,6 +273,8 @@ impl Fs for MemFs {
 /// An open [`MemFs`] file.
 struct MemFile {
     data: Bytes,
+    /// The file system's count ([`MemFs::changes`]).
+    changes: Arc<AtomicU64>,
     pos: u64,
     flags: OpenFlags,
 }
@@ -290,6 +312,7 @@ impl FileOps for MemFile {
         }
         data[at..end].copy_from_slice(buf);
         self.pos = end as u64;
+        self.changes.fetch_add(1, Ordering::Relaxed);
         Ok(buf.len())
     }
 
@@ -318,12 +341,14 @@ impl FileOps for MemFile {
         let len =
             usize::try_from(len).map_err(|_| err(ErrorKind::InvalidInput, "length too large"))?;
         lock(&self.data).resize(len, 0);
+        self.changes.fetch_add(1, Ordering::Relaxed);
         Ok(())
     }
 
     fn duplicate(&self) -> io::Result<Box<dyn FileOps>> {
         Ok(Box::new(MemFile {
             data: Arc::clone(&self.data),
+            changes: Arc::clone(&self.changes),
             pos: self.pos,
             flags: self.flags,
         }))

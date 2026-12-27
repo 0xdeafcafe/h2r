@@ -27,6 +27,9 @@ pub enum Context {
     Scene,
     /// The mouse is over the viewport, or its window has the focus.
     Viewport,
+    /// The mouse is over the viewport with the Fog tool in hand, where mist
+    /// can stand somewhere.
+    Fog,
     /// The Scene tab has the focus and the mouse is off the viewport.
     Outliner,
     /// A BSP area or model section is in edit mode.
@@ -37,10 +40,18 @@ pub enum Context {
     Browser,
     /// The Cinematic screen, its timeline and its picture.
     Cinematic,
+    /// The Skybox screen: the sky's pieces, its paint and its day.
+    Skybox,
     /// The Sound screen: a sound's tracks.
     Sound,
     /// The Package screen: what is in a package, and its words.
     Package,
+    /// The Changes screen: what a package changes, and its history.
+    Changes,
+    /// The Captures screen: its library, and a screenshot of it.
+    Captures,
+    /// A film of the Captures screen: its picture and its timeline.
+    Film,
     /// The Playlists screen: what Xbox Live's playlists play.
     Playlists,
     /// The Voice screen: its lines and its steps.
@@ -65,18 +76,23 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 20] = [
+    pub const ALL: [Context; 25] = [
         Context::Global,
         Context::Scene,
         Context::Viewport,
+        Context::Fog,
         Context::Outliner,
         Context::MeshEdit,
         Context::TagData,
         Context::Browser,
         Context::Form,
         Context::Cinematic,
+        Context::Skybox,
         Context::Sound,
         Context::Package,
+        Context::Changes,
+        Context::Captures,
+        Context::Film,
         Context::Playlists,
         Context::Voice,
         Context::Clip,
@@ -93,12 +109,17 @@ impl Context {
         match self {
             Context::Global => None,
             Context::Viewport | Context::Outliner | Context::MeshEdit => Some(Context::Scene),
+            Context::Fog => Some(Context::Viewport),
             Context::Scene
             | Context::TagData
             | Context::Browser
             | Context::Cinematic
+            | Context::Skybox
             | Context::Sound
             | Context::Package
+            | Context::Changes
+            | Context::Captures
+            | Context::Film
             | Context::Playlists
             | Context::Voice
             | Context::Clip
@@ -138,13 +159,18 @@ impl Context {
             Context::Global => "global",
             Context::Scene => "scene",
             Context::Viewport => "viewport",
+            Context::Fog => "fog",
             Context::Outliner => "outliner",
             Context::MeshEdit => "mesh-edit",
             Context::TagData => "data",
             Context::Browser => "browser",
             Context::Cinematic => "cinematic",
+            Context::Skybox => "skybox",
             Context::Sound => "sound",
             Context::Package => "package",
+            Context::Changes => "changes",
+            Context::Captures => "captures",
+            Context::Film => "film",
             Context::Playlists => "playlists",
             Context::Voice => "voice",
             Context::Clip => "clip",
@@ -164,13 +190,18 @@ impl Context {
             Context::Global => "Everywhere",
             Context::Scene => "Level",
             Context::Viewport => "Viewport (under the mouse or focused)",
+            Context::Fog => "Fog tool (over the viewport)",
             Context::Outliner => "Scene list",
             Context::MeshEdit => "Edit mode",
             Context::TagData => "Tag data",
             Context::Browser => "Browser",
             Context::Cinematic => "Cinematic",
+            Context::Skybox => "Skybox",
             Context::Sound => "Sound",
             Context::Package => "Package",
+            Context::Changes => "Changes",
+            Context::Captures => "Captures",
+            Context::Film => "Film",
             Context::Playlists => "Playlists",
             Context::Voice => "Voice",
             Context::Clip => "Clip",
@@ -406,6 +437,9 @@ pub const TABLE: &[Shortcut] = &[
     shell(alt_cmd("S"), X::Global, C::Row("scripts"), "The level's scripts"),
     shell(alt_cmd("C"), X::Global, C::Row("cinematics"), "The level's cinematics"),
     shell(alt_cmd("L"), X::Global, C::Row("lightmaps"), "The level's lightmaps"),
+    shell(alt_cmd("R"), X::Global, C::Row("level-colours"), "Change the level's colours together"),
+    shell(alt_cmd("I"), X::Global, C::Row("level-picture"), "The picture the game lists the level by"),
+    shell(alt_cmd("K"), X::Global, C::Row("skybox"), "What is in the level's sky"),
     shell(alt_cmd("P"), X::Global, C::Row("profiler"), "The running game's frame times"),
     shell(cmd("B"), X::Global, C::Row("rebuild-game"), "Build the game from your source"),
     shell(cmd("W"), X::Global, C::ClosePage, "Close the page in front"),
@@ -502,6 +536,23 @@ pub const TABLE: &[Shortcut] = &[
     // Blender-like editing (`viewport::modal`, `viewport::add_menu`).
     shell(shift("A"), X::Viewport, C::AddMenu, "Add menu at the cursor"),
     shell(shift("D"), X::Viewport, C::DuplicateGrab, "Duplicate the selection and grab it"),
+    // The Fog tool (`viewport::mist_tool`).
+    panel(key("1"), X::Fog, "The level's air and mist"),
+    panel(key("2"), X::Fog, "Mist in a box"),
+    panel(key("3"), X::Fog, "Mist in a round"),
+    panel(key("4"), X::Fog, "Mist in an outline"),
+    panel(key("5"), X::Fog, "Fill a hollow with mist"),
+    over(panel(key("B"), X::Fog, "Thicken mist with the brush")),
+    over(panel(shift("B"), X::Fog, "Thin mist with the brush")),
+    over(panel(key("["), X::Fog, "A smaller brush")),
+    over(panel(key("]"), X::Fog, "A larger brush")),
+    over(panel(key("Up"), X::Fog, "Raise the mist's ceiling")),
+    over(panel(key("Down"), X::Fog, "Lower the mist's ceiling")),
+    over(panel(shift("Up"), X::Fog, "Raise it ten times as far")),
+    over(panel(shift("Down"), X::Fog, "Lower it ten times as far")),
+    over(panel(key("K"), X::Fog, "Key the mist at this hour")),
+    over(panel(key("H"), X::Fog, "Show only this mist, or all")),
+    panel(key("Enter"), X::Fog, "Close the outline"),
     // The Scene list.
     shell(key("Up"), X::Outliner, C::RowUp, "The placement above"),
     shell(key("Down"), X::Outliner, C::RowDown, "The placement below"),
@@ -573,6 +624,7 @@ pub const TABLE: &[Shortcut] = &[
     over(panel(cmd("B"), X::Cinematic, "Split what is picked here")),
     panel(key("M"), X::Cinematic, "Turn the picked track off or on"),
     panel(shift("M"), X::Cinematic, "A mark here"),
+    panel(shift("L"), X::Cinematic, "Shape the mouth of the picked line or face"),
     panel(key("I"), X::Cinematic, "The part that repeats starts here"),
     panel(key("O"), X::Cinematic, "The part that repeats ends here"),
     panel(key("F"), X::Cinematic, "Show what is picked, or all of it"),
@@ -580,11 +632,44 @@ pub const TABLE: &[Shortcut] = &[
     panel(cmd("D"), X::Cinematic, "Duplicate what is picked"),
     panel(key("Delete"), X::Cinematic, "Delete what is picked"),
     panel(key("Escape"), X::Cinematic, "Stop it in the game, or playing somebody there"),
+    // The Skybox screen (`ui::screens::skybox`).
+    panel(key("W"), X::Skybox, "Move"),
+    panel(key("E"), X::Skybox, "Turn"),
+    panel(key("R"), X::Skybox, "Size"),
+    panel(key("Q"), X::Skybox, "Pick"),
+    panel(key("Tab"), X::Skybox, "From the level, or from outside"),
+    panel(key("F"), X::Skybox, "Look at what is picked"),
+    panel(key("K"), X::Skybox, "A key at this hour on what is picked"),
+    panel(key("H"), X::Skybox, "Hide what is picked, or show it"),
+    panel(shift("H"), X::Skybox, "Show nothing else, or all again"),
+    panel(key("["), X::Skybox, "Nearer"),
+    panel(key("]"), X::Skybox, "Further"),
+    panel(key(","), X::Skybox, "Back a quarter of an hour"),
+    panel(key("."), X::Skybox, "On a quarter of an hour"),
+    panel(key("Left"), X::Skybox, "What is picked half a degree left"),
+    panel(key("Right"), X::Skybox, "What is picked half a degree right"),
+    panel(key("Up"), X::Skybox, "What is picked half a degree up"),
+    panel(key("Down"), X::Skybox, "What is picked half a degree down"),
+    panel(shift("Left"), X::Skybox, "Five degrees left"),
+    panel(shift("Right"), X::Skybox, "Five degrees right"),
+    panel(shift("Up"), X::Skybox, "Five degrees up"),
+    panel(shift("Down"), X::Skybox, "Five degrees down"),
+    panel(key("A"), X::Skybox, "Add a piece from the Library"),
+    over(panel(cmd("O"), X::Skybox, "Open one of the game's skies")),
+    panel(cmd("C"), X::Skybox, "Copy what is picked"),
+    panel(cmd("X"), X::Skybox, "Cut what is picked"),
+    panel(cmd("V"), X::Skybox, "Paste before what is picked"),
+    panel(cmd("D"), X::Skybox, "Duplicate what is picked"),
+    panel(cmd("M"), X::Skybox, "To the other side of the sky"),
+    panel(key("Delete"), X::Skybox, "Take what is picked out of the sky"),
+    panel(key("Backspace"), X::Skybox, "Take what is picked out of the sky"),
+    panel(key("Escape"), X::Skybox, "Put a drag back, or let go of what is picked"),
     // The Sound screen (`ui::screens::sound`). The kit's timeline answers
     // some of these while it has the keyboard, and the page the rest.
     over(panel(key("Space"), X::Sound, "Play it, or stop")),
     panel(shift("Space"), X::Sound, "Stop, and leave the playhead there"),
     panel(key("L"), X::Sound, "Repeat, or not"),
+    panel(key("J"), X::Sound, "Hear the loop join, or stop"),
     panel(key("Left"), X::Sound, "The playhead or the picked clips earlier"),
     panel(key("Right"), X::Sound, "The playhead or the picked clips later"),
     panel(shift("Left"), X::Sound, "The end of the stretch earlier"),
@@ -606,7 +691,11 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("]"), X::Sound, "Fade out"),
     panel(key("X"), X::Sound, "Fade across"),
     panel(key("R"), X::Sound, "Reverse"),
+    panel(shift("R"), X::Sound, "The microphone, then a take, then its end"),
     panel(key("N"), X::Sound, "Even out"),
+    panel(key("V"), X::Sound, "Volume lines of clips, of tracks or none"),
+    panel(key("P"), X::Sound, "A volume point at the playhead"),
+    panel(key("G"), X::Sound, "The picked track's spectrogram, or its waveform"),
     panel(key("Up"), X::Sound, "One dB louder"),
     panel(key("Down"), X::Sound, "One dB quieter"),
     panel(alt("Up"), X::Sound, "The picked clips to the track above"),
@@ -620,6 +709,56 @@ pub const TABLE: &[Shortcut] = &[
     // The Package screen (`ui::screens::package`).
     over(panel(cmd("Enter"), X::Package, "Send the package to a game")),
     panel(key("Delete"), X::Package, "Take the item out"),
+    // The Changes screen (`ui::screens::changes`).
+    panel(key("Up"), X::Changes, "The change above"),
+    panel(key("Down"), X::Changes, "The change below"),
+    panel(shift("Up"), X::Changes, "Pick up to the change above"),
+    panel(shift("Down"), X::Changes, "Pick down to the change below"),
+    panel(cmd("A"), X::Changes, "Pick every change shown"),
+    panel(key("Enter"), X::Changes, "Open the change where it is edited"),
+    panel(key("M"), X::Changes, "Move the changes picked to another package"),
+    panel(key("O"), X::Changes, "Turn the changes picked on or off"),
+    panel(key("Delete"), X::Changes, "Take the changes picked out"),
+    panel(key("Escape"), X::Changes, "Pick no change"),
+    panel(key("1"), X::Changes, "What the package changes"),
+    panel(key("2"), X::Changes, "The package's history"),
+    panel(key("3"), X::Changes, "The levels the package reaches"),
+    panel(alt("Up"), X::Changes, "Load the package earlier"),
+    panel(alt("Down"), X::Changes, "Load the package later"),
+    // The Captures screen (`ui::screens::captures`): the library, and a
+    // screenshot that is open.
+    panel(key("Left"), X::Captures, "The capture before"),
+    panel(key("Right"), X::Captures, "The capture after"),
+    panel(key("Up"), X::Captures, "The row of captures above"),
+    panel(key("Down"), X::Captures, "The row of captures below"),
+    panel(key("Enter"), X::Captures, "Open the capture picked"),
+    panel(cmd("A"), X::Captures, "Pick every capture shown"),
+    panel(key("Delete"), X::Captures, "Delete the captures picked"),
+    panel(key("Escape"), X::Captures, "Pick nothing"),
+    panel(key("F"), X::Captures, "The whole picture in sight"),
+    panel(key("0"), X::Captures, "The picture at its own size"),
+    panel(key("="), X::Captures, "Nearer the picture"),
+    panel(key("-"), X::Captures, "Farther from the picture"),
+    // A film that is open. The kit's timeline answers some of them itself
+    // while it has the focus.
+    over(panel(key("Space"), X::Film, "Play the film, or pause it")),
+    panel(key("Left"), X::Film, "Back 10 seconds"),
+    panel(key("Right"), X::Film, "On 10 seconds"),
+    panel(key(","), X::Film, "A tick back"),
+    panel(key("."), X::Film, "A tick on"),
+    panel(key("Home"), X::Film, "To the start of the film"),
+    panel(key("End"), X::Film, "To the end of the film"),
+    panel(key("-"), X::Film, "Play it slower"),
+    panel(key("="), X::Film, "Play it faster"),
+    panel(key("I"), X::Film, "A clip starts here"),
+    panel(key("O"), X::Film, "The clip ends here"),
+    panel(key("C"), X::Film, "Save the clip that is marked"),
+    panel(key("P"), X::Film, "Take a picture of the film"),
+    panel(key("1"), X::Film, "Go where you like in the film"),
+    panel(key("2"), X::Film, "Follow a player"),
+    panel(key("3"), X::Film, "See what a player sees"),
+    panel(key("F"), X::Film, "Show the clip picked, or the whole film"),
+    panel(key("Delete"), X::Film, "Delete the clip picked"),
     // The Playlists screen (`ui::screens::playlists`).
     panel(key("N"), X::Playlists, "Add a map"),
     panel(key("L"), X::Playlists, "Another level for the map picked"),
@@ -662,6 +801,8 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("R"), X::Clip, "Size the bone picked"),
     panel(key("G"), X::Clip, "Move a hand or a foot with its limb, or alone"),
     panel(key("H"), X::Clip, "Show his bones, or not"),
+    panel(key("Z"), X::Clip, "The light on, or his plain colours"),
+    panel(shift("Z"), X::Clip, "The next light"),
     panel(key("M"), X::Clip, "Mirror what is picked, or the whole clip"),
     panel(cmd("C"), X::Clip, "Copy the keys picked, or those here"),
     panel(cmd("V"), X::Clip, "Put the copied keys here"),
@@ -723,7 +864,7 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("Enter"), X::Picture, "Put down what was put on"),
     panel(key("Delete"), X::Picture, "Clear what is selected of the layer"),
     panel(key("Escape"), X::Picture, "Take off what was put on, or select nothing"),
-    // The UI Screens canvas (`ui::ui_screens::edit`).
+    // The HUD and menu screen, on a menu (`ui::screens::hud`).
     panel(key("Left"), X::UiScreens, "Move the widget left"),
     panel(key("Right"), X::UiScreens, "Move the widget right"),
     panel(key("Up"), X::UiScreens, "Move the widget up"),

@@ -4,14 +4,15 @@
 //! window's state here: what a screen asks of it that is not a field below
 //! does not build in the browser.
 
-use dear_imgui_rs::{PopupQueryFlags, Ui};
+use dear_imgui_rs::{MouseButton, PopupQueryFlags, Ui};
 
+use crate::app::environment::level_docs;
 use crate::app::frame::LibraryScope;
 use crate::app::interact::{ClipAction, PasteTo, Source};
-use crate::app::shell::{CloseBatch, LinkPage, Page};
+use crate::app::shell::{CloseBatch, Doc, LinkPage, Page};
 use crate::app::shortcuts::{self, Command, Context};
 use crate::app::world_tool::WorldTool;
-use crate::app::{Action, App, NavAction};
+use crate::app::{Action, App, EncounterAction, NavAction};
 use crate::theme;
 use crate::viewport::edit_picture::EditPicture;
 use crate::viewport::modal::{Axis, Kind};
@@ -30,6 +31,8 @@ pub mod outliner {
 }
 pub(crate) mod screens;
 pub(crate) mod shell;
+pub mod sky;
+mod string_ids;
 mod tag_explorer;
 pub mod tag_tree;
 pub mod tags;
@@ -56,6 +59,10 @@ pub(crate) struct Studio {
     chrome: shell::chrome::Chrome,
     /// The tags' form and its panes.
     pub(crate) tags: tags::TagsUi,
+    /// The names of the level, and what uses each.
+    string_ids: string_ids::StringIds,
+    /// The page has pickers of its own, so a button that opens one is live.
+    pub(crate) dialogs: bool,
     /// The card of the tag under the pointer.
     card: tags::preview::Card,
     /// A menu or a dialog was open in the frame before.
@@ -72,6 +79,8 @@ impl Studio {
             shell: shell::Shell::new(),
             chrome: Default::default(),
             tags: Default::default(),
+            string_ids: Default::default(),
+            dialogs: true,
             card: Default::default(),
             popup: false,
         }
@@ -83,6 +92,10 @@ impl Studio {
         kit::icon::upload(gpu, &mut self.map_list);
         kit::begin_frame(ui);
         app.sync_chain();
+        app.desk_mut().terrain_tick();
+        app.water_keep_up();
+        level_docs::tick(app, timeline::host_clock::Instant::now());
+        app.keep_time_of_day(ui.is_mouse_down(MouseButton::Left));
         let popup = ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP);
         if let Some(text) = app.take_clipboard_text() {
             interact::set_system_text(ui, &text);
@@ -94,7 +107,8 @@ impl Studio {
         self.keys(ui, app, &mut actions);
         let page = app.front_page();
         self.page_frame(ui, app, gpu, page, r, &mut actions);
-        self.card.draw(ui, app);
+        string_ids::draw(ui, app, &mut self.string_ids, &mut actions);
+        self.card.draw(ui, app, gpu, &mut self.map_list);
         shell::doc_tabs::answer(&mut self.shell, app, &mut actions);
         if let Some(address) = shell::tab_menu::take_reveal() {
             self.library.select(&address);
@@ -145,8 +159,12 @@ impl Studio {
         }
         let typing = ui.io().want_text_input();
         let world = app.front_page() == Page::World;
+        let mist = world && self.viewport.hovered() && app.world_tool() == WorldTool::Fog && app.mist_off().is_none();
         let context = match app.front_page() {
+            Page::World if mist => Context::Fog,
             Page::World => Context::Viewport,
+            // The Sound screen answers its own keys.
+            Page::Doc(Doc::Sound(_)) => Context::Sound,
             Page::Doc(_) => Context::TagData,
             _ => Context::Global,
         };
@@ -192,10 +210,22 @@ impl Studio {
                 Command::ReopenClosed => actions.push(Action::ReopenClosed),
                 Command::ToggleAside => app.frame.aside_folded = !app.frame.aside_folded,
                 Command::ChainBack | Command::ChainForward => step(app, command == Command::ChainForward, actions),
-                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if !world => {
+                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if !world && context != Context::Sound => {
                     actions.extend(interact::tag_clip(ui, app, command));
                 }
                 _ if !world => {}
+                // The Fog tool's keys, on the picked mist.
+                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate | Command::Delete
+                    if let Some(fog) = app.fog_key(command, || interact::system_text(ui)) =>
+                {
+                    actions.push(Action::Fog(fog));
+                }
+                // The Sky tool's keys, on what is picked in the sky.
+                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate | Command::Delete
+                    if let Some(sky) = app.sky_key(command, || interact::system_text(ui)) =>
+                {
+                    actions.push(Action::Sky(sky));
+                }
                 Command::NavBack => actions.push(Action::Navigate(NavAction::Back)),
                 Command::NavForward => actions.push(Action::Navigate(NavAction::Forward)),
                 Command::Copy | Command::Cut if !app.session.selection().is_empty() => {
@@ -223,8 +253,36 @@ impl Studio {
                     }
                 }
                 Command::StepOut => {
-                    if !app.world_tool().arranges() {
+                    // The picture puts back what is being dragged.
+                    if self.viewport.tools.under_way() {
+                        continue;
+                    }
+                    if app.path_tool.on {
+                        app.desk_mut().path_step_out();
+                        continue;
+                    }
+                    if app.water.on {
+                        app.water_step_out();
+                        continue;
+                    }
+                    // Ground and Paint: the stroke, then the weather that runs,
+                    // then the tool.
+                    let ended = {
+                        let mut desk = app.desk_mut();
+                        desk.terrain_drop() || desk.terrain_stop()
+                    };
+                    if ended {
+                        continue;
+                    }
+                    if app.world_tool() == WorldTool::Fog && app.mist_step_out() {
+                        continue;
+                    }
+                    if app.desk().encounter_in_hand().is_some() {
+                        actions.push(Action::Encounter(EncounterAction::Select(None)));
+                    } else if !app.world_tool().arranges() {
                         let _ = app.take_world_tool(WorldTool::Select);
+                    } else if app.session.selection().is_empty() && app.session.selected_volume().is_none() && app.stop_outlines() {
+                        // Nothing was picked: the outlines of a tag's uses went.
                     } else {
                         actions.push(Action::Select(None));
                     }
@@ -233,7 +291,12 @@ impl Studio {
                 Command::Frame => actions.push(Action::FocusSelected),
                 Command::FrameAll => actions.push(Action::FrameAll),
                 Command::Duplicate if app.session.selected().is_some() => actions.push(Action::Duplicate),
-                Command::Delete => actions.push(Action::Delete),
+                Command::Delete => match app.desk().encounter_in_hand() {
+                    Some(target) => actions.push(Action::Encounter(EncounterAction::Remove(target))),
+                    None if app.session.selected().is_some() || app.session.selected_volume().is_some() => actions.push(Action::Delete),
+                    // Path and Water take the key over the picture.
+                    None => {}
+                },
                 Command::SnapToGround => actions.push(snap_to_ground_action(app)),
                 _ => {}
             }
@@ -241,10 +304,14 @@ impl Studio {
     }
 }
 
-/// What End and the bar's Drop do: the native window's also rest a squad's
-/// place on the ground, which the browser does not have.
-pub(crate) fn snap_to_ground_action(_app: &App) -> Action {
-    Action::SnapToGround { align: None }
+/// What End and the bar's Drop do: the picked member or firing point of the
+/// Squad tool rests on the ground, else the selected placements do.
+pub(crate) fn snap_to_ground_action(app: &App) -> Action {
+    use scenario_edit::encounters::Target;
+    match app.desk().encounter_in_hand() {
+        Some(target @ (Target::Start(..) | Target::Position(..))) => Action::Encounter(EncounterAction::Ground(target)),
+        _ => Action::SnapToGround { align: None },
+    }
 }
 
 /// Back or forward along the chain: its links, else the tags walked.

@@ -75,6 +75,25 @@ impl Picture {
         self.sample([u, v.clamp(half, 1.0 - half)])
     }
 
+    /// Its mean colour, each part 0 to 1.
+    pub(crate) fn mean(&self) -> [f32; 3] {
+        let texels = (self.rgba.len() / 4).max(1) as f64;
+        let sums = self.rgba.chunks_exact(4).fold([0u64; 3], |s, p| std::array::from_fn(|i| s[i] + u64::from(p[i])));
+        sums.map(|s| (s as f64 / texels / 255.0) as f32)
+    }
+
+    /// It with at least `side` texels a side, where it is to have more in it
+    /// than its own.
+    pub(crate) fn at_least(self, side: u32) -> Picture {
+        let (w, h) = (self.width.max(side), self.height.max(side));
+        if (w, h) == (self.width, self.height) {
+            return self;
+        }
+        let place = |k: u32| [((k % w) as f32 + 0.5) / w as f32, ((k / w) as f32 + 0.5) / h as f32];
+        let rgba = (0..w * h).flat_map(|k| self.sample(place(k)).map(|v| (v * 255.0).round() as u8)).collect();
+        Picture { width: w, height: h, rgba }
+    }
+
     /// It with sides the game takes: powers of two, each the nearest to its
     /// own, and no larger than the largest.
     pub fn fitted(self) -> Result<Picture> {

@@ -39,11 +39,12 @@ pub fn compile(solid: &Solid) -> Result<Compiled> {
     Ok(compiled)
 }
 
-/// One BSP element (`0x44`): the node index, then the eight blocks.
-fn bsp_element(bsp: &Bsp) -> Block {
+/// One BSP element (`0x44`): the index of the node it follows, then the
+/// eight blocks.
+pub(crate) fn bsp_element(bsp: &Bsp, node: u32) -> Block {
     let enc = bsp.encode_blocks(0);
     let mut e = Block::zeroed(BSP_SIZE);
-    e.put_u32(0, 0);
+    e.put_u32(0, node);
     let mut at = BSP_BLOCKS_SIZE;
     for (i, stride) in BSP_STRIDES.iter().enumerate() {
         let count = u32::from_le_bytes(enc[i * 8..i * 8 + 4].try_into().expect("four bytes"));
@@ -67,7 +68,7 @@ pub fn coll(bsp: &Bsp) -> Block {
 
     let mut perm = Block::zeroed(0x14);
     perm.string_id(0, crate::blockout::data::data().region.as_str());
-    perm.block(4, 1, bsp_element(bsp));
+    perm.block(4, 1, bsp_element(bsp, 0));
     let mut region = Block::zeroed(12);
     region.string_id(0, crate::blockout::data::data().region.as_str());
     region.block(4, 1, perm);

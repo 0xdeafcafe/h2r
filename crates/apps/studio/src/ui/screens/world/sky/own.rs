@@ -37,7 +37,7 @@ const WORLD: [(&str, &str, &str, [f32; 2], &str); 6] = [
 /// The value whose drag goes on: only the first of its changes begins a step
 /// of Undo.
 #[derive(Default)]
-pub(super) struct Own {
+pub(in crate::ui::screens) struct Own {
     dragged: Option<&'static str>,
 }
 
@@ -47,7 +47,7 @@ impl Own {
     }
 
     /// Before anything of a frame is drawn: what was let go of is done.
-    pub(super) fn settle(&mut self, held: bool) {
+    pub(in crate::ui::screens) fn settle(&mut self, held: bool) {
         if !held {
             self.dragged = None;
         }
@@ -139,7 +139,7 @@ pub(super) fn shared(cx: &Cx<'_, '_>, others: Option<&str>) {
 }
 
 /// Where the sun is and how strong it is.
-pub(super) fn sun(cx: &mut Cx<'_, '_>) -> Result<(), String> {
+pub(in crate::ui::screens) fn sun(cx: &mut Cx<'_, '_>) -> Result<(), String> {
     let ui = cx.ui;
     if let Some(why) = super::held(cx.app) {
         land::say(ui, Level::Info, why);
@@ -177,7 +177,7 @@ pub(super) fn sun(cx: &mut Cx<'_, '_>) -> Result<(), String> {
 }
 
 /// The ring, the planet and the moon: as they are painted, or in the round.
-pub(super) fn bodies(cx: &mut Cx<'_, '_>) -> Result<(), String> {
+pub(in crate::ui::screens) fn bodies(cx: &mut Cx<'_, '_>) -> Result<(), String> {
     let ui = cx.ui;
     let round = cx.app.pairing.environment.draft.sky == SkyChoice::Threed;
     let tip = Tip::new("Are", "Painted on the level's sky, or in the round, where the sun lights them and passes behind them");
@@ -299,7 +299,7 @@ fn one(cx: &Cx<'_, '_>, n: usize, body: &Body, far: (f32, f32)) -> Option<serde_
 }
 
 /// Whether the day runs or a script has it, for the note of the sun's band.
-pub(super) fn sun_note(app: &App) -> &'static str {
+pub(in crate::ui::screens) fn sun_note(app: &App) -> &'static str {
     let draft = &app.pairing.environment.draft;
     match draft.kind {
         CycleKind::Scripted => "a script's",

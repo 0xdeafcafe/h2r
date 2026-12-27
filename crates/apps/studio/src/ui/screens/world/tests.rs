@@ -305,6 +305,17 @@ fn a_tag_and_a_row_of_the_level_can_be_carried_onto_the_picture() {
     assert!(load(&Cargo::Colour(crate::ui::kit::colour::Colour::default())).is_none());
 }
 
+/// `hand::AWAY` stands in the browser's strip for tools that are native alone.
+#[test]
+fn the_browser_names_the_tools_it_lacks() {
+    let all = hand::all();
+    for away in hand::AWAY {
+        let own = all.iter().find(|h| h.tool() == away.tool()).expect("a tool of the strip");
+        assert!(own.icon() == away.icon(), "{}", away.name());
+        assert_eq!((own.name(), own.does()), (away.name(), away.does()));
+    }
+}
+
 #[test]
 fn every_tool_says_what_the_next_press_does() {
     let app = App::new();
@@ -468,6 +479,7 @@ fn the_day_is_dragged_and_a_number_takes_keys_over_it() {
 fn a_level_gets_air_and_mist_from_the_fog_pane_and_undo_takes_each_back() {
     world_of([1440.0, 2600.0], "world-fog", |h, app| {
         app.edits_to_target();
+        app.pairing.engine.lighting = Some(crate::play::engine::Lighting::Retail);
         // The Sky pane shows the way to it.
         press(h, app, "strip-world>##sky");
         press(h, app, "pane-world-sky>###sky-fog-open");
@@ -480,7 +492,7 @@ fn a_level_gets_air_and_mist_from_the_fog_pane_and_undo_takes_each_back() {
         for part in ["##fog-curve", "##fog-colours", "###fog-sight", "###fog-near-full", "###fog-height", "###fog-deep", "###fog-lift"] {
             assert!(h.scene.find(&format!("pane-world-fog>{part}")).is_ok(), "{part}");
         }
-        assert!(h.scene.find("pane-world-fog>###fog-glow").is_err(), "the game draws none");
+        assert!(h.scene.find("pane-world-fog>###fog-glow").is_err(), "Retail draws none");
         app.dispatch(Action::Undo);
         frames(h, app, 2);
         assert_eq!((app.level_air(), app.level_mist()), (came, None), "one press is one step");
@@ -488,6 +500,39 @@ fn a_level_gets_air_and_mist_from_the_fog_pane_and_undo_takes_each_back() {
         assert!(app.level_mist().is_some_and(|m| *m != mist));
         press(h, app, "pane-world-fog>###fog-lift");
         assert!(app.level_mist().is_none());
+    });
+}
+
+#[test]
+fn mist_in_one_place_has_its_tools_its_row_and_its_numbers() {
+    use crate::app::mist_places::{Brush, Way, tests::pit};
+    world_of([1440.0, 2600.0], "world-mist", |h, app| {
+        app.edits_to_target();
+        app.pairing.engine.lighting = Some(crate::play::engine::Lighting::Retail);
+        app.take_world_tool(WorldTool::Fog).unwrap();
+        frames(h, app, 3);
+        assert!(h.scene.find("tools-world>##fog-box").is_err(), "none is drawn, so none is offered");
+        pit(app);
+        frames(h, app, 3);
+        press(h, app, "tools-world>##fog-box");
+        assert_eq!(app.fog.placing.way, Way::Box);
+        press(h, app, "tools-world>##fog-thicken");
+        assert_eq!(app.fog.placing.brush, Some(Brush::Thicken));
+        assert!(h.scene.find("tools-world>##fog-size").is_ok(), "the brush's size");
+        press(h, app, "tools-world>##fog-air-way");
+        assert_eq!((app.fog.placing.way, app.fog.placing.brush), (Way::Air, None));
+
+        let shape = content::fog_doc::Shape::Rectangle { at: [0.0; 2], size: [4.0; 2], turn: 0.0 };
+        app.mist_new(shape, 0.0).unwrap();
+        frames(h, app, 3);
+        for part in ["###fog-place-mist-1", "###fog-floor", "###fog-ceiling", "###fog-place-sight", "###fog-edge", "###fog-glow", "###fog-remove"] {
+            assert!(h.scene.find(&format!("pane-world-fog>{part}")).is_ok(), "{part}");
+        }
+        assert!(h.scene.find("pane-world-fog>###fog-height").is_err(), "the level's mist has its own numbers");
+        press(h, app, "pane-world-fog>###fog-remove");
+        assert!(app.placed_mists().is_empty());
+        app.dispatch(Action::Undo);
+        assert_eq!(app.placed_mists().len(), 1);
     });
 }
 
@@ -878,6 +923,41 @@ fn a_piece_of_the_library_is_a_card_that_is_taken_with_a_press() {
     });
 }
 
+#[test]
+fn the_library_lists_another_game_and_says_what_is_missing() {
+    world("world-other-games", |h, app| {
+        let discs = app.data_root().join("discs");
+        std::fs::create_dir_all(&discs).unwrap();
+        let store = app.tags_root().join("halo1");
+        std::fs::create_dir_all(store.join("levels")).unwrap();
+        std::fs::write(store.join("index"), "weap\thalo1\\weapons\\pistol\\pistol\t00\tdisc\tbloodgulch\t61\t-\n").unwrap();
+        std::fs::write(
+            store.join("levels/bloodgulch.toml"),
+            "stem = \"bloodgulch\"\nkind = \"multiplayer\"\nsource = \"disc\"\nsandbox = \"halo1\"\nscenario = 'scnr:halo1\\levels\\test\\bloodgulch\\bloodgulch'\n",
+        )
+        .unwrap();
+        app.set_content_for_shot(crate::app::content_sources::Found::for_test(discs, Default::default(), Vec::new()));
+        app.edits_to_target();
+        press(h, app, "strip-world>##place");
+        let pick = |h: &mut Headless, app: &mut App, n: usize| {
+            press(h, app, "pane-world-library>###library-game");
+            press(h, app, &format!("###library-game-{n}"));
+            app.other_games_wait_for_test();
+            frames(h, app, 3);
+        };
+        pick(h, app, 1);
+        press(h, app, "pane-world-library>###weapons");
+        press(h, app, "pane-world-library>###tag:weap:halo1\\weapons\\pistol\\pistol");
+        assert_eq!(app.world.piece.as_deref(), Some("tag:weap:halo1\\weapons\\pistol\\pistol"));
+        assert_eq!(app.world_tool(), WorldTool::Place);
+        pick(h, app, 2);
+        assert!(h.scene.find("pane-world-library>###other-again").is_ok(), "there is no Halo 3, and a way to look again");
+        assert!(h.scene.find("pane-world-library>###weapons").is_err());
+        pick(h, app, 0);
+        assert!(h.scene.find("pane-world-library>###new-entries").is_ok(), "Halo 2's own again");
+    });
+}
+
 const LAMP: &str = r"ligh:objects\test\kit";
 const LIGHT: &str = "pane-world-light";
 
@@ -957,5 +1037,40 @@ fn the_playtest_pane_checks_the_level_and_leads_to_the_matches() {
         press(h, app, "pane-world-playtest>##playtest-spots");
         assert_eq!(app.training.view, crate::app::training::View::Superbounce);
         assert!(h.scene.find("win:screen-training").is_ok());
+    });
+}
+
+#[test]
+fn the_levels_picture_is_framed_in_the_world_and_escape_puts_the_frame_away() {
+    world("world-picture", |h, app| {
+        let form = app.session.form_defaults();
+        app.save_map_package(&form);
+        frames(h, app, 3);
+        press(h, app, "tools-world>###world-view");
+        press(h, app, "###menu-view-picture");
+        frames(h, app, 3);
+        assert!(app.map_picture.framing());
+        for part in ["##aside-leave", "###picture-use", "###picture-file", "###picture-back", "###picture-none", "###picture-game", "###picture-words"] {
+            assert!(h.scene.find(&format!("pane-world-picture>{part}")).is_ok(), "{part}");
+        }
+        // The frame first, then the tool.
+        app.dispatch(Action::StepOut);
+        frames(h, app, 3);
+        assert!(!app.map_picture.framing() && app.map_picture.open());
+        assert!(h.scene.find("pane-world-picture>###picture-frame").is_ok(), "the way to bring it back");
+        press(h, app, "pane-world-picture>###picture-frame");
+        assert!(app.map_picture.framing());
+        press(h, app, "pane-world-picture>##aside-leave");
+        assert!(h.scene.find("win:pane-world-picture").is_err() && !app.map_picture.framing());
+    });
+}
+
+#[test]
+fn a_level_with_nowhere_to_keep_a_picture_says_so() {
+    world("world-picture-none", |h, app| {
+        // The invented map is a file with no main menu beside it.
+        app.dispatch(Action::LevelPicture);
+        frames(h, app, 3);
+        assert!(h.scene.find("win:pane-world-picture").is_err() && !app.map_picture.open());
     });
 }

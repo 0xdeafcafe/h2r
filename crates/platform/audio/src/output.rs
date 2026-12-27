@@ -270,7 +270,7 @@ fn device_changed(now: Option<&(String, u32)>, have_id: &str, have_rate: u32) ->
 /// a second, each rebuilding the stream and its monitor threads. Everything
 /// else (`DeviceNotAvailable`, `StreamInvalidated`, a backend error) really
 /// is the end of the stream.
-fn fatal_stream_error(kind: cpal::ErrorKind) -> bool {
+pub(crate) fn fatal_stream_error(kind: cpal::ErrorKind) -> bool {
     !matches!(kind, cpal::ErrorKind::DeviceChanged | cpal::ErrorKind::Xrun)
 }
 

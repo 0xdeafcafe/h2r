@@ -13,6 +13,8 @@ use serde_json::{Value, json};
 
 /// The key of the pages with no screen of their own.
 pub const PAGES: &str = "page";
+/// The id of the Library, the pane Cmd+L goes to.
+pub const LIBRARY: &str = "library";
 /// The key the window's own panes are closed under: closed on one page,
 /// they are closed on all.
 pub const WINDOW: &str = "window";
@@ -78,6 +80,16 @@ impl Layout {
             self.moved.insert(id.to_owned(), place);
         }
         self.show(id, place);
+    }
+
+    /// Where pane `id` is, `home` being where it starts.
+    pub fn place(&self, id: &str, home: Place) -> Place {
+        self.moved.get(id).copied().unwrap_or(home)
+    }
+
+    /// Pane `id` is not closed, and its place not put away.
+    pub fn shows(&self, id: &str, home: Place) -> bool {
+        !self.shut.contains(id) && !self.away.contains(&self.place(id, home))
     }
 
     /// Give a place its size, or `None` for its usual one.
@@ -146,6 +158,11 @@ pub struct Panes {
 }
 
 impl Panes {
+    /// The key of the page in front, as the last frame had it.
+    pub fn key(&self) -> &'static str {
+        if self.screen.is_empty() { PAGES } else { self.screen }
+    }
+
     pub fn layout(&self, screen: &str) -> Layout {
         self.kept.get(screen).cloned().unwrap_or_default()
     }

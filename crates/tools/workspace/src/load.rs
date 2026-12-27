@@ -402,10 +402,12 @@ fn overlap(a: &Maps, b: &Maps) -> bool {
 }
 
 /// The tag a `tag`, `bitmap`, `model` or `sound` item adds (a `model`'s is
-/// its `hlmt`, a `sound`'s its `snd!`), from the manifest alone.
+/// its `hlmt`, a `sound`'s its `snd!`), from the manifest alone. A `bitmap`
+/// painted over one the map has adds none ([`painted_tag`]).
 pub fn added_tag(item: &content::package::Item) -> Option<tags::repo::TagKey> {
     let path = item.tag.as_deref()?.replace('/', "\\");
     let group = match item.kind {
+        Kind::Bitmap if item.like.is_some() => return None,
         Kind::Bitmap => map::FourCC(*b"bitm"),
         Kind::Model => map::FourCC(*b"hlmt"),
         Kind::Sound => map::FourCC(*b"snd!"),
@@ -413,6 +415,14 @@ pub fn added_tag(item: &content::package::Item) -> Option<tags::repo::TagKey> {
         _ => return None,
     };
     Some(tags::repo::TagKey::new(group, path))
+}
+
+/// The bitmap of the map that a `bitmap` item is painted over: one image of
+/// it, `like`, is the item's.
+pub fn painted_tag(item: &content::package::Item) -> Option<tags::repo::TagKey> {
+    item.like.filter(|_| item.kind == Kind::Bitmap)?;
+    let path = item.tag.as_deref()?.replace('/', "\\");
+    Some(tags::repo::TagKey::new(map::FourCC(*b"bitm"), path))
 }
 
 fn adds(item: &content::package::Item) -> Option<(String, String)> {

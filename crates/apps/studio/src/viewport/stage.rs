@@ -7,15 +7,15 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
+use ::content::fog_doc::{Place, Shape as MistShape};
 #[cfg(feature = "native")]
 use agent_proto_render::PickRecord;
 #[cfg(feature = "native")]
 use assets::ResourceFiles;
 use dear_imgui_rs::Ui;
-#[cfg(feature = "native")]
-use water_edit::{Body, Shape, Waters};
-use scenario_edit::{BlockKind, MapSource};
 use scenario_edit::geometry::{Camera, Ray, Vec3};
+use scenario_edit::{BlockKind, MapSource};
+use water_edit::{Body, Shape, Waters};
 
 use super::StageAction;
 use super::desk::{Desk, DeskMut};
@@ -24,11 +24,12 @@ use super::live_records::Hit;
 use super::mirror::ModelBounds;
 use super::placed::Placed;
 use crate::app::Refused;
+use crate::app::environment::{CycleKind, EnvState, SkyPick};
+use crate::app::mist_places::{Hold, Placing};
+use crate::app::sky_pick::Lights;
 #[cfg(feature = "native")]
 use crate::app::{
-    environment::{CycleKind, EnvState, SkyPick},
     interact::{Payload, Target},
-    sky_pick::Lights,
     tag_browse::AnyMap,
     world_pick::{Picked, Source},
 };
@@ -64,24 +65,26 @@ pub(crate) trait Stage {
         None
     }
     /// The level's time of day and clouds, where they can be changed.
-    #[cfg(feature = "native")]
     fn sky(&self) -> Option<&dyn Sky> {
         None
     }
-    #[cfg(feature = "native")]
     fn sky_mut(&mut self) -> Option<&mut dyn Sky> {
         None
     }
 
     /// The water the level has of its own, where it can be changed.
-    #[cfg(feature = "native")]
     fn pools(&mut self) -> Option<&mut dyn Pools> {
         None
     }
 
     /// The level's air and mist, while the Fog tool is in hand.
-    #[cfg(feature = "native")]
     fn fogs(&mut self) -> Option<&mut dyn Fogs> {
+        None
+    }
+
+    /// The mists that stand somewhere, while the Fog tool is in hand and they
+    /// are drawn.
+    fn mists(&mut self) -> Option<&mut dyn Mists> {
         None
     }
 
@@ -134,7 +137,6 @@ pub(crate) trait Stage {
 
 /// The water a level has of its own. What cannot be done is said, and
 /// changes nothing.
-#[cfg(feature = "native")]
 pub(crate) trait Pools {
     fn waters(&self) -> Option<&Waters>;
     fn picked(&self) -> Option<&Body>;
@@ -160,7 +162,6 @@ pub(crate) trait Pools {
 
 /// The level's air and mist, by the two handles in the picture. What cannot be
 /// done is said, and changes nothing.
-#[cfg(feature = "native")]
 pub(crate) trait Fogs {
     /// The height the mist lies to; `None` with none.
     fn mist_height(&self) -> Option<f32>;
@@ -173,8 +174,43 @@ pub(crate) trait Fogs {
     fn hold(&mut self, drag: Option<super::fog_tool::Drag>);
 }
 
+/// The mists that stand somewhere on a level. What cannot be done is said, and
+/// changes nothing.
+pub(crate) trait Mists {
+    fn placing(&self) -> &Placing;
+    fn placing_mut(&mut self) -> &mut Placing;
+    fn mists(&self) -> &[Place];
+    fn picked(&self) -> Option<&Place>;
+    /// The hour they are shown and changed at.
+    fn hour(&self) -> f32;
+    /// Where `ray` meets the level.
+    fn ground(&self, ray: &Ray) -> Option<Vec3>;
+    /// The mist `ray` goes into before the ground at `ground`.
+    fn at(&self, ray: &Ray, ground: Option<Vec3>) -> Option<String>;
+
+    /// Holds something of a mist, or lets go: the drag is one step of Undo.
+    fn hold(&mut self, hold: Option<Hold>);
+    /// Changes a mist.
+    fn put(&mut self, place: Place);
+    /// The floor of the picked one, or its ceiling, at the hour.
+    fn set_end(&mut self, floor: bool, z: f32);
+    /// New mist of a shape on ground near a height, which is picked.
+    fn lay(&mut self, shape: MistShape, near: f32);
+    /// New mist that fills the low place round `at`.
+    fn fill(&mut self, at: Vec3);
+    /// The brush went over these places, on ground near `z`.
+    fn dab(&mut self, dabs: &[[f32; 2]], z: f32, thin: bool);
+    /// The outline that was drawn is mist.
+    fn close(&mut self);
+    /// The picked ceiling goes up by so much, or the level's own mist does.
+    fn lift(&mut self, by: f32);
+    /// Only the picked one shows, or they all do again.
+    fn only(&mut self);
+    /// The picked one has a key at the hour.
+    fn key_here(&mut self);
+}
+
 /// The level's time of day, its sun and its clouds.
-#[cfg(feature = "native")]
 pub(crate) trait Sky {
     /// Reads the open level's; false with none open.
     fn ensure(&mut self) -> bool;

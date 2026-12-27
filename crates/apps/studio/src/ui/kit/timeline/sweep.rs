@@ -25,6 +25,15 @@ pub(crate) struct Wave<'a> {
     pub over: [f32; 2],
     /// The lowest and the highest of each column, -1 to 1.
     pub columns: &'a [[f32; 2]],
+    /// A picture of it to show in place of the columns, over the same time.
+    pub picture: Option<TextureId>,
+}
+
+impl Wave<'_> {
+    /// How tall the sound of a bar is drawn, on a track `high` points tall.
+    pub(crate) fn body(high: f32) -> f32 {
+        (high - 2.0 * EDGE - STRIP).max(1.0)
+    }
 }
 
 /// A stretch in hand.
@@ -96,6 +105,11 @@ impl Sweep {
 /// Whether a press at `y` is under the name's strip of a waveform.
 pub(super) fn is_body(c: &Clip<'_>, top: f32, y: f32) -> bool {
     c.wave.is_some() && y > top + STRIP
+}
+
+/// The part of a track that a curve over its waveforms stays out of.
+pub(super) fn over(track: &Track<'_>) -> f32 {
+    if !track.lines.is_empty() && track.clips.iter().any(|c| c.wave.is_some()) { STRIP } else { 0.0 }
 }
 
 /// The row `y` is in, or the nearest one.
@@ -173,7 +187,7 @@ impl Timeline<'_> {
     }
 
     /// The arrows, for sound: with Shift the end of the stretch, else the
-    /// playhead when no bar is picked. Whether they are taken.
+    /// playhead when no bar and no key is picked. Whether they are taken.
     pub(super) fn nudge(&self, span: &mut Span, side: f32, shift: bool, hits: &mut Vec<Hit>) -> bool {
         let to = |at: f32| self.held(at + side * NUDGE).min(self.length);
         if shift {
@@ -186,7 +200,7 @@ impl Timeline<'_> {
             hits.push(Hit::Picked);
             return true;
         }
-        if span.stretch.is_none() && !span.clips().is_empty() {
+        if span.stretch.is_none() && !(span.clips().is_empty() && span.keys().is_empty()) {
             return false;
         }
         span.head = to(span.head);
@@ -212,6 +226,11 @@ impl Timeline<'_> {
         fill(dl, [a[0], top], b, theme::faded(motion::blend(colour, t::DOCUMENT, 0.62), faint));
         let (mid, half) = ((top + b[1]) * 0.5, (b[1] - top) * 0.5 - 1.0);
         let [from, to] = wave.over.map(|at| across.x(at));
+        if let Some(picture) = wave.picture {
+            let tint = theme::faded(theme::IMAGE, faint);
+            ui.get_window_draw_list().add_image(picture, [from, top], [to, b[1]], [0.0; 2], [1.0; 2], tint);
+            return;
+        }
         let each = (to - from) / wave.columns.len().max(1) as f32;
         let left = ui.window_pos()[0].max(a[0]);
         let right = (ui.window_pos()[0] + ui.window_size()[0]).min(b[0]);
@@ -249,7 +268,7 @@ mod tests {
     use super::*;
 
     fn clip(id: u32, from: f32, to: f32) -> Clip<'static> {
-        let wave = Some(Wave { over: [from, to], columns: &[[-0.5, 0.5]] });
+        let wave = Some(Wave { over: [from, to], columns: &[[-0.5, 0.5]], picture: None });
         Clip { id, from, to, moves: true, trims: [true; 2], wave, ..Clip::default() }
     }
 
@@ -327,6 +346,36 @@ mod tests {
     }
 
     #[test]
+    fn a_curve_over_a_waveform_is_taken_where_it_is_drawn() {
+        let mut tracks = tracks();
+        assert_eq!(over(&tracks[0]), 0.0);
+        tracks[0].lines = vec![vec![[0.0, 1.0], [1.0, 0.0]]];
+        let row = Row { track: 0, top: 100.0, high: 60.0, strip: over(&tracks[0]) };
+        assert_eq!([height_of(1.0, &row), height_of(0.0, &row)], [118.0, 156.0], "under the names, inside the row");
+        assert!((row.up(height_of(0.25, &row)) - 0.25).abs() < 1e-5);
+        let on = |x, y| on_line(&tracks[0], &row, &ACROSS, [x, y]);
+        assert!((on(50.0, 137.0).unwrap() - 0.5).abs() < 1e-5);
+        assert_eq!([on(50.0, 150.0), on(150.0, 137.0)], [None; 2], "off it, and past its end");
+    }
+
+    #[test]
+    fn a_key_that_was_asked_for_is_in_hand_once_it_is_there() {
+        let mut tracks = tracks();
+        tracks[0].lines = vec![vec![[0.0, 0.5], [1.0, 0.5]]];
+        let mut span = Span::sweeping();
+        span.stretch = Some(Stretch { from: 0.2, to: 0.4, tracks: vec![1] });
+        let mut hits = Vec::new();
+        let row = Row { track: 0, top: 0.0, high: 60.0, strip: STRIP };
+        line(&tracks).add_key(&row, 0.5, Some(0.5), 30.0, &mut span, &mut hits);
+        assert_eq!(hits, [Hit::AddKey { track: 1, at: 0.5, value: Some(0.5) }]);
+        assert!(span.held());
+        tracks[0].keys = vec![Key { id: 9, at: 0.5, value: Some(0.5) }];
+        span.pick(Item::Key(9));
+        assert_eq!(span.stretch, None, "a stretch and a key are not picked at once");
+        assert!(!line(&tracks).nudge(&mut span, 1.0, false, &mut hits), "the arrows move the key");
+    }
+
+    #[test]
     fn bars_go_to_another_track_as_far_as_all_of_them_fit() {
         let tracks = tracks();
         let rows = rows_of(&tracks, &[(11, 0.0, 1.0), (12, 0.5, 2.0)], 1);
@@ -337,7 +386,7 @@ mod tests {
 
     #[test]
     fn a_bar_with_a_waveform_moves_by_its_name() {
-        let row = Row { track: 0, top: 0.0, high: 60.0 };
+        let row = Row { track: 0, top: 0.0, high: 60.0, strip: 0.0 };
         let c = clip(1, 1.0, 2.0);
         let (a, b) = clip_at(&c, &row, &ACROSS);
         let on = |x: f32, y: f32| part_of(&c, a, b, [x, y], &ACROSS);

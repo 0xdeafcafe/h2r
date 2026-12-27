@@ -42,7 +42,7 @@ same `cinematics/<map>/<script>.cine.yaml`
 | `camera` | where it stands (a camera point, keys, a path, along with somebody, or a recorded key a tick), what it looks at (an actor, a flag or a place), roll, field of view, focus and blur, shake |
 | `body` | an animation of a graph, or a recording |
 | `move` | a path, how far along it to be, and the way to face |
-| `face` | the mouth, and an expression |
+| `face` | the mouth, as a weight for each of five shapes ([mouth-keys.md](mouth-keys.md)), and an expression |
 | `weapon` | a weapon, or empty hands |
 | `dialogue` | a sound, who says it, and the subtitle |
 | `sound` | a sound project (`<name>.mix.yaml`, [sound-editor.md](../sound-edit/sound-editor.md)) or a sound tag, and its volume |
@@ -165,7 +165,7 @@ weapons the build placed (`ending::undoing`).
 | Camera | shots, moves, field of view, depth of field | it eases each 5-tick step, so a fast path is less even than the editor's |
 | Body | animations, loops, a start part way in, recordings | another speed, a set blend time, a recording from part way in |
 | Movement | along the path, doing what the Body track plays | fit the feet to the speed. With nothing on the Body track the actor is only put at the start and then at the end |
-| Face | an expression | keys on the mouth. The line's sound brings its own lip sync. [Mouth keys](mouth-keys.md) is the design for both |
+| Face | an expression, and the mouth's shapes over the animation the Body track plays ([mouth keys](mouth-keys.md)) | move a mouth while no animation plays under it, or over one longer than an animation can be. The mouth a line's sound has is left out under it |
 | Weapon | a weapon of the map in the right hand, for as long as the clip | fire or reload it. Empty hands: whoever has a weapon of its own in the map keeps it |
 | Dialogue | the line, from who says it, with its subtitle for as long as the clip | a fade, a start part way in, two subtitles at once |
 | Sound | a mix with its trim, fades and keyed volume; a sound tag; a looped tag's volume | another speed. A sound tag that doesn't loop plays whole, at the volume it starts with |

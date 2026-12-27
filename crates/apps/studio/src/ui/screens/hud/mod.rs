@@ -1,12 +1,14 @@
 //! What is drawn flat over the game: a HUD, one a package draws over it, a
 //! menu, or a screen of ours (docs/apps/studio/design/hud-ui.md). The picture is the document
-//! ([`picture`]), with its pieces at the left ([`tree`]), the values of the
+//! ([`picture`]), with its pieces at the left ([`tree`], and [`list`] for a
+//! package's, which are a list that is added to), the values of the
 //! one picked at the right ([`values`]) over the state it is all drawn at
 //! ([`state`]), and what the checks found at the foot.
 //!
 //! What is drawn, picked and changed is the app's (`app::pieces`), which
 //! `hud.*` and `ui.*` work on too.
 
+mod list;
 mod package;
 mod picture;
 mod state;
@@ -21,8 +23,10 @@ use hud_edit::{Mode, WidgetKind};
 
 use super::parts::Run;
 use super::{model, tag};
+use crate::app::package_hud::PackageHudAction;
 use crate::app::pieces::{Check, Front, Piece, Show, Sort, key_of};
 use crate::app::shell::Page;
+use crate::app::ui_screens::browse::{Browse, Root};
 use crate::app::ui_screens::edit::EditAction;
 use crate::app::{Action, App, BlockOp, frame, tag_api};
 use crate::ui::interact;
@@ -40,11 +44,20 @@ use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 /// How tall the state is under the values, and the checks at the foot.
 const STATE_H: f32 = 296.0;
 const CHECKS_H: f32 = 132.0;
+/// What Copy and Delete do.
+const COPIES: &str = "Adds another piece like the one picked";
+const DELETES: &str = "Takes the piece picked away";
 
 const SHAPES: [(&str, &str); 3] = [
     ("Full", "One player: the whole screen. 1"),
     ("Half", "Two players: half the screen each. 2"),
     ("Quarter", "Three or four players: a quarter each. 3"),
+];
+
+/// The game's setting HUD Position, as its two values.
+const POSITIONS: [(&str, &str); 2] = [
+    ("Edges", "HUD Position in the game's settings: out at the edges of a wide window"),
+    ("Centred", "HUD Position in the game's settings: in the 4:3 box in its middle"),
 ];
 
 const SHOWS: [(&str, &str); 4] = [
@@ -87,7 +100,6 @@ impl Facts {
         match &self.front {
             _ if self.off.is_some() => self.off(),
             Front::Ours(_) => Some("Its code makes the pieces of a screen of ours"),
-            Front::Package(_) => Some("The package's code draws its pieces by their names"),
             Front::Menu(_) if piece.stays.is_some() => piece.stays,
             Front::Menu(_) if piece.sort == Sort::List => Some("A menu keeps its lists"),
             _ => None,
@@ -112,6 +124,16 @@ impl Default for Desk {
     }
 }
 
+/// Back to the screens this one was opened from, ours or the game's.
+fn all_screens(cx: &mut Cx<'_, '_>, front: &Front) {
+    cx.app.frame.chain.restore(None);
+    if let Err(why) = cx.app.open_page("ui") {
+        return cx.app.error(why);
+    }
+    let root = if matches!(front, Front::Ours(_)) { Root::Ours } else { Root::Retail };
+    cx.actions.push(Action::UiBrowse(Some(Browse::root(root))));
+}
+
 impl Desk {
     /// The number of a step, which joins the last one or begins another.
     fn step(&mut self, joins: bool) -> Option<u64> {
@@ -126,9 +148,15 @@ impl Desk {
         cx.actions.push(App::piece_pick(&f.front, id));
     }
 
-    /// Copy the piece picked, or take it out of the tag.
+    /// Copy the piece picked, or take it away. Of a package's, all that are
+    /// picked.
     fn copy(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, delete: bool) {
         let Some(piece) = f.piece().filter(|_| f.fixed().is_none()) else { return };
+        if let Front::Package(name) = &f.front {
+            let all = cx.app.package_huds.all();
+            let act = if delete { PackageHudAction::Delete(all) } else { PackageHudAction::Duplicate(all) };
+            return cx.actions.push(Action::PackageHud(name.clone(), act));
+        }
         if !matches!(f.front, Front::Hud(_)) {
             let id = piece.id.clone();
             let edit = if delete { EditAction::Hide { id } } else { EditAction::Duplicate { id } };
@@ -163,6 +191,7 @@ pub(in crate::ui) struct Hud {
     desk: Desk,
     canvas: picture::Canvas,
     tree: tree::Tree,
+    list: list::List,
     values: values::Values,
     state: state::State,
     /// Its changes, its links and its history, as every tag has them.
@@ -173,7 +202,7 @@ pub(in crate::ui) struct Hud {
 }
 
 fn front(app: &App, page: Page) -> Option<Front> {
-    if matches!(page, Page::Link(_) | Page::Scripts | Page::Cinematics) {
+    if matches!(page, Page::Link(_) | Page::Scripts | Page::Cinematics | Page::Sky) {
         return None;
     }
     app.flat_front()
@@ -222,8 +251,9 @@ impl Hud {
         self.facts.as_ref().and_then(|(_, f)| f.as_ref().as_ref().ok())
     }
 
-    /// The keys of its own that the picture does not answer itself.
-    fn keys(&mut self, cx: &mut Cx<'_, '_>, f: &Facts) {
+    /// The keys of its own that the picture does not answer itself, for the
+    /// pane `at`.
+    fn keys(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, at: &str) {
         let ui = cx.ui;
         if !cx.focused || !model::free(ui) {
             self.desk.peek = false;
@@ -231,8 +261,12 @@ impl Hud {
         }
         self.desk.peek = ui.is_key_down(Key::B);
         let io = ui.io();
+        let list = matches!(f.front, Front::Package(_));
+        if list {
+            self.list.keys(cx, f, &mut self.desk, at == "pieces");
+        }
         if io.key_ctrl() || io.key_super() {
-            if ui.is_key_pressed_with_repeat(Key::D, false) {
+            if !list && ui.is_key_pressed_with_repeat(Key::D, false) {
                 self.desk.copy(cx, f, false);
             }
             return;
@@ -246,7 +280,7 @@ impl Hud {
         if ui.is_key_pressed_with_repeat(Key::O, false) {
             self.desk.outlines ^= true;
         }
-        if ui.is_key_pressed_with_repeat(Key::Delete, false) || ui.is_key_pressed_with_repeat(Key::Backspace, false) {
+        if !list && (ui.is_key_pressed_with_repeat(Key::Delete, false) || ui.is_key_pressed_with_repeat(Key::Backspace, false)) {
             self.desk.copy(cx, f, true);
         }
         if f.shapes() {
@@ -256,10 +290,19 @@ impl Hud {
                 }
             }
         }
+        if ui.is_key_pressed_with_repeat(Key::Key4, false) {
+            cx.app.shapes_flip();
+        }
     }
 
     fn piece_tools(&mut self, cx: &mut Cx<'_, '_>, f: &Facts) {
         let ui = cx.ui;
+        if f.front.is_menu() {
+            if Tool::new("hud-all-screens", Icon::Back, "All screens", "Goes back to the pictures of every screen").show(ui) {
+                all_screens(cx, &f.front);
+            }
+            bar::gap(ui);
+        }
         if Tool::new("hud-snap", Icon::Snap, "Snap", "A drag stops at the edges and middles of the other pieces").key(Bound::Own("S")).on(self.canvas.view.snaps).show(ui) {
             self.canvas.view.snaps ^= true;
         }
@@ -268,11 +311,11 @@ impl Hud {
             self.desk.outlines ^= true;
         }
         bar::gap(ui);
-        if Tool::new("hud-copy", Icon::Duplicate, "Copy", "Adds another piece like the one picked").key(Bound::Own("Cmd+D")).off(f.fixed()).show(ui) {
+        if Tool::new("hud-copy", Icon::Duplicate, "Copy", COPIES).key(Bound::Own("Cmd+D")).off(f.fixed()).show(ui) {
             self.desk.copy(cx, f, false);
         }
         bar::next(ui);
-        if Tool::new("hud-delete", Icon::Delete, "Delete", "Takes the piece out of the tag").key(Bound::Own("Delete")).off(f.fixed()).show(ui) {
+        if Tool::new("hud-delete", Icon::Delete, "Delete", DELETES).key(Bound::Own("Delete")).off(f.fixed()).show(ui) {
             self.desk.copy(cx, f, true);
         }
         if f.shapes() {
@@ -282,7 +325,19 @@ impl Hud {
                 shape(cx, Mode::ALL[n]);
             }
         }
+        bar::gap(ui);
+        let on = cx.app.shapes_shown();
+        let every = if f.shapes() { "Shows it at 4:3, 16:9 and 21:9, in each split screen" } else { "Shows it at 4:3, 16:9 and 21:9" };
+        if Tool::new("hud-every", Icon::Grid, "Every shape", every).key(Bound::Own("4")).on(on).show(ui) {
+            cx.app.shapes_flip();
+        }
         if f.front.is_hud() {
+            if on {
+                bar::next(ui);
+                if let Some(n) = tabs::switch(ui, "hud-position", &POSITIONS, usize::from(cx.app.shapes.centred)) {
+                    cx.app.shapes.centred = n == 1;
+                }
+            }
             bar::gap(ui);
             packages(cx);
         }
@@ -460,9 +515,10 @@ impl Screen for Hud {
             return;
         }
         let Ok(f) = facts.as_ref() else { return };
-        self.keys(cx, f);
+        self.keys(cx, f, id);
         let _tight = cx.ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
         match id {
+            "pieces" if matches!(f.front, Front::Package(_)) => self.list.draw(cx, f),
             "pieces" => self.tree.draw(cx, f, &mut self.desk),
             "state" => self.state.draw(cx, f),
             "checks" => self.checks(cx, f),
@@ -492,9 +548,8 @@ impl Screen for Hud {
         let Some(facts) = self.ready(cx) else { return tag::missing(cx) };
         match facts.as_ref() {
             Ok(f) => {
-                self.keys(cx, f);
+                self.keys(cx, f, "document");
                 self.canvas.draw(cx, f, &mut self.desk);
-                tag::renames(cx.ui, cx.app, &mut cx.studio.tags);
             }
             Err(why) => self.unread(cx, why),
         }

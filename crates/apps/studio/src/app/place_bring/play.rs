@@ -4,11 +4,13 @@
 //! build over it then lays the tags in from the tag tree, as the package's
 //! own build does, and puts the placements back where they were
 //! (`Scenario::left_out_doc`). The document's own copies of the map's tags
-//! (`TagDoc::copy_tag`) come the same way, each whole as it stands. The
+//! (`TagDoc::copy_tag`) come the same way, each whole as it stands, and a
+//! model brought in is made of its file again with its edits after it. The
 //! level's own fog goes in after them, as its package's item has it.
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Cursor;
 use std::path::Path;
+use std::sync::Arc;
 
 use ::content::fog_doc::{FogDoc, LevelFog};
 use ::content::{creatures_doc, level_doc};
@@ -17,13 +19,16 @@ use ::content::store::write_atomic;
 use ::tags::defs::fourcc_text;
 use ::tags::repo::TagKey;
 use ::workspace::assets::Takes;
+use ::workspace::edits::key_text;
 use ::workspace::{Loaded, Report, TagEdit, Target, edits_text};
 use content_hash::Sha256;
 use map::{Map, TagId};
 use scenario_edit::Scenario;
 use scenario_edit::marker_view::game_markers::record::tail_len;
 
+use super::super::tag_doc::Brought;
 use super::super::{App, creatures, edit_lines};
+use super::Coming;
 
 /// A tag the build over a play copy adds.
 struct Add {
@@ -33,10 +38,13 @@ struct Add {
 }
 
 enum What {
-    /// As this map has it.
-    Taken(String),
+    /// As the map `from` has it. `drive` is the Halo 2 vehicle whose
+    /// physics it runs, when not its own.
+    Taken { from: String, drive: Option<String> },
     /// All of it, in lines.
     Whole(TagEdit),
+    /// The model of a mesh file, and what is changed in its tags.
+    Mesh(Arc<[u8]>, Vec<TagEdit>),
 }
 
 /// The package the build over the copy is of. It is written nowhere.
@@ -86,28 +94,41 @@ fn package(map: &str, adds: &[Add], docs: Vec<(Kind, String)>) -> Result<Loaded,
         let source = format!("{n}/added.{}.yaml", add.group);
         let path = Some(add.path.clone());
         match &add.what {
-            What::Taken(from) => items.push((Kind::Tag, source, path, format!("take: '{from}'\n"))),
+            What::Taken { from, drive } => {
+                let mut text = format!("take: '{from}'\n");
+                if let Some(drive) = drive {
+                    text += &format!("drive: '{drive}'\n");
+                }
+                items.push((Kind::Tag, source, path, text.into_bytes()));
+            }
+            What::Mesh(glb, edits) => {
+                items.push((Kind::Model, format!("{n}/added.glb"), path, glb.to_vec()));
+                for (k, edit) in edits.iter().enumerate() {
+                    let lines = edits_text(std::slice::from_ref(edit))?.into_bytes();
+                    items.push((Kind::Edits, format!("{n}/lines-{k}.yaml"), Some(edit.tag.clone()), lines));
+                }
+            }
             What::Whole(edit) => {
-                items.push((Kind::Tag, source, path, "fields: {}\n".into()));
-                let lines = edits_text(std::slice::from_ref(edit))?;
+                items.push((Kind::Tag, source, path, b"fields: {}\n".to_vec()));
+                let lines = edits_text(std::slice::from_ref(edit))?.into_bytes();
                 items.push((Kind::Edits, format!("{n}/lines.yaml"), Some(edit.tag.clone()), lines));
             }
         }
     }
     for (kind, text) in docs {
         let source = if kind == Kind::Creatures { creatures_doc::file(map) } else { level_doc::file(map) };
-        items.push((kind, source, None, text));
+        items.push((kind, source, None, text.into_bytes()));
     }
     of_items(map, items)
 }
 
 /// An item: its kind, the file it is of, the tag it names, and the file.
-type Held = (Kind, String, Option<String>, String);
+type Held = (Kind, String, Option<String>, Vec<u8>);
 
 fn of_items(map: &str, held: Vec<Held>) -> Result<Loaded, String> {
     let mut files = BTreeMap::new();
     let mut items = Vec::new();
-    for (kind, source, tag, text) in held {
+    for (kind, source, tag, held) in held {
         items.push(Item {
             kind,
             source: Some(source.clone()),
@@ -119,7 +140,7 @@ fn of_items(map: &str, held: Vec<Held>) -> Result<Loaded, String> {
             like: None,
             preset: None,
         });
-        files.insert(source, text.into_bytes());
+        files.insert(source, held);
     }
     let info = Header {
         format: PACKAGE_FORMAT,
@@ -154,6 +175,17 @@ impl App {
         };
         let copies = self.tags.copies().into_iter().map(|(id, _)| id);
         out.extend(copies.filter(|id| copy(id).is_some_and(|key| creatures::file::uses(flocks, &key))));
+        out
+    }
+
+    /// What is changed in the tags `mesh` was made into: what the packages
+    /// have for `map`, then what is not saved yet.
+    fn edits_of_mesh(&self, mesh: &Brought, map: &str) -> Vec<TagEdit> {
+        let own: Vec<String> = mesh.tags.iter().filter_map(|(_, _, id)| edit_lines::tag_ref(&self.tags, *id)).collect();
+        let saved = self.stack_packages().into_iter().filter_map(|pkg| self.patches_read(&pkg).ok()).flatten();
+        let saved = saved.filter(|p| p.on && p.reaches(map, None) && !(p.set.is_empty() && p.block.is_empty()) && own.iter().any(|t| t.eq_ignore_ascii_case(&p.tag)));
+        let mut out: Vec<TagEdit> = saved.map(|p| TagEdit { tag: p.tag, was: None, block: p.block, set: p.set }).collect();
+        out.extend(mesh.tags.iter().filter_map(|(_, _, id)| edit_lines::of_tag(&self.tags, *id)));
         out
     }
 
@@ -206,7 +238,7 @@ impl App {
     /// Put what the level has from other maps, and its flocks, into the play
     /// copy `file` of `map`, which was written without. `None` when it has
     /// nothing; the copy is as it was when this fails.
-    pub fn brought_into(&self, file: &Path, map: &str) -> Result<Option<String>, String> {
+    pub fn brought_into(&mut self, file: &Path, map: &str) -> Result<Option<String>, String> {
         let placed = self.brought_placed();
         let flocks = self.session.creatures_doc().map_err(|e| format!("the flocks are not in this play copy: {e}"))?;
         if placed.is_empty() && flocks.is_none() {
@@ -232,17 +264,26 @@ impl App {
         if docs.is_empty() {
             return Ok(None);
         }
-        let mut adds: Vec<Add> = self
-            .place_bring
-            .coming
-            .iter()
-            .filter(|(id, _)| placed.contains(id))
-            .map(|(_, c)| Add { group: fourcc_text(c.key.group), path: c.key.path.clone(), what: What::Taken(c.from.clone()) })
+        let coming: Vec<Coming> = self.place_bring.coming.iter().filter(|(id, _)| placed.contains(id)).map(|(_, c)| c.clone()).collect();
+        let mut adds: Vec<Add> = coming
+            .into_iter()
+            .map(|c| {
+                let drive = self.drive_of(&c.key).as_ref().map(key_text);
+                Add { group: fourcc_text(c.key.group), path: c.key.path, what: What::Taken { from: c.from, drive } }
+            })
             .collect();
         // A copy may name the ones made before it, so all of them go in.
         let copies = if placed.iter().any(|id| self.tags.copied(*id).is_some()) { self.tags.copies() } else { Vec::new() };
         let mut left = Vec::new();
+        // A model of a file comes first: the copies name it.
+        for mesh in copies.iter().filter_map(|(id, _)| self.tags.brought_as(*id).filter(|m| m.model() == Some(*id))) {
+            let edits = self.edits_of_mesh(mesh, map);
+            adds.push(Add { group: "hlmt".into(), path: mesh.path.clone(), what: What::Mesh(mesh.glb.clone(), edits) });
+        }
         for (id, _) in copies {
+            if self.tags.brought_as(id).is_some() {
+                continue;
+            }
             let Some(tag) = self.tags.tag(id) else { continue };
             let (edit, skipped) = edit_lines::whole(&self.tags, id).ok_or_else(|| what(format!("{} does not read", tag.name)))?;
             left.extend(skipped);

@@ -81,7 +81,8 @@ impl Studio {
         let _dense = theme::density(ui, theme::Density::Compact);
         match tab {
             LevelTab::Outliner => self.scenario_window(ui, app, gpu, body, actions),
-            LevelTab::Scripts => self.scripts_bench(ui, app, body, actions),
+            // A page of its own: `screens::script`.
+            LevelTab::Scripts => {}
             LevelTab::Cinematics => self.cinematics_tool(ui, app, body),
             _ => {
                 let key = match tab {
@@ -108,7 +109,7 @@ impl Studio {
             LevelTab::Environment | LevelTab::Lighting | LevelTab::Firefight | LevelTab::Siege | LevelTab::Playtest => {
                 super::super::controls::note(ui, "This tool is for the levels of Halo 2", None);
             }
-            LevelTab::Outliner | LevelTab::Scripts | LevelTab::Cinematics => {}
+            LevelTab::Outliner | LevelTab::Scripts | LevelTab::Cinematics | LevelTab::Sky => {}
         }
     }
 

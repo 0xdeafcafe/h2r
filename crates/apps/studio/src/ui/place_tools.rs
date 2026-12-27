@@ -88,6 +88,7 @@ fn area_tip(kind: AreaKind) -> String {
     format!("{}: {how}", kind.label())
 }
 
+/// What entry `i` of `block`'s palette is called.
 pub(super) fn palette_name(app: &App, block: BlockKind, i: usize) -> String {
     let Some(s) = app.session.scenario() else { return format!("{i}") };
     s.block(block)

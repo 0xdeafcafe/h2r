@@ -5,8 +5,9 @@
 //! A tag's editor is not among them: a tag opens in the one editor,
 //! whichever home it was found in.
 use super::world_tool::WorldTool;
+use super::App;
 #[cfg(feature = "native")]
-use super::{Action, App, Doc};
+use super::{Action, Doc};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LevelTab {
@@ -30,10 +31,12 @@ pub enum LevelTab {
     Playtest,
     Scripts,
     Cinematics,
+    /// What is in the sky, a page of its own.
+    Sky,
 }
 
 impl LevelTab {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Outliner,
         Self::Environment,
         Self::Lighting,
@@ -44,6 +47,7 @@ impl LevelTab {
         Self::Playtest,
         Self::Scripts,
         Self::Cinematics,
+        Self::Sky,
     ];
 
     pub fn label(self) -> &'static str {
@@ -58,6 +62,7 @@ impl LevelTab {
             Self::Playtest => "Playtest",
             Self::Scripts => "Scripts",
             Self::Cinematics => "Cinematics",
+            Self::Sky => "Sky",
         }
     }
 
@@ -79,6 +84,7 @@ impl LevelTab {
             Self::Playtest => "playtest",
             Self::Scripts => "scripts",
             Self::Cinematics => "cinematics",
+            Self::Sky => "sky",
         }
     }
 
@@ -91,6 +97,7 @@ impl LevelTab {
             "playtest" => Self::Playtest,
             "scripts" => Self::Scripts,
             "cinematics" => Self::Cinematics,
+            "skybox" => Self::Sky,
             _ => return None,
         })
     }
@@ -112,6 +119,14 @@ impl LevelTab {
         Self::ALL
             .into_iter()
             .find(|tab| tab.id().eq_ignore_ascii_case(text) || tab.label().eq_ignore_ascii_case(text))
+    }
+}
+
+/// The browser's level has no tabs: which it would be goes by the tool.
+#[cfg(not(feature = "native"))]
+impl App {
+    pub fn level_tab(&self) -> Option<LevelTab> {
+        self.session.is_open().then(|| LevelTab::of_tool(self.world_tool()))
     }
 }
 

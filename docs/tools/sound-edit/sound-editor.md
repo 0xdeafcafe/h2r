@@ -1,7 +1,6 @@
 # The many-track sound editor
 
-Status: Built, but for recording, the volume line, pictures and looping
-sounds, which the core has and Studio does not.
+Status: Built.
 Code: `crates/tools/sound-edit/src/project.rs` (`Project`), `mix.rs` (`Mixer`), `mix/work.rs` (`Mixer::work`), `pool.rs` (`Loading`), `mixdown.rs`, `overview.rs`, `spectrogram.rs`. Tests: the `*_tests.rs` beside each.
 Switch: none.
 
@@ -98,18 +97,19 @@ of a waveform or one column of a spectrogram.
 | Snap a drag | `Snap::at` for a point, `Snap::clip` for a clip |
 | Avoid a click at a cut | `Audio::zero_crossing` |
 | Gain, pan, mute, solo, fades | the fields of `clip_mut(id)` and `track_mut(id)` |
-| Volume lines | `Envelope::set`, `shift`, `remove` on `volume` |
+| Volume lines | `Envelope::set`, `drag`, `remove_all` on `volume` |
 | Effects | `Chain::insert`, `remove`, `reorder`, `slot_mut(i)?.on` |
 | Markers, labels, loop points | `add_marker`, `add_label`, `mark_mut`, `loop_points` |
 | Play | `Mixer::begin(&project, &pool)`, `render(&mut block)`, `seek`, `position`, `frames` |
 | Hear an edit | `Mixer::change(&project, &pool)`, then `work(more)` once a frame |
 | Say what is catching up | `Mixer::catching_up`, or `behind` for which clips and tracks |
-| Record | `Take::start`, `append` with each block, `finish`; `choose_take` between takes |
+| Record | `Take::start`, `append` with each block, `late` once it is known, `finish` where it goes; `choose_take` between takes |
 | Draw a waveform | `Overviews::get(&audio).columns(..)`, then `work(more)` and `tidy()` once a frame |
 | Draw a spectrogram | `Spectrogram::want(&view)`, `work(more)`, `picture(&view)` once a frame |
 | Draw a clip after its effects | `Mixer::clip_sound(id)`, or the source with none on |
 | Save as a sound | `mixdown(&project, &pool, range, &output)`, `Wave::to_wav` |
-| Save a looping sound | `loop_parts(&project, &pool, &output, seam_ms)` |
+| Save a looping sound | `loop_parts(&project, &pool, &output, seam_ms)`, or `LoopMix::new(samples, rate, &output)` once and `cut(points, seam_ms)` at each loop that is tried |
+| Say how a loop joins | `LoopParts::join(ms)`: the samples on both sides, and `clicks()` |
 
 A column of a waveform that is not worked out is `None`. A spectrogram
 counts its own in `Picture::missing` and draws them from a further zoom if one
@@ -155,15 +155,16 @@ undo what an agent does. They are on the one in front, or the one `mix` names.
 
 | Method | Params | Does |
 |---|---|---|
-| `mix.open` | `{file}`, `{package, source}`, `{tag, range?, permutation?}` or `{}` for a new one; `wait?` | Opens it in front. Its files are read in the background: `reading` counts them |
+| `mix.open` | `{file}`, `{package, source}`, `{tag, range?, permutation?}`, `{tag: "lsnd:...", track?, alternate?, permutation?}` or `{}` for a new one; `wait?` | Opens it in front. Its files are read in the background: `reading` counts them |
 | `mix.read` | `{}` | The document as `project`, and what is picked, playing, unsaved and `behind`. `open` lists every open sound |
-| `mix.save` | `{package?}` | Writes the finished take, the document and its files into a package. `clipped` counts the samples cut to fit |
+| `mix.save` | `{package?}` | Writes the finished take, the document and its files into a package. `clipped` counts the samples cut to fit. One that goes into a looping sound is cut into its start, loop and end |
 | `mix.source` | `{file}` or `{tag}`, `{track?, at?, wait?}` | Brings a sound in as a new clip, on a track of its own when `track` is left out |
-| `mix.target` | `{tag?, permutation?, class?, distance?, pitch_cents?}` or `{clear: true}` | Sets where it goes. A field left out stays, and one that is `null` is as the game's sound has it |
+| `mix.target` | `{tag?, permutation?, looping?: {track, alternate}, class?, distance?, pitch_cents?}` or `{clear: true}` | Sets where it goes. A `tag` that starts `lsnd:` is a looping sound, its first track unless `looping` says. A field left out stays, and one that is `null` is as the game's sound has it |
 | `mix.undo` | `{op?: "undo" \| "redo", steps?}` | `undone` names the steps |
-| `mix.play` | `{from?, to?, repeat?, away?}` | Plays at once: what is `behind` is heard as it was. `away` is a distance in world units, and `heard_db` how much quieter it is there |
+| `mix.play` | `{from?, to?, repeat?, away?}` or `{join: true}` | Plays at once: what is `behind` is heard as it was. `join` is the loop's end into its start, over and over. `away` is a distance in world units, and `heard_db` how much quieter it is there |
 | `mix.stop` | `{stay?}` | The playhead goes back to where play began, or stays |
-| `mix.measure` | `{clip?, from?, to?, bins?, wait?}` | `peak_db`, `over` (samples too loud for a file) and a clip's waveform. `NOT_YET` while it is being worked out |
+| `mix.record` | `{op?: "state" \| "start" \| "stop", at?, track?}` | `{on, recording, seconds, level_db, peak_db, clip}`. `REFUSED` while the microphone is off: only a person can turn it on, by pressing Record in the window. No call can |
+| `mix.measure` | `{clip?, from?, to?, bins?, join?, wait?}` | `peak_db`, `over` (samples too loud for a file), a clip's waveform, and with `join` how the loop's end meets its start: `{jump, usual, clicks, start_ms, loop_ms, end_ms}`. `NOT_YET` while it is being worked out |
 
 ```json
 {"method":"mix.open","params":{"package":"mine","source":"sounds/boing.wav","wait":true}}
@@ -183,12 +184,14 @@ one that has changed needs `mix.save` and a new start first.
 | Method | Params | Answer adds |
 |---|---|---|
 | `mix.pick` | `{from?, to?, tracks?, clips?, track?, head?}` | What is picked on the screen. No step of undo |
+| `mix.look` | `{lines?: "none" \| "clips" \| "tracks", spectrograms?: [track id], scale?: "mel" \| "octaves" \| "even"}` | How the screen draws it, as it is after the call. No step of undo |
 | `mix.range` | `{op: "cut" \| "copy" \| "delete" \| "silence" \| "keep" \| "double", ripple?}` and what it is on, or `{op: "paste", at?, track?, ripple?}` | `{clips: [id]}`: the new or changed ones |
 | `mix.change` | `{op: "volume" \| "fade_in" \| "fade_out" \| "fade_across" \| "level" \| "pitch" \| "stretch" \| "reverse", amount?, shape?, frames?}` and what it is on, or `{op: "finished_volume", amount}` | `{clips: [id]}` |
-| `mix.clip` | by `op`: `set {clips, name?, gain_db?, pan?, mute?, fade_in?, fade_out?}`, `move {clips, by?, rows?, ripple?}`, `trim {clip, edge: "start" \| "end", to, ripple?}`, `split {clips?, at?}` | `{clips: [id]}` |
+| `mix.clip` | by `op`: `set {clips, name?, gain_db?, pan?, mute?, fade_in?, fade_out?}`, `move {clips, by?, rows?, ripple?}`, `trim {clip, edge: "start" \| "end", to, ripple?}`, `split {clips?, at?}`, `take {clip}`: of several recorded over one another, the one that is heard | `{clips: [id]}` |
 | `mix.track` | by `op`: `add {name?}`, `remove {track}`, `move {track, to}`, `set {track, name?, gain_db?, pan?, mute?, solo?}` | `{track}` |
 | `mix.effect` | `{on: {clip} \| {track} \| {finished: true}}` and by `op`: `add {effect, at?}`, `set {index, effect?, enabled?}`, `move {from, to}`, `remove {index}`, `voice {name: "radio" \| "helmet"}` | `{effects: [{on, effect}]}` |
-| `mix.mark` | `{op: "loop", from, to}` or `{op: "unloop"}` | `{loop}` |
+| `mix.line` | `{on: {clip} \| {track} \| {finished: true}}` and by `op`: `add {at, db?}`, `move {index, at?, db?}`, `remove {index}`, `clear`. `at` is from the start of a clip, or of the sound | `{points: [{at, db}]}` |
+| `mix.mark` | `{op: "loop", from, to}`, `{op: "unloop"}` or `{op: "blend", ms}`: how much of the loop's end turns into its start | `{loop, blend_ms}` |
 
 ```json
 {"method":"mix.range","params":{"op":"cut","from":1000,"to":9000,"tracks":[1,2]}}
@@ -196,6 +199,7 @@ one that has changed needs `mix.save` and a new start first.
 {"method":"mix.clip","params":{"op":"split","clips":[4],"at":22050}}
 {"method":"mix.track","params":{"op":"set","track":1,"gain_db":-3,"pan":0.2}}
 {"method":"mix.effect","params":{"on":{"clip":4},"op":"add","effect":{"kind":"high_pass","hz":120}}}
+{"method":"mix.line","params":{"on":{"clip":4},"op":"add","at":11025,"db":-12}}
 {"method":"mix.mark","params":{"op":"loop","from":11025,"to":88200}}
 ```
 
@@ -204,7 +208,8 @@ one that has changed needs `mix.save` and a new start first.
 - Clips that overlap both play. A paste without a ripple lays over what is
   there.
 - `Ripple::All` moves whole clips on the tracks that are not edited, and never
-  cuts them.
+  cuts them. `Ripple::Tracks` moves the markers and the loop too when no other
+  track has a clip.
 - A clip's fade out silences the tail of its echo or reverb too. With no fade
   out the tail rings on past the clip.
 - An echo or reverb tail ends where it is 60 dB down, or after 30 s.

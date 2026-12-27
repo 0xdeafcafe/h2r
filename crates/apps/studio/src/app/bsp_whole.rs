@@ -25,15 +25,22 @@ use std::sync::Arc;
 use geometry_edit::mesh_edit::math;
 use geometry_edit::mesh_edit::{Affine, Falloff, MergeAt, Mesh, MeshOp, SelectHow, SelectMode};
 use geometry_edit::whole::{Dab, Pull, Steps, SurfaceHit, Whole};
-use geometry_edit::{CollisionState, Target, TargetKind, changes_surface};
+#[cfg(feature = "native")]
+use geometry_edit::GeometrySession;
+use geometry_edit::{CollisionState, Target, TargetKind, TargetRead, changes_surface};
 use map::TagId;
-use scenario_edit::geometry::{Camera, Ray, RawFiles};
+#[cfg(feature = "native")]
+use scenario_edit::geometry::RawFiles;
+use scenario_edit::geometry::{Camera, Ray};
+#[cfg(feature = "native")]
+use scenario_edit::save::MapSource;
 
 use super::App;
 use super::bsp_areas::AreaMode;
 use super::bsp_build::{BuildOp, BuildTools, Trying};
 use super::mesh_tool::{self, ToolKey};
 use super::side_reads::{Kind, Then, Want};
+#[cfg(feature = "native")]
 use super::textures::BitmapAction;
 use crate::viewport::desk::Desk;
 
@@ -74,6 +81,23 @@ pub struct WholeMaterial {
     pub name: String,
     /// The bitmap a paint stroke on its faces lands in.
     pub base: Option<TagId>,
+}
+
+/// A whole structure as it is read, to open: its meshes and its materials.
+pub(super) struct StructureRead {
+    pub(super) targets: Vec<TargetRead>,
+    pub(super) materials: Vec<WholeMaterial>,
+}
+
+/// Read structure `tag` of `source`, with `instances` its instanced
+/// definitions too. It touches no session, so it runs anywhere.
+#[cfg(feature = "native")]
+pub(super) fn read_structure(source: &MapSource, tag: TagId, instances: bool) -> Result<StructureRead, String> {
+    let mut map = source.open().map_err(|e| e.to_string())?;
+    let mut raw = RawFiles::open(source).map_err(|e| e.to_string())?;
+    let materials = read_materials(&mut map, tag);
+    let targets = GeometrySession::read_structure(&mut map, &mut raw, tag, instances).map_err(|e| e.to_string())?;
+    Ok(StructureRead { targets, materials })
 }
 
 /// The tools' settings in the Geometry tool while the whole BSP is open:
@@ -258,6 +282,9 @@ pub struct WholeStatus {
 /// Why no whole BSP is open.
 pub const NOT_OPEN: &str = "no whole BSP is open (bsp.whole.open)";
 
+/// Why a picture is not painted on the level in a page.
+pub const NO_PAINT: &str = "Not in the browser: a texture is painted in the Picture editor's documents, and the page has none";
+
 /// A selection op only reads or sets the selection.
 fn is_selection_op(op: &MeshOp) -> bool {
     !changes_surface(op)
@@ -379,6 +406,10 @@ impl App {
 
     /// [`WholeAction::Open`].
     fn whole_open(&mut self, tag: Option<TagId>, instances: bool) -> Result<(), String> {
+        #[cfg(not(feature = "native"))]
+        if self.areas_wait(super::Action::Bsp(super::bsp_edit::BspAction::Whole(WholeAction::Open { tag, instances }))) {
+            return Ok(());
+        }
         let groups = self.bsp_groups();
         let tag = tag
             .or(self.areas.selected.map(|t| t.tag))
@@ -388,30 +419,33 @@ impl App {
         if group.clusters.iter().chain(&group.instances).all(|r| !r.local) {
             return Err("this BSP belongs to a shared cache and cannot be saved here".into());
         }
+        #[cfg(not(feature = "native"))]
+        if let Some(why) = self.whole_refusal(tag) {
+            return Err(why);
+        }
         let want = Want::Structure { rev: self.session.world_rev(), tag, instances };
         let again = super::bsp_edit::BspAction::Whole(WholeAction::Open { tag: Some(tag), instances });
         if self.read_waits(&want, Some(Then::Run(super::Action::Bsp(again)))) {
             return Ok(());
         }
-        let source = self.session.source().cloned().ok_or("no map is open")?;
-        let mut map = source.open().map_err(|e| e.to_string())?;
-        let read = self.take_structure(&want).transpose()?;
+        let read = match self.take_structure(&want) {
+            Some(read) => read?,
+            #[cfg(feature = "native")]
+            None => read_structure(&self.session.source().cloned().ok_or("no map is open")?, tag, instances)?,
+            // It was in a moment ago, or this would still wait.
+            #[cfg(not(feature = "native"))]
+            None => return Err("the level's geometry was not read".into()),
+        };
         // One area at a time was the tab's edit mode: leave it, keeping its edits.
         if let Some(open) = self.modeling.session.active {
             self.modeling.session.close(open);
         }
         let keep = self.bsp.keep_collision;
         self.modeling.session.keep_collision(tag, keep);
-        let opened = match read {
-            Some(read) => self.modeling.session.open_structure_read(read),
-            None => {
-                let mut raw = RawFiles::open(&source).map_err(|e| e.to_string())?;
-                self.modeling.session.open_structure(&mut map, &mut raw, tag, instances).map_err(|e| e.to_string())?
-            }
-        };
+        let StructureRead { targets, materials } = read;
+        let opened = self.modeling.session.open_structure_read(targets);
         self.areas.mode = AreaMode::Geometry;
         self.areas.hover = None;
-        let materials = read_materials(&mut map, tag);
         self.bsp.health = None;
         self.bsp.whole =
             Some(WholeBsp { tag, instances, materials, drag: None, trying: None, painting: None, last_painted: None });
@@ -525,7 +559,7 @@ impl App {
                     if m.selection().mode() != mode {
                         ops.push(MeshOp::Mode { mode });
                     }
-                    let ids = crate::api::bsp_mesh::box_ids(m, mode, lo, hi);
+                    let ids = box_ids(m, mode, lo, hi);
                     if !ids.is_empty() || how == SelectHow::Set {
                         ops.push(MeshOp::Select { ids, how });
                     }
@@ -724,6 +758,7 @@ impl App {
     /// the base map of its face's shader, painted with the Textures tool's
     /// brush as one stroke. A jump to another bitmap, or across a texture
     /// seam (more than four brush widths), starts a new stroke.
+    #[cfg(feature = "native")]
     fn whole_paint(&mut self, ray: Ray) -> Result<(), String> {
         let Some(hit) = self.desk().whole_hit(&ray) else {
             return Ok(());
@@ -764,6 +799,7 @@ impl App {
 
     /// [`WholeAction::PaintEnd`]: the stroke kept as one undo step of
     /// the bitmap.
+    #[cfg(feature = "native")]
     fn whole_paint_end(&mut self) {
         if let Some(w) = &mut self.bsp.whole
             && w.painting.take().is_some()
@@ -772,6 +808,15 @@ impl App {
             let _ = self.bitmap_action(BitmapAction::StrokeEnd);
         }
     }
+
+    /// The page paints on no picture of the disc.
+    #[cfg(not(feature = "native"))]
+    fn whole_paint(&mut self, _: Ray) -> Result<(), String> {
+        Err(NO_PAINT.into())
+    }
+
+    #[cfg(not(feature = "native"))]
+    fn whole_paint_end(&mut self) {}
 
     /// How many faces of the whole BSP use each material.
     pub fn whole_material_faces(&self) -> std::collections::BTreeMap<u16, usize> {
@@ -855,7 +900,7 @@ pub fn whole_mode(refs: &[(Target, &Mesh)]) -> SelectMode {
 /// tag id at +0xc (docs/formats/map/map-format.md), and each shader's base
 /// map (`native_render::load::base_map`). A BSP whose list does not read
 /// has none (and retexturing and painting say so).
-fn read_materials<R: std::io::Read + std::io::Seek>(map: &mut map::Map<R>, tag: TagId) -> Vec<WholeMaterial> {
+pub(super) fn read_materials<R: std::io::Read + std::io::Seek>(map: &mut map::Map<R>, tag: TagId) -> Vec<WholeMaterial> {
     let shaders = (|| -> Option<Vec<TagId>> {
         let t = map.tag(tag).ok()?.clone();
         let location = t.location?;
@@ -886,6 +931,20 @@ pub(super) fn material_at<R: std::io::Read + std::io::Seek>(map: &mut map::Map<R
             .map_or_else(|| format!("material {index}"), |n| n),
         shader: shader.map(|(id, _)| id),
         base,
+    }
+}
+
+/// The elements of `mode`'s kind inside the world box `lo` to `hi`: a
+/// vertex inside it, an edge or a face with every vertex inside.
+pub fn box_ids(mesh: &Mesh, mode: SelectMode, lo: [f32; 3], hi: [f32; 3]) -> Vec<u32> {
+    let inside = |v| {
+        let q = mesh.position(v);
+        (0..3).all(|k| q[k] >= lo[k].min(hi[k]) && q[k] <= lo[k].max(hi[k]))
+    };
+    match mode {
+        SelectMode::Vert => mesh.vert_ids().filter(|&v| inside(v)).map(|v| v.0).collect(),
+        SelectMode::Edge => mesh.edge_ids().filter(|&e| mesh.edge_verts(e).into_iter().all(inside)).map(|e| e.0).collect(),
+        SelectMode::Face => mesh.face_ids().filter(|&f| mesh.face_verts(f).into_iter().all(inside)).map(|f| f.0).collect(),
     }
 }
 

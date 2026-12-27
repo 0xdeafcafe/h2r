@@ -58,8 +58,12 @@ use tags::repo::TagFormat;
 
 use super::live::{Change, Class};
 
+#[cfg(feature = "native")]
+mod brought;
 mod copies;
 pub mod strings;
+#[cfg(feature = "native")]
+pub(crate) use brought::{Brought, BroughtMap};
 
 #[cfg(test)]
 thread_local! {
@@ -428,8 +432,8 @@ struct Loaded {
     by_id: HashMap<TagId, usize>,
     /// Group → (parent, grandparent), for reference filters.
     parents: HashMap<FourCC, [Option<FourCC>; 2]>,
-    strings: Vec<Option<String>>,
-    string_ids: HashMap<String, u32>,
+    strings: Arc<Vec<Option<String>>>,
+    string_ids: Arc<HashMap<String, u32>>,
     /// String IDs added, after the map's own.
     new_strings: Vec<String>,
     /// Virtual address of `meta[0]`.
@@ -463,6 +467,10 @@ struct Loaded {
     left: BTreeMap<u32, (u32, u32)>,
     /// The tags a package adds: copies of the map's own ([`copies`]).
     copies: BTreeMap<TagId, copies::Copied>,
+    /// The models brought in as mesh files, and the map they are drawn from
+    /// ([`brought`]).
+    #[cfg(feature = "native")]
+    brought: Option<Arc<BroughtMap>>,
 }
 
 /// The elements of a grown list where they lie in `Loaded::ext`.
@@ -617,8 +625,8 @@ pub struct TagDoc {
     /// The reverse reference index over the map's tags, as built for
     /// `rev` ([`Self::reverse_index`], read by `tag_api::uses`).
     pub(super) uses_cache: std::cell::RefCell<(u64, std::sync::Arc<super::tag_api::UsesIndex>)>,
-    /// Every use of every name, by [`Self::rev`] (`app::string_ids`).
-    pub(super) string_uses_cache: std::cell::RefCell<(u64, std::sync::Arc<super::string_ids::Index>)>,
+    /// Every use of every name (`app::string_ids`).
+    pub(super) string_uses_cache: std::cell::RefCell<super::string_ids::Counting>,
     /// The lists the game finds entries of by name
     /// ([`super::string_ids::SORTED`]), which every edit leaves in order.
     pub(crate) searched: &'static [([u8; 4], &'static str)],
@@ -791,8 +799,8 @@ impl TagDoc {
     }
 
     /// A worker's read view of the current tag values, including unsaved
-    /// edits and grown blocks. The file's immutable metadata and BSP bytes
-    /// are shared; a later write changes only the editor's overlay.
+    /// edits and grown blocks. The file's immutable metadata, BSP bytes and
+    /// strings are shared; a later write changes only the editor's overlay.
     pub(super) fn search_snapshot(&self) -> Self {
         let mut snapshot = Self::new(self.registry);
         snapshot.loaded = self.loaded.clone();
@@ -912,8 +920,8 @@ impl TagDoc {
             tags,
             by_id,
             parents,
-            strings,
-            string_ids,
+            strings: Arc::new(strings),
+            string_ids: Arc::new(string_ids),
             new_strings: Vec::new(),
             base,
             meta: Arc::new(meta),
@@ -927,6 +935,8 @@ impl TagDoc {
             allocs: BTreeMap::new(),
             left: BTreeMap::new(),
             copies: BTreeMap::new(),
+            #[cfg(feature = "native")]
+            brought: None,
         });
         self.rev += 1;
         self.shape_rev += 1;
@@ -945,6 +955,7 @@ impl TagDoc {
         self.error = None;
         self.shared_ok.clear();
         self.shared_writes.clear();
+        self.string_uses_cache = Default::default();
         self.rev += 1;
         self.shape_rev += 1;
     }
@@ -1274,6 +1285,7 @@ impl TagDoc {
         if !overlay.is_empty() {
             l.overlay.insert(region, overlay);
         }
+        self.string_uses_cache.get_mut().wrote(address, bytes.len() as u32);
         self.rev += 1;
     }
 
@@ -2052,8 +2064,11 @@ impl TagDoc {
         }
         self.changed_step(&step);
         if let Some(l) = self.loaded.as_mut() {
-            let keep = l.new_strings.len().saturating_sub(step.strings.len());
-            l.new_strings.truncate(keep);
+            // They stay when a package's tags took theirs after them: a
+            // string's value is its place.
+            if l.new_strings.ends_with(&step.strings) {
+                l.new_strings.truncate(l.new_strings.len() - step.strings.len());
+            }
             for (t, _) in step.made.iter().rev() {
                 l.drop_copy(t.id);
             }
@@ -2089,7 +2104,9 @@ impl TagDoc {
         }
         self.changed_step(&step);
         if let Some(l) = self.loaded.as_mut() {
-            l.new_strings.extend(step.strings.iter().cloned());
+            if !step.strings.iter().all(|s| l.new_strings.contains(s)) {
+                l.new_strings.extend(step.strings.iter().cloned());
+            }
         }
         if !step.strings.is_empty() || !step.made.is_empty() {
             self.rev += 1;

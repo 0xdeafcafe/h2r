@@ -1,13 +1,13 @@
 //! Rows: a tree's and a list's, and a table's head and rows.
 
-use dear_imgui_rs::{Key, MouseButton, Ui};
+use dear_imgui_rs::{Key, MouseButton, TextureId, Ui};
 
 use super::button::Tool;
 use super::field::Change;
 use super::icon::{self, Icon};
 use super::tokens::{self as t, size, space};
 use super::tips::{Bound, Tip};
-use super::touch::{Touch, aside, end_at, fill, label, line, mid, text, tight, touch};
+use super::touch::{Touch, aside, cut_to, end_at, fill, label, line, mid, text, tight, touch};
 use crate::theme;
 
 /// What a row's fill says: selected, in a pane that has the keyboard or
@@ -19,6 +19,9 @@ pub(super) fn row_fill(on: &Touch, selected: bool, focused: bool) -> [f32; 4] {
         _ => on.ease(theme::FLAT_BUTTON, t::POPUP_HOVER, t::BUTTON_PRESS),
     }
 }
+
+/// The picture a row may have.
+const PICTURE: [f32; 2] = [26.0, 16.0];
 
 /// The colours of a row's words and of its note.
 fn inks(lit: bool, dim: bool, change: Change) -> [[f32; 4]; 2] {
@@ -51,6 +54,8 @@ pub(crate) struct Row<'a> {
     id: &'a str,
     words: &'a str,
     icon: Option<Icon>,
+    picture: Option<TextureId>,
+    tick: Option<bool>,
     of: &'a str,
     note: &'a str,
     depth: usize,
@@ -74,6 +79,19 @@ impl<'a> Row<'a> {
 
     pub(crate) fn icon(mut self, icon: Icon) -> Self {
         self.icon = Some(icon);
+        self
+    }
+
+    /// A small picture of it in the place of its icon, when there is one.
+    pub(crate) fn picture(mut self, picture: Option<TextureId>) -> Self {
+        self.picture = picture;
+        self
+    }
+
+    /// A tick before all else: a press anywhere on the row, or Space, is a
+    /// click, which is the caller's to flip it with.
+    pub(crate) fn tick(mut self, on: bool) -> Self {
+        self.tick = Some(on);
         self
     }
 
@@ -179,7 +197,18 @@ impl<'a> Row<'a> {
             }
             at += size::ARROW;
         }
-        if let Some(icon) = self.icon {
+        if let Some(ticked) = self.tick {
+            super::button::tick_face(&dl, [at, mid(y, size::ROW, size::CHECK)], ticked, on.ease(t::DIM, t::TEXT, t::ACCENT));
+            at += size::CHECK + space::ICON;
+        }
+        if let Some(picture) = self.picture {
+            let faint = if self.dim && !lit { 0.4 } else { 1.0 };
+            let a = [at, mid(y, size::ROW, PICTURE[1])];
+            let b = [a[0] + PICTURE[0], a[1] + PICTURE[1]];
+            ui.get_window_draw_list().add_image(picture, a, b, [0.0; 2], [1.0; 2], theme::ink([1.0, 1.0, 1.0, faint]));
+            line(&dl, a, b, t::FIELD_LINE);
+            at = b[0] + space::ICON;
+        } else if let Some(icon) = self.icon {
             let faint = if self.dim && !lit { 0.5 } else { 1.0 };
             icon::draw_at(ui, icon, [at, icon_y], size::ICON, faint);
             at += size::ICON + space::ICON;
@@ -191,7 +220,10 @@ impl<'a> Row<'a> {
         let note = theme::fit(ui, self.note, ((end - at) * 0.5).max(0.0));
         let note_w = if note.is_empty() { 0.0 } else { ui.calc_text_size(&note)[0] + space::WORD };
         let shown = if self.changed { format!("{} *", self.words) } else { self.words.to_owned() };
-        let name_w = text(ui, &dl, at, y, size::ROW, end - note_w - at, ink, &shown);
+        // Its whole name is in its tip.
+        let room = (end - note_w - at).max(0.0);
+        cut_to(&shown, &theme::fit(ui, &shown, room));
+        let name_w = text(ui, &dl, at, y, size::ROW, room, ink, &shown);
         let of_at = at + name_w + space::WORD;
         if !self.of.is_empty() && of_at < end - note_w {
             text(ui, &dl, of_at, y, size::ROW, end - note_w - of_at, if lit { t::ON_SELECTED_NOTE } else { t::DIM }, self.of);

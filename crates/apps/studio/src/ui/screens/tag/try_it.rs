@@ -29,15 +29,6 @@ use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{end_at, mid, scroll};
 use crate::ui::shell::Cx;
 
-/// A tab's word and what it is for.
-pub(super) fn tab(kind: Kind) -> (&'static str, &'static str) {
-    match kind {
-        Kind::Drive => ("Drive", "Puts you in it, in the running game"),
-        Kind::Fire => ("Fire", "Puts it in your hands, in the running game"),
-        Kind::Damage => ("Damage", "Hurts it, here and in the running game"),
-    }
-}
-
 fn icon(kind: Kind) -> Icon {
     match kind {
         Kind::Drive => Icon::Vehicle,
@@ -116,7 +107,7 @@ fn playing(cx: &mut Cx<'_, '_>, kind: Kind, [w, h]: [f32; 2]) {
     let at = [x + ((w - shape[0]) * 0.5).round(), y + size::PANE_TOOLS + ((room[1] - shape[1]) * 0.5).round()];
     ui.set_cursor_screen_pos(at);
     let tip = Tip::new("The running game", "A click gives it the keys, the mouse and the controller. Escape takes them back");
-    let hit = Stage { id: "tag-try-game", tip, picture: texture, icon: icon(kind), words: &words, busy }.show(ui, shape);
+    let hit = Stage { id: "tag-try-game", tip, picture: texture, icon: icon(kind), words: &words, busy }.show_as(ui, shape, &[], None);
     if texture.is_some() && !busy && !popped {
         game_view::play_input(ui, cx.app, hit.touch.hovered, at, shape);
     }

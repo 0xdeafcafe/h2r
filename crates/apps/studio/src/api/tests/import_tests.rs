@@ -209,7 +209,7 @@ fn a_png_import_copies_it_in_and_the_item_checks_clean() {
     assert_eq!(v["tag"], "tag:bitm:ui\\pogo\\icon");
     assert_eq!(v["source"], "bitmaps/icon.png");
     assert_eq!((v["width"].clone(), v["height"].clone()), (json!(3), json!(2)));
-    assert_eq!((v["format"].clone(), v["bytes"].clone()), (json!("argb8888"), json!(24)));
+    assert_eq!((v["format"].clone(), v["bytes"].clone()), (json!("argb8888"), json!(128)));
     // A new tag is a Shape change.
     assert_eq!(v["class"], "shape");
     let dir = t.path("data/packages/mine");

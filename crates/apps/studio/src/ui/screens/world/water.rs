@@ -32,7 +32,14 @@ use crate::ui::shell::{Cx, Pane, Place, Status};
 use placed::{style_at, style_words};
 
 const STYLE_W: f32 = 84.0;
+#[cfg(feature = "native")]
 const NOT_LISTED: &str = "The game has not listed this level's own water yet";
+#[cfg(not(feature = "native"))]
+const NOT_LISTED: &str = "Not in the browser: a running game lists the water a level came with";
+#[cfg(feature = "native")]
+const LISTED_BY: &str = "The water a level of the disc came with is listed once the game is on it";
+#[cfg(not(feature = "native"))]
+const LISTED_BY: &str = NOT_LISTED;
 
 /// The ways to make water: the options bar's id, icon, name and what it does.
 const WAYS: [(Way, &str, Icon, &str, &str); 3] = [
@@ -300,7 +307,7 @@ impl Water {
             }
         }
         if !cx.app.water.listed {
-            land::say(ui, Level::Info, "The water a level of the disc came with is listed once the game is on it");
+            land::say(ui, Level::Info, LISTED_BY);
         }
         if bodies.is_empty() && sheets.is_empty() {
             land::say(ui, Level::Info, "No water of your own yet. Drag on the ground to draw a sheet of it");

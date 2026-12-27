@@ -175,7 +175,7 @@ editing API that automatically patches the retained bytes.
 | Volume layer `+0c` | sample count | E `0x0004f010`: loop count and reciprocal of count minus one |
 | Volume layer `+04` | bitmap reference | V class/datum; rendering function blobs remain opaque |
 | `snde +08..+34` | twelve environment floats | E `0x0021ece0`, detailed below |
-| `gldf` | whole payload | Opaque; function tables and all fields unreviewed |
+| `gldf +00/+04` | variables block, stride `90` | E `0x000d37f0`; fields in [native-objects-host.md](../../engine/native-render/objects/native-objects-host.md#the-light-over-a-floor) |
 | `weat` | whole payload | Opaque; simulation/rendering blocks unreviewed |
 
 For `snde`, `0x00220790` copies a `0x48`-byte record per environment;

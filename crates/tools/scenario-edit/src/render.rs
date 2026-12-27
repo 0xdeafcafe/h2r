@@ -48,7 +48,7 @@ pub struct HostedBase<'a> {
 mod day_light;
 mod gameplay_batches;
 
-pub use day_light::{DayLight, live as day_live, ratio as day_ratio};
+pub use day_light::{AMBIENT_SHARE, DayLight, SUN_SHARE, live as day_live, ratio as day_ratio};
 
 pub const COLOR_FORMAT: wgpu::TextureFormat = Shading::Linear.target_format();
 /// [`COLOR_FORMAT`] without the sRGB decode: [`Viewport::ui_view`], and
@@ -127,6 +127,26 @@ pub const DEPTH_FORMAT: wgpu::TextureFormat = native_render::frame_graph::target
 /// Background colour (linear): Studio's `theme::VIEWPORT_BG`, sRGB
 /// 31, 29, 28.
 pub const CLEAR: [f64; 3] = [0.0137, 0.0123, 0.0116];
+const BACKGROUND: wgpu::Color = wgpu::Color { r: CLEAR[0], g: CLEAR[1], b: CLEAR[2], a: 1.0 };
+
+/// What draws over the level and under the marks ([`Viewport::render_worn`]):
+/// on the picture as [`UI_FORMAT`], which holds display levels, and its depth.
+pub type Wear<'a> = &'a mut dyn FnMut(&mut wgpu::CommandEncoder, &wgpu::TextureView, &wgpu::TextureView);
+
+/// What the target holds as the viewport's own passes begin.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Under {
+    Nothing,
+    /// The game renderer's frame.
+    Frame,
+    /// The level's own shape, and all that lies over it.
+    Level,
+}
+
+/// `light` as the level's shader adds it: `part` of what a lit surface has.
+fn share(light: [f32; 3], part: f32) -> [f32; 4] {
+    [light[0] * part, light[1] * part, light[2] * part, 0.0]
+}
 
 /// One placed copy of a mesh: model-space axes scaled, the translation,
 /// and a tint (rgb multiplies; alpha mixes in the selection highlight).
@@ -191,6 +211,11 @@ struct Uniforms {
     /// The backdrop's colour around the level ([`backdrop`]): linear rgb,
     /// w 1 when set. Read by the backdrop shader only.
     backdrop: [f32; 4],
+    /// The light the level is shown in ([`DayLight`]): toward the lamp, w 1
+    /// when there is one, the lamp's and the sky's shares of a lit surface.
+    lamp: [f32; 4],
+    lamp_light: [f32; 4],
+    around: [f32; 4],
 }
 
 /// The backdrop's colour around the level: the map's fog colour (linear)
@@ -271,6 +296,10 @@ const SHADER: &str = r#"
 struct U {
     view_proj: mat4x4<f32>, eye: vec4<f32>,
     right: vec4<f32>, up: vec4<f32>, forward: vec4<f32>, lens: vec4<f32>,
+    sun: vec4<f32>, sun_color: vec4<f32>, fog_color: vec4<f32>, fog_range: vec4<f32>,
+    backdrop: vec4<f32>,
+    // Toward the lamp (w 1 with one), its light, and the light all round.
+    lamp: vec4<f32>, lamp_light: vec4<f32>, around: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> u: U;
 // The depth the native world pass writes (native_view::DEPTH_RULE): view
@@ -285,11 +314,12 @@ fn depth_out(clip: vec4<f32>) -> f32 {
     if (u.lens.w < 0.5) { return clip.z; }
     return clamp(floor((1.0 / clip.w) * (D24 * u.lens.z)) / D24, 0.0, 1.0);
 }
-struct V { @builtin(position) clip: vec4<f32>, @location(0) n: vec3<f32>, @location(1) c: vec4<f32> };
+struct V { @builtin(position) clip: vec4<f32>, @location(0) n: vec3<f32>, @location(1) c: vec4<f32>, @location(2) at: vec3<f32> };
 @vertex fn vs(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec4<f32>, @location(3) center: vec3<f32>) -> V {
     var o: V;
     let s = max(1.0, length(center - u.eye.xyz) / GLYPH_DISTANCE);
-    o.clip = u.view_proj * vec4<f32>(center + (p - center) * s, 1.0);
+    o.at = center + (p - center) * s;
+    o.clip = u.view_proj * vec4<f32>(o.at, 1.0);
     o.n = n;
     o.c = c;
     return o;
@@ -301,10 +331,22 @@ fn decoded(c: vec3<f32>) -> vec3<f32> {
     let x = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
     return select(pow((x + vec3<f32>(0.055)) / 1.055, vec3<f32>(2.4)), x / 12.92, x <= vec3<f32>(0.04045));
 }
-@fragment fn fs(v: V) -> O {
+fn shaded(v: V) -> vec3<f32> {
     let l = normalize(vec3<f32>(0.4, 0.3, 0.85));
     let d = abs(dot(normalize(v.n), l));
-    return O(vec4<f32>(decoded(v.c.rgb * (0.3 + 0.7 * d)), 1.0), depth_out(v.clip));
+    return decoded(v.c.rgb * (0.3 + 0.7 * d));
+}
+@fragment fn fs(v: V) -> O {
+    return O(vec4<f32>(shaded(v), 1.0), depth_out(v.clip));
+}
+// The level and its ground, in the light they are shown in when there is one.
+@fragment fn fs_level(v: V) -> O {
+    if (u.lamp.w < 0.5) { return O(vec4<f32>(shaded(v), 1.0), depth_out(v.clip)); }
+    // Of the two sides of a face, the one that is seen.
+    let n = normalize(v.n);
+    let facing = select(-n, n, dot(n, u.eye.xyz - v.at) >= 0.0);
+    let lit = u.around.rgb + u.lamp_light.rgb * max(dot(facing, u.lamp.xyz), 0.0);
+    return O(vec4<f32>(clamp(decoded(v.c.rgb) * lit, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0), depth_out(v.clip));
 }
 @fragment fn fs_overlay(v: V) -> O {
     return O(vec4<f32>(decoded(v.c.rgb), v.c.a), depth_out(v.clip));
@@ -851,6 +893,8 @@ struct OverlayPipelines {
 /// Offscreen renderer for the viewport.
 pub struct Viewport {
     pipeline: wgpu::RenderPipeline,
+    /// The level's shape and its ground, in the light of a [`DayLight`].
+    level_pipeline: wgpu::RenderPipeline,
     overlay_faces: OverlayPipelines,
     overlay_lines: OverlayPipelines,
     blockout_lines: wgpu::RenderPipeline,
@@ -873,6 +917,11 @@ pub struct Viewport {
     uniforms: wgpu::Buffer,
     bind: wgpu::BindGroup,
     world: Option<(wgpu::Buffer, u32)>,
+    /// What stands in place of the parts of the world that are edited
+    /// ([`Self::set_edited`]).
+    edited: Option<(wgpu::Buffer, u32)>,
+    /// The blocks of a ground sheet, each by its cell ([`Self::set_ground`]).
+    ground: BTreeMap<[i32; 2], (wgpu::Buffer, u32)>,
     markers: Option<(wgpu::Buffer, u32)>,
     construction_grid: Option<(wgpu::Buffer, u32)>,
     overlays: BTreeMap<LayerId, OverlayGeometry>,
@@ -959,7 +1008,7 @@ impl Viewport {
             })
         };
         let attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4, 3 => Float32x3];
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let solid = |fragment| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("scenario viewport"),
             layout: Some(&layout),
             vertex: wgpu::VertexState {
@@ -977,13 +1026,14 @@ impl Viewport {
             multisample: Default::default(),
             fragment: Some(wgpu::FragmentState {
                 module: &module,
-                entry_point: Some("fs"),
+                entry_point: Some(fragment),
                 compilation_options: Default::default(),
                 targets: &[Some(COLOR_FORMAT.into())],
             }),
             multiview_mask: None,
             cache: None,
         });
+        let (pipeline, level_pipeline) = (solid("fs"), solid("fs_level"));
 
         let overlay_pipeline = |topology, compare, fragment| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -1228,6 +1278,7 @@ impl Viewport {
         });
         Self {
             pipeline,
+            level_pipeline,
             overlay_faces: overlays(wgpu::PrimitiveTopology::TriangleList),
             overlay_lines: overlays(wgpu::PrimitiveTopology::LineList),
             blockout_lines: overlay_pipeline(wgpu::PrimitiveTopology::LineList, wgpu::CompareFunction::LessEqual, "fs_blockout_edge"),
@@ -1247,6 +1298,8 @@ impl Viewport {
             uniforms,
             bind,
             world: None,
+            edited: None,
+            ground: BTreeMap::new(),
             markers: None,
             construction_grid: None,
             overlays: BTreeMap::new(),
@@ -1452,6 +1505,24 @@ impl Viewport {
         self.world = Self::upload(device, vertices);
         self.scene = None;
         self.atmosphere = AtmosphereUniforms::NONE;
+    }
+    /// The parts of the level that are edited, as they are, beside a world
+    /// that has not got them. An empty list takes them away.
+    pub fn set_edited(&mut self, device: &wgpu::Device, tris: &[Tri]) {
+        self.edited = Self::upload(device, &world_vertices(tris));
+    }
+    /// One block of the ground sheet that lies over the level, in vertices
+    /// that carry their own colour, in place of the one that was at `at`. An
+    /// empty list takes it away.
+    pub fn set_ground(&mut self, device: &wgpu::Device, at: [i32; 2], vertices: &[Vertex]) {
+        match Self::upload(device, vertices) {
+            Some(block) => self.ground.insert(at, block),
+            None => self.ground.remove(&at),
+        };
+    }
+    /// Takes away the blocks of the ground sheet that are not in `cells`.
+    pub fn keep_ground(&mut self, cells: &BTreeSet<[i32; 2]>) {
+        self.ground.retain(|at, _| cells.contains(at));
     }
     pub fn set_markers(&mut self, device: &wgpu::Device, v: &[Vertex]) {
         self.markers = Self::upload(device, v);
@@ -1797,6 +1868,21 @@ impl Viewport {
         size: [u32; 2],
         base: Option<&HostedBase<'_>>,
     ) -> bool {
+        self.render_worn(device, queue, camera, size, base, None)
+    }
+
+    /// [`Self::render_over`], with what `wear` draws over the level and its
+    /// ground and under every mark: the map's own sky, fog and water
+    /// (`level_picture::dress`).
+    pub fn render_worn(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        camera: &Camera,
+        size: [u32; 2],
+        base: Option<&HostedBase<'_>>,
+        wear: Option<Wear<'_>>,
+    ) -> bool {
         let resized = self.ensure_target(device, size);
         let target = self.target.as_ref().expect("just ensured");
         let base = base.filter(|b| b.size == target.size);
@@ -1809,7 +1895,54 @@ impl Viewport {
             enc.copy_texture_to_texture(base.colour.as_image_copy(), target.color.as_image_copy(), extent);
             enc.copy_texture_to_texture(base.depth.as_image_copy(), target.depth.as_image_copy(), extent);
         }
-        self.passes(device, queue, camera, aspect, enc, resized, base.is_some())
+        let mut under = if base.is_some() { Under::Frame } else { Under::Nothing };
+        if let Some(wear) = wear {
+            self.level_pass(&mut enc, target, base.is_some());
+            wear(&mut enc, &target.ui_view, &target.depth_view);
+            under = Under::Level;
+        }
+        self.passes(device, queue, camera, aspect, enc, resized, under)
+    }
+
+    /// The level's shape and its ground alone, for what lies over them.
+    fn level_pass(&self, enc: &mut wgpu::CommandEncoder, target: &Target, based: bool) {
+        let color = if based { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(BACKGROUND) };
+        let depth = if based { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(1.0) };
+        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("scenario viewport level"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &target.color_view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations { load: color, store: wgpu::StoreOp::Store },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &target.depth_view,
+                depth_ops: Some(wgpu::Operations { load: depth, store: wgpu::StoreOp::Store }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_bind_group(0, &self.bind, &[]);
+        if self.overlays_on {
+            self.draw_level(&mut pass);
+        }
+    }
+
+    /// A tool picture's own geometry ([`Self::set_world_vertices`]: a
+    /// block-out piece, a marker sheet's floor) or the level's shape, and the
+    /// ground sheet over it.
+    fn draw_level(&self, pass: &mut wgpu::RenderPass<'_>) {
+        if !self.layers.visible(LayerId::Structure) {
+            return;
+        }
+        pass.set_pipeline(&self.level_pipeline);
+        for (buffer, count) in self.world.iter().chain(&self.edited).chain(self.ground.values()) {
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.draw(0..*count, 0..1);
+        }
     }
 
     /// Writes the scene's and the sky's uniforms for `camera`.
@@ -1850,12 +1983,15 @@ impl Viewport {
                     AtmosphereUniforms::NONE.fog_range
                 },
                 backdrop: backdrop(&self.atmosphere, self.layers.visible(LayerId::Fog)),
+                lamp: self.day.map_or([0.0; 4], |d| [d.to_light[0], d.to_light[1], d.to_light[2], 1.0]),
+                lamp_light: self.day.map_or([0.0; 4], |d| share(d.light, SUN_SHARE)),
+                around: self.day.map_or([0.0; 4], |d| share(d.ambient, AMBIENT_SHARE)),
             }),
         );
     }
 
-    /// The viewport's passes over the target, on `enc` (which holds the
-    /// hosted base's copies when `based`): the editor's glyphs, the
+    /// The viewport's passes over the target, on `enc` (which holds what
+    /// `under` says is drawn already): the editor's glyphs, the
     /// block-out's brushes and the overlays, over the game's frame or, with
     /// none, over the background. The level itself is the game renderer's
     /// alone (docs/apps/studio/frame.md, "One World"): nothing here draws
@@ -1868,15 +2004,11 @@ impl Viewport {
         aspect: f32,
         mut enc: wgpu::CommandEncoder,
         resized: bool,
-        based: bool,
+        under: Under,
     ) -> bool {
+        let based = under != Under::Nothing;
         let target = self.target.as_ref().expect("just ensured");
-        let background = wgpu::LoadOp::Clear(wgpu::Color {
-            r: CLEAR[0],
-            g: CLEAR[1],
-            b: CLEAR[2],
-            a: 1.0,
-        });
+        let background = wgpu::LoadOp::Clear(BACKGROUND);
         let color_attachment = |load| {
             [Some(wgpu::RenderPassColorAttachment {
                 view: &target.color_view,
@@ -1942,14 +2074,13 @@ impl Viewport {
             // then its see-through brushes over them.
             if self.overlays_on {
                 self.draw_brushes(&mut pass, false);
+                if under != Under::Level {
+                    self.draw_level(&mut pass);
+                }
                 pass.set_pipeline(&self.pipeline);
-                // A tool picture's own geometry ([`Self::set_world_vertices`]:
-                // a block-out piece, a marker sheet's floor), then the glyphs.
-                for (id, geometry) in [(LayerId::Structure, &self.world), (LayerId::Markers, &self.markers)] {
-                    if let Some((buffer, count)) = geometry.as_ref().filter(|_| self.layers.visible(id)) {
-                        pass.set_vertex_buffer(0, buffer.slice(..));
-                        pass.draw(0..*count, 0..1);
-                    }
+                if let Some((buffer, count)) = self.markers.as_ref().filter(|_| self.layers.visible(LayerId::Markers)) {
+                    pass.set_vertex_buffer(0, buffer.slice(..));
+                    pass.draw(0..*count, 0..1);
                 }
                 if self.layers.transparent_geometry {
                     self.draw_brushes(&mut pass, true);

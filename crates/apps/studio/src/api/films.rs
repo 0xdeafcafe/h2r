@@ -3,7 +3,8 @@
 //! data root that exists (`app::films::data_roots`); `film.open` plays a
 //! film in Studio's one game session through the theater player, and
 //! `film.control` drives it with the player's `theater.*` methods.
-//! `films.clips.*` lists, plays, makes, renames and deletes Theater's saved
+//! `films.page` is the Captures page's own state.
+//! `films.clips.*` lists, plays, makes, renames, trims and deletes Theater's saved
 //! clips (`<data root>/films/theater-clips.json`).
 
 use std::path::PathBuf;
@@ -15,20 +16,20 @@ use studio_proto::{code, method as m};
 
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
-use crate::app::films::{self, CameraRequest, Clip, FilmOp, Item, Kind, Phase, Sort};
+use crate::app::films::{self, CameraRequest, Clip, FilmOp, Item, Key, Kind, Only, Phase, Sort};
 
 const FILMS_LIST: MethodDef = def(
     m::FILMS_LIST,
-    "The owner's films (`<data root>/films/*.h2film`) from every data root that exists (the active one, and `data` and `data-vr` beside it), each read from its header: map, game type, variant, start time, length in ticks and seconds, players with team and score, and size. `search` keeps rows whose map, game type, variant, player or file name holds it; `sort` orders them (newest, oldest, largest, longest, map). `root` reads that data root alone",
-    r#"{"search?":"string","sort?":"newest|oldest|largest|longest|map","root?":"string (a data root)"}"#,
+    "The owner's films (`<data root>/films/*.h2film`) from every data root that exists (the active one, and `data` and `data-vr` beside it), each read from its header: map, game type, variant, start time, length in ticks and seconds, players with team and score, and size. `search` keeps rows whose map, game type, variant, player or file name holds it; `sort` orders them (newest, oldest, largest, longest, map). `map` keeps one level's, `player` those a player was in. `root` reads that data root alone",
+    r#"{"search?":"string","sort?":"newest|oldest|largest|longest|map","map?":"string (a map's file, lockout)","player?":"string","root?":"string (a data root)"}"#,
     r#"{"roots":"[string]","films":"[{kind:film,path,root,id,map,game_type,variant,started_ms,date,length_ticks,ticks_per_second,length_s,players:[{name,team,score}],bytes,problem}]"}"#,
     r#"{"sort":"longest"}"#,
 );
 
 const SCREENSHOTS_LIST: MethodDef = def(
     m::SCREENSHOTS_LIST,
-    "The owner's screenshots (`<data root>/screenshots/*.png` and the film player's `<data root>/films/screenshots`) from every data root that exists: date, size, pixel size and, when the picture carries them (h2:map, h2:camera, h2:tick, h2:film text chunks), the map, camera pose, tick and film. `search`, `sort` and `root` as films.list",
-    r#"{"search?":"string","sort?":"newest|oldest|largest|longest|map","root?":"string (a data root)"}"#,
+    "The owner's screenshots (`<data root>/screenshots/*.png` and the film player's `<data root>/films/screenshots`) from every data root that exists: date, size, pixel size and, when the picture carries them (h2:map, h2:camera, h2:tick, h2:film text chunks), the map, camera pose, tick and film. `search`, `sort`, `map` and `root` as films.list",
+    r#"{"search?":"string","sort?":"newest|oldest|largest|longest|map","map?":"string (a map's file, lockout)","root?":"string (a data root)"}"#,
     r#"{"roots":"[string]","screenshots":"[{kind:screenshot,path,root,bytes,taken_ms,date,width,height,map,camera:{position,yaw,pitch,fov}|null,tick,film}]"}"#,
     "{}",
 );
@@ -82,6 +83,23 @@ const CLIPS_RENAME: MethodDef = def(
 );
 const CLIPS_RENAME_PARAMS: &str = r#"{"path?":"string (the film)","root?":"string","film?":"string","from_tick":"integer","to_tick":"integer","title":"string"}"#;
 
+const CLIPS_TRIM: MethodDef = def(
+    m::FILMS_CLIPS_TRIM,
+    "Give a saved clip another range of its film: `to_from_tick` and `to_to_tick` are its new in and out, in before out and inside the film. Its title stays. A range already saved is refused. Edit > Undo on the Captures page takes it back, as it does every edit of a clip",
+    CLIPS_TRIM_PARAMS,
+    r#"{"clip":"{kind:clip,root,film,film_path,title,from_tick,to_tick,...}"}"#,
+    r#"{"path":"$DATA/films/auto-1765000000.h2film","from_tick":300,"to_tick":900,"to_from_tick":330,"to_to_tick":870}"#,
+);
+const CLIPS_TRIM_PARAMS: &str = r#"{"path?":"string (the film)","root?":"string","film?":"string","from_tick":"integer","to_tick":"integer","to_from_tick":"integer","to_to_tick":"integer"}"#;
+
+const PAGE: MethodDef = def(
+    m::FILMS_PAGE,
+    "What the Captures page shows and has picked, after setting what is given: its `kind`, `search`, `sort`, the `map`, `player` and `root` it is narrowed to (\"\" for any), and what is picked (`pick`, by the `key` of its items). The items come in the page's order, each a row as films.list, screenshots.list and films.clips.list give it with its `key`, and `facets` counts the levels, players and folders it can be narrowed to. It reads the folders once; films.list reads them again",
+    r#"{"kind?":"all|films|screenshots|clips","search?":"string","sort?":"newest|oldest|largest|longest|map","map?":"string","player?":"string","root?":"string","pick?":"[string]"}"#,
+    r#"{"kind":"string","search":"string","sort":"string","only":"{map,player,root}","counts":"{all,films,screenshots,clips}","items":"[{key,kind,...}]","picked":"[string]","facets":"{maps:[{map,count}],players:[{player,count}],roots:[{root,count}]}"}"#,
+    r#"{"kind":"films","sort":"longest"}"#,
+);
+
 const CLIPS_DELETE: MethodDef = def(
     m::FILMS_CLIPS_DELETE,
     "Delete a saved clip, found by its film (`path`, or `root` and `film` when the film is gone) and range. The film stays",
@@ -96,7 +114,7 @@ pub struct Films;
 
 impl Provider for Films {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![FILMS_LIST, SCREENSHOTS_LIST, FILM_OPEN, FILM_CONTROL, CLIPS_LIST, CLIPS_OPEN, CLIPS_ADD, CLIPS_RENAME, CLIPS_DELETE]
+        vec![FILMS_LIST, SCREENSHOTS_LIST, FILM_OPEN, FILM_CONTROL, CLIPS_LIST, CLIPS_OPEN, CLIPS_ADD, CLIPS_RENAME, CLIPS_TRIM, CLIPS_DELETE, PAGE]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -110,7 +128,9 @@ impl Provider for Films {
             m::FILMS_CLIPS_OPEN => clip_open(app, &p),
             m::FILMS_CLIPS_ADD => clip_add(app, &p),
             m::FILMS_CLIPS_RENAME => clip_rename(app, &p),
+            m::FILMS_CLIPS_TRIM => clip_trim(app, &p),
             m::FILMS_CLIPS_DELETE => clip_delete(app, &p),
+            m::FILMS_PAGE => page(app, &p),
             _ => return None,
         })
     }
@@ -123,11 +143,106 @@ fn refused(why: impl Into<String>) -> RpcError {
     err(code::REFUSED, why)
 }
 
+fn sort_of(p: &P) -> Result<Option<Sort>, RpcError> {
+    let parse = |s| Sort::parse(s).ok_or_else(|| invalid(format!("sort {s:?}: newest, oldest, largest, longest or map")));
+    p.opt_str("sort")?.map(parse).transpose()
+}
+
+fn row(item: Item<'_>) -> Value {
+    match item {
+        Item::Film(f) => f.json(),
+        Item::Shot(s) => s.json(),
+        Item::Clip(c, _) => c.json(),
+    }
+}
+
+/// What tells `item` from the others: its path, or a clip's id.
+fn key(item: &Item<'_>) -> String {
+    match item {
+        Item::Clip(c, _) => c.id(),
+        item => item.path().display().to_string(),
+    }
+}
+
+/// `name` as it is given: `None` when it is not, `Some(None)` for any.
+fn narrowed(p: &P, name: &str) -> Result<Option<Option<String>>, RpcError> {
+    Ok(p.opt_str(name)?.map(|s| (!s.is_empty()).then(|| s.to_owned())))
+}
+
+fn page(app: &mut App, p: &P) -> Reply {
+    if !app.films.scanned {
+        let root = app.data_root();
+        app.films.rescan_now(&root);
+    }
+    let films = &mut app.films;
+    if let Some(kind) = p.opt_str("kind")? {
+        let named = Kind::ALL.into_iter().find(|k| k.name().eq_ignore_ascii_case(kind));
+        films.kind = named.ok_or_else(|| invalid(format!("kind {kind:?}: all, films, screenshots or clips")))?;
+    }
+    if let Some(sort) = sort_of(p)? {
+        films.sort = sort;
+    }
+    if let Some(search) = p.opt_str("search")? {
+        films.search = search.to_owned();
+    }
+    if let Some(map) = narrowed(p, "map")? {
+        films.only.map = map;
+    }
+    if let Some(player) = narrowed(p, "player")? {
+        films.only.player = player;
+    }
+    if let Some(root) = narrowed(p, "root")? {
+        films.only.root = root.map(PathBuf::from);
+    }
+    if let Some(pick) = p.0.get("pick").filter(|v| !v.is_null()) {
+        let asked = pick.as_array().ok_or_else(|| invalid("pick is a list of keys"))?;
+        let there: Vec<(String, Key)> = films.items().iter().map(|i| (key(i), i.key())).collect();
+        let mut keys = Vec::new();
+        for want in asked {
+            let want = want.as_str().ok_or_else(|| invalid("pick is a list of keys"))?;
+            let (_, found) = there.iter().find(|(k, _)| k == want).ok_or_else(|| invalid(format!("the page shows no {want}")))?;
+            keys.push(found.clone());
+        }
+        films.pick(None);
+        for key in keys {
+            if !films.is_picked(&key) {
+                films.pick_also(key);
+            }
+        }
+    }
+    let films = &app.films;
+    let mut items = Vec::new();
+    let mut picked = Vec::new();
+    for item in films.items() {
+        let key = key(&item);
+        if films.is_picked(&item.key()) {
+            picked.push(key.clone());
+        }
+        let mut row = row(item);
+        row["key"] = json!(key);
+        items.push(row);
+    }
+    let facets = films.facets();
+    let [all, only_films, shots] = films.counts();
+    Ok(json!({
+        "kind": films.kind.name().to_lowercase(),
+        "search": films.search,
+        "sort": films.sort.id(),
+        "only": {"map": films.only.map, "player": films.only.player, "root": films.only.root.as_ref().map(|r| r.display().to_string())},
+        "counts": {"all": all, "films": only_films, "screenshots": shots, "clips": films.count(Kind::Clips)},
+        "items": items,
+        "picked": picked,
+        "facets": {
+            "maps": facets.maps.iter().map(|(m, n)| json!({"map": m, "count": n})).collect::<Vec<_>>(),
+            "players": facets.players.iter().map(|(p, n)| json!({"player": p, "count": n})).collect::<Vec<_>>(),
+            "roots": facets.roots.iter().map(|(r, n)| json!({"root": r.display().to_string(), "count": n})).collect::<Vec<_>>(),
+        },
+    }))
+}
+
 fn list(app: &mut App, p: &P, kind: Kind) -> Reply {
-    let sort = match p.opt_str("sort")? {
-        Some(s) => Sort::parse(s).ok_or_else(|| invalid(format!("sort {s:?}: newest, oldest, largest, longest or map")))?,
-        None => Sort::Newest,
-    };
+    let sort = sort_of(p)?.unwrap_or_default();
+    let only = Only { map: narrowed(p, "map")?.flatten(), player: narrowed(p, "player")?.flatten(), root: None };
     let search = p.opt_str("search")?.unwrap_or("").to_owned();
     // A named root is read alone and left out of the browser.
     let mut doc = films::Films::default();
@@ -147,21 +262,16 @@ fn list(app: &mut App, p: &P, kind: Kind) -> Reply {
         }
     };
     let (keep_search, keep_sort, keep_kind) = (std::mem::take(&mut docs.search), docs.sort, docs.kind);
+    let keep_only = std::mem::replace(&mut docs.only, only);
     docs.search = search;
     docs.sort = sort;
     docs.kind = kind;
-    let rows: Vec<Value> = docs
-        .items()
-        .into_iter()
-        .map(|i| match i {
-            Item::Film(f) => f.json(),
-            Item::Shot(s) => s.json(),
-        })
-        .collect();
+    let rows: Vec<Value> = docs.items().into_iter().map(row).collect();
     let roots: Vec<String> = docs.roots.iter().map(|r| r.display().to_string()).collect();
     docs.search = keep_search;
     docs.sort = keep_sort;
     docs.kind = keep_kind;
+    docs.only = keep_only;
     let key = if kind == Kind::Films { "films" } else { "screenshots" };
     Ok(json!({ "roots": roots, key: rows }))
 }
@@ -360,6 +470,21 @@ fn clip_rename(app: &mut App, p: &P) -> Reply {
     Ok(json!({"clip": clip.json()}))
 }
 
+fn clip_trim(app: &mut App, p: &P) -> Reply {
+    let (root, key) = clip_key(app, p)?;
+    let (from, to) = (p.u64("to_from_tick")?, p.u64("to_to_tick")?);
+    let length = match p.opt_str("path")? {
+        Some(path) => film_at(app, path)?.length_ticks,
+        None => 0,
+    };
+    if let Some(why) = films::range_problem(from, to, length) {
+        return Err(refused(why));
+    }
+    app.films.reload_clips(&root);
+    let clip = app.films.trim_clip(&root, &key, from, to).map_err(refused)?;
+    Ok(json!({"clip": clip.json()}))
+}
+
 fn clip_delete(app: &mut App, p: &P) -> Reply {
     let (root, key) = clip_key(app, p)?;
     app.films.delete_clip(&root, &key).map_err(refused)?;
@@ -525,6 +650,13 @@ mod tests {
             .call(&mut app, m::FILMS_CLIPS_RENAME, json!({"path": film, "from_tick": 1, "to_tick": 2, "title": "x"}))
             .unwrap_err();
         assert_eq!(missing.code, code::REFUSED);
+        let trim = |to: [u64; 2]| json!({"path": film, "from_tick": 1_200, "to_tick": 1_500, "to_from_tick": to[0], "to_to_tick": to[1]});
+        for bad in [[300, 900], [900, 900], [2_000, 3_001]] {
+            assert_eq!(api.call(&mut app, m::FILMS_CLIPS_TRIM, trim(bad)).unwrap_err().code, code::REFUSED, "{bad:?}");
+        }
+        let trimmed = api.call(&mut app, m::FILMS_CLIPS_TRIM, trim([1_230, 1_470])).unwrap();
+        assert_eq!((&trimmed["clip"]["from_tick"], &trimmed["clip"]["to_tick"]), (&json!(1_230), &json!(1_470)));
+        assert_eq!(trimmed["clip"]["title"], "Flag run");
         // Opening needs the window; a range that is not a clip is refused first.
         let not_clip = api.call(&mut app, m::FILMS_CLIPS_OPEN, json!({"path": film, "from_tick": 1, "to_tick": 2})).unwrap_err();
         assert_eq!(not_clip.code, code::INVALID_PARAMS);
@@ -542,6 +674,36 @@ mod tests {
         let left = api.call(&mut app, m::FILMS_CLIPS_LIST, json!({"root": root})).unwrap();
         assert_eq!(left["clips"].as_array().unwrap().len(), 1);
         assert_eq!(left["clips"][0]["title"], "Flag run");
+    }
+
+    /// The page's own state, set and read as a person's clicks do.
+    #[test]
+    fn the_page_is_narrowed_and_picked_from_by_calls() {
+        let dir = root();
+        for (name, map) in [("a", "lockout"), ("b", "midship"), ("c", "midship")] {
+            crate::app::films::tests::write_film(&dir.path().join(format!("films/{name}.h2film")), map, 3_000);
+        }
+        let film = dir.path().join("films/b.h2film").display().to_string();
+        let mut app = App::default();
+        app.films.rescan_now(dir.path());
+        app.films.add_clip(std::path::Path::new(&film), 300, 900, Some("Flag run")).unwrap();
+        let mut api = Api::new();
+        let all = api.call(&mut app, m::FILMS_PAGE, json!({})).unwrap();
+        assert_eq!(all["counts"], json!({"all": 3, "films": 3, "screenshots": 0, "clips": 1}));
+        assert_eq!(all["facets"]["maps"], json!([{"map": "lockout", "count": 1}, {"map": "midship", "count": 2}]));
+        let some = api.call(&mut app, m::FILMS_PAGE, json!({"map": "midship", "pick": [film]})).unwrap();
+        assert_eq!(some["items"].as_array().unwrap().len(), 2);
+        assert_eq!(some["picked"], json!([film]));
+        assert_eq!(some["facets"], all["facets"], "it says what else there is");
+        let clips = api.call(&mut app, m::FILMS_PAGE, json!({"kind": "clips"})).unwrap();
+        assert_eq!(clips["items"][0]["key"], format!("clip:300-900:{film}"));
+        let any = api.call(&mut app, m::FILMS_PAGE, json!({"kind": "all", "map": "", "player": "Nobody"})).unwrap();
+        assert!(any["items"].as_array().unwrap().is_empty());
+        for bad in [json!({"kind": "songs"}), json!({"pick": ["none"]}), json!({"sort": "colour"})] {
+            assert_eq!(api.call(&mut app, m::FILMS_PAGE, bad).unwrap_err().code, code::INVALID_PARAMS);
+        }
+        let player = json!({"root": dir.path(), "map": "midship", "player": "Chief"});
+        assert_eq!(api.call(&mut app, m::FILMS_LIST, player).unwrap()["films"].as_array().unwrap().len(), 2);
     }
 
     #[test]

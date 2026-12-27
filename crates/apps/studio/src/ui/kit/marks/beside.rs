@@ -1,0 +1,93 @@
+//! Two pictures of one thing with a line between them that is dragged, and
+//! what their colours say.
+
+use dear_imgui_rs::Ui;
+
+use super::Over;
+use crate::theme;
+use crate::ui::kit::bar::glass;
+use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::touch::{fill, mid, text};
+
+/// How near the pointer takes the line.
+const LINE_HIT: f32 = 7.0;
+const LINE_W: f32 = 3.0;
+/// The knob on it, and how far down it stands.
+const KNOB: f32 = 7.0;
+const KNOB_AT: f32 = 0.72;
+/// The colours of a [`Over::scale`]: how wide and how tall.
+const SCALE: [f32; 2] = [90.0, 6.0];
+
+impl Over {
+    /// Whether the pointer takes the line that stands `along` the picture.
+    pub(crate) fn on_line(&self, along: f32, p: [f32; 2]) -> bool {
+        let inside = (0..2).all(|i| (self.min[i]..=self.max[i]).contains(&p[i]));
+        inside && (p[0] - self.at([along, 0.0])[0]).abs() <= LINE_HIT
+    }
+
+    /// How far along the picture `p` is, 0 to 1.
+    pub(crate) fn along(&self, p: [f32; 2]) -> f32 {
+        ((p[0] - self.min[0]) / (self.max[0] - self.min[0]).max(1.0)).clamp(0.0, 1.0)
+    }
+
+    /// The line `along` the picture, and the name of what is on either side
+    /// of it.
+    pub(crate) fn divide(&self, ui: &Ui, along: f32, [left, right]: [&str; 2], hot: bool) {
+        {
+            let dl = theme::paint();
+            let _clip = dl.clip(self.min, self.max);
+            let x = self.at([along, 0.0])[0].round();
+            let ink = if hot { t::KEYFRAME } else { t::MARK };
+            fill(&dl, [x - LINE_W * 0.5, self.min[1]], [x + LINE_W * 0.5, self.max[1]], ink);
+            let knob = [x, self.at([0.0, KNOB_AT])[1]];
+            dl.add_circle(knob, KNOB + 1.0, theme::ink(t::MARK_EDGE)).build();
+            dl.add_circle(knob, KNOB, theme::ink(ink)).build();
+            for (out, tip) in [(-1.0, -1.0), (1.0, 1.0)] {
+                let at = knob[0] + out * 2.0;
+                dl.add_poly(&[[at + tip * 3.0, knob[1]], [at, knob[1] - 3.0], [at, knob[1] + 3.0]], theme::ink(t::DOCUMENT));
+            }
+        }
+        let top = self.min[1] + space::WORD;
+        self.chip(ui, [self.min[0] + space::WORD, top], left, t::TEXT);
+        self.chip(ui, [self.max[0], top], right, t::TEXT);
+    }
+
+    /// What the colours go from and to, in a chip at the foot on the left.
+    pub(crate) fn scale(&self, ui: &Ui, [from, to]: [&str; 2], inks: &[[f32; 4]]) {
+        let [a, b] = [from, to].map(|w| ui.calc_text_size(w)[0].ceil());
+        let w = a + b + SCALE[0] + 4.0 * space::WORD;
+        let [x, y] = [self.min[0] + space::WORD, self.max[1] - space::WORD - size::TOOL];
+        ui.set_cursor_screen_pos([x, y]);
+        glass(ui, [w, size::TOOL]);
+        let dl = theme::paint();
+        text(ui, &dl, x + space::WORD, y, size::TOOL, a + 1.0, t::LABEL, from);
+        let left = x + a + 2.0 * space::WORD;
+        let top = mid(y, size::TOOL, SCALE[1]);
+        let steps = inks.len().max(1) as f32;
+        for (n, ink) in inks.iter().enumerate() {
+            let edge = |n: f32| left + SCALE[0] * n / steps;
+            fill(&dl, [edge(n as f32), top], [edge(n as f32 + 1.0), top + SCALE[1]], *ink);
+        }
+        text(ui, &dl, left + SCALE[0] + space::WORD, y, size::TOOL, b + 1.0, t::LABEL, to);
+    }
+
+    /// The chip at its top on the left: what it is a picture of.
+    pub(crate) fn title(&self, ui: &Ui, name: &str, facts: &str) {
+        let room = self.max[0] - self.min[0] - 2.0 * space::WORD;
+        super::bar::facts(ui, [self.min[0] + space::WORD, self.min[1] + space::WORD + size::TOOL], room, name, facts);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_line_is_taken_beside_it_and_goes_where_the_pointer_is() {
+        let over = Over::new([100.0, 50.0], [200.0, 100.0]);
+        assert!(over.on_line(0.5, [204.0, 60.0]) && !over.on_line(0.5, [210.0, 60.0]));
+        assert!(!over.on_line(0.5, [200.0, 160.0]), "under the picture");
+        assert_eq!(over.along([150.0, 0.0]), 0.25);
+        assert_eq!((over.along([0.0, 0.0]), over.along([900.0, 0.0])), (0.0, 1.0));
+    }
+}

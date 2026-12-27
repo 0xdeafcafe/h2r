@@ -9,7 +9,7 @@ use crate::build::{Cx, Failure};
 
 /// Bumped when a builder's output for the same source changes, so that
 /// every cached build is stale ([`crate::cache_key`]).
-pub const BUILDERS_VERSION: u32 = 13;
+pub const BUILDERS_VERSION: u32 = 15;
 
 /// One item to build: the manifest's entry, its source file's bytes
 /// (empty for an item with no source) and the package's files by path, for a
@@ -265,6 +265,12 @@ static REGISTRY: &[Builder] = &[
         name: "creatures",
         apply: crate::creatures_item::apply,
         check: crate::creatures_item::check,
+    },
+    Builder {
+        kind: Kind::Colours,
+        name: "colours",
+        apply: crate::colours::apply,
+        check: crate::colours::check,
     },
     Builder {
         kind: Kind::Skybox,

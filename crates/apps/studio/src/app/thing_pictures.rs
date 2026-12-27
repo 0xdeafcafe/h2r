@@ -3,17 +3,20 @@
 //! made of. A worker reads one off the player's own disc, draws it and keeps
 //! it by disc ([`ThumbCache`]), so it is made once.
 //!
+//! The command pane asks for any tag's, larger ([`App::tag_picture`]).
+//!
 //! A pane asks for those it shows. A few wait at once, so a scroll past a
 //! thousand things draws those it stops on. The worker keeps the map and the
 //! level it read last, and reads a thing that several maps have out of the
-//! one that is open.
+//! one that is open. A thing of Halo 1 or Halo 3 is read out of a converted
+//! level ([`super::store_models`]).
 
 mod draw;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::BufReader;
+use std::io::{BufReader, Read, Seek};
 use std::sync::Arc;
 
 use assets::ResourceFiles;
@@ -25,11 +28,14 @@ use level_palettes::{Entry, Kind, Palette, Place, Source};
 use level_read::sight::Standing;
 use map::{FourCC, Map, TagId, TagQuery};
 use scenario_edit::native_view::preview;
+use tags::localization::StringId;
 use tags::object::Context;
+use tags::repo::TagKey;
 
 use super::App;
 use super::map_pack::Picture;
-use super::tag_browse::bitmap_picture;
+use super::flat_picture::bitmap_picture;
+use super::store_models::{self, StoreHome};
 use super::tags_side::{Job, Located, Thumb, ThumbCache, ThumbKey};
 use draw::{Skin, Tri};
 
@@ -72,6 +78,28 @@ impl ThingPictures {
     }
 }
 
+/// How the picture of a tag stands.
+pub(crate) enum Stands {
+    Ready(Arc<Picture>),
+    /// The worker has it, or it is not asked for yet. The Library's own small
+    /// one, if that is here.
+    Coming(Option<Arc<Picture>>),
+    /// There is none to be had.
+    Never,
+}
+
+/// The kinds of tag that are drawn as a model: a model, and an object.
+const MODELS: [&[u8; 4]; 12] =
+    [b"mode", b"hlmt", b"weap", b"vehi", b"bipd", b"scen", b"eqip", b"proj", b"bloc", b"mach", b"ctrl", b"crea"];
+/// The kinds that are parts of a model and have no look of their own: the
+/// model of the same name is drawn.
+const PARTS: [&[u8; 4]; 3] = [b"jmad", b"coll", b"phmo"];
+
+/// Whether a tag of `group` is seen by the model of its name.
+pub(crate) fn seen_by_its_model(group: FourCC) -> bool {
+    PARTS.contains(&&group.0)
+}
+
 /// What a picture is made from.
 #[derive(Clone, Debug, PartialEq)]
 enum What {
@@ -86,6 +114,8 @@ enum What {
     Ground(&'static ground_edit::materials::Source),
     /// Another shader a ground can be made of.
     Shader { path: String, map: String },
+    /// An object tag of a converted level.
+    Stored { home: StoreHome, group: FourCC, path: String },
 }
 
 impl What {
@@ -103,6 +133,16 @@ impl What {
                     Some(What::Model { group: group.clone(), path: path.clone(), maps, leafy })
                 }
             },
+        }
+    }
+
+    /// None for a kind of tag that is not seen.
+    fn tag(key: &TagKey, maps: Vec<String>) -> Option<What> {
+        let (group, path) = (key.group, key.path.clone());
+        match &group.0 {
+            b"bitm" | b"shad" => Some(What::Sheet { group, path, maps }),
+            g if MODELS.contains(&g) || PARTS.contains(&g) => Some(What::Model { group: group.to_string(), path, maps, leafy: false }),
+            _ => None,
         }
     }
 
@@ -132,15 +172,50 @@ impl App {
     /// The picture of `id` of the palettes, asked for when it is new. None
     /// until it is there, and for what has none.
     pub(crate) fn thing_picture(&mut self, id: &str) -> Option<Arc<Picture>> {
-        self.pictured(id, |app| What::thing(app.palettes.known()?.get(id)?))
+        let Some(key) = super::place_bring::key_of(id).filter(super::cross_game::is_converted) else {
+            return self.pictured(id, |app, _| What::thing(app.palettes.known()?.get(id)?));
+        };
+        // A thing of Halo 1 or Halo 3, which its store holds.
+        self.pictured(id, |app, disc| {
+            let home = app.store_home(disc, &key).ok()?;
+            Some(What::Stored { home, group: key.group, path: key.path.clone() })
+        })
     }
 
     /// The picture of a ground's material, as [`Self::thing_picture`].
     pub(crate) fn material_picture(&mut self, name: &str) -> Option<Arc<Picture>> {
-        self.pictured(name, |_| What::material(name))
+        self.pictured(name, |_, _| What::material(name))
     }
 
-    fn pictured(&mut self, id: &str, what: impl FnOnce(&App) -> Option<What>) -> Option<Arc<Picture>> {
+    /// The picture of the tag `key`, larger than a palette's. It is asked
+    /// for, when it is new, only if `ask`; `maps` are those that have it, the
+    /// best to read first. A tag as the disc has it: not the draft.
+    pub(crate) fn tag_picture(&mut self, key: &TagKey, ask: bool, maps: impl FnOnce(&mut App) -> Vec<String>) -> Stands {
+        if What::tag(key, Vec::new()).is_none() {
+            return Stands::Never;
+        }
+        self.pictures_turn();
+        let thing = format!("tag:{}:{}", key.group, key.path);
+        let id = format!("large:{thing}");
+        let small = match self.thing_pictures.cache.get(&id) {
+            Thumb::Ready(picture) => return Stands::Ready(Arc::clone(picture)),
+            Thumb::Failed(_) => return Stands::Never,
+            _ => match self.thing_pictures.cache.get(&thing) {
+                Thumb::Ready(small) => Some(Arc::clone(small)),
+                _ => None,
+            },
+        };
+        if ask && matches!(self.thing_pictures.cache.get(&id), Thumb::Unasked) && self.thing_pictures.cache.pending() < WAITING {
+            // The palettes know a plant, whose leaves are cut out.
+            let known = self.palettes.known().and_then(|all| What::thing(all.get(&thing)?));
+            let what = known.or_else(|| What::tag(key, maps(self)));
+            self.draws(&id, what, draw::LARGE);
+        }
+        Stands::Coming(small)
+    }
+
+    /// The store is this disc's, with what the worker has finished in it.
+    fn pictures_turn(&mut self) {
         self.palettes_turn();
         let disc = self.palettes.disc();
         let kept = &self.thing_pictures;
@@ -149,23 +224,36 @@ impl App {
             self.thing_pictures.start(disc);
         }
         self.thing_pictures.cache.poll();
+    }
+
+    fn pictured(&mut self, id: &str, what: impl FnOnce(&App, &MapSource) -> Option<What>) -> Option<Arc<Picture>> {
+        self.pictures_turn();
         match self.thing_pictures.cache.get(id) {
             Thumb::Ready(picture) => return Some(Arc::clone(picture)),
             Thumb::Unasked if self.thing_pictures.cache.pending() < WAITING => {}
             _ => return None,
         }
-        let what = what(self);
+        let what = self.thing_pictures.disc.as_ref().and_then(|(_, source)| source.clone()).and_then(|disc| what(self, &disc));
+        self.draws(id, what, draw::SIZE);
+        None
+    }
+
+    /// Have the worker draw `what`, `size` large, as `id`.
+    fn draws(&mut self, id: &str, what: Option<What>, size: [u32; 2]) {
+        let disc = self.thing_pictures.disc.as_ref().and_then(|(key, source)| Some((key.clone(), source.clone()?)));
         let kept = &mut self.thing_pictures;
-        let disc = kept.disc.as_ref().and_then(|(key, source)| Some((key.clone(), source.clone()?)));
         let (Some((disc, source)), Some(what)) = (disc, what) else {
             kept.cache.fail(id, "there is nothing to draw");
-            return None;
+            return;
         };
         kept.asked += 1;
-        let key = key(&disc, id);
-        let job: Job = Box::new(move || Ok(Located { key, render: Box::new(move || drawn(disc, source, &what)) }));
+        // A level converted again has other pictures.
+        let key = match &what {
+            What::Stored { home, .. } => key(&disc, &format!("{id} of {}", home.mark())),
+            _ => key(&disc, id),
+        };
+        let job: Job = Box::new(move || Ok(Located { key, render: Box::new(move || drawn(disc, source, &what, size)) }));
         kept.cache.request(id, job);
-        None
     }
 }
 
@@ -192,13 +280,13 @@ thread_local! {
     static DESK: RefCell<Option<Desk>> = const { RefCell::new(None) };
 }
 
-fn drawn(disc: String, source: Arc<MapSource>, what: &What) -> Result<Picture, String> {
+fn drawn(disc: String, source: Arc<MapSource>, what: &What, size: [u32; 2]) -> Result<Picture, String> {
     DESK.with(|desk| {
         let mut desk = desk.borrow_mut();
         if desk.as_ref().is_none_or(|d| d.disc != disc) {
             *desk = Some(Desk { disc, source, map: None, standing: None, laid: HashMap::new() });
         }
-        desk.as_mut().ok_or("no disc")?.draw(what)
+        desk.as_mut().ok_or("no disc")?.draw(what, size)
     })
 }
 
@@ -213,20 +301,24 @@ fn said(e: impl std::fmt::Display) -> String {
 }
 
 impl Desk {
-    fn draw(&mut self, what: &What) -> Result<Picture, String> {
+    fn draw(&mut self, what: &What, size: [u32; 2]) -> Result<Picture, String> {
         match what {
             What::Model { group, path, maps, leafy } => {
                 let group = tags::defs::parse_fourcc(group).ok_or("no such kind of tag")?;
-                self.opened(maps)?.model(group, path, *leafy)
+                self.opened(maps)?.model(group, path, *leafy, size)
             }
             What::Sheet { group, path, maps } => {
                 let open = self.opened(maps)?;
                 let id = open.tag(*group, path)?;
                 let sheet = open.sheet(*group, id, path)?;
-                draw::sheet(sheet.width, sheet.height, sheet.rgba)
+                draw::sheet(sheet.width, sheet.height, sheet.rgba, size)
             }
-            What::Loose(spots) => self.loose(spots),
+            What::Loose(spots) => self.loose(spots, size),
             What::Ground(source) => self.ground(source),
+            What::Stored { home, group, path } => store_models::with(home, |open| {
+                let id = open.tag(*group, path)?;
+                model(&mut open.map, &mut open.ctx, &mut open.files, (*group, id), false, size)
+            }),
             What::Shader { path, map } => {
                 let open = self.opened(std::slice::from_ref(map))?;
                 let id = open.tag(tags::shader::SHAD, path)?;
@@ -250,7 +342,7 @@ impl Desk {
         self.map.as_mut().ok_or_else(|| "no map is open".to_owned())
     }
 
-    fn loose(&mut self, spots: &[(String, u32, u32)]) -> Result<Picture, String> {
+    fn loose(&mut self, spots: &[(String, u32, u32)], size: [u32; 2]) -> Result<Picture, String> {
         let open = self.standing.as_ref().map(|(name, _)| name.as_str());
         let at = nearest(open, spots.iter().map(|(level, ..)| level.as_str())).ok_or("no level has it")?;
         let (level, bsp, object) = &spots[at];
@@ -264,7 +356,7 @@ impl Desk {
             sight.faces.iter().map(|f| Tri { at: f.corners.map(|c| c.position), uv: f.corners.map(|c| c.uv), skin: f.skin }).collect();
         let skins: Vec<Option<Skin>> =
             sight.skins.into_iter().map(|s| s.picture.and_then(|p| Skin::new(p.width, p.height, p.rgba, s.cut_out))).collect();
-        draw::thing(&tris, &skins)
+        draw::thing(&tris, &skins, size)
     }
 
     fn ground(&mut self, source: &'static ground_edit::materials::Source) -> Result<Picture, String> {
@@ -291,37 +383,20 @@ impl OpenMap {
         self.map.tag(TagQuery::NameInGroup(path, group)).map(|t| t.id).map_err(|e| format!("{path}: {e}"))
     }
 
-    /// The object tag `path` at rest. What is seen through is left out, but
-    /// for leaves, which are cut out.
-    fn model(&mut self, group: FourCC, path: &str, leafy: bool) -> Result<Picture, String> {
-        let id = self.tag(group, path)?;
-        let Self { map, ctx, files, .. } = self;
-        if ctx.is_none() {
-            *ctx = Some(Context::read(map).map_err(|e| format!("the map's tags: {e}"))?);
+    /// The tag whose look is that of `path`: itself, or for a model's part
+    /// the model of its name.
+    fn seen(&self, group: FourCC, path: &str) -> Result<(FourCC, TagId), String> {
+        if !seen_by_its_model(group) {
+            return Ok((group, self.tag(group, path)?));
         }
-        let piece = preview::object(map, ctx.as_ref().ok_or("no tags")?, files, id, None)?;
-        let through = preview::see_through_maps(map, files, &piece).unwrap_or_default();
-        let model = &piece.model.model;
-        let (mut tris, mut skins) = (Vec::new(), Vec::new());
-        let mut known: HashMap<(u16, bool), Option<usize>> = HashMap::new();
-        let parts = model.draws.iter().map(|d| (d, false)).chain(model.transparents.iter().map(|d| (d, true)));
-        for (part, clear) in parts {
-            let skin = *known.entry((part.material, clear)).or_insert_with(|| {
-                let image = if clear { through.get(&part.material) } else { piece.model.base_map(part.material) };
-                let skin = image.and_then(|i| Skin::new(i.width, i.height, i.rgba.clone(), clear || leafy));
-                (!clear || skin.as_ref().is_some_and(|s| s.holes)).then(|| {
-                    skins.push(skin);
-                    skins.len() - 1
-                })
-            });
-            let from = part.first_index as usize;
-            let (Some(skin), Some(corners)) = (skin, model.indices.get(from..from + part.index_count as usize)) else { continue };
-            for t in corners.as_chunks::<3>().0 {
-                let [Some(a), Some(b), Some(c)] = t.map(|i| model.vertices.get(i as usize)) else { continue };
-                tris.push(Tri { at: [a, b, c].map(|v| v.position), uv: [a, b, c].map(|v| v.uv), skin });
-            }
-        }
-        draw::thing(&tris, &skins)
+        let of = |g: &[u8; 4]| Some((FourCC(*g), self.tag(FourCC(*g), path).ok()?));
+        of(b"mode").or_else(|| of(b"hlmt")).ok_or_else(|| format!("no model is named {path}"))
+    }
+
+    /// The object or model tag `path` at rest.
+    fn model(&mut self, group: FourCC, path: &str, leafy: bool, size: [u32; 2]) -> Result<Picture, String> {
+        let (group, id) = self.seen(group, path)?;
+        model(&mut self.map, &mut self.ctx, &mut self.files, (group, id), leafy, size)
     }
 
     /// The first picture of the shader or bitmap `id`.
@@ -334,6 +409,53 @@ impl OpenMap {
         let p = read.ok_or_else(|| format!("{path} has no picture of its own"))?;
         Ok(Picture { width: p.width, height: p.height, rgba: p.rgba })
     }
+}
+
+/// The object or model `id` of `map` at rest. What is seen through is left
+/// out, but for leaves, which are cut out.
+fn model<R: Read + Seek>(
+    map: &mut Map<R>,
+    ctx: &mut Option<Context>,
+    files: &mut ResourceFiles,
+    (group, id): (FourCC, TagId),
+    leafy: bool,
+    size: [u32; 2],
+) -> Result<Picture, String> {
+    if ctx.is_none() {
+        *ctx = Some(Context::read(map).map_err(|e| format!("the map's tags: {e}"))?);
+    }
+    let ctx = ctx.as_ref().ok_or("no tags")?;
+    let piece = match &group.0 {
+        b"mode" => preview::render_model(map, files, id)?,
+        b"hlmt" => {
+            let model = ctx.resolve_model(id, StringId(0)).map_err(|e| format!("the model: {e}"))?;
+            let shape = model.render_model.ok_or("it has no render model")?;
+            preview::render_model(map, files, shape.id)?
+        }
+        _ => preview::object(map, ctx, files, id, None)?,
+    };
+    let through = preview::see_through_maps(map, files, &piece).unwrap_or_default();
+    let model = &piece.model.model;
+    let (mut tris, mut skins) = (Vec::new(), Vec::new());
+    let mut known: HashMap<(u16, bool), Option<usize>> = HashMap::new();
+    let parts = model.draws.iter().map(|d| (d, false)).chain(model.transparents.iter().map(|d| (d, true)));
+    for (part, clear) in parts {
+        let skin = *known.entry((part.material, clear)).or_insert_with(|| {
+            let image = if clear { through.get(&part.material) } else { piece.model.base_map(part.material) };
+            let skin = image.and_then(|i| Skin::new(i.width, i.height, i.rgba.clone(), clear || leafy));
+            (!clear || skin.as_ref().is_some_and(|s| s.holes)).then(|| {
+                skins.push(skin);
+                skins.len() - 1
+            })
+        });
+        let from = part.first_index as usize;
+        let (Some(skin), Some(corners)) = (skin, model.indices.get(from..from + part.index_count as usize)) else { continue };
+        for t in corners.as_chunks::<3>().0 {
+            let [Some(a), Some(b), Some(c)] = t.map(|i| model.vertices.get(i as usize)) else { continue };
+            tris.push(Tri { at: [a, b, c].map(|v| v.position), uv: [a, b, c].map(|v| v.uv), skin });
+        }
+    }
+    draw::thing(&tris, &skins, size)
 }
 
 #[cfg(test)]
@@ -369,6 +491,30 @@ mod tests {
     fn with_no_disc_there_is_no_picture_and_nothing_waits() {
         let mut app = App::new();
         assert!(app.material_picture("ground/coagulation_grass").is_none());
+        let key = TagKey::new(FourCC(*b"vehi"), "a\\cart");
+        assert!(matches!(app.tag_picture(&key, false, |_| panic!("not asked")), Stands::Coming(None)));
+        app.tag_picture(&key, true, |_| vec!["one".to_owned()]);
+        assert!(matches!(app.tag_picture(&key, true, |_| panic!("asked once")), Stands::Never));
         assert!(!app.thing_pictures.waiting());
+    }
+
+    #[test]
+    fn a_tag_that_is_seen_has_something_to_draw() {
+        let of = |group: &[u8; 4]| What::tag(&TagKey::new(FourCC(*group), "a\\cart"), vec!["one".to_owned()]);
+        for group in MODELS.into_iter().chain(PARTS) {
+            assert!(matches!(of(group), Some(What::Model { leafy: false, .. })), "{group:?}");
+        }
+        assert!(matches!(of(b"bitm"), Some(What::Sheet { .. })) && matches!(of(b"shad"), Some(What::Sheet { .. })));
+        assert!(of(b"snd!").is_none() && of(b"scnr").is_none());
+        assert!(seen_by_its_model(FourCC(*b"jmad")) && !seen_by_its_model(FourCC(*b"vehi")));
+    }
+
+    #[test]
+    fn the_small_picture_stands_in_while_the_large_one_comes() {
+        let mut app = App::new();
+        let key = TagKey::new(FourCC(*b"vehi"), "a\\cart");
+        let picture = Picture { width: 1, height: 1, rgba: vec![9; 4] };
+        app.thing_pictures.cache.put("tag:vehi:a\\cart", ThumbKey { checksum: 1, tag: 2 }, picture);
+        assert!(matches!(app.tag_picture(&key, false, |_| Vec::new()), Stands::Coming(Some(_))));
     }
 }

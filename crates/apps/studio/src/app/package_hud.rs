@@ -6,20 +6,24 @@
 //! written (docs/apps/studio/benches.md, "One shape"), and Undo puts back
 //! the text it had. A file changed by anything else starts its steps again,
 //! so Undo never takes away what somebody else wrote.
+//!
+//! Its pieces are a list, as a block of a tag is one: one of them is always
+//! picked, more can be, and what is done to pieces is done to them all.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 use hud_edit::Mode;
 use hud_edit::place::Frame;
+use hud_edit::shapes::Sheet;
 use hud_kit::layout::Profile;
 use hud_kit::model::{Anchor, Art, Element, Font, Hud, HudRef, Justify, Kind, Origin};
-use hud_kit::{data, views};
+use hud_kit::{data, pieces, views};
 use serde_json::{Value as Json, json};
 
-use super::App;
-use super::pieces::{Check, Piece, SIZE, Sort};
+use super::pieces::{Check, Front, Piece, SIZE, Sort};
+use super::{App, shapes};
 use crate::api::hud_kit as kit;
 
 /// The layouts a HUD can be placed by, as the files name them.
@@ -43,10 +47,33 @@ const TOGETHER: &str = "It puts several HUDs together and has no file of its own
 const GAME_PLACES: &str = "The game places it where it places its own";
 const NOT_IN_SHAPE: &str = "It is not drawn in this shape of the screen";
 
+/// What a new piece is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NewPiece {
+    /// One that copies nothing of the game's, by its name in [`kit::PLAIN`].
+    Plain(&'static str),
+    /// A picture (or a bar, `meter`) like `widget` of the game's HUD `hud`,
+    /// the player's when that is empty.
+    Like { hud: String, widget: String, meter: bool },
+}
+
 /// What is done to the HUD in front.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PackageHudAction {
     Pick(Option<String>),
+    /// Picks all of `all`, with the values of `on` shown.
+    PickAll { on: String, all: Vec<String> },
+    /// Copies the pieces, to be pasted in this HUD or another.
+    Copy(Vec<String>),
+    /// Puts what was copied before piece number `.0`.
+    Paste(usize),
+    /// Copies the pieces in place, after the last of them.
+    Duplicate(Vec<String>),
+    Delete(Vec<String>),
+    /// Puts the pieces, or copies of them, before piece number `at`.
+    Move { pieces: Vec<String>, at: usize, copies: bool },
+    /// Makes a piece before piece number `.0`.
+    Add(usize, NewPiece),
     /// Sets fields of a piece as one step. Steps with the same number are
     /// one.
     Set { piece: String, fields: Vec<(String, Json)>, run: Option<u64> },
@@ -72,16 +99,23 @@ pub struct Read {
     /// Where it is not as the pieces of the game it copies.
     departs: Vec<kit::Departure>,
     pub states: Vec<String>,
+    fed: kit::Fed,
 }
 
 impl Read {
     fn of(text: &str) -> Result<Self, String> {
         let hud = data::parse(text).map_err(|e| e.to_string())?;
-        Ok(Self { whys: data::whys(text), departs: kit::departed(&hud), states: kit::state_names(&hud), hud })
+        Ok(Self { whys: data::whys(text), departs: kit::departed(&hud), states: kit::state_names(&hud), fed: kit::fed(&hud), hud })
     }
 
     fn built_in(hud: Hud) -> Self {
-        Self { whys: Vec::new(), departs: Vec::new(), states: kit::state_names(&hud), hud }
+        Self { whys: Vec::new(), departs: Vec::new(), states: kit::state_names(&hud), fed: kit::Fed::default(), hud }
+    }
+
+    /// No moment the package names gives it a value, so the game shows it
+    /// only once the package's code does.
+    pub fn waits(&self, piece: &str) -> bool {
+        self.fed.waits.iter().any(|id| id == piece)
     }
 
     pub fn why(&self, piece: &str) -> Option<&str> {
@@ -158,7 +192,11 @@ impl History {
 /// The HUDs of packages that were opened, and the one in front.
 pub struct PackageHuds {
     open: Option<Open>,
-    pub picked: Option<String>,
+    /// The piece whose values show, and the others picked with it.
+    picked: Option<String>,
+    more: BTreeSet<String>,
+    /// The pieces copied, as their files have them.
+    copied: Vec<String>,
     /// One of [`LAYOUTS`].
     pub layout: usize,
     pub state: String,
@@ -173,6 +211,8 @@ impl Default for PackageHuds {
         Self {
             open: None,
             picked: None,
+            more: BTreeSet::new(),
+            copied: Vec::new(),
             layout: 1,
             state: String::new(),
             shown: None,
@@ -194,6 +234,38 @@ impl PackageHuds {
 
     pub fn piece(&self, name: &str, piece: &str) -> Option<&Element> {
         self.read(name)?.hud.element(piece)
+    }
+
+    /// The piece whose values show: the first until another is picked.
+    pub fn on(&self) -> Option<&'static str> {
+        let hud = &self.open.as_ref()?.read.as_ref().ok()?.hud;
+        let on = self.picked.as_deref().and_then(|id| hud.element(id));
+        on.or(hud.elements.first()).map(|e| e.id)
+    }
+
+    /// Every piece picked, in the order of the file.
+    pub fn all(&self) -> Vec<String> {
+        let Some(Ok(read)) = self.open.as_ref().map(|o| &o.read) else { return Vec::new() };
+        let on = self.on();
+        read.hud.elements.iter().filter(|e| Some(e.id) == on || self.more.contains(e.id)).map(|e| e.id.to_owned()).collect()
+    }
+
+    fn pick(&mut self, on: Option<String>, all: impl IntoIterator<Item = String>) {
+        self.picked = on;
+        self.more = all.into_iter().collect();
+    }
+
+    /// How many pieces are copied.
+    pub fn copied(&self) -> usize {
+        self.copied.len()
+    }
+
+    /// The pieces that are in `to` and not in `from` are picked.
+    fn pick_new(&mut self, from: &Hud, to: &Hud) {
+        let new: Vec<String> = to.elements.iter().filter(|e| from.element(e.id).is_none()).map(|e| e.id.to_owned()).collect();
+        if let Some(on) = new.first().cloned() {
+            self.pick(Some(on), new);
+        }
     }
 
     /// What the last call of [`App::package_draw`] drew.
@@ -324,7 +396,7 @@ impl App {
                 return open.read.as_ref().map(drop).map_err(Clone::clone);
             }
         } else {
-            self.package_huds.picked = None;
+            self.package_huds.pick(None, []);
         }
         if name == views::superbounce_all::NAME {
             use hud_kit::Describe;
@@ -403,18 +475,36 @@ impl App {
         (name == views::superbounce_all::NAME).then_some(TOGETHER)
     }
 
+    /// `name` in every shape it has, and its pieces in each.
+    pub(super) fn package_sheet(&self, name: &str, pinned: bool) -> Option<(Sheet, Vec<(Mode, Vec<Piece>)>)> {
+        let huds = &self.package_huds;
+        let read = huds.read(name)?;
+        let state = (!huds.state.is_empty()).then_some(huds.state.as_str());
+        let profile = Profile::named(LAYOUTS[huds.layout.min(LAYOUTS.len() - 1)])?;
+        let modes = shapes::modes_of(&Front::Package(name.to_owned()));
+        let all = kit::shoot_all(self, &read.hud, profile, modes, state).ok()?;
+        let pieces = all.iter().map(|d| Some((d.shot.mode, self.pieces_in(name, &d.shot, &d.hud)?))).collect::<Option<_>>()?;
+        Some((shapes::of_shots(all.iter().map(|d| &d.shot), pinned), pieces))
+    }
+
     pub(super) fn package_pieces(&self, name: &str) -> Option<Vec<Piece>> {
+        let drawn = self.package_huds.drawn(false)?.ok()?;
+        self.pieces_in(name, &drawn.shot, &drawn.placed)
+    }
+
+    /// The pieces of `name` as `shot` has them, which the layout puts where
+    /// `placed` says.
+    fn pieces_in(&self, name: &str, shot: &hud_kit::preview::Shot, placed: &Hud) -> Option<Vec<Piece>> {
         const EMPTY: f32 = 6.0;
         let huds = &self.package_huds;
         let read = huds.read(name)?;
         let first = huds.first(name);
-        let drawn = huds.drawn(false)?.ok()?;
-        let mode = drawn.shot.mode;
+        let mode = shot.mode;
         let piece = |d: &hud_kit::preview::Drawn| {
             let e = read.hud.element(d.id)?;
             let channel = e.kind.is_channel();
-            let corner = drawn.shot.frame.anchor_point(e.at.anchor as u16).filter(|_| !channel && origin(e, mode) == Origin::Anchor);
-            let offset = drawn.placed.element(d.id).and_then(|p| p.at.offset(mode));
+            let corner = shot.frame.anchor_point(e.at.anchor as u16).filter(|_| !channel && origin(e, mode) == Origin::Anchor);
+            let offset = placed.element(d.id).and_then(|p| p.at.offset(mode));
             let held = corner.zip(offset).map(|(from, (x, y))| [from, [from[0] + f32::from(x), from[1] + f32::from(y)]]);
             let point = held.map_or([SIZE[0] * 0.5, SIZE[1] * 0.5], |[_, to]| to);
             let at = d.rect.as_ref().map_or([point[0] - EMPTY, point[1] - EMPTY, point[0] + EMPTY, point[1] + EMPTY], |r| [r.x0, r.y0, r.x1, r.y1]);
@@ -430,19 +520,25 @@ impl App {
                 stays,
                 keeps: Some(if sort == Sort::Picture { "A picture is as big as its image" } else { "It is as big as its words" }),
                 held,
+                anchor: d.held,
                 text: d.text.clone(),
                 notes: read.departs.iter().filter(|x| x.element == e.id).map(departed).collect(),
             })
         };
-        Some(drawn.shot.elements.iter().filter_map(piece).collect())
+        Some(shot.elements.iter().filter_map(piece).collect())
     }
 
-    /// Where a piece is not as the one it copies and nobody says why. The
-    /// rest of the kit's checks draw every state: `check.run`.
+    /// Where a piece is not as the one it copies and nobody says why, and
+    /// the pieces the package's code and the file do not both have. The rest
+    /// of the kit's checks draw every state: `check.run`.
     pub(super) fn package_checks(&self, name: &str) -> Vec<Check> {
         let Some(read) = self.package_huds.read(name) else { return Vec::new() };
         let found = |d: &kit::Departure| Check { warning: true, text: format!("{}. Its file does not say why", departed(d)), pieces: vec![d.element.clone()] };
-        read.departs.iter().filter(|d| read.why(&d.element).is_none()).map(found).collect()
+        let departs = read.departs.iter().filter(|d| read.why(&d.element).is_none()).map(found);
+        let note = |text: String, pieces: Vec<String>| Check { warning: false, text, pieces };
+        let waits = read.fed.waits.iter().map(|id| note(format!("{id} is drawn in the game once the package's code gives it a value"), vec![id.clone()]));
+        let lost = read.fed.lost.iter().map(|id| note(format!("The package's code gives {id} a value, and no piece has that name"), Vec::new()));
+        departs.chain(waits).chain(lost).collect()
     }
 
     /// The fields that move `piece` by whole pixels.
@@ -461,7 +557,25 @@ impl App {
 
     pub fn package_act(&mut self, name: &str, action: PackageHudAction) -> Result<(), String> {
         match action {
-            PackageHudAction::Pick(piece) => self.package_huds.picked = piece,
+            PackageHudAction::Pick(piece) => self.package_huds.pick(piece, []),
+            PackageHudAction::PickAll { on, all } => self.package_huds.pick(Some(on), all),
+            PackageHudAction::Copy(ids) => self.package_huds.copied = self.package_take(name, &ids)?,
+            PackageHudAction::Paste(at) => {
+                let copied = self.package_huds.copied.clone();
+                self.package_insert(name, Some(at), &copied).map(drop)?;
+            }
+            PackageHudAction::Duplicate(ids) => {
+                let copies = self.package_take(name, &ids)?;
+                let at = self.package_after(name, &ids);
+                self.package_insert(name, at, &copies).map(drop)?;
+            }
+            PackageHudAction::Delete(ids) => self.package_delete(name, &ids)?,
+            PackageHudAction::Move { pieces, at, copies: true } => {
+                let copies = self.package_take(name, &pieces)?;
+                self.package_insert(name, Some(at), &copies).map(drop)?;
+            }
+            PackageHudAction::Move { pieces, at, copies: false } => self.package_move(name, &pieces, at)?,
+            PackageHudAction::Add(at, what) => self.package_add(name, Some(at), &what).map(drop)?,
             PackageHudAction::Layout(to) => self.package_huds.layout = to.min(LAYOUTS.len() - 1),
             PackageHudAction::State(to) => self.package_huds.state = to,
             PackageHudAction::Set { piece, fields, run } => self.package_put(name, &piece, &fields, run)?,
@@ -478,7 +592,7 @@ impl App {
             return Err(why.to_owned());
         }
         for (field, value) in fields {
-            text = data::edit(&text, piece, field, &value.to_string()).map_err(|e| e.to_string())?;
+            text = pieces::set(&text, piece, field, &value.to_string())?;
         }
         self.package_write(name, text, run)
     }
@@ -495,6 +609,79 @@ impl App {
         let changed = FIELDS.into_iter().map(|f| (f, field(was, old, f), field(now, new, f))).filter(|(_, was, now)| was != now);
         let fields: Vec<_> = changed.map(|(f, was, _)| (f.to_owned(), was)).collect();
         self.package_put(name, piece, &fields, None)
+    }
+
+    /// The lines of pieces of `name`, for [`App::package_insert`].
+    pub fn package_take(&mut self, name: &str, ids: &[String]) -> Result<Vec<String>, String> {
+        let text = self.package_text(name)?;
+        pieces::take(&text, ids)
+    }
+
+    /// The number of the piece after the last of `ids`.
+    pub fn package_after(&self, name: &str, ids: &[String]) -> Option<usize> {
+        let read = self.package_huds.read(name)?;
+        read.hud.elements.iter().rposition(|e| ids.iter().any(|id| id == e.id)).map(|n| n + 1)
+    }
+
+    /// Puts pieces before piece number `at`, after the last when there is
+    /// none, and picks them. The names they have there.
+    pub fn package_insert(&mut self, name: &str, at: Option<usize>, copies: &[String]) -> Result<Vec<String>, String> {
+        if copies.is_empty() {
+            return Err("Nothing is copied".into());
+        }
+        let (text, ids) = pieces::put(&self.package_text(name)?, at.unwrap_or(usize::MAX), copies)?;
+        self.package_write(name, text, None)?;
+        self.package_huds.pick(ids.first().cloned(), ids.clone());
+        Ok(ids)
+    }
+
+    /// Makes a piece, named after the others of its HUD.
+    pub fn package_add(&mut self, name: &str, at: Option<usize>, what: &NewPiece) -> Result<String, String> {
+        self.package_text(name)?;
+        let first = self.package_huds.read(name).and_then(|r| r.hud.elements.first().map(|e| e.id));
+        let stem = first.and_then(|id| id.split_once('.')).map_or(name, |(stem, _)| stem);
+        let word = match what {
+            NewPiece::Plain(word) => *word,
+            NewPiece::Like { widget, .. } => widget.as_str(),
+        };
+        let piece = kit::piece_of(what, &format!("{stem}.{word}")).map_err(|e| e.message)?;
+        let ids = self.package_insert(name, at, &[piece])?;
+        ids.into_iter().next().ok_or_else(|| "It was not made".into())
+    }
+
+    /// Takes pieces away, and picks the one that is then in their place.
+    pub fn package_delete(&mut self, name: &str, ids: &[String]) -> Result<(), String> {
+        let text = pieces::remove(&self.package_text(name)?, ids)?;
+        let after = self.package_after(name, ids).unwrap_or(0);
+        self.package_write(name, text, None)?;
+        let left = self.package_huds.read(name).map_or(&[][..], |r| r.hud.elements.as_slice());
+        let next = left.get(after.saturating_sub(ids.len())).or(left.last()).map(|e| e.id.to_owned());
+        self.package_huds.pick(next, []);
+        Ok(())
+    }
+
+    /// Puts pieces before piece number `at`, in the order they are in.
+    pub fn package_move(&mut self, name: &str, ids: &[String], at: usize) -> Result<(), String> {
+        let text = self.package_text(name)?;
+        let elements = self.package_huds.read(name).map_or(&[][..], |r| r.hud.elements.as_slice());
+        if let Some(id) = ids.iter().find(|id| !elements.iter().any(|e| e.id == **id)) {
+            return Err(format!("{id} is not a piece of {name}"));
+        }
+        let goes = |n: usize| ids.iter().any(|id| id == elements[n].id);
+        let at = at.min(elements.len());
+        let mut order: Vec<usize> = (0..at).filter(|n| !goes(*n)).collect();
+        order.extend((0..elements.len()).filter(|n| goes(*n)));
+        order.extend((at..elements.len()).filter(|n| !goes(*n)));
+        self.package_write(name, pieces::reorder(&text, &order)?, None)
+    }
+
+    /// The text of `name` as its file is now, when it can be changed.
+    fn package_text(&mut self, name: &str) -> Result<String, String> {
+        if let Some(why) = Self::package_refusal(name) {
+            return Err(why.to_owned());
+        }
+        self.package_follow(name)?;
+        self.package_huds.open.as_ref().map(|o| o.text.clone()).ok_or_else(|| "It is not open".into())
     }
 
     fn package_write(&mut self, name: &str, text: String, run: Option<u64>) -> Result<(), String> {
@@ -516,6 +703,7 @@ impl App {
     pub fn package_step(&mut self, name: &str, undo: bool) -> Result<bool, String> {
         self.package_follow(name)?;
         let huds = &mut self.package_huds;
+        let was = huds.read(name).map(|r| r.hud.clone());
         let Some(path) = huds.path().map(Path::to_path_buf) else { return Ok(false) };
         let Some(history) = huds.histories.get_mut(name) else { return Ok(false) };
         let Some(step) = (if undo { history.past.last() } else { history.future.last() }) else { return Ok(false) };
@@ -528,7 +716,11 @@ impl App {
         } else {
             history.past.extend(history.future.pop());
         }
+        let now = read.hud.clone();
         huds.hold(name, Some(path), text, Ok(read));
+        if let Some(was) = was {
+            huds.pick_new(&was, &now);
+        }
         Ok(true)
     }
 }

@@ -78,8 +78,14 @@ down all the way with both banks above the water (**Test**
 `Look` has a colour, clarity (how deep the bed is seen), waves (height,
 length, speed), ripples, foam (width at the shore, how much, how much on
 crests), shine and optionally one of the game's own water materials by name.
-The presets are `sea`, `lake`, `river`, `marsh`, `ice melt` and `plain`. A map
-has up to 32 of its own, and one with a preset's name takes its place.
+The presets are `sea`, `lake`, `river`, `marsh`, `ice melt`, `plain` and
+`halo 3 water`. A map has up to 32 of its own, and one with a preset's name
+takes its place.
+
+`halo 3 water` is the game's `halo3` water style
+([water.md](../../engine/native-render/water.md#presets)) in these numbers. A
+sheet draws through that style, so its waves, foam on crests, colour, depth and
+shine are Halo 3's. It needs no Halo 3 disc.
 
 ### The surface
 
@@ -143,7 +149,7 @@ towards west. Colours are in linear light.
 |---|---|
 | `day` | `Clock`: still at an hour, or a day of so many minutes. `Path`: an arc given by its noon and the hour it rises, or a sun that stands |
 | `sun` | strength, colour, size, glow, and how far the air reddens it when it is low |
-| `backdrop` | `Gradient` (top, middle, horizon, below) or `Picture` (a named panorama, turned, tinted) |
+| `backdrop` | `Gradient` (top, horizon, below, and up to eight stops between, each a colour at so many degrees up) or `Picture` (a named panorama, turned, tinted) |
 | `horizon` | whether ground hides what is under it; off for a map in space |
 | `turn` | degrees the picture and the layers are turned; the sun, and a moon across from it, go by the day |
 | `layers` | up to 32, the furthest first |
@@ -153,7 +159,7 @@ towards west. Colours are in linear light.
 | `Kind` of layer | Is |
 |---|---|
 | `Stars` | seeded; they come out as the sun goes down |
-| `Moon`, `Planet` | a body at a place, or across from the sun. The sun lights the side to it. A moon lights the night |
+| `Moon`, `Planet` | a body at a place, or across from the sun. The sun lights the side to it, or it has the `phase` it is given. `edge` is how soft its rim is, `dark` the colour of its dark places. A moon lights the night, and `lights` says how much of that goes to the ground, to the clouds and into the haze |
 | `Ring` | a Halo one stands on: narrow overhead, wide at its feet (**Test** `a_ring_is_narrow_overhead_and_wide_at_its_foot`) |
 | `Clouds` | cover, height, drift, size, raggedness. The cover is the share of the sky that is cloud |
 | `Far` | hills round the horizon, taken into the air |
@@ -163,8 +169,9 @@ towards west. Colours are in linear light.
 over one plain colour (`Backdrop::Plain`) has no painted dome
 (`Sky::is_painted`).
 
-A body can have a halo of its own colour (`Halo`). The gradient's middle
-colour stands where `Gradient::middle_up` puts it. Clouds draw out into
+A body can have a halo of its own colour (`Halo`). The colours of the gradient
+run into each other with no crease at a stop and none brighter than the two it
+is between (`Rise`, **Test** `tests/gradients.rs`). Clouds draw out into
 streaks (`stretch`, `along`) and tear into wisps (`wisps`), and `moonlit` is
 how much of a moon's colour they take on the side to it (**Test**
 `tests/moments.rs`). The preset `harvest moon` has all of it.
@@ -200,6 +207,10 @@ scales them. `Light::casts` is the lamp with the shadow.
 The sun, the time of day and the sky a map wears have one home in Studio,
 `app::environment` (`tag_sun`, `preview_now`). It holds the document and
 answers for it; no other tool keeps a sun.
+
+In the browser the page draws the same dome, fog and light over the level's
+grey shape, and a picture comes from the page's file picker
+([viewport-desk.md](../studio-web/viewport-desk.md#the-picture)).
 
 ### Pictures
 
@@ -354,7 +365,7 @@ environment has, and a script that moves the sun is said.
 
 Fog in a part of the map, or low down, is drawn by no game and has no control. The places
 rain is kept from are the API's to put down. Pieces are added by
-`skybox.add` until the [Skybox screen](design/skybox.md) has its Library.
+the [Skybox screen](design/skybox.md)'s Library.
 
 ### In the picture
 

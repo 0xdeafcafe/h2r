@@ -72,12 +72,12 @@ impl Front {
 }
 
 fn front(app: &App, page: Page) -> Option<Front> {
-    if matches!(page, Page::Doc(Doc::Material(_) | Doc::Sound(_)) | Page::Link(_) | Page::Scripts | Page::Cinematics) {
+    if matches!(page, Page::Doc(Doc::Material(_) | Doc::Sound(_)) | Page::Link(_) | Page::Scripts | Page::Cinematics | Page::Sky) {
         return None;
     }
     let (link, key) = tag::front(app)?;
     let effect = key.group == EFFE;
-    if !(effect || alone::opens(key.group)) || frame::tab_of(&link.address, &link.lens) != "effect" {
+    if !(effect || alone::opens_alone(key.group)) || frame::tab_of(&link.address, &link.lens) != "effect" {
         return None;
     }
     Some(match tag::entry(app) {

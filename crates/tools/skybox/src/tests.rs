@@ -542,3 +542,226 @@ fn a_piece_falls_into_its_bits_and_each_stays_where_it_was() {
     assert!(why("hills-1", &mut disc, &mut cutter).contains("one bit already"));
     assert!(why("nobody", &mut disc, &mut cutter).contains("no nobody"));
 }
+
+/// The hills of the harbour standing up with some of the evening before them.
+fn hazed(whole: f32, foot: f32) -> (Disc, Cutter, Sky) {
+    let (mut disc, mut cutter) = (harbour(), Cutter::default());
+    let mut sky = opened(&mut disc, &mut cutter);
+    sky.backdrop = sky_edit::Backdrop::Plain([0.5, 0.1, 0.0].into());
+    let Kind::Piece(hills) = &mut sky.layers[1].kind else { panic!("a piece") };
+    (hills.haze, hills.foot) = (whole.into(), foot.into());
+    (disc, cutter, sky)
+}
+
+#[test]
+fn a_piece_is_lost_in_the_colour_behind_it_the_same_in_the_picture_and_the_build() {
+    const AIR: [f32; 3] = [0.7354, 0.3492, 0.0];
+    for (whole, foot) in [(0.4, 0.0), (0.0, 0.8), (0.3, 1.0)] {
+        let (mut disc, mut cutter, sky) = hazed(whole, foot);
+        let scene = crate::Scene::at(&sky, 12.0, &mut cutter, &mut disc);
+        assert_eq!((&scene.missing, &scene.notes), (&Vec::new(), &Vec::new()));
+        let hills = &scene.pieces[1];
+        let paint = hills.paint(&mut cutter, &mut disc).unwrap();
+        // Up the sheet, whose top is where its places begin.
+        for down in [0.05, 0.3, 0.6, 0.95] {
+            let [r, g, b, a] = paint.at([0.3, down]);
+            let lost = 1.0 - (1.0 - whole) * (1.0 - foot * down * down);
+            let grey = 200.0 / 255.0;
+            let want = AIR.map(|air| grey + (air - grey) * lost);
+            assert!(near([r, g, b], want, 0.03) && a > 0.98, "{whole} {foot} at {down}: {r} {g} {b}, not {want:?}");
+        }
+        // The build has it in its picture, and the moon keeps its shader.
+        let prepared = ready(&sky, &mut disc, &mut cutter);
+        assert_eq!(prepared.notes, Vec::<String>::new());
+        assert_eq!(prepared.bitmaps.len(), 1);
+        let picture = &prepared.bitmaps[0].picture;
+        assert_eq!(picture.width, if foot > 0.0 { 64 } else { 16 });
+        let laid = match &hills.what {
+            crate::scene::What::Game { cutout, .. } => cutout.look.pictures[0].clone(),
+            crate::scene::What::Own { .. } => panic!("the game's"),
+        };
+        for down in [0.05, 0.5, 0.95] {
+            let ([r, g, b, _], drawn) = (paint.at([0.3, down]), picture.sample(laid.place([0.3, down])));
+            assert!(near([r, g, b], [drawn[0], drawn[1], drawn[2]], 0.03), "{down}: {r} {g} {b} and {drawn:?}");
+        }
+    }
+}
+
+#[test]
+fn a_piece_whose_picture_repeats_up_it_has_no_haze_of_its_own_at_its_foot() {
+    let mut tiled = sheet([500.0, 0.0, 0.0], 400.0, 3);
+    tiled.points.iter_mut().for_each(|p| p.uv[1] *= 4.0);
+    let flat = Shape {
+        points: sheet([500.0, 0.0, 0.0], 400.0, 3)
+            .points
+            .into_iter()
+            .map(|p| Point { at: [500.0 + p.at[2], p.at[1], 0.0], ..p })
+            .collect(),
+        triangles: sheet([0.0; 3], 1.0, 3).triangles,
+    };
+    for (hills, why) in [(tiled, "more than once"), (flat, "lies flat")] {
+        let (mut disc, mut cutter) = (harbour_with(hills), Cutter::default());
+        let mut sky = opened(&mut disc, &mut cutter);
+        let Kind::Piece(piece) = &mut sky.layers[1].kind else { panic!("a piece") };
+        (piece.haze, piece.foot) = (0.5.into(), 1.0.into());
+        let scene = crate::Scene::at(&sky, 12.0, &mut cutter, &mut disc);
+        assert!(scene.notes.len() == 1 && scene.notes[0].1.contains(why), "{:?}", scene.notes);
+        let paint = scene.pieces[1].paint(&mut cutter, &mut disc).unwrap();
+        assert_eq!(paint.at([0.3, 0.1])[0], paint.at([0.3, 0.9])[0], "the same haze all over");
+        assert!(ready(&sky, &mut disc, &mut cutter).notes[0].starts_with("hills: there is no more haze at its foot"));
+    }
+}
+
+#[test]
+fn a_built_sky_says_what_it_does_not_do_of_a_layer() {
+    use sky_edit::{Clouds, Held, Orb, Place};
+    let (mut disc, mut cutter) = (harbour(), Cutter::default());
+    let mut sky = opened(&mut disc, &mut cutter);
+    let said = |sky: &Sky, id: &str| crate::game::not_done(sky, id, true);
+    assert_eq!(said(&sky, "hills"), Vec::<String>::new());
+    let Kind::Piece(piece) = &mut sky.layers[1].kind else { panic!("a piece") };
+    piece.held = Held::Level;
+    piece.faces = true;
+    let lines = said(&sky, "hills");
+    assert!(lines.len() == 1 && lines[0].contains("not held to the level"), "{lines:?}");
+    sky.follows = 0.0;
+    let lines = said(&sky, "hills");
+    assert!(lines.len() == 1 && lines[0].contains("does not turn"), "{lines:?}");
+    // Painted, and so behind the pieces that come before it.
+    sky.layers.push(Layer::new("clouds", Kind::Clouds(Clouds::default())));
+    let lines = said(&sky, "clouds");
+    assert!(lines.len() == 2 && lines[0].contains("behind every piece") && lines[1].contains("drift"), "{lines:?}");
+    let place = Place::At { azimuth: 0.0.into(), up: 30.0.into() };
+    sky.layers.insert(0, Layer::new("full", Kind::Moon(Orb::new(place, 4.0))));
+    assert!(said(&sky, "full")[0].contains("shadows"));
+    sky.layers[0].hidden = true;
+    assert!(said(&sky, "full")[0].contains("hidden"));
+    assert!(said(&sky, "nobody").is_empty());
+}
+
+#[test]
+fn bits_of_a_piece_that_faces_the_eye_stay_as_they_stood() {
+    let (near_one, far_one) = (sheet([500.0, 300.0, 0.0], 200.0, 2), sheet([700.0, -300.0, 0.0], 400.0, 1));
+    let mut both = near_one;
+    let first = both.points.len() as u32;
+    both.points.extend(far_one.points.iter().copied());
+    both.triangles.extend(far_one.triangles.iter().map(|t| t.map(|i| i + first)));
+    let (mut disc, mut cutter) = (harbour_with(both), Cutter::default());
+    let mut sky = opened(&mut disc, &mut cutter);
+    let Kind::Piece(hills) = &mut sky.layers[1].kind else { panic!("a piece") };
+    *hills = hills.facing(true, 0.0);
+    let whole = crate::Scene::at(&sky, 12.0, &mut cutter, &mut disc);
+    for op in &split(&mut cutter, &mut disc, &sky, "hills").unwrap() {
+        sky.apply(op).unwrap();
+    }
+    let bits = crate::Scene::at(&sky, 12.0, &mut cutter, &mut disc);
+    let was: Vec<[f32; 3]> = whole.pieces[1].shape.points.iter().map(|p| p.at).collect();
+    let is = bits.pieces[1..].iter().flat_map(|p| p.shape.points.iter().map(|p| p.at));
+    assert!(is.into_iter().all(|a| was.iter().any(|b| near(a, *b, 0.5))));
+    assert!(sky.pieces().skip(1).all(|(_, piece)| piece.faces));
+}
+
+/// The harbour with a low sun and brown fog in its sky tag.
+fn foggy_harbour() -> Disc {
+    let mut disc = harbour();
+    let sky = |path: &str, values| part_of(b"sky ", path, values);
+    let lamp = vec![("color", Val::floats(&[1.0, 0.5, 0.25])), ("power", Val::Float(2.0))];
+    let light = vec![
+        ("yaw", Val::Float(30f32.to_radians())),
+        ("pitch", Val::Float(10f32.to_radians())),
+        ("parameters", Val::Block(vec![sky("lights.parameters", lamp)])),
+    ];
+    let fog = vec![
+        ("color", Val::floats(&[0.5, 0.25, 0.0])),
+        ("max_density", Val::Float(0.75)),
+        ("opaque_distance", Val::Float(200.0)),
+    ];
+    let mut rec = default_record(def(&FourCC(*b"sky ")));
+    set(
+        &mut rec,
+        vec![
+            ("model", names(&key(b"mode", SKY))),
+            ("model_scale", Val::Float(2.0)),
+            ("camera_translation_scale", Val::Float(1.0)),
+            ("lights", Val::Block(vec![sky("lights", light)])),
+            ("fog_a", Val::Block(vec![sky("fog_a", fog)])),
+        ],
+    );
+    disc.harbour.put(key(b"sky ", SKY), &rec);
+    disc
+}
+
+#[test]
+fn a_sky_is_taken_whole_or_in_part_in_place_of_a_levels_own() {
+    use crate::take::{Bring, in_place};
+    let (mut disc, mut cutter) = (foggy_harbour(), Cutter::default());
+    let opened = open::open(&mut cutter, &mut disc, "harbour", SKY).unwrap();
+    let fog = opened.fog.clone().expect("it has some");
+    assert_eq!((fog.starts.at(0.0), fog.full.at(0.0), fog.thickest.at(0.0)), (0.0, 200.0, 0.75));
+    assert!(opened.sky.fog.is_empty(), "a level keeps its own until it is asked for");
+
+    let all = in_place(&opened, &Bring::ALL, None).unwrap();
+    assert_eq!((all.layers.len(), all.fog.len(), all.light.keeps_level), (2, 1, false));
+    assert_eq!((&all.day, &all.sun), (&opened.sky.day, &opened.sky.sun));
+    let some = Bring { keep: Some(vec![1]), light: false, fog: false };
+    let hills = in_place(&opened, &some, None).unwrap();
+    assert_eq!(hills.layers, opened.sky.layers[1..]);
+    assert!(hills.light.keeps_level && hills.fog.is_empty());
+
+    let now = sky_edit::presets::named("harvest moon").unwrap();
+    let over = in_place(&opened, &some, Some(&now)).unwrap();
+    assert_eq!((&over.day, &over.sun, &over.light, &over.fog), (&now.day, &now.sun, &now.light, &now.fog));
+    assert!(over.layers == opened.sky.layers[1..] && over.backdrop == opened.sky.backdrop);
+    assert!(in_place(&opened, &Bring { keep: Some(vec![2]), ..Bring::default() }, None).is_err());
+}
+
+#[test]
+fn a_sky_is_taken_over_the_one_there_is_and_each_piece_is_seen_where_it_was() {
+    use crate::take::{Bring, on_top};
+    let (mut disc, mut cutter) = (foggy_harbour(), Cutter::default());
+    let opened = open::open(&mut cutter, &mut disc, "harbour", SKY).unwrap();
+    let mut now = sky_edit::presets::named("harvest moon").unwrap();
+    now.turn = 50.0;
+    now.day = sky_edit::Day { clock: sky_edit::Clock::Still { hour: 21.0 }, ..now.day };
+    let (ops, notes) = on_top(&opened, &Bring::ALL, &now).unwrap();
+    assert_eq!(notes, Vec::<String>::new());
+    let mut next = now.clone();
+    ops.iter().for_each(|op| drop(next.apply(op).unwrap()));
+    let ids: Vec<&str> = next.layers.iter().map(|l| &*l.id).collect();
+    assert_eq!(ids[..now.layers.len()], now.layers.iter().map(|l| &*l.id).collect::<Vec<_>>());
+    assert_eq!(ids[now.layers.len()..], ["moon-1", "hills-1"], "the sky has a moon and hills");
+    let was = opened.sky.seen_at("hills", 0.0).unwrap();
+    let is = next.seen_at("hills-1", 0.0).unwrap();
+    assert!(near(was, is, 0.05), "{was:?} and {is:?}");
+    // The light's way and colour, at this sky's own hour, with its own sun's size.
+    assert_eq!((next.day.clock, next.day.path), (now.day.clock, opened.sky.day.path));
+    assert_eq!((&next.sun.colour, &next.sun.size), (&opened.sky.sun.colour, &now.sun.size));
+    assert_eq!(next.fog.len(), now.fog.len() + 1);
+    let bare = Bring { keep: Some(vec![]), light: false, fog: false };
+    assert_eq!(on_top(&opened, &bare, &now).unwrap().0, Vec::new());
+}
+
+#[test]
+fn a_flat_piece_is_turned_to_look_at_the_eye_and_says_how_large_it_is() {
+    use crate::edit::{faced, seen_size};
+    let (mut disc, mut cutter) = (harbour(), Cutter::default());
+    let mut sky = opened(&mut disc, &mut cutter);
+    let Kind::Piece(moon) = &mut sky.layers[0].kind else { panic!("a piece") };
+    // Twice 200 units a side, twisted out of the way it looked.
+    moon.turn = [50.0, 0.0, 0.0].map(Into::into);
+    sky.turn = 25.0;
+    let size = |sky: &Sky, disc: &mut Disc, cutter: &mut Cutter| seen_size(cutter, disc, sky, "moon", 0.0).unwrap();
+    let was = size(&sky, &mut disc, &mut cutter);
+    assert!(was[0] < 300.0, "seen from its side: {was:?}");
+    sky.apply(&faced(&mut cutter, &mut disc, &sky, "moon", true, 0.0).unwrap()).unwrap();
+    let is = size(&sky, &mut disc, &mut cutter);
+    assert!((is[0] - 400.0).abs() < 2.0 && (is[1] - 400.0).abs() < 2.0, "{is:?}");
+    // Elsewhere it is as large, and when it no longer turns it stands there.
+    sky.apply(&sky.put_at("moon", [200.0, 50.0, 700.0], 0.0).unwrap()).unwrap();
+    let there = size(&sky, &mut disc, &mut cutter);
+    assert!((0..2).all(|i| (there[i] - is[i]).abs() < 0.5), "{there:?}");
+    sky.apply(&faced(&mut cutter, &mut disc, &sky, "moon", false, 0.0).unwrap()).unwrap();
+    let stays = size(&sky, &mut disc, &mut cutter);
+    assert!((0..2).all(|i| (there[i] - stays[i]).abs() < 0.5), "{stays:?}");
+    assert!(faced(&mut cutter, &mut disc, &sky, "nobody", true, 0.0).is_err());
+}

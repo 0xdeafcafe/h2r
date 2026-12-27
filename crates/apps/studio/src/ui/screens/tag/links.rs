@@ -25,7 +25,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::touch::{end_at, mid, scroll};
 use crate::ui::library::{editor_lens, group_code, grouped};
 use crate::ui::shell::Cx;
 use crate::ui::tags::{TagsUi, class, disc, preview};
@@ -137,6 +137,8 @@ pub(super) struct Links {
     shut: BTreeSet<String>,
     whole: BTreeSet<String>,
     picked: Option<Target>,
+    /// The tag in the open level, which can outline its placements.
+    here: Option<TagId>,
 }
 
 /// A tag nobody named has its number for a name.
@@ -242,6 +244,7 @@ impl Links {
     /// Read the links of `tag` where they changed. Called every frame, for
     /// the counts on the panes' tabs.
     pub(super) fn sync(&mut self, app: &mut App, st: &mut TagsUi, key: &TagKey, tag: TagId) {
+        self.here = (app.session.is_open() && app.browsing().is_none() && key.group.0 != *b"scnr").then_some(tag);
         let address = Address::tag(key);
         let map = app.shown_map_name().map(str::to_owned);
         if self.index.as_ref().is_none_or(|(a, m, data)| *a != address || *m != map || data.is_none()) {
@@ -349,6 +352,31 @@ fn joined(fields: &[String]) -> String {
     out.into_iter().map(one).collect::<Vec<_>>().join(", ")
 }
 
+/// **Outline in the level**, over what uses the tag: frames every placement
+/// it is in and shows the level. Pressed again, the frames go.
+fn outline(cx: &mut Cx<'_, '_>, tag: TagId) {
+    let ui = cx.ui;
+    let [x, y] = ui.cursor_screen_pos();
+    ui.set_cursor_screen_pos([x + space::ICON, mid(y, size::PANE_TOOLS, size::BUTTON)]);
+    let on = cx.app.outlined.is_some_and(|o| o.tag == tag);
+    let (words, does) = if on {
+        ("Stop outlining in the level", "Takes the frames off its placements")
+    } else {
+        ("Outline in the level", "Frames every placement of it in the level's picture, and shows the level")
+    };
+    if Button::new("tag-links-outline", words, does).icon(Icon::Level).tone(Tone::Link).show(ui) {
+        if on {
+            cx.app.stop_outlines();
+        } else if cx.app.outline_uses(tag) == 0 {
+            cx.app.stop_outlines();
+            cx.app.info("Nothing placed in the level uses it");
+        } else if let Err(why) = cx.app.open_page("world") {
+            cx.app.error(why);
+        }
+    }
+    end_at(ui, [x, y + size::PANE_TOOLS]);
+}
+
 /// The pane of `side`, of the tag at `key`.
 pub(super) fn draw(cx: &mut Cx<'_, '_>, links: &mut Links, side: Side, key: &TagKey) {
     let ui = cx.ui;
@@ -361,6 +389,9 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, links: &mut Links, side: Side, key: &Tag
     }
     if let Some((level, words)) = &links.waiting {
         feedback::message(ui, *level, words, w);
+    }
+    if let Some(tag) = links.here.filter(|_| side == Side::UsedBy) {
+        outline(cx, tag);
     }
     let top = ui.cursor_screen_pos()[1];
     let room = [w, (y + h - top).max(1.0)];

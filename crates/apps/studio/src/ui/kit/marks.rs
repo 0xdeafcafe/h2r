@@ -5,11 +5,12 @@
 //! "Over a picture").
 //! Places are 0 to 1 from the picture's top left.
 
+mod beside;
 mod mesh;
 
 use dear_imgui_rs::Ui;
 
-pub(crate) use self::mesh::{Arms, Edge, Mesh};
+pub(crate) use self::mesh::{Arms, Corners, Edge, Mesh};
 use super::bar::{self, glass};
 use super::tokens::{self as t, size, space};
 use super::touch::{fill, mid, text};
@@ -33,6 +34,11 @@ const BONE_HIT: f32 = 6.0;
 /// A handle, and how near the pointer takes it.
 const HANDLE: f32 = 5.0;
 const HANDLE_HIT: f32 = 10.0;
+/// A square that sizes, to each side, and a dash.
+const SQUARE: f32 = 3.5;
+const DASH: f32 = 5.0;
+/// How far a kept part's corner runs along its two edges.
+const CORNER: f32 = 16.0;
 /// A health tag, and the bar in it.
 const TAG_H: f32 = 20.0;
 const TAG_BAR: [f32; 2] = [40.0, 4.0];
@@ -125,6 +131,32 @@ impl Over {
         }
     }
 
+    /// A line through `points`: a way something goes, or `dashed` the edge
+    /// of what fades. One place that is out of sight breaks it.
+    pub(crate) fn trace(&self, points: &[Option<[f32; 2]>], ink: [f32; 4], dashed: bool) {
+        let dl = theme::paint();
+        let _clip = dl.clip(self.min, self.max);
+        let mut gone = 0.0;
+        for pair in points.windows(2) {
+            let [Some(a), Some(b)] = [pair[0], pair[1]].map(|p| p.map(|p| self.at(p))) else { continue };
+            // A dash is as long as the room after it.
+            if !dashed || (gone / DASH) as u32 % 2 == 0 {
+                dl.add_line(a, b, theme::ink(ink)).thickness(EDGE).build();
+            }
+            gone += (b[0] - a[0]).hypot(b[1] - a[1]);
+        }
+    }
+
+    /// A square to pull a size by.
+    pub(crate) fn square(&self, at: [f32; 2], hot: bool) {
+        let dl = theme::paint();
+        let _clip = dl.clip(self.min, self.max);
+        let [x, y] = self.at(at);
+        let r = if hot { SQUARE + 1.0 } else { SQUARE };
+        fill(&dl, [x - r, y - r], [x + r, y + r], if hot { t::LINK } else { t::MARK });
+        dl.add_rect([x - r, y - r], [x + r, y + r], theme::ink(t::MARK_EDGE)).build();
+    }
+
     pub(crate) fn bones(&self, bones: &[([f32; 2], [f32; 2])], joints: &[[f32; 2]]) {
         let dl = theme::paint();
         let _clip = dl.clip(self.min, self.max);
@@ -208,6 +240,33 @@ impl Over {
     pub(crate) fn on_handle(&self, at: [f32; 2], p: [f32; 2]) -> bool {
         let at = self.at(at);
         (p[0] - at[0]).abs().max((p[1] - at[1]).abs()) <= HANDLE_HIT
+    }
+
+    /// The part of the picture that is kept, left, top, right and bottom:
+    /// the rest is dark, and its corners are handles. The corner `hot` and
+    /// the edge, when `near`, are bright.
+    pub(crate) fn frame(&self, [left, top, right, bottom]: [f32; 4], hot: Option<usize>, near: bool) {
+        let dl = theme::paint();
+        let _clip = dl.clip(self.min, self.max);
+        let (a, b) = (self.at([left, top]), self.at([right, bottom]));
+        for (from, to) in [
+            (self.min, [self.max[0], a[1]]),
+            ([self.min[0], b[1]], self.max),
+            ([self.min[0], a[1]], [a[0], b[1]]),
+            ([b[0], a[1]], [self.max[0], b[1]]),
+        ] {
+            fill(&dl, from, to, t::LABEL_SHADE);
+        }
+        let ink = theme::ink(if near { t::LINK } else { t::ACCENT });
+        dl.add_rect(a, b, ink).thickness(EDGE).build();
+        // Each corner is an angle that runs along the two edges it is on.
+        let long = CORNER.min((b[0] - a[0]) * 0.3).min((b[1] - a[1]) * 0.3);
+        let turns = [(a, [1.0, 1.0]), ([b[0], a[1]], [-1.0, 1.0]), (b, [-1.0, -1.0]), ([a[0], b[1]], [1.0, -1.0])];
+        for (n, ([x, y], [dx, dy])) in turns.into_iter().enumerate() {
+            let ink = theme::ink(if hot == Some(n) { t::LINK } else { t::ACCENT });
+            let wide = if hot == Some(n) { LINE + 2.0 } else { LINE + 1.0 };
+            dl.add_polyline(vec![[x + dx * long, y], [x, y], [x, y + dy * long]], ink).thickness(wide).build();
+        }
     }
 
     /// A hand or a foot that stays at `at`.

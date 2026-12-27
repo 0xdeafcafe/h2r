@@ -47,12 +47,14 @@ An image `bitmap.read` marks locked is read only.
 | `bitmap.adjust.preview` | `bitmap.adjust`'s, or `clear: true` | `showing`, `kind`, `rect`, `before` and `after` (each channel's mean over `rect`) |
 | `bitmap.move` | `bitmap`, `rect`, `by: [dx, dy]` or `to: [x, y]`, `copy?`, `fill?` | `dirty`, `tiles`, `edited`, `moved_to` |
 | `bitmap.save` | `bitmap`, `image?`, `package?` | `package`, `patch`, `source`, `width`, `height` |
+| `bitmap.recolour` | `set?`: a list of `{bitmap, hue?, richness?, light?, tint?, gradient?}` ([level-colours.md](../../tools/workspace/level-colours.md)) | `said`, `pictures`: every recipe the open level's package keeps. One step of Undo. `colour.pictures` lists the pictures there are ([colour.md](design/colour.md#for-agents)) |
 
 ```sh
 h2 studio bitmap.adjust.preview '{"bitmap":"floor","blur":{"radius":2,"wrap":true}}'
 h2 studio bitmap.adjust '{"bitmap":"floor","blur":{"radius":2,"wrap":true}}'
 h2 studio bitmap.move '{"bitmap":"floor","rect":{"x":0,"y":0,"w":16,"h":16},"by":[32,0],"copy":true}'
 h2 studio bitmap.save '{"bitmap":"floor"}'
+h2 studio bitmap.recolour '{"set":[{"bitmap":"floor","light":-0.3,"hue":-20}]}'
 ```
 
 ## Related

@@ -124,6 +124,40 @@ fn the_mist_of_a_map_made_here_is_written_as_it_goes_and_a_preset_is_one_step() 
 }
 
 #[test]
+fn the_mist_a_page_keeps_is_the_level_s_fog_document_in_unsorted() {
+    let t = Temp::new("page-mist");
+    let mut app = app(&t);
+    let data = t.0.join("data");
+    let kept = || kept_mist(&data, "scratch", "example");
+    assert_eq!(kept(), Ok(None), "there is no package yet");
+
+    tick(&mut app, Instant::now());
+    let mist = app.usual_mist();
+    app.session.swap_fog(LevelFog { mist: Some(mist), ..LevelFog::default() }).unwrap();
+    let doc = app.session.fog_doc().unwrap();
+    app.pairing.environment.own.mist.put(doc.clone());
+    assert!(doc.is_some() && app.session.is_dirty());
+    flush(&mut app);
+    assert_eq!(app.pairing.environment.own.problem(), None);
+    assert_eq!(kept(), Ok(doc));
+    assert!(!app.session.is_dirty(), "what is written is saved");
+    let items = || package_doc::manifest_of(&data, "scratch").unwrap().items;
+    let [item] = &items()[..] else { panic!("one item") };
+    assert_eq!((item.kind, item.source.as_deref()), (Kind::Fog, Some("levels/example.fog.toml")));
+    assert_eq!(item.maps, Maps::Names(vec!["example".into()]));
+    assert_eq!(kept_mist(&data, "scratch", "another"), Ok(None), "each level has its own");
+
+    app.pairing.environment.own.mist.put(None);
+    flush(&mut app);
+    assert!(items().is_empty() && kept() == Ok(None), "none is no document");
+
+    let at = content::fog_doc::file("example");
+    let maps = Maps::Names(vec!["example".into()]);
+    package_doc::put_item_file(&data, "scratch", Kind::Fog, &at, maps, "version = 99").unwrap();
+    assert!(kept().unwrap_err().contains("99"), "a newer one is said to be");
+}
+
+#[test]
 fn a_map_made_here_wears_its_sky_and_says_whether_it_is_built_in() {
     let t = Temp::new("made");
     let mut app = app(&t);

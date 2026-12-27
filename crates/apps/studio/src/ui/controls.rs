@@ -217,17 +217,6 @@ pub fn segmented(ui: &Ui, options: &[&str], id: &str, selected: usize) -> Option
     segmented_off(ui, options, &[], id, selected)
 }
 
-/// A name field that can submit on Enter.
-pub(super) fn name_input(ui: &Ui, id: &str, name: &mut String, hint: &str, width: f32, focus: bool) -> bool {
-    if focus {
-        ui.set_keyboard_focus_here();
-    }
-    ui.set_next_item_width(width);
-    let enter = ui.input_text(id, name).hint(hint).auto_select_all(true).enter_returns_true(true).build();
-    record(Kind::Tool, id);
-    enter
-}
-
 /// [`segmented`] with options that are off: `off[i]` is `Some(reason)` when
 /// option `i` cannot be picked, the reason one line. An off option is
 /// greyed, its reason is its tooltip, and a click on it picks nothing.
@@ -1047,8 +1036,10 @@ pub fn dialog(ui: &Ui, id: &str, want: &mut bool, min: [f32; 2], max: [f32; 2], 
         *want = false;
         return;
     };
+    // Escape is a list's while one is open over the dialog.
+    let under = ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP_ID);
     let picked = body();
-    let close = ui.is_key_pressed(dear_imgui_rs::Key::Escape) || picked;
+    let close = (ui.is_key_pressed(dear_imgui_rs::Key::Escape) && !under) || picked;
     if close {
         ui.close_current_popup();
     }

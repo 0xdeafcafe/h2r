@@ -1042,7 +1042,7 @@ fn shell_open_page_opens_each_page_once_and_close_gives_the_front_back() {
         let strip = first["frame"]["strip"].as_array().unwrap();
         assert_eq!(strip.iter().filter(|p| p["key"] == page).count(), 1, "{page}: one of it, {strip:?}");
         assert_ne!(first["frame"]["body"], "dock", "{page}: {first}");
-        assert!(strip.iter().all(|p| p["key"] != "tags"), "Tags belongs to the sidebar");
+        assert!(strip.iter().all(|p| p["key"] != "tags"), "Tags belong to the Library");
         call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "world"}));
     }
 
@@ -1160,22 +1160,21 @@ fn home_is_pinned_first_and_refuses_every_shell_close() {
     assert!(refused.message.contains("Start is pinned"), "{}", refused.message);
 }
 
-/// `shell.open {page: "tags"}` and `shell.panel` name the tag library
-/// sidebar: it shows (docked open in a wide window), the page in front
-/// stays, and the answer carries `library`. `scenario-tags` and `map-tags`
-/// also set the scope, and need a level.
+/// `shell.open {page: "tags"}` and `shell.panel` name the Library: it
+/// shows, the page in front stays, and the answer carries `library`.
+/// `scenario-tags` and `map-tags` also set the scope, and need a level.
 #[test]
-fn shell_open_tags_shows_the_library_sidebar_and_keeps_the_front() {
+fn shell_open_tags_shows_the_library_and_keeps_the_front() {
     let t = tabbed::Temp::new("shell-library");
     let mut app = tabbed::app(&t.0);
     let mut api = Api::new();
-    app.frame.library.window = 1440.0;
-    app.frame.library.fold();
+    app.close_library();
+    assert!(!app.library_open());
     let front = call(&mut api, &mut app, m::SHELL_TABS, Value::Null)["frame"]["front"].clone();
 
     let v = call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "tags"}));
     assert_eq!(v["library"]["open"], true, "{v}");
-    assert_eq!(v["page"], front, "the sidebar is no page: the front stays");
+    assert_eq!(v["page"], front, "the Library is no page: the front stays");
     assert!(app.frame.library.focus, "its search takes the keys");
     let keys: Vec<String> = v["frame"]["strip"].as_array().unwrap().iter().map(|p| p["key"].as_str().unwrap().to_owned()).collect();
     assert!(!keys.contains(&"tags".to_owned()), "no Tags tab: {keys:?}");

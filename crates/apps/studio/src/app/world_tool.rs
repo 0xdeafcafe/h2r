@@ -10,18 +10,12 @@ use scenario_edit::BlockKind;
 #[cfg(feature = "native")]
 use scenario_edit::native_view::Lighting;
 
-#[cfg(feature = "native")]
 use super::bsp_areas::AreaMode;
-#[cfg(feature = "native")]
 use super::bsp_edit::BspAction;
-#[cfg(feature = "native")]
 use super::bsp_whole::WholeAction;
 use super::shortcuts::{self, Command, Run};
-#[cfg(feature = "native")]
 use super::terrain::Holding;
-#[cfg(feature = "native")]
-use super::Action;
-use super::App;
+use super::{Action, App};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum WorldTool {
@@ -231,6 +225,7 @@ impl App {
             WorldTool::Geometry => self.leave_geometry(),
             WorldTool::Fog => {
                 self.fog.drag = None;
+                self.fog.placing.take(super::mist_places::Way::Air);
                 self.fog_let_go();
             }
             _ => {}
@@ -240,15 +235,7 @@ impl App {
             WorldTool::Water => self.desk_mut().water_set_tool(true)?,
             WorldTool::Ground => self.terrain_hold(Holding::Shape)?,
             WorldTool::Paint => self.paint_hold(None)?,
-            WorldTool::Geometry => {
-                // The whole level, not the one area picked last: a level
-                // with none to open says so (`WholeAction::Open`).
-                self.areas.mode = AreaMode::Geometry;
-                self.areas.hover = None;
-                if self.bsp.whole.is_none() && !self.reads.opening() {
-                    self.dispatch(Action::Bsp(BspAction::Whole(WholeAction::Open { tag: None, instances: false })));
-                }
-            }
+            WorldTool::Geometry => self.hold_geometry(),
             WorldTool::Place => self.world.pieces_asked = true,
             _ => {}
         }
@@ -297,24 +284,72 @@ impl App {
 #[cfg(not(feature = "native"))]
 impl App {
     pub fn world_tool(&self) -> WorldTool {
-        self.world.hand
+        match self.world.hand {
+            _ if self.path_tool.on => WorldTool::Path,
+            _ if self.water.on => WorldTool::Water,
+            _ if self.areas.mode == AreaMode::Geometry => WorldTool::Geometry,
+            WorldTool::Path | WorldTool::Water | WorldTool::Geometry => WorldTool::Select,
+            tool => tool,
+        }
     }
 
     pub fn world_tool_off(&self, tool: WorldTool) -> Option<String> {
         match tool {
             tool if tool.arranges() => None,
-            WorldTool::Place | WorldTool::Volume => (!self.session.is_open()).then(|| "Open a level first".into()),
-            _ => Some("This tool is not in the browser yet".into()),
+            WorldTool::Place | WorldTool::Volume | WorldTool::Ground | WorldTool::Paint | WorldTool::Sky | WorldTool::Fog | WorldTool::Light | WorldTool::Squad | WorldTool::Event | WorldTool::Geometry => (!self.session.is_open()).then(|| "Open a level first".into()),
+            WorldTool::Water => self.water_off(),
+            WorldTool::Path => self.desk().path_off().map(str::to_owned),
+            WorldTool::Building => Some("Not in the browser: a building is made of pieces of every level on the disc, and stands in a map made in h2studio".into()),
+            _ => Some("Not in the browser".into()),
         }
     }
 
     pub fn take_world_tool(&mut self, tool: WorldTool) -> Result<(), String> {
+        let before = self.world_tool();
+        if before == tool {
+            return Ok(());
+        }
         if let Some(why) = self.world_tool_off(tool) {
             return Err(why);
         }
-        self.world.pieces_asked |= tool == WorldTool::Place && self.world.hand != tool;
+        match before {
+            WorldTool::Path => self.desk_mut().path_set_tool(false)?,
+            WorldTool::Water => self.desk_mut().water_set_tool(false)?,
+            WorldTool::Ground | WorldTool::Paint => self.terrain_let_go()?,
+            WorldTool::Fog => {
+                self.fog.drag = None;
+                self.fog.placing.take(super::mist_places::Way::Air);
+                self.fog_let_go();
+            }
+            WorldTool::Geometry => self.leave_geometry(),
+            _ => {}
+        }
+        match tool {
+            WorldTool::Path => self.desk_mut().path_set_tool(true)?,
+            WorldTool::Water => self.desk_mut().water_set_tool(true)?,
+            WorldTool::Ground => self.terrain_hold(Holding::Shape)?,
+            WorldTool::Paint => self.paint_hold(None)?,
+            WorldTool::Geometry => self.hold_geometry(),
+            WorldTool::Place => self.world.pieces_asked = true,
+            _ => {}
+        }
+        self.lighting_tool.moving = tool == WorldTool::Light;
+        self.lighting_tool.grab = None;
         self.world.hand = tool;
         Ok(())
+    }
+}
+
+impl App {
+    /// Take Geometry: the whole level, not the one area picked last. A level
+    /// with none to open says so (`WholeAction::Open`).
+    fn hold_geometry(&mut self) {
+        self.areas.sync(&self.session);
+        self.areas.mode = AreaMode::Geometry;
+        self.areas.hover = None;
+        if self.bsp.whole.is_none() && !self.reads.opening() {
+            self.dispatch(Action::Bsp(BspAction::Whole(WholeAction::Open { tag: None, instances: false })));
+        }
     }
 }
 
@@ -393,6 +428,19 @@ mod tests {
         app.take_world_tool(WorldTool::Path).unwrap();
         app.dispatch(Action::PathTool(false));
         assert_eq!(app.world_tool(), WorldTool::Select, "put away elsewhere, Select is in hand");
+    }
+
+    /// The first read of a map's areas starts them afresh: Geometry is the
+    /// tool all the same.
+    #[test]
+    fn geometry_is_in_hand_the_first_time_it_is_taken() {
+        let t = Temp::new("world-tool-geometry");
+        let mut app = level_app(&t.0);
+        app.take_world_tool(WorldTool::Light).unwrap();
+        app.take_world_tool(WorldTool::Geometry).unwrap();
+        assert_eq!((app.world_tool(), app.level_tab()), (WorldTool::Geometry, Some(LevelTab::Geometry)));
+        app.bsp_groups();
+        assert_eq!(app.world_tool(), WorldTool::Geometry);
     }
 
     #[test]

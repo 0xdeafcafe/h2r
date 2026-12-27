@@ -90,13 +90,15 @@ fn the_mouse_fires_and_looks_and_the_capturing_click_is_not_a_shot() {
 fn a_physical_gamepad_adds_to_the_keyboard() {
     let (mut game, mut view, t0) = (Rec::default(), camera::Sync::default(), Instant::now());
     let mut c = captured(&mut game, &mut view, t0);
-    let pad = PadSample { buttons: vec!["b", "a"], right: [0.0, -1.0], rt: 1.0, ..Default::default() };
-    c.feed(&Frame { pad, ..keys(&["Space"]) });
+    let mut held = HostPadState { right_stick: (0.0, -0.5), right_trigger: 0.25, ..Default::default() };
+    held.buttons.set(HostButton::South, true);
+    held.buttons.set(HostButton::East, true);
+    c.feed(&Frame { pad: PadSample::of(&held), ..keys(&["Space"]) });
     assert_eq!(c.drive(Some(&mut game), &mut view, t0 + TICK), Ok(true));
     let step = game.last_step();
     assert_eq!(step["buttons"], json!(["a", "b"]));
-    assert_eq!(step["right"], json!([0.0, -1.0]));
-    assert_eq!(step["rt"], json!(1.0));
+    assert_eq!(step["right"], json!([0.0, -0.5]), "as far over as it is held");
+    assert_eq!(step["rt"], json!(0.25));
 }
 
 #[test]

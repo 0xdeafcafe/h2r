@@ -185,12 +185,18 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::place::PlaceApi));
     // palettes.*: the disc's things by palette, favourites and last placed.
     api.register(Box::new(super::palettes::PalettesApi));
+    // other_games.*: what Halo 1 and Halo 3 have to place.
+    api.register(Box::new(super::other_games::OtherGamesApi));
+    // level.picture.*: the picture and the words the game lists a level by.
+    api.register(Box::new(super::level_picture::LevelPictureApi));
     // The Water tool: surfaces placed on any open level (app::water).
     api.register(Box::new(super::water::WaterApi));
     // The level's own sky and water (app::environment::level_sky, level_water).
     api.register(Box::new(super::level_sky::LevelSkyApi));
     api.register(Box::new(super::skybox::SkyboxApi));
     api.register(Box::new(super::skybox_list::SkyboxListApi));
+    api.register(Box::new(super::skybox_place::SkyboxPlaceApi));
+    api.register(Box::new(super::skybox_view::SkyboxViewApi));
     api.register(Box::new(super::level_water::LevelWaterApi));
     // Its air and its mist (app::level_fog).
     api.register(Box::new(super::fog::FogApi));
@@ -276,6 +282,11 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::model_damage::ModelDamage));
     // model.look.*: a look with its own health (app/model_view/own_health.rs).
     api.register(Box::new(super::model_looks::ModelLooks));
+    api.register(Box::new(super::model_bumps::ModelBumps));
+    api.register(Box::new(super::model_start::ModelStart));
+    api.register(Box::new(super::model_file::ModelFile));
+    api.register(Box::new(super::model_wrap::ModelWrap));
+    api.register(Box::new(super::model_bench::ModelBench));
     // preview.try: a tag tried in the game (play/try_it.rs).
     api.register(Box::new(super::try_it::TryIt));
     // studio-hud: the HUD tool's HUDs, widgets, picture, checks and state strip.

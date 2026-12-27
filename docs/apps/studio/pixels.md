@@ -36,7 +36,18 @@ Saving preserves undo and redo. Undoing or redoing to the saved state
 clears the unsaved mark. Editing a different branch keeps the mark until
 the next save.
 
-`pixels.save` writes into a local package: `sources/<name>.png` (the flattened image), `sources/<name>.pixels.json` and `sources/<name>.layer<n>.png` (the layers `pixels.import` opens again), and one `raw` patch (`image` 0, `source` the PNG) in `patches.yaml`, in the edit strip's scope. The patch of the same tag and maps is updated, not repeated. The lowering is the one in [tag-workspace.md](../../tools/workspace/tag-workspace.md) (`workspace::patches`): the `bitmap` builder reads the PNG. The `bitmap` builder writes one `ARGB8888` image with no mips, so a format other than `argb8888` and a size other than the disc's are recorded in the sidecar and not yet written to the tag.
+`pixels.save` writes into a local package: `sources/<name>.png` (the flattened image), `sources/<name>.pixels.json` and `sources/<name>.layer<n>.png` (the layers `pixels.import` opens again), and one `raw` patch (`image` 0, `source` the PNG) in `patches.yaml`, in the edit strip's scope. The patch of the same tag and maps is updated, not repeated. The lowering is the one in [tag-workspace.md](../../tools/workspace/tag-workspace.md) (`workspace::patches`): the `bitmap` builder paints the PNG over the tag's image.
+
+What the builder makes of it:
+
+| | A level's picture (`raw` patch) | A picture the package adds |
+|---|---|---|
+| format | the tag's own when it holds the picture's alpha, the one asked for in Studio when one was | `<stem>.stored.toml`, else `Stored::usual` |
+| mips | as many as the tag has | every one its size allows, or none |
+| a painted mip | `sources/<name>.copy<n>.png`, in the patch's `inputs` | `<stem>.copy<n>.png`, in the item's `inputs` |
+| the document's `format` (`pixels.mips`) | kept in the sidecar, not built | the same |
+
+A painted mip is a document of its own (`app::picture_copies`, [picture.md](design/picture.md#how-it-is-kept)): `Pixels::copy` says which is in front. Its layer 0 is `picture_output::smaller` of the full size, made again when either is opened or saved, and its layers are `sources/<name>.copy<n>.pixels.json` and the PNGs that names.
 
 ## On an object
 
@@ -52,12 +63,14 @@ bitm ──named by──▶ shad ──material of──▶ mode ──drawn by
 | shaders | every `shad` whose bitmap parameters name the bitmap (`native_render::load::shader_bitmaps`) |
 | render models | every `mode` with a material whose shader is one of those (`tags::model::material_shaders`: the header and the materials block, no section decoded) |
 | users | every object (`obje` and its children) whose model draws one of those render models; a render model no object draws (a first-person model) is a user of its own |
+| surfaces | every BSP of the scenario with a material whose shader is one of those (`native_view::surface::shaders`), one user for each such shader |
 
-`App::bitmap_users` reads the chain once per map and bitmap, `users_of` orders it (objects in a palette of the open scenario first, then the other objects, each by path, then the lone render models) and keeps 64.
+`App::bitmap_users` reads the chain once per map and bitmap, `users_of` orders it (objects in a palette of the open scenario first, then the other objects, each by path, then the lone render models, then the level's surfaces). `bitmap.preview` names the first 64.
 
 | Subject | Drawn |
 |---|---|
 | a user | its model at rest (`preview::object`, or `preview::render_model` for a lone render model); faces of a material that names the bitmap sample the document, the others keep their own base map, else grey |
+| a surface | the BSP's faces that wear that shader and nothing else, an instanced piece in each of its places (`native_view::surface::read`) |
 | Sphere | one wrap of the bitmap round the middle, top to bottom |
 | Cube | the whole bitmap on each face |
 | Plane | the bitmap twice each way, lying flat, so how it repeats shows |
@@ -75,6 +88,8 @@ Which subject shows (`bitmap_preview::choose`):
 A chain only counts while the link in front is the bitmap. The tooltip on the subject's button and the API's `why` say which rule chose it.
 
 The picture is drawn on the CPU (`model_view::raster::Canvas::triangle_with`, perspective-correct), nearest texel, UVs wrapping, alpha ignored: in Halo 2 a bitmap's alpha is mostly a mask. It is drawn again when a pixel, the subject, the mode, the orbit, the size or the map changes, so a stroke shows on the object while it is painted. The window reads the users and the model on a worker (`App::bitmap_preview_waits`); a model that does not read is drawn as the plane, with why. A shader's own scale of the bitmap is not applied: a detail map tiles once per UV unit.
+
+`App::bitmap_preview_as` draws it with a `Look`: squares in the bitmap's place, or each face in the colour of its stretch, both unlit. `App::bitmap_skin` lays the same subject on the bitmap (`bitmap_preview::Skin`) for strokes on it, for picking a face, and for the lines the [Picture screen](design/picture.md#wrap) draws.
 
 ## Mapping and Shaded
 

@@ -8,8 +8,8 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::doc::{Kind, Layer, Sky, one};
-use crate::{Number, Result, Vec3, bad, day, within};
+use crate::doc::{Kind, Layer, Sky, none, one};
+use crate::{Number, Result, Vec3, bad, cross, day, dot, scaled, unit, within};
 
 /// The most pieces a sky has: the game numbers a group's parts in a byte,
 /// and the painted dome is one.
@@ -70,6 +70,12 @@ pub struct Piece {
     /// that axis's far end.
     #[serde(default = "level")]
     pub turn: [Number; 3],
+    /// It turns to the eye wherever it is put: its turn is then from where
+    /// its own x points away from the eye and its z up.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub faces: bool,
+    #[serde(default, skip_serializing_if = "Held::is_eye")]
+    pub held: Held,
     #[serde(default = "one")]
     pub size: Number,
     /// Times along each of its own sides, before it is turned.
@@ -78,6 +84,30 @@ pub struct Piece {
     /// A picture of the map's own in place of the one it has.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub art: Option<String>,
+    /// How much of it is lost in the colour of the air at the horizon behind
+    /// it, 0 to 1.
+    #[serde(default = "none")]
+    pub haze: Number,
+    /// How much more of it is at its foot, 0 to 1: at 1 the foot is all air.
+    #[serde(default = "none")]
+    pub foot: Number,
+}
+
+/// What a piece stays with when the one who looks goes about.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Held {
+    /// It moves with the eye as the whole sky does ([`Sky::follows`]).
+    #[default]
+    Eye,
+    /// It stands on the level, and one may come nearer to it.
+    Level,
+}
+
+impl Held {
+    fn is_eye(&self) -> bool {
+        *self == Held::Eye
+    }
 }
 
 fn level() -> [Number; 3] {
@@ -91,7 +121,53 @@ fn even() -> [f32; 3] {
 impl Piece {
     /// `from`, upright and as large as it is, with its middle at `at`.
     pub fn new(from: Cut, at: [f32; 3]) -> Piece {
-        Piece { from, at: at.map(Number::from), turn: level(), size: one(), stretch: even(), art: None }
+        Piece {
+            from,
+            at: at.map(Number::from),
+            turn: level(),
+            faces: false,
+            held: Held::Eye,
+            size: one(),
+            stretch: even(),
+            art: None,
+            haze: none(),
+            foot: none(),
+        }
+    }
+
+    /// It turning to the eye, or no longer, and standing at `hour` as it did.
+    /// Keys on its turn are lost: they would be from another start.
+    pub fn facing(&self, on: bool, hour: f32) -> Piece {
+        let mut next = self.clone();
+        if on != self.faces {
+            let was = self.stands(0.0, hour);
+            next.turn = if on { seen_from(looks(was.at), was.axes) } else { turn_of(was.axes) }.map(Number::from);
+            next.faces = on;
+        }
+        next
+    }
+
+    /// How it stands at `hour` with the whole sky turned by `turned` degrees.
+    fn stands(&self, turned: f32, hour: f32) -> Stands {
+        let of = |n: &Number| day::at(n, hour);
+        let [x, y, z] = [0, 1, 2].map(|i| of(&self.at[i]));
+        let mut turn = [0, 1, 2].map(|i| of(&self.turn[i]));
+        let at = if turned == 0.0 {
+            [x, y, z]
+        } else {
+            let (s, c) = turned.to_radians().sin_cos();
+            [x * c - y * s, x * s + y * c, z]
+        };
+        let axes = if self.faces {
+            // Its place has the turn of the sky already.
+            let looks = looks(at);
+            axes(turn).map(|a| std::array::from_fn(|i| (0..3).map(|k| looks[k][i] * a[k]).sum()))
+        } else {
+            turn[0] += turned;
+            axes(turn)
+        };
+        let size = of(&self.size);
+        Stands { at, axes, times: self.stretch.map(|v| v * size) }
     }
 
     pub(crate) fn check(&self, id: &str) -> Result<()> {
@@ -110,7 +186,7 @@ impl Piece {
         self.stretch.iter().try_for_each(|&v| within(&format!("{id}'s stretch"), v, 0.001, 1000.0))
     }
 
-    /// The dials of a piece called `id`: where it stands, its turn and size.
+    /// Its dials: where it stands, its turn and size, and the air before it.
     pub(crate) fn dials(&mut self) -> Vec<(&'static str, &mut Number, [f32; 2], &'static str)> {
         let far = [-FURTHEST, FURTHEST];
         let round = [-360.0, 360.0];
@@ -124,6 +200,8 @@ impl Piece {
             ("tip", tip, round, "degrees"),
             ("roll", roll, round, "degrees"),
             ("size", &mut self.size, [0.001, 1000.0], "times"),
+            ("haze", &mut self.haze, [0.0, 1.0], ""),
+            ("foot", &mut self.foot, [0.0, 1.0], ""),
         ]
     }
 }
@@ -151,8 +229,6 @@ impl Stands {
         let along: Vec3 = std::array::from_fn(|i| n[i] / self.times[i]);
         crate::unit(std::array::from_fn(|i| (0..3).map(|a| self.axes[a][i] * along[a]).sum::<f32>()))
     }
-
-
 }
 
 /// The axes of a turn about z, then y, then x, in degrees.
@@ -166,6 +242,24 @@ pub fn axes(turn: [f32; 3]) -> [Vec3; 3] {
         [cz * sy * sx - sz * cx, sz * sy * sx + cz * cx, cy * sx],
         [cz * sy * cx + sz * sx, sz * sy * cx - cz * sx, cy * cx],
     ]
+}
+
+/// The axes of what looks straight at the eye from `at`: x away from it, and
+/// z as near to up as that lets it. Right over the eye it has no way round,
+/// and has the north's.
+pub fn looks(at: Vec3) -> [Vec3; 3] {
+    let far = dot(at, at).sqrt();
+    if far < 1e-6 {
+        return axes([0.0; 3]);
+    }
+    let x = scaled(at, 1.0 / far);
+    let y = if x[0].hypot(x[1]) > 1e-4 { unit([-x[1], x[0], 0.0]) } else { [0.0, 1.0, 0.0] };
+    [x, y, cross(x, y)]
+}
+
+/// The turn that takes the axes `from` to `to`.
+pub fn seen_from(from: [Vec3; 3], to: [Vec3; 3]) -> [f32; 3] {
+    turn_of(to.map(|a| from.map(|f| dot(a, f))))
 }
 
 /// The turn, in degrees, whose [`axes`] these are.
@@ -185,18 +279,7 @@ pub fn turn_of(axes: [Vec3; 3]) -> [f32; 3] {
 impl Sky {
     /// How `piece` stands at `hour`, with the turn of the whole sky.
     pub fn stands(&self, piece: &Piece, hour: f32) -> Stands {
-        let of = |n: &Number| day::at(n, hour);
-        let [x, y, z] = [0, 1, 2].map(|i| of(&piece.at[i]));
-        let mut turn = [0, 1, 2].map(|i| of(&piece.turn[i]));
-        turn[0] += self.turn;
-        let size = of(&piece.size);
-        let at = if self.turn == 0.0 {
-            [x, y, z]
-        } else {
-            let (s, c) = self.turn.to_radians().sin_cos();
-            [x * c - y * s, x * s + y * c, z]
-        };
-        Stands { at, axes: axes(turn), times: piece.stretch.map(|v| v * size) }
+        piece.stands(self.turn, hour)
     }
 
     /// The pieces that are not hidden, the furthest first, as they are drawn.

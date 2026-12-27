@@ -503,7 +503,6 @@ impl Interact {
     }
 
     /// Text that is no clip of this clipboard goes to the system's.
-    #[cfg(feature = "native")]
     pub(crate) fn hand_over(&mut self, text: String) {
         self.outgoing = Some(text);
     }
@@ -792,8 +791,8 @@ impl App {
     /// A file dropped on the window, or picked on the Start Page. A disc is
     /// the Start Page's answer while it asks for one. A film opens in the
     /// player and a screenshot in the viewer (docs/apps/studio/films.md); a
-    /// PNG over the Bitmaps canvas replaces its image, or the selection
-    /// (docs/apps/studio/texture-editor.md); a sound goes on a track of the
+    /// picture goes on the one in front as a layer
+    /// (docs/apps/studio/design/picture.md); a sound goes on a track of the
     /// one in front, a clip into the graph in front, a camera animation into
     /// the cinematic in front. Any
     /// other source file (a WAV, a PNG, a model YAML) goes into the package
@@ -1657,6 +1656,11 @@ impl App {
         let (group, path) = rest.split_once(':')?;
         let group = tags::defs::parse_fourcc(group)?;
         let key = tags::repo::TagKey::new(group, path.replace('/', "\\"));
+        // A Halo 1 or Halo 3 thing is in the store, not in the Index.
+        if super::cross_game::is_converted(&key) {
+            let maps: Vec<String> = self.converted_tags().clean(&key).map(super::cross_game::Provenance::map_name).collect();
+            return (!maps.is_empty()).then_some((key, maps));
+        }
         let maps = self.index_now()?.reach(&super::graph::Address::tag(&key))?;
         (!maps.is_empty()).then_some((key, maps))
     }
@@ -1677,7 +1681,7 @@ impl App {
     /// Copy a tag another map holds into the open map: one take patch in
     /// the write target, as **Bring into** writes it.
     #[cfg(feature = "native")]
-    fn bring_dropped(&mut self, key: &tags::repo::TagKey) -> Result<String, String> {
+    pub(super) fn bring_dropped(&mut self, key: &tags::repo::TagKey) -> Result<String, String> {
         let map = self.loaded_map().ok_or("no level is open")?.to_owned();
         let pkg = self.patch_package(None);
         let maps = self.bring_default_maps()?;
@@ -1767,11 +1771,6 @@ impl App {
                     return Err("the drop point is not a finite position".into());
                 }
                 let t = asset_tag(&self.tags, asset)?;
-                #[cfg(not(feature = "native"))]
-                if &t.group.0 == b"char" {
-                    return Err("squads are placed in h2studio".into());
-                }
-                #[cfg(feature = "native")]
                 if &t.group.0 == b"char" {
                     if let Some(why) = self.squad_growth_off() {
                         return Err(why);
@@ -1888,7 +1887,6 @@ impl App {
                 let t = asset_tag(&self.tags, asset)?;
                 let (group, id) = (t.group, t.id);
                 let name = tag_tree::leaf(&t.name).to_owned();
-                #[cfg(feature = "native")]
                 if &group.0 == b"char" {
                     let character = Some(t.name.clone());
                     // It faces the camera.
@@ -2012,22 +2010,23 @@ impl App {
 
     // --- Stepping out, and the Scene list's rows ---
 
-    /// [`Action::StepOut`]: leave the innermost thing. Edit mode first,
+    /// [`Action::StepOut`]: leave the innermost thing. The frame of the
+    /// level's picture first, then edit mode,
     /// then the selection (placements, a volume), then the picked BSP
     /// area, then the tool in hand: Select is under them all.
     #[cfg(feature = "native")]
     pub(super) fn step_out(&mut self) {
+        // The frame of the level's picture is over all the tools.
+        if self.map_picture.framing() {
+            let _ = self.frame_picture(false);
+            return;
+        }
         if self.path_tool.on {
             return self.desk_mut().path_step_out();
         }
         // The Water tool: the picked surface first, then the tool.
         if self.water.on {
-            if self.water.drag.take().is_some() || self.water.pools.let_go() || self.water.picker {
-                self.water.picker = false;
-            } else if !self.water.deselect() {
-                let _ = self.desk_mut().water_set_tool(false);
-            }
-            return;
+            return self.water_step_out();
         }
         // Ground and Paint: the stroke, then the weather that runs, then the
         // tool.
@@ -2092,6 +2091,9 @@ impl App {
         if self.fog.drag.take().is_some() {
             return self.fog_let_go();
         }
+        if self.world_tool() == WorldTool::Fog && self.mist_step_out() {
+            return;
+        }
         // Building: an opening being added first, then the work that runs.
         if self.world_tool() == WorldTool::Building {
             if self.building.adding().is_some() {
@@ -2100,6 +2102,9 @@ impl App {
             if self.building_stop() {
                 return;
             }
+        }
+        if self.stop_outlines() {
+            return;
         }
         // Nothing picked and nothing open: the tool itself goes.
         let _ = self.take_world_tool(WorldTool::Select);

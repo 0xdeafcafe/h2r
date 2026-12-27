@@ -3,10 +3,10 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use sky_edit::GameCut;
+use sky_edit::{GameCut, Panorama};
 use tags::repo::TagKey;
 
-use crate::{Look, Model, Picture, Result, Shape, Sources, bad};
+use crate::{Look, Model, Picture, Result, Shape, Sources, bad, of};
 
 /// A mesh of the map's own.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -39,6 +39,7 @@ pub struct Cutter {
     pictures: BTreeMap<Named, Arc<Picture>>,
     meshes: BTreeMap<String, Arc<Mesh>>,
     own: BTreeMap<String, Arc<Picture>>,
+    rounds: BTreeMap<String, Arc<Panorama>>,
 }
 
 impl Cutter {
@@ -47,6 +48,19 @@ impl Cutter {
     pub fn forget_own(&mut self) {
         self.meshes.clear();
         self.own.clear();
+        self.rounds.clear();
+    }
+
+    /// A picture of the map's own that goes all round.
+    pub(crate) fn round(&mut self, sources: &mut dyn Sources, name: &str) -> Result<Arc<Panorama>> {
+        if let Some(round) = self.rounds.get(name) {
+            return Ok(round.clone());
+        }
+        let p = sources.picture(name)?;
+        let round = Panorama::from_rgba8(p.width as usize, p.height as usize, &p.rgba).map_err(of(name))?;
+        let round = Arc::new(round);
+        self.rounds.insert(name.to_owned(), round.clone());
+        Ok(round)
     }
 
     /// A mesh of the map's own, about its own middle.

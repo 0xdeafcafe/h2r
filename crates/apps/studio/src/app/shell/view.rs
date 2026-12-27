@@ -17,6 +17,7 @@ use crate::app::frame::sync::brought_by;
 use crate::app::frame::{self, Link};
 use crate::app::graph::Address;
 use crate::app::level_tab::LevelTab;
+use crate::app::panes::{LIBRARY, Place};
 use crate::app::{Action, App, ToolKind};
 
 pub use super::page::{Dest, LinkPage, Page};
@@ -35,10 +36,13 @@ impl LinkPage {
             | LinkPage::Rendering
             | LinkPage::Objects
             | LinkPage::Profiler
+            | LinkPage::Vr
             | LinkPage::Devices
             | LinkPage::Imports
             | LinkPage::Games
             | LinkPage::Pose
+            | LinkPage::Films
+            | LinkPage::Packages
             | LinkPage::Extract => {
                 Body::Page(self)
             }
@@ -50,11 +54,7 @@ impl LinkPage {
             | LinkPage::GenerateLightmaps
             | LinkPage::Training
             | LinkPage::Kit => Body::Page(self),
-            LinkPage::Vr
-            | LinkPage::Films
-            | LinkPage::Packages
-            | LinkPage::Strings
-            | LinkPage::Fonts => Body::Bench,
+            LinkPage::Strings | LinkPage::Fonts => Body::Bench,
         }
     }
 }
@@ -65,6 +65,7 @@ impl LinkPage {
 pub enum Body {
     Scripts,
     Cinematics,
+    Sky,
     /// A full-width editor with no dock.
     Bench,
     /// The dock: World, the Tags home and the Bench beside them.
@@ -79,6 +80,7 @@ impl Body {
         match self {
             Body::Scripts => "scripts",
             Body::Cinematics => "cinematics",
+            Body::Sky => "sky",
             Body::Bench => "bench",
             Body::Dock => "dock",
             Body::Page(LinkPage::Home) => "page:home",
@@ -86,6 +88,7 @@ impl Body {
             Body::Page(LinkPage::Rendering) => "page:rendering",
             Body::Page(LinkPage::Objects) => "page:objects",
             Body::Page(LinkPage::Profiler) => "page:profiler",
+            Body::Page(LinkPage::Vr) => "page:vr",
             Body::Page(LinkPage::Devices) => "page:devices",
             Body::Page(LinkPage::Imports) => "page:imports",
             Body::Page(LinkPage::Games) => "page:games",
@@ -172,6 +175,7 @@ pub fn level_page(key: &str) -> Option<(Page, Option<&str>)> {
     let page = match word {
         "scripts" => Page::Scripts,
         "cinematics" => Page::Cinematics,
+        "sky" => Page::Sky,
         _ => return None,
     };
     Some((page, map))
@@ -251,6 +255,7 @@ impl App {
             Page::Tag => "tag".to_owned(),
             Page::Scripts => level("scripts"),
             Page::Cinematics => level("cinematics"),
+            Page::Sky => level("sky"),
             Page::Link(link) => link.key().to_owned(),
             Page::Doc(doc) => self.doc_key(doc),
         }
@@ -263,6 +268,9 @@ impl App {
             Page::Tag => self.frame.chain.current().map_or_else(|| "Tag".to_owned(), |l| frame::short_name(&l.address)),
             Page::Scripts => "Scripts".to_owned(),
             Page::Cinematics => "Cinematics".to_owned(),
+            // Beside the level's own tab, so it says whose sky it is.
+            Page::Sky if self.tabs.has(Doc::Map) => format!("{} sky", self.doc_title(Doc::Map)),
+            Page::Sky => "Sky".to_owned(),
             Page::Link(link) => link.title().to_owned(),
             Page::Doc(doc) => self.doc_title(doc),
         }
@@ -318,6 +326,7 @@ impl App {
         match self.level_tab().filter(|_| tools)? {
             LevelTab::Scripts => Some(Page::Scripts),
             LevelTab::Cinematics => Some(Page::Cinematics),
+            LevelTab::Sky => Some(Page::Sky),
             _ => None,
         }
     }
@@ -329,6 +338,7 @@ impl App {
         match page {
             Page::Scripts => Body::Scripts,
             Page::Cinematics => Body::Cinematics,
+            Page::Sky => Body::Sky,
             Page::World | Page::Tag => Body::Dock,
             Page::Link(link) => link.body(),
             Page::Doc(doc) => self.doc_body(doc),
@@ -390,7 +400,7 @@ impl App {
     /// stays until it is closed.
     pub fn sync_pages(&mut self) {
         let front = self.front_page();
-        if matches!(front, Page::Scripts | Page::Cinematics)
+        if matches!(front, Page::Scripts | Page::Cinematics | Page::Sky)
             && let Some(key) = self.level_tab_key()
             && !self.tabs.level.iter().any(|(level, page)| *level == key && *page == front)
         {
@@ -414,7 +424,7 @@ impl App {
     /// through ([`Action::OpenPage`], [`Self::go`]):
     ///
     /// - a link page, opened on the link it was left on, else its first;
-    /// - `home`, `tags` (focus the library sidebar), `world`;
+    /// - `home`, `tags` (the Library, its search focused), `world`;
     /// - the level's `scripts` and `cinematics`, or `scripts:<map>` and
     ///   `cinematics:<map>`, refused when `<map>` is not the level open;
     /// - a single-instance tab, opened empty when nothing is in it
@@ -444,7 +454,7 @@ impl App {
                 self.show_library(None);
                 return Ok(());
             }
-            "tag" => return Err("open a tag from the tag library: Tag is the page it shows".into()),
+            "tag" => return Err("open a tag from the Library: Tag is the page it shows".into()),
             "world" => return self.open_level_page(Page::World),
             _ => {}
         }
@@ -555,7 +565,7 @@ impl App {
     pub fn visible_doc(&self) -> Option<Doc> {
         match self.front_page() {
             Page::Doc(doc) => Some(doc),
-            Page::World | Page::Scripts | Page::Cinematics => self.tabs.has(Doc::Map).then_some(Doc::Map),
+            Page::World | Page::Scripts | Page::Cinematics | Page::Sky => self.tabs.has(Doc::Map).then_some(Doc::Map),
             Page::Tag | Page::Link(_) => None,
         }
     }
@@ -575,6 +585,9 @@ impl App {
             },
             // The open font, as the header's Save writes it.
             Page::Link(LinkPage::Fonts) => self.font_save_off().map_or(Ok(Action::SaveFont), Err),
+            Page::Link(LinkPage::Vr) if self.vr_desk.dirty() => Ok(Action::SaveVr),
+            Page::Link(LinkPage::Vr) => Err("Nothing on the VR page has changed since it was saved"),
+
             Page::Tag | Page::Link(_) => Err("The page in front has no document to save"),
             // The same reason File > Save playlist file gives.
             Page::Doc(Doc::Playlists) if !self.hoppers.is_open() => Err(NO_PLAYLIST_FILE),
@@ -618,7 +631,7 @@ impl App {
     /// World in front for a route that edits the open level (a placement
     /// revealed, block-out, a level tool): World keeps the level's tool it
     /// was left on, and Scripts or Cinematics give way to it. With no level
-    /// open the tag library shows instead, on everything.
+    /// open the Library shows instead, on everything.
     pub fn open_world(&mut self) -> Result<(), String> {
         if self.tabs.has(Doc::Map) {
             self.open_level_page(Page::World)
@@ -680,7 +693,7 @@ impl App {
                 self.frame.chain.restore(None);
                 Ok(())
             }
-            page @ (Page::Scripts | Page::Cinematics) => {
+            page @ (Page::Scripts | Page::Cinematics | Page::Sky) => {
                 self.close_level_page(page);
                 Ok(())
             }
@@ -695,6 +708,7 @@ impl App {
         let tab = match page {
             Page::Scripts => LevelTab::Scripts,
             Page::Cinematics => LevelTab::Cinematics,
+            Page::Sky => LevelTab::Sky,
             _ => return,
         };
         if self.level_tab() == Some(tab) {
@@ -786,10 +800,9 @@ impl App {
         Ok(())
     }
 
-    /// Whether the tag library stands beside the page in front: a
+    /// Whether the page in front starts with the Library beside it: a
     /// document's own pages and the tag tools ([`LinkPage::library_beside`]).
-    /// Any other page has the whole width, and the library opens over its
-    /// left edge.
+    /// Any other page has it only while it is asked for.
     pub fn library_beside(&self) -> bool {
         match self.front_page() {
             Page::Link(link) => link.library_beside(),
@@ -797,25 +810,65 @@ impl App {
         }
     }
 
-    /// The tag library sidebar shown and its search focused (Tag > Tag
-    /// library, Cmd+L, `shell.open {page: "tags"}`): docked open in a wide
-    /// window, over the page in a narrow one or on a page it does not
-    /// stand beside. The page in front stays.
-    /// `scope` sets what it lists; This scenario needs a level open.
+    /// Whether the Library shows beside the page in front, or will at the
+    /// next draw.
+    pub fn library_open(&self) -> bool {
+        let library = &self.frame.library;
+        library.focus || (library.asked || self.library_beside()) && self.frame.panes.layout(self.frame.panes.key()).shows(LIBRARY, Place::Left)
+    }
+
+    /// The Library opened beside the page in front, the keyboard left where
+    /// it is.
+    pub fn open_library(&mut self) {
+        self.frame.library.asked = !self.library_beside();
+        let layout = self.frame.panes.edit(self.frame.panes.key());
+        layout.show(LIBRARY, layout.place(LIBRARY, Place::Left));
+    }
+
+    /// How wide the place the Library is at was made (how tall, at the
+    /// foot); `None` is its usual size.
+    pub fn library_width(&self) -> Option<f32> {
+        let layout = self.frame.panes.layout(self.frame.panes.key());
+        match layout.place(LIBRARY, Place::Left) {
+            Place::Foot => self.frame.widths.drawer,
+            place => layout.sizes.get(&place).copied(),
+        }
+    }
+
+    pub fn set_library_width(&mut self, to: Option<f32>) {
+        let layout = self.frame.panes.edit(self.frame.panes.key());
+        match layout.place(LIBRARY, Place::Left) {
+            Place::Foot => self.frame.widths.drawer = to,
+            place => layout.resize(place, to),
+        }
+    }
+
+    /// The Library closed on the page in front.
+    pub fn close_library(&mut self) {
+        (self.frame.library.focus, self.frame.library.inside) = (false, false);
+        if self.library_beside() {
+            self.frame.panes.edit(self.frame.panes.key()).shut.insert(LIBRARY.to_owned());
+        } else {
+            self.frame.library.asked = false;
+        }
+    }
+
+    /// The Library shown and its search focused (Tag > Library, Cmd+L,
+    /// `shell.open {page: "tags"}`), on whatever page is in front at the
+    /// next draw. `scope` sets what it lists; This level needs a level open.
     pub fn show_library(&mut self, scope: Option<frame::LibraryScope>) {
-        let beside = self.library_beside();
-        self.frame.library.show_beside(beside);
+        self.frame.library.asked = !self.library_beside();
         self.frame.library.focus = true;
         if let Some(scope) = scope {
             self.set_library_scope(scope);
         }
     }
 
-    /// Cmd+L: hidden, it shows and takes the search; shown with the
+    /// Cmd+L: closed, it shows and takes the search; shown with the
     /// keyboard elsewhere, it takes the search. Pressing it again gives
     /// the page its keys back without changing the layout.
     pub fn library_key(&mut self) {
-        if self.frame.library.showing() && self.frame.library.inside {
+        if self.frame.library.inside {
             self.frame.library.inside = false;
             self.frame.library.focus = false;
         } else {
@@ -832,7 +885,7 @@ impl App {
         }
     }
 
-    /// What the sidebar lists. The level's tags need a level open.
+    /// What the Library lists. The level's tags need a level open.
     pub fn set_library_scope(&mut self, scope: frame::LibraryScope) {
         let level = self.session.is_open();
         self.frame.library.scope = match scope {
@@ -855,7 +908,8 @@ impl App {
         let tab = match (page, self.level_tab().unwrap_or_default()) {
             (Page::Scripts, _) => LevelTab::Scripts,
             (Page::Cinematics, _) => LevelTab::Cinematics,
-            (_, LevelTab::Scripts | LevelTab::Cinematics) => LevelTab::Outliner,
+            (Page::Sky, _) => LevelTab::Sky,
+            (_, LevelTab::Scripts | LevelTab::Cinematics | LevelTab::Sky) => LevelTab::Outliner,
             (_, kept) => kept,
         };
         self.leave_home();

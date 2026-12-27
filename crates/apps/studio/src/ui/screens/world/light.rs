@@ -4,9 +4,12 @@
 //! all there is. With none picked the pane is of the light a press puts down.
 
 mod all;
+#[cfg(feature = "native")]
 mod baked;
 mod look;
+#[cfg(feature = "native")]
 mod room;
+#[cfg(feature = "native")]
 mod shown;
 
 use dear_imgui_rs::{Key, Ui};
@@ -19,6 +22,7 @@ use crate::app::light_hand::placement;
 use crate::app::lighting::{self, LightKind, Row, Switch};
 use crate::app::shortcuts::Command;
 use crate::app::world_tool::WorldTool;
+#[cfg(feature = "native")]
 use crate::play::look::Group;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::Tool;
@@ -30,7 +34,14 @@ use crate::ui::kit::tokens::size;
 use crate::ui::kit::touch::scroll;
 use crate::ui::shell::{Cx, Pane, Place, Status};
 
-const NO_GAME: &str = "Play the level first: this turns the game's own lights off";
+const NO_GAME: &str = if cfg!(feature = "native") {
+    "Play the level first: this turns the game's own lights off"
+} else {
+    "Not in the browser: this turns the lights of a running game off"
+};
+/// What Baked light says where no bake runs.
+#[cfg(not(feature = "native"))]
+const NO_BAKE: &str = "Not in the browser: a bake reads and writes files beside the map. The level keeps the light it came with";
 
 /// `n` of `one`, in words: "1 place", "6 places".
 fn many(n: usize, one: &str) -> String {
@@ -60,14 +71,22 @@ pub(super) struct Light {
     /// the baked light, two looks to compare, one room, and the rest.
     open: [bool; 11],
     looks: look::Looks,
+    #[cfg(feature = "native")]
     baked: baked::Baked,
+    #[cfg(feature = "native")]
     shown: shown::Shown,
 }
 
 impl Default for Light {
     fn default() -> Self {
-        let open = std::array::from_fn(|n| n < 7);
-        Self { open, looks: Default::default(), baked: Default::default(), shown: Default::default() }
+        Self {
+            open: std::array::from_fn(|n| n < 7),
+            looks: Default::default(),
+            #[cfg(feature = "native")]
+            baked: Default::default(),
+            #[cfg(feature = "native")]
+            shown: Default::default(),
+        }
     }
 }
 
@@ -118,6 +137,25 @@ impl Light {
         self.open[n]
     }
 
+    /// How the light is drawn: the renderer's own numbers, two looks beside
+    /// each other, and one room.
+    #[cfg(feature = "native")]
+    fn drawn(&mut self, cx: &mut Cx<'_, '_>, want: Option<&'static str>) {
+        let ui = cx.ui;
+        if self.band(ui, 7, "light-maps", "How the baked light is drawn", want == Some("bounce")) {
+            shown::numbers(cx, Group::Lightmaps);
+        }
+        if self.band(ui, 8, "light-compare", "Compare two looks", false) {
+            self.shown.compare(cx);
+        }
+        if self.band(ui, 9, "light-room", "The light of a room", false) {
+            room::draw(cx);
+        }
+        if self.band(ui, 10, "light-rest", "Everything else", want == Some("more")) {
+            shown::numbers(cx, Group::Other);
+        }
+    }
+
     fn draw(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         if !cx.app.session.is_open() {
@@ -139,21 +177,15 @@ impl Light {
         }
         let want = cx.app.env_tab.take(LevelTab::Lighting);
         if self.band(ui, 5, "light-baked", "Baked light", want == Some("bake")) {
+            #[cfg(not(feature = "native"))]
+            land::say(ui, Level::Info, NO_BAKE);
+            #[cfg(feature = "native")]
             self.baked.draw(cx);
+            #[cfg(feature = "native")]
             baked::several(cx);
         }
-        if self.band(ui, 7, "light-maps", "How the baked light is drawn", want == Some("bounce")) {
-            shown::numbers(cx, Group::Lightmaps);
-        }
-        if self.band(ui, 8, "light-compare", "Compare two looks", false) {
-            self.shown.compare(cx);
-        }
-        if self.band(ui, 9, "light-room", "The light of a room", false) {
-            room::draw(cx);
-        }
-        if self.band(ui, 10, "light-rest", "Everything else", want == Some("more")) {
-            shown::numbers(cx, Group::Other);
-        }
+        #[cfg(feature = "native")]
+        self.drawn(cx, want);
         let n = cx.app.lighting_tool.rows.len();
         form::band(ui, "light-all", "In this level", &n.to_string(), &mut self.open[6]);
         if self.open[6] {
@@ -289,6 +321,7 @@ impl Hand for Light {
     fn frame(&mut self, cx: &mut Cx<'_, '_>) {
         let held = cx.ui.is_mouse_down(dear_imgui_rs::MouseButton::Left);
         cx.app.light_frame(held);
+        #[cfg(feature = "native")]
         if cx.ui.is_key_pressed(Key::Backslash) && !cx.ui.io().want_text_input() && !cx.app.pairing.input.captured() {
             self.shown.flip(cx);
         }

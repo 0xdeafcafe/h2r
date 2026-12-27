@@ -10,10 +10,10 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use level_sources::{Claim, Disc, Finder, Found, GameInfo, Layout, MapFile, Mode, Registry};
+use level_sources::{Claim, Disc, Finder, Found, GameInfo, Layout, MapFile, Mode, Registry, Thing};
 
-use crate::MapType;
 use crate::header::VERSION;
+use crate::{H3Map, MapType};
 
 /// The game's key.
 pub const GAME: &str = "halo3";
@@ -75,6 +75,27 @@ fn mode_of(m: &MapFile) -> Mode {
     }
 }
 
+/// The groups a level can place. The import keeps each one's code.
+const PLACED: [&[u8; 4]; 11] =
+    [b"char", b"bipd", b"vehi", b"weap", b"eqip", b"scen", b"bloc", b"mach", b"ctrl", b"ssce", b"crea"];
+
+/// What of `map` a level can place, by its name in the store: the game's
+/// prefix and the path in lower case. A tag with no name or no data in this
+/// map is left out.
+fn things_of<R: Read + std::io::Seek>(map: &H3Map<R>) -> Vec<Thing> {
+    let placed = |i: usize| {
+        let id = map.tag_id(i)?;
+        let tag = map.tag(id).ok().filter(|t| t.vaddr != 0)?;
+        let code = map.groups().get(usize::try_from(tag.group).ok()?)?.code.0.to_be_bytes();
+        let path = map.tag_name(id).filter(|_| PLACED.contains(&&code))?;
+        Some(Thing { group: code, path: format!("{GAME}\\{}", path.to_ascii_lowercase()) })
+    };
+    let mut out: Vec<Thing> = (0..map.tags().len()).filter_map(placed).collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
 impl Finder for Halo3 {
     fn game(&self) -> GameInfo {
         GameInfo { key: GAME, label: "Halo 3", order: 2 }
@@ -109,6 +130,17 @@ impl Finder for Halo3 {
     /// ([`crate::level_info::FALLBACK_PICTURES`]).
     fn picture(&self, source: &Found, stem: &str, data: &std::path::Path) -> Option<Vec<u8>> {
         level_picture(source, stem, data, Path::new(crate::level_info::FALLBACK_PICTURES))
+    }
+
+    fn things(&self, source: &Found, stem: &str) -> Result<Vec<Thing>, String> {
+        let open = |path: &Path| std::fs::File::open(path).map(std::io::BufReader::new).map_err(|e| format!("{}: {e}", path.display()));
+        let said = |e: crate::Error| format!("{stem}: {e}");
+        if source.slug == DLC_SLUG {
+            let file = level_sources::map_file(&source.path, stem).ok_or_else(|| format!("no {stem}.map in {}", source.path.display()))?;
+            return H3Map::open(open(&file)?).map(|map| things_of(&map)).map_err(said);
+        }
+        let path = format!("{}{stem}.map", crate::disc::MAPS_DIR);
+        crate::disc::open_map(open(&source.path)?, &path).map(|map| things_of(&map)).map_err(said)
     }
 }
 
@@ -177,6 +209,26 @@ mod tests {
         // The import's picture comes before the fallback.
         std::fs::write(fallback.join("guardian.jpg"), [0xff, 0xd8, 0x01, 0xff, 0xd9]).unwrap();
         assert_eq!(level_picture(&src, "guardian", &t, &fallback), Some(vec![0xff, 0xd8, 0xff, 0xd9]));
+        let _ = std::fs::remove_dir_all(&t);
+    }
+
+    #[test]
+    fn a_loose_maps_things_are_named_as_the_import_names_them() {
+        use crate::testing::tag_map;
+        let t = std::env::temp_dir().join(format!("h3-finder-things-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&t);
+        std::fs::create_dir_all(&t).unwrap();
+        // The invented map's scenario, read as a crate.
+        let mut map = tag_map(&[], &[], &[]);
+        let at = map.windows(4).rposition(|w| w == b"scnr").unwrap();
+        map[at..at + 4].copy_from_slice(b"bloc");
+        std::fs::write(t.join("Invented.map"), map).unwrap();
+        let source = Found { game: GAME, slug: DLC_SLUG, edition: "", path: t.clone(), levels: Vec::new() };
+        let things = Halo3.things(&source, "invented").unwrap();
+        assert_eq!(things, [Thing { group: *b"bloc", path: "halo3\\levels\\invented\\invented".into() }]);
+        assert!(Halo3.things(&source, "gone").unwrap_err().contains("gone.map"));
+        let disc = Found { slug: "halo3", path: t.join("none.iso"), ..source };
+        assert!(Halo3.things(&disc, "guardian").is_err());
         let _ = std::fs::remove_dir_all(&t);
     }
 

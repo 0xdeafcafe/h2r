@@ -301,14 +301,6 @@ impl UiScreens {
         }
         self.menu.as_ref()
     }
-
-    /// The viewports of the shown pane's model scenes, in UI units: what
-    /// the picture outlines.
-    pub fn scene_viewports(&mut self) -> Vec<[i16; 4]> {
-        self.menu_extras()
-            .map(|e| e.shown_scenes().map(|s| s.viewport).collect())
-            .unwrap_or_default()
-    }
 }
 
 #[cfg(test)]

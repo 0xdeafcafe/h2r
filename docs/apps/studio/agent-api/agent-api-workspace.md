@@ -346,8 +346,8 @@ h2 studio node.reach '{"address":"tag:bitm:objects\\pixels"}'
 
 `chain.get` answers `{here, links, cursor, bench, can_back, can_forward,
 global, layout}`: `layout` includes the viewport share (`here`), its source
-(`here_by`), the tag library sidebar (`library`: `{open, width, scope, overlay}`; `scope` is `scenario`, `all`, `changed` or `favourites`), the pane at the foot (`drawer`), the World's
-tool for the open level (`level_tab`) and the Scenario tags list (`tags`).
+(`here_by`), the Library of the page in front (`library`: `{open, width, scope}`; `scope` is `scenario`, `all`, `changed` or `favourites`), the pane at the foot (`drawer`), the World's
+tool for the open level (`level_tab`) and the open map's tags (`tags`).
 With no level open, `level_tab` is null.
 
 Each link has its `chip`, `tab`, `selection` and `scope`; chips
@@ -361,44 +361,41 @@ Here; `chain.forward` returns along the links a hop has not dropped;
 for no such link or if the close would remove Home).
 
 `chain.layout {here?, library?, drawer?, level_tab?, tags?}` sets the viewport share (75, 50 or 20),
-shows, folds, sizes or scopes the tag library sidebar, docks a pane at the foot or puts it away, or picks the World's tool
-([frame.md](../frame.md#the-tag-library-sidebar)).
+opens, closes, sizes or scopes the Library, docks a pane at the foot or puts it away, or picks the World's tool
+([frame.md](../frame.md#the-library)).
 
 | Field | Values |
 |---|---|
-| `library` | `{open?, width?, scope?}`: `open` shows or folds the sidebar (in a window under 1200 pt, over the page), `width` is a positive number of points (clamped to 220 through 420, `null` restores 280), `scope` is `scenario` (`REFUSED` with no level open), `all`, `changed` (the tags edited here or supplied by a package) or `favourites`. `home` is refused: the tag library is the sidebar |
-| `level_tab` | The tool's id or its label: `outliner`, `environment`, `geometry`, `playtest`, `scripts`, `cinematics`. `tags` is refused: the scenario's tags are `library.scope`. Choosing a tool requires an open level and brings its page forward. A tag type is not a tool: a bitmap, model, animation or HUD tag opens with `chain.open` or `shell.open` |
+| `library` | `{open?, width?, scope?}`: `open` opens or closes the pane on the page in front, `width` is a positive number of points (`null` gives its usual one), `scope` is `scenario` (`REFUSED` with no level open), `all`, `changed` (the tags edited here or supplied by a package) or `favourites`. `home` is refused: the Library is a pane |
+| `level_tab` | The tool's id or its label: `outliner`, `environment`, `geometry`, `playtest`, `scripts`, `cinematics`, `sky`. `tags` is refused: the scenario's tags are `library.scope`. Choosing a tool requires an open level and brings its page forward. A tag type is not a tool: a bitmap, model, animation or HUD tag opens with `chain.open` or `shell.open` |
 | `drawer` | `console`, `problems`, `jobs`, `patches` (Changes) or `review` docks that pane at the foot of the page in front. An empty string puts them away. `imports` is refused: Imports is a page (`imports.view`) |
 
 Game types are not a tool: their editors open from the bar's **Game
 types** menu. `chain.open` of the scenario with the lens `light`,
-`environment`, `playtest`, `scripts` or `cinematics` shows that tool.
+`environment`, `playtest`, `scripts`, `cinematics` or `sky` shows that tool.
 
-`tags` sets the Scenario tags list's filters ([frame.md](../frame.md#map-tags)),
-applied whether or not the list is shown:
+`tags` narrows the open map's tags in the answer ([frame.md](../frame.md#map-tags)):
 
 | Field | Meaning |
 |---|---|
-| `types` | The classes on in the filter's menu, by id: `bitmap`, `model`, `shader`, `biped`, `weapon`, `vehicle`, `equipment`, `projectile`, `scenery`, `effect`, `particle`, `sound`, `animation`, `collision`, `structure`. `[]` is All. An unknown id is `INVALID_PARAMS` |
-| `text` | Path words or type names. `h1` or `h3` opens converted results in the panel. Use `tag.search` for those results |
-| `view` | `type`, `path`, `related` or `similar`. The last two share a focus tag |
-| `anchor` | Tag ID or name in the open map. `null` lets the panel follow the next active tag. An unknown tag or view leaves the filters unchanged |
-| `uses` | Find uses: a tag of the open map (id or name, as `tag.*` takes them) whose referrers alone are listed; its placements are outlined, as `tag.uses {highlight}` does. `null` lists every tag again. `REFUSED` with no level open |
+| `types` | The classes kept, by id: `bitmap`, `model`, `shader`, `biped`, `weapon`, `vehicle`, `equipment`, `projectile`, `scenery`, `effect`, `particle`, `sound`, `animation`, `collision`, `structure`. `[]` is All. An unknown id is `INVALID_PARAMS` |
+| `text` | Path words or type names. Use `tag.search` for converted stores |
+| `uses` | A tag of the open map (id or name, as `tag.*` takes them) whose referrers alone are listed; its placements are outlined, as `tag.uses {highlight}` does. `null` lists every tag again. `REFUSED` with no level open |
 
-The same `tags` object sets how the tag library arranges and narrows its tags
+The same `tags` object sets how the Library arranges and narrows its tags
 ([frame.md](../frame.md#content)), the state its controls use:
 
 | Field | Meaning |
 |---|---|
 | `maps` | The picked maps, by name; `[]` clears the filter. A name no map has lists nothing |
 | `mode` | `only_in` (tags the picked maps hold and no other map does) or `shared_by` (tags every picked map holds) |
-| `group_by` | `folders` or `type`: how the tag library groups its rows |
+| `group_by` | `folders` or `type`: how the Library groups its rows |
 | `results` | `list` (default) or `tree`: how a search shows its matches, flat and ranked or in the folder tree |
 
 A bad `mode`, `group_by` or `results`, or a `maps` that is not an array of names, is
 `INVALID_PARAMS` and changes nothing.
 
-The answer's `tags` is `{types, text, uses, view, anchor, groups, shown, total, maps, mode, group_by, results}`
+The answer's `tags` is `{types, text, uses, groups, shown, total, maps, mode, group_by, results}`
 (`maps`, `mode`, `group_by` and `results` always present). With a
 level open, `groups` lists `{group, label, count, first}` in the list's
 order, `shown` counts the listed tags and `total` the map's.
@@ -435,7 +432,7 @@ Panes stand round the page in front at four places, `left`, `right`, `below`
 and `foot` ([frame.md](../frame.md#docking)). `layout.get` reads them and
 `layout.set` moves, sizes, closes and puts them away, as their titles, the
 gaps and the Window menu do. A page with no screen of its own also has fixed
-regions: the tag library sidebar, the main page and the side panel (the
+regions: the main page and the side panel (the
 Inspector or a World tool) at the left or right. Nothing floats and there are
 no presets. Both methods are `api/layout.rs`.
 
@@ -453,15 +450,15 @@ no presets. Both methods are `api/layout.rs`.
 | `side_width` | The width a drag or `layout.set` pinned, points; null follows the window |
 | `drawer` | The window's own pane docked at the foot: `console`, `problems`, `jobs` (Output), `patches` (Changes) or `review`; null while none is |
 | `drawer_height` | The foot's pinned height, points; null for the default share. `pane_sizes.foot` is the same |
-| `world_mode` | The World's tool (`outliner`, `environment`, `geometry`, `encounters`, `firefight`, `siege`, `playtest`, `scripts`, `cinematics`); null with no level open |
+| `world_mode` | The World's tool (`outliner`, `environment`, `geometry`, `encounters`, `firefight`, `siege`, `playtest`, `scripts`, `cinematics`, `sky`); null with no level open |
 | `world_beside` | The tag head's **World beside** switch; null keeps the World beside a tag, false parks it |
-| `library` | `{open, width, scope, overlay}` gives visibility, expanded width in points, `scenario`, `all`, `changed` or `favourites`, and whether the sidebar covers the page |
+| `library` | `{open, width, scope}` of the Library beside the page in front: whether it shows, the width it was given in points (null for its usual one), and `scenario`, `all`, `changed` or `favourites` |
 | `regions` | `[{id: "library", "main", "side" or "drawer", panel, rect}]`: the panel each region showed in the last frame and its rectangle, null for a region that took no room |
 | `panels` | Every panel: `{id, label, region, open, shown, rect}`. `shown` is whether the last frame drew it, `rect` its rectangle there |
 
-The panel ids are `world`, `library` (the tag library sidebar; `tags-home`, `repository`, `scenario-tags` and `map-tags` name it too), `inspector`, `outliner`,
+The panel ids are `world`, `library` (the Library pane; `tags-home`, `repository`, `scenario-tags` and `map-tags` name it too), `inspector`, `outliner`,
 `environment`, `geometry`, `encounters`, `firefight`,
-`siege`, `playtest`, `scripts`, `cinematics`, `console`, `problems`, `jobs`, `patches` and `review`. Imports is a page of the strip, not a panel ([imports.md](../imports.md)).
+`siege`, `playtest`, `scripts`, `cinematics`, `sky`, `console`, `problems`, `jobs`, `patches` and `review`. Imports is a page of the strip, not a panel ([imports.md](../imports.md)).
 
 `layout.set {panes?, pane_sizes?, put_away?, library_open?, library_width?, side?, side_open?, side_width?, drawer?, drawer_height?, world_mode?, world_beside?}`
 changes the layout and answers `layout.get`:
@@ -471,8 +468,8 @@ changes the layout and answers `layout.get`:
 | `panes: {id: to}` | Each pane of the page in front to a place (`"left"`, `"right"`, `"below"`, `"foot"`), or `"open"` or `"closed"`. `INVALID_PARAMS` for a pane the page has not, naming those it has; `REFUSED` to move one of the window's own |
 | `pane_sizes: {place: points}` | How wide a place is, how tall for `below` and `foot`; null gives its usual size back |
 | `put_away: {place: true}` | Puts a place's panes away to the window's edge; `false` docks them again |
-| `library_open` | `true` shows the sidebar, over the page below 1200 pt. `false` folds it to the strip |
-| `library_width` | Positive width in points, clamped to 220 through 420. `null` restores 280 |
+| `library_open` | `true` opens the Library beside the page in front, `false` closes it there |
+| `library_width` | Positive width in points, the same as `pane_sizes` of the place it is at. `null` gives the usual one back |
 | `side: "left"` or `"right"` | The side panel to that edge |
 | `side_open: false` or `true` | Hides the side panel (the main region takes its width) or shows it again |
 | `side_width: points` or `null` | Pins the side panel's width, or lets it follow the window |
@@ -558,7 +555,7 @@ One World and the Engine bench ([frame.md](../frame.md), "One World"):
 | `env.set {compare}` | `retail` or `dynamic` alone. Switches the lighting comparison, preserving the draft and clock. `env.get` reports `selected_lighting`. |
 | `env.set {time?, cycle?, period_minutes?, start_hour?, strength?, cloud_cover?, world?, world_tag?, own_sun?, revert?, save?}` | changes the time of day (on a level with a sky of its own, `time`, `cycle`, `start_hour` and `period_minutes` change that sky's clock as one step of Undo, and `strength` is refused: it is the sky's `sun.strength`); Studio's viewport previews it at once and a paired game gets it at the next frame (`sent`: the `sun.time` and `sun.time.speed` params, the Sun strip's `render.sun`, Lighting Evolve when chosen; null with no game); `time` is a static sun's hour or a cycle's start, in hours, a clock (`18:30`, `6pm`) or a word (`env::TIME_WORDS`: dawn 6, sunrise 6.5, morning 9, noon 12, afternoon 15, sunset 17.5, evening 18.5, dusk 19.5, night 22, midnight 0), and drops a custom sun; `cloud_cover` 0 clear to 1 overcast, written into the map's `clds` tag with the light its weather moves (`sun_strength`, `sun_tint`, `ambient`; [light-lens.md](../light-lens.md), "The cover's weather"; null: the source's back); `world` `{kind?, latitude?, tilt?, day?, day_length_hours?, axis?, ring_width?, ring_shadow?}` written into its `wrld` tag, a value null clearing its `own_` bit; `world_tag` `add` gives the map its own `wrld` tag (the source a remove left taken back as it is) and `remove` takes it away (the item names the map no more: a planet whose noon sun is the sky's from its next build), not with `world` in the same call, `world_tag_said` saying what was written; `tags` says where each went (`tag`, live on a paired game at its next frame, or `draft`, kept over the source while the open map holds no such tag); `own_sun` the sky's own sun; `save` keeps the time of day through the store (`saved_to`), which the game loads the map at, for the edit target, which the file names as `package` (`saved_package`), and writes the tags' changes into their `content/sky` sources (`tags_saved`). With no edit target `save` goes to Unsorted (`scratch`). REFUSED with no map, for `time` on a scripted map, for a cycle on a game with no `sun.time.speed`, and for `cloud_cover` or `world` on a map with no such tag; INVALID_PARAMS out of range |
 | `env.sun {yaw, pitch}` | the viewport's sun drag: on the map's day path (within 3 degrees) the bar takes the hour there (`path_hour`); off it the sun stands as a custom sun, the cycle paused. Answers as `env.get` with `path_hour` and `sent` (`sun.time`, or the Sun strip's yaw and pitch). REFUSED with no map and on a scripted map; INVALID_PARAMS without both angles or a pitch outside -90 to 90 |
-| `env.tab {tab?}` | a section of the World's Sky tool or its Light tool ([light-lens.md](../light-lens.md#sections)): `tab` takes the tool that has it and opens it there. `sun`, `sky`, `clouds` and `world` are Sky's; `bounce`, `bake` (a custom map only) and `more` are Light's. Without it reads. Answers `{tab, tabs}`, `tab` the section asked for last |
+| `env.tab {tab?}` | a section of the World's Sky tool or its Light tool ([light-lens.md](../light-lens.md#sections)): `tab` takes the tool that has it and opens it there. `sun`, `sky`, `clouds`, `fog` and `world` are Sky's; `bounce`, `bake` (a custom map only) and `more` are Light's. Without it reads. Answers `{tab, tabs}`, `tab` the section asked for last |
 | `env.sky {choice?, preset?, seed?, body?, resurvey?, save?}` | the map's sky ([light-lens.md](../light-lens.md), "Original sky or 3D sky"). The sky is **one resolved selection**: a **pick** (a preset's name) and the **edits** the owner made over it, apart; the bodies are what the pick resolves to on this level plus the edits (`sky_light::preset::SkyPreset::resolve_with_edits`, the one resolution a map load, a pick and the game's `render.environment` end in). `choice` `original` (the level's sky as painted, untouched; the preset's air comes off with no reload) or `3d` (the first 3D choice on a map is the map's own preset when it resolves whole, else the level's sky read by the survey). `preset` picks a sky preset by name (a `sky-preset` item of `content/sky`) and clears the edits of the pick before. What the preset draws is part of the level: the art its bodies wear (the `sky ` tag its `seed` names, with its render model, shaders and bitmaps) and its far models are copied from the user's installed maps into the map's package as `3D sky:` take patches, and the play copy applies them. It is **refused**, with the reason and nothing written, when a source is missing, a part the preset requires is not in the level's sky (when the sky holds the art) or the preset cannot be drawn (`unavailable`). With the art held the bodies are resolved against the level's sky; otherwise the draft keeps none and the game places them from the copied sky at load. `body {index, yaw?, pitch?, size?, radius_km?, distance_km?, tilt?, colour?}` edits one body (a sphere's centre `yaw` and `pitch`, angular radius `size`, true radius `radius_km`, `distance_km` (setting it alone sets `radius_km` at the same `size`), bands' lean `tilt`; the ring's spin axis `yaw`, lean `tilt`, band width `size`, radius `distance_km`; degrees, km, colour linear 0 to 1); on a resolved sky it is recorded as an edit keyed by the part the body wears, so it follows the body across a reload. `resurvey` (Read again) reads the bodies from the level's sky and **clears the pick and the edits**. `seed {name, label?, write?, replace?}` writes a preset from the level's sky and answers `seeded {name, yaml, said, written, replaced}`; it is create-only (an existing file is refused unless `replace`), atomic, and checked (name, label, bodies, the YAML read back) before anything is written. `save` keeps the map's environment, as `env.set {save}`: a resolved sky saves `"sky": {"choice", "preset"}` and `"edits"` (never the bodies); a sky of bodies of its own saves `"bodies"`. **The whole request is checked before any of it is done**: a refusal (a pick that does not resolve whole, `choice` `original` with `preset` or `resurvey`, `preset` with `resurvey`, a body index or value out of range, a save the validator refuses) changes nothing in the draft, the renderer or a file. Studio's viewport draws each change at once; each distinct action is its own Cmd+Z step (a pick, a reset, a read, a choice; only one body control's drag merges). Answers `sky` (`choice`, `preset`, `edits`, `resolved` (the bodies are a view of the pick and edits, not saved), `presets` (`name`, `label`, `about`, `seed`, `family`, `own`, `bodies`, `layers`, `picked`, `unavailable`, `held`, `refused`), `bodies` each with `index`, `kind`, its fields, `source` and `ranges` (a sphere's `distance_km` range follows its pair, so a moon stops short of the planet); `dirty`; `drawn`), `survey` (`bodies` and `said`, or `error`), `seeded`, `said`, `saved_to`, `saved_package`. `env.get` carries the same `sky`. With no edit target `save` goes to Unsorted (`scratch`). REFUSED with no level open, a pick that is not whole or not drawable, `3d` on a level with nothing to draw, and a seed that would overwrite; INVALID_PARAMS for a field out of range or a body not there |
 | `sky.list {query?, family?}` | every 3D sky preset Studio can wear ([sky-library.md](../sky-library.md)): the shipped `content/sky` package's and the local `sky-*` packages' under `<data>/packages/`, each as Studio reads it (its draft when one is held). `query` is the picker's search; `family` is `halo1`, `halo2`, `halo3`, `earth`, `space` or `other`. Each row: `name`, `family`, `label`, `about`, `bodies` (`kind`, `colour`, `yaw`, `pitch`, `size` as written), `layers`, `far`, `maps`, `seed`, `worn`, `fits` (`true` or `{refused}` for the open level, as `env.sky {preset}` judges it), `live` (wearing it needs no map load), `draft`, `local`, `package`, `overrides` (a local preset standing over a shipped one of its name). Answers `{skies, worn, dir, local_root, problems}` |
 | `sky.get {name}` | one preset whole: `sky` (every preset key as JSON), `yaml`, `path`, `draft`, `local`, `package`, `overrides`, `worn`, `ranges` (each body's dials' ranges). REFUSED for an unknown name |
@@ -574,12 +571,15 @@ The picture document and its 3D preview ([pixels.md](../pixels.md)). Code: `api/
 
 | Method | Does |
 |---|---|
-| `pixels.import {tag, file?, layer?, package?}` | opens a bitmap tag in the bench (the package's saved layers, else image 0 of the open map's copy), or puts a PNG in as the image or, with `layer`, as a new paint layer. Answers the document's shape and `live` (strokes reach the paired game) |
+| `pixels.import {tag, copy?, file?, layer?, package?}` | opens a bitmap tag in the bench (the package's saved layers, else image 0 of the open map's copy), or puts a PNG in as the image or, with `layer`, as a new paint layer. Answers the document's shape and `live` (strokes reach the paired game). `copy` 1 and up is a smaller copy, a document of its own over what the full size makes; `copies` says how many there are, the full size counted. `pixels.stroke` and `pixels.layer` take `copy` too, and `tag` without it is the full size |
 | `pixels.stroke {op, ...}` | one edit, one undo step: `brush`, `erase`, `fill`, `pick`, `undo`, `redo`, `layer.add`, `layer.remove`, `layer.show`, `layer.hide`. `read` answers texels of the composite |
 | `pixels.layer {op?, layer?, image?, ...}` | the layers whole: `read` them, `set` a layer's name, opacity, mix, lock or whether it paints the alpha, `move`, `duplicate`, `join` (into the one under it), `mask`, `unmask`, `clear`; `apart` says whether the picture's alpha is a channel of its own. `image` picks another image of the bitmap |
 | `pixels.mips {size?, format?, level?}` | the composite's mip chain; `size` and `format` resize or reformat first (the patch reloads the map) |
-| `pixels.save {package?, maps?}` | the flattened PNG, the layers and one `raw` patch into a local package. For a picture the package itself adds, its item is written instead: `patch` is null and `source` is the item's own |
-| `bitmap.preview {tag?, subject?, mode?, from?, yaw?, pitch?, zoom?, size?, out?}` | the bench's **In use** picture: the document, edits included, on an object of the shown map that draws the bitmap, or on a shape. `subject`: a user's tag (`group:path`), `sphere`, `cube`, `plane`, `first` (the first user, else the plane) or `auto` (the default: the user the bitmap was opened from, else the bench's last pick for it, else the first). `from` (a tag or a list, `group:path`, nearest first) stands in for the frame chain: an object, its render model or one of its shaders picks that user. `mode`: `mapping` (the default: the draft's colour, lit from the eye) or `shaded` (the draft in its slot, lit by a key light). The pick and the mode are the bench's. `yaw` and `pitch` in radians, `zoom` times the framing distance, `size` `[w, h]` from 16 to 2048 (default `[480, 360]`), `out` a PNG path, refused inside a Git checkout. Answers `subject`, `why` (how an unpicked subject was chosen), `from`, `mode`, `renderer` (`cpu-mapping`, `cpu-shaded`), `slot` (`{role: base\|detail\|bump\|other, usage, applied, how}`), `rendered` (`{available: false, why}`), `limits`, `users` (`{tag, group, name, model, materials, shaders}`, at most 64), `shapes`, `width`, `height`, `triangles`, `painted` (triangles of the materials that name the bitmap), `covered` (pixels the subject covers), `notes` and `sha` (FNV-1a of the pixels). Drawn on the CPU: no GPU needed. NO_DOCUMENT with no document; INVALID_PARAMS for a subject that is not a user or a shape, a mode other than the two, a `from` that is not tags, or a size out of range |
+| `pixels.save {package?, maps?}` | the flattened PNG, the layers, the smaller copies that have paint and one `raw` patch into a local package. For a picture the package itself adds, its item is written instead: `patch` is null and `source` is the item's own |
+| `pixels.rename {name, tag?}` | another name for a picture a package adds itself: its item's tag, its PNG and layers, and every place its own package names it. `name` is the last part of the path or the whole of it. Answers `{tag, source, said}`; `said` names the other packages that still use the old name. `REFUSED` for a picture of the game, or a name the package has already |
+| `pixels.keep {tag?, format?, copies?, usual?}` | how a picture a package adds itself is kept in the game: its format (`auto` is the smallest that holds it) and whether it has smaller copies. With none of the three it is read. `usual` true goes back to the usual way. Written at once. Answers `{tag, asked, format, copies, bytes, usual}`. `REFUSED` for a picture of the game, and for a compressed format or copies on a side that is no power of two |
+| `pixels.view {tag?, view?, sides?, look?, subject?, side?, yaw?, pitch?, zoom?}` | what the Picture page shows of the picture in front, for a `shell.capture` after it: `view` is `paint`, `wrap` (how what wears it lies on it) or `make`; `sides` is `flat` (the picture alone), `both` (what wears it beside it) or `model` (that alone), kept for `paint` and for `wrap` each on its own; `look` what the faces in Wrap show, `own`, `checker` or `stretch`; `subject` what wears it and `yaw`, `pitch`, `zoom` its camera, as in `bitmap.preview`; `side` one side of it, `front`, `back`, `left`, `right`, `top` or `three_quarter`. With no params it is read. `tag` opens the page on a bitmap of the open map. Answers `{tag, image, copy, view, sides, look, subject, side, yaw, pitch, zoom, in_front}`: `in_front` false says no window drew the page in the last frame |
+| `bitmap.preview {tag?, subject?, mode?, look?, from?, yaw?, pitch?, zoom?, size?, out?}` | the bench's **In use** picture: the document, edits included, on an object of the shown map that draws the bitmap, or on a shape. `subject`: a user's tag (`group:path`), `sphere`, `cube`, `plane`, `first` (the first user, else the plane) or `auto` (the default: the user the bitmap was opened from, else the bench's last pick for it, else the first). `from` (a tag or a list, `group:path`, nearest first) stands in for the frame chain: an object, its render model or one of its shaders picks that user. `mode`: `mapping` (the default: the draft's colour, lit from the eye) or `shaded` (the draft in its slot, lit by a key light). `look`, for one call: `own`, `checker` (squares in its place) or `stretch` (each face red where the bitmap's pixels are wider than usual on it, blue where narrower). The pick and the mode are the bench's. `yaw` and `pitch` in radians, `zoom` times the framing distance, `size` `[w, h]` from 16 to 2048 (default `[480, 360]`), `out` a PNG path, refused inside a Git checkout. Answers `subject`, `why` (how an unpicked subject was chosen), `from`, `mode`, `look`, `lies` (`{faces, pieces, widest, narrowest}`: the faces that show it, the pieces they hang together in, and how wide its pixels get against the usual 1), `renderer` (`cpu-mapping`, `cpu-shaded`), `slot` (`{role: base\|detail\|bump\|other, usage, applied, how}`), `rendered` (`{available: false, why}`), `limits`, `users` (`{tag, group, name, model, materials, shaders, surface}`, the first 64; a surface of the level is the BSP's tag with its shader's path behind a `#`), `users_total`, `shapes`, `width`, `height`, `triangles`, `painted` (triangles of the materials that name the bitmap), `covered` (pixels the subject covers), `notes` and `sha` (FNV-1a of the pixels). Drawn on the CPU: no GPU needed. NO_DOCUMENT with no document; INVALID_PARAMS for a subject that is not a user or a shape, a mode or a look it does not have, a `from` that is not tags, or a size out of range |
 
 ## Forge variants and items
 
@@ -691,14 +691,16 @@ first`), or the place no longer holds what the change left. `tag.save`
 answers `change: {package, id, name}` for the change it recorded, null when
 it wrote nothing.
 
-The Changes page's Now tab without the window
-([changes-page.md](../changes-page.md), `api/change_rows.rs`). A row there is
-a patch (`p-0001`) or an item no patch lowers to (`item:<source>`).
+The [Changes page](../design/changes.md) without the window
+(`api/change_rows.rs`, `api/change_page.rs`). A row there is a patch
+(`p-0001`) or an item no patch lowers to (`item:<source>`).
 
 | Method | Params | Result |
 |---|---|---|
 | `change.rows` | `{package?}` | `{package, name, tags: [{tag, name, on, rows: [{row, what, reach, on}]}], items: [{row, kind, name, maps}]}`: the working package's rows, else `package`'s |
 | `change.move` | `{from, to?, new_name?, rows}` | `{from, to, rows, patches, left: [{row, why}]}`: the rows leave `from` and join `to`, or a package made from `new_name` (`App::move_rows`); a row that cannot move is left with why, and the rest move. Both packages say the move in the Log |
+| `change.page` | `{package?, view?, find?, by?, pick?, entry?}` | What the page shows, after setting what is given: `view` is `changes`, `history` or `levels`, `by` is `anyone`, `you` or `agents`, `pick` the rows picked and `entry` the save that is open (`""` for none). Each row has what it `sets` (`{words, path, game, package}`), the packages that set the same field (`over`, `wins`), the levels that skip it with why (`skipped`) and whether it `waits` for a reload; `entries` is the history |
+| `change.disc` | `{package?, level?}` | `{package, tree, off, errors, levels: [{level, fields, others, skipped}]}`: what each level gets of the package and what it skips. Without the tag tree (`tree` false) only the levels that are known are listed |
 
 
 ## Problems
@@ -750,7 +752,8 @@ not built. Code: `api/sound_edit.rs`.
 ## Pictures into a package
 
 `import.bitmap {file, package, tag}` adds a PNG as a bitmap item in a local
-package. The new tag
+package, compressed and with its smaller copies unless it is the interface's
+(`pixels.keep` says otherwise). The new tag
 reaches the game through a build and load. Code: `api/import.rs`,
 `app/bitmap_import.rs`.
 

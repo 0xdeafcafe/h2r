@@ -61,6 +61,9 @@ Halo 2's update, with Havok's structure contacts (`Halo1Vehicles` asks
 the same rule). A converted vehicle with no refit (under `halo1`, or a
 level built without the step) and a turret (no drive) stay pinned to the
 Halo 1 step. `world.object`'s `drive.body` shows which a vehicle has.
+A vehicle a package takes from a converted level has the same two ends: no
+refit, unless its take names a Halo 2 vehicle
+([tag-workspace.md](../../tools/workspace/tag-workspace.md#physics-of-a-taken-vehicle)).
 Any other vehicle's game is
 `movement::vehicle_game`'s: the match's model, or its definition's game
 when Gameplay is set to Native (`movement::own_game`) or scripted motion

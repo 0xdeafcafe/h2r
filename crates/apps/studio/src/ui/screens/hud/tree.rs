@@ -125,6 +125,7 @@ mod tests {
             stays: None,
             keeps: None,
             held: None,
+            anchor: hud_edit::shapes::Anchor::Centre,
             text: Some("108".into()),
             notes: Vec::new(),
         };

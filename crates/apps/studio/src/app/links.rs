@@ -421,9 +421,10 @@ fn item_links(set: &GameSet, package: &str, n: usize) -> Result<Links, String> {
             }
         }
         _ => {
-            if let Some(key) = ::workspace::added_tag(item) {
+            let adds = ::workspace::added_tag(item).map(|key| (key, "adds"));
+            if let Some((key, does)) = adds.or_else(|| Some((::workspace::painted_tag(item)?, "paints"))) {
                 out.editors = tag_editors(&key);
-                out.uses.push(tag_link(&key, "adds".to_owned()));
+                out.uses.push(tag_link(&key, does.to_owned()));
             } else {
                 out.editors = match item.kind {
                     ItemKind::Playlist => vec![EditorRow {

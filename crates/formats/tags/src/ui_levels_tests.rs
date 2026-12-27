@@ -301,3 +301,29 @@ fn a_main_menu_map_s_lists_name_their_pictures() {
     );
     assert_eq!(c.picture, Some(pictures[0].0));
 }
+
+/// An edit of a level names its slot by where it is in the block, so free
+/// slots count, and says when another level has the same picture.
+#[test]
+fn a_levels_slot_is_its_place_in_the_block() {
+    let (matg, mem) = globals_with(
+        &[
+            slot(u32::MAX, "", "", "", 0, 5),
+            slot(2, "Beta", "Two.", "scenarios\\multi\\beta\\beta", 1, 0xe001_0002),
+            slot(3, "Gamma", "", "scenarios\\multi\\gamma\\gamma", 2, 0xe001_0009),
+        ],
+        &[start_level(1, 7, "scenarios\\solo\\07_moon\\07_moon")],
+        &[
+            select_level(1, 3, 0xe001_0009, "The Dock", ""),
+            select_level(1, 7, 0xe00a_0001, "Moonrise", "Up."),
+        ],
+    );
+    let read = |stem: &str| slot_of(&matg, &mut |a, s| mem.read(a, s), stem).unwrap();
+    let beta = read("BETA").unwrap();
+    assert_eq!((beta.campaign, beta.index, beta.name.as_str()), (false, 1, "Beta"));
+    assert_eq!((beta.picture, beta.pictured), (Some(0xe001_0002), 1));
+    assert_eq!(read("gamma").unwrap().pictured, 2, "a campaign level has it too");
+    let moon = read("07_moon").unwrap();
+    assert_eq!((moon.campaign, moon.index, moon.description.as_str()), (true, 1, "Up."));
+    assert_eq!(read("nowhere"), None);
+}

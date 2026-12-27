@@ -1,4 +1,4 @@
-//! A colour's field: a swatch that opens the picker under it, its hex to
+//! A colour's field: a swatch that opens the picker beside its window, its hex to
 //! type, and for one that can be stronger than white or seen through, how
 //! strong and how much. A swatch let go on it gives it its colour.
 
@@ -8,14 +8,14 @@ use dear_imgui_rs::{MouseButton, Ui};
 use key_curves::Value;
 
 use super::Hit;
-use super::gradient::{raw, squares, with};
+use super::gradient::squares;
+use super::stops::{raw, with};
 use super::picker::{self, Of};
 use super::swatches;
 use super::value::{Colour, Kept, parse};
 use crate::theme;
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::field::{Change, Input, Number, input};
-use crate::ui::kit::menu;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{fill, line, touch};
@@ -113,16 +113,18 @@ impl<'a> ColourField<'a> {
             squares(&dl, [middle, on.min[1]], on.max);
             fill(&dl, [middle, on.min[1]], on.max, [r, g, b, c.alpha]);
         }
-        line(&dl, on.min, on.max, self.change.colour().unwrap_or(on.ease(t::FIELD_LINE, t::TEXT, t::ACCENT)));
+        let edge = if picker::is_on(on.id) { t::ACCENT_HOVER } else { self.change.colour().unwrap_or(on.ease(t::FIELD_LINE, t::TEXT, t::ACCENT)) };
+        line(&dl, on.min, on.max, edge);
         on.ring(ui, &dl, false);
         swatches::carry(ui, &on, *c);
         let of = Of { id: on.id, name: self.tip.name, kept: self.kept, most: self.most, sheer, off: self.off };
         let mut changed = picker::follow(ui, &of, c);
         let list = format!("##{}-picker", self.id);
-        if (on.clicked || self.opens) && self.off.is_none() && picker::open(&of, *c) {
-            menu::open_below(ui, &list, false);
+        let next = picker::passes(ui, on.id);
+        if (on.clicked || self.opens || next) && self.off.is_none() {
+            picker::open(ui, &list, &of, &on, *c);
         }
-        changed |= picker::popup(ui, &list, &of, c);
+        changed |= picker::popup(ui, &list, &of, &on, c);
         if self.off.is_none()
             && let Some(Carried { what: Cargo::Colour(to), .. }) =
                 drag::land(ui, on.min, on.max, |c| matches!(c.what, Cargo::Colour(_)).then(|| Ok("Copy the colour here".into())))

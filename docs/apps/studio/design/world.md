@@ -47,7 +47,10 @@ click does. Everything else stays put. The frame round it is
   mouse.
 - Holding a tool's key uses it and gives the last one back on letting go.
 - Letters are tools until the right button is held; then W A S D Q E fly and
-  the wheel sets the speed. A controller flies at any time.
+  the wheel sets the speed. A [controller](../component-kit.md#a-controller)
+  flies at any time.
+- **Steer in 3D** in Properties flies the thing instead, with the camera
+  ([Steer in 3D](../editor-scenario.md#steer-in-3d)).
 - The keyboard cursor: arrows move it over the surface, Space presses the
   tool there.
 
@@ -62,7 +65,7 @@ click does. Everything else stays put. The frame round it is
 | Hover | A thin outline and its name after 400 ms |
 | Z | Lights off and on |
 | End | Drops the selection to the surface under it |
-| Escape | The drag, then the selection, then back to Select. With the pointer over the level it is the tool's, even while a pane has the keyboard |
+| Escape | The drag, then the selection, then the outlines of a tag's uses, then back to Select. With the pointer over the level it is the tool's, even while a pane has the keyboard |
 
 | Dropped on it | Does |
 |---|---|
@@ -80,6 +83,19 @@ arrow shows only that one.
 **Light** is one button: on, the game's lighting; off, plain. Beside it is
 **Retail** or **Evolve**. There is nothing else to choose.
 
+## Where a tag is used
+
+**What uses it** in the Library and **Outline in the level** in a tag's Used
+by pane put a frame round every placement the tag is in, straight or through
+another tag. A frame shows through walls and is never too small to see.
+
+| Part | Does |
+|---|---|
+| The status bar | **2 placements of blaster outlined**. A press stops them |
+| Escape, with nothing picked | Stops them |
+| **Stop outlining in the level** | The same, in the Used by pane |
+| A pick, an edit | They stay, and follow what is added, deleted or undone |
+
 ## Level pane
 
 | Part | Does |
@@ -93,6 +109,7 @@ arrow shows only that one.
 | Vehicles, Weapons, Equipment | Its count, with what **Multiplayer items** put down beside it: **3 + 8 from items**, or **8 from items** with none placed by hand. It counts each item once, whatever game types it is for. The tooltip says where they come from. The rows of Multiplayer items are grouped by what they hold |
 | Structure | Makes the ground, walls and built-in pieces what a press picks, until it is pressed again |
 | A row under Structure | A [ready-made structure](../structure-pack.md#moved-by-hand) in the map: selects it. The last row says how far the map is with being built with them |
+| Textures | Its count once they are read. Opens the level's pictures, to [recolour together](colour.md#change-many) |
 
 ## The tools' panes
 
@@ -206,6 +223,13 @@ The one in hand is in the right pane, with what is wrong with it in words, and
 goes over the ground as lines until a press puts it down. Its parts:
 [the Building tool](../building-tool.md#the-tool).
 
+### Colours
+
+**Colours**, at the bottom, has the level's colours and its pictures, and
+**Change many**, at the right, changes the ticked ones together. **Shows** over
+the picture has before, now, or both with a line to drag. They are there
+until **Keep** or **Put back** ([colour.md](colour.md#change-many)).
+
 ### Playtest
 
 Whether the level can be played, game type by game type, with a link that adds
@@ -215,6 +239,14 @@ the marks the last matches left, a switch each
 front, with **Done** to put it away. Its tools open the matches and the
 superbounces in [Bots and training](training.md). **Physics** opens the
 Physics pane beside it.
+
+### The level's picture
+
+**Level picture** in the Level menu, and in the View menu over the picture, puts
+a frame over the level in the shape the game lists it by, with the Picture pane
+beside it: the game's own list and lobby with the level on them, and its name
+and description ([level-picture.md](level-picture.md)). Escape puts the frame
+away before it does anything else.
 
 ### Round
 

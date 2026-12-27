@@ -272,6 +272,70 @@ pub fn campaign_levels(matg: &[u8], read: &mut Fetch<'_>) -> Result<Vec<Campaign
         .collect())
 }
 
+/// Where the level lists keep one level: what an edit of its name, its
+/// description or its picture is of.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Slot {
+    /// In the level select's campaign levels, else the multiplayer list.
+    pub campaign: bool,
+    /// Its place in that block, free slots counted.
+    pub index: usize,
+    /// English name and description.
+    pub name: String,
+    pub description: String,
+    /// The picture's bitmap tag datum, when it names one, and how many
+    /// slots of both lists name the same one.
+    pub picture: Option<u32>,
+    pub pictured: usize,
+}
+
+/// The slot of the level whose map file is `stem`, any case: its
+/// multiplayer one first, as the lists are read elsewhere.
+pub fn slot_of(matg: &[u8], read: &mut Fetch<'_>, stem: &str) -> Result<Option<Slot>> {
+    let data = level_data(matg, read)?;
+    let mp = block(&data, LEVEL_DATA_MP, MP_LEVEL_SIZE, MAX_LEVELS, read)?;
+    let mp: Vec<Option<MpLevel>> = mp.as_chunks::<MP_LEVEL_SIZE>().0.iter().map(|s| mp_level(s)).collect();
+    let select = block(&data, LEVEL_DATA_CAMPAIGN, CAMPAIGN_LEVEL_SIZE, MAX_LEVELS, read)?;
+    let select = select.as_chunks::<CAMPAIGN_LEVEL_SIZE>().0;
+    let pictures: Vec<u32> = (mp.iter().flatten().filter_map(|l| l.picture))
+        .chain(select.iter().filter_map(|u| picture(u, CAMPAIGN_PICTURE)))
+        .collect();
+    let pictured = |p: Option<u32>| pictures.iter().filter(|other| Some(**other) == p).count();
+    let is = |found: Option<&str>| found.is_some_and(|s| s.eq_ignore_ascii_case(stem));
+    let at = mp.iter().position(|l| l.as_ref().is_some_and(|l| is(l.stem())));
+    if let Some((index, l)) = at.and_then(|i| Some((i, mp[i].as_ref()?))) {
+        return Ok(Some(Slot {
+            campaign: false,
+            index,
+            name: l.name.clone(),
+            description: l.description.clone(),
+            picture: l.picture,
+            pictured: pictured(l.picture),
+        }));
+    }
+    let levels = campaign_levels(matg, read)?;
+    let Some(l) = levels.into_iter().find(|l| is(l.stem())) else {
+        return Ok(None);
+    };
+    let index = select
+        .iter()
+        .position(|u| le32(u, 0) == Some(l.campaign) && le32(u, 4) == Some(l.map_id));
+    Ok(index.map(|index| Slot {
+        campaign: true,
+        index,
+        name: l.name,
+        description: l.description,
+        picture: l.picture,
+        pictured: pictured(l.picture),
+    }))
+}
+
+/// [`slot_of`] of `map` (the main menu map).
+pub fn read_slot<R: Read + Seek>(map: &mut Map<R>, stem: &str) -> Result<Option<Slot>> {
+    let matg = globals(map)?;
+    slot_of(&matg, &mut fetch(map), stem)
+}
+
 /// `map`'s globals tag bytes.
 pub fn globals<R: Read + Seek>(map: &mut Map<R>) -> Result<Vec<u8>> {
     let id = map

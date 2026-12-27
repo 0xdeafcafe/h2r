@@ -810,6 +810,8 @@ struct Win {
     /// ([`Win::title_press`]).
     pointer: [f32; 2],
     title_press: Option<std::time::Instant>,
+    /// The controllers plugged in, for what asks for one.
+    pads: studio::pads::Pads,
     title: String,
     /// The Game panel popped out (`GameWin`), while it is.
     game: Option<GameWin>,
@@ -910,6 +912,7 @@ impl Win {
             studio,
             pointer: [0.0; 2],
             title_press: None,
+            pads: studio::pads::Pads::default(),
             title,
             game: None,
             drew: std::time::Instant::now(),
@@ -991,6 +994,7 @@ impl Win {
             return;
         }
         self.studio.play.update(app);
+        self.pads.hold(self.game.as_ref().is_some_and(|g| g.side.window.has_focus()), studio::pads::side(app));
         self.draw_game(app);
     }
 
@@ -1042,6 +1046,17 @@ impl Win {
         r
     }
 
+    /// The controller for the frame about to be drawn, with this window in
+    /// `front` of the others or not.
+    fn feed_pads(&mut self, app: &mut App, front: bool) -> Result<()> {
+        let io = main_ctx(&mut self.ctx)?.io_mut();
+        let over = self.pads.feed(front, studio::pads::side(app), |key, down, v| {
+            io.add_key_analog_event(key, down, v);
+        });
+        app.pairing.hands.fed(over);
+        Ok(())
+    }
+
     fn draw_frame(
         &mut self,
         app: &mut App,
@@ -1075,9 +1090,16 @@ impl Win {
             // Covered: the window draws nothing, but the game link and
             // the document tabs keep their turn, so an agent's calls
             // reach the game with the window behind another.
+            // Nothing is flown in it either: a game gets its controller back.
+            if self.covered {
+                self.feed_pads(app, false)?;
+            }
             self.studio.service_hidden(app);
             return Ok(false);
         }
+        let front = self.window.has_focus();
+        self.pads.hold(front || self.game.as_ref().is_some_and(|g| g.side.window.has_focus()), studio::pads::side(app));
+        self.feed_pads(app, front)?;
         self.platform
             .prepare_frame(main_ctx(&mut self.ctx)?, &self.window)
             .map_err(imgui_err)?;

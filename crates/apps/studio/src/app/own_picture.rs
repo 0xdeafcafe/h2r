@@ -8,13 +8,14 @@ use std::path::Path;
 
 use ::workspace::added_tag;
 use ::workspace::importer::{Options, PngImporter};
+use ::workspace::rename::{names, rename_picture};
+use ::workspace::stored_picture::keep;
 use bitmap_edit::{LayerId, encode_png};
 use content::package::Kind as ItemKind;
 
-use super::assets::SourceView;
-use super::new_asset::keep_words;
-use super::package_doc::relock;
-use super::pixels::{file_name, tag_text};
+use super::assets::{SourceView, source_asset};
+use super::new_asset::{keep_tag, keep_words};
+use super::pixels::{file_name, kept, tag_text};
 use super::sound_import::{import_bytes, package_dir};
 use super::{App, Doc};
 
@@ -28,6 +29,14 @@ pub(crate) struct OwnPicture {
     pub source: String,
     /// `item:<package>:<number>`.
     pub item: String,
+}
+
+impl OwnPicture {
+    /// Which of its package's items it is.
+    pub(super) fn index(&self) -> Result<usize, String> {
+        let n = self.item.rsplit(':').next().and_then(|n| n.parse().ok());
+        n.ok_or_else(|| "this picture is no item of a package".to_owned())
+    }
 }
 
 impl App {
@@ -91,7 +100,10 @@ impl App {
     /// Has the picture of document `doc` in front, for its page.
     pub(crate) fn own_picture_show(&mut self, doc: Doc) -> Result<(), String> {
         let own = self.own_picture(doc).ok_or("this picture is closed")?;
-        self.picture_open(&own.tag, LayerId::default(), Some(&own.package))?;
+        // A smaller copy of it stays.
+        if !self.copy_in_front(&own.tag, LayerId::default()) {
+            self.picture_open(&own.tag, LayerId::default(), Some(&own.package))?;
+        }
         if self.pixels.doc.is_none() {
             return Err("its file did not read".into());
         }
@@ -165,39 +177,137 @@ impl App {
         }
     }
 
+    /// Calls the picture of document `doc` `name`, in the folder it is in or
+    /// by its whole path. What of its own package names it follows, and what
+    /// is painted and not saved stays so. Answers what was done, in words.
+    pub(crate) fn own_picture_rename(&mut self, doc: Doc, name: &str) -> Result<String, String> {
+        let own = self.own_picture(doc).ok_or("this picture is closed")?;
+        if self.picture_painting() {
+            return Err("a stroke is being painted: finish it first".into());
+        }
+        let from = own.tag.split_once(':').map_or(own.tag.as_str(), |(_, p)| p);
+        let to = if name.contains(['\\', '/']) {
+            name.trim().replace('/', "\\")
+        } else if name.trim().is_empty() {
+            return Err("a picture needs a name".into());
+        } else {
+            keep_tag(from, name)?
+        };
+        if to == from {
+            return Ok(String::new());
+        }
+        let index = own.index()?;
+        let dir = package_dir(&self.data_root(), &own.package).map_err(|e| keep_words(&e))?;
+        let done = rename_picture(&dir, index, &to).map_err(|e| e.to_string())?;
+        self.pixels.called(&own.tag, &tag_text(&done.tag));
+        self.packages_changed();
+        self.refresh_package_document();
+        if let (Doc::SourceAsset(n), Some(asset)) =
+            (doc, source_asset(&self.data_root(), &own.package, index))
+        {
+            self.source_assets[n] = Some(asset);
+        }
+        let mut words = format!("It is {} now", done.tag);
+        if !done.named.is_empty() {
+            words += &format!(
+                ", and {} that named it follow",
+                count(done.named.len(), "file")
+            );
+        }
+        let left = self.packages_naming(from, &own.package);
+        if !left.is_empty() {
+            words += &format!(
+                ". {} still names it as it was: {}",
+                count(left.len(), "other package"),
+                left.join(", ")
+            );
+        }
+        Ok(words)
+    }
+
+    /// Calls the picture that a package adds as `tag` `name`
+    /// ([`App::own_picture_rename`]). Answers it as it is then.
+    pub(crate) fn own_picture_called(
+        &mut self,
+        tag: &str,
+        name: &str,
+    ) -> Result<(OwnPicture, String), String> {
+        let own = self
+            .own_picture_of(tag)
+            .ok_or_else(|| format!("{tag} is not a picture a package adds"))?;
+        let at = |app: &App| {
+            app.source_assets
+                .iter()
+                .position(|s| s.as_ref().is_some_and(|s| s.id == own.item))
+        };
+        if at(self).is_none() && !self.open_source_asset(&own.item, false) {
+            return Err(format!("{} did not open", own.item));
+        }
+        let doc = Doc::SourceAsset(at(self).ok_or("this picture is closed")?);
+        let said = self.own_picture_rename(doc, name)?;
+        let own = self.own_picture(doc).ok_or("this picture is closed")?;
+        Ok((own, said))
+    }
+
+    /// The other packages that are on and name the bitmap at `path`.
+    fn packages_naming(&self, path: &str, but: &str) -> Vec<String> {
+        let set = self.package_set();
+        let packages = set.on.iter().map(|entry| &entry.loaded);
+        packages
+            .filter(|loaded| loaded.package.name() != but)
+            .filter(|loaded| {
+                let texts = loaded
+                    .files
+                    .values()
+                    .filter_map(|b| std::str::from_utf8(b).ok());
+                texts.into_iter().any(|text| names(text, path))
+            })
+            .map(|loaded| loaded.package.name().to_owned())
+            .collect()
+    }
+
     /// [`super::Action::SavePicture`]: writes the picture of document `doc`
     /// into its package.
     pub(super) fn save_own_picture(&mut self, doc: Doc) {
         let Some(own) = self.own_picture(doc) else {
             return;
         };
-        match self.write_own_picture(&own) {
-            Ok(()) => self.info(format!("Saved {} in {}", own.source, own.package)),
+        match self.save_picture(&own.tag, LayerId::default(), Some(&own.package), None) {
+            Ok(_) => self.info(format!("Saved {} in {}", own.source, own.package)),
             Err(why) => self.error(why),
         }
     }
 
-    /// Writes what the layers show to the PNG of `own`, and the layers under
-    /// `sources/`.
+    /// Writes what the layers show to the PNG of `own`, the layers under
+    /// `sources/`, and its smaller copies that are painted.
     pub(super) fn write_own_picture(&mut self, own: &OwnPicture) -> Result<(), String> {
         let at = LayerId::default();
-        let (doc, _) = self.pixels.find(&own.tag, at).ok_or("no picture is open")?;
+        let (doc, _) = self
+            .pixels
+            .find(&own.tag, at, 0)
+            .ok_or("no picture is open")?;
         let mut files = doc.files(&file_name(&own.tag, at.image))?;
+        let flat = kept(doc).ok_or("the picture could not be drawn")?;
         files
             .first_mut()
             .ok_or("no picture to save")?
             .0
             .clone_from(&own.source);
         let dir = package_dir(&self.data_root(), &own.package).map_err(|e| keep_words(&e))?;
-        super::pixels::write_files(&dir, &files)?;
-        relock(&dir).map_err(|e| e.to_string())?;
-        if let Some((doc, _)) = self.pixels.find(&own.tag, at) {
-            doc.mark_saved();
-        }
+        let mut beside = self.own_files(own, &dir, &flat)?;
+        beside.write.extend(files);
+        keep(&dir, own.index()?, beside).map_err(|e| e.to_string())?;
+        self.copies_saved(&own.tag, at);
         self.packages_changed();
         self.refresh_package_document();
         Ok(())
     }
+}
+
+/// `n` of `what`, in words.
+fn count(n: usize, what: &str) -> String {
+    let s = if n == 1 { "" } else { "s" };
+    format!("{n} {what}{s}")
 }
 
 #[cfg(test)]
@@ -263,6 +373,50 @@ mod tests {
         let again = app.visible_doc().unwrap();
         app.own_picture_show(again).unwrap();
         assert_eq!(app.pixels.canvas().unwrap().pixel(1, 1), red);
+    }
+
+    #[test]
+    fn a_picture_is_renamed_with_its_layers_and_what_is_not_saved() {
+        let (t, mut app) = app("rename");
+        let doc = app
+            .own_picture_new("mine", r"textures\moss", (4, 4), &[9; 64])
+            .unwrap();
+        app.own_picture_show(doc).unwrap();
+        let red = [255, 0, 0, 255];
+        let put = |app: &mut App, name: &str| {
+            app.picture_edit(None, |d| {
+                d.add_pixels(name, 4, 4, &red.repeat(16), Place::Top)
+            })
+            .unwrap();
+        };
+        put(&mut app, "One");
+        app.save_own_picture(doc);
+        put(&mut app, "Two");
+
+        assert!(app.own_picture_rename(doc, " ").is_err());
+        assert!(app.own_picture_rename(doc, "a b").is_err());
+        let said = app.own_picture_rename(doc, "lichen").unwrap();
+        assert!(said.contains(r"textures\lichen"), "{said}");
+        let own = app.own_picture(doc).unwrap();
+        assert_eq!(own.tag, r"bitm:textures\lichen");
+        assert_eq!(own.source, "bitmaps/lichen.png");
+        assert_eq!(app.doc_title(doc), "lichen");
+        // The page has the same picture in front, with what was painted.
+        app.own_picture_show(doc).unwrap();
+        let layers = app.pixels.doc.as_ref().unwrap().layers().len();
+        assert!(app.doc_dirty(doc) && layers == 3);
+        // What was saved is under the new name alone.
+        app.pixels.forget(&own.tag);
+        app.own_picture_show(doc).unwrap();
+        assert_eq!(app.pixels.doc.as_ref().unwrap().layers().len(), 2);
+        let there = |file: &str| t.0.join("data/packages/mine").join(file).exists();
+        assert!(there("bitmaps/lichen.png") && !there("bitmaps/moss.png"));
+        assert!(!there("sources/moss.pixels.json"));
+        // Its old name is free again, and the new one is taken.
+        let next = app
+            .own_picture_new("mine", r"textures\moss", (4, 4), &[0; 64])
+            .unwrap();
+        assert!(app.own_picture_rename(next, "lichen").is_err());
     }
 
     #[test]

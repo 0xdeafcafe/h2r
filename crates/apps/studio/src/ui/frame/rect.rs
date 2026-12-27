@@ -52,15 +52,6 @@ impl Rect {
             Rect::new(self.pos[0] + w, self.pos[1], self.size[0] - w, self.size[1]),
         )
     }
-
-    /// `h` points on top, the rest after a gap below.
-    pub(super) fn split_y(self, h: f32) -> (Rect, Rect) {
-        let h = h.clamp(1.0, (self.size[1] - PANE_GAP - 1.0).max(1.0));
-        (
-            Rect::new(self.pos[0], self.pos[1], self.size[0], h),
-            Rect::new(self.pos[0], self.pos[1] + h + PANE_GAP, self.size[0], self.size[1] - h - PANE_GAP),
-        )
-    }
 }
 
 thread_local! {

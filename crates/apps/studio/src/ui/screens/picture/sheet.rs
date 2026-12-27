@@ -5,14 +5,15 @@
 use std::mem;
 
 use bitmap_edit::{
-    Bucket, Canvas, Combine, Document, Error, Gradient, GradientKind, LayerId, Mask, MaskStart, MeshMap, NodeId, Place, Rect, Sample, Select, Stop, Target,
-    Text, Warp,
+    Bucket, Canvas, Combine, CopyFrom, Document, Error, Gradient, GradientKind, Ink, LayerId, Mask, MaskStart, MeshHit, MeshMap, NodeId, Place, Rect, Sample,
+    Select, Stop, Target, Text, Warp,
 };
 use dear_imgui_rs::{Key, Ui};
 
 use super::hand::{Hand, Hold, On, Seen, Source};
 use super::inter::Inter;
 use super::laid::Laid;
+use super::layers::stays;
 use super::see::{See, Shown};
 use crate::app::App;
 use crate::app::texture_editor::Clip;
@@ -26,7 +27,7 @@ use crate::ui::screens::parts::Run;
 use crate::ui::shell::Cx;
 
 /// A press let go within this many points of where it went down is no drag.
-const STILL: f32 = 3.0;
+pub(super) const STILL: f32 = 3.0;
 /// With more edges than this only the box round what is selected is drawn.
 const EDGES: usize = 20_000;
 /// How near a line of text a press takes hold of it, in pixels.
@@ -49,8 +50,10 @@ pub(super) struct How<'a> {
     /// The part of the picture that is picked among its frames, by its near
     /// corner and its far one.
     pub cut: Option<Cut>,
-    /// The outline of the skin of what wears it, in pixels.
-    pub skin: &'a [[[f32; 2]; 2]],
+    /// How it lies on what wears it.
+    pub lies: &'a [Mark<'a>],
+    /// A press picks one of those faces: the tool in hand rests.
+    pub picks: bool,
     /// Why nothing can be painted.
     pub off: Option<&'a str>,
 }
@@ -101,8 +104,9 @@ pub(super) struct Sheet {
     /// The selection its edges were found for.
     selected: Option<Mask>,
     edges: Vec<[[f32; 2]; 2]>,
-    /// The pixel the pointer is on.
+    /// The pixel the pointer is on, and the part of it.
     over: Option<[u32; 2]>,
+    near: Option<[f32; 2]>,
 }
 
 /// The picture in front.
@@ -177,22 +181,26 @@ fn aim(app: &mut App, hold: Hold, how: &How<'_>) -> Result<(NodeId, Target), Str
 }
 
 /// Starts a stroke of the tool in hand on what wears the picture, whose
-/// skin is `map`. A brush there is round, whatever its picture.
-pub(super) fn begin_on(app: &mut App, hand: &Hand, how: &How<'_>, map: &MeshMap) -> Result<(), String> {
+/// skin is `map`. A brush there is round, whatever its picture. `from` is
+/// the place on it that the copy brush begins to read.
+pub(super) fn begin_on(app: &mut App, hand: &Hand, how: &How<'_>, map: &MeshMap, from: Option<MeshHit>) -> Result<(), String> {
     let (id, target) = aim(app, hand.hold, how)?;
     let mut paint = hand.paint(doc(app).ok_or("No picture is open")?, id, target, None);
     let brush = &mut paint.brush;
     brush.size = hand.size / map.pixels_per_unit().max(1e-6);
     (brush.tip, brush.roundness) = (None, 1.0);
+    if let Some(at) = from {
+        paint.ink = Ink::CloneOn { from: CopyFrom::Picture, at };
+    }
     app.picture_begin(&paint)?;
-    if !matches!(hand.hold, Hold::Eraser | Hold::Smooth) {
+    if !matches!(hand.hold, Hold::Eraser | Hold::Copy | Hold::Smooth) {
         app.textures.remember(hand.colour());
     }
     Ok(())
 }
 
 /// `to`, brought level with `from`, upright over it or half way between.
-fn level(from: [f32; 2], to: [f32; 2]) -> [f32; 2] {
+pub(super) fn level(from: [f32; 2], to: [f32; 2]) -> [f32; 2] {
     let by = [0, 1].map(|i| to[i] - from[i]);
     let long = by[0].hypot(by[1]);
     let step = std::f32::consts::FRAC_PI_4;
@@ -267,6 +275,11 @@ impl Sheet {
         self.drag != Drag::None || self.laid.as_ref().is_some_and(|(l, _)| l.is_held())
     }
 
+    /// The place on the picture the pointer is on.
+    pub(super) fn pointer(&self) -> Option<[f32; 2]> {
+        self.near
+    }
+
     /// Something is on the picture that is not put down yet.
     pub(super) fn laying(&self) -> bool {
         self.laid.is_some()
@@ -318,17 +331,19 @@ impl Sheet {
         }
     }
 
-    /// Another picture is in front.
-    pub(super) fn other(&mut self, app: &mut App) {
+    /// It is out of sight: what was under way on it ends.
+    pub(super) fn leave(&mut self, app: &mut App) {
         if mem::take(&mut self.drag) == Drag::Stroke {
             let _ = app.picture_end();
         }
-        (self.last, self.over, self.laid) = (None, None, None);
-        self.view = View::default();
+        (self.over, self.near) = (None, None);
     }
 
-    pub(super) fn forget(&mut self, cx: &mut Cx<'_, '_>) {
-        self.shown.forget(cx.gpu);
+    /// Another picture is in front.
+    pub(super) fn other(&mut self, app: &mut App) {
+        self.leave(app);
+        (self.last, self.laid) = (None, None);
+        self.view = View::default();
     }
 
     /// Draws it over the page, and works on it with the tool in hand.
@@ -358,11 +373,12 @@ impl Sheet {
         let (drag, edges, tag) = (&self.drag, if how.copy == 0 { &self.edges[..] } else { &[] }, (cx.app.pixels.tag.as_deref(), cx.app.pixels.at));
         let straight = ui.io().key_shift();
         let laid = self.laid.as_ref().map(|(l, _)| l);
+        let rests = how.picks && *drag == Drag::None && laid.is_none();
         let sides = laid.map(Laid::sides).unwrap_or_default();
         let marks = |hit: &EaselHit| {
             let mut marks = Vec::new();
-            if !how.skin.is_empty() && how.copy == 0 {
-                marks.push(Mark::Wires { lines: how.skin, ink: t::LINK });
+            if how.copy == 0 {
+                marks.extend_from_slice(how.lies);
             }
             if !edges.is_empty() {
                 marks.push(Mark::Dashes(edges));
@@ -379,7 +395,7 @@ impl Sheet {
             if let Some(laid) = laid {
                 marks.push(Mark::Dashes(&sides));
                 marks.extend(laid.corners.iter().enumerate().map(|(n, at)| Mark::Corner { at: *at, held: laid.held_corner() == Some(n) }));
-            } else if !hit.moving && how.off.is_none() && (hit.touch.hovered || hit.touch.held) {
+            } else if !rests && !hit.moving && how.off.is_none() && (hit.touch.hovered || hit.touch.held) {
                 drag_marks(drag, hand, straight, hit, &mut marks);
                 tool_marks(hand, tag, hit, &mut marks);
             }
@@ -396,8 +412,11 @@ impl Sheet {
         let hit = easel.show(ui, room, &mut self.view, marks);
         self.lies = hit.lies;
         let on = |i: usize| hit.at[i] >= 0.0 && hit.at[i] < size[i] as f32;
-        self.over = (hit.touch.hovered && on(0) && on(1)).then(|| hit.at.map(|v| v as u32));
-        let went = if hit.touch.pressed && !hit.moving {
+        self.near = (hit.touch.hovered && on(0) && on(1)).then_some(hit.at);
+        self.over = self.near.map(|at| at.map(|v| v as u32));
+        let went = if rests {
+            Ok(())
+        } else if hit.touch.pressed && !hit.moving {
             match how.off {
                 Some(why) => Err(why.to_owned()),
                 None => self.press(ui, cx.app, hand, how, run, hit.at),
@@ -758,7 +777,7 @@ pub(super) fn shift_layer(app: &mut App, how: &How<'_>, run: Option<u64>, by: [f
     let first = doc(app).and_then(|d| d.nodes().first()).map(|n| n.id);
     let id = picked(app).ok_or("No picture is open")?;
     if disc && doc(app).is_some_and(|d| d.selection().is_none()) {
-        return Err("The disc's own picture stays where it is. Select a part of it to move that".to_owned());
+        return Err(format!("{}. Select a part of it to move that", stays(app)));
     }
     let warp = Warp::Free { pivot: [0.0; 2], scale: [1.0; 2], rotate: 0.0, skew: [0.0; 2], by };
     let to = app.picture_edit(run, |d| {

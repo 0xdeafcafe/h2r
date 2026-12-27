@@ -10,11 +10,14 @@ use crate::ui::kit::field::Change;
 use crate::ui::kit::easel::{self, Easel, Mark};
 use crate::ui::kit::graph::{self, Canvas, Dot, End, Node, Now, View, Wire};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::inset::Inset;
 use crate::ui::kit::marks::{Arms, Health, Joint, Mesh, Over};
+use crate::ui::kit::pads::{self, Pad};
+use crate::ui::kit::piece::PieceCard;
 use crate::ui::kit::stage::{Stage, StageHit};
 use crate::ui::kit::touch::end_at;
 use crate::ui::kit::timeline::{self, Clip, Clock, Key, Span, Timeline, Track, ink};
-use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, wire::{COLOUR, NUMBER}};
 
 /// What they hold.
@@ -48,11 +51,25 @@ pub(super) struct Boards {
     pixel: Option<[f32; 2]>,
     /// The bar picked in the strip.
     bar: Option<u64>,
+    /// The button picked on the controllers.
+    pad: Option<usize>,
     point: Option<usize>,
     /// A sound: its waveform's columns, where its bar starts, and its look.
     wave: Vec<[f32; 2]>,
     sound_at: f32,
     sound: Span,
+    /// A day: the hours a colour has keys at.
+    day: Span,
+    hours: Vec<Key>,
+    /// Which of the two pictures is the large one, and how the small one is
+    /// turned.
+    other: bool,
+    round: f32,
+    /// Where the line between two pictures stands, whether it is held, and
+    /// the card picked under them.
+    line: f32,
+    line_held: bool,
+    piece: usize,
 }
 
 const fn end(node: u32, row: usize, gives: bool) -> End {
@@ -85,10 +102,18 @@ impl Default for Boards {
             flat: easel::View::default(),
             pixel: None,
             bar: Some(70),
+            pad: Some(5),
             point: Some(4),
             wave: (0..400).map(|n| n as f32 / 400.0).map(|t| (1.0 - t) * (0.4 + 0.5 * (t * 40.0).sin().abs())).map(|v| [-v, v]).collect(),
             sound_at: 0.0,
+            line: 0.5,
+            line_held: false,
+            piece: 0,
             sound: Span::sweeping(),
+            day: Span::default(),
+            hours: [6.5, 12.0, 18.5].into_iter().zip(1..).map(|(at, id)| Key { id, at, value: None }).collect(),
+            other: false,
+            round: 0.0,
         }
     }
 }
@@ -98,11 +123,19 @@ impl Default for Boards {
 fn worked_on(ui: &Ui, over: &Over) {
     let round = [[0.3, 0.62], [0.42, 0.58], [0.46, 0.76], [0.33, 0.82]];
     let edges: Vec<_> = (0..4).map(|k| [round[k], round[(k + 1) % 4]]).chain([[round[0], [0.24, 0.7]], [[0.24, 0.7], round[3]]]).collect();
-    over.mesh(&Mesh { edges: &edges, points: &round, picked_faces: &[round.to_vec()], picked_edges: &edges[..4], picked_points: &round[..1], near: Some(edges[4]) });
+    over.mesh(ui, &Mesh { edges: &edges, points: &round, picked_faces: &[round.to_vec()], picked_edges: &edges[..4], picked_points: &round[..1], near: Some(edges[4]) });
     over.arms(&Arms { at: [0.38, 0.7], ends: [Some([0.48, 0.66]), Some([0.34, 0.6]), Some([0.38, 0.52])], square: false }, Some(2));
     let ring = |r: [f32; 2]| (0..=24).map(|n| (n as f32 * std::f32::consts::TAU / 24.0).sin_cos()).map(|(s, c)| [0.9 + c * r[0], 0.8 + s * r[1]]).collect();
     over.rings(&[ring([0.05, 0.1]), ring([0.02, 0.1]), ring([0.05, 0.04])], None);
+    let shape = |at: [f32; 2], r: [f32; 2]| (0..6).map(|n| [n, n + 1].map(|n| (n as f32 * std::f32::consts::TAU / 6.0).sin_cos()).map(|(s, c)| [at[0] + c * r[0], at[1] + s * r[1]])).collect::<Vec<_>>();
+    over.lines(&shape([0.7, 0.86], [0.05, 0.08]), t::BUMP_BODY, true);
+    over.lines(&shape([0.7, 0.86], [0.07, 0.11]), t::BUMP_SKIN, false);
     over.boxed([0.02, 0.82], [0.1, 0.94]);
+    // The way something goes, the edge of what fades, and squares to pull it by.
+    over.trace(&[Some([0.52, 0.1]), Some([0.6, 0.06]), Some([0.7, 0.05])], t::MARK, false);
+    over.trace(&[Some([0.52, 0.18]), Some([0.6, 0.14]), Some([0.7, 0.13])], t::MARK, true);
+    over.square([0.52, 0.14], false);
+    over.square([0.7, 0.09], true);
     over.measure(ui, [0.16, 0.92], [0.28, 0.9], "0.42 units");
 }
 
@@ -223,6 +256,30 @@ impl Boards {
         self.bar = chart.show(ui, size, self.bar).picked.or(self.bar);
     }
 
+    /// Both controllers: a button that was moved, one that waits for a
+    /// press, and one with nothing on it.
+    fn pads(&mut self, ui: &Ui, w: f32) {
+        let pads: Vec<Pad<'_>> = [
+            ("left_trigger", "Left trigger", "Grenade"),
+            ("y", "Y", "Switch weapon"),
+            ("left_stick", "Left stick", "Crouch"),
+            ("x", "X", "Reload"),
+            ("left_grip", "Left grip", "Hold the gun"),
+            ("right_trigger", "Right trigger", "Fire"),
+            ("b", "B", "Melee"),
+            ("right_stick", "Right stick", "Zoom"),
+            ("a", "A", "Jump"),
+            ("right_grip", "Right grip", "Nothing"),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(n, (input, name, words))| Pad { input, name, words, does: "Press it to pick it", picked: self.pad == Some(n), waits: n == 1, changed: n == 8 })
+        .collect();
+        if let Some(n) = pads::show(ui, "kit-pads", &pads, w) {
+            self.pad = (self.pad != Some(n)).then_some(n);
+        }
+    }
+
     /// A line on its way up, how far off each point may be, and what else
     /// was measured beside it.
     fn plot(&mut self, ui: &Ui, size: [f32; 2]) {
@@ -249,10 +306,50 @@ impl Boards {
         }
     }
 
+    /// Two pictures of one thing with a line between them.
+    fn divided(&mut self, ui: &Ui, size: [f32; 2]) {
+        let from = ui.cursor_screen_pos();
+        let tip = Tip::new("Two ways to see it", "Drag the line to see more of one");
+        let StageHit { touch, .. } = Stage { id: "kit-divided", tip, picture: None, icon: Icon::Picture, words: "", busy: false }.show(ui, size);
+        let over = Over::new(from, size);
+        let mouse = ui.io().mouse_pos();
+        let near = touch.hovered && over.on_line(self.line, mouse);
+        self.line_held = touch.held && (self.line_held || touch.pressed && near);
+        if self.line_held {
+            self.line = over.along(mouse);
+        }
+        over.divide(ui, self.line, ["Stretch", "Squares"], near || self.line_held);
+        over.scale(ui, ["Coarse", "Sharp"], &[t::ERROR, t::LABEL, t::LINK]);
+        end_at(ui, [from[0], from[1] + size[1]]);
+    }
+
+    /// The pieces of a wrap, cut out of a picture that is not there.
+    fn pieces(&mut self, ui: &Ui) {
+        let strip = [[[0.0, 0.0], [60.0, 0.0], [60.0, 14.0]], [[0.0, 0.0], [60.0, 14.0], [0.0, 14.0]]];
+        let fin = [[[0.0, 30.0], [18.0, 0.0], [36.0, 30.0]]];
+        for (n, (name, faces, ends, words, ink, times)) in [
+            ("Piece 1", &strip[..], [[0.0, 0.0], [60.0, 14.0]], "1.0\u{d7}", t::LABEL, 2),
+            ("Piece 2", &fin[..], [[0.0, 0.0], [36.0, 30.0]], "0.6\u{d7}", t::ERROR, 1),
+            ("Piece 3", &fin[..], [[0.0, 0.0], [36.0, 30.0]], "1.9\u{d7}", t::LINK, 1),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if n > 0 {
+                ui.same_line_with_spacing(0.0, t::space::WORD);
+            }
+            let id = format!("kit-piece-{n}");
+            let card = PieceCard { id: &id, tip: Tip::new(name, "A press picks it"), picture: None, size: [64, 32], faces, ends, words, ink, times, on: self.piece == n };
+            if card.show(ui).clicked {
+                self.piece = n;
+            }
+        }
+    }
+
     /// Two tracks of sound: a drag across them picks a stretch.
     fn sound(&mut self, ui: &Ui, size: [f32; 2]) {
         let bar = |id, from: f32| {
-            let wave = Some(timeline::Wave { over: [from, from + 0.7], columns: &self.wave });
+            let wave = Some(timeline::Wave { over: [from, from + 0.7], columns: &self.wave, picture: None });
             Clip { id, from, to: from + 0.7, name: "door", does: "Drag its name to move it", colour: ink::SOUND, moves: id == 1, trims: [true; 2], fades: Some([0.0, 0.1]), wave, ..Clip::default() }
         };
         let tracks = [
@@ -265,6 +362,44 @@ impl Boards {
                 self.sound_at = clips.first().map_or(self.sound_at, |c| c.1);
             }
         }
+    }
+
+    /// A colour over a day, painted along its lane, with the hours it has
+    /// keys at.
+    fn day(&mut self, ui: &Ui, size: [f32; 2]) {
+        let washes = vec![(0.0, [0.02, 0.03, 0.08, 1.0]), (6.5, [0.8, 0.42, 0.24, 1.0]), (12.0, [0.35, 0.58, 0.9, 1.0]), (18.5, [0.85, 0.36, 0.18, 1.0]), (24.0, [0.02, 0.03, 0.08, 1.0])];
+        let tracks = [Track { id: 1, icon: Some(Icon::Sky), name: "Horizon", does: "Its colour over the day", washes, keys: self.hours.clone(), ..Track::default() }];
+        let line = Timeline { id: "kit-hours", length: 24.0, clock: Clock::Hours, step: 1.0 / 60.0, tracks: &tracks, marks: &[], range: None, snap: true, takes: None, off: None };
+        for hit in line.show(ui, size, &mut self.day) {
+            match hit {
+                timeline::Hit::KeysMoved { keys, .. } => {
+                    for k in keys {
+                        if let Some(own) = self.hours.iter_mut().find(|o| o.id == k.id) {
+                            *own = k;
+                        }
+                    }
+                }
+                timeline::Hit::AddKey { at, value, .. } => {
+                    let id = 1 + self.hours.iter().map(|k| k.id).max().unwrap_or(0);
+                    self.hours.push(Key { id, at, value });
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// The second picture of a pair, with the button that makes it the large
+    /// one.
+    fn inset(&mut self, ui: &Ui, size: [f32; 2]) {
+        let at = ui.cursor_screen_pos();
+        let name = ["From outside", "From the level"][usize::from(self.other)];
+        let words = format!("Turned {:.2}", self.round);
+        let inset = Inset { id: "kit-inset", name, does: "The same from somewhere else. Drag to turn it", picture: None, words: &words, key: Bound::None };
+        let hit = inset.show(ui, at, size);
+        inset.paint(ui, at, size);
+        self.other ^= hit.swapped;
+        self.round += hit.stage.turn[0];
+        end_at(ui, [at[0], at[1] + size[1]]);
     }
 
     fn time(&mut self, ui: &Ui, size: [f32; 2]) {
@@ -327,6 +462,11 @@ pub(super) fn draw(ui: &Ui, b: &mut Boards) {
     ui.text_colored(t::LABEL, "Sound: drag over a waveform to pick a stretch, drag a name to move a bar");
     b.sound(ui, [900.0, 156.0]);
     ui.dummy([1.0, t::space::EDGE]);
+    ui.text_colored(t::LABEL, "Day: drag the hours of a colour. Second picture: its button makes it the large one");
+    b.day(ui, [676.0, 130.0]);
+    ui.same_line_with_spacing(0.0, t::space::EDGE);
+    b.inset(ui, [208.0, 130.0]);
+    ui.dummy([1.0, t::space::EDGE]);
     ui.text_colored(t::LABEL, "Stage: drag to turn, wheel to go nearer, + and - too. Curve: press its line to open it, drag its number to scale it. Strip and plot: press a bar or a point, or Left and Right. Flat picture: wheel to zoom, Space and drag to move it");
     b.stage(ui, [316.0, 180.0]);
     ui.same_line_with_spacing(0.0, t::space::EDGE);
@@ -341,6 +481,14 @@ pub(super) fn draw(ui: &Ui, b: &mut Boards) {
         ui.dummy([1.0, t::space::EDGE]);
         b.flat(ui, [368.0, 90.0]);
     });
+    ui.dummy([1.0, t::space::EDGE]);
+    ui.text_colored(t::LABEL, "Controllers: press a button on the picture or its words. Gold waits for a press, a bar at the side was changed");
+    b.pads(ui, 460.0);
+    ui.dummy([1.0, t::space::EDGE]);
+    ui.text_colored(t::LABEL, "Two pictures of one thing: drag the line between them. The pieces of a wrap: press one to pick it");
+    b.divided(ui, [316.0, 120.0]);
+    ui.same_line_with_spacing(0.0, t::space::EDGE);
+    ui.group(|| b.pieces(ui));
 }
 
 #[cfg(test)]

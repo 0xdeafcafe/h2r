@@ -27,7 +27,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::UNIX_EPOCH;
 
-use ::workspace::{GameSet, Loaded, added_tag, group_of_source, parse_edits, scope_of};
+use ::workspace::{GameSet, Loaded, added_tag, group_of_source, painted_tag, parse_edits, scope_of};
 use content::package::{
     Item, Kind as ItemKind, LOCK_FILE, MANIFEST_FILE, Manifest, MapScope, Maps,
 };
@@ -135,6 +135,7 @@ pub fn item_kind(item: &Item) -> &'static str {
         ItemKind::Plants => "Plants",
         ItemKind::Fog => "Fog",
         ItemKind::Creatures => "Creatures",
+        ItemKind::Colours => "Colours",
         ItemKind::MapVariant => super::forge_variants::VARIANTS_KIND,
         _ => "Other",
     }
@@ -1250,7 +1251,7 @@ impl App {
                     )),
                 }
             }
-            _ => match added_tag(item) {
+            _ => match added_tag(item).or_else(|| painted_tag(item)) {
                 Some(key) => self.open_tag(key, map),
                 None => {
                     let kind = serde_json::to_value(item.kind)
@@ -1274,7 +1275,8 @@ mod thumbs;
 mod vr_grip;
 pub use drop::DropKind;
 pub use forge::forge_items;
-pub use thumbs::{THUMB_EDGE, has_thumb, shrink};
+pub use super::flat_picture::shrink;
+pub use thumbs::{THUMB_EDGE, has_thumb};
 pub use browse::{Browse, BrowseMode, BrowseRow, BrowseView};
 pub use creation::CreateAsset;
 pub(crate) use creation::{NewTagContext, NewTagDraft, NewTagScope, NewTagWritten, SourceAsset, SourceView, new_tag_offers, new_tag_path};

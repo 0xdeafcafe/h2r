@@ -1025,7 +1025,7 @@ fn a_map_s_own_sky_is_on_the_dome_and_in_the_tag() {
     assert!([0.5, 0.25, 0.125, 0.75, 12.0].into_iter().all(|v| held(child, v)));
     assert!(held(&tag.root, 0.625) && !held(&plain.root, 0.625), "the fallback colour is its haze");
     l.dome = dome(Some(beyond));
-    let both = sky::tag(&l, map::TagId(0xe174_0001)).expect("a sky");
+    let both = sky::tag(&l, skybox::Installed { model: map::TagId(0xe174_0001), scale: 1.0 }).expect("a sky");
     assert_eq!(blocks(&both.root), blocks(&tag.root) + 1, "the fog further off is a block of its own");
 }
 

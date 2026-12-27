@@ -183,3 +183,47 @@ fn a_name_is_one_a_layer_can_have_and_no_other_has() {
         assert!(sky.renamed("b", taken).is_err(), "{taken:?}");
     }
 }
+
+#[test]
+fn a_layer_goes_where_its_numbers_say_it_is_seen() {
+    let ring = Ring { azimuth: 10.0, tilt: 5.0, ..Ring::default() };
+    let mut sky = with(vec![
+        Layer::new("moon", Kind::Moon(Orb::new(at(100.0, 20.0), 4.0))),
+        Layer::new("ring", Kind::Ring(ring)),
+        Layer::new("ship", Kind::Piece(Piece::new(Cut::Own { mesh: "ship".into() }, [300.0, 0.0, 400.0]))),
+    ]);
+    sky.turn = 30.0;
+    for (id, to) in [("moon", [198.3, 21.4, 0.0]), ("ring", [350.0, -12.0, 0.0]), ("ship", [182.0, 16.6, 118.0])] {
+        let next = done(&sky, &[sky.put_at(id, to, 0.0).unwrap()]);
+        let is = next.seen_at(id, 0.0).unwrap();
+        assert!((0..3).all(|i| (is[i] - to[i]).abs() < 0.02), "{id}: {is:?} and not {to:?}");
+    }
+    // It was seen 30 degrees round, and goes 152 on with the same side to the eye.
+    let next = done(&sky, &[sky.put_at("ship", [182.0, 16.6, 118.0], 0.0).unwrap()]);
+    let Kind::Piece(ship) = &next.layers[2].kind else { panic!("a piece") };
+    assert!((day::at(&ship.turn[0], 0.0) - 152.0).abs() < 0.01);
+    assert!(sky.put_at("ship", [0.0, 95.0, 10.0], 0.0).is_err() && sky.put_at("ship", [0.0, 0.0, -1.0], 0.0).is_err());
+    let stars = with(vec![Layer::new("stars", Kind::Stars(crate::Stars::default()))]);
+    assert!(stars.seen_at("stars", 0.0).is_none() && stars.put_at("stars", [0.0; 3], 0.0).is_err());
+}
+
+#[test]
+fn a_corner_keeps_the_shape_and_an_edge_does_not() {
+    let mut ship = Piece::new(Cut::Own { mesh: "ship".into() }, [300.0, 0.0, 40.0]);
+    // On its side: what stands up is its own y.
+    ship.turn = [0.0, 0.0, 90.0].map(Into::into);
+    let sky = with(vec![
+        Layer::new("moon", Kind::Moon(Orb::new(at(100.0, 20.0), 4.0))),
+        Layer::new("ship", Kind::Piece(ship)),
+    ]);
+    let ship = |sky: &Sky| {
+        let Kind::Piece(piece) = &sky.layers[1].kind else { panic!("a piece") };
+        (day::at(&piece.size, 0.0), piece.stretch)
+    };
+    assert_eq!(ship(&done(&sky, &[sky.sized("ship", [2.0, 2.0], 0.0).unwrap()])), (2.0, [1.0; 3]));
+    assert_eq!(ship(&done(&sky, &[sky.sized("ship", [3.0, 0.5], 0.0).unwrap()])), (1.0, [3.0, 0.5, 3.0]));
+    let next = done(&sky, &[sky.sized("moon", [1.5, 1.5], 0.0).unwrap()]);
+    let Kind::Moon(moon) = &next.layers[0].kind else { panic!("a moon") };
+    assert_eq!(day::at(&moon.size, 0.0), 6.0);
+    assert!(sky.sized("moon", [1.5, 1.0], 0.0).is_err() && sky.sized("ship", [0.0, 0.0], 0.0).is_err());
+}

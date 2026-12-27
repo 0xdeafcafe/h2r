@@ -1,24 +1,34 @@
 //! Colours (docs/apps/studio/design/colour.md): what a stored colour is
-//! ([`value`]), one along a distance, a height or a day ([`gradient`]), and
-//! the pieces they are changed with: a field ([`field`]), its picker
-//! ([`picker`]), the eyedropper ([`dropper`]), sets of colours
-//! ([`swatches`]) and many changed together ([`many`]). A part here takes the numbers as the
-//! game or the file keeps them and hands them back the same way: [`Kept`]
-//! says which way that is, and one nobody changed keeps its bits.
+//! ([`value`]), one along a distance, a height or a day ([`stops`]), and the
+//! pieces they are changed with: a field for either ([`field`],
+//! [`gradient`]), the picker both open ([`picker`], [`face`], [`strip`]), at
+//! the page's side too ([`docked`]), the eyedropper ([`dropper`]), sets of
+//! colours ([`swatches`]) and many changed together ([`many`]). A part here
+//! takes the numbers as the game or the file keeps them and hands them back
+//! the same way: [`Kept`] says which way that is, and one nobody changed
+//! keeps its bits.
 
 use dear_imgui_rs::Ui;
 
+pub(crate) mod docked;
 pub(crate) mod dropper;
+mod face;
 pub(crate) mod field;
 pub(crate) mod gradient;
 pub(crate) mod many;
 mod pane;
 mod picker;
+mod stops;
+mod strip;
 pub(crate) mod swatches;
+pub(crate) mod upright;
 pub(crate) mod value;
+mod wheel;
 
 pub(crate) use field::ColourField;
 pub(crate) use gradient::{Along, Gradient};
+pub(crate) use upright::{Stop, Upright};
+pub(crate) use stops::{Clip, ClipStop};
 pub(crate) use value::{Colour, Kept};
 
 /// Before the window's first part draws.

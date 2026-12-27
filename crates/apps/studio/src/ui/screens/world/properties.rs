@@ -20,7 +20,8 @@ use scenario_edit::nav_view::NavPick;
 
 use super::{land, parts};
 #[cfg(feature = "native")]
-use crate::app::bsp_areas::{AreaAction, AreaMode};
+use crate::app::bsp_areas::AreaAction;
+use crate::app::bsp_areas::AreaMode;
 #[cfg(feature = "native")]
 use crate::app::environment::SkyPick;
 #[cfg(feature = "native")]
@@ -74,7 +75,6 @@ pub(super) fn about(app: &App) -> About {
     if !app.session.is_open() {
         return About::Nothing;
     }
-    #[cfg(feature = "native")]
     if app.areas.mode == AreaMode::Geometry || app.modeling.session.active.is_some() {
         return About::Shape;
     }
@@ -257,8 +257,14 @@ impl Properties {
                 feedback::empty(ui, "properties-none", Icon::Level, "No level is open", "Open one to work on it", None, room);
             }
             About::Level => scroll(ui, "##world-properties-level", room, || self.level(cx)),
+            // Its tool is in hand whenever it is open.
             #[cfg(not(feature = "native"))]
-            About::Piece | About::Structure | About::Shape | About::Surface | About::Ground(_) | About::Loose(_) | About::Tag(_) => {
+            About::Shape => {
+                let more = "The Geometry pane has what can be done with its corners and faces";
+                feedback::empty(ui, "properties-shape", Icon::Mesh, "The level's shape is open", more, None, room);
+            }
+            #[cfg(not(feature = "native"))]
+            About::Piece | About::Structure | About::Surface | About::Ground(_) | About::Loose(_) | About::Tag(_) => {
                 feedback::empty(ui, "properties-left-out", Icon::Info, "Not in the browser", "What is selected is worked on with a tool the page has not got", None, room);
             }
             #[cfg(feature = "native")]
@@ -459,7 +465,16 @@ impl Properties {
         let tip = Tip::new("Game types", "Those whose starts, flags, hills or balls are placed in it");
         fact(cx, "level-game-types", tip, types.ok_or("The map file did not open"));
         #[cfg(feature = "native")]
-        Self::drawn(cx);
+        {
+            Self::drawn(cx);
+            let off = cx.app.picture_off();
+            land::acts(cx.ui, |w| {
+                let does = "The picture, the name and the description the game lists the level by";
+                if Button::new("level-picture", "Set its picture\u{2026}", does).width(w).off(off).show(cx.ui) {
+                    cx.actions.push(Action::LevelPicture);
+                }
+            });
+        }
     }
 
     /// Which part of a level of several the game draws.

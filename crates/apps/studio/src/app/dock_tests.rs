@@ -9,7 +9,7 @@ fn everything(_: Panel) -> bool {
 /// The World in front, the Inspector beside it.
 fn fronts(region: Region) -> Option<Panel> {
     match region {
-        Region::Library => Some(Panel::Library),
+        Region::Library => None,
         Region::Main => Some(Panel::World),
         Region::Side => Some(Panel::Bench),
         Region::Drawer => None,
@@ -17,7 +17,7 @@ fn fronts(region: Region) -> Option<Panel> {
 }
 
 fn place(dock: &Dock) -> Placed {
-    dock.place(AREA, &everything, &fronts, 0.75, 0.0)
+    dock.place(AREA, &everything, &fronts, 0.75)
 }
 
 fn leaf(placed: &Placed, region: Region) -> &Leaf {
@@ -43,7 +43,7 @@ fn every_panel_sits_in_one_region() {
         assert!(r.panels().iter().all(|p| p.region() == r), "{}", r.id());
     }
     assert_eq!(Panel::Bench.region(), Region::Side);
-    assert_eq!(Panel::Library.region(), Region::Library, "the tag library has a region of its own");
+    assert_eq!(Panel::Library.region(), Region::Library, "the Library has a region of its own");
     assert_eq!(Panel::Review.region(), Region::Drawer, "Review is one of the window's own");
     assert_eq!(Panel::parse("imports"), None, "Imports is a page of the strip, not a panel");
 }
@@ -93,10 +93,10 @@ fn a_hidden_side_panel_gives_its_room_to_the_main_region_and_comes_back() {
 #[test]
 fn a_region_with_nothing_to_show_gives_its_room_away() {
     let dock = Dock::default();
-    let placed = dock.place(AREA, &|p| p.region() != Region::Main, &fronts, 0.75, 0.0);
+    let placed = dock.place(AREA, &|p| p.region() != Region::Main, &fronts, 0.75);
     assert_eq!(leaf(&placed, Region::Side).rect, AREA);
     // A main region whose only panel cannot show takes no room.
-    let placed = dock.place(AREA, &|p| p != Panel::World, &fronts, 0.75, 0.0);
+    let placed = dock.place(AREA, &|p| p != Panel::World, &fronts, 0.75);
     assert!(placed.leaves.iter().all(|l| l.region != Region::Main));
 }
 
@@ -152,18 +152,4 @@ fn every_pane_at_the_foot_is_a_panel() {
         assert_eq!(Panel::of_drawer(d).region(), Region::Drawer);
         assert_eq!(Panel::of_drawer(d).drawer(), Some(d));
     }
-}
-
-#[test]
-fn the_library_takes_the_left_edge_and_the_page_keeps_the_rest() {
-    let dock = Dock::default();
-    let placed = dock.place(AREA, &everything, &fronts, 0.75, 280.0);
-    let (lib, main) = (leaf(&placed, Region::Library), leaf(&placed, Region::Main));
-    assert_eq!((lib.rect.x, lib.rect.w, lib.active), (AREA.x, 280.0, Panel::Library));
-    assert_eq!(lib.rect.h, AREA.h);
-    assert!(main.rect.x >= lib.rect.x + lib.rect.w + GAP);
-    assert!(placed.dividers.iter().any(|d| d.cut == Cut::Library));
-    // Folded to its strip it has no divider.
-    let strip = dock.place(AREA, &everything, &fronts, 0.75, crate::app::frame::LibraryState::STRIP);
-    assert!(strip.dividers.iter().all(|d| d.cut != Cut::Library));
 }
