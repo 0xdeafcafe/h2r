@@ -1,7 +1,7 @@
 //! **Steer in 3D** (docs/apps/studio/design/tags.md, "Steer in 3D"): the
-//! dialog that places a camera or a marker over its model, from outside or
-//! looking through it. [`crate::app::steer`] says what is placed and writes
-//! it; the rig is the kit's ([`crate::ui::kit::steer`]).
+//! dialog that places a camera, a marker, a bone or a joint over its model,
+//! from outside or looking through it. [`crate::app::steer`] says what is
+//! placed and writes it; the rig is the kit's ([`crate::ui::kit::steer`]).
 //!
 //! ```text
 //! [From outside|Through the camera]              [light][fit]
@@ -299,9 +299,10 @@ fn scene(cx: &mut Cx<'_, '_>, shots: &mut Shots, posed: &Arc<Posed>, open: &mut 
     } else {
         let (lo, hi) = posed.bounds;
         let long = (0..3).map(|i| (hi[i] - lo[i]).powi(2)).sum::<f32>().sqrt();
+        let name = format!("The {}", open.place.noun);
         let rig = Rig {
             id: "tag-steer",
-            name: if open.place.camera { "The camera" } else { "The marker" },
+            name: &name,
             icon: if open.place.camera { Icon::Camera } else { Icon::Steer },
             stand: Stand { at: stand.position, axes: [stand.forward, stand.left, stand.up] },
             up: UP,
@@ -336,9 +337,10 @@ fn corners(cx: &mut Cx<'_, '_>, shots: &mut Shots, posed: &Arc<Posed>, open: &mu
     let ui = cx.ui;
     let looks = open.through;
     let mut took = false;
+    let from = format!("From the {}", open.place.noun);
     let views = [
         ("From outside", "Shows it over the model, with the rings that turn it"),
-        if open.place.camera { ("Through the camera", "Shows what it sees") } else { ("From the marker", "Shows what is in front of it") },
+        if open.place.camera { ("Through the camera", "Shows what it sees") } else { (from.as_str(), "Shows what is in front of it") },
     ];
     let top = at[1] + space::WORD;
     ui.set_cursor_screen_pos([at[0] + space::WORD, top]);

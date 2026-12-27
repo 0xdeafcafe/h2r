@@ -465,7 +465,7 @@ A plot has one scale. Two measures are two plots, or a switch over one.
   click. Unnamed bits stay folded at the end.
 - A reference is one line: its kind's icon, its path, open, pick and clear.
   Pointing at it shows the picture, name, facts and what uses it.
-- A position with a direction (a camera, a marker) has **Steer in 3D**. It
+- A position with a direction (a camera, a marker, a bone, a joint) has **Steer in 3D**. It
   shows the thing from outside and through it; rings turn it and a drag or a
   controller moves it. Return keeps it, Escape goes back. The rig is
   `ui/kit/steer.rs`: it is drawn over a stage, answers how far it was moved
@@ -491,7 +491,8 @@ Preview, Model, the clip and the rig, Effect, Material, Picture and Lips.
 
 - The picture in the part of the window with the keyboard has it, else the
   one that had it, else the first (`pad::Turns`). None has it while a menu or
-  a dialog is open: **Steer in 3D** reads it for itself.
+  a dialog is open: **Steer in 3D** reads it for itself, there and in the World
+  (`steer::pad`).
 - Its buttons are listed at the picture's bottom right while it is used and
   for 4 seconds after.
 - A stage answers it with the mouse: `StageHit::turn` and `nearer` have both,

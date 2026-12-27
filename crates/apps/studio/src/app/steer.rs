@@ -7,6 +7,10 @@
 //! camera_marker_name, seats[..]..           the marker of that name
 //! control_points[i].position                a camera's track, from the
 //!                                           camera marker of what uses it
+//! nodes[i].translation                      the bone at rest, on the one
+//!                                           it hangs from
+//! ragdoll_constraints[i]..position          a joint of the physics, on
+//!                                           either of its bodies ([`joint`])
 //! ```
 //!
 //! A place is stored against a frame of its own ([`Place::frame`]) and is
@@ -17,8 +21,11 @@ use map::{FourCC, TagId};
 use scenario_edit::native_view::preview::Matrix;
 
 use super::index_links::place;
+use super::rig::bones::BoneEdit;
 use super::tag_doc::{TagDoc, TagWrite};
 use super::{App, tag_api};
+
+mod joint;
 
 type V3 = [f32; 3];
 type Turn = [f32; 4];
@@ -32,6 +39,10 @@ enum Way {
     Named,
     /// It is a point of a camera's track.
     Track,
+    /// It is where a bone rests.
+    Bone,
+    /// It is where a joint of the physics holds one of its bodies.
+    Joint,
 }
 
 /// The markers a unit names.
@@ -47,6 +58,8 @@ const NAMES: [&str; 6] = [
 fn way(group: FourCC, path: &str) -> Option<Way> {
     match &group.0 {
         b"mode" if place(path) == "marker_groups.markers.translation" => Some(Way::Marker),
+        b"mode" | b"hlmt" if place(path) == "nodes.translation" => Some(Way::Bone),
+        b"phmo" if joint::holds(path) => Some(Way::Joint),
         b"trak" if place(path) == "control_points.position" => Some(Way::Track),
         b"vehi" | b"bipd" if NAMES.contains(&place(path).as_str()) => Some(Way::Named),
         _ => None,
@@ -61,10 +74,57 @@ pub(crate) fn steers(group: FourCC, path: &str) -> bool {
 /// What a place is stored against.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Against {
+    /// The model itself.
+    Model,
     /// A bone of the model, turning with it.
     Bone(usize),
     /// A point on a bone, level with the model whatever way the bone turns.
     Point(usize, V3),
+}
+
+/// Where a turn is in its tag, and how it is written there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Turned {
+    Quaternion(u32),
+    /// Its forward, left and up, one after the other.
+    Axes(u32),
+}
+
+impl Turned {
+    fn read(self, doc: &TagDoc, tag: TagId) -> Result<Turn, String> {
+        match self {
+            Self::Quaternion(at) => floats(doc, tag, at),
+            Self::Axes(at) => joint::turn_of(doc, tag, at),
+        }
+    }
+
+    fn write(self, turn: Turn) -> (u32, Vec<f32>) {
+        match self {
+            Self::Quaternion(at) => (at, turn.to_vec()),
+            Self::Axes(at) => (at, joint::axes_of(turn).to_vec()),
+        }
+    }
+
+    /// Where it is, and how many bytes long.
+    fn span(self) -> (u32, u32) {
+        match self {
+            Self::Quaternion(at) => (at, 16),
+            Self::Axes(at) => (at, 36),
+        }
+    }
+}
+
+/// What else is written with a place.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Keeps {
+    /// Nothing. `elsewhere`: it is in another tag than the field it was
+    /// asked from.
+    Alone { elsewhere: bool },
+    /// Every list that has the bone, and the way back from it and from what
+    /// hangs from it ([`App::edit_bones`]).
+    Bone(usize),
+    /// The joint's place on its other body.
+    Joint(joint::Other),
 }
 
 /// Something with a place and a turn over a model.
@@ -73,17 +133,18 @@ pub struct Place {
     pub name: String,
     /// It is a camera's: it can be looked through as the game does.
     pub camera: bool,
+    /// What it is: `marker`.
+    pub noun: &'static str,
     /// The tag it is in, and where its place and its turn are there.
     pub tag: TagId,
     at: u32,
-    turn: u32,
+    turn: Turned,
     /// The tag whose model it is shown over.
     pub of: TagId,
     from: Against,
+    keeps: Keeps,
     /// Why it cannot be kept.
     pub off: Option<String>,
-    /// It is in another tag than the field it was asked from.
-    elsewhere: bool,
 }
 
 impl Place {
@@ -91,7 +152,7 @@ impl Place {
     /// a camera's track is only tilted: the game finds it by how far up the
     /// player looks (docs/apps/studio/camera-tracks.md, "The tag").
     pub fn turns(&self) -> [bool; 3] {
-        let round = matches!(self.from, Against::Bone(_));
+        let round = !matches!(self.from, Against::Point(..));
         [round, true, round]
     }
 
@@ -100,6 +161,7 @@ impl Place {
     pub fn frame(&self, bones: &[Matrix]) -> Matrix {
         let bone = |n: usize| bones.get(n).copied().unwrap_or(Matrix::IDENTITY);
         match self.from {
+            Against::Model => Matrix::IDENTITY,
             Against::Bone(n) => bone(n),
             Against::Point(n, at) => Matrix { position: bone(n).point(at), ..Matrix::IDENTITY },
         }
@@ -192,7 +254,38 @@ impl App {
                 self.steer_marker(mode, tag, &at, path.contains("camera"))
             }
             Way::Track => self.steer_track(tag, entry(path)),
+            Way::Bone => self.steer_bone(tag, path),
+            Way::Joint => self.steer_joint(tag, path),
         }
+    }
+
+    /// The bone whose place is at `path` (`nodes[3].translation`) of the
+    /// model or the render model `of`.
+    fn steer_bone(&mut self, of: TagId, path: &str) -> Result<Place, String> {
+        let number = path.split(['[', ']']).nth(1).and_then(|n| n.parse::<usize>().ok());
+        let number = number.ok_or("It is no bone")?;
+        let mode = if self.shown_tags().tag(of).is_some_and(|t| t.group.0 == *b"mode") {
+            of
+        } else {
+            self.model_view.state_for(of);
+            self.model_setup(of)?.target.mode
+        };
+        let bones = self.rest_bones(mode)?;
+        let bone = bones.get(number).ok_or("The model it is drawn with has no such bone")?;
+        let doc = self.shown_tags();
+        let entry = format!("nodes[{number}].");
+        Ok(Place {
+            name: bone.name.clone().unwrap_or_else(|| format!("bone {number}")),
+            camera: false,
+            noun: "bone",
+            tag: mode,
+            at: address(doc, mode, &format!("{entry}translation"))?,
+            turn: Turned::Quaternion(address(doc, mode, &format!("{entry}orientation"))?),
+            of,
+            from: usize::try_from(bone.parent).map_or(Against::Model, Against::Bone),
+            keeps: Keeps::Bone(number),
+            off: self.bones_fixed(mode),
+        })
     }
 
     /// The render model of `unit`, and the path there of its marker `name`:
@@ -210,21 +303,23 @@ impl App {
     fn steer_marker(&self, mode: TagId, of: TagId, path: &str, camera: bool) -> Result<Place, String> {
         let doc = self.shown_tags();
         let at = address(doc, mode, &format!("{path}.translation"))?;
-        let turn = address(doc, mode, &format!("{path}.rotation"))?;
+        let turn = Turned::Quaternion(address(doc, mode, &format!("{path}.rotation"))?);
         let bone = address(doc, mode, &format!("{path}.node"))?;
         let bone = doc.read(mode, bone, 1).and_then(|b| b.first().copied()).ok_or("its bone cannot be read")?;
         let group = path.split('.').next().unwrap_or(path);
         let name = name_at(doc, mode, &format!("{group}.name")).unwrap_or_else(|| "the marker".to_owned());
+        let camera = camera || name.contains("camera");
         Ok(Place {
-            camera: camera || name.contains("camera"),
+            camera,
+            noun: if camera { "camera" } else { "marker" },
             name,
             tag: mode,
             at,
             turn,
             of,
             from: Against::Bone(bone.into()),
+            keeps: Keeps::Alone { elsewhere: mode != of },
             off: refusal(doc, mode, at, turn, mode != of),
-            elsewhere: mode != of,
         })
     }
 
@@ -234,7 +329,7 @@ impl App {
     fn steer_track(&mut self, tag: TagId, entry: &str) -> Result<Place, String> {
         let doc = self.shown_tags();
         let at = address(doc, tag, &format!("{entry}position"))?;
-        let turn = address(doc, tag, &format!("{entry}orientation"))?;
+        let turn = Turned::Quaternion(address(doc, tag, &format!("{entry}orientation"))?);
         let units = doc.tags().iter().filter(|t| matches!(&t.group.0, b"vehi" | b"bipd"));
         let uses = units.flat_map(|unit| {
             let links = doc.tag_refs(unit.id, None).links;
@@ -256,7 +351,7 @@ impl App {
                 Ok(m) => {
                     let Against::Bone(bone) = m.from else { continue };
                     let from = Against::Point(bone, floats(self.shown_tags(), m.tag, m.at)?);
-                    return Ok(Place { name, camera: true, tag, at, turn, of: unit, from, off, elsewhere: false });
+                    return Ok(Place { name, camera: true, noun: "camera", tag, at, turn, of: unit, from, keeps: Keeps::Alone { elsewhere: false }, off });
                 }
                 Err(e) => why = e,
             }
@@ -267,26 +362,36 @@ impl App {
     /// Where `place` is, as its tag has it.
     pub fn steer_read(&self, place: &Place) -> Result<Held, String> {
         let doc = self.shown_tags();
-        Ok(Held { at: floats(doc, place.tag, place.at)?, turn: floats(doc, place.tag, place.turn)? })
+        Ok(Held { at: floats(doc, place.tag, place.at)?, turn: place.turn.read(doc, place.tag)? })
     }
 
     /// Keep `held` as where `place` is: one undo step, of what changed.
     pub fn steer_keep(&mut self, place: &Place, held: &Held) -> Result<(), String> {
         let was = self.steer_read(place)?;
-        let bytes = |v: &[f32]| v.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
-        let parts = [(place.at, held.at != was.at, bytes(&held.at)), (place.turn, held.turn != was.turn, bytes(&held.turn))];
-        if parts.iter().all(|(_, changed, _)| !changed) {
+        let (at, turn) = ((held.at != was.at).then_some(held.at), (held.turn != was.turn).then_some(held.turn));
+        if at.is_none() && turn.is_none() {
             return Ok(());
         }
         if !held.at.iter().chain(&held.turn).all(|v| v.is_finite()) {
             return Err("Its place is not a number".to_owned());
         }
+        if let Keeps::Bone(n) = place.keeps {
+            let bone = anim_edit::Bone::Number(n);
+            return self.edit_bones(place.tag, &[BoneEdit::Move { bone, at, turn }], None).map(|_| ());
+        }
+        let mut parts: Vec<(u32, Vec<f32>)> = at.map(|at| (place.at, at.to_vec())).into_iter().collect();
+        parts.extend(turn.map(|turn| place.turn.write(turn)));
+        if let Keeps::Joint(other) = &place.keeps {
+            parts.extend(other.writes(self.shown_tags(), place.tag, &was, held)?);
+        }
+        let everywhere = place.keeps == Keeps::Alone { elsewhere: true };
         let label = format!("Steer {}", place.name);
         self.tag_step(label.clone(), |app| {
-            for (address, _, bytes) in parts.into_iter().filter(|(_, changed, _)| *changed) {
+            for (address, values) in parts {
+                let bytes = values.iter().flat_map(|v| v.to_le_bytes()).collect();
                 let write = TagWrite { tag: place.tag, address, bytes, label: label.clone(), merge: None };
                 let doc = app.shown_tags_mut();
-                if place.elsewhere { doc.write_all(write)? } else { doc.write(write)? }
+                if everywhere { doc.write_all(write)? } else { doc.write(write)? }
             }
             Ok(())
         })
@@ -294,8 +399,9 @@ impl App {
 }
 
 /// Why the place at `at` and the turn at `turn` of `tag` cannot be written.
-fn refusal(doc: &TagDoc, tag: TagId, at: u32, turn: u32, shared: bool) -> Option<String> {
-    doc.write_refusal(tag, at, 12, shared).or_else(|| doc.write_refusal(tag, turn, 16, shared))
+fn refusal(doc: &TagDoc, tag: TagId, at: u32, turn: Turned, shared: bool) -> Option<String> {
+    let (turn, len) = turn.span();
+    doc.write_refusal(tag, at, 12, shared).or_else(|| doc.write_refusal(tag, turn, len, shared))
 }
 
 #[cfg(test)]
@@ -303,7 +409,7 @@ mod tests {
     use std::f32::consts::FRAC_PI_2;
 
     use super::*;
-    use crate::api::anim::tests::anim_map_parts;
+    use crate::api::anim::tests::{anim_map_jointed, anim_map_parts};
     use crate::app::tag_tests;
 
     fn close(a: V3, b: V3) -> bool {
@@ -316,7 +422,9 @@ mod tests {
         assert!(steers(b"mode", "marker_groups[3].markers[0].translation"));
         assert!(steers(b"vehi", "seats[2].camera_marker_name") && steers(b"bipd", "camera_marker_name"));
         assert!(steers(b"trak", "control_points[4].position"));
-        assert!(!steers(b"mode", "nodes[1].default_translation") && !steers(b"vehi", "seats[2].label"));
+        assert!(steers(b"mode", "nodes[1].translation") && steers(b"hlmt", "nodes[1].translation"));
+        assert!(steers(b"phmo", "limited_hinge_constraints[0].+0x30"));
+        assert!(!steers(b"mode", "nodes[1].inverse_position") && !steers(b"vehi", "seats[2].label"));
         assert_eq!(whose("seats[2].camera_tracks[0].track"), Some("seats[2]."));
         assert_eq!((whose("camera_tracks[1].track"), whose("model")), (Some(""), None));
         assert_eq!((entry("seats[2].label"), entry("label")), ("seats[2].", ""));
@@ -373,6 +481,70 @@ mod tests {
         let (of, path) = app.marker_of(unit, "turret").unwrap();
         assert_eq!((of, path.as_str()), (mode, "marker_groups[0].markers[0]"));
         assert_eq!(app.marker_of(unit, "nose").unwrap_err(), "Its model has no marker nose");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_bone_is_kept_in_every_list_that_has_it() {
+        let dir = std::env::temp_dir().join(format!("h2studio-steer-bone-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let map = anim_map_parts(true, true, &[], &|_, _| ());
+        let (mut app, ..) = tag_tests::app_with_registry(&dir, map, tags::registry::Registry::builtin());
+        let find = |app: &App, group: &[u8; 4]| app.shown_tags().tags().iter().find(|t| t.group.0 == *group).unwrap().id;
+        let (mode, hlmt) = (find(&app, b"mode"), find(&app, b"hlmt"));
+        let place = app.steer_place(hlmt, "nodes[1].translation").unwrap();
+        assert_eq!((place.name.as_str(), place.noun, place.tag, place.of, place.off.clone()), ("arm", "bone", mode, hlmt, None));
+        assert_eq!((place.from, place.turns()), (Against::Bone(0), [true; 3]));
+        assert_eq!(app.steer_place(mode, "nodes[0].translation").unwrap().from, Against::Model);
+        assert!(app.steer_place(mode, "nodes[7].translation").is_err());
+
+        let was = app.steer_read(&place).unwrap();
+        assert_eq!(was.at, [1.0, 0.0, 0.0]);
+        let steps = app.shown_tags().undo_len();
+        let mut held = was;
+        held.moved(&Matrix::IDENTITY, [0.0, 0.5, 0.0]);
+        app.steer_keep(&place, &held).unwrap();
+        assert_eq!(app.shown_tags().undo_len(), steps + 1);
+        for tag in [mode, hlmt] {
+            let doc = app.shown_tags();
+            let read = |field: &str| floats::<3>(doc, tag, address(doc, tag, &format!("nodes[1].{field}")).unwrap()).unwrap();
+            assert_eq!((read("translation"), read("inverse_position")), ([1.0, 0.5, 0.0], [-1.0, -0.5, 0.0]));
+        }
+        app.shown_tags_mut().undo();
+        assert_eq!(app.steer_read(&place).unwrap(), was);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_joint_is_kept_on_both_its_bodies() {
+        let dir = std::env::temp_dir().join(format!("h2studio-steer-joint-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (mut app, ..) = tag_tests::app_with_registry(&dir, anim_map_jointed(), tags::registry::Registry::builtin());
+        let phmo = app.shown_tags().tags().iter().find(|t| t.group.0 == *b"phmo").unwrap().id;
+        // As the form names them.
+        let [first, second] = ["+0x30", "+0x64"].map(|at| app.steer_place(phmo, &format!("ragdoll_constraints[0].{at}")).unwrap());
+        assert_eq!((first.name.as_str(), first.noun, first.off.clone()), ("the joint elbow", "joint", None));
+        assert_eq!((first.from, second.from), (Against::Bone(0), Against::Bone(1)));
+        let was = [&first, &second].map(|p| app.steer_read(p).unwrap());
+        assert_eq!(was.map(|h| h.at), [[1.0, 0.0, 0.0], [0.0; 3]]);
+
+        let steps = app.shown_tags().undo_len();
+        let mut held = was[0];
+        held.moved(&Matrix::IDENTITY, [0.0, 0.0, 0.25]);
+        app.steer_keep(&first, &held).unwrap();
+        assert_eq!(app.shown_tags().undo_len(), steps + 1);
+        let now = [&first, &second].map(|p| app.steer_read(p).unwrap());
+        assert!(close(now[0].at, [1.0, 0.0, 0.25]) && close(now[1].at, [0.0, 0.0, 0.25]), "{now:?}");
+        assert_eq!(now.map(|h| h.turn), was.map(|h| h.turn), "it was not turned");
+        app.shown_tags_mut().undo();
+        assert_eq!([&first, &second].map(|p| app.steer_read(p).unwrap()), was);
+
+        // Turned from the other side, both turn.
+        let mut held = was[1];
+        held.turned(&Matrix::IDENTITY, [0.0, 0.0, 1.0], 0.5);
+        app.steer_keep(&second, &held).unwrap();
+        let ahead = [&first, &second].map(|p| app.steer_read(p).unwrap().stand(&Matrix::IDENTITY).forward);
+        assert!(close(ahead[0], ahead[1]) && ahead[0][1] > 0.4, "{ahead:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
