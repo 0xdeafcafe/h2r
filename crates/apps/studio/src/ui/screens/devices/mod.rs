@@ -390,8 +390,9 @@ impl Screen for Devices {
 }
 
 /// What is played on a device now, in words.
-fn plays(cx: &mut Cx<'_, '_>, play: &Play) -> String {
+fn plays(cx: &mut Cx<'_, '_>, kind: Kind, play: &Play) -> String {
     match play {
+        Play::Game if kind == Kind::Xbox => "The game from its own start. An Xbox takes the game as a whole, and no level by itself".to_owned(),
         Play::Tag(_) => "Shows what is open in the game that runs there".to_owned(),
         Play::Front => {
             let map = cx.app.session.map_name().map(|m| cx.app.name_of_map(m)).unwrap_or_default();
