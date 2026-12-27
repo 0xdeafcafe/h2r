@@ -8,6 +8,7 @@ mod aside;
 mod blockout;
 mod building;
 mod events;
+mod gauges;
 mod geometry;
 mod ground;
 mod hand;
@@ -30,6 +31,7 @@ mod swatch;
 pub(super) mod view;
 mod water;
 
+use crate::app::env_tab;
 use crate::app::interact::{Payload, Target};
 use crate::app::level_tab::LevelTab;
 use crate::app::shell::Page;
@@ -287,6 +289,11 @@ impl Screen for World {
         let [w, h] = cx.room;
         if let Some(id) = self.bring.take() {
             cx.show_pane(id);
+        }
+        // A part of the sky or of the light is asked for: its pane comes in
+        // front, opens it and has done with it.
+        if cx.app.env_tab.want.is_some_and(|id| env_tab::tab_of(id) == LevelTab::of_tool(self.held)) {
+            cx.show_pane(if self.held == WorldTool::Light { "light" } else { "sky" });
         }
         // Cmd+L is the search of the tags, and Place asks for the pieces. The
         // pane clears both.

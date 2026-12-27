@@ -168,7 +168,7 @@ catalogue ──► the window's menus, and the system's on macOS
 | The product's (macOS only) | About, Hide, Hide Others, Show All, Quit. In the window About is in Help and Quit in File |
 | File | New ▸ (scenario, scenario from mesh, picture), Open ▸ (disc or map, maps folder, package), Games, Imports..., Save, Save all, Close scenario, Import ▸, Export ▸ |
 | Edit | Undo, Redo, Cut, Copy, Paste, Duplicate, Delete, Snap to ground, Command pane..., the two write rules. Edit follows the panel with the keys |
-| View | Back, Forward, Home (Cmd+1), World, Frame scenario, Frame selection, Snapping ▸, Halo 1 overlay, Environment, Review, Chat, Layout ▸ (Lock layout, Side panel, Side panel on the other edge, Reset layout), Panels ▸ (the side panel's) |
+| View | Back, Forward, Home (Cmd+1), World, Frame scenario, Frame selection, Snapping ▸, Halo 1 overlay, Sky and air, Review, Chat, Layout ▸ (Lock layout, Side panel, Side panel on the other edge, Reset layout), Panels ▸ (the side panel's) |
 | Level | Scenarios (⇧⌘O), Scripts (⌥⌘S), Cinematics (⌥⌘C), Lightmaps (⌥⌘L), Forge (⇧F), Block-out (⇧B), then the World's tools as its strip has them: Select (Q), Move (G), Rotate (R), Size (S), Along its own axes (⌥X); Place (A), Path (P), Volume (V); Ground (T), Paint (B), Water (W), Sky and air (K), Light (L). A tool's row takes it in hand and brings World forward |
 | Tag | Tag library, Clear tag filters, Extract, Strings, Fonts, UI screens, HUD |
 | Game | Play, Stop, Pause, Resume, Step, Edit, Preview in game, Game types ▸ (Game types, Skulls, Campaigns, Firefight, Siege, Rules script, Playlists for a Live admin and their files), the game switches, Start the game ▸, Pending edits, Inspect ▸ (Session, Rendering, Objects, VR) |
@@ -410,10 +410,10 @@ as one page of the strip, never as a window over the frame
 | Image editor | `image-editor` | **Generate** on a bitmap's slot (Textures, a HUD bitmap, a UI picture) | `image_panel.open` |
 | Model editor | `model-editor` | a model section entering edit mode | edit mode (`ui::model_edit::sync`) |
 | History | `history` | the inspector's and Tags' **History** | `history.shown` |
-| Clouds | `clouds` | the Environment tool's Clouds group, the inspector's Clouds panel, a click on the clouds | `environment.clouds_editor` |
+| Clouds | `clouds` | the Sky tool's Clouds band, a double-click on the clouds | `environment.clouds_editor` |
 | Keyboard shortcuts | `shortcuts` | Help > Keyboard shortcuts, Cmd+/ | none |
 | New picture | `new-asset` | File > New > New picture..., File > New, the command pane, `asset.new.open` | `new_asset.form.open` |
-| Generate lightmaps | `generate-lightmaps` | the Environment tool's Bake section | `light_bake.dialog.open` |
+| Generate lightmaps | `generate-lightmaps` | the Light tool's **Bake several levels** | `light_bake.dialog.open` |
 | Component kit | `kit` | Tools > Component kit | none |
 
 - **One tab each.** Opening a tool that is open brings its tab forward.
@@ -519,7 +519,7 @@ foot.
 |---|---|---|
 | Library | the tag library sidebar | `frame.library`; folded it is a 40 pt rail ([The tag library sidebar](#the-tag-library-sidebar)) |
 | Main | World | the page strip ([Pages and focus](#pages-and-focus)); it never hides |
-| Side | the Inspector (the Bench), or one of the World's tools: Outliner, Environment, Geometry, Encounters, Firefight, Siege, Playtests and Simulations, Scripts, Cinematics | the rail; the Inspector shows when no tool is in front (`front_of`) |
+| Side | the Inspector (the Bench), or one of the World's tools: Outliner, Geometry, Encounters, Firefight, Siege, Playtests and Simulations, Scripts, Cinematics | the rail; the Inspector shows when no tool is in front (`front_of`) |
 
 A region with nothing to show now (no level open, the Inspector while the
 tools are in front) takes no room.
@@ -581,7 +581,7 @@ stack use the full work area. A pane docked at the foot takes its height from th
 |---|---|
 | the link's editor | the chain has a link in front (`bench_of`) |
 | an editor with no address yet (variants, playlists, screens, HUD, voice, Forge, a source asset, a package) | it is the document in front; the chain goes back to Here (`sync::off_chain`), except when the bench in front opened it: a HUD link's HUD tool, a screen link's UI Screens (`sync::brought_by`) |
-| the Scenario home's tools, each a panel of the side panel beside the viewport (Outliner, Environment, Geometry, Playtests and Simulations, Scripts, Cinematics) | at Here, the scenario, or a placement in a level; Environment is [light-lens.md](light-lens.md) |
+| the Scenario home's tools, each a panel of the side panel beside the viewport (Outliner, Geometry, Playtests and Simulations, Scripts, Cinematics) | at Here, the scenario, or a placement in a level |
 | a bench of [benches.md](benches.md) (design) | its destination's link is in front |
 | Home in place of the Bench | nothing open |
 

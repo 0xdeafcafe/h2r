@@ -28,8 +28,6 @@ mod level_assets;
 mod level_editors;
 mod inspect;
 mod layout;
-mod light;
-mod light_bake;
 mod mesh_ask;
 mod playlist_table;
 mod games_page;
@@ -38,12 +36,7 @@ mod tool_pages;
 mod extract_page;
 mod light_dialog;
 mod rebuild;
-mod light_ab;
-mod light_inspect;
 mod physics_lab;
-mod light_env;
-mod light_sky;
-mod light_sky3d;
 mod pose;
 /// The Clouds editor (the `clds` tag's own editor); `fields::rich` names its tab.
 pub(crate) mod clouds_editor;
@@ -280,8 +273,6 @@ pub struct Studio {
     pub library: library::LibraryUi,
     /// The level sidebar's Tags list (`sidebar_tags`).
     sidebar_tags: sidebar_tags::SidebarTagsUi,
-    /// The level's Environment tool: its save under review (`ui::light`).
-    light: light::LightUi,
     /// The Outline lists kinds with no placement too.
     pub(crate) outline_empty: bool,
     package: package::PackageUi,
@@ -476,7 +467,6 @@ impl Studio {
             scripts: scripts::ScriptsUi::default(),
             library: library::LibraryUi::default(),
             sidebar_tags: Default::default(),
-            light: light::LightUi::default(),
             outline_empty: false,
             package: package::PackageUi::default(),
             history: history::HistoryUi::default(),
@@ -1155,7 +1145,7 @@ impl Studio {
                 C::PreviewInGame => actions.push(Action::PreviewInGame(None)),
                 C::LightLens => {
                     if map {
-                        app.choose_level_tab(crate::app::level_tab::LevelTab::Environment);
+                        app.dispatch(Action::OpenSky);
                     }
                 }
                 // The tag page's side panel, the user's setting on every tag.

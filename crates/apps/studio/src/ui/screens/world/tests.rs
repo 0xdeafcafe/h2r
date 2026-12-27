@@ -407,6 +407,64 @@ fn what_is_put_in_the_sky_is_picked_and_can_go_behind_the_next() {
     });
 }
 
+const SKY: &str = "pane-world-sky";
+
+#[test]
+fn a_level_with_no_sky_of_its_own_has_the_parts_it_was_made_with() {
+    world_of([1440.0, 2600.0], "world-sky-made-with", |h, app| {
+        press(h, app, "strip-world>##sky");
+        let there = |h: &Headless, part: &str| h.scene.find(&format!("{SKY}>###{part}")).is_ok();
+        for part in ["sky-sun", "sky-far", "sky-clouds", "sky-world", "sky-air", "sky-night", "sky-eye"] {
+            assert!(there(h, part), "{part}");
+        }
+        assert!(!there(h, "sky-layers") && !there(h, "sky-save"), "nothing is changed yet");
+        press(h, app, "pane-world-sky>###sky-start-clear-day");
+        assert!(there(h, "sky-layers") && !there(h, "sky-far") && !there(h, "sky-clouds"), "its own sky has its own");
+        assert!(there(h, "sky-air") && there(h, "sky-night"), "these are over any sky");
+    });
+}
+
+#[test]
+fn the_night_is_changed_put_back_and_reverted_from_the_pane() {
+    world_of([1440.0, 2600.0], "world-sky-night", |h, app| {
+        press(h, app, "strip-world>##sky");
+        press(h, app, "pane-world-sky>###sky-night");
+        let night = |app: &App| app.pairing.environment.draft.night.clone();
+        press(h, app, "pane-world-sky>##sky-moon.on");
+        assert_eq!(night(app).get("moon.on"), Some(&0.0));
+        assert!(h.scene.find("pane-world-sky>###sky-save").is_ok(), "it is not saved");
+        press(h, app, "pane-world-sky>###sky-night-back");
+        assert!(night(app).is_empty());
+        press(h, app, "pane-world-sky>##sky-moon.on");
+        press(h, app, "pane-world-sky>###sky-revert");
+        assert!(night(app).is_empty() && !app.pairing.environment.any_unsaved());
+        assert!(h.scene.find("pane-world-sky>###sky-save").is_err());
+    });
+}
+
+#[test]
+fn a_part_that_is_asked_for_opens_in_the_tool_that_has_it() {
+    world_of([1440.0, 2600.0], "world-part-asked", |h, app| {
+        app.env_tab_show("world").unwrap();
+        frames(h, app, 4);
+        assert_eq!(app.world_tool(), WorldTool::Sky);
+        assert!(h.scene.find("pane-world-sky>###sky-world-add").is_ok(), "its band is open");
+        assert_eq!(app.env_tab.want, None, "it is asked for once");
+        app.env_tab_show("more").unwrap();
+        frames(h, app, 4);
+        assert_eq!(app.world_tool(), WorldTool::Light);
+        assert!(h.scene.find("pane-world-light>###light-rest").is_ok());
+        assert_eq!(app.env_tab.want, None);
+        press(h, app, "pane-world-light>###light-compare");
+        assert!(h.scene.find("pane-world-light>###light-bake-several").is_ok(), "more levels than one are baked from any");
+        assert!(h.scene.find("pane-world-light>###light-keep").is_ok(), "a band opens with a press");
+        h.step(app, &Step::Key(Key::Backslash, 1)).unwrap();
+        assert!(app.pairing.light_tools.on_b, "the key goes to the other look");
+        h.step(app, &Step::Key(Key::Backslash, 1)).unwrap();
+        assert!(!app.pairing.light_tools.on_b);
+    });
+}
+
 const PROPERTIES: &str = "pane-world-properties";
 
 /// A map that New map made is open, with a tower in it.

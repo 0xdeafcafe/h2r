@@ -2531,7 +2531,7 @@ fn every_method_in_methods_has_a_test() {
                         | m::INSPECT_TIME
                         // A cloud parameter goes to a game (api/tests/world_tests.rs).
                         | m::CLOUDS_SET
-                        // So does a Environment tool dial, and a save reads the game's layer.
+                        // So does a Sky tool dial, and a save reads the game's layer.
                         | m::LIGHT_SET
                         | m::CLOUDS_SAVE
                         // The invented map has no clds tag (env_tests.rs gives it one).

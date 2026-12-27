@@ -4,7 +4,7 @@ Status: Built. Tested with a fake bake job, a fake runner and invented pages; no
 Code: `crates/engine/level-light/src/bake_dirty.rs` (`Inputs`, `diff`, `Dirty`, `Piece`, `Areas`), `crates/engine/level-light/src/bake_sched.rs` (`Scheduler`, `Runner`, `Status`), `crates/apps/studio/src/app/light_bake_auto.rs` (`Auto`, `JobRunner`, `App::light_bake_scan`, `light_bake_auto_tick`), `crates/apps/studio/src/app/light_bake_auto/reach.rs` (`Surfaces`, `LightAreas`), `crates/apps/studio/src/app/light_bake_auto/kept.rs` (`Kept`), `crates/apps/cmd-live/src/lighting/pages.rs` (`Pages`, `lit_by`), `crates/apps/studio/src/app/light_bake/gate.rs` (`verdict`, `custom_manifest`, `App::light_bake_verdict`), `crates/apps/studio/src/app/light_bake.rs` (`Phases`, `LightBake::reload_refusal`), `crates/apps/studio/src/app/jobs/task.rs` (`ChildJob::started_line`), `crates/apps/studio/src/play/light_reload.rs` (`send_lighting_reload`), `crates/apps/studio/src/ui/light_env.rs` (`foot`), `crates/apps/studio/src/api/light_bake.rs` (`lighting.bake.status`, `lighting.bake.auto`); the baker's seam `crates/tools/light-bake/src/bsp.rs` (`bake_bsp_pages`), `crates/formats/level-packs/src/lightmap_bundle.rs` (`Bundle::carry_pages_from`, `Bundle::refile`), `crates/apps/cmd-live/src/lighting/gi/lightmaps.rs` (`--pages`). Tests: `level_light::bake_dirty::tests`, `level_light::bake_sched::tests`, `app::light_bake_auto::tests`, `cmd_live::lighting::pages::tests`, `app::light_bake::gate::tests`, `app::light_bake::tests` (`a_panicked_bake_keeps_start_first_panic_and_cleanup_apart`, `a_bakes_reload_only_applies_to_its_own_map`), `light_bake` bundle tests in `level_packs`.
 Switch: none (`lighting.bake.auto {enabled: true}` opts in to baking by itself; off by default).
 
-Part of the Environment tool ([light-lens.md](light-lens.md), "Bake").
+Part of the Light tool ([light-lens.md](light-lens.md), "Bake").
 
 ## Which maps bake
 
@@ -46,7 +46,7 @@ Studio writes a package):
 | this page's scheduler (`light_bake_auto_tick`) | nothing scanned, dirty, asked or started; `lighting.bake.status` `phase` `not_custom` with `refused` |
 | the recipe (`App::light_recipe_write`, `lighting.recipe.set`) | REFUSED: it feeds no bake |
 | `lighting.lightmaps` and the Bake section | `custom` false with `refused`; no BSP rows, no Bake; the shading views stay in the World toolbar |
-| the Environment tool's Bake section, BSP editing's "Needs rebake" | not shown |
+| the Light tool's Baked light, BSP editing's "Needs rebake" | not shown |
 
 Bakes are offline, in a process of Studio's own. The game's own rebuild
 (`lighting.background_rebuild`) is off by default.
@@ -58,10 +58,10 @@ where Lightmaps is Rebaked
 ([graphics-options.md](../../engine/native-render/post/graphics-options.md),
 "Lighting"): Retail keeps the map's own lighting and Evolve binds no baked
 layer. Each piece that finishes reloads the paired game's lighting as a bake
-from the lens does. The Environment tool's foot line says where it stands, in
+from the Light tool does. A line in its Baked light says where it stands, in
 the editor's words.
 
-| Foot line | When |
+| Line | When |
 |---|---|
 | `Lighting up to date` | every BSP has a bundle of the state its inputs name |
 | `Lighting out of date · updates when you stop editing` | edits are waiting out the debounce (2 s from the last) |

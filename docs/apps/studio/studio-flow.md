@@ -194,7 +194,7 @@ without a `doc`, and the unsaved-changes prompt all ask `App::edit_owner`
 (`app/edit_owner.rs`), so they cannot disagree. The owner of a direction is
 the first with a step of: the document in front (a tag tab; a camera
 track's tab, whose step is its editor's; the bitmap on the Textures
-canvas), Water, the Environment tab, then the active tool's stack (the
+canvas), Water, the Sky tool, then the active tool's stack (the
 plan draft, block-out document, edit-mode target or the map's timeline). The
 Cinematics page in front is the cinematic's history alone
 (`EditOwner::Cinematic`, "Undo in intro", [cinematics.md](cinematics.md#undo)),
@@ -235,8 +235,8 @@ Open and another font in the Font editor all ask one list (`app/pending_edits.rs
 | A dirty tool (the map, bitmaps, a playlist file, the HUD, our screens) | every tool | the map and its bitmaps; closing the Playlists tab asks about the playlist file alone, by name (`Playlists · saturday.dat`), as closing that tab | the tool's save; one that needs Export map, a package or Save as says so | closes the tool's document | the tool's tab |
 | String drafts, one row a map, language and package | all | the open map's | `strings.draft.save` for the group; a group that saves in part stays with its new count, the first string that failed and why (`0x08000002: …`) | drops the group | Strings on that language, while its map is open and its package is the write target |
 | The Firefight and Siege layouts (`Firefight layout · map`), one row a map and mode | yes | the open map's | `firefight.save` or `siege.save` to the edit target; with no target, or a layout the save refuses, the row says why and the map stays open | the tool starts afresh on the next map | World on that tool, while the map is open |
-| The time of day (`Time of day · map`: it differs from the saved doc) | yes | yes | Save environment | Revert | World's Environment, on Sun |
-| A cloud or world draft (`Clouds · map · package`, `World · map · package`): an edit kept over its `content/sky` source while the open map holds no `clds` or `wrld` tag (`EnvState::cloud_draft`, `world_source_draft`), apart from the time of day | yes | yes | writes its source (`clouds::save`, `world_tag::save`); the time of day's save leaves it | the source's layer or world back, one undo step (`discard_draft`) | World's Environment, on Clouds or World |
+| The time of day (`Time of day · map`: it differs from the saved doc) | yes | yes | Save environment | Revert | the World's Sky tool, on Sun |
+| A cloud or world draft (`Clouds · map · package`, `World · map · package`): an edit kept over its `content/sky` source while the open map holds no `clds` or `wrld` tag (`EnvState::cloud_draft`, `world_source_draft`), apart from the time of day | yes | yes | writes its source (`clouds::save`, `world_tag::save`); the time of day's save leaves it | the source's layer or world back, one undo step (`discard_draft`) | the World's Sky tool, on Clouds or What it stands on |
 | The open font (`Font · name`) | yes | no; another font asks about it alone ([fonts.md](fonts.md)) | written to its output file; with none the row says so | goes with the exit or the other font | Fonts, on that font |
 | The rules script (`Rules script · title`), its rules and presets | yes | no (it outlives the map); closing the game type page asks about it in one row | the file, rules and presets together, as the game type page saves it | put back as last opened or saved, the typed numbers dropped | the game type page on its Rules lens, while the same file is open |
 | A skull set, a campaign, by name (`Skull set · Winter tour`) | yes | no | as their tab saves | goes with the exit | the tab |

@@ -138,7 +138,7 @@ pub mod method {
     /// lighting views in one answer (docs/apps/studio/light-lens.md, "Lightmaps").
     pub const LIGHTING_LIGHTMAPS: &str = "lighting.lightmaps";
     /// The lightmaps in the World (Content > Lightmaps): show the
-    /// Environment tool's Bake section, and the World's shading.
+    /// Light tool's Bake section, and the World's shading.
     pub const LIGHTING_VIEW: &str = "lighting.view";
 
     pub const DOC_LIST: &str = "doc.list";
@@ -298,11 +298,11 @@ pub mod method {
     pub const CLOUDS_RENDER: &str = "clouds.render";
     // The tuned sky light and atmosphere written into the map's `sky-light` item.
     pub const SKY_LIGHT_SAVE: &str = "sky_light.save";
-    // The Environment tool's dials (api/world.rs; docs/apps/studio/light-lens.md): every
+    // The Sky tool's dials (api/world.rs; docs/apps/studio/light-lens.md): every
     // `render.param` of the paired game, grouped, read and set live.
     pub const LIGHT_PARAMS: &str = "light.params";
     pub const LIGHT_SET: &str = "light.set";
-    // The Environment tool's bake (api/light_bake.rs; docs/apps/studio/light-lens.md,
+    // The Light tool's bake (api/light_bake.rs; docs/apps/studio/light-lens.md,
     // "Bake"): `h2 lighting lightmaps` as a console job, its phases, the
     // paired game's `lighting.reload`, and the map's lightmap recipe.
     pub const LIGHTING_BAKE: &str = "lighting.bake";
@@ -315,7 +315,7 @@ pub mod method {
     pub const LIGHTING_BAKE_AUTO: &str = "lighting.bake.auto";
     pub const LIGHTING_RECIPE: &str = "lighting.recipe";
     pub const LIGHTING_RECIPE_SET: &str = "lighting.recipe.set";
-    // The Environment tool's power tools (api/light_tools.rs; docs/apps/studio/light-lens.md):
+    // The Light tool's power tools (api/light_tools.rs; docs/apps/studio/light-lens.md):
     // named dial sets with the A|B flip, term views and the per-light inspector.
     pub const LIGHT_SETS: &str = "light.sets";
     pub const LIGHT_VIEW: &str = "light.view";
@@ -331,7 +331,7 @@ pub mod method {
     pub const LIGHT_PRESETS: &str = "light.presets";
     // What lights one spot (docs/apps/studio/level-lights.md).
     pub const LIGHTING_AT: &str = "lighting.at";
-    // The Environment tool's time of day (api/environment.rs;
+    // The Sky tool's time of day (api/environment.rs;
     // docs/apps/studio/light-lens.md, "Time of day"): time of day and the
     // cycle type, kept per map.
     pub const ENV_GET: &str = "env.get";

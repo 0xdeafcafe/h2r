@@ -1530,7 +1530,6 @@ mod tests {
             "##old-playtest",
             "##blockout-pane",
             "##mode-pane",
-            "##old-environment",
             "##pane-preview",
             "##pane-curve",
             "##pane-changes",

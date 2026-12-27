@@ -1,4 +1,4 @@
-//! The Environment tool's night dials: `sky_light::night::DIALS` kept in
+//! The Sky tool's night dials: `sky_light::night::DIALS` kept in
 //! the draft ([`EnvDoc::night`](super::EnvDoc), only the dials the map sets
 //! over the preset) and put on the renderer's `render.param`s of the same
 //! names. An edit is a step of the draft's history, a save keeps it with the

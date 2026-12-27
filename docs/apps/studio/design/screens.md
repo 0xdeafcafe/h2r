@@ -151,9 +151,9 @@ and the file of the same name.
 | Kit | `kit/*`, `controls/*`, `text` styles in `theme.rs` |
 | Start | `workspace.rs`, `workspace/get_started.rs`, `map_list.rs` |
 | Command pane | `palette.rs`, `palette/*` |
-| Level: select, place, path | `toolbar.rs`, `tool_options.rs`, `viewport_menus.rs`, `layers.rs`, `inspect.rs`, `props.rs`, `place_tools.rs`, `forge_palette.rs`, `forge_thumbnails.rs`, `forge_variant.rs`, `outliner/*`, `frame/level_panel.rs`, `level_editors.rs` |
+| Level: select, place, path | `toolbar.rs`, `tool_options.rs`, `viewport_menus.rs`, `layers.rs`, `inspect.rs`, `place_tools.rs`, `forge_palette.rs`, `forge_thumbnails.rs`, `forge_variant.rs`, `outliner/*`, `frame/level_panel.rs`, `level_editors.rs` |
 | Level: ground, block-out, plan | built: `screens/world/blockout/*`; `blockout.rs` |
-| Level: sky, light | `sky.rs`, `light.rs`, `lighting.rs`, `light_ab.rs`, `light_bake.rs`, `light_dialog.rs`, `light_env/*`, `light_inspect.rs`, `light_sky.rs`, `light_sky3d.rs`, `clouds_editor.rs` |
+| Level: sky, light | built: `screens/world/sky/*`, `screens/world/light/*`; `sky.rs`, `light_dialog.rs`, `clouds_editor.rs` |
 | Level: geometry, buildings | built: `screens/world/geometry/*`; `areas.rs`, `bsp_summary.rs` |
 | Level: squads, events | built: `screens/world/squads/*`, `screens/world/events/*` |
 | Level: playing | `game_view/*`, `game_window.rs`, `play.rs`, `play/level.rs`, `play/loading.rs`, `play/possession.rs`, `play/recovery.rs`, `play/toasts.rs` |

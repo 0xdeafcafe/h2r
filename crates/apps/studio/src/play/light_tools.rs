@@ -1,7 +1,7 @@
-//! The Environment tool inspector's calls on the paired game
+//! The light inspector's calls on the paired game
 //! (docs/apps/studio/light-lens.md, "Per-light inspector"): `sim.lights` for
 //! the list and `render.pick {lights: true}` for a light picked in the view.
-//! Asks are left by the lens and `light.inspect` (`app::light_inspect`) and
+//! Asks are left by `light.inspect` (`app::light_inspect`) and
 //! go out once a frame, so no caller holds the link. The dial sets and term
 //! views need no call of their own: they are `render.param` sets the Engine
 //! pump sends (`Engine::set_param`). Cluster light's `render.cluster.*`

@@ -1,19 +1,19 @@
 # Set the time of day in Studio
 
 Status: Studio saves per-map environments. The match override needs an in-game check.
-Code: `crates/apps/studio/src/ui/light_env.rs`, `crates/apps/studio/src/viewport/daylight.rs`, `crates/platform/sky-light/src/environment.rs`, `crates/engine/level-light/src/sky_light_package.rs`.
+Code: `crates/apps/studio/src/ui/screens/world/sky.rs`, `crates/apps/studio/src/viewport/daylight.rs`, `crates/platform/sky-light/src/environment.rs`, `crates/engine/level-light/src/sky_light_package.rs`.
 Switch: none.
 
-Open a map in [Environment](light-lens.md) and choose how its clock runs.
-**Save environment** keeps that choice for the map on this machine, for the
+Open a map, take the World's [Sky tool](light-lens.md) and choose how its clock
+runs. **Save** keeps that choice for the map on this machine, for the
 [edit target](studio-redesign.md#editing-a-disc-asset): with none set, the
-save is refused. **Revert** discards edits since the last save.
+save is refused. **Put back** discards edits since the last save.
 
 | To get | Choose | Set |
 |---|---|---|
-| The original sky | Static | **Sky's own** |
-| A fixed afternoon | Static | **17:30** on the time bar (open the **Lighting** or **Environment** tool) |
-| A day in 12 minutes | Cycle | Start at **06:00** and set the period to **12 min** |
+| The original sky | Stands still | **Where it was made**, under **Sun** |
+| A fixed afternoon | Stands still | **17:30** on the line of the day, or on the time bar |
+| A day in 12 minutes | Runs | Start at **06:00** and set **A day takes** to 12 minutes |
 | A sunset cued by a scene | Scripted | Drive the sun from [Halo Script](../../formats/hs/haloscript.md) |
 
 To try a cycle for one match, choose **Game Setup → Quick Options → Day-night cycle → On**
@@ -25,10 +25,9 @@ game to see the colours of the sky and fog follow the clock.
 
 ## What the map saves
 
-The sky bar shows **Sky's own** for a static map. The Sun section marks the
-hour on a graph of the sun's elevation and shows its strength, sweep and speed.
-Use **Save environment** or **Revert** above the graph. The footer and the
-clock say **Preview · unsaved** while a change is live and not saved, and
+The line of the day marks the hour on the sun's height. **Save** and **Put
+back** are at the foot of the pane while something is not saved. The time bar's
+clock says **Preview · unsaved** while a change is live and not saved, and
 Quit, Restart or another map asks first: Save all saves it, Discard reverts it.
 
 | Cycle type | Saved | Map default in Studio and the game |
@@ -79,8 +78,8 @@ in force as `environment`.
 Under the game's Lighting with a native world the viewport draws the time of
 day through the game's frame graph (`viewport/level.rs`, [frame.md](frame.md),
 "One World"): the sun at the hour or angles, the moon, the atmosphere, the
-clouds are the game's passes, with the Lighting the Environment
-chose. The one-pass preview below remains the picture of a map with no
+clouds are the game's passes, with the Lighting that was
+chosen. The one-pass preview below remains the picture of a map with no
 native world and of a window with no device context.
 
 The one-pass preview uses
@@ -115,7 +114,7 @@ click (no Alt, no tool armed, the objects mode) picks, in order:
 
 | Under the pointer | Hover | Click |
 |---|---|---|
-| The time bar, with the Lighting or Environment tool open | its controls' own | the bar's control |
+| The time bar, with the Light or Sky tool open | its controls' own | the bar's control |
 | The sun's or the moon's handle, with the same tools (within 14 points, `sky_pick::REACH`) | ring and "Sun · drag to move the sun, click to select" | picks the **Sun** (a drag moves it, above) |
 | A live object, placement, volume, navigation pick or collision surface that no shown structure hides | the placement's hover | selects the tightest of them as ever (below), and lets go of any sky pick |
 | A shown surface with nothing on it | none | clears the selection and the sky pick |

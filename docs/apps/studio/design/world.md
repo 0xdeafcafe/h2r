@@ -168,15 +168,16 @@ Its parts: [the Water tool](../water-and-sky.md#the-water-tool).
 
 ### Sky and air
 
-Skies as pictures, the day as a curve with the sun on it, clouds, fog, night
-and weather. Dragging the sun along the curve sets the hour. **Run the day**
+Skies as pictures, the day as a curve with the sun on it, clouds, fog, weather,
+the night and the air. Dragging the sun along the curve sets the hour. **Run the day**
 plays it. **Clock** says whether it stands still, runs, or is a script's. Its
 parts: [the Sky tool](../water-and-sky.md#the-sky-tool).
 
 ### Light
 
 Colour, strength, reach, cone and pattern of the picked light, when it
-shines, its flare, and what has changed since the last bake. The status bar
+shines, its flare, and what has changed since the last bake; two looks of the
+level to go between, and the light of one room. The status bar
 says how many places use the same light, since a change is for all of them.
 Its parts: [the Light tool](../lighting-editor.md).
 

@@ -166,13 +166,13 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::tags_side::TagsSideApi));
     // The World's source, a placement moved, and the Engine bench.
     api.register(Box::new(super::world::WorldApi));
-    // The Environment tool's dial sets and A|B, term views and light inspector.
+    // The Light tool's dial sets and A|B, term views and light inspector.
     api.register(Box::new(super::light_tools::LightToolsApi));
     // The Lighting tool: every light of the level, one edited, placements.
     api.register(Box::new(super::lighting::LightingApi));
     // The Pose page: a character posed, its face, presets and the stage.
     api.register(Box::new(super::pose::PoseApi::default()));
-    // The Environment tool's time of day: time of day and cycle type.
+    // The Sky tool's time of day: time of day and cycle type.
     api.register(Box::new(super::environment::EnvApi));
     // The 3D sky's preset library: sky.list, .get, .set, .revert, .save, .new.
     api.register(Box::new(super::sky::SkyApi));
@@ -380,7 +380,7 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::concepts::ConceptApi));
     // Chosen concept to look (docs/apps/studio/concepts.md, "Flow 3").
     api.register(Box::new(super::look::LookApi));
-    // The Environment tool's bake, the paired game's lightmap reload and the
+    // The Light tool's bake, the paired game's lightmap reload and the
     // map's lightmap recipe (docs/apps/studio/light-lens.md, "Bake").
     api.register(Box::new(super::light_bake::LightBakeApi));
     // anim.*: a jmad's animations listed and one posed on the model that
