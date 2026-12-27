@@ -19,6 +19,7 @@ use super::environment::{self as env, SkyPick};
 use super::level_tab::LevelTab;
 use super::shortcuts::Command;
 use super::sky_place::{Bring, TakeTo};
+use super::sky_scene::Deed;
 use super::world_tool::WorldTool;
 use super::clouds;
 use super::sky_pick;
@@ -46,6 +47,8 @@ pub struct Row {
     pub hidden: bool,
     /// Why a build leaves it out: it is not on this disc, or does not read.
     pub trouble: Option<String>,
+    /// The level it is of is being read, and it is not in the pictures yet.
+    pub reading: bool,
 }
 
 /// How a row is pressed.
@@ -263,7 +266,8 @@ impl App {
             let trouble = layer.and_then(|l| {
                 self.level_sky_notes().iter().find_map(|note| super::sky_scene::why_out(note, &l.id)).map(str::to_owned)
             });
-            Row { kind: layer.map(|l| l.kind.clone()), hidden: if item == Item::Volume { volume } else { layer.is_some_and(|l| l.hidden) }, trouble, item }
+            let reading = layer.is_some_and(|l| self.level_sky_reading().contains(&l.id));
+            Row { kind: layer.map(|l| l.kind.clone()), hidden: if item == Item::Volume { volume } else { layer.is_some_and(|l| l.hidden) }, trouble, reading, item }
         };
         items.into_iter().map(row).collect()
     }
@@ -466,12 +470,7 @@ impl App {
     pub fn sky_act(&mut self, action: &SkyAction) -> Result<(), String> {
         match action {
             SkyAction::Open => self.open_skybox(None),
-            SkyAction::Take { map, path } => {
-                for note in self.sky_take(map.as_deref(), path.as_deref())? {
-                    self.info(note);
-                }
-                Ok(())
-            }
+            SkyAction::Take { map, path } => self.sky_do(Deed::Take { map: map.clone(), path: path.clone() }),
             SkyAction::Copy | SkyAction::Cut => {
                 let text = self.sky_copy()?;
                 self.interact.hand_over(text);

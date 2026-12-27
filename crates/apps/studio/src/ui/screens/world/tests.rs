@@ -468,6 +468,12 @@ fn the_day_is_dragged_and_a_number_takes_keys_over_it() {
         press(h, app, "pane-world-sky>###sky-at-night");
         press(h, app, "pane-world-sky>##sky-sun-glow-key");
         assert_eq!(keys(app), 2, "another hour, another key");
+        // The day under the picture is the Skybox's, with the horizon first.
+        let horizon = |app: &App| app.level_sky().unwrap().dials(0.0).into_iter().filter(|d| d.name.starts_with("sky.") && !d.keys.is_empty()).count();
+        let was = horizon(app);
+        press(h, app, "pane-world-sky-day>##day-key");
+        assert!(horizon(app) > was, "its colours have a key at this hour");
+        assert_eq!(keys(app), 2, "and nothing else has");
         press(h, app, "tools-world>##sky-run");
         assert!(matches!(app.level_sky().unwrap().day.clock, sky_edit::Clock::Runs { .. }));
         press(h, app, "tools-world>##sky-run");
@@ -505,6 +511,7 @@ fn a_level_gets_air_and_mist_from_the_fog_pane_and_undo_takes_each_back() {
 
 #[test]
 fn mist_in_one_place_has_its_tools_its_row_and_its_numbers() {
+    use crate::app::level_fog::FogView;
     use crate::app::mist_places::{Brush, Way, tests::pit};
     world_of([1440.0, 2600.0], "world-mist", |h, app| {
         app.edits_to_target();
@@ -521,6 +528,10 @@ fn mist_in_one_place_has_its_tools_its_row_and_its_numbers() {
         assert!(h.scene.find("tools-world>##fog-size").is_ok(), "the brush's size");
         press(h, app, "tools-world>##fog-air-way");
         assert_eq!((app.fog.placing.way, app.fog.placing.brush), (Way::Air, None));
+        for on in [FogView::Off, FogView::All] {
+            press(h, app, "tools-world>##fog-off");
+            assert_eq!(app.fog_view(), on);
+        }
 
         let shape = content::fog_doc::Shape::Rectangle { at: [0.0; 2], size: [4.0; 2], turn: 0.0 };
         app.mist_new(shape, 0.0).unwrap();
@@ -533,7 +544,7 @@ fn mist_in_one_place_has_its_tools_its_row_and_its_numbers() {
         app.fog.placing.pick(None);
         press(h, app, "pane-world-level>###level-mist-mist-1");
         assert_eq!(app.placed_mist().map(|p| p.id.as_str()), Some("mist-1"), "its row in the level's tree picks it");
-        press(h, app, "pane-world-fog-day>##fog-day-key");
+        press(h, app, "pane-world-fog-day>##day-key");
         assert!(app.placed_mist().unwrap().amount.is_keyed(), "all of the picked row has a key");
         app.dispatch(Action::Undo);
         press(h, app, "pane-world-fog>###fog-remove");

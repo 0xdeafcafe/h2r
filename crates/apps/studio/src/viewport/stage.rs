@@ -25,6 +25,7 @@ use super::mirror::ModelBounds;
 use super::placed::Placed;
 use crate::app::Refused;
 use crate::app::environment::{CycleKind, EnvState, SkyPick};
+use crate::app::level_fog::FogView;
 use crate::app::mist_places::{Hold, Placing};
 use crate::app::sky_pick::Lights;
 #[cfg(feature = "native")]
@@ -222,6 +223,8 @@ pub(crate) trait Mists {
     fn key_here(&mut self);
     /// The day goes so many quarters of an hour on, or back.
     fn hour_by(&mut self, quarters: f32);
+    /// The picture has so much of the fog, or all of it again.
+    fn look(&mut self, view: FogView);
 }
 
 /// The level's time of day, its sun and its clouds.

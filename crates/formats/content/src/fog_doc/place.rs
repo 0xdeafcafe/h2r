@@ -335,6 +335,12 @@ impl Plan {
         &self.0
     }
 
+    /// How much there is where it is thinnest and where it is thickest.
+    pub fn ends(&self) -> [f32; 2] {
+        let ends = [self.0.iter().min(), self.0.iter().max()];
+        ends.map(|v| v.map_or(0.0, |v| f32::from(*v) / f32::from(WHOLE)))
+    }
+
     /// How much there is at a share of the box, 0 to 2, read between the
     /// cells' middles as a texture is.
     pub fn at(&self, share: [f32; 2]) -> f32 {

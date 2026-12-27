@@ -9,6 +9,7 @@ use sky_edit::{Cut, Held, Kind, Layer, Op, Place};
 use super::library::Library;
 use super::{PIECES, arrange, edit, told};
 use crate::app::sky_list::{Arrange, Item, kind_name};
+use crate::app::sky_scene::Deed;
 use crate::app::{clouds, pools};
 use crate::ui::kit::bar::{self, End};
 use crate::ui::kit::button::{Button, Tool};
@@ -318,7 +319,7 @@ fn place(cx: &mut Cx<'_, '_>, dials: &Dials<'_>, layer: &Layer) {
     let Kind::Piece(piece) = &layer.kind else { return };
     let mut faces = piece.faces;
     if land::tick(ui, "skybox-faces", "Faces us", "Turns to the level", "It turns to the eye wherever it is put, as a flat picture has to", &mut faces) {
-        let done = cx.app.sky_face(id, faces);
+        let done = cx.app.sky_do(Deed::Face { id: id.to_owned(), on: faces });
         told(cx.app, done);
     }
     let tip = Tip::new("Held to", "What it stays with as one goes about the level");

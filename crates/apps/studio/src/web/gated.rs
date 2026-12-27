@@ -49,9 +49,9 @@ pub const GATED: &[Gated] = &[
         instead: "the World's Select, Move, Rotate, Size, Place, Path, Volume, Ground, Paint, Water, Sky, Light, Squad, Geometry and Event",
     },
     Gated {
-        name: "The pieces of the game's skies, and the clouds with depth",
-        why: "a piece is cut from a level of the disc, which the page is never sent whole, and the clouds are a tag that h2studio puts in the map",
-        instead: "the Skybox has what is painted in a sky, its colours, its moons, its clouds and its day, and the pieces that are meshes of your own",
+        name: "The clouds with depth, and a sky put in a map",
+        why: "the clouds are a tag that h2studio puts in the map, as the sky itself is",
+        instead: "the Skybox has all else of a sky, the pieces of every level's sky on your disc among it, and keeps it for h2studio to build",
     },
     Gated {
         name: "Painting a texture on the level, and a part's own tool panel",

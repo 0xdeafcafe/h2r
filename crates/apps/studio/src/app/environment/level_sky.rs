@@ -17,7 +17,7 @@ use skybox::Picture;
 use starter_map::sky as built;
 
 use super::level_docs::{self, Own};
-use super::{CycleKind, Dragged, EnvDoc, PATH_SNAP_DEGREES, Sent};
+use super::{CycleKind, Dragged, EnvDoc, PATH_SNAP_DEGREES, Sent, SunAt};
 use crate::app::App;
 use crate::app::environment_undo::Step;
 use crate::app::sky_scene::{self, Skies};
@@ -80,6 +80,8 @@ pub(super) struct Drawn {
     pub on_level: [f32; 3],
     pub mirror: Mirror,
     pub notes: Vec<String>,
+    /// The pieces that are not in it yet: their levels are being read.
+    pub reading: Vec<String>,
 }
 
 /// Draws `sky` as it stands when the map starts. `eye` is a map's that was
@@ -114,12 +116,14 @@ pub(super) fn draw(
             (picture, None, None, loaded.missing.clone())
         }
     };
+    let mut reading = Vec::new();
     let picture = match skies {
         _ if sky.pieces().next().is_none() => picture,
         Some(skies) => {
-            let (picture, left_out) = skies.over(sky, &loaded.files, hour, &picture);
-            notes.extend(left_out);
-            picture
+            let over = skies.over(sky, &loaded.files, hour, &picture);
+            notes.extend(over.notes);
+            reading = over.reading;
+            over.picture
         }
         None => {
             notes.push(format!("the pieces are not drawn: {}", sky_scene::NO_DISC));
@@ -127,7 +131,7 @@ pub(super) fn draw(
         }
     };
     let dome = Dome { width: picture.width, height: picture.height, rgba: picture.rgba };
-    Ok(Drawn { dome: Some(dome), air, key, on_level, mirror, notes })
+    Ok(Drawn { dome: Some(dome), air, key, on_level, mirror, notes, reading })
 }
 
 /// The six faces of a cube, +x -x +y -y +z -z, rows from the top, as the
@@ -159,7 +163,11 @@ struct Light(EnvDoc);
 
 impl Light {
     fn of(own: &Own) -> Light {
-        let Some(sky) = &own.sky.doc else { return Light::default() };
+        own.sky.doc.as_ref().map_or_else(Light::default, |sky| Light::under(own, sky, &own.loaded))
+    }
+
+    /// With `sky` as the level's own.
+    fn under(own: &Own, sky: &Sky, loaded: &built::Loaded) -> Light {
         let today = sky.today();
         let mut doc = EnvDoc { strength: today.strength, night: today.night, ..EnvDoc::default() };
         match today.cycle {
@@ -171,7 +179,7 @@ impl Light {
         if own.tag_has_light() {
             if sky.light.keeps_level {
                 (doc.kind, doc.sun, doc.strength) = (CycleKind::Static, None, 1.0);
-            } else if let Ok((lamp, _)) = built::lamp(sky, hour, own.loaded.pictures()) {
+            } else if let Ok((lamp, _)) = built::lamp(sky, hour, loaded.pictures()) {
                 doc.strength = (lamp.power / own.tag_power).clamp(0.0, STRONGEST);
                 if doc.kind == CycleKind::Static {
                     doc.sun = Some([lamp.azimuth.rem_euclid(360.0), lamp.up]);
@@ -182,7 +190,7 @@ impl Light {
         // A map that was built under this sky has its light already: only
         // what moved since is set over it.
         if let Some(worn) = own.made.as_ref().and_then(|m| m.worn.as_ref())
-            && let Ok((lamp, _)) = built::lamp(sky, hour, own.loaded.pictures())
+            && let Ok((lamp, _)) = built::lamp(sky, hour, loaded.pictures())
         {
             doc.strength = (lamp.power / worn.lamp.power.max(1e-3)).clamp(0.0, STRONGEST);
             if doc.kind == CycleKind::Static {
@@ -201,6 +209,18 @@ impl Light {
         let period_minutes = if kind == CycleKind::Cycle { period_minutes } else { doc.period_minutes };
         EnvDoc { kind, hour, sun, period_minutes, start_hour, strength, night, ..doc.clone() }
     }
+}
+
+/// Where the light would stand, and how strong it would be, with `sky`, which
+/// names no file, as the level's own.
+pub(super) fn light_under(own: &Own, sky: &Sky) -> (SunAt, f32) {
+    let doc = Light::under(own, sky, &built::Loaded::default()).0;
+    let at = match (doc.sun, doc.kind) {
+        (Some(angles), _) => SunAt::Angles(angles),
+        (None, CycleKind::Cycle) => SunAt::Hour(doc.start_hour),
+        (None, _) => SunAt::Own,
+    };
+    (at, doc.strength)
 }
 
 /// `doc` as the game is to read it: the sky tag a level of the disc gets has
@@ -393,6 +413,18 @@ pub(in crate::app) fn unlisted(app: &mut App, ops: &[Op]) -> Result<Option<Befor
     }
     let was = Before::now(app, None);
     put(app, Some(next));
+    Ok(Some(was))
+}
+
+/// Gives the level `sky` as its own, and answers the sky before, as
+/// [`unlisted`] does.
+pub(in crate::app) fn wear_unlisted(app: &mut App, sky: Sky) -> Result<Option<Before>, String> {
+    level_docs::follow(app)?;
+    if app.pairing.environment.own.sky.open()? == Some(&sky) {
+        return Ok(None);
+    }
+    let was = Before::now(app, None);
+    put(app, Some(sky));
     Ok(Some(was))
 }
 
@@ -621,6 +653,12 @@ impl App {
     /// What a build could not do of the sky, in its words.
     pub fn level_sky_notes(&self) -> &[String] {
         self.pairing.environment.own.sky_drawn.made.as_ref().map_or(&[], |d| &d.notes)
+    }
+
+    /// The pieces that are not drawn yet, by id: the page is reading the
+    /// levels they are of.
+    pub fn level_sky_reading(&self) -> &[String] {
+        self.pairing.environment.own.sky_drawn.made.as_ref().map_or(&[], |d| &d.reading)
     }
 
     /// Why the sky's file cannot be read, or what of the level's own sky and

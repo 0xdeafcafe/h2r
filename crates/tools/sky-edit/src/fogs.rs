@@ -234,7 +234,7 @@ fn valley(x: f32, y: f32) -> f32 {
     sides + knolls * smooth(across.abs() / 14.0) + back
 }
 
-const VALLEY: Ground = Ground { low: 0.0, high: 16.0 };
+pub(crate) const VALLEY: Ground = Ground { low: 0.0, high: 16.0 };
 
 /// A preset's air and level mist at an hour, seen over a small valley, four
 /// bytes a pixel from the top left.
@@ -243,14 +243,14 @@ pub fn picture(name: &str, hour: f32, width: usize, height: usize) -> Result<Vec
     for op in give(&sky, name)? {
         sky.apply(&op)?;
     }
-    shown(&sky, &plane(name, &VALLEY)?, hour, width, height)
+    shown(&sky, Some(&plane(name, &VALLEY)?), hour, width, height)
 }
 
 /// The valley under a sky's own fog and a level mist.
-fn shown(sky: &Sky, mist: &Plane, hour: f32, width: usize, height: usize) -> Result<Vec<u8>> {
+pub(crate) fn shown(sky: &Sky, mist: Option<&Plane>, hour: f32, width: usize, height: usize) -> Result<Vec<u8>> {
     let now = sky.drawn(hour, 0.0, Pictures::default())?;
     let light = now.light();
-    let veils = Veils { mists: vec![mist.veil()], ..now.veils() };
+    let veils = Veils { mists: mist.map(Plane::veil).into_iter().collect(), ..now.veils() };
     // The air ends at the sky; mist stands before it.
     let before_sky = Veils { airs: Vec::new(), ..veils.clone() };
     let eye = [-34.0, 2.0, 5.2];

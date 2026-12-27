@@ -78,10 +78,12 @@ pub mod graph;
 pub mod graph_picture;
 pub mod index_links;
 pub mod interact;
+mod kept;
 pub mod kinds;
-pub mod fog_day;
+pub mod day_rows;
 mod fog_shore;
 pub mod level_fog;
+pub mod looks;
 pub mod mist_places;
 pub mod level_tab;
 pub mod level_values {
@@ -197,6 +199,8 @@ pub mod links;
 mod materials;
 #[path = "browser/object_picture.rs"]
 pub(crate) mod object_picture;
+#[path = "browser/sky_parts.rs"]
+mod sky_parts;
 #[path = "browser/pages.rs"]
 mod pages;
 #[path = "browser/game_type.rs"]
@@ -371,10 +375,14 @@ pub struct App {
     pub fog: level_fog::FogTool,
     /// What is in the level's sky, and which of it is picked.
     pub sky_list: sky_list::State,
+    /// The ready-made look that is pointed at (`app::looks`).
+    looks: looks::Looks,
     sky_scene: sky_scene::State,
     /// The Skybox screen, and its shelf of the game's skies.
     pub sky_screen: sky_screen::State,
     pub sky_shelf: sky_shelf::State,
+    /// The skies the maker kept.
+    my_skies: sky_place::Mine,
     /// Path.
     pub path_tool: path_tool::PathTool,
     /// Geometry: the areas of the level, what is open of them and its edits.
@@ -460,9 +468,11 @@ impl App {
             lighting_tool: Default::default(),
             fog: Default::default(),
             sky_list: Default::default(),
+            looks: Default::default(),
             sky_scene: Default::default(),
             sky_screen: Default::default(),
             sky_shelf: Default::default(),
+            my_skies: Default::default(),
             path_tool: Default::default(),
             areas: Default::default(),
             bsp: Default::default(),

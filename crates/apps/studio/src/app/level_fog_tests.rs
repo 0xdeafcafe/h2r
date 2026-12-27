@@ -161,6 +161,57 @@ fn the_picture_has_the_mist_as_a_plane_under_retail_and_as_volumes_under_evolve(
 }
 
 #[test]
+fn as_in_game_leaves_out_the_volumes_a_map_of_the_disc_has_none_of() {
+    let (_t, mut app) = open("fog-as-in-game");
+    app.set_level_mist(Some(app.usual_mist())).unwrap();
+    assert!(app.fog_look(FogView::Game).is_err(), "Retail's picture is the game's");
+    app.pairing.engine.lighting = Some(Lighting::Dynamic);
+    app.take_world_tool(WorldTool::Fog).unwrap();
+    assert_eq!(app.fog_look(FogView::Game).is_ok(), GAME_SKIPS_THE_DISCS);
+    if GAME_SKIPS_THE_DISCS {
+        let shown = app.level_haze();
+        assert!(shown.mist.is_none() && shown.veils.unwrap().mists.len() == 1, "the flat one of the game");
+        app.fog_look_or_all(FogView::Game).unwrap();
+    }
+    let all = app.level_haze();
+    assert!(all.mist.is_some() && all.veils.is_none_or(|v| v.mists.is_empty()));
+}
+
+#[test]
+fn without_fog_the_picture_is_clear_and_the_level_keeps_its_own() {
+    let (_t, mut app) = open("fog-off");
+    app.pairing.engine.lighting = Some(Lighting::Dynamic);
+    app.take_world_tool(WorldTool::Fog).unwrap();
+    app.set_level_air(haze(60.0)).unwrap();
+    app.set_level_mist(Some(app.usual_mist())).unwrap();
+    let (had, kept) = (app.level_haze(), app.session.fog().cloned());
+    app.fog_look_or_all(FogView::Off).unwrap();
+    let clear = app.level_haze();
+    let veils = clear.veils.expect("the level's own fog is not drawn either");
+    assert!(clear.mist.is_none() && veils.is_empty() && !veils.air_is_drawn);
+    app.take_world_tool(WorldTool::Select).unwrap();
+    assert_eq!((app.fog_view(), app.level_haze()), (FogView::All, had.clone()), "its switch is the Fog tool's");
+    app.take_world_tool(WorldTool::Fog).unwrap();
+    app.fog_look_or_all(FogView::Off).unwrap();
+    assert_eq!((app.level_haze(), app.session.fog().cloned()), (had, kept));
+}
+
+#[test]
+fn a_mist_whose_light_is_held_off_is_dark_in_the_picture_alone() {
+    let (_t, mut app) = open("fog-dark");
+    app.pairing.engine.lighting = Some(Lighting::Dynamic);
+    app.take_world_tool(WorldTool::Fog).unwrap();
+    app.set_level_mist(Some(app.usual_mist())).unwrap();
+    let takes = app.level_mist().unwrap().body.takes;
+    assert!(takes > 0.0);
+    let lit = |app: &mut App| app.level_haze().mist.unwrap().fog.mist.as_ref().unwrap().body.takes;
+    app.fog.dark = true;
+    assert_eq!((lit(&mut app), app.level_mist().unwrap().body.takes), (0.0, takes));
+    app.fog.dark = false;
+    assert_eq!(lit(&mut app), takes);
+}
+
+#[test]
 fn mist_with_keys_is_shown_and_changed_at_the_hour_the_game_has_it() {
     let (_t, mut app) = open("fog-keys");
     app.fog_preset("dawn mist").unwrap();

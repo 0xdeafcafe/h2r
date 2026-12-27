@@ -20,7 +20,8 @@ use scenario_edit::geometry::{Ray, Vec3};
 use sky_edit::day;
 
 use super::App;
-use super::fog_day::Line;
+use super::day_rows::Of;
+use super::level_fog::FogView;
 use super::pools::words;
 use super::rays::ground_hit;
 use super::shortcuts::Command;
@@ -116,9 +117,9 @@ pub struct Placing {
     pub cursor: Option<Vec3>,
     pub over: Option<String>,
     /// The picked keys of the day's rows, for Delete.
-    pub keys: Vec<(Line, f64)>,
+    pub keys: Vec<(Of, f32)>,
     /// The frame in which the day's pane last had the keyboard.
-    pub day_at: Option<i32>,
+    pub day_at: Option<usize>,
     /// The level's ground, kept while something is held.
     floors: Option<Arc<Floors>>,
 }
@@ -154,8 +155,8 @@ impl Placing {
     }
 
     /// The day's pane has the keyboard, by the window's count of frames.
-    pub fn day_has_keys(&self, frame: i32) -> bool {
-        self.day_at.is_some_and(|at| (0..=1).contains(&(frame - at)))
+    pub fn day_has_keys(&self, frame: usize) -> bool {
+        self.day_at.is_some_and(|at| (at..=at + 1).contains(&frame))
     }
 
     /// Takes the brush in hand, or puts it down when it is there.
@@ -388,7 +389,7 @@ impl App {
         }
         let keys = std::mem::take(&mut self.fog.placing.keys);
         if !keys.is_empty() {
-            return self.fog_day_unkey(&keys);
+            return self.day_unkey(&keys);
         }
         let Some(place) = self.placed_mist().cloned() else { return Err(NO_PICK.into()) };
         let corner = self.fog.placing.corner.take();
@@ -432,6 +433,24 @@ impl App {
             let mut all = others(fog, id);
             let alone = all.iter().all(|(this, hidden)| **hidden != *this);
             all.iter_mut().for_each(|(this, hidden)| **hidden = !alone && !*this);
+        });
+        self.fog_let_go();
+        done
+    }
+
+    /// Puts a mist before the one that is at `slot` among those that stand
+    /// somewhere, or last.
+    pub fn mist_to(&mut self, id: &str, slot: usize) -> Result<(), String> {
+        let from = self.placed_mists().iter().position(|p| p.id == id).ok_or(NO_PICK)?;
+        // It leaves its own place first.
+        let to = (slot - usize::from(slot > from)).min(self.placed_mists().len() - 1);
+        if to == from {
+            return Ok(());
+        }
+        self.fog_let_go();
+        let done = self.fog_edit("the mists' order", |fog| {
+            let place = fog.places.remove(from);
+            fog.places.insert(to, place);
         });
         self.fog_let_go();
         done
@@ -798,7 +817,12 @@ impl Mists for App {
     }
 
     fn hour_by(&mut self, quarters: f32) {
-        let done = self.fog_day_step(quarters);
+        let done = self.day_step(quarters);
+        self.fog_said(done);
+    }
+
+    fn look(&mut self, view: FogView) {
+        let done = self.fog_look_or_all(view);
         self.fog_said(done);
     }
 

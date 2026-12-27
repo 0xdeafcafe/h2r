@@ -8,6 +8,7 @@ pub(in crate::ui::screens) mod dials;
 #[cfg(feature = "native")]
 mod game;
 pub(in crate::ui::screens) mod layers;
+mod looks;
 #[cfg(feature = "native")]
 pub(in crate::ui::screens) mod own;
 /// The clouds with depth and the world a level was made with are the game's
@@ -43,6 +44,7 @@ use dear_imgui_rs::Ui;
 use sky_edit::{Backdrop, Day, Gradient, Op, Path, Picture, Sky as Doc};
 use timeline::host_clock::Instant;
 
+use super::day::{Day as Rows, TALL, Whose};
 use super::hand::Hand;
 use super::{fog, land};
 use crate::app::App;
@@ -70,6 +72,8 @@ const SCRIPTED: &str = "The level's script moves its sun";
 /// What the older list has that the browser cannot.
 #[cfg(not(feature = "native"))]
 const NOT_HERE: &str = "Not in the browser: the sun, the clouds and the planet a level was made with, its air and its night";
+/// The pane under the picture, which the Skybox has too.
+const DAY: &str = "sky-day";
 const TIME_W: f32 = 72.0;
 const TURNS_W: f32 = 112.0;
 /// How many places of the day its line has.
@@ -90,9 +94,19 @@ pub(in crate::ui::screens) fn held(app: &App) -> Option<&'static str> {
     (app.level_sky().is_none() && app.pairing.environment.draft.kind == CycleKind::Scripted).then_some(SCRIPTED)
 }
 
+/// A name of a list, as a line begins.
+fn titled(name: &str) -> String {
+    let mut words = name.to_owned();
+    if let Some(first) = words.get_mut(..1) {
+        first.make_ascii_uppercase();
+    }
+    words
+}
+
 /// The bands of the pane, by their place in [`Sky::open`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Part {
+    Looks,
     Skies,
     Day,
     Sun,
@@ -137,6 +151,7 @@ pub(in crate::ui::screens) struct Sky {
     /// ways to the fog and the clouds elsewhere.
     beside: bool,
     open: [bool; PARTS],
+    looks: looks::Looks,
     skies: skies::Skies,
     list: layers::List,
     /// The sun was the one picked in the last frame.
@@ -149,6 +164,7 @@ pub(in crate::ui::screens) struct Sky {
     held: bool,
     own: own::Own,
     volume: volume::Volume,
+    day_rows: Rows,
     #[cfg(feature = "native")]
     air: game::Air,
 }
@@ -162,6 +178,7 @@ impl Default for Sky {
         Self {
             beside: false,
             open,
+            looks: Default::default(),
             skies: Default::default(),
             list: Default::default(),
             on_sun: false,
@@ -170,6 +187,7 @@ impl Default for Sky {
             held: false,
             own: Default::default(),
             volume: Default::default(),
+            day_rows: Default::default(),
             #[cfg(feature = "native")]
             air: Default::default(),
         }
@@ -245,6 +263,10 @@ impl Sky {
             land::say(ui, Level::Warning, &missing);
         }
         let sky = cx.app.level_sky().cloned();
+        if self.band(ui, Part::Looks, "sky-looks", "Ready-made looks", "") {
+            let done = self.looks.draw(cx);
+            self.heard(done);
+        }
         let note = sky.as_ref().map_or_else(|| "the level's".to_owned(), |sky| self.skies.named(sky).unwrap_or_else(|| "its own".to_owned()));
         if self.band(ui, Part::Skies, "sky-skies", "Skies", &note) {
             self.skies(cx, sky.as_ref());
@@ -386,6 +408,9 @@ impl Sky {
                 self.told(done);
             }
         });
+        if cx.app.sky_waits() {
+            land::say(ui, Level::Info, "The sky is being read from your disc");
+        }
         land::acts(ui, |w| {
             let does = "The whole sky on a screen of its own, from the level and from outside, with all of its day";
             if Button::new("sky-skybox", "Open the Skybox", does).width(w).show(ui) {
@@ -714,10 +739,17 @@ impl Hand for Sky {
     }
 
     fn panes(&self, _app: &App) -> Vec<Pane> {
-        vec![Pane::new("sky", "Sky and air", Icon::Sky, Place::Right).size(size::RIGHT.0)]
+        let day = Pane::new(DAY, "The day", Icon::Clock, Place::Foot).size(TALL);
+        vec![Pane::new("sky", "Sky and air", Icon::Sky, Place::Right).size(size::RIGHT.0), day]
     }
 
-    fn pane(&mut self, _id: &str, cx: &mut Cx<'_, '_>) {
+    fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
+        if id == DAY {
+            if let Err(why) = self.day_rows.draw(cx, Whose::Sky) {
+                cx.app.info(why);
+            }
+            return;
+        }
         let (ui, room) = (cx.ui, cx.room);
         scroll(ui, "##sky-pane", room, || self.draw(cx));
     }

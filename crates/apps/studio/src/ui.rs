@@ -830,7 +830,7 @@ impl Studio {
     /// stand down while another page is in front of it (a link page, a
     /// document, Home or the Tags home): its selection waits there for the
     /// return to World.
-    fn key_context(&self, app: &App, frame: i32) -> Context {
+    fn key_context(&self, app: &App, frame: usize) -> Context {
         use crate::app::shell::Page;
         let level_shown = app.surface() != Surface::Scene
             || matches!(app.front_page(), Page::World | Page::Scripts | Page::Cinematics | Page::Sky);
@@ -872,8 +872,9 @@ impl Studio {
             return Context::MeshEdit;
         }
         let in_fog = map && app.world_tool() == WorldTool::Fog;
-        if in_fog && app.fog.placing.day_has_keys(frame) {
-            return Context::Fog;
+        if map && app.fog.placing.day_has_keys(frame) {
+            // Delete there is of its keys, and not of what is picked.
+            return if in_fog { Context::Fog } else { Context::Skybox };
         }
         if map && self.viewport.hovered() {
             let fog = in_fog && app.mist_off().is_none();

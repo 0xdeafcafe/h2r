@@ -2,20 +2,15 @@
 //! take hold of (docs/apps/studio/design/skybox.md). The picture shows it
 //! from the level or from outside ([`picture`]), what is in it is at the left
 //! ([`left`]), what is picked at the right ([`side`]), and under it are the
-//! day ([`day`]) and the pieces of the game's own skies ([`library`]). A
+//! day (`world::day`) and the pieces of the game's own skies ([`library`]). A
 //! whole sky of the game's is opened in a window ([`open`]).
 //!
 //! The document is `app::environment::level_sky`'s, the list and the picks
 //! `app::sky_list`'s, and a drag `app::sky_screen`'s: the World's Sky tool
 //! shows the same.
 
-mod day;
 mod left;
 mod library;
-#[cfg(feature = "native")]
-mod open;
-#[cfg(not(feature = "native"))]
-#[path = "no_open.rs"]
 mod open;
 mod picture;
 mod side;
@@ -37,6 +32,7 @@ use crate::ui::interact;
 use crate::ui::kit::drag;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tokens::size;
+use crate::ui::screens::world::day::{Day, TALL, Whose};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 pub(in crate::ui) use picture::rest;
@@ -46,8 +42,6 @@ const PICKED: &str = "picked";
 const SKY: &str = "sky";
 const DAY: &str = "day";
 const PIECES: &str = "pieces";
-/// How tall the day and the pieces start.
-const FOOT_H: f32 = 168.0;
 /// What an arrow turns, and with Shift, in degrees.
 const NUDGE: [f32; 2] = [0.5, 5.0];
 /// What a comma or a full stop goes, in hours.
@@ -122,7 +116,7 @@ pub(super) struct Skybox {
     left: left::Left,
     side: side::Side,
     library: library::Library,
-    day: day::Day,
+    day: Day,
     open: open::Open,
     picture: picture::Picture,
 }
@@ -222,7 +216,7 @@ impl Skybox {
     }
 
     /// Closes the step of Undo of a value that was dragged or typed, and
-    /// takes in what the thread has read of the disc's skies.
+    /// takes in what was read of the disc's skies.
     fn settle(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let down = [MouseButton::Left, MouseButton::Right, MouseButton::Middle].into_iter().any(|b| ui.is_mouse_down(b));
@@ -285,8 +279,8 @@ impl Screen for Skybox {
             Pane::new(LAYERS, "In this sky", Icon::Layers, Place::Left).size(260.0),
             Pane::new(PICKED, "Picked", Icon::Settings, Place::Right).size(size::RIGHT.0),
             Pane::new(SKY, "Sky", Icon::Sky, Place::Right).size(size::RIGHT.0),
-            Pane::new(DAY, "The day", Icon::Clock, Place::Foot).size(FOOT_H),
-            Pane::new(PIECES, "Pieces of the game's skies", Icon::Mesh, Place::Foot).size(FOOT_H),
+            Pane::new(DAY, "The day", Icon::Clock, Place::Foot).size(TALL),
+            Pane::new(PIECES, "Pieces of the game's skies", Icon::Mesh, Place::Foot).size(TALL),
         ]
     }
 
@@ -304,7 +298,10 @@ impl Screen for Skybox {
             LAYERS => self.left.draw(cx, &mut self.open),
             PICKED => self.side.picked(cx, &mut self.library),
             SKY => self.side.sky(cx),
-            DAY => self.day.draw(cx),
+            DAY => {
+                let done = self.day.draw(cx, Whose::Sky);
+                told(cx.app, done);
+            }
             _ => self.library.draw(cx),
         }
     }
@@ -359,9 +356,16 @@ impl Skybox {
         if let Some(hint) = self.picture.hint(app) {
             return hint;
         }
+        if app.sky_waits() {
+            return "Reading your disc. What you asked for is done as soon as it is read.".to_owned();
+        }
         if app.level_sky().is_none() {
-            let to_do = if cfg!(feature = "native") { "Make it yours to change it, or open another" } else { "Pick one at the left to change" };
-            return format!("This is the sky the level was made with. {to_do}");
+            return "This is the sky the level was made with. Make it yours to change it, or open another".to_owned();
+        }
+        match app.level_sky_reading().len() {
+            0 => {}
+            1 => return "One piece of this sky is being read from your disc.".to_owned(),
+            n => return format!("{n} pieces of this sky are being read from your disc."),
         }
         match app.sky_screen.from {
             From::Level => "Click what is in the sky to pick it, and again for what is behind it. Drag nothing to look round.".to_owned(),

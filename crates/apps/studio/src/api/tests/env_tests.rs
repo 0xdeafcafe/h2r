@@ -266,10 +266,6 @@ fn env_world_edits_the_wrld_tag_and_real_time_follows_its_day() {
     assert_eq!(code_of(api.call(&mut app, m::ENV_SET, json!({"world": {"latitude": 10.0}}))), code::INVALID_PARAMS, "a latitude means nothing on a ring");
 }
 
-/// The cloud layer in force is process-global (`sky_clouds::set`): the
-/// tests that edit the clouds take turns.
-static CLOUD_STATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
 /// Every cloud edit puts its layer in the state the renderer reads
 /// (`sky_clouds::get`, what the game's cloud pass, the editor's picture
 /// and the World viewport take) as it is made, an undo puts the old one
@@ -278,7 +274,7 @@ static CLOUD_STATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 #[test]
 fn a_cloud_edit_is_the_layer_the_renderer_reads_that_frame() {
     use crate::app::clouds;
-    let _turn = CLOUD_STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let _turn = crate::app::clouds::CLOUD_STATE.lock().unwrap_or_else(|e| e.into_inner());
     let t = Temp::new("env-cloud-live");
     let (mut app, mut api) = ready(&t);
     sky_package(&t, &mut app);
@@ -313,7 +309,7 @@ fn a_cloud_edit_is_the_layer_the_renderer_reads_that_frame() {
 fn the_clouds_are_dragged_in_the_sky_and_hidden_from_it() {
     use crate::app::clouds;
     use crate::app::sky_list::{Arrange, Item, Turns};
-    let _turn = CLOUD_STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let _turn = crate::app::clouds::CLOUD_STATE.lock().unwrap_or_else(|e| e.into_inner());
     let t = Temp::new("env-cloud-hands");
     let (mut app, mut api) = ready(&t);
     sky_package(&t, &mut app);
@@ -362,7 +358,7 @@ fn the_clouds_are_dragged_in_the_sky_and_hidden_from_it() {
 #[test]
 fn clouds_added_to_a_scenario_draw_now_and_follow_their_yaml() {
     use crate::app::clouds;
-    let _turn = CLOUD_STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let _turn = crate::app::clouds::CLOUD_STATE.lock().unwrap_or_else(|e| e.into_inner());
     let t = Temp::new("env-cloud-yaml");
     let (mut app, mut api) = ready(&t);
     let sky = sky_package(&t, &mut app);
@@ -386,7 +382,7 @@ fn clouds_added_to_a_scenario_draw_now_and_follow_their_yaml() {
 /// clouds change the plain sky (skipped with no GPU).
 #[test]
 fn clouds_style_shapes_the_clds_tag_and_render_draws_it() {
-    let _turn = CLOUD_STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let _turn = crate::app::clouds::CLOUD_STATE.lock().unwrap_or_else(|e| e.into_inner());
     let t = Temp::new("env-cloud-style");
     let (mut app, mut api) = ready(&t);
     let sky = sky_package(&t, &mut app);
@@ -437,7 +433,7 @@ fn clouds_style_shapes_the_clds_tag_and_render_draws_it() {
 #[test]
 fn the_cover_slider_writes_the_coverage_and_puts_it_in_force() {
     use crate::app::clouds::{self, Wrote};
-    let _turn = CLOUD_STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let _turn = crate::app::clouds::CLOUD_STATE.lock().unwrap_or_else(|e| e.into_inner());
     let t = Temp::new("env-cover-live");
     let (mut app, mut api) = ready(&t);
     sky_package(&t, &mut app);
@@ -491,7 +487,7 @@ fn the_cover_slider_writes_the_coverage_and_puts_it_in_force() {
 #[test]
 fn the_viewport_draws_the_layer_the_panel_names_and_remove_clears_every_source() {
     use crate::app::clouds;
-    let _turn = CLOUD_STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let _turn = crate::app::clouds::CLOUD_STATE.lock().unwrap_or_else(|e| e.into_inner());
     let t = Temp::new("env-cloud-truth");
     let (mut app, mut api) = ready(&t);
     sky_package(&t, &mut app);
@@ -959,7 +955,7 @@ fn cloud_and_world_drafts_are_unsaved_rows_of_their_own() {
 
     use crate::app::pending_edits::PendingEdit;
     use crate::app::{Answer, Doc, clouds, world_tag};
-    let _turn = CLOUD_STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let _turn = crate::app::clouds::CLOUD_STATE.lock().unwrap_or_else(|e| e.into_inner());
     let t = Temp::new("env-source-drafts");
     let (mut app, mut api) = ready(&t);
     target(&mut api, &mut app);
@@ -1031,7 +1027,7 @@ fn cloud_and_world_drafts_are_unsaved_rows_of_their_own() {
 #[test]
 fn the_environment_save_writes_the_cloud_draft_with_the_time_of_day() {
     use crate::app::{clouds, environment as env};
-    let _turn = CLOUD_STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let _turn = crate::app::clouds::CLOUD_STATE.lock().unwrap_or_else(|e| e.into_inner());
     let t = Temp::new("env-save-all");
     let (mut app, mut api) = ready(&t);
     target(&mut api, &mut app);

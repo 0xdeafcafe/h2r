@@ -129,9 +129,10 @@ pub mod log;
 pub mod look;
 pub mod inspect;
 pub mod level_file;
-pub mod fog_day;
+pub mod day_rows;
 mod fog_shore;
 pub mod level_fog;
+pub mod looks;
 pub mod mist_places;
 mod level_patches;
 pub mod light_hand;
@@ -160,6 +161,10 @@ pub mod sky_presets;
 pub mod sky_library;
 pub mod sky_list;
 pub mod sky_place;
+/// The page's, which its own build has no tests for.
+#[cfg(test)]
+#[path = "app/browser/sky_parts.rs"]
+mod sky_parts;
 pub mod sky_scene;
 pub mod sky_outside;
 pub mod sky_screen;
@@ -1430,6 +1435,8 @@ pub struct App {
     pub sky_library: sky_library::SkyLibrary,
     /// What is in the level's sky as a list, and what of it is picked.
     pub sky_list: sky_list::State,
+    /// The ready-made look that is pointed at (`app::looks`).
+    looks: looks::Looks,
     /// The game's own skies, for the pieces of a level's (`app::sky_scene`).
     sky_scene: sky_scene::State,
     /// Where the Skybox screen looks from, and what it has hold of.
@@ -1560,6 +1567,7 @@ impl App {
             env_tab: Default::default(),
             sky_library: Default::default(),
             sky_list: Default::default(),
+            looks: Default::default(),
             my_skies: Default::default(),
             sky_scene: Default::default(),
             sky_screen: Default::default(),

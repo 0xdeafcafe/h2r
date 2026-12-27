@@ -12,7 +12,7 @@ use skybox::Sort;
 use super::{OWN, SHELF, told};
 use crate::app::App;
 use crate::app::sky_list::Item;
-use crate::app::sky_scene::{Goes, New};
+use crate::app::sky_scene::{Deed, Goes, New};
 use crate::app::sky_shelf::{Shelved, piece_name, sort_name};
 use crate::app::pools;
 use crate::ui::kit::button::Button;
@@ -95,13 +95,8 @@ impl Library {
 
     /// Puts a piece in the sky and picks it.
     pub(super) fn add(&mut self, app: &mut App, new: New, goes: &Goes) {
-        match app.sky_add_piece(new, goes) {
-            Ok(id) => {
-                app.sky_pick(vec![Item::Layer(id)]);
-                app.sky_list.show = true;
-            }
-            Err(why) => app.info(why),
-        }
+        let done = app.sky_do(Deed::Add { new, goes: goes.clone() });
+        told(app, done);
     }
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
@@ -157,7 +152,7 @@ impl Library {
                 let cut = cx.app.sky_shelf.pieces.get(n).map(|p| p.entry.cut.clone());
                 let picked = cx.app.sky_picked().lead().and_then(Item::layer).map(str::to_owned);
                 if let (Some(id), Some(cut)) = (self.swaps.take().or(picked), cut) {
-                    let done = cx.app.sky_swap(&id, &cut);
+                    let done = cx.app.sky_do(Deed::Swap { id, cut });
                     told(cx.app, done);
                 }
             }

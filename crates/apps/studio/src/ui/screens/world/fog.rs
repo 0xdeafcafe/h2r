@@ -2,7 +2,6 @@
 //! of the level as a curve by distance over its colours, and the mist that
 //! lies on the ground. What the chosen lighting does not draw is not here.
 
-mod day;
 mod places;
 mod starts;
 mod stops;
@@ -11,12 +10,13 @@ use dear_imgui_rs::{MouseButton, Ui};
 use content::fog_doc::{Body, DriftSheets, LevelMist};
 use sky_edit::{Fog as SkyFog, Op, Ramp, Ramps, Sky, Tint};
 
+use super::day::{Day, TALL, Whose as Rows};
 use super::hand::Hand;
 use super::keyed::Hour;
 use super::land;
 use super::sky::Dials;
 use crate::app::environment as env;
-use crate::app::level_fog::{Air, NO_SKY, NOT_ON_THE_DISCS, Whose};
+use crate::app::level_fog::{Air, FogView, NO_SKY, NOT_ON_THE_DISCS, Whose};
 use crate::app::mist_places::Way;
 use crate::app::world_tool::WorldTool;
 use crate::app::{App, pools, tag_api};
@@ -29,7 +29,7 @@ use crate::ui::kit::form;
 use crate::ui::kit::haze::{HazeLine, Slope, round_past};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::Row;
-use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::shell::{Cx, Pane, Place, Status};
@@ -38,6 +38,12 @@ use starts::Starts;
 
 /// The pane under the picture.
 const DAY: &str = "fog-day";
+/// What the picture leaves out: the bar's id, icon, name, what it does, and its
+/// key as `app::shortcuts` has it.
+const VIEWS: [(FogView, &str, Icon, &str, &str, &str); 2] = [
+    (FogView::Game, "fog-as-in-game", Icon::Controller, "As in game", "Leaves out what the game cannot do", "The mist as the game has it, or all of it"),
+    (FogView::Off, "fog-off", Icon::Sun, "Without fog", "Clear air and no mist, in the picture alone. The level keeps its fog", "The level without fog, or with it"),
+];
 const START_W: f32 = 120.0;
 const SIGHT_W: f32 = 104.0;
 /// What a line of the mist's numbers starts at when nothing gives one.
@@ -134,8 +140,10 @@ pub(super) struct Fog {
     /// The preset and the distance the pointer is on, for the picture.
     trying: Option<&'static str>,
     ringed: Option<f32>,
+    /// The light is held off, for the picture too.
+    dark: bool,
     picked: places::Picked,
-    day: day::Day,
+    day: Day,
     /// Where the curve and the colours under it end. A drag does not move it.
     far: f32,
     /// Something of the window was held down in the last frame.
@@ -151,6 +159,7 @@ impl Default for Fog {
             starts: Starts::default(),
             trying: None,
             ringed: None,
+            dark: false,
             picked: Default::default(),
             day: Default::default(),
             far: 1.0,
@@ -394,7 +403,7 @@ impl Fog {
             }
         }
         if let Some(place) = cx.app.placed_mist().cloned() {
-            let done = self.picked.draw(cx, &place, volumes, &mut self.bands);
+            let done = self.picked.draw(cx, &place, volumes, &mut self.bands, &mut self.dark);
             self.said(done);
         } else if let Some(was) = cx.app.level_mist().cloned() {
             self.over_all(cx, &was, volumes, skipped);
@@ -442,7 +451,7 @@ impl Fog {
             }
         }
         if volumes.is_none() {
-            body(ui, &mut self.bands, &usual.body, &mut now.body);
+            self.dark = body(ui, &mut self.bands, &usual.body, &mut now.body);
         }
         if lift {
             let done = cx.app.set_level_mist(None);
@@ -504,8 +513,9 @@ fn sheets(ui: &Ui, own: &[String], mist: &mut LevelMist) {
 }
 
 /// What a fog volume draws of a mist besides: how it moves, and the light in
-/// it.
-fn body(ui: &Ui, bands: &mut Bands, was: &Body, body: &mut Body) {
+/// it. Whether that light is held off.
+fn body(ui: &Ui, bands: &mut Bands, was: &Body, body: &mut Body) -> bool {
+    let mut dark = false;
     if bands.band(ui, Part::Moving, "Torn and moving", "") {
         let tip = Tip::new("Patches", "0 is even, 1 patches with clear air between them");
         number(ui, "fog-torn", tip, was.patches.torn, &mut body.patches.torn, [0.0, 1.0], 0.005, "");
@@ -520,13 +530,25 @@ fn body(ui: &Ui, bands: &mut Bands, was: &Body, body: &mut Body) {
     }
     if bands.band(ui, Part::Light, "Light in it", "") {
         let tip = Tip::new("Takes the light", "How much of the light that falls on it it gives back. 1 is as mist does");
-        number(ui, "fog-takes-light", tip, was.takes, &mut body.takes, [0.0, 4.0], 0.01, "");
+        let usual = (body.takes != was.takes).then(|| was.takes.to_string());
+        let reset = land::property(ui, "fog-takes-light", tip, usual.as_deref(), |w| {
+            let w = w - size::FIELD - space::ICON;
+            Number::new("fog-takes-light", tip, w).ends([0.0, 4.0]).step(0.01, 2).show(ui, &mut body.takes);
+            ui.same_line_with_spacing(0.0, space::ICON);
+            let does = "Hold it down: the picture has this mist without the light in it, until you let go";
+            Tool::new("fog-light-off", Icon::Light, "Without its light", does).key(Bound::None).side(size::FIELD).show(ui);
+            dark = ui.is_item_active();
+        });
+        if reset {
+            body.takes = was.takes;
+        }
         let tip = Tip::new("Towards the light", "0 is as bright from every side, and more is brighter where one looks towards the sun or the moon");
         number(ui, "fog-towards-light", tip, was.towards, &mut body.towards, [0.0, 0.9], 0.005, "");
         land::tick(ui, "fog-shafts", "Shadows in it", "From the level", "Walls and trees stand in its light, and it shows as shafts between them", &mut body.shafts);
         let tip = Tip::new("Its own glow", "The light it gives by itself, over the light that falls on it");
         number(ui, "fog-glow", tip, was.glow, &mut body.glow, [0.0, 4.0], 0.01, "");
     }
+    dark
 }
 
 impl Hand for Fog {
@@ -580,16 +602,30 @@ impl Hand for Fog {
             let done = cx.app.set_level_mist(to);
             self.told(done);
         }
+        bar::gap(ui);
+        // The picture answers their keys where it has mist in one place.
+        let keyed = cx.app.mist_off().is_none();
+        for (n, (view, id, icon, name, does, key)) in VIEWS.into_iter().enumerate() {
+            if n > 0 {
+                bar::next(ui);
+            }
+            let off = cx.app.as_in_game_off().filter(|_| view == FogView::Game);
+            let key = if keyed { Bound::Panel(key) } else { Bound::None };
+            if Tool::new(id, icon, name, does).key(key).switch(cx.app.fog_view() == view).off(off).show(ui) {
+                let done = cx.app.fog_look_or_all(view);
+                self.told(done);
+            }
+        }
     }
 
     fn panes(&self, _app: &App) -> Vec<Pane> {
-        let day = Pane::new(DAY, "The day", Icon::Clock, Place::Foot).size(day::TALL);
+        let day = Pane::new(DAY, "The day", Icon::Clock, Place::Foot).size(TALL);
         vec![Pane::new("fog", "Fog", Icon::Fog, Place::Right).size(size::RIGHT.0), day]
     }
 
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         if id == DAY {
-            if let Err(why) = self.day.draw(cx) {
+            if let Err(why) = self.day.draw(cx, Rows::Fog) {
                 cx.app.info(why);
             }
             return;
@@ -618,6 +654,7 @@ impl Hand for Fog {
 
     fn frame(&mut self, cx: &mut Cx<'_, '_>) {
         (cx.app.fog.trying, cx.app.fog.ringed) = (self.trying.take(), self.ringed.take());
+        cx.app.fog.dark = std::mem::take(&mut self.dark);
         // What is let go of was one step of Undo.
         if !cx.ui.is_mouse_down(MouseButton::Left) && !cx.ui.is_any_item_active() && cx.app.fog.placing.hold.is_none() {
             cx.app.fog_let_go();

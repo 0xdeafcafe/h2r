@@ -11,16 +11,12 @@ use sky_edit::{Cut, Kind, angles, apart, way};
 use skybox::Camera;
 
 use super::library::Library;
-use super::{LOOKED, OWN, SHELF, arrange, told};
-#[cfg(feature = "native")]
-use super::act;
+use super::{LOOKED, OWN, SHELF, act, arrange, told};
 use crate::app::clouds_hands::CloudGrip;
 use crate::app::environment as env;
-#[cfg(feature = "native")]
-use crate::app::sky_list::SkyAction;
-use crate::app::sky_list::{Arrange, Item, Press};
+use crate::app::sky_list::{Arrange, Item, Press, SkyAction};
 use crate::app::sky_outside::{from_the_eye, onto};
-use crate::app::sky_scene::{Goes, New};
+use crate::app::sky_scene::{Deed, Goes, New};
 use crate::app::sky_screen::{From, Hand, Pull};
 use crate::app::sky_shelf::Looked;
 use crate::app::{App, pools};
@@ -843,12 +839,12 @@ impl Picture {
         menu::rule(ui);
         let own = matches!(from, Cut::Own { .. }).then_some("It is a mesh of your own, all in one");
         if MenuRow::new("skybox-split", "Split into its bits").does("Each separate bit of it is a piece").icon(Icon::Split).off(own).show(ui) {
-            let done = cx.app.sky_split_piece(&id).map(|made| cx.app.sky_pick(made.into_iter().map(Item::Layer).collect()));
+            let done = cx.app.sky_do(Deed::Split(id));
             told(cx.app, done);
         }
         if let Cut::Game(cut) = &from {
             let words = format!("The sky of {}", cx.app.name_of_map(&cut.map));
-            if MenuRow::new("skybox-its-sky", &words).does("Opens the sky it is from, to see what else is in it").icon(Icon::Open).off(super::open::OFF).show(ui) {
+            if MenuRow::new("skybox-its-sky", &words).does("Opens the sky it is from, to see what else is in it").icon(Icon::Open).show(ui) {
                 cx.app.sky_shelf.open = Some(cut.map.clone());
             }
         }
@@ -881,7 +877,7 @@ impl Picture {
         let Some(Carried { what: Cargo::Entry { of, key }, .. }) = drag::land(ui, view.origin, end, says) else { return };
         let Some(new) = carried(cx.app, &of, &key) else { return };
         if let (Some(id), New::Game(cut)) = (&onto, &new) {
-            let done = cx.app.sky_swap(id, cut);
+            let done = cx.app.sky_do(Deed::Swap { id: id.clone(), cut: cut.clone() });
             told(cx.app, done);
             return;
         }
@@ -922,25 +918,20 @@ impl Picture {
     fn made_with(&mut self, cx: &mut Cx<'_, '_>, [x, y]: [f32; 2]) {
         let ui = cx.ui;
         ui.set_cursor_screen_pos([x + space::WORD, y + space::WORD]);
-        #[cfg(feature = "native")]
-        {
-            let words = "This is the sky the level was made with";
-            let does = "Takes the sky the level was made with apart: each part of it is a piece to move, hide, tint or take out. The game's own stays on your disc";
-            if let Some(ToastHit::Act) = feedback::toast(ui, "skybox-mine", Level::Info, words, "Change this sky", does) {
-                act(cx.app, &SkyAction::Take { map: None, path: None });
-            }
+        if cx.app.sky_waits() {
+            feedback::message(ui, Level::Info, "Reading the sky from your disc", (cx.room[0] - 2.0 * space::WORD).max(1.0));
+            return;
         }
-        // The level's own models, its sky among them, are not drawn here.
-        #[cfg(not(feature = "native"))]
-        if let Some(ToastHit::Act) = feedback::toast(
-            ui,
-            "skybox-mine",
-            Level::Info,
-            "The browser does not draw the sky the level was made with",
-            "Start another",
-            "The skies to start from are at the left. All of one can be changed after",
-        ) {
-            cx.show_pane(super::LAYERS);
+        // The page's picture has none of the level's own models, its sky among
+        // them, until that is in pieces.
+        let words = if cfg!(feature = "native") {
+            "This is the sky the level was made with"
+        } else {
+            "The sky the level was made with is not drawn in the browser until you change it"
+        };
+        let does = "Takes the sky the level was made with apart: each part of it is a piece to move, hide, tint or take out. The game's own stays on your disc";
+        if let Some(ToastHit::Act) = feedback::toast(ui, "skybox-mine", Level::Info, words, "Change this sky", does) {
+            act(cx.app, &SkyAction::Take { map: None, path: None });
         }
     }
 
@@ -1165,7 +1156,7 @@ fn facts(app: &App, drag: Option<&Drag>) -> Option<(String, String)> {
 /// the sky's map and the layer's id.
 fn looked_layer<'a>(app: &'a App, key: &str) -> Option<&'a sky_edit::Layer> {
     let (map, id) = key.split_once(' ')?;
-    app.sky_looked(map)?.as_ref().ok()?.sky.layer(id)
+    app.sky_looked(map)?.as_ref().ok()?.opened.sky.layer(id)
 }
 
 /// What a card carries, as a piece to add.

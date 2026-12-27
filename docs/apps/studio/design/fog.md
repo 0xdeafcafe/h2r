@@ -1,7 +1,7 @@
 # Fog and mist
 
 Status: Partly built. The tool, its calls, the document, Studio's picture and the package build are in. A native game draws no volumes on a map of the disc: the boot does not hand its packages' fog over ([mist.md](../../../engine/native-render/post/mist.md#from-the-fog-document)). None of it has been seen in a running game.
-Code: Studio `crates/apps/studio/src/app/level_fog.rs`, `app/mist_places.rs`, `app/fog_day.rs`, `app/fog_shore.rs`, `viewport/fog_tool.rs`, `viewport/mist_tool.rs`, `ui/screens/world/fog.rs`, `ui/screens/world/fog/places.rs`, `ui/screens/world/fog/day.rs`, `ui/kit/haze.rs`, `api/fog.rs`; the document `crates/formats/content/src/fog_doc.rs`; the build `crates/tools/workspace/src/fog_item.rs`; the sums and the presets `crates/tools/sky-edit/src/air.rs`, `mist.rs`, `fogs.rs`; the picture `crates/tools/level-picture/src/air.rs` and `mist.wgsl`.
+Code: Studio `crates/apps/studio/src/app/level_fog.rs`, `app/mist_places.rs`, `app/day_rows.rs`, `app/fog_shore.rs`, `viewport/fog_tool.rs`, `viewport/mist_tool.rs`, `ui/screens/world/fog.rs`, `ui/screens/world/fog/places.rs`, `ui/screens/world/day.rs`, `ui/kit/haze.rs`, `api/fog.rs`; the document `crates/formats/content/src/fog_doc.rs`; the build `crates/tools/workspace/src/fog_item.rs`; the sums and the presets `crates/tools/sky-edit/src/air.rs`, `mist.rs`, `fogs.rs`; the picture `crates/tools/level-picture/src/air.rs` and `mist.wgsl`.
 Switch: none.
 
 **Fog** in the World's strip (M) sets how thick the air of a level is, and lays
@@ -90,7 +90,7 @@ Everything lower than one height is in it, over the whole level.
 ## Mist in one place
 
 ```text
- [To start from v] | Air Box Round Draw Hollow | Thicken Thin  Size [1.5] | You see [ 62 ] | [Mist]
+ [To start from v] | Air Box Round Draw Hollow | Thicken Thin  Size [1.5] | You see [ 62 ] | [Mist] | [As in game] [Without fog]
 
               o   ^ ceiling                      Mist  3                               +
             #-----#-----#    # shapes it         [#] Over the level  up to 0.80      (eye)
@@ -103,6 +103,10 @@ Everything lower than one height is in it, over the whole level.
 
 The list's **+** has the whole level, a box, a round, an outline and a hollow:
 the first lays mist, the others take their tool in hand.
+
+A row drags up or down to another place in the list (`App::mist_to`, **Test**
+`the_list_has_the_order_it_is_given`). The order is the list's alone: mists
+that meet add up, whichever is higher.
 
 The bar's tools, the handles and the numbers are there while the level is lit
 as Evolve (`App::mist_off`, **Test**
@@ -139,6 +143,8 @@ round it, and a hilltop is refused.
 | Up, Down | the ceiling by 0.05, with Shift by 0.5 |
 | K | keys all of it at this hour |
 | H | hides every other mist, then shows them |
+| G | [As in game](#in-the-picture), on and off |
+| Shift G | [Without fog](#in-the-picture), on and off |
 | F | frames it |
 | Backspace | takes the picked corner out, or the mist |
 | Cmd C, V, D | copy, paste where the pointer is, another beside it |
@@ -164,8 +170,8 @@ level as well:
 | Band | Holds |
 |---|---|
 | Torn and moving | Patches: how torn it is. With any, the size of a patch, its drift and the way it drifts |
-| Light in it | how much light it takes, how much brighter it is towards the light, whether the level's shadows show in it, and its own glow |
-| Painted | what the brush did, seen from over it. **Clear** takes the paint off a shape. **Fill** fills the box of mist that is all paint |
+| Light in it | how much light it takes, how much brighter it is towards the light, whether the level's shadows show in it, and its own glow. The lamp beside the first has the picture without that light while it is held down (**Test** `a_mist_whose_light_is_held_off_is_dark_in_the_picture_alone`) |
+| Painted | what the brush did, seen from over it. **Fill** makes all of it as thick as its thickest. **Clear** takes the paint off: a shape is whole again, and mist that is all paint is empty |
 
 A level holds 32 (`MAX_PLACES`). A row's menu also lays one over the whole
 level, where that has no mist yet.
@@ -180,23 +186,29 @@ mist as it is at that hour, without the keys: the hour there is most of it, or
 the one a map made here is built at (`App::mist_hour`, **Test**
 `mist_with_keys_is_shown_and_changed_at_the_hour_the_game_has_it`).
 
-**The day** is the pane under the picture (`ui/screens/world/fog/day.rs`,
-`app/fog_day.rs`). It has a row for the air and one for each mist, from
-midnight to midnight, in the colours they have then.
+**The day** is the pane under the picture (`ui/screens/world/day.rs`,
+`app/day_rows.rs`). It has a row for the air and one for each mist, from
+midnight to midnight, in the colours they have then. The
+[Skybox](skybox.md#the-day) and the World's Sky tool have the same pane with
+the sky's rows first.
 
 | In the pane | Does |
 |---|---|
 | The play button, or Space | lets the day run, or stand still |
 | The key button, or K | keys all of the picked row at this hour |
+| The layers button | adds the sky's rows: the horizon, what is in it, its light and its weather |
+| The arrow before a name | shows a row for each value of it, with that value's keys alone |
 | A press or a drag on the ruler | takes the picture to that hour |
 | A press on a row's name | picks that mist, or the air |
 | A key dragged along | takes all that is keyed there to another hour |
-| A key dragged up or down | the row's amount at that hour |
+| A key dragged up or down | the row's amount at that hour, or the value of an opened row |
 | Delete | takes the picked keys out |
 
-A key of a row is of everything in it that has keys at that hour. The air of a
-map of the disc is the same all day, so its row has colours and no keys. The
-bar and the pane say when a running day keeps keys from being changed.
+A key of a closed row is of everything in it that has keys at that hour. A key
+of a value's row is of that value, and the others keep theirs (**Test**
+`a_key_of_one_value_leaves_the_others_where_they_are`). The air of a map of the
+disc is the same all day, so its row has colours and no keys. The bar and the
+pane say when a running day keeps keys from being changed.
 
 | Preset | Is |
 |---|---|
@@ -214,8 +226,9 @@ the ground players start on, as one step of Undo.
 
 ### The moonlit graveyard
 
-Three ready-made parts are made for each other. A level gets the look from all
-three, in any order:
+Three ready-made parts are made for each other. **Moonlit graveyard** among the
+[ready-made looks](skybox.md#ready-made-looks) gives a level all three at once,
+and each can be picked by itself:
 
 | Part | Pick | From |
 |---|---|---|
@@ -260,6 +273,17 @@ has its own air draws that itself, and only the mist is added.
 |---|---|---|
 | Retail | the two fogs by the view's depth (`level_picture::air`) | the whole level's, by its sum along the way to each pixel (`Plane::veil`) |
 | Evolve | the same | every mist as a volume, by [the game's own pass](../../../engine/native-render/post/mist.md) (`level_picture::mist`) |
+
+Two buttons of the bar have the picture leave fog out, one or the other, while
+the Fog tool is in hand (`App::fog_view`). The document keeps all of it.
+
+| Button | The picture then has |
+|---|---|
+| **As in game**, on a level of the disc under Evolve in a native game | the whole level's mist, flat, at the hour its tags hold, and no mist in one place (**Test** `as_in_game_leaves_out_the_volumes_a_map_of_the_disc_has_none_of`) |
+| **As in game**, on a map made here with mist changed since its last build | the mist it was built with |
+| **Without fog** | clear air and no mist (**Test** `without_fog_the_picture_is_clear_and_the_level_keeps_its_own`) |
+
+**As in game** is off with the reason where the picture is the game's already.
 
 Under Retail mist is close to what the game draws of a plane, and not the
 same: the game multiplies a ramp by distance with one by depth. Under Evolve
@@ -313,14 +337,14 @@ that a level takes one.
 | `fog.place {name, shape?, floor?, ceiling?, …, keeps_out?, rename?, off?}` | puts mist in one place, changes it, or takes it away |
 | `fog.fill {at, near?}` | fills a low place |
 | `fog.brush {dabs, size?, name?, thin?, near?}` | paints mist, or paints it away |
+| `fog.order {name, row}` | puts a mist at another place in the list |
+| `fog.view {view}` | how much of the fog the picture has: `all`, `game` or `off` |
 
 Each is one step of Undo (`doc.undo`; `level_sky.undo` for the air of a map
-made here by itself).
+made here by itself), but for `fog.view`, which changes no document.
 
 ## Not built
 
-- Dragging a mist to another place in the list, and a look at the level without
-  any of its fog.
 - `starter_map::sky::dress` and `starter_map::fog` build one hour of the air
   and of the mist. Only the volumes go by keys.
 

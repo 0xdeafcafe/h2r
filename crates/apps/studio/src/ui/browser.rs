@@ -165,9 +165,12 @@ impl Studio {
         let typing = ui.io().want_text_input();
         let world = app.front_page() == Page::World;
         let in_fog = world && app.world_tool() == WorldTool::Fog;
-        let mist = in_fog && (app.fog.placing.day_has_keys(ui.frame_count()) || self.viewport.hovered() && app.mist_off().is_none());
+        let day = world && app.fog.placing.day_has_keys(ui.frame_count());
+        let mist = in_fog && (day || self.viewport.hovered() && app.mist_off().is_none());
         let context = match app.front_page() {
             Page::World if mist => Context::Fog,
+            // The day of the Sky tool answers its own, as on its page.
+            Page::World if day => Context::Skybox,
             Page::World => Context::Viewport,
             // The Skybox and the Sound screen answer their own keys.
             Page::Sky => Context::Skybox,

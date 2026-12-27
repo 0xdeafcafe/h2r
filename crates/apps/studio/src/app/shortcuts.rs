@@ -554,6 +554,8 @@ pub const TABLE: &[Shortcut] = &[
     panel(key(","), X::Fog, "A quarter of an hour back"),
     panel(key("."), X::Fog, "A quarter of an hour on"),
     over(panel(key("H"), X::Fog, "Show only this mist, or all")),
+    over(panel(key("G"), X::Fog, "The mist as the game has it, or all of it")),
+    over(panel(shift("G"), X::Fog, "The level without fog, or with it")),
     panel(key("Enter"), X::Fog, "Close the outline"),
     // The Scene list.
     shell(key("Up"), X::Outliner, C::RowUp, "The placement above"),

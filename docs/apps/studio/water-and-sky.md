@@ -334,6 +334,7 @@ the top:
 
 | Band | Has |
 |---|---|
+| **Ready-made looks** | a sky, clouds and mist that go together, in one press ([the looks](design/skybox.md#ready-made-looks)) |
 | **Skies** | each preset as a picture of itself, towards its sun or its ring. A press gives the level that sky, whole. Under them **Take the level's own apart**, whether the game has it yet, and **Take the sky away** |
 | **The day** | the sun's height over the hours with the sun on it, and a gold mark at each hour something has a key. A press or a drag sets the hour, Left and Right a quarter of one. Dawn, Noon, Dusk, Night; the **Clock** stands or runs, and how long a day takes; the way the sun goes |
 | **Sun** | strength, colour, size, glow, how much the air reddens it |
@@ -344,8 +345,12 @@ the top:
 | **Its light** | how strong the sky's light and the moon's are, and the light from above and from below when they are not the sky's |
 | **The air**, **Night**, **Getting used to the light** | what the renderer adds to any sky: the atmosphere, the night's light and Evolve's exposure ([light-lens.md](light-lens.md#sections)) |
 
-Under them, while the day or the light of the level is not saved, **Save** and
+Under the bands, while the day or the light of the level is not saved, **Save** and
 **Put back**, and **As the game has it** while anything is changed.
+
+**The day** under the picture has a row for the horizon, for each part of the
+sky and for what else has keys, midnight to midnight. It is the
+[Skybox's pane](design/skybox.md#the-day), and a button in it adds the mists.
 
 A level with no sky of its own has what it was made with in place of its own
 sky's parts: **Sun**, **Ring, planet and moon**, **Clouds** and **What it stands

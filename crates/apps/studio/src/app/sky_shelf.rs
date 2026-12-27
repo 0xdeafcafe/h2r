@@ -3,22 +3,21 @@
 //! have, each with a picture of it, and a whole sky opened to be looked at
 //! before any of it is taken.
 //!
-//! Reading a map of the disc takes a moment and there are many, so a thread
-//! of its own does it, with its own cuts (`sky_scene::Skies`), and the window
+//! Reading a map of the disc takes a moment and there are many, so it is done
+//! aside ([`read`]), with cuts of its own (`sky_scene::Skies`), and the window
 //! shows each piece as it comes. It begins when the Library is first in view
-//! and ends with the window or with the disc. The page cuts no level: there
-//! the shelf stays bare and says so.
+//! and ends with the window or with the disc.
 
 use std::sync::Arc;
 
-use sky_edit::{Cut, GameCut, Sky};
-use skybox::{Camera, Canvas, Entry, Sort};
+use editor_core::map_groups::MapGroup;
+use sky_edit::{Cut, GameCut};
+use skybox::{Camera, Canvas, Entry, Opened, Sort};
 
-use super::App;
 use super::map_pack::Picture;
 use super::sky_scene::Shown;
+use super::{App, light_sets};
 
-#[cfg(feature = "native")]
 mod read;
 
 /// A piece's picture, twice as large as its card shows it.
@@ -31,12 +30,22 @@ pub struct Shelved {
     pub tile: Option<Arc<Picture>>,
 }
 
+/// A level whose sky can be opened.
+#[derive(Clone, Debug)]
+pub struct Place {
+    /// Its file's name with no ending.
+    pub map: String,
+    pub name: String,
+    pub group: MapGroup,
+    pub picture: Option<Arc<Picture>>,
+}
+
 /// A sky of the disc, opened to be looked at.
 #[derive(Clone, Debug)]
 pub struct Looked {
     pub map: String,
     pub path: String,
-    pub sky: Sky,
+    pub opened: Opened,
     /// What of it does not come across, a line each.
     pub notes: Vec<String>,
     pub shown: Arc<Shown>,
@@ -49,7 +58,6 @@ pub struct Looked {
 /// The shelf, and what is still being read for it.
 #[derive(Default)]
 pub struct State {
-    #[cfg(feature = "native")]
     reader: read::Reader,
     pub pieces: Vec<Shelved>,
     /// How many maps are read, and of how many.
@@ -113,33 +121,57 @@ pub fn picture_of(canvas: &Canvas) -> Picture {
 }
 
 impl App {
-    /// Reads the pieces of every level's sky, once a disc. The page cannot.
-    #[cfg(not(feature = "native"))]
-    pub fn sky_shelve(&mut self) -> Result<(), String> {
-        Err(super::sky_scene::NO_DISC.to_owned())
+    /// The levels a sky can be opened from, the open one first.
+    pub fn sky_places(&self) -> Vec<Place> {
+        let own = light_sets::map_of(self);
+        let is_own = |m: &str| own.as_deref().is_some_and(|own| own.eq_ignore_ascii_case(m));
+        let mut places = self.disc_places();
+        // Shared and the menu have no level under a sky of its own.
+        places.retain(|p| MapGroup::classify(&p.map, p.group) != MapGroup::SharedAndMenu);
+        places.sort_by_key(|p| !is_own(&p.map));
+        places
     }
 
-    /// Opens the sky of `map` to look at. The page cannot.
-    #[cfg(not(feature = "native"))]
-    pub fn sky_look_into(&mut self, _map: &str) -> Result<(), String> {
-        Err(super::sky_scene::NO_DISC.to_owned())
+    /// The names of the same.
+    pub fn sky_maps(&self) -> Vec<String> {
+        self.sky_places().into_iter().map(|p| p.map).collect()
     }
 
-    /// Takes in what was read, which in the page is nothing.
+    #[cfg(feature = "native")]
+    fn disc_places(&self) -> Vec<Place> {
+        let entries = self.halo2_map_entries();
+        let of = |e: &super::map_cards::MapEntry<'_>| Place {
+            map: e.stem.to_owned(),
+            name: e.label.to_owned(),
+            group: e.group,
+            picture: e.card.and_then(|c| c.picture.clone()),
+        };
+        entries.iter().map(of).collect()
+    }
+
+    /// The page reads no level cards: a level is called by its name on the
+    /// disc, and has no picture.
     #[cfg(not(feature = "native"))]
-    pub fn sky_shelf_tick(&mut self) -> bool {
-        false
+    fn disc_places(&self) -> Vec<Place> {
+        let maps = self.start.disc.iter().flat_map(|disc| &disc.maps);
+        let of = |m: &crate::web::shell::DiscMap| {
+            let file = m.file();
+            let map = file.rsplit_once('.').map_or(file, |(stem, _)| stem).to_owned();
+            let group = match &*m.kind {
+                "multiplayer" => MapGroup::Multiplayer,
+                "campaign" => MapGroup::Campaign,
+                "main menu" | "shared" | "campaign shared" => MapGroup::SharedAndMenu,
+                _ => MapGroup::Other,
+            };
+            Place { name: self.name_of_map(&map), map, group, picture: None }
+        };
+        maps.map(of).collect()
     }
 
     /// The sky of `map`, opened to be looked at, or why it did not open. `None`
     /// until it is read.
     pub fn sky_looked(&self, map: &str) -> Option<&Result<Arc<Looked>, String>> {
         self.sky_shelf.looked.iter().find(|(of, _)| of == map).map(|(_, looked)| looked)
-    }
-
-    /// Tries the skies that did not open again when they are next asked for.
-    pub fn sky_look_again(&mut self) {
-        self.sky_shelf.looked.retain(|(_, looked)| looked.is_ok());
     }
 
     /// The meshes of the package that a piece can be, by name.

@@ -17,10 +17,11 @@ use std::time::Duration;
 
 use ::content::fog_doc::LevelFog;
 use map::TagId;
+use sky_edit::Sky;
 use sky_light::world::SkyWorld;
 use timeline::host_clock::Instant;
 
-use super::App;
+use super::{App, clouds};
 use super::environment::{self as env, CycleKind, EnvDoc};
 use super::tag_doc::TagBytes;
 use super::world_tool::WorldTool;
@@ -67,7 +68,11 @@ pub struct ManyBefore {
     water: Option<env::level_water::Before>,
     /// The mist of a map made here ([`crate::app::level_fog`]).
     fog: Option<LevelFog>,
+    /// The clouds with depth, all of them.
+    clouds: Option<clouds::Layer>,
     tags: Vec<TagBytes>,
+    /// What was changed, for the status line.
+    what: &'static str,
 }
 
 impl ManyBefore {
@@ -76,6 +81,7 @@ impl ManyBefore {
         self.sky = self.sky.take().or(later.sky);
         self.water = self.water.take().or(later.water);
         self.fog = self.fog.take().or(later.fog);
+        self.clouds = self.clouds.take().or(later.clouds);
         for write in later.tags {
             let same = |b: &TagBytes| (b.0, b.1, b.2.len()) == (write.0, write.1, write.2.len());
             if !self.tags.iter().any(same) {
@@ -112,8 +118,7 @@ impl Step {
             Step::Clouds => "the clouds".into(),
             Step::LevelSky(_) => "the level's sky".into(),
             Step::LevelWater(_) => "the level's water".into(),
-            Step::LevelColours(many) if many.fog.is_some() => "the level's fog".into(),
-            Step::LevelColours(_) => "the level's colours".into(),
+            Step::LevelColours(many) => many.what.into(),
         }
     }
 }
@@ -353,7 +358,8 @@ impl App {
         if !tags_were.is_empty() {
             self.push_tag_patches();
         }
-        let before = ManyBefore { run, serial: 0, sky: sky_was, water: water_was, fog: None, tags: tags_were };
+        let what = "the level's colours";
+        let before = ManyBefore { run, serial: 0, sky: sky_was, water: water_was, fog: None, clouds: None, tags: tags_were, what };
         if before.sky.is_some() || before.water.is_some() || !before.tags.is_empty() {
             let clock = self.tags.step_clock();
             self.pairing.environment.history.note_many(before, &clock, Instant::now());
@@ -378,7 +384,40 @@ impl App {
             let clock = self.tags.step_clock();
             // No other change has this number, so none joins it.
             let run = clock.load(Ordering::Relaxed);
-            let before = ManyBefore { run, serial: 0, sky: sky_was, water: None, fog: fog_was, tags: Vec::new() };
+            let what = "the level's fog";
+            let before = ManyBefore { run, serial: 0, sky: sky_was, water: None, fog: fog_was, clouds: None, tags: Vec::new(), what };
+            self.pairing.environment.history.note_many(before, &clock, Instant::now());
+        }
+        Ok(())
+    }
+
+    /// Gives the level a sky, its fog and, with `clouds`, clouds with depth as
+    /// one step of Undo. All of it is done, or none.
+    pub(super) fn level_look_change(&mut self, sky: Sky, fog: LevelFog, clouds: Option<clouds::Layer>) -> Result<(), String> {
+        let sky_was = env::level_sky::wear_unlisted(self, sky)?;
+        let back = |app: &mut App, was: Option<env::level_sky::Before>| was.map_or(Ok(()), |was| was.put_back(app).map(drop));
+        let fog_was = match self.session.swap_fog(fog) {
+            Ok(was) => was,
+            Err(why) => {
+                back(self, sky_was)?;
+                return Err(why.to_string());
+            }
+        };
+        let clouds_was = match clouds.map(|layer| clouds::put_unlisted(self, layer)).transpose() {
+            Ok(was) => was.flatten(),
+            Err(why) => {
+                self.session.swap_fog(fog_was).map_err(|e| e.to_string())?;
+                back(self, sky_was)?;
+                return Err(why);
+            }
+        };
+        let fog_was = Some(fog_was).filter(|was| self.session.fog() != Some(was));
+        if sky_was.is_some() || fog_was.is_some() || clouds_was.is_some() {
+            let clock = self.tags.step_clock();
+            // No other change has this number, so none joins it.
+            let run = clock.load(Ordering::Relaxed);
+            let what = "the ready-made look";
+            let before = ManyBefore { run, serial: 0, sky: sky_was, water: None, fog: fog_was, clouds: clouds_was, tags: Vec::new(), what };
             self.pairing.environment.history.note_many(before, &clock, Instant::now());
         }
         Ok(())
@@ -480,8 +519,10 @@ impl App {
             Step::WorldTag(_) | Step::Clouds => return Err("Not in the browser: the page edits no cloud tag and no world tag".into()),
             Step::LevelSky(before) => Step::LevelSky(before.put_back(self)?),
             Step::LevelWater(before) => Step::LevelWater(before.put_back(self)),
-            Step::LevelColours(ManyBefore { run, serial, sky, water, fog, tags }) => {
-                // The parts that can be refused go first. No step has both.
+            Step::LevelColours(ManyBefore { run, serial, sky, water, fog, clouds, tags, what }) => {
+                // The parts that can be refused go first. No step has tags and
+                // one of the others.
+                let clouds = clouds.map(|before| clouds::put_unlisted(self, before)).transpose()?.flatten();
                 let tags = self.tags.write_unlisted(COLOURS, tags)?;
                 if !tags.is_empty() {
                     self.push_tag_patches();
@@ -493,7 +534,9 @@ impl App {
                     sky: sky.map(|before| before.put_back(self)).transpose()?,
                     water: water.map(|before| before.put_back(self)),
                     fog,
+                    clouds,
                     tags,
+                    what,
                 })
             }
         };

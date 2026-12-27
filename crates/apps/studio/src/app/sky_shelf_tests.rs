@@ -44,7 +44,7 @@ fn the_thread_reads_what_somebody_waits_for_first_and_ends_with_the_window() {
     let ((ask, asked), (tell, told)) = (channel(), channel());
     ask.send(Ask::Shelve(vec!["yard".into(), "pier".into()])).unwrap();
     ask.send(Ask::Look { map: "tower".into(), path: None }).unwrap();
-    let thread = std::thread::spawn(move || work(&skies, &asked, &tell));
+    let thread = std::thread::spawn(move || work(skies, &asked, &tell));
     let first = told.recv().unwrap();
     assert!(matches!(first, Told::Looked(map, Err(_)) if map == "tower"));
     let rest: Vec<String> = (0..2).map(|_| if let Told::Read(map, Err(_)) = told.recv().unwrap() { map } else { panic!() }).collect();

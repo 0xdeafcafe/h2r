@@ -23,6 +23,7 @@ use scenario_edit::geometry::{Camera, Vec3};
 use super::pool_tool::{Screen, apart, off_line};
 use super::stage::{Mists, Stage};
 use super::{Pointer, Press};
+use crate::app::level_fog::FogView;
 use crate::app::mist_places::{Brush, Grip, Hold, Way};
 use crate::app::pools::words;
 use crate::app::rays::{axis_param, ground_hit};
@@ -60,7 +61,7 @@ const RING: usize = 48;
 
 /// The keys while the pointer is over the level: the letter, whether with
 /// Shift, and what they do. `app::shortcuts` lists them.
-const KEYS: [(Key, bool, Does); 18] = [
+const KEYS: [(Key, bool, Does); 20] = [
     (Key::Key1, false, Does::Take(Way::Air)),
     (Key::Key2, false, Does::Take(Way::Box)),
     (Key::Key3, false, Does::Take(Way::Round)),
@@ -78,6 +79,8 @@ const KEYS: [(Key, bool, Does); 18] = [
     (Key::Comma, false, Does::Hour(-1.0)),
     (Key::Period, false, Does::Hour(1.0)),
     (Key::H, false, Does::Only),
+    (Key::G, false, Does::Look(FogView::Game)),
+    (Key::G, true, Does::Look(FogView::Off)),
     (Key::Enter, false, Does::Close),
 ];
 
@@ -90,6 +93,7 @@ enum Does {
     Key,
     Hour(f32),
     Only,
+    Look(FogView),
     Close,
 }
 
@@ -316,6 +320,7 @@ fn keys(ui: &Ui, mists: &mut dyn Mists, shift: bool) {
             Does::Key => mists.key_here(),
             Does::Hour(by) => mists.hour_by(by),
             Does::Only => mists.only(),
+            Does::Look(view) => mists.look(view),
             Does::Close if mists.placing().outline.is_empty() => {}
             Does::Close => mists.close(),
         }

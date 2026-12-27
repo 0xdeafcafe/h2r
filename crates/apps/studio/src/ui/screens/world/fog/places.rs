@@ -4,7 +4,7 @@
 //! numbers of the picked one.
 
 use content::fog_doc::place::MAX_PLACES;
-use content::fog_doc::{Clip, Place, Shape};
+use content::fog_doc::{Clip, Place, Plan, Shape};
 use dear_imgui_rs::Ui;
 use sky_edit::day;
 
@@ -19,6 +19,7 @@ use crate::app::shortcuts::Command;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{self, Button, Tone, Tool};
 use crate::ui::kit::card;
+use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Number, TextField};
 use crate::ui::kit::icon::Icon;
@@ -38,6 +39,8 @@ const PAINTED: f32 = 96.0;
 pub(super) const OVER_ALL: &str = "Over the level";
 /// A level has one, and it is one of [`MAX_PLACES`].
 const HAS_ONE: &str = "The level has a mist over all of it already";
+/// What a carried row's list is called.
+const LIST: &str = "fog-list";
 const FULL: &str = "A level holds no more than this";
 
 /// What is in hand: the bar's id, icon, name, what it does, and its key as
@@ -220,7 +223,14 @@ pub(super) fn list(cx: &mut Cx<'_, '_>, off: Option<&str>) -> Result<(), String>
     let ui = cx.ui;
     let picked = cx.app.placed_mist().map(|p| p.id.clone());
     let mut done = Ok(());
+    let [x, top] = ui.cursor_screen_pos();
+    let w = ui.content_region_avail()[0];
+    let mut placed = top;
     for One { id, name, note, hidden, colour } in all(cx.app) {
+        if id.is_none() {
+            // It is not one of those that go up and down.
+            placed = top + size::ROW;
+        }
         let part = id.as_ref().map_or_else(|| "fog-whole".to_owned(), |id| format!("fog-place-{id}"));
         let why = off.filter(|_| id.is_some());
         let skipped = id.is_some() && cx.app.game_skips_volumes();
@@ -236,9 +246,22 @@ pub(super) fn list(cx: &mut Cx<'_, '_>, off: Option<&str>) -> Result<(), String>
             .selected(picked == id, cx.focused)
             .dim(hidden || why.is_some())
             .note(if hidden { "hidden" } else { &note })
-            .does(why.unwrap_or(if skipped { NOT_ON_THE_DISCS } else { "Its colour, and what it is. Its numbers are under the list" }))
+            .does(why.unwrap_or(match &id {
+                Some(_) if skipped => NOT_ON_THE_DISCS,
+                Some(_) => "Its colour, and what it is. Its numbers are under the list. Drag it up or down for its place here: mists that meet add up, whichever is higher",
+                None => "Its colour, and how high it goes. Its numbers are under the list",
+            }))
             .trail(Icon::Show, eye, does)
             .show(ui);
+        if let Some(id) = &id {
+            drag::carry(ui, &row.at, || Carried {
+                what: Cargo::Entry { of: LIST.into(), key: id.clone() },
+                name: name.clone(),
+                icon: Icon::Fog,
+                picture: None,
+                count: 1,
+            });
+        }
         if row.trail {
             done = done.and(cx.app.mist_hide(id.as_deref(), !hidden));
         } else if row.clicked || (row.at.asks_menu(ui) && picked != id) {
@@ -258,6 +281,15 @@ pub(super) fn list(cx: &mut Cx<'_, '_>, off: Option<&str>) -> Result<(), String>
             });
         }
     }
+    let foot = ui.cursor_screen_pos()[1];
+    let dropped = drag::land_between(ui, [x, placed], [x + w, foot], size::ROW, |c| match &c.what {
+        Cargo::Entry { of, .. } if of == LIST => Some(Ok("Put it here in the list".into())),
+        _ => None,
+    });
+    if let Some((slot, Carried { what: Cargo::Entry { key, .. }, .. })) = dropped {
+        done = done.and(cx.app.mist_to(&key, slot));
+    }
+    drag::scroll_near_edge(ui);
     done
 }
 
@@ -302,7 +334,8 @@ impl Default for Picked {
 
 impl Picked {
     /// The bands of the picked mist. `volumes` is why it is not drawn.
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, was: &Place, volumes: Option<&str>, bands: &mut Bands) -> Result<(), String> {
+    /// `dark` is set while its light is held off.
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, was: &Place, volumes: Option<&str>, bands: &mut Bands, dark: &mut bool) -> Result<(), String> {
         let ui = cx.ui;
         let open = bands.band(ui, Part::Own, &words(&was.id), &kind(was));
         if let Some(why) = volumes {
@@ -337,7 +370,7 @@ impl Picked {
         }
         if !now.keeps_out {
             let usual = cx.app.usual_mist().body;
-            body(ui, bands, &usual, &mut now.body);
+            *dark = body(ui, bands, &usual, &mut now.body);
         }
         let brushed = self.painted(cx, was, bands);
         let mut done = if now == *was { Ok(()) } else { cx.app.mist_put(now) };
@@ -355,8 +388,8 @@ impl Picked {
     }
 
     /// What the brush did, as a picture from over it with north up when it is
-    /// not turned, and the button that takes that off again. What it is to be
-    /// instead.
+    /// not turned, and the buttons that make it even and take it off again.
+    /// What it is to be instead.
     fn painted(&mut self, cx: &mut Cx<'_, '_>, was: &Place, bands: &mut Bands) -> Option<Option<Plan>> {
         let (ui, plan) = (cx.ui, was.brushed.as_ref()?);
         if !bands.band(ui, Part::Painted, "Painted", "") {
@@ -378,15 +411,25 @@ impl Picked {
         land::say(ui, Level::Info, "Lighter is thicker, where you painted");
         // With no shape under it the paint is all there is.
         let all = matches!(was.shape, Shape::Painted { .. });
-        let mut pressed = false;
+        let [thinnest, thickest] = plan.ends();
+        let (mut fill, mut clear) = (false, false);
         land::acts(ui, |w| {
-            let (id, words, does) = match all {
-                true => ("fog-fill-paint", "Fill", "Mist all over the box it was painted in"),
-                false => ("fog-unpaint", "Clear", "It is whole again, as it was before the brush"),
-            };
-            pressed = Button::new(id, words, does).width(land::half(w)).show(ui);
+            let half = land::half(w);
+            let does = if all { "All of the box it was painted in is as thick as its thickest" } else { "All of it is as thick as its thickest" };
+            let even = (thinnest == thickest && thickest > 0.0).then_some("It is as thick all over");
+            fill = Button::new("fog-fill-paint", "Fill", does).width(half).off(even).show(ui);
+            ui.same_line_with_spacing(0.0, space::WORD);
+            let does = if all { "Takes the paint off. None of it is left until you paint more" } else { "Takes the paint off. It is whole again, as it was before the brush" };
+            let none = (all && thickest == 0.0).then_some("There is no paint on it");
+            clear = Button::new("fog-unpaint", "Clear", does).width(half).off(none).show(ui);
         });
-        pressed.then(|| all.then(|| Plan::even(1.0)))
+        // A shape without paint is even already.
+        let even = |amount: f32| (all || amount != 1.0).then(|| Plan::even(amount));
+        match (fill, clear) {
+            (true, _) => Some(even(if thickest > 0.0 { thickest } else { 1.0 })),
+            (_, true) => Some(even(if all { 0.0 } else { 1.0 })),
+            _ => None,
+        }
     }
 
     /// What it is called, which Return keeps. Whether it has another name.
