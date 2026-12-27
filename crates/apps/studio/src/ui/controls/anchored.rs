@@ -350,10 +350,7 @@ mod tests {
 /// The windows that may move or are placed by something other than this
 /// module, by file prefix under `src/`, and why.
 #[cfg(test)]
-const MOVABLE: [(&str, &str); 4] = [
-    // The browser build's panels dock into its dock space, and a user may
-    // float or redock them: the web shell's docking layout is the region.
-    ("web/shell.rs", "the web shell's dock panels"),
+const MOVABLE: [(&str, &str); 3] = [
     // The headless test harness draws its own test windows.
     ("headless/", "test windows"),
     // What a drag carries follows the pointer.

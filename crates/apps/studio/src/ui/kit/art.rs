@@ -53,13 +53,14 @@ impl Art {
 }
 
 /// Put what was asked for last frame on the GPU (`Studio::frame`, which
-/// has it).
+/// has it). One that shows is looked up every frame, asked for or not: its
+/// id is of the renderer of that frame, and of no other.
 #[cfg(feature = "native")]
 pub(crate) fn upload(gpu: &mut crate::viewport::Gpu<'_>, pictures: &mut crate::ui::map_list::MapListUi) {
     let wanted = WANTED.replace([false; 2]);
     let mut shown = SHOWN.get();
     for (art, key) in [(Art::Ring, "kit:ring"), (Art::Splash, "kit:splash")] {
-        if wanted[art as usize] {
+        if wanted[art as usize] || shown[art as usize].is_some() {
             shown[art as usize] = art.pixels().and_then(|p| Some((pictures.picture(gpu, key, p)?, [p.width, p.height])));
         }
     }

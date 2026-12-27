@@ -205,7 +205,7 @@ fn the_levels_opened_take_the_place_of_those_to_start_with() {
     assert_eq!(before.len(), 1, "the other one: {before:?}");
     h.step(&mut app, &Step::Click(before[0].clone(), Button::Right)).unwrap();
     h.capture(&mut app, 2).unwrap();
-    h.step(&mut app, &click("###start-menu-forget")).unwrap();
+    h.step(&mut app, &click("###menu-start-menu-forget")).unwrap();
     assert_eq!(app.recent_levels().len(), 1);
 }
 
