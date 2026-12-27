@@ -50,7 +50,6 @@ const CHECK: &str = "check";
 const PROPERTIES: &str = "properties";
 
 const ON_W: f32 = 104.0;
-const HOLDING_W: f32 = 80.0;
 const SHOW_W: f32 = 72.0;
 
 /// Do `act` to what is picked. What came of it is in the status bar.
@@ -419,8 +418,7 @@ impl Clip {
             }
         } else {
             bar::word(ui, "Holding");
-            let tip = Tip::new("Holding", "The weapon in his hand");
-            Combo::new("clip-holding", tip, "Nothing", HOLDING_W).bar().off(Some("A weapon is not drawn in his hand here yet")).list(ui, || {});
+            bar::said(ui, "clip-holding", &Tip::new("Holding", "The weapon in his hand").note("A weapon is not drawn in his hand here yet"), "Nothing");
         }
     }
 

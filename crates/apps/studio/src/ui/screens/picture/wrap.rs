@@ -28,7 +28,7 @@ use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::unwrap::{self, Unwrapped, Ways};
 use crate::ui::screens::lit_by::{LIGHT_TOOLS_W, light_tools, run_tool, time_tools, time_tools_w};
-use crate::ui::screens::parts::texels;
+use crate::ui::screens::parts::{left_out, texels};
 use crate::ui::shell::Cx;
 
 const KEY: &str = "picture-wrap";
@@ -499,6 +499,8 @@ impl Wrap {
             let up = if words.is_empty() { 0.0 } else { size::TOOL + space::ICON };
             self.shared(ui, skin, &places, [corner[0], corner[1] + room[1] - up], room[0]);
         }
+        let lacks = self.whole.left_out(self.in_game).to_vec();
+        left_out(cx, "picture-left-out", corner, room, &lacks);
         self.over = hit.touch.hovered || hit.touch.held;
         self.under = self.over.then_some(hit.touch.id);
 

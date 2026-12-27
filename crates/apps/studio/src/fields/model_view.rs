@@ -193,7 +193,7 @@ fn plain(drawn: &mut Drawn, shading: Shading, lit: bool, gpu: &mut Gpu<'_>, pict
 pub(crate) struct Look {
     pub(crate) picture: TextureId,
     pub(crate) triangles: usize,
-    pub(crate) bounds: ([f32; 3], [f32; 3]),
+    pub(crate) camera: Camera,
     /// Why it is not as in the game, or what of it is not.
     pub(crate) said: Option<String>,
 }
@@ -211,18 +211,18 @@ pub(crate) fn look(
             let said = st.whole.said(whole.is_some());
             let picture = whole.or_else(|| plain(drawn, app.model_view.state.shading, app.lit(), gpu, pictures));
             let picture = picture.ok_or("The picture did not upload")?;
-            Ok(Look { picture, triangles: drawn.posed.piece.triangles(), bounds: drawn.posed.bounds, said })
+            Ok(Look { picture, triangles: drawn.posed.piece.triangles(), camera: drawn.camera, said })
         }
         Some((_, Err(why))) => Err(why.clone()),
         None => Err("There is no picture of it".to_owned()),
     }
 }
 
-/// Look at the model, `bounds` big in a picture `view` points wide and high,
+/// Look at the model `camera` sees in a picture `view` points wide and high,
 /// from where the stage says.
-pub(crate) fn turn(app: &mut App, bounds: ([f32; 3], [f32; 3]), view: [f32; 2], hit: &StageHit) {
+pub(crate) fn turn(app: &mut App, camera: &Camera, view: [f32; 2], hit: &StageHit) {
     let orbit = &mut app.model_view.state.orbit;
-    orbit.slide(bounds, view, hit.slid);
+    orbit.slide(camera, view, hit.slid);
     orbit.turn(hit.turn, hit.nearer);
 }
 

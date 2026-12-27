@@ -201,6 +201,8 @@ pub(crate) struct Facts {
     pub older: bool,
     /// Why the picture alone cannot be changed.
     pub fixed: Option<String>,
+    /// The disc's own name and description, each where yours is over it.
+    pub was: [Option<String>; 2],
 }
 
 /// UTF-16 units, what the game's lists count.
@@ -779,8 +781,10 @@ impl App {
                 at_once: true,
                 older,
                 fixed,
+                was: [None, None],
             },
             Home::Disc { slot, into } => Facts {
+                was: [kept.name.as_ref().map(|_| slot.at.name.clone()), kept.description.as_ref().map(|_| slot.at.description.clone())],
                 name: kept.name.unwrap_or(slot.at.name),
                 description: kept.description.unwrap_or(slot.at.description),
                 own,

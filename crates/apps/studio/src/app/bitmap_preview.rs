@@ -1752,6 +1752,7 @@ mod tests {
             pitch: 0.0,
             zoom: 1.0,
             on: None,
+            moved: [0.0; 3],
         };
         let d = render(
             &mesh,

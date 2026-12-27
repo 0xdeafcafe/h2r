@@ -58,6 +58,7 @@ mod bsp_build;
 pub(crate) mod bsp_whole;
 pub(crate) mod building_tool;
 pub(crate) mod camera_keys;
+pub(crate) mod camera_tool;
 #[cfg(feature = "native")]
 pub(crate) mod camera_track;
 pub(crate) mod cinematics;
@@ -67,6 +68,7 @@ mod decals;
 pub(crate) mod encounters;
 pub(crate) mod event_tool;
 pub(crate) mod fog_tool;
+pub(crate) mod measure_tool;
 mod mist_tool;
 #[cfg(feature = "native")]
 pub(crate) mod framing;
@@ -739,11 +741,12 @@ impl ViewportView {
             let extras = world_marks::collect(&mut self.world_marks, &live, live_changed, |marks| self.tools.world(&desk, ui.frame_count(), marks));
             self.picture_marks.set_extras(extras);
             live.overlay(ui, &drawn_by, rect, by_game);
-            level_tools::under(ui, &desk, &over);
+            level_tools::under(ui, &desk, &over, self.tools.camera.on);
             used_marks::overlay(ui, &desk, &drawn_by, rect);
             self.picture_marks.draw(ui, &desk, &drawn_by, rect, labelled)
         };
-        let over_setup = level_tools::setup_pick(ui, &stage.desk(), &over, hovered && !self.flying, actions);
+        let shots = hovered && !self.flying && !self.tools.camera.on;
+        let over_setup = level_tools::setup_pick(ui, &stage.desk(), &over, shots, actions);
         // Say what the markers are, for the game to draw.
         if let Some(placed) = self.picture_marks.placed()
             && let Some(live) = stage.live_mut()

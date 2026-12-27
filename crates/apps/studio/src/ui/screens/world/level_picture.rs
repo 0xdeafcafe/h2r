@@ -197,39 +197,49 @@ impl LevelPicture {
         land::say(ui, Level::Info, "The loading screen shows no level's picture");
     }
 
-    /// The name and the description. They are kept once nobody is in the
-    /// field, and Escape leaves them as they were.
+    /// The name and the description.
     fn words(cx: &mut Cx<'_, '_>, facts: &Facts) {
-        let ui = cx.ui;
-        let mut typed = cx.app.map_picture.typed.clone().unwrap_or_else(|| [facts.name.clone(), facts.description.clone()]);
-        let mut changed = false;
-        let tip = Tip::new("Name", "What the game's lists call the level, in 31 characters or fewer");
-        Property { id: "picture-name", tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
-            changed |= TextField::new("picture-name", tip, "", w).show(ui, &mut typed[0]);
+        typing(cx, facts, true, |ui, typed| {
+            let mut changed = false;
+            let tip = Tip::new("Name", "What the game's lists call the level, in 31 characters or fewer");
+            Property { id: "picture-name", tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
+                changed |= TextField::new("picture-name", tip, "", w).show(ui, &mut typed[0]);
+            });
+            let tip = Tip::new("Description", "What stands under its picture, in 127 characters or fewer");
+            Property { id: "picture-description", tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
+                changed |= area(ui, "picture-description", tip, &mut typed[1], [w, DESCRIPTION_ROWS * size::ROW]);
+            });
+            changed
         });
-        let tip = Tip::new("Description", "What stands under its picture, in 127 characters or fewer");
-        Property { id: "picture-description", tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
-            changed |= area(ui, "picture-description", tip, &mut typed[1], [w, DESCRIPTION_ROWS * size::ROW]);
-        });
-        if changed {
-            cx.app.map_picture.typed = Some(typed);
-        }
-        let Some([name, description]) = cx.app.map_picture.typed.clone() else { return };
-        if ui.is_key_pressed_with_repeat(Key::Escape, false) {
-            cx.app.map_picture.typed = None;
-            return;
-        }
-        let off = words_off(&name, &description);
-        match &off {
-            Some(why) => land::say(ui, Level::Warning, why),
-            None => land::say(ui, Level::Info, &format!("{} of 31 and {} of 127 characters", units(&name), units(&description))),
-        }
-        // Words that do not fit stay in the field, to be made shorter.
-        if off.is_none() && !ui.is_any_item_active() {
-            let done = cx.app.picture_words(Some(&name), Some(&description));
-            cx.app.map_picture.typed = None;
-            say(cx, done);
-        }
+    }
+}
+
+/// The level's name and description while they are typed. `draw` has the
+/// fields and says whether one changed. They are kept once nobody is in a
+/// field, and Escape leaves them as they were. `counted` says how long they
+/// are; words that do not fit always say so.
+pub(super) fn typing(cx: &mut Cx<'_, '_>, facts: &Facts, counted: bool, draw: impl FnOnce(&Ui, &mut [String; 2]) -> bool) {
+    let ui = cx.ui;
+    let mut typed = cx.app.map_picture.typed.clone().unwrap_or_else(|| [facts.name.clone(), facts.description.clone()]);
+    if draw(ui, &mut typed) {
+        cx.app.map_picture.typed = Some(typed);
+    }
+    let Some([name, description]) = cx.app.map_picture.typed.clone() else { return };
+    if ui.is_key_pressed_with_repeat(Key::Escape, false) {
+        cx.app.map_picture.typed = None;
+        return;
+    }
+    let off = words_off(&name, &description);
+    match &off {
+        Some(why) => land::say(ui, Level::Warning, why),
+        None if counted => land::say(ui, Level::Info, &format!("{} of 31 and {} of 127 characters", units(&name), units(&description))),
+        None => {}
+    }
+    // Words that do not fit stay in the field, to be made shorter.
+    if off.is_none() && !ui.is_any_item_active() {
+        let done = cx.app.picture_words(Some(&name), Some(&description));
+        cx.app.map_picture.typed = None;
+        say(cx, done);
     }
 }
 
@@ -250,8 +260,12 @@ fn kept_words(facts: &Facts) -> String {
         (false, true, _) => "The disc's own".to_owned(),
         (false, false, _) => "None yet".to_owned(),
     };
-    let to = if facts.at_once { "Changes go in the level's package at once" } else { "Changes go in the package you save to, for the main menu" };
-    format!("{is}. The game's own is {}. {to}", shape_words())
+    format!("{is}. The game's own is {}. {}", shape_words(), goes_words(facts))
+}
+
+/// Where a change of the name, the description or the picture goes.
+pub(super) fn goes_words(facts: &Facts) -> &'static str {
+    if facts.at_once { "Changes go in the level's package at once" } else { "Changes go in the package you save to, for the main menu" }
 }
 
 #[cfg(test)]
@@ -270,6 +284,7 @@ mod tests {
             at_once: false,
             older: false,
             fixed: None,
+            was: [None, None],
         };
         assert!(kept_words(&facts).starts_with("The disc's own. The game's own is 220 by 207"));
         facts = Facts { own: true, disc: false, at_once: true, size: Some([880, 828]), ..facts };

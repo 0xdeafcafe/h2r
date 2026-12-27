@@ -16,6 +16,7 @@ use crate::theme::{self, Paint};
 
 mod measure;
 pub(crate) use measure::{Distance, Line, Measure, Wrong};
+pub(super) use measure::{PLATE, distance_plate, plate_width};
 
 /// The zooms the wheel steps through. A fitted picture may stand between.
 const ZOOMS: [f32; 12] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0];

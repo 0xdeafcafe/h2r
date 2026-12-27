@@ -60,6 +60,11 @@ impl App {
         read_with(&self.data_root(), id, store.as_deref())
     }
 
+    /// Package `id` as its page shows it; none for one that is not there.
+    pub(crate) fn package_as_read(&self, id: &str) -> Option<Value> {
+        self.read_package(id).ok()
+    }
+
     pub(crate) fn refresh_package_document(&mut self) {
         self.package_document.revision += 1;
         if let Some(id) = self.package_document.id()

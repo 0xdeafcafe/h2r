@@ -9,6 +9,7 @@ pub(in crate::ui) mod arrange;
 mod aside;
 mod blockout;
 mod building;
+mod camera;
 #[cfg(feature = "native")]
 mod colours;
 mod creatures;
@@ -29,7 +30,9 @@ mod light;
 pub(super) mod level;
 #[cfg(feature = "native")]
 mod level_picture;
+mod marks;
 mod materials;
+mod measure;
 mod metres;
 pub(super) mod mode;
 mod paint;
@@ -60,6 +63,8 @@ mod water;
 use crate::app::env_tab;
 use crate::app::interact::{Payload, Target};
 use crate::app::level_tab::LevelTab;
+#[cfg(feature = "native")]
+use crate::app::shell::LinkPage;
 use crate::app::shell::Page;
 use crate::app::shortcuts::Command;
 use crate::app::world_tool::WorldTool;
@@ -220,7 +225,9 @@ impl World {
     fn settle(&mut self, cx: &mut Cx<'_, '_>) {
         let view = &cx.studio.viewport;
         if cx.app.world_tool() == self.held && view.modal.is_none() {
-            let placing = view.placing.is_some() || view.placing_label.is_some() || view.placing_tag.is_some();
+            let own = self.hands[self.at(self.held)].arms();
+            let tag = view.placing_tag.as_deref().filter(|tag| Some(*tag) != own);
+            let placing = view.placing.is_some() || view.placing_label.is_some() || tag.is_some();
             let asked = if view.drawing_volume {
                 Some(WorldTool::Volume)
             } else if placing {
@@ -264,6 +271,13 @@ impl World {
         place::coming(cx, self.carried.take());
         let now = self.at(tool);
         self.hands[now].frame(cx);
+        cx.studio.viewport.tools.measure.show();
+    }
+
+    /// The picture is drawn: the tool in hand has the view as it was left.
+    fn drawn(&mut self, cx: &mut Cx<'_, '_>) {
+        let now = self.at(self.held);
+        self.hands[now].drawn(cx);
     }
 
     /// What the picture was armed with by whoever took this tool, which the
@@ -479,6 +493,7 @@ impl Screen for World {
             level_picture::lend(cx, self.framing.take());
             cx.studio.draw_world_picture(ui, cx.app, cx.gpu, shown, cx.actions);
             level_picture::take_back(cx, &mut self.framing);
+            self.drawn(cx);
             // The status bar says what the tool in hand does. The picture's own
             // line stands while the game has the keys or a move is typed.
             if playing(cx.app).is_none() && cx.studio.viewport.modal.is_none() {
@@ -486,8 +501,12 @@ impl Screen for World {
             }
         }
         #[cfg(not(feature = "native"))]
-        if !self.picture(cx) {
-            return;
+        {
+            let shown = self.picture(cx);
+            self.drawn(cx);
+            if !shown {
+                return;
+            }
         }
         #[cfg(feature = "native")]
         let foot = self.colours.over(cx, [x, y], [w, h]);
@@ -619,7 +638,7 @@ impl Screen for World {
         cells.extend(goto::cell(app));
         #[cfg(feature = "native")]
         if let Some(fps) = app.picture_fps() {
-            cells.push(Cell { id: "world-fps", words: format!("{fps:.0} fps"), does: "How many pictures of the level come in a second", acts: false });
+            cells.push(Cell { id: "world-fps", words: format!("{fps:.0} fps"), does: "How many pictures of the level come in a second. Opens the Profiler, which says what they wait for", acts: true });
         }
         #[cfg(not(feature = "native"))]
         if self.gaps > 0 {
@@ -635,6 +654,11 @@ impl Screen for World {
         }
         if id == "world-uses" {
             cx.app.stop_outlines();
+            return;
+        }
+        #[cfg(feature = "native")]
+        if id == "world-fps" {
+            cx.app.open_tool_page(LinkPage::Profiler);
             return;
         }
         #[cfg(feature = "native")]

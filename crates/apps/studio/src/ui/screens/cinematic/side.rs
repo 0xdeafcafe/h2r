@@ -928,7 +928,7 @@ impl Side {
     fn gone(cx: &mut Cx<'_, '_>, pick: Pick) {
         let ui = cx.ui;
         land::acts(ui, |w| {
-            if Button::new("cine-gone", "Delete", "Takes it away").icon(Icon::Delete).tone(button::Tone::Danger).width(w).show(ui) {
+            if Button::new("cine-gone", "Delete", "Takes it away").icon(Icon::Delete).width(w).show(ui) {
                 cx.actions.extend(menus::remove(pick));
             }
         });

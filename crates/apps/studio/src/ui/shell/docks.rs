@@ -11,7 +11,7 @@ use super::places::{self, Placed};
 use super::window_panes::{self, WindowPane};
 use super::{Cx, FLAGS, Pane, Place, Rect, Shell, doc_tabs};
 use crate::app::App;
-use crate::app::panes::{ASSISTANT, LIBRARY, Layout, PAGES, Seen, WINDOW};
+use crate::app::panes::{ASSISTANT, LEVEL, LIBRARY, Layout, PAGES, Seen, WINDOW};
 use crate::app::shell::Page;
 use crate::app::shortcuts::Command as K;
 use crate::theme;
@@ -178,6 +178,10 @@ impl Shell {
         if let Some(n) = n {
             items.extend(self.screens[n].panes(app).into_iter().map(|pane| Item { pane, kind: Kind::Own }));
         }
+        // At the left what is in the document in front is the first tab:
+        // the Level, or the page's own. The others keep their order.
+        let follows = |i: &Item| i.pane.place == Place::Left && matches!(i.kind, Kind::Shared(_)) && i.pane.id != LEVEL;
+        items.sort_by_key(follows);
         items.extend(WindowPane::ALL.map(|p| Item { pane: p.pane(), kind: Kind::Window(p) }));
         items
     }

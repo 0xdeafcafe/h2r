@@ -334,7 +334,7 @@ const ACTOR_RADIUS: f32 = 0.2;
 /// How far a package cinematic's flag diamond reaches, world units.
 const FLAG_RADIUS: f32 = 0.15;
 /// How near the pointer picks a package cinematic's handle, points.
-const PICK: f32 = 10.0;
+pub(super) const PICK: f32 = 10.0;
 
 thread_local! {
     /// Whether this frame's right click opened a package cinematic's
@@ -447,7 +447,8 @@ impl ViewportView {
         proj: &[f32; 16],
     ) -> Option<(bool, bool)> {
         ATE_RIGHT.with(|a| a.set(false));
-        if stage.desk().cinematics.hide_points {
+        // The World's Camera tool has the level's own (viewport/camera_tool.rs).
+        if stage.desk().cinematics.hide_points || self.tools.camera.on {
             return None;
         }
         let i = stage.desk().cinematics.shown_authored()?;
@@ -768,9 +769,10 @@ impl CameraKeys for PointKey {
 
 impl ViewportView {
     /// The gizmo on the camera point picked in the Cinematics panel
-    /// (docs/apps/studio/cinematics.md, slice 2): the shared camera-keys
-    /// gizmo ([`camera_keys`]) moves or turns the point, a whole drag as one
-    /// undo step, written to the paired game when the drag ends.
+    /// (docs/apps/studio/cinematics.md, slice 2) or with the Camera tool: the
+    /// shared camera-keys gizmo ([`camera_keys`]) moves or turns the point, a
+    /// whole drag as one undo step, written to the paired game when the drag
+    /// ends.
     pub(super) fn camera_point_gizmo(
         &mut self,
         ui: &Ui,
@@ -780,12 +782,17 @@ impl ViewportView {
         view: &[f32; 16],
         proj: &[f32; 16],
     ) -> Option<(bool, bool)> {
+        let own = self.tools.camera.on;
+        // Nothing stands before the camera the picture is seen through.
+        if own && self.tools.camera.through {
+            return None;
+        }
         // A package cinematic's own points take the gizmo ([`Self::authored_gizmo`]).
-        if stage.desk().cinematics.shown_authored().is_some() {
+        if !own && stage.desk().cinematics.shown_authored().is_some() {
             return None;
         }
         let index = stage.desk().cinematics.point?;
-        if stage.desk().cinematics.hide_points {
+        if !own && stage.desk().cinematics.hide_points {
             return None;
         }
         let before = stage.desk().cinematics.level()?.points.get(index)?.clone();

@@ -2030,6 +2030,9 @@ impl App {
             let _ = self.frame_picture(false);
             return;
         }
+        if self.camera_step_out() {
+            return;
+        }
         if self.path_tool.on {
             return self.desk_mut().path_step_out();
         }

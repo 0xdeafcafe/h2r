@@ -10,13 +10,14 @@ use scenario_edit::native_view::posed_nodes;
 use scenario_edit::native_view::preview::{self, Matrix, Piece};
 use tags::object::Context;
 
-use super::{Setup, tag_api};
+use super::{Framing, Setup, tag_api};
 use crate::app::anim::{player, sphere_of};
 use crate::app::art_reads::is_reading;
 use crate::app::{App, attach};
 
-/// A thing's pieces, placed from the point it hangs on.
-pub(super) type Pieces = Vec<(Arc<Piece>, Matrix)>;
+/// A thing's pieces, placed from the point it hangs on, each with its
+/// points that stand out furthest.
+pub(super) type Pieces = Vec<(Arc<Piece>, Matrix, Arc<[[f32; 3]]>)>;
 type Bounds = ([f32; 3], [f32; 3]);
 
 /// One piece of what is carried, where it is in the picture.
@@ -31,17 +32,18 @@ pub struct Thing {
 }
 
 /// What the picture shows beside the model: the things, and the box they
-/// and the model take while it rests.
+/// and the model take while it rests, with the points that stand out.
 pub(super) struct Carried {
     pub things: Vec<Thing>,
     pub bounds: Bounds,
+    pub reach: Vec<[f32; 3]>,
 }
 
 impl App {
     /// What the look of `setup` carries, on `body` posed as `nodes`. What
     /// cannot be drawn is said in `notes`.
-    pub(super) fn model_carried(&mut self, setup: &Setup, body: &Piece, nodes: &[Matrix], bounds: Bounds, notes: &mut Vec<String>) -> Result<Carried, String> {
-        let mut out = Carried { things: Vec::new(), bounds };
+    pub(super) fn model_carried(&mut self, setup: &Setup, body: &Piece, nodes: &[Matrix], (bounds, reach): &Framing, notes: &mut Vec<String>) -> Result<Carried, String> {
+        let mut out = Carried { things: Vec::new(), bounds: *bounds, reach: reach.to_vec() };
         if !self.model_view.state.fitted {
             return Ok(out);
         }
@@ -68,11 +70,13 @@ impl App {
                     continue;
                 }
             };
-            for (piece, place) in pieces {
+            for (piece, place, reach) in pieces {
                 let stands = at.compose(&place);
                 let Ok(nodes) = posed_nodes(&piece.skeleton, &player::rest(piece.skeleton.len()), &stands) else { continue };
-                if let Some(b) = preview::placed_bounds(&[(&*piece, rest.compose(&place))]) {
+                let rests = rest.compose(&place);
+                if let Some(b) = preview::placed_bounds(&[(&*piece, rests)]) {
                     out.bounds = around(out.bounds, b);
+                    out.reach.extend(reach.iter().map(|&p| rests.point(p)));
                 }
                 let sphere = sphere_of(preview::posed_bounds(&piece, &nodes));
                 out.things.push(Thing { marker: o.marker.clone(), piece, place: stands, nodes, sphere });
@@ -112,7 +116,11 @@ impl App {
             Ok((pieces, said))
         })?;
         notes.extend(said);
-        Ok(pieces.into_iter().map(|(piece, at)| (Arc::new(piece), at)).collect())
+        let kept = |(piece, at): (Piece, Matrix)| {
+            let reach = piece.reach().into();
+            (Arc::new(piece), at, reach)
+        };
+        Ok(pieces.into_iter().map(kept).collect())
     }
 }
 

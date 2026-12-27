@@ -198,6 +198,8 @@ pub struct Orbit {
     pub zoom: f32,
     /// The box to frame in place of the model's: a part's.
     pub on: Option<([f32; 3], [f32; 3])>,
+    /// How far what is looked at has been slid from the middle of it.
+    pub moved: [f32; 3],
 }
 
 impl Default for Orbit {
@@ -209,7 +211,7 @@ impl Default for Orbit {
 impl From<Preset> for Orbit {
     fn from(p: Preset) -> Self {
         let (yaw, pitch) = p.angles();
-        Self { yaw, pitch, zoom: 1.0, on: None }
+        Self { yaw, pitch, zoom: 1.0, on: None, moved: [0.0; 3] }
     }
 }
 
@@ -221,29 +223,48 @@ impl Orbit {
         self.zoom = (self.zoom / nearer.max(0.01)).clamp(0.05, 20.0);
     }
 
-    /// Slide the picture of `bounds`, `view` points wide and high, by `by`
+    /// Slide the picture `camera` sees, `view` points wide and high, by `by`
     /// points as a drag would: what is looked at goes the other way.
-    pub(crate) fn slide(&mut self, bounds: ([f32; 3], [f32; 3]), view: [f32; 2], by: [f32; 2]) {
+    pub(crate) fn slide(&mut self, camera: &Camera, view: [f32; 2], by: [f32; 2]) {
         if by == [0.0; 2] {
             return;
         }
-        let camera = self.camera(bounds, view.map(|v| v.max(1.0) as u32));
         let [_, right, up] = camera.basis();
         let point = 2.0 * camera.distance * (camera.fov_y * 0.5).tan() / view[1].max(1.0);
-        let (lo, hi) = self.on.unwrap_or(bounds);
-        let to = |p: [f32; 3]| std::array::from_fn(|i| p[i] + (up[i] * by[1] - right[i] * by[0]) * point);
-        self.on = Some((to(lo), to(hi)));
+        self.moved = std::array::from_fn(|i| self.moved[i] + (up[i] * by[1] - right[i] * by[0]) * point);
     }
 
-    /// The camera for a picture of `size` framing `bounds` (the model's
-    /// rest bounds, so a playing animation does not move the camera).
+    /// Go to `on`, a part's box, or to all of the model, the way it is
+    /// looked at now.
+    pub(crate) fn go_to(&mut self, on: Option<([f32; 3], [f32; 3])>) {
+        (self.on, self.zoom, self.moved) = (on, 1.0, [0.0; 3]);
+    }
+
+    /// The camera for a picture of `size` framing the box `bounds`.
     pub fn camera(&self, bounds: ([f32; 3], [f32; 3]), size: [u32; 2]) -> Camera {
-        let bounds = self.on.unwrap_or(bounds);
-        let mut camera = preview::framing_fill(bounds, self.yaw, self.pitch.clamp(-1.5, 1.5), size, 0.8);
+        self.camera_of(bounds, &[], size)
+    }
+
+    /// The camera for a picture of `size` that a model in the box `bounds`
+    /// and reaching to `reach` fills, or the part gone to. Both are of the
+    /// model at rest, so a playing animation does not move the camera.
+    fn camera_of(&self, bounds: ([f32; 3], [f32; 3]), reach: &[[f32; 3]], size: [u32; 2]) -> Camera {
+        let pitch = self.pitch.clamp(-1.5, 1.5);
+        let mut camera = match self.on {
+            None if !reach.is_empty() => preview::framing_reach(bounds, reach, self.yaw, pitch, size, FILL),
+            on => preview::framing_fill(on.unwrap_or(bounds), self.yaw, pitch, size, FILL_BOX),
+        };
         camera.distance *= self.zoom.clamp(0.05, 20.0);
+        camera.target = std::array::from_fn(|i| camera.target[i] + self.moved[i]);
         camera
     }
 }
+
+/// How much of a picture a model fills as it opens, of the side that is
+/// full first.
+const FILL: f32 = 0.86;
+/// The same for a box: a part's, or a thing's whose shape is not known.
+const FILL_BOX: f32 = 0.8;
 
 /// What the tab shows of one tag: shared by the window and the API.
 #[derive(Clone, Debug)]
@@ -557,6 +578,9 @@ pub struct Posed {
     pub things: Vec<fitted::Thing>,
     /// The rest pose's bounds, what it carries with it: the framing.
     pub bounds: ([f32; 3], [f32; 3]),
+    /// The points of the same that stand out furthest: how much of the
+    /// picture it fills.
+    pub reach: Vec<[f32; 3]>,
     pub sphere: ([f32; 3], f32),
     pub markers: Vec<(String, Matrix)>,
     /// The animation sampled, and the frame.
@@ -589,6 +613,9 @@ struct Source {
     hung: HashMap<(String, String), (Result<fitted::Pieces, String>, Vec<String>)>,
 }
 
+/// A model's box, and its points that stand out furthest.
+type Framing = (([f32; 3], [f32; 3]), Arc<[[f32; 3]]>);
+
 /// A built piece and what it was built from.
 struct Built {
     picks: Vec<(String, Option<String>)>,
@@ -602,9 +629,9 @@ struct Built {
     piece: Result<Arc<Piece>, String>,
     /// What of the unsaved geometry the picture shows, and what it cannot.
     notes: Vec<String>,
-    /// The bounds the camera frames: kept while only the geometry changes,
-    /// so an edit does not move the view.
-    framing: Option<([f32; 3], [f32; 3])>,
+    /// The bounds the camera frames, and the points that stand out: kept
+    /// while only the geometry changes, so an edit does not move the view.
+    framing: Option<Framing>,
 }
 
 /// Whether `a` and `b` are the same sections' same meshes.
@@ -663,7 +690,8 @@ impl ModelView {
                 shading: keep.0,
                 bones: keep.1,
                 markers: keep.2,
-                orbit: Orbit { on: None, ..keep.3 },
+                // From the same side, and all of it.
+                orbit: Orbit { yaw: keep.3.yaw, pitch: keep.3.pitch, ..Orbit::default() },
                 fitted: keep.4,
                 ..ViewState::default()
             };
@@ -1135,7 +1163,7 @@ impl App {
             .as_ref()
             .and_then(|s| s.built.as_ref())
             .filter(|b| b.picks == picks)
-            .and_then(|b| b.framing);
+            .and_then(|b| b.framing.clone());
         let disc = self.disc();
         let (mut map, mut files) = self.painted_shown_map()?.open()?;
         let source = self.model_view.source.as_mut().expect("read above");
@@ -1182,7 +1210,7 @@ impl App {
             pickable.forget_decoded();
             return piece;
         }
-        let framing = framing.or_else(|| piece.as_ref().ok().and_then(|p| p.bounds()));
+        let framing = framing.or_else(|| piece.as_ref().ok().and_then(|p| Some((p.bounds()?, p.reach().into()))));
         source.built = Some(Built {
             picks: picks.to_vec(),
             meshes,
@@ -1279,7 +1307,7 @@ impl App {
         let names = piece.node_names.clone();
         let built = self.model_view.source.as_ref().and_then(|s| s.built.as_ref());
         let mut notes = built.map(|b| b.notes.clone()).unwrap_or_default();
-        let framing = built.and_then(|b| b.framing);
+        let framing = built.and_then(|b| b.framing.clone());
         let mut entry = None;
         let frame = state.transport.frame;
         let mut pose = player::rest(rest.len());
@@ -1333,11 +1361,12 @@ impl App {
             }
         }
         let nodes = posed_nodes(&piece.skeleton, &pose, &Matrix::IDENTITY)?;
-        let bounds = framing
-            .or_else(|| piece.bounds())
+        let framing = framing
+            .or_else(|| Some((piece.bounds()?, piece.reach().into())))
             .ok_or("the model has no visible bounds")?;
+        let bounds = framing.0;
         let posed_bounds = preview::posed_bounds(&piece, &nodes);
-        let carried = self.model_carried(&setup, &piece, &nodes, bounds, &mut notes)?;
+        let carried = self.model_carried(&setup, &piece, &nodes, &framing, &mut notes)?;
         let source = self.model_view.source.as_ref().expect("read above");
         let markers = source
             .markers
@@ -1351,6 +1380,7 @@ impl App {
             parents,
             things: carried.things,
             bounds: carried.bounds,
+            reach: carried.reach,
             markers,
             entry,
             frame,
@@ -1885,10 +1915,10 @@ pub fn marker_points(posed: &Posed, camera: &Camera, aspect: f32) -> Vec<(String
 /// window's, so the two read alike).
 pub const BACKGROUND: [f64; 3] = super::anim::BACKGROUND;
 
-/// The camera of a `size` picture of `posed` from `orbit`: it frames the
-/// rest bounds, so a playing animation does not move it.
+/// The camera of a `size` picture of `posed` from `orbit`: the model at
+/// rest fills it, so a playing animation does not move it.
 pub fn camera_for(posed: &Posed, orbit: &Orbit, size: [u32; 2]) -> Camera {
-    orbit.camera(posed.bounds, size)
+    orbit.camera_of(posed.bounds, &posed.reach, size)
 }
 
 /// Textured: the posed model by the native object renderer, with light or
@@ -2089,10 +2119,29 @@ mod tests {
     #[test]
     fn a_slide_takes_the_model_with_it() {
         let bounds = ([-0.5; 3], [0.5; 3]);
-        let mut orbit = Orbit::default();
-        orbit.slide(bounds, [400.0, 300.0], [40.0, -30.0]);
-        let [x, y] = orbit.camera(bounds, [400, 300]).project([0.0; 3], 400.0 / 300.0).unwrap();
-        assert!((x - 0.6).abs() < 1e-3 && (y - 0.4).abs() < 1e-3, "a tenth to the right and up: {x} {y}");
+        // Framed by its box, and by what it reaches.
+        for reach in [vec![], vec![[-0.5, 0.0, 0.0], [0.5, 0.0, 0.0], [0.0, -0.5, 0.0], [0.0, 0.5, 0.0]]] {
+            let mut orbit = Orbit::default();
+            let seen = |orbit: &Orbit| orbit.camera_of(bounds, &reach, [400, 300]);
+            let at = |orbit: &Orbit| seen(orbit).project(seen(&Orbit::default()).target, 400.0 / 300.0).unwrap();
+            orbit.slide(&seen(&orbit), [400.0, 300.0], [40.0, -30.0]);
+            let [x, y] = at(&orbit);
+            assert!((x - 0.6).abs() < 1e-3 && (y - 0.4).abs() < 1e-3, "a tenth to the right and up: {x} {y}");
+            orbit.go_to(None);
+            assert_eq!(orbit, Orbit::default(), "all of it again");
+        }
+    }
+
+    /// The next model is seen from the same side, and all of it: how near
+    /// the one before was looked at is that one's.
+    #[test]
+    fn another_model_opens_whole() {
+        let mut view = ModelView::default();
+        let orbit = &mut view.state_for(TagId(1)).orbit;
+        (orbit.yaw, orbit.zoom, orbit.moved) = (2.0, 6.0, [1.0; 3]);
+        assert_eq!(view.state_for(TagId(1)).orbit.zoom, 6.0);
+        let next = view.state_for(TagId(2)).orbit;
+        assert_eq!(next, Orbit { yaw: 2.0, ..Orbit::default() });
     }
 
     #[test]

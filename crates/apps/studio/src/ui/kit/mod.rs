@@ -48,6 +48,8 @@ pub(crate) mod plot;
 
 pub(crate) mod prose;
 #[cfg(test)]
+mod never;
+#[cfg(test)]
 mod raw;
 #[cfg(test)]
 mod told;

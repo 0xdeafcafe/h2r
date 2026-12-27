@@ -1016,7 +1016,7 @@ impl Studio {
             return;
         }
         // A tool's key held for long only lent the tool.
-        if let Some(key) = app.world_tool_pressed().and_then(WorldTool::key).and_then(interact::key_of)
+        if let Some(key) = app.world_tool_pressed().and_then(WorldTool::chord).and_then(|c| interact::key_of(c.key))
             && !ui.is_key_down(key)
         {
             app.release_world_tool(ui.time());
@@ -1260,8 +1260,9 @@ impl Studio {
                         if app.session.is_open() {
                             actions.push(Action::Navigate(NavAction::Back));
                         }
-                    } else if self.viewport.tools.under_way() {
-                        // The picture puts back what is being dragged.
+                    } else if self.viewport.tools.takes_escape() {
+                        // The picture puts back what is being dragged, or
+                        // clears what is measured.
                         continue;
                     } else if self.viewport.tool_armed() {
                         self.viewport.disarm();

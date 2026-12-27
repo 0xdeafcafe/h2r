@@ -392,7 +392,10 @@ impl Disc {
 /// The whole of `shape` turned to `turn` in a picture of `size`, from
 /// `near` times nearer.
 pub(super) fn seen(shape: Shape, bounds: ([f32; 3], [f32; 3]), turn: [f32; 2], near: f32, size: [u32; 2]) -> Camera {
-    let mut camera = preview::framing_whole(shape, bounds, turn, size, FILL);
+    // An object does not reach the corners of its box, so the box may take
+    // all of the picture.
+    let fill = if matches!(shape, Shape::Object(_)) { 1.0 } else { FILL };
+    let mut camera = preview::framing_whole(shape, bounds, turn, size, fill);
     camera.distance /= near.max(0.05);
     camera
 }

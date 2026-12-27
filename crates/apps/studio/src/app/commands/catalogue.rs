@@ -591,6 +591,10 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("place-tool", M::Level, "Add", i::BOXES, "Place", "Puts the piece picked in the Library where you click", R::Tool(WorldTool::Place)).key(K::Take(WorldTool::Place)),
     def("path-tool", M::Level, "Add", i::BOXES, "Path", "Lays things out along a line you draw on the ground", R::Tool(WorldTool::Path)).key(K::Take(WorldTool::Path)),
     def("volume-tool", M::Level, "Add", i::BOXES, "Volume", "Draws a box that knows when something is inside it", R::Tool(WorldTool::Volume)).key(K::Take(WorldTool::Volume)),
+    def("sound-tool", M::Level, "Add", i::BOXES, "Sound", "Puts a sound where you click: a stream, a fire, the wind", R::Tool(WorldTool::Sound)).key(K::Take(WorldTool::Sound)),
+    def("decal-tool", M::Level, "Add", i::BOXES, "Decal", "Puts a mark on the wall or the ground you click", R::Tool(WorldTool::Decal)).key(K::Take(WorldTool::Decal)),
+    def("camera-tool", M::Level, "Add", i::CLAPPERBOARD, "Camera", "Looks through the level's own cameras, and moves them", R::Tool(WorldTool::Camera)).key(K::Take(WorldTool::Camera)),
+    def("measure-tool", M::Level, "Add", i::BOXES, "Measure", "Click two places to see how far apart they are", R::Tool(WorldTool::Measure)).key(K::Take(WorldTool::Measure)),
     def("ground-tool", M::Level, "Land", i::MOUNTAIN, "Ground", "Shapes the land: hills, cliffs, ramps and water", R::Tool(WorldTool::Ground)).key(K::Take(WorldTool::Ground)),
     def("paint-tool", M::Level, "Land", i::PALETTE, "Paint", "Paints the ground, and lays rocks, plants and animals", R::Tool(WorldTool::Paint)).key(K::Take(WorldTool::Paint)),
     def("place-water", M::Level, "Land", i::MOUNTAIN, "Water", "Draws a sheet of water, a filled hollow or a stream", R::Tool(WorldTool::Water)).key(K::Take(WorldTool::Water)).when(water),
@@ -923,7 +927,7 @@ mod tests {
         let ids = |menu: Menu| -> Vec<&str> { groups(menu).into_iter().flat_map(|(_, ids)| ids).collect() };
         let level: Vec<&str> = groups(Menu::Level).into_iter().map(|(name, _)| name).collect();
         assert_eq!(level, ["Level", "Arrange", "Add", "Land", "Match"]);
-        assert_eq!(ids(Menu::Level)[20..], ["skybox", "fog-tool", "light-tool", "geometry-tool", "building-tool", "squad-tool", "creature-tool", "event-tool"]);
+        assert_eq!(ids(Menu::Level)[24..], ["skybox", "fog-tool", "light-tool", "geometry-tool", "building-tool", "squad-tool", "creature-tool", "event-tool"]);
         assert_eq!(ids(Menu::Tag), ["tags", "all", "extract", "only-here", "back-to-shared", "text", "fonts", "engine-ui", "engine-hud"]);
         assert_eq!(ids(Menu::Animate), ["pose", "new-cinematic", "cinematic-drafts", "films"]);
         assert_eq!(ids(Menu::Tools), ["check", "device-builds", "account", "history", "git", "training", "settings", "kit"]);

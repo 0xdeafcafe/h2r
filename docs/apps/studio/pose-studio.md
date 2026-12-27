@@ -243,7 +243,7 @@ The chip at the picture's top left says what drew it, and
 | Chip | When | `pose.render` |
 |---|---|---|
 | none | the game's renderer drew everything | `quality: "game"`, `gaps: []` |
-| **Not as in the game**, and what is missing in words ([what a picture lacks](level-lights.md#what-a-picture-lacks)) | a part the game's planner left out or refused | `quality: "game"`, `gaps` in full |
+| **2 things not drawn** at its top right, which lists them in Problems ([what a picture lacks](level-lights.md#what-a-picture-lacks)) | a part the game's planner left out or refused | `quality: "game"`, `gaps` in full |
 | **Shown plainly while the game's picture is made** | the load or the first pipelines are not done | (it waits for them) |
 | **Shown plainly**, and why; **Shown plainly** in the status bar asks for it again | the game's renderer cannot draw the character: no `default.xbe` tables, a definition that did not load, nothing of it with a program, or its picture holds none of the character | `quality: "preview"`, a note with the reason |
 

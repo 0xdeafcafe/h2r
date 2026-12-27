@@ -43,6 +43,17 @@ impl Change {
     }
 }
 
+thread_local! {
+    /// The value drawn last has no box, as nothing changes it here.
+    static PLAIN: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether a value nothing changes was drawn since the last call: its row
+/// has no mark either ([`super::form::Property::show`]).
+pub(super) fn plain() -> bool {
+    PLAIN.take()
+}
+
 /// A field's fill and its edge.
 fn well(on: &Touch, change: Change) -> ([f32; 4], [f32; 4]) {
     (on.ease(t::FIELD, t::FIELD_HOVER, t::FIELD), change.edge())
@@ -748,7 +759,8 @@ pub(crate) enum TagHit {
 
 /// A reference to a tag, on one line like every other field: its class's
 /// icon, its path, then open, pick and clear. Its picture is in its
-/// tooltip.
+/// tooltip. One that cannot be changed is its icon, its path and open, with
+/// no box round them.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct TagField<'a> {
     pub id: &'a str,
@@ -771,16 +783,19 @@ pub(crate) struct TagField<'a> {
 
 impl TagField<'_> {
     pub(crate) fn show(&self, ui: &Ui) -> Option<TagHit> {
-        const TOOLS: f32 = 3.0 * size::FIELD;
+        let plain = self.off.is_some();
+        let tools = if plain { 1.0 } else { 3.0 } * size::FIELD;
         let off = theme::off(ui, self.off);
         let [x, y] = ui.cursor_screen_pos();
         let max = [x + self.width, y + size::FIELD];
         let dl = theme::paint();
-        fill(&dl, [x, y], max, if over(ui, [x, y], max) { t::FIELD_HOVER } else { t::FIELD });
+        if !plain {
+            fill(&dl, [x, y], max, if over(ui, [x, y], max) { t::FIELD_HOVER } else { t::FIELD });
+        }
         let none = self.path.is_empty();
         let shown = if none { "None" } else { self.path };
-        let on = touch(ui, &label(shown, self.id), [(self.width - TOOLS).max(1.0), size::FIELD], &self.tip);
-        let mut left = x + space::FIELD;
+        let on = touch(ui, &label(shown, self.id), [(self.width - tools).max(1.0), size::FIELD], &self.tip);
+        let mut left = if plain { x } else { x + space::FIELD };
         if !none {
             icon::draw_at(ui, self.icon, [left, mid(y, size::FIELD, 14.0)], 14.0, 1.0);
             left += 14.0 + space::ICON;
@@ -794,31 +809,37 @@ impl TagField<'_> {
             });
         }
         // A long path keeps its end, the tag's own name.
-        let room = max[0] - TOOLS - left - 2.0;
+        let room = max[0] - tools - left - 2.0;
         let path = theme::fit_middle(ui, shown, room);
-        let ink = if self.missing { t::ERROR } else if none { t::DIM } else { t::TEXT };
+        let ink = if self.missing { t::ERROR } else if none || plain { t::DIM } else { t::TEXT };
         text(ui, &dl, left, y, size::FIELD, room + 1.0, ink, &path);
         drop(off);
         let command = ui.io().key_super() || ui.io().key_ctrl();
         let mut hit = on.clicked.then_some(if command && on.focused { TagHit::Open } else { TagHit::Pick });
-        if !none && self.off.is_none() && (on.key(ui, Key::Delete) || on.key(ui, Key::Backspace)) {
+        if !none && !plain && (on.key(ui, Key::Delete) || on.key(ui, Key::Backspace)) {
             hit = Some(TagHit::Clear);
         }
         let nothing = none.then_some("It refers to no tag");
         let gone = nothing.or(self.missing.then_some("The level has no such tag"));
         for (icon, part, name, does, key, why, answer) in [
             (Icon::FolderOpen, "open", "Open", "Opens the tag in a tab", "Cmd+Return", gone, TagHit::Open),
-            (Icon::Down, "pick", "Pick", "Finds another tag for it", "Return", self.off, TagHit::Pick),
-            (Icon::Close, "clear", "Clear", "Leaves it with no tag", "Delete", self.off.or(nothing), TagHit::Clear),
+            (Icon::Down, "pick", "Pick", "Finds another tag for it", "Return", None, TagHit::Pick),
+            (Icon::Close, "clear", "Clear", "Leaves it with no tag", "Delete", nothing, TagHit::Clear),
         ] {
+            if plain && answer != TagHit::Open {
+                continue;
+            }
             ui.same_line_with_spacing(0.0, 0.0);
             if Tool::new(&format!("{}-{part}", self.id), icon, name, does).key(Bound::Focused(key)).side(size::FIELD).off(why).show(ui) {
                 hit = Some(answer);
             }
         }
-        line(&dl, [x, y], max, if self.missing { t::ERROR } else { self.change.edge() });
+        PLAIN.set(plain);
+        if !plain {
+            line(&dl, [x, y], max, if self.missing { t::ERROR } else { self.change.edge() });
+        }
         finish(ui, &dl, [x, y], max, on.focused, false);
-        if self.off.is_none()
+        if !plain
             && let Some(Carried { what: Cargo::Tag { path, .. }, .. }) = drag::land(ui, [x, y], max, |c| self.judge(c))
         {
             hit = Some(TagHit::Drop(path));
@@ -837,8 +858,9 @@ impl TagField<'_> {
     }
 }
 
-/// A value that is only shown, or that opens what holds it: raw bytes, a
-/// curve, a block of data. It has a field's face and is pressed whole.
+/// A value that is only shown: plain words with no box, for nothing here
+/// changes it. One that [`opens`](Shown::opens) what holds it, a curve or a
+/// block of data, has a field's face and is pressed whole.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Shown<'a> {
     pub id: &'a str,
@@ -850,24 +872,77 @@ pub(crate) struct Shown<'a> {
     /// Room kept clear at its left for a picture the page draws.
     pub lead: f32,
     pub off: Option<&'a str>,
+    /// A press on it opens what holds it.
+    pub pressed: bool,
 }
 
 impl<'a> Shown<'a> {
     pub(crate) fn new(id: &'a str, tip: Tip<'a>, words: &'a str, width: f32) -> Self {
-        Self { id, tip, words, width, change: Change::None, ink: t::TEXT, lead: 0.0, off: None }
+        Self { id, tip, words, width, change: Change::None, ink: t::DIM, lead: 0.0, off: None, pressed: false }
+    }
+
+    /// One that is pressed to open what holds it.
+    pub(crate) fn opens(id: &'a str, tip: Tip<'a>, words: &'a str, width: f32) -> Self {
+        Self { ink: t::TEXT, pressed: true, ..Self::new(id, tip, words, width) }
     }
 
     pub(crate) fn show(&self, ui: &Ui) -> Touch {
         let _off = theme::off(ui, self.off);
         let on = touch(ui, &label(self.words, self.id), [self.width, size::FIELD], &self.tip);
         let dl = theme::paint();
-        let (face, edge) = well(&on, self.change);
-        fill(&dl, on.min, on.max, face);
-        line(&dl, on.min, on.max, edge);
-        let x = on.min[0] + self.lead + space::FIELD;
+        let mut x = on.min[0] + self.lead;
+        if self.pressed {
+            let (face, edge) = well(&on, self.change);
+            fill(&dl, on.min, on.max, face);
+            line(&dl, on.min, on.max, edge);
+            x += space::FIELD;
+        }
+        PLAIN.set(!self.pressed);
         text(ui, &dl, x, on.min[1], size::FIELD, on.max[0] - space::FIELD - x, self.ink, self.words);
         on.ring(ui, &dl, false);
         on
+    }
+}
+
+/// How near a count is to the most there can be: a bar behind the number,
+/// and the most at its right. It turns gold at nine in ten and red when it is
+/// full. Nothing here changes it, so it has no edge.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Limit<'a> {
+    pub id: &'a str,
+    pub tip: Tip<'a>,
+    pub now: usize,
+    pub most: usize,
+    pub width: f32,
+}
+
+impl Limit<'_> {
+    /// The colour of its bar.
+    fn ink(&self) -> [f32; 4] {
+        let shade = |[r, g, b, _]: [f32; 4]| [r * 0.5, g * 0.5, b * 0.5, 1.0];
+        if self.now >= self.most {
+            shade(t::ERROR)
+        } else if self.now * 10 >= self.most * 9 {
+            shade(t::GOLD)
+        } else {
+            t::VALUE
+        }
+    }
+
+    pub(crate) fn show(&self, ui: &Ui) {
+        let now = theme::thousands(self.now);
+        let most = format!("of {}", theme::thousands(self.most));
+        let on = touch(ui, &label(&now, self.id), [self.width, size::FIELD], &self.tip);
+        let dl = theme::paint();
+        fill(&dl, on.min, on.max, t::FIELD);
+        let along = if self.most == 0 { 1.0 } else { (self.now as f32 / self.most as f32).min(1.0) };
+        fill(&dl, on.min, [on.min[0] + (self.width * along).round(), on.max[1]], self.ink());
+        let w = ui.calc_text_size(&most)[0].ceil();
+        let x = on.min[0] + space::FIELD;
+        text(ui, &dl, x, on.min[1], size::FIELD, on.max[0] - w - 2.0 * space::FIELD - x, t::TEXT, &now);
+        text(ui, &dl, on.max[0] - w - space::FIELD, on.min[1], size::FIELD, w + 1.0, t::DIM, &most);
+        PLAIN.set(true);
+        on.ring(ui, &dl, false);
     }
 }
 
@@ -881,6 +956,16 @@ pub(crate) fn note(ui: &Ui, words: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_limit_is_gold_at_nine_in_ten_and_red_when_full() {
+        let ink = |now, most| Limit { id: "faces", tip: Tip::new("Faces", ""), now, most, width: 100.0 }.ink();
+        assert_eq!(ink(61, 100), t::VALUE);
+        assert_eq!(ink(89, 100), t::VALUE);
+        assert_ne!(ink(90, 100), t::VALUE);
+        assert_ne!(ink(90, 100), ink(100, 100));
+        assert_eq!(ink(100, 100), ink(120, 100));
+    }
 
     #[test]
     fn a_reference_takes_only_its_classes() {

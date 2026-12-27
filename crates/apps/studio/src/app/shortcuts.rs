@@ -574,6 +574,10 @@ pub const TABLE: &[Shortcut] = &[
     shell(key("N"), X::Scene, C::Take(T::Squad), "Squad"),
     shell(key("E"), X::Scene, C::Take(T::Creature), "Creature: flocks and herds, and how they go about"),
     shell(key("J"), X::Scene, C::Take(T::Event), "Event"),
+    shell(key("U"), X::Scene, C::Take(T::Sound), "Sound: one with a place of its own"),
+    shell(key("D"), X::Scene, C::Take(T::Decal), "Decal: a mark on a wall or the ground"),
+    shell(key("C"), X::Scene, C::Take(T::Camera), "Camera: the cameras the level has of its own"),
+    shell(shift("R"), X::Scene, C::Take(T::Measure), "Measure: a ruler between two places"),
     shell(key("X"), X::Scene, C::Along(0), "After G, R or S: along X"),
     shell(key("Y"), X::Scene, C::Along(1), "After G, R or S: along Y"),
     shell(key("Z"), X::Scene, C::Along(2), "The game's lighting off and on. After G, R or S: along Z"),
@@ -1606,9 +1610,9 @@ mod tests {
             assert_eq!(text(command), want, "{command:?}");
         }
         for tool in WorldTool::ALL {
-            let Some(k) = tool.key() else { continue };
-            assert_eq!(resolve(X::Viewport, key(k)), Some(C::Take(tool)), "{tool:?}");
-            assert_eq!(resolve(X::Outliner, key(k)), Some(C::Take(tool)), "{tool:?}");
+            let Some(keys) = tool.chord() else { continue };
+            assert_eq!(resolve(X::Viewport, keys), Some(C::Take(tool)), "{tool:?}");
+            assert_eq!(resolve(X::Outliner, keys), Some(C::Take(tool)), "{tool:?}");
         }
         assert_eq!(resolve(X::Viewport, key("X")), Some(C::Along(0)));
         assert_eq!(resolve(X::MeshEdit, key("X")), None);

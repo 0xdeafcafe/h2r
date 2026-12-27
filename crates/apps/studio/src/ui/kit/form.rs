@@ -8,7 +8,7 @@ use std::cell::RefCell;
 use dear_imgui_rs::{Key, Ui};
 
 use super::drag::{self, Cargo, Carried};
-use super::field::Change;
+use super::field::{self, Change};
 use super::icon::{self, Icon};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, RAILS, size, space};
@@ -44,7 +44,8 @@ pub(crate) struct Property<'a> {
     pub value: &'a str,
     pub selected: bool,
     /// It says something nothing changes, a length or an offset: in an
-    /// inspector it has no mark and takes no value.
+    /// inspector it has no mark and takes no value. A row whose field is
+    /// drawn plain ([`super::field::Shown`]) is so by itself.
     pub fixed: bool,
     pub off: Option<&'a str>,
 }
@@ -142,8 +143,9 @@ impl Property<'_> {
     }
 
     /// Draw it as an inspector does: the name right-aligned, the field,
-    /// and at the right the mark that says it was changed. `field` draws
-    /// the field in the width it is given, with the name's part.
+    /// and at the right the mark that says it was changed, which a value
+    /// that nothing changes has not. `field` draws the field in the width it
+    /// is given, with the name's part.
     pub(crate) fn show(&self, ui: &Ui, field: impl FnOnce(f32, &Touch)) -> RowHit {
         let [x, y] = ui.cursor_screen_pos();
         let room = ui.content_region_avail()[0];
@@ -154,9 +156,11 @@ impl Property<'_> {
         let trail = size::MARKER + 2.0 * space::FIELD;
         let top = mid(y, size::PROPERTY, size::FIELD);
         ui.set_cursor_screen_pos([x + label_w, top]);
+        field::plain();
         ui.group(|| field((room - label_w - trail).max(1.0), &name));
         let foot = (ui.item_rect_max()[1] + top - y).max(y + size::PROPERTY);
-        if !self.fixed {
+        let plain = field::plain() && self.change == Change::None;
+        if !self.fixed && !plain {
             self.mark(ui, x + room, y, &mut hit);
             self.take_value(ui, [x, y], [x + room, foot], &mut hit);
         }

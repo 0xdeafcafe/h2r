@@ -11,11 +11,13 @@ use level_objects::host::Lacks;
 use crate::api::checks::Severity;
 use crate::app::App;
 use crate::app::art_reads::MapKey;
-use crate::app::picture_lacks::{Lack, What, grouped, is_plain, words};
+use crate::app::picture_lacks::{Lack, What, grouped, is_plain, line};
 use crate::app::problems::{Problem, source_of};
 
 /// The area of the rows in Problems.
 pub const AREA: &str = "pictures";
+/// How each row begins.
+const IN_PICTURE: &str = "In the picture of ";
 
 /// How many objects have rows, the last pictured last.
 const OBJECTS: usize = 16;
@@ -88,8 +90,9 @@ impl App {
         }
     }
 
-    /// A row for each of `lacks`, a layer each. It opens the material, the
-    /// painted picture, or the object where neither is known.
+    /// A row for each thing the picture lacks, as many as it says over it.
+    /// It opens the material, the painted picture, or the object where
+    /// neither is known.
     fn lack_rows(&self, object: TagId, lacks: &[Lack]) -> Vec<Problem> {
         let target = self.leaf_of(object).unwrap_or_else(|| "an object".to_owned());
         let name = |tag| self.leaf_of(tag);
@@ -102,25 +105,20 @@ impl App {
                 _ => object,
             };
             let asset = self.shown_tags().tag(tag).map(|t| format!("tag:{}:{}", ::tags::defs::fourcc_text(t.group), t.name));
-            let one = [Lack::new(what, "")];
-            let message = words(&one, name).pop().unwrap_or_default();
-            let times = if layer { count } else { 1 };
-            for n in 1..=times {
-                let of = if layer && count > 1 { format!(" ({n} of {count})") } else { String::new() };
-                rows.push(Problem {
-                    source: source_of(AREA),
-                    area: AREA.to_owned(),
-                    code: if layer { "picture.layer" } else { "picture.left_out" }.to_owned(),
-                    severity: Severity::Note,
-                    message: format!("In the picture of {target}, {message}{of}"),
-                    target: target.clone(),
-                    path: None,
-                    asset: asset.clone(),
-                    tool: None,
-                    field: None,
-                    at: None,
-                });
-            }
+            let message = line(what, count, &name);
+            rows.push(Problem {
+                source: source_of(AREA),
+                area: AREA.to_owned(),
+                code: if layer { "picture.layer" } else { "picture.left_out" }.to_owned(),
+                severity: Severity::Note,
+                message: format!("{IN_PICTURE}{target}, {message}"),
+                target: target.clone(),
+                path: None,
+                asset,
+                tool: None,
+                field: None,
+                at: None,
+            });
         }
         rows
     }
@@ -131,18 +129,19 @@ mod tests {
     use super::*;
     use crate::app::picture_lacks::tests::{HEADLIGHTS, pass};
 
-    /// Each layer has a row, the log has each in full once, and a picture
-    /// that lacks nothing any more takes its rows away.
+    /// Each thing has a row, the log has each layer in full once, and a
+    /// picture that lacks nothing any more takes its rows away.
     #[test]
-    fn a_picture_that_lacks_layers_has_a_row_for_each() {
+    fn a_picture_has_a_row_for_each_thing_it_lacks() {
         let mut app = App::new();
         let object = TagId(0xe000_0001);
         let lacks = [pass(HEADLIGHTS, 108, 0), pass(HEADLIGHTS, 108, 1), pass(HEADLIGHTS, 109, 1)];
         // No map is open, so nothing has a name.
-        assert_eq!(app.tell_lacks(object, &lacks), ["2 moving layers of a material are not drawn"]);
+        let told = app.tell_lacks(object, &lacks);
+        assert_eq!(told, ["2 moving layers of a material are not drawn"]);
         let messages: Vec<_> = app.problems.rows.iter().map(|p| p.message.clone()).collect();
-        let row = |n| format!("In the picture of an object, 1 moving layer of a material is not drawn ({n} of 2)");
-        assert_eq!(messages, [row(1), row(2)]);
+        assert_eq!(messages, ["In the picture of an object, 2 moving layers of a material are not drawn"]);
+        assert_eq!(messages.len(), told.len(), "as many as the picture says");
         assert!(messages.iter().all(|m| is_plain(m)) && app.problems.badge().0 == 0, "a note is no fault of the map's");
 
         let logged = |app: &App| app.log().iter().filter(|l| l.debug && l.status.text().contains("ObjectAnimation")).count();
@@ -151,8 +150,8 @@ mod tests {
         assert_eq!(logged(&app), 3, "once");
 
         app.refresh_problems_over(Some("check"), &[]);
-        assert_eq!(app.picture_rows().len(), 2, "a check keeps them");
-        assert_eq!(app.problems.rows.iter().filter(|p| p.area == AREA).count(), 2);
+        assert_eq!(app.picture_rows().len(), 1, "a check keeps it");
+        assert_eq!(app.problems.rows.iter().filter(|p| p.area == AREA).count(), 1);
         assert!(app.tell_lacks(object, &[]).is_empty());
         assert!(app.problems.rows.iter().all(|p| p.area != AREA));
     }

@@ -255,9 +255,9 @@ The renderer names what it leaves out by the numbers of its model
 
 | Where | What it says |
 |---|---|
-| The foot of the picture | **Not as in the game: 2 moving layers of headlights are not drawn**: what is missing, by the name of its material. One or two things; of more, the first and how many are under **Notes** in Problems |
-| Problems | A note for each layer, or for each other thing, of the last 16 objects pictured (area `pictures`). It opens the material, the painted bitmap, or the object when neither is known |
-| Material, its list of what the preview does not show | The same words |
+| The top right of the picture | **2 things not drawn**. Its tooltip names them, and a press lists them in Problems (`parts::left_out`) |
+| Problems | A note for each of those things, of the last 16 objects pictured (area `pictures`): **2 moving layers of headlights are not drawn**. It opens the material, the painted bitmap, or the object when neither is known |
+| Material, its list of what the preview does not show | The words of Problems |
 | The log, with Debug shown | The renderer's text in full, once a map |
 | `left_out` and `gaps` of the agent API | The renderer's text in full |
 

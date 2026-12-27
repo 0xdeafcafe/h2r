@@ -378,7 +378,7 @@ pub(super) fn row(cx: &mut Cx<'_, '_>, at: u32, layout: &Arc<Layout>, r: &Row, f
     let words = well_words(&f);
     let facts = cx.facts(r);
     let tip = Tip::new(&r.label, "Opens the curve editor").note(&facts);
-    let on = Shown { change: cx.change(r), lead: preview, ..Shown::new("curve", tip, &words, width) }.show(ui);
+    let on = Shown { change: cx.change(r), lead: preview, ..Shown::opens("curve", tip, &words, width) }.show(ui);
     let origin = on.min.map(|v| v + 2.0);
     let size = [(preview - 4.0).max(1.0), on.max[1] - on.min[1] - 4.0];
     let blend = if f.is_ranged() { 0.5 } else { 0.0 };
