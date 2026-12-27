@@ -11,6 +11,9 @@
 //! and the agent API refuse for the same reason.
 mod clip;
 mod keys;
+pub(crate) mod navigation;
+
+pub(crate) use navigation::{list_step, pane_context, result_step, tab_focus, tab_step};
 
 use std::cell::RefCell;
 use std::ffi::CStr;
@@ -24,10 +27,16 @@ use crate::app::interact::{Payload, Target};
 use crate::app::shortcuts::{Context, Typing};
 use crate::theme;
 
-pub(crate) use clip::tag_clip;
+pub(crate) use clip::{copy_cursor_row, copy_row, note_clip, tag_clip, take_row_copy};
 #[cfg(feature = "native")]
 pub(crate) use keys::press;
 pub(crate) use keys::{key_of, pressed};
+
+/// A grid also holds its own typed cells for a subsequent Paste.
+pub(crate) fn copy_table(rows: impl IntoIterator<Item = Vec<String>>) {
+    let text = crate::app::interact::table_text(rows);
+    with(|s| s.row_copy = Some(text));
+}
 
 /// The Dear ImGui payload type of every Studio drag.
 const DRAG: &str = "h2studio";
@@ -114,6 +123,11 @@ pub(crate) struct ReviewAsk {
 
 #[derive(Default)]
 struct State {
+    popup: bool,
+    popup_held_keys: bool,
+    tab: Option<(usize, u32, usize)>,
+    row_copy: Option<String>,
+    page: Option<(crate::app::shell::Page, u64)>,
     /// The rows picked in a field panel ([`RowPick`]).
     rows: RowPick,
     /// The field group the clipboard holds, for the row menu's Paste.
@@ -166,6 +180,12 @@ fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
 /// panel's.
 pub(crate) fn begin_frame(popup: bool) {
     with(|s| {
+        s.popup_held_keys = s.popup || popup;
+        s.popup = popup;
+        s.row_copy = None;
+        if popup {
+            s.tab = None;
+        }
         match s.focus.take() {
             Some(panel) => s.focused = Some(panel),
             None if popup => {}
@@ -220,6 +240,70 @@ pub(crate) fn viewport(ui: &Ui) {
 /// The panel that had the focus last frame.
 pub(crate) fn focused() -> Option<Panel> {
     with(|s| s.focused)
+}
+
+/// Read-only text can own a selection without requesting a keyboard.
+pub(crate) fn text_active(ui: &Ui) -> bool {
+    ui.io().want_text_input() || ui.with_bound_context(|| {
+        // SAFETY: this frame has the UI thread's context bound.
+        let ctx = unsafe { &*sys::igGetCurrentContext() };
+        ctx.ActiveId != 0 && ctx.ActiveId == ctx.InputTextState.ID
+    })
+}
+
+/// Escape stops at the innermost owner, even if a popup closed during
+/// NewFrame or a field let go of its active ID on this press.
+pub(crate) fn page_escape(ui: &Ui) -> bool {
+    ui.is_key_pressed_with_repeat(Key::Escape, false)
+        && !with(|s| s.popup_held_keys)
+        && !text_active(ui) && !ui.is_any_item_active()
+        && !crate::ui::kit::keys::steering()
+        && !ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP)
+}
+
+pub(crate) fn consume_escape() {
+    // SAFETY: called on the UI thread in the frame that handled Escape.
+    unsafe {
+        sys::igSetKeyOwner(Key::Escape as sys::ImGuiKey, 1, sys::ImGuiInputFlags_LockUntilRelease as sys::ImGuiInputFlags);
+    }
+}
+
+/// A field being left by Tab, Return or a click keeps its edit.
+/// Only an explicit cancellation of that field can put its text back.
+pub(crate) fn cancelled_edit(ui: &Ui) -> bool {
+    let cancel = ui.is_item_deactivated() && ui.is_key_pressed_with_repeat(Key::Escape, false);
+    if cancel {
+        if ui.is_item_deactivated_after_edit() {
+            crate::ui::toast::push("Edit cancelled. The original text is back");
+        }
+        consume_escape();
+    }
+    cancel
+}
+
+/// A document's last field cannot own keys on the page just opened.
+/// The Library is shared and stays in place while it previews a tag.
+pub(crate) fn enter_page(page: crate::app::shell::Page, level: u64) {
+    with(|s| {
+        let Some(old) = s.page.replace((page, level)) else { return };
+        if old != (page, level) {
+            if old.1 != level || s.focused != Some(Panel::Library) {
+                s.focused = None;
+            }
+            // A tag index, pending review and drag payload all refer to
+            // the source level. Only the clipboard travels between levels.
+            if old.1 != level {
+                s.drag = None;
+                s.dragging = false;
+                s.tab = None;
+            }
+            s.review = None;
+            s.documented = false;
+            s.field = None;
+            s.rows = RowPick::default();
+            s.elements = ElementPick::default();
+        }
+    });
 }
 
 /// The context the keys go to this frame, for the menus.
@@ -507,6 +591,14 @@ pub(crate) fn dragged() -> Option<Payload> {
     with(|s| s.drag.clone())
 }
 
+/// Cancel before any target can accept a release in this frame.
+pub(crate) fn cancel_drag() -> bool {
+    with(|s| {
+        s.dragging = false;
+        s.drag.take().is_some()
+    })
+}
+
 /// After an item: it can be dragged. `payload` is asked for once the drag
 /// starts; `label` is the line that follows the cursor.
 pub(crate) fn drag_source(ui: &Ui, label: &str, payload: impl FnOnce() -> Payload) {
@@ -679,8 +771,8 @@ pub(crate) fn set_system_text(ui: &Ui, text: &str) {
     crate::ui::console::copy_text(ui, text);
 }
 
-/// Put `text` on the clipboard: Dear ImGui's own, which other pages
-/// cannot read (`web::gated`, "Clipboard").
+/// Browser clipboard events exchange this buffer with the system.
+/// A button outside such an event writes only to the local buffer.
 #[cfg(not(feature = "native"))]
 pub(crate) fn set_system_text(ui: &Ui, text: &str) {
     if let Ok(text) = std::ffi::CString::new(text.replace('\0', " ")) {
@@ -754,8 +846,18 @@ mod tests {
         assert_eq!(dragged(), None);
     }
 
-    /// Blind-5 ux #28: Cmd+F goes to a search box that is on screen: the
-    /// focused panel's, else the page's (Game content, UI Screens).
+    #[test]
+    fn escape_drops_the_payload_before_delivery() {
+        with(|s| {
+            s.drag = Some(Payload::Tag("tag:weap:x".into()));
+            s.dragging = true;
+        });
+        assert!(cancel_drag());
+        assert!(dragged().is_none());
+        assert!(!cancel_drag());
+    }
+
+    /// Cmd+F goes to the focused panel's visible search box, else the page's.
     #[test]
     fn find_goes_to_a_search_box_on_screen() {
         use Panel::*;

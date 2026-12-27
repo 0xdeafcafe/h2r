@@ -3531,6 +3531,8 @@ pub const SCRUB_SLOP: f32 = 3.0;
 thread_local! {
     /// The number box being typed in: its item id and its text so far.
     static NUMBER_EDIT: std::cell::RefCell<Option<(u32, String)>> = const { std::cell::RefCell::new(None) };
+    /// Rejected text stays with its box even when another box is edited.
+    static NUMBER_INVALID: RefCell<std::collections::BTreeMap<u32, String>> = const { RefCell::new(std::collections::BTreeMap::new()) };
     /// The press in progress on a box at rest: its id, the value it
     /// started from, the pointer's travel since, and whether it is a scrub
     /// (it moved past [`SCRUB_SLOP`]) or was cancelled with Escape.
@@ -3629,6 +3631,8 @@ struct NumberBox<'a> {
     rest: String,
     speed: f32,
     whole: bool,
+    /// Keep a rejected draft so the caller can explain it.
+    keep_invalid: bool,
     /// The number typed text reads as, for a step from it.
     parse: &'a dyn Fn(&str) -> Option<f64>,
     /// Store typed text; whether the value changed.
@@ -3660,7 +3664,9 @@ fn number_box(ui: &Ui, id: &str, width: f32, letter: Option<&str>, n: NumberBox<
     // While the box is typed in, the text box takes the pointer (the caret,
     // a selection). At rest a press over the whole box is ours first: a
     // release where it was pressed types, a drag scrubs.
-    let typing = NUMBER_REFOCUS.with(Cell::get) == Some(item)
+    let rejected = n.keep_invalid.then(|| NUMBER_INVALID.with_borrow(|drafts| drafts.get(&item).cloned())).flatten();
+    let was_rejected = rejected.is_some();
+    let typing = was_rejected || NUMBER_REFOCUS.with(Cell::get) == Some(item)
         || NUMBER_EDIT.with(|e| e.borrow().as_ref().is_some_and(|(at, _)| *at == item));
     if !typing && !read_only_now() {
         ui.invisible_button(format!("{label}-press"), [w, h]);
@@ -3675,7 +3681,7 @@ fn number_box(ui: &Ui, id: &str, width: f32, letter: Option<&str>, n: NumberBox<
             let rate = if io.key_shift() { 0.1 } else if io.key_alt() { 10.0 } else { 1.0 };
             let travel = travel + io.mouse_delta()[0] * rate;
             let mode = match mode {
-                Scrub::Press if travel.abs() > SCRUB_SLOP => Scrub::Moving,
+                Scrub::Press if ui.mouse_drag_delta_with_threshold(dear_imgui_rs::MouseButton::Left, 0.0)[0].abs() > SCRUB_SLOP => Scrub::Moving,
                 m => m,
             };
             let mode = if mode == Scrub::Moving && ui.is_key_pressed(Key::Escape) {
@@ -3722,6 +3728,7 @@ fn number_box(ui: &Ui, id: &str, width: f32, letter: Option<&str>, n: NumberBox<
     }
     let mut text = NUMBER_EDIT
         .with(|e| e.borrow().as_ref().filter(|(at, _)| *at == item).map(|(_, t)| t.clone()))
+        .or(rejected)
         .unwrap_or_else(|| n.rest.clone());
     let sheet = SHEET_NUMBERS.get();
     let inset = match letter {
@@ -3763,23 +3770,36 @@ fn number_box(ui: &Ui, id: &str, width: f32, letter: Option<&str>, n: NumberBox<
         paint().add_text([x0 + pad_x, text_top(ui, y0, h)], ink(FAINT), l);
     }
     let active = ui.is_item_active();
-    if active {
-        let shift = ui.io().key_shift();
-        let step = [(Key::UpArrow, true), (Key::DownArrow, false)]
-            .into_iter()
-            .find(|(k, _)| ui.is_key_pressed(*k))
-            .map(|(_, up)| number_step(up, shift));
-        if ui.is_key_pressed(Key::Tab) {
+    let escaped = ui.is_key_pressed(Key::Escape);
+    let deactivated = ui.is_item_deactivated();
+    let tab = active && ui.is_key_pressed(Key::Tab);
+    let step = active.then(|| {
+        [(Key::UpArrow, true), (Key::DownArrow, false)].into_iter().find(|(key, _)| ui.is_key_pressed(*key))
+            .map(|(_, up)| number_step(up, ui.io().key_shift()))
+    }).flatten();
+    let cancel = escaped && (active || deactivated || (was_rejected && keyboard_focus(ui)));
+    let edited = text.trim() != n.rest.trim();
+    let invalid = n.keep_invalid && !cancel && edited && (was_rejected || tab || step.is_some() || deactivated) && (n.parse)(&text).is_none();
+    if invalid {
+        NUMBER_INVALID.with_borrow_mut(|drafts| drafts.insert(item, text.clone()));
+        if deactivated && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter)) {
+            NUMBER_REFOCUS.set(Some(item));
+        }
+    } else if was_rejected {
+        NUMBER_INVALID.with_borrow_mut(|drafts| drafts.remove(&item));
+    }
+    if active && !(n.keep_invalid && cancel) {
+        if tab {
             // Tab commits what is typed as it moves on, whether or not the
             // focus has left the box by the time it is read.
-            if text.trim() != n.rest.trim() {
+            if edited && !invalid {
                 changed |= (n.typed)(&text);
             }
             NUMBER_EDIT.with(|e| *e.borrow_mut() = None);
-        } else if let Some(step) = step {
+        } else if let Some(step) = step.filter(|_| !invalid) {
             // Step from what is typed, then take the keys back next frame
             // with the stepped value selected.
-            let from = (n.parse)(&text).unwrap_or(n.value);
+            let from = if n.keep_invalid && !edited { n.value } else { (n.parse)(&text).unwrap_or(n.value) };
             changed |= (n.set)(from + step);
             NUMBER_EDIT.with(|e| *e.borrow_mut() = None);
             NUMBER_REFOCUS.with(|r| r.set(Some(item)));
@@ -3792,8 +3812,6 @@ fn number_box(ui: &Ui, id: &str, width: f32, letter: Option<&str>, n: NumberBox<
     } else {
         // Escape puts the value back (Dear ImGui reverts the text); any
         // other way out commits what was typed.
-        let escaped = ui.is_key_pressed(Key::Escape);
-        let deactivated = ui.is_item_deactivated();
         if escaped || deactivated {
             NUMBER_EDIT.with(|e| {
                 let mut e = e.borrow_mut();
@@ -3802,7 +3820,7 @@ fn number_box(ui: &Ui, id: &str, width: f32, letter: Option<&str>, n: NumberBox<
                 }
             });
         }
-        if deactivated && !escaped && text.trim() != n.rest.trim() {
+        if deactivated && !escaped && edited && !invalid {
             changed |= (n.typed)(&text);
         }
     }
@@ -3817,6 +3835,14 @@ fn parse_number(text: &str) -> Option<f64> {
         Some(hex) => u64::from_str_radix(hex, 16).ok().map(|v| v as f64),
         None => t.parse::<f64>().ok().or_else(|| sum(t)).filter(|v| v.is_finite()),
     }
+}
+
+/// The float in the field's own units. A suffix names the displayed scale.
+fn parse_number_with_unit(text: &str, unit: &str) -> Option<f64> {
+    let (text, unit) = (text.trim(), unit.trim());
+    parse_number(text)
+        .or_else(|| if unit.is_empty() { None } else { parse_number(text.strip_suffix(unit)?) })
+        .filter(|&value| (value as f32).is_finite())
 }
 
 /// `+ - * /` and brackets over decimal numbers, with the usual order.
@@ -3878,7 +3904,28 @@ fn sum(text: &str) -> Option<f64> {
 
 #[cfg(test)]
 mod sum_tests {
-    use super::parse_number;
+    use super::{parse_number, parse_number_with_unit};
+
+    #[test]
+    fn typed_units_use_the_displayed_scale_and_keep_arithmetic() {
+        for (text, unit, value) in [
+            ("12*3", "m", 36.0),
+            ("(1 + 2)/4 world units", "world units", 0.75),
+            (" -2*-3° a second ", "° a second", 6.0),
+            ("25%", "%", 25.0),
+            ("0x10px", "px", 16.0),
+            ("7.5 frames", " frames", 7.5),
+        ] {
+            assert_eq!(parse_number_with_unit(text, unit), Some(value), "{text}");
+        }
+    }
+
+    #[test]
+    fn typed_units_reject_mismatches_and_non_finite_float_values() {
+        for text in ["", "4 cm", "4 m + 2 m", "1/0 m", "NaN m", "1e99 m"] {
+            assert_eq!(parse_number_with_unit(text, "m"), None, "{text}");
+        }
+    }
 
     #[test]
     fn a_number_box_takes_a_sum() {
@@ -3908,14 +3955,25 @@ pub fn number_f32_shown(
     decimals: usize,
     shown: Option<&str>,
 ) -> bool {
-    number_f32_box(ui, id, v, width, speed, decimals, None, shown)
+    number_f32_box(ui, id, v, width, speed, decimals, None, shown, None)
+}
+
+/// A float field that accepts its displayed unit and reports a rejected draft.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn number_f32_with_unit(
+    ui: &Ui, id: &str, v: &mut f32, width: f32, speed: f32, decimals: usize, shown: Option<&str>, unit: &str,
+) -> (bool, bool) {
+    let changed = number_f32_box(ui, id, v, width, speed, decimals, None, shown, Some(unit));
+    let item = ui.get_id(hidden(id).as_ref()).raw();
+    let invalid = NUMBER_INVALID.with_borrow(|drafts| drafts.contains_key(&item));
+    (changed, invalid)
 }
 
 /// [`number_f32`] with its component `letter` faint inside the box's
 /// left (a vector's `X`, a range's `min`).
 #[allow(clippy::too_many_arguments)]
 pub fn number_f32_lettered(ui: &Ui, id: &str, v: &mut f32, width: f32, speed: f32, decimals: usize, letter: Option<&str>) -> bool {
-    number_f32_box(ui, id, v, width, speed, decimals, letter, None)
+    number_f32_box(ui, id, v, width, speed, decimals, letter, None, None)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -3928,7 +3986,12 @@ fn number_f32_box(
     decimals: usize,
     letter: Option<&str>,
     shown: Option<&str>,
+    unit: Option<&str>,
 ) -> bool {
+    let parse = |text: &str| match unit {
+        Some(unit) => parse_number_with_unit(text, unit),
+        None => parse_number(text),
+    };
     let cell = Cell::new(*v);
     let put = |x: f64| {
         let x = x as f32;
@@ -3950,8 +4013,9 @@ fn number_f32_box(
             }, str::to_owned),
             speed,
             whole: false,
-            parse: &parse_number,
-            typed: &|s| parse_number(s).is_some_and(put),
+            keep_invalid: unit.is_some(),
+            parse: &parse,
+            typed: &|s| parse(s).is_some_and(put),
             set: &put,
         },
     );
@@ -3979,6 +4043,7 @@ pub fn number_i64(ui: &Ui, id: &str, v: &mut i64, width: f32, speed: f32, lo: i6
             rest: v.to_string(),
             speed,
             whole: true,
+            keep_invalid: false,
             parse: &parse_number,
             typed: &|s| parse_number(s).is_some_and(put),
             set: &put,
@@ -4020,6 +4085,7 @@ pub fn number_whole(ui: &Ui, id: &str, v: &mut f64, width: f32, speed: f32, lo: 
             rest: format!("{:.0}", *v),
             speed,
             whole: true,
+            keep_invalid: false,
             parse: &parse_number,
             typed: &typed,
             set: &set,
@@ -4060,6 +4126,7 @@ pub fn number_hex(ui: &Ui, id: &str, v: &mut u64, width: f32, bytes: usize) -> b
             rest: format!("0x{:0w$X}", *v, w = 2 * bytes),
             speed: 1.0,
             whole: true,
+            keep_invalid: false,
             parse: &parse_number,
             typed: &typed,
             set: &set,

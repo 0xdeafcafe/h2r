@@ -29,7 +29,7 @@ Route (a) is the design: one editor, one look, and each native part moves to the
 | `tags` | definitions, schema, field registry, decoders | `repo/*` uses the filesystem; the registry is `include_str!` and `OnceLock` | clean |
 | `content`, `host-dirs` | pulled in by `tags` | filesystem and `process::id` behind calls the browser does not make; `host-dirs` reads only the environment | clean |
 | `h2-web` | `WebDoc`, `api`, `ranges` | the page imports (`h2w.read_at`) and `h2w_*` exports, behind its `module` feature, and the boot load behind `boot`, both of which Studio leaves off | clean |
-| `dear-imgui-rs`, `-wgpu`, `-winit` 0.23 | the UI | `wasm` feature: cimgui from the `imgui-sys-v1` provider; no test engine, multi-viewport, clipboard or ini file on wasm32; the font atlas needs `wasm-font-atlas-experimental` | clean with the provider |
+| `dear-imgui-rs`, `-wgpu`, `-winit` 0.23 | the UI | `wasm` feature: cimgui from the `imgui-sys-v1` provider; no test engine, multi-viewport, native clipboard backend or ini file on wasm32; the font atlas needs `wasm-font-atlas-experimental` | clean with the provider |
 | `editor-core`, `workspace`, `scenario-edit` without `native-preview`, `anim-edit`, `sound-edit`, `bitmap-edit`, `geometry-edit`, `hopper-edit`, `hud-edit`, `content-kit` | the tools' documents | none in the build: files go through `hostfs`, zstd through `zstd-any`, clocks through `timeline::host_clock`; the page gives them the open map's file, with the bytes the tag document reads ([studio-crates.md](studio-crates.md#opening-a-map-in-a-document)) | clean |
 | `scenario-edit` with `native-preview` | the viewport | wgpu and native-render ([studio-crates.md](studio-crates.md#the-viewport)) | hard |
 | `studio` (`native`) | the rest of `h2studio` | the test engine, `rfd` (through `host-shell`), the agent API's Unix socket and threads, `libc::kill`, `std::process::Command`, `portable-pty`, `cpal`, `ureq` with TLS, `std::fs` paths, multi-viewport | gated by the `native` feature |
@@ -60,6 +60,23 @@ sequenceDiagram
 - The page's importmap points `imgui-sys-v1` and `env` at the provider's wrapper, which owns one fixed 512 MiB `WebAssembly.Memory` (`memory_mib` in `scripts/studio-web.sh`) and the function table. Rust's data and stack sit below 64 MiB, the provider's `GLOBAL_BASE`; Rust's table entries start at 4096. The global allocator is `dear_imgui_rs::sys::WasmProviderAllocator` (`studio-web`).
 - `run::start` sets a panic hook that writes to the console and the page's status line, makes the page's `performance.now()` and `Date.now()` the host clock (`page::install_clock`), makes the window on `#studio-canvas` with `WindowAttributesExtWebSys::with_canvas`, and runs `EventLoopExtWebSys::spawn_app`. The device is made in a `spawn_local` task (`gfx::GfxContext::new` on `gfx::context::web_instance`, with `GfxOptions::web()` set first: the game's own features and limits, and no compile threads or cache file) and handed to the loop through a thread-local.
 - Each frame follows `h2studio`'s `Win::draw`: `prepare_frame`, `Context::frame`, `WebStudio::frame`, `prepare_render`, `try_render` into one render pass, `present`. After the frame, the shell's `Request`s go to the page: the file picker, a download, a link.
+
+### Clipboard
+
+With the canvas focused, use the browser’s Copy, Cut and Paste commands or
+Cmd or Ctrl with C, X and V. An active text field owns the command, even
+when read-only. Otherwise the focused pane handles it through Studio’s
+shortcut table. Studio exports placements and groups of fields as tab-separated
+text and list entries as JSON. It keeps its typed clip for a matching paste.
+A paste without readable plain text leaves the selection alone.
+
+`crates/apps/studio/src/web/run/events.rs` captures the three shortcuts
+before winit can cancel them. Only the trusted clipboard event runs the
+command. It finishes pending input and runs the control in an input frame
+while the browser still grants access to `clipboardData`. `web/editor.rs`
+collects Studio’s outgoing text in that frame. `web/clipboard.rs` isolates
+the result so a declined copy or cut cannot publish an earlier selection.
+Buttons that only set the local clipboard stay within the page.
 
 ## How files get in
 
@@ -584,7 +601,7 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | Screenshots and scripted input | Dear ImGui's test engine is native-only | none |
 | Windows outside the main window | no multi-viewport on one canvas | panes dock inside the page |
 | The browser's own keys | it may keep the keys that open, close and change its own tabs | a tab's cross and the middle button |
-| The computer's clipboard | dear-imgui-rs 0.23 wires none on wasm32 | copying works inside the page |
+| Clipboard access outside a browser command | The page exchanges plain text during a [browser clipboard event](#clipboard) | Use the browser’s shortcuts with the field or pane in focus |
 | The layout from visit to visit | the native build's is in a file on disk | the default panes each visit |
 
 The document's own rules:

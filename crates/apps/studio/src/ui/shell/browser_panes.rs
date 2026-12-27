@@ -102,7 +102,8 @@ fn log(cx: &mut Cx<'_, '_>) {
         interact::set_system_text(ui, &text.join("\n"));
     }
     let pick = &mut state.pick;
-    lines::list(ui, "##browser-log", cx.room, shown.len(), grown, None, |n| {
+    let reveal = pick.navigate(ui, cx.focused, shown.len());
+    lines::list(ui, "##browser-log", cx.room, shown.len(), grown, reveal, |n| {
         let line = shown[n];
         let ink = if matches!(line.status, Status::Error(_)) { t::ERROR } else { t::TEXT };
         lines::line(ui, "browser-log", n, pick, &clock(line.at), &words(line), ink, false);

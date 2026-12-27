@@ -183,8 +183,8 @@ pub(super) fn draw(ui: &Ui, shell: &Shell, app: &mut App, r: Rect, focused: bool
         for &i in &shown {
             let e = &entries[i];
             ui.set_cursor_screen_pos([left, y]);
-            let hit = doc_tab(e, Some(i) == front, focused).show(ui, widths[i]);
-            asked = hit.map(|hit| (i, Did::Hit(hit))).or(asked);
+            let hit = doc_tab(e, Some(i) == front, focused).show_in(ui, widths[i], i, entries.len());
+            asked = hit.map(|(to, hit)| (to, Did::Hit(hit))).or(asked);
             let area = popup_anchor::Rect { min: [left, y], max: [left + widths[i], y + size::TAB] };
             if let Some(Doc::Tag(id)) = document(e.page)
                 && let Some(tag) = app.tags.tag(id)
@@ -196,7 +196,7 @@ pub(super) fn draw(ui: &Ui, shell: &Shell, app: &mut App, r: Rect, focused: bool
                 preview::offer(ui, &::tags::repo::TagKey::new(tag.group, &tag.name), &e.tip);
             }
             let list = format!("##{}-menu", e.id);
-            if hit == Some(TabHit::Menu) {
+            if hit == Some((i, TabHit::Menu)) {
                 popup_anchor::open_popup_from(ui, &list, area);
             }
             if let Some(_menu) = menu::popup(ui, &list)

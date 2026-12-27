@@ -259,7 +259,8 @@ impl Devices {
             return;
         }
         let pick = &mut self.watch.pick;
-        lines::list(ui, "##device-game-log", room, lines.len(), true, None, |n| {
+        let reveal = pick.navigate(ui, cx.focused, lines.len());
+        lines::list(ui, "##device-game-log", room, lines.len(), true, reveal, |n| {
             let line = &live.log[lines[n]];
             lines::line(ui, "device-game-line", n, pick, &told::clock(line.at_s), &format!("{}: {}", line.from, line.words), ink(line.level), false);
         });

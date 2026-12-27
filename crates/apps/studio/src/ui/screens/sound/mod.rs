@@ -119,7 +119,8 @@ fn front(app: &App) -> Option<u64> {
 
 /// Whether the keyboard is the Sound's.
 pub(in crate::ui) fn has_keys(app: &App) -> bool {
-    front(app).is_some()
+    use crate::ui::interact;
+    front(app).is_some() && interact::pane_context(app.front_page(), interact::focused()).is_none()
 }
 
 /// Whether a stretch or a clip of sound `id` is picked.

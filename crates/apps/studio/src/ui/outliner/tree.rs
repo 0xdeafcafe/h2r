@@ -16,7 +16,10 @@
 //! the lines ([`Build`]) and turns a [`Hit`] into its action.
 use std::collections::BTreeSet;
 
-use dear_imgui_rs::{Key, ListClipper, Ui};
+use dear_imgui_rs::{ListClipper, Ui};
+use crate::ui::interact::navigation::{Step, tree_step};
+#[cfg(test)]
+use crate::ui::interact::navigation::{Arrow, step};
 use scenario_edit::BlockKind;
 
 use crate::theme::{self, icon};
@@ -257,48 +260,6 @@ pub fn match_ranges(query: &str, text: &str) -> Vec<(usize, usize)> {
     merged
 }
 
-/// An arrow key on the tree.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Arrow {
-    Up,
-    Down,
-    Left,
-    Right,
-}
-
-/// What an arrow does from row `at` of rows shaped `(depth, open)`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Step {
-    Move(usize),
-    Open(usize),
-    Close(usize),
-}
-
-/// Up and Down move a row; Right opens a closed fold or goes into an open
-/// one; Left closes an open fold or goes to the head it is under. With no
-/// row yet, any arrow takes the first.
-pub fn step(shape: &[(u8, Option<bool>)], at: Option<usize>, arrow: Arrow) -> Option<Step> {
-    let n = shape.len();
-    if n == 0 {
-        return None;
-    }
-    let Some(at) = at.filter(|&i| i < n) else { return Some(Step::Move(0)) };
-    let (depth, open) = shape[at];
-    match arrow {
-        Arrow::Up => at.checked_sub(1).map(Step::Move),
-        Arrow::Down => (at + 1 < n).then_some(Step::Move(at + 1)),
-        Arrow::Right => match open {
-            Some(false) => Some(Step::Open(at)),
-            Some(true) => (at + 1 < n && shape[at + 1].0 > depth).then_some(Step::Move(at + 1)),
-            None => None,
-        },
-        Arrow::Left => match open {
-            Some(true) => Some(Step::Close(at)),
-            _ => (0..at).rev().find(|&i| shape[i].0 < depth).map(Step::Move),
-        },
-    }
-}
-
 /// The group head to pin at the pane's top when row `first` is the
 /// topmost in view: the head it is under, when that head has scrolled out.
 pub fn sticky(lines: &[Line], first: Option<usize>) -> Option<usize> {
@@ -411,17 +372,8 @@ pub fn draw(ui: &Ui, state: &mut TreeState, lines: &[Line], reveal: Option<usize
     // The arrows, while the tree has the keys and nothing is typed in.
     let mut scroll_to = reveal;
     if focused && !ui.is_any_item_active() {
-        let arrow = [
-            (Key::UpArrow, Arrow::Up),
-            (Key::DownArrow, Arrow::Down),
-            (Key::LeftArrow, Arrow::Left),
-            (Key::RightArrow, Arrow::Right),
-        ]
-        .into_iter()
-        .find(|(k, _)| ui.is_key_pressed(*k))
-        .map(|(_, a)| a);
-        let shape: Vec<(u8, Option<bool>)> = lines.iter().map(|l| (l.depth, l.open)).collect();
-        match arrow.and_then(|a| step(&shape, at, a)) {
+        let shape = || lines.iter().map(|l| (usize::from(l.depth), l.open)).collect();
+        match tree_step(ui, at, lines.len(), (view_h / row_h) as usize, shape) {
             Some(Step::Move(i)) => {
                 state.cursor = Some(lines[i].key.clone());
                 out.moved = Some(i);

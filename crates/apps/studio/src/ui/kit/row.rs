@@ -215,6 +215,7 @@ impl<'a> Row<'a> {
         let a = [x, y];
         let b = [x + w, y + size::ROW];
         let on = row_touch(ui, &label(self.words, self.id), w - trail, &Tip::new(self.words, self.does).note(self.note), disabled);
+        crate::ui::interact::copy_row(ui, &[self.words]);
         let dl = theme::paint();
         let face = Touch { hovered: on.hovered || (!disabled && trail > 0.0 && over(ui, [on.max[0], y], b)), ..on };
         let lit = !disabled && row_lit(&on, self.selected, self.focused);
@@ -455,7 +456,7 @@ pub(crate) fn table_row_with(
     let _off = theme::off(ui, off);
     let words = cells.first().copied().unwrap_or("");
     let tip = Tip::new(words, cells.get(1).copied().unwrap_or(""));
-    drawn_row(ui, id, &tip, columns, selected, focused, |n, [x, y], w, ink| {
+    let hit = drawn_row(ui, id, &tip, columns, selected, focused, |n, [x, y], w, ink| {
         let lead = match icon.filter(|_| n == 0) {
             Some(icon) if w >= space::EDGE + size::ICON => {
                 let alpha = if ink == t::DISABLED { DISABLED_ICON } else { 1.0 };
@@ -465,7 +466,9 @@ pub(crate) fn table_row_with(
             _ => 0.0,
         };
         cell(ui, &columns[n], [x + lead, y], w - lead, size::ROW, ink, cells.get(n).copied().unwrap_or(""));
-    })
+    });
+    crate::ui::interact::copy_row(ui, cells);
+    hit
 }
 
 /// A table's row whose cells the page draws, for one that holds more than
@@ -528,7 +531,9 @@ impl ChoiceRow<'_> {
         let disabled = theme::off_now().is_some() || theme::read_only_now();
         let part = |id: &str, a: f32, b: f32| {
             ui.set_cursor_screen_pos([x + a, y]);
-            row_touch(ui, &label(words, id), b - a, &Tip::new(words, "").key(Bound::Focused("Return")), disabled)
+            let hit = row_touch(ui, &label(words, id), b - a, &Tip::new(words, "").key(Bound::Focused("Return")), disabled);
+            crate::ui::interact::copy_row(ui, self.cells);
+            hit
         };
         let mut on = if from > 0.0 {
             part(id, 0.0, from)

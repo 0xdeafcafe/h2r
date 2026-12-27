@@ -2,7 +2,7 @@
 //! under another. A click picks a line, Shift and a click or a drag picks a
 //! run, and the page copies them.
 
-use dear_imgui_rs::{ItemHoveredFlags, Key, ListClipper, MouseButton, Ui, WindowHoveredFlags};
+use dear_imgui_rs::{ItemHoveredFlags, Key, ListClipper, MouseButton, PopupQueryFlags, Ui};
 
 use super::tips::{self, Tip};
 use super::tokens::{self as t, space};
@@ -67,17 +67,37 @@ impl Pick {
         }
     }
 
-    /// Whether Copy was pressed for the log: in the pane with the keyboard
-    /// (`focused`), or with the pointer over it. Escape there drops the
-    /// lines picked.
+    /// Only the pane holding the keyboard can copy or clear a range.
     pub(crate) fn keys(&mut self, ui: &Ui, focused: bool) -> bool {
-        if ui.io().want_text_input() || !(focused || ui.is_window_hovered_with_flags(WindowHoveredFlags::CHILD_WINDOWS)) {
+        if !owns_keys(ui, focused) {
             return false;
         }
         if ui.is_key_pressed_with_repeat(Key::Escape, false) {
             self.clear();
         }
-        (ui.io().key_super() || ui.io().key_ctrl()) && ui.is_key_pressed_with_repeat(Key::C, false)
+        command(ui) && ui.is_key_pressed_with_repeat(Key::C, false)
+    }
+
+    /// Return the line to reveal once, leaving the scroll position alone
+    /// between presses. A log never acquires the keys on hover.
+    pub(crate) fn navigate(&mut self, ui: &Ui, focused: bool, count: usize) -> Option<usize> {
+        if !owns_keys(ui, focused) || self.dragging || super::keys::steering() {
+            return None;
+        }
+        let last = count.checked_sub(1)?;
+        if command(ui) && ui.is_key_pressed_with_repeat(Key::A, false) {
+            (self.anchor, self.end) = (Some(0), last);
+            return None;
+        }
+        let page = (ui.content_region_avail()[1] / LINE) as usize;
+        let to = crate::ui::interact::list_step(ui, self.anchor.map(|_| self.end), count, page)?;
+        self.move_to(to, last, ui.io().key_shift());
+        Some(to)
+    }
+
+    fn move_to(&mut self, to: usize, last: usize, extend: bool) {
+        self.anchor = Some(if extend { self.anchor.unwrap_or(to).min(last) } else { to });
+        self.end = to;
     }
 
     /// What Copy says: `Copy 3 lines` with lines picked, else `all`.
@@ -90,6 +110,15 @@ impl Pick {
     }
 }
 
+fn owns_keys(ui: &Ui, focused: bool) -> bool {
+    focused && !crate::ui::interact::text_active(ui) && !ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP)
+}
+
+fn command(ui: &Ui) -> bool {
+    let io = ui.io();
+    (io.key_super() || io.key_ctrl()) && !io.key_shift() && !io.key_alt()
+}
+
 /// `count` lines in `size`, those in sight drawn by `draw`. `show` is
 /// brought to the middle; with none, a log that has `grown` keeps its end
 /// in sight while it was.
@@ -97,7 +126,7 @@ pub(crate) fn list(ui: &Ui, id: &str, size: [f32; 2], count: usize, grown: bool,
     scroll(ui, id, size, || {
         let _mono = theme::push_code(ui);
         let end = (show.is_none() && grown && ui.scroll_y() >= ui.scroll_max_y() - 1.0).then(|| count.checked_sub(1)).flatten();
-        let to = show.or(end);
+        let to = show.filter(|&n| n < count).or(end);
         tight(ui, || {
             let mut rows = ListClipper::new(count).items_height(LINE).begin(ui);
             if let Some(n) = to {
@@ -162,6 +191,18 @@ pub(crate) fn short_paths(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shift_keeps_the_anchor_across_direction_changes_and_shorter_logs() {
+        let mut pick = Pick::default();
+        for (to, last, extend, expected) in [
+            (4, 8, false, (4, 4)), (7, 8, true, (4, 7)), (2, 8, true, (2, 4)),
+            (0, 2, true, (0, 2)), (1, 2, false, (1, 1)),
+        ] {
+            pick.move_to(to, last, extend);
+            assert_eq!(pick.range(), Some(expected));
+        }
+    }
 
     #[test]
     fn copy_uses_the_picked_range_in_either_direction_and_clips_short_logs() {

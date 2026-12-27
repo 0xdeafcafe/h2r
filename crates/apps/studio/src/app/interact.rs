@@ -2,9 +2,9 @@
 //! clipboard and the drops, with no UI toolkit in sight.
 //!
 //! - [`Clip`] is what the clipboard holds: placements, a list element, a
-//!   whole list, a field's value, a tag's path or text. Every clip has a
-//!   text form ([`Clip::to_text`]) the window puts on the system clipboard,
-//!   and text read back from it is a clip again ([`Clip::from_text`]).
+//!   whole list, a field's value, a tag's path or text. The system clipboard
+//!   gets a table for placements and groups of fields. The editor keeps the
+//!   typed clip and the API can still exchange it as an envelope.
 //! - [`ClipAction`] is copy, cut, paste and duplicate; [`Payload`] dropped
 //!   on a [`Target`] is a drop. Both run through `App::dispatch` as
 //!   [`Action::Clipboard`] and [`Action::Drop`], so the window's keys and
@@ -21,6 +21,11 @@ use scenario_edit::layers::LayerId;
 use scenario_edit::{BlockKind, Command, FieldType, PaletteSlot, Role};
 use serde_json::{Value, json};
 use tags::registry::{Field, Kind, Layout};
+use tags::repo::TagKey;
+
+mod clipboard_text;
+pub(crate) use clipboard_text::{row_text, table_text};
+mod placement_clip;
 
 #[cfg(feature = "native")]
 use super::assets::DropKind;
@@ -41,9 +46,10 @@ pub const ENVELOPE: &str = "h2studio";
 pub struct ObjectClip {
     pub block: BlockKind,
     pub entry: Vec<u8>,
-    /// The map it was copied from: a palette index means that map's
-    /// palette.
+    /// The name of the source level, for display.
     pub map: Option<String>,
+    /// The full identity of the tag in the source palette.
+    pub palette: Option<TagKey>,
 }
 
 /// Where copied elements came from: what their numbers mean. A tag
@@ -168,6 +174,10 @@ impl Clip {
                     "block": o.block.name(),
                     "entry": hex(&o.entry),
                     "map": o.map,
+                    "palette": o.palette.as_ref().map(|tag| json!({
+                        "group": tags::defs::fourcc_text(tag.group),
+                        "path": tag.path,
+                    })),
                 })).collect::<Vec<_>>(),
             }),
             Clip::Element(e) => json!({ "layout": e.layout, "size": e.size, "bytes": hex(&e.bytes) }),
@@ -214,6 +224,7 @@ impl Clip {
                             .ok_or_else(|| format!("no block {name:?}"))?,
                         entry: unhex(&o["entry"], "entry")?,
                         map: o["map"].as_str().map(str::to_owned),
+                        palette: placement_clip::read_palette(&o["palette"])?,
                     });
                 }
                 Ok(Clip::Objects(objects))
@@ -244,9 +255,9 @@ impl Clip {
         }
     }
 
-    /// The clip as the system clipboard holds it: text and a tag's path
-    /// as they are, a field's value as its JSON (a string bare), and the
-    /// kinds only Studio reads as their envelope.
+    /// The transport text used by the API and Studio's paste review.
+    /// Text and tag paths pass through. A single field gives its value.
+    /// Typed groups, placements and list entries use the JSON envelope.
     pub fn to_text(&self) -> String {
         match self {
             Clip::Text(text) => text.clone(),
@@ -481,6 +492,8 @@ pub struct Interact {
     outgoing: Option<String>,
     /// The clip's text as the system clipboard last had it.
     text: Option<String>,
+    /// Provenance of an in-editor copy, for references local to its level.
+    placement_origin: Option<placement_clip::Origin>,
     /// What the last list command run for the clipboard did.
     done: Option<structure::Outcome>,
 }
@@ -490,12 +503,13 @@ impl Interact {
         self.clip.as_ref()
     }
 
-    /// Hold `clip`; its text goes to the system clipboard.
+    /// Hold `clip` and send its display text to the system clipboard.
     pub fn set(&mut self, clip: Clip) {
-        let text = clip.to_text();
+        let text = clipboard_text::export(&clip);
         self.outgoing = Some(text.clone());
         self.text = Some(text);
         self.clip = Some(clip);
+        self.placement_origin = None;
     }
 
     pub fn clear(&mut self) {
@@ -518,14 +532,33 @@ impl Interact {
         self.done.take()
     }
 
-    /// The system clipboard's text as the window read it: text this
-    /// clipboard did not put there replaces the clip.
-    pub fn sync_system(&mut self, system: &str) {
+    /// Read a new clipboard value, recognising our own export even if the
+    /// system converted its line endings.
+    fn external_clip(&self, system: &str) -> Option<Clip> {
         if system.is_empty() || self.text.as_deref() == Some(system) {
-            return;
+            return None;
         }
-        self.clip = Some(Clip::from_text(system));
-        self.text = Some(system.to_owned());
+        if matches!(self.clip, Some(Clip::Fields(_) | Clip::Objects(_)))
+            && system.contains("\r\n")
+            && self.text.as_deref() == Some(system.replace("\r\n", "\n").as_str())
+        {
+            return None;
+        }
+
+        // The paste review and API can hand back the current clip's
+        // envelope. Keep recognising the table already on the clipboard.
+        let clip = Clip::from_text(system);
+        (self.clip.as_ref() != Some(&clip)).then_some(clip)
+    }
+
+    /// The system clipboard's text as the window read it: a new value
+    /// replaces the clip.
+    pub fn sync_system(&mut self, system: &str) {
+        if let Some(clip) = self.external_clip(system) {
+            self.clip = Some(clip);
+            self.text = Some(system.to_owned());
+            self.placement_origin = None;
+        }
     }
 }
 
@@ -843,12 +876,9 @@ impl App {
     /// What a paste would hold: the system clipboard's text, when another
     /// program put it there, as a clip; else the clip.
     pub fn clip_with(&self, system: Option<&str>) -> Option<Clip> {
-        match system {
-            Some(text) if !text.is_empty() && self.interact.text.as_deref() != Some(text) => {
-                Some(Clip::from_text(text))
-            }
-            _ => self.interact.clip().cloned(),
-        }
+        system
+            .and_then(|text| self.interact.external_clip(text))
+            .or_else(|| self.interact.clip().cloned())
     }
 
     /// The text the window puts on the system clipboard, once per copy.
@@ -932,7 +962,12 @@ impl App {
         let mut objects = Vec::new();
         for (kind, i) in all {
             let entry = s.new_entry(kind, Some(i), None).map_err(|e| e.to_string())?;
-            objects.push(ObjectClip { block: kind, entry, map: map.clone() });
+            objects.push(ObjectClip {
+                block: kind,
+                entry,
+                map: map.clone(),
+                palette: placement_clip::palette_key(s, kind, i),
+            });
         }
         Ok(Clip::Objects(objects))
     }
@@ -1062,8 +1097,18 @@ impl App {
     pub fn clip_copy(&mut self, source: &Source) -> Result<String, String> {
         let clip = self.clip_of(source)?;
         let said = format!("copied {}", clip.summary());
-        self.interact.set(clip);
+        self.hold_copied_clip(clip);
         Ok(said)
+    }
+
+    fn hold_copied_clip(&mut self, clip: Clip) {
+        let origin = if matches!(&clip, Clip::Objects(_)) {
+            placement_clip::Origin::of(&self.session)
+        } else {
+            None
+        };
+        self.interact.set(clip);
+        self.interact.placement_origin = origin;
     }
 
     /// Cut: copy, then take the placements or the element out as one undo
@@ -1076,7 +1121,7 @@ impl App {
                     return Err(why.to_owned());
                 }
                 let n = self.session.remove_selection().map_err(|e| e.to_string())?;
-                self.interact.set(clip);
+                self.hold_copied_clip(clip);
                 Ok(format!("cut {n} placement{}", if n == 1 { "" } else { "s" }))
             }
             Source::Element { tag, path } => {
@@ -1123,20 +1168,12 @@ impl App {
             return Err("the paste point is not a finite position".into());
         }
         let s = self.session.scenario().ok_or("no scenario is open")?;
-        let here = self.session.map_name();
+        let same_level = self.interact.placement_origin.as_ref().is_some_and(|origin| {
+            origin.is_current(&self.session)
+        });
+        let entries = placement_clip::entries_for_paste(s, objects, at, same_level)?;
         let mut counts: Vec<(BlockKind, usize)> = Vec::new();
         for o in objects {
-            let def = scenario_edit::layout::block(o.block);
-            if o.entry.len() != def.stride as usize {
-                return Err(format!("the copied {} is not laid out as this scenario's are", def.label));
-            }
-            if def.role(Role::PaletteIndex).is_some() && o.map.as_deref() != here {
-                return Err(format!(
-                    "the {} placement was copied from {}: its palette entry names another object here",
-                    def.label,
-                    o.map.as_deref().unwrap_or("another map")
-                ));
-            }
             match counts.iter_mut().find(|c| c.0 == o.block) {
                 Some(c) => c.1 += 1,
                 None => counts.push((o.block, 1)),
@@ -1157,7 +1194,7 @@ impl App {
         }
         let mut ops = Vec::new();
         let mut placed: Vec<(BlockKind, usize)> = Vec::new();
-        for (o, entry) in objects.iter().zip(placed_at(objects, at)) {
+        for (o, entry) in objects.iter().zip(entries) {
             let before = placed.iter().filter(|e| e.0 == o.block).count();
             placed.push((o.block, s.block(o.block).len() + before));
             ops.push(Op::Add { block: o.block, entry });
@@ -2170,7 +2207,7 @@ mod tests {
         // A byte that is no part of the position, to see it kept.
         *entry.last_mut().unwrap() = 0x5a;
         set_entry_position(block, &mut entry, at);
-        ObjectClip { block, entry, map: Some("example".into()) }
+        ObjectClip { block, entry, map: Some("example".into()), palette: None }
     }
 
     fn clips() -> Vec<Clip> {

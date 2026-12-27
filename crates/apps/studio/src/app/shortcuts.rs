@@ -649,6 +649,13 @@ pub const TABLE: &[Shortcut] = &[
     // The Scene list.
     shell(key("Up"), X::Outliner, C::RowUp, "The placement above"),
     shell(key("Down"), X::Outliner, C::RowDown, "The placement below"),
+    over(panel(key("Home"), X::Outliner, "First visible placement")),
+    over(panel(key("End"), X::Outliner, "Last visible placement")),
+    panel(key("PageUp"), X::Outliner, "A page of placements up"),
+    panel(key("PageDown"), X::Outliner, "A page of placements down"),
+    panel(shift("Up"), X::Outliner, "Extend to the placement above"),
+    panel(shift("Down"), X::Outliner, "Extend to the placement below"),
+    panel(cmd("A"), X::Outliner, "Select all visible placements"),
     shell(key("Enter"), X::Outliner, C::Frame, "Frame the selection"),
     // Edit mode: the keymap's own rows follow in `all`.
     over(panel(key("Tab"), X::MeshEdit, "Leave edit mode")),
@@ -1222,6 +1229,12 @@ enum Nearest {
     Row(&'static Shortcut),
     /// Edit mode's keymap.
     Mesh,
+}
+
+/// A row can supply text only where neither a panel nor the shell owns
+/// Copy. A panel command also returns None from resolve().
+pub(crate) fn row_can_copy(leaf: Context) -> bool {
+    nearest(leaf, cmd("C")).is_none()
 }
 
 fn nearest(leaf: Context, chord: Chord) -> Option<Nearest> {

@@ -5,9 +5,10 @@
 //! changes: the device is made asynchronously and the canvas is the page's.
 
 use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::Arc;
 
-use dear_imgui_rs::Context;
+use dear_imgui_rs::{Context, Key};
 use dear_imgui_wgpu::{FramebufferExtent, GammaMode, WgpuInitInfo, WgpuRenderer};
 use dear_imgui_winit::{HiDpiMode, WinitPlatform};
 use gfx::context::{GfxContext, GfxError, web_instance};
@@ -19,11 +20,13 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::platform::web::{EventLoopExtWebSys, WindowAttributesExtWebSys};
 use winit::window::{Window, WindowId};
 
+mod events;
+
 use super::page;
 use super::shell::WebStudio;
 use crate::viewport::Gpu;
 
-/// The page's canvas (`web/halo2/editor/index.html`).
+/// The page's canvas (`web/couch/halo2/edit/index.html`).
 const CANVAS_ID: &str = "studio-canvas";
 
 /// The window once the GPU is ready.
@@ -111,6 +114,20 @@ impl Win {
         }
     }
 
+    fn interface(&mut self, clipboard: Option<Key>) -> Result<(), String> {
+        let ui = self.ctx.frame();
+        if let Some(key) = clipboard {
+            events::give_field_ownership(ui, key);
+        }
+        let mut gpu = Gpu { device: &self.gpu.device, queue: &self.gpu.queue, renderer: &mut self.renderer, ctx: Some(&self.gpu) };
+        let backdrop = self.studio.backdrop();
+        self.studio.frame(ui, &mut gpu);
+        if self.studio.backdrop() != backdrop {
+            page::store_backdrop(self.studio.backdrop());
+        }
+        self.platform.prepare_render(ui, &self.window).map_err(|e| err("prepare render", e))
+    }
+
     fn draw(&mut self) -> Result<(), String> {
         for event in page::take() {
             self.studio.incoming(event);
@@ -137,14 +154,7 @@ impl Win {
         };
         self.platform.prepare_frame(&mut self.ctx, &self.window).map_err(|e| err("prepare frame", e))?;
         crate::perf::begin_frame();
-        let ui = self.ctx.frame();
-        let mut gpu = Gpu { device: &self.gpu.device, queue: &self.gpu.queue, renderer: &mut self.renderer, ctx: Some(&self.gpu) };
-        let backdrop = self.studio.backdrop();
-        self.studio.frame(ui, &mut gpu);
-        if self.studio.backdrop() != backdrop {
-            page::store_backdrop(self.studio.backdrop());
-        }
-        self.platform.prepare_render(ui, &self.window).map_err(|e| err("prepare render", e))?;
+        self.interface(None)?;
 
         let view = frame.texture.create_view(&Default::default());
         let mut enc = self.gpu.device.create_command_encoder(&Default::default());
@@ -208,7 +218,8 @@ impl Win {
 
 #[derive(Default)]
 struct Runner {
-    win: Option<Win>,
+    win: Option<Rc<RefCell<Win>>>,
+    listeners: Option<events::Listeners>,
     started: bool,
     touched_before_ready: bool,
 }
@@ -226,7 +237,12 @@ impl Runner {
                 }
                 page::status(None);
                 w.window.request_redraw();
-                self.win = Some(w);
+                let win = Rc::new(RefCell::new(w));
+                match events::Listeners::install(&win) {
+                    Ok(listeners) => self.listeners = Some(listeners),
+                    Err(e) => web_sys::console::error_2(&"Could not connect the clipboard".into(), &e),
+                }
+                self.win = Some(win);
             }
             Some(Err(e)) => {
                 page::status(Some(&e));
@@ -279,10 +295,11 @@ impl ApplicationHandler for Runner {
             WindowEvent::MouseInput { .. } | WindowEvent::Touch(winit::event::Touch { phase: TouchPhase::Started | TouchPhase::Ended, .. })
             | WindowEvent::Ime(Ime::Commit(_)) | WindowEvent::MouseWheel { .. }
         ) || matches!(&event, WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed);
-        let Some(win) = self.win.as_mut() else {
+        let Some(win) = self.win.as_ref() else {
             self.touched_before_ready |= input;
             return;
         };
+        let win = &mut *win.borrow_mut();
         if input {
             win.studio.input();
         }

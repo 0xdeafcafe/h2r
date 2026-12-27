@@ -418,6 +418,7 @@ impl Studio {
         let mut asked = Vec::new();
         let mut cx = Cx { ui, app, gpu, actions, studio: self, page, room: r.size, focused: false, asked: &mut asked };
         shell.draw(n, r, &mut cx);
+        cx.actions.extend(crate::ui::interact::take_row_copy());
         self.shell = shell;
     }
 }

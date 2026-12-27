@@ -200,7 +200,8 @@ impl Files {
             crate::ui::interact::set_system_text(ui, &self.pick.of(&all).unwrap_or(&all).join("\n"));
             crate::ui::toast::push("Copied");
         }
-        lines::list(ui, "##versions-diff", left, all.len(), false, None, |n| {
+        let reveal = self.pick.navigate(ui, cx.focused, all.len());
+        lines::list(ui, "##versions-diff", left, all.len(), false, reveal, |n| {
             lines::line(ui, "versions-diff-line", n, &mut self.pick, "", all[n], ink(all[n]), false);
         });
     }

@@ -243,6 +243,43 @@ has no picture (`theme/welcome.rs`), never a lone glyph. [Home](design/start.md)
 | Poster | Lit top to deep foot of its tone, a sheen at the top left, a ring's arc, the kind's glyph at 26 % and the name in SemiBold 20 with a shadow. The tone is its game and mode: Halo 2 blue and bronze, Halo 1 teal and olive, Halo 3 violet and rose, slate for anything else. White on both its tones keeps 4.5:1 (the module's test holds it) | `POSTER_*`, `POSTER_NAME_SIZE` |
 | Heading | Tracked faint capitals in caption, then a hairline to the column's edge, or to a caption link in the accent at its end | `TRACKING` |
 
+## Who has the keys
+
+The active text field gets editing keys first, including Copy on a
+read-only selection. The focused pane wins over a picture under the
+pointer. A popup keeps its opener's command context. Escape ends one
+interaction at a time. A drag cancelled on the same frame as a release
+must leave the destination untouched. When a pane gives the keyboard back
+to its document, the same press cannot close that document.
+
+The window and browser use `ui/interact/navigation.rs` and
+`app/shortcuts.rs`. A page change forgets the previous document's field
+targets. The shared Library can keep focus when a tag preview opens.
+Use `host_shell::words` for the names of keys in the interface.
+
+In World's Level pane, Home and End go to the first and last visible
+placements. They leave the camera and the ground height alone. Page Up
+and Page Down move by the height of the list. Shift extends a range in
+the same block through visible rows in display order. Select All takes
+the visible placements across blocks. Right-clicking outside the pick
+selects the row before opening its menu. Reorder moves one placement.
+
+| What has focus | Copy and Paste |
+|---|---|
+| Plain row or table | Copy the full label or tab-separated cells when the page has no Copy command of its own |
+| Grid | Copy the selected rectangle in reading order, with a tab between cells and a newline between rows. The grid retains the typed cells for Paste |
+| Library tag | Copy the tag's class and full path, without a source level suffix |
+| Tag data | Copy a field's value, a picked group or the picked entries. A block header copies the block. Paste after the current entry or append at the header. Review a group paste before applying it |
+| World | Keep the relative positions around the pointer or camera target. Resolve palette tags by group and full path in the destination. Refuse the whole operation with a reason if any entry cannot travel |
+
+Studio keeps the [typed clipboard](studio-redesign.md#the-clipboard)
+beside its text. The [browser](../studio-web/web-editor.md#clipboard)
+exchanges plain text during trusted Copy, Cut and Paste events on the
+focused canvas. A local button alone cannot write to another application.
+
+The [interaction matrix](notes/2026-12-27-usability.md) records the source
+evidence and the cases that need hands-on checks.
+
 ## Control states
 
 Commands use `theme::paint_face` (`Face`, `Press`) and darken on press.
@@ -292,6 +329,11 @@ scrubs the value instead, the pointer an east-west arrow (Shift a tenth
 as fast, Alt ten times); Escape during the drag puts back the value it
 started from. The wheel never changes it. A whole drag or one committed
 typing is one undo step (`theme::number_settled`).
+
+The kit's Number accepts the suffix shown beside the value, in the same
+scale. A rejected expression stays in its box with a reason in the tip.
+Correct it or press Escape in the box to restore the value. The 3 pt
+threshold measures pointer travel before applying Shift or Alt.
 
 A disabled control explains why on hover, even while it is greyed.
 In [New scenario](editor-scenario.md#new-maps), mark the name as required

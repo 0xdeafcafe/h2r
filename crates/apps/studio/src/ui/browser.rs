@@ -157,6 +157,7 @@ impl Studio {
             interact::set_system_text(ui, &text);
         }
         interact::begin_frame(popup);
+        interact::enter_page(app.front_page(), app.level);
         // A popup can have closed on Escape before the frame starts.
         self.tags.panel.block_keys = std::mem::replace(&mut self.popup, popup) || self.viewport.modal_active();
         let mut actions = Vec::from_iter(shaped);
@@ -272,12 +273,12 @@ impl Studio {
         if self.viewport.modal_active() || popup {
             return;
         }
-        let typing = ui.io().want_text_input();
+        let typing = interact::text_active(ui);
         let world = app.front_page() == Page::World;
         let in_fog = world && app.world_tool() == WorldTool::Fog;
         let day = world && app.fog.placing.day_has_keys(ui.frame_count());
         let mist = in_fog && (day || self.viewport.hovered() && app.mist_off().is_none());
-        let context = match app.front_page() {
+        let context = interact::pane_context(app.front_page(), interact::focused()).unwrap_or_else(|| match app.front_page() {
             Page::World if mist => Context::Fog,
             // The day of the Sky tool answers its own, as on its page.
             Page::World if day => Context::Skybox,
@@ -293,13 +294,14 @@ impl Studio {
             _ if screens::cinematic::has_keys(app) => Context::Cinematic,
             _ if screens::playlists::has_keys(app) => Context::Playlists,
             _ if screens::fonts::has_keys(app) => Context::Fonts,
-            Page::Doc(_) => Context::TagData,
+            Page::Tag | Page::Doc(Doc::Tag(_)) if self.tags.data_active => Context::TagData,
             // The Changes screen answers its own.
             Page::Link(LinkPage::Packages) => Context::Changes,
             Page::Link(LinkPage::History) => Context::History,
             _ => Context::Global,
-        };
+        });
         interact::set_context(context);
+        interact::note_clip(app.clip());
         interact::offer_keys(ui, context, answers);
         for chord in interact::pressed(ui) {
             let go = shortcuts::resolve(Context::Global, chord).and_then(shell::Go::of);
@@ -317,7 +319,11 @@ impl Studio {
                 continue;
             }
             // A pane gives the keyboard back before the level's own Escape.
-            if chord.key == "Escape" && !app.shape_has_keys() && !(world && self.viewport.hovered()) && self.shell.step_out() {
+            if chord.key == "Escape" && self.tags.panel.block_keys {
+                continue;
+            }
+            if chord.key == "Escape" && !app.shape_has_keys() && interact::page_escape(ui) && self.shell.step_out() {
+                interact::consume_escape();
                 continue;
             }
             // The right button is held: W, A, S, D, Q and E fly the camera.
@@ -368,19 +374,22 @@ impl Studio {
                 Command::ToggleAside => app.frame.aside_folded = !app.frame.aside_folded,
                 Command::ChainBack | Command::ChainForward => step(app, command == Command::ChainForward, actions),
                 Command::Row("skybox") => actions.push(Action::Sky(SkyAction::Open)),
-                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if !world && !app.strings_in_front() && !matches!(context, Context::Cinematic | Context::Sound | Context::Skybox | Context::Package | Context::Picture | Context::Playlists | Context::Changes | Context::Fonts) => {
+                Command::Copy if context == Context::Browser => actions.extend(self.library.copy_tag()),
+                // The form already duplicates its cursor row, including a picked range.
+                Command::Duplicate if context == Context::TagData && self.tags.data_active => {}
+                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if context == Context::TagData => {
                     actions.extend(interact::tag_clip(ui, app, command));
                 }
                 _ if !world => {}
                 // The Fog tool's keys, on the picked mist.
                 Command::Copy | Command::Cut | Command::Paste | Command::Duplicate | Command::Delete
-                    if let Some(fog) = app.fog_key(command, || interact::system_text(ui)) =>
+                    if context != Context::Outliner && let Some(fog) = app.fog_key(command, || interact::system_text(ui)) =>
                 {
                     actions.push(Action::Fog(fog));
                 }
                 // The Sky tool's keys, on what is picked in the sky.
                 Command::Copy | Command::Cut | Command::Paste | Command::Duplicate | Command::Delete
-                    if let Some(sky) = app.sky_key(command, || interact::system_text(ui)) =>
+                    if context != Context::Outliner && let Some(sky) = app.sky_key(command, || interact::system_text(ui)) =>
                 {
                     actions.push(Action::Sky(sky));
                 }

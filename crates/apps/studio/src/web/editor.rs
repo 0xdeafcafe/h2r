@@ -55,7 +55,6 @@ impl Editor {
         self.app.notices.front(front);
     }
 
-    /// Tells the visitor what there is to tell of the long jobs.
     pub(crate) fn backdrop(&self) -> crate::app::pose_background::Backdrop {
         self.app.model_view.backdrop
     }
@@ -65,6 +64,7 @@ impl Editor {
         self.app.pose.background = backdrop.background();
     }
 
+    /// Tells the visitor what there is to tell of the long jobs.
     pub fn tell(&mut self, reach: &mut crate::app::notices::Reach) -> crate::app::notices::Back {
         reach.turn(&mut self.app)
     }
@@ -854,6 +854,11 @@ impl Editor {
             self.studio.picture.close(gpu);
         }
         self.studio.frame(ui, &mut self.app, gpu, Rect::new(pos[0], pos[1], size[0], size[1]));
+        // Actions run at the end of Studio::frame. Publish their text in
+        // this frame, while the browser still accepts the copy or cut.
+        if let Some(text) = self.app.take_clipboard_text() {
+            crate::ui::interact::set_system_text(ui, &text);
+        }
         self.app.feed_sound();
     }
 

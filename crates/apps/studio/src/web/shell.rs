@@ -418,6 +418,8 @@ impl Default for WebStudio {
     }
 }
 
+// The host tests use no_editor, which has no preview or backdrop.
+#[cfg(not(any(feature = "native", test)))]
 impl WebStudio {
     pub(crate) fn backdrop(&self) -> crate::app::pose_background::Backdrop {
         self.editor.backdrop()
@@ -426,7 +428,9 @@ impl WebStudio {
     pub(crate) fn set_backdrop(&mut self, backdrop: crate::app::pose_background::Backdrop) {
         self.editor.set_backdrop(backdrop);
     }
+}
 
+impl WebStudio {
     pub fn new() -> Self {
         let files = Files::new();
         files.install();
@@ -910,7 +914,7 @@ impl WebStudio {
         }
     }
 
-    fn say(&mut self, tone: Tone, text: impl AsRef<str>) {
+    pub(super) fn say(&mut self, tone: Tone, text: impl AsRef<str>) {
         self.editor.say(tone, text.as_ref());
     }
 
@@ -1030,6 +1034,9 @@ impl WebStudio {
             return;
         }
         let shift = io.key_shift();
+        #[cfg(not(any(feature = "native", test)))]
+        let typing = crate::ui::interact::text_active(ui);
+        #[cfg(any(feature = "native", test))]
         let typing = io.want_text_input();
         // With Shift it finds a name of the script in front.
         if ui.is_key_pressed(Key::O) && !(shift && self.editor.script_in_front()) {

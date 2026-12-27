@@ -247,7 +247,8 @@ pub(crate) fn typed(ui: &Ui, id: &str, value: &mut String, hint: &str, width: f3
     let _hint = ui.push_style_color(StyleColor::TextDisabled, if disabled { t::DISABLED } else { t::DIM });
     let _pad = ui.push_style_var(StyleVar::FramePadding([VALUE_PAD, frame_pad(ui, size::FIELD)]));
     ui.set_next_item_width(width);
-    ui.input_text(id, value).auto_select_all(true).hint(hint).enter_returns_true(true).build()
+    ui.input_text(id, value).auto_select_all(true).hint(hint).enter_returns_true(true)
+        .callback(CaretAt(&mut 0)).callback_flags(InputTextCallback::ALWAYS).build()
 }
 
 fn frame_pad(ui: &Ui, height: f32) -> f32 {
@@ -503,7 +504,8 @@ impl<'a> TextField<'a> {
         let _hint = ui.push_style_color(StyleColor::TextDisabled, if well.disabled { t::DISABLED } else { t::DIM });
         let _pad = ui.push_style_var(StyleVar::FramePadding([VALUE_PAD, frame_pad(ui, size::FIELD)]));
         ui.set_next_item_width(self.width.max(1.0));
-        let changed = bare(|| ui.input_text(format!("##{}", self.id), value).hint(self.hint).password(self.secret).build());
+        let changed = bare(|| ui.input_text(format!("##{}", self.id), value).hint(self.hint).password(self.secret)
+            .callback(CaretAt(&mut 0)).callback_flags(InputTextCallback::ALWAYS).build());
         tips::offer(ui, &self.tip, a, b);
         well.finish(ui, &dl, a, b, FieldBorder::Value(self.change), item_focused(ui));
         changed
@@ -541,8 +543,21 @@ pub(crate) fn area_at(ui: &Ui, id: &str, tip: Tip<'_>, value: &mut String, size:
 
 struct CaretAt<'a>(&'a mut usize);
 
+/// Keep Dear ImGui's word selection on the second click. On the third,
+/// select the full UTF-8 buffer, including lines outside the viewport.
+pub(super) fn triple_click(data: &mut TextCallbackData<'_>) {
+    // SAFETY: this callback runs on the UI thread in the active text item.
+    if unsafe { (*dear_imgui_rs::sys::igGetIO_Nil()).MouseClickedCount[0] } == 3 {
+        let end = data.str().len();
+        data.set_selection_start(0);
+        data.set_selection_end(end);
+        data.set_cursor_pos(end);
+    }
+}
+
 impl InputTextCallbackHandler for CaretAt<'_> {
-    fn on_always(&mut self, data: TextCallbackData<'_>) {
+    fn on_always(&mut self, mut data: TextCallbackData<'_>) {
+        triple_click(&mut data);
         *self.0 = data.cursor_pos();
     }
 }
@@ -560,6 +575,7 @@ impl InputTextCallbackHandler for CaretEnd<'_> {
             data.set_selection_start(end);
             data.set_selection_end(end);
         }
+        triple_click(&mut data);
     }
 }
 
@@ -758,7 +774,7 @@ impl<'a> Number<'a> {
         let right = max[0] - VALUE_PAD;
         let unit_x = number_unit(self.unit, x + pad, right, width, unit_w);
         let suffix = inline_unit(self.unit);
-        let moved = {
+        let (moved, invalid) = {
             let _size = theme::density(ui, theme::Density::Compact);
             let inner = theme::control_h();
             ui.set_cursor_screen_pos([x, mid(y, size::FIELD, inner)]);
@@ -767,18 +783,24 @@ impl<'a> Number<'a> {
             // Only the drawing is clipped. The whole box still scrubs.
             let clip_right = unit_x.filter(|_| !suffix).map_or(max[0], |at| at - space::ICON);
             let _clip = dl.clip([x + BORDER, y + 2.0], [(clip_right - BORDER).max(x + BORDER), max[1] - 2.0]);
-            bare(|| theme::number_f32_shown(ui, &format!("##{}", self.id), &mut now, self.width, self.speed, self.decimals, says))
+            bare(|| theme::number_f32_with_unit(ui, &format!("##{}", self.id), &mut now, self.width, self.speed, self.decimals, says, self.unit))
         };
         if moved {
             *value = if let Some([lo, hi]) = self.ends { now.clamp(lo.min(hi), lo.max(hi)) } else { now };
         }
-        tips::offer(ui, &self.tip, [x, y], max);
+        let reason = invalid.then(|| match self.unit.trim() {
+            "" => "Enter a finite number or sum, or press Escape to restore the value".to_owned(),
+            unit => format!("Enter a finite number or sum, with \"{unit}\" if needed. Press Escape to restore the value"),
+        });
+        let tip = Tip { does: reason.as_deref().unwrap_or(self.tip.does), ..self.tip };
+        tips::offer(ui, &tip, [x, y], max);
         let focused = item_focused(ui);
-        if let Some(at) = unit_x.filter(|_| !suffix || !ui.is_item_active()) {
+        if let Some(at) = unit_x.filter(|_| !invalid && (!suffix || !ui.is_item_active())) {
             let ink = if well.disabled { t::DISABLED } else if suffix { t::TEXT } else { t::DIM };
             text(ui, &dl, at, y, size::FIELD, unit_w + 1.0, ink, self.unit);
         }
-        well.finish(ui, &dl, [x, y], max, FieldBorder::Value(self.change), focused);
+        let border = if invalid { FieldBorder::Invalid } else { FieldBorder::Value(self.change) };
+        well.finish(ui, &dl, [x, y], max, border, focused);
         if let Some(ink) = self.axis.filter(|_| !well.disabled && !focused) {
             fill(&dl, [x, y], [x + theme::AXIS_EDGE, max[1]], ink);
         }

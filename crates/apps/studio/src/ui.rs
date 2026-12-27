@@ -687,6 +687,7 @@ impl Studio {
         interact::begin_frame(
             ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP),
         );
+        interact::enter_page(app.front_page(), app.session.world_rev());
         let docked = matches!(app.frame.drawer, Some(crate::app::frame::Drawer::Console | crate::app::frame::Drawer::Jobs));
         if !docked && !["console", "jobs"].iter().any(|id| self.shell.slid_out(id)) {
             self.console.hidden();
@@ -859,6 +860,9 @@ impl Studio {
         if app.frame.assistant.keys {
             return Context::Assistant;
         }
+        if let Some(context) = interact::pane_context(app.front_page(), interact::focused()) {
+            return context;
+        }
         if screens::home::has_keys(app) {
             return Context::Home;
         }
@@ -930,10 +934,8 @@ impl Studio {
         }
         match interact::focused() {
             Some(interact::Panel::Viewport) if map => Context::Viewport,
-            Some(interact::Panel::TagData) => Context::TagData,
             // The web editor under trial has its own keys (`rules_web`).
             Some(interact::Panel::GameType) if !app.rules_view.enabled => Context::Script,
-            Some(interact::Panel::Outliner) if map => Context::Outliner,
             _ if map => Context::Scene,
             _ => Context::Global,
         }
@@ -969,6 +971,7 @@ impl Studio {
             return Some(Action::Sky(sky));
         }
         match context {
+            Context::Browser if command == C::Copy => self.library.copy_tag(),
             Context::TagData => interact::tag_clip(ui, app, command),
             Context::Scene | Context::Viewport | Context::Outliner
                 if app.surface() == Surface::Scene && app.session.is_open() =>
@@ -1043,21 +1046,7 @@ impl Studio {
         // A tag's form has its keys before anything on it is clicked.
         let form = self.tags.data_active && app.surface() == Surface::Tags && context == Context::Global;
         interact::offer_keys(ui, if form { Context::TagData } else { context }, |_, _| true);
-        use crate::app::interact::Clip;
-        interact::note_value_clip(matches!(app.clip(), Some(Clip::Field { .. } | Clip::Text(_) | Clip::TagPath(_))));
-        interact::note_fields_clip(match app.clip() {
-            Some(crate::app::interact::Clip::Fields(group)) => Some(group),
-            _ => None,
-        });
-        interact::note_elements_clip(match app.clip() {
-            Some(crate::app::interact::Clip::Element(e)) => {
-                Some(interact::ElementsClip { layout: e.layout.clone(), size: e.size, count: 1 })
-            }
-            Some(crate::app::interact::Clip::Block(b)) => {
-                Some(interact::ElementsClip { layout: b.layout.clone(), size: b.size, count: b.elements.len() })
-            }
-            _ => None,
-        });
+        interact::note_clip(app.clip());
         // The keys that move between the page's panes, from a terminal and
         // a text field too.
         let popup = ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP);
@@ -1067,16 +1056,15 @@ impl Studio {
                 self.shell.go(go);
                 return;
             }
-            // Escape gives the keyboard back to the document, unless the
-            // pointer is over the level: there it is the tool's.
-            if ui.is_key_pressed_with_repeat(Key::Escape, false)
+            // A focused pane gives the keyboard back to the document
+            // even when the pointer is over the level.
+            if interact::page_escape(ui)
                 && !self.popup_was_open
-                && !ui.io().want_text_input()
                 && !self.console.keyboard_active()
                 && !context.within(Context::Viewport)
-                && !(self.over_level && app.front_page() == crate::app::shell::Page::World)
                 && self.shell.step_out()
             {
+                interact::consume_escape();
                 return;
             }
         }
@@ -1091,7 +1079,7 @@ impl Studio {
             return;
         }
         let io = ui.io();
-        let typing = io.want_text_input();
+        let typing = interact::text_active(ui);
         let map = app.surface().is_map();
         // Mouse buttons 4 and 5: Back and Forward through what the Bench
         // showed (`frame::step`), as the tag head's two buttons. Not under
@@ -1328,14 +1316,9 @@ impl Studio {
                         }
                     }
                 }
-                C::RowUp | C::RowDown => {
-                    let step = if command == C::RowUp { -1 } else { 1 };
-                    if app.surface() == Surface::Scene
-                        && let Some(row) = app.row_step(step)
-                    {
-                        actions.push(Action::Select(Some(row)));
-                    }
-                }
+                // Both placement trees step in the order they draw. A
+                // second step by block index would pick a hidden row.
+                C::RowUp | C::RowDown => {}
             }
         }
         if typing || !map {

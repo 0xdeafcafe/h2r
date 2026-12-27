@@ -637,9 +637,14 @@ impl Studio {
             Run::Window(item) => self.item_off(item, app).map(str::to_owned),
             Run::Clip(command) => {
                 let context = interact::context();
-                self.clip_command(ui, app, command, context)
-                    .is_none()
-                    .then(|| "Nothing to do in the focused panel".to_owned())
+                // Resolving a group paste opens its review. Hover only
+                // inspects the target, it must never start that operation.
+                let available = if context == Context::TagData && command == K::Paste {
+                    interact::picked_field().is_some()
+                } else {
+                    self.clip_command(ui, app, command, context).is_some()
+                };
+                (!available).then(|| "Nothing to do in the focused panel".to_owned())
             }
             Run::System(_) => None,
             _ => catalogue::off(app, d),

@@ -91,6 +91,7 @@ impl SharedPane for Library {
     fn draw(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         interact::panel(ui, interact::Panel::Library);
+        cx.studio.library.leave_tags();
         cx.app.frame.library.inside = cx.focused;
         let find = interact::find_asked(interact::Panel::Library);
         #[cfg(feature = "native")]

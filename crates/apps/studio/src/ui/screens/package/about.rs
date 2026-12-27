@@ -4,7 +4,7 @@
 //! Words go to the package once they are typed, when the field is left or
 //! Return is pressed, and Escape leaves them as they were.
 
-use dear_imgui_rs::{Key, Ui};
+use dear_imgui_rs::Ui;
 use serde_json::{Value, json};
 
 use super::items::Pictures;
@@ -82,12 +82,11 @@ struct Typed {
     package: String,
     path: &'static str,
     words: String,
-    /// Its field was drawn this frame.
-    seen: bool,
+    active: bool,
 }
 
 pub(super) struct About {
-    typed: Option<Typed>,
+    typed: Vec<Typed>,
     words: bool,
     credit: bool,
     changes: bool,
@@ -95,7 +94,7 @@ pub(super) struct About {
 
 impl Default for About {
     fn default() -> Self {
-        Self { typed: None, words: true, credit: true, changes: true }
+        Self { typed: Vec::new(), words: true, credit: true, changes: true }
     }
 }
 
@@ -165,43 +164,45 @@ impl About {
         self.settle(cx, read);
     }
 
-    /// Words that were typed go to the package once nobody is in the field.
+    /// Leaving one field commits it even when the next is already active.
     fn settle(&mut self, cx: &mut Cx<'_, '_>, read: &Value) {
-        if cx.ui.is_key_pressed(Key::Escape) {
-            self.typed = None;
-        }
-        let busy = cx.ui.is_any_item_active();
-        if let Some(t) = self.typed.take_if(|t| !(t.seen && busy))
-            && read["id"] == t.package.as_str()
-            && let Some(value) = wrote(read, t.path, &t.words)
-        {
-            command(cx, m::PACKAGE_SET, json!({"id": t.package, "path": t.path, "value": value}));
-        }
-        if let Some(t) = &mut self.typed {
-            t.seen = false;
-        }
+        self.typed.retain_mut(|t| {
+            if read["id"] != t.package.as_str() || std::mem::take(&mut t.active) {
+                return true;
+            }
+            if t.path == NAME.path && t.words.trim().is_empty() {
+                return true;
+            }
+            if let Some(value) = wrote(read, t.path, &t.words) {
+                command(cx, m::PACKAGE_SET, json!({"id": t.package, "path": t.path, "value": value}));
+            }
+            false
+        });
     }
 
     /// `off` is why it can't be typed in.
     fn line(&mut self, ui: &Ui, read: &Value, id: &str, line: &Line, off: Option<&str>) {
-        let mut words = match self.typed.as_mut().filter(|t| t.path == line.path && t.package == id) {
-            Some(t) => {
-                t.seen = true;
-                t.words.clone()
-            }
-            None => shown(read, line.path),
-        };
+        let draft = self.typed.iter().position(|t| t.path == line.path && t.package == id);
+        let mut words = draft.map_or_else(|| shown(read, line.path), |i| self.typed[i].words.clone());
         let (tip, key) = (Tip::new(line.name, line.does), format!("package-{}", line.path.replace('.', "-")));
-        let mut changed = false;
+        let (mut changed, mut active, mut cancel) = (false, false, false);
         Property { id: &key, tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
             changed = if line.rows > 1 && off.is_none() {
                 area(ui, &key, tip, &mut words, [w, line.rows as f32 * size::ROW])
             } else {
                 TextField::new(&key, tip, line.hint, w).off(off).show(ui, &mut words)
             };
+            active = ui.is_item_active();
+            cancel = crate::ui::interact::cancelled_edit(ui);
         });
-        if changed {
-            self.typed = Some(Typed { package: id.to_owned(), path: line.path, words, seen: true });
+        if let Some(i) = draft {
+            self.typed.swap_remove(i);
+        }
+        if !cancel && (changed || draft.is_some()) {
+            if line.path == NAME.path && words.trim().is_empty() {
+                feedback::message(ui, Level::Error, "Enter a package name or press Escape in Name to restore it", ui.content_region_avail()[0]);
+            }
+            self.typed.push(Typed { package: id.to_owned(), path: line.path, words, active });
         }
     }
 

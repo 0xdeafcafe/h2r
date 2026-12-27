@@ -127,6 +127,8 @@ pub struct LibraryUi {
     /// tree in folder order, the ones shut.
     folds: tag_tree::Folds,
     selected: Option<String>,
+    /// The tag under the keyboard in the last draw of the Tags list.
+    copy_from: Option<String>,
     /// The tag in front of the chain last frame; a change selects it.
     front_seen: Option<String>,
     /// What was selected in the level when the list was last drawn.
@@ -147,6 +149,14 @@ pub struct LibraryUi {
 }
 
 impl LibraryUi {
+    pub(super) fn copy_tag(&self) -> Option<Action> {
+        copy_path(self.copy_from.as_deref()?)
+    }
+
+    pub(super) fn leave_tags(&mut self) {
+        self.copy_from = None;
+    }
+
     /// The addresses of the tags last read.
     pub fn shown(&self) -> Vec<String> {
         #[cfg(feature = "native")]
@@ -644,11 +654,12 @@ fn ranked(tags: Vec<Tag>, query: &str, here: impl Fn(&str) -> bool) -> Vec<Tag> 
     hits.into_iter().map(|(_, tag)| tag).collect()
 }
 
-/// The result cursor after Up (`-1`) or Down (`1`), held at the ends; with
-/// none yet, the first row.
-fn stepped(at: Option<usize>, delta: isize, len: usize) -> Option<usize> {
-    let last = len.checked_sub(1)?;
-    Some(at.map_or(0, |at| at.saturating_add_signed(delta).min(last)))
+/// Drop the source level and resource suffix. References resolve by class
+/// and path in the destination document.
+fn copy_path(address: &str) -> Option<Action> {
+    use crate::app::interact::{ClipAction, Source};
+    let Address::Tag { key, .. } = Address::parse(address).ok()? else { return None };
+    Some(Action::Clipboard(ClipAction::Copy(Source::Tag(Address::tag(&key).to_string()))))
 }
 
 /// The Library pane's tools, search and tag list.
@@ -974,15 +985,15 @@ fn results(ui: &Ui, app: &mut App, st: &mut LibraryUi, height: f32) -> Asked {
     // Up, Down and Return go through the matches from the search too;
     // while the keyboard steers the rows they are the rows' own.
     let keyed = ui.is_window_focused_with_flags(dear_imgui_rs::FocusedFlags::CHILD_WINDOWS) && (ui.io().want_text_input() || !keys::steering());
-    if keyed {
-        let delta = isize::from(ui.is_key_pressed(Key::DownArrow)) - isize::from(ui.is_key_pressed(Key::UpArrow));
-        if delta != 0 {
-            cursor = stepped(cursor, delta, tags.len());
-            st.selected = cursor.map(|i| tags[i].address.clone());
-            st.keyboard = true;
-            moved = true;
-        }
+    if keyed && let Some(i) = super::interact::result_step(ui, cursor, tags.len(), (height / size::ROW) as usize)
+        .or_else(|| keys::jump(ui, tags.iter().map(|t| t.path.rsplit(['/', '\\']).next().unwrap_or("")), cursor))
+    {
+        cursor = Some(i);
+        st.selected = Some(tags[i].address.clone());
+        st.keyboard = true;
+        moved = true;
     }
+    st.copy_from = cursor.map(|i| tags[i].address.clone());
     if ui.io().mouse_delta() != [0.0, 0.0] {
         st.keyboard = false;
     }
@@ -1007,6 +1018,10 @@ fn results(ui: &Ui, app: &mut App, st: &mut LibraryUi, height: f32) -> Asked {
             let shipped = st.shipped_by(&tag.address).filter(|_| mark.is_none());
             let row = Row::new(&id, &name).list().icon(class::icon(group)).note(shipped.unwrap_or(&folder)).selected(on, inside);
             let hit = row.changed(mark.is_some()).dim(dim).show(ui);
+            if hit.at.focused || hit.at.asks_menu(ui) || hit.clicked {
+                st.copy_from = Some(tag.address.clone());
+                st.selected = st.copy_from.clone();
+            }
             if let Some(ask) = row_menu::show(ui, app, &hit.at, &tag.address, st.level_tags.get(&tag.address).copied()) {
                 asked.menu = Some((tag.address.clone(), ask));
             }
@@ -1051,16 +1066,61 @@ fn end_of(ui: &Ui, path: &str, room: f32) -> String {
 
 /// The tags in their folders.
 fn tree(ui: &Ui, app: &mut App, st: &mut LibraryUi, home: &TagsHome, height: f32) -> Asked {
+    use super::interact::navigation::{Step, tree_step};
     let Some((_, Ok(View::Tree(tree, _)))) = &st.read else { return Asked::default() };
     let rows = st.folds.rows(tree);
     let by_type = home.by_type && !st.folds.filtering();
     // Folder selection is also available through tags.side.
     let front = app.side_front();
-    let folder_on = app.frame.side.settle(front.as_deref()).map(str::to_owned);
+    let mut folder_on = app.frame.side.settle(front.as_deref()).map(str::to_owned);
     let inside = app.frame.library.inside;
     // Scroll to a tag the chain brought to the front.
-    let target = st.reveal.take().and_then(|address| tree.position(&rows, &address));
+    let mut target = st.reveal.take().and_then(|address| tree.position(&rows, &address));
     let (mut asked, mut toggle) = (Asked::default(), None);
+    let keyed = inside && !keys::steering() && !ui.is_any_item_active() && !super::interact::text_active(ui)
+        && !ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP);
+    if keyed {
+        let at = rows.iter().position(|row| match &tree.nodes[row.node] {
+            Node::Folder { path, .. } => folder_on.as_ref() == Some(path),
+            Node::Tag { address, .. } => folder_on.is_none() && st.selected.as_ref() == Some(address),
+        });
+        let shape = || rows.iter().map(|row| {
+            let open = match &tree.nodes[row.node] {
+                Node::Folder { path, .. } => Some(st.folds.is_open(path)),
+                Node::Tag { .. } => None,
+            };
+            (row.depth, open)
+        }).collect();
+        let names = rows.iter().map(|row| match &tree.nodes[row.node] {
+            Node::Folder { name, .. } | Node::Tag { name, .. } => name.as_str(),
+        });
+        let movement = tree_step(ui, at, rows.len(), (height / size::ROW) as usize, shape)
+            .or_else(|| keys::jump(ui, names, at).map(Step::Move));
+        if let Some(Step::Move(i)) = movement {
+            target = Some(i);
+            match &tree.nodes[rows[i].node] {
+                Node::Folder { path, .. } => {
+                    app.frame.side.pick_folder(path, front.as_deref());
+                    folder_on = Some(path.clone());
+                }
+                Node::Tag { address, .. } => {
+                    app.frame.side.clear_folder();
+                    folder_on = None;
+                    st.selected = Some(address.clone());
+                }
+            }
+        } else if let Some(i) = at {
+            let enter = ui.is_key_pressed_with_repeat(Key::Enter, false) || ui.is_key_pressed_with_repeat(Key::KeypadEnter, false);
+            match &tree.nodes[rows[i].node] {
+                Node::Folder { path, .. } if enter || movement.is_some() => toggle = Some(path.clone()),
+                Node::Tag { address, .. } if enter => asked.opened = Some(address.clone()),
+                _ => {}
+            }
+        }
+        if folder_on.is_none() && (at.is_some() || movement.is_some()) {
+            st.copy_from = st.selected.clone();
+        }
+    }
     scroll(ui, "##library-tree-here", [0.0, height], || {
         if let Some(at) = target {
             tag_explorer::scroll_to(ui, at);
@@ -1084,6 +1144,10 @@ fn tree(ui: &Ui, app: &mut App, st: &mut LibraryUi, home: &TagsHome, height: f32
                     let icon = if open { Icon::FolderOpen } else { Icon::Folder };
                     let on = folder_on.as_deref() == Some(path.as_str());
                     let hit = Row::new(&id, words).icon(icon).note(&count).tree(row.depth, Some(open)).selected(on, inside).does(code).show(ui);
+                    if hit.at.focused && !on {
+                        app.frame.side.pick_folder(path, front.as_deref());
+                        folder_on = Some(path.clone());
+                    }
                     if hit.clicked || hit.fold.is_some() {
                         toggle = Some(path.clone());
                     }
@@ -1094,10 +1158,17 @@ fn tree(ui: &Ui, app: &mut App, st: &mut LibraryUi, home: &TagsHome, height: f32
                     let (id, words) = (format!("lib-here-{address}"), kinds::file_name(name, code));
                     // The folder of a class says it already.
                     let class_code = if by_type { String::new() } else { kinds::group_code_text(code) };
-                    let on = st.selected.as_deref() == Some(address.as_str());
+                    let on = folder_on.is_none() && st.selected.as_deref() == Some(address.as_str());
                     let shipped = st.shipped_by(address).filter(|_| mark.is_none());
                     let shown = Row::new(&id, &words).icon(class::icon(code)).note(shipped.unwrap_or(&class_code)).tree(row.depth, None).selected(on, inside);
                     let hit = shown.changed(mark.is_some()).dim(dim).show(ui);
+                    if hit.at.focused || hit.at.asks_menu(ui) || hit.clicked || on && !keys::steering() && folder_on.is_none() {
+                        if folder_on.take().is_some() {
+                            app.frame.side.clear_folder();
+                        }
+                        st.copy_from = Some(address.clone());
+                        st.selected = st.copy_from.clone();
+                    }
                     if let Some(ask) = row_menu::show(ui, app, &hit.at, address, st.level_tags.get(address).copied()) {
                         asked.menu = Some((address.clone(), ask));
                     }
@@ -1113,12 +1184,9 @@ fn tree(ui: &Ui, app: &mut App, st: &mut LibraryUi, home: &TagsHome, height: f32
         }
     });
     if let Some(path) = toggle {
+        st.copy_from = None;
         st.folds.toggle(&path);
         app.frame.side.pick_folder(&path, front.as_deref());
-    }
-    let keyed = ui.is_window_focused_with_flags(dear_imgui_rs::FocusedFlags::CHILD_WINDOWS) && !ui.io().want_text_input() && !keys::steering();
-    if keyed && ui.is_key_pressed(Key::Enter) {
-        asked.opened = asked.opened.or_else(|| st.selected.clone());
     }
     asked
 }
@@ -1353,12 +1421,13 @@ mod tests {
     }
 
     #[test]
-    fn the_result_cursor_holds_at_the_ends() {
-        assert_eq!(stepped(None, -1, 3), Some(0));
-        assert_eq!(stepped(Some(0), -1, 3), Some(0));
-        assert_eq!(stepped(Some(2), 1, 3), Some(2));
-        assert_eq!(stepped(Some(0), 1, 3), Some(1));
-        assert_eq!(stepped(None, 1, 0), None);
+    fn copy_names_the_tag_without_binding_it_to_the_source_level() {
+        use crate::app::interact::{ClipAction, Source};
+        let Some(Action::Clipboard(ClipAction::Copy(Source::Tag(path)))) = copy_path("tag:bitm:a\\b@ascension") else {
+            panic!("expected a tag path")
+        };
+        assert_eq!(path, "tag:bitm:a\\b");
+        assert!(copy_path("map:ascension").is_none());
     }
 
     #[test]

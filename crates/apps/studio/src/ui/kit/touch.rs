@@ -355,7 +355,10 @@ pub(crate) fn over(ui: &Ui, a: [f32; 2], b: [f32; 2]) -> bool {
 /// A child window of `size` whose parts are part of the window's own
 /// keyboard order: Tab goes in and out of it.
 pub(crate) fn scroll(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) {
-    child(ui, id, size, WindowFlags::empty(), body);
+    child(ui, id, size, WindowFlags::empty(), || {
+        body();
+        super::drag::scroll_near_edge(ui);
+    });
 }
 
 /// [`scroll`] for things side by side: it goes on to the right.

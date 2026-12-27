@@ -183,7 +183,8 @@ fn printout(ui: &Ui, run: Option<&CaseRun>, lines: &mut Pick, focused: bool, roo
     if lines.keys(ui, focused) {
         interact::set_system_text(ui, &lines.of(&all).unwrap_or(&all).join("\n"));
     }
-    lines::list(ui, "##rules-case-lines", room, all.len(), false, None, |n| {
+    let reveal = lines.navigate(ui, focused, all.len());
+    lines::list(ui, "##rules-case-lines", room, all.len(), false, reveal, |n| {
         lines::line(ui, "rules-case-line", n, lines, &(n + 1).to_string(), all[n], t::TEXT, false);
     });
 }

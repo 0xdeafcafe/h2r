@@ -13,7 +13,6 @@ use crate::app::{Action, App};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::touch::Touch;
-use crate::ui::interact;
 use crate::ui::bring;
 #[cfg(feature = "native")]
 use crate::ui::frame;
@@ -97,7 +96,7 @@ pub(super) fn show(ui: &Ui, app: &App, at: &Touch, address: &str, id: Option<Tag
 }
 
 /// Run what was asked of the tag at `address`. Whether it opens as well.
-pub(super) fn run(ui: &Ui, app: &mut App, st: &mut LibraryUi, address: &str, ask: Do, actions: &mut Vec<Action>) -> bool {
+pub(super) fn run(_ui: &Ui, app: &mut App, st: &mut LibraryUi, address: &str, ask: Do, actions: &mut Vec<Action>) -> bool {
     let Ok(Address::Tag { key, .. }) = Address::parse(address) else { return false };
     match ask {
         Do::Open => return true,
@@ -120,7 +119,7 @@ pub(super) fn run(ui: &Ui, app: &mut App, st: &mut LibraryUi, address: &str, ask
         // Their rows are off.
         #[cfg(not(feature = "native"))]
         Do::Export(_) | Do::Favourite(_) => {}
-        Do::Path => interact::set_system_text(ui, &key.to_string()),
+        Do::Path => actions.extend(super::copy_path(address)),
     }
     false
 }

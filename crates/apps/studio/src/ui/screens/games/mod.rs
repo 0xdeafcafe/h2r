@@ -253,13 +253,6 @@ impl Games {
         self.rows.iter().find(|r| r.id == id)
     }
 
-    /// The one `by` places from the one picked in the list.
-    fn beside(&self, by: isize) -> Option<&Row> {
-        let at = self.on.and_then(|on| self.shown.iter().position(|n| *n == on));
-        let to = at.map_or(Some(0), |at| at.checked_add_signed(by))?;
-        self.shown.get(to).map(|n| &self.rows[*n])
-    }
-
     /// The next after the one picked that needs somebody, round the end.
     fn next_need(&self) -> Option<&Row> {
         let from = self.on.map_or(0, |n| n + 1);
@@ -309,11 +302,11 @@ impl Games {
                 return Some(hit);
             }
         } else if part.is_empty() {
-            for (key, by) in [(K::UpArrow, -1), (K::DownArrow, 1)] {
-                if ui.is_key_pressed(key) {
-                    self.go = true;
-                    return self.beside(by).map(|r| Ask::Pick(r.id.clone()));
-                }
+            let at = self.shown.iter().position(|n| Some(*n) == self.on);
+            let page = (cx.room[1] / crate::ui::kit::things::THING) as usize;
+            if let Some(to) = interact::list_step(ui, at, self.shown.len(), page) {
+                self.go = true;
+                return Some(Ask::Pick(self.rows[self.shown[to]].id.clone()));
             }
             if ui.is_key_pressed(K::RightArrow) {
                 let first = self.levels.shown(&row, &cx.app.imports.query).next()?.stem.clone();

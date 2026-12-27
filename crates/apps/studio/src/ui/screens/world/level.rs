@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use dear_imgui_rs::{MouseButton, Ui};
+use dear_imgui_rs::{Key, MouseButton, Ui};
 use scenario_edit::encounters::Target as SquadTarget;
 use scenario_edit::layers::LayerId;
 use scenario_edit::volumes::VolumeKind;
@@ -140,6 +140,9 @@ pub(in crate::ui) struct Level {
     whole: BTreeSet<String>,
     /// The selection the tree last brought into view.
     seen: Option<Entry>,
+    visible: Vec<Entry>,
+    anchor: Option<Entry>,
+    cursor: Option<Entry>,
     seen_volume: Option<usize>,
     seen_structure: Option<u32>,
     /// The row to bring into view this frame.
@@ -153,7 +156,8 @@ pub(in crate::ui) struct Level {
 impl Default for Level {
     fn default() -> Self {
         let open = [KINDS[0].0, KINDS[2].0, KINDS[3].0].map(|k| k.name().to_owned()).into();
-        Self { open, whole: BTreeSet::new(), seen: None, seen_volume: None, seen_structure: None, to: None, short: false, folds: true }
+        Self { open, whole: BTreeSet::new(), seen: None, visible: Vec::new(), anchor: None, cursor: None,
+            seen_volume: None, seen_structure: None, to: None, short: false, folds: true }
     }
 }
 
@@ -294,12 +298,11 @@ impl Tree<'_> {
             // Vehicles, then weapons, then the rest.
             folds.sort_by_key(|(_, rows)| rows.first().and_then(|i| holds(scenario, *i)).map_or(KINDS.len(), |k| KINDS.iter().position(|row| row.0 == k).unwrap_or(KINDS.len())));
         }
-        let order: Vec<usize> = folds.iter().flat_map(|(_, rows)| rows.iter().copied()).collect();
         let row_count = folds.len();
         for (tag, rows) in self.few(key, &folds) {
             let (Some(tag), [_, _, ..]) = (tag, rows.as_slice()) else {
                 for &i in rows {
-                    self.placement(app, actions, (kind, i), icon_of(i), 2, &order);
+                    self.placement(app, actions, (kind, i), icon_of(i), 2);
                 }
                 continue;
             };
@@ -323,7 +326,7 @@ impl Tree<'_> {
             }
             if open {
                 for &i in self.few(&fold, rows) {
-                    self.placement(app, actions, (kind, i), icon_of(i), 3, &order);
+                    self.placement(app, actions, (kind, i), icon_of(i), 3);
                 }
                 self.rest(&fold, rows.len());
             }
@@ -331,9 +334,9 @@ impl Tree<'_> {
         self.rest(key, row_count);
     }
 
-    /// One placement's row. `order` is its kind's rows as they stand, for a
-    /// run of them.
-    fn placement(&mut self, app: &App, actions: &mut Vec<Action>, entry: Entry, icon: Icon, depth: usize, order: &[usize]) {
+    /// Only rows reached through open folds take part in a range.
+    fn placement(&mut self, app: &App, actions: &mut Vec<Action>, entry: Entry, icon: Icon, depth: usize) {
+        self.level.visible.push(entry);
         let ui = self.ui;
         let (kind, i) = entry;
         let id = address(entry);
@@ -344,18 +347,19 @@ impl Tree<'_> {
         let hit = Row::new(&id, &words).icon(icon).note(&note).name_first().tree(depth, None).selected(selected, self.focused).does(path).dim(!app.layers.placement(kind)).show(ui);
         self.land(&id);
         if hit.opened {
+            if !selected {
+                actions.push(Action::Select(Some(entry)));
+            }
             actions.push(Action::FocusSelected);
         } else if hit.clicked {
-            let io = ui.io();
-            self.level.seen = Some(entry);
-            actions.push(match outliner::click(entry, io.key_ctrl() || io.key_super(), io.key_shift(), app.session.selected(), order) {
-                outliner::Click::One(e) => Action::Select(Some(e)),
-                outliner::Click::Toggle(e) => Action::ToggleSelect(e),
-                outliner::Click::Many(all) => Action::SelectMany(all),
-            });
+            // Finish collecting the rows first, including the anchor
+            // when the user clicks above the existing selection.
+            self.level.cursor = Some(entry);
+        } else if hit.at.asks_menu(ui) && !selected {
+            self.level.anchor = Some(entry);
+            actions.push(Action::Select(Some(entry)));
         }
-        let count = if selected { app.session.selection().len() } else { 1 };
-        drag::carry(ui, &hit.at, || Carried { what: Cargo::Thing(id.clone()), name, icon, picture: None, count });
+        drag::carry(ui, &hit.at, || Carried { what: Cargo::Thing(id.clone()), name, icon, picture: None, count: 1 });
         // Another of its kind dropped here takes its place in the list.
         let from = std::cell::Cell::new(None);
         let landed = drag::land(ui, hit.at.min, hit.at.max, |c| {
@@ -893,6 +897,7 @@ impl Level {
 
     fn rows(&mut self, cx: &mut Cx<'_, '_>, did: &mut Vec<Did>) {
         let ui = cx.ui;
+        self.visible.clear();
         #[cfg(feature = "native")]
         let ground = cx.app.ground_state();
         let find = cx.app.filter.trim().to_owned();
@@ -934,6 +939,55 @@ impl Level {
             cx.app.filter.clear();
         }
         drag::scroll_near_edge(ui);
+    }
+
+    fn select_visible(&mut self, cx: &mut Cx<'_, '_>, height: f32) {
+        let ui = cx.ui;
+        let io = ui.io();
+        let command = io.key_ctrl() || io.key_super();
+        let current = cx.app.session.selected();
+        let clicked = self.cursor.take();
+        let entry = if let Some(entry) = clicked {
+            self.seen = Some(entry);
+            entry
+        } else {
+            if cx.page != Page::World || self.visible.is_empty() || ui.is_any_item_active()
+                || !ui.is_window_focused_with_flags(dear_imgui_rs::FocusedFlags::CHILD_WINDOWS)
+                || interact::text_active(ui) || ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP)
+                || crate::theme::posed().is_some()
+            {
+                return;
+            }
+            if command && !io.key_shift() && !io.key_alt() && ui.is_key_pressed_with_repeat(Key::A, false) {
+                self.anchor = self.visible.first().copied();
+                cx.actions.push(Action::SelectMany(self.visible.clone()));
+                return;
+            }
+            let at = self.visible.iter().position(|&e| Some(e) == current);
+            let Some(to) = interact::list_step(ui, at, self.visible.len(), (height / size::ROW) as usize) else { return };
+            self.visible[to]
+        };
+        let extend = io.key_shift() && !command;
+        let anchor = self.anchor.filter(|&e| cx.app.session.is_selected(e)).or(current);
+        let order = if extend {
+            self.visible.iter().filter_map(|&(kind, i)| (kind == entry.0).then_some(i)).collect()
+        } else {
+            Vec::new()
+        };
+        cx.actions.push(match outliner::click(entry, command, extend, anchor, &order) {
+            outliner::Click::One(e) => {
+                self.anchor = Some(e);
+                Action::Select(Some(e))
+            }
+            outliner::Click::Toggle(e) => {
+                self.anchor = Some(e);
+                Action::ToggleSelect(e)
+            }
+            outliner::Click::Many(all) => {
+                self.anchor = anchor;
+                Action::SelectMany(all)
+            }
+        });
     }
 }
 
@@ -1046,6 +1100,7 @@ impl SharedPane for Level {
             self.follow(cx.app);
             let room = [w, (h - size::PANE_TOOLS - size::SEARCH).max(1.0)];
             touch::scroll(ui, "##level-rows", room, || self.rows(cx, &mut did));
+            self.select_visible(cx, room[1]);
         }
         for asked in did {
             apply(cx, asked);

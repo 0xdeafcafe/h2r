@@ -98,7 +98,12 @@ impl List {
         if !focused || !ui.io().want_text_input() {
             return None;
         }
-        let by = [(Key::DownArrow, 1), (Key::UpArrow, -1), (Key::Enter, 0)];
+        let io = ui.io();
+        if io.key_shift() || io.key_alt() || io.key_ctrl() || io.key_super() {
+            return None;
+        }
+        let page = (ui.content_region_avail()[1] / size::ROW).max(1.0) as i32;
+        let by = [(Key::DownArrow, 1), (Key::UpArrow, -1), (Key::PageDown, page), (Key::PageUp, -page), (Key::Enter, 0)];
         let by = by.into_iter().find(|(key, _)| ui.is_key_pressed(*key))?.1;
         nav::step(&nav::search(&l.entries, &self.find, Filter::All), app.scripts.selected, by)
     }

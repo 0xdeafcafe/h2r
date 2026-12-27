@@ -2,7 +2,7 @@
 //! page's parts, the tabs at a pane's foot and along the window's edge,
 //! and the switch between workspaces.
 
-use dear_imgui_rs::{Key, MouseButton, Ui};
+use dear_imgui_rs::{MouseButton, Ui};
 
 use super::button::Tool;
 use super::drag::{self, Cargo, Carried};
@@ -11,6 +11,7 @@ use super::tokens::{self as t, size, space};
 use super::tips::Tip;
 use super::touch::{cut_to, end_at, fill, finish, label, line, mid, over, text, tight, touch, wash};
 use crate::theme;
+use crate::ui::interact::{tab_focus, tab_step};
 
 /// What was done to a [`DocTab`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,6 +90,10 @@ impl DocTab<'_> {
     /// Draw it `width` wide. A middle click closes it, and a double click
     /// pins one that is not pinned and fills the window with another.
     pub(crate) fn show(&self, ui: &Ui, width: f32) -> Option<TabHit> {
+        self.show_in(ui, width, 0, 1).map(|(_, hit)| hit)
+    }
+
+    pub(crate) fn show_in(&self, ui: &Ui, width: f32, index: usize, count: usize) -> Option<(usize, TabHit)> {
         let [x, y] = ui.cursor_screen_pos();
         let (a, b) = ([x, y], [x + width, y + size::TAB]);
         let hot = over(ui, a, b);
@@ -97,6 +102,7 @@ impl DocTab<'_> {
         let tool_start = width - tools - (TAB_ACTIVE_RIGHT - TOOL_EDGE);
         let hit_width = if tools > 0.0 { tool_start } else { width };
         let tip = Tip::new(self.words, self.tip).key(super::tips::Bound::Own("Ctrl+Tab"));
+        tab_focus(ui, TAB, index);
         let on = tight(ui, || touch(ui, &label(self.words, self.id), [hit_width, size::TAB], &tip));
         let at = x + self.name_at();
         let (name, room) = (self.shown(), (width - self.after_name(tools) - self.name_at()).max(0.0));
@@ -156,7 +162,9 @@ impl DocTab<'_> {
             }
         }
         end_at(ui, [b[0], y]);
-        hit
+        hit.map(|hit| (index, hit)).or_else(|| {
+            tab_step(ui, TAB, on.focused, index, count, |_| true).map(|to| (to, TabHit::Show))
+        })
     }
 }
 
@@ -168,20 +176,6 @@ pub(crate) fn doc_line(ui: &Ui, width: f32, focused: bool) {
     end_at(ui, [x, y + size::TAB_LINE]);
 }
 
-/// Which tab the arrows step to from the one that has the keyboard.
-fn stepped(ui: &Ui, focused: bool, n: usize, count: usize) -> Option<usize> {
-    if !focused || theme::posed().is_some() {
-        return None;
-    }
-    if ui.is_key_pressed(Key::RightArrow) {
-        (n + 1 < count).then_some(n + 1)
-    } else if ui.is_key_pressed(Key::LeftArrow) {
-        n.checked_sub(1)
-    } else {
-        None
-    }
-}
-
 /// Words over a page's parts: LEVELS, LEARN.
 pub(crate) fn word_tabs(ui: &Ui, id: &str, words: &[&str], on: usize) -> Option<usize> {
     let mut hit = None;
@@ -191,12 +185,13 @@ pub(crate) fn word_tabs(ui: &Ui, id: &str, words: &[&str], on: usize) -> Option<
         }
         let shown = word.to_uppercase();
         let w = ui.calc_text_size(&shown)[0].ceil();
+        tab_focus(ui, id, n);
         let at = touch(ui, &label(&shown, &format!("{id}-{n}")), [w, size::BLOCK], &Tip::new(word, "Shows this part"));
         let dl = theme::paint();
         let ink = if n == on { t::LINK } else { at.ease(t::LABEL, t::ACCENT_HOVER, t::ACCENT_PRESS) };
         text(ui, &dl, at.min[0], at.min[1], size::BLOCK, w + 1.0, ink, &shown);
         at.ring(ui, &dl, false);
-        hit = at.clicked.then_some(n).or(stepped(ui, at.focused, n, words.len())).or(hit);
+        hit = at.clicked.then_some(n).or(tab_step(ui, id, at.focused, n, words.len(), |_| true)).or(hit);
     }
     hit
 }
@@ -211,6 +206,7 @@ pub(crate) fn switch(ui: &Ui, id: &str, words: &[(&str, &str)], on: usize) -> Op
             ui.same_line_with_spacing(0.0, 0.0);
         }
         let w = segment_width(ui, word) + if last { 1.0 } else { 0.0 };
+        tab_focus(ui, id, n);
         let at = touch(ui, &label(word, &format!("{id}-{n}")), [w, size::TOOL], &Tip::new(word, tip));
         let dl = theme::paint();
         let top = mid(at.min[1], size::TOOL, size::FIELD);
@@ -234,7 +230,7 @@ pub(crate) fn switch(ui: &Ui, id: &str, words: &[(&str, &str)], on: usize) -> Op
         let ink = if selected { t::ON_SELECTED } else { t::LABEL };
         text(ui, &dl, a[0] + space::WORD, top, size::FIELD, w - 2.0 * space::WORD, ink, word);
         finish(ui, &dl, a, b, at.focused, false);
-        hit = at.clicked.then_some(n).or(stepped(ui, at.focused, n, words.len())).or(hit);
+        hit = at.clicked.then_some(n).or(tab_step(ui, id, at.focused, n, words.len(), |_| true)).or(hit);
     }
     hit
 }
@@ -263,6 +259,7 @@ pub(crate) fn foot_tabs(ui: &Ui, id: &str, words: &[&str], on: usize, width: f32
             break;
         }
         ui.set_cursor_screen_pos([left, y]);
+        tab_focus(ui, id, n);
         let at = tight(ui, || touch(ui, &label(word, &format!("{id}-{n}")), [w, size::FOOT_TAB], &Tip::new(word, "Shows this pane")));
         let face = if shown { t::PANE } else { at.ease(theme::FLAT_BUTTON, t::LINE, t::BUTTON_PRESS) };
         fill(&dl, at.min, at.max, face);
@@ -276,7 +273,7 @@ pub(crate) fn foot_tabs(ui: &Ui, id: &str, words: &[&str], on: usize, width: f32
         let ink = if shown { t::LINK } else { at.ease(t::LABEL, t::ACCENT_HOVER, t::LINK) };
         text(ui, &dl, left + inset, y, 22.0, w - 2.0 * inset, ink, word);
         at.ring(ui, &dl, false);
-        hit = at.clicked.then_some(n).or(stepped(ui, at.focused, n, words.len())).or(hit);
+        hit = at.clicked.then_some(n).or(tab_step(ui, id, at.focused, n, words.len(), |_| true)).or(hit);
         left += w;
     }
     end_at(ui, [x, y + size::FOOT_TAB]);
@@ -295,6 +292,7 @@ pub(crate) fn edge_tabs(ui: &Ui, id: &str, words: &[(&str, &str)], on: Option<us
         }
         let w = ui.calc_text_size(word)[0].ceil();
         let h = size::BUTTON + BAR;
+        tab_focus(ui, id, n);
         let at = tight(ui, || touch(ui, &label(word, &format!("{id}-{key}")), [w, h], &Tip::new(word, "Slides the pane out, and puts it away again")));
         let dl = theme::paint();
         let up = on == Some(n);
@@ -303,7 +301,7 @@ pub(crate) fn edge_tabs(ui: &Ui, id: &str, words: &[(&str, &str)], on: Option<us
         let bar = if up { t::ACCENT } else { at.ease(t::LINE, t::ACCENT_HOVER, t::ACCENT) };
         fill(&dl, [at.min[0], at.max[1] - BAR], at.max, bar);
         at.ring(ui, &dl, false);
-        hit = at.clicked.then_some(n).or(stepped(ui, at.focused, n, words.len())).or(hit);
+        hit = at.clicked.then_some(n).or(tab_step(ui, id, at.focused, n, words.len(), |_| true)).or(hit);
     }
     hit
 }
@@ -331,6 +329,7 @@ pub(crate) fn scope_tabs(ui: &Ui, id: &str, words: &[(&str, Option<&str>)], on: 
     for (n, (word, why)) in words.iter().enumerate() {
         let _off = theme::off(ui, *why);
         ui.set_cursor_screen_pos([x + n as f32 * each, y]);
+        tab_focus(ui, id, n);
         let at = tight(ui, || touch(ui, &label(word, &format!("{id}-{n}")), [each, size::BLOCK], &Tip::new(word, "Narrows the list to these")));
         let shown = theme::fit(ui, word, each - 4.0);
         cut_to(word, &shown);
@@ -342,7 +341,7 @@ pub(crate) fn scope_tabs(ui: &Ui, id: &str, words: &[(&str, Option<&str>)], on: 
         let w = ui.calc_text_size(&shown)[0];
         text(ui, &dl, (at.min[0] + (each - w) * 0.5).round(), y, size::BLOCK, each - 4.0, t::TEXT, &shown);
         at.ring(ui, &dl, false);
-        let step = stepped(ui, at.focused, n, words.len()).filter(|to| words[*to].1.is_none());
+        let step = tab_step(ui, id, at.focused, n, words.len(), |to| words[to].1.is_none());
         hit = at.clicked.then_some(n).or(step).or(hit);
     }
     super::touch::line(&dl, [x, y], [x + width, y + size::BLOCK], t::LINE);

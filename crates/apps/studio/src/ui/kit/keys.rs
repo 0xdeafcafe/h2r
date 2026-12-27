@@ -178,7 +178,12 @@ pub(super) fn begin(ui: &Ui) {
     let [own_tab, own_arrows] = KEYS.with(|k| std::mem::take(&mut k.borrow_mut().own));
     let tab_held = KEYS.with(|k| std::mem::take(&mut k.borrow_mut().tab_held)) && !popup || own_tab;
     if steering() {
-        if clicked || (ui.is_key_pressed(Key::Escape) && !popup && !io.want_text_input()) {
+        let leave = !popup && ui.is_key_pressed_with_repeat(Key::Escape, false)
+            && !ui.is_any_item_active() && !crate::ui::interact::text_active(ui);
+        if leave {
+            crate::ui::interact::consume_escape();
+        }
+        if clicked || leave {
             steer(false);
         }
     } else if !clicked && !mods && !io.want_text_input() && start_key(ui, popup && !own_arrows, tab_held) {
