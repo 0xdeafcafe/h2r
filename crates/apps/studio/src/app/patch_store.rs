@@ -315,6 +315,7 @@ impl App {
         if pkg == SCRATCH && package_doc::ensure_unsorted(&self.data_root()).map_err(|e| e.to_string())? {
             self.packages_changed();
         }
+        self.play_package_saved(&pkg);
         Ok(pkg)
     }
 
@@ -473,7 +474,7 @@ impl App {
         lines: Vec<(String, Value, Option<Value>)>,
         label: &str,
     ) -> Result<(), String> {
-        let pkg = self.patch_package(None);
+        let pkg = self.save_package(None)?;
         let maps = self.default_maps(tag);
         let mut made = Vec::new();
         for (path, value, from) in &lines {

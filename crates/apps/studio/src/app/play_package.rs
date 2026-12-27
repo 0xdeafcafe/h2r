@@ -12,6 +12,7 @@
 //! What has no saved line in the document is found by looking: a field whose
 //! value is another one, a list with fewer rows than the map and the packages
 //! give it. An unsaved change of the same field stays the document's.
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Cursor;
 use std::path::Path;
@@ -78,7 +79,7 @@ struct Of {
 #[derive(Default)]
 pub struct PlayPackage {
     /// The package a save went to, and the one saves went to then.
-    saved: Option<(String, String)>,
+    saved: RefCell<Option<(String, String)>>,
     /// The levels that start without a package: the level, the package.
     without: BTreeSet<(String, String)>,
     read: Option<(Of, Option<Arc<With>>)>,
@@ -170,15 +171,15 @@ impl App {
     /// The package Play takes for the open level.
     fn play_package_id(&self) -> String {
         let target = self.write_target_name();
-        match &self.play_package.saved {
+        match &*self.play_package.saved.borrow() {
             Some((then, package)) if *then == target => package.clone(),
             _ => target,
         }
     }
 
     /// A save went to `package`: Play takes that one.
-    fn play_package_saved(&mut self, package: &str) {
-        self.play_package.saved = Some((self.write_target_name(), package.to_owned()));
+    pub(super) fn play_package_saved(&self, package: &str) {
+        self.play_package.saved.replace(Some((self.write_target_name(), package.to_owned())));
     }
 
     /// A sound was saved to `package`.
@@ -206,7 +207,7 @@ impl App {
     /// choice of package changed.
     pub(crate) fn read_play_package(&mut self) {
         // A level nothing was saved from has no package in front.
-        let wanted = self.edits.uses_target() || self.play_package.saved.is_some();
+        let wanted = self.edits.uses_target() || self.play_package.saved.borrow().is_some();
         let Some(map) = self.session.map_name().filter(|_| wanted).map(str::to_owned) else {
             self.play_package.read = None;
             return;
