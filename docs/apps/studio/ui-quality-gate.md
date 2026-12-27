@@ -85,8 +85,9 @@ shot draws.
 Two widgets overlap when they share more than the theme's item
 spacing (8 by 6), because a selectable's hit area grows by half of it on
 each side. `KNOWN` in the gate lists findings not yet fixed, each with its
-reason; a finding not listed fails, and a listed one that no longer occurs
-fails until it is removed.
+workspace and reason; a finding not listed fails, and a listed one that no
+longer occurs fails until it is removed. Each workspace is a test of its own,
+so they run at once, and `every_workspace_has_a_test` fails on one left out.
 
 What a timeline draws stands where its time says: a clip of four points is a
 short clip, and two keys on one another are two keys at nearly one time. The
