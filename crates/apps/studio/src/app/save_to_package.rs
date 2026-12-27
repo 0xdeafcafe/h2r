@@ -16,6 +16,20 @@ const WHOLE: &str = if cfg!(feature = "native") {
 };
 
 impl App {
+    /// Says, at the first edit of `what` while the map is open, that Save
+    /// leaves it out: these are the edits no package file holds, made on
+    /// the pages for the map's own scripts, recordings, cutscenes and lines.
+    /// A map that is saved as a file keeps them, and nothing is said.
+    #[cfg(feature = "native")]
+    pub(super) fn say_beyond_package(&mut self, what: &'static str) {
+        let to_package = self.level_goes_to_package() && matches!(self.save_target(), super::SaveTarget::EditTarget(_));
+        if !to_package || self.level_file.said_beyond.contains(&what) {
+            return;
+        }
+        self.level_file.said_beyond.push(what);
+        self.notice(format!("Save does not keep {what}, for no package holds that: {WHOLE}"));
+    }
+
     /// File > Save for a map with no home of its own: the tags' draft is
     /// filed as patches in package `id` (`App::save_tags`), the level
     /// geometry goes in as its map patch (docs/apps/studio/bsp-editing.md,

@@ -956,7 +956,10 @@ impl App {
                 }
             }
         }
+        let redrawn = !c.raw_patches.is_empty();
         let r = self.session.set_sound_changes(c);
-        self.ok_or_log(r);
+        if self.ok_or_log(r).is_some() && redrawn {
+            self.say_beyond_package("a redrawn mouth that came with one of the map's sounds");
+        }
     }
 }

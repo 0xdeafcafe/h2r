@@ -251,6 +251,7 @@ impl super::App {
             doc.redo.clear();
         }
         self.scripts.recordings = Some(Ok(doc.rows()));
+        self.say_beyond_package("a change to the map's recordings");
         Ok(())
     }
 

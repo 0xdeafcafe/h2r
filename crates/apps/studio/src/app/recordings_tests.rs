@@ -436,6 +436,20 @@ fn bad(api: &mut Api, app: &mut App, method: &str, params: Value) -> String {
 }
 
 #[test]
+fn a_written_stream_says_that_no_package_keeps_it() {
+    let t = Temp::new("recordings-beyond");
+    let mut app = open(scripts::scripted_source(&t.0, true), &t);
+    app.edits_to_target();
+    let mut api = Api::new();
+    for speed in [-3, -4] {
+        call(&mut api, &mut app, m::RECORDING_WRITE, json!({"name": "Arrive", "initial": {"aiming_speed": speed}}));
+    }
+    let said = app.log().iter().filter(|l| l.status.text().starts_with("Save does not keep a change to the map's recordings")).count();
+    assert_eq!(said, 1);
+    assert_eq!(app.edits_beyond_lines(), ["recordings"]);
+}
+
+#[test]
 fn a_written_stream_is_unsaved_saves_and_reads_back_clean() {
     let t = Temp::new("recordings-write");
     let mut app = open(scripts::scripted_source(&t.0, true), &t);

@@ -51,6 +51,20 @@ fn a_check_says_what_a_compile_would_do_and_changes_nothing() {
 }
 
 #[test]
+fn a_compile_says_that_no_package_keeps_it_and_a_check_does_not() {
+    let t = Temp::new("compile-beyond");
+    let mut app = open(&t, true);
+    app.edits_to_target();
+    let mut api = Api::new();
+    let said = |app: &App| app.log().iter().filter(|l| l.status.text().starts_with("Save does not keep a change to the map's scripts")).count();
+    call(&mut api, &mut app, m::SCRIPT_COMPILE, json!({"source": WATCHING}));
+    assert_eq!(said(&app), 0);
+    call(&mut api, &mut app, m::SCRIPT_COMPILE, json!({"source": WATCHING, "apply": true}));
+    assert_eq!(said(&app), 1);
+    assert_eq!(app.edits_beyond_lines(), ["scripts"]);
+}
+
+#[test]
 fn problems_come_back_with_their_place_and_nothing_is_written() {
     let t = Temp::new("compile-problems");
     let mut app = open(&t, true);

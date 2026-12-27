@@ -203,6 +203,8 @@ impl Side {
         }
         if s.copied {
             words_in(ui, "Many levels share this sound's mouth. What is drawn here is your package's own copy of it, and Save keeps it there.");
+        } else if !s.given && app.level_goes_to_package() {
+            words_in(ui, "This mouth is in the level itself, which no package holds. Save leaves out what is drawn here: Export map... writes it.");
         }
         let long = lips::secs(s.ticks() as f64);
         if s.length - long > 0.5 {

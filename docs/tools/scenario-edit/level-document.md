@@ -216,7 +216,16 @@ save  the level ──> levels/<map>.level.toml     the patches ──> out of t
 - The tag editor also edits the scenario's rows, as patches. They are read
   into the level when the map is next opened.
 - `Scenario::edits_beyond_lines` names what the document does not hold.
-  Save names those as not saved and opens Export map.
+  Save names those as not saved and opens Export map. The first edit of each
+  kind since the map was opened says so too, where it is made
+  (`App::say_beyond_package`):
+
+  | Edit | Why no package has it |
+  |---|---|
+  | The map's scripts | what a compile makes is the map's own tables with a script changed in them |
+  | The map's recordings | an edited stream is mostly the game's own bytes |
+  | The camera points of the map's own cutscenes | the Cinematics page writes them over the map's. A cinematic made in Studio is a `cinematic` item with its own |
+  | A mouth that came with one of the map's own sounds | it is drawn over the map's own bytes ([lips.md](../../apps/studio/lips.md#what-is-kept)) |
 - A pathfinding reference is not edited: an added row's is a copy of a
   row's of the map.
 

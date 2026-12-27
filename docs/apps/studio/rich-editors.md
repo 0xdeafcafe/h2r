@@ -578,7 +578,8 @@ globals `+0x1c0`, tag references `+0x1c8`):
   (`Session::set_script_changes`, `Scenario::set_script_changes`): they
   save with the map, count as unsaved, and a grown table is refused while
   **Edit > Allow growing full blocks** is off
-  (`SCRIPT_GROWTH_REFUSAL`).
+  (`SCRIPT_GROWTH_REFUSAL`). Only **Export map...** writes them: no package
+  holds them, and the first compile says so (`App::say_beyond_package`).
 - Before anything is held, the compile passes `Scenario::validate` (in
   `hs::compile`), and the new tables pass `Scenario::validate_graph` and
   the codec's symmetry (`Scenario::verify_written`: written out, read
@@ -1072,8 +1073,8 @@ streams stay as dead bytes.
 
 Nothing is written by the tag editor, which
 does not own the scenario tag's bytes; the diff counts as an unsaved
-change and goes out with the placement edits. A refused diff changes
-nothing.
+change and goes out with **Export map...**. No package holds it, which the
+first edit says. A refused diff changes nothing.
 
 **Remove** moves the later elements down and lowers the count. It is
 refused when a script plays the recording, when a script plays a later
