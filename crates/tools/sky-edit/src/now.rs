@@ -87,6 +87,7 @@ enum Behind<'a> {
 
 /// A layer with its numbers worked out.
 struct Drawn<'a> {
+    id: &'a str,
     /// Its tint and strength.
     colour: Vec3,
     what: What<'a>,
@@ -240,7 +241,8 @@ impl Sky {
                 // A shape and not paint: the scene of the sky has them.
                 Kind::Piece(_) => None,
             };
-            layers.extend(what.map(|what| Drawn { colour: scaled(day::at(&layer.tint, hour), strength), what }));
+            let colour = scaled(day::at(&layer.tint, hour), strength);
+            layers.extend(what.map(|what| Drawn { id: &layer.id, colour, what }));
         }
         Ok(Now {
             hour,
@@ -321,6 +323,25 @@ impl Now<'_> {
     /// The colour one sees looking that way.
     pub fn colour(&self, to: Vec3) -> Vec3 {
         self.seen(unit(to), true)
+    }
+
+    /// The painted layers there is something of that way, the nearest first:
+    /// what a click there picks. A small body is taken from a little beside
+    /// it. Stars are all round, and are not among them.
+    pub fn under(&self, to: Vec3) -> Vec<&str> {
+        const BESIDE: f32 = 1.5;
+        let to = unit(to);
+        let up = angles(to)[1];
+        let [turned, side] = self.turn;
+        let still = [to[0] * turned + to[1] * side, to[1] * turned - to[0] * side, to[2]];
+        let is = |layer: &&Drawn<'_>| match &layer.what {
+            What::Stars(_) => false,
+            What::Orb(disc, _) => apart(to, disc.way) <= disc.half.max(BESIDE),
+            What::Ring(band, art) => band.at(to, self.sun, art.is_none()).is_some_and(|(_, on)| on > 0.1),
+            What::Clouds(cover) => up > 1.0 && cover.at(to).is_some_and(|puff| puff.thick > 0.15),
+            What::Far(hills) => up > -1.0 && hills.height(angles(still)[0]) >= up,
+        };
+        self.layers.iter().rev().filter(is).map(|layer| layer.id).collect()
     }
 
     /// The same without the sun's disc: the sky a map is lit by beside the

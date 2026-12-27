@@ -900,6 +900,12 @@ impl Studio {
         use crate::app::interact::{ClipAction, PasteTo, Source};
         use shortcuts::Command as C;
         let clip = |a: ClipAction| Some(Action::Clipboard(a));
+        // The picture and the Sky pane alike.
+        if matches!(context, Context::Scene | Context::Viewport)
+            && let Some(sky) = app.sky_key(command, || interact::system_text(ui))
+        {
+            return Some(Action::Sky(sky));
+        }
         match context {
             Context::TagData => interact::tag_clip(ui, app, command),
             Context::Scene | Context::Viewport | Context::Outliner

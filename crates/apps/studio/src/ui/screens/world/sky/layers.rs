@@ -1,18 +1,25 @@
 //! What is in the sky before its backdrop: stars, moons, planets, a ring,
-//! clouds and far hills. The nearest is at the top, as in a picture's layers.
+//! clouds, far hills and pieces, and the clouds with depth over all of them.
+//! The nearest is at the top, as in a picture's layers
+//! (docs/apps/studio/design/skybox.md, "The list").
 
-use sky_edit::{Clouds, Far, Kind, Layer, Op, Orb, Place, Ring, Stars};
+use dear_imgui_rs::Ui;
+use sky_edit::{Clip, Clouds, Far, Kind, Layer, Op, Orb, Place, Ring, Sky, Stars};
 
 use super::dials::Dials;
 use super::{art, number};
-use crate::app::pools;
+use crate::app::shortcuts::Command;
+use crate::app::sky_list::{self, Arrange, Item, Picked, Press, SkyAction};
+use crate::app::{clouds, pools};
 use crate::ui::kit::button::{Button, Tone};
+use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::feedback::Level;
-use crate::ui::kit::field::Combo;
+use crate::ui::kit::field::{Combo, TextField};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::Row;
-use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::space;
+use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::screens::world::land;
 use crate::ui::screens::world::properties::shown;
 use crate::ui::shell::Cx;
@@ -58,75 +65,251 @@ fn icon(kind: &Kind) -> Icon {
     }
 }
 
-/// The list, and the numbers of the `picked` one. What was asked for.
-pub(super) fn draw(cx: &mut Cx<'_, '_>, dials: &Dials<'_>, picked: &mut Option<String>) -> Vec<Op> {
+/// Which list a carried row belongs to.
+const LIST: &str = "sky-list";
+const HAS_DEPTH: &str = "This level has its clouds with depth. Pick them in the list";
+
+/// What a row's menu asked for.
+enum Do {
+    Arrange(Arrange),
+    Act(SkyAction),
+}
+
+/// The list, and the numbers of the row that was pressed last. What is picked
+/// is the app's (`app::sky_list`): the picture picks in the same list.
+#[derive(Default)]
+pub(super) struct List {
+    /// The name being typed, and whose it is.
+    typed: Option<(String, String)>,
+}
+
+impl List {
+    /// The changes that were asked for, and what became of those that are done
+    /// already.
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, dials: &Dials<'_>, own: &mut super::own::Own) -> (Vec<Op>, Result<(), String>) {
+        let ui = cx.ui;
+        let sky = dials.sky;
+        let mut asked = Vec::new();
+        let done = rows(cx, &mut asked);
+        if sky.layers.is_empty() {
+            land::say(ui, Level::Info, "Nothing painted is in the sky but its colours");
+        }
+        let done = done.and(add(cx, sky, &mut asked));
+        let picked = cx.app.sky_picked().clone();
+        let id = match picked.lead() {
+            None => return (asked, done),
+            Some(Item::Volume) => return (asked, done.and(own.clouds(cx))),
+            Some(Item::Layer(id)) => id,
+        };
+        let Some(layer) = sky.layer(id) else { return (asked, done) };
+        let count = picked.all().len();
+        if count > 1 {
+            land::say(ui, Level::Info, &format!("{count} are picked. The numbers are those of {}", pools::words(id)));
+        }
+        let done = done.and(self.name(cx, id));
+        asked.extend(dials.show(cx, id, &[]));
+        let mut next = layer.clone();
+        let tint = sky_edit::day::at(&layer.tint, dials.hour);
+        if own_numbers(cx, &mut next.kind, tint) {
+            asked.push(Op::PutLayer { layer: next, at: None });
+        }
+        (asked, done.and(order(cx, sky, &picked)))
+    }
+
+    /// What it is called, which Return keeps.
+    fn name(&mut self, cx: &mut Cx<'_, '_>, id: &str) -> Result<(), String> {
+        let ui = cx.ui;
+        let mut text = self.typed.take().filter(|(of, _)| of == id).map_or_else(|| pools::words(id), |(_, text)| text);
+        let tip = Tip::new("Name", "What it is called here and in the sky's file");
+        let mut asked = None;
+        land::property(ui, "sky-layer-name", tip, None, |w| {
+            TextField::new("sky-layer-name", tip, "", w).show(ui, &mut text);
+            if ui.is_item_active() {
+                self.typed = Some((id.to_owned(), text.clone()));
+            } else if ui.is_item_deactivated_after_edit() {
+                asked = Some(text);
+            }
+        });
+        let Some(name) = asked else { return Ok(()) };
+        cx.app.sky_pick(vec![Item::Layer(id.to_owned())]);
+        cx.app.sky_arrange(&Arrange::Rename(name))
+    }
+}
+
+fn rows(cx: &mut Cx<'_, '_>, asked: &mut Vec<Op>) -> Result<(), String> {
     let ui = cx.ui;
-    let sky = dials.sky;
-    let mut asked = Vec::new();
-    for layer in sky.layers.iter().rev() {
-        let on = picked.as_ref() == Some(&layer.id);
-        let (name, does) = if layer.hidden { ("Show", "Puts it back in the sky") } else { ("Hide", "Takes it out of the sky and keeps it here") };
-        let row = Row::new(&format!("sky-layer-{}", layer.id), &pools::words(&layer.id))
-            .icon(icon(&layer.kind))
-            .list()
-            .selected(on, cx.focused)
-            .dim(layer.hidden)
-            .note(if layer.hidden { "hidden" } else { "" })
-            .does("Its numbers are under the list. What is higher in the list is nearer")
-            .trail_on_hover(Icon::Show, name, does)
-            .show(ui);
-        if row.trail {
-            asked.push(Op::PutLayer { layer: Layer { hidden: !layer.hidden, ..layer.clone() }, at: None });
-        } else if row.clicked {
-            *picked = (!on).then(|| layer.id.clone());
+    let rows = cx.app.sky_rows();
+    let picked = cx.app.sky_picked().clone();
+    let [x, top] = ui.cursor_screen_pos();
+    let w = ui.content_region_avail()[0];
+    let mut act = None;
+    for row in &rows {
+        let on = picked.has(&row.item);
+        let name = row.name();
+        let (id, icon) = match (&row.item, &row.kind) {
+            (Item::Layer(id), Some(kind)) => (format!("sky-layer-{id}"), icon(kind)),
+            _ => ("sky-depth".to_owned(), Icon::Volume),
+        };
+        let (note, does) = match (&row.trouble, row.hidden) {
+            (Some(why), _) => ("left out", why.as_str()),
+            (None, true) => ("hidden", "It is kept here and is not in the sky"),
+            (None, false) => ("", "Its numbers are under the list. What is higher in the list is nearer. Drag it to change that"),
+        };
+        let icon = if row.trouble.is_some() { Icon::Warning } else { icon };
+        let mut line = Row::new(&id, &name).icon(icon).list().selected(on, cx.focused).dim(row.hidden).note(note).does(does);
+        if row.item.layer().is_some() {
+            let (name, does) = if row.hidden { ("Show", "Puts it back in the sky") } else { ("Hide", "Takes it out of the sky and keeps it here") };
+            line = line.trail_on_hover(Icon::Show, name, does);
+        }
+        let hit = line.show(ui);
+        if hit.trail {
+            if let Some(layer) = row.item.layer().and_then(|id| cx.app.level_sky()?.layer(id)) {
+                asked.push(Op::PutLayer { layer: Layer { hidden: !layer.hidden, ..layer.clone() }, at: None });
+            }
+        } else if hit.clicked {
+            cx.app.sky_press(&row.item, press(ui));
+        }
+        if let Some(id) = row.item.layer() {
+            drag::carry(ui, &hit.at, || Carried {
+                what: Cargo::Entry { of: LIST.into(), key: id.to_owned() },
+                name,
+                icon,
+                picture: None,
+                count: if on { picked.all().len() } else { 1 },
+            });
+        }
+        // The menu is of what is picked, and a right click picks.
+        if hit.at.asks_menu(ui) && !on {
+            cx.app.sky_press(&row.item, Press::One);
+        }
+        if let Some(_menu) = menu::context(ui, &id, &hit.at) {
+            act = act.or(row_menu(ui, &rows, &picked));
         }
     }
-    if sky.layers.is_empty() {
-        land::say(ui, Level::Info, "Nothing is in the sky but its colours");
+    let foot = ui.cursor_screen_pos()[1];
+    let dropped = drag::land_between(ui, [x, top], [x + w, foot], size::ROW, |c| match &c.what {
+        Cargo::Entry { of, .. } if of == LIST => Some(Ok("Put it here: higher is nearer".into())),
+        _ => None,
+    });
+    if let Some((slot, Carried { what: Cargo::Entry { key, .. }, .. })) = dropped {
+        let item = Item::Layer(key);
+        if !cx.app.sky_picked().has(&item) {
+            cx.app.sky_pick(vec![item]);
+        }
+        act = Some(Do::Arrange(Arrange::To(slot)));
     }
+    drag::scroll_near_edge(ui);
+    match act {
+        None => Ok(()),
+        Some(Do::Arrange(what)) => cx.app.sky_arrange(&what),
+        Some(Do::Act(what)) => cx.app.sky_act(&what),
+    }
+}
+
+/// How a row was pressed, by the keys that are down.
+fn press(ui: &Ui) -> Press {
+    let io = ui.io();
+    match (io.key_shift(), io.key_super() || io.key_ctrl()) {
+        (true, _) => Press::Run,
+        (_, true) => Press::More,
+        _ => Press::One,
+    }
+}
+
+fn row_menu(ui: &Ui, rows: &[sky_list::Row], picked: &Picked) -> Option<Do> {
+    let volume = picked.has(&Item::Volume);
+    let moves = volume.then_some(sky_list::VOLUME_FIRST);
+    let alone = volume.then_some(sky_list::VOLUME_ALONE);
+    let shown = rows.iter().any(|r| picked.has(&r.item) && !r.hidden);
+    let all = (!rows.iter().any(|r| r.hidden)).then_some("Nothing is hidden");
+    let mut act = None;
+    let mut line = |row: MenuRow<'_>, what: Do| {
+        if row.show(ui) {
+            act = Some(what);
+        }
+    };
+    line(MenuRow::new("sky-nearer", "Nearer").does("Before the next one").icon(Icon::Raise).off(moves), Do::Arrange(Arrange::Nearer));
+    line(MenuRow::new("sky-further", "Further").does("Behind the next one").icon(Icon::Down).off(moves), Do::Arrange(Arrange::Further));
+    line(MenuRow::new("sky-round", "To the other side").does("Half way round the sky").icon(Icon::Rotate).off(alone), Do::Arrange(Arrange::OtherSide));
+    menu::rule(ui);
+    let (name, does) = if shown { ("Hide", "Takes it out of the sky and keeps it here") } else { ("Show", "Puts it back in the sky") };
+    line(MenuRow::new("sky-hide", name).does(does).icon(Icon::Show).off(alone), Do::Arrange(Arrange::Hide(shown)));
+    let does = "Hides all the others. Again, all are shown";
+    line(MenuRow::new("sky-only", "Show nothing else").does(does).off(alone), Do::Arrange(Arrange::Only));
+    line(MenuRow::new("sky-all", "Show all").does("Puts back all that is hidden").off(all), Do::Arrange(Arrange::ShowAll));
+    menu::rule(ui);
+    let key = Bound::Shell;
+    line(MenuRow::new("sky-copy", "Copy").does("To paste in this sky or in another level's").icon(Icon::Copy).key(key(Command::Copy)).off(alone), Do::Act(SkyAction::Copy));
+    let text = crate::ui::interact::system_text(ui).filter(|text| Clip::read(text).is_some());
+    let none = text.is_none().then_some("Nothing of a sky is copied");
+    let paste = Do::Act(SkyAction::Paste(text.unwrap_or_default()));
+    line(MenuRow::new("sky-paste", "Paste").does("Puts what was copied before this").icon(Icon::Paste).key(key(Command::Paste)).off(none), paste);
+    let twice = MenuRow::new("sky-duplicate", "Duplicate").does("Another one like it, before it");
+    line(twice.icon(Icon::Duplicate).key(key(Command::Duplicate)).off(alone), Do::Act(SkyAction::Duplicate));
+    menu::rule(ui);
+    let mixed = alone.filter(|_| picked.all().len() > 1);
+    let out = MenuRow::new("sky-remove", "Remove").does("Takes it out of the sky").icon(Icon::Delete);
+    line(out.key(key(Command::Delete)).danger().off(mixed), Do::Act(SkyAction::Remove));
+    act
+}
+
+/// The one list of all that can be put in: what is painted, and the clouds
+/// with depth.
+fn add(cx: &mut Cx<'_, '_>, sky: &Sky, asked: &mut Vec<Op>) -> Result<(), String> {
+    let ui = cx.ui;
+    let mut picked = None;
     land::acts(ui, |w| {
         let tip = Tip::new("Add", "Puts something more in the sky");
-        let words = ADDS.map(|(words, _)| words);
+        let words: Vec<&str> = ADDS.iter().map(|(words, _)| *words).chain(["Clouds with depth"]).collect();
         let full = (sky.layers.len() >= sky_edit::doc::MAX_LAYERS).then_some("A sky holds no more than this");
-        if let Some(n) = Combo::new("sky-add", tip, "Add to the sky", w).icon(Icon::Add).off(full).choose(ui, &words, usize::MAX) {
-            let kind = new(ADDS[n].1);
-            let at = Some(place(&sky.layers, &kind));
-            let id = sky.new_id(ADDS[n].1);
-            *picked = Some(id.clone());
-            asked.push(Op::PutLayer { layer: Layer::new(id, kind), at });
-        }
+        picked = Combo::new("sky-add", tip, "Add to the sky", w).icon(Icon::Add).off(full).choose(ui, &words, usize::MAX);
     });
-    let found = picked.as_ref().and_then(|id| sky.layers.iter().position(|l| &l.id == id));
-    let Some(n) = found else { return asked };
-    let layer = &sky.layers[n];
-    asked.extend(dials.show(cx, &layer.id, &[]));
-    let mut next = layer.clone();
-    let tint = sky_edit::day::at(&layer.tint, dials.hour);
-    if own(cx, &mut next.kind, tint) {
-        asked.push(Op::PutLayer { layer: next, at: None });
+    let Some(n) = picked else { return Ok(()) };
+    if let Some((_, word)) = ADDS.get(n) {
+        let kind = new(word);
+        let at = Some(place(&sky.layers, &kind));
+        let id = sky.new_id(word);
+        cx.app.sky_pick(vec![Item::Layer(id.clone())]);
+        asked.push(Op::PutLayer { layer: Layer::new(id, kind), at });
+        return Ok(());
     }
+    let there = clouds::find(cx.app).is_ok_and(|tag| tag.found());
+    let done = if there { Err(HAS_DEPTH.to_owned()) } else { clouds::add(cx.app).map(|said| cx.app.info(said)) };
+    cx.app.sky_pick(vec![Item::Volume]);
+    done
+}
+
+/// Under the numbers: nearer, further and out.
+fn order(cx: &mut Cx<'_, '_>, sky: &Sky, picked: &Picked) -> Result<(), String> {
+    let ui = cx.ui;
+    let ids = picked.layers();
+    let volume = picked.has(&Item::Volume);
+    let end = |nearer: bool, why: &'static str| match volume {
+        true => Some(sky_list::VOLUME_FIRST),
+        false => sky.stepped(&ids, nearer).is_ok_and(|ops| ops.is_empty()).then_some(why),
+    };
+    let mut what = None;
     land::acts(ui, |w| {
         let w = ((w - 2.0 * space::ICON) / 3.0).floor();
-        let last = (n + 1 == sky.layers.len()).then_some("Nothing is nearer");
-        if Button::new("sky-nearer", "Nearer", "Puts it before the next one").width(w).off(last).show(ui) {
-            asked.push(Op::Order { id: layer.id.clone(), to: n + 1 });
+        if Button::new("sky-nearer", "Nearer", "Puts it before the next one").width(w).off(end(true, "Nothing is nearer")).show(ui) {
+            what = Some(Arrange::Nearer);
         }
         ui.same_line_with_spacing(0.0, space::ICON);
-        let first = (n == 0).then_some("Nothing is further off");
-        if Button::new("sky-further", "Further", "Puts it behind the next one").width(w).off(first).show(ui) {
-            asked.push(Op::Order { id: layer.id.clone(), to: n - 1 });
+        if Button::new("sky-further", "Further", "Puts it behind the next one").width(w).off(end(false, "Nothing is further off")).show(ui) {
+            what = Some(Arrange::Further);
         }
         ui.same_line_with_spacing(0.0, space::ICON);
-        if Button::new("sky-layer-remove", "Remove", "Takes it out of the sky").tone(Tone::Danger).width(w).show(ui) {
-            asked.push(Op::Remove { id: layer.id.clone() });
+        let off = volume.then_some(sky_list::VOLUME_ALONE);
+        if Button::new("sky-layer-remove", "Remove", "Takes it out of the sky").tone(Tone::Danger).width(w).off(off).show(ui) {
+            what = Some(Arrange::Remove);
         }
     });
-    asked
+    what.map_or(Ok(()), |what| cx.app.sky_arrange(&what))
 }
 
 /// What a kind has that does not change over the day. `tint` is the colour a
 /// body has now, which the light round it starts from.
-fn own(cx: &mut Cx<'_, '_>, kind: &mut Kind, tint: [f32; 3]) -> bool {
+fn own_numbers(cx: &mut Cx<'_, '_>, kind: &mut Kind, tint: [f32; 3]) -> bool {
     let ui = cx.ui;
     match kind {
         Kind::Stars(stars) => {
@@ -224,8 +407,6 @@ fn shuffle(cx: &Cx<'_, '_>, seed: &mut u32) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use sky_edit::Sky;
-
     use super::*;
 
     #[test]

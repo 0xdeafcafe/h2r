@@ -417,7 +417,7 @@ fn a_sheet_of_water_has_its_numbers_and_takes_a_look_from_its_picture() {
 #[test]
 fn a_level_gets_a_sky_a_day_and_fog_from_the_pane_and_undo_takes_each_back() {
     // High enough for the whole pane to be there without scrolling.
-    world_of([1440.0, 2600.0], "world-sky", |h, app| {
+    world_of([1440.0, 2800.0], "world-sky", |h, app| {
         press(h, app, "strip-world>##sky");
         for part in ["pane-world-sky>###sky-start-clear-day", "pane-world-sky>##sky-day-line", "pane-world-sky>###sky-at-dusk", "tools-world>##sky-run"] {
             assert!(h.scene.find(part).is_ok(), "{part}");
@@ -443,7 +443,7 @@ fn a_level_gets_a_sky_a_day_and_fog_from_the_pane_and_undo_takes_each_back() {
 
 #[test]
 fn the_day_is_dragged_and_a_number_takes_keys_over_it() {
-    world_of([1440.0, 2600.0], "world-day", |h, app| {
+    world_of([1440.0, 2800.0], "world-day", |h, app| {
         press(h, app, "strip-world>##sky");
         press(h, app, "pane-world-sky>###sky-start-clear-day");
         // The middle of the line is noon.
@@ -466,7 +466,7 @@ fn the_day_is_dragged_and_a_number_takes_keys_over_it() {
 
 #[test]
 fn what_is_put_in_the_sky_is_picked_and_can_go_behind_the_next() {
-    world_of([1440.0, 2600.0], "world-sky-layers", |h, app| {
+    world_of([1440.0, 2800.0], "world-sky-layers", |h, app| {
         press(h, app, "strip-world>##sky");
         press(h, app, "pane-world-sky>###sky-start-night-under-the-ring");
         let names = |app: &App| app.level_sky().unwrap().layers.iter().map(|l| l.id.clone()).collect::<Vec<_>>();
@@ -485,7 +485,7 @@ const SKY: &str = "pane-world-sky";
 
 #[test]
 fn a_level_with_no_sky_of_its_own_has_the_parts_it_was_made_with() {
-    world_of([1440.0, 2600.0], "world-sky-made-with", |h, app| {
+    world_of([1440.0, 2800.0], "world-sky-made-with", |h, app| {
         press(h, app, "strip-world>##sky");
         let there = |h: &Headless, part: &str| h.scene.find(&format!("{SKY}>###{part}")).is_ok();
         for part in ["sky-sun", "sky-far", "sky-clouds", "sky-world", "sky-air", "sky-night", "sky-eye"] {
@@ -500,7 +500,7 @@ fn a_level_with_no_sky_of_its_own_has_the_parts_it_was_made_with() {
 
 #[test]
 fn the_night_is_changed_put_back_and_reverted_from_the_pane() {
-    world_of([1440.0, 2600.0], "world-sky-night", |h, app| {
+    world_of([1440.0, 2800.0], "world-sky-night", |h, app| {
         press(h, app, "strip-world>##sky");
         press(h, app, "pane-world-sky>###sky-night");
         let night = |app: &App| app.pairing.environment.draft.night.clone();
@@ -518,7 +518,7 @@ fn the_night_is_changed_put_back_and_reverted_from_the_pane() {
 
 #[test]
 fn a_part_that_is_asked_for_opens_in_the_tool_that_has_it() {
-    world_of([1440.0, 2600.0], "world-part-asked", |h, app| {
+    world_of([1440.0, 2800.0], "world-part-asked", |h, app| {
         app.env_tab_show("world").unwrap();
         frames(h, app, 4);
         assert_eq!(app.world_tool(), WorldTool::Sky);
@@ -828,7 +828,7 @@ const LIGHT: &str = "pane-world-light";
 /// `test` with Light in hand over a level that has one light tag and no light.
 fn lit(name: &str, test: impl FnOnce(&mut Headless, &mut App)) {
     let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let mut h = Headless::new([1440.0, 2600.0], 1.0).unwrap();
+    let mut h = Headless::new([1440.0, 2800.0], 1.0).unwrap();
     let dir = Temp::new(name);
     let map = dir.map("example");
     std::fs::write(&map, scenario_edit::fixture::fixture_with_spare(*b"ligh")).unwrap();

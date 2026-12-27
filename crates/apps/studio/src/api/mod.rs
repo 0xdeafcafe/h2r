@@ -125,6 +125,7 @@ mod place;
 mod level_sky;
 mod level_water;
 mod skybox;
+mod skybox_list;
 mod terrain;
 mod water;
 mod inspect;

@@ -6,6 +6,7 @@ use key_curves::{Curve, Key};
 mod airs;
 mod documents;
 mod games;
+mod hands;
 mod moments;
 mod pictures;
 mod pieces;

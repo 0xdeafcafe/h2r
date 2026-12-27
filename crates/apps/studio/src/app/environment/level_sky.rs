@@ -343,6 +343,11 @@ fn edit(app: &mut App, op: &Op) -> Result<Option<Sent>, String> {
 
 /// Does all of `ops` or none, as one step of Undo.
 fn edit_all(app: &mut App, ops: &[Op]) -> Result<Option<Sent>, String> {
+    edit_as(app, ops, |sky| if let [op] = ops { control(sky, op) } else { None })
+}
+
+/// The same, as a step of what `of` names.
+fn edit_as(app: &mut App, ops: &[Op], of: impl FnOnce(&Sky) -> Option<String>) -> Result<Option<Sent>, String> {
     level_docs::follow(app)?;
     let sky = app.pairing.environment.own.sky.open()?.ok_or(NONE)?;
     let mut next = sky.clone();
@@ -352,7 +357,7 @@ fn edit_all(app: &mut App, ops: &[Op]) -> Result<Option<Sent>, String> {
     if next == *sky {
         return Ok(None);
     }
-    let control = if let [op] = ops { control(sky, op) } else { None };
+    let control = of(sky);
     note(app, control);
     Ok(put(app, Some(next)))
 }
@@ -540,6 +545,12 @@ impl App {
     /// Does all of `ops` or none, as one step of Undo.
     pub fn level_sky_edit_all(&mut self, ops: &[Op]) -> Result<(), String> {
         edit_all(self, ops).map(drop)
+    }
+
+    /// The same while something is dragged: all of the drag `number` is one
+    /// step.
+    pub(in crate::app) fn level_sky_drag(&mut self, ops: &[Op], number: u64) -> Result<(), String> {
+        edit_as(self, ops, |_| Some(format!("drag {number}"))).map(drop)
     }
 
     /// The pictures the sky names and the package lacks, and why.

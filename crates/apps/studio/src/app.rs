@@ -146,6 +146,7 @@ pub mod sky_pick;
 pub mod world_pick;
 pub mod sky_presets;
 pub mod sky_library;
+pub mod sky_list;
 pub mod sky_scene;
 pub mod path_tool;
 pub mod brush_tool;
@@ -908,6 +909,10 @@ pub enum Action {
     /// A command of the Creature tool: put down, change or take out a flock
     /// (docs/apps/studio/creatures.md).
     Creature(CreatureAction),
+    /// A command of the Sky tool's list: open it, take one of the game's
+    /// skies apart, copy, paste, duplicate, take out
+    /// (docs/apps/studio/design/skybox.md, "The list").
+    Sky(sky_list::SkyAction),
     /// A command of the level's events: pick, add, change, order or try one
     /// (docs/apps/studio/events.md).
     Event(EventAction),
@@ -1355,6 +1360,8 @@ pub struct App {
     /// The 3D sky's preset library: the drafts `sky.*` edits and the root
     /// its local packages live under (`app::sky_library`).
     pub sky_library: sky_library::SkyLibrary,
+    /// What is in the level's sky as a list, and what of it is picked.
+    pub sky_list: sky_list::State,
     /// The game's own skies, for the pieces of a level's (`app::sky_scene`).
     sky_scene: sky_scene::State,
     /// The New map dialog and the popups agents open (`app::dialogs`).
@@ -1478,6 +1485,7 @@ impl App {
             lightmaps_view: Default::default(),
             env_tab: Default::default(),
             sky_library: Default::default(),
+            sky_list: Default::default(),
             sky_scene: Default::default(),
             dialogs: Default::default(),
             window_menus: Default::default(),
@@ -2582,6 +2590,11 @@ impl App {
             Action::Cinematic(a) => self.run_cinematic(a),
             Action::Encounter(a) => self.run_encounter(a),
             Action::Creature(a) => self.run_creature(a),
+            Action::Sky(a) => {
+                if let Err(why) = self.sky_act(&a) {
+                    self.error(why);
+                }
+            }
             Action::Event(a) => self.run_event(a),
             Action::GameSetup(a) => self.run_game_setup(a),
             Action::Material(a) => self.run_material(a),

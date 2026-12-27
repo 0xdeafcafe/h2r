@@ -502,6 +502,12 @@ impl Interact {
         *self = Self::default();
     }
 
+    /// Text that is no clip of this clipboard goes to the system's.
+    #[cfg(feature = "native")]
+    pub(crate) fn hand_over(&mut self, text: String) {
+        self.outgoing = Some(text);
+    }
+
     /// The text to put on the system clipboard, once.
     pub fn take_outgoing(&mut self) -> Option<String> {
         self.outgoing.take()

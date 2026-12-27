@@ -205,6 +205,23 @@ impl Sky for App {
         self.pairing.environment.picked = pick;
     }
 
+    fn click(&mut self, way: [f32; 3], more: bool, run: bool) {
+        use super::sky_list::Press;
+        self.sky_click(way, if more { Press::More } else if run { Press::Run } else { Press::One });
+    }
+
+    fn turn_begin(&mut self, from: [f32; 3]) -> Result<(), String> {
+        self.sky_turn_begin(from)
+    }
+
+    fn turn_to(&mut self, to: [f32; 3], level: bool) -> Result<(), String> {
+        self.sky_turn_to(to, level)
+    }
+
+    fn turn_end(&mut self, put_back: bool) -> Result<(), String> {
+        self.sky_turn_end(put_back)
+    }
+
     fn say(&mut self, why: String) {
         self.pairing.environment.said = Some(why);
     }

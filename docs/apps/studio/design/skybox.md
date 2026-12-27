@@ -1,9 +1,9 @@
 # Skybox
 
 Status: In progress. The document, the pieces, the build, Studio's picture of
-the sky in the level and the calls are written; the screen waits for its
-drawing.
-Code: `crates/tools/sky-edit/src/doc.rs` (`Piece`, `Cut`), `crates/tools/skybox/src/` (`Shape`, `Opened`, `Scene`, `edit`), `crates/tools/workspace/src/skybox_item.rs`, `crates/apps/studio/src/app/sky_scene.rs`, `crates/apps/studio/src/api/skybox.rs`.
+the sky in the level, the list with what is done to it, and the calls are
+written. The Sky tool has the list until the screen is.
+Code: `crates/tools/sky-edit/src/doc.rs` (`Piece`, `Cut`), `crates/tools/skybox/src/` (`Shape`, `Opened`, `Scene`, `edit`), `crates/tools/workspace/src/skybox_item.rs`, `crates/apps/studio/src/app/sky_scene.rs`, `crates/apps/studio/src/api/skybox.rs`; the list `crates/tools/sky-edit/src/arrange.rs` and `turn.rs`, `crates/apps/studio/src/app/sky_list.rs`, `crates/apps/studio/src/ui/screens/world/sky/layers.rs`, `crates/apps/studio/src/viewport/sky_tool.rs`, `crates/apps/studio/src/api/skybox_list.rs`.
 Tests: `crates/tools/sky-edit/src/tests/pieces.rs`, `crates/tools/skybox/src/tests.rs`, `crates/tools/workspace/src/skybox_item_tests.rs`, `crates/apps/studio/src/app/sky_scene_tests.rs`, `crates/apps/studio/src/api/tests/skybox_tests.rs`.
 Switch: none.
 
@@ -58,6 +58,12 @@ rather than drawn wrong.
 The top is nearest. The game draws a sky without depth, so the order is what
 hides what, and a sheet of cloud over a hill has to be above it in the list.
 
+It is one list for the whole sky (`app::sky_list`), and the Sky tool, the
+picture and this screen pick in the same one. The level's clouds with depth
+([clouds-editor.md](../clouds-editor.md)) are a row of it though they are no
+layer of the document. The renderer draws them over all of the sky, so theirs
+is the first row and stays there. **Add** has them beside the painted clouds.
+
 | Gesture | Does |
 |---|---|
 | Click, Shift click, Cmd click | Picks one, a run, one more |
@@ -67,6 +73,26 @@ hides what, and a sheet of cloud over a hill has to be above it in the list.
 | Hover | Outlines it in the picture |
 | Right click | Duplicate, turn round to the other side, split into its separate bits, only this, show in the sky it is from, remove |
 | Drop from the Library | A piece at that place in the order, standing where the picture looks |
+
+In the Sky tool a row's menu has nearer, further, the other side, hide, show
+nothing else, show all, copy, paste, duplicate and remove, and the name is a
+field under the list. Copied layers are text, so they go to another level or
+another window. A piece's own mesh and a picture are only named in it: a row
+says **left out** until the level's package has them.
+
+| Rule | Test |
+|---|---|
+| A run goes from the row pressed before it, and Command takes one more | `a_run_goes_from_the_one_pressed_before_it`, `one_more_is_picked_and_let_go_of_with_command` |
+| All that is done to the picked rows is one step of Undo | `the_list_is_picked_ordered_named_and_taken_from_in_steps_of_undo` |
+| Copy, Cut, Paste, Duplicate and Delete are the sky's while its tool is in hand and something of it is picked | `the_levels_keys_are_the_skys_while_its_tool_is_in_hand` |
+
+## Ways in
+
+| From | Opens |
+|---|---|
+| The command pane, Level > Skybox | The Sky tool with the list in view (`App::open_skybox`) |
+| A sky tag's menu, **Take apart in the level** | The same, with that sky over the open level in pieces (`App::sky_take`) |
+| The Sky tool's Skies band, **Take the level's own apart** | The same, with the sky the level was made with |
 
 ## The Library
 
@@ -193,8 +219,9 @@ A level made here is baked under its own sky and needs none of this.
 ## Calls
 
 `skybox.library`, `skybox.open`, `skybox.pieces`, `skybox.add`,
-`skybox.split`, `skybox.mesh`, `skybox.render`, `skybox.pick` and
-`skybox.check` ([the agent API](../agent-api/agent-api-extensions.md#skybox)),
+`skybox.split`, `skybox.mesh`, `skybox.render`, `skybox.pick`,
+`skybox.check`, `skybox.list`, `skybox.select`, `skybox.arrange`,
+`skybox.turn`, `skybox.copy` and `skybox.paste` ([the agent API](../agent-api/agent-api-extensions.md#skybox)),
 and `level_sky.do` for each edit.
 
 ## Not verified

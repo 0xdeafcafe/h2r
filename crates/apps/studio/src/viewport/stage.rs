@@ -180,6 +180,15 @@ pub(crate) trait Sky {
 
     /// What of the sky a click picked.
     fn pick(&mut self, pick: Option<SkyPick>);
+    /// The Sky tool pressed the open sky towards `way`, with Command (`more`)
+    /// or with Shift (`run`).
+    fn click(&mut self, way: [f32; 3], more: bool, run: bool);
+    /// A drag over the open sky, which turns what the Sky tool says: it
+    /// begins towards a way, is at another (`level`: it goes round and no
+    /// higher), and is let go of or put back.
+    fn turn_begin(&mut self, from: [f32; 3]) -> Result<(), String>;
+    fn turn_to(&mut self, to: [f32; 3], level: bool) -> Result<(), String>;
+    fn turn_end(&mut self, put_back: bool) -> Result<(), String>;
     /// Shows why a change did nothing.
     fn say(&mut self, why: String);
     fn open_clouds(&mut self);
