@@ -824,6 +824,7 @@ mod tests {
                 discs: Vec::new(),
                 bakes: None,
                 custom: false,
+                objects: Vec::new(),
                 keep: false,
             })
             .unwrap();

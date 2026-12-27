@@ -364,6 +364,7 @@ mod tests {
             discs: Vec::new(),
             bakes: None,
             custom: true,
+            objects: Vec::new(),
             keep: false,
         };
         let names = ["ground/coagulation_grass".to_owned(), "dev".to_owned()];

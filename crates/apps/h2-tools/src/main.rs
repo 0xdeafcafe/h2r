@@ -22,6 +22,7 @@ mod building_cmd;
 mod building_hand;
 mod building_make;
 mod building_sheet;
+mod building_stand;
 mod cache_cmd;
 mod cache_import;
 mod cache_info;

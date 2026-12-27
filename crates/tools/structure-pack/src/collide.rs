@@ -12,7 +12,7 @@ use building_kit::Material;
 use mesh_edit::math::{Vec3, add, scale};
 
 use crate::close::Closed;
-use crate::level::{Level, placement, points};
+use crate::level::{EMPTY, Level, grow, placement, points};
 use crate::matter::{Matter, Words, matter};
 use crate::near::{Near, places};
 use crate::recipe::Recipe;
@@ -32,6 +32,8 @@ pub const BREAKABLE: u8 = 0x08;
 const ITS_OWN: f32 = 0.5;
 /// A drawn face with nothing solid this near can be walked through.
 const BEHIND: f32 = 0.3;
+/// Such faces this near each other are at one place.
+const ONE_PLACE: f32 = 1.0;
 
 /// A flat face that stops things.
 #[derive(Clone, Debug, PartialEq)]
@@ -78,6 +80,18 @@ pub struct Apart {
     pub invisible: bool,
 }
 
+/// Where something drawn can be walked through.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Through {
+    /// The box round it.
+    pub bounds: [Vec3; 2],
+    pub area: f32,
+    /// What most of it is made of, into the level's materials.
+    pub material: u16,
+    /// The placed object it is of.
+    pub placement: Option<u32>,
+}
+
 /// A structure's collision and what is wrong with it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Collided {
@@ -93,6 +107,8 @@ pub struct Collided {
     /// How much of what is drawn can be walked through, the objects that
     /// are not solid at all left out.
     pub open: f32,
+    /// Where that is, the largest first.
+    pub through: Vec<Through>,
     /// The placed objects that are not solid.
     pub open_objects: Vec<u32>,
 }
@@ -216,6 +232,7 @@ impl Collided {
         let solid = Near::new(BEHIND, solid);
         // By object: all of it, and what is not solid.
         let mut objects: BTreeMap<u32, [f32; 2]> = BTreeMap::new();
+        let mut through: Vec<Through> = Vec::new();
         for f in &taken.faces {
             let is = matter(
                 &level.structure.materials[usize::from(f.face.material)],
@@ -229,6 +246,16 @@ impl Collided {
             let open = at.iter().filter(|p| solid.to(**p).is_none()).count();
             let all = area(&whole(p));
             let open = all * open as f32 / at.len().max(1) as f32;
+            if open > 0.0 {
+                let mut bounds = EMPTY;
+                p.into_iter().for_each(|p| grow(&mut bounds, p));
+                through.push(Through {
+                    bounds,
+                    area: open,
+                    material: f.face.material,
+                    placement: placement(&f.face),
+                });
+            }
             match placement(&f.face) {
                 None => self.open += open,
                 Some(number) => {
@@ -245,7 +272,38 @@ impl Collided {
                 self.open += open;
             }
         }
+        let is_solid = |number: u32| !self.open_objects.contains(&number);
+        through.retain(|t| t.placement.is_none_or(is_solid));
+        self.through = together(through);
     }
+}
+
+/// Those of one object, or of the walls, that are near each other as one,
+/// the largest first.
+fn together(mut found: Vec<Through>) -> Vec<Through> {
+    // What the largest is made of names the place.
+    found.sort_by(|a, b| b.area.total_cmp(&a.area));
+    let mut out: Vec<Through> = Vec::new();
+    for mut one in found {
+        let near = |t: &Through| {
+            let gap = |k: usize| {
+                let low = t.bounds[0][k].max(one.bounds[0][k]);
+                low - t.bounds[1][k].min(one.bounds[1][k])
+            };
+            t.placement == one.placement && (0..3).all(|k| gap(k) <= ONE_PLACE)
+        };
+        let (beside, rest): (Vec<_>, Vec<_>) = out.into_iter().partition(near);
+        out = rest;
+        // The one met first is the largest, and stays what it is.
+        for t in beside.into_iter().rev() {
+            let (area, mut bounds) = (one.area + t.area, one.bounds);
+            t.bounds.into_iter().for_each(|p| grow(&mut bounds, p));
+            one = Through { bounds, area, ..t };
+        }
+        out.push(one);
+        out.sort_by(|a, b| b.area.total_cmp(&a.area));
+    }
+    out
 }
 
 /// The materials a structure uses, numbered as they come.
@@ -361,6 +419,11 @@ mod tests {
         level.collision.solids.remove(1);
         let c = collided(&level, &volume(12.0));
         assert!((c.open - 30.0).abs() < 1e-3, "{}", c.open);
+        // Both halves of the wall are one place, and it says where.
+        assert_eq!(c.through.len(), 1, "{:?}", c.through);
+        let t = &c.through[0];
+        assert_eq!(t.bounds, [[0.0, 0.0, 0.0], [10.0, 0.0, 3.0]]);
+        assert!((t.area - 30.0).abs() < 1e-3 && t.placement.is_none());
         // A level read without collision has nothing to say.
         level.collision = Collision::default();
         assert_eq!(collided(&level, &volume(12.0)), Collided::default());
@@ -389,6 +452,8 @@ mod tests {
         let c = collided(&level, &volume(9.0));
         assert_eq!((c.collision.solids.len(), c.ladders), (1, 1));
         assert_eq!(c.open_objects, [9]);
+        // An object that is not solid at all is told by itself.
+        assert!(c.through.iter().all(|t| t.placement == Some(4)));
         assert!(c.open > 15.0);
     }
 }

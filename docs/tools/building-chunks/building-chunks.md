@@ -1,7 +1,7 @@
 # Buildings from whole structures
 
 Status: Built.
-Code: `crates/tools/building-chunks/src/source.rs` (`Source`), `crates/tools/structure-pack/src/cap/plinth.rs` (`plinth`), `crates/tools/building-chunks/src/section.rs` (`Section`), `crates/tools/building-chunks/src/wing.rs` (`Cuts`, `Place`), `crates/tools/building-chunks/src/chunk.rs` (`chunks`), `crates/tools/building-chunks/src/stairs.rs` (`stairs`), `crates/tools/building-chunks/src/step.rs` (`apply`, `unmet`), `crates/tools/building-chunks/src/judge.rs` (`judge`), `crates/tools/building-chunks/src/grow.rs` (`Styled`), `crates/tools/building-chunks/src/form.rs` (`Form`), `crates/tools/building-chunks/src/body.rs` (`bodies`), `crates/tools/building-chunks/src/glow.rs` (`unlit`), `crates/tools/building-chunks/src/stock.rs` (`Stock`), `crates/tools/building-chunks/src/hold.rs` (`Held`, `Handle`), `crates/tools/building-chunks/src/parts.rs` (`Part`, `storeys`), `crates/tools/building-chunks/src/patch.rs` (`Block`), `crates/tools/building-chunks/src/shape.rs` (`Shape`), `crates/tools/building-chunks/src/card.rs` (`Card`), `crates/tools/building-chunks/src/outline.rs` (`outline`), `crates/tools/building-chunks/src/stand.rs` (`footing`, `Frame`), `crates/tools/level-read/src/chunks.rs` (`Ready`, `Filling`, `styles`, `cut`), `crates/apps/h2-tools/src/building_make.rs`, `crates/apps/h2-tools/src/building_hand.rs`. Tests: each module's own, and `level_read::chunks::tests`.
+Code: `crates/tools/building-chunks/src/source.rs` (`Source`), `crates/tools/structure-pack/src/cap/plinth.rs` (`plinth`), `crates/tools/building-chunks/src/section.rs` (`Section`), `crates/tools/building-chunks/src/wing.rs` (`Cuts`, `Place`), `crates/tools/building-chunks/src/chunk.rs` (`chunks`), `crates/tools/building-chunks/src/stairs.rs` (`stairs`), `crates/tools/building-chunks/src/step.rs` (`apply`, `unmet`), `crates/tools/building-chunks/src/judge.rs` (`judge`), `crates/tools/building-chunks/src/walk.rs` (`inside`, `WayIn`), `crates/tools/structure-pack/src/cap/shut.rs` (`shut`), `crates/tools/building-chunks/src/grow.rs` (`Styled`), `crates/tools/building-chunks/src/form.rs` (`Form`), `crates/tools/building-chunks/src/body.rs` (`bodies`), `crates/tools/building-chunks/src/glow.rs` (`unlit`), `crates/tools/building-chunks/src/stock.rs` (`Stock`), `crates/tools/building-chunks/src/hold.rs` (`Held`, `Handle`), `crates/tools/building-chunks/src/parts.rs` (`Part`, `storeys`), `crates/tools/building-chunks/src/patch.rs` (`Block`), `crates/tools/building-chunks/src/shape.rs` (`Shape`), `crates/tools/building-chunks/src/card.rs` (`Card`), `crates/tools/building-chunks/src/outline.rs` (`outline`), `crates/tools/building-chunks/src/stand.rs` (`footing`, `Frame`), `crates/tools/level-read/src/chunks.rs` (`Ready`, `Filling`, `styles`, `cut`), `crates/apps/h2-tools/src/building_make.rs`, `crates/apps/h2-tools/src/building_hand.rs`, `crates/apps/h2-tools/src/building_stand.rs`. Tests: each module's own, and `level_read::chunks::tests`.
 Switch: none.
 
 How [the Building tool](../../apps/studio/building-tool.md) makes a
@@ -121,6 +121,59 @@ another structure with a joint of the same kind and size, within 0.03
 units, stands against it edge to edge. Away from the joint the two may not
 stand on the same ground.
 
+### Closed off
+
+Most parts of a large structure lead on into the next at a doorway or a
+walkway, and nothing else fits there. Such a part is there twice: as it was
+cut, and as a structure of its own (`<key>-shut`) with each of those joints
+closed off (`Source::shut`). `structure_pack::shut` lays a flat side of the
+level over the joint's widest outline, in the stone most of its edges have.
+
+| Joint | Closed off |
+|---|---|
+| Doorway, up to 2 x 1.7 units | Yes |
+| The end of a walkway or corridor, up to 5 x 5 | Yes |
+| Wider, or a storey | No: a whole side of the building would be blank |
+| Any, where the structure has another hole or an edge off the joint's plane | No |
+
+It takes its turns with the structure's other parts, does not count towards
+the style's numbers, and none of its ends goes on another structure.
+
+### A front
+
+A building needs a way in that a player can walk to, and depth on at least
+half of its outside. `walk` looks for the first on the faces themselves, in
+squares of 0.25 units:
+
+```
+              ┌────────────────────┐
+   sky        │ roof               │
+              │                    │
+  ──────►─────┤   ► 1 unit ►►►►►►  │   ► walked to   ►► counted
+  ground   doorway                 │
+              └────────────────────┘
+```
+
+| A player goes from one square to the next when | |
+|---|---|
+| The step is | no higher than 0.45 units |
+| Over the floor there are | 0.75 units clear |
+| Nothing stands between | 0.5 to 0.7 units above the higher floor, over two squares side by side |
+
+`Judged::inside` is the floor under a roof, a unit or more in from any that
+is open to the sky, that is reached so from the ground outside. A building
+needs 1 square unit of it, about 9 square metres.
+
+| Not a way in | Why |
+|---|---|
+| A hole right through one wall | Nowhere in it is a unit from the open |
+| A niche, or a doorway with a wall behind it | The same |
+| A doorway up high | No step, stair or ramp leads to it |
+
+A style none of whose structures has a front is of solid blocks, and its
+buildings need none (`Styled::wants_a_front`); the report says so. Spires
+need none.
+
 ### Stairs
 
 `stairs` finds level faces up to 1 unit deep that climb one after the other
@@ -178,7 +231,8 @@ sections said. A try is thrown away when:
   nowhere where no structure of the style has as many that do
 - it has over 32,767 triangles, is under 3 units wide, or is over 1.6 times
   the style's largest
-- it is flat, has too little to it or no way in ([class](#buildings-and-spires))
+- it is flat or has too little to it ([class](#buildings-and-spires))
+- it is a building without [a front](#a-front)
 - it is within 3% in area and 0.4 units in every side of a structure the
   game has
 
@@ -190,6 +244,11 @@ structures: closed, one body, on the ground, with at most 15% backs. The
 best buildings are nearest to any one of those in depth, corners, ways,
 leaning and openings, each by how far apart the style's own lie, with the
 fewest jumps in texture.
+
+The structures that are whole have their turns one after the other, each
+with its parts (`Styled::begins`), so one with little that fits is tried as
+often as one that always closes. Among the parts of one, those that are whole
+and closed are begun from four times as often as the others.
 
 `Styled::pick` keeps fewer than it is asked for rather than fill up with
 more of the same:
@@ -211,6 +270,7 @@ only where none does.
 | Ways | how many directions its outside faces |
 | Leaning | the share of its walls that lean |
 | Doors, windows | openings on its four sides, 0.5 to 9 units wide and 0.75 to 7 high: 0.4 units or more behind the wall on both sides and above, lit, or glazed. Doors have their sill within 0.6 units of the ground |
+| Inside | the floor a player can walk to [inside](#a-front) |
 | Evenly | how evenly the longest row of them is spaced |
 | Stairs, ramps | its flights with the climb of the highest, and its ramps |
 | Backs | the share of what shows that is the back of a face |
@@ -290,7 +350,7 @@ are of, each with the quarter turn that lays the one over the other.
 ## Making from the disc
 
 `h2 building make --style KEY --out DIR` finds and closes the style's
-structures as `h2 structures` does, tries 1,500 buildings (`--tries`) and
+structures as `h2 structures` does, tries 4,000 buildings (`--tries`) and
 keeps up to 12 (`--count`), and says so when fewer are worth showing.
 `--spires` makes spires, in files named `<style>-spires`. Of two structures
 with the same geometry one is kept, and backdrops are left out.
@@ -312,7 +372,7 @@ buildings are begun from.
 
 | File | Holds |
 |---|---|
-| `<style>-made.txt` | how long each part took; each structure with its numbers, bays, storeys, wings and joints; why tries came to nothing; each building under the numbers of the structure it began as |
+| `<style>-made.txt` | how long each part took; each structure with its numbers, bays, storeys, wings and joints; why tries came to nothing, for all together and for each structure they were begun from; each building under the numbers of the structure it began as |
 | `<style>-game.png` | the game's own structures on level ground |
 | `<style>-made.png` | the buildings, drawn the same way |
 | `<style>-by-hand.png` | with `--by-hand`: up to six structures for each kind of change, after it. The table in `<style>-made.txt` says of how many it could be done |
@@ -326,11 +386,50 @@ seam and red is an open edge. The folder must be outside the Git checkout.
 `--plan FILE` takes a drawn `building.yaml` and prefers buildings near its
 size, height and number of ways out. It does not follow the plan's rooms.
 
+## In the game's own picture
+
+`h2 building stand FILE|DIR... --out DIR` shows buildings of `make` as the
+game draws them: their own materials and light, on real ground, with a
+Spartan for size. It takes `each/*.yaml` files, or the folder of them.
+
+```
+each/*.yaml ─► Form ─► stood on the `ground` template, ─► <out>/data: a map ─► level-view ─► pictures
+                       its door to the sun, the ground
+                       raised or cut to meet it
+```
+
+| Picture | From |
+|---|---|
+| `<name>-whole.png` | the air, half a side on |
+| `<name>-near.png` | a player's height, as far off as shows all of it |
+| `<name>-door.png` | a player's height, 2.75 units before the door |
+| `<name>-inside.png` | a player's height, in the doorway |
+
+A building with no way in has the first two only, and the Spartan stands
+before its front. `starter_map::placed::meet` works out how the ground meets
+it, as it does for Studio.
+
+1. The first run builds the maps and takes the pictures. The shade in them
+   is flat, since nothing is baked, and it prints the
+   `h2 lighting lightmaps` command that bakes them.
+2. The same command after the bake uses the maps that are there and draws
+   them with their baked light. `--again` builds them again, and the bakes
+   are then out of date.
+
+`level-view` draws, on its [socket](../../apps/studio/level-view.md). It is
+the program beside `h2-tools`, or the one `--viewer` names. What it says goes
+to `<out>/level-view.log`, and what it could not draw is printed.
+
+The maps hold the disc's own geometry, so the folder must be outside the Git
+checkout, and they carry [the mark](../../apps/studio/structure-pack.md) that
+keeps them from being shared.
+
 ## Interfaces
 
 | Call | Gives |
 |---|---|
 | `Source::new(level, proposal, words, palette)` | a structure ready to build from |
+| `Source::shut(level, proposal, words, palette)` | the same with its doorways and walkways [closed off](#closed-off) |
 | `structure_pack::plinth(level, taken, settled, words, to)` | the walls that carry it down to level ground at `to`, and the edges that stay open |
 | `Cuts::new(mass)`, `chunks(cuts)` | every cut of a building, right across and through single wings, and what lies between two that are the same |
 | `apply(mass, step, sources)` | the building after a step, with its seams measured |
@@ -341,6 +440,7 @@ size, height and number of ways out. It does not follow the plan's rooms.
 | `Styled::hold(base, steps)`, `take(held, step)` | a building in hand, and it after one more step |
 | `Styled::handles(held)`, `pull`, `fits` | its ends and wings, and what is done at one |
 | `Styled::parts(held)`, `raise`, `close`, `fits_for`, `fits_on` | its storeys, roof, openings and stairs, and what is done to one |
+| `Styled::way_in(held)` | the `WayIn` of a building: its door, the way through it, the path there and a place beside it |
 | `Styled::nearest(made, shape, count)` | those most like a `Shape` |
 | `Stock::to_bytes()`, `from_bytes(bytes)` | a style's structures for a cache, or `None` for another version's |
 | `Form::parse(yaml)`, `to_yaml`, `build(sources)` | a building's file, and the building from it |
@@ -355,8 +455,10 @@ size, height and number of ways out. It does not follow the plan's rooms.
   apart from it.
 - Cuts are square to the axes. A wing that stands askew is not cut on its
   own.
-- Stairs that stand askew are not seen. Whether a person can walk through a
-  made building is not checked.
+- Stairs that stand askew are not seen.
+- A way in is looked for on what is drawn. A door that is a machine of the
+  level, or an invisible wall, does not count as closed.
+- A ladder, a lift and a jump are no way up to a doorway.
 - Writing on a mirrored end reads backwards.
 - A strip whose shader is drawn see-through is not known as a light, and
   keeps its glow.
@@ -368,11 +470,14 @@ size, height and number of ways out. It does not follow the plan's rooms.
   only where what is behind the two walls is the same there.
 - A plinth goes straight down, through anything of the structure below it.
 - A structure whose recipe keeps its ground gets no plinth.
+- `h2 building stand` draws a material the template's map lacks with its own
+  picture, not its whole shader, so its shine and glow are missing.
+- The Spartan there stands in the pose his model is made in.
 
 ## Not verified
 
 - The limits at the top of `section.rs`, `wing.rs`, `chunk.rs`,
-  `stairs.rs`, `judge.rs`, `grow.rs`, `parts.rs` and `patch.rs` are set by
+  `stairs.rs`, `walk.rs`, `judge.rs`, `grow.rs`, `parts.rs` and `patch.rs` are set by
   reasoning. `<style>-made.txt` is there to judge them by.
 
 ## Related

@@ -27,7 +27,7 @@ use crate::level::{EMPTY, Level, grow, placement, points};
 use crate::matter::{Matter, Words, matter};
 use crate::plan::{Grid, clipped, holds, parted, root};
 use crate::recipe::{Kind, Leave, LevelRow, Recipe, State, Style, Volume, fine, hundredth};
-use crate::settle::{Settled, moved, settle};
+use crate::settle::{Settled, moved, settle, snapped};
 use crate::shell::backs;
 use crate::take::{Taken, take};
 use crate::volume::Convex;
@@ -170,6 +170,21 @@ impl Proposal {
     pub fn settle(&mut self, level: &Level, words: &Words, library: &Library) {
         self.recipe = moved(level, &self.recipe, words);
         self.close(level, words, library);
+    }
+
+    /// Takes it out as its recipe says, then with its cut on the level's own
+    /// edges, and keeps the second where it leaves fewer holes. The ground
+    /// line stays where the recipe has it.
+    pub fn settle_if_closer(&mut self, level: &Level, words: &Words, library: &Library) {
+        self.close(level, words, library);
+        let recipe = snapped(level, &self.recipe, words);
+        if self.settled.closed.left.is_empty() || recipe.cut == self.recipe.cut {
+            return;
+        }
+        let (taken, settled) = settle(level, &recipe, words, library);
+        if settled.closed.left.len() < self.settled.closed.left.len() {
+            (self.recipe, self.taken, self.settled) = (recipe, taken, settled);
+        }
     }
 
     /// Takes it out as its recipe says and closes its holes.

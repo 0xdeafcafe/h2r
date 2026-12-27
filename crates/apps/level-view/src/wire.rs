@@ -85,6 +85,11 @@ pub struct OpenParams {
     /// (`scenario_edit::Session::is_custom`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub custom: bool,
+    /// Object tags to read besides those the level places, so that
+    /// `level.place` can place them: `group:path`, such as
+    /// `scen:objects\a\b`. One the map does not have is a gap.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub objects: Vec<String>,
     /// The open level again, from a file with its edits: the picture,
     /// camera, placements and images stay until it is read, and stay for
     /// good when it does not read. Refused for a level of another name.
