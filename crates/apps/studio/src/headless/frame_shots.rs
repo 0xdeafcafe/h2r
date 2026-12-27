@@ -371,7 +371,7 @@ fn the_frame_screens_render_with_one_shape() {
     assert!(!h.studio.library.shown().is_empty(), "the Tags home lists the tree");
     assert_eq!(app.loaded_map(), Some("example"));
     let foot: Vec<_> = h.scene.items.iter()
-        .filter(|i| i.window == "##edge-row")
+        .filter(|i| i.window == "##edge-row" && i.label != "##edge-row")
         .map(|i| crate::ui::controls::visible(&i.label).to_owned())
         .collect();
     assert!(
@@ -864,8 +864,9 @@ fn the_map_home_lists_the_maps_tags_by_type() {
     let link = app.frame.chain.current().expect("the tag's link");
     assert!(matches!(&link.address, Address::Tag { key, .. } if key.group.0 == *b"weap"), "{}", link.address);
     assert!(rect(&h, "bench-map-tags").is_none(), "a tag page has no Scenario tags column");
-    let (_, words) = h.studio.tags.drawn.chip.clone().expect("the write chip says where edits go");
-    assert_eq!(words, "Package: Unsorted · example only", "the chip names the package and this map");
+    let words = super::package_shots::label_of(&h, "###bar-writes");
+    assert!(words.starts_with("Unsorted"), "the toolbar says where edits go: {words}");
+    h.scene.find("###tag-reach").expect("the tag's bar says which levels they change");
     shot(&mut h, &mut app, &dir, "0j-level-tag-tab");
 
     // The next preview leaves the kept tag in the strip.

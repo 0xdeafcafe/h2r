@@ -226,7 +226,7 @@ impl List {
     fn rows(&mut self, s: &mut Shown<'_>, mut all: Vec<Entry>, [w, h]: [f32; 2]) {
         let ui = s.ui;
         let columns = columns(self.view);
-        if let Some(by) = row::table_head(ui, "squads", columns, self.sorted) {
+        if let Some(by) = row::table_head(ui, "squads-by", columns, self.sorted) {
             // A third press gives the map's order back.
             self.sorted = match self.sorted {
                 Some((was, true)) if was == by => Some((by, false)),

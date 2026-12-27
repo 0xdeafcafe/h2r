@@ -84,7 +84,7 @@ fn what_it_does_is_picked_added_and_taken_out() {
     let mut h = window(&mut app, WorldTool::Event);
     click(&mut h, &mut app, "pane-world-event>##event-do-add");
     // Title.
-    click(&mut h, &mut app, "###menu-event-kind-8");
+    click(&mut h, &mut app, "###menu-event-kind-9");
     assert_eq!(events(&mut app)[0].actions[1], Does::Title { text: "hello".into() });
     assert_eq!(app.events.action, Some(1));
     assert!(h.scene.find("pane-world-event>##do-text").is_ok(), "the picked one shows its rows");
