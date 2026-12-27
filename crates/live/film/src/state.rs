@@ -122,6 +122,8 @@ pub struct Object {
     pub parent: u32,
     /// The header flag bits.
     pub flags: u8,
+    /// Suppressed by this object or an attachment ancestor, before camera culling.
+    pub hidden: bool,
     pub transform: Transform,
     /// World units a second.
     pub velocity: [f32; 3],
@@ -144,6 +146,7 @@ impl Object {
             tag: NONE,
             parent: NONE,
             flags: 0,
+            hidden: false,
             transform: Transform::default(),
             velocity: [0.0; 3],
             anim: None,
@@ -324,6 +327,10 @@ const G_SPHERE: u32 = 256;
 const P_INTS: u32 = 1;
 const P_NAME: u32 = 2;
 
+// The fourth head value is a delta-coded integer. Its low byte is the
+// original header flags. Older SPEC writers always left bit 8 clear.
+const HIDDEN: i64 = 1 << 8;
+
 /// An object on the track's grid, as groups of integers.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct QObject {
@@ -389,7 +396,12 @@ impl QObject {
             })
             .collect();
         Self {
-            head: [i64::from(o.kind), raw(o.tag), raw(o.parent), i64::from(o.flags)],
+            head: [
+                i64::from(o.kind),
+                raw(o.tag),
+                raw(o.parent),
+                i64::from(o.flags) | if o.hidden { HIDDEN } else { 0 },
+            ],
             pose,
             velocity: o.velocity.map(qp),
             anim,
@@ -411,6 +423,7 @@ impl QObject {
             tag: unraw(self.head[1]),
             parent: unraw(self.head[2]),
             flags: self.head[3] as u8,
+            hidden: self.head[3] & HIDDEN != 0,
             transform: Transform {
                 position: [dp(p[0]), dp(p[1]), dp(p[2])],
                 forward: [da(p[3]), da(p[4]), da(p[5])],

@@ -200,6 +200,10 @@ crate::layout! {
     }
 }
 
+/// [`Object::BODY_FLAGS`] bit 0: suppress this object and its attachments
+/// in the object's visibility walk (`0x000b9ce0`).
+pub const HIDDEN: u32 = 1;
+
 /// [`Object::BODY_FLAGS`] bit 8: registered in the spatial partition.
 pub const IN_PARTITION: u32 = 1 << 8;
 

@@ -8,6 +8,9 @@ on:
       - 'crates/apps/cli/src/editor_parent.rs'
       - 'crates/apps/cli/src/boot_cmd.rs'
       - 'crates/live/sim-bench/**'
+      - 'crates/live/film/src/state*'
+      - 'crates/live/film/src/state/**'
+      - 'crates/live/theater-state/src/**'
       - 'crates/**/Cargo.toml'
       - 'Cargo.toml'
       - 'Cargo.lock'
@@ -56,6 +59,17 @@ jobs:
           name: first-party-rules
           path: ${{ runner.temp }}/rules.patch
           if-no-files-found: ignore
+  snapshots:
+    name: Film and live snapshots without a renderer
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/lfs
+      - run: scripts/ci/install-rust.sh
+      - run: cargo test --locked -p film -p theater-state --lib
   integration:
     name: Headless host and frame contracts
     runs-on: ubuntu-latest

@@ -273,7 +273,15 @@ feature named.
 
 Status: design, being built.
 
-The `SPEC` block holds the scene Theater draws, one tick at a time: every object's transform, kind, tag, parent and animation channels, the players, the sim events, and every effect and sound start with its seed and inputs.
+The `SPEC` block holds the scene Theater draws, one tick at a time. It records
+each object's transform, kind, tag, parent, visibility and animation channels,
+the players, the sim events, and every effect and sound start with its seed and inputs.
+
+The fourth object header integer stores the original flags in bits 0–7 and
+`hidden` in bit 8. Version 1 recordings without that bit decode as visible.
+An object is hidden if it or an ancestor is hidden or pending deletion.
+Capture also suppresses broken or cyclic attachments. The flag is independent
+of camera visibility and changes at tick boundaries.
 
 - It is stored as keyframes and deltas, so a reader decodes from the nearest keyframe at or before a tick.
 - The block is zstd like the others and sits before the tick chunks.

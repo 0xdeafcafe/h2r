@@ -82,6 +82,7 @@ impl Capture {
             objects.push(self.object(m, &view)?);
         }
         objects.sort_by_key(|o| o.id);
+        inherit_visibility(&mut objects);
         let players = player_state.map(players).unwrap_or_default();
         Ok(Frame { tick, objects, players, ..Frame::default() })
     }
@@ -134,12 +135,16 @@ impl Capture {
                 frame: c.frame,
             }),
         });
+        let flags = view.flag_bits()?;
+        let hidden = flags & guest_layout::object::header::DELETE != 0
+            || view.body().body_flags(m)? & guest_layout::object::HIDDEN != 0;
         Ok(Object {
             id: view.id().0,
             kind: view.kind_byte()?,
             tag: view.definition()?.raw(),
             parent: view.parent()?.map_or(NONE, |p| p.0),
-            flags: view.flag_bits()?,
+            flags,
+            hidden,
             transform: Transform { position: t.position, forward: t.forward, up: t.up, scale: t.scale },
             velocity: view.velocity()?,
             anim,
@@ -303,10 +308,81 @@ pub fn event(e: &SimEvent) -> Event {
     }
 }
 
+/// Resolve the same parent chain as the game's visibility walk (0xb9ce0)
+/// from the captured objects. A stale parent or a cycle cannot be drawn.
+/// The full salted id matters when a slot is reused between ticks.
+fn inherit_visibility(objects: &mut [Object]) {
+    if objects.iter().all(|object| object.parent == NONE) {
+        return;
+    }
+
+    let mut resolved = vec![false; objects.len()];
+    let mut chain = Vec::new();
+    for start in 0..objects.len() {
+        if resolved[start] || objects[start].parent == NONE {
+            continue;
+        }
+
+        let mut index = start;
+        let hidden = loop {
+            let object = &objects[index];
+            if resolved[index] || object.hidden || object.parent == NONE {
+                break object.hidden;
+            }
+            let parent = object.parent;
+            // Until this walk succeeds, a second visit means a cycle.
+            resolved[index] = true;
+            objects[index].hidden = true;
+            chain.push(index);
+            let Ok(next) = objects.binary_search_by_key(&parent, |o| o.id) else {
+                break true;
+            };
+            index = next;
+        };
+        for index in chain.drain(..) {
+            objects[index].hidden = hidden;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use guest_layout::{Object as Body, ObjectType, object::header};
+
+    #[test]
+    fn a_stowed_weapon_and_a_drawn_weapon_can_share_a_parent() {
+        let mut pool = sim_objects::synth::Pool::new();
+        let unit = pool.add(4, 0x8004, ObjectType::Biped, header::ACTIVE);
+        let drawn = pool.add(2, 0x8002, ObjectType::Weapon, header::ACTIVE);
+        let stowed = pool.add(3, 0x8003, ObjectType::Weapon, header::ACTIVE);
+        pool.attach(drawn, unit);
+        pool.attach(stowed, unit);
+        let weapon = pool.body(3);
+        weapon.set(&mut pool.ram, Body::BODY_FLAGS, guest_layout::object::HIDDEN).unwrap();
+        let mut capture = Capture::new();
+        let first = capture.picture(&pool.ram, 1, None).unwrap();
+        assert!(!first.object(drawn.raw()).unwrap().hidden);
+        assert!(first.object(stowed.raw()).unwrap().hidden);
+
+        weapon.set(&mut pool.ram, Body::BODY_FLAGS, 0).unwrap();
+        let second = capture.picture(&pool.ram, 2, None).unwrap();
+        assert!(second.objects.iter().all(|object| !object.hidden));
+        let parent = pool.body(4);
+        parent.set(&mut pool.ram, Body::BODY_FLAGS, guest_layout::object::HIDDEN).unwrap();
+        let third = capture.picture(&pool.ram, 3, None).unwrap();
+        assert!(third.objects.iter().all(|object| object.hidden));
+    }
+
+    #[test]
+    fn stale_and_cyclic_attachments_are_suppressed() {
+        let mut objects = [Object::new(1), Object::new(2), Object::new(3)];
+        objects[0].parent = 2;
+        objects[1].parent = 1;
+        objects[2].parent = 0x10001;
+        inherit_visibility(&mut objects);
+        assert!(objects.iter().all(|object| object.hidden));
+    }
 
     #[test]
     fn pictures_own_their_pose_and_leave_film_starts_alone() {

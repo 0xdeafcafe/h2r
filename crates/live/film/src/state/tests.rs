@@ -1,5 +1,32 @@
 use super::*;
 
+#[test]
+fn visibility_changes_round_trip_without_consuming_a_header_flag() {
+    let mut encoder = BlockEncoder::new();
+    let mut object = Object::new(1);
+    object.flags = u8::MAX;
+    for (tick, hidden) in [false, true, false].into_iter().enumerate() {
+        object.hidden = hidden;
+        encoder.push(&Frame {
+            tick: tick as u32,
+            objects: vec![object.clone()],
+            ..Frame::default()
+        }).unwrap();
+    }
+    let frames = decode_block(&encoder.finish().unwrap()).unwrap();
+    assert_eq!(frames.len(), 3);
+    for (frame, hidden) in frames.iter().zip([false, true, false]) {
+        let object = frame.object(1).unwrap();
+        assert_eq!(object.flags, u8::MAX);
+        assert_eq!(object.hidden, hidden);
+        assert_eq!(serde_json::to_value(frame).unwrap()["objects"][0]["hidden"], hidden);
+    }
+    // A version-one object with the highest possible legacy flag byte.
+    let mut legacy = QObject::default();
+    legacy.head[3] = 255;
+    assert!(!legacy.object(1).hidden);
+}
+
 fn biped(id: u32, x: f32) -> Object {
     let mut o = Object::new(id);
     o.kind = 0;

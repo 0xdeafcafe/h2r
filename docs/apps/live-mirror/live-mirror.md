@@ -6,6 +6,10 @@ Call `live.snapshot` with `{}` on the local game agent for a single owned
 picture at a tick boundary. No subscription or graphics device is needed.
 The result carries `map`, `epoch`, `tick`, the SPEC object's parent, pose,
 node matrices, permutations and other fields in `objects`, and `players`.
+Each object's `hidden` boolean includes suppression inherited from its
+attachment chain. Skip hidden objects when drawing, but keep their records
+for parent and child lookups. A stowed weapon can be hidden while another
+weapon attached to the same unit remains visible. Camera culling is separate.
 `clipped_nodes` counts objects above the film node limit. Events, effect
 starts and sound starts are empty. This picture cannot restore a game.
 Protected Live games and runs without a local tick reader refuse the call.
