@@ -15,7 +15,7 @@ use shader_edit::instance::{self, Names, SlotKind};
 use super::preview::FILL;
 use crate::app::App;
 use crate::app::art_reads::{DiscLook, Got, LookKey, MapKey};
-use crate::app::object_picture::{ObjectPicture, Shot, Stands, Stood};
+use crate::app::object_picture::{Floor, ObjectPicture, Shot, Stands, Stood};
 use crate::app::shader::{BACKGROUND, PreviewPasses, ShaderRead};
 use crate::app::shader_edit::OpenShader;
 use crate::app::shader_users::{self, User};
@@ -226,10 +226,10 @@ impl Disc {
         }
     }
 
-    fn paint_whole(&mut self, app: &App, gpu: &mut Gpu<'_>, at: &Look, object: TagId) -> Option<TextureId> {
+    fn paint_whole(&mut self, app: &mut App, gpu: &mut Gpu<'_>, at: &Look, object: TagId) -> Option<TextureId> {
         let size = self.whole.size().filter(|_| at.moving).unwrap_or(at.size);
         let camera = seen(at.on, self.whole.bounds()?, at.turn, at.near, size);
-        let shot = Shot { camera, size, seconds: at.seconds, flat: self.flat, background: BACKGROUND, foot: None };
+        let shot = Shot { camera, size, seconds: at.seconds, flat: self.flat, background: BACKGROUND, floor: Floor::Under };
         let picture = self.whole.draw(app, gpu, shot, &[Stood::alone(object)]);
         self.whole_left = self.whole.left_out();
         picture

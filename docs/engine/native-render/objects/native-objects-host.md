@@ -114,9 +114,15 @@ the value a new profile's emblem gives, and name 0 takes 0.
 
 `HostObjects::load_to_dress` keeps each definition's render geometry after
 the load, and `HostObjects::dress` makes its parts again from it with the
-permutations the caller picks (Studio's Model screen, a look at a time). A
-host caches a definition's shadow by its placement's key, so what is dressed
-takes a new key.
+permutations the caller picks (Studio's Model screen, a look at a time).
+`HostObjects::undress` puts back the look it was read in. A host caches a
+definition's shadow by its placement's key, so what is dressed takes a new
+key.
+
+A definition of that load can also be a model (`hlmt`, in its first variant)
+or a render model (`mode`, each region in its first permutation) that no
+object need have. It has no object's exports or change colours, and shadows as
+a piece of scenery does (`ShadowTags::ALONE`).
 
 A name the definition exports itself (`obje +0x64`) has its value at rest
 where that is known, with an emblem or without one (`exports_at_rest`):

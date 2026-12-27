@@ -221,7 +221,7 @@ The transport is `app::anim::Transport` at 30 Hz: play, pause, stop
 
 | View | Drawn by |
 |---|---|
-| Textured | the game's renderer (`object_picture::ObjectPicture::model`), in the light picked ([level-lights.md](level-lights.md#the-light-of-an-objects-picture)); `preview::render_posed` until that has drawn, for unsaved shapes, and for `model.render` and `anim.sample` |
+| Textured | the game's renderer (`object_picture::ObjectPicture::model`), in the light picked ([level-lights.md](level-lights.md#the-light-of-an-objects-picture)); `preview::render_posed` until that has drawn, where that refuses it, and for `model.render` and `anim.sample` |
 | Shaded | `raster::surface`: the skinned triangles, grey, lit from the eye, depth tested |
 | Wireframe | `raster::surface` with `wire`: the triangles' edges |
 | Bones, Markers | each node to its parent, the markers as dots: draw-list lines in the window, drawn into the PNG by `anim.sample` |

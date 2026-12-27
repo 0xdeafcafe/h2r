@@ -72,6 +72,8 @@ pub struct Piece {
     /// The permutation drawn per region of the variant, `(region,
     /// permutation)`; empty for a render model alone (each region's first).
     pub picked: Vec<(String, String)>,
+    /// The regions that look hides, by name.
+    pub left_off: Vec<String>,
     /// The render model's skeleton, model node order: what
     /// [`super::posed_nodes`] poses a graph's animation on.
     pub skeleton: Vec<SkeletonNode>,
@@ -175,6 +177,7 @@ fn object_piece<R: Read + Seek>(
         ));
     }
     let mut picked = Vec::new();
+    let mut left_off = Vec::new();
     let mut variant: Vec<VariantRegion<'_>> = resolved
         .regions
         .iter()
@@ -186,6 +189,7 @@ fn object_piece<R: Read + Seek>(
                 // Omitting the pick alone would draw the first permutation.
                 // Keep the region index but remove its choices from this preview.
                 region.permutations.clear();
+                left_off.extend(v.region.clone());
                 return None;
             }
             picked.push((
@@ -214,6 +218,7 @@ fn object_piece<R: Read + Seek>(
         for region in &mut geo.regions {
             if headwear(region.name.as_deref()) {
                 region.permutations.clear();
+                left_off.extend(region.name.clone());
             }
         }
         variant.retain(|r| !headwear(r.name));
@@ -222,6 +227,7 @@ fn object_piece<R: Read + Seek>(
     let built = model_load::variant_model_any(&geo, &variant).map_err(|e| e.to_string())?;
     let mut piece = finish(map, files, definition, mode, built.model, &geo)?;
     piece.picked = picked;
+    piece.left_off = left_off;
     Ok(piece)
 }
 
@@ -433,6 +439,7 @@ impl Pickable {
             .iter()
             .filter_map(|(region, p)| Some((region.clone(), p.clone()?)))
             .collect();
+        piece.left_off = picks.iter().filter(|(_, p)| p.is_none()).map(|(region, _)| region.clone()).collect();
         Ok(piece)
     }
 }
@@ -817,6 +824,7 @@ fn finish_cached<R: Read + Seek>(
         mode,
         untextured,
         picked: Vec::new(),
+        left_off: Vec::new(),
         node_names: geo.nodes.iter().map(|n| n.name.clone()).collect(),
         skeleton: geo
             .nodes

@@ -47,6 +47,9 @@ const OVER: f32 = 0.25;
 /// spot does is in the shade.
 const SHADE: f32 = 0.5;
 
+/// How long a picture that is read back waits for the level's lights.
+const WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
 /// A light an object can stand in.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Light {
@@ -147,6 +150,19 @@ impl App {
             && level.poll().is_none()
         {
             crate::perf::keep_drawing("object lights");
+        }
+    }
+
+    /// The same, here and now, for a picture that is read back: at most
+    /// [`WAIT`] for a read that is on its way.
+    pub(crate) fn wait_object_lights(&mut self) {
+        self.follow_object_lights();
+        let until = std::time::Instant::now() + WAIT;
+        while let Some((_, level)) = &mut self.object_lights.level
+            && level.poll().is_none()
+            && std::time::Instant::now() < until
+        {
+            std::thread::sleep(std::time::Duration::from_millis(5));
         }
     }
 

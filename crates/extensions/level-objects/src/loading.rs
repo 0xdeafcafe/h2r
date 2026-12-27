@@ -35,6 +35,19 @@ pub fn resolve_definition(o: &Opened, definition: TagId) -> Definition {
     let Some(model) = o.ctx.resolve_object(definition).map_err(|e| e.to_string())?.model else {
         return Ok(None);
     };
+    of_model(model)
+}
+
+/// [`resolve_definition`] of a tag a host shows by itself: an object, or a
+/// model in its first variant, which no object need have.
+pub fn resolve_shown(o: &Opened, tag: TagId) -> Definition {
+    if o.map.tag(tag).is_ok_and(|t| t.group == HLMT) {
+        return of_model(o.ctx.resolve_model(tag, tags::StringId(0)).map_err(|e| e.to_string())?);
+    }
+    resolve_definition(o, tag)
+}
+
+fn of_model(model: tags::object::ResolvedModel) -> Definition {
     if model.tag.layers.first().and_then(|r| r.tag_ref("render_model"))
         .is_some_and(|reference| reference.id == TagId::NULL) {
         return Ok(None);
@@ -73,6 +86,19 @@ pub fn load_definition(
     }
     casters.add(definition, mode, &model, fresh, o);
     Ok(Some((mode, model.regions)))
+}
+
+/// Loads render model `mode` by itself, under its own id, each region in its
+/// first permutation: one a host shows that no definition need have (a
+/// weapon in the hand of who holds it).
+pub fn load_bare(
+    o: &mut Opened, loaded: &mut Loaded, (device, queue): (&wgpu::Device, &wgpu::Queue), mode: TagId,
+) -> Result<(), String> {
+    let geometry = match preload_into(o, loaded, (device, queue), mode, || None)? {
+        Some(geometry) => geometry,
+        None => RenderModelGeometry::read_in(&mut o.map, mode, &mut o.raw, Some(&o.ctx.meta)).map_err(|e| e.to_string())?,
+    };
+    loaded.casters.add_bare(mode, &geometry, o)
 }
 
 /// Uploads render model `mode` into `loaded` once ([`preload_model`],
@@ -202,6 +228,8 @@ pub fn opened_with(
 pub const SHAD: map::FourCC = map::FourCC(*b"shad");
 
 pub const HLMT: map::FourCC = map::FourCC(*b"hlmt");
+
+pub(crate) const MODE: map::FourCC = map::FourCC(*b"mode");
 
 /// The fields of an `hlmt`'s first variant overlay row (`[hlmt+0x64]`,
 /// when `hlmt+0x60` counts any) holding the shaders the object visit

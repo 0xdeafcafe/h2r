@@ -861,6 +861,12 @@ impl App {
         })
     }
 
+    /// The section the picture draws where the near one is, once it is open
+    /// (near, far).
+    pub(crate) fn model_view_far(&self) -> Option<(usize, usize)> {
+        self.model_view.source.as_ref()?.built.as_ref()?.far
+    }
+
     /// The model drawn with `picks` and the unsaved geometry of its open
     /// sections, built again only when either changes.
     fn model_view_piece(&mut self, picks: &[(String, Option<String>)]) -> Result<Arc<Piece>, String> {

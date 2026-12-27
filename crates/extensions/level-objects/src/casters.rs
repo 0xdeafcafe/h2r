@@ -71,6 +71,19 @@ impl CasterSet {
         }
     }
 
+    /// Render model `mode` by itself, from its geometry `geo`, each region
+    /// in its first permutation. Refused with nothing opaque in it.
+    pub fn add_bare(&mut self, mode: TagId, geo: &RenderModelGeometry, o: &mut Opened) -> Result<(), String> {
+        let built = native_render::model_load::variant_model(geo, &[]).map_err(|e| e.to_string())?;
+        let cutouts = Arc::clone(self.cutouts.entry(mode).or_insert_with(|| Arc::new(caster_cutouts(o, geo))));
+        self.cutouts_by_definition.insert(mode.0, cutouts);
+        if let Some(rest) = &mut self.rest {
+            rest.insert(mode.0, Arc::new(host::RestModel::of(geo, &built)));
+        }
+        self.by_definition.insert(mode.0, Arc::new(built.model));
+        Ok(())
+    }
+
     pub fn finish(self) -> SunModels {
         SunModels::of(self.by_definition, self.cutouts_by_definition)
     }
@@ -204,6 +217,10 @@ impl SunModels {
         static CASTERS: mem_watch::Counter = mem_watch::Counter::new("native.sun_caster_model_bytes");
         let bytes = sun_model_bytes(models.values());
         Self(models, CASTERS.track(bytes), cutouts)
+    }
+
+    pub(crate) fn of_definition(&self, definition: u32) -> Option<Arc<native_render::model::Model>> {
+        self.0.get(&definition).cloned()
     }
 
     /// These models with `model` as `definition`'s

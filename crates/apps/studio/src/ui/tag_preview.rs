@@ -14,7 +14,7 @@ use tags::repo::TagKey;
 
 use crate::App;
 use crate::app::map_pack::Picture;
-use crate::app::object_picture::{ObjectPicture, Shot, Stood};
+use crate::app::object_picture::{Floor, ObjectPicture, Shot, Stood};
 use crate::app::{tag_api, tag_browse};
 use crate::theme;
 use crate::viewport::Gpu;
@@ -217,7 +217,7 @@ impl Visual {
         let Some(id) = tag_api::find_tag(app.shown_tags(), &::workspace::edits::key_text(key)) else { return };
         self.whole.follow(app, &[id], gpu.ctx);
         let Some(bounds) = self.whole.bounds() else { return };
-        let shot = Shot { camera: seen(bounds, size), size, seconds: 0.0, flat: !app.lit(), background: preview::WELL_BACKGROUND, foot: None };
+        let shot = Shot { camera: seen(bounds, size), size, seconds: 0.0, flat: !app.lit(), background: preview::WELL_BACKGROUND, floor: Floor::Under };
         self.lit = self.whole.draw(app, gpu, shot, &[Stood::alone(id)]);
     }
 

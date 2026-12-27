@@ -1251,6 +1251,8 @@ pub struct App {
     pub(crate) art_reads: art_reads::ArtReads,
     /// What the objects in the editors' pictures are lit by.
     pub(crate) object_lights: object_lights::ObjectLights,
+    /// What every object picture shares (`app::object_picture`).
+    pub(crate) object_pictures: object_picture::Pictures,
     pub cinematics: CinematicsTool,
     /// The Encounters editor: the open campaign level's squads and zones.
     pub encounters: EncountersTool,
@@ -1604,6 +1606,7 @@ impl App {
             lips: lips::Bench::default(),
             art_reads: art_reads::ArtReads::default(),
             object_lights: object_lights::ObjectLights::default(),
+            object_pictures: object_picture::Pictures::default(),
             cinematics: CinematicsTool::default(),
             encounters: EncountersTool::default(),
             creatures: CreaturesTool::default(),

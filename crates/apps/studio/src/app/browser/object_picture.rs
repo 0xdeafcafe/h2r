@@ -32,6 +32,13 @@ impl Stood {
     }
 }
 
+/// The floor the objects of a picture stand on. A page asks for one alone.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Floor {
+    Under,
+}
+
+
 /// How the picture is taken.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Shot {
@@ -40,7 +47,7 @@ pub(crate) struct Shot {
     pub seconds: f64,
     pub flat: bool,
     pub background: [f64; 3],
-    pub foot: Option<f32>,
+    pub floor: Floor,
 }
 
 #[derive(Default)]
@@ -63,7 +70,7 @@ impl ObjectPicture {
         None
     }
 
-    pub(crate) fn draw(&mut self, _app: &App, _gpu: &mut Gpu<'_>, _shot: Shot, _stood: &[Stood]) -> Option<TextureId> {
+    pub(crate) fn draw(&mut self, _app: &mut App, _gpu: &mut Gpu<'_>, _shot: Shot, _stood: &[Stood]) -> Option<TextureId> {
         None
     }
 }

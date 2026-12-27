@@ -14,7 +14,7 @@ use crate::app::App;
 use crate::app::anim::bench::{Showing, Tool};
 use crate::app::anim::view::Clip;
 use crate::app::anim::{BACKGROUND, PoseAnswer, grab, parent_of};
-use crate::app::object_picture::{ObjectPicture, Shot, Stood};
+use crate::app::object_picture::{Floor, ObjectPicture, Shot, Stood};
 use crate::app::pose::Character;
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
@@ -163,7 +163,7 @@ impl View {
         let view = cx.app.anim.bench.view;
         let camera = view.camera(model, texels);
         // His floor is where his feet are at rest, so that he can leave it.
-        let shot = Shot { camera, size: texels, seconds: 0.0, flat: !cx.app.lit(), background: BACKGROUND, foot: None };
+        let shot = Shot { camera, size: texels, seconds: 0.0, flat: !cx.app.lit(), background: BACKGROUND, floor: Floor::Under };
         let stood = Stood { nodes: Some(model.nodes.clone()), ..Stood::alone(c.object) };
         self.whole.follow(cx.app, &[c.object], cx.gpu.ctx);
         let whole = self.whole.draw(cx.app, cx.gpu, shot, &[stood]);

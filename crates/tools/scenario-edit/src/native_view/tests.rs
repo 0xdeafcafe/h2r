@@ -1886,6 +1886,7 @@ fn a_ghost_is_clear_but_for_what_stands() {
         mode: TagId(7),
         untextured: Vec::new(),
         picked: Vec::new(),
+        left_off: Vec::new(),
         skeleton: Vec::new(),
         node_names: Vec::new(),
     };

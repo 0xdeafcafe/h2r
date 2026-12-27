@@ -464,6 +464,10 @@ pub struct ShadowTags {
 }
 
 impl ShadowTags {
+    /// Those of a model shown by itself, which no object's tag says: a
+    /// piece of scenery's that is lit at its root.
+    const ALONE: Self = Self { object_type: 6, policy: 0, last_lod: f32::MAX, middle: [0.0; 3] };
+
     pub fn read(o: &Opened, definition: TagId) -> Result<Self, String> {
         let head = tag_word(o, definition, 0)?;
         let policy = tag_word(o, definition, 0x18)? as u16 as i16;
@@ -1069,9 +1073,22 @@ impl HostObjects {
         let (mode, rest) = self.rest.get_mut(&definition.0).ok_or("the object did not load")?;
         let geometry = self.geometry.get_mut(mode).ok_or("the geometry of its model was not kept")?;
         let built = build(geometry)?;
+        let casters = &self.casters;
+        self.own.entry(definition.0).or_insert_with(|| (Arc::clone(rest), casters.of_definition(definition.0)));
         *rest = Arc::new(RestModel::of(geometry, &built));
         self.casters = Arc::new(self.casters.dressed(definition.0, Arc::new(built.model)));
         Ok(())
+    }
+
+    /// Draws `definition` as it was read again ([`Self::dress`]).
+    pub fn undress(&mut self, definition: TagId) {
+        let Some((own, caster)) = self.own.remove(&definition.0) else { return };
+        if let Some((_, rest)) = self.rest.get_mut(&definition.0) {
+            *rest = own;
+        }
+        if let Some(caster) = caster {
+            self.casters = Arc::new(self.casters.dressed(definition.0, caster));
+        }
     }
 
     /// Gives the objects the level their shadows fall on.
@@ -1455,6 +1472,9 @@ pub struct HostObjects {
     /// Per render model, its geometry, for [`Self::dress`]; empty for a
     /// load that keeps none.
     geometry: HashMap<TagId, RenderModelGeometry>,
+    /// Per definition that is dressed, what it wore as it was read
+    /// ([`Self::undress`]).
+    own: HashMap<u32, (Arc<RestModel>, Option<Arc<native_render::model::Model>>)>,
     /// The models the shadows are cast by, as they are dressed.
     casters: Arc<crate::SunModels>,
     /// What of the objects does not draw here, each named.
@@ -1475,7 +1495,9 @@ impl HostObjects {
     }
 
     /// [`Self::load`] that keeps the models' geometry, so that a definition
-    /// can be drawn in another of its looks ([`Self::dress`]).
+    /// can be drawn in another of its looks ([`Self::dress`]). A definition
+    /// can also be a model or a render model that no object need have
+    /// ([`resolve_shown`], [`load_bare`]).
     #[allow(clippy::too_many_arguments)]
     pub fn load_to_dress(
         map: NativeMap, files: assets::ResourceFiles, palettes: StagePalettes, formats: Option<StreamFormats>,
@@ -1511,8 +1533,12 @@ impl HostObjects {
         let mut drawless = HashSet::new();
         let mut colours = HashMap::new();
         let mut exported = HashMap::new();
-        let resolved: Vec<_> = definitions.iter().copied().filter(|d| seen.insert(*d))
-            .map(|definition| (definition, super::resolve_definition(&o, definition))).collect();
+        let group = |o: &Opened, tag: TagId| o.map.tag(tag).map(|t| t.group).ok();
+        let object = |o: &Opened, tag: TagId| group(o, tag).is_none_or(tags::object::is_object_group);
+        let (bare, whole): (Vec<TagId>, Vec<TagId>) =
+            definitions.iter().copied().filter(|d| seen.insert(*d)).partition(|&d| group(&o, d) == Some(MODE));
+        let resolved: Vec<_> = whole.into_iter()
+            .map(|definition| (definition, super::resolve_shown(&o, definition))).collect();
         let mut modes = HashSet::new();
         let modes = resolved.iter().filter_map(|(_, found)| Some(found.as_ref().ok()?.as_ref()?.mode))
             .filter(|&mode| modes.insert(mode)).collect();
@@ -1524,13 +1550,19 @@ impl HostObjects {
                 let mut read = None;
                 if let Ok(Some(found)) = &mut resolved {
                     let variant = variant_value(found.model.variant.index(), found.model.variant_count);
-                    exported.insert(definition.0, exports_at_rest(&o, definition, variant));
+                    if object(&o, definition) {
+                        exported.insert(definition.0, exports_at_rest(&o, definition, variant));
+                    }
                     if let Some((model, cutouts)) = ahead.as_mut().and_then(|ahead| ahead.take(found.mode)) {
                         read = Some(model);
                         found.cutouts = cutouts;
                     }
                 }
                 match load_definition(&mut o, &mut loaded, (device, queue), definition, resolved, &mut |_| read.take()) {
+                    Ok(Some((mode, _))) if !object(&o, definition) => {
+                        index.insert(definition.0, mode);
+                        shadow.insert(definition.0, ShadowTags::ALONE);
+                    }
                     Ok(Some((mode, _))) => {
                         index.insert(definition.0, mode);
                         if let Some(c) = change_colours_of(&o, definition) {
@@ -1550,6 +1582,15 @@ impl HostObjects {
                         let name = o.map.tag(definition).ok().and_then(|t| t.name.clone()).unwrap_or_else(|| format!("{:#010x}", definition.0));
                         gaps.push(format!("object {name}: {why}"));
                     }
+                }
+            }
+            for mode in bare {
+                match load_bare(&mut o, &mut loaded, (device, queue), mode) {
+                    Ok(()) => {
+                        index.insert(mode.0, mode);
+                        shadow.insert(mode.0, ShadowTags::ALONE);
+                    }
+                    Err(why) => gaps.push(format!("render model {:#010x}: {why}", mode.0)),
                 }
             }
             let used = o.decoder.used().clone();
@@ -1601,7 +1642,7 @@ impl HostObjects {
                             shader_function_names(&o, shader, &mut read);
                         }
                     }
-                    (d, (read, export_names(&o, TagId(d))))
+                    (d, (read, if object(&o, TagId(d)) { export_names(&o, TagId(d)) } else { Vec::new() }))
                 })
                 .collect()
         };
@@ -1612,7 +1653,7 @@ impl HostObjects {
         let multiplayer = o.map.scenario().map(|s| s.id).is_some_and(|s| tag_word(&o, s, 0x10).is_ok_and(|w| w & 0xffff != 0));
         Ok(Self {
             models: Arc::new(models), rest, shadow, colours, names, exported, multiplayer, emblem: None, ranking: Mutex::default(), drawless, lights, ground: None, gaps,
-            geometry, casters,
+            geometry, own: HashMap::new(), casters,
         })
     }
 

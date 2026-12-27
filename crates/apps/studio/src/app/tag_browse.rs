@@ -29,11 +29,13 @@
 use std::fs::File;
 use std::io::{BufReader, Read, Seek};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use editor_core::MapSource;
 use editor_core::tag_bundle;
 use game_render::native_objects_glue::host::{MapReader, NativeMap};
 use map::{Map, ResourceFile, TagId};
+use scenario_edit::GeometryChanges;
 use serde_json::{Value, json};
 
 use super::map_pack::Picture;
@@ -116,9 +118,21 @@ enum At {
 pub(crate) struct ShownMap {
     at: At,
     patches: Vec<(u32, Vec<u8>)>,
+    shapes: Option<Arc<GeometryChanges>>,
 }
 
 impl ShownMap {
+    /// The map of `source`, as it is there.
+    pub(crate) fn of(source: scenario_edit::MapSource) -> Self {
+        Self { at: At::Open(source), patches: Vec::new(), shapes: None }
+    }
+
+    /// The same with the geometry `shapes` writes in it, which only the open
+    /// level has.
+    pub(crate) fn with_shapes(self, shapes: Option<Arc<GeometryChanges>>) -> Self {
+        Self { shapes, ..self }
+    }
+
     /// The map, and the files its raw pointers select.
     pub(crate) fn open(self) -> Result<(AnyMap, assets::ResourceFiles), String> {
         let ((r, region, name), files) = self.reader()?;
@@ -143,6 +157,13 @@ impl ShownMap {
                 Ok((edited_reader(reader, self.patches)?, files))
             }
             At::Open(source) => {
+                let source = match &self.shapes {
+                    None => source,
+                    Some(shapes) => {
+                        let bytes = super::bsp_edit::geometry_map(&source, shapes)?;
+                        scenario_edit::MapSource { bytes: Some(bytes.into()), ..source }
+                    }
+                };
                 let reader = edited_reader(|| session_reader(&source), self.patches)?;
                 let mut files = assets::ResourceFiles::new();
                 scenario_edit::scene::set_resource_files(&mut files, &source).map_err(|e| e.to_string())?;
@@ -459,13 +480,13 @@ impl App {
             }
             None => return Ok(ShownMap { patches: self.shown_tags().patches(), ..self.level_map()? }),
         };
-        Ok(ShownMap { at, patches: self.shown_tags().patches() })
+        Ok(ShownMap { at, patches: self.shown_tags().patches(), shapes: None })
     }
 
     /// The map of the open level for a worker, as it is on the disc.
     pub(crate) fn level_map(&self) -> Result<ShownMap, String> {
         let source = self.session.source().ok_or("no scenario is open")?.clone();
-        Ok(ShownMap { at: At::Open(source), patches: Vec::new() })
+        Ok(ShownMap::of(source))
     }
 
     /// The shown map's reader, its region in that reader (none for the
