@@ -482,6 +482,10 @@ declared fields stop generation.
 links fields to their pointee records, and represents arrays of pointers
 with a separate slot type. Overlapping globals, conflicting field widths
 and missing target records stop generation before publication.
+The team relation root contains eight timer slots followed by the two
+pair bitsets. The command script root uses the catalog's actor handles
+and countdowns. The HUD root contains four user records followed by
+state including the visibility byte and fade values.
 The D3D namespace itself is excluded from object types. The concrete
 device record uses the documented push-buffer layout. Network session
 and observer arrays carry their element type, base offset and full extent.

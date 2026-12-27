@@ -117,6 +117,21 @@ FILENAME==ARGV[4]{
         owner($3=="tag_matg"?"TagMatg":"TagHudg",$3,$4,"sim-tags","shared","embedded",$5)
     if($1!="structs")next
     catalogField()
+    if($3=="ScriptGlobals" && $5~/^crates\/engine\/sim-ai\/src\/records\/script_globals.rs:/){
+        if($4!=36)fail("ScriptGlobals size")
+        if($6=="")owner($3,"",$4,"sim-ai","simulation","global",$5)
+        else if($8!=width[$9]*$10)fail("ScriptGlobals field width")
+        else if($10>1)elements($3,$6,$7,$9,$10,$5)
+        else field($3,$6,$7,$9,"",$5)
+        next
+    }
+    if($3=="HudUser" && $5~/^crates\/engine\/sim-objects\/src\/damage_update.rs:/){
+        if($4!=108)fail("HudUser size")
+        if($6=="")owner($3,"",$4,"sim-objects","simulation","embedded",$5)
+        else if($8!=width[$9] || $10!=1)fail("HudUser field width")
+        else field($3,$6,$7,$9,"",$5)
+        next
+    }
     if($3=="AiGlobals" && $5~/^crates\/engine\/sim-ai\/src\/records\/ai_globals.rs:/)t="AiGlobals"
     else if($3=="TagIndex" && $5~/^crates\/hooking\/guest-layout\/src\/tag.rs:/)t="TagIndex"
     else next
@@ -158,8 +173,11 @@ FILENAME==ARGV[9]{
     next
 }
 FILENAME==ARGV[10] && /^const (TRANSPORT_CHANNELS|RELIABLE_QUEUES): u32 = /{split($0,b,/[ :;]+/);constant(b[2],b[5])}
+FILENAME==ARGV[12] && /^    pub const SCRIPT_GLOBALS: u32 = /{split($0,b,/[ ;]+/);constant("SCRIPT_GLOBALS",b[7])}
+FILENAME==ARGV[13] && /^const HUD_USERS: u32 = /{split($0,b,/[ ;]+/);constant("HUD_USERS",b[5])}
 END{
     if(bad)exit 1
+    gameRoots()
     platformRecords();networkRecords();screenRecords()
     owner("ProcessorControlBlock","","","kernel","platform","embedded",kernel)
     field("ProcessorControlBlock","current_thread",0,"u32","KernelThread",kernel)

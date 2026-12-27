@@ -426,6 +426,10 @@ func TestPointerBindings(t *testing.T) {
 	fields := "type\tfield\toffset\twidth\trust_type\tpointee\tsource\textension\tparam\nKpcr\tprcb\t32\t4\tu32\t\tfixture\t\t\n"
 	write("fields", fields)
 	write("knowledge", "structs\t0\tAiGlobals\t884\tcrates/engine/sim-ai/src/records/ai_globals.rs:3\t\t\t\t\t\t\n"+
+		"structs\t5\tScriptGlobals\t36\tcrates/engine/sim-ai/src/records/script_globals.rs:3\t\t\t\t\t\t\n"+
+		"structs\t5\tScriptGlobals\t36\tcrates/engine/sim-ai/src/records/script_globals.rs:3\tpicked\t24\t12\tu32\t3\t\n"+
+		"structs\t6\tHudUser\t108\tcrates/engine/sim-objects/src/damage_update.rs:89\t\t\t\t\t\t\n"+
+		"structs\t6\tHudUser\t108\tcrates/engine/sim-objects/src/damage_update.rs:89\tshield\t0\t4\tf32\t1\t\n"+
 		"structs\t1\tTagIndex\t28\tcrates/hooking/guest-layout/src/tag.rs:6\t\t\t\t\t\t\n"+
 		"structs\t4\tDamageOwner\t12\tcrates/engine/sim-objects/src/projectile_detonate.rs:211\t\t\t\t\t\t\n"+
 		"structs\t4\tDamageOwner\t12\tcrates/engine/sim-objects/src/projectile_detonate.rs:211\tplayer\t0\t4\tu32\t1\t\n"+
@@ -449,6 +453,26 @@ func TestPointerBindings(t *testing.T) {
 		!strings.Contains(read("owners"), "NetworkConnection\tNetworkConnection\t2428\tsim-net\tsimulation\t") ||
 		strings.Contains(read("owners"), "ReliablePacketQueue\t") {
 		t.Fatal("the RTT queue must share the connection owner")
+	}
+	for _, row := range []string{
+		"004f55ec\t4\tTeamRelationsRoot\tvalue\tpointer\t\t\tTeamRelations\t",
+		"005047f4\t4\tScriptGlobalsRoot\tvalue\tpointer\t\t\tScriptGlobals\t",
+		"00510c4c\t4\tHudSeatGlobalsRoot\tvalue\tpointer\t\t\tHudSeatGlobals\t",
+	} {
+		if !strings.Contains(read("globals"), row) {
+			t.Fatalf("missing root %q", row)
+		}
+	}
+	for _, row := range []string{
+		"TeamRelations\ttimers\t4\t160\t[TeamRelationTimer; 8]",
+		"TeamRelations\tpairs_b\t196\t32\t[u32; 8]",
+		"ScriptGlobals\tpicked\t24\t12\t[u32; 3]",
+		"HudSeatGlobals\tusers\t0\t432\t[HudUser; 4]",
+		"HudSeatGlobals\tfade_step\t480\t4\tf32",
+	} {
+		if !strings.Contains(read("fields"), row) {
+			t.Fatalf("missing root field %q", row)
+		}
 	}
 	devices := 0
 	for _, row := range strings.Split(read("owners"), "\n") {

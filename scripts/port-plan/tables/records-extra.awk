@@ -15,6 +15,34 @@ function elements(t,n,pos,child,count,src,    stride,ty){
     ty="[" child "; " count "]";width[ty]=stride*count
     field(t,n,pos,ty,"",src)
 }
+function gameRoots(    src,t,i,labels,types,offsets){
+    if("ScriptGlobals" in known)root("SCRIPT_GLOBALS","ScriptGlobals")
+    if("HudUser" in known){
+        # The pointer covers all four seats and the fade state after them.
+        src="crates/engine/engine/src/hs_runtime/host.rs:42-45,758-771, crates/engine/sim-bridge/src/sim_damage_update.rs:172, tests.rs:245"
+        t="HudSeatGlobals"
+        owner(t,"","","sim-objects","simulation","global",src)
+        elements(t,"users",0,"HudUser",4,src)
+        field(t,"shown",466,"u8","",src)
+        field(t,"fade_from",472,"f32","",src)
+        field(t,"fade_to",476,"f32","",src)
+        field(t,"fade_step",480,"f32","",src)
+        root("HUD_USERS",t)
+    }
+    src="crates/engine/engine/src/game_seam/timers.rs:21-69, crates/engine/sim-game/src/timers.rs:7-46"
+    t="TeamRelationTimer"
+    owner(t,"",20,"sim-game","simulation","embedded",src)
+    split("a b target period ba ab value fired repeats left stamp",labels," ")
+    split("i16 i16 i16 u16 u8 u8 u8 u8 u16 u16 u32",types," ")
+    split("0 2 4 6 8 9 10 11 12 14 16",offsets," ")
+    for(i=1;i<=11;i++)field(t,labels[i],offsets[i],types[i],"",src)
+    owner("TeamRelations","","","sim-game","simulation","global",src)
+    field("TeamRelations","count",0,"i16","",src)
+    elements("TeamRelations","timers",4,t,8,src)
+    elements("TeamRelations","pairs_a",164,"u32",8,src)
+    elements("TeamRelations","pairs_b",196,"u32",8,src)
+    root("TEAM_RELATIONS","TeamRelations")
+}
 function layouts(){
     # 818f4 stores the connection array. Its constructor writes vtable
     # 450dd8 (81410, 95dc0, 95df0, 95e40, 96360 after the first slot).
