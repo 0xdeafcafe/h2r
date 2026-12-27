@@ -25,7 +25,7 @@ use map::TagId;
 use map::build::{TagPayload, TagSet};
 use sky_edit::Sky;
 use tag_repo_build::build::add_closure;
-use tags::repo::TagKey;
+use tags::repo::{TagKey, TagSource};
 
 use crate::carried::Carried;
 use crate::cut::Cutter;
