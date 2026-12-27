@@ -57,6 +57,9 @@ jobs:
         if: matrix.target == 'runtime'
         with:
           rust: rust-src
+          sccache: workspace
+      - uses: ./.github/actions/lfs
+        if: matrix.target == 'swift'
       - name: Type-check the Swift host
         if: matrix.target == 'swift'
         run: scripts/ci/apple-types.sh ios
@@ -78,3 +81,6 @@ jobs:
       - name: Check the library exists
         if: matrix.target == 'runtime'
         run: ls -l target/aarch64-apple-ios/release/libh2host.a
+      - name: Runtime compiler cache statistics
+        if: always() && matrix.target == 'runtime'
+        run: sccache --show-stats

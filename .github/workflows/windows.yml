@@ -45,6 +45,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           platform: windows
+          sccache: ${{ matrix.target == 'package' && 'workspace' || 'false' }}
           cache: ${{ matrix.target == 'package' && 'dependencies' || 'registry' }}
           rust: --target x86_64-pc-windows-msvc
       # The workspace includes test targets outside the desktop smoke tests.
@@ -141,6 +142,9 @@ jobs:
       - name: Build the release executables
         if: matrix.target == 'package'
         run: cargo build --locked --release -p cli -p studio -p level-view --bin h2 --bin h2studio --bin level-view
+      - name: Release compiler cache statistics
+        if: always() && matrix.target == 'package'
+        run: sccache --show-stats
       - name: Assemble the zip
         if: matrix.target == 'package'
         shell: pwsh

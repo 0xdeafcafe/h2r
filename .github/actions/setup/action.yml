@@ -14,7 +14,7 @@ inputs:
     description: Cargo cache (registry, dependencies or none)
     default: registry
   sccache:
-    description: Cache public rustc invocations
+    description: Cache public Rust builds (true for all crates, workspace for local crates only)
     default: 'false'
   nextest:
     description: Install the pinned test runner
@@ -46,19 +46,24 @@ runs:
       shell: bash
       run: sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers
     - name: Configure sccache
-      if: inputs.sccache == 'true'
+      if: inputs.sccache == 'true' || inputs.sccache == 'workspace'
       shell: bash
       env:
+        SCOPE: ${{ inputs.sccache }}
         MODE: ${{ github.ref == 'refs/heads/master' && !github.event.inputs.commit && 'READ_WRITE' || 'READ_ONLY' }}
       run: |
         {
-          echo RUSTC_WRAPPER=sccache
+          if [[ $SCOPE == workspace ]]; then
+            echo RUSTC_WORKSPACE_WRAPPER=sccache
+          else
+            echo RUSTC_WRAPPER=sccache
+          fi
           echo SCCACHE_GHA_ENABLED=true
           echo "SCCACHE_GHA_RW_MODE=$MODE"
           echo SCCACHE_IDLE_TIMEOUT=0
         } >> "$GITHUB_ENV"
     - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
-      if: inputs.sccache == 'true'
+      if: inputs.sccache == 'true' || inputs.sccache == 'workspace'
       with:
         version: v0.20.1
     - uses: Swatinem/rust-cache@aa7c1c80a07a27a84c0aa76d0cef0aad3830e330 # v2.7.8

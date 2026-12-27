@@ -517,7 +517,10 @@ keeps a compiled dependency cache. The browser SDK, Worker home and
 have separate keys. Archives and reports do not occupy cache space.
 
 Linux native builds, Pages and Live build jobs use sccache for Rust
-with incremental compilation off. Branch builds read the cache. XBE
+with incremental compilation off. Windows packaging, the iOS library
+and Mac and Windows test builders use sccache only for workspace
+crates. This keeps third-party dependencies out of the compiler cache
+on those systems. Branch builds read the cache. XBE
 uses sccache only for the public CLI and stops it before the download.
 The C toolchain and final links still run on the runner. Pages supplies
 a complete browser bundle to Live on the same master push.

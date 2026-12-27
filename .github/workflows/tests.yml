@@ -126,7 +126,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           platform: ${{ runner.os == 'Linux' && 'linux' || runner.os == 'Windows' && 'windows' || '' }}
-          sccache: ${{ runner.os == 'Linux' }}
+          sccache: ${{ runner.os == 'Linux' && 'true' || 'workspace' }}
           nextest: 'true'
           vulkan: ${{ runner.os == 'Linux' && inputs.parts == 1 }}
           studio: ${{ inputs.parts == 1 && inputs.suite != 'mac' }}
@@ -226,7 +226,7 @@ jobs:
           overwrite: true
           retention-days: 1
       - name: Cache statistics
-        if: always() && runner.os == 'Linux'
+        if: always()
         run: sccache --show-stats
 
   test:
