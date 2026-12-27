@@ -12,7 +12,7 @@ use super::field::Change;
 use super::icon::{self, Icon};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, RAILS, size, space};
-use super::touch::{Touch, end_at, fill, finish, label, line, mid, scroll, text, tight, touch, wash};
+use super::touch::{Touch, cut_to, end_at, fill, finish, label, line, mid, scroll, text, tight, touch, wash};
 use crate::theme::{self, Paint};
 use crate::ui::controls::popup_anchor::Rect;
 
@@ -254,11 +254,14 @@ pub(crate) fn band_with(ui: &Ui, id: &str, words: &str, note: &str, open: &mut b
     flipped
 }
 
-/// Its arrow and its name. Answers where the name ends.
+/// The arrow and the name of the head that was just touched. Answers where
+/// the name ends.
 fn fold_head(ui: &Ui, dl: &Paint, [x, y]: [f32; 2], right: f32, h: f32, words: &str, open: bool) -> f32 {
+    let at = x + size::ICON + 2.0 * space::ICON;
+    // Its whole name is in its tip.
+    cut_to(words, &theme::fit(ui, words, right - at));
     let arrow = if open { Icon::Opened } else { Icon::Closed };
     icon::draw(ui, arrow, [x + space::ICON, mid(y, h, size::ICON)]);
-    let at = x + size::ICON + 2.0 * space::ICON;
     at + text(ui, dl, at, y, h, right - at, t::TEXT, words)
 }
 

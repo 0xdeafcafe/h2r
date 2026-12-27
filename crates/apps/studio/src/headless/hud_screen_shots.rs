@@ -6,6 +6,7 @@
 use super::*;
 use crate::app::frame::{Link, Scope};
 use crate::app::graph::Address;
+use crate::app::package_hud::PackageHudAction;
 use crate::app::pieces::Show;
 use crate::app::{Action, App};
 use crate::script::{Button, Step};
@@ -92,6 +93,9 @@ fn a_packages_hud_opens_on_the_same_screen() {
     hop(&mut h, &mut app, Address::Other { kind: "hud".into(), rest: "ui/superbounce".into() });
     assert!(h.scene.find("win:###screen-hud").is_ok(), "a package's HUD opens on it");
     let front = app.flat_front().expect("it is in front");
+    // Its first state has only what the game places: the bar shows once a
+    // charge is held.
+    app.dispatch(Action::PackageHud("superbounce".into(), PackageHudAction::State("held".into())));
     let pieces = app.pieces(&front).unwrap_or_else(|| panic!("{:?}", app.package_why()));
     let picked = pieces.iter().find(|p| p.drawn && p.stays.is_none()).expect("one of them moves").id.clone();
     app.dispatch(App::piece_pick(&front, Some(&picked)));
