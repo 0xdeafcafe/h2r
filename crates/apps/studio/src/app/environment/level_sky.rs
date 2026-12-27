@@ -17,7 +17,7 @@ use skybox::Picture;
 use starter_map::sky as built;
 
 use super::level_docs::{self, Own};
-use super::{CycleKind, Dragged, EnvDoc, PATH_SNAP_DEGREES, Sent};
+use super::{CycleKind, Dragged, EnvDoc, PATH_SNAP_DEGREES, Sent, SunAt};
 use crate::app::App;
 use crate::app::environment_undo::Step;
 use crate::app::sky_scene::{self, Skies};
@@ -163,7 +163,11 @@ struct Light(EnvDoc);
 
 impl Light {
     fn of(own: &Own) -> Light {
-        let Some(sky) = &own.sky.doc else { return Light::default() };
+        own.sky.doc.as_ref().map_or_else(Light::default, |sky| Light::under(own, sky, &own.loaded))
+    }
+
+    /// With `sky` as the level's own.
+    fn under(own: &Own, sky: &Sky, loaded: &built::Loaded) -> Light {
         let today = sky.today();
         let mut doc = EnvDoc { strength: today.strength, night: today.night, ..EnvDoc::default() };
         match today.cycle {
@@ -175,7 +179,7 @@ impl Light {
         if own.tag_has_light() {
             if sky.light.keeps_level {
                 (doc.kind, doc.sun, doc.strength) = (CycleKind::Static, None, 1.0);
-            } else if let Ok((lamp, _)) = built::lamp(sky, hour, own.loaded.pictures()) {
+            } else if let Ok((lamp, _)) = built::lamp(sky, hour, loaded.pictures()) {
                 doc.strength = (lamp.power / own.tag_power).clamp(0.0, STRONGEST);
                 if doc.kind == CycleKind::Static {
                     doc.sun = Some([lamp.azimuth.rem_euclid(360.0), lamp.up]);
@@ -186,7 +190,7 @@ impl Light {
         // A map that was built under this sky has its light already: only
         // what moved since is set over it.
         if let Some(worn) = own.made.as_ref().and_then(|m| m.worn.as_ref())
-            && let Ok((lamp, _)) = built::lamp(sky, hour, own.loaded.pictures())
+            && let Ok((lamp, _)) = built::lamp(sky, hour, loaded.pictures())
         {
             doc.strength = (lamp.power / worn.lamp.power.max(1e-3)).clamp(0.0, STRONGEST);
             if doc.kind == CycleKind::Static {
@@ -205,6 +209,18 @@ impl Light {
         let period_minutes = if kind == CycleKind::Cycle { period_minutes } else { doc.period_minutes };
         EnvDoc { kind, hour, sun, period_minutes, start_hour, strength, night, ..doc.clone() }
     }
+}
+
+/// Where the light would stand, and how strong it would be, with `sky`, which
+/// names no file, as the level's own.
+pub(super) fn light_under(own: &Own, sky: &Sky) -> (SunAt, f32) {
+    let doc = Light::under(own, sky, &built::Loaded::default()).0;
+    let at = match (doc.sun, doc.kind) {
+        (Some(angles), _) => SunAt::Angles(angles),
+        (None, CycleKind::Cycle) => SunAt::Hour(doc.start_hour),
+        (None, _) => SunAt::Own,
+    };
+    (at, doc.strength)
 }
 
 /// `doc` as the game is to read it: the sky tag a level of the disc gets has
@@ -397,6 +413,18 @@ pub(in crate::app) fn unlisted(app: &mut App, ops: &[Op]) -> Result<Option<Befor
     }
     let was = Before::now(app, None);
     put(app, Some(next));
+    Ok(Some(was))
+}
+
+/// Gives the level `sky` as its own, and answers the sky before, as
+/// [`unlisted`] does.
+pub(in crate::app) fn wear_unlisted(app: &mut App, sky: Sky) -> Result<Option<Before>, String> {
+    level_docs::follow(app)?;
+    if app.pairing.environment.own.sky.open()? == Some(&sky) {
+        return Ok(None);
+    }
+    let was = Before::now(app, None);
+    put(app, Some(sky));
     Ok(Some(was))
 }
 

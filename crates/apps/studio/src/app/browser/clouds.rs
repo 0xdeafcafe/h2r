@@ -24,6 +24,19 @@ pub fn hidden(_app: &App) -> bool {
 
 pub fn set_hidden(_app: &mut App, _hidden: bool) {}
 
+/// A level's clouds with depth: there are none.
+pub type Layer = std::convert::Infallible;
+
+pub(super) fn in_style(_app: &mut App, _name: &str) -> Option<Layer> {
+    None
+}
+
+pub(super) fn put_unlisted(_app: &mut App, layer: Layer) -> Result<Option<Layer>, String> {
+    match layer {}
+}
+
+pub(super) fn try_on(_app: &mut App, _name: Option<&str>) {}
+
 /// What a drag in the sky has hold of (`app::clouds_hands`).
 pub mod hands {
     use super::App;

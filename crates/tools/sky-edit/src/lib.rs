@@ -41,6 +41,7 @@ pub mod fogs;
 pub mod game;
 pub mod gradient;
 pub mod light;
+pub mod looks;
 pub mod mist;
 pub mod now;
 pub mod panorama;

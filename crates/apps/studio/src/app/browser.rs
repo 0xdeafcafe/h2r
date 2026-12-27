@@ -83,6 +83,7 @@ pub mod kinds;
 pub mod day_rows;
 mod fog_shore;
 pub mod level_fog;
+pub mod looks;
 pub mod mist_places;
 pub mod level_tab;
 pub mod level_values {
@@ -374,6 +375,8 @@ pub struct App {
     pub fog: level_fog::FogTool,
     /// What is in the level's sky, and which of it is picked.
     pub sky_list: sky_list::State,
+    /// The ready-made look that is pointed at (`app::looks`).
+    looks: looks::Looks,
     sky_scene: sky_scene::State,
     /// The Skybox screen, and its shelf of the game's skies.
     pub sky_screen: sky_screen::State,
@@ -465,6 +468,7 @@ impl App {
             lighting_tool: Default::default(),
             fog: Default::default(),
             sky_list: Default::default(),
+            looks: Default::default(),
             sky_scene: Default::default(),
             sky_screen: Default::default(),
             sky_shelf: Default::default(),

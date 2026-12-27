@@ -2,6 +2,7 @@
 
 use sky_edit::{Kind, Sky, angles, way};
 
+use super::titled;
 use crate::app::map_pack::Picture;
 use crate::ui::kit::card::Card;
 use crate::ui::kit::icon::Icon;
@@ -27,14 +28,6 @@ fn does(name: &str) -> &'static str {
         "space" => "Stars all round, and a planet",
         _ => "",
     }
-}
-
-fn titled(name: &str) -> String {
-    let mut words = name.to_owned();
-    if let Some(first) = words.get_mut(..1) {
-        first.make_ascii_uppercase();
-    }
-    words
 }
 
 pub(in crate::ui::screens) struct Skies {

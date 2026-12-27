@@ -29,12 +29,14 @@ use key_curves::{Curve, Key, Keyed};
 use level_mist::Shown;
 use scenario_edit::geometry::Vec3;
 use sky_edit::fogs::{self, Ground};
-use sky_edit::{Fog, Op as SkyOp, Plane, Ramp, Ramps, Sheets, Sight, Standing, Veils, day};
+use sky_edit::looks::Look;
+use sky_edit::{Fog, Op as SkyOp, Pictures, Plane, Ramp, Ramps, Sheets, Sight, Sky, Standing, Veils, day};
 use timeline::host_clock::Instant;
 
 use super::App;
 #[cfg(feature = "native")]
 use super::environment::level_docs;
+use super::environment::level_look::Worn;
 use super::day_rows::Kept;
 use super::fog_shore::Shore;
 use super::mist_places::{Placing, Way};
@@ -186,6 +188,13 @@ fn kept(ramp: Ramp) -> AirFog {
         full: ramp.full.max(starts + 0.01),
         thickest: ramp.thickest.clamp(0.0, 1.0),
     }
+}
+
+/// The air `sky` has at the hour it starts at.
+fn air_of(sky: &Sky) -> Ramps {
+    let hour = sky.day.hour(0.0);
+    let horizon = sky.drawn(hour, 0.0, Pictures::default()).map_or(GREY, |now| now.light().horizon);
+    sky.fog.first().map_or_else(Ramps::default, |fog| fog.ramps_at(hour, horizon))
 }
 
 fn ramp(fog: &AirFog) -> Ramp {
@@ -610,12 +619,36 @@ impl App {
         done
     }
 
+    /// The fog a ready-made look with the sky `sky` gives the level. The
+    /// mists that were placed stay.
+    pub(super) fn fog_of_look(&self, look: &Look, sky: &Sky) -> Result<LevelFog, String> {
+        let now = self.session.fog().cloned().ok_or(NO_LEVEL)?;
+        let like = self.drifting_fogs().into_iter().next();
+        let mist = look.mist(&self.fog_ground()).map_err(|e| e.to_string())?.map(|mist| laid(mist, like));
+        // The sky has the air there.
+        let air = if self.fog_in_sky() {
+            now.air
+        } else {
+            let shafts = now.air.as_ref().is_some_and(|a| a.shafts);
+            let air = air_of(sky);
+            Some(LevelAir { near: air.near.map(kept), beyond: air.beyond.map(kept), shafts })
+        };
+        Ok(LevelFog { air, mist, ..now }.rounded())
+    }
+
+    /// The level's mist is as `look` has it.
+    pub(super) fn fog_is_of(&self, look: &Look) -> bool {
+        let made = self.level_sky().and_then(|sky| self.fog_of_look(look, sky).ok());
+        made.is_some_and(|fog| self.session.fog().is_some_and(|now| now.mist == fog.mist))
+    }
+
     /// What Studio's picture draws in place of the level's own air, and the
     /// mist over it: as volumes where the game draws those, or as the plane
     /// its own fog has.
     pub(crate) fn level_haze(&mut self) -> Haze {
         let trying = self.fog.trying.filter(|_| self.world_tool() == WorldTool::Fog);
-        let tried = trying.and_then(|name| self.haze_of(name));
+        let look = self.pairing.environment.own.look();
+        let tried = trying.and_then(|name| self.haze_of(name)).or_else(|| self.haze_of_look(look?));
         // Air that is the document's and has no fog in it is clear.
         let clear = || (Some(Veils { by_depth: true, ..Veils::default() }), None);
         let now = || if self.fog_view() == FogView::Off { clear() } else { (self.veils_now(), self.volumes_now()) };
@@ -637,6 +670,16 @@ impl App {
         let veils = Veils { airs: Standing::built(ramps).into_iter().collect(), mists: plane.into_iter().collect(), by_depth: true, air_is_drawn: false };
         let places = self.placed_mists().to_vec();
         let shown = volumes.then(|| Shown { fog: LevelFog { air: None, mist: Some(mist), places }, hour });
+        Some((Some(veils), shown))
+    }
+
+    /// What the picture has of a ready-made look that is pointed at: its mist
+    /// as volumes, as the lighting it is given with has them.
+    fn haze_of_look(&self, worn: &Worn) -> Option<(Option<Veils>, Option<Shown>)> {
+        let fog = self.fog_of_look(worn.look, &worn.sky).ok()?;
+        let veils = Veils { airs: Standing::built(air_of(&worn.sky)).into_iter().collect(), by_depth: true, ..Veils::default() };
+        let volumes = fog.mist.is_some() || !fog.places.is_empty();
+        let shown = volumes.then(|| Shown { fog: LevelFog { air: None, ..fog }, hour: worn.sky.day.hour(0.0) });
         Some((Some(veils), shown))
     }
 

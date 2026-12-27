@@ -989,8 +989,8 @@ The sky and the water the open level has of its own ([water-and-sky.md](../water
 
 | Method | Does |
 |---|---|
-| `level_sky.state {hour?, dials?}` | `sky`, null on a level with none; `built` (`given` for a level of the disc whose package has it, `never` for one with no sky tag, `yes`, `no`, `drawing`); the `light` at `hour`; `notes` of what a build leaves out, `missing` pictures, and `shows`, how far the game draws each part. `dials` lists every number and colour by name |
-| `level_sky.start {preset?}` | gives the level a sky, from a preset or plain |
+| `level_sky.state {hour?, dials?}` | `sky`, null on a level with none; `built` (`given` for a level of the disc whose package has it, `never` for one with no sky tag, `yes`, `no`, `drawing`); the `light` at `hour`; `notes` of what a build leaves out, `missing` pictures, and `shows`, how far the game draws each part. `looks` and the `look` the level has. `dials` lists every number and colour by name |
+| `level_sky.start {preset?, look?}` | gives the level a sky, from a preset or plain; or a ready-made look: sky, clouds with depth and mist as one undo step ([the looks](../design/skybox.md#ready-made-looks)) |
 | `level_sky.do {ops}` | 1 to 64 changes as one undo step: all go in or none |
 | `level_sky.picture {file}` | puts a PNG or JPEG in the package and answers the `name` the sky calls it by |
 | `level_sky.drop {}` | takes the sky away; its pictures stay |

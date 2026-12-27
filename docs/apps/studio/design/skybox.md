@@ -43,6 +43,7 @@ and its hour are the same ones: a layer added there is in the list here.
 | Picked and Sky: the numbers | `side.rs` |
 | The day | `../world/day.rs`, over `app/day_rows.rs`: the World's Sky and Fog tools' too |
 | Pieces of the game's skies | `library.rs`, over `app/sky_shelf.rs`; what reads them `app/sky_shelf/read.rs`, on a thread natively and a thing a frame in the browser |
+| Ready-made looks | `../world/sky/looks.rs`, over `sky_edit::looks` and `app/looks.rs`; one that is pointed at `app/environment/level_look.rs` |
 | The window that opens a sky | `open.rs`, over `App::sky_places` |
 | What is done to the sky with a piece of the disc | `Deed` in `app/sky_scene.rs` |
 
@@ -269,6 +270,35 @@ has their pictures, ready-made skies and numbers, as the World does.
 The colours behind it all stand under the list, from overhead to the horizon,
 as an upright bar with a mark for each. A mark is dragged to another height, a
 double click on the bar adds one, up to 8 between the ends, and Delete takes one out.
+
+## Ready-made looks
+
+The first band of **Sky** here and of the World's Sky tool. A look is a sky,
+clouds with depth and mist that go together. A press gives the level all of it
+as one step of Undo (`App::look_give`).
+
+| Look | Sky | Clouds with depth | Air and mist |
+|---|---|---|---|
+| Moonlit graveyard | Harvest moon | Moonlit | Graveyard |
+| Clear noon | Clear day, at 12:00 | Cumulus | a thin haze, no mist |
+| Golden dusk | Golden evening | Torn | the sky's haze, no mist |
+| Overcast | grey, one deck of painted cloud | Overcast | a grey haze, no mist |
+| Storm | Storm, with its rain and lightning | Nimbus | the sky's murk, no mist |
+
+- Each card is the look over a small valley, with its painted clouds, and names
+  the parts it sets. Its tip has each part by its name in its own list.
+- One that is pointed at is in the level's picture: sky, light, clouds, air and
+  mist, under Evolve, which giving it chooses. The level keeps its own. How
+  bright its night is comes only with the press.
+- A level with no clouds with depth gets the painted ones. A level that has
+  some gets their style, and Clear noon and Golden dusk hide the painted ones.
+- The mist over the whole ground is the look's. Each mist that was placed
+  stays, which the band says.
+- A map saved as a file of its own takes none, since its fog has nowhere to be
+  kept. The cards say so.
+
+(**Test** `crates/tools/sky-edit/src/tests/looks.rs`,
+`crates/apps/studio/src/app/looks_tests.rs`)
 
 ## Opening one of the game's
 

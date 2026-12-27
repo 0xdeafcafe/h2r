@@ -8,6 +8,7 @@ pub(in crate::ui::screens) mod dials;
 #[cfg(feature = "native")]
 mod game;
 pub(in crate::ui::screens) mod layers;
+mod looks;
 #[cfg(feature = "native")]
 pub(in crate::ui::screens) mod own;
 /// The clouds with depth and the world a level was made with are the game's
@@ -93,9 +94,19 @@ pub(in crate::ui::screens) fn held(app: &App) -> Option<&'static str> {
     (app.level_sky().is_none() && app.pairing.environment.draft.kind == CycleKind::Scripted).then_some(SCRIPTED)
 }
 
+/// A name of a list, as a line begins.
+fn titled(name: &str) -> String {
+    let mut words = name.to_owned();
+    if let Some(first) = words.get_mut(..1) {
+        first.make_ascii_uppercase();
+    }
+    words
+}
+
 /// The bands of the pane, by their place in [`Sky::open`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Part {
+    Looks,
     Skies,
     Day,
     Sun,
@@ -140,6 +151,7 @@ pub(in crate::ui::screens) struct Sky {
     /// ways to the fog and the clouds elsewhere.
     beside: bool,
     open: [bool; PARTS],
+    looks: looks::Looks,
     skies: skies::Skies,
     list: layers::List,
     /// The sun was the one picked in the last frame.
@@ -166,6 +178,7 @@ impl Default for Sky {
         Self {
             beside: false,
             open,
+            looks: Default::default(),
             skies: Default::default(),
             list: Default::default(),
             on_sun: false,
@@ -250,6 +263,10 @@ impl Sky {
             land::say(ui, Level::Warning, &missing);
         }
         let sky = cx.app.level_sky().cloned();
+        if self.band(ui, Part::Looks, "sky-looks", "Ready-made looks", "") {
+            let done = self.looks.draw(cx);
+            self.heard(done);
+        }
         let note = sky.as_ref().map_or_else(|| "the level's".to_owned(), |sky| self.skies.named(sky).unwrap_or_else(|| "its own".to_owned()));
         if self.band(ui, Part::Skies, "sky-skies", "Skies", &note) {
             self.skies(cx, sky.as_ref());

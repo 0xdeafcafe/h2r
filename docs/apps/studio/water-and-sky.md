@@ -334,6 +334,7 @@ the top:
 
 | Band | Has |
 |---|---|
+| **Ready-made looks** | a sky, clouds and mist that go together, in one press ([the looks](design/skybox.md#ready-made-looks)) |
 | **Skies** | each preset as a picture of itself, towards its sun or its ring. A press gives the level that sky, whole. Under them **Take the level's own apart**, whether the game has it yet, and **Take the sky away** |
 | **The day** | the sun's height over the hours with the sun on it, and a gold mark at each hour something has a key. A press or a drag sets the hour, Left and Right a quarter of one. Dawn, Noon, Dusk, Night; the **Clock** stands or runs, and how long a day takes; the way the sun goes |
 | **Sun** | strength, colour, size, glow, how much the air reddens it |

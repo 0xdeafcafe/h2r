@@ -26,7 +26,7 @@ use sky_clouds::SkyClouds;
 use sky_clouds::tag::{FLAGS, LAYOUT, OFFSET, PAINTED_BLOCK, SIZE};
 use timeline::host_clock::Instant;
 
-use crate::app::App;
+use crate::app::{App, clouds_style};
 use crate::app::environment as env;
 use crate::app::sky_tags::{self, CLDS, Item};
 use crate::play::look::SavePlan;
@@ -34,6 +34,14 @@ use crate::play::look::SavePlan;
 mod weather;
 
 pub use weather::{Weather, weather};
+
+/// The layer in force is one for the process ([`publish`]), so the tests that
+/// edit the clouds take turns.
+#[cfg(test)]
+pub(crate) static CLOUD_STATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// The clouds with depth of a level.
+pub type Layer = SkyClouds;
 
 /// The cloud field that is the cover: the share of the sky that is cloud,
 /// 0 clear to 1 overcast.
@@ -182,7 +190,7 @@ pub fn discard_draft(app: &mut App) -> Result<(), String> {
     let before = now(app, &t).unwrap_or(saved);
     app.pairing.environment.cloud_undo.push(before);
     super::environment_undo::note_clouds(app);
-    put(app, &t, saved, "revert clouds", true).map(|_| ())
+    put(app, &t, saved, How::Step("revert clouds", true)).map(|_| ())
 }
 
 /// The layer a `clds` root holds, unchecked (a root mid-edit may be out of
@@ -267,7 +275,7 @@ pub fn set_fields(app: &mut App, fields: &[(&str, Option<f32>)], label: &str, be
         app.pairing.environment.cloud_undo.push(before);
         super::environment_undo::note_clouds(app);
     }
-    put(app, &t, after, label, begin)
+    put(app, &t, after, How::Step(label, begin))
 }
 
 /// Puts a whole layer in force as one edit (a style, `clouds.style`),
@@ -278,7 +286,41 @@ pub fn set_layer(app: &mut App, layer: SkyClouds, label: &str) -> Result<Wrote, 
     let before = now(app, &t).ok_or_else(|| none(&t))?;
     app.pairing.environment.cloud_undo.push(before);
     super::environment_undo::note_clouds(app);
-    put(app, &t, layer, label, true)
+    put(app, &t, layer, How::Step(label, true))
+}
+
+/// The map's clouds with the shape of style `name`; `None` where the map has
+/// none, or has had them taken away.
+pub(super) fn in_style(app: &mut App, name: &str) -> Option<Layer> {
+    if app.pairing.environment.cloud_removed {
+        return None;
+    }
+    let t = find(app).ok().filter(CloudTag::found)?;
+    let now = now(app, &t)?;
+    Some(clouds_style::styled(&now, clouds_style::style(name)?))
+}
+
+/// Puts a whole layer in force with no step of its own: the caller has it in
+/// one with what else it changes (`app::environment_undo`). Answers the layer
+/// before, `None` when that was the same.
+pub(super) fn put_unlisted(app: &mut App, layer: Layer) -> Result<Option<Layer>, String> {
+    layer.check().map_err(|e| format!("the clouds: {e}"))?;
+    let t = find(app)?;
+    let before = now(app, &t).ok_or_else(|| none(&t))?;
+    if before == layer {
+        return Ok(None);
+    }
+    put(app, &t, layer, How::Unlisted)?;
+    Ok(Some(before))
+}
+
+/// Shows the map's clouds in style `name` for a moment, or its own again.
+pub(super) fn try_on(app: &mut App, name: Option<&str>) {
+    match name.map(|name| in_style(app, name)) {
+        Some(Some(layer)) => show_now(app, layer),
+        Some(None) => {}
+        None => show_over(app),
+    }
 }
 
 /// The `clds` light fields the cover's weather moves.
@@ -329,16 +371,27 @@ pub fn cover_over_built(app: &mut App) -> Option<(f32, f32)> {
     Some((c.coverage, base.coverage))
 }
 
+/// How an edit is kept for Undo.
+enum How<'a> {
+    /// As the tag document's step of this name, and whether it begins one.
+    Step(&'a str, bool),
+    /// By another history.
+    Unlisted,
+}
+
 /// Puts `layer` in the tag (or the draft), keeping the draft as the
 /// fields that differ from the source.
-fn put(app: &mut App, t: &CloudTag, layer: SkyClouds, label: &str, begin: bool) -> Result<Wrote, String> {
+fn put(app: &mut App, t: &CloudTag, layer: SkyClouds, how: How<'_>) -> Result<Wrote, String> {
     let before = now(app, t);
     let wrote = match t.doc {
         Some(id) => {
             // Every field but the painted block's count and address.
             let root = sky_clouds::tag::write_root(&layer);
             let spans = [(0, root[..PAINTED_BLOCK].to_vec()), (OFFSET, root[OFFSET..SIZE].to_vec())];
-            sky_tags::write_root_at(app, id, CLDS, &spans, label, begin)?;
+            match how {
+                How::Step(label, begin) => sky_tags::write_root_at(app, id, CLDS, &spans, label, begin)?,
+                How::Unlisted => sky_tags::write_root_unlisted(app, id, &spans, "clouds")?,
+            }
             Wrote::Tag
         }
         None => Wrote::Draft,
@@ -499,7 +552,7 @@ pub fn reset_live(app: &mut App) {
 pub fn undo(app: &mut App) -> bool {
     let Some(before) = app.pairing.environment.cloud_undo.pop() else { return false };
     let Ok(t) = find(app) else { return false };
-    put(app, &t, before, "undo clouds", true).is_ok()
+    put(app, &t, before, How::Step("undo clouds", true)).is_ok()
 }
 
 /// The cloud cover now and whether it differs from the source's (the

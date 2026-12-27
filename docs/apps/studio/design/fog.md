@@ -226,8 +226,9 @@ the ground players start on, as one step of Undo.
 
 ### The moonlit graveyard
 
-Three ready-made parts are made for each other. A level gets the look from all
-three, in any order:
+Three ready-made parts are made for each other. **Moonlit graveyard** among the
+[ready-made looks](skybox.md#ready-made-looks) gives a level all three at once,
+and each can be picked by itself:
 
 | Part | Pick | From |
 |---|---|---|
