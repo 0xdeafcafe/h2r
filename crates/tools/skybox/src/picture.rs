@@ -68,6 +68,13 @@ impl Picture {
         })
     }
 
+    /// [`Picture::sample`] of one that goes round and does not repeat up and
+    /// down.
+    pub(crate) fn sample_clamped(&self, [u, v]: [f32; 2]) -> [f32; 4] {
+        let half = 0.5 / self.height.max(1) as f32;
+        self.sample([u, v.clamp(half, 1.0 - half)])
+    }
+
     /// It with sides the game takes: powers of two, each the nearest to its
     /// own, and no larger than the largest.
     pub fn fitted(self) -> Result<Picture> {

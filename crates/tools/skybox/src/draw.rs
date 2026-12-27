@@ -5,6 +5,7 @@
 //! from either side. Colours are the game's bytes, 0 to 1, and are mixed as
 //! they are.
 
+use crate::Picture;
 use crate::scene::{Paint, Scene};
 use crate::shape::{Point, Shape, cross, dot, long};
 
@@ -115,6 +116,54 @@ pub struct Canvas {
     pub width: usize,
     pub height: usize,
     pub pixels: Vec<[f32; 3]>,
+}
+
+/// The pieces over `painted`, the whole sky as one picture: once round, and
+/// from straight up at its top to straight down, as a panorama is laid.
+pub fn all_round(scene: &Scene, paints: &[Paint], painted: &Picture) -> Picture {
+    let mut out = painted.clone();
+    if scene.pieces.is_empty() || out.width == 0 || out.height == 0 {
+        return out;
+    }
+    // Six pictures, each a quarter of the way round and a pixel over.
+    let side = (out.height as usize / 2).max(8);
+    let size = [side, side];
+    let ways = [(0.0, 0.0), (90.0, 0.0), (180.0, 0.0), (270.0, 0.0), (0.0, 90.0), (0.0, -90.0)];
+    let across = 2.0 * (1.0 + 2.0 / side as f32).atan().to_degrees();
+    let of = |[x, y, z]: [f32; 3]| {
+        let round = 0.5 - y.atan2(x) / std::f32::consts::TAU;
+        let c = painted.sample_clamped([round, 0.5 - z.clamp(-1.0, 1.0).asin() / std::f32::consts::PI]);
+        [c[0], c[1], c[2]]
+    };
+    let sides = ways.map(|(azimuth, up)| {
+        let camera = Camera { eye: [0.0; 3], azimuth, up, across };
+        let mut canvas = Canvas::new(side, side, [0.0; 3]);
+        canvas.backdrop(&camera, of);
+        let bare = canvas.pixels.clone();
+        canvas.scene(&camera, scene, paints);
+        (sky_edit::way(azimuth, up), camera.frame(size), canvas, bare)
+    });
+    let (w, h) = (out.width as usize, out.height as usize);
+    for y in 0..h {
+        let up = 90.0 - (y as f32 + 0.5) / h as f32 * 180.0;
+        for x in 0..w {
+            let way = sky_edit::way(180.0 - (x as f32 + 0.5) / w as f32 * 360.0, up);
+            let nearest = sides.iter().max_by(|a, b| dot(a.0, way).total_cmp(&dot(b.0, way)));
+            let Some((_, frame, canvas, bare)) = nearest else { continue };
+            // Within 55 degrees of the nearest of the six.
+            let [px, py] = frame.on(frame.seen(way));
+            let at = (py as usize).min(side - 1) * side + (px as usize).min(side - 1);
+            // Where no piece is, the paint is as it was.
+            if canvas.pixels[at] == bare[at] {
+                continue;
+            }
+            let to = (y * w + x) * 4;
+            for (i, v) in canvas.pixels[at].into_iter().enumerate() {
+                out.rgba[to + i] = (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+            }
+        }
+    }
+    out
 }
 
 /// A corner on the picture: where, one over how far, and the piece's
@@ -316,6 +365,30 @@ mod tests {
         canvas.each(&ahead(200.0, 35.0), &ball, |pixel, _| pixel[0] += 1.0);
         let bare = canvas.pixels.iter().filter(|p| p[0] == 0.0).count();
         assert_eq!(bare, 0, "it is all round");
+    }
+
+    #[test]
+    fn a_piece_is_where_it_stands_in_the_picture_all_round() {
+        let paint = Paint { pictures: Vec::new(), adds: false, times: [1.0, 0.0, 0.0], cover: 1.0 };
+        let placed = |shape: Shape| crate::Placed {
+            id: "a".into(),
+            what: crate::scene::What::Own { mesh: std::sync::Arc::default() },
+            stands: sky_edit::Stands { at: [0.0; 3], axes: sky_edit::piece::axes([0.0; 3]), times: [1.0; 3] },
+            dye: crate::picture::Dye::NONE,
+            art: None,
+            shape,
+        };
+        let blue = Picture { width: 128, height: 64, rgba: [0, 0, 255, 255].repeat(128 * 64) };
+        // One to the north, one unit wide at one unit off: 90 degrees.
+        let scene = Scene { pieces: vec![placed(square(100.0, 100.0, [0.0, 0.0]))], missing: Vec::new() };
+        let round = all_round(&scene, &[paint], &blue);
+        let at = |x: usize, y: usize| &round.rgba[(y * 128 + x) * 4..][..3];
+        assert_eq!(at(64, 32), [255, 0, 0], "north is in the middle");
+        assert_eq!((at(50, 32), at(78, 32)), (&[255, 0, 0][..], &[255, 0, 0][..]));
+        for (x, y) in [(44, 32), (84, 32), (0, 32), (64, 2), (64, 62)] {
+            assert_eq!(at(x, y), [0, 0, 255], "{x} {y}");
+        }
+        assert_eq!(all_round(&Scene::default(), &[], &blue), blue);
     }
 
     #[test]

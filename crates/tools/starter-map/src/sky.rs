@@ -77,7 +77,7 @@ pub struct Dressed {
     pub dome: Dome,
     /// The document and its files, of a sky with pieces in it, until they are
     /// cut from the disc ([`Dressed::cut`]).
-    pub pieces: Option<Arc<(Sky, Files)>>,
+    pub pieces: Option<Arc<(Sky, Arc<Files>)>>,
     pub worn: Worn,
     /// What of the document the build could not do, for the report.
     pub notes: Vec<String>,
@@ -88,6 +88,9 @@ pub struct Dressed {
 pub struct Loaded {
     pub backdrop: Option<Panorama>,
     pub art: BTreeMap<String, Art>,
+    /// The files again as the pieces take them, and the meshes; of a sky with
+    /// pieces in it.
+    pub files: Arc<Files>,
     /// What is named and is not there, or cannot be read, and why.
     pub missing: Vec<String>,
 }
@@ -179,7 +182,22 @@ pub fn load(sources: &Path, sky: &Sky) -> Loaded {
             Err(why) => out.missing.push(why),
         }
     }
+    if sky.pieces().next().is_some() {
+        let files = files(sources, sky);
+        for why in &files.missing {
+            // A picture that is missing is said above.
+            if !out.missing.iter().any(|said| starts_alike(said, why)) {
+                out.missing.push(why.clone());
+            }
+        }
+        out.files = Arc::new(files);
+    }
     out
+}
+
+/// Whether two lines are about one file.
+fn starts_alike(a: &str, b: &str) -> bool {
+    a.split(": ").next() == b.split(": ").next()
 }
 
 /// The light of `sky` at `hour`, as a layout has it, and what of it no
@@ -237,7 +255,7 @@ pub fn dress(sky: &Sky, loaded: &Loaded, eye: [f32; 3], rows: usize) -> Result<D
 }
 
 /// The files `sky` names, read from `sources` for its pieces.
-pub fn files(sources: &Path, sky: &Sky) -> Files {
+fn files(sources: &Path, sky: &Sky) -> Files {
     let mut out = Files::default();
     for (name, ending) in skybox::files::named(sky) {
         let read = || -> std::result::Result<Vec<u8>, String> {
@@ -262,15 +280,8 @@ pub fn files(sources: &Path, sky: &Sky) -> Files {
     out
 }
 
-/// Opens the maps the pieces of `sky` are cut from and gives them to `with`,
-/// beside the sky's own files. One that is not on the disc says so when it is
-/// asked for.
-pub fn with_sources<T>(
-    sky: &Sky,
-    files: &Files,
-    disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
-    with: impl FnOnce(&mut dyn skybox::Sources) -> T,
-) -> T {
+/// How many maps the pieces of `sky` are cut from.
+pub fn maps_of(sky: &Sky) -> usize {
     let mut names: Vec<&str> = Vec::new();
     for (_, piece) in sky.pieces() {
         if let Cut::Game(cut) = &piece.from
@@ -279,44 +290,59 @@ pub fn with_sources<T>(
             names.push(&cut.map);
         }
     }
-    let schema = Schema::builtin();
-    let opened = |bytes: Arc<[u8]>| Map::from_reader(std::io::Cursor::new(bytes)).map_err(|e| e.to_string());
-    let caches: Vec<(ResourceFile, Arc<[u8]>)> = if names.is_empty() {
-        Vec::new()
-    } else {
-        SHARED.into_iter().filter_map(|(stem, file)| Some((file, disc(stem).ok()?.into()))).collect()
-    };
-    // Each map has the shared ones for itself: they are read through.
-    let mut shared: Vec<std::result::Result<SharedFiles<_>, String>> = Vec::new();
-    for _ in &names {
-        shared.push(caches.iter().try_fold(SharedFiles::default(), |mut all, (file, bytes)| {
-            all.set(schema, *file, opened(bytes.clone())?).map_err(|e| e.to_string())?;
-            Ok(all)
-        }));
-    }
-    let mut maps: BTreeMap<&str, std::result::Result<MapSource<'_, _>, String>> = BTreeMap::new();
-    for (name, shared) in names.iter().zip(&mut shared) {
-        let source = shared.as_mut().map_err(|e| e.clone()).and_then(|shared| {
-            let map = opened(disc(name)?.into())?;
-            MapSource::new(schema, map, shared).map_err(|e| e.to_string())
-        });
-        maps.insert(name, source);
-    }
+    names.len()
+}
+
+/// Gives `with` the maps of `disc`, each opened when it is first asked for,
+/// beside a sky's own files. So many maps at the most: each has the shared
+/// ones for itself.
+pub fn with_sources<T>(
+    most: usize,
+    files: &Files,
+    disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
+    with: impl FnOnce(&mut dyn skybox::Sources) -> T,
+) -> T {
+    let mut shared: Vec<SharedFiles<Bytes>> = (0..most).map(|_| SharedFiles::default()).collect();
+    let mut maps = Opens { disc, free: shared.iter_mut().collect(), caches: None };
     let mut held = Held::new(files, move |name: &str| {
-        let source = maps.remove(name).unwrap_or_else(|| Err("it was not opened".to_owned()));
-        let source = source.map_err(|why| skybox::Error(format!("{name}: {why}")))?;
+        let source = maps.open(name).map_err(|why| skybox::Error(format!("{name}: {why}")))?;
         Ok(Box::new(source) as Box<dyn TagSource + '_>)
     });
     with(&mut held)
 }
 
+type Bytes = std::io::Cursor<Arc<[u8]>>;
+
+struct Opens<'a> {
+    disc: &'a dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
+    free: Vec<&'a mut SharedFiles<Bytes>>,
+    caches: Option<Vec<(ResourceFile, Arc<[u8]>)>>,
+}
+
+impl<'a> Opens<'a> {
+    fn open(&mut self, name: &str) -> std::result::Result<MapSource<'a, Bytes>, String> {
+        let (schema, disc) = (Schema::builtin(), self.disc);
+        let opened = |bytes: Arc<[u8]>| Map::from_reader(std::io::Cursor::new(bytes)).map_err(|e| e.to_string());
+        // One that is not there takes no place.
+        let map = opened(disc(name)?.into())?;
+        let into = self.free.pop().ok_or("too many maps are open at once")?;
+        let caches = self.caches.get_or_insert_with(|| {
+            SHARED.into_iter().filter_map(|(stem, file)| Some((file, disc(stem).ok()?.into()))).collect()
+        });
+        for (file, bytes) in caches.iter() {
+            into.set(schema, *file, opened(bytes.clone())?).map_err(|e| e.to_string())?;
+        }
+        MapSource::new(schema, map, into).map_err(|e| e.to_string())
+    }
+}
+
 /// The document in `sources` ready for a build; `None` when there is none.
 pub fn from_package(sources: &Path, eye: [f32; 3]) -> Result<Option<Dressed>> {
     let Some(sky) = read(sources)? else { return Ok(None) };
-    let mut out = dress(&sky, &load(sources, &sky), eye, ROWS)?;
+    let loaded = load(sources, &sky);
+    let mut out = dress(&sky, &loaded, eye, ROWS)?;
     if sky.pieces().next().is_some() {
-        let files = files(sources, &sky);
-        out.pieces = Some(Arc::new((sky, files)));
+        out.pieces = Some(Arc::new((sky, loaded.files)));
     }
     Ok(Some(out))
 }
@@ -349,7 +375,7 @@ impl Dressed {
             let Image { width, height, pixels } = Image::clone(&self.dome.picture);
             skybox::Picture { width, height, rgba: pixels }
         });
-        let made = with_sources(sky, files, disc, |sources| {
+        let made = with_sources(maps_of(sky), files, disc, |sources| {
             skybox::build::prepare(sky, hour, painted, folder, &mut Cutter::default(), sources)
         });
         let made = made.map_err(|e| Error::Sky(e.to_string()))?;
