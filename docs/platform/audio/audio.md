@@ -25,6 +25,7 @@ write on a Rust struct, and a software mixer renders the result.
 | `sink` | Device-independent output plumbing: lock-free SPSC `ring`, `AudioSink` trait, headless `NullSink`, `Pump`. |
 | `devices` | Picks an output device by name (the DualSense speaker); no device access. |
 | `fx`, `reverb` | Per-voice effects and the mixer's I3DL2 reverb; see "Voice effects". |
+| `input` | `Microphone`: what a microphone hears, whole and at its own rate, through cpal (`device` feature). Studio's Sound screen records with it. |
 | `output` | cpal streams (`device` feature, on by default). `DeviceSink` is the ring-fed one; `Output` (mixer behind a `try_lock`) is used by the tone example. |
 | `spatial_out` | macOS only (`device`): `SpatialSink`, the AVAudioEngine output that renders the object slots ([spatial-output.md](spatial-output.md)). |
 

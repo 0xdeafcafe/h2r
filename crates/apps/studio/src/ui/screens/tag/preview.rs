@@ -14,7 +14,7 @@ use crate::app::model_view::{Setup, SetupEdit};
 use crate::app::tag_doc::TagEntry;
 #[cfg(feature = "native")]
 use crate::app::Doc;
-use crate::app::mixes::MixAction;
+use crate::app::mixes::{MixAction, rounds};
 use crate::app::{Action, App, tag_tree};
 use crate::fields::model_view;
 use crate::play::try_it::Kind;
@@ -37,6 +37,7 @@ use crate::ui::shell::Cx;
 use crate::ui::tags::{class, go_to_tag, preview as peek};
 
 const PARTS: &str = "##tag-preview-parts-list";
+const ROUNDS: &str = "##tag-preview-rounds";
 
 /// What there is to show of a tag.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -422,8 +423,27 @@ fn sound(cx: &mut Cx<'_, '_>, id: TagId, looping: bool, room: [f32; 2]) {
                 player.toggle(cx.app);
             }
             ui.same_line_with_spacing(0.0, 0.0);
-            let tracks = Tool::new("tag-preview-tracks", Icon::Wave, "Edit on tracks", "Opens the sound on the Sound screen, to cut and mix");
-            if tracks.show(ui)
+            let does = if looping { "Opens its start, its loop and its end on the Sound screen, one after the other" } else { "Opens the sound on the Sound screen, to cut and mix" };
+            let all = if looping { rounds(cx.app.shown_tags(), id) } else { Vec::new() };
+            let mut tracks = Tool::new("tag-preview-tracks", Icon::Wave, "Edit on tracks", does);
+            if all.len() > 1 {
+                tracks = tracks.more();
+            }
+            let hit = tracks.show(ui);
+            let open = |into| Action::Mix(MixAction::Loop { tag: id, into, take: 0 });
+            if hit && all.len() > 1 {
+                menu::open_below(ui, ROUNDS, false);
+            }
+            if let Some(_list) = menu::popup(ui, ROUNDS) {
+                for (n, round) in all.iter().enumerate() {
+                    if MenuRow::new(&format!("tag-preview-round-{n}"), &format!("Track {}", round.name)).does("Opens this track of the looping sound").icon(Icon::Wave).show(ui) {
+                        cx.actions.push(open(round.into));
+                    }
+                }
+            }
+            if let ([one], true) = (all.as_slice(), hit) {
+                cx.actions.push(open(one.into));
+            } else if hit && all.is_empty()
                 && let Some((tag, range)) = player.held()
             {
                 cx.actions.push(Action::Mix(MixAction::Sound { tag, range, permutation: 0 }));

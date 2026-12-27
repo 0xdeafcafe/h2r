@@ -31,6 +31,8 @@ const PROPERTIES: &str = "properties";
 const MENU: &str = "##sound-menu";
 /// The key that turns a track's spectrogram on, by its words.
 const SPECTROGRAM: &str = "The picked track's spectrogram, or its waveform";
+/// The key of Record, by its words.
+const RECORD: &str = "The microphone, then a take, then its end";
 /// Where a sound is brought to, dBFS.
 const EVEN: f64 = -1.0;
 
@@ -283,17 +285,23 @@ impl Sound {
             }
             return;
         }
+        let taking = cx.app.mix_recorder(id).is_some_and(|r| r.is_taking());
         if pressed(ui, Key::Space) && !theirs && !kit_keys::steering() {
-            play(cx, id);
+            if taking { side::leave(cx, id) } else { play(cx, id) }
         }
         if (pressed(ui, Key::Delete) || pressed(ui, Key::Backspace)) && !theirs {
             remove(cx, id);
         }
         if io.key_shift() {
+            if pressed(ui, Key::R) && cfg!(feature = "native") {
+                side::press(cx, id);
+            }
             return;
         }
         if pressed(ui, Key::Escape) {
-            if cx.app.mix_playing() == Some(id) {
+            if cx.app.mix_recorder(id).is_some() {
+                side::leave(cx, id);
+            } else if cx.app.mix_playing() == Some(id) {
                 cx.actions.push(act(MixAction::Stop { stay: false }));
             } else if let Ok(mix) = cx.app.mixes.get_mut(id) {
                 mix.stretch = None;
@@ -312,6 +320,9 @@ impl Sound {
         }
         if pressed(ui, Key::L) {
             repeat(cx.app, id);
+        }
+        if pressed(ui, Key::J) {
+            side::join(cx, id);
         }
         if pressed(ui, Key::T) {
             ask(cx, id, Edit::AddTrack { name: None });
@@ -380,6 +391,14 @@ impl Sound {
         let [x, y] = ui.cursor_screen_pos();
         let room = cx.room;
         let reading = cx.app.mixes.get(id).is_ok_and(|m| m.reading() > 0);
+        let taken = cx.app.mix_recorder(id).filter(|r| r.is_taking()).map(|r| r.seconds());
+        if let Some(taken) = taken {
+            let words = format!("Recording {}", says_time((taken * 1000.0) as u64, 1000));
+            if feedback::empty(ui, "sound-recorded", Icon::Record, &words, "It is a clip as soon as it ends", Some(("End the take", "Keeps it")), room) {
+                side::leave(cx, id);
+            }
+            return;
+        }
         if reading {
             feedback::empty(ui, "sound-reading", Icon::Wave, "Reading the sound", "Its waveform shows as soon as it is read", None, room);
         } else if feedback::empty(ui, "sound-import", Icon::Wave, "Drop a sound here", "A WAV or a FLAC, or a sound from the Library", Some(("Import", "Picks a file")), room) {
@@ -457,7 +476,10 @@ impl Screen for Sound {
         let rate = mix.rate();
         let view = front(app).and_then(|id| self.views.get(&id));
         let point = view.and_then(|v| v.point()).and_then(|(whose, n)| whose.line(mix.project())?.points().get(n).copied());
+        let recorder = app.mix_recorder(mix.id);
         let hint = match (&mix.stretch, mix.picked.len()) {
+            _ if recorder.is_some_and(|r| r.is_taking()) => "Recording. Shift+R, Space or Escape ends the take.".to_owned(),
+            _ if recorder.is_some() => "The microphone is on. Shift+R starts a take at the playhead, Escape turns it off.".to_owned(),
             _ if point.is_some() => {
                 let db = point.map_or(0.0, |p| p.db);
                 let level = if db <= sound_edit::envelope::SILENT_DB { "silence".to_owned() } else { says_db(db) };

@@ -4,6 +4,11 @@
 //! one through [`App::mix_edit`], so a call is a step the person can undo.
 //!
 //! Times are whole frames at the document's own rate.
+#[cfg(feature = "native")]
+mod ears;
+#[cfg(not(feature = "native"))]
+#[path = "browser/mix_ears.rs"]
+mod ears;
 mod edit;
 #[cfg(feature = "native")]
 mod files;
@@ -11,8 +16,10 @@ mod files;
 #[path = "browser/mix_files.rs"]
 mod files;
 mod look;
+mod looping;
 mod open;
 mod play;
+mod record;
 #[cfg(feature = "native")]
 mod save;
 
@@ -25,7 +32,7 @@ use map::TagId;
 use sound_edit::mixdown::GAME_RATES;
 use sound_edit::project::{Clip, Clipboard, On, Selection};
 use sound_edit::spectrogram::View;
-use sound_edit::{Audio, History, Loading, Mixer, Pool, Project, Wave};
+use sound_edit::{Audio, History, Loading, Looping, Mixer, Pool, Project, Wave};
 use timeline::host_clock::Instant;
 
 use super::shell::Doc;
@@ -38,7 +45,13 @@ pub(super) use files::is_made;
 pub use files::Saved;
 pub use edit::{ClipSet, Edit, EffectOp, LineOp, TrackSet, Whose};
 pub use look::{Lines, Look};
+pub use looping::{Round, rounds};
+#[cfg(not(feature = "native"))]
+pub use ears::NOT_HERE;
 pub use play::{Own, heard_at};
+pub use record::{ByHand, Input, OFF, Recorder};
+#[cfg(all(test, feature = "native"))]
+pub(crate) use record::tests as record_tests;
 #[cfg(feature = "native")]
 pub use save::Saved;
 
@@ -56,6 +69,9 @@ pub enum MixAction {
     Open(PathBuf),
     /// A take of a sound of the level, in front.
     Sound { tag: TagId, range: usize, permutation: usize },
+    /// A track of a looping sound of the level, in front, its start, its loop
+    /// and its end one after the other.
+    Loop { tag: TagId, into: Looping, take: usize },
     /// A sound of a package, in front.
     Item { package: String, source: String },
     Save(u64),
@@ -67,6 +83,12 @@ pub enum MixAction {
     Import { mix: u64, file: PathBuf, track: Option<u64>, at: u64 },
     Take { mix: u64, sound: String, track: Option<u64>, at: u64 },
     Play(u64),
+    /// Plays where the end of the loop meets its start, over and over.
+    Join(u64),
+    /// Begins a take at the playhead, on the picked track.
+    TakeBegin(u64),
+    /// Ends the take and keeps it.
+    TakeEnd,
     /// `stay` leaves the playhead where the sound stopped.
     Stop { stay: bool },
     /// Puts the playhead there; `heard` plays a moment of it.
@@ -86,9 +108,14 @@ pub struct Mixes {
     last: u64,
     copied: Option<Copied>,
     playing: Option<play::Playing>,
+    recorder: Option<Recorder>,
+    kept: record::Kept,
     /// What waits for a take to come from the disc, which only the browser
     /// waits for ([`super::art_reads::READING`]).
     waiting: Vec<MixAction>,
+    /// The parts of a looping sound that are read, until all of them are, by
+    /// their map, sound and take.
+    pieces: Vec<((Option<String>, TagId, usize), Arc<Wave>)>,
     /// Where the file goes that the page's picker was asked for: a sound, its
     /// track and the time. A sound of its own with none.
     #[cfg(not(feature = "native"))]
@@ -115,6 +142,8 @@ pub struct Level {
 struct Check {
     mixer: Mixer,
     level: Level,
+    /// What it has run through, when a loop is to be cut out of it.
+    samples: Vec<f32>,
 }
 
 /// One open sound.
@@ -142,6 +171,7 @@ pub struct Mix {
     run: Option<u64>,
     check: Option<Check>,
     level: Option<Level>,
+    whole: Option<looping::Whole>,
     /// Every waveform and spectrogram on show is worked out.
     drawn: bool,
     /// The game's sound it goes into, by the map and path it was read for.
@@ -190,6 +220,7 @@ impl Mix {
             run: None,
             check: None,
             level: None,
+            whole: None,
             drawn: true,
             own: None,
             stretch: None,
@@ -215,8 +246,16 @@ impl Mix {
     pub fn title(&self) -> String {
         match &self.project().target {
             Some(t) => {
-                let leaf = t.tag.rsplit('\\').next().unwrap_or(&t.tag);
-                if t.permutation == 0 { leaf.to_owned() } else { format!("{leaf} {}", t.permutation + 1) }
+                let mut name = t.tag.rsplit('\\').next().unwrap_or(&t.tag).to_owned();
+                if let Some(into) = t.looping {
+                    if into.track > 0 {
+                        name.push_str(&format!(" track {}", into.track + 1));
+                    }
+                    if into.alternate {
+                        name.push_str(" alternate");
+                    }
+                }
+                if t.permutation == 0 { name } else { format!("{name} {}", t.permutation + 1) }
             }
             None => self.name.clone(),
         }
@@ -346,8 +385,11 @@ impl Mix {
         }
         self.stretch = self.stretch.take().filter(|s| !s.tracks.is_empty() && s.from < s.to);
         self.lane = self.lane.filter(there);
-        self.check = None;
-        self.level = None;
+        // Where it loops is no change to how it sounds.
+        if !self.still_whole() {
+            self.check = None;
+            self.level = None;
+        }
         self.revision += 1;
         Ok(())
     }
@@ -439,7 +481,7 @@ impl Mix {
                 Err(why) => Err(why),
             };
             match ready {
-                Ok(own) => self.check = Some(Check { mixer: own, level: Level::default() }),
+                Ok(own) => self.check = Some(Check { mixer: own, level: Level::default(), samples: Vec::new() }),
                 Err(why) => {
                     self.level = Some(Level::default());
                     wrong.push(why);
@@ -452,10 +494,14 @@ impl Mix {
     }
 
     fn measure(&mut self, more: &mut dyn FnMut() -> bool) {
+        let looped = self.project().loop_points.is_some();
         let Some(check) = &mut self.check else { return };
         let mut block = [0.0f32; 4096];
         while check.mixer.position() < check.mixer.frames() {
             check.mixer.render(&mut block);
+            if looped {
+                check.samples.extend_from_slice(&block);
+            }
             for s in block.iter().map(|s| s.abs()) {
                 check.level.peak = check.level.peak.max(s);
                 check.level.over += usize::from(s > 1.0);
@@ -465,7 +511,11 @@ impl Mix {
             }
         }
         self.level = Some(check.level);
-        self.check = None;
+        if let Some(mut check) = self.check.take().filter(|_| looped) {
+            // The last block runs on past the end.
+            check.samples.truncate(check.mixer.frames() as usize * 2);
+            self.keep_whole(check.samples);
+        }
     }
 
     /// The rate and channels its finished sound has: the game's nearest rate
@@ -512,6 +562,7 @@ impl Mixes {
     #[cfg(not(feature = "native"))]
     pub(super) fn wait_for_none(&mut self) {
         self.waiting.clear();
+        self.pieces.clear();
     }
 }
 
@@ -519,7 +570,7 @@ impl App {
     /// Runs one of the Sound screen's commands. A refusal is an error in the
     /// log, in a sentence.
     pub(super) fn run_mix(&mut self, action: MixAction) {
-        let again = matches!(action, MixAction::Sound { .. } | MixAction::Take { .. }).then(|| action.clone());
+        let again = matches!(action, MixAction::Sound { .. } | MixAction::Loop { .. } | MixAction::Take { .. }).then(|| action.clone());
         let done = match action {
             MixAction::New => {
                 let id = self.mix_new();
@@ -528,6 +579,7 @@ impl App {
             }
             MixAction::Open(path) => self.mix_open(&path).map(drop),
             MixAction::Sound { tag, range, permutation } => self.mix_open_sound(tag, range, permutation).map(drop),
+            MixAction::Loop { tag, into, take } => self.mix_open_loop(tag, into, take).map(drop),
             MixAction::Item { package, source } => self.mix_open_item(&package, &source).map(drop),
             MixAction::Save(id) => self.mix_save(id, None).map(|saved| self.info(saved.line())),
             MixAction::Edit { mix, edit, run } => self.mix_edit(mix, *edit, run).map(drop),
@@ -535,6 +587,9 @@ impl App {
             MixAction::Import { mix, file, track, at } => self.mix_import(mix, &file, track, at),
             MixAction::Take { mix, sound, track, at } => self.mix_take(mix, &sound, track, at),
             MixAction::Play(id) => self.mix_play(id),
+            MixAction::Join(id) => self.mix_join(id),
+            MixAction::TakeBegin(id) => self.mix_take_begin(id, None, None),
+            MixAction::TakeEnd => self.mix_take_end().map(drop),
             MixAction::Stop { stay } => {
                 self.mix_stop(stay);
                 Ok(())
@@ -577,6 +632,7 @@ impl App {
     /// Goes on with what the open sounds are in the middle of, for a few
     /// milliseconds: each frame of the window, and each poll without one.
     pub fn poll_mixes(&mut self) {
+        self.mix_hear();
         self.mix_follow_head();
         for action in std::mem::take(&mut self.mixes.waiting) {
             self.run_mix(action);
@@ -590,6 +646,7 @@ impl App {
                 crate::perf::keep_drawing("mix");
             }
         }
+        self.mix_follow_join();
         for why in wrong {
             self.error(why);
         }

@@ -949,6 +949,10 @@ grey, and is silent. The mix is at most 180 s.
 - each changed field of the `lsnd` as a `set` patch
   (`edit_lines::of_tag`).
 
+**On tracks.** The strip's last tool opens the picked track on the
+[Sound screen](design/sound.md#looping-sounds), where its start, loop and end
+are cut and changed as one sound and the loop's join is drawn and heard.
+
 A field change in the window or through `lsnd.set` is a tag write of the
 map with an undo step, as `tag.set`'s is. A later save replaces the
 remix's earlier patches.

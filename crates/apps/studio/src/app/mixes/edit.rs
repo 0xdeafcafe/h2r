@@ -32,6 +32,8 @@ pub enum Edit {
     Move { clips: Vec<u64>, by: i64, rows: i64, ripple: Ripple },
     Trim { clip: u64, edge: Edge, to: u64, ripple: Ripple },
     Clips { clips: Vec<u64>, set: ClipSet },
+    /// This one of several takes is heard, and those it lies over are not.
+    UseTake(u64),
     AddTrack { name: Option<String> },
     RemoveTrack(u64),
     MoveTrack { track: u64, to: usize },
@@ -43,6 +45,8 @@ pub enum Edit {
     Line(Vec<(Whose, LineOp)>),
     /// The part that repeats.
     Repeat(Option<Loop>),
+    /// How long the end of that part turns into its start, ms.
+    Seam(f64),
     Target(Option<Target>),
 }
 
@@ -245,6 +249,12 @@ impl Mix {
                 self.picked.clone_from(&ids);
                 Ok(ids)
             }
+            Edit::UseTake(clip) => {
+                self.step("Use this take", run, |p| p.choose_take(clip))?;
+                self.stretch = None;
+                self.picked = vec![clip];
+                Ok(vec![clip])
+            }
             Edit::Double(on) => {
                 let on = picked(on, self);
                 let held = self.copy(&on)?;
@@ -394,6 +404,13 @@ impl Mix {
             Edit::Repeat(part) => {
                 self.step("Repeat", run, |p| {
                     p.loop_points = part;
+                    Ok(())
+                })?;
+                Ok(Vec::new())
+            }
+            Edit::Seam(ms) => {
+                self.step("Blend", run, |p| {
+                    p.seam_ms = ms;
                     Ok(())
                 })?;
                 Ok(Vec::new())

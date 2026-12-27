@@ -25,6 +25,8 @@ use crate::ui::shell::Cx;
 const HIGH: f32 = 72.0;
 /// The most columns a waveform is worked out in.
 const COLUMNS: f32 = 4096.0;
+/// The timeline's number for the take that is being recorded.
+const GROWING: u32 = u32::MAX;
 /// The time on the ruler with less than that in it, s.
 const LEAST: f32 = 1.0;
 
@@ -161,7 +163,7 @@ impl View {
     fn tell(&mut self, app: &mut App, id: u64) {
         let Ok(mix) = app.mixes.get_mut(id) else { return };
         let rate = mix.rate();
-        let clips: Vec<u64> = self.span.picked.iter().filter_map(|i| if let Item::Clip(c) = i { Some(u64::from(*c)) } else { None }).collect();
+        let clips: Vec<u64> = self.span.picked.iter().filter_map(|i| if let Item::Clip(c) = i { Some(u64::from(*c)) } else { None }).filter(|c| *c != u64::from(GROWING)).collect();
         let of = |clip: u64| mix.project().tracks.iter().find(|t| t.clips.iter().any(|c| c.id == clip)).map(|t| t.id);
         let line = self.point_ids().next().and_then(|k| match self.points.of(k)?.0 {
             Whose::Clip(clip) => of(clip),
@@ -232,6 +234,21 @@ impl View {
         ask(cx, id, Edit::Line(vec![(whose, LineOp::Add { at, db: None })]));
     }
 
+    /// The take that is being recorded as it is drawn, with its track.
+    fn growing(&self, app: &mut App, id: u64, project: &Project, [left, right]: [f32; 2], wide: f32) -> Option<(u64, Drawn)> {
+        let r = app.mix_recorder_mut(id)?;
+        let (at, track) = r.place()?;
+        let track = track.filter(|&t| project.track(t).is_ok()).or(project.tracks.first().map(|t| t.id))?;
+        let at = secs(at, project.rate);
+        let over = [at.max(left), (at + r.seconds() as f32).min(right)];
+        if over[1] <= over[0] {
+            return Some((track, Drawn { over: [at, at + r.seconds() as f32], ..Drawn::default() }));
+        }
+        let width = ((over[1] - over[0]) / (right - left) * wide).ceil().clamp(1.0, COLUMNS) as usize;
+        let [from, to] = over.map(|s| f64::from(s - at));
+        Some((track, Drawn { over, columns: r.shape(from, to, width), picture: None }))
+    }
+
     /// The tracks over `cx.room`, and what was done to them.
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, id: u64, project: &Project, held: &mut Held, free: bool) -> Option<(Option<Item>, f32)> {
         self.follow(cx.app, id);
@@ -246,7 +263,8 @@ impl View {
             self.tell(cx.app, id);
         }
         let rate = project.rate;
-        let length = secs(project.end(), rate).max(LEAST);
+        let taken = cx.app.mix_recorder(id).filter(|r| r.is_taking()).map_or(0, |_| cx.app.mix_head(id));
+        let length = secs(project.end().max(taken), rate).max(LEAST);
         let ([left, right], wide) = self.span.lane(cx.room[0], length);
         let sharp = cx.ui.io().display_framebuffer_scale().map(|s| s.clamp(1.0, 2.0));
         let mut waves: BTreeMap<u64, Drawn> = BTreeMap::new();
@@ -269,6 +287,7 @@ impl View {
                 waves.insert(c.id, drawn);
             }
         }
+        let growing = self.growing(cx.app, id, project, [left, right], wide);
         let was = std::mem::replace(&mut self.pictured, !look.spectrograms.is_empty());
         if was && !self.pictured {
             cx.studio.map_list.forget(cx.gpu, &picture_of(id));
@@ -281,7 +300,10 @@ impl View {
             .zip(under.iter().zip(&scales))
             .map(|(t, (under, scale))| {
                 let silent = !project.audible(t);
-                let clips = t.clips.iter().map(|c| Clip {
+                // The take that is heard is drawn over the others.
+                let mut order: Vec<&sound_edit::project::Clip> = t.clips.iter().collect();
+                order.sort_by_key(|c| !(c.take && c.mute));
+                let clips = order.into_iter().map(|c| Clip {
                     id: c.id as u32,
                     from: secs(c.at, rate),
                     to: secs(c.end(), rate),
@@ -293,6 +315,16 @@ impl View {
                     fades: Some([secs(c.fade_in.len, rate), secs(c.fade_out.len, rate)]),
                     wave: waves.get(&c.id).map(|d| Wave { over: d.over, columns: &d.columns, picture: d.picture }),
                     faint: c.mute || silent,
+                    ..Clip::default()
+                });
+                let growing = growing.iter().filter(|g| g.0 == t.id).map(|(_, taken)| Clip {
+                    id: GROWING,
+                    from: taken.over[0],
+                    to: taken.over[1],
+                    name: "Recording",
+                    does: "The take so far. It is a clip as soon as it ends",
+                    colour: ink::SOUND,
+                    wave: Some(Wave { over: taken.over, columns: &taken.columns, picture: None }),
                     ..Clip::default()
                 });
                 let over = over.next().unwrap_or_default();
@@ -309,7 +341,7 @@ impl View {
                         on: look.spectrograms.contains(&t.id),
                         tip: Tip::new("Spectrogram", "Shows which notes are in it in place of its waveform: low ones at the foot, loud ones light. Everything is picked and cut on it the same").key(Bound::Panel(SPECTROGRAM)),
                     }),
-                    clips: clips.collect(),
+                    clips: clips.chain(growing).collect(),
                     muted: Some(t.mute),
                     lines: over.lines,
                     inks: &[KEYFRAME],

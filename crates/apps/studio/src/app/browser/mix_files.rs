@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use sound_edit::Wave;
+use sound_edit::{Target, Wave};
 use sound_edit::mixdown::mixdown_of;
 
 use super::super::App;
@@ -113,12 +113,29 @@ impl App {
         None
     }
 
-    /// Hands sound `id`, finished, to the page as a WAV to download.
+    pub(super) fn loop_saved(&self, _target: &Target) -> Option<PathBuf> {
+        None
+    }
+
+    /// Hands sound `id`, finished, to the page as a WAV to download. One that
+    /// loops is three, as the game's looping sounds are.
     pub fn mix_save(&mut self, id: u64, _package: Option<&str>) -> Result<Saved, String> {
         self.mix_finish(id)?;
         let mix = self.mixes.get_mut(id)?;
         if mix.end() == 0 {
             return Err("there is no sound in it yet".to_owned());
+        }
+        if mix.project().target.as_ref().is_some_and(|t| t.looping.is_some()) {
+            let parts = mix.parts().ok_or("no part of it is marked to go round: Shift and a drag on the ruler marks it")?;
+            let name = slug_of(&mix.title());
+            let body = parts.body.duration_ms();
+            mix.saved = mix.project().clone();
+            for (part, wave) in [("start", parts.start.as_ref()), ("loop", Some(&parts.body)), ("end", parts.end.as_ref())] {
+                if let Some(wave) = wave {
+                    self.start.ask(Ask::Download { name: format!("{name}-{part}.wav"), bytes: wave.to_wav() });
+                }
+            }
+            return Ok(Saved { name: format!("{name}-loop.wav, its start and its end"), duration_ms: body, clipped: parts.clipped });
         }
         let made = {
             // A copy, so what plays goes on.
