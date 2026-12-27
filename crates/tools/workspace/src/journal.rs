@@ -39,6 +39,7 @@ use serde_yaml_ng::Value;
 
 use crate::patches::{self, Patch};
 
+pub mod back;
 mod manifest;
 pub use manifest::{HeaderRow, ItemRow, diff_manifest, undo_manifest};
 
@@ -218,7 +219,7 @@ impl Row {
         })
     }
 
-    fn overlaps(&self, o: &Row) -> bool {
+    pub fn overlaps(&self, o: &Row) -> bool {
         match (self, o) {
             (Row::Item(a), Row::Item(b)) => return a.overlaps(b),
             (Row::Item(i), Row::File(f)) | (Row::File(f), Row::Item(i)) => {

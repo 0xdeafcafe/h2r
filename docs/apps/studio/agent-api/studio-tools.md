@@ -154,6 +154,7 @@ something is edited (`copy.read`).
 | `clash` | the owner has changed that field since: the answer and the panel give `was`, `now` and the `owners` value | leaves the owner's, unless they press **Take the change** (`copy.take`) |
 | `moved` | the list it is in is longer or shorter, or another thing has its number | leaves it out |
 | `refused` | `change` refuses it in this level | leaves it out |
+| `left_out` | the owner took its thing out with **Keep this one** on [History](../design/history.md#waiting-for-you) | leaves it out |
 
 A list edit that is left out makes every later edit of the same list `moved`,
 for their numbers count on it. A field set twice is one edit, from what it was

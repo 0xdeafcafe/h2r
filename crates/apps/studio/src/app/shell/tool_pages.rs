@@ -20,7 +20,7 @@ use crate::app::App;
 /// The tools that are pages.
 pub const TOOL_PAGES: [LinkPage; 8] = [
     LinkPage::Make,
-    LinkPage::History,
+    LinkPage::Git,
     LinkPage::Shortcuts,
     LinkPage::NewPicture,
     LinkPage::GenerateLightmaps,
@@ -61,7 +61,7 @@ impl App {
     fn tool_switch(&self, page: LinkPage) -> Option<bool> {
         Some(match page {
             LinkPage::Make => self.maker.ui.open,
-            LinkPage::History => self.history.shown,
+            LinkPage::Git => self.history.shown,
             LinkPage::NewPicture => self.new_asset.form.open,
             LinkPage::GenerateLightmaps => self.light_bake.dialog.open,
             _ => return None,
@@ -71,7 +71,7 @@ impl App {
     fn set_tool_switch(&mut self, page: LinkPage, on: bool) {
         match page {
             LinkPage::Make => self.maker.ui.open = on,
-            LinkPage::History => self.history.shown = on,
+            LinkPage::Git => self.history.shown = on,
             LinkPage::NewPicture => self.new_asset.form.open = on,
             LinkPage::GenerateLightmaps => self.light_bake.dialog.open = on,
             _ => {}

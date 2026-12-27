@@ -46,6 +46,9 @@ pub(crate) struct Entry {
     /// The owner takes it over their own newer edit.
     #[serde(default)]
     pub take: bool,
+    /// The owner leaves it out.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub out: bool,
 }
 
 /// The edits of one copy, offered as one piece of work.
@@ -77,6 +80,8 @@ pub(crate) enum Stands {
     Moved(String),
     /// Studio refuses it now.
     Refused(String),
+    /// The owner left it out.
+    Out,
 }
 
 impl Stands {
@@ -87,6 +92,7 @@ impl Stands {
             Stands::Clash => "clash",
             Stands::Moved(_) => "moved",
             Stands::Refused(_) => "refused",
+            Stands::Out => "left_out",
         }
     }
 }
@@ -112,7 +118,7 @@ impl Fit {
         match self.stands {
             Stands::Fits => true,
             Stands::Clash => self.take,
-            Stands::Same | Stands::Moved(_) | Stands::Refused(_) => false,
+            Stands::Same | Stands::Moved(_) | Stands::Refused(_) | Stands::Out => false,
         }
     }
 }
@@ -126,6 +132,7 @@ pub(crate) fn summary(fits: &[Fit]) -> String {
         ("moved", "in a list that has changed"),
         ("refused", "that cannot be made now"),
         ("same", "you have already"),
+        ("left_out", "you left out"),
     ] {
         match count(word) {
             0 => {}
@@ -195,6 +202,17 @@ impl App {
         Ok(())
     }
 
+    /// Whether the owner leaves the edits `rows` of set `id` out.
+    pub(crate) fn change_set_leave_out(&mut self, id: &str, rows: &[usize], out: bool) -> Result<(), String> {
+        let mut set = self.change_set(id)?;
+        for row in rows {
+            set.entries.get_mut(*row).ok_or_else(|| format!("row {row}: the set has fewer"))?.out = out;
+        }
+        self.keep_change_set(&set)?;
+        self.compared = Compared::default();
+        Ok(())
+    }
+
     /// What the edits a comparison was made over were, without comparing.
     fn compared_key(&self, id: &str) -> String {
         format!(
@@ -225,6 +243,7 @@ impl App {
     /// they took, as one step of Undo. What was done, as one line.
     pub(super) fn change_set_accept(&mut self, id: &str) -> Result<String, String> {
         let set = self.change_set(id)?;
+        self.past_before("Before what the assistant made");
         let fits = crate::api::bring::bring(self, &set)?;
         self.compared = Compared::default();
         let made = fits.iter().filter(|fit| fit.goes()).count();
@@ -258,7 +277,7 @@ mod tests {
         let t = Temp::new("change-sets");
         let mut app = App::new();
         app.set_data_root(t.0.clone());
-        let entry = Entry { edit: json!({"id": "vehicles[0]"}), was: json!(1), now: json!(2), stood: Vec::new(), held: None, added: None, take: false };
+        let entry = Entry { edit: json!({"id": "vehicles[0]"}), was: json!(1), now: json!(2), stood: Vec::new(), held: None, added: None, take: false, out: false };
         let set = ChangeSet { id: "a1".into(), title: "Heavier".into(), level: "example".into(), package: "mine".into(), entries: vec![entry], left_out: 0 };
         app.keep_change_set(&set).unwrap();
         assert_eq!(app.change_set("a1").unwrap(), set);

@@ -131,6 +131,10 @@ impl App {
             return Err(Refusal::Refused(why.to_owned()));
         }
         level_docs::flush(self);
+        if map.is_none() {
+            let name = self.package_name(id);
+            self.past_before(&format!("{name} as it was built"));
+        }
         let data = self.data_root();
         let folders = package_doc::build_folders(&data, id)?;
         let mut files = Vec::new();

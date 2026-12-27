@@ -35,7 +35,7 @@ pub const DIALOGS: &[DialogInfo] = &[
     DialogInfo { id: "new-tag", label: "New tag", about: "Make a tag in a package", window: false },
     // The tools: each opens its page of the strip (docs/apps/studio/frame.md, "Tool pages").
     DialogInfo { id: "make", label: "Make", about: "The Make page: pictures like one of the game's, and pictures and sounds from code", window: false },
-    DialogInfo { id: "history", label: "Versions", about: "The Versions page: a project's folder in Git, its commits, branches and restores", window: false },
+    DialogInfo { id: "git", label: "Git", about: "The Git page: a project's folder in Git, its commits, branches and restores", window: false },
     DialogInfo { id: "shortcuts", label: "Keyboard shortcuts", about: "The keyboard shortcuts page", window: false },
     DialogInfo { id: "training", label: "Bots and training", about: "The Bots and training page: clankers trained over rounds, test matches, and the superbounce search", window: false },
     DialogInfo { id: "settings", label: "Settings", about: "The Settings page: which kinds of long job a notification tells of", window: false },

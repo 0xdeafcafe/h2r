@@ -85,7 +85,7 @@ fn pictures(before: Option<Art>, after: Option<Art>) -> Sides {
 }
 
 fn thing(name: &str, note: &str, kind: Kind, sides: Sides, values: Vec<Value>) -> Thing {
-    Thing { id: name.to_lowercase(), name: name.into(), note: note.into(), kind, left_out: false, sides, values }
+    Thing { id: name.to_lowercase(), name: name.into(), note: note.into(), kind, sides, values, ..Thing::default() }
 }
 
 fn one(name: &str, kind: Kind, sides: Sides, values: Vec<Value>) -> Detail {
@@ -258,7 +258,7 @@ fn unsaved() -> Vec<Entry> {
 
 /// The history with these entries, as the page has it once it is read.
 fn past(entries: Vec<Entry>, details: &[(&str, Detail)], picked: &str) -> Past {
-    let mut past = Past { clock: NOW, ..Past::default() };
+    let mut past = Past::invented(NOW);
     let [day, night, high] = [draw(LAND, &DAYLIGHT), draw(LAND, &["night", "moon-low", "hill-low", "ruin-night"]), draw(LAND, &["day", "hill-high", "ruin"])];
     let base = draw(LAND, &["day", "hill-low", "ruin", "base", "crates-is"]);
     let [_, rifle] = rifle_pictures();
@@ -285,7 +285,9 @@ fn past(entries: Vec<Entry>, details: &[(&str, Detail)], picked: &str) -> Past {
 
 /// Nothing was done yet.
 pub(crate) fn first() -> Past {
-    Past { book: Some(Arc::default()), clock: NOW, ..Past::default() }
+    let mut past = Past::invented(NOW);
+    past.book = Some(Arc::default());
+    past
 }
 
 /// One day, with `picked` in front: `hill`, `night`, `rifle`, `harder`,

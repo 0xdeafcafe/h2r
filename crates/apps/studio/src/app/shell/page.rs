@@ -164,8 +164,10 @@ pub enum LinkPage {
     Fonts,
     /// Make's makers (`tool:make`; docs/apps/studio/asset-makers.md).
     Make,
-    /// The project's history (`tool:history`).
+    /// Everything that was done (`tool:history`).
     History,
+    /// A project folder in Git (`tool:git`).
+    Git,
     /// The keyboard shortcuts (`tool:shortcuts`).
     Shortcuts,
     /// The New picture tool (`tool:new-asset`; docs/apps/studio/new-asset.md).
@@ -207,6 +209,7 @@ impl LinkPage {
             ("font", _) => LinkPage::Fonts,
             ("tool", "make") => LinkPage::Make,
             ("tool", "history") => LinkPage::History,
+            ("tool", "git") => LinkPage::Git,
             ("tool", "shortcuts") => LinkPage::Shortcuts,
             ("tool", "new-asset") => LinkPage::NewPicture,
             ("tool", "generate-lightmaps") => LinkPage::GenerateLightmaps,
@@ -240,6 +243,7 @@ impl LinkPage {
             LinkPage::Fonts => other("font", "Fonts"),
             LinkPage::Make => other("tool", "make"),
             LinkPage::History => other("tool", "history"),
+            LinkPage::Git => other("tool", "git"),
             LinkPage::Shortcuts => other("tool", "shortcuts"),
             LinkPage::NewPicture => other("tool", "new-asset"),
             LinkPage::GenerateLightmaps => other("tool", "generate-lightmaps"),
@@ -249,7 +253,7 @@ impl LinkPage {
         }
     }
 
-    pub const ALL: [LinkPage; 23] = [
+    pub const ALL: [LinkPage; 24] = [
         LinkPage::Home,
         LinkPage::Guide,
         LinkPage::Vr,
@@ -267,6 +271,7 @@ impl LinkPage {
         LinkPage::Fonts,
         LinkPage::Make,
         LinkPage::History,
+        LinkPage::Git,
         LinkPage::Shortcuts,
         LinkPage::NewPicture,
         LinkPage::GenerateLightmaps,
@@ -308,6 +313,7 @@ impl LinkPage {
             LinkPage::Fonts => "fonts",
             LinkPage::Make => "make",
             LinkPage::History => "history",
+            LinkPage::Git => "git",
             LinkPage::Shortcuts => "shortcuts",
             LinkPage::NewPicture => "new-asset",
             LinkPage::GenerateLightmaps => "generate-lightmaps",
@@ -345,7 +351,8 @@ impl LinkPage {
             LinkPage::Strings => "Strings",
             LinkPage::Fonts => "Fonts",
             LinkPage::Make => "Make",
-            LinkPage::History => "Versions",
+            LinkPage::History => "History",
+            LinkPage::Git => "Git",
             LinkPage::Shortcuts => "Keyboard shortcuts",
             LinkPage::NewPicture => "New picture",
             LinkPage::GenerateLightmaps => "Generate lightmaps",

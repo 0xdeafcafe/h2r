@@ -84,6 +84,8 @@ struct Doc {
     opened_plants: content::plants_doc::Plants,
     /// The flocks at the last save to a package, as the plants.
     saved_flocks: Vec<content::creatures_doc::Flock>,
+    /// The newest step at the last save ([`Session::unsaved_steps`]).
+    saved_step: Option<u64>,
     world: Vec<Tri>,
     /// How many BSP sections failed to load.
     world_failed: usize,
@@ -575,6 +577,7 @@ impl Session {
         }
         if let Some(doc) = self.doc.as_mut() {
             doc.saved_level = SavedLevel::of(&job.scenario);
+            doc.saved_step = doc.history.step_serial();
             doc.saved_added = job.added;
         }
         true
@@ -584,6 +587,7 @@ impl Session {
         let doc = self.doc.as_mut().expect("a package save needs an open map");
         doc.saved = changes;
         doc.saved_level = SavedLevel::of(&doc.scenario);
+        doc.saved_step = doc.history.step_serial();
         doc.package = Some(dir.to_owned());
         self.last_package = Some((dir.to_owned(), saved.id));
         self.status = format!(
@@ -1228,6 +1232,7 @@ impl Session {
     pub fn mark_placed_saved(&mut self) {
         if let Some(doc) = self.doc.as_mut() {
             doc.saved_level.placed = doc.scenario.placed_changes();
+            doc.saved_step = doc.history.step_serial();
             doc.saved_plants = doc.scenario.plants().clone();
             doc.saved_fog = doc.scenario.fog().clone();
             doc.saved_flocks = doc.scenario.flocks().to_vec();
@@ -1259,6 +1264,7 @@ impl Session {
         if let Some(doc) = self.doc.as_mut() {
             doc.saved = doc.scenario.changes();
             doc.saved_level = SavedLevel::of(&doc.scenario);
+            doc.saved_step = doc.history.step_serial();
             doc.saved_plants = doc.scenario.plants().clone();
             doc.saved_fog = doc.scenario.fog().clone();
             doc.saved_flocks = doc.scenario.flocks().to_vec();
@@ -1388,6 +1394,11 @@ impl Session {
     /// ([`crate::edit::History::steps`]).
     pub fn steps(&self, undo: bool, made: u64) -> impl Iterator<Item = (u64, &str)> {
         self.doc.iter().flat_map(move |doc| doc.history.steps(undo, made))
+    }
+    /// The steps made since the last save, the newest first.
+    pub fn unsaved_steps(&self) -> impl Iterator<Item = (u64, &str)> {
+        let saved = self.doc.as_ref().and_then(|doc| doc.saved_step).unwrap_or(0);
+        self.steps(true, 0).take_while(move |(serial, _)| *serial > saved)
     }
     pub fn undo(&mut self) -> bool {
         self.step(true)

@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use content::package::{Kind, Manifest, MapScope, Maps};
 
 use crate::edit::{BlockLine, Op as BlockOp, SetLine};
+use crate::journal::back::{Holds, State, unwind, wrote_since};
 use crate::journal::{self, FieldRow, Journal, Note, Op, Row, diff_patches, name_of, plan_revert};
 use crate::patches::Patch;
 
@@ -351,4 +352,69 @@ fn an_item_changed_after_its_file_was_added_is_reverted_first() {
     let why = plan_revert(&j, "c-0001", &[], &no_files).unwrap_err();
     assert!(why.starts_with("c-0002") && why.contains("item a.rules"), "{why}");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn change(id: &str, before: &[Patch], after: &[Patch]) -> journal::Change {
+    let rows = diff_patches(before, after);
+    journal::Change { id: id.into(), name: id.into(), at: String::new(), by: "owner".into(), reverts: None, moved_from: None, moved_to: None, rows }
+}
+
+/// Three saves of one patch list, the last of them over the first's line.
+fn three() -> (Journal, [Vec<Patch>; 4]) {
+    let states = [
+        Vec::new(),
+        vec![set("p-0001", BR, &[line(ROF, 8.0, 10.0)])],
+        vec![set("p-0001", BR, &[line(ROF, 8.0, 10.0), line("zoom", 2.0, 3.0)])],
+        vec![set("p-0001", BR, &[line(ROF, 8.0, 12.0), line("zoom", 2.0, 3.0)])],
+    ];
+    let changes = (1..4).map(|n| change(&format!("c-000{n}"), &states[n - 1], &states[n])).collect();
+    (Journal { format: journal::FORMAT, changes }, states)
+}
+
+fn json(list: &[Patch]) -> String {
+    serde_json::to_string(list).unwrap()
+}
+
+#[test]
+fn a_package_goes_back_to_how_it_was_after_any_of_its_changes() {
+    let (j, states) = three();
+    for to in 0..3 {
+        let now = State::new(states[3].clone(), manifest(""));
+        let (then, left) = unwind(&j, now, |c| c.id.as_str() > format!("c-000{to}").as_str());
+        assert!(left.is_empty(), "{left:?}");
+        assert_eq!(json(&then.patches), json(&states[to]), "after {to}");
+    }
+}
+
+#[test]
+fn a_place_that_changed_again_says_so_and_goes_back_when_it_is_told_to() {
+    let (j, states) = three();
+    let mut state = State::new(states[3].clone(), manifest(""));
+    let (first, second) = (&j.changes[0].rows[0], &j.changes[1].rows[0]);
+    assert_eq!((state.holds(first, &no_files), state.holds(second, &no_files)), (Holds::Other, Holds::After));
+    assert_eq!(wrote_since(&j, "c-0001", first).map(|c| c.id.as_str()), Some("c-0003"));
+    assert!(wrote_since(&j, "c-0002", second).is_none());
+    state.put_back(first).unwrap();
+    assert_eq!(state.holds(first, &no_files), Holds::Before);
+    assert_eq!(json(&state.patches), json(&[set("p-0001", BR, &[line("zoom", 2.0, 3.0)])]), "the other line stays");
+    state.put_back(second).unwrap();
+    assert!(state.patches.is_empty(), "a patch that says nothing goes");
+}
+
+#[test]
+fn a_file_goes_back_with_the_item_that_names_it() {
+    let dir = temp("back-file");
+    let item = manifest(RULES).items[0].clone();
+    let row = journal::file_row(&dir, "a.rules", Some(item.clone()), None, Some(b"new")).unwrap().unwrap();
+    let mut with = manifest("");
+    with.items.push(item);
+    let sha = content_hash::Sha256::of(b"new").to_string();
+    let now = |_: &str| Some(sha.clone());
+    let mut state = State::new(Vec::new(), with);
+    assert_eq!(state.holds(&row, &now), Holds::After);
+    state.put_back(&row).unwrap();
+    assert_eq!(state.holds(&row, &now), Holds::Before);
+    assert!(state.manifest.items.is_empty());
+    let undo = state.files_to_write(&|_| Some((sha.clone(), 3)), &|_| None);
+    assert!(matches!(&undo[..], [f] if f.sha.is_none() && matches!(&f.row, Row::File(r) if r.op == Op::Remove && r.size_before == Some(3))));
 }

@@ -55,7 +55,7 @@ fn page(name: &str, open: bool, test: impl FnOnce(&mut Headless, &mut App, PathB
     if open {
         project(&mut app, &root);
     }
-    app.open_page("history").unwrap();
+    app.open_page("git").unwrap();
     frames(&mut h, &mut app, 4);
     test(&mut h, &mut app, root);
 }

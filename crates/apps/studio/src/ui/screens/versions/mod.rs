@@ -52,7 +52,7 @@ const MESSAGE_KEY: &str = "Write the message";
 
 /// Whether the keyboard is the page's.
 pub(in crate::ui) fn has_keys(app: &App) -> bool {
-    app.front_page() == Page::Link(LinkPage::History)
+    app.front_page() == Page::Link(LinkPage::Git)
 }
 
 fn call(cx: &mut Cx<'_, '_>, method: &'static str, params: Value) {
@@ -232,7 +232,7 @@ impl Screen for Versions {
     }
 
     fn shows(&self, _app: &App, page: Page) -> bool {
-        page == Page::Link(LinkPage::History)
+        page == Page::Link(LinkPage::Git)
     }
 
     fn document(&mut self, cx: &mut Cx<'_, '_>) {

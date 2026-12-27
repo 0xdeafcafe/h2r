@@ -124,13 +124,13 @@ pub(super) fn entry(edit: &Value, before: Before, row: &Row) -> Entry {
     if !added {
         edit["id"] = json!(row.id);
     }
-    Entry { added: added.then(|| row.id.clone()), edit, was: row.was.clone(), now: row.now.clone(), stood: before.stood, held: before.held, take: false }
+    Entry { added: added.then(|| row.id.clone()), edit, was: row.was.clone(), now: row.now.clone(), stood: before.stood, held: before.held, take: false, out: false }
 }
 
 /// A text, once set, as a set keeps it.
 pub(super) fn text_entry(row: &Row) -> Entry {
     let edit = json!({"id": row.id, "path": row.path, "value": row.now});
-    Entry { edit, was: row.was.clone(), now: row.now.clone(), stood: Vec::new(), held: None, added: None, take: false }
+    Entry { edit, was: row.was.clone(), now: row.now.clone(), stood: Vec::new(), held: None, added: None, take: false, out: false }
 }
 
 /// `entries` with a field that was set more than once set once: from what it
@@ -228,13 +228,16 @@ impl Walk {
             stands: Stands::Fits,
             take: entry.take,
         };
-        if fit.id.starts_with("string:") {
+        if entry.out {
+            fit.stands = Stands::Out;
+        } else if fit.id.starts_with("string:") {
             self.text(desk, &edit, entry, &mut fit);
             return fit;
-        }
-        match self.made(desk, &edit, entry, &mut fit, real) {
-            Ok(stands) => fit.stands = stands,
-            Err(e) => fit.stands = Stands::Refused(e.message),
+        } else {
+            match self.made(desk, &edit, entry, &mut fit, real) {
+                Ok(stands) => fit.stands = stands,
+                Err(e) => fit.stands = Stands::Refused(e.message),
+            }
         }
         if !fit.goes() && !sets(&edit) {
             // Every later edit of this list counts on this one.
@@ -352,7 +355,7 @@ mod tests {
 
     fn set(path: &str, was: i32, now: i32) -> Entry {
         let edit = json!({"id": "weap:a", "path": path, "value": now});
-        Entry { edit, was: json!(was), now: json!(now), stood: Vec::new(), held: None, added: None, take: false }
+        Entry { edit, was: json!(was), now: json!(now), stood: Vec::new(), held: None, added: None, take: false, out: false }
     }
 
     fn add(list: &str) -> Entry {

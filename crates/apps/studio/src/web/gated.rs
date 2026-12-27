@@ -237,10 +237,10 @@ pub fn of_page(page: LinkPage) -> Option<&'static Gated> {
         LinkPage::Films => "Films and pictures of a game",
         LinkPage::Strings => "Words typed over a menu or a HUD of the game",
         LinkPage::Make => "A picture or a sound made by a script",
-        LinkPage::History => "A package shared or played, and projects",
+        LinkPage::Git => "A package shared or played, and projects",
         LinkPage::GenerateLightmaps => "New baked light in a level",
         LinkPage::Training => "Matches and missions run with no picture, and bots that are trained",
-        LinkPage::Home | LinkPage::Guide | LinkPage::Games | LinkPage::Packages | LinkPage::Shortcuts | LinkPage::NewPicture | LinkPage::Settings | LinkPage::Kit => return None,
+        LinkPage::Home | LinkPage::Guide | LinkPage::Games | LinkPage::Packages | LinkPage::History | LinkPage::Shortcuts | LinkPage::NewPicture | LinkPage::Settings | LinkPage::Kit => return None,
     })
 }
 

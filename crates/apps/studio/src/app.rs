@@ -905,10 +905,10 @@ pub enum Action {
     PackageCommand { method: &'static str, params: serde_json::Value },
     /// Start something new (`App::make_new`).
     New(asset_maker::New),
-    /// Run a control of the Versions page through the `history.*` handlers.
+    /// Run a control of the Git page through the `history.*` handlers.
     HistoryCommand { method: &'static str, params: serde_json::Value },
-    /// Show or hide the Versions page.
-    HistoryWindow(bool),
+    /// Show or hide the Git page.
+    GitWindow(bool),
     /// Do what the History page, or an entry shown elsewhere, asks for.
     Past(past::Ask),
     /// **Fork for this map**: the asset's edit lines for the open map, in
@@ -2576,7 +2576,7 @@ impl App {
             Action::Live(action) => self.run_live(action),
             Action::PackageCommand { method, params } => self.package_command(method, params),
             Action::New(what) => self.make_new(what),
-            Action::HistoryWindow(shown) => self.history.shown = shown,
+            Action::GitWindow(shown) => self.history.shown = shown,
             Action::Past(ask) => self.run_past(ask),
             Action::HistoryCommand { method, params } => crate::api::history_command(self, method, params),
             Action::ForkAsset { asset } => self.fork_asset(&asset),

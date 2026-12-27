@@ -54,7 +54,7 @@ pub enum Context {
     Package,
     /// The Changes screen: what a package changes, and its history.
     Changes,
-    /// The Versions screen: a project's folder in Git.
+    /// The Git screen: a project's folder in Git.
     Versions,
     /// The History screen: everything that was done.
     History,
@@ -248,7 +248,7 @@ impl Context {
             Context::Sound => "Sound",
             Context::Package => "Package",
             Context::Changes => "Changes",
-            Context::Versions => "Versions",
+            Context::Versions => "Git",
             Context::History => "History",
             Context::Maker => "Make",
             Context::Captures => "Captures",
@@ -871,12 +871,13 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("2"), X::History, "Before and after, side by side"),
     panel(key("3"), X::History, "Before and after, one after the other"),
     panel(key("K"), X::History, "Keep what waits, or save what is not saved"),
-    panel(key("Delete"), X::History, "Undo the entry, or discard what waits"),
+    panel(key("Delete"), X::History, "Undo the entry, or discard what waits or a save point"),
     panel(key("T"), X::History, "Look at everything as it was then, or as it is"),
     panel(key("Escape"), X::History, "Back to now"),
     panel(key("S"), X::History, "Make a save point"),
     panel(key("F2"), X::History, "Give the entry other words"),
     panel(key("/"), X::History, "Find in History"),
+    panel(key("O"), X::History, "Open what the entry changed"),
     // The Make page (`ui::screens::maker`).
     panel(key("1"), X::Maker, "Pictures like another"),
     panel(key("2"), X::Maker, "A picture or a sound from code"),

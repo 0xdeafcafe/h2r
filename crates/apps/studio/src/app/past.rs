@@ -5,13 +5,41 @@
 //! [`Book`] is the list and [`Detail`] what one entry of it changed.
 //! [`Page`] is what the page shows and has picked, which the agent API reads
 //! and sets too.
+//!
+//! | Module | |
+//! |---|---|
+//! | `read` | the book read from the packages' journals, what waits, what is not saved, the save points and the commits |
+//! | `says` | what was done, in a sentence |
+//! | `detail` | what an entry changed, before and after |
+//! | `act` | what a press does ([`Ask`]) |
+//! | `points` | the save points |
+//! | `waits` | what an assistant made, and its verdict |
+//! | `commits` | the commits of a package kept in Git |
+//! | `play` | hearing a sound before and after |
+//! | `small` | the small picture of an entry in the list |
+//! | `rows` | the rows of the list |
 
+mod act;
+#[cfg(not(feature = "native"))]
+mod alone;
+#[cfg(feature = "native")]
+mod commits;
+mod detail;
+mod play;
+mod points;
+mod read;
 pub mod rows;
+mod says;
+mod small;
+#[cfg(feature = "native")]
+mod waits;
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::map_pack::Picture;
+
+pub use points::SavePoint;
 
 /// A picture an entry is shown by.
 pub type Art = Arc<Picture>;
@@ -134,6 +162,11 @@ impl Entry {
         if self.by.is_empty() { self.who.words() } else { &self.by }
     }
 
+    /// Whether everything can be seen as it was after it.
+    pub fn looks_back(&self) -> bool {
+        matches!(self.stands, Stands::Kept | Stands::Undone | Stands::Point { .. })
+    }
+
     /// Whether it is a moment with a name.
     pub fn is_point(&self) -> bool {
         matches!(self.stands, Stands::Point { .. })
@@ -223,6 +256,16 @@ pub struct Value {
     pub off: Option<String>,
 }
 
+/// A file as its package kept it: its name, and the SHA-256 of what it held
+/// before and after, `None` where it was not there.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct KeptFile {
+    pub name: String,
+    pub sides: [Option<String>; 2],
+    /// Its sides were read, or there is nothing of them to show.
+    pub read: bool,
+}
+
 /// One of the things an entry changed.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Thing {
@@ -233,6 +276,10 @@ pub struct Thing {
     pub kind: Kind,
     /// It is not to be kept, or not to be brought back.
     pub left_out: bool,
+    /// The id of the package it is in.
+    pub package: String,
+    /// The file it is, whose sides are read when it is first in sight.
+    pub file: Option<KeptFile>,
     pub sides: Sides,
     pub values: Vec<Value>,
 }
@@ -359,8 +406,12 @@ pub enum Ask {
     Settle(String),
     /// Name this moment.
     Point(String),
-    /// Work on in a copy, to keep or drop.
+    /// Try something from here on, to keep or drop at the end.
     Try,
+    /// Keep what was tried, or drop it.
+    Tried { keep: bool },
+    /// Bring what an entry is of to the front, where it is edited.
+    Open(String),
     /// Play one side of a sound from so far along it, or stop.
     Play(Option<(usize, f32)>),
 }
@@ -379,8 +430,13 @@ pub struct Past {
     pub clock: u64,
     /// The side of a sound that plays, and how far it is.
     pub playing: Option<(usize, f32)>,
-    /// What was asked for last that is not done yet.
+    /// The entry whose words are to be typed now.
+    pub renames: Option<String>,
+    /// The book is an invented one: it is not read again, and what is asked
+    /// for is only noted, in `asked`.
+    pub fixed: bool,
     pub asked: Option<Ask>,
+    reading: read::Reading,
 }
 
 impl Past {
@@ -388,20 +444,42 @@ impl Past {
         if self.clock > 0 { self.clock } else { super::dates::now_ms() }
     }
 
-    /// Entry `key` picked, with its first thing shown.
+    /// An invented history, which nothing on this machine changes.
+    #[cfg(test)]
+    pub(crate) fn invented(now: u64) -> Self {
+        Self { clock: now, fixed: true, ..Self::default() }
+    }
+
+    /// The point that something is tried from, while it is.
+    pub fn trying(&self) -> Option<&SavePoint> {
+        self.reading.points.trying()
+    }
+
+    /// Entry `key` picked, with its first thing shown. While the past is
+    /// looked at it is that of `key` from here on.
     pub fn pick(&mut self, key: Option<String>) {
         if self.page.picked != key {
             self.page.thing = 0;
             self.page.choosing = false;
         }
+        if self.page.then.is_some() {
+            let entry = key.as_deref().and_then(|key| self.book.as_ref()?.entry(key));
+            self.page.then = entry.filter(|e| e.looks_back()).map(|e| e.key.clone());
+        }
         self.page.picked = key;
         self.page.sought += 1;
     }
 
-    /// The entry picked, and what it changed.
+    /// The entry picked, and what it changed; while the past is looked at,
+    /// what changed since.
     pub fn front(&self) -> Option<(&Entry, Option<&Arc<Detail>>)> {
         let key = self.page.picked.as_deref()?;
-        Some((self.book.as_ref()?.entry(key)?, self.details.get(key)))
+        Some((self.book.as_ref()?.entry(key)?, self.details.get(&self.shown_key(key))))
+    }
+
+    /// Where the detail that is shown of entry `key` is kept.
+    fn shown_key(&self, key: &str) -> String {
+        if !self.fixed && self.page.then.as_deref() == Some(key) { format!("then:{key}") } else { key.to_owned() }
     }
 
     /// Look at everything as it was after entry `key`, or as it is.
@@ -428,13 +506,15 @@ impl Past {
                     }
                 }
             }
-            Ask::LeaveOut { key, thing, out } => {
-                if let Some(thing) = self.details.get_mut(&key).and_then(|d| Arc::make_mut(d).things.get_mut(thing)) {
+            // What waits is kept without it, which its own file says too.
+            Ask::LeaveOut { ref key, thing, out } => {
+                if let Some(thing) = self.details.get_mut(key).and_then(|d| Arc::make_mut(d).things.get_mut(thing)) {
                     thing.left_out = out;
                 }
+                return Some(ask);
             }
             // What clashes is chosen first.
-            Ask::Undo { ref key, .. } | Ask::BringBack { ref key, .. } if !self.page.choosing && self.clashes(key) => {
+            Ask::Undo { ref key, thing: None } | Ask::Again(ref key) | Ask::Keep(ref key) if !self.page.choosing && self.clashes(key) => {
                 let key = key.clone();
                 self.pick(Some(key));
                 self.page.choosing = true;
@@ -449,14 +529,6 @@ impl Past {
     }
 }
 
-impl super::App {
-    /// Do what the History page, or an entry shown elsewhere, asks for.
-    pub fn run_past(&mut self, ask: Ask) {
-        if let Some(ask) = self.past.turn(ask) {
-            self.past.asked = Some(ask);
-        }
-    }
-}
 
 #[cfg(test)]
 mod tests {
@@ -481,15 +553,28 @@ mod tests {
         let mut past = Past::default();
         let clash = |id: &str| Clash { id: id.into(), ..Clash::default() };
         past.details.insert("a".into(), Detail { clashes: vec![clash("x"), clash("y")], ..Detail::default() }.into());
-        let back = Ask::BringBack { key: "a".into(), thing: None };
-        assert_eq!(past.turn(back.clone()), None);
+        assert_eq!(past.turn(Ask::Undo { key: "a".into(), thing: None }), None);
         assert!(past.page.choosing && past.page.picked.as_deref() == Some("a"));
+        assert_eq!(past.turn(Ask::Keep("a".into())), Some(Ask::Keep("a".into())), "it is being chosen already");
         past.turn(Ask::Choose { key: "a".into(), clash: None, takes_back: true });
         past.turn(Ask::Choose { key: "a".into(), clash: Some(1), takes_back: false });
         let chosen: Vec<_> = past.details["a"].clashes.iter().map(|c| c.takes_back).collect();
         assert_eq!(chosen, [Some(true), Some(false)]);
-        let other = Ask::BringBack { key: "b".into(), thing: None };
-        assert_eq!(past.turn(other.clone()), Some(other), "nothing clashes with it");
+        for other in [Ask::Undo { key: "b".into(), thing: None }, Ask::BringBack { key: "a".into(), thing: None }] {
+            assert_eq!(past.turn(other.clone()), Some(other), "nothing is to be chosen for it");
+        }
+    }
+
+    #[test]
+    fn another_entry_picked_in_the_past_is_looked_at_as_it_was_then() {
+        let waits = Entry { stands: Stands::Waiting, ..entry("c", Who::Assistant, Kind::Level) };
+        let entries = vec![waits, entry("b", Who::You, Kind::Sky), entry("a", Who::You, Kind::Level)];
+        let mut past = Past { book: Some(Book { entries }.into()), ..Past::default() };
+        past.look(Some("a".into()));
+        past.pick(Some("b".into()));
+        assert_eq!((past.page.then.as_deref(), past.shown_key("b").as_str()), (Some("b"), "then:b"));
+        past.pick(Some("c".into()));
+        assert_eq!(past.page.then, None, "what waits is of no time yet");
     }
 
     #[test]

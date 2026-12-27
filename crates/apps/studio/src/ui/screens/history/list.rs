@@ -4,7 +4,8 @@
 
 use dear_imgui_rs::Ui;
 
-use super::{FIND_KEY, History, hour, icon, keep, looks_back, undo, upload};
+use super::shown::taken_back;
+use super::{FIND_KEY, History, hour, icon, keep, opens, undo, upload};
 use crate::app::dates::date_line;
 use crate::app::past::rows::Row;
 use crate::app::past::{Ask, Entry, Filter, Kind, Stands, Who};
@@ -116,6 +117,7 @@ impl History {
         let then = cx.app.past.page.then.as_ref().and_then(|key| self.book.entry(key)).map(|e| e.at);
         let book = self.book.clone();
         let mut at = y;
+        let mut wants = Vec::new();
         for (n, row) in self.rows.iter().enumerate() {
             let (tall, place) = (height(row), at);
             at += tall;
@@ -136,6 +138,9 @@ impl History {
                 Row::Entry(e) => {
                     let entry = &book.entries[*e];
                     let small = cx.app.past.small.get(&entry.key).cloned();
+                    if small.is_none() {
+                        wants.push(entry.key.clone());
+                    }
                     let picture = small.and_then(|art| upload(&mut self.pictures, cx.gpu, &entry.key, &art));
                     let note = about(entry);
                     let full = format!("{}. {}", entry.package, date_line(entry.at));
@@ -167,6 +172,7 @@ impl History {
                 }
             }
         }
+        cx.app.past_small(&wants);
         end_at(ui, [x, at + space::EDGE]);
     }
 }
@@ -190,7 +196,7 @@ fn answers(ui: &Ui, entry: &Entry, on: &Touch, asks: &mut Vec<Ask>) {
     let Some(_menu) = menu::context(ui, &format!("history-menu-{}", entry.key), on) else { return };
     if let Some(ask) = keep(entry) {
         let (words, does) = match entry.stands {
-            Stands::Waiting => ("Keep", "Takes it into the package saves go to"),
+            Stands::Waiting => ("Keep", "Takes it in beside your own work"),
             Stands::Unsaved => ("Save", "Saves it to its package"),
             _ => ("Do it again", "Puts back what was undone, as a new entry"),
         };
@@ -199,13 +205,15 @@ fn answers(ui: &Ui, entry: &Entry, on: &Touch, asks: &mut Vec<Ask>) {
         }
     }
     if let Some(ask) = undo(entry) {
-        let waits = entry.stands == Stands::Waiting;
-        let (words, does) = if waits { ("Discard", "Drops what was made") } else { ("Undo it", "Takes this back and keeps what came after it") };
-        if MenuRow::new("history-row-undo", words).does(does).icon(Icon::Undo).show(ui) {
+        let (words, does, icon) = taken_back(entry);
+        if MenuRow::new("history-row-undo", words).does(does).icon(icon).show(ui) {
             asks.push(ask);
         }
     }
-    if looks_back(entry) {
+    if opens(entry) && MenuRow::new("history-row-open", "Open it").does("Brings it to the front, where it is edited").icon(Icon::FolderOpen).show(ui) {
+        asks.push(Ask::Open(entry.key.clone()));
+    }
+    if entry.looks_back() {
         if MenuRow::new("history-row-look", "Look at it then").does("Shows everything as it was after this").icon(Icon::Clock).show(ui) {
             asks.push(Ask::Look(Some(entry.key.clone())));
         }

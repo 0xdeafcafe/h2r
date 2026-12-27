@@ -53,7 +53,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, set: &str, actions: &mut Vec<Action>,
         Stands::Clash => 0,
         Stands::Moved(_) | Stands::Refused(_) => 1,
         Stands::Fits => 2,
-        Stands::Same => 3,
+        Stands::Same | Stands::Out => 3,
     });
     for (at, fit) in rows.iter().take(LISTED) {
         let place = if fit.path.is_empty() { fit.id.clone() } else { format!("{}: {}", fit.id, fit.path) };
@@ -61,6 +61,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, set: &str, actions: &mut Vec<Action>,
         match &fit.stands {
             Stands::Fits => paragraph(ui, &does(fit), t::TEXT, w),
             Stands::Same => paragraph(ui, "Yours says that already", t::DIM, w),
+            Stands::Out => paragraph(ui, "Left out by you", t::DIM, w),
             Stands::Moved(why) => feedback::explain(ui, Level::Warning, &format!("Left out: {why}. Ask for it to be made again."), w),
             Stands::Refused(why) => feedback::explain(ui, Level::Warning, &format!("Left out: {why}"), w),
             Stands::Clash => {

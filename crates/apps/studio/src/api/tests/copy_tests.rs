@@ -34,7 +34,7 @@ pub(super) fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         m::COPY_READ | m::COPY_TAKE => {
             let edit = json!({"id": "netgame_flags[0]", "position": [7.0, 8.0, 9.0]});
             let (was, now) = (json!([1.0, 1.0, 1.0]), json!([7.0, 8.0, 9.0]));
-            let entry = Entry { edit, was, now, stood: Vec::new(), held: None, added: None, take: false };
+            let entry = Entry { edit, was, now, stood: Vec::new(), held: None, added: None, take: false, out: false };
             let set = ChangeSet {
                 id: "example".into(),
                 title: "The flag nearer the wall".into(),
