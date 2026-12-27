@@ -131,6 +131,12 @@ impl Rocks {
         (newest(&self.strokes), newest(&self.undone))
     }
 
+    /// How many rocks each of those strokes laid, the next one first.
+    pub(super) fn steps(&self, undo: bool, now: Option<u64>) -> impl Iterator<Item = usize> {
+        let stack = if undo { &self.strokes } else { &self.undone };
+        stack.iter().rev().take_while(move |s| s.after == now).map(|s| s.laid.len())
+    }
+
     pub(super) fn step(&mut self, undo: bool) {
         let (from, to) = match undo {
             true => (&mut self.strokes, &mut self.undone),

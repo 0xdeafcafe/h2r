@@ -209,10 +209,12 @@ fn a_repainted_picture_goes_with_the_step_of_its_mesh() {
     assert_eq!(pixels(&app), [5; 8]);
     app.dispatch(Action::Model(ModelAction::Undo));
     assert!(lifted(&app), "the mesh alone would leave its picture behind");
+    assert_eq!(app.edit_steps(true, 9), ["Paint the picture", "Move part of the mesh"]);
     app.dispatch(Action::Undo);
     assert_eq!((pixels(&app), lifted(&app)), (vec![9; 8], true));
     app.dispatch(Action::Undo);
     assert_eq!((pixels(&app), lifted(&app)), (vec![0; 8], false));
+    assert_eq!(app.edit_steps(false, 9), ["Move part of the mesh", "Paint the picture"]);
     app.dispatch(Action::Redo);
     app.dispatch(Action::Redo);
     assert_eq!((pixels(&app), lifted(&app)), (vec![5; 8], true));

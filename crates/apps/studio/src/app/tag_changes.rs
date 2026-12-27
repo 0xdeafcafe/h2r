@@ -15,6 +15,9 @@ use serde_json::{Value, json};
 
 use super::field_addr::FieldAddr;
 
+/// What holds a change that no package can, in words.
+pub const NEEDS: &str = if cfg!(feature = "native") { "Export map" } else { "a patched copy" };
+
 /// Where a change stands.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", content = "why", rename_all = "snake_case")]
@@ -205,14 +208,20 @@ impl SaveReceipt {
 
     /// The receipt in one line: `saved 12 changes to tag-b; 1 skipped: ...`.
     pub fn line(&self) -> String {
+        self.line_to(&self.package)
+    }
+
+    /// [`Self::line`] with the package by `name`, as a screen names it
+    /// (`App::package_name`).
+    pub fn line_to(&self, name: &str) -> String {
         let n = |k: usize| if k == 1 { "1 change".to_owned() } else { format!("{k} changes") };
-        let mut parts = vec![format!("saved {} to {} ({})", n(self.applied), self.package, self.reach)];
+        let mut parts = vec![format!("saved {} to {name} ({})", n(self.applied), self.reach)];
         if !self.skipped.is_empty() {
             parts.push(format!("{} skipped: {}", self.skipped.len(), self.skipped.join("; ")));
         }
         if !self.needs_export.is_empty() {
             parts.push(format!(
-                "{} need Export map: {}",
+                "{} need {NEEDS}: {}",
                 self.needs_export.len(),
                 self.needs_export.join("; ")
             ));

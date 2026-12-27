@@ -283,6 +283,12 @@ impl PackageHuds {
         self.histories.get(name).map_or((false, false), |h| (!h.past.is_empty(), !h.future.is_empty()))
     }
 
+    /// The file before and after each step of HUD `name`, the next one first.
+    pub fn changes(&self, name: &str, undo: bool) -> impl Iterator<Item = (&str, &str)> {
+        let stack = self.histories.get(name).map(|h| if undo { &h.past } else { &h.future });
+        stack.into_iter().flat_map(|s| s.iter().rev()).map(|s| (s.from.as_str(), s.to.as_str()))
+    }
+
     fn hold(&mut self, name: &str, path: Option<PathBuf>, text: String, read: Result<Read, String>) {
         self.count += 1;
         let stamp = path.as_deref().and_then(stamp);

@@ -28,6 +28,13 @@ impl History {
         &self.project
     }
 
+    /// The name of each step Undo (`undo`), or Redo, takes, the next one
+    /// first.
+    pub fn names(&self, undo: bool) -> impl Iterator<Item = &str> {
+        let stack = if undo { &self.past } else { &self.future };
+        stack.iter().rev().map(|(name, _)| name.as_str())
+    }
+
     /// `f`'s changes checked, or why they were not made.
     fn changed<T>(
         &self,

@@ -9,7 +9,6 @@ use map::TagId;
 use crate::app::tag_bundle::{ExportOptions, ImportOptions};
 use crate::app::tag_doc::{Access, TagEntry};
 use crate::ui::kit::button::check;
-use crate::ui::kit::field::TextField;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Tip;
@@ -18,28 +17,16 @@ use crate::ui::kit::touch::end_at;
 use crate::ui::tags as sheet;
 use crate::ui::tags::keys;
 
-/// A dialog a row opened, for its tag.
-#[derive(Clone, Debug, PartialEq)]
-enum Dialog {
-    Export(TagId),
-    Checkpoint(TagId, String),
-}
-
 thread_local! {
-    static DIALOG: std::cell::RefCell<Option<Dialog>> = const { std::cell::RefCell::new(None) };
+    /// The tag that is taken out as a file, while its dialog is open.
+    static EXPORTS: std::cell::Cell<Option<TagId>> = const { std::cell::Cell::new(None) };
 }
 
 const EXPORT: &str = "Take out as a file###tag-export-dialog";
-const CHECKPOINT: &str = "Keep the tag as it is###tag-checkpoint-dialog";
 
 /// Ask what goes with tag `id` into a file, then where the file goes.
 pub(in crate::ui) fn ask_export(id: TagId) {
-    DIALOG.with(|d| *d.borrow_mut() = Some(Dialog::Export(id)));
-}
-
-/// Ask for the name tag `id` is kept under as it is now.
-pub(in crate::ui) fn ask_keep(id: TagId) {
-    DIALOG.with(|d| *d.borrow_mut() = Some(Dialog::Checkpoint(id, String::new())));
+    EXPORTS.set(Some(id));
 }
 
 impl Studio {
@@ -152,27 +139,7 @@ impl Studio {
 
         if let Some(t) = t.filter(|_| editable) {
             menu::rule(ui);
-            menu::group(ui, "Draft");
-            let words = format!("Put in {}", app.package_name(&app.write_target_name()));
-            if MenuRow::new("tag-act-put", &words).does("Saves this tag's changes there, and no other tag's").icon(Icon::Package).off(app.put_refusal(t.id)).show(ui) {
-                app.put_in_package(t.id);
-            }
-            let clean = (unsaved == 0).then_some("There are no changes to keep");
-            if MenuRow::new("tag-act-checkpoint", "Keep it as it is\u{2026}").does("Names the tag as it is now, to come back to").icon(Icon::Pin).off(clean).show(ui) {
-                ask_keep(t.id);
-            }
-            let kept: Vec<String> = app.checkpoints().iter().filter(|c| c.tag == t.id).map(|c| c.name.clone()).collect();
-            if kept.is_empty() {
-                MenuRow::new("tag-act-restore", "Back to a kept one").does("Puts the tag back as it was kept").icon(Icon::Undo).off(Some("Nothing is kept yet")).show(ui);
-            }
-            for (i, name) in kept.iter().enumerate() {
-                let (id, words) = (format!("tag-act-restore-{i}"), format!("Back to \u{201c}{name}\u{201d}"));
-                if MenuRow::new(&id, &words).does("Puts the tag back as it was kept").icon(Icon::Undo).show(ui)
-                    && let Err(why) = app.checkpoint_restore(t.id, name)
-                {
-                    app.error(why);
-                }
-            }
+            sheet::keep::rows(ui, app, t.id, unsaved);
         }
 
         // The facts, under the rows.
@@ -190,64 +157,36 @@ impl Studio {
     /// The dialogs a row opened: what goes with a tag into its file, and a
     /// kept tag's name. Drawn once a frame, over whatever page asked.
     pub(in crate::ui) fn tag_action_dialogs(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-        let Some(open) = DIALOG.with(|d| d.borrow().clone()) else { return };
-        let (Dialog::Export(id) | Dialog::Checkpoint(id, _)) = open;
+        sheet::keep::draw(ui, app);
+        let Some(id) = EXPORTS.get() else { return };
         let Some(t) = app.shown_tags().tag(id).cloned() else {
-            DIALOG.with(|d| *d.borrow_mut() = None);
+            EXPORTS.set(None);
             return;
         };
         let mut want = true;
-        let gap = || {
+        let st = &mut self.tags;
+        let dialogs = self.dialogs;
+        controls::dialog(ui, EXPORT, &mut want, [400.0, 0.0], [440.0, 300.0], || {
+            let used = Tip::new("The tags it uses", "Writes every tag it refers to, and what they refer to");
+            check(ui, "tag-export-deps", &used, &mut st.export_dependencies, false, None);
+            let data = Tip::new("Its pictures, sounds and models", "Writes the data kept outside the tag too");
+            check(ui, "tag-export-raw", &data, &mut st.export_resources, false, None);
             let [x, y] = ui.cursor_screen_pos();
             end_at(ui, [x, y + space::WORD]);
-        };
-        match open {
-            Dialog::Export(_) => {
-                let st = &mut self.tags;
-                let dialogs = self.dialogs;
-                controls::dialog(ui, EXPORT, &mut want, [400.0, 0.0], [440.0, 300.0], || {
-                    let used = Tip::new("The tags it uses", "Writes every tag it refers to, and what they refer to");
-                    check(ui, "tag-export-deps", &used, &mut st.export_dependencies, false, None);
-                    let data = Tip::new("Its pictures, sounds and models", "Writes the data kept outside the tag too");
-                    check(ui, "tag-export-raw", &data, &mut st.export_resources, false, None);
-                    gap();
-                    let foot = menu::dialog_foot(ui, "tag-export", "Choose the file\u{2026}", false, None);
-                    if foot == Some(true)
-                        && let Some(out) = sheet::export_dialog(dialogs, &t)
-                    {
-                        actions.push(Action::TagExport {
-                            tags: vec![id],
-                            out: Some(out),
-                            options: ExportOptions { dependencies: st.export_dependencies, resources: st.export_resources },
-                        });
-                    }
-                    foot.is_some()
+            let foot = menu::dialog_foot(ui, "tag-export", "Choose the file\u{2026}", false, None);
+            if foot == Some(true)
+                && let Some(out) = sheet::export_dialog(dialogs, &t)
+            {
+                actions.push(Action::TagExport {
+                    tags: vec![id],
+                    out: Some(out),
+                    options: ExportOptions { dependencies: st.export_dependencies, resources: st.export_resources },
                 });
             }
-            Dialog::Checkpoint(_, mut name) => {
-                controls::dialog(ui, CHECKPOINT, &mut want, [400.0, 0.0], [440.0, 300.0], || {
-                    if ui.is_window_appearing() {
-                        ui.set_keyboard_focus_here();
-                    }
-                    let tip = Tip::new("Name", "What the whole-tag menu lists it by");
-                    TextField::new("tag-checkpoint-name", tip, "A name for it", ui.content_region_avail()[0]).show(ui, &mut name);
-                    gap();
-                    let off = name.trim().is_empty().then_some("Type a name first");
-                    let foot = menu::dialog_foot(ui, "tag-checkpoint", "Keep", false, off);
-                    if foot == Some(true)
-                        && let Err(why) = app.checkpoint_add(id, name.trim())
-                    {
-                        app.error(why);
-                    }
-                    foot.is_some()
-                });
-                if want {
-                    DIALOG.with(|d| *d.borrow_mut() = Some(Dialog::Checkpoint(id, name)));
-                }
-            }
-        }
+            foot.is_some()
+        });
         if !want {
-            DIALOG.with(|d| *d.borrow_mut() = None);
+            EXPORTS.set(None);
         }
     }
 }

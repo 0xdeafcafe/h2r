@@ -1594,8 +1594,7 @@ impl App {
     }
 
     /// The number of the step Undo (`undo`) or Redo of tag `id`'s document
-    /// takes next, whichever stack holds it: for a stack that names its
-    /// own steps (the pose's) to tell whether the step is its.
+    /// takes next, whichever stack holds it.
     pub(super) fn doc_next_serial(&self, id: TagId, undo: bool) -> Option<u64> {
         let top = self.doc_top(id).map(|(_, serial)| serial);
         if undo {

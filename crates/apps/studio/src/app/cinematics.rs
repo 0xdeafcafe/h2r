@@ -1900,6 +1900,12 @@ impl super::App {
         self.cinematics.history.can()
     }
 
+    /// The name of each step of that history, the next one first.
+    pub fn cinematic_steps(&self, undo: bool) -> impl Iterator<Item = &'static str> {
+        let read = self.cinematic_read_current();
+        self.cinematics.history.steps(!undo).filter(move |_| read).map(history::Kind::does)
+    }
+
     /// The tool was last read for the map open now (or for none, with none
     /// open): its history and drafts are this map's.
     fn cinematic_read_current(&self) -> bool {

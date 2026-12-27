@@ -238,6 +238,7 @@ mod tests {
             label: label.into(),
             window: window.into(),
             rect,
+            exact: false,
         };
         Scene {
             items: vec![

@@ -430,10 +430,12 @@ impl Flat<'_> {
     /// The presses that begin something.
     #[allow(clippy::too_many_arguments)]
     fn press(&self, ui: &Ui, view: &mut View, at: [f32; 2], mouse: [f32; 2], grips: &[(Side, Touch)], parts: &[(usize, Touch)], sheet: &Touch, hits: &mut Vec<Hit>) {
-        if !ui.is_window_hovered() || view.hand != Hand::None {
+        // A part that was just pressed is the active one, and its window is
+        // not hovered then.
+        let pressed = sheet.pressed || parts.iter().any(|(_, on)| on.pressed) || grips.iter().any(|(_, on)| on.pressed);
+        if view.hand != Hand::None || !(pressed || ui.is_window_hovered()) {
             return;
         }
-        let pressed = sheet.pressed || parts.iter().any(|(_, on)| on.pressed);
         if ui.is_mouse_clicked(MouseButton::Middle) || pressed && ui.is_key_down(Key::Space) {
             view.hand = Hand::Pan;
             return;

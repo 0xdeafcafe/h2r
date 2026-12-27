@@ -16,11 +16,14 @@ use dear_imgui_rs::sys;
 /// A labelled widget the last frame drew: its full label (with any `##`
 /// id), the name of the window it is in, and its rectangle in points
 /// (`[x0, y0, x1, y1]`).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Item {
     pub label: String,
     pub window: String,
     pub rect: [f32; 4],
+    /// Its place and its width are as they should be, however near another
+    /// and however narrow ([`exact_last_item`]).
+    pub exact: bool,
 }
 
 impl Window {
@@ -144,6 +147,7 @@ unsafe extern "C" fn item_add(
                 label,
                 window: window.clone(),
                 rect,
+                exact: false,
             });
         }
         f.added.insert(id, (rect, window));
@@ -171,6 +175,7 @@ unsafe extern "C" fn item_info(
                 label,
                 window,
                 rect,
+                exact: false,
             });
         }
     });
@@ -195,6 +200,24 @@ pub fn label_last_item(label: &str) {
 /// `<shown>##<label>`, so the text checks measure what is drawn and a find
 /// by the whole label still matches its part. Idle while nothing records.
 pub fn shown_last_item(shown: &str) {
+    last_item(|item| {
+        if !item.label.starts_with(&format!("{shown}##")) {
+            item.label = format!("{shown}##{}", item.label);
+        }
+    });
+}
+
+/// Tells the probe that what decides where the last item is and how wide is
+/// not the layout: a key or a clip stands at its time, two of them as near
+/// as their times are, and the edge between two columns is thin. The checks
+/// of the layout leave its width, its text and another such item over it
+/// alone. Idle while nothing records.
+pub fn exact_last_item() {
+    last_item(|item| item.exact = true);
+}
+
+/// `does` to what was recorded of the last item, if anything was.
+fn last_item(does: impl FnOnce(&mut Item)) {
     // SAFETY: reads the current context on the UI thread.
     let id = unsafe {
         let ctx = sys::igGetCurrentContext();
@@ -207,9 +230,7 @@ pub fn shown_last_item(shown: &str) {
         let mut f = f.borrow_mut();
         let Some((rect, window)) = f.added.get(&id).cloned() else { return };
         if let Some(item) = f.items.iter_mut().rev().find(|i| i.rect == rect && i.window == window) {
-            if !item.label.starts_with(&format!("{shown}##")) {
-                item.label = format!("{shown}##{}", item.label);
-            }
+            does(item);
         }
     });
 }

@@ -26,26 +26,22 @@ use crate::ui::frame::Rect;
 
 pub use crate::viewport::Gpu;
 
-/// The save the disc worker is writing.
-enum Saving {
-    /// The level's, its tags' edits among them.
-    Level(SaveJob),
-    /// The tags' alone, as they were at this revision.
-    Tags(u64),
-}
-
 /// The window's screens and the map they show. One is made with the page.
 pub struct Editor {
     app: App,
     studio: Studio,
-    saving: Option<Saving>,
+    /// The copy of the level that the disc worker is writing, its tags'
+    /// edits in it.
+    saving: Option<SaveJob>,
+    /// Files of the last visit came back since the last frame.
+    came_back: bool,
     /// The tag that came to the front with the map.
     first: Option<Doc>,
 }
 
 impl Editor {
     pub fn new() -> Self {
-        Self { app: App::new(), studio: Studio::new(), saving: None, first: None }
+        Self { app: App::new(), studio: Studio::new(), saving: None, came_back: false, first: None }
     }
 
     /// What there is to open, which Home shows.
@@ -122,40 +118,49 @@ impl Editor {
         self.app.session.is_open().then_some(&self.app.session)
     }
 
-    /// Whether the map has edits no copy has.
-    pub fn edited(&self) -> bool {
+    /// Whether what is placed on the map has edits no copy has.
+    pub fn level_edited(&self) -> bool {
         self.app.map_edited()
     }
 
-    /// What a copy named `name` changes, or nothing without an edit
-    /// (docs/apps/studio-web/web-editor.md, "Saving"). [`Self::saved`] once
-    /// it is written.
+    /// Whether a tag has edits no package has.
+    pub fn tags_edited(&self) -> bool {
+        self.app.tags.has_edits()
+    }
+
+    /// Save the tags' edits into the package saves go to.
+    pub fn save_tags(&mut self) {
+        self.app.dispatch(Action::Save);
+    }
+
+    /// What a copy named `name` changes: the level's edits, and what the
+    /// tags have that the disc's have not, saved in a package or not. Nothing
+    /// where the map is the disc's (docs/apps/studio-web/web-editor.md,
+    /// "Saving"). [`Self::saved`] once it is written.
     pub fn save(&mut self, name: &str) -> Result<Option<Vec<u8>>, String> {
-        if !self.edited() {
+        if !self.level_edited() && !self.app.tags_changed() {
             return Ok(None);
+        }
+        let tags = &self.app.tags;
+        if !tags.copies().is_empty() {
+            return Err("a package that is on adds a tag of its own, and a copy written here can't hold it. Turn the package off, or build it with h2studio".to_owned());
         }
         if self.app.session.is_open() {
             let job = self.app.level_copy(name)?;
             let changes = job.carried().map_err(|e| e.to_string())?;
-            self.saving = Some(Saving::Level(job));
+            self.saving = Some(job);
             return Ok(Some(changes));
         }
-        let tags = &self.app.tags;
         if !(tags.grown().is_empty() && tags.grown_trees().is_empty() && tags.new_strings().is_empty()) {
             return Err("a list is longer or a name is new, and those are written with the level: File > Open the level first".to_owned());
         }
-        self.saving = Some(Saving::Tags(tags.rev()));
         Ok(Some(h2_web::ranges::encode_patches(&tags.patches())))
     }
 
     /// The copy was written, `bytes` long.
     pub fn saved(&mut self, bytes: u64) {
-        match self.saving.take() {
-            Some(Saving::Level(job)) => {
-                self.app.session.landed(&job, &Saved::File(bytes));
-            }
-            Some(Saving::Tags(rev)) => self.app.tags_saved = Some(rev),
-            None => {}
+        if let Some(job) = self.saving.take() {
+            self.app.session.landed(&job, &Saved::File(bytes));
         }
     }
 
@@ -199,6 +204,7 @@ impl Editor {
         self.app.flocks_came_back();
         self.app.time_of_day_came_back();
         self.app.package_files_changed();
+        self.came_back = true;
         if self.app.terrain.sheet().is_none() {
             self.app.desk_mut().terrain_forget();
         }
@@ -355,6 +361,10 @@ impl Editor {
 
     /// One frame over the window from `pos`, `size` big.
     pub fn frame(&mut self, ui: &Ui, gpu: &mut Gpu<'_>, pos: [f32; 2], size: [f32; 2]) {
+        // Once for all of them: a package is several files.
+        if std::mem::take(&mut self.came_back) {
+            self.app.lay_what_came();
+        }
         self.app.read_tables();
         self.app.poll_mixes();
         self.app.poll_reads();

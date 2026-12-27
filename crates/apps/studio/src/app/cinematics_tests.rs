@@ -1024,7 +1024,7 @@ fn cmd_z_on_the_cinematics_page_steps_the_cinematic() {
     }));
     assert!(app.session.is_dirty());
     assert_eq!(app.edit_owner(true), Some(EditOwner::Cinematic));
-    assert_eq!(app.edit_menu_text(true), "Undo in intro");
+    assert_eq!(app.edit_menu_text(true), "Undo Move a camera point");
     app.dispatch(Action::Undo);
     assert_eq!(app.cinematics.level().unwrap().points, points());
     assert!(!app.session.is_dirty());

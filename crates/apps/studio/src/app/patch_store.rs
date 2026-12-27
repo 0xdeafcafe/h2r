@@ -183,6 +183,12 @@ impl App {
         Ok(out)
     }
 
+    /// The class of `map`, when it is known.
+    #[cfg(feature = "native")]
+    pub(super) fn map_class(&mut self, map: &str) -> Option<MapScope> {
+        self.map_classes().ok()?.get(map).copied()
+    }
+
     /// The tree as a world; `None` when there is no Index (no tree, or it
     /// is not built).
     #[cfg(feature = "native")]
@@ -237,11 +243,16 @@ impl App {
             }
         }
         let keys: Vec<TagKey> = list.iter().filter_map(|p| p.key().ok()).collect();
+        // The page knows what kind of map the open one is, from its header.
+        #[cfg(not(feature = "native"))]
+        let class_of = |n: &str| self.map_class(n).unwrap_or(MapScope::Shared);
+        #[cfg(feature = "native")]
+        let class_of = |_: &str| MapScope::Shared;
         let maps = names
             .into_iter()
             .map(|n| {
                 let tags = keys.iter().map(|k| (k.clone(), None)).collect();
-                (n, MapInfo { class: MapScope::Shared, tags })
+                (n.clone(), MapInfo { class: class_of(&n), tags })
             })
             .collect();
         (Arc::new(World { maps, ..World::default() }), false)

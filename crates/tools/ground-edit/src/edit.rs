@@ -178,6 +178,13 @@ impl History {
         self.undone.last().map(|s| s.0.as_str())
     }
 
+    /// The name of each edit Undo (`undo`), or Redo, takes, the next one
+    /// first.
+    pub fn names(&self, undo: bool) -> impl Iterator<Item = &str> {
+        let stack = if undo { &self.done } else { &self.undone };
+        stack.iter().rev().map(|s| s.0.as_str())
+    }
+
     /// Takes the last edit back; `None` when there is none.
     pub fn undo(&mut self, ground: &mut Ground) -> Result<Option<Change>> {
         let Some((_, edit)) = self.done.last() else { return Ok(None) };

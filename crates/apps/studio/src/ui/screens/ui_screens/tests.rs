@@ -52,8 +52,8 @@ fn picked(app: &App) -> Option<(&str, &str)> {
 fn the_page_has_its_tools_its_pictures_and_its_panes() {
     page(|h, app| {
         for part in [
-            "tools-ui-screens>###ui-new",
-            "tools-ui-screens>###ui-states",
+            "tools-ui-screens>##ui-new",
+            "tools-ui-screens>##ui-states",
             "tools-ui-screens>##ui-find",
             "pane-ui-screens-list>###ui-in-ours",
             "win:pane-ui-screens-about",
@@ -142,14 +142,24 @@ fn it_plays_and_another_pick_stands_still() {
         pick(app, 0);
         frames(h, app, 3);
         let rest = app.ui_screens.shot().unwrap().rev;
-        press(h, app, "pane-ui-screens-about>###ui-round", Button::Left);
-        press(h, app, "pane-ui-screens-about>###ui-play", Button::Left);
-        let label = |h: &Headless| h.scene.items.iter().find(|i| i.label.ends_with("###ui-play")).unwrap().label.clone();
-        let playing = label(h);
+        press(h, app, "pane-ui-screens-about>##ui-round", Button::Left);
+        // Why the window goes on drawing, once the list has its pictures.
+        let moves = |h: &mut Headless, app: &mut App| {
+            for _ in 0..600 {
+                if h.studio.busy() != Some("ui-screens") {
+                    break;
+                }
+                frames(h, app, 1);
+            }
+            h.studio.busy()
+        };
+        assert_ne!(moves(h, app), Some("ui-screen"), "nothing moves until it is played");
+        press(h, app, "pane-ui-screens-about>##ui-play", Button::Left);
+        assert_eq!(moves(h, app), Some("ui-screen"), "it moves");
         assert_eq!(app.ui_screens.shot().unwrap().rev, rest, "the picture at rest is left alone");
         pick(app, 1);
         frames(h, app, 3);
-        assert_ne!(label(h), playing, "the next one waits to be played");
+        assert!(!matches!(moves(h, app), Some("ui-screen" | "ui-screens")), "the next one waits to be played");
     });
 }
 

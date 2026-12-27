@@ -234,23 +234,7 @@ impl RecentLevels {
     }
 }
 
-/// Seconds since the Unix epoch.
-pub fn now() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
-}
-
-/// "just now", "5 min ago", "3 h ago", "2 days ago" for a level opened at
-/// `at` when it is `now`.
-pub fn opened_ago(now: u64, at: u64) -> String {
-    let s = now.saturating_sub(at);
-    match s {
-        0..60 => "just now".to_owned(),
-        60..3600 => format!("{} min ago", s / 60),
-        3600..86_400 => format!("{} h ago", s / 3600),
-        86_400..172_800 => "yesterday".to_owned(),
-        _ => format!("{} days ago", s / 86_400),
-    }
-}
+pub use super::dates::{ago as opened_ago, now};
 
 /// The same as Home says it: `Just now`, `20 minutes ago`,
 /// `Yesterday`, `Monday`, `12 December`, by the calendar where the user is.

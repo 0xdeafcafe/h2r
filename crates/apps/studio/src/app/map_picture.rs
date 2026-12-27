@@ -543,6 +543,13 @@ impl App {
         self.map_picture.undone.last().filter(|_| self.picture_followed()).map(|s| s.serial).filter(|serial| *serial > floor)
     }
 
+    /// The number and the label of each of those steps, the next one first.
+    pub(super) fn picture_steps(&self, undo: bool) -> impl Iterator<Item = (u64, &str)> {
+        let stack = if undo { &self.map_picture.steps } else { &self.map_picture.undone };
+        let held = self.picture_followed();
+        stack.iter().rev().filter(move |_| held).map(|s| (s.serial, s.label.as_str()))
+    }
+
     /// Takes that step, and gives its label.
     pub(super) fn level_picture_step(&mut self, undo: bool) -> Result<String, String> {
         let p = &mut self.map_picture;

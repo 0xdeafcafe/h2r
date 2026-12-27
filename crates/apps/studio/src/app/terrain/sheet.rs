@@ -55,6 +55,12 @@ impl Sheet {
         self.history.redo_name()
     }
 
+    /// The name of each edit Undo (`undo`), or Redo, takes, the next one
+    /// first.
+    pub fn names(&self, undo: bool) -> impl Iterator<Item = &str> {
+        self.history.names(undo)
+    }
+
     /// Does `ops`, all or none, without a step for them.
     pub fn attempt(&mut self, ops: &[Op]) -> Result<(Edit, Vec<BlockId>), String> {
         self.rev += 1;

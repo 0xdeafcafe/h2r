@@ -11,8 +11,10 @@ use dear_imgui_rs::{Key, Ui};
 
 use super::row;
 use crate::app::commands::catalogue;
+use crate::app::level_catalog::OpenWith;
+use crate::app::step_names::LISTED;
 use crate::app::world::GameAt;
-use crate::app::{Action, App, crumbs, frame as chain};
+use crate::app::{Action, App, crumbs, frame as chain, tags_side};
 use crate::play::Play;
 use crate::play::mode::Mode;
 use crate::play::{Apply, pair::Request};
@@ -42,6 +44,9 @@ const NARROW: f32 = 900.0;
 /// The rest scroll, so the rows under them are always in reach.
 const TYPES: f32 = 240.0;
 const TYPES_SHOWN: usize = 12;
+
+/// How many levels are held behind Open.
+const RECENT: usize = 10;
 
 /// What the toolbar keeps between frames.
 #[derive(Default)]
@@ -86,9 +91,9 @@ impl Studio {
             bar::gap(ui);
             self.files(ui, app, gpu, y + h, actions);
             bar::gap(ui);
-            self.command(ui, app, "undo", Icon::Undo, actions);
+            self.step(ui, app, true, actions);
             bar::next(ui);
-            self.command(ui, app, "redo", Icon::Redo, actions);
+            self.step(ui, app, false, actions);
             bar::gap(ui);
             self.game(ui, app, if w < NARROW { SETUP_NARROW } else { SETUP }, actions);
             bar::gap(ui);
@@ -106,6 +111,27 @@ impl Studio {
         if Tool::new(&format!("bar-{id}"), icon, d.label, d.explain).key(bound(d)).off(why.as_deref()).show(ui) {
             self.run_command(ui, app, id, actions);
         }
+    }
+
+    /// Undo (`undo`) or Redo, with the steps it would take behind it.
+    fn step(&mut self, ui: &Ui, app: &mut App, undo: bool, actions: &mut Vec<Action>) {
+        let (id, icon, list) = if undo { ("undo", Icon::Undo, "bar-undo-steps") } else { ("redo", Icon::Redo, "bar-redo-steps") };
+        let d = catalogue::get(id);
+        let why = catalogue::off(app, d);
+        let does = app.edit_menu_text(undo);
+        let mut tool = Tool::new(if undo { "bar-undo" } else { "bar-redo" }, icon, d.label, &does).key(bound(d)).off(why.as_deref());
+        if why.is_none() {
+            tool = tool.more();
+        }
+        let hit = tool.answer(ui);
+        if hit == Some(ToolHit::Run) {
+            self.run_command(ui, app, id, actions);
+        }
+        button::fly_out(ui, list, hit == Some(ToolHit::More), || {
+            if let Some(count) = step_rows(ui, app, undo) {
+                actions.push(Action::Steps { undo, count });
+            }
+        });
     }
 
     /// Back, with every place the editor has been behind it, and Forward.
@@ -137,9 +163,16 @@ impl Studio {
         bar::next(ui);
         let at = [ui.cursor_screen_pos()[0], under];
         let d = catalogue::get("maps");
-        let pressed = Tool::new("bar-maps", Icon::Open, "Open a level", d.explain).key(bound(d)).show(ui);
+        let hit = Tool::new("bar-maps", Icon::Open, "Open a level", d.explain).key(bound(d)).more().answer(ui);
+        button::fly_out(ui, "bar-recent", hit == Some(ToolHit::More), || {
+            if let Some(with) = recent_rows(ui, app) {
+                app.leave_home();
+                app.frame.chain.restore(None);
+                actions.push(with.action());
+            }
+        });
         // The menu's Scenarios row and `shell.dialog` ask for it here too.
-        if app.dialogs.take_want_if("scenarios", true) || pressed {
+        if app.dialogs.take_want_if("scenarios", true) || hit == Some(ToolHit::Run) {
             ui.open_popup(chain_row::MAPS_POPUP);
         }
         chain_row::maps_popup(ui, app, &mut self.level_picker, &mut self.map_list, gpu, at);
@@ -409,6 +442,56 @@ fn history_rows(ui: &Ui, app: &mut App) {
     }
 }
 
+/// The steps Undo (`undo`) or Redo takes, the next one first. How many to
+/// take to get to the one picked.
+fn step_rows(ui: &Ui, app: &App, undo: bool) -> Option<usize> {
+    let mut count = None;
+    let steps = app.edit_steps(undo, LISTED + 1);
+    for (i, name) in steps.iter().take(LISTED).enumerate() {
+        let does = match (undo, i) {
+            (true, 0) => "Takes this step back".to_owned(),
+            (false, 0) => "Does this step again".to_owned(),
+            (true, _) => format!("Takes back {} steps, up to and with this one", i + 1),
+            (false, _) => format!("Does {} steps again, up to and with this one", i + 1),
+        };
+        if MenuRow::new(&format!("step-{i}"), &shown(name)).does(&does).show(ui) {
+            count = Some(i + 1);
+        }
+    }
+    if steps.is_empty() {
+        field::note(ui, if undo { "Nothing to undo" } else { "Nothing to redo" });
+    } else if steps.len() > LISTED {
+        field::note(ui, "Older steps come once these are taken");
+    }
+    count
+}
+
+/// The levels opened last, the newest first.
+fn recent_rows(ui: &Ui, app: &mut App) -> Option<OpenWith> {
+    let recent = app.recent_levels();
+    let catalog = app.level_catalog("");
+    let levels = tags_side::resolve(&recent, &catalog);
+    let mut open = None;
+    for level in levels.iter().take(RECENT) {
+        let tip = level.entry.tooltip();
+        let does = if level.entry.current { "This level is open" } else { tip.as_deref().unwrap_or("Opens this level") };
+        let title = shown(&level.entry.title);
+        let row = MenuRow::new(&level.entry.id, &title).does(does).radio(level.entry.current);
+        if row.show(ui) && !level.entry.current {
+            open = Some(level.with.clone());
+        }
+    }
+    if levels.is_empty() {
+        field::note(ui, "No level was opened yet");
+    }
+    open
+}
+
+/// A name as a row's words, which mark a letter with `&`.
+fn shown(name: &str) -> String {
+    name.replacen('&', "&&", 1)
+}
+
 /// The setup in the toolbar's words: `Slayer, 4 bots`.
 fn setup_words(mode: &str, bots: u8) -> String {
     match bots {
@@ -486,6 +569,40 @@ fn setup_rows(ui: &Ui, app: &mut App, play: &mut Play, kept: &mut Setup, doc: &s
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::game_setup::{SetupAction, skulls::SkullsEdit};
+    use crate::headless::{Headless, ONE_CONTEXT};
+    use crate::script::{Button as Press, Step};
+
+    /// Held, Undo lists its steps; the second one takes two back. Redo has
+    /// them after that, and Open its levels.
+    #[test]
+    fn undo_redo_and_open_hold_their_lists() {
+        let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([1400.0, 900.0], 1.0) else { return };
+        let mut app = App::new();
+        app.open_page("skulls").unwrap();
+        for index in [10, 11, 12] {
+            app.dispatch(Action::GameSetup(SetupAction::Skulls(SkullsEdit::Switch { index, on: true })));
+        }
+        h.frames(&mut app, 4).unwrap();
+        let click = |h: &mut Headless, app: &mut App, at: &str, with| {
+            h.step(app, &Step::Click(at.into(), with)).unwrap();
+            h.frames(app, 4).unwrap();
+        };
+        click(&mut h, &mut app, "##studio-bar>##bar-undo", Press::Right);
+        assert!(h.scene.find("###menu-step-2").is_ok() && h.scene.find("###menu-step-3").is_err());
+        click(&mut h, &mut app, "###menu-step-1", Press::Left);
+        assert_eq!(app.game_setup.skulls.set.on.len(), 1);
+        assert!(h.scene.find("###menu-step-0").is_err(), "a pick closes the list");
+        click(&mut h, &mut app, "##studio-bar>##bar-redo", Press::Right);
+        click(&mut h, &mut app, "###menu-step-0", Press::Left);
+        assert_eq!(app.game_setup.skulls.set.on.len(), 2);
+        assert_eq!((app.edit_steps(true, 9).len(), app.edit_steps(false, 9).len()), (2, 1));
+        let front = app.front_page();
+        click(&mut h, &mut app, "##studio-bar>##bar-maps", Press::Right);
+        h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
+        assert_eq!(app.front_page(), front);
+    }
 
     #[test]
     fn the_setup_reads_as_the_toolbar_says_it() {

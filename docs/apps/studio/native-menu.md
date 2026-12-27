@@ -142,11 +142,12 @@ and sets `native_menu`. Each item's tag is its index in `native_menu::flat`.
 Every frame `native_menu_frame` works out
 each item's `State`: enabled, checked and its title. The title is the
 catalogue label, except a `MenuCommand`'s, which is `MenuItem::title`: Undo
-and Redo name the owner they act on ("Undo in ascension") while they can
-run.
+and Redo name the step they take ("Undo Set position"), and whose it is
+when its editor is behind the page in front ("Undo Set position in
+ascension"), while they can run.
 
 `appkit::sync` sets only what changed since the last frame, so AppKit
-sees a `setTitle:` only when an owner changes. The frame then runs the picks queued since
+sees a `setTitle:` only when the step changes. The frame then runs the picks queued since
 (`appkit::take_picks`). The window's row shows the same titles.
 
 The AppKit target records the tag and its destination when the user picks

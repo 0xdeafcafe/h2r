@@ -94,11 +94,6 @@ pub const GATED: &[Gated] = &[
         instead: "the package's page and Tools > Changes make it and export it, and h2studio opens the file",
     },
     Gated {
-        name: "A value for one level alone",
-        why: "it is kept in a package, and a tag's edits here go into the copy of the map",
-        instead: "an edit changes the tag wherever the map uses it",
-    },
-    Gated {
         name: "Saving over the source",
         why: "a page cannot write the visitor's files",
         instead: "File > Save patched copy downloads <map>.edited.map",

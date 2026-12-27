@@ -614,7 +614,7 @@ impl App {
         let pkg = v.package.clone().ok_or("no package here holds the value")?;
         let index = self.level_index(&map);
         let key = (v.tag_ref.clone(), v.path.clone());
-        let class = self.map_classes().ok().and_then(|c| c.get(&map).copied());
+        let class = self.map_class(&map);
         let reaches = |m: &Maps| match m {
             Maps::Scope(MapScope::All) => true,
             Maps::Scope(s) => class.is_none_or(|c| c == *s),
