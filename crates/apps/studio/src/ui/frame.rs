@@ -502,7 +502,6 @@ impl Studio {
             self.sidebar_divider(ui, app, places.sidebar, app.frame.panel.locked);
         }
         match shown {
-            Body::Page(LinkPage::Home) => self.get_started(ui, app, gpu, body, actions),
             Body::Scripts => {
                 self.sidebar_tags.release(app);
                 if app.pairing.input.captured() && !app.game_window.popped() {
@@ -539,48 +538,6 @@ impl Studio {
     /// a screen has panes of its own there.
     fn library_beside(&self, app: &App) -> bool {
         app.library_beside() && !self.shell.has(app, app.front_page())
-    }
-
-    /// Home, the page the window opens on and falls back to
-    /// (docs/apps/studio/home.md): a link page of the strip whose body is
-    /// `first_start`. What it opens leaves it in the strip behind the page
-    /// that came.
-    fn get_started(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: Rect, actions: &mut Vec<Action>) {
-        let _t = crate::perf::span("ui.first_start");
-        let can_resume = app.front_doc().is_some() || app.loaded_map().is_some();
-        let window = pinned(ui.window("##first-start"), r, WindowFlags::empty());
-        let exit = window.build(|| {
-            super::workspace::first_start(
-                ui, app, &mut self.workspace, &self.fonts, self.dialogs, actions, can_resume,
-                &mut self.map_list, gpu,
-            )
-        }).flatten();
-        use super::workspace::HomeExit;
-        match exit {
-            Some(HomeExit::NewScenario) => {
-                use crate::app::commands::menu_bar::WindowItem;
-                self.run_window_item(WindowItem::NewMap, app, actions);
-            }
-            Some(HomeExit::Repository) => {
-                self.workspace.home();
-                show_repository(app);
-            }
-            Some(HomeExit::Packages) => {
-                self.workspace.home();
-                let name = app.write_target_name();
-                app.frame.chain.restore(None);
-                hop(app, Address::Other { kind: "pkg".into(), rest: name });
-            }
-            Some(HomeExit::GameTypes) => {
-                self.workspace.home();
-                actions.push(Action::GameSetup(crate::app::game_setup::SetupAction::Hub(true)));
-            }
-            Some(HomeExit::Editor) => {
-                app.leave_home();
-                self.workspace.home();
-            }
-            None => {}
-        }
     }
 
     /// A link page that draws its own page over the whole width, whatever
@@ -954,7 +911,7 @@ impl Studio {
                         self.run_window_item(WindowItem::CommandBar, app, actions);
                     }
                     Some(EmptyBench::SetUpTags) => {
-                        self.workspace.set_up_tags();
+                        app.frame.home_extract = true;
                         actions.push(Action::ShowHome);
                     }
                     Some(EmptyBench::BrowseLevel) => {

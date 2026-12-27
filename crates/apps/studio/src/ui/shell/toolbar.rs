@@ -174,7 +174,7 @@ impl Studio {
         }
     }
 
-    fn restart_game(&mut self) {
+    pub(in crate::ui) fn restart_game(&mut self) {
         self.play.play.request(Request::EndGame);
         self.play.play.request(Request::StartOwn);
     }

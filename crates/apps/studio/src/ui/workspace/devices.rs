@@ -1223,7 +1223,7 @@ mod tests {
         h.capture(&mut app, 3).unwrap();
         let click = |label: &str| Do::Click(label.into(), Button::Left);
         let has = |h: &Headless, label: &str| h.controls.iter().any(|c| c.label == label);
-        h.step(&mut app, &click("Devices###home-devices")).unwrap();
+        h.step(&mut app, &click("###start-devices")).unwrap();
         // Every device is listed, every step has its row.
         for (i, label) in LABELS.iter().enumerate() {
             assert!(h.scene.find(&format!("{label}###device-target-{i}")).is_ok(), "{label}");
@@ -1289,7 +1289,7 @@ mod tests {
         // brings the one Devices page back as it was left.
         app.dispatch(crate::app::Action::ShowHome);
         h.capture(&mut app, 2).unwrap();
-        assert!(h.scene.find("Devices###home-devices").is_ok());
+        assert!(h.scene.find("###start-devices").is_ok());
         app.window_menus.queued.push(WindowItem::DeviceBuilds);
         h.capture(&mut app, 3).unwrap();
         assert!(has(&h, "Read device logs###device-start-debug"));
@@ -1316,7 +1316,7 @@ mod tests {
         h.capture(&mut app, 3).unwrap();
         let click = |label: &str| Do::Click(label.into(), Button::Left);
         let has = |h: &Headless, label: &str| h.controls.iter().any(|c| c.label == label);
-        h.step(&mut app, &click("Devices###home-devices")).unwrap();
+        h.step(&mut app, &click("###start-devices")).unwrap();
         // Content says how to make a custom map when none is found.
         assert!(has(&h, "New scenario…###device-new-scenario"));
         h.step(&mut app, &click("Data###device-tool-data")).unwrap();

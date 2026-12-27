@@ -57,7 +57,7 @@ pub(crate) mod thing_pictures;
 pub(crate) mod new_map;
 pub mod structure;
 pub mod history;
-mod restore;
+pub(crate) mod restore;
 pub mod hud;
 pub mod kinds;
 pub mod live;

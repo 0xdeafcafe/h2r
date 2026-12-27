@@ -362,7 +362,7 @@ fn main() -> Result<()> {
     if let Some(start) = studio::play::pair::game_start_from_ini(&ini) {
         app.pairing.set_game_start(start);
     }
-    app.frame.aside_folded = studio::app::frame::aside_from_ini(&ini);
+    app.frame.read_ini(&ini);
     app.refresh_packages();
     let disc = editor_core::default_disc(args.source.clone()).filter(|_| !args.no_disc);
     // The Map Pack: --mappack, else $H2_MAPPACK_ISO, else mappack.iso beside
@@ -744,6 +744,7 @@ impl Startup {
             restore_from(app, file);
         } else if self.session {
             app.load_session_snapshot();
+            app.open_last_session();
         }
     }
 }
@@ -1235,7 +1236,7 @@ impl Win {
         ini.push_str(&app.workspace.ini());
         ini.push_str(&studio::play::pair::game_audio_ini(app.pairing.game_audio));
         ini.push_str(&studio::play::pair::game_start_ini(app.pairing.game_start()));
-        ini.push_str(&studio::app::frame::aside_ini(app.frame.aside_folded));
+        ini.push_str(&app.frame.ini());
         if let Err(e) = std::fs::write(ini_path(), ini) {
             eprintln!("h2studio: the layout was not saved: {e}");
         }
@@ -1649,39 +1650,9 @@ impl ApplicationHandler for Runner {
             WindowEvent::PinchGesture { delta, .. } => studio::ui::interact::pinch(delta),
             WindowEvent::HoveredFile(_) => studio::ui::interact::files_hover(true),
             WindowEvent::HoveredFileCancelled => studio::ui::interact::files_hover(false),
-            // A source file (a WAV, a PNG, a model YAML) goes into the
-            // package the Packages bench shows, else the edit target; a map, a disc
-            // image or a folder opens as the source; any other file is
-            // refused with the reason (`app::interact`, `drop.apply`).
             WindowEvent::DroppedFile(path) => {
                 studio::ui::interact::files_hover(false);
-                // A film opens in the player, a screenshot in the viewer
-                // (docs/apps/studio/films.md).
-                // A PNG dropped while the Bitmaps canvas is on show
-                // replaces its image, or the selection
-                // (`Textures::png_drop`, docs/apps/studio/texture-editor.md).
-                if let Some(action) = studio::app::films::opens(&path) {
-                    self.app.dispatch(action);
-                } else if let Some(import) = self.app.textures.png_drop(&path) {
-                    self.app.dispatch(Action::Bitmap(import));
-                } else if let Some(import) = self.app.mix_file_drop(&path) {
-                    // A sound goes on a track of the one in front.
-                    self.app.dispatch(import);
-                } else if let Some(shot) = self.app.cinematic_file_drop(&path) {
-                    // A camera animation is a shot of the cinematic in front.
-                    for action in shot {
-                        self.app.dispatch(action);
-                    }
-                } else {
-                    let package = match self.app.frame.chain.current().map(|l| &l.address) {
-                        Some(studio::app::graph::Address::Other { kind, rest }) if kind == "pkg" => Some(rest.clone()),
-                        _ => None,
-                    };
-                    self.app.dispatch(Action::Drop {
-                        payload: studio::app::interact::Payload::Files(vec![path]),
-                        target: studio::app::interact::Target::Window { package },
-                    });
-                }
+                self.app.take_file(path);
             }
             WindowEvent::RedrawRequested => {
                 if let Err(e) = win.redraw(&mut self.app, &mut self.api) {

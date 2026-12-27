@@ -358,7 +358,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SESSION_SAFE_START,
-        "Answer the safe start ick offers after a run that did not end, as Home's buttons do: safe keeps the default layout and starts no game (the held session is dropped and the next clean close writes over it), restore applies the session the crashed run left. REFUSED when no safe start is on offer (session.status safe_start is null)",
+        "Answer the safe start ick offers after a run that did not end, as the Start page's buttons do: safe keeps the default layout and starts no game (the held session is dropped and the next clean close writes over it), restore applies the session the crashed run left. REFUSED when no safe start is on offer (session.status safe_start is null)",
         r#"{"choice":"safe|restore"}"#,
         r#"{"choice":"safe|restore","restored":"boolean (a held session was applied)","tool":"string","home":"boolean"}"#,
         r#"{"choice":"safe"}"#,
@@ -372,7 +372,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::GET_STARTED_CONTINUE,
-        "Home's Continue: check the held session and reopen it (App::continue_session). The game is never started and its own window never reopened. REFUSED with the blockers when it does not check out, or when no session is held; the session stays held until its level lands",
+        "The Start page's Carry on: check the held session and reopen it (App::continue_session). The game is never started and its own window never reopened. REFUSED with the blockers when it does not check out, or when no session is held; the session stays held until its level lands",
         "{}",
         r#"{"continue":"the plan it applied, as get_started.read words it","home":"boolean","tool":"string"}"#,
         "{}",
@@ -2097,8 +2097,8 @@ impl Api {
     }
 }
 
-/// `get_started.read` and `get_started.continue`: Home's state and
-/// its Continue (`ui/workspace/get_started.rs`, `app/restore.rs`).
+/// `get_started.read` and `get_started.continue`: the Start Page's state and
+/// its Carry on (`ui/screens/start/`, `app/restore.rs`).
 fn get_started(app: &mut App, method: &str) -> Reply {
     match method {
         m::GET_STARTED_READ => Ok(json!({
@@ -2119,7 +2119,7 @@ fn get_started(app: &mut App, method: &str) -> Reply {
     }
 }
 
-/// `session.safe_start`: Home's Start safe ([`App::keep_safe_start`]) or
+/// `session.safe_start`: The Start Page's Start safe ([`App::keep_safe_start`]) or
 /// Restore last session ([`App::restore_after_crash`]).
 fn safe_start(app: &mut App, p: &P) -> Reply {
     let choice = p.str("choice")?;

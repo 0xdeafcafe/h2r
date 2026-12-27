@@ -193,13 +193,13 @@ impl LinkPage {
 
     /// A pinned link stays in the strip even with another page open.
     pub fn close_off(self) -> Option<&'static str> {
-        (self == LinkPage::Home).then_some("Home is pinned and cannot be closed")
+        (self == LinkPage::Home).then_some("Start is pinned and cannot be closed")
     }
 
     /// Its name in the strip.
     pub fn title(self) -> &'static str {
         match self {
-            LinkPage::Home => "Home",
+            LinkPage::Home => "Start",
             LinkPage::Vr => "VR",
             LinkPage::Session => "Session",
             LinkPage::Rendering => "Rendering",

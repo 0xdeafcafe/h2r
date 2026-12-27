@@ -3146,13 +3146,13 @@ mod tests {
             assert!(app.home_front());
             assert_eq!(app.frame.body_drawn, Some("page:home"));
             h.scene.find("##document-tabs>###page-home").unwrap();
-            h.scene.find("win:##first-start").unwrap();
+            h.scene.find("win:screen-start").unwrap();
             h.scene.find("###get-started-open").unwrap();
-            // The library does not stand beside Home: asked for, it lies over the page.
-            assert!(!h.scene.windows.iter().any(|w| w.name.contains("tag-library")), "the library does not stand beside Home");
+            // The library does not stand beside the Start Page until it is asked for.
+            assert!(!h.scene.windows.iter().any(|w| w.name.contains("pane-start-library")), "the library does not stand beside the Start Page");
             app.show_library(None);
             h.frames(&mut app, 2).unwrap();
-            h.scene.find("tag-library>###tag-library-scope-0").unwrap();
+            h.scene.find("###library-scope").unwrap();
             assert!(app.home_front(), "showing the library changes no page");
             app.frame.library.fold();
             h.frames(&mut app, 1).unwrap();

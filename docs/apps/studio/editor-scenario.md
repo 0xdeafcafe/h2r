@@ -273,9 +273,9 @@ official pictures are in the repository.
 **A map with no picture** draws one placeholder wherever a level is
 shown: the designed poster (`theme::welcome::poster`, its tone by game and
 mode from `welcome::poster_of`: a wash, a ring's arc on the horizon and
-the level kind's glyph). Home's hero and recent cards and the Open
-level picker's cards (`theme::map_card` with `MapCardLook::poster`) use
-it. A source card (Import, unsupported) keeps its glyph. The World
+the level kind's glyph). The Games page's cards and the Open
+level picker's (`theme::map_card` with `MapCardLook::poster`) use
+it; the Start Page draws the kit's (`kit::card::Shot`). A source card (Import, unsupported) keeps its glyph. The World
 panel's level card (`App::level_card`) shows a store level's picture
 (`App::store_level_card`) as it shows a disc map's.
 
@@ -427,8 +427,8 @@ and saves one edit.
 
 ### New maps
 
-**File > New scenario…** (also **File > New > New scenario...**, Home's **New
-map** and `shell.dialog {id: "new-map"}`) opens one dialog, built from
+**File > New scenario…** (also **File > New > New scenario...**, the Start Page's
+**New** and `shell.dialog {id: "new-map"}`) opens one dialog, built from
 the shared controls (`ui/new_map_dialog.rs`):
 
 | Part | What it is |

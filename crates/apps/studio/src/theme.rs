@@ -40,7 +40,7 @@ pub const TITLE_SIZE: f32 = 15.0;
 pub const PANE_TITLE_SIZE: f32 = 12.0;
 /// Chip and badge text and key caps, Medium.
 pub const MICRO_SIZE: f32 = 11.0;
-/// Home's greeting and the Agent's setup only: one per screen.
+/// The Start Page's name and the Agent's setup only: one per screen.
 pub const HERO_SIZE: f32 = 30.0;
 /// Code (JetBrains Mono): hex, digests, paths in a well.
 pub const CODE_SIZE: f32 = 12.0;
@@ -87,7 +87,7 @@ pub struct Fonts {
     pub pane_title: FontId,
     /// Selawik at [`MICRO_SIZE`]: chip and badge text, key caps.
     pub micro: FontId,
-    /// Selawik Semilight at [`HERO_SIZE`]: Home's greeting, the Agent's setup.
+    /// Selawik Semilight at [`HERO_SIZE`]: the Start Page's name, the Agent's setup.
     pub hero: FontId,
     /// The Lucide icons on their own (Inter merged in after them), for
     /// glyphs at sizes other than 13 through `push_font_with_size`; its
@@ -5010,7 +5010,7 @@ pub(crate) fn map_card(ui: &Ui, label: &str, card: &MapCardLook<'_>) -> bool {
     clicked
 }
 
-// ---- Home (docs/apps/studio/design-standards.md, "Home") ----
+// ---- Level cards (docs/apps/studio/design-interaction.md, "Level cards") ----
 
 pub mod welcome;
 
@@ -5050,22 +5050,13 @@ pub fn title(ui: &Ui, fonts: &Fonts, text: &str) {
     ui.text(text);
 }
 
-/// Left-aligned ick wordmark, centred on the heading's midline. Returns
-/// the right edge so the kit name can follow it at any font scale.
-pub fn wordmark(ui: &Ui, [x, mid]: [f32; 2]) -> f32 {
-    let _font = push_title_at(ui, 36.0);
-    let name = crate::brand::PRODUCT;
-    paint().add_text([x, (mid - ui.text_line_height() * 0.5).round()], ink(TEXT), name);
-    x + ui.calc_text_size(name)[0]
-}
-
 /// A caption: 12 pt, dim unless `colour` is given.
 pub fn caption(ui: &Ui, fonts: &Fonts, text: &str, colour: Option<[f32; 4]>) {
     let _font = ui.push_font(fonts.caption);
     ui.text_colored(colour.unwrap_or(DIM), text);
 }
 
-/// A hero line: SemiBold 22, Home's greeting and the Agent's setup only
+/// A hero line: the Start Page's name and the Agent's setup only
 /// (one per screen).
 pub fn hero(ui: &Ui, fonts: &Fonts, text: &str) {
     let _font = ui.push_font(fonts.hero);

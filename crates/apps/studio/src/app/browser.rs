@@ -67,6 +67,13 @@ pub mod frame {
     pub struct Library {
         pub focus: bool,
         pub inside: bool,
+        pub overlay: bool,
+    }
+
+    impl Library {
+        pub fn fold(&mut self) {
+            self.overlay = false;
+        }
     }
 }
 

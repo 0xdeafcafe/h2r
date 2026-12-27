@@ -416,7 +416,7 @@ card's click dispatch the same action as the picker.
 
 The sidebar shows library setup and indexing messages in **All tags**
 (`ui/library.rs`, `app/tags_side.rs`). **No tag library yet** offers
-**Set up tag library**, which opens the setup form on Home.
+**Set up tag library**, which has the Start Page ask for the disc.
 With a level open, the level's scope
 can list the level's tags while the library builds.
 

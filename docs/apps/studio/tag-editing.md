@@ -157,7 +157,7 @@ switch goes to Bytes, and to the editor of the tag's kind where it has one.
 
 Alt+Cmd+0 and `tag.view {aside_folded}` fold the panes at the right away and
 bring them back, for every tag, kept in the layout's file
-(`frame::aside_ini`).
+(`Frame::ini`).
 
 A sound, a picture, an animation, a level, a string table, a HUD and a
 screen have a page of their own: a head, the tabs and the kind's editor
