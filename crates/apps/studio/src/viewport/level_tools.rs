@@ -283,9 +283,8 @@ impl ViewportView {
         terrain_tool::overlay(ui, &stage.desk(), camera, origin, size, by_game);
         // The building in hand, and the arrows it is pulled by.
         self.tools.building.overlay(ui, &stage.desk(), camera, origin, size, by_game);
-        // The Path tool's curves and points, and its piece picker.
+        // The Path tool's curves and points.
         path_tool::overlay(ui, &mut stage.desk_mut(), camera, origin, size, by_game);
-        stage.path_pieces(ui);
         // The time-of-day bar along the foot and the sun's handle in the sky.
         let (over_day, using_day) =
             if self.tools.no_daylight { (false, false) } else { self.tools.daylight.run(ui, stage, origin, size, camera) };

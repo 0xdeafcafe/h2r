@@ -449,7 +449,7 @@ fn set(app: &mut App, p: &P) -> Reply {
     let field = p.str("field")?;
     let value = p.get("value").ok_or_else(|| err(code::INVALID_PARAMS, "value is required"))?;
     // The screen's own route, so it is a step of its Undo.
-    app.package_set(name, element, &[(field.to_owned(), value.clone())], None).map_err(|e| err(code::REFUSED, e))?;
+    app.package_put(name, element, &[(field.to_owned(), value.clone())], None).map_err(|e| err(code::REFUSED, e))?;
     let hud = preview_hud(app, name)?.0;
     let mut src = Source::synthetic().map_err(failed)?;
     let differs: Vec<Value> = departures(&mut src, &hud)

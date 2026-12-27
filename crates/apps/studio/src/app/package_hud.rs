@@ -464,14 +464,14 @@ impl App {
             PackageHudAction::Pick(piece) => self.package_huds.picked = piece,
             PackageHudAction::Layout(to) => self.package_huds.layout = to.min(LAYOUTS.len() - 1),
             PackageHudAction::State(to) => self.package_huds.state = to,
-            PackageHudAction::Set { piece, fields, run } => self.package_set(name, &piece, &fields, run)?,
+            PackageHudAction::Set { piece, fields, run } => self.package_put(name, &piece, &fields, run)?,
             PackageHudAction::PutBack(piece) => self.package_put_back(name, &piece)?,
         }
         Ok(())
     }
 
     /// Sets fields of `piece` in the file, as one step.
-    pub fn package_set(&mut self, name: &str, piece: &str, fields: &[(String, Json)], run: Option<u64>) -> Result<(), String> {
+    pub fn package_put(&mut self, name: &str, piece: &str, fields: &[(String, Json)], run: Option<u64>) -> Result<(), String> {
         self.package_follow(name)?;
         let mut text = self.package_huds.open.as_ref().map(|o| o.text.clone()).unwrap_or_default();
         if let Some(why) = Self::package_refusal(name) {
@@ -494,7 +494,7 @@ impl App {
         let (old, new) = (first.why(piece), read.why(piece));
         let changed = FIELDS.into_iter().map(|f| (f, field(was, old, f), field(now, new, f))).filter(|(_, was, now)| was != now);
         let fields: Vec<_> = changed.map(|(f, was, _)| (f.to_owned(), was)).collect();
-        self.package_set(name, piece, &fields, None)
+        self.package_put(name, piece, &fields, None)
     }
 
     fn package_write(&mut self, name: &str, text: String, run: Option<u64>) -> Result<(), String> {

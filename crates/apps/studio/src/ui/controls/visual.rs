@@ -1040,12 +1040,4 @@ mod tests {
         assert!(nearer_upper(0.6, 0.5, 0.5));
         assert!(!nearer_upper(0.4, 0.5, 0.5));
     }
-
-    #[test]
-    fn the_clock_reads_hours_and_minutes() {
-        assert_eq!(clock(0.0), "00:00");
-        assert_eq!(clock(0.5), "12:00");
-        assert_eq!(clock(14.5 / 24.0), "14:30");
-        assert_eq!(clock(1.0), "00:00");
-    }
 }

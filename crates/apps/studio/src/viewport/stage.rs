@@ -120,8 +120,6 @@ pub(crate) trait Stage {
     /// Looks along the track at `pitch` degrees.
     fn camera_track_scrub(&mut self, _pitch: f32) {}
 
-    /// The Path tool's list of pieces, a dialog over the picture.
-    fn path_pieces(&mut self, _ui: &Ui) {}
     /// The menu of the camera track `asset`'s points, as the popup `id`.
     fn camera_track_menu(&mut self, _ui: &Ui, _asset: &str, _id: &str) {}
     /// The menu of a package cinematic's handles, as the popup `id`.

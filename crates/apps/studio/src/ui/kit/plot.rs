@@ -184,9 +184,7 @@ impl Plot<'_> {
             let (Some(one), Some(two)) = (p.within, q.within) else { continue };
             let up = [scale.at(p.x, p.y + one), scale.at(q.x, q.y + two)];
             let down = [scale.at(p.x, p.y - one), scale.at(q.x, q.y - two)];
-            let ink = theme::faded(t::ACCENT, 0.18);
-            dl.add_triangle(up[0], up[1], down[0], ink).filled(true).build();
-            dl.add_triangle(up[1], down[1], down[0], ink).filled(true).build();
+            dl.add_poly(&[up[0], up[1], down[1], down[0]], theme::faded(t::ACCENT, 0.18));
         }
         // A band has no width at a point that stands alone.
         if let ([p], [at]) = (self.points, ats.as_slice())
