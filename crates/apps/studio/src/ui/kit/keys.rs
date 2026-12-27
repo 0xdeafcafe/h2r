@@ -102,6 +102,40 @@ fn steer(on: bool) {
     }
 }
 
+/// `draw` a part that is only seen: for it no key is pressed, no button is
+/// down or let go, nothing is carried and no key's label is up. The pointer
+/// and the wheel stay, so it scrolls and its tips show.
+pub(crate) fn seen<T>(draw: impl FnOnce() -> T) -> T {
+    let up = KEYS.with(|k| std::mem::take(&mut k.borrow_mut().up));
+    let carried = super::drag::set_down();
+    // SAFETY: edits the current context's IO on the UI thread, inside a
+    // frame. Dear ImGui reads all of it from here as parts draw, and it is
+    // put back before the frame goes on.
+    let kept = unsafe {
+        let io = &mut *sys::igGetIO_Nil();
+        let kept = (io.KeysData, [io.KeyCtrl, io.KeyShift, io.KeyAlt, io.KeySuper], io.KeyMods);
+        let buttons = (io.MouseDown, io.MouseClicked, io.MouseReleased, io.MouseDoubleClicked, io.MouseClickedCount, io.MouseDownDuration);
+        for key in &mut io.KeysData {
+            (key.Down, key.DownDuration, key.DownDurationPrev) = (false, -1.0, -1.0);
+        }
+        (io.KeyCtrl, io.KeyShift, io.KeyAlt, io.KeySuper, io.KeyMods) = (false, false, false, false, 0);
+        (io.MouseDown, io.MouseClicked, io.MouseReleased, io.MouseDoubleClicked) = ([false; 5], [false; 5], [false; 5], [false; 5]);
+        (io.MouseClickedCount, io.MouseDownDuration) = ([0; 5], [-1.0; 5]);
+        (kept, buttons)
+    };
+    let out = draw();
+    // SAFETY: as above.
+    unsafe {
+        let io = &mut *sys::igGetIO_Nil();
+        let ((keys, held, mods), buttons) = kept;
+        (io.KeysData, [io.KeyCtrl, io.KeyShift, io.KeyAlt, io.KeySuper], io.KeyMods) = (keys, held, mods);
+        (io.MouseDown, io.MouseClicked, io.MouseReleased, io.MouseDoubleClicked, io.MouseClickedCount, io.MouseDownDuration) = buttons;
+    }
+    super::drag::pick_up(carried);
+    KEYS.with(|k| k.borrow_mut().up = up);
+    out
+}
+
 /// Give the keyboard to what a page's own key is opening (a menu, a pane),
 /// so the arrows and Return are its rows'.
 pub(crate) fn take() {

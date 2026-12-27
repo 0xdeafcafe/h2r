@@ -37,6 +37,9 @@ pub(crate) enum Pin {
     Dock,
     /// Lifts a docked one off the page.
     Float,
+    /// There is none: the title is of half a split view, and its cross leaves
+    /// the other half alone.
+    Half,
 }
 
 impl Pin {
@@ -45,7 +48,7 @@ impl Pin {
             Pin::Hide => ("Hide", "Slides the pane away to the window's edge"),
             Pin::Dock => ("Pin", "Docks it at the side. It follows the field you pick"),
             Pin::Float => ("Unpin", "Lifts it off the side, to stand beside its field"),
-            Pin::None | Pin::Keep => ("Pin", "Keeps the pane open"),
+            Pin::None | Pin::Keep | Pin::Half => ("Pin", "Keeps the pane open"),
         }
     }
 }
@@ -75,6 +78,7 @@ impl Title<'_> {
             Pin::Hide | Pin::Keep => "Closes the pane. Window brings it back",
             Pin::Dock | Pin::Float => "Closes it. What is picked stays",
             Pin::None => "Closes it",
+            Pin::Half => "Shows the other document alone. Both stay open",
         };
         let [x, y] = ui.cursor_screen_pos();
         let b = [x + width, y + size::PANE_TITLE];
@@ -83,7 +87,7 @@ impl Title<'_> {
         let pin = self.pin.words();
         let all = [
             (self.menu, Icon::Down, "Pane menu", "What the pane can do, and where it can go", PaneHit::Menu),
-            (self.pin != Pin::None, Icon::Pin, pin.0, pin.1, PaneHit::Pin),
+            (!matches!(self.pin, Pin::None | Pin::Half), Icon::Pin, pin.0, pin.1, PaneHit::Pin),
             (self.closes, Icon::Close, "Close", closes, PaneHit::Close),
         ];
         let tools = all.iter().filter(|(has, ..)| *has).count() as f32 * size::FIELD + 2.0;
@@ -253,22 +257,37 @@ fn side_of(at: [f32; 2], size: [f32; 2]) -> Side {
 /// of the sides that are `takes`n: the nearest one, else the middle. Where
 /// it was let go, and its id.
 pub(crate) fn dock_guide(ui: &Ui, a: [f32; 2], b: [f32; 2], of: &str, takes: impl Fn(Side) -> bool) -> Option<(Side, String)> {
+    guide(ui, a, b, of, |side, _| {
+        takes(side).then(|| {
+            Ok(match side {
+                Side::Left => "Dock at the left",
+                Side::Right => "Dock at the right",
+                Side::Top => "Dock at the top",
+                Side::Foot => "Dock at the bottom",
+                Side::Middle => "Add as a tab here",
+            }
+            .to_owned())
+        })
+    })
+}
+
+/// The same for anything carried by its key: `takes` says what a drop at a
+/// side does or why it can't, and `None` leaves the side out.
+pub(crate) fn guide(ui: &Ui, a: [f32; 2], b: [f32; 2], of: &str, takes: impl Fn(Side, &str) -> Option<Result<String, String>>) -> Option<(Side, String)> {
     let mouse = ui.io().mouse_pos();
     let area = [b[0] - a[0], b[1] - a[1]];
     let near = side_of([mouse[0] - a[0], mouse[1] - a[1]], area);
-    let side = [near, Side::Middle].into_iter().find(|side| takes(*side))?;
+    let mut lands = None;
     let dropped = drag::land(ui, a, b, |c| match &c.what {
-        Cargo::Entry { of: from, .. } if from == of => Some(Ok(match side {
-            Side::Left => "Dock at the left",
-            Side::Right => "Dock at the right",
-            Side::Top => "Dock at the top",
-            Side::Foot => "Dock at the bottom",
-            Side::Middle => "Add as a tab here",
+        Cargo::Entry { of: from, key } if from == of => {
+            let (side, said) = [near, Side::Middle].into_iter().find_map(|side| Some((side, takes(side, key)?)))?;
+            lands = said.is_ok().then_some(side);
+            Some(said)
         }
-        .into())),
         _ => None,
     });
-    if drag::carries(of) && ui.is_mouse_hovering_rect(a, b) {
+    let side = lands?;
+    if ui.is_mouse_hovering_rect(a, b) {
         let (mut p, mut q) = (a, b);
         match side {
             Side::Left => q[0] = a[0] + area[0] * 0.5,
