@@ -1,8 +1,7 @@
 // Remembering the visitor's disc between visits, where the browser can
 // (the File System Access API: Chromium browsers). The handle to their own
-// file or folder is kept in this site's IndexedDB. Opening it again asks the browser for permission, which needs a
-// click, so the home screen offers "Continue with ..." rather than opening
-// it by itself. Elsewhere the page keeps using a plain file input. The
+// file or folder is kept in this site's IndexedDB. An allowed handle can be read on startup. A handle that
+// needs the browser to ask again waits for a click. Elsewhere the page keeps using a plain file input. The
 // record also keeps how the disc's last boot went (./bootMark.ts): a disc
 // whose boot broke is not started by itself again.
 
@@ -21,10 +20,10 @@ interface Permissioned {
   requestPermission?(o: { mode: "read" }): Promise<PermissionState>;
 }
 
-const w = window as unknown as PickerWindow;
+const w = globalThis as unknown as PickerWindow;
 
 /** Whether this browser can keep a disc between visits. */
-export const canRemember = () => typeof w.showOpenFilePicker === "function" && typeof w.showDirectoryPicker === "function" && "indexedDB" in window;
+export const canRemember = () => typeof w.showOpenFilePicker === "function" && typeof w.showDirectoryPicker === "function" && "indexedDB" in globalThis;
 
 export interface Remembered extends Marked { handle: Handle }
 
@@ -126,12 +125,15 @@ export async function grant(r: Remembered): Promise<boolean> {
   return (await p.queryPermission?.(ask)) === "granted" || (await p.requestPermission?.(ask)) === "granted";
 }
 
-/** The remembered disc's files, asking the browser for permission again. Call from a click. */
-export async function reopen(r: Remembered): Promise<File[]> {
+/** The remembered disc's files. Only a click may request permission. */
+export async function reopen(r: Remembered, ask: boolean): Promise<File[] | null> {
   const p = r.handle as unknown as Permissioned;
-  const ask = { mode: "read" as const };
-  if ((await p.queryPermission?.(ask)) !== "granted" && (await p.requestPermission?.(ask)) !== "granted") {
-    throw new Error(`The browser didn't allow reading ${r.name} again. Open it from the menu instead.`);
+  const mode = { mode: "read" as const };
+  if ((await p.queryPermission?.(mode)) !== "granted") {
+    if (!ask) return null;
+    if ((await p.requestPermission?.(mode)) !== "granted") {
+      throw new Error(`The browser didn't allow reading ${r.name} again. Open it from the menu instead.`);
+    }
   }
   if (r.handle.kind === "file") return [await r.handle.getFile()];
   return filesIn(r.handle);

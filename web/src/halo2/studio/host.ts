@@ -14,7 +14,9 @@
 
 import { ask, open, type Opened, type Where } from "../disc";
 import type { DiscFile, DocLaid, DocOpened, DocPatched, DocSaved, DocSummed, FilesRead, LevelFile, ScenarioOpened, StructureExported } from "../protocol";
-import { canRemember, last, pickFolder, pickIso, reopen, type Remembered } from "../remember";
+import { canRemember, pickFolder, pickIso } from "../remember";
+import { browserDisc, readChoice, type DiscChoice } from "../browserDisc";
+import { pick } from "../files";
 import type { MapReport } from "../report";
 import { buildings, stopCut } from "./buildings";
 import { keep, kept as keptFiles } from "./kept";
@@ -34,7 +36,9 @@ let laid: { map: MapReport; handle: number } | null = null;
 /** The open map when it was built here (madeMaps.ts), as a file of the
  * worker's: no disc has it. */
 let made: { map: MapReport; handle: number } | null = null;
-let kept: Remembered | null = null;
+const discs = browserDisc();
+let kept: DiscChoice | null = null;
+let discTurn = 0;
 
 /** Where the worker finds `map` as it is with no patch laid over it. */
 const bareOf = (disc: Opened, map: MapReport): Where => (made?.map === map ? { handle: made.handle } : disc.where(map));
@@ -49,14 +53,19 @@ const fail = (e: unknown) => {
   push({ kind: "failed", why: (e as Error).message ?? String(e) });
 };
 
-async function remember() {
-  kept = await last();
-  push({ kind: "remembered", name: kept?.name ?? null });
+async function remember(startup = false) {
+  const turn = discTurn;
+  const found = await discs.resolve();
+  if (turn !== discTurn) return;
+  kept = found;
+  push({ kind: "remembered", name: found?.record.name ?? null });
+  if (startup && found?.files) await openFiles(found.files, found.record.name);
 }
 
 /** Open what was picked or dropped as the disc, and list its maps. */
 async function openFiles(files: File[], name: string) {
   if (files.length === 0) return;
+  discTurn++;
   push({ kind: "reading", name });
   stopCut();
   stopLists();
@@ -66,6 +75,8 @@ async function openFiles(files: File[], name: string) {
   opened = await open(files, (p) => {
     if (p.step === "maps" && p.current) push({ kind: "reading", name: `${name}: ${p.current} (${p.done + 1} of ${p.total})` });
   });
+  const source = pick(files);
+  discs.offer(source.kind === "iso" ? source.image : null);
   maps = opened.report.maps;
   current = null;
   // The worker let go of every file with the disc before.
@@ -336,25 +347,28 @@ const folderName = (files: File[]) => files[0]?.webkitRelativePath.split("/")[0]
 async function request(kind: string, text: string, bytes?: Uint8Array) {
   switch (kind) {
     case "pickDisc": {
+      discTurn++;
       const files = canRemember() ? await pickIso() : await input(".iso,.xiso", false);
       await openFiles(files, nameOf(files));
       await remember();
       break;
     }
     case "pickFolder": {
+      discTurn++;
       const files = canRemember() ? await pickFolder() : await input("", true);
       await openFiles(files, folderName(files));
       await remember();
       break;
     }
     case "pickMap": {
+      discTurn++;
       const files = await input(".map", false);
       await openFiles(files, nameOf(files));
       break;
     }
     case "continue":
       if (!kept) throw new Error("This browser has no disc remembered.");
-      await openFiles(await reopen(kept), kept.name);
+      await openFiles(await readChoice(kept) ?? [], kept.record.name);
       break;
     case "openMap":
       await openMap(JSON.parse(text) as MapAsk, bytes);
@@ -506,6 +520,6 @@ export function install(canvas: HTMLElement) {
   };
   (globalThis as unknown as { h2rStudioHost: StudioHost }).h2rStudioHost = host;
   listenForDrops(canvas);
-  remember().catch(() => {});
+  remember(true).catch(fail);
   keptFiles().then((files) => queue.push(...files.map((f) => ({ kind: "kept" as const, ...f })))).catch(fail);
 }

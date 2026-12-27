@@ -24,7 +24,8 @@ import { IDLE_SECONDS, inRoom, leaveBy, phaseOf, viewSeat, wheelStep, type Phase
 import { BACK_KEYS, listNav } from "./nav";
 import { headOf, identifyIso, open, type Opened, type Progress } from "./disc";
 import { HEAD_LEN, sortFolder, type Found } from "./discFolder";
-import { pathOf } from "./files";
+import { pathOf, pick } from "./files";
+import { browserDisc, readChoice, type DiscChoice } from "./browserDisc";
 import { canBoot, check } from "./report";
 import { roomLaunch } from "./liftedRun";
 import { LiftedGame, type GameStage, type InstallReport } from "./LiftedGame";
@@ -34,7 +35,7 @@ import type { MessageButton } from "../xdash/message";
 import { LEVEL_MOVE } from "../xdash/level";
 import { Report } from "./DiscReport";
 import { BIOS_SECONDS } from "./bios";
-import { canRemember, discId, forget, forgetExtra, last, lastExtras, discardLegacyScore, mark, pickExtra, pickFolder, pickIso, reopen, reopenExtra, type Remembered } from "./remember";
+import { canRemember, discId, forget, forgetExtra, last, lastExtras, discardLegacyScore, mark, pickExtra, pickFolder, pickIso, reopenExtra, type Remembered } from "./remember";
 import { EXTRA_INFO, EXTRA_KINDS, addDisc, addedDiscs, extraImage, onDiscs, removeDisc, setFolders, type ExtraKind } from "./extraDiscs";
 import { FINE_SECONDS, abandoned, broke, brokeText, fine, lastFailure, mayStartByItself, shortReason, started, type DiscId } from "./bootMark";
 import { INTRO, NO_INTRO, canSkip, introDone, introHolds, introStart, introStep, introStopped, tvShows, type IntroEvent } from "./introState";
@@ -146,7 +147,7 @@ export function Home(props: { where: Accessor<Where> }) {
   const [failure, setFailure] = createSignal<{ step: InstallStepKey; text: string } | null>(null);
   /** A remembered disc waiting on the browser's permission: AskQuestion on
    * the TV over the CD player at 0%, its YES the gesture `reopen` needs. */
-  const [waiting, setWaiting] = createSignal<Remembered | null>(null, { equals: false });
+  const [waiting, setWaiting] = createSignal<DiscChoice | null>(null, { equals: false });
   /** Where the camera is while the game comes up (the view in force): at
    * the TV, inside its glass, or back on the couch (` or the touchpad). */
   const [seat, setSeat] = createSignal<Seat>(fromGames ? "glass" : "tv");
@@ -158,7 +159,10 @@ export function Home(props: { where: Accessor<Where> }) {
    * (a message holds the replica's level change, so it waits for the flight). */
   const [onCd, setOnCd] = createSignal(false);
   const [drag, setDrag] = createSignal(false);
-  const [kept, setKept] = createSignal<Remembered | null>(null);
+  const discs = browserDisc();
+  const [choice, setChoice] = createSignal<DiscChoice | null>(null);
+  const kept = () => choice()?.record ?? null;
+  let discTurn = 0;
   /** How far the game has come up (LiftedGame's stages). */
   const [stage, setStage] = createSignal<GameStage | null>(null);
   // How far the game's download and build have got (LiftedGame's `onInstall`).
@@ -216,11 +220,11 @@ export function Home(props: { where: Accessor<Where> }) {
   let gone = false;
   onMount(() => {
     const owner = getOwner();
-    if (DEMO === "ask") void import("./roomDemo").then(({ demoRemembered }) => setWaiting(demoRemembered()));
+    if (DEMO === "ask") void import("./roomDemo").then(({ demoRemembered }) => setWaiting({ source: "handle", record: demoRemembered(), files: null }));
     if (DEMO === "reading") { setBusy("Reading the disc image"); setProg({ step: "maps", done: 5, total: 13, current: "coagulation.map" }); }
     if (DEMO === "disc" || DEMO === "boot" || DEMO === "launch" || DEMO === "quit") void import("./roomDemo").then(({ demoDisc }) => { setOpened(demoDisc()); if (DEMO === "boot") { setStage("lift"); setFetched({ done: 31_000_000, total: 31_000_000 }); setBuilt("analyse"); } if (DEMO === "launch" || DEMO === "quit") { setStage("run"); setFetched("cached"); setBuilt("cached"); } if (DEMO === "quit") stepSeat("glass"); });
-    if (DEMO === "broke") void import("./roomDemo").then(({ demoBroken }) => setKept(demoBroken()));
-    else void last().then(setKept);
+    if (DEMO === "broke") void import("./roomDemo").then(({ demoBroken }) => setChoice({ source: "handle", record: demoBroken(), files: null }));
+    else if (props.where().at === "room") void findChoice();
     // The other discs an earlier visit remembered: back in where the browser
     // already allows it; the rest wait for a click (`resume`).
     void restoreExtras(false);
@@ -243,7 +247,7 @@ export function Home(props: { where: Accessor<Where> }) {
           act: (act) => {
             if (busy()) return;
             if (act === "open") void choose(pickIso, isoInput, "Reading the disc image");
-            else if (act === "continue") { const r = kept(); if (r) fromTheCase(r); }
+            else if (act === "continue") { const r = choice(); if (r) fromTheCase(r); }
             else if (act === "dashboard") { if (tvOn) drive(true); }
             else if (act === "tvpower") { tvOn = !tvOn; started.power(tvOn); }
             else if (act === "mute") { started.sound.mute(!quiet()); setQuiet(!quiet()); }
@@ -438,7 +442,7 @@ export function Home(props: { where: Accessor<Where> }) {
       clearInterval(watch);
     });
   });
-  onCleanup(() => { gone = true; timers.forEach(clearTimeout); player?.stop(); room()?.stop(); releaseXdash(); });
+  onCleanup(() => { gone = true; discs.close(); timers.forEach(clearTimeout); player?.stop(); room()?.stop(); releaseXdash(); });
   // Out of sight, the room does nothing; it draws a fresh frame as it is uncovered (room.ts, `cover`).
   createEffect(() => room()?.cover(roomCovered(shown(), report())));
   // The game gone, the dashboard has the tube back. Full screen keeps the
@@ -542,6 +546,7 @@ export function Home(props: { where: Accessor<Where> }) {
    * dropped or opened with the plain input. */
   async function take(files: File[], what: string, of: DiscId | null = null, sorted = false) {
     if (!files.length || busy()) return;
+    discTurn++;
     // A folder: sorted first (discFolder.ts). Halo 2 boots; what else it
     // holds is offered, or, for the remembered folder, what was taken before.
     if (!sorted && files.some((f) => pathOf(f).includes("/"))) {
@@ -594,7 +599,8 @@ export function Home(props: { where: Accessor<Where> }) {
       const disc = await open(files, setProg);
       if (id !== readId) return;
       setOpened(disc);
-      if (!of) void last().then(setKept);
+      const source = pick(files);
+      discs.offer(source.kind === "iso" ? source.image : null);
       if (canBoot(disc.report)) play();
       else readFailed(warnings()[0]?.text ?? "");
     } catch (e) {
@@ -606,12 +612,13 @@ export function Home(props: { where: Accessor<Where> }) {
 
   /** A browser picker that also remembers the choice, or the plain input. */
   async function choose(pickRemembered: () => Promise<File[]>, input: HTMLInputElement, what: string) {
+    discTurn++;
     if (!canRemember()) { input.click(); return; }
     try {
       const files = await pickRemembered();
       // The picker remembered a fresh record: any mark of the disc before is gone.
       const r = await last();
-      setKept(r);
+      if (r && files.length) setChoice({ source: "handle", record: r, files });
       // A fresh pick asks again what to take from it.
       if (r) try { localStorage.removeItem(PICKS_KEY(discId(r))); } catch { /* Storage unavailable. */ }
       await take(files, what, r ? discId(r) : null);
@@ -623,7 +630,7 @@ export function Home(props: { where: Accessor<Where> }) {
   /** The game case (its click, or Continue in the list): the remembered
    * disc goes in, as every disc does: the camera to the TV, its dashboard
    * to the CD player. */
-  function fromTheCase(r: Remembered) {
+  function fromTheCase(r: DiscChoice) {
     if (busy()) return;
     void resume(r);
   }
@@ -631,20 +638,23 @@ export function Home(props: { where: Accessor<Where> }) {
   /** The remembered disc back in. The browser may want permission again,
    * which needs a gesture: from a click it is asked at once; otherwise (a
    * pad's A, a page load) the TV asks with AskQuestion, whose YES is one. */
-  async function resume(r: Remembered) {
-    let files: File[];
+  async function resume(r: DiscChoice) {
+    const turn = ++discTurn;
+    let files: File[] | null;
     try {
-      files = await reopen(r);
+      files = await readChoice(r);
     } catch (e) {
+      if (turn !== discTurn || gone) return;
       const name = (e as DOMException).name;
       if (name === "NotFoundError" || name === "NotReadableError") fail("read", (e as Error).message);
       else setWaiting(r);
       return;
     }
+    if (!files || turn !== discTurn || gone) return;
     setWaiting(null);
     // From the same click: the other discs, where the browser must be asked.
     await restoreExtras(true).catch(() => {});
-    await take(files, `Reading ${r.name}`, discId(r));
+    if (turn === discTurn && !gone) await take(files, `Reading ${r.record.name}`, r.record);
   }
 
   /** This boot is a retry of the remembered disc whose last boot broke:
@@ -657,9 +667,9 @@ export function Home(props: { where: Accessor<Where> }) {
    * page at once and then in IndexedDB. */
   let marks: Promise<unknown> = Promise.resolve();
   function markKept(change: (r: Remembered) => Remembered) {
-    const k = kept();
-    if (k) setKept(change(k));
-    marks = marks.then(() => mark(change)).then((r) => { if (r) setKept(r); });
+    const selected = choice();
+    if (selected?.source === "handle") setChoice({ ...selected, record: change(selected.record) });
+    marks = marks.then(() => mark(change));
   }
   /** The remembered disc's boot broke, before its picture or after: it
    * won't start by itself again until a boot comes up fine. */
@@ -687,8 +697,8 @@ export function Home(props: { where: Accessor<Where> }) {
   /** The permission's words on the TV (boot-design-2, "The permission");
    * a pad's A is no gesture to the browser, so after a pad they say which
    * key or click is (open question 6's recommendation). */
-  const askText = (r: Remembered) =>
-    `Halo 2 plays from ${r.name} on this computer.\n\nLet the browser read it again?${device() === "pad" ? "\nPress Enter or click YES." : ""}`;
+  const askText = (r: DiscChoice) =>
+    `Halo 2 plays from ${r.record.name} on this computer.\n\nLet the browser read it again?${device() === "pad" ? "\nPress Enter or click YES." : ""}`;
 
   /** An answer on the TV's message: YES to the permission reopens the disc
    * (inside the click or the key, so the browser takes it as the gesture);
@@ -711,14 +721,24 @@ export function Home(props: { where: Accessor<Where> }) {
    * permission again, the TV asks for it. No disc remembered, or one whose
    * last boot broke (bootMark.ts): the room, at the room's address, whose
    * line says why. */
+  async function findChoice() {
+    const turn = ++discTurn;
+    const result = await discs.resolve();
+    if (turn !== discTurn || gone) return undefined;
+    setChoice(result);
+    return result;
+  }
+
   function atGamePath() {
     setComing(true);
-    void last().then((r) => {
-      if (props.where().at !== "play") { setComing(false); return; }
-      if (r && mayStartByItself(r)) void resume(r).finally(() => setComing(false));
-      else {
+    void findChoice().then((result) => {
+      if (props.where().at !== "play" || result === undefined) { setComing(false); return; }
+      if (result && mayStartByItself(result.record)) {
+        if (result.files) void resume(result).finally(() => setComing(false));
+        else { setWaiting(result); setComing(false); }
+      } else {
         setComing(false);
-        if (r) { setKept(r); setIdle(false); }
+        if (result) setIdle(false);
         navigate(roomPath(props.where().root, "room"), { replace: true });
       }
     });
@@ -1065,6 +1085,8 @@ export function Home(props: { where: Accessor<Where> }) {
   /** The room as it was before: the disc out, the game or the editor gone. */
   function leave() {
     readId++;
+    discTurn++;
+    discs.offer(null);
     bootLeft();
     player?.stop();
     player = null;
@@ -1111,7 +1133,7 @@ export function Home(props: { where: Accessor<Where> }) {
         { label: "Back", hint: "Take the disc out", go: back },
       ];
     }
-    const r = kept();
+    const source = choice();
     const list: Item[] = [
       { label: "Open your Halo 2 ISO", hint: "One .iso or .xiso of your own disc. A file shows nothing beside it: open the folder for the rest", go: () => void choose(pickIso, isoInput, "Reading the disc image") },
       { label: "Open your disc folder", hint: "Halo 2's ISO or game folder, with your Halo 1, Halo 3 and Map Pack ISOs and map folders (h1pc, h1pcce, h2x, h2pc, h3x) beside it", go: () => void choose(pickFolder, dirInput, "Reading the game folder") },
@@ -1123,14 +1145,15 @@ export function Home(props: { where: Accessor<Where> }) {
       }),
       { label: "Open the editor", hint: "Edit your own maps' tags, in the browser", go: startEditor },
     ];
-    if (!r) return list;
+    if (!source) return list;
+    const r = source.record;
     const why = lastFailure(r);
     return [
       why
-        ? { label: `Try ${r.name} anyway`, hint: brokeText(r.name, why.message), go: () => fromTheCase(r) }
-        : { label: `Continue with ${r.name}`, hint: `The ${r.kind === "iso" ? "disc image" : "game folder"} you opened last`, go: () => fromTheCase(r) },
+        ? { label: `Try ${r.name} anyway`, hint: brokeText(r.name, why.message), go: () => fromTheCase(source) }
+        : { label: `Continue with ${r.name}`, hint: `The ${r.kind === "iso" ? "disc image" : "game folder"} you opened last`, go: () => fromTheCase(source) },
       ...list,
-      { label: "Forget it", hint: `Take ${r.name} off Continue (the file itself stays where it is)`, go: () => { void forget(); setKept(null); nav.setSel(0); } },
+      ...(source.source === "handle" ? [{ label: "Forget it", hint: `Take ${r.name} off Continue`, go: () => { void forget(); setChoice(null); nav.setSel(0); } }] : []),
     ];
   };
   // The TV's dashboard, driven from the sofa (the TV's "use the dashboard"):
