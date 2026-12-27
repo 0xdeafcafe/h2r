@@ -244,8 +244,9 @@ pub(crate) trait Screen {
         Vec::new()
     }
 
-    /// The pane in front at `place` until another is picked: the first one
-    /// there when `None`. It may name a [`SharedPane`].
+    /// The pane in front at `place` until another is picked: when `None`,
+    /// the first of [`Screen::panes`] there, and a [`SharedPane`] only where
+    /// the screen has none of its own. It may name a [`SharedPane`].
     fn starts_on(&self, place: Place) -> Option<&'static str> {
         let _ = place;
         None

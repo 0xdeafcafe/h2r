@@ -274,7 +274,6 @@ impl Screen for GameType {
 
     fn starts_on(&self, place: Place) -> Option<&'static str> {
         match place {
-            Place::Left => Some("presets"),
             Place::Right => Some("options"),
             Place::Foot => Some("problems"),
             _ => None,

@@ -54,6 +54,7 @@ fn order(app: &App) -> Vec<&str> {
 #[test]
 fn a_skulls_box_puts_it_in_the_set_and_its_card_only_picks_it() {
     page("skulls", |h, app| {
+        assert!(h.scene.find("win:pane-skulls-sets").is_ok(), "the saved ones are in front of the Library");
         press(h, app, &format!("{SKULLS}###skull-card-iron"));
         assert_eq!(app.game_setup.skulls.selected, 11);
         assert!(app.game_setup.skulls.set.on.is_empty(), "one press only picks it");
@@ -101,6 +102,7 @@ fn new_asks_before_it_puts_a_changed_set_away() {
 #[test]
 fn a_campaign_with_no_level_to_play_says_where_they_come_from() {
     page("campaigns", |h, app| {
+        assert!(h.scene.find("win:pane-campaigns-saved").is_ok(), "the saved ones are in front of the Library");
         for from in ["disc", "folder", "games"] {
             assert!(h.scene.find(&format!("{MISSIONS}###campaign-from-{from}")).is_ok(), "{from}");
         }
