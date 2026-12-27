@@ -142,7 +142,7 @@ that row was. Modals are centred ([Views are anchored](#views-are-anchored)); a 
 
 ### A tool is a tab; a modal only asks
 
-A tool or an editor (Make, the image editor, the model editor, History,
+A tool or an editor (Make, the image editor, History,
 Clouds, the keyboard shortcuts, New picture, Generate lightmaps) opens as one page of the strip, with the
 page layout: its [page head](design-standards.md#page-head), then its controls and body. Opening it again
 brings the same tab forward; its state is kept while another tab is in
@@ -232,24 +232,17 @@ The window's menus act as one menu bar, as on macOS (`kit::menu::bar`):
 
 Every other menu keeps click to open.
 
-## Home
+## Level cards
 
-Home is the one page drawn to be looked at before it is worked in
-(`theme/welcome.rs`, [home.md](home.md#home)). It keeps the frame's
-surfaces and type and adds a picture, a poster and a tile; it never shows
-a lone glyph in place of a picture.
+The Games page shows levels as cards, and a poster stands wherever a level
+has no picture (`theme/welcome.rs`), never a lone glyph. The
+[Start Page](design/start.md) is drawn from the kit.
 
 | Part | Rule | Tokens |
 |---|---|---|
-| Column | Centre the column in the parent content with 24 pt each side up to a width of 1400 pt. Leave 8 pt above it and 24 pt between sections | `HOME_MARGIN`, `HOME_MAX_W`, `HOME_GAP` |
-| Masthead | Set ick in SemiBold 36 beside a hairline and the kit name in tracked capitals. Omit the kit name if it would wrap. Show the small portrait here whenever the banner has other artwork | `BRAND_H`, `TRACKING` |
-| Hero | Square, full width. The level's picture full bleed (`welcome::cover`), darkened and softened (`welcome::backdrop`), under a scrim dark at the words' side, framed again at the right from 720 pt. Without a level picture, use the portrait from 640 pt and a poster below that. A 3 pt rail and the eyebrow in the banner accent, the name in SemiBold 34, at most two lines each of name and description, the words at most 560 pt wide. One primary action | `HERO_*` |
-| Card | Whole rows only, at most two, with **More levels…** in the heading for the rest. A square card with a 16:9 picture on top (at rest a step darker, whole under the pointer), its name in Medium and its line in caption. A caption pill shows when the level was last open. Mark the open level with the accent border | `CARD_*` |
-| Poster | Lit top to deep foot of its tone, a sheen at the top left, a ring's arc, the kind's glyph at 26 % and the name in SemiBold 20 with a shadow. White on both its tones keeps 4.5:1 (the module's test holds it) | `POSTER_*`, `POSTER_NAME_SIZE` |
-| Tile | A square tile carries a 34 pt badge with an 18 pt icon, a Medium title, a chevron and a caption. Tiles share the tallest tile’s height. Cut long captions with an ellipsis and balance the rows with `welcome::balanced` | `TILE_*`, `RIBBON_INKS` |
+| Card | A square card with a 16:9 picture on top (`welcome::cover`; at rest a step darker, whole under the pointer), its name in Medium and its line in caption. A caption pill for its note | `CARD_*` |
+| Poster | Lit top to deep foot of its tone, a sheen at the top left, a ring's arc, the kind's glyph at 26 % and the name in SemiBold 20 with a shadow. The tone is its game and mode: Halo 2 blue and bronze, Halo 1 teal and olive, Halo 3 violet and rose, slate for anything else. White on both its tones keeps 4.5:1 (the module's test holds it) | `POSTER_*`, `POSTER_NAME_SIZE` |
 | Heading | Tracked faint capitals in caption, then a hairline to the column's edge, or to a caption link in the accent at its end | `TRACKING` |
-| Notice | `controls::notice` above the hero, never amber body text | `INFO`, `INFO_SOFT` |
-| Needs attention | One line and a repair action per problem above the hero. Use the failed band for errors and the stale band for updates. Keep the Home tab mark unchanged | `controls::repair_band`, `ViewState::Failed`, `ViewState::Stale` |
 
 ## Control states
 

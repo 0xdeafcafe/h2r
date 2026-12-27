@@ -480,6 +480,15 @@ pub(crate) struct Run {
     made: bool,
 }
 
+/// One edit's words, or how many there are.
+pub(super) fn batch_label(labels: &[String], many: &str) -> Result<String, String> {
+    match labels {
+        [] => Err("no edit was given".into()),
+        [one] => Ok(one.clone()),
+        many_of => Ok(format!("{} {many}", many_of.len())),
+    }
+}
+
 impl App {
     /// `tag` of the shown map with its unsaved edits, whole.
     pub(crate) fn loose_tag(&self, tag: TagId) -> Result<LooseTag, String> {

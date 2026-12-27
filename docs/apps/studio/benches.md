@@ -9,10 +9,10 @@ Switch: none.
 | 1 | [HUD](#1-hud) | `U`, HUD | `nhdt`, `hudg`, a kit HUD (`hud:`) | the HUD tool (`ui/hud.rs`, `hud-edit`), the kit's preview (`hud-kit`) | the game's frame, the HUD at the bench's state |
 | 2 | [Screen](#2-screen) | `U`, Screen | `wgit`, `wgtz`, `wigl`, `skin`, a screen of ours (`screen:`) | UI Screens (`ui/ui_screens/`) | the game on that screen |
 | 3 | [Cutscene](#3-cutscene) | `C`, Plan | `cine:` | the Cinematic screen (`ui/screens/cinematic/`), Recordings | the level through the shot's camera |
-| 4 | [Motion](#4-motion) | `A`, Animate; Rig on `mode`, `hlmt` | `jmad` | the Clip screen (`ui/screens/clip/`), `ui/modeling/physics.rs`, `ui/vr_grip.rs` | the object in the level, on the bench's frame |
-| 5 | [Lip sync](#5-lip-sync) | `S`, the Mouth lens | `snd!`, `udlg` | the Sound window's mouth track and face (`ui/sound.rs`), Voices (`ui/screens/voice/`) | the speaker in the level, saying the line |
+| 4 | [Motion](#4-motion) | `A`, Animate; Rig on `mode`, `hlmt` | `jmad` | the Clip screen (`ui/screens/clip/`), `ui/screens/world/physics/shapes.rs`, `ui/vr_grip.rs` | the object in the level, on the bench's frame |
+| 5 | [Lip sync](#5-lip-sync) | `S`, the Mouth lens | `snd!`, `udlg` | the Lips screen (`ui/screens/lips/`, [lips.md](lips.md)), Voices (`ui/screens/voice/`) | the speaker in the level, saying the line |
 | 6 | [Effect](#6-effect) | `F`, Effect | `effe`, `prt3`, `PRTM`, `pmov`, `cont`, `deca`, `lens`, `MGS2`, `tdtl`, `egor` | the field panel's groups, the curve and colour editors | the effect where the level fires it |
-| 7 | [Light](#7-light) | `L`, the Environment tool | a level; `sky `, `fog `, `fpch`, `ligh`, `ltmp` | `ui/sky.rs`, `ui/layers.rs`, `h2 lighting` | the level in a lighting view |
+| 7 | [Light](#7-light) | `L`, the Light and the Sky tool | a level; `sky `, `fog `, `fpch`, `ligh`, `ltmp` | `ui/sky.rs`, `ui/layers.rs`, `h2 lighting` | the level in a lighting view |
 
 Mockups use invented names, counts and values.
 
@@ -428,15 +428,15 @@ weights over the drawn curve.
 
 | AI tool | Does | Through |
 |---|---|---|
-| Align | words and phonemes from the line's text and audio by the local Whisper the voice dataset uses; the jaw closes on closures and opens by vowel | `sound.mouth.align`, local only: disc audio is not sent |
+| Align | the line's words where they are said, by their spelling and the audio, and a shape for each part of them (built; no model and nothing sent) | `lips.do` `fit`, `from_words` |
 | From the sound | loudness per tick with a gain and a smoothing (built) | `sound.mouth` |
-| Line from text | the cloned voice says it, Align draws its curve, the face plays it | `voice.clone.say`, then Align |
+| Line from text | the cloned voice says it, its loudness draws the curve, the face plays it | `voice.clone.say`, then `lips.do` `from_sound` with `line` |
 | Check | a jaw open in silence, flat over speech, a length that is not the sound's | `sound.mouth.check` |
 
 | API | Methods |
 |---|---|
-| Have | `sound.read`, `sound.play`, `sound.stop`, `sound.mouth`, `sound.face`, `sound.measure`, `voice.*`, `anim.pose`, `game.preview {what: "sound"}`, `game.audio` |
-| Add to Studio | `sound.mouth.align`, `sound.mouth.check`, `dialogue.list`, `game.preview {what: "speech"}` |
+| Have | `sound.read`, `sound.play`, `sound.stop`, `sound.mouth`, `sound.face`, `sound.measure`, `lips.*`, `voice.*`, `anim.pose`, `game.preview {what: "sound"}`, `game.audio` |
+| Add to Studio | `sound.mouth.check`, `dialogue.list`, `game.preview {what: "speech"}` |
 | Add to the game | `audio.speak {object, sound}`; the jaw's weight in `world.object` |
 
 | Slice | What | Proof |
@@ -519,7 +519,7 @@ refused `prt3` walk by name ([native-particles.md](../../engine/native-render/ob
 
 | Task | Where | Effect |
 |---|---|---|
-| Set the time and sun | [Environment](light-lens.md) | Preview the light in the World or the paired game |
+| Set the time and sun | [The Sky tool](light-lens.md) | Preview the light in the World or the paired game |
 | Edit cloud cover and layers | [Sky and clouds](light-lens.md#clouds-and-the-world-as-tags) | Save the map’s `clds` and `wrld` tags |
 | Inspect a fixture | [Per-light inspector](light-lens.md#per-light-inspector) | Inspect the selected light and its source |
 | Check the lightmaps | [Lightmaps](light-lens.md#lightmaps) | See each BSP’s bundle and edits awaiting a bake |
@@ -548,7 +548,7 @@ pages when a source moves. The manual job and queue take priority.
 | 1 | Screen | most of it is built; the gap is four methods | `ui.reload`, `ui.open` |
 | 2 | HUD | the tool is built; H1 and H2 are re-homing | `hud.kit.reload` |
 | 3 | Effect | the one kind with no preview at all | `effect.play` |
-| 4 | Light | Environment, lightmaps and background jobs | the GPU lightmap page, the cloud experiment |
+| 4 | Light | the Sky and the Light tool, lightmaps and background jobs | the GPU lightmap page, the cloud experiment |
 | 5 | Motion | Animate is built; Grip serves the VR work, so M4 can go first | nothing |
 | 6 | Lip sync | small, and Cutscene's dialogue track needs it | Motion's face, voice cloning |
 | 7 | Cutscene | uses Motion, Lip sync and Light; C1 and C2 (Plan) need none of them and can start at once | the Scripts compiler for C5 |

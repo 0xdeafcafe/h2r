@@ -1,0 +1,625 @@
+//! The browser window's pages and tabs: Home, the level, and a tab for each
+//! open tag, under the native build's names (`app::shell`), so the strip,
+//! the menus and the screens are the native build's own.
+//!
+//! The native window's tabs also hold the documents of tools the browser has
+//! not got (playlists, a HUD, a package), and each keeps a dock layout. Here
+//! a tab is the level or a tag, and what is in front is read from the chain
+//! first, as there: [`App::front_page`].
+
+use map::TagId;
+use tags::repo::TagKey;
+
+use super::{Action, App};
+use crate::app::frame::{self, Link, Scope, TabOpen};
+use crate::app::graph::Address;
+use crate::app::shell::{CloseBatch, Dest, Doc, LinkPage, Page, told_apart};
+use crate::app::tag_doc::{Access, TagAction};
+use crate::app::{NavAction, kinds, tag_api};
+
+/// One tab.
+#[derive(Clone, Debug)]
+pub struct Tab {
+    pub doc: Doc,
+    /// The next tag previewed takes its place. An edit, a double-click or
+    /// **Keep open** keeps it.
+    pub preview: bool,
+    /// The tag as it was left: its lens and scope.
+    link: Option<Link>,
+}
+
+/// The open tabs, in order, and the one in front.
+#[derive(Default)]
+pub struct Tabs {
+    open: Vec<Tab>,
+    front: Option<Doc>,
+    /// The open tabs that have been in front, least recently first.
+    history: Vec<Doc>,
+    /// The tool pages open in the strip, in the order they opened.
+    links: Vec<LinkPage>,
+    /// The tag tabs closed, the latest last.
+    closed: Vec<TagId>,
+    /// The tab whose document would go with changes nobody saved: a second
+    /// Close in a row lets them go.
+    asked: Option<Doc>,
+}
+
+impl Tabs {
+    pub fn has(&self, doc: Doc) -> bool {
+        self.open.iter().any(|t| t.doc == doc)
+    }
+
+    fn set_front(&mut self, doc: Doc) {
+        self.front = Some(doc);
+        self.history.retain(|&d| d != doc);
+        self.history.push(doc);
+    }
+
+    /// Where the front goes when its tab closes.
+    fn recent(&self) -> Option<Doc> {
+        let used = self.history.iter().rev().copied().find(|&d| self.has(d));
+        used.or_else(|| self.has(Doc::Map).then_some(Doc::Map))
+    }
+}
+
+/// Why the browser does not open link page `page`, if it does not.
+fn page_off(page: LinkPage) -> Option<String> {
+    match page {
+        LinkPage::Home | LinkPage::Shortcuts => None,
+        other => Some(format!("{} is not in the browser: open it in h2studio", other.title())),
+    }
+}
+
+/// Whether the page has the editor of the kind of tag `group` is.
+pub fn kind_here(group: map::FourCC) -> bool {
+    group == super::shader::SHAD
+}
+
+impl App {
+    /// Every open material of our own has its tab.
+    pub(super) fn sync_tabs(&mut self) {
+        let own: Vec<Doc> = self.shader_graphs.all().iter().map(|g| Doc::Material(g.id)).collect();
+        for doc in own.into_iter().filter(|&d| !self.tabs.has(d)).collect::<Vec<_>>() {
+            self.add_tag(doc, false);
+        }
+    }
+
+    /// [`Self::open_doc`], by the native build's name.
+    pub(super) fn open_tab(&mut self, doc: Doc) {
+        self.open_doc(doc);
+    }
+
+    /// The open tabs, in order.
+    pub fn tabs(&self) -> &[Tab] {
+        &self.tabs.open
+    }
+
+    /// The tab in front.
+    pub fn front_doc(&self) -> Option<Doc> {
+        self.tabs.front
+    }
+
+    /// The page in front: the tool page the chain is on, else the front
+    /// tab's, the level's being World. With nothing open, Home.
+    pub fn front_page(&self) -> Page {
+        if let Some(page) = self.frame.chain.current().and_then(|l| LinkPage::of(&l.address)) {
+            return Page::Link(page);
+        }
+        match self.tabs.front {
+            Some(Doc::Map) => Page::World,
+            Some(doc) => Page::Doc(doc),
+            None if self.tabs.has(Doc::Map) => Page::World,
+            None => Page::Link(LinkPage::Home),
+        }
+    }
+
+    /// The strip: Home, the level, the tool pages and the tags.
+    pub fn strip_pages(&self) -> Vec<Page> {
+        let mut pages = vec![Page::Link(LinkPage::Home)];
+        pages.extend(self.tabs.has(Doc::Map).then_some(Page::World));
+        pages.extend(self.tabs.links.iter().map(|&p| Page::Link(p)));
+        pages.extend(self.tabs.open.iter().map(|t| t.doc).filter(|&d| d != Doc::Map).map(Page::Doc));
+        pages
+    }
+
+    /// Every tab's name, told apart from a twin, with `* ` while it has
+    /// unsaved edits.
+    pub fn tab_names(&self) -> Vec<(Doc, String)> {
+        let docs: Vec<Doc> = self.tabs.open.iter().map(|t| t.doc).collect();
+        let titles: Vec<_> = docs.iter().map(|&d| self.doc_title(d)).collect();
+        let keys: Vec<_> = docs.iter().map(|&d| self.page_key(Page::Doc(d))).collect();
+        let mark = |doc: Doc, title: String| if self.doc_dirty(doc) { format!("* {title}") } else { title };
+        docs.iter().zip(told_apart(&titles, &keys)).map(|(&doc, title)| (doc, mark(doc, title))).collect()
+    }
+
+    pub fn doc_title(&self, doc: Doc) -> String {
+        match doc {
+            Doc::Map => self.loaded_map().unwrap_or("map").to_owned(),
+            Doc::Tag(id) => match self.tags.tag(id) {
+                Some(t) => format!("{}.{}", tag_api::display_name(&self.tags, id), kinds::group_id(t.group)),
+                None => "Missing tag".to_owned(),
+            },
+            Doc::Material(id) => self.shader_graphs.get(id).map(|g| g.title()).unwrap_or_default(),
+            // No other document opens here.
+            _ => String::new(),
+        }
+    }
+
+    pub fn page_title(&self, page: Page) -> String {
+        match page {
+            Page::World => "World".to_owned(),
+            Page::Link(link) => link.title().to_owned(),
+            Page::Doc(doc) => self.doc_title(doc),
+            Page::Tag => "Tag".to_owned(),
+            Page::Scripts => "Scripts".to_owned(),
+            Page::Cinematics => "Cinematics".to_owned(),
+        }
+    }
+
+    /// A page's key, which [`Self::open_page`] opens it by.
+    pub fn page_key(&self, page: Page) -> String {
+        match page {
+            Page::World | Page::Doc(Doc::Map) => "world".to_owned(),
+            Page::Link(link) => link.key().to_owned(),
+            Page::Doc(Doc::Tag(id)) => match self.tags.tag(id) {
+                Some(t) => Address::tag(&TagKey::new(t.group, &t.name)).to_string(),
+                None => format!("tag:{:#010x}", id.0),
+            },
+            Page::Doc(Doc::Material(id)) => format!("material:{id}"),
+            other => format!("{other:?}"),
+        }
+    }
+
+    /// The tab's document has edits the map on the disc has not.
+    pub fn doc_dirty(&self, doc: Doc) -> bool {
+        match doc {
+            Doc::Tag(id) => self.tags.is_changed(id),
+            Doc::Map => self.session.is_dirty(),
+            Doc::Material(id) => self.shader_graphs.get(id).is_ok_and(|g| g.is_changed()),
+            _ => false,
+        }
+    }
+
+    /// Where the edits of a tag's tab go: the open level's map. None for the
+    /// level's own tab and a tag that is not written.
+    pub fn tab_scope(&self, doc: Doc) -> Option<Scope> {
+        let Doc::Tag(id) = doc else { return None };
+        self.tags.tag(id).filter(|t| t.access == Access::Edit)?;
+        Some(self.loaded_map().map_or(Scope::Everywhere, |m| Scope::Level(m.to_owned())))
+    }
+
+    /// The tag in front, by its tab.
+    pub fn front_tag_doc(&self) -> Option<TagId> {
+        match self.front_page() {
+            Page::Doc(Doc::Tag(id)) => Some(id),
+            _ => None,
+        }
+    }
+
+    // ---- opening and closing ---------------------------------------------
+
+    /// The level is open: its tab is there, in front unless a tag's is.
+    pub(super) fn hold_level(&mut self) {
+        if !self.tabs.has(Doc::Map) {
+            self.tabs.open.insert(0, Tab { doc: Doc::Map, preview: false, link: None });
+        }
+        if self.tabs.front.is_none() {
+            self.focus_doc(Doc::Map);
+        }
+    }
+
+    /// The level is closed: its tab goes, and the one before it comes to the
+    /// front.
+    pub(super) fn drop_level(&mut self) {
+        self.tabs.open.retain(|t| t.doc != Doc::Map);
+        self.tabs.history.retain(|&d| d != Doc::Map);
+        if self.tabs.front == Some(Doc::Map) {
+            self.tabs.front = None;
+            if let Some(next) = self.tabs.recent() {
+                self.focus_doc(next);
+            }
+        }
+    }
+
+    /// No map is open: its tabs go with it, and the materials of our own
+    /// stay.
+    pub(super) fn close_tabs(&mut self) {
+        let mut open = std::mem::take(&mut self.tabs.open);
+        open.retain(|t| matches!(t.doc, Doc::Material(_)));
+        self.tabs = Tabs { open, ..Tabs::default() };
+        self.frame.chain = Default::default();
+    }
+
+    /// The link of tag `id`: the one its tab was left on, else its fields.
+    /// A kind whose page is here opens on it, and any other on its fields.
+    fn tag_link(&self, id: TagId) -> Option<Link> {
+        if let Some(link) = self.tabs.open.iter().find(|t| t.doc == Doc::Tag(id)).and_then(|t| t.link.clone()) {
+            return Some(link);
+        }
+        let t = self.tags.tag(id)?;
+        Some(Link {
+            address: Address::tag(&TagKey::new(t.group, &t.name)),
+            lens: if kind_here(t.group) { "primary" } else { "data" }.to_owned(),
+            selection: None,
+            scope: self.tab_scope(Doc::Tag(id)).unwrap_or(Scope::Everywhere),
+        })
+    }
+
+    /// Open `doc`'s tab, or bring it forward. A single click in a tag list
+    /// asks for the preview tab, once ([`frame::Frame::tab_open`]).
+    pub(in crate::app) fn open_doc(&mut self, doc: Doc) {
+        let preview = std::mem::take(&mut self.frame.tab_open) == TabOpen::Preview;
+        match doc {
+            Doc::Map if self.tabs.has(Doc::Map) => {}
+            Doc::Map => return self.error("no level is open"),
+            Doc::Tag(id) if self.tags.tag(id).is_none() => {
+                return self.error(format!("no tag {:#010x} in the open map", id.0));
+            }
+            Doc::Tag(_) => self.add_tag(doc, preview),
+            Doc::Material(id) if self.shader_graphs.get(id).is_ok() => self.add_tag(doc, false),
+            _ => return self.error("that document is not in the browser: open it in h2studio"),
+        }
+        self.focus_doc(doc);
+    }
+
+    fn add_tag(&mut self, doc: Doc, preview: bool) {
+        let tab = Tab { doc, preview, link: None };
+        if let Some(open) = self.tabs.open.iter_mut().find(|t| t.doc == doc) {
+            open.preview &= preview;
+            return;
+        }
+        match self.tabs.open.iter().position(|t| t.preview).filter(|_| preview) {
+            Some(i) => {
+                let replaced = self.tabs.open[i].doc;
+                self.tabs.history.retain(|&d| d != replaced);
+                self.tabs.open[i] = tab;
+            }
+            None => self.tabs.open.push(tab),
+        }
+    }
+
+    /// Bring `doc`'s tab to the front, on the link it was left on.
+    pub(in crate::app) fn focus_doc(&mut self, doc: Doc) {
+        if !self.tabs.has(doc) {
+            return;
+        }
+        self.keep_link();
+        let link = match doc {
+            Doc::Tag(id) => {
+                self.run_map_tag(TagAction::Select(id));
+                self.tag_link(id)
+            }
+            _ => None,
+        };
+        let on = link.as_ref().and_then(|link| {
+            self.frame.chain.links.iter().rposition(|l| l.address == link.address)
+        });
+        match (link, on) {
+            (None, _) => self.frame.chain.restore(None),
+            (_, Some(i)) => self.frame.chain.restore(Some(i)),
+            (Some(link), None) => {
+                self.frame.chain.open(link);
+            }
+        }
+        self.tabs.set_front(doc);
+        self.doc_trail.visit(doc);
+    }
+
+    /// The front tab keeps the link it is left on.
+    fn keep_link(&mut self) {
+        let Some(front @ Doc::Tag(id)) = self.tabs.front else { return };
+        let Some(link) = self.frame.chain.current().filter(|l| self.tag_at(&l.address) == Some(id)).cloned() else { return };
+        if let Some(tab) = self.tabs.open.iter_mut().find(|t| t.doc == front) {
+            tab.link = Some(link);
+        }
+    }
+
+    /// The tag of the open map `address` names. Of two with one name, the
+    /// one selected.
+    fn tag_at(&self, address: &Address) -> Option<TagId> {
+        let Address::Tag { key, .. } = address else { return None };
+        let is = |t: &crate::app::tag_doc::TagEntry| t.group == key.group && t.name.eq_ignore_ascii_case(&key.path);
+        let picked = self.tags.selected.filter(|&id| self.tags.tag(id).is_some_and(is));
+        picked.or_else(|| self.tags.tags().iter().find(|t| is(t)).map(|t| t.id))
+    }
+
+    /// A link reached on the chain (a reference followed, a step back) brings
+    /// its tag's tab to the front. Run once a frame, before the page draws.
+    pub(crate) fn sync_chain(&mut self) {
+        let Some(link) = self.frame.chain.current() else { return };
+        let Address::Tag { key, .. } = &link.address else { return };
+        // The scenario's own page is the level.
+        let level = key.group.0 == *b"scnr" && link.lens == "primary" && self.tabs.has(Doc::Map);
+        let doc = match (level, self.tag_at(&link.address)) {
+            (true, _) => Doc::Map,
+            (_, Some(id)) => Doc::Tag(id),
+            (_, None) => return,
+        };
+        if self.tabs.front == Some(doc) {
+            return;
+        }
+        match doc {
+            Doc::Map => {}
+            _ => {
+                let preview = std::mem::take(&mut self.frame.tab_open) == TabOpen::Preview;
+                self.add_tag(doc, preview);
+            }
+        }
+        if let Doc::Tag(id) = doc {
+            self.run_map_tag(TagAction::Select(id));
+        }
+        self.tabs.set_front(doc);
+        self.doc_trail.visit(doc);
+    }
+
+    /// Something else was asked for since a Close was held back.
+    pub(super) fn closes_after_all(&mut self) {
+        self.tabs.asked = None;
+    }
+
+    /// A material of our own goes with its tab, so one with changes nobody
+    /// saved is closed on the second ask in a row.
+    pub(super) fn close_doc(&mut self, doc: Doc) {
+        if let Doc::Material(id) = doc {
+            if self.doc_dirty(doc) && self.tabs.asked.replace(doc) != Some(doc) {
+                let name = self.doc_title(doc);
+                return self.error(format!("{name} has changes that are not saved. Close it again to drop them, or File > Save the material first"));
+            }
+            let _ = self.shader_graphs.close(id, true);
+        }
+        self.tabs.asked = None;
+        // The level closes with its map (File > Close map).
+        let Some(at) = self.tabs.open.iter().position(|t| t.doc == doc).filter(|_| doc != Doc::Map) else { return };
+        if let Doc::Tag(id) = doc {
+            self.tabs.closed.retain(|&c| c != id);
+            self.tabs.closed.push(id);
+        }
+        self.tabs.open.remove(at);
+        self.tabs.history.retain(|&d| d != doc);
+        if self.tabs.front != Some(doc) {
+            return;
+        }
+        self.tabs.front = None;
+        // A tool page over the tab stays in front.
+        if matches!(self.frame.chain.current().and_then(|l| LinkPage::of(&l.address)), Some(p) if p != LinkPage::Home) {
+            self.tabs.front = self.tabs.recent();
+            return;
+        }
+        self.frame.chain.restore(None);
+        if let Some(next) = self.tabs.recent() {
+            self.focus_doc(next);
+        }
+    }
+
+    pub fn pin_doc(&mut self, doc: Doc) {
+        if let Some(tab) = self.tabs.open.iter_mut().find(|t| t.doc == doc) {
+            tab.preview = false;
+        }
+    }
+
+    pub fn unpin_doc(&mut self, doc: Doc) {
+        if let Some(tab) = self.tabs.open.iter_mut().find(|t| t.doc == doc && matches!(t.doc, Doc::Tag(_))) {
+            tab.preview = true;
+        }
+    }
+
+    /// The tabs a tab menu's batch close takes: saved ones, never the level's.
+    pub fn batch_close(&self, doc: Doc, batch: CloseBatch) -> Vec<Doc> {
+        let at = self.tabs.open.iter().position(|t| t.doc == doc);
+        let takes = |i: usize, d: Doc| match batch {
+            CloseBatch::Others => d != doc,
+            CloseBatch::Right => at.is_some_and(|at| i > at),
+            CloseBatch::Saved => true,
+        };
+        let docs = self.tabs.open.iter().map(|t| t.doc).enumerate();
+        docs.filter(|&(i, d)| takes(i, d) && d != Doc::Map && !self.doc_dirty(d)).map(|(_, d)| d).collect()
+    }
+
+    pub fn batch_close_off(&self, doc: Doc, batch: CloseBatch) -> Option<&'static str> {
+        if !self.batch_close(doc, batch).is_empty() {
+            return None;
+        }
+        Some(match batch {
+            CloseBatch::Others => "No other tag without edits is open",
+            CloseBatch::Right => "No tag without edits to the right",
+            CloseBatch::Saved => "No tag without edits is open",
+        })
+    }
+
+    pub fn reopenable(&self) -> Option<TagId> {
+        let back = |id: &TagId| self.tags.tag(*id).is_some() && !self.tabs.has(Doc::Tag(*id));
+        self.tabs.closed.iter().rev().copied().find(back)
+    }
+
+    pub fn reopen_off(&self) -> Option<&'static str> {
+        self.reopenable().is_none().then_some("No closed tag tab to reopen")
+    }
+
+    pub fn reopen_closed(&mut self) {
+        let Some(id) = self.reopenable() else {
+            return self.info("No closed tag tab to reopen");
+        };
+        self.tabs.closed.retain(|&c| c != id);
+        self.open_doc(Doc::Tag(id));
+    }
+
+    /// Open a tag in a kept tab just after the one in front, which stays in
+    /// front. Whether a tab is open for it.
+    pub fn open_tag_beside(&mut self, id: TagId) -> bool {
+        let doc = Doc::Tag(id);
+        if self.tags.tag(id).is_none() {
+            return false;
+        }
+        if self.tabs.has(doc) {
+            self.pin_doc(doc);
+            return true;
+        }
+        let front = self.tabs.front.and_then(|f| self.tabs.open.iter().position(|t| t.doc == f));
+        let at = front.map_or(self.tabs.open.len(), |i| i + 1);
+        self.tabs.open.insert(at, Tab { doc, preview: false, link: None });
+        true
+    }
+
+    // ---- pages -------------------------------------------------------------
+
+    /// The level in front.
+    pub fn open_world(&mut self) -> Result<(), String> {
+        if !self.tabs.has(Doc::Map) {
+            return Err("no level is open".to_owned());
+        }
+        self.focus_doc(Doc::Map);
+        Ok(())
+    }
+
+    /// Open or bring forward the page `key` names ([`Self::page_key`]).
+    pub fn open_page(&mut self, key: &str) -> Result<(), String> {
+        if key == "world" {
+            return self.open_world();
+        }
+        if let Some(id) = key.strip_prefix("material:").and_then(|id| id.parse().ok()) {
+            self.open_doc(Doc::Material(id));
+            return Ok(());
+        }
+        if let Some(page) = LinkPage::from_key(key) {
+            if let Some(why) = page_off(page) {
+                return Err(why);
+            }
+            self.open_tool_page(page);
+            return Ok(());
+        }
+        let address = Address::parse(key)?;
+        let id = self.tag_at(&address).ok_or_else(|| format!("the open map has no {key}"))?;
+        self.open_doc(Doc::Tag(id));
+        Ok(())
+    }
+
+    /// Open link page `page`, or bring it forward.
+    pub fn open_tool_page(&mut self, page: LinkPage) {
+        if let Some(why) = page_off(page) {
+            return self.error(why);
+        }
+        self.keep_link();
+        if page != LinkPage::Home && !self.tabs.links.contains(&page) {
+            self.tabs.links.push(page);
+        }
+        let link = Link { address: page.address(""), lens: "primary".to_owned(), selection: None, scope: Scope::Everywhere };
+        self.frame.chain.open(link);
+    }
+
+    /// Take link page `page` off the strip. In front, it gives way to the
+    /// tab it was over.
+    pub fn close_tool_page(&mut self, page: LinkPage) {
+        self.tabs.links.retain(|&p| p != page);
+        if self.front_page() == Page::Link(page) {
+            self.leave_link();
+        }
+    }
+
+    pub fn close_link_page(&mut self, page: LinkPage) {
+        if page.close_off().is_none() {
+            self.close_tool_page(page);
+        }
+    }
+
+    /// The level's scripts and cinematics have no page here to close.
+    pub fn close_level_page(&mut self, _page: Page) {}
+
+    /// Home, if it is in front, gives way to what is behind it.
+    pub(crate) fn leave_home(&mut self) {
+        if self.front_page() == Page::Link(LinkPage::Home) {
+            self.leave_link();
+        }
+    }
+
+    fn leave_link(&mut self) {
+        self.frame.chain.restore(None);
+        if let Some(doc) = self.tabs.front.or_else(|| self.tabs.recent()) {
+            self.focus_doc(doc);
+        }
+    }
+
+    /// Where a deep link goes, or why it does not.
+    pub fn go(&mut self, dest: Dest) -> Result<(), String> {
+        match dest {
+            Dest::Key(key) => self.open_page(&key),
+            Dest::Doc(doc) => {
+                self.open_doc(doc);
+                if self.tabs.has(doc) { Ok(()) } else { Err("that document is not in the browser".to_owned()) }
+            }
+            Dest::Field { asset, field } => {
+                self.open_page(&asset)?;
+                let tag = self.front_tag_doc().ok_or_else(|| format!("{asset} did not open"))?;
+                self.navigate(NavAction::Go { tag, path: Some(field), element: None })
+            }
+            Dest::Level => self.open_world(),
+            Dest::Hop { address, lens } => {
+                if let Some(why) = LinkPage::of(&address).and_then(page_off) {
+                    return Err(why);
+                }
+                if matches!(address, Address::Tag { .. }) && self.tag_at(&address).is_none() {
+                    return Err(format!("the open map has no {address}"));
+                }
+                self.keep_link();
+                let scope = frame::scope_for(&self.frame.chain, self.loaded_map(), None);
+                self.frame.chain.hop(Link { address, lens, selection: None, scope });
+                self.sync_chain();
+                Ok(())
+            }
+        }
+    }
+
+    /// A tag navigation, with the tag it lands on in front.
+    pub(super) fn go_to_tag(&mut self, action: NavAction) -> Result<(), String> {
+        // One field of a tag is shown among all of them.
+        let field = matches!(action, NavAction::Go { path: Some(_), .. });
+        self.navigate(action)?;
+        if let Some(id) = self.tags.selected
+            && self.front_page() != Page::Doc(Doc::Tag(id))
+        {
+            self.open_doc(Doc::Tag(id));
+        }
+        let at = self.frame.chain.cursor.filter(|_| field);
+        if let Some(link) = at.and_then(|at| self.frame.chain.links.get_mut(at))
+            && matches!(&link.address, Address::Tag { key, .. } if kind_here(key.group))
+            && link.lens == "primary"
+        {
+            link.lens = "data".to_owned();
+        }
+        Ok(())
+    }
+
+    /// Bring the page after the one in front of the strip forward, or the
+    /// one before, round its ends.
+    pub(crate) fn step_page(&mut self, forward: bool) {
+        let (pages, front) = (self.strip_pages(), self.front_page());
+        let at = pages.iter().position(|p| *p == front).unwrap_or(0);
+        let by = if forward { 1 } else { pages.len() - 1 };
+        let to = (at + by) % pages.len();
+        let key = self.page_key(pages[to]);
+        if let Err(why) = self.open_page(&key) {
+            self.error(why);
+        }
+    }
+
+    /// The tabs' own commands.
+    pub(super) fn dispatch_tab(&mut self, action: Action) {
+        match action {
+            Action::OpenDoc(doc) => self.open_doc(doc),
+            Action::FocusDoc(doc) => self.focus_doc(doc),
+            Action::CloseDoc(doc) => self.close_doc(doc),
+            Action::PinDoc(doc, true) => self.pin_doc(doc),
+            Action::PinDoc(doc, false) => self.unpin_doc(doc),
+            Action::OpenTagBeside(id) => {
+                self.open_tag_beside(id);
+            }
+            Action::ReopenClosed => self.reopen_closed(),
+            Action::CloseBatch(doc, batch) => {
+                let Some(doc) = doc.or(self.tabs.front) else { return };
+                for d in self.batch_close(doc, batch) {
+                    self.close_doc(d);
+                }
+            }
+            _ => {}
+        }
+    }
+}

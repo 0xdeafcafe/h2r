@@ -50,10 +50,24 @@ pub(super) fn import_with(
     package: &str,
     options: &Options,
 ) -> Result<Value, CopyRefusal> {
-    let dir = package_dir(data_root, package)?;
+    // A package that cannot take it is said before the file is read.
+    package_dir(data_root, package)?;
     let bytes = std::fs::read(file)
         .map_err(|e| CopyRefusal::Failed(format!("{}: {e}", file.display())))?;
-    let imported = importer.import(file, &bytes, options).map_err(refusal)?;
+    import_bytes(importer, data_root, file, &bytes, package, options)
+}
+
+/// As [`import_with`], with what the file `file` holds given.
+pub(super) fn import_bytes(
+    importer: &dyn Importer,
+    data_root: &Path,
+    file: &Path,
+    bytes: &[u8],
+    package: &str,
+    options: &Options,
+) -> Result<Value, CopyRefusal> {
+    let dir = package_dir(data_root, package)?;
+    let imported = importer.import(file, bytes, options).map_err(refusal)?;
     let item = importer::into_package(&dir, package, &imported).map_err(refusal)?;
     let mut out = imported.summary;
     if let Value::Object(map) = &mut out {

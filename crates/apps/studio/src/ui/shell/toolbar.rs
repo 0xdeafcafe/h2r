@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use boot::editor_bots::{Difficulty, Request as Bots};
 use dear_imgui_rs::Ui;
 
-use super::chrome::row;
+use super::row;
 use crate::app::commands::catalogue;
 use crate::app::world::GameAt;
 use crate::app::{Action, App, crumbs, frame as chain};
@@ -174,7 +174,7 @@ impl Studio {
         }
     }
 
-    fn restart_game(&mut self) {
+    pub(in crate::ui) fn restart_game(&mut self) {
         self.play.play.request(Request::EndGame);
         self.play.play.request(Request::StartOwn);
     }

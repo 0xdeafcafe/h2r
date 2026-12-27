@@ -598,10 +598,10 @@ pub struct Bridge {
     pub trying: super::try_it::View,
     /// Inspect's pick, speed and step (`play::inspect`).
     pub inspect: super::inspect::Inspect,
-    /// The Environment tool's A/B slots, set cache and light inspector
+    /// The Light tool's A/B slots, set cache and light inspector
     /// (`app::light_sets`, `app::light_inspect`).
     pub light_tools: crate::app::light_sets::LightTools,
-    /// The Environment tool's time of day (`app::environment`).
+    /// The Sky tool's time of day (`app::environment`).
     pub environment: crate::app::environment::EnvState,
     /// The World's pick of anything drawn: the hover, the click and the
     /// call between (`app::world_pick`, `play::world_pick`).

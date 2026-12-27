@@ -35,7 +35,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use ::workspace::patches::{MapReceipt, Patch};
+use ::workspace::patches::{MapReceipt, Patch, next_id};
 use ::workspace::{Op, TagEdit};
 use content::package::{ALWAYS_ON, MapScope, Maps};
 use map::TagId;
@@ -43,6 +43,9 @@ use tags::registry::Kind;
 
 use super::edit_lines::{self, LineKind, Lines};
 use super::level_values::Reach;
+pub use super::slug::slug_of;
+pub(super) use super::tag_run::run_on;
+pub use super::tag_run::TagsOf;
 use super::package_doc;
 use super::tag_api;
 use super::tag_changes::{Record, SaveReceipt, State};
@@ -187,18 +190,6 @@ pub struct DraftNotes {
     pub(super) reaches: super::level_values::ReachNotes,
 }
 
-/// Which tag document an edit, a Save or the Changes account is of: the
-/// open map's (`App::tags`) or the map's browsed in the Tags tool
-/// (`App::tag_browse`; the open map's while none is). Both are edited,
-/// kept as a draft and saved the same way: Save files the draft as
-/// patches scoped to the document's map in the edit target, and the disc
-/// is never written (module docs).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TagsOf {
-    Open,
-    Browsed,
-}
-
 impl EditState {
     pub(super) fn uses_target(&self) -> bool {
         self.armed
@@ -209,25 +200,6 @@ impl EditState {
         self.picker.get_or_insert_with(|| Picker { focus: true, ..Picker::default() });
     }
 }
-
-/// A package id from a display name: lowercase letters, digits and `-`.
-pub fn slug_of(name: &str) -> String {
-    let mut slug = String::new();
-    for c in name.chars() {
-        if c.is_ascii_alphanumeric() {
-            slug.push(c.to_ascii_lowercase());
-        } else if !slug.ends_with('-') && !slug.is_empty() {
-            slug.push('-');
-        }
-    }
-    let slug = slug.trim_matches('-');
-    if slug.is_empty() {
-        "my-edits".to_owned()
-    } else {
-        slug.chars().take(40).collect::<String>().trim_end_matches('-').to_owned()
-    }
-}
-
 
 /// The recovery file of map `map`'s draft: `<data>/drafts/<map>.yaml`.
 pub fn draft_file(data: &Path, map: &str) -> PathBuf {
@@ -240,24 +212,6 @@ pub(super) fn tag_by_ref(doc: &TagDoc, r: &str) -> Option<TagId> {
         .iter()
         .map(|t| t.id)
         .find(|&id| edit_lines::tag_ref(doc, id).as_deref() == Some(r))
-}
-
-/// A tag command on the document alone, as `App::run_map_tag` runs it,
-/// without handing the bytes to the session.
-pub(super) fn run_on(doc: &mut TagDoc, action: TagAction) -> Result<(), String> {
-    match action {
-        TagAction::Write(w) => doc.write(w),
-        TagAction::Block { tag, pair, layout, op } => doc.block_op(tag, pair, &layout, &op),
-        TagAction::SetString { tag, address, text, label } => doc.set_string(tag, address, &text, &label),
-        TagAction::ResizeData { tag, element, layout, field, bytes, label } => {
-            doc.resize_data(tag, element, &layout, field, &bytes, &label)
-        }
-        TagAction::Seal => {
-            doc.seal();
-            Ok(())
-        }
-        _ => Err("not a change of the tag's bytes".into()),
-    }
 }
 
 /// Apply the lines of `e` to `doc`: its `block` lines in order, then its
@@ -327,6 +281,30 @@ pub(super) fn apply_edit(doc: &mut TagDoc, e: &TagEdit) -> Vec<String> {
     }
     doc.seal();
     failed
+}
+
+/// Put the copies of `doc` that no package makes yet in `list`, before
+/// everything else in it: each starts from the tag as the disc has it, and
+/// its own lines say the rest. Answers each with its patch.
+fn file_copies(doc: &TagDoc, map: &str, list: &mut Vec<Patch>) -> Result<Vec<(TagId, String)>, String> {
+    let mut out = Vec::new();
+    for (id, copied) in doc.copies() {
+        if copied.filed {
+            continue;
+        }
+        let name = |id: TagId| edit_lines::tag_ref(doc, id).ok_or("the map gives the tag no path");
+        let (tag, like) = (name(id)?, name(copied.like)?);
+        let path = tag.split_once(':').map_or(tag.as_str(), |(_, path)| path);
+        if list.iter().any(|p| p.new.is_some() && p.tag.eq_ignore_ascii_case(&tag)) {
+            return Err(format!("the package makes {tag} already"));
+        }
+        let patch = Patch::new_from(&next_id(list), &like, path, Maps::Names(vec![map.to_owned()]))?;
+        out.push((id, patch.id.clone()));
+        // After the copies it may be a copy of.
+        let at = list.iter().take_while(|p| p.new.is_some()).count();
+        list.insert(at, patch);
+    }
+    Ok(out)
 }
 
 /// Why the build does not apply patch `id` of `list` on `map` (`on_map`,
@@ -682,10 +660,18 @@ impl App {
     ) -> Result<SaveReceipt, String> {
         let of = self.resolve_of(of);
         let map = self.map_of(of).ok_or("open a map first")?;
-        let lines = self.doc_lines_of(of, only);
+        let mut lines = self.doc_lines_of(of, only);
         let mut list = self
             .patches_read(pkg)
             .map_err(|e| format!("{pkg}'s patches do not read, so nothing was saved: {e}"))?;
+        let copies = file_copies(self.tags_of(of), &map, &mut list)?;
+        // The package makes a copy, so no value of the disc's stands under
+        // its lines.
+        for e in &mut lines.edits {
+            if tag_by_ref(self.tags_of(of), &e.tag).is_some_and(|id| self.tags_of(of).copied(id).is_some()) {
+                e.set.iter_mut().for_each(|l| l.from = None);
+            }
+        }
         let class = self.map_classes().ok().and_then(|c| c.get(&map).copied());
         let reaches = |m: &Maps| match m {
             Maps::Scope(MapScope::All) => true,
@@ -759,11 +745,20 @@ impl App {
         };
         let mut settled: BTreeSet<String> = edits.iter().map(|e| e.tag.clone()).collect();
         settled.extend(resets.iter().map(|(t, _)| t.clone()));
-        if !(filed.sets.is_empty() && filed.blocks.is_empty() && filed.reset.is_empty()) {
+        if !(copies.is_empty() && filed.sets.is_empty() && filed.blocks.is_empty() && filed.reset.is_empty()) {
             match self.patches_write_recorded(pkg, &list, Default::default(), Vec::new()) {
                 Ok((receipt, change)) => {
                     out.change = change;
                     let on_map = receipt.maps.iter().find(|(m, _)| m.eq_ignore_ascii_case(&map)).map(|(_, r)| r);
+                    for (tag, id) in &copies {
+                        match verdict(&list, on_map, id, &map) {
+                            None => {
+                                self.tags_of_mut(of).copy_filed(*tag);
+                                out.applied += 1;
+                            }
+                            Some(why) => out.skipped.push(format!("{id}: {why}")),
+                        }
+                    }
                     for (tag, id) in &filed.blocks {
                         let n = edits.iter().filter(|e| e.tag == *tag).map(|e| e.block.len()).sum::<usize>();
                         match verdict(&list, on_map, id, &map) {
@@ -881,11 +876,42 @@ impl App {
         }
         let mut failed = Vec::new();
         for (pkg, p) in self.patches_on(map) {
+            if let Some(like) = p.new.as_ref().and_then(|n| n.like.as_deref()) {
+                if let Err(why) = self.open_copy(doc, map, &p.tag, like) {
+                    failed.push(format!("{pkg} {}: {why}", p.id));
+                }
+                continue;
+            }
+            // One taken from another map is named by the level that places it.
+            if p.set.is_empty() && p.block.is_empty() {
+                continue;
+            }
             let e = TagEdit { tag: p.tag, was: None, block: p.block, set: p.set };
             failed.extend(apply_edit(doc, &e).into_iter().map(|w| format!("{pkg} {}: {w}", p.id)));
         }
         doc.fold_base();
         failed
+    }
+
+    /// Put the copy `tag` of `like` that a package makes for `map` in `doc`.
+    fn open_copy(&mut self, doc: &mut TagDoc, map: &str, tag: &str, like: &str) -> Result<(), String> {
+        let from = tag_by_ref(doc, like).ok_or_else(|| format!("{like}: the map has no such tag"))?;
+        let path = tag.split_once(':').map_or(tag, |(_, path)| path);
+        let group = doc.tag(from).ok_or("no such tag")?.group;
+        let id = self.copy_id(doc, map, group, path);
+        // A map a package was built into has it already.
+        if doc.tag(id).is_some_and(|t| t.name.eq_ignore_ascii_case(path)) {
+            return Ok(());
+        }
+        doc.copy_tag(from, id, path, true)
+    }
+
+    /// The id a copy at `path` has in `doc`, the tags of `map`: the one the
+    /// open level places it by, so both name the same tag.
+    pub(super) fn copy_id(&mut self, doc: &TagDoc, map: &str, group: map::FourCC, path: &str) -> TagId {
+        let open = self.session.map_name().is_some_and(|m| m.eq_ignore_ascii_case(map));
+        let placed = open.then(|| self.session.expect_tag(group, path).ok()).flatten();
+        placed.unwrap_or_else(|| doc.copy_id())
     }
 
     /// A recovery file a run left for `map` (it did not end): set aside

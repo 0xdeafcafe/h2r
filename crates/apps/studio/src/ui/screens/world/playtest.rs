@@ -78,7 +78,7 @@ fn act(app: &mut App, ask: Ask) -> Result<(), String> {
     Ok(())
 }
 
-/// The pane's tools: they stay while the physics lab is in it.
+/// The pane's tools.
 pub(super) fn tools(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
     let mut ask = None;
@@ -100,7 +100,7 @@ pub(super) fn tools(cx: &mut Cx<'_, '_>) {
             }
         }
         bar::End::Right => {
-            if Tool::new("playtest-physics", Icon::Measure, "Physics", "Shows the running game's physics here").on(lab).switch(lab).show(ui) {
+            if Tool::new("playtest-physics", Icon::Measure, "Physics", "Opens the Physics pane: what moves in the running game, and the shapes a model falls by").on(lab).switch(lab).show(ui) {
                 lab = !lab;
                 ask = Some(Ask::Physics(lab));
             }

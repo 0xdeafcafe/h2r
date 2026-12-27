@@ -1352,7 +1352,7 @@ tool of the World runs there.
 | Part | How |
 |---|---|
 | Camera | `ui::game_view::picture_camera` uses the frame’s own pose, lens and crop to place the gizmo and unproject clicks. On older feeds it reconstructs the camera from the last pose sent. |
-| Toolbar | The scenario toolbar (`ui/toolbar.rs`) serves both pictures. **Camera** holds framing, fly speed, the lens and, in Play, Spartan or Free cam. **Show** holds whose markers stay drawn. **View** holds the view, Shading and layer visibility; lighting and the bake are in the Environment tool. The strip under it holds only **Walk here** and **Launch**; the game's details (start mode, the game's own overlays, session, bots, player, VR bench) are in the Jobs drawer's **Game** fold (`PlayUi::game_details`). **More** holds secondary tools and controls that do not fit on the rail. Captured play disables the row. |
+| Toolbar | The scenario toolbar (`ui/toolbar.rs`) serves both pictures. **Camera** holds framing, fly speed, the lens and, in Play, Spartan or Free cam. **Show** holds whose markers stay drawn. **View** holds the view, Shading and layer visibility; lighting and the bake are in the Light tool. The strip under it holds only **Walk here** and **Launch**; the game's details (start mode, the game's own overlays, session, bots, player, VR bench) are in the Jobs drawer's **Game** fold (`PlayUi::game_details`). **More** holds secondary tools and controls that do not fit on the rail. Captured play disables the row. |
 | Tools | `viewport::tools`: each surface turns its mouse into a `Pointer` (its camera and the ray under the cursor) and a `Press`, and `ViewportView::tool_input` does the armed tool: place an entry where the ray meets the level (`PlaceAt`, on the grid when snapping), place a ground label facing the picture's yaw (`PlaceLabelAt`), draw a trigger volume, or select through `viewport::pick_click` (a live object first, else a placement, volume, nav piece or surface; Ctrl/Cmd adds to or takes from the selection). Escape disarms |
 | Volumes | **Draw trigger volume**: press on the level for one corner, release on the same surface for the other. `tools::drawn_volume` makes the upright box between them (a click without a drag makes a 2 by 2 square), 2 units tall over the lower corner, added and selected with `AddVolume`. The gizmo's Scale resizes it |
 | Gizmo | `ViewportView::gizmo` runs the gizmo with its operation, axes and snapping, and the game draws its handles ([The gizmo is the game's](#the-gizmo-is-the-games)); G, R and S run the modal grab, rotate and scale (`viewport/modal.rs`) |
@@ -1624,7 +1624,7 @@ window to return the picture to World. The agent equivalents are
 
 | Part | How |
 |---|---|
-| Mechanism | a second winit window Studio owns (`main.rs`, `GameWin`) with its own wgpu surface on the main window's instance and device, and its own Dear ImGui context, `WinitPlatform` and `WgpuRenderer`. Only one context is current at a time: `with_game_ctx` suspends Studio's around the Game window's events and frame. Dear ImGui's multi-viewport mode (dear-imgui-rs 0.23, `multi-viewport-winit`) was not used: it hands the renderer to a `WinitViewportRoute` and changes every texture registration (`Gpu.renderer`), applies to every popup and tooltip that leaves the main window, and needs a platform backend the headless frames do not have |
+| Mechanism | a second winit window Studio owns (`main.rs`, `GameWin`, a `side_window.rs` `SideWindow`) with its own wgpu surface on the main window's instance and device, and its own Dear ImGui context, `WinitPlatform` and `WgpuRenderer`. Only one context is current at a time: `side_window::with_ctx` suspends Studio's around the Game window's events and frame. Dear ImGui's multi-viewport mode (dear-imgui-rs 0.23, `multi-viewport-winit`) was not used: it hands the renderer to a `WinitViewportRoute` and changes every texture registration (`Gpu.renderer`), applies to every popup and tooltip that leaves the main window, and needs a platform backend the headless frames do not have |
 | The window | `ui::game_window::GameWindowUi`: a bar (Snap back; in Play, Spartan and Free cam; Take control or Release; Pause or Resume) over the picture, fitted to its aspect, and the panel's status line. It uses plain widgets, since the theme's helpers push the main context's fonts (`theme::load_body_font`). Editing in the picture stays in the dock |
 | Picture | the same `Bridge.picture`; the Game window uploads it to a texture of its own renderer. No second `render.picture.open` is made (`game.status.picture.stream` stays the same) |
 | Dock | while the picture is in the Game window, World offers **Snap back** (`PlayUi::show_engine_picture`) |
@@ -1683,7 +1683,7 @@ game the choice waits too. `world.lighting {mode?}` does the same for agents
 #### Sun
 
 The map's time of day is set first on the level viewport's time-of-day bar,
-shown with the Lighting and Environment tools,
+shown with the Light and Sky tools,
 and by dragging the sun's handle in its sky ([light-lens.md](light-lens.md),
 "Time of day"); a paired game follows each frame. The Sun strip below is
 the game's live sun for a look that is not saved with the map. Under
@@ -1698,7 +1698,7 @@ Studio's own background bake of the level
 ([light-bake-background.md](light-bake-background.md)) is unaffected; a
 finished bake still swaps in.
 
-The sun is the **Environment** tool's ([light-lens.md](light-lens.md), `ui::light_env`); the viewport's menus hold none of it.
+The sun is the **Sky** tool's ([light-lens.md](light-lens.md#sun)); the viewport's menus hold none of it.
 The controls drive the game's live sun through
 [`render.sun`](../../extensions/agent/agent-api-render-passes.md#the-live-sun).
 The settings apply to the current editor session. Each value is dragged

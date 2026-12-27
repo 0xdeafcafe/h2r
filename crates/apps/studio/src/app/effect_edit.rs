@@ -12,6 +12,7 @@ use tags::defs::{self, Defs, Record, Val};
 use tags::effects::function::Function;
 use tags::repo::{Body, LooseTag};
 
+use super::tag_record::batch_label;
 use super::{App, fx, tag_api};
 
 /// What a paste puts in.
@@ -109,15 +110,6 @@ fn with_curve(loose: &LooseTag, field: &str, shape: &Shape) -> Result<LooseTag, 
     *bytes = written.function.to_bytes();
     defs::encode_as(def, loose.key.clone(), &record, tree.region, tree.format)
         .map_err(|e| e.to_string())
-}
-
-/// One edit's words, or how many there are.
-pub(super) fn batch_label(labels: &[String], many: &str) -> Result<String, String> {
-    match labels {
-        [] => Err("no edit was given".into()),
-        [one] => Ok(one.clone()),
-        many_of => Ok(format!("{} {many}", many_of.len())),
-    }
 }
 
 impl App {

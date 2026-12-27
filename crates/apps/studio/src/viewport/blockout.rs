@@ -21,6 +21,7 @@ use scenario_edit::render::Vertex;
 
 use super::{Gpu, Pointer, Press};
 use crate::ui::controls;
+use crate::ui::kit::tokens;
 use crate::app::blockout::{self as bo, Drag};
 use crate::app::blockout_tools::{self as tools, Gesture};
 use crate::viewport::desk::{Desk, DeskMut};
@@ -996,7 +997,7 @@ pub(crate) fn overlay(ui: &Ui, desk: &Desk<'_>, camera: &Camera, origin: [f32; 2
         list.add_text([p[0] + 6.0, p[1] - 16.0], GHOST, n);
     }
 
-    // Chips stack up from the foot of the picture above the status strip.
+    // Chips stack up from above the World's own chip at the picture's foot.
     let room = (size[0] - 30.0).max(40.0);
     let chip = |at: [f32; 2], text: &str| {
         let shown = controls::fit_text(ui, text, room);
@@ -1010,7 +1011,7 @@ pub(crate) fn overlay(ui: &Ui, desk: &Desk<'_>, camera: &Camera, origin: [f32; 2
             ui.tooltip_text(text);
         }
     };
-    let mut y = origin[1] + size[1] - 26.0;
+    let mut y = origin[1] + size[1] - 26.0 - tokens::size::TOOL - tokens::space::WORD;
     if b.show_gauges && let Some(e) = &b.gauges_error {
         let short: String = e.chars().take(110).collect();
         chip([origin[0] + 10.0, y], &format!("Gauges not drawn: {short}"));

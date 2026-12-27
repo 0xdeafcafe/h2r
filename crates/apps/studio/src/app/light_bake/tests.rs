@@ -337,10 +337,10 @@ fn the_api_lists_the_bake_and_reads_and_writes_the_recipe() {
     assert!(api.call(&mut app, m::LIGHTING_BAKE_RESULT, json!({})).is_err(), "no bake yet");
 }
 
-/// The lens draws no Reload control: a finished bake swaps by itself.
+/// The Light tool draws no Reload control: a finished bake swaps by itself.
 #[test]
-fn the_lens_draws_no_reload_control() {
-    let ui = include_str!("../../ui/light_bake.rs");
+fn the_light_tool_draws_no_reload_control() {
+    let ui = include_str!("../../ui/screens/world/light/baked.rs");
     let label = ["Reload", " game"].concat();
     assert!(!ui.contains(&format!("\"{label}\"")), "no {label} button");
     assert!(!ui.contains("light-bake-reload"));

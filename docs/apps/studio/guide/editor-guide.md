@@ -213,9 +213,10 @@ come from it. Press F5 (Play) as usual: the game starts from your Halo 2
 disc. If the map pack is not next to that disc, the game will not install
 it and the Log says so; your edited map still plays.
 
-**Home** opens on first launch. Choose **Maps** to browse the available
-maps, open a disc or folder, or choose **New map**. Choose
-**Content Packages** to manage packages, their load order, and patches.
+The **Start Page** opens on first launch. Choose **Every level** to browse the available
+maps, or **New level, tag or game type** to make one. With no disc yet it
+asks where yours is. **Changes** manages packages, their load order and
+patches.
 
 **Tags** opens the tag browser when a repository is ready.
 To set it up, choose a Halo 2 disc image, map file, or maps folder and
@@ -437,7 +438,7 @@ Moved to [editor-guide-content.md](editor-guide-content.md#7-ui-screens).
 
 ### Generating an image
 
-Open **Generate...** in the Textures tool to generate a bitmap or edit a masked region. See [Generating an image](editor-guide-content.md#generating-an-image) for the controls.
+Open a picture and choose **Make** to have one made from words. See [Generating an image](editor-guide-content.md#generating-an-image).
 
 ### Reviewing agent work
 
@@ -475,7 +476,7 @@ opened as a tab while **Tags** shows it. A tag's history holds every step
 you made to it, in the order you made them: its fields, a sound's mouth
 curve, a bitmap's paint, an animation graph's keys. The **Undo** and
 **Redo** buttons in an editor take the same steps as Cmd+Z, so **Undo tag
-edit** and the Sound and Textures windows' **Undo** each step
+edit** and the Sound window's **Undo** each step
 back through the tag's whole history, even if you edited another tag
 since. In Modeling, Undo steps through the geometry while the target is
 in edit mode; in the Scripts tab, through the compiles; on a camera

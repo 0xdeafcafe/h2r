@@ -5,10 +5,11 @@
 //! the one the bar shows and the search's **Changed** are of the same
 //! records ([`unsaved`]).
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use map::TagId;
 use serde_json::Value;
+use timeline::host_clock::Instant;
 
 use crate::app::App;
 use crate::app::tag_changes::{Counts, Record, SaveReceipt};

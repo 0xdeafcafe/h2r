@@ -1,18 +1,22 @@
 //! A tag's right-click menu in the Library (docs/apps/studio/design/tags.md,
 //! "Library"). What needs the tag's own document, such as its file, waits
-//! for a level that has it, and says so.
+//! for a level that has it, and says so. In the browser the open map has
+//! every tag listed, and what a package keeps says it is not there.
 
 use dear_imgui_rs::Ui;
 use map::TagId;
 
 use super::LibraryUi;
+#[cfg(feature = "native")]
 use crate::app::disc::DiscAction;
 use crate::app::graph::Address;
 use crate::app::{Action, App};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::touch::Touch;
-use crate::ui::{bring, frame, interact};
+use crate::ui::interact;
+#[cfg(feature = "native")]
+use crate::ui::{bring, frame};
 
 /// What a row was asked for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,6 +35,15 @@ pub(super) enum Do {
 /// Why the open level's own document cannot do it.
 const ELSEWHERE: &str = "Open a level that has it first";
 
+/// Why the browser cannot, if this is the browser.
+const fn page_has_none(why: &'static str) -> Option<&'static str> {
+    if cfg!(feature = "native") { None } else { Some(why) }
+}
+
+const NO_COPY: Option<&str> = page_has_none("Not in the browser: a copy is kept in a package, and the page has none");
+const NO_EXPORT: Option<&str> = page_has_none("Not in the browser: the files a tag is taken out as are written by h2studio");
+const NO_FAVOURITES: Option<&str> = page_has_none("Not in the browser: favourites are kept with the tag library, on this computer");
+
 /// The menu of the row just drawn, `at`, of the tag at `address`, `id` in
 /// the open level when that has it. Called straight after the row.
 pub(super) fn show(ui: &Ui, app: &App, at: &Touch, address: &str, id: Option<TagId>) -> Option<Do> {
@@ -47,7 +60,7 @@ pub(super) fn show(ui: &Ui, app: &App, at: &Touch, address: &str, id: Option<Tag
         asked = Some(Do::Uses);
     }
     menu::rule(ui);
-    if MenuRow::new("library-row-copy", "Make a copy\u{2026}").does("Copies the tag to a path of its own").icon(Icon::Duplicate).show(ui) {
+    if MenuRow::new("library-row-copy", "Make a copy\u{2026}").does("Copies the tag to a path of its own").icon(Icon::Duplicate).off(NO_COPY).show(ui) {
         asked = Some(Do::Copy);
     }
     let words = app.loaded_map().map_or_else(|| "Bring into the level\u{2026}".to_owned(), |m| format!("Bring into {m}\u{2026}"));
@@ -64,12 +77,15 @@ pub(super) fn show(ui: &Ui, app: &App, at: &Touch, address: &str, id: Option<Tag
     if MenuRow::new("library-row-put", &words).does("Saves this tag's changes there, and no other tag's").icon(Icon::Package).off(why).show(ui) {
         asked = id.map(Do::Put);
     }
-    if MenuRow::new("library-row-export", "Take out as a file\u{2026}").does("Writes the tag to a file of its own").icon(Icon::Upload).off(away).show(ui) {
+    if MenuRow::new("library-row-export", "Take out as a file\u{2026}").does("Writes the tag to a file of its own").icon(Icon::Upload).off(NO_EXPORT.or(away)).show(ui) {
         asked = id.map(Do::Export);
     }
     menu::rule(ui);
+    #[cfg(feature = "native")]
     let marked = id.is_some_and(|id| app.tag_is_favourite(id));
-    if MenuRow::new("library-row-favourite", "Favourite").does("Lists it under Favourites").icon(Icon::Star).mark(marked).off(away).show(ui) {
+    #[cfg(not(feature = "native"))]
+    let marked = false;
+    if MenuRow::new("library-row-favourite", "Favourite").does("Lists it under Favourites").icon(Icon::Star).mark(marked).off(NO_FAVOURITES.or(away)).show(ui) {
         asked = id.map(Do::Favourite);
     }
     if MenuRow::new("library-row-path", "Copy path").does("Copies its class and its path").icon(Icon::Copy).show(ui) {
@@ -81,7 +97,7 @@ pub(super) fn show(ui: &Ui, app: &App, at: &Touch, address: &str, id: Option<Tag
 /// Run what was asked of the tag at `address`. Whether it opens as well.
 pub(super) fn run(ui: &Ui, app: &mut App, st: &mut LibraryUi, address: &str, ask: Do, actions: &mut Vec<Action>) -> bool {
     let tag = match Address::parse(address) {
-        Ok(Address::Tag { key, .. }) => ::workspace::edits::key_text(&key),
+        Ok(Address::Tag { key, .. }) => key.to_string(),
         _ => return false,
     };
     match ask {
@@ -91,11 +107,18 @@ pub(super) fn run(ui: &Ui, app: &mut App, st: &mut LibraryUi, address: &str, ask
             return true;
         }
         Do::Beside(id) => actions.push(Action::OpenTagBeside(id)),
+        #[cfg(feature = "native")]
         Do::Copy => bring::open(app, &tag, true),
+        #[cfg(feature = "native")]
         Do::Take => bring::open(app, &tag, false),
         Do::Put(id) => app.put_in_package(id),
+        #[cfg(feature = "native")]
         Do::Export(id) => frame::ask_export(id),
+        #[cfg(feature = "native")]
         Do::Favourite(id) => actions.push(Action::Disc(DiscAction::Favourite { tag: id, on: !app.tag_is_favourite(id) })),
+        // Their rows are off.
+        #[cfg(not(feature = "native"))]
+        Do::Copy | Do::Take | Do::Export(_) | Do::Favourite(_) => {}
         Do::Path => interact::set_system_text(ui, &tag),
     }
     false

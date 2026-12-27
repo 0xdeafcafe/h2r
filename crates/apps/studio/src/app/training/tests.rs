@@ -240,7 +240,7 @@ fn a_clanker_is_saved_read_and_played_against_the_game_s_own() {
     turns(&mut app, now, 5);
     let v = app.training.versus.as_ref().unwrap();
     assert_eq!((v.state.clone(), v.done, v.total), (State::Done, 4, 4));
-    assert_eq!(v.scored.as_ref().unwrap().played, 4);
+    assert_eq!(v.scored.as_ref().unwrap().played.len(), 4);
     // Seating it needs a game.
     assert!(app.training_play("clanker-rusty-nails", 2, None).unwrap_err().contains("No game"));
 }

@@ -266,7 +266,7 @@ impl Rule {
 }
 
 /// A way of going about, to start from. The numbers are this project's own.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Manner {
     pub id: &'static str,
     pub name: &'static str,

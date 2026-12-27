@@ -1,18 +1,24 @@
 //! `chrome` in the browser build (docs/apps/studio-web/viewport-desk.md,
-//! "The shell"): what the frame leaves for the status bar, the bar, and
-//! what stands in for the parts the browser has none of. The rows over a
-//! screen are the page's own menu bar there (`web/shell.rs`), since the
-//! native ones are made of documents the browser does not have.
+//! "The shell"): what the frame keeps for the status bar, and the bar. The
+//! rows over a screen are the page's own menu bar there (`web/shell.rs`),
+//! since the native ones are made of documents the browser does not have.
 
-use dear_imgui_rs::{StyleVar, Ui, WindowFlags};
+use dear_imgui_rs::Ui;
 
-use super::{FLAGS, Status};
+use super::window_panes::{Panes, WindowPane};
+use super::{Status, row};
 use crate::app::shell::Page;
 use crate::app::{Action, App};
+use crate::theme;
 use crate::ui::Studio;
-use crate::ui::frame::{Rect, pinned};
+use crate::ui::frame::Rect;
 use crate::ui::kit::bar::{self, Mode};
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::lines;
 use crate::viewport::Gpu;
+
+/// The widest an error's words are drawn.
+const WORDS_MAX: f32 = 320.0;
 
 /// What the frame keeps between frames.
 #[derive(Default)]
@@ -20,73 +26,65 @@ pub(crate) struct Chrome {
     /// The status line of the screen in front, and the cell of it pressed.
     pub(super) said: Status,
     pub(super) pressed: Option<&'static str>,
+    pub(super) panes: Panes,
+}
+
+/// A cell of the status bar and what pressing it does.
+#[derive(Clone, Copy)]
+enum Does {
+    Error,
+    Dismiss,
+    /// The screen's cell `n`.
+    Screen(usize),
+    Nothing,
 }
 
 impl Studio {
     /// Draw the status bar over `r`.
-    pub(super) fn status_row(&mut self, ui: &Ui, _app: &mut App, r: Rect) {
+    pub(super) fn status_row(&mut self, ui: &Ui, app: &mut App, r: Rect) {
+        row(ui, "##status-row", r, || self.status_bar(ui, app, r));
+    }
+
+    fn status_bar(&mut self, ui: &Ui, app: &mut App, r: Rect) {
         let said = std::mem::take(&mut self.chrome.said);
-        let cells: Vec<bar::Status<'_>> = said
-            .cells
-            .iter()
-            .map(|c| bar::Status { id: c.id, words: &c.words, does: c.does, acts: c.acts, icon: None, work: None })
-            .collect();
-        let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
-        let _least = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
-        let hit = pinned(ui.window("##status-row"), r, FLAGS | WindowFlags::NO_FOCUS_ON_APPEARING)
-            .build(|| bar::status(ui, Mode::Ready, r.size[0], &said.hint, &cells))
-            .flatten();
-        self.chrome.pressed = hit.map(|n| said.cells[n].id);
+        let one_line = |text: &str| lines::short_paths(text).replace(['\n', '\r', '\t'], " ");
+        let reading = app.start.reading.as_ref().map(|name| format!("Reading {name}"));
+        let error = app.unseen_error().map(str::to_owned);
+        let short = error.as_deref().map(|e| theme::fit(ui, &one_line(e), WORDS_MAX));
+        let mut cells: Vec<(Does, bar::Status<'_>)> = Vec::new();
+        if let Some(words) = &reading {
+            let cell = bar::Status { id: "status-work", words, does: "Its bytes come from your disc, on this computer", acts: false, icon: None, work: Some(None) };
+            cells.push((Does::Nothing, cell));
+        }
+        if let (Some(words), Some(error)) = (&short, &error) {
+            cells.push((Does::Error, bar::Status { id: "status-error", words, does: error, acts: true, icon: Some(Icon::Error), work: None }));
+            cells.push((Does::Dismiss, bar::Status { id: "status-dismiss", words: "Dismiss", does: "Puts the error away. The Log keeps it", acts: true, icon: Some(Icon::Close), work: None }));
+        }
+        for (n, c) in said.cells.iter().enumerate() {
+            cells.push((Does::Screen(n), bar::Status { id: c.id, words: &c.words, does: c.does, acts: c.acts, icon: None, work: None }));
+        }
+        let nothing = app.start.file.is_none();
+        if nothing {
+            cells.push((Does::Nothing, bar::Status { id: "status-nothing", words: "Nothing open", does: "Open a disc image or a game folder, then one of its maps", acts: false, icon: None, work: None }));
+        }
+        let info = app.said().filter(|words| Some(*words) != error.as_deref()).map(one_line);
+        let hint = info.unwrap_or_else(|| if said.hint.is_empty() { "Ready".to_owned() } else { said.hint.clone() });
+        let mode = if nothing { Mode::Nothing } else { Mode::Ready };
+        let shown: Vec<bar::Status<'_>> = cells.iter().map(|(_, cell)| *cell).collect();
+        let hit = bar::status(ui, mode, r.size[0], &hint, &shown).map(|n| cells[n].0);
+        match hit {
+            Some(Does::Error) => {
+                app.error_seen();
+                self.show_window_pane(app, Some(WindowPane::Log));
+            }
+            Some(Does::Dismiss) => app.error_seen(),
+            Some(Does::Screen(n)) => self.chrome.pressed = Some(said.cells[n].id),
+            Some(Does::Nothing) | None => {}
+        }
     }
 
     /// Every page the browser opens has a screen: go back to one.
     pub(super) fn old_page(&mut self, _ui: &Ui, app: &mut App, _gpu: &mut Gpu<'_>, _page: Page, _r: Rect, _actions: &mut Vec<Action>) {
-        app.show_page(Page::World);
-    }
-}
-
-/// The window's own panes show the documents, the game and the agent,
-/// none of which is here.
-pub(super) mod window_panes {
-    use super::super::{Cx, Pane};
-    use super::{App, Studio};
-
-    #[derive(Clone, Copy, PartialEq, Eq)]
-    pub(in crate::ui::shell) enum WindowPane {}
-
-    impl WindowPane {
-        pub(in crate::ui::shell) const ALL: [Self; 0] = [];
-
-        pub(in crate::ui::shell) fn pane(self) -> Pane {
-            match self {}
-        }
-    }
-
-    impl Studio {
-        pub(in crate::ui::shell) fn window_pane(&self, _app: &App) -> Option<WindowPane> {
-            None
-        }
-
-        pub(in crate::ui::shell) fn window_pane_now(&self, pane: WindowPane) -> WindowPane {
-            pane
-        }
-
-        pub(in crate::ui::shell) fn turn_console(&mut self, pane: WindowPane) {
-            match pane {}
-        }
-
-        pub(in crate::ui::shell) fn leave_window_pane(&mut self, pane: WindowPane) {
-            match pane {}
-        }
-
-        pub(in crate::ui::shell) fn show_window_pane(&mut self, _app: &mut App, _pane: Option<WindowPane>) {}
-
-        pub(in crate::ui::shell) fn window_pane_note(&self, _app: &mut App, pane: WindowPane) -> Option<String> {
-            match pane {}
-        }
-    }
-
-    pub(in crate::ui::shell) fn draw_window_pane(_cx: &mut Cx<'_, '_>, pane: WindowPane) {
-        match pane {}
+        app.open_tool_page(crate::app::shell::LinkPage::Home);
     }
 }

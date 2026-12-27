@@ -15,7 +15,9 @@ use crate::ui::tags::grid;
 use dear_imgui_rs::{MouseButton, StyleVar, Ui};
 
 use super::{Kind, record};
+#[cfg(feature = "native")]
 use crate::app::App;
+#[cfg(feature = "native")]
 use crate::app::frame::Drawer;
 use crate::theme::{self, ButtonKind, icon};
 
@@ -30,6 +32,7 @@ pub struct Mark {
 
 /// The mark of drawer panel `d`: what the footer's tab and the panel's
 /// head both show, so the two never disagree.
+#[cfg(feature = "native")]
 pub fn mark(app: &mut App, d: Drawer) -> Mark {
     use crate::api::checks::Severity;
     let count = |n: usize| if n == 0 { String::new() } else { n.to_string() };

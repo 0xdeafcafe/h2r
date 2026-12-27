@@ -239,7 +239,6 @@ fn add_panels(app: &App, add: &mut impl FnMut(BarEntry, i32)) {
         let detail = match panel.id {
             "outliner" => "Open editor: Scenario",
             "playlists-list" => "Open editor: Playlists",
-            "textures-list" => "Open editor: Textures",
             _ => "Focus panel",
         };
         add(

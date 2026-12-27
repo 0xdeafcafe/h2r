@@ -217,7 +217,7 @@ reason.
 | `Failed` | A band above what still shows: red rail and glyph on the soft red fill, the cause and an action |
 | `Offline`, `Stale` | The same band in amber |
 | `ReadOnly` | The same band in blue |
-| Notice | `controls::notice`: the same blue band under a glyph of its own, for something to know rather than something wrong (Home's safe start, recovered text, the install) |
+| Notice | `controls::notice`: the same blue band under a glyph of its own, for something to know rather than something wrong (the install) |
 
 A band's action sits at its right while its text keeps 180 pt, else under
 the text.
@@ -280,7 +280,7 @@ and right edges.
 
 ## Page head
 
-[Home](design-interaction.md#home) opens with its own masthead. The other full-width link
+The [Start Page](design/start.md) has a head of its own. The other full-width link
 pages (Session, Rendering, Objects, Devices, Games, Imports, Pose,
 Extract and the tool pages) share the standard `controls::page_head`
 (`ui/controls/page_head.rs`).
@@ -472,9 +472,9 @@ face and keep the bevel neutral.
 
 [Menu bars](design-interaction.md#menu-bars).
 
-## Home
+## Level cards
 
-[Home](design-interaction.md#home).
+[Level cards](design-interaction.md#level-cards).
 
 ## Control states
 

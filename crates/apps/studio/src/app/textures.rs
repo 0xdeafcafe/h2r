@@ -34,7 +34,7 @@ use std::path::{Path, PathBuf};
 use assets::encode::{Dirty, PixelRect, Planes, Span};
 use assets::write::{Class, Edit, Reshape, plan_image};
 use bitmap_edit::{
-    Applied, Bitmap, BitmapOp, Brush, Canvas, Channels, LayerId, Rect, View, decode_png,
+    Applied, Bitmap, BitmapOp, Brush, Canvas, Channels, LayerId, Rect, decode_png,
     encode_png, place, resample,
 };
 use map::TagId;
@@ -404,27 +404,13 @@ pub struct Textures {
     /// come from `fg` and `tool` (`paint_brush`).
     pub brush: Brush,
     pub fg: [u8; 4],
-    pub bg: [u8; 4],
     pub channels: Channels,
-    /// Fill's tolerance, 0 to 1.
-    pub tolerance: f32,
     /// The rectangle fill, adjust and import are limited to.
     pub selection: Option<Rect>,
     /// The clone tool's source: the pixel centre it copies from, on the
     /// layer it was set on. Kept while that layer is the one on the
     /// canvas; forgotten with the edits.
     pub clone_source: Option<(LayerId, [f32; 2])>,
-    /// Canvas zoom in screen pixels per image pixel.
-    pub zoom: f32,
-    /// The canvas's channel view.
-    pub view: View,
-    /// The mip the canvas shows: 0 is the layer, above it a box-filtered
-    /// half each, read only.
-    pub mip: u32,
-    /// The canvas shows the layer 3 x 3, to check its seams.
-    pub tiled: bool,
-    /// The pixel grid over the canvas at 8 screen pixels a pixel and more.
-    pub grid: bool,
     /// An edit shown on the canvas before it is made (an adjustment with
     /// its sliders moving): no edit, no undo step
     /// ([`BitmapAction::Preview`]).
@@ -434,17 +420,9 @@ pub struct Textures {
     pub recent: Vec<[u8; 4]>,
     /// The selection's pixels as copied ([`BitmapAction::Copy`]).
     pub clipboard: Option<Clip>,
-    /// The layer the canvas showed in the last whole frame: a PNG dropped
-    /// on the window goes into it ([`Textures::png_drop`]).
-    pub canvas_seen: Option<(TagId, LayerId)>,
-    /// The layer the canvas shows in the frame being drawn
-    /// ([`Textures::canvas_frame`] makes it the seen one).
-    pub canvas_drawing: Option<(TagId, LayerId)>,
     /// Changes when a bitmap is decoded again or dropped, so a texture
     /// uploaded from the old pixels is not taken for the new.
     pub generation: u64,
-    /// Substring filter of the bitmap list.
-    pub filter: String,
     /// The bitmap a drag is painting into.
     pub stroke: Option<TagId>,
     /// The undo steps, oldest first, each naming its bitmap, and the same
@@ -453,8 +431,6 @@ pub struct Textures {
     redo: Vec<Step>,
     /// The last edit's outcome, for the API.
     pub last: Option<(TagId, Applied)>,
-    /// Where the last export went.
-    pub last_export: Option<PathBuf>,
     for_rev: Option<u64>,
     /// A new size or format asked for an image (`bitmap.reshape`,
     /// `bitmap.image.resize`), which the save writes whole. An undo step;
@@ -481,28 +457,17 @@ impl Default for Textures {
             tool: PaintTool::Brush,
             brush: Brush::default(),
             fg: [255, 255, 255, 255],
-            bg: [0, 0, 0, 255],
             channels: Channels::ALL,
-            tolerance: 0.1,
             selection: None,
             clone_source: None,
-            zoom: 4.0,
-            view: View::Rgb,
-            mip: 0,
-            tiled: false,
-            grid: true,
             preview: None,
             recent: Vec::new(),
             clipboard: None,
-            canvas_seen: None,
-            canvas_drawing: None,
             generation: 0,
-            filter: String::new(),
             stroke: None,
             history: Vec::new(),
             redo: Vec::new(),
             last: None,
-            last_export: None,
             for_rev: None,
             reshape: HashMap::new(),
             reshape_rev: 0,
@@ -620,8 +585,6 @@ impl Textures {
         self.selection = None;
         self.clone_source = None;
         self.preview = None;
-        self.mip = 0;
-        self.canvas_seen = None;
         self.stroke = None;
         self.history.clear();
         self.redo.clear();
@@ -1569,7 +1532,6 @@ impl App {
                 self.textures.slice = 0;
                 self.textures.selection = None;
                 self.textures.preview = None;
-                self.textures.mip = 0;
                 self.forget_clone_source_of_another_layer();
             }
             BitmapAction::Layer { face, slice } => {
@@ -1905,7 +1867,6 @@ impl App {
             std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
         }
         std::fs::write(path, png).map_err(|e| format!("{}: {e}", path.display()))?;
-        self.textures.last_export = Some(path.to_path_buf());
         self.info(format!("exported {ow}x{oh} to {}", path.display()));
         Ok(())
     }

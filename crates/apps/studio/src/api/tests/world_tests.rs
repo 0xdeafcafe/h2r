@@ -141,7 +141,7 @@ fn the_clouds_panel_has_the_renderers_cloud_parameters_and_no_others() {
     }
 }
 
-/// The Environment tool's dials are the renderer's parameters and no
+/// The Sky tool's dials are the renderer's parameters and no
 /// others, each in its group; a dial moved is the state at once.
 #[test]
 fn the_light_lens_has_exactly_the_renderers_parameters_and_a_move_is_the_state() {

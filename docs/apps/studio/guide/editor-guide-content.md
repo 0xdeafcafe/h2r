@@ -109,64 +109,34 @@ signin-code/code-wrong --ui-press up,right`.
 ### Generating an image
 
 **Generate image...** makes a new picture for an image of a bitmap: a
-menu icon, a screen's art, a HUD widget's picture or any texture. It is
-on a selected picture in **Selected** here, on a bitmap widget in the
-HUD tool, and as **Generate...** in the Textures tool's PNG panel. Each
-opens the **Image editor** page on that image of the map open in
-Studio (for a menu, open your `mainmenu` map first).
+menu icon, a screen's art or a HUD widget's picture. It is on a selected
+picture in **Selected** here and on a bitmap widget in the HUD tool. Each
+opens that picture's own page at **Make**, in the map open in Studio (for a
+menu, open your `mainmenu` map first). Any other picture has **Make** in the
+switch at the right of its bar.
 
-1. **Image** is the image the picture goes into; the line under it gives
-   its size and format. The picture is made to fit both. **New image**
-   beside it (or **New image...** on a selected picture here, or **New
-   image, generated...** in the Textures tool) first adds an image to
-   the bitmap, the size and format of this one, and generates into
-   that: for a bitmap that has fewer images than you need, such as
-   `mainmenu`'s eleven game-type icons.
-2. Write the **Prompt**: what the picture shows ("a radar dish").
-3. Pick the **References**: the images whose style the new one should
-   match. For a menu icon, tick the other icons of the same bitmap; they
-   are listed as **Image N of this bitmap**. **Add PNG...** adds a file.
-   The references are your choice: they go to the generator as they are,
-   and the editor never picks any for you.
-4. **Alpha** is where transparency comes from. **Auto** keeps the
-   picture's own, except that a picture with no transparency going into
-   a mask-only image takes it from brightness.
-5. Press **Generate**. It takes a minute or more; the window counts the
-   seconds and the editor stays usable.
-6. **Apply (preview in place)** puts the picture into the image. The
-   Textures canvas, this tool's picture and a paired game show it where
-   it is used. Not right? **Discard** takes it out, or change the prompt
-   or the references and press **Regenerate**.
-7. **Accept** keeps it: it is an edit of the bitmap like any other and is
-   written when you save the map. **Accept and save art to...** also
-   copies the picture and a provenance file (the prompt, the
-   references and the generator) into a folder you pick, such as one in
-   the repository's `art/`.
-
-To edit part of the texture, paint the region on the bitmap preview. Adjust
-**Brush diameter** and **Feather** to control the transition. Erase any area you want
-to protect, describe the replacement and press **Edit painted area**.
-
-**Undo mask** and **Redo mask** step through brush strokes, erasures and
-**Clear mask** on this image. Changing the target image resets the mask
-and its history.
-
-Variations use the current image as their starting point. Extend keeps
-the subject in the centre and generates a border within the slot. Make
-tileable edits the wrap seams. Inspect the result repeated three by three
-to see where adjacent copies meet.
-
-Pick a result from the slot's history and compare it with the original
-before accepting. Accept uses the same undo step as a texture import.
+1. **New image...** on a selected picture here first adds an image to the
+   bitmap, the size and format of this one, and makes that: for a bitmap that
+   has fewer images than you need, such as `mainmenu`'s eleven game-type
+   icons.
+2. Say what the picture is ("a radar dish"). Up to four pictures of your own
+   can go with the words. The game's never do.
+3. Four are made at a time. Each has its own bar and **Stop**, and what failed
+   says why and has **Try again**. Studio stays usable.
+4. Press the one you like. It becomes a layer over the picture, with its
+   corners to fit it, and shows where the picture is used: in this tool and
+   in a paired game. ⌘Z takes it out.
+5. Paint on it, mask it or change its colours like any other layer, then
+   **Save**.
 
 Codex makes the pictures. Studio spends OpenAI API credit only when you
 ask for it by name (`H2_IMAGEGEN=openai`, or `source: "openai"` on a
 concept board); a key in your Keychain never switches it on. If Codex is
 signed out, Studio refuses and says to sign in: choose
-**File > New picture > Codex** and press **Sign in** (it runs
-`codex login` and opens your browser). The same section shows whether Codex
-is installed, who is signed in, the model it uses and a **Test** button that
-makes one tiny picture ([Codex link](../codex-link.md)).
+**Codex: Sign in** in the command pane, or press **Sign in** beside **Made
+by** (it runs `codex login` and opens your browser). The command pane also
+has whether Codex is ready, the model it uses and a test that makes one tiny
+picture ([Codex link](../codex-link.md)).
 
 To make a new picture asset, choose **File > New picture...** (or **New picture**
 in the command pane). Choose Codex or Claude for vector art. Pick Texture, Icon, Decal or Sprite, say what it shows,

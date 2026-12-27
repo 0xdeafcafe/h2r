@@ -6,7 +6,7 @@ use std::sync::Arc;
 use content::plants_doc::{Plants, file};
 use map::build::{BspField, TagPayload, TagSet};
 use map::Map;
-use tags::decorators::read_bsp;
+use tags::decorators::{Drawn, PlantKind, read_bsp};
 use tags::geometry::TagView;
 
 use super::*;
@@ -188,6 +188,41 @@ fn plants_are_laid_over_a_maps_own_file() {
     // Over a map that has plants, the new ones join them.
     let again = build_map(&moss, &[lays("mine", REEDS, &[6.0])], &target()).unwrap().0;
     is_near(&stood(&again, bsp).1, &[(0, 4.0), (1, 6.0)]);
+}
+
+/// A map built with a package, opened while the package is on: the picture
+/// draws the map's own plants without those the document opened with, and
+/// the document's beside them.
+#[test]
+fn a_built_map_opened_with_its_package_on_has_each_plant_once() {
+    let (set, bsp) = level_set();
+    let original = set.build().unwrap().0;
+    let ships = build_map(&original, &[lays("ships", MOSS, &[4.0, 1.004])], &target()).unwrap().0;
+    let mine = lays("mine", REEDS, &[1.004, 2.345, 13.777]);
+    let built = build_map(&ships, std::slice::from_ref(&mine), &target()).unwrap().0;
+    assert_eq!(stood(&built, bsp).1.len(), 5);
+
+    let text = std::str::from_utf8(&mine.files[&file("tiny")]).unwrap();
+    let doc = PlantsDoc::parse(text).unwrap();
+    let rows = &doc.plants.0[0].plants;
+    let mut map = Map::from_reader(Cursor::new(&built[..])).unwrap();
+    let root = map.tag(bsp).unwrap().location.unwrap().address;
+    let bytes = read_bsp(&mut map, bsp).unwrap();
+    let mut grid = PlantGrid::read(&TagView::new(&bytes, root)).unwrap().unwrap();
+    let own = grid.drawn(&|_, _| Some(PlantKind::Model), &mut Local(&built)).unwrap();
+    let count = |own: &[Drawn]| own.iter().map(Drawn::count).sum::<usize>();
+    assert_eq!(count(&own) + rows.len(), 8, "drawn as they are, the three are there twice");
+    let theirs: Places = rows.iter().map(|p| p.at).collect();
+    let left: Vec<_> = own.iter().map(|d| if d.set == 1 { d.without(&theirs) } else { d.clone() }).collect();
+    assert_eq!(count(&left) + rows.len(), 5);
+
+    // Built again over the built map, they are laid no second time, and
+    // what is new to the document is.
+    let again = build_map(&built, std::slice::from_ref(&mine), &target()).unwrap().0;
+    assert_eq!(stood(&again, bsp).1.len(), 5);
+    let more = lays("mine", REEDS, &[1.004, 2.345, 9.5, 13.777]);
+    let more = build_map(&built, &[more], &target()).unwrap().0;
+    assert_eq!(stood(&more, bsp).1.len(), 6);
 }
 
 #[test]

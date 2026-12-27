@@ -41,7 +41,7 @@ Each cell's prerequisites are checked when the table is drawn or asked:
 | A local package to keep into | `App::local_packages` | Bitmap, Sound, Model, Shader, Effect |
 | The image source ready | Codex installed and signed in (`codex_link::Status::ready`); any other source counts as ready | Bitmap AI, Material AI |
 | The macOS sandbox and the `go` tool | `code::sandbox_available`; for Make with code only, so Import runs without it | Bitmap and Sound Classic |
-| An image open in the Image editor | the page's `like`; for Make one like this only, as New picture needs none | Bitmap AI |
+| A picture of the level that was opened | `App::maker_like`; for Make one like this only, as New picture needs none | Bitmap AI |
 | A block-out map open | `blockout.doc()` | Material |
 | An accepted key concept | `concepts/chosen.yaml` beside the block-out; for the look only | Material AI |
 | New tag offers the group | `assets::new_tag_offers` | Shader, Effect Classic |
@@ -138,9 +138,8 @@ until it finishes. With all slots running, a new request returns `busy`.
 |---|---|
 | What each kind is made with | the table above; a row is a choice, a `none` row is off with why in its tooltip, and a route with an unmet need says **not ready** before it is chosen (its tooltip lists each need). It folds away once a maker is chosen |
 | The chosen maker | what it still needs, the image source it uses, then its panel, which ends in a control that does the work or opens where it is done: Bitmap by AI maker, **Make three like it**; Bitmap or Sound by Classic, **Import PNG…** or **Import WAV…** (`App::make_import`, into the page's package and tag), then Make with code; Model by Classic, **Choose model source…**; Material by Classic, **Open block-out materials** (block-out on, a brush picked so its bench shows Material by face role); Material by AI maker, **Open concepts** (the Review panel on the newest concept board); Shader or Effect by Classic, **New shader tag** or **New effect tag**. The methods a route runs are under **Technical help**, folded |
-| Make one like this | the image open in the Image editor, optional words, three candidates |
+| Make one like this | the picture that was last worked on, optional words, three candidates |
 | Make with code | the script's name and path, **Ask the Chat to write it** and **Run**; both are off until the name and path will do |
-| From the Image editor | its **Make one like this** and **Make with code** buttons open the Make page with Bitmap by AI maker or Bitmap by Classic chosen (`App::make_choose`, `ui/image_gen.rs`), skipping the table |
 | Destination | Choose a local package or create one [inline](new-asset.md#the-page), then enter a tag path. Both routes share this destination. Only **Keep** writes the asset. |
 | Candidates | the newest set made like the image the page is on (`App::make_like_latest`), never another image's; the comparison sheet pending, **Open comparison** once ready, or its failure with **Retry preview**; then **Keep** on each finished candidate, off until the sheet is ready. The page's Keep refuses a set made like another image (`App::make_like_keep_for`) |
 | Script output | the newest run of the script in the field (`App::make_code_latest`) and the kind it makes. Keep is offered only to the maker of that kind: a WAV script under Bitmap says to choose Sound (`App::make_code_keep_as` refuses the mismatch) |

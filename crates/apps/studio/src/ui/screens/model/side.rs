@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use dear_imgui_rs::Ui;
 
 use super::damage::{at_step, comes_at, comes_with, comes_with_all, made, of_its};
-use super::looks::{of_points, of_share};
+use super::looks::{of_points, of_share, own_health_words};
 use super::parts::{EFFECTS, HURTS, LASTING, Names, SHADERS, THINGS, percent, property, short, tidy, words_in};
 use super::picture::{CARD, View};
 use super::{Bench, Desk, Facts};
@@ -343,6 +343,17 @@ impl Side {
             }
             if let Some(edit) = edit {
                 desk.damage(cx.app, f, false, &[edit]);
+            }
+            // Which of several looks it is for is worth saying here.
+            if let Some(look) = f.look() {
+                let refusal = cx.app.own_health_refusal(&f.setup, look.index);
+                let (words, does) = own_health_words(cx.app, f, look.index);
+                let [x, y] = ui.cursor_screen_pos();
+                ui.set_cursor_screen_pos([x + space::EDGE, y + space::WORD]);
+                if Button::new("health-own", words, does).off(refusal.as_deref()).show(ui) {
+                    desk.own_health(cx.app, f, look.index, cx.actions);
+                }
+                end_at(ui, [x, y + size::BUTTON + 2.0 * space::WORD]);
             }
             return;
         };

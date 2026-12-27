@@ -166,6 +166,11 @@ the window and the API stay one path.
   panes, presses and handles, and one undo step of the map.
   `check` reads the cached findings of `App::encounter_findings`;
   `live` reads the paired game on its own thread, never the window's.
+- **Creatures.** `api/creatures.rs` registers `Creatures` for
+  `creature.list`, `kinds`, `select`, `edit` and `tool`, over
+  `app/creatures.rs` ([creatures.md](../creatures.md), "Interfaces").
+  Every edit is `CreatureAction` through the same command as the Creature
+  tool's panes, presses and handles, and one undo step of the map.
 - **Events.** `api/events.rs` registers `Events` for `events.list`,
   `select`, `edit` and `try`, over `app/events.rs`
   ([events.md](../events.md), "Interfaces"). The events are a block of the
@@ -415,7 +420,7 @@ the window and the API stay one path.
   step each (`mesh.transform` with a `merge` key joins a drag), and
   `mesh.apply` replays a `mesh.ops` log as one step. `mesh.select`
   takes a `mode` first, then `ids` or a world `box` with `op`, or `grow`
-  (more, less, linked). The model editor's `mesh.open {tag, section?}`,
+  (more, less, linked). `mesh.open {tag, section?}`,
   `mesh.op {op, ...}`, `mesh.stats` and `mesh.save {package?}` open a
   render model by name, apply its ops by name, read the live counts and
   save into the edit target as a `map-patch` item
@@ -626,10 +631,9 @@ the window and the API stay one path.
   `api/geometry/physics.rs` serves the open map’s `model.physics.*`.
 - **Image generation.** `api/image_gen.rs` registers `ImageGenApi`:
   `image.generate`, `image.result`, `image.apply`, `image.accept`,
-  `image.refit` and `image.discard` over the jobs on the app (`App::imagegen`, shared with
-  the window's Generate window). Apply, accept and discard run the
-  commands `Action::Image` runs, which write through the Textures tool's
-  `BitmapAction`s ([Generating images](agent-api-media.md#generating-images)).
+  `image.stop`, `image.refit` and `image.discard` over the jobs on the app (`App::imagegen`, shared with
+  the Picture screen's Make). Apply, accept and discard write through the
+  bitmap's own `BitmapAction`s ([Generating images](agent-api-media.md#generating-images)).
 - **Reviews.** `api/review.rs` registers `ReviewApi`: `review.*` over
   `App::reviews`, the Review panel's list; a verdict runs the command
   `Action::Review` runs ([Reviews](agent-api-media.md#reviews)).
@@ -943,7 +947,7 @@ The World's Path tool on any open level ([studio-path-tool.md](../../../tools/pa
 
 | Method | Does |
 |---|---|
-| `path.tool {on?, select?, point?, picker?, through?, smooth?, recipe?, pieces?}` | `on` takes the tool or puts it away, `select` picks a placed path by id (`""` picks none), `point` picks a control point, `picker` opens or closes the piece picker. `through`, `recipe` and `pieces` change the path in hand: a new one waits for **Place**, a picked one is written at once as one undo step. Returns the state, with `off` saying why the path cannot be placed. |
+| `path.tool {on?, select?, point?, through?, smooth?, recipe?, pieces?}` | `on` takes the tool or puts it away, `select` picks a placed path by id (`""` picks none), `point` picks a control point. `through`, `recipe` and `pieces` change the path in hand: a new one waits for **Place**, a picked one is written at once as one undo step. Returns the state, with `off` saying why the path cannot be placed. |
 | `path.list {}` | `paths`: each path's `id`, `recipe`, `pieces`, `placed` (`{block, index}`, in order along the curve) and `missing` (pieces deleted by hand) |
 | `path.preview {id?, through?, smooth?, recipe?, pieces?}` | fits a path and writes nothing: `count`, `length`, `placements`, `budget` a block and `off` |
 | `path.add {id?, through?, smooth?, recipe?, pieces}` | places the pieces along the curve, one undo step |

@@ -28,13 +28,11 @@
 //! | `0x34` | 19 `f32`, [`Params::halo2`] | the `flck` |
 //! | `0x80` | string ID name | `name` |
 //!
-//! The roles of the `0x34` numbers are named from the order of the same
-//! parameters in Halo 3's `flck`, and the retail values bear it out (a
-//! perception angle of 2.094 at `+0x50`; throttles at most 1; the
-//! neighbourhood radius `0` of the sentinel flocks, which Halo 3's tag says
-//! makes a flock cheap; a minimum position radius under the maximum); the
-//! Halo 2 flock step that reads them is lifted code, so they are not proved
-//! by a read of it.
+//! The roles of the `0x34` numbers follow the order of the same parameters
+//! in Halo 3's `flck`, and are what Halo 2's flock step reads each for (E
+//! `0x294380`; docs/tools/scenario-edit/creatures-document.md, "What the
+//! game does with a flock"). It does not read a source's pitch, and nothing
+//! was found that reads the first boid count.
 
 use h3_map::tag::Struct;
 use map::build::Block;

@@ -3,7 +3,8 @@
 //! (`native_menu`), the bar's popovers and `shell.menu` reach them through
 //! the command catalogue (`app::commands::catalogue`); requests from the
 //! socket are serviced on the window thread.
-use super::{Studio, frame, hud, interact, playlists, textures};
+use super::screens::playlists;
+use super::{Studio, frame, hud, interact, screens};
 use crate::app::commands::menu_bar::WindowItem;
 use crate::app::commands::menu_bar::WindowItem::*;
 use crate::app::{Action, App, Doc, Surface};
@@ -29,8 +30,8 @@ impl Studio {
             ExportHud if app.surface() != Surface::Hud => Some("Switch to the HUD editor"),
             ExportHud => (!app.hud.session.as_ref().is_some_and(|s| !s.edited().is_empty()))
                 .then_some("Edit a HUD widget before exporting"),
-            ImportPng | ExportPng if app.surface() != Surface::Textures => Some("Switch to Textures"),
-            ImportPng | ExportPng => app.textures.layer().is_none().then_some("Select a bitmap layer"),
+            ImportPng => (!screens::picture::is_open(app, true)).then_some("Open a picture you can paint on"),
+            ExportPng => (!screens::picture::is_open(app, false)).then_some("Open a picture"),
             ExportPlaylist if app.surface() != Surface::Playlists => Some("Switch to Playlists"),
             ExportPlaylist => (!app.hoppers.is_open()).then_some("Open a playlist first"),
             AimSelect => (!crate::play::Play::can_aim_select(app)).then_some("Wait for a live view of the open scenario"),
@@ -107,13 +108,12 @@ impl Studio {
             DeviceBuilds => self.workspace.device_builds(app),
             ExportHud => actions.extend(hud::save_dialog(self.dialogs, app).map(Action::HudSaveAs)),
             ImportMesh | ReplaceStructure | ExportStructure => structure_command(app, self.dialogs, item),
-            ImportPng | ExportPng => {
-                textures::file_command(app, self.dialogs, item == ImportPng, actions)
-            }
+            ImportPng => screens::picture::bring_in(app),
+            ExportPng => actions.extend(screens::picture::write_out(app).map(Action::Bitmap)),
             ExportPlaylist => actions
                 .extend(playlists::save_dialog(self.dialogs, app).map(Action::ExportPlaylist)),
             LightLens => {
-                app.choose_level_tab(crate::app::level_tab::LevelTab::Environment);
+                app.dispatch(Action::OpenSky);
             }
             CommandBar => self.palette.open(),
             Local => self.viewport.local = !self.viewport.local,

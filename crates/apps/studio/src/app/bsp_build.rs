@@ -76,7 +76,7 @@ impl BuildOp {
             BuildOp::Bridge => "Bridge",
             BuildOp::Fill => "Fill",
             BuildOp::Mirror => "Mirror",
-            BuildOp::CopyHalf => "Copy a half over",
+            BuildOp::CopyHalf => "Copy half",
             BuildOp::Weld => "Weld",
             BuildOp::Delete => "Delete",
         }
@@ -315,7 +315,7 @@ fn reshapes(op: &MeshOp) -> bool {
     changes_surface(op)
         && !matches!(
             op,
-            MeshOp::Transform { .. } | MeshOp::MoveVerts { .. } | MeshOp::SetMaterial { .. } | MeshOp::Flip | MeshOp::RecalcNormals
+            MeshOp::Transform { .. } | MeshOp::MoveVerts { .. } | MeshOp::SetMaterial { .. } | MeshOp::Flip | MeshOp::RecalcNormals | MeshOp::SmoothNormals { .. }
         )
 }
 

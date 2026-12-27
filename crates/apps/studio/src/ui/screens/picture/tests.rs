@@ -1,0 +1,529 @@
+//! The screen over the invented textured map (no game data): its floor is
+//! a picture 4 by 4 pixels of one colour.
+
+use std::path::PathBuf;
+
+use dear_imgui_rs::Key;
+use scenario_edit::fixture;
+
+use super::hand::Hold;
+use super::*;
+use crate::app::Action;
+use crate::app::bitmap_preview::{Shape, Subject};
+use crate::app::shell::LinkPage;
+use crate::app::textures::BitmapAction;
+use crate::app::{tag_api, tag_tests};
+use crate::headless::{Headless, ONE_CONTEXT};
+use crate::script::{Button as Mouse, Step};
+use crate::ui::screens::parts::open_tag;
+
+const FLOOR: &str = r"levels\test\bitmaps\floor";
+const WAS: [u8; 4] = [200, 60, 20, 255];
+const PAINT: [u8; 4] = [0x56, 0x63, 0x4a, 255];
+const SHEET: &str = "screen-picture>###picture-sheet";
+
+struct Temp(PathBuf);
+
+impl Temp {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("h2s-picture-screen-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Self(dir)
+    }
+}
+
+impl Drop for Temp {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn frames(h: &mut Headless, app: &mut App, n: usize) {
+    for _ in 0..n {
+        h.frame(app, 1.0 / 60.0).unwrap();
+    }
+}
+
+fn step(h: &mut Headless, app: &mut App, step: &Step) {
+    h.step(app, step).unwrap_or_else(|e| panic!("{step:?}: {e}"));
+}
+
+fn click(h: &mut Headless, app: &mut App, on: &str) {
+    step(h, app, &Step::Click(on.into(), Mouse::Left));
+    frames(h, app, 2);
+}
+
+/// The map open with its floor in front, once it has read.
+fn opened(dir: &Temp) -> (App, Headless) {
+    let (mut app, ..) = tag_tests::app_with_registry(&dir.0, fixture::fixture_with_textured_bsp(), tags::registry::Registry::builtin());
+    let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    let mut actions = Vec::new();
+    open_tag(&mut app, BITM, FLOOR, &mut actions);
+    for action in actions {
+        app.dispatch(action);
+    }
+    let tag = tag_api::find_tag(app.shown_tags(), &format!("bitm:{FLOOR}")).unwrap();
+    assert_eq!(front(&app, app.front_page()), Some(Front::Picture(tag)));
+    for _ in 0..200 {
+        frames(&mut h, &mut app, 1);
+        if h.scene.find(SHEET).is_ok() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    frames(&mut h, &mut app, 3);
+    (app, h)
+}
+
+fn shown(app: &App, at: [u32; 2]) -> [u8; 4] {
+    app.pixels.canvas().unwrap().pixel(at[0], at[1])
+}
+
+/// The open map's own copy of the picture.
+fn in_map(app: &App, at: [u32; 2]) -> [u8; 4] {
+    let (id, _) = app.pixels.live.unwrap();
+    app.textures.open[&id].bitmap.layer(app.pixels.at).unwrap().canvas.pixel(at[0], at[1])
+}
+
+fn names(app: &App) -> Vec<String> {
+    app.pixels.doc.as_ref().unwrap().layers().iter().map(|n| n.name.clone()).collect()
+}
+
+/// Presses at `from`, goes to `to` and lets go.
+fn drag(h: &mut Headless, app: &mut App, from: &str, to: &str) {
+    for one in [Step::Move(from.into()), Step::Down, Step::Move(to.into()), Step::Up] {
+        step(h, app, &one);
+    }
+    frames(h, app, 2);
+}
+
+/// Pixel (`x`, `y`) of the four by four picture, which is fitted 64 points
+/// to a pixel in the middle of the sheet.
+fn pixel(h: &Headless, x: f32, y: f32) -> String {
+    let ([a, b, c, d], _) = h.scene.find(SHEET).unwrap();
+    let mid = [(a + c) * 0.5, (b + d) * 0.5];
+    format!("{},{}", mid[0] + (x + 0.5 - 2.0) * 64.0, mid[1] + (y + 0.5 - 2.0) * 64.0)
+}
+
+#[test]
+fn a_picture_opens_with_its_tools_and_its_layers() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("opens");
+    let (mut app, mut h) = opened(&dir);
+    for part in [SHEET, "strip-picture>##picture-brush", "strip-picture>##picture-line", "strip-picture>##picture-colour-front", "tools-picture>##picture-grid", "pane-picture-layers>##layers-add"] {
+        assert!(h.scene.find(part).is_ok(), "{part}");
+    }
+    assert_eq!((shown(&app, [0, 0]), names(&app).len()), (WAS, 1));
+
+    click(&mut h, &mut app, "tools-picture>###picture-view-3");
+    assert_eq!(front(&app, app.front_page()), None, "the tag's own fields are in front");
+}
+
+#[test]
+fn a_stroke_goes_on_a_layer_of_its_own_and_into_the_level() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("stroke");
+    let (mut app, mut h) = opened(&dir);
+    let (a, b) = (pixel(&h, 1.0, 1.0), pixel(&h, 2.0, 1.0));
+    drag(&mut h, &mut app, &a, &b);
+    assert_eq!(names(&app)[1..], ["Paint"]);
+    assert_eq!((shown(&app, [1, 1]), in_map(&app, [1, 1])), (PAINT, PAINT));
+    let disc = &app.pixels.doc.as_ref().unwrap().layers()[0];
+    assert_eq!(disc.canvas().unwrap().pixel(1, 1), WAS, "the disc's is as it was");
+
+    // The next one goes on the same layer.
+    drag(&mut h, &mut app, &b, &a);
+    assert_eq!(names(&app).len(), 2);
+
+    // Its eye hides it, in the level too.
+    let id = app.pixels.doc.as_ref().unwrap().layers()[1].id;
+    click(&mut h, &mut app, &format!("pane-picture-layers>##layer-{}-eye", id.0));
+    assert_eq!((shown(&app, [1, 1]), in_map(&app, [1, 1])), (WAS, WAS));
+    assert!(app.pixels_undo(false).unwrap());
+    assert_eq!(in_map(&app, [1, 1]), PAINT);
+}
+
+#[test]
+fn the_preview_shows_a_stroke_while_it_is_painted() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("preview");
+    let (mut app, mut h) = opened(&dir);
+    let stage = "pane-picture-preview>###picture-preview";
+    assert!(h.scene.find(stage).is_ok());
+    let looks = |app: &mut App| {
+        let shown = app.bitmap_preview([64, 64]).unwrap();
+        (shown.subject.clone(), shown.picture.rgba.clone())
+    };
+    let (on, before) = looks(&mut app);
+    assert_eq!(on, Subject::Shape(Shape::Plane), "nothing in the level wears it");
+    let (a, b) = (pixel(&h, 0.0, 0.0), pixel(&h, 3.0, 3.0));
+    for one in [Step::Move(a), Step::Down, Step::Move(b)] {
+        step(&mut h, &mut app, &one);
+    }
+    let during = looks(&mut app).1;
+    assert_ne!(during, before);
+    step(&mut h, &mut app, &Step::Up);
+    frames(&mut h, &mut app, 2);
+    assert_eq!(looks(&mut app).1, during);
+
+    // It is turned by a drag, and goes on a ball.
+    let yaw = app.bitmap_preview.orbit.yaw;
+    drag(&mut h, &mut app, stage, &format!("{stage}@40,0"));
+    assert_ne!(app.bitmap_preview.orbit.yaw, yaw);
+    app.bitmap_preview.pick(&format!("bitm:{FLOOR}"), Subject::Shape(Shape::Sphere));
+    frames(&mut h, &mut app, 2);
+    assert_eq!(looks(&mut app).0, Subject::Shape(Shape::Sphere));
+}
+
+#[test]
+fn a_stroke_on_what_wears_it_goes_into_the_picture() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("wrap");
+    let (mut app, mut h) = opened(&dir);
+    click(&mut h, &mut app, "tools-picture>###picture-view-1");
+    frames(&mut h, &mut app, 2);
+    let stage = "screen-picture>###picture-wrap";
+    let ([a, b, c, d], _) = h.scene.find(stage).unwrap();
+    assert!(h.scene.find(SHEET).unwrap().0[0] >= c, "the picture is beside it");
+    // Nothing wears the floor, so it is a flat sheet, seen from above.
+    let on = |x: f32, y: f32| format!("{},{}", a + (c - a) * x, b + (d - b) * y);
+    drag(&mut h, &mut app, &on(0.48, 0.5), &on(0.52, 0.5));
+    assert_eq!(names(&app)[1..], ["Paint"]);
+    let painted = |app: &App| (0..16).any(|n| shown(app, [n % 4, n / 4]) != WAS);
+    assert!(painted(&app));
+    assert!(app.pixels_undo(false).unwrap());
+    assert!(!painted(&app), "the stroke is one step");
+
+    // Beside it a drag turns it, and paints nothing.
+    let yaw = app.bitmap_preview.orbit.yaw;
+    drag(&mut h, &mut app, &on(0.02, 0.05), &on(0.2, 0.05));
+    assert_ne!(app.bitmap_preview.orbit.yaw, yaw);
+    assert!(!painted(&app));
+}
+
+/// Four are made at once: one is stopped and asked for again, one is chosen
+/// and is a layer with corners.
+#[test]
+fn pictures_are_made_four_at_a_time_and_one_becomes_a_layer() {
+    use crate::imagegen::fake::FakeSource;
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("make");
+    let (mut app, mut h) = opened(&dir);
+    let (source, go) = FakeSource::gated();
+    let asked = source.requests.clone();
+    app.imagegen.set_root(dir.0.join("jobs"));
+    app.imagegen.set_source(std::sync::Arc::new(source));
+    click(&mut h, &mut app, "tools-picture>###picture-view-2");
+    frames(&mut h, &mut app, 2);
+    let make = "picture-make>make-four";
+    assert!(h.scene.find(make).is_ok());
+    click(&mut h, &mut app, make);
+    assert!(app.imagegen.jobs().is_empty(), "it wants words");
+    click(&mut h, &mut app, "picture-make>##make-words");
+    step(&mut h, &mut app, &Step::Type("mossy rock".into()));
+    let own = dir.0.join("own.png");
+    std::fs::write(&own, bitmap_edit::encode_png(2, 2, &[10, 200, 30, 255].repeat(4)).unwrap()).unwrap();
+    assert!(app.picture_drop(&own));
+    frames(&mut h, &mut app, 4);
+    assert_eq!(names(&app).len(), 1, "a file dropped here is not a layer");
+    click(&mut h, &mut app, make);
+    assert_eq!(app.imagegen.jobs().len(), 4);
+
+    click(&mut h, &mut app, "picture-make>make-0-act");
+    assert_eq!(app.imagegen.jobs()[0].error(), Some(&crate::imagegen::GenError::Stopped));
+    for _ in 0..4 {
+        go.send(()).unwrap();
+    }
+    let ids: Vec<u64> = app.imagegen.jobs().iter().map(|j| j.id).collect();
+    for id in &ids[1..] {
+        assert!(app.imagegen.wait(*id, std::time::Duration::from_secs(20)));
+    }
+    let sent = asked.lock().unwrap().clone();
+    assert!(sent.iter().all(|r| r.prompt.contains("mossy rock") && r.size == Some((4, 4)) && r.references.len() == 1));
+
+    // The stopped one is asked for once more.
+    frames(&mut h, &mut app, 2);
+    click(&mut h, &mut app, "picture-make>make-0-act");
+    assert_eq!(app.imagegen.jobs().len(), 5);
+    drop(go);
+    assert!(app.imagegen.wait(ids[3] + 1, std::time::Duration::from_secs(20)));
+    frames(&mut h, &mut app, 3);
+
+    click(&mut h, &mut app, "picture-make>##make-1");
+    frames(&mut h, &mut app, 2);
+    assert_eq!(names(&app)[1..], ["Made"]);
+    assert!(h.scene.find(SHEET).is_ok(), "the picture is in front again");
+}
+
+#[test]
+fn a_fill_stays_in_the_box_that_is_selected() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("box");
+    let (mut app, mut h) = opened(&dir);
+    click(&mut h, &mut app, "strip-picture>##picture-box");
+    let (a, b) = (pixel(&h, 0.0, 0.0), pixel(&h, 1.0, 1.0));
+    drag(&mut h, &mut app, &a, &b);
+    let covered = app.pixels.doc.as_ref().unwrap().picture().selection().unwrap().covered();
+    assert_eq!((covered.x, covered.y, covered.w, covered.h), (0, 0, 2, 2));
+
+    click(&mut h, &mut app, "strip-picture>##picture-fill");
+    click(&mut h, &mut app, &a);
+    assert_eq!((shown(&app, [1, 1]), shown(&app, [2, 1])), (PAINT, WAS));
+
+    // A press with the box alone selects nothing again.
+    click(&mut h, &mut app, "strip-picture>##picture-box");
+    let beside = pixel(&h, 3.0, 3.0);
+    click(&mut h, &mut app, &beside);
+    assert!(app.pixels.doc.as_ref().unwrap().picture().selection().is_none());
+}
+
+#[test]
+fn a_file_dropped_on_the_page_is_a_layer_with_corners() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("drop");
+    let (mut app, mut h) = opened(&dir);
+    let file = dir.0.join("moss.png");
+    std::fs::write(&file, bitmap_edit::encode_png(2, 2, &[10, 200, 30, 255].repeat(4)).unwrap()).unwrap();
+    assert!(app.picture_drop(&file));
+    frames(&mut h, &mut app, 4);
+    let moss = [10, 200, 30, 255];
+    assert_eq!(names(&app)[1..], ["moss"]);
+    assert_eq!((shown(&app, [1, 1]), shown(&app, [2, 2]), shown(&app, [0, 0])), (moss, moss, WAS), "in the middle, at its own size");
+
+    // Its lower right corner goes out to the picture's.
+    let (from, to) = (pixel(&h, 2.5, 2.5), pixel(&h, 3.5, 3.5));
+    drag(&mut h, &mut app, &from, &to);
+    assert!(shown(&app, [2, 2])[1] > 150);
+    assert_eq!(names(&app).len(), 2, "it is one layer all along");
+    step(&mut h, &mut app, &Step::Key(Key::Enter, 1));
+    frames(&mut h, &mut app, 2);
+    // All of it is one step.
+    app.pixels_undo(false).unwrap();
+    assert_eq!((names(&app).len(), shown(&app, [1, 1])), (1, WAS));
+}
+
+#[test]
+fn a_mark_is_put_on_and_escape_takes_it_off() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("mark");
+    let (mut app, mut h) = opened(&dir);
+    click(&mut h, &mut app, "strip-picture>##picture-decal");
+    let at = pixel(&h, 1.0, 1.0);
+    click(&mut h, &mut app, &at);
+    assert_eq!(names(&app)[1..], ["Number"]);
+    step(&mut h, &mut app, &Step::Key(Key::Escape, 1));
+    frames(&mut h, &mut app, 2);
+    assert_eq!(names(&app).len(), 1);
+}
+
+#[test]
+fn what_is_selected_is_copied_and_put_down_where_it_was() {
+    let dir = Temp::new("copy-paste");
+    let (mut app, ..) = tag_tests::app_with_registry(&dir.0, fixture::fixture_with_textured_bsp(), tags::registry::Registry::builtin());
+    app.pixels_open(FLOOR, None).unwrap();
+    let part = bitmap_edit::Select::Rectangle { rect: bitmap_edit::Rect::new(1, 1, 2, 1) };
+    app.picture_edit(None, |d| d.select(&part, bitmap_edit::Combine::Replace, 0.0)).unwrap();
+    let clip = bring::copied(&app).unwrap();
+    assert_eq!((clip.width, clip.height, clip.rgba.clone()), (2, 1, WAS.repeat(2)));
+    assert_eq!(bring::place(&app, &clip), Some([[1.0, 1.0], [3.0, 1.0], [3.0, 2.0], [1.0, 2.0]]));
+}
+
+#[test]
+fn a_size_is_asked_for_and_put_back() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("size");
+    let (mut app, mut h) = opened(&dir);
+    let tag = app.pixels.live.unwrap().0;
+    assert!(h.scene.find("pane-picture-layers>###picture-across").is_ok(), "the band is open");
+    let size = BitmapAction::Reshape { tag, image: 0, width: Some(8), height: Some(8), format: None };
+    app.dispatch(Action::Bitmap(size));
+    frames(&mut h, &mut app, 2);
+    let asked = app.textures.reshape[&(tag, 0)];
+    assert_eq!((asked.width, asked.height), (8, 8));
+    assert!(app.bitmap_save_cost(tag, 0, None).unwrap().asked > app.bitmap_save_cost(tag, 0, None).unwrap().stored);
+    assert_eq!(shown(&app, [0, 0]), WAS, "it is painted at the size it has");
+}
+
+#[test]
+fn a_part_of_a_run_is_dragged_by_its_corner() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("part");
+    let (mut app, mut h) = opened(&dir);
+    let tag = app.pixels.live.unwrap().0;
+    let run = BitmapAction::AddSequence { tag, first: 0, count: 1, label: "burn".to_owned() };
+    app.dispatch(Action::Bitmap(run));
+    if app.textures.open[&tag].sequences().is_empty() {
+        // The invented tag cannot grow: the pane says why.
+        assert!(app.textures.open[&tag].parts.is_err());
+        return;
+    }
+    app.dispatch(Action::Bitmap(BitmapAction::SetSprite { tag, sequence: 0, sprite: None, image: None, bounds: Some([0.0, 0.5, 0.0, 0.5]), registration: None }));
+    click(&mut h, &mut app, "###picture-below-2");
+    frames(&mut h, &mut app, 3);
+    click(&mut h, &mut app, "pane-picture-frames>###frames-part-0-0");
+    click(&mut h, &mut app, "strip-picture>##picture-move");
+    let (from, to) = (pixel(&h, 1.5, 1.5), pixel(&h, 2.5, 3.5));
+    drag(&mut h, &mut app, &from, &to);
+    let v = app.textures.open[&tag].sprite(0, 0).unwrap();
+    assert_eq!([v.left, v.right, v.top, v.bottom], [0.0, 0.75, 0.0, 1.0]);
+    assert_eq!(names(&app).len(), 1, "no pixel went with it");
+}
+
+#[test]
+fn a_layers_colours_change_in_one_step() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("colours");
+    let (mut app, mut h) = opened(&dir);
+    // The colour that paints opens the pane.
+    click(&mut h, &mut app, "strip-picture>##picture-colour-front");
+    frames(&mut h, &mut app, 3);
+    let slider = "pane-picture-colour>##colour-saturation-is";
+    let ([a, b, _, d], _) = h.scene.find(slider).unwrap();
+    let left = format!("{},{}", a + 5.0, (b + d) * 0.5);
+    drag(&mut h, &mut app, slider, &left);
+    let [r, g, b, _] = shown(&app, [0, 0]);
+    assert!(r == g && g == b, "no colour is left");
+    assert_eq!(names(&app)[1..], ["New colours"], "the disc's is as it was");
+    // Another slider goes on from there.
+    let light = "pane-picture-colour>##colour-light-is";
+    let ([_, y, x1, y1], _) = h.scene.find(light).unwrap();
+    drag(&mut h, &mut app, light, &format!("{},{}", x1 - 60.0, (y + y1) * 0.5));
+    assert_eq!(names(&app).len(), 2);
+    app.pixels_undo(false).unwrap();
+    assert_eq!((shown(&app, [0, 0]), names(&app).len()), (WAS, 1));
+}
+
+#[test]
+fn a_smaller_copy_is_looked_at_and_not_painted() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("copy");
+    let (app, _h) = opened(&dir);
+    let tag = app.pixels.live.unwrap().0;
+    let screen = Picture { state: State::Open, copy: 1, ..Picture::default() };
+    let tag = Front::Picture(tag);
+    assert_eq!(screen.why_not(&app, tag).as_deref(), Some("This is a smaller copy. Paint on the full size"));
+    assert_eq!(Picture { copy: 0, ..screen }.why_not(&app, tag), None);
+    assert_eq!(tools::first_see(&app), See::Colour, "none of it is clear");
+}
+
+#[test]
+fn the_disc_s_picture_stays_and_what_is_lifted_from_it_moves() {
+    let dir = Temp::new("move");
+    let (mut app, ..) = tag_tests::app_with_registry(&dir.0, fixture::fixture_with_textured_bsp(), tags::registry::Registry::builtin());
+    app.pixels_open(FLOOR, None).unwrap();
+    let how = |app: &App| How { see: See::Colour, copy: 0, around: false, grid: false, mask: false, disc: is_disc(app), cut: None, skin: &[], off: None };
+    let disc = how(&app);
+    assert!(disc.disc);
+    assert!(sheet::shift_layer(&mut app, &disc, None, [1.0, 0.0]).is_err());
+    let part = bitmap_edit::Select::Rectangle { rect: bitmap_edit::Rect::new(0, 0, 1, 1) };
+    app.picture_edit(None, |d| {
+        let id = d.nodes()[0].id;
+        d.write_pixels(id, bitmap_edit::Rect::new(0, 0, 1, 1), &PAINT)?;
+        d.select(&part, bitmap_edit::Combine::Replace, 0.0)
+    })
+    .unwrap();
+    // A drag of three frames is one move.
+    for by in [1.0, 2.0, 3.0] {
+        sheet::shift_layer(&mut app, &disc, Some(1), [by, 0.0]).unwrap();
+    }
+    assert_eq!(names(&app)[1..], ["Moved"]);
+    assert_eq!([0, 1, 2, 3].map(|x| shown(&app, [x, 0])), [PAINT, WAS, WAS, PAINT]);
+}
+
+#[test]
+fn words_are_a_layer_that_says_what_the_tool_does() {
+    let dir = Temp::new("words");
+    let (mut app, ..) = tag_tests::app_with_registry(&dir.0, fixture::fixture_with_textured_bsp(), tags::registry::Registry::builtin());
+    app.pixels_open(FLOOR, None).unwrap();
+    let mut hand = Hand { hold: Hold::Text, words: "Hog".to_owned(), letters: 6.0, ..Hand::default() };
+    sheet::put_words(&mut app, &hand.text([0.0, 4.0]), None, None).unwrap();
+    let (mut said, mut run) = (Said::default(), Run::default());
+    tools::follow_words(&mut app, &mut hand, &mut said, &mut run);
+    let words = |app: &App| app.pixels.doc.as_ref().unwrap().layers()[1].text.clone().unwrap();
+    hand.words = "Tank".to_owned();
+    tools::follow_words(&mut app, &mut hand, &mut said, &mut run);
+    assert_eq!((words(&app).text.as_str(), words(&app).at), ("Tank", [0.0, 4.0]));
+    // An undo gives the tool the words the layer has.
+    app.pixels_undo(false).unwrap();
+    tools::follow_words(&mut app, &mut hand, &mut said, &mut run);
+    assert_eq!((hand.words.as_str(), words(&app).text.as_str()), ("Hog", "Hog"));
+}
+
+const NEW: &str = "screen-new-picture";
+
+/// The New picture page over the open map, with a package of one's own.
+fn beginning(dir: &Temp) -> (App, Headless) {
+    let (mut app, ..) = tag_tests::app_with_registry(&dir.0, fixture::fixture_with_textured_bsp(), tags::registry::Registry::builtin());
+    let mine = dir.0.join("data/packages/mine");
+    std::fs::create_dir_all(&mine).unwrap();
+    std::fs::write(mine.join("package.toml"), "[package]\nformat = 1\nid = \"mine\"\nname = \"mine\"\n").unwrap();
+    app.packages_changed();
+    app.new_asset.form.package = "mine".to_owned();
+    app.open_tool_page(LinkPage::NewPicture);
+    let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    frames(&mut h, &mut app, 4);
+    (app, h)
+}
+
+#[test]
+fn a_new_picture_is_painted_from_nothing_and_kept_in_its_package() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("new");
+    let (mut app, mut h) = beginning(&dir);
+    assert_eq!(app.new_asset.form.name, "new_picture", "it has a name to begin with");
+    app.new_asset.form.name = "temple_moss".to_owned();
+    frames(&mut h, &mut app, 2);
+    click(&mut h, &mut app, &format!("{NEW}>new-picture-way-0"));
+    frames(&mut h, &mut app, 3);
+    assert_eq!(app.pixels.tag.as_deref(), Some(r"bitm:textures\temple_moss"));
+    let doc = app.visible_doc().unwrap();
+    assert_eq!(app.doc_title(doc), "temple_moss");
+    assert!(!app.link_page_open(LinkPage::NewPicture), "the page has done its work");
+    assert_eq!(shown(&app, [0, 0]), [0; 4]);
+    // It is painted as any picture is, and saved into its own item.
+    let ([a, b, c, d], _) = h.scene.find(SHEET).unwrap();
+    click(&mut h, &mut app, &format!("{},{}", (a + c) * 0.5, (b + d) * 0.5));
+    assert!(app.doc_dirty(doc));
+    app.dispatch(app.save_action().unwrap());
+    assert!(!app.doc_dirty(doc));
+    let own = app.own_picture(doc).unwrap();
+    let png = std::fs::read(dir.0.join("data/packages/mine").join(own.source)).unwrap();
+    assert!(::workspace::decode_png(&png).unwrap().rgba.chunks_exact(4).any(|p| p[3] > 0));
+}
+
+#[test]
+fn a_new_picture_begins_from_the_game_s_size_or_from_a_file() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("new-from");
+    let (mut app, mut h) = beginning(&dir);
+    click(&mut h, &mut app, &format!("{NEW}>new-picture-way-1"));
+    let tag = tag_api::find_tag(app.shown_tags(), &format!("bitm:{FLOOR}")).unwrap();
+    click(&mut h, &mut app, &format!("pick-{:x}", tag.0));
+    frames(&mut h, &mut app, 3);
+    assert_eq!(app.pixels.tag.as_deref(), Some(r"bitm:textures\floor"));
+    let d = app.pixels.doc.as_ref().unwrap();
+    assert_eq!((d.width(), d.height()), (4, 4));
+    assert_eq!(shown(&app, [0, 0]), [0; 4], "none of the disc's pixels go into a package");
+    // A file that is dropped on the page is the picture.
+    app.open_tool_page(LinkPage::NewPicture);
+    frames(&mut h, &mut app, 3);
+    let file = dir.0.join("Red Rust.png");
+    std::fs::write(&file, bitmap_edit::encode_png(2, 1, &PAINT.repeat(2)).unwrap()).unwrap();
+    assert!(app.picture_drop(&file));
+    frames(&mut h, &mut app, 4);
+    assert_eq!(app.pixels.tag.as_deref(), Some(r"bitm:textures\red_rust"));
+    assert_eq!(shown(&app, [1, 0]), PAINT);
+}
+
+#[test]
+fn one_that_is_to_be_made_opens_on_make_with_its_words() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("new-make");
+    let (mut app, mut h) = beginning(&dir);
+    app.new_asset.form.prompt = "wet moss on stone".to_owned();
+    click(&mut h, &mut app, &format!("{NEW}>new-picture-way-3"));
+    frames(&mut h, &mut app, 3);
+    assert!(h.scene.find("picture-make>make-four").is_ok());
+    assert!(app.pixels.make_from.is_none(), "Make has taken the words");
+}

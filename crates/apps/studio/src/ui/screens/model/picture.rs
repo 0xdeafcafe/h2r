@@ -12,6 +12,7 @@ use map::TagId;
 use scenario_edit::geometry::Camera;
 
 use super::parts::{short, thousands, tidy};
+use super::shape::{Eye, Shape};
 use super::{Bench, Desk, Facts};
 use crate::app::map_pack::Picture;
 use crate::app::model_damage::hit::Blow;
@@ -175,7 +176,7 @@ fn made_of(cx: &Cx<'_, '_>, f: &Facts, state: &ViewState, size: [u32; 2]) -> Str
         state.shading,
         state.orbit,
         state.root_motion,
-    )
+    ) + &format!("|{}|{:?}", state.shape, state.far)
 }
 
 impl View {
@@ -210,10 +211,11 @@ impl View {
         (orbit.on, orbit.zoom) = (on, 1.0);
     }
 
-    fn redraw(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, size: [u32; 2]) {
+    /// With `waits` what is drawn stays: it is about to change again.
+    fn redraw(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, size: [u32; 2], waits: bool) {
         let state = cx.app.model_view.state.clone();
         let key = made_of(cx, f, &state, size);
-        if self.key == key && self.drawn.is_some() {
+        if (self.key == key || waits) && self.drawn.is_some() {
             return;
         }
         self.key = key;
@@ -235,17 +237,23 @@ impl View {
         }));
     }
 
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, bench: Bench) {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, shape: &mut Shape, bench: Bench) {
         let ui = cx.ui;
         let room = cx.room;
         let corner = ui.cursor_screen_pos();
-        self.redraw(cx, f, texels(ui, room));
+        let shaping = bench == Bench::Shape;
+        self.redraw(cx, f, texels(ui, room), shaping && shape.holds());
         let Some(drawn) = &self.drawn else { return };
         let (picture, why) = match drawn {
-            Ok(d) => (d.texture.id(cx.gpu, &mut cx.studio.map_list, KEPT), d.posed.notes.join(". ")),
+            Ok(d) => {
+                // While its shape is changed that goes without saying.
+                let notes: Vec<&str> = d.posed.notes.iter().map(String::as_str).filter(|n| !shaping || *n != model_view::UNSAVED).collect();
+                (d.texture.id(cx.gpu, &mut cx.studio.map_list, KEPT), notes.join(". "))
+            }
             Err(why) => (None, why.clone()),
         };
         let does = match bench {
+            Bench::Shape => "Click to pick, drag round what to pick. Alt and drag turns the picture, scroll goes nearer",
             Bench::Damage => "Click a part to hit it, Shift and click to mend it. Drag to turn it, scroll to go nearer",
             _ => "Click a part to pick it. Drag to turn it, scroll to go nearer",
         };
@@ -253,8 +261,11 @@ impl View {
         let hit = Stage { id: "model-picture", tip, picture, icon: Icon::Volume, words: &why, busy: false }.show(ui, room);
         if hit.moved() {
             let orbit = &mut cx.app.model_view.state.orbit;
-            orbit.yaw -= hit.turn[0];
-            orbit.pitch = (orbit.pitch + hit.turn[1]).clamp(-1.5, 1.5);
+            // A drag is the tool's while there is one in hand.
+            if !shaping || shape.turns() {
+                orbit.yaw -= hit.turn[0];
+                orbit.pitch = (orbit.pitch + hit.turn[1]).clamp(-1.5, 1.5);
+            }
             orbit.zoom = (orbit.zoom / hit.nearer).clamp(0.05, 20.0);
         }
         self.dropped(cx, f, desk, corner);
@@ -264,6 +275,30 @@ impl View {
         let mouse = ui.io().mouse_pos();
         let uv = [0, 1].map(|i| (mouse[i] - corner[i]) / room[i].max(1.0));
         self.over = (hit.touch.hovered && !hit.touch.held).then(|| drawn.at(cx, f.tag, uv)).flatten();
+        let over = Over::new(corner, room);
+        if shaping {
+            // What is under the pointer as it is let go of is what was.
+            let under = match &self.over {
+                Some(Under::Part(part)) => Some(part.clone()),
+                _ => None,
+            };
+            if let Some(what) = self.over.clone().filter(|w| matches!(w, Under::Part(p) if shape.part().as_ref() != Some(p))) {
+                over.outline(drawn.round(cx, f.tag, &what), true);
+            }
+            if cx.app.model_view.state.bones {
+                let (camera, aspect) = (&drawn.camera, drawn.aspect);
+                over.bones(&model_view::bones(&drawn.posed, camera, aspect), &model_view::joints(&drawn.posed, camera, aspect));
+            }
+            let eye = Eye { camera: drawn.camera, aspect: drawn.aspect, corner, room, bounds: drawn.posed.bounds };
+            shape.draw(cx, desk, &eye, &hit.touch, &over, under);
+            if why.is_empty() {
+                if let Some((name, words)) = shape.facts() {
+                    over.facts(ui, &name, &words);
+                }
+                count(ui, &over, &drawn.posed);
+            }
+            return end_at(ui, [corner[0], corner[1] + room[1]]);
+        }
         if let Some(at) = hit.at {
             match drawn.at(cx, f.tag, at) {
                 Some(Under::Thing(point)) => desk.pick_point(point),
@@ -281,7 +316,6 @@ impl View {
         }
         let asked = parts_menu(cx, f, desk, &hit.touch);
 
-        let over = Over::new(corner, room);
         let state = &cx.app.model_view.state;
         let (bones, points) = (state.bones, state.markers || desk.point.is_some());
         let picked = desk.part.clone().map(Under::Part).or_else(|| desk.point.clone().map(Under::Thing));
@@ -313,8 +347,7 @@ impl View {
             if let Some((name, words)) = self.over.as_ref().or(picked.as_ref()).and_then(|w| said_of(f, w)) {
                 over.facts(ui, &name, &words);
             }
-            let model = &drawn.posed.piece;
-            over.count(ui, &format!("{} points   {} faces", thousands(model.model.model.vertices.len()), thousands(model.triangles())));
+            count(ui, &over, &drawn.posed);
         }
         end_at(ui, [corner[0], corner[1] + room[1]]);
         match asked {
@@ -378,6 +411,12 @@ impl View {
             }
         }
     }
+}
+
+/// How much there is of it, at the foot of the picture.
+fn count(ui: &Ui, over: &Over, posed: &Posed) {
+    let model = &posed.piece;
+    over.count(ui, &format!("{} points   {} faces", thousands(model.model.model.vertices.len()), thousands(model.triangles())));
 }
 
 /// The card of a version of the part after it, as it is carried.

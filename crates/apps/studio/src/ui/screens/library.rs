@@ -1,24 +1,34 @@
 //! The Library pane (docs/apps/studio/design/tags.md, "Library"): the tags
-//! of every level or of the open one, and the pieces the World places.
+//! of every level or of the open one, and the pieces the World places. In
+//! the browser it lists the open map's tags.
 
+#[cfg(feature = "native")]
 use super::world;
 use crate::app::App;
 use crate::app::frame::LibraryScope;
-use crate::app::shell::Page;
+use crate::app::shell::{LinkPage, Page};
+#[cfg(feature = "native")]
 use crate::ui::kit::feedback;
-use crate::ui::kit::field::{self, Combo};
+#[cfg(feature = "native")]
+use crate::ui::kit::field;
+use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::Icon;
+#[cfg(feature = "native")]
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, mid, scroll};
+#[cfg(feature = "native")]
+use crate::ui::kit::touch::scroll;
+use crate::ui::kit::touch::{end_at, mid};
 use crate::ui::shell::{Cx, Pane, Place, SharedPane};
 use crate::ui::{interact, library};
 
+#[cfg(feature = "native")]
 const SIDES: [(&str, &str); 2] = [("Pieces", "What the World places: scenery, vehicles, weapons, characters"), ("Tags", "Every tag, by folder")];
 
 /// What the list is narrowed to. The open level comes last: with none
 /// open it is not offered.
+#[cfg(feature = "native")]
 const SCOPES: [(LibraryScope, &str); 4] = [
     (LibraryScope::Everything, "All levels"),
     (LibraryScope::Changed, "Changed"),
@@ -26,17 +36,23 @@ const SCOPES: [(LibraryScope, &str); 4] = [
     (LibraryScope::Scenario, "This level"),
 ];
 
+/// The browser reads one map's tags, before its level, and marks none.
+#[cfg(not(feature = "native"))]
+const SCOPES: [(LibraryScope, &str); 2] = [(LibraryScope::Scenario, "This map"), (LibraryScope::Changed, "Changed")];
+
 #[derive(Default)]
 pub(super) struct Library {
     /// Pieces are in front, not the tags.
+    #[cfg(feature = "native")]
     pieces: bool,
     /// The words in the pieces' search.
+    #[cfg(feature = "native")]
     find: String,
 }
 
 /// The scopes there are now.
 fn scopes(level: bool) -> &'static [(LibraryScope, &'static str)] {
-    &SCOPES[..SCOPES.len() - usize::from(!level)]
+    &SCOPES[..SCOPES.len() - usize::from(cfg!(feature = "native") && !level)]
 }
 
 impl SharedPane for Library {
@@ -44,8 +60,14 @@ impl SharedPane for Library {
         Pane::new("library", "Library", Icon::Folder, Place::Left).size(size::LEFT.0).key(Bound::Own("Cmd+L"))
     }
 
-    fn beside(&self, _app: &App, page: Page) -> bool {
-        !matches!(page, Page::Link(_))
+    /// The Start Page has it while it is asked for there: Command and L, a
+    /// tag that wants its place shown.
+    fn beside(&self, app: &App, page: Page) -> bool {
+        match page {
+            Page::Link(LinkPage::Home) => app.frame.library.overlay,
+            Page::Link(_) => false,
+            _ => true,
+        }
     }
 
     fn draw(&mut self, cx: &mut Cx<'_, '_>) {
@@ -55,6 +77,27 @@ impl SharedPane for Library {
         if interact::find_asked(interact::Panel::Library) {
             cx.app.frame.library.focus = true;
         }
+        #[cfg(feature = "native")]
+        self.sides(cx);
+        // The browser lists no pieces: Place has its new entries, and a tag
+        // here is dragged into the picture.
+        #[cfg(not(feature = "native"))]
+        {
+            cx.app.world.pieces_asked = false;
+            let [x, y] = ui.cursor_screen_pos();
+            ui.set_cursor_screen_pos([x + space::ICON, mid(y, size::PANE_TOOLS, size::FIELD)]);
+            scope(cx, cx.room[0] - 2.0 * space::ICON);
+            end_at(ui, [x, y + size::PANE_TOOLS]);
+            library::pane(ui, cx.app, &mut cx.studio.library, cx.actions);
+        }
+    }
+}
+
+#[cfg(feature = "native")]
+impl Library {
+    /// The pieces, or the tags.
+    fn sides(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
         // Place asks for the pieces; Cmd+L is the search of the tags.
         let place = std::mem::take(&mut cx.app.world.pieces_asked);
         self.pieces = (self.pieces || place) && !cx.app.frame.library.focus;
@@ -93,6 +136,7 @@ fn scope(cx: &mut Cx<'_, '_>, width: f32) {
 
 /// What Place can put down, under a search of its own. `ask` puts the
 /// keyboard in it.
+#[cfg(feature = "native")]
 fn pieces(cx: &mut Cx<'_, '_>, find: &mut String, ask: bool, room: [f32; 2]) {
     let ui = cx.ui;
     if !cx.app.session.is_open() {

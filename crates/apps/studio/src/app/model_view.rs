@@ -53,8 +53,11 @@ use super::{App, tag_api};
 
 pub mod fitted;
 pub mod looks;
+pub mod own_health;
 pub mod pick;
 pub mod raster;
+pub(crate) mod shape;
+pub mod users;
 
 /// The groups the Model tab is a view of.
 pub const GROUPS: [FourCC; 5] = [
@@ -223,6 +226,11 @@ pub struct ViewState {
     /// The version the pointer is over, tried on until it leaves: a region
     /// and what it draws. Nothing is saved from it.
     pub trying: Option<(String, Option<String>)>,
+    /// The shape of its parts is worked on ([`shape`]): it stands at rest.
+    pub shape: bool,
+    /// The section drawn in place of another: a copy that is seen from
+    /// further away, where the near one is (near, far).
+    pub far: Option<(usize, usize)>,
 }
 
 impl Default for ViewState {
@@ -246,6 +254,8 @@ impl Default for ViewState {
             blows: Vec::new(),
             show_damage: false,
             trying: None,
+            shape: false,
+            far: None,
         }
     }
 }
@@ -492,6 +502,9 @@ struct Built {
     meshes: Vec<(usize, Arc<Mesh>)>,
     /// What those meshes change.
     edits: Vec<SectionEdit>,
+    /// What is drawn of them, when one can't be: its last shape that could.
+    drawn: Option<Vec<SectionEdit>>,
+    far: Option<(usize, usize)>,
     piece: Result<Arc<Piece>, String>,
     /// What of the unsaved geometry the picture shows, and what it cannot.
     notes: Vec<String>,
@@ -515,7 +528,11 @@ pub struct ModelView {
     plan: Option<((TagId, u64, Option<usize>), Result<Arc<Plan>, String>)>,
     /// The blows played on that plan.
     hurt: Option<(Arc<Plan>, Vec<Blow>, Arc<Hurt>)>,
+    shaping: shape::Shaping,
 }
+
+/// What the picture says while it shows geometry that is not saved.
+pub(crate) const UNSAVED: &str = "Showing unsaved geometry edits";
 
 impl ModelView {
     /// The state for `tag`: another tag's starts over, keeping the look.
@@ -626,6 +643,21 @@ pub(crate) fn resolve(ctx: &Context, tag: TagId) -> Result<Target, String> {
     }
 }
 
+/// [`resolve`] for a tag of `doc`: a copy a package adds, which the map does
+/// not hold, has the shape and the animations of the model it names.
+pub(crate) fn resolve_in(doc: &TagDoc, ctx: &Context, tag: TagId) -> Result<Target, String> {
+    if doc.copied(tag).is_none() {
+        return resolve(ctx, tag);
+    }
+    let group = doc.tag(tag).ok_or("no such tag")?.group;
+    let hlmt = match &group.0 {
+        b"hlmt" => tag,
+        _ => own_health::named(doc, tag, "model").ok_or("the object names no model (obje.model is null)")?,
+    };
+    let of = resolve(ctx, doc.root_like(hlmt))?;
+    Ok(Target { tag, group, hlmt: Some(hlmt), ..of })
+}
+
 fn defaults(piece: &Piece) -> Vec<NodeDefault> {
     piece
         .skeleton
@@ -651,7 +683,7 @@ impl App {
         let mut map = self.open_shown_map()?;
         let mut files = self.shown_raw_files()?;
         let ctx = Context::read(&mut map).map_err(|e| format!("the map's tags: {e}"))?;
-        let target = resolve(&ctx, tag)?;
+        let target = resolve_in(self.shown_tags(), &ctx, tag)?;
         let pickable = Pickable::read(&mut map, &mut files, target.mode)?;
         let markers = preview::markers(&ctx, target.mode).unwrap_or_default();
         self.model_view.source = Some(Source {
@@ -699,7 +731,7 @@ impl App {
         }
         let mut map = self.open_shown_map()?;
         let ctx = Context::read(&mut map).map_err(|e| format!("the map's tags: {e}"))?;
-        resolve(&ctx, tag)?
+        resolve_in(self.shown_tags(), &ctx, tag)?
             .graph
             .ok_or_else(|| "the model names no animation graph".to_owned())
     }
@@ -834,19 +866,28 @@ impl App {
     fn model_view_piece(&mut self, picks: &[(String, Option<String>)]) -> Result<Arc<Piece>, String> {
         let source = self.model_view.source.as_ref().ok_or("no model read")?;
         let meshes = self.model_section_meshes(source.target.mode, source.pickable.sections());
+        // Until the far one is open the near one is shown.
+        let far = self.model_view.state.far.filter(|(_, far)| meshes.iter().any(|(i, _)| i == far));
         if let Some(built) = &source.built
             && built.picks == picks
+            && built.far == far
             && same_meshes(&built.meshes, &meshes)
         {
             return built.piece.clone();
         }
-        let edits: Vec<_> = meshes.iter().filter_map(|(i, m)| section_edit(*i, m)).collect();
+        let near = far.map(|(near, _)| near);
+        let mut edits: Vec<_> = meshes.iter().filter(|(i, _)| near != Some(*i)).filter_map(|(i, m)| section_edit(*i, m)).collect();
+        let unsaved = !edits.is_empty();
+        if let Some((near, mesh)) = far.and_then(|(near, far)| Some((near, &meshes.iter().find(|(i, _)| *i == far)?.1))) {
+            edits.push(shape::laid(near, mesh));
+        }
         // A selection gives a section another mesh and the same geometry.
         if let Some(built) = self.model_view.source.as_mut().and_then(|s| s.built.as_mut())
             && built.picks == picks
             && built.edits == edits
         {
             built.meshes = meshes;
+            built.far = far;
             return built.piece.clone();
         }
         let framing = self
@@ -860,13 +901,31 @@ impl App {
         let mut files = self.shown_raw_files()?;
         let source = self.model_view.source.as_mut().expect("read above");
         let key = source.target.tag;
-        let refused = source.pickable.set_edits(&edits);
+        let mut refused = source.pickable.set_edits(&edits);
+        let mut drawn = None;
+        if !refused.is_empty() {
+            // One that can't be drawn keeps its last shape that could.
+            let was = source.built.as_ref().map(|b| b.drawn.as_ref().unwrap_or(&b.edits).as_slice()).unwrap_or_default();
+            let mut kept = Vec::new();
+            for edit in &edits {
+                if source.pickable.set_edits(std::slice::from_ref(edit)).is_empty() {
+                    kept.push(edit.clone());
+                } else if let Some(was) = was.iter().find(|w| w.section == edit.section) {
+                    kept.push(was.clone());
+                }
+            }
+            if kept.len() == edits.len() {
+                refused.iter_mut().for_each(|r| *r = r.replace("shows the saved geometry", "shows the last shape that can be drawn"));
+            }
+            source.pickable.set_edits(&kept);
+            drawn = Some(kept);
+        }
         if source.built.as_ref().is_some_and(|b| b.edits != edits) {
             source.parts.clear();
         }
         let mut notes = Vec::new();
-        if edits.len() > refused.len() {
-            notes.push("Showing unsaved geometry edits".to_owned());
+        if unsaved && edits.len() > refused.len() {
+            notes.push(UNSAVED.to_owned());
         }
         notes.extend(refused);
         let piece = source.pickable.piece(&mut map, &mut files, key, picks).map(Arc::new);
@@ -875,6 +934,8 @@ impl App {
             picks: picks.to_vec(),
             meshes,
             edits,
+            drawn,
+            far,
             piece: piece.clone(),
             notes,
             framing,
@@ -952,7 +1013,11 @@ impl App {
     pub fn model_view_pose(&mut self, tag: TagId) -> Result<Posed, String> {
         let setup = self.model_setup(tag)?;
         let piece = self.model_view_piece(&setup.picks())?;
-        let state = self.model_view.state.clone();
+        let mut state = self.model_view.state.clone();
+        if state.shape {
+            // Its points are where they are at rest.
+            (state.animation, state.overlay) = (None, None);
+        }
         let rest = defaults(&piece);
         let parents: Vec<i16> = rest.iter().map(|n| n.parent).collect();
         let names = piece.node_names.clone();
@@ -1212,12 +1277,12 @@ impl App {
                 let label = format!("delete variant {}", v.name);
                 // An object that starts as a look it has not got is drawn
                 // with no parts: the first one left takes over.
-                let usual = looks::usual_name(self.shown_tags(), &setup.target).is_some_and(|n| n == v.name);
-                let next = setup.variants.iter().find(|o| o.index != index).filter(|_| usual);
-                let object = setup.target.tag;
+                let next = setup.variants.iter().find(|o| o.index != index);
+                let starts = self.naming_look(&setup, index);
                 self.tag_step(label.clone(), |app| {
                     block(app, hlmt, "variants", BlockOp::Remove(index as u32))?;
-                    next.map_or(Ok(()), |next| set(app, object, "default_variant", json!(next.name)))
+                    let Some(next) = next else { return Ok(()) };
+                    starts.iter().try_for_each(|object| set(app, *object, "default_variant", json!(next.name)))
                 })?;
                 self.model_view.state.variant = None;
                 self.model_view.state.overrides.clear();
@@ -1235,12 +1300,11 @@ impl App {
                 }
                 let name = free_name(&setup, &name)?;
                 let label = format!("rename variant {index} to {name}");
-                // The object names the look it starts as.
-                let usual = looks::usual_name(self.shown_tags(), &setup.target).is_some_and(|n| n == v.name);
-                let object = setup.target.tag;
+                // An object names the look it starts as.
+                let starts = self.naming_look(&setup, index);
                 self.tag_step(label.clone(), |app| {
                     set(app, hlmt, &format!("variants[{index}].name"), json!(name))?;
-                    if usual { set(app, object, "default_variant", json!(name)) } else { Ok(()) }
+                    starts.iter().try_for_each(|object| set(app, *object, "default_variant", json!(name)))
                 })?;
                 Ok(label)
             }

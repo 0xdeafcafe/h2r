@@ -23,6 +23,7 @@ use scenario_edit::BlockKind;
 use scenario_edit::geometry::Vec3;
 
 use super::App;
+use super::edit_lines;
 use super::interact::asset_tag;
 use super::patch_store::bring::Preview;
 use super::place_tools::Item;
@@ -36,6 +37,7 @@ pub(super) mod play;
 const LABEL: &str = "Placed on the level";
 
 const DECR: FourCC = FourCC(*b"DECR");
+const CREA: FourCC = FourCC(*b"crea");
 
 /// A thing of a stroke: of the open level, or of another map.
 #[derive(Clone, Debug, PartialEq)]
@@ -79,10 +81,10 @@ impl App {
         blocks.iter().find(takes).map(|b| b.def.kind)
     }
 
-    /// Whether a level can place a tag of `group`, as an object or as
-    /// plants.
+    /// Whether a level can place a tag of `group`: as an object, as plants,
+    /// or as what a flock is of.
     pub(super) fn places_group(&self, group: FourCC) -> bool {
-        group == DECR || self.placing_block(group).is_some()
+        matches!(group, DECR | CREA) || self.placing_block(group).is_some()
     }
 
     /// Whether the level is saved in a package: neither a map file of its
@@ -114,7 +116,17 @@ impl App {
     /// What the palettes call tag `id` of the level, when it is to come from
     /// another map.
     pub(crate) fn brought_piece(&self, id: TagId) -> Option<String> {
-        self.place_bring.coming.get(&id).map(|c| format!("tag:{}", key_text(&c.key)))
+        let coming = self.place_bring.coming.get(&id).map(|c| format!("tag:{}", key_text(&c.key)));
+        // A copy looks as what it is a copy of, which the disc has.
+        coming.or_else(|| {
+            self.tags.copied(id)?;
+            edit_lines::tag_ref(&self.tags, self.tags.root_like(id)).map(|like| format!("tag:{like}"))
+        })
+    }
+
+    /// Whether the level may place a tag the open map does not hold.
+    pub(crate) fn places_brought(&self) -> bool {
+        !self.place_bring.coming.is_empty() || !self.tags.copies().is_empty()
     }
 
     /// The tags the level has from other maps.
@@ -241,7 +253,8 @@ impl App {
         self.place_bring = PlaceBring::default();
     }
 
-    /// The tags to come the level names: in a palette, or as plants.
+    /// The tags to come the level names: in a palette, as plants, or in a
+    /// flock.
     fn brought_used(&self) -> Vec<&Coming> {
         let Some(s) = self.session.scenario() else { return Vec::new() };
         let plants = self.session.plants();
@@ -249,6 +262,7 @@ impl App {
             let set = key_text(&c.key);
             s.blocks.iter().any(|b| b.palette.iter().any(|t| t.id == **id))
                 || plants.is_some_and(|p| p.0.iter().any(|r| r.set.eq_ignore_ascii_case(&set) && !r.plants.is_empty()))
+                || super::creatures::file::uses(self.session.flocks(), &c.key)
         };
         self.place_bring.coming.iter().filter(used).map(|(_, c)| c).collect()
     }

@@ -131,14 +131,6 @@ impl super::App {
         }
     }
 
-    /// Look at the camera's own focus point from `axis` (`camera::axis_pose`).
-    pub fn look_from(&mut self, axis: &str) {
-        if let Some((yaw, pitch)) = crate::camera::axis_pose(axis) {
-            let camera = self.session.camera_mut();
-            (camera.yaw, camera.pitch) = (yaw, pitch);
-        }
-    }
-
     /// The frames a second the World's picture comes at, while a game
     /// draws it in a window.
     pub fn picture_fps(&self) -> Option<f64> {

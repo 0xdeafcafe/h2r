@@ -151,7 +151,7 @@ impl WindowMenus {
 /// methods, and `shell.menu` answers with the status.
 pub(crate) const ACCOUNT: &str = "account";
 
-/// The New picture dialog's Codex section: it is the `codex.*` methods too.
+/// Codex's section: it is the `codex.*` methods too.
 pub(crate) const CODEX: &str = "codex";
 
 /// The one method a Codex row runs (`codex-status` runs `codex.status`).

@@ -329,3 +329,39 @@ fn a_level_view_that_is_off_says_so_and_shows_nothing() {
     assert!(!view.shows(0) && !view.coming(0));
     assert_eq!(view.json(0)["state"], "off");
 }
+
+/// The flocks' creatures go to the process when it lacks them, and no
+/// oftener than it can lay them out.
+#[test]
+fn creatures_go_to_the_process_as_they_move() {
+    use ::content::creatures_doc::Manner;
+    use crate::app::{Action, CreatureAction};
+    let t = Temp::new("level-view-life");
+    let map = t.0.join("example.map");
+    std::fs::write(&map, scenario_edit::fixture::fixture_with_spare(*b"crea")).unwrap();
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.edits_to_target();
+    app.dispatch(Action::OpenSource(map));
+    app.dispatch(Action::SetAllowGrowth(true));
+    app.sync_tags();
+    let start = Instant::now();
+    let at = |ms: u64| start + Duration::from_millis(ms);
+    app.creatures_go(at(0));
+    assert_eq!(life(&app.creatures.life, None, at(0)), None, "a level with none is told of none");
+
+    let area = scenario_edit::volumes::Frame { origin: [0.0; 3], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0], size: [12.0, 12.0, 6.0] };
+    app.creature_apply(CreatureAction::Hold { creature: None, manner: Manner::from_id("birds") }).unwrap();
+    app.creature_apply(CreatureAction::Add { name: None, area }).unwrap();
+    app.creatures_go(at(10));
+    let first = life(&app.creatures.life, None, at(10)).unwrap();
+    assert!(!first.is_empty() && first.iter().all(|p| p.index >= LIFE_FROM && p.marker().is_ok()));
+    let sent = Some((app.creatures.life.serial(), at(10)));
+    assert_eq!(life(&app.creatures.life, sent, at(900)), None, "they stand");
+
+    app.creatures.on = true;
+    app.creatures_go(at(910));
+    app.creatures_go(at(960));
+    assert_eq!(life(&app.creatures.life, sent, at(30)), None, "it was told a moment ago");
+    assert_ne!(life(&app.creatures.life, sent, at(960)), Some(first));
+}

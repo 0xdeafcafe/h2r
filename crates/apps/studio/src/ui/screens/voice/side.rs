@@ -158,7 +158,7 @@ impl Side {
         }
         let Some(actor) = self.face.as_ref().and_then(|f| f.actor) else { return };
         let scale = ui.io().display_framebuffer_scale()[0];
-        let (picture, pixels) = match cx.studio.sound.face.portrait(cx.app, cx.gpu, actor, FACE_H, scale) {
+        let (picture, pixels) = match cx.studio.lips_face.front(cx.app, cx.gpu, actor, FACE_H, scale) {
             Ok(drawn) => drawn,
             Err(why) => {
                 words_in(ui, &why);

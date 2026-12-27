@@ -448,12 +448,12 @@ impl App {
     pub(super) fn draft_rows(&self) -> Vec<PendingEdit> {
         let row = |label: String, page: Option<String>, item| PendingEdit::Draft(Draft { label, page, item });
         let mut out: Vec<PendingEdit> =
-            self.pixels.unsaved().map(|tag| row(format!("Pixels · {tag}"), None, Item::Pixels { tag: tag.to_owned() })).collect();
+            self.pixels.unsaved().map(|tag| row(format!("Picture · {tag}"), None, Item::Pixels { tag: tag.to_owned() })).collect();
         out.extend(self.font_row());
         for (i, source) in self.source_assets.iter().enumerate() {
             let doc = Doc::SourceAsset(i);
             if let Some(source) = source
-                && self.doc_dirty(doc)
+                && self.vr_grip(doc).is_some_and(|grip| grip.dirty())
             {
                 out.push(row(format!("VR pose · {}", source.title()), Some(self.doc_key(doc)), Item::Tab(doc)));
             }
@@ -906,7 +906,7 @@ impl App {
                 }
             }
             PendingEdit::Environment { .. } | PendingEdit::Clouds { .. } | PendingEdit::World { .. } => {
-                if !self.choose_level_tab(super::level_tab::LevelTab::Environment) {
+                if self.level_tab().is_none() {
                     return Err("no level is open: the environment is edited in its World".into());
                 }
                 // The section that edits the row's draft, in front.

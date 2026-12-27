@@ -10,7 +10,7 @@ use crate::ui::kit::field::Change;
 use crate::ui::kit::easel::{self, Easel, Mark};
 use crate::ui::kit::graph::{self, Canvas, Dot, End, Node, Now, View, Wire};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::marks::{Health, Joint, Over};
+use crate::ui::kit::marks::{Arms, Health, Joint, Mesh, Over};
 use crate::ui::kit::stage::{Stage, StageHit};
 use crate::ui::kit::touch::end_at;
 use crate::ui::kit::timeline::{self, Clip, Clock, Key, Span, Timeline, Track, ink};
@@ -27,6 +27,8 @@ pub(super) struct Boards {
     span: Span,
     clips: Vec<(u32, [f32; 2])>,
     keys: Vec<Key>,
+    /// The keys put on the plain track.
+    beats: Vec<Key>,
     open: bool,
     muted: bool,
     high: f32,
@@ -68,6 +70,7 @@ impl Default for Boards {
             span: Span::default(),
             clips: vec![(1, [0.0, 0.6]), (2, [0.1, 0.9]), (3, [0.0, 0.3])],
             keys: vec![Key { id: 1, at: 0.0, value: Some(0.2) }, Key { id: 2, at: 0.2, value: Some(0.9) }, Key { id: 3, at: 0.8, value: Some(0.1) }],
+            beats: Vec::new(),
             open: true,
             muted: false,
             high: 60.0,
@@ -88,6 +91,19 @@ impl Default for Boards {
             sound: Span::sweeping(),
         }
     }
+}
+
+/// A mesh in hand over the stage: a face of it picked, with arms to move it
+/// by, rings beside it and a measure.
+fn worked_on(ui: &Ui, over: &Over) {
+    let round = [[0.3, 0.62], [0.42, 0.58], [0.46, 0.76], [0.33, 0.82]];
+    let edges: Vec<_> = (0..4).map(|k| [round[k], round[(k + 1) % 4]]).chain([[round[0], [0.24, 0.7]], [[0.24, 0.7], round[3]]]).collect();
+    over.mesh(&Mesh { edges: &edges, points: &round, picked_faces: &[round.to_vec()], picked_edges: &edges[..4], picked_points: &round[..1], near: Some(edges[4]) });
+    over.arms(&Arms { at: [0.38, 0.7], ends: [Some([0.48, 0.66]), Some([0.34, 0.6]), Some([0.38, 0.52])], square: false }, Some(2));
+    let ring = |r: [f32; 2]| (0..=24).map(|n| (n as f32 * std::f32::consts::TAU / 24.0).sin_cos()).map(|(s, c)| [0.9 + c * r[0], 0.8 + s * r[1]]).collect();
+    over.rings(&[ring([0.05, 0.1]), ring([0.02, 0.1]), ring([0.05, 0.04])], None);
+    over.boxed([0.02, 0.82], [0.1, 0.94]);
+    over.measure(ui, [0.16, 0.92], [0.28, 0.9], "0.42 units");
 }
 
 impl Boards {
@@ -167,6 +183,7 @@ impl Boards {
             Health { name: "wheel", left: 0.2, points: "6", at: [0.72, 0.5], picked: true },
         ]);
         over.hint(ui, "Click a part to hit it");
+        worked_on(ui, &over);
         end_at(ui, [from[0], from[1] + size[1]]);
     }
 
@@ -263,7 +280,7 @@ impl Boards {
             let line = self.keys.iter().map(|k| [k.at, k.value.unwrap_or(0.0)]).collect();
             tracks.push(Track { id: 3, depth: 1, icon: Some(Icon::Curve), name: "How big", does: "Its size over its life", high: self.high, keys: self.keys.clone(), lines: vec![line], ends: Some(["0.40", "0"]), ..Track::default() });
         }
-        tracks.push(Track { id: 4, icon: Some(Icon::Decal), name: "scorch", does: "A decal", clips: vec![clip(3, "scorch", ink::PICTURE)], wrong: Some("Not in this level"), ..Track::default() });
+        tracks.push(Track { id: 4, icon: Some(Icon::Decal), name: "scorch", does: "A decal", clips: vec![clip(3, "scorch", ink::PICTURE)], keys: self.beats.clone(), wrong: Some("Not in this level"), ..Track::default() });
         let line = Timeline { id: "kit-time", length: 1.0, clock: Clock::Seconds, step: 1.0 / 30.0, tracks: &tracks, marks: &[], range: self.range, snap: true, takes: None, off: None };
         for hit in line.show(ui, size, &mut self.span) {
             match hit {
@@ -281,10 +298,14 @@ impl Boards {
                 }
                 timeline::Hit::KeysMoved { keys, .. } => {
                     for k in keys {
-                        if let Some(own) = self.keys.iter_mut().find(|o| o.id == k.id) {
+                        if let Some(own) = self.keys.iter_mut().chain(&mut self.beats).find(|o| o.id == k.id) {
                             *own = k;
                         }
                     }
+                }
+                timeline::Hit::AddKey { track: 4, at, value } => {
+                    let id = 10 + self.beats.len() as u32;
+                    self.beats.push(Key { id, at, value });
                 }
                 timeline::Hit::Folded(_) => self.open = !self.open,
                 timeline::Hit::Muted(_) => self.muted = !self.muted,
@@ -506,5 +527,21 @@ mod tests {
         assert!(h.scene.find("##kit-time-key-2").is_err(), "its curve is folded away");
         h.step(&mut app, &Step::Click("##kit-time-mute-2".into(), Button::Left)).unwrap();
         assert!(see(|b| b.muted));
+    }
+
+    #[test]
+    fn a_double_click_on_a_plain_tracks_empty_lane_asks_for_a_key() {
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let (mut h, mut app) = page();
+        let ([_, y, x1, y1], _) = h.scene.find("###kit-time-clip-3").unwrap();
+        let empty = format!("{},{}", x1 + 80.0, (y + y1) * 0.5);
+        h.step(&mut app, &Step::Click(empty.clone(), Button::Left)).unwrap();
+        assert!(see(|b| b.beats.is_empty()), "one press makes nothing");
+        h.step(&mut app, &Step::Wait(60)).unwrap();
+        h.step(&mut app, &Step::Click(empty, Button::Double)).unwrap();
+        h.step(&mut app, &Step::Wait(2)).unwrap();
+        let beats = see(|b| b.beats.clone());
+        assert!(beats.len() == 1 && beats[0].value.is_none() && (0.3..0.6).contains(&beats[0].at), "{beats:?}");
+        assert!(h.scene.find("##kit-time-key-10").is_ok());
     }
 }

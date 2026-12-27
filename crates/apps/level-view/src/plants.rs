@@ -5,7 +5,7 @@
 
 use frame_types::{RenderCamera, Slot};
 use level_frame::SceneLayer;
-use level_objects::plants::{Given, HostPlants};
+use level_objects::plants::{Built, Given, HostPlants};
 use native_render::Stage;
 use scenario_edit::{MapSource, scene};
 
@@ -33,9 +33,10 @@ impl Plants {
         .map(Self)
     }
 
-    /// Draws `given` besides the level's own. A list drawn before costs
-    /// nothing again.
-    pub fn lay(&mut self, given: &Given) {
+    /// Draws `given` besides the level's own, those of `built` left out. A
+    /// list drawn before costs nothing again.
+    pub fn lay(&mut self, given: &Given, built: &Built) {
+        self.0.set_built(built);
         self.0.set_plants(given);
     }
 

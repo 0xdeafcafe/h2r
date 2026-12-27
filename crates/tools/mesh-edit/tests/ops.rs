@@ -371,6 +371,30 @@ fn flip_then_recalc_normals_restores_outward() {
 }
 
 #[test]
+fn an_angle_says_which_edges_look_round() {
+    // The sides of an eight sided barrel meet at 45 degrees, its ends at 90.
+    let mut m = fixtures::cylinder(8, 1, 1.0, 2.0, Caps::Ngon);
+    ok(&mut m, MeshOp::Mode { mode: SelectMode::Face });
+    ok(&mut m, MeshOp::SelectAll);
+    let shape: Vec<_> = m.vert_ids().map(|v| m.position(v)).collect();
+    let normals = |m: &Mesh, v: VertId| {
+        let mut all: Vec<_> = m.vert_loops(v).into_iter().map(|l| m.corner(l).normal.map(f32::to_bits)).collect();
+        all.sort_unstable();
+        all.dedup();
+        all.len()
+    };
+    ok(&mut m, MeshOp::SmoothNormals { angle: 50.0 });
+    assert!(m.vert_ids().all(|v| normals(&m, v) == 2), "one round the side, one for the end");
+    ok(&mut m, MeshOp::SmoothNormals { angle: 30.0 });
+    assert!(m.vert_ids().all(|v| normals(&m, v) == 3), "every edge is sharp");
+    ok(&mut m, MeshOp::SmoothNormals { angle: 180.0 });
+    assert!(m.vert_ids().all(|v| normals(&m, v) == 1), "none is");
+    assert_eq!(shape, m.vert_ids().map(|v| m.position(v)).collect::<Vec<_>>(), "nothing moved");
+    ok(&mut m, MeshOp::SelectNone);
+    assert!(matches!(m.apply(&MeshOp::SmoothNormals { angle: 30.0 }), Err(MeshError::NothingSelected)));
+}
+
+#[test]
 fn triangulate_counts() {
     let mut m = fixtures::cube(1.0);
     ok(&mut m, MeshOp::Mode { mode: SelectMode::Face });

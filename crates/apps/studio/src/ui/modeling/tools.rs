@@ -80,9 +80,6 @@ const fn key(k: ToolKey) -> Command {
 pub(in crate::ui) const MODES: [(SelectMode, ToolKey); 3] =
     [(SelectMode::Vert, ToolKey::Vert), (SelectMode::Edge, ToolKey::Edge), (SelectMode::Face, ToolKey::Face)];
 
-/// The transform tools (the model editor's rail; in the level viewport
-/// they are the gizmo's).
-pub(in crate::ui) const TRANSFORM: [Command; 3] = [key(ToolKey::Move), key(ToolKey::Rotate), key(ToolKey::Scale)];
 const SELECT: [Command; 3] = [key(ToolKey::All), key(ToolKey::Deselect), key(ToolKey::Invert)];
 const REACH: [Command; 3] = [key(ToolKey::Linked), key(ToolKey::More), key(ToolKey::Less)];
 const BUILD: [Command; 5] = [
@@ -514,7 +511,8 @@ mod tests {
 
     fn every_command() -> Vec<Command> {
         let mut all: Vec<Command> = MODES.iter().map(|(_, k)| key(*k)).collect();
-        all.extend(TRANSFORM);
+        // These are the gizmo's in the level viewport.
+        all.extend([key(ToolKey::Move), key(ToolKey::Rotate), key(ToolKey::Scale)]);
         all.extend(SELECT);
         all.extend(REACH);
         all.extend(edit_groups(true).into_iter().flatten());
