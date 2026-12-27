@@ -184,10 +184,16 @@ function networkRecords(    t,s){
 function indexedRecords(    t,s){
     t="CollisionFeatureList"
     if(t in known){
-        s="00244de0 and 00245270: count at +4 capped at 256, prism address +0x4c08 + 108*i"
-        owner("CollisionFeaturePrism","",108,"sim-collision","simulation","embedded",s)
+        s="00244ca0: count at +0 capped at 256, sphere address +8 + (i << 5)"
+        owner("CollisionSphere","",32,"sim-collision","simulation","embedded",s)
+        elements(t,"spheres",8,"CollisionSphere",256,s)
+        s="00244de0: count at +2 capped at 256, cylinder address +0x2008 + 44*i, 00245bd0 cylinder test"
+        owner("CollisionCylinder","collision_cylinder",44,"sim-collision","simulation","embedded",s)
+        elements(t,"cylinders",8200,"CollisionCylinder",256,s)
+        s="00244de0 and 00245270: count at +4 capped at 256, prism address +0x4c08 + 108*i, 00245d80 prism test"
+        owner("CollisionPrism","collision_prism",108,"sim-collision","simulation","embedded",s)
         field(t,"prism_count",4,"i16","",s)
-        elements(t,"prisms",19464,"CollisionFeaturePrism",256,s)
+        elements(t,"prisms",19464,"CollisionPrism",256,s)
     }
     t="ReplicationEntityManagerView"
     if(t in known){

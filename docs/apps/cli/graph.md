@@ -497,7 +497,9 @@ root uses the catalog's actor handles and countdowns. Each of the four
 108-byte HUD user records stores shield strength at byte zero and nine
 four-byte dashlights at byte 44. The current HUD record pointer sits at
 byte 444 of the root, before the visibility byte and fade values.
-Collision prisms start at byte 19464 (256 slots of 108 bytes). The replication
+Collision features have 256 slots per shape. Spheres start at byte 8,
+cylinders at 8200 and prisms at 19464, with strides of 32, 44 and 108.
+The replication
 view holds 1024 entities at byte 36 with stride 20. The static aim-assist
 array starts at zero and holds 64 targets of 96 bytes. Cloth vertex storage
 spans bytes 32 through 4639 before the bitset. Its 128 slots describe capacity,
