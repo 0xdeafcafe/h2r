@@ -1,4 +1,5 @@
 //! Texture coordinates live on loops so adjacent faces may have a seam.
+use crate::mesh::edge_flags;
 use crate::{FaceId, LoopId, Mesh, MeshError, SelectMode, dirty};
 use serde::{Deserialize, Serialize};
 
@@ -118,6 +119,28 @@ impl Mesh {
                 return Err(MeshError::BadInput("a corner has to lie somewhere".to_owned()));
             }
             self.set_uv(l, uv);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn seam_uv(&mut self, sides: &[(u32, u32)], seam: bool) -> Result<(), MeshError> {
+        let mut edges = Vec::with_capacity(sides.len());
+        for &(face, corner) in sides {
+            let loops = if self.is_face(FaceId(face)) {
+                self.face_loops(FaceId(face))
+            } else {
+                Vec::new()
+            };
+            let l = loops.get(corner as usize).ok_or(MeshError::Dead)?;
+            edges.push(self.loop_edge(*l));
+        }
+        for e in edges {
+            let flags = &mut self.e_mut(e).flags;
+            *flags = if seam {
+                *flags | edge_flags::SEAM
+            } else {
+                *flags & !edge_flags::SEAM
+            };
         }
         Ok(())
     }
@@ -258,6 +281,24 @@ mod tests {
         assert!(m.apply(&place(vec![(9, 0, [0., 0.])])).is_err());
         assert!(m.apply(&place(vec![(0, 0, [f32::NAN, 0.])])).is_err());
         assert_eq!(m.face_corners(FaceId(0)), after, "one that fails changes nothing");
+    }
+
+    #[test]
+    fn a_side_is_a_seam_until_it_is_none_and_lies_where_it_did() {
+        let mut m = fixtures::grid(2, 1, 1.);
+        let between = m.edge_ids().find(|e| m.edge_faces(*e).len() == 2).unwrap();
+        let l = m.edge_loops(between)[0];
+        let face = m.loop_face(l);
+        let corner = m.face_loops(face).iter().position(|o| *o == l).unwrap() as u32;
+        let before = m.face_corners(face);
+        let seam = |seam| MeshOp::UvSeam { sides: vec![(face.0, corner)], seam };
+        m.apply(&seam(true)).unwrap();
+        let seams = |m: &Mesh| -> Vec<_> { m.edge_ids().filter(|e| m.edge_flags(*e) & edge_flags::SEAM != 0).collect() };
+        assert_eq!(seams(&m), [between]);
+        assert_eq!(m.face_corners(face), before);
+        m.apply(&seam(false)).unwrap();
+        assert!(seams(&m).is_empty());
+        assert!(m.apply(&MeshOp::UvSeam { sides: vec![(face.0, 4)], seam: true }).is_err(), "a face of four corners");
     }
 
     #[test]

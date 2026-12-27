@@ -4,7 +4,8 @@
 
 use geometry_edit::mesh_edit::{Constraint, Modal, ModalKind, ModalView};
 
-use crate::app::model_view::laid::held::{Ends, Map};
+use crate::app::model_view::laid::held::{self, Ends, Map};
+use crate::app::model_view::laid::points::Loose;
 use crate::ui::kit::easel::{Corners, Lies};
 
 /// How far outside a corner a drag turns, in points.
@@ -13,6 +14,55 @@ const TURNS: f32 = 26.0;
 const STEP: f32 = 15.0;
 /// The least a drag leaves of a side, as a share of it.
 const LEAST: f32 = 0.02;
+
+/// What is held: whole pieces, or points with the faces they are on
+/// stretching after them.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Hold<'a> {
+    Pieces(&'a held::Held),
+    Loose(&'a Loose),
+}
+
+impl<'a> Hold<'a> {
+    pub(super) fn of(loose: &'a Option<Loose>, pieces: &'a Option<held::Held>) -> Option<Self> {
+        loose.as_ref().map(Self::Loose).or(pieces.as_ref().map(Self::Pieces))
+    }
+
+    pub(super) fn ends(self) -> Ends {
+        match self {
+            Self::Pieces(held) => held.ends,
+            Self::Loose(loose) => loose.ends,
+        }
+    }
+
+    /// There is a box round it to take hold of.
+    pub(super) fn has_room(self) -> bool {
+        match self {
+            Self::Pieces(held) => held.has_room(),
+            Self::Loose(loose) => loose.has_room(),
+        }
+    }
+
+    /// It can be moved: points that lie on one line can too.
+    pub(super) fn moves(self) -> bool {
+        matches!(self, Self::Loose(_)) || self.has_room()
+    }
+
+    /// It is more than one place, so a turn or a size changes it.
+    pub(super) fn spreads(self) -> bool {
+        let [lo, hi] = self.ends();
+        (0..2).any(|i| hi[i] - lo[i] > 0.01)
+    }
+
+    /// It where `map` puts it; `round` are the lines round its pieces.
+    pub(super) fn moved(self, round: &[[[f32; 2]; 2]], map: &Map) -> Moved {
+        match self {
+            Self::Pieces(held) => Moved::new(&held.corners, round, held.ends, map),
+            Self::Loose(loose) => Moved::loose(loose, map),
+        }
+    }
+}
+
 
 /// What a drag has hold of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,6 +97,38 @@ pub(super) fn grip(ends: Ends, lies: &Lies, at: [f32; 2], on: bool) -> Option<Gr
         (p[0] - at[0]).hypot(p[1] - at[1]) * lies.zoom <= TURNS
     });
     (beside && !inside).then_some(Grip::Turn)
+}
+
+/// The same for all of `hold`. With `first`, where points and edges are
+/// picked, what is `there` comes before the box round it.
+pub(super) fn grip_of(hold: Hold<'_>, lies: &Lies, at: [f32; 2], on: bool, there: bool, first: bool) -> Option<Grip> {
+    match on {
+        true if first || !hold.has_room() => Some(Grip::Move),
+        false if first && there || !hold.has_room() => None,
+        _ => grip(hold.ends(), lies, at, on),
+    }
+}
+
+/// The box from `a` to `b`, dragged round what is to be picked: its ends,
+/// its faces and its sides.
+pub(super) struct Boxed {
+    pub ends: Ends,
+    pub faces: [Corners; 2],
+    pub sides: [[[f32; 2]; 2]; 4],
+}
+
+impl Boxed {
+    pub(super) fn new(a: [f32; 2], b: [f32; 2]) -> Self {
+        let (lo, hi) = ([a[0].min(b[0]), a[1].min(b[1])], [a[0].max(b[0]), a[1].max(b[1])]);
+        let [p, q, r, s] = [lo, [hi[0], lo[1]], hi, [lo[0], hi[1]]];
+        Self { ends: [lo, hi], faces: [[p, q, r], [p, r, s]], sides: [[p, q], [q, r], [r, s], [s, p]] }
+    }
+}
+
+/// The least turn that lays the line from `a` to `b` straight, in degrees.
+pub(super) fn straight([a, b]: [[f32; 2]; 2]) -> f32 {
+    let leans = (b[1] - a[1]).atan2(b[0] - a[0]).to_degrees();
+    (leans / 90.0).round() * 90.0 - leans
 }
 
 /// The picture as the pointer moves on it: across, and up it, looked at from
@@ -199,9 +281,20 @@ pub(super) struct Moved {
     /// The box round it, and the places on it to take hold of.
     pub sides: Vec<[[f32; 2]; 2]>,
     pub handles: Vec<[f32; 2]>,
+    /// The points that were taken hold of by themselves.
+    pub dots: Vec<[f32; 2]>,
 }
 
 impl Moved {
+    fn loose(loose: &Loose, map: &Map) -> Self {
+        let there = |(corners, goes): &(Corners, [bool; 3])| [0, 1, 2].map(|k| if goes[k] { map.at(corners[k]) } else { corners[k] });
+        let faces: Vec<Corners> = loose.faces.iter().map(there).collect();
+        let dots = faces.iter().zip(&loose.faces).flat_map(|(c, (_, goes))| (0..3).filter(|k| goes[*k]).map(|k| c[k])).collect();
+        let round = faces.iter().flat_map(|c| [0, 1, 2].map(|k| [c[k], c[(k + 1) % 3]])).collect();
+        let boxed = if loose.has_room() { Self::new(&[], &[], loose.ends, map) } else { Self::default() };
+        Self { faces, round, dots, ..boxed }
+    }
+
     pub(super) fn new(faces: &[Corners], round: &[[[f32; 2]; 2]], ends: Ends, map: &Map) -> Self {
         let handles = handles(ends).map(|p| map.at(p));
         Self {
@@ -209,6 +302,7 @@ impl Moved {
             round: round.iter().map(|l| l.map(|p| map.at(p))).collect(),
             sides: [0, 2, 4, 6].map(|n| [handles[n], handles[(n + 2) % 8]]).to_vec(),
             handles: handles.to_vec(),
+            dots: Vec::new(),
         }
     }
 }
@@ -236,6 +330,19 @@ mod tests {
     }
 
     #[test]
+    fn a_face_stretches_after_the_points_that_go() {
+        let corners = [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0]];
+        let one = Loose { points: vec![0], faces: vec![(corners, [false, true, false])], ends: [[10.0, 0.0]; 2] };
+        let hold = Hold::Loose(&one);
+        assert!(hold.moves() && !hold.has_room() && !hold.spreads(), "a point is moved, and not turned");
+        let now = hold.moved(&[], &Map::shift([4.0, -2.0]));
+        assert_eq!(now.faces, [[[0.0, 0.0], [14.0, -2.0], [10.0, 10.0]]]);
+        assert_eq!((now.dots.as_slice(), now.handles.len()), (&[[14.0, -2.0]][..], 0));
+        let line = Loose { ends: [[0.0, 0.0], [10.0, 0.0]], ..one };
+        assert!(Hold::Loose(&line).spreads() && !Hold::Loose(&line).has_room(), "an edge that is level can be turned");
+    }
+
+    #[test]
     fn a_corner_keeps_the_one_across_and_the_shape() {
         let to = drag(Grip::Size(4), [30.0, 60.0], [40.0, 80.0], Held::default());
         assert!(near(to.at([10.0, 20.0]), [10.0, 20.0]) && near(to.at([30.0, 60.0]), [40.0, 80.0]));
@@ -256,6 +363,24 @@ mod tests {
         assert!(near(to.at([30.0, 40.0]), [20.0, 50.0]), "a quarter, clockwise");
         let to = drag(Grip::Turn, [40.0, 40.0], [40.0, 42.0], Held { shift: true, alt: false });
         assert!(near(to.at([30.0, 60.0]), [30.0, 60.0]), "under half a step is none");
+    }
+
+    #[test]
+    fn a_line_is_laid_straight_by_the_least_turn() {
+        for (to, turn) in [([10.0, 0.0], 0.0), ([10.0, 10.0], -45.0), ([-2.0, 0.0], 0.0), ([0.0, 5.0], 0.0)] {
+            let by = straight([[0.0; 2], to]);
+            assert!((by.abs() - f32::abs(turn)).abs() < 1e-3, "{to:?} by {by}");
+        }
+        let side = [[3.0, 4.0], [23.0, 9.0]];
+        let turned = side.map(|p| Map::turn([13.0, 6.5], straight(side)).at(p));
+        assert!((turned[0][1] - turned[1][1]).abs() < 1e-3, "{turned:?}");
+    }
+
+    #[test]
+    fn a_box_is_the_same_whichever_way_it_is_dragged() {
+        let made = Boxed::new([9.0, 1.0], [2.0, 6.0]);
+        assert_eq!(made.ends, [[2.0, 1.0], [9.0, 6.0]]);
+        assert_eq!(made.sides, Boxed::new([2.0, 6.0], [9.0, 1.0]).sides);
     }
 
     fn grab(kind: ModalKind, from: [f32; 2], to: [f32; 2]) -> Grab {
