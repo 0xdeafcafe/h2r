@@ -22,6 +22,7 @@ pub(crate) mod feedback;
 pub(crate) mod field;
 pub(crate) mod find;
 pub(crate) mod findings;
+pub(crate) mod flags;
 pub(crate) mod flat;
 pub(crate) mod form;
 pub(crate) mod graph;

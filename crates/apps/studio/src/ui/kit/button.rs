@@ -1,14 +1,14 @@
 //! What is pressed: a button, a tool (an icon alone), a split button, a
-//! checkbox, a radio, a switch and a list of flags.
+//! checkbox, a radio and a switch.
 
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 
 use dear_imgui_rs::{Key, MouseButton, Ui};
 
 use super::icon::{self, Icon};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{Touch, end_at, fill, finish, in_hand, label, line, mid, text, tight, touch};
+use super::touch::{Touch, fill, finish, in_hand, label, line, mid, text, touch};
 use crate::theme::{self, Paint};
 
 const BORDER: f32 = 1.0;
@@ -534,124 +534,8 @@ pub(crate) fn toggle(ui: &Ui, id: &str, tip: &Tip<'_>, on: &mut bool, changed: b
     hit
 }
 
-/// One flag of a [`flags`] list: its bit, its name ("" for a bit with
-/// none) and what it does.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Flag<'a> {
-    pub bit: u32,
-    pub name: &'a str,
-    pub does: &'a str,
-}
-
-thread_local! {
-    /// A press going down a flag list: the list, and what each row it
-    /// passes is set to.
-    static PAINT: RefCell<Option<(String, bool)>> = const { RefCell::new(None) };
-    /// The lists whose unnamed bits are open.
-    static UNNAMED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-}
-
-/// How many flags a line of a list `width` wide holds: two when the longest
-/// name of `list` fits half of it.
-pub(crate) fn flags_across(ui: &Ui, list: &[Flag<'_>], width: f32) -> usize {
-    let widest = list.iter().map(|f| ui.calc_text_size(f.name)[0]).fold(0.0, f32::max);
-    1 + usize::from(widest + 6.0 + size::CHECK + 2.0 * space::TAB <= (width - 2.0) * 0.5)
-}
-
-/// Whether the bits with no name show in the list `id`, and open them.
-pub(crate) fn unnamed_open(id: &str) -> bool {
-    UNNAMED.with(|u| u.borrow().iter().any(|l| l == id))
-}
-
-pub(crate) fn open_unnamed(id: &str) {
-    if !unnamed_open(id) {
-        UNNAMED.with(|u| u.borrow_mut().push(id.to_owned()));
-    }
-}
-
-/// Flags as a bordered list `width` wide, two to a line when their names
-/// fit. The whole row takes
-/// the press, and a press dragged down the list sets each row it passes to
-/// the same. Bits with no name stay folded at its end. Whether `value`
-/// changed; `was` is what the game shipped. `here` is the bit a page's own
-/// row cursor is on.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn flags(ui: &Ui, id: &str, value: &mut u32, was: Option<u32>, list: &[Flag<'_>], width: f32, here: Option<u32>, off: Option<&str>) -> bool {
-    let [x, y] = ui.cursor_screen_pos();
-    let open = unnamed_open(id);
-    let named = list.iter().filter(|f| !f.name.is_empty());
-    let unnamed: Vec<&Flag<'_>> = list.iter().filter(|f| f.name.is_empty()).collect();
-    let fold = usize::from(!unnamed.is_empty());
-    let shown: Vec<&Flag<'_>> = named.chain(unnamed.iter().copied().filter(|_| open)).collect();
-    let across = flags_across(ui, list, width);
-    let cell = ((width - 2.0) / across as f32).floor();
-    let height = (shown.len().div_ceil(across) + fold) as f32 * size::FLAG + 2.0;
-    let b = [x + width, y + height];
-    let dl = theme::paint();
-    fill(&dl, [x, y], b, t::LIST);
-    line(&dl, [x, y], b, t::FIELD_LINE);
-    let before = *value;
-    let _off = theme::off(ui, off);
-    let mut top = y + 1.0;
-    for (n, flag) in shown.iter().enumerate() {
-        let left = x + 1.0 + (n % across) as f32 * cell;
-        let mask = 1u32.checked_shl(flag.bit).unwrap_or(0);
-        let on = *value & mask != 0;
-        let bit = format!("Bit {}", flag.bit);
-        let name = if flag.name.is_empty() { &bit } else { flag.name };
-        let tip = Tip::new(name, flag.does).note(if flag.name.is_empty() { "It has no name" } else { &bit }).key(Bound::Focused("Space"));
-        ui.set_cursor_screen_pos([left, top]);
-        let at = tight(ui, || touch(ui, &label(name, &format!("{id}-{}", flag.bit)), [cell, size::FLAG], &tip));
-        fill(&dl, at.min, at.max, at.ease(theme::FLAT_BUTTON, t::LINE, t::BUTTON_PRESS));
-        let changed = was.is_some_and(|w| (w ^ *value) & mask != 0);
-        box_face(&dl, [left + 5.0, mid(top, size::FLAG, size::CHECK)], Mark::Tick, on, changed, at.ease(t::DIM, t::TEXT, t::ACCENT));
-        text(ui, &dl, left + 5.0 + size::CHECK + space::TAB, top, size::FLAG, cell - 30.0, t::TEXT, name);
-        finish(ui, &dl, at.min, at.max, at.focused || here == Some(flag.bit), false);
-        if painted(ui, id, &at, on, off.is_some()) {
-            *value ^= mask;
-        }
-        if n % across + 1 == across || n + 1 == shown.len() {
-            top += size::FLAG;
-        }
-    }
-    if fold > 0 {
-        ui.set_cursor_screen_pos([x + 1.0, top]);
-        let words = format!("{} with no name", unnamed.len());
-        let tip = Tip::new(&words, "Shows or hides the bits nobody has named");
-        let at = tight(ui, || touch(ui, &label(&words, &format!("{id}-unnamed")), [width - 2.0, size::FLAG], &tip));
-        fill(&dl, at.min, at.max, at.ease(theme::FLAT_BUTTON, t::LINE, t::BUTTON_PRESS));
-        icon::draw(ui, if open { Icon::Opened } else { Icon::Closed }, [x + 4.0, mid(top, size::FLAG, size::ICON)]);
-        text(ui, &dl, x + 6.0 + size::CHECK + space::TAB, top, size::FLAG, width - 32.0, t::DIM, &words);
-        at.ring(ui, &dl, false);
-        if at.clicked {
-            if open {
-                UNNAMED.with(|u| u.borrow_mut().retain(|l| l != id));
-            } else {
-                open_unnamed(id);
-            }
-        }
-    }
-    end_at(ui, [x, b[1]]);
-    *value != before
-}
-
-/// Whether a flag's row flips this frame: pressed, or passed by a press
-/// that is going down the list.
-fn painted(ui: &Ui, id: &str, at: &Touch, on: bool, off: bool) -> bool {
-    if off || theme::posed().is_some() {
-        return false;
-    }
-    if !ui.is_mouse_down(MouseButton::Left) {
-        PAINT.with(|p| *p.borrow_mut() = None);
-        return at.clicked && at.focused;
-    }
-    if at.pressed {
-        PAINT.with(|p| *p.borrow_mut() = Some((id.to_owned(), !on)));
-        return true;
-    }
-    let to = PAINT.with(|p| p.borrow().as_ref().filter(|(l, _)| l == id).map(|(_, to)| *to));
-    to.is_some_and(|to| to != on && ui.is_mouse_hovering_rect(at.min, at.max))
-}
+// The world properties still call this entry point.
+pub(crate) use super::flags::{Flag, flags};
 
 #[cfg(test)]
 mod tests {

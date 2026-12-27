@@ -1224,6 +1224,17 @@ pub fn resolve(leaf: Context, chord: Chord) -> Option<Command> {
     }
 }
 
+/// A flag list may start a search on an unbound letter.
+pub(crate) fn tag_letter_bound(letter: char, shift: bool) -> bool {
+    TABLE.iter().any(|row| {
+        Context::TagData.within(row.context)
+            && !row.chord.cmd && !row.chord.ctrl && !row.chord.alt
+            && row.chord.shift == shift
+            && row.chord.key.len() == 1
+            && row.chord.key.starts_with(letter.to_ascii_uppercase())
+    })
+}
+
 /// What answers a chord.
 enum Nearest {
     Row(&'static Shortcut),
