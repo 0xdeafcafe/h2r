@@ -6,9 +6,8 @@ use map::TagId;
 
 use super::App;
 use super::bsp_areas::{AreaAction, AreaMode};
-use super::modeling::Modeling;
 use super::package_doc;
-use crate::web::start::Ask;
+use crate::web::start::{Ask, Lay};
 
 /// The most faces of a level that are opened together: some 650 bytes each
 /// as an editable mesh, so 130 MB of the module's 512, beside the level and
@@ -40,7 +39,7 @@ impl App {
         self.bsp = Default::default();
         self.surgery = Default::default();
         self.reads = Default::default();
-        self.modeling = Modeling { allow_unverified: self.modeling.allow_unverified, ..Modeling::default() };
+        self.modeling.forget();
     }
 
     /// Done and Escape: back to Select. The open areas and their edits stay.
@@ -79,10 +78,28 @@ impl App {
         });
         match put {
             Ok((file, bytes)) => self.info(format!(
-                "Saved the level's geometry in {}: {file} ({bytes} bytes), kept by this browser. File > Save patched copy makes a map with it",
+                "Saved the level's geometry in {}: {file} ({bytes} bytes), kept by this browser. The level opens with it from now on, and File > Save patched copy makes a map with it",
                 super::patch_store::SCRATCH_LABEL
             )),
             Err(why) => self.error(format!("The level's geometry was not saved: {why}")),
+        }
+    }
+
+    /// The package whose saved geometry the open level is shown with.
+    pub fn laid_geometry(&self) -> Option<&str> {
+        self.start.laid.then_some(super::patch_store::SCRATCH)
+    }
+
+    /// The geometry that was saved of the map `file`, which the worker lays
+    /// over the disc's own as it opens. One that does not read is said.
+    pub(crate) fn saved_geometry(&mut self, file: &str) -> Option<Lay> {
+        let map = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
+        match package_doc::kept_map_patch(&self.data_root(), super::patch_store::SCRATCH, map) {
+            Ok(kept) => kept.map(|(sum, patch)| Lay { sha256: sum.to_string(), patch }),
+            Err(e) => {
+                self.error(format!("The geometry you saved for {map} does not read, so the level opens as the disc has it: {e}"));
+                None
+            }
         }
     }
 }

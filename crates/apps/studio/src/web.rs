@@ -53,8 +53,9 @@ pub use shell::{DiscMap, Incoming, MAX_HELD_BYTES, Request, WebStudio};
 mod tests {
     use super::gated::{GATED, TOOLS, TOOLS_ROW, find};
     use super::shell::{
-        DiscMap, Incoming, MAX_HELD_BYTES, Request, WebStudio, edited_name, file_too_big, level_too_big, max_level_bytes, too_big,
+        DiscMap, Incoming, MAX_HELD_BYTES, Request, Tone, WebStudio, edited_name, file_too_big, level_too_big, max_level_bytes, too_big,
     };
+    use super::start::Lay;
     use map::build::{Block, TagPayload, TagSet};
     use map::{CacheType, FourCC};
     use std::io::Cursor;
@@ -84,6 +85,10 @@ mod tests {
         ranges.encode()
     }
 
+    fn open(path: &str, lay: Option<Lay>) -> Request {
+        Request::OpenMap { path: path.to_owned(), lay }
+    }
+
     fn disc_map(path: &str) -> DiscMap {
         DiscMap {
             path: path.to_owned(),
@@ -99,9 +104,8 @@ mod tests {
         let mut s = WebStudio::new();
         s.incoming(Incoming::Disc { name: "halo2.iso".into(), maps: vec![disc_map("/maps/tiny.map")], executable: 0 });
         assert_eq!(s.file(), None);
-        s.ask_map("/maps/tiny.map");
-        assert_eq!(s.take_requests(), [Request::OpenMap("/maps/tiny.map".into())]);
-        s.incoming(Incoming::Opened { file: "tiny.map".into(), ranges: sent(&tiny()) });
+        assert_eq!(s.take_requests(), [open("/maps/tiny.map", None)], "a single map needs no pick");
+        s.incoming(Incoming::Opened { file: "tiny.map".into(), ranges: sent(&tiny()), laid: false });
         assert_eq!(s.file(), Some("tiny.map"));
         assert_eq!(s.title(), crate::brand::title(Some("tiny.map")));
         // Its file is there for the next document to open, header and all.
@@ -125,7 +129,7 @@ mod tests {
         let mut s = WebStudio::new();
         s.ask_scenario();
         assert!(s.take_requests().is_empty(), "no map is open");
-        s.incoming(Incoming::Opened { file: "level.map".into(), ranges: sent(&map) });
+        s.incoming(Incoming::Opened { file: "level.map".into(), ranges: sent(&map), laid: false });
         assert_eq!(s.take_requests(), [Request::OpenScenario]);
         s.ask_scenario();
         assert!(s.take_requests().is_empty(), "it is being read already");
@@ -157,6 +161,41 @@ mod tests {
         assert_eq!(s.file(), Some("level.map"), "the tags stay until the next map is there");
     }
 
+    /// Geometry that was saved is sent with its map the next time it opens,
+    /// and the disc's own shape is there when it is asked for.
+    #[test]
+    fn saved_geometry_opens_with_its_map() {
+        let mut s = WebStudio::new();
+        let maps = vec![disc_map("/maps/other.map"), disc_map("/maps/tiny.map")];
+        s.incoming(Incoming::Disc { name: "halo2.iso".into(), maps, executable: 0 });
+        assert!(s.take_requests().is_empty(), "two maps wait for a pick");
+        s.ask_map("/maps/tiny.map");
+        assert_eq!(s.take_requests(), [open("/maps/tiny.map", None)]);
+        s.incoming(Incoming::Opened { file: "tiny.map".into(), ranges: sent(&tiny()), laid: false });
+        let lay = Lay { sha256: "ab".repeat(32), patch: b"BPS1".to_vec() };
+        s.incoming(Incoming::Patched { file: "tiny.map".into(), got: Ok((lay.sha256.clone(), lay.patch.clone())) });
+        s.take_requests();
+
+        s.ask_map("/maps/other.map");
+        assert_eq!(s.take_requests(), [open("/maps/other.map", None)]);
+        s.incoming(Incoming::Opened { file: "other.map".into(), ranges: sent(&tiny()), laid: false });
+        s.incoming(Incoming::Failed("it has no level".into()));
+        s.take_requests();
+        s.ask_map("/maps/tiny.map");
+        assert_eq!(s.take_requests(), [open("/maps/tiny.map", Some(lay))]);
+        s.incoming(Incoming::Opened { file: "tiny.map".into(), ranges: sent(&tiny()), laid: true });
+        assert!(s.editor().start().laid);
+        s.incoming(Incoming::Failed("it has no level".into()));
+        s.take_requests();
+
+        s.ask_bare();
+        assert_eq!(s.take_requests(), [open("/maps/tiny.map", None)]);
+        s.incoming(Incoming::Unlaid { file: "tiny.map".into(), why: "it was made for another copy of the map".into() });
+        s.incoming(Incoming::Opened { file: "tiny.map".into(), ranges: sent(&tiny()), laid: false });
+        assert!(!s.editor().start().laid);
+        assert!(s.editor().said.iter().any(|(tone, text)| *tone == Tone::Bad && text.contains("tiny.map is not shown: it was made")));
+    }
+
     /// A picture in a shared cache nothing was sent of: its bytes are asked
     /// for when it is read, and it is there once the worker has answered.
     #[test]
@@ -169,7 +208,7 @@ mod tests {
         let cache = DiscMap { bytes: shared.len() as u64, ..disc_map("/maps/Shared.map") };
         s.incoming(Incoming::Disc { name: "halo2.iso".into(), maps: vec![disc_map("/maps/tiny.map"), cache], executable: 0 });
         assert!(s.bytes().is_none());
-        s.incoming(Incoming::Opened { file: "tiny.map".into(), ranges: sent(&tiny()) });
+        s.incoming(Incoming::Opened { file: "tiny.map".into(), ranges: sent(&tiny()), laid: false });
         s.take_requests();
         let mut wait = Wait::default();
         let picture = |s: &WebStudio, wait: &mut Wait| {
@@ -199,12 +238,12 @@ mod tests {
     #[test]
     fn a_bad_buffer_opens_nothing() {
         let mut s = WebStudio::new();
-        s.incoming(Incoming::Opened { file: "tiny.map".into(), ranges: b"nope".to_vec() });
+        s.incoming(Incoming::Opened { file: "tiny.map".into(), ranges: b"nope".to_vec(), laid: false });
         assert_eq!(s.file(), None);
         // Ranges whose map does not fit the container they name.
         let mut cut = h2_web::ranges::Ranges::decode(&sent(&tiny())).unwrap();
         cut.len += 0x1000;
-        s.incoming(Incoming::Opened { file: "tiny.map".into(), ranges: cut.encode() });
+        s.incoming(Incoming::Opened { file: "tiny.map".into(), ranges: cut.encode(), laid: false });
         assert_eq!(s.file(), None);
     }
 

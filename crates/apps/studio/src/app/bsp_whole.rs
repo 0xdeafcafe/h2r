@@ -25,9 +25,14 @@ use std::sync::Arc;
 use geometry_edit::mesh_edit::math;
 use geometry_edit::mesh_edit::{Affine, Falloff, MergeAt, Mesh, MeshOp, SelectHow, SelectMode};
 use geometry_edit::whole::{Dab, Pull, Steps, SurfaceHit, Whole};
-use geometry_edit::{CollisionState, GeometrySession, Target, TargetKind, TargetRead, changes_surface};
+#[cfg(feature = "native")]
+use geometry_edit::GeometrySession;
+use geometry_edit::{CollisionState, Target, TargetKind, TargetRead, changes_surface};
 use map::TagId;
-use scenario_edit::geometry::{Camera, Ray, RawFiles};
+#[cfg(feature = "native")]
+use scenario_edit::geometry::RawFiles;
+use scenario_edit::geometry::{Camera, Ray};
+#[cfg(feature = "native")]
 use scenario_edit::save::MapSource;
 
 use super::App;
@@ -80,12 +85,13 @@ pub struct WholeMaterial {
 
 /// A whole structure as it is read, to open: its meshes and its materials.
 pub(super) struct StructureRead {
-    targets: Vec<TargetRead>,
-    materials: Vec<WholeMaterial>,
+    pub(super) targets: Vec<TargetRead>,
+    pub(super) materials: Vec<WholeMaterial>,
 }
 
 /// Read structure `tag` of `source`, with `instances` its instanced
 /// definitions too. It touches no session, so it runs anywhere.
+#[cfg(feature = "native")]
 pub(super) fn read_structure(source: &MapSource, tag: TagId, instances: bool) -> Result<StructureRead, String> {
     let mut map = source.open().map_err(|e| e.to_string())?;
     let mut raw = RawFiles::open(source).map_err(|e| e.to_string())?;
@@ -424,7 +430,11 @@ impl App {
         }
         let read = match self.take_structure(&want) {
             Some(read) => read?,
+            #[cfg(feature = "native")]
             None => read_structure(&self.session.source().cloned().ok_or("no map is open")?, tag, instances)?,
+            // It was in a moment ago, or this would still wait.
+            #[cfg(not(feature = "native"))]
+            None => return Err("the level's geometry was not read".into()),
         };
         // One area at a time was the tab's edit mode: leave it, keeping its edits.
         if let Some(open) = self.modeling.session.active {
@@ -890,7 +900,7 @@ pub fn whole_mode(refs: &[(Target, &Mesh)]) -> SelectMode {
 /// tag id at +0xc (docs/formats/map/map-format.md), and each shader's base
 /// map (`native_render::load::base_map`). A BSP whose list does not read
 /// has none (and retexturing and painting say so).
-fn read_materials<R: std::io::Read + std::io::Seek>(map: &mut map::Map<R>, tag: TagId) -> Vec<WholeMaterial> {
+pub(super) fn read_materials<R: std::io::Read + std::io::Seek>(map: &mut map::Map<R>, tag: TagId) -> Vec<WholeMaterial> {
     let shaders = (|| -> Option<Vec<TagId>> {
         let t = map.tag(tag).ok()?.clone();
         let location = t.location?;

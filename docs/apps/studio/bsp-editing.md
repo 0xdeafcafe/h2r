@@ -185,6 +185,27 @@ map's one item. The map's other edits stay the
 package's edit lines. File > Save on an edit target also saves the
 geometry this way.
 
+A level opens with the geometry a package keeps of it
+(`App::saved_geometry` in `crates/apps/studio/src/app/loading.rs`). The
+package a save goes to comes first, then the others that are on, the last
+in load order before the rest; one is shown, and the Log names the others.
+The worker that reads the level checks the map's SHA-256 against
+`geometry.base.toml` and lays the patch over the map in memory
+(`save::carry::lay_patch`), so the disc is not written.
+
+| The map | What opens |
+|---|---|
+| the disc's, as the patch names it | the saved shape. It is no unsaved edit. A save makes a patch from the disc's map again, with the earlier edits in it |
+| one with the patch in it (a built or exported copy) | the map as it is, with "this copy of the map has it already" in the Log |
+| another copy | the map as it is, and why in the Log |
+| a map package, or a new map | the package's own map: nothing is laid over it |
+
+**Open the disc's own shape** in the Geometry pane opens the level without
+it (`Action::OpenOwnShape`); the package keeps the patch. A game Studio
+starts plays the level as it is shown, from the play copy. The laid shape
+is not among the edits sent to a running game, which shows it once it is
+started again.
+
 In a browser the disc's worker makes the patch and Unsorted keeps it
 ([web-editor.md](../studio-web/web-editor.md#saving)). How much of a
 level opens there, and what is left out, is in

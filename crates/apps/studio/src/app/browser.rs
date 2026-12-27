@@ -113,7 +113,7 @@ pub mod package_doc {
     mod files;
     pub(super) use files::keep_item;
     mod map_patch;
-    pub use map_patch::put_map_patch;
+    pub use map_patch::{kept_map_patch, put_map_patch};
     pub use files::{Refusal, ensure_unsorted, item_file, loaded, loaded_local, local_dir, package_dir, put_item_file};
 }
 pub(crate) mod object_light;
@@ -260,6 +260,8 @@ pub enum Action {
     SetAllowGrowth(bool),
     /// See `App::set_allow_unverified_geometry`.
     SetAllowUnverifiedGeometry(bool),
+    /// Open the level again as the disc has it, without its saved geometry.
+    OpenOwnShape,
     /// A new entry where the camera looks.
     Add(BlockKind),
     PlaceAt(BlockKind, Option<usize>, [f32; 3]),
@@ -729,6 +731,7 @@ impl App {
                 self.tags.allow_growth = allow;
             }
             Action::SetAllowUnverifiedGeometry(allow) => self.set_allow_unverified_geometry(allow),
+            Action::OpenOwnShape => self.start.ask(crate::web::start::Ask::Bare),
             Action::Add(kind) => {
                 let r = self.session.add_entry(kind, None);
                 if let Some(n) = self.ok_or_log(r) {

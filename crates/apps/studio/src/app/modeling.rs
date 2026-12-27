@@ -46,6 +46,15 @@ pub struct Modeling {
     for_rev: Option<u64>,
 }
 
+#[cfg(not(feature = "native"))]
+impl Modeling {
+    /// Nothing open and nothing edited, with the switch that lets a save
+    /// write it as it is.
+    pub(super) fn forget(&mut self) {
+        *self = Self { allow_unverified: self.allow_unverified, ..Self::default() };
+    }
+}
+
 /// The viewport brush's settings: while `on`, a left drag over the target
 /// in edit mode is one stroke, applied when the button lifts.
 #[derive(Clone, Debug, PartialEq)]

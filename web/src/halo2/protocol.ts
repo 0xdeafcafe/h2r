@@ -29,9 +29,16 @@ export type Request = Base &
     | { op: "files.read"; files: FileParts[] }
     /** The same map with Studio's changes written into it (`DocSaved`). */
     | { op: "doc.save"; handle: number; inside?: string; patches: ArrayBuffer }
+    /** The same map with a patch laid over it that a package keeps of it, as
+     * a file of its own called `name` (`DocLaid`). `sha256` is of the map the
+     * patch was made for. */
+    | { op: "doc.lay"; handle: number; inside?: string; name: string; sha256: string; patch: ArrayBuffer }
+    /** Let go of the file `doc.lay` made. */
+    | { op: "doc.unlay"; handle: number }
     /** The patch from the same map to itself with a level's changes in it,
-     * which a package keeps (`DocPatched`). `text` is its description. */
-    | { op: "doc.patch"; handle: number; inside?: string; text: string; changes: ArrayBuffer }
+     * which a package keeps (`DocPatched`). `over` is the file the changes
+     * were made to when `doc.lay` made one. `text` is its description. */
+    | { op: "doc.patch"; handle: number; inside?: string; over?: number; text: string; changes: ArrayBuffer }
     /** Open a movie (intro.ts): the file at `inside` of the disc image
      * `handle`, or a loose `file` (a game folder's). Answers MovieInfo. */
     | { op: "movie.open"; handle: number; inside: string }
@@ -84,6 +91,9 @@ export interface FilesRead { files: ArrayBuffer }
 
 /** What `doc.save` answers: the patched map and its size. */
 export interface DocSaved { bytes: number; blob: Blob }
+
+/** What `doc.lay` answers: the file, a whole map. */
+export interface DocLaid { handle: number; bytes: number }
 
 /** What `doc.patch` answers: the patch, transferred, its size, and the
  * SHA-256 of the map it is for (crates/apps/h2-web/src/scenario.rs, `Patched`). */

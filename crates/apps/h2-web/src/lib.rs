@@ -395,10 +395,57 @@ mod editor {
         })())
     }
 
+    /// The whole map at `path` of the file `handle` (`region`).
+    #[cfg(feature = "scenario")]
+    fn whole(handle: u32, path: &str) -> Result<Vec<u8>, String> {
+        let (base, len) = region(handle, path)?;
+        let mut map = vec![0; len as usize];
+        let mut at = 0;
+        while at < map.len() {
+            match page_read(handle, base + at as u64, &mut map[at..]).map_err(|e| e.to_string())? {
+                0 => return Err("the map is cut short".into()),
+                n => at += n as usize,
+            }
+        }
+        Ok(map)
+    }
+
+    /// The map `h2w_doc_open` named with a package's patch of it laid over
+    /// it (`scenario::lay`), into the binary result, for the page to hold as
+    /// a file of its own and open in the map's place. `sum` is the SHA-256
+    /// the package has of the map. Answers `{bytes}`.
+    ///
+    /// # Safety
+    /// Each pointer and length is from `h2w_alloc`, or the length is 0.
+    #[cfg(feature = "scenario")]
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn h2w_doc_lay(
+        handle: u32,
+        path_ptr: *const u8,
+        path_len: u32,
+        sum_ptr: *const u8,
+        sum_len: u32,
+        patch_ptr: *const u8,
+        patch_len: u32,
+    ) -> u32 {
+        // SAFETY: the caller's contract.
+        let (path, sum) = unsafe { (path_arg(path_ptr, path_len), path_arg(sum_ptr, sum_len)) };
+        // SAFETY: the caller's contract.
+        let patch = unsafe { std::slice::from_raw_parts(patch_ptr, patch_len as usize) };
+        answer((|| -> Result<serde_json::Value, String> {
+            let laid = scenario::lay(whole(handle, &path)?, &sum, patch)?;
+            let bytes = laid.len();
+            SAVED.with_borrow_mut(|s| *s = laid);
+            Ok(serde_json::json!({ "bytes": bytes }))
+        })())
+    }
+
     /// The patch from the map `h2w_doc_open` named to itself with Studio's
-    /// changes in it (`scenario::patch`), into the binary result. `text` is
-    /// its description. Answers `{sha256, bytes}`. The map is read whole
-    /// here, and given up with the answer.
+    /// changes in it (`scenario::patch`), into the binary result. `over` is
+    /// the file the changes were made to when a patch was laid over the map
+    /// (`h2w_doc_lay`), and 0 when none was. `text` is the patch's
+    /// description. Answers `{sha256, bytes}`. The map is read whole here,
+    /// and given up with the answer.
     ///
     /// # Safety
     /// Each pointer and length is from `h2w_alloc`, or the length is 0.
@@ -408,6 +455,7 @@ mod editor {
         handle: u32,
         path_ptr: *const u8,
         path_len: u32,
+        over: u32,
         text_ptr: *const u8,
         text_len: u32,
         changes_ptr: *const u8,
@@ -418,16 +466,16 @@ mod editor {
         // SAFETY: the caller's contract.
         let changes = unsafe { std::slice::from_raw_parts(changes_ptr, changes_len as usize) };
         answer((|| -> Result<scenario::Patched, String> {
-            let (base, len) = region(handle, &path)?;
-            let mut map = vec![0; len as usize];
-            let mut at = 0;
-            while at < map.len() {
-                match page_read(handle, base + at as u64, &mut map[at..]).map_err(|e| e.to_string())? {
-                    0 => return Err("the map is cut short".into()),
-                    n => at += n as usize,
-                }
-            }
-            let (patched, patch) = scenario::patch(&map, changes, &text)?;
+            let (map, edited) = if over == 0 {
+                let map = whole(handle, &path)?;
+                let edited = scenario::edited(&map, changes)?;
+                (map, edited)
+            } else {
+                // The laid one is given up before the disc's is read.
+                let edited = scenario::edited(&whole(over, "")?, changes)?;
+                (whole(handle, &path)?, edited)
+            };
+            let (patched, patch) = scenario::patch(&map, &edited, &text);
             SAVED.with_borrow_mut(|s| *s = patch);
             Ok(patched)
         })())

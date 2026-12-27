@@ -14,7 +14,7 @@ use scenario_edit::{SaveJob, Saved};
 
 use super::files::Files;
 use super::shell::Tone;
-use super::start::Start;
+use super::start::{Lay, Start};
 
 /// The GPU, which nothing here uses.
 pub struct Gpu<'a>(PhantomData<&'a ()>);
@@ -27,6 +27,8 @@ pub struct Editor {
     level: Option<Session>,
     level_front: bool,
     saving: Option<SaveJob>,
+    /// The geometry that was saved, by its map's file name.
+    geometry: std::collections::BTreeMap<String, Lay>,
     pub said: Vec<(Tone, String)>,
 }
 
@@ -101,7 +103,15 @@ impl Editor {
 
     pub fn files_came_back(&mut self) {}
 
-    pub fn geometry_patched(&mut self, _file: &str, _got: Result<(String, Vec<u8>), String>) {}
+    pub fn geometry_patched(&mut self, file: &str, got: Result<(String, Vec<u8>), String>) {
+        if let Ok((sha256, patch)) = got {
+            self.geometry.insert(file.to_owned(), Lay { sha256, patch });
+        }
+    }
+
+    pub fn saved_geometry(&mut self, file: &str) -> Option<Lay> {
+        self.geometry.get(file).cloned()
+    }
 
     pub fn unverified_geometry(&self) -> bool {
         false

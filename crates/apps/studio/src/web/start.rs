@@ -29,6 +29,9 @@ pub enum Ask {
     Last,
     /// The map at this [`DiscMap::path`].
     Map(String),
+    /// The open map again as the disc has it, without the geometry that was
+    /// saved of it.
+    Bare,
     /// The picker for a picture.
     Picture,
     /// The picker for a game type script.
@@ -42,6 +45,14 @@ pub enum Ask {
     Download { name: String, bytes: Vec<u8> },
 }
 
+/// A map's saved geometry, which is laid over the disc's map as it opens:
+/// the patch, and the SHA-256 of the map it was made for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Lay {
+    pub sha256: String,
+    pub patch: Vec<u8>,
+}
+
 #[derive(Debug, Default)]
 pub struct Start {
     pub disc: Option<Disc>,
@@ -53,6 +64,8 @@ pub struct Start {
     pub reading: Option<String>,
     /// The open map's file name.
     pub file: Option<String>,
+    /// It opened with the geometry that was saved of it ([`Lay`]).
+    pub laid: bool,
     /// Its files, for what is read of them when a screen needs it.
     pub bytes: Option<DiscBytes>,
     asks: Vec<Ask>,

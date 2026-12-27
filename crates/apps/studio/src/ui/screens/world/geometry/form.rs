@@ -517,13 +517,16 @@ fn closed(cx: &mut Cx<'_, '_>) {
         return;
     }
     #[cfg(feature = "native")]
-    let reading = cx.app.reads.opening();
+    let reading = cx.app.reads.opening().then_some(("Opening the level's geometry", None));
     // A page reads the parts of the level before any of them opens.
     #[cfg(not(feature = "native"))]
-    let reading = cx.app.reads.opening() || !cx.app.areas.have(&cx.app.session);
-    if reading {
-        land::say(ui, Level::Info, "Opening the level's geometry");
-        land::progress(ui, None);
+    let reading = match cx.app.reads.progress() {
+        Some((doing, done)) => Some((doing, Some(done))),
+        None => (!cx.app.areas.have(&cx.app.session)).then_some(("Looking through the level", None)),
+    };
+    if let Some((doing, done)) = reading {
+        land::say(ui, Level::Info, doing);
+        land::progress(ui, done);
         return;
     }
     let groups = cx.app.bsp_groups();
@@ -970,6 +973,16 @@ fn checks(cx: &mut Cx<'_, '_>, now: &Now, s: &WholeStatus) {
         if let Some(hint) = state.hint() {
             long(ui, Level::Info, hint);
         }
+    }
+    if let Some(package) = cx.app.laid_geometry() {
+        let package = crate::app::patch_store::package_label(package);
+        long(ui, Level::Info, &format!("The level is shown with the geometry saved in {package}"));
+        land::acts(ui, |room| {
+            let does = format!("Opens the level again as the disc has it. What is saved stays in {package}");
+            if Button::new("geometry-bare", "Open the disc's own shape", &does).width(room).show(ui) {
+                cx.actions.push(Action::OpenOwnShape);
+            }
+        });
     }
     save_row(cx, now.save_off.as_deref());
 }

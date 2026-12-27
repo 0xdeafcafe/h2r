@@ -356,6 +356,56 @@ impl TargetRead {
     }
 }
 
+/// A structure read a few targets at a time, for a window that reads on its
+/// own thread. [`GeometrySession::read_structure`] reads one whole.
+pub struct StructureReader {
+    wanted: Vec<Target>,
+    shared: Option<Arc<StructShared>>,
+    read: Vec<TargetRead>,
+}
+
+/// What [`StructureReader::read`] read, for [`StructureReader::take`].
+pub struct StructurePart {
+    shared: Option<Arc<StructShared>>,
+    read: Vec<TargetRead>,
+}
+
+impl StructureReader {
+    /// Structure `tag`'s clusters and, with `instances`, its definitions.
+    pub fn new<R: Read + Seek>(map: &mut Map<R>, tag: TagId, instances: bool) -> Result<Self, Error> {
+        Ok(Self { wanted: GeometrySession::structure_targets(map, tag, instances)?, shared: None, read: Vec::new() })
+    }
+
+    /// How many targets are read, and how many there are.
+    pub fn progress(&self) -> (usize, usize) {
+        (self.read.len(), self.wanted.len())
+    }
+
+    /// The next `count` targets. The reader itself keeps nothing of them
+    /// before [`Self::take`]: a page runs this over a disc whose bytes may
+    /// not all be there yet, and drops what it made then.
+    pub fn read<R: Read + Seek>(&self, map: &mut Map<R>, raw: &mut dyn RawSource, count: usize) -> Result<StructurePart, Error> {
+        let session = GeometrySession::default();
+        let mut shared = self.shared.clone();
+        // Every target is tried, whatever one says: one run finds which
+        // bytes of the disc all of them need.
+        let next = self.wanted.iter().skip(self.read.len()).take(count);
+        let reads: Vec<_> = next.map(|t| session.read_in(map, raw, *t, &mut shared).map(TargetRead)).collect();
+        Ok(StructurePart { read: reads.into_iter().collect::<Result<_, _>>()?, shared })
+    }
+
+    /// Keep what [`Self::read`] read last.
+    pub fn take(&mut self, part: StructurePart) {
+        self.shared = part.shared;
+        self.read.extend(part.read);
+    }
+
+    /// The targets, for [`GeometrySession::open_structure_read`].
+    pub fn finish(self) -> Vec<TargetRead> {
+        self.read
+    }
+}
+
 /// The undone and redone state: every edited target's mesh and op log,
 /// and the model sections used for their permutations' lower LODs. A
 /// target without an entry is as imported.
@@ -726,13 +776,10 @@ impl GeometrySession {
         tag: TagId,
         instances: bool,
     ) -> Result<Vec<TargetRead>, Error> {
-        let session = Self::default();
-        let mut shared = None;
-        // Every target is tried, whatever one says: Studio in the browser
-        // finds by one run which bytes of the disc all of them need.
-        let wanted = Self::structure_targets(map, tag, instances)?;
-        let reads: Vec<_> = wanted.into_iter().map(|t| session.read_in(map, raw, t, &mut shared).map(TargetRead)).collect();
-        reads.into_iter().collect()
+        let mut reader = StructureReader::new(map, tag, instances)?;
+        let all = reader.read(map, raw, usize::MAX)?;
+        reader.take(all);
+        Ok(reader.finish())
     }
 
     /// [`Self::open_structure`] from a read made before.
@@ -856,7 +903,7 @@ impl GeometrySession {
         map: &mut Map<R>,
         raw: &mut dyn RawSource,
         target: Target,
-        shared: &mut Option<StructShared>,
+        shared: &mut Option<Arc<StructShared>>,
     ) -> Result<Opened, Error> {
         let missing = || Error::NoTarget(target.id());
         let tag = map.tag(target.tag).map_err(|_| missing())?.clone();
@@ -878,9 +925,9 @@ impl GeometrySession {
                     let bytes = map.read_tag_bytes(target.tag)?;
                     let lit = lit_sets(map, target.tag, &render);
                     let level = level_rebuild::read(map, target.tag).map(Arc::new).map_err(|e| e.to_string());
-                    *shared = Some(StructShared { render, sections, bytes, lit, level });
+                    *shared = Some(Arc::new(StructShared { render, sections, bytes, lit, level }));
                 }
-                let StructShared { render, sections, bytes, lit, level: shared_level } = shared.as_ref().expect("read above");
+                let StructShared { render, sections, bytes, lit, level: shared_level } = shared.as_deref().expect("read above");
                 let header = match target.kind {
                     TargetKind::Cluster => render.clusters.get(i).map(|c| &c.geometry),
                     _ => render.instance_definitions.get(i).map(|d| &d.geometry),

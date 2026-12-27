@@ -13,7 +13,7 @@ use scenario_edit::{SaveJob, Saved};
 
 use super::files::Files;
 use super::shell::Tone;
-use super::start::Start;
+use super::start::{Lay, Start};
 use crate::app::environment::level_docs;
 use crate::app::material::MaterialAction;
 use crate::app::mixes::MixAction;
@@ -169,6 +169,12 @@ impl Editor {
     /// is none.
     pub fn geometry_patched(&mut self, file: &str, got: Result<(String, Vec<u8>), String>) {
         self.app.geometry_patched(file, got);
+    }
+
+    /// The geometry that was saved of the map `file`. One that does not read
+    /// is said, and the map opens without it.
+    pub fn saved_geometry(&mut self, file: &str) -> Option<Lay> {
+        self.app.saved_geometry(file)
     }
 
     /// Whether a save may write a level's geometry.
