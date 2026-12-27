@@ -8,7 +8,7 @@ use sky_clouds::SkyClouds;
 use sky_edit::Kind;
 use timeline::host_clock::Instant;
 
-use super::{CloudTag, Layer, Weather, Wrote, before_drag, find, follow, none, note, now, put};
+use super::{CloudTag, Layer, Weather, Wrote, before_drag, find, follow, listed, none, note, now, put};
 use crate::app::App;
 
 /// The cloud field that is the cover: the share of the sky that is cloud,
