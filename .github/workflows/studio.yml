@@ -64,6 +64,10 @@ env:
   CXX: clang++
 
 jobs:
+  repo:
+    if: "!inputs.preflight"
+    uses: ./.github/workflows/preflight.yml
+
   archives:
     needs: check
     strategy:
@@ -77,7 +81,7 @@ jobs:
       stage: build
       suite: ${{ matrix.suite }}
       parts: ${{ matrix.parts }}
-      preflight: ${{ inputs.preflight || false }}
+      preflight: true
       all: ${{ inputs.all || startsWith(github.ref, 'refs/heads/checks/studio/') }}
 
   tests:
@@ -93,6 +97,8 @@ jobs:
 
   check:
     name: Native launcher and web
+    needs: repo
+    if: "!cancelled() && (inputs.preflight || needs.repo.result == 'success')"
     runs-on: macos-latest
     timeout-minutes: 45
     steps:

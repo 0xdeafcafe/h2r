@@ -38,7 +38,13 @@ env:
   IPHONEOS_DEPLOYMENT_TARGET: "17.0"
 
 jobs:
+  repo:
+    if: "!inputs.checked"
+    uses: ./.github/workflows/preflight.yml
+
   ios:
+    needs: repo
+    if: "!cancelled() && (inputs.checked || needs.repo.result == 'success')"
     runs-on: macos-latest
     timeout-minutes: 60
     steps:

@@ -4,6 +4,10 @@ name: Linux
 
 on:
   workflow_call:
+    inputs:
+      preflight:
+        type: boolean
+        default: false
   workflow_dispatch:
 
 permissions:
@@ -21,11 +25,17 @@ env:
   CARGO_INCREMENTAL: "0"
 
 jobs:
+  repo:
+    if: "!inputs.preflight"
+    uses: ./.github/workflows/preflight.yml
+
   # The Linux desktop host (docs/apps/app/linux.md): the workspace and its
   # tests check with the lockfile as committed, and the tests that need no
   # GPU, audio device or disc run, as the Windows desktop job does.
   linux:
     name: ubuntu-latest
+    needs: repo
+    if: "!cancelled() && (inputs.preflight || needs.repo.result == 'success')"
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:

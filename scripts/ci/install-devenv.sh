@@ -3,7 +3,7 @@
 # (.github/workflows/buck.yml): DEVENV_NIXPKGS is a nixpkgs commit whose
 # devenv is the version devenv.yaml requires and is in cache.nixos.org.
 # With no build jobs Nix only downloads: a commit with no prebuilt devenv
-# fails here at once, naming what it would have had to compile.
+# fails after the retries, naming what it would have had to compile.
 set -eu
 : "${DEVENV_NIXPKGS:?}"
 # Retry transient Nix cache and GitHub download failures, keeping the pin.

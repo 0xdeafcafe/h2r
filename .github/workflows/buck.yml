@@ -16,6 +16,10 @@ name: Buck
 
 on:
   workflow_call:
+    inputs:
+      preflight:
+        type: boolean
+        default: false
   workflow_dispatch:
 
 permissions:
@@ -36,7 +40,13 @@ env:
   DEVENV_NIXPKGS: 2d2d8558e125775a4859e3f4cd1a2d88d49bfdb5
 
 jobs:
+  repo:
+    if: "!inputs.preflight"
+    uses: ./.github/workflows/preflight.yml
+
   rules:
+    needs: repo
+    if: "!cancelled() && (inputs.preflight || needs.repo.result == 'success')"
     name: generated rules are current
     runs-on: ubuntu-latest
     timeout-minutes: 60

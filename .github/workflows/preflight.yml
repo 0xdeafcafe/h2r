@@ -32,7 +32,8 @@ jobs:
         with:
           lfs: 'false'
           sccache: 'true'
-      - name: Check the lock file and compile xtask
+      - id: compiler
+        name: Check the lock file and compile xtask
         run: cargo build --locked -p xtask
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -44,9 +45,10 @@ jobs:
       - name: Crate layers
         run: target/debug/xtask crate-graph layers --check
       - name: Crate table
+        if: "!cancelled() && steps.compiler.outcome == 'success'"
         run: target/debug/xtask crate-table --check
       - name: Docs
-        if: "!cancelled()"
+        if: "!cancelled() && steps.compiler.outcome == 'success'"
         env:
           FOCUSED: ${{ inputs.focused }}
         run: |

@@ -22,7 +22,12 @@ env:
   RUSTC_WRAPPER: ""
 
 jobs:
+  repo:
+    if: "!inputs.studio-tested"
+    uses: ./.github/workflows/preflight.yml
+
   types:
+    needs: repo
     if: "!inputs.studio-tested"
     runs-on: windows-latest
     timeout-minutes: 90
@@ -36,8 +41,8 @@ jobs:
         run: cargo check --locked --workspace --tests --keep-going
 
   desktop:
-    needs: types
-    if: "!cancelled() && (inputs.studio-tested || needs.types.result == 'success')"
+    needs: studio-build
+    if: "!cancelled() && (inputs.studio-tested || needs.studio-build.result == 'success')"
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
@@ -131,12 +136,23 @@ jobs:
           cargo test --locked -p recomp --features desktop-runtime --lib windows_auto_without_clang_builds_the_fast_tier -- --nocapture
           exit $LASTEXITCODE
 
-  studio:
+  studio-build:
     needs: types
     if: "!inputs.studio-tested"
+    uses: ./.github/workflows/tests.yml
+    with:
+      stage: build
+      suite: windows
+      parts: 3
+      docs: false
+      all: true
+
+  studio:
+    needs: studio-build
     name: Studio
     uses: ./.github/workflows/tests.yml
     with:
+      stage: run
       suite: windows
       parts: 3
       docs: false
@@ -146,8 +162,8 @@ jobs:
   # level-view.exe, and the lld-link that links the fast tier's module. Starts
   # with no LLVM on PATH.
   package:
-    needs: types
-    if: "!cancelled() && (inputs.studio-tested || needs.types.result == 'success')"
+    needs: studio-build
+    if: "!cancelled() && (inputs.studio-tested || needs.studio-build.result == 'success')"
     runs-on: windows-latest
     timeout-minutes: 120
     steps:

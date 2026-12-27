@@ -64,15 +64,19 @@ jobs:
   # Live selects this exact job even if documentation fails on a push.
   linux:
     name: Linux
-    needs: [changes, types]
-    if: "!cancelled() && (github.event_name == 'push' || (github.event_name != 'schedule' && needs.types.result == 'success'))"
+    needs: [changes, types, archives]
+    if: "!cancelled() && (github.event_name == 'push' || (github.event_name != 'schedule' && needs.archives.result == 'success'))"
     uses: ./.github/workflows/linux.yml
+    with:
+      preflight: true
 
   pages:
     name: Pages
-    needs: [changes, types]
-    if: "!cancelled() && needs.changes.outputs.pages == 'true' && (github.event_name == 'push' || needs.types.result == 'success')"
+    needs: [changes, types, archives]
+    if: "!cancelled() && needs.changes.outputs.pages == 'true' && (github.event_name == 'push' || needs.archives.result == 'success')"
     uses: ./.github/workflows/pages.yml
+    with:
+      preflight: true
 
   types:
     needs: repo
@@ -173,6 +177,8 @@ jobs:
     needs: [types, archives]
     if: "!cancelled() && needs.types.result == 'success' && (github.event_name == 'push' || needs.archives.result == 'success')"
     uses: ./.github/workflows/buck.yml
+    with:
+      preflight: true
 
   windows:
     needs: archives
@@ -189,3 +195,5 @@ jobs:
   xbox:
     needs: archives
     uses: ./.github/workflows/xbox.yml
+    with:
+      preflight: true

@@ -14,6 +14,10 @@ name: Xbox
 on:
   # CI schedules the shared test builds before the device builds.
   workflow_call:
+    inputs:
+      preflight:
+        type: boolean
+        default: false
   workflow_dispatch:
 
 permissions:
@@ -29,7 +33,13 @@ env:
   RUSTC_WRAPPER: ""
 
 jobs:
+  repo:
+    if: "!inputs.preflight"
+    uses: ./.github/workflows/preflight.yml
+
   uwp:
+    needs: repo
+    if: "!cancelled() && (inputs.preflight || needs.repo.result == 'success')"
     runs-on: windows-latest
     timeout-minutes: 60
     steps:

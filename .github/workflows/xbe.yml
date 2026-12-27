@@ -39,9 +39,13 @@ jobs:
       - id: schedule
         run: scripts/ci/scheduled.sh xbe.yml
 
-  xbe:
+  repo:
     needs: changes
     if: needs.changes.outputs.run == 'true'
+    uses: ./.github/workflows/preflight.yml
+
+  xbe:
+    needs: repo
     name: emit, clang build, boot (XBE only)
     runs-on: macos-latest
     timeout-minutes: 120
