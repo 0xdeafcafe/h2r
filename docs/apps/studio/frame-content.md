@@ -427,6 +427,7 @@ it does not run goes to the Chat's conversation
 | [i] Drive the Warthog           ⌘D    | ⏎   Open              |
 |                                       | ⌘⏎  Open beside       |
 |                                       | ⇥   Search inside it  |
+|                                       | ⌘U  List what uses it |
 +---------------------------------------+-----------------------+
 | ↑↓ move   ⇥ go inside   esc closes      ⌘K or ⌘P from anywhere |
 +---------------------------------------------------------------+
@@ -435,8 +436,9 @@ it does not run goes to the Chat's conversation
 | Part | Is |
 |---|---|
 | Rows | `palette/rows.rs` turns each row of `command.list` into the kit's result: a tag by its file name (`battle_rifle.weapon`), its folder after it, with its level first when that is not the one shown; a field by its lists and its label, its value after it; a command with its place and its keys. One that is off says where it is and why |
-| Keys | Return opens or runs. A tag also takes ⌘Return (beside the front one, `Action::OpenTagBeside`), ⌥Return (shown in the Library, `take_reveal`), Tab (its fields alone, `command.list`'s `in`), ⇧⌘C (its path) and, for a sound, ⌘Y. One of another level opens, but not beside, and cannot be searched inside |
+| Keys | Return opens or runs. A tag also takes ⌘Return (beside the front one, `Action::OpenTagBeside`), ⌥Return (shown in the Library, `take_reveal`), Tab (its fields alone, `command.list`'s `in`), ⌘U (the tags that use it, `users_of`), ⇧⌘C (its path) and, for a sound, ⌘Y. One of another level opens, but not beside, and cannot be searched inside |
 | Out | Escape goes back from a form, then from inside a tag, then closes; Backspace with nothing typed also leaves a tag, and what was typed before is put back; ⌘K or ⌘P again, or a click outside, closes (`palette::verdict`) |
+| Find box | A press opens the pane empty. Its right-click menu has **Paste and search**, with the first line of what was copied. A tag dropped on it opens the pane on the tags that use it (`PaletteUi::open_users`). They come from the Index: while it is being read the pane says how far it is, and lists them when it is done |
 | Cut | `command.list` is asked for 200 rows a time. When it stops there the count says **The best 200** |
 | Side | The picked result's picture and facts (`palette/wells.rs`), read once it has held 0.15 s so typing and arrowing never wait on one. A tag: its type and size, the levels it is in, how many tags use it (`Index::reach`, `Index::users`) and, by `tag_preview::peek_kind` as on the [tag hover card](frame.md#tag-hover-card), a picture, an effect's birth or the sound's waveform. A voice: its state, what is left to set up, and a few lines of its dataset. A package's picture item: the picture. A level: its card's picture and description |
 | Form | A method with arguments opens a page with a field for each (`palette/form.rs`): Return runs it, **Back** or Escape returns to the same words and pick |

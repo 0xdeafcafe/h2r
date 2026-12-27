@@ -44,7 +44,7 @@ impl QuickTags {
 
     pub fn search(&self, app: &App, text: &str, out: &mut Palette) {
         let (total, hits) =
-            self.matches(app, &Query::parse(text, false), super::PALETTE_LIMIT, None);
+            self.matches(app, &Query::parse(text, false), None, super::PALETTE_LIMIT, None);
         out.count(Kind::Tag, total);
         out.entries
             .extend(hits.into_iter().map(|(_, _, entry)| entry));
@@ -52,10 +52,12 @@ impl QuickTags {
 
     /// Apply recency before truncating. Keys borrow the tag identity while
     /// ranking, so a broad search only allocates IDs and actions for its winners.
+    /// With `only`, no other tag is a match.
     pub(super) fn matches(
         &self,
         app: &App,
         query: &Query,
+        only: Option<&BTreeSet<TagKey>>,
         limit: usize,
         recent: Option<&[String]>,
     ) -> (usize, Vec<(i32, String, Entry)>) {
@@ -93,8 +95,11 @@ impl QuickTags {
             let Some(score) = query.score(&tag.name, &tag.path, &tag.group, &tag.map) else {
                 continue;
             };
-            let extracted = tags::defs::parse_fourcc(&format!("{:4}", tag.group))
-                .and_then(|group| self.0.get(&TagKey::new(group, &tag.path)));
+            let key = tags::defs::parse_fourcc(&format!("{:4}", tag.group)).map(|group| TagKey::new(group, &tag.path));
+            if only.is_some_and(|only| key.as_ref().is_none_or(|key| !only.contains(key))) {
+                continue;
+            }
+            let extracted = key.and_then(|key| self.0.get(&key));
             if extracted.is_some_and(|t| t.maps.iter().any(|m| m.eq_ignore_ascii_case(&tag.map))) {
                 continue;
             }
@@ -108,7 +113,7 @@ impl QuickTags {
                 Hit::Mounted(tag),
             ));
         }
-        for (key, tag) in &self.0 {
+        for (key, tag) in self.0.iter().filter(|(key, _)| only.is_none_or(|only| only.contains(*key))) {
             // A tree tag may live in several maps. Honour its last actual
             // destination, then prefer the open map and finally the first name.
             let map = tag

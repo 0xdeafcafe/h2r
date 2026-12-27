@@ -2083,6 +2083,31 @@ mod tests {
         assert!(h.scene.find("win:###palette").is_err());
     }
 
+    /// What was copied is searched for from the find box's menu: the first
+    /// line of it.
+    #[test]
+    fn the_find_box_pastes_and_searches() {
+        let Some((_turn, mut h)) = headless() else { return };
+        let mut app = App::new();
+        h.frames(&mut app, 3).unwrap();
+        struct Copied;
+        impl dear_imgui_rs::ClipboardBackend for Copied {
+            fn get(&mut self) -> Option<String> {
+                Some(">shell.front\nand more".to_owned())
+            }
+            fn set(&mut self, _: &str) {}
+        }
+        h.ctx.set_clipboard_backend(Copied);
+        h.step(&mut app, &Step::Click("##title-row>###bar-studio".into(), Button::Right)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        h.step(&mut app, &Step::Click("###paste-search".into(), Button::Left)).unwrap();
+        h.frames(&mut app, 3).unwrap();
+        // Return runs the first row of that search: the method's form.
+        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Enter, 1)).unwrap();
+        h.frames(&mut app, 3).unwrap();
+        h.scene.find("arg-tab").expect("it searched for the first line");
+    }
+
     #[test]
     fn cmd_s_rewrites_an_open_package_without_a_dialog() {
         use dear_imgui_rs::Key;

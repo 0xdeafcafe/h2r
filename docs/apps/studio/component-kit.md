@@ -211,7 +211,7 @@ short shows its whole name.
 | Web link (`button::web_link`) | Opens the page in the browser; its tooltip is the address | | Return |
 | Menu bar | Opens a menu; the pointer over another title then opens that one | Down into the menu picks on release | F10 opens the first, ⌥ and an underlined letter that one; Left and Right step |
 | Menu row with a menu | Pointing at it opens its menu beside it | Down into the menu picks on release | Right opens, Left closes; a pick closes every menu |
-| Find box | Opens the command pane, and is lit while it is open; the typing happens there | | ⌘K |
+| Find box | Opens the command pane, and is lit while it is open; the typing happens there. A right press has **Paste and search**, and a tag dropped on it lists what uses it | | ⌘K |
 | Status cell | Goes to what it names, when it lights under the pointer. One for running work holds a bar | | |
 | Text of several lines (`field::area`) | Types | Picks words | Return is a new line; ⌘Return and Tab leave it |
 | Number | Selects the value, ready to type sums such as `12*3` | Sideways scrubs. Shift is a tenth, ⌥ ten times | Up and Down step |
@@ -607,6 +607,7 @@ under its picture and facts, and only what it takes is there:
 | ⌘Return | opens it beside what is in front |
 | ⌥Return | shows it in its tree |
 | Tab | searches inside it. Escape, or Backspace with nothing typed, goes back |
+| ⌘U | lists the tags that use it, in any level (`command.list {users_of}`). Escape and Backspace go back the same way |
 | ⇧⌘C | copies its path |
 | ⌘Y | plays it, or stops it |
 | Up and Down, Page Up and Page Down | the next result, the next group |
