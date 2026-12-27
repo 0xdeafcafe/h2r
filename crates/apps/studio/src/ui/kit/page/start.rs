@@ -2,7 +2,7 @@
 
 use dear_imgui_rs::Ui;
 
-use super::{COLUMN, heading, states};
+use super::{COLUMN, State, heading, states};
 use crate::theme::Fonts;
 use crate::ui::kit::art::Art;
 use crate::ui::kit::button::Button;

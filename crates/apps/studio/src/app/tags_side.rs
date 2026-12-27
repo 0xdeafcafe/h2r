@@ -922,7 +922,8 @@ mod tests {
         assert_eq!(mem.list(None).len(), 1);
     }
 
-    /// A level is off the list however it was opened, and after a restart.
+    /// A level is off the list however it was opened, and after a restart,
+    /// until it is put back in its place.
     #[test]
     fn a_level_taken_off_the_list_stays_off() {
         let dir = tempfile::tempdir().unwrap();
@@ -930,10 +931,15 @@ mod tests {
         let mut r = RecentLevels::default();
         r.record(root, Opened::Select("lockout".into()), 100);
         r.record(root, Opened::Halo1("lockout".into()), 200);
-        r.forget(root, &OpenWith::Content { kind: cmd_import::Kind::Halo2Xbox, path: "/disc".into(), map: "Lockout".into() });
+        let whole = r.list(root).to_vec();
+        let id = Opened::Content { slug: "halo2".into(), path: "/disc".into(), map: "Lockout".into() }.identity().unwrap();
+        let was = r.take(root, &id).unwrap();
         let left = [Recent { with: Opened::Halo1("lockout".into()), at: 200 }];
         assert_eq!(r.list(root), left);
         assert_eq!(RecentLevels::default().list(root), left);
+        assert_eq!(r.take(root, &id), None);
+        r.put_back(root, was);
+        assert_eq!(RecentLevels::default().list(root), whole);
     }
 
     #[test]
