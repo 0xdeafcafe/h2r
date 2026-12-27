@@ -30,6 +30,7 @@ pub(crate) mod lines;
 pub(crate) mod list;
 pub(crate) mod marks;
 pub(crate) mod menu;
+pub(crate) mod pad;
 pub(crate) mod page;
 pub(crate) mod pane;
 pub(crate) mod plot;

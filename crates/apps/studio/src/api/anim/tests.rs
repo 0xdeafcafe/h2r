@@ -154,13 +154,13 @@ pub(crate) fn anim_map_parts(
     guns: &[&str],
     shape: &dyn Fn(&mut defs::Record, &[TagId]),
 ) -> Vec<u8> {
-    anim_map_all(link, setup, guns, false, shape)
+    anim_map_all(link, setup, guns, false, shape, None)
 }
 
 /// [`anim_map_with`] both, whose stickman has a skin and a shape to move by
 /// ([`solids`]), beside a biped `blank` that names no model.
 pub(crate) fn anim_map_solid() -> Vec<u8> {
-    anim_map_all(true, true, &[], true, &|_: &mut defs::Record, _: &[TagId]| ())
+    anim_map_all(true, true, &[], true, &|_: &mut defs::Record, _: &[TagId]| (), None)
 }
 
 /// A `coll` whose region `one` has, as `base`, a cube one unit wide on each
@@ -226,12 +226,39 @@ fn solids(set: &mut TagSet) -> (TagId, TagId) {
     (coll, phmo)
 }
 
+/// The same map, its body and its arm two bodies that a ragdoll's joint
+/// called `elbow` holds where the arm starts.
+pub(crate) fn anim_map_jointed() -> Vec<u8> {
+    let d = Defs::builtin().group(FourCC(*b"phmo")).unwrap();
+    let mut r = defs::default_record(d);
+    let nodes = [("body", -1), ("arm", 0)].map(|(name, parent)| {
+        let mut node = defs::default_record(d.child("nodes").unwrap());
+        node.set("name", Val::text(name)).unwrap();
+        node.set("parent", Val::Int(parent)).unwrap();
+        node
+    });
+    r.set("nodes", Val::Block(nodes.to_vec())).unwrap();
+    let mut joint = defs::default_record(d.child("ragdoll_constraints").unwrap());
+    let list = |v: [f32; 3]| Val::List(v.map(Val::Float).to_vec());
+    joint.set("header.name", Val::text("elbow")).unwrap();
+    for (end, node, at) in [("a", 0, 1.0), ("b", 1, 0.0)] {
+        joint.set(&format!("header.node_{end}"), Val::Int(node)).unwrap();
+        for (field, v) in [("position", [at, 0.0, 0.0]), ("forward", [1.0, 0.0, 0.0]), ("left", [0.0, 1.0, 0.0]), ("up", [0.0, 0.0, 1.0])] {
+            joint.set(&format!("header.frame_{end}.{field}"), list(v)).unwrap();
+        }
+    }
+    r.set("ragdoll_constraints", Val::Block(vec![joint])).unwrap();
+    let physics = defs::to_built(d, &r, &mut |_| None).unwrap();
+    anim_map_all(true, true, &[], false, &|_, _| (), Some(physics))
+}
+
 fn anim_map_all(
     link: bool,
     setup: bool,
     guns: &[&str],
     solid: bool,
     shape: &dyn Fn(&mut defs::Record, &[TagId]),
+    physics: Option<map::build::Block>,
 ) -> Vec<u8> {
     use h1_assets::models::{jmad, mode};
 
@@ -399,11 +426,15 @@ fn anim_map_all(
         .unwrap();
 
     let solids = solid.then(|| solids(&mut set));
+    let physics = physics.map(|root| {
+        set.add_group(FourCC(*b"phmo"), None, None);
+        set.add_tag(FourCC(*b"phmo"), r"invented\stickman", TagPayload::Built(root)).unwrap()
+    });
     let hlmt = h1_objects::rebuild::model(&h1_objects::rebuild::Model {
         render,
         collision: solids.map(|s| s.0),
         animation: Some(graph),
-        physics: solids.map(|s| s.1),
+        physics: physics.or(solids.map(|s| s.1)),
         nodes: mode::hlmt_nodes(&model),
         regions: vec![h1_objects::rebuild::Region {
             name: "one".into(),

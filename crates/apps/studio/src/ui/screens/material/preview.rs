@@ -428,6 +428,9 @@ impl Preview {
             self.turn = Some([yaw - hit.turn[0], (pitch + hit.turn[1]).clamp(-1.5, 1.5)]);
             self.near = (self.near * hit.nearer).clamp(NEAR[0], NEAR[1]);
         }
+        if hit.picked {
+            (self.turn, self.near) = (None, 1.0);
+        }
         if self.playing {
             crate::perf::keep_drawing("material plays");
         }

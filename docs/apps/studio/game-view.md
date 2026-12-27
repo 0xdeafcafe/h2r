@@ -1315,9 +1315,12 @@ Input goes to a launched game only, and only while the panel holds it.
   `input::bindings::Bindings` table and `KeyboardMouse` backend the window
   plays by, so a key, a mouse button and a mouse move make the pad state
   the window makes (mouse movement is look, with the window's rate rule).
-  A physical gamepad (imgui's gamepad keys, so its sticks and triggers
-  are digital) adds to the keyboard: the buttons together, the larger
-  stick and pull. A changed state is sent as `input.pad` (one step, held
+  A physical gamepad adds to the keyboard: the buttons together, the larger
+  stick and pull, each as far over as it is held. `pads::held` asks for it
+  and `Pads::hold` reads it before the next frame, while the main window or
+  the Game window has the keyboard. The game's own process reads the same
+  controller, and `input.pad` merges the two the same way, so a stick counts
+  once. A changed state is sent as `input.pad` (one step, held
   until the next) at most once per game tick (30 Hz); an unchanged one is
   not sent, and one not yet sent is replaced by the newer
   (`Link::call_latest`: a busy game never gets a backlog of held keys) ([agent-api.md](../../extensions/agent/agent-api-input.md#input-act-like-a-player)).

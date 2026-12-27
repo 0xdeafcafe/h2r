@@ -195,6 +195,20 @@ impl Orbit {
         self.zoom = (self.zoom / nearer.max(0.01)).clamp(0.05, 20.0);
     }
 
+    /// Slide the picture of `bounds`, `view` points wide and high, by `by`
+    /// points as a drag would: what is looked at goes the other way.
+    pub(crate) fn slide(&mut self, bounds: ([f32; 3], [f32; 3]), view: [f32; 2], by: [f32; 2]) {
+        if by == [0.0; 2] {
+            return;
+        }
+        let camera = self.camera(bounds, view.map(|v| v.max(1.0) as u32));
+        let [_, right, up] = camera.basis();
+        let point = 2.0 * camera.distance * (camera.fov_y * 0.5).tan() / view[1].max(1.0);
+        let (lo, hi) = self.on.unwrap_or(bounds);
+        let to = |p: [f32; 3]| std::array::from_fn(|i| p[i] + (up[i] * by[1] - right[i] * by[0]) * point);
+        self.on = Some((to(lo), to(hi)));
+    }
+
     /// The camera for a picture of `size` framing `bounds` (the model's
     /// rest bounds, so a playing animation does not move the camera).
     pub fn camera(&self, bounds: ([f32; 3], [f32; 3]), size: [u32; 2]) -> Camera {
@@ -1819,6 +1833,15 @@ mod tests {
         assert_eq!(pick("leftshoulder", &["extra", "base"]).as_deref(), Some("base"));
         assert_eq!(pick("chest", &["extra"]), None);
         assert_eq!(pick("body", &["base", "other"]).as_deref(), Some("base"));
+    }
+
+    #[test]
+    fn a_slide_takes_the_model_with_it() {
+        let bounds = ([-0.5; 3], [0.5; 3]);
+        let mut orbit = Orbit::default();
+        orbit.slide(bounds, [400.0, 300.0], [40.0, -30.0]);
+        let [x, y] = orbit.camera(bounds, [400, 300]).project([0.0; 3], 400.0 / 300.0).unwrap();
+        assert!((x - 0.6).abs() < 1e-3 && (y - 0.4).abs() < 1e-3, "a tenth to the right and up: {x} {y}");
     }
 
     #[test]

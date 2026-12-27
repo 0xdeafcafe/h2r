@@ -22,6 +22,7 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::pad::Does;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::stage::Stage;
 use crate::ui::kit::tabs;
@@ -283,9 +284,15 @@ pub(super) fn model(cx: &mut Cx<'_, '_>, id: TagId, [w, h]: [f32; 2]) {
         Err(why) => (None, why.clone()),
     };
     let tip = Tip::new("The model", "A drag turns it and the wheel goes nearer; so do the arrows, + and -");
-    let hit = Stage { id: "tag-preview-model", tip, picture, icon: Icon::Mesh, words: &words, busy: false }.show(ui, room);
-    if hit.moved() {
-        model_view::turn(cx.app, hit.turn, hit.nearer);
+    let stage = Stage { id: "tag-preview-model", tip, picture, icon: Icon::Mesh, words: &words, busy: false };
+    let hit = stage.show_as(ui, room, &[], Some(Does { slides: true, picked: Some("Shows it whole") }));
+    if hit.moved()
+        && let Ok(look) = &look
+    {
+        model_view::turn(cx.app, look.bounds, room, &hit);
+    }
+    if hit.picked {
+        cx.app.model_view.state.orbit = Default::default();
     }
     if let Ok(look) = &look {
         let name = setup.variant.filter(|_| !setup.variants.is_empty()).map_or_else(|| "The model".to_owned(), |n| variant_name(&setup, n));
