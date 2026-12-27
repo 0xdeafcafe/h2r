@@ -526,6 +526,14 @@ pub(crate) fn dragged() -> Option<Payload> {
     with(|s| s.drag.clone())
 }
 
+/// Cancel before any target can accept a release in this frame.
+pub(crate) fn cancel_drag() -> bool {
+    with(|s| {
+        s.dragging = false;
+        s.drag.take().is_some()
+    })
+}
+
 /// After an item: it can be dragged. `payload` is asked for once the drag
 /// starts; `label` is the line that follows the cursor.
 pub(crate) fn drag_source(ui: &Ui, label: &str, payload: impl FnOnce() -> Payload) {
@@ -775,6 +783,17 @@ mod tests {
 
     /// Blind-5 ux #28: Cmd+F goes to a search box that is on screen: the
     /// focused panel's, else the page's (Game content, UI Screens).
+    #[test]
+    fn escape_drops_the_payload_before_delivery() {
+        with(|s| {
+            s.drag = Some(Payload::Tag("tag:weap:x".into()));
+            s.dragging = true;
+        });
+        assert!(cancel_drag());
+        assert!(dragged().is_none());
+        assert!(!cancel_drag());
+    }
+
     #[test]
     fn find_goes_to_a_search_box_on_screen() {
         use Panel::*;
