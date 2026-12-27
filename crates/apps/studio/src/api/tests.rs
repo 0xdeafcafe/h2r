@@ -236,7 +236,7 @@ fn evolved_paks(t: &Temp) -> PathBuf {
 }
 
 /// The example params of `d` with the test's paths and values in.
-fn example(d: &MethodDef, t: &Temp, _app: &mut App) -> Value {
+fn example(d: &MethodDef, t: &Temp, app: &mut App) -> Value {
     let mut text = d.example.to_owned();
     let out = t.path("out");
     std::fs::create_dir_all(&out).unwrap();
@@ -266,6 +266,9 @@ fn example(d: &MethodDef, t: &Temp, _app: &mut App) -> Value {
         let defs = std::env::var_os("CAMPAIGN_EVOLVED_DEFINITIONS").map(PathBuf::from).unwrap_or_else(|| t.path("definitions"));
         std::fs::create_dir_all(&defs).unwrap();
         text = text.replace("$DEFINITIONS", &defs.display().to_string());
+    }
+    if text.contains("$SEEN") {
+        text = text.replace("$SEEN", &app.playlist_live.hash().expect("Live's playlists were read"));
     }
     if text.contains("$SCREEN") {
         let first = crate::app::UiScreens::tree()[0].0;
@@ -502,6 +505,14 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             c(m::PACKAGE_NEW, json!({"id": "br", "name": "Reach BR"}));
             let patch = crate::app::patch_store::tests::guarded("p-0001", Default::default());
             app.patches_write(crate::app::patch_store::SCRATCH, &[patch]).unwrap();
+        }
+        // The package `mine`, a picture for it, and an account to share as.
+        m::PACKAGE_PICTURE | m::PACKAGE_SHARE_CHECK | m::PACKAGE_SHARE | m::PACKAGE_SHARED => {
+            use crate::app::package_share::tests as share;
+            app.live_account = crate::app::live_account::tests::admin();
+            share::package(&t.path("data"), "", share::EDIT_ITEM);
+            std::fs::create_dir_all(t.path("out")).unwrap();
+            std::fs::write(t.path("out/picture.png"), share::png()).unwrap();
         }
         m::PACKAGE_EXPORT => c(m::PACKAGE_NEW, json!({"id": "export-example", "name": "Export example"})),
         // An archive of a package this data root does not have.
@@ -1117,6 +1128,19 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             // Playlists are a Live admin's tool.
             app.live_account = crate::app::live_account::tests::admin();
             call(api, app, m::DOC_OPEN, json!({"playlists": t.path("multiplayer_hopper.dat").display().to_string()}));
+        }
+        // A Live that serves the built-in playlists, with these open here
+        // and one renamed.
+        m::PLAYLIST_LIVE_OPEN | m::PLAYLIST_LIVE_CHANGES | m::PLAYLIST_LIVE_PUBLISH | m::PLAYLIST_LIVE_RESTORE => {
+            app.live_account = crate::app::live_account::tests::serving().0;
+            if name != m::PLAYLIST_LIVE_OPEN {
+                call(api, app, m::PLAYLIST_LIVE_OPEN, Value::Null);
+                call(api, app, m::PLAYLIST_SET, json!({"playlist": 0, "title": "Renamed"}));
+            }
+            if name == m::PLAYLIST_LIVE_RESTORE {
+                let seen = app.playlist_live.hash();
+                call(api, app, m::PLAYLIST_LIVE_PUBLISH, json!({"seen": seen}));
+            }
         }
         m::PLAYLIST_ENTRY_VARIANT => {
             app.live_account = crate::app::live_account::tests::admin();
@@ -5015,7 +5039,7 @@ fn the_hud_window_and_the_api_make_identical_documents() {
 
 /// The viewport gizmo's drag (its actions, as `viewport.rs` dispatches
 /// them) and `scenario.move` make the same map, one undo step each; the
-/// playlist text fields' edits (`PlaylistEdit`, as `ui/playlists.rs`
+/// playlist text fields' edits (`PlaylistEdit`, as the Playlists screen
 /// applies them) and `playlist.set` the same playlists.
 #[test]
 fn the_gizmo_and_the_text_fields_go_through_the_api_commands() {

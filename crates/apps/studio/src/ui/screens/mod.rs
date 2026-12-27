@@ -19,6 +19,10 @@ mod library;
 mod material;
 #[cfg(feature = "native")]
 mod model;
+#[cfg(feature = "native")]
+pub(in crate::ui) mod package;
+#[cfg(feature = "native")]
+pub(in crate::ui) mod playlists;
 mod parts;
 mod pick;
 #[cfg(feature = "native")]
@@ -53,6 +57,8 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(effect::EffectScreen::default()),
         Box::new(hud::Hud::default()),
         Box::new(sound::Sound::default()),
+        Box::new(package::Package::default()),
+        Box::new(playlists::Playlists::default()),
         Box::new(voice::Voice::default()),
         Box::new(clip::Clip::default()),
         Box::new(tag::Tag::default()),

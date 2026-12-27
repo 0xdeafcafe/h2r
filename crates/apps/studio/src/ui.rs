@@ -73,7 +73,6 @@ mod palette;
 mod menu_commands;
 pub(crate) mod native_menu;
 mod history;
-mod package;
 pub(crate) mod changes_page;
 mod package_bar;
 mod bring;
@@ -83,7 +82,6 @@ mod play;
 mod play_setup;
 #[cfg(test)]
 pub(crate) use play::vr_shots;
-mod playlists;
 mod cinematic_drafts;
 /// The menu over a camera point or a mark of a cinematic in the picture.
 pub(crate) use screens::cinematic::world_menu as cinematic_menu;
@@ -137,6 +135,7 @@ use dear_imgui_rs::{
 use scenario_edit::BlockKind;
 
 use crate::app::panel_state::{Fix, Panel};
+use crate::app::playlist_live::PlaylistLiveAction;
 use crate::app::shell::{Dest, Scope};
 use crate::app::shortcuts::{self, Context};
 use crate::app::world_tool::WorldTool;
@@ -184,6 +183,12 @@ fn slow_step(action: &Action, background: bool) -> Option<String> {
         }
         Action::SelectEvolvedMap { map, .. } => Some(format!("Opening {map}")),
         Action::RefreshProblems(_) => Some("Checking every source".to_owned()),
+        Action::PlaylistLive(PlaylistLiveAction::Open | PlaylistLiveAction::Compare) => {
+            Some("Reading the playlists on Live".to_owned())
+        }
+        Action::PlaylistLive(PlaylistLiveAction::Publish | PlaylistLiveAction::PutBack) => {
+            Some("Sending the playlists to Live".to_owned())
+        }
         _ => None,
     }
 }
@@ -246,7 +251,6 @@ pub struct Studio {
     /// The state widgets the last frame drew, by window (`ui::states`).
     pub states: Vec<states::Shown>,
     pub game_setup: game_setup::GameSetupUi,
-    playlists: playlists::PlaylistsUi,
     text: text::TextUi,
     reference: reference::CardUi,
     article: reference::ArticleUi,
@@ -270,7 +274,6 @@ pub struct Studio {
     sidebar_tags: sidebar_tags::SidebarTagsUi,
     /// The Outline lists kinds with no placement too.
     pub(crate) outline_empty: bool,
-    package: package::PackageUi,
     history: history::HistoryUi,
     /// The Problems panel's state.
     pub problems: problems::ProblemsUi,
@@ -443,7 +446,6 @@ impl Studio {
             imgui_errors_seen: std::collections::HashSet::new(),
             states: Vec::new(),
             game_setup: game_setup::GameSetupUi::default(),
-            playlists: playlists::PlaylistsUi::default(),
             text: text::TextUi::default(),
             reference: reference::CardUi::default(),
             article: reference::ArticleUi::default(),
@@ -459,7 +461,6 @@ impl Studio {
             library: library::LibraryUi::default(),
             sidebar_tags: Default::default(),
             outline_empty: false,
-            package: package::PackageUi::default(),
             history: history::HistoryUi::default(),
             problems: problems::ProblemsUi::default(),
             review: review::ReviewUi::default(),
@@ -842,6 +843,12 @@ impl Studio {
         }
         if screens::sound::has_keys(app) {
             return Context::Sound;
+        }
+        if screens::package::has_keys(app) {
+            return Context::Package;
+        }
+        if screens::playlists::has_keys(app) {
+            return Context::Playlists;
         }
         if screens::clip::has_keys(app) {
             return Context::Clip;
@@ -1349,21 +1356,6 @@ impl Studio {
     fn game_content_window(&mut self, ui: &Ui, app: &mut App, r: frame::Rect, actions: &mut Vec<Action>) {
         frame::pinned(ui.window("Game content###game-content"), r, WindowFlags::empty())
             .build(|| game_content::page(ui, app, actions));
-    }
-
-    fn playlist_windows(&mut self, ui: &Ui, app: &mut App, r: [frame::Rect; 3], actions: &mut Vec<Action>) {
-        let fonts = &self.fonts;
-        let dialogs = self.dialogs;
-        let keys = &self.keys.playlists;
-        let st = &mut self.playlists;
-        let window = frame::pinned(ui.window(&keys.list), r[0], WindowFlags::empty());
-        frame::side_panel(ui, window, || playlists::list(ui, app, st, fonts, dialogs, actions));
-        frame::pinned(ui.window(&keys.center), r[1], WindowFlags::empty())
-            .build(|| {
-                playlists::entries(ui, app, fonts, actions);
-            });
-        let window = frame::pinned(ui.window(&keys.inspector), r[2], WindowFlags::empty());
-        frame::side_panel(ui, window, || playlists::inspector(ui, app, st, fonts, dialogs, actions));
     }
 
     fn ui_screen_windows(
@@ -2083,6 +2075,7 @@ impl Studio {
                     Some("opening another source")
                 }
                 Some(Action::OpenHopper(_)) => Some("opening another playlist file"),
+                Some(Action::PlaylistLive(_)) => Some("opening the playlists Live serves"),
                 Some(Action::NewHopper | Action::NewDefaultHopper) => {
                     Some("starting a new playlist file")
                 }

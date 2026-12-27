@@ -236,7 +236,7 @@ What goes through actions, from both sides:
 | A Forge map variant's field, its things, its save | `Forge(ForgeAction::{Set, Place, PlaceMarker, Move, Rotate, SetProperty, Delete, Export, Refresh, Play, Save, Select})`, `UndoDoc(Doc::Forge)`, `RedoDoc(Doc::Forge)` | the Forge variant window's field boxes, rows, Delete and Start in Forge, the header's Undo, Redo and Save | `forge.variant.set`, `forge.variant.place`, `forge.variant.move`, `forge.variant.rotate`, `forge.variant.delete`, `forge.export`, `game.start {forge}`, `forge.variant.save`, `doc.undo`, `doc.redo` |
 | The Live account and a variant's upload | `Live(LiveAction::{SignIn, SignOut, Menu})`, `Forge(ForgeAction::{Preview, Upload})` | **Tools > Live account** (the sign-in boxes, or your gamertag, **Sign out**, and **Playlists** for a Live admin), the Forge variant window's **Sign in to Live**, **Preview** and **Upload to Live** | `live.sign_in`, `live.sign_out`, `forge.upload`, `live.status` |
 | Command pane | Document, placement, scope and panel navigation, menu commands and registered API actions; what matches nothing goes to the agent | Cmd/Ctrl+K or Cmd/Ctrl+P, the Chat's row | `command.list`, `command.run`, `shell.command` |
-| Playlist edits | `EditPlaylist(PlaylistEdit)`, `SetEntryVariant` | the title and description fields, the table's row buttons, weights, map variant pickers, Add, the unused slot's "Make a … playlist" buttons and "Remove playlist" apply the same `PlaylistEdit`s | `playlist.set`, `playlist.entry`, `playlist.entry_variant` |
+| Playlist edits | `EditPlaylist(PlaylistEdit)`, `SetEntryVariant`, `PlaylistLive(PlaylistLiveAction)` | the Playlists page: its cards, its pickers, the kinds of an unused slot, the old playlists, and its Live pane | `playlist.set`, `playlist.entry`, `playlist.entry_variant`, `playlist.live.*` |
 | UI screens | `UiPick`, `UiPress`, `UiBrowse` | the UI Screens tool | `ui.pick`, `ui.press`, `ui.select_folder` |
 | UI screen edits | `UiEdit(EditAction)`, `UndoIn(UiScreens)`, `RedoIn(UiScreens)` | the UI Screens tool's canvas drags, handles, nudges, inline text, Selected section and Save | `ui.select`, `ui.move`, `ui.set_rect`, `ui.set_text`, `ui.hide`, `ui.duplicate`, `ui.set_string`, `ui.revert`, `ui.undo`, `ui.redo`, `ui.save` |
 | Playtest | `play::playtest::decide` | F5, Play button, Game menu and confirmation dialog | `game.play {confirm?, prompt?}` |
@@ -246,11 +246,10 @@ What goes through actions, from both sides:
 | Game link | `play::pair::Request` | game link bar, Game menu and Game panel | `game.list`, `game.connect`, `game.disconnect`, `game.play`, `game.stop`, `game.control`, `game.possession`, `mirror.control`, `game.edit`, `game.grip`, `game.vr` |
 | A tag tried in the game | `play::try_it::Op` | the tag page's Drive, Fire and Damage | `preview.try`, `preview.do`, `preview.stop`, `preview.state` |
 
-The playlist fields apply their `PlaylistEdit`s inside the frame's
-`HopperSession::edit_with`, so a typing run stays one undo step (merged
-under the field's key) where the API's `playlist.set` is one step per
-call. The playlist table's map pickers do not go through actions; they edit
-the working copy in place the same way.
+The Playlists page's text, weights and player counts are written as they are
+typed or dragged, inside `HopperSession::edit_with`, so a run stays one undo
+step (merged under the field's key) where the API's `playlist.set` is one
+step per call. Everything else on the page is a `PlaylistEdit`.
 
 The tests check that the window's path and the API's path make the same
 document: the same scenario changes and byte-identical saved maps for a

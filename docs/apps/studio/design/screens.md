@@ -16,6 +16,8 @@ Switch: none.
 | [Voice](voice.md) | One voice: its lines, new ones for it, and what it needs first |
 | [Game types](game-types.md) | A game type's script, its options, its scenarios and the game that plays it |
 | [HUD and menus](hud-ui.md) | What is drawn flat over the game: its pieces, their values and the state |
+| [Package](package.md) | What is in a package, its words, and sharing it |
+| [Playlists](playlists.md) | What Xbox Live's playlists play, how many play them, and serving them |
 | [Component kit](../component-kit.md) | The parts, their sizes and what they do |
 
 ## The rule
@@ -71,7 +73,7 @@ Each has its own tab. **Views** are the switch at the right of its bar.
 | Screen | A HUD, a menu, a font | Draw, Try | HUD, UI Screens, Fonts |
 | Text | Strings and names the game matches by | Strings, Names | Strings, map notes, string IDs |
 | Package | A package | Contents, Changes, Against disc, History | Package, Changes, History, Patches |
-| Playlists | The playlist file | | Playlists |
+| Playlists | The playlists, Live's or a file's | | Playlists |
 | [Bots and training](training.md) | A clanker's training, the open level's matches | Training, Playtest, Superbounce | Playtest, Simulations, Director, Incursion |
 | Devices | A console, phone, Mac or headset | Build, Headset | Devices, signing, VR workspace |
 | Profiler | The running game | Frames, Drawing, Memory | Engine pages, render passes, performance |
@@ -172,8 +174,8 @@ and the file of the same name.
 | Game type: the rest | `game_content.rs`, `game_presets.rs`, `game_setup.rs` |
 | Screen | `screens/hud/`, `hud.rs`, `ui_screens/*`, `font_edit.rs` |
 | Text | `text.rs` |
-| Package | `package.rs`, `changes_page/*`, `patches.rs`, `history.rs` |
-| Playlists | `playlists.rs`, `playlist_table.rs` |
+| Package | `screens/package/`, `changes_page/*`, `patches.rs`, `history.rs` |
+| Playlists | `screens/playlists/`, `playlist_table.rs` |
 | Bots and training | `training/`; the Director is still `console/director.rs` |
 | Devices | `workspace/devices/*`, `workspace/devices.rs`, `play/vr_bench.rs`, `play/vr_editor.rs`, `play/vr_inspector.rs`, `play/vr_perf.rs`, `play/vr_scene.rs` |
 | Profiler | `engine.rs`, `engine_page.rs`, `engine_session.rs`, `engine_rendering.rs`, `engine_objects.rs`, `render_passes.rs`, `bench.rs` |

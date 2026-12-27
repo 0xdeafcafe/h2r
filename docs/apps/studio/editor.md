@@ -502,7 +502,7 @@ studio crate only draws them and turns input into actions.
   - `ui.rs`: the ImGui shell and the scenario tool's windows; it only
     turns input into `Action`s and draws `App`. `ui/screens/world`
     holds the World's panes and `ui/outliner.rs` the
-    filter and click rules of a list of placements; `ui/playlists.rs`, `ui/ui_screens.rs` and `ui/tags.rs` draw the
+    filter and click rules of a list of placements; `ui/ui_screens.rs` and `ui/tags.rs` draw the
     other tools.
   - `app/tag_doc.rs`, `app/tag_api.rs`, `fields.rs`: the Tags tool's
     document, its plain-function API and the reusable field panel;

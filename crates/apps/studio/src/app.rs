@@ -158,6 +158,7 @@ pub mod model_damage;
 pub mod model_edit;
 pub mod model_view;
 pub mod modeling;
+pub mod playlist_live;
 pub mod playlist_table;
 pub mod playlist_variants;
 pub mod playtest;
@@ -232,6 +233,7 @@ pub mod pixels;
 pub mod bitmap_preview;
 pub mod mods;
 pub mod package_doc;
+pub mod package_share;
 pub mod package_journal;
 pub mod package_set;
 pub mod panel_state;
@@ -933,6 +935,8 @@ pub enum Action {
     RefreshPickerVariants,
     /// Edit the open playlist file, as one undo step.
     EditPlaylist(PlaylistEdit),
+    /// The playlists Live serves: open, compare, publish, put back.
+    PlaylistLive(playlist_live::PlaylistLiveAction),
 
     /// Quit the app, and start it again on the same level and chain
     /// (`update::Update`, docs/apps/studio/update.md).
@@ -980,9 +984,10 @@ impl Action {
             {
                 dirty_map()
             }
-            Action::OpenHopper(_) | Action::NewHopper | Action::NewDefaultHopper => {
-                dirty(ToolKind::Playlists)
-            }
+            Action::OpenHopper(_)
+            | Action::NewHopper
+            | Action::NewDefaultHopper
+            | Action::PlaylistLive(playlist_live::PlaylistLiveAction::Open) => dirty(ToolKind::Playlists),
             Action::HudOpenLevel | Action::HudOpenMap(_) | Action::HudOpenPackage(_) => dirty(ToolKind::Hud),
             Action::CloseDoc(Doc::Map) => dirty_map(),
             // A tab that holds its own edits asks through the one unsaved-edits
@@ -1081,6 +1086,8 @@ pub struct App {
     pub hoppers: HopperSession,
     /// A playlist save waiting for the user's word on what it replaces.
     pub playlist_table: playlist_table::PlaylistTable,
+    /// The open playlists against the ones Live serves.
+    pub playlist_live: playlist_live::PlaylistLive,
     /// The playlist shown (0..16).
     pub hopper_selected: usize,
     /// The preset picked for the shown playlist, before it is applied.
@@ -1405,6 +1412,7 @@ pub struct App {
     /// Voices: the clone's datasets, jobs and sidecar (`voices`).
     pub voices: voices::Voices,
     pub(crate) package_document: package_doc::Document,
+    pub(crate) package_share: package_share::Share,
     /// The authoring repository's history (`history`).
     pub history: history::History,
     /// The game type script editor (`rules_edit`).
@@ -1508,6 +1516,7 @@ impl App {
             ground: Default::default(),
             hoppers: HopperSession::new(),
             playlist_table: Default::default(),
+            playlist_live: Default::default(),
             hopper_selected: 0,
             hopper_preset: None,
             log: Log::default(),
@@ -1641,6 +1650,7 @@ impl App {
             announcer: Default::default(),
             voices: Default::default(),
             package_document: Default::default(),
+            package_share: Default::default(),
             history: Default::default(),
             rules: Default::default(),
             rules_view: Default::default(),
@@ -2866,14 +2876,13 @@ impl App {
                 Err(e) => self.error(e.to_string()),
             },
             Action::SetEntryVariant(h, e, v) => match self.hoppers.set_entry_variant(h, e, &v) {
-                Ok(()) => self.info(format!(
-                    "playlist {} entry {}: {}",
-                    h + 1,
-                    e + 1,
-                    hopper_edit::choices::variant_label(&v)
-                )),
+                Ok(()) => {
+                    let title = self.hoppers.hoppers().map(|hs| commands::playlist_title(&hs[h])).unwrap_or_default();
+                    self.info(format!("{title}: entry {} plays {}", e + 1, playlist_live::game_name(&v)));
+                }
                 Err(err) => self.error(format!("entry {}: {err}", e + 1)),
             },
+            Action::PlaylistLive(action) => self.run_playlist_live(action),
             Action::LoadVariantFile(path) => {
                 self.refresh_playlist_sources();
                 match self.hoppers.load_variant_file(&path) {

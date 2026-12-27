@@ -143,7 +143,8 @@ pub const FLOWS: &[&str] = &[
 /// owner accepts, keys, settles, resolves or approves in the window.
 pub const OWNER_ONLY: &[&str] = &[
     "plan.accept", "look.accept", "concept.settle", "review.resolve", "image.accept", "image.apply",
-    "package.enable", "package.export", "asset.new.keep", "codex.sign_in", "codex.sign_out",
+    "package.enable", "package.export", "package.share", "playlist.live.publish", "playlist.live.restore",
+    "asset.new.keep", "codex.sign_in", "codex.sign_out",
 ];
 
 /// Methods every chat has first, whatever the scope.

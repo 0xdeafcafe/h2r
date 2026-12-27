@@ -221,7 +221,7 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
             method,
             m::PACKAGE_NEW | m::PACKAGE_SET | m::PACKAGE_PATCH_ADD | m::PACKAGE_ITEM_ADD | m::PACKAGE_ITEM_SET
                 | m::PACKAGE_ITEM_REMOVE | m::PACKAGE_TARGET | m::PACKAGE_ENABLE | m::PACKAGE_ORDER
-                | m::PACKAGE_CHECK | m::PACKAGE_MOVE | m::PACKAGE_IMPORT
+                | m::PACKAGE_CHECK | m::PACKAGE_MOVE | m::PACKAGE_IMPORT | m::PACKAGE_PICTURE
         )
     {
         // The window's cached set (names, the bar's label) reads the write
@@ -353,6 +353,29 @@ fn handle(app: &mut App, method: &str, p: &P) -> Reply {
             }
             doc::export(&data, &app.tags_root(), p.str("id")?, out).map_err(refuse)
         }
+        m::PACKAGE_PICTURE => {
+            let id = p.str("id")?;
+            let (file, view, clear) = (p.opt_str("file")?, p.bool("view")?, p.bool("clear")?);
+            let from = match (file, view, clear) {
+                (Some(file), false, false) => Some(std::path::PathBuf::from(file)),
+                (None, true, false) => {
+                    if app.loaded_map().is_none() {
+                        return Err(err(code::NO_DOCUMENT, "Open a map first: the picture is what its view shows"));
+                    }
+                    Some(super::preview_picture(app).map_err(|why| err(code::REFUSED, why))?)
+                }
+                (None, false, true) => None,
+                _ => return Err(err(code::INVALID_PARAMS, "pass one of file, view: true or clear: true")),
+            };
+            doc::picture(&data, id, from.as_deref()).map_err(refuse)
+        }
+        m::PACKAGE_SHARE_CHECK => Ok(app.share_check(p.str("id")?).0.json()),
+        m::PACKAGE_SHARE => {
+            let id = p.str("id")?;
+            let done = app.share_now(id).map_err(|why| err(code::REFUSED, why))?;
+            Ok(json!({"id": id, "package_id": done.package_id, "name": done.name, "created": done.created}))
+        }
+        m::PACKAGE_SHARED => app.shared(p.str("id")?).map_err(|why| err(code::REFUSED, why)),
         _ => Err(err(code::METHOD_NOT_FOUND, format!("no method {method}"))),
     }
 }

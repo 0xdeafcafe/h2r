@@ -1,0 +1,389 @@
+//! The Playlist pane: the map picked on the page, then the playlist's own
+//! words, how many play it, the old playlists it can be filled from and
+//! the game types it can be given.
+
+use dear_imgui_rs::Ui;
+use hopper_edit::map_variants::{MapVariantChoice, level_name};
+use hopper_edit::model::{self, EditHopper, EditRecord, MAX_WEIGHT};
+use hopper_edit::players::{self, MOST, Players};
+use hopper_edit::presets::{self, PRESETS, ResolvedGame};
+use live_proto::hopper::{HopperType, MAX_DESCRIPTION, MAX_TITLE, defaults};
+
+use super::entries::{chance, plays, weigh};
+use super::{Writing, edit, pick};
+use crate::app::{Action, PlaylistEdit, playlist_variants};
+use crate::ui::file_dialog::FileDialog;
+use crate::ui::kit::bar;
+use crate::ui::kit::button::{Button, Tone};
+use crate::ui::kit::feedback::{self, Level};
+use crate::ui::kit::field::{self, Combo, Number, TextField, area};
+use crate::ui::kit::form::Property;
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::menu::MenuRow;
+use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::screens::parts::{opens, words_in};
+use crate::ui::shell::Cx;
+
+/// A list of the pane its key asked to open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Ask {
+    Level,
+    Game,
+}
+
+/// The room of "15/15" after a field.
+const BYTES_W: f32 = 56.0;
+const DESCRIPTION_ROWS: f32 = 4.0;
+
+pub(super) struct About {
+    pub(super) ask: Option<Ask>,
+    /// What is typed in the search of an open list.
+    find: String,
+    picked: bool,
+    words: bool,
+    players: bool,
+    old: bool,
+    games: bool,
+}
+
+impl Default for About {
+    fn default() -> Self {
+        Self { ask: None, find: String::new(), picked: true, words: true, players: true, old: true, games: false }
+    }
+}
+
+fn property<'a>(id: &'a str, tip: Tip<'a>) -> Property<'a> {
+    Property { id, tip, fixed: true, ..Property::default() }
+}
+
+/// A button on a line of its own.
+fn button(ui: &Ui, button: Button<'_>) -> bool {
+    let [x, y] = ui.cursor_screen_pos();
+    ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
+    let hit = button.show(ui);
+    end_at(ui, [x, y + space::ICON + size::BUTTON + space::WORD]);
+    hit
+}
+
+/// A whole number between `ends`: the new one.
+fn count(ui: &Ui, id: &str, tip: Tip<'_>, now: u32, ends: [u32; 2]) -> Option<u32> {
+    let mut value = now as f32;
+    let mut changed = false;
+    property(id, tip).show(ui, |w, _| {
+        changed = Number::new(id, tip, w).step(1.0, 0).ends(ends.map(|n| n as f32)).show(ui, &mut value);
+    });
+    let to = value.round() as u32;
+    (changed && to != now).then_some(to)
+}
+
+impl About {
+    /// `on` is the row of the entry picked on the page.
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, h: &EditHopper, on: Option<usize>, writing: &mut Writing) {
+        let ui = cx.ui;
+        scroll(ui, "##playlist-about", cx.room, || {
+            if model::is_unused(h) {
+                return words_in(ui, "There is no playlist here yet. Pick what to make of it on the page.");
+            }
+            if let Some(n) = on {
+                self.entry(cx, h, n, &h.records[n], writing);
+            }
+            self.words(cx, h, writing);
+            self.players(cx, h, writing);
+            self.old(cx, h);
+            self.games(cx);
+        });
+        self.ask = None;
+    }
+
+    fn entry(&mut self, cx: &mut Cx<'_, '_>, h: &EditHopper, n: usize, r: &EditRecord, writing: &mut Writing) {
+        let ui = cx.ui;
+        let note = format!("{} of {}", n + 1, h.records.len());
+        self.picked |= self.ask.is_some();
+        if !opens(ui, "playlist-picked", "The map picked", &note, &mut self.picked) {
+            return;
+        }
+        let playlist = h.index;
+        let level = level_name(r.id);
+        let tip = Tip::new("Level", "What it is played on");
+        let mut to = None;
+        property("playlist-level", tip).show(ui, |w, _| {
+            let combo = Combo::new("playlist-level", tip, &level, w).icon(Icon::Level).open(self.ask == Some(Ask::Level));
+            combo.list(ui, || {
+                to = pick::levels(cx, "playlist-level", &mut self.find, &[r.id]);
+                if to.is_some() {
+                    ui.close_current_popup();
+                }
+            });
+        });
+        if let Some(map) = to.filter(|map| *map != r.id) {
+            edit(cx, PlaylistEdit::Map { playlist, entry: n, map });
+        }
+
+        let (game, kind) = plays(cx.app, r);
+        let now = cx.app.hoppers.entry_variant(playlist, n);
+        let tip = Tip::new("Game type", "What is played on it").note(&kind);
+        let mut to = None;
+        property("playlist-game", tip).show(ui, |w, _| {
+            let combo = Combo::new("playlist-game", tip, &game, w).icon(Icon::Rules).open(self.ask == Some(Ask::Game));
+            combo.list(ui, || {
+                to = pick::games(cx, "playlist-game", &mut self.find, now.as_ref());
+                if to.is_some() {
+                    ui.close_current_popup();
+                }
+            });
+        });
+        if let Some(v) = to {
+            cx.actions.push(Action::SetEntryVariant(playlist, n, Box::new(v)));
+        }
+
+        let forged: Vec<MapVariantChoice> = cx.app.hoppers.map_variants().iter().filter(|v| v.is_of(r.id)).cloned().collect();
+        let shown = match r.map_variant {
+            Some(_) => playlist_variants::label(&forged, r.map_variant),
+            None => "As it is on the disc".to_owned(),
+        };
+        let none = format!("There is no Forge map of {level} here");
+        let off = (forged.is_empty() && r.map_variant.is_none()).then_some(none.as_str());
+        let mut options = vec!["As it is on the disc"];
+        options.extend(forged.iter().map(|v| v.name.as_str()));
+        let on = match r.map_variant {
+            None => 0,
+            Some(id) => forged.iter().position(|v| v.id == id).map_or(options.len(), |at| at + 1),
+        };
+        let tip = Tip::new("Forge map", "The level as someone built it in Forge. Players fetch it from Live");
+        let mut to = None;
+        property("playlist-forge", tip).show(ui, |w, _| {
+            to = Combo::new("playlist-forge", tip, &shown, w).off(off).choose(ui, &options, on);
+        });
+        if let Some(at) = to.filter(|at| *at != on) {
+            let variant = at.checked_sub(1).and_then(|at| forged.get(at)).cloned();
+            edit(cx, PlaylistEdit::MapVariant { playlist, entry: n, variant });
+        }
+
+        let mut weight = r.weight() as f32;
+        let mut changed = false;
+        let tip = Tip::new("Weight", "How often it is drawn against the others, 1 to 1,000");
+        property("playlist-weight", tip).show(ui, |w, _| {
+            changed = Number::new("playlist-weight", tip, w).step(1.0, 0).ends([1.0, MAX_WEIGHT as f32]).show(ui, &mut weight);
+        });
+        if changed {
+            weigh(cx, writing, n, r.key, weight);
+        }
+        words_in(ui, &format!("Drawn for {} of the matches.", chance(model::chances(h)[n])));
+    }
+
+    fn words(&mut self, cx: &mut Cx<'_, '_>, h: &EditHopper, writing: &mut Writing) {
+        let ui = cx.ui;
+        if !opens(ui, "playlist-words", "Words", "", &mut self.words) {
+            return;
+        }
+        let tip = Tip::new("Title", "What players pick it by");
+        let mut title = h.title.clone();
+        let mut changed = false;
+        property("playlist-title", tip).show(ui, |w, _| {
+            changed = TextField::new("playlist-title", tip, "Team Slayer", (w - BYTES_W).max(60.0)).show(ui, &mut title);
+            bar::next(ui);
+            field::note(ui, &format!("{}/{MAX_TITLE}", title.len()));
+        });
+        // Text past the file's room stays as it was typed, and Save waits
+        // for it: nothing is cut without a word.
+        if h.title.len() > MAX_TITLE && button(ui, Button::new("playlist-title-cut", "Shorten it", "Cuts the title to what the file has room for")) {
+            (title, changed) = (model::clip(&title, MAX_TITLE), true);
+        }
+        if changed {
+            writing.write(cx.app, "title", |h| h.title = title);
+        }
+
+        let tip = Tip::new("Description", "What players read under it in the lobby");
+        let mut words = h.description.clone();
+        let mut changed = false;
+        property("playlist-description", tip).show(ui, |w, _| {
+            changed = area(ui, "playlist-description", tip, &mut words, [w, DESCRIPTION_ROWS * size::ROW]);
+            field::note(ui, &format!("{}/{MAX_DESCRIPTION}", words.len()));
+        });
+        let cut = Button::new("playlist-description-cut", "Shorten it", "Cuts the description to what the file has room for");
+        if h.description.len() > MAX_DESCRIPTION && button(ui, cut) {
+            (words, changed) = (model::clip(&words, MAX_DESCRIPTION), true);
+        }
+        if changed {
+            // The game shows it on one line, wrapped to its box.
+            let words = words.replace('\n', " ");
+            writing.write(cx.app, "description", |h| h.description = words);
+        }
+
+        let tip = Tip::new("Kind", "Whether it is played in teams, and for a rank. Its maps and words stay");
+        let mut to = None;
+        property("playlist-kind", tip).show(ui, |w, _| {
+            Combo::new("playlist-kind", tip, players::sort(h), w).list(ui, || {
+                for t in defaults::templates() {
+                    let mut made = h.clone();
+                    model::create_playlist(&mut made, t.playlist_id);
+                    let does = format!("{}, {}", players::sort(&made), players::of(&made).map(|p| p.words()).unwrap_or_default());
+                    let id = format!("playlist-as-{}", t.playlist_id);
+                    if MenuRow::new(&id, &format!("As {}", t.title)).does(&does).check(h.template == Some(t.playlist_id)).show(ui) {
+                        to = Some(t.playlist_id);
+                    }
+                }
+            });
+        });
+        if let Some(template) = to {
+            edit(cx, PlaylistEdit::Kind { playlist: h.index, template });
+        }
+    }
+
+    fn players(&mut self, cx: &mut Cx<'_, '_>, h: &EditHopper, writing: &mut Writing) {
+        let ui = cx.ui;
+        if !opens(ui, "playlist-players", "Players", "", &mut self.players) {
+            return;
+        }
+        let Some(now) = players::of(h) else { return };
+        let ranked = HopperType::from_raw(h.hopper_type) == Some(HopperType::RankedTeams);
+        let least = if ranked { 2 } else { 1 };
+        // A number that would not fit the others takes them with it, so
+        // whatever is dragged is a size the game takes.
+        let to = match now {
+            Players::Alone { fewest, most } => {
+                let tip = Tip::new("Fewest", "How few a match starts with");
+                let low = count(ui, "playlist-fewest", tip, fewest, [least, MOST]);
+                let tip = Tip::new("Most", "How many a match holds, 16 at most");
+                let high = count(ui, "playlist-most", tip, most, [least, MOST]);
+                match (low, high) {
+                    (Some(fewest), _) => Some(Players::Alone { fewest, most: most.max(fewest) }),
+                    (_, Some(most)) => Some(Players::Alone { fewest: fewest.min(most), most }),
+                    _ => None,
+                }
+            }
+            Players::Teams { teams, fewest, most } => {
+                let sides = count(ui, "playlist-teams", Tip::new("Teams", "How many teams a match has"), teams, [2, MOST / least]);
+                let room = [least, MOST / teams.max(1)];
+                let tip = Tip::new("Fewest", "How few in a team a match starts with");
+                let low = count(ui, "playlist-fewest", tip, fewest, room);
+                let tip = Tip::new("Most", "How many a team holds. A match holds 16 players");
+                let high = count(ui, "playlist-most", tip, most, room);
+                match (sides, low, high) {
+                    (Some(teams), ..) => {
+                        let most = most.min(MOST / teams.max(1));
+                        Some(Players::Teams { teams, fewest: fewest.min(most), most })
+                    }
+                    (_, Some(fewest), _) => Some(Players::Teams { teams, fewest, most: most.max(fewest) }),
+                    (_, _, Some(most)) => Some(Players::Teams { teams, fewest: fewest.min(most), most }),
+                    _ => None,
+                }
+            }
+        };
+        if let Some(to) = to {
+            let mut refused = None;
+            writing.write(cx.app, "players", |h| refused = players::set(h, to).err());
+            if let Some(why) = refused {
+                cx.app.error(why);
+            }
+        }
+        let (fewest, most) = now.in_all();
+        let all = if fewest == most { most.to_string() } else { format!("{fewest} to {most}") };
+        words_in(ui, &format!("{all} players a match."));
+    }
+
+    /// The playlists Halo 2 had over the years, to fill this one from.
+    fn old(&mut self, cx: &mut Cx<'_, '_>, h: &EditHopper) {
+        let ui = cx.ui;
+        if !opens(ui, "playlist-old", "Fill it from an old playlist", "", &mut self.old) {
+            return;
+        }
+        if let Some(why) = cx.app.hoppers.catalog_note() {
+            words_in(ui, &why);
+        }
+        let labels: Vec<String> = PRESETS.iter().map(|p| format!("{}, {}", p.label, p.era)).collect();
+        let options: Vec<&str> = labels.iter().map(String::as_str).collect();
+        let on = cx.app.hopper_preset.filter(|n| *n < PRESETS.len());
+        let shown = on.map_or("Pick one", |n| options[n]);
+        let tip = Tip::new("Playlist", "One Halo 2 had, with the maps and game types it was played on");
+        property("playlist-old-pick", tip).show(ui, |w, _| {
+            if let Some(n) = Combo::new("playlist-old-pick", tip, shown, w).choose(ui, &options, on.unwrap_or(options.len())) {
+                cx.app.hopper_preset = Some(n);
+            }
+        });
+        let Some(preset) = on.map(|n| &PRESETS[n]) else { return };
+        let Some(baseline) = cx.app.hoppers.baseline() else { return };
+        let found = presets::resolve(preset, cx.app.hoppers.catalog(), baseline);
+        words_in(ui, &format!("{}: {}", found.title, found.description));
+        if let Some(why) = preset.uncertain {
+            words_in(ui, &format!("From memory: {why}."));
+        }
+        let plays: Vec<&str> = found.games.iter().filter(|g| g.missing.is_none()).map(|g| g.label.as_str()).collect();
+        if !plays.is_empty() {
+            words_in(ui, &plays.join(", "));
+        }
+        if let Some(words) = gone(&found.games) {
+            words_in(ui, &words);
+        }
+        let n = found.records.len();
+        let fill = format!("Fill it with {n} {}", if n == 1 { "map" } else { "maps" });
+        let off = (n == 0).then_some("None of its games can be used here");
+        let fill = Button::new("playlist-fill", &fill, "Its words, its sizes and its maps take the place of these");
+        if button(ui, fill.off(off)) {
+            match cx.app.playlist_preset(h.index, preset.key) {
+                Ok(filled) => {
+                    edit(cx, filled);
+                    cx.app.hopper_preset = None;
+                }
+                Err(why) => cx.app.error(why),
+            }
+        }
+    }
+
+    /// The game types there are to pick, and more from a file.
+    fn games(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        let count = cx.app.hoppers.variant_choices().map_or(0, |c| c.offered().count());
+        if !opens(ui, "playlist-games", "Game types", &count.to_string(), &mut self.games) {
+            return;
+        }
+        words_in(ui, "A playlist plays the game types made from a script: the built-in ones, those saved in the game and those of a file.");
+        let notes = cx.app.hoppers.variant_choices().map(|c| c.notes.clone()).unwrap_or_default();
+        for why in &notes {
+            let [x, y] = ui.cursor_screen_pos();
+            ui.set_cursor_screen_pos([x + space::EDGE, y]);
+            feedback::explain(ui, Level::Warning, why, ui.content_region_avail()[0] - space::EDGE);
+            end_at(ui, [x, ui.cursor_screen_pos()[1] + space::ICON]);
+        }
+        let no_dialogs = (!cx.studio.dialogs).then_some("File pickers open in the window only");
+        let load = Button::new("playlist-load", "Add one from a file\u{2026}", "Reads a .h2variant, to pick it for a map");
+        if button(ui, load.icon(Icon::FolderOpen).off(no_dialogs)) {
+            let asked = FileDialog::new().set_title("Add a game type").add_filter("Game type", &[variants::portable::EXTENSION]);
+            cx.actions.extend(asked.pick_file().map(Action::LoadVariantFile));
+        }
+        let again = Button::new("playlist-again", "Read them again", "Looks for game types and Forge maps saved since");
+        if button(ui, again.icon(Icon::Refresh).tone(Tone::Plain)) {
+            cx.actions.push(Action::RefreshPickerVariants);
+        }
+    }
+}
+
+/// The games of an old playlist that can't be used here, and why: the
+/// reason once when they share it.
+fn gone(games: &[ResolvedGame]) -> Option<String> {
+    let gone: Vec<(&str, &str)> = games.iter().filter_map(|g| Some((g.label.as_str(), g.missing.as_deref()?))).collect();
+    let (_, first) = *gone.first()?;
+    let count = if gone.len() == 1 { "1 of its games".to_owned() } else { format!("{} of its games", gone.len()) };
+    if gone.iter().all(|(_, why)| *why == first) {
+        return Some(format!("{count} can't be used here: {first}."));
+    }
+    let each: Vec<String> = gone.iter().map(|(label, why)| format!("{label} ({why})")).collect();
+    Some(format!("{count} can't be used here: {}.", each.join(", ")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_reason_games_share_is_said_once() {
+        let game = |label: &str, why: Option<&str>| ResolvedGame { label: label.into(), record: None, missing: why.map(str::to_owned) };
+        assert_eq!(gone(&[game("A", None)]), None);
+        assert_eq!(gone(&[game("A", Some("no disc")), game("B", None)]).unwrap(), "1 of its games can't be used here: no disc.");
+        assert_eq!(gone(&[game("A", Some("no disc")), game("B", Some("no disc"))]).unwrap(), "2 of its games can't be used here: no disc.");
+        let said = gone(&[game("A", Some("no disc")), game("B", Some("no map"))]).unwrap();
+        assert_eq!(said, "2 of its games can't be used here: A (no disc), B (no map).");
+    }
+}

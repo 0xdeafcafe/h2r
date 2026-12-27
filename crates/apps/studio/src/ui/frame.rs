@@ -1113,16 +1113,10 @@ impl Studio {
                 let window = pinned(ui.window("Source###bench-source"), r, WindowFlags::empty());
                 window.build(|| super::source_view::draw(ui, app, doc, actions, &mut self.play.play, &self.grip_view));
             }
-            (Some(Doc::Package), _) | (_, Surface::Package) => {
-                next(r);
-                let key = self.keys.package.clone();
-                super::package::window(ui, app, &key, &mut self.package, self.dialogs, actions);
-            }
             (Some(Doc::GameContent), _) => self.game_content_window(ui, app, r, actions),
             (Some(doc @ (Doc::Skulls | Doc::Campaigns)), _) => {
                 self.game_setup_windows(ui, app, doc, three, actions);
             }
-            (_, Surface::Playlists) => self.playlist_windows(ui, app, three, actions),
             (_, Surface::UiScreens) => self.ui_screen_windows(ui, app, gpu, three, actions),
             (_, Surface::Hud) => self.hud_windows(ui, app, gpu, three, actions),
             (_, Surface::Textures) => {
