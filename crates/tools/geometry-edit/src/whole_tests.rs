@@ -2,7 +2,7 @@
 //! share the seam at x = 5 as separate copies, as two clusters do.
 use map::TagId;
 use mesh_edit::fixtures::grid;
-use mesh_edit::{Falloff, Mesh, MeshOp, SelectHow, SelectMode};
+use mesh_edit::{Falloff, Mesh, MeshOp, SelectHow, SelectMode, SliceKeep};
 
 use super::*;
 use crate::target::TargetKind;

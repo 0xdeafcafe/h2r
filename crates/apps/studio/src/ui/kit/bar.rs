@@ -1,12 +1,16 @@
 //! Bars: a toolbar and its groups, the strip of tools beside the picture,
 //! the status bar, and the glass panels that float over the 3D view.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+
 use dear_imgui_rs::{StyleVar, Ui};
 
+use super::button::{Tool, fly_out};
 use super::icon::{self, Icon};
 use super::tips::Tip;
 use super::tokens::{self as t, size, space};
-use super::touch::{end_at, fill, label, line, mid, text, tight, touch, wash};
+use super::touch::{end_at, ends_of, fill, label, line, mid, text, tight, touch, wash};
 use crate::theme;
 
 /// The ground of a bar `width` wide and `height` tall, with a line under
@@ -265,6 +269,45 @@ pub(crate) fn ends(ui: &Ui, width: f32, right_w: f32, mut draw: impl FnMut(End))
     draw(End::Right);
 }
 
+thread_local! {
+    /// Where the parts at the left of each bar of [`tools`] ended last
+    /// frame, from the bar's start.
+    static ENDED: RefCell<HashMap<u32, Vec<f32>>> = RefCell::default();
+}
+
+/// How wide the parts that stand whole in `room` are, where `ends` are
+/// theirs; `None` when all of them do. With some left out, `more` is kept
+/// for the arrow that shows them.
+fn whole(ends: &[f32], room: f32, more: f32) -> Option<f32> {
+    if ends.iter().all(|end| *end <= room) {
+        return None;
+    }
+    Some(ends.iter().copied().filter(|end| *end <= room - more).fold(0.0, f32::max))
+}
+
+/// The two [`ends`] of a bar of tools, for a left end that may be longer
+/// than its room: what does not stand whole there is not drawn, and an
+/// arrow after the rest, `id`, opens all of it under the bar. `draw` is
+/// told the room its end has, and draws the left one a second time while
+/// that is open.
+pub(crate) fn tools(ui: &Ui, id: &str, width: f32, right_w: f32, mut draw: impl FnMut(End, f32)) {
+    let [x, y] = ui.cursor_screen_pos();
+    let from = (x + width - 2.0 * space::ICON - right_w).max(x);
+    let room = (from - space::WORD - x).max(0.0);
+    let key = ui.get_id(id).raw();
+    let cut = ENDED.with_borrow(|all| all.get(&key).and_then(|ends| whole(ends, room, NEXT + size::TOOL)));
+    let clip = [x + cut.unwrap_or(room), y + size::TOOL + space::ICON];
+    let ends = ends_of(ui, || ui.with_clip_rect([x, y - space::ICON], clip, true, || draw(End::Left, room)));
+    ENDED.with_borrow_mut(|all| all.insert(key, ends.into_iter().map(|end| end - x).collect()));
+    if let Some(cut) = cut {
+        ui.set_cursor_screen_pos([if cut > 0.0 { x + cut + NEXT } else { x }, y]);
+        let open = Tool::new(id, Icon::More, "The other tools", "Shows what has no room in this bar").show(ui);
+        fly_out(ui, id, open, || draw(End::Left, ui.io().display_size()[0]));
+    }
+    ui.set_cursor_screen_pos([from, y]);
+    draw(End::Right, right_w);
+}
+
 /// The tools over a pane's content, `width` wide and
 /// [`size::PANE_TOOLS`] tall: their two [`ends`], on the pane's own
 /// ground. What follows starts under them.
@@ -302,4 +345,19 @@ pub(crate) fn facts(ui: &Ui, at: [f32; 2], room: f32, name: &str, facts: &str) {
     text(ui, &dl, x + space::WORD, y, size::TOOL, name_w + 1.0, t::TEXT, name);
     let after = x + space::WORD + name_w + space::WORD;
     text(ui, &dl, after, y, size::TOOL, x + w - space::WORD - after + 1.0, t::LABEL, facts);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_bar_keeps_the_tools_that_stand_whole_and_leaves_room_for_its_arrow() {
+        let ends = [24.0, 90.0, 148.0];
+        assert_eq!(whole(&ends, 148.0, 26.0), None, "all of them fit");
+        assert_eq!(whole(&ends, 147.0, 26.0), Some(90.0));
+        assert_eq!(whole(&ends, 100.0, 26.0), Some(24.0), "the arrow needs room too");
+        assert_eq!(whole(&ends, 30.0, 26.0), Some(0.0), "none stands beside the arrow");
+        assert_eq!(whole(&[], 30.0, 26.0), None);
+    }
 }
