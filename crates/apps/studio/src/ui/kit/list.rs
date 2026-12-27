@@ -8,7 +8,7 @@
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 
-use dear_imgui_rs::{Key, MouseButton, Ui};
+use dear_imgui_rs::{FocusedFlags, Key, MouseButton, Ui};
 
 use super::button::{Button, Tone, Tool};
 use super::drag::{self, Cargo, Carried};
@@ -17,17 +17,22 @@ use super::form::{self, Head};
 use super::icon::Icon;
 use super::menu::{self, MenuRow};
 use super::pane::Splitter;
+use super::row::{row_fill, row_lit};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{Touch, end_at, fill, finish, label, mid, scroll, text, tight, touch};
+use super::touch::{Touch, end_at, fill, finish, label, line, mid, scroll, text, tight, touch};
 use crate::theme;
 
 /// The rows a long list shows at first, and in full before it scrolls.
 const FEW: usize = 6;
 const FULL: f32 = 20.0;
 /// The room a row's grip and its number take.
-const GRIP_W: f32 = 14.0;
-const NUMBER_W: f32 = 26.0;
+const GRIP_W: f32 = 5.0;
+const GRIP_H: f32 = 12.0;
+const NUMBER_W: f32 = 20.0;
+const FRAME: f32 = 1.0;
+const FOOT_H: f32 = 28.0;
+const GRIP_INK: [f32; 4] = [95.0 / 255.0, 95.0 / 255.0, 100.0 / 255.0, 1.0];
 
 /// What a list has picked and shows, kept by the page that shows it.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -210,7 +215,7 @@ impl<'a> BlockList<'a> {
         let some = picked.all.len();
         let words = if some > 1 { format!("{some} picked") } else { String::new() };
         let words_w = if some > 1 { ui.calc_text_size(&words)[0] + space::EDGE } else { 0.0 };
-        let tools_w = 6.0 * size::BLOCK + words_w + space::ICON;
+        let tools_w = 6.0 * size::TOOL + words_w + space::ICON;
         let state = RefCell::new((picked, None));
         let count = theme::thousands(self.count);
         let note = if self.note.is_empty() { count.as_str() } else { self.note };
@@ -227,7 +232,7 @@ impl<'a> BlockList<'a> {
                 let (picked, hit) = &mut *state.borrow_mut();
                 *hit = self.tools(ui, picked);
                 let [x, y] = ui.cursor_screen_pos();
-                text(ui, &theme::paint(), x + space::ICON, y, size::FIELD, words_w + 1.0, t::DIM, &words);
+                text(ui, &theme::paint(), x + space::ICON, y, size::TOOL, words_w + 1.0, t::DIM, &words);
             },
             || {
                 let (picked, hit) = &mut *state.borrow_mut();
@@ -252,15 +257,17 @@ impl<'a> BlockList<'a> {
     }
 
     fn tools(&self, ui: &Ui, picked: &mut Picked) -> Option<ListHit> {
+        let [x, y] = ui.cursor_screen_pos();
+        ui.set_cursor_screen_pos([x, mid(y, size::FIELD, size::TOOL)]);
         let mut hit = None;
         for n in [ADD, BELOW, COPY, PASTE, DUPLICATE, DELETE] {
             let (words, does, icon, keys, _) = COMMANDS[n];
             let id = format!("{}-tool-{n}", self.id);
-            let tool = Tool::new(&id, icon, words, does).key(Bound::Focused(keys)).side(size::FIELD).off(self.why(n));
+            let tool = Tool::new(&id, icon, words, does).key(Bound::Focused(keys)).off(self.why(n));
             if tool.show(ui) {
                 hit = Some(answer(n, picked, self.count));
             }
-            ui.same_line_with_spacing(0.0, 4.0);
+            ui.same_line_with_spacing(0.0, 0.0);
         }
         hit
     }
@@ -268,9 +275,13 @@ impl<'a> BlockList<'a> {
     fn rows(&self, ui: &Ui, picked: &mut Picked) -> Option<ListHit> {
         let [x, y] = ui.cursor_screen_pos();
         let w = form::section_width(ui);
+        let dl = theme::paint();
         if self.count == 0 {
-            text(ui, &theme::paint(), x + space::EDGE, y, size::ROW, w, t::DIM, "No entries");
-            end_at(ui, [x, y + size::ROW]);
+            let b = [x + w, y + size::ROW + 2.0 * FRAME];
+            fill(&dl, [x, y], b, t::LIST);
+            line(&dl, [x, y], b, t::FIELD_LINE);
+            text(ui, &dl, x + FRAME + space::EDGE, y + FRAME, size::ROW, w - 2.0 * (FRAME + space::EDGE), t::DIM, "No entries");
+            end_at(ui, [x, b[1] + space::ICON]);
             return None;
         }
         let found = self.found(picked);
@@ -280,18 +291,28 @@ impl<'a> BlockList<'a> {
         let most = shown as f32 * size::ROW;
         let usual = most.min(FULL * size::ROW);
         let h = if picked.full && picked.height > 0.0 { picked.height.min(most) } else { usual }.max(size::ROW);
+        let rows_at = [x + FRAME, y + FRAME];
+        let rows_end = [x + w - FRAME, rows_at[1] + h];
+        let b = [x + w, rows_end[1] + FRAME + if long { FOOT_H } else { 0.0 }];
+        fill(&dl, [x, y], b, t::LIST);
+        let focused = ui.is_window_focused_with_flags(FocusedFlags::CHILD_WINDOWS);
         let mut hit = None;
-        scroll(ui, &format!("##{}-rows", self.id), [w, h], || {
-            hit = self.in_sight(ui, picked, found.as_deref(), shown, h);
+        ui.set_cursor_screen_pos(rows_at);
+        scroll(ui, &format!("##{}-rows", self.id), [w - 2.0 * FRAME, h], || {
+            hit = self.in_sight(ui, picked, found.as_deref(), shown, h, focused);
         });
-        end_at(ui, [x, y + h]);
-        let b = [x + w, y + h];
+        if long {
+            ui.set_cursor_screen_pos([rows_at[0], rows_end[1]]);
+            self.foot(ui, picked, w - 2.0 * FRAME);
+        }
+        line(&dl, [x, y], b, t::FIELD_LINE);
         if self.here[1] {
-            finish(ui, &theme::paint(), [x, y], b, true, false);
+            finish(ui, &dl, rows_at, rows_end, true, false);
         }
         if ui.is_mouse_clicked(MouseButton::Left) || ui.is_mouse_clicked(MouseButton::Right) {
-            picked.keys = ui.is_mouse_hovering_rect([x, y], b);
+            picked.keys = ui.is_mouse_hovering_rect(rows_at, rows_end);
         }
+        end_at(ui, [x, b[1]]);
         if picked.full && most > FEW as f32 * size::ROW {
             let mut tall = h;
             let id = format!("{}-height", self.id);
@@ -299,9 +320,6 @@ impl<'a> BlockList<'a> {
             if edge.show(ui, &mut tall) {
                 picked.height = tall;
             }
-        }
-        if long {
-            self.foot(ui, picked, w);
         }
         if hit.is_none() && picked.keys && !self.keyed && !ui.io().want_text_input() && theme::posed().is_none() {
             hit = self.keyed(ui, picked);
@@ -333,7 +351,7 @@ impl<'a> BlockList<'a> {
     }
 
     /// The rows the frame shows, and no others.
-    fn in_sight(&self, ui: &Ui, picked: &mut Picked, found: Option<&[usize]>, shown: usize, h: f32) -> Option<ListHit> {
+    fn in_sight(&self, ui: &Ui, picked: &mut Picked, found: Option<&[usize]>, shown: usize, h: f32, focused: bool) -> Option<ListHit> {
         let [x, y] = ui.cursor_screen_pos();
         let row = |n: usize| found.map_or(n, |f| f[n]);
         if let Some(to) = picked.go.take() {
@@ -346,7 +364,7 @@ impl<'a> BlockList<'a> {
         let mut hit = None;
         for at in in_sight(ui.scroll_y(), h, shown) {
             ui.set_cursor_screen_pos([x, y + at as f32 * size::ROW]);
-            hit = self.row(ui, picked, row(at), w).or(hit);
+            hit = self.row(ui, picked, row(at), w, focused).or(hit);
         }
         // Reordering is by place, so only the whole list, as it is, takes it.
         if found.is_none() && self.off.is_none() {
@@ -364,23 +382,35 @@ impl<'a> BlockList<'a> {
         hit
     }
 
-    fn row(&self, ui: &Ui, picked: &mut Picked, n: usize, w: f32) -> Option<ListHit> {
+    fn row(&self, ui: &Ui, picked: &mut Picked, n: usize, w: f32, focused: bool) -> Option<ListHit> {
         let entry = (self.entry)(n);
         let id = format!("{}-{n}", self.id);
         let name = if entry.name.is_empty() { "Unnamed" } else { &entry.name };
         let [x, y] = ui.cursor_screen_pos();
-        let on = tight(ui, || touch(ui, &label(name, &id), [w, size::ROW], &Tip::new(name, "An entry of the block").note(&entry.facts)));
+        let tip = Tip::new(name, self.off.unwrap_or("An entry of the block")).note(&entry.facts);
+        let on = tight(ui, || touch(ui, &label(name, &id), [w, size::ROW], &tip));
         let is = picked.all.contains(&n);
+        let lit = row_lit(&on, is, focused);
         let dl = theme::paint();
-        fill(&dl, on.min, on.max, if is { t::PICKED } else { on.ease(theme::FLAT_BUTTON, t::POPUP_HOVER, t::BUTTON_PRESS) });
-        let top = mid(y, size::ROW, 10.0);
-        super::pane::grip(&dl, [x + 5.0, top], [x + 9.0, top + 10.0], if on.hovered { t::TEXT } else { t::DIM });
-        text(ui, &dl, x + GRIP_W, y, size::ROW, NUMBER_W, t::DIM, &n.to_string());
-        let left = x + GRIP_W + NUMBER_W;
-        let facts_w = ui.calc_text_size(&entry.facts)[0].min(w * 0.5);
-        text(ui, &dl, left, y, size::ROW, w - facts_w - NUMBER_W - GRIP_W - 2.0 * space::EDGE, if entry.name.is_empty() { t::DIM } else { t::TEXT }, name);
-        text(ui, &dl, x + w - facts_w - space::EDGE, y, size::ROW, facts_w + 1.0, t::DIM, &entry.facts);
-        on.ring(ui, &dl, false);
+        fill(&dl, on.min, on.max, row_fill(&on, is, focused));
+        let grip = x + space::ICON;
+        let top = mid(y, size::ROW, GRIP_H);
+        let grip_ink = if self.off.is_some() { theme::faded(GRIP_INK, super::row::DISABLED_ICON) } else { GRIP_INK };
+        super::pane::grip(&dl, [grip, top], [grip + GRIP_W, top + GRIP_H], grip_ink);
+        let number = grip + GRIP_W + space::ICON;
+        let number_words = theme::fit(ui, &n.to_string(), NUMBER_W);
+        let number_w = ui.calc_text_size(&number_words)[0];
+        let number_ink = if lit { t::ON_SELECTED } else { t::DIM };
+        text(ui, &dl, number + NUMBER_W - number_w, y, size::ROW, number_w + 1.0, number_ink, &number_words);
+        let left = number + NUMBER_W + space::WORD + space::ICON;
+        let end = on.max[0] - space::EDGE;
+        let facts = theme::fit(ui, &entry.facts, ((end - left) * 0.5).max(0.0));
+        let facts_w = ui.calc_text_size(&facts)[0];
+        let note_ink = if lit { t::ON_SELECTED_NOTE } else { t::DIM };
+        let name_ink = if lit { t::ON_SELECTED } else if entry.name.is_empty() { t::DIM } else { t::TEXT };
+        text(ui, &dl, left, y, size::ROW, end - left - facts_w - space::ICON, name_ink, name);
+        text(ui, &dl, end - facts_w, y, size::ROW, facts_w + 1.0, note_ink, &facts);
+        on.ring(ui, &dl, lit);
         self.pressed(ui, picked, n, &on, name)
     }
 
@@ -461,24 +491,29 @@ impl<'a> BlockList<'a> {
     /// Under a long list: all of it or a few, a search, and a number to go
     /// to.
     fn foot(&self, ui: &Ui, picked: &mut Picked, w: f32) {
-        const FIND_W: f32 = 130.0;
-        const NUMBER: f32 = 80.0;
         let [x, y] = ui.cursor_screen_pos();
+        let dl = theme::paint();
+        fill(&dl, [x, y], [x + w, y + FOOT_H], t::WINDOW);
+        fill(&dl, [x, y], [x + w, y + FRAME], t::FIELD_LINE);
         let all = format!("Show all {}", theme::thousands(self.count));
         let id = format!("{}-all", self.id);
         let (words, does) = if picked.full { ("Show fewer", "Shows only the first entries") } else { (all.as_str(), "Shows every entry in a frame that scrolls") };
-        ui.set_cursor_screen_pos([x + space::ICON, y + size::FORM_FIELD]);
-        if Button::new(&id, words, does).tone(Tone::Link).beside_field().show(ui) {
+        let button = Button::new(&id, words, does).tone(Tone::Link).beside_field();
+        let [link, find, number] = foot_widths(w, button.natural(ui));
+        let top = mid(y, FOOT_H, size::FIELD);
+        let right = x + w - space::ICON;
+        ui.set_cursor_screen_pos([x + space::ICON + space::WORD, top]);
+        if button.width(link).show(ui) {
             picked.full = !picked.full;
         }
-        ui.set_cursor_screen_pos([x + w - FIND_W - NUMBER - 2.0 * space::ICON - 4.0, y + size::FORM_FIELD]);
+        ui.set_cursor_screen_pos([right - number - space::ICON - find, top]);
         let tip = Tip::new("Find in list", "Shows only the entries with these words");
-        if TextField::new(&format!("{}-find", self.id), tip, "Find in list", FIND_W).show(ui, &mut picked.find) {
+        if TextField::new(&format!("{}-find", self.id), tip, "Find in list", find).show(ui, &mut picked.find) {
             picked.full |= !picked.find.trim().is_empty();
         }
-        ui.set_cursor_screen_pos([x + w - NUMBER - space::ICON, y + size::FORM_FIELD]);
+        ui.set_cursor_screen_pos([right - number, top]);
         let tip = Tip::new("Go to a number", "Picks the entry with this number and shows it").key(Bound::Focused("Return"));
-        TextField::new(&format!("{}-number", self.id), tip, "Go to #", NUMBER).show(ui, &mut picked.number);
+        TextField::new(&format!("{}-number", self.id), tip, "Go to", number).show(ui, &mut picked.number);
         if ui.is_item_deactivated() && ui.is_key_pressed(Key::Enter) {
             if let Ok(n) = picked.number.trim().parse::<usize>() {
                 picked.find.clear();
@@ -486,8 +521,17 @@ impl<'a> BlockList<'a> {
             }
             picked.number.clear();
         }
-        end_at(ui, [x, y + size::FORM_ROW]);
     }
+}
+
+/// Keep the drawn widths when there is room, and share the space between
+/// the three controls in a narrow pane.
+fn foot_widths(w: f32, link: f32) -> [f32; 3] {
+    let room = w - space::WORD - 4.0 * space::ICON;
+    let link = link.min(room * 0.5);
+    let fields = room - link;
+    let number = 64.0_f32.min(fields * 0.5);
+    [link, 140.0_f32.min(fields - number), number]
 }
 
 /// The rows of `count` that a frame `h` tall scrolled to `top` shows.
@@ -542,6 +586,12 @@ mod tests {
         assert_eq!(in_sight(0.5 * size::ROW, 2.0 * size::ROW, 312), 0..3);
         assert_eq!(in_sight(310.0 * size::ROW, 2.0 * size::ROW, 312), 310..312);
         assert_eq!(in_sight(0.0, 20.0 * size::ROW, 3), 0..3);
+    }
+
+    #[test]
+    fn the_list_footer_fits_between_its_edges() {
+        assert_eq!(foot_widths(320.0, 72.0), [72.0, 140.0, 64.0]);
+        assert_eq!(foot_widths(120.0, 72.0), [48.0, 24.0, 24.0]);
     }
 
     #[test]
