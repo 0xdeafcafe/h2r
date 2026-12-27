@@ -16,13 +16,14 @@ use std::time::{Duration, Instant, SystemTime};
 
 use hud_edit::Mode;
 use hud_edit::place::Frame;
+use hud_edit::shapes::Sheet;
 use hud_kit::layout::Profile;
 use hud_kit::model::{Anchor, Art, Element, Font, Hud, HudRef, Justify, Kind, Origin};
 use hud_kit::{data, pieces, views};
 use serde_json::{Value as Json, json};
 
-use super::App;
-use super::pieces::{Check, Piece, SIZE, Sort};
+use super::pieces::{Check, Front, Piece, SIZE, Sort};
+use super::{App, shapes};
 use crate::api::hud_kit as kit;
 
 /// The layouts a HUD can be placed by, as the files name them.
@@ -474,18 +475,36 @@ impl App {
         (name == views::superbounce_all::NAME).then_some(TOGETHER)
     }
 
+    /// `name` in every shape it has, and its pieces in each.
+    pub(super) fn package_sheet(&self, name: &str, pinned: bool) -> Option<(Sheet, Vec<(Mode, Vec<Piece>)>)> {
+        let huds = &self.package_huds;
+        let read = huds.read(name)?;
+        let state = (!huds.state.is_empty()).then_some(huds.state.as_str());
+        let profile = Profile::named(LAYOUTS[huds.layout.min(LAYOUTS.len() - 1)])?;
+        let modes = shapes::modes_of(&Front::Package(name.to_owned()));
+        let all = kit::shoot_all(self, &read.hud, profile, modes, state).ok()?;
+        let pieces = all.iter().map(|d| Some((d.shot.mode, self.pieces_in(name, &d.shot, &d.hud)?))).collect::<Option<_>>()?;
+        Some((shapes::of_shots(all.iter().map(|d| &d.shot), pinned), pieces))
+    }
+
     pub(super) fn package_pieces(&self, name: &str) -> Option<Vec<Piece>> {
+        let drawn = self.package_huds.drawn(false)?.ok()?;
+        self.pieces_in(name, &drawn.shot, &drawn.placed)
+    }
+
+    /// The pieces of `name` as `shot` has them, which the layout puts where
+    /// `placed` says.
+    fn pieces_in(&self, name: &str, shot: &hud_kit::preview::Shot, placed: &Hud) -> Option<Vec<Piece>> {
         const EMPTY: f32 = 6.0;
         let huds = &self.package_huds;
         let read = huds.read(name)?;
         let first = huds.first(name);
-        let drawn = huds.drawn(false)?.ok()?;
-        let mode = drawn.shot.mode;
+        let mode = shot.mode;
         let piece = |d: &hud_kit::preview::Drawn| {
             let e = read.hud.element(d.id)?;
             let channel = e.kind.is_channel();
-            let corner = drawn.shot.frame.anchor_point(e.at.anchor as u16).filter(|_| !channel && origin(e, mode) == Origin::Anchor);
-            let offset = drawn.placed.element(d.id).and_then(|p| p.at.offset(mode));
+            let corner = shot.frame.anchor_point(e.at.anchor as u16).filter(|_| !channel && origin(e, mode) == Origin::Anchor);
+            let offset = placed.element(d.id).and_then(|p| p.at.offset(mode));
             let held = corner.zip(offset).map(|(from, (x, y))| [from, [from[0] + f32::from(x), from[1] + f32::from(y)]]);
             let point = held.map_or([SIZE[0] * 0.5, SIZE[1] * 0.5], |[_, to]| to);
             let at = d.rect.as_ref().map_or([point[0] - EMPTY, point[1] - EMPTY, point[0] + EMPTY, point[1] + EMPTY], |r| [r.x0, r.y0, r.x1, r.y1]);
@@ -501,11 +520,12 @@ impl App {
                 stays,
                 keeps: Some(if sort == Sort::Picture { "A picture is as big as its image" } else { "It is as big as its words" }),
                 held,
+                anchor: d.held,
                 text: d.text.clone(),
                 notes: read.departs.iter().filter(|x| x.element == e.id).map(departed).collect(),
             })
         };
-        Some(drawn.shot.elements.iter().filter_map(piece).collect())
+        Some(shot.elements.iter().filter_map(piece).collect())
     }
 
     /// Where a piece is not as the one it copies and nobody says why, and

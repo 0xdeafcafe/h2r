@@ -159,6 +159,15 @@ fn an_edit_changes_the_headless_draft_picture() {
     );
     let after = render(&mut api, &mut app, "after");
     assert!(!before.is_empty() && before != after, "the Draft did not change with the edit");
+    let out = t.path("out/shapes.png");
+    let r = call(&mut api, &mut app, m::HUD_KIT_RENDER, json!({"hud": "kit-example", "shapes": true, "centred": true, "out": out.display().to_string()}));
+    let cells = r["cells"].as_array().unwrap();
+    assert_eq!(cells.len(), 9, "{r}");
+    let last = cells.iter().find(|c| c["window"] == "21:9" && c["mode"] == "full").unwrap();
+    assert_eq!(last["size"], json!([1120, 480]));
+    let from = |v: &Value, i: usize| v[i].as_i64().unwrap();
+    assert_eq!(from(&last["frame"], 0) - from(&last["at"], 0), 288, "centred: the 4:3 box is in the middle");
+    assert_eq!(r["mode"], "full");
     // The picture is never written into the checkout.
     let inside = Path::new(env!("CARGO_MANIFEST_DIR")).join("kit.png");
     assert_eq!(

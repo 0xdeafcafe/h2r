@@ -29,6 +29,8 @@ use studio_proto::{code, method as m};
 use super::{MethodDef, P, Provider, Reply, RpcError, def, err};
 use crate::App;
 use crate::app::package_hud::NewPiece;
+use crate::app::pieces::Front;
+use crate::app::shapes::{modes_of, of_shots};
 
 /// The provider.
 #[derive(Default)]
@@ -93,9 +95,9 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::HUD_KIT_RENDER,
-        "Draw a checkout HUD or the built-in fullscreen superbounce-all preview to a PNG outside Git. Layout defaults to halo2. State defaults to the first from hud.kit.read. An unregistered HUD has one state, shown. Each offset is the translated anchor offset in the requested mode, null if unavailable.",
-        r#"{"hud":"string","layout?":"halo1|halo2|halo3","state?":"string","mode?":"full|half|quarter","out?":"string"}"#,
-        r#"{"path":"string","width":"integer","height":"integer","layout":"string","sensor":"[x,y]","split_sensor":"[x,y]","pogo_offset":"[x,y]","score_offset":"[x,y]","state":"string","mode":"string","elements":"[{id,anchor,offset,rect,shown,drawn,text}]"}"#,
+        "Draw a checkout HUD or the built-in fullscreen superbounce-all preview to a PNG outside Git. Layout defaults to halo2. State defaults to the first from hud.kit.read. An unregistered HUD has one state, shown. Each offset is the translated anchor offset in the requested mode, null if unavailable. `shapes` draws every mode at 4:3, 16:9 and 21:9 side by side, out at the window's edges or `centred`, and `cells` says where each is; the elements are still those of `mode`.",
+        r#"{"hud":"string","layout?":"halo1|halo2|halo3","state?":"string","mode?":"full|half|quarter","shapes?":"boolean","centred?":"boolean","out?":"string"}"#,
+        r#"{"path":"string","width":"integer","height":"integer","layout":"string","sensor":"[x,y]","split_sensor":"[x,y]","pogo_offset":"[x,y]","score_offset":"[x,y]","state":"string","mode":"string","elements":"[{id,anchor,offset,rect,shown,drawn,text}]","cells?":"[{window,mode,at:[x,y],size:[w,h],frame:[left,top,right,bottom]}]"}"#,
         r#"{"hud":"kit-example","out":"$OUT/kit.png"}"#,
     ),
 ];
@@ -814,6 +816,11 @@ pub struct Drawing {
 
 /// Draw `hud` at one of its states, its first when none is named.
 pub fn shoot(app: &App, hud: &Hud, profile: Profile, mode: Mode, state: Option<&str>) -> Result<Drawing, RpcError> {
+    shoot_all(app, hud, profile, &[mode], state).map(|mut all| all.remove(0))
+}
+
+/// [`shoot`] in each shape of the screen of `modes`.
+pub fn shoot_all(app: &App, hud: &Hud, profile: Profile, modes: &[Mode], state: Option<&str>) -> Result<Vec<Drawing>, RpcError> {
     let (state, values, monitor) = values_of(hud, state)?;
     let hud = profile.adapt(hud);
     let world = description(hud.name).map(|d| d.world(&state)).unwrap_or_default();
@@ -830,20 +837,13 @@ pub fn shoot(app: &App, hud: &Hud, profile: Profile, mode: Mode, state: Option<&
         return Err(err(code::REFUSED, format!("the kit's map lacks: {}", missing.join("; "))));
     }
     let compiled = hud_kit::compile::compile(&hud, &templates).map_err(failed)?;
-    let st = preview::retail_states(mode, src.words).remove(0);
-    let shot = preview::shot_with_layout(
-        &mut src,
-        &hud,
-        &compiled,
-        monitor,
-        &state,
-        &values,
-        &world,
-        &st,
-        Some(profile),
-    )
-    .map_err(|e| failed(format!("{e:#}")))?;
-    Ok(Drawing { shot, hud, state })
+    let mut one = |mode: &Mode| -> Result<Drawing, RpcError> {
+        let st = preview::retail_states(*mode, src.words).remove(0);
+        let shot = preview::shot_with_layout(&mut src, &hud, &compiled, monitor, &state, &values, &world, &st, Some(profile))
+            .map_err(|e| failed(format!("{e:#}")))?;
+        Ok(Drawing { shot, hud: hud.clone(), state: state.clone() })
+    };
+    modes.iter().map(&mut one).collect()
 }
 
 fn render(app: &mut App, p: &P) -> Reply {
@@ -858,6 +858,13 @@ fn render(app: &mut App, p: &P) -> Reply {
     if hud.name == views::superbounce_all::NAME && mode != Mode::Full {
         return Err(err(code::INVALID_PARAMS, "superbounce-all is fullscreen only"));
     }
+    let sheet = if p.bool("shapes")? {
+        let modes = modes_of(&Front::Package(hud.name.to_owned()));
+        let all = shoot_all(app, &hud, profile, modes, p.opt_str("state")?)?;
+        Some(of_shots(all.iter().map(|d| &d.shot), !p.bool("centred")?))
+    } else {
+        None
+    };
     let Drawing { shot, hud, state } = shoot(app, &hud, profile, mode, p.opt_str("state")?)?;
     let out = match p.opt_str("out")? {
         Some(o) => PathBuf::from(o),
@@ -867,7 +874,8 @@ fn render(app: &mut App, p: &P) -> Reply {
     if let Some(dir) = out.parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir).map_err(|e| failed(format!("{}: {e}", dir.display())))?;
     }
-    shot.canvas.write_png(&out).map_err(|e| failed(format!("{}: {e:#}", out.display())))?;
+    let canvas = sheet.as_ref().map_or(&shot.canvas, |s| &s.canvas);
+    canvas.write_png(&out).map_err(|e| failed(format!("{}: {e:#}", out.display())))?;
     let elements: Vec<Value> = shot
         .elements
         .iter()
@@ -879,10 +887,10 @@ fn render(app: &mut App, p: &P) -> Reply {
             })
         })
         .collect();
-    Ok(json!({
+    let mut said = json!({
         "path": out.display().to_string(),
-        "width": shot.canvas.width,
-        "height": shot.canvas.height,
+        "width": canvas.width,
+        "height": canvas.height,
         "layout": layout,
         "sensor": profile.sensor,
         "split_sensor": profile.split_sensor,
@@ -891,5 +899,9 @@ fn render(app: &mut App, p: &P) -> Reply {
         "state": state,
         "mode": preview::mode_name(mode),
         "elements": elements,
-    }))
+    });
+    if let Some(sheet) = &sheet {
+        said["cells"] = super::hud::cells(sheet);
+    }
+    Ok(said)
 }

@@ -3,12 +3,12 @@
 Status: Built, in the desktop window. One screen for what is drawn flat over
 the game: a HUD (`nhdt`), one of a package (`hud:`), one of Halo 2's menus
 (`wgit`) and one of our own screens.
-Code: `crates/apps/studio/src/ui/screens/hud/` (`Hud`), `crates/apps/studio/src/ui/kit/flat.rs` (`Flat`), `crates/apps/studio/src/app/pieces.rs` (`Piece`, `Board`), `crates/apps/studio/src/app/hud_doc.rs` (`App::hud_follow`), `crates/apps/studio/src/app/package_hud.rs` (`PackageHuds`), `crates/tools/hud-edit/src/session.rs` (`HudSession`).
-Tests: `ui::kit::flat`, `ui::screens::hud`, `app::pieces`, `app::hud_doc`, `app::package_hud`, `headless::hud_screen_shots`, `crates/tools/hud-edit/src/tests.rs`, `crates/tools/hud-kit/src/pieces.rs`.
+Code: `crates/apps/studio/src/ui/screens/hud/` (`Hud`), `crates/apps/studio/src/ui/kit/flat.rs` (`Flat`), `crates/apps/studio/src/app/pieces.rs` (`Piece`, `Board`), `crates/apps/studio/src/app/shapes.rs` (`Shapes`, `Sheet`), `crates/apps/studio/src/app/hud_doc.rs` (`App::hud_follow`), `crates/apps/studio/src/app/package_hud.rs` (`PackageHuds`), `crates/tools/hud-edit/src/session.rs` (`HudSession`).
+Tests: `ui::kit::flat`, `ui::screens::hud`, `app::pieces`, `app::shapes`, `app::hud_doc`, `app::package_hud`, `headless::hud_screen_shots`, `crates/tools/hud-edit/src/tests.rs`, `crates/tools/hud-edit/src/shapes.rs`, `crates/tools/hud-kit/src/pieces.rs`.
 Switch: none.
 
 ```text
- snap outlines | copy delete | [Full|Half|Quarter] | packages     [Now|Before|Game|Difference] | fit 1:1
+ snap outlines | copy delete | [Full|Half|Quarter] | every shape | packages    [Now|Before|Game|Difference] | fit 1:1
 +-----------+--------------------------------------------+--------------+
 | Pieces    |  . . . . . . . . . . . . . . . . . . . .   | Properties   |
 |  Pictures |  .  +------+                           .   |  where, look |
@@ -77,6 +77,41 @@ arrow held down.
 | A package's message, prompt, banner or mark | No: the game places it | No |
 
 What can't be done says why in its tooltip and in the status bar.
+
+## Every shape
+
+**Every shape** in the bar, or 4, shows a HUD in three shapes of the window at once,
+and in each as one player, two and four see it. It is the drawing as it is **Now**.
+
+```text
++---------- 4:3 -----------+ +- 4:3, two players -------+
+| shield            radar  | +--------------------------+
+|                          | +- four ------+
+|                   rounds | +-------------+
++--------------------------+
++-------------- 16:9 --------------+ +- 16:9, two players -------------+
+| shield                    radar  | +---------------------------------+
+|                                  | +- four ----------+
+|                           rounds | +-----------------+
++----------------------------------+
+  21:9 under it, the same
+```
+
+| In it | Is |
+|---|---|
+| The dashed frame | The safe area of that cell: where the game keeps the HUD's corners in it. Its name is the shape's |
+| **Edges**, **Centred** | The two values of the game's setting HUD Position: out at the edges of a wide window, or in the 4:3 box in its middle. It changes the picture here, not the setting |
+| A press on a piece | Picks it in that shape. The shape becomes the one that is edited, as with Full, Half and Quarter |
+| Drag, arrows, the menu | As on one shape. A piece moves in every cell of the same split screen together |
+
+A piece has one place for each split screen and none for a wide window. What
+decides where it goes on one is the corner it is held to: change **Held to** in
+Properties, or **Hold it to** in its menu, and it stays where it is at 4:3 and
+goes with the other corner at 16:9 and 21:9. The five the game reads are all that
+are offered. What it would take to have more is in
+[Unfinished features](../../../unfinished.md#huds-and-menus-on-wide-windows).
+
+`superbounce-all` is drawn in full screen alone, so it has three cells.
 
 ## Now, Before, Game, Difference
 
@@ -239,6 +274,7 @@ team: the colours a team gives it are worked out by its material.
 | S | Snap on and off |
 | O | Outlines on and off |
 | 1, 2, 3 | Full, Half, Quarter |
+| 4 | Every shape at once, or one |
 | B, held | Shows it as it was before |
 | F, 0 | Fits the picture, its own size |
 
@@ -250,4 +286,5 @@ team: the colours a team gives it are worked out by its material.
 | A menu, a screen of ours | `ui.pick`, `ui.widgets`, `ui.select`, `ui.move`, `ui.set_rect`, `ui.set_text`, `ui.set_image`, `ui.revert`, `ui.press` |
 | A package's HUD | `hud.kit.list`, `hud.kit.read`, `hud.kit.set`, `hud.kit.revert`, `hud.kit.new`, `hud.kit.copy`, `hud.kit.delete`, `hud.kit.move`, `hud.kit.render` |
 | The picture | `hud.render` and `ui.render`, with `before` for the one without the edits |
+| Every shape | `hud.render` and `hud.kit.render` with `shapes`, and `centred`: `cells` says where each is |
 | The game's | `bench.stage`, and `hud.inputs.set` of the game |

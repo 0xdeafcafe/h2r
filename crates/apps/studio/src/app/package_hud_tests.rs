@@ -3,7 +3,6 @@ use serde_json::json;
 use super::*;
 use crate::app::Action;
 use crate::app::graph::Address;
-use crate::app::pieces::Front;
 
 const HUD: &str = "\
 # The top of the file stays.

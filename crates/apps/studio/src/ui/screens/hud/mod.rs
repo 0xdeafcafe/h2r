@@ -53,6 +53,12 @@ const SHAPES: [(&str, &str); 3] = [
     ("Quarter", "Three or four players: a quarter each. 3"),
 ];
 
+/// The game's setting HUD Position, as its two values.
+const POSITIONS: [(&str, &str); 2] = [
+    ("Edges", "HUD Position in the game's settings: out at the edges of a wide window"),
+    ("Centred", "HUD Position in the game's settings: in the 4:3 box in its middle"),
+];
+
 const SHOWS: [(&str, &str); 4] = [
     ("Now", "Studio's drawing, with the edits"),
     ("Before", "The same drawing without the edits. Hold B to see it for a moment"),
@@ -273,6 +279,9 @@ impl Hud {
                 }
             }
         }
+        if f.front.is_hud() && ui.is_key_pressed_with_repeat(Key::Key4, false) {
+            cx.app.shapes_flip();
+        }
     }
 
     fn piece_tools(&mut self, cx: &mut Cx<'_, '_>, f: &Facts) {
@@ -300,6 +309,17 @@ impl Hud {
             }
         }
         if f.front.is_hud() {
+            bar::gap(ui);
+            let on = cx.app.shapes_shown();
+            if Tool::new("hud-every", Icon::Grid, "Every shape", "Shows it at 4:3, 16:9 and 21:9, in each split screen").key(Bound::Own("4")).on(on).show(ui) {
+                cx.app.shapes_flip();
+            }
+            if on {
+                bar::next(ui);
+                if let Some(n) = tabs::switch(ui, "hud-position", &POSITIONS, usize::from(cx.app.shapes.centred)) {
+                    cx.app.shapes.centred = n == 1;
+                }
+            }
             bar::gap(ui);
             packages(cx);
         }

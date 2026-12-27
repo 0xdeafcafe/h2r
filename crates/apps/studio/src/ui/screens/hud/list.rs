@@ -239,6 +239,7 @@ mod tests {
             stays: None,
             keeps: None,
             held: None,
+            anchor: hud_edit::shapes::Anchor::Centre,
             text: None,
             notes: Vec::new(),
         };

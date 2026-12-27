@@ -1,6 +1,6 @@
 //! The HUD and menu screen (docs/apps/studio/design/hud-ui.md) as pictures:
 //! a HUD of the invented map with a piece picked and moved, the drawing
-//! without the edits, the split screen's shape, a package's HUD, a piece
+//! without the edits, the split screen's shape, every shape at once, a package's HUD, a piece
 //! added to one and a screen of ours. One
 //! PNG each in `<temp>/studio-frame-shots/` (`hud-screen-*.png`).
 use super::*;
@@ -70,6 +70,20 @@ fn a_hud_opens_on_its_picture_and_a_piece_is_picked_and_nudged() {
     h.step(&mut app, &Step::Key(Key::Key2, 1)).unwrap();
     h.frames(&mut app, 3).unwrap();
     shot(&mut h, &mut app, "half");
+
+    // Every shape at once: a press takes the piece in the shape it is in.
+    h.step(&mut app, &Step::Key(Key::Key4, 1)).unwrap();
+    h.frames(&mut app, 3).unwrap();
+    assert!(app.shapes_shown());
+    let sheet = app.flat_shapes(&front).expect("it is drawn");
+    let wide = sheet.cell(2, hud_edit::Mode::Full).unwrap();
+    h.step(&mut app, &Step::Click(format!("hud-shapes-{wide}-bitmap:1"), Button::Left)).unwrap();
+    h.frames(&mut app, 3).unwrap();
+    assert_eq!(app.hud.selected, Some(WidgetKey { kind: WidgetKind::Bitmap, index: 1 }));
+    assert_eq!(app.hud.state.mode, hud_edit::Mode::Full, "the shape it was pressed in");
+    shot(&mut h, &mut app, "shapes");
+    app.shapes.centred = true;
+    shot(&mut h, &mut app, "shapes-centred");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -97,6 +111,9 @@ fn a_packages_hud_opens_on_the_same_screen() {
     app.dispatch(App::piece_pick(&front, Some(&picked)));
     h.frames(&mut app, 3).unwrap();
     shot(&mut h, &mut app, "package");
+    app.shapes_flip();
+    shot(&mut h, &mut app, "package-shapes");
+    app.shapes_flip();
     let file = || std::fs::read_to_string(huds.join("superbounce.hud.yaml")).unwrap();
     assert_eq!(file(), text, "looking at it writes nothing");
 

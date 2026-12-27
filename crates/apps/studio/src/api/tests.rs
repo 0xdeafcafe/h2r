@@ -4935,6 +4935,18 @@ fn hud_read_check_move_set_render_and_save_through_the_hud_tool() {
     assert_eq!(r["width"], 640);
     assert!(png.exists());
     assert_eq!(app.hud.state.shield, 0.5);
+    // Every shape in one picture, each cell with its place.
+    let r = call(&mut api, &mut app, m::HUD_RENDER, json!({"out": png.display().to_string(), "shapes": true}));
+    let cells = r["cells"].as_array().unwrap();
+    assert_eq!(cells.len(), 9, "{r}");
+    let wide = cells.iter().find(|c| c["window"] == "16:9" && c["mode"] == "half").unwrap();
+    assert_eq!(wide["size"], json!([853, 240]));
+    assert!(r["width"].as_u64().unwrap() > 853);
+    assert_eq!(app.hud.state.mode, hud_edit::Mode::Full, "the shape shown stays");
+    assert_eq!(
+        code_of(api.call(&mut app, m::HUD_RENDER, json!({"out": png.display().to_string(), "shapes": true, "before": true}))),
+        code::INVALID_PARAMS
+    );
     let inside = Path::new(env!("CARGO_MANIFEST_DIR")).join("hud.png");
     assert_eq!(
         code_of(api.call(&mut app, m::HUD_RENDER, json!({"out": inside.display().to_string()}))),

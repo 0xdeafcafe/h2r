@@ -63,6 +63,7 @@ pub mod hud;
 pub mod hud_doc;
 pub mod pieces;
 pub mod package_hud;
+pub mod shapes;
 pub mod kinds;
 pub mod live;
 pub mod live_account;
@@ -1297,6 +1298,8 @@ pub struct App {
     pub bench_stage: bench_stage::BenchStage,
     /// What the picture of the HUD or menu in front shows.
     pub board: pieces::Board,
+    /// It in every shape of the window and of the split screen at once.
+    pub shapes: shapes::Shapes,
     /// The HUDs of packages that were opened.
     pub package_huds: package_hud::PackageHuds,
     /// The fan-out of every write to the Preview, the own game and an
@@ -1487,6 +1490,7 @@ impl App {
             preview: Default::default(),
             bench_stage: Default::default(),
             board: Default::default(),
+            shapes: Default::default(),
             package_huds: Default::default(),
             fly_speed: crate::camera::DEFAULT_SPEED,
             camera_fov: crate::camera::DEFAULT_FOV,

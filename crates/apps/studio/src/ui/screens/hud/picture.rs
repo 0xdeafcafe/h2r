@@ -7,9 +7,10 @@ use std::sync::Arc;
 use dear_imgui_rs::TextureId;
 use hud_edit::place::Frame;
 
-use super::{COPIES, DELETES, Desk, Facts};
+use super::{COPIES, DELETES, Desk, Facts, shape};
 use crate::app::map_pack::Picture;
 use crate::app::pieces::{Front, Piece, SIZE, Show, key_of};
+use crate::app::shapes::Sheet;
 use crate::app::ui_screens::edit::EditAction;
 use crate::app::{Action, App, Pick};
 use crate::ui::kit::feedback::Level;
@@ -24,11 +25,18 @@ use crate::ui::shell::Cx;
 
 /// What the GPU has the picture as.
 const KEY: &str = "hud-picture";
+const SHEET: &str = "hud-shapes";
 const MENU: &str = "##hud-piece-menu";
 
 #[derive(Default)]
 pub(super) struct Canvas {
     pub view: flat::View,
+    /// What was looked at of every shape, while one is shown, or of the one
+    /// while every shape is.
+    other: flat::View,
+    every: bool,
+    /// The shape of the window the piece picked was last pressed in.
+    window: usize,
     /// The drawing on the GPU, by what it is of and its number.
     shown: Option<((Front, Show, u64), Arc<Picture>)>,
     /// A drag has sent its first step.
@@ -44,8 +52,7 @@ struct Drawn {
 
 fn frame_of(app: &mut App, front: &Front) -> (&'static str, [f32; 4]) {
     if front.is_hud() {
-        let mode = if let Front::Package(name) = front { app.package_mode(name) } else { app.hud.state.mode };
-        let r = Frame::for_mode(mode).rect();
+        let r = Frame::for_mode(app.flat_mode(front)).rect();
         return ("Where the HUD is held", [r.x0, r.y0, r.x1, r.y1]);
     }
     let half = SIZE.map(|v| v * 0.5);
@@ -55,7 +62,104 @@ fn frame_of(app: &mut App, front: &Front) -> (&'static str, [f32; 4]) {
     ("Every television shows this much", [left, top, right, bottom])
 }
 
+/// What kind of thing `p` is, and the words it draws.
+fn does(p: &Piece) -> String {
+    match (&p.text, p.sort.words().0) {
+        (Some(text), kind) => format!("{kind}. {}", text.split_whitespace().collect::<Vec<_>>().join(" ")),
+        (None, kind) => kind.to_owned(),
+    }
+}
+
+/// A part of the sheet of every shape: which cell, which of its pieces, and
+/// what the picture calls it and says of it.
+struct InCell {
+    cell: usize,
+    spot: usize,
+    id: String,
+    does: String,
+}
+
+/// `hit` on the sheet as one on the picture of one shape. Nothing for a
+/// drag in a cell that is not of the shape shown yet.
+fn in_one(sheet: &Sheet, all: &[InCell], pieces: &[Piece], now: hud_edit::Mode, hit: Hit) -> Option<Hit> {
+    let of = |n: usize| {
+        let part = all.get(n)?;
+        let cell = &sheet.cells[part.cell];
+        let spot = &cell.spots[part.spot];
+        Some((cell, spot, pieces.iter().position(|p| p.id == spot.piece.id)?))
+    };
+    Some(match hit {
+        Hit::Pick(Some(n)) => Hit::Pick(Some(of(n)?.2)),
+        Hit::Menu(Some(n)) => Hit::Menu(Some(of(n)?.2)),
+        Hit::Open(n) => Hit::Open(of(n)?.2),
+        Hit::Nudge { part, by, sizes, again } => Hit::Nudge { part: of(part)?.2, by, sizes, again },
+        Hit::Put { part, at, done } => {
+            let (cell, spot, part) = of(part)?;
+            if cell.mode != now {
+                return None;
+            }
+            Hit::Put { part, at: spot.back(at), done }
+        }
+        Hit::Pick(None) | Hit::Menu(None) => hit,
+    })
+}
+
 impl Canvas {
+    /// Keep a place to look from for one shape and another for them all.
+    fn turn(&mut self, every: bool) {
+        if self.every != every {
+            self.every = every;
+            std::mem::swap(&mut self.view, &mut self.other);
+            self.view.snaps = self.other.snaps;
+        }
+    }
+
+    /// Every shape at once. The piece picked is taken hold of in the cell
+    /// it was pressed in, whose shape is then the one shown.
+    fn sheet(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, sheet: &Sheet) {
+        let now = cx.app.flat_mode(&f.front);
+        let home = sheet.cell(self.window, now).unwrap_or(0);
+        let named = |cell: usize, spot: usize| {
+            let p = &sheet.cells[cell].spots[spot].piece;
+            InCell { cell, spot, id: format!("{cell}-{}", p.id), does: format!("{}, {}", does(p), sheet.cells[cell].name) }
+        };
+        let all: Vec<InCell> = sheet.cells.iter().enumerate().flat_map(|(c, cell)| (0..cell.spots.len()).map(move |s| (c, s))).map(|(c, s)| named(c, s)).collect();
+        let spot = |part: &InCell| &sheet.cells[part.cell].spots[part.spot];
+        let parts: Vec<Part<'_>> = all
+            .iter()
+            .map(|part| {
+                let (at, p) = (spot(part).at(), &spot(part).piece);
+                Part { id: &part.id, name: &p.name, does: &part.does, at, stays: f.off().or(p.stays), keeps: f.off().or(p.keeps) }
+            })
+            .collect();
+        let frames: Vec<flat::Frame<'_>> = sheet.cells.iter().map(|c| flat::Frame { name: &c.name, at: c.frame }).collect();
+        let picked = f.piece().and_then(|p| all.iter().position(|part| part.cell == home && spot(part).piece.id == p.id));
+        let flat = Flat {
+            id: SHEET,
+            picture: cx.studio.map_list.picture(cx.gpu, SHEET, &sheet.picture),
+            words: "It could not be drawn",
+            size: sheet.size(),
+            parts: &parts,
+            picked,
+            frames: &frames,
+            outlines: desk.outlines,
+            held: picked.and_then(|n| spot(&all[n]).held()),
+        };
+        for hit in flat.show(cx.ui, cx.room, &mut self.view) {
+            if let Hit::Pick(Some(n)) | Hit::Menu(Some(n)) = hit
+                && let Some(cell) = all.get(n).map(|part| &sheet.cells[part.cell])
+            {
+                self.window = cell.window;
+                if f.shapes() {
+                    shape(cx, cell.mode);
+                }
+            }
+            if let Some(hit) = in_one(sheet, &all, &f.pieces, now, hit) {
+                self.answer(cx, f, desk, hit);
+            }
+        }
+    }
+
     /// Our own drawing `show`, on the GPU.
     fn ours(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, show: Show) -> Option<TextureId> {
         let before = show == Show::Before;
@@ -102,12 +206,17 @@ impl Canvas {
         let ui = cx.ui;
         let corner = ui.cursor_screen_pos();
         let show = if desk.peek { Show::Before } else { cx.app.board.show };
+        let every = !desk.peek && cx.app.shapes_shown();
+        let sheet = if every { cx.app.flat_shapes(&f.front) } else { None };
+        self.turn(sheet.is_some());
+        if let Some(sheet) = sheet {
+            self.sheet(cx, f, desk, &sheet);
+            self.context(cx, f, desk);
+            self.says(cx, f, corner, show);
+            return crate::ui::kit::touch::end_at(ui, corner);
+        }
         let drawn = self.drawn(cx, f, show);
         let live = show == Show::Now;
-        let does = |p: &Piece| match (&p.text, p.sort.words().0) {
-            (Some(text), kind) => format!("{kind}. {}", text.split_whitespace().collect::<Vec<_>>().join(" ")),
-            (None, kind) => kind.to_owned(),
-        };
         let words: Vec<String> = f.pieces.iter().map(does).collect();
         let parts: Vec<Part<'_>> = f
             .pieces
