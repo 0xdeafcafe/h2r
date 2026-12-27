@@ -3,7 +3,8 @@
 
 use std::collections::BTreeSet;
 
-use ::workspace::cinematic::timeline::{Change, Clip, Kind, Sound, SoundSource, What};
+use ::workspace::cinematic::Change;
+use ::workspace::cinematic::timeline::{Clip, Kind, Sound, SoundSource, What};
 use scenario_edit::geometry::Vec3;
 
 use super::drops::POINT;

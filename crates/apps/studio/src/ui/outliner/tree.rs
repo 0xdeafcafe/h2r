@@ -579,7 +579,7 @@ mod tests {
                 ui.window("Outline").size([380.0, 240.0], dear_imgui_rs::Condition::Always).build(|| {
                     theme::inset_pane(ui, "##tree", [0.0, 120.0], || {
                         let top = ui.cursor_pos()[1];
-                        draw(ui, &mut state, &lines, None, |_, _| {});
+                        draw(ui, &mut state, &lines, None, None, |_, _| {});
                         ui.dummy([1.0, 160.0]);
                         // Scroll 12 pt into a, then b, the group's last row.
                         ui.set_scroll_y(top + (frame + 1) as f32 * theme::row_h() + 12.0);
@@ -659,6 +659,7 @@ impl TreeState {
             seeded: kept.seeded,
             split: kept.split.filter(|s| s.is_finite() && (0.0..=1.0).contains(s)),
             cursor: None,
+            sweep: None,
         }
     }
 }

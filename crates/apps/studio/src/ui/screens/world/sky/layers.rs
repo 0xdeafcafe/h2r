@@ -244,7 +244,7 @@ fn rows(cx: &mut Cx<'_, '_>, hour: f32, find: &str, asked: &mut Vec<Op>, naming:
         if let Some(id) = row.item.layer() {
             drag::carry(ui, &hit.at, || Carried {
                 what: Cargo::Entry { of: LIST.into(), key: id.to_owned() },
-                name,
+                name: name.clone(),
                 icon,
                 picture: None,
                 count: if on { picked.all().len() } else { 1 },
