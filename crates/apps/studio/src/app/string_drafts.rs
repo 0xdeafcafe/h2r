@@ -8,6 +8,10 @@
 //! window run, `App::start_draft_journal`) every change writes the drafts
 //! to it, so a run that does not end leaves them to recover
 //! (`app/draft_journal.rs`).
+//!
+//! Undo and Redo on the Strings page step through the drafts
+//! (`EditOwner::Strings`). A save does not end that: Undo after one brings
+//! the words that were there before back as a draft.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -66,11 +70,32 @@ impl DraftGroup {
     }
 }
 
+/// How many steps Undo keeps.
+const STEPS: usize = 200;
+
+/// What one draft was before a step.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Change {
+    key: DraftKey,
+    /// `None` is no draft: the game shows what the map or the package has.
+    was: Option<String>,
+    /// What the game showed then, if it is known: once a save has changed
+    /// that, going back to it takes a draft.
+    shown: Option<String>,
+}
+
+/// One undo step: its name ("Edit flag_taken") and what it changed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Step {
+    name: String,
+    changes: Vec<Change>,
+}
+
 #[derive(Default)]
 pub struct StringDrafts {
     drafts: BTreeMap<DraftKey, String>,
     /// The group Review in the unsaved-edits list asked the Strings page
-    /// to show, until the page takes it (`ui::text`).
+    /// to show, until the page takes it (`ui::screens::strings`).
     pub show: Option<DraftGroup>,
     /// The group the Strings page lists (its map, language and package),
     /// set each frame the page draws its list: what File > Save and Cmd+S
@@ -91,15 +116,131 @@ pub struct StringDrafts {
     /// so a save from the menu or the agent API never leaves the old text
     /// showing.
     revision: u64,
+    undo: Vec<Step>,
+    redo: Vec<Step>,
+    /// The draft that is being typed: what is typed next is the same step.
+    typing: Option<DraftKey>,
 }
 
 impl StringDrafts {
+    /// Draft `text` for `key`, one undo step.
     pub fn set(&mut self, key: DraftKey, text: String) {
-        self.set_at(key, text, super::tags_side::now());
+        if self.drafts.get(&key) == Some(&text) {
+            return;
+        }
+        let name = format!("Edit {}", key.id);
+        self.push(name, vec![self.now(&key, None)]);
+        self.put(&key, Some(text));
     }
 
-    /// [`Self::set`] with the time it changed: a recovered draft keeps its
-    /// own.
+    /// What the page's field holds for `key`, whose name is `name`: `None`
+    /// when that is what the game shows already (`shown`). All that is
+    /// typed until [`Self::seal`] is one step.
+    pub fn typed(&mut self, key: &DraftKey, text: Option<String>, shown: &str, name: &str) {
+        if self.get(key) == text.as_deref() {
+            return;
+        }
+        if self.typing.as_ref() != Some(key) || self.undo.is_empty() {
+            self.push(format!("Edit {name}"), vec![self.now(key, Some(shown))]);
+            self.typing = Some(key.clone());
+        }
+        self.put(key, text);
+    }
+
+    /// Drop `key`'s draft, one step. `shown` is what the game shows, where
+    /// that is known.
+    pub fn put_back(&mut self, key: &DraftKey, shown: Option<&str>, name: &str) {
+        if self.drafts.contains_key(key) {
+            self.push(format!("Put back {name}"), vec![self.now(key, shown)]);
+            self.put(key, None);
+        }
+    }
+
+    /// The typing is over: the next edit is a step of its own.
+    pub fn seal(&mut self) {
+        self.typing = None;
+    }
+
+    fn now(&self, key: &DraftKey, shown: Option<&str>) -> Change {
+        Change { key: key.clone(), was: self.drafts.get(key).cloned(), shown: shown.map(str::to_owned) }
+    }
+
+    fn push(&mut self, name: String, changes: Vec<Change>) {
+        self.typing = None;
+        self.redo.clear();
+        if self.undo.len() == STEPS {
+            self.undo.remove(0);
+        }
+        self.undo.push(Step { name, changes });
+    }
+
+    fn put(&mut self, key: &DraftKey, text: Option<String>) {
+        match text {
+            Some(text) => self.set_at(key.clone(), text, super::tags_side::now()),
+            None => {
+                self.remove(key);
+            }
+        }
+    }
+
+    pub fn can_step(&self) -> (bool, bool) {
+        (!self.undo.is_empty(), !self.redo.is_empty())
+    }
+
+    /// The names of the steps, the next one to take first.
+    pub fn steps(&self, undo: bool) -> impl Iterator<Item = &str> {
+        let steps = if undo { &self.undo } else { &self.redo };
+        steps.iter().rev().map(|s| s.name.as_str())
+    }
+
+    /// Take one step back, or forward again. Its name.
+    pub fn step(&mut self, undo: bool) -> Option<String> {
+        self.typing = None;
+        let step = if undo { self.undo.pop() } else { self.redo.pop() }?;
+        // What a draft goes back to is what the step that comes back here
+        // was changed from.
+        let back = step.changes.iter().map(|c| self.now(&c.key, c.shown.as_deref())).collect();
+        for c in &step.changes {
+            self.put(&c.key, c.was.clone());
+        }
+        let name = step.name.clone();
+        let to = if undo { &mut self.redo } else { &mut self.undo };
+        to.push(Step { name: step.name, changes: back });
+        Some(name)
+    }
+
+    /// `key`'s text was written to its package: its draft is spent, and a
+    /// step back to what the game showed before is a draft of that.
+    pub(crate) fn saved(&mut self, key: &DraftKey) {
+        self.remove(key);
+        self.typing = None;
+        for step in self.undo.iter_mut().chain(&mut self.redo) {
+            for c in step.changes.iter_mut().filter(|c| c.key == *key && c.was.is_none()) {
+                c.was = c.shown.take();
+            }
+            step.changes.retain(|c| c.key != *key || c.was.is_some());
+        }
+        self.undo.retain(|s| !s.changes.is_empty());
+        self.redo.retain(|s| !s.changes.is_empty());
+        self.wrote();
+    }
+
+    /// The package's own text for `key`, which was `words`, was taken out.
+    /// Undo brings it back as a draft.
+    pub(crate) fn taken_out(&mut self, key: &DraftKey, words: String) {
+        let was = self.remove_text(key).or(Some(words));
+        self.push("Use the game's text".to_owned(), vec![Change { key: key.clone(), was, shown: None }]);
+        self.wrote();
+    }
+
+    fn remove_text(&mut self, key: &DraftKey) -> Option<String> {
+        let had = self.drafts.get(key).cloned();
+        self.remove(key);
+        had
+    }
+
+    /// [`Self::set`] with the time it changed, and no step: a recovered
+    /// draft keeps its own.
     pub fn set_at(&mut self, key: DraftKey, text: String, at: u64) {
         if self.drafts.get(&key) == Some(&text) {
             return;
@@ -172,7 +313,7 @@ impl StringDrafts {
 
     /// The drafts by map, language and package, with how many each holds,
     /// in key order: the rows of the unsaved-edits list
-    /// (`app/pending_edits.rs`) and the Strings banner.
+    /// (`app/pending_edits.rs`) and the page's Unsaved pane.
     pub fn groups(&self) -> Vec<(DraftGroup, usize)> {
         let mut out: Vec<(DraftGroup, usize)> = Vec::new();
         for key in self.drafts.keys() {
@@ -185,9 +326,14 @@ impl StringDrafts {
         out
     }
 
-    /// Drop the drafts `filter` matches; how many went.
+    /// Drop the drafts `filter` matches, one step; how many went.
     pub fn discard(&mut self, filter: &DraftFilter) -> usize {
         let before = self.drafts.len();
+        let changes: Vec<Change> = self.drafts.keys().filter(|k| filter.matches(k)).map(|k| self.now(k, None)).collect();
+        if !changes.is_empty() {
+            let n = changes.len();
+            self.push(format!("Discard {n} string{}", if n == 1 { "" } else { "s" }), changes);
+        }
         self.drafts.retain(|k, _| !filter.matches(k));
         self.stamps.retain(|k, _| !filter.matches(k));
         let gone = before - self.drafts.len();
@@ -223,6 +369,53 @@ mod tests {
         d.set(key("a", "en", "scratch"), "uno".into());
         assert_eq!(d.len(), 4);
         assert_eq!(d.get(&key("a", "en", "scratch")), Some("uno"));
+    }
+
+    #[test]
+    fn typing_is_one_step_and_a_discard_comes_back_whole() {
+        let mut d = StringDrafts::default();
+        let (en, fr) = (key("a", "en", "scratch"), key("a", "fr", "scratch"));
+        for text in ["H", "Hi"] {
+            d.typed(&en, Some(text.into()), "Hello", "greeting");
+        }
+        d.seal();
+        d.typed(&en, Some("Hi!".into()), "Hello", "greeting");
+        d.set(fr.clone(), "Salut".into());
+        assert_eq!(d.steps(true).collect::<Vec<_>>(), ["Edit 0x08000001", "Edit greeting", "Edit greeting"]);
+        assert_eq!(d.discard(&DraftFilter::default()), 2);
+        assert_eq!(d.step(true).as_deref(), Some("Discard 2 strings"));
+        assert_eq!((d.get(&en), d.get(&fr)), (Some("Hi!"), Some("Salut")));
+        d.step(true);
+        d.step(true);
+        assert_eq!((d.get(&en), d.get(&fr)), (Some("Hi"), None));
+        d.step(true);
+        assert!(d.is_empty() && !d.can_step().0);
+        d.step(false);
+        assert_eq!(d.get(&en), Some("Hi"), "forward again");
+        d.typed(&en, None, "Hello", "greeting");
+        assert!(d.is_empty() && !d.can_step().1, "a new edit ends what was undone");
+    }
+
+    #[test]
+    fn undo_after_a_save_drafts_what_was_there_before() {
+        let mut d = StringDrafts::default();
+        let en = key("a", "en", "scratch");
+        d.typed(&en, Some("Hi".into()), "Hello", "greeting");
+        d.saved(&en);
+        assert!(d.is_empty());
+        d.step(true);
+        assert_eq!(d.get(&en), Some("Hello"));
+        d.step(false);
+        assert_eq!(d.get(&en), None, "the package has it");
+        d.taken_out(&en, "Hi".into());
+        assert_eq!(d.step(true).as_deref(), Some("Use the game's text"));
+        assert_eq!(d.get(&en), Some("Hi"));
+        // One staged by a call, which says nothing of what was shown.
+        let fr = key("a", "fr", "scratch");
+        d.set(fr.clone(), "Salut".into());
+        let before = d.steps(true).count();
+        d.saved(&fr);
+        assert_eq!(d.steps(true).count(), before - 1, "there is nothing to go back to");
     }
 
     #[test]

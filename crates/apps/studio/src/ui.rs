@@ -48,12 +48,12 @@ pub mod library;
 pub mod tag_tree;
 mod source_view;
 mod campaign_evolved_scan;
-pub(crate) mod camera_track;
+#[cfg(feature = "native")]
+pub(crate) use screens::camera_track;
 mod new_tag;
 mod new_map_dialog;
 pub mod file_dialog;
 mod dialog_sync;
-mod text;
 mod font_edit;
 pub(crate) mod reference;
 mod toolbar;
@@ -242,7 +242,6 @@ pub struct Studio {
     imgui_errors_seen: std::collections::HashSet<crate::imgui_errors::ImguiError>,
     /// The state widgets the last frame drew, by window (`ui::states`).
     pub states: Vec<states::Shown>,
-    text: text::TextUi,
     reference: reference::CardUi,
     article: reference::ArticleUi,
     pub hud: hud::HudUi,
@@ -435,7 +434,6 @@ impl Studio {
             log_imgui_errors: true,
             imgui_errors_seen: std::collections::HashSet::new(),
             states: Vec::new(),
-            text: text::TextUi::default(),
             reference: reference::CardUi::default(),
             article: reference::ArticleUi::default(),
             hud: hud::HudUi::default(),

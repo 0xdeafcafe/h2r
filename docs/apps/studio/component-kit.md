@@ -506,6 +506,26 @@ Left, Right, Home and End go along it.
 
 A plot has one scale. Two measures are two plots, or a switch over one.
 
+## The sweep
+
+Places one after another in a plane, each facing a way, seen from the side: what a
+camera passes as the one it follows looks from straight down to straight up. Code:
+`crates/apps/studio/src/ui/kit/sweep.rs`. The page gives the places and keeps which is
+picked; the part keeps only the drag.
+
+| Mark | Means |
+|---|---|
+| A dot with a short line | A place, and the way it faces |
+| White, larger | Picked |
+| Red | Something is wrong with it |
+| Green | Where it is now, between two places |
+| A gold cross | 0, 0, with its name |
+
+A press picks a place and a drag moves it, in the fit of the press until it is let go.
+Left, Right, Home and End go from place to place, Up, Down and the wheel on through
+them, and Shift with an arrow moves the one picked by a tenth of the step between two
+lines.
+
 ## The controllers
 
 Both controllers of a headset, with what each button does beside it. Code:
