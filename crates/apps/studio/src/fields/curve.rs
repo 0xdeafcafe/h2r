@@ -956,10 +956,7 @@ fn choices(
             }
             list.extend(TYPES);
             for t in list {
-                if ui
-                    .selectable_config(format!("{}##type", type_name(t)))
-                    .selected(t == f.kind)
-                    .build()
+                if tips::told(ui, ui.selectable_config(format!("{}##type", type_name(t))).selected(t == f.kind).build(), format!("{}: draws the function this way, and keeps what values fit", type_name(t)))
                 {
                     open.pick = None;
                     open.problem = None;
@@ -979,10 +976,7 @@ fn choices(
             };
             ui.text_disabled(label);
             for sub in 0..count {
-                if ui
-                    .selectable_config(format!("{}##{label}-{sub}", name(sub)))
-                    .selected(f.sub_types[set] == sub)
-                    .build()
+                if tips::told(ui, ui.selectable_config(format!("{}##{label}-{sub}", name(sub))).selected(f.sub_types[set] == sub).build(), format!("{}: uses this {} for the function", name(sub), label.to_lowercase()))
                 {
                     open.pick = None;
                     open.problem = None;

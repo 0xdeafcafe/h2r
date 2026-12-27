@@ -617,7 +617,7 @@ impl Cx<'_, '_> {
                             self.st.cursor.column = None;
                             enter = false;
                         }
-                        let commit = sheet::entry(ui, &id, &mut text, hint, width);
+                        let commit = tips::told(ui, sheet::entry(ui, &id, &mut text, hint, width), format!("{}: type a value. Enter goes to the next row", f.name));
                         let active = ui.is_item_active();
                         if vertical && active && i == shown {
                             from_cell = Some(f.offset);

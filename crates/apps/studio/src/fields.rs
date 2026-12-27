@@ -82,7 +82,8 @@ use crate::theme;
 use crate::ui::controls::sheet;
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tips;
+use tips::Tip;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::{field, list, touch};
 use crate::ui::tags::keys;
@@ -1539,7 +1540,7 @@ impl Cx<'_, '_> {
         let [_, y] = ui.cursor_screen_pos();
         ui.set_cursor_screen_pos([place.x + place.place.x, y]);
         let size = [place.place.w, lines * ui.text_line_height_with_spacing()];
-        theme::field_input(ui, "##hex", || ui.input_text_multiline("##hex", text, size).read_only(!editable).build());
+        theme::field_input(ui, "##hex", || tips::told(ui, ui.input_text_multiline("##hex", text, size).read_only(!editable).build(), "Bytes: the field's data as hex digits, 16 bytes to a line"));
         let done = ui.is_item_deactivated_after_edit();
         let active = ui.is_item_active();
         let [_, y] = ui.item_rect_max();
