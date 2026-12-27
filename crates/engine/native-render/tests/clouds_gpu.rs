@@ -103,13 +103,13 @@ fn nearest(bytes: &[u8], n: u32, p: &[f32]) -> [f32; 4] {
     std::array::from_fn(|k| f32::from(bytes[index * 4 + k]) / 255.0)
 }
 
-/// Both kinds of item on the noise the GPU makes: Halo 2's veils (Delta
+/// Both kinds of item on the noise the GPU makes: Halo 2's (Delta
 /// Halo's and the ones over skies with painted cloud layers: Coagulation's,
 /// Zanzibar's, Headlong's, Burial Mounds', Containment's) and Halo 3's
 /// cumulus (Valhalla's). The coverage remap leaves clear sky between the
 /// clouds (well over 30% of the columns over a weather tile have no cloud)
-/// and some cloud; the cloudy columns are see-through (their mean optical
-/// depth under the full column's, `opacity`); below the base and above the
+/// and some cloud; a cloudy column's mean optical depth is
+/// under the full column's where the item sets that (`opacity`); below the base and above the
 /// top there is none.
 #[test]
 fn both_styles_leave_clear_sky_and_nothing_below_the_base() {
