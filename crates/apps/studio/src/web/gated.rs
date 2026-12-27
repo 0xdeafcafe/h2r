@@ -22,11 +22,6 @@ pub const GATED: &[Gated] = &[
         instead: "Tools > Scenario draws the level's shape in grey, with its placements, volumes and gizmo",
     },
     Gated {
-        name: "Saving a level",
-        why: "the copy that is saved is the map with the tag document's changes, and a level's changes are the scenario document's",
-        instead: "they stay in the page until another map opens",
-    },
-    Gated {
         name: "Block-out, cinematics, encounters and lighting in a level",
         why: "each has a document of its own that reads and writes files beside the map",
         instead: "the level's placements, areas, collision and paths are drawn and edited",

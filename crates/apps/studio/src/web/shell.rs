@@ -134,8 +134,10 @@ pub enum Request {
     OpenMap(String),
     /// Read the scenario document of the map opened last.
     OpenScenario,
-    /// Write the open map with these patches (`h2_web::ranges::encode_patches`)
-    /// from the disc and download it as `name`.
+    /// Write the open map with these changes (a level's,
+    /// `h2_web::scenario::save_carried`, or the tag document's alone,
+    /// `h2_web::ranges::encode_patches`) from the disc and download it as
+    /// `name`.
     Save { name: String, patches: Vec<u8> },
     /// Go to another page of the site.
     Navigate(String),
@@ -357,6 +359,9 @@ impl WebStudio {
             Incoming::Scenario { file, files } => self.open_scenario(file, files),
             Incoming::Saved { name, bytes } => {
                 self.reading = None;
+                if let Some(level) = self.level_mut() {
+                    level.saved(bytes);
+                }
                 self.say(Tone::Good, format!("Saved {name}: {bytes} bytes. Your browser downloads it."));
             }
             Incoming::Remembered(name) => self.remembered = name,
@@ -494,12 +499,7 @@ impl WebStudio {
     pub fn ask_map(&mut self, path: &str) {
         let edited = self.open.as_ref().and_then(|o| {
             let file = &o.file;
-            if o.level.as_ref().is_some_and(Level::edited) {
-                return Some(format!(
-                    "The level {file} has changes, which the browser cannot save. Pick {path} again to open it and drop them."
-                ));
-            }
-            o.doc.can_undo().then(|| {
+            (o.doc.can_undo() || o.level.as_ref().is_some_and(Level::edited)).then(|| {
                 format!("{file} has edits that are not saved. Pick {path} again to open it and drop them, or File > Save patched copy first.")
             })
         });
@@ -602,20 +602,30 @@ impl WebStudio {
         }
     }
 
-    /// Ask the disc worker to write the patched copy, which the browser
-    /// then downloads: the edits go as patches, and the map's bytes are
-    /// read from the disc there, not here.
+    /// Ask the disc worker to write the copy with the edits in it, which the
+    /// browser then downloads: the changes go there, and the map's bytes are
+    /// read from the disc there, not here. The level's changes and the
+    /// tags' are one save when the level is open.
     pub fn save(&mut self) {
-        let Some(o) = self.open.as_ref() else { return };
+        let Some(o) = self.open.as_mut() else { return };
         let patches = o.doc.patches();
-        if patches.is_empty() {
-            self.say(Tone::Info, format!("{} has no edits to save.", o.file));
-            return;
+        if patches.is_empty() && !o.level.as_ref().is_some_and(Level::edited) {
+            let why = format!("{} has no edits to save.", o.file);
+            return self.say(Tone::Info, why);
         }
         let name = edited_name(&o.file);
-        self.say(Tone::Info, format!("Saving {name}: {} changed runs...", patches.len()));
-        self.reading = Some(name.clone());
-        self.requests.push(Request::Save { name, patches: ranges::encode_patches(&patches) });
+        let changes = match o.level.as_mut() {
+            Some(level) => level.save(&name, patches),
+            None => Ok(ranges::encode_patches(&patches)),
+        };
+        match changes {
+            Ok(patches) => {
+                self.say(Tone::Info, format!("Saving {name}..."));
+                self.reading = Some(name.clone());
+                self.requests.push(Request::Save { name, patches });
+            }
+            Err(why) => self.say(Tone::Bad, format!("{name} was not saved: {why}")),
+        }
     }
 
     /// One frame of the window: the menu bar, and under it the level's
@@ -1248,12 +1258,9 @@ fn value_cell(ui: &Ui, row: &Value, edits: &mut HashMap<String, String>, actions
 
 /// What a level lacks here, beside the way to it.
 fn level_limits(ui: &Ui) {
-    for name in ["The level's art", "Saving a level"] {
-        if let Some(g) = gated::find(name) {
-            ui.text(g.name);
-            ui.text_wrapped(format!("Not in the browser: {}.", g.why));
-            ui.spacing();
-        }
+    if let Some(g) = gated::find("The level's art") {
+        ui.text(g.name);
+        ui.text_wrapped(format!("Not in the browser: {}.", g.why));
     }
 }
 
