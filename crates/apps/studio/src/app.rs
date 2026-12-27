@@ -304,6 +304,8 @@ pub mod preview_switch;
 pub mod problems;
 pub mod reference;
 pub mod review;
+pub(crate) mod change_sets;
+pub(crate) mod assistant;
 pub mod agent_edit;
 pub mod chat_session;
 pub mod rush_bin;
@@ -1200,6 +1202,10 @@ pub struct App {
     pub(crate) agent_edits: agent_edit::Requests,
     /// Edits that were made together and are one step (`app::together`).
     pub(crate) together: together::Groups,
+    /// How assistants work here (`app::assistant`).
+    pub(crate) assistant: assistant::Assistant,
+    /// How the change set in the Review panel stands (`app::change_sets`).
+    compared: change_sets::Compared,
     pub session: Session,
     /// The level open in flight on its worker thread, and whether opens
     /// run in the background ([`loading`]).
@@ -1711,6 +1717,8 @@ impl App {
             chat_sent: None,
             agent_edits: Default::default(),
             together: Default::default(),
+            assistant: Default::default(),
+            compared: Default::default(),
             session: Session::new(),
             loads: Default::default(),
             reads: Default::default(),
@@ -1899,6 +1907,7 @@ impl App {
     /// to and from the save storage under it.
     pub fn set_data_root(&mut self, root: PathBuf) {
         self.favourites = favourites::Favourites::at(root.clone());
+        self.assistant = assistant::Assistant::at(&root);
         self.palettes = palettes::Palettes::at(&root);
         self.work = work::Work::at(&root);
         self.games = games::Games::at(&root);
@@ -3222,6 +3231,10 @@ impl App {
         })
         .map_err(|why| eprintln!("studio: no scene palette: {why}"))
         .ok()
+    }
+
+    pub(crate) fn halo2_fallback(&self) -> Option<&Path> {
+        self.halo2_fallback.as_deref()
     }
 
     /// The Halo 2 disc (an image, an extracted disc folder or its

@@ -46,6 +46,11 @@ h2 studio tools.call '{"name":"change","arguments":{"edits":[{"id":"vehi:objects
 [Studio's tools for an AI](../../../docs/apps/studio/agent-api/studio-tools.md)
 has the ids and the refusals. `help` finds the method for anything else.
 
+An edit refused with `why` `copy` means the owner has assistants work in a
+copy of their level. `h2studio mcp` makes it at the first edit, and
+`history` with do `offer` puts what you made before them. From a shell, tell
+the owner and stop: do not turn the setting.
+
 ## 2. Call one method
 
 One call per command, one literal JSON object. `session.methods` has the

@@ -128,6 +128,7 @@ mod water_tests;
 mod update_tests;
 mod gate1_tests;
 mod tools_tests;
+mod copy_tests;
 
 struct Temp(PathBuf);
 impl Temp {
@@ -1003,6 +1004,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             std::fs::write(&map, fixture::fixture_with_encounters()).unwrap();
             c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
         }
+        n if n.starts_with("copy.") => copy_tests::setup(api, app, t, n),
         n if n.starts_with("mix.") => {
             // A package `mine`, and an invented tone open on a track of its
             // own with one step to undo.

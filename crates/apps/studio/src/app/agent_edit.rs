@@ -242,7 +242,7 @@ pub fn stale_reason(asked: &EditContext, map: Option<&str>, package: Option<&str
 
 /// While a request is open, grant only inspection needed by this workflow.
 /// A newly registered method must not give a scoped Chat a new write path.
-fn inspection(method: &str) -> bool {
+pub(crate) fn inspection(method: &str) -> bool {
     matches!(method,
         m::STATUS | m::METHODS | m::LOG | m::SHELL_TABS | m::SHELL_STATE | m::SHELL_FRONT
         | m::PROJECT_READ | m::PACKAGE_LIST | m::PACKAGE_READ | m::PACKAGE_DIFF | m::PACKAGE_STACK
@@ -260,7 +260,8 @@ fn inspection(method: &str) -> bool {
         | m::ENCOUNTERS_LIST | m::ENCOUNTERS_CHECK | m::ENCOUNTERS_SELECT
         | m::EVENTS_LIST | m::EVENTS_SELECT
         | m::CREATURE_LIST | m::CREATURE_KINDS | m::CREATURE_SELECT
-        | m::REVIEW_GET | m::REVIEW_LIST | m::REVIEW_WAIT)
+        | m::REVIEW_GET | m::REVIEW_LIST | m::REVIEW_WAIT
+        | m::COPY_START | m::COPY_READ)
 }
 
 /// The draft operations that can be attributed to a request.

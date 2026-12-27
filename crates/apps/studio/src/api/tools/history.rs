@@ -6,8 +6,9 @@ use serde_json::{Value, json};
 use studio_proto::method as m;
 
 use super::super::P;
-use super::{Answer, Desk, RpcError, cut_text, more, page, paged};
+use super::{Answer, Desk, RpcError, copy, cut_text, more, page, paged};
 use crate::app::App;
+use crate::app::change_sets::Entry;
 use crate::app::string_drafts::DraftFilter;
 
 /// Which Undo a change went to.
@@ -19,26 +20,49 @@ pub(super) enum What {
     Strings,
 }
 
+/// One change `change` made.
+#[derive(Clone, Debug)]
+struct Change {
+    what: What,
+    label: String,
+    /// Its edits, in a copy: what is offered to the owner.
+    entries: Vec<Entry>,
+}
+
 /// The changes `change` made, for `undo` and `redo` to take in turn.
 #[derive(Debug, Default)]
 pub(in crate::api) struct Made {
-    done: Vec<(What, String)>,
-    undone: Vec<(What, String)>,
+    done: Vec<Change>,
+    undone: Vec<Change>,
 }
 
 impl Made {
-    pub(super) fn add(&mut self, what: What, label: String) {
-        self.done.push((what, label));
+    pub(super) fn add(&mut self, what: What, label: String, entries: Vec<Entry>) {
+        self.done.push(Change { what, label, entries });
         // As every Undo here: something new ends what could be made again.
         self.undone.clear();
     }
 
     /// Forgets the changes the owner took back in the window.
     fn sync(&mut self, app: &App) {
-        self.done.retain(|(what, label)| match what {
+        self.done.retain(|Change { what, label, .. }| match what {
             What::Map(step) => app.step_is_made(*step),
             What::Strings => app.string_drafts.steps(true).any(|name| name == label),
         });
+    }
+
+    /// Every edit that stands, in the order they were made.
+    pub(super) fn entries(&mut self, app: &App) -> Vec<Entry> {
+        self.sync(app);
+        self.done.iter().flat_map(|change| change.entries.iter().cloned()).collect()
+    }
+
+    /// The newest step of each change of the level.
+    pub(super) fn steps(&self) -> Vec<u64> {
+        self.done.iter().filter_map(|change| match change.what {
+            What::Map(step) => Some(step),
+            What::Strings => None,
+        }).collect()
     }
 }
 
@@ -56,16 +80,17 @@ pub(super) fn call(desk: &mut Desk, p: &P) -> Result<Answer, RpcError> {
         "redo" => step(desk, p, false),
         "unsaved" => unsaved(desk, p),
         "saved" => saved(desk, p),
+        "offer" => copy::offer(desk, p),
         _ => steps(desk, p),
     }
 }
 
 fn steps(desk: &mut Desk, p: &P) -> Result<Answer, RpcError> {
     let limit = p.opt_usize("limit")?.unwrap_or(20);
-    let Desk { api, app } = desk;
+    let Desk { api, app, .. } = desk;
     api.made.sync(app);
     let names = |undo| app.edit_steps(undo, limit).iter().map(|name| cut_text(name, 80)).collect::<Vec<_>>();
-    let mine: Vec<&str> = api.made.done.iter().rev().take(limit).map(|(_, label)| label.as_str()).collect();
+    let mine: Vec<&str> = api.made.done.iter().rev().take(limit).map(|change| change.label.as_str()).collect();
     let data = json!({"undo": names(true), "redo": names(false), "made_with_change": mine});
     let says = format!("{} steps can be undone where the owner is, the newest first.", names(true).len());
     Ok(Answer::new(says, data).next("do undo takes back the newest of made_with_change."))
@@ -78,7 +103,7 @@ fn step(desk: &mut Desk, p: &P, undo: bool) -> Result<Answer, RpcError> {
     for _ in 0..asked {
         desk.api.made.sync(desk.app);
         let made = &desk.api.made;
-        let Some((what, label)) = (if undo { made.done.last() } else { made.undone.last() }).cloned() else {
+        let Some(Change { what, label, .. }) = (if undo { made.done.last() } else { made.undone.last() }).cloned() else {
             why = Some(if undo { "Nothing else made with change is left to undo." } else { "Nothing else is left to do again." });
             break;
         };

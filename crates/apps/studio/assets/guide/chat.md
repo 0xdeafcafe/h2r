@@ -1,7 +1,7 @@
 # Chat and review
 Ask Claude or Codex to do a piece of work in ick, then look at what it made and decide. It works on what you have open, with your own account. Nothing it sends for review counts until you accept it.
 
-opens: *View > Chat*; *View > Review*; `Cmd+K`, then say what you want
+opens: *View > Chat*; *View > Review*; *Tools > Settings*; `Cmd+K`, then say what you want
 keys:
 next: packages = what a change belongs to; picture = pictures made from words; wrong = undo what you do not want
 
@@ -17,7 +17,8 @@ next: packages = what a change belongs to; picture = pictures made from words; w
 2. *Ask*: Press `Cmd+K`, type what you want and press `Enter`. When no command goes by that name, it goes to the Chat.
 3. *Look at what it made*: Open *Review* and press a row. What it is about opens beside it.
 4. *Decide*: *Accept* keeps it. *Discard* leaves it out.
-5. *Send it back*: Write what to change and press *Send*. For a picture, change the words and press *Make it again*.
+5. *Keep it off your level*: Turn on *Work in a copy* in *Tools > Settings*. Its edits then come to *Review* as one set, and a field you have changed since is yours unless you press *Take the change*.
+6. *Send it back*: Write what to change and press *Send*. For a picture, change the words and press *Make it again*.
 
 ## What only you can do
 - Accept or keep what was made, turn a package on, and send one out.
