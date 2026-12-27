@@ -21,7 +21,7 @@ use super::{MethodDef, P, Provider, Reply, RpcError, def, err};
 use crate::App;
 use crate::app::bitmap_preview::{Mode, RENDERED_UNAVAILABLE, Shape, Subject, User, role_json};
 use crate::app::model_view::{Orbit, Preset};
-use crate::app::pixels::{Pen, View, tag_text};
+use crate::app::pixels::{Pen, Sides, View, tag_text};
 use crate::app::{Action, Doc, tag_api};
 
 /// Most texels a `level` read returns.
@@ -83,9 +83,9 @@ const KEEP: MethodDef = def(
 );
 const VIEW: MethodDef = def(
     m::PIXELS_VIEW,
-    "What the Picture page shows of the picture in front, or show something else: for a capture with `shell.capture`, which has it from the next frame. With no params it is only read. `view` paint is the picture flat, wrap has what wears it beside it with its outline over the picture, and make has pictures made. `look` is what the faces in Wrap show: own (the picture), checker (squares) or stretch (how far each pulls it); nothing can be painted with the last two. `subject` picks what wears it, as in bitmap.preview, whose camera this is too: `side` looks at one side of it and shows all of it again, then `yaw` and `pitch` (radians) and `zoom` (times the framing distance, 0.05 to 5) turn it. `tag` opens the page on a bitmap of the open map. `in_front` says whether the page was drawn in the last frame with a picture on it; `side` is null for a camera that was turned",
-    r#"{"tag?":"string (bitm:<path> or the path)","view?":"paint|wrap|make","look?":"own|checker|stretch","subject?":"auto|first|sphere|cube|plane|<user tag>","side?":"three_quarter|front|back|left|right|top","yaw?":"number","pitch?":"number","zoom?":"number"}"#,
-    r#"{"tag":"string","image":"integer","copy":"integer","view":"paint|wrap|make","look":"own|checker|stretch","subject":"{kind:shape,shape}|{kind:user,tag}","side":"string|null","yaw":"number","pitch":"number","zoom":"number","in_front":"boolean"}"#,
+    "What the Picture page shows of the picture in front, or show something else: for a capture with `shell.capture`, which has it from the next frame. With no params it is only read. `view` paint is the picture to paint on, wrap has how what wears it lies on it over the picture, and make has pictures made. `sides`, of paint and of wrap each on its own, is flat (the picture alone), both (what wears it beside it) or model (that alone); paint starts flat and wrap with both. `look` is what the faces in Wrap show: own (the picture), checker (squares) or stretch (how far each pulls it); nothing can be painted with the last two. `subject` picks what wears it, as in bitmap.preview, whose camera this is too: `side` looks at one side of it and shows all of it again, then `yaw` and `pitch` (radians) and `zoom` (times the framing distance, 0.05 to 5) turn it. `tag` opens the page on a bitmap of the open map. `in_front` says whether the page was drawn in the last frame with a picture on it; `side` is null for a camera that was turned",
+    r#"{"tag?":"string (bitm:<path> or the path)","view?":"paint|wrap|make","sides?":"flat|both|model","look?":"own|checker|stretch","subject?":"auto|first|sphere|cube|plane|<user tag>","side?":"three_quarter|front|back|left|right|top","yaw?":"number","pitch?":"number","zoom?":"number"}"#,
+    r#"{"tag":"string","image":"integer","copy":"integer","view":"paint|wrap|make","sides":"flat|both|model","look":"own|checker|stretch","subject":"{kind:shape,shape}|{kind:user,tag}","side":"string|null","yaw":"number","pitch":"number","zoom":"number","in_front":"boolean"}"#,
     r#"{"view":"wrap","look":"checker","side":"left"}"#,
 );
 const PREVIEW: MethodDef = def(
@@ -633,6 +633,10 @@ fn turned(mut orbit: Orbit, p: &P, far: f32) -> Result<Orbit, RpcError> {
 fn view(app: &mut App, p: &P) -> Reply {
     // All of it is read before any of it is done: a refusal changes nothing.
     let to = p.opt_str("view")?.map(|v| View::parse(v).ok_or_else(|| bad(format!("view {v:?}: paint, wrap or make")))).transpose()?;
+    let sides = p.opt_str("sides")?.map(|v| Sides::parse(v).ok_or_else(|| bad(format!("sides {v:?}: flat, both or model")))).transpose()?;
+    if sides.is_some() && to.unwrap_or(app.pixels.page.view) == View::Make {
+        return Err(bad("sides: Make has the picture alone, paint and wrap have two sides"));
+    }
     let look = p.opt_str("look")?.map(look_of).transpose()?;
     let side = p.opt_str("side")?;
     let side = side.map(|s| Preset::parse(s).ok_or_else(|| bad(format!("side {s:?}: {}", Preset::ALL.map(Preset::id).join(", "))))).transpose()?;
@@ -662,12 +666,16 @@ fn view(app: &mut App, p: &P) -> Reply {
     let page = &mut app.pixels.page;
     page.view = to.unwrap_or(page.view);
     page.look = look.unwrap_or(page.look);
+    if let Some(sides) = sides {
+        page.show(sides);
+    }
     let page = *page;
     Ok(json!({
         "tag": tag,
         "image": app.pixels.at.image,
         "copy": app.pixels.copy,
         "view": page.view.id(),
+        "sides": page.sides().id(),
         "look": page.look.id(),
         "subject": app.bitmap_preview_subject(&users).json(),
         "side": Preset::of(&orbit).map(Preset::id),

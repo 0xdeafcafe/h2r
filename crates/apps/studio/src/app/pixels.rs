@@ -201,18 +201,76 @@ impl View {
     }
 }
 
+/// Which of the two sides of the work are in front in Paint and in Wrap.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sides {
+    /// The picture alone.
+    Flat,
+    /// The picture, and what wears it beside it.
+    Both,
+    /// What wears it alone.
+    Model,
+}
+
+impl Sides {
+    pub const ALL: [Self; 3] = [Self::Flat, Self::Both, Self::Model];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Flat => "flat",
+            Self::Both => "both",
+            Self::Model => "model",
+        }
+    }
+
+    pub fn parse(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|v| v.id() == id)
+    }
+
+    /// The one after it, round.
+    pub fn next(self) -> Self {
+        Self::ALL[(self as usize + 1) % Self::ALL.len()]
+    }
+}
+
 /// What the Picture page shows. It is here for `pixels.view`, which picks it
 /// as the page's own switches do.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug)]
 pub struct Page {
     pub view: View,
+    /// The sides in Paint, and the sides in Wrap.
+    sides: [Sides; 2],
     /// What the faces that wear the picture show in Wrap.
     pub look: Look,
     /// Whether it draws in this frame, and did in the last.
     drawn: [bool; 2],
 }
 
+impl Default for Page {
+    fn default() -> Self {
+        Self { view: View::default(), sides: [Sides::Flat, Sides::Both], look: Look::default(), drawn: [false; 2] }
+    }
+}
+
 impl Page {
+    /// The sides that are in front. Make has the picture alone.
+    pub fn sides(&self) -> Sides {
+        match self.view {
+            View::Paint => self.sides[0],
+            View::Wrap => self.sides[1],
+            View::Make => Sides::Flat,
+        }
+    }
+
+    /// Has `sides` in front, in this view from here on.
+    pub fn show(&mut self, sides: Sides) {
+        match self.view {
+            View::Paint => self.sides[0] = sides,
+            View::Wrap => self.sides[1] = sides,
+            View::Make => {}
+        }
+    }
+
     /// The page draws a picture in this frame.
     pub fn draws(&mut self) {
         self.drawn[0] = true;

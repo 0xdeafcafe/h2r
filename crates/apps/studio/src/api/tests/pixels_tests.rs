@@ -291,6 +291,7 @@ fn what_the_page_shows_is_picked_and_read_back() {
 
     let v = call(&mut api, &mut app, m::PIXELS_VIEW, json!({"view": "wrap", "look": "stretch", "subject": "cube", "side": "left", "zoom": 0.5}));
     assert_eq!((&v["view"], &v["look"], &v["side"], &v["zoom"]), (&json!("wrap"), &json!("stretch"), &json!("left"), &json!(0.5)));
+    assert_eq!((&usual["sides"], &v["sides"]), (&json!("flat"), &json!("both")));
     assert_eq!(v["subject"], json!({"kind": "shape", "shape": "cube"}));
     assert_eq!(call(&mut api, &mut app, m::PIXELS_VIEW, json!({})), v, "and it stays so");
     let turned = call(&mut api, &mut app, m::PIXELS_VIEW, json!({"yaw": 2.0, "pitch": 9.0}));
@@ -301,6 +302,8 @@ fn what_the_page_shows_is_picked_and_read_back() {
         (json!({"view": "make", "look": "squares"}), "checker"),
         (json!({"view": "form"}), "paint, wrap or make"),
         (json!({"view": "make", "side": "inside"}), "three_quarter"),
+        (json!({"view": "make", "sides": "both"}), "Make has the picture alone"),
+        (json!({"sides": "left"}), "flat, both or model"),
         (json!({"tag": "bitm:not\\here", "view": "make"}), "not in the open map"),
         (json!({"subject": "weap:not\\here", "view": "make"}), "a user of the bitmap"),
     ] {
@@ -309,6 +312,12 @@ fn what_the_page_shows_is_picked_and_read_back() {
         assert!(e.message.contains(says), "{bad}: {}", e.message);
     }
     assert_eq!(call(&mut api, &mut app, m::PIXELS_VIEW, json!({})), turned);
+
+    // Paint and Wrap each keep the sides they were given.
+    let sides = |v: Value| v["sides"].clone();
+    assert_eq!(sides(call(&mut api, &mut app, m::PIXELS_VIEW, json!({"view": "paint", "sides": "model"}))), "model");
+    assert_eq!(sides(call(&mut api, &mut app, m::PIXELS_VIEW, json!({"view": "wrap"}))), "both");
+    assert_eq!(sides(call(&mut api, &mut app, m::PIXELS_VIEW, json!({"view": "paint"}))), "model");
 }
 
 #[test]
