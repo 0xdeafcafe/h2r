@@ -121,12 +121,20 @@ struct PaintStats {
 // fine step is the item's shortest (`cp.march.z`: a share of the layer's
 // thickness, and short enough that a full cloud's optical depth over it
 // stays at 0.5) or DT_GROWTH of the distance, whichever is longer, so far
-// cloud takes longer steps. EMPTY_RUN fine steps without cloud go back to
-// coarse ones.
+// cloud takes longer steps. EMPTY_RUN fine steps without cloud, each
+// EMPTY_STEP long, go back to coarse ones. A fine step that finds cloud has
+// passed its face: FACE_HALVINGS halvings of what it stepped over find it, and
+// the steps grow from there, FACE_STEP of a fine one and each FACE_GROWTH times
+// the last, so a rim is a slope and not hit or missed, and a lit face takes its
+// light at the face and not half a step in.
 const COARSE: f32 = 3.0;
 const MAX_STEPS: i32 = 128;
 const DT_GROWTH: f32 = 0.035;
-const EMPTY_RUN: i32 = 6;
+const EMPTY_RUN: i32 = 9;
+const EMPTY_STEP: f32 = 1.3;
+const FACE_HALVINGS: i32 = 2;
+const FACE_STEP: f32 = 0.6;
+const FACE_GROWTH: f32 = 2.0;
 // A sample's footprint is the march texel's cone at its distance, or
 // FOOT_STEP of the step if that is longer: the volumes' mip levels follow
 // the pixel, so the strands stay sharp where the eye resolves them.
@@ -428,9 +436,11 @@ fn tone_capped(c: vec3f, dir: vec3f, white: f32) -> vec3f {
 // The haze's share of a cloud `dist` world units away, for a march
 // reaching `reach`: aerial perspective. It takes that share of the cloud's
 // colour to the sky cube's along the ray, and that share of its cover
-// away, so a far cloud thins into the painted sky behind it.
+// away, so a far cloud thins into the painted sky behind it. It goes by the
+// square of the distance: a cloud overhead stays white.
 fn haze(dist: f32, reach: f32) -> f32 {
-    return HAZE * (1.0 - exp(-dist / max(HAZE_REACH * reach, 1.0)));
+    let x = dist / max(HAZE_REACH * reach, 1.0);
+    return HAZE * (1.0 - exp(-x * x));
 }
 
 // The share of the coverage kept `dist` world units across the ground
@@ -942,7 +952,7 @@ const CELL_PUSH: f32 = 0.18;
 const CELL_FINE: f32 = 1.1;
 const CELL_MIP: f32 = 1.0;
 // The sun's light over the sky's.
-const SUNLIT: f32 = 1.6;
+const SUNLIT: f32 = 2.0;
 // A closed deck: its body under the noise, the light under its rolls and its
 // thin places, and how far its light is the sun's hue alone.
 const DECK_BODY: f32 = 0.65;
@@ -1189,11 +1199,17 @@ fn direction_hash(dir: vec3f, seed: u32) -> f32 {
     return unit(hash3(bitcast<vec3u>(cell), seed));
 }
 
-// The march's dither in 0..1: the direction's hash, moved on by the golden
-// ratio each frame so the history averages the steps.
+// The march's dither in 0..1: a lattice over the ray's world direction in
+// cells of a march texel's angle, so texels side by side start evenly apart
+// and the resolve's tent adds them up, moved on by the golden ratio each time
+// the texel is marched (every fourth frame).
 fn dither(dir: vec3f) -> f32 {
-    return fract(direction_hash(dir, 7u) + cp.depth.w * 0.61803398875);
+    let cell = fract(floor(dir / max(cone(), 1e-5)) * DITHER);
+    return fract(cell.x + cell.y + cell.z + floor(cp.depth.w * 0.25) * 0.61803398875);
 }
+
+// The steps of a lattice that fills three dimensions evenly.
+const DITHER: vec3f = vec3f(0.8191725, 0.6710436, 0.5497005);
 
 struct Marched {
     @location(0) colour: vec4f,
@@ -1222,6 +1238,7 @@ fn march_layer(px: vec2f, stored: f32) -> Marched {
     // a coarse step that lands in cloud backs up one and goes on fine, and
     // EMPTY_RUN fine steps without cloud go back to coarse. A step is the
     // item's shortest or DT_GROWTH of the distance, whichever is longer.
+    // Nothing goes back over ground searched already (`done`).
     let dt0 = cp.march.z / len;
     let spread = cone();
     let sun_dir = to_sun();
@@ -1249,6 +1266,13 @@ fn march_layer(px: vec2f, stored: f32) -> Marched {
     var light = vec3f(0.0);
     var lit = 0.0;
     var front = 0.0;
+    var done = r.x;
+    // The step's share of a fine one, 0 in clear sky; the halvings left to
+    // the face between `clear` and `solid`.
+    var part = 0.0;
+    var seek = 0;
+    var clear = 0.0;
+    var solid = 0.0;
     for (var i = 0; i < MAX_STEPS; i++) {
         if trans <= cp.march.y * 1.001 || t >= r.y {
             break;
@@ -1266,7 +1290,8 @@ fn march_layer(px: vec2f, stored: f32) -> Marched {
             } else if cloud_in(w, wc, NO_LARGE, SHAPE, foot, 0.0).x > 0.0 {
                 coarse = false;
                 empty = 0;
-                t = max(t - big, r.x);
+                part = 0.0;
+                t = max(t - big, done);
             } else {
                 t += big;
             }
@@ -1275,8 +1300,25 @@ fn march_layer(px: vec2f, stored: f32) -> Marched {
         let large = large_at(w, foot);
         let near = 1.0 - smoothstep(0.75 * detail_reach, detail_reach, dist);
         let c = cloud_in(w, wc, large, EDGE_FINE, foot, near);
+        if part <= 0.0 && (seek > 0 || c.x > 0.0) {
+            if seek == 0 {
+                seek = FACE_HALVINGS + 1;
+                clear = done;
+            }
+            if c.x > 0.0 {
+                solid = t;
+            } else {
+                clear = t;
+            }
+            seek -= 1;
+            t = select(solid, 0.5 * (clear + solid), seek > 0);
+            part = select(0.0, FACE_STEP, seek == 0);
+            continue;
+        }
         if c.x > 0.0 {
             empty = 0;
+            let step = dt * part;
+            part = min(part * FACE_GROWTH, 1.0);
             let sigma = c.x * cp.layer.w;
             let od = light_depth(w, sun_dir, wc, large, foot, near);
             let sun = sun_scatter(od, cos_sun, cp.light2.y, cp.light2.w, powder_dim(c.x, od, cos_sun, cp.light2.x));
@@ -1298,20 +1340,24 @@ fn march_layer(px: vec2f, stored: f32) -> Marched {
             let shown = mix(s, luma_of(s) * sun_hue, DECK_WHITE * overcast * wc.c.z);
             let open_light = open_sun + open_sky + ground_luma * lift;
             // Never below the floor: a wisp stays see-through.
-            let tr = max(exp(-sigma * dt * len), cp.march.y / trans);
+            let tr = max(exp(-sigma * step * len), cp.march.y / trans);
             // Energy-conserving: what one step scatters, as the step's
             // own extinction lets it (albedo 1).
             light += trans * shown * (1.0 - tr);
             lit += trans * clamp(luma_of(s) / max(open_light, 1e-5), 0.0, 1.0) * (1.0 - tr);
             front += t * trans * (1.0 - tr);
             trans *= tr;
+            t += step;
+            done = t;
         } else {
+            done = t;
+            t += dt * EMPTY_STEP;
+            part = 0.0;
             empty += 1;
             if empty >= EMPTY_RUN {
                 coarse = true;
             }
         }
-        t += dt;
     }
     let white = white_of(luma_of(sun_light), open_sky, cp.light2.y);
     return marched(light, lit, front, trans, dir, len, cos_sun, white);
@@ -1483,6 +1529,12 @@ fn rgb_of(y: vec3f) -> vec3f {
     return vec3f(t + y.y, y.x + y.z, t - y.y);
 }
 
+// How fast the tent over the march's texels falls with the square of their
+// distance, and how far from its value towards their extremes the history may
+// stand: a lone bright texel does not stay.
+const TENT: f32 = 1.0;
+const HELD: f32 = 0.6;
+
 @fragment
 fn fs_resolve(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     let q = vec2i(floor(pos.xy));
@@ -1492,22 +1544,29 @@ fn fs_resolve(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     let s = sparse_of(vec2f(q));
     let m = clamp(vec2i(floor(s)), vec2i(0), last);
     let fresh = all(q == m * 2 + march_phase());
-    let up = textureSampleLevel(tex_a, edge_smp, s / vec2f(dims), 0.0);
-    let current = select(up, textureLoad(tex_a, m, 0), fresh);
-    if cp.wind.w < 0.5 {
-        return current;
-    }
-    let here = vec4f(ycocg(current.rgb), current.a);
-    var lo = here;
-    var hi = here;
+    // The march about this texel under a tent: its texels start their steps
+    // evenly apart (`dither`), so their mean is a march of finer steps.
+    var sum = vec4f(0.0);
+    var weight = 0.0;
+    var lo = vec4f(1e4);
+    var hi = vec4f(-1e4);
     for (var j = -1; j <= 1; j++) {
         for (var i = -1; i <= 1; i++) {
             let n = textureLoad(tex_a, clamp(m + vec2i(i, j), vec2i(0), last), 0);
             let y = vec4f(ycocg(n.rgb), n.a);
             lo = min(lo, y);
             hi = max(hi, y);
+            let off = vec2f(m + vec2i(i, j)) - s;
+            let k = exp(-TENT * dot(off, off));
+            sum += n * k;
+            weight += k;
         }
     }
+    let current = sum / weight;
+    if cp.wind.w < 0.5 {
+        return current;
+    }
+    let here = vec4f(ycocg(current.rgb), current.a);
     // Where this texel's cloud (or, with none, the march's far end) was on
     // last frame's screen.
     let d = ray_at(vec2f(q * i32(cp.march.x)) + 0.5 * cp.march.x);
@@ -1524,11 +1583,11 @@ fn fs_resolve(@builtin(position) pos: vec4f) -> @location(0) vec4f {
         return current;
     }
     let h = textureSampleLevel(tex_b, edge_smp, uv, 0.0);
-    let held = clamp(vec4f(ycocg(h.rgb), h.a), lo, hi);
+    let held = clamp(vec4f(ycocg(h.rgb), h.a), mix(here, lo, HELD), mix(here, hi, HELD));
     let previous = vec4f(max(rgb_of(held.xyz), vec3f(0.0)), held.w);
-    // A texel marched this frame takes its march at the history weight
-    // (`cp.wind.z`); the rest the march upsampled at a quarter of it, so the
-    // history follows the cloud between a texel's marches.
+    // A texel marched this frame takes the march at the history weight
+    // (`cp.wind.z`); the rest at a quarter of it, so the history follows the
+    // cloud between a texel's marches.
     return mix(previous, current, select(0.25 * cp.wind.z, cp.wind.z, fresh));
 }
 
