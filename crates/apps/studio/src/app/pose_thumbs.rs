@@ -75,7 +75,7 @@ impl App {
     pub fn pose_thumb(&mut self, map: &str, object: TagId) -> Thumb<'_> {
         let source = self.source().map(|s| s.path().to_path_buf());
         if self.pose.thumbs.source != source || self.pose.thumbs.asked >= HELD {
-            self.pose.thumbs = Thumbs::of(source);
+            std::mem::replace(&mut self.pose.thumbs, Thumbs::of(source)).cache.leave();
         }
         self.pose.thumbs.cache.poll();
         let at = address(map, object);
@@ -162,6 +162,12 @@ thread_local! {
     /// The worker's map and its device, or why there is none.
     static OPEN: RefCell<Option<OpenMap>> = const { RefCell::new(None) };
     static GPU: RefCell<Option<Result<Device, String>>> = const { RefCell::new(None) };
+}
+
+/// Closes this thread's map, and lets go of its device.
+pub(super) fn let_go() {
+    OPEN.take();
+    GPU.take();
 }
 
 /// `f` of the map at `home`, which stays open on this thread until another
