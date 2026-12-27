@@ -14,9 +14,10 @@
 //! ```
 //!
 //! The first picture that asks reads the level on a worker. Until it is in,
-//! the pictures are in daylight. Then they are where the level's first
-//! player starts, or in the best light of its starts and camera points when
-//! that start is in the shade ([`own`]).
+//! the pictures are in daylight. On the grid and the plain backdrop they stay
+//! there. With the level behind them they are where its first player starts,
+//! or in the best light of its starts and camera points when that start is in
+//! the shade ([`own`]).
 
 use std::sync::Arc;
 
@@ -27,6 +28,7 @@ use tags::object::Context;
 
 use super::App;
 use super::art_reads::{LightKey, SCENERY};
+use super::pose_background::Backdrop;
 use super::pose_level::stage_way;
 use super::pose_spots::{Spot, SpotKind, level_spots};
 use crate::viewport::level::Loading;
@@ -218,13 +220,16 @@ impl App {
         lights
     }
 
-    /// The light the pictures are in: the one picked while the level has it,
-    /// else the level's own ([`own`]), else [`DAYLIGHT`].
+    /// The light the pictures are in: the one picked while the level has it.
+    /// With none picked, the level's own ([`own`]) where the level is behind
+    /// them, and else [`DAYLIGHT`]: on the grid nothing says why a thing
+    /// would be dark.
     pub(crate) fn object_light(&self) -> Light {
         let all = self.object_light_choices();
         let picked = self.object_lights.picked.as_deref();
         let named = all.iter().find(|l| picked == Some(l.name.as_str()));
-        named.or_else(|| own(&all)).cloned().unwrap_or_else(Light::daylight)
+        let level = || (self.model_view.backdrop == Backdrop::Level).then(|| own(&all)).flatten();
+        named.or_else(level).cloned().unwrap_or_else(Light::daylight)
     }
 
     /// The floor of [`Self::object_light`], bit for bit: a picture's key.

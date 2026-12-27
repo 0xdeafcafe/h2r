@@ -369,7 +369,8 @@ mod tests {
     #[test]
     fn a_ring_is_seen_from_the_near_side_and_dragged_along() {
         let skin = boxed();
-        let orbit = Orbit::from(Preset::ThreeQuarter);
+        // From high enough that the top is not seen from its edge.
+        let orbit = Orbit { pitch: 0.7, ..Orbit::from(Preset::ThreeQuarter) };
         let along = [0.0, 0.0, 1.0];
         let laid = skin.striped(&ring(along, 0.0)).unwrap();
         let seen = skin.seen_bands(&laid.lines, &orbit, SIZE).len();
