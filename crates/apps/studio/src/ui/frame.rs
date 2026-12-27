@@ -1189,10 +1189,6 @@ impl Studio {
         let (centre, side) = rest.split_x(rest.size[0] - (rest.size[0] * 0.32).clamp(220.0, 360.0));
         let three = [list, centre, side];
         match (app.visible_doc(), app.surface()) {
-            (Some(Doc::Voice), _) => {
-                next(r);
-                super::voices::window(ui, app, &mut self.voices, self.dialogs);
-            }
             (Some(Doc::Forge), _) => {
                 next(r);
                 super::forge_variant::window(

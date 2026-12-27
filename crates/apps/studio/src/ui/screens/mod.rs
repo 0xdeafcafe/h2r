@@ -27,6 +27,8 @@ mod shortcuts;
 pub(in crate::ui) mod sound;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod tag;
+#[cfg(feature = "native")]
+pub(in crate::ui) mod voice;
 /// Not the browser's yet: it draws `browser_world` until this names nothing
 /// the browser lacks.
 #[cfg(feature = "native")]
@@ -45,6 +47,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(rig::Rig::default()),
         Box::new(effect::EffectScreen::default()),
         Box::new(sound::Sound::default()),
+        Box::new(voice::Voice::default()),
         Box::new(tag::Tag::default()),
         Box::new(game_type::GameType::default()),
     ]

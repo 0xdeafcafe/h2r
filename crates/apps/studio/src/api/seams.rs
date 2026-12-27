@@ -89,7 +89,9 @@
 //!   `voice.commit`, `voice.characters`, `voice.dataset.build`,
 //!   `voice.dataset.status`, `voice.clone.train` and `voice.clone.say`
 //!   ([`super::voice`], [`super::voice_clone`]) over `app::announcer`
-//!   and `app::voices`.
+//!   and `app::voices`; the Voice screen's `voice.state`, `voice.lines` and
+//!   the rest ([`super::voice_screen`]) over `app::voice_setup`,
+//!   `voice_lines`, `voice_made` and `voice_cast`.
 //! - **New map**: `map.new` builds a starter map and opens it
 //!   ([`super::new_map`], `app::new_map`, the `starter_map` crate).
 //!
@@ -393,6 +395,7 @@ pub fn register(api: &mut Api) {
     // New lines: a character's clone says a line the disc lacks, the Chat
     // writes it, Keep adds it to the package (app::new_line).
     api.register(Box::new(super::voice_newline::VoiceNewLine));
+    api.register(Box::new(super::voice_screen::VoiceScreen));
     // voice.inventory: what the sources hold for voice datasets, read only
     // (app::voice_inventory).
     api.register(Box::new(super::voice_inventory::VoiceInventory));

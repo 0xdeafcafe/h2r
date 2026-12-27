@@ -122,7 +122,6 @@ mod lipsync_face;
 mod music;
 pub(crate) mod sky;
 pub(crate) mod anim;
-mod voices;
 pub mod scripts;
 /// The shared loading, empty, error and stale widgets.
 pub(crate) mod states;
@@ -314,8 +313,6 @@ pub struct Studio {
     anim: anim::AnimUi,
     /// The Rig screen's picture of its character, and its dialogs.
     pose: pose::PoseUi,
-    /// The voice document (`Doc::Voice`): the announcer and the clones.
-    voices: voices::VoicesUi,
     playtest_ui: playtest::PlaytestUi,
     /// The Forge map variant document (`Doc::Forge`).
     forge_variant: forge_variant::ForgeVariantUi,
@@ -503,7 +500,6 @@ impl Studio {
             pixels: pixels::PixelsUi::default(),
             anim: anim::AnimUi::default(),
             pose: pose::PoseUi::default(),
-            voices: voices::VoicesUi::default(),
             playtest_ui: playtest::PlaytestUi::default(),
             forge_variant: Default::default(),
             forge_palette: Default::default(),
@@ -861,6 +857,9 @@ impl Studio {
         let map = app.surface().is_map() && level_shown;
         if screens::cinematic::has_keys(app) {
             return Context::Cinematic;
+        }
+        if screens::voice::has_keys(app) {
+            return Context::Voice;
         }
         if screens::sound::has_keys(app) {
             return Context::Sound;
@@ -1342,7 +1341,7 @@ impl Studio {
             && !self.viewport.looking()
             && !io.key_alt()
             && app.surface() == Surface::Scene
-            && !matches!(context, Context::Cinematic | Context::Sound)
+            && !matches!(context, Context::Cinematic | Context::Sound | Context::Voice)
             && self.viewport.hovered()
         {
             tool_options::nudge_keys(ui, app, self.viewport.local, actions);

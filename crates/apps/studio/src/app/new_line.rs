@@ -1,16 +1,15 @@
-//! New lines: a game character says a line that is not on the disc, in
-//! its own voice, and the line becomes a sound of the open package. One
-//! **draft** is one new line: a character, the text (typed, or written by
-//! the Chat), three **takes** of the local clone, and **Keep**. A voice
-//! needs a one-time **setup** first (its dataset from the user's disc, the
-//! local model, the fine-tune), a chain of the jobs `app::voices` runs.
-//! docs/apps/studio/voice-cloning.md, "New lines"; the agent API's
-//! `voice.newline.*`; the sound editor's **New line**
-//! (`ui/voices/new_line.rs`).
+//! New lines: a voice says a line that is not on the disc, and the line
+//! becomes a sound of the open package. One **draft** is one new line: a
+//! voice, the text (typed, or written by the Chat), its **takes**
+//! (`app::voice_takes`), and **Keep**. A voice is set up first (its lines
+//! from the user's disc, their words, what it learns), in steps of the jobs
+//! `app::voices` runs. docs/apps/studio/voice-cloning.md, "New lines"; the
+//! agent API's `voice.newline.*`; the Voice screen (`ui/screens/voice`).
 //!
 //! Nothing here leaves the machine except the request to the Chat, which
 //! carries the character's name, the scene the user wrote and the tag's
-//! path, never a dataset line or any audio.
+//! path, never a dataset line or any audio, and the text of a line the
+//! announcer says, which Fish Audio is sent.
 
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -18,10 +17,12 @@ use std::time::Instant;
 use serde_json::{Value, json};
 
 use super::App;
-use super::announcer::{SayParams, Said};
+use super::announcer::Said;
 use super::voice_batch::RowState;
+use super::voice_takes::{self, Becomes, How, engine_of};
+use super::voices::ANNOUNCER;
 use crate::voice::dataset::{self, CHARACTERS, Line};
-use crate::voice::{Engine, VoiceError};
+use crate::voice::VoiceError;
 
 /// Takes a **Generate** makes.
 pub const TAKES: usize = 3;
@@ -32,8 +33,6 @@ pub const MAX_VARIANTS: usize = 12;
 /// The data item that records the subtitle of every kept line.
 pub const RECORD: &str = "dialogue/new-lines.json";
 
-/// How fast each take is asked: a different pace is a different line.
-const SPEEDS: [f32; TAKES] = [1.0, 0.94, 1.06];
 
 // ---------- the Chat ----------
 
@@ -208,12 +207,12 @@ impl Setup {
     }
 }
 
-/// A voice as the New line picker lists it.
+/// A voice as `voice.newline.voices` lists it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct VoiceState {
-    pub id: &'static str,
-    pub name: &'static str,
-    /// `not trained`, `training` or `ready`.
+    pub id: String,
+    pub name: String,
+    /// `not trained`, `training`, `not ready` or `ready`.
     pub state: &'static str,
     /// The words under the name: the step in progress, or what is missing.
     pub detail: String,
@@ -228,7 +227,7 @@ pub struct VoiceState {
 /// One of the takes of a draft.
 #[derive(Clone, Debug)]
 pub struct Take {
-    /// 1 to [`TAKES`].
+    /// 1 to [`voice_takes::MAX_TAKES`].
     pub n: usize,
     /// The text said (the draft's text when it was asked).
     pub text: String,
@@ -237,7 +236,8 @@ pub struct Take {
     /// The dataset clip whose delivery it copies.
     pub reference: Option<String>,
     pub speed: f32,
-    fresh: bool,
+    /// Which of the ways to say it ([`crate::voice::Request::seed`]).
+    pub seed: u64,
 }
 
 /// A line kept into a package.
@@ -247,7 +247,8 @@ pub struct Kept {
     pub tag: String,
     pub package: String,
     pub file: String,
-    pub subtitle: String,
+    /// `None`: its words are not shown.
+    pub subtitle: Option<String>,
 }
 
 /// One new line.
@@ -261,7 +262,11 @@ pub struct Draft {
     pub text: String,
     pub variants: Vec<String>,
     pub ask: Option<Arc<Mutex<Asked>>>,
+    pub how: How,
     pub takes: Vec<Take>,
+    /// The take Space plays and Return keeps.
+    pub picked: Option<usize>,
+    pub becomes: Becomes,
     pub kept: Vec<Kept>,
 }
 
@@ -288,8 +293,10 @@ pub struct NewLines {
     next_id: u64,
     pub setups: Vec<Setup>,
     sender: Arc<dyn ChatSend>,
-    /// The draft the sound editor's pane shows, per game sound.
+    /// The draft the Voice screen shows.
     pub open: Option<u64>,
+    /// The take that is being said.
+    pub(super) saying: Option<voice_takes::Saying>,
 }
 
 impl Default for NewLines {
@@ -300,6 +307,7 @@ impl Default for NewLines {
             setups: Vec::new(),
             sender: Arc::new(RushSend),
             open: None,
+            saying: None,
         }
     }
 }
@@ -464,27 +472,31 @@ pub fn references(lines: &[Line]) -> Vec<String> {
     out
 }
 
-fn character_name(id: &str) -> Option<&'static str> {
-    CHARACTERS.iter().find(|c| c.id == id).map(|c| c.name)
-}
 
 impl App {
     // ---- the voices ----
 
-    /// What each character's voice is: `not trained`, `training` or
+    /// What each voice is: `not trained`, `training`, `not ready` or
     /// `ready`, with the step it is at.
     pub fn new_line_voices(&self) -> Vec<VoiceState> {
-        CHARACTERS.iter().map(|c| self.new_line_voice(c.id).expect("a character")).collect()
+        CHARACTERS
+            .iter()
+            .map(|c| c.id.to_owned())
+            .chain(self.own_voices())
+            .filter_map(|id| self.new_line_voice(&id))
+            .collect()
     }
 
     pub fn new_line_voice(&self, id: &str) -> Option<VoiceState> {
-        let c = CHARACTERS.iter().find(|c| c.id == id)?;
-        let s = self.voice_status(c.id)?;
-        let setup = self.voices.new_lines.setup(c.id).filter(|s| s.step.running());
+        let s = self.voice_status(id)?;
+        let setup = self.voices.new_lines.setup(id).filter(|s| s.step.running());
         let backend = self.voices.backend();
-        let ready = s.built && (s.tuned || !backend.trains());
+        let ready = id == ANNOUNCER || s.built && (s.tuned || !backend.trains());
+        let cannot = s.built.then(|| self.voice_maker(engine_of(id)).standing(id).say.err()).flatten();
         let (state, detail) = if let Some(su) = setup {
             ("training", self.setup_line(su))
+        } else if let Some(why) = cannot {
+            ("not ready", why)
         } else if ready {
             ("ready", s.label())
         } else if s.built {
@@ -496,8 +508,8 @@ impl App {
             ("not trained", "no dataset yet: it is built from your disc".to_owned())
         };
         Some(VoiceState {
-            id: c.id,
-            name: c.name,
+            id: id.to_owned(),
+            name: self.voice_name(id)?,
             state,
             detail,
             minutes: s.minutes,
@@ -533,9 +545,9 @@ impl App {
         min_minutes: Option<f64>,
     ) -> Result<(), VoiceError> {
         dataset::check_id(character)?;
-        if character_name(character).is_none() {
+        if self.voice_name(character).is_none() {
             return Err(VoiceError::Invalid(format!(
-                "{character:?} is no game character: voice.characters lists them"
+                "{character:?} is no voice: voice.newline.voices lists them"
             )));
         }
         let nl = &mut self.voices.new_lines;
@@ -572,6 +584,7 @@ impl App {
     /// Moves every running setup on by one step, and every take and
     /// first line. True while there is more to do.
     pub fn poll_new_lines(&mut self) -> bool {
+        self.poll_voice_jobs();
         let mut active = false;
         for i in 0..self.voices.new_lines.setups.len() {
             if self.voices.new_lines.setups[i].step.running() {
@@ -581,8 +594,7 @@ impl App {
                 active |= self.voices.new_lines.setups[i].step.running();
             }
         }
-        let samples = self.poll_samples();
-        active | samples | self.poll_takes()
+        active | self.poll_takes()
     }
 
     /// What the training view reads of a step that just ran: when each
@@ -634,47 +646,8 @@ impl App {
             said: None,
             reference: Some(reference),
             speed: 1.0,
-            fresh: false,
+            seed: 0,
         })
-    }
-
-    /// One first line per call, as the takes are said. True while one is
-    /// left.
-    fn poll_samples(&mut self) -> bool {
-        let setups = &self.voices.new_lines.setups;
-        let Some(i) = setups
-            .iter()
-            .position(|s| s.sample.as_ref().is_some_and(|t| matches!(t.state, RowState::Queued | RowState::Running)))
-        else {
-            return false;
-        };
-        let t = setups[i].sample.as_ref().expect("a sample");
-        if t.state == RowState::Queued {
-            self.voices.new_lines.setups[i].sample.as_mut().expect("a sample").state = RowState::Running;
-            return true;
-        }
-        let params = SayParams {
-            text: t.text.clone(),
-            voice: Some(setups[i].character.clone()),
-            engine: Engine::Clone,
-            play: false,
-            reference: t.reference.clone(),
-            ..SayParams::default()
-        };
-        let said = self.voice_say(params);
-        let t = self.voices.new_lines.setups[i].sample.as_mut().expect("a sample");
-        match said {
-            Ok(s) => {
-                t.said = Some(s);
-                t.state = RowState::Done;
-            }
-            Err(e) => t.state = RowState::Failed(e.to_string()),
-        }
-        self.voices
-            .new_lines
-            .setups
-            .iter()
-            .any(|s| s.sample.as_ref().is_some_and(|t| matches!(t.state, RowState::Queued | RowState::Running)))
     }
 
     /// Plays `character`'s first line.
@@ -744,7 +717,7 @@ impl App {
                         Ok(job) => set(self, Step::Transcribe(job)),
                         Err(e) => fail(self, e),
                     },
-                    _ => match self.start_dataset(&character) {
+                    _ => match self.start_dataset(&character, None) {
                         Ok(Some(job)) => set(self, Step::Dataset(Some(job))),
                         Err(e) => fail(self, e),
                         // No source to read on a worker (a lone open
@@ -824,12 +797,10 @@ impl App {
         context: &str,
         text: &str,
     ) -> Result<u64, VoiceError> {
-        if let Some(c) = character {
-            if character_name(c).is_none() {
-                return Err(VoiceError::Invalid(format!(
-                    "character {c:?}: voice.newline.voices lists the characters"
-                )));
-            }
+        if let Some(c) = character
+            && self.voice_name(c).is_none()
+        {
+            return Err(VoiceError::Invalid(format!("character {c:?}: voice.newline.voices lists the voices")));
         }
         let character = character
             .map(str::to_owned)
@@ -845,7 +816,10 @@ impl App {
             text: text.trim().to_owned(),
             variants: Vec::new(),
             ask: None,
+            how: How::default(),
             takes: Vec::new(),
+            picked: None,
+            becomes: Becomes::default(),
             kept: Vec::new(),
         });
         nl.open = Some(id);
@@ -853,7 +827,7 @@ impl App {
     }
 
     /// The draft `id`, or why not.
-    fn draft_of(&mut self, id: u64) -> Result<&mut Draft, VoiceError> {
+    pub(super) fn draft_of(&mut self, id: u64) -> Result<&mut Draft, VoiceError> {
         self.voices
             .new_lines
             .draft_mut(id)
@@ -861,20 +835,26 @@ impl App {
     }
 
     pub fn new_line_set_character(&mut self, id: u64, character: &str) -> Result<(), VoiceError> {
-        if character_name(character).is_none() {
-            return Err(VoiceError::Invalid(format!("{character:?} is no game character")));
+        if self.voice_name(character).is_none() {
+            return Err(VoiceError::Invalid(format!("{character:?} is no voice: voice.newline.voices lists them")));
         }
         let d = self.draft_of(id)?;
         if d.busy() {
             return Err(VoiceError::Busy("its takes are being said".into()));
         }
+        if d.character.as_deref() == Some(character) {
+            return Ok(());
+        }
         d.character = Some(character.to_owned());
+        d.how.like = None;
         d.takes.clear();
+        d.picked = None;
         d.variants.clear();
         Ok(())
     }
 
     pub fn new_line_remove(&mut self, id: u64) {
+        self.new_line_stop(Some(id));
         let nl = &mut self.voices.new_lines;
         nl.drafts.retain(|d| d.id != id);
         if nl.open == Some(id) {
@@ -891,10 +871,11 @@ impl App {
             )
         })?;
         let sender = self.voices.new_lines.sender.clone();
-        let d = self.draft_of(id)?;
-        let Some(c) = d.character.clone() else {
+        let Some(c) = self.draft_of(id)?.character.clone() else {
             return Err(VoiceError::Invalid("pick the character first".into()));
         };
+        let name = self.voice_name(&c).unwrap_or_else(|| c.clone());
+        let d = self.draft_of(id)?;
         if let Some(ctx) = context {
             d.context = ctx.trim().to_owned();
         }
@@ -903,7 +884,7 @@ impl App {
                 "context: say what is happening in the scene, so the lines fit it".into(),
             ));
         }
-        let prompt = chat_prompt(d, character_name(&c).unwrap_or(&c), count.clamp(1, MAX_VARIANTS));
+        let prompt = chat_prompt(d, &name, count.clamp(1, MAX_VARIANTS));
         let state = Arc::new(Mutex::new(Asked::Sending));
         d.ask = Some(state.clone());
         let text = prompt.clone();
@@ -956,116 +937,6 @@ impl App {
         Ok(v)
     }
 
-    /// Queues [`TAKES`] takes of `text` (or the draft's text) in the
-    /// draft's voice. The takes are said one per [`App::poll_new_lines`].
-    pub fn new_line_generate(&mut self, id: u64, text: Option<&str>, takes: usize) -> Result<usize, VoiceError> {
-        let (character, text) = {
-            let d = self.draft_of(id)?;
-            if d.busy() {
-                return Err(VoiceError::Busy("its takes are being said".into()));
-            }
-            if let Some(t) = text {
-                d.text = t.trim().to_owned();
-            }
-            let Some(c) = d.character.clone() else {
-                return Err(VoiceError::Invalid("pick the character first".into()));
-            };
-            if d.text.is_empty() {
-                return Err(VoiceError::Invalid("text: type the line, or write it with the Chat".into()));
-            }
-            if d.text.chars().count() > MAX_TEXT {
-                return Err(VoiceError::Invalid(format!("text: over {MAX_TEXT} characters")));
-            }
-            (c, d.text.clone())
-        };
-        let v = self
-            .voice_status(&character)
-            .ok_or_else(|| VoiceError::Invalid(format!("no voice {character}")))?;
-        if !v.built {
-            return Err(VoiceError::Setup(format!(
-                "{} is not set up: voice.newline.setup builds the voice from your disc first",
-                v.name
-            )));
-        }
-        let refs = dataset::read_manifest(&self.voices_dir().join(&character).join(dataset::MANIFEST))
-            .map(|l| references(&l))
-            .unwrap_or_default();
-        let n = takes.clamp(1, TAKES);
-        let d = self.draft_of(id)?;
-        d.takes = (0..n)
-            .map(|i| Take {
-                n: i + 1,
-                text: text.clone(),
-                state: RowState::Queued,
-                said: None,
-                reference: (!refs.is_empty()).then(|| refs[i % refs.len()].clone()),
-                speed: SPEEDS[i],
-                fresh: false,
-            })
-            .collect();
-        Ok(n)
-    }
-
-    /// Asks take `n` again, instead of the cache.
-    pub fn new_line_retake(&mut self, id: u64, n: usize) -> Result<(), VoiceError> {
-        let d = self.draft_of(id)?;
-        let t = d
-            .takes
-            .iter_mut()
-            .find(|t| t.n == n)
-            .ok_or_else(|| VoiceError::Invalid(format!("take {n}: not made yet")))?;
-        if matches!(t.state, RowState::Queued | RowState::Running) {
-            return Err(VoiceError::Busy("it is being said".into()));
-        }
-        t.fresh = true;
-        t.state = RowState::Queued;
-        t.said = None;
-        Ok(())
-    }
-
-    /// One take per call: a running one is said, else the next queued one
-    /// starts. True while takes are left.
-    fn poll_takes(&mut self) -> bool {
-        let found = self.voices.new_lines.drafts.iter().enumerate().find_map(|(i, d)| {
-            d.takes
-                .iter()
-                .position(|t| t.state == RowState::Running)
-                .map(|j| (i, j))
-        });
-        if let Some((i, j)) = found {
-            let d = &self.voices.new_lines.drafts[i];
-            let t = &d.takes[j];
-            let params = SayParams {
-                text: t.text.clone(),
-                voice: d.character.clone(),
-                engine: Engine::Clone,
-                play: false,
-                fresh: t.fresh,
-                reference: t.reference.clone(),
-                speed: (t.speed != 1.0).then_some(t.speed),
-                ..SayParams::default()
-            };
-            let said = self.voice_say(params);
-            let t = &mut self.voices.new_lines.drafts[i].takes[j];
-            t.fresh = false;
-            match said {
-                Ok(s) => {
-                    t.said = Some(s);
-                    t.state = RowState::Done;
-                }
-                Err(e) => t.state = RowState::Failed(e.to_string()),
-            }
-        } else {
-            for d in &mut self.voices.new_lines.drafts {
-                if let Some(t) = d.takes.iter_mut().find(|t| t.state == RowState::Queued) {
-                    t.state = RowState::Running;
-                    break;
-                }
-            }
-        }
-        self.voices.new_lines.drafts.iter().any(Draft::busy)
-    }
-
     /// Plays take `n`.
     pub fn new_line_play(&mut self, id: u64, n: usize) -> Result<(), String> {
         let s = self
@@ -1084,8 +955,10 @@ impl App {
     }
 
     /// Keeps take `n` as a sound of `package` (default the edit target): a
-    /// `sound` item with the new tag, and the line's subtitle in the
-    /// package's [`RECORD`].
+    /// `sound` item with the draft's tag, or in place of the game's own
+    /// ([`Becomes`]), its subtitle and who made it in the package's
+    /// [`RECORD`], and its class and lip movement beside it. `subtitle` and
+    /// `tag` go before the draft's own.
     pub fn new_line_keep(
         &mut self,
         id: u64,
@@ -1095,28 +968,45 @@ impl App {
         package: Option<&str>,
     ) -> Result<Kept, String> {
         let target = self.save_package(package)?;
-        let (character, from, take) = {
+        let (character, from, take, becomes) = {
             let d = self.voices.new_lines.draft(id).ok_or_else(|| format!("no new line {id}"))?;
             let t = d.take(n).ok_or_else(|| format!("take {n} is not made yet"))?;
             if t.state != RowState::Done || t.said.is_none() {
                 return Err(format!("take {n} has not been said (it is {})", t.state.name()));
             }
-            (d.character.clone().unwrap_or_default(), d.from_tag.clone(), t.clone())
+            (d.character.clone().unwrap_or_default(), d.from_tag.clone(), t.clone(), d.becomes.clone())
         };
         let said = take.said.as_ref().expect("said");
-        let subtitle = subtitle.map(str::trim).filter(|s| !s.is_empty()).unwrap_or(take.text.trim()).to_owned();
-        let tag = match tag.map(str::trim).filter(|t| !t.is_empty()) {
-            Some(t) => t.replace('/', "\\"),
-            None => new_tag(from.as_deref(), &character, &take.text),
+        let given = |s: Option<&str>| s.map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
+        let subtitle = (becomes.words || subtitle.is_some()).then(|| {
+            given(subtitle).or_else(|| given(becomes.subtitle.as_deref())).unwrap_or_else(|| take.text.trim().to_owned())
+        });
+        let (tag, replace) = match given(tag) {
+            Some(t) => (t.replace('/', "\\"), false),
+            None => (becomes.tag(from.as_deref(), &character, &take.text), becomes.replaces.is_some()),
         };
+        if let Some(c) = &becomes.class {
+            ::workspace::import::class_of(c)?;
+        }
+        // The lips are read before anything is written.
+        let bytes = std::fs::read(&said.file).map_err(|e| format!("{}: {e}", said.file.display()))?;
+        let mouth = becomes.mouth(&bytes)?;
+        let maker = self.voice_maker(engine_of(&character)).name();
         let path = self.save_voice_item(&target, &said.file, "", Some(&tag))?;
-        self.record_subtitle(&target, &tag, &character, &take.text, &subtitle, from.as_deref())
-            .map_err(|e| {
-                format!(
-                    "the sound was kept ({}) but its subtitle was not recorded: {e}",
-                    path.display()
-                )
-            })?;
+        let half = |what: &str, e: String| format!("the sound was kept ({}) but {what}: {e}", path.display());
+        let entry = json!({
+            "tag": tag,
+            "character": character,
+            "text": take.text,
+            "subtitle": subtitle,
+            "beside": from,
+            "made": {"by": maker, "voice": character},
+        });
+        self.record_subtitle(&target, &tag, entry).map_err(|e| half("its subtitle was not recorded", e))?;
+        self.keep_settings(&target, &path, &becomes, replace, mouth)
+            .map_err(|e| half("its kind and lip movement were not", e))?;
+        let kept_in = super::voice_made::KeptIn { package: target.clone(), tag: tag.clone() };
+        self.made_kept(&character, &said.file, kept_in).map_err(|e| half("the voice's list was not written", e))?;
         let kept = Kept {
             take: n,
             tag,
@@ -1131,17 +1021,30 @@ impl App {
         Ok(kept)
     }
 
-    /// Writes (or updates) the line's entry in the package's subtitle
-    /// record, a `data` item.
-    fn record_subtitle(
+    /// Writes the kept sound's settings beside its WAV.
+    fn keep_settings(
         &self,
         package: &str,
-        tag: &str,
-        character: &str,
-        text: &str,
-        subtitle: &str,
-        from: Option<&str>,
+        file: &std::path::Path,
+        becomes: &Becomes,
+        replace: bool,
+        mouth: ::sound_edit::Mouth,
     ) -> Result<(), String> {
+        use super::assets::CopyRefusal::{self, Failed, Params, Refused};
+        let why = |e: CopyRefusal| match e {
+            Params(w) | Refused(w) | Failed(w) => w,
+        };
+        let data = self.data_root();
+        let dir = super::sound_import::package_dir(&data, package).map_err(why)?;
+        let source = voice_takes::inside(&dir, file)?;
+        let mut open = super::sound_edit::open(&data, package, &source).map_err(why)?;
+        open.doc = becomes.settings(&open.doc, replace, mouth);
+        open.save().map_err(why)
+    }
+
+    /// Writes (or updates) the line's entry in the package's record of new
+    /// lines, a `data` item.
+    fn record_subtitle(&self, package: &str, tag: &str, entry: Value) -> Result<(), String> {
         use super::package_doc as doc;
         let data = self.data_root();
         let old = doc::item_file(&data, package, content::package::Kind::Data, RECORD)
@@ -1153,13 +1056,6 @@ impl App {
         let lines = v["lines"]
             .as_array_mut()
             .ok_or_else(|| format!("{RECORD}: no \"lines\" list"))?;
-        let entry = json!({
-            "tag": tag,
-            "character": character,
-            "text": text,
-            "subtitle": subtitle,
-            "beside": from,
-        });
         match lines.iter_mut().find(|l| {
             l["tag"].as_str().is_some_and(|t| t.eq_ignore_ascii_case(tag))
         }) {
@@ -1193,6 +1089,7 @@ impl App {
                     "state": t.state.name(),
                     "reference": t.reference,
                     "speed": t.speed,
+                    "seed": t.seed,
                 });
                 if let Some(w) = t.state.why() {
                     v["why"] = json!(w);
@@ -1240,6 +1137,17 @@ impl App {
             "text": d.text,
             "variants": d.variants,
             "ask": ask,
+            "how": {"like": d.how.like, "speed": d.how.speed, "takes": d.how.takes},
+            "becomes": {
+                "tag": d.tag(),
+                "name": d.becomes.name,
+                "replaces": d.becomes.replaces,
+                "class": d.becomes.class.as_deref().unwrap_or(voice_takes::SPOKEN),
+                "words": d.becomes.words,
+                "subtitle": d.becomes.subtitle,
+                "lips": d.becomes.lips.id(),
+            },
+            "picked": d.front().map(|t| t.n),
             "takes": takes,
             "busy": d.busy(),
             "kept": d.kept.iter().map(|k| json!({

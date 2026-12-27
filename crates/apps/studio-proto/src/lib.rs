@@ -616,12 +616,29 @@ pub mod method {
     pub const VOICE_NEWLINE_WRITE: &str = "voice.newline.write";
     pub const VOICE_NEWLINE_OFFER: &str = "voice.newline.offer";
     pub const VOICE_NEWLINE_PICK: &str = "voice.newline.pick";
+    pub const VOICE_NEWLINE_SET: &str = "voice.newline.set";
     pub const VOICE_NEWLINE_GENERATE: &str = "voice.newline.generate";
+    pub const VOICE_NEWLINE_SAY_ALL: &str = "voice.newline.say_all";
     pub const VOICE_NEWLINE_STATUS: &str = "voice.newline.status";
     pub const VOICE_NEWLINE_PLAY: &str = "voice.newline.play";
     pub const VOICE_NEWLINE_KEEP: &str = "voice.newline.keep";
     pub const VOICE_NEWLINE_BATCH: &str = "voice.newline.batch";
     pub const VOICE_NEWLINE_DISCARD: &str = "voice.newline.discard";
+    // The Voice screen: how the voices stand, their lines and what they
+    // made (api/voice_screen.rs).
+    pub const VOICE_STATE: &str = "voice.state";
+    pub const VOICE_READ: &str = "voice.read";
+    pub const VOICE_LISTEN: &str = "voice.listen";
+    pub const VOICE_STOP: &str = "voice.stop";
+    pub const VOICE_LINES: &str = "voice.lines";
+    pub const VOICE_LINE_PLAY: &str = "voice.line.play";
+    pub const VOICE_COMPARE: &str = "voice.compare";
+    pub const VOICE_MADE_OPEN: &str = "voice.made.open";
+    pub const VOICE_MADE_REMOVE: &str = "voice.made.remove";
+    pub const VOICE_CAST_SET: &str = "voice.cast.set";
+    pub const VOICE_CAST_ADD: &str = "voice.cast.add";
+    pub const VOICE_CAST_REMOVE: &str = "voice.cast.remove";
+    pub const VOICE_VIEW: &str = "voice.view";
 
     // Every content check in one list (api/checks.rs).
     pub const CHECK_RUN: &str = "check.run";

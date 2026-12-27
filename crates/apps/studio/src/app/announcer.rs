@@ -126,6 +126,12 @@ pub(crate) struct Ask {
     file: PathBuf,
 }
 
+impl Ask {
+    pub(crate) fn engine(&self) -> Engine {
+        self.p.engine
+    }
+}
+
 /// The loudness a line is brought to, and where it came from.
 #[derive(Clone, Debug)]
 pub struct Target {
@@ -519,6 +525,36 @@ impl App {
             playback,
             ready,
             pcm,
+        })
+    }
+
+    /// A line that was said and saved before, read back from its file.
+    pub(crate) fn said_again(&mut self, engine: Engine, voice: &str, text: &str, file: &Path) -> Result<Said, VoiceError> {
+        let bytes = std::fs::read(file).map_err(|e| VoiceError::Io(format!("{}: {e}", file.display())))?;
+        let pcm = audio::read_wav(&bytes)?;
+        let levels = meter::measure(&pcm.samples, 1, pcm.rate);
+        let target = match engine {
+            Engine::Clone => self.character_target(voice, None),
+            Engine::Fish => self.announcer_target(None),
+        };
+        let verdict = meter::verdict(&levels, target.lufs_spread, target.peak_spread, "the voice's own lines");
+        Ok(Said {
+            text: text.to_owned(),
+            voice: voice.to_owned(),
+            key: String::new(),
+            cached: true,
+            raw: file.to_owned(),
+            file: file.to_owned(),
+            raw_levels: levels,
+            levels,
+            trimmed: audio::Trimmed { head: 0, tail: 0 },
+            gain_db: 0.0,
+            limited: false,
+            target,
+            verdict,
+            playback: Playback::Silent("it was made before".into()),
+            ready: None,
+            pcm: pcm.samples.into(),
         })
     }
 

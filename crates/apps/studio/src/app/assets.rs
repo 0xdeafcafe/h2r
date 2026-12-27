@@ -199,9 +199,9 @@ impl AssetId {
                 Ok(Self::Tag(TagKey::new(group, path.replace('/', "\\"))))
             }
             "package" if !rest.is_empty() => Ok(Self::Package(rest.to_owned())),
-            "voice" if crate::voice::dataset::character(rest).is_some() || rest == super::voices::ANNOUNCER => {
-                Ok(Self::Voice(rest.to_owned()))
-            }
+            // The user's own voices are not in the table: opening one that
+            // is no voice says so ([`App::open_voice`]).
+            "voice" if crate::voice::dataset::check_id(rest).is_ok() => Ok(Self::Voice(rest.to_owned())),
             "forge" => {
                 let (map, file) = rest.split_once(':').ok_or_else(bad)?;
                 if map.is_empty() || file.is_empty() {

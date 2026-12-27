@@ -27,12 +27,9 @@
 //! ([`super::lipsync_face`], docs/apps/studio/rich-editors.md, "Lipsync
 //! face").
 //!
-//! Under all that, for speech alone ([`is_dialogue`]), the **Lines** pane
-//! (`ui::voices::lines::sound_pane`) holds the **New line** draft
-//! (`ui::voices::new_line`: voice, setup, the
-//! Chat's variants, three takes, Keep) and the batch's rows whose target
-//! is this sound, whose said line's waveform draws under the sound's own
-//! on the same axis.
+//! Under all that, for speech alone ([`is_dialogue`]), **Make a new line**
+//! starts one beside this sound, on the Voice screen
+//! (`super::screens::voice`).
 //!
 //! Up front, the header's facts: class, flags by name, and the playback
 //! row's gain, gain spread, pitch bounds and distances. A drag on the
@@ -276,29 +273,30 @@ pub fn window(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, key: 
                 return;
             };
             body(ui, app, gpu, st, id, (app.shown_map_name().map(str::to_owned), id));
-            // The sound's own lines: new takes the voice that says its
-            // path makes, under the sound's waveform on one axis
-            // (docs/apps/studio/studio-flow.md, "Voices and the announcer").
-            // Only speech has them: a dialogue class or a voiced take,
-            // or a sound with lines or a draft already started.
+            // A new line beside this one is the Voice screen's
+            // (docs/apps/studio/design/voice.md). Only speech asks for it: a
+            // dialogue class or a voiced take.
             let speech = match (&st.info, &st.rows) {
                 (Some((_, Ok(info))), Some((_, Ok(rows)))) => is_dialogue(info, rows),
                 (Some((_, Ok(info))), _) => is_dialogue(info, &[]),
                 _ => false,
             };
-            let started = !app.sound_lines(&key.path).is_empty()
-                || app.voices.new_lines.drafts.iter().any(|d| d.from_tag.as_deref() == Some(key.path.as_str()));
-            if !speech && !started {
-                return;
+            if speech {
+                new_line(ui, app, &key.path);
             }
-            let original = st
-                .clip
-                .as_ref()
-                .and_then(|c| c.1.as_ref().ok())
-                .map(|c| c.duration_ms());
-            super::voices::lines::sound_pane(ui, app, &key.path, original);
         });
     drop(pad);
+}
+
+/// The way to the Voice screen, with a line started beside sound `tag`.
+fn new_line(ui: &Ui, app: &mut App, tag: &str) {
+    theme::section_gap(ui);
+    let off = crate::app::links::voice_of(tag).is_none().then_some("No voice here says this sound: make one on the Voice screen, with this sound's folder");
+    if controls::action_off(ui, "Make a new line", "sound-new-line", off)
+        && let Err(why) = app.new_line_beside(tag)
+    {
+        app.error(why.readable());
+    }
 }
 
 /// While a read runs: the shape of what comes (a permutation row and an
