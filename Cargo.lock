@@ -13445,6 +13445,7 @@ dependencies = [
  "water-edit",
  "web-sys",
  "wgpu 30.0.2",
+ "windows-sys 0.61.2",
  "winit",
  "wma",
  "workspace",
