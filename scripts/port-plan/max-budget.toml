@@ -1,4 +1,5 @@
 [analysis]
+exclude_instruction_interiors = true
 bridge_calls = true
 callback_immediates = true
 isolated_pointers = true

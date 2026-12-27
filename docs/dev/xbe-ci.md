@@ -98,6 +98,11 @@ desktop discovery. It passes that file to `--entries` with
 `scripts/port-plan/max-budget.toml`, hooks and learned reconstruction.
 The profile enables `block_loops` to limit duplication of shared paths,
 plus `stack_results` and `partial_cleanup` for call recovery.
+`exclude_instruction_interiors` filters speculative starts inside an
+instruction. The installer retains entries with XMM results and requires
+proof that all 32 XMM lanes are unchanged for indirect bindings. The
+pinned export supplies integer results only in its proof table, so
+indirect bindings stay disabled.
 The list follows the build’s remaining functions as typed ports land.
 
 The dispatch input `job` defaults to `all`. Both export modes skip the clang
