@@ -770,3 +770,41 @@ fn a_mouth_for_what_is_not_there_is_refused_by_name() {
     let found = check_package(&mouths(boom, "takes: []\n"));
     assert!(found[0].what.contains("no take"), "{found:?}");
 }
+
+#[test]
+fn a_looping_sound_of_the_package_plays_the_sounds_before_it() {
+    use crate::loop_file::{LoopFile, TRACKS};
+    use map::build::FixupKind;
+    let mut file = LoopFile::default();
+    file.grow(TRACKS, 1);
+    file.put_sound("tracks[0].sound_loop", "invented\\hum_loop");
+    file.put_sound("tracks[0].sound_out", "invented\\hum_end");
+    file.put("tracks[0].fade_out", 0.25);
+    file.put("distance_bounds", vec![1.0, 20.0]);
+    let text = file.text().unwrap();
+    let wav = wav_of(&sines(1, 22_050, 300));
+    let build_in = |items: [(&str, &str, &str); 3]| {
+        let list = items.map(|(kind, file, tag)| (kind, file, Some(tag), "all"));
+        let files = items.map(|(kind, file, _)| (file, if kind == "tag" { text.as_bytes() } else { wav.as_slice() }));
+        let package = pkg("s", &[], &list, &files);
+        assert_eq!(check_package(&package), vec![]);
+        let mut set = base();
+        build(&mut set, &[package], &target(), None).map(|_| set)
+    };
+    let parts = [("sound", "loop.wav", "invented\\hum_loop"), ("sound", "end.wav", "invented\\hum_end")];
+    let hum = ("tag", "hum.lsnd.yaml", "invented\\hum");
+    let set = build_in([parts[0], parts[1], hum]).unwrap();
+    let id = set.find(FourCC(*b"lsnd"), "invented\\hum").unwrap();
+    let TagPayload::Built(root) = &set.tag(id).unwrap().payload else { panic!("not built") };
+    let float = |bytes: &[u8], at: usize| f32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+    assert_eq!([float(&root.bytes, 0xc), float(&root.bytes, 0x10)], [1.0, 20.0]);
+    let Some(FixupKind::Block { count: 1, child: track }) = root.fixups.iter().find(|f| f.offset == 0x1c).map(|f| &f.kind) else {
+        panic!("no track: {:?}", root.fixups);
+    };
+    assert_eq!(float(&track.bytes, 0x10), 0.25);
+    let plays: Vec<_> = track.fixups.iter().filter_map(|f| if let FixupKind::TagRef(t) = f.kind { Some((f.offset, t)) } else { None }).collect();
+    let named = |path: &str| set.find(SND, path).unwrap();
+    assert_eq!(plays, [(0x1c, named("invented\\hum_loop")), (0x24, named("invented\\hum_end"))]);
+    // Before the sounds it names, they are not there yet.
+    assert!(build_in([hum, parts[0], parts[1]]).is_err());
+}

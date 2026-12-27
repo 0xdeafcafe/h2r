@@ -117,7 +117,8 @@ impl App {
     pub fn mix_takes(&mut self, id: u64) -> super::Takes {
         let range = self.mixes.get(id).ok().and_then(|m| Some(m.project().target.as_ref()?.range));
         let own = self.mix_own(id).zip(range);
-        super::Takes { count: own.and_then(|(own, range)| Some(own.info.ranges.get(range)?.len())).unwrap_or(0), saved: None }
+        let count = own.and_then(|(own, range)| Some(own.info.ranges.get(range)?.len()));
+        super::Takes { count: count.unwrap_or(0), ..super::Takes::default() }
     }
 
     pub(super) fn loop_saved(&self, _target: &Target) -> Option<PathBuf> {

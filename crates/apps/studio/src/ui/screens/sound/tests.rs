@@ -259,6 +259,25 @@ fn a_new_sound_is_offered_one_more_take_once_it_is_saved() {
 }
 
 #[test]
+fn a_marked_loop_makes_a_new_looping_sound_with_a_tick() {
+    page("sound-new-loop", |h, app, id| {
+        let (tick, track) = ("pane-sound-properties>###sound-into-loops", "pane-sound-properties>###sound-into-round");
+        assert!(h.scene.find(tick).is_err(), "nothing goes round yet");
+        app.mix_edit(id, Edit::Repeat(Some(Loop { from: 6400, to: 12_800 })), None).unwrap();
+        frames(h, app, 3);
+        press(h, app, tick);
+        let target = |app: &App| app.mixes.get(id).unwrap().project().target.clone().unwrap();
+        assert_eq!((target(app).tag.as_str(), target(app).looping), (r"sounds\door", Some(Default::default())));
+        assert!(h.scene.find(track).is_err(), "it has no track before it is saved");
+        app.mix_save(id, None).unwrap();
+        frames(h, app, 3);
+        assert!(h.scene.find(track).is_ok());
+        press(h, app, tick);
+        assert_eq!(target(app).looping, None);
+    });
+}
+
+#[test]
 fn a_change_that_asks_for_a_number_is_put_back_whole() {
     page("sound-ask", |h, app, id| {
         let evened = |app: &App| clips(app, id)[0].effects.slots.iter().any(|s| s.effect == Effect::NormalisePeak { dbfs: EVEN });

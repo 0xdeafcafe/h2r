@@ -14,7 +14,7 @@ use sound_edit::envelope::{Envelope, Fade, Point, SILENT_DB, Shape};
 use sound_edit::fx::SourceRange;
 use sound_edit::project::{Clip, Selection, Track};
 use sound_edit::spectrogram::Scale;
-use sound_edit::{Project, Target};
+use sound_edit::{Looping, Project, Target};
 
 pub(super) use looping::join;
 pub(super) use record::{leave, press};
@@ -89,8 +89,9 @@ fn wrote(project: &Project, whose: Words, words: &str) -> Option<Edit> {
         Words::Path => {
             let tag = words.replace('/', "\\");
             let was = project.target.clone();
-            // The take was the other sound's.
-            (was.as_ref().is_none_or(|t| t.tag != tag)).then(|| Edit::Target(Some(Target { tag, range: 0, permutation: 0, looping: None, ..was.unwrap_or_default() })))
+            // The take was the other sound's, and so was the track.
+            let looping = was.as_ref().and_then(|t| t.looping).map(|_| Looping::default());
+            (was.as_ref().is_none_or(|t| t.tag != tag)).then(|| Edit::Target(Some(Target { tag, range: 0, permutation: 0, looping, ..was.unwrap_or_default() })))
         }
     }
 }
@@ -274,9 +275,7 @@ fn take(cx: &mut Cx<'_, '_>, id: u64, now: &Target, own: Option<&SoundInfo>) -> 
             None => format!("{} of {}", n + 1, takes.count),
         })
         .collect();
-    // A looping sound's start, loop and end go by the takes its loop has.
-    let adds = cfg!(feature = "native") && now.looping.is_none();
-    if adds {
+    if takes.adds {
         words.push("One more".to_owned());
     }
     let ui = cx.ui;
@@ -285,7 +284,7 @@ fn take(cx: &mut Cx<'_, '_>, id: u64, now: &Target, own: Option<&SoundInfo>) -> 
     if let Some(permutation) = land::one_of(ui, "sound-into-take", tip, &words, now.permutation.min(words.len() - 1)) {
         ask(cx, id, Edit::Target(Some(Target { permutation, ..now.clone() })));
     }
-    if adds {
+    if takes.adds {
         land::say(ui, Level::Info, AGAIN[usize::from(now.permutation >= takes.count)]);
     }
     // The take has tracks of its own, which are not these.
@@ -559,12 +558,18 @@ impl Side {
             }
             None => {}
         }
-        if let Some(now) = now.as_ref().filter(|_| looping) {
+        if let Some(now) = now.as_ref().filter(|t| looping && cx.app.has_loop(&t.tag)) {
             self.goes_round(cx, id, now, own.as_ref().map(|o| &o.info));
             return;
         }
         let Some(own) = own else {
             self.text(ui, "sound-into-path", Tip::new("New sound", "The path of a sound that is not in this level: folders, then its name"), "sounds\\my_sound", id, Words::Path, path);
+            self.repeats(cx, id, project);
+            if let Some(now) = now.as_ref().filter(|_| looping) {
+                self.new_round(cx, id, now);
+                self.kind(cx, id, now, None, held);
+                return;
+            }
             let again = now.as_ref().is_some_and(|now| take(cx, id, now, None));
             if !again {
                 land::say(ui, Level::Info, SAVED[usize::from(now.is_none())]);

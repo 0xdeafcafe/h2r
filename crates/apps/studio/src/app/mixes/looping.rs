@@ -19,6 +19,16 @@ use super::super::tag_doc::TagDoc;
 use super::Mix;
 use super::open::{key_of, leaf};
 
+/// What is before a document's loop, the loop and what is after it, each as
+/// long as it is saved.
+#[cfg(feature = "native")]
+pub(super) struct Around {
+    /// [`PARTS`]' sounds.
+    pub parts: [Option<Wave>; 3],
+    /// The sound of a part that was taken out: as short as one can be.
+    pub none: Wave,
+}
+
 /// What the parts are called, in the order they play.
 pub const PARTS: [&str; 3] = ["Start", "Loop", "End"];
 /// Where the tracks of a looping sound are in it, and how long one is
@@ -84,17 +94,12 @@ pub(super) struct Whole {
     parts: Option<(Loop, f64, Arc<LoopParts>)>,
 }
 
-/// `project` but for what no sample of it goes by.
-fn heard(project: &Project) -> Project {
-    Project { loop_points: None, seam_ms: 0.0, target: None, marks: Vec::new(), ..project.clone() }
-}
-
 impl Mix {
     /// Whether the sound that was worked out is still that of the document.
     /// Keeps it only while there is a loop to cut out of it.
     pub(super) fn still_whole(&mut self) -> bool {
         let project = self.history.project();
-        let same = self.whole.as_ref().is_some_and(|w| w.of == heard(project));
+        let same = self.whole.as_ref().is_some_and(|w| w.of == project.as_heard());
         if !same || project.loop_points.is_none() {
             self.whole = None;
         }
@@ -104,7 +109,7 @@ impl Mix {
     /// Keeps `samples`, all of the finished sound.
     pub(super) fn keep_whole(&mut self, samples: Vec<f32>) {
         let mix = LoopMix::new(samples, self.rate(), &self.output());
-        self.whole = mix.ok().map(|mix| Whole { of: heard(self.project()), mix, parts: None });
+        self.whole = mix.ok().map(|mix| Whole { of: self.project().as_heard(), mix, parts: None });
     }
 
     /// The start, the loop and the end as they are saved; none with no loop
@@ -125,13 +130,21 @@ impl Mix {
 }
 
 impl App {
+    /// The open level's looping sound called `path`.
+    fn loop_tag(&self, path: &str) -> Option<TagId> {
+        self.shown_tags().tags().iter().find(|t| t.group.0 == *b"lsnd" && t.name.eq_ignore_ascii_case(path)).map(|t| t.id)
+    }
+
+    /// Whether the open level has a looping sound called `path`.
+    pub fn has_loop(&self, path: &str) -> bool {
+        self.loop_tag(path).is_some()
+    }
+
     /// The track of a looping sound `target` says, as the open level has it.
     pub fn loop_round(&self, target: &Target) -> Result<Round, String> {
         let into = target.looping.ok_or("it does not go into a looping sound")?;
-        let doc = self.shown_tags();
-        let tag = doc.tags().iter().find(|t| t.group.0 == *b"lsnd" && t.name.eq_ignore_ascii_case(&target.tag));
-        let tag = tag.map(|t| t.id).ok_or_else(|| format!("the open level has no looping sound {}", target.tag))?;
-        rounds(doc, tag).into_iter().find(|r| r.into == into).ok_or_else(|| {
+        let tag = self.loop_tag(&target.tag).ok_or_else(|| format!("the open level has no looping sound {}", target.tag))?;
+        rounds(self.shown_tags(), tag).into_iter().find(|r| r.into == into).ok_or_else(|| {
             let other = if into.alternate { "alternate loop" } else { "loop" };
             format!("track {} of {} has no {other}", into.track + 1, target.tag)
         })
@@ -227,21 +240,27 @@ impl App {
         Ok(mix.id)
     }
 
-    /// The parts of sound `id` with the sound each goes into. Refused, before
-    /// anything is written, when one of them has nowhere to go.
+    /// Sound `id` cut where its loop is marked.
     #[cfg(feature = "native")]
-    pub(super) fn loop_goes(&mut self, id: u64, target: &Target) -> Result<Vec<(&'static str, TagId, Wave)>, String> {
-        let round = self.loop_round(target)?;
+    pub(super) fn loop_around(&mut self, id: u64) -> Result<Around, String> {
         let mix = self.mixes.get_mut(id)?;
         let points = mix.project().loop_points.ok_or("no part of it is marked to go round: Shift and a drag on the ruler marks it")?;
         let parts = mix.parts().ok_or("the loop could not be made")?;
         // A tail that rings on after the last clip is no end of the sound's.
         let after = mix.end().saturating_sub(points.to) * u64::from(parts.body.rate) / u64::from(mix.rate());
         let end = parts.end.clone().filter(|_| after as usize > ROUNDED);
-        // The sound of a part that was taken out is as short as one can be.
         let none = Wave { channels: parts.body.channels, rate: parts.body.rate, pcm: vec![0; BLOCK * usize::from(parts.body.channels)] };
+        Ok(Around { parts: [parts.start.clone(), Some(parts.body.clone()), end], none })
+    }
+
+    /// The parts of sound `id` with the sound each goes into. Refused, before
+    /// anything is written, when one of them has nowhere to go.
+    #[cfg(feature = "native")]
+    pub(super) fn loop_goes(&mut self, id: u64, target: &Target) -> Result<Vec<(&'static str, TagId, Wave)>, String> {
+        let round = self.loop_round(target)?;
+        let Around { parts, none } = self.loop_around(id)?;
         let mut goes: Vec<(&str, TagId, Wave)> = Vec::new();
-        for ((name, sound), part) in PARTS.into_iter().zip(round.pieces).zip([parts.start.clone(), Some(parts.body.clone()), end]) {
+        for ((name, sound), part) in PARTS.into_iter().zip(round.pieces).zip(parts) {
             let Some(sound) = sound else {
                 if part.is_some() {
                     let (what, fix) = if name == PARTS[0] { ("before", "Mark the loop from the very start") } else { ("after", "Mark the loop up to the end") };

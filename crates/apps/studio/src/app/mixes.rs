@@ -17,6 +17,8 @@ mod files;
 mod files;
 mod look;
 mod looping;
+#[cfg(feature = "native")]
+mod new_loop;
 mod open;
 mod play;
 mod record;
@@ -46,6 +48,8 @@ pub use files::Saved;
 pub use edit::{ClipSet, Edit, EffectOp, LineOp, TrackSet, Whose};
 pub use look::{Lines, Look};
 pub use looping::{Round, rounds};
+#[cfg(feature = "native")]
+use looping::{Around, PARTS};
 #[cfg(not(feature = "native"))]
 pub use ears::NOT_HERE;
 pub use play::{Own, heard_at};
@@ -126,10 +130,16 @@ pub struct Mixes {
 /// a save of it goes to.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Takes {
-    /// How many there are, in the pitch range it goes into.
+    /// How many there are, in the pitch range it goes into, or of the loop of
+    /// a looping sound.
     pub count: usize,
+    /// Whether a save can add one.
+    pub adds: bool,
     /// The document the take it goes into was last saved with.
     pub saved: Option<PathBuf>,
+    /// What a looping sound of the package's own has a place for, in words:
+    /// its tracks, their alternates and one track more.
+    pub places: Vec<(Looping, String)>,
 }
 
 /// Where a file that is being read goes.
@@ -272,6 +282,12 @@ impl Mix {
             }
             None => self.name.clone(),
         }
+    }
+
+    /// The path it is saved at as a new sound when it is given none: what its
+    /// tab is called.
+    pub fn new_path(&self) -> String {
+        format!("sounds\\{}", super::slug::slug_of(&self.title()))
     }
 
     pub fn is_changed(&self) -> bool {

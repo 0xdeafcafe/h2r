@@ -3,7 +3,7 @@
 //! looping sound it goes into.
 
 use sound_edit::project::Loop;
-use sound_edit::{Project, Target};
+use sound_edit::{Looping, Project, Target};
 
 use super::{Side, said};
 use crate::app::audition::SoundInfo;
@@ -31,6 +31,9 @@ const LONGEST: f32 = 1000.0;
 /// What of a looping sound is where, as the page says when no part of the
 /// sound is marked.
 const UNMARKED: &str = "Shift and a drag on the ruler marks the part that goes round. I and O set its ends at the playhead";
+
+/// What a save does where there is no package to save into.
+const DOWNLOADED: &str = "Save downloads its start, its loop and its end as WAVs. h2studio puts them in the game";
 
 /// Plays the join, or stops it.
 pub(in crate::ui::screens::sound) fn join(cx: &mut Cx<'_, '_>, id: u64) {
@@ -129,6 +132,46 @@ impl Side {
         }
     }
 
+    /// Whether a new sound is one that goes round, once a part of it is
+    /// marked or it is one.
+    pub(super) fn repeats(&mut self, cx: &mut Cx<'_, '_>, id: u64, project: &Project) {
+        let was = project.target.clone();
+        let mut on = was.as_ref().is_some_and(|t| t.looping.is_some());
+        if !on && project.loop_points.is_none() {
+            return;
+        }
+        let tip = Tip::new("Loops", "The game plays what is before the loop once, the loop until it is stopped, and then what is after it");
+        if super::check(cx.ui, "sound-into-loops", tip, "It goes round", &mut on) {
+            let new = || cx.app.mixes.get(id).map(|m| Target::new(&m.new_path())).unwrap_or_default();
+            // Its takes were the other kind's.
+            let to = Target { looping: on.then(Looping::default), permutation: 0, range: 0, ..was.unwrap_or_else(new) };
+            ask(cx, id, Edit::Target(Some(to)));
+        }
+    }
+
+    /// Which part of a looping sound of the package's own `now` says.
+    pub(super) fn new_round(&mut self, cx: &mut Cx<'_, '_>, id: u64, now: &Target) {
+        let ui = cx.ui;
+        if cfg!(not(feature = "native")) {
+            land::say(ui, Level::Info, DOWNLOADED);
+            return;
+        }
+        let places = cx.app.mix_takes(id).places;
+        if places.is_empty() {
+            land::say(ui, Level::Info, "Save makes a new looping sound of it, with a sound for its start, its loop and its end");
+            return;
+        }
+        let words: Vec<&str> = places.iter().map(|p| p.1.as_str()).collect();
+        let on = places.iter().position(|p| Some(p.0) == now.looping);
+        let tip = Tip::new("Track", "A looping sound plays all its tracks at once, three at most. The alternate is what a script of the level turns it to");
+        if let Some(n) = land::one_of(ui, "sound-into-round", tip, &words, on.unwrap_or(words.len() - 1)) {
+            ask(cx, id, Edit::Target(Some(Target { looping: Some(places[n].0), permutation: 0, ..now.clone() })));
+        }
+        if !super::take(cx, id, now, None) {
+            land::say(ui, Level::Info, "Saved as a part the looping sound does not have yet");
+        }
+    }
+
     /// The track of a looping sound that `now` says.
     pub(super) fn goes_round(&mut self, cx: &mut Cx<'_, '_>, id: u64, now: &Target, own: Option<&SoundInfo>) {
         let ui = cx.ui;
@@ -138,7 +181,7 @@ impl Side {
         let Some(on) = on else {
             // It says why.
             let why = cx.app.loop_round(now).err().unwrap_or_default();
-            land::say(ui, Level::Warning, &format!("{}. Open the level that has it to save over it", sentence(&why)));
+            land::say(ui, Level::Warning, &sentence(&why));
             return;
         };
         if all.len() > 1 {
@@ -159,7 +202,7 @@ impl Side {
             said(ui, key, Tip::new(words, does), shown);
         }
         if cfg!(not(feature = "native")) {
-            land::say(ui, Level::Info, "Save downloads its start, its loop and its end as WAVs. h2studio puts them in the game");
+            land::say(ui, Level::Info, DOWNLOADED);
         }
     }
 }

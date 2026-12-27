@@ -116,6 +116,7 @@ pub mod kits;
 mod layer;
 pub mod level;
 mod load;
+pub mod loop_file;
 mod map_variants;
 mod maps;
 mod model;

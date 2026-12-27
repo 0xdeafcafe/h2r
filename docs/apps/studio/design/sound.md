@@ -2,7 +2,7 @@
 
 Status: Built. One sound as tracks of waveforms: cut it, mix it, put it into
 a sound of the game and hear it there.
-Code: `crates/apps/studio/src/ui/screens/sound/` (`Sound`; `line.rs` has the volume lines), `crates/apps/studio/src/app/mixes.rs` (`Mix`, `MixAction`), `crates/apps/studio/src/app/mixes/{edit,ears,files,look,looping,open,play,record,save}.rs`, `crates/platform/audio/src/input.rs` (`Microphone`), `crates/apps/studio/src/api/mix.rs`, `crates/apps/studio/src/ui/kit/timeline.rs` (`Timeline`), `crates/apps/studio/src/ui/kit/timeline/sweep.rs` (`Stretch`, `Wave`), `crates/tools/sound-edit/src/project.rs` (`Project`), `crates/tools/sound-edit/src/mix.rs` (`Mixer`).
+Code: `crates/apps/studio/src/ui/screens/sound/` (`Sound`; `line.rs` has the volume lines), `crates/apps/studio/src/app/mixes.rs` (`Mix`, `MixAction`), `crates/apps/studio/src/app/mixes/{edit,ears,files,look,looping,new_loop,open,play,record,save}.rs`, `crates/platform/audio/src/input.rs` (`Microphone`), `crates/apps/studio/src/api/mix.rs`, `crates/apps/studio/src/ui/kit/timeline.rs` (`Timeline`), `crates/apps/studio/src/ui/kit/timeline/sweep.rs` (`Stretch`, `Wave`), `crates/tools/sound-edit/src/project.rs` (`Project`), `crates/tools/sound-edit/src/mix.rs` (`Mixer`).
 Tests: `crates/apps/studio/src/ui/screens/sound/tests.rs`, `crates/apps/studio/src/app/mixes_tests.rs`, `crates/apps/studio/src/api/tests/mix_tests.rs`.
 Switch: none.
 
@@ -140,7 +140,21 @@ codec has, so its end moves by up to 32.
 |---|---|
 | Sound before the loop when the track has no start, or after it when it has no end | There is no sound to save it over. Mark the loop from the very start or up to the end, or give the track one on its tag first |
 | Two different parts whose sound is the same one | One would be written over the other |
-| A looping sound the level does not have | Its tag can't be made here |
+| A looping sound of another level | It is saved over in its own level. Open that one first |
+
+A new one is made of any sound with its loop marked:
+
+| In Goes into | Does |
+|---|---|
+| **It goes round** | Makes the new sound a looping one. It is there once a part is marked |
+| New sound | Its path. Its parts are sounds of the package called `<path>_start`, `<path>_loop` and `<path>_end` |
+| Track | Once it is saved: which of its tracks this is, a track's alternate, or **One more**. The game plays three tracks of a looping sound |
+| Take | Which take of the loop. **One more** adds one |
+
+With nothing before or after the loop it has no start or no end. Stopped, the
+loop fades out over a fifth of a second while the end plays. The game plays it
+where something names it: a Sound clip of a cinematic, a script, or a tag with
+a looping sound in it.
 
 ## Recording
 
@@ -221,7 +235,8 @@ and the pane says so.
 
 A looping sound's parts are each saved so, as the finished takes of their own
 sounds, and its tracks are in `sources/music/<path>/track<n>-<take>.mix.yaml`,
-with `-alternate` after the track for that one.
+with `-alternate` after the track for that one. A new looping sound's parts are
+new sounds, and its own tag is `sounds/<name>.lsnd.yaml`.
 
 A take of a pitch range past the first is `<name>-pitch<n>-<take>`.
 

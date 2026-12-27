@@ -293,6 +293,12 @@ impl Project {
         }
     }
 
+    /// It with nothing of what its samples do not go by: its loop, its marks
+    /// and where it goes. Two that are the same are heard the same.
+    pub fn as_heard(&self) -> Self {
+        Project { marks: Vec::new(), loop_points: None, seam_ms: 0.0, target: None, ..self.clone() }
+    }
+
     /// A package sound opened as one clip on one track, at its own rate and
     /// with the edits its `<name>.sound.yaml` lists.
     pub fn from_sound(

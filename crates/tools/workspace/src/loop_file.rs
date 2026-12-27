@@ -1,0 +1,147 @@
+//! The file of a looping sound a package adds: a `tag` item's
+//! ([`crate::tagitem`]), `<name>.lsnd.yaml`. A sound editor reads it, changes
+//! what it knows and writes it back with everything else it says.
+//!
+//! ```yaml
+//! block:
+//!   - {path: tracks, op: add}
+//! fields:
+//!   tracks[0].fade_out: 0.2
+//!   tracks[0].sound_in: 'snd!:sounds\hum_start'
+//!   tracks[0].sound_loop: 'snd!:sounds\hum_loop'
+//! ```
+//!
+//! The sounds it names are in the map by then: the level's, or `sound` items
+//! before it.
+use serde_yaml_ng::{Mapping, Value};
+
+/// What a source of one ends with.
+pub const EXTENSION: &str = ".lsnd.yaml";
+/// The tracks the engine plays of one (`sim_sound::looping::TRACKS`).
+pub const MOST_TRACKS: usize = 3;
+pub const TRACKS: &str = "tracks";
+/// The sounds of a track in the order of the engine's segments
+/// (`sim_sound::looping::Segment`).
+pub const SOUNDS: [&str; 7] = [
+    "sound_in",
+    "sound_loop",
+    "sound_out",
+    "sound_alternate_transition_in",
+    "sound_alternate_loop",
+    "sound_alternate_transition_out",
+    "sound_alternate_out",
+];
+
+const BLOCK: &str = "block";
+const FIELDS: &str = "fields";
+const SND: &str = "snd!:";
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LoopFile(Mapping);
+
+impl LoopFile {
+    pub fn parse(text: &str) -> Result<Self, String> {
+        if text.trim().is_empty() {
+            return Ok(Self::default());
+        }
+        let file: Value = serde_yaml_ng::from_str(text).map_err(|e| e.to_string())?;
+        let Value::Mapping(file) = file else { return Err("it is not a tag's file".into()) };
+        // How many rows it has is then the other's to say.
+        if file.get("like").is_some_and(|v| !v.is_null()) {
+            return Err("it is made like another looping sound: change it on its tag".into());
+        }
+        Ok(Self(file))
+    }
+
+    pub fn text(&self) -> Result<String, String> {
+        serde_yaml_ng::to_string(&self.0).map_err(|e| e.to_string())
+    }
+
+    /// How many rows its `list` has.
+    pub fn rows(&self, list: &str) -> usize {
+        let lines = self.0.get(BLOCK).and_then(Value::as_sequence);
+        lines.into_iter().flatten().filter(|l| l.get("path").and_then(Value::as_str) == Some(list)).fold(0usize, |n, l| match l.get("op").and_then(Value::as_str) {
+            Some("add") => n + 1,
+            Some("remove") => n.saturating_sub(1),
+            _ => n,
+        })
+    }
+
+    /// Gives its `list` rows until it has `rows`.
+    pub fn grow(&mut self, list: &str, rows: usize) {
+        let more = rows.saturating_sub(self.rows(list));
+        if more == 0 {
+            return;
+        }
+        let mut row = Mapping::new();
+        row.insert("path".into(), list.into());
+        row.insert("op".into(), "add".into());
+        let lines = self.0.entry(BLOCK.into()).or_insert_with(|| Value::Sequence(Vec::new()));
+        if !lines.is_sequence() {
+            *lines = Value::Sequence(Vec::new());
+        }
+        if let Value::Sequence(lines) = lines {
+            lines.extend(std::iter::repeat_n(Value::Mapping(row), more));
+        }
+    }
+
+    /// What it sets the field at `path` to.
+    pub fn get(&self, path: &str) -> Option<&Value> {
+        self.0.get(FIELDS)?.get(path)
+    }
+
+    pub fn put(&mut self, path: &str, value: impl Into<Value>) {
+        let fields = self.0.entry(FIELDS.into()).or_insert_with(|| Value::Mapping(Mapping::new()));
+        if !fields.is_mapping() {
+            *fields = Value::Mapping(Mapping::new());
+        }
+        if let Value::Mapping(fields) = fields {
+            fields.insert(path.into(), value.into());
+        }
+    }
+
+    /// Leaves the field at `path` as a new tag has it.
+    pub fn leave(&mut self, path: &str) {
+        if let Some(Value::Mapping(fields)) = self.0.get_mut(FIELDS) {
+            fields.remove(path);
+        }
+    }
+
+    /// The path of the sound that the field at `path` names.
+    pub fn sound(&self, path: &str) -> Option<&str> {
+        self.get(path)?.as_str()?.strip_prefix(SND)
+    }
+
+    pub fn put_sound(&mut self, path: &str, sound: &str) {
+        self.put(path, format!("{SND}{sound}"));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_it_does_not_know_stays() {
+        let text = "block:\n- {path: tracks, op: add}\nfields:\n  flags: 4\n  tracks[0].gain: -3.0\n";
+        let mut file = LoopFile::parse(text).unwrap();
+        assert_eq!((file.rows(TRACKS), file.rows("detail_sounds")), (1, 0));
+        file.grow(TRACKS, 2);
+        file.grow(TRACKS, 1);
+        file.put_sound("tracks[1].sound_loop", r"sounds\hum_loop");
+        file.put("tracks[1].fade_out", 0.2);
+        let back = LoopFile::parse(&file.text().unwrap()).unwrap();
+        assert_eq!(back, file);
+        assert_eq!((back.rows(TRACKS), back.sound("tracks[1].sound_loop")), (2, Some(r"sounds\hum_loop")));
+        assert_eq!(back.get("flags").and_then(Value::as_u64), Some(4));
+        assert_eq!(back.get("tracks[0].gain").and_then(Value::as_f64), Some(-3.0));
+        file.leave("tracks[1].sound_loop");
+        assert_eq!(file.sound("tracks[1].sound_loop"), None);
+    }
+
+    #[test]
+    fn one_made_like_another_is_not_guessed_at() {
+        assert!(LoopFile::parse("like: 'lsnd:sound\\hum'\n").unwrap_err().contains("like another"));
+        assert_eq!(LoopFile::parse("").unwrap(), LoopFile::default());
+    }
+}

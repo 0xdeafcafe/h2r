@@ -25,7 +25,7 @@ const MAX_BINS: usize = 4096;
 
 const OPEN: MethodDef = def(
     m::MIX_OPEN,
-    "Open a sound on the Sound screen, in front: file (a WAV, a FLAC or a saved .mix.yaml), a sound of a package (package and source), a take of a sound of the open level (tag, range, permutation) or a track of a looping one (an lsnd: tag, track, alternate for what a script turns it to, permutation), its start, its loop and its end one after the other with the loop marked, which opens on the tracks it was last made with when the package has them, or with none of these a new sound with nothing in it. One that is open comes to the front. Files are read in the background: reading counts them, and wait holds the answer until they are read. The other mix methods are on the sound in front unless mix names one",
+    "Open a sound on the Sound screen, in front: file (a WAV, a FLAC or a saved .mix.yaml), a sound of a package (package and source), a take of a sound of the open level (tag, range, permutation) or a track of a looping one (an lsnd: tag, track, alternate for what a script turns it to, permutation), its start, its loop and its end one after the other with the loop marked, which opens on the tracks it was last made with when the package has them (an lsnd: path the level does not have is a looping sound of the package Studio saves to, on its tracks), or with none of these a new sound with nothing in it. One that is open comes to the front. Files are read in the background: reading counts them, and wait holds the answer until they are read. The other mix methods are on the sound in front unless mix names one",
     r#"{"file?":"string (a path)","package?":"string","source?":"string (a file of the package)","tag?":"string (a snd! or lsnd: path)","range?":"integer","permutation?":"integer","track?":"integer (of a looping sound)","alternate?":"boolean","wait?":"boolean"}"#,
     r#"{"mix":"integer","revision":"integer","rate":"integer","frames":"integer","reading":"integer"}"#,
     r#"{"file":"$OUT/clip.wav","wait":true}"#,
@@ -41,7 +41,7 @@ const READ: MethodDef = def(
 
 const SAVE: MethodDef = def(
     m::MIX_SAVE,
-    "Save a sound into a package (default: the one it came from, else the one Studio saves to): the finished take as a WAV the build reads, the document as <name>-<take>.mix.yaml and the files it plays beside it. A target the open level has is saved over, that take alone. Any other is a new sound of the package. One that goes into a looping sound is cut at its loop, and the start, the loop and the end are each saved over the sound that has it: REFUSED when one of them has none. clipped counts the samples that were too loud for the file. The game has it once the level is built again. REFUSED for a sound with more than one pitch range",
+    "Save a sound into a package (default: the one it came from, else the one Studio saves to): the finished take as a WAV the build reads, the document as <name>-<take>.mix.yaml and the files it plays beside it. A target the open level has is saved over, that take alone. Any other is a new sound of the package. One that goes into a looping sound is cut at its loop, and the start, the loop and the end are each saved over the sound that has it: REFUSED when one of them has none. A looping sound that no level has is made new, with a sound for each part (<path>_start, <path>_loop and <path>_end), and a later save gives it more: the next track up to three, a track's alternate, or a take. clipped counts the samples that were too loud for the file. The game has it once the level is built again. REFUSED for a sound with more than one pitch range",
     r#"{"mix?":"integer","package?":"string"}"#,
     r#"{"package":"string","tag":"string","file":"string (the document)","duration_ms":"integer","clipped":"integer"}"#,
     r#"{"package":"mine"}"#,
@@ -153,7 +153,7 @@ const MARK: MethodDef = def(
 
 const TARGET: MethodDef = def(
     m::MIX_TARGET,
-    "Set the sound of the game a sound goes into: tag (a snd! path, one of the level's or a new one), permutation (which of its takes, or the number after its last for one more), range (which pitch range, of a sound of the level that has several), class (what kind of sound it is, by name or number), distance ([near, far] in world units: as loud as it gets up to the first, silent past the second) and pitch_cents ([lower, higher], how far each playing may differ). A field left out stays, and one that is null is as the game's sound has it. Another tag starts with all of them so. looping ({track, alternate}) says tag is a looping sound, an lsnd: path, and which of its tracks. clear takes the target away. reach is the distances in effect, null with no level open to say, and takes how many the sound has in that pitch range with those the package adds, 0 for one that is not saved yet. One undo step",
+    "Set the sound of the game a sound goes into: tag (a snd! path, one of the level's or a new one), permutation (which of its takes, or the number after its last for one more), range (which pitch range, of a sound of the level that has several), class (what kind of sound it is, by name or number), distance ([near, far] in world units: as loud as it gets up to the first, silent past the second) and pitch_cents ([lower, higher], how far each playing may differ). A field left out stays, and one that is null is as the game's sound has it. Another tag starts with all of them so. looping ({track, alternate}) says tag is a looping sound, an lsnd: path, and which of its tracks; one the level does not have is a new one of the package. clear takes the target away. reach is the distances in effect, null with no level open to say, and takes how many the sound has in that pitch range with those the package adds, 0 for one that is not saved yet. One undo step",
     r#"{"mix?":"integer","revision?":"integer","tag?":"string","permutation?":"integer","range?":"integer","looping?":"{track,alternate?}|null","class?":"string|null","distance?":"[number,number]|null","pitch_cents?":"[integer,integer]|null","clear?":"boolean"}"#,
     r#"{"mix":"integer","revision":"integer","changed":"boolean","target":"object|null","in_level":"boolean","takes":"integer","reach":"[number,number]|null"}"#,
     r#"{"tag":"sounds\\clip","class":"ui","distance":[2,30]}"#,
@@ -337,9 +337,15 @@ fn open(app: &mut App, p: &P) -> Reply {
         (None, Some(source), false) => app.mix_open_item(p.str("package")?, source).map_err(failed)?,
         (None, None, true) => {
             let (range, permutation) = (p.opt_usize("range")?.unwrap_or(0), p.opt_usize("permutation")?.unwrap_or(0));
+            let into = Looping { track: p.opt_usize("track")?.unwrap_or(0), alternate: p.bool("alternate")? };
+            // A looping sound of the package's own is no tag of the level's.
+            let own = p.opt_str("tag")?.and_then(|t| t.strip_prefix("lsnd:")).filter(|t| !app.has_loop(t));
+            if let Some(path) = own {
+                let id = app.mix_open_new_loop(path, into, permutation).map_err(failed)?;
+                return opened(app, id, p);
+            }
             let tag = super::tag_fields::resolve(app, p)?;
             if app.shown_tags().tag(tag).is_some_and(|t| t.group.0 == *b"lsnd") {
-                let into = Looping { track: p.opt_usize("track")?.unwrap_or(0), alternate: p.bool("alternate")? };
                 app.mix_open_loop(tag, into, permutation).map_err(failed)?
             } else {
                 app.mix_open_sound(tag, range, permutation).map_err(failed)?
@@ -352,8 +358,13 @@ fn open(app: &mut App, p: &P) -> Reply {
         }
         _ => return Err(invalid("one of file, source or tag")),
     };
+    opened(app, id, p)
+}
+
+/// The answer of a call that opened sound `id`.
+fn opened(app: &mut App, id: u64, p: &P) -> Reply {
     wait(app, id, p)?;
-    let mix = app.mixes.get(id).map_err(failed)?;
+    let mix = app.mixes.get(id).map_err(|e| err(code::FAILED, e))?;
     Ok(json!({"mix": id, "revision": mix.revision, "rate": mix.rate(), "frames": mix.end(), "reading": mix.reading()}))
 }
 
