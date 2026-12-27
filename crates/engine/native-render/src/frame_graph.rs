@@ -2101,7 +2101,7 @@ impl<'a, 'g> Stepped<'a, 'g> {
         // sky records its parts).
         sky_clouds::note_drawn(clouds.is_some());
         // A level's mist draws over them, at the same place.
-        let mist = crate::mist::drawn_with(&options);
+        let mist = crate::mist::drawn_with(&options, scene.id);
         let cloud_views = if clouds.is_some() || mist.is_some() { cloud_anchors(ops) } else { Vec::new() };
         // Glamour grades the scene after that, at the same place.
         let grade_after = (options.glamour == Glamour::On)

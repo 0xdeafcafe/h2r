@@ -5,9 +5,11 @@
 //! Whoever loads a level puts its mists here ([`set`]), in this module's own
 //! words, so the engine knows no file format. With none put, and always under
 //! Retail, nothing is drawn and nothing is made ([`drawn_with`]).
+use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 use bytemuck::{Pod, Zeroable};
+use frame_scene::SceneId;
 use frame_types::{Mat4, RenderCamera};
 
 use crate::clouds::Clouds;
@@ -149,6 +151,9 @@ impl Lamp {
 pub struct Level {
     volumes: Arc<[Volume]>,
     lamps: Arc<[Lamp]>,
+    /// The frame of the game it is drawn in, whose own lights shine in it too
+    /// ([`shine`]). An editor's has none.
+    frame: Option<SceneId>,
 }
 
 impl Level {
@@ -165,7 +170,7 @@ impl Level {
             })
             .take(MISTS)
             .collect();
-        Self { volumes, lamps: lamps.into_iter().filter(Lamp::usable).collect() }
+        Self { volumes, lamps: lamps.into_iter().filter(Lamp::usable).collect(), frame: None }
     }
 
     pub fn volumes(&self) -> &[Volume] {
@@ -185,10 +190,43 @@ pub fn set(level: Option<Level>) {
     *LEVEL.lock().unwrap_or_else(|e| e.into_inner()) = level;
 }
 
-/// The game's mists for a frame drawn with `options`: `None` when it has
+/// The lights the game itself has in one view of one frame.
+struct Shone {
+    frame: SceneId,
+    view: u8,
+    lamps: Arc<[Lamp]>,
+}
+
+/// The views whose lamps are kept. A frame is drawn some time after it was
+/// made, and more than once: four views of four frames.
+const SHONE: usize = 16;
+
+static LAMPS_SHONE: Mutex<VecDeque<Shone>> = Mutex::new(VecDeque::new());
+
+/// The lights that move and switch with the game (muzzle flashes, blasts, a
+/// torch) in game view `view` of `frame`, as they are in it. They shine in the
+/// mist beside the level's own.
+pub fn shine(frame: SceneId, view: u8, lamps: impl IntoIterator<Item = Lamp>) {
+    let lamps = lamps.into_iter().filter(Lamp::usable).collect();
+    let mut all = LAMPS_SHONE.lock().unwrap_or_else(|e| e.into_inner());
+    all.retain(|s| (s.frame, s.view) != (frame, view));
+    all.push_back(Shone { frame, view, lamps });
+    while all.len() > SHONE {
+        all.pop_front();
+    }
+}
+
+/// What [`shine`] was given for view `view` of `frame`.
+fn shone(frame: SceneId, view: u8) -> Arc<[Lamp]> {
+    let all = LAMPS_SHONE.lock().unwrap_or_else(|e| e.into_inner());
+    all.iter().find(|s| (s.frame, s.view) == (frame, view)).map(|s| s.lamps.clone()).unwrap_or_default()
+}
+
+/// The game's mists for `frame` drawn with `options`: `None` when it has
 /// none, and always under Retail, which draws the game's own fog alone.
-pub fn drawn_with(options: &crate::RenderOptions) -> Option<Level> {
-    drawn(options, LEVEL.lock().unwrap_or_else(|e| e.into_inner()).as_ref())
+pub fn drawn_with(options: &crate::RenderOptions, frame: SceneId) -> Option<Level> {
+    let level = drawn(options, LEVEL.lock().unwrap_or_else(|e| e.into_inner()).as_ref())?;
+    Some(Level { frame: Some(frame), ..level })
 }
 
 fn drawn(options: &crate::RenderOptions, level: Option<&Level>) -> Option<Level> {
@@ -316,6 +354,8 @@ struct Seen<'a> {
     prev: Option<Mat4>,
     cascades: bool,
     shade: Shade,
+    /// The game's own lights ([`shine`]).
+    moving: &'a [Lamp],
 }
 
 impl Params {
@@ -331,7 +371,7 @@ impl Params {
             *row = MistRow::of(volume, own, seen.seconds);
             count += 1;
         }
-        let mut near: Vec<&Lamp> = level.lamps.iter().collect();
+        let mut near: Vec<&Lamp> = level.lamps.iter().chain(seen.moving).collect();
         near.sort_by(|a, b| b.weight(camera.position).total_cmp(&a.weight(camera.position)));
         near.truncate(LAMPS);
         let mut lamps = [LampRow::default(); LAMPS];
@@ -752,6 +792,7 @@ impl Mists {
         let size = cells_of((x1 - x0, y1 - y0), self.fast);
         let at = self.view(device, view, size, clouds);
         self.frame = self.frame.wrapping_add(1);
+        let moving = level.frame.map(|frame| shone(frame, view)).unwrap_or_default();
         let seen = Seen {
             camera,
             rect,
@@ -760,6 +801,7 @@ impl Mists {
             prev: self.views[at].prev,
             cascades: crate::sun_world::cascades_live(),
             shade: clouds.shade().0,
+            moving: &moving,
         };
         uploads.write(&self.params, 0, bytemuck::bytes_of(&Params::new(level, light, &seen)));
 
@@ -901,7 +943,7 @@ mod tests {
     }
 
     fn seen(camera: &RenderCamera) -> Seen<'_> {
-        Seen { camera, rect: [0.0, 0.0, 640.0, 480.0], frame: 5, seconds: 10.0, prev: None, cascades: false, shade: Shade::default() }
+        Seen { camera, rect: [0.0, 0.0, 640.0, 480.0], frame: 5, seconds: 10.0, prev: None, cascades: false, shade: Shade::default(), moving: &[] }
     }
 
     #[test]
@@ -975,6 +1017,27 @@ mod tests {
         assert_eq!(p.lamps[0].at, [1.0, 2.0, 3.0, 0.2]);
         assert!(p.lamps.iter().all(|l| l.at[0] < 1.0 + 30.0 * LAMPS as f32 && l.colour[0] > 0.0), "none far off, none dark");
         assert_eq!(p.lamps[0].colour[3], -1.0, "all round");
+        let flash = lamp(3.0, 9.0);
+        let p = Params::new(&level, &Light::default(), &Seen { moving: &[flash], ..seen(&cam) });
+        assert_eq!((p.lamps[0].at[0], p.lamps[1].at[0]), (3.0, 1.0), "a muzzle flash at the eye is before the level's own");
+        assert_eq!(p.sky[3], LAMPS as f32);
+    }
+
+    /// A frame that is drawn late, or twice, has the lights it was made with.
+    #[test]
+    fn each_view_of_each_frame_has_its_own_lights() {
+        let id = |frame: u64| SceneId { map_epoch: 77, frame, tick: 0 };
+        let lamp = |x: f32| Lamp { at: [x, 0.0, 0.0], reach: 5.0, colour: [1.0; 3], cone: None };
+        shine(id(1), 0, [lamp(1.0), Lamp { reach: 0.0, ..lamp(9.0) }]);
+        shine(id(1), 1, [lamp(2.0)]);
+        shine(id(2), 0, []);
+        assert_eq!(*shone(id(1), 0), [lamp(1.0)], "one that lights nothing is left out");
+        assert_eq!(*shone(id(1), 1), [lamp(2.0)]);
+        assert!(shone(id(2), 0).is_empty() && shone(id(2), 1).is_empty(), "a flash is gone in the next");
+        for frame in 3..3 + SHONE as u64 {
+            shine(id(frame), 0, []);
+        }
+        assert!(shone(id(1), 0).is_empty(), "and it is not kept for ever");
     }
 
     #[test]
