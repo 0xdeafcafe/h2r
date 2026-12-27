@@ -12,7 +12,7 @@ use map::TagId;
 use native_render::gpu::Image;
 
 use super::App;
-use super::art_reads::{DiscLook, Got, LookKey, MapKey};
+use super::art_reads::{DiscLook, Got, LightKey, LookKey, MapKey};
 use super::edited_map::{AnyMap, Reader, open_edited};
 use super::graph_picture::Mesh;
 
@@ -61,6 +61,11 @@ impl App {
     /// the start, so it is the number of the level.
     pub(crate) fn art_map(&self) -> MapKey {
         (self.level, None)
+    }
+
+    /// A page has no level's light.
+    pub(crate) fn light_key(&self) -> LightKey {
+        LightKey::default()
     }
 
     pub(crate) fn art_image(&mut self, _path: &str) -> Option<Got<Image>> {

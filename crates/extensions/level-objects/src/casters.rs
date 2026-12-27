@@ -2,7 +2,7 @@
 
 use native_render::sun_casters::{ReceiverKey, ReceiverMesh, SunWorld, WorldPart, WorldReceivers};
 use native_render::sun_tiles::SunCaster;
-use native_render::world::{Owner, World};
+use native_render::world::{Aabb, Owner, World, WorldDraw, WorldVertex};
 
 use super::*;
 
@@ -72,17 +72,13 @@ impl CasterSet {
     }
 
     pub fn finish(self) -> SunModels {
-        static CASTERS: mem_watch::Counter = mem_watch::Counter::new("native.sun_caster_model_bytes");
-        let bytes = sun_model_bytes(self.by_definition.values());
-        SunModels(self.by_definition, CASTERS.track(bytes), self.cutouts_by_definition)
+        SunModels::of(self.by_definition, self.cutouts_by_definition)
     }
 
     /// The models built so far, as [`Self::finish`] makes them, while the
     /// load goes on adding to the set: a publication's.
     pub fn snapshot(&self) -> SunModels {
-        static CASTERS: mem_watch::Counter = mem_watch::Counter::new("native.sun_caster_model_bytes");
-        let bytes = sun_model_bytes(self.by_definition.values());
-        SunModels(self.by_definition.clone(), CASTERS.track(bytes), self.cutouts_by_definition.clone())
+        SunModels::of(self.by_definition.clone(), self.cutouts_by_definition.clone())
     }
 }
 
@@ -203,6 +199,22 @@ pub struct SunModels(
     HashMap<u32, Arc<ModelCutouts>>,
 );
 
+impl SunModels {
+    fn of(models: HashMap<u32, Arc<native_render::model::Model>>, cutouts: HashMap<u32, Arc<ModelCutouts>>) -> Self {
+        static CASTERS: mem_watch::Counter = mem_watch::Counter::new("native.sun_caster_model_bytes");
+        let bytes = sun_model_bytes(models.values());
+        Self(models, CASTERS.track(bytes), cutouts)
+    }
+
+    /// These models with `model` as `definition`'s
+    /// ([`host::HostObjects::dress`]).
+    pub fn dressed(&self, definition: u32, model: Arc<native_render::model::Model>) -> Self {
+        let mut models = self.0.clone();
+        models.insert(definition, model);
+        Self::of(models, self.2.clone())
+    }
+}
+
 impl native_render::sun_casters::CasterModels for SunModels {
     fn model(&self, definition: u32) -> Option<&native_render::model::Model> {
         self.0.get(&definition).map(|m| &**m)
@@ -254,6 +266,26 @@ impl ShadowGround {
         Self(worlds.into_iter().map(bsp).collect())
     }
 
+    /// A level floor at height `z`, `reach` each way from the origin: what
+    /// an object shown on its own stands on.
+    pub fn flat(z: f32, reach: f32) -> Self {
+        let corners = [[-reach, -reach, z], [reach, -reach, z], [reach, reach, z], [-reach, reach, z]];
+        let vertices = corners.map(|position| WorldVertex { position, normal: [0.0, 0.0, 1.0], ..Default::default() });
+        let draw = WorldDraw {
+            owner: Owner::Cluster(0),
+            part: 0,
+            material: 0,
+            lightmap: None,
+            first_index: 0,
+            index_count: 6,
+            bounds: Aabb { min: corners[0], max: corners[2] },
+            batch: 0,
+            inputs: 1,
+        };
+        let floor = World { vertices: vertices.to_vec(), indices: vec![0, 1, 2, 0, 2, 3], draws: vec![draw], ..World::default() };
+        Self::of([&floor])
+    }
+
     /// The parts `of` each BSP, each named with its BSP.
     fn named(&self, of: impl Fn(&GroundBsp) -> Vec<ReceiverMesh>) -> Vec<ReceiverMesh> {
         let mut all = Vec::new();
@@ -298,8 +330,6 @@ impl WorldReceivers for ShadowGround {
 
 #[cfg(test)]
 mod tests {
-    use native_render::world::{Aabb, WorldDraw, WorldVertex};
-
     use super::*;
 
     /// A BSP of one triangle on the ground, its cluster 3's part 0.
@@ -343,6 +373,26 @@ mod tests {
         assert!(Arc::ptr_eq(&held.mesh, &below[1].mesh));
         assert!(!Arc::ptr_eq(&held.mesh, &below[0].mesh));
         assert!(ground.part(Owner::Cluster(3 + (2 << 16)), 0).is_none());
+        assert!(ground.shadow_parts(&[], &[], &caster(50.0)).is_empty());
+    }
+
+    /// An object shown on its own has a floor under it as far as the floor
+    /// reaches, at the height it was put.
+    #[test]
+    fn a_flat_floor_takes_the_shadow_of_what_stands_on_it() {
+        let ground = ShadowGround::flat(-0.5, 10.0);
+        let caster = |x: f32| SunCaster {
+            id: 1,
+            centre: [x, 0.0, 0.0],
+            radius: 1.0,
+            screen_diameter: 100.0,
+            towards_light: [0.3, 0.0, 0.95],
+            strength: 0.5,
+            rows: 0,
+        };
+        let below = ground.shadow_parts(&[], &[], &caster(0.0));
+        assert_eq!(below.len(), 1);
+        assert_eq!(below[0].centre, [0.0, 0.0, -0.5]);
         assert!(ground.shadow_parts(&[], &[], &caster(50.0)).is_empty());
     }
 }

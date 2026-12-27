@@ -420,37 +420,12 @@ impl Pickable {
         key: TagId,
         picks: &[(String, Option<String>)],
     ) -> Result<Piece, String> {
-        let named = |r: &tags::model::Region, i: usize, want: &str| {
-            r.name.as_deref().map_or_else(|| format!("region {i}") == want, |n| n == want)
-        };
-        // A hidden region's permutations name no section while the model
-        // builds, then get their sections back.
-        let mut kept = Vec::new();
-        for (i, r) in self.geo.regions.iter_mut().enumerate() {
-            if picks.iter().any(|(region, p)| p.is_none() && named(&*r, i, region)) {
-                for (k, p) in r.permutations.iter_mut().enumerate() {
-                    kept.push((i, k, std::mem::take(&mut p.lod_sections)));
-                }
-            }
-        }
-        let variant: Vec<VariantRegion<'_>> = picks
-            .iter()
-            .filter_map(|(region, p)| {
-                Some(VariantRegion {
-                    name: Some(region.as_str()),
-                    permutations: vec![Some(p.as_deref()?)],
-                })
-            })
-            .collect();
         for (i, section) in &mut self.edited {
             std::mem::swap(&mut self.geo.sections[*i], section);
         }
-        let built = model_load::variant_model_any(&self.geo, &variant).map_err(|e| e.to_string());
+        let built = picked_model(&mut self.geo, picks);
         for (i, section) in &mut self.edited {
             std::mem::swap(&mut self.geo.sections[*i], section);
-        }
-        for (i, k, lods) in kept {
-            self.geo.regions[i].permutations[k].lod_sections = lods;
         }
         let built = built?;
         let mut piece = finish_cached(map, files, key, self.mode, built.model, &self.geo, &mut self.decoded)?;
@@ -460,6 +435,41 @@ impl Pickable {
             .collect();
         Ok(piece)
     }
+}
+
+/// The model `picks` choose of `geo`, as [`Pickable::piece`] reads them.
+/// The geometry is as it was after.
+pub fn picked_model(
+    geo: &mut RenderModelGeometry,
+    picks: &[(String, Option<String>)],
+) -> Result<model_load::DefaultModel, String> {
+    let named = |r: &tags::model::Region, i: usize, want: &str| {
+        r.name.as_deref().map_or_else(|| format!("region {i}") == want, |n| n == want)
+    };
+    // A hidden region's permutations name no section while the model
+    // builds, then get their sections back.
+    let mut kept = Vec::new();
+    for (i, r) in geo.regions.iter_mut().enumerate() {
+        if picks.iter().any(|(region, p)| p.is_none() && named(&*r, i, region)) {
+            for (k, p) in r.permutations.iter_mut().enumerate() {
+                kept.push((i, k, std::mem::take(&mut p.lod_sections)));
+            }
+        }
+    }
+    let variant: Vec<VariantRegion<'_>> = picks
+        .iter()
+        .filter_map(|(region, p)| {
+            Some(VariantRegion {
+                name: Some(region.as_str()),
+                permutations: vec![Some(p.as_deref()?)],
+            })
+        })
+        .collect();
+    let built = model_load::variant_model_any(geo, &variant).map_err(|e| e.to_string());
+    for (i, k, lods) in kept {
+        geo.regions[i].permutations[k].lod_sections = lods;
+    }
+    built
 }
 
 /// The least mean brightness (0..1) a preview's base map is lifted to. The

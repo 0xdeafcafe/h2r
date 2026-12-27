@@ -18,6 +18,7 @@ use scene_extract::layout::sky_rows::{self, Matrix, TagPose};
 pub use scene_extract::layout::sky_rows::SkyConstants;
 pub use map::{MapReader, NativeMap};
 pub use engine::render::level_light::ObjectLight;
+pub use crate::casters::ShadowGround;
 pub use crate::object_light::{Cast, FloorTexels, HostLight, LightRules};
 pub use engine::sim_objects::functions::library::{BodyEmblem, HostEmblem};
 
@@ -1049,12 +1050,28 @@ impl HostObjects {
     /// (`sun_casters::set_models`): the Dynamic cascades skin the scene's
     /// casters from them. With the ground they stand on
     /// ([`Self::stand_on`]), which the frame graph's object shadows fall on
-    /// in the other lightings.
+    /// in the other lightings; with none, whatever ground another host's
+    /// frame offered is withdrawn.
     pub fn offer_casters(&self, map_epoch: u64) {
-        native_render::sun_casters::set_models(map_epoch, self.models.sun_models.as_ref());
-        if self.ground.is_some() {
-            native_render::sun_casters::set_world(map_epoch, self.ground.as_ref());
-        }
+        let models: native_render::sun_casters::SharedModels = Arc::clone(&self.casters) as _;
+        native_render::sun_casters::set_models(map_epoch, Some(&models));
+        native_render::sun_casters::set_world(map_epoch, self.ground.as_ref());
+    }
+
+    /// Draws `definition` in the model `build` makes of its geometry in
+    /// place of its default variant's: another variant, or a region left
+    /// off ([`Self::load_to_dress`]). `build` leaves the geometry as it
+    /// found it. Its own tags still say how it is lit and what it casts.
+    pub fn dress(
+        &mut self, definition: TagId,
+        build: impl FnOnce(&mut RenderModelGeometry) -> Result<native_render::model_load::DefaultModel, String>,
+    ) -> Result<(), String> {
+        let (mode, rest) = self.rest.get_mut(&definition.0).ok_or("the object did not load")?;
+        let geometry = self.geometry.get_mut(mode).ok_or("the geometry of its model was not kept")?;
+        let built = build(geometry)?;
+        *rest = Arc::new(RestModel::of(geometry, &built));
+        self.casters = Arc::new(self.casters.dressed(definition.0, Arc::new(built.model)));
+        Ok(())
     }
 
     /// Gives the objects the level their shadows fall on.
@@ -1435,6 +1452,11 @@ pub struct HostObjects {
     pub lights: LightRules,
     /// The level the objects' shadows fall on ([`Self::stand_on`]).
     pub ground: Option<native_render::sun_casters::SharedWorld>,
+    /// Per render model, its geometry, for [`Self::dress`]; empty for a
+    /// load that keeps none.
+    geometry: HashMap<TagId, RenderModelGeometry>,
+    /// The models the shadows are cast by, as they are dressed.
+    casters: Arc<crate::SunModels>,
     /// What of the objects does not draw here, each named.
     pub gaps: Vec<String>,
 }
@@ -1449,7 +1471,17 @@ impl HostObjects {
         map: NativeMap, files: assets::ResourceFiles, palettes: StagePalettes, formats: Option<StreamFormats>,
         definitions: &[TagId], device: &wgpu::Device, queue: &wgpu::Queue, seams: Seams,
     ) -> Result<Self, String> {
-        Self::load_with(map, files, palettes, formats, definitions, device, queue, seams, None)
+        Self::load_with(map, files, palettes, formats, definitions, device, queue, seams, None, false)
+    }
+
+    /// [`Self::load`] that keeps the models' geometry, so that a definition
+    /// can be drawn in another of its looks ([`Self::dress`]).
+    #[allow(clippy::too_many_arguments)]
+    pub fn load_to_dress(
+        map: NativeMap, files: assets::ResourceFiles, palettes: StagePalettes, formats: Option<StreamFormats>,
+        definitions: &[TagId], device: &wgpu::Device, queue: &wgpu::Queue, seams: Seams,
+    ) -> Result<Self, String> {
+        Self::load_with(map, files, palettes, formats, definitions, device, queue, seams, None, true)
     }
 
     /// [`Self::load`] of a whole level's definitions: the models are read
@@ -1461,13 +1493,13 @@ impl HostObjects {
         definitions: &[TagId], device: &wgpu::Device, queue: &wgpu::Queue, seams: Seams,
     ) -> Result<Self, String> {
         let (map, files) = again()?;
-        Self::load_with(map, files, palettes, formats, definitions, device, queue, seams, Some(again))
+        Self::load_with(map, files, palettes, formats, definitions, device, queue, seams, Some(again), false)
     }
 
     #[allow(clippy::too_many_arguments)]
     fn load_with(
         map: NativeMap, files: assets::ResourceFiles, palettes: StagePalettes, formats: Option<StreamFormats>,
-        definitions: &[TagId], device: &wgpu::Device, queue: &wgpu::Queue, seams: Seams, again: Option<Reopen<'_>>,
+        definitions: &[TagId], device: &wgpu::Device, queue: &wgpu::Queue, seams: Seams, again: Option<Reopen<'_>>, keep: bool,
     ) -> Result<Self, String> {
         let mut o = opened(map, files, palettes, formats, false, seams).map_err(|e| e.to_string())?;
         let mut loaded = Loaded::default();
@@ -1528,6 +1560,17 @@ impl HostObjects {
         });
         // Flush queued texture writes before the models draw.
         queue.submit([]);
+        let mut geometry = HashMap::new();
+        for &mode in index.values().filter(|_| keep) {
+            if !geometry.contains_key(&mode) {
+                match RenderModelGeometry::read_in(&mut o.map, mode, &mut o.raw, Some(&o.ctx.meta)) {
+                    Ok(read) => {
+                        geometry.insert(mode, read);
+                    }
+                    Err(why) => gaps.push(format!("render model {:#010x}: its geometry again ({why})", mode.0)),
+                }
+            }
+        }
         let Loaded { coverage, lit, h1, h3, mut casters, .. } = loaded;
         let kept = casters.rest.take().unwrap_or_default();
         let rest = index.iter().filter_map(|(&d, &mode)| Some((d, (mode, Arc::clone(kept.get(&d)?))))).collect();
@@ -1539,7 +1582,8 @@ impl HostObjects {
         models.coverage = coverage;
         models.index = index.iter().map(|(&d, &mode)| (d as u16, mode.0)).collect();
         models.palettes = used;
-        models.sun_models = Some(Arc::new(casters.finish()));
+        let casters = Arc::new(casters.finish());
+        models.sun_models = Some(Arc::clone(&casters) as _);
         // The names each definition's shaders read, from the shaders its
         // drawn parts name (layers 3, 2 and 15 alike), and the names it
         // exports.
@@ -1568,6 +1612,7 @@ impl HostObjects {
         let multiplayer = o.map.scenario().map(|s| s.id).is_some_and(|s| tag_word(&o, s, 0x10).is_ok_and(|w| w & 0xffff != 0));
         Ok(Self {
             models: Arc::new(models), rest, shadow, colours, names, exported, multiplayer, emblem: None, ranking: Mutex::default(), drawless, lights, ground: None, gaps,
+            geometry, casters,
         })
     }
 

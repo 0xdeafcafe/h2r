@@ -43,7 +43,8 @@ struct U {
     floor: vec4<f32>, wall: vec4<f32>, clear: vec4<f32>,
     // the shadow's middle (x, y), its radius along and across the key
     shadow_at: vec4<f32>,
-    // along the key's travel on the ground (x, y)
+    // along the key's travel on the ground (x, y); whether the frame drew
+    // a shadow on its clear
     shadow_dir: vec4<f32>,
     // the projection's off-centre shift (dx, dy); under a level, the
     // character's and the level's far planes (their W-buffer depths' scale)
@@ -253,6 +254,13 @@ fn sky_at(at: vec2<i32>) -> vec3<f32> {
     } else {
         b = backdrop(pos.xy);
     }
+    if (u.shadow_dir.z > 0.5) {
+        // Darker than the clear is a shadow: it takes its share of what is
+        // behind.
+        let share = min(f / max(u.clear.rgb, vec3<f32>(0.001)), vec3<f32>(1.0));
+        let over = max(f - u.clear.rgb, vec3<f32>(0.0));
+        return vec4<f32>(clamp(b * share + over, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
+    }
     return vec4<f32>(clamp(b + f - u.clear.rgb, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
 }
 
@@ -268,6 +276,9 @@ pub struct Scene {
     pub key: [f32; 3],
     /// Where the soles meet the floor ([`soles`]), up to two.
     pub soles: [Option<[f32; 3]>; 2],
+    /// The frame drew what stands in it a shadow, on a floor it cleared to
+    /// this colour. None keeps the background's own clear.
+    pub floor: Option<[f32; 3]>,
 }
 
 /// The uniform block, as the shader reads it.
@@ -306,9 +317,9 @@ fn uniforms(background: &Background, scene: &Scene, size: [u32; 2]) -> [[f32; 4]
         [kind, if background.sweep.floor_shown { 1.0 } else { 0.0 }, strength, floor_z],
         v3(background.sweep.floor, 1.0),
         v3(wall, 1.0),
-        v3(background.clear(), 1.0),
+        v3(scene.floor.unwrap_or(background.clear()), 1.0),
         shadow_at,
-        [shadow_dir[0], shadow_dir[1], 0.0, 0.0],
+        [shadow_dir[0], shadow_dir[1], if scene.floor.is_some() { 1.0 } else { 0.0 }, 0.0],
         [dx, dy, 0.0, 0.0],
         [sole(0)[0], sole(0)[1], sole(1)[0], sole(1)[1]],
         [contact_radius(scene), sole(0)[2], sole(1)[2], 0.0],
@@ -520,7 +531,7 @@ mod tests {
 
     fn scene(key: [f32; 3]) -> Scene {
         let view = scenario_edit::native_view::render_camera(&scenario_edit::geometry::Camera::default(), [640, 480]);
-        Scene { view, bounds: Some(([-0.2, -0.2, 0.0], [0.2, 0.2, 0.7])), key, soles: [None, None] }
+        Scene { view, bounds: Some(([-0.2, -0.2, 0.0], [0.2, 0.2, 0.7])), key, soles: [None, None], floor: None }
     }
 
     #[test]

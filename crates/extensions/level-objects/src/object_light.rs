@@ -12,12 +12,14 @@
 //! Every retail map names a `gldf` in its globals, so [`LightRules`] is what
 //! retail's objects are lit by. The built-in rule is for a map with none.
 //! It is the game's sum and not its registers' last bit.
+use std::io::{Read, Seek};
+
 use engine::render::object_lighting::light::{HALO1_MARKER, halo1};
-use map::{FourCC, TagId};
+use map::{FourCC, Map, TagId};
 use tags::effects::function::{Function, Tables};
 
 use crate::Opened;
-use crate::host::{ObjectLight, tag_word};
+use crate::host::ObjectLight;
 
 /// What the game samples of the floor under an object. Colours are as they
 /// are stored, 0 to 1.
@@ -99,17 +101,28 @@ impl LightRules {
     /// The rules of the map in `o`. `Err` says why a map that names a `gldf`
     /// has none that reads.
     pub fn read(o: &mut Opened) -> Result<Self, String> {
-        let halo1 = marked_halo1(o);
-        let named = |tag: Option<&map::Tag>, offset| {
-            let datum = TagId(tag_word(o, tag?.id, offset).ok()?);
-            (datum != TagId::NULL).then_some(datum)
+        Self::of(&mut o.map, &o.ctx)
+    }
+
+    /// The rules of `map`, whose tags are `ctx`: [`Self::read`], for a
+    /// caller that draws no object.
+    pub fn of<R: Read + Seek>(map: &mut Map<R>, ctx: &tags::object::Context) -> Result<Self, String> {
+        let halo1 = marked_halo1(map);
+        let bytes = |at: u32, n: u32| ctx.meta.slice(at, u64::from(n)).map_err(|e| format!("the object lighting's tag: {e}"));
+        let word = |tag: &map::Tag, offset: u32| {
+            let root = tag.location.ok_or("the object lighting's tag has no data")?;
+            let b = bytes(root.address + offset, 4)?;
+            Ok::<_, String>(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
         };
-        let Some(tag) = named(o.map.scenario(), 0x33c).or_else(|| named(o.map.globals(), 0x184)) else {
+        let named = |tag: Option<&map::Tag>, offset| {
+            let datum = TagId(word(tag?, offset).ok()?);
+            map.tags().iter().find(|t| t.id == datum && datum != TagId::NULL)
+        };
+        let Some(tag) = named(map.scenario(), 0x33c).or_else(|| named(map.globals(), 0x184)) else {
             return Ok(Self { variables: Vec::new(), halo1 });
         };
-        let bytes = |at: u32, n: u32| o.ctx.meta.slice(at, u64::from(n)).map_err(|e| format!("the object lighting's tag: {e}"));
-        let count = tag_word(o, tag, 0)?.min(0x100);
-        let block = tag_word(o, tag, 4)?;
+        let count = word(tag, 0)?.min(0x100);
+        let block = word(tag, 4)?;
         let variables = (0..count)
             .map(|i| Variable::read(bytes(block.wrapping_add(i * VARIABLE), VARIABLE)?, &bytes))
             .collect::<Result<_, _>>()?;
@@ -142,12 +155,12 @@ impl LightRules {
     }
 }
 
-/// Whether the map in `o` is a converted Halo 1 level: the word at its
-/// lightmap's `+0x38` (`light::halo1_level`).
-fn marked_halo1(o: &mut Opened) -> bool {
-    let ltmp = o.map.tags().iter().filter(|t| t.group == FourCC(*b"ltmp"));
+/// Whether `map` is a converted Halo 1 level: the word at its lightmap's
+/// `+0x38` (`light::halo1_level`).
+fn marked_halo1<R: Read + Seek>(map: &mut Map<R>) -> bool {
+    let ltmp = map.tags().iter().filter(|t| t.group == FourCC(*b"ltmp"));
     let at: Vec<u64> = ltmp.filter_map(|t| t.location?.file_offset().ok()).collect();
-    at.into_iter().any(|at| o.map.read_file_range(at + 0x38, 4).is_ok_and(|word| word == HALO1_MARKER.to_le_bytes()))
+    at.into_iter().any(|at| map.read_file_range(at + 0x38, 4).is_ok_and(|word| word == HALO1_MARKER.to_le_bytes()))
 }
 
 impl Variable {

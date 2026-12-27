@@ -457,9 +457,15 @@ impl App {
                 let (path, region) = src.location(&b.map).map_err(|e| format!("{e:#}"))?;
                 At::File { path, region, files: source_raw_files(src, &b.map) }
             }
-            None => At::Open(self.session.source().ok_or("no scenario is open")?.clone()),
+            None => return Ok(ShownMap { patches: self.shown_tags().patches(), ..self.level_map()? }),
         };
         Ok(ShownMap { at, patches: self.shown_tags().patches() })
+    }
+
+    /// The map of the open level for a worker, as it is on the disc.
+    pub(crate) fn level_map(&self) -> Result<ShownMap, String> {
+        let source = self.session.source().ok_or("no scenario is open")?.clone();
+        Ok(ShownMap { at: At::Open(source), patches: Vec::new() })
     }
 
     /// The shown map's reader, its region in that reader (none for the

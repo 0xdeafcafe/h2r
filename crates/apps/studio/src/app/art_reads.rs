@@ -11,7 +11,11 @@ use std::sync::mpsc::{self, TryRecvError};
 use map::TagId;
 use native_render::gpu::Image;
 #[cfg(feature = "native")]
+use game_render::native_objects_glue::host::LightRules;
+#[cfg(feature = "native")]
 use scenario_edit::native_view::preview::Piece;
+#[cfg(feature = "native")]
+use tags::object::Context;
 use scenario_edit::native_view::preview::{self, MaterialPreview, Matrix, Setting, Shape};
 use tags_material::ShaderLibrary;
 
@@ -22,6 +26,11 @@ use super::fx::render;
 use super::graph_picture::{self, Mesh};
 use super::shader::{self, ShaderRead};
 use super::{App, shader_users, tag_api};
+
+/// A shape is lit as an object of this kind is (`obje +0`): one that only
+/// stands there.
+#[cfg(feature = "native")]
+const SCENERY: u8 = 6;
 
 /// Reads in flight at once: a material names eight pictures.
 const AT_ONCE: usize = 4;
@@ -120,8 +129,12 @@ pub(crate) struct Thing {
     pub bounds: Option<([f32; 3], [f32; 3])>,
 }
 
-/// Which look: the shader, the count of the document's changes, the shape.
-pub(crate) type LookKey = (TagId, u64, Shape);
+/// Which look: the shader, the count of the document's changes, the shape,
+/// the light.
+pub(crate) type LookKey = (TagId, u64, Shape, LightKey);
+
+/// The floor a material's light is from ([`App::light_key`]).
+pub(crate) type LightKey = [u32; 9];
 
 /// The art screens' reads.
 #[derive(Default)]
@@ -263,7 +276,8 @@ impl App {
     /// The disc's material `shader` on `shape` in the level's light, with
     /// its unsaved edits, once it is read.
     pub(crate) fn art_look(&mut self, key: &LookKey) -> Option<Got<DiscLook>> {
-        let (shader, _, shape) = *key;
+        let (shader, _, shape, _) = *key;
+        self.follow_object_lights();
         self.art_read(
             key,
             |art| &mut art.looks,
@@ -271,9 +285,12 @@ impl App {
                 let map = app.shown_map()?;
                 let palette = app.session.scene_palette.clone();
                 let read_only = app.shown_tags().refusal(shader).map(str::to_owned);
-                let light = super::object_picture::shape_light(&super::object_picture::level_light(app));
+                let floor = app.object_light().floor;
                 Ok(move || {
                     let (mut map, mut files) = map.open()?;
+                    let rules = Context::read(&mut map).map_err(|e| e.to_string());
+                    let rules = rules.and_then(|tags| LightRules::of(&mut map, &tags)).unwrap_or_default();
+                    let light = super::object_picture::shape_light(&rules.over(&floor, SCENERY));
                     let read = ShaderLibrary::read(&mut map)
                         .map_err(|e| e.to_string())
                         .and_then(|mut lib| shader::read_from(&mut lib, shader))

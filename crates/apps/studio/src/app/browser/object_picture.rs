@@ -10,14 +10,26 @@ use super::App;
 use super::art::NO_MODELS;
 use crate::viewport::Gpu;
 
-/// Where the object asked for is.
+/// Where the objects asked for are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Stands<'a> {
     Reading,
-    /// It is drawn. `fresh` when that is with its newest edits.
+    /// They are drawn. `fresh` when that is with their newest edits.
     Ready { fresh: bool },
-    /// Why it is not drawn.
+    /// Why they are not drawn.
     Refused(&'a str),
+}
+
+/// One object of a picture.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Stood {
+    pub object: TagId,
+}
+
+impl Stood {
+    pub(crate) fn alone(object: TagId) -> Self {
+        Self { object }
+    }
 }
 
 /// How the picture is taken.
@@ -28,13 +40,14 @@ pub(crate) struct Shot {
     pub seconds: f64,
     pub flat: bool,
     pub background: [f64; 3],
+    pub foot: Option<f32>,
 }
 
 #[derive(Default)]
 pub(crate) struct ObjectPicture;
 
 impl ObjectPicture {
-    pub(crate) fn follow(&mut self, _app: &App, _object: TagId, _ctx: Option<&gfx::GfxContext>) -> Stands<'_> {
+    pub(crate) fn follow(&mut self, _app: &mut App, _objects: &[TagId], _ctx: Option<&gfx::GfxContext>) -> Stands<'_> {
         Stands::Refused(NO_MODELS)
     }
 
@@ -50,7 +63,7 @@ impl ObjectPicture {
         None
     }
 
-    pub(crate) fn draw(&mut self, _app: &App, _gpu: &mut Gpu<'_>, _shot: Shot) -> Option<TextureId> {
+    pub(crate) fn draw(&mut self, _app: &App, _gpu: &mut Gpu<'_>, _shot: Shot, _stood: &[Stood]) -> Option<TextureId> {
         None
     }
 }
