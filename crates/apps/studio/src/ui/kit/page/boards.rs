@@ -6,6 +6,7 @@ use dear_imgui_rs::Ui;
 use crate::ui::kit::chart::{Bar, Chart, Rule};
 use crate::ui::kit::curve::CurveField;
 use crate::ui::kit::field::Change;
+use crate::ui::kit::flat::{self, Flat, Mark};
 use crate::ui::kit::graph::{self, Canvas, Dot, End, Node, Now, View, Wire};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::marks::{Health, Joint, Over};
@@ -39,6 +40,9 @@ pub(super) struct Boards {
     size_was: Option<f32>,
     size_open: bool,
     bare: Span,
+    /// The flat picture, and the pixel it was last pressed on.
+    flat: flat::View,
+    pixel: Option<[f32; 2]>,
     /// The bar picked in the strip.
     bar: Option<u64>,
     /// A sound: its waveform's columns, where its bar starts, and its look.
@@ -73,6 +77,8 @@ impl Default for Boards {
             size_was: None,
             size_open: false,
             bare: Span::bare(),
+            flat: flat::View::default(),
+            pixel: None,
             bar: Some(70),
             wave: (0..400).map(|n| n as f32 / 400.0).map(|t| (1.0 - t) * (0.4 + 0.5 * (t * 40.0).sin().abs())).map(|v| [-v, v]).collect(),
             sound_at: 0.0,
@@ -197,6 +203,20 @@ impl Boards {
         self.bar = chart.show(ui, size, self.bar).picked.or(self.bar);
     }
 
+    /// A picture's place, with a brush on it and a part of it selected.
+    fn flat(&mut self, ui: &Ui, size: [f32; 2]) {
+        let tip = Tip::new("Flat picture", "The wheel zooms on the pointer");
+        let edges = [[[8.0, 8.0], [40.0, 8.0]], [[40.0, 8.0], [40.0, 24.0]], [[40.0, 24.0], [8.0, 24.0]], [[8.0, 24.0], [8.0, 8.0]]];
+        let sheet = Flat { id: "kit-flat", tip, picture: None, size: [64, 32], around: false, grid: Some(16.0) };
+        let hit = sheet.show(ui, size, &mut self.flat, |hit| {
+            let brush = Mark::Ring { at: if hit.touch.hovered { hit.at } else { [48.0, 16.0] }, across: 12.0, whole: 0.5 };
+            vec![Mark::Dashes(&edges), Mark::Corner { at: [8.0, 8.0], held: false }, brush]
+        });
+        if hit.touch.pressed && !hit.moving {
+            self.pixel = Some(hit.at);
+        }
+    }
+
     /// Two tracks of sound: a drag across them picks a stretch.
     fn sound(&mut self, ui: &Ui, size: [f32; 2]) {
         let bar = |id, from: f32| {
@@ -271,12 +291,16 @@ pub(super) fn draw(ui: &Ui, b: &mut Boards) {
     ui.text_colored(t::LABEL, "Sound: drag over a waveform to pick a stretch, drag a name to move a bar");
     b.sound(ui, [900.0, 156.0]);
     ui.dummy([1.0, t::space::EDGE]);
-    ui.text_colored(t::LABEL, "Stage: drag to turn, wheel to go nearer, + and - too. Curve: press its line to open it, drag its number to scale it. Strip: press a bar, or Left and Right");
+    ui.text_colored(t::LABEL, "Stage: drag to turn, wheel to go nearer, + and - too. Curve: press its line to open it, drag its number to scale it. Strip: press a bar, or Left and Right. Flat picture: wheel to zoom, Space and drag to move it");
     b.stage(ui, [316.0, 180.0]);
     ui.same_line_with_spacing(0.0, t::space::EDGE);
     ui.group(|| b.curve(ui, [200.0, 90.0]));
     ui.same_line_with_spacing(0.0, t::space::EDGE);
-    b.strip(ui, [368.0, 90.0]);
+    ui.group(|| {
+        b.strip(ui, [368.0, 90.0]);
+        ui.dummy([1.0, t::space::EDGE]);
+        b.flat(ui, [368.0, 90.0]);
+    });
 }
 
 #[cfg(test)]
@@ -382,6 +406,23 @@ mod tests {
         assert_eq!(see(|b| b.at), Some(at), "a drag is no click");
         h.step(&mut app, &Step::Wheel(1.0)).unwrap();
         assert!(see(|b| b.near) > 1.05);
+    }
+
+    #[test]
+    fn a_flat_picture_zooms_on_the_pointer_and_says_the_pixel() {
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let (mut h, mut app) = page();
+        let at = "###kit-flat@184,45";
+        h.step(&mut app, &Step::Click(at.into(), Button::Left)).unwrap();
+        let near = |p: [f32; 2], x: f32, y: f32| (p[0] - x).abs() < 1.0 && (p[1] - y).abs() < 1.0;
+        let middle = see(|b| b.pixel).unwrap();
+        assert!(near(middle, 32.0, 16.0), "{middle:?}");
+        let was = see(|b| b.flat.zoom());
+        h.step(&mut app, &Step::Wheel(2.0)).unwrap();
+        assert!(see(|b| b.flat.zoom()) > was * 1.3);
+        h.step(&mut app, &Step::Click(at.into(), Button::Left)).unwrap();
+        let still = see(|b| b.pixel).unwrap();
+        assert!(near(still, middle[0], middle[1]), "{still:?}");
     }
 
     #[test]
