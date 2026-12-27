@@ -481,8 +481,8 @@ pub(super) fn game_setup_page(app: &mut App, page: &str) {
 }
 
 /// Design review #1, #6, #9 and #11: the game setup pages at 900 x 640
-/// and 1280 x 800, each drawn in its own panes (the Playlists and game
-/// setup windows) with nothing overlapping, cut by its pane, past it,
+/// and 1280 x 800, each drawn in its own panes with nothing overlapping,
+/// cut by its pane, past it,
 /// squeezed under the minimum width, or with its label wider than it.
 #[test]
 fn game_setup_pages_fit_their_panes_at_900_and_1280() {
@@ -490,7 +490,7 @@ fn game_setup_pages_fit_their_panes_at_900_and_1280() {
     let pages = ["playlists", "skulls", "campaigns"];
     let own = |window: &str| {
         let id = window_id(window);
-        id.contains("playlists") || id.starts_with("game-setup")
+        pages.iter().any(|page| id.contains(page))
     };
     let mut found: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut drawn = 0;

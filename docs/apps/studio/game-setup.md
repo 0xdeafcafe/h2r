@@ -1,7 +1,7 @@
 # Game setup in Studio: skulls, campaigns, game types and presets, Firefight and Siege
 
 Status: Built, tests only for what the game does with a saved skull set and campaign. Studio edits and saves all four; the game plays a package's skull set ([skulls.md](../../extensions/game/skulls.md#skull-sets)) and lists and plays its campaign ([game-campaigns.md](game-campaigns.md#what-a-missions-settings-do)). "Not verified" lists what only a run shows.
-Code: `crates/apps/studio/src/app/game_setup.rs` and `app/game_setup/` (state and edits; `MapMode` and the modes' availability), `app/game_setup/game_content.rs`, `game_type.rs` and `presets.rs` (Game content, the game type page and its Presets lens), `ui/game_content.rs` (Game content), `ui/game_presets.rs` (the Presets lens), `ui/game_setup.rs` (Skulls, Campaigns), `ui/screens/world/mode/` (what Firefight and Siege ask of a level), `ui/screens/game_type/` (the game type screen; `map.rs` is its Map setup), `app/commands/catalogue.rs` (the Content rows and command pane rows), `viewport/game_setup.rs` (overlays), `api/game_setup.rs` (methods). Tests: `app/game_setup.rs`, `app/game_setup/*.rs`, `app/commands/menu_bar.rs`, `api/tests/game_setup_tests.rs`, `headless/game_type_shots.rs`, `crates/formats/content/src/skull_set.rs`, `content/src/campaign_list/tests.rs`.
+Code: `crates/apps/studio/src/app/game_setup.rs` and `app/game_setup/` (state and edits; `MapMode` and the modes' availability), `app/game_setup/game_content.rs`, `game_type.rs` and `presets.rs` (Game content, the game type page and its Presets lens), `ui/screens/game_content/` (Game content), `ui/game_presets.rs` (the Presets lens), `ui/screens/setup/` (Skulls, Campaigns), `ui/screens/world/mode/` (what Firefight and Siege ask of a level), `ui/screens/game_type/` (the game type screen; `map.rs` is its Map setup), `app/commands/catalogue.rs` (the Content rows and command pane rows), `viewport/game_setup.rs` (overlays), `api/game_setup.rs` (methods). Tests: `app/game_setup.rs`, `app/game_setup/*.rs`, `app/commands/menu_bar.rs`, `api/tests/game_setup_tests.rs`, `headless/game_type_shots.rs`, `crates/formats/content/src/skull_set.rs`, `content/src/campaign_list/tests.rs`.
 Switch: none.
 
 A game type is one `.rules` file: its rules and its presets, `preset`
@@ -87,28 +87,30 @@ The page shows a card for each skull, in the engine's order. The fifteen
 retail skulls come from `game_core::skulls::ABOUT`. Our six follow from
 index 15 (`content::skull_set::KEYS`).
 
-Over the cards a stat line counts the skulls on (**None on**, **3 on**)
-and the skulls there are. The cards come under **Halo 2 skulls** and
-**Custom skulls**. A card has its on box at its top left, its tier
-(**Gold**, **Silver**, **Custom**) faint at its top right, the skull in
-its tier's colour, bright while it is on, and its name at its foot. The
-cards share the pane's width (at least 104 points each, 80 high, no empty
-strip after the last column, so the custom skulls start in sight at 900
-by 700), and a name takes two lines before it is cut, whole on hover.
+```
++------------------+--------------------------------------------+----------------------+
+| Skull sets       | New                                        | Properties           |
+|  Floaty        2 | Halo 2's skulls                            | v Skull set  2 skulls|
+|  Winter Storm  1 | [ Anger      [x] ] [ Assassins       [ ] ] |   Name  [Floaty    ] |
+|                  | [ Black Eye  [ ] ] [ Blind           [ ] ] |   Saves to  skulls/..|
+|                  | This game's skulls                         | v Low gravity        |
+|                  | [ Low gravity [x]] [ Fall damage     [ ] ] |   In the set  [x] On |
+|                  |                                            | v Effect             |
+|                  |                                            |   Gravity  [0.30 x]= |
++------------------+--------------------------------------------+----------------------+
+```
 
-The on box turns the skull on or off; a click anywhere else on the card
-selects it, apart from whether it is on (`ui::game_setup::skull_card`).
-On and selected look nothing alike: a skull that is on has its card
-tinted in the accent with an accent edge and a tick; the selected card,
-the one the inspector changes, has a plain light outline whether it is on
-or off. Double-click also turns it on or off. A set name wider than its
-field is whole on hover.
+A card has the skull's name, what it does, and at its right the box that
+says whether the set has it (`Card::member`). A press on the box turns the
+skull on or off; a press on the rest of the card picks it, and a double
+press does what the box does. The cards share the width of the page.
 
-The inspector shows the selected skull:
-its switch, what it does, its tier, whether a multiplayer game may name it
-(`live_proto::skulls::MULTIPLAYER`) and the level that stocks it. For our
-skulls it also shows the effect's dials as value bars. A dial's default is
-the effect's constant (`game_core::skulls_custom`).
+**Properties** has the set (its name and where it saves) and the skull
+picked: its box, what it does, its tier, whether a multiplayer game may
+name it (`live_proto::skulls::MULTIPLAYER`) and the level that stocks it.
+Our skulls have the effect's dials too, each a number that is dragged or
+typed, with the mark that says it was moved and puts it back. A dial's
+default is the effect's constant (`game_core::skulls_custom`).
 
 Edit > Undo and Redo, and Cmd+Z, while the page is in front take the
 set's own history (`SkullsPage::steps`): a switch is a step, the letters of
@@ -143,11 +145,12 @@ in a campaign on one console; co-op keeps the defaults.
 
 #### Where a set or a campaign saves
 
-The Skulls and Campaigns pages show under **Save** the file it writes and
-the package (`App::skulls_destination`, `App::campaign_destination`).
-Why Save is off is said under it in words (`ui::game_setup::save_reason`).
+Each page's **Properties** says under the name which file Save writes and
+in which package (`App::skulls_destination`, `App::campaign_destination`),
+and the status bar says it too. Why Save can't work is said there in words
+(`ui::screens::setup::saves`).
 With no edit target Save goes to Unsorted (`scratch`), as every other Save
-does (`App::save_package`), and the place under it names Unsorted.
+does (`App::save_package`), and the place names Unsorted.
 
 A page's saved list and where Save writes are read again after a write
 (`GameSetup::written`) and when the edit target changes.
@@ -155,27 +158,23 @@ A page's saved list and where Save writes are read again after a write
 Save overwrites only the set or campaign opened from, or last saved to,
 that file in that package. Two names can give one skull set file
 (`Winter Storm` and `Winter-Storm`), and a new campaign can reuse a saved
-one's key. When the file holds a different one, **Save** is off and the
-page offers **Save as** a copy under a free name (`Winter-Storm 2`, key
+one's key. When the file holds a different one, Save refuses and
+**Properties** offers **Save as** a copy under a free name (`Winter-Storm 2`, key
 `tour_2`) or **Replace** naming the one it overwrites (`SaveAs`).
 `skulls.save` and `campaign.save` refuse with that name, unless
 `replace` makes the page's choice: `true` is Replace, `false` the copy.
 
-Each page's left pane heads its form with **Skull set** or **Campaign**
-and, while it has unsaved edits, **Unsaved changes** beside the heading;
-**New** and **Save** keep a row of their own. Every field keeps its
-label (Name; a campaign's key as **Folder**, its folder in the package)
-above it at any width. With nothing saved, **Saved sets** and **Saved
-campaigns** carry the one line **None in your packages yet** rather than
-a prompt of their own.
+Each page's left pane lists the saved ones, with how many skulls or
+missions each has; a press opens one. **New** is in the page's bar, and
+Save is the window's own (Cmd+S).
 
 New and a saved row never drop a changed set or campaign: each waits on
 **Save**, **Discard** or **Cancel** (`Replace`, `skulls.pending`,
 `campaign.pending`). Cancel keeps the draft and its selection. While
 Save cannot work (a campaign with no mission: `App::setup_save_refusal`,
 the page's own reason), the question says why and offers no Save: its
-first choice goes back to the page with the draft kept (**Return to add a
-mission**, else **Keep editing**), beside **Discard**.
+first choice goes back to the page with the draft kept (**Add a
+mission**, else **Go back to it**), beside **Discard**.
 
 With no package chosen yet, the question's Save asks which, as every Save does
 (`App::hold_target_save`): the question steps aside for the picker and
@@ -519,7 +518,7 @@ the ground build read a Studio variant the same way as one made in Forge.
 - A saved skull set and campaign have not been played in the game: the
   picker, the settings and the dials are covered by tests on invented
   packages.
-- **Start mission** has not been run against a live game: tests cover the
+- **Start the mission** has not been run against a live game: tests cover the
   request, the file, the command and the settings the level boot keeps.
 - Crates are placed at the camera's focus. The viewport has no
   click-to-place for them, and no gizmo for them.

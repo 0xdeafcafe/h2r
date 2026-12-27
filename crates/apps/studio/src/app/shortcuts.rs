@@ -49,6 +49,8 @@ pub enum Context {
     Film,
     /// The Playlists screen: what Xbox Live's playlists play.
     Playlists,
+    /// The Campaigns page: the missions of the open campaign.
+    Campaigns,
     /// The Voice screen: its lines and its steps.
     Voice,
     /// The Clip screen: a clip's bones and its timeline.
@@ -87,6 +89,7 @@ impl Context {
         Context::Captures,
         Context::Film,
         Context::Playlists,
+        Context::Campaigns,
         Context::Voice,
         Context::Clip,
         Context::Lips,
@@ -112,6 +115,7 @@ impl Context {
             | Context::Captures
             | Context::Film
             | Context::Playlists
+            | Context::Campaigns
             | Context::Voice
             | Context::Clip
             | Context::Lips
@@ -161,6 +165,7 @@ impl Context {
             Context::Captures => "captures",
             Context::Film => "film",
             Context::Playlists => "playlists",
+            Context::Campaigns => "campaigns",
             Context::Voice => "voice",
             Context::Clip => "clip",
             Context::Lips => "lips",
@@ -190,6 +195,7 @@ impl Context {
             Context::Captures => "Captures",
             Context::Film => "Film",
             Context::Playlists => "Playlists",
+            Context::Campaigns => "Campaigns",
             Context::Voice => "Voice",
             Context::Clip => "Clip",
             Context::Lips => "Lips",
@@ -713,6 +719,11 @@ pub const TABLE: &[Shortcut] = &[
     panel(alt("Up"), X::Playlists, "Move the map up"),
     panel(alt("Down"), X::Playlists, "Move the map down"),
     panel(key("Delete"), X::Playlists, "Take the map out"),
+    // The Campaigns page (`ui::screens::setup::campaign`).
+    panel(key("N"), X::Campaigns, "Add a mission"),
+    panel(alt("Up"), X::Campaigns, "Move the mission up"),
+    panel(alt("Down"), X::Campaigns, "Move the mission down"),
+    panel(key("Delete"), X::Campaigns, "Take the mission out"),
     over(panel(key("Space"), X::Voice, "Play what is picked, or stop")),
     panel(key("Enter"), X::Voice, "Keep the take, or open the line"),
     over(panel(cmd("Enter"), X::Voice, "Say the line")),

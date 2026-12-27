@@ -43,6 +43,8 @@ mod profiler;
 mod rig;
 #[cfg(feature = "native")]
 mod script;
+#[cfg(feature = "native")]
+pub(in crate::ui) mod setup;
 mod shortcuts;
 pub(in crate::ui) mod sound;
 #[cfg(feature = "native")]
@@ -91,6 +93,8 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(game_content::GameContent::default()),
         Box::new(game_type::GameType::default()),
         Box::new(script::Scripts::default()),
+        Box::new(setup::Skulls::default()),
+        Box::new(setup::Campaigns::default()),
         Box::new(training::Training::default()),
     ]
 }

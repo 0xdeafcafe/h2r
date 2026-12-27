@@ -106,7 +106,6 @@ mod hud;
 mod small_picture;
 mod asset_maker;
 mod destination;
-mod game_setup;
 mod game_presets;
 mod vr_grip;
 /// Home's content sections: the disc folder's sources and their maps.
@@ -241,7 +240,8 @@ pub struct Studio {
     imgui_errors_seen: std::collections::HashSet<crate::imgui_errors::ImguiError>,
     /// The state widgets the last frame drew, by window (`ui::states`).
     pub states: Vec<states::Shown>,
-    pub game_setup: game_setup::GameSetupUi,
+    /// The Presets lens of a game type's page.
+    presets: game_presets::PresetsUi,
     text: text::TextUi,
     reference: reference::CardUi,
     article: reference::ArticleUi,
@@ -429,7 +429,7 @@ impl Studio {
             log_imgui_errors: true,
             imgui_errors_seen: std::collections::HashSet::new(),
             states: Vec::new(),
-            game_setup: game_setup::GameSetupUi::default(),
+            presets: game_presets::PresetsUi::default(),
             text: text::TextUi::default(),
             reference: reference::CardUi::default(),
             article: reference::ArticleUi::default(),
@@ -855,6 +855,9 @@ impl Studio {
         }
         if screens::playlists::has_keys(app) {
             return Context::Playlists;
+        }
+        if screens::setup::has_campaign_keys(app) {
+            return Context::Campaigns;
         }
         if screens::clip::has_keys(app) {
             return Context::Clip;
@@ -1354,36 +1357,6 @@ impl Studio {
         if let Some(p) = self.save_path_dialog(app) {
             actions.push(Action::ExportMap(p));
         }
-    }
-
-    /// Game setup's Skulls and Campaigns tabs (docs/apps/studio/
-    /// game-setup.md), each its own document `doc`: the list, the cards or
-    /// missions, and the inspector.
-    fn game_setup_windows(&mut self, ui: &Ui, app: &mut App, doc: Doc, r: [frame::Rect; 3], actions: &mut Vec<Action>) {
-        let gs = &mut self.game_setup;
-        frame::side_panel(ui, frame::pinned(ui.window("Game setup###game-setup-list"), r[0], WindowFlags::empty()), || match doc {
-            Doc::Campaigns => game_setup::campaign_list(ui, app, gs, actions),
-            _ => game_setup::skulls_list(ui, app, gs, actions),
-        });
-        // Campaigns' inspector has nothing until there is a mission: the
-        // centre takes the rail meanwhile.
-        let rail = doc != Doc::Campaigns || !app.game_setup.campaign.missions.is_empty();
-        let centre = if rail {
-            r[1]
-        } else {
-            frame::Rect { pos: r[1].pos, size: [r[2].pos[0] + r[2].size[0] - r[1].pos[0], r[1].size[1]] }
-        };
-        frame::pinned(ui.window("###game-setup-centre"), centre, WindowFlags::empty()).build(|| match doc {
-            Doc::Campaigns => game_setup::campaign_missions(ui, app, gs, actions),
-            _ => game_setup::skulls_cards(ui, app, actions),
-        });
-        if !rail {
-            return;
-        }
-        frame::side_panel(ui, frame::pinned(ui.window("###game-setup-inspector"), r[2], WindowFlags::empty()), || match doc {
-            Doc::Campaigns => game_setup::campaign_inspector(ui, app, gs, actions),
-            _ => game_setup::skulls_inspector(ui, app, actions),
-        });
     }
 
     fn hud_windows(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: [frame::Rect; 3], actions: &mut Vec<Action>) {

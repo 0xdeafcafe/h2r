@@ -1006,9 +1006,6 @@ impl Studio {
                 let window = pinned(ui.window("Source###bench-source"), r, WindowFlags::empty());
                 window.build(|| super::source_view::draw(ui, app, doc, actions, &mut self.play.play, &self.grip_view));
             }
-            (Some(doc @ (Doc::Skulls | Doc::Campaigns)), _) => {
-                self.game_setup_windows(ui, app, doc, three, actions);
-            }
             (_, Surface::Hud) => self.hud_windows(ui, app, gpu, three, actions),
             _ => {}
         }

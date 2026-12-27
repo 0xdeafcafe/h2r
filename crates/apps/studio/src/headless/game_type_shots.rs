@@ -204,11 +204,11 @@ fn game_content_and_the_presets_lens_draw_on_real_data() {
             let mut fresh = App::new();
             fresh.set_data_root(t.0.join(format!("{page}-fresh-{}", size[0])));
             fresh.open_page(page).unwrap();
-            written.push(shot(&mut h, &mut fresh, &format!("{page}-fresh"), "game-setup", None));
+            written.push(shot(&mut h, &mut fresh, &format!("{page}-fresh"), page, None));
             let mut used = App::new();
             used.set_data_root(t.0.join(format!("{page}-used-{}", size[0])));
             super::gate::game_setup_page(&mut used, page);
-            written.push(shot(&mut h, &mut used, page, "game-setup", None));
+            written.push(shot(&mut h, &mut used, page, page, None));
             // Add mission's picker, open over the page.
             if page == "campaigns" {
                 h.frames(&mut used, 2).unwrap();
@@ -218,12 +218,12 @@ fn game_content_and_the_presets_lens_draw_on_real_data() {
                 h.frames(&mut used, 1).unwrap();
                 h.mouse(at, false);
                 h.frames(&mut used, 2).unwrap();
-                written.push(shot(&mut h, &mut used, "campaigns-add", "game-setup", None));
+                written.push(shot(&mut h, &mut used, "campaigns-add", page, None));
                 h.mouse([-1.0e4, -1.0e4], false);
                 h.step(&mut used, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
                 // The selected mission's skull picker, open.
-                click(&mut h, &mut used, "mission-skulls");
-                written.push(shot(&mut h, &mut used, "campaigns-skulls", "game-setup", None));
+                click(&mut h, &mut used, "None###mission-skulls");
+                written.push(shot(&mut h, &mut used, "campaigns-skulls", page, None));
                 h.step(&mut used, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
             }
         }

@@ -1,7 +1,7 @@
 # Campaigns in Studio
 
 Status: Built, not yet played in the game. Studio edits and saves a campaign; the game lists one saved in a package and plays its missions on their settings.
-Code: `crates/apps/studio/src/app/game_setup/campaign.rs` (`CampaignEditor`, `App::campaign_levels`, `App::campaign_play`), `ui/game_setup.rs` (`campaign_missions`, `campaign_inspector`, `add_mission_dialog`, `mission_skulls_dialog`). Tests: `app/game_setup.rs` tests.
+Code: `crates/apps/studio/src/app/game_setup/campaign.rs` (`CampaignEditor`, `App::campaign_levels`, `App::campaign_play`), `ui/screens/setup/` (`campaign.rs`: the page and its properties; `missions.rs`: the rows and the list of levels). Tests: `app/game_setup.rs` and `ui/screens/setup/tests.rs`.
 Switch: none.
 
 The Campaigns page of game setup ([game-setup.md](game-setup.md)) edits an
@@ -21,56 +21,53 @@ one nearest to opening decides:
 
 | State | Meaning | Marked | Action offered |
 |---|---|---|---|
-| ready | it opens | nothing | **Open level** |
-| importing | its source is being imported (`level_catalog::IMPORTING`) | **Importing…** | none: it opens when the import ends |
+| ready | it opens | nothing | **Open its level** |
+| importing | its source is being imported (`level_catalog::IMPORTING`) | **Importing** | none: it opens when the import ends |
 | needs import | its source is not imported yet | **Needs import** | **Imports** |
 | unsupported | its source is one Studio cannot open, for the catalogue's reason | **Can't open** | none |
-| missing | no game file Studio has holds it | **Missing** | **Open disc or map…** |
+| missing | no game file Studio has holds it | **Missing** | **A disc or a map…** |
 
-**Add mission…** opens a picker (`ui::game_setup::add_mission_dialog`):
-a search over the level's name, map and game, then the levels to add
-grouped by game (**Halo 1 to add**), each with its map faint and
-its state where it does not open, then **In the campaign**, the missions
-already in it, off, each marked with its state the same way.
+**Add a mission** (or N) opens the list of levels under its button
+(`ui::screens::setup::missions::add_list`): a search over the level's name,
+map and game, then the levels by game, each with its picture and its state
+where it does not open. One that is in the campaign already is marked and
+can't be added again. The list stays open, so that several are added one
+after another; Return adds the first one found. Under the levels are the
+ways to get more: a disc or a map, a folder of maps, and **Imports**.
 
-A level is in a campaign once, by its map name: the picker and
+A level is in a campaign once, by its map name: the list and
 `CampaignEdit::Add` share the check (`campaign::mission_taken`). The
 levels are read again when a source opens or closes, when the content
 folder is read again (a disc or map added, a level imported) and when an
-import starts or ends. With no level to add the picker says so in place
-of the search (**No levels to add**, or **No more levels to add** when
-every level is in the campaign) and offers **Open disc or map…** and
-**Imports**, the page where Halo 1 and Halo 3 maps are brought in. Drag
-a row to reorder. A mission whose level does not open is marked
-with its state in the list, in amber, with why as its
-tooltip; the row measures that mark before it fits the name.
+import starts or ends.
 
-With no mission the centre is the page's one prompt: pick a level under
-**Add mission**, or, with no campaign level installed, **Open a disc or
-scenario...**; the inspector is away and the centre takes its rail until
-there is a mission to select (`Studio::game_setup_windows`).
+A mission is a row with its level's picture, its name and what it is
+played on. The order is the order of the rows: drag one, or press
+Option+Up and Option+Down. Delete takes the picked one out. A mission
+whose level does not open has its state at the row's right, with why as
+its tooltip.
 
-The inspector heads with **Open level** and **Remove**, then sets the
-mission's difficulty, co-op seats, skulls, **Starting location** and
-**Ends at trigger volume** (empty: the level's own end). For a mission
-whose level does not open, one line says which state, with why as its
-tooltip, **Open level** is off with the same reason, and the state's
-action sits beside it. The skulls are one line, how many are on and
-which, and **Choose skulls…**, a picker of all of them under **Gold**
-and **Silver**, each heading with how many are on: a row a skull, its
-tick box (empty while off), its name and what it does, wrapped
-(`ui::game_setup::mission_skulls_dialog`).
-**Open level** opens the mission's
-level; once it is open the button is **Start mission**, which starts the
+With no mission the page offers **Add a mission**. With no campaign level
+to add either, it has a card for each way to get some.
+
+**Properties** has three parts: the campaign (its name, its folder and
+where it saves), the mission, and where the mission starts and ends. A
+setting that is not the player's or the level's own is marked, and the
+mark puts it back. For a mission whose level does not open, a line says
+why, **Open its level** is off with the same reason, and the state's
+action is under it. The skulls are a list with a box each, which stays
+open, and their names are under the field.
+**Open its level** opens the level the mission is played in; once it is
+open the button is **Start the mission**, which starts the
 editor's own game on it with the settings above
 ([Play from Studio](#play-from-studio)).
 
-**Remove** keeps the whole mission: **Undo Remove** and `campaign.edit`'s
+**Take out** keeps the whole mission: **Put it back** and `campaign.edit`'s
 `undo_remove` put it back in its place with its settings and the
 selection it had (`CampaignEditor::removed`). Edit > Undo and Redo while
 the page is in front take the campaign's own history
 (`CampaignEditor::steps`): every change is a step, the letters typed
-into one field one step, a Remove among them. A
+into one field one step, a mission taken out among them. A
 new campaign nobody has touched is clean: no unsaved mark, nothing to ask
 on close.
 
@@ -90,7 +87,7 @@ optional `[[level]]` fields (`LevelInfo::check_setup`):
 
 ## Play from Studio
 
-**Start mission** and `campaign.play` (`App::campaign_play`) start the
+**Start the mission** and `campaign.play` (`App::campaign_play`) start the
 editor's own game on the open level as the selected mission, with its
 settings as the page has them, saved or not
 (`play::pair::Request::StartMission`).
