@@ -1676,13 +1676,22 @@ impl App {
         let from = match stack {
             // The tag document names the field its step wrote.
             Some(Stack::Tags) => {
+                // The images that were added with it go along.
+                let serial = if undo { self.tags.step_serial(id) } else { self.tags.redo_serial(id) }.unwrap_or(0);
+                if let Some(why) = self.carried_refusal(serial, undo) {
+                    return Err(why);
+                }
                 let step = if undo {
                     self.tags.undo_tag(id)
                 } else {
                     self.tags.redo_tag(id)
                 };
                 self.push_tag_patches();
-                return Ok(step?.map(|label| (Stack::Tags, label)));
+                let step = step?;
+                if step.is_some() {
+                    self.carried_follow(serial, undo);
+                }
+                return Ok(step.map(|label| (Stack::Tags, label)));
             }
             Some(from) if from.take_in(self, id, undo, floor) => from,
             // Chosen from its stack, the step was gone or could not be taken.

@@ -25,7 +25,7 @@ use super::wrap_pins;
 use crate::app::App;
 
 /// Why nothing of it can be changed.
-const NO_LEVEL: &str = "Open a level that has it. How its pictures lie is changed in a level that is open to edit";
+pub(super) const NO_LEVEL: &str = "Open a level that has it. How its pictures lie is changed in a level that is open to edit";
 const SHARED: &str = "Its shape is in a file every level shares, so it can be looked at and not saved. Make the model your own to change it";
 const NOWHERE: &str = "These faces are not in a part that can be changed";
 pub(crate) const PINNED: &str = "It has pinned points, which stay where they are. Unpin them first";

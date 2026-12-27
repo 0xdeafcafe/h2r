@@ -450,8 +450,9 @@ pub struct Textures {
     /// for redo.
     history: Vec<Step>,
     redo: Vec<Step>,
-    /// The bitmaps that were repainted with a step of a model's meshes, by
-    /// its number, which their steps have too: the two are one step.
+    /// The bitmaps that were repainted with a step of a model's meshes, or
+    /// gained images with one of the tags, by its number, which their steps
+    /// have too: the two are one step.
     carried: HashMap<u64, Vec<TagId>>,
     /// The steps of another bitmap that go back and again with a step, by
     /// its number: a stroke that sank into the bumps too.
@@ -1406,16 +1407,17 @@ impl App {
         Ok(())
     }
 
-    /// Why step `serial` of the meshes can't be taken back (`undo`) or made
-    /// again: a bitmap that goes with it was painted since.
+    /// Why step `serial` of the meshes or the tags can't be taken back
+    /// (`undo`) or made again: a bitmap that goes with it was painted since.
     pub(super) fn carried_refusal(&self, serial: u64, undo: bool) -> Option<String> {
         let next = |tag: TagId| if undo { self.textures.step_serial(tag) } else { self.textures.redo_serial(tag) };
         let tag = self.textures.carried.get(&serial)?.iter().find(|t| next(**t) != Some(serial))?;
         let name = self.textures.open.get(tag).map_or("Its picture", |o| o.name.rsplit('\\').next().unwrap_or(&o.name));
-        Some(if undo { format!("{name} was painted since its faces were moved. Undo that first") } else { format!("{name} was painted since") })
+        Some(if undo { format!("{name} was painted since. Undo that first") } else { format!("{name} was painted since") })
     }
 
-    /// The bitmaps' part of step `serial` of the meshes, back or again.
+    /// The bitmaps' part of step `serial` of the meshes or the tags, back or
+    /// again.
     pub(super) fn carried_follow(&mut self, serial: u64, undo: bool) {
         loop {
             let list = if undo { &mut self.textures.history } else { &mut self.textures.redo };
@@ -1427,8 +1429,12 @@ impl App {
         }
     }
 
-    /// Step `serial` of the meshes, asked for from one of its bitmaps.
+    /// Step `serial` of the meshes or the tags, asked for from one of its
+    /// bitmaps.
     fn carried_step(&mut self, serial: u64, undo: bool) -> bool {
+        if self.tags.has_step(serial, undo) {
+            return self.map_tags_step(serial, undo);
+        }
         let mesh = &self.modeling.session;
         let next = if undo { mesh.step_serial() } else { mesh.redo_serial() };
         if next != Some(serial) {
@@ -1454,8 +1460,8 @@ impl App {
         self.textures.generation += 1;
     }
 
-    /// Adds an image to bitmap `tag` (see [`BitmapAction::AddImage`]).
-    /// Its index.
+    /// Adds an image to bitmap `tag` (see [`BitmapAction::AddImage`]) and
+    /// shows it. Its index.
     fn add_image(
         &mut self,
         tag: TagId,
@@ -1463,6 +1469,88 @@ impl App {
         width: Option<u32>,
         height: Option<u32>,
         format: Option<PixelFormat>,
+    ) -> Result<usize, String> {
+        let index = self.new_image(tag, from, [width, height], format, None)?;
+        self.textures.selected = Some(tag);
+        self.textures.image = index;
+        self.textures.face = 0;
+        self.textures.slice = 0;
+        self.textures.selection = None;
+        let open = &self.textures.open[&tag];
+        let info = &open.images[index];
+        let from = info.added.as_ref().map_or(0, |a| a.from);
+        let line = format!("{}: image {index} added, {}x{} {} from image {from}; the save moves the tag", open.name, info.width, info.height, info.format);
+        self.info(line);
+        Ok(index)
+    }
+
+    /// Adds each of `of`, an image of a bitmap, to that bitmap again as it is
+    /// painted, each as a step: the new ones' indices. None is added when one
+    /// can't be.
+    pub(super) fn copy_images(&mut self, of: &[(TagId, usize)]) -> Result<Vec<usize>, String> {
+        self.sync_textures();
+        if self.textures.stroke.is_some() {
+            return Err("Finish the stroke first".to_owned());
+        }
+        let mut out = Vec::with_capacity(of.len());
+        for (tag, image) in of {
+            match self.copy_image(*tag, *image) {
+                Ok(index) => out.push(index),
+                Err(why) => {
+                    self.drop_images(out.len());
+                    return Err(why);
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    fn copy_image(&mut self, tag: TagId, image: usize) -> Result<usize, String> {
+        self.ensure_bitmap(tag)?;
+        let open = self.open_mut(tag)?;
+        let info = open.images.get(image).ok_or_else(|| format!("{} has no image {image}", open.name))?;
+        if let Some(why) = info.locked.as_ref().or(info.error.as_ref()) {
+            return Err(format!("{}: {why}", open.name));
+        }
+        let layer = open.bitmap.layer(LayerId::new(image as u32, 0, 0)).ok_or_else(|| format!("{} has no pixels", open.name))?;
+        let pixels = layer.canvas.clone();
+        let size = [pixels.width(), pixels.height()].map(Some);
+        self.new_image(tag, Some(image), size, None, Some(pixels))
+    }
+
+    /// Takes the newest `many` steps out again, each an image that was added,
+    /// with nothing to do again.
+    pub(super) fn drop_images(&mut self, many: usize) {
+        for _ in 0..many {
+            if let Some(Step { kind: EditKind::Shape(tag, shape), .. }) = self.textures.history.pop() {
+                self.swap_shape(tag, shape, true);
+            }
+        }
+    }
+
+    /// Makes the newest `many` steps a part of step `serial` of the tags:
+    /// they go back and again with it.
+    pub(super) fn carry_with(&mut self, serial: u64, many: usize) {
+        let from = self.textures.history.len().saturating_sub(many);
+        let mut tags = Vec::new();
+        for step in &mut self.textures.history[from..] {
+            step.serial = serial;
+            if !tags.contains(&step.tag()) {
+                tags.push(step.tag());
+            }
+        }
+        self.textures.carried.insert(serial, tags);
+    }
+
+    /// Adds an image to bitmap `tag` shaped like image `from` of it (the
+    /// first by default), with `pixels` or blank: its index.
+    fn new_image(
+        &mut self,
+        tag: TagId,
+        from: Option<usize>,
+        [width, height]: [Option<u32>; 2],
+        format: Option<PixelFormat>,
+        pixels: Option<bitmap_edit::Canvas>,
     ) -> Result<usize, String> {
         self.ensure_bitmap(tag)?;
         let open = self.open_mut(tag)?;
@@ -1515,8 +1603,11 @@ impl App {
             record[at..at + b.len()].copy_from_slice(&b);
         }
         let index = open.images.len();
-        let canvas = bitmap_edit::Canvas::new(want.width, want.height, [0, 0, 0, 0])
-            .map_err(|e| e.to_string())?;
+        let canvas = match pixels {
+            Some(pixels) => pixels,
+            None => bitmap_edit::Canvas::new(want.width, want.height, [0, 0, 0, 0])
+                .map_err(|e| e.to_string())?,
+        };
         let id = LayerId::new(index as u32, 0, 0);
         open.bitmap.add_layer(id, canvas, None);
         open.images.push(ImageInfo {
@@ -1535,15 +1626,6 @@ impl App {
             added: Some(Added { from, record }),
         });
         self.note_shape(tag, Shape::AddImage { kept: None });
-        self.textures.selected = Some(tag);
-        self.textures.image = index;
-        self.textures.face = 0;
-        self.textures.slice = 0;
-        self.textures.selection = None;
-        self.info(format!(
-            "{name}: image {index} added, {}x{} {:?} from image {from}; the save moves the tag",
-            want.width, want.height, want.format
-        ));
         Ok(index)
     }
 

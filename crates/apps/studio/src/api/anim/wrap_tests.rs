@@ -65,7 +65,7 @@ fn a_model_says_what_lies_on_it() {
     // It is said who else wears its pictures when that is asked.
     assert!(all.get("worn").is_none());
     let worn = call(&mut api, &mut app, m::MODEL_WRAP_READ, json!({ "tag": BIPED, "worn": true }));
-    assert_eq!(worn["worn"], json!({ "models": [], "level": false }));
+    assert_eq!((&worn["worn"]["models"], &worn["worn"]["level"]), (&json!([]), &json!(false)));
 
     // A face with no room on the picture is nowhere on it.
     let there = call(&mut api, &mut app, m::MODEL_WRAP_READ, json!({ "tag": BIPED, "at": [0.0, 0.0] }));
@@ -104,6 +104,11 @@ fn a_change_that_makes_no_sense_is_refused_by_what_is_wrong() {
         assert_eq!(e.code, code::INVALID_PARAMS, "{name}: {e}");
         assert!(e.message.starts_with(name), "{e}");
     }
+    // A picture of its own is about the whole material, and this one has none.
+    let e = api.call(&mut app, m::MODEL_WRAP_SET, json!({ "tag": BIPED, "op": "picture", "faces": [0] })).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS, "{e}");
+    let e = api.call(&mut app, m::MODEL_WRAP_SET, json!({ "tag": BIPED, "op": "picture" })).unwrap_err();
+    assert_eq!(e.code, code::REFUSED, "{e}");
     // Nothing is picked, so nothing is done, and it is not said to be.
     let e = api.call(&mut app, m::MODEL_WRAP_SET, json!({ "tag": BIPED, "op": "mirror" })).unwrap_err();
     assert_eq!(e.code, code::REFUSED, "{e}");

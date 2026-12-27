@@ -559,9 +559,10 @@ Code: `api/anim/player.rs`.
   `nowhere`, faces with no room on the picture; `over`, pieces a little past
   its edge, `[{faces, pixels}]`; `around`, faces of pieces that go round the
   picture, which is no fault; `places`, how many places the pieces lie on.
-  `worn: true` adds `worn: {models, level}`: who else wears the pictures that
-  `model.wrap.set` paints for the material, by name, and whether surfaces of
-  the level do. `corners`, some of the faces, adds `lies.corners`, where the
+  `worn: true` adds `worn: {models, level, own_off}`: who else wears the
+  pictures that `model.wrap.set` paints for the material, by name, whether
+  surfaces of the level do, and why the material can't be given its own.
+  `corners`, some of the faces, adds `lies.corners`, where the
   three corners of each lie, in pixels.
   Code: `api/model_wrap.rs`, `app/model_view/laid/pieces.rs`,
   `app/model_view/wearers.rs`.
@@ -578,7 +579,10 @@ Code: `api/anim/player.rs`.
   are, or frees them when all are pinned; no other `op` moves one that is, and
   those that take whole pieces refuse. `ahead`, `sides` and `round` lay `faces`
   out as they are seen: as one, each from the side it looks to, or as a label
-  goes round a tin. Every picture of the material lies the same way. `paint` (default
+  goes round a tin. `picture` takes only `material`: it gives the material a
+  copy of each picture that lies on it once and that others wear, as it is
+  painted, and is refused while the material is on another model or on the
+  level. Every picture of the material lies the same way. `paint` (default
   `true`) paints what the faces showed where they go, on every picture they
   share, in the same step, with `room` rings of pixels round it (0 to 16,
   default 2). `false` leaves the pictures. The result has the numbers of the
@@ -589,7 +593,8 @@ Code: `api/anim/player.rs`.
   with the reason for a shape in a file every level shares, with no level
   open to edit, and for a picture that can't be painted.
   Code: `api/model_wrap.rs`, `app/model_view/wrap_edit.rs`,
-  `app/model_view/wrap_paint.rs`, `app/model_view/wrap_far.rs`.
+  `app/model_view/wrap_paint.rs`, `app/model_view/wrap_far.rs`,
+  `app/model_view/wrap_own.rs`.
 - `model.view`: what the Model page is set up for. `bench` is its tab
   (`looks`, `damage`, `shape`, `wrap`, `bumps`; `benches` lists the model's,
   and a render model by itself has `looks`, `shape` and `wrap`). `wrap` is
