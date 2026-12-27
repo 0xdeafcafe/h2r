@@ -63,6 +63,7 @@ hand_aim:
   absorb_eps: 0.35
   turn_dead: 0.15
   turn_rate: 2.1
+  turn_step_deg: 0.0 # over 0 turns by this many degrees a push, at once
   turn_grace: 0.125
   turn_eps: 0.001
   min_cutoff: 2.0
@@ -73,6 +74,7 @@ hand_aim:
   zoom_cutoff_scale: 0.4
   zoom_release_tau: 0.4
   walk_deadband_deg: 5.0
+  walk_by: head # or hand: forward is where the gun points
   fore_grip_in_m: 0.08
   fore_grip_out_m: 0.16
 
@@ -309,3 +311,28 @@ pacing:
   max_mbps: 0
   stale_frames: 3
   key_gap_ms: 100.0
+# The eye's height: a head at the recentre height is at the unit's own camera,
+# lift_m over it; it goes no more than below_m under that camera and above_m
+# over it, metres.
+eye_height:
+  below_m: 0.67
+  above_m: 0.5
+  lift_m: 0.0
+# Which Touch input does what (vr_tuning::controls): a, b, x, y, left_grip,
+# right_grip, left_trigger, right_trigger, left_stick, right_stick, or nothing.
+# vehicle and dual (a weapon in each hand) name only what they have elsewhere
+# than foot. Menu, and left grip with Menu, are the headset app's own.
+controls:
+  foot:
+    jump: a
+    reload: b
+    fire: right_grip
+    melee: right_trigger
+    zoom: right_stick
+    grenade: left_grip
+    switch_weapon: left_trigger
+    flashlight: x
+    switch_grenades: y
+    crouch: left_stick
+  vehicle: {}
+  dual: {}

@@ -482,7 +482,9 @@ fn draw_hand() -> Option<native_render::hand_pose::DrawHands> {
 
 #[cfg(feature = "gpu")]
 fn tick(c: &hooks::TickCtx, st: &mut State, live: &AtomicBool) {
+    use input::touch_layout::Seat;
     use native_render::immersive;
+    use vr_tuning::controls::Place;
 
     // The fire phase precedes this row, so this publication is consumed by
     // the next tick. Clear first so every closed gate and early return falls
@@ -544,14 +546,21 @@ fn tick(c: &hooks::TickCtx, st: &mut State, live: &AtomicBool) {
         None
     };
     let pc = crate::touch_glue::record(&*m, 0);
+    let seat = pc.map(|_| crate::touch_glue::context(&*m, 0).seat);
     let gates = Gates {
         headset: head.is_some() && camera.is_some(),
         hand: hand.is_some(),
-        on_foot: pc.is_some() && crate::touch_glue::context(&*m, 0).seat == input::touch_layout::Seat::OnFoot,
+        on_foot: seat == Some(Seat::OnFoot),
         chase: sim_chase(&*m),
         cinematic: crate::aim_hit::cinematic(&*m).unwrap_or(false),
         look_locked: !matches!(m.u8(crate::touch_glue::LOOK_LOCKED), Ok(0)),
     };
+    // The buttons a vehicle or a second weapon has of its own.
+    pad.set_place(match (pc, seat) {
+        (_, Some(Seat::Driver | Seat::Passenger)) => Place::Vehicle,
+        (Some(pc), _) if offhand_weapon(&*m, pc).is_some() => Place::Dual,
+        _ => Place::Foot,
+    });
     // The left hand's pickup, at this fixed point: the admitted inputs of
     // the tick and the sim's own state, through the rig heading the
     // previous tick's aim set (the sim's, not a draw's).

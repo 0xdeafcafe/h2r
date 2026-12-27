@@ -20,7 +20,9 @@ use std::sync::RwLock;
 
 use serde::{Deserialize, Serialize};
 
+pub mod controls;
 pub mod pacing;
+pub use controls::Controls;
 pub use pacing::Pacing;
 
 /// The first and only `vr-tuning` format.
@@ -52,6 +54,7 @@ pub struct VrTuning {
     pub menu: Menu,
     pub stream: Stream,
     pub pacing: Pacing,
+    pub controls: Controls,
 }
 
 impl Default for VrTuning {
@@ -78,6 +81,7 @@ impl Default for VrTuning {
             menu: Menu::default(),
             stream: Stream::default(),
             pacing: Pacing::default(),
+            controls: Controls::default(),
         }
     }
 }
@@ -189,6 +193,12 @@ impl VrTuning {
         }
         if !(0.0..1.0).contains(&a.turn_dead) {
             return Err(format!("hand_aim.turn_dead must be in 0..1, not {}", a.turn_dead));
+        }
+        if !(0.0..=180.0).contains(&a.turn_step_deg) {
+            return Err(format!("hand_aim.turn_step_deg must be in 0..180, not {}", a.turn_step_deg));
+        }
+        if !(-1.0..=1.0).contains(&self.eye_height.lift_m) {
+            return Err(format!("eye_height.lift_m must be in -1..1, not {}", self.eye_height.lift_m));
         }
         if a.zoom_gain_min > a.zoom_gain_max {
             return Err("hand_aim.zoom_gain_min is above zoom_gain_max".into());
@@ -954,6 +964,9 @@ pub struct HandAim {
     pub turn_dead: f32,
     /// Turn rate at full deflection, radians a second.
     pub turn_rate: f32,
+    /// Turns by this many degrees for each push of the stick, all at once,
+    /// in place of `turn_rate`. 0 turns smoothly.
+    pub turn_step_deg: f32,
     /// Seconds a push the other way turns nothing after a deflection ends.
     pub turn_grace: f32,
     /// A fall of less than this between two ticks is steady.
@@ -973,6 +986,8 @@ pub struct HandAim {
     pub zoom_release_tau: f32,
     /// The walk heading's dead band around the head's, degrees.
     pub walk_deadband_deg: f32,
+    /// What the left stick's forward goes by.
+    pub walk_by: WalkBy,
     /// Legacy barrel-length threshold, accepted when reading older packages.
     pub two_hand_min_barrel_m: f32,
     /// The left hand's distance from the support palm (metres) under which it
@@ -994,6 +1009,7 @@ impl Default for HandAim {
             absorb_eps: 0.35,
             turn_dead: 0.15,
             turn_rate: 2.1,
+            turn_step_deg: 0.0,
             turn_grace: 0.125,
             turn_eps: 1e-3,
             min_cutoff: 2.0,
@@ -1004,6 +1020,7 @@ impl Default for HandAim {
             zoom_cutoff_scale: 0.4,
             zoom_release_tau: 0.4,
             walk_deadband_deg: 5.0,
+            walk_by: WalkBy::Head,
             two_hand_min_barrel_m: 0.35,
             fore_grip_in_m: 0.08,
             fore_grip_out_m: 0.16,
@@ -1011,6 +1028,17 @@ impl Default for HandAim {
             fore_fade_m: 0.08,
         }
     }
+}
+
+/// Which way the left stick's forward is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WalkBy {
+    /// Where the head faces.
+    #[default]
+    Head,
+    /// Where the hand with the gun points.
+    Hand,
 }
 
 /// The soft snap toward a target (`input_hands::hand_snap`).
@@ -1234,11 +1262,14 @@ pub struct EyeHeight {
     pub below_m: f32,
     /// The most the eye goes above the camera, metres.
     pub above_m: f32,
+    /// How much higher than the unit's camera a head at the recentre height
+    /// is, metres: for a player who sits low, or wants to look down on more.
+    pub lift_m: f32,
 }
 
 impl Default for EyeHeight {
     fn default() -> Self {
-        Self { below_m: 0.67, above_m: 0.5 }
+        Self { below_m: 0.67, above_m: 0.5, lift_m: 0.0 }
     }
 }
 
@@ -1371,6 +1402,8 @@ mod tests {
         assert_eq!((a.min_distance, a.converge_tau, a.absorb_eps), (0.2, 0.08, 0.35));
         assert_eq!((a.jump_ratio, a.jump_tau), (2.0, 0.03));
         assert_eq!((a.turn_dead, a.turn_rate, a.turn_grace, a.turn_eps), (0.15, 2.1, 0.125, 1e-3));
+        assert_eq!((a.turn_step_deg, a.walk_by, t.eye_height.lift_m), (0.0, WalkBy::Head, 0.0));
+        assert_eq!(t.controls, Controls::default());
         assert_eq!((a.min_cutoff, a.beta, a.d_cutoff), (2.0, 3.0, 1.0));
         assert_eq!((a.zoom_gain_max, a.zoom_gain_min, a.zoom_cutoff_scale, a.zoom_release_tau), (0.5, 1.0 / 6.0, 0.4, 0.4));
         assert_eq!(a.walk_deadband_deg, 5.0);
