@@ -16,9 +16,11 @@ use hostfs::PathExt;
 use map::{Map, TagId};
 use scenario_edit::MapSource;
 use scenario_edit::save::MapReader;
+use tags::localization::Localization;
+use tags::say::Say;
 
 use crate::layout::{Field, Mode, offset_keys};
-use crate::model::{self, Hud, HudEntry, Value, Widget, WidgetKey};
+use crate::model::{self, Hud, HudEntry, Value, Widget, WidgetKey, WidgetKind};
 use crate::render::{self, Answers, Art, Fonts, Picture};
 use crate::state::HudState;
 
@@ -59,16 +61,32 @@ pub struct HudSession {
     /// The strings of the document last taken ([`HudSession::adopt`]) that
     /// the map has none of, by string ID.
     strings: BTreeMap<u32, String>,
+    /// Which words its texts are drawn with, and the map's tables of them,
+    /// read when they are first drawn.
+    say: Say,
+    tables: Option<Localization>,
 }
 
 /// The texts of strings the map does not have, over what it does.
 struct Added<'a> {
     strings: &'a BTreeMap<u32, String>,
     st: &'a HudState,
+    said: BTreeMap<u32, String>,
+}
+
+/// Whether the game puts a value where the string `name` stands.
+fn is_value(name: &str) -> bool {
+    name.is_empty() || name.starts_with("hud_input") || name.starts_with("scoreboard_")
 }
 
 impl Answers for Added<'_> {
     fn text(&self, _hud: usize, w: &Widget) -> Option<String> {
+        // A number and the player's name are not its string's.
+        if w.flags() & 9 == 0
+            && let Some(words) = self.said.get(&w.string())
+        {
+            return Some(words.clone());
+        }
         let name = self.strings.get(&w.string())?;
         Some(render::widget_text(w, Some(name), self.st))
     }
@@ -110,8 +128,29 @@ impl HudSession {
             saved: 0,
             saved_path: None,
             strings: BTreeMap::new(),
+            say: Say::default(),
+            tables: None,
             source,
         })
+    }
+
+    pub fn say(&self) -> Say {
+        self.say
+    }
+
+    /// Draw its texts with other words from now on. Whether that changed
+    /// anything.
+    pub fn set_say(&mut self, say: Say) -> bool {
+        std::mem::replace(&mut self.say, say) != say
+    }
+
+    /// The words of string `id` in each language, in the order of
+    /// `Language::ALL`, as the map's tables have them.
+    pub fn words(&mut self, id: u32) -> [Option<String>; 9] {
+        if self.tables.is_none() {
+            self.tables = Localization::read(&mut self.map).ok();
+        }
+        tags::localization::Language::ALL.map(|l| self.tables.as_ref()?.first_text(tags::StringId(id), l))
     }
 
     pub fn fonts_found(&self) -> bool {
@@ -122,6 +161,7 @@ impl HudSession {
     /// pictures drawn with, and HUD `id`.
     pub fn forget_read(&mut self, id: Option<TagId>) {
         self.art.forget();
+        self.tables = None;
         let Some(id) = id else { return };
         self.open.remove(&id.0);
         self.with.retain(|with| *with != id);
@@ -346,9 +386,13 @@ impl HudSession {
     /// Draws the current HUD (and those drawn with it) at `st`.
     pub fn draw(&mut self, st: &HudState) -> Option<Picture> {
         let id = self.current?;
+        if self.tables.is_none() {
+            self.tables = Localization::read(&mut self.map).ok();
+        }
         let mut huds = vec![self.open.get(&id.0)?];
         huds.extend(self.with.iter().filter_map(|w| self.open.get(&w.0)));
-        let added = Added { strings: &self.strings, st };
+        let said = said(&self.map, &huds, self.tables.as_ref(), &self.strings, self.say);
+        let added = Added { strings: &self.strings, st, said };
         Some(render::draw_answered(&mut self.map, &mut self.art, self.fonts.as_ref(), &huds, st, &added))
     }
 
@@ -360,9 +404,15 @@ impl HudSession {
     /// Draws [`HudSession::before`].
     pub fn draw_before(&mut self, st: &HudState) -> Option<Picture> {
         let before = self.before()?;
+        if self.tables.is_none() {
+            self.tables = Localization::read(&mut self.map).ok();
+        }
         let mut huds = vec![&before];
         huds.extend(self.with.iter().filter_map(|w| self.open.get(&w.0)));
-        Some(render::draw(&mut self.map, &mut self.art, self.fonts.as_ref(), &huds, st))
+        let none = BTreeMap::new();
+        let said = said(&self.map, &huds, self.tables.as_ref(), &none, self.say);
+        let added = Added { strings: &none, st, said };
+        Some(render::draw_answered(&mut self.map, &mut self.art, self.fonts.as_ref(), &huds, st, &added))
     }
 
     /// Tag `id`'s name.
@@ -482,6 +532,21 @@ impl HudSession {
         self.saved_path = Some(out.to_path_buf());
         Ok(n)
     }
+}
+
+/// What the strings the texts of `huds` have say, by their IDs: in the words
+/// `say` asks for. The names of those of `added` are not in `map` yet. A
+/// string the tables have nothing for is left out.
+fn said(map: &Map<MapReader>, huds: &[&Hud], tables: Option<&Localization>, added: &BTreeMap<u32, String>, say: Say) -> BTreeMap<u32, String> {
+    let texts = huds.iter().flat_map(|h| &h.widgets).filter(|w| w.key.kind == WidgetKind::Text);
+    texts
+        .filter_map(|w| {
+            let id = w.string();
+            let name = added.get(&id).cloned().or_else(|| model::string(map, id)).filter(|name| !is_value(name))?;
+            let words = say.words(&|language| tables?.first_text(tags::StringId(id), language), &|| Some(name.clone()))?;
+            Some((id, words))
+        })
+        .collect()
 }
 
 fn label(f: &Field, v: Value) -> String {
