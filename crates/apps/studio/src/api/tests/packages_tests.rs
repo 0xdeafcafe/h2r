@@ -690,3 +690,47 @@ fn an_archive_goes_between_two_data_roots_by_the_api() {
     c2.set_data_root(t.path("third"));
     assert_eq!(code_of(api.call(&mut c2, m::PACKAGE_IMPORT, json!({}))), code::REFUSED);
 }
+
+#[test]
+fn a_share_is_checked_in_words_and_sent_as_the_signed_in_account() {
+    let (_t, mut app, mut api) = setup("pkg-share");
+    new_package(&mut api, &mut app, "mine");
+    // Everything in the way at once: nothing in it, and no account.
+    let found = call(&mut api, &mut app, m::PACKAGE_SHARE_CHECK, json!({"id": "mine"}));
+    assert_eq!(found["ready"], false);
+    let fixes: Vec<_> = found["said"].as_array().unwrap().iter().filter(|s| s["stops"] == true).collect();
+    assert_eq!(fixes.len(), 2, "{found}");
+    assert_eq!(fixes[1]["fix"], "sign_in");
+    let (c, why) = message(api.call(&mut app, m::PACKAGE_SHARE, json!({"id": "mine"})));
+    assert_eq!(c, code::REFUSED);
+    assert!(why.contains("nothing in it") && why.contains("Sign in to Live first"), "{why}");
+
+    crate::app::package_share::tests::package(
+        &app.data_root(),
+        "",
+        crate::app::package_share::tests::EDIT_ITEM,
+    );
+    app.live_account = crate::app::live_account::tests::admin();
+    let sent = call(&mut api, &mut app, m::PACKAGE_SHARE, json!({"id": "mine"}));
+    assert_eq!(sent["created"], true);
+    let on = call(&mut api, &mut app, m::PACKAGE_SHARED, json!({"id": "mine"}));
+    assert_eq!((on["on_live"].as_str(), &on["package_id"]), (Some("same"), &sent["package_id"]));
+}
+
+#[test]
+fn a_package_picture_is_a_file_the_view_or_none() {
+    let (t, mut app, mut api) = setup("pkg-picture");
+    new_package(&mut api, &mut app, "mine");
+    let (c, _) = message(api.call(&mut app, m::PACKAGE_PICTURE, json!({"id": "mine"})));
+    assert_eq!(c, code::INVALID_PARAMS);
+    let (c, why) = message(api.call(&mut app, m::PACKAGE_PICTURE, json!({"id": "mine", "view": true})));
+    assert_eq!(c, code::NO_DOCUMENT, "{why}");
+    let file = t.path("shot.png");
+    std::fs::write(&file, crate::app::package_share::tests::png()).unwrap();
+    call(&mut api, &mut app, m::PACKAGE_PICTURE, json!({"id": "mine", "file": file}));
+    let read = call(&mut api, &mut app, m::PACKAGE_READ, json!({"id": "mine"}));
+    assert_eq!(read["package"]["image"], "picture.png");
+    call(&mut api, &mut app, m::PACKAGE_PICTURE, json!({"id": "mine", "clear": true}));
+    let read = call(&mut api, &mut app, m::PACKAGE_READ, json!({"id": "mine"}));
+    assert!(read["package"]["image"].is_null());
+}

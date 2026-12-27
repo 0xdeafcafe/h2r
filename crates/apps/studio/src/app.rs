@@ -221,6 +221,7 @@ pub mod pixels;
 pub mod bitmap_preview;
 pub mod mods;
 pub mod package_doc;
+pub mod package_share;
 pub mod package_journal;
 pub mod package_set;
 pub mod panel_state;
@@ -1382,6 +1383,7 @@ pub struct App {
     /// Voices: the clone's datasets, jobs and sidecar (`voices`).
     pub voices: voices::Voices,
     pub(crate) package_document: package_doc::Document,
+    pub(crate) package_share: package_share::Share,
     /// The authoring repository's history (`history`).
     pub history: history::History,
     /// The game type script editor (`rules_edit`).
@@ -1612,6 +1614,7 @@ impl App {
             announcer: Default::default(),
             voices: Default::default(),
             package_document: Default::default(),
+            package_share: Default::default(),
             history: Default::default(),
             rules: Default::default(),
             rules_view: Default::default(),

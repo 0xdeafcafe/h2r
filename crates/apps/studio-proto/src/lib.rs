@@ -212,6 +212,10 @@ pub mod method {
     pub const PACKAGE_CHECK: &str = "package.check";
     pub const PACKAGE_BUILD: &str = "package.build";
     pub const PACKAGE_EXPORT: &str = "package.export";
+    pub const PACKAGE_PICTURE: &str = "package.picture";
+    pub const PACKAGE_SHARE_CHECK: &str = "package.share.check";
+    pub const PACKAGE_SHARE: &str = "package.share";
+    pub const PACKAGE_SHARED: &str = "package.shared";
     pub const PACKAGE_STACK: &str = "package.stack";
     pub const PACKAGE_MOVE: &str = "package.move";
     pub const PACKAGE_IMPORT_CHECK: &str = "package.import.check";
@@ -743,6 +747,10 @@ pub mod method {
     pub const PLAYLIST_SET: &str = "playlist.set";
     pub const PLAYLIST_ENTRY: &str = "playlist.entry";
     pub const PLAYLIST_ENTRY_VARIANT: &str = "playlist.entry_variant";
+    pub const PLAYLIST_LIVE_OPEN: &str = "playlist.live.open";
+    pub const PLAYLIST_LIVE_CHANGES: &str = "playlist.live.changes";
+    pub const PLAYLIST_LIVE_PUBLISH: &str = "playlist.live.publish";
+    pub const PLAYLIST_LIVE_RESTORE: &str = "playlist.live.restore";
 
     pub const COMMAND_LIST: &str = "command.list";
     pub const COMMAND_RUN: &str = "command.run";

@@ -23,7 +23,7 @@ pub(crate) fn is_action(method: &MethodDef) -> bool {
             | agent_proto::memory_forensics::POSTMORTEM
             | m::GET_STARTED_READ | m::SOURCE_MAPS | m::CONTENT_SOURCES | m::CONTENT_LIST | m::DOC_LIST | m::DOC_DIFF | m::SHELL_TABS
             | m::ASSET_LIST | m::ASSET_LINKS | m::PROJECT_LIST | m::PROJECT_READ
-            | m::PACKAGE_LIST | m::PACKAGE_READ | m::PACKAGE_DIFF | m::PACKAGE_STACK | m::EDITS_LIST
+            | m::PACKAGE_LIST | m::PACKAGE_READ | m::PACKAGE_SHARE_CHECK | m::PACKAGE_SHARED | m::PACKAGE_DIFF | m::PACKAGE_STACK | m::EDITS_LIST
             | m::CHANGE_LIST | m::CHANGE_READ | m::CHANGE_ROWS
             | m::PROBLEMS_LIST | m::WORKSPACE_STATUS | m::NODE_RESOLVE | m::NODE_LINKS | m::NODE_REACH | m::NODE_PEEK | m::NODE_COLUMN | m::LIBRARY_LIST | m::BENCH_LIVE | m::BENCH_TIMELINE | m::CHAIN_GET | m::PATCHES_LIST | m::PATCHES_PICKER | m::PATCHES_RECEIPT | m::STAGE_STATUS
             | m::FORGE_VARIANT_LIST | m::FORGE_VARIANT_READ | m::FORGE_ITEMS | m::FORGE_PALETTE
@@ -40,7 +40,7 @@ pub(crate) fn is_action(method: &MethodDef) -> bool {
             | m::SCENARIO_BLOCKS | m::SCENARIO_LIST | m::SCENARIO_GET | m::VOLUME_LIST
             | m::COLLISION_SURFACES | m::COLLISION_OBJECTS | m::NAV_STATUS | m::NAV_PATHFINDING
             | m::GROUND_STATUS | m::PLAYTEST_STATUS | m::PLAYTEST_RESULT
-            | m::PLAYLIST_LIST | m::PLAYLIST_GET
+            | m::PLAYLIST_LIST | m::PLAYLIST_GET | m::PLAYLIST_LIVE_CHANGES
             | m::UI_SCREENS | m::UI_WIDGETS | m::UI_COMPONENTS | m::UI_EDITS | m::MENU_READ
             | m::GAME_LIST | m::PLAY_STATE | m::GAME_STATUS | m::GAME_WAIT_FRAME | m::GAME_RESULT | m::TUNE_PLAN
             | m::MIRROR_STATUS | m::MIRROR_PENDING | m::MIRROR_PICK | m::MIRROR_OBJECTS

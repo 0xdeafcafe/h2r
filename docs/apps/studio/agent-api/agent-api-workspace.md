@@ -647,6 +647,17 @@ refusals and checks, including those that cannot run yet. Code: `api/stage.rs`.
 `REFUSED` for a package [built from the player's disc](../structure-pack.md#built-from-your-disc). Built-in packages are
 read-only. Code: `api/packages.rs`; see `session.methods` for parameters.
 
+| Method | Parameters | Answer |
+| --- | --- | --- |
+| `package.picture` | `{id, file? \| view? \| clear?}` | the package's `image`: a PNG or JPEG of at most 512 KB, or what the open map's view shows |
+| `package.share.check` | `{id}` | `{ready, form, package_id, files, bytes, gamertag, said}`, sending nothing; `said` lists every reason it stays here and everything worth knowing, in words, with what puts it right |
+| `package.share` | `{id}` | `{id, package_id, name, created}` once Live has it; `REFUSED` with every reason |
+| `package.shared` | `{id}` | what Live has of it: `nothing`, the `same` as here, or only `older` ones |
+
+`package.share` is the owner's: the Chat never has it. [Package](../design/package.md#sharing)
+says what is checked, and where. Code: `app/package_share.rs`,
+`app/live_account/send.rs`.
+
 ## Changes
 
 A package's history is its journal ([package-journal.md](../../../tools/workspace/package-journal.md)):
