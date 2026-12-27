@@ -541,6 +541,7 @@ impl App {
     /// Write `item` under `out`: the files written, or why not.
     pub fn extract_item(&mut self, item: &Item, out: &Path, options: &Options) -> Written {
         let base = base_path(out, &item.name);
+        let of_the_disc = self.is_of_the_disc(item);
         let made = match item.kind {
             Kind::Sound => sound::write(self, item, &base, options),
             Kind::Model => model::write(self, item, &base, options),
@@ -549,7 +550,7 @@ impl App {
             Kind::Strings => data::write_strings(self, item, &base, options),
             Kind::Scenario => data::write_scenario(self, item, &base),
         };
-        write_out(item, made)
+        write_out(item, made.and_then(|files| marked(files, of_the_disc)))
     }
 
     /// `item` written on a thread: `None` until its row is in. The first
@@ -571,10 +572,12 @@ impl App {
             Ok(work) => work,
             Err(why) => return failed(&why),
         };
+        let of_the_disc = self.is_of_the_disc(item);
         let (tx, rx) = mpsc::channel();
         let row = item.clone();
         let spawned = std::thread::Builder::new().name("studio-extract".into()).spawn(move || {
-            let _ = tx.send(write_out(&row, work.run()));
+            let made = work.run().and_then(|files| marked(files, of_the_disc));
+            let _ = tx.send(write_out(&row, made));
             crate::api::server::wake();
         });
         if let Err(e) = spawned {
@@ -673,6 +676,20 @@ impl App {
     pub fn extract_show(&mut self) {
         self.open_link_page(super::shell::LinkPage::Extract);
     }
+}
+
+/// `files` with the mark in each glb when its geometry is the disc's
+/// ([`super::disc_mark`]).
+fn marked(files: Vec<Out>, of_the_disc: bool) -> Result<Vec<Out>, String> {
+    let mark = |f: Out| -> Result<Out, String> {
+        match f {
+            Out::File(path, glb) if of_the_disc && path.extension().is_some_and(|e| e == "glb") => {
+                Ok(Out::File(path, super::disc_mark::marked_glb(&glb)?))
+            }
+            other => Ok(other),
+        }
+    };
+    files.into_iter().map(mark).collect()
 }
 
 /// Write the files `made` holds: the tag's row, or why it has none.

@@ -114,7 +114,7 @@ map is left alone, and names its copy in `sources/<map>/shared.json`
 |---|---|
 | scripts, AI and cutscenes changed in the scenario | a line each (`Shared::left_out`) |
 | a package picture with the disc mark | a line |
-| light baked in Studio | no: a shared map has New map's own light |
+| light baked in Studio, when the map as saved is lit with it (`has_baked_light`) | a line: the shared map has New map's own |
 
 Tests: `starter_map::shared::tests`, `level_read::cutter::tests`, and on a disc
 `a_shared_map_is_the_same_for_whoever_builds_it`
@@ -199,8 +199,10 @@ The browser has no `MapGate`, so it joins no such map.
 - Nothing here has built from a disc, on one machine or two.
 - How long a build takes on a player's machine.
 - That macOS, Linux and the browser give the same bytes ("The same bytes").
-- A mesh that was exported from a level of the disc and imported again has no
-  mark, so the recipe takes it for the player's own.
+- That a mesh exported from a level of the disc and imported again marks its
+  map on a disc (`a_mesh_taken_from_the_disc_marks_its_map`). Once another
+  program has written the file again it has no mark, and the recipe takes it
+  as the player's own, on their word.
 - File > Share map in the window.
 - Water is in the recipe, and no game reads it from a package yet
   ([water-and-sky.md](water-and-sky.md)).

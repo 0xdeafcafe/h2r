@@ -10,6 +10,7 @@ use agent_proto::Endpoint;
 use content::disc_mark::{self, Refused, Way};
 
 use super::App;
+use super::extract::{Item, Kind};
 
 /// Whether the open map was marked when last read, by the map's revision.
 #[derive(Default)]
@@ -58,6 +59,44 @@ impl App {
         });
         stays(self.shown_map_name(), found, way)
     }
+}
+
+impl App {
+    /// Whether the open map's structure is its maker's: New map made the map,
+    /// or built it from the recipe someone shared. Where the disc is in such a
+    /// map, the map has the mark and no geometry leaves it
+    /// ([`Self::open_map_stays`]).
+    pub(crate) fn structure_is_the_makers(&self) -> bool {
+        let Some(dir) = self.opened_package().and_then(|p| self.structure_package_dir(p).ok()) else {
+            return false;
+        };
+        let shared = || {
+            let text = std::fs::read_to_string(dir.join(content::manifest::MANIFEST_FILE)).ok()?;
+            content::Manifest::from_toml(&text).ok()?.recipe
+        };
+        dir.join("report.json").is_file() || shared().is_some()
+    }
+
+    /// Whether the geometry `item` extracts is the disc's. The rest is made
+    /// here: the structure of the open map when it is its maker's, and the
+    /// models of the block-out's pieces.
+    pub(super) fn is_of_the_disc(&self, item: &Item) -> bool {
+        match item.kind {
+            Kind::Structure => self.browsing().is_some() || !self.structure_is_the_makers(),
+            Kind::Model => !item.name.to_ascii_lowercase().starts_with(PIECES),
+            _ => false,
+        }
+    }
+}
+
+/// Where the tags of the block-out's pieces are
+/// (`forge_shapes::PieceDef::tag_path`).
+const PIECES: &str = r"forge\blockout\";
+
+/// `glb`, geometry of the disc, with the mark in it: it is never written
+/// without.
+pub(crate) fn marked_glb(glb: &[u8]) -> Result<Vec<u8>, String> {
+    disc_mark::seal_glb(glb).ok_or_else(|| "the mesh can't be marked as built from your disc".to_owned())
 }
 
 fn marked(mut from: impl Read + Seek, at: u64, len: u64) -> std::io::Result<bool> {
