@@ -652,9 +652,6 @@ fn ui_gate_every_control_looks_like_its_kind_and_no_two_share_a_name() {
             for f in crate::ui::controls::check(&h.scene.items, &h.controls) {
                 found.entry(f).or_default().push(format!("{scenario:?} {name}"));
             }
-            for f in crate::ui::controls::check_chips(&h.chips) {
-                found.entry(f).or_default().push(format!("{scenario:?} {name}"));
-            }
             // The World's overlay text neither overlaps nor runs off, and
             // no empty kind is listed with Show empty kinds off.
             let world = h.scene.find("win:screen-world").ok().map(|(r, _)| r);

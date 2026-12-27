@@ -12,6 +12,7 @@ mod vr_perf;
 mod vr_editor;
 mod vr_inspector;
 mod vr_scene;
+mod waiting;
 
 /// What the frame shots set on the VR workspace.
 #[cfg(test)]
@@ -23,15 +24,13 @@ pub(crate) mod vr_shots {
 use std::path::PathBuf;
 
 use agent_proto::debug::View;
-use dear_imgui_rs::{Key, Ui, WindowKey};
+use dear_imgui_rs::{Key, Ui};
 
 use crate::app::App;
 use crate::app::world::Source;
 use crate::play::mode::Mode;
 use crate::play::pair::Request;
 use crate::play::{self, LinkState, LinkView, Play, Spawn, launch, phase_label};
-use crate::app::panel_state::Panel;
-use crate::ui::states;
 use crate::theme::{self, ButtonKind, icon};
 use crate::viewport::{Gpu, ViewportView};
 
@@ -213,6 +212,8 @@ pub struct PlayUi {
     /// game...** (`Fix::PairGame`) asks for it from outside the bar.
     pub open_link_menu: bool,
     pub(super) director_requested: bool,
+    /// The game's own settings are open in the Changes pane.
+    game_open: bool,
 }
 
 impl Default for PlayUi {
@@ -234,6 +235,7 @@ impl Default for PlayUi {
             dialogs: true,
             open_link_menu: false,
             director_requested: false,
+            game_open: false,
         }
     }
 }
@@ -829,22 +831,15 @@ impl PlayUi {
         }
     }
 
-    /// The game's details, in the Changes pane beside the edits waiting for
+    /// The game's details, in the Changes pane over the edits waiting for
     /// it: what Play starts in, the game's own overlays, the session, bots,
     /// player and VR bench.
-    fn game_details(&mut self, ui: &Ui, app: &mut App) {
-        let view = self.play.displayed_link(app);
-        if view.own.is_none() && !view.paired {
-            return;
-        }
-        if !theme::fold(ui, "Game", false) {
-            return;
-        }
+    fn game_details(&mut self, ui: &Ui, app: &mut App, view: &LinkView) {
         self.mode_picker(ui, app);
         if view.own.as_ref().is_some_and(|own| own.editor) {
             overlay_menu(ui, app);
         }
-        self.details(ui, app, &view);
+        self.details(ui, app, view);
     }
 
     fn details(&mut self, ui: &Ui, app: &mut App, view: &LinkView) {
@@ -1378,172 +1373,6 @@ fn overlay_menu(ui: &Ui, app: &mut App) {
         }
     }
     ui.set_item_tooltip("What the game draws over its picture: volumes, spawn points, flags, nav, selection");
-}
-
-impl PlayUi {
-    /// The Changes pane (docs/apps/studio/frame-content.md, "The panes at the foot"):
-    /// the drawer's head (the mark, what waits for the game, **Send**,
-    /// **Reload map**, **Respawn now**), then the game's settings, one line
-    /// to the Changes page while anything is unsaved, what the game already
-    /// holds and the edits waiting for it, each a section of drawer rows;
-    /// one empty state when nothing waits. The unsaved edits and the
-    /// packages' rows are the Changes page's (`ui/changes_page.rs`).
-    pub fn patches_window(&mut self, ui: &Ui, app: &mut App, key: &WindowKey) {
-        use super::controls::drawer;
-        use crate::play::Apply;
-        let mut action = None;
-        super::frame::pane(ui.window(key), dear_imgui_rs::WindowFlags::empty()).build(|| {
-            let _face = theme::panel_face(ui);
-            let mark = drawer::mark(app, crate::app::frame::Drawer::Patches);
-            let waiting = app.pairing.pending.sorted().count();
-            let has_reload = app.pairing.pending.sorted().any(crate::play::tag_sync::Effect::is_reload);
-            let mut head = drawer::head(ui, "Changes", Some(&mark));
-            if waiting > 0 {
-                head.summary(&[(format!("{waiting} waiting for the game"), theme::ACCENT)]);
-            }
-            let mut acts = Vec::new();
-            let mut which = Vec::new();
-            if waiting > 0 {
-                acts.push(drawer::Act::button("Send", "patches-send", ButtonKind::Primary).tip("Send the waiting edits to the game"));
-                which.push(Apply::Send);
-                if has_reload {
-                    acts.push(drawer::Act::button("Reload map", "patches-reload", ButtonKind::Secondary));
-                    which.push(Apply::Reload);
-                }
-            }
-            if self.play.can_respawn() || self.play.can_respawn_definitions(app) {
-                acts.push(drawer::Act::button("Respawn now", "patches-respawn", ButtonKind::Secondary));
-                which.push(Apply::Respawn);
-            }
-            if let Some(i) = head.actions(&acts) {
-                action = Some(which.swap_remove(i));
-            }
-            head.end();
-            if waiting > 0 && let Some(why) = self.play.edits_blocked(app) {
-                states::stale_line(ui, &format!("Not sent yet: {why}"));
-            }
-            let move_refused = self.play.refused_move_at(std::time::Instant::now()).is_some();
-            if let Some(why) = self.play.refused_move_at(std::time::Instant::now()) {
-                states::failed(ui, "The player was not moved", why);
-            }
-            if let Some(scope) = app.pairing.peer_confirmation {
-                super::controls::note(ui, &format!("Only this host will see the edits. Other machines connected: {}", scope.peers - 1), None);
-                if ButtonKind::Primary.draw(ui, "Confirm host-only edits") {
-                    action = Some(Apply::Confirm(scope));
-                }
-            }
-            self.game_details(ui, app);
-            let unsaved = app.unsaved_count();
-            let nothing = waiting == 0 && app.pairing.journal.is_empty() && unsaved == 0;
-            if nothing {
-                // One empty state for the drawer. A panel state other than
-                // empty (no package, a failure) says its own.
-                if matches!(app.panel_state(Panel::Patches), crate::app::panel_state::State::Empty(_)) {
-                    drawer::empty(
-                        ui,
-                        icon::LAYERS,
-                        "Nothing waiting for the game",
-                        "Edits waiting for the game, and what it already holds, are listed here. Saved and unsaved changes are on the Changes page.",
-                        None,
-                    );
-                } else if !move_refused {
-                    states::panel(ui, app, Panel::Patches);
-                }
-            } else if unsaved > 0 {
-                // The unsaved edits are the Changes page's: one line to it.
-                let line = format!("{} \u{2192} {}", crate::app::frame::plural(unsaved, "unsaved edit", "unsaved edits"), app.working_summary().name);
-                let open_w = theme::action_width(ui, "Open Changes###sync-changes", ButtonKind::Ghost);
-                let hit = drawer::Row::new("##sync-unsaved", &line).glyph(icon::SAVE, theme::WARN).trailing(drawer::trailing_width(&[open_w])).draw(ui);
-                hit.trailing(ui);
-                if super::controls::ghost(ui, "Open Changes", "sync-changes") || hit.clicked {
-                    let target = app.write_target_name();
-                    super::frame::hop(app, crate::app::graph::Address::Other { kind: "pkg".into(), rest: target });
-                }
-                hit.end(ui);
-            }
-            if !app.pairing.journal.is_empty() {
-                if unsaved > 0 {
-                    theme::section_gap(ui);
-                }
-                drawer::section(ui, "Already in the game", Some(app.pairing.journal.len()));
-                for (i, c) in app.pairing.journal.iter().enumerate() {
-                    let title = format!("{}  {}", c["tag"], c["path"]);
-                    let holds = c["holds"].to_string();
-                    drawer::Row::new(&format!("##journal-{i}"), &title).meta(&holds, theme::FAINT).draw(ui);
-                }
-                super::controls::action_group(ui, |row| {
-                    if row.button("Adopt game baseline", ButtonKind::Secondary) {
-                        action = Some(Apply::Adopt);
-                    }
-                    if row.button("Revert game journal", ButtonKind::Danger) {
-                        action = Some(Apply::Revert);
-                    }
-                });
-            }
-            // The waiting edits, grouped under their effect's sentence.
-            let mut heading = "";
-            for (i, r) in app.pairing.pending.sorted().enumerate() {
-                let effect = crate::play::tag_sync::Effect::of_row(r);
-                let next = effect.map_or("Waiting.", |e| e.sentence());
-                if heading != next {
-                    if !heading.is_empty() || unsaved > 0 || !app.pairing.journal.is_empty() {
-                        theme::section_gap(ui);
-                    }
-                    drawer::section(ui, next.trim_end_matches('.'), None);
-                    heading = next;
-                }
-                let name = r["label"].as_str().or(r["path"].as_str()).unwrap_or("?");
-                let why = r["why"].as_str().unwrap_or("");
-                let id = format!("{name}##pending-{i}");
-                let conflict = (r["conflict"] == true
-                    && r["resolvable"] != false
-                    && crate::play::tag_sync::check_conflict_path(&app.tags, r).is_ok())
-                .then(|| r["at"].as_u64())
-                .flatten();
-                let Some(at) = conflict else {
-                    drawer::Row::new(&id, name).meta(why, theme::FAINT).draw(ui);
-                    continue;
-                };
-                let _id = ui.push_id(at as usize);
-                let widths = [
-                    theme::action_width(ui, "Take the game's value", ButtonKind::Secondary),
-                    theme::action_width(ui, "Overwrite", ButtonKind::Danger),
-                ];
-                let hit = drawer::Row::new(&id, name)
-                    .glyph(icon::ALERT, theme::WARN)
-                    .meta(why, theme::WARN)
-                    .trailing(drawer::trailing_width(&widths))
-                    .draw(ui);
-                hit.trailing(ui);
-                if theme::button(ui, "Take the game's value", ButtonKind::Secondary) {
-                    action = Some(Apply::Take(at as u32));
-                }
-                ui.same_line_with_spacing(0.0, drawer::GAP);
-                if theme::button(ui, "Overwrite", ButtonKind::Danger) {
-                    action = Some(Apply::Overwrite(at as u32));
-                }
-                hit.end(ui);
-            }
-        });
-        const LEAVE: &str = "Unpair from the game?";
-        if app.pairing.leaving && !ui.is_popup_open(LEAVE) {
-            ui.open_popup(LEAVE);
-        }
-        if let Some(_modal) = super::controls::auto_dialog(ui, LEAVE, None) {
-            if super::controls::primary_action_off(ui, "Keep the game as it is", "leave-keep", None) {
-                action = Some(Apply::Keep);
-            }
-            if super::controls::action(ui, "Restore previous values", "leave-restore") {
-                action = Some(Apply::Restore);
-            }
-            if action.is_some() || !app.pairing.leaving {
-                ui.close_current_popup();
-            }
-        }
-        if let Some(action) = action {
-            self.play.request(Request::Apply(action));
-        }
-    }
 }
 
 #[cfg(test)]

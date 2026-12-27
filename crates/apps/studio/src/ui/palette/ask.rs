@@ -18,7 +18,7 @@ use crate::ui::kit::touch::end_at;
 use crate::ui::kit::words::paragraph;
 
 /// The sending page's line on where the reply opens.
-const REPLY_LINE: &str = "The reply opens in the Agent panel.";
+const REPLY_LINE: &str = "The reply opens in the Chat.";
 /// How much of a long message is quoted.
 const QUOTE_BYTES: usize = 280;
 
@@ -31,7 +31,7 @@ pub(super) enum At {
 }
 
 /// The agent's row for `typed` over `rows`: none for nothing typed; first
-/// when the pane was opened from the Agent panel (`agent`) or the routing
+/// when the pane was opened from the Chat (`agent`) or the routing
 /// sends the text to the agent ([`route`]), else last.
 pub(super) fn place(typed: &str, rows: &[Value], agent: bool) -> Option<At> {
     if typed.trim().is_empty() {
@@ -78,17 +78,17 @@ pub(super) fn off(link: &ChatLink) -> Option<&'static str> {
 /// Where the text goes and where its reply shows.
 fn destination(session: Option<&str>) -> String {
     match session {
-        Some(id) => format!("Goes to the agent session {} in the Agent panel, where the reply opens.", short_id(id)),
-        None => "Starts a new agent session in the Agent panel, where the reply opens.".to_owned(),
+        Some(id) => format!("Goes to the agent session {} in the Chat, where the reply opens.", short_id(id)),
+        None => "Starts a new agent session in the Chat, where the reply opens.".to_owned(),
     }
 }
 
 /// What stands between the text and the agent.
 fn note(link: &ChatLink) -> Option<String> {
     Some(match link {
-        ChatLink::SignedOut => "Not signed in: the Agent panel asks you to sign in to Claude or Codex in Rush, and the message waits until then.".to_owned(),
-        ChatLink::NoRush(_) => "Rush is not installed: the Agent panel says how to get it, and the message waits.".to_owned(),
-        ChatLink::Failed(why) => format!("The Agent panel stopped on an error ({}): the message waits for its Try again.", clip(why, 120)),
+        ChatLink::SignedOut => "Not signed in: the Chat asks you to sign in to Claude or Codex in Rush, and the message waits until then.".to_owned(),
+        ChatLink::NoRush(_) => "Rush is not installed: the Chat says how to get it, and the message waits.".to_owned(),
+        ChatLink::Failed(why) => format!("The Chat stopped on an error ({}): the message waits for its Try again.", clip(why, 120)),
         // Its row is off, and says why.
         ChatLink::NeedsYou | ChatLink::Unknown | ChatLink::Checking | ChatLink::Ready => return None,
     })
@@ -110,13 +110,13 @@ fn send_line(sent: Option<&ChatSend>, link: &ChatLink) -> (Tone, String) {
     match sent.map(|s| &s.state) {
         Some(SendState::Failed(why)) => (
             Tone::Failed,
-            format!("Rush did not take it: {}. The message is kept: Try again in the Agent panel sends it.", clip(why.trim(), 200)),
+            format!("Rush did not take it: {}. The message is kept: Try again in the Chat sends it.", clip(why.trim(), 200)),
         ),
         Some(SendState::Sending) => (Tone::Busy, format!("Sending to session {short}")),
         _ => match link {
-            ChatLink::SignedOut => (Tone::Waiting, "Waiting for a sign-in: sign in to Claude or Codex in the Agent panel and it goes.".to_owned()),
-            ChatLink::NoRush(_) => (Tone::Waiting, "Rush is not installed: the Agent panel says how to get it. The message waits.".to_owned()),
-            ChatLink::Failed(why) => (Tone::Failed, format!("The Agent panel stopped on an error: {}. The message waits for its Try again.", clip(why.trim(), 200))),
+            ChatLink::SignedOut => (Tone::Waiting, "Waiting for a sign-in: sign in to Claude or Codex in the Chat and it goes.".to_owned()),
+            ChatLink::NoRush(_) => (Tone::Waiting, "Rush is not installed: the Chat says how to get it. The message waits.".to_owned()),
+            ChatLink::Failed(why) => (Tone::Failed, format!("The Chat stopped on an error: {}. The message waits for its Try again.", clip(why.trim(), 200))),
             ChatLink::Ready | ChatLink::NeedsYou => (Tone::Busy, format!("Sending to session {short}")),
             ChatLink::Unknown | ChatLink::Checking => (Tone::Busy, format!("Starting agent session {short}")),
         },
@@ -128,7 +128,7 @@ fn send_line(sent: Option<&ChatSend>, link: &ChatLink) -> (Tone, String) {
 pub(super) enum Then {
     /// Rush has it, or the page was closed: the message still goes.
     Close,
-    /// Close, with the Agent panel open.
+    /// Close, with the Chat open.
     Panel,
 }
 
@@ -165,7 +165,7 @@ pub(super) fn sending(ui: &Ui, app: &App, typed: &str) -> Option<Then> {
         top = ui.item_rect_max()[1] + space::EDGE;
     }
     end_at(ui, [x, top]);
-    let panel = Button::new("command-pane-agent", "Open Agent panel", "Shows the session and its replies").tone(Look::Primary);
+    let panel = Button::new("command-pane-agent", "Open the Chat", "Shows the session and its replies").tone(Look::Primary);
     let close = Button::new("command-pane-done", "Close", "Closes this. The message still goes").key(Bound::Own("Escape"));
     foot(ui, [panel, close]).map(|n| if n == 0 { Then::Panel } else { Then::Close })
 }
@@ -181,7 +181,7 @@ mod tests {
         assert_eq!(place("make the grunts more aggressive", &[], false), Some(At::First));
         assert_eq!(place("make the grunts redo", &redo, false), Some(At::First), "a description is prose");
         assert_eq!(place("redo", &redo, false), Some(At::Last));
-        assert_eq!(place("redo", &redo, true), Some(At::First), "from the Agent panel it comes first");
+        assert_eq!(place("redo", &redo, true), Some(At::First), "from the Chat it comes first");
         assert_eq!(place("   ", &[], true), None);
     }
 

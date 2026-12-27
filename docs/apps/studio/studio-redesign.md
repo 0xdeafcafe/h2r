@@ -368,7 +368,7 @@ have no right column and no Game):
   of the Console ([studio-chat.md](studio-chat.md)). **Playtest**
   (`ui/playtest.rs`), the result of the last playtest run
   ([playtest.md](playtest.md#the-layers-and-the-panel)), **Cinematics**
-  (`ui/cinematics.rs`, [cinematics.md](cinematics.md)) and **Pending** are
+  ([cinematics.md](cinematics.md)) and **Pending** are
   tabs beside Game in Level.
 **Command pane.** Cmd/Ctrl+K or Cmd/Ctrl+P searches everything with a name,
 runs any command and sends what nothing names to the agent
@@ -902,12 +902,14 @@ changes it. After an error the set is partly changed and is dropped.
   class is the default (`ui`, 51) or the `class:` of a sidecar,
   `<source stem>.sound.yaml`, which is a `data` item of the package so the
   package's id covers it. The `snd!` takes its distances from the class
-  and has no cone. A sidecar with `replace: true` writes over the map's
+  unless the sidecar's `distance:` gives them, varies its pitch by the
+  sidecar's `pitch_cents:`, and has no cone. A sidecar with `replace: true` writes over the map's
   `snd!` at the item's `tag` in place instead (`workspace::import::replace`):
   the source WAV is the first permutation, the sidecar's `permutations` the
   others, each with its gain, skip fraction and mouth curve, at one rate and
-  channel count. The tag keeps its datum, flags, class (unless the sidecar
-  names one), playback row and scale. A sound another package already
+  channel count. The tag keeps its datum, flags, class, playback row and
+  scale, except what the sidecar's `class:`, `distance:` and `pitch_cents:`
+  say. A sound another package already
   overrides, or a path the map does not have, is refused. A `raw` patch of a
   `snd!` lowers to such an item (rich-editors.md, "Replace a permutation").
 - **`data`**: any file; no tag is added (a feature reads it, or another

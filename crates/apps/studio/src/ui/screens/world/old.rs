@@ -3,6 +3,8 @@
 //! this list with the commit that gives it its options and its pane, and
 //! the file goes with the last one.
 
+use geometry_edit::TargetKind;
+
 use super::parts;
 use crate::app::App;
 use crate::app::level_tab::LevelTab;
@@ -20,7 +22,7 @@ use crate::viewport::mesh_tool::mesh_target;
 
 pub(super) const ID: &str = "tools";
 
-const TABS: [LevelTab; 4] = [LevelTab::Geometry, LevelTab::Firefight, LevelTab::Siege, LevelTab::Playtest];
+const TABS: [LevelTab; 3] = [LevelTab::Firefight, LevelTab::Siege, LevelTab::Playtest];
 
 pub(super) fn pane() -> Pane {
     Pane::new(ID, "More tools", Icon::Settings, Place::Right).size(size::RIGHT.0)
@@ -28,7 +30,9 @@ pub(super) fn pane() -> Pane {
 
 /// Whether what is in front is only here.
 pub(super) fn holds(app: &App) -> bool {
-    app.level_tab().is_some_and(|tab| TABS.contains(&tab)) || Studio::world_blockout(app).is_some() || mesh_target(&app.modeling).is_some()
+    // An area of the level is the Geometry tool's, a model's mesh is not.
+    let mesh = mesh_target(&app.modeling).is_some_and(|t| !matches!(t.kind, TargetKind::Cluster | TargetKind::InstanceDef));
+    app.level_tab().is_some_and(|tab| TABS.contains(&tab)) || Studio::world_blockout(app).is_some() || mesh
 }
 
 pub(super) fn draw(cx: &mut Cx<'_, '_>) {

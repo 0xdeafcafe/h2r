@@ -78,8 +78,8 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::BSP_WHOLE_SELECT,
-        "Select over every cluster, one undo step: `all`, `none`, `invert`, `linked` (everything joined to the selection over cluster seams), `grow` or `shrink` (one ring of faces over seams), `normal` ({dir?, angle?, linked?}: faces within `angle` degrees, default 30, of `dir`, default the selected faces' mean normal; `linked` keeps the ones joined to the selection, which picks the top of a hill from one face), `sphere` ({centre, radius, add?, remove?}: the faces whose centre is inside, a paint dab), `box` ({lo, hi, op?, mode?} in the world) or `screen` ({shape, aspect?, op?, mode?, facing?}: a box (two corners) or a lasso (three points or more) on the picture the session's camera makes, in its 0..1, x right and y down; `facing`, default true, takes only what faces the eye)",
-        r#"{"all?":"boolean","none?":"boolean","invert?":"boolean","linked?":"boolean","grow?":"boolean","shrink?":"boolean","normal?":"{dir?:[x,y,z],angle?:number,linked?:boolean}","sphere?":"{centre:[x,y,z],radius:number,add?:boolean,remove?:boolean}","box?":"{lo:[x,y,z],hi:[x,y,z],op?:set|add|remove|toggle,mode?:vert|edge|face}","screen?":"{shape:[[u,v],...],aspect?:number,op?:set|add|remove|toggle,mode?:vert|edge|face,facing?:boolean}"}"#,
+        "Select over every cluster, one undo step: `all`, `none`, `invert`, `linked` (everything joined to the selection over cluster seams), `grow` or `shrink` (one ring of faces over seams), `room` (every face of one room, by its cluster's number), `normal` ({dir?, angle?, linked?}: faces within `angle` degrees, default 30, of `dir`, default the selected faces' mean normal; `linked` keeps the ones joined to the selection, which picks the top of a hill from one face), `sphere` ({centre, radius, add?, remove?}: the faces whose centre is inside, a paint dab), `box` ({lo, hi, op?, mode?} in the world) or `screen` ({shape, aspect?, op?, mode?, facing?}: a box (two corners) or a lasso (three points or more) on the picture the session's camera makes, in its 0..1, x right and y down; `facing`, default true, takes only what faces the eye)",
+        r#"{"all?":"boolean","none?":"boolean","invert?":"boolean","linked?":"boolean","grow?":"boolean","shrink?":"boolean","room?":"integer","normal?":"{dir?:[x,y,z],angle?:number,linked?:boolean}","sphere?":"{centre:[x,y,z],radius:number,add?:boolean,remove?:boolean}","box?":"{lo:[x,y,z],hi:[x,y,z],op?:set|add|remove|toggle,mode?:vert|edge|face}","screen?":"{shape:[[u,v],...],aspect?:number,op?:set|add|remove|toggle,mode?:vert|edge|face,facing?:boolean}"}"#,
         STATE,
         r#"{"normal":{"dir":[0,0,1],"angle":10}}"#,
     ),
@@ -399,6 +399,9 @@ fn select(p: &P, camera: &scenario_edit::geometry::Camera) -> Result<WholeSelect
     }
     if p.bool("shrink")? {
         return Ok(WholeSelect::Shrink);
+    }
+    if let Some(n) = p.opt_usize("room")? {
+        return Ok(WholeSelect::Room(u32::try_from(n).map_err(|_| err(code::INVALID_PARAMS, "room: a cluster's number"))?));
     }
     if let Some(v) = p.get("normal") {
         let n = P(v);

@@ -263,14 +263,13 @@ fn a_tag_with_one_section_has_one_edge() {
     drop(turn);
 }
 
-/// The Bytes lens at a wide, a medium and a narrow window
-/// (docs/apps/studio/bytes-lens.md, "Layout"): its toolbar's controls
-/// drawn, the grid in a pane of its own with the field tree and the
-/// inspector beside it where they fit, and the gate's geometry checks
-/// clean on the lens's windows. One PNG each in
-/// `<temp>/studio-frame-shots/` (`bytes-lens-<w>x<h>.png`).
+/// A tag's bytes at a wide, a medium and a narrow window
+/// (docs/apps/studio/bytes-lens.md, "Layout"): the search in the bar, the
+/// fields beside the grid, what they mean in the pane, and the gate's
+/// geometry checks clean on its windows. One PNG each in
+/// `<temp>/studio-frame-shots/` (`tag-bytes-<w>x<h>.png`).
 #[test]
-fn the_bytes_lens_lays_out_at_each_width() {
+fn a_tags_bytes_lay_out_at_each_width() {
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     for size in [[1920.0, 1080.0], [1280.0, 800.0], [900.0, 640.0]] {
         let Some(mut h) = super::gate::renderer(size, 1.0) else {
@@ -285,22 +284,20 @@ fn the_bytes_lens_lays_out_at_each_width() {
         h.frames(&mut app, 4).unwrap();
         let shots = super::frame_shots::out_dir();
         let _ = std::fs::create_dir_all(&shots);
-        h.screenshot(&mut app, 4, &shots.join(format!("bytes-lens-{}x{}.png", size[0], size[1]))).unwrap();
-        for id in ["###bytes-diff", "###bytes-big"] {
-            assert!(h.scene.find(id).is_ok(), "{size:?}: the toolbar draws {id}");
-        }
+        h.screenshot(&mut app, 4, &shots.join(format!("tag-bytes-{}x{}.png", size[0], size[1]))).unwrap();
+        assert!(h.scene.find("##bytes-search").is_ok(), "{size:?}: Find bytes in the bar");
         let has = |name: &str| h.scene.windows.iter().any(|w| w.name.contains(name));
-        assert!(has("##bytes-grid"), "{size:?}: the grid's pane");
-        assert!(has("##bytes-side"), "{size:?}: a side pane");
-        if size[0] >= 1920.0 {
-            assert!(has("##bytes-tree"), "{size:?}: the field tree beside the grid");
+        assert!(has("##tag-bytes-rows"), "{size:?}: the bytes");
+        if size[0] >= 1280.0 {
+            assert!(has("##tag-bytes-tree"), "{size:?}: the fields beside the bytes");
+            assert!(has("##tag-bytes-side"), "{size:?}: what they mean");
         }
         let items = h.scene.items.clone();
         let windows = h.scene.windows.clone();
         let found: Vec<String> = crate::layout_check::check(&items, &windows, size)
             .into_iter()
             .chain(crate::layout_check::check_items(&items, &windows))
-            .filter(|f| f.window.contains("##bytes-"))
+            .filter(|f| f.window.contains("##tag-bytes-"))
             .map(|f| f.line())
             .collect();
         assert!(found.is_empty(), "{size:?}: {found:#?}");
@@ -309,13 +306,16 @@ fn the_bytes_lens_lays_out_at_each_width() {
     drop(turn);
 }
 
+/// A row of the fields picks its bytes, and what they read as is typed over
+/// in the pane: Return writes them, Escape does not.
 #[test]
-fn bytes_structure_and_inspector_show_the_same_float_at_each_precision() {
+fn a_field_of_the_bytes_reads_as_a_number_that_is_typed_over() {
+    use dear_imgui_rs::Key;
     use scenario_edit::fixture::{META_FILE, putf};
 
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let mut missing = Vec::new();
-    for size in [[1440.0, 900.0], [1100.0, 760.0]] {
+    for size in [[1440.0, 900.0], [1280.0, 760.0]] {
         let Some(mut h) = super::gate::renderer(size, 1.0) else {
             return;
         };
@@ -329,21 +329,28 @@ fn bytes_structure_and_inspector_show_the_same_float_at_each_precision() {
         app.frame.chain.links[c].lens = "bytes".into();
         let shots = super::frame_shots::out_dir();
         std::fs::create_dir_all(&shots).unwrap();
-        h.screenshot(&mut app, 6, &shots.join(format!("bytes-structure-float-{w}x{height}.png"))).unwrap();
-        if h.scene.find("##bytes-node-0").is_err() {
-            missing.push(format!("{size:?}: Structure's speed field"));
-        }
-
-        let inspector = "###bytes-side-1";
-        if h.scene.find(inspector).is_ok()
-            && let Err(error) = h.step(&mut app, &Step::Click(inspector.into(), crate::script::Button::Left))
-        {
-            missing.push(format!("{size:?}: {error}"));
-        }
-        h.screenshot(&mut app, 4, &shots.join(format!("bytes-inspector-float-{w}x{height}.png"))).unwrap();
-        if h.scene.find("##bytes-kv-copy-value").is_err() {
-            missing.push(format!("{size:?}: Inspector's Value row"));
-        }
+        h.frames(&mut app, 6).unwrap();
+        let speed = |app: &App| {
+            let bytes = app.shown_tags().read(crate::app::tag_tests::weap_id(), crate::app::tag_tests::WEAP, 4).unwrap();
+            f32::from_le_bytes(bytes.try_into().unwrap())
+        };
+        let mut steps = |h: &mut Headless, app: &mut App, steps: &[Step]| {
+            for step in steps {
+                if let Err(error) = h.step(app, step) {
+                    missing.push(format!("{size:?}: {error}"));
+                }
+                h.frames(app, 3).unwrap();
+            }
+        };
+        let click = |id: &str| Step::Click(id.into(), crate::script::Button::Left);
+        steps(&mut h, &mut app, &[click("###tag-bytes-node-0"), click("##tag-bytes-f32")]);
+        h.screenshot(&mut app, 4, &shots.join(format!("tag-bytes-number-{w}x{height}.png"))).unwrap();
+        let over = |words: &str, end: Key| [Step::Key(Key::End, 1), Step::Key(Key::Backspace, 12), Step::Type(words.into()), Step::Key(end, 1)];
+        steps(&mut h, &mut app, &over("7", Key::Escape));
+        assert_eq!(speed(&app), 0.4125, "{size:?}: Escape leaves it");
+        steps(&mut h, &mut app, &[click("##tag-bytes-f32")]);
+        steps(&mut h, &mut app, &over("0.75", Key::Enter));
+        assert_eq!(speed(&app), 0.75, "{size:?}: Return writes it");
         let _ = std::fs::remove_dir_all(&dir);
     }
     assert!(missing.is_empty(), "{missing:?}");

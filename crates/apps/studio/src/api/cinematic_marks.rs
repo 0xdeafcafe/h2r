@@ -2,7 +2,7 @@
 //! (docs/apps/studio/cinematics.md, "Skim", "Markers" and "Live in a
 //! frame"): what the pointer does over the timeline and the stage's
 //! switch, as calls. The state is `app::cinematics`'s
-//! (`CinematicsTool::skim`, `markers`, `step_out`); the panel pushes the
+//! (`CinematicsTool::skim`, `markers`, `see`); the panel pushes the
 //! same actions.
 
 use serde_json::{Value, json};
@@ -11,7 +11,7 @@ use studio_proto::{code, method as m};
 use super::cinematics::refusal;
 use super::{MethodDef, P, Reply, def, err};
 use crate::App;
-use crate::app::cinematics::lanes;
+use crate::app::cinematics::{See, lanes};
 use crate::app::cinematics::markers::Marker;
 use crate::app::cinematics::timeline::{self, TimeDisplay};
 
@@ -57,18 +57,18 @@ const MARKER_REMOVE: MethodDef = def(
 
 const STAGE: MethodDef = def(
     m::CINEMATIC_STAGE,
-    "The Cinematics stage: whether it looks through the shot camera or has stepped out to a free camera over every camera setup (step_out), and how the timeline writes times (time: timecode, frames or seconds); with either given, set it first. setups is each camera setup (a camera_set the map has the point of) with its tick, end, point and lens; active the one at the shown tick (the skim's, else the playhead's)",
-    r#"{"step_out?":"boolean","time?":"timecode|frames|seconds"}"#,
-    r#"{"step_out":"boolean","time":"string","tick":"integer","setups":"[{index,tick,end,point,lens}]","active":"integer|null"}"#,
-    r#"{"step_out":true}"#,
+    "The Cinematic screen's stage. see is what it shows: shot (through the camera at the shown tick), level (from anywhere, with every camera, its path and each mark) or both (the level, with the shot's framing in a corner). steer is whether moving the view through a shot moves its camera. time is how the timeline writes times: timecode, frames or seconds. Any given is set first. setups is each camera setup (a camera_set the map has the point of) with its tick, end, point and lens; active the one at the shown tick (the skim's, else the playhead's)",
+    r#"{"see?":"shot|level|both","steer?":"boolean","time?":"timecode|frames|seconds"}"#,
+    r#"{"see":"string","steer":"boolean","time":"string","tick":"integer","setups":"[{index,tick,end,point,lens}]","active":"integer|null"}"#,
+    r#"{"see":"level"}"#,
 );
 
 const VIEW: MethodDef = def(
     m::CINEMATIC_VIEW,
-    "The timeline's zoom and pan: zoom in points a tick (at most 40), pan the tick at the left edge or \"start\" or \"end\". With either given, set it first; the panel holds the view to the cutscene on its next frame (never before 0 s nor past the end), so the answer's pan is what was asked until a frame draws. A pan before the panel first fits the view needs zoom with it",
-    r#"{"zoom?":"number (points a tick)","pan?":"number (tick) | start | end"}"#,
-    r#"{"zoom":"number (0: not fitted yet)","pan":"number","ticks":"integer"}"#,
-    r#"{"pan":"end"}"#,
+    "What the timeline has in sight, in ticks, and how it plays. from and to are the first and the last tick in sight, all: true is all of it. range is the part that repeats, null for all of it. snap is whether what is dragged catches on the ends of the others. speed is how fast it plays here, 0.1 to 4: the game plays at its own. curves shows every curve, tall enough to work on, and guides draws the thirds and the safe areas over the shot. Any given is set first",
+    r#"{"from?":"number (tick)","to?":"number (tick)","all?":"boolean","range?":"[from, to] in ticks | null","snap?":"boolean","speed?":"number","curves?":"boolean","guides?":"boolean"}"#,
+    r#"{"from":"number","to":"number","all":"boolean","snap":"boolean","range":"[integer, integer]|null","speed":"number","curves":"boolean","guides":"boolean","ticks":"integer"}"#,
+    r#"{"from":0,"to":120}"#,
 );
 
 pub(super) const METHODS: [MethodDef; 7] = [SKIM, MARKERS, MARKER_ADD, MARKER_SET, MARKER_REMOVE, STAGE, VIEW];
@@ -164,55 +164,104 @@ fn marker_remove(app: &mut App, p: &P) -> Reply {
     Ok(json!({"removed": {"tick": gone.tick, "name": gone.name}, "markers": listed(app.cinematics.markers_shown())}))
 }
 
-/// The timeline's zoom and pan, set first when given. The panel clamps
-/// the pan on its next frame (`View::clamped`), so `"end"` asks for the
-/// cutscene's length and lands with its last tick at the right edge.
+/// What the timeline has in sight, its in and out range, its snap and how
+/// fast Studio plays, set first when given.
 fn view(app: &mut App, p: &P) -> Reply {
-    let zoom = match p.get("zoom") {
+    let tick = |k: &str| -> Result<Option<f32>, agent_proto::RpcError> {
+        match p.get(k) {
+            None => Ok(None),
+            Some(v) => match v.as_f64() {
+                Some(t) if t.is_finite() && t >= 0.0 => Ok(Some(t as f32)),
+                _ => Err(err(code::INVALID_PARAMS, format!("{k} is a tick, 0 or more"))),
+            },
+        }
+    };
+    let (from, to) = (tick("from")?, tick("to")?);
+    let all = p.get("all").map(|v| v.as_bool().ok_or_else(|| err(code::INVALID_PARAMS, "all is true or false"))).transpose()?;
+    let snap = p.get("snap").map(|v| v.as_bool().ok_or_else(|| err(code::INVALID_PARAMS, "snap is true or false"))).transpose()?;
+    let one = |k: &str| p.get(k).map(|v| v.as_bool().ok_or_else(|| err(code::INVALID_PARAMS, format!("{k} is true or false")))).transpose();
+    let (curves, guides) = (one("curves")?, one("guides")?);
+    let speed = match p.get("speed") {
         None => None,
-        Some(v) => match v.as_f64() {
-            Some(z) if z > 0.0 && z.is_finite() => Some((z as f32).min(timeline::ZOOM_MAX)),
-            _ => return Err(err(code::INVALID_PARAMS, "zoom is a number of points a tick above 0")),
+        Some(v) => {
+            let [slow, fast] = timeline::SPEEDS;
+            match v.as_f64() {
+                Some(s) if (f64::from(slow)..=f64::from(fast)).contains(&s) => Some(s as f32),
+                _ => return Err(err(code::INVALID_PARAMS, format!("speed is a number from {slow} to {fast}: 1 is the game's own"))),
+            }
+        }
+    };
+    let range = match p.get("range") {
+        None => None,
+        Some(Value::Null) => Some(None),
+        Some(v) => match v.as_array().map(Vec::as_slice) {
+            Some([a, z]) if a.as_u64().is_some() && z.as_u64().is_some() => {
+                Some(Some([a, z].map(|t| t.as_u64().and_then(|t| u32::try_from(t).ok()).unwrap_or(u32::MAX))))
+            }
+            _ => return Err(err(code::INVALID_PARAMS, "range is [from, to] in ticks, or null for all of it")),
         },
     };
-    let pan = p.get("pan").cloned();
     shown(app)?;
-    let tool = &app.cinematics;
-    let ticks = tool.length().max(1);
-    let pan = match pan {
-        None => None,
-        Some(Value::String(s)) if s == "start" => Some(0.0),
-        Some(Value::String(s)) if s == "end" => Some(ticks as f32),
-        Some(v) => match v.as_f64() {
-            Some(t) if t.is_finite() => Some(t as f32),
-            _ => return Err(err(code::INVALID_PARAMS, "pan is a tick, \"start\" or \"end\"")),
-        },
-    };
-    if pan.is_some() && zoom.is_none() && !app.cinematics.view.ready() {
-        return Err(err(code::REFUSED, "the timeline has not been drawn, so it has no zoom to pan at: give zoom with pan, or draw a frame first"));
-    }
+    let ticks = app.cinematics.length().max(1);
     let mut view = app.cinematics.view;
-    if let Some(z) = zoom {
-        view.zoom = z;
+    if all == Some(true) {
+        view.sight = None;
     }
-    if let Some(t) = pan {
-        view.pan = t;
+    if from.is_some() || to.is_some() {
+        let [a, z] = view.sight.unwrap_or([0.0, ticks as f32]);
+        let (a, z) = (from.unwrap_or(a), to.unwrap_or(z));
+        if z <= a {
+            return Err(err(code::INVALID_PARAMS, format!("{a} to {z} shows nothing: to comes after from")));
+        }
+        view.sight = Some([a, z]);
     }
-    // As the panel's CinematicAction::View does.
+    if let Some(on) = snap {
+        view.snap = on;
+    }
+    view.curves = curves.unwrap_or(view.curves);
+    view.guides = guides.unwrap_or(view.guides);
+    if let Some(range) = range {
+        view.range = match range {
+            None => None,
+            Some([a, z]) => Some(timeline::clamp_range((a, z), ticks).ok_or_else(|| {
+                err(code::INVALID_PARAMS, format!("{a} to {z} is no part of its {ticks} ticks"))
+            })?),
+        };
+    }
     app.cinematics.view = view;
+    if let Some(speed) = speed {
+        app.cinematic_speed(speed);
+    }
     let v = app.cinematics.view;
-    Ok(json!({"zoom": v.zoom, "pan": v.pan, "ticks": ticks}))
+    Ok(json!({
+        "from": v.sight.map_or(0.0, |s| s[0]),
+        "to": v.sight.map_or(ticks as f32, |s| s[1]),
+        "all": v.sight.is_none(),
+        "snap": v.snap,
+        "range": v.range.map(|(a, z)| [a, z]),
+        "speed": v.speed,
+        "curves": v.curves,
+        "guides": v.guides,
+        "ticks": ticks,
+    }))
 }
 
 fn stage(app: &mut App, p: &P) -> Reply {
-    let step_out = p.get("step_out").map(|v| v.as_bool().ok_or_else(|| err(code::INVALID_PARAMS, "step_out is true or false"))).transpose()?;
+    let see = p
+        .opt_str("see")?
+        .map(|s| See::parse(s).ok_or_else(|| err(code::INVALID_PARAMS, format!("see: {s:?} is not shot, level or both"))))
+        .transpose()?;
+    let steer = p.get("steer").map(|v| v.as_bool().ok_or_else(|| err(code::INVALID_PARAMS, "steer is true or false"))).transpose()?;
     let time = p
         .opt_str("time")?
         .map(|s| TimeDisplay::parse(s).ok_or_else(|| err(code::INVALID_PARAMS, format!("time: {s:?} is not timecode, frames or seconds"))))
         .transpose()?;
     shown(app)?;
-    if let Some(on) = step_out {
-        app.cinematics.step_out = on;
+    if let Some(see) = see {
+        app.cinematics.see = see;
+    }
+    if let Some(on) = steer {
+        app.cinematics.held = !on;
     }
     if let Some(t) = time {
         app.cinematics.view.time = t;
@@ -226,7 +275,8 @@ fn stage(app: &mut App, p: &P) -> Reply {
         .map(|(i, s)| json!({"index": i, "tick": s.tick, "end": s.end, "point": s.name, "lens": s.lens}))
         .collect();
     Ok(json!({
-        "step_out": tool.step_out,
+        "see": tool.see.id(),
+        "steer": !tool.held,
         "time": tool.view.time.name(),
         "tick": tick,
         "shown_time": timeline::time_in(tick, tool.view.time),

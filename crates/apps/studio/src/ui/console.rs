@@ -1,41 +1,29 @@
-//! The bottom Console shares the PTY, job selection and form across scopes.
-//! Each scope docks its own window. See docs/apps/studio/studio-console.md.
-//! Terminal, Agent (docs/apps/studio/studio-chat.md) and the Output pane keep
-//! their state independently. Only the selected view receives input.
+//! What the window's own panes at the foot show of what ran
+//! (docs/apps/studio/studio-console.md): the Console's Log, Terminal and
+//! Director, the Chat (docs/apps/studio/studio-chat.md) and Output. They
+//! share the PTY, the job picked and the dialog that runs one.
 
 mod ask;
 pub(crate) mod chat;
 mod completion;
 mod director;
+mod events;
 mod form;
-mod jobs;
 mod log;
-pub(super) use log::{app_row, copy_label, copy_text, picked_text, short_paths, Pick};
+mod output;
 mod terminal;
+pub(super) use log::copy_text;
 
 pub(crate) use crate::app::agent_edit::AskScope as AskSubject;
 use crate::app::agent_edit::RequestView;
 
-use std::sync::LazyLock;
+use dear_imgui_rs::{Key, MouseButton, Ui};
 
-use dear_imgui_rs::{Key, Ui, WindowFlags, WindowKey};
-
-use super::{controls, layout};
-use crate::app::{Action, App, frame::Drawer, shell::Scope};
+use crate::app::{Action, App, frame::Drawer};
 use crate::theme::{self, Fonts, icon};
-
-pub(super) fn key(scope: Scope) -> &'static WindowKey {
-    static KEYS: LazyLock<[WindowKey; 5]> = LazyLock::new(|| {
-        Scope::ALL.map(|s| {
-            WindowKey::new(
-                layout::panel_id(s, "console"),
-                format!("{} Console", icon::LOG),
-            )
-            .expect("console window identity")
-        })
-    });
-    &KEYS[scope.index()]
-}
+use crate::ui::kit::bar::{self, End};
+use crate::ui::kit::tabs;
+use crate::ui::kit::tokens::size;
 
 fn ask_label() -> String {
     format!("{} Ask Agent", icon::SPARKLES)
@@ -85,35 +73,51 @@ pub(crate) fn ask_about_squad(
     ask::button(ui, &ask_label(), "ask-agent-squad", subject, view, None, off, actions);
 }
 
+/// What the Console shows, in the order of its tabs.
 #[derive(Clone, Copy, Default, Debug, Eq, PartialEq)]
 enum View {
+    /// First, so an error the status bar names is there.
     #[default]
+    Log,
     Terminal,
-    Agent,
     Director,
 }
+
+const VIEWS: [(View, &str, &str); 3] = [
+    (View::Log, "Log", "What the window did, and what went wrong"),
+    (View::Terminal, "Terminal", "A shell in the workspace. Return on its tab types in it"),
+    (View::Director, "Director", "The run the Director watches or leads"),
+];
 
 #[derive(Default)]
 pub(super) struct ConsoleUi {
     view: View,
+    events: events::Events,
     terminal: terminal::Terminal,
     shell_focused: bool,
     selected: Option<u64>,
     reveal: Option<u64>,
-    /// A Studio task picked (`app::activity::Task::key`): shown beside
-    /// the list in place of a job's log.
+    /// Work of the window's own picked (`app::activity::Task::key`): shown
+    /// beside the list in place of a job's output.
     task: Option<String>,
-    focus: u8,
     log: log::Stream,
     form: form::Form,
     chat: chat::Chat,
+    /// The Chat is in front of the Console.
+    chat_front: bool,
     director: director::Panel,
 }
 
 impl ConsoleUi {
     pub fn open_director(&mut self) {
         self.view = View::Director;
-        self.focus = 3;
+        self.chat_front = false;
+    }
+
+    /// Show the Log, for the error the status bar names.
+    pub fn open_log(&mut self) {
+        self.view = View::Log;
+        self.chat_front = false;
     }
 
     pub fn keyboard_active(&self) -> bool {
@@ -121,14 +125,18 @@ impl ConsoleUi {
     }
 
     pub fn chat_open(&self) -> bool {
-        self.view == View::Agent && self.chat.is_open()
+        self.chat_front && self.chat.is_open()
     }
 
-    /// Open the Chat and show its tab.
+    /// Open the Chat in front of the Console.
     pub fn open_chat(&mut self) {
         self.chat.open();
-        self.view = View::Agent;
-        self.focus = 3;
+        self.chat_front = true;
+    }
+
+    /// Show the Console in the Chat's place. The Chat stays as it is.
+    pub fn leave_chat(&mut self) {
+        self.chat_front = false;
     }
 
     #[cfg(test)]
@@ -139,7 +147,7 @@ impl ConsoleUi {
     /// Leave the Rush session running.
     pub fn close_chat(&mut self) {
         self.chat.close();
-        self.view = View::Terminal;
+        self.chat_front = false;
     }
 
     /// A hidden terminal cannot keep claiming Studio's keyboard shortcuts.
@@ -168,222 +176,62 @@ impl ConsoleUi {
             app.leave_home();
             app.frame.drawer = Some(Drawer::Jobs);
             self.form.open();
-            self.focus = 3;
         }
         self.keyboard_active()
     }
 
-    pub fn window(
-        &mut self,
-        ui: &Ui,
-        app: &mut App,
-        scope: Scope,
-        anchor: &WindowKey,
-        fonts: &Fonts,
-    ) {
-        let _ = anchor;
+    /// Draw the Console over `room`: its tabs with the shown one's tools,
+    /// then what it shows. `focused`: its pane has the keyboard.
+    pub(super) fn console(&mut self, ui: &Ui, app: &mut App, fonts: &Fonts, [w, h]: [f32; 2], focused: bool) {
         self.shell_focused = false;
-        let key = key(scope);
-        // Focusing a window closes the popups over it: a request made under
-        // the command pane (its Ask row opening the Agent panel) waits until
-        // the bar has closed.
-        let held = ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP);
-        let focus = self.focus > 0 && !held;
-        if !held {
-            self.focus = self.focus.saturating_sub(1);
-        }
-        super::frame::pane(ui.window(key), dear_imgui_rs::WindowFlags::empty()).focused(focus).build(|| {
-            let _face = theme::panel_face(ui);
-            if !held {
-                self.focus = 0;
+        let on = self.view as usize;
+        let right = if self.view == View::Log { events::TOOLS_W } else { 0.0 };
+        bar::pane_tools(ui, w, right, |end| match end {
+            End::Left => {
+                let words = VIEWS.map(|(_, words, does)| (words, does));
+                let Some(to) = tabs::strip_tabs(ui, "console-view", &words, on) else { return };
+                self.view = VIEWS[to].0;
+                // The arrows go past the terminal; a click or Return goes in.
+                if self.view == View::Terminal && (to == on || ui.is_mouse_released(MouseButton::Left)) {
+                    self.terminal.take_keys();
+                }
             }
-            self.draw(ui, app, fonts);
+            End::Right if right > 0.0 => self.events.tools(ui, app),
+            End::Right => {}
         });
-        self.terminal.end_hidden_drag(ui);
-        self.chat.end_hidden_drag(ui);
-    }
-
-    pub(super) fn jobs_window(&mut self, ui: &Ui, app: &mut App, fonts: &Fonts) {
-        if let Some((id, seq)) = app.jobs.reveal.take() {
-            self.select_job(id, Some(seq));
-            self.focus = 3;
-        }
-        // The footer's activity element was clicked: its task, or its job.
-        if let Some(key) = app.jobs.focus.take() {
-            match key.strip_prefix("job:").and_then(|n| n.parse().ok()) {
-                Some(id) => self.select_job(id, None),
-                None => self.task = Some(key),
-            }
-            self.focus = 3;
-        }
-        self.shell_focused = false;
-        super::frame::pane(ui.window("Jobs###studio-jobs"), WindowFlags::empty())
-            .focused(self.focus > 0).build(|| {
-                let _face = theme::panel_face(ui);
-                self.focus = 0;
-                self.output(ui, app, fonts);
-            });
-        // The modal keeps the same parent ID when an API call changes scope.
-        if let Some(id) = self.form.draw(ui, app) {
-            self.select_job(id, None);
-            self.focus = 3;
-        }
-    }
-
-    fn draw(&mut self, ui: &Ui, app: &mut App, fonts: &Fonts) {
-        let views = [View::Terminal, View::Agent, View::Director];
-        // The pane's head, the Log's shape and height beside it: the
-        // view's glyph, then the views as its title, the current one
-        // Medium and underlined.
-        let glyph = match self.view {
-            View::Terminal => icon::TERMINAL,
-            View::Agent => icon::SPARKLES,
-            View::Director => icon::CROSSHAIR,
-        };
-        let names = ["Terminal", "Agent", "Director"];
-        let (head, picked) = controls::drawer::head_tabs(ui, glyph, "console-view", &names, self.view as usize);
-        if let Some(i) = picked {
-            self.view = views[i];
-            if self.view == View::Agent {
-                self.chat.open();
-            }
-        }
-        head.end();
         match self.view {
+            View::Log => {
+                // The newest error is on it: it is seen.
+                app.error_seen();
+                self.events.draw(ui, app, [w, (h - size::PANE_TOOLS).max(1.0)], focused);
+            }
             View::Terminal => {
                 self.terminal.draw(ui, app, fonts);
                 self.shell_focused = self.terminal.focused();
             }
-            View::Agent => {
-                self.chat.draw(ui, app, fonts);
-                self.shell_focused = self.chat.focused();
-                if !self.chat.is_open() {
-                    self.view = View::Terminal;
-                }
-            }
             View::Director => {
-                self.director.draw(ui, app);
-                // The Director's **Sign in** is Rush's, on the Agent tab.
+                self.director.draw(ui, app, [w, (h - size::PANE_TOOLS).max(1.0)]);
+                // The Director's **Sign in** is Rush's, in the Chat.
                 if self.director.take_sign_in() {
-                    self.view = View::Agent;
-                    self.chat.open();
+                    self.open_chat();
                 }
             }
         }
+        self.end_hidden_drags(ui);
     }
 
-    /// The Output pane: its head (the mark, what runs and failed, **Run
-    /// job…**), the jobs as rows and the picked job's output beside them,
-    /// or under a job picker where the drawer is narrow.
-    fn output(&mut self, ui: &Ui, app: &mut App, fonts: &Fonts) {
-        use controls::drawer;
-        let mark = drawer::mark(app, Drawer::Jobs);
-        let jobs = app.jobs.list();
-        let rows = jobs.as_array().map(Vec::as_slice).unwrap_or_default();
-        // Everything running (`App::activity`): the Jobs entries take
-        // their share from it, the rest are listed under Running in Studio.
-        let tasks = app.activity();
-        let studio: Vec<_> = tasks.iter().filter(|t| t.job.is_none()).collect();
-        let task_of = |job: &serde_json::Value| tasks.iter().find(|t| t.job.is_some() && t.job == job["id"].as_u64());
-        if self.task.as_ref().is_some_and(|k| !studio.iter().any(|t| &t.key == k)) {
-            self.task = None;
-        }
-        let mut head = drawer::head(ui, "Output", Some(&mark));
-        if !rows.is_empty() || !tasks.is_empty() {
-            let failed = rows.iter().filter(|job| job["state"] == "failed").count();
-            let mut parts = vec![(format!("{} total", rows.len()), theme::FAINT)];
-            if failed > 0 {
-                parts.insert(0, (format!("{failed} failed"), theme::ERROR));
-            }
-            if !tasks.is_empty() {
-                parts.insert(0, (format!("{} running", tasks.len()), theme::ACCENT));
-            }
-            head.summary(&parts);
-        }
-        let run = [drawer::Act::button("Run job\u{2026}", "console-run-job", theme::ButtonKind::Primary)
-            .tip("Choose an ick job to run (Cmd/Ctrl+R)")];
-        if head.actions(&run).is_some() {
-            self.form.open();
-        }
-        head.end();
-        if self.selected.is_none_or(|id| !rows.iter().any(|job| job["id"] == id)) {
-            self.selected = rows.last().and_then(|job| job["id"].as_u64());
-            self.reveal = None;
-        }
-        if rows.is_empty() && studio.is_empty() {
-            drawer::empty(
-                ui,
-                icon::LOG,
-                "No jobs yet",
-                "Run job\u{2026} starts an ick task; imports, lighting bakes, a level opening and the disc read show here too, each with its progress.",
-                None,
-            );
-            return;
-        }
-        if rows.is_empty() && self.task.is_none() {
-            self.task = studio.first().map(|t| t.key.clone());
-        }
-        let studio_rows = |console: &mut Self, ui: &Ui| {
-            if studio.is_empty() {
-                return;
-            }
-            drawer::section(ui, "Running in ick", Some(studio.len()));
-            for task in &studio {
-                if jobs::task_row(ui, task, console.task.as_ref() == Some(&task.key)) {
-                    console.task = Some(task.key.clone());
-                }
-            }
-            if !rows.is_empty() {
-                theme::section_gap(ui);
-                drawer::section(ui, "Jobs", Some(rows.len()));
-            }
-        };
-        let room = ui.content_region_avail()[0];
-        if room < 560.0 {
-            studio_rows(self, ui);
-            let title = jobs::summary;
-            let preview = rows.iter().find(|job| job["id"].as_u64() == self.selected)
-                .map(title).unwrap_or_default();
-            if !rows.is_empty()
-                && let Some(_combo) = theme::combo(ui, "##job-history", &preview, room.max(1.0))
-            {
-                for job in rows.iter().rev() {
-                    let Some(id) = job["id"].as_u64() else { continue };
-                    if controls::option_row(ui, title(job), self.selected == Some(id) && self.task.is_none()) {
-                        self.select_job(id, None);
-                    }
-                }
-            }
-        } else {
-            let list = (room * 0.32).clamp(215.0, 310.0);
-            theme::panel_pane(ui, "##console-jobs", list, WindowFlags::empty(), || {
-                studio_rows(self, ui);
-                for job in rows.iter().rev() {
-                    let id = job["id"].as_u64().expect("job id");
-                    if jobs::job_row(ui, job, self.selected == Some(id) && self.task.is_none(), task_of(job)) {
-                        self.select_job(id, None);
-                    }
-                    if let Some(_menu) = controls::context_menu(ui, &format!("console-job-{id}"))
-                        && let Some(path) = job["log_path"].as_str()
-                    {
-                        if theme::MenuEntry::new("Reveal in Finder").icon(icon::FOLDER_OPEN).show(ui) {
-                            app.dispatch(Action::RevealPath(path.to_owned()));
-                        }
-                        if theme::MenuEntry::new("Copy path").icon(icon::COPY).show(ui) {
-                            log::copy_text(ui, path);
-                        }
-                    }
-                }
-            });
-            drawer::beside(ui);
-        }
-        theme::panel_pane(ui, "##console-view", 0.0, WindowFlags::empty(), || {
-            if let Some(task) = studio.iter().find(|t| self.task.as_ref() == Some(&t.key)) {
-                jobs::task_view(ui, app, task);
-            } else if let Some(job) = rows.iter().find(|job| job["id"].as_u64() == self.selected) {
-                self.log.draw(ui, app, job, &mut self.reveal, fonts);
-            }
-        });
+    /// Draw the Chat over `room`.
+    pub(super) fn chat(&mut self, ui: &Ui, app: &mut App, fonts: &Fonts, room: [f32; 2]) {
+        self.chat.draw(ui, app, fonts, room);
+        self.shell_focused = self.chat.focused();
+        self.chat_front &= self.chat.is_open();
+        self.end_hidden_drags(ui);
+    }
+
+    /// A drag that began in a view no longer shown is over.
+    fn end_hidden_drags(&mut self, ui: &Ui) {
+        self.terminal.end_hidden_drag(ui);
+        self.chat.end_hidden_drag(ui);
     }
 }
 
@@ -392,27 +240,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn job_diagnostics_switch_views_without_closing_the_agent() {
+    fn a_job_picked_leaves_the_chat_in_front() {
         let mut console = ConsoleUi::default();
-        assert_eq!(console.view, View::Terminal);
+        assert_eq!(console.view, View::Log);
         console.open_chat();
         assert!(console.chat_open());
         console.select_job(7, Some(41));
-        assert_eq!(console.view, View::Agent);
         assert_eq!((console.selected, console.reveal), (Some(7), Some(41)));
         assert!(console.chat_open());
-        assert!(console.chat.is_open());
+        console.leave_chat();
+        assert!(!console.chat_open() && console.chat.is_open(), "the Console shows, the Chat goes on");
         console.open_chat();
-        assert_eq!(console.selected, Some(7));
         console.close_chat();
-        assert_eq!(console.view, View::Terminal);
+        assert!(!console.chat_open() && !console.chat.is_open());
+        assert_eq!(console.selected, Some(7));
     }
 
     #[test]
-    fn the_director_view_is_the_third_tab_and_takes_no_keyboard() {
+    fn the_director_takes_no_keyboard_and_the_chats_place() {
         let mut console = ConsoleUi::default();
+        console.open_chat();
         console.open_director();
-        assert_eq!(console.view as usize, 2);
+        assert_eq!(VIEWS[console.view as usize].0, View::Director);
         assert!(!console.keyboard_active());
         assert!(!console.chat_open());
     }

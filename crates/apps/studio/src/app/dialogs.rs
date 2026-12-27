@@ -69,7 +69,7 @@ impl Default for NewMapForm {
 pub struct Dialogs {
     /// The command pane's first text.
     pub command_query: Option<String>,
-    /// The pane was opened from the Agent panel (mode `agent`): its Ask
+    /// The pane was opened from the Chat (mode `agent`): its Ask
     /// row comes first, so Enter sends the text to the agent.
     pub command_agent: bool,
     pub new_map: Option<NewMapForm>,
@@ -151,7 +151,7 @@ impl App {
     /// Opens or closes dialog `id` (`shell.dialog`). `fields` presets the
     /// New map dialog (`name`, `kind`, `starter`). `window` is whether a
     /// Studio window draws. The dialog's id is answered.
-    /// The Agent panel's row: the command pane, empty, its Ask row first.
+    /// The Chat's row: the command pane, empty, its Ask row first.
     pub fn open_bar_for_agent(&mut self) {
         self.dialogs.command_query = Some(String::new());
         self.dialogs.command_agent = true;

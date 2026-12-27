@@ -4,7 +4,7 @@
 //! reload into the paired game (`rules.reload`, docs/formats/rules/rules-engine.md,
 //! "Reloading a running script").
 //!
-//! No toolkit here: `ui::game_script` draws it, the agent API's `rules.*`
+//! No toolkit here: `ui::screens::game_type` draws it, the agent API's `rules.*`
 //! (`api::game_script`) drives it, and tests read the pure helpers
 //! ([`spans`], [`problems`], [`byte_at`], [`position_at`],
 //! [`reload_params`], [`rank`], [`expand_snippet`], [`completion_choices`],
@@ -12,7 +12,8 @@
 //! [`occurrences`], [`hover_blocks`], and for "Open in VS Code", "Open
 //! in Zed" and "Open in editor" [`script_file_name`], [`external_path`],
 //! [`editor_launches_at`], [`launch_step`] and [`disk_change`]; and
-//! [`run_scenario`] for `rules.run`).
+//! [`run_scenario`] for `rules.run`). The script's options as a form are
+//! [`form`]'s, and its scenarios [`cases`]'s.
 //!
 //! Every change the editor makes to the text (a completion, a quick fix,
 //! a rename, the formatter, an open) is an [`Edit`]: the whole new text
@@ -20,6 +21,8 @@
 //! has the keyboard, so the window hands the edit to the widget's
 //! callback rather than writing `text` under it.
 
+pub mod cases;
+pub mod form;
 pub mod outline;
 
 use std::path::{Path, PathBuf};
@@ -293,6 +296,10 @@ pub struct RulesEditor {
     /// with unsaved edits, waiting on Save, Discard or Cancel
     /// ([`App::rules_replace`]).
     pub replacing: Option<Replacement>,
+    /// The options and light settings changed from the Options pane, to undo.
+    pub form: form::Form,
+    /// The script's scenarios and their last runs.
+    pub cases: cases::Cases,
     /// Where the cursor was before each jump.
     jumps: Vec<usize>,
 }
@@ -340,6 +347,8 @@ impl Default for RulesEditor {
             reveal: false,
             jumps: Vec::new(),
             replacing: None,
+            form: form::Form::default(),
+            cases: cases::Cases::default(),
         }
     }
 }
@@ -815,6 +824,17 @@ impl RulesEditor {
         position_at(&self.text, self.cursor)
     }
 
+    /// Completions at a byte, for one who is not typing there (`rules.at`).
+    pub fn completions_of(&self, byte: usize) -> Vec<ide::CompletionItem> {
+        self.completions_at(byte)
+    }
+
+    /// The quick fixes at a byte.
+    pub fn fixes_at(&self, byte: usize) -> Vec<ide::CodeAction> {
+        let at = position_at(&self.text, byte);
+        ide::actions(&self.text, Range { start: at, end: at })
+    }
+
     /// Completions at the cursor.
     pub fn completions(&self) -> Vec<ide::CompletionItem> {
         self.completions_at(self.cursor)
@@ -831,7 +851,12 @@ impl RulesEditor {
 
     /// The signature of the call around the cursor, as one line.
     pub fn signature(&self) -> Option<String> {
-        let help = ide::signature_help(&self.text, self.cursor_position())?;
+        self.signature_at(self.cursor)
+    }
+
+    /// The signature of the call around a byte, as one line.
+    pub fn signature_at(&self, byte: usize) -> Option<String> {
+        let help = ide::signature_help(&self.text, position_at(&self.text, byte))?;
         let sig = help.signatures.get(help.active_signature as usize)?;
         let param = sig.parameters.get(help.active_parameter as usize);
         Some(match param {
@@ -1759,12 +1784,14 @@ fn run_launches(launches: &[Launch], out: &Launched) {
     ));
 }
 
-/// What `rules.run` answers: whether the run ended without a script
-/// error, how it ended, and the printout `h2 rules run` prints
+/// What `rules.run` answers: whether the run passed (no script error, and
+/// all the scenario's `expect` asks for), how it ended, and the printout `h2 rules run` prints
 /// (`rules::scenario::RunResult::printout`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ScenarioRun {
     pub ok: bool,
+    /// What did not come out as the scenario expects, with its line.
+    pub misses: Vec<rules::expect::Miss>,
     pub outcome: String,
     pub text: String,
     pub ticks: usize,
@@ -1774,12 +1801,15 @@ pub struct ScenarioRun {
 /// Runs `src` over a scenario (`rules::scenario`'s JSON) on the fake
 /// game, as `h2 rules run` does.
 pub fn run_scenario(src: &str, scenario_json: &str, trace: bool) -> Result<ScenarioRun, String> {
-    let (ir, _) = rules::build(src).map_err(|e| format!("the script does not build: {e}"))?;
+    // The script first: a scenario is read against it.
+    rules::build(src).map_err(|e| format!("the script does not build: {e}"))?;
     let scenario: rules::scenario::Scenario =
         serde_json::from_str(scenario_json).map_err(|e| format!("scenario: {e}"))?;
-    let r = rules::scenario::run(ir, &scenario).map_err(|e| format!("the scenario did not run: {e}"))?;
+    let tested = rules::expect::test(src, &scenario)?;
+    let r = tested.run;
     Ok(ScenarioRun {
-        ok: r.script_error.is_none(),
+        ok: tested.misses.is_empty(),
+        misses: tested.misses,
         outcome: r.outcome(),
         text: r.printout(trace),
         ticks: r.ticks.len(),

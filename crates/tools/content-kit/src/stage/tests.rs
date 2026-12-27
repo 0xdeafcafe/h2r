@@ -1221,7 +1221,7 @@ fn an_empty_mesh_never_occludes() {
 mod brushed_parts {
     use crate::stage::brushed::{Brushed, Material, Picture};
     use crate::stage::kit::{BITM, Keys, SHAD, render_brushed};
-    use crate::stage::mesh::{Mesh, Surface};
+    use crate::stage::mesh::{Face, Mesh, Surface};
     use crate::stage::texture::Image;
     use tags::collision::Bsp;
     use tags::repo::TagKey;
@@ -1254,6 +1254,7 @@ mod brushed_parts {
             collision: Bsp::default(),
             zones: None,
             lighting: Default::default(),
+            chart: None,
         }
     }
 
@@ -1444,6 +1445,7 @@ mod brushed_parts {
             collision,
             mesh,
             lighting: Default::default(),
+            chart: None,
         };
         for f in &mut b.mesh.faces {
             f.bay = 0;
@@ -1453,10 +1455,16 @@ mod brushed_parts {
 
     /// The report of building the stage over the invented base with `b`.
     fn built(b: Brushed) -> crate::stage::map::Report {
+        built_on(super::base::make(), b).unwrap()
+    }
+
+    fn built_on(
+        (mut src, base): (super::base::Fake, crate::stage::map::Base),
+        b: Brushed,
+    ) -> crate::stage::Result<crate::stage::map::Report> {
         use crate::stage::kit::Facts;
         use crate::stage::map::{Over, build_key, build_over, edit_scenario, keys_free};
         use tags::repo::TagSource;
-        let (mut src, base) = super::base::make();
         let p = super::project();
         let facts = Facts::read(&mut src, &base.globals).unwrap();
         let layout = super::Layout::builtin(facts.player).unwrap();
@@ -1478,7 +1486,100 @@ mod brushed_parts {
             volume: None,
             live_surfaces: None,
         };
-        build_over(&mut src, &base, &p, over).unwrap().report
+        build_over(&mut src, &base, &p, over).map(|f| f.report)
+    }
+
+    /// The stage's floor as open ground: two blends that share a picture.
+    fn ground() -> Brushed {
+        use crate::stage::brushed::Blend;
+        let share = std::sync::Arc::new(picture("grass", 8));
+        let blend = |name: &str, other: &str| {
+            Material::Blend(Blend {
+                name: name.into(),
+                over: picture(name, 16).image,
+                pictures: [share.clone(), std::sync::Arc::new(picture(other, 8))],
+                times: [8, 8],
+                made_of: "hard_metal_thin".into(),
+            })
+        };
+        let mut b = zoned();
+        b.materials = vec![blend("over_a", "dirt"), blend("over_b", "rock")];
+        for m in &mut b.material {
+            *m %= 2;
+        }
+        b
+    }
+
+    #[test]
+    fn open_ground_makes_each_picture_once_and_a_shader_a_blend() {
+        let b = ground();
+        b.check().unwrap();
+        let keys = Keys::new(r"scenarios\multi\stage\stage");
+        let made: Vec<String> = b.made_keys(&keys).iter().map(|k| k.path.rsplit('\\').next().unwrap().to_owned()).collect();
+        assert_eq!(made, ["over_a", "over_a", "grass", "dirt", "over_b", "over_b", "rock"]);
+
+        let (mut src, mut base) = super::base::make();
+        let key = TagKey::new(crate::stage::kit::STEM, h1_convert::shad::TEX_BUMP_DETAIL_BLEND_DETAIL.stem);
+        let mut stem = src.tags.iter().find(|t| t.key.group == crate::stage::kit::STEM).unwrap().clone();
+        stem.key = key.clone();
+        src.tags.push(stem);
+        base.keys.push(key);
+        let r = built_on((src, base), b).unwrap();
+        let bitmaps = r.timings.iter().find(|t| t.stage == "bitmaps").unwrap();
+        assert_eq!(bitmaps.count, 4 + 5, "two laid once and three that repeat, beside the stage's own");
+    }
+
+    #[test]
+    fn open_ground_needs_the_base_to_have_its_stem() {
+        let why = built_on(super::base::make(), ground()).unwrap_err().to_string();
+        assert!(why.contains(h1_convert::shad::TEX_BUMP_DETAIL_BLEND_DETAIL.stem), "{why}");
+    }
+
+    #[test]
+    fn open_ground_is_lit_as_one_with_what_stands_on_it() {
+        use crate::stage::brushed::{Chart, ChartPoint, Lighting};
+        use crate::stage::layout::Light;
+        use crate::stage::light::{bake_charted, light_data};
+        let mut l = super::layout();
+        l.bays[0].light = Light::Day;
+        let sun = l.lights.sun.direction();
+        // Two triangles of level ground, 16 units across, and a wall that
+        // stands high enough to shade the middle.
+        let ground = |points: Vec<[f32; 3]>| Face {
+            uvs: vec![[0.0; 2]; points.len()],
+            points,
+            normal: [0.0, 0.0, 1.0],
+            bay: 0,
+            surface: Surface::ALL[0],
+        };
+        let mut wall = ground(vec![[-2.0, -2.0, 1.0], [2.0, -2.0, 1.0], [2.0, 2.0, 1.0], [-2.0, 2.0, 1.0]]);
+        for p in &mut wall.points {
+            for k in 0..3 {
+                p[k] += sun[k] * 4.0;
+            }
+        }
+        let faces = vec![
+            ground(vec![[-8.0, -8.0, 0.0], [8.0, -8.0, 0.0], [8.0, 8.0, 0.0]]),
+            ground(vec![[-8.0, -8.0, 0.0], [8.0, 8.0, 0.0], [-8.0, 8.0, 0.0]]),
+            wall,
+        ];
+        let mesh = Mesh { faces };
+        let point = ChartPoint { z: 0.0, normal: [0.0, 0.0, 1.0], sky: 1.0, sun: 1.0 };
+        let mut points = vec![point; 33 * 33];
+        // The far corner sees neither.
+        points[33 * 33 - 1] = ChartPoint { sky: 0.0, sun: 0.0, ..point };
+        let chart = Chart { faces: vec![0, 1], from: [-8.0; 2], size: [16.0; 2], columns: 33, points };
+        let lit = bake_charted(&l, &mesh, Lighting::Quick, Some(&chart)).unwrap();
+        assert_eq!(lit.cell(0), lit.cell(1));
+        assert_ne!(lit.cell(0), lit.cell(2));
+        // A point on the edge they share is one texel to both.
+        assert_eq!(lit.uv(0, [4.0, 4.0, 0.0]), lit.uv(1, [4.0, 4.0, 0.0]));
+        let (open, shade) = (lit.sample(0, [-7.0, 7.5, 0.0]), lit.sample(0, [0.0, 0.0, 0.0]));
+        assert!(open[0] > shade[0] + 0.1, "open {open:?}, under the wall {shade:?}");
+        let step = 1.0 / light_data().half;
+        let fill = l.lights.fill;
+        assert!((0..3).all(|c| (shade[c] - fill[c]).abs() <= step), "{shade:?} is not the sky's own {fill:?}");
+        assert!(lit.sample(1, [8.0, 8.0, 0.0])[0] <= step, "what sees nothing is dark");
     }
 
     #[test]

@@ -1250,6 +1250,7 @@ pub fn to_file(s: &Scenario) -> (file::Scenario, Vec<String>) {
         round_time_left: s.round_time,
         sight: Vec::new(),
         ticks,
+        expect: None,
     };
     (scenario, left.into_iter().collect())
 }

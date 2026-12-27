@@ -26,7 +26,7 @@ const LASSO_STEP: f32 = 0.004;
 
 /// Whether a drag on `target` draws a lasso rather than a box.
 fn draws_lasso(desk: &Desk<'_>, target: Target) -> bool {
-    target.kind == TargetKind::Cluster && desk.surgery.drag == SelectTool::Lasso
+    target.kind == TargetKind::Cluster && desk.bsp.whole_tools.select == SelectTool::Lasso
 }
 
 const WIRE: [f32; 4] = [0.05, 0.05, 0.05, 0.55];
@@ -87,27 +87,7 @@ pub(super) fn world(desk: &Desk<'_>, input: &MeshInput, marks: &mut super::world
     for [a, b] in &o.normals {
         marks.line(*a, *b, NORMAL, 1.0);
     }
-    if let Some(seal) = desk.modeling.seal_status() {
-        if desk.surgery.show_open_edges {
-            seal.seal.open.iter().for_each(|[a, b]| marks.line(*a, *b, OPEN_EDGE, 2.0));
-            seal.seal.non_manifold.iter().for_each(|[a, b]| marks.line(*a, *b, NON_MANIFOLD, 2.0));
-        }
-        if let Some(r) = &seal.refused {
-            r.open.iter().chain(&r.non_manifold).for_each(|[a, b]| marks.line(*a, *b, REFUSED_EDGE, 3.0));
-        }
-    }
-    for (d, snipped) in desk.modeling.session.snipped().iter().enumerate() {
-        let wire: Vec<[[f32; 3]; 2]> = snipped
-            .mesh
-            .edge_ids()
-            .map(|e| snipped.mesh.edge_verts(e).map(|v| snipped.mesh.position(v)))
-            .take(mesh_tool::OVERLAY_LIMIT)
-            .collect();
-        for (p, at) in snipped.placements.iter().enumerate() {
-            let colour = if desk.surgery.instance == Some((d, p)) { INSTANCE_PICKED } else { INSTANCE };
-            wire.iter().for_each(|[a, b]| marks.line(at.apply(*a), at.apply(*b), colour, 1.5));
-        }
-    }
+    surgery_lines(desk, |a, b, colour, width| marks.line(a, b, colour, width));
     if let Some((from, to)) = &input.copy_drag
         && let Some(m) = mesh_tool::gizmo_delta(from, to)
     {
@@ -116,6 +96,28 @@ pub(super) fn world(desk: &Desk<'_>, input: &MeshInput, marks: &mut super::world
             for k in 0..face.len() {
                 marks.line(xf.apply(face[k]), xf.apply(face[(k + 1) % face.len()]), GHOST, 1.5);
             }
+        }
+    }
+}
+
+/// What a cut leaves to see (docs/apps/studio/bsp-surgery.md): the edges
+/// the last refused one would have opened, and the placed pieces, which
+/// the level's picture does not have.
+pub(super) fn surgery_lines(desk: &Desk<'_>, mut line: impl FnMut([f32; 3], [f32; 3], [f32; 4], f32)) {
+    let session = &desk.modeling.session;
+    if let Some(r) = session.surgery_refusal() {
+        r.open.iter().chain(&r.non_manifold).for_each(|[a, b]| line(*a, *b, REFUSED_EDGE, 3.0));
+    }
+    for (d, snipped) in session.snipped().iter().enumerate() {
+        let wire: Vec<[[f32; 3]; 2]> = snipped
+            .mesh
+            .edge_ids()
+            .map(|e| snipped.mesh.edge_verts(e).map(|v| snipped.mesh.position(v)))
+            .take(mesh_tool::OVERLAY_LIMIT)
+            .collect();
+        for (p, at) in snipped.placements.iter().enumerate() {
+            let colour = if desk.surgery.instance == Some((d, p)) { INSTANCE_PICKED } else { INSTANCE };
+            wire.iter().for_each(|[a, b]| line(at.apply(*a), at.apply(*b), colour, 1.5));
         }
     }
 }
@@ -149,10 +151,6 @@ pub struct MeshInput {
     hint: Option<String>,
 }
 
-/// The structure's open edges (Show open edges).
-const OPEN_EDGE: [f32; 4] = [1.0, 0.75, 0.15, 1.0];
-/// Its non-manifold edges.
-const NON_MANIFOLD: [f32; 4] = [0.85, 0.35, 1.0, 1.0];
 /// The edges a refused surgery would have opened.
 const REFUSED_EDGE: [f32; 4] = [1.0, 0.2, 0.2, 1.0];
 /// A snipped instance's wire, and the picked one's.
@@ -459,34 +457,14 @@ impl ViewportView {
                 list.add_rect(lo, hi, BOX).thickness(1.0).build();
             }
         }
-        // BSP surgery (docs/apps/studio/bsp-surgery.md): the open and
-        // non-manifold edges when shown, a refusal's edges always, the
-        // snipped instances' wires and the copy an Alt-drag would place.
+        // The copy an Alt-drag would place, and what a cut leaves to see.
         let line = |a: [f32; 3], b: [f32; 3], colour: [f32; 4], width: f32| {
             if let (Some(a), Some(b)) = (px(a), px(b)) {
                 list.add_line(a, b, colour).thickness(width).build();
             }
         };
-        if let Some(seal) = desk.modeling.seal_status().filter(|_| !by_game) {
-            if desk.surgery.show_open_edges {
-                seal.seal.open.iter().for_each(|[a, b]| line(*a, *b, OPEN_EDGE, 2.0));
-                seal.seal.non_manifold.iter().for_each(|[a, b]| line(*a, *b, NON_MANIFOLD, 2.0));
-            }
-            if let Some(r) = &seal.refused {
-                r.open.iter().chain(&r.non_manifold).for_each(|[a, b]| line(*a, *b, REFUSED_EDGE, 3.0));
-            }
-        }
-        for (d, snipped) in desk.modeling.session.snipped().iter().enumerate().filter(|_| !by_game) {
-            let wire: Vec<[[f32; 3]; 2]> = snipped
-                .mesh
-                .edge_ids()
-                .map(|e| snipped.mesh.edge_verts(e).map(|v| snipped.mesh.position(v)))
-                .take(mesh_tool::OVERLAY_LIMIT)
-                .collect();
-            for (p, at) in snipped.placements.iter().enumerate() {
-                let colour = if desk.surgery.instance == Some((d, p)) { INSTANCE_PICKED } else { INSTANCE };
-                wire.iter().for_each(|[a, b]| line(at.apply(*a), at.apply(*b), colour, 1.5));
-            }
+        if !by_game {
+            surgery_lines(desk, line);
         }
         if let Some((from, to)) = &self.tools.mesh.copy_drag
             && let Some(m) = mesh_tool::gizmo_delta(from, to)

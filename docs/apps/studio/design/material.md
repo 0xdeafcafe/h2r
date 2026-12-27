@@ -23,6 +23,17 @@ Switch: none.
 match. **Edits apply to** is on a disc material only: one of our own has one
 place to go.
 
+| In the form | Is |
+|---|---|
+| Pictures | One row each: the picture, small, with the large one in its tooltip; the tag it is; its image and its softness |
+| Colours | A colour of the tag, or three of its numbers that are one |
+| Numbers | A field for each number the material reads, by name. A tiling is **Across** and **Down**; where it starts shows when it is not 0, or from the row's **More** |
+| What moves, Settings, Used by | The curves, the material's own settings, the objects that have it |
+| Not known | Folded. The slots nobody knows the use of, by number, and what did not read |
+
+The names come from the passes that read each slot
+([shader-documents.md](../../../tools/shader-edit/shader-documents.md#what-a-slot-is-called)).
+
 | Size | Points |
 |---|---|
 | Node | 148 wide, title 24, a line 20 |
@@ -80,7 +91,7 @@ the lines, arrows move the picked ones, **F** fits what is picked.
 
 ## Code
 
-A disc material has a **Code** pane: each pass's vertex and pixel programs as the
+A disc material has a **Code** pane, a tab behind the Preview: each pass's vertex and pixel programs as the
 renderer is given them. **Override** opens a pass's linked WGSL to edit. It is
 checked, pushed to the paired game (`shader.push`) and taken away again
 (`shader.revert`).
@@ -94,7 +105,7 @@ checked, pushed to the paired game (`shader.push`) and taken away again
 | Something is missing | The node's edge is red with what to do beside it. The model and the game keep the last one that worked, and the facts line says how old it is |
 | Two kinds that can't join | The line turns red under the pointer and the status bar says why |
 | At a limit | Add is grey: "A material holds 8 pictures" |
-| A disc material with a part nobody knows | **Not known** lists what did not read, and why |
+| A disc material with a part nobody knows | **Not known**, folded, lists it by its number, and what did not read, and why |
 
 | Limit | Most |
 |---|---|

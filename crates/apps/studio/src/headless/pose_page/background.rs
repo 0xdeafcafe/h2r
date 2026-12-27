@@ -4,7 +4,7 @@
 //! `chief-bg-colour.png`, `chief-bg-transparent.png`, `chief-bg-sky-lockout.png`,
 //! `chief-bg-sky-coagulation.png`, lockout's sky from the front, side and
 //! back `chief-bg-sky-lockout-<view>.png`), `pose.background` and `pose.skies`
-//! setting and answering, and the Look tab's Background card on the page
+//! setting and answering, and the Light and background pane's Background card on the page
 //! at 1440 and 1100 wide for Studio, Colour and Sky, and at 1440 for
 //! Transparent (and the Studio with its floor off, `-no-floor`):
 //! `pose-look-background-<kind>-<width>.png`, with the map
@@ -77,7 +77,7 @@ fn disc_pose_backgrounds_behind_master_chief() {
         let Some(mut h) = super::super::gate::renderer(size, 1.0) else {
             return;
         };
-        app.pose.panels.right = RightTab::Look;
+        app.pose.asked = Some(RigPane::Setting);
         app.pose.background.kind = kind;
         app.pose.background.sweep.floor_shown = floor;
         // The new window's stage loads Chief again.

@@ -1960,6 +1960,37 @@ fn a_sound_is_started_at_the_units_head_marker_as_a_dialogue_line_is() {
     );
 }
 
+#[test]
+fn a_sound_at_a_point_is_started_as_a_breaking_panes_is_and_one_nobody_hears_is_said() {
+    use super::placed::{NO_DIRECTION, NO_VELOCITY, PACK_DIRECTION};
+    use guest_layout::points::SOUND_START_AT_POINT;
+    const VECTORS: u32 = 0x8050_0000;
+    for instance in [0x00cc_0001, u32::MAX] {
+        let mut w = world();
+        w.g.map(VECTORS, 0x20);
+        // The record is below the stack pointer, which is 0 here.
+        w.g.map(0xffff_f000, 0x1000);
+        w.g.put_u32(NO_DIRECTION, VECTORS + 0x10).put_u32(NO_VELOCITY, VECTORS);
+        let (out, calls, _) = one(w, Call::SoundAt { sound: 0xe400_0040, at: [1.5, -2.0, 0.0] }, |c, m| {
+            if c.target == SOUND_START_AT_POINT.base {
+                let record = c.edx.unwrap();
+                let at: Vec<f32> = (0..3).map(|k| f32::from_bits(m.u32(record + 4 * k).unwrap())).collect();
+                assert_eq!(at, [1.5, -2.0, 0.0]);
+                assert_eq!(m.u32(record + 0x0c).unwrap(), 0x7f7f_7f7f);
+                return al(instance);
+            }
+            al(0x7f7f_7f7f)
+        });
+        let made: Vec<u32> = calls.iter().map(|c| c.target).collect();
+        assert_eq!(made, [PACK_DIRECTION, guest_layout::points::COLLISION_LOCATION.base, SOUND_START_AT_POINT.base]);
+        assert_eq!(calls[2].args[..], [0xe400_0040]);
+        match out {
+            Ok(v) => assert_eq!(v["instance"], "00cc0001"),
+            Err(e) => assert!(instance == u32::MAX && e.message.contains("too far"), "{}", e.message),
+        }
+    }
+}
+
 /// A vehicle body in the world's objects array.
 fn push_vehicle(w: &mut World) -> DatumHandle {
     const VEHICLE_BODY: u32 = 0x8030_0000;

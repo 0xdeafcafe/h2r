@@ -2919,6 +2919,7 @@ pub fn build(
         normals: if flat { Vec::new() } else { faces.normals },
         zones,
         lighting: Lighting::Flat,
+        chart: None,
     };
     brushed.check().map_err(|e| Error::Build(e.to_string()))?;
     timing::add(&mut t, "finish", tail.elapsed().as_secs_f32(), 0);

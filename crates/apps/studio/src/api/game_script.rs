@@ -99,7 +99,7 @@ const METHODS: &[MethodDef] = &[
         m::RULES_RUN,
         "Run a script over a scenario on the fake game, as h2 rules run does: scenario is a scenario file's path or the scenario itself; the script is source, else the file at path, else the open script. label names it in the printout; trace adds every call",
         r#"{"scenario":"string|object","source?":"string","path?":"string","label?":"string","trace?":"boolean"}"#,
-        r#"{"ok":"boolean","result":"string","text":"string","ticks":"integer","calls":"integer","label":"string"}"#,
+        r#"{"ok":"boolean","misses":"[{words,line?}] (what the scenario's expect asks for and did not get, on the script's line)","result":"string","text":"string","ticks":"integer","calls":"integer","label":"string"}"#,
         r#"{"scenario":{"ticks":[{}]}}"#,
     ),
 ];
@@ -362,6 +362,7 @@ fn run(app: &mut App, p: &P) -> Reply {
     let r = rules_edit::run_scenario(&src, &scenario, p.bool("trace")?).map_err(refused)?;
     Ok(json!({
         "ok": r.ok,
+        "misses": r.misses,
         "result": r.outcome,
         "text": r.text,
         "ticks": r.ticks,

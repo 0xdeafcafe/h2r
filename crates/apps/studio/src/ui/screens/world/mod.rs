@@ -5,20 +5,21 @@
 
 mod arrange;
 mod events;
+mod geometry;
 mod ground;
 mod hand;
-mod land;
-mod level;
+pub(super) mod land;
+pub(super) mod level;
 mod nature;
 mod old;
 mod paint;
-mod parts;
+pub(super) mod parts;
 pub(in crate::ui) mod pieces;
 mod place;
 mod properties;
 mod squads;
 mod structures;
-mod view;
+pub(super) mod view;
 mod water;
 
 use crate::app::interact::{Payload, Target};
@@ -179,12 +180,15 @@ impl World {
             Some(LevelTab::Environment) => Some(WorldTool::Sky),
             Some(LevelTab::Lighting) => Some(WorldTool::Light),
             Some(LevelTab::Encounters) => Some(WorldTool::Squad),
+            Some(LevelTab::Geometry) => Some(WorldTool::Geometry),
             _ => None,
         };
         if let Some(tool) = tool.filter(|tool| *tool != self.held)
             && let Err(why) = cx.app.take_world_tool(tool)
         {
             cx.app.info(why);
+            // Said once: the tab does not ask for it again.
+            cx.app.choose_level_tab(LevelTab::Outliner);
         }
         let old = old::holds(cx.app);
         if old && !self.old {

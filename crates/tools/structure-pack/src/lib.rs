@@ -19,6 +19,7 @@
 //! - [`pieces`]: a structure split into walls, floors and roofs.
 //! - [`pack`]: a structure on its own, as the pack holds it.
 //! - [`placed`]: which structures stand in a level, and where.
+//! - [`sketch`]: a structure as it is shown while it is put somewhere.
 //!
 //! No face is ever made up: a structure is faces of the level, some of them
 //! split where the volume ends.
@@ -43,6 +44,7 @@ pub mod recipe;
 pub mod rim;
 pub mod settle;
 mod shell;
+pub mod sketch;
 pub mod snap;
 pub mod take;
 pub mod volume;
@@ -63,6 +65,7 @@ pub use placed::{Placed, Placements};
 pub use recipe::{Close, Kind, Recipe, Recipes, State, Style, Volume};
 pub use rim::{Across, OpenEdge, rim};
 pub use settle::Settled;
+pub use sketch::Sketch;
 pub use snap::snap;
 pub use take::{CutEdge, Taken, TakenFace, take};
 pub use volume::{Convex, Side};
