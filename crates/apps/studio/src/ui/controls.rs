@@ -219,6 +219,12 @@ pub fn segmented(ui: &Ui, options: &[&str], id: &str, selected: usize) -> Option
     segmented_off(ui, options, &[], id, selected)
 }
 
+/// [`segmented`] with what each option does, in the options' order. The
+/// last of `tips` stands for the options after it.
+pub fn segmented_tips(ui: &Ui, options: &[&str], tips: &[&str], id: &str, selected: usize) -> Option<usize> {
+    segmented_all(ui, options, tips, &[], id, selected)
+}
+
 /// [`segmented`] with options that are off: `off[i]` is `Some(reason)` when
 /// option `i` cannot be picked, the reason one line. An off option is
 /// greyed, its reason is its tooltip, and a click on it picks nothing.
@@ -229,6 +235,11 @@ pub fn segmented_off(
     id: &str,
     selected: usize,
 ) -> Option<usize> {
+    segmented_all(ui, options, &[], off, id, selected)
+}
+
+/// [`segmented_tips`] and [`segmented_off`] in one.
+pub fn segmented_all(ui: &Ui, options: &[&str], tips: &[&str], off: &[Option<&str>], id: &str, selected: usize) -> Option<usize> {
     // One lens is no choice: no tab bar (frame.md, "Controls").
     if !has_choice(options.len()) {
         return None;
@@ -243,6 +254,9 @@ pub fn segmented_off(
             let _off = theme::off(ui, why);
             tab(ui, o, &format!("{id}-{i}"), i == selected)
         };
+        if let Some(does) = tips.get(i).or(tips.last()) {
+            tips::says(ui, does);
+        }
         if pickable(clicked, why) {
             picked = Some(i);
         }
@@ -260,19 +274,20 @@ pub fn segmented_width(ui: &Ui, options: &[String]) -> f32 {
 /// One of `options` in `width`: the [`segmented`] tabs while they fit,
 /// else a compact menu that names `label` and the current option and
 /// lists every option, so none is cut at the pane's edge. The tabs keep
-/// their `{id}-{i}` IDs, as do the menu's rows; the menu is `id`. The
+/// their `{id}-{i}` IDs, as do the menu's rows; the menu is `id`. `does`
+/// says what each option is, the last standing for those after it. The
 /// index picked.
-pub fn choice(ui: &Ui, label: &str, options: &[&str], id: &str, selected: usize, width: f32) -> Option<usize> {
+pub fn choice(ui: &Ui, label: &str, options: &[&str], does: &[&str], id: &str, selected: usize, width: f32) -> Option<usize> {
     let owned: Vec<String> = options.iter().map(|o| (*o).to_owned()).collect();
     if segmented_width(ui, &owned) <= width {
-        return segmented(ui, options, id, selected);
+        return segmented_tips(ui, options, does, id, selected);
     }
     let current = options.get(selected).copied().unwrap_or("\u{2014}");
     rich_menu(ui, &format!("{label}: {current}"), id, label, || {
         options
             .iter()
             .enumerate()
-            .map(|(i, o)| MenuItem::new(i, format!("{id}-{i}"), "", *o, "").current(i == selected).row())
+            .map(|(i, o)| MenuItem::new(i, format!("{id}-{i}"), "", *o, does.get(i).or(does.last()).copied().unwrap_or("")).current(i == selected).row())
             .collect()
     })
 }

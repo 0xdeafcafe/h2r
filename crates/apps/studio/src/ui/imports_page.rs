@@ -112,7 +112,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, mut preview: Option<Preview<'_, '_>>,
     head(ui, app, game, &rows, &sources, bare);
     progress(ui, app, game, &rows);
     if let Some(note) = app.imports.note.clone()
-        && states::error_action(ui, &crate::app::panel_state::Failure::new("That did not start", note), "Dismiss###imports-note")
+        && states::error_action(ui, &crate::app::panel_state::Failure::new("That did not start", note), "Dismiss###imports-note", "Puts this message away")
     {
         app.imports.note = None;
     }

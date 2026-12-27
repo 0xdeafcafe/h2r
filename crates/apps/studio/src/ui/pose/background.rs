@@ -26,15 +26,23 @@ pub(super) fn background_card(ui: &Ui, app: &mut App, st: &PoseUi) {
     }
 }
 
+/// What each of `Kind::ALL` stands the character against.
+const KIND_DOES: [&str; 5] = [
+    "A plain floor that curves up into a wall",
+    "One colour behind the character",
+    "A level's sky, all round the character",
+    "A place in a level, with that level's light",
+    "Nothing behind the character, for a picture to lay over another",
+];
+
 fn body(ui: &Ui, app: &mut App, st: &PoseUi) {
     let mut b = app.pose.background;
     let at = Kind::ALL.iter().position(|k| *k == b.kind).unwrap_or(0);
     let labels: Vec<&str> = Kind::ALL.iter().map(|k| k.label()).collect();
     let width = ui.content_region_avail()[0];
-    if let Some(i) = controls::choice(ui, "Background", &labels, "pose-background-kind", at, width) {
+    if let Some(i) = controls::choice(ui, "Background", &labels, &KIND_DOES, "pose-background-kind", at, width) {
         b.kind = Kind::ALL[i];
     }
-    tips::says(ui, "What the character stands against");
     match b.kind {
         Kind::Studio => {
             let column = controls::field_column(ui, &[("Floor", ""), ("Shadow", ""), ("Backdrop", "")]);
@@ -114,7 +122,7 @@ fn body(ui: &Ui, app: &mut App, st: &PoseUi) {
                 tips::says(ui, "Turns the sky about the character, the camera staying where it is");
                 ui.same_line_with_spacing(0.0, 8.0);
                 let _off = theme::off_if(ui, b.sky_turn.is_none(), "The turn is the sky's own: the way that sees most of it");
-                if controls::ghost(ui, "Auto", "pose-background-sky-turn-auto") {
+                if tips::told(ui, controls::ghost(ui, "Auto", "pose-background-sky-turn-auto"), "Turns the sky back to the way that shows most of it") {
                     b.sky_turn = None;
                 }
             });
@@ -261,7 +269,7 @@ fn level_rows(ui: &Ui, app: &mut App, st: &PoseUi, b: &mut crate::app::pose_back
         tips::says(ui, "The way the character faces in the level, the camera turning with it");
         ui.same_line_with_spacing(0.0, 8.0);
         let _off = theme::off_if(ui, b.level_facing.is_none(), "The facing is the spot's own");
-        if controls::ghost(ui, "Spot's", "pose-background-level-facing-auto") {
+        if tips::told(ui, controls::ghost(ui, "Spot's", "pose-background-level-facing-auto"), "Turns the character back to the way this spot faces") {
             b.level_facing = None;
         }
     });
@@ -272,7 +280,7 @@ fn level_rows(ui: &Ui, app: &mut App, st: &PoseUi, b: &mut crate::app::pose_back
     controls::field_row(ui, "Save", "", column, |w| {
         let button = 120.0;
         ui.set_next_item_width((w - button - 8.0).max(80.0));
-        ui.input_text("##pose-spot-name", &mut app.pose.spot_name).hint("Name this spot").build();
+        tips::told(ui, ui.input_text("##pose-spot-name", &mut app.pose.spot_name).hint("Name this spot").build(), "Spot name: what this place in the level is called in the list");
         ui.same_line_with_spacing(0.0, 8.0);
         let _off = theme::off_if(ui, on.is_none() || app.pose.spot_name.trim().is_empty(), "Name the spot first");
         if controls::ghost(ui, "Save this spot", "pose-background-spot-save") {

@@ -629,20 +629,21 @@ impl Studio {
             if copy_button(ui, "##tag-path-copy", copy_at) {
                 crate::ui::interact::set_system_text(ui, &tag);
             }
-            tips::says(ui, "Copy path");
+            tips::says(ui, "Copy path: puts the tag's name and kind on the clipboard");
         }
 
         // The commands, on the title line's centre (or the second row's).
         let top = sy + head.commands_top;
         for (span, tip, forward, dir) in [
-            (head.back, keys::tip("Back", "back"), false, theme::Chevron::Left),
-            (head.forward, keys::tip("Forward", "forward"), true, theme::Chevron::Right),
+            (head.back, "Back: the tag you were on before this one", false, theme::Chevron::Left),
+            (head.forward, "Forward: the tag you went back from", true, theme::Chevron::Right),
         ] {
             ui.set_cursor_screen_pos([sx + span.x, top]);
             let off = theme::off_if(ui, !can_step(app, forward), if forward { "Nothing to go forward to" } else { "Nothing to go back to" });
-            if theme::chevron_button(ui, if forward { "bench-forward" } else { "bench-back" }, &tip, dir) {
+            if theme::chevron_button(ui, if forward { "bench-forward" } else { "bench-back" }, "", dir) {
                 step(app, forward);
             }
+            tips::says_key(ui, tip, keys::bound(if forward { "forward" } else { "back" }));
             off.end();
             history_menu(ui, app, here.as_deref(), if forward { "bench-forward" } else { "bench-back" });
         }

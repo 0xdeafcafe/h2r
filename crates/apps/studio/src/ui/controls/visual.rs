@@ -240,7 +240,7 @@ fn exact(ui: &Ui, id: &str, v: &mut f32, lo: f32, hi: f32) -> bool {
     let mut x = *v;
     let mut changed = false;
     ui.set_next_item_width(96.0);
-    if ui.input_float("##exact", &mut x) && x.is_finite() {
+    if tips::told(ui, ui.input_float("##exact", &mut x), format!("Exact value: type it, from {lo} to {hi}")) && x.is_finite() {
         let x = x.clamp(lo, hi);
         if x != *v {
             *v = x;

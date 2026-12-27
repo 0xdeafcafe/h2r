@@ -27,6 +27,7 @@ use crate::app::extract::{self, Cube, Kind, StringsFormat, Units, Up, VariantFil
 use crate::app::panel_state::Loading;
 use crate::theme::{self, ButtonKind, icon};
 use crate::ui::controls::drawer;
+use crate::ui::kit::tips;
 
 /// The list column's width in a page `width` wide.
 fn list_width(width: f32) -> f32 {
@@ -79,7 +80,9 @@ fn head(ui: &Ui, app: &mut App, all: &[extract::Item], shown: &[extract::Item]) 
         drawer::Act::button("Pick shown", "extract-pick-shown", ButtonKind::Secondary)
             .off(shown.is_empty().then_some("No tag is shown"))
             .tip("Pick every tag the filter shows"),
-        drawer::Act::button("Clear", "extract-clear", ButtonKind::Ghost).off((picked == 0).then_some("Nothing is picked")),
+        drawer::Act::button("Clear", "extract-clear", ButtonKind::Ghost)
+            .off((picked == 0).then_some("Nothing is picked"))
+            .tip("Lets go of every picked tag, shown or not"),
         drawer::Act::button("Extract", "extract-run", ButtonKind::Primary).off(off).tip("Write the picked tags into the output folder"),
     ];
     use controls::page_head::{GAP, acts_width, filter_width};
@@ -176,18 +179,18 @@ fn output(ui: &Ui, app: &mut App, dialogs: bool) {
     let choose_w = theme::action_width(ui, "Choose\u{2026}###extract-choose", ButtonKind::Secondary);
     let gap = theme::space().item_spacing[0];
     ui.set_next_item_width((ui.content_region_avail()[0] - reveal_w - choose_w - 2.0 * gap).max(80.0));
-    ui.input_text("##extract-out", &mut app.extract.out).hint(&default).build();
+    tips::told(ui, ui.input_text("##extract-out", &mut app.extract.out).hint(&default).build(), "Output folder: where the files go. Empty is the folder shown");
     ui.same_line();
     let choose = if dialogs {
-        ButtonKind::Secondary.draw(ui, "Choose\u{2026}###extract-choose")
+        tips::told(ui, ButtonKind::Secondary.draw(ui, "Choose\u{2026}###extract-choose"), "Picks the folder on this Mac that the files go in")
     } else {
-        controls::action_off(ui, "Choose\u{2026}", "extract-choose", Some("File pickers open in the window only"))
+        tips::told(ui, controls::action_off(ui, "Choose\u{2026}", "extract-choose", Some("File pickers open in the window only")), "Picks the folder on this Mac that the files go in")
     };
     if choose && let Some(dir) = crate::ui::file_dialog::FileDialog::new().set_title("Choose the output folder").pick_folder() {
         app.extract.out = dir.display().to_string();
     }
     ui.same_line();
-    if controls::ghost(ui, "Reveal", "extract-reveal-out") {
+    if tips::told(ui, controls::ghost(ui, "Reveal", "extract-reveal-out"), "Opens the folder in Finder, and makes it when there is none") {
         let out = app.extract_out();
         let _ = std::fs::create_dir_all(&out);
         app.dispatch(crate::app::Action::RevealPath(out.display().to_string()));
@@ -195,11 +198,11 @@ fn output(ui: &Ui, app: &mut App, dialogs: bool) {
 }
 
 /// A row of a choice among words.
-fn choice(ui: &Ui, label: &str, id: &str, words: &[&str], selected: usize) -> Option<usize> {
+fn choice(ui: &Ui, label: &str, id: &str, words: &[&str], does: &[&str], selected: usize) -> Option<usize> {
     ui.align_text_to_frame_padding();
     controls::readout(ui, label, Some(theme::DIM));
     ui.same_line();
-    controls::segmented(ui, words, id, selected)
+    controls::segmented_tips(ui, words, does, id, selected)
 }
 
 /// The options, one section per kind.
@@ -207,9 +210,9 @@ fn options(ui: &Ui, app: &mut App) {
     let o = &mut app.extract.options;
     theme::section_gap(ui);
     drawer::section(ui, "Sounds", None);
-    theme::checkbox(ui, "FLAC beside each WAV##extract-flac", &mut o.flac);
+    tips::told(ui, theme::checkbox(ui, "FLAC beside each WAV##extract-flac", &mut o.flac), "Also writes each sound packed without loss, at about half the size");
     ui.same_line();
-    theme::checkbox(ui, "JSON sidecar##extract-sound-json", &mut o.sound_json);
+    tips::told(ui, theme::checkbox(ui, "JSON sidecar##extract-sound-json", &mut o.sound_json), "Also writes each sound's class, pitch and volume ranges as a text file");
 
     theme::section_gap(ui);
     drawer::section(ui, "Models", None);
@@ -218,30 +221,30 @@ fn options(ui: &Ui, app: &mut App) {
         "glTF 2.0 (.glb) always; OBJ beside it when on. OBJ, Materials, Collision, Up and Units are for structures too.",
         Some(theme::FAINT),
     );
-    theme::checkbox(ui, "OBJ##extract-obj", &mut o.obj);
+    tips::told(ui, theme::checkbox(ui, "OBJ##extract-obj", &mut o.obj), "Also writes each model as an OBJ, which more tools read but has no bones");
     ui.same_line();
-    theme::checkbox(ui, "Materials and PNG textures##extract-materials", &mut o.materials);
-    theme::checkbox(ui, "Skeleton and skin weights##extract-skeleton", &mut o.skeleton);
+    tips::told(ui, theme::checkbox(ui, "Materials and PNG textures##extract-materials", &mut o.materials), "Writes the shaders as glTF materials and their pictures as PNG files");
+    tips::told(ui, theme::checkbox(ui, "Skeleton and skin weights##extract-skeleton", &mut o.skeleton), "Writes the bones, and how much each vertex follows each of them");
     ui.same_line();
-    theme::checkbox(ui, "Markers as empties##extract-markers", &mut o.markers);
+    tips::told(ui, theme::checkbox(ui, "Markers as empties##extract-markers", &mut o.markers), "Writes the named points things attach to, as empty nodes");
     let mut anims = o.animations.is_some();
-    if theme::checkbox(ui, "Animations from the jmad##extract-anims", &mut anims) {
+    if tips::told(ui, theme::checkbox(ui, "Animations from the jmad##extract-anims", &mut anims), "Writes the model's animations, all of them or those named under Clips") {
         o.animations = anims.then(|| extract::names(&app.extract.lists[3]).unwrap_or_default());
     }
     ui.same_line();
-    theme::checkbox(ui, "Collision##extract-collision", &mut o.collision);
+    tips::told(ui, theme::checkbox(ui, "Collision##extract-collision", &mut o.collision), "Writes the shape that shots and players hit");
     ui.same_line();
-    theme::checkbox(ui, "Physics##extract-physics", &mut o.physics);
-    if let Some(i) = choice(ui, "Variants", "extract-variant-files", &["One file, a node each", "A file each"], usize::from(o.variant_files == VariantFiles::Separate)) {
+    tips::told(ui, theme::checkbox(ui, "Physics##extract-physics", &mut o.physics), "Writes the shapes the game moves the object with");
+    if let Some(i) = choice(ui, "Variants", "extract-variant-files", &["One file, a node each", "A file each"], &["Writes a model's variants side by side in one glb", "Writes one glb for each of a model's variants"], usize::from(o.variant_files == VariantFiles::Separate)) {
         o.variant_files = if i == 1 { VariantFiles::Separate } else { VariantFiles::Nodes };
     }
-    if let Some(i) = choice(ui, "Detail", "extract-lods", &["Finest", "Every LOD"], usize::from(o.all_lods)) {
+    if let Some(i) = choice(ui, "Detail", "extract-lods", &["Finest", "Every LOD"], &["Writes the model drawn from close by only", "Also writes the simpler models drawn from further away"], usize::from(o.all_lods)) {
         o.all_lods = i == 1;
     }
-    if let Some(i) = choice(ui, "Up", "extract-up", &["Y up (glTF)", "Z up (game)"], usize::from(o.up == Up::Z)) {
+    if let Some(i) = choice(ui, "Up", "extract-up", &["Y up (glTF)", "Z up (game)"], &["Turns the model to stand as glTF tools expect", "Leaves the axes as the tag has them"], usize::from(o.up == Up::Z)) {
         o.up = if i == 1 { Up::Z } else { Up::Y };
     }
-    if let Some(i) = choice(ui, "Units", "extract-units", &["Metres", "World units"], usize::from(o.units == Units::World)) {
+    if let Some(i) = choice(ui, "Units", "extract-units", &["Metres", "World units"], &["Writes lengths in metres: a world unit is 3.048 m", "Leaves lengths as the tag has them: a world unit is 10 feet"], usize::from(o.units == Units::World)) {
         o.units = if i == 1 { Units::World } else { Units::Metres };
     }
     // The name lists, comma-separated: what the run keeps.
@@ -257,7 +260,7 @@ fn options(ui: &Ui, app: &mut App) {
         controls::readout(ui, label, Some(theme::DIM));
         ui.same_line_with_pos(label_w);
         ui.set_next_item_width(ui.content_region_avail()[0].max(80.0));
-        if ui.input_text(&format!("##{id}"), &mut app.extract.lists[k]).hint(hint).build() {
+        if tips::told(ui, ui.input_text(&format!("##{id}"), &mut app.extract.lists[k]).hint(hint).build(), format!("{label}: the names to keep, with commas between. Empty is {}", hint.to_lowercase())) {
             let text = app.extract.lists[k].trim().to_owned();
             let o = &mut app.extract.options;
             match k {
@@ -276,14 +279,14 @@ fn options(ui: &Ui, app: &mut App) {
 
     theme::section_gap(ui);
     drawer::section(ui, "Bitmaps", None);
-    if let Some(i) = choice(ui, "Cube maps", "extract-cube", &["Six faces", "A cross"], usize::from(o.cube == Cube::Cross)) {
+    if let Some(i) = choice(ui, "Cube maps", "extract-cube", &["Six faces", "A cross"], &["Writes a cube map as six pictures, one a side", "Writes a cube map as one picture, its sides laid out 4 by 3"], usize::from(o.cube == Cube::Cross)) {
         o.cube = if i == 1 { Cube::Cross } else { Cube::Faces };
     }
-    theme::checkbox(ui, "DDS beside each PNG##extract-dds", &mut o.dds);
+    tips::told(ui, theme::checkbox(ui, "DDS beside each PNG##extract-dds", &mut o.dds), "Also writes each picture as the game packs it, with every smaller size");
 
     theme::section_gap(ui);
     drawer::section(ui, "Strings", None);
-    if let Some(i) = choice(ui, "Format", "extract-strings", &["JSON", "CSV"], usize::from(o.strings == StringsFormat::Csv)) {
+    if let Some(i) = choice(ui, "Format", "extract-strings", &["JSON", "CSV"], &["Writes each string list as one JSON file", "Writes each string list as a table for a spreadsheet"], usize::from(o.strings == StringsFormat::Csv)) {
         o.strings = if i == 1 { StringsFormat::Csv } else { StringsFormat::Json };
     }
 }
@@ -314,7 +317,7 @@ fn results(ui: &Ui, app: &mut App) {
         let hit = drawer::Row::new(&id, &r.id).glyph(glyph, tone).meta(&meta, theme::FAINT).tip(&tip).trailing(room).draw(ui);
         if !r.files.is_empty() {
             hit.trailing(ui);
-            if controls::ghost(ui, "Reveal", &format!("extract-reveal-{n}")) {
+            if tips::told(ui, controls::ghost(ui, "Reveal", &format!("extract-reveal-{n}")), "Shows the first file it wrote in Finder") {
                 reveal = r.files.first().cloned();
             }
             hit.end(ui);

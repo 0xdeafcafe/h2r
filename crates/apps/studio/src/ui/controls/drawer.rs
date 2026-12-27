@@ -450,6 +450,7 @@ pub fn segments(ui: &Ui, id: &str, options: &[Segment<'_>], selected: usize) -> 
             dl.add_text([at, ty], if on { theme::DIM } else { theme::FAINT }, n.to_string());
         }
         theme::nav_ring(ui);
+        tips::says(ui, "Narrows the list to these");
         if clicked && !on {
             picked = Some(i);
         }

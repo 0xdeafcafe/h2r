@@ -721,7 +721,7 @@ impl TextUi {
             actions: &[],
         });
         let mut view = usize::from(self.annotations);
-        if crate::theme::segmented(ui, "text-view", &["Localized strings", "Map annotations"], &mut view) {
+        if crate::theme::segmented(ui, "text-view", &["Localized strings", "Map annotations"], &[], &mut view) {
             self.annotations = view == 1;
         }
         if self.annotations {

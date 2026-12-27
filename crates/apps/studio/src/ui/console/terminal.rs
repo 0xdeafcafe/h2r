@@ -11,6 +11,7 @@ mod streams;
 
 use crate::app::App;
 use crate::theme;
+use crate::ui::kit::tips;
 use dear_imgui_rs::{Ui, WindowFlags};
 use portable_pty::PtySize;
 use session::Session;
@@ -120,7 +121,7 @@ impl Terminal {
         theme::panel_pane(ui, words.pane, 0.0, flags, || {
                 if let Some(error) = &self.error {
                     let failure = crate::app::panel_state::Failure::new(words.stopped, error);
-                    if crate::ui::states::error_action(ui, &failure, words.restart) {
+                    if crate::ui::states::error_action(ui, &failure, words.restart, "Starts it again in this panel, with an empty screen") {
                         self.session = None;
                         self.selection = Default::default();
                         self.error = None;
@@ -156,7 +157,7 @@ impl Terminal {
                 if let Some(status) = &session.exit {
                     ui.text(format!("{} ({status}).", words.exited));
                     ui.same_line();
-                    if crate::ui::controls::ghost(ui, words.again, "console-again") {
+                    if tips::told(ui, crate::ui::controls::ghost(ui, words.again, "console-again"), "Starts it again in this panel, with an empty screen") {
                         self.session = None;
                         self.selection = Default::default();
                         return;
@@ -174,10 +175,7 @@ impl Terminal {
                 let view = backend.view();
                 let (rows, cols) = (view.rows, view.cols);
                 let origin = ui.cursor_screen_pos();
-                ui.invisible_button(
-                    "##shell-grid",
-                    [f32::from(cols) * cell[0], f32::from(rows) * cell[1]],
-                );
+                tips::told(ui, ui.invisible_button("##shell-grid", [f32::from(cols) * cell[0], f32::from(rows) * cell[1]]), "Terminal: click to type in it, drag to pick text to copy");
                 self.selection
                     .update(ui, &mut **backend, origin, cell, rows, cols);
                 let view = backend.view();

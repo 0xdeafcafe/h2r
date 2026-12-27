@@ -270,7 +270,7 @@ pub(super) fn panel(
     if tool.overlays.normals {
         ui.same_line();
         let bar = ValueBar { label: "Length", lo: 0.0, hi: extent(mesh) * 0.25, decimals: 2, unit: "wu" };
-        controls::value_bar(ui, "mesh-overlay-normal-length", &mut tool.overlays.normal_length, 120.0, bar);
+        tips::told(ui, controls::value_bar(ui, "mesh-overlay-normal-length", &mut tool.overlays.normal_length, 120.0, bar), "How long the lines that show which way faces point are drawn");
     }
 
     let last = tool.last.as_ref().filter(|l| l.target == t && l.rev == rev).cloned();
@@ -383,6 +383,12 @@ const DELETE: [(DeleteWhat, &str); 4] = [
     (DeleteWhat::Verts, "Vertices"),
     (DeleteWhat::OnlyFaces, "Only faces"),
 ];
+const DELETE_DOES: [&str; 4] = [
+    "Removes the picked faces, and the edges nothing else uses",
+    "Removes the picked edges and the faces on them",
+    "Removes the picked vertices and all that touches them",
+    "Removes the picked faces and leaves their edges",
+];
 
 /// A bar's width in the card.
 const BAR: f32 = 168.0;
@@ -408,7 +414,7 @@ fn op_controls(ui: &Ui, op: &mut MeshOp, extent: f32) -> Edit {
                 // Along the direction it went: the bar is how far.
                 let dir = [offset[0] / len, offset[1] / len, offset[2] / len];
                 let mut v = len;
-                let changed = controls::value_bar(ui, "mesh-last-distance", &mut v, BAR, length("Distance", len, extent));
+                let changed = tips::told(ui, controls::value_bar(ui, "mesh-last-distance", &mut v, BAR, length("Distance", len, extent)), "How far it moved, along the way it went");
                 if changed {
                     *offset = [dir[0] * v, dir[1] * v, dir[2] * v];
                 }
@@ -417,18 +423,18 @@ fn op_controls(ui: &Ui, op: &mut MeshOp, extent: f32) -> Edit {
                 // Not moved yet: one bar an axis, either way.
                 for (axis, name) in ["X", "Y", "Z"].into_iter().enumerate() {
                     let bar = ValueBar { label: name, lo: -extent, hi: extent, decimals: 3, unit: "wu" };
-                    let changed = controls::value_bar(ui, &format!("mesh-last-offset-{name}"), &mut offset[axis], BAR, bar);
+                    let changed = tips::told(ui, controls::value_bar(ui, &format!("mesh-last-offset-{name}"), &mut offset[axis], BAR, bar), format!("How far it moves along {name}"));
                     edit.after(ui, changed);
                 }
             }
         }
         MeshOp::Inset { thickness, depth, individual } => {
             let bar = length("Thickness", *thickness, extent * 0.5);
-            let changed = controls::value_bar(ui, "mesh-last-thickness", thickness, BAR, bar);
+            let changed = tips::told(ui, controls::value_bar(ui, "mesh-last-thickness", thickness, BAR, bar), "How wide the rim round the new faces is");
             edit.after(ui, changed);
             let reach = bar_reach(*depth, extent * 0.5);
             let bar = ValueBar { label: "Depth", lo: -reach, hi: reach, decimals: 3, unit: "wu" };
-            let changed = controls::value_bar(ui, "mesh-last-depth", depth, BAR, bar);
+            let changed = tips::told(ui, controls::value_bar(ui, "mesh-last-depth", depth, BAR, bar), "How far the new faces move out. Below 0 they sink in");
             edit.after(ui, changed);
             ui.same_line();
             let changed = controls::icon_toggle(ui, Mark::Drawn(ToolGlyph::Each), "mesh-last-individual", "Each face alone", individual);
@@ -436,24 +442,24 @@ fn op_controls(ui: &Ui, op: &mut MeshOp, extent: f32) -> Edit {
         }
         MeshOp::Bevel { width } => {
             let bar = length("Width", *width, extent * 0.5);
-            let changed = controls::value_bar(ui, "mesh-last-width", width, BAR, bar);
+            let changed = tips::told(ui, controls::value_bar(ui, "mesh-last-width", width, BAR, bar), "How far the new edges sit from the old one");
             edit.after(ui, changed);
         }
         MeshOp::LoopCut { cuts, factor, .. } => {
-            let changed = controls::count_bar(ui, "mesh-last-cuts", "Cuts", cuts, 1, 16.max(*cuts), BAR);
+            let changed = tips::told(ui, controls::count_bar(ui, "mesh-last-cuts", "Cuts", cuts, 1, 16.max(*cuts), BAR), "How many edges the loop adds");
             edit.after(ui, changed);
             let bar = ValueBar { label: "Slide", lo: 0.0, hi: 1.0, decimals: 2, unit: "" };
-            let changed = controls::value_bar(ui, "mesh-last-factor", factor, BAR, bar);
+            let changed = tips::told(ui, controls::value_bar(ui, "mesh-last-factor", factor, BAR, bar), "Where the cut sits between one side, 0, and the other, 1");
             edit.after(ui, changed);
         }
         MeshOp::Subdivide { cuts } => {
-            let changed = controls::count_bar(ui, "mesh-last-subdivide", "Cuts", cuts, 1, 8.max(*cuts), BAR);
+            let changed = tips::told(ui, controls::count_bar(ui, "mesh-last-subdivide", "Cuts", cuts, 1, 8.max(*cuts), BAR), "How many times each edge is split");
             edit.after(ui, changed);
         }
         MeshOp::Merge { at } => {
             let names: Vec<&str> = MERGE_AT.iter().map(|(_, n)| *n).collect();
             let mut i = MERGE_AT.iter().position(|(a, _)| *a == *at).unwrap_or(usize::MAX);
-            let changed = theme::segmented(ui, "mesh-last-merge-at", &names, &mut i);
+            let changed = theme::segmented(ui, "mesh-last-merge-at", &names, &["Joins them in their middle", "Joins them where the first one picked is", "Joins them where the last one picked is"], &mut i);
             if changed && let Some((a, _)) = MERGE_AT.get(i) {
                 *at = *a;
             }
@@ -461,13 +467,13 @@ fn op_controls(ui: &Ui, op: &mut MeshOp, extent: f32) -> Edit {
         }
         MeshOp::Weld { distance } => {
             let bar = length("Distance", *distance, extent * 0.1);
-            let changed = controls::value_bar(ui, "mesh-last-weld", distance, BAR, bar);
+            let changed = tips::told(ui, controls::value_bar(ui, "mesh-last-weld", distance, BAR, bar), "Joins vertices that are nearer to each other than this");
             edit.after(ui, changed);
         }
         MeshOp::Delete { what } => {
             let names: Vec<&str> = DELETE.iter().map(|(_, n)| *n).collect();
             let mut i = DELETE.iter().position(|(w, _)| *w == *what).unwrap_or(usize::MAX);
-            let changed = theme::segmented(ui, "mesh-last-delete", &names, &mut i);
+            let changed = theme::segmented(ui, "mesh-last-delete", &names, &DELETE_DOES, &mut i);
             if changed && let Some((w, _)) = DELETE.get(i) {
                 *what = *w;
             }
@@ -475,30 +481,30 @@ fn op_controls(ui: &Ui, op: &mut MeshOp, extent: f32) -> Edit {
         }
         MeshOp::TrisToQuads { angle } => {
             let d = controls::Dial { label: "Flat within", lo: 0.0, hi: 180.0, unit: "deg", decimals: 0, compass: false };
-            let changed = controls::dial(ui, "mesh-last-angle", angle, d);
+            let changed = tips::told(ui, controls::dial(ui, "mesh-last-angle", angle, d), "Joins two triangles when the bend between them is under this");
             edit.after(ui, changed);
         }
         MeshOp::Remesh { faces: Some(faces), sharp, .. } => {
             let top = (geometry_edit::mesh_edit::MAX_REMESH_FACES as u32).min(20_000.max(*faces));
-            let changed = controls::count_bar(ui, "mesh-last-retopo-faces", "Faces", faces, 4, top, BAR);
+            let changed = tips::told(ui, controls::count_bar(ui, "mesh-last-retopo-faces", "Faces", faces, 4, top, BAR), "How many faces the new mesh aims for");
             edit.after(ui, changed);
             ui.same_line();
             let d = controls::Dial { label: "Sharp", lo: 1.0, hi: 180.0, unit: "deg", decimals: 0, compass: false };
-            let changed = controls::dial(ui, "mesh-last-retopo-sharp", sharp, d);
+            let changed = tips::told(ui, controls::dial(ui, "mesh-last-retopo-sharp", sharp, d), "Keeps an edge as it is when it bends more than this");
             edit.after(ui, changed);
         }
         MeshOp::Simplify { ratio: Some(ratio), .. } => {
             let bar = ValueBar { label: "Keep", lo: 0.01, hi: 1.0, decimals: 2, unit: "" };
-            let changed = controls::value_bar(ui, "mesh-last-simplify", ratio, BAR, bar);
+            let changed = tips::told(ui, controls::value_bar(ui, "mesh-last-simplify", ratio, BAR, bar), "What share of the triangles is left, 1 being all of them");
             edit.after(ui, changed);
         }
         MeshOp::UvUnwrap { angle, margin } => {
             let d = controls::Dial { label: "Chart", lo: 1.0, hi: 180.0, unit: "deg", decimals: 0, compass: false };
-            let changed = controls::dial(ui, "mesh-last-unwrap-angle", angle, d);
+            let changed = tips::told(ui, controls::dial(ui, "mesh-last-unwrap-angle", angle, d), "Starts a new piece of the UV layout where the surface bends more than this");
             edit.after(ui, changed);
             ui.same_line();
             let bar = ValueBar { label: "Margin", lo: 0.0, hi: 0.2, decimals: 3, unit: "" };
-            let changed = controls::value_bar(ui, "mesh-last-unwrap-margin", margin, 120.0, bar);
+            let changed = tips::told(ui, controls::value_bar(ui, "mesh-last-unwrap-margin", margin, 120.0, bar), "The gap between pieces of the UV layout, as a share of the picture");
             edit.after(ui, changed);
         }
         _ => {}
