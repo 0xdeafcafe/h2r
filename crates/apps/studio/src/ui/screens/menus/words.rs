@@ -6,7 +6,9 @@
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use dear_imgui_rs::{StyleVar, Ui};
+use dear_imgui_rs::StyleVar;
+#[cfg(feature = "native")]
+use dear_imgui_rs::Ui;
 use tags::localization::Language;
 
 use crate::app::menus::MenusAction;
@@ -273,9 +275,11 @@ impl Words {
 }
 
 /// What the table lists.
+#[cfg(feature = "native")]
 pub(super) const TABLES: [(&str, &str); 2] = [("This screen", "The texts of the screen or the HUD that is picked"), ("Every string", "Every string of the level that is open")];
 
 /// The switch of the table, at the start of its bar. The one pressed.
+#[cfg(feature = "native")]
 pub(super) fn which(ui: &Ui, all: bool) -> Option<bool> {
     crate::ui::kit::tabs::switch(ui, "menus-table", &TABLES, usize::from(all)).map(|n| n == 1)
 }
