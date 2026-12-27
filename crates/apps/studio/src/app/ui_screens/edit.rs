@@ -19,6 +19,7 @@ pub mod ours;
 pub mod retail;
 pub mod retail_tag;
 pub mod tracks;
+pub mod view;
 
 use std::collections::BTreeMap;
 
@@ -29,6 +30,7 @@ use crate::app::screen_kit::ui_kit::animation::{AnimatedView, Phase, Transition}
 use crate::app::screen_kit::ui_kit::preview::motion;
 use crate::app::screen_kit::ui_kit::preview::{self, Canvas, RetailBlocks, RetailEdits, RetailPlaces};
 use crate::app::screen_kit::ui_kit::view::{View, Widget};
+use crate::app::screen_kit::ui_kit::views::Options;
 
 use super::{Pick, UiScreens, place_of};
 use crate::App;
@@ -90,6 +92,13 @@ pub enum EditAction {
     /// Set which image of its bitmap a retail bitmap block draws
     /// ([`retail_tag`]).
     SetImage { id: String, image: i16 },
+    /// Put our screen on a view of the kit, with these options ([`view`]).
+    SetView { view: String, options: Options },
+    /// Set an option of the view our screen is on, or put it back to what
+    /// the view has with none.
+    SetOption { name: String, value: Option<String> },
+    /// Put an icon of the catalogue in the header of our settings dialog.
+    SetHeader { icon: String },
     /// Set a number of a track the pieces of the game's menus move on, in
     /// the tag that holds it ([`tracks`]). Every piece on it moves so.
     /// `merge` joins the last step of the same number (a drag).
@@ -780,6 +789,9 @@ impl App {
                 self.ui_screens.redraw();
                 Ok(Some(line))
             }
+            EditAction::SetView { view, options } => self.ui_set_view(&pick, &view, options).map(Some),
+            EditAction::SetOption { name, value } => self.ui_set_option(&pick, &name, value.as_deref()).map(Some),
+            EditAction::SetHeader { icon } => self.ui_set_header(&pick, &icon).map(Some),
             EditAction::SetTrack { place, part, to, merge } => {
                 let tag = retail_tag::retail_only(&pick, "changing how it moves")?;
                 self.ui_set_track(tag, place, part, to, merge).map(Some)

@@ -31,8 +31,9 @@ use crate::ui::kit::string_id::{StringField, StringHit};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::scroll;
+use crate::ui::screens::menus;
 use crate::ui::screens::model::parts::Draft;
-use crate::ui::screens::parts::{button, fact, leaf, open_tag, opens};
+use crate::ui::screens::parts::{button, fact, leaf, open_tag, opens, words_in};
 use crate::ui::screens::pick::Pick;
 use crate::ui::shell::Cx;
 
@@ -188,6 +189,19 @@ impl Values {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, words: &mut super::Said<'_>) {
         let ui = cx.ui;
         let Some(piece) = f.piece() else {
+            // A screen of ours is what its view and its options make it.
+            if let Front::Ours(screen) = &f.front {
+                let mut on = false;
+                scroll(ui, "##hud-view", cx.room, || {
+                    on = menus::kit::of_screen(cx, &mut self.draft, screen, f.off());
+                    if on {
+                        words_in(ui, "Press a piece in the picture for its own values");
+                    }
+                });
+                if on {
+                    return;
+                }
+            }
             let hint = "Press one in the picture, or in the list of pieces";
             feedback::empty(ui, "hud-none-picked", Icon::Select, "No piece is picked", hint, None, cx.room);
             return;

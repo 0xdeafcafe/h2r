@@ -40,6 +40,7 @@ pub use gallery::Gallery;
 pub mod edit;
 pub mod ingame;
 pub mod inspect;
+pub mod kit;
 pub mod menu;
 pub mod moments;
 pub mod scene;

@@ -222,8 +222,8 @@ impl On<'_> {
     /// Whether a doc places the piece by hand: not a row's, and not one its
     /// view places.
     fn placed_by_hand(&self, id: &str) -> bool {
-        row_of(id).is_none()
-            && !self.doc.and_then(|d| d.placed.as_ref()).is_some_and(|p| p.widgets.contains_key(id))
+        let views = |d: &ScreenDoc| d.placed.as_ref().is_some_and(|p| p.piece_named(id).is_some()) && d.part_of(id).is_none();
+        row_of(id).is_none() && !self.doc.is_some_and(views)
     }
 
     /// What `w` draws when its place is `to`.

@@ -39,13 +39,15 @@ A screen's presentation is data in `content/ui/`; its Rust is behaviour
   anchor's point), and then has no rows of its own
   ([ui-screens.md](ui-screens.md#cards-and-the-card-row)).
 
-`content/ui/icons.yaml` names every icon ([ui-icons.md](ui-icons.md)), and
+`content/ui/icons.yaml` names every icon ([ui-icons.md](ui-icons.md)),
 `content/ui/links.yaml` says where the buttons go that are on a screen with no
-file ([ui-screens.md](ui-screens.md#links)).
+file ([ui-screens.md](ui-screens.md#links)), and `content/ui/parts.yaml` holds
+the kit's parts, which a screen on a view puts on with `parts:`
+([ui-parts.md](ui-parts.md)).
 
 All are files of the `ui` content package (`content/ui/package.toml`,
-the `screens` item for `design.yaml`, `icons.yaml`, `links.yaml` and each screen, the `settings` items
-for the settings pages), and the game reads them from the package it
+the `screens` item for `design.yaml`, `icons.yaml`, `links.yaml`, `parts.yaml`
+and each screen, the `settings` items for the settings pages), and the game reads them from the package it
 loaded, not from a copy built into the crate. Boot installs them
 (`packages::read_set`, `ui_kit::data::docs::install`) before anything
 parses a screen; a doc asked for earlier is a panic naming the missing

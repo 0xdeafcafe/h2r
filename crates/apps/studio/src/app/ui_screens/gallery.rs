@@ -81,6 +81,8 @@ pub struct Gallery {
     thumbs: HashMap<Pick, Thumb>,
     drawn: u64,
     retail: Option<Arc<RetailTree>>,
+    /// The kit's views and icons ([`super::kit`]).
+    pub(super) kit: super::kit::Kept,
 }
 
 impl Default for Gallery {
@@ -92,6 +94,7 @@ impl Default for Gallery {
             thumbs: HashMap::new(),
             drawn: 0,
             retail: None,
+            kit: super::kit::Kept::default(),
         }
     }
 }
@@ -101,6 +104,7 @@ impl Gallery {
     pub(super) fn new_disc(&mut self) {
         self.thumbs.clear();
         self.retail = None;
+        self.kit = super::kit::Kept::default();
     }
 
     /// Every screen is drawn with other words.

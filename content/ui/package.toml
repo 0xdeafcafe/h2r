@@ -49,6 +49,7 @@ maps = ["mainmenu", "shared", "single_player_shared"]
 inputs = [
     "icons.yaml",
     "links.yaml",
+    "parts.yaml",
     "screens/browser.filters.yaml",
     "screens/campaign-home.yaml",
     "screens/campaign-rally.yaml",

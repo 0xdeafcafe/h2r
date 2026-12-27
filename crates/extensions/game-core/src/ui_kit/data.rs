@@ -22,7 +22,7 @@ use crate::ui_kit::input::{Glyph, Prompt};
 
 pub mod baked;
 pub mod docs;
-mod emit;
+pub(crate) mod emit;
 pub mod export;
 mod lines;
 pub mod game_links;
@@ -251,7 +251,7 @@ impl DesignDoc {
 
 /// `content/ui/screens/<name>.yaml`: one screen's presentation. Keys are in
 /// the order [`to_yaml`] writes them.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ScreenDoc {
     /// Its name in `crate::ui_kit::screens::NAMES`; the file's stem.
@@ -298,6 +298,10 @@ pub struct ScreenDoc {
     /// `empty` or `failed` ([`crate::ui_kit::views::BLANKS`]).
     #[serde(default)]
     pub blank: IndexMap<String, BlankDoc>,
+    /// Kit parts and icons, by an id of the screen's own, where the view
+    /// leaves room ([`crate::ui_kit::parts`]).
+    #[serde(default)]
+    pub parts: IndexMap<String, crate::ui_kit::parts::PartUse>,
     /// A Forge page's rows bound to a property of the thing it shows, by
     /// id (`prop.0`), in order (docs/extensions/forge/forge-map-variants-ui.md, "The
     /// Properties page"). Apart from `rows`, which are fixed by position.
@@ -1343,6 +1347,15 @@ pub fn baked(name: &str) -> Option<Arc<ScreenDoc>> {
 /// Drops every reloaded doc: the baked ones show again.
 pub fn forget_reloads() {
     RELOADED.write().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
+/// Every screen doc's name, those reloaded and those standing in on this
+/// thread too, sorted.
+pub fn known() -> std::collections::BTreeSet<String> {
+    let mut all: std::collections::BTreeSet<String> = names().into_iter().map(str::to_owned).collect();
+    all.extend(RELOADED.read().unwrap_or_else(|e| e.into_inner()).keys().cloned());
+    SCOPED.with(|s| all.extend(s.borrow().iter().flat_map(|m| m.keys().cloned())));
+    all
 }
 
 /// Every baked screen doc's name.
