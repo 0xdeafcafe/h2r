@@ -14,7 +14,7 @@ use super::hand::{Hand, Hold, On, Seen, Source};
 use super::inter::Inter;
 use super::laid::Laid;
 use super::layers::stays;
-use super::see::{See, Shown};
+use super::see::{Over, See, Shown};
 use crate::app::App;
 use crate::app::texture_editor::Clip;
 use crate::theme;
@@ -39,6 +39,8 @@ const GRID: f32 = 32.0;
 /// How the picture is looked at, and what holds a tool back.
 pub(super) struct How<'a> {
     pub see: See,
+    /// What a glow is seen over.
+    pub over: Option<&'a Over>,
     /// Which of its copies: 0 is the picture.
     pub copy: u32,
     pub around: bool,
@@ -350,7 +352,7 @@ impl Sheet {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2], hand: &mut Hand, how: &How<'_>, run: &mut Run) -> EaselHit {
         let ui = cx.ui;
         self.follow_laid(cx.app, hand, run);
-        let picture = self.shown.picture(cx.gpu, cx.app, how.see, how.copy);
+        let picture = self.shown.picture(cx.gpu, cx.app, how.see, how.over, how.copy);
         if let Some((_, size)) = picture {
             self.size = size;
         }
@@ -752,7 +754,7 @@ fn colour_at(app: &App, see: See, [x, y]: [u32; 2]) -> Option<[u8; 4]> {
     let [r, g, b, a] = (x < c.width() && y < c.height()).then(|| c.pixel(x, y))?;
     let grey = |v: u8| [v, v, v, 255];
     Some(match see {
-        See::Colour | See::Squares => [r, g, b, a],
+        See::Colour | See::Over | See::Squares => [r, g, b, a],
         See::Red => grey(r),
         See::Green => grey(g),
         See::Blue => grey(b),

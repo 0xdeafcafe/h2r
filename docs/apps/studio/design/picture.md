@@ -2,8 +2,8 @@
 
 Status: Built, in the desktop window. Painting a picture in layers and seeing
 it on the model as it is painted.
-Code: `crates/apps/studio/src/ui/screens/picture/` (`Picture`, `NewPicture`), `crates/apps/studio/src/ui/kit/easel.rs` (`Easel`), `crates/apps/studio/src/ui/kit/unwrap.rs` (`Unwrapped`), `crates/apps/studio/src/app/pixels.rs` (`Pixels`), `crates/apps/studio/src/app/own_picture.rs` (`OwnPicture`), `crates/apps/studio/src/app/bitmap_preview.rs`, `crates/tools/bitmap-edit`, `crates/tools/scenario-edit/src/native_view/surface.rs` (`Surface`).
-Tests: `ui::screens::picture`, `ui::kit::easel`, `ui::kit::unwrap`, `native_view::surface`, `app::own_picture`, `app::picture_files`, `app::bitmap_preview`, `crates/tools/bitmap-edit/tests/`.
+Code: `crates/apps/studio/src/ui/screens/picture/` (`Picture`, `NewPicture`), `crates/apps/studio/src/ui/kit/easel.rs` (`Easel`), `crates/apps/studio/src/ui/kit/unwrap.rs` (`Unwrapped`), `crates/apps/studio/src/app/pixels.rs` (`Pixels`), `crates/apps/studio/src/app/own_picture.rs` (`OwnPicture`), `crates/apps/studio/src/app/bitmap_preview.rs`, `crates/apps/studio/src/app/picture_material.rs` (`Material`), `crates/tools/bitmap-edit`, `crates/tools/scenario-edit/src/native_view/surface.rs` (`Surface`).
+Tests: `ui::screens::picture`, `ui::kit::easel`, `ui::kit::unwrap`, `native_view::surface`, `app::own_picture`, `app::picture_files`, `app::bitmap_preview`, `app::picture_material`, `crates/tools/bitmap-edit/tests/`.
 Switch: none.
 
 ```text
@@ -23,6 +23,10 @@ Switch: none.
 | Wrap | How what wears it lies on it: each side with the other's faces |
 | Make | Words or a picture in, four to choose from, then back to Paint as a new layer |
 | Form | Every field of the tag, by its name |
+
+**Paint on**, first in the options bar, has another picture of the same
+material in front: its colour, its glow or its bumps
+([The material it is in](#the-material-it-is-in)).
 
 | Size | Points |
 |---|---|
@@ -143,6 +147,21 @@ painted too. Until something is chosen it is what the package's change is for,
 else where edits of the tag go. It is the `maps` of the picture's patch
 (`app::picture_levels`). A picture that a package adds has no such choice.
 
+## The material it is in
+
+A thing wears a material, and a material is made of several pictures. The page
+reads the one the picture is in (`app/picture_material.rs`): the material it
+was opened from, or the first of what is shown.
+
+| | |
+|---|---|
+| Paint on | **Colour**, **Glow** or **Bumps**: those the material has, when it has more than one. ⇧C, ⇧G and ⇧B. The other picture comes in the same tab, on the same thing, seen from the same place; what is painted on each stays, and Undo is each picture's own |
+| Over the colour | A glow picture is only grey: white glows, black does not. **See** starts on it in the glow's own colour at its brightest, over the colour picture, dimmed. The colour that is picked up and painted is the grey one |
+| In the status bar | "1 layer of yours on Glow, 3 on Colour" |
+
+What the game puts in for a picture a material lacks, and the tables its
+programs read, are not among them.
+
 ## A stripe
 
 Bands of one colour across what wears the picture, as wide on it wherever they
@@ -222,6 +241,7 @@ paint.
 | Everywhere it is seen | `pixels.seen`, and `way` of `pixels.view` and `bitmap.preview` |
 | Paint it too | `paint_far` of `pixels.seen` |
 | Who sees it | `pixels.levels` |
+| Paint on, How it glows, Under it | `pixels.material` |
 | Painting | `bitmap.paint`, `bitmap.fill`, `bitmap.move`, `bitmap.turn`, `bitmap.adjust` |
 | Its size | `size` of `pixels.mips` |
 | Its size when it is saved alone, and its kind | `bitmap.image.resize`, `bitmap.reshape`, `bitmap.read` |

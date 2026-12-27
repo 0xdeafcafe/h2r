@@ -1025,6 +1025,17 @@ pub fn lookup(doc: &TagDoc, want: &Value) -> Result<TagId, String> {
     }
 }
 
+/// How many images the bitmap at `path` has, 1 when it is not here.
+pub(crate) fn bitmap_images(doc: &TagDoc, path: &str) -> u16 {
+    let count = || {
+        let id = find_tag(doc, &format!("bitm:{path}"))?;
+        let (at, _, f) = resolve(doc, id, "bitmaps").ok()?;
+        let Kind::Block(child) = &f.kind else { return None };
+        doc.block(id, at + f.offset, child).map(|(n, _)| n.min(u32::from(u16::MAX)) as u16)
+    };
+    count().unwrap_or(1).max(1)
+}
+
 /// A tag by `group:name`.
 pub fn find_tag(doc: &TagDoc, text: &str) -> Option<TagId> {
     doc.tags()

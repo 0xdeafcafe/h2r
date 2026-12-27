@@ -328,3 +328,53 @@ pub fn fixture_with_shader_colour(layer: u8) -> Vec<u8> {
     }
     b
 }
+
+/// The binding word that names the first constant of a pass's second
+/// combiner stage (register 1 in bits 6 to 9, `c0`): a glow's colour in the
+/// pass of [`fixture_with_glow`].
+pub const SECOND_C0: u16 = 0x40;
+/// Every texel of [`fixture_with_glow`]'s glow picture.
+pub const GLOW_RGBA: [u8; 4] = [64, 64, 64, 255];
+
+/// [`fixture_with_shader_colour`] whose floor glows: its shader has a second
+/// picture, 4 by 4 texels of [`GLOW_RGBA`] in the place of the lightmap's
+/// page (`id(8)`), as what it glows by, its pass is one that lights a thing
+/// by itself, and its one colour is that glow's. Everything is invented.
+pub fn fixture_with_glow() -> Vec<u8> {
+    const PASS: &[u8] = b"levels\\test\\shaders\\layered_pass\0";
+    // As long, so the names after it stay where they are.
+    const LIT: &[u8] = b"levels\\test\\self_illumination_ok\0";
+    const { assert!(PASS.len() == LIT.len()) };
+    const PICTURES: usize = TEX_SHAD + 0xe8;
+    const COLOURS: usize = TEX_SHAD + 0xe0;
+    /// Which picture each of the shader's own parameters is.
+    const PARAMETERS: usize = TEX_SHAD + 0x54;
+
+    let mut b = fixture_with_shader_colour(LAYERED_LAYER);
+    let file = |at: usize| META_FILE + at;
+    let addr = |at: usize| META + at as u32;
+    let half = |b: &mut [u8], at: usize, v: u16| b[at..at + 2].copy_from_slice(&v.to_le_bytes());
+    let at = b.windows(PASS.len()).position(|w| w == PASS).expect("the pass's name");
+    b[at..at + LIT.len()].copy_from_slice(LIT);
+
+    let post = file(TEX_SHAD + 0x60);
+    b[file(COLOURS)..file(TEX_SHAD + 0x100)].fill(0);
+    for (o, count, at) in [(0x4, 2, PICTURES), (0xc, 1, COLOURS), (0x5c, 2, PARAMETERS)] {
+        put(&mut b, post + o, count);
+        put(&mut b, post + o + 4, addr(at));
+    }
+    put(&mut b, file(COLOURS), SHADER_COLOUR);
+    for (n, of) in [id(7), id(8)].into_iter().enumerate() {
+        put(&mut b, file(PICTURES) + 12 * n, of.0);
+        half(&mut b, file(PARAMETERS) + 4 * n, n as u16);
+        half(&mut b, file(PARAMETERS) + 4 * n + 2, u16::MAX);
+    }
+    half(&mut b, file(STEM_BINDINGS), SECOND_C0);
+
+    // The page as a plain picture, whose bytes are B, G, R, A.
+    half(&mut b, file(TEX_PAGE) + 0x50 + 0xc, 11);
+    let [r, g, bl, a] = GLOW_RGBA;
+    let texels = [bl, g, r, a].repeat(TEX_LOD_SIZE / 4);
+    b[TEX_PAGE_FILE..TEX_PAGE_FILE + TEX_LOD_SIZE].copy_from_slice(&texels);
+    b
+}

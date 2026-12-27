@@ -14,6 +14,7 @@ use super::sheet::{How, Sheet, ink, picked, put_words, shift_layer};
 use super::stripe::{self, Bands};
 use crate::app::App;
 use crate::app::picture_files;
+use crate::app::picture_material::{Material, PaintOn};
 use crate::app::pixels::Alpha;
 use crate::theme;
 use crate::ui::kit::bar;
@@ -21,6 +22,7 @@ use crate::ui::kit::button::{self, Tool, ToolHit};
 use crate::ui::kit::field::{Combo, Number, TextField};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size};
 use crate::ui::kit::touch::{fill, line, over, touch};
@@ -192,8 +194,42 @@ pub(super) fn follow_words(app: &mut App, hand: &mut Hand, said: &mut Said, run:
     said.0 = Some((id, text));
 }
 
-/// **See**: a channel or over squares, and which of its copies.
-pub(super) fn sees(ui: &Ui, app: &App, see: &mut See, copy: &mut u32) {
+/// **Paint on**: which of the pictures of `made` the brush paints, and the
+/// one that is asked for.
+pub(super) fn paint_on(ui: &Ui, made: &Material) -> Option<PaintOn> {
+    let all = made.paints();
+    if all.len() < 2 {
+        return None;
+    }
+    let words: Vec<(&str, &str)> = all.iter().map(|on| (on.label(), brings(*on))).collect();
+    let now = all.iter().position(|on| made.on == Some(*on)).unwrap_or(all.len());
+    bar::word(ui, "Paint on");
+    let to = tabs::switch(ui, "picture-paint-on", &words, now);
+    bar::gap(ui);
+    to.filter(|n| *n != now).map(|n| all[n])
+}
+
+fn brings(on: PaintOn) -> &'static str {
+    match on {
+        PaintOn::Colour => "The brush paints the colour of it. Shift+C",
+        PaintOn::Glow => "The brush paints where it glows, and how much. Shift+G",
+        PaintOn::Bumps => "The brush paints what stands out and what sinks in. Shift+B",
+    }
+}
+
+/// The one its key was pressed for.
+pub(super) fn paint_on_key(cx: &Cx<'_, '_>) -> Option<PaintOn> {
+    let ui = cx.ui;
+    let io = ui.io();
+    if !cx.focused || !free(ui) || ui.is_any_item_active() || !io.key_shift() || io.key_alt() || io.key_super() || io.key_ctrl() {
+        return None;
+    }
+    [Key::C, Key::G, Key::B].into_iter().position(|k| pressed(ui, k)).map(|n| PaintOn::ALL[n])
+}
+
+/// **See**: a channel or over squares, a glow over the colour when that is
+/// `over`, and which of its copies.
+pub(super) fn sees(ui: &Ui, app: &App, see: &mut See, over: bool, copy: &mut u32) {
     let alpha = app.pixels.alpha();
     let (w, h) = app.picture_whole().unwrap_or((1, 1));
     let all = app.picture_copies();
@@ -204,7 +240,7 @@ pub(super) fn sees(ui: &Ui, app: &App, see: &mut See, copy: &mut u32) {
     };
     let tip = Tip::new("See", "What of the picture is shown");
     Combo::new("picture-see", tip, &shown, SEE_W).bar().list(ui, || {
-        for one in See::ALL {
+        for one in See::ALL.into_iter().filter(|s| over || *s != See::Over) {
             if MenuRow::new(&format!("see-{one:?}"), one.words(alpha)).does(one.does(alpha)).radio(one == *see).show(ui) {
                 *see = one;
             }

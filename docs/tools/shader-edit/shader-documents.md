@@ -69,6 +69,24 @@ the tables do not know, or that nothing reads, keeps its kind and number
 `set_template` changes the template. Each edit is one undo step, and
 `apply_run` makes one step of a drag.
 
+### How it glows
+
+A glow picture is grey: it says where a thing glows and how much. The colour
+is the shader's, a colour slot named "Self-illumination colour", and a curve
+of colours stands in for it when the glow moves. `ShaderTag::glow` reads the
+two together and `glow_edits` makes the edits of one change
+(`crates/tools/shader-edit/src/instance/glow.rs`).
+
+| `Swing` | The curve |
+|---|---|
+| `Still` | None: the slot's own colour |
+| `Gently`, `Evenly`, `Jumps` | Waves 2, 4 and 6 of the game's, between two colours |
+| `Own` | Any other, drawn on a canvas. It can be read and another put in its place |
+
+A still glow that begins to swing goes from three tenths of its colour to the
+whole of it, in 4 seconds. One that is made still keeps its brightest colour.
+Time or a value of the object moves the curve; only the first has a length.
+
 ### A graph from one
 
 `ShaderTag::as_graph` starts a shader of our own that comes as near as the

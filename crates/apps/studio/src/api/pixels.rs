@@ -8,6 +8,7 @@
 //! preview. docs/apps/studio/agent-api/agent-api.md,
 //! "Pixels", docs/apps/studio/pixels.md.
 
+mod material;
 mod seen;
 mod stripe;
 
@@ -126,7 +127,7 @@ fn levels(app: &mut App, p: &P) -> Reply {
 
 impl Provider for Pixels {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![IMPORT, STROKE, LAYER, MIPS, SAVE, RENAME, KEEP, VIEW, stripe::STRIPE, seen::SEEN, LEVELS, PREVIEW]
+        vec![IMPORT, STROKE, LAYER, MIPS, SAVE, RENAME, KEEP, VIEW, stripe::STRIPE, seen::SEEN, LEVELS, material::MATERIAL, PREVIEW]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -143,6 +144,7 @@ impl Provider for Pixels {
             m::PIXELS_STRIPE => stripe::stripe(app, &p),
             m::PIXELS_SEEN => seen::seen(app, &p),
             m::PIXELS_LEVELS => levels(app, &p),
+            m::PIXELS_MATERIAL => material::material(app, &p),
             m::BITMAP_PREVIEW => preview(app, &p),
             _ => return None,
         })

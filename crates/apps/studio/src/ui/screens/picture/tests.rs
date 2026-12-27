@@ -710,7 +710,7 @@ fn the_disc_s_picture_stays_and_what_is_lifted_from_it_moves() {
     let dir = Temp::new("move");
     let (mut app, ..) = tag_tests::app_with_registry(&dir.0, fixture::fixture_with_textured_bsp(), tags::registry::Registry::builtin());
     app.pixels_open(FLOOR, None).unwrap();
-    let how = |app: &App| How { see: See::Colour, copy: 0, around: false, grid: false, mask: false, disc: is_disc(app), cut: None, lies: &[], picks: false, off: None };
+    let how = |app: &App| How { see: See::Colour, over: None, copy: 0, around: false, grid: false, mask: false, disc: is_disc(app), cut: None, lies: &[], picks: false, off: None };
     let disc = how(&app);
     assert!(disc.disc);
     assert!(sheet::shift_layer(&mut app, &disc, None, [1.0, 0.0]).is_err());
@@ -843,6 +843,48 @@ fn a_weapon_is_under_the_page_everywhere_it_is_seen_and_a_press_paints_on_it_the
     step(&mut h, &mut app, &Step::Key(Key::Key3, 1));
     frames(&mut h, &mut app, 2);
     assert_eq!(way(&mut app), Some(Way::Ground));
+}
+
+/// The level's floor, which glows.
+const GLOW: &str = r"levels\test\bitmaps\floor_lightmap";
+
+/// The brush goes from the picture of the colour to that of the glow, in the
+/// same tab, and back to what was painted.
+#[test]
+fn the_brush_paints_the_colour_or_the_glow_of_one_thing() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("paint-on");
+    let (mut app, mut h) = opened_on(&dir, fixture::fixture_with_glow(), FLOOR);
+    let on = |n: usize| format!("tools-picture>###picture-paint-on-{n}");
+    for _ in 0..200 {
+        frames(&mut h, &mut app, 1);
+        if h.scene.find(&on(1)).is_ok() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(h.scene.find(&on(1)).is_ok() && h.scene.find(&on(2)).is_err(), "it has no bumps");
+    let (from, to) = (pixel(&h, 0.0, 0.0), pixel(&h, 1.0, 0.0));
+    drag(&mut h, &mut app, &from, &to);
+    assert_eq!(names(&app)[1..], ["Paint"]);
+
+    let tabs = app.tabs().len();
+    click(&mut h, &mut app, &on(1));
+    frames(&mut h, &mut app, 3);
+    let front_is = |app: &App| app.pixels.tag.clone().unwrap();
+    assert_eq!((front_is(&app), app.tabs().len()), (format!("bitm:{GLOW}"), tabs));
+    assert_eq!((shown(&app, [0, 0]), names(&app).len()), (fixture::GLOW_RGBA, 1));
+    let floor = app.bitmap_users(&front_is(&app)).unwrap();
+    assert_eq!(app.bitmap_preview_subject(&floor), Subject::User(SURFACE.to_owned()));
+    let made = app.picture_material_now().unwrap();
+    assert_eq!(made.on, Some(PaintOn::Glow));
+    assert_eq!(painted(&app, &made).as_deref(), Some("1 layer of yours on Colour"));
+
+    click(&mut h, &mut app, &on(0));
+    frames(&mut h, &mut app, 3);
+    assert_eq!((front_is(&app), names(&app).len()), (format!("bitm:{FLOOR}"), 2));
+    let made = app.picture_material_now().unwrap();
+    assert_eq!(painted(&app, &made), None, "nothing else of it is painted");
 }
 
 /// The floor is the level's own: it is seen in one place.

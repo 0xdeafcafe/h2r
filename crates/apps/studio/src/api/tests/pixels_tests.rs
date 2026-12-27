@@ -508,6 +508,53 @@ fn what_wears_the_picture_is_seen_every_way_with_the_paint_on_it() {
     }
 }
 
+/// The invented floor whose shader has a picture of its glow.
+#[test]
+fn the_material_says_which_of_its_pictures_is_painted_and_how_it_glows() {
+    const FLOOR: &str = r"bitm:levels\test\bitmaps\floor";
+    const GLOW: &str = r"bitm:levels\test\bitmaps\floor_lightmap";
+    let t = Temp::new("pixels-material");
+    let mut app = App::new();
+    app.set_data_root(t.path("data"));
+    let mut api = Api::new();
+    super::super::models::tests::open_court(&mut app, &t.path("glow.map"), &fixture::fixture_with_glow());
+    let v = call(&mut api, &mut app, m::PIXELS_MATERIAL, json!({"tag": FLOOR}));
+    assert_eq!((&v["material"], &v["paint"]), (&json!(r"shad:levels\test\shaders\floor"), &json!("colour")), "{v}");
+    let is = |v: &Value, n: usize| [&v["pictures"][n]["is"], &v["pictures"][n]["on"], &v["pictures"][n]["bitmap"], &v["pictures"][n]["layers"]].map(Value::clone);
+    assert_eq!(is(&v, 0), [json!("Colour"), json!("colour"), json!(FLOOR), json!(0)]);
+    assert_eq!(is(&v, 1), [json!("Glow"), json!("glow"), json!(GLOW), json!(0)]);
+    assert_eq!((&v["glow"]["bright"], &v["glow"]["swing"], &v["glow"]["seconds"]), (&json!("#00ff00"), &json!("still"), &Value::Null));
+
+    let steps = app.tags.undo_len();
+    let v = call(&mut api, &mut app, m::PIXELS_MATERIAL, json!({"swing": "gently", "dark": "#5a1400", "bright": [255, 166, 60], "seconds": 8}));
+    let glow = &v["glow"];
+    assert_eq!(glow["colours"], json!(["#5a1400", "#ffa63c"]), "{v}");
+    assert_eq!([&glow["swing"], &glow["seconds"], &glow["by"]], [&json!("gently"), &json!(8.0), &Value::Null]);
+    assert_eq!(app.tags.undo_len(), steps + 4, "a step each");
+
+    let v = call(&mut api, &mut app, m::PIXELS_MATERIAL, json!({"paint": "glow"}));
+    assert_eq!((&v["tag"], &v["paint"]), (&json!(GLOW), &json!("glow")));
+    call(&mut api, &mut app, m::PIXELS_STROKE, json!({"op": "layer.add", "name": "claws"}));
+    let v = call(&mut api, &mut app, m::PIXELS_MATERIAL, json!({"paint": "colour"}));
+    assert_eq!((&v["tag"], &v["pictures"][1]["layers"]), (&json!(FLOOR), &json!(1)));
+
+    for bad in [
+        json!({"paint": "bumps"}),
+        json!({"paint": "shine"}),
+        json!({"swing": "own"}),
+        json!({"seconds": 0}),
+        json!({"put": {"slot": 9, "bitmap": null}}),
+        json!({"put": {"slot": 0}}),
+    ] {
+        assert_eq!(code_of(api.call(&mut app, m::PIXELS_MATERIAL, bad.clone())), code::INVALID_PARAMS, "{bad}");
+    }
+    call(&mut api, &mut app, m::PIXELS_MATERIAL, json!({"swing": "still"}));
+    let e = api.call(&mut app, m::PIXELS_MATERIAL, json!({"dark": "#000000"}));
+    assert_eq!(code_of(e), code::INVALID_PARAMS, "one colour is its bright one");
+    let v = call(&mut api, &mut app, m::PIXELS_MATERIAL, json!({"put": {"slot": 1, "bitmap": FLOOR}}));
+    assert_eq!(v["pictures"][1]["bitmap"], FLOOR);
+}
+
 /// With no level open there is nothing to keep a change to.
 #[test]
 fn a_change_for_one_level_needs_a_level() {

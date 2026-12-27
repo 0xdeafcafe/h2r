@@ -24,6 +24,7 @@ mod worn;
 mod wrap;
 
 use std::path::Path;
+use std::sync::Arc;
 
 use bitmap_edit::LayerId;
 use dear_imgui_rs::{Key, MouseButton, Ui, sys};
@@ -36,7 +37,7 @@ use self::hand::{Hand, Hold};
 use self::layers::{Layers, is_disc};
 use self::make::Make;
 use self::preview::Preview;
-use self::see::See;
+use self::see::{Over, See};
 use self::sheet::{How, Sheet};
 use self::stripe::{Bands, Pointer, Way};
 use self::tools::Said;
@@ -44,6 +45,7 @@ use self::wrap::{Of, Wrap};
 use super::parts::Run;
 use super::tag;
 pub(in crate::ui) use self::start::NewPicture;
+use crate::app::picture_material::{Material, PaintOn};
 use crate::app::pixels::{Sides, View, tag_text};
 use crate::app::shell::Page;
 use crate::app::textures::BitmapAction;
@@ -62,6 +64,7 @@ use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 const BITM: FourCC = FourCC(*b"bitm");
 /// The Preview's height to start.
 const PREVIEW_H: f32 = 252.0;
+const GLOWS: &str = "White glows, black does not. The colour comes from How it glows.";
 /// The least either side has of the page, across.
 const SIDE_W: f32 = 160.0;
 
@@ -160,6 +163,13 @@ pub(in crate::ui) struct Picture {
     said: Said,
     run: Run,
     see: See,
+    /// What a glow is seen over, and whether `see` was turned to that.
+    over: Option<Over>,
+    led: bool,
+    /// The material it is in, once that is read.
+    made: Option<Arc<Material>>,
+    /// The picture of that to have in front in its place.
+    turn: Option<PaintOn>,
     seen: seen::Cards,
     tap: Tap,
     /// Which of its copies is shown: 0 is the picture. The app has it in
@@ -243,8 +253,13 @@ impl Tap {
 impl Picture {
     /// What is in front, made ready once a frame before any part draws.
     fn ready(&mut self, cx: &mut Cx<'_, '_>) -> Option<Front> {
-        let at = front(cx.app, cx.page)?;
         let frame = cx.ui.frame_count();
+        if let Some(on) = self.turn.take_if(|_| self.ready.is_none_or(|(f, _)| f != frame))
+            && let Err(why) = cx.app.picture_paint_on(on)
+        {
+            cx.app.info(why);
+        }
+        let at = front(cx.app, cx.page)?;
         if self.ready == Some((frame, at)) {
             return Some(at);
         }
@@ -304,10 +319,12 @@ impl Picture {
             Layers::forget(cx);
             if other {
                 self.see = tools::first_see(cx.app);
+                (self.over, self.led) = (None, false);
                 // The ways along one thing and its parts are not another's.
                 (self.hand.banding.along, self.hand.banding.skips) = (None, Vec::new());
             }
         }
+        self.read_material(cx.app, at);
         self.off = self.why_not(cx.app, at);
         if self.state == State::Open && self.off.is_none() {
             cx.app.pixels.take_files();
@@ -324,6 +341,31 @@ impl Picture {
             tools::follow_words(cx.app, &mut self.hand, &mut self.said, &mut self.run);
         }
         Some(at)
+    }
+
+    /// Reads the material it is in, and turns a glow to what that is seen
+    /// over, once: what else is chosen of it after that stays.
+    fn read_material(&mut self, app: &mut App, at: Front) {
+        self.made = None;
+        if self.state == State::Open && at.tag().is_some() {
+            match app.picture_material() {
+                Some(got) => self.made = got.ok(),
+                None => crate::perf::keep_drawing("picture-material"),
+            }
+        }
+        let was = self.over.take();
+        if let Some(made) = self.made.as_deref().filter(|m| m.on == Some(PaintOn::Glow)) {
+            self.over = Over::of(app, made, was);
+        }
+        let there = self.over.as_ref().is_some_and(Over::is_there);
+        if there && !self.led {
+            self.led = true;
+            if self.see == See::Colour {
+                self.see = See::Over;
+            }
+        } else if !there && self.see == See::Over {
+            (self.see, self.led) = (See::Colour, false);
+        }
     }
 
     fn go(&mut self, cx: &mut Cx<'_, '_>, view: View) {
@@ -449,6 +491,7 @@ impl Picture {
         self.bands.follow(cx.app, &mut self.hand, &mut self.run, self.wrap.skin());
         let mut how = How {
             see: self.see,
+            over: self.over.as_ref(),
             copy: self.only_seen(cx.app),
             around: self.hand.across.repeat,
             grid: self.grid,
@@ -460,6 +503,7 @@ impl Picture {
             off: self.off.as_deref().or(self.wrap.holds()),
         };
         if !self.sheet.busy() && !self.bands.busy() {
+            self.turn = tools::paint_on_key(cx).or(self.turn);
             // With the pointer on the thing the first numbers are the ways it
             // is seen; everywhere else they are the brush's flow.
             let on = cx.focused && self.wrap.under.is_some() && cx.app.bitmap_has_ways();
@@ -513,7 +557,7 @@ impl Picture {
                 true
             }
             (View::Paint, Sides::Both) => {
-                head(cx, room[0]);
+                head(cx, room[0], self.made.as_deref(), self.see);
                 true
             }
             _ => false,
@@ -587,16 +631,47 @@ impl Picture {
     }
 }
 
-/// The row over the picture beside what wears it.
-fn head(cx: &Cx<'_, '_>, width: f32) {
+/// The row over the picture beside what wears it: what it is to the material
+/// it is in, when that has more to paint.
+fn head(cx: &Cx<'_, '_>, width: f32, made: Option<&Material>, see: See) {
     let ui = cx.ui;
-    let size = cx.app.pixels.canvas().map_or_else(String::new, |c| format!("{} by {}", c.width(), c.height()));
+    let mut size = cx.app.pixels.canvas().map_or_else(String::new, |c| format!("{} by {}", c.width(), c.height()));
+    if see == See::Over {
+        size.push_str(", over the colour, dimmed");
+    }
+    let words = match made.filter(|m| m.paints().len() > 1).and_then(|m| m.on) {
+        Some(PaintOn::Colour) => "The colour",
+        Some(PaintOn::Glow) => "The glow",
+        Some(PaintOn::Bumps) => "The bumps",
+        None => "The picture",
+    };
     bar::pane_tools(ui, width, 0.0, |end| {
         if end == bar::End::Left {
-            bar::word(ui, "The picture");
+            bar::word(ui, words);
             bar::said(ui, &size);
         }
     });
+}
+
+/// How many layers of the user's each picture of `made` has, the one in
+/// front first. Nothing while no other of them has any.
+fn painted(app: &App, made: &Material) -> Option<String> {
+    let mut each: Vec<(PaintOn, usize)> = made
+        .paints()
+        .into_iter()
+        .filter_map(|on| {
+            let path = made.picture(on)?.path.as_deref()?;
+            Some((on, app.picture_layers(&tag_text(path)))).filter(|(_, n)| *n > 0)
+        })
+        .collect();
+    each.sort_by_key(|(on, _)| made.on != Some(*on));
+    if !each.iter().any(|(on, _)| made.on != Some(*on)) {
+        return None;
+    }
+    let mut parts = each.into_iter();
+    let (on, n) = parts.next()?;
+    let first = format!("{} of yours on {}", frame::plural(n, "layer", "layers"), on.label());
+    Some(parts.fold(first, |all, (on, n)| format!("{all}, {n} on {}", on.label())))
 }
 
 /// A tag's cells, with how much of the paint is on its way to the game in the
@@ -721,13 +796,17 @@ impl Screen for Picture {
         let right = see + bar::GAP + sides + tabs::switch_width(ui, views);
         bar::ends(ui, cx.room[0], right, |end| match end {
             bar::End::Left => {
+                if two && let Some(made) = &self.made {
+                    self.turn = tools::paint_on(ui, made).or(self.turn);
+                }
                 let off = self.holds().map(str::to_owned);
                 tools::options(ui, cx.app, &mut self.hand, off.as_deref());
             }
             bar::End::Right => {
                 if open {
                     bar::word(ui, "See");
-                    tools::sees(ui, cx.app, &mut self.see, &mut self.copy);
+                    let over = self.over.as_ref().is_some_and(Over::is_there);
+                    tools::sees(ui, cx.app, &mut self.see, over, &mut self.copy);
                     bar::next(ui);
                     let grid = Tool::new("picture-grid", Icon::Grid, "Grid", "Lines every 32 pixels. From 800% on each pixel has its own").key(Bound::None);
                     if grid.switch(self.grid).show(ui) {
@@ -806,11 +885,17 @@ impl Screen for Picture {
                 cells.insert(0, Cell { id: "copy", words, does: "Which of its smaller copies is in front. The game draws them from farther away", acts: false });
             }
         }
+        let made = self.made.as_deref();
+        if let Some(words) = made.and_then(|m| painted(app, m)) {
+            cells.insert(0, Cell { id: "painted", words, does: "How much of yours is on each picture of the material it is in", acts: false });
+        }
+        let glows = made.is_some_and(|m| m.on == Some(PaintOn::Glow)) && self.hand.hold.strokes();
         let hint = match &self.off {
             Some(why) => format!("{why}."),
             None if self.sheet.laying() => "Drag its corners to bend it, with Shift to keep its shape. Return puts it down, Escape takes it off.".to_owned(),
             None if self.view == View::Wrap || (self.view == View::Paint && self.sides(app) == Sides::Model) => self.wrap.hint().to_owned(),
             None if self.view == View::Make => make::HINT.to_owned(),
+            None if glows => GLOWS.to_owned(),
             None => self.hand.hold.face().hint.to_owned(),
         };
         Status { hint, cells }
