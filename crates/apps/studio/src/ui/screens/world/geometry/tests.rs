@@ -88,9 +88,11 @@ fn the_bar_changes_what_a_click_and_a_drag_take() {
     assert_eq!(mode(&mut app), Some(SelectMode::Edge));
     click(&mut h, &mut app, "tools-world>##geometry-lasso");
     assert_eq!(app.bsp.whole_tools.select, SelectTool::Lasso);
-    click(&mut h, &mut app, "tools-world>##geometry-soft");
-    assert!(app.bsp.whole_tools.soft);
+    assert!(app.bsp.whole_tools.soft, "a move is soft until it is said not to be");
     assert!(h.scene.find("tools-world>##geometry-reach").is_ok(), "how far it reaches comes with it");
+    click(&mut h, &mut app, "tools-world>##geometry-soft");
+    assert!(!app.bsp.whole_tools.soft);
+    assert!(h.scene.find("tools-world>##geometry-reach").is_err(), "and goes with it");
 }
 
 #[test]
@@ -100,6 +102,8 @@ fn an_operation_is_tried_kept_as_one_step_and_put_back_by_undo() {
     let mut app = level(&t);
     let mut h = tool(&mut app);
     let faces = |app: &mut App| app.whole_status().unwrap().faces;
+    // A level opens on its corners, and an inset is of faces.
+    click(&mut h, &mut app, "tools-world>###geometry-pick-2");
     act(&mut app, WholeAction::Select(WholeSelect::All));
     h.step(&mut app, &Step::Wait(2)).unwrap();
     let before = faces(&mut app);

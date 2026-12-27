@@ -227,10 +227,14 @@ impl App {
     }
 
     /// Takes a voice of the user's own off the list. What it read, learnt
-    /// and made stays in its folder, which is the answer.
+    /// and made stays in its folder, which is the answer. Not while a step
+    /// of its set-up runs: that writes in the folder.
     pub fn voice_cast_remove(&mut self, voice: &str) -> Result<PathBuf, VoiceError> {
         if !self.own_voices().iter().any(|v| v == voice) {
             return Err(VoiceError::Invalid(format!("{voice:?} is not a voice of your own: the game's stay")));
+        }
+        if self.voices.running_job().is_some_and(|(of, _)| of.as_deref() == Some(voice)) {
+            return Err(VoiceError::Busy("a step of its set-up is running: stop it first".into()));
         }
         let file = self.cast_file(voice);
         std::fs::remove_file(&file).map_err(|e| VoiceError::Io(format!("{}: {e}", file.display())))?;

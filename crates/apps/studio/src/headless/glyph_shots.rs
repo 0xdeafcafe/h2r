@@ -2,7 +2,7 @@
 //! they lack (`ui_text_uses_only_glyphs_the_fonts_have`), one PNG each in
 //! `<temp>/studio-frame-shots/glyph-*.png`: the save receipt's ok, warning
 //! and fail lines (check, alert triangle, close), a kept point in
-//! the History pane (its pin), the inspector asking about shared bytes (copy),
+//! the History pane (its pin), the tag form asking about shared bytes (copy),
 //! a sorted element table (the arrows), and on disc cutscenes an unfolded
 //! event row at least at its time (`>`) under the timeline's legend for
 //! open-ended items (`~`), and a possessed actor (`• live`). Each
@@ -100,20 +100,14 @@ fn a_kept_point_shows_in_the_history_pane() {
 }
 
 #[test]
-fn the_inspector_asks_about_shared_bytes() {
+fn the_tag_form_asks_about_shared_bytes() {
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    // Tall, so the placement's Properties reach its Referenced tag.
-    let Some(mut h) = super::gate::renderer([1280.0, 1600.0], 1.0) else { return };
+    let Some(mut h) = super::gate::renderer([1280.0, 800.0], 1.0) else { return };
     let dir = temp("shared");
     let (mut app, ..) = crate::app::tag_tests::opened_with_registry(&dir, crate::app::tag_tests::map(), crate::app::tag_tests::registry());
     h.frames(&mut app, 4).unwrap();
-    app.dispatch(Action::Select(Some((scenario_edit::BlockKind::Weapons, 0))));
-    h.frames(&mut app, 4).unwrap();
-    let (tag, _) = app
-        .session
-        .scenario()
-        .and_then(|s| crate::app::tag_api::placement_root(s, scenario_edit::BlockKind::Weapons, 0))
-        .expect("the fixture's first weapon has a tag");
+    open_weapon(&mut h, &mut app, "data");
+    let tag = crate::app::tag_tests::weap_id();
     let action = crate::app::tag_doc::TagAction::SetString { tag, address: 0, text: "x".into(), label: "name".into() };
     let why = format!(
         "{} 0x40 is in data this tag shares with objects\\test\\blaster_twin, objects\\test\\blaster_old: an edit here changes them too",
@@ -121,12 +115,8 @@ fn the_inspector_asks_about_shared_bytes() {
     );
     assert!(app.hold_shared(crate::app::edit_target::TagsOf::Open, &action, &why));
     h.frames(&mut app, 2).unwrap();
-    if !drew(&h, "inspector-shared-both") && h.scene.find("Referenced tag").is_ok() {
-        h.step(&mut app, &Step::Click("Referenced tag".into(), Button::Left)).unwrap();
-        h.frames(&mut app, 4).unwrap();
-    }
-    shot(&mut h, &mut app, "shared-inspector");
-    assert!(drew(&h, "inspector-shared-both"), "the inspector asks Edit both");
+    shot(&mut h, &mut app, "shared-form");
+    assert!(drew(&h, "tag-shared-both"), "the form asks Edit both");
     let _ = std::fs::remove_dir_all(&dir);
     drop(turn);
 }
