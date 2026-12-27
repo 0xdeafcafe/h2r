@@ -426,7 +426,7 @@ fn a_stroke_stays_inside_the_piece_it_began_in() {
     assert_eq!(halves(&app), [true, true], "it is off to start");
     assert!(app.pixels_undo(false).unwrap());
 
-    click(&mut h, &mut app, "tools-picture>###picture-piece");
+    click(&mut h, &mut app, "tools-picture>##picture-piece");
     assert!(app.pixels.one_piece);
     for _ in 0..200 {
         frames(&mut h, &mut app, 1);
@@ -443,7 +443,7 @@ fn a_stroke_stays_inside_the_piece_it_began_in() {
         assert!(app.pixels_undo(false).unwrap());
         assert_eq!(halves(&app), [false, false]);
     }
-    click(&mut h, &mut app, "tools-picture>###picture-piece");
+    click(&mut h, &mut app, "tools-picture>##picture-piece");
     drag(&mut h, &mut app, &left, &right);
     assert_eq!(halves(&app), [true, true]);
 }
@@ -1119,7 +1119,7 @@ fn a_narrow_page_keeps_the_choices_of_a_stroke_on_its_bar() {
     for id in ["piece", "press"] {
         assert!(h.scene.find(&format!("tools-picture>###picture-{id}")).is_ok(), "{id} has its words");
     }
-    h.resize([1100.0, 900.0]);
+    h.resize([1440.0, 900.0]);
     frames(&mut h, &mut app, 4);
     assert!(h.scene.find("tools-picture>###picture-piece").is_err());
     for (id, on) in [("piece", (true, false)), ("press", (true, true))] {
