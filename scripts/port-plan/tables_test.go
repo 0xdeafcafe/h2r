@@ -419,7 +419,7 @@ func TestPointerBindings(t *testing.T) {
 		return string(b)
 	}
 	owners := "type\toriginal\tsize\tcrate\tside\tsource\tstorage\tcapacity\n"
-	for _, name := range strings.Fields("Scenario GameGlobals GameEngineGlobals GameTime PlayerGlobals HkWorld HkSimulationIsland HkEntity NetworkSession RealVector3d Kpcr NetworkChannel NetworkObserver NetworkSessionPeer D3dCDevice D3dCMiniport HavokComponent HkRigidBody DamageOwner BehaviorState HkReferencedObject NetworkConnection Location NewHudPersistentDashlightState NewHudTemporaryUserState CollisionFeatureList ReplicationEntityManagerView StaticArrayAimAssistTarget64 HkClosestPointManifoldHkAgentContactPoint ReplicationEntityManager PlatformSoundMixbins HkTypedBroadPhaseHandlePair SpawnInfluencerProxyCollection SimulationEntityDatabase SimulationEntity TransportAddress PathLink StaticFlags32 XonlineUser WorkingPortalStack D3dvertexattributeformat GameStatborg") {
+	for _, name := range strings.Fields("Scenario GameGlobals GameEngineGlobals GameTime PlayerGlobals HkWorld HkSimulationIsland HkEntity NetworkSession RealVector3d Kpcr NetworkChannel NetworkObserver NetworkSessionPeer D3dCDevice D3dCMiniport HavokComponent HkRigidBody DamageOwner BehaviorState HkReferencedObject NetworkConnection Location NewHudPersistentDashlightState NewHudTemporaryUserState CollisionFeatureList ReplicationEntityManagerView StaticArrayAimAssistTarget64 HkClosestPointManifoldHkAgentContactPoint ReplicationEntityManager PlatformSoundMixbins HkTypedBroadPhaseHandlePair SpawnInfluencerProxyCollection SimulationEntityDatabase SimulationEntity TransportAddress PathLink StaticFlags32 XonlineUser WorkingPortalStack D3dvertexattributeformat GameStatborg StaticFlags255 StaticFlags4096 ClusterWorkingPortals SoundCacheDebugger") {
 		owners += name + "\t" + name + "\t\t\t\tfixture\t\t\n"
 	}
 	write("owners", owners)
@@ -500,6 +500,11 @@ func TestPointerBindings(t *testing.T) {
 		"GameStatborg\tplayers\t4\t448\t[StatborgPlayer; 16]",
 		"GameStatborg\tteams\t452\t144\t[StatborgTeam; 8]",
 		"StatborgTeam\tstats\t0\t18\t[i16; 9]",
+		"StaticFlags255\twords\t0\t32\t[u32; 8]",
+		"StaticFlags4096\twords\t0\t512\t[u32; 128]",
+		"SoundCacheDebugger\treferenced\t0\t576\t[u32; 144]",
+		"ClusterWorkingPortals\tmembership\t0\t64\t[u32; 16]",
+		"ClusterWorkingPortals\tfirst_portal\t64\t1024\t[i16; 512]",
 		"CollisionFeatureList\tspheres\t8\t8192\t[CollisionSphere; 256]",
 		"CollisionFeatureList\tcylinders\t8200\t11264\t[CollisionCylinder; 256]",
 		"CollisionFeatureList\tprisms\t19464\t27648\t[CollisionPrism; 256]",

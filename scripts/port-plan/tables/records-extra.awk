@@ -54,6 +54,10 @@ function gameRoots(    src,t,i,labels,types,offsets){
     root("TEAM_RELATIONS","TeamRelations")
 }
 function layouts(){
+    assignLayout("StaticFlags255","","sim-havok","simulation","001d6630 c_static_flags<255> argument 11")
+    assignLayout("StaticFlags4096","","sim-havok","simulation","001d6630 c_static_flags<4096> argument 3")
+    assignLayout("ClusterWorkingPortals","","native-render","renderer","001730a0 tests membership before loading the portal chain")
+    assignLayout("SoundCacheDebugger","","sim-sound","simulation","002ae940 increments a byte counter then marks its bit")
     assignLayout("WorkingPortalStack","","native-render","renderer","00172840 traversal, 00172bb0 seed")
     assignLayout("D3dvertexattributeformat",256,"native-render","renderer","0001c330 clears 64 words and initializes 16 attribute slots, 16 bytes each")
     assignLayout("PathLink",48,"sim-ai","simulation","crates/engine/sim-ai/src/x/path_build.rs:120-133, path/build2.rs:491-494,520-521")
@@ -346,4 +350,26 @@ function indexedBuffers(    t,s){
     t="RockallFrontEndCacheDetails"
     s="0032a850 ROCKALL_FRONT_END constructor scans CACHE_DETAILS in 16-byte steps and reads four words per entry"
     if(!(t in known))owner(t,"ROCKALL_FRONT_END::CACHE_DETAILS",16,"xapi","platform","",s)
+}
+
+# A word step through a bitset describes its storage, not the size of
+# the whole owner. Keep trailing state unknown when only the prefix is used.
+function indexedBitsets(    t,n,s,i,bits){
+    split("255 4096",bits," ")
+    for(i=1;i<=2;i++){
+        n=bits[i]
+        t="StaticFlags" n
+        if(t in known)elements(t,"words",0,"u32",int((n+31)/32),layoutSrc[t] ", word 4*(i >> 5), mask 1 << (i AND 31)")
+    }
+    t="ClusterWorkingPortals"
+    if(t in known){
+        s="001730a0 tests bit i then reads +64 + 2*i, 00172ee0 next 16-bit list begins at +0x440"
+        elements(t,"membership",0,"u32",16,s)
+        elements(t,"first_portal",64,"i16",512,s)
+    }
+    t="SoundCacheDebugger"
+    if(t in known){
+        s="002ae940 sets word at 4*(i >> 5) and increments byte at +0x240 + i, 144 words before counters"
+        elements(t,"referenced",0,"u32",144,s)
+    }
 }

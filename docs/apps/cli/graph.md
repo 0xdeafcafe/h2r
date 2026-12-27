@@ -525,6 +525,12 @@ attributes of 16 bytes each. The statistics owner has separate arrays
 for 16 player records and eight team records, with strides of 28 and
 18 bytes respectively.
 
+Word-indexed flag sets use the number of 32-bit words needed for the
+declared bit count. The cluster portal membership bits occupy the first
+64 bytes before 512 signed list heads. The sound debugger's reference
+bits precede the byte counters at offset 576. These layouts describe the
+indexed storage without assigning a size to the enclosing type.
+
 The miniport and device reference the same NV2A register type.
 Only the register block has storage `device`. This marks memory-mapped
 I/O for host reads and writes. The converter must skip generated
