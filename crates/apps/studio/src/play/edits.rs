@@ -1254,6 +1254,7 @@ impl Play {
         let saved = scenario_edit::MapSource::file(file.clone())
             .open()
             .map_err(|e| e.to_string())?;
+        app.light_play_copy(&app.data_root(), &file);
         self.objects.cancel_unsent();
         // The reload's load is not shown: the World keeps Studio's frame
         // until the reloaded level is up and, when Studio places the view,

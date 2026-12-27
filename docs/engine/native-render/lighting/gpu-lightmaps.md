@@ -299,6 +299,8 @@ At a custom BSP's load the game takes the first that holds:
 
 `level_light::relight::level_bake` does this, by the hash `lightmap_state::expected_state` (in `level_light`) takes from the loaded map (of several bundles of the state: the highest tier, then the newest; no hash: the newest, stale); `lightmap_state::loaded` records it for `lighting.state`.
 
+A bundle also names its map's checksum: the store's header for a native map, else the one in the map file (`tags::bake_lights::own_map_checksum`). A Play copy, whose edits are not saved, stands for the level it was made from by a note under `<data>/lightmaps/play-copies/` that holds while the copy is on disk (`stand_for`, read by `native_map_checksum`; [light-lens.md](../../../apps/studio/light-lens.md#light-in-play-before-a-save)).
+
 Moving a custom map’s sun changes the state hash. Studio can bake the new state on each machine.
 
 ### Other games
