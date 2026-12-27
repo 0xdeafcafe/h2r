@@ -112,11 +112,6 @@ fn before_drag(app: &App) -> Option<SkyClouds> {
 /// The page's document is the only place they are.
 fn follow(_app: &mut App) {}
 
-/// The page changes no tag of a map's.
-pub(in crate::app) fn edited_in_the_map(_app: &mut App) -> Option<SkyClouds> {
-    None
-}
-
 /// Takes the last edit (a whole drag) back and forgets it, so that no Undo or
 /// Redo has it.
 pub(in crate::app) fn take_back(app: &mut App) -> Result<(), String> {
@@ -131,6 +126,9 @@ pub fn add(app: &mut App) -> Result<String, String> {
     level_docs::follow(app)?;
     let layer = level_clouds::add(app)?;
     publish(Some(layer));
+    if app.pairing.environment.own.made_here() {
+        return Ok("The level has clouds. Build puts them in the map".to_owned());
+    }
     let home = app.package_name(&app.patch_package(None));
     Ok(format!("The level has clouds. This browser keeps them, in {home}"))
 }

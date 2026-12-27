@@ -215,6 +215,7 @@ bar are the same files. Where the clouds are kept is not: a page cannot write
 |---|---|
 | has clouds from the game (`clouds::shipped`, the items of `content/sky`), or a `clds` tag | They are shown. The numbers, the ready-made skies and the drags are off, and a line says why. **Hour by hour** works |
 | has none | **Add clouds** gives it the usual ones, and every edit works |
+| is a map made here ([web-editor.md](../studio-web/web-editor.md#a-map-made-here)) | They are kept in its sky, and every edit works. The Skybox's **Build** puts them in the map |
 | has some the page keeps | They are there when it opens. **Put back** goes to the clouds it opened with, or was given |
 
 - There is no **Save**: a change is written once it rests, as an item of kind

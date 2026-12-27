@@ -48,9 +48,9 @@ pub const GATED: &[Gated] = &[
         instead: "Building makes one, changes it and keeps its file, or downloads it for h2studio",
     },
     Gated {
-        name: "A sky and its clouds put in a map, and other clouds for a level the game gives some",
-        why: "both are tags that h2studio puts in the map as it builds one",
-        instead: "the Skybox makes the sky, with pieces of every level's sky on your disc, and gives a level clouds with depth. This browser keeps them for h2studio to build",
+        name: "A sky put in a level of the disc, and other clouds for a level the game gives some",
+        why: "both are tags of that level, which h2studio puts in it as it builds a package",
+        instead: "a map made with File > New scenario is built under its own sky and clouds. For any other level the Skybox makes them, and this browser keeps them for h2studio",
     },
     Gated {
         name: "Painting a texture on the level, and a part's own tool panel",

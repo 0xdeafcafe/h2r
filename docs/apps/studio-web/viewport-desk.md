@@ -145,7 +145,7 @@ What each waits for:
 | Water: the list of what the level came with, looks beyond the plain one | a running game lists the first, and its materials make the second. What is placed or drawn keeps its look, and a build uses it |
 | World: Scatter, Lean and Turn in Place, the pieces in the Library | the level palettes, which are read off every map of the disc. Place puts down a new entry of a kind; a tag is dragged out of the Library |
 | World: the structure, a structure of the player's pack | what a press picks of the structure is the running game's answer; the pack is a package |
-| Skybox: **Add a mesh**, **Build** | the check a mesh is brought in by, and a build of a map |
+| Skybox: **Add a mesh**, **Build** for a level of the disc | the check a mesh is brought in by, and a build of a package. **Build** puts the sky in [a map made here](web-editor.md#a-map-made-here) |
 | Skybox and Sky: other clouds for a level the game gives some | the level's own `clds` tag, which `h2studio` writes ([clouds-editor.md](../studio/clouds-editor.md#in-the-browser)) |
 | Light: the baked light and how it is drawn, two looks compared, the light of a room, one light alone, the surfaces that glow | a bake works on files beside the map; the rest are numbers of the game's picture or answers of a running game, and each band says so. **Same as** puts down any light the level has. No light shines in the page's picture: each is a dot, and the picked one shows its reach |
 | World: Retail or Evolve light, frames a second, "In the game", what the game says of a field | the running game. The light button shows the level in the light it came with, or in its plain colours |

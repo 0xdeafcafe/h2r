@@ -462,8 +462,13 @@ fn notices(cx: &mut Cx<'_, '_>, now: &SkyClouds, tag: &CloudTag) -> Result<(), S
 #[cfg(not(feature = "native"))]
 fn keep(cx: &mut Cx<'_, '_>, tag: &CloudTag) -> Result<(), String> {
     let ui = cx.ui;
-    let home = cx.app.package_name(&cx.app.patch_package(None));
-    land::say(ui, Level::Info, &format!("This browser keeps them as they change, in {home}. h2studio puts them in the map as it builds"));
+    let kept = if cx.app.pairing.environment.own.made_here() {
+        "This browser keeps them as they change, with the map's sky. Build in the Skybox puts them in the map".to_owned()
+    } else {
+        let home = cx.app.package_name(&cx.app.patch_package(None));
+        format!("This browser keeps them as they change, in {home}. h2studio puts them in the map as it builds")
+    };
+    land::say(ui, Level::Info, &kept);
     let same = tag.saved == clouds::now(cx.app, tag);
     let mut what = None;
     land::acts(ui, |w| {

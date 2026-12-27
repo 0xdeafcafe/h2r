@@ -10,6 +10,7 @@ use timeline::host_clock::Instant;
 
 use super::App;
 use super::environment::level_docs;
+use super::level_tab::LevelTab;
 use super::new_map::NewMapForm;
 use super::structure::StructureError::{self, Failed, NoDocument, Refused};
 use super::world_tool::WorldTool;
@@ -22,6 +23,31 @@ pub struct Dialogs {
     pub new_map: Option<NewMapForm>,
 }
 
+/// What a map is built again for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum For {
+    Ground,
+    Sky,
+}
+
+impl For {
+    /// What is done once it is, in words.
+    fn done(self) -> &'static str {
+        match self {
+            For::Ground => "the ground is built",
+            For::Sky => "the sky is built",
+        }
+    }
+
+    /// What it was built with.
+    fn with(self) -> &'static str {
+        match self {
+            For::Ground => "with its ground as it is",
+            For::Sky => "under its own sky",
+        }
+    }
+}
+
 /// A map being built.
 pub struct Running {
     pub title: String,
@@ -29,8 +55,8 @@ pub struct Running {
     /// The step it is at, and how many are behind it of how many.
     doing: String,
     at: (usize, usize),
-    /// The package that is built again; none for a new map.
-    again: Option<String>,
+    /// The package that is built again, and what for; none for a new map.
+    again: Option<(String, For)>,
     /// The disc it is built from (`Start::discs`).
     disc: u32,
 }
@@ -45,10 +71,12 @@ impl Running {
     }
 }
 
-/// The map that is on its way, and the tool to take in it.
+/// The map that is on its way, and what comes to the front with it: a tool of
+/// the World, or the Skybox.
 struct Lands {
     name: String,
     tool: WorldTool,
+    skybox: bool,
     says: String,
 }
 
@@ -115,27 +143,29 @@ impl App {
         }
         let title = title.trim();
         let ask = serde_json::json!({ "new": { "title": title, "kind": kind.name(), "template": template, "replace": false } });
-        self.start_build(title, None, ask)
+        self.start_build(title, None, &ask)
     }
 
-    /// Build the package `name` again out of what it keeps now. `what` is done
-    /// to the map as it was saved.
-    fn start_build_again(&mut self, name: &str, what: &str) -> Result<(), StructureError> {
+    /// Build the package `name` again out of what it keeps now, with the map as
+    /// it was saved.
+    fn start_build_again(&mut self, name: &str, what: For) -> Result<(), StructureError> {
         if self.opened_package() == Some(name) && (self.map_edited() || self.tags_unsaved()) {
-            return Err(Refused(format!("{name} has edits that are not saved. Save it first: it opens again once {what}")));
+            return Err(Refused(format!("{name} has edits that are not saved. Save it first: it opens again once {}", what.done())));
         }
         level_docs::flush(self);
-        self.start_build(name, Some(name), serde_json::json!({ "again": { "name": name } })).map_err(Refused)
+        self.start_build(name, Some(what), &serde_json::json!({ "again": { "name": name } })).map_err(Refused)
     }
 
-    fn start_build(&mut self, title: &str, again: Option<&str>, ask: serde_json::Value) -> Result<(), String> {
+    /// Has the page do `ask`: for a new map called `title`, or for the package
+    /// of that name `again`.
+    fn start_build(&mut self, title: &str, again: Option<For>, ask: &serde_json::Value) -> Result<(), String> {
         if let Some(r) = &self.made_maps.running {
             return Err(format!("{} is being built: it comes first", r.title));
         }
         if self.start.disc.is_none() {
             return Err("Open your Halo 2 disc first: a map is built out of it".into());
         }
-        let own = again.map(|name| made::own(name, true)).transpose()?;
+        let own = again.map(|_| made::own(title, true)).transpose()?;
         self.start.ask(Ask::Build { ask: ask.to_string(), own });
         self.made_maps.error = None;
         self.made_maps.running = Some(Running {
@@ -143,7 +173,7 @@ impl App {
             started: Instant::now(),
             doing: "Opening the disc".into(),
             at: (0, 0),
-            again: again.map(str::to_owned),
+            again: again.map(|what| (title.to_owned(), what)),
             disc: self.start.discs,
         });
         self.info(format!("building {title} out of your disc..."));
@@ -197,18 +227,17 @@ impl App {
         if let Some(why) = &built.unkept {
             self.notice(format!("{} is here until you close the page: this browser did not keep it ({why}). File > Save patched copy downloads it", r.title));
         }
-        let new = r.again.is_none();
         // One that was left since stays closed.
-        if !new && self.opened_package() != Some(&built.name) {
+        if r.again.is_some() && self.opened_package() != Some(&built.name) {
             return;
         }
-        let tool = if new { WorldTool::Ground } else { self.world_tool() };
-        let says = match new {
-            true => format!("{} is built: shape its ground with the Ground tool, then build it in", r.title),
-            false => format!("{} is built with its ground as it is", built.name),
+        let (tool, says) = match r.again {
+            None => (WorldTool::Ground, format!("{} is built: shape its ground with the Ground tool, then build it in", r.title)),
+            Some((_, what)) => (self.world_tool(), format!("{} is built {}", built.name, what.with())),
         };
+        let skybox = self.level_tab() == Some(LevelTab::Sky);
         self.start.ask(Ask::Map(made::path_of(&built.name)));
-        self.made_maps.lands = Some(Lands { name: built.name, tool, says });
+        self.made_maps.lands = Some(Lands { name: built.name, tool, skybox, says });
     }
 
     /// Once a frame: a map that was built and is open is given its tool, and a
@@ -227,6 +256,12 @@ impl App {
 
     /// The tool stays in hand, or a new map's first step has it.
     fn land_new_map(&mut self, lands: &Lands) {
+        if lands.skybox {
+            return match self.open_skybox(None) {
+                Ok(()) => self.info(lands.says.clone()),
+                Err(why) => self.error(why),
+            };
+        }
         self.desk_mut().terrain_tick();
         let has_ground = self.terrain.sheet().is_some() || self.terrain.opening().is_some();
         let grounded = matches!(lands.tool, WorldTool::Ground | WorldTool::Paint);
@@ -240,7 +275,15 @@ impl App {
         let name = self.opened_package().map(str::to_owned);
         let name = name.ok_or_else(|| NoDocument("only a map you made can have its ground built in".into()))?;
         self.desk_mut().terrain_ready().map_err(Refused)?;
-        self.start_build_again(&name, "the ground is built")
+        self.start_build_again(&name, For::Ground)
+    }
+
+    /// Build the open map again under the sky it has now, with that sky's
+    /// clouds with depth.
+    pub fn level_sky_build(&mut self) -> Result<(), StructureError> {
+        let name = self.opened_package().map(str::to_owned);
+        let name = name.ok_or_else(|| NoDocument("only a map you made is built under its own sky".into()))?;
+        self.start_build_again(&name, For::Sky)
     }
 
     /// The structures of the open map the game cannot walk: none, as only an
@@ -254,7 +297,7 @@ impl App {
         if self.opened_package() == Some(name) {
             return Err(Refused(format!("{name} is open: close it first")));
         }
-        if self.made_maps.running.as_ref().is_some_and(|r| r.again.as_deref() == Some(name)) {
+        if self.made_maps.running.as_ref().is_some_and(|r| r.again.as_ref().is_some_and(|(of, _)| of == name)) {
             return Err(Refused(format!("{name} is being built: stop that first")));
         }
         made::delete(name).map_err(|e| Failed(format!("{name} was not deleted: {e}")))?;

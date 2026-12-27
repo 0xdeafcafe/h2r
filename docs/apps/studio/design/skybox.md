@@ -407,7 +407,7 @@ go to, Unsorted with none chosen, so closing the tab loses nothing
 | **Standing at** | The level's starts |
 | The level in the picture | Its own surfaces by their textures, in the light of the hour ([viewport-desk.md](../../studio-web/viewport-desk.md#the-levels-art)) |
 | The clouds with depth | As in the native window, and kept in the package with the sky. Those the game gives a level itself are shown and stay as they are ([clouds-editor.md](../clouds-editor.md#in-the-browser)) |
-| **Build** | Off: h2studio builds the package |
+| **Build** | Builds [a map made here](../../studio-web/web-editor.md#a-map-made-here) under its sky, and is **Stop** meanwhile. Off for a level of the disc: `h2studio` builds the package |
 
 The disc's worker sends the page the parts of a level that a sky needs
 ([Bytes read on demand](../../studio-web/web-editor.md#bytes-read-on-demand)).

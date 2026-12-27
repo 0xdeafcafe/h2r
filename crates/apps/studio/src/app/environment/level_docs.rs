@@ -382,8 +382,9 @@ pub(in crate::app) fn follow(app: &mut App) -> Result<(), String> {
         app.pairing.environment.own.mist.unread = Some(why);
     }
     #[cfg(not(feature = "native"))]
-    if let Home::Edits(package) = &key.home {
-        level_clouds::opened(app, package, &key.map);
+    match &key.home {
+        Home::Edits(package) => level_clouds::opened(app, package, &key.map),
+        Home::Map(_) => level_clouds::opened_made(app),
     }
     level_sky::opened(app, sources.as_deref(), &key.map);
     Ok(())
@@ -483,7 +484,12 @@ fn note_clouds(app: &mut App) {
     if !own.made_here() || own.sky.doc.is_none() || own.key != open_key(app) {
         return;
     }
-    let Some(text) = clouds::edited_in_the_map(app).map(|layer| clouds::fields_text(&layer)) else { return };
+    #[cfg(feature = "native")]
+    let text = clouds::edited_in_the_map(app).map(|layer| clouds::fields_text(&layer));
+    // None is that they were taken out.
+    #[cfg(not(feature = "native"))]
+    let text = own.clouds.waits().then(|| own.clouds.doc.as_ref().map_or_else(String::new, clouds::fields_text));
+    let Some(text) = text else { return };
     let own = &mut app.pairing.environment.own;
     if let Some(sky) = own.sky.doc.as_mut().filter(|sky| sky.depth != text) {
         sky.depth = text;
@@ -645,7 +651,7 @@ pub(crate) fn tick(app: &mut App, now: Instant) {
         flush(app);
     }
     follow_ground(app);
-    // The page has no map a build put under a sky of its own: its picture
+    // A level that no build puts under a sky of its own: the page's picture
     // takes the fog where one looks.
     #[cfg(not(feature = "native"))]
     let seen = Some(app.session.camera().target);

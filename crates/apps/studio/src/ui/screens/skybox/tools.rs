@@ -10,7 +10,6 @@ use super::told;
 #[cfg(feature = "native")]
 use crate::app::Action;
 use crate::app::environment as env;
-#[cfg(feature = "native")]
 use crate::app::environment::level_sky::Built;
 use crate::app::sky_screen::{From, Hand};
 use crate::ui::interact;
@@ -94,12 +93,32 @@ fn left(cx: &mut Cx<'_, '_>) {
     bar::word(ui, "Run the day");
 }
 
-/// The page builds no map.
+/// Builds the open map, one made here, under its sky. Ends the build while one
+/// runs.
 #[cfg(not(feature = "native"))]
 fn build(cx: &mut Cx<'_, '_>) {
-    let kept = cx.app.patch_package(None);
-    let why = format!("Not in the browser: a map is built where the whole disc is read. The sky is kept in {}, for h2studio to build", cx.app.package_name(&kept));
-    Button::new("skybox-build", "Build", "Puts the sky in the level").tone(Tone::Primary).width(BUILD_W).beside_field().off(Some(&why)).show(cx.ui);
+    let ui = cx.ui;
+    if cx.app.new_map_running().is_some() {
+        crate::perf::keep_drawing("skybox-build");
+        if Button::new("skybox-build", "Stop", "Ends the build. The map stays as it was").width(BUILD_W).beside_field().show(ui) {
+            cx.app.stop_new_map();
+        }
+        return;
+    }
+    let off = match cx.app.level_sky_built() {
+        _ if cx.app.opened_package().is_none() => {
+            let kept = cx.app.patch_package(None);
+            Some(format!("Only a map you made is built here. The sky is kept in {}, for h2studio to build", cx.app.package_name(&kept)))
+        }
+        Built::Never => Some("This map has no sky of its own to change".to_owned()),
+        Built::Yes => Some("The map has this sky already".to_owned()),
+        _ => None,
+    };
+    let does = "Puts the sky and its clouds in the map: builds it again out of your disc, as it is saved";
+    if Button::new("skybox-build", "Build", does).tone(Tone::Primary).width(BUILD_W).beside_field().off(off.as_deref()).show(ui) {
+        let done = cx.app.level_sky_build().map_err(|e| e.to_string());
+        told(cx.app, done);
+    }
 }
 
 /// Puts the sky in the map of the package.

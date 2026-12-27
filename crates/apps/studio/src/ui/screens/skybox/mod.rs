@@ -323,7 +323,9 @@ impl Screen for Skybox {
             cells.push(Cell { id: "sky-shown", words, does: "How much of the sky's list is in the sky. Press to show all of it", acts: hidden > 0 });
         }
         let (words, does) = built(app.level_sky_built());
-        if app.level_sky().is_some() && !words.is_empty() {
+        if let Some(running) = app.new_map_running() {
+            cells.push(Cell { id: "sky-built", words: running.step(), does: "The map is being built", acts: false });
+        } else if app.level_sky().is_some() && !words.is_empty() {
             cells.push(Cell { id: "sky-built", words: words.into(), does, acts: false });
         }
         Status { hint: self.hint(app), cells }
@@ -342,8 +344,7 @@ fn built(built: Built) -> (&'static str, &'static str) {
         Built::Never => ("Studio only", "The level has no sky of its own to change, so the game keeps what it has"),
         Built::Given => ("In the game at the next load", "The package has this sky, and the game puts it in when it loads the level"),
         Built::Yes => ("In the game", "The map was built with this sky"),
-        Built::No if cfg!(feature = "native") => ("Not in the game yet", "Build puts this sky in the map"),
-        Built::No => ("Not in the game yet", "h2studio puts this sky in the map, when it builds the package"),
+        Built::No => ("Not in the game yet", "Build puts this sky in the map"),
         Built::Drawing => ("Being drawn for the game", "It is drawn finely once nothing has changed for a moment"),
     }
 }
