@@ -32,6 +32,7 @@ use map::build::{TagPayload, TagSet};
 use map::{FourCC, TagId};
 use tags::repo::{LooseTag, TagKey, TagSource, Tree, Value};
 
+use crate::stage::bitmaps::{self, Use};
 use crate::stage::brushed::{Brushed, Lighting, Material as BrushMaterial, Zones};
 use crate::stage::layout::{Layout, Player};
 use crate::stage::light::{self, Baked};
@@ -414,14 +415,9 @@ fn fail(what: &str, e: impl std::fmt::Display) -> Error {
     Error::Build(format!("{what}: {e}"))
 }
 
-/// A picture of ours as a DXT5 `bitm` (`crate::texture::bitmap`).
+/// A picture of ours as a DXT5 `bitm`, all of it opaque.
 fn colour_bitmap(img: &Picture) -> Result<h1_assets::models::Converted> {
-    crate::texture::bitmap(&crate::texture::Rgba {
-        width: img.width,
-        height: img.height,
-        pixels: img.pixels.clone(),
-    })
-    .map_err(|e| fail("a stage texture", e))
+    bitmaps::bitmap(img, Use::Colour)
 }
 
 /// A picture of ours with holes: it with its alpha, and the bump that cuts
@@ -886,19 +882,23 @@ pub(super) fn install_with_surfaces(
             let stem = TEX_BUMP_DETAIL_BLEND_DETAIL.stem;
             return Err(Error::Base(format!("the base has no {stem}, which open ground is drawn with")));
         }
-        let bitmap = |rows: &mut Vec<Timing>, set: &mut TagSet, name: &str, image: &Picture| -> Result<(TagId, f32)> {
-            let id = timing::timed(rows, "bitmaps", || colour_bitmap(image))?
+        let bitmap = |rows: &mut Vec<Timing>, set: &mut TagSet, name: &str, image: &Picture, what| -> Result<(TagId, f32)> {
+            let id = timing::timed(rows, "bitmaps", || bitmaps::bitmap(image, what))?
                 .install(set, &Brushed::bitmap_key(name, keys).path)
                 .map_err(|e| fail(name, e))?;
             Ok((id, shad::lod_offset(image.width as u16, image.height as u16)))
         };
-        let (over, lod_offset) = bitmap(&mut rows, set, &b.name, &b.over)?;
+        // Its alpha says which picture shows: without it a whole face shows one.
+        let (over, lod_offset) = bitmap(&mut rows, set, &b.name, &b.over, Use::Alpha)?;
         let mut maps = HashMap::from([(Role::Base, Bound { id: over, scale: [1.0, 1.0], lod_offset })]);
-        for (role, (p, times)) in [Role::Detail, Role::OpaqueDetail].into_iter().zip(b.pictures.iter().zip(b.times)) {
+        let details = [Role::Detail, Role::OpaqueDetail].into_iter().zip(b.pictures.iter().zip(b.times));
+        let details = details.map(|(role, (p, times))| (role, p, times, Use::Colour));
+        let relief = b.relief.iter().map(|r| (Role::Bump, &r.picture, r.times, Use::Bump));
+        for (role, p, times, what) in details.chain(relief) {
             let (id, lod_offset) = match repeating.get(p.name.as_str()) {
                 Some(known) => *known,
                 None => {
-                    let made = bitmap(&mut rows, set, &p.name, &p.image)?;
+                    let made = bitmap(&mut rows, set, &p.name, &p.image, what)?;
                     repeating.insert(&p.name, made);
                     made
                 }

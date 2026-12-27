@@ -373,16 +373,20 @@ impl Studio {
     }
 
     /// Run a state's button (`app::panel_state::Fix`).
-    fn run_fix(&mut self, ui: &Ui, fix: Fix, actions: &mut Vec<Action>) {
+    fn run_fix(&mut self, ui: &Ui, app: &App, fix: Fix, actions: &mut Vec<Action>) {
+        use crate::play::need::{self, Need};
+        use crate::play::pair::Request;
         match fix {
             Fix::OpenSource => self.open_source_dialog(actions),
             Fix::OpenFolder => self.open_folder_dialog(actions),
             Fix::ShowLevels => actions.push(Action::ShowHome),
             Fix::CheckProblems => actions.push(Action::RefreshProblems(None)),
             Fix::NewPlaylist => actions.push(Action::NewHopper),
-            Fix::StartGame => {
-                self.play.play.request(crate::play::pair::Request::StartOwn);
-            }
+            // Read where it rests, and played only when somebody plays it.
+            Fix::StartGame => match need::can_wait(app, Need::Values) {
+                true => self.play.play.request(Request::Need(Need::Values)),
+                false => self.play.play.request(Request::StartOwn),
+            },
             Fix::PairGame => self.play.open_link_menu = true,
             Fix::ShowLog => {
                 let _ = ui;
@@ -513,6 +517,7 @@ impl Studio {
     /// agent's call (`view.camera`, a level open) takes effect with the
     /// window behind another. Nothing here needs a Dear ImGui frame.
     pub fn service_hidden(&mut self, app: &mut App) {
+        app.pairing.level_view.seen(false, std::time::Instant::now());
         app.poll_loads();
         app.poll_new_map();
         app.poll_sharing();
@@ -583,6 +588,7 @@ impl Studio {
         theme::motion::set_reduced(host_shell::look().reduced_motion);
         app.tool_options.shown = None;
         app.pixels.begin_frame();
+        note_hand(ui, app);
         // What the frame before held back behind its notice.
         self.run_held(app);
         // A level read on its worker, made the open level once it is in.
@@ -766,7 +772,7 @@ impl Studio {
         let (shown, fixes) = states::end();
         self.states = shown;
         for fix in fixes {
-            self.run_fix(ui, fix, &mut actions);
+            self.run_fix(ui, app, fix, &mut actions);
         }
         let actions_span = span("actions");
         self.finish_actions(app, actions);
@@ -2235,6 +2241,19 @@ pub(crate) fn dispatch_actions<A: Into<Action>>(app: &mut App, actions: Vec<A>) 
 pub(crate) struct WorldPicture {
     pub engine: bool,
     pub level: bool,
+}
+
+/// Says what the hand does this frame, and that the renderer's picture can
+/// be seen: another game is only started early beside a still hand
+/// (`play::room`), and a hidden window lets go of what it can (`service_hidden`).
+fn note_hand(ui: &Ui, app: &mut App) {
+    let now = std::time::Instant::now();
+    app.pairing.level_view.seen(true, now);
+    let io = ui.io();
+    let held = [MouseButton::Left, MouseButton::Right, MouseButton::Middle].into_iter().any(|b| ui.is_mouse_down(b));
+    let touched = io.mouse_delta() != [0.0, 0.0] || io.mouse_wheel() != 0.0;
+    let busy = held || io.want_text_input() || app.session.in_gesture() || app.session.dragging() || app.terrain.dragging();
+    app.pairing.hand.note(now, touched, busy);
 }
 
 fn map_is_visible(app: &App) -> bool {

@@ -435,6 +435,11 @@ A map made here after a build, and a level of the disc whose package has a sky:
 | Water: level, lakes, rivers, rectangles, outlines | yes, their own mesh with shore, foam, flow and waves | yes | nothing in split screen |
 | Being in it: floating, drowning, its fog and sound | no | no | [below](#what-the-renderer-and-the-simulation-need) |
 
+A build draws the dome from the document and packs it. Studio keeps the last
+four it drew, so a build after another change does not draw it again
+(`starter_map::sky::dress`, **Test** `a_sky_that_did_not_change_is_drawn_once`).
+A sky with pictures of its own is drawn each time.
+
 While a game runs, Evolve can also take the sun's place and strength, a day
 that runs and the night's light of a document
 (`Sky::today`, in the names of `sky_light::environment::EnvDoc` and

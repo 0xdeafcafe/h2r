@@ -203,6 +203,9 @@ workspace_library(
             "//build/third-party/rust:objc2-foundation",
             "//build/third-party/rust:term-keys",
         ],
+        "config//os:windows": [
+            "//build/third-party/rust:windows-sys",
+        ],
         "DEFAULT": [],
     }),
 )
@@ -377,6 +380,9 @@ workspace_test(
             "//build/third-party/rust:objc2-foundation",
             "//build/third-party/rust:term-keys",
         ],
+        "config//os:windows": [
+            "//build/third-party/rust:windows-sys",
+        ],
         "DEFAULT": [],
     }),
 )
@@ -548,6 +554,9 @@ workspace_binary(
             "//build/third-party/rust:objc2",
             "//build/third-party/rust:objc2-foundation",
             "//build/third-party/rust:term-keys",
+        ],
+        "config//os:windows": [
+            "//build/third-party/rust:windows-sys",
         ],
         "DEFAULT": [],
     }),

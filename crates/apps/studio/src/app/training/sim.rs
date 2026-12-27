@@ -34,11 +34,12 @@ impl Rounds for SimRounds {
         let log = dir.join(LOG);
         let out = std::fs::File::create(&log).map_err(|e| format!("{}: {e}", log.display()))?;
         let err = out.try_clone().map_err(|e| e.to_string())?;
-        // Everything else on the machine goes before a round.
-        let mut cmd = process::idle(&self.h2);
+        // Everything else on the machine goes before a round, and a rebuild
+        // may replace the game meanwhile.
+        let h2 = crate::play::running_copy::of(&self.h2).map_err(|e| e.to_string())?;
+        let mut cmd = process::idle(&h2);
         cmd.args(["sim", "batch"]).arg(dir.join("batch.json"));
         cmd.arg("--disc").arg(&self.disc).arg("--data").arg(&self.data).arg("--parallel").arg(parallel.to_string());
-
         cmd.stdin(Stdio::null()).stdout(out).stderr(err);
         let (child, tree) = Tree::spawn(&mut cmd).map_err(|e| format!("starting {}: {e}", self.h2.display()))?;
         self.child = Some((child, tree, log));

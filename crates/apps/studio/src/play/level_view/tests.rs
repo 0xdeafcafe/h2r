@@ -182,6 +182,57 @@ pub(super) fn process(t: &Temp, control: &Arc<Control>, picture: Picture, now: I
     }
 }
 
+/// The whole of the open level, on show from a process that is not the
+/// renderer.
+#[cfg(unix)]
+pub(in crate::play) fn on_show(t: &Temp, app: &mut App, now: Instant) {
+    let frame = crate::play::picture::Frame {
+        camera: None,
+        width: 4,
+        height: 2,
+        rgba: vec![40; 4 * 2 * 4],
+        number: 1,
+        tick: Some(1),
+        present: 1,
+        rev: 1,
+        surface: None,
+    };
+    let control = Arc::new(Control::default());
+    let world = app.session.world_rev();
+    let mut view = LevelView { enabled: true, ..Default::default() };
+    view.process = Some(process(t, &control, Picture::still(frame), now));
+    *control.said() = Said {
+        connected: true,
+        opened: Some((world, Ok(Opens { first: 1, last: 1 }))),
+        status: Status { serial: 1, state: State::Ready, settled: true, ..Default::default() },
+        ..Default::default()
+    };
+    view.step(app, None, || None, now);
+    app.pairing.level_view = view;
+}
+
+/// A window nobody sees tells the process, once, to let go of what it can.
+#[cfg(unix)]
+#[test]
+fn a_hidden_window_spares_the_renderers_memory_once() {
+    let t = Temp::new("level-view-hidden");
+    let mut app = super::super::tests::editor(&t);
+    let now = Instant::now();
+    on_show(&t, &mut app, now);
+    let mut view = std::mem::take(&mut app.pairing.level_view);
+    // A machine short of memory has it told already.
+    let short = view.sent.spare;
+    view.seen(false, now);
+    view.step(&mut app, None, || None, now + HIDDEN / 2);
+    assert_eq!(view.sent.spare, short, "hidden for a moment");
+    view.seen(false, now + HIDDEN);
+    view.step(&mut app, None, || None, now + HIDDEN);
+    assert!(view.sent.spare);
+    view.seen(true, now + HIDDEN);
+    assert_eq!(view.hidden, None);
+    assert_eq!(view.pid(), view.process.as_ref().map(|p| p.child.id()));
+}
+
 #[test]
 fn taking_empties_what_waits_and_ends_when_studio_is_done() {
     let control = Control::default();
@@ -240,7 +291,7 @@ fn a_missing_program_is_said_in_words_once() {
 
 #[test]
 fn only_a_start_nobody_waits_for_is_quiet() {
-    let quiet = Start { idle: true, drawn: true, asked: false, loaded: false, shown: false };
+    let quiet = Start { idle: true, drawn: true, asked: false, loaded: false, shown: false, warm: false };
     assert!(quiet.quiet());
     for loud in [
         Start { idle: false, ..quiet },
@@ -251,6 +302,9 @@ fn only_a_start_nobody_waits_for_is_quiet() {
     ] {
         assert!(!loud.quiet(), "{loud:?}");
     }
+    // One nobody needs yet stays quiet when it is up, until somebody does.
+    let warm = Start { loaded: true, shown: true, warm: true, ..quiet };
+    assert!(warm.quiet() && !(Start { asked: true, ..warm }).quiet());
 }
 
 /// Each game is lowered once at most: one that was raised stays raised.

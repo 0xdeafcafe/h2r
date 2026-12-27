@@ -6,15 +6,17 @@
 //!
 //! ```text
 //! weights, 4 a cell ──► a triangle's two ──► [grass, rock] [grass, dirt] ...
-//!                                                  │
-//!                       over([grass, rock]) ◄──────┘  colour: twice it is
-//!                         the ground's own unevenness; alpha: how much rock
+//!        │                                         │
+//!        │              overs([grass, rock]) ◄─────┘  alpha: how much is rock
+//!        └────────────► the colour of all four ────►  colour, the same in each
 //! ```
 //!
-//! Where three meet, small triangles keep what is left out small
-//! ([`Ground::meetings`]).
+//! The two pictures that repeat hold no colour of their own but grain, as
+//! retail's do, so the colour of a place does not hang on which two its
+//! triangle has. What a third material loses is its grain, and where three
+//! meet small triangles keep that little ([`Ground::meetings`]).
 
-use forge_shapes::noise::fbm;
+use forge_shapes::noise::{fbm, hash, signed};
 
 use crate::paint::{FULL, MAX_MATERIALS, Weights};
 use crate::sheet::{CELL, Ground, SIZE};
@@ -26,21 +28,40 @@ pub type Pair = [usize; 2];
 
 /// Under this share a third material is left out of a triangle.
 const LITTLE: u32 = FULL as u32 / 12;
-/// Texels to the world unit of [`Ground::over`], and its least and most.
+/// Texels to the world unit of [`Ground::overs`], and its least and most.
 const FINE: f64 = 8.0;
 const SIDES: [u32; 2] = [256, 2048];
-/// How far the edge between two materials wanders, as a share of how mixed a
+/// How far the edge between materials wanders, as a share of how mixed a
 /// place is, and the size of its bays and of its tufts in world units.
 const WANDER: f32 = 1.5;
 const BAY: f32 = 2.2;
-/// How uneven the ground's colour is, either way, over [`WIDE`] units.
+/// How much less of a place than the most of it a material may be and still
+/// show there: the less, the harder the edge between two.
+const SOFT: f32 = 1.25;
+/// The size of a material's patches of its darker and its lighter tone, and
+/// how far into the two they go.
+const PATCH: f32 = 11.0;
+const TURNS: f32 = 0.9;
+/// How uneven the ground's colour is, either way, over [`WIDE`] units, and
+/// from texel to texel: a slow change of a dark colour shows as steps in a
+/// packed picture when nothing breaks it up.
 const UNEVEN: f32 = 0.09;
 const WIDE: f32 = 18.0;
+const SPECK: f32 = 0.03;
 /// How dark ground under water and just over it is, and how far over it.
 const WET: f32 = 0.72;
 const SOAKS: f64 = 0.35;
-/// The byte that leaves a picture's colour as it is.
-const PLAIN: f32 = 128.0;
+/// The share at which a pair stands in for the materials it has not.
+const STAND_IN: f32 = 0.05;
+
+/// How much of a place each material is, by its place in the paint.
+type Shares = [f32; MAX_MATERIALS];
+
+/// A material from far off: the darker and the lighter of its colours, 0 to 1
+/// a channel, which the ground goes between. The picture that repeats over
+/// it is then only its grain.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tones(pub [[f32; 3]; 2]);
 
 /// A picture for a [`Pair`], laid once over the sheet: rows from the corner
 /// with the least x and y, along x first.
@@ -122,48 +143,93 @@ impl Ground {
         sums
     }
 
-    /// The picture that lays `pair` over the whole sheet: alpha is how much of
-    /// the second shows, and the colour, doubled, how the ground's own changes
-    /// from place to place. The edge between the two wanders in bays and
-    /// tufts, as grown ground's does; a place that is all one stays so.
-    pub fn over(&self, pair: Pair) -> Over {
+    /// A picture for each of `pairs`, laid once over the whole sheet. Its
+    /// colour is the ground's own from far off: every material that
+    /// lies there by its share, not just the pair's two, and so the same in
+    /// every picture. Its alpha is how much of the pair's second shows. So
+    /// where two triangles with other pairs meet, only the grain of the third
+    /// material changes, never the colour.
+    ///
+    /// `tones` are the materials', by their places in the paint; one without
+    /// any has no part in the ground. The edges between materials wander in
+    /// bays and tufts, as grown ground's do; a place that is all one stays so.
+    pub fn overs(&self, pairs: &[Pair], tones: &[Option<Tones>]) -> Vec<Over> {
         let [w, h] = self.cells();
         let side = |cells: usize| ((cells as f64 * CELL * FINE) as u32).next_power_of_two().clamp(SIDES[0], SIDES[1]);
         let (width, height) = (side(w), side(h));
-        let share = |c: usize, r: usize| -> Option<f32> {
-            let v = self.weights(c, r);
-            let (a, b) = (f32::from(v[pair[0]]), f32::from(v[pair[1]]));
-            (a + b > 0.0).then(|| if pair[0] == pair[1] { 0.0 } else { b / (a + b) })
-        };
-        let shares: Vec<Option<f32>> = (0..w * h).map(|i| share(i % w, i / w)).collect();
         let corner = self.place(0, 0);
         let water = self.water().map(f64::from);
-        let mut rgba = Vec::with_capacity((width * height * 4) as usize);
+        let texels = (width * height) as usize;
+        let mut out: Vec<Vec<u8>> = pairs.iter().map(|_| Vec::with_capacity(texels * 4)).collect();
         for y in 0..height {
             // In cells, from the middle of the first.
             let v = (f64::from(y) + 0.5) / f64::from(height) * h as f64 - 0.5;
             for x in 0..width {
                 let u = (f64::from(x) + 0.5) / f64::from(width) * w as f64 - 0.5;
                 let at = [corner[0] + (u + 0.5) * CELL, corner[1] + (v + 0.5) * CELL].map(|v| v as f32);
-                let mixed = between(&shares, [w, h], [u, v]);
-                // 0 where the place is all one, most where it is half of each.
-                let room = 2.0 * mixed.min(1.0 - mixed);
-                let edge = if room > 0.0 { fbm(0x6564_6765, [at[0] / BAY, at[1] / BAY, 0.0], 4) } else { 0.0 };
-                let alpha = (mixed + edge * WANDER * 0.5 * room).clamp(0.0, 1.0);
-                let uneven = fbm(0x7769_6465, [at[0] / WIDE, at[1] / WIDE, 0.0], 3).clamp(-1.0, 1.0);
-                let warm = fbm(0x7761_726d, [at[0] / WIDE / 1.7, at[1] / WIDE / 1.7, 0.0], 2).clamp(-1.0, 1.0);
-                let mut level = PLAIN * (1.0 + UNEVEN * uneven);
+                let shares = self.shares([u, v], at, tones);
+                let wide = |seed, over: f32, octaves| fbm(seed, [at[0] / over, at[1] / over, 0.0], octaves);
+                let between = (0.5 + TURNS * wide(0x746f_6e65, PATCH, 3)).clamp(0.0, 1.0);
+                let mut colour = [0.0f32; 3];
+                for (tones, share) in tones.iter().zip(shares) {
+                    if let (Some(Tones([dark, light])), true) = (tones, share > 0.0) {
+                        colour = std::array::from_fn(|k| colour[k] + share * (dark[k] + (light[k] - dark[k]) * between));
+                    }
+                }
+                let speck = signed(hash(0x7370_6563, x as i32, y as i32, 0));
+                let mut level = (1.0 + UNEVEN * wide(0x7769_6465, WIDE, 3)) * (1.0 + SPECK * speck);
                 if let Some(water) = water {
                     let z = self.z((u + 1.0).max(0.0) as usize, (v + 1.0).max(0.0) as usize);
                     let dry = ((f64::from(z) - water) / SOAKS).clamp(0.0, 1.0) as f32;
                     level *= WET + (1.0 - WET) * dry;
                 }
-                let tint = [1.0 + 0.03 * warm, 1.0, 1.0 - 0.03 * warm];
-                rgba.extend(tint.map(|t| (level * t).round().clamp(0.0, 255.0) as u8));
-                rgba.push((alpha * 255.0).round() as u8);
+                let warm = 0.03 * wide(0x7761_726d, WIDE * 1.7, 2);
+                let tint = [1.0 + warm, 1.0, 1.0 - warm];
+                let colour: [u8; 3] =
+                    std::array::from_fn(|k| (colour[k] * tint[k] * level * 255.0).round().clamp(0.0, 255.0) as u8);
+                for (pair, rgba) in pairs.iter().zip(&mut out) {
+                    rgba.extend(colour);
+                    rgba.push((second(shares, *pair) * 255.0).round() as u8);
+                }
             }
         }
-        Over { width, height, rgba }
+        out.into_iter().map(|rgba| Over { width, height, rgba }).collect()
+    }
+
+    /// How much of the ground each material is at `cell`, which is `at` in the
+    /// world: they add up to 1.
+    fn shares(&self, cell: [f64; 2], at: [f32; 2], tones: &[Option<Tones>]) -> Shares {
+        let [w, h] = self.cells();
+        let (c, r) = (cell[0].floor(), cell[1].floor());
+        let (u, v) = ((cell[0] - c) as f32, (cell[1] - r) as f32);
+        let mut mixed: Shares = [0.0; MAX_MATERIALS];
+        for (dc, dr, part) in
+            [(0.0, 0.0, (1.0 - u) * (1.0 - v)), (1.0, 0.0, u * (1.0 - v)), (0.0, 1.0, (1.0 - u) * v), (1.0, 1.0, u * v)]
+        {
+            let (c, r) = ((c + dc).max(0.0) as usize, (r + dr).max(0.0) as usize);
+            for (k, weight) in self.weights(c.min(w - 1), r.min(h - 1)).into_iter().enumerate() {
+                if matches!(tones.get(k), Some(Some(_))) {
+                    mixed[k] += f32::from(weight) / f32::from(FULL) * part;
+                }
+            }
+        }
+        let first = tones.iter().position(Option::is_some).unwrap_or(0);
+        let mixed = whole(mixed, first);
+        if mixed.iter().any(|&share| share >= 1.0) {
+            return mixed;
+        }
+        // Each leans into the others where it is mixed, most where it is half
+        // of what is there, and nowhere that it is not.
+        let leant: Shares = std::array::from_fn(|k| {
+            let room = 2.0 * mixed[k].min(1.0 - mixed[k]);
+            if room <= 0.0 {
+                return mixed[k];
+            }
+            let edge = fbm(0x6564_6765 + 0x101 * k as u32, [at[0] / BAY, at[1] / BAY, 0.0], 3);
+            (mixed[k] + edge * WANDER * 0.5 * room).max(0.0)
+        });
+        let most = leant.iter().copied().fold(0.0, f32::max);
+        whole(leant.map(|share| share * (share - most + SOFT).max(0.0)), first)
     }
 
     /// How often a picture `across` world units wide repeats over the sheet
@@ -173,21 +239,24 @@ impl Ground {
     }
 }
 
-/// Between the cells round `at`; one that has neither of the two is not asked.
-fn between(shares: &[Option<f32>], [w, h]: [usize; 2], at: [f64; 2]) -> f32 {
-    let (c, r) = (at[0].floor(), at[1].floor());
-    let (u, v) = ((at[0] - c) as f32, (at[1] - r) as f32);
-    let (mut sum, mut all) = (0.0, 0.0);
-    for (dc, dr, part) in
-        [(0.0, 0.0, (1.0 - u) * (1.0 - v)), (1.0, 0.0, u * (1.0 - v)), (0.0, 1.0, (1.0 - u) * v), (1.0, 1.0, u * v)]
-    {
-        let (c, r) = ((c + dc).max(0.0) as usize, (r + dr).max(0.0) as usize);
-        if let Some(s) = shares[r.min(h - 1) * w + c.min(w - 1)] {
-            sum += s * part;
-            all += part;
-        }
+/// `shares` made to add up to 1; all of it is `first` when there is nothing.
+fn whole(shares: Shares, first: usize) -> Shares {
+    let sum: f32 = shares.iter().sum();
+    match sum > 0.0 {
+        true => shares.map(|share| share / sum),
+        false => std::array::from_fn(|k| if k == first { 1.0 } else { 0.0 }),
     }
-    if all > 0.0 { sum / all } else { 0.0 }
+}
+
+/// How much of what `pair` shows is its second. Where neither lies it is
+/// half of each, and it comes to that without a step.
+fn second(shares: Shares, [a, b]: Pair) -> f32 {
+    if a == b {
+        return 0.0;
+    }
+    let rest = STAND_IN * (1.0 - shares[a] - shares[b]).max(0.0);
+    let all = shares[a] + shares[b] + rest;
+    if all > 0.0 { (shares[b] + rest / 2.0) / all } else { 0.0 }
 }
 
 /// The pairs a ground is drawn with, and for each of `pairs` which: one

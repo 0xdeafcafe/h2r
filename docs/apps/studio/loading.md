@@ -137,7 +137,7 @@ Play::begin_rest_copy -> Loads::take_play_copy -> matches? -> rest_copy
 
 | Case | What happens |
 |---|---|
-| background open of a map, package or new map, `live_world` on, nothing playing, native sandbox (`Pending::wanted`) | the copy starts at the offer |
+| background open of a map, package or new map, `game_start` `background`, nothing playing, native sandbox (`Pending::wanted`) | the copy starts at the offer |
 | store image, Halo 1 map, inline open (tests, `--serve`, replays) | none: the store launches without a copy, the rest as before |
 | the open is stopped, superseded or fails | the copy drops with the read; its file goes with it (`Ready`'s drop) |
 | another open starts before Play takes it | dropped (`Loads::supersede`, generation) |
@@ -177,7 +177,7 @@ own process has drawn the level ([level-view.md](level-view.md)). Its
 picture stays, and can be edited in, until the first game frame replaces it
 (`play::world_cut`, [game-view.md](game-view.md), "No loading screens").
 
-With Live World on, the interactive window starts one held game once it
+With `game_start` `background`, the interactive window starts one held game once it
 opens the game disc, while there is no level or paired session. Headless
 tools and `--no-disc` sessions skip this. The game initializes graphics, registers
 the module and builds the map catalogue. It waits before mounting any

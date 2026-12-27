@@ -29,7 +29,9 @@ Rebuild the game ─> cargo build ─┬─ errors ──> Error List           
    is admitted beside the others on the machine.
 2. **The old binary** is what starts again if the new one does not. Where
    cargo is about to write over it, it is copied to `h2-before` beside it
-   first.
+   first. On Windows cargo cannot write over a program that runs, so there
+   the game and the renderer always run from a copy of their build
+   (`play/running_copy.rs`).
 3. **Progress** is the status bar's line: the crate cargo is on, units done of
    all, and the time. The units are cargo's own count, from its progress
    line and its JSON messages (`Output`).

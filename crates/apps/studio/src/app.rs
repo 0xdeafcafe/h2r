@@ -556,6 +556,9 @@ pub enum Action {
     /// (`play::possession`): the object handle, or with none what is picked,
     /// else what the player looks at. It comes with the keys.
     TakeOver(Option<u32>),
+    /// Get in a vehicle the level places, by its block and entry: with
+    /// nobody playing, the game is started for it (`play::need`).
+    GetIn((scenario_edit::BlockKind, usize)),
     /// Out of the vehicle, or back to the player's own body.
     GiveBack,
     /// File > New scenario: build a starter map of the kind, called `title`,
@@ -2459,6 +2462,11 @@ impl App {
                 // Its picture is the World's, or the Game window's.
                 let shown = if self.front_page() == shell::Page::World || self.game_window.popped() { Ok(()) } else { self.open_page("world") };
                 if let Err(why) = shown.and_then(|()| crate::play::possession::take_over(self, unit)) {
+                    self.error(why);
+                }
+            }
+            Action::GetIn(entry) => {
+                if let Err(why) = crate::play::possession::get_in(self, entry) {
                     self.error(why);
                 }
             }

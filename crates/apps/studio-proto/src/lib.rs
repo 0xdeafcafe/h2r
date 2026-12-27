@@ -954,6 +954,10 @@ pub mod method {
     pub const VR_SAVE: &str = "vr.save";
     pub const VR_DISCARD: &str = "vr.discard";
     pub const GAME_SETTINGS: &str = "game.settings";
+    /// What needs the game, and starting it for one of them; what the
+    /// renderer and the game hold and took (api/game_link.rs).
+    pub const GAME_NEED: &str = "game.need";
+    pub const GAME_COST: &str = "game.cost";
     pub const PLAY_STATE: &str = "play.state";
     pub const GAME_PREVIEW: &str = "game.preview";
     pub const GAME_AUDIO: &str = "game.audio";

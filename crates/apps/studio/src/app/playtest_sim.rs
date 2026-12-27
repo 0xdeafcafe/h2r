@@ -242,7 +242,8 @@ impl Source for SimSource {
         let log = batch.dir.join("batch.log");
         let out = std::fs::File::create(&log).map_err(|e| format!("{}: {e}", log.display()))?;
         let err = out.try_clone().map_err(|e| e.to_string())?;
-        let mut cmd = Command::new(&self.h2);
+        let program = crate::play::running_copy::of(&self.h2).map_err(|e| e.to_string())?;
+        let mut cmd = Command::new(program);
         cmd.arg("sim")
             .arg("batch")
             .arg(&batch.batch_file)

@@ -413,6 +413,11 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 # priority.
 libc = { workspace = true }
 
+[target.'cfg(windows)'.dependencies]
+# The console (src/console_window.rs) and the sandbox of a generator
+# (src/asset_maker/app_container.rs).
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Isolation", "Win32_System_Console", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
+
 [dev-dependencies]
 # The UI screens' tests read the checkout's `ui` package docs
 # (game_core::ui_kit::data::docs, behind `testing`).

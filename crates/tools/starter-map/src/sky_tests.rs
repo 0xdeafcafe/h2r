@@ -2,7 +2,7 @@
 
 use content_kit::stage::Player;
 
-use super::{Dressed, FILE, Loaded, Worn, dress, from_package, keep, lamp, load, picture_file, read, read_worn, shown};
+use super::{Dressed, FILE, Loaded, Worn, dress, from_package, keep, kept, lamp, load, picture_file, read, read_worn, shown};
 use crate::template::{Kind, Template};
 use sky_edit::{Backdrop, Clock, Cut, GameCut, Kind as Layer, Orb, Path, Picture, Piece, Place, Sky, presets};
 
@@ -41,6 +41,25 @@ fn every_preset_makes_a_layout_the_kit_takes() {
         assert_eq!((dome.picture.width, dome.picture.height), (64, 32), "{name}");
         assert!(t.sky_for(Kind::Multiplayer).is_none(), "{name}: the base's sky would hide it");
     }
+}
+
+#[test]
+fn a_sky_that_did_not_change_is_drawn_once() {
+    let drawn = std::cell::Cell::new(0);
+    let evening = presets::named("golden evening").expect("a preset");
+    let draw = |sky: &Sky, eye| {
+        let make = || {
+            drawn.set(drawn.get() + 1);
+            Ok(small(sky))
+        };
+        kept(sky, eye, make).expect("a sky").worn.key
+    };
+    let first = draw(&evening, [1.0, 2.0, 3.0]);
+    assert_eq!((draw(&evening, [1.0, 2.0, 3.0]), drawn.get()), (first.clone(), 1));
+    // From another place its fog is another, and so is another sky.
+    draw(&evening, [1.0, 2.0, 4.0]);
+    assert_ne!(draw(&Sky::default(), [1.0, 2.0, 3.0]), first);
+    assert_eq!(drawn.get(), 3);
 }
 
 #[test]

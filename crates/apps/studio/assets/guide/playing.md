@@ -7,6 +7,7 @@ next: level = change what you found; devices = play on something else; wrong = w
 
 ## What is where
 - *Play*: Starts the level's game. It is *Pause* and *Resume* while you play
+- *Under the picture*: What the game is starting for, how far it is, and *Cancel*
 - *The arrow beside Play*: *Walk here*, *Simulate*, a round or a mission, and *Without the package*
 - *Played as*: The box after it. The game type, the bots and how well they play, and *Sandbox and loadout*
 - *Stop*: Ends it and gives you the level back. *Restart the game* begins it again
@@ -25,7 +26,7 @@ next: level = change what you found; devices = play on something else; wrong = w
 7. *Stop*: Press `Shift+F5`.
 
 ## Being somebody else
-- *Get in*: Right click a vehicle in the level's list. You are at its wheel, wherever it stands
+- *Get in*: Right click a vehicle in the level's list. You are at its wheel, wherever it stands. The game starts if it has to
 - *Take over*: Right click a squad, or somebody under *In the game* in Squads. You are the one who is alive
 - *What they can do*: `F7`, `F8` and `F9`, named under the picture. An Elite can cloak
 - *Give it back*: Press `Esc`, or choose *Game > Get out or give back*. Everybody in a vehicle gets out with you
@@ -46,6 +47,13 @@ next: level = change what you found; devices = play on something else; wrong = w
 
 ## What Cmd+S keeps
 Playing itself keeps nothing. `Cmd+S` still saves what you have edited.
+
+## When the game runs
+- Looking at a level and changing it needs no game. It starts when you play, drive something or read what is live.
+- It may start early while your Mac is idle, so that Play is quick. Turn that off with *Game > Start the game > Get the game ready early*.
+- It ends when nothing has used it for a few minutes. The level stays where it was.
+- *Game > Start the game > Start the game with the level* has it always there. It takes more memory.
+- *Game > Inspect > Session* shows the memory it takes, and the picture's.
 
 ## What the game can't do
 - Some changes need the level loaded again, or the game started again. New bots come with the next start.

@@ -720,7 +720,7 @@ impl Launch {
             writeln!(out, "studio: {} It starts without {set}; rebuild h2 to have it.", super::h2_settings::older(set.split('=').next().unwrap_or(set)))?;
         }
         let err = out.try_clone()?;
-        std::process::Command::new(prog)
+        std::process::Command::new(super::running_copy::of(&prog)?)
             .args(args)
             // A store-built sandbox must reach the level backend even when
             // the parent inherited an override. Explicit copies follow.
