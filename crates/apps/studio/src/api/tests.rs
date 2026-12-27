@@ -312,6 +312,10 @@ fn converted_halo3(app: &mut App, t: &Temp) {
 
 /// What a method's example needs before it runs.
 fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
+    if name.starts_with("upscale.") {
+        // Never fall back to a configured disc in a catalogue example.
+        app.set_halo2_fallback(Some(t.path("example.map")));
+    }
     if name == m::SHELL_MENU {
         api.window = true;
         app.window_menus.enabled.push(crate::app::commands::menu_bar::WindowItem::SnapGrid);
@@ -2666,6 +2670,10 @@ fn run_examples(tag: &str, methods: &[MethodDef]) -> Vec<&'static str> {
                 assert_eq!(e.data.unwrap()["lane"], lane);
             }
             (Some(_), Ok(v)) => panic!("{} is planned but answered {v}", d.name),
+            // Each example starts with no estimate, active job or built picture.
+            (None, Err(e))
+                if matches!(d.name, "upscale.start" | "upscale.stop" | "upscale.compare")
+                    && e.code == code::REFUSED => {}
             // No renderer on this machine: the snapshot says so.
             (None, Err(e))
                 if matches!(d.name, m::VIEW_SNAPSHOT | m::MODEL_RENDER | m::MARKERS_RENDER | m::BLOCKOUT_RENDER | m::SHELL_CAPTURE | m::REFERENCE_CAPTURE | m::CLOUDS_RENDER) && e.code == code::NO_GPU => {}

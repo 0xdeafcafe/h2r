@@ -192,6 +192,9 @@ impl Upscale {
                 match result {
                     Ok(report) => {
                         s.phase = if build { "done" } else { "estimated" };
+                        s.progress.written = report.written;
+                        s.progress.reused = report.reused;
+                        s.progress.refused = report.refused;
                         s.report = Some(report);
                         if build {
                             revision.fetch_add(1, Ordering::Release);
