@@ -100,6 +100,9 @@ fn hint(tool: &TerrainTool) -> String {
         ShapeTool::Copy => "Drag to where the copy goes. Option and a press picks other ground.".into(),
         ShapeTool::PullUp => format!("Press on the ground and drag up, or down to push it in. {SIZE}"),
         ShapeTool::Slice => "Drag a line. The ground on its left moves.".into(),
+        ShapeTool::Mirror if tool.ways.things => {
+            "Drag a line through the middle. What is on its left is copied over the rest, with what stands on it.".into()
+        }
         ShapeTool::Mirror => "Drag a line through the middle. What is on its left is copied over the rest.".into(),
         ShapeTool::Water if tool.sheet().is_some_and(|s| s.ground().water().is_some()) => {
             "Press anywhere and drag up or down to raise or lower the water. Hold Ctrl and press to take it away.".into()
@@ -208,6 +211,12 @@ fn options(ui: &Ui, tool: ShapeTool, w: &mut Ways, here: f32) {
             one(ui, "ground-symmetry", Tip::new("Copies", "How the other half is turned"), &SYMMETRIES, &mut w.symmetry);
             let tip = Tip::new("Blend", "How wide the two halves run into each other along the line");
             land::number(ui, "ground-seam", tip, usual.seam, &mut w.seam, |n| n.ends([0.0, 32.0]).unit(units));
+            let does = "Weapons, vehicles, starts, goals, scenery and plants go onto the other half too, in place of what stands there";
+            ticked(ui, "ground-things", Tip::new("Takes along", does), "What stands there", &mut w.things);
+            if w.things {
+                let does = "What is red's on the one half is blue's on the other";
+                ticked(ui, "ground-swap", Tip::new("Teams", does), "Red and blue change over", &mut w.swap);
+            }
         }
         ShapeTool::Copy => {
             let tip = Tip::new("Turn", "How far round the copy is turned. The blue handle on its rim turns it too");
@@ -230,6 +239,15 @@ fn options(ui: &Ui, tool: ShapeTool, w: &mut Ways, here: f32) {
         let tip = Tip::new("Mirror as I go", "Does the same on the other side of the map");
         one(ui, "ground-halves", tip, &HALVES, &mut w.halves);
     }
+}
+
+/// Something that is on till it is taken off.
+fn ticked(ui: &Ui, id: &str, tip: Tip<'_>, words: &str, on: &mut bool) {
+    let does = tip.does;
+    let put_back = land::property(ui, id, tip, (!*on).then_some("on"), |_| {
+        button::check(ui, id, &Tip::new(words, does), on, false, None);
+    });
+    *on |= put_back;
 }
 
 fn wall(ui: &Ui, w: &mut Ways) {

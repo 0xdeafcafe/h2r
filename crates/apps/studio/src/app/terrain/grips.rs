@@ -313,6 +313,7 @@ impl DeskMut<'_> {
         // What stands there is measured from the ground as it was, not from
         // the ground without the step.
         let was = Stood::on(sheet.ground());
+        let half = super::halves::last_half(sheet);
         let undone = match sheet.undo(&clock) {
             Ok(change) => change.map(|c| c.blocks).unwrap_or_default(),
             Err(why) => return self.error(why),
@@ -322,6 +323,7 @@ impl DeskMut<'_> {
                 self.terrain.gesture = Some(Gesture::Trial { from, grip: Some((which, op)), ops, edit });
                 self.terrain.stood = Some(was);
                 self.terrain.changed(&[undone, blocks].concat());
+                self.terrain.copies.held = self.terrain_uncopy(half);
             }
             Err(why) => {
                 let back = sheet.redo(&clock).err();

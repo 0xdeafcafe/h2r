@@ -24,6 +24,7 @@ mod collision;
 mod flocks;
 mod fog;
 mod ground;
+mod halves;
 mod level;
 mod multi;
 mod names;
@@ -35,9 +36,10 @@ mod slide;
 pub(crate) mod stood;
 mod volume_edit;
 pub use area::AreaFrom;
+pub use halves::{HalfCopy, Halved};
 pub use level::LevelWrites;
 pub use multi::FieldEdit;
-pub use props::{GROUND_LIFT, yaw_towards};
+pub use props::{CARRIED, GROUND_LIFT, yaw_towards};
 pub use slide::{SlideHit, SlideOffsets, SlideOpts, ray_marker_box};
 pub use read::{
     ReadMap, ReadOptions, ReadStage, SUPERSEDED, package_source, read_map, read_map_offering,

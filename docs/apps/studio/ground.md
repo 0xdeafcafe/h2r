@@ -443,7 +443,7 @@ The renderer's own process does the same without being told the parts
 | Copy | the first press picks the ground, a drag places the copy: turned, mirrored, larger or taller as the pane says | Option picks other ground |
 | Pull up | up, or down to push in | |
 | Slice | a line: the ground on its left moves | |
-| Mirror | a line: what is on its left is copied over the rest | |
+| Mirror | a line: what is on its left is copied over the rest, with what stands on it ([Mirror](#mirror)) | |
 | Water | sets the ground's water level: at the ground one presses, then up and down with the drag. In the water it goes on from the height it has | Ctrl takes the water away |
 | Lock | keeps ground as it is | Ctrl lets it go |
 
@@ -458,6 +458,35 @@ checks: holes, and how much of the ground each vehicle cannot climb. **In the
 built map** says whether the map has the ground as it is. Its buttons are
 **Build it in**, once the level is saved, and **Take the floor plate away**,
 while there is one.
+
+### Mirror
+
+Mirror copies the ground on the left of its line, and what stands there, over
+the other half: as in a mirror, or turned half round about the middle of the
+line (`app/terrain/halves.rs`, `scenario_edit::Session::copy_half`). **Takes
+along** and **Teams** in its pane turn the things and the change of teams off.
+
+| What | On the other half |
+|---|---|
+| Weapons, vehicles, items, crates, scenery, machines, controls, lights, sounds, decals, creatures, plants | gone, and those of the kept half in their place, facing the other way round and as far over the ground |
+| Starts, flags and bombs | the same, red's as blue's and blue's as red's. Other teams, and what is nobody's, stay whose they are |
+| A teleporter, a territory or a hill all on the kept half | another one: its channel, its number or its hill is the next that is free. One on both halves stays one |
+| A hill past the eighth | left out, and said: the game counts 8 |
+| A lap's checkpoints | go on from the kept half's last, backwards in a mirror |
+| A flag's area and label | go along |
+| What stands within a quarter of a unit of a mirror's line, or of the middle of a half turn | stays, and is in both halves |
+| What would be past the end of the ground sheet there | stays where it is, and is not copied |
+| Trigger volumes, squads, flocks, water, buildings of the block-out | stay as they are |
+
+A copy has no name for scripts, and a copied device is in its first one's
+group. The things are a step of the level and the ground one of the ground:
+Undo and Redo with Ground in hand take both, and a handle of the line takes the
+things to where it then is (**Test**
+`a_mirror_takes_what_stands_there_along_and_one_undo_takes_both_back`,
+`its_handles_take_the_things_to_the_new_line_and_escape_leaves_them`). Where
+the ground is the same on both halves already, the things still go, and are a
+step alone. When something else in the level was changed since, they stay at
+Undo, and the editor says so.
 
 ### Handles
 

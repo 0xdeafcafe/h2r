@@ -143,6 +143,25 @@ fn a_call_is_one_step_and_none_of_it_goes_in_when_a_part_cannot() {
 }
 
 #[test]
+fn a_mirror_says_what_it_stood_on_the_other_half() {
+    let t = Temp::new("terrain-things");
+    let (mut api, mut app) = (Api::new(), app(&t));
+    setup(&mut api, &mut app);
+    let refused = api.call(&mut app, m::TERRAIN_DO, json!({"ops": [hill(3.0)], "things": true})).unwrap_err();
+    assert!(refused.message.contains("only a mirror"), "{}", refused.message);
+    let weapons = |app: &crate::App| app.session.scenario().unwrap().block(scenario_edit::BlockKind::Weapons).len();
+    let was = weapons(&app);
+    // Both weapons are on the right of this line, and go.
+    let line = json!({"op": "mirror", "line": [[-1.0, -30.0], [-1.0, 30.0]]});
+    let done = call(&mut api, &mut app, m::TERRAIN_DO, json!({"ops": [hill(3.0), line], "things": true, "swap_teams": false}));
+    assert_eq!(done["things"]["left_out"], json!(0));
+    assert!(done["things"]["taken"].as_u64().unwrap() >= was as u64 && was > 0);
+    assert_eq!(weapons(&app), 0);
+    call(&mut api, &mut app, m::TERRAIN_UNDO, json!({}));
+    assert_eq!(weapons(&app), was);
+}
+
+#[test]
 fn the_last_step_is_changed_by_its_handles_and_stays_one_step() {
     let t = Temp::new("terrain-adjust");
     let (mut api, mut app) = (Api::new(), app(&t));

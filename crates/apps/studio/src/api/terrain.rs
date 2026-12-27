@@ -19,7 +19,7 @@ use crate::app::world_tool::WorldTool;
 const MOST_OPS: usize = 64;
 
 const STATE_PARAMS: &str = r#"{"offers?":"boolean"}"#;
-const STATE_RESULT: &str = r#"{"map":"string","ground":"{at,blocks,size,of,z,water,layers,steps,last,holes,cannot_climb,counted,in_map}|null","plate":"[string]","opening":"{done,of}|null","running":"{name,done,of}|null","problem":"string|null","game_refused":"string|null","built_stays":"string|null","tool":"{hand,tool,size,strength,soft,layer,things,picked}","handles":"[{handle,at}]","can_undo":"boolean","can_redo":"boolean","offers?":"[{material,kind}]"}"#;
+const STATE_RESULT: &str = r#"{"map":"string","ground":"{at,blocks,size,of,z,water,layers,steps,last,holes,cannot_climb,counted,in_map}|null","plate":"[string]","opening":"{done,of}|null","running":"{name,done,of}|null","problem":"string|null","game_refused":"string|null","built_stays":"string|null","tool":"{hand,tool,size,strength,soft,layer,things,picked}","handles":"[{handle,at}]","can_undo":"boolean","can_redo":"boolean","things?":"{copied,taken,left_out}","offers?":"[{material,kind}]"}"#;
 
 const STATE: MethodDef = def(
     m::TERRAIN_STATE,
@@ -63,8 +63,8 @@ const BUILD: MethodDef = def(
 
 const DO: MethodDef = def(
     m::TERRAIN_DO,
-    "Change the ground: raise, dig, smooth, cut, paint or weather it, as one step of Undo. Each of `ops` is a change to a ground (docs/apps/studio/ground.md, \"Operations\"): stroke, ramp, stamp, mirror, slice, extrude, lock, water, paint, fill, erode, regenerate, join, unjoin. All of them go in or none does. `name` is what Undo calls the step. An erode or a regenerate goes alone and runs a step a frame: terrain.state says how far it is, terrain.stop ends it there. INVALID_PARAMS for a change that does not read or that the ground cannot take, REFUSED with no sheet or while something else is under way",
-    r#"{"ops":"[{op,...}] (1 to 64)","name?":"string"}"#,
+    "Change the ground: raise, dig, smooth, cut, paint or weather it, as one step of Undo. Each of `ops` is a change to a ground (docs/apps/studio/ground.md, \"Operations\"): stroke, ramp, stamp, mirror, slice, extrude, lock, water, paint, fill, erode, regenerate, join, unjoin. All of them go in or none does. `name` is what Undo calls the step. With `things`, a mirror stands what is on the half it keeps on the other half too, in place of what stands there: placements, starts, goals and plants, with red and blue changed over unless `swap_teams` is false. `things` in the reply counts them. An erode or a regenerate goes alone and runs a step a frame: terrain.state says how far it is, terrain.stop ends it there. INVALID_PARAMS for a change that does not read or that the ground cannot take, REFUSED with no sheet or while something else is under way",
+    r#"{"ops":"[{op,...}] (1 to 64)","name?":"string","things?":"boolean","swap_teams?":"boolean"}"#,
     STATE_RESULT,
     r#"{"ops":[{"op":"stroke","brush":{"raise":{"by":3}},"path":[[0,0],[8,0]],"radius":6}],"name":"Hill"}"#,
 );
@@ -343,8 +343,15 @@ fn change(app: &mut App, p: &P) -> Reply {
     if name.trim().is_empty() || name.chars().count() > 64 {
         return Err(invalid("name: 1 to 64 characters"));
     }
-    app.desk_mut().terrain_do(&name, ops).map_err(invalid)?;
-    Ok(state(app))
+    if !(p.has("things") && p.bool("things")?) {
+        app.desk_mut().terrain_do(&name, ops).map_err(invalid)?;
+        return Ok(state(app));
+    }
+    let swap = !p.has("swap_teams") || p.bool("swap_teams")?;
+    let done = app.desk_mut().terrain_do_halves(&name, ops, swap).map_err(invalid)?;
+    let mut out = state(app);
+    out["things"] = json!({"copied": done.copied, "taken": done.taken, "left_out": done.left_out});
+    Ok(out)
 }
 
 fn named(name: &str) -> Result<Look, agent_proto::RpcError> {

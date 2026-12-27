@@ -32,12 +32,14 @@ use crate::viewport::desk::DeskMut;
 
 pub mod coat;
 pub mod grips;
+mod halves;
 pub mod sheet;
 mod stand;
 #[cfg(test)]
 mod tests;
 
 use grips::Which;
+use halves::Copies;
 use sheet::{Opening, Recipe, Sheet, Step};
 use stand::Stood;
 
@@ -358,6 +360,9 @@ pub struct Ways {
     pub reach: Option<f32>,
     pub symmetry: Symmetry,
     pub seam: f32,
+    /// Mirror takes what stands there along, and changes red and blue over.
+    pub things: bool,
+    pub swap: bool,
     /// How Copy lays the ground down: turned so many degrees, turned over,
     /// larger, and so much taller, or as much as it is larger.
     pub turn: f32,
@@ -396,6 +401,8 @@ impl Default for Ways {
             reach: None,
             symmetry: Symmetry::Mirror,
             seam: 4.0,
+            things: true,
+            swap: true,
             turn: 0.0,
             flip: false,
             scale: 1.0,
@@ -529,6 +536,8 @@ pub struct TerrainTool {
     /// The key of the level's step that moves what stands on the ground, so
     /// a row of them is one.
     carry: Option<u64>,
+    /// What stood on one half of the map and went onto the other.
+    copies: Copies,
     under: Option<((u64, [u32; 3], usize), Under)>,
     climbers: Vec<Climber>,
     counted: BTreeMap<BlockId, Counted>,
@@ -566,6 +575,7 @@ impl Default for TerrainTool {
             run: None,
             stood: None,
             carry: None,
+            copies: Copies::default(),
             under: None,
             climbers: Vec::new(),
             counted: BTreeMap::new(),
@@ -657,11 +667,11 @@ impl TerrainTool {
     }
 
     pub fn can_undo(&self) -> bool {
-        !self.busy() && self.sheet.as_ref().is_some_and(|s| s.undo_name().is_some())
+        !self.busy() && (self.copies.has_alone(true) || self.sheet.as_ref().is_some_and(|s| s.undo_name().is_some()))
     }
 
     pub fn can_redo(&self) -> bool {
-        !self.busy() && self.sheet.as_ref().is_some_and(|s| s.redo_name().is_some())
+        !self.busy() && (self.copies.has_alone(false) || self.sheet.as_ref().is_some_and(|s| s.redo_name().is_some()))
     }
 
     /// The brush of the tool in hand.
@@ -1106,6 +1116,7 @@ impl DeskMut<'_> {
         g.uncounted.clear();
         g.layer = 0;
         g.picked = Default::default();
+        g.copies = Copies::default();
     }
 
     /// Ground's or Paint's pointer on the sheet, or neither. What was under
@@ -1342,6 +1353,9 @@ impl DeskMut<'_> {
         let clock = self.session.step_clock();
         let Some(sheet) = self.terrain.sheet.as_mut() else { return Ok(()) };
         let kept = sheet.keep(step, edit, Some(&clock));
+        if kept {
+            self.terrain.copies.undone.clear();
+        }
         if !kept && self.terrain.stood.is_none() {
             return Ok(());
         }
@@ -1643,6 +1657,12 @@ impl DeskMut<'_> {
     pub(crate) fn terrain_up(&mut self) {
         let Some(gesture) = self.terrain.gesture.take() else { return };
         self.terrain.said = None;
+        // A mirror taken up again takes along what it did, else what is asked.
+        let held = self.terrain.copies.held.take().map(|c| c.half.swap_teams);
+        let things = match gesture {
+            Gesture::Trial { grip: Some(_), .. } => held,
+            _ => self.terrain.ways.things.then_some(self.terrain.ways.swap),
+        };
         let (name, ops, edit) = match gesture {
             Gesture::Stroke { name, drag } => (name, vec![Op::Stroke(drag.stroke().clone())], drag.finish()),
             Gesture::Lift { drag, .. } => {
@@ -1672,8 +1692,14 @@ impl DeskMut<'_> {
                 Err(why) => self.error(format!("the other half stays as it was: {why}")),
             }
         }
+        let mirrors = things.filter(|_| matches!(ops[..], [Op::Mirror(_)])).map(|swap| (swap, ops.clone()));
+        let before = self.terrain_steps();
         if let Err(why) = self.terrain_keep(Step::new(name, ops), edit) {
-            self.error(why);
+            return self.error(why);
+        }
+        if let Some((swap, ops)) = mirrors {
+            let alone = self.terrain_steps() == before;
+            self.terrain_copy_drawn(&ops, swap, alone);
         }
     }
 
@@ -1701,6 +1727,8 @@ impl DeskMut<'_> {
             Ok(blocks) => self.terrain.changed(&blocks),
             Err(why) => self.error(why),
         }
+        let held = self.terrain.copies.held.take();
+        self.terrain_copy_again(held);
         true
     }
 
@@ -1736,9 +1764,13 @@ impl DeskMut<'_> {
         if self.terrain.busy() {
             return self.info("the ground is still changing");
         }
+        if self.terrain_step_alone(undo) {
+            return;
+        }
         let clock = self.session.step_clock();
         let step = |sheet: &mut Sheet, undo: bool| if undo { sheet.undo(&clock) } else { sheet.redo(&clock) };
         let Some(sheet) = self.terrain.sheet.as_mut() else { return };
+        let undone = halves::last_half(sheet).filter(|_| undo);
         let name = if undo { sheet.undo_name() } else { sheet.redo_name() }.unwrap_or_default().to_owned();
         let edit = match step(sheet, undo) {
             Ok(Some(change)) => {
@@ -1757,8 +1789,17 @@ impl DeskMut<'_> {
             }
             return self.error(why);
         }
+        // What went onto the other half goes before the rest goes back with
+        // the ground, and comes again after it.
+        if let Some(copied) = self.terrain_uncopy(undone) {
+            self.terrain.copies.undone.push(copied);
+        }
         if edit.moves_ground() {
             self.terrain_moved(&edit.inverse());
+        }
+        if !undo {
+            let again = self.terrain.sheet.as_ref().and_then(halves::last_half);
+            self.terrain_recopy(again);
         }
         self.info(format!("{} {name} in the ground", if undo { "undid" } else { "redid" }));
     }
