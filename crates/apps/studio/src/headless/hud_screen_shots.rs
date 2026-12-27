@@ -7,6 +7,7 @@ use super::*;
 use crate::app::frame::{Link, Scope};
 use crate::app::graph::Address;
 use crate::app::pieces::Show;
+use crate::app::ui_screens::browse::{Browse, Root};
 use crate::app::{Action, App};
 use crate::script::{Button, Step};
 use dear_imgui_rs::Key;
@@ -141,7 +142,6 @@ fn a_packages_hud_opens_on_the_same_screen() {
 
 #[test]
 fn a_screen_of_ours_opens_on_its_picture() {
-
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
         return;
@@ -158,4 +158,10 @@ fn a_screen_of_ours_opens_on_its_picture() {
     h.frames(&mut app, 3).unwrap();
     assert!(app.shapes_shown());
     shot(&mut h, &mut app, "ours-shapes");
+
+    // And back to all of them.
+    h.step(&mut app, &Step::Click("##hud-all-screens".into(), Button::Left)).unwrap();
+    h.frames(&mut app, 3).unwrap();
+    assert_eq!(app.flat_front(), None, "no one screen is in front");
+    assert_eq!(app.ui_screens.gallery.at, Some(Browse::root(Root::Ours)));
 }

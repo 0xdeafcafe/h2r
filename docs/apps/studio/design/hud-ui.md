@@ -56,7 +56,8 @@ menu has one shape.
 | Drag | Moves it by whole pixels. Shift keeps it on one line, Command does not snap |
 | Drag a grip | Sizes it, where the tag has a size for it |
 | Double click, Return | Its text is typed in Properties; a picture opens |
-| Right click | Copy, delete, hold to another corner, put back |
+| Right click | Copy, delete, hold to another corner, put back. A picture is made again, or another added to its bitmap |
+| **All screens**, on a menu | Goes back to the pictures of every screen |
 | Wheel, pinch | Zooms on the pointer |
 | Middle drag, Space drag | Pans |
 
@@ -77,6 +78,9 @@ arrow held down.
 | A package's message, prompt, banner or mark | No: the game places it | No |
 
 What can't be done says why in its tooltip and in the status bar.
+
+A menu of the game with a 3D scene behind it draws the scene part by part as it
+loads (`App::menu_scene_step`), and says so on the picture until it is whole.
 
 ## Every shape
 

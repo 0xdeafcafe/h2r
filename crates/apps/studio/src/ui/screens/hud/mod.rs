@@ -26,6 +26,7 @@ use super::{model, tag};
 use crate::app::package_hud::PackageHudAction;
 use crate::app::pieces::{Check, Front, Piece, Show, Sort, key_of};
 use crate::app::shell::Page;
+use crate::app::ui_screens::browse::{Browse, Root};
 use crate::app::ui_screens::edit::EditAction;
 use crate::app::{Action, App, BlockOp, frame, tag_api};
 use crate::ui::interact;
@@ -121,6 +122,16 @@ impl Default for Desk {
     fn default() -> Self {
         Self { run: Run::default(), outlines: true, peek: false, type_it: false }
     }
+}
+
+/// Back to the screens this one was opened from, ours or the game's.
+fn all_screens(cx: &mut Cx<'_, '_>, front: &Front) {
+    cx.app.frame.chain.restore(None);
+    if let Err(why) = cx.app.open_page("ui") {
+        return cx.app.error(why);
+    }
+    let root = if matches!(front, Front::Ours(_)) { Root::Ours } else { Root::Retail };
+    cx.actions.push(Action::UiBrowse(Some(Browse::root(root))));
 }
 
 impl Desk {
@@ -286,6 +297,12 @@ impl Hud {
 
     fn piece_tools(&mut self, cx: &mut Cx<'_, '_>, f: &Facts) {
         let ui = cx.ui;
+        if f.front.is_menu() {
+            if Tool::new("hud-all-screens", Icon::Back, "All screens", "Goes back to the pictures of every screen").show(ui) {
+                all_screens(cx, &f.front);
+            }
+            bar::gap(ui);
+        }
         if Tool::new("hud-snap", Icon::Snap, "Snap", "A drag stops at the edges and middles of the other pieces").key(Bound::Own("S")).on(self.canvas.view.snaps).show(ui) {
             self.canvas.view.snaps ^= true;
         }

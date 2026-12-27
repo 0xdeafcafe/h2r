@@ -8,10 +8,12 @@ use dear_imgui_rs::TextureId;
 use hud_edit::place::Frame;
 
 use super::{COPIES, DELETES, Desk, Facts, shape};
+use crate::app::image_gen::ImageAction;
 use crate::app::map_pack::Picture;
 use crate::app::pieces::{Front, Piece, SIZE, Show, key_of};
 use crate::app::shapes::Sheet;
 use crate::app::ui_screens::edit::EditAction;
+use crate::app::ui_screens::scene::Step;
 use crate::app::{Action, App, Pick};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::flat::{self, Flat, Hit, Part};
@@ -41,6 +43,8 @@ pub(super) struct Canvas {
     shown: Option<((Front, Show, u64), Arc<Picture>)>,
     /// A drag has sent its first step.
     dragging: bool,
+    /// Parts of the menu's 3D scene are still to come.
+    waits: bool,
 }
 
 /// What stands in the document, or why nothing does.
@@ -201,6 +205,11 @@ impl Canvas {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk) {
         let ui = cx.ui;
         let corner = ui.cursor_screen_pos();
+        // One part of a menu's 3D scene a frame, so the window keeps moving.
+        self.waits = f.front.is_menu() && cx.app.menu_scene_step() != Step::Done;
+        if self.waits {
+            crate::perf::keep_drawing("menu scene");
+        }
         let show = if desk.peek { Show::Before } else { cx.app.board.show };
         let every = !desk.peek && cx.app.shapes_shown();
         let sheet = if every { cx.app.flat_shapes(&f.front) } else { None };
@@ -321,6 +330,17 @@ impl Canvas {
         } else if MenuRow::new("hud-menu-back", "Put it back").does("Makes the piece as it was before any edit").icon(Icon::Undo).off(off).show(ui) {
             cx.actions.extend(App::piece_put_back(&f.front, p));
         }
+        if let Some((bitmap, image)) = image_of(cx.app, &f.front, p) {
+            menu::rule(ui);
+            let does = "Opens the bitmap at the picture it draws, to have another made there";
+            if MenuRow::new("hud-menu-make", "Make its picture again").does(does).icon(Icon::Picture).show(ui) {
+                cx.actions.push(Action::Image(ImageAction::Open { bitmap: bitmap.clone(), image }));
+            }
+            let does = "Adds a picture of the same size to the bitmap, and opens it to be made. The piece keeps the one it has";
+            if MenuRow::new("hud-menu-make-new", "Add a picture to its bitmap").does(does).icon(Icon::Add).show(ui) {
+                cx.actions.push(Action::Image(ImageAction::NewSlot { bitmap, like: image }));
+            }
+        }
         menu::rule(ui);
         if MenuRow::new("hud-menu-delete", "Delete").does(DELETES).icon(Icon::Delete).key(Bound::Own("Delete")).danger().off(f.fixed()).show(ui) {
             desk.copy(cx, f, true);
@@ -341,7 +361,9 @@ impl Canvas {
                 let no_fonts = if matches!(f.front, Front::Package(_)) {
                     cx.app.source().is_none()
                 } else if hud { cx.app.hud.shot().is_some_and(|s| !s.picture.fonts_found) } else { cx.app.ui_screens.shot().is_some_and(|s| !s.from_disc) };
-                if no_fonts {
+                if self.waits {
+                    say(None, "Its 3D scene is loading");
+                } else if no_fonts {
                     say(Some(Level::Warning), if hud { "The disc's fonts were not found: texts are boxes" } else { "Drawn without the disc: its pictures and fonts are stand-ins" });
                 }
             }
@@ -362,14 +384,20 @@ impl Canvas {
 
 /// The bitmap `p` draws, by its tag's name.
 pub(super) fn bitmap_of(app: &mut App, front: &Front, p: &Piece) -> Option<String> {
+    image_of(app, front, p).map(|(path, _)| path)
+}
+
+/// The bitmap `p` draws and which image of it. A HUD's piece has one for each
+/// shape of the screen, so it answers the first.
+fn image_of(app: &mut App, front: &Front, p: &Piece) -> Option<(String, usize)> {
     if matches!(front, Front::Package(_)) {
         return None;
     }
     if front.is_menu() {
-        return app.ui_screens.widget_bitmap(&p.id).map(|(path, _)| path);
+        return app.ui_screens.widget_bitmap(&p.id);
     }
     let bitmap = app.hud.session.as_ref()?.hud()?.widget(key_of(&p.id)?)?.bitmap()?;
-    app.shown_tags().tag(bitmap).map(|t| t.name.clone())
+    app.shown_tags().tag(bitmap).map(|t| (t.name.clone(), 0))
 }
 
 /// The state a menu is shown in, and what else it can be shown in.
