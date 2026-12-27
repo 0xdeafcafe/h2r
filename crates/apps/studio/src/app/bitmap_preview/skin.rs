@@ -11,6 +11,7 @@ use bitmap_edit::unwrap::{self, FaceName, Lay, Line, Lines, Unwrap};
 use bitmap_edit::{MeshFace, MeshHit, MeshMap};
 use scenario_edit::geometry::{self, Camera};
 
+use super::shared::Shared;
 use super::{App, GraphKey, Mesh, Shape, Subject, shape_mesh};
 use crate::app::art_reads::Got;
 use crate::app::model_view::{self, Orbit};
@@ -66,6 +67,9 @@ pub(crate) struct Skin {
     /// ([`Skin::named`]).
     pub(super) parts: Vec<String>,
     pub(super) part_of: Vec<Option<u16>>,
+    /// What of the picture is worn in more places than one
+    /// ([`Skin::shared`]).
+    pub(super) shared: Option<Shared>,
 }
 
 /// The lines round a face, or round the piece it is in.
@@ -169,7 +173,7 @@ impl Skin {
                 stretched.push((at, colour));
             }
         }
-        Ok(Skin {
+        let mut skin = Skin {
             faces,
             bounds,
             map,
@@ -182,8 +186,11 @@ impl Skin {
             triangles,
             parts: Vec::new(),
             part_of: Vec::new(),
+            shared: None,
             unwrap,
-        })
+        };
+        skin.shared = skin.count_shared();
+        Ok(skin)
     }
 
     /// The face at `pixel` of the picture, and with `last` the next one that

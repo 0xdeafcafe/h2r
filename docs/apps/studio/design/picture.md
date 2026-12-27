@@ -85,6 +85,7 @@ name: see-through, shine, or team colour.
 |---|---|
 | **Flat**, **Both**, **Model** | The picture, both, or what wears it. Tab goes to the next while the pointer is on either. Paint starts flat and Wrap with both, and each keeps its own |
 | A stroke | On either side, into the same layer. What is under the pointer has its ring on both |
+| **Both sides wear these dots** | At the foot of the model: where else the dot under the pointer is worn, and with the pointer on neither side, whether the picture is worn in more places than one. Every other place that wears the dot has a ring too. The pointer on these words outlines all that has another like it |
 | The bar between | Gives either side more room. A double click halves them |
 | A mark that is not put down | Is on the picture, so **Model** has both sides until it is |
 

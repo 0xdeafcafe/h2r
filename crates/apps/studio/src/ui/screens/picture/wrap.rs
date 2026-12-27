@@ -9,8 +9,9 @@ use std::sync::Arc;
 
 use bitmap_edit::unwrap::{Line, Look};
 use bitmap_edit::{MeshHit, Rect};
-use dear_imgui_rs::{Key, TextureId};
+use dear_imgui_rs::{Key, TextureId, Ui};
 
+use super::chip::Chip;
 use super::hand::{Hand, Hold, Source};
 use super::sheet::{How, STILL, Sheet, begin_on, ink, level};
 use super::stripe::{Bands, Pointer, Way};
@@ -25,7 +26,7 @@ use crate::ui::kit::easel::Mark;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::stage::{Over, Stage};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{self as t, size};
+use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::unwrap::{self, Unwrapped, Ways};
 use crate::ui::screens::parts::texels;
 use crate::ui::shell::Cx;
@@ -132,6 +133,8 @@ pub(super) struct Wrap {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Of {
     Stripe,
+    /// What is worn in more places than one.
+    Shared,
 }
 
 struct Outlined {
@@ -418,6 +421,9 @@ impl Wrap {
             (Some(skin), Some(on)) => skin.ring(&orbit, size, &on, wide(hand) / skin.map.pixels_per_unit().max(1e-6)),
             _ => Vec::new(),
         };
+        // And everywhere else that wears the same dot.
+        let dot = met.map(|m| m.pixel).or(sheet.pointer()).filter(|_| works);
+        let places = skin.as_ref().zip(dot).map(|(s, dot)| s.worn_at(dot)).unwrap_or_default();
         let eye = Eye { orbit, size, room };
         let shift = ui.io().key_shift();
         let reads = match &skin {
@@ -429,6 +435,14 @@ impl Wrap {
         if let (Some(skin), Some(o)) = (&skin, &self.outlined) {
             over.extend(skin.seen(&o.lines, &orbit, size).into_iter().map(|[from, to]| Over::Line { from, to, ink: t::ACCENT }));
         }
+        if let Some(skin) = &skin {
+            let own = met.or(there).map(|m| m.at);
+            let wide = wide(hand) / skin.map.pixels_per_unit().max(1e-6);
+            for place in places.iter().filter(|p| own.is_none_or(|own| apart(own, p.at) > 1.0 / skin.map.pixels_per_unit().max(1e-6))) {
+                let ring = skin.ring(&orbit, size, place, wide);
+                over.extend(ring.windows(2).map(|p| Over::Line { from: p[0], to: p[1], ink: t::LINK }));
+            }
+        }
         over.extend(ring.windows(2).map(|p| Over::Line { from: p[0], to: p[1], ink: t::TEXT }));
         over.extend(reads.windows(2).map(|p| Over::Line { from: p[0], to: p[1], ink: t::ACCENT }));
         if let Doing::Line { from } = self.doing {
@@ -437,6 +451,10 @@ impl Wrap {
         }
         let tip = Tip::new("What wears it", "The brush paints on it, through to the picture. Drag beside it, or with Space held, to turn it");
         let hit = Stage { id: KEY, tip, picture, icon: Icon::Picture, words: &words, busy: waits }.show_with(ui, room, &over);
+        if let Some(skin) = &skin {
+            let up = if words.is_empty() { 0.0 } else { size::TOOL + space::ICON };
+            self.shared(ui, skin, &places, [corner[0], corner[1] + room[1] - up], room[0]);
+        }
         self.over = hit.touch.hovered || hit.touch.held;
         self.under = self.over.then_some(hit.touch.id);
 
@@ -490,6 +508,17 @@ impl Wrap {
             orbit.pitch = (orbit.pitch + hit.turn[1]).clamp(-1.5, 1.5);
         }
         orbit.zoom = (orbit.zoom / hit.nearer.max(0.01)).clamp(FAR[0], FAR[1]);
+    }
+
+    /// At its foot, where else what is painted goes: of the dot the pointer
+    /// is on, which is at `places`, or else of the whole picture.
+    fn shared(&mut self, ui: &Ui, skin: &Skin, places: &[Met], corner: [f32; 2], wide: f32) {
+        let Some(shared) = skin.shared() else { return };
+        let (words, more) = if places.is_empty() { shared.words() } else { (skin.worn_words(places), "") };
+        let does = "Places of it that lie on the same part of the picture take the same paint. Outlines every piece that has another like it";
+        let on = Chip { id: "picture-shared", words: &words, more, does }.show(ui, corner, wide);
+        let some = on && !shared.faces.is_empty();
+        self.outline(Of::Shared, some.then_some(&shared.faces));
     }
 
     /// Another thing wears it, or the same one laid out again: its faces
@@ -671,6 +700,10 @@ fn head(cx: &Cx<'_, '_>, width: f32, now: Option<&Subject>, users: &[User]) {
             bar::said(ui, user.map_or("", User::label));
         }
     });
+}
+
+fn apart(a: [f32; 3], b: [f32; 3]) -> f32 {
+    (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f32>().sqrt()
 }
 
 /// How wide the ring of the tool in hand is, in pixels of the picture.

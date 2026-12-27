@@ -62,6 +62,7 @@ use super::tag_browse::AnyMap;
 
 mod bands;
 mod shading;
+mod shared;
 mod skin;
 pub use shading::{Mode, RENDERED_UNAVAILABLE, Role, role_json, role_of};
 pub(crate) use bands::{CM, Striped};

@@ -92,7 +92,7 @@ impl Face {
     }
 
     /// How much of each corner the pixel `q` is.
-    fn share(&self, q: [f64; 2]) -> [f64; 3] {
+    pub(super) fn share(&self, q: [f64; 2]) -> [f64; 3] {
         let from = |a: [f64; 2]| [a[0] - self.t[0][0], a[1] - self.t[0][1]];
         let (d, e, r) = (from(self.t[1]), from(self.t[2]), from(q));
         let det = d[0] * e[1] - d[1] * e[0];
@@ -101,7 +101,7 @@ impl Face {
         [1.0 - b - c, b, c]
     }
 
-    fn hit(&self, face: u32, q: [f64; 2], pressure: f32) -> MeshHit {
+    pub(super) fn hit(&self, face: u32, q: [f64; 2], pressure: f32) -> MeshHit {
         MeshHit {
             face,
             bary: self.share(q).map(|v| v as f32),
@@ -221,25 +221,6 @@ impl MeshMap {
         let near = nearest(self.laid(), &s).filter(|n| stands(n, &s, dot(way, way).sqrt()))?;
         let (_, n, f, at) = near;
         Some(f.hit(n, f.pixel(at), now.pressure))
-    }
-
-    /// The first face that lies on the place `at` of the picture, in
-    /// pixels, and where on it that is.
-    pub fn hit_at(&self, at: [f32; 2]) -> Option<MeshHit> {
-        let size = [self.width, self.height].map(f64::from);
-        let at = at.map(f64::from);
-        self.laid().find_map(|(n, f)| {
-            let (lo, hi) = f.pixels();
-            // Each time round of the picture that the face reaches.
-            let round = |c: usize| {
-                let first = ((lo[c] as f64 - at[c]) / size[c]).ceil() as i64;
-                let last = ((hi[c] as f64 - at[c]) / size[c]).floor() as i64;
-                (first..=last).map(move |k| at[c] + k as f64 * size[c])
-            };
-            let mut places = round(1).flat_map(|y| round(0).map(move |x| [x, y]));
-            let q = places.find(|q| f.share(*q).iter().all(|v| *v >= -1e-9))?;
-            Some(f.hit(n, q, 1.0))
-        })
     }
 
     /// Adds to `taken` the colours the pixels of `stamp` take from `source`.

@@ -171,6 +171,11 @@ fn paint_has_what_wears_the_picture_beside_it() {
     let sheet = h.scene.find(SHEET).unwrap().0;
     let ([a, b, c, d], _) = h.scene.find(WORN).unwrap();
     assert!(sheet[2] <= a, "the picture is at the left");
+    let said = |h: &Headless| h.scene.items.iter().find_map(|i| i.label.strip_suffix("###picture-shared").map(str::to_owned));
+    assert_eq!(said(&h).as_deref(), Some("Every dot is worn once"));
+    step(&mut h, &mut app, &Step::Move(format!("{},{}", (a + c) * 0.5, (b + d) * 0.5)));
+    frames(&mut h, &mut app, 2);
+    assert_eq!(said(&h).as_deref(), Some("This dot is worn once"));
 
     // A stroke on either side goes into the picture, a step each.
     let painted = |app: &App| (0..16).filter(|n| shown(app, [n % 4, n / 4]) != WAS).count();

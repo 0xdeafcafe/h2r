@@ -28,6 +28,7 @@
 
 mod copy;
 mod stripe;
+mod worn;
 
 use serde::{Deserialize, Serialize};
 

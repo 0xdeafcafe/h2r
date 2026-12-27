@@ -451,6 +451,47 @@ fn a_copy_turns_with_the_surface_it_reads() {
     assert_eq!(map.hit_at([60.0, 100.0]), None);
 }
 
+/// A model with a mark on each side that share one place of the picture, and
+/// a top that has its own.
+#[test]
+fn a_pixel_is_found_everywhere_it_is_worn() {
+    let side = |y: f32| [[0.0, y, 0.0], [1.0, y, 0.0], [1.0, y, 1.0], [0.0, y, 1.0]];
+    let top = [
+        [0.0, 0.0, 1.0],
+        [1.0, 0.0, 1.0],
+        [1.0, 1.0, 1.0],
+        [0.0, 1.0, 1.0],
+    ];
+    let at = |x: f32| [[x, 8.0], [x + 48.0, 8.0], [x + 48.0, 56.0], [x, 56.0]];
+    let faces = [
+        quad(side(0.0), at(8.0), 128.0),
+        quad(side(1.0), at(8.0), 128.0),
+        quad(top, at(64.0), 128.0),
+    ];
+    let map = MeshMap::new(&faces.concat(), 128, 128, 2).unwrap();
+    assert_eq!(map.worn(), Some(vec![2, 2, 2, 2, 1, 1]));
+    let faces_at = |at, most| {
+        let hits = map.hits_at(at, most);
+        hits.iter().map(|h| h.face).collect::<Vec<_>>()
+    };
+    assert_eq!(faces_at([48.0, 20.0], 8), [0, 2]);
+    assert_eq!(faces_at([48.0, 20.0], 1), [0]);
+    // The line both faces of a side have is one place of it.
+    assert_eq!(faces_at([32.0, 32.0], 8), [0, 2]);
+    assert_eq!(faces_at([100.0, 20.0], 8), [4]);
+    assert_eq!(faces_at([100.0, 100.0], 8), [0u32; 0]);
+    // Round again is the same place of the picture.
+    assert_eq!(faces_at([48.0 - 128.0, 20.0 + 128.0], 8), [0, 2]);
+
+    // Two sheets that have the picture three times each way.
+    let round = [[0.0, 0.0], [384.0, 0.0], [384.0, 384.0], [0.0, 384.0]];
+    let map = MeshMap::new(&quad(top, round, 128.0), 128, 128, 2).unwrap();
+    assert_eq!(map.hits_at([40.0, 20.0], 64).len(), 9);
+    // The middle of each is a corner of the picture: once more at each end.
+    let worn = map.worn().unwrap();
+    assert!(worn.iter().all(|n| *n >= 9), "{worn:?}");
+}
+
 #[test]
 fn a_stroke_that_is_lifted_paints_nothing_on_the_way() {
     let map = MeshMap::new(&strip(1.0), 128, 128, 2).unwrap();

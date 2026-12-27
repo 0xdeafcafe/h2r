@@ -76,7 +76,10 @@ one, or what the picture shows (`CopyFrom`).
 ## On a model
 
 The caller casts the ray. It gives the faces (`MeshFace`: corners and UVs)
-and the place that was hit (`MeshHit`: a face and its barycentrics).
+and the place that was hit (`MeshHit`: a face and its barycentrics). The
+other way round, `MeshMap::hits_at` has every place that wears a pixel, and
+`MeshMap::worn` how many wear the middle of each face: two on a mirrored
+model.
 
 ```
    model                         picture
