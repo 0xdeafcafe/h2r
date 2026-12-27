@@ -290,8 +290,10 @@ as one step of Undo (`App::look_give`).
 - One that is pointed at is in the level's picture: sky, light, clouds, air and
   mist, under Evolve, which giving it chooses. The level keeps its own. How
   bright its night is comes only with the press.
-- A level with no clouds with depth gets the painted ones. A level that has
-  some gets their style, and Clear noon and Golden dusk hide the painted ones.
+- A level that has clouds with depth gets their style, and Clear noon and Golden
+  dusk hide the painted ones. So does a map made here: with no such clouds yet
+  it gets new ones, which its next build puts in. Any other level with none gets
+  the painted ones.
 - The mist over the whole ground is the look's. Each mist that was placed
   stays, which the band says.
 - A map saved as a file of its own takes none, since its fog has nowhere to be

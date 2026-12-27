@@ -329,6 +329,8 @@ fields:
   "painted_clouds[0].shader": 'shad:scenarios\skies\multi\zanzibar\shaders\clouds_low'
 ```
 
+A map made in Studio has its layer in its own sky document (`Sky::depth`, a source's fields as text), and each build lays it as the map's `clds` tag (`workspace::lay_clouds`; [water-and-sky.md](../../../apps/studio/water-and-sky.md)).
+
 A field left out keeps its default. Two maps that share a layer but not a sky model take their painted layers from an `edits` item on those maps alone (`edits/coagulation.yaml`), since a reference the map lacks stops the build.
 
 **The fields.** Floats at the offsets of `LAYOUT`, little-endian; `wind` is `f32[2]`, the colours `f32[3]`.

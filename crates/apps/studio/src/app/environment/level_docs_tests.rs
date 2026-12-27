@@ -427,3 +427,35 @@ fn undo_is_the_sky_s_while_its_pane_is_in_front() {
     app.dispatch(Action::Redo);
     assert!(app.level_sky().is_some());
 }
+
+/// A map made here has clouds with depth from its sky, so a look gives it some
+/// where it has none, and they are shown before a build has put them in.
+#[test]
+fn a_look_gives_a_map_made_here_clouds_for_its_build() {
+    let _turn = clouds::CLOUD_STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let t = Temp::new("look-clouds");
+    let mut app = app(&t);
+    let sources = made(&t, &mut app, "mine");
+    tick(&mut app, Instant::now());
+    assert!(app.look_has_clouds() && clouds::drawn(&mut app).is_none());
+    app.look_give("clear noon").unwrap();
+    flush(&mut app);
+    let kept = starter_map::sky::read(&sources).unwrap().expect("a sky");
+    let (layer, painted) = sky_clouds::tag::read_source(&kept.depth).unwrap();
+    assert_eq!(crate::app::clouds_style::matching(&layer), Some("cumulus"));
+    assert!(painted.is_empty(), "a dome of its own has no painted layer to list");
+    let look = sky_edit::looks::named("clear noon").unwrap();
+    assert_eq!(Sky { depth: String::new(), ..kept.clone() }, look.sky(true), "the painted ones are hidden");
+    assert_eq!(clouds::drawn(&mut app), Some(layer));
+    assert_eq!(app.look_now(), Some(look));
+
+    app.level_sky_start(Some("harvest moon")).unwrap();
+    assert_eq!(app.level_sky().unwrap().depth, kept.depth, "another sky leaves them");
+    app.look_give("moonlit graveyard").unwrap();
+    let moonlit = clouds::drawn(&mut app).expect("clouds");
+    assert_eq!(crate::app::clouds_style::matching(&moonlit), Some("moonlit"));
+    for _ in 0..3 {
+        assert!(app.environment_undo_redo(true));
+    }
+    assert!(clouds::drawn(&mut app).is_none() && app.level_sky().is_none());
+}

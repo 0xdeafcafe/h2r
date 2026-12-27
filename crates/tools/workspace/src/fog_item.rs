@@ -32,6 +32,8 @@ use crate::level_item::{elements, put_array};
 use crate::onto::BuiltMap;
 use crate::structures::{FOG_PLANES, Structure, structures};
 
+/// Where the game looks for a map's clouds with depth.
+const CLOUDS: &str = r"sky\clouds";
 const FOG: FourCC = FourCC(*b"fog ");
 const DRIFT: FourCC = FourCC(*b"fpch");
 /// `scnr`: its skies.
@@ -125,14 +127,35 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
 /// this item does it in a package's build; `None` when nothing of the map
 /// changes.
 pub fn lay_fog(base: &[u8], doc: &FogDoc) -> Result<Option<BuiltMap>, String> {
-    const ID: &str = "level-fog";
-    let source = file(&doc.map);
+    let text = doc.to_toml()?;
+    let built = lay_one(base, &doc.map, (Kind::Fog, None), file(&doc.map), text)?;
+    let changed = !built.report.added.is_empty() || !built.report.changed.is_empty();
+    Ok(changed.then_some(built))
+}
+
+/// `base`, a map's file, with the clouds with depth `source` (the text of a
+/// `clds` tag's source) in it, at the path the game looks for them at. A map
+/// that has some already is refused.
+pub fn lay_clouds(base: &[u8], map: &str, source: &str) -> Result<BuiltMap, String> {
+    lay_one(base, map, (Kind::Tag, Some(CLOUDS)), format!("{map}.clds.yaml"), source.to_owned())
+}
+
+/// `base`, the file of the map `map`, with one item laid over it: its kind
+/// and the tag it adds, and its file.
+fn lay_one(
+    base: &[u8],
+    map: &str,
+    (kind, tag): (Kind, Option<&str>),
+    source: String,
+    text: String,
+) -> Result<BuiltMap, String> {
+    const ID: &str = "level-own";
     let item = Item {
-        kind: Kind::Fog,
+        kind,
         source: Some(source.clone()),
         inputs: Vec::new(),
-        tag: None,
-        maps: Maps::Names(vec![doc.map.clone()]),
+        tag: tag.map(str::to_owned),
+        maps: Maps::Names(vec![map.to_owned()]),
         replaces: None,
         was: None,
         like: None,
@@ -141,7 +164,7 @@ pub fn lay_fog(base: &[u8], doc: &FogDoc) -> Result<Option<BuiltMap>, String> {
     let info = Header {
         format: PACKAGE_FORMAT,
         id: ID.into(),
-        name: "The level's own fog".into(),
+        name: "The level's own".into(),
         description: None,
         image: None,
         requires: Vec::new(),
@@ -149,7 +172,7 @@ pub fn lay_fog(base: &[u8], doc: &FogDoc) -> Result<Option<BuiltMap>, String> {
         features: Vec::new(),
         built_from_disc: false,
     };
-    let files = BTreeMap::from([(source, doc.to_toml()?.into_bytes())]);
+    let files = BTreeMap::from([(source, text.into_bytes())]);
     let sums = files.iter().map(|(n, b)| (n.clone(), Sha256::of(b)));
     let manifest = Manifest {
         package: info,
@@ -158,14 +181,12 @@ pub fn lay_fog(base: &[u8], doc: &FogDoc) -> Result<Option<BuiltMap>, String> {
     };
     let package = Package::new(manifest, Lock::new(sums.collect())).map_err(|e| e.to_string())?;
     let target = Target {
-        name: &doc.map,
+        name: map,
         scope: crate::scope_of_bytes(base).ok_or("the map's header does not read")?,
     };
     let strict = BTreeSet::from([ID.to_owned()]);
     let packages = [Loaded { package, files }];
-    let built = crate::build_map_settled(base, &packages, &target, &strict, None)?;
-    let changed = !built.report.added.is_empty() || !built.report.changed.is_empty();
-    Ok(changed.then_some(built))
+    crate::build_map_settled(base, &packages, &target, &strict, None)
 }
 
 /// Whether a tag has an array at `at`.

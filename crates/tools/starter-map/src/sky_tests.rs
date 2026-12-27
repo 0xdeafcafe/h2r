@@ -136,3 +136,14 @@ fn pieces_are_cut_from_the_disc_and_what_is_not_there_is_said() {
     sky.layers = vec![sky_edit::Layer::new("far-moon", stands([900.0, 50.0, 0.0]))];
     assert_ne!(small(&sky).worn.key, here);
 }
+
+#[test]
+fn a_sky_s_clouds_with_depth_are_in_what_is_built_and_in_its_key() {
+    let bare = Sky::default();
+    let with = |cover: f32| Sky { depth: format!("fields:\n  coverage: {cover}\n"), ..Sky::default() };
+    let (none, half, most) = (small(&bare), small(&with(0.5)), small(&with(0.9)));
+    assert!(none.clouds.is_empty() && half.clouds.contains("0.5"));
+    assert!(none.worn.key != half.worn.key && half.worn.key != most.worn.key, "the map is to be built again");
+    let t = Template::builtin().expect("the template").with_sky(Some(none));
+    assert_eq!(super::lay_clouds(vec![7; 3], &t, "yard").expect("nothing to lay"), [7; 3]);
+}

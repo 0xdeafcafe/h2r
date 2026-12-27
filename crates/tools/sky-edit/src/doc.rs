@@ -13,6 +13,8 @@ use crate::{Colour, Number, Result, bad, within};
 pub const MAX_LAYERS: usize = 32 + MAX_PIECES;
 /// The most fog areas a map has.
 pub const MAX_FOGS: usize = 64;
+/// The longest text of its clouds with depth.
+const MAX_DEPTH: usize = 8 * 1024;
 /// Names the parts of a sky have, so no layer and no fog may.
 pub(crate) const PARTS: [&str; 9] = ["day", "sun", "sky", "light", "rain", "snow", "lightning", "wind", "weather"];
 
@@ -42,6 +44,11 @@ pub struct Sky {
     pub fog: Vec<Fog>,
     pub weather: Weather,
     pub wind: Wind,
+    /// The clouds with depth a build puts in a map made here, as the text of a
+    /// `clds` tag's source, its `fields:` alone; empty for none.
+    /// Any other level has its own ones in a package.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub depth: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -424,6 +431,7 @@ impl Default for Sky {
             fog: Vec::new(),
             weather: Weather::default(),
             wind: Wind::default(),
+            depth: String::new(),
         }
     }
 }
@@ -634,6 +642,11 @@ impl Sky {
             if ids[..i].contains(id) {
                 return Err(bad("sky", format!("two are called {id:?}")));
             }
+        }
+        // Fields and no more: a source may also take a tag from another map.
+        let fields = |text: &str| text.strip_prefix("fields:\n").is_some_and(|rest| rest.lines().all(|l| l.starts_with("  ")));
+        if !self.depth.is_empty() && (self.depth.len() > MAX_DEPTH || !fields(&self.depth)) {
+            return Err(bad("clouds with depth", "they are the fields of a clds tag, a line each under `fields:`"));
         }
         self.day.check()?;
         within("sky's turn", self.turn, -360.0, 360.0)?;

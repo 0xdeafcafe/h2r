@@ -55,3 +55,19 @@ fn looks_have_pictures_that_differ() {
         }
     }
 }
+
+/// The clouds with depth of a map made here are text in its sky, and a sky with
+/// none is written as it was before there were any.
+#[test]
+fn the_clouds_a_build_lays_are_fields_and_no_more() {
+    let sky = looks::named("moonlit graveyard").expect("the look").sky(true);
+    let text = serde_json::to_string(&sky).expect("JSON");
+    assert!(!text.contains("depth"), "none is not written");
+    let with = crate::Sky { depth: "fields:\n  coverage: 0.5\n  wind: [1.0, 2.0]\n".into(), ..sky };
+    with.check().expect("two fields");
+    let back: crate::Sky = serde_json::from_str(&serde_json::to_string(&with).expect("JSON")).expect("read");
+    assert_eq!(back, with);
+    for bad in ["coverage: 0.5\n", "fields:\n  coverage: 0.5\ntake: other\n", "take: other\nfields:\n"] {
+        assert!(crate::Sky { depth: bad.into(), ..with.clone() }.check().is_err(), "{bad:?}");
+    }
+}
