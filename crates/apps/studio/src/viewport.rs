@@ -1050,7 +1050,7 @@ impl ViewportView {
         if self.modal.as_ref().is_some_and(|run| run.kind == modal::Kind::Steer) {
             return Fly::default();
         }
-        let picked = (!stage.desk().cinematics.in_shot).then_some("Goes to what is picked");
+        let picked = (!stage.desk().in_shot()).then_some("Goes to what is picked");
         let does = match mode {
             camera::CameraMode::Free => Does { slides: true, picked },
             camera::CameraMode::Follow => Does { slides: false, picked: None },

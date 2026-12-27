@@ -319,7 +319,7 @@ impl ViewportView {
     /// A free camera goes `by` as far as what is steered did.
     fn take_along(&mut self, stage: &mut dyn Stage, by: Vec3) {
         let mode = stage.live().map_or_else(Default::default, |live| live.camera_mode());
-        if mode == camera::CameraMode::Free && !stage.desk().cinematics.in_shot {
+        if mode == camera::CameraMode::Free && !stage.desk().in_shot() {
             self.camera.carry(stage.desk_mut().session.camera_mut(), by);
         }
     }
