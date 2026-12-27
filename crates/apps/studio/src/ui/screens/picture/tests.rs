@@ -845,6 +845,33 @@ fn a_weapon_is_under_the_page_everywhere_it_is_seen_and_a_press_paints_on_it_the
     assert_eq!(way(&mut app), Some(Way::Ground));
 }
 
+/// The kit's weapon with nothing for the first person: it is in your hands as
+/// it lies, and the button goes to where that is set up.
+#[test]
+fn a_weapon_with_no_arms_says_so_and_goes_to_where_they_are_set_up() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("seen-bare");
+    let name = r"objects\weapons\multiplayer\pogo\unsc\pogo_unsc";
+    let (mut app, mut h) = opened_on(&dir, crate::api::models::tests::with_a_holder(), name);
+    let button = "pane-picture-seen>###picture-seen-set-up";
+    for _ in 0..200 {
+        frames(&mut h, &mut app, 1);
+        if h.scene.find(button).is_ok() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let ways = app.bitmap_ways_now().unwrap();
+    use crate::api::models::seen::Way;
+    assert_eq!(Way::ALL.map(|w| ways.title(w)), ["In your hands", "Held by Tartarus", "On the ground", "From far"]);
+    let weapon = ways.object;
+    click(&mut h, &mut app, button);
+    frames(&mut h, &mut app, 2);
+    assert_eq!(app.front_doc(), Some(crate::app::Doc::Tag(weapon)));
+    assert!(app.as_fields(weapon));
+    assert_eq!(app.nav_location().path.as_deref(), Some("first_person"));
+}
+
 /// The level's floor, which glows.
 const GLOW: &str = r"levels\test\bitmaps\floor_lightmap";
 

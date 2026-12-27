@@ -508,6 +508,20 @@ fn what_wears_the_picture_is_seen_every_way_with_the_paint_on_it() {
     }
 }
 
+#[test]
+fn a_weapon_with_no_arms_says_where_they_are_set_up_and_who_has_it() {
+    let t = Temp::new("pixels-bare");
+    let mut app = App::new();
+    app.set_data_root(t.path("data"));
+    let mut api = Api::new();
+    super::super::models::tests::open_court(&mut app, &t.path("bare.map"), &super::super::models::tests::with_a_holder());
+    let v = call(&mut api, &mut app, m::PIXELS_SEEN, json!({"tag": r"bitm:objects\weapons\multiplayer\pogo\unsc\pogo_unsc"}));
+    let hands = &v["ways"][0];
+    assert_eq!((&hands["way"], &hands["set_up"], &hands["lacks"]), (&json!("hands"), &json!("first_person"), &json!("No arms or pose")), "{v}");
+    assert_eq!(v["players"], json!([{"player": 100, "name": "Tartarus", "on": true}]));
+    assert_eq!(v["ways"][1]["title"], "Held by Tartarus");
+}
+
 /// The invented floor whose shader has a picture of its glow.
 #[test]
 fn the_material_says_which_of_its_pictures_is_painted_and_how_it_glows() {

@@ -8,8 +8,8 @@ use std::sync::Arc;
 use dear_imgui_rs::{Key, TextureId};
 use shader_edit::instance::{Glow, Swing};
 
-use crate::api::models::seen::{Way, Wears};
-use crate::app::App;
+use crate::api::models::seen::{OTHERS, Way, Wears};
+use crate::app::{Action, App, NavAction};
 use crate::app::bitmap_preview::{FarPaint, Sight, Ways};
 use crate::app::object_picture::ObjectPicture;
 use crate::app::pixels::{Sides, View};
@@ -36,6 +36,7 @@ const PICTURE_H: f32 = 72.0;
 /// What is under it: its name, and what is said of it.
 const WORDS: f32 = 2.0 * size::ROW;
 const PLAYER_W: f32 = 120.0;
+const HELD_BY: &str = "Held by";
 /// Of one swing of a glow, side by side on a card: the most there are, the
 /// fewest, and how wide each is before one is left out.
 const MOMENTS: usize = 5;
@@ -93,19 +94,24 @@ fn far_lacks(far: Option<FarPaint>) -> Option<[&'static str; 3]> {
     }
 }
 
+const SET_UP: [&str; 3] =
+    ["No arms or pose", "Set it up", "Goes to its first_person list, in its fields: a model for whoever holds it, and the arms' animations. Until it has them the one on the ground stands in"];
+
 /// What was pressed on a card.
 enum Press {
     See,
-    PaintToo,
+    /// The button for what it lacks.
+    Mend,
 }
 
 struct Card<'a> {
     way: Way,
-    weapon: bool,
+    name: &'a str,
     sight: Result<&'a Sight, &'a str>,
     picture: Option<TextureId>,
     on: bool,
-    /// Its picture of its own lacks the paint.
+    /// What it lacks that a button can give it: its picture of its own the
+    /// paint, or a hand to hold it.
     lacks: Option<[&'static str; 3]>,
 }
 
@@ -113,7 +119,7 @@ impl Card<'_> {
     /// Draws it `room` large. What of it was pressed.
     fn show(&self, cx: &Cx<'_, '_>, room: [f32; 2]) -> Option<Press> {
         let ui = cx.ui;
-        let name = self.way.label(self.weapon);
+        let name = self.name;
         let (says, warns) = match self.sight {
             Ok(sight) => (said(sight), self.lacks.map(|[why, ..]| why).or(sight.lacks.as_deref())),
             Err(why) => (why.to_owned(), None),
@@ -155,10 +161,10 @@ impl Card<'_> {
         let mut to = None;
         let mut left = end[0] - space::ICON - at;
         if let Some([_, word, does]) = self.lacks {
-            let button = Button::new("picture-seen-paint-far", word, does).beside_field();
+            let button = Button::new(if self.way == Way::Hands { "picture-seen-set-up" } else { "picture-seen-paint-far" }, word, does).beside_field();
             let from = (end[0] - button.natural(ui)).max(at);
             ui.set_cursor_screen_pos([from, foot[1] + size::ROW]);
-            to = button.show(ui).then_some(Press::PaintToo);
+            to = button.show(ui).then_some(Press::Mend);
             left = from - space::ICON - at;
         }
         text(ui, &dl, at, foot[1] + size::ROW, size::ROW, left, ink, warns.unwrap_or(&says));
@@ -361,8 +367,11 @@ fn draw(cx: &mut Cx<'_, '_>, cards: &mut Cards, glow: Option<(&Glow, f32)>) {
                 None => picture.and_then(|(w, p)| cx.studio.map_list.picture(cx.gpu, &format!("{KEY}-{}", w.id()), p)),
             };
             let sight = sight.as_ref().map_err(String::as_str);
-            let lacks = far_lacks(far).filter(|_| *way == Way::Far);
-            let card = Card { way: *way, weapon: ways.weapon, sight, picture, on: on == Some(*way), lacks };
+            let lacks = match way {
+                Way::Far => far_lacks(far),
+                _ => ways.set_up(*way).filter(|_| sight.is_ok()).map(|_| SET_UP),
+            };
+            let card = Card { way: *way, name: &ways.title(*way), sight, picture, on: on == Some(*way), lacks };
             to = card.show(cx, [wide, high]).map(|press| (*way, press)).or(to.take());
         }
         if let Some(((glow, long), (at, w))) = glow.zip(last) {
@@ -373,11 +382,22 @@ fn draw(cx: &mut Cx<'_, '_>, cards: &mut Cards, glow: Option<(&Glow, f32)>) {
     });
     match to {
         Some((way, Press::See)) => show(cx.app, way),
-        Some((_, Press::PaintToo)) => match cx.app.bitmap_paint_far() {
-            Ok(tag) => cx.app.info(format!("Painted on {} too", leaf(&tag))),
-            Err(why) => cx.app.info(why),
-        },
+        Some((way, Press::Mend)) => mend(cx, &ways, way),
         None => {}
+    }
+}
+
+/// Gives the thing what it lacks to be seen `way`, or goes to where that is
+/// set up.
+fn mend(cx: &mut Cx<'_, '_>, ways: &Ways, way: Way) {
+    if let Some(field) = ways.set_up(way) {
+        cx.actions.push(Action::OpenFields { asset: format!("tag:weap:{}", ways.path), map: None });
+        cx.actions.push(Action::Navigate(NavAction::Go { tag: ways.object, path: Some(field.to_owned()), element: None }));
+        return;
+    }
+    match cx.app.bitmap_paint_far() {
+        Ok(tag) => cx.app.info(format!("Painted on {} too", leaf(&tag))),
+        Err(why) => cx.app.info(why),
     }
 }
 
@@ -391,8 +411,8 @@ fn head(cx: &mut Cx<'_, '_>, ways: &Arc<Ways>) {
     let ui = cx.ui;
     let [models, pictures] = ways.counts;
     let words = format!("1 {}, {}, {}", if ways.weapon { "weapon" } else { "object" }, many(models, "model"), many(pictures, "picture"));
-    let who = ways.players.len() > 1;
-    let hands = if who { bar::GAP + ui.calc_text_size("Hands")[0].ceil() + 2.0 * space::ICON + PLAYER_W } else { 0.0 };
+    let who = ways.players.len() > 1 || ways.player.is_some_and(|p| p >= OTHERS);
+    let hands = if who { bar::GAP + ui.calc_text_size(HELD_BY)[0].ceil() + 2.0 * space::ICON + PLAYER_W } else { 0.0 };
     let mut to = None;
     bar::pane_tools(ui, cx.room[0], who::only_wide(ui) + hands, |end| match end {
         End::Left => bar::said(ui, &words),
@@ -404,8 +424,8 @@ fn head(cx: &mut Cx<'_, '_>, ways: &Arc<Ways>) {
             bar::gap(ui);
             let names: Vec<&str> = ways.players.iter().map(|(_, name)| name.as_str()).collect();
             let on = ways.players.iter().position(|(p, _)| Some(*p) == ways.player).unwrap_or(names.len());
-            bar::word(ui, "Hands");
-            let tip = Tip::new("Hands", "Who holds it, in your hands and in someone else's");
+            bar::word(ui, HELD_BY);
+            let tip = Tip::new(HELD_BY, "Who holds it, in your hands and in someone else's: a player, or whoever this level gives it to");
             let combo = Combo::new("picture-seen-hands", tip, names.get(on).copied().unwrap_or(""), PLAYER_W).bar();
             to = combo.choose(ui, &names, on).map(|n| ways.players[n].0);
         }

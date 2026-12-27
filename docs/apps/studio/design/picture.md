@@ -100,7 +100,7 @@ Under the page while an object wears the picture. A weapon has four cards;
 another object has the last two, **As it stands** and **From far**.
 
 ```text
- 1 weapon, 2 models, 2 pictures          [x] Only in this level   Hands [Spartan]
+ 1 weapon, 2 models, 2 pictures          [x] Only in this level   Held by [Spartan]
 +------------------+ +------------------+ +------------------+ +------------------+
 |                  | |                  | |                  | |                  |
 +------------------+ +------------------+ +------------------+ +------------------+
@@ -114,8 +114,9 @@ another object has the last two, **As it stands** and **From far**.
 |---|---|
 | Shows what is painted | Each card is a picture of it with the paint on, a frame or two behind the brush |
 | Paints on it as it is there | A press on the card, or 1 to 4 with the pointer on the model: the page has it that way, held as it is held |
-| Changes who holds it | **Hands**, when more than one can |
+| Changes who holds it | **Held by**, when more than one can: the players it has hands for, then whoever this level gives it to. The card is called by that one's name |
 | Says what is missing | A yellow line: no hands, or no way of holding it |
+| Has one made for nobody's hands | **No arms or pose** on **In your hands**, which has the model of the ground straight in your face. **Set it up** goes to `first_person` in the weapon's fields: its model there, and the animations |
 | Stops a glow anywhere in its swing | While a glow that swings is painted a card after these has one swing of it side by side, on the thing as the page has it. A drag across stands the clock there, on everything that is drawn as in the game |
 | Paints its small picture from far too | **Paint it too**, on **From far** while what is painted is not on that one. **Paint it again** after more paint |
 
