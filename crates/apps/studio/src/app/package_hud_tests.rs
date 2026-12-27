@@ -39,6 +39,8 @@ impl Desk {
         app.ui_screens.edit.ours.set_checkout(Some(dir.clone()));
         let address = Address::Other { kind: "hud".into(), rest: "ui/tried".into() };
         app.hop_to(address, "primary");
+        // A frame's start: the page it is on comes to the front.
+        app.sync_bench();
         Self { app, dir, file }
     }
 

@@ -110,12 +110,13 @@ index and length encode (index in the low 24 bits, byte length in the top
 8), as one undo step with the write (`TagAction::SetString`,
 `TagDoc::set_string`); undo takes the string back. On save
 `MapEditor::add_string` rewrites the three string tables (the 0x80-byte
-fixed slots, the offset index, the blob) whole at the end of the file,
-the source's entries first and unchanged, and points the header's
-`+0x160..+0x174` at them; the old tables stay as dead bytes. Maps written
-so have not been loaded by the game yet. The string tables then follow
-the metadata, so a map saved with new strings cannot grow blocks until it
-is rebuilt.
+fixed slots, the offset index, the blob) whole, the source's entries first
+and unchanged, and points the header's `+0x160..+0x174` at them; the old
+tables stay as dead bytes. The new ones go before the tag index, so the map
+can still grow blocks and a package can be built over it. On a map that
+takes no raw data there (`Map::raw_append_refusal`) they go at the end of
+the file, and that map cannot grow until it is rebuilt. Maps written so have
+not been loaded by the game yet.
 
 A name no field uses is kept in a saved map. A package keeps the names its
 field lines write, so an unused one is not in it.

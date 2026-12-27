@@ -5,7 +5,7 @@
 use super::*;
 use crate::api::sound::tests::mouth_map;
 use crate::app::lips::{By, Front as Of};
-use crate::app::{NavAction, tag_tests};
+use crate::app::tag_tests;
 use crate::headless::{Headless, ONE_CONTEXT};
 use crate::play::testing::Temp;
 use crate::script::{Button, Step};
@@ -45,8 +45,7 @@ fn page(name: &str, test: impl FnOnce(&mut Headless, &mut App)) {
     let (mut app, ..) = tag_tests::app_with_registry(&dir.0, mouth_map(), tag_tests::registry());
     app.audition.headless = true;
     let tag = app.shown_tags().tags().iter().find(|t| t.group.0 == *b"snd!").expect("the invented sound").id;
-    app.dispatch(Action::Navigate(NavAction::Go { tag, path: None, element: None }));
-    tag::show(&mut app, "mouth");
+    lines::show(&mut app, tag);
     // A worker reads the sound.
     for _ in 0..200 {
         frames(&mut h, &mut app, 1);
