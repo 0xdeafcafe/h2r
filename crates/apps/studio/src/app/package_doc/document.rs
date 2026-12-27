@@ -44,7 +44,7 @@ impl App {
                 self.package_document.picked_item = None;
                 self.package_document.reveal_item = false;
                 self.package_document.result = None;
-                self.open_doc(Doc::Package);
+                self.open_tab(Doc::Package);
             }
             Err(e) => self.error(e.to_string()),
         }
