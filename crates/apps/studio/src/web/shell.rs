@@ -838,6 +838,9 @@ impl WebStudio {
             return;
         }
         let shift = io.key_shift();
+        #[cfg(not(any(feature = "native", test)))]
+        let typing = crate::ui::interact::text_active(ui);
+        #[cfg(any(feature = "native", test))]
         let typing = io.want_text_input();
         // With Shift it finds a name of the script in front.
         if ui.is_key_pressed(Key::O) && !(shift && self.editor.script_in_front()) {

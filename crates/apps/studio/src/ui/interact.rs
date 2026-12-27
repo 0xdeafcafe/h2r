@@ -262,6 +262,19 @@ pub(crate) fn consume_escape() {
     }
 }
 
+/// A field being left by Tab, Return or a click keeps its edit.
+/// Only an explicit cancellation of that field can put its text back.
+pub(crate) fn cancelled_edit(ui: &Ui) -> bool {
+    let cancel = ui.is_item_deactivated() && ui.is_key_pressed_with_repeat(Key::Escape, false);
+    if cancel {
+        if ui.is_item_deactivated_after_edit() {
+            crate::ui::toast::push("Edit cancelled. The original text is back");
+        }
+        consume_escape();
+    }
+    cancel
+}
+
 /// A document's last field cannot own keys on the page just opened.
 /// The Library is shared and stays in place while it previews a tag.
 pub(crate) fn enter_page(page: crate::app::shell::Page) {

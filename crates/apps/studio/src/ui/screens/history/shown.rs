@@ -244,12 +244,12 @@ impl History {
             if std::mem::take(focus) {
                 ui.set_keyboard_focus_here();
             }
-            let tip = Tip::new("What was done", "Return keeps the words. Empty, the entry gets its own back").key(Bound::Focused("Return"));
+            let tip = Tip::new("What was done", "Return or leaving the field keeps the title. Escape restores it. A blank title uses the original").key(Bound::Focused("Return"));
             TextField::new("history-words", tip, &entry.words, room.min(520.0)).show(ui, words);
-            if returned(ui) {
-                self.asks.push(Ask::Rename { key: entry.key.clone(), words: words.trim().to_owned() });
-                self.front.renaming = None;
-            } else if ui.is_item_deactivated() {
+            if ui.is_item_deactivated() {
+                if !crate::ui::interact::cancelled_edit(ui) && words.trim() != entry.words.trim() {
+                    self.asks.push(Ask::Rename { key: entry.key.clone(), words: words.trim().to_owned() });
+                }
                 self.front.renaming = None;
             }
             return;
