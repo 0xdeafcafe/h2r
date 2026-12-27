@@ -31,6 +31,7 @@ use crate::ui::kit::colour::swatches::{self, Ask, Set, Source, Swatch};
 pub(crate) mod found;
 mod game;
 mod own;
+pub(crate) mod pictures;
 mod sort;
 
 use found::Found;
@@ -97,6 +98,7 @@ pub(crate) struct Colours {
     game: game::Game,
     many: Option<Many>,
     runs: u64,
+    pub(crate) pictures: pictures::Pictures,
 }
 
 impl Colours {
@@ -130,6 +132,7 @@ pub(crate) fn serve(app: &mut App) {
         }
     }
     app.colours_follow_many();
+    app.pictures_follow();
     if swatches::wanted().is_some() {
         let sets = app.colour_sets();
         swatches::busy(app.colours.game.said());

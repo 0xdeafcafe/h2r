@@ -380,6 +380,16 @@ impl PreviewSnapshot {
         }
     }
 
+    /// The copy with these writes as well: pictures it shows in other
+    /// colours, that no tool has open.
+    #[must_use]
+    pub fn with_pictures(mut self, pictures: GeometryChanges) -> Self {
+        self.changes.patches.extend(pictures.patches);
+        self.changes.raw_patches.extend(pictures.raw_patches);
+        self.changes.raw_appends.extend(pictures.raw_appends);
+        self
+    }
+
     fn with_tags(mut self, playable: &Scenario) -> Self {
         self.tags = playable.play_tags().cloned();
         self

@@ -3,8 +3,8 @@
 //! [`scenario_edit::Session`], the tag edits of the open map's
 //! [`super::TagDoc`], the edits of the level's events
 //! ([`super::events`]), the moves of its ready-made structures
-//! ([`super::standing`]) and the level's colours changed together
-//! ([`super::colours`]), newest first wherever each was made. All number
+//! ([`super::standing`]), and the level's colours and its pictures changed
+//! together ([`super::colours`]), newest first wherever each was made. All number
 //! their steps on one counter ([`super::TagDoc::next_step`],
 //! [`scenario_edit::Session::share_steps`]), so the order is the numbers'
 //! and no stack knows of another.
@@ -28,6 +28,8 @@ enum Stack {
     /// Many colours of the level's sky, water and lights, in the
     /// Environment tool's history ([`super::environment_undo`]).
     Colours,
+    /// Many of the level's pictures recoloured ([`super::colours::pictures`]).
+    Pictures,
 }
 
 impl App {
@@ -39,6 +41,7 @@ impl App {
             (Stack::Events, self.events_newest()),
             (Stack::Structures, self.structures_newest()),
             (Stack::Colours, self.level_colours_next(true)),
+            (Stack::Pictures, self.pictures_newest()),
         ]
         .into_iter()
         .filter_map(|(stack, serial)| Some((stack, serial?)))
@@ -55,6 +58,7 @@ impl App {
             (Stack::Events, self.events_undone(floor)),
             (Stack::Structures, self.structures_undone(floor)),
             (Stack::Colours, self.level_colours_next(false).filter(|serial| *serial > floor)),
+            (Stack::Pictures, self.pictures_undone(floor)),
         ]
         .into_iter()
         .filter_map(|(stack, serial)| Some((stack, serial?)))
@@ -102,6 +106,13 @@ impl App {
                 label.is_some()
             }
             Stack::Colours => self.environment_undo_redo(undo),
+            Stack::Pictures => {
+                match self.pictures_step(undo) {
+                    Ok(label) => self.info(format!("{} {label}", if undo { "undid" } else { "redid" })),
+                    Err(why) => self.error(why),
+                }
+                true
+            }
             Stack::Tags => {
                 let step = if undo { self.tags.undo_step(serial) } else { self.tags.redo_step(serial) };
                 self.push_tag_patches();
