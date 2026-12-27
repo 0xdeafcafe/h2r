@@ -250,6 +250,42 @@ pub fn laid<R: Read + Seek>(map: &mut Map<R>, raw: &mut dyn RawSource, shader: T
     Ok(Laid::of(&faces))
 }
 
+/// The parts of the clusters of `map`'s structures that are drawn with a
+/// shader `with` takes by its tag path, each its cluster and its place in it:
+/// what the game calls `structure.cluster<C>.part<P>`.
+pub fn parts_with<R: Read + Seek>(
+    map: &mut Map<R>,
+    raw: &mut dyn RawSource,
+    with: &dyn Fn(&str) -> bool,
+) -> Result<Vec<[usize; 2]>> {
+    let base = |e: &dyn std::fmt::Display| Error::Base(format!("the level's parts: {e}"));
+    let scenario = map.scenario().map(|s| (s.id, s.location));
+    let Some((id, Some(location))) = scenario else { return Err(Error::Base("the map has no scenario".into())) };
+    let bytes = map.read_tag_bytes(id).map_err(|e| base(&e))?;
+    let bsps = scenario_bsp_ids(&TagView::new(&bytes, location.address)).map_err(|e| base(&e))?;
+    let mut out = Vec::new();
+    for bsp in bsps {
+        let Some(location) = map.tag(bsp).map_err(|e| base(&e))?.location else { continue };
+        let bytes = map.read_tag_bytes(bsp).map_err(|e| base(&e))?;
+        let view = TagView::new(&bytes, location.address);
+        // As in [`laid`].
+        let materials = view.at(0, 0xac).and_then(|root| view.block(root, 0xa4, 0x20)).map_err(|e| base(&e))?;
+        let shader = |m: &[u8]| TagId(u32::from_le_bytes([m[0xc], m[0xd], m[0xe], m[0xf]]));
+        let name = |id: TagId| map.tag(id).ok().and_then(|t| t.name.clone());
+        let wanted: Vec<bool> = materials.into_iter().map(|m| name(shader(m)).is_some_and(|n| with(&n))).collect();
+        if !wanted.contains(&true) {
+            continue;
+        }
+        let bsp = StructureRender::read(map, bsp).map_err(|e| base(&e))?;
+        for (c, cluster) in bsp.clusters.iter().enumerate() {
+            let Some(s) = cluster.geometry.load(raw, None).map_err(|e| base(&e))? else { continue };
+            let is = |p: &tags::geometry::Part| p.is_drawn() && wanted.get(usize::from(p.material)) == Some(&true);
+            out.extend(s.parts.iter().enumerate().filter(|(_, p)| is(p)).map(|(p, _)| [c, p]));
+        }
+    }
+    Ok(out)
+}
+
 /// A ground's shader as its level has it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Found {

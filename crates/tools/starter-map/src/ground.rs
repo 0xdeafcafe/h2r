@@ -140,11 +140,16 @@ pub struct Ready {
     cloths: Vec<Option<Cloth>>,
     /// How far the furthest place is from the triangle over it.
     worst: f32,
+    /// There are no sides to it: it is not the block of earth ([`gone`]).
+    alone: bool,
 }
+
+/// What every name of [`over_name`] starts with.
+const OVER: &str = "ground_over_";
 
 /// The name the scene and the map have for a pair's picture.
 fn over_name([a, b]: Pair) -> String {
-    format!("ground_over_{a}_{b}")
+    format!("{OVER}{a}_{b}")
 }
 
 /// The ground of `recipe`, with every material that shows on it read from
@@ -160,6 +165,53 @@ pub fn ready(recipe: &Recipe, base: &str, disc: &Disc) -> Result<Ready> {
     });
     let cloths = cloths.collect::<Result<Vec<_>>>()?;
     ready.cloths = cloths;
+    Ok(ready)
+}
+
+/// Collision that nothing meets, for a map with nothing left in it: a scrap
+/// far under everything.
+pub fn nothing_solid() -> Result<tags::collision::Bsp> {
+    let gone = gone(&Recipe { at: [0, 0], blocks: [1, 1], z: -100.0, steps: Vec::new() })?;
+    let (scene, options) = gone.under(None)?;
+    let built = structure_import::build(&scene, &options, &|_| None).map_err(fail)?;
+    Ok(built.brushed.collision)
+}
+
+/// Whether the shader at the tag path `shader` is one a build made for a
+/// map's own ground.
+fn draws_ground(shader: &str) -> bool {
+    shader.rsplit('\\').next().is_some_and(|leaf| leaf.starts_with(OVER)) && shader.contains("\\import\\")
+}
+
+/// The parts of the built map `file` that are its own ground, each its
+/// cluster and its place in it ([`disc_ground::parts_with`]).
+pub fn parts(file: Vec<u8>) -> Result<Vec<[usize; 2]>> {
+    let bytes: Arc<[u8]> = file.into();
+    let mut files = ResourceFiles::new();
+    files.set_bytes(ResourceFile::Local, bytes.clone());
+    let mut map = Map::from_reader(Cursor::new(bytes)).map_err(fail)?;
+    disc_ground::parts_with(&mut map, &mut Raw(&mut files), &draws_ground).map_err(fail)
+}
+
+/// The ground of `recipe` taken out of the map again: a scrap of each of its
+/// materials far below where it was, so the rest of the structure counts its
+/// materials as it did with it.
+pub(crate) fn gone(recipe: &Recipe) -> Result<Ready> {
+    let mut ready = shaped(recipe)?;
+    let low = ready.low() - DEEP;
+    let [x, y] = ready.ground.place(0, 0).map(|v| v as f32);
+    let mut first = Vec::new();
+    for (_, pair) in &ready.faces {
+        if !first.contains(pair) {
+            first.push(*pair);
+        }
+    }
+    let scrap = |(k, pair): (usize, u16)| {
+        let at = |dx: f32, dy: f32| ([x + k as f32 + dx, y + dy, low], [0.0, 0.0, 1.0], [dx, dy]);
+        ([at(0.0, 0.0), at(0.5, 0.0), at(0.0, 0.5)], pair)
+    };
+    ready.faces = first.into_iter().enumerate().map(scrap).collect();
+    ready.alone = true;
     Ok(ready)
 }
 
@@ -189,7 +241,7 @@ fn shaped(recipe: &Recipe) -> Result<Ready> {
     }
     let (pairs, of) = settle(&pairs);
     let faces = faces.into_iter().zip(of).collect();
-    Ok(Ready { ground, faces, pairs, cloths: Vec::new(), worst: built.worst })
+    Ok(Ready { ground, faces, pairs, cloths: Vec::new(), worst: built.worst, alone: false })
 }
 
 /// A level's own file and the shared ones, for its faces.
@@ -331,13 +383,21 @@ impl Ready {
         }
     }
 
+    /// The whole unit under its lowest place.
+    fn low(&self) -> f32 {
+        self.faces.iter().flat_map(|(t, _)| t).map(|c| c.0[2]).fold(f32::MAX, f32::min).floor()
+    }
+
     /// The outsides of the block of earth under the ground: a wall down from
     /// each edge of the sheet, and its underside when nothing is cut out.
     fn sides(&self) -> Vec<Vec<[f32; 3]>> {
+        if self.alone {
+            return Vec::new();
+        }
         let [x0, y0] = self.ground.place(0, 0).map(|v| v as f32);
         let [w, h] = self.ground.size();
         let (x1, y1) = (x0 + w, y0 + h);
-        let low = self.faces.iter().flat_map(|(t, _)| t).map(|c| c.0[2]).fold(f32::MAX, f32::min).floor() - DEEP;
+        let low = self.low() - DEEP;
         // Places on the sheet are whole halves of a unit, so they compare.
         let outside = |a: [f32; 3], b: [f32; 3]| {
             let on = |k: usize, v: f32| a[k] == v && b[k] == v;

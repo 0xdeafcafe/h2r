@@ -976,6 +976,62 @@ pub fn place_structures(
     rebuild(data_root, name, Change { placed: Some(placed), ..Change::default() }, disc)
 }
 
+/// Builds package `name`, a map [`write`] made, again from what it keeps now:
+/// its ground, its brushes or its mesh, and its sky. The scenario stays as it
+/// is saved.
+pub fn build_again(
+    data_root: &Path,
+    name: &str,
+    disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
+) -> Result<Written> {
+    rebuild(data_root, name, Change::default(), disc)
+}
+
+/// What is solid in the built map of package `name` besides its ground, for a
+/// game that has the ground as live patches from here on. `brushes` are those
+/// it was built with, when they have changed since. The surfaces' materials
+/// are numbered as in the built map.
+pub fn solid_besides_ground(
+    data_root: &Path,
+    name: &str,
+    brushes: Option<blockout_build::Document>,
+) -> Result<tags::collision::Bsp> {
+    let dir = content::store::maps_dir(data_root).join(name);
+    let sources = dir.join("sources").join(name);
+    let recipe = crate::ground::read_built(&sources)
+        .ok_or_else(|| Error::Ground(format!("{name} has no ground built in it")))?;
+    let report = dir.join("report.json");
+    let report = hostfs::read(&report)
+        .map_err(|e| Error::Package(format!("{}: {e}", report.display())))
+        .and_then(|b| serde_json::from_slice(&b).map_err(|e| Error::Package(format!("{name}'s report: {e}"))))?;
+    let (_, mut template) = own_template(&dir, name, &report)?;
+    if let Some(doc) = brushes {
+        template = template.with_structure(doc);
+    }
+    // A sheet that was taken away since still stands in the built map.
+    let template = template.with_land(Some(recipe.clone()));
+    let mesh = load_mesh(&dir, name)?;
+    let own = own_structure(mesh.as_ref(), &template)?;
+    let (own_scene, options) = match own {
+        Own::Mesh(mesh) => (Some(mesh.scene), mesh.options),
+        Own::Brushes(built) => {
+            (Some(structure_import::join::of_brushed(&built.brushed)), structure_import::Options::default())
+        }
+        Own::Ground => (None, structure_import::Options::default()),
+    };
+    let gone = crate::ground::gone(&recipe)?;
+    let (mut scene, options) = gone.under(own_scene.as_ref().map(|scene| (scene, &options)))?;
+    let placed = load_placed(&dir, name)?;
+    let structures = placed::read_all(data_root, &placed)?;
+    if !structures.is_empty() {
+        scene = placed::stand_in(data_root, scene, &options, &placed, &structures)?;
+    }
+    // Every material by its own name: what it is drawn with does not matter.
+    let named = |name: &str| Some(TagKey::new(FourCC(*b"shad"), name));
+    let built = structure_import::build(&scene, &options, &named).map_err(|e| Error::Structure(e.to_string()))?;
+    Ok(built.brushed.collision)
+}
+
 /// [`write`] over the package `built` was built from, with the structures that
 /// stand in it. Nothing is written when the pack does not have them. They are
 /// the package's before they are built, so a build that fails loses none of

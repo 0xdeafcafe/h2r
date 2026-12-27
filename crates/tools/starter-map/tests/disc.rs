@@ -1137,6 +1137,17 @@ fn a_new_map_is_ground_under_a_sky() -> Res<()> {
     let ground = starter_map::ground::read(&sources)?.ok_or("its ground")?;
     assert_eq!(starter_map::ground::read_built(&sources), Some(ground));
 
+    // A game that is to show the ground as live patches is told which parts
+    // it is drawn as, and what is solid without it.
+    let parts = starter_map::ground::parts(starter_map::package_map(dir.path(), "field")?)?;
+    assert!(!parts.is_empty(), "no part of the map is its ground");
+    let rest = starter_map::solid_besides_ground(dir.path(), "field", None)?;
+    assert!(rest.surfaces.len() < built.report.stage.collision_surfaces / 10, "{} surfaces are left", rest.surfaces.len());
+
+    // Built again as it is saved, its scenario and all.
+    let kept = starter_map::build_again(dir.path(), "field", &disc)?;
+    assert_eq!(kept.name, "field");
+
     // Built again from the package, it is the same map.
     let again = Template::named(starter_map::FIRST)?.of_package(&sources, Kind::Multiplayer)?;
     let again = build_with(&again, &req, &disc, None)?;

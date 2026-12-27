@@ -78,6 +78,38 @@ fn a_wall_goes_down_from_every_edge_and_faces_out() {
 }
 
 #[test]
+fn a_ground_that_is_gone_leaves_a_scrap_of_each_material_in_the_same_order() {
+    let recipe = hill().dressed(Look::GrassAndRock).expect("the look");
+    let stood = plainly(&recipe);
+    let left = gone(&recipe).expect("what is left");
+    let order = |ready: &Ready| {
+        let mut seen = Vec::new();
+        for (_, pair) in &ready.faces {
+            if !seen.contains(pair) {
+                seen.push(*pair);
+            }
+        }
+        seen
+    };
+    assert_eq!(order(&left), order(&stood));
+    assert_eq!(left.faces.len(), order(&stood).len(), "one scrap each");
+    let lowest = |ready: &Ready| ready.faces.iter().flat_map(|(t, _)| t).map(|c| c.0[2]).fold(f32::MAX, f32::min);
+    assert!(lowest(&left) <= lowest(&stood) - DEEP, "far under where it was");
+    let (scene, options) = left.under(None).expect("a scene");
+    let built = structure_import::build(&scene, &options, &|_| None).expect("it builds");
+    assert!(built.brushed.collision.surfaces.len() >= left.faces.len());
+    assert!(!nothing_solid().expect("nothing").surfaces.is_empty(), "a game takes no empty collision");
+}
+
+#[test]
+fn only_the_shaders_a_build_makes_for_ground_are_ground() {
+    let made = format!("scenarios\\multi\\yard\\shaders\\import\\{}", over_name([0, 1]));
+    assert!(draws_ground(&made));
+    assert!(!draws_ground("scenarios\\multi\\yard\\shaders\\import\\brick"));
+    assert!(!draws_ground("scenarios\\multi\\ground_over_there\\shaders\\grass"));
+}
+
+#[test]
 fn a_material_is_read_from_the_level_that_has_it_and_a_missing_level_is_named() {
     // Bare ground is the plain material, which no disc is needed for.
     let bare = ready(&hill(), "coagulation", &no_disc).expect("the plain material");
