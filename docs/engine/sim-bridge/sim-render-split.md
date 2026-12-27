@@ -305,13 +305,17 @@ That path is the starting point for independent operation.
 | Running in Studio | What the user can do | What stays unloaded |
 |---|---|---|
 | Renderer only | Inspect and edit a map or the last published scene, change camera and preview rendering changes | Simulation, tick scheduler and network session |
-| Simulation only | Step, play, inspect, edit and replay state without drawing a world frame | World renderer, its GPU resources and presentation waits |
+| Simulation only | Step, play, inspect, edit and replay state without drawing a world frame | World renderer, GPU device in the simulation process, sound output and presentation waits |
 | Both | Play while editing either side and reload one without restarting the other | Neither |
 | Neither | Edit the project or restore a checkpoint before starting either side | Both |
 
 Studio owns the document, edit history and session checkpoints. Each
-subsystem owns its working state. The simulation publishes immutable,
-versioned scenes through a bounded handoff using the existing
+subsystem owns its working state. A viewport requests a picture when
+ready. Coalesce pending requests for the same view. At the next tick
+boundary, extract an owned, immutable, versioned scene only for a pending
+request. With no request, skip scene traversal, allocation, copying and
+publication. The renderer reads only the snapshot and its own resources,
+never live simulation state. Use a bounded handoff based on the existing
 `frame_scene::FrameScene` contract. A slow viewport can skip superseded
 frames. It cannot stall a tick. The renderer keeps the last complete scene
 while the simulation is stopped. Ordered commands, gameplay events and
@@ -332,7 +336,8 @@ keep the last working version and show the error in Studio.
 Use the same simulation entry point for Studio, the dedicated server
 and batch runs. A server keeps its network and real-time pacing. A batch
 worker advances a fixed simulation timestep without wall-clock sleeps.
-Neither path constructs a scene or requires a graphics device. Run
+Neither path constructs a scene, opens a graphics device or starts sound
+output. Keep gameplay-visible sound events in the simulation. Run
 independent worlds in parallel with separate mutable state and random
 streams. Preserve the order of work within each world.
 
@@ -340,7 +345,10 @@ streams. Preserve the order of work within each world.
 
 - Build the simulation and renderer independently. Check their transitive
   dependencies in both directions. Run the server without a graphics
-  device and Studio's viewport without starting a simulation.
+  or audio device and Studio's viewport without starting a simulation.
+- Run 1,800 ticks with no viewer. Require zero scene extractions and
+  publications. Request one picture, verify one complete snapshot, then
+  disconnect and check that extraction stops while ticks continue.
 - Stall presentation, pause each subsystem, and unload and reload each
   while the other runs. Verify tick progress, retained scene revision,
   camera, edits and object identity. Exercise an incompatible checkpoint
