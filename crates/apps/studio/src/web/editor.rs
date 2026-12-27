@@ -137,7 +137,7 @@ impl Editor {
     /// Whether the open map has something a package may lack: an edit since
     /// the last save, or a change that only a patched copy has.
     pub fn can_save(&self) -> bool {
-        self.level_edited() || self.tags_edited() || self.app.level_changed()
+        self.level_edited() || self.tags_edited() || self.app.cinematics_edited() || !self.app.modes_unsaved().is_empty() || self.app.level_changed()
     }
 
     /// Save what is edited of the open map into the package saves go to.

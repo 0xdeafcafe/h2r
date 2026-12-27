@@ -477,7 +477,7 @@ code. Skulls and Campaigns are `h2studio`'s.
 
 | Part | In a browser |
 |---|---|
-| Save | the open map's variant, in the package saves go to or in Unsorted, which the page keeps (`App::save_setup` in `crates/apps/studio/src/app/browser/map_setup.rs`) |
+| Save, in the pane or File > **Save into the package** | the open map's variant, in the package saves go to or in Unsorted, which the page keeps (`App::save_setup` in `crates/apps/studio/src/app/browser/map_setup.rs`) |
 | The map it is for | its SHA-256, which the first Save on a map reads the whole map for, once ([web-editor.md](../studio-web/web-editor.md)) |
 | A preset's Import and Export | the page's picker or a dropped `.h2variant`, and a download |
 | **Play it**, **Test my waves** | off, with the reason: they start the game |

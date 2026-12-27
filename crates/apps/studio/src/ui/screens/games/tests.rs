@@ -213,9 +213,12 @@ fn a_level_that_lacks_a_file_can_have_it_copied_in() {
         std::fs::write(store.join("errors.txt"), format!("error\ttimberland\tscnr\ttimberland\t{why}\n")).unwrap();
         app.imports_forget();
         app.set_content_for_shot(Found::for_test(t.0.join("disc"), Scan { sources: three(), unknown: vec![] }, vec![]).with_state(Kind::Halo2Xbox, Install::UpToDate));
-        source_id(&three()[1])
+        [0, 1].map(|n| source_id(&three()[n]))
     };
-    with("games-copy-in-page", ready, |h, app, id| {
+    with("games-copy-in-page", ready, |h, app, [halo2, id]| {
+        assert_eq!(on(app).as_ref(), Some(&id), "the game that needs somebody is picked first");
+        assert!(has(h, "###games-copy-in"));
+        press(h, app, &format!("###games-row-{halo2}"), Button::Left);
         assert!(!has(h, "###games-copy-in"), "Halo 2 lacks nothing");
         press(h, app, &format!("###games-row-{id}"), Button::Left);
         assert!(has(h, "###games-copy-in") && has(h, "###games-retry"));
@@ -244,6 +247,11 @@ fn converted_levels_are_deleted_and_had_back() {
         key(h, app, K::Delete);
         assert_eq!(open(app), Some(1), "one level goes at once, since it can come back");
         assert!(has(h, "###games-undo-delete") && has(h, "###games-free-room") && has(h, "###games-level-back"));
+        let places = |h: &Headless| ["###games-undo-delete", "###games-level-back"].map(|part| h.scene.find(part).unwrap().1);
+        let before = places(h);
+        app.wait_games_away();
+        frames(h, app, 3);
+        assert_eq!(places(h), before, "the room is worked out meanwhile, and moves no button");
         press(h, app, "###games-undo-delete", Button::Left);
         assert_eq!(open(app), Some(2));
         assert!(!has(h, "###games-undo-delete"));

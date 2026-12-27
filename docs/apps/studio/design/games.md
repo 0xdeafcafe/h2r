@@ -81,6 +81,10 @@ it had.
 
 A level with no picture has the poster of its game.
 
+Every map file of a game is a level but its menus and its shared files
+(`imports_titles::no_level`). One that is not known to be of the campaign or of
+multiplayer is listed as the others are.
+
 ## What each part does
 
 | Part | Click | Else |
@@ -192,6 +196,7 @@ whose levels are converted one by one with a receipt of what each reads.
 |---|---|
 | At once | The levels are in no list, here or in the game. Every file stays |
 | **Undo** | Has the last ones back as they were, then the ones before. So does **Put it back** on one level, and converting it |
+| The room they take | On a line under **Undo** and **Free it now**. It is worked out after the press, and moves no button as it comes |
 | Their files go | When a conversion starts with less than 20 GB free, when the disk has less than 5 GB free, or with **Free it now** |
 | Asked first | With less than 20 GB free, since they go at once and can't come back; and for a game whose disc is not here, since it can't convert them again |
 | After that | They are grey, and are converted again only when somebody asks for them. An update of the game or **Do all again** leaves them |

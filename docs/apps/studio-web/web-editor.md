@@ -186,12 +186,13 @@ Ctrl or Cmd S, or File > **Save into the package**, saves what is edited of the 
 | its flocks | `levels/<map>.creatures.toml` ([creatures-document.md](../../tools/scenario-edit/creatures-document.md)) |
 | a clip of a character's graph, and one brought to it | an `animation` item (`App::save_clips` in `crates/apps/studio/src/app/anim/kept.rs`) |
 | the mouth of a line, and its words | `sources/mouths/*.mouth.yaml` with a `raw` patch of the sound, and `lips/*.yaml` (`App::save_lines`; [lips.md](../studio/lips.md)). A patched copy keeps the mouth the sound came with, and says so. A take replaced by a file goes in at once, by **Replace…** on the sound's **Wave** (`App::sound_replace`) |
-| a cinematic of the package | `cinematics/<map>/<script>.cine.yaml` (`App::cinematic_save`). Ctrl or Cmd S with it in front saves it alone, and so does **Save** in the list of what is not saved |
 | what is painted on a bitmap | the picture with its layers, and the patch that puts it there (`App::save_pictures`). A picture that a package adds is a document of its own: Ctrl or Cmd S on its page saves it there |
+| its cinematics | `cinematics/<map>/<script>.cine.yaml` each (`App::save_cinematics`). **Save** in the list of what is not saved puts them there alone |
+| its setup for Firefight or Siege | a variant of the map (`App::save_setup`), as below. **Save** in its pane, or in the list of what is not saved, puts it there alone |
 | the level's geometry, and a mesh of a model (Shape, Bumps, Wrap) | one patch of the map, which the disc's worker makes (`App::save_bsp` in `crates/apps/studio/src/app/browser/geometry.rs`), with Edit > **Allow unverified geometry writes** on. Geometry's **Save the geometry** saves it alone. The shape of a model made of a file goes in that file again (`App::own_shapes`) |
 | what no package holds (`App::edits_beyond_lines`) | nothing: it is named as not saved, and File > **Save patched copy** downloads the whole map with it |
 
-- A script, a recording or a camera point changed in the page or on the computer is in the level's document, so it is in the level that either of them opens, saves and downloads.
+- A script is in the level once **Save to the level** on the Scripts page has compiled it. What is typed and not compiled stays in the list of what is not saved, and so do the shots of a cutscene of the level's own whose script does not compile.
 - A level opens with the document the packages that are on have for it, and with the placement patches they hold (`App::open_saved_level`). Files of the last visit that come after the level are laid when they come, unless it is edited already.
 - A level's document has one home. Moved to another package, it is saved there from then on. Taken out, the level is the disc's own when it next opens, and a save while it is still open puts it in the package saves go to (`App::settle_level_home`).
 - A level that places a light or a thing which only a package's build adds is not shown, and the Log says so. Save leaves its document as it is.
@@ -203,7 +204,7 @@ Save patched copy sends the changes to the disc worker, which has the map's byte
 
 | Open | The buffer | What it carries | Written by |
 |---|---|---|---|
-| the level | `"H2SC"`, version 2 (`scenario-core`'s `save/carry.rs`, through `SaveJob::carried`) | the whole save: new strings, patches to the metadata, the structures and the raw data, grown lists and geometry, moved tags, the areas record, the decals the save writes into the structures. The tag document's edits are among them (`Session::set_tag_patches`) | `h2_web::scenario::save_carried`, with the native save's own writer |
+| the level | `"H2SC"`, version 3 (`scenario-core`'s `save/carry.rs`, through `SaveJob::carried`) | the whole save: new strings, patches to the metadata, the structures and the raw data, grown lists and geometry, moved tags, whether it holds geometry of the disc's, the areas record, the decals the save writes into the structures. The tag document's edits are among them (`Session::set_tag_patches`) | `h2_web::scenario::save_carried`, with the native save's own writer |
 | the tags alone | `"H2RP"` (`h2_web::ranges::encode_patches`) | each metadata address, its length and its bytes | `h2_web::ranges::save_patched` |
 
 - `h2w_doc_save` reads the map from the disc again and writes it through the lossless `MapEditor`. The copy is made in the worker's memory and comes back as a `Blob`, which the host downloads as `<map>.edited.map`.
@@ -278,7 +279,7 @@ A visitor's packages are folders under `/data/packages`, read and written by the
 | Part | What it has |
 |---|---|
 | Menu bar | File (Open disc image, Open game folder, Open map files, New material, Open material, New sound, New picture, Open a sound, Open game type script, Continue with *name*, Open or Show the level, Save the material, Save the sound, Save the picture, Save the script, Save into the package, Save patched copy, Close map, Open a package, Back to h2r), Edit (Undo, Redo), Window (the panes round the page in front, Reset the panes), Tools (Game type script, Skybox, Scripts, Cinematics, Changes, and each gated tool with why), Help (Keyboard shortcuts, What is not in the browser) |
-| Tabs | Home, Games, the guide, the level, its Skybox, its Scripts, its Cinematics, Keyboard shortcuts, and a tab for each open tag, material of your own, sound and picture, the game type script and the package, with the native tabs' menu |
+| Tabs | Home, Games, the guide, the level, its Skybox, its scripts, its cinematics, Keyboard shortcuts, and a tab for each open tag, material of your own, sound and picture, the game type script and the package, with the native tabs' menu |
 | Home | what to open, and the open disc's maps: double click, Return or **Open** opens one |
 | Games | the disc or folder that is open, its maps, and what is only in ick for the computer |
 | Library | the open map's tags by folder, by words or by class, and the changed ones, beside every page but Home, Games, the guide and Keyboard shortcuts |

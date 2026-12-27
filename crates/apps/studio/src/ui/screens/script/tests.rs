@@ -203,11 +203,16 @@ fn the_functions_are_by_what_they_are_for_and_the_unnamed_are_folded() {
             let part = format!("pane-scripts-builtins>###{part}");
             assert!(h.scene.find(&part).is_ok(), "{part}");
         }
-        assert!(h.scene.find("pane-scripts-builtins>###builtin-5").is_err(), "the unnamed are folded");
+        // By the whole id: those of 20 to 29 start as that of 2 does.
+        let row = |h: &Headless, index: u16| {
+            let id = format!("###builtin-{index}");
+            h.scene.items.iter().any(|i| i.window.contains("pane-scripts-builtins") && i.label.ends_with(&id))
+        };
+        assert!(row(h, 2) && !row(h, 5), "the unnamed are folded");
         press(h, app, "pane-scripts-builtins>###builtins-unnamed");
-        assert!(h.scene.find("pane-scripts-builtins>###builtin-5").is_ok());
+        assert!(row(h, 2) && row(h, 5));
         press(h, app, "pane-scripts-builtins>###builtins-other");
-        assert!(h.scene.find("pane-scripts-builtins>###builtin-2").is_err());
+        assert!(!row(h, 2) && row(h, 5), "the named are folded, the unnamed are not");
     });
 }
 

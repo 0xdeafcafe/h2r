@@ -374,13 +374,13 @@ impl Shape {
         let edited = said.as_ref().is_some_and(|c| c.class != WriteClass::Unchanged);
         let own = self.own(cx.app, now.target).cloned();
         let refused = said.as_ref().and_then(|c| c.refused.clone()).or_else(|| own.as_ref()?.as_ref().err().cloned());
-        let wrong = !local || refused.is_some();
+        let wrong = refused.is_some();
         let note = if wrong { "can't be saved" } else if edited { "changed" } else { "nothing wrong" };
         if !self.side.band(ui, "shape-check", "Check", note, wrong) {
             return;
         }
         if !local {
-            words_in(ui, "Its shape is in a file every level shares, so it can be looked at and not saved. Make the model your own to change it.");
+            words_in(ui, "Its shape is in a file every level shares. A save gives this level a copy of its own, and the others keep the game's. The package has the game's shape in it then, so it can't be shared.");
         }
         if let Some(why) = refused {
             words_in(ui, &why);

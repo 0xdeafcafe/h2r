@@ -301,11 +301,9 @@ impl App {
         }
         self.session.open_level(doc, writes).map_err(|e| e.to_string())?;
         // The Scripts tool reads them from the level, the recordings too.
-        #[cfg(feature = "native")]
         if doc.scripts.is_some() || doc.recordings.is_some() {
             self.scripts.for_rev = None;
         }
-        #[cfg(feature = "native")]
         if doc.cameras.is_some() {
             (self.cinematics.for_rev, self.cinematics.read_rev) = (None, None);
         }

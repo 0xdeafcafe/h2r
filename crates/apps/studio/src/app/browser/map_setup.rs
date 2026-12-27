@@ -25,6 +25,14 @@ pub enum Saved {
 }
 
 impl Saved {
+    /// The setup of `mode`.
+    pub(super) fn of(mode: MapMode) -> Self {
+        match mode {
+            MapMode::Firefight => Self::Firefight,
+            MapMode::Siege => Self::Siege,
+        }
+    }
+
     fn mode(self) -> MapMode {
         match self {
             Self::Firefight => MapMode::Firefight,

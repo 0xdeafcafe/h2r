@@ -7,12 +7,17 @@ use ground_edit::brush::{Brush, Stroke};
 use super::*;
 use crate::app::Action;
 use crate::app::shell_tests::{Temp, level_app};
-use crate::app::terrain::sheet::Recipe;
+use crate::app::terrain::sheet::{Recipe, Step};
 
 /// Level ground at 1, from -32 to 32 each way, with the Water tool in hand.
 fn app(t: &Temp) -> App {
+    app_on(t, Vec::new())
+}
+
+/// The same with ground whose file has `steps`.
+fn app_on(t: &Temp, steps: Vec<Step>) -> App {
     let mut app = level_app(&t.0);
-    app.desk_mut().terrain_lay(Recipe { at: [-1, -1], blocks: [2, 2], z: 1.0, steps: Vec::new() }).unwrap();
+    app.desk_mut().terrain_lay(Recipe { at: [-1, -1], blocks: [2, 2], z: 1.0, steps }).unwrap();
     for _ in 0..200 {
         app.desk_mut().terrain_tick();
         if app.terrain.opening().is_none() {
@@ -88,6 +93,103 @@ fn a_stream_takes_its_points_and_its_bed_is_the_ground_s_step() {
     assert_eq!(app.pool().map(|b| b.id.clone()), Some(id), "and the stream stays");
     app.water.pools.stream = vec![[0.0; 3]];
     assert_eq!(app.pool_run(), Ok(None), "one point is no stream");
+}
+
+/// The level's bodies, the rectangles and the ground's own water: one of each
+/// document the tool changes.
+fn waters(app: &App) -> (usize, usize, Option<f32>) {
+    (bodies(app).len(), app.water.doc().surfaces.len(), app.terrain.sheet().unwrap().ground().water())
+}
+
+fn lay_body(app: &mut App) {
+    app.pool_new(sheet([-4.0, -2.0, 1.0], [4.0, 6.0, 1.0]).unwrap()).unwrap();
+}
+
+fn lay_rectangle(app: &mut App) {
+    app.desk_mut().water_add(None, [0.0, 0.0, 4.0, 2.0], 1.5, None, None).unwrap();
+}
+
+const BODY: &str = "Change the level's water";
+const RECTANGLE: &str = "Add water-1";
+const GROUND: &str = "Water";
+
+#[test]
+fn undo_with_the_water_tool_takes_the_three_documents_in_the_order_they_were_changed() {
+    let t = Temp::new("pools-order");
+    let mut app = app(&t);
+    let mut was = vec![waters(&app)];
+    lay_body(&mut app);
+    was.push(waters(&app));
+    app.pool_set_level(Some(0.5)).unwrap();
+    was.push(waters(&app));
+    lay_rectangle(&mut app);
+    was.push(waters(&app));
+    lay_body(&mut app);
+    was.push(waters(&app));
+    assert_eq!(was, [(0, 0, None), (1, 0, None), (1, 0, Some(0.5)), (1, 1, Some(0.5)), (2, 1, Some(0.5))]);
+
+    assert_eq!(app.edit_steps(true, 9), [BODY, RECTANGLE, GROUND, BODY]);
+    for at in [3, 2, 1, 0] {
+        app.dispatch(Action::Undo);
+        assert_eq!(waters(&app), was[at], "undone to {at}");
+    }
+    assert!(!app.can_undo());
+    assert_eq!(app.edit_steps(false, 9), [BODY, GROUND, RECTANGLE, BODY]);
+    for at in [1, 2, 3, 4] {
+        app.dispatch(Action::Redo);
+        assert_eq!(waters(&app), was[at], "done again to {at}");
+    }
+    assert!(!app.can_redo());
+}
+
+#[test]
+fn a_change_of_one_of_the_three_drops_what_was_undone_of_all() {
+    use scenario_edit::{BlockKind, Command, Value};
+    let t = Temp::new("pools-dropped");
+    let mut app = app(&t);
+    lay_body(&mut app);
+    app.session.apply(Command::set(BlockKind::NetgameFlags, 0, "position", Value::Vec3([9.0, 3.0, 3.0]))).unwrap();
+    lay_rectangle(&mut app);
+    app.pool_set_level(Some(0.5)).unwrap();
+    for _ in 0..3 {
+        app.dispatch(Action::Undo);
+    }
+    let first = waters(&app);
+    assert_eq!((first, app.edit_steps(false, 9).len()), ((1, 0, None), 3), "the rectangle, the ground and what was moved");
+
+    // Each new change is of another document than the one undone last.
+    let changes: [(fn(&mut App), &str); 4] = [
+        (lay_body, BODY),
+        (|app| app.pool_set_level(Some(0.25)).unwrap(), GROUND),
+        (lay_rectangle, RECTANGLE),
+        (lay_body, BODY),
+    ];
+    for (change, name) in changes {
+        change(&mut app);
+        assert!(!app.can_redo(), "{name}: what was undone is gone");
+        app.dispatch(Action::Undo);
+        assert_eq!(waters(&app), first);
+        assert_eq!(app.edit_steps(false, 9), [name], "and stays gone once the new change is undone");
+    }
+}
+
+#[test]
+fn the_steps_the_ground_s_file_has_are_before_all_that_are_made() {
+    let t = Temp::new("pools-file");
+    let level = |level: f32| Step::new(GROUND, vec![GroundOp::Water { level: Some(level) }]);
+    let mut app = app_on(&t, vec![level(0.25), level(0.5)]);
+    lay_body(&mut app);
+    let was = [(0, 0, None), (0, 0, Some(0.25)), (0, 0, Some(0.5)), (1, 0, Some(0.5))];
+    assert_eq!(waters(&app), was[3]);
+    for at in [2, 1, 0] {
+        app.dispatch(Action::Undo);
+        assert_eq!(waters(&app), was[at], "undone to {at}");
+    }
+    assert_eq!(app.edit_steps(false, 9), [GROUND, GROUND, BODY]);
+    for at in [1, 2, 3] {
+        app.dispatch(Action::Redo);
+        assert_eq!(waters(&app), was[at], "done again to {at}");
+    }
 }
 
 #[test]

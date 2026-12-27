@@ -104,8 +104,9 @@ pub struct TargetInfo {
     pub vertices: usize,
     pub triangles: usize,
     pub parts: usize,
-    /// Whether its raw block is in this map: a block in `shared.map` or
-    /// another cache opens for viewing but is never written.
+    /// Whether its raw block is in this map. One in `shared.map` or another
+    /// cache is never written: a save copies a changed section of a model
+    /// into this map.
     pub local: bool,
 }
 

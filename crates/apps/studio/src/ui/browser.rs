@@ -146,12 +146,12 @@ impl Studio {
         self.keys(ui, app, &mut actions);
         self.turn_to_half(ui, app);
         let page = app.front_page();
-        if page != Page::Cinematics {
-            screens::cinematic::away(app, &mut self.viewport.camera);
-        }
         // The Skybox stands in the level to look at its sky.
         if page != Page::Sky {
             screens::skybox::rest(app, &mut self.viewport.camera);
+        }
+        if page != Page::Cinematics {
+            screens::cinematic::away(app, &mut self.viewport.camera);
         }
         self.page_frame(ui, app, gpu, page, r, &mut actions);
         string_ids::draw(ui, app, &mut self.string_ids, &mut actions);
@@ -277,7 +277,7 @@ impl Studio {
                     let first = match app.front_page() {
                         Page::World => interact::Panel::Outliner,
                         Page::Scripts => interact::Panel::Scripts,
-                        Page::Cinematics | Page::Sky => interact::Panel::Page,
+                        Page::Sky | Page::Cinematics => interact::Panel::Page,
                         _ => interact::Panel::TagData,
                     };
                     interact::find(interact::find_target(first));
@@ -287,7 +287,7 @@ impl Studio {
                 Command::ClosePage => match app.front_page() {
                     Page::Doc(doc) => actions.push(Action::CloseDoc(doc)),
                     Page::Link(page) => app.close_link_page(page),
-                    page @ (Page::Scripts | Page::Cinematics | Page::Sky) => app.close_level_page(page),
+                    page @ (Page::Sky | Page::Scripts | Page::Cinematics) => app.close_level_page(page),
                     _ => app.info("The level stays: File > Close map closes it"),
                 },
                 Command::CloseOthers => actions.push(Action::CloseBatch(None, CloseBatch::Others)),

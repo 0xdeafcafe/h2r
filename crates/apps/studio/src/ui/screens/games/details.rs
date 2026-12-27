@@ -46,13 +46,13 @@ struct Told {
     amount: String,
     bar: Option<Option<f32>>,
     about: String,
-    note: &'static str,
+    note: String,
     acts: Vec<(Button<'static>, Ask)>,
 }
 
 impl Told {
     fn new(level: Meant, words: impl Into<String>, about: impl Into<String>) -> Self {
-        Self { level, words: words.into(), amount: String::new(), bar: None, about: about.into(), note: "", acts: Vec::new() }
+        Self { level, words: words.into(), amount: String::new(), bar: None, about: about.into(), note: String::new(), acts: Vec::new() }
     }
 
     fn act(mut self, button: Button<'static>, ask: Ask) -> Self {
@@ -102,7 +102,7 @@ impl Games {
                 }
                 let mut told = Told::new(Meant::Info, "Converting", about);
                 told.amount = share.map_or_else(String::new, |s| format!("{s}%"));
-                (told.bar, told.note) = (Some(share.map(|s| f32::from(s) / 100.0)), RUNNING);
+                (told.bar, told.note) = (Some(share.map(|s| f32::from(s) / 100.0)), RUNNING.to_owned());
                 told
             }
             State::Next(after) => Told::new(Meant::Info, format!("Next, when {after} is done"), "One game is converted at a time. You can keep working."),
@@ -196,19 +196,22 @@ impl Games {
             1 => ("Its files", "it"),
             _ => ("Their files", "them"),
         };
+        // A line of its own, under the buttons: it comes a moment later, and
+        // would move Undo from under the pointer.
         let room = match app.games_room(game, &held) {
-            Room::Takes(bytes) => format!("{files} still take {}.", size_line(bytes)),
-            Room::Working => format!("{files} are still on the disk. ick is working out how much room they take."),
-            Room::Unknown => format!("{files} are still on the disk."),
+            Room::Takes(bytes) => format!("The files take {}", size_line(bytes)),
+            Room::Working => "Working out the room they take".to_owned(),
+            Room::Unknown => "The room they take is not known".to_owned(),
         };
         let gone = if matches!(row.state, State::Kept | State::Gone) { " The disc is not here, so after that nothing has them back until it is." } else { "" };
-        let told =
-            Told::new(Meant::Info, format!("{} deleted", row.held_words()), format!("{room} They go when ick needs the room, and until then Undo has {it} back.{gone}"))
+        let mut told =
+            Told::new(Meant::Info, format!("{} deleted", row.held_words()), format!("{files} go when ick needs the room, and until then Undo has {it} back.{gone}"))
                 .act(Button::new("games-undo-delete", "Undo", "Has what was deleted last back, as it was").key(Bound::Own("Z")), Ask::Undelete(row.id.clone(), None))
                 .act(
                     Button::new("games-free-room", "Free it now", "Removes the files for good. Converting the levels again has them back").off(app.games_free_off()),
                     Ask::Free(row.id.clone()),
                 );
+        told.note = room;
         Some(told)
     }
 
@@ -223,7 +226,7 @@ impl Games {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
             for told in [self.told(cx.app, &row, cx.studio.dialogs), Self::deleted(cx.app, &row)].into_iter().flatten() {
                 let acts: Vec<Button<'_>> = told.acts.iter().map(|a| a.0).collect();
-                let banner = Banner { level: told.level, words: &told.words, amount: &told.amount, bar: told.bar, about: &told.about, note: told.note, acts: &acts };
+                let banner = Banner { level: told.level, words: &told.words, amount: &told.amount, bar: told.bar, about: &told.about, note: &told.note, acts: &acts };
                 ask = banner.show(ui, ui.content_region_avail()[0]).and_then(|n| told.acts.get(n)).map(|a| a.1.clone()).or(ask.take());
             }
             // The level that is picked first: it was pressed last.

@@ -505,8 +505,8 @@ impl App {
         let map = self.session.map_name().ok_or("no scenario is open")?.to_owned();
         let changes = self.geometry_changes();
         let base = source.read_base().map_err(|e| format!("the disc map does not read: {e}"))?;
-        let edited = geometry_map(&source, &changes)?;
-        let patch = content::patch::diff(&base, &edited, &format!("{map} level geometry"));
+        let title = format!("{map} level geometry");
+        let patch = self.geometry_patch(&source, &base, &changes, |c| geometry_map(&source, &c), |edited| content::patch::diff(&base, edited, &title).bytes)?;
         let pkg = self.patch_package(package);
         let data = self.data_root();
         if pkg == super::patch_store::SCRATCH {
@@ -515,6 +515,9 @@ impl App {
         let put = package_doc::put_map_patch(&data, &pkg, &map, content_hash::Sha256::of(&base), &patch.bytes)
         .map_err(|e| e.to_string())?;
         self.packages_changed();
+        if let Some(why) = &patch.marked {
+            self.info(format!("{pkg} is built from your disc and stays on your devices: {why}"));
+        }
         // The map's other edits are the package's edit lines.
         self.sync_edit_lines();
         Ok(BspSaved { to: pkg, patch: Some(put.patch), bytes: patch.bytes.len() })
@@ -523,8 +526,8 @@ impl App {
 
 /// The open map with `c`'s writes and no others, in the order
 /// `scenario_edit::save::write_patched` writes them: patches, region and
-/// raw patches, appended raw blocks with their pointer words, grown
-/// blocks with their pairs.
+/// raw patches, appended raw blocks with their pointer words, the disc's
+/// mark where they need it, grown blocks with their pairs.
 #[cfg(feature = "native")]
 pub fn geometry_map(source: &MapSource, c: &GeometryChanges) -> Result<Vec<u8>, String> {
     if !c.moved.is_empty() {
@@ -549,6 +552,9 @@ pub fn geometry_map(source: &MapSource, c: &GeometryChanges) -> Result<Vec<u8>, 
             Some(space) => e.patch_bsp(space, a.pointer_address, &word),
         }
         .map_err(fail)?;
+    }
+    if c.from_disc {
+        e.append_raw(&content::disc_mark::MARK, 16).map_err(fail)?;
     }
     for g in &c.grown {
         let at = e.append_metadata(&g.bytes, g.align).map_err(fail)?;

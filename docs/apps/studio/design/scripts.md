@@ -119,10 +119,10 @@ tables when it opens, and says it is reading until they are here
 
 | Part | In the browser |
 |---|---|
-| Save to the level | Compiles into the open level. Ctrl or Cmd S puts it in the level's document, in the package saves go to. Scripts that a document cannot hold are said to stay out of it, and File > Save patched copy downloads the level with them |
+| Save to the level | Compiles into the open level. File > Save into the package keeps the level with it, and until then closing the level warns |
 | Open in | **Download them** gives every script and global as one `.hsc` file. **Bring a file back**, or a `.hsc` dropped on the window, compiles what the file changes or adds as one step of **Undo**. What it left out stays in the level, and a file of another level's scripts is refused |
-| Names, in Functions | Picks a `.txt` listing, or takes one dropped on the window. It is there for this visit |
+| Names from the other levels, in Functions | Read when the list first shows, part of a level a frame, with how far it is under **Names** (`app/browser/script_names.rs`). Another tab or page in front holds the read. The names stay until another disc is opened, and are read anew at the next visit |
+| A listing, in Functions | Picks a `.txt` listing, or takes one dropped on the window. It is there for this visit |
 | Ask AI | Not there: the Chat is a program on the computer |
 | Put it in the test, In the game, **Play it** in Recordings | Not there: the page has no game |
-| The names other levels give the functions | Not there: a page opens one level at a time |
 | Working copy | Not there: a page cannot follow a file on the computer |

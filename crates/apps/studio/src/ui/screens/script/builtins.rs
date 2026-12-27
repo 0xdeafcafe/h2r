@@ -8,6 +8,10 @@ use dear_imgui_rs::{Key, ListClipper, Ui};
 use hs::{NameFrom, Purpose};
 
 use super::shown;
+#[cfg(feature = "native")]
+use crate::app::films::title_words;
+#[cfg(not(feature = "native"))]
+use crate::app::pools::words as title_words;
 use crate::app::scripts::Loaded;
 use crate::app::scripts::nav::code;
 use crate::app::{Action, App, ScriptAction};
@@ -92,12 +96,8 @@ fn lines(l: &Loaded, find: &str) -> [Vec<Line>; GROUPS] {
 fn about(l: &Loaded, index: usize) -> String {
     let mut words = match l.naming.from(index) {
         Some(NameFrom::Map) => "Named by a call in this level's scripts.".to_owned(),
-        // A page reads no other level.
-        #[cfg(not(feature = "native"))]
-        Some(NameFrom::Disc) => "Named by a call in the scripts of another level.".to_owned(),
-        #[cfg(feature = "native")]
         Some(NameFrom::Disc) => {
-            let map = l.learnt.map(index).map_or_else(|| "another level".to_owned(), crate::app::films::title_words);
+            let map = l.learnt.map(index).map_or_else(|| "another level".to_owned(), title_words);
             format!("Named by a call in the scripts of {map}.")
         }
         Some(NameFrom::Host) => "One that ick adds: the game on the disc does not have it.".to_owned(),
@@ -160,16 +160,13 @@ fn listing(ui: &Ui, app: &App, l: &Loaded, dialogs: bool) -> Option<ScriptAction
     if let Some(words) = app.scripts.names.reading() {
         say(Level::Info, &words);
     } else if let Some(why) = app.scripts.names.failed() {
-        say(if cfg!(feature = "native") { Level::Warning } else { Level::Info }, why);
-        // A page has nowhere else to look.
-        if cfg!(feature = "native") {
-            let [x, y] = ui.cursor_screen_pos();
-            ui.set_cursor_screen_pos([x + space::EDGE, y]);
-            if Button::new("builtins-learn", "Read the maps again", "Looks for the disc and the Map Pack, and reads the names their scripts use").show(ui) {
-                act = Some(ScriptAction::LearnNames);
-            }
-            end_at(ui, [x, y + size::BUTTON + space::ICON]);
+        say(Level::Warning, why);
+        let [x, y] = ui.cursor_screen_pos();
+        ui.set_cursor_screen_pos([x + space::EDGE, y]);
+        if Button::new("builtins-learn", "Read the maps again", "Looks for the disc and the Map Pack, and reads the names their scripts use").show(ui) {
+            act = Some(ScriptAction::LearnNames);
         }
+        end_at(ui, [x, y + size::BUTTON + space::ICON]);
     }
     match &l.doc {
         None => {}
@@ -253,6 +250,8 @@ impl Builtins {
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
         let (ui, room, focused) = (cx.ui, cx.room, cx.focused);
+        #[cfg(not(feature = "native"))]
+        cx.app.read_script_names();
         let app = &*cx.app;
         let Ok(l) = app.scripts_loaded() else { return };
         let tip = Tip::new("Search the functions", "Looks at their names, what they take and what they answer").key(Bound::Own("Up, Down, Return"));

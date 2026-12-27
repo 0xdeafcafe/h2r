@@ -19,10 +19,7 @@
 //! game or another program is the native build's, and
 //! `app/browser/scripts.rs` has what the page does in its place.
 
-#[cfg(feature = "native")]
-pub mod names;
-#[cfg(not(feature = "native"))]
-#[path = "scripts/no_names.rs"]
+#[cfg_attr(not(feature = "native"), path = "browser/script_names.rs")]
 pub mod names;
 pub mod nav;
 
@@ -225,12 +222,12 @@ pub enum ScriptAction {
 }
 
 impl ScriptsTool {
-    /// Another level opens in the page, or none: what was typed stays, and
-    /// the listing.
+    /// Another level opens in the page, or none: what was typed stays, with
+    /// the listing and the names of functions.
     #[cfg(not(feature = "native"))]
     pub(super) fn forget_level(&mut self) {
         let was = std::mem::take(self);
-        (self.drafts, self.doc_path, self.compiles) = (was.drafts, was.doc_path, was.compiles);
+        (self.drafts, self.doc_path, self.compiles, self.names) = (was.drafts, was.doc_path, was.compiles, was.names);
     }
 }
 
@@ -648,14 +645,12 @@ impl super::App {
         let source = self.session.source().ok_or("no scenario is open")?;
         let mut map = source.open().map_err(|e| e.to_string())?;
         #[cfg(feature = "native")]
-        let game = self.source();
-        // The page has the game's own file beside the map.
-        #[cfg(not(feature = "native"))]
-        let game = Some(source);
-        let executable = match game {
+        let executable = match self.source() {
             Some(s) => s.executable().map_err(|e| format!("{e:#}")),
             None => Err("no disc image or folder of maps is open".to_owned()),
         };
+        #[cfg(not(feature = "native"))]
+        let executable = self.game_file();
         let mut read = Loaded::read(
             &name,
             &mut map,

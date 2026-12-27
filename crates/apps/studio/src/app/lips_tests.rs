@@ -187,6 +187,7 @@ fn a_line_in_a_shared_cache_is_drawn_in_the_packages_own_copy() {
 fn a_mouth_the_package_has_for_a_take_goes_before_the_maps() {
     let t = Temp::new("lips-package-first");
     let mut app = bench_of(&t, half_voiced_map());
+    app.edits_to_target();
     let id = app.lips_sound().unwrap();
     let came = shown(&mut app).curve.clone();
     app.lips.show((0, 1));

@@ -140,6 +140,10 @@ fn the_menus_keys_are_the_scripts_while_it_is_typed_in() {
     assert!(names(&h), "the script's names are listed");
     assert!(!app.dialog_open("scenarios"), "and not the scenarios");
 
+    // The caret goes into the box in the frame after the list opens, and
+    // Dear ImGui says it wants letters in the one after that.
+    frames(&mut h, &mut app, 2);
+    assert!(!app.rules.typing, "the caret is in the search box");
     h.pick_menu_item(&app, "maps", true);
     frames(&mut h, &mut app, 1);
     assert!(app.dialog_open("scenarios"), "a search box is no script");

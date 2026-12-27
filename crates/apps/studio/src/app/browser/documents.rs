@@ -9,6 +9,7 @@ use map::{Map, TagId};
 
 use super::App;
 use super::environment::level_docs;
+use super::game_setup::Saved;
 use crate::app::frame::LibraryScope;
 use crate::app::graph::Index;
 use crate::app::edit_target::{DraftNotes, EditState};
@@ -47,15 +48,25 @@ impl App {
     }
 
     /// Save what is edited of the open map into the package saves go to: its
-    /// tags, pictures and clips, and what is placed on its level and changed of the
-    /// meshes once that is open.
+    /// tags, pictures and clips, and what is placed on its level, changed of the
+    /// meshes, made of its cinematics and set up for Firefight and Siege once
+    /// that is open.
     pub(crate) fn save_open_map(&mut self) -> Result<(), String> {
         if !self.session.is_open() {
             return self.save_map_tags();
         }
         self.settle_pieces()?;
-        let id = self.save_package(None)?;
-        self.save_to_edit_target(&id);
+        let setups = self.modes_unsaved();
+        // With a setup alone there is nothing else to save, or to say so of.
+        if setups.is_empty() || self.map_edited() || self.tags_unsaved() || self.cinematics_edited() || self.level_changed() {
+            let id = self.save_package(None)?;
+            self.save_to_edit_target(&id);
+        }
+        for mode in setups {
+            if let Err(why) = self.save_setup(Saved::of(mode)) {
+                self.error(why);
+            }
+        }
         Ok(())
     }
 
@@ -120,7 +131,12 @@ impl App {
     /// Whether a cinematic of the level has edits that no package has, or a
     /// shot of the level's own that did not compile into it.
     pub(crate) fn cinematics_unsaved(&self) -> bool {
-        !self.cinematic_authored_unsaved().is_empty() || !self.cinematic_drafts().is_empty()
+        self.cinematics_edited() || !self.cinematic_drafts().is_empty()
+    }
+
+    /// Whether Save has a cinematic to put in the package.
+    pub(crate) fn cinematics_edited(&self) -> bool {
+        !self.cinematic_authored_unsaved().is_empty()
     }
 
     /// The level goes, or another one is open. The package's cinematics stay
@@ -140,7 +156,7 @@ impl App {
     /// The packages of the last visit are in: their cinematics are read,
     /// unless one is changed already.
     pub(crate) fn cinematics_came(&mut self) {
-        if self.cinematic_authored_unsaved().is_empty() {
+        if !self.cinematics_edited() {
             self.cinematics.authored.map = None;
             self.cinematics.for_rev = None;
         }
@@ -199,6 +215,19 @@ impl App {
         (kept, left)
     }
 
+    /// Save the cinematics that are changed into the package saves go to.
+    /// What was kept of them, and what was not, with why.
+    pub(super) fn save_cinematics(&mut self) -> (Vec<String>, Vec<String>) {
+        let (mut kept, mut left) = (Vec::new(), Vec::new());
+        for (name, title) in self.cinematic_authored_unsaved() {
+            match self.cinematic_save(Some(&name)) {
+                Ok(_) => kept.push(format!("the cinematic {title}")),
+                Err(why) => left.push(format!("the cinematic {title} was not saved: {}", why.message())),
+            }
+        }
+        (kept, left)
+    }
+
     /// Show the level `session` has open beside the tags already read, with
     /// what was edited of them.
     pub(crate) fn open_level(&mut self, session: scenario_edit::Session) {
@@ -237,10 +266,10 @@ impl App {
         self.encounters = Default::default();
         self.forget_creatures();
         self.events = Default::default();
+        self.level_file = Default::default();
         self.scripts.forget_level();
         self.forget_cinematics();
         self.forget_setup();
-        self.level_file = Default::default();
         self.sync_tags();
         self.drop_level();
     }

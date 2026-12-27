@@ -504,7 +504,7 @@ impl App {
             if info.local {
                 ""
             } else {
-                " (in a shared cache: read only)"
+                " (in a file every level shares: a save gives this level its own copy)"
             }
         ));
         // Editing an area is the geometry mode on that area.
@@ -542,7 +542,7 @@ impl App {
     /// writes and each level collision edit's (patches in place, grown
     /// blocks in the metadata).
     pub(crate) fn geometry_changes(&self) -> GeometryChanges {
-        let mut c = self.geometry_writes();
+        let mut c = self.geometry_edits();
         let g = &self.modeling.session;
         let edited = g.has_changes() || !g.collision_boxes().is_empty();
         if edited && c.refusal.is_none() && !self.modeling.allow_unverified {
@@ -554,11 +554,17 @@ impl App {
     /// [`Self::geometry_changes`] whatever the switch says: a copy that is
     /// only drawn and never saved.
     pub(crate) fn geometry_writes(&self) -> GeometryChanges {
+        // It goes nowhere, so it needs no mark, which not every map has room for.
+        GeometryChanges { from_disc: false, ..self.geometry_edits() }
+    }
+
+    fn geometry_edits(&self) -> GeometryChanges {
         let g = &self.modeling.session;
         let mut c = GeometryChanges::default();
         if g.has_changes() {
             match g.changes() {
                 Ok(p) => {
+                    c.from_disc = p.from_disc;
                     // A grown section's dependent writes save as ordinary
                     // patches; its block and pointer word as a raw append.
                     let mut tags = p.tags;
@@ -612,6 +618,8 @@ impl App {
                 ));
             }
             let w = edit.writes();
+            // The level's own collision, compiled again with the box in it.
+            c.from_disc = true;
             for p in w.patches {
                 match p.space {
                     None => c.patches.push((p.address, p.bytes)),

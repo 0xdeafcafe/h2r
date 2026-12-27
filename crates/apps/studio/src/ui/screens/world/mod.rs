@@ -649,7 +649,7 @@ impl Screen for World {
 }
 
 /// The level as the page draws it, seen by its own camera, as an item of
-/// `room`. The Skybox has the same one.
+/// `room`. The Skybox and the Cinematic have the same one.
 #[cfg(not(feature = "native"))]
 pub(in crate::ui) fn page_picture(cx: &mut Cx<'_, '_>, room: [f32; 2]) -> Result<(), &'static str> {
     let ui = cx.ui;
@@ -688,7 +688,7 @@ impl World {
     fn picture(&mut self, cx: &mut Cx<'_, '_>) -> bool {
         // A framing keeps the lens.
         cx.app.apply_camera_lens();
-        if !drawn_level(cx) {
+        if !page_level(cx) {
             return false;
         }
         self.gaps = cx.studio.picture.gaps.len();
@@ -701,11 +701,12 @@ impl World {
 /// The level drawn by the page from its camera, and the viewport over it, in
 /// all the room there is. False when there is no picture, which it says.
 #[cfg(not(feature = "native"))]
-pub(super) fn drawn_level(cx: &mut Cx<'_, '_>) -> bool {
-    let (ui, room) = (cx.ui, cx.room);
+pub(in crate::ui) fn page_level(cx: &mut Cx<'_, '_>) -> bool {
+    let ui = cx.ui;
     let camera = *cx.app.session.camera();
+    let room = cx.room;
     if let Err(why) = page_picture(cx, room) {
-        feedback::empty(ui, "no-picture", Icon::Warning, "The level could not be drawn", why, None, cx.room);
+        feedback::empty(ui, "no-picture", Icon::Warning, "The level could not be drawn", why, None, room);
         return false;
     }
     let world = crate::viewport::World::of_item(ui, camera);

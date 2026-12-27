@@ -179,7 +179,6 @@ impl GeometrySession {
         let Some(Source::Model { model, section, .. }) = self.find(t).map(|o| &o.source) else {
             return Ok(None);
         };
-        // A section in a shared cache is refused as any edit of it is.
         let Some(src) = &model.sections[*section] else {
             return Ok(None);
         };

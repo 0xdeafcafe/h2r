@@ -1057,8 +1057,9 @@ impl DeskMut<'_> {
     /// taken back, and Redo tries again.
     fn terrain_keep(&mut self, step: Step, edit: Edit) -> Result<(), String> {
         let back = edit.moves_ground().then(|| edit.inverse());
+        let clock = self.session.step_clock();
         let Some(sheet) = self.terrain.sheet.as_mut() else { return Ok(()) };
-        let kept = sheet.keep(step, edit);
+        let kept = sheet.keep(step, edit, Some(&clock));
         if !kept && self.terrain.stood.is_none() {
             return Ok(());
         }
@@ -1074,7 +1075,7 @@ impl DeskMut<'_> {
         if !kept {
             return Err(why);
         }
-        if let Some(Ok(Some(change))) = self.terrain.sheet.as_mut().map(Sheet::undo) {
+        if let Some(Ok(Some(change))) = self.terrain.sheet.as_mut().map(|sheet| sheet.undo(&clock)) {
             self.terrain.changed(&change.blocks);
         }
         Err(why)
@@ -1330,13 +1331,14 @@ impl DeskMut<'_> {
     pub(crate) fn terrain_drop(&mut self) -> bool {
         let Some(gesture) = self.terrain.gesture.take() else { return false };
         (self.terrain.said, self.terrain.stood) = (None, None);
+        let clock = self.session.step_clock();
         let Some(sheet) = self.terrain.sheet.as_mut() else { return true };
         let put = |done: ground_edit::Result<ground_edit::Change>| done.map(|c| c.blocks).map_err(|e| e.to_string());
         let back = match gesture {
             Gesture::Stroke { drag, .. } => put(drag.cancel(sheet.ground_mut())),
             // The hill as it was is the step Redo has.
             Gesture::Lift { drag, .. } => put(drag.cancel(sheet.ground_mut())).and_then(|mut blocks| {
-                blocks.extend(sheet.redo()?.map(|c| c.blocks).unwrap_or_default());
+                blocks.extend(sheet.redo(&clock)?.map(|c| c.blocks).unwrap_or_default());
                 Ok(blocks)
             }),
             Gesture::Trial { edit, .. } | Gesture::Lock { edit, .. } => sheet.put_back(&edit),
@@ -1354,13 +1356,14 @@ impl DeskMut<'_> {
         if self.terrain.busy() {
             return;
         }
+        let clock = self.session.step_clock();
         let Some(sheet) = self.terrain.sheet.as_mut() else { return };
         let Some(stroke) = last_hill(sheet).cloned() else { return };
         let Brush::Raise { by } = stroke.brush else { return };
         // What stands on the hill is measured from it as it was, not from the
         // ground without it.
         let was = Stood::on(sheet.ground());
-        let begun = sheet.undo().and_then(|undone| {
+        let begun = sheet.undo(&clock).and_then(|undone| {
             let (drag, change) = Drag::begin(sheet.ground_mut(), stroke).map_err(|e| e.to_string())?;
             Ok((drag, [undone.map(|c| c.blocks).unwrap_or_default(), change.blocks].concat()))
         });
@@ -1379,7 +1382,8 @@ impl DeskMut<'_> {
         if self.terrain.busy() {
             return self.info("the ground is still changing");
         }
-        let step = |sheet: &mut Sheet, undo: bool| if undo { sheet.undo() } else { sheet.redo() };
+        let clock = self.session.step_clock();
+        let step = |sheet: &mut Sheet, undo: bool| if undo { sheet.undo(&clock) } else { sheet.redo(&clock) };
         let Some(sheet) = self.terrain.sheet.as_mut() else { return };
         let name = if undo { sheet.undo_name() } else { sheet.redo_name() }.unwrap_or_default().to_owned();
         let edit = match step(sheet, undo) {

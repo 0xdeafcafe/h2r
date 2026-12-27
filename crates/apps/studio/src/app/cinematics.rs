@@ -480,7 +480,7 @@ pub struct CinematicsTool {
     /// (a compile) keeps the selection, the playhead and the shot edits.
     pub(super) read_rev: Option<u64>,
     /// The level's scripts were still read from the disc then.
-    reading: bool,
+    pub(super) reading: bool,
     /// What the timeline has in sight, its snap and range, and the speed.
     pub view: timeline::View,
     /// The item the side panel edits.

@@ -27,6 +27,7 @@ use std::{
 use content::{Manifest, MapId, manifest::{FORGE_FORMAT, ForgeLayer, MANIFEST_FILE, ResultInfo}, store};
 use content_hash::Sha256;
 use hostfs::File;
+use forge_doc::tail::{self, Tail};
 use forge_doc::{
     BlockKind, BuilderVersions, Edit, Forge, ForgeDoc, Limits, MapRef, Recipe, Refusal,
 };
@@ -106,6 +107,10 @@ pub enum Error {
     /// class its donor cannot give.
     #[error("forge_ground: {0}")]
     Ground(String),
+    /// What follows the base map in its file (the areas of its flags, its
+    /// Forge record) does not read, or the built map's has too many rows.
+    #[error("forge_tail: {0}")]
+    Tail(String),
     /// The disc's entry is not the one an edit was made on: its typed
     /// fields give another print (docs/extensions/forge/forge-map-variants.md, "Rules
     /// and limits"). Nothing is built.
@@ -253,7 +258,16 @@ pub fn build_with(
 
     let mut source =
         lookup(&doc.base.map).ok_or_else(|| Error::MissingMap(doc.base.map.clone()))?;
-    source.bytes = Some(check_map(&doc.base, &source, true)?);
+    let whole = check_map(&doc.base, &source, true)?;
+    // The map is built alone. What followed it in its file (the areas of its
+    // flags and its Forge record) goes after the built one, with the
+    // document's laid over it.
+    let (alone, after) = tail::split(&whole);
+    let (mut tail, unread) = Tail::read(Cursor::new(&whole[..])).map_err(Error::Tail)?;
+    if !unread.is_empty() {
+        return Err(Error::Tail(unread.join("; ")));
+    }
+    source.bytes = Some(if after.is_empty() { whole.clone() } else { alone.into() });
     let mut map = source.open()?;
     let mut base_source = source.clone();
     if map.header().cache_type != CacheType::Multiplayer {
@@ -473,26 +487,20 @@ pub fn build_with(
     }
     // The spawners' and starting points' properties with no retail field,
     // in the Forge record at the map's tail (`forge_doc::record`), before
-    // the areas record. A document with none builds the bytes it did.
-    let mut forge = forge_doc::record::ForgeRecord::of(&for_game, &limits.base_counts)?;
+    // the areas record: the areas and the shown flags. A document with none
+    // on a map with none builds no record.
+    let resolved = tail.lay_document(&for_game, &limits.base_counts)?;
     if let Some(report) = &bodies_report {
-        forge.bodies_refused = report.refused();
+        tail.forge.bodies_refused = report.refused();
     }
-    if !forge.is_empty() {
-        output.extend_from_slice(&forge.encode());
-    }
-    // The areas and the shown flags the document gives its flags, in the
-    // areas record at the map's tail.
-    let record = areas::record(
-        &for_game,
-        &limits.base_counts,
-        session
-            .scenario()
-            .ok_or(scenario_edit::Error::Invalid("scenario is not open"))?,
-    )?;
-    if let Some(record) = record {
-        output.extend_from_slice(&record);
-    }
+    let scenario = session
+        .scenario()
+        .ok_or(scenario_edit::Error::Invalid("scenario is not open"))?;
+    let labels = areas::labels(&for_game, &limits.base_counts, scenario)?;
+    areas::check_hills(&labels, &tail)?;
+    areas::show(&for_game, &limits.base_counts, &resolved, &labels, &mut tail)?;
+    let after = tail.encode(Cursor::new(output.as_slice())).map_err(Error::Tail)?;
+    output.extend_from_slice(&after);
     let geometry = geometry_hash(&mut Map::from_reader(Cursor::new(output.as_slice()))?)?;
     if let Some(expect) = doc.expect
         && expect.geometry != geometry

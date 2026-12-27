@@ -91,7 +91,7 @@ impl Seek for Unread {
 /// `base` with `meshes` built into it, in order. Its checksum is not the
 /// file's.
 pub fn build(base: Base<'_>, meshes: &[Mesh<'_>]) -> Result<Built, String> {
-    let mut map = Map::from_reader(base.reader()).map_err(|e| format!("not a map: {e}"))?;
+    let mut map = base.map().map_err(|e| format!("not a map: {e}"))?;
     let shading = Shading::read(&mut map).map_err(|e| format!("what the map lends a model: {e:#}"))?;
     let unpin = MapUnpin::new(&mut map);
     let mut set = TagSet::from_map_streamed(&mut map).map_err(|e| format!("decomposing the map: {e}"))?;

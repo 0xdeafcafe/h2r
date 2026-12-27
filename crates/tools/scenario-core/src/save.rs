@@ -620,6 +620,10 @@ fn write_snapshot<R: Read + Seek>(
             Some(space) => editor.patch_bsp(space, a.pointer_address, &word)?,
         }
     }
+    // Never written without: a map with no room for it is refused.
+    if changes.from_disc {
+        editor.append_raw(&content::disc_mark::MARK, 16)?;
+    }
     // A block that outgrew its source goes to the end of the metadata, and
     // its root pair points there; the old elements stay as dead data.
     for g in &changes.grown {

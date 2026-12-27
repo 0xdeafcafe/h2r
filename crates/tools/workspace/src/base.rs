@@ -10,6 +10,7 @@ use std::io::{self, Cursor, Read, Seek, SeekFrom};
 
 use content_hash::Sha256;
 use content::patch::Source;
+use map::Map;
 
 /// The base map's bytes.
 #[derive(Clone, Copy)]
@@ -70,6 +71,15 @@ impl<'a> Base<'a> {
             Self::Bytes(b) => BaseReader::Bytes(Cursor::new(b)),
             Self::Shared(s) => BaseReader::Shared { shared: s, pos: 0 },
         }
+    }
+
+    /// The map in the file, without the records that follow it (the areas of
+    /// its flags and what Forge says of its spawners): a map saved from
+    /// Studio, made in Forge or built here before has them, and
+    /// [`map::build::TagSet`] takes apart only a map that ends its file. The
+    /// build puts them back ([`forge_doc::tail`]).
+    pub fn map(self) -> map::Result<Map<BaseReader<'a>>> {
+        forge_doc::tail::map_of(self.reader())
     }
 
     /// The file's SHA-256, read a megabyte at a time.

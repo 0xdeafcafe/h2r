@@ -178,7 +178,13 @@ Light tool on its baked light ([light-lens.md](light-lens.md#bake)).
 
 For the edit target, `geometry_map` writes the geometry changes alone
 over the disc map, `content::patch::diff` makes the PPF or BPS against
-the disc bytes, and `put_map_patch` (a render model's save too, over
+the disc bytes. One that gives the disc's own geometry is made a BPS that
+copies it from the player's map
+([modeling-targets.md](../../tools/mesh-edit/modeling-targets.md), "The
+disc's shape in a save"). It is marked when it gives some even so, and
+always with the level's collision compiled again
+([built from your disc](structure-pack.md#built-from-your-disc)),
+and `put_map_patch` (a render model's save too, over
 the same geometry changes) writes `maps/<map>/geometry.bps` and
 `maps/<map>/geometry.base.toml` (`map`, `sha256`, `title`) and keeps the
 map's one item. The map's other edits stay the

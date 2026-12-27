@@ -415,4 +415,4 @@ fn path_blocks(pf: &PathfindingData) -> [(u32, Vec<u8>); 5] {
 
 #[cfg(test)]
 #[path = "level_rebuild_tests.rs"]
-mod tests;
+pub(crate) mod tests;

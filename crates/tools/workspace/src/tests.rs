@@ -499,6 +499,44 @@ fn a_tag_item_starts_from_like_and_blocks_and_names_tags_in_the_map() {
     assert_eq!(field(&set, A, "damage_lower_bound"), float(0.0));
 }
 
+/// Headlong's cloud layer as the `sky` package ships it builds into a map,
+/// and each of the layer's flags is set by its name: bit 0 `full_res`, bit 1
+/// `keep_painted` (`sky_clouds::tag::FLAG_NAMES`, whose own test holds the
+/// definition to that order).
+#[test]
+fn headlongs_shipped_clouds_build_with_their_flags() {
+    const SHIPPED: &str = include_str!("../../../../content/sky/tags/headlong.clds.yaml");
+    const FILE: &str = "headlong.clds.yaml";
+    const CLOUDS: &str = "sky\\clouds";
+    const FLAGS: &str = "  flags: [keep_painted]\n";
+    assert_eq!(SHIPPED.matches(FLAGS).count(), 1, "the shipped layer keeps the painted mist");
+    let def = Defs::builtin().group(cc(b"clds")).expect("clds is defined");
+    for (flags, bits) in [("[keep_painted]", 0b10), ("[full_res]", 0b01), ("[full_res, keep_painted]", 0b11), ("[]", 0)] {
+        let text = SHIPPED.replace(FLAGS, &format!("  flags: {flags}\n"));
+        let p = pkg("p", &[], &[("tag", FILE, Some(CLOUDS), "all")], &[(FILE, text.as_bytes())]);
+        assert_eq!(check_package(&p), vec![], "{flags}");
+        // The painted layers it lists are the level's own shaders.
+        let mut set = base();
+        set.add_group(cc(b"shad"), None, None);
+        let painted = ["nm_clouds_low", "ec_misty"].map(|name| {
+            let path = format!("scenarios\\skies\\solo\\earthcity\\shaders\\{name}");
+            set.add_tag(cc(b"shad"), &path, TagPayload::Built(map::build::Block::zeroed(0x80))).unwrap()
+        });
+        build(&mut set, &[p], &target(), None).unwrap_or_else(|e| panic!("{flags}: {e}"));
+        let id = set.find(cc(b"clds"), CLOUDS).expect("the layer is in the map");
+        let TagPayload::Built(block) = &set.tag(id).unwrap().payload else {
+            panic!("not built");
+        };
+        let rec = from_built(def, block).unwrap();
+        assert_eq!(rec.at("flags"), Some(&Val::Flags(bits)), "{flags}");
+        assert_eq!(rec.at("coverage"), Some(&float(0.6)), "{flags}");
+        for (i, shader) in painted.into_iter().enumerate() {
+            let at = rec.at(&format!("painted_clouds[{i}].shader"));
+            assert!(matches!(at, Some(Val::Ref { target: RefTarget::Id(id), .. }) if *id == shader), "{flags}: {at:?}");
+        }
+    }
+}
+
 #[test]
 fn a_reference_to_a_tag_that_is_not_there_stops() {
     let text = "fields:\n  sound: 'snd!:invented\\snd\\nowhere'\n";

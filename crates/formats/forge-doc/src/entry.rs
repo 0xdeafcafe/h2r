@@ -508,24 +508,38 @@ fn last_property<T: Copy>(
     ops: &[Op],
     pick: impl Fn(&Property) -> Option<Option<T>>,
 ) -> std::collections::BTreeMap<Endpoint, T> {
+    last_said_property(ops, pick)
+        .into_iter()
+        .filter_map(|(end, value)| Some((end, value?)))
+        .collect()
+}
+
+/// [`last_property`] with the clears, as none: over a base map that has the
+/// property, a clear takes it off, and an entry nothing is said of keeps it.
+pub(crate) fn last_said_property<T>(
+    ops: &[Op],
+    pick: impl Fn(&Property) -> Option<Option<T>>,
+) -> std::collections::BTreeMap<Endpoint, Option<T>> {
+    last_said(ops, |edit| match edit {
+        EntryOp::Property { property, .. } => pick(property),
+        _ => None,
+    })
+}
+
+/// What `pick` reads of the last entry op it reads anything of, for each
+/// entry, by identity. An op a later reset covers says nothing.
+pub(crate) fn last_said<'a, T>(
+    ops: &'a [Op],
+    pick: impl Fn(&'a EntryOp) -> Option<T>,
+) -> std::collections::BTreeMap<Endpoint, T> {
     let covered = covered(ops);
-    let mut out = std::collections::BTreeMap::new();
-    for op in ops {
-        let Edit::Entry(EntryOp::Property { target, property }) = &op.edit else {
-            continue;
-        };
-        let Some(value) = pick(property) else {
-            continue;
-        };
-        if covered.contains(&op.id) {
-            continue;
-        }
-        match value {
-            Some(v) => out.insert(target.identity(), v),
-            None => out.remove(&target.identity()),
-        };
-    }
-    out
+    ops.iter()
+        .filter(|op| !covered.contains(&op.id))
+        .filter_map(|op| match &op.edit {
+            Edit::Entry(edit) => Some((edit.target().identity(), pick(edit)?)),
+            _ => None,
+        })
+        .collect()
 }
 
 fn removable(block: BlockKind) -> Result<()> {

@@ -269,7 +269,8 @@ fn sum(costs: &[(Cost, bool)]) -> u64 {
 /// docs/extensions/forge/forge-blockout.md, "The cut order". Refused, by name, when a
 /// `Map` material names a shader the base lacks, when a definition does
 /// not install, or when one the document needs does not fit
-/// ([`Refused`]).
+/// ([`Refused`]). What follows the map in `base` (the areas of its flags,
+/// its Forge record) follows the map it gives.
 pub fn install(
     base: &[u8],
     needed: &[PieceDef],
@@ -286,6 +287,7 @@ pub fn install(
             report,
         });
     }
+    let (base, after) = forge_doc::tail::split(base);
     let mut map = Map::from_reader(Cursor::new(base))?;
     let facts = match Facts::read(&mut map) {
         Ok(facts) => facts,
@@ -396,7 +398,9 @@ pub fn install(
     }
     report.tag_memory =
         report.dev_set.tag_memory + sum(&costs) + palette_bytes(base_count, ids.len());
-    let (bytes, _) = set.build()?;
+    let (mut bytes, _) = set.build()?;
+    // The pieces are crates: the rows it names are where they were.
+    bytes.extend_from_slice(after);
     Ok(Materialised {
         bytes: Some(bytes),
         report,

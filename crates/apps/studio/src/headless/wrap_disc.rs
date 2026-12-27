@@ -31,9 +31,13 @@ fn what_is_wrong_with_the_hammers_wrap_is_found() -> Result<()> {
     let worn = crate::api::Api::new().call(&mut app, "model.wrap.read", json!({ "tag": tag.0, "worn": true })).map_err(|e| anyhow!("{e}"))?;
     eprintln!("the hammer's pictures are also worn by: {}", worn["worn"]);
     let count = |of: &str| check[of].as_array().map(Vec::len);
-    assert_eq!((count("far"), count("nowhere"), count("over")), (Some(163), Some(13), Some(1)), "{check}");
-    let dots = check["over"][0]["pixels"].as_f64().unwrap_or(0.0);
-    assert!((dots - 1.5).abs() < 0.1, "{dots}");
+    assert_eq!((count("far"), count("nowhere"), count("over")), (Some(163), Some(13), Some(4)), "{check}");
+    // They are alike, and each is as far over: one shape, four times.
+    for piece in check["over"].as_array().into_iter().flatten() {
+        let dots = piece["pixels"].as_f64().unwrap_or(0.0);
+        assert!((dots - 1.5).abs() < 0.1, "{dots}");
+        assert_eq!(piece["faces"].as_array().map(Vec::len), Some(30), "{piece}");
+    }
     assert_eq!(check["around"], Value::Array(Vec::new()), "nothing goes round");
     assert_eq!(lies["pieces"], json!(21));
     assert!(check["places"].as_u64().is_some_and(|n| n < 21), "{check}");
@@ -78,8 +82,9 @@ fn shown(app: &mut App, meshes: &Meshes, of: &Made) -> Result<Vec<[u8; 3]>, Stri
 }
 
 /// The hammer's pieces are packed with their paint: its faces show what they
-/// did, from near and from further away, its pictures can be saved, and one
-/// Undo has all of it back.
+/// did, from near and from further away, its shape and its pictures can be
+/// saved, and one Undo has all of it back. Its shape is in a file every level
+/// shares, so the level gets a copy of its own.
 #[test]
 #[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
 fn the_hammer_looks_as_it_did_once_its_pieces_are_packed() -> Result<()> {
@@ -110,6 +115,16 @@ fn the_hammer_looks_as_it_did_once_its_pieces_are_packed() -> Result<()> {
     let changes = app.bitmap_changes();
     assert_eq!(changes.refusal, None);
     assert!(!changes.raw_patches.is_empty() || !changes.raw_appends.is_empty(), "its pictures were painted");
+    let shape = app.geometry_writes();
+    assert_eq!(shape.refusal, None);
+    assert!(!shape.raw_appends.is_empty(), "the level has a shape of its own");
+    assert!(shape.raw_patches.iter().all(|p| p.block.file == map::ResourceFile::Local), "the shared file is not written");
+    // The game's own shape is in the package then, so it goes nowhere.
+    app.dispatch(Action::SetAllowUnverifiedGeometry(true));
+    let saved = app.save_mesh_edits(None).map_err(|e| anyhow!("{e}"))?;
+    let patch = std::fs::read(app.data_root().join("packages").join(&saved.package).join(&saved.patch))?;
+    assert!(content::disc_mark::holds(&patch), "the package says it is built from the disc");
+    assert!(app.open_map_stays(content::disc_mark::Way::Export).is_some());
 
     app.dispatch(Action::Model(ModelAction::Undo));
     let (near, plain) = copies(&mut app, tag).map_err(why)?;

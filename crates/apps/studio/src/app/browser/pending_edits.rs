@@ -1,7 +1,8 @@
 //! What is edited in the browser and not saved, under the native build's
 //! names (`app/pending_edits.rs`): the open map's level and its tags, each
-//! script of it with text the level does not have, its cinematics, what
-//! Firefight and Siege have of it, our menus' screens, and each material, game type script, sound and picture of the visitor's own. Nothing waits on
+//! script of the level with text it does not have, its cinematics, its
+//! Firefight and Siege setups, our menus' screens, and each material, game
+//! type script, sound and picture of the visitor's own. Nothing waits on
 //! these here: a map with edits is asked about as another opens
 //! (`web::shell`), and a document as its tab closes.
 
@@ -13,7 +14,7 @@ use super::{Action, App, CinematicAction, Refused};
 use crate::web::start::Ask;
 
 /// What Save all does.
-pub const SAVE_ALL: &str = "Saves every open edit. Tags and a script go into the package saves go to, and the rest are downloads";
+pub const SAVE_ALL: &str = "Saves every open edit. The level, its cinematics and setups, tags and a game type script go into the package saves go to, and the rest are downloads";
 
 /// How the text of a script gets into its level.
 const COMPILE: &str = "Save to the level, on the Scripts page, compiles it into the level. Review opens it";
@@ -134,22 +135,16 @@ impl App {
                     continue;
                 }
                 PendingEdit::Cinematics => {
-                    for (name, title) in self.cinematic_authored_unsaved() {
-                        match self.cinematic_save(Some(&name)) {
-                            Ok(_) => self.info(format!("Saved {title}")),
-                            Err(why) => left.push((edit, format!("{title} was not saved: {}", why.message()))),
-                        }
-                    }
+                    let (kept, not) = self.save_cinematics();
+                    kept.into_iter().for_each(|line| self.info(format!("saved {line}")));
+                    left.extend(not.into_iter().map(|why| (edit, why)));
                     continue;
                 }
                 PendingEdit::Shots => {
                     left.push((edit, SHOTS.to_owned()));
                     continue;
                 }
-                PendingEdit::MapMode(mode) => Action::GameSetup(SetupAction::Save(match mode {
-                    MapMode::Firefight => Saved::Firefight,
-                    MapMode::Siege => Saved::Siege,
-                })),
+                PendingEdit::MapMode(mode) => Action::GameSetup(SetupAction::Save(Saved::of(mode))),
                 PendingEdit::Doc(Doc::Map) => {
                     // What no package can hold is in the patched copy.
                     let copy = !self.edits_beyond_lines().is_empty();

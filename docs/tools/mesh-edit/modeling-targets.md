@@ -306,10 +306,38 @@ only (above). Rewriting bucket streams is deferred.
   ([modeling.md](modeling.md), "Retopology, unwrap and LODs"), each a
   grown write with skins through both node maps.
 - **Limits.** 65,535 vertices a section; node indices are bytes into the
-  section's node map; the raw pointer's file. A section whose block is
-  in `shared.map` or another cache is copied into the open map on the
-  first grown write and its pointer made local; an in-place write to it
-  is refused (the editor never writes the shared caches).
+  section's node map.
+- **Shared sections.** The editor never writes the shared caches. A model
+  section whose block is in `shared.map` or another cache is written as a
+  whole block of the open map's own, with its pointer made local, whether
+  the edit grows it or not (`own_writes` and `grown_writes` in
+  `geometry-edit/src/session.rs`). Other maps keep the shared block. It is
+  refused, with the reason, where the open map can't take raw data.
+- **The disc's shape in a save.** A patch copies what is as it was from the
+  map and gives the rest itself. `geometry_edit::held` reads what a finished
+  patch gives (`content::patch::Patch::literals`) and counts the corners,
+  planes and faces in it that the disc's map has too, wherever it has them:
+
+  | Given in the patch | Counted when |
+  |---|---|
+  | A corner | The disc has one within a ten-thousandth of a unit, or a step of the model's box when that is more |
+  | A collision plane | The disc has its equation, from either side |
+  | A face: its indices, or its surface and edges | The disc has a face with the same corners |
+
+  The disc's side is every tag the patch writes to and every one whose meshes
+  are open. Visibility code and the BSPs' trees are not counted. What the
+  disc's map has byte for byte is then copied from the player's own
+  (`App::copied_short`, `content::patch::Bps::copying`): a patch can copy a
+  few bytes from anywhere in the map, and every reader of patches does. A
+  row that is numbered another way, values packed again in another box and
+  what only `shared.map` has stay in it. The finished patch is read again:
+  over 128 bytes (`held::LIMIT`, some ten corners) the save is marked
+  ([built from your disc](../../apps/studio/structure-pack.md#built-from-your-disc)),
+  and so is one that can't be read (`App::geometry_patch` in
+  `studio/src/app/disc_mark.rs`). Collision compiled again is marked whatever
+  the count (`GeometrySession::compiles_collision`). Where there is no patch to
+  read, the kind of edit says it (`Patches::from_disc`): a part of a shared
+  section, a box that grew, bones renamed, collision compiled again.
 - **Bones.** Edited through the tags that keep them (`rig.bones`,
   [the rig](../anim-edit/animation-documents.md#bones)).
 - **Deferred.** New sections, regions and permutations, the second

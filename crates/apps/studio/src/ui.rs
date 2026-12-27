@@ -1977,6 +1977,12 @@ impl Studio {
         self.console.fake_chat(run, rush);
     }
 
+    /// The Chat waits on nothing it asked Rush for.
+    #[cfg(test)]
+    pub(crate) fn chat_settled(&self) -> bool {
+        self.console.chat_settled()
+    }
+
     /// Open the Chat in the Console drawer, as View > Chat does when it is
     /// closed (`shell.capture`'s `chat`, the command pane's Chat panel).
     pub fn open_chat(&mut self) {

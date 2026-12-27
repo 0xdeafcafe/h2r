@@ -131,10 +131,10 @@ fn workspaces() -> Vec<(String, ToolKind, Scope)> {
 const SIZES: [(&str, [f32; 2]); 2] = [("compact", [1024.0, 700.0]), ("normal", [1440.0, 900.0])];
 const SCALES: [f32; 2] = [1.0, 2.0];
 
-/// Findings not yet fixed: `kind|window|widget|other`, why. A finding not
-/// here fails the gate; one here that no longer occurs fails it too, so the
-/// list only shrinks.
-const KNOWN: &[(&str, &str)] = &[];
+/// Findings not yet fixed: the workspace, `kind|window|widget|other`, why.
+/// A finding not here fails the workspace's test; one here that no longer
+/// occurs fails it too, so the list only shrinks.
+const KNOWN: &[(&str, &str, &str)] = &[];
 
 /// The app a scenario is, with the game it keeps paired.
 fn build(h: &mut Headless, tmp: &Temp, scenario: Scenario) -> (App, Option<fake::Game>) {
@@ -338,9 +338,46 @@ pub(super) fn text_widths<'a>(
     widths
 }
 
-#[test]
-fn ui_gate_draws_every_workspace_in_every_fixture_without_geometry_findings() {
-    let tmp = Temp::new("ui-gate");
+/// Every workspace in every fixture, size and scale: a test for each
+/// workspace, which run at once.
+mod ui_gate_draws_every_workspace_in_every_fixture_without_geometry_findings {
+    use super::{KNOWN, draw_in_every_fixture, workspaces};
+
+    macro_rules! gate {
+        ($($test:ident: $workspace:literal,)*) => {
+            const GATED: &[&str] = &[$($workspace),*];
+            $(
+                #[test]
+                fn $test() {
+                    draw_in_every_fixture($workspace);
+                }
+            )*
+        };
+    }
+    gate! {
+        scenario: "Scenario",
+        tags: "Tags",
+        scripts: "Scripts",
+        playlists: "Playlists",
+        ui_screens: "UiScreens",
+        hud: "Hud",
+        textures: "Textures",
+        project: "Project",
+        package: "Package",
+    }
+
+    #[test]
+    fn every_workspace_has_a_test() {
+        let drawn: Vec<String> = workspaces().into_iter().map(|(name, ..)| name).collect();
+        assert_eq!(drawn, GATED);
+        for (workspace, key, _) in KNOWN {
+            assert!(GATED.contains(workspace), "{key} is listed for {workspace}, which nothing draws");
+        }
+    }
+}
+
+fn draw_in_every_fixture(workspace: &str) {
+    let tmp = Temp::new(&format!("ui-gate-{workspace}"));
     // key -> where it was seen.
     let mut found: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut drawn = 0;
@@ -354,7 +391,7 @@ fn ui_gate_draws_every_workspace_in_every_fixture_without_geometry_findings() {
             let mut seen: Vec<(String, Vec<crate::probe::Item>)> = Vec::new();
             for scenario in SCENARIOS {
                 let (mut app, _game) = build(&mut h, &tmp, scenario);
-                for (name, tool, scope) in workspaces() {
+                for (name, tool, scope) in workspaces().into_iter().filter(|(name, ..)| name == workspace) {
                     app.dispatch(Action::SetTool(tool));
                     app.set_scope(scope);
                     h.frames(&mut app, 6).unwrap();
@@ -419,8 +456,8 @@ fn ui_gate_draws_every_workspace_in_every_fixture_without_geometry_findings() {
             drop(turn);
         }
     }
-    assert!(drawn > 0);
-    let known: Vec<&str> = KNOWN.iter().map(|(k, _)| *k).collect();
+    assert_eq!(drawn, SIZES.len() * SCALES.len() * SCENARIOS.len(), "{workspace}: drawn once in each");
+    let known: Vec<&str> = KNOWN.iter().filter(|(of, ..)| *of == workspace).map(|(_, k, _)| *k).collect();
     let new: Vec<String> = found
         .iter()
         .filter(|(k, _)| !known.contains(&k.as_str()))

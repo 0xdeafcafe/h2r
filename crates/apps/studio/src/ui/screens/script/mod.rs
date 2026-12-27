@@ -51,7 +51,7 @@ const NO_CHAT: &str = "Not in the browser: the Chat is a program on the computer
 const SAVES: &str = if cfg!(feature = "native") {
     "Compiles it into the level as one step to undo. Saving the level writes it to its file"
 } else {
-    "Compiles it into the level as one step to undo. File > Save patched copy gives you the level with it"
+    "Compiles it into the level as one step to undo. File > Save into the package keeps the level with it"
 };
 /// The room under a page that did not read, for why.
 const WHY_H: f32 = 72.0;

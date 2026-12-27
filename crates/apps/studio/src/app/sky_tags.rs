@@ -171,6 +171,16 @@ pub fn write_root_at(app: &mut App, tag: TagId, group: Group, spans: &[(usize, V
     Ok(())
 }
 
+/// Takes the gesture that made the map's newest step on the group's tag back
+/// and forgets it. `false` when the newest step is another's.
+pub fn take_back(app: &mut App, group: Group) -> bool {
+    let taken = app.tags.take_back(merge_key(group));
+    if taken {
+        app.push_tag_patches();
+    }
+    taken
+}
+
 /// [`write_root_at`] with no undo step: the caller has it in one of its own.
 pub fn write_root_unlisted(app: &mut App, tag: TagId, spans: &[(usize, Vec<u8>)], label: &str) -> Result<(), String> {
     let address = root_of(app, tag)?;

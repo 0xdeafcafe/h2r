@@ -96,12 +96,15 @@ impl App {
             }
             missed.extend(not);
         }
-        // The desktop's are kept by its Save before this one.
+        // The desktop's lines are kept by its Save before this one, and a
+        // cinematic by the Save of its own page.
         #[cfg(not(feature = "native"))]
         if self.edits.uses_target() {
-            let (kept, not) = self.save_lines();
-            held.extend(kept);
-            missed.extend(not);
+            let (lines, cinematics) = (self.save_lines(), self.save_cinematics());
+            for (kept, not) in [lines, cinematics] {
+                held.extend(kept);
+                missed.extend(not);
+            }
         }
         self.settle_level_home();
         // What the level places of other maps goes in before the level,

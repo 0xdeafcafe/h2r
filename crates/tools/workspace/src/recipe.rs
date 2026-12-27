@@ -11,18 +11,18 @@
 //! second's. [`test_map_package`] wraps the file in the package that
 //! builds the map.
 use std::collections::BTreeMap;
-use std::io::Cursor;
 
 use content_hash::Sha256;
 use content::package::{Lock, Manifest, Package};
 use map::build::{TagPayload, TagSet};
-use map::{FourCC, Map, TagId};
+use map::{FourCC, TagId};
 use serde_yaml_ng::{Mapping, Value};
 use tags::defs::{
     Kind as Fk, Record, StructDef, Target, Val, default_record, fourcc_text, from_built, same,
 };
 use tags::repo::TagKey;
 
+use crate::base::Base;
 use crate::build::{Loaded, Unpin};
 use crate::edit::{BlockLine, Op, SetLine, change, def_of};
 use crate::unpin::MapUnpin;
@@ -79,7 +79,7 @@ pub fn test_map_package(map: &TestMap<'_>, edits: &str) -> Result<Loaded, String
 
 /// A map's scenario as a record, its tag references named by key.
 fn scenario_of(bytes: &[u8]) -> Result<(TagKey, Record), String> {
-    let mut map = Map::from_reader(Cursor::new(bytes)).map_err(|e| format!("not a map: {e}"))?;
+    let mut map = Base::Bytes(bytes).map().map_err(|e| format!("not a map: {e}"))?;
     let unpin = MapUnpin::new(&mut map)?;
     let set = TagSet::from_map(&mut map).map_err(|e| format!("decomposing the map: {e}"))?;
     let (id, name) = set

@@ -15,6 +15,10 @@
 //!   TargetRead for the rest. The resolver materialises it once into its
 //!   cache.
 //!
+//! [`bps`] finds moved data by blocks of 64 bytes, so a value of a few bytes
+//! that has moved on its own is given again. A caller that knows where the
+//! base has such values has them copied with [`super::Bps::copying`].
+//!
 //! Both reproduce `edited` exactly, header checksum included: a patch made
 //! from a map whose checksum is right (as `map::writer` leaves it) carries
 //! that checksum, and the resolver's repair at +0x2d0 then writes the same
@@ -131,7 +135,7 @@ fn runs(a: &[u8], b: &[u8], join: usize) -> Vec<(usize, usize)> {
 }
 
 /// How many leading bytes `a` and `b` share.
-fn common(a: &[u8], b: &[u8]) -> usize {
+pub(super) fn common(a: &[u8], b: &[u8]) -> usize {
     let n = a.len().min(b.len());
     let (a, b) = (&a[..n], &b[..n]);
     let mut at = 0;
@@ -149,7 +153,7 @@ fn common(a: &[u8], b: &[u8]) -> usize {
         .count()
 }
 
-fn varint(out: &mut Vec<u8>, mut data: u64) {
+pub(super) fn varint(out: &mut Vec<u8>, mut data: u64) {
     loop {
         let x = (data & 0x7f) as u8;
         data >>= 7;

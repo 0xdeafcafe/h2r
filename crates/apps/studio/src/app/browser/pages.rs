@@ -1,4 +1,4 @@
-//! The browser window's pages and tabs: Home, the level and its sky, and a tab
+//! The browser window's pages and tabs: Home, the level and its own pages, and a tab
 //! for each open tag, under the native build's names (`app::shell`), so the
 //! strip, the menus and the screens are the native build's own.
 //!
@@ -38,7 +38,7 @@ pub struct Tabs {
     front: Option<Doc>,
     /// The open tabs that have been in front, least recently first.
     history: Vec<Doc>,
-    /// The level's own pages open in the strip: its sky, its scripts and its
+    /// The level's own pages open in the strip: its Skybox, its scripts, its
     /// cinematics.
     level: Vec<Page>,
     /// The one of them that shows while the level's tab is in front.
@@ -141,11 +141,10 @@ impl App {
         if let Some(page) = self.frame.chain.current().and_then(|l| LinkPage::of(&l.address)) {
             return Page::Link(page);
         }
-        let level = self.tabs.own.unwrap_or(Page::World);
         match self.tabs.front {
-            Some(Doc::Map) => level,
+            Some(Doc::Map) => self.tabs.own.unwrap_or(Page::World),
             Some(doc) => Page::Doc(doc),
-            None if self.tabs.has(Doc::Map) => level,
+            None if self.tabs.has(Doc::Map) => self.tabs.own.unwrap_or(Page::World),
             None => Page::Link(LinkPage::Home),
         }
     }
@@ -626,7 +625,7 @@ impl App {
     /// Bring `page` of the open level to the front, opening it.
     fn open_level_page(&mut self, page: Page) -> Result<(), String> {
         if !self.tabs.has(Doc::Map) {
-            return Err(format!("{} is of a level: open one first", self.page_title(page)));
+            return Err(format!("{} is a page of the level's: open the level first", self.page_title(page)));
         }
         if !self.tabs.level.contains(&page) {
             self.tabs.level.push(page);
@@ -656,14 +655,14 @@ impl App {
         if key == "world" {
             return self.open_world();
         }
-        if key == "sky" {
-            return self.open_level_page(Page::Sky);
-        }
-        if key == "scripts" {
-            return self.open_level_page(Page::Scripts);
-        }
-        if key == "cinematics" {
-            return self.open_level_page(Page::Cinematics);
+        let own = match key {
+            "sky" => Some(Page::Sky),
+            "scripts" => Some(Page::Scripts),
+            "cinematics" => Some(Page::Cinematics),
+            _ => None,
+        };
+        if let Some(page) = own {
+            return self.open_level_page(page);
         }
         if let Some(id) = key.strip_prefix("material:").and_then(|id| id.parse().ok()) {
             self.open_doc(Doc::Material(id));

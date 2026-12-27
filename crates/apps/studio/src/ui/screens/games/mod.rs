@@ -564,19 +564,22 @@ impl Games {
             let room = match cx.app.games_room(game, &picked) {
                 _ if picked.is_empty() => "No level is ticked.".to_owned(),
                 Room::Takes(bytes) => format!("{count}, {} in all.", size_line(bytes)),
-                Room::Working => format!("{count}. ick is working out how much room that gives back."),
+                Room::Working => format!("{count}. Working out the room that gives back."),
                 Room::Unknown => format!("{count}."),
             };
+            // A line of its own, so that nothing moves as the room is known.
+            paragraph(ui, &room, t::TEXT, w);
+            gap();
             let low = cx.app.games_low_room();
             let gone = if matches!(row.state, State::Kept | State::Gone) { " Its disc is not here, and without it they can't be converted again." } else { "" };
             match low {
                 Some(free) => {
-                    let words = format!("{room} There is only {} free on the disk, so the files go at once and this can't be undone.{gone}", size_line(free));
+                    let words = format!("There is only {} free on the disk, so the files go at once and this can't be undone.{gone}", size_line(free));
                     feedback::explain(ui, feedback::Level::Warning, &words, w);
                 }
                 None => {
                     let gone = gone.replace("without it", "once the files are gone");
-                    paragraph(ui, &format!("{room} Undo has them back until ick needs the room.{gone}"), t::TEXT, w);
+                    paragraph(ui, &format!("Undo has them back until ick needs the room.{gone}"), t::TEXT, w);
                 }
             }
             if let Some(why) = &deleting.why {

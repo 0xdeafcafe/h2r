@@ -244,9 +244,9 @@ picked or under the pointer in one of the three views is lit in all of them.
 - The copies of a part that are drawn from further away go along, in the same
   step (`app/model_view/wrap_far.rs`). A face of one goes with the piece its
   middle lies on, and where several lie there with the nearest on the model.
-  A copy another version of the part shows too, and one in a file every level
-  shares, stay as they are, and the pane says so. So it does of faces that lie
-  where the near copy has none, when other paint has come there.
+  A copy another version of the part shows too stays as it is, and the pane
+  says so. So it does of faces that lie where the near copy has none, when
+  other paint has come there.
 - A weapon can have two models, one in the player's hands and one everybody
   else sees. **In your hands** and **Held**, in **Its two models** at the top
   of the pane, go from one to the other. The other benches are about the held
@@ -262,8 +262,9 @@ picked or under the pointer in one of the three views is lit in all of them.
   before that is not known. The button is off, with why, when nothing was
   moved or the two wear different pictures, and a pinned point on the other
   refuses it.
-- A shape in a file every level shares can be looked at. The pane says why
-  before anything is dragged, and the same with no level open to edit.
+- A shape in a file every level shares can be changed: a save gives the level
+  a copy of its own. With no level open to edit, the pane says why nothing can
+  be changed before anything is dragged.
 
 | Check says | When |
 |---|---|
@@ -318,7 +319,7 @@ level that is open to edit. The rest of the model stands round it.
 - **Open the wrap**, by Material, goes to [Wrap](#wrap) on the material of the
   faces that are picked.
 - **Check** says whether the part can be saved. A shape in a file every level
-  shares can be looked at and not saved.
+  shares can: a save gives the level a copy of its own, and Check says so.
 - A model made of a file ([States](#states)) is saved in that file, which the
   package keeps (`app/modeling/own.rs`). What shots hit and what it bumps by
   are made from the shape again, so **Bumps** has nothing to change of the

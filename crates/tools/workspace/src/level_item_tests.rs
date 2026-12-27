@@ -574,6 +574,13 @@ fn the_areas_of_the_flags_are_at_the_end_of_the_built_map() {
     flags.put_f32(0x20, 4.5).put_u16(0x30, 11).put_u16(0x34, 2);
     let mut root = Block::zeroed(0x3e0);
     root.block(0x118, 2, flags);
+    // Five spawners of no collection, for what Forge says of the last one.
+    let (_, spawners) = shape("netgame_equipment");
+    let mut rows = Block::zeroed(5 * spawners.stride as usize);
+    for row in rows.bytes.chunks_exact_mut(spawners.stride as usize) {
+        row[0x58..0x60].fill(0xff);
+    }
+    root.block(spawners.root, 5, rows);
     set.scenario = set.add_tag(cc(b"scnr"), SCENARIO, TagPayload::Built(root)).unwrap();
     set.globals = set.find(cc(b"matg"), "globals\\globals").unwrap();
     let original = set.build().unwrap().0;

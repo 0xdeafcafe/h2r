@@ -220,6 +220,8 @@ pub struct Changes {
     /// New raw blocks (the Modeling tool's grown sections), each with the
     /// tag word that takes its raw pointer.
     pub raw_appends: Vec<RawAppend>,
+    /// They hold geometry of the disc's ([`GeometryChanges::from_disc`]).
+    pub from_disc: bool,
     /// The Modeling tool's grown tag blocks (a structure's level collision
     /// with a solid added), each appended to the metadata with its pair,
     /// in the ordinary metadata or a BSP region, pointed at the copy.
@@ -351,6 +353,11 @@ pub struct GeometryChanges {
     /// Tags written whole to a new place (the Textures tool's grown
     /// bitmaps).
     pub moved: Vec<TagMove>,
+    /// They hold the shape of a model of the game's where nobody changed it
+    /// (`geometry_edit::Patches::from_disc`): the map they are written to
+    /// gets the mark of what is built from the disc
+    /// (`content::disc_mark::MARK`), and so has a patch made from it.
+    pub from_disc: bool,
     pub refusal: Option<String>,
 }
 
@@ -1281,6 +1288,7 @@ impl Scenario {
             raw_appends: geometry.raw_appends.clone(),
             geometry_grown: geometry.grown.clone(),
             geometry_refusal: geometry.refusal.clone(),
+            from_disc: geometry.from_disc || bitmap.from_disc,
             ..tags
         };
         // The areas count as a change when they are not the ones the map

@@ -13,7 +13,7 @@ use std::io::Cursor;
 use content::package::{MapScope, Refusal};
 use content::patch::{Overlay, OverlayView, Reader};
 use map::build::{BuildLayout, StreamedBuild, TagSet};
-use map::{CacheType, Map};
+use map::CacheType;
 
 use crate::assets::Assets;
 use crate::base::Base;
@@ -204,7 +204,7 @@ pub(crate) fn over(base_len: u64, build: StreamedBuild) -> Overlay {
 fn put_tail(set: &TagSet, report: &mut Report, overlay: &mut Overlay, base: Base<'_>) -> Result<(), String> {
     let mut source = base;
     let built = Reader::new(OverlayView { overlay: &*overlay, base: &mut source });
-    report.tail = crate::map_tail::of(base.reader(), built, report.laid.as_ref(), &mut report.skipped)?;
+    report.tail = forge_doc::tail::of(base.reader(), built, report.laid.as_ref(), &mut report.skipped)?;
     let at = tail_at(set, report, overlay.len())?;
     if !report.tail.is_empty() {
         overlay.write(at, &report.tail);
@@ -230,7 +230,7 @@ fn finish(set: TagSet, mut report: Report, base: Base<'_>) -> Result<BuiltMap, S
         .build()
         .map_err(|e| format!("building the map: {e}"))?;
     let built = Cursor::new(bytes.as_slice());
-    report.tail = crate::map_tail::of(base.reader(), built, report.laid.as_ref(), &mut report.skipped)?;
+    report.tail = forge_doc::tail::of(base.reader(), built, report.laid.as_ref(), &mut report.skipped)?;
     tail_at(&set, &report, bytes.len() as u64)?;
     bytes.extend_from_slice(&report.tail);
     let raw = placements(&set, &layout);
@@ -308,8 +308,7 @@ fn attempt(
     mut assets: Option<&mut dyn Assets>,
     streamed: bool,
 ) -> Result<(TagSet, Report, Option<Overlay>), Broke> {
-    let mut map =
-        Map::from_reader(base.reader()).map_err(|e| Broke::Failed(format!("not a map: {e}")))?;
+    let mut map = base.map().map_err(|e| Broke::Failed(format!("not a map: {e}")))?;
     let unpin = MapUnpin::new(&mut map);
     let decomposed = if streamed {
         TagSet::from_map_streamed(&mut map)
