@@ -36,6 +36,39 @@ grep -A1 '^  linux:$' .github/workflows/linux.yml | grep -Fxq '    name: ubuntu-
 grep -A1 '^  pages:$' .github/workflows/ci.yml | grep -Fxq '    name: Pages'
 grep -A1 '^  build:$' .github/workflows/pages.yml | grep -Fq 'runs-on: ubuntu-latest'
 
+# Check the actual edges in the workflow files. A type matrix or another
+# platform's archive must not become a prerequisite for an independent job.
+job_field() {
+    awk -v job="$2:" -v field="$3:" '
+        /^jobs:$/ { jobs = 1 }
+        jobs && /^  [a-zA-Z0-9_-]+:/ { active = ($1 == job) }
+        active && $1 == field { sub(/^[[:space:]]*[^:]*:[[:space:]]*/, ""); print; exit }
+    ' ".github/workflows/$1.yml"
+}
+
+for job in types linux-check buck ios xbox; do
+    expect repo "$(job_field ci "$job" needs)"
+done
+for job in studio tests windows pages-check; do
+    expect '[changes, repo]' "$(job_field ci "$job" needs)"
+done
+for job in linux pages; do
+    expect changes "$(job_field ci "$job" needs)"
+done
+for pair in windows/build buck/buck ios/ios xbox/uwp ci/types check/types; do
+    expect repo "$(job_field "${pair%/*}" "${pair#*/}" needs)"
+    expect true "$(job_field "${pair%/*}" "${pair#*/}" fail-fast)"
+done
+expect '[desktop, package]' "$(job_field windows build target)"
+for pair in windows/studio studio/check studio/tests check/tests; do
+    expect repo "$(job_field "${pair%/*}" "${pair#*/}" needs)"
+done
+expect plan "$(job_field tests build needs)"
+expect '[plan, build]' "$(job_field tests test needs)"
+for pair in ci/tests studio/tests tests/test; do
+    expect false "$(job_field "${pair%/*}" "${pair#*/}" fail-fast)"
+done
+
 # Only the older push passed Linux. An unrelated CI failure is immaterial.
 export GITHUB_REPOSITORY=owner/project
 older=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa

@@ -66,7 +66,7 @@ jobs:
   linux:
     name: Linux
     needs: changes
-    if: github.event_name == 'push'
+    if: "!cancelled() && github.event_name == 'push'"
     uses: ./.github/workflows/linux.yml
     with: &caller
       preflight: true
