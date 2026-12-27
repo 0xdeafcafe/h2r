@@ -235,6 +235,11 @@ pub enum Kind {
     /// map (docs/tools/scenario-edit/plants-document.md). The build writes
     /// them into the BSPs' decorator caches.
     Plants,
+    /// The mist over a whole level: a mist document
+    /// (`levels/<map>.mist.toml`, [`crate::mist_doc`]), scoped to its map
+    /// (docs/tools/scenario-edit/mist-document.md). The build lays it in
+    /// the map's BSPs as the game's planar fog.
+    Mist,
     /// A level's flocks: a creatures document
     /// (`levels/<map>.creatures.toml`, [`crate::creatures_doc`]), scoped to
     /// its map (docs/tools/scenario-edit/creatures-document.md). The build
@@ -260,7 +265,7 @@ impl Kind {
         use Kind::*;
         match self {
             Tag | Edits | Model | Animation | Rules | Variant | MapVariant | Map | MapPatch
-            | Convert | TagDelta | Sandbox | Cinematic | Level | Creatures => ItemScope::Sim,
+            | Convert | TagDelta | Sandbox | Cinematic | Level | Mist | Creatures => ItemScope::Sim,
             // Nothing in the simulation reads a plant.
             Plants => ItemScope::Client,
             Bitmap | BitmapImages | Sound | Screens | ScreenEdits | Skin | Settings | Hud | Strings | Primitives | VrGrip | VrTuning | SkyLight | MaterialLook | Material | Card | Lightmap | Water | SkyPreset => ItemScope::Client,
