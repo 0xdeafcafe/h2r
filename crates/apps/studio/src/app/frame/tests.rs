@@ -283,11 +283,11 @@ fn a_peek_opens_beside_the_pointer_in_plain_words() {
 }
 
 /// The HUD and Screen benches open their tool's document, which comes to
-/// the front: that keeps the chain on the link (`sync::brought_by`), where
+/// the front: that keeps the chain on the link (`frame::brought_by`), where
 /// another tool document coming forward goes back to Here.
 #[test]
 fn a_hud_or_screen_bench_keeps_its_link_when_its_tool_comes_forward() {
-    use super::sync::brought_by;
+    use super::brought_by;
     use crate::app::Doc;
     let at = |a: &str| link(a, Scope::Everywhere);
     assert!(!brought_by(&at("tag:nhdt:ui\\hud\\masterchief"), Doc::Hud), "it has a tab of its own");

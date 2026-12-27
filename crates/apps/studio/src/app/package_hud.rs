@@ -291,6 +291,7 @@ impl PackageHuds {
     }
 
     /// Lets go of the one that is open, whose file may be another now.
+    #[cfg(not(feature = "native"))]
     pub(super) fn forget(&mut self) {
         self.open = None;
     }
