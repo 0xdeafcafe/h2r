@@ -77,7 +77,7 @@ pub use scenario_core::{
     SOLID_BLOCKS, Scenario, SetField, TagGrown, TagMove, TagRef, TreeGrown, Value, VolumeRemoved,
 };
 pub use package::{PackageForm, SavedPackage};
-pub use save_job::{SaveJob, Saved};
+pub use save_job::{Finish, SaveJob, Saved};
 pub use session::{
     AreaFrom, DATA_GROWTH_REFUSAL, GROWTH_OFF, GROWTH_REFUSAL, LevelWrites, TagMemory, Reference, RotationField, Session, Transform, TryOut, stood::Stood,
 };
