@@ -91,6 +91,8 @@ ledger and source files stay on the runner.
 The job derives `target.txt` from the entry column of the checkout’s
 desktop discovery. It passes that file to `--entries` with
 `scripts/port-plan/max-budget.toml`, hooks and learned reconstruction.
+The profile enables `block_loops` to limit duplication of shared paths,
+plus `stack_results` and `partial_cleanup` for call recovery.
 The list follows the build’s remaining functions as typed ports land.
 
 The dispatch input `job` defaults to `all`. Both export modes skip the clang
