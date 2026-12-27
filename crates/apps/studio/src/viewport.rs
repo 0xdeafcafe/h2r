@@ -31,6 +31,7 @@ mod pool_tool;
 pub(crate) mod stage;
 pub(crate) mod terrain_tool;
 pub(crate) mod tools;
+mod used_marks;
 #[cfg(any(test, not(feature = "native")))]
 mod water_picture;
 pub(crate) mod water_tool;
@@ -697,6 +698,7 @@ impl ViewportView {
             self.picture_marks.set_extras(extras);
             live.overlay(ui, &drawn_by, rect, by_game);
             level_tools::under(ui, &desk, &over);
+            used_marks::overlay(ui, &desk, &drawn_by, rect);
             self.picture_marks.draw(ui, &desk, &drawn_by, rect, labelled)
         };
         let over_setup = level_tools::setup_pick(ui, &stage.desk(), &over, hovered && !self.flying, actions);
@@ -1682,7 +1684,9 @@ fn upload_collision(vp: &mut Viewport, device: &wgpu::Device, desk: &desk::Desk<
     vp.set_layer_overlay(device, LayerId::ObjectCollision, &[], &lines);
 }
 
-/// `halo1` is a converted map's own source, laid over it.
+/// What a picture made without the World's overlays has of them. `halo1` is
+/// a converted map's own source, laid over it.
+#[cfg(feature = "native")]
 pub(crate) fn upload_overlays(vp: &mut Viewport, device: &wgpu::Device, desk: &desk::Desk<'_>, halo1: &[render::Vertex]) {
     vp.set_layer_overlay(device, LayerId::Halo1, halo1, &[]);
     // `tag.uses highlight`: a square on the ground around each placement

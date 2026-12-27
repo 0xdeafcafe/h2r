@@ -2089,6 +2089,9 @@ impl App {
                 return;
             }
         }
+        if self.stop_outlines() {
+            return;
+        }
         // Nothing picked and nothing open: the tool itself goes.
         let _ = self.take_world_tool(WorldTool::Select);
     }

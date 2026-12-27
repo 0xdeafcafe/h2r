@@ -283,12 +283,6 @@ impl Screen for Tag {
             #[cfg(not(feature = "native"))]
             View::Kind | View::Grips | View::Live => {}
         }
-        // The Library's **What uses it** opened the tag.
-        #[cfg(feature = "native")]
-        if std::mem::take(&mut cx.studio.library.show_uses) {
-            cx.app.frame.aside_folded = false;
-            cx.show_pane("used-by");
-        }
         let curve = fields::curve::is_open(&cx.studio.tags.panel);
         // Its pane is there from the frame after it opens.
         if curve && self.curve && !self.curve_shown {

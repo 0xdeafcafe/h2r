@@ -382,6 +382,7 @@ impl Screen for World {
         if let Some(id) = self.bring.take() {
             cx.show_pane(id);
         }
+        cx.app.follow_outlines();
         // A part of the sky or of the light is asked for: its pane comes in
         // front, opens it and has done with it.
         if cx.app.env_tab.want.is_some_and(|id| env_tab::tab_of(id) == LevelTab::of_tool(self.held)) {
@@ -552,6 +553,9 @@ impl Screen for World {
             let does = "A press on the ground or a wall picks that part of it. Press to stop";
             cells.push(Cell { id: "world-structure", words: "Working on the structure".to_owned(), does, acts: true });
         }
+        if let Some(words) = app.outlined_words() {
+            cells.push(Cell { id: "world-uses", words, does: "Each has a frame in the picture. Press to stop, or Escape with nothing picked", acts: true });
+        }
         let at = app.session.selected_transform().map(|t| t.position);
         if let Some([x, y, z]) = at.or(app.tool_options.pointer) {
             let does = if at.is_some() { "Where what is selected is, in world units. Press to go to it" } else { "Where the pointer meets the level, in world units" };
@@ -571,6 +575,10 @@ impl Screen for World {
     fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         if id == "world-at" {
             cx.actions.push(Action::FocusSelected);
+            return;
+        }
+        if id == "world-uses" {
+            cx.app.stop_outlines();
             return;
         }
         #[cfg(feature = "native")]

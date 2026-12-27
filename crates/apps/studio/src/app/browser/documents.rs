@@ -60,7 +60,7 @@ impl App {
     pub(crate) fn open_level(&mut self, session: scenario_edit::Session) {
         self.session = session;
         self.level = super::next_level();
-        self.highlighted.clear();
+        self.set_highlighted_uses(Vec::new());
         self.lighting_tool = Default::default();
         self.path_tool = Default::default();
         self.encounters = Default::default();
@@ -75,7 +75,7 @@ impl App {
         self.put_tool_away();
         self.session = scenario_edit::Session::new();
         self.level = super::next_level();
-        self.highlighted.clear();
+        self.set_highlighted_uses(Vec::new());
         self.lighting_tool = Default::default();
         self.path_tool = Default::default();
         self.encounters = Default::default();
@@ -107,7 +107,7 @@ impl App {
         self.session = scenario_edit::Session::new();
         self.level = super::next_level();
         self.map = None;
-        self.highlighted.clear();
+        self.set_highlighted_uses(Vec::new());
         self.lighting_tool = Default::default();
         self.path_tool = Default::default();
         self.encounters = Default::default();

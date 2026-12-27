@@ -270,6 +270,8 @@ impl Studio {
                         actions.push(Action::Encounter(EncounterAction::Select(None)));
                     } else if !app.world_tool().arranges() {
                         let _ = app.take_world_tool(WorldTool::Select);
+                    } else if app.session.selection().is_empty() && app.session.selected_volume().is_none() && app.stop_outlines() {
+                        // Nothing was picked: the outlines of a tag's uses went.
                     } else {
                         actions.push(Action::Select(None));
                     }
