@@ -283,6 +283,8 @@ pub mod jobs;
 pub mod extract;
 pub mod imports;
 pub mod games;
+mod disk_room;
+pub mod games_away;
 mod games_shared;
 mod games_start;
 pub mod home_attention;

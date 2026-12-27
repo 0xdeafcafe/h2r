@@ -14,6 +14,7 @@ use discovery::Snapshot;
 use prepare::Opts;
 pub use workspace::Told;
 
+pub mod away;
 pub mod discovery;
 pub mod prepare;
 pub mod vista;

@@ -332,6 +332,7 @@ impl App {
         }
         self.take_level_pictures();
         self.poll_games_shared();
+        self.poll_games_away();
         let ended = self.content.install.as_ref().and_then(|p| {
             let p = p.lock().unwrap_or_else(|e| e.into_inner());
             p.finished.clone().map(|r| (p.source.clone(), r))

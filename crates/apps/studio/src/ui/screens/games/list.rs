@@ -182,6 +182,10 @@ impl Games {
         if row.converts() && MenuRow::new("games-again", "Convert it again").icon(Icon::Repeat).does(AGAIN).off(converting(&row.state)).show(ui) {
             ask = Some(Ask::Convert(id(), What::all()));
         }
+        if row.deletes() && MenuRow::new("games-delete-some", DELETE.0).icon(Icon::Remove).does(DELETE.1).key(Bound::Own("D")).off(cx.app.games_delete_off(row)).show(ui)
+        {
+            ask = Some(Ask::Delete(id(), Vec::new()));
+        }
         if row.store.is_some() && MenuRow::new("games-log", "Its log").icon(Icon::Console).does("What the last conversion said").key(Bound::Own("L")).show(ui) {
             ask = Some(Ask::Show(super::LOG));
         }
@@ -222,6 +226,8 @@ impl Games {
 }
 
 pub(super) const AGAIN: &str = "Makes every level of it again from the start. Your own levels stay as they are";
+pub(super) const DELETE: (&str, &str) =
+    ("Delete levels\u{2026}", "Picks converted levels to delete, and says how much room that gives back. The game itself, your own levels and your packages stay");
 pub(super) const OFF: &str = "Its disc, the levels converted from it and your packages stay";
 
 pub(super) fn converting(state: &State) -> Option<&'static str> {

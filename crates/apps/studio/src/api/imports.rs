@@ -14,7 +14,7 @@ use crate::app::imports::{self, LOG_LINES};
 
 pub struct ImportsApi;
 
-const STATES: [&str; 6] = ["converted", "converting", "failed", "stale", "not_converted", "problem"];
+const STATES: [&str; 7] = ["converted", "converting", "failed", "stale", "not_converted", "deleted", "problem"];
 
 impl Provider for ImportsApi {
     fn methods(&self) -> Vec<MethodDef> {

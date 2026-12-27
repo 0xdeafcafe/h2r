@@ -29,6 +29,7 @@ use serde_json::{Value, json};
 
 use super::content_sources::{Found, Places, Progress, by_level, opens, source_id};
 use super::frame::plural;
+use super::games_away::Away;
 use super::games_shared::Copying;
 use super::imports::{GameRead, MapRow, kind_name, stem_in, store_game};
 use super::imports_titles::{Group, title_of};
@@ -132,6 +133,10 @@ pub enum LevelState {
     Alone,
     /// The game has it, and ick does not open it.
     InGame,
+    /// It was deleted. While it is `held` its files are still there.
+    Deleted {
+        held: bool,
+    },
 }
 
 impl LevelState {
@@ -144,6 +149,8 @@ impl LevelState {
             Self::Failed => "Failed",
             Self::Alone => "Left alone",
             Self::InGame => "In the game",
+            Self::Deleted { held: true } => "Deleted, and can come back",
+            Self::Deleted { held: false } => "Deleted",
         }
     }
 
@@ -156,6 +163,7 @@ impl LevelState {
             Self::Failed => "failed",
             Self::Alone => "left_alone",
             Self::InGame => "in_game",
+            Self::Deleted { .. } => "deleted",
         }
     }
 
@@ -452,6 +460,7 @@ impl Row {
             "levels": self.levels.iter().map(|l| json!({
                 "map": l.stem, "title": l.title, "group": l.group.id(), "state": l.state.id(),
                 "left_out": l.left_out, "why": l.why.as_ref().map(|w| &w.0), "lacks": l.lacks,
+                "can_come_back": l.state == LevelState::Deleted { held: true },
             })).collect::<Vec<_>>(),
         })
     }
@@ -519,6 +528,8 @@ pub struct Games {
     pub said: Option<Said>,
     /// The files that are copied in beside a game's levels.
     pub(super) copying: Option<Copying>,
+    /// The levels that were deleted, and the room they take.
+    pub(crate) away: Away,
     /// Goes up as anything above changes.
     rev: u64,
     read: Option<Read>,
@@ -533,7 +544,7 @@ impl Default for Games {
 
 impl Games {
     fn with(list: Kept<List>) -> Self {
-        Self { list, pick: Pick::First, queue: Vec::new(), adding: None, said: None, copying: None, rev: 0, read: None, left_out: None }
+        Self { list, pick: Pick::First, queue: Vec::new(), adding: None, said: None, copying: None, away: Away::default(), rev: 0, read: None, left_out: None }
     }
 
     pub(super) fn at(root: &Path) -> Self {
@@ -788,7 +799,7 @@ impl App {
         let Some(row) = rows.iter().find(|r| r.id == id) else { return Vec::new() };
         let is = |l: &&Level| match (what.levels.is_empty(), what.again) {
             (false, _) => what.levels.contains(&l.stem),
-            (true, true) => true,
+            (true, true) => !matches!(l.state, LevelState::Deleted { .. }),
             (true, false) => matches!(l.state, LevelState::Waits | LevelState::Older),
         };
         row.levels.iter().filter(is).map(|l| (l.stem.clone(), l.group)).collect()
@@ -860,6 +871,7 @@ impl App {
                 _ if now.as_ref().is_some_and(|n| n.now.as_ref() == Some(&stem)) => LevelState::Now,
                 _ if there && install == "stale" && !done && !map.is_some_and(|m| m.current) => LevelState::Older,
                 _ if there => LevelState::Opens,
+                _ if map.is_some_and(|m| m.deleted.is_some()) => LevelState::Deleted { held: map.and_then(|m| m.deleted) == Some(true) },
                 (_, Some(g)) if alone.contains(&alone_key(g, &stem)) => LevelState::Alone,
                 _ if wrong && (now.is_none() || done) => LevelState::Failed,
                 _ => LevelState::Waits,
@@ -872,7 +884,7 @@ impl App {
                 state,
                 why: (state == LevelState::Failed).then(|| failure(map.map_or(&[][..], |m| m.errors.as_slice()), row.disc)),
                 lacks: map.filter(|_| s.kind == Kind::Halo1Ce && state == LevelState::Failed).map_or_else(Vec::new, |m| lacks(&m.errors)),
-                left_out: map.map_or(0, MapRow::gaps),
+                left_out: map.filter(|m| m.deleted.is_none()).map_or(0, MapRow::gaps),
             });
         }
         sort_levels(&mut row.levels);
@@ -939,8 +951,11 @@ impl App {
             let claimed: BTreeSet<String> = rows.iter().filter(|r| r.store == Some(*game)).flat_map(|r| &r.levels).map(|l| l.stem.to_lowercase()).collect();
             let mut left: Vec<Level> = maps
                 .iter()
-                .filter(|m| m.kind.is_some() && m.group != Group::Other && !claimed.contains(&m.stem.to_lowercase()))
-                .map(|m| Level { left_out: m.gaps(), ..Level::new(&m.stem, &m.title, m.group, LevelState::Opens) })
+                .filter(|m| (m.kind.is_some() || m.deleted == Some(true)) && m.group != Group::Other && !claimed.contains(&m.stem.to_lowercase()))
+                .map(|m| match m.deleted {
+                    Some(held) => Level::new(&m.stem, &m.title, m.group, LevelState::Deleted { held }),
+                    None => Level { left_out: m.gaps(), ..Level::new(&m.stem, &m.title, m.group, LevelState::Opens) },
+                })
                 .collect();
             if left.is_empty() {
                 continue;
@@ -1189,7 +1204,9 @@ impl App {
             return if others { left } else { What::rest() };
         }
         let whole = if self.content_state(source) == "installed" { What::all() } else { What::rest() };
-        [of(&[LevelState::Failed]), of(&[LevelState::Alone])].into_iter().find(|w| !w.levels.is_empty()).unwrap_or(whole)
+        // What was deleted is asked for when there is nothing else to.
+        let deleted = if row.open() == 0 { of(&[LevelState::Deleted { held: true }, LevelState::Deleted { held: false }]) } else { What::rest() };
+        [of(&[LevelState::Failed]), of(&[LevelState::Alone]), deleted].into_iter().find(|w| !w.levels.is_empty()).unwrap_or(whole)
     }
 
     /// Convert `what` of the source `id`, now or when the one that runs is
@@ -1198,6 +1215,7 @@ impl App {
     pub fn games_convert(&mut self, id: &str, what: What) -> Result<(), String> {
         let source = self.content_source(id)?;
         let id = source_id(&source);
+        let Some(what) = self.games_have_back(&source, what)? else { return Ok(()) };
         if let Some(waits) = self.games.queue.iter_mut().find(|w| w.id == id) {
             // One more level of a game that waits is converted with it.
             if what != What::rest() {
@@ -1210,6 +1228,7 @@ impl App {
             return Ok(());
         }
         let what = if what == What::rest() { self.games_rest(&source) } else { what };
+        let Some(what) = self.games_have_back(&source, what)? else { return Ok(()) };
         let mut after = None;
         if source.kind != Kind::Halo2Xbox {
             let look = self.content().ok_or("the games have not been looked at yet")?;
@@ -1230,9 +1249,38 @@ impl App {
         Ok(())
     }
 
-    /// Start the first conversion that waits, once nothing runs.
+    /// Those levels of `what` that were deleted and are still there are put
+    /// back, which is no work. What is left to convert, if anything is.
+    fn games_have_back(&mut self, source: &Source, mut what: What) -> Result<Option<What>, String> {
+        let Some(game) = store_game(source.kind.game()).filter(|_| !what.levels.is_empty()) else { return Ok(Some(what)) };
+        let id = source_id(source);
+        let rows = self.games_rows();
+        let held = rows.iter().find(|r| r.id == id).into_iter().flat_map(Row::held);
+        let back: Vec<String> = held.map(|l| l.stem.clone()).filter(|l| what.levels.contains(l)).collect();
+        if back.is_empty() {
+            return Ok(Some(what));
+        }
+        self.games_undelete(game, &back)?;
+        if !what.again {
+            what.levels.retain(|l| !back.contains(l));
+        }
+        Ok(Some(what).filter(|w| !w.levels.is_empty()))
+    }
+
+    /// The games whose conversion waits.
+    pub(super) fn games_waiting(&self) -> impl Iterator<Item = &str> {
+        self.games.queue.iter().map(|w| w.id.as_str())
+    }
+
+    /// What the rows are made from has changed.
+    pub(super) fn games_moved_on(&mut self) {
+        self.games.rev += 1;
+    }
+
+    /// Start the first conversion that waits, once nothing runs and there
+    /// is room for it.
     pub(super) fn games_next(&mut self) {
-        while !self.games.queue.is_empty() && self.content_progress().is_none() {
+        while !self.games.queue.is_empty() && self.content_progress().is_none() && !self.games_room_first() {
             let next = self.games.queue.remove(0);
             self.games.rev += 1;
             if let Err(why) = self.content_install_with(&next.id, &next.what) {
@@ -1323,6 +1371,7 @@ impl App {
             "picked": self.games_picked(&rows).map(|r| &r.id),
             "adding": self.games.adding,
             "copying": self.games_copying(),
+            "making_room": self.games_freeing(),
             "waiting": self.games.queue.iter().map(|w| &w.id).collect::<Vec<_>>(),
             "time_left": self.games_time_left(),
             "taken_off": self.games.list.now().away,

@@ -143,6 +143,10 @@ pub mod method {
     pub const GAMES_LEAVE_ALONE: &str = "games.leave_alone";
     pub const GAMES_COPY_IN: &str = "games.copy_in";
     pub const GAMES_START_LEVEL: &str = "games.start_level";
+    pub const GAMES_ROOM: &str = "games.room";
+    pub const GAMES_DELETE: &str = "games.delete";
+    pub const GAMES_UNDO_DELETE: &str = "games.undo_delete";
+    pub const GAMES_FREE_ROOM: &str = "games.free_room";
 
     /// What was converted of Halo 1 and Halo 3: each map's state, gaps and
     /// log (docs/apps/studio/imports.md).

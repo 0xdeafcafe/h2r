@@ -5,12 +5,13 @@ use std::path::Path;
 
 use dear_imgui_rs::{StyleVar, Ui};
 
-use super::list::{AGAIN, OFF, REVEAL, converting};
+use super::list::{AGAIN, DELETE, OFF, REVEAL, converting};
 use super::{Ask, Games, evolved, levels};
 use crate::app::App;
 use crate::app::films::size_line;
 use crate::app::frame::plural;
 use crate::app::games::{Level, LevelState, Reason, Row, State, What};
+use crate::app::games_away::Room;
 use crate::app::imports::stamp;
 use crate::app::store_levels::label;
 use crate::ui::file_dialog::NO_WINDOW;
@@ -181,6 +182,36 @@ impl Games {
         })
     }
 
+    /// What was deleted of it and is still on the disk.
+    fn deleted(app: &mut App, row: &Row) -> Option<Told> {
+        let game = row.store?;
+        if app.games_freeing() && row.levels.iter().any(|l| matches!(l.state, LevelState::Deleted { .. })) {
+            let mut told = Told::new(Meant::Info, "Making room", "The files of the deleted levels are being removed. You can keep working.");
+            told.bar = Some(None);
+            return Some(told);
+        }
+        let held: Vec<String> = row.held().map(|l| l.stem.clone()).collect();
+        let (files, it) = match held.len() {
+            0 => return None,
+            1 => ("Its files", "it"),
+            _ => ("Their files", "them"),
+        };
+        let room = match app.games_room(game, &held) {
+            Room::Takes(bytes) => format!("{files} still take {}.", size_line(bytes)),
+            Room::Working => format!("{files} are still on the disk. ick is working out how much room they take."),
+            Room::Unknown => format!("{files} are still on the disk."),
+        };
+        let gone = if matches!(row.state, State::Kept | State::Gone) { " The disc is not here, so after that nothing has them back until it is." } else { "" };
+        let told =
+            Told::new(Meant::Info, format!("{} deleted", row.held_words()), format!("{room} They go when ick needs the room, and until then Undo has {it} back.{gone}"))
+                .act(Button::new("games-undo-delete", "Undo", "Has what was deleted last back, as it was").key(Bound::Own("Z")), Ask::Undelete(row.id.clone(), None))
+                .act(
+                    Button::new("games-free-room", "Free it now", "Removes the files for good. Converting the levels again has them back").off(app.games_free_off()),
+                    Ask::Free(row.id.clone()),
+                );
+        Some(told)
+    }
+
     pub(super) fn details(&mut self, cx: &mut Cx<'_, '_>) -> Option<Ask> {
         let (ui, room) = (cx.ui, cx.room);
         let Some(row) = self.picked().cloned() else {
@@ -190,10 +221,10 @@ impl Games {
         let mut ask = None;
         scroll(ui, "##games-details", room, || {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
-            if let Some(told) = self.told(cx.app, &row, cx.studio.dialogs) {
+            for told in [self.told(cx.app, &row, cx.studio.dialogs), Self::deleted(cx.app, &row)].into_iter().flatten() {
                 let acts: Vec<Button<'_>> = told.acts.iter().map(|a| a.0).collect();
                 let banner = Banner { level: told.level, words: &told.words, amount: &told.amount, bar: told.bar, about: &told.about, note: told.note, acts: &acts };
-                ask = banner.show(ui, ui.content_region_avail()[0]).and_then(|n| told.acts.get(n)).map(|a| a.1.clone());
+                ask = banner.show(ui, ui.content_region_avail()[0]).and_then(|n| told.acts.get(n)).map(|a| a.1.clone()).or(ask.take());
             }
             // The level that is picked first: it was pressed last.
             let level = cx.app.imports.picked.clone().and_then(|p| row.level(&p).cloned());
@@ -254,7 +285,12 @@ impl Games {
         }
         fact(ui, "games-opens", "Opens", "How many of its levels open", &format!("{} of {}", row.open(), plural(row.levels.len(), "level", "levels")));
         let again = Button::new("games-all-again", "Do all again", AGAIN).off(converting(&row.state));
-        buttons(ui, &[again]).map(|_| Ask::Convert(row.id.clone(), What::all()))
+        let delete = Button::new("games-delete-some", DELETE.0, DELETE.1).key(Bound::Own("D")).off(cx.app.games_delete_off(row));
+        let both = [again, delete];
+        buttons(ui, if row.deletes() { &both } else { &both[..1] }).map(|n| match n {
+            0 => Ask::Convert(row.id.clone(), What::all()),
+            _ => Ask::Delete(row.id.clone(), Vec::new()),
+        })
     }
 
     /// The level that is picked.
@@ -294,6 +330,15 @@ impl Games {
             let alone = level.state == LevelState::Alone;
             let (words, does) = levels::leave(alone);
             acts.push((Button::new("games-level-leave", words, does), Ask::Alone(level.stem.clone(), alone)));
+        }
+        if level.state == (LevelState::Deleted { held: true }) {
+            let back = Button::new("games-level-back", levels::BACK.0, levels::BACK.1).key(Bound::Own("U"));
+            acts.push((back, Ask::Undelete(row.id.clone(), Some(level.stem.clone()))));
+        }
+        if row.deletes() && level.state.opens() {
+            let off = levels::delete_off(cx.app, row, level);
+            let delete = Button::new("games-level-delete", levels::DELETE.0, levels::DELETE.1).key(Bound::Own("Backspace")).off(off);
+            acts.push((delete, Ask::Delete(row.id.clone(), vec![level.stem.clone()])));
         }
         let shown: Vec<Button<'_>> = acts.iter().map(|a| a.0).collect();
         if let Some(n) = buttons(ui, &shown) {

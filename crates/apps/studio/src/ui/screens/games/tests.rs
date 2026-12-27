@@ -5,7 +5,7 @@ use cmd_import::{Install, Kind, Scan, Source};
 
 use super::*;
 use crate::app::content_sources::{Found, source_id};
-use crate::app::games::tests::source;
+use crate::app::games::tests::{source, stored};
 use crate::app::home_attention::failed_import_fixture;
 use crate::app::map_cards_tests::Temp;
 use crate::app::shortcuts::Context;
@@ -223,6 +223,47 @@ fn a_level_that_lacks_a_file_can_have_it_copied_in() {
         frames(h, app, 3);
         press(h, app, "###games-heard", Button::Left);
         assert!(app.games.said.is_none());
+    });
+}
+
+#[test]
+fn converted_levels_are_deleted_and_had_back() {
+    let ready = |t: &Temp, app: &mut App| {
+        let sources = vec![source(Kind::Halo2Xbox, "/discs/halo2.iso", &["lockout"]), source(Kind::Halo3Xbox, "/discs/halo3.iso", &["chill", "guardian"])];
+        let id = source_id(&sources[1]);
+        app.set_content_for_shot(Found::for_test(t.0.join("disc"), Scan { sources, unknown: vec![] }, vec![]).with_state(Kind::Halo2Xbox, Install::UpToDate));
+        stored(app, h1_store::key::Game::Halo3, "1", &["chill", "guardian"], &[]);
+        app.games.away.disk = Some(100 << 30);
+        id
+    };
+    with("games-delete-page", ready, |h, app, id| {
+        let open = |app: &mut App| app.games_rows().iter().find(|r| r.id == id).map(Row::open);
+        assert!(!has(h, "###games-delete-some"), "Halo 2 has nothing ick made");
+        press(h, app, &format!("###games-row-{id}"), Button::Left);
+        key(h, app, K::RightArrow);
+        key(h, app, K::Delete);
+        assert_eq!(open(app), Some(1), "one level goes at once, since it can come back");
+        assert!(has(h, "###games-undo-delete") && has(h, "###games-free-room") && has(h, "###games-level-back"));
+        press(h, app, "###games-undo-delete", Button::Left);
+        assert_eq!(open(app), Some(2));
+        assert!(!has(h, "###games-undo-delete"));
+
+        key(h, app, K::D);
+        assert!(has(h, "###games-delete-ok"));
+        press(h, app, "###games-delete-ok", Button::Left);
+        assert_eq!(open(app), Some(2), "none is ticked");
+        press(h, app, "###games-delete-all", Button::Left);
+        press(h, app, "###games-delete-ok", Button::Left);
+        assert_eq!((open(app), has(h, "###games-delete-ok")), (Some(0), false));
+        key(h, app, K::Z);
+        assert_eq!(open(app), Some(2));
+
+        // With the disk nearly full it can't be undone, so it is asked.
+        app.games.away.disk = Some(1 << 30);
+        key(h, app, K::Delete);
+        assert!(has(h, "###games-delete-ok") && open(app) == Some(2));
+        press(h, app, "###games-delete-cancel", Button::Left);
+        assert_eq!((open(app), has(h, "###games-undo-delete")), (Some(2), false));
     });
 }
 

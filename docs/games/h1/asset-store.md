@@ -166,6 +166,39 @@ last hour (`RAW_GRACE`) stays ([tag-repo.md](../../formats/tags/tag-repo.md),
 writes no pixels outside the store's tags and raw files besides each
 level's own pictures (`preview.jpg`, the menu picture).
 
+### Deleting a level
+
+A Halo 1 or Halo 3 level is deleted in two steps, so that it can come back.
+
+| Step | Does |
+|---|---|
+| Hide (`h1_store::away::hide`) | moves the level's entry from `<store>/<game>/levels/` to `<store>/<game>/away/`. No list has it, no other file moves, and the revision stays |
+| Put back (`away::put_back`) | moves it back |
+| Give back (`Store::give_back`, `crates/games/h1-store/src/store/room.rs`) | removes what only it reads, its index and error lines and its `sources.txt` stamp, and adds it to `<store>/<game>/away.txt` |
+
+`Store::weigh` works out what goes: the closure of each level's scenario over
+the store's index, less the closure of everything that stays.
+
+| Keeps a file | |
+|---|---|
+| a level that stays or is only hidden, of any game | it reads it |
+| `weap`, `vehi`, `bipd`, `eqip`, `proj`, `char` and the globals | a [sandbox](#the-sandbox-table) gives them to any level |
+| a tag path that a baked package or a file of the data root names (`ark_install::away`) | the player's packages and levels stay whole. The folders ick fills by itself are not read, nor is a cache map, which has its tags in it |
+| another copy of the key that stays | a level that names no copy reads the main file |
+
+A tag no level reads is not looked at. A Halo 3 level's texture packs and
+import lightmaps go with it (`h3_store_bsp_dirs::files_of_level`); bakes made
+here do not. Raw files go last, when nothing names them (`Store::prune_raws`).
+
+The files on their way out are listed in `<store>/<game>/away-files.txt`
+before the first goes, and `Store::finish_going` ends a removal that was
+stopped. A file the index names again was converted since, and stays.
+
+An import with no level named passes over the deleted ones and says so. One
+that names a level converts it, and `Store::add_level` strikes it from the
+list. `ark_install::away::free` holds the store's lock while it runs; an import
+does not take that lock, so nothing may convert meanwhile.
+
 ## Conversion memo
 
 A shader or an object met in several maps is converted once. Before

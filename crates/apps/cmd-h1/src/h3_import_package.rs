@@ -202,8 +202,12 @@ impl Converter for Halo3 {
         }
         let levels = content::store::tags_root(&self.data).join("halo3/levels");
         let maps = disc_and_loose_maps(&input.path, &self.loose_maps()).map_err(|e| format!("{e:#}"))?;
+        // A level somebody deleted comes back when it is asked for by name.
+        let away = h1_store::away::stems(h1_store::key::Game::Halo3, &content::store::tags_root(&self.data));
+        let asked = |m: &String| matches!(&self.defer, Defer::AllBut(levels) if levels.contains(m));
         Ok(maps
             .into_iter()
+            .filter(|m| !away.contains(m) || asked(m))
             .map(|m| Unit {
                 output: Some(levels.join(format!("{m}.toml"))),
                 name: m,

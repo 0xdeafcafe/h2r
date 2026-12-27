@@ -104,6 +104,7 @@ fn a_map_row_counts_what_the_conversion_named() {
         losses: vec!["l1".into(), "l2".into()],
         refused: 1,
         current: false,
+        deleted: None,
     };
     assert_eq!(row.gaps(), 4);
     let short = row.json(false);
@@ -126,6 +127,7 @@ fn gap_row(state: &'static str, errors: &[&str], losses: &[&str], refused: usize
         losses: losses.iter().map(|s| (*s).to_owned()).collect(),
         refused,
         current: false,
+        deleted: None,
     }
 }
 

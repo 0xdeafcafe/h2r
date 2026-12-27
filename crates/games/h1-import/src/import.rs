@@ -701,12 +701,21 @@ pub fn import_discs_progress(
     for s in &plan.skipped {
         say(format!("{}: {}", s.stem, s.why));
     }
+    // A level somebody deleted comes back when it is asked for by name.
+    let away = h1_store::away::stems(h1_store::key::Game::Halo1, &root);
     let wanted: Vec<&Source> = plan
         .sources
         .iter()
-        .filter(|s| r.only.is_empty() || r.only.iter().any(|o| o.eq_ignore_ascii_case(&s.stem)))
+        .filter(|s| if r.only.is_empty() { !away.contains(&s.stem) } else { r.only.iter().any(|o| o.eq_ignore_ascii_case(&s.stem)) })
         .collect();
+    if !away.is_empty() && r.only.is_empty() {
+        let names: Vec<&str> = away.iter().map(String::as_str).collect();
+        say(format!("deleted before, so not converted: {} (`--only <level>` has one back)", names.join(", ")));
+    }
     if wanted.is_empty() {
+        if r.only.is_empty() {
+            return Ok(Summary { skipped: plan.skipped, ..Summary::default() });
+        }
         bail!("none of the maps is one of --only {}", r.only.join(", "));
     }
     if r.dry_run {

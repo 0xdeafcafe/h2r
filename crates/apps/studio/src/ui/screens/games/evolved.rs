@@ -9,8 +9,8 @@ use crate::app::games::{EVOLVED_LEVEL, Said};
 use crate::app::{Action, App};
 use crate::ui::file_dialog::{FileDialog, NO_WINDOW};
 use crate::ui::kit::button::{Button, Tone};
-use crate::ui::screens::parts::facts::band;
 use crate::ui::screens::model::parts::words_in;
+use crate::ui::screens::parts::facts::band;
 use crate::ui::shell::Cx;
 
 const LEVEL: &str = "One level, e10, can be brought in: a grey box made of what you walk into, with Halo's own things where ick has none of its. Its scripts, its lighting and its pictures stay behind.";

@@ -1,7 +1,7 @@
 # Games
 
 Status: Built. One list of every disc and folder there is, with what is in it, whether it opens, and what it needs next. "Not built" lists what is left.
-Code: `crates/apps/studio/src/app/games.rs` (the list and what is done to it), `ui/screens/games/` (the page; `browser.rs` in the browser), `ui/kit/things.rs` (the rows, the banner and the level cards), `app/content_sources.rs` (the look in each place), `app/imports.rs` (what was converted), `api/games.rs` (`games.*`), `crates/tools/level-sources/src/facts.rs`, `crates/apps/ark-install/src/discovery.rs`. Tests: `app/games_tests.rs`, `app/games_start_tests.rs`, `ui/screens/games/tests.rs`, `api/games.rs`.
+Code: `crates/apps/studio/src/app/games.rs` (the list and what is done to it), `ui/screens/games/` (the page; `browser.rs` in the browser), `ui/kit/things.rs` (the rows, the banner and the level cards), `app/content_sources.rs` (the look in each place), `app/imports.rs` (what was converted), `api/games.rs` (`games.*`), `crates/tools/level-sources/src/facts.rs`, `crates/apps/ark-install/src/discovery.rs`. Tests: `app/games_tests.rs`, `app/games_start_tests.rs`, `app/games_away_tests.rs`, `ui/screens/games/tests.rs`, `api/games.rs`.
 Switch: none.
 
 **File > Sources > Games** opens the page (`LinkPage::Games`, key `games`, body
@@ -57,7 +57,7 @@ places are looked in at the start and every 5 seconds.
 | **All, Need you, Ready** | Which games are listed | |
 | A game | Its levels below, its details beside | Twice: opens the level of it that was open last. Right click: what it needs, open, convert it again, its log, show it in Finder, take it off |
 | The word at the end of a row | The one thing it needs next: Open, Convert, Update, Fix, Check again, Find, Add | |
-| A level | Its state, its map file, why it failed and what was left out | Twice: opens it. Right click: open, start a level from it, convert it by itself, what was left out, leave it out |
+| A level | Its state, its map file, why it failed and what was left out | Twice: opens it. Right click: open, start a level from it, convert it by itself, what was left out, leave it out, delete it |
 | A level, dragged | Onto the tabs over the page: opens it. Onto the World's tab: brings the World in front after 0.6 s, where letting go opens it too. The card says why one can't be opened | |
 | A red line of the log | Picks its level | |
 | **Take it off the list...** | Asks, then takes the game off | Its disc, the levels converted from it and the packages stay. A line at the end of the list puts back what was taken off |
@@ -71,7 +71,9 @@ places are looked in at the start and every 5 seconds.
 | R | Tries again what failed, and nothing else |
 | N | The next one that needs you |
 | L, E | The log; only what went wrong in it |
-| ⌫ | Takes the game off the list |
+| D | Asks which converted levels of the game to delete |
+| Z | Has deleted levels back |
+| ⌫ | Takes the game off the list. On a level that is converted, deletes that level |
 | ⌘O | Adds a game |
 
 ## The states of a game
@@ -147,6 +149,34 @@ whole level into a map package of its own and opens it in the World.
 It is a package of its own and not an item of the one that takes new changes,
 because an item can only change a map the game's own disc has.
 
+## Deleting converted levels
+
+**Delete levels...** on a game lists its converted levels with a tick and the
+room each gives back. **Delete it** does one. This is for Halo and Halo 3,
+whose levels are converted one by one with a receipt of what each reads.
+
+| | |
+|---|---|
+| At once | The levels are in no list, here or in the game. Every file stays |
+| **Undo** | Has the last ones back as they were, then the ones before. So does **Put it back** on one level, and converting it |
+| Their files go | When a conversion starts with less than 20 GB free, when the disk has less than 5 GB free, or with **Free it now** |
+| Asked first | With less than 20 GB free, since they go at once and can't come back; and for a game whose disc is not here, since it can't convert them again |
+| After that | They are grey, and are converted again only when somebody asks for them. An update of the game or **Do all again** leaves them |
+| Refused | For the level that is open, and while levels of the same game are converted |
+
+What goes is found from the converter's own index and level entries, never by
+a name or a folder ([asset-store.md](../../../games/h1/asset-store.md#deleting-a-level)).
+
+| Stays | Why |
+|---|---|
+| What another converted level reads | It would not open |
+| Weapons, vehicles, characters and equipment, and all they read | Any level can have them |
+| What a package, a level or anything else of the player's names, and all that reads | Theirs stay whole |
+| Light bakes of one's own, and the pictures and skies kept for the level | ick did not convert them |
+
+The room is worked out from the files, which takes a while the first time:
+the page says so until then.
+
 ## A failure
 
 The banner at the top of the details says what failed, why in one sentence, and
@@ -217,7 +247,8 @@ App::games_rows() -> ui::screens::games
 | `App::games_convert`, `games_leave_alone`, `games_open` | what is done with a game or a level |
 | `App::games_start` (`app/games_start.rs`) | a level of one's own from another |
 | `App::games_copy_in` (`app/games_shared.rs`), `h1_store::shared_maps` | a missing file, looked for, checked and copied |
-| `games.list`, `games.add`, `games.take_off`, `games.convert`, `games.leave_alone`, `games.start_level`, `games.copy_in` | the same as [socket calls](../agent-api/agent-api-workspace.md#games) |
+| `App::games_delete`, `games_undo_delete`, `games_free_room`, `games_room` (`app/games_away.rs`), `ark_install::away` | converted levels deleted, had back and removed, and their room |
+| `games.list`, `games.add`, `games.take_off`, `games.convert`, `games.leave_alone`, `games.start_level`, `games.copy_in`, `games.room`, `games.delete`, `games.undo_delete`, `games.free_room` | the same as [socket calls](../agent-api/agent-api-workspace.md#games) |
 | `content.sources`, `content.install`, `content.list` | the disc folder and the package cards ([The disc folder](../agent-api/agent-api-workspace.md#the-disc-folder)) |
 
 A source's id is its kind's slug and its path (`ce:/disc/ce`); a kind's slug
@@ -229,8 +260,6 @@ levels share the store's.
 
 | What | Why |
 |---|---|
-| Taking away what was converted | The tag store has no way to remove one game's levels |
-
-
+| Deleting the levels of Campaign Evolved, the Map Pack and Halo 2 for Windows | They are not converted level by level, so there is no receipt of what one reads |
 | Choosing which games of a folder to list | All are listed, and each can be taken off |
 

@@ -711,7 +711,9 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("N"), X::Games, "The next one that needs you"),
     panel(key("L"), X::Games, "The conversion's log"),
     panel(key("E"), X::Games, "Only what went wrong, in the log"),
-    panel(key("Delete"), X::Games, "Take the game off the list"),
+    panel(key("D"), X::Games, "Delete converted levels of the game"),
+    panel(key("Z"), X::Games, "Have deleted levels back"),
+    panel(key("Delete"), X::Games, "Take the game off the list, or delete the level that is picked"),
     panel(key("Escape"), X::Games, "Back to the games, or show every one"),
     // The Package screen (`ui::screens::package`).
     over(panel(cmd("Enter"), X::Package, "Send the package to a game")),
