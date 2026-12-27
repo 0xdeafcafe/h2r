@@ -140,6 +140,17 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut Preview, t: &TagEntry) {
     }
     let key = TagKey::new(t.group, t.name.clone());
     let tabs = tabs_of(what, t.group);
+    #[cfg(feature = "native")]
+    if let Some(kind) = cx.app.pairing.trying.first_tab(t.id)
+        && let Some(n) = tabs.iter().position(|(tab, _)| *tab == Tab::Try(kind))
+        && st.tab != n
+    {
+        st.tab = n;
+        st.trial = Default::default();
+        if what == Shows::Model {
+            cx.app.model_view.state_for(t.id).show_damage = kind == Kind::Damage;
+        }
+    }
     let words: Vec<_> = tabs.iter().map(|(_, words)| *words).collect();
     st.tab = st.tab.min(tabs.len() - 1);
     let tools_w = tools(cx, t.id, what, [x + w - space::ICON, mid(y, size::PANE_TOOLS, size::TOOL)]);

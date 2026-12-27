@@ -1636,7 +1636,7 @@ impl Play {
         if app.pairing.start_failure.is_some() || app.pairing.exited.is_some() {
             self.retrying = None;
         }
-        if self.builds_package() {
+        if self.builds_package() || self.trying.in_range() {
             return;
         }
         if !app.pairing.wants_game(app.session.world_rev()) || self.child.is_some() || self.link_open() || self.is_paired() || app.pairing.play_state != PlayState::Idle {
@@ -2457,6 +2457,9 @@ impl Play {
             if let Request::Try(op) = &r
                 && (self.trying.in_range() || app.pairing.try_place == try_it::Place::Range)
             {
+                if matches!(op, try_it::Op::Try { .. }) {
+                    app.pairing.play_due = None;
+                }
                 self.try_request(app, op.clone());
                 continue;
             }

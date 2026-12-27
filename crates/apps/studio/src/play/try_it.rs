@@ -39,6 +39,7 @@ use crate::app::{tag_api, world::Source};
 
 mod course;
 mod kind;
+mod live;
 mod place;
 mod range;
 pub mod stage;
@@ -144,6 +145,11 @@ impl View {
         self.pane = true;
     }
 
+    /// An API request can arrive with the tag open on another tab.
+    pub fn first_tab(&self, tag: TagId) -> Option<Kind> {
+        self.on.filter(|&(_, id)| id == tag && !self.pane && !self.leaving).map(|(kind, _)| kind)
+    }
+
     /// Why trying `tag` as `kind` ended or did not start.
     pub fn ended(&self, kind: Kind, tag: TagId) -> Option<&str> {
         self.why.as_deref().filter(|_| self.on.is_none() && self.of == Some((kind, tag)))
@@ -159,10 +165,11 @@ impl View {
 pub fn wire(app: &App) -> Value {
     let v = &app.pairing.trying;
     let waiting = queued(app).is_some();
+    let place = if v.on.is_some() { v.place } else { app.pairing.try_place };
     let name = |id: TagId| crate::app::edit_lines::tag_ref(&app.tags, id);
     json!({
         "phase": v.phase(waiting),
-        "place": if v.on.is_some() { v.place } else { app.pairing.try_place }.id(),
+        "place": place.id(),
         "restart": v.restart,
         "body": v.vitality.map(|v| v[0]),
         "shield": v.vitality.map(|v| v[1]),
@@ -267,6 +274,7 @@ pub fn request(app: &mut App, op: Op) -> Result<(), String> {
             if *kind == Kind::Fire {
                 fired_by(&app.tags, *tag)?;
             }
+            app.pairing.trying = View::default();
         }
         _ if v.on.is_none() => return Err("Nothing is being tried".into()),
         Op::Stop => {}
@@ -356,6 +364,7 @@ fn family(doc: &TagDoc, tag: TagId) -> BTreeSet<TagId> {
 #[derive(Clone, Debug, PartialEq)]
 enum Step {
     Build,
+    Patch,
     Mark,
     Lay,
     Walk,
@@ -382,6 +391,7 @@ impl Step {
     fn words(&self) -> &'static str {
         match self {
             Self::Build => "Building the range",
+            Self::Patch => "Sending the changes",
             Self::Mark | Self::Lay => "Laying the stage",
             Self::Walk | Self::Arrive | Self::Stand => "Going there",
             Self::Make(_) => "Making it",
@@ -458,7 +468,7 @@ pub(super) struct State {
 
 impl State {
     pub(super) fn in_range(&self) -> bool {
-        self.on.as_ref().is_some_and(|on| on.range.is_some())
+        self.on.as_ref().is_some_and(|on| on.building.is_some() || on.range.is_some())
     }
 
     /// Whether a tag is being tried: the subject does not stand meanwhile.
@@ -552,7 +562,8 @@ impl Play {
             asked: app.frame.world.asked,
             weapon: weapon_before,
         };
-        let of = make.map_or_else(|| BTreeSet::from([tag]), |(id, _)| family(&app.tags, id));
+        let mut of = make.map_or_else(|| BTreeSet::from([tag]), |(id, _)| family(&app.tags, id));
+        of.extend(weapon);
         let seats = if kind == Kind::Drive { seats(&app.tags, tag) } else { Vec::new() };
         let (spot, mut queue) = if range {
             (course::SPOT, VecDeque::from([Step::Build, Step::Arrive, Step::Stand]))
@@ -686,6 +697,9 @@ impl Play {
             return;
         }
         let ours = |c: &&Change| c.tag.is_some_and(|t| t == on.tag || on.of.contains(&t));
+        if written.iter().filter(ours).any(|c| change_effects(&app.tags, c).iter().any(|(e, _)| *e == Effect::Reload)) {
+            on.restart = Some("Restart the level to use this change".into());
+        }
         let again = written.iter().filter(ours).any(|c| change_effects(&app.tags, c).iter().any(|(e, _)| *e == Effect::NextSpawn));
         if again {
             on.owed = Some(now + QUIET);
@@ -727,9 +741,11 @@ impl Play {
         if (left || stopped) && !on.leaving {
             self.try_leave(app, None);
         }
+        self.range_changes(app);
         let here = self.try_thing_at(app);
         if let Some(on) = self.trying.on.as_mut()
             && on.queue.is_empty()
+            && on.flight.is_none()
             && on.owed.is_some_and(|due| now >= due)
         {
             on.owed = None;
@@ -790,6 +806,7 @@ impl Play {
         let player = format!("player.{}", app.pairing.player().map_or(0, |(p, _)| p.index));
         match step {
             Step::Build => self.try_launch_range(app),
+            Step::Patch => self.range_patch(app),
             Step::Mark if app.pairing.player().is_none() => Ok(Went::Done),
             Step::Mark => self.try_send(step, sim::PLAYER_MARK, json!({"slot": SLOT, "player": player})),
             Step::Lay if !on.spot.built => Ok(Went::Done),
@@ -810,6 +827,9 @@ impl Play {
                             .unwrap_or_else(|| "The range closed before the player arrived".into()));
                     }
                     if let Some(why) = &app.pairing.start_failure {
+                        return Err(why.clone());
+                    }
+                    if let super::Conn::Lost(why) = &self.conn {
                         return Err(why.clone());
                     }
                     if !self.own_reached || !self.is_paired() || self.edits.epoch.is_none() {
@@ -869,7 +889,7 @@ impl Play {
                 if app.pairing.trying.pane {
                     let frame = app.pairing.picture.as_ref().and_then(|p| p.frame()).map(|f| f.present);
                     if let Some(picture) = &app.pairing.picture
-                        && let super::picture::State::Failed(why) = picture.stats(now).state
+                        && let super::picture::State::Failed(why) = picture.state(now)
                     {
                         return Err(why);
                     }
@@ -942,6 +962,7 @@ impl Play {
     fn try_failed(&mut self, app: &mut App, step: &Step, why: String) {
         let Some(on) = self.trying.on.as_mut() else { return };
         match step {
+            Step::Patch => on.restart = Some(format!("Restart the range to use this change. {why}")),
             // With no Spartan yet there is no place to go back to.
             Step::Mark | Step::Recall => app.log_debug(format!("trying it in the game: {why}")),
             Step::Lay => self.try_on_ground(app),
@@ -978,6 +999,7 @@ impl Play {
             Err(e) => return self.try_failed(app, &step, e.message),
         };
         match step {
+            Step::Patch => on.acknowledge(&reply),
             Step::Mark => on.marked = true,
             Step::Lay => {
                 on.laid = true;
@@ -1014,7 +1036,8 @@ impl Play {
                     Some([object.body, object.shield])
                 }),
                 on: Some((on.kind, on.tag)),
-                busy: on.flight.as_ref().map(|(_, step)| step).or(on.queue.front()).map(Step::words),
+                busy: on.flight.as_ref().map(|(_, step)| step).filter(|s| **s != Step::Patch)
+                    .or(on.queue.front()).map(Step::words),
                 leaving: on.leaving,
                 stage: on.range.is_some() || (on.laid && on.spot.built),
                 seats: on.seats.clone(),

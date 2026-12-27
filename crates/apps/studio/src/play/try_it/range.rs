@@ -14,7 +14,7 @@ use tags::repo::{Body, TagKey, TagSource};
 use tags::schema::Schema;
 
 use super::{App, TagDoc, TagId, course, tag_api};
-use crate::play::{launch::PackageMap, tag_sync::TagBaseline};
+use crate::play::{launch::PackageMap, raw_sync, tag_sync::{TagBaseline, Write}};
 
 pub(super) const LEVEL: &str = "ick_range";
 
@@ -22,6 +22,8 @@ pub(super) struct Building {
     pub done: mpsc::Receiver<Result<Built, String>>,
     pub base: TagBaseline,
     pub revision: u64,
+    pub shape: u64,
+    pub raw: u64,
 }
 
 pub(super) struct Built {
@@ -45,8 +47,10 @@ impl Built {
 pub(super) fn start(app: &mut App, subject: TagId) -> Result<Building, String> {
     let root = key(&app.tags, subject)?;
     let source = app.session.source().ok_or("Open a level first")?.clone();
+    app.sync_modeling();
     app.sync_play_tags();
-    let snapshot = PreviewSnapshot::new(app.session.scenario().ok_or("Open a scenario first")?);
+    let scenario = app.session.scenario().ok_or("Open a scenario first")?;
+    let snapshot = PreviewSnapshot::showing(scenario, &app.geometry_writes(), &app.bitmap_changes());
     let (send, done) = mpsc::sync_channel(1);
     std::thread::Builder::new()
         .name("ick preview range".into())
@@ -55,7 +59,10 @@ pub(super) fn start(app: &mut App, subject: TagId) -> Result<Building, String> {
             let _ = send.send(result);
         })
         .map_err(|why| format!("Starting the range build: {why}"))?;
-    Ok(Building { done, base: TagBaseline::of(&app.tags), revision: app.tags.rev() })
+    Ok(Building {
+        done, base: TagBaseline::of(&app.tags), revision: app.tags.rev(),
+        shape: app.tags.shape_rev(), raw: raw_sync::doc_rev(app),
+    })
 }
 
 fn build(source: scenario_edit::MapSource, snapshot: PreviewSnapshot, subject: TagKey) -> Result<Built> {
@@ -132,6 +139,9 @@ pub(super) struct Running {
     pub built: Built,
     pub base: TagBaseline,
     pub revision: u64,
+    pub shape: u64,
+    pub raw: u64,
+    pub sent: Vec<Write>,
 }
 
 impl super::On {
@@ -164,7 +174,10 @@ impl super::Play {
         let on = self.trying.on.as_mut().expect("the range being started");
         let building = on.building.take().expect("the completed range build");
         on.pairing = self.pairing_id;
-        on.range = Some(Running { built, base: building.base, revision: building.revision });
+        on.range = Some(Running {
+            built, base: building.base, revision: building.revision,
+            shape: building.shape, raw: building.raw, sent: Vec::new(),
+        });
         Ok(super::Went::Done)
     }
 
