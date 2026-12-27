@@ -71,13 +71,13 @@ is told how its lines end, or which folder they are in, under
 | Field | Is |
 |---|---|
 | She says | The line, up to 500 characters |
-| What is happening | Where they are and what just went on. Only the Chat reads it |
+| What is happening | Where they are and what just went on. Only the assistant reads it |
 | Sounds like | A real line of the voice whose way of saying it is copied. With none, each take follows another line |
 | Takes | How many ways it is said, 1 to 6. Three to start with |
 | Speed | Half to double. With no line to copy, each take goes a little about it |
 
-**Write me some** asks the Chat for four lines that fit what is happening.
-They come up under the buttons, and a click takes one. The Chat is told the
+**Write me some** asks the assistant for four lines that fit what is happening.
+They come up under the buttons, and a click takes one. The assistant is told the
 voice's name, what is happening and the sound's name, and none of the game's
 words.
 

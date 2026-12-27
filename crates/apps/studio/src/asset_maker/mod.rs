@@ -320,7 +320,7 @@ impl Maker {
     }
 }
 
-/// The message "Make with code" gives the Chat: the brief for a script, the
+/// The message "Make with code" gives the assistant: the brief for a script, the
 /// script contract, and where the script goes.
 pub fn code_request(
     name: &str,

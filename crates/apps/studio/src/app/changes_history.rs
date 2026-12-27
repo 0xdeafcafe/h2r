@@ -55,7 +55,7 @@ pub fn author(by: &str) -> &str {
     match by {
         journal::OWNER => "You",
         "agent" => "Agent",
-        "chat" => "Chat",
+        "chat" => "Assistant",
         "director" => "Director",
         _ => by,
     }

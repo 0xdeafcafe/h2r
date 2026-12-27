@@ -9,7 +9,7 @@ use dear_imgui_rs::Ui;
 use super::lines::Lines;
 use super::{Ears, Sound, draft, draft_mut, keep, no_say, say_it, secs, tell, wave};
 use crate::app::announcer::Said;
-use crate::app::new_line::{Asked, Take};
+use crate::app::new_line::Take;
 use crate::app::voice_batch::RowState;
 use crate::app::voice_cast::pronouns;
 use crate::app::voice_takes::{MAX_TAKES, STOPPED, engine_of};
@@ -42,7 +42,7 @@ const LIKE: &str = "##voice-like-list";
 /// Bars of a take's waveform, and how many takes are kept drawn.
 const BARS: usize = 64;
 const WAVES: usize = 64;
-/// How many lines the Chat writes at once.
+/// How many lines the assistant writes at once.
 const WRITES: usize = 4;
 
 #[derive(Default)]
@@ -119,8 +119,8 @@ impl Say {
 
         let at = if beside { [x + w - right, y] } else { [x, y + size::ROW + WORDS_H + GAP] };
         ui.set_cursor_screen_pos(at);
-        over(ui, "What is happening, for the Chat to write from", right);
-        let tip = Tip::new("What is happening", "Where they are and what just went on. The Chat writes lines that fit it; the voice does not read it");
+        over(ui, "What is happening, for the assistant to write from", right);
+        let tip = Tip::new("What is happening", "Where they are and what just went on. The assistant writes lines that fit it; the voice does not read it");
         if field::area(ui, "voice-scene", tip, &mut scene, [right, WORDS_H])
             && let Some(d) = draft_mut(cx.app, voice)
         {
@@ -193,16 +193,15 @@ impl Say {
         end_at(ui, [x, under + size::BUTTON + GAP]);
     }
 
-    /// Ask the Chat for lines.
+    /// Ask the assistant for lines.
     fn write(&self, cx: &mut Cx<'_, '_>, voice: &str) {
         let ui = cx.ui;
-        let d = draft(cx.app, voice).map(|d| (d.id, d.context.trim().is_empty(), d.asked()));
+        let d = draft(cx.app, voice).map(|d| (d.id, d.context.trim().is_empty()));
         let off = match &d {
-            None | Some((_, true, _)) => Some("Say what is happening first"),
-            Some((_, _, Some(Asked::Sending))) => Some("The Chat is being asked"),
+            None | Some((_, true)) => Some("Say what is happening first"),
             _ => None,
         };
-        let does = "Asks the Chat for a few lines that fit what is happening. They come up here to pick from";
+        let does = "Asks the assistant for a few lines that fit what is happening. They come up here to pick from";
         if Button::new("voice-write", "Write me some", does).icon(Icon::Chat).off(off).show(ui)
             && let Some((id, ..)) = d
         {
@@ -422,14 +421,13 @@ fn tile(ui: &Ui, app: &App, draft: u64, take: &Take, loud: Option<&[u8]>, at: [f
     hit
 }
 
-/// What the Chat wrote, to pick from.
+/// What the assistant wrote, to pick from.
 fn written(cx: &mut Cx<'_, '_>, voice: &str, w: f32) {
     let ui = cx.ui;
-    let Some((id, asked, text, variants)) = draft(cx.app, voice).map(|d| (d.id, d.asked(), d.text.clone(), d.variants.clone())) else { return };
+    let Some((id, asked, text, variants)) = draft(cx.app, voice).map(|d| (d.id, d.asked, d.text.clone(), d.variants.clone())) else { return };
     let [x, _] = ui.cursor_screen_pos();
     match asked {
-        Some(Asked::Failed(why)) => feedback::message(ui, Level::Warning, &readable(&why), w),
-        Some(_) if variants.is_empty() => feedback::message(ui, Level::Info, "The Chat is writing. Its lines come up here", w),
+        true if variants.is_empty() => feedback::message(ui, Level::Info, "The assistant is writing. Its lines come up here", w),
         _ if variants.is_empty() => return,
         _ => {}
     }

@@ -1,6 +1,6 @@
 //! `make.*`: "make one like this" and "make with code"
 //! (docs/apps/studio/asset-makers.md, docs/apps/studio/agent-api/agent-api-media.md,
-//! "Asset makers"). The Chat drives both to a preview; `make.like.keep`
+//! "Asset makers"). The assistant drives both to a preview; `make.like.keep`
 //! and `make.code.keep` are the owner's (`scope::OWNER_ONLY`).
 
 use std::path::PathBuf;
@@ -39,14 +39,14 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::MAKE_LIKE_KEEP,
-        "The owner's Keep (refused to the Chat): candidate `candidate` of a set into a local package as a `bitmap` item for `tag` (import.bitmap's rules: interface art is one linear ARGB8888 image, any other picture is DXT with its mips when its sides are powers of two), with <name>.provenance.json beside the source naming the brief, cards, prompt and generator. The answer is import.bitmap's with `cite`",
+        "The owner's Keep (refused to the assistant): candidate `candidate` of a set into a local package as a `bitmap` item for `tag` (import.bitmap's rules: interface art is one linear ARGB8888 image, any other picture is DXT with its mips when its sides are powers of two), with <name>.provenance.json beside the source naming the brief, cards, prompt and generator. The answer is import.bitmap's with `cite`",
         r#"{"set":"integer","candidate":"integer","package":"string","tag":"string (the bitm path)"}"#,
         r#"{"package":"string","tag":"string","source":"string","provenance":"string|null","cite":"string"}"#,
         r#"{"set":1,"candidate":0,"package":"mine","tag":"ui\\made"}"#,
     ),
     def(
         m::MAKE_CODE_ASK,
-        "Make with code, step one: the request for a generator script for `name` (a `bitmap` or a `sound`): the script contract, where the script goes (`script`, default <data>/studio/make/scripts/<name>.go, or <package>/generators/<name>.go with `pack`), and with `like` the measured traits of a bitmap image and the style source (as make.like). Written to <data>/studio/make/request-<name>/request.md. With `send` it is also sent into the Chat session (rush session send); the Chat itself reads the `request` it is answered",
+        "Make with code, step one: the request for a generator script for `name` (a `bitmap` or a `sound`): the script contract, where the script goes (`script`, default <data>/studio/make/scripts/<name>.go, or <package>/generators/<name>.go with `pack`), and with `like` the measured traits of a bitmap image and the style source (as make.like). Written to <data>/studio/make/request-<name>/request.md. With `send` it is also sent into the assistant session (rush session send); the assistant itself reads the `request` it is answered",
         r#"{"name":"string (lowercase, digits, - _)","kind?":"bitmap|sound","pack?":"string (a local package's id)","script?":"string (a path)","like?":"{bitmap, image?}","notes?":"string","game?":"halo1|halo2|halo3","cards?":"[string]","send?":"boolean"}"#,
         r#"{"name":"string","kind":"string","script":"string","request":"string","source":"object|null","sent":"boolean"}"#,
         r#"{"name":"badge","like":{"bitmap":"floor"}}"#,
@@ -74,7 +74,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::MAKE_CODE_KEEP,
-        "The owner's Keep (refused to the Chat): a finished run's output imported as a bitmap (png) or sound (wav) item for `tag`, and its script, parameter values and a <name>.generator.json (script digest, params, output) in the asset's own recipe folder, generators/<source file without extension>/ (generators/bitmaps/rust/ for bitmaps/rust.png), so the asset is remade from the script. Both are written or neither: a failed import leaves the folder as it was. A recipe already in that folder is REFUSED unless `replace`; a script edited since the run is REFUSED (run it again)",
+        "The owner's Keep (refused to the assistant): a finished run's output imported as a bitmap (png) or sound (wav) item for `tag`, and its script, parameter values and a <name>.generator.json (script digest, params, output) in the asset's own recipe folder, generators/<source file without extension>/ (generators/bitmaps/rust/ for bitmaps/rust.png), so the asset is remade from the script. Both are written or neither: a failed import leaves the folder as it was. A recipe already in that folder is REFUSED unless `replace`; a script edited since the run is REFUSED (run it again)",
         r#"{"id":"integer","package":"string","tag":"string","replace?":"bool"}"#,
         r#"{"package":"string","tag":"string","generator":"{dir, script, params}"}"#,
         r#"{"id":1,"package":"mine","tag":"ui\\made"}"#,
@@ -257,7 +257,7 @@ fn code_ask(app: &mut App, p: &P) -> Reply {
         )
         .map_err(refused)?;
     let sent = if p.bool("send").unwrap_or(false) {
-        app.make_code_send_to_chat(&text).map_err(|e| err(code::REFUSED, e))?;
+        app.ask_assistant(text.clone()).map_err(|e| err(code::REFUSED, e))?;
         true
     } else {
         false

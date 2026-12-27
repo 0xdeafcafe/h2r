@@ -136,7 +136,7 @@ fn sign_in_and_out_say_what_is_missing_and_are_the_owners() {
     let out = call(&mut api, &mut app, "codex.sign_out", json!({}));
     assert_eq!(out["installed"], true);
 
-    // The Chat stages work and never changes the owner's account.
+    // The assistant stages work and never changes the owner's account.
     for method in ["codex.sign_in", "codex.sign_out", "asset.new.keep"] {
         assert!(crate::api::scope::chat_refusal(method).is_some(), "{method}");
     }

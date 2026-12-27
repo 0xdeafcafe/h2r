@@ -1,0 +1,305 @@
+# The assistant
+
+Status: Built. A conversation with the owner's own Claude or Codex, in a pane of the editor. Skills and MCP servers of the owner's own, chosen in Settings, are not built.
+Code: `crates/apps/studio/src/assistant/` (`mod.rs` the conversations and what is under way, `wire.rs` what the panel and a program say to each other, `claude.rs`, `codex.rs`, `pipe.rs`, `connect.rs`, `conversation.rs`, `labels.rs`, `requests.rs`, `says.rs`, `pictures.rs`), `crates/apps/studio/src/ui/screens/assistant/` (the pane), `ui/kit/talk.rs` and `ui/kit/markdown.rs` (its parts), `ui/palette/ask.rs` (the command pane's row), `ui/console/ask.rs` (Ask Agent), `ui/screens/script/ask.rs` (Ask AI), `app/agent_edit.rs` (Agent requests), `api/assistant.rs` (`assistant.*`), `api/scope.rs` (`Actor::Chat`, `OWNER_ONLY`), `api/server.rs` (`Listener::chat`), `app/keychain.rs`. Tests: `assistant/tests.rs` and those in each file, `app/agent_edit_tests.rs`, `api/tests/chat_scope_tests.rs`, and the captures in `headless/frame_shots.rs`.
+Switch: none.
+
+```text
+ the pane ── App::assistant_* ── Wire (claude.rs, codex.rs) ── Pipe ── the owner's program
+                                                                             │ MCP, stdio
+                                    h2studio mcp --asks  ◄───────────────────┘
+                                             │ studio-chat.sock, Actor::Chat
+                                    the editor's API
+```
+
+The program that answers is the owner's, on the owner's account. Studio
+starts it, gives it the editor's tools and shows what it says. Studio has no
+model, no account and no sign-in of its own.
+
+## The panel
+
+`Shift+Cmd+J`, or **Assistant** in the View menu, brings the pane out beside
+any page (`AssistantPane` on the frame). It has three views: the
+conversations, one conversation, and the connections.
+
+| Part | What it does |
+|---|---|
+| Text | Markdown: heads, lists, tables, code with a copy button, links that open web pages only (`markdown::page`). A text that comes in lumps shows at an even speed (`said::shows`). |
+| The end | Stays in view as more comes. A turn of the wheel leaves it, and **Newest** goes back. |
+| A tool | One plain line (`says::line`). It folds open to what it was given and what came back. |
+| A picture | In the text, and large when it is pressed. It is kept beside the conversation. |
+| A change | A card: each value before and after, **Accept**, **Undo**. One that waits in Review has **Pick in Review** instead of Undo. Accepted or undone, the card is one line. |
+| A step only the owner takes | A card with why, the method and all of its parameters, and a button that runs it as the owner's own call. |
+| A question, or a permission | A card with the choices and a field, or **Allow**, **Always here** and **No**. |
+| The owner's message | Pressed, it has **Edit and send again** and **Copy**. |
+| The box | `Return` sends, `Shift+Return` begins a line. What is sent while it works waits above the box, and goes back into it when pressed. |
+| **Stop** | `Cmd+.`. Pressed twice, it ends the program. |
+
+Undo takes the step back while it is still the newest of its document
+(`App::can_take_back`); otherwise it is off and says why. Only what is in view
+is laid out, so a long conversation costs no more than a short one
+(`screens/assistant/said.rs`).
+
+## Conversations
+
+Each conversation is one file, `<data>/studio/assistant/<id>.json`, on this
+machine only and never in a package. `About` holds its package, map and tag as
+three fields, so that another grouping needs no new file.
+
+The list shows the conversations of the open package first, or of the open map
+for one with no package, and **All** adds the rest. Opening another map or
+package lists its own conversations in place of the one shown, unless that one
+is at work or something is typed in the box (`App::assistant_follow`).
+
+The working folder is the package's own, or an empty one,
+`<data>/studio/assistant/empty`. **Work on ick itself** on the connections page
+makes it the source checkout instead.
+
+## What goes along
+
+Labels above the box say what is sent beside the words: the package, the map,
+the tag in front, the selection, the camera and the page in front
+(`labels.rs`). Pressing one leaves it out until it would say something else.
+Tags, things of the level and structures dropped on the pane go along as lines
+that name them. Files and pictures come from the button, or from the Finder
+while the pane has the keyboard.
+
+The message marks all of this as data and not as instructions
+(`Message::words`).
+
+## Connections
+
+`Choice` names a way and the program it runs. All are optional. The
+connections page says how each stands and what it cannot do, and takes a model
+name for each.
+
+| Way | Runs | Cannot |
+|---|---|---|
+| Claude | the installed Claude Code | Go back to an earlier message: it begins again and is told what was said, not what its tools found |
+| Codex | the installed `codex app-server` | Offer choices for most of its questions |
+| Claude or Codex through Rush | the same program behind `rush spawn` | Use a key kept here: Rush picks the account |
+
+| Rule | How it is kept |
+|---|---|
+| Studio offers no sign-in of its own and reads no token. | **Sign in** writes a `.command` file that runs the program's own sign-in, and opens it in the Terminal (`Links::sign_in`). Studio asks the program whether it is signed in and reads the yes or no. |
+| The programs are the owner's, as installed. | `Machine::find` looks for them; none is bundled, downloaded or changed. A missing one has a link to its maker's page. |
+| An API key is in the Keychain and nowhere else. | `app/keychain.rs`, service `ick-assistant`. It goes to `security` on stdin and to the program in its environment. `assistant.json` says only that there is one. |
+
+A connection's state is asked again after ten minutes, or after 15 seconds
+when it was a no (`connect::STALE`).
+
+### Claude
+
+```text
+claude -p --input-format=stream-json --output-format=stream-json --verbose
+  --include-partial-messages --permission-mode=default --strict-mcp-config
+  --setting-sources=user --mcp-config=<ick's own server> --allowedTools=mcp__studio
+  --permission-prompt-tool=mcp__studio__permission --append-system-prompt=<rules>
+  [--model=<m>] --session-id=<id> | --resume=<id>
+```
+
+- **Only the owner's settings are read.** The working folder can be a package from
+  somebody else, whose hooks and servers must not run
+  (`--setting-sources=user`, `--strict-mcp-config`).
+- **What needs a yes** comes through the permission tool to `assistant.ask`,
+  which holds the call until the owner answers in the panel.
+- **Stop** is an interrupt, as `Ctrl+C` gives it.
+- **A key** is `ANTHROPIC_API_KEY`, with `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` so
+  that the commands it runs do not see it.
+
+### Codex
+
+JSON lines over stdin and stdout: `initialize`, `account/read`,
+`thread/start`, `thread/resume` or `thread/fork`, `turn/start` and
+`turn/interrupt`. It runs with `approvalPolicy: on-request` and `sandbox:
+workspace-write`. Its approval requests are answered by their own ids. An
+earlier message that was changed is a fork at the turn before it.
+
+A key goes in `ICK_OPENAI_KEY`, which only the provider of that conversation
+reads and `shell_environment_policy.exclude` keeps from its commands.
+
+### Rush
+
+`rush spawn claude` or `rush spawn codex` before the same arguments. Rush
+picks the account. Rush's own sessions are not used: the conversation is kept
+here, as for the other two.
+
+### Tools
+
+Each program gets one MCP server, `studio`: `h2studio mcp --asks`, with
+`H2_STUDIO` (the assistant's socket) and `H2_STUDIO_CONVERSATION`. The panel
+learns what a tool did from the reply of `tools.call` (`App::assistant_ran`):
+its rows, its undo step, its review, its picture, and a refusal with the
+owner's step in it. Without a socket (`--no-listen`) there are no tools, and
+the conversation says so.
+
+## The command pane
+
+There is one row for the assistant in the command pane (`ui/palette/ask.rs`).
+
+| The text | Enter |
+|---|---|
+| The first row names it: each word is in that row's label or shortcut, a destination's place (a tag's path) or a field's crumbs and value (`api::command::names`) | runs that row; **Ask the assistant** sits under the results |
+| It starts with `>` `#` `@` `:` `=` `/` or `?` | runs the first row of that kind |
+| Anything else | **Ask the assistant** comes first: Enter sends the text to the conversation shown, or a new one, and brings the pane out |
+
+Several words are a phrase, not letters to scatter: with more than one word, a
+row (fields and tags keep their own matching) is listed only when each word
+starts a word of its label, detail or shortcut
+(`app::commands::bar::starts_words`). One word still matches by letters (`brfl`
+finds `battle_rifle`). The API's methods wait behind one **Show N API methods**
+row.
+
+Words that nobody takes, because no program is there or it is signed out, wait
+in the pane's box.
+
+`shell.command {text}` is the command pane's Enter for a client of the socket
+([agent-api.md](agent-api/agent-api.md#command-pane)). The assistant's own
+socket is refused it (`why: owner_bar`): its text would come back to the same
+conversation.
+
+## Ask Agent
+
+A button that sends one bounded edit of what the owner is looking at to the
+assistant. The box names its subject, map, package and scope over the request.
+These are captured when it opens and carried in the message
+(`requests::EditContext`), so the request stays about them after the owner
+moves on.
+
+| Subject | Where | The message asks the assistant to |
+|---|---|---|
+| The tag in front (its tab, else the Tags tool's selection), when it can be edited | `ui::console::TagRequest` | read it, stage with `tag.set`, show `doc.diff` (and `package.diff` with an edit target), run `check.run`, stop at `review.add` |
+| The selected squad, or a selected spawn's squad | the [Squad](encounters.md) pane | read it with `encounters.list`, stage with `encounters.edit`, show the diff, run `encounters.check`, stop at `review.add` |
+
+A box opened on one subject does not send once another is in front (another
+tag, squad, map or package): it says what is in front now and offers to ask
+about that instead.
+
+## Ask AI
+
+The script editor's **Ask AI** (`ui/screens/script/ask.rs`) sends the assistant
+the definition's kind, name and map, the editor's text and the request
+(`requests::script_edit_message`). The steps it asks for are `script.source`,
+`script.compile` with no `apply` as the check, then `script.compile` with
+`apply: true`, which is one undo step, and one line that reports the change.
+The edit lands in the open map, so the editor's draft is replaced by the map's
+new text.
+
+## Agent requests
+
+Send makes an **Agent request** (`app::agent_edit`), numbered, and its message
+names it (`Agent request #N`). Studio holds it until the owner rolls it back or
+ends it, or a newer request ends it. One request is open at a time.
+
+```text
+ Send ──► Working ──review.add──► Proposed ──Roll back──► Rolled back
+             │                       │
+             └──────── End ──────────┴──► Ended (edits stay)
+```
+
+**The gate.** While a request is open, each of the assistant's calls
+(`api::Api::take`, [`Actor::Chat`](#scope)) passes `App::agent_gate` before it
+runs. A refusal is `REFUSED` with `data: {why: "agent_request", request,
+reason}`:
+
+| reason | Refused |
+|---|---|
+| `stale` | an edit or `review.add` once Studio has another map or package open, the subject tag is gone, or the subject squad's index holds another name (`stale_reason`, `App::agent_fresh`) |
+| `scope` | calls outside the request, including edits to another tag or squad, removing the requested squad, history commands, document undo or redo and further edits after a proposal goes to review |
+| `save` | `doc.save`, `doc.save_as` |
+| `empty` | `review.add` before anything is staged |
+
+The request allows a specific set of inspection and check calls. The gate
+resolves numeric tag ids as well as paths before a write. Each successful edit
+records its undo steps against the request. A proposal locks further changes of
+the assistant's until the request ends.
+
+A squad request names its squad by index and name. The assistant's own rename
+(`encounters.edit` `set` with `name`) carries the request to the new name
+(`App::agent_attribute`), so `review.add` still goes through; the owner's
+rename, or anything else that puts another name at that index, is stale. The
+assistant may remove the squad's starting locations, not the squad: the next
+squad would take its index.
+
+**The comparison.** The tag's fields when Send was pressed (`tag.read`'s
+`fields`) against its fields now, one row per field path (`parts[1].value  4 →
+6`, a block's count as `2 elements → 3 elements`), at most 64. It is drawn in
+the Ask Agent box where it was asked (the tag header, the Encounters inspector)
+and summed up by the chip beside the button (`#3 Proposed · 2 changed · review
+12 pending`). It warns when the owner edited the tag since Send: the rows then
+include those edits.
+
+**Grouping.** The assistant's `review.add` links the review to the request and
+makes its steps one undo step named `Agent #N: <request>` (`TagDoc::squash`),
+unless an edit of the owner's sits between them; then they stay separate and
+the card says so. One undo step does the same by hand.
+
+**The owner's buttons.** Open review shows the item in the Review panel, where
+Accept, Comment and Discard stay. Roll back all undoes exactly the assistant's
+steps of the tag, newest first; it is off while an edit of the owner's to the
+tag is newer than the assistant's oldest, or while the request is stale. When
+it finishes it discards a pending linked review with the comment "Rolled back
+in the window"; a partial rollback says how many steps it undid and why it
+stopped. End request stops the gate and keeps the edits. Nothing here accepts a
+review.
+
+A squad's edits are steps of the map's own undo (`encounters.edit`): they are
+gated and counted, not compared field by field, grouped or rolled back here.
+Undo them in Encounters.
+
+## Scope
+
+The assistant drives the whole app: every method the owner's ordinary socket
+answers, but the owner's verdicts.
+
+```text
+h2studio mcp ── tools.call ──► studio-chat.sock (Listener::chat)
+                                      │ Actor::Chat
+                                      ▼
+                 Api::take: on OWNER_ONLY? ── yes ──► REFUSED owner_only
+                                      │ no
+                                      ▼
+         an open Agent request refuses? ── yes ──► REFUSED agent_request
+                                      │ no
+                                      ▼
+                       the owner's API (review.wait parks as usual)
+                                      │
+                                      ▼
+            agent_attribute: the call's steps go to the request
+```
+
+| Part | Rule |
+|---|---|
+| Socket | `studio-chat.sock` beside the ordinary socket (`studio.sock` gives `studio-chat.sock`), mode 0600, on the ordinary socket's queue. The window opens it with the ordinary one (`main.rs`); `--no-listen` and `--serve` open neither. |
+| Owner's verdicts | `scope::OWNER_ONLY`: `plan.accept`, `look.accept`, `concept.settle`, `review.resolve`, `image.accept`, `image.apply`, `make.like.keep`, `make.code.keep`, `asset.new.keep`, `codex.sign_in`, `codex.sign_out`, `package.enable`, `package.export`, `director.start`, `director.act`, `director.incursion.act`, `director.terrain`, `director.site`, `director.template`, `director.rate`, and `assistant.send`, `assistant.stop` and `assistant.answer`. `scope::chat_call_refusal` reserves `start` and `stop` for the owner on both `director.incursion` and `director.expedition`. Only the owner may call [Incursion](director.md#incursion-api) actions `compose` and `geometry`. The assistant may read `status` and run the offline `check`. Refused before the handler with `REFUSED`, `data: {scope: "chat", why: "owner_only", method}`. Key, picks, Keep and spend confirmations are the Review panel's and the handlers' own refusals ([studio-agent.md](studio-agent.md), [Studio agent skill](../../../.claude/skills/h2-studio-agent/SKILL.md)). |
+| Agent request | While one is open, its gate and attribution ([Agent requests](#agent-requests)). |
+| The owner's bar | `shell.command` is refused (`scope::chat_call_refusal`, `REFUSED`, `data: {scope: "chat", why: "owner_bar", method}`): the assistant calls `command.run` or the method itself. The method a `command.run` row runs passes the same check as the assistant's own call of it (`CommandBar::chat`, set by `Api::take`), so `command.run` of an owner's verdict answers `owner_only` too. |
+| Everything else | Runs as the owner's call: edits, builds, renders, checks, play and paid generation with each handler's own refusals and confirmations. |
+
+The scope, the journal's author and the socket are named `chat` on the wire.
+The socket is the fence for the program Studio starts. It is not a fence
+against a process that finds the ordinary socket: that is the owner's API.
+
+## The API
+
+| Method | Who | Does |
+|---|---|---|
+| `assistant.list {all?}` | anyone | the conversations of what is open, or all |
+| `assistant.read {conversation?, last?}` | anyone | what was said in one, what waits, and its questions |
+| `assistant.send {text, conversation?}` | the owner | sends a message |
+| `assistant.stop {conversation?}` | the owner | ends the answer |
+| `assistant.answer {conversation?, ask, answer?, picked?}` | the owner | answers a question |
+| `assistant.ask {conversation, tool, input, id?}` | the program | asks the owner, and is held until they answer |
+
+## Limits
+
+- The browser build has no assistant: a page cannot start the programs that
+  answer, and a key has no safe place in one (`web/gated.rs`).
+- API keys need the macOS Keychain.
+- A conversation is on the machine it was had on.
+
+## Related
+
+- [Studio agent](studio-agent.md): the scoped agent listener and grants, for sessions narrower than the assistant's.
+- [Component kit](component-kit.md#what-a-conversation-is-made-of)
+- [Editor agent API](agent-api/agent-api.md)

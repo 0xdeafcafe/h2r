@@ -533,7 +533,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("overlay", M::View, "Show", i::LAYERS, "Halo 1 overlay", "Show the Halo 1 level over this one", R::Command(MenuCommand::Overlay)),
     def("light-lens", M::View, "Show", i::SPARKLES, "Sky and air", "The level's day, its sky, its clouds and its air", R::Window(W::LightLens)).key(K::LightLens),
     def("review", M::View, "Show", i::CHECK, "Review", "The review queue, in its pane at the foot", R::Window(W::Review)),
-    def("chat", M::View, "Show", i::TERMINAL, "Chat", "The Chat in the Console", R::Window(W::Chat)),
+    def("assistant", M::View, "Show", i::SPARKLES, "Assistant", "Ask Claude or Codex about what is open, and have it make changes", R::Window(W::Assistant)).key(K::Row("assistant")),
     def("fold-panes", M::View, "Layout", i::MAXIMIZE, "Fold the panes away", "Leaves the document alone in the window", R::Window(W::FoldPanes)).key(K::FoldPanes),
     def("lock-layout", M::View, "Layout", i::SHIELD, "Lock layout", "Keep every pane where it is, at the size it is", R::Window(W::LockLayout)),
     def("side-panel", M::View, "Layout", i::SLIDERS, "Side panel", "Show the Inspector and the World's tools", R::Window(W::SidePanel)),

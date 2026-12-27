@@ -493,7 +493,7 @@ Studio's methods ([agent-api.md](agent-api/agent-api.md)): `inspect.pick {x, y}`
 the Bench shows them), `inspect.face`, `inspect.layers.set`,
 `inspect.value.set`, `inspect.value.bake`, `inspect.mode {projection?, name?}` and
 `inspect.time {pause?, step?, speed?, seek?}`. Each forwards the game's
-method and adds the chips, so Chat and agents get the Bench's answer.
+method and adds the chips, so the assistant and agents get the Bench's answer.
 
 ## Build slices
 

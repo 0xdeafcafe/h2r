@@ -816,7 +816,7 @@ mod phrase_tests {
                     "method:make.code.keep".into(),
                     "method",
                     "make.code.keep",
-                    "The owner's Keep (refused to the Chat): a finished run's output imported as a tag",
+                    "The owner's Keep (refused to the assistant): a finished run's output imported as a tag",
                     BarTarget::Disabled,
                 ),
             ]

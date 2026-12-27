@@ -91,6 +91,7 @@ mod hud;
 pub(crate) mod hud_kit;
 mod image_gen;
 mod asset_maker;
+pub(crate) mod assistant;
 mod codex;
 mod new_asset;
 
@@ -678,14 +679,14 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::PACKAGE_SHARE,
-        "Share a package through Live as the signed-in account: every file, then the signed document that names them. The owner's call, never the Chat's: everyone on Live can install it. REFUSED with every reason package.share.check has, one a line, before anything is sent, or with Live's own. Waits for Live, which takes about one file every two seconds past the first twenty. Sharing the same package again sends nothing and answers `created: false`; one with other contents goes beside the older one. REFUSED when only its title, description, picture or credit changed: package.share.words sends the first three",
+        "Share a package through Live as the signed-in account: every file, then the signed document that names them. The owner's call, never the assistant's: everyone on Live can install it. REFUSED with every reason package.share.check has, one a line, before anything is sent, or with Live's own. Waits for Live, which takes about one file every two seconds past the first twenty. Sharing the same package again sends nothing and answers `created: false`; one with other contents goes beside the older one. REFUSED when only its title, description, picture or credit changed: package.share.words sends the first three",
         r#"{"id":"string"}"#,
         r#"{"id":"string","package_id":"string","name":"string","created":"boolean"}"#,
         r#"{"id":"mine"}"#,
     ),
     def(
         m::PACKAGE_SHARE_WORDS,
-        "Send the title, description and picture that are newer here than on Live, for a package the signed-in account shared, and nothing else: what is in it, its id there and the day it was shared stay as they are. The owner's call, never the Chat's. `sent` is which of `title`, `description` and `picture` went, and is empty when Live has them all. The credit never goes this way. REFUSED with every reason package.share.check has, when Live does not have the package as it is here (package.share sends it), or with Live's own",
+        "Send the title, description and picture that are newer here than on Live, for a package the signed-in account shared, and nothing else: what is in it, its id there and the day it was shared stay as they are. The owner's call, never the assistant's. `sent` is which of `title`, `description` and `picture` went, and is empty when Live has them all. The credit never goes this way. REFUSED with every reason package.share.check has, when Live does not have the package as it is here (package.share sends it), or with Live's own",
         r#"{"id":"string"}"#,
         r#"{"id":"string","package_id":"string","name":"string","sent":"[title|description|picture]"}"#,
         r#"{"id":"mine"}"#,
@@ -1000,8 +1001,8 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_CAPTURE,
-        "Draw the shell as it is for the open state, at `size` points (default 1440 x 900) and `scale` (1, 1.5 or 2), over `frames` settling frames, write the picture (a PNG, by default under studio/shell in the cache directory; refused inside a Git checkout) and check its geometry: `findings` lists each widget that overlaps another, is cut by its window's or the screen's edge, or lies where nothing scrolls it into view. `windows` are the panels drawn. `chat` (milliseconds) opens the Chat in the Console first and draws for that long in real time, so its `rush open` view has painted. In serve mode, `menu` opens a menu of the menu row in this capture only, by its title in any case. Use components to draw the native control catalogue in either density instead of the shell. In the window the picture is the window's own next frame (covered or not), at the window's size: `size`, `scale`, `frames` and `chat` are not used there, and the answer is `{path, size, source: \"window\", scope, tool}` with no findings; In a serve capture `panels` lists each docked panel the frame drew with its `rect` and `width`, `items` every labelled widget with its `label`, `window` and `rect` (`items: false` leaves them out), and `body` the body drawn (as shell.tabs). the call waits for the frame (15 s at most). NO_GPU with no renderer",
-        r#"{"size?":"[w, h]","scale?":"1|1.5|2","frames?":"integer","out?":"string (a path outside Git)","chat?":"integer (ms, 100..20000)","menu?":"file|edit|view|level|tag|game|animate|tools|window|help","components?":"comfortable|compact","items?":"boolean (default true)"}"#,
+        "Draw the shell as it is for the open state, at `size` points (default 1440 x 900) and `scale` (1, 1.5 or 2), over `frames` settling frames, write the picture (a PNG, by default under studio/shell in the cache directory; refused inside a Git checkout) and check its geometry: `findings` lists each widget that overlaps another, is cut by its window's or the screen's edge, or lies where nothing scrolls it into view. `windows` are the panels drawn. In serve mode, `menu` opens a menu of the menu row in this capture only, by its title in any case. Use components to draw the native control catalogue in either density instead of the shell. In the window the picture is the window's own next frame (covered or not), at the window's size: `size`, `scale` and `frames` are not used there, and the answer is `{path, size, source: \"window\", scope, tool}` with no findings; In a serve capture `panels` lists each docked panel the frame drew with its `rect` and `width`, `items` every labelled widget with its `label`, `window` and `rect` (`items: false` leaves them out), and `body` the body drawn (as shell.tabs). the call waits for the frame (15 s at most). NO_GPU with no renderer",
+        r#"{"size?":"[w, h]","scale?":"1|1.5|2","frames?":"integer","out?":"string (a path outside Git)","menu?":"file|edit|view|level|tag|game|animate|tools|window|help","components?":"comfortable|compact","items?":"boolean (default true)"}"#,
         r#"{"path":"string","size":"[w, h]","scale":"number","scope":"string","tool":"string","body":"string|null","windows":"[{name,rect,docked,transient}]","panels":"[{id,rect,width}]","panes":"[{id,place,rect}]","items":"[{label,window,rect}]","widgets":"integer","findings":"[{kind,window,item,other,rect}]"}"#,
         r#"{"size":[1024,700],"scale":2,"out":"$OUT/shell.png"}"#,
     ),
@@ -1273,14 +1274,14 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::PLAYLIST_LIVE_PUBLISH,
-        "Serve the open playlists to everyone on Live. `seen` is what playlist.live.changes answered last; REFUSED when Live serves others by now, and for what the game would not take. What it replaces is kept for playlist.live.restore. The owner's: never the Chat's",
+        "Serve the open playlists to everyone on Live. `seen` is what playlist.live.changes answered last; REFUSED when Live serves others by now, and for what the game would not take. What it replaces is kept for playlist.live.restore. The owner's: never the assistant's",
         r#"{"seen":"string"}"#,
         r#"{"seen":"string","changes":"[{playlist,title,words}]","can_put_back":"boolean","words":"string"}"#,
         r#"{"seen":"$SEEN"}"#,
     ),
     def(
         m::PLAYLIST_LIVE_RESTORE,
-        "Serve the playlists the last publish from this Mac replaced. What this replaces is kept in their place, so a second call undoes it. The owner's: never the Chat's",
+        "Serve the playlists the last publish from this Mac replaced. What this replaces is kept in their place, so a second call undoes it. The owner's: never the assistant's",
         "{}",
         r#"{"seen":"string","changes":"[{playlist,title,words}]","can_put_back":"boolean","words":"string"}"#,
         "null",
@@ -1322,9 +1323,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_COMMAND,
-        "Type `text` into the command pane and press Return: its first row runs when that row names the text (each word in its label, a tag's path or a field's value; any text that begins with > # @ : = / or ?) and answers `ran` (the command.list id), `label`, `kind` and `result` (command.run's); anything else goes to the agent, the Chat's session in the Chat, as the bar's Ask row sends it, and answers `sent` {session, short, new (no session was named before), queued, panel}. The window's Chat sends it once its session runs; the reply shows in the Chat. REFUSED while the agent waits on a question in Rush view, and for the Chat's own socket. Empty text is INVALID_PARAMS",
+        "Type `text` into the command pane and press Return: its first row runs when that row names the text (each word in its label, a tag's path or a field's value; any text that begins with > # @ : = / or ?) and answers `ran` (the command.list id), `label`, `kind` and `result` (command.run's); anything else goes to the assistant, in the conversation shown or a new one, as the pane's Ask row sends it, and answers `sent` {conversation, new, queued (an answer is under way), panel}. The reply shows in the Assistant. REFUSED when no program answers there, and for the assistant's own socket. Empty text is INVALID_PARAMS",
         r#"{"text":"string"}"#,
-        r#"{"ran?":"string","label?":"string","kind?":"string","result?":"any","sent?":"{session,short,new,queued,panel}"}"#,
+        r#"{"ran?":"string","label?":"string","kind?":"string","result?":"any","sent?":"{conversation,new,queued,panel}"}"#,
         r#"{"text":"Which tags does this level use most?"}"#,
     ),
     def(
@@ -1611,6 +1612,8 @@ pub struct Api {
     /// The socket's `game.wait_frame` calls with no frame yet, answered
     /// between frames ([`Self::settle_waits`]).
     frame_waits: Vec<game_wait::Parked>,
+    /// The assistant's questions the owner has yet to answer.
+    asks: Vec<assistant::Held>,
     /// `shell.capture` calls the window has yet to draw: the connection and
     /// the file it will write ([`shell_capture::window_answer`]).
     captures: Vec<(server::Incoming, String)>,
@@ -1647,6 +1650,7 @@ impl Api {
             window: false,
             waits: Vec::new(),
             frame_waits: Vec::new(),
+            asks: Vec::new(),
             captures: Vec::new(),
             held: Default::default(),
             lent: None,
@@ -2138,26 +2142,26 @@ impl Api {
                 return inc.answer(inc.request.id.clone().map(|id| Response::err(id, e)));
             }
         }
-        // The Director's call: its three methods, and nothing the Chat's
+        // The Director's call: its three methods, and nothing the assistant's
         // `agent_gate` and `agent_watch` steps below would bound.
         if matches!(inc.actor, scope::Actor::Director)
             && let Some(e) = scope::director_refusal(&inc.request.method)
         {
             return inc.answer(inc.request.id.clone().map(|id| Response::err(id, e)));
         }
-        // The Chat's call: the owner's API, but never an owner's verdict.
+        // The assistant's call: the owner's API, but never an owner's verdict.
         let chat = matches!(inc.actor, scope::Actor::Chat);
         if chat && let Some(e) = scope::chat_call_refusal(&inc.request) {
             return inc.answer(inc.request.id.clone().map(|id| Response::err(id, e)));
         }
-        // An open Agent request bounds the Chat's edits (app::agent_edit).
+        // An open Agent request bounds the assistant's edits (app::agent_edit).
         if chat && let Err(e) = app.agent_gate(&inc.request.method, &inc.request.params) {
             return inc.answer(inc.request.id.clone().map(|id| Response::err(id, e)));
         }
         let watch = if chat { app.agent_watch() } else { None };
         let parks = matches!(inc.request.method.as_str(), m::REVIEW_WAIT | m::GAME_WAIT_FRAME);
         if !parks || inc.request.id.is_none() {
-            // `command.run` runs a row's method under the Chat's scope too.
+            // `command.run` runs a row's method under the assistant's scope too.
             self.commands.chat = chat;
             // A socket call's package writes are an agent's in the journal
             // (`app::package_journal`); the window's own are the owner's.
@@ -2181,7 +2185,16 @@ impl Api {
             let Some(inc) = self.hold_for_load(app, generation, inc) else {
                 return;
             };
-            let Some(inc) = self.park_capture(inc, r.as_ref().and_then(|x| x.result.as_ref())) else {
+            let said = r.as_ref().and_then(|x| x.result.as_ref());
+            // What a tool did is on the assistant's card.
+            if chat && inc.request.method == "tools.call" && let Some(said) = said {
+                app.assistant_ran(&inc.request.params, said);
+            }
+            let inc = match assistant::Held::take(inc, said) {
+                Ok(held) => return self.asks.push(held),
+                Err(inc) => inc,
+            };
+            let Some(inc) = self.park_capture(inc, said) else {
                 return;
             };
             return inc.answer(r);
@@ -2232,8 +2245,15 @@ impl Api {
     /// then steps the sweeps. The window runs this between frames and
     /// `h2studio --serve` each turn ([`Self::pump`], [`Self::serve_once`]).
     pub fn settle_waits(&mut self, app: &mut App) {
+        app.poll_assistant();
         self.waits.retain(|parked| !parked.settle(app));
         self.frame_waits.retain(|parked| !parked.settle(app));
+        self.asks.retain(|held| !held.settle(app));
+        // The owner pressed the button of a step the assistant was refused.
+        for errand in std::mem::take(&mut app.assistant.errands) {
+            let went = self.call(app, &errand.method, errand.params.clone());
+            app.assistant_errand_done(&errand, went.map(|_| ()).map_err(|e| e.message));
+        }
         if let Some((_, path)) = self.captures.first()
             && let Some(reply) = shell_capture::window_answer(app, path)
         {

@@ -40,7 +40,7 @@ not take, nothing changes. A change of `players` carries the start waits
 and the party sizes with it, without which the game starts no match of that
 size. Halo 2 has no voting: it draws an entry at random by weight, so
 `chance` is the entry's weight over the sum. `playlist.live.publish` and
-`playlist.live.restore` are the owner's: the Chat never has them.
+`playlist.live.restore` are the owner's: the assistant never has them.
 
 ## Notes
 

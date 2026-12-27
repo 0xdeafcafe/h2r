@@ -5,6 +5,9 @@
 #[cfg(feature = "native")]
 pub(in crate::ui) mod captures;
 pub(in crate::ui) mod changes;
+/// The browser build starts no program that could answer.
+#[cfg(feature = "native")]
+mod assistant;
 /// The browser build has no camera tracks of a package.
 #[cfg(feature = "native")]
 pub(crate) mod camera_track;
@@ -170,5 +173,11 @@ pub(crate) fn world_tools() -> Vec<crate::app::world_tool::WorldTool> {
 
 /// The panes several screens have, in the order of their tabs.
 pub(super) fn shared() -> Vec<Box<dyn SharedPane>> {
-    vec![Box::new(world::Level::default()), Box::new(library::Library::default()), Box::new(colour::Colour)]
+    vec![
+        Box::new(world::Level::default()),
+        Box::new(library::Library::default()),
+        Box::new(colour::Colour),
+        #[cfg(feature = "native")]
+        Box::new(assistant::Assistant::default()),
+    ]
 }

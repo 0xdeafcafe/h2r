@@ -11,7 +11,8 @@ use studio_proto::method as m;
 
 use super::*;
 use crate::api::Api;
-use crate::app::chat_session::EditContext;
+use crate::assistant::requests::EditContext;
+use crate::assistant::tests::Fakes;
 use crate::app::encounters::EncounterAction;
 use crate::app::review::{Kind, State as Verdict, Target};
 use crate::app::shell_tests::{self, Temp, kit_id};
@@ -90,7 +91,7 @@ fn a_rollback_takes_the_chats_steps_but_never_over_the_owners() {
     // The owner's older step of the tag, and a newer one of another tag.
     let steps = [(Some(tag), 9), (Some(tag), 11), (Some(other), 12), (Some(tag), 13)];
     assert_eq!(rollback_plan(&steps, &ours, tag), Ok(2));
-    // The owner edited the tag after the Chat did.
+    // The owner edited the tag after the assistant did.
     let after = [(Some(tag), 11), (Some(tag), 12), (Some(tag), 13)];
     assert!(rollback_plan(&after, &ours, tag).unwrap_err().contains("you edited"));
     // A squashed import over several tags counts as the owner's.
@@ -130,11 +131,14 @@ fn changes_name_each_field_with_both_values() {
 fn send(app: &mut App) -> (u64, String) {
     app.dispatch(Action::OpenDoc(Doc::Tag(kit_id())));
     let (key, context) = app.active_tag_context().expect("the kit can be edited");
+    if app.chat_socket.is_none() {
+        Fakes::install(app);
+    }
     let ask = Ask { scope: AskScope { subject: Subject::Tag(key.clone()), context }, request: "more of them".into() };
     (app.agent_ask(ask).unwrap(), key)
 }
 
-/// One Chat call as `api::Api::take` runs it: the gate, the call, the
+/// One call of the assistant's as `api::Api::take` runs it: the gate, the call, the
 /// attribution. `run` stands for the call's work.
 fn chat(app: &mut App, method: &str, params: Value, run: impl FnOnce(&mut App) -> Value) -> Result<Value, String> {
     app.agent_gate(method, &params).map_err(|e| e.message)?;
@@ -159,8 +163,9 @@ fn count(app: &App) -> Value {
 fn a_chat_edit_is_compared_grouped_and_rolled_back_with_its_review() {
     let t = Temp::new("agent-request");
     let mut app = shell_tests::app(&t.0);
+    let asked = Fakes::install(&mut app);
     let (id, key) = send(&mut app);
-    let message = app.next_chat_message().expect("the request went to the Chat");
+    let message = asked.sent().remove(0);
     assert!(message.contains(&format!("Agent request #{id}")) && message.contains(&key), "{message}");
     let before = count(&app);
 
@@ -208,7 +213,7 @@ fn a_chat_edit_is_compared_grouped_and_rolled_back_with_its_review() {
     assert_eq!(count(&app), before);
     assert_eq!(app.agent_edits.get(id).unwrap().phase, Phase::RolledBack);
     assert_eq!(app.reviews.get(item).unwrap().state, Verdict::Discarded);
-    // A closed request binds the Chat no more.
+    // A closed request binds the assistant no more.
     assert!(app.agent_gate(m::DOC_SAVE, &json!({})).is_ok());
 }
 
@@ -242,7 +247,7 @@ fn the_owners_later_edit_holds_back_the_rollback() {
         json!({})
     })
     .unwrap();
-    // The owner, in the window: not a Chat call.
+    // The owner, in the window: not a call of the assistant's.
     shell_tests::set(&mut app, kit_id(), "count", json!(8));
     let view = app.agent_view(&Subject::Tag(key)).unwrap();
     assert!(view.notes.iter().any(|n| n.contains("You edited")), "{:?}", view.notes);
@@ -291,6 +296,7 @@ fn send_squad(t: &Temp) -> (App, Subject) {
     app.dispatch(Action::OpenSource(map));
     let context = context(app.loaded_map().expect("a map is open"), None);
     let subject = Subject::Squad { scenario: "scnr:test".into(), index: 0, name: "grunts".into() };
+    Fakes::install(&mut app);
     let ask = Ask { scope: AskScope { subject: subject.clone(), context }, request: "call them elites".into() };
     app.agent_ask(ask).unwrap();
     (app, subject)
@@ -300,7 +306,7 @@ fn set_name(name: &str) -> Value {
     json!({"op": "set", "target": {"kind": "squad", "index": 0}, "fields": {"name": name}})
 }
 
-/// The Chat's rename, through the API's own `encounters.edit`.
+/// The assistant's rename, through the API's own `encounters.edit`.
 fn chat_rename(app: &mut App, name: &str) -> Result<Value, String> {
     let params = set_name(name);
     chat(app, m::ENCOUNTERS_EDIT, params.clone(), |app| {

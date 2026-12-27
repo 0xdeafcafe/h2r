@@ -36,7 +36,7 @@ const VIEWS: [(&str, &str); 2] = [
 const GO_KEY: &str = "Make them, or run the script";
 const KEEP_KEY: &str = "Keep what was made";
 const OPEN_KEY: &str = "Open what was made";
-const AGAIN_KEY: &str = "Compare again, or have Chat write it";
+const AGAIN_KEY: &str = "Compare again, or have the assistant write it";
 
 /// Whether the keyboard is the page's.
 pub(in crate::ui) fn has_keys(app: &App) -> bool {

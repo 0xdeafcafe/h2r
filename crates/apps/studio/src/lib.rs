@@ -71,6 +71,8 @@ pub use rules_web::Child as RulesChild;
 pub mod api;
 #[cfg(feature = "native")]
 pub mod app;
+#[cfg(feature = "native")]
+pub mod assistant;
 // Left out of a test of the web build alone: the kit's and the viewport's
 // tests draw through the native build's headless frame.
 #[cfg(all(feature = "web", not(any(feature = "native", test))))]

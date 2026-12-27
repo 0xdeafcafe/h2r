@@ -82,6 +82,8 @@ pub enum Context {
     Script,
     /// The console's terminal.
     Console,
+    /// The assistant: what was said, and the box that is typed in.
+    Assistant,
     /// The Game panel with the game's input captured.
     Game,
     /// A text or number field being typed in.
@@ -90,7 +92,7 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 32] = [
+    pub const ALL: [Context; 33] = [
         Context::Global,
         Context::Home,
         Context::Guide,
@@ -122,6 +124,7 @@ impl Context {
         Context::UiScreens,
         Context::Script,
         Context::Console,
+        Context::Assistant,
         Context::Game,
     ];
 
@@ -156,6 +159,7 @@ impl Context {
             | Context::UiScreens
             | Context::Script
             | Context::Console
+            | Context::Assistant
             | Context::Game
             | Context::Form => Some(Context::Global),
         }
@@ -214,6 +218,7 @@ impl Context {
             Context::UiScreens => "ui-screens",
             Context::Script => "script",
             Context::Console => "console",
+            Context::Assistant => "assistant",
             Context::Game => "game",
             Context::Form => "form",
         }
@@ -252,6 +257,7 @@ impl Context {
             Context::UiScreens => "UI Screens",
             Context::Script => "Script editor",
             Context::Console => "Terminal",
+            Context::Assistant => "Assistant",
             Context::Game => "Game panel",
             Context::Form => "A field being typed in",
         }
@@ -478,6 +484,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(cmd("N"), X::Global, C::Row("new-map"), "New scenario"),
     shell(cmd("S"), X::Global, C::Save, "Save the document in front"),
     shell(shift_cmd("S"), X::Global, C::Row("save-all"), "Save every document with unsaved work"),
+    shell(shift_cmd("J"), X::Global, C::Row("assistant"), "The assistant, with the keyboard in its box"),
     shell(cmd("Q"), X::Global, C::Quit, "Quit"),
     shell(cmd("Z"), X::Global, C::Undo, "Undo"),
     shell(shift_cmd("Z"), X::Global, C::Redo, "Redo"),
@@ -854,7 +861,7 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("Right"), X::Maker, "The picture after"),
     panel(key("K"), X::Maker, "Keep what was made"),
     panel(key("O"), X::Maker, "Open what was made"),
-    panel(key("R"), X::Maker, "Compare again, or have Chat write it"),
+    panel(key("R"), X::Maker, "Compare again, or have the assistant write it"),
     // The Captures screen (`ui::screens::captures`): the library, and a
     // screenshot that is open.
     panel(key("Left"), X::Captures, "The capture before"),
@@ -897,6 +904,10 @@ pub const TABLE: &[Shortcut] = &[
     panel(alt("Up"), X::Playlists, "Move the map up"),
     panel(alt("Down"), X::Playlists, "Move the map down"),
     panel(key("Delete"), X::Playlists, "Take the map out"),
+    // The assistant (`ui::screens::assistant`).
+    typed(panel(key("Enter"), X::Assistant, "Send what is written")),
+    typed(panel(shift("Enter"), X::Assistant, "A new line in the box")),
+    typed(panel(cmd("."), X::Assistant, "Stop the answer")),
     // The Campaigns page (`ui::screens::setup::campaign`).
     panel(key("N"), X::Campaigns, "Add a mission"),
     panel(alt("Up"), X::Campaigns, "Move the mission up"),

@@ -1,7 +1,7 @@
 //! `voice.newline.*` over invented maps and the fake sidecar: no disc, no
 //! whisper.cpp, no network, no audio device, nothing outside the temp dir.
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -10,8 +10,8 @@ use studio_proto::{code, method as m};
 use crate::App;
 use crate::api::voice_clone::test_setup;
 use crate::api::{Api, Reply};
-use crate::app::new_line::ChatSend;
 use crate::app::{Action, EditChoice};
+use crate::assistant::tests::Fakes;
 
 const CORTANA_LINE: &str = r"sound\dialog\levels\test_level\mission\l01_0010_cor";
 
@@ -47,22 +47,6 @@ fn fails(r: Reply) -> agent_proto::RpcError {
     match r {
         Ok(v) => panic!("expected an error, got {v}"),
         Err(e) => e,
-    }
-}
-
-/// A Chat that records what it is sent.
-#[derive(Clone, Default)]
-struct FakeChat {
-    sent: Arc<Mutex<Vec<(String, String)>>>,
-    fail: Option<String>,
-}
-impl ChatSend for FakeChat {
-    fn send(&self, session: &str, text: &str) -> Result<(), String> {
-        if let Some(e) = &self.fail {
-            return Err(e.clone());
-        }
-        self.sent.lock().unwrap().push((session.to_owned(), text.to_owned()));
-        Ok(())
     }
 }
 
@@ -152,15 +136,13 @@ fn a_setup_that_cannot_train_says_why_and_a_second_run_starts_again() {
 }
 
 #[test]
-fn a_line_is_written_by_the_chat_picked_said_three_ways_and_kept_with_its_subtitle() {
+fn a_line_is_written_by_the_assistant_picked_said_three_ways_and_kept_with_its_subtitle() {
     use content::package::Kind;
 
     let t = Temp::new("flow");
     let mut app = test_app(&t);
     let mut api = Api::new();
     test_setup(&mut app, true, true);
-    let chat = FakeChat::default();
-    app.voices.new_lines.set_sender(Arc::new(chat.clone()));
 
     // Started from a sound: the character is the one its path maps to.
     let d = call(&mut api, &mut app, m::VOICE_NEWLINE_START, json!({"tag": CORTANA_LINE}));
@@ -168,13 +150,13 @@ fn a_line_is_written_by_the_chat_picked_said_three_ways_and_kept_with_its_subtit
     assert_eq!(d["character"], "cortana");
     assert_eq!(d["voice"]["state"], "not trained", "tuned only after a fine-tune: {d}");
 
-    // Write with Chat needs the Chat's session and a scene.
-    let e = fails(api.call(&mut app, m::VOICE_NEWLINE_WRITE, json!({"draft": id, "context": "x"})));
-    assert_eq!(e.code, code::REFUSED);
-    assert!(e.message.contains("Chat"), "{}", e.message);
-    app.set_chat_session(Some("0123abcd-0123-4abc-8abc-0123456789ab".into()));
+    // It needs somebody to answer, and a scene.
     let e = fails(api.call(&mut app, m::VOICE_NEWLINE_WRITE, json!({"draft": id})));
     assert_eq!(e.code, code::INVALID_PARAMS);
+    let e = fails(api.call(&mut app, m::VOICE_NEWLINE_WRITE, json!({"draft": id, "context": "x"})));
+    assert_eq!(e.code, code::REFUSED);
+    assert!(e.message.contains("no claude"), "{}", e.message);
+    let asked = Fakes::install(&mut app);
     let w = call(
         &mut api,
         &mut app,
@@ -182,32 +164,19 @@ fn a_line_is_written_by_the_chat_picked_said_three_ways_and_kept_with_its_subtit
         json!({"draft": id, "context": "The player enters the hangar; the Covenant are close.", "count": 4}),
     );
     assert_eq!(w["asked"], true);
-    let until = Instant::now() + Duration::from_secs(5);
-    while chat.sent.lock().unwrap().is_empty() {
-        assert!(Instant::now() < until, "the Chat was never sent anything");
-        std::thread::sleep(Duration::from_millis(2));
-    }
-    let (session, prompt) = chat.sent.lock().unwrap()[0].clone();
-    assert_eq!(session, "0123abcd-0123-4abc-8abc-0123456789ab");
+    let prompt = asked.sent().remove(0);
     assert!(prompt.contains("hangar") && prompt.contains("Cortana") && prompt.contains("voice.newline.offer"));
     assert!(prompt.contains(CORTANA_LINE));
-    // No dataset line goes to the Chat: the disc's text stays here.
+    // No dataset line goes to the assistant: the disc's text stays here.
     let manifest = std::fs::read_to_string(app.voices_dir().join("cortana/manifest.jsonl")).unwrap();
     for l in manifest.lines() {
         let text = serde_json::from_str::<Value>(l).unwrap()["text"].as_str().unwrap_or("").to_owned();
         assert!(text.len() < 8 || !prompt.contains(&text), "the prompt carries {text:?}");
     }
-    let until = Instant::now() + Duration::from_secs(5);
-    loop {
-        let s = call(&mut api, &mut app, m::VOICE_NEWLINE_STATUS, json!({"draft": id}));
-        if s["drafts"][0]["ask"]["state"] == "sent" {
-            break;
-        }
-        assert!(Instant::now() < until, "{s}");
-        std::thread::sleep(Duration::from_millis(2));
-    }
+    let s = call(&mut api, &mut app, m::VOICE_NEWLINE_STATUS, json!({"draft": id}));
+    assert_eq!(s["drafts"][0]["ask"]["state"], "sent");
 
-    // The Chat answers; pick the second variant.
+    // The assistant answers; pick the second variant.
     let e = fails(api.call(&mut app, m::VOICE_NEWLINE_OFFER, json!({"draft": id, "lines": ["", "x"]})));
     assert_eq!(e.code, code::INVALID_PARAMS);
     let d = call(
@@ -280,27 +249,17 @@ fn a_line_is_written_by_the_chat_picked_said_three_ways_and_kept_with_its_subtit
 }
 
 #[test]
-fn a_chat_that_cannot_be_reached_says_so_on_the_draft() {
+fn an_assistant_that_cannot_be_reached_says_so() {
     let t = Temp::new("chat-fails");
     let mut app = test_app(&t);
     let mut api = Api::new();
     test_setup(&mut app, true, true);
-    app.voices.new_lines.set_sender(Arc::new(FakeChat { fail: Some("no rush".into()), ..Default::default() }));
-    app.set_chat_session(Some("0123abcd-0123-4abc-8abc-0123456789ab".into()));
     let d = call(&mut api, &mut app, m::VOICE_NEWLINE_START, json!({"character": "johnson", "context": "A firefight."}));
     let id = d["draft"].as_u64().unwrap();
-    call(&mut api, &mut app, m::VOICE_NEWLINE_WRITE, json!({"draft": id}));
-    let until = Instant::now() + Duration::from_secs(5);
-    loop {
-        let s = call(&mut api, &mut app, m::VOICE_NEWLINE_STATUS, json!({}));
-        let ask = &s["drafts"][0]["ask"];
-        if ask["state"] == "failed" {
-            assert!(ask["why"].as_str().unwrap().contains("no rush"));
-            break;
-        }
-        assert!(Instant::now() < until, "{s}");
-        std::thread::sleep(Duration::from_millis(2));
-    }
+    let e = fails(api.call(&mut app, m::VOICE_NEWLINE_WRITE, json!({"draft": id})));
+    assert_eq!(e.code, code::REFUSED);
+    let s = call(&mut api, &mut app, m::VOICE_NEWLINE_STATUS, json!({}));
+    assert!(s["drafts"][0]["ask"].is_null(), "{s}");
 }
 
 #[test]

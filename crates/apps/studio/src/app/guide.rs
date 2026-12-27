@@ -140,7 +140,7 @@ macro_rules! texts {
 
 texts! {
     Editors: "level", "geometry", "building", "sky", "model", "rig", "material", "effect", "picture", "sound", "voice", "cinematic", "hud", "game-types", "tags";
-    Keeping: "packages", "games", "playing", "devices", "chat";
+    Keeping: "packages", "games", "playing", "devices", "assistant";
     Alone: "wrong";
 }
 
