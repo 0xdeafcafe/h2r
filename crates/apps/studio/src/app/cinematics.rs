@@ -983,6 +983,16 @@ fn finite(what: &str, v: &Vec3) -> Result<(), Refusal> {
 }
 
 impl super::App {
+    /// Look from the level's first camera point when its document has it
+    /// somewhere else: the map was read, with [`opening_camera`], before the
+    /// document was.
+    pub(super) fn see_moved_opening(&mut self) {
+        let moved = self.session.scenario().and_then(|s| s.moved_camera(0));
+        if let Some(camera) = moved.and_then(|(position, orientation)| camera_at(position, orientation)) {
+            *self.session.camera_mut() = camera;
+        }
+    }
+
     /// Read the cutscenes again when the session shows another map.
     pub fn sync_cinematics(&mut self) {
         self.sync_scripts();

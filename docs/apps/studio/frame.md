@@ -743,7 +743,8 @@ front, beside the tool in hand's (`ui/screens/world/aside.rs`):
 menu in the status bar carries pause, resume and stop controls across tabs.
 
 A multiplayer level with authored [camera points](cinematics.md#camera-points)
-opens on the first point's pose (`cinematics::opening_camera`). The viewport
+opens on the first point's pose, as the level has it
+(`cinematics::opening_camera`, `App::see_moved_opening`). The viewport
 keeps the authored pose on resize and switches to free controls on camera input.
 Other levels open on the play space (`Session::opening_bounds`,
 `Camera::frame_play_clear`).

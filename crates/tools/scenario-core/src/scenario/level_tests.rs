@@ -417,6 +417,8 @@ fn a_moved_camera_point_is_in_the_level_and_comes_back_with_it() {
     let at = META + (SCNR + point(1) + PLACE) as u32;
     let place: Vec<u8> = [4.0f32, 5.0, 6.0, 0.1, 0.0, 0.0].iter().flat_map(|v| v.to_le_bytes()).collect();
     s.set_cinematic_changes(vec![(at, place)]).unwrap();
+    assert_eq!((s.moved_camera(0), s.moved_camera(2)), (None, None));
+    assert_eq!(s.moved_camera(1), Some(([4.0, 5.0, 6.0], [0.1, 0.0, 0.0])));
     assert_eq!(s.edits_beyond_lines(), ["cinematics"]);
     let (doc, mut back) = reopened(&bytes, &mut s);
     let said = doc.cameras.as_ref().unwrap();

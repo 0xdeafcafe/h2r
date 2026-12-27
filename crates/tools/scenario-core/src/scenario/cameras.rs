@@ -67,6 +67,14 @@ impl Scenario {
         CamerasDoc::of(&self.cameras.rows, &self.cameras.with(&self.cinematic_patches)?)
     }
 
+    /// The position and orientation (yaw, pitch and roll) of the level's
+    /// camera point `at`, when it is not where the map has it.
+    pub fn moved_camera(&self, at: usize) -> Option<([f32; 3], [f32; 3])> {
+        let now = self.cameras.with(&self.cinematic_patches).ok()?.into_iter().nth(at)?;
+        let place = |from: usize| std::array::from_fn(|i| f32_at(&now, from + i * 4));
+        (self.cameras.rows[at] != now).then(|| (place(PLACE), place(PLACE + 12)))
+    }
+
     /// The writes that move the map's own points as `doc` says: each one's
     /// position and orientation.
     pub(super) fn camera_patches(&self, doc: &CamerasDoc) -> std::result::Result<Vec<(u32, Vec<u8>)>, String> {

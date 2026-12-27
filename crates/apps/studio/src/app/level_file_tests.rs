@@ -398,6 +398,36 @@ fn a_moved_camera_point_is_kept_moved_and_taken_out() {
     assert_eq!(points(&mut t.open()), was);
 }
 
+/// A multiplayer level opens on its first camera point, where its document
+/// has it.
+#[test]
+fn a_level_opens_on_the_camera_point_its_author_moved() {
+    let t = Temp::new("cameras-opening");
+    crate::app::cinematics::tests::cutscene_source(&t.0, true);
+    let mut app = t.open();
+    let was = *app.session.camera();
+    // Another point than the first leaves the view as it is.
+    app.sync_cinematics();
+    app.cinematic_point_set(1, Some([4.0, 5.0, 6.0]), None, false).unwrap();
+    app.dispatch(Action::Save);
+    assert_eq!(*t.open().session.camera(), was);
+
+    let (at, turn) = ([14.0, 15.0, 16.0], [0.25, 0.5, 0.0]);
+    app.cinematic_point_set(0, Some(at), Some(turn), false).unwrap();
+    app.dispatch(Action::Save);
+    assert!(!app.is_dirty(), "{}", said(&app));
+    let mut again = t.open();
+    let camera = *again.session.camera();
+    assert_eq!(camera, crate::app::cinematics::camera_at(at, turn).unwrap());
+    assert_eq!(camera.eye(), at);
+    again.sync_bench();
+    assert_eq!(*again.session.camera(), camera, "the first frame keeps it");
+    assert!(!again.is_dirty());
+
+    assert_eq!(again.revert_rows("mine", &[level_row()]).unwrap(), 1);
+    assert_eq!(*t.open().session.camera(), was, "the map's own again");
+}
+
 #[test]
 fn a_changed_recording_is_kept_moved_and_taken_out() {
     use crate::app::recordings::Op;

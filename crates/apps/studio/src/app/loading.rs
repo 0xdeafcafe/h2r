@@ -876,6 +876,10 @@ impl App {
                 self.open_made_mist();
             }
         }
+        // Nothing was fitted: the view is the level's first camera point.
+        if fitted_aspect.is_none() {
+            self.see_moved_opening();
+        }
         self.accept_opening_camera(fitted_aspect);
         if let Open::Derived { key, .. } = open {
             self.rocks_seen_again(key);
