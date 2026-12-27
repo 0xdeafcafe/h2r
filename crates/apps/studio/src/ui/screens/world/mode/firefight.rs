@@ -7,7 +7,8 @@ use forge_doc::waves::{CLASSES, Problem};
 use scenario_edit::{BlockKind, LabelKind};
 use serde_json::{Value, json};
 
-use super::{Head, add, capital, head, land, many, send, whole};
+use super::land::{add, whole};
+use super::{Head, capital, head, land, many, send};
 use crate::app::game_setup::firefight::{self as ff, FirefightEdit, FirefightTool, Supply, SupplyKind};
 use crate::app::game_setup::{MapMode, Saved, SetupAction};
 use crate::app::{Action, ground};

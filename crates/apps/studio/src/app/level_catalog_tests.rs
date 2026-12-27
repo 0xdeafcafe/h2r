@@ -39,7 +39,7 @@ pub(crate) fn disc_folder(dir: &Path) {
     put(dir, "vista", "lockout.map", head(8, 0, 1, "11081.07.04.30.0934.main"));
 }
 
-fn scanned(t: &Temp) -> App {
+pub(crate) fn scanned(t: &Temp) -> App {
     let dir = t.0.join("disc");
     disc_folder(&dir);
     let mut app = App::new();

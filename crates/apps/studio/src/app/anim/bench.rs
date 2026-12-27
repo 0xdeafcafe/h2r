@@ -420,7 +420,7 @@ impl App {
     /// Whether the page in front is the Clip screen: a graph, shown as its
     /// clips and not as fields or bytes.
     pub(crate) fn clip_in_front(&self) -> bool {
-        let Some(link) = self.frame.chain.current().filter(|_| !self.textures_in_front()) else { return false };
+        let Some(link) = self.frame.chain.current() else { return false };
         let graph = matches!(&link.address, Address::Tag { key, .. } if key.group.0 == *b"jmad");
         let page = matches!(self.front_page(), Page::Link(_) | Page::Scripts | Page::Cinematics);
         graph && !page && frame::tab_of(&link.address, &link.lens) == "animation"

@@ -168,9 +168,10 @@ impl Game {
         });
         if audio_play {
             host("audio.play", Access::Act, |_, p, _| {
-                assert_eq!(p["player"], "player.0");
+                // At the player, or at a point.
+                assert!(p["player"] == "player.0" || p["pos"].is_array(), "{p}");
                 Ok(json!({
-                    "player": "player.0",
+                    "player": p["player"],
                     "sound": {"tag": "0xe4000040", "group": "snd!", "name": p["sound"]},
                     "instance": "00cc0001",
                 }))

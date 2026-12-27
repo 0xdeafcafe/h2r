@@ -430,7 +430,8 @@ impl Voices {
         }
     }
 
-    /// Uses `launcher` from now on (the tests' fake).
+    /// Uses `launcher` from now on (the tests' fake). The voice in front
+    /// stays there; what was known of the voices is looked at again.
     pub fn set_launcher(&mut self, launcher: Arc<dyn Launcher>) {
         let backend = self.clone.backend;
         *self = Voices {
@@ -443,6 +444,8 @@ impl Voices {
             made: std::mem::take(&mut self.made),
             level: std::mem::take(&mut self.level),
             view: std::mem::take(&mut self.view),
+            doc: self.doc.take(),
+            pane: self.pane,
             ..Voices::with_launcher(launcher)
         };
         self.clone.backend = backend;

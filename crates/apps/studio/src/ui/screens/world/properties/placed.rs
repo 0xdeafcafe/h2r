@@ -3,6 +3,8 @@
 //! goes back; several that do not agree say so, and a value typed goes to
 //! them all.
 
+use std::hash::{DefaultHasher, Hash, Hasher};
+
 use dear_imgui_rs::Ui;
 use forge_doc::games::{self, GameSet};
 use map::TagId;
@@ -13,12 +15,17 @@ use scenario_edit::{BlockKind, Scenario, TagRef, Value};
 use super::{Steps, area, shown};
 use crate::app::props as said;
 use crate::app::{Action, App, Doc, tag_api};
+#[cfg(feature = "native")]
 use crate::play::Apply;
+#[cfg(feature = "native")]
 use crate::play::issues::Kind;
+#[cfg(feature = "native")]
 use crate::play::live_object;
+#[cfg(feature = "native")]
 use crate::play::pair::Request;
 use crate::theme;
-use crate::ui::inspector::{self, axis_component, degrees, merge_key};
+#[cfg(feature = "native")]
+use crate::ui::issue_marks;
 use crate::ui::kit::button::{self, Button, Flag, Tone, Tool};
 use crate::ui::kit::field::{Change, Combo, DIFFER, Number, Shown};
 use crate::ui::kit::form::{self, Property};
@@ -26,7 +33,9 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::fill;
-use crate::ui::screens::world::{land, other_games, parts};
+#[cfg(feature = "native")]
+use crate::ui::screens::world::other_games;
+use crate::ui::screens::world::{land, parts};
 use crate::ui::shell::Cx;
 use crate::ui::tags::class;
 
@@ -103,13 +112,38 @@ fn unit(f: &FieldDef) -> &'static str {
     }
 }
 
+/// The degrees shown for an angle in radians, in (-180, 180].
+fn degrees(rad: f32) -> f32 {
+    let d = rad.to_degrees() % 360.0;
+    if d > 180.0 {
+        d - 360.0
+    } else if d <= -180.0 {
+        d + 360.0
+    } else {
+        d
+    }
+}
+
+/// A turn is stored as Rz(yaw) · Ry(-pitch) · Rx(roll): which number of the
+/// field the axis is, and which way it goes.
+fn axis_component(turn: bool, axis: usize) -> (usize, f32) {
+    if turn { [(2, 1.0), (1, -1.0), (0, 1.0)][axis] } else { (axis, 1.0) }
+}
+
+/// Changes with one key are one step to undo: a drag of a field of these.
+fn merge_key(selection: &[(BlockKind, usize)], field: &str) -> u64 {
+    let mut h = DefaultHasher::new();
+    ("studio-placed", selection, field).hash(&mut h);
+    h.finish()
+}
+
 /// An angle in radians that no role says is one.
 fn is_angle(f: &FieldDef) -> bool {
     f.ty == FieldType::F32 && (f.name.ends_with("cone angle") || f.name == "field of view")
 }
 
 fn bits(f: &FieldDef) -> bool {
-    inspector::is_flags(f) || f.name == "light flags"
+    (f.ty == FieldType::U32 && f.name.contains("flags")) || f.name == "light flags"
 }
 
 const fn flag(bit: u32, name: &'static str, does: &'static str) -> Flag<'static> {
@@ -141,6 +175,7 @@ struct Asked {
     /// A field, its new value and whose undo step it is part of.
     edits: Vec<(&'static str, FieldEdit, &'static str)>,
     actions: Vec<Action>,
+    #[cfg(feature = "native")]
     fix: Option<Apply>,
     say: Option<String>,
 }
@@ -320,14 +355,16 @@ impl Sheet<'_> {
         } else if let Some(value) = hit.copied.filter(|_| f.editable).and_then(|words| self.read(f, &words)) {
             self.set(f, value);
         }
+        #[cfg(feature = "native")]
         self.problems(f);
     }
 
     /// What the running game says is wrong with the field.
+    #[cfg(feature = "native")]
     fn problems(&mut self, f: &FieldDef) {
         let ui = self.ui;
         for &(k, i) in self.all {
-            for issue in inspector::issues(self.app).placement_field(k, i, f.name) {
+            for issue in issue_marks::issues(self.app).placement_field(k, i, f.name) {
                 if !matches!(issue.kind, Kind::Refused | Kind::Mismatch) {
                     continue;
                 }
@@ -651,21 +688,25 @@ impl Placed {
             edited |= area::draw(cx, *index, &mut self.open[4]);
         }
         // One vehicle of another game, or several of it.
+        #[cfg(feature = "native")]
         let brought = {
             let of = |&(kind, index): &(BlockKind, usize)| cx.app.session.scenario()?.object_tag(kind, index).map(|t| t.id);
             let first = of(&all[0]);
             first.filter(|_| all.iter().all(|one| of(one) == first)).and_then(|tag| cx.app.brought_piece(tag))
         };
+        #[cfg(feature = "native")]
         if let Some(id) = brought.filter(|id| cx.app.physics_of(id).is_some()) {
             form::band(ui, "placed-physics", "How it moves", "", &mut self.open[6]);
             if self.open[6] {
                 other_games::physics(cx, &id);
             }
         }
+        #[cfg(feature = "native")]
         self.in_the_game(cx);
         if let Some(why) = asked.say {
             cx.app.info(why);
         }
+        #[cfg(feature = "native")]
         if let Some(fix) = asked.fix {
             cx.app.pairing.requests.push(Request::Apply(fix));
         }
@@ -725,6 +766,7 @@ impl Placed {
     }
 
     /// What it is doing in the running game.
+    #[cfg(feature = "native")]
     fn in_the_game(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let Some(object) = live_object::selected(cx.app) else { return };
@@ -732,21 +774,27 @@ impl Placed {
         if !self.open[5] {
             return;
         }
-        for (name, unit, value) in object.rows() {
-            let unit = match unit {
-                "wu" => " units",
-                "wu/s" => " units a second",
-                other => other,
-            };
-            let id = format!("placed-live-{name}");
-            let tip = Tip::new(name, "What the running game says. Change the thing above, and the game follows");
-            land::property(ui, &id, tip, None, |w| {
-                Shown::new(&id, tip, &format!("{value}{unit}"), w).show(ui);
-            });
-        }
-        if object.stale {
-            parts::lines(ui, Icon::Warning, t::WARN, "The game has stopped sending. This is the last that came");
-        }
+        live_rows(ui, &object);
+    }
+}
+
+/// What the running game says of a thing, a row each.
+#[cfg(feature = "native")]
+pub(super) fn live_rows(ui: &Ui, object: &live_object::LiveObject) {
+    for (name, unit, value) in object.rows() {
+        let unit = match unit {
+            "wu" => " units",
+            "wu/s" => " units a second",
+            other => other,
+        };
+        let id = format!("placed-live-{name}");
+        let tip = Tip::new(name, "What the running game says of it now");
+        land::property(ui, &id, tip, None, |w| {
+            Shown::new(&id, tip, &format!("{value}{unit}"), w).show(ui);
+        });
+    }
+    if object.stale {
+        parts::lines(ui, Icon::Warning, t::WARN, "The game has stopped sending. This is the last that came");
     }
 }
 
@@ -769,6 +817,26 @@ mod tests {
         assert_eq!(part(BlockKind::NetgameEquipment, f(BlockKind::NetgameEquipment, "type")), Part::More);
         assert_eq!(part(BlockKind::NetgameEquipment, f(BlockKind::NetgameEquipment, "respawn time")), Part::Back);
         assert_eq!(part(BlockKind::Scenery, f(BlockKind::Scenery, "rotation")), Part::Place);
+    }
+
+    #[test]
+    fn turns_are_in_the_order_the_axes_are_and_within_half_a_turn() {
+        for (axis, stored) in [(2, 1.0), (1, -1.0), (0, 1.0)].into_iter().enumerate() {
+            assert_eq!(axis_component(true, axis), stored);
+            assert_eq!(axis_component(false, axis), (axis, 1.0));
+        }
+        use std::f32::consts::PI;
+        for (rad, shown) in [(PI / 2.0, 90.0), (3.0 * PI / 2.0, -90.0), (-PI, 180.0), (4.0 * PI, 0.0)] {
+            assert!((degrees(rad) - shown).abs() < 1e-3, "{rad}");
+        }
+    }
+
+    #[test]
+    fn a_step_to_undo_is_of_one_field_of_one_selection() {
+        let (one, two) = ([(BlockKind::Weapons, 0)], [(BlockKind::Weapons, 0), (BlockKind::Weapons, 1)]);
+        assert_eq!(merge_key(&one, "position"), merge_key(&one, "position"));
+        assert_ne!(merge_key(&one, "position"), merge_key(&two, "position"));
+        assert_ne!(merge_key(&one, "position"), merge_key(&one, "rotation"));
     }
 
     #[test]

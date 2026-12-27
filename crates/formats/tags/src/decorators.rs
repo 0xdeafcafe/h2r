@@ -16,7 +16,7 @@
 //! size and corners, its texture rectangle and its baked colour are worked
 //! out here as the shipped levels have them.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use map::TagId;
 use map::build::{Block, RawId, RawRef};
@@ -269,6 +269,79 @@ impl Drawn {
     pub fn count(&self) -> usize {
         self.instances.len() / INSTANCE
     }
+
+    /// The group without the plants that stand at `places`. Its bound stays,
+    /// which still holds the rest.
+    #[must_use]
+    pub fn without(&self, places: &Places) -> Self {
+        let count = self.count();
+        let quad = self.vertices.len().checked_div(count).unwrap_or(0);
+        let stays: Vec<bool> = self
+            .instances
+            .chunks_exact(INSTANCE)
+            .map(|b| !places.has(unpack_position(u32_at(b, 4), self.corner)))
+            .collect();
+        let kept = |bytes: &[u8], stride: usize| -> Vec<u8> {
+            let each = (0..count).filter(|i| stays[*i]);
+            each.flat_map(|i| &bytes[i * stride..(i + 1) * stride])
+                .copied()
+                .collect()
+        };
+        Self {
+            instances: kept(&self.instances, INSTANCE),
+            vertices: kept(&self.vertices, quad),
+            ..self.clone()
+        }
+    }
+}
+
+/// Where plants stand, to ask whether one stands there already. A cache
+/// keeps a plant's place to a 1023rd of its cell, so two are the same place
+/// when no axis has them further apart than that.
+#[derive(Clone, Debug, Default)]
+pub struct Places(HashMap<[i64; 3], Vec<[f32; 3]>>);
+
+/// How far apart one place may be read and written.
+const APART: f32 = CELL / 1023.0;
+
+/// The side of the buckets [`Places`] sorts into, in world units: many times
+/// [`APART`].
+const BUCKET: f32 = 0.5;
+
+impl Places {
+    pub fn has(&self, p: [f32; 3]) -> bool {
+        about(p).any(|near| {
+            self.0.get(&bucket(near)).is_some_and(|held| {
+                held.iter()
+                    .any(|h| (0..3).all(|i| (h[i] - p[i]).abs() <= APART))
+            })
+        })
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl FromIterator<[f32; 3]> for Places {
+    fn from_iter<T: IntoIterator<Item = [f32; 3]>>(places: T) -> Self {
+        let mut out = Self::default();
+        for p in places {
+            out.0.entry(bucket(p)).or_default().push(p);
+        }
+        out
+    }
+}
+
+fn bucket(p: [f32; 3]) -> [i64; 3] {
+    p.map(|v| (v / BUCKET).floor() as i64)
+}
+
+/// The corners of the box that `p` may have been read or written in.
+fn about(p: [f32; 3]) -> impl Iterator<Item = [f32; 3]> {
+    (0..8).map(move |corner| {
+        std::array::from_fn(|i| p[i] + if corner >> i & 1 == 0 { -APART } else { APART })
+    })
 }
 
 impl PlantKind {
@@ -477,18 +550,54 @@ impl PlantGrid {
     /// Where every plant stands, with its set, for a view of the level.
     pub fn positions(&mut self, raw: &mut dyn RawSource) -> Result<Vec<(i8, [f32; 3])>> {
         let mut out = Vec::new();
-        for (at, leaf) in self.leaves.clone() {
-            let Some(record) = leaf.record else { continue };
-            let corner = self.corner(at);
-            let instances = self.instances(record, raw)?;
-            for g in &leaf.groups {
-                let first = g.ranges[0].max(0) as usize;
-                for i in first..first + g.ranges[1].max(0) as usize {
-                    let Some(b) = instances.get(i * INSTANCE..(i + 1) * INSTANCE) else {
-                        return bad("a decorator group's plants are past its record");
-                    };
-                    out.push((g.set, unpack_position(u32_at(b, 4), corner)));
-                }
+        for at in self.leaves.keys().copied().collect::<Vec<_>>() {
+            out.extend(self.positions_in(at, raw)?);
+        }
+        Ok(out)
+    }
+
+    /// Where the plants of `set` stand in the cells of `points`. No other
+    /// cell is read.
+    pub fn places(
+        &mut self,
+        set: i8,
+        points: impl IntoIterator<Item = [f32; 3]>,
+        raw: &mut dyn RawSource,
+    ) -> Result<Places> {
+        let cells: BTreeSet<[u32; 3]> = points
+            .into_iter()
+            .flat_map(about)
+            .filter_map(|p| cell_of(self.origin, self.cells, p))
+            .collect();
+        let mut out = Vec::new();
+        for at in cells {
+            let stood = self.positions_in(at, raw)?;
+            out.extend(stood.into_iter().filter(|(of, _)| *of == set).map(|s| s.1));
+        }
+        Ok(out.into_iter().collect())
+    }
+
+    fn positions_in(
+        &mut self,
+        at: [u32; 3],
+        raw: &mut dyn RawSource,
+    ) -> Result<Vec<(i8, [f32; 3])>> {
+        let mut out = Vec::new();
+        let Some(leaf) = self.leaves.get(&at).cloned() else {
+            return Ok(out);
+        };
+        let Some(record) = leaf.record else {
+            return Ok(out);
+        };
+        let corner = self.corner(at);
+        let instances = self.instances(record, raw)?;
+        for g in &leaf.groups {
+            let first = g.ranges[0].max(0) as usize;
+            for i in first..first + g.ranges[1].max(0) as usize {
+                let Some(b) = instances.get(i * INSTANCE..(i + 1) * INSTANCE) else {
+                    return bad("a decorator group's plants are past its record");
+                };
+                out.push((g.set, unpack_position(u32_at(b, 4), corner)));
             }
         }
         Ok(out)

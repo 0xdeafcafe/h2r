@@ -529,9 +529,34 @@ impl Resolution {
     }
 }
 
-/// `patch` over `world`: the outcome on each map the scope names. Reads
-/// each variant's guard once.
+/// The tags the `new` patches of a list add, each with the maps that get it.
+/// A later patch of the list changes one as it changes a map's own tag.
+#[derive(Debug, Clone, Default)]
+pub struct Made(BTreeMap<TagKey, BTreeSet<String>>);
+
+impl Made {
+    /// What `patch`, resolved as `res`, adds to the maps it applies to.
+    pub fn note(&mut self, patch: &Patch, res: &Resolution) -> Result<(), String> {
+        if patch.on && patch.op()? == OpKind::New {
+            self.0.entry(patch.key()?).or_default().extend(res.applying());
+        }
+        Ok(())
+    }
+
+    fn holds(&self, key: &TagKey, map: &str) -> bool {
+        self.0.get(key).is_some_and(|maps| maps.contains(map))
+    }
+}
+
+/// `patch` over `world`, whose tags are the maps' own ([`resolve_after`]).
 pub fn resolve(patch: &Patch, world: &World, guard: &mut Guard<'_>) -> Result<Resolution, String> {
+    resolve_after(patch, world, &Made::default(), guard)
+}
+
+/// `patch` over `world` and the tags `made` before it in its list: the
+/// outcome on each map the scope names. Reads each variant's guard once. A
+/// tag the list makes has no disc value to guard: the build checks its lines.
+pub fn resolve_after(patch: &Patch, world: &World, made: &Made, guard: &mut Guard<'_>) -> Result<Resolution, String> {
     let op = patch.op()?;
     let key = patch.key()?;
     let mut out = BTreeMap::new();
@@ -588,6 +613,11 @@ pub fn resolve(patch: &Patch, world: &World, guard: &mut Guard<'_>) -> Result<Re
             for m in &chosen {
                 let held = world.info(m).and_then(|i| i.tags.get(&key));
                 let Some(variant) = held else {
+                    if made.holds(&key, m) {
+                        variants.insert(None);
+                        out.insert(m.clone(), Outcome::Applies);
+                        continue;
+                    }
                     // `all` is every map that has it: a map without it is not counted.
                     if !all {
                         out.insert(m.clone(), Outcome::Lacks);
@@ -720,12 +750,14 @@ pub fn lower(
 ) -> Result<(Lowered, Receipt), String> {
     let mut out = Lowered::default();
     let mut receipt = Receipt::default();
+    let mut made = Made::default();
     for p in list {
         if !p.on {
             receipt.off.push(p.id.clone());
             continue;
         }
-        let res = resolve(p, world, guard)?;
+        let res = resolve_after(p, world, &made, guard)?;
+        made.note(p, &res)?;
         for (m, o) in &res.maps {
             let r = receipt.maps.entry(m.clone()).or_default();
             match o {

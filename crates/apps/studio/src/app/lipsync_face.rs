@@ -1,6 +1,6 @@
 //! The lipsync face (docs/apps/studio/rich-editors.md, "Lipsync face"): a
-//! close-up of the speaking actor's head beside the mouth track, its mouth
-//! driven by the curve the keys draw.
+//! close-up of the speaking actor's head, its mouth driven by the line's
+//! curve. The Lips screen and `lipsync.face` draw it.
 //!
 //! - **Actors.** The bipeds of the map the Tags tool shows, and its
 //!   characters whose `unit` is one of them ([`App::lipsync_actors`]). The
@@ -727,7 +727,9 @@ impl App {
         }
         let name = doc.tag(sound)?.name.clone();
         let actors = self.lipsync_actors();
-        speaker_from_path(&name, &actors).map(|i| (actors[i].tag, ActorSource::Path))
+        // `x05_0110_mir`: a code for who, whose folders are named in full.
+        let code = || speaker_from_path(&crate::voice::dataset::character_of(&name)?.folders.join("\\"), &actors);
+        speaker_from_path(&name, &actors).or_else(code).map(|i| (actors[i].tag, ActorSource::Path))
     }
 
     /// Choose the actor the face shows for `sound` (`None`: back to the

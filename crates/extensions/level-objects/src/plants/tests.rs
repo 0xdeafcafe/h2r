@@ -152,3 +152,41 @@ fn models_that_are_seen_are_drawn_together_and_the_rest_left_out() {
     let kept: Vec<f32> = into.iter().map(|r| r[0][0]).collect();
     assert_eq!(kept, [0.0, 1.0, 3.0, 4.0, 5.0]);
 }
+
+/// A level built with a document has the document's plants of its own, as
+/// near as a cache keeps them. They are the document's to draw.
+#[test]
+fn a_built_levels_plants_are_left_to_the_document_that_laid_them() {
+    // 10 bits of x and y and 12 of z across a cell of 8 units.
+    let at = |x: f32| (x / 8.0 * 1023.0).round() as u32;
+    let group = |set: i8, xs: &[f32]| Drawn {
+        set,
+        class: 0,
+        variant: 0,
+        corner: [0.0; 3],
+        centre: [4.0, 0.0, 0.0],
+        radius: 4.0,
+        instances: xs
+            .iter()
+            .flat_map(|x| {
+                let mut plant = vec![0; Drawn::INSTANCE];
+                plant[4..8].copy_from_slice(&at(*x).to_le_bytes());
+                plant
+            })
+            .collect(),
+        vertices: Vec::new(),
+    };
+    let own = [
+        (0, group(0, &[1.0, 2.345, 6.0])),
+        (1, group(1, &[2.345])),
+        (2, group(2, &[3.0])),
+    ];
+    let places = |xs: &[f32]| xs.iter().map(|x| [*x, 0.0, 0.0]).collect::<Places>();
+    let built = HashMap::from([(0, places(&[1.0, 2.345])), (2, places(&[3.0]))]);
+    let left: Vec<(usize, usize)> = without(&own, &built)
+        .iter()
+        .map(|(set, d)| (*set, d.count()))
+        .collect();
+    assert_eq!(left, [(0, 1), (1, 1)], "another set's plant there stays");
+    assert_eq!(without(&own, &HashMap::new()), own);
+}

@@ -865,11 +865,11 @@ fn shell_menu_runs_the_content_rows_that_had_no_id() {
     let mut api = Api::new();
     call(&mut api, &mut app, m::SHELL_MENU, json!({"item": "imports"}));
     assert!(app.dialog_open("imports"));
-    // Lightmaps brings the World's Environment tool on the map's
-    // lightmaps section: a shipped map has no Bake section, so it is
-    // Lightmaps (`bounce`, `App::lightmaps_section`).
+    // Lightmaps brings the World's Light tool on the map's lightmaps
+    // section: a shipped map is not baked, so it is how its baked light is
+    // drawn (`bounce`, `App::lightmaps_section`).
     call(&mut api, &mut app, m::SHELL_MENU, json!({"item": "lightmaps"}));
-    assert_eq!(app.level_tab(), Some(crate::app::level_tab::LevelTab::Environment));
+    assert_eq!(app.level_tab(), Some(crate::app::level_tab::LevelTab::Lighting));
     assert!(app.light_bake_custom_map().is_none(), "the test's level is a shipped map");
     assert_eq!(app.env_tab.now, "bounce");
     assert!(app.lightmaps_shown());
@@ -1000,7 +1000,7 @@ fn shell_tabs_describes_the_frame_and_world_never_closes() {
     call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "map"}));
     let tabs = call(&mut api, &mut app, m::SHELL_TABS, Value::Null);
     let frame = &tabs["frame"];
-    assert_eq!(frame["strip"][0], json!({"key": "home", "title": "Home", "pinned": true, "front": false}), "{tabs}");
+    assert_eq!(frame["strip"][0], json!({"key": "home", "title": "Start", "pinned": true, "front": false}), "{tabs}");
     assert_eq!(frame["strip"][1], json!({"key": "world", "title": "World", "pinned": true, "front": true}), "{tabs}");
     assert_eq!((frame["front"].clone(), frame["body"].clone()), (json!("world"), json!("dock")));
     assert!(frame["drawn"].is_null() && frame["agrees"].is_null());
@@ -1028,7 +1028,7 @@ fn shell_open_page_opens_each_page_once_and_close_gives_the_front_back() {
     let mut api = Api::new();
     call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "world"}));
     let links = [
-        "games", "session", "rendering", "objects", "devices", "imports", "pose", "extract", "vr", "strings", "fonts", "films", "textures",
+        "games", "session", "rendering", "objects", "devices", "imports", "pose", "extract", "vr", "strings", "fonts", "films",
     ];
     let documents = ["ui", "hud", "playlists", "rules", "skulls", "campaigns", "game-content"];
     for page in ["home"].into_iter().chain(links).chain(documents) {
@@ -1132,7 +1132,7 @@ fn home_is_pinned_first_and_refuses_every_shell_close() {
     assert_eq!(strip(&tabs)[0], "home");
     let refused = api.call(&mut app, m::SHELL_CLOSE, json!({"page": "home"})).unwrap_err();
     assert_eq!(refused.code, code::REFUSED);
-    assert!(refused.message.contains("Home is pinned"));
+    assert!(refused.message.contains("Start is pinned"));
     assert_eq!(call(&mut api, &mut app, m::SHELL_TABS, Value::Null), tabs);
 
     let opened = call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "home"}));
@@ -1140,11 +1140,11 @@ fn home_is_pinned_first_and_refuses_every_shell_close() {
     assert!(app.session.is_open(), "Home leaves the level open");
     let tabs = call(&mut api, &mut app, m::SHELL_TABS, Value::Null);
     assert_eq!((tabs["front"].clone(), tabs["home"].clone()), (Value::Null, json!(true)));
-    assert_eq!(tabs["frame"]["strip"][0], json!({"key":"home","title":"Home","front":true,"pinned":true}));
+    assert_eq!(tabs["frame"]["strip"][0], json!({"key":"home","title":"Start","front":true,"pinned":true}));
     for arg in [json!({"page":"home"}), json!({"tab":"home"}), json!({"doc":"home","discard":true})] {
         let refused = api.call(&mut app, m::SHELL_CLOSE, arg).unwrap_err();
         assert_eq!(refused.code, code::REFUSED);
-        assert!(refused.message.contains("Home is pinned"), "{}", refused.message);
+        assert!(refused.message.contains("Start is pinned"), "{}", refused.message);
         assert_eq!(call(&mut api, &mut app, m::SHELL_TABS, Value::Null), tabs);
     }
     let reopened = call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "home"}));
@@ -1157,7 +1157,7 @@ fn home_is_pinned_first_and_refuses_every_shell_close() {
     assert_eq!((strip(&tabs), tabs["home"].clone()), (vec!["home".to_owned()], json!(true)));
     let refused = api.call(&mut blank, m::SHELL_CLOSE, json!({"page": "home"})).unwrap_err();
     assert_eq!(refused.code, code::REFUSED);
-    assert!(refused.message.contains("Home is pinned"), "{}", refused.message);
+    assert!(refused.message.contains("Start is pinned"), "{}", refused.message);
 }
 
 /// `shell.open {page: "tags"}` and `shell.panel` name the tag library

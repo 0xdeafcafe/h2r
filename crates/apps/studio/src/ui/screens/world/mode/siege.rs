@@ -3,7 +3,8 @@
 
 use scenario_edit::BlockKind;
 
-use super::{Head, add, head, land, many, send};
+use super::land::add;
+use super::{Head, head, land, many, send};
 use crate::app::Action;
 use crate::app::game_setup::siege::{self as plan, Layout, Side, SiegeEdit, SiegeTool, Walk, WalkPhase};
 use crate::app::game_setup::{MapMode, Saved, SetupAction};

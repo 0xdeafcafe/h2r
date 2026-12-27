@@ -48,7 +48,8 @@ use native_render::world::Aabb;
 use scene_extract::GuestRead;
 use scene_extract::layout::decorators::{Constants, Permutation, constant, registers};
 use tags::decorators::{
-    Drawn, MetadataBytes, Plant, PlantGrid, PlantKind, SetLook, baked, read_bsp, read_look_at,
+    Drawn, MetadataBytes, Places, Plant, PlantGrid, PlantKind, SetLook, baked, read_bsp,
+    read_look_at,
 };
 use tags::geometry::{RawSource, TagView};
 use wgpu::util::DeviceExt;
@@ -310,6 +311,10 @@ struct Laid {
 /// in hand. A key's plants are laid again only when its list is another.
 pub type Given = BTreeMap<(String, bool), Arc<Vec<Plant>>>;
 
+/// The plants a level may have been built with, by the name of their set:
+/// those its author's document had when it opened.
+pub type Built = BTreeMap<String, Arc<Vec<Plant>>>;
+
 /// A level's plants on the device.
 pub struct HostPlants {
     constants: PlantConstants,
@@ -320,7 +325,11 @@ pub struct HostPlants {
     indices: wgpu::Buffer,
     /// The structures' own plants, whose light a new one takes.
     grids: Vec<PlantGrid>,
+    /// Each group of theirs, with its set's place in `sets`.
+    own: Vec<(usize, Drawn)>,
+    /// `own` without the plants of `built`.
     shipped: Laid,
+    built: Built,
     given: BTreeMap<(String, bool), (Arc<Vec<Plant>>, Result<Laid, String>)>,
     /// What the load left out, each named.
     gaps: Vec<String>,
@@ -650,13 +659,15 @@ impl HostPlants {
             kinds,
             indices,
             grids,
+            own: drawn,
             shipped: Laid::default(),
+            built: Built::new(),
             given: BTreeMap::new(),
             gaps,
             waiting: Arc::default(),
             changed: Instant::now(),
         };
-        out.shipped = out.lay(&drawn)?;
+        out.shipped = out.lay(&out.own)?;
         // Flush the queued texture writes before anything draws.
         queue.submit([]);
         Ok(out)
@@ -678,11 +689,44 @@ impl HostPlants {
         }
     }
 
+    /// Leaves the level's own plants out where `built` has one of the same
+    /// set: the level was built with them, and whoever gives them to
+    /// [`Self::set_plants`] draws them, or has taken them off since.
+    pub fn set_built(&mut self, built: &Built) {
+        let is_same = self.built.len() == built.len()
+            && self
+                .built
+                .iter()
+                .zip(built)
+                .all(|((a, had), (b, now))| a == b && Arc::ptr_eq(had, now));
+        if is_same {
+            return;
+        }
+        self.built.clone_from(built);
+        let places: HashMap<usize, Places> = built
+            .iter()
+            .filter_map(|(name, plants)| {
+                let places = plants.iter().map(|p| p.position).collect();
+                Some((self.set_named(name)?, places))
+            })
+            .collect();
+        match self.lay(&without(&self.own, &places)) {
+            Ok(laid) => self.shipped = laid,
+            Err(why) => self
+                .gaps
+                .push(format!("the plants the level was built with: {why}")),
+        }
+        self.changed = Instant::now();
+    }
+
+    fn set_named(&self, name: &str) -> Option<usize> {
+        let mut sets = self.sets.iter();
+        sets.position(|s| s.name.eq_ignore_ascii_case(name))
+    }
+
     fn bake(&mut self, name: &str, plants: &[Plant]) -> Result<Laid, String> {
         let at = self
-            .sets
-            .iter()
-            .position(|s| s.name.eq_ignore_ascii_case(name))
+            .set_named(name)
             .ok_or("the open level does not have the set")?;
         let look = self.sets[at].look.as_ref().map_err(Clone::clone)?;
         let drawn = baked(0, look, plants, &mut self.grids, &mut AllRead);
@@ -883,6 +927,17 @@ impl HostPlants {
             .filter_map(|((name, _), (_, laid))| Some(format!("{name}: {}", laid.as_ref().err()?)));
         self.gaps.iter().cloned().chain(given).collect()
     }
+}
+
+/// `own` without the plants of each set that stand at its `places`.
+fn without(own: &[(usize, Drawn)], places: &HashMap<usize, Places>) -> Vec<(usize, Drawn)> {
+    own.iter()
+        .map(|(set, d)| match places.get(set) {
+            Some(places) => (*set, d.without(places)),
+            None => (*set, d.clone()),
+        })
+        .filter(|(_, d)| d.count() > 0)
+        .collect()
 }
 
 /// How far a plant may reach from where it stands: a quad or a model of a

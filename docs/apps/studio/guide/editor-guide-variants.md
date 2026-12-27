@@ -9,7 +9,7 @@ Sections 5 and 6 of the editor guide: game type scripts and the matchmaking play
 A game type is a script: its rules, options and settings are written in
 the rules language, and the game runs the script on top of the engine.
 Studio's workspace for it opens from **Game > Game types**
-(**Rules script**), from **Game Types** on Home, or from a script item in the
+(**Rules script**), from **New** on the Start Page, or from a script item in the
 Browser's **Game types** kind. A level only picks the mode its game
 starts in: **Launch**'s game type, or the start mode in the Changes
 pane's **Game** fold.

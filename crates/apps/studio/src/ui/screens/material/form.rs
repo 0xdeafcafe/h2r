@@ -13,7 +13,7 @@ use super::disc::Disc;
 use super::{preview, words};
 use crate::app::material::MaterialAction;
 use crate::app::shader::{ShaderRead, SlotKind as ReadKind};
-use crate::app::{Action, NavAction, TagDoc, tag_api};
+use crate::app::{Action, TagDoc, tag_api};
 use crate::ui::kit::button::{Flag, Tool, flags};
 use crate::ui::kit::field::{self, Change, Combo, Number, Shown, TagField, TagHit, TextField, Vector, note};
 use crate::ui::kit::form::{self, Property, RowHit};
@@ -24,6 +24,7 @@ use crate::ui::kit::tokens::{size, space};
 use crate::ui::screens::parts::{named as named_field, row, thumbnail};
 use crate::ui::screens::pick::Pick;
 use crate::ui::shell::Cx;
+use crate::ui::tags::go_to_tag;
 
 const SECTIONS: usize = 7;
 /// The one of what is not known, which starts folded.
@@ -462,7 +463,11 @@ impl Form {
         let known = cx.app.shown_tags().tags().iter().any(|t| t.group == words::BITM && t.name == now);
         let does = if named.does.is_empty() { "A picture the material reads" } else { named.does };
         let small = self.thumbs.get(now).copied();
-        let tip = Tip::new(&named.name, does).note(used).picture(small);
+        #[cfg(feature = "native")]
+        let note = used;
+        #[cfg(not(feature = "native"))]
+        let note = &format!("{used} {}", crate::app::art::NO_PICTURES);
+        let tip = Tip::new(&named.name, does).note(note).picture(small);
         let stands = places.each_ref().map(|p| cx.studio.tags.panel.stands(cx.app.shown_tags(), of.tag, p));
         // The row is marked as the most of its three.
         let most = [Change::Level, Change::Everywhere].into_iter().find_map(|c| stands.iter().find(|s| s.change == c));
@@ -669,11 +674,10 @@ fn once(tag: TagId, edit: Edit) -> Action {
 /// The objects that have the material, and the template it is made from.
 fn users(cx: &mut Cx<'_, '_>, shader: &ShaderTag, owners: &[(TagId, String, bool)]) {
     let ui = cx.ui;
-    let go = |tag: TagId| Action::Navigate(NavAction::Go { tag, path: None, element: None });
     for (object, name, placed) in owners.iter().take(USERS) {
         let said = if *placed { "in this level" } else { "" };
         if Row::new(&format!("material-user-{:x}", object.0), words::leaf(name)).icon(Icon::Crate).note(said).does(name).show(ui).clicked {
-            cx.actions.push(go(*object));
+            go_to_tag(cx.app, *object, cx.actions);
         }
     }
     if owners.is_empty() {

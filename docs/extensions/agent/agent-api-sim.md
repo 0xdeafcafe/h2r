@@ -141,7 +141,7 @@ later.
 
 | Method | Access | Params | Result |
 |---|---|---|---|
-| `bots.add` | act | `{count, difficulty?, team?}`: `count` 1 to 15; `difficulty` `easy`, `normal` (default), `heroic`, `legendary` or `mixed` (Normal, Heroic and Easy in turn); `team` 0 to 7, none to let the host balance | `{changed, seated}`: the bots seated now and all `bots.add` has seated, each `{handle, name, skill, team?}` |
+| `bots.add` | act | `{count, difficulty?, team?, tuning?, name?}`: `count` 1 to 15; `difficulty` `easy`, `normal` (default), `heroic`, `legendary` or `mixed` (Normal, Heroic and Easy in turn); `team` 0 to 7, none to let the host balance; `tuning` and `name` as below | `{changed, seated}`: the bots seated now and all `bots.add` has seated, each `{handle, name, skill, team?}` |
 | `bots.remove` | act | one of `{all: true}`, `{count}` (the last seated) or `{bots: [name or handle]}` | the same, `changed` the bots taken off |
 
 - **Where.** A multiplayer game or a pregame lobby this console hosts on a
@@ -161,6 +161,13 @@ later.
   names a phantom has; the brain's personality is the stable hash of the
   name. Xuids are host-made (`local_xuid`, from `0x100`), apart from the
   Clankers page's.
+- **A clanker of your own.** `tuning` is a bot tuning
+  ([sim.md](../../live/sim-bench/sim.md#bot-parameters-from-a-file)) over
+  the skill's numbers; its `skill` is theirs when `difficulty` is left
+  out. `name`, 1 to 12 letters, digits and spaces, is the first one's
+  gamertag, and the others have it with a number after it. Studio's
+  [Training screen](../../apps/studio/design/training.md) seats what it
+  trained this way.
 - **Room.** 15 phantoms in all, the Clankers page's included; a count past
   the room left is refused whole.
 - **Own only.** `bots.remove` takes off bots `bots.add` seated, never the

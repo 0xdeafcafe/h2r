@@ -216,9 +216,8 @@ Notes on some:
   name, for a sound whose data is in a shared cache, a permutation that
   is a split chain, an unvoiced one, a curve of another length and a
   browsed map; `INVALID_PARAMS` for a value outside 0 to 1 or more than
-  one of `curve`, `from_sound` and `revert`. The window's Sound window
-  draws the same curve under the waveform, draws with a drag on it and
-  calls the same `App::sound_*` methods. `sound.face`
+  one of `curve`, `from_sound` and `revert`. The Lips screen
+  draws the same curve and writes it the same way. `sound.face`
   is the face preview: the weight the curve gives `at_ms` into a
   permutation (the byte of that 30 Hz tick over 255, 0 past the end;
   the playhead by default while that permutation plays), or a `weight`
@@ -230,6 +229,22 @@ Notes on some:
   is `REFUSED` by name. The
   executable comes from the source: the disc's `default.xbe`, or the one
   beside a loose map or folder (`H2_XBE` names another).
+- **Lips.** `lips.view {tag?, range?, permutation?, at?, ...}` answers what
+  the Lips screen shows of a line ([lips.md](../lips.md)): its `text`, its
+  `words` (`{text, from, to, heard, pieces}`, a piece `{letters, shape, much,
+  from, to}`), the `keys` of the curve, what drew it (`by`), `gain`, `softer`,
+  what the level shows for it in each language (`shown`), the `speaker`, and
+  `why` when it cannot be changed. Words and keys are in ticks, 30 a second;
+  `at`, `length` and `repeat` are seconds. Its other parameters set what is
+  looked at and picked: `play`, `loop`, `repeat`, `word`, `piece`, `keys`,
+  `seen`, `show`. `lips.do {do, ...}` does what a press does, one step of Undo:
+  `from_words`, `from_sound {file? | line?}`, `fit`, `revert`,
+  `words {text}`, `word {word, from?, to?}`, `shape {word, piece, shape?,
+  much?, from?, to?}`, `open {open, at?}`, `keys {keys}`, `unkey`,
+  `finish {gain?, softer?}`, `speaker {who?}`. It takes the `tag`, `range` and
+  `permutation` of `lips.view` too, else it works on the line shown. A take
+  without a mouth is `REFUSED`. `lips.lines {find?, limit?}` lists the level's
+  dialogue: `{tag, name, scene, who, seconds, text}`.
 - **Lipsync.** `lipsync.read` gives a voiced permutation's mouth curve as
   `keys` (`[{tick, value}]`: the fewest points whose lines redraw it
   within `tolerance`, default 0.02), the `shapes` each tick draws as
@@ -245,7 +260,7 @@ Notes on some:
   class (`silence`, `vowel`, `fricative`, `closure`). An unvoiced
   permutation is `REFUSED`; more than one edit, or a key outside 0 to 1,
   is `INVALID_PARAMS`. `lipsync.read` and `lipsync.set` take `actor` (a
-  biped whose face the Sound window shows for the sound; null or `""`
+  biped whose face the Lips screen shows for the sound; null or `""`
   goes back to the default) and answer `actor` `{tag, source}`, source
   `chosen`, `dialogue` (a `udlg` naming the sound that the biped's
   `dialogue_variants` name) or `path` (its name in the sound's path);

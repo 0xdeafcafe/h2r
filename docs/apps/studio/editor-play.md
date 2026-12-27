@@ -332,9 +332,8 @@ connected, with the game always a separate process.
 
 ## Step
 
-Open **Engine > Physics** for [Simulation and Shapes](physics-lab.md).
-In Simulation, pause Play and choose **Step 1 tick** to inspect a moving
-body or a contact. The Game and Session menus step the number of ticks set
+Open **Game > Inspect > Physics** for [the physics pane](physics-lab.md).
+Pause there and press **One tick** to inspect a moving body or a contact. The Game and Session menus step the number of ticks set
 in Inspect. The editor camera stays live when the simulation is held.
 
 Studio uses `cinematic.step` for its own held game and `session.step`
@@ -343,7 +342,7 @@ pause. See `play/step.rs` and [Stepping a game at rest](../../extensions/agent/a
 
 ## Sandbox
 
-**Setup** in World and Playtest selects the sandbox and, on multiplayer
+[Play setup](playtest.md#play-setup) selects the sandbox and, on multiplayer
 maps, the starting loadout for this level. **Map native** is the default.
 Applying changes ends this level's editor game. Live World prepares the
 new game in the background. Another person's game stays connected and
@@ -374,7 +373,7 @@ The World's bar has two actions on an open level (`ui/play.rs`,
 | Action | What it does | Code |
 |---|---|---|
 | **Walk here** | The button walks. Its ▾ list offers **Simulate**, **Walk here** and **Walk here with Superbounce**. Either walk sets `Pairing::superbounce` for the next click. The Spartan stands at the camera's position, facing the camera's heading, in the game at rest; its simulation mounts and the World shows his view. **G** over the World with nothing selected (or F5 at rest) walks at the point under the cursor; with a placement selected G is Grab | `Request::WalkHere`, `PlayUi::walk_here`, `PlayUi::walk_pick` |
-| **Launch** | The named alternative to Walk here, which is the strip's one primary start: a secondary button that says what it starts (`ui::play::launch_label`), **Launch mission** on a campaign level and **Launch round…** on any other. A fresh start of the level as a normal game on the Spartan's camera. A campaign mission starts from its start. Any other level opens a searchable dialog: **Forge**, which names the open Forge document when it is a map variant of this map and starts the level in Forge with it; game types, Superbounce, scripts and Firefight; then the game variants saved in the `game-variants` folder by name and file (`App::variants_files_typed`), marked at the last one chosen, else Slayer. Below the list, **Bots** picks how many are seated beside you (None, 1 to 15) and their difficulty | `Request::Launch`, `Request::StartOwnForge`, `Play::start_own_variant`, `Modes::launch_mode`, `ui/play/launch_options.rs` |
+| **Launch** | The rows under the Walk here ones in the list of the toolbar's Play: **Launch the mission** on a campaign level, **Launch a round** on any other. A fresh start of the level as a normal game on the Spartan's camera. A campaign mission starts from its start. Any other level is played as the box beside Play says: a game type, or a variant saved in the `game-variants` folder (`App::variants_files_typed`), with **Bots** (None, 1 to 15) and **How well they play**. **Launch in Forge** names the open Forge document when it is a map variant of this map, and starts the level in Forge with it | `Request::Launch`, `Request::StartOwnForge`, `Play::start_own_variant`, `Modes::launch_mode`, `ui/shell/toolbar.rs` (`play_rows`, `setup_rows`) |
 | **Simulate** | Run the held level with the free camera. The full simulation runs, including machinery, riders, AI and mission scripts. **Edit** freezes it again and **Simulate** resumes at that tick. | `Play::simulate_here` mounts the game and retains the editor camera without moving the player. |
 | **Superbounce** | The Walk here list's second row (`Pairing::superbounce`, off by default; no switch on the bar). With it on, Walk here forces the game's Superbounce mode on, so the assist, the readout and the guide run at the spot you walk to, on any map and game type | `Play::apply_superbounce`, `superbounce.set` |
 
@@ -402,9 +401,9 @@ giving the mode back to the game type.
 The **Bot superbounce spots** layer
 stays drawn while playing: over the editor camera's picture and over the
 Spartan's own view (`viewport::spots_overlay`, within 70 units of the
-eye). The Playtests and Simulations panel's level check has a Superbounce card beside the
+eye). The level check of the World's Playtest pane has a Superbounce row beside the
 game types, with the spots the bots know and the spots proven
-([playtest.md](playtest.md), "Level readiness"); its Simulations section runs the spots
+([playtest.md](playtest.md), "Level readiness"); the Superbounce view of [Bots and training](design/training.md) runs the spots
 with many Spartans ([playtest.md](playtest.md), "The superbounce simulation"); its Run turns the mode on in Studio's game itself.
 
 ## Start mode

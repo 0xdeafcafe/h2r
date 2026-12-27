@@ -318,17 +318,24 @@ the sun has its handle in the picture. The pane, from the top:
 | **Fog** | where it starts and is full, how much it hides, the sky's colour or its own, up to what height it lies, everywhere or in a part of the map. With more than one, a list |
 | **Weather**, **Wind** | rain, snow, lightning, thunder; the wind's way, speed and gusts |
 | **Its light** | how strong the sky's light and the moon's are, and the light from above and from below when they are not the sky's |
-| **On a running game** | the Environment tool's older list |
+| **The air**, **Night**, **Getting used to the light** | what the renderer adds to any sky: the atmosphere, the night's light and Evolve's exposure ([light-lens.md](light-lens.md#sections)) |
 
-A level with no sky of its own has the first two bands and the last, open: its
-day is the one the game's environment has ([time of day](light-lens.md)), and a
-script that moves the sun is said.
+Under them, while the day or the light of the level is not saved, **Save** and
+**Put back**, and **As the game has it** while anything is changed.
+
+A level with no sky of its own has what it was made with in place of its own
+sky's parts: **Sun**, **Ring, planet and moon**, **Clouds** and **What it stands
+on** ([light-lens.md](light-lens.md#sections)). Its day is the one the game's
+environment has, and a script that moves the sun is said.
 
 | Rule | Test |
 |---|---|
 | A sky, an hour and fog are each a press, and each a step of Undo | `a_level_gets_a_sky_a_day_and_fog_from_the_pane_and_undo_takes_each_back` |
 | The key beside a number puts a key at this hour or takes it away. What has keys is off while the day runs | `the_day_is_dragged_and_a_number_takes_keys_over_it` |
 | What is added goes behind what is nearer: stars, then bodies, clouds, hills | `what_is_added_goes_behind_what_is_nearer` |
+| A level with no sky of its own has the parts it was made with | `a_level_with_no_sky_of_its_own_has_the_parts_it_was_made_with` |
+| The night is changed, put back, and put back to what is saved | `the_night_is_changed_put_back_and_reverted_from_the_pane` |
+| `env.tab`, Content > Sky and Level > Lightmaps open the band they ask for | `a_part_that_is_asked_for_opens_in_the_tool_that_has_it` |
 | Every number the document has is in the pane with words of its own | `every_dial_of_every_preset_has_words` |
 | What the game does not draw is said under it, once the sky has some | `only_what_the_sky_has_and_the_game_lacks_is_said` |
 

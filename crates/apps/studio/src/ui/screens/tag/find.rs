@@ -13,10 +13,11 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use dear_imgui_rs::{FocusedFlags, Key, ListClipper, PopupQueryFlags, Ui};
 use map::TagId;
+use timeline::host_clock::Instant;
 
 use super::path::{element_of, section_words};
 use crate::app::disc::DiscAction;
@@ -27,7 +28,8 @@ use crate::fields::find::{self, Schema, ValueWalk};
 use crate::fields::{Link, Settings, row as field_row};
 use crate::play::issues::IssueIndex;
 use crate::theme;
-use crate::ui::inspector;
+#[cfg(feature = "native")]
+use crate::ui::issue_marks;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
@@ -230,7 +232,10 @@ fn read(app: &mut App, st: &mut TagsUi, id: TagId) {
     let mut walk = kept.map_or_else(|| ValueWalk::new(app.shown_tags(), id, steps, &query, refs, unnamed), |(_, walk)| walk);
     let allow = app.tag_views.live.find.allow;
     {
-        let issues = if app.browsing().is_some() { IssueIndex::empty() } else { inspector::issues(app) };
+        #[cfg(feature = "native")]
+        let issues = if app.browsing().is_some() { IssueIndex::empty() } else { issue_marks::issues(app) };
+        #[cfg(not(feature = "native"))]
+        let issues = IssueIndex::empty();
         let start = Instant::now();
         while !walk.done && allow.is_none_or(|a| walk.searched < a) && start.elapsed() < FRAME_BUDGET {
             let room = allow.map_or(STEP, |a| (a - walk.searched).min(STEP));
@@ -500,6 +505,10 @@ const EVERYWHERE: &str = "Looks for the words in the values of every tag of ever
 
 fn search_everywhere(st: &mut TagsUi, query: &str, actions: &mut Vec<Action>) {
     st.found.everywhere = Some(query.to_owned());
+    // `everywhere` says why the page looks no further than its one map.
+    if cfg!(not(feature = "native")) {
+        return;
+    }
     let query = query.trim_start().trim_start_matches('=').to_owned();
     actions.push(Action::Disc(DiscAction::Search { query, any: false }));
     actions.push(Action::Disc(DiscAction::Values));
@@ -517,6 +526,7 @@ pub(super) fn others(app: &mut App, st: &mut TagsUi, query: String, actions: &mu
 }
 
 /// The words of a search of every tag for a field, by its name.
+#[cfg(feature = "native")]
 fn asked_field(query: &str) -> Option<String> {
     let field = query.split_whitespace().find_map(|word| word.strip_prefix("field:"))?;
     Some(crate::app::field_addr::FieldPath::new(field.to_owned()).words())
@@ -568,6 +578,7 @@ fn foot_rows(ui: &Ui, app: &mut App, st: &mut TagsUi, [x, y]: [f32; 2], entry: b
 }
 
 /// A field of some tag that has the words, and the levels it is in.
+#[cfg(feature = "native")]
 struct Far<'a> {
     hit: &'a crate::app::disc_values::Hit,
     tag: String,
@@ -576,6 +587,7 @@ struct Far<'a> {
 
 /// The hits with one line for a field that is the same in several levels,
 /// a tag's together.
+#[cfg(feature = "native")]
 fn far<'a>(hits: &'a [crate::app::disc_values::Hit]) -> Vec<Far<'a>> {
     let mut out: Vec<Far<'a>> = Vec::new();
     let mut at: HashMap<(&str, &str, &str, &str), usize> = HashMap::new();
@@ -596,6 +608,7 @@ fn far<'a>(hits: &'a [crate::app::disc_values::Hit]) -> Vec<Far<'a>> {
 }
 
 /// The fields of every tag of every level whose value has the words.
+#[cfg(feature = "native")]
 fn everywhere(ui: &Ui, app: &mut App, st: &mut TagsUi, query: &str, actions: &mut Vec<Action>) {
     let [w, h] = ui.content_region_avail();
     let [x, y] = ui.cursor_screen_pos();
@@ -681,6 +694,16 @@ fn everywhere(ui: &Ui, app: &mut App, st: &mut TagsUi, query: &str, actions: &mu
         st.found.everywhere = None;
     }
     end_at(ui, [x, y + h]);
+}
+
+/// The same question in the browser: why it is not answered there.
+#[cfg(not(feature = "native"))]
+fn everywhere(ui: &Ui, _app: &mut App, st: &mut TagsUi, _query: &str, _actions: &mut Vec<Action>) {
+    st.found.said = None;
+    let act = Some(("Search this tag alone", "Goes back to the fields of the tag in front"));
+    if feedback::empty(ui, "tag-found-nowhere", Icon::Search, "Not in the browser", crate::app::disc::ONE_MAP, act, ui.content_region_avail()) {
+        st.found.everywhere = None;
+    }
 }
 
 #[cfg(test)]

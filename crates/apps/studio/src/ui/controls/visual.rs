@@ -4,9 +4,9 @@
 //! swatch, the sky), and a choice that changes the look is a tile showing
 //! it. No control here is a number box: a number shows faint under the
 //! pointer or while dragging, and a double-click types an exact one.
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 
-use dear_imgui_rs::{ChildFlags, Key, MouseButton, StyleColor, Ui};
+use dear_imgui_rs::{Key, MouseButton, Ui};
 
 use super::{Kind, record};
 use crate::theme::tool_glyph::ToolGlyph;
@@ -714,8 +714,6 @@ pub fn direction_ball(ui: &Ui, id: &str, yaw: &mut f32, pitch: &mut f32, size: f
 thread_local! {
     /// The handle a [`range_bar`] drag took hold of: the upper one or not.
     static RANGE_UPPER: Cell<bool> = const { Cell::new(false) };
-    /// Each [`last_op`] popover's height last frame, by ID.
-    static POPOVER_H: RefCell<Vec<(String, f32)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Which handle of a range a press at `at` takes: the upper one when it
@@ -768,37 +766,6 @@ pub fn range_bar(ui: &Ui, id: &str, lo: &mut f32, hi: &mut f32, bounds: [f32; 2]
         hint(ui, active, &format!("{:.2} to {:.2}", *lo, *hi));
     }
     changed
-}
-
-/// A curve as a small graph: `values` left to right between their lowest
-/// and highest, `marker` a fraction along it (now). The fraction along
-/// it the pointer is dragged to, so the caller can scrub.
-pub fn mini_curve(ui: &Ui, id: &str, values: &[f32], size: [f32; 2], marker: Option<f32>) -> Option<f32> {
-    let (_, hovered, _) = theme::press_box(ui, &format!("##{id}"), size);
-    let active = ui.is_item_active();
-    let [x, y] = ui.item_rect_min();
-    let dl = theme::paint();
-    dl.add_rect([x, y], [x + size[0], y + size[1]], ink(ui, theme::INPUT)).rounding(theme::CONTROL_R).filled(true).build();
-    let (lo, hi) = values.iter().filter(|v| v.is_finite()).fold((f32::MAX, f32::MIN), |(l, h), v| (l.min(*v), h.max(*v)));
-    if values.len() > 1 && hi >= lo {
-        let span = (hi - lo).max(f32::EPSILON);
-        let points: Vec<[f32; 2]> = values
-            .iter()
-            .enumerate()
-            .map(|(i, v)| {
-                let fx = i as f32 / (values.len() - 1) as f32;
-                let fy = if v.is_finite() { (*v - lo) / span } else { 0.0 };
-                [x + 3.0 + (size[0] - 6.0) * fx, y + size[1] - 3.0 - (size[1] - 6.0) * fy]
-            })
-            .collect();
-        dl.add_polyline(points, ink(ui, if hovered || active { theme::TEXT } else { theme::DIM })).thickness(1.5).build();
-    }
-    if let Some(m) = marker {
-        let mx = x + 3.0 + (size[0] - 6.0) * m.clamp(0.0, 1.0);
-        dl.add_line([mx, y + 2.0], [mx, y + size[1] - 2.0], ink(ui, if active { theme::ACCENT } else { theme::WARN })).thickness(1.5).build();
-    }
-    theme::nav_ring(ui);
-    active.then(|| ((ui.io().mouse_pos()[0] - x - 3.0) / (size[0] - 6.0).max(1.0)).clamp(0.0, 1.0))
 }
 
 /// One tile of a [`thumbnail_grid`].
@@ -869,107 +836,6 @@ pub(crate) fn thumbnail_grid(
         }
     }
     picked
-}
-
-/// A small picture of the sky at `time` (a fraction of the day) under
-/// `cover` of cloud (0 clear to 1 overcast): what a time or cloud preset
-/// tile shows.
-pub(crate) fn sky_thumb(dl: &Paint, a: [f32; 2], b: [f32; 2], time: f32, cover: f32) {
-    let [zenith, horizon] = theme::sky::at(time);
-    let (w, h) = (b[0] - a[0], b[1] - a[1]);
-    let ground = b[1] - h * 0.2;
-    dl.add_gradient(a, [b[0], ground], [zenith, zenith, horizon, horizon]);
-    let up = theme::sky::sun_height(time);
-    if up > -0.15 {
-        dl.add_circle([a[0] + w * 0.68, ground - up.max(0.0) * (ground - a[1]) * 0.7 - 2.0], 3.5, theme::sky::SUN).build();
-    } else {
-        dl.add_circle([a[0] + w * 0.68, a[1] + h * 0.28], 3.0, theme::sky::MOON).build();
-    }
-    let puffs = [[0.22, 0.30], [0.55, 0.22], [0.80, 0.42], [0.36, 0.50], [0.66, 0.56]];
-    let shown = (cover.clamp(0.0, 1.0) * puffs.len() as f32).round() as usize;
-    let dim = 0.35 + 0.65 * up.clamp(0.0, 1.0);
-    let cloud = [theme::sky::CLOUD[0] * dim, theme::sky::CLOUD[1] * dim, theme::sky::CLOUD[2] * dim, theme::sky::CLOUD[3]];
-    for p in puffs.iter().take(shown) {
-        let c = [a[0] + w * p[0], a[1] + h * p[1]];
-        let r = h * 0.11;
-        dl.add_circle([c[0] - r, c[1] + r * 0.3], r * 0.8, cloud).build();
-        dl.add_circle(c, r, cloud).build();
-        dl.add_circle([c[0] + r, c[1] + r * 0.3], r * 0.8, cloud).build();
-    }
-    dl.add_rect([a[0], ground], b, theme::sky::GROUND).filled(true).build();
-}
-
-/// The clock a fraction of the day reads: `14:30`.
-pub fn clock(time: f32) -> String {
-    let minutes = (time.rem_euclid(1.0) * 24.0 * 60.0).round() as u32 % (24 * 60);
-    format!("{:02}:{:02}", minutes / 60, minutes % 60)
-}
-
-/// The time of day as the sky over it: a bar of the day's sky from
-/// midnight to midnight, the sun's arc across it and the sun (the moon
-/// by night) where the time is. Drag along it to set the time; the clock
-/// shows on hover or drag; a double-click types the hour. Whether `time`
-/// (a fraction of the day) changed.
-pub fn sky_bar(ui: &Ui, id: &str, time: &mut f32, size: [f32; 2]) -> bool {
-    let (_, hovered, _) = theme::press_box(ui, &format!("##{id}"), size);
-    let active = ui.is_item_active();
-    let [x, y] = ui.item_rect_min();
-    let (w, h) = (size[0], size[1]);
-    let mut changed = false;
-    if active {
-        let t = ((ui.io().mouse_pos()[0] - x) / w.max(1.0)).clamp(0.0, 1.0);
-        if (t - *time).abs() > 1e-4 {
-            *time = t;
-            changed = true;
-        }
-    }
-    let dl = theme::paint();
-    const COLUMNS: usize = 24;
-    {
-        let _clip = dl.clip([x, y], [x + w, y + h]);
-        for i in 0..COLUMNS {
-            let (t0, t1) = (i as f32 / COLUMNS as f32, (i + 1) as f32 / COLUMNS as f32);
-            let ([z0, h0], [z1, h1]) = (theme::sky::at(t0), theme::sky::at(t1));
-            dl.add_gradient([x + w * t0, y], [x + w * t1 + 0.5, y + h], [z0, z1, h1, h0]);
-        }
-        let mid = y + h * 0.62;
-        let amp = h * 0.46;
-        dl.add_line([x, mid], [x + w, mid], theme::faded(theme::sky::GROUND, 0.55)).build();
-        let arc: Vec<[f32; 2]> = (0..=48)
-            .map(|i| {
-                let t = i as f32 / 48.0;
-                [x + w * t, mid - theme::sky::sun_height(t) * amp]
-            })
-            .collect();
-        dl.add_polyline(arc, theme::faded(theme::sky::SUN, 0.45)).build();
-        for hour in [6.0f32, 12.0, 18.0] {
-            let tx = x + w * hour / 24.0;
-            dl.add_line([tx, y + h - 4.0], [tx, y + h], theme::faded(theme::TEXT, 0.5)).build();
-        }
-        let up = theme::sky::sun_height(*time);
-        let sx = x + w * time.clamp(0.0, 1.0);
-        dl.add_line([sx, y], [sx, y + h], theme::faded(theme::TEXT, if active { 0.8 } else { 0.35 })).build();
-        let grab = if hovered || active { 1.5 } else { 0.0 };
-        if up >= 0.0 {
-            dl.add_circle([sx, mid - up * amp], 5.0 + grab, theme::sky::SUN).build();
-        } else {
-            // By night the moon rides where the sun would by day.
-            dl.add_circle([sx, mid + up * amp], 4.0 + grab, theme::sky::MOON).build();
-        }
-    }
-    let border = if active { theme::ACCENT } else if hovered { theme::BOX_HOVER } else { theme::CONTROL_BORDER };
-    dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + h - 0.5], ink(ui, border)).rounding(theme::CONTROL_R).build();
-    theme::nav_ring(ui);
-    if hovered || active {
-        ui.set_mouse_cursor(Some(dear_imgui_rs::MouseCursor::ResizeEW));
-        hint(ui, active, &clock(*time));
-    }
-    let mut hours = *time * 24.0;
-    if exact(ui, id, &mut hours, 0.0, 24.0) {
-        *time = (hours / 24.0).clamp(0.0, 1.0);
-        changed = true;
-    }
-    changed
 }
 
 /// A [`size_cell`]'s width and height.
@@ -1045,41 +911,6 @@ pub fn mark_badge(ui: &Ui, mark: Mark, text: &str, colour: [f32; 4]) {
 /// The width a [`mark_badge`] of `text` takes.
 fn mark_badge_width(ui: &Ui, text: &str) -> f32 {
     2.0 * theme::BADGE_PAD + 16.0 + theme::TIGHT + theme::caption_width(ui, text)
-}
-
-/// The last operation's options, by the viewport (Blender's adjust last
-/// operation): a small card whose lower left corner sits at `corner`,
-/// headed by the operation's `mark` and `title`, `note` a line under it
-/// (what else the edit touches), then `body`, the operation's visual
-/// controls. It shows only while there is a last operation to adjust.
-pub fn last_op(ui: &Ui, id: &str, corner: [f32; 2], mark: Mark, title: &str, note: Option<&str>, body: impl FnOnce()) {
-    let height = POPOVER_H.with(|p| p.borrow().iter().find(|(k, _)| k == id).map_or(72.0, |(_, h)| *h));
-    let back = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([corner[0], corner[1] - height]);
-    {
-        let _bg = ui.push_style_color(StyleColor::ChildBg, theme::POPUP);
-        let _radius = ui.push_style_var(dear_imgui_rs::StyleVar::ChildRounding(theme::CONTAINER_R));
-        let _edge = ui.push_style_color(StyleColor::Border, theme::RULE_STRONG);
-        let flags = ChildFlags::BORDERS
-            | ChildFlags::AUTO_RESIZE_X
-            | ChildFlags::AUTO_RESIZE_Y
-            | ChildFlags::ALWAYS_AUTO_RESIZE
-            | ChildFlags::ALWAYS_USE_WINDOW_PADDING;
-        theme::flagged_pane(ui, &format!("##{id}"), flags, || {
-            let _face = theme::panel_face(ui);
-            last_op_head(ui, mark, title, note);
-            body();
-        });
-    }
-    let drawn = ui.item_rect_size()[1];
-    POPOVER_H.with(|p| {
-        let mut p = p.borrow_mut();
-        match p.iter_mut().find(|(k, _)| k == id) {
-            Some(entry) => entry.1 = drawn,
-            None => p.push((id.to_owned(), drawn)),
-        }
-    });
-    ui.set_cursor_screen_pos(back);
 }
 
 /// The head of a last-operation card or strip: the operation's mark and
@@ -1208,13 +1039,5 @@ mod tests {
         // Both handles together: a press above takes the upper one.
         assert!(nearer_upper(0.6, 0.5, 0.5));
         assert!(!nearer_upper(0.4, 0.5, 0.5));
-    }
-
-    #[test]
-    fn the_clock_reads_hours_and_minutes() {
-        assert_eq!(clock(0.0), "00:00");
-        assert_eq!(clock(0.5), "12:00");
-        assert_eq!(clock(14.5 / 24.0), "14:30");
-        assert_eq!(clock(1.0), "00:00");
     }
 }

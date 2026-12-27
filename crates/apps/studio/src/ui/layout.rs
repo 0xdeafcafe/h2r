@@ -55,8 +55,6 @@ pub(super) struct Keys {
     panels: [Panels; 5],
     pub scripts: WindowKey,
     pub playtest: WindowKey,
-    /// The level's Environment tool (`ui/light.rs`).
-    pub light: WindowKey,
     pub render_passes: WindowKey,
     /// The Engine bench (`ui/bench.rs`).
     pub bench: WindowKey,
@@ -64,7 +62,6 @@ pub(super) struct Keys {
     pub bytes: WindowKey,
     pub screens: ToolWindows,
     pub hud: ToolWindows,
-    pub textures: ToolWindows,
 }
 
 fn key(id: &str, icon: &str, title: &str) -> WindowKey {
@@ -76,8 +73,7 @@ impl Keys {
         Self {
             panels: Scope::ALL.map(Panels::new),
             scripts: key("scripts", icon::FILE, "Scripts"),
-            playtest: key("playtest", icon::CROSSHAIR, "Playtests and Simulations"),
-            light: key("level-light", icon::EYE, "Environment"),
+            playtest: key("playtest", icon::CROSSHAIR, "Playtest"),
             render_passes: key("render-passes", icon::EYE, "Render passes"),
             bench: key("bench", icon::RUN, "Bench"),
             cinematics: key("cinematics", icon::RUN, "Cinematics"),
@@ -91,11 +87,6 @@ impl Keys {
                 ("hud-list", "HUDs"),
                 ("hud-preview", "HUD"),
                 "hud-inspector",
-            ),
-            textures: ToolWindows::new(
-                ("textures-list", "Bitmaps"),
-                ("textures-canvas", "Canvas"),
-                "textures-inspector",
             ),
         }
     }
@@ -121,11 +112,10 @@ mod tests {
                 assert!(seen.insert(key.stable_id().to_owned()), "{}", key.stable_id());
             }
         }
-        let tools = [&keys.screens, &keys.hud, &keys.textures];
+        let tools = [&keys.screens, &keys.hud];
         let own = [
             &keys.scripts,
             &keys.playtest,
-            &keys.light,
             &keys.render_passes,
             &keys.bench,
             &keys.cinematics,

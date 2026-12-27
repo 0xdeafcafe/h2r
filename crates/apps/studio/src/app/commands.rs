@@ -25,7 +25,8 @@ mod quick_open;
 pub(crate) use quick_open::QuickTags;
 
 use super::assets::{self, Query, Root};
-use super::editing::refusal_text;
+pub use super::editing::field_name;
+use super::word_match::{placement_matches, words_match};
 use super::{Action, App, NavAction, Selection, Surface, ToolKind};
 
 /// Commands that the menus and the palette can dispatch directly. Each is
@@ -272,18 +273,6 @@ impl Palette {
             });
         }
     }
-}
-
-fn words_match(query: &str, label: &str, detail: &str) -> bool {
-    let haystack = format!("{label} {detail}").to_ascii_lowercase();
-    query
-        .split_whitespace()
-        .all(|word| haystack.contains(&word.to_ascii_lowercase()))
-}
-
-/// Matches the outliner row's block, placement label or explicit index.
-pub(crate) fn placement_matches(query: &str, block: &str, label: &str, index: usize) -> bool {
-    words_match(query, label, &format!("{block} #{index}"))
 }
 
 /// The command pane searches mounted tags and the extracted tree, packages, items
@@ -891,23 +880,6 @@ impl std::fmt::Display for Refused {
     }
 }
 
-/// The `&'static` name of a block's field (commands keep field names
-/// static), or why there is none.
-pub fn field_name(kind: BlockKind, field: &str) -> Result<&'static str, String> {
-    layout::block(kind)
-        .fields
-        .iter()
-        .find(|f| f.name == field)
-        .map(|f| f.name)
-        .ok_or_else(|| {
-            let names: Vec<_> = layout::block(kind).fields.iter().map(|f| f.name).collect();
-            format!(
-                "{kind:?} has no field {field:?} (fields: {})",
-                names.join(", ")
-            )
-        })
-}
-
 impl App {
     /// Why the keys and the Edit menu don't edit the level's placements
     /// now (Delete, Duplicate, Snap to ground, and Cut, Copy and Paste of
@@ -1008,58 +980,6 @@ impl App {
     /// The log's count of lines, for [`Self::logged_since`].
     pub(super) fn log_mark(&self) -> u64 {
         self.log.mark()
-    }
-
-    /// [`Action::SetField`].
-    pub(super) fn set_field(
-        &mut self,
-        block: BlockKind,
-        index: usize,
-        field: &str,
-        value: Value,
-        merge: Option<u64>,
-    ) {
-        let field = match field_name(block, field) {
-            Ok(f) => f,
-            Err(e) => return self.error(e),
-        };
-        let mut command = Command::set(block, index, field, value);
-        if let Some(key) = merge {
-            command = command.merging(key);
-        }
-        if let Err(e) = self.session.apply(command) {
-            self.error(e.to_string());
-        }
-    }
-
-    /// [`Action::ConvertHill`].
-    pub(super) fn convert_hill(&mut self, index: usize) {
-        match self.session.convert_hill(index) {
-            Ok(_) => self.info("converted the hill to one flag with an area"),
-            Err(e) => self.error(refusal_text(&e)),
-        }
-    }
-
-    /// [`Action::SnapToGround`].
-    pub(super) fn snap_to_ground(&mut self, align: Option<bool>) {
-        let align = align.unwrap_or(self.tool_options.ground_align);
-        match self.session.snap_to_ground(align) {
-            Ok(moved) => self.info(format!(
-                "snapped {} placement{} to the ground",
-                moved.len(),
-                if moved.len() == 1 { "" } else { "s" }
-            )),
-            Err(e) => self.error(refusal_text(&e)),
-        }
-    }
-
-    /// [`Action::FacePoint`]: the camera's eye when no point is given.
-    pub(super) fn face_point(&mut self, point: Option<[f32; 3]>) {
-        let point = point.unwrap_or_else(|| self.session.camera().eye());
-        match self.session.face_point(point) {
-            Ok(n) => self.info(format!("turned {n} placement{} to face the point", if n == 1 { "" } else { "s" })),
-            Err(e) => self.error(refusal_text(&e)),
-        }
     }
 
     /// [`Action::MovePlacement`]: the position and, given, the rotation (or

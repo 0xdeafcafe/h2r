@@ -10,11 +10,14 @@ use super::kit::button::{Button, Tone, Tool};
 use super::kit::field;
 use super::kit::icon::Icon;
 use super::kit::menu;
+#[cfg(feature = "native")]
 use super::kit::tabs;
 use super::kit::tips::{Bound, Tip};
 use super::kit::tokens::{self as t, size, space};
 use super::kit::touch::{end_at, text};
+#[cfg(feature = "native")]
 use crate::app::App;
+#[cfg(feature = "native")]
 use crate::app::frame::LibraryScope;
 use crate::theme;
 
@@ -75,13 +78,18 @@ pub(super) fn search(ui: &Ui, id: &str, words: &mut String, focus: bool) {
     if focus {
         ui.set_keyboard_focus_here();
     }
-    let does = "Words of the name, the path or the class. map:name keeps one level's tags, h1 and h3 the converted ones";
+    let does = if cfg!(feature = "native") {
+        "Words of the name, the path or the class. map:name keeps one level's tags, h1 and h3 the converted ones"
+    } else {
+        "Words of the name, the path or the class. bipd: keeps one class"
+    };
     let tip = Tip::new("Search the tags", does).key(Bound::Own("Cmd+F"));
     field::search(ui, id, tip, "Search Tag Explorer", words, width.max(size::SEARCH));
     end_at(ui, [x, y + size::SEARCH + space::ICON]);
 }
 
 /// What the list is narrowed to, `changed` being how many tags are changed.
+#[cfg(feature = "native")]
 pub(super) fn scopes(ui: &Ui, app: &mut App, changed: usize) {
     const ORDER: [LibraryScope; 3] = [LibraryScope::Everything, LibraryScope::Scenario, LibraryScope::Changed];
     let level = app.session.is_open().then(|| crate::app::places::here_map(app)).flatten();

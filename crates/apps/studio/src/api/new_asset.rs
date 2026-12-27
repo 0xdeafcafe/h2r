@@ -42,7 +42,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         "asset.new.open",
-        "Show the New picture window (File > New picture...), with `kind`, `prompt`, `name`, `package` and `scale` (small, normal or large: half, as is or double the kind's size) filled in when given. Answers the window's fields. The window is the same one a person uses; asset.new makes a picture without it",
+        "Show the New picture page (File > New picture...), with `kind`, `prompt`, `name`, `package` and `scale` (small, normal or large: half, as is or double the kind's size) filled in when given. Answers the page's fields. The page is the same one a person uses: `prompt` and `brief` go to its Have one made. asset.new makes a picture without it, and what it made waits there to be kept",
         r#"{"kind?":"texture|icon|decal|sprite","prompt?":"string","name?":"string","package?":"string","scale?":"small|normal|large","brief?":"string|null (a reference.brief sha256)"}"#,
         r#"{"open":"boolean","kind":"string","prompt":"string","name":"string","package":"string","scale":"string","brief":"string|null"}"#,
         r#"{"kind":"icon","prompt":"a round blue badge"}"#,

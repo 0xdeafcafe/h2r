@@ -288,7 +288,7 @@ fn shader_and_pixels_drafts_are_rows_by_their_own_identity() {
     assert_eq!(shaders.len(), 2, "{shaders:?}");
     assert_eq!(shaders[0].0, 0);
     assert_eq!(shaders[1].2, format!("Shader override · {} · pass 1", shaders[1].1));
-    let pixels = PendingEdit::Draft(Draft { label: "Pixels · bitm:a".into(), page: None, item: Item::Pixels { tag: "bitm:a".into() } });
+    let pixels = PendingEdit::Draft(Draft { label: "Picture · bitm:a".into(), page: None, item: Item::Pixels { tag: "bitm:a".into() } });
     assert!(pixels.saves_here(), "Save writes it as the bench does");
 }
 

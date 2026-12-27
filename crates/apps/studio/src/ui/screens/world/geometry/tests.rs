@@ -9,6 +9,7 @@ use scenario_edit::fixture;
 
 use super::form::{does, icon};
 use super::*;
+use crate::app::bsp_areas::AreaMode;
 use crate::app::bsp_whole::WholeSelect;
 use crate::app::level_tab::LevelTab;
 use crate::app::modeling::ModelAction;
@@ -88,9 +89,11 @@ fn the_bar_changes_what_a_click_and_a_drag_take() {
     assert_eq!(mode(&mut app), Some(SelectMode::Edge));
     click(&mut h, &mut app, "tools-world>##geometry-lasso");
     assert_eq!(app.bsp.whole_tools.select, SelectTool::Lasso);
-    click(&mut h, &mut app, "tools-world>##geometry-soft");
-    assert!(app.bsp.whole_tools.soft);
+    assert!(app.bsp.whole_tools.soft, "a move is soft until it is said not to be");
     assert!(h.scene.find("tools-world>##geometry-reach").is_ok(), "how far it reaches comes with it");
+    click(&mut h, &mut app, "tools-world>##geometry-soft");
+    assert!(!app.bsp.whole_tools.soft);
+    assert!(h.scene.find("tools-world>##geometry-reach").is_err(), "and goes with it");
 }
 
 #[test]
@@ -100,6 +103,8 @@ fn an_operation_is_tried_kept_as_one_step_and_put_back_by_undo() {
     let mut app = level(&t);
     let mut h = tool(&mut app);
     let faces = |app: &mut App| app.whole_status().unwrap().faces;
+    // A level opens on its corners, and an inset is of faces.
+    click(&mut h, &mut app, "tools-world>###geometry-pick-2");
     act(&mut app, WholeAction::Select(WholeSelect::All));
     h.step(&mut app, &Step::Wait(2)).unwrap();
     let before = faces(&mut app);
@@ -124,7 +129,7 @@ fn escape_puts_the_tool_away_and_the_level_keeps_its_edits() {
     let mut h = tool(&mut app);
     h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
     h.step(&mut app, &Step::Wait(3)).unwrap();
-    assert_eq!(app.world_tool(), WorldTool::Select);
+    assert_eq!((app.world_tool(), app.areas.mode), (WorldTool::Select, AreaMode::Objects));
     assert_ne!(app.level_tab(), Some(LevelTab::Geometry));
 }
 
@@ -155,6 +160,45 @@ fn the_facts_and_the_hint_follow_the_selection_and_the_checks_what_is_open() {
     assert_eq!((hand.now.off(BuildOp::Inset), hand.now.rooms.clone()), (None, vec![0]));
     assert!(hand.status(&app).hint.contains("E pulls it out"));
     assert_eq!(hand.now.materials.iter().map(|m| m.1).sum::<usize>(), 2);
+}
+
+/// Everything the tools over the picture had is in the World's own strip and
+/// bar, and a press on Select puts the tool away as Escape does.
+#[test]
+fn the_strip_and_the_bar_have_every_tool_and_the_way_out() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = Temp::new("geometry-hand-out");
+    let mut app = level(&t);
+    let mut h = tool(&mut app);
+    let handles = [("geometry-turn", GizmoOp::Rotate), ("geometry-size", GizmoOp::Scale), ("geometry-move", GizmoOp::Translate)];
+    for (part, op) in handles {
+        click(&mut h, &mut app, &format!("tools-world>##{part}"));
+        assert_eq!((h.studio.viewport.op, app.world_tool()), (op, WorldTool::Geometry), "{part}");
+    }
+    click(&mut h, &mut app, "strip-world>##select");
+    assert_eq!((app.world_tool(), app.areas.mode), (WorldTool::Select, AreaMode::Objects));
+}
+
+/// The chip at the foot of the picture is the one line that says what is
+/// picked: of the whole level, or of one area a call opened on its own.
+#[test]
+fn the_chip_names_the_one_area_that_is_picked() {
+    let t = Temp::new("geometry-hand-area");
+    let mut app = level(&t);
+    let target = app.bsp_groups()[0].clusters[0].target;
+    let mut hand = Geometry::default();
+    hand.now.read(&mut app);
+    assert_eq!(hand.facts(&app), None, "nothing is picked");
+    app.areas.selected = Some(target);
+    let (name, kind) = hand.facts(&app).unwrap();
+    assert_eq!(Some(&name), app.areas.chip(target).as_ref());
+    assert!(name.starts_with("Cluster 0"), "{name}");
+    assert_eq!(kind, app.desk().geometry_kind(target).label());
+    // With the whole level open, what is picked of it.
+    act(&mut app, WholeAction::Open { tag: None, instances: false });
+    app.areas.selected = Some(target);
+    hand.now.read(&mut app);
+    assert_eq!(hand.facts(&app).unwrap().0, "2 faces");
 }
 
 #[test]

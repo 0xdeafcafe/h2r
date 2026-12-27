@@ -18,7 +18,7 @@ use crate::app::level_values::{FieldValues, Reach};
 use crate::app::tag_api;
 use crate::app::tag_changes::{Counts, Record, SaveReceipt, State};
 use crate::app::tag_doc::TagDoc;
-use crate::app::{Action, App, NavAction, TagAction, disc_values, edit_lines};
+use crate::app::{Action, App, TagAction, edit_lines};
 use crate::fields::row as field_row;
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::feedback::{self, Level};
@@ -29,7 +29,7 @@ use crate::ui::kit::row::{Row, legend};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{Touch, end_at, mid, scroll};
 use crate::ui::shell::Cx;
-use crate::ui::tags::{changes as account, class, go_to};
+use crate::ui::tags::{changes as account, class, go_to, go_to_tag};
 
 const COPY: &str = "##tag-changes-copy-to";
 const FILTER: &str = "##tag-changes-show";
@@ -163,8 +163,8 @@ pub(super) fn said(doc: &TagDoc, tag: TagId, path: &str, v: &Value) -> String {
 
 /// The value the bytes `b` of a field are.
 fn read(doc: &TagDoc, tag: TagId, at: u32, f: &Field, b: &[u8]) -> String {
-    if let Some((name, _)) = disc_values::reference_display(doc, &f.kind, b) {
-        return name;
+    if let Some(to) = tag_api::reference_target(&f.kind, b) {
+        return tag_api::display_name(doc, to);
     }
     let v = tag_api::value_of(doc, tag, at, f, b);
     words(&if field_row::is_angle(f) { field_row::degrees_json(&v) } else { v })
@@ -268,11 +268,16 @@ fn put_back(app: &mut App, line: &Line, actions: &mut Vec<Action>) {
 }
 
 /// Take the patch that holds a change in its package, or leave it out.
+#[cfg(feature = "native")]
 fn turn(app: &mut App, (package, id, on): &(String, String, bool)) {
     if let Err(why) = app.patches_edit(package, |list| ::workspace::patches::toggle(list, id, !on)) {
         app.error(why);
     }
 }
+
+/// No package holds a change in the browser.
+#[cfg(not(feature = "native"))]
+fn turn(_app: &mut App, _patch: &(String, String, bool)) {}
 
 /// What a row's menu was asked for.
 enum Did {
@@ -354,8 +359,10 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, id: TagId) {
 
     ui.set_cursor_screen_pos([x + space::ICON, mid(y, size::PANE_TOOLS, size::TOOL)]);
     tools(ui, cx.app, view, id, &mine, &shown, &counts, cx.actions);
+    #[cfg_attr(not(feature = "native"), allow(unused_mut))]
     let mut top = y + size::PANE_TOOLS;
     end_at(ui, [x, top]);
+    #[cfg(feature = "native")]
     if view.copied.is_some() {
         copied(ui, cx.app, view, w);
         top = ui.cursor_screen_pos()[1];
@@ -401,7 +408,7 @@ fn rows(ui: &Ui, app: &mut App, view: &mut View, shown: &[&Line], room: [f32; 2]
                         .does(&t.name)
                         .show(ui);
                     if hit.opened {
-                        actions.push(Action::Navigate(NavAction::Go { tag: *tag, path: None, element: None }));
+                        go_to_tag(app, *tag, actions);
                     } else if hit.clicked || hit.fold.is_some() {
                         fold = Some((*tag, hit.fold.unwrap_or(!open)));
                     }
@@ -479,9 +486,12 @@ fn tools(ui: &Ui, app: &mut App, view: &mut View, id: TagId, mine: &[Record], sh
     ui.same_line_with_spacing(0.0, 0.0);
     let from = holders(mine);
     let off = from.is_empty().then_some("No package holds a change of this tag");
+    #[cfg(not(feature = "native"))]
+    let off = off.map(|_| "Not in the browser: changes are saved into packages by h2studio");
     if Tool::new("tag-changes-copy", Icon::Copy, "Copy to another package", "Writes this tag's saved changes there as well").off(off).show(ui) {
         menu::open_below(ui, COPY, false);
     }
+    #[cfg(feature = "native")]
     if let Some(_list) = menu::popup(ui, COPY) {
         copy_rows(ui, app, view, id, &from);
     }
@@ -514,6 +524,7 @@ fn tools(ui: &Ui, app: &mut App, view: &mut View, id: TagId, mine: &[Record], sh
 }
 
 /// The packages this tag's saved changes can be copied to.
+#[cfg(feature = "native")]
 fn copy_rows(ui: &Ui, app: &mut App, view: &mut View, id: TagId, from: &[String]) {
     let packages = app.local_packages();
     let Some(tag) = edit_lines::tag_ref(app.shown_tags(), id) else { return };
@@ -537,6 +548,7 @@ fn copy_rows(ui: &Ui, app: &mut App, view: &mut View, id: TagId, from: &[String]
 }
 
 /// What the last copy did, and the way to make it a move.
+#[cfg(feature = "native")]
 fn copied(ui: &Ui, app: &mut App, view: &mut View, w: f32) {
     let Some((receipt, from, tag)) = view.copied.clone() else { return };
     let clean = receipt.clean();

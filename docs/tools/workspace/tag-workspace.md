@@ -302,6 +302,11 @@ tree supplies them. A Halo 2 donor must hold the tag as its main content (a
 map that holds only a variant of it is skipped, named), and a map that holds
 the tag already is skipped.
 
+A later patch of the same list can change a tag an earlier `new` one makes
+(`patches::resolve_after`). Its lines need no `from`: no map holds the tag, so
+there is no value to check them against. Studio's copies for a look with its
+own health are kept so ([model-tab.md](../../apps/studio/model-tab.md#a-look-with-its-own-health)).
+
 Before anything is written, `workspace::reach` walks the closure over each
 map the patch applies to, stopping at a tag the map holds: the tags added,
 the bytes of local raw resources copied in, the shared-cache pointers kept,

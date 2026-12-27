@@ -1,17 +1,18 @@
-//! The World strip's **Launch round** dialog (docs/apps/studio/editor-play.md,
-//! "Walk here and Launch") as pictures, at 1440x900 and 1100x760, in
-//! `<temp>/studio-package-shots/`: `launch-forge-<w>.png` (the open map
-//! variant's Forge row, no bots) and `launch-bots-<w>.png` (three bots, with
-//! their difficulty).
-use super::package_shots::{SIZES, click, shots};
+//! The toolbar's Play menu and what it plays the level as
+//! (docs/apps/studio/editor-play.md, "Walk here and Launch") as pictures,
+//! at 1440x900 and 1100x760, in `<temp>/studio-package-shots/`:
+//! `launch-forge-<w>.png` (the open map variant's Forge row) and
+//! `launch-bots-<w>.png` (three bots, and how well they play).
+use super::package_shots::{SIZES, click, label_of, shots};
 use super::*;
 use crate::app::forge_variants::{Open, Origin, tests::doc};
 use crate::app::{Action, App};
 use crate::play::pair::Request;
 use crate::play::testing::Temp;
+use crate::script::Step;
 
 #[test]
-fn the_launch_dialog_offers_forge_in_the_open_variant_and_bots() {
+fn the_play_menu_offers_forge_in_the_open_variant_and_the_setup_has_bots() {
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     for size in SIZES {
         let Some(mut h) = super::gate::renderer(size, 1.0) else {
@@ -19,8 +20,6 @@ fn the_launch_dialog_offers_forge_in_the_open_variant_and_bots() {
         };
         let w = size[0];
         let t = Temp::new(&format!("launch-shots-{w}"));
-        // A combo reports no label of its own: name it to the probe.
-        crate::probe::want(vec!["Difficulty##bots".to_owned()]);
         let mut app = App::new();
         app.set_data_root(t.0.join("data"));
         app.dispatch(Action::OpenSource(t.map("example")));
@@ -29,13 +28,18 @@ fn the_launch_dialog_offers_forge_in_the_open_variant_and_bots() {
         variant.base.map = app.loaded_map().expect("the example map is loaded").into();
         app.forge_variants.open = Some(Open::new("castle", Origin::Store, variant));
 
-        click(&mut h, &mut app, "###launch-level");
+        click(&mut h, &mut app, "##bar-play-more");
         h.screenshot(&mut app, 4, &shots().join(format!("launch-forge-{w}.png"))).unwrap();
-        let row = |h: &Headless| h.scene.items.iter().any(|i| i.label.contains("##launch-forge"));
-        assert!(row(&h), "{w}: the dialog has the Forge row");
+        assert_eq!(label_of(&h, "###menu-launch-forge"), "Launch in Forge: Castle###menu-launch-forge", "{w}");
+        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
 
         app.pairing.requests.push(Request::Bots(boot::editor_bots::Request::new(3, Default::default()).ok()));
+        h.frames(&mut app, 3).unwrap();
+        let setup = label_of(&h, "###bar-setup");
+        assert!(setup.contains("3 bots"), "{w}: {setup}");
+        click(&mut h, &mut app, "###bar-setup");
+        click(&mut h, &mut app, "###menu-bar-skill");
         h.screenshot(&mut app, 4, &shots().join(format!("launch-bots-{w}.png"))).unwrap();
-        assert!(h.scene.items.iter().any(|i| i.label.contains("Difficulty##bots")), "{w}: bots have a difficulty");
+        assert!(h.scene.find("###menu-Heroic").is_ok(), "{w}: bots have a skill");
     }
 }

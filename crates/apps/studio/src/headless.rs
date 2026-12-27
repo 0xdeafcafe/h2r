@@ -651,6 +651,9 @@ mod tag_head_shots;
 mod hud_screen_shots;
 
 #[cfg(all(test, unix))]
+mod training_screen_shots;
+
+#[cfg(all(test, unix))]
 mod tag_fixes_shots;
 
 #[cfg(all(test, unix))]
@@ -1139,7 +1142,6 @@ mod tests {
         let workspaces = [
             (Surface::UiScreens, "ui", ["screens-list", "screens-preview", "screens-inspector"]),
             (Surface::Hud, "hud", ["hud-list", "hud-preview", "hud-inspector"]),
-            (Surface::Textures, "textures", ["textures-list", "textures-canvas", "textures-inspector"]),
         ];
         h.frames(&mut app, 1).unwrap();
         let mut regions = None;
@@ -1157,10 +1159,6 @@ mod tests {
             }
             regions = Some(actual);
         }
-        app.close_front_page().unwrap();
-        h.frames(&mut app, 2).unwrap();
-        assert_eq!(app.surface(), Surface::Hud);
-        h.scene.find("win:###hud-preview").expect("the HUD behind Textures");
     }
 
     /// An item opened for review docks the Review pane under the World: it
@@ -1187,6 +1185,7 @@ mod tests {
 
     #[test]
     fn laptop_world_keeps_its_bar_in_one_row_and_its_right_end_whole() {
+        use crate::script::{Button, Step};
         let Some((_turn, mut h)) = headless_sized([900.0, 740.0]) else { return };
         let source = crate::app::map_cards_tests::Temp::new("laptop-world");
         let path = source.0.join("invented.map");
@@ -1202,13 +1201,22 @@ mod tests {
         for tab in &tabs[1..] {
             assert_eq!((tab[1], tab[3]), (tabs[0][1], tabs[0][3]), "unaligned tabs: {tabs:?}");
         }
-        let row = ["##world-snap", "###world-grid", "###world-view", "###world-show", "##world-light", "###world-lighting"]
+        let row = ["##world-more", "###world-view", "###world-show", "##world-light", "###world-lighting"]
             .map(|id| h.scene.find(&format!("tools-world>{id}")).unwrap().0);
         let bar = h.scene.find("win:tools-world").unwrap().0;
         for pair in row.windows(2) {
             assert!(pair[0][2] <= pair[1][0], "{row:?}");
         }
-        assert!(row[5][2] <= bar[2], "the right end of the bar is whole: {row:?} {bar:?}");
+        assert!(row[4][2] <= bar[2], "the right end of the bar is whole: {row:?} {bar:?}");
+        // What has no room is under the arrow, and works there.
+        assert!(h.scene.find("tools-world>###world-angle").is_err(), "no tool is cut in half");
+        h.step(&mut app, &Step::Click("tools-world>##world-more".into(), Button::Left)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        for id in ["###world-grid", "###world-angle", "###world-axes"] {
+            assert!(h.scene.find(id).is_ok(), "{id} is not under the arrow");
+        }
+        h.step(&mut app, &Step::Click("##world-snap".into(), Button::Left)).unwrap();
+        assert!(h.studio.viewport.snap.grid && h.studio.viewport.snap.angle);
     }
 
     #[test]
@@ -1228,7 +1236,7 @@ mod tests {
         app.dispatch(Action::Area(AreaAction::Edit(target)));
         let click = |label: &str| Step::Click(label.into(), Button::Left);
         h.frames(&mut app, 4).unwrap();
-        h.step(&mut app, &click("###viewport-mesh-Face")).unwrap();
+        h.step(&mut app, &click("pane-world-geometry>###mesh-mode-Face")).unwrap();
         let mesh = app.modeling.session.mesh(target).unwrap();
         assert_eq!(mesh.selection().mode(), SelectMode::Face);
         let original = mesh.vert_count();
@@ -1236,7 +1244,7 @@ mod tests {
             app.dispatch(action);
         }
         h.frames(&mut app, 2).unwrap();
-        h.step(&mut app, &click("###viewport-mesh-Extrude")).unwrap();
+        h.step(&mut app, &click("pane-world-geometry>###mesh-tool-Extrude")).unwrap();
         assert!(app.modeling.session.mesh(target).unwrap().vert_count() > original);
     }
 
@@ -1341,6 +1349,7 @@ mod tests {
             ("theme/", "the tokens"),
             ("ui/kit/tokens.rs", "the kit's tokens"),
             ("app/rig.rs", "a quaternion"),
+            ("ui/screens/rig/bench.rs", "a quaternion"),
             ("viewport.rs", "the viewport overlay"),
             ("app/pose.rs", "a quaternion"),
             ("api/pose/mod.rs", "a quaternion"),
@@ -1516,19 +1525,19 @@ mod tests {
             "##pane-sky",
             "##pane-light",
             "##level-rows",
-            "##world-properties",
             "##world-properties-level",
             "##world-properties-piece",
             "##world-properties-placed",
+            "##world-properties-seen",
+            "##world-properties-structure",
             "##world-properties-volume",
             "##water-pane",
             "##sky-pane",
             "##light-pane",
-            "##old-path",
+            "##path-pane",
             "##old-playtest",
             "##blockout-pane",
             "##mode-pane",
-            "##old-environment",
             "##pane-preview",
             "##pane-curve",
             "##pane-changes",
@@ -1576,8 +1585,8 @@ mod tests {
             "##command-pane-fields",
             "##empty-card",
             "##browser-rows",
-            // The Playtest lens's readiness report (`ui/playtest.rs`).
-            "##playtest-readiness",
+            // The World's Playtest pane.
+            "##world-playtest",
             // The foot panes' lists, each its own scroll, and the panes
             // themselves.
             "##pane-problems",
@@ -3194,13 +3203,13 @@ mod tests {
             assert!(app.home_front());
             assert_eq!(app.frame.body_drawn, Some("page:home"));
             h.scene.find("##document-tabs>###page-home").unwrap();
-            h.scene.find("win:##first-start").unwrap();
+            h.scene.find("win:screen-start").unwrap();
             h.scene.find("###get-started-open").unwrap();
-            // The library does not stand beside Home: asked for, it lies over the page.
-            assert!(!h.scene.windows.iter().any(|w| w.name.contains("tag-library")), "the library does not stand beside Home");
+            // The library does not stand beside the Start Page until it is asked for.
+            assert!(!h.scene.windows.iter().any(|w| w.name.contains("pane-start-library")), "the library does not stand beside the Start Page");
             app.show_library(None);
             h.frames(&mut app, 2).unwrap();
-            h.scene.find("tag-library>###tag-library-scope-0").unwrap();
+            h.scene.find("###library-scope").unwrap();
             assert!(app.home_front(), "showing the library changes no page");
             app.frame.library.fold();
             h.frames(&mut app, 1).unwrap();
@@ -3210,12 +3219,12 @@ mod tests {
         }
         // Changing scope alone keeps Home in front. Open an empty editor
         // too, so the state checks above always exercise real panels.
-        app.dispatch(Action::Show(crate::app::Surface::Textures));
+        app.dispatch(Action::Show(crate::app::Surface::UiScreens));
         h.frames(&mut app, 6).unwrap();
         check_panels(&app, &h);
-        for panel in [Panel::TextureList, Panel::TextureCanvas, Panel::TextureInspector] {
+        for (panel, kind) in [(Panel::ScreenList, Kind::Ready), (Panel::ScreenPreview, Kind::Empty), (Panel::ScreenInspector, Kind::Empty)] {
             assert!(seen.iter().any(|(_, p)| *p == panel), "{panel:?} was never checked");
-            assert_eq!(app.panel_state(panel).kind(), Kind::Empty);
+            assert_eq!(app.panel_state(panel).kind(), kind);
         }
     }
 
@@ -3517,13 +3526,16 @@ mod tests {
         assert_eq!(link.scope, crate::app::frame::Scope::Everywhere);
         // A plain click opens the primary editor. Here that editor is the field form.
         assert_eq!(link.lens, "primary");
+        // The tag's screen has the library as a pane; over Home it has the
+        // tool that goes to the open tag.
+        app.dispatch(Action::ShowHome);
+        app.show_library(None);
+        h.frames(&mut app, 4).unwrap();
         h.step(&mut app, &Step::Click("##tag-explorer-reveal".into(), Button::Left)).unwrap();
         h.frames(&mut app, 3).unwrap();
         assert!(!app.frame.tags_home.by_type, "the tree it reveals in is by folder");
         assert!(h.studio.library.is_open("objects") && h.studio.library.is_open("objects\\weapons"));
         assert!(h.scene.items.iter().any(|i| i.label.contains(row)), "the tree row is drawn");
-        h.scene.find("win:bench-head").unwrap();
-
     }
 
     /// The Problems panel lists the rows it was given, and a double-click

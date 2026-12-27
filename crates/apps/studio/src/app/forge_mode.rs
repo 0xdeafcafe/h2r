@@ -120,7 +120,7 @@ pub fn refusal(action: &Action) -> Option<&'static str> {
         | Action::NameVolume { .. }
         | Action::LinkBsp(_)
         | Action::RemoveVolume(..) => HIDDEN[6].1,
-        Action::BuildGround | Action::Encounter(_) => HIDDEN[4].1,
+        Action::BuildGround | Action::Encounter(_) | Action::Creature(_) => HIDDEN[4].1,
         Action::Script(_) | Action::Cinematic(_) => HIDDEN[3].1,
         Action::Bsp(_) | Action::Model(_) | Action::SetAllowUnverifiedGeometry(_) | Action::SetAllowGrowth(_) => GEOMETRY,
         Action::Area(AreaAction::Mode(AreaMode::Geometry) | AreaAction::Edit(_)) => GEOMETRY,
@@ -175,7 +175,7 @@ pub fn method_refusal(method: &str) -> Option<&'static str> {
     if matches!(method, "tag.set" | "tag.reset" | "tag.level.clear" | "tag.level.move" | "tag.take" | "tag.import" | "tag.new_from")
         || matches!(method, "string_id.new" | "string_id.rename" | "string_id.merge")
         || method.starts_with("tag.block.")
-        || matches!(method, "anim.graph.edit" | "effect.edit" | "effect.paste" | "effect.start" | "rig.bones" | "rig.markers" | "model.damage.set" | "shader.edit")
+        || matches!(method, "anim.graph.edit" | "effect.edit" | "effect.paste" | "effect.start" | "rig.bones" | "rig.markers" | "model.damage.set" | "model.look.own_health" | "shader.edit")
     {
         return Some(HIDDEN[2].1);
     }

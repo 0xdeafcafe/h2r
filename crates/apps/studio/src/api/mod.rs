@@ -85,7 +85,7 @@ mod game_type_script;
 mod geometry;
 mod history;
 mod hud;
-mod hud_kit;
+pub(crate) mod hud_kit;
 mod image_gen;
 mod asset_maker;
 mod codex;
@@ -131,6 +131,7 @@ mod world_pick;
 pub(crate) use blockout_doc::{default_gauges as blockout_default_gauges, load as blockout_load};
 mod mirror;
 mod model_damage;
+mod model_looks;
 mod try_it;
 pub(crate) mod models;
 mod names;
@@ -158,12 +159,14 @@ mod tune;
 mod director;
 mod playlists;
 mod playtest;
+mod training;
 pub(crate) mod scenario;
 pub(crate) mod camera_track;
 pub(crate) mod cinematic_authored;
 pub(crate) mod cinematic_marks;
 pub(crate) mod cinematic_curves;
 pub(crate) mod cinematics;
+pub(crate) mod creatures;
 pub(crate) mod encounters;
 pub(crate) mod events;
 mod mix;
@@ -176,6 +179,7 @@ mod shell_capture;
 pub mod server;
 pub(crate) mod sound;
 mod lsnd;
+mod lips;
 mod lipsync;
 mod string_ids;
 mod strings;
@@ -221,18 +225,8 @@ mod tests;
 
 pub(crate) use history::history_command;
 pub(crate) use siege::map_of as siege_map_of;
-pub(crate) use hud_kit::{draft as kit_draft, kit_file, list as kit_list, read_json as kit_read};
+pub(crate) use hud_kit::list as kit_list;
 
-/// The Diff of a bench's stage (`bench.compare`): the difference picture of
-/// two PNGs, written to `out`, and the counts.
-pub(crate) fn bench_diff(draft: &std::path::Path, game: &std::path::Path, out: &std::path::Path) -> Result<serde_json::Value, String> {
-    let params = serde_json::json!({
-        "draft": draft.display().to_string(),
-        "game": game.display().to_string(),
-        "out": out.display().to_string(),
-    });
-    bench_compare::call(&P(&params)).map_err(|e| e.message)
-}
 pub use params::P;
 pub(crate) use params::block_name;
 pub use seams::Provider;
@@ -363,7 +357,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SESSION_SAFE_START,
-        "Answer the safe start ick offers after a run that did not end, as Home's buttons do: safe keeps the default layout and starts no game (the held session is dropped and the next clean close writes over it), restore applies the session the crashed run left. REFUSED when no safe start is on offer (session.status safe_start is null)",
+        "Answer the safe start ick offers after a run that did not end, as the Start page's buttons do: safe keeps the default layout and starts no game (the held session is dropped and the next clean close writes over it), restore applies the session the crashed run left. REFUSED when no safe start is on offer (session.status safe_start is null)",
         r#"{"choice":"safe|restore"}"#,
         r#"{"choice":"safe|restore","restored":"boolean (a held session was applied)","tool":"string","home":"boolean"}"#,
         r#"{"choice":"safe"}"#,
@@ -377,7 +371,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::GET_STARTED_CONTINUE,
-        "Home's Continue: check the held session and reopen it (App::continue_session). The game is never started and its own window never reopened. REFUSED with the blockers when it does not check out, or when no session is held; the session stays held until its level lands",
+        "The Start page's Carry on: check the held session and reopen it (App::continue_session). The game is never started and its own window never reopened. REFUSED with the blockers when it does not check out, or when no session is held; the session stays held until its level lands",
         "{}",
         r#"{"continue":"the plan it applied, as get_started.read words it","home":"boolean","tool":"string"}"#,
         "{}",
@@ -1259,7 +1253,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_DIALOG,
-        "Open (`open` true, the default) or close a dialog by `id` (shell.dialogs lists them), as its menu item and its Cancel do. A tool's id (make, image-editor, model-editor, history, clouds, shortcuts) opens or closes its page of the strip, one tab each. A dialog whose state ick holds switches at once; the window's own popups (Scenarios, Open package, About) are queued for its next frame (`open` then says what was asked) and REFUSED without a window. `fields` presets the New scenario dialog: `name`, `kind` (multiplayer or campaign) and `starter` (a map.templates name). Press its Build with map.new",
+        "Open (`open` true, the default) or close a dialog by `id` (shell.dialogs lists them), as its menu item and its Cancel do. A tool's id (make, history, clouds, shortcuts) opens or closes its page of the strip, one tab each. A dialog whose state ick holds switches at once; the window's own popups (Scenarios, Open package, About) are queued for its next frame (`open` then says what was asked) and REFUSED without a window. `fields` presets the New scenario dialog: `name`, `kind` (multiplayer or campaign) and `starter` (a map.templates name). Press its Build with map.new",
         r#"{"id":"string (play-setup, command-bar, new-map, new-asset, lightmaps, imports, new-tag, scenarios, open-package or about)","open?":"boolean (default true)","fields?":"{name?,kind?,starter?} for new-map or {query?,mode?:all|agent} for command-bar"}"#,
         r#"{"id":"string","open":"boolean","queued":"string"}"#,
         r#"{"id":"new-map","fields":{"name":"Hill","starter":"empty"}}"#,
@@ -1892,6 +1886,7 @@ impl Api {
         // each frame.
         app.poll_workspace();
         app.poll_jobs();
+        app.training_tick();
         // Outside editors' saves, as the window polls them each frame.
         app.poll_external(std::time::Instant::now());
         true
@@ -2160,8 +2155,8 @@ impl Api {
     }
 }
 
-/// `get_started.read` and `get_started.continue`: Home's state and
-/// its Continue (`ui/workspace/get_started.rs`, `app/restore.rs`).
+/// `get_started.read` and `get_started.continue`: the Start Page's state and
+/// its Carry on (`ui/screens/start/`, `app/restore.rs`).
 fn get_started(app: &mut App, method: &str) -> Reply {
     match method {
         m::GET_STARTED_READ => Ok(json!({
@@ -2182,7 +2177,7 @@ fn get_started(app: &mut App, method: &str) -> Reply {
     }
 }
 
-/// `session.safe_start`: Home's Start safe ([`App::keep_safe_start`]) or
+/// `session.safe_start`: The Start Page's Start safe ([`App::keep_safe_start`]) or
 /// Restore last session ([`App::restore_after_crash`]).
 fn safe_start(app: &mut App, p: &P) -> Reply {
     let choice = p.str("choice")?;

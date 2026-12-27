@@ -28,6 +28,7 @@ mod blockout_tests;
 mod game_tests;
 mod stage_tests;
 mod playtest_tests;
+mod training_tests;
 mod image_gen_tests;
 #[cfg(unix)] // fakes Codex with a Unix-permission script (codex_link::tests)
 mod new_asset_tests;
@@ -47,6 +48,7 @@ mod patches_tests;
 mod bench_tests;
 mod world_tests;
 mod encounters_tests;
+mod creatures_tests;
 mod events_tests;
 mod mix_tests;
 mod names_tests;
@@ -592,7 +594,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             std::fs::write(&map, super::sound::tests::mouth_map()).unwrap();
             c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
         }
-        m::SOUND_MOUTH => {
+        m::SOUND_MOUTH | m::LIPS_VIEW | m::LIPS_DO | m::LIPS_LINES => {
             // The same sound with a mouth curve on permutation 0.
             let map = t.path("mouth.map");
             std::fs::write(&map, super::sound::tests::mouth_map()).unwrap();
@@ -924,6 +926,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::CINEMATIC_FLAG_REMOVE
         | m::CINEMATIC_TITLE_SET
         | m::CINEMATIC_TITLE_REMOVE => cinematic_authoring_tests::setup(api, app, t, name),
+        m::CREATURE_LIST | m::CREATURE_KINDS | m::CREATURE_SELECT | m::CREATURE_EDIT | m::CREATURE_TOOL => creatures_tests::level(api, app, t),
         m::ENCOUNTERS_LIST | m::ENCOUNTERS_SELECT | m::ENCOUNTERS_EDIT | m::ENCOUNTERS_CHECK | m::ENCOUNTERS_LIVE => {
             // The invented campaign encounter (two squads, one zone).
             let map = t.path("encounters.map");
@@ -1093,7 +1096,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                 c(m::BITMAP_SPRITE_ADD, json!({"bitmap": "floor", "sequence": 0}));
             }
         }
-        m::IMAGE_GENERATE | m::IMAGE_EDIT | m::IMAGE_VARIATIONS | m::IMAGE_RESULT | m::IMAGE_APPLY | m::IMAGE_ACCEPT | m::IMAGE_DISCARD | m::IMAGE_REFIT => {
+        m::IMAGE_GENERATE | m::IMAGE_EDIT | m::IMAGE_VARIATIONS | m::IMAGE_RESULT | m::IMAGE_APPLY | m::IMAGE_ACCEPT | m::IMAGE_DISCARD | m::IMAGE_STOP | m::IMAGE_REFIT => {
             // The invented textured map's floor is the slot; the fake
             // source draws the picture (never the real generator).
             let map = t.path("textured.map");
@@ -1180,8 +1183,11 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             m::TAG_EXPORT,
             json!({"tag": "itmc", "out": t.path("out/kit.h2tag").display().to_string()}),
         ),
+        // The training examples meet a run of one finished step, over rounds
+        // that are written down, and a saved clanker.
+        _ if name.starts_with("train.") => training_tests::example(name, app, t),
         // The kit methods' examples meet a kit HUD of a temporary checkout.
-        m::HUD_KIT_LIST | m::HUD_KIT_READ | m::HUD_KIT_SET | m::HUD_KIT_NEW | m::HUD_KIT_RENDER => {
+        m::HUD_KIT_LIST | m::HUD_KIT_READ | m::HUD_KIT_SET | m::HUD_KIT_REVERT | m::HUD_KIT_NEW | m::HUD_KIT_RENDER => {
             hud_kit_tests::kit_example(api, app, t);
         }
         m::UI_SELECT
@@ -1318,9 +1324,12 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         // The Model tab's fixture: the two-bone model with a second
         // permutation and an hlmt variant (api/anim/player_tests.rs).
         m::MODEL_SETUP_READ | m::MODEL_SETUP_SET | m::MODEL_DAMAGE_READ | m::MODEL_DAMAGE_SET | m::MODEL_DAMAGE_HIT
-        | m::ANIM_PLAY | m::ANIM_SAMPLE | m::ANIM_PORT => {
+        | m::MODEL_LOOK_OWN_HEALTH | m::MODEL_LOOK_USERS | m::ANIM_PLAY | m::ANIM_SAMPLE | m::ANIM_PORT => {
             let map = t.path("model.map");
             std::fs::write(&map, super::anim::tests::anim_map_with(true, true)).unwrap();
+            if name == m::MODEL_LOOK_OWN_HEALTH {
+                app.edits_to_target();
+            }
             app.dispatch(Action::OpenSource(map));
             // The fixture's model has no damage: its first list grows.
             if name == m::MODEL_DAMAGE_SET {
@@ -2561,7 +2570,7 @@ fn every_method_in_methods_has_a_test() {
                         | m::INSPECT_TIME
                         // A cloud parameter goes to a game (api/tests/world_tests.rs).
                         | m::CLOUDS_SET
-                        // So does a Environment tool dial, and a save reads the game's layer.
+                        // So does a Sky tool dial, and a save reads the game's layer.
                         | m::LIGHT_SET
                         | m::CLOUDS_SAVE
                         // The invented map has no clds tag (env_tests.rs gives it one).
@@ -2799,6 +2808,8 @@ fn every_method_in_methods_has_a_test() {
             // No game type is ready on this test's map (`playtest_tests`
             // readies one and plays it on a fake runner).
             (None, Err(e)) if d.name == m::PLAYTEST_RUN && e.code == code::REFUSED => {}
+            // A clanker is seated in a paired game (`training_tests`).
+            (None, Err(e)) if d.name == m::TRAIN_PLAY && e.code == code::REFUSED => {}
             // A grant binds on the agent listener only (`scope_tests`).
             (None, Err(e)) if d.name == m::SESSION_BIND && e.code == code::REFUSED => {}
             // No run was left unended here (`gate1_tests` offers a safe start).
@@ -5155,7 +5166,7 @@ fn placement_chain_uses_the_current_tag_document_and_stops_at_cycles() {
 }
 
 #[test]
-fn placement_inspector_and_tag_set_make_identical_documents_and_saves() {
+fn a_field_and_tag_set_make_identical_documents_and_saves() {
     let window = Temp::new("inspector-tag");
     let socket = Temp::new("inspector-api");
     let mut ui = crate::app::tag_tests::placement_app(&window.0);
@@ -5168,8 +5179,8 @@ fn placement_inspector_and_tag_set_make_identical_documents_and_saves() {
     let t = ui.tags.tag(root).unwrap();
     let f = &ui.tags.layout(root).unwrap().fields[0];
     let action = crate::fields::write_action(root, t.address + f.offset, 4.25f32.to_le_bytes().to_vec(), &f.name);
-    ui.dispatch(crate::ui::inspector::tag_action(action));
-    ui.dispatch(crate::ui::inspector::tag_action(Action::Tag(crate::app::TagAction::Seal)));
+    ui.dispatch(action);
+    ui.dispatch(Action::Tag(crate::app::TagAction::Seal));
     call(&mut api, &mut agent, m::TAG_SET, json!({"tag":"weap", "path":"speed", "value":4.25}));
 
     assert_eq!(ui.tags.patches(), agent.tags.patches());
@@ -5216,7 +5227,7 @@ fn reference_jump_and_history_restore_the_tag_and_field() {
     assert_eq!(before["selected"], pick);
 
     let jump = crate::fields::reference_action(Some(&[weapon]), "", "model", model);
-    app.perform(crate::ui::inspector::tag_action(jump), false).unwrap();
+    app.perform(jump, false).unwrap();
     let arrived = call(&mut api, &mut app, m::NAV_STATUS, json!({}));
     assert_eq!(arrived["selected"], pick);
     assert_eq!(arrived["tag"], scenario::tag_id(model));

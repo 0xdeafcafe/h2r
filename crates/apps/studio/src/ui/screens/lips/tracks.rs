@@ -1,0 +1,484 @@
+//! The pane under the face: the line's loudness, its words, the shapes they
+//! need and the curve the game plays, on the kit's timeline, with the
+//! buttons that play them over it.
+
+use std::collections::BTreeSet;
+
+use dear_imgui_rs::{Key as Press, MouseButton, StyleVar, Ui};
+use map::TagId;
+use sound_edit::words::Shape;
+
+use super::{act, go, let_go, part, tell, toggle};
+use crate::app::App;
+use crate::app::frame::plural;
+use crate::app::lips::{self, Act, By, HZ, Showing, Take};
+use crate::ui::kit::button::Tool;
+use crate::ui::kit::card::{Card, SMALL};
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::timeline::{Clip, Clock, Hit, Item, Key, Span, Timeline, Track, ink};
+use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::{bar, tabs};
+use crate::ui::shell::Cx;
+
+/// How tall the pane starts.
+pub(super) const HIGH: f32 = 312.0;
+/// How tall the curve starts.
+const CURVE: f32 = 64.0;
+const TICK: f32 = 1.0 / HZ;
+
+const SOUND: u32 = 1;
+const WORDS: u32 = 2;
+const SHAPES: u32 = 3;
+const OPEN: u32 = 4;
+
+/// The number of a shape's bar: its word above, its place in the word below.
+const PIECE: u32 = 1 << 20;
+const IN_WORD: u32 = 6;
+
+const MENU: &str = "##lips-menu";
+const MOUTHS: &str = "##lips-mouths";
+/// Mouths in a row.
+const ACROSS: usize = 3;
+
+const TIMES: [(&str, &str); 2] = [("Seconds", "Writes times in seconds"), ("Frames", "Writes times in ticks of the mouth, 30 a second")];
+
+/// A shape as a person says it, its letters, and what the lips do.
+pub(super) fn named(shape: Shape) -> (&'static str, &'static str, &'static str) {
+    match shape {
+        Shape::Closed => ("M, as in map", "m, b, p", "The lips are pressed"),
+        Shape::Open => ("A, as in cat", "a", "The jaw goes all the way down"),
+        Shape::Round => ("O, as in you", "o, u, w", "The lips go forward"),
+        Shape::Teeth => ("F, as in five", "f, v", "The lower lip is under the teeth"),
+        Shape::Wide => ("E, as in see", "e, i, s", "The corners go out"),
+    }
+}
+
+/// What a bar stands for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Bar {
+    Sound,
+    Word(usize),
+    Piece(usize, usize),
+}
+
+impl Bar {
+    fn id(self) -> u32 {
+        match self {
+            Bar::Sound => 0,
+            Bar::Word(n) => 1 + n as u32,
+            Bar::Piece(n, piece) => PIECE + ((n as u32) << IN_WORD) + piece as u32,
+        }
+    }
+
+    fn of(id: u32) -> Self {
+        match id {
+            0 => Bar::Sound,
+            n if n < PIECE => Bar::Word(n as usize - 1),
+            n => Bar::Piece(((n - PIECE) >> IN_WORD) as usize, ((n - PIECE) & ((1 << IN_WORD) - 1)) as usize),
+        }
+    }
+}
+
+/// What is picked: a word, a piece of it, and keys.
+type Picked = (Option<usize>, Option<usize>, BTreeSet<usize>);
+
+fn picked(app: &App) -> Picked {
+    (app.lips.word, app.lips.piece, app.lips.keys.clone())
+}
+
+fn items((word, piece, keys): &Picked) -> BTreeSet<Item> {
+    let bar = word.map(|w| piece.map_or(Bar::Word(w), |p| Bar::Piece(w, p)));
+    bar.map(|b| Item::Clip(b.id())).into_iter().chain(keys.iter().map(|k| Item::Key(*k as u32))).collect()
+}
+
+/// Pick word `n` alone and put the playhead on it.
+pub(super) fn pick_word(app: &mut App, s: &Showing, n: usize) {
+    let Some(word) = s.sheet.words.get(n) else { return };
+    (app.lips.word, app.lips.piece) = (Some(n), None);
+    app.lips.keys.clear();
+    go(app, s, lips::secs(word.from));
+}
+
+/// Take away the keys picked.
+pub(super) fn delete(app: &mut App) {
+    if app.lips.keys.is_empty() && app.lips.word.is_some() {
+        tell(app, Err("A word goes when it is taken out of The words".to_owned()));
+    } else {
+        act(app, &Act::Unkey {});
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Tracks {
+    of: Option<(TagId, Take)>,
+    span: Span,
+    /// How tall the curve was made.
+    high: Option<f32>,
+    /// What was picked when the timeline last looked.
+    was: Picked,
+    /// What the menu that is open is of, and when it was asked at.
+    menu: (Option<Item>, f32),
+    /// A shape was pressed: let go of where it is, it asks for another.
+    pressed: bool,
+}
+
+impl Tracks {
+    /// The timeline has a track picked: it answers K itself.
+    pub(super) fn answers_k(&self) -> bool {
+        self.span.picked.iter().any(|i| matches!(i, Item::Track(_)))
+    }
+
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, s: &Showing) {
+        let ui = cx.ui;
+        let [x, y] = ui.cursor_screen_pos();
+        let [w, h] = cx.room;
+        let of = Some((s.id, s.take));
+        if self.of != of {
+            *self = Self { of, high: self.high, ..Self::default() };
+        }
+        let app = &mut *cx.app;
+        bar::ground(ui, w, size::TOOLBAR);
+        bar::ends(ui, w, size::TOOL, |end| match end {
+            bar::End::Left => self.left(ui, app, s),
+            bar::End::Right => {
+                if Tool::new("lips-fit", Icon::Fit, "Show all of it", "Puts the whole line in sight").key(Bound::Panel("Show all of it")).show(ui) {
+                    self.span.fit();
+                }
+            }
+        });
+        ui.set_cursor_screen_pos([x, y + size::TOOLBAR]);
+        self.follow(ui, app);
+        if cx.focused && super::free(ui) && ui.is_key_pressed_with_repeat(Press::Escape, false) && !ui.is_mouse_down(MouseButton::Left) {
+            let_go(app);
+        }
+        for hit in self.show(ui, app, s, [w, (h - size::TOOLBAR).max(1.0)]) {
+            self.hit(ui, app, s, hit);
+        }
+        if !ui.is_mouse_down(MouseButton::Left) && std::mem::take(&mut self.pressed) {
+            menu::open_here(ui, MOUTHS);
+        }
+        if let Some(_menu) = menu::here(ui, MENU) {
+            self.rows(ui, app, s);
+        }
+        if let Some(_mouths) = menu::here(ui, MOUTHS) {
+            mouths(ui, app, s);
+        }
+    }
+
+    /// Take over what was picked elsewhere, and where the playhead is.
+    fn follow(&mut self, ui: &Ui, app: &App) {
+        if !self.span.scrubbing() {
+            self.span.head = app.lips.head;
+        }
+        // A key that is dragged keeps its number until it is let go.
+        let now = picked(app);
+        if ui.is_mouse_down(MouseButton::Left) || self.was == now {
+            return;
+        }
+        self.span.picked = items(&now);
+        self.was = now;
+    }
+
+    fn show(&mut self, ui: &Ui, app: &App, s: &Showing, room: [f32; 2]) -> Vec<Hit> {
+        let sheet = &s.sheet;
+        let open = s.why.is_none();
+        let name = s.name();
+        let long = format!("{:.2} s", s.length);
+        let missed = sheet.words.iter().filter(|w| !w.heard).count();
+        let fitted = match (sheet.words.len(), missed) {
+            (0, _) => "none yet".to_owned(),
+            (_, 0) => "fitted".to_owned(),
+            (_, n) => format!("{n} not heard"),
+        };
+        let keys = app.lips.keys_shown(s);
+        let count = if sheet.by == By::Sound { "as it came".to_owned() } else { plural(keys.len(), "key", "keys") };
+        let bar = |bar: Bar, name, does, from: f64, to: f64, colour| Clip {
+            id: bar.id(),
+            from: lips::secs(from),
+            to: lips::secs(to),
+            name,
+            does,
+            colour,
+            moves: open && bar != Bar::Sound,
+            trims: [open && bar != Bar::Sound; 2],
+            ..Clip::default()
+        };
+        let words = sheet.words.iter().enumerate().map(|(n, w)| {
+            let (does, colour) = if w.heard {
+                ("Drag it to where it is said. Its shapes go with it", ink::LIGHT)
+            } else {
+                ("Not heard here: nothing in the sound was found for it. Drag it to where it is said", t::GOLD)
+            };
+            bar(Bar::Word(n), w.text.as_str(), does, w.from, w.to, colour)
+        });
+        let shapes = sheet.words.iter().enumerate().flat_map(|(n, w)| w.pieces.iter().enumerate().map(move |p| (n, p)));
+        let used = sheet.by == By::Words;
+        let shapes = shapes.map(|(n, (i, p))| Clip { faint: !used, ..bar(Bar::Piece(n, i), p.letters.as_str(), named(p.shape).0, p.from, p.to, ink::THING) });
+        let line: Vec<[f32; 2]> = s.curve.iter().enumerate().map(|(n, b)| [lips::secs(n as f64), f32::from(*b) / 255.0]).collect();
+        let loud = s.wave.as_deref().unwrap_or_default();
+        let tracks = [
+            Track {
+                id: SOUND,
+                icon: Some(Icon::Sound),
+                name,
+                does: "How loud the line is",
+                note: &long,
+                clips: vec![Clip { to: s.length, ..bar(Bar::Sound, "", "The line", 0.0, 0.0, ink::SOUND) }],
+                wave: loud,
+                wrong: s.wave.as_ref().err().map(String::as_str),
+                ..Track::default()
+            },
+            Track { id: WORDS, icon: Some(Icon::Text), name: "Words", does: "Each word where it is said", note: &fitted, clips: words.collect(), ..Track::default() },
+            Track {
+                id: SHAPES,
+                icon: Some(Icon::Mouth),
+                name: "Mouth shapes",
+                does: "The shape each part of a word needs. They are the mouth's once it is drawn From the words",
+                note: if used { "from the words" } else if sheet.words.is_empty() { "" } else { "not used" },
+                clips: shapes.collect(),
+                ..Track::default()
+            },
+            Track {
+                id: OPEN,
+                icon: Some(Icon::Curve),
+                name: "Mouth open",
+                does: "How far open the mouth is: the curve the game plays",
+                note: if sheet.by == By::Words || sheet.by == By::Loudness { sheet.by.words() } else { &count },
+                high: self.high.unwrap_or(CURVE),
+                keys: keys.iter().map(|(id, k)| Key { id: *id, at: lips::secs(k.tick as f64), value: Some(k.value) }).collect(),
+                lines: vec![line],
+                ends: Some(["100%", "0%"]),
+                ..Track::default()
+            },
+        ];
+        let timeline = Timeline {
+            id: "lips",
+            length: s.length.max(TICK),
+            clock: if app.lips.frames { Clock::Frames(HZ) } else { Clock::Seconds },
+            step: TICK,
+            tracks: &tracks,
+            marks: &[],
+            range: app.lips.range,
+            snap: app.lips.snap,
+            takes: None,
+            off: None,
+        };
+        timeline.show(ui, room, &mut self.span)
+    }
+
+    fn hit(&mut self, ui: &Ui, app: &mut App, s: &Showing, hit: Hit) {
+        let run = Some(app.lips.run());
+        match hit {
+            Hit::Head { at, .. } => go(app, s, at),
+            Hit::Play => toggle(app),
+            Hit::Range(range) => app.lips.range = range.and_then(|r| part(r, s.length)),
+            Hit::Picked => self.picked(ui, app),
+            Hit::High { high, .. } => self.high = Some(high),
+            Hit::Menu { on, at } => {
+                self.menu = (on, at);
+                menu::open_here(ui, MENU);
+            }
+            Hit::Open(Item::Clip(id)) => match Bar::of(id) {
+                Bar::Word(n) => pick_word(app, s, n),
+                Bar::Piece(..) => menu::open_here(ui, MOUTHS),
+                Bar::Sound => go(app, s, 0.0),
+            },
+            Hit::Open(Item::Key(tick)) => go(app, s, lips::secs(f64::from(tick))),
+            Hit::Delete => delete(app),
+            Hit::Duplicate => tell(app, Err("A word is there once for each time it is written under The words".to_owned())),
+            Hit::AddKey { track: OPEN, at, value } => {
+                act(app, &Act::Open { at: Some(lips::tick_at(at + TICK * 0.5).min(s.ticks().saturating_sub(1))), open: value.unwrap_or_else(|| s.open(at)) });
+            }
+            Hit::AddKey { .. } => tell(app, Err("Mouth open is the track with keys".to_owned())),
+            Hit::KeysMoved { keys, done } => {
+                let to: Vec<_> = keys.iter().map(|k| (k.id, k.at, k.value)).collect();
+                let moved = app.lips_keys_moved(s, &to, done);
+                tell(app, moved);
+            }
+            Hit::Moved { mut clips, .. } => {
+                self.pressed = false;
+                // The first in the way goes first, to make room for the rest.
+                clips.sort_by(|a, b| a.1.total_cmp(&b.1));
+                if clips.last().is_some_and(|(id, at)| ends(s, Bar::of(*id)).is_some_and(|e| *at > lips::secs(e[0]))) {
+                    clips.reverse();
+                }
+                for (id, at) in clips {
+                    // As long as it is, from its new start.
+                    let Some([from, to]) = ends(s, Bar::of(id)) else { continue };
+                    let at = f64::from(at * HZ);
+                    let _said = app.lips_act_in(&placed(Bar::of(id), at, at + to - from), run);
+                }
+            }
+            Hit::Trimmed { clip, from, to, .. } => {
+                self.pressed = false;
+                if ends(s, Bar::of(clip)).is_some() {
+                    let _said = app.lips_act_in(&placed(Bar::of(clip), f64::from(from * HZ), f64::from(to * HZ)), run);
+                }
+            }
+            // Nothing here folds, fades, is muted or takes a thing dropped.
+            _ => {}
+        }
+    }
+
+    /// Pick what was picked here for the rest of the page too.
+    fn picked(&mut self, ui: &Ui, app: &mut App) {
+        let bench = &mut app.lips;
+        (bench.word, bench.piece) = (None, None);
+        bench.keys.clear();
+        self.pressed = false;
+        for item in &self.span.picked {
+            match item {
+                Item::Key(tick) => {
+                    bench.keys.insert(*tick as usize);
+                }
+                Item::Clip(id) => match Bar::of(*id) {
+                    Bar::Word(n) => (bench.word, bench.piece) = (Some(n), None),
+                    Bar::Piece(n, piece) => {
+                        (bench.word, bench.piece) = (Some(n), Some(piece));
+                        self.pressed = ui.is_mouse_clicked(MouseButton::Left);
+                    }
+                    Bar::Sound => {}
+                },
+                Item::Track(_) => {}
+            }
+        }
+        // Several at once are moved, not changed.
+        if self.span.picked.len() > 1 {
+            self.pressed = false;
+        }
+        self.was = picked(app);
+    }
+
+    fn rows(&self, ui: &Ui, app: &mut App, s: &Showing) {
+        let off = s.why.as_deref();
+        let (on, at) = self.menu;
+        if matches!(on, Some(Item::Clip(id)) if matches!(Bar::of(id), Bar::Piece(..))) {
+            for (shape, (name, _, does)) in Shape::ALL.map(|s| (s, named(s))) {
+                let is = picked_shape(app, s) == Some(shape);
+                if MenuRow::new(name, name).does(does).radio(is).off(off).show(ui) {
+                    set_shape(app, shape);
+                }
+            }
+            menu::rule(ui);
+        }
+        let none = off.or(s.sheet.text.trim().is_empty().then_some("Write what is said under The words first"));
+        if MenuRow::new("lips-menu-fit", "Fit the words again").does("Puts each word where it is heard").icon(Icon::Text).off(none).show(ui) {
+            act(app, &Act::Fit {});
+        }
+        if MenuRow::new("lips-menu-key", "Key it here").does("Keeps the mouth as open as it is here").icon(Icon::Key).key(Bound::Panel("Key how open it is here")).off(off).show(ui) {
+            act(app, &Act::Open { at: Some(lips::tick_at(at).min(s.ticks().saturating_sub(1))), open: s.open(at) });
+        }
+        let none = off.or(app.lips.keys.is_empty().then_some("Pick the keys first"));
+        if MenuRow::new("lips-menu-unkey", "Take the keys away").does("The keys picked").icon(Icon::Delete).key(Bound::Panel("Take away the keys picked")).danger().off(none).show(ui) {
+            act(app, &Act::Unkey {});
+        }
+    }
+
+    /// The buttons over the tracks.
+    fn left(&mut self, ui: &Ui, app: &mut App, s: &Showing) {
+        let off = s.why.as_deref();
+        if Tool::new("lips-start", Icon::ToStart, "To the start", "Puts the playhead where the line starts").key(Bound::Panel("To the start")).show(ui) {
+            go(app, s, 0.0);
+        }
+        bar::next(ui);
+        let unheard = s.wave.as_ref().err().map(String::as_str);
+        let (face, name, does) = if app.lips_playing() { (Icon::Pause, "Pause", "Stops here") } else { (Icon::Play, "Play", "Says the line here, on the face") };
+        if Tool::new("lips-play", face, name, does).key(Bound::Panel("Play it here, or stop")).off(unheard).show(ui) {
+            toggle(app);
+        }
+        bar::next(ui);
+        if Tool::new("lips-end", Icon::ToEnd, "To the end", "Puts the playhead where the line ends").key(Bound::Panel("To the end")).show(ui) {
+            go(app, s, s.length);
+        }
+        bar::next(ui);
+        if Tool::new("lips-loop", Icon::Repeat, "Go round", "Starts again at the end, or at the end of the part marked").switch(app.lips.looping).show(ui) {
+            app.lips.looping = !app.lips.looping;
+            // What plays goes on with it.
+            if app.lips_playing() {
+                go(app, s, app.lips.head);
+            }
+        }
+        bar::gap(ui);
+        if Tool::new("lips-key", Icon::Key, "Key it here", "Keeps the mouth as open as it is here").key(Bound::Panel("Key how open it is here")).off(off).show(ui) {
+            act(app, &Act::Open { at: None, open: s.open(app.lips.head) });
+        }
+        bar::next(ui);
+        if Tool::new("lips-snap", Icon::Snap, "Snap", "What is dragged catches on the words, the keys and the playhead").switch(app.lips.snap).show(ui) {
+            app.lips.snap = !app.lips.snap;
+        }
+        bar::gap(ui);
+        if let Some(n) = tabs::switch(ui, "lips-times", &TIMES, usize::from(app.lips.frames)) {
+            app.lips.frames = n == 1;
+        }
+    }
+}
+
+/// From where to where `bar` is, in ticks.
+fn ends(s: &Showing, bar: Bar) -> Option<[f64; 2]> {
+    match bar {
+        Bar::Sound => None,
+        Bar::Word(n) => s.sheet.words.get(n).map(|w| [w.from, w.to]),
+        Bar::Piece(n, i) => s.sheet.words.get(n)?.pieces.get(i).map(|p| [p.from, p.to]),
+    }
+}
+
+/// What puts `bar` from `from` to `to`.
+fn placed(bar: Bar, from: f64, to: f64) -> Act {
+    let (from, to) = (Some(from), Some(to));
+    match bar {
+        Bar::Word(word) => Act::Word { word, from, to },
+        Bar::Piece(word, piece) => Act::Shape { word, piece, shape: None, much: None, from, to },
+        // [`ends`] has none for it.
+        Bar::Sound => Act::Unkey {},
+    }
+}
+
+fn picked_shape(app: &App, s: &Showing) -> Option<Shape> {
+    Some(s.sheet.words.get(app.lips.word?)?.pieces.get(app.lips.piece?)?.shape)
+}
+
+fn set_shape(app: &mut App, shape: Shape) {
+    if let (Some(word), Some(piece)) = (app.lips.word, app.lips.piece) {
+        act(app, &Act::Shape { word, piece, shape: Some(shape), much: None, from: None, to: None });
+    }
+}
+
+/// Another mouth for the shape picked.
+fn mouths(ui: &Ui, app: &mut App, s: &Showing) {
+    let _tight = ui.push_style_var(StyleVar::ItemSpacing([space::ICON, space::ICON]));
+    let now = picked_shape(app, s);
+    for (n, shape) in Shape::ALL.into_iter().enumerate() {
+        if n % ACROSS > 0 {
+            ui.same_line();
+        }
+        let (name, note, does) = named(shape);
+        let id = format!("lips-mouth-{n}");
+        let card = Card { id: &id, tip: Tip::new(name, does), note, picture: None, icon: Icon::Mouth, selected: now == Some(shape), off: s.why.as_deref() };
+        if card.small(ui, SMALL[0], "").clicked {
+            set_shape(app, shape);
+            ui.close_current_popup();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_bar_is_found_again_by_its_number() {
+        for bar in [Bar::Sound, Bar::Word(0), Bar::Word(700), Bar::Piece(0, 0), Bar::Piece(0, 63), Bar::Piece(700, 3)] {
+            assert_eq!(Bar::of(bar.id()), bar);
+        }
+    }
+
+    #[test]
+    fn what_is_picked_on_the_page_is_picked_on_the_tracks() {
+        assert_eq!(items(&(Some(2), None, BTreeSet::new())), BTreeSet::from([Item::Clip(Bar::Word(2).id())]));
+        assert_eq!(items(&(Some(2), Some(1), BTreeSet::new())), BTreeSet::from([Item::Clip(Bar::Piece(2, 1).id())]));
+        assert_eq!(items(&(None, None, BTreeSet::from([4, 9]))), BTreeSet::from([Item::Key(4), Item::Key(9)]));
+        assert!(items(&(None, None, BTreeSet::new())).is_empty());
+    }
+}

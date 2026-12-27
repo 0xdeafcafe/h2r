@@ -16,6 +16,7 @@ use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::end_at;
 use crate::ui::kit::words::paragraph;
 use crate::ui::outliner;
+#[cfg(feature = "native")]
 pub(super) use crate::ui::screens::parts::old;
 use crate::ui::shell::Cx;
 use crate::viewport::{ANGLE_STEPS, GRID_STEPS};
