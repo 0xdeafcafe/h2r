@@ -135,7 +135,7 @@ fn destination(kind: &str, rest: &str) -> &'static str {
         ("imports", _) => icon::DRIVE,
         ("games", _) => icon::DISC,
         ("tool", "make") => icon::SPARKLES,
-        ("tool", "history") => icon::LOG,
+        ("tool", "history") => icon::BOOKMARK,
         ("tool", "git") => icon::DIFF,
         ("tool", "shortcuts") => icon::COMMAND,
         ("tool", "training") => icon::SWORDS,

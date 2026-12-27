@@ -586,7 +586,7 @@ globals `+0x1c0`, tag references `+0x1c8`):
   ([level-document.md](../../tools/scenario-edit/level-document.md#the-scripts)),
   and the tables are the ones that source makes. **Save** writes it. A change
   no document can say is named at the compile, with the reason, and only
-  **Export map...** writes it.
+  **Export map for this game...** writes it.
 - Before anything is held, the compile passes `Scenario::validate` (in
   `hs::compile`), and the new tables pass `Scenario::validate_graph` and
   the codec's symmetry (`Scenario::verify_written`: written out, read
@@ -1091,7 +1091,7 @@ does not own the scenario tag's bytes; the diff counts as an unsaved
 change. Where saves go to a package, what changed of each recording is in
 the level's document
 ([level-document.md](../../tools/scenario-edit/level-document.md#the-recordings)),
-which **Save** writes. **Export map...** writes the diff with the map. A
+which **Save** writes. **Export map for this game...** writes the diff with the map. A
 refused diff changes nothing.
 
 **Remove** moves the later elements down and lowers the count. It is

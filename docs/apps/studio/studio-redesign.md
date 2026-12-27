@@ -484,7 +484,7 @@ A disc asset opens editable. Without an edit target, field writes stay
 in the document and support undo. **Package field...** in the tag header
 saves one changed field into a local package. Each patch has its own
 map selection. Structural changes, such as growing a block, require an
-edit target. **Export map...** writes a whole map for use outside the game,
+edit target. **Export map for this game...** writes a whole map for use outside the game,
 a copy: Save keeps its destination (`Action::ExportMap`).
 
 Tag edits stay in the map's draft until Save ([editor-tags.md](editor-tags.md),
@@ -662,7 +662,7 @@ document id.
   per-tool list panels go with the slices that give their documents a
   place in the browser.
 - **Save as package...**, the package form of `doc.save`, **Save as...**
-  for a `.map`, `active.toml`: the edit target and **Export map...**.
+  for a `.map`, `active.toml`: the edit target and **Export map for this game...**.
 - The floating Sound, Voices, Image and Map Pack windows: panes of the
   sound, bitmap and package documents.
 - `.h2tag` bundles as a way to move content between maps
@@ -1904,7 +1904,7 @@ Rows are in build order.
 | PK4 | **Pogo as a package** (built): `content/pogo/`, the `model` and `sound` builders, the weapon as a `tag` item; `PogoRewrite` deleted | M | PK3 | on `content_kit::fixture`'s map the package builds the tags `content_kit::inject::add_pogo` built, compared group by group |
 | PK5 | **Screens as a package** (built): the always-on `content/ui/` package serves `screens` and `screen-edits` through `PackageRewrite`; `ui.save` writes our screen YAML into the checkout’s UI package | M | PK3 | `workspace::screen_tests` compare the package with applying the retail edits and calling `ui_kit::inject::tag::add_screens` on each invented UI map; the Studio save test checks that only the package screen source changes |
 | PK6 (built: `app/package_doc.rs`, `api/packages.rs`) | **The package document and `package.*`**: list, read, new, set, items, target, enable, order, check, build, play, over the always-on rule `content::package::Set` keeps | M | PK2, SH1 | every method's example runs; a `set.toml` or a call that turns `core` off is refused by name; a reorder that breaks `requires` is refused; `package.check` names a cache map, a bundle and a dataset folder put in an invented package |
-| PK7 (built: `app/edit_target.rs`, `app/edit_lines.rs`; the game's and Live's readers of `active.toml` stand) | **Edits go to the edit target**: the journal as edit lines, Unsorted (`scratch`) with no target, **Export map...**; the package form and `active.toml` deleted | M | PK6 | a field set in the window and by `tag.set` write the same line; undo across a save removes it; with no target a field write stays in the document |
+| PK7 (built: `app/edit_target.rs`, `app/edit_lines.rs`; the game's and Live's readers of `active.toml` stand) | **Edits go to the edit target**: the journal as edit lines, Unsorted (`scratch`) with no target, **Export map for this game...**; the package form and `active.toml` deleted | M | PK6 | a field set in the window and by `tag.set` write the same line; undo across a save removes it; with no target a field write stays in the document |
 | SH3 | **Problems** (built: `app/problems.rs`, `ui/problems.rs`, `problems.list`): one panel and `problems.list` over `check.run`, `ui.check`, `hud.check`, `package.check` and build errors, each row opening its asset | S | SH1 | findings from two invented sources list together; opening a row focuses the document and the field |
 | SH4 | **In game** (built: `app/preview_switch.rs`, `ui/preview_switch.rs`, `api/preview.rs`; the Game panel shows the preview state and warnings): **Preview in game** by kind over `game.preview` | S | SH1 | on the fake game each kind sends the calls its `what` lists; a paused game refuses with the built message |
 | GT0 to GT7, GE0 to GE5, GM1 to GM4 | **Game types without carriers**, no retail engine object, and maps for scripted games ([game-types-without-carriers.md](../../formats/rules/game-types-without-carriers.md)) | S to L | GT6 needs PK11; GM2 needs PK9 | as there |
