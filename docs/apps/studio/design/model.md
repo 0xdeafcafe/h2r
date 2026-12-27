@@ -174,7 +174,7 @@ picked or under the pointer in one of the three views is lit in all of them.
 | **Join**, `Shift+C` | The smaller piece comes to lie along the larger where they are one edge of the model, turned, sized and turned over as that needs. The edge it goes to is lit, dashed |
 | **From ahead**, **From six sides**, **Round it** | The picked faces as one, seen from where they look to; each from the side it looks to; or as a label goes round a tin, cut open once. As sharp as the rest, and where there is room |
 | **Pin**, `Shift+P` | What is picked stays where it lies: a move goes without it and the faces round it stretch, and **Lay flat** brings what it lays out to it. Again unpins it, and with nothing picked all of them |
-| **Pack**, `P` | Every piece beside the others, and beside what the model's other materials show on the same picture, with 4 pixels between, smaller only when they must be: the status bar says how much. Those that share a place still do |
+| **Pack**, `P` | Every piece beside the others, and beside what the model's other materials show on the same picture, with 4 pixels between, at the size they are. When they don't fit so, the pane says what can be done. Those that share a place still do |
 | **Even out**, `E` | Gives what is picked, or every piece with nothing picked, the sharpness that is usual here, and packs them again. The new places show as outlines first: `E` or Return keeps them, Escape leaves them |
 | **Give this its own** | One of several on a place goes to where nothing lies. The pane says how much it needs and how much is free |
 
@@ -196,6 +196,14 @@ picked or under the pointer in one of the three views is lit in all of them.
   model lie on, nor versions that are not shown
   (`app/model_view/laid/taken.rs`): their paint stays, so a piece laid there
   would show it. What is free is told without theirs.
+- When **Pack** has no room for the pieces at their size, nothing is moved yet:
+  **They don't fit**, at the top of the pane, says how wide each would be where
+  they are and on a picture of their own (`app/model_view/wrap_edit.rs`,
+  `Fits`). **Pack on its own picture**, or Return, does what **Give it its own
+  picture** does and packs them there, in two steps of Undo. **Pack at** and
+  the width packs them smaller where they are, so they look softer. **Leave
+  it**, or Escape, leaves them. The first is not there when a picture of its
+  own would give no more room.
 - An edge both sides of which are in one piece is joined halfway between them.
   What a piece comes to lie on is not moved out of the way: **Pack** makes
   room.
@@ -219,14 +227,16 @@ picked or under the pointer in one of the three views is lit in all of them.
   their names are in its tip (`app/model_view/wearers.rs`). **Pack**'s tip says
   it too. They show what is painted for this one. It is not said with
   **Stays**, which paints nothing.
-- **Give it its own picture**, under that, adds a copy of each picture others
-  wear to its bitmap, as it is painted, and the material shows the copy
+- **Give it its own picture**, under that, adds a copy of each picture that
+  another material shows, on this model or elsewhere, to its bitmap, as it is
+  painted, and the material shows the copy
   (`app/model_view/wrap_own.rs`). What is painted then shows on nothing else.
   It is one step of Undo, from the model, the material and the bitmap alike. A
   save writes the bitmap whole
   ([modeling.md](../../../tools/mesh-edit/modeling.md), "Adding images"). It
   is off, with why, when the material itself is on another model or on the
-  level.
+  level. The other of a weapon's two models can have it: it shows the copy too,
+  and looks the same until the pieces are moved on one of the two.
 - What other faces show is never painted over, those of versions that are not
   shown among them, and what was painted at the old place is left there. The
   status bar says how much was in the way. A picture that repeats over the

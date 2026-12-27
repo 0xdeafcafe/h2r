@@ -114,7 +114,13 @@ fn the_hammer_looks_as_it_did_once_its_pieces_are_packed() -> Result<()> {
     let (near, plain) = copies(&mut app, tag).map_err(why)?;
     assert!(plain.is_empty(), "it is one mesh from near and from far");
     let before = shown(&mut app, &near, &of).map_err(why)?;
-    let done = app.wrap_edit(tag, &laid, &[], WrapOp::Pack, Paint::default()).map_err(why)?;
+    // They take more than the picture has, with nothing else on it too.
+    let fits = app.pack_widths(tag, &laid).map_err(why)?;
+    note(&format!("the hammer, to be packed: {fits:?}"));
+    assert!(fits.shrinks() && fits.own.is_none(), "{fits:?}");
+    assert!(app.wrap_edit(tag, &laid, &[], WrapOp::Pack, Paint::default()).is_err(), "smaller only when asked");
+    assert!(!app.textures.is_edited() && shown(&mut app, &near, &of).map_err(why)? == before, "nothing is changed then");
+    let done = app.wrap_edit(tag, &laid, &[], WrapOp::PackSmall, Paint::default()).map_err(why)?;
     let (near, _) = copies(&mut app, tag).map_err(why)?;
     let off = other(&before, &shown(&mut app, &near, &of).map_err(why)?);
     note(&format!("the hammer, packed: {off} of {} middles show another colour; said {:?}", before.len(), done.said));
@@ -159,7 +165,7 @@ fn the_launchers_plainer_copy_goes_along_when_it_is_packed() -> Result<()> {
         Ok([shown(app, &near, &of).map_err(why)?, shown(app, &plain, &of).map_err(why)?])
     };
     let before = shows(&mut app)?;
-    let done = app.wrap_edit(tag, &laid, &[], WrapOp::Pack, Paint::default()).map_err(why)?;
+    let done = app.wrap_edit(tag, &laid, &[], WrapOp::PackSmall, Paint::default()).map_err(why)?;
     let after = shows(&mut app)?;
     let (off, all) = ([0, 1].map(|n| other(&before[n], &after[n])), [0, 1].map(|n| before[n].len()));
     note(&format!("the held launcher, packed: {off:?} of {all:?} middles show another colour from near and from further away; said {:?}", done.said));
@@ -186,7 +192,7 @@ fn a_material_gets_a_picture_of_its_own() -> Result<()> {
     for (mode, _) in &graph.modes {
         let Ok(posed) = app.model_view_pose(*mode) else { continue };
         let made = app.model_materials(&posed.piece);
-        let fits = |m: &&Made| app.own_pictures_off(&graph, *mode, m).is_none() && app.also_worn(&graph, *mode, m).many().is_some();
+        let fits = |m: &&Made| app.also_worn(&graph, *mode, m).many().is_some() && app.own_pictures_off(&graph, *mode, None, m).is_none();
         if let Some(m) = made.iter().find(fits) {
             found = Some((*mode, m.clone()));
             break;
@@ -199,12 +205,13 @@ fn a_material_gets_a_picture_of_its_own() -> Result<()> {
     };
     let pictures = |app: &App, of: &Made| of.sheets.iter().map(|s| app.worn_picture(s.bitmap, s.image).map(|p| p.rgba)).collect::<Result<Vec<_>, _>>();
 
-    let many = app.own_pictures(&graph, mode, &made).map_err(why)?;
+    let many = app.own_pictures(&graph, mode, None, &made).map_err(why)?;
     let own = now(&mut app)?;
     let moved = made.sheets.iter().zip(&own.sheets).filter(|(a, b)| a.bitmap == b.bitmap && a.image != b.image).count();
     note(&format!("a picture of its own: {many} of the {} of {}", made.sheets.len(), made.shader));
     assert!(many > 0 && moved >= many, "{:?}", own.sheets);
     assert!(app.also_worn(&graph, mode, &own).many().is_none());
+    assert!(app.own_pictures_off(&graph, mode, None, &own).is_some(), "it has its own already");
     assert_eq!(pictures(&app, &own).map_err(why)?, pictures(&app, &made).map_err(why)?);
     // The model is drawn from the level with them in it.
     let (mut map, mut files) = app.painted_shown_map().map_err(why)?.open().map_err(why)?;
@@ -221,9 +228,11 @@ fn a_material_gets_a_picture_of_its_own() -> Result<()> {
     Ok(())
 }
 
-/// The launcher in the player's hands is packed with its paint, and the one
-/// everybody else sees is matched with it: both look as they did. One Undo
-/// has the other lie as it was.
+/// The grip of the launcher in the player's hands has no room to be packed at
+/// its size beside the body and the tubes. It gets a picture of its own, which
+/// the held one shows too, and is packed there at its size with its paint. The
+/// held one is matched with it then: both look as they did. One Undo has the
+/// other lie as it was.
 #[test]
 #[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
 fn the_held_launcher_is_matched_with_the_one_in_the_hands() -> Result<()> {
@@ -237,7 +246,7 @@ fn the_held_launcher_is_matched_with_the_one_in_the_hands() -> Result<()> {
         state.show_hands(hands);
     };
     show(&mut app, false);
-    let (held, lies) = first(&mut app, tag).map_err(why)?;
+    let (held, _) = first(&mut app, tag).map_err(why)?;
     let (was, _) = copies(&mut app, tag).map_err(why)?;
     let before = shown(&mut app, &was, &held).map_err(why)?;
 
@@ -251,6 +260,22 @@ fn the_held_launcher_is_matched_with_the_one_in_the_hands() -> Result<()> {
         app.wrap_two(&target).ok_or_else(|| anyhow!("the launcher has one model"))?
     };
     assert!(two.hands && two.same, "both wear one picture");
+
+    let fits = app.pack_widths(tag, &laid).map_err(why)?;
+    note(&format!("the launcher's grip in the hands, to be packed: {fits:?}"));
+    assert!(fits.now.is_some_and(|now| now < 0.9) && fits.own == Some(1.0), "{fits:?}");
+    assert!(app.wrap_edit(tag, &laid, &[], WrapOp::Pack, Paint::default()).is_err(), "smaller only when asked");
+    let (graph, mode) = (app.worn_graph().map_err(why)?, app.model_view_pose(tag).map_err(why)?.piece.mode);
+    let everyones = app.other_model(tag);
+    assert!(everyones.is_some() && app.own_pictures_off(&graph, mode, None, &hands).is_some(), "the held one has its material");
+    let copied = app.own_pictures(&graph, mode, everyones, &hands).map_err(why)?;
+    show(&mut app, false);
+    let (held, lies) = first(&mut app, tag).map_err(why)?;
+    assert!(shown(&mut app, &was, &held).map_err(why)? == before, "the held one looks the same with the copies");
+    show(&mut app, true);
+    let (hands, laid) = first(&mut app, tag).map_err(why)?;
+    assert!(laid.others().is_empty(), "nothing else lies on its own");
+    assert!(app.own_pictures_off(&graph, mode, everyones, &hands).is_some(), "it has its own already");
     let packed = app.wrap_edit(tag, &laid, &[], WrapOp::Pack, Paint::default()).map_err(why)?.said;
     let (near, _) = copies(&mut app, tag).map_err(why)?;
     let in_hands = other(&ours, &shown(&mut app, &near, &hands).map_err(why)?);
@@ -265,15 +290,15 @@ fn the_held_launcher_is_matched_with_the_one_in_the_hands() -> Result<()> {
     show(&mut app, false);
     let matched = off(&mut app)?;
     note(&format!(
-        "the launcher: {} faces in the hands, {} held, both of {}; packed in the hands, {in_hands} of {} middles there show another colour, {packed:?}; of the {} held ones {unmatched}, and {matched} once matched, {said:?}",
+        "the launcher: {} faces in the hands, {} held, both of {}, with {copied} pictures of its own; packed in the hands, {in_hands} of {} middles there show another colour, {packed:?}; of the {} held ones {unmatched}, and {matched} once matched, {said:?}",
         laid.faces(),
         lies.faces(),
         hands.shader,
         ours.len(),
         before.len()
     ));
-    assert!(in_hands * 4 < ours.len(), "{in_hands} of {} in the hands", ours.len());
-    assert!(matched * 4 < before.len(), "{matched} of {} held", before.len());
+    assert!(in_hands * 10 < ours.len(), "{in_hands} of {} in the hands", ours.len());
+    assert!(matched * 10 < before.len(), "{matched} of {} held", before.len());
     let uvs = |all: &Meshes| -> Vec<[f32; 2]> { all.iter().flat_map(|(_, m)| m.face_ids().flat_map(move |f| m.face_corners(f))).map(|c| c.uv).collect() };
     let lie = |app: &mut App| -> Result<Vec<[f32; 2]>> { Ok(uvs(&copies(app, tag).map_err(why)?.0)) };
     assert!(lie(&mut app)? != uvs(&was), "it lies elsewhere too");

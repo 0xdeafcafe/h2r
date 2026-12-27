@@ -5,7 +5,7 @@
 //! holds are found here. All that can refuse it does so before anything is
 //! changed.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use bitmap_edit::carry::{Holds, Moved, carry};
@@ -201,17 +201,33 @@ impl App {
     /// that are not shown lie on its pictures taken too, when they do.
     pub(crate) fn laid_by_hidden(&mut self, tag: TagId, laid: &Laid) -> Result<Option<Laid>, String> {
         self.read_rest(tag)?;
-        let (rest, session) = (&self.model_view.wraps.rest, &self.modeling.session);
-        let faces = rest.hidden.iter().flat_map(move |(target, mesh)| {
-            let mesh = session.mesh(*target).unwrap_or(mesh);
-            mesh.face_ids().flat_map(move |f| lies(mesh, f).into_iter().map(move |t| (mesh.face_material(f), t)))
-        });
-        let mut all = lain_on(&rest.made, laid.material, faces);
+        let mut all = self.hidden_on(&self.model_view.wraps.rest.made, laid.material);
         if all.is_empty() {
             return Ok(None);
         }
         all.extend(laid.others());
         Ok(Some(laid.clone().with_others(all)))
+    }
+
+    /// `laid` as it is once its material has pictures of its own: only
+    /// versions that are not shown can wear those too.
+    pub(super) fn laid_on_its_own(&mut self, tag: TagId, laid: &Laid) -> Result<Laid, String> {
+        self.read_rest(tag)?;
+        let made = &self.model_view.wraps.rest.made;
+        let shader = made.iter().find(|m| m.material == laid.material).map(|m| &m.shader);
+        let ours: Vec<Made> = made.iter().filter(|m| Some(&m.shader) == shader).cloned().collect();
+        Ok(laid.clone().with_others(self.hidden_on(&ours, laid.material)))
+    }
+
+    /// Where the versions that were found not to be shown lie on the
+    /// pictures of `material`, the materials being `made`.
+    fn hidden_on(&self, made: &[Made], material: u16) -> HashSet<u32> {
+        let session = &self.modeling.session;
+        let faces = self.model_view.wraps.rest.hidden.iter().flat_map(move |(target, mesh)| {
+            let mesh = session.mesh(*target).unwrap_or(mesh);
+            mesh.face_ids().flat_map(move |f| lies(mesh, f).into_iter().map(move |t| (mesh.face_material(f), t)))
+        });
+        lain_on(made, material, faces)
     }
 
     /// `want`'s picture repainted, and how many of its pixels were others'.
