@@ -151,6 +151,14 @@ pub fn load_tags(fs: &Arc<dyn Fs>, path: &Path, registry: &'static Registry) -> 
     WebDoc::load(&mut map, registry).map_err(|e| e.to_string())
 }
 
+/// Write `map` with `changes`, when they are what `scenario_edit`'s save
+/// carries (`save::carry`): a level's placements and tags, or the tag
+/// document's alone. `None` for another buffer.
+pub fn save_carried<R: io::Read + io::Seek>(map: &mut map::Map<R>, changes: &[u8], out: &mut (impl io::Write + io::Seek)) -> Option<Result<u64, String>> {
+    use scenario_edit::save::carry;
+    carry::is_carried(changes).then(|| carry::write_carried(map, changes, out).map_err(|e| e.to_string()))
+}
+
 /// One buffer: `"H2RS"`, the version, the file count, then each file's
 /// name and ranges ([`Ranges::encode`]), each after its length.
 /// Little-endian.

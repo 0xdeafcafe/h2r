@@ -217,6 +217,9 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::tag_io::TagIo));
     // Sound audition: decode, play and the waveform of a snd! tag.
     api.register(Box::new(super::sound::Sound));
+    // The Sound screen: sounds of many tracks (docs/tools/sound-edit/
+    // sound-editor.md).
+    api.register(Box::new(super::mix::Mix));
     // The music editor (looping sounds) and the lipsync keys over a
     // permutation's mouth curve (docs/apps/studio/rich-editors.md).
     api.register(Box::new(super::lsnd::Lsnd));

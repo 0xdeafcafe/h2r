@@ -4,6 +4,7 @@
 //! uploads the same pictures; only Textured needs the GPU.
 
 use scenario_edit::geometry::{self, Camera};
+use scenario_edit::native_view::preview::{Matrix, Piece};
 
 use super::{Posed, project};
 
@@ -143,13 +144,13 @@ impl Canvas {
     }
 }
 
-/// The posed model's triangles on `canvas` seen by `camera`: lit grey
-/// faces lit from the eye, or with `wire` their edges alone.
-pub fn surface(canvas: &mut Canvas, posed: &Posed, camera: &Camera, wire: bool) {
-    let model = &posed.piece.model.model;
+/// The triangles of `piece`, posed as `nodes`, on `canvas` seen by
+/// `camera`: grey faces lit from the eye, or with `wire` their edges alone.
+pub fn surface(canvas: &mut Canvas, piece: &Piece, nodes: &[Matrix], camera: &Camera, wire: bool) {
+    let model = &piece.model.model;
     let (w, h) = (canvas.width as f32, canvas.height as f32);
     let aspect = w / h;
-    let world: Vec<[f32; 3]> = model.vertices.iter().map(|v| model.skin(v, &posed.nodes)).collect();
+    let world: Vec<[f32; 3]> = model.vertices.iter().map(|v| model.skin(v, nodes)).collect();
     let screen: Vec<Option<[f32; 3]>> = world
         .iter()
         .map(|&p| project(camera, aspect, p).map(|(uv, d)| [uv[0] * w, uv[1] * h, d]))

@@ -49,7 +49,7 @@ h3-render = { path = "../../games/h3-render", optional = true }
 # The objects' and the sky's load, plans and stages, which a process with no game draws with too.
 level-objects = { path = "../level-objects", optional = true }
 # The starter materials' tag paths (content/blockout/materials.yaml), for the live instances' base maps (instance_draw.rs).
-blockout-build = { path = "../../tools/blockout-build" }
+surface-materials = { path = "../../formats/surface-materials" }
 # The frame step's scene (docs/engine/frame-scene/frame-scene.md); pure, no GPU.
 frame-scene = { path = "../../engine/frame-scene" }
 # Widget rectangles as the UI draw reads them (the pointer's hit test, pointer_tap.rs).

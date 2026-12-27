@@ -1,7 +1,7 @@
 # Game setup in Studio: skulls, campaigns, game types and presets, Firefight and Siege
 
 Status: Built, tests only for what the game does with a saved skull set and campaign. Studio edits and saves all four; the game plays a package's skull set ([skulls.md](../../extensions/game/skulls.md#skull-sets)) and lists and plays its campaign ([game-campaigns.md](game-campaigns.md#what-a-missions-settings-do)). "Not verified" lists what only a run shows.
-Code: `crates/apps/studio/src/app/game_setup.rs` and `app/game_setup/` (state and edits; `MapMode` and the modes' availability), `app/game_setup/game_content.rs`, `game_type.rs` and `presets.rs` (Game content, the game type page and its Presets lens), `ui/game_content.rs` (Game content), `ui/game_presets.rs` (the Presets lens), `ui/game_setup.rs` (Skulls, Campaigns, the Map setup lens and the map editors), `ui/game_script.rs` (the game type page and the script editor), `app/commands/catalogue.rs` (the Content rows and command pane rows), `viewport/game_setup.rs` (overlays), `api/game_setup.rs` (methods). Tests: `app/game_setup.rs`, `app/game_setup/*.rs`, `app/commands/menu_bar.rs`, `api/tests/game_setup_tests.rs`, `headless/game_type_shots.rs`, `crates/formats/content/src/skull_set.rs`, `content/src/campaign_list/tests.rs`.
+Code: `crates/apps/studio/src/app/game_setup.rs` and `app/game_setup/` (state and edits; `MapMode` and the modes' availability), `app/game_setup/game_content.rs`, `game_type.rs` and `presets.rs` (Game content, the game type page and its Presets lens), `ui/game_content.rs` (Game content), `ui/game_presets.rs` (the Presets lens), `ui/game_setup.rs` (Skulls, Campaigns, the Map setup lens and the map editors), `ui/screens/game_type/` (the game type screen), `app/commands/catalogue.rs` (the Content rows and command pane rows), `viewport/game_setup.rs` (overlays), `api/game_setup.rs` (methods). Tests: `app/game_setup.rs`, `app/game_setup/*.rs`, `app/commands/menu_bar.rs`, `api/tests/game_setup_tests.rs`, `headless/game_type_shots.rs`, `crates/formats/content/src/skull_set.rs`, `content/src/campaign_list/tests.rs`.
 Switch: none.
 
 A game type is one `.rules` file: its rules and its presets, `preset`
@@ -55,8 +55,7 @@ Game content (the whole bench; head and list in one column, 1600 at most)
 
 Game type page: Slayer, Presets lens
 +-------------------------------------------------------------------------------+
-| ⚔ Slayer  Built-in game type                  [Rules|Presets]  [Save a copy]  |
-| Unsaved changes · Saves a copy to rules/slayer.rules in Unsorted              |
+|                                               [Rules|Presets|Map setup]       |
 | Presets 8 ─────────── │ SWAT [All 32|Changed 11] [▶ Playtest] [Export…] [⋯]   |
 | ▌SWAT      11 changed │ Shields: None · Starting weapon: Battle Rifle ·      |
 |  Duel       5 changed │ Motion sensor off · Score to win: 50 · Time limit…   |
@@ -245,7 +244,7 @@ Rules) with **Show all**.
 
 A row opens one game type (`App::game_type_open`) in the rules editor's
 document (`Doc::Rules`), seen through its lenses. The page shows all
-three on every view, so the tabs never move (`game_script::lenses`);
+three on every view, so the switch never moves (`LENSES` in `ui/screens/game_type/mod.rs`);
 only Firefight and Siege have a map setup (`game_type.status`'s
 `map_mode`), and any other game type's **Map setup** says it has none,
 with **Open Forge**, where the map's own spawns are set, or **Open
@@ -255,7 +254,7 @@ Scenarios…** (`ui::game_setup::map_setup_lens`):
 
 | Lens | Shows | Save writes |
 |---|---|---|
-| Rules | the rules script editor | the file, rules and presets, to the edit target |
+| Rules | the script, its options, scenarios and the running game ([Game types](design/game-types.md)) | the file, rules and presets, to the edit target |
 | Presets | the file's presets and the selected one's form | the same file |
 | Map setup | the open map's Firefight or Siege editor | the map variant of the open map |
 
@@ -265,8 +264,8 @@ commits those numbers first (`App::presets_flush`). Map setup has its own.
 
 A built-in or example script opens clean:
 it is dirty only once edited, so closing or quitting over an untouched one
-asks nothing. Until it is saved its Save reads **Save a copy** and writes
-it into the edit target (`RulesEditor::is_starter`). Opening another game type, or a new or
+asks nothing. Its first Save writes it into the edit target
+(`RulesEditor::is_starter`). Opening another game type, or a new or
 opened script (New, Open, a starter), over a changed script asks
 **Save**, **Discard** or **Cancel** first (`App::rules_replace`,
 `RulesEditor::replacing`); the changed script comes forward to ask,
@@ -275,20 +274,12 @@ loads; a failed save keeps it. The request waits whole
 (`game_type::Held`): its lens opens only once the script is replaced, and
 Cancel puts back the page and lens it came from.
 
-The page head holds the game type's name and its kind (a built-in
-starter's label `Slayer (built in)` reads **Slayer**, **Built-in game
-type**; an example's **Example game type**; else **Game type**), the
-lenses and **Save**, the primary button only while the lens has unsaved
-changes (`game_script::head`); the Rules toolbar has no Save of its own
-and keeps to one line, its rarer verbs under **More** when the window
-is too narrow for them beside the game group (`game_script::toolbar`).
-Under the head, on every lens, one quiet status line says **Unsaved changes** (**Map setup has
-unsaved changes**) while there are some, and where Save writes
+The lens switch stands at the right of the screen's bar, and Save is the
+window's own. The status bar says where Save writes
 (`App::rules_save_place`): **Saves to <file> in <package>** for the opened
-file when it is in the edit target, else **Saves a copy to
-rules/<name> in <package>**; with no edit target the package is Unsorted
-(`scratch`). The package is named as the bar names it
-(`patch_store::package_label`).
+file when it is in the edit target, else **Saves a copy to rules/<name> in
+<package>**; with no edit target the package is Unsorted (`scratch`). The
+package is named as the bar names it (`patch_store::package_label`).
 
 A game type opened from text (`rules.open` with `source`) is named by its
 `rules "Name"` line until it has a file (`RulesEditor::display_name`):
@@ -304,7 +295,6 @@ is written back into that text (`Preset` → `rules::preset::render` →
 
 | Area | Holds |
 |---|---|
-| Head | the page head: the game type's name and kind, the lenses, **Save**; the status line under it |
 | List | a section head **Presets** with the count, then a row each in source order, its name and how many values it changes faint at its right (**11 changed**, counted as **Changed** counts the form's rows: `ui::game_presets::shown_values`; then the values only the Rules lens shows, **11 changed +2**, or **Rules sets 2** for a preset of only those, **No changes** only for one that sets nothing; its about and those values as its tooltip), the shown one selected; **New preset** (a free name, nothing set; off at 32 presets) and **Start from…** under them. A hairline parts it from the form |
 | Form | the preset's name, **All** and **Changed** with their counts, **Playtest**, **Export…** and **⋯** (**Duplicate**, **Delete...**, which asks Cancel or Delete); under them what the preset changes, wrapped and never cut (`presets::preset_summary`: **First to 50 · Time limit: 8 minutes · Shields: Overshields · Motion sensor off**, each value named by what it is, so a **None** says what is none); **Name** (Enter renames, at most 280 points) and **About** (at most 560, two lines tall with its words wrapped; Enter commits it, as one line); with no disc one blue line, **Built-in settings: a disc gives the game's own names and ranges**, with **Open disc or map…** beside it; the record's settings in the variant's sections (`Schema::pages_for`), each a fold that opens when it holds a value the preset sets; then **Script options** |
 

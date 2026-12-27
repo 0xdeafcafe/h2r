@@ -1,4 +1,4 @@
-//! Sky and Light: the tools of what is round the things of a level.
+//! Light: the level's lights, and how they shine.
 
 use super::hand::Hand;
 use super::parts;
@@ -13,38 +13,6 @@ use crate::ui::shell::{Cx, Pane, Place, Status};
 pub(super) fn body(cx: &mut Cx<'_, '_>, tab: LevelTab) {
     let (ui, room) = (cx.ui, cx.room);
     parts::old(ui, &format!("##old-{}", tab.id()), room, || cx.studio.level_tool_body(ui, cx.app, cx.gpu, tab, cx.actions));
-}
-
-pub(super) struct Sky;
-
-impl Hand for Sky {
-    fn tool(&self) -> WorldTool {
-        WorldTool::Sky
-    }
-
-    fn icon(&self) -> Icon {
-        Icon::Sky
-    }
-
-    fn name(&self) -> &'static str {
-        "Sky"
-    }
-
-    fn does(&self) -> &'static str {
-        "Sets the time of day, the sky, the clouds and the air"
-    }
-
-    fn panes(&self, _app: &App) -> Vec<Pane> {
-        vec![Pane::new("sky", "Sky and air", Icon::Sky, Place::Right).size(size::RIGHT.0)]
-    }
-
-    fn pane(&mut self, _id: &str, cx: &mut Cx<'_, '_>) {
-        body(cx, LevelTab::Environment);
-    }
-
-    fn status(&self, _app: &App) -> Status {
-        Status { hint: "Drag the sun along its path to change the hour.".to_owned(), cells: Vec::new() }
-    }
 }
 
 pub(super) struct Light;
@@ -84,17 +52,5 @@ impl Hand for Light {
 
     fn status(&self, _app: &App) -> Status {
         Status { hint: "Click a light in the picture, or pick one in the list.".to_owned(), cells: Vec::new() }
-    }
-}
-
-/// The panel's list a tool stands for, which the overlays of the picture
-/// still ask for (`App::level_tab`).
-pub(super) fn tab_of(tool: WorldTool) -> LevelTab {
-    match tool {
-        WorldTool::Sky => LevelTab::Environment,
-        WorldTool::Light => LevelTab::Lighting,
-        WorldTool::Squad => LevelTab::Encounters,
-        WorldTool::Geometry => LevelTab::Geometry,
-        _ => LevelTab::Outliner,
     }
 }

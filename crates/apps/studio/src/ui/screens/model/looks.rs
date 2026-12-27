@@ -298,7 +298,7 @@ impl Table {
             let usual = f.setup.target.default_variant.unwrap_or(0) == n;
             Heading {
                 words: if v.name.is_empty() { "(no name)".into() } else { v.name.clone() },
-                does: if usual { "The look it starts with. A press wears it, F2 names it".into() } else { "A press wears it, F2 names it".into() },
+                does: if usual { "The star: the usual look, the one it starts with. A press wears it, F2 names it".into() } else { "A press wears it, F2 names it".into() },
                 icon: usual.then_some(Icon::Star),
                 width: self.wide.get(&v.name).copied().unwrap_or(LOOK_W),
                 ends: LOOK_ENDS,

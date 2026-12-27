@@ -126,7 +126,10 @@ impl MenuCommand {
             Self::Check => (Action::RefreshProblems(None), None),
             Self::Duplicate => (Action::Duplicate, selection),
             Self::Delete => (Action::Delete, selection),
-            Self::SnapToGround => (Action::SnapToGround { align: None }, selection),
+            Self::SnapToGround => (
+                Action::SnapToGround { align: None },
+                selection.or((!selected).then_some("Select a placement first")),
+            ),
             Self::AllowGrowth => (Action::SetAllowGrowth(!app.session.allow_growth()), (!open).then_some(SCENARIO)),
             Self::AllowUnverifiedGeometry => (
                 Action::SetAllowUnverifiedGeometry(!app.modeling.allow_unverified),
@@ -860,7 +863,7 @@ impl App {
             Some("Switch to World")
         } else if !self.frame.placement_keys {
             Some("Click the viewport or the Outliner first")
-        } else if needs_selection && self.session.selected().is_none() {
+        } else if needs_selection && self.session.selected().is_none() && self.session.selected_stood().is_none() {
             Some("Select a placement first")
         } else {
             None

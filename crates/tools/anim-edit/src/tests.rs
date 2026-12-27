@@ -198,3 +198,43 @@ fn check_measures_codec_rounding_ground_and_seam() {
     assert_eq!(check.loop_seam[0].translation, 1.0);
     assert!(!clip.check(None, false).unwrap().feet_checked);
 }
+
+#[test]
+fn a_clip_follows_its_skeleton() {
+    let mut clip = doc();
+    clip.set_key(0, Kind::Scale, 0, [2.0, 0.0, 0.0, 0.0], None)
+        .unwrap();
+    let revision = clip.revision();
+    let node = |name: &str, parent| Node {
+        name: Some(name.into()),
+        parent,
+    };
+    let more = vec![node("left_foot", -1), node("toe", 0)];
+    clip.follow(more.clone());
+    assert_eq!((clip.nodes(), clip.revision()), (&more[..], revision));
+    clip.set_key(1, Kind::Scale, 0, [3.0, 0.0, 0.0, 0.0], None)
+        .unwrap();
+    let scales = |clip: &AnimDoc| {
+        let nodes = clip.sample(0.0).nodes;
+        nodes.iter().map(|n| n.scale).collect::<Vec<_>>()
+    };
+    assert_eq!(scales(&clip), [2.0, 3.0]);
+
+    // The bone goes and comes back, and its key with it.
+    clip.follow(more[..1].to_vec());
+    assert_eq!(scales(&clip), [2.0]);
+    clip.follow(more.clone());
+    assert_eq!(scales(&clip), [2.0, 3.0]);
+
+    // An edit in between is what counts, and undo never brings a key back
+    // for a bone that is not there.
+    clip.follow(more[..1].to_vec());
+    clip.set_key(0, Kind::Scale, 0, [4.0, 0.0, 0.0, 0.0], None)
+        .unwrap();
+    clip.follow(more.clone());
+    assert_eq!(clip.channels().count(), 1);
+    clip.follow(more[..1].to_vec());
+    assert!(clip.undo());
+    assert_eq!(scales(&clip), [2.0]);
+    assert_eq!(clip.channels().count(), 1);
+}

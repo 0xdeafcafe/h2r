@@ -7,6 +7,10 @@
 //! The game drops its patches when a map loads. Every [`LOOK`] the ones it
 //! has are listed: a block that is missing is sent again, and one the sheet
 //! does not have is taken away.
+//!
+//! A map built with its ground needs none of them until the ground is
+//! another than was built. From then on the game has all of it as patches,
+//! and the built one is taken out ([`lift`]).
 
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
@@ -16,6 +20,10 @@ use agent_proto::hot::{encode_base64, method};
 use ground_edit::Patch;
 use ground_edit::sheet::BlockId;
 use serde_json::{Value, json};
+
+mod lift;
+
+use lift::Lift;
 
 use super::Play;
 use super::link::Purpose;
@@ -37,6 +45,10 @@ pub enum Asked {
     Set,
     List,
     Remove,
+    /// What of the built map the game does not draw.
+    Hidden,
+    /// A part of the built map is drawn again.
+    Show,
 }
 
 /// The ground's side of the link.
@@ -47,6 +59,39 @@ pub(super) struct Sent {
     /// When the call that is out was made.
     out: Option<Instant>,
     looked: Option<Instant>,
+    /// What the game has was listed since it came to run this level, and
+    /// whether any of it was ground.
+    has: Option<bool>,
+    /// The game is sent the ground. It is not while it runs the map with the
+    /// ground as it is.
+    live: bool,
+    /// Blocks it was never sent since then.
+    first: BTreeSet<BlockId>,
+    /// It has listed all of them since.
+    whole: bool,
+    lift: Lift,
+    /// The built ground was taken out of it.
+    cut: bool,
+    /// `TerrainTool::builds` when the game came to run this level.
+    builds: u64,
+    /// The parts of the built map that were taken out. The game keeps them so
+    /// for whatever map it loads next, so they are shown again then.
+    out_of_it: Vec<[usize; 2]>,
+}
+
+impl Sent {
+    /// The built ground is being taken out of the game.
+    pub(super) fn telling(&self) -> bool {
+        self.lift.telling()
+    }
+}
+
+/// Whether a game that runs the level is to be sent its ground. `as_built`:
+/// the ground is as the built map has it. `cut`: the game's collision was
+/// committed again without some of the structure, and the built ground went
+/// with it. `has`: it has ground patches already.
+fn goes_live(as_built: bool, cut: bool, has: bool) -> bool {
+    !as_built || cut || has
 }
 
 /// One entry of `world.patch.set`'s `patches`.
@@ -91,10 +136,15 @@ impl Play {
             && self.game_load().is_none()
             && !self.lab_read_only()
             && self.has_method(method::WORLD_PATCH_SET);
+        if !here || !self.terrain.here {
+            self.show_built_parts();
+        }
         if !here {
-            self.terrain = Sent::default();
+            app.terrain.built_stays = None;
+            self.terrain = Sent { out_of_it: std::mem::take(&mut self.terrain.out_of_it), ..Sent::default() };
             return;
         }
+        self.lift_built(app);
         if self.terrain.out.is_some_and(|at| now.duration_since(at) < LOST) {
             return;
         }
@@ -110,13 +160,31 @@ impl Play {
             }
             return;
         }
-        if !std::mem::replace(&mut self.terrain.here, true) {
-            app.terrain.send_all();
-            self.terrain.looked = None;
+        if !self.terrain.here {
+            self.terrain = Sent {
+                here: true,
+                builds: app.terrain.builds,
+                lift: if app.terrain.in_map() { Lift::Due } else { Lift::Over },
+                cut: self.terrain.cut,
+                out_of_it: std::mem::take(&mut self.terrain.out_of_it),
+                ..Sent::default()
+            };
         }
-        if self.terrain.looked.is_none_or(|at| now.duration_since(at) >= LOOK) && !app.terrain.dragging() {
+        let look = !app.terrain.dragging() || !self.terrain.whole;
+        if look && self.terrain.looked.is_none_or(|at| now.duration_since(at) >= LOOK) {
             self.terrain.looked = Some(now);
             return self.terrain_ask(method::WORLD_PATCHES, json!({}), Asked::List, now);
+        }
+        let Some(has) = self.terrain.has else { return };
+        if !self.terrain.live {
+            let cut = self.terrain.cut || !app.blockout.live.stale.is_empty();
+            if !goes_live(app.terrain.as_built(), cut, has) {
+                app.terrain.outbox.clear();
+                return;
+            }
+            self.terrain.live = true;
+            app.terrain.send_all();
+            self.terrain.first = app.terrain.outbox.clone();
         }
         let blocks: Vec<BlockId> = app.terrain.outbox.iter().copied().take(AT_ONCE).collect();
         if blocks.is_empty() {
@@ -126,8 +194,73 @@ impl Play {
         let patches: Vec<Value> = blocks.iter().filter_map(|b| sheet.ground().patch(*b)).map(|p| entry(&p)).collect();
         for block in &blocks {
             app.terrain.outbox.remove(block);
+            if self.terrain.first.remove(block) && self.terrain.first.is_empty() {
+                // Whether it has them all is asked at once.
+                self.terrain.looked = None;
+            }
         }
         self.terrain_ask(method::WORLD_PATCH_SET, json!({"patches": patches}), Asked::Set, now);
+    }
+
+    /// The ground the map was built with goes out of the game, a step a
+    /// frame, once that has the ground as patches.
+    fn lift_built(&mut self, app: &mut App) {
+        if !self.terrain.live {
+            return;
+        }
+        let mut lift = std::mem::take(&mut self.terrain.lift);
+        let mut parts = None;
+        let same = self.terrain.builds == app.terrain.builds;
+        let read = || -> Result<lift::Answer<lift::Rest>, String> {
+            if !same {
+                return Err("the map was built again since the game loaded it".to_owned());
+            }
+            let name = app.opened_package().ok_or("no package of this level is open")?.to_owned();
+            let ours = app.blockout.map() == Some(name.as_str());
+            let (data, brushes) = (app.data_root(), app.blockout.live.baked.clone().filter(|_| ours));
+            Ok(lift::aside(move || lift::Rest::read(&data, &name, brushes)))
+        };
+        let tell = |rest: lift::Rest| -> Result<lift::Answer<()>, String> {
+            let to = self.endpoint().ok_or("the game link has no socket to send on")?.clone();
+            let map = self.map().unwrap_or_default().to_owned();
+            // Without the brushes that went, the game's collision is without
+            // the ground as well.
+            let solid = app.blockout.live.stale.is_empty();
+            parts = Some(rest.parts.clone());
+            Ok(lift::aside(move || lift::tell(&to, &map, &rest, solid)))
+        };
+        let done = lift.step(self.terrain.whole, read, tell);
+        self.terrain.lift = lift;
+        if self.terrain.lift.works() {
+            crate::perf::keep_drawing("built ground taken out");
+        }
+        if let Some(parts) = parts {
+            self.terrain.out_of_it = parts;
+        }
+        match done {
+            None => {}
+            Some(Ok(())) => self.terrain.cut = true,
+            Some(Err(why)) => {
+                app.error(format!("the game still has the ground its map was built with: {why}"));
+                app.terrain.built_stays = Some(format!("{why}. Build the ground and load the map again"));
+            }
+        }
+    }
+
+    /// The parts of a map that was here are drawn again: the game keeps what
+    /// is not drawn by its place, for any map.
+    fn show_built_parts(&mut self) {
+        let can = self.is_paired() && self.map().is_some() && self.game_load().is_none() && !self.lab_read_only();
+        if self.terrain.out_of_it.is_empty() || !can || !self.has_method(method::RENDER_TOGGLE) {
+            return;
+        }
+        for [cluster, part] in std::mem::take(&mut self.terrain.out_of_it) {
+            self.show_built_part(&format!("structure.cluster{cluster}.part{part}"));
+        }
+    }
+
+    fn show_built_part(&mut self, name: &str) {
+        self.call(method::RENDER_TOGGLE, json!({"name": name, "on": null}), Purpose::Terrain(Asked::Show));
     }
 
     fn terrain_ask(&mut self, method: &str, params: Value, asked: Asked, now: Instant) {
@@ -136,8 +269,14 @@ impl Play {
     }
 
     pub(super) fn terrain_answer(&mut self, app: &mut App, asked: Asked, result: Result<Value, RpcError>) {
-        self.terrain.out = None;
+        if asked != Asked::Show {
+            self.terrain.out = None;
+        }
         let listed = match (asked, result) {
+            (Asked::Show | Asked::Hidden, Err(e)) => {
+                app.error(format!("parts of the map may not be drawn in the game: {}", e.message));
+                return;
+            }
             (_, Err(e)) => {
                 // The next look sends it again: said once, and kept for the
                 // pane.
@@ -151,7 +290,13 @@ impl Play {
                 app.terrain.game_refused = None;
                 return;
             }
-            (Asked::Remove, Ok(_)) => return,
+            (Asked::Remove | Asked::Show, Ok(_)) => return,
+            (Asked::Hidden, Ok(listed)) => {
+                for name in lift::hidden(&listed) {
+                    self.show_built_part(&name);
+                }
+                return;
+            }
             (Asked::List, Ok(listed)) => listed,
         };
         let ours: Vec<(BlockId, String)> = app.terrain.sheet().map_or_else(Vec::new, |sheet| {
@@ -159,7 +304,19 @@ impl Play {
             ground.block_ids().map(|[i, j]| ([i, j], Patch::id_at([ground.at()[0] + i as i32, ground.at()[1] + j as i32]))).collect()
         });
         let (missing, stray) = differs(&listed, &ours);
-        app.terrain.outbox.extend(missing);
+        if self.terrain.live {
+            self.terrain.whole |= missing.is_empty() && self.terrain.first.is_empty();
+            app.terrain.outbox.extend(&missing);
+        }
+        if self.terrain.has.is_none() && self.terrain.here {
+            let has = missing.len() < ours.len();
+            self.terrain.has = Some(has);
+            // Parts taken out before this map was loaded, by an ick that is
+            // gone: the game would draw no ground at all.
+            if !has && matches!(self.terrain.lift, Lift::Due) && self.has_method(method::RENDER_TOGGLE) {
+                return self.terrain_ask(method::RENDER_TOGGLE, json!({}), Asked::Hidden, Instant::now());
+            }
+        }
         if !stray.is_empty() {
             self.terrain_ask(method::WORLD_PATCH_REMOVE, json!({"ids": stray}), Asked::Remove, Instant::now());
         }
@@ -181,6 +338,14 @@ mod tests {
         assert!(level.get("holes").is_none() && level.get("weights").is_none(), "what is not there is left out");
         ground.apply(&Op::Stroke(Stroke::new(Brush::Hole { fill: false }, vec![[80.0, -16.0]], 3.0))).unwrap();
         assert!(entry(&ground.patch([0, 0]).unwrap())["holes"].is_string());
+    }
+
+    #[test]
+    fn a_game_that_runs_the_ground_as_built_is_sent_none_of_it() {
+        assert!(!goes_live(true, false, false));
+        assert!(goes_live(false, false, false), "the ground is another");
+        assert!(goes_live(true, true, false), "the built one went with a brush that did");
+        assert!(goes_live(true, false, true), "it was live before this ick looked");
     }
 
     #[test]

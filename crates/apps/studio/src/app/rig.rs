@@ -3,7 +3,10 @@
 //! rig"). A marker is a place on a bone with a name, which the game and
 //! other tags ask for: a hand's grip, a muzzle, where a badge goes. A list
 //! of edits is one undo step and saves as any field edit does. The weights
-//! are the mesh's (`geometry_edit::GeometrySession::rig`).
+//! are the mesh's (`geometry_edit::GeometrySession::rig`), and the bones
+//! are edited in [`bones`].
+
+pub mod bones;
 
 use anim_edit::Node;
 use geometry_edit::Bone;
@@ -226,12 +229,12 @@ impl App {
         }
     }
 
-    fn marker_field(&mut self, tag: TagId, path: &str, value: &Value) -> Result<(), String> {
+    fn rig_field(&mut self, tag: TagId, path: &str, value: &Value) -> Result<(), String> {
         let action = tag_api::set_field(self.shown_tags(), tag, path, value)?;
         self.tag_edit(action)
     }
 
-    fn marker_list(&mut self, tag: TagId, path: &str, op: BlockOp) -> Result<Option<u32>, String> {
+    fn rig_list(&mut self, tag: TagId, path: &str, op: BlockOp) -> Result<Option<u32>, String> {
         let cmd = Command { tag, path: path.to_owned(), op: Op::Block(op) };
         tag_structure::run(self.shown_tags_mut(), &cmd).map(|o| o.index).map_err(|e| format!("{path}: {e}"))
     }
@@ -252,7 +255,7 @@ impl App {
             ("rotation", json!(turn)),
             ("scale", json!(m.scale)),
         ] {
-            self.marker_field(tag, &format!("{path}.{field}"), &value)?;
+            self.rig_field(tag, &format!("{path}.{field}"), &value)?;
         }
         Ok(())
     }
@@ -286,13 +289,13 @@ impl App {
                 let group = match self.marker_group(tag, name)? {
                     Some(group) => group,
                     None => {
-                        let group = self.marker_list(tag, "marker_groups", BlockOp::Add)?;
+                        let group = self.rig_list(tag, "marker_groups", BlockOp::Add)?;
                         let group = group.ok_or("nothing was added")? as usize;
-                        self.marker_field(tag, &format!("marker_groups[{group}].name"), &json!(name))?;
+                        self.rig_field(tag, &format!("marker_groups[{group}].name"), &json!(name))?;
                         group
                     }
                 };
-                let index = self.marker_list(tag, &format!("marker_groups[{group}].markers"), BlockOp::Add)?;
+                let index = self.rig_list(tag, &format!("marker_groups[{group}].markers"), BlockOp::Add)?;
                 let index = index.ok_or("nothing was added")? as usize;
                 self.write_marker(
                     tag,
@@ -327,7 +330,7 @@ impl App {
                 if self.marker_group(tag, to)?.is_some() {
                     return Err(format!("the model has a marker {to} already"));
                 }
-                self.marker_field(tag, &format!("marker_groups[{group}].name"), &json!(to))?;
+                self.rig_field(tag, &format!("marker_groups[{group}].name"), &json!(to))?;
                 Ok(format!("Rename {name} to {to}"))
             }
             MarkerEdit::Remove { name, index } => {
@@ -337,10 +340,10 @@ impl App {
                     Some(i) if places > 1 || *i > 0 => {
                         self.marker(tag, name, *i)?;
                         let path = format!("marker_groups[{group}].markers");
-                        self.marker_list(tag, &path, BlockOp::Remove(*i as u32))?;
+                        self.rig_list(tag, &path, BlockOp::Remove(*i as u32))?;
                     }
                     _ => {
-                        self.marker_list(tag, "marker_groups", BlockOp::Remove(group as u32))?;
+                        self.rig_list(tag, "marker_groups", BlockOp::Remove(group as u32))?;
                     }
                 }
                 Ok(format!("Remove {name}"))

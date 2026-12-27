@@ -29,7 +29,7 @@ case) or index.
 | `pose.mirror` | `{node?}` | `{wrote: [bone]}` |
 | `pose.undo` | `{redo?}` | `{moved, can_undo, can_redo, undo_step, redo_step}`: the newest step of the graph's document, as Cmd+Z takes it; `undo_step` and `redo_step` name a pose step, null for another document's |
 | `pose.camera` | `{view?, frame?, zoom?, orbit?, reset?}` | `{yaw, pitch, zoom, pan}` |
-| `pose.panel` | `{show?, picker?, tool?, space?, bones_hidden?}` | `{show, picker, tool, space, bones_hidden}` |
+| `pose.panel` | `{bench?, show?, picker?, tool?, space?, bones_hidden?}` | `{bench, show, picker, tool, space, bones_hidden}` |
 | `pose.presets` | `{}` | `{presets: [{name, from, bones}]}` |
 | `pose.preset.save` | `{name}` | `{name, bones, path}` |
 | `pose.preset.apply` | `{name}` | `{bones, missing}` |
@@ -84,7 +84,9 @@ case) or index.
 - `pose.select` selects `node` (null for none) or takes a `step` from
   the selection (`parent`, `child`, `previous`, `next`, `opposite`).
 - `pose.camera` and `pose.panel` move the camera and set the screen's
-  tool, axes, bones and character picker as its keys do. `show` brings a
+  tool, axes, bones and character picker as its keys do. `bench` is `pose`,
+  or `bones` to change the bones he has (`rig.bones`): he stands at rest
+  and `doc.undo` with no `doc` is the map's. `show` brings a
   pane in front: `bones`, `properties`, `setting` (the light and the
   background) or `poses`; the reply's `show` is the one still to come, null
   once it is drawn. None of them is on the undo stack.

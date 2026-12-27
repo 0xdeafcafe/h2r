@@ -164,6 +164,7 @@ pub(crate) mod cinematic_curves;
 pub(crate) mod cinematics;
 pub(crate) mod encounters;
 pub(crate) mod events;
+mod mix;
 pub(crate) mod recordings;
 pub(crate) mod scripts;
 pub mod scope;

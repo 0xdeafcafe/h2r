@@ -9,6 +9,8 @@ pub(in crate::ui) mod cinematic;
 #[cfg(feature = "native")]
 mod effect;
 #[cfg(feature = "native")]
+pub(in crate::ui) mod game_type;
+#[cfg(feature = "native")]
 mod library;
 #[cfg(feature = "native")]
 mod material;
@@ -21,6 +23,8 @@ mod pick;
 #[cfg(feature = "native")]
 mod rig;
 mod shortcuts;
+#[cfg(feature = "native")]
+pub(in crate::ui) mod sound;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod tag;
 /// Not the browser's yet: it draws `browser_world` until this names nothing
@@ -40,7 +44,9 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(model::Model::default()),
         Box::new(rig::Rig::default()),
         Box::new(effect::EffectScreen::default()),
+        Box::new(sound::Sound::default()),
         Box::new(tag::Tag::default()),
+        Box::new(game_type::GameType::default()),
     ]
 }
 

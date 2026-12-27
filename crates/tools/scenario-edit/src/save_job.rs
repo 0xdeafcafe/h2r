@@ -52,6 +52,16 @@ impl Saved {
 }
 
 impl SaveJob {
+    /// What it writes, for a writer that has the map's bytes and not this
+    /// document (`save::carry`): Studio in the browser hands it to the
+    /// page's disc worker, and counts it with [`Session::landed`] once the
+    /// copy is written.
+    ///
+    /// [`Session::landed`]: crate::Session::landed
+    pub fn carried(&self) -> Result<Vec<u8>> {
+        save::carry::carry(&self.scenario)
+    }
+
     /// Write it. Reads the source and writes the destination; touches no
     /// session.
     pub fn write(&self) -> Result<Saved> {

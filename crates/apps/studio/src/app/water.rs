@@ -30,8 +30,6 @@ use crate::viewport::desk::{Desk, DeskMut};
 /// applied ([`Water::shown`]); the document changes when it lets go.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Drag {
-    /// A new rectangle dragged out from `from` to `to` on the ground.
-    Rect { from: Vec3, to: Vec3 },
     /// The picked surface's height, dragged by its handle.
     Height { id: String, height: f32 },
     /// One corner of the picked surface dragged on its own plane: `corner`
@@ -131,6 +129,8 @@ pub struct Water {
     /// Placement preference for this document. Each new surface saves its own style.
     new_style: Option<&'static str>,
     pub drag: Option<Drag>,
+    /// The water the level has of its own, which a press on the ground makes.
+    pub pools: super::pools::Tool,
     /// Where the pointer meets the ground, while it is over the World.
     pub cursor: Option<Vec3>,
     /// The looks the game said the level's own water has (`water.state`).
@@ -171,10 +171,6 @@ impl Water {
     pub fn shown(&self) -> Vec<Placed> {
         let mut out = self.doc.surfaces.clone();
         match &self.drag {
-            Some(Drag::Rect { from, to }) => out.push(
-                Placed { id: "new".into(), rect: [from[0], from[1], to[0], to[1]], height: from[2], look: self.look.clone().unwrap_or_else(|| wa::PLAIN.into()) }
-                    .normalised(),
-            ),
             Some(Drag::Height { id, height }) => {
                 if let Some(s) = out.iter_mut().find(|s| s.id == *id) {
                     s.height = *height;
@@ -230,6 +226,7 @@ impl Water {
     pub fn select_placed(&mut self, id: Option<String>) {
         self.selected = id;
         self.builtin_selected = None;
+        self.pools.pick(None);
         self.pick_serial = self.pick_serial.wrapping_add(1);
         self.pick_ray = None;
     }
@@ -238,9 +235,11 @@ impl Water {
     pub fn deselect(&mut self) -> bool {
         let placed = self.selected.take().is_some();
         let built_in = self.builtin_selected.take().is_some();
+        let pool = self.pools.picked.is_some();
+        self.pools.pick(None);
         self.pick_serial = self.pick_serial.wrapping_add(1);
         self.pick_ray = None;
-        placed || built_in
+        placed || built_in || pool
     }
 
     /// The style under document key `key`: `original` with no entry.
@@ -427,6 +426,7 @@ impl DeskMut<'_> {
             self.water.state_outbox = true;
         } else {
             self.water.drag = None;
+            self.water.pools.let_go();
             self.water.picker = false;
         }
         self.water.on = on;
@@ -479,6 +479,7 @@ impl DeskMut<'_> {
             return Err(format!("This level lists no built-in water {id:?}: the game has listed {}", self.water.built_in.len()));
         }
         self.water.selected = None;
+        self.water.pools.pick(None);
         self.water.builtin_selected = Some(id.to_owned());
         self.water.drag = None;
         self.water.pick_serial = self.water.pick_serial.wrapping_add(1);
@@ -540,6 +541,7 @@ impl DeskMut<'_> {
         let before = std::mem::replace(&mut self.water.doc, next);
         self.water.undo.push(Step { before, what });
         self.water.redo.clear();
+        self.water.pools.last = super::pools::Last::Sheets;
         self.water.key = Some((pkg, map));
         self.water.reload_outbox = true;
         Ok(())
@@ -595,10 +597,6 @@ impl DeskMut<'_> {
     /// A gesture let go: the document takes what it made, as one step.
     pub(crate) fn water_finish(&mut self, drag: Drag) {
         let made = match drag {
-            Drag::Rect { from, to } => {
-                let rect = [from[0], from[1], to[0], to[1]];
-                self.water_add(None, rect, from[2], None, None).map(drop)
-            }
             Drag::Height { id, height } => self.water_set(&id, None, Some(height), None),
             Drag::Corner { id, corner, at } => {
                 let Some(rect) = self.water.doc.get(&id).map(|s| corner_moved(s.rect, corner, at)) else { return };
@@ -699,10 +697,7 @@ mod tests {
         assert_eq!(w.shown()[0].height, 3.0);
         w.drag = Some(Drag::Move { id: "water-1".into(), grab: [1.0, 1.0], at: [2.0, 0.0] });
         assert_eq!(w.shown()[0].rect, [1.0, -1.0, 5.0, 1.0]);
-        w.drag = Some(Drag::Rect { from: [5.0, 5.0, 2.0], to: [3.0, 4.0, 2.0] });
-        let shown = w.shown();
-        assert_eq!((shown.len(), shown[1].rect, shown[1].height), (2, [3.0, 4.0, 5.0, 5.0], 2.0));
-        assert_eq!(w.doc().surfaces.len(), 1, "the document is not changed by a gesture");
+        assert_eq!(w.doc().surfaces[0].rect, [0.0, 0.0, 4.0, 2.0], "the document is not changed by a gesture");
     }
 
     #[test]

@@ -17,6 +17,10 @@ const PLAIN: f32 = 4.0;
 const BASE: f32 = 0.25;
 /// The most cuts looked at beyond each one.
 const AHEAD: usize = 16;
+/// How far a cut may lie from where the same one is looked for, and the share
+/// of the cuts in a stretch that must be found again.
+const SLACK: f32 = 0.05;
+const AGAIN: f32 = 0.8;
 
 /// A stretch a building, or one wing of it, can have more or less of.
 #[derive(Copy, Clone, Debug, PartialEq)]
@@ -27,6 +31,9 @@ pub struct Chunk {
     pub to: f32,
     /// The cut does not change between its ends.
     pub plain: bool,
+    /// What is in it comes round again beside it: one more keeps the bays as
+    /// far apart as they are.
+    pub again: bool,
     /// The share of its end where the texture does not run on.
     pub texture: f32,
 }
@@ -51,7 +58,34 @@ struct Pair {
     near: usize,
     far: usize,
     plain: bool,
+    again: bool,
     texture: f32,
+}
+
+/// Whether the cuts between two are met again as far on, or as far back, as
+/// the two lie apart.
+fn comes_again(cuts: &[&Section], near: usize, far: usize) -> bool {
+    let long = cuts[far].at - cuts[near].at;
+    let way = long.signum();
+    let is_level = |a: &Section, b: &Section| (0..2).all(|k| (a.low[k] - b.low[k]).abs() < 0.02);
+    let is_there = |c: &Section, by: f32| {
+        let at = way * (c.at + by);
+        let from = cuts.partition_point(|o| way * o.at < at - SLACK);
+        cuts[from..]
+            .iter()
+            .take_while(|o| way * o.at <= at + SLACK)
+            .any(|&o| c.alike(o) && is_level(c, o))
+    };
+    // Not those through another wing beside it.
+    let own = |c: &&&Section| {
+        (0..2).all(|k| c.low[k] < cuts[near].high[k] && c.high[k] > cuts[near].low[k])
+    };
+    let (mut all, mut found) = (0, 0);
+    for &c in cuts[near + 1..far].iter().filter(own) {
+        all += 1;
+        found += usize::from(is_there(c, long) || is_there(c, -long));
+    }
+    all > 0 && found as f32 >= AGAIN * all as f32
 }
 
 /// The pairs among cuts across one axis, given from the first one out. More
@@ -96,6 +130,7 @@ fn pairs(cuts: &[&Section]) -> Vec<Pair> {
                         near,
                         far,
                         plain,
+                        again: !plain && comes_again(cuts, near, far),
                         texture: meeting.texture,
                     });
                 }
@@ -115,6 +150,7 @@ pub fn chunks(cuts: &Cuts) -> Vec<Chunk> {
             cut: Place::whole(list[p.near].axis, list[p.near].at, Side::High),
             to: list[p.far].at,
             plain: p.plain,
+            again: p.again,
             texture: p.texture,
         }));
     }
@@ -133,6 +169,7 @@ pub fn chunks(cuts: &Cuts) -> Vec<Chunk> {
                         cut: *near,
                         to: far.at,
                         plain: p.plain,
+                        again: p.again,
                         texture: p.texture,
                     });
                 }
@@ -176,6 +213,19 @@ mod tests {
         // Nothing changes on the way up.
         let mut up = found.iter().filter(|c| c.cut.axis == Axis::Z).peekable();
         assert!(up.peek().is_some() && up.all(|c| c.plain));
+    }
+
+    #[test]
+    fn a_pilaster_with_a_little_wall_is_not_the_bay() {
+        let found = chunks(&Cuts::new(&hall(3)));
+        let of = |long: f32| -> Vec<&Chunk> {
+            let is = |c: &&Chunk| !c.plain && (c.long() - long).abs() < 1e-3;
+            let along = found.iter().filter(|c| c.cut.axis == Axis::X);
+            along.filter(is).collect()
+        };
+        let (short, bay) = (of(1.0), of(BAY));
+        assert!(!short.is_empty() && short.iter().all(|c| !c.again));
+        assert!(!bay.is_empty() && bay.iter().all(|c| c.again), "{bay:?}");
     }
 
     #[test]

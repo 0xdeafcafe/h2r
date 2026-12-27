@@ -993,7 +993,7 @@ are kept.
 | `animation` | an object tag with its group (required: `scen:<name>`, `vehi:`, `mach:`, `bloc:` or `crea:`), and `animation`, a name in the object's own graph (required) | `world.object` for the player, `sim.spawn` as for `object`, `world.object.animate`, `session.wait`, `world.query` near it, `render.scene`, the capture |
 | `ui` | the screen expected (optional) | `ui.audit`, `ui.stack` and `ui.screen` where listed, the capture |
 | `hud` | a `<name>.state` method to read with it (optional: `superbounce`, `pogo`) | `cheat.list`, `cheat.set hide_hud false` when it was on, `session.wait`, the state, `render.scene`, the capture, then `hide_hud` back on |
-| `sound` | a `snd!` tag's name or datum (required) | `audio.play` to `player`, `audio.voices` every 100 ms for `seconds` (0.1 to 30, default 2), `audio.loops` |
+| `sound` | a `snd!` tag's name or datum (required) | `audio.play` to `player`, or with `distance` (0 to 1000 world units) `world.object` for the player and `audio.play` at the point that far in front of them; `audio.voices` every 100 ms for `seconds` (0.1 to 30, default 2), `audio.loops` |
 
 An `animation` preview checks the game lists `world.object.animate`
 before it spawns anything, and fails the job when it does not. `ticks`
@@ -1007,8 +1007,8 @@ the answer of `audio.play`, and `audio`, as `game.audio` gives it) the
 result has `editor`: Studio's own `sound.measure` of the tag (levels and
 verdict against the open map's sounds), or `{why}` when the tag is not in
 the map the Tags tool shows. A game that does not list `audio.play` fails
-the job. The sound starts at the player's unit through the game's own sound
-start ([`audio.play`](../../../extensions/agent/agent-api-input.md#audioplay)).
+the job. The sound starts at the player's unit, or at the point, through the
+game's own sound start ([`audio.play`](../../../extensions/agent/agent-api-input.md#audioplay)).
 
 The other params are `ticks` to let run before the reads (0 to 600;
 default 30, and 0 for `ui`), `view` for the picture, `out` to copy the

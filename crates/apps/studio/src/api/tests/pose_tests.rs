@@ -155,7 +155,7 @@ fn pose_presets_save_list_and_apply_by_bone_name() {
 fn pose_panel_asks_for_a_pane_and_sets_the_tools() {
     let (_t, mut app, mut api) = open("pose-panel");
     let got = call(&mut api, &mut app, m::POSE_PANEL, json!({"show": "poses", "tool": "move", "space": "world", "bones_hidden": true}));
-    assert_eq!(got, json!({"show": "poses", "picker": false, "tool": "move", "space": "world", "bones_hidden": true}));
+    assert_eq!(got, json!({"bench": "pose", "show": "poses", "picker": false, "tool": "move", "space": "world", "bones_hidden": true}));
     let e = api.call(&mut app, m::POSE_PANEL, json!({"show": "drawer"})).unwrap_err();
     assert_eq!(e.code, code::INVALID_PARAMS, "{e}");
 }

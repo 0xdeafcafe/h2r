@@ -1,0 +1,171 @@
+//! The waters of `app::water` in the pane: a rectangle `water.add` placed,
+//! and one the level came with, which has a style and nothing else to change.
+
+use level_packs::water_authored::Placed;
+
+use super::{look_words, told};
+use crate::app::shortcuts::Command;
+use crate::app::water::{self as state, BuiltIn, STYLES};
+use crate::ui::kit::button::{Button, Tone};
+use crate::ui::kit::feedback::Level;
+use crate::ui::kit::field::{Change, Combo, Number, TagField, TagHit, Vector};
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tokens::space;
+use crate::ui::screens::world::land::{self, Draft};
+use crate::ui::screens::world::parts;
+use crate::ui::shell::Cx;
+
+pub(super) fn style_at(style: &str) -> usize {
+    STYLES.iter().position(|(id, _)| *id == style).unwrap_or(0)
+}
+
+pub(super) fn style_words(style: &str) -> &str {
+    STYLES.iter().find(|(id, _)| *id == style).map_or(style, |(_, words)| words)
+}
+
+/// The looks the level offers. Picking one is for the picked sheet.
+fn look(cx: &mut Cx<'_, '_>, on: &str) {
+    let ui = cx.ui;
+    let looks = cx.app.desk().water_looks();
+    let words: Vec<String> = looks.iter().map(|l| look_words(l)).collect();
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    let at = looks.iter().position(|l| l == on);
+    let shown = look_words(on);
+    let tip = Tip::new("Look", "What the water looks like. The level's own looks come first").note(on);
+    let open = std::mem::take(&mut cx.app.water.picker);
+    let mut picked = None;
+    land::property(ui, "water-look", tip, None, |w| {
+        picked = Combo::new("water-look", tip, &shown, w).icon(Icon::Water).open(open).choose(ui, &words, at.unwrap_or(usize::MAX));
+    });
+    if let Some(n) = picked {
+        let done = cx.app.desk_mut().water_pick_look(&looks[n]);
+        told(cx.app, done);
+    }
+}
+
+/// Which Halo's water it is drawn as.
+fn style(cx: &mut Cx<'_, '_>, on: &str) -> Option<&'static str> {
+    let words = STYLES.map(|(_, words)| words);
+    let tip = Tip::new("Style", "Which game's water it is drawn as. Original leaves it as it was made");
+    land::choice(cx.ui, "water-style", tip, &words, style_at(on)).map(|n| STYLES[n].0)
+}
+
+/// A placed rectangle's values on their way to it.
+#[derive(Default)]
+pub(super) struct Sheet {
+    of: Option<String>,
+    height: Draft<f32>,
+    size: Draft<[f32; 2]>,
+    middle: Draft<[f32; 2]>,
+}
+
+impl Sheet {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, s: &Placed) {
+        let ui = cx.ui;
+        if self.of.as_ref() != Some(&s.id) {
+            *self = Self { of: Some(s.id.clone()), ..Self::default() };
+        }
+        look(cx, &s.look);
+        let on = cx.app.water.style_of(&state::placed_key(&s.id)).to_owned();
+        if let Some(to) = style(cx, &on) {
+            let done = cx.app.desk_mut().water_set_style(to);
+            told(cx.app, done);
+        }
+        let tip = Tip::new("Height", "How high the water stands. The ring in the picture drags it").note("World units");
+        let height = self.height.show(ui, &s.height, |v| {
+            let mut changed = false;
+            land::property(ui, "water-height", tip, None, |w| changed = Number::new("water-height", tip, w).step(0.05, 2).unit("units").show(ui, v));
+            changed
+        });
+        let [x0, y0, x1, y1] = s.rect;
+        let pair = |id: &'static str, tip: Tip<'static>, v: &mut [f32; 2]| {
+            let mut changed = false;
+            land::property(ui, id, tip, None, |width| {
+                let field = Vector { id, tip, width, speed: 0.05, decimals: 2, unit: "", steers: false, change: Change::None, off: None };
+                changed = field.show(ui, v).changed;
+            });
+            changed
+        };
+        let tip = Tip::new("Size", "How far it goes along X and along Y. A corner in the picture drags it").note("World units");
+        let across = self.size.show(ui, &[x1 - x0, y1 - y0], |v| {
+            let changed = pair("water-size", tip, v);
+            *v = v.map(|side| side.max(state::SNAP));
+            changed
+        });
+        let tip = Tip::new("Middle", "Where its middle is. Drag the water in the picture to move it").note("World units");
+        let middle = self.middle.show(ui, &[(x0 + x1) * 0.5, (y0 + y1) * 0.5], |v| pair("water-middle", tip, v));
+        let rect = match (across, middle) {
+            (None, None) => None,
+            (size, at) => {
+                let [w, d] = size.unwrap_or([x1 - x0, y1 - y0]).map(|side| side * 0.5);
+                let [x, y] = at.unwrap_or([(x0 + x1) * 0.5, (y0 + y1) * 0.5]);
+                Some([x - w, y - d, x + w, y + d])
+            }
+        };
+        if height.is_some() || rect.is_some() {
+            let done = cx.app.desk_mut().water_set(&s.id, rect, height, None);
+            told(cx.app, done);
+        }
+        land::acts(ui, |w| {
+            let half = ((w - space::WORD) * 0.5).floor();
+            if Button::new("water-go", "Go to it", "Brings it to the middle of the picture").width(half).show(ui) {
+                parts::go_to(cx.app, s.centre(), (x1 - x0).max(y1 - y0));
+            }
+            ui.same_line_with_spacing(0.0, space::WORD);
+            let remove = Button::new("water-remove", "Remove", "Takes this water out of the level").key(Bound::Shell(Command::Delete)).tone(Tone::Danger);
+            if remove.width(half).show(ui) {
+                cx.app.desk_mut().water_remove_selected();
+            }
+        });
+    }
+}
+
+/// A water the level came with.
+pub(super) fn own(cx: &mut Cx<'_, '_>, b: &BuiltIn) {
+    let ui = cx.ui;
+    cx.app.water.picker = false;
+    let tip = Tip::new("Look", "The material the level draws this water with").note(&b.look);
+    let mut open = false;
+    land::property(ui, "water-own-look", tip, None, |width| {
+        let field = TagField {
+            id: "water-own-look",
+            tip,
+            icon: Icon::Water,
+            path: &b.look,
+            class: "shad",
+            missing: false,
+            takes: &[],
+            width,
+            change: Change::None,
+            off: Some("It is part of the level: its material is changed in the material's own tab"),
+        };
+        open = field.show(ui) == Some(TagHit::Open);
+    });
+    if open {
+        parts::open_tag(cx, &b.look, Some(*b"shad"));
+    }
+    let on = cx.app.water.style_of(&b.id).to_owned();
+    if let Some(to) = style(cx, &on) {
+        let done = cx.app.desk_mut().water_set_style(to);
+        told(cx.app, done);
+    }
+    if style_at(&b.loaded_style) != style_at(cx.app.water.style_of(&b.id)) {
+        land::say(ui, Level::Info, &format!("The game loaded it as {}", style_words(&b.loaded_style)));
+    }
+    land::acts(ui, |w| {
+        if Button::new("water-go", "Go to it", "Brings it to the middle of the picture").width(w).show(ui) {
+            parts::go_to(cx.app, b.centre, 0.0);
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_style_is_named_and_one_the_pane_has_no_name_for_is_said_as_it_is() {
+        assert_eq!((style_words("halo3"), style_words("freshwater"), style_at("freshwater")), ("Halo 3", "freshwater", 0));
+    }
+}

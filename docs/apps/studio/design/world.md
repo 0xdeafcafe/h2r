@@ -1,8 +1,8 @@
 # The World
 
 Status: Partly built. The frame, the Level pane, Select, Move, Rotate, Scale,
-Place, Path, Volume, Ground, Paint, Water, Sky, Light and Geometry are in; Water has no
-pane yet, and those of Sky and Light show the older lists. [What each tool adds](../screens.md#the-worlds-tools)
+Place, Path, Volume, Ground, Paint, Water, Sky, Light and Geometry are in; the pane
+of Light shows the older list. [What each tool adds](../screens.md#the-worlds-tools)
 is where the next one goes.
 Code: `crates/apps/studio/src/ui/screens/world/` (`World`, `hand::Hand`), `crates/apps/studio/src/app/world_tool.rs` (`WorldTool`), `crates/apps/studio/src/viewport.rs` (`ViewportView`).
 Switch: none.
@@ -36,8 +36,8 @@ click does. Everything else stays put. The frame round it is
 | W | Water | Water | Picks a sheet | A new sheet on the ground |
 | K | Sky | Sky and air | Picks the sun, moon or a cloud layer | Turns what **Drag turns** says |
 | L | Light | Light | Picks a light, or puts one where there is none | Moves it |
+| H | Building | Building | Puts it down. On an arrow, shows what else fits there | Moves it. On an arrow, adds bays or storeys, or takes them away |
 | Tab | Geometry | Geometry | Picks a point, edge, face or whole piece | A box or a lasso; on a handle, moves it |
-| H | Building | Building | Picks a room or an open edge | A room's wall |
 | N | Squad | Squad | Puts a squad or a member | Moves it |
 | J | Event | Event | Picks an area, a door, a squad | Draws an area |
 | U D C M | Sound, Decal, Camera, Measure | Properties | Puts one | Sizes it; Measure pulls a tape |
@@ -91,6 +91,7 @@ arrow shows only that one.
 | A group of hundreds | The first few, then **Show all 61** |
 | Vehicles, Weapons, Equipment | The tooltip says how many more come from **Multiplayer items**, whose rows are grouped by what they hold |
 | Structure | Makes the ground, walls and built-in pieces what a press picks, until it is pressed again |
+| A row under Structure | A [ready-made structure](../structure-pack.md#moved-by-hand) in the map: selects it. The last row says how far the map is with being built with them |
 
 ## The tools' panes
 
@@ -104,18 +105,40 @@ value goes to all. A trigger volume has its box and what uses it.
 A piece of the level itself is picked only while the **Structure** is what is
 worked on (its row in the Level pane): what it is, its material as a tag field,
 how often it stands, and **Go to it** and **Edit its shape**. A light, a decal or
-the level's own water is picked at any time. With nothing selected the pane is
+the level's own water is picked at any time. So is a
+[ready-made structure](../structure-pack.md#moved-by-hand): where it stands, its
+turn, and whether the map is built with it yet. With nothing selected the pane is
 about the level.
 
 ### Place
 
-The Library turns to **Pieces**: palettes at the top, pictures below, and the
+The Library turns to **Pieces**: palettes that fold, a picture for each thing,
+and the
 [structures of the player's own pack](../structure-pack.md#in-studios-library),
-which are dragged onto the level. The pane
-says how a piece lands (what it rests on, how far it leans, how deep it
-sinks), how each one differs (turn, size, which piece), what is like it, and
-how much room the level has. **One**, **Along a path** and **Scatter** are in
-the options bar.
+which are dragged onto the level. A press takes a piece in hand, a drag
+carries it, and a right click keeps it as a favourite. In the level the piece
+is seen where it will be before it is put down
+([the ghost](../editor-scenario.md#the-ghost)).
+
+| Options bar | Then |
+|---|---|
+| **One** | Each press puts one down |
+| **Along a path** | Takes the Path tool with the piece as what it lays |
+| **Scatter** | A drag draws a box or a circle. Every point shows its piece, and **Place n** in the pane puts them down as one step of Undo |
+
+| Band of the pane | What is there |
+|---|---|
+| The piece | Its picture, size, triangles and the levels that have it. A press goes to the Library |
+| How it lands | On the ground, with the slope, onto the marker near it. A scatter keeps its own answers and always lies on the ground |
+| Each one differs | Turn, tilt and roll; in a scatter, turn and size |
+| Scatter | Box or circle, a number or so many by the area, how far apart, how far from what is there, **Shuffle** |
+| More like this | Up to six pictures. A press takes that one |
+| Room in the level | How many of its kind there are, and the most there can be |
+
+A piece from another level is placed at once, by each of the three, and Save
+puts it in this level's package
+([From another map](../editor-scenario.md#from-another-map)). The game's
+picture does not have its model, so the ghost shows it where it stands.
 
 ### Ground
 
@@ -138,16 +161,18 @@ The facts line says what is under the pointer.
 
 ### Water
 
-**Sheet** draws a flat sheet; **Fill the ground** fills every low place to a
-height; **Stream** follows a path. Corners drag, a double click on an edge
+**Sheet** draws a flat sheet; **Fill the ground** fills the hollow that is
+pressed; **Stream** follows a path. Corners drag, a double click on an edge
 adds one, Delete takes it away. The arrow in the middle is the height. Looks
-are pictures.
+are pictures. **All low ground** in the pane is one height for the whole map.
+Its parts: [the Water tool](../water-and-sky.md#the-water-tool).
 
 ### Sky and air
 
 Skies as pictures, the day as a curve with the sun on it, clouds, fog, night
 and weather. Dragging the sun along the curve sets the hour. **Run the day**
-plays it. **Clock** says whether it stands still, runs, or is a script's.
+plays it. **Clock** says whether it stands still, runs, or is a script's. Its
+parts: [the Sky tool](../water-and-sky.md#the-sky-tool).
 
 ### Light
 
@@ -167,10 +192,10 @@ Escape puts it back. An edge that opens the level to the void is red, with
 
 ### Building
 
-The Level pane shows the building alone: floors, rooms, open edges. A click
-on a gold edge fills **Pieces that fit** with what closes it, best first; Tab
-goes through them in place and Return keeps one. A piece that does not fit
-says by how much. **Fill open edges** does the rest.
+**Buildings**, at the bottom, makes some in a style and shows them as cards.
+The one in hand is in the right pane, with what is wrong with it in words, and
+goes over the ground as lines until a press puts it down. Its parts:
+[the Building tool](../building-tool.md#the-tool).
 
 ### Squads and events
 
@@ -213,22 +238,20 @@ Xbox, or the level is over it.
 |---|---|
 | Picking, moving | `world.pick`, `world.move`, `scenario.select`, `scenario.set`, `scenario.group` |
 | Placing | `palettes.list`, `place.scatter`, `path.tool`, `path.add`, `volume.add` |
-| Ground, paint | `terrain.state`, `terrain.do`, `terrain.look`, `terrain.tool`; `palettes.list` and `place.scatter` for things |
-| Water | `water.tool`, `water.add`, `water.set`, `water.looks` |
-| Sky | `sky.list`, `sky.set`, `env.set`, `env.sun`, `clouds.set` |
+| Ground, paint | `terrain.state`, `terrain.new`, `terrain.do`, `terrain.look`, `terrain.tool`, `terrain.build`; `palettes.list` and `place.scatter` for things |
+| Water | `level_water.state`, `level_water.do`; `water.tool`, `water.add`, `water.set`, `water.looks` for water placed on a level of the disc |
+| Sky | `level_sky.state`, `level_sky.do`; `sky.list`, `sky.set`, `env.set`, `env.sun`, `clouds.set` for the sky a running game wears |
 | Light | `light.list`, `light.edit`, `light.place`, `lighting.bake`, `world.lighting` |
 | Geometry | `bsp.whole.build`, `bsp.whole.op`, `bsp.whole.shape`, `bsp.whole.drag`, `bsp.whole.paint`, `bsp.whole.check`, `bsp.mesh.snip`, `bsp.mesh.save` |
-| Building | `Library`, `Target` and `fits` in `crates/tools/building-kit` |
+| Building | `building.styles`, `building.offer`, `building.open`, `building.get`, `building.handles`, `building.step`, `building.fits`, `building.checks`, `building.place`, `building.save` |
 | Squads | `encounters.list`, `encounters.edit`, `encounters.check`, `encounters.live` |
 | Events | `events.list`, `events.select`, `events.edit`, `events.try` |
 | In the game | `game.play`, `game.possession` |
 
 ## Not verified
 
-- Not built: the box drag on nothing, the pictures' ghost of a carried piece,
-  Group and Mirror, a row of a group's own, One, Along a path and Scatter in
-  Place, and Rooms, Buildings, Events and Cinematics in the Level pane.
+- Not built: the box drag on nothing, the ghost of a carried structure, Group
+  and Mirror, a row of a group's own, how deep a piece sinks in Place, and
+  Rooms, Buildings, Events and Cinematics in the Level pane.
 - Geometry has no operation that makes a room or a doorway, and says nothing
   of a room's sound.
-- Building has no Studio calls. The crates named above do the
-  work; the app's side is to be made with the screens.

@@ -12,6 +12,8 @@ use agent_proto_render::PickRecord;
 #[cfg(feature = "native")]
 use assets::ResourceFiles;
 use dear_imgui_rs::Ui;
+#[cfg(feature = "native")]
+use water_edit::{Body, Shape, Waters};
 use scenario_edit::{BlockKind, MapSource};
 use scenario_edit::geometry::{Camera, Ray, Vec3};
 
@@ -71,6 +73,12 @@ pub(crate) trait Stage {
         None
     }
 
+    /// The water the level has of its own, where it can be changed.
+    #[cfg(feature = "native")]
+    fn pools(&mut self) -> Option<&mut dyn Pools> {
+        None
+    }
+
     /// Where the light `id` of the Lighting tool's list stands.
     fn light_position(&mut self, _id: &str) -> Option<Vec3> {
         None
@@ -112,6 +120,32 @@ pub(crate) trait Stage {
     fn camera_track_menu(&mut self, _ui: &Ui, _asset: &str, _id: &str) {}
     /// The menu of a package cinematic's handles, as the popup `id`.
     fn authored_menu(&mut self, _ui: &Ui, _id: &str) {}
+}
+
+/// The water a level has of its own. What cannot be done is said, and
+/// changes nothing.
+#[cfg(feature = "native")]
+pub(crate) trait Pools {
+    fn waters(&self) -> Option<&Waters>;
+    fn picked(&self) -> Option<&Body>;
+    /// `at` on the ground water runs over; `None` where there is none.
+    fn on_ground(&self, at: [f32; 2]) -> Option<Vec3>;
+    /// The body `ray` meets before the ground at `ground`.
+    fn at(&mut self, ray: &Ray, ground: Option<Vec3>) -> Option<String>;
+    /// The heights at which water at `at` would run over.
+    fn holds(&self, at: [f32; 2]) -> Vec<f32>;
+
+    fn pick(&mut self, id: Option<String>);
+    /// Changes a body. A drag of one is one step of Undo.
+    fn put(&mut self, body: Body);
+    /// New water of a shape, which is picked.
+    fn lay(&mut self, shape: Shape);
+    /// New water that fills the ground round `at`.
+    fn fill(&mut self, at: Vec3);
+    /// The stream that was drawn is laid.
+    fn run(&mut self);
+    /// Takes the picked corner out, or the picked body.
+    fn remove(&mut self);
 }
 
 /// The level's time of day, its sun and its clouds.

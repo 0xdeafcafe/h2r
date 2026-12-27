@@ -4,7 +4,7 @@ Status: Built (the tool, the package item, the loader and the agent methods); th
 Code: `crates/apps/studio/src/app/water.rs` (state, edits, Undo), `crates/apps/studio/src/viewport/water_tool.rs` (the pointer, outlines, handles), `crates/apps/studio/src/ui/screens/world/water.rs` (the options and the pane), `crates/apps/studio/src/api/water.rs` (`water.*`), `crates/apps/studio/src/play/water.rs` (the game calls), `crates/formats/level-packs/src/water_authored.rs` (the document and its loader half), `crates/tools/workspace/src/water.rs` (the builder), `crates/extensions/game-render/src/native_water_authored.rs` (the game's side). Tests: `api/tests/water_tests.rs`, `app::water::tests`, `water_authored::tests`, `game_render::native_water_authored::tests`.
 Switch: none.
 
-**Water**, in the World's strip, is in hand on any open level: a converted Halo 1 map, a retail Halo 2 map, a Halo 3 map or a block-out map. The author drags a rectangle on the ground, drags its height by a handle, picks a look, and the water is in the game's picture at once. The rule that must hold: the water is a package item the game's loader reads, so what Studio shows is what the game draws, and the package carries it.
+**Water**, in the World's strip, is in hand on any open level: a converted Halo 1 map, a retail Halo 2 map, a Halo 3 map or a block-out map. `water.add` places a rectangle, the author drags its height by a handle and picks a look, and the water is in the game's picture at once. What the pointer draws with the same tool is the level's own water ([water-and-sky.md](water-and-sky.md#the-water-tool)), which a map made here carries in its build. The rule that must hold: the water is a package item the game's loader reads, so what Studio shows is what the game draws, and the package carries it.
 
 ```mermaid
 flowchart LR
@@ -23,10 +23,10 @@ flowchart LR
 |---|---|
 | **Water** in the strip, or Environment > World > **Place water** | the tool is in hand, its options are in the bar over the picture and the **Water** pane is in front at the right |
 | `water.tool {on: true}` | the tool is in hand (the World is not moved; `shell.panel {id: "viewport"}` does that) |
+| `water.add` | places a surface and picks it |
 | a row of **In this level** in the pane, `water.tool {select}` | picks that surface |
 | Height in the pane, `water.set {id, height}` | the picked surface's height, written when the entry is left or Enter is pressed |
-| Look in the pane | the look of the picked surface, and of the next one drawn |
-| drag on the ground | a rectangle at the height of the ground where the drag began, snapped to a sixteenth of a world unit |
+| Look in the pane | the look of the picked surface |
 | drag the ring over the picked surface's centre | its height; the stem under the ring reaches down to the ground |
 | Shift and the wheel over the World | the picked surface's height, an eighth of a world unit a notch |
 | drag a corner square | resizes it, the opposite corner kept |
@@ -39,7 +39,7 @@ flowchart LR
 
 A gesture changes the document only when it lets go, as one undo step. The outline and the handles are Studio's; the water is the game's.
 
-The pane has the picked water over the list of them all, and what the next surface is drawn with while none is picked. Nothing of the tool stands over the picture but its outlines and handles. Its looks are the level's own first, then `plain`. The level's own water is asked of the game when the level opens (`App::water_keep_up`), whatever tool is in hand, so the Level pane's Water row has its count; until the game answers the row says so. `water.tool` and `water.list` answer the same state; `water.list` is the read that needs no tool in hand, and `water.tool` answers the same object so a caller that switched the tool does not need a second call.
+The pane has the picked water over the list of them all. Nothing of the tool stands over the picture but its outlines and handles. Its looks are the level's own first, then `plain`. The level's own water is asked of the game when the level opens (`App::water_keep_up`), whatever tool is in hand, so the Level pane's Water row has its count; until the game answers the row says so. `water.tool` and `water.list` answer the same state; `water.list` is the read that needs no tool in hand, and `water.tool` answers the same object so a caller that switched the tool does not need a second call.
 
 The tool is off with a reason when no level is open (`Open a level first: water is placed on it`) or the level has no name to keep its water under. Any level that is open can take water.
 
@@ -51,12 +51,12 @@ To use Halo 3 water on a Halo 1 or Halo 2 map, take **Water** and choose **Halo 
 |---|---|---|
 | A single surface | Click a surface or its row, then pick **Halo 3** as its Style | `water.tool {"select":"water-1","style":"halo3"}` |
 | Every built-in part in the loaded area, including a lake split into many parts | **The level's own > Halo 3** in the bar | `water.tool {"built_in_style":"halo3"}` |
-| Future rectangles | **New water > Halo 3** in the bar, then drag | `water.tool {"new_style":"halo3"}` |
+| Rectangles placed after it | none | `water.tool {"new_style":"halo3"}` |
 | A single new rectangle | Set the style directly in the add call | `water.add {"rect":[0,0,8,6],"height":1.5,"style":"halo3"}` |
 
 The choices are Original, Halo 1, Halo 2 and Halo 3. Original removes the override in this package and keeps the underlying look. A repeated choice writes nothing. Removing a placed surface removes its style.
 
-**The level's own** uses the surfaces listed by the game for the current area. It preserves placed surfaces and other areas and takes one undo step. **New water** is a preference for the open water document. It resets to Original on a document change. Each drag saves the new surface and its style in one undo step. An explicit `water.add` style applies to that rectangle alone.
+**The level's own** uses the surfaces listed by the game for the current area. It preserves placed surfaces and other areas and takes one undo step. `new_style` is a preference for the open water document. It resets to Original on a document change. Each `water.add` saves the new surface and its style in one undo step. An explicit `water.add` style applies to that rectangle alone.
 
 The API also accepts `water.tool {"built_in_style":"freshwater"}` for the loaded area. This retains each part’s own ripple and reflection images. The bed stays visible in shallow water and fades into blue-green with depth. Use Original to clear the treatment.
 
@@ -101,7 +101,7 @@ Each edit sets Studio's reload outbox; the pump sends `water.reload` to the pair
 |---|---|
 | `water.tool {on?, picker?, look?, select?, style?, new_style?, built_in_style?}` | the tool in hand or away, the list of looks opened, the look new water takes, the picked water (placed or built-in), its style; answers the state |
 | `water.list {}` | the placement preference, the surfaces and built-in waters with their package and last loaded styles, the picked one and its source, the looks, the package and file, the reload line |
-| `water.add {rect, height, look?, id?, style?}` | places a surface; the pointer's drag is this |
+| `water.add {rect, height, look?, id?, style?}` | places a surface |
 | `water.set {id, rect?, height?, look?}` | moves, resizes, raises or re-looks a surface |
 | `water.remove {id}` | deletes a surface |
 | `water.looks {}` | the looks the level offers and the one new water takes |

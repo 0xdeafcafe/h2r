@@ -1,0 +1,481 @@
+//! A script's text in an editor: the text widget's callback, the coloured
+//! text, line numbers, marks, underlines and notes drawn under it, the list
+//! at its caret and a hover's blocks. The game type script
+//! (`ui::screens::game_type`) and a level's scripts (`ui::scripts`) are both
+//! made of these.
+//!
+//! The text widget draws its glyphs and its frame transparent
+//! (`theme::HIDDEN_TEXT`), and the caller draws the frame, the highlights,
+//! the coloured text and the underlines on its own draw list, which Dear
+//! ImGui renders under the widget's child window. The widget keeps its own
+//! cursor, selection and undo, drawn over them.
+//!
+//! The order matters: a multiline text widget is a child window whose
+//! background is `FrameBg`, rendered after its parent's draw list. With an
+//! opaque `FrameBg` that background covers anything the parent draws under
+//! it, so the widget's `FrameBg` is cleared and [`frame`] paints
+//! `theme::SCRIPT_FRAME` itself.
+
+use dear_imgui_rs::{InputTextCallbackHandler, MouseButton, TextCallbackData, Ui, WindowFlags, sys};
+
+use crate::app::rules_edit::{self, Edit, HoverBlock, Mark, Span};
+use crate::theme::{self, Fonts};
+use crate::ui::controls;
+
+/// The most rows the list at the caret shows before it scrolls.
+const MENU_ROWS: usize = 10;
+
+/// A hover's and a list's documentation wrap at about this many
+/// characters.
+const POPUP_COLUMNS: f32 = 60.0;
+
+/// The text widget's callback: hands it the editor's pending edit or
+/// cursor move, takes the list's selected row on Enter or Tab, keeps the
+/// cursor still while Up and Down move the list, and reports the cursor
+/// and the last character typed.
+pub(crate) struct Caret<'a> {
+    pub(crate) want: &'a mut Option<usize>,
+    pub(crate) edit: &'a mut Option<Edit>,
+    pub(crate) cursor: &'a mut usize,
+    /// The edit the list's selected row makes, taken on Enter or Tab.
+    pub(crate) accept: Option<Edit>,
+    pub(crate) accepted: &'a mut bool,
+    /// Where to keep the cursor this frame (Up or Down moved the list).
+    pub(crate) hold: Option<usize>,
+    /// A character a shortcut used this frame, not to be typed.
+    pub(crate) swallow: Option<char>,
+    pub(crate) typed: &'a mut Option<char>,
+}
+
+impl InputTextCallbackHandler for Caret<'_> {
+    fn char_filter(&mut self, c: char) -> Option<char> {
+        if (c == '\n' || c == '\t') && self.accept.is_some() && !*self.accepted {
+            *self.accepted = true;
+            return None;
+        }
+        if self.swallow == Some(c) {
+            self.swallow = None;
+            return None;
+        }
+        *self.typed = Some(c);
+        Some(c)
+    }
+
+    fn on_always(&mut self, mut data: TextCallbackData<'_>) {
+        let accepted = if *self.accepted { self.accept.take() } else { None };
+        if let Some(edit) = accepted.or_else(|| self.edit.take()) {
+            take(&mut data, &edit);
+        } else if let Some(at) = self.hold.take() {
+            let at = boundary(data.str(), at);
+            data.set_cursor_pos(at);
+            data.clear_selection();
+        }
+        if let Some(want) = self.want.take() {
+            let at = boundary(data.str(), want);
+            data.set_cursor_pos(at);
+            data.clear_selection();
+        }
+        *self.cursor = data.cursor_pos();
+    }
+}
+
+/// `at`, clamped to the text and moved back to a character's start.
+fn boundary(text: &str, at: usize) -> usize {
+    let mut at = at.min(text.len());
+    while !text.is_char_boundary(at) {
+        at -= 1;
+    }
+    at
+}
+
+/// Puts an edit into the widget's buffer: the whole text when it
+/// differs, then the cursor or the selection.
+fn take(data: &mut TextCallbackData<'_>, edit: &Edit) {
+    if data.str() != edit.text {
+        let len = data.str().len();
+        data.remove_chars(0, len);
+        data.insert_chars(0, &edit.text);
+    }
+    match edit.select {
+        Some((a, b)) if a < b && b <= edit.text.len() => {
+            data.set_selection_start(a);
+            data.set_selection_end(b);
+            data.set_cursor_pos(b);
+        }
+        _ => {
+            let at = boundary(data.str(), edit.cursor);
+            data.set_cursor_pos(at);
+            data.clear_selection();
+        }
+    }
+}
+
+/// The width of the line numbers' column: the last line's digits (two at
+/// least), padded.
+pub(crate) fn gutter_width(ui: &Ui, lines: usize, pad: f32) -> f32 {
+    let digits = lines.to_string().len().max(2);
+    ui.calc_text_size("0")[0] * digits as f32 + 3.0 * pad + 4.0
+}
+
+/// How wide the text widget is in a body that scrolls sideways: the body,
+/// or the widest line when that is wider.
+pub(crate) fn code_width(ui: &Ui, gutter: f32, widest: f32, pad: f32) -> f32 {
+    let style = ui.clone_style();
+    let body = ui.window_size()[0] - 2.0 * style.window_padding()[0] - style.scrollbar_size();
+    (body - gutter).max(widest + 2.0 * pad + ui.calc_text_size("MMMM")[0])
+}
+
+/// Scrolls the body so the cursor shows, both ways. A jump (`reveal`)
+/// lands a third of the way down.
+pub(crate) fn follow_caret(ui: &Ui, text: &str, cursor: usize, origin: [f32; 2], lh: f32, reveal: bool) {
+    let [x, below] = caret_point(ui, text, cursor, origin, lh);
+    let y = below - lh - 2.0;
+    let [left, top] = ui.window_pos();
+    let [w, h] = ui.window_size();
+    let (bottom, right) = (top + h, left + w);
+    if reveal && (y < top || y + lh > bottom) {
+        ui.set_scroll_y((ui.scroll_y() + (y - top) - (bottom - top) / 3.0).max(0.0));
+    } else if y < top {
+        ui.set_scroll_y(ui.scroll_y() - (top - y) - lh);
+    } else if y + lh > bottom {
+        ui.set_scroll_y(ui.scroll_y() + (y + lh - bottom) + lh);
+    }
+    let margin = ui.calc_text_size("MMMM")[0];
+    if x > right - margin {
+        ui.set_scroll_x(ui.scroll_x() + x - (right - margin));
+    } else if x < left + margin && ui.scroll_x() > 0.0 {
+        ui.set_scroll_x((ui.scroll_x() - (left + margin - x)).max(0.0));
+    }
+}
+
+/// A faint band across the cursor's line.
+pub(crate) fn current_line(ui: &Ui, text: &str, cursor: usize, left: [f32; 2], right: f32, lh: f32) {
+    let line = rules_edit::position_at(text, cursor).line as f32;
+    let y = left[1] + line * lh;
+    ui.get_window_draw_list()
+        .add_rect([left[0], y], [right, y + lh], theme::SCRIPT_LINE)
+        .filled(true)
+        .build();
+}
+
+/// The line numbers, right-aligned in the column left of the text, the
+/// cursor's line brighter and a dot in its severity's colour beside a
+/// line with a problem (`marked`: the 0-based line and the severity).
+/// Only the lines in view are drawn.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn line_numbers(
+    ui: &Ui,
+    source: &str,
+    cursor: usize,
+    marked: &[(usize, &str)],
+    left: [f32; 2],
+    gutter: f32,
+    pad: f32,
+    lh: f32,
+) {
+    let lines = source.split('\n').count().max(1);
+    let list = ui.get_window_draw_list();
+    let edge = left[0] + gutter - pad;
+    list.add_line([left[0] + gutter - 1.0, left[1] - pad], [left[0] + gutter - 1.0, left[1] + lines as f32 * lh + pad], theme::RULE)
+        .build();
+    let top = ui.window_pos()[1];
+    let bottom = top + ui.window_size()[1];
+    let first = ((top - left[1]) / lh).floor().max(0.0) as usize;
+    let last = (((bottom - left[1]) / lh).ceil().max(0.0) as usize).min(lines);
+    let current = rules_edit::position_at(source, cursor).line as usize;
+    let mut worst: Vec<Option<&str>> = vec![None; lines];
+    for &(l, s) in marked {
+        if let Some(w) = worst.get_mut(l)
+            && (w.is_none() || s == "error")
+        {
+            *w = Some(s);
+        }
+    }
+    for n in first..last {
+        let text = (n + 1).to_string();
+        let y = left[1] + n as f32 * lh;
+        let x = edge - ui.calc_text_size(&text)[0];
+        let colour = if n == current { theme::TEXT } else { theme::FAINT };
+        list.add_text([x, y], colour, &text);
+        if let Some(s) = worst[n] {
+            list.add_circle([left[0] + pad, y + lh * 0.5], 2.5, theme::severity_colour(s))
+                .filled(true)
+                .build();
+        }
+    }
+}
+
+/// The text area's frame, under the widget.
+pub(crate) fn frame(ui: &Ui, min: [f32; 2], max: [f32; 2]) {
+    let rounding = ui.clone_style().frame_rounding();
+    ui.get_window_draw_list()
+        .add_rect(min, max, theme::SCRIPT_FRAME)
+        .rounding(rounding)
+        .filled(true)
+        .build();
+}
+
+/// A soft box behind each use of the name at the cursor.
+pub(crate) fn highlight(ui: &Ui, text: &str, marks: &[Mark], origin: [f32; 2], lh: f32) {
+    if marks.len() < 2 {
+        return;
+    }
+    let list = ui.get_window_draw_list();
+    let lines: Vec<&str> = text.split('\n').collect();
+    for m in marks {
+        let Some(line) = lines.get(m.line) else {
+            continue;
+        };
+        if m.end > line.len() || !line.is_char_boundary(m.start) || !line.is_char_boundary(m.end) {
+            continue;
+        }
+        let x0 = origin[0] + ui.calc_text_size(&line[..m.start])[0];
+        let x1 = origin[0] + ui.calc_text_size(&line[..m.end])[0];
+        let y = origin[1] + m.line as f32 * lh;
+        list.add_rect([x0, y], [x1, y + lh], theme::SCRIPT_MARK)
+            .filled(true)
+            .build();
+    }
+}
+
+/// Draws the text again in the token colours: each line's runs between
+/// tokens in plain text, each token in its kind's colour.
+pub(crate) fn paint(ui: &Ui, text: &str, spans: &[Span], origin: [f32; 2], lh: f32) {
+    let list = ui.get_window_draw_list();
+    if spans.is_empty() {
+        for (row, line) in text.split('\n').enumerate() {
+            list.add_text([origin[0], origin[1] + row as f32 * lh], theme::TEXT, line);
+        }
+        return;
+    }
+    let mut by_line: Vec<Vec<&Span>> = vec![Vec::new(); text.split('\n').count()];
+    for s in spans {
+        if let Some(l) = by_line.get_mut(s.line) {
+            l.push(s);
+        }
+    }
+    for (n, line) in text.split('\n').enumerate() {
+        let y = origin[1] + n as f32 * lh;
+        let mut runs = by_line[n].clone();
+        runs.sort_by_key(|s| s.start);
+        let mut at = 0;
+        let draw = |from: usize, to: usize, colour: [f32; 4]| {
+            if from >= to || to > line.len() || !line.is_char_boundary(from) || !line.is_char_boundary(to) {
+                return;
+            }
+            let x = origin[0] + ui.calc_text_size(&line[..from])[0];
+            list.add_text([x, y], colour, &line[from..to]);
+        };
+        for s in runs {
+            if s.start < at {
+                continue;
+            }
+            draw(at, s.start, theme::TEXT);
+            draw(s.start, s.end, theme::token_colour(s.kind));
+            at = s.end;
+        }
+        draw(at, line.len(), theme::TEXT);
+    }
+}
+
+/// A line under each problem's bytes (start, end, severity), to the end
+/// of the line it starts on.
+pub(crate) fn underline(ui: &Ui, text: &str, problems: &[(usize, usize, &str)], origin: [f32; 2], lh: f32) {
+    let list = ui.get_window_draw_list();
+    for &(at, end, severity) in problems {
+        let at = boundary(text, at);
+        let line = rules_edit::position_at(text, at).line as f32;
+        let start = text[..at].rfind('\n').map_or(0, |i| i + 1);
+        let line_end = text[at..].find('\n').map_or(text.len(), |i| at + i);
+        let end = boundary(text, end.min(line_end)).max(at);
+        let x0 = origin[0] + ui.calc_text_size(&text[start..at])[0];
+        // An empty range still marks a character's width.
+        let x1 = if end > at {
+            origin[0] + ui.calc_text_size(&text[start..end])[0]
+        } else {
+            x0 + ui.calc_text_size("M")[0]
+        };
+        let y = origin[1] + (line + 1.0) * lh - 1.0;
+        list.add_line([x0, y], [x1, y], theme::severity_colour(severity)).thickness(1.5).build();
+    }
+}
+
+/// The room between a line's text and its note, and between a note's parts.
+const NOTE_GAP: &str = "  ";
+const LINK_GAP: &str = "  \u{b7}  ";
+
+/// How wide a line's note is, its gap before it included.
+pub(crate) fn note_width(ui: &Ui, note: &rules_edit::LineNote) -> f32 {
+    let w = |s: &str| ui.calc_text_size(s)[0];
+    let mut width = w(NOTE_GAP) + w(&note.text);
+    for (i, (title, _)) in note.links.iter().enumerate() {
+        if i > 0 || !note.text.is_empty() {
+            width += w(LINK_GAP);
+        }
+        width += w(title);
+    }
+    width
+}
+
+/// Each line's note after its text (`rules_edit::line_notes`): the hints
+/// and facts faint, then the lens links in the accent, brighter under the
+/// pointer while the text widget (`hovered`) is. Only the lines in view are
+/// drawn. The link clicked.
+pub(crate) fn draw_notes(ui: &Ui, text: &str, notes: &[rules_edit::LineNote], origin: [f32; 2], lh: f32, hovered: bool) -> Option<rules_edit::LensAction> {
+    let list = ui.get_window_draw_list();
+    let rows: Vec<&str> = text.split('\n').collect();
+    let top = ui.window_pos()[1];
+    let bottom = top + ui.window_size()[1];
+    let mouse = ui.io().mouse_pos();
+    let over_window = hovered;
+    let mut clicked = None;
+    for note in notes {
+        let Some(row) = rows.get(note.line) else { continue };
+        let y = origin[1] + note.line as f32 * lh;
+        if y + lh < top || y > bottom {
+            continue;
+        }
+        let mut x = origin[0] + ui.calc_text_size(row)[0] + ui.calc_text_size(NOTE_GAP)[0];
+        if !note.text.is_empty() {
+            list.add_text([x, y], theme::FAINT, &note.text);
+            x += ui.calc_text_size(&note.text)[0];
+        }
+        for (i, (title, action)) in note.links.iter().enumerate() {
+            if i > 0 || !note.text.is_empty() {
+                list.add_text([x, y], theme::FAINT, LINK_GAP);
+                x += ui.calc_text_size(LINK_GAP)[0];
+            }
+            let w = ui.calc_text_size(title)[0];
+            let over = over_window && mouse[0] >= x && mouse[0] < x + w && mouse[1] >= y && mouse[1] < y + lh;
+            list.add_text([x, y], if over { theme::TEXT } else { theme::ACCENT }, title);
+            if over {
+                ui.set_mouse_cursor(Some(dear_imgui_rs::MouseCursor::Hand));
+                if ui.is_mouse_clicked(MouseButton::Left) {
+                    clicked = Some(*action);
+                }
+            }
+            x += w;
+        }
+    }
+    clicked
+}
+
+/// The byte of the text under a screen point.
+pub(crate) fn byte_under(ui: &Ui, text: &str, origin: [f32; 2], lh: f32, at: [f32; 2]) -> usize {
+    let line = ((at[1] - origin[1]) / lh).floor().max(0.0) as usize;
+    let mut start = 0;
+    for _ in 0..line {
+        match text[start..].find('\n') {
+            Some(i) => start += i + 1,
+            None => return text.len(),
+        }
+    }
+    let end = text[start..].find('\n').map_or(text.len(), |i| start + i);
+    let row = &text[start..end];
+    let x = at[0] - origin[0];
+    for (i, c) in row.char_indices() {
+        if ui.calc_text_size(&row[..i + c.len_utf8()])[0] > x {
+            return start + i;
+        }
+    }
+    end
+}
+
+/// The screen point under the cursor's line, where the list opens.
+pub(crate) fn caret_point(ui: &Ui, text: &str, cursor: usize, origin: [f32; 2], lh: f32) -> [f32; 2] {
+    let at = boundary(text, cursor);
+    let line_start = text[..at].rfind('\n').map_or(0, |i| i + 1);
+    let line = text[..at].matches('\n').count();
+    let x = origin[0] + ui.calc_text_size(&text[line_start..at])[0];
+    [x, origin[1] + (line as f32 + 1.0) * lh + 2.0]
+}
+
+/// The list at the caret: a window of its own that never takes the
+/// keyboard from the text, kept in front. `rows` are labels and details,
+/// `doc` the selected row's markdown. Returns the row clicked.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn caret_menu(
+    ui: &Ui,
+    fonts: &Fonts,
+    id: &str,
+    at: [f32; 2],
+    title: Option<&str>,
+    rows: &[(&str, &str)],
+    selected: usize,
+    follow: bool,
+    doc: &str,
+) -> Option<usize> {
+    let row = ui.text_line_height_with_spacing();
+    let gap = ui.calc_text_size("MM")[0];
+    let width = rows
+        .iter()
+        .map(|(label, detail)| ui.calc_text_size(label)[0] + gap + ui.calc_text_size(detail)[0])
+        .fold(ui.calc_text_size("Nothing to complete")[0], f32::max)
+        .min(ui.calc_text_size("M")[0] * 60.0)
+        + gap;
+    let doc = rules_edit::hover_blocks(doc);
+    let flags = WindowFlags::NO_DECORATION
+        | WindowFlags::NO_DOCKING
+        | WindowFlags::NO_MOVE
+        | WindowFlags::NO_SAVED_SETTINGS
+        | WindowFlags::NO_FOCUS_ON_APPEARING
+        | WindowFlags::NO_NAV
+        | WindowFlags::ALWAYS_AUTO_RESIZE;
+    let mut chosen = None;
+    controls::anchored_window(ui, id, controls::Host::point(at), controls::Anchor::TopLeft, [0.0, 0.0], flags)
+        .build(|| {
+            // In front of the script's window, which a click on the text
+            // brings forward.
+            unsafe { sys::igBringWindowToDisplayFront(sys::igGetCurrentWindow()) };
+            if let Some(title) = title {
+                ui.text_disabled(title);
+            }
+            theme::bounded_list(ui, &format!("{id}-rows"), width, row, rows.len(), MENU_ROWS, || {
+                for (i, (label, detail)) in rows.iter().enumerate() {
+                    if ui
+                        .selectable_config(format!("{label}##choice{i}"))
+                        .selected(i == selected)
+                        .build()
+                    {
+                        chosen = Some(i);
+                    }
+                    if follow && i == selected {
+                        ui.set_scroll_here_y(0.5);
+                    }
+                    if !detail.is_empty() {
+                        ui.same_line();
+                        ui.text_disabled(detail);
+                    }
+                }
+            });
+            if let Some(first) = doc.iter().find(|b| !b.code).or(doc.first()) {
+                ui.separator();
+                doc_blocks(ui, fonts, std::slice::from_ref(first), width.max(popup_width(ui)));
+            }
+        });
+    chosen
+}
+
+/// The width a popup's text wraps at: [`POPUP_COLUMNS`] characters of
+/// the current font, an average letter's width each.
+pub(crate) fn popup_width(ui: &Ui) -> f32 {
+    const LETTERS: &str = "abcdefghijklmnopqrstuvwxyz";
+    ui.calc_text_size(LETTERS)[0] / LETTERS.len() as f32 * POPUP_COLUMNS
+}
+
+/// A hover's blocks, each wrapped at `width` from where it starts: code
+/// in the monospace font and a function's colour, prose in the UI font.
+/// The wrap is pushed here rather than through `Ui::text_wrapped`, which
+/// wraps at the window's edge: in a tooltip that sizes itself to its
+/// contents that edge is the text's own width, a word per line.
+pub(crate) fn doc_blocks(ui: &Ui, fonts: &Fonts, blocks: &[HoverBlock], width: f32) {
+    for b in blocks {
+        let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
+        if b.code {
+            let _font = ui.push_font(fonts.code);
+            ui.text_colored(theme::token_colour(::rules::ide::TokenKind::Function), &b.text);
+        } else {
+            ui.text(&b.text);
+        }
+    }
+}

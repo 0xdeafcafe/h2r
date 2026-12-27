@@ -56,9 +56,12 @@ wear, or none, and what to fit.
 |---|---|
 | Click a heading | The picture wears that look |
 | Hover a version | The picture tries it on, and goes back when the pointer leaves |
-| Click a part in the picture | Picks its row |
+| Click a part in the picture | Picks its row. What is fitted is picked the same way |
 | Right click a cell | Copy, paste, same in every look, only this version |
 | Drag a version onto the picture | Puts it on |
+
+What the look carries is drawn on its point, with what it carries itself, and
+goes when damage breaks it off. **Fitted**, in **Show**, leaves it out.
 
 A cell that is the same as the look you compare with is grey. **Only what
 differs** hides the rows that match. A part with several versions and a chance

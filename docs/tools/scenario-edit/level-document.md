@@ -73,6 +73,11 @@ document does not name stays the map's own. A package's level is built after
 its other items, wherever the manifest lists it, so it can place a tag the
 package adds.
 
+A decal the document adds, takes off or moves is changed in the structures
+too, which is where the game reads it
+([structure-bsp.md](../../formats/tags/structure-bsp.md#decals)). One in no
+structure is noted as left out.
+
 | Refused | Why |
 |---|---|
 | another map, or a map whose rows were changed | the scenario's path, the row counts and the hashes. The hashes are checked on the map as the build found it, so a tag edit an earlier package makes is kept |

@@ -1,6 +1,7 @@
 # The many-track sound editor
 
-Status: Partly built. The core is built; Studio has no page or method over it.
+Status: Built, but for recording, the volume line, pictures and looping
+sounds, which the core has and Studio does not.
 Code: `crates/tools/sound-edit/src/project.rs` (`Project`), `mix.rs` (`Mixer`), `mix/work.rs` (`Mixer::work`), `pool.rs` (`Loading`), `mixdown.rs`, `overview.rs`, `spectrogram.rs`. Tests: the `*_tests.rs` beside each.
 Switch: none.
 
@@ -123,92 +124,80 @@ A take is drawn as it is recorded with an `Overview` of its own:
 
 ## The agent API
 
-Status: Design. Studio has none of these methods; they are added with the
-editor's page.
+Code: `crates/apps/studio/src/api/mix.rs`. Tests: `crates/apps/studio/src/api/tests/mix_tests.rs`.
 
-They work on the project open in the editor, so the owner sees and can undo
-what an agent does. `op` picks an action where a method has several.
+They work on the sounds open on the
+[Sound screen](../../apps/studio/design/sound.md), so the owner sees and can
+undo what an agent does. They are on the one in front, or the one `mix` names.
+`op` picks an action where a method has several.
 
 | Shared | Rule |
 |---|---|
 | Times | whole frames at the project's rate, given by `mix.read` as `rate` |
 | Tracks, clips, marks | by the `id` `mix.read` gives |
-| `Ripple` | `off` (default), `tracks` or `all` |
-| `Effect` | the object a saved project holds, such as `{"kind":"gain","db":-3}` |
-| A write | one undo step. Answers `{revision, changed}` and what its row adds |
+| `ripple` | `off`, `tracks` or `all`. `off` when left out, but for a `delete`, which closes the gap |
+| `effect` | the object a saved project holds, such as `{"kind":"gain","db":-3}` |
+| What it is on | `from` and `to`, on `tracks` or all of them, or `clips`. With none, what is picked on the screen, else every clip |
+| A write | one undo step. Answers `{mix, revision, changed}` and what its row adds |
 | `revision?` | any write takes it: refused if the project has moved on since |
 
 | Error | When |
 |---|---|
-| `INVALID_PARAMS` | a missing or misspelt field, or a setting outside its limits. The message names it |
-| `NO_DOCUMENT` | no sound project is open |
-| `REFUSED` | the document's own rules say no, or `revision` is old. Nothing changes |
+| `INVALID_PARAMS` | a missing or misspelt field. The message names it |
+| `NO_DOCUMENT` | no sound is open |
+| `REFUSED` | the document's own rules say no, a setting is outside its limits, or `revision` is old. Nothing changes |
 | `NOT_YET` | the answer needs work that is not done, and `wait` was not given |
 | `FAILED` | a file or an audio device |
 
-Every method but `mix.open` can answer `NO_DOCUMENT`, and every one
-`INVALID_PARAMS`. The tables give the rest.
+`session.methods` has each one's params and result whole.
 
 ### Projects and playing
 
-| Method | Params | Result | Errors |
-|---|---|---|---|
-| `mix.open` | `{package, source}` for a package sound, `{package, file}` for a saved project, or `{package, rate}` for an empty one | `{revision, rate, frames, tracks, sources: [{key, file, frames, state}]}`; `state` is `loading`, `ready` or an error | `REFUSED` over unsaved changes; `FAILED` |
-| `mix.read` | `{}` | `{revision, rate, frames, project, unsaved, undo, redo, behind, playback}`. `project` is the document; `behind` is a list of `{clip}`, `{track}` or `{mix: true}`; `playback` is `{playing, position, output}` | |
-| `mix.save` | `{file?}`, a path in the package | `{package, file, bytes}` | `REFUSED` for a path outside it; `FAILED` |
-| `mix.source` | `{op: "add", key, file}` or `{op: "remove", key}` | `{key, state, frames?}`. Added in the background | `REFUSED` for a key in use; `FAILED` |
-| `mix.undo` | `{op?: "undo" \| "redo", steps?}` | `{undone: [name]}` | `REFUSED` when there is nothing to undo |
-| `mix.play` | `{from?, to?, loop?, solo?: [track]}` | `{playback, behind}`. Plays at once: what is `behind` is heard as it was | `FAILED` without a device |
-| `mix.stop` | `{}` | `{playback}` | |
-| `mix.record` | `{op: "start", track, at}` or `{op: "stop"}` | `{recording}`; on stop `{clip, file, frames, clipped}` | `REFUSED` until the owner has armed recording; `FAILED` without a microphone |
+| Method | Params | Does |
+|---|---|---|
+| `mix.open` | `{file}`, `{package, source}`, `{tag, range?, permutation?}` or `{}` for a new one; `wait?` | Opens it in front. Its files are read in the background: `reading` counts them |
+| `mix.read` | `{}` | The document as `project`, and what is picked, playing, unsaved and `behind`. `open` lists every open sound |
+| `mix.save` | `{package?}` | Writes the finished take, the document and its files into a package. `clipped` counts the samples cut to fit |
+| `mix.source` | `{file}` or `{tag}`, `{track?, at?, wait?}` | Brings a sound in as a new clip, on a track of its own when `track` is left out |
+| `mix.target` | `{tag?, permutation?, class?, distance?, pitch_cents?}` or `{clear: true}` | Sets where it goes. A field left out stays, and one that is `null` is as the game's sound has it |
+| `mix.undo` | `{op?: "undo" \| "redo", steps?}` | `undone` names the steps |
+| `mix.play` | `{from?, to?, repeat?, away?}` | Plays at once: what is `behind` is heard as it was. `away` is a distance in world units, and `heard_db` how much quieter it is there |
+| `mix.stop` | `{stay?}` | The playhead goes back to where play began, or stays |
+| `mix.measure` | `{clip?, from?, to?, bins?, wait?}` | `peak_db`, `over` (samples too loud for a file) and a clip's waveform. `NOT_YET` while it is being worked out |
 
 ```json
-{"method":"mix.open","params":{"package":"mine","source":"sounds/boing.wav"}}
-{"method":"mix.read","params":{}}
-{"method":"mix.save","params":{"file":"sounds/boing.mix.yaml"}}
-{"method":"mix.source","params":{"op":"add","key":"hit","file":"sounds/hit.wav"}}
-{"method":"mix.undo","params":{"op":"undo","steps":2}}
-{"method":"mix.play","params":{"from":44100,"loop":true}}
-{"method":"mix.stop","params":{}}
-{"method":"mix.record","params":{"op":"start","track":3,"at":0}}
+{"method":"mix.open","params":{"package":"mine","source":"sounds/boing.wav","wait":true}}
+{"method":"mix.source","params":{"file":"/tmp/hit.wav","at":22050}}
+{"method":"mix.target","params":{"tag":"sounds\\boing","class":"object_impacts","distance":[2,30]}}
+{"method":"mix.play","params":{"from":0,"away":10}}
+{"method":"mix.measure","params":{"wait":true}}
+{"method":"mix.save","params":{"package":"mine"}}
 ```
+
+`game.preview` with `doc: "mix:<id>"` plays it in the paired game, `distance`
+units in front of the player. The game has the sounds it was started with, so
+one that has changed needs `mix.save` and a new start first.
 
 ### Changing it
 
-| Method | Params | Result adds | Errors |
-|---|---|---|---|
-| `mix.clip` | by `op`: `insert {track, source, at}`, `set {clip, name?, gain_db?, pan?, mute?, fade_in?, fade_out?}`, `move {clips, by, rows?, ripple?}`, `trim {clip, edge: "start" \| "end", to, ripple?}`, `split {clip, at}`, `crossfade {left, right, frames, shape?}`, `take {clip}`, `remove {clips}` | `{clips: [id]}`: the new or changed ones | `REFUSED` for an unknown id, a split outside the clip or clips that do not meet |
-| `mix.range` | `{op: "cut" \| "copy" \| "delete" \| "trim_to" \| "split", from, to, tracks, ripple?}`, or `{op: "paste", at, track?, ripple?}` | `{clips: [id]}` | `REFUSED` for an empty range, nothing copied or another rate |
-| `mix.track` | by `op`: `add {name}`, `remove {track}`, `move {track, to}`, `set {track, name?, gain_db?, pan?, mute?, solo?}` | `{track}` | `REFUSED` for an unknown id |
-| `mix.effect` | `{on: {clip} \| {track} \| {mix: true}}` and by `op`: `add {effect, at?}`, `set {index, effect?, enabled?}`, `move {from, to}`, `remove {index}`, `voice {name: "radio" \| "helmet"}` | `{effects, behind}` | `REFUSED` for an unknown index, or too short a noise sample |
-| `mix.volume` | `{on, op: "set", at, db}`, `{on, op: "shift", from, to, db}` or `{on, op: "remove", at}` | `{points: [{at, db}]}` | `REFUSED` where there is no point |
-| `mix.mark` | by `op`: `add {from, to?, text}`, `set {mark, from?, to?, text?}`, `remove {mark}`, `loop {from, to}`, `unloop {}` | `{mark?, loop?}` | `REFUSED` for an unknown id or an end before its start |
+| Method | Params | Answer adds |
+|---|---|---|
+| `mix.pick` | `{from?, to?, tracks?, clips?, track?, head?}` | What is picked on the screen. No step of undo |
+| `mix.range` | `{op: "cut" \| "copy" \| "delete" \| "silence" \| "keep" \| "double", ripple?}` and what it is on, or `{op: "paste", at?, track?, ripple?}` | `{clips: [id]}`: the new or changed ones |
+| `mix.change` | `{op: "volume" \| "fade_in" \| "fade_out" \| "fade_across" \| "level" \| "pitch" \| "stretch" \| "reverse", amount?, shape?, frames?}` and what it is on, or `{op: "finished_volume", amount}` | `{clips: [id]}` |
+| `mix.clip` | by `op`: `set {clips, name?, gain_db?, pan?, mute?, fade_in?, fade_out?}`, `move {clips, by?, rows?, ripple?}`, `trim {clip, edge: "start" \| "end", to, ripple?}`, `split {clips?, at?}` | `{clips: [id]}` |
+| `mix.track` | by `op`: `add {name?}`, `remove {track}`, `move {track, to}`, `set {track, name?, gain_db?, pan?, mute?, solo?}` | `{track}` |
+| `mix.effect` | `{on: {clip} \| {track} \| {finished: true}}` and by `op`: `add {effect, at?}`, `set {index, effect?, enabled?}`, `move {from, to}`, `remove {index}`, `voice {name: "radio" \| "helmet"}` | `{effects: [{on, effect}]}` |
+| `mix.mark` | `{op: "loop", from, to}` or `{op: "unloop"}` | `{loop}` |
 
 ```json
-{"method":"mix.clip","params":{"op":"split","clip":4,"at":22050}}
-{"method":"mix.range","params":{"op":"cut","from":1000,"to":9000,"tracks":[1,2],"ripple":"tracks"}}
+{"method":"mix.range","params":{"op":"cut","from":1000,"to":9000,"tracks":[1,2]}}
+{"method":"mix.change","params":{"op":"fade_out","from":80000,"to":88200}}
+{"method":"mix.clip","params":{"op":"split","clips":[4],"at":22050}}
 {"method":"mix.track","params":{"op":"set","track":1,"gain_db":-3,"pan":0.2}}
 {"method":"mix.effect","params":{"on":{"clip":4},"op":"add","effect":{"kind":"high_pass","hz":120}}}
-{"method":"mix.volume","params":{"on":{"track":1},"op":"set","at":44100,"db":-12}}
 {"method":"mix.mark","params":{"op":"loop","from":11025,"to":88200}}
 ```
-
-### Seeing and saving the sound
-
-| Method | Params | Result | Errors |
-|---|---|---|---|
-| `mix.measure` | `{on?, from?, to?, bins?, wait?}`; the whole mix by default | `{levels, peaks: [[low, high]], behind}`; `levels` as `sound.measure` gives them | `NOT_YET` |
-| `mix.picture` | `{out, on?, from?, to?, kind: "waveform" \| "spectrogram", width?, height?, scale?, low_hz?, high_hz?, wait?}` | `{out, width, height, missing}`; `missing` columns had no time | `NOT_YET`; `FAILED` |
-| `mix.render` | `{out, rate, channels?, dither?, from?, to?, codec?: "pcm" \| "adpcm"}`, or `{source, loop?: {seam_ms}, ...}` to put it in the package as a sound | `{files: [{file, frames, bytes}], levels, clipped}`; a loop has up to 3 files | `REFUSED` for a rate the game has not, a loop without loop points, or `out` inside the package; `FAILED` |
-
-```json
-{"method":"mix.measure","params":{"on":{"track":1},"bins":256,"wait":true}}
-{"method":"mix.picture","params":{"out":"$OUT/mix.png","kind":"spectrogram","width":1200,"height":400}}
-{"method":"mix.render","params":{"source":"sounds/engine.wav","rate":22050,"loop":{"seam_ms":30}}}
-```
-
-`wait` holds the answer until nothing asked about is `behind`. A render always
-does.
 
 ## Rules and limits
 

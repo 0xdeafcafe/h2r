@@ -29,6 +29,10 @@ const SHORT: f32 = 1.0;
 const JUMPS: f32 = 0.1;
 /// How many stretches are tried for a handle before it is said not to pull.
 const TRIED: usize = 3;
+/// Stretches whose lengths are this near are as long as each other.
+const AS_LONG: f32 = 0.02;
+/// Nearer the middle than this is on it.
+const ZERO: f32 = 1e-5;
 /// Two that fit are alike when their sides, in units, and their area, as a
 /// share, are this near.
 const ALIKE: f32 = 0.05;
@@ -157,12 +161,17 @@ impl Held {
                 && (wing.is_none() || c.cut.side == side)
         };
         let mut out: Vec<Chunk> = self.chunks.iter().filter(own).map(turned).collect();
-        let last = |c: &Chunk| (c.plain, c.long() < SHORT, c.texture > JUMPS);
+        // One whole bay first, even where its texture jumps: anything shorter
+        // would set what stands on the wall at another distance.
+        let jumps = |c: &Chunk| c.texture > JUMPS;
+        let last = |c: &Chunk| (c.plain, c.long() < SHORT, !c.again, !c.again && jumps(c));
+        let long = |c: &Chunk| (c.long() / AS_LONG).round();
         out.sort_by(|a, b| {
             let far = |c: &Chunk| -c.cut.way() * c.to;
             last(a)
                 .cmp(&last(b))
-                .then(a.long().total_cmp(&b.long()))
+                .then(long(a).total_cmp(&long(b)))
+                .then(jumps(a).cmp(&jumps(b)))
                 .then(far(a).total_cmp(&far(b)))
         });
         out
@@ -279,14 +288,15 @@ impl Styled {
                 return;
             }
             let way = if side == Side::Low { -1.0 } else { 1.0 };
+            let clean = |x: f32| if x.abs() < ZERO { 0.0 } else { x };
             out.push(Handle {
                 id,
                 pulls,
                 axis,
                 side,
                 wing: on,
-                at,
-                out: axis.unit().map(|x| x * way),
+                at: at.map(clean),
+                out: axis.unit().map(|x| clean(x * way)),
                 notch: more.or(less).map_or(0.0, Chunk::long),
                 adds: more.is_some(),
                 drops: less.is_some(),

@@ -1,0 +1,216 @@
+# Game types
+
+Status: Built in the native Studio. In a browser the script's language and
+its scenarios work, and the screen does not
+([In a browser](#in-a-browser)).
+Code: `crates/apps/studio/src/ui/screens/game_type/mod.rs` (`GameType`), `crates/apps/studio/src/ui/kit/code.rs` (the drawn text), `crates/apps/studio/src/app/rules_edit.rs` (`RulesEditor`), `crates/apps/studio/src/app/rules_edit/form.rs`, `crates/apps/studio/src/app/rules_edit/cases.rs`, `crates/apps/studio/src/app/rules_edit/said.rs`, `crates/apps/studio/src/api/game_type_script.rs` (its calls).
+Switch: none.
+
+```text
+ New Open | Names Back | Format Rename | Export Open in | Reload Run          [Rules|Presets|Map setup]
++----------------------------------------------------------------+  +-------------------------------+
+|  1  rules "Slayer" 1       Check · Run in game                 |  | Options | Check               |
+|  2  type slayer                                                |  | v Options                   3 |
+|  4  option kill_points: int 1..5 = 1 "Kill points"             |  | |Kill points        [ 2 ] 1   |
+|  8  on kill(victim, killer) {      worst case 12 ops           |  |  Suicide point loss (o) On    |
+|  9      score(killer, kill_p                                   |  |  Death point loss   ( ) Off   |
+|                +------------------------------+                |  | v Time of day                 |
+|                | kill_points     option, int  |                |  |  Hour        [ As the Map v]  |
+|                | Points for each kill         |                |  |  Sun moves   ( ) Off          |
+|                +------------------------------+                |  |  A day lasts   As the Map     |
++----------------------------------------------------------------+  +-------------------------------+
+| Problems | Scenarios  1 failed | In the game                    |
+| [run all] [+] 1 of 2 failed                                     |
+|  v x ctf capture        failed, 1 missed | 1  tick 30: 2 calls  |
+|       player 0 scored 3, not 1   line 24 | 2    score(0, 3)     |
+|    v ctf flag return    passed, 90 ticks | 3  result: ...       |
++----------------------------------------------------------------+
+ score(player, amount)  ·  amount    Ln 9, Col 24   1 error   Reloaded in place at tick 512   Saves to rules/slayer.rules in Unsorted
+```
+
+A game type is one `.rules` file. It opens here from **Game > Game types**, from
+a package and from **Open**. **Presets** and **Map setup** are the page's other
+two lenses, drawn by the older panels
+([game-setup.md](../game-setup.md#game-type-page)). They have no panes.
+
+## The bar
+
+| Tool | Does | Off when |
+|---|---|---|
+| New | A dialog: the blank script, the built-in game types and the examples, with the text of the picked one beside them | |
+| Open | Opens a `.rules` file | |
+| Find a name | A list with a search, of every name the script declares | |
+| Back | Returns to where the last jump left | Nothing was jumped from |
+| Format | Lays the script out the standard way. One that does not parse stays as it is, and it says why | |
+| Rename | Asks for the new name over the text, then changes every use | |
+| Export | The script as a file, or a game variant of it | The variant: the script does not build |
+| Open in | VS Code, Zed or your own editor, and whether changes here go to its file | |
+| Reload into the game | Puts the script in the running game, or starts ick's own with it | It does not build, or no game can take it. The tooltip says which |
+| Run its scenarios | Plays them all and shows **Scenarios** | |
+
+New and Open over a script with unsaved changes ask Save, Discard or Cancel.
+Save, Undo and Play are the window's own.
+
+## The script
+
+| Where | Shows or does |
+|---|---|
+| Typing a name or a `.` | The list of what can go there, the likeliest first, with the picked one's documentation under it. In a string that wants a tag, the paths of the open map's |
+| Under the pointer | What a name is and does. On an underlined part, the problem first |
+| Beside a line | A dot when it has a problem |
+| After a line, faint | The names of a call's arguments, a setting read out, what a handler costs |
+| After the `rules` line | **Check** shows that pane, **Run in game** reloads |
+| ⌘ and a click on a name | Goes to where it is declared |
+| Every use of the name at the cursor | Marked, while the text has the keyboard |
+
+The language is `rules::ide`, which `h2 rules lsp` gives other editors, so
+Studio, VS Code and Zed complete, explain and correct a script alike.
+
+Two bands come over the text when there is something to answer. One asks for a
+new name. The other shows when the file changed on disk and the script has
+unsaved changes: **Keep mine** or **Take the file's**.
+
+## Options
+
+A row for each `option` line, with its label and its words from the script.
+
+| Declared as | Is |
+|---|---|
+| `int` | A number that is dragged or typed, kept in its range |
+| `time` | The same, in seconds |
+| `bool` | A switch |
+| An `enum` of the script | A list of its names |
+
+**Time of day** has a row for each of three lines of the script's `settings`.
+Each one's first value is the map's own, which takes the line out.
+
+| Row | Line | Takes |
+|---|---|---|
+| Hour | `time_of_day` | As the Map, or an hour |
+| Sun moves | `day_night` | On, off |
+| A day lasts | `day_length` | As the Map, or minutes. Off until the sun moves |
+
+They are seen in a match whose Lighting is Evolve.
+
+A change rewrites that one value of the text, so the script, its comments and
+its layout stay. A drag is one step of Undo. A changed row has the mark of a
+change and what the saved file has, which a press puts back. The mark drags to
+another option, which takes the value when it can. A press on a name goes to its
+line.
+
+## Check
+
+| Band | Says |
+|---|---|
+| Its name | Whether it builds, verifies and fits the budget |
+| What it needs of the host | Each capability, and whether a host grants it |
+| What it needs of a map | Each label, of what kind, and how many |
+| What a tick costs | The worst tick against the budget, and each handler's part. A press goes to the handler |
+| What it holds | Its size and its variables against their limits |
+| What a variant starts with | The settings and the Quick Options it names |
+
+**Copy its SHA-256** copies the name a host knows the build by.
+
+## Problems
+
+A row each, errors first: what, where and in which handler. A press goes to
+it. The last column puts it right when the language knows how, and the row's
+menu has every fix there is.
+
+## Scenarios
+
+A scenario is a match in a file: who plays, what happens at which tick, and
+what must come of it
+([`expect`](../../../formats/rules/rules-engine-security.md#security-and-usability)). The pane
+lists `scenarios/<script>_<name>.json` beside the script's file, and a built-in
+game type's own.
+
+| Part | Does |
+|---|---|
+| Run them all | Plays each on the fake game. No disc and no running game is needed |
+| Keep a match | Asks a name and a seed, plays a minute of a match between invented players, and keeps it as a scenario that expects what it came to |
+| A row | Passed, failed and how many missed, did not run, or not run yet. A press shows what it printed, two presses run it. Under the pointer it has its own run button |
+| A miss, under its row | What came out and what should have. A press goes to the line of the script it came from |
+| What it printed | Every tick's calls, as `h2 rules run` prints them, beside the list where there is room. Lines are picked and copied |
+
+A run of an older text says "before the last change". The tab says how many
+failed.
+
+## In the game
+
+| Part | Does |
+|---|---|
+| Reload into the game | Sends the script to the paired game. With none paired it starts ick's own, and sends it when that is ready |
+| How | **Auto** keeps the game going when the script's variables and options are the same, and restarts it when they are not. **In place** never restarts, **Restart** always does |
+| Reload on save | Each save sends it as well |
+| The first row | How the last reload went, and why the game restarted or refused |
+| What the game says | Which script runs and its version, whether it is the text open here, what stopped it, what its last tick cost, the calls it has yet to make |
+| The map lacks what the script needs | Each label or tag the start gate missed |
+| Calls the game refused | The newest first, with the tick |
+
+The game is asked once a second while the pane is in view (`rules.state`).
+
+## States
+
+| State | Shows |
+|---|---|
+| The script does not compile | Options says why, with **Go to the problem**. Its rows are back when it does |
+| No options | How to write one |
+| Nothing is wrong | "Nothing is wrong with the script" |
+| No scenarios | "No scenarios try this script yet", with **Keep a match**. A script with no file is asked to be saved first |
+| No game | "No game plays it yet", with **Reload into the game**, or why it cannot |
+| A game that does not answer | Its reason, under the last reload |
+| Not saved | A dot on the tab. The status bar says where Save writes, and that a script from elsewhere is saved as a copy |
+
+## Keyboard
+
+The panes are on ⌥ and a number, as on every screen.
+
+| Key | Does |
+|---|---|
+| ⌘S | Saves, and reloads when that is on |
+| ⌘Return | Reloads into the game |
+| ⇧⌘O | Finds a name. Up, Down and Return pick one |
+| F8, ⇧F8 | The next problem, the one before |
+| F9 | Runs the scenarios |
+| ⌃Space | What can go here |
+| ⌘. | The fixes at the cursor |
+| Up, Down, Return, Tab | Picks from the list and puts it in |
+| F2 | Renames |
+| F12 | Goes to where the name is declared |
+| ⇧⌥F | Formats |
+| Escape | Closes the list, then leaves the text. It never takes typing away |
+
+F8 and F9 work from the panes too.
+
+## Calls
+
+Every action has a call on the same script
+([the methods](../agent-api/agent-api-methods-scripts.md)).
+
+| Of the screen | Call |
+|---|---|
+| New, Open, Save, Format | `rules.open`, `rules.save`, `rules.format` |
+| The text | `rules.get {text: true}`, `rules.set` |
+| The list, the hover, the fixes | `rules.at`, `rules.fix` |
+| Rename | `rules.rename` |
+| Options, Time of day | `rules.options`, `rules.option.set`, `rules.setting.set` |
+| Check, Problems | `rules.get` |
+| Scenarios | `rules.scenarios`, `rules.scenarios.run`, `rules.scenarios.keep` |
+| Reload | `rules.reload` |
+| What the game says | `rules.get`'s `reload` and `game` |
+| Open in | `rules.external` |
+| The lenses | `game_type.lens` |
+
+## In a browser
+
+| Works | Does not |
+|---|---|
+| The `rules` crate: the language, the check, the options as a form, the scenarios and the fake game. It reads no file and no clock | This screen. `RulesEditor` reads and watches files, and the page is on the native `App` |
+| | Reload and what the game says: they go over the play link |
+
+## Not here
+
+A level's own scripts are the Script screen's
+([rich-editors.md](../rich-editors.md#scripts)). The trial of a web editor for
+the text (`rules-web`) is [rules-editor.md](../rules-editor.md)'s.

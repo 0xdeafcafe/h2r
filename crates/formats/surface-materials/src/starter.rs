@@ -10,7 +10,7 @@
 //! |---|---|
 //! | `dev` | the stage's own measured grid (`stage::texture::ruler`); needs no disc |
 //! | `starter/<name>` | the shader `<name>` is picked as, a member of a set |
-//! | `ground/<name>` | the ground or cliff of a level (`ground_edit::materials`) |
+//! | `ground/<name>` | the ground or cliff of a level (`crate::sources`) |
 //! | `shad:<path>` | a shader of the base by tag path |
 
 use std::collections::BTreeMap;
@@ -29,6 +29,9 @@ pub const REPEAT: f64 = 2.56;
 /// The widest repeat a pick may take: past it a face of an ordinary room
 /// shows less than one plate, and the texture reads as a smear.
 pub const MAX_REPEAT: f64 = 8.0;
+
+/// The roles a face takes its material by, as a block-out names them.
+pub const ROLES: [&str; 4] = ["floor", "wall", "ceiling", "trim"];
 
 /// The starter set.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -95,10 +98,10 @@ impl Starter {
             }
         }
         for (role, names) in &self.fits {
-            if !crate::doc::ROLES.contains(&role.as_str()) {
+            if !ROLES.contains(&role.as_str()) {
                 return Err(Error::Material(format!(
                     "fits: {role} is not a role ({})",
-                    crate::doc::ROLES.join(", ")
+                    ROLES.join(", ")
                 )));
             }
             for n in names {
@@ -194,7 +197,7 @@ impl Starter {
         let picked = self.picks.iter().find(|(_, p)| p.as_deref() == Some(path));
         match picked {
             Some((name, _)) => self.maps.get(self.set_of(name)?).map(String::as_str),
-            None => ground_edit::materials::SOURCES.iter().find(|s| s.shader == path).map(|s| s.map),
+            None => crate::sources::SOURCES.iter().find(|s| s.shader == path).map(|s| s.map),
         }
     }
 
@@ -210,8 +213,8 @@ impl Starter {
             }
             return Ok(Resolved::Base(path.to_owned()));
         }
-        if name.starts_with(ground_edit::materials::PREFIX) {
-            return match ground_edit::materials::source(name) {
+        if name.starts_with(crate::sources::PREFIX) {
+            return match crate::sources::source(name) {
                 Some(s) => Ok(Resolved::Base(s.shader.to_owned())),
                 None => Err(Error::Material(format!("{name:?} is not in the list of ground materials"))),
             };

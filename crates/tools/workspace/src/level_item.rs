@@ -17,6 +17,8 @@ use map::scenario_layout::{FieldType, OBJECT_NAMES};
 use crate::build::{Cx, Failure};
 use crate::builders::Job;
 use crate::edits::{key_text, parse_key};
+use crate::structures::structures;
+use tags::decal_rows::{self, Row, StructureDecals};
 use tags::repo::TagKey;
 
 /// Bytes of one object name.
@@ -80,15 +82,62 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
         Ok(now) => now,
         Err(why) => return Err(cx.refuse(why).into()),
     };
+    let before = decals(&block)?;
     if let Err(why) = write(&mut block, &was, &now, &|tag| {
         parse_key(tag).ok().and_then(|k| cx.find(&k))
     }) {
         return Err(cx.refuse(why).into());
     }
+    match lay_decals(cx, &block, &before) {
+        Ok(0) => {}
+        Ok(outside) => cx.note_skipped(format!(
+            "package {:?}: {outside} of the new decals lie in no part of {} and are not seen",
+            cx.package, doc.map
+        )),
+        Err(why) => return Err(cx.refuse(why).into()),
+    }
     cx.write_block(id, &key, block)?;
     let package = cx.package.to_owned();
     cx.state.levels.insert(key, package);
     Ok(())
+}
+
+// ------------------------------------------------------------- decals
+
+/// The scenario's decal rows.
+fn decals(scenario: &Block) -> Result<Vec<Row>, String> {
+    let rows = elements(scenario, decal_rows::SCENARIO_FIELD as u32, 0x10)?;
+    Ok(rows
+        .iter()
+        .filter_map(|(bytes, _)| Row::try_from(bytes.as_slice()).ok())
+        .collect())
+}
+
+/// Change the decals each structure lists as the scenario's have changed
+/// since `before`: the game makes a level's decals from the structures'
+/// lists. How many of the new ones are in no structure.
+fn lay_decals(cx: &mut Cx<'_>, scenario: &Block, before: &[Row]) -> Result<usize, String> {
+    let (gone, new) = decal_rows::changed(before, &decals(scenario)?);
+    if gone.is_empty() && new.is_empty() {
+        return Ok(0);
+    }
+    let said = |e: tags::Error| format!("a structure of the level does not take its decals: {e}");
+    let mut laid = vec![false; new.len()];
+    for mut structure in structures(cx, scenario)? {
+        let view = structure.view();
+        let mut decals = StructureDecals::read(&view).map_err(said)?;
+        if !decals.change(&gone, &new, &mut laid) {
+            continue;
+        }
+        let runs = decals.moved_runs(&view).map_err(said)?;
+        for (at, run) in runs {
+            structure.patch(cx, decal_rows::CLUSTERS_FIELD, at, &run)?;
+        }
+        let rows = decals.rows();
+        let array = Block::new(rows.concat());
+        structure.put_array(cx, decal_rows::FIELD, rows.len() as u32, array)?;
+    }
+    Ok(laid.iter().filter(|l| !**l).count())
 }
 
 // ------------------------------------------------------- tree to level

@@ -189,8 +189,10 @@ mod tests {
         super::placed(&fixture::image(), sky, PLANES, SIZE).unwrap()
     }
 
-    /// A sky with a distance fog hazes by the depth, one with a tint alone
-    /// hazes everything, and one with neither nothing.
+    /// A sky with one distance fog hazes by the depth through the weather
+    /// plate, as most of the game's do, and one with two through the strip
+    /// over the ramp. A tint alone hazes everything, and none of them
+    /// nothing.
     #[test]
     fn a_skys_fogs_choose_the_haze() {
         let fog = SkyFog {
@@ -199,14 +201,19 @@ mod tests {
             start: 10.0,
             opaque: 150.0,
         };
-        let far = placed(SkyScreen {
-            fog_a: Some(fog),
-            ..Default::default()
-        });
-        let ScreenFog::Other(strip) = far else {
-            panic!("a distance fog is the strip over the depth, not {far:?}");
+        let plate = |fog_b| {
+            let far = placed(SkyScreen {
+                fog_a: Some(fog),
+                fog_b,
+                ..Default::default()
+            });
+            match far {
+                ScreenFog::Other(fan) => fan.plate,
+                other => panic!("a distance fog hazes by the depth, not {other:?}"),
+            }
         };
-        assert!(!strip.plate, "a level's own sky has no weather plate");
+        assert!(plate(None), "one fog is the plate's");
+        assert!(!plate(Some(fog)), "two fogs are the strip's");
 
         let tint = SkyTint {
             colour: [0.2, 0.3, 0.4],

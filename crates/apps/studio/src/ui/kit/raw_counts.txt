@@ -43,7 +43,6 @@
 6 ui/frame/tag_tabs.rs
 9 ui/game_content.rs
 14 ui/game_presets.rs
-27 ui/game_script.rs
 50 ui/game_setup.rs
 3 ui/game_view.rs
 9 ui/games_page.rs

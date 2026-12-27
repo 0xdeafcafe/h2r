@@ -15,10 +15,11 @@ use std::collections::HashSet;
 
 use dear_imgui_rs::{ChildFlags, PopupQueryFlags, Ui, WindowFlags};
 use map::TagId;
-use tags::registry::Kind;
+use ::tags::registry::Kind;
 
 use super::{View, form, show};
 use crate::app::byte_map::{self, ByteMap, NodeKind, Tone};
+use crate::app::byte_place::{self, Beside};
 use crate::app::field_addr::FieldPath;
 use crate::app::frame::plural;
 use crate::app::shell::LinkPage;
@@ -67,9 +68,9 @@ pub(super) struct Bytes {
     synced: Option<(TagId, u32)>,
     /// A field to select in the form.
     to_fields: Option<usize>,
-    /// The runs that differ from the saved tag, and what they were read of.
-    changes: Vec<(u32, u32)>,
-    changes_for: Option<(TagId, u64)>,
+    /// The tag beside the saved one, and what that was made of.
+    saved: Beside,
+    saved_for: Option<(TagId, u64)>,
     /// The kinds of field the tag has.
     tones: Vec<Tone>,
     find: find::Find,
@@ -162,9 +163,9 @@ impl Bytes {
     /// Follow the form's selected row, and hand it the field picked here.
     pub(super) fn sync(&mut self, doc: &TagDoc, id: TagId, panel: &mut PanelState) {
         self.rebuild(doc, id);
-        if self.changes_for != Some((id, doc.rev())) {
-            self.changes = byte_map::change_runs(doc, &self.map);
-            self.changes_for = Some((id, doc.rev()));
+        if self.saved_for != Some((id, doc.rev())) {
+            self.saved = byte_place::saved(doc, &self.map);
+            self.saved_for = Some((id, doc.rev()));
         }
         if let Some(i) = self.to_fields.take() {
             self.synced = select_in_fields(&self.map, doc, id, i, panel).or(self.synced);
@@ -333,8 +334,9 @@ impl Bytes {
     /// Put the saved tag's bytes back over the ones picked.
     fn put_back(&mut self, doc: &TagDoc, id: TagId, actions: &mut Vec<Action>) {
         let at = self.caret.span().0;
-        if let Some(saved) = doc.read_source(id, self.map.base + at, self.caret.len()) {
-            self.write(doc, id, at, saved.to_vec(), actions);
+        match self.saved.read(at, self.caret.len()) {
+            Some(saved) => self.write(doc, id, at, saved, actions),
+            None => self.note = Some("The saved tag has no such entry".to_owned()),
         }
     }
 
@@ -363,7 +365,7 @@ impl Bytes {
     /// Whether a byte picked is not as it was saved.
     fn changed(&self) -> bool {
         let (lo, hi) = self.caret.span();
-        self.changes.iter().any(|&(from, len)| from <= hi && lo < from + len)
+        self.saved.differs.iter().any(|&(from, len)| from <= hi && lo < from + len)
     }
 
     /// The hint of the status bar: what went wrong, what the search found,
@@ -384,8 +386,8 @@ impl Bytes {
             still("bytes-at", place, "Where the bytes picked are, from the tag's first"),
             still("bytes-len", format!("{} of {} bytes", self.caret.len(), self.map.size), "How many are picked"),
         ];
-        if !self.changes.is_empty() {
-            let words = plural(self.changes.len(), "change", "changes");
+        if !self.saved.differs.is_empty() {
+            let words = plural(self.saved.differs.len(), "change", "changes");
             cells.push(shell::Cell { id: "bytes-changes", words, does: "Shows what differs from the saved tag", acts: true });
         }
         cells
@@ -459,7 +461,7 @@ impl Bytes {
             let tone = |at: u32| map.leaf_at(map.base + at).map_or(Tone::Unknown, |i| map.nodes[i].tone());
             let look = |at: u32, b: u8| Look {
                 ink: if b == 0 { t::DISABLED } else { colour(tone(at)).0 },
-                changed: within(&self.changes, at),
+                changed: within(&self.saved.differs, at),
                 found: self.find.has(at),
             };
             let read = |from: u32, len: u32| doc.read(id, map.base + from, len).unwrap_or_default();

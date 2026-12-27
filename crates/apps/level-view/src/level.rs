@@ -18,14 +18,16 @@ use std::time::{Duration, Instant};
 use agent_proto::picture::PictureCamera;
 use level_frame::SharedScene;
 use level_picture::layers::NO_COLLISION_GAP;
-use level_picture::{GAPS, LevelLook, LevelPicture, NO_OBJECTS_GAP, NO_SKY_GAP};
+use level_picture::{GAPS, LevelLook, LevelPicture, NO_DECALS_GAP, NO_OBJECTS_GAP, NO_SKY_GAP};
 use native_render::HostedFrame;
 use scenario_edit::collision_view::LevelCollision;
 use scenario_edit::geometry::{Camera, Marker};
 use scenario_edit::native_view::Lighting;
 use scenario_edit::render::{AtmosphereUniforms, SharedWorlds, Viewport, lock};
 
+use crate::decals::Decals;
 use crate::fog::Fog;
+use crate::ground::Ground;
 use crate::picture::Frame;
 use crate::read::{self, Facts, Kept, Objects, Step, Steps};
 use crate::scene::{self, Lit, Part, Sky};
@@ -36,6 +38,9 @@ use crate::wire::State;
 /// with (`studio::play::camera`).
 pub const NEAR: f32 = 0.05;
 pub const FAR: f32 = 4000.0;
+
+/// The height sheet, which is the client's and no part of the read.
+type SharedGround = Arc<Mutex<Ground>>;
 
 /// What there is of a level to draw. A copy shares every part.
 #[derive(Clone, Default)]
@@ -50,6 +55,7 @@ struct Loaded {
     collision: Option<Arc<LevelCollision>>,
     sky: Option<Part<Sky>>,
     lit: Option<Part<Lit>>,
+    decals: Option<Part<Decals>>,
     /// The last frame wore a sky of the map's own ([`Wanted::dressing`]).
     own_sky: bool,
     /// The screen fog, which comes with the game's own worlds.
@@ -84,6 +90,7 @@ impl Loaded {
                 self.lit = Some(lit);
                 self.placed = None;
             }
+            Step::Decals(decals) => self.decals = Some(decals),
             step => return Err(step),
         }
         Ok(())
@@ -110,6 +117,10 @@ impl Loaded {
             Some(lit) => gaps.extend(scene::gaps(lit, "objects", Lit::gaps)),
             None => gaps.push(NO_OBJECTS_GAP.to_owned()),
         }
+        match &self.decals {
+            Some(decals) => gaps.extend(scene::gaps(decals, "decals", Decals::gaps)),
+            None => gaps.push(NO_DECALS_GAP.to_owned()),
+        }
         if let Some(fog) = &self.fog {
             gaps.extend(scene::gaps(fog, "screen fog", Fog::gaps));
         }
@@ -132,17 +143,32 @@ impl Loaded {
         (look.sky && !worn).then_some(sky)
     }
 
+    /// The world's own decals, when `look` draws them: a debug view has none.
+    fn decals_in(&self, look: &LevelLook) -> Option<&Arc<Mutex<Decals>>> {
+        let decals = self.decals.as_ref()?.as_ref().ok()?;
+        (look.world && look.view == Lighting::Game).then_some(decals)
+    }
+
     /// The screen fog, when `look` draws it: a debug view has none.
     fn fog_in(&self, look: &LevelLook) -> Option<&Arc<Mutex<Fog>>> {
         let fog = self.fog.as_ref()?.as_ref().ok()?;
         (look.fog && look.view == Lighting::Game).then_some(fog)
     }
 
-    /// The layers of the frame's scene in `look`, and whether the lit
-    /// objects are among them with nothing of them missing.
-    fn layers(&self, look: &LevelLook) -> (Vec<SharedScene>, bool) {
+    /// The layers of the frame's scene in `look`, over the level's `ground`,
+    /// and whether the lit objects are among them with nothing of them
+    /// missing.
+    fn layers(&self, look: &LevelLook, ground: &SharedGround) -> (Vec<SharedScene>, bool) {
         let mut layers: Vec<SharedScene> = Vec::new();
         let mut whole = false;
+        // Part of the world: every view that draws the world draws it.
+        if look.world && look.view.draws_world() && !lock(ground).is_empty() {
+            layers.push(Arc::clone(ground) as SharedScene);
+        }
+        // On the world, and under what stands in it.
+        if let Some(decals) = self.decals_in(look) {
+            layers.push(Arc::clone(decals) as SharedScene);
+        }
         if let Some(lit) = self.lit_in(look) {
             whole = lock(lit).is_whole();
             layers.push(Arc::clone(lit) as SharedScene);
@@ -255,6 +281,7 @@ impl Loaded {
         &mut self,
         ctx: &gfx::GfxContext,
         picture: &mut LevelPicture,
+        ground: &SharedGround,
         wanted: &Wanted,
     ) -> Option<(HostedFrame, frame_types::RenderCamera)> {
         let size = Viewport::target_size([wanted.size.0, wanted.size.1]);
@@ -268,7 +295,7 @@ impl Loaded {
         };
         // The model pass stands in for the lit objects until all of them
         // are drawn.
-        let (scene, whole) = self.layers(&look);
+        let (scene, whole) = self.layers(&look, ground);
         let level = level_picture::Level {
             worlds: self.worlds.as_ref()?,
             objects: self
@@ -325,6 +352,7 @@ pub struct Level {
     shared: Arc<Shared>,
     kept: Arc<Kept>,
     picture: LevelPicture,
+    ground: SharedGround,
     /// The open last followed, and the one its level began with
     /// (`Wanted::base`).
     serial: u64,
@@ -363,11 +391,13 @@ impl Level {
             "level-view: the renderer: {} ms",
             started.elapsed().as_millis()
         );
+        let ground = Arc::new(Mutex::new(Ground::new(Arc::clone(&shared))));
         Self {
             ctx,
             shared,
             kept: Arc::default(),
             picture,
+            ground,
             serial: 0,
             base: 0,
             name: String::new(),
@@ -396,6 +426,7 @@ impl Level {
                 self.base = wanted.base;
                 self.loaded = Loaded::default();
                 self.picture.level_changed();
+                lock(&self.ground).another_level();
             }
             self.coming = Loaded::default();
             self.whole = false;
@@ -411,7 +442,11 @@ impl Level {
                 )
             });
         }
-        let mut new = false;
+        let mut new = {
+            let mut ground = lock(&self.ground);
+            ground.follow(wanted.ground.as_ref(), wanted.open.as_ref());
+            ground.take_pictures()
+        };
         while let Some(reading) = &self.reading {
             match reading.try_recv() {
                 Ok(Ok(step)) => new |= self.take(step),
@@ -448,7 +483,11 @@ impl Level {
             Err(step) => step,
         };
         match step {
-            Step::Camera(_) | Step::Collision(_) | Step::Sky(_) | Step::Lit(_) => {}
+            Step::Camera(_)
+            | Step::Collision(_)
+            | Step::Sky(_)
+            | Step::Lit(_)
+            | Step::Decals(_) => {}
             Step::Facts(facts) => self.coming.facts = Some(facts),
             Step::Objects(objects) => self.coming.objects = Some(objects),
             Step::Sketch(worlds) => self.coming.put(worlds, false),
@@ -502,16 +541,23 @@ impl Level {
         if self.loaded.worlds.is_none() {
             return;
         }
-        self.gaps = self.loaded.gaps();
+        self.gaps = self.gaps();
         self.shared.say(self.serial, |s| {
             s.state = State::Ready;
             s.gaps.clone_from(&self.gaps);
         });
     }
 
+    /// What the picture lacks, each with its cause.
+    fn gaps(&self) -> Vec<String> {
+        let mut gaps = self.loaded.gaps();
+        gaps.extend(lock(&self.ground).gaps());
+        gaps
+    }
+
     /// Tells the client what the last frame lacks, when that changed.
     fn tell_gaps(&mut self) {
-        let gaps = self.loaded.gaps();
+        let gaps = self.gaps();
         if self.shown == self.serial && gaps != self.gaps {
             self.shared.say(self.serial, |s| s.gaps.clone_from(&gaps));
             self.gaps = gaps;
@@ -552,7 +598,8 @@ impl Level {
         let started = Instant::now();
         let first = warming.since.is_none();
         loaded.paint(&self.ctx.queue, &wanted.images);
-        if loaded.draw(&self.ctx, &mut self.picture, wanted).is_none() {
+        let drawn = loaded.draw(&self.ctx, &mut self.picture, &self.ground, wanted);
+        if drawn.is_none() {
             // The level's own view is still worked out.
             return false;
         }
@@ -628,10 +675,16 @@ impl Level {
         self.reading.is_some() || self.is_warming()
     }
 
+    /// The ground's pictures are on their way: it draws white until then.
+    pub fn is_ground_reading(&self) -> bool {
+        lock(&self.ground).is_reading()
+    }
+
     /// Draws the level as `wanted` has it.
     pub fn draw(&mut self, wanted: &Wanted) -> Option<Frame> {
         let started = Instant::now();
-        let (hosted, camera) = self.loaded.draw(&self.ctx, &mut self.picture, wanted)?;
+        let (ctx, ground) = (&self.ctx, &self.ground);
+        let (hosted, camera) = self.loaded.draw(ctx, &mut self.picture, ground, wanted)?;
         self.tell();
         self.tell_gaps();
         let texture = self.keep(&hosted.colour, hosted.size);

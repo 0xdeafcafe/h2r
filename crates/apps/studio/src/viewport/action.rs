@@ -29,6 +29,8 @@ pub enum StageAction {
     SelectVolume(Option<usize>),
     SelectSurface(Option<usize>),
     SelectNav(Option<NavPick>),
+    /// A ready-made structure that stands in the map, by its number.
+    SelectStructure(Option<u32>),
     #[cfg(feature = "native")]
     SelectLive { object: u32, tag: Option<map::TagId> },
     FocusSelected,
@@ -80,6 +82,7 @@ impl From<StageAction> for Action {
             S::SelectVolume(index) => Self::SelectVolume(index),
             S::SelectSurface(index) => Self::SelectSurface(index),
             S::SelectNav(pick) => Self::SelectNav(pick),
+            S::SelectStructure(id) => Self::SelectStructure(id),
             #[cfg(feature = "native")]
             S::SelectLive { object, tag } => Self::SelectLive { object, tag },
             S::FocusSelected => Self::FocusSelected,
@@ -154,6 +157,7 @@ mod tests {
             StageAction::SelectVolume(Some(5)),
             StageAction::SelectSurface(Some(6)),
             StageAction::SelectNav(Some(NavPick::Spot(7))),
+            StageAction::SelectStructure(Some(12)),
             StageAction::SelectLive { object: 10, tag: Some(map::TagId(11)) },
             StageAction::FocusSelected,
             StageAction::GestureSet { position: at, ypr: [0.1, 0.2, 0.3] },

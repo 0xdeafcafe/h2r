@@ -14,6 +14,8 @@
 //!    has its brushes as that structure BSP in place of the bay's floor
 //!    (`content_kit::stage::brushed`); the bay still gives the lights and
 //!    the sky, and the document is saved as `sources/<map>/blockout.yaml`.
+//!    A template or a package with a `land` has that ground in the same
+//!    structure, under whatever else stands there ([`ground`]).
 //!    A map with a sky document of its own ([`sky`]) has it on the dome, and
 //!    its light in place of the bay's.
 //!    A campaign map first empties the base's AI, script and object-name
@@ -46,6 +48,7 @@ tag_defs_data::install_for_tests!();
 pub mod ai;
 pub mod build;
 pub mod coverage;
+pub mod ground;
 pub mod incursion;
 pub mod navigation;
 #[cfg(test)]
@@ -55,20 +58,21 @@ pub mod sky;
 pub mod template;
 
 pub use build::{
-    BLOCKOUT_FILE, Built, Mesh, RESTRUCTURED, Request, Written, build, build_over_with, build_with,
-    load_mesh, open, own_eye, package_map, place_structures, place_structures_if, restructure, shader_of, write, write_again,
+    BLOCKOUT_FILE, Built, Mesh, RESTRUCTURED, Request, Written, build, build_again, build_over_with, build_with,
+    load_mesh, open, own_eye, package_map, place_structures, place_structures_if, restructure, shader_of,
+    solid_besides_ground, write, write_again,
 };
 pub use coverage::Census;
 pub use placed::load_placed;
 pub use template::{FlagKind, Kind, Mode, Template, Volume};
 
 /// The starter map's build version: part of every build key.
-pub const VERSION: u32 = 10;
+pub const VERSION: u32 = 12;
 
 /// Test-only features `h2 play --level incursion --incursion-force` can turn on.
 pub const INCURSION_FORCES: [&str; 7] = ["pelican", "warthog", "marine", "island", "causeway", "carrier", "delta"];
 
-pub use starter_templates::{EMPTY, INCURSION, RANGE, SOURCE, TEMPLATES};
+pub use starter_templates::{EMPTY, FIRST, GROUND, INCURSION, RANGE, SOURCE, TEMPLATES};
 
 /// What can go wrong making a new map.
 #[derive(Debug, thiserror::Error)]
@@ -89,6 +93,9 @@ pub enum Error {
     /// The map's sky document, or what it was to be drawn from.
     #[error("new map sky: {0}")]
     Sky(String),
+    /// The map's ground, or the levels its materials are from.
+    #[error("new map ground: {0}")]
+    Ground(String),
     /// The block-out pieces did not install.
     #[error("new map pieces: {0}")]
     Pieces(String),

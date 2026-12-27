@@ -1130,6 +1130,16 @@ impl App {
             ));
         };
         let item_id = format!("item:{package}:{n}");
+        // A sound made on the Sound screen opens there, with no map.
+        if let (Some(dir), Some(source)) = (&listed.dir, item.source.as_deref()) {
+            let file = Path::new(dir).join(source);
+            if source.ends_with(".mix.yaml") {
+                return self.run_mix(super::mixes::MixAction::Open(file));
+            }
+            if item.kind == ItemKind::Sound && super::mixes::is_made(&file) {
+                return self.run_mix(super::mixes::MixAction::Item { package: package.to_owned(), source: source.to_owned() });
+            }
+        }
         // The items whose editor is a tag editor need the map that holds
         // their tag; with none asked for and none open, the refusal names
         // the item.
