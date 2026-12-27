@@ -486,6 +486,14 @@ In a tag's **Fields** view, choose **Steer in 3D** beside a supported position o
 
 The page reads the model from the open map and its available shared files. The dialog uses mouse and keyboard here. It cannot draw the view through a camera in a running game.
 
+## Level meshes
+
+**File > New scenario from mesh** takes a GLB, a glTF with embedded data or an OBJ. The mesh's file name gives the new multiplayer level its title. The map-build worker uses the disc's base map and the desktop's **Empty** starter and mesh importer, with the same scale, axis and material defaults. The result opens as a map package kept in this browser.
+
+**File > Export structure as GLB** downloads the open level's first BSP, including collision and portals. The disc worker reads the saved geometry and the available shared caches. Unsaved geometry is excluded. The export keeps the desktop's rules for marking disc meshes and refusing maps already marked as built from your disc.
+
+The browser picker takes one file. It cannot read glTF sidecars, OBJ material libraries or separate texture images. Replacing an existing level's structure from a mesh and baking its light after import remain desktop tools.
+
 ## Limits
 
 Every native part the web build leaves out is a row of `gated::GATED`, shown in the **Not in the browser** pane and named where the native menu would offer it.
@@ -504,7 +512,6 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | A picture made from words, and a painted one as the game draws it | a page cannot start the program that makes pictures, and `native-render` has the disc's pictures alone there (`crates/apps/studio/src/app/bitmap_preview/game_off.rs`) | the Picture page paints, brings a file in and saves into the package, and shows the paint plainly on what wears it |
 | A Forge map made or changed | Forge (`app/forge_mode.rs`) is native only | [Playlists](#playlists) plays the Forge maps of the packages that are on |
 | Levels and things of Halo and Halo 3 | `h2studio` converts them from the owner's discs of those games and keeps them on the computer | what the levels of the Halo 2 disc have, and a model brought in from a file |
-| A level made from a mesh, and a level's walls written out as one | the dialog and the export (`ui/mesh_ask.rs`, `app/structure.rs`) are native only | [New scenario](#a-map-made-here), and Geometry for the walls |
 | Whether a level is ready to play, and where its bots can walk | both come of the `bots` crate (`app/bot_nav.rs`, `app/playtest_static.rs`), which the page's build leaves out | none |
 | What agents leave for review, and looks made from a concept | they are made by programs on the computer (`app/review.rs`, `app/look.rs`) | none |
 | The scene behind a menu, and the sheet of every screen | the scene is the menu's level as the game's renderer draws it, and drawing every screen at once would hold the page up | [UI Screens](#ui-screens) shows each screen as it moves, and Export downloads the one that is picked |

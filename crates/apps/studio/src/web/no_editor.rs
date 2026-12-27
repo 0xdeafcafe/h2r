@@ -162,7 +162,21 @@ impl Editor {
         });
     }
 
+    pub fn structure_export_off(&self) -> Option<&'static str> {
+        None
+    }
+
+    pub fn structure_export(&mut self, file: &str) -> (Option<Lay>, bool) {
+        (self.saved_geometry(file), true)
+    }
+
     pub fn new_map(&mut self) {}
+
+    pub fn new_map_from_mesh_off(&self) -> Option<&'static str> {
+        None
+    }
+
+    pub fn new_map_from_mesh(&mut self, _name: String, _bytes: Vec<u8>) {}
 
     pub fn map_building(&mut self, doing: String, done: usize, of: usize) {
         self.said.push((Tone::Info, format!("{doing}, {done} of {of}")));

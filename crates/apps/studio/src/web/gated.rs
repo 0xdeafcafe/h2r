@@ -79,11 +79,6 @@ pub const GATED: &[Gated] = &[
         instead: "what the levels of your Halo 2 disc have, and Bring in a model takes one from a file",
     },
     Gated {
-        name: "A level made from a mesh, and a level's walls written out as one",
-        why: "neither is made for the page yet",
-        instead: "New scenario builds a level from its own ground, and Geometry changes the walls of one",
-    },
-    Gated {
         name: "Whether a level is ready to play, and where its bots can walk",
         why: "both come from the bots' own code, which is not in the page",
         instead: "none",

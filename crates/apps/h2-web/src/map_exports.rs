@@ -12,6 +12,7 @@ use serde::Serialize;
 use super::answer;
 use super::buildings::{Blocks, MAPS, says};
 use super::editor::{LevelFile, page_region, path_arg, save};
+use super::level_glb;
 use super::made_maps::{self, Ask, Made};
 use super::package_build::{self, Part as Run};
 use super::xbox;
@@ -130,6 +131,26 @@ pub unsafe extern "C" fn h2w_map_whole(files_ptr: *const u8, files_len: u32, nam
         let len = bytes.len();
         save(bytes);
         Ok(len)
+    }))
+}
+
+/// Writes the first BSP of the first file as a GLB in the binary result.
+/// The other files are the shared caches, as with `h2w_scenario_open`.
+///
+/// # Safety
+/// The file list and its length are from `h2w_alloc`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn h2w_structure_export(files_ptr: *const u8, files_len: u32, from_disc: u32) -> u32 {
+    // SAFETY: the caller's contract.
+    let files = unsafe { path_arg(files_ptr, files_len) };
+    let _ = super::registry();
+    answer(over(&files, || {
+        let all: Vec<LevelFile> = serde_json::from_str(&files).map_err(|why| why.to_string())?;
+        let first = all.first().ok_or("Open a level to export its structure")?;
+        let source = scenario_edit::MapSource::file(Path::new(MAPS).join(&first.name));
+        let (info, glb) = level_glb::export(&source, from_disc != 0)?;
+        save(glb);
+        Ok(info)
     }))
 }
 

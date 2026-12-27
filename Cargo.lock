@@ -6451,6 +6451,7 @@ dependencies = [
  "serde",
  "serde_json",
  "starter-map",
+ "structure-import",
  "studio-proto",
  "tag-defs-data",
  "tags",

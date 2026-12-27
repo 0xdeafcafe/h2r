@@ -162,9 +162,11 @@ pub enum Incoming {
     /// something of the disc is in the file, or why there is none. One that
     /// was stopped sends nothing.
     MadeXbox(Result<(Check, bool), String>),
+    StructureExported { name: String, notes: Vec<String> },
     /// A file of the visitor's own that was picked: a material, a script, a
     /// sound, a package or a picture.
     File { name: String, bytes: Vec<u8> },
+    LevelMesh { name: String, bytes: Vec<u8> },
     /// A sound or a package that was dropped on the window.
     Dropped { name: String, bytes: Vec<u8> },
     /// The disc or folder the site remembers (`web/src/halo2/remember.ts`),
@@ -218,6 +220,10 @@ pub enum Request {
     PickClip,
     /// Show the picker for a model's file (`.glb`, `.gltf`, `.obj`).
     PickMesh,
+    /// Pick the mesh from which a new level is built.
+    PickLevelMesh,
+    /// Download the first BSP with the saved geometry, if there is any.
+    ExportStructure { file: String, lay: Option<Lay>, from_disc: bool },
     /// Show the picker for a file of text that ends so (`.hsc`, `.txt`).
     PickText(&'static str),
     /// Show the picker for the archive of a package (`.h2pkg`).
@@ -236,7 +242,7 @@ pub enum Request {
     StopLists,
     /// Build a map out of the open disc (docs/apps/studio-web/web-editor.md,
     /// "A map made here"), or the package `own` again.
-    Build { ask: String, own: Option<Own> },
+    Build { ask: String, own: Option<Own>, mesh: Option<(String, Vec<u8>)> },
     /// End the build that runs, which then sends nothing.
     StopBuild,
     /// Build a package on levels of the open disc
@@ -427,6 +433,13 @@ impl WebStudio {
             Incoming::Packed(got) => self.editor.package_built(got),
             Incoming::MakingXbox { doing, done, of } => self.editor.xbox_making(doing, done, of),
             Incoming::MadeXbox(got) => self.editor.xbox_made(got),
+            Incoming::StructureExported { name, notes } => {
+                for note in notes {
+                    self.say(Tone::Info, &note);
+                }
+                self.say(Tone::Info, format!("Exported {name}. Your browser downloads it"));
+            }
+            Incoming::LevelMesh { name, bytes } => self.editor.new_map_from_mesh(name, bytes),
             Incoming::File { name, bytes } if name.to_ascii_lowercase().ends_with(".h2shader") => self.editor.open_material(&name, &bytes),
             Incoming::File { name, bytes } if name.to_ascii_lowercase().ends_with(".rules") => self.editor.open_script(&name, &bytes),
             Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if self.editor.takes_match(&name) => self.editor.match_came(&name, &bytes),
@@ -789,7 +802,7 @@ impl WebStudio {
                 Ask::StopCut => self.requests.push(Request::StopCut),
                 Ask::Lists { read } => self.requests.push(Request::Lists { read }),
                 Ask::StopLists => self.requests.push(Request::StopLists),
-                Ask::Build { ask, own } => self.requests.push(Request::Build { ask, own }),
+                Ask::Build { ask, own, mesh } => self.requests.push(Request::Build { ask, own, mesh }),
                 Ask::StopBuild => self.requests.push(Request::StopBuild),
                 Ask::Pack { ask, files } => self.requests.push(Request::Pack { ask, files }),
                 Ask::StopPack => self.requests.push(Request::StopPack),
@@ -854,6 +867,9 @@ impl WebStudio {
             }
             if theme::MenuEntry::new("New scenario...").icon(icon::MAP_PLUS).show(ui) {
                 self.editor.new_map();
+            }
+            if theme::menu_item(ui, "New scenario from mesh...", None, false, self.editor.new_map_from_mesh_off()) {
+                self.requests.push(Request::PickLevelMesh);
             }
             if theme::MenuEntry::new("New material").icon(icon::PALETTE).show(ui) {
                 self.editor.new_material();
@@ -945,6 +961,13 @@ impl WebStudio {
             }
             if theme::menu_item(ui, "Save patched copy", None, false, no_map) {
                 self.save();
+            }
+            let structure_off = no_map.or_else(|| self.editor.structure_export_off());
+            if theme::menu_item(ui, "Export structure as GLB...", None, false, structure_off)
+                && let Some(file) = self.file().map(str::to_owned)
+            {
+                let (lay, from_disc) = self.editor.structure_export(&file);
+                self.requests.push(Request::ExportStructure { file, lay, from_disc });
             }
             if theme::menu_item(ui, "Export map for the original Xbox (2004)...", None, false, self.editor.xbox_off()) {
                 self.editor.export_xbox();

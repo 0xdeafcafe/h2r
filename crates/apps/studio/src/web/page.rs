@@ -190,12 +190,18 @@ fn incoming(e: &JsValue) -> Option<Incoming> {
             Some(rows) => serde_json::from_str(&rows).map_err(|e| e.to_string()),
             None => Err(string(e, "why")),
         }),
+        "structureExported" => {
+            let notes = field(e, "notes").dyn_into::<Array>()
+                .map(|notes| notes.iter().filter_map(|line| line.as_string()).collect())
+                .unwrap_or_default();
+            Incoming::StructureExported { name: string(e, "name"), notes }
+        }
         "makingXbox" => Incoming::MakingXbox { doing: string(e, "doing"), done: count(e, "done"), of: count(e, "of") },
         "madeXbox" => Incoming::MadeXbox(match field(e, "check").as_string() {
             Some(check) => serde_json::from_str(&check).map(|check| (check, field(e, "ofDisc").is_truthy())).map_err(|e| e.to_string()),
             None => Err(string(e, "why")),
         }),
-        kind @ ("file" | "dropped") => {
+        kind @ ("file" | "dropped" | "levelMesh") => {
             let name = string(e, "name");
             let bytes = field(e, "bytes").dyn_into::<Uint8Array>().ok()?;
             // Refused before it is copied into the shared memory.
@@ -203,7 +209,11 @@ fn incoming(e: &JsValue) -> Option<Incoming> {
                 return Some(Incoming::Failed(why));
             }
             let bytes = bytes.to_vec();
-            if kind == "file" { Incoming::File { name, bytes } } else { Incoming::Dropped { name, bytes } }
+            match kind {
+                "file" => Incoming::File { name, bytes },
+                "levelMesh" => Incoming::LevelMesh { name, bytes },
+                _ => Incoming::Dropped { name, bytes },
+            }
         }
         "remembered" => Incoming::Remembered(field(e, "name").as_string()),
         "kept" => Incoming::Kept { path: string(e, "path"), bytes: field(e, "bytes").dyn_into::<Uint8Array>().ok()?.to_vec() },
@@ -235,11 +245,15 @@ pub fn ask(request: Request) -> Option<Incoming> {
             let ask = serde_json::json!({ "path": path, "sha256": sum, "patch": patch, "made": made });
             host_request("openMap", &ask.to_string(), bytes.map(|b| Uint8Array::from(&b[..])))
         }
-        Request::Build { ask, own } => {
+        Request::Build { ask, own, mesh } => {
             let mut bytes = Vec::new();
             let own = own.map(|own| package(&own, &mut bytes));
             // It is JSON already, for the worker to read.
-            let text = format!(r#"{{"ask":{ask},"own":{}}}"#, serde_json::json!(own));
+            let mesh = mesh.map(|(name, source)| {
+                bytes.extend(source);
+                name
+            });
+            let text = format!(r#"{{"ask":{ask},"own":{},"mesh":{}}}"#, serde_json::json!(own), serde_json::json!(mesh));
             host_request("build", &text, Some(Uint8Array::from(&bytes[..])))
         }
         Request::StopBuild => host_request("stopBuild", "", None),
@@ -271,6 +285,12 @@ pub fn ask(request: Request) -> Option<Incoming> {
         Request::PickSound => host_request("pickSound", "", None),
         Request::PickClip => host_request("pickClip", "", None),
         Request::PickMesh => host_request("pickMesh", "", None),
+        Request::PickLevelMesh => host_request("pickLevelMesh", "", None),
+        Request::ExportStructure { file, lay, from_disc } => {
+            let (sum, patch) = lay.map(|lay| (lay.sha256, lay.patch)).unzip();
+            let ask = serde_json::json!({ "file": file, "sha256": sum, "fromDisc": from_disc });
+            host_request("exportStructure", &ask.to_string(), patch.map(|p| Uint8Array::from(&p[..])))
+        }
         Request::PickText(ends) => host_request("pickText", ends, None),
         Request::PickPackage => host_request("pickPackage", "", None),
         Request::Cut(level) => host_request("cut", &level, None),

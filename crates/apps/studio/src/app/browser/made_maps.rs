@@ -69,6 +69,7 @@ pub struct Running {
     again: Option<(String, For)>,
     /// The disc it is built from (`Start::discs`).
     disc: u32,
+    mesh: bool,
 }
 
 impl Running {
@@ -173,7 +174,22 @@ impl App {
         }
         let title = title.trim();
         let ask = serde_json::json!({ "new": { "title": title, "kind": kind.name(), "template": template, "replace": false } });
-        self.start_build(title, None, &ask)
+        self.start_build(title, None, &ask, None)
+    }
+
+    /// File > New scenario from mesh, with the same defaults as the desktop.
+    pub(crate) fn start_mesh_map(&mut self, file: String, bytes: Vec<u8>) -> Result<(), String> {
+        let title = std::path::Path::new(&file).file_stem().and_then(|s| s.to_str()).ok_or("Give the mesh a file name")?.to_owned();
+        let name = starter_map::template::map_name(&title).map_err(|why| why.to_string())?;
+        if made::is_there(&name) || self.disc_has(&name) {
+            return Err(format!("There is a map called {name} already. Rename the mesh and pick it again"));
+        }
+        let template = Template::named("empty").map_err(|why| why.to_string())?;
+        if let Some(why) = self.new_map_refusal_for(&template, Kind::Multiplayer) {
+            return Err(why);
+        }
+        let ask = serde_json::json!({ "mesh": { "title": title, "file": file } });
+        self.start_build(&title, None, &ask, Some((file, bytes)))
     }
 
     /// Build the package `name` again out of what it keeps now, with the map as
@@ -197,7 +213,7 @@ impl App {
             return Err(Refused(format!("{name} has edits that are not saved. Save it first: it opens again once {}", what.done())));
         }
         level_docs::flush(self);
-        self.start_build(name, Some(what), ask).map_err(Refused)?;
+        self.start_build(name, Some(what), ask, None).map_err(Refused)?;
         // Whatever it is built for, its brushes go in with the rest.
         let doc = self.blockout.doc().filter(|_| self.blockout.map() == Some(name)).cloned();
         self.blockout.live.send(doc);
@@ -257,7 +273,7 @@ impl App {
 
     /// Has the page do `ask`: for a new map called `title`, or for the package
     /// of that name `again`.
-    fn start_build(&mut self, title: &str, again: Option<For>, ask: &serde_json::Value) -> Result<(), String> {
+    fn start_build(&mut self, title: &str, again: Option<For>, ask: &serde_json::Value, mesh: Option<(String, Vec<u8>)>) -> Result<(), String> {
         if let Some(r) = &self.made_maps.running {
             return Err(format!("{} is being built: it comes first", r.title));
         }
@@ -265,7 +281,8 @@ impl App {
             return Err("Open your Halo 2 disc first: a map is built out of it".into());
         }
         let own = again.map(|_| made::own(title, true)).transpose()?;
-        self.start.ask(Ask::Build { ask: ask.to_string(), own });
+        let from_mesh = mesh.is_some();
+        self.start.ask(Ask::Build { ask: ask.to_string(), own, mesh });
         (self.made_maps.error, self.made_maps.went) = (None, None);
         self.made_maps.running = Some(Running {
             title: title.to_owned(),
@@ -274,6 +291,7 @@ impl App {
             at: (0, 0),
             again: again.map(|what| (title.to_owned(), what)),
             disc: self.start.discs,
+            mesh: from_mesh,
         });
         self.info(format!("building {title} out of your disc..."));
         Ok(())
@@ -334,6 +352,7 @@ impl App {
             return;
         }
         let (tool, says) = match r.again {
+            None if r.mesh => (WorldTool::Select, format!("{} is built from the mesh", r.title)),
             None => (WorldTool::Ground, format!("{} is built: shape its ground with the Ground tool, then build it in", r.title)),
             Some((_, what)) => (self.world_tool(), format!("{} is built {}", built.name, what.with())),
         };

@@ -25,6 +25,8 @@ pub enum Ask {
     /// A new map called `title`. `replace` takes the place of a map of that
     /// name.
     New { title: String, kind: String, template: String, replace: bool },
+    /// A multiplayer level built around one supplied mesh.
+    Mesh { title: String, file: String },
     /// The map `name` again, out of what its package keeps now.
     Again { name: String },
     /// The map `name` again, with exactly the structures of `placed` (a
@@ -92,6 +94,13 @@ pub fn run(ask: &Ask, data: &Path, maps: &Path, says: impl Fn(&str, usize, usize
             let built = starter_map::build::build_from(&Template::named(template)?, &request, &disc, None)?;
             starter_map::write(&built, data, *replace)
         }
+        Ask::Mesh { title, file } => {
+            let path = mesh_path(maps, file).map_err(starter_map::Error::Structure)?;
+            let mesh = starter_map::Mesh::read(&path, Default::default()).map_err(|why| starter_map::Error::Structure(why.to_string()))?;
+            let request = Request::new(title, Kind::Multiplayer)?;
+            let built = starter_map::build::build_from(&Template::named("empty")?, &request, &disc, Some(&mesh))?;
+            starter_map::write(&built, data, false)
+        }
         Ask::Again { name } => starter_map::build::rebuild_from(data, name, None, &disc),
         Ask::Stand { name, placed, building } => {
             let placed = Placements::parse(placed).map_err(starter_map::Error::Structure)?;
@@ -108,6 +117,18 @@ pub fn run(ask: &Ask, data: &Path, maps: &Path, says: impl Fn(&str, usize, usize
     let gone = before.keys().filter(|path| !files.contains_key(*path)).cloned().collect();
     files.retain(|path, bytes| before.get(path) != Some(bytes));
     Ok(Made { name: written.name, notes, files, gone })
+}
+
+/// The picker supplies one named file, mounted alongside the base maps.
+fn mesh_path(maps: &Path, file: &str) -> Result<std::path::PathBuf, String> {
+    let path = Path::new(file);
+    let supported = path.extension().is_some_and(|ext| {
+        structure_import::EXTENSIONS.iter().any(|kind| ext.eq_ignore_ascii_case(kind))
+    });
+    if !supported || file.contains(['/', '\\']) {
+        return Err("Choose one GLB, glTF or OBJ mesh".to_owned());
+    }
+    Ok(maps.join("meshes").join(path))
 }
 
 /// Gives `building` the picture of each of its materials that has none.
@@ -140,8 +161,22 @@ fn notes_of(report: &[u8]) -> Vec<String> {
     struct Report {
         #[serde(default)]
         notes: Vec<String>,
+        imported: Option<Imported>,
     }
-    serde_json::from_slice::<Report>(report).map(|r| r.notes).unwrap_or_default()
+    #[derive(Deserialize)]
+    struct Imported {
+        #[serde(default)]
+        problems: Vec<String>,
+    }
+    let Ok(mut report) = serde_json::from_slice::<Report>(report) else { return Vec::new() };
+    if let Some(imported) = report.imported {
+        for problem in imported.problems {
+            if !report.notes.contains(&problem) {
+                report.notes.push(problem);
+            }
+        }
+    }
+    report.notes
 }
 
 #[cfg(test)]
@@ -153,6 +188,8 @@ mod tests {
         let read = |text: &str| serde_json::from_str::<Ask>(text).expect("an ask");
         let new = Ask::New { title: "High Hill".into(), kind: "multiplayer".into(), template: "ground".into(), replace: false };
         assert_eq!(read(r#"{"new":{"title":"High Hill","kind":"multiplayer","template":"ground","replace":false}}"#), new);
+        let mesh = Ask::Mesh { title: "Yard".into(), file: "Yard.GLB".into() };
+        assert_eq!(read(r#"{"mesh":{"title":"Yard","file":"Yard.GLB"}}"#), mesh);
         assert_eq!(read(r#"{"again":{"name":"high_hill"}}"#), Ask::Again { name: "high_hill".into() });
         let stand = |building| Ask::Stand { name: "hill".into(), placed: String::new(), building };
         assert_eq!(read(r#"{"stand":{"name":"hill","placed":"","building":null}}"#), stand(None));
@@ -181,8 +218,27 @@ mod tests {
     }
 
     #[test]
+    fn a_mesh_build_reads_the_visitor_s_file_as_a_structure() {
+        let dir = tempfile::tempdir().unwrap();
+        let maps = dir.path();
+        let data = maps.join("data");
+        let file = "Yard.OBJ";
+        assert_eq!(mesh_path(maps, file).unwrap(), maps.join("meshes").join(file));
+        for bad in ["../Yard.glb", r"other\Yard.obj", "coagulation.map"] {
+            assert!(mesh_path(maps, bad).is_err(), "{bad}");
+        }
+        let ask = Ask::Mesh { title: "Yard".into(), file: file.into() };
+        std::fs::create_dir(maps.join("meshes")).unwrap();
+        std::fs::write(maps.join("meshes").join(file), "v 0 0 0\nv 5 0 0\nv 0 0 5\nf 1 3 2\n").unwrap();
+        let why = run(&ask, &data, maps, |_, _, _| {}).unwrap_err();
+        assert!(why.contains("coagulation"), "{why}");
+        assert!(!data.exists());
+    }
+
+    #[test]
     fn the_notes_of_a_report_are_its_own() {
         assert_eq!(notes_of(br#"{"notes":["ground: 4 by 4"],"kind":"multiplayer"}"#), ["ground: 4 by 4"]);
         assert!(notes_of(b"not a report").is_empty());
+        assert_eq!(notes_of(br#"{"notes":["flat"],"imported":{"problems":["flat","missing material"]}}"#), ["flat", "missing material"]);
     }
 }

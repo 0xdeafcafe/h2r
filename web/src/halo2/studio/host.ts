@@ -13,16 +13,16 @@
 // and comes out as a download.
 
 import { ask, open, type Opened, type Where } from "../disc";
-import type { DiscFile, DocLaid, DocOpened, DocPatched, DocSaved, DocSummed, FilesRead, LevelFile, ScenarioOpened } from "../protocol";
+import type { DiscFile, DocLaid, DocOpened, DocPatched, DocSaved, DocSummed, FilesRead, LevelFile, ScenarioOpened, StructureExported } from "../protocol";
 import { canRemember, last, pickFolder, pickIso, reopen, type Remembered } from "../remember";
 import type { MapReport } from "../report";
 import { buildings, stopCut } from "./buildings";
 import { keep, kept as keptFiles } from "./kept";
-import { build, forget, isNew, joined, parted, stopBuild, whole, type Package } from "./madeMaps";
+import { asFile, build, forget, isNew, joined, parted, stopBuild, whole, type Package } from "./madeMaps";
 import { buildPackage, builtLevel, forgetLevels, stopPackage } from "./packageLevels";
 import { stopLists, tagLists } from "./tagLists";
 import { makeXbox, stopXbox, why as xboxWhy, xboxFile } from "./xbox";
-import { askedFiles, discFiles, droppedOwn, EXECUTABLE, fileName, fontName, hostEvents, levelFiles, routeDrop, type BuildAsk, type BytesAsk, type HostEvent, type MadeAsk, type MapAsk, type PackAsk, type XboxAsk } from "./model";
+import { askedFiles, discFiles, droppedOwn, EXECUTABLE, fileName, fontName, hostEvents, levelFiles, routeDrop, type BuildAsk, type BytesAsk, type HostEvent, type MadeAsk, type MapAsk, type PackAsk, type StructureAsk, type XboxAsk } from "./model";
 
 let queue: HostEvent[] = [];
 let opened: Opened | null = null;
@@ -163,6 +163,28 @@ async function save(name: string, patches: Uint8Array) {
   push({ kind: "saved", name, bytes: r.bytes });
 }
 
+/** Export the saved structure, also when the package was saved after the map opened. */
+async function exportStructure({ file, sha256, fromDisc }: StructureAsk, patch = new Uint8Array()) {
+  const disc = opened;
+  const map = current;
+  if (!disc || !map || fileName(map.path) !== file) throw new Error("Open the level to export its structure.");
+  const files = levelFiles(maps, map).map(({ name, map }) => ({ name, ...bareOf(disc, map) }));
+  let temporary: number | undefined;
+  try {
+    if (sha256 && patch.length > 0) {
+      const laid = await ask<DocLaid>({ op: "doc.lay", ...files[0]!, sha256, patch: patch.slice().buffer });
+      temporary = laid.handle;
+      files[0] = { name: file, handle: temporary };
+    }
+    const result = await ask<StructureExported>({ op: "structure.export", files, fromDisc });
+    const name = `${file.replace(/\.map$/i, "")}.glb`;
+    download(result.blob, name);
+    push({ kind: "structureExported", name, notes: result.notes });
+  } finally {
+    if (temporary !== undefined) await ask({ op: "doc.unlay", handle: temporary });
+  }
+}
+
 /** Make the patch that a package keeps of the open map's geometry: from the
  * disc's own map, whatever is laid over it. The answer names the map, so
  * Studio knows whose it is. */
@@ -252,11 +274,15 @@ async function xbox({ ask: what, own, files }: XboxAsk, bytes = new Uint8Array()
 
 /** Build a map of the visitor's own out of the open disc, and hand Studio what
  * changed of its files. What stops the build asks for nothing more. */
-async function buildMap({ ask: what, own }: BuildAsk, bytes = new Uint8Array()) {
+async function buildMap({ ask: what, own, mesh }: BuildAsk, bytes = new Uint8Array()) {
   try {
     const disc = opened;
     if (!disc) throw new Error("Open your Halo 2 disc first: a map is built out of it.");
     const files = everyMap(disc);
+    if (mesh) {
+      const after = own?.files.reduce((n, file) => n + file.len, 0) ?? 0;
+      files.push(asFile(`meshes/${mesh}`, bytes.subarray(after).slice()));
+    }
     const got = await build(what, files, own ? packageOf(own, bytes) : null, (at) => push({ kind: "building", ...at }));
     const all = joined(got.files);
     push({ kind: "built", name: got.name, notes: got.notes, files: all.named, bytes: all.bytes, gone: got.gone, unkept: got.unkept });
@@ -357,6 +383,11 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
     case "pickMesh":
       for (const file of (await input(".glb,.gltf,.obj", false)).slice(0, 1)) push({ kind: "file", name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
       break;
+    case "pickLevelMesh": {
+      const [file] = await input(".glb,.gltf,.obj", false);
+      if (file) push({ kind: "levelMesh", name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
+      break;
+    }
     case "pickText":
       for (const file of (await input(text, false)).slice(0, 1)) push({ kind: "file", name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
       break;
@@ -416,6 +447,9 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
       break;
     case "save":
       await save(text, bytes ?? new Uint8Array());
+      break;
+    case "exportStructure":
+      await exportStructure(JSON.parse(text) as StructureAsk, bytes);
       break;
     case "patch":
       await patch(text, bytes ?? new Uint8Array());

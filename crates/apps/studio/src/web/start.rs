@@ -70,7 +70,7 @@ pub enum Ask {
     StopLists,
     /// Build a map of the visitor's own out of the disc
     /// (`h2_web::made_maps::Ask`, as JSON), or the package `own` again.
-    Build { ask: String, own: Option<Own> },
+    Build { ask: String, own: Option<Own>, mesh: Option<(String, Vec<u8>)> },
     /// End that build.
     StopBuild,
     /// Build a package on levels of the disc (`h2_web::package_build::Ask`, as
