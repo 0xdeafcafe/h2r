@@ -1209,7 +1209,7 @@ mod tests {
     }
 
     fn item(label: &str, window: &str) -> crate::probe::Item {
-        crate::probe::Item { label: label.into(), window: window.into(), rect: [0.0; 4] }
+        crate::probe::Item { label: label.into(), window: window.into(), ..Default::default() }
     }
 
     #[test]

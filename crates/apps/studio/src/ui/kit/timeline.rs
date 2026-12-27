@@ -15,7 +15,7 @@ use super::drag::{self, Carried};
 use super::icon::{self, Icon};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{Touch, aside, fill, finish, label, line, mid, scroll, text, tight, touch, wash};
+use super::touch::{Touch, aside, exact, fill, finish, label, line, mid, scroll, text, tight, touch, wash};
 use crate::theme::{self, Paint, motion};
 
 /// The names' column to start, and how narrow and how wide it goes.
@@ -627,7 +627,7 @@ impl Timeline<'_> {
         }
         ui.set_cursor_screen_pos([at[0] - 3.0, at[1]]);
         let tip = Tip::new("Names", "Drag to make the names wider. Double click puts them back");
-        let edge = aside(ui, || touch(ui, &format!("##{}-{id}", self.id), [6.0, high.max(1.0)], &tip));
+        let edge = aside(ui, || exact(touch(ui, &format!("##{}-{id}", self.id), [6.0, high.max(1.0)], &tip)));
         let lit = edge.hovered || edge.held;
         if lit {
             ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
@@ -814,7 +814,7 @@ impl Timeline<'_> {
             }
             ui.set_cursor_screen_pos([c[0] - KEY - 1.0, c[1] - KEY - 1.0]);
             let does = "Drag to move it. Shift keeps it level or upright";
-            let on = touch(ui, &format!("##{}-key-{}", self.id, k.id), [2.0 * KEY + 2.0; 2], &Tip::new("Key", does).note(&said(if self.clock == Clock::Hours { Clock::Hours } else { Clock::Seconds }, k.at, 0.01)));
+            let on = exact(touch(ui, &format!("##{}-key-{}", self.id, k.id), [2.0 * KEY + 2.0; 2], &Tip::new("Key", does).note(&said(if self.clock == Clock::Hours { Clock::Hours } else { Clock::Seconds }, k.at, 0.01))));
             keys.push((k.id, on));
             if !live {
                 continue;
@@ -848,7 +848,7 @@ impl Timeline<'_> {
                         }
                         ui.set_cursor_screen_pos([px - END, b[1] - 6.0]);
                         let name = ["Starts at least", "Starts at most"][end];
-                        let on = touch(ui, &format!("##{}-spread-{}-{end}", self.id, c.id), [2.0 * END, 7.0], &Tip::new(name, "Drag to change how much its start differs each time"));
+                        let on = exact(touch(ui, &format!("##{}-spread-{}-{end}", self.id, c.id), [2.0 * END, 7.0], &Tip::new(name, "Drag to change how much its start differs each time")));
                         if on.hovered || on.held {
                             ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
                         }
@@ -860,7 +860,7 @@ impl Timeline<'_> {
             }
             ui.set_cursor_screen_pos([seen[0], a[1]]);
             let tip = Tip::new(c.name, c.does).key(Bound::Focused("Return"));
-            let on = touch(ui, &label(c.name, &format!("{}-clip-{}", self.id, c.id)), [(seen[1] - seen[0]).max(1.0), b[1] - a[1]], &tip);
+            let on = exact(touch(ui, &label(c.name, &format!("{}-clip-{}", self.id, c.id)), [(seen[1] - seen[0]).max(1.0), b[1] - a[1]], &tip));
             clips.push((c.id, on));
             let part = part_of(c, a, b, mouse, across);
             let line = (part == Part::Body && !more).then(|| on_line(track, row, across, mouse)).flatten();
