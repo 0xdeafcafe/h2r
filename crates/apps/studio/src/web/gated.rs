@@ -79,26 +79,6 @@ pub const GATED: &[Gated] = &[
         instead: "what the levels of your Halo 2 disc have, and Bring in a model takes one from a file",
     },
     Gated {
-        name: "A level made from a mesh, and a level's walls written out as one",
-        why: "neither is made for the page yet",
-        instead: "New scenario builds a level from its own ground, and Geometry changes the walls of one",
-    },
-    Gated {
-        name: "Many colours of a level changed together",
-        why: "their sheet is not made for the page yet",
-        instead: "each is changed in its own place: in Sky, in Light and in its tag",
-    },
-    Gated {
-        name: "The picture the game lists a level by",
-        why: "the frame it is taken in is not made for the page yet",
-        instead: "none",
-    },
-    Gated {
-        name: "A camera, a marker or a bone put in its place over the model",
-        why: "Steer in 3D is not made for the page yet",
-        instead: "the tag's own fields take the numbers, and Pose a character moves a character's bones",
-    },
-    Gated {
         name: "Whether a level is ready to play, and where its bots can walk",
         why: "both come from the bots' own code, which is not in the page",
         instead: "none",

@@ -308,6 +308,10 @@ A map's own mesh with no collision mesh is solid where it is drawn. A scene with
 | Mark | A structure of the disc has the disc mark in a last chunk of type `hdMk`, which readers skip. The structure of a map New map made has none ([structure-pack.md](structure-pack.md#built-from-your-disc)) |
 | Refused | A BSP index past the scenario's BSPs (`INVALID_PARAMS`); a BSP with no geometry |
 
+## In the browser
+
+**New scenario from mesh** and **Export structure as GLB** are in the File menu. The browser builds a new multiplayer scenario from one selected mesh and downloads the saved structure of the first BSP. The [browser editor guide](../studio-web/web-editor.md#level-meshes) describes file and rendering limits.
+
 ## In the window
 
 Three File menu items and a mesh file dropped on the window run the importer without the agent API. Each item opens a file dialog and calls the `App` method the matching `structure.*` call calls (`app/structure.rs`); a disabled item shows its reason as a tooltip. The window does not wait for a build: it starts it and `poll_new_map` finishes it, opening the map and starting the GPU bake as `structure.import` does ("Lighting"). The result or the refusal goes to the status line.

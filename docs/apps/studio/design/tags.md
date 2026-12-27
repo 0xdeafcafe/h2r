@@ -96,7 +96,7 @@ The order of a camera track's points is not checked here; the
 [camera track editor](../camera-tracks.md) says when they are out of order.
 
 A controller works the dialog only while Studio is the window in front and no
-game on this machine is being played.
+game on this machine is being played. In the [browser](../../studio-web/web-editor.md#steer-in-3d), the mouse and keyboard work the same dialog over the model read by the page.
 
 ## Library
 

@@ -6,7 +6,7 @@
 
 import { pieces, type Run } from "./pieces";
 import { TWO_VERSIONS } from "./protocol";
-import type { BuildingsCut, DiscFile, DocLaid, DocOpened, DocPatched, DocSaved, DocSummed, FilesRead, Heard, LevelBuilt, LevelRow, MapBuilt, MovieFrame, Request, Reply, ScenarioOpened, TagsListed, XboxMade } from "./protocol";
+import type { BuildingsCut, DiscFile, DocLaid, DocOpened, DocPatched, DocSaved, DocSummed, FilesRead, Heard, LevelBuilt, LevelRow, MapBuilt, MovieFrame, Request, Reply, ScenarioOpened, StructureExported, TagsListed, XboxMade } from "./protocol";
 
 /** Said when the browser kept the module from before the site changed. */
 const OLD_MODULE = "this page is part old and part new. Reload the page, then try again.";
@@ -30,6 +30,7 @@ interface Exports {
   h2w_map_tags(handle: number, ptr: number, len: number): number;
   // Studio's disc reader (docs/apps/studio-web/web-editor.md, "How files get in").
   h2w_doc_open(handle: number, ptr: number, len: number): number;
+  h2w_structure_export?(ptr: number, len: number, fromDisc: number): number;
   h2w_scenario_open(ptr: number, len: number): number;
   h2w_files_read(ptr: number, len: number): number;
   h2w_doc_save(handle: number, pathPtr: number, pathLen: number, patchPtr: number, patchLen: number): number;
@@ -249,6 +250,18 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
         const info = call(m, (p, n) => m.h2w_scenario_open(p, n), JSON.stringify(q.files)) as Omit<ScenarioOpened, "files">;
         const files = takeSaved(m).buffer as ArrayBuffer;
         reply({ ok: { ...info, files } satisfies ScenarioOpened }, [files]);
+        break;
+      }
+      case "structure.export": {
+        const write = m.h2w_structure_export;
+        if (!write) throw new Error(OLD_MODULE);
+        const info = call(m, (p, n) => write(p, n, Number(q.fromDisc)), JSON.stringify(q.files)) as Omit<StructureExported, "blob">;
+        try {
+          const bytes = new Uint8Array(m.memory.buffer, m.h2w_saved_ptr(), m.h2w_saved_len());
+          reply({ ok: { ...info, blob: new Blob([bytes], { type: "model/gltf-binary" }) } satisfies StructureExported });
+        } finally {
+          m.h2w_saved_free();
+        }
         break;
       }
       case "files.read": {

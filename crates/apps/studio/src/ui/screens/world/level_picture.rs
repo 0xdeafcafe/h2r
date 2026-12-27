@@ -3,12 +3,14 @@
 //! is taken in, how the game's screens show it, and the level's name and
 //! description. The state is `app::map_picture`'s.
 
-use boot::ui_kit::preview::level_preview::{Screen, Shape};
+#[cfg(any(feature = "native", feature = "web-screens"))]
+use crate::app::screen_kit::ui_kit::preview::level_preview::{Screen, Shape};
 use dear_imgui_rs::{Key, Ui};
 
 use super::land;
 use crate::app::map_picture::{Facts, shape_words, units, words_off};
 use crate::app::App;
+#[cfg(feature = "native")]
 use crate::ui::file_dialog::FileDialog;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::Level;
@@ -25,6 +27,7 @@ use crate::viewport::framing::Framing;
 
 pub(super) const ID: &str = "picture";
 
+#[cfg(any(feature = "native", feature = "web-screens"))]
 const SHAPES: [(&str, &str); 2] = [("4:3", "The screens as an old television has them"), ("Wide", "The screens in a window of 16 by 9")];
 const DESCRIPTION_ROWS: f32 = 4.0;
 
@@ -94,6 +97,12 @@ impl LevelPicture {
                 return;
             }
         };
+        #[cfg(not(feature = "native"))]
+        if let Some(file) = cx.app.picked_picture(&Self::picker(cx.app)) {
+            let done = cx.app.picture_from_file(&file);
+            say(cx, done);
+        }
+        #[cfg(any(feature = "native", feature = "web-screens"))]
         cx.app.sync_picture_previews();
         scroll(ui, "##level-picture", room, || {
             band(ui, "picture-set", "Picture", "", &mut self.picture);
@@ -102,7 +111,12 @@ impl LevelPicture {
             }
             band(ui, "picture-game", "In the game", "", &mut self.game);
             if self.game {
+                #[cfg(not(feature = "native"))]
+                Self::thumbnail(cx);
+                #[cfg(any(feature = "native", feature = "web-screens"))]
                 Self::shown(cx);
+                #[cfg(not(any(feature = "native", feature = "web-screens")))]
+                land::say(ui, Level::Info, "Game menu previews are unavailable in this browser build");
             }
             band(ui, "picture-words", "Name and description", "", &mut self.words);
             if self.words {
@@ -130,11 +144,8 @@ impl LevelPicture {
             }
             ui.same_line_with_spacing(0.0, space::WORD);
             let off = fixed.or((!cx.studio.dialogs).then_some("File pickers open in the window only"));
-            if Button::new("picture-file", "From a file\u{2026}", "The middle of a PNG or JPEG becomes the level's picture").width(w).off(off).show(ui)
-                && let Some(file) = FileDialog::new().set_title("A picture for the level").add_filter("Pictures", &["png", "jpg", "jpeg"]).pick_file()
-            {
-                let done = cx.app.picture_from_file(&file);
-                say(cx, done);
+            if Button::new("picture-file", "From a file…", "The middle of a PNG or JPEG becomes the level's picture").width(w).off(off).show(ui) {
+                Self::from_file(cx);
             }
         });
         row(ui, |w| {
@@ -160,7 +171,33 @@ impl LevelPicture {
         land::say(ui, Level::Info, &kept_words(facts));
     }
 
+    #[cfg(feature = "native")]
+    fn from_file(cx: &mut Cx<'_, '_>) {
+        if let Some(file) = FileDialog::new().set_title("A picture for the level").add_filter("Pictures", &["png", "jpg", "jpeg"]).pick_file() {
+            let done = cx.app.picture_from_file(&file);
+            say(cx, done);
+        }
+    }
+
+    #[cfg(not(feature = "native"))]
+    fn picker(app: &App) -> String {
+        format!("level-picture:{}", app.level)
+    }
+
+    #[cfg(not(feature = "native"))]
+    fn from_file(cx: &mut Cx<'_, '_>) {
+        cx.app.ask_picture(&Self::picker(cx.app));
+    }
+
+    #[cfg(not(feature = "native"))]
+    fn thumbnail(cx: &mut Cx<'_, '_>) {
+        if let Some(picture) = cx.app.picture_thumbnail() {
+            Self::preview(cx, "picture-kept", "Level picture", "The picture kept for this level", &picture);
+        }
+    }
+
     /// The game's screens with the level on them.
+    #[cfg(any(feature = "native", feature = "web-screens"))]
     fn shown(cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let [x, y] = ui.cursor_screen_pos();
@@ -185,16 +222,21 @@ impl LevelPicture {
                 Screen::Select => ("picture-select", "The list", "Where the level is chosen, with it picked"),
                 Screen::Lobby => ("picture-lobby", "The lobby", "The lobby once the level is chosen"),
             };
-            let texture = cx.studio.map_list.picture(cx.gpu, id, &picture);
-            let [x, y] = ui.cursor_screen_pos();
-            let w = (ui.content_region_avail()[0] - 2.0 * space::EDGE).max(1.0);
-            let h = (w * picture.height as f32 / picture.width.max(1) as f32).round();
-            ui.set_cursor_screen_pos([x + space::EDGE, y]);
-            let tip = Tip::new(name, does).picture(texture);
-            thumbnail(ui, id, &tip, texture, [picture.width, picture.height], [w, h]);
-            end_at(ui, [x, y + h + space::WORD]);
+            Self::preview(cx, id, name, does, &picture);
         }
         land::say(ui, Level::Info, "The loading screen shows no level's picture");
+    }
+
+    fn preview(cx: &mut Cx<'_, '_>, id: &str, name: &str, does: &str, picture: &std::sync::Arc<crate::app::map_pack::Picture>) {
+        let ui = cx.ui;
+        let texture = cx.studio.map_list.picture(cx.gpu, id, picture);
+        let [x, y] = ui.cursor_screen_pos();
+        let w = (ui.content_region_avail()[0] - 2.0 * space::EDGE).max(1.0);
+        let h = (w * picture.height as f32 / picture.width.max(1) as f32).round();
+        ui.set_cursor_screen_pos([x + space::EDGE, y]);
+        let tip = Tip::new(name, does).picture(texture);
+        thumbnail(ui, id, &tip, texture, [picture.width, picture.height], [w, h]);
+        end_at(ui, [x, y + h + space::WORD]);
     }
 
     /// The name and the description.

@@ -46,14 +46,14 @@ impl LevelCards {
 #[derive(Clone, Debug, PartialEq)]
 pub struct LevelsFrom(u32, bool);
 
-fn menu(bytes: &DiscBytes) -> Got<Map<hostfs::File>> {
+pub(super) fn menu(bytes: &DiscBytes) -> Got<Map<hostfs::File>> {
     let name = bytes.named("mainmenu.map").ok_or("the disc has no mainmenu.map")?;
     let file = hostfs::File::open(maps_path(name)).map_err(|e| e.to_string())?;
     Map::from_reader(file).map_err(|e| e.to_string())
 }
 
 /// A level's picture, which the menu's map holds as it is shown.
-fn level_picture<R: Read + Seek>(map: &mut Map<R>, bitmap: u32) -> Got<Option<Arc<Picture>>> {
+pub(super) fn level_picture<R: Read + Seek>(map: &mut Map<R>, bitmap: u32) -> Got<Option<Arc<Picture>>> {
     let bitmap = tags::rgba_bitmap::Template::read(map, map::TagId(bitmap)).map_err(|e| e.to_string())?;
     let (w, h) = bitmap.size();
     let rgba = bitmap.rgba(map).map_err(|e| e.to_string())?;

@@ -116,6 +116,10 @@ that level is open. A map shared to Live takes its package's picture with it
 | No disc image is open | The screens come from your Halo 2 disc. The picture can still be set |
 | The file is no picture | It is not a PNG or JPEG Studio can read. Nothing changes |
 
+## In the browser
+
+The World's View menu opens the Picture pane. **Frame the view** puts up the same frame and **Use this view** takes it from the browser's World renderer. It uses an asynchronous WebGPU readback. The pane shows the kept picture and draws the flat menu previews from the disc where the screen renderer is available. The [browser editor guide](../../studio-web/web-editor.md#the-levels-picture) describes the available views and package requirements.
+
 ## Calls
 
 `level.picture.get`, `.frame`, `.set`, `.words` and `.render`

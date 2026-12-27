@@ -93,7 +93,6 @@ pub struct TagsUi {
     /// What the Changes pane lists.
     pub(in crate::ui) changes_view: super::screens::tag::changes::View,
     /// **Steer in 3D**, while its dialog is open.
-    #[cfg(feature = "native")]
     pub(in crate::ui) steer: super::screens::tag::steer::Steering,
     /// What the search of the form found (`screens::tag::find`).
     pub(in crate::ui) found: super::screens::tag::find::Found,

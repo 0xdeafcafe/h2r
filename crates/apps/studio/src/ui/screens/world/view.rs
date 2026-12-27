@@ -132,7 +132,6 @@ fn view_rows(cx: &mut Cx<'_, '_>) {
     if MenuRow::new("view-selected", "Go to what is selected").does("Brings it to the middle of the picture").key(Bound::Shell(Command::Frame)).off(off).show(ui) {
         cx.actions.push(Action::FocusSelected);
     }
-    #[cfg(feature = "native")]
     {
         menu::rule(ui);
         let off = cx.app.picture_off();

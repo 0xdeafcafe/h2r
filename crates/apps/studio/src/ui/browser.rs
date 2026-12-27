@@ -144,6 +144,7 @@ impl Studio {
         app.water_keep_up();
         let now = timeline::host_clock::Instant::now();
         level_docs::tick(app, now);
+        crate::app::colours::serve(app);
         if app.creatures_go(now) {
             crate::perf::keep_drawing("creatures");
         }
@@ -159,6 +160,9 @@ impl Studio {
         self.keys(ui, app, &mut actions);
         self.turn_to_half(ui, app);
         let page = app.front_page();
+        if page != Page::World {
+            app.cancel_picture_frame();
+        }
         // The Skybox stands in the level to look at its sky.
         if page != Page::Sky {
             screens::skybox::rest(app, &mut self.viewport.camera);
@@ -261,6 +265,12 @@ impl Studio {
                 continue;
             }
             if typing {
+                continue;
+            }
+            if world && app.map_picture.framing() {
+                if chord.key == "Escape" {
+                    app.cancel_picture_frame();
+                }
                 continue;
             }
             // A pane gives the keyboard back before the level's own Escape.

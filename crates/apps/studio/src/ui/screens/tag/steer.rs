@@ -58,7 +58,16 @@ const FINER: f32 = 0.1;
 #[derive(Default)]
 pub(in crate::ui) struct Steering {
     open: Option<Open>,
+    #[cfg(not(feature = "native"))]
+    waiting: Option<Pending>,
     shots: Shots,
+}
+
+/// The browser only retries an on-demand read for the same tag document.
+#[cfg(not(feature = "native"))]
+struct Pending {
+    of: Option<u64>,
+    asked: (TagId, String),
 }
 
 struct Open {
@@ -67,6 +76,8 @@ struct Open {
     place: Place,
     /// The document's edits `was` was read at.
     rev: u64,
+    #[cfg(not(feature = "native"))]
+    of: Option<u64>,
     was: Held,
     held: Held,
     grip: Grip,
@@ -80,12 +91,27 @@ impl Open {
         let place = app.steer_place(asked.0, &asked.1)?;
         let was = app.steer_read(&place)?;
         let rev = app.shown_tags().rev();
-        Ok(Self { asked, place, rev, was, held: was, grip: Grip::default(), orbit: Orbit::default(), through: false })
+        Ok(Self {
+            asked,
+            place,
+            rev,
+            was,
+            held: was,
+            grip: Grip::default(),
+            orbit: Orbit::default(),
+            through: false,
+            #[cfg(not(feature = "native"))]
+            of: app.shown_tags().for_rev,
+        })
     }
 
     /// The tag was edited under it: where the place is now, with what was
     /// steered kept.
     fn follow(&mut self, app: &mut App) -> Result<(), String> {
+        #[cfg(not(feature = "native"))]
+        if self.of != app.shown_tags().for_rev {
+            return Err("The tag document changed while steering".to_owned());
+        }
         let rev = app.shown_tags().rev();
         if self.rev == rev {
             return Ok(());
@@ -117,6 +143,7 @@ impl Open {
 /// The dialog, while one is asked for.
 pub(super) fn draw(cx: &mut Cx<'_, '_>, on: &TagEntry) {
     let ui = cx.ui;
+    #[cfg(feature = "native")]
     if let Some(asked) = cx.studio.tags.panel.steer.take() {
         match Open::new(cx.app, asked) {
             Ok(open) => cx.studio.tags.steer.open = Some(open),
@@ -124,6 +151,8 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, on: &TagEntry) {
         }
     }
     let mut st = std::mem::take(&mut cx.studio.tags.steer);
+    #[cfg(not(feature = "native"))]
+    st.follow_request(cx, on.id);
     if st.open.is_none() {
         // The frame it closed in drew them.
         st.shots.forget(cx.gpu, &mut cx.studio.map_list);
@@ -143,6 +172,30 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, on: &TagEntry) {
     cx.studio.tags.steer = st;
 }
 
+#[cfg(not(feature = "native"))]
+impl Steering {
+    fn follow_request(&mut self, cx: &mut Cx<'_, '_>, tag: TagId) {
+        let of = cx.app.shown_tags().for_rev;
+        let asked = cx.studio.tags.panel.steer.take();
+        let started = asked.is_some();
+        if let Some(asked) = asked {
+            self.waiting = Some(Pending { of, asked });
+        }
+        let Some(pending) = self.waiting.take().filter(|p| p.of == of && p.asked.0 == tag) else { return };
+        match Open::new(cx.app, pending.asked.clone()) {
+            Ok(open) => self.open = Some(open),
+            Err(why) if crate::app::art_reads::is_reading(&why) => {
+                self.waiting = Some(pending);
+                if started {
+                    cx.app.info("Reading the placement's model from the disc");
+                }
+                crate::perf::keep_drawing("the placement's model is reading");
+            }
+            Err(why) => cx.app.error(why),
+        }
+    }
+}
+
 /// The dialog's inside. Whether it is done with.
 fn body(cx: &mut Cx<'_, '_>, shots: &mut Shots, open: &mut Open) -> bool {
     /// What stands under the picture: the foot.
@@ -155,6 +208,10 @@ fn body(cx: &mut Cx<'_, '_>, shots: &mut Shots, open: &mut Open) -> bool {
     let (has, pad) = controller(ui);
     let took = match &posed {
         Ok(posed) => scene(cx, shots, posed, open, &pad, at, room),
+        #[cfg(not(feature = "native"))]
+        Err(why) if crate::app::art_reads::is_reading(why) => {
+            feedback::empty(ui, "tag-steer-reading", Icon::Mesh, "Reading the model", why, None, room)
+        }
         Err(why) => feedback::empty(ui, "tag-steer-none", Icon::Warning, "There is no picture of it", why, None, room),
     };
     end_at(ui, [at[0], at[1] + room[1] + space::WORD]);
@@ -406,6 +463,13 @@ mod tests {
         let near = |a: [f32; 2], b: [f32; 2]| (0..2).all(|i| (a[i] - b[i]).abs() < 0.1);
         assert!(near(see([4.0, 5.0, 1.0]), [200.0, 150.0]));
         assert!(near(see([4.7, 1.0, 1.525]), [400.0, 0.0]), "{:?}", see([4.7, 1.0, 1.525]));
+    }
+
+    #[test]
+    fn fitting_a_marker_keeps_both_its_model_and_its_position_in_view() {
+        let bounds = ([-1.0, -2.0, 0.0], [1.0, 2.0, 3.0]);
+        assert_eq!(round(bounds, [0.0, 0.0, 1.0]), bounds);
+        assert_eq!(round(bounds, [4.0, 0.0, -1.0]), ([-1.0, -2.0, -1.0], [4.0, 2.0, 3.0]));
     }
 
     #[test]

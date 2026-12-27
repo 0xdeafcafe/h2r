@@ -44,7 +44,6 @@ pub mod kit;
 pub mod menu;
 pub mod moments;
 pub mod scene;
-#[cfg(feature = "native")]
 mod level;
 #[cfg(feature = "native")]
 mod scene_stage;

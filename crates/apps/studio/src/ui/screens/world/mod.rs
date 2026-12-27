@@ -10,7 +10,6 @@ mod aside;
 mod blockout;
 mod building;
 mod camera;
-#[cfg(feature = "native")]
 mod colours;
 mod creatures;
 pub(super) mod day;
@@ -28,7 +27,6 @@ pub(super) mod land;
 mod lay;
 mod light;
 pub(super) mod level;
-#[cfg(feature = "native")]
 mod level_picture;
 mod marks;
 mod materials;
@@ -129,14 +127,12 @@ pub(super) struct World {
     asides: aside::Asides,
     beside: Vec<aside::Aside>,
     /// The frame of the level's picture as the last frame left it.
-    #[cfg(feature = "native")]
     framing: Option<crate::viewport::framing::Framing>,
     /// The piece carried over the picture last frame: its model stands under
     /// the pointer.
     carried: Option<String>,
     properties: Properties,
     go: goto::Go,
-    #[cfg(feature = "native")]
     colours: colours::Together,
     /// What the browser's picture lacks of the level.
     #[cfg(not(feature = "native"))]
@@ -157,12 +153,10 @@ impl Default for World {
             bring: None,
             asides: Default::default(),
             beside: Vec::new(),
-            #[cfg(feature = "native")]
             framing: None,
             carried: None,
             properties: Properties::default(),
             go: Default::default(),
-            #[cfg(feature = "native")]
             colours: Default::default(),
             #[cfg(not(feature = "native"))]
             gaps: 0,
@@ -446,7 +440,6 @@ impl Screen for World {
         let ui = cx.ui;
         let [x, y] = ui.cursor_screen_pos();
         let [w, h] = cx.room;
-        #[cfg(feature = "native")]
         self.colours.follow(cx);
         if let Some(id) = self.bring.take() {
             cx.show_pane(id);
@@ -480,8 +473,11 @@ impl Screen for World {
             cx.studio.play.prepare_world(cx.app);
             self.follow_tab(cx);
         }
+        #[cfg(feature = "native")]
         self.follow_asides(cx);
         self.settle(cx);
+        #[cfg(not(feature = "native"))]
+        self.follow_asides(cx);
         // Tab takes the Geometry tool here, and puts it away.
         if cx.focused && WorldTool::Geometry.key().is_some() {
             keys::hold_tab();
@@ -534,7 +530,6 @@ impl Screen for World {
         let mut panes = self.hand(app).panes(app);
         panes.push(Pane::new(PROPERTIES, "Properties", Icon::Settings, Place::Right).size(size::RIGHT.0));
         panes.extend(aside::here(app).into_iter().map(aside::Aside::pane));
-        #[cfg(feature = "native")]
         panes.extend(colours::panes(app));
         panes
     }
@@ -552,7 +547,6 @@ impl Screen for World {
         match id {
             PROPERTIES => self.properties.draw(cx),
             _ if self.asides.draw(id, cx) => {}
-            #[cfg(feature = "native")]
             _ if self.colours.draw(id, cx) => {}
             _ => {
                 let n = self.at(cx.app.world_tool());
@@ -618,12 +612,10 @@ impl Screen for World {
     fn status(&self, app: &App) -> Status {
         let hand = self.hand(app).status(app);
         let hint = if app.session.is_open() { hand.hint } else { "Open a level to work on it.".to_owned() };
-        #[cfg(feature = "native")]
         let hint = level_picture::hint(app).unwrap_or(hint);
         #[cfg(not(feature = "native"))]
         let hint = self.moving.clone().unwrap_or(hint);
         let mut cells = hand.cells;
-        #[cfg(feature = "native")]
         let hint = colours::status(app).map_or(hint, |(says, cell)| {
             cells.push(cell);
             says
@@ -691,6 +683,7 @@ pub(in crate::ui) fn page_picture(cx: &mut Cx<'_, '_>, room: [f32; 2]) -> Result
     let clouds = clouds.map(|layer| crate::app::clouds_render::over_level(cx.app, &layer, now, camera.eye()[2]));
     let given = crate::app::environment::picture_clouds_light(cx.app, now).map(|(_, light)| light);
     let land = Land {
+        framed: cx.studio.viewport.framing.is_some(),
         art: cx.app.read_level_art(cx.gpu.ctx),
         objects: cx.app.read_level_objects(cx.gpu.ctx),
         scenery: cx.app.read_level_scenery(cx.gpu.ctx),
@@ -714,7 +707,11 @@ impl World {
     fn picture(&mut self, cx: &mut Cx<'_, '_>) -> bool {
         // A framing keeps the lens.
         cx.app.apply_camera_lens();
-        if !page_level(cx) {
+        level_picture::lend(cx, self.framing.take());
+        let drawn = page_level(cx);
+        level_picture::take_back(cx, &mut self.framing);
+        cx.app.capture_level_picture(cx.gpu, &cx.studio.picture, drawn);
+        if !drawn {
             return false;
         }
         self.gaps = cx.studio.picture.gaps.len();

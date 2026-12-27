@@ -69,7 +69,6 @@ pub(crate) mod event_tool;
 pub(crate) mod fog_tool;
 pub(crate) mod measure_tool;
 mod mist_tool;
-#[cfg(feature = "native")]
 pub(crate) mod framing;
 pub(crate) mod ghost;
 #[cfg(feature = "native")]
@@ -548,7 +547,6 @@ pub struct ViewportView {
     /// What the overlays' world marks keep between frames.
     world_marks: world_marks::State,
     /// The frame a level's picture is taken in, while one is up.
-    #[cfg(feature = "native")]
     pub(crate) framing: Option<framing::Framing>,
     /// A screen has the picture alone: no mark and no tool of the World is over
     /// it, and the pointer is the screen's.
@@ -619,7 +617,6 @@ impl ViewportView {
             unseen: Default::default(),
             listed: [None; 2],
             world_marks: Default::default(),
-            #[cfg(feature = "native")]
             framing: None,
             bare: false,
             bare_by: None,
@@ -710,7 +707,6 @@ impl ViewportView {
             }
             return;
         }
-        #[cfg(feature = "native")]
         if self.frame_picture(ui, stage, world) {
             self.under = None;
             self.hover = None;

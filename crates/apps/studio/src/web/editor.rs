@@ -246,9 +246,36 @@ impl Editor {
         self.app.maps_listed(missing, of, failed, unkept);
     }
 
+    pub fn structure_export_off(&self) -> Option<&'static str> {
+        if self.app.start.reading.is_some() {
+            return Some("Wait until the open level is ready");
+        }
+        if self.app.session.scenario().is_some_and(|s| s.geometry_changes().from_disc) {
+            return Some("This geometry is built from your disc");
+        }
+        (!self.app.session.is_open()).then_some("Open a level first")
+    }
+
+    pub fn structure_export(&mut self, file: &str) -> (Option<Lay>, bool) {
+        (self.app.geometry_for_export(file), self.app.opened_package().is_none())
+    }
+
     /// The New scenario dialog.
     pub fn new_map(&mut self) {
         self.app.dialogs.new_map.get_or_insert_default();
+    }
+
+    pub fn new_map_from_mesh_off(&self) -> Option<&'static str> {
+        if self.app.new_map_running().is_some() {
+            return Some("A map is being built");
+        }
+        self.app.start.disc.is_none().then_some("Open your Halo 2 disc first")
+    }
+
+    pub fn new_map_from_mesh(&mut self, name: String, bytes: Vec<u8>) {
+        if let Err(why) = self.app.start_mesh_map(name, bytes) {
+            self.app.error(why);
+        }
     }
 
     /// The step the build of a map is at.
@@ -505,6 +532,16 @@ impl Editor {
     /// Such a file was picked or dropped.
     pub fn match_came(&mut self, name: &str, bytes: &[u8]) {
         self.app.match_came(name, bytes);
+    }
+
+    pub fn has_colour_tag(&self) -> bool {
+        self.app.front_tag_doc().is_some()
+    }
+
+    pub fn change_colours(&mut self, level: bool) {
+        if let Err(why) = self.app.change_colours(level) {
+            self.app.info(why);
+        }
     }
 
     /// The Strings page, in front.

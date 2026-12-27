@@ -2,13 +2,14 @@
 //! Siege ask of it, its playtests, what moves in the game that runs it, and
 //! a round of a clanker's training that is watched, and the picture the
 //! game lists it by. Each has a pane of its own while it is in front, beside
-//! the tool in hand's. The browser has the block-out and what Firefight and
-//! Siege ask.
+//! the tool in hand's. The browser has the block-out, the picture and what
+//! Firefight and Siege ask.
 
 use super::blockout;
+use super::level_picture;
 use super::mode::Setup;
 #[cfg(feature = "native")]
-use super::{level_picture, physics, playtest, round};
+use super::{physics, playtest, round};
 use crate::app::App;
 use crate::app::game_setup::MapMode;
 use crate::app::level_tab::LevelTab;
@@ -26,14 +27,13 @@ pub(super) enum Aside {
     Playtest,
     #[cfg(feature = "native")]
     Physics,
-    #[cfg(feature = "native")]
     Picture,
     #[cfg(feature = "native")]
     Round,
 }
 
 #[cfg(not(feature = "native"))]
-const ALL: [Aside; 3] = [Aside::Blockout, Aside::Mode(MapMode::Firefight), Aside::Mode(MapMode::Siege)];
+const ALL: [Aside; 4] = [Aside::Blockout, Aside::Mode(MapMode::Firefight), Aside::Mode(MapMode::Siege), Aside::Picture];
 #[cfg(feature = "native")]
 const ALL: [Aside; 7] =
     [Aside::Blockout, Aside::Mode(MapMode::Firefight), Aside::Mode(MapMode::Siege), Aside::Playtest, Aside::Physics, Aside::Picture, Aside::Round];
@@ -47,7 +47,6 @@ impl Aside {
             Aside::Playtest => "playtest",
             #[cfg(feature = "native")]
             Aside::Physics => physics::ID,
-            #[cfg(feature = "native")]
             Aside::Picture => level_picture::ID,
             #[cfg(feature = "native")]
             Aside::Round => round::ID,
@@ -63,7 +62,6 @@ impl Aside {
             Aside::Playtest => ("Playtest", Icon::Bot),
             #[cfg(feature = "native")]
             Aside::Physics => ("Physics", Icon::Collide),
-            #[cfg(feature = "native")]
             Aside::Picture => ("Picture", Icon::Picture),
             #[cfg(feature = "native")]
             Aside::Round => ("Round", Icon::Film),
@@ -75,7 +73,8 @@ impl Aside {
         match self {
             Aside::Blockout => None,
             #[cfg(feature = "native")]
-            Aside::Physics | Aside::Picture | Aside::Round => None,
+            Aside::Physics | Aside::Round => None,
+            Aside::Picture => None,
             Aside::Mode(mode) => Some(mode.tab()),
             #[cfg(feature = "native")]
             Aside::Playtest => Some(LevelTab::Playtest),
@@ -87,7 +86,6 @@ impl Aside {
             Aside::Blockout => blockout::holds(app),
             #[cfg(feature = "native")]
             Aside::Physics => physics::holds(app),
-            #[cfg(feature = "native")]
             Aside::Picture => level_picture::holds(app),
             #[cfg(feature = "native")]
             Aside::Round => app.training_round().is_some(),
@@ -118,7 +116,6 @@ pub(super) struct Asides {
     setup: Setup,
     #[cfg(feature = "native")]
     physics: physics::Physics,
-    #[cfg(feature = "native")]
     picture: level_picture::LevelPicture,
     #[cfg(feature = "native")]
     playtest: playtest::Playtest,
@@ -158,7 +155,6 @@ impl Asides {
             Aside::Blockout => {}
             #[cfg(feature = "native")]
             Aside::Physics => self.physics.draw(cx),
-            #[cfg(feature = "native")]
             Aside::Picture => self.picture.draw(cx),
             #[cfg(feature = "native")]
             _ => {
@@ -175,7 +171,6 @@ impl Asides {
             #[cfg(feature = "native")]
             Aside::Physics => cx.app.physics_lab.open = false,
             // Putting it away never fails.
-            #[cfg(feature = "native")]
             Aside::Picture => drop(cx.app.show_picture(false)),
             _ => {
                 cx.app.choose_level_tab(LevelTab::Outliner);
@@ -193,7 +188,7 @@ mod tests {
         let mut ids: Vec<&str> = ALL.iter().map(|a| a.id()).collect();
         ids.dedup();
         if !cfg!(feature = "native") {
-            return assert_eq!(ids, ["blockout", "firefight", "siege"]);
+            return assert_eq!(ids, ["blockout", "firefight", "siege", "picture"]);
         }
         assert_eq!(ids, ["blockout", "firefight", "siege", "playtest", "physics", "picture", "round"]);
     }
