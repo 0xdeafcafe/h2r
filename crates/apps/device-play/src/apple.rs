@@ -34,6 +34,17 @@ struct Project {
     oldest: &'static str,
 }
 
+impl Project {
+    /// What Xcode builds for: the device `id`, or with none any of its kind.
+    fn destination(&self, id: &str) -> String {
+        match (id, self.name) {
+            ("", "tvos") => "generic/platform=tvOS".to_owned(),
+            ("", _) => "generic/platform=iOS".to_owned(),
+            (id, _) => format!("id={id}"),
+        }
+    }
+}
+
 fn project(kind: Kind) -> Project {
     if kind == Kind::AppleTv {
         Project {
@@ -550,7 +561,7 @@ impl Driver for Apple {
                         .args(["-quiet", "-project"])
                         .arg(format!("{}.xcodeproj", project.scheme))
                         .args(["-scheme", project.scheme, "-configuration", "Release"])
-                        .args(["-destination", &format!("id={}", job.device.id)])
+                        .args(["-destination", &project.destination(&job.device.id)])
                         .args([
                             "-allowProvisioningUpdates",
                             "-derivedDataPath",
