@@ -2,6 +2,7 @@ use dear_imgui_rs::TreeNodeFlags;
 
 use super::controls::{fact_row, section_column};
 use super::{Ui, icon, theme};
+use crate::ui::kit::tips;
 
 /// Draw the read-only Campaign Evolved container inventory.
 pub(super) fn inspector(ui: &Ui, view: &campaign_evolved_view::EvolvedView) {

@@ -334,13 +334,13 @@ fn undo_in_the_edit_menu_takes_the_camera_editors_step_while_its_tab_is_in_front
     call(&mut api, &mut app, m::CAMERA_TRACK_SELECT, json!({"track": ITEM}));
     let before = call(&mut api, &mut app, m::CAMERA_TRACK_READ, json!({}))["points"][1]["position"].clone();
     call(&mut api, &mut app, m::CAMERA_TRACK_SET, json!({"point": {"index": 1, "position": [-0.6, 0.0, 2.1]}}));
-    assert_eq!(app.edit_menu_text(true), "Undo in camera\\test");
+    assert_eq!(app.edit_menu_text(true), "Undo Move point 1");
     let v = call(&mut api, &mut app, m::DOC_UNDO, json!({}));
     assert_eq!(v["done"], true, "{v}");
     let read = call(&mut api, &mut app, m::CAMERA_TRACK_READ, json!({}));
     assert_eq!(read["points"][1]["position"], before);
     assert_eq!((read["editor"]["undo"].clone(), read["editor"]["redo"].clone()), (json!(0), json!(1)));
-    assert_eq!(app.edit_menu_text(false), "Redo in camera\\test");
+    assert_eq!(app.edit_menu_text(false), "Redo Move point 1");
     call(&mut api, &mut app, m::DOC_REDO, json!({}));
     let read = call(&mut api, &mut app, m::CAMERA_TRACK_READ, json!({}));
     assert_eq!(read["points"][1]["position"], json!([-0.6f32, 0.0, 2.1f32]));
