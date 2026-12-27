@@ -15,6 +15,7 @@
 //! - [`join`]: one scene stood in another, and brushes as a scene.
 //! - [`glb`]: a scene written as a GLB, materials and pictures included.
 //! - [`level`]: one structure BSP of a Halo 2 map read into a scene.
+//! - [`sky`](mod@sky): a scene as one piece of a sky.
 #![forbid(unsafe_code)]
 
 pub mod build;
@@ -27,6 +28,7 @@ pub mod names;
 pub mod obj;
 pub mod picture;
 pub mod scene;
+pub mod sky;
 
 use std::path::Path;
 

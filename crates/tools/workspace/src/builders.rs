@@ -260,6 +260,12 @@ static REGISTRY: &[Builder] = &[
         apply: crate::creatures_item::apply,
         check: crate::creatures_item::check,
     },
+    Builder {
+        kind: Kind::Skybox,
+        name: "skybox",
+        apply: crate::skybox_item::apply,
+        check: crate::skybox_item::check,
+    },
 ];
 
 /// Every builder this build has, one per kind of "Contents". `data` changes

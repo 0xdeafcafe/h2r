@@ -240,6 +240,12 @@ pub enum Kind {
     /// its map (docs/tools/scenario-edit/creatures-document.md). The build
     /// writes them into the map's scenario.
     Creatures,
+    /// A level's sky (`sky_edit::Sky`, JSON) in place of the one it has: its
+    /// pieces and its paint as the model of its `sky ` tag
+    /// (docs/apps/studio/design/skybox.md). `inputs` are the pictures and
+    /// the meshes the document names, and `tag` the sky to change where the
+    /// level has more than one.
+    Skybox,
 }
 
 /// Who needs an item: the builder's choice, not the author's.
@@ -263,7 +269,7 @@ impl Kind {
             | Convert | TagDelta | Sandbox | Cinematic | Level | Creatures => ItemScope::Sim,
             // Nothing in the simulation reads a plant.
             Plants => ItemScope::Client,
-            Bitmap | BitmapImages | Sound | Screens | ScreenEdits | Skin | Settings | Hud | Strings | Primitives | VrGrip | VrTuning | SkyLight | MaterialLook | Material | Card | Lightmap | Water | SkyPreset => ItemScope::Client,
+            Bitmap | BitmapImages | Sound | Screens | ScreenEdits | Skin | Settings | Hud | Strings | Primitives | VrGrip | VrTuning | SkyLight | MaterialLook | Material | Card | Lightmap | Water | SkyPreset | Skybox => ItemScope::Client,
             Playlist => ItemScope::Live,
             Data | Kit => ItemScope::PerFeature,
         }

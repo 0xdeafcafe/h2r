@@ -574,6 +574,7 @@ fn every_kind_has_a_builder_in_manifest_order() {
             Kind::Level,
             Kind::Plants,
             Kind::Creatures,
+            Kind::Skybox,
         ]
     );
 }

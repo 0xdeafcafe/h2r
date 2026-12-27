@@ -92,3 +92,13 @@ pub fn open(cutter: &mut Cutter, sources: &mut dyn Sources, map: &str, path: &st
     sky.check().map_err(|e| bad(format!("{tag}: {e}")))?;
     Ok(Opened { sky, notes })
 }
+
+/// How near the nearest surface of the sky `path` is to the eye, as its tag
+/// has it: past all of its level. Nothing when the game draws none of it.
+pub fn nearest(cutter: &mut Cutter, sources: &mut dyn Sources, map: &str, path: &str) -> Result<Option<f32>> {
+    let tag = key(b"sky ", path);
+    let rec = read(sources.map(map)?, &tag)?;
+    let Some(model) = names(&rec, "model") else { return Ok(None) };
+    let scale = scale_of(&rec);
+    Ok(cutter.model(sources, map, &model.path)?.nearest().map(|far| far * scale))
+}

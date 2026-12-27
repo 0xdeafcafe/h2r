@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use map::{FourCC, TagGroup};
-use tags::repo::{Body, Error, LooseTag, LowDetail, Origin, RawRes, TagKey, TagSource, Value, closure};
+use tags::repo::{Body, Error, LooseTag, Origin, RawRes, TagKey, TagSource, Tree, Value, closure};
 
 use crate::record::whole;
 use crate::{Result, bad, of};
@@ -15,7 +15,6 @@ pub struct Carried {
     tags: BTreeMap<TagKey, LooseTag>,
     raws: BTreeMap<[u8; 32], Vec<u8>>,
     groups: Vec<TagGroup>,
-    low: BTreeMap<TagKey, LowDetail>,
 }
 
 impl Carried {
@@ -42,12 +41,10 @@ impl Carried {
             if matches!(tag.body, Body::Alias { .. }) {
                 tag.body = whole(src, &tag.key)?.body;
             }
-            if tag.key.group == FourCC(*b"bitm")
-                && let Some(low) = src.low_detail_region(&tag.key).map_err(of(&tag.key))?
-            {
-                self.low.insert(tag.key.clone(), low);
-            }
             if let Body::Tree(tree) = &mut tag.body {
+                if tag.key.group == FourCC(*b"bitm") {
+                    leave_low_detail(tree);
+                }
                 for raw in &mut tree.raws {
                     if !self.raws.contains_key(&raw.hash) {
                         self.raws.insert(raw.hash, src.raw(raw).map_err(of(&tag.key))?);
@@ -104,6 +101,27 @@ impl Carried {
     }
 }
 
+/// Clears where a bitmap's small pictures are in its own map's one region of
+/// them: another map has other pictures there. The game then draws the bitmap
+/// from its own pixels at every size, as it does one with none.
+fn leave_low_detail(tree: &mut Tree) {
+    /// `bitm`: the images, and in one of them the place and the size.
+    const IMAGES: u32 = 0x44;
+    const IMAGE: usize = 0x74;
+    const PLACE: std::ops::Range<usize> = 0x60..0x68;
+    let images = tree.nodes.first().and_then(|root| {
+        root.fields.iter().find_map(|(at, v)| match v {
+            Value::Block(node) if *at == IMAGES => Some(*node as usize),
+            _ => None,
+        })
+    });
+    if let Some(images) = images.and_then(|n| tree.nodes.get_mut(n)) {
+        for image in images.bytes.chunks_exact_mut(IMAGE) {
+            image[PLACE].fill(0);
+        }
+    }
+}
+
 struct Taken<'a>(&'a Carried);
 
 impl TagSource for Taken<'_> {
@@ -122,9 +140,5 @@ impl TagSource for Taken<'_> {
 
     fn groups(&self) -> Vec<TagGroup> {
         self.0.groups.clone()
-    }
-
-    fn low_detail_region(&mut self, key: &TagKey) -> tags::repo::Result<Option<LowDetail>> {
-        Ok(self.0.low.get(key).cloned())
     }
 }

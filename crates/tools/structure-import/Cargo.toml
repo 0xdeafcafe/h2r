@@ -13,6 +13,8 @@ status = "in progress"
 [dependencies]
 # The level's collision: the scene's triangles joined and compiled.
 collision-build = { path = "../collision-build" }
+# A piece for a sky, out of a mesh file (`skybox::Mesh`).
+skybox = { path = "../skybox" }
 # The structure's faces and materials (`stage::brushed`).
 content-kit = { path = "../content-kit" }
 # A concave face of an OBJ, triangulated (`mesh_edit::triangulate`).

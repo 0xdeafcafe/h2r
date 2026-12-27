@@ -19,12 +19,14 @@
 //! whose shader has a pass of the sky's layer, in the model's order and with
 //! no depth among them (`crates/extensions/level-objects/src/sky.rs`).
 //!
-//! The crate opens no file: [`Sources`] gives it the tags of a map.
+//! The crate opens no file: [`Sources`] gives it the tags of a map, and
+//! [`files`] holds what a caller read and decoded.
 
 pub mod build;
 pub mod carried;
 pub mod cut;
 pub mod draw;
+pub mod files;
 pub mod library;
 pub mod look;
 pub mod model;
@@ -37,6 +39,7 @@ pub mod shape;
 pub use build::{Installed, Prepared};
 pub use cut::{Cutout, Cutter, Mesh};
 pub use draw::{Camera, Canvas};
+pub use files::{Files, Held};
 pub use library::{Entry, Sort};
 pub use look::Look;
 pub use model::Model;
