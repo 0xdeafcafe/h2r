@@ -1,14 +1,15 @@
 //! The World's dock (docs/apps/studio/frame.md, "The World's dock"): the
 //! fixed regions of a page with no screen of its own, and the panels each
 //! one holds. The window's own panes at the foot are named here too
-//! ([`Region::Drawer`]), but `ui::shell` places them, on every page alike.
+//! ([`Region::Drawer`]), and so is the Library ([`Region::Library`]), but
+//! `ui::shell` places them, on every page alike.
 //!
 //! ```text
-//! +-------+---------------------+-+--------------+
-//! | library| main: World        ||| side:        |
-//! | the tag|                    ||| Inspector    |
-//! | sidebar|                    ||| or a tool    |
-//! +-------+---------------------+-+--------------+
+//! +----------------------------+-+--------------+
+//! | main: World                ||| side:        |
+//! |                            ||| Inspector    |
+//! |                            ||| or a tool    |
+//! +----------------------------+-+--------------+
 //! ```
 //!
 //! A panel's region is fixed ([`Panel::region`]): nothing floats, nothing
@@ -28,7 +29,7 @@ use super::level_tab::LevelTab;
 pub enum Panel {
     /// The level's viewport (the Scenario home).
     World,
-    /// The tag library: the sidebar at the window's left edge.
+    /// The Library, a pane beside the page.
     Library,
     /// The editor of what is in front: a tag's, a placement's, a package's.
     Bench,
@@ -90,7 +91,7 @@ impl Panel {
     pub fn label(self) -> &'static str {
         match self {
             Panel::World => "World",
-            Panel::Library => "Tags",
+            Panel::Library => "Library",
             Panel::Bench => "Inspector",
             Panel::Console => "Console",
             Panel::Problems => "Problems",
@@ -176,7 +177,7 @@ impl Panel {
 /// A part of the window the panels sit in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Region {
-    /// The tag library sidebar, at the window's left edge beside every page.
+    /// The Library, which the shell places as a pane of the page.
     Library,
     /// The page in front: the World.
     Main,
@@ -266,11 +267,9 @@ impl Side {
     }
 }
 
-/// The two dividers, both upright.
+/// The divider, upright.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cut {
-    /// Between the tag library sidebar and the page.
-    Library,
     /// Between the main region and the side panel.
     Side,
 }
@@ -278,7 +277,6 @@ pub enum Cut {
 impl Cut {
     pub fn id(self) -> &'static str {
         match self {
-            Cut::Library => "library",
             Cut::Side => "side",
         }
     }
@@ -368,16 +366,13 @@ impl Dock {
     /// The regions' rectangles in `area`. `vis` says which panels have
     /// something to draw now (a region with none takes no room); `front`
     /// names the panel each region wants in front; `main_share` is the main
-    /// region's share of the width while the side panel follows the window;
-    /// `library_w` is the width of the tag library sidebar (0 for none),
-    /// which takes the left edge.
+    /// region's share of the width while the side panel follows the window.
     pub fn place(
         &self,
         area: Area,
         vis: &dyn Fn(Panel) -> bool,
         front: &dyn Fn(Region) -> Option<Panel>,
         main_share: f32,
-        library_w: f32,
     ) -> Placed {
         let region = |region: Region| -> Option<(Vec<Panel>, Panel)> {
             if region == Region::Side && self.side_hidden {
@@ -390,19 +385,7 @@ impl Dock {
         };
         let (main, side) = (region(Region::Main), region(Region::Side));
         let mut out = Placed::default();
-        let mut top = area;
-        if library_w > 0.0 && top.w > library_w + GAP {
-            let rect = Area::new(top.x, top.y, library_w, top.h);
-            out.leaves.push(Leaf { region: Region::Library, rect, panels: vec![Panel::Library], active: Panel::Library });
-            if library_w > super::frame::LibraryState::STRIP {
-                out.dividers.push(Divider {
-                    cut: Cut::Library,
-                    parent: top,
-                    rect: Area::new(top.x + library_w + GAP * 0.5 - DIVIDER_W * 0.5, top.y, DIVIDER_W, top.h),
-                });
-            }
-            top = Area::new(top.x + library_w + GAP, top.y, top.w - library_w - GAP, top.h);
-        }
+        let top = area;
         match (main, side) {
             (Some((mp, ma)), Some((sp, sa))) => {
                 let total = top.w - GAP;
@@ -464,7 +447,7 @@ impl super::App {
     /// one docked at the foot.
     pub fn panel_open(&self, panel: Panel) -> bool {
         match panel.region() {
-            Region::Library => self.frame.library.showing(),
+            Region::Library => self.library_open(),
             Region::Main => true,
             Region::Side => self.frame.dock.side_open(),
             Region::Drawer => self.frame.drawer.is_some() && self.frame.drawer == panel.drawer(),
@@ -492,11 +475,10 @@ impl super::App {
     pub fn toggle_panel(&mut self, panel: Panel) {
         match panel.region() {
             Region::Library => {
-                if self.frame.library.showing() {
-                    self.frame.library.fold();
+                if self.library_open() {
+                    self.close_library();
                 } else {
-                    let beside = self.library_beside();
-                    self.frame.library.show_beside(beside);
+                    self.open_library();
                 }
             }
             Region::Main => {}

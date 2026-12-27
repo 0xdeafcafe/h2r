@@ -1561,13 +1561,9 @@ mod tests {
             "##tag-uses-rows",
             "##tag-history-rows",
             "##tag-path-picker",
-            // The Scenario tags list, one scroll, and the editor under it.
-            "##map-tags-tool",
-            "##sidebar-tags-path",
-            "##sidebar-tags-neighbors",
+            // The Library's lists.
             "##library-tree-here",
             "##library-results-here",
-            "##map-tags-form",
             "##tag-form",
             "##tag-kind",
             "##tag-vr",
@@ -3267,7 +3263,7 @@ mod tests {
             h.frames(&mut app, 2).unwrap();
             h.scene.find("###library-scope").unwrap();
             assert!(app.home_front(), "showing the library changes no page");
-            app.frame.library.fold();
+            app.close_library();
             h.frames(&mut app, 1).unwrap();
             assert!(h.scene.find("win:bench-empty").is_err());
             assert!(h.scene.find("win:bench-head").is_err());
@@ -3512,7 +3508,7 @@ mod tests {
     /// folder order (In folders) keep the tree to the matches with their
     /// folders open, and clearing them gives back the folders; by default,
     /// and by class, they list ranked hits flat. A click opens the result
-    /// as fields, and the reveal tool opens its folders in the tree and
+    /// as fields, and Go to the open tag opens its folders in the tree and
     /// selects it.
     #[test]
     fn the_library_lists_the_tree_and_a_click_hops_to_a_row() {
@@ -3525,8 +3521,8 @@ mod tests {
         app.set_data_root(data);
         app.start_index();
         app.wait_index();
-        // Nothing is open, so the Start Page is in front, and has the library
-        // as a pane once it is asked for.
+        // Nothing is open, so the Start Page is in front, with the Library
+        // beside it only while it is asked for.
         app.show_library(None);
         h.frames(&mut app, 4).unwrap();
         h.scene.find("win:pane-start-library").unwrap();
@@ -3582,12 +3578,12 @@ mod tests {
         assert_eq!(link.scope, crate::app::frame::Scope::Everywhere);
         // A plain click opens the primary editor. Here that editor is the field form.
         assert_eq!(link.lens, "primary");
-        // The tag's screen has the library as a pane; over Games it has the
-        // tool that goes to the open tag.
-        app.open_page("games").unwrap();
+        // The filter's menu goes to the open tag, from any page.
+        app.dispatch(Action::ShowHome);
         app.show_library(None);
         h.frames(&mut app, 4).unwrap();
-        h.step(&mut app, &Step::Click("##tag-explorer-reveal".into(), Button::Left)).unwrap();
+        h.step(&mut app, &Step::Click("##library-filter".into(), Button::Left)).unwrap();
+        h.step(&mut app, &Step::Click("###menu-library-reveal".into(), Button::Left)).unwrap();
         h.frames(&mut app, 3).unwrap();
         assert!(!app.frame.tags_home.by_type, "the tree it reveals in is by folder");
         assert!(h.studio.library.is_open("objects") && h.studio.library.is_open("objects\\weapons"));

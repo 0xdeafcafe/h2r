@@ -11,7 +11,7 @@ use super::places::{self, Placed};
 use super::window_panes::{self, WindowPane};
 use super::{Cx, FLAGS, Pane, Place, Rect, Shell, doc_tabs};
 use crate::app::App;
-use crate::app::panes::{Layout, PAGES, Seen, WINDOW};
+use crate::app::panes::{LIBRARY, Layout, PAGES, Seen, WINDOW};
 use crate::app::shell::Page;
 use crate::app::shortcuts::Command as K;
 use crate::theme;
@@ -24,8 +24,6 @@ use crate::ui::kit::{bar, drag, keys, tabs, touch};
 
 /// What a pane carried by its title is an entry of.
 const DOCK: &str = "dock";
-/// The pane Cmd+L asks for.
-const LIBRARY: &str = "library";
 /// How many frames the keyboard waits for a part that is not drawn yet.
 const TRIES: u8 = 3;
 /// The row of the panes put away: their words over their bars.
@@ -167,10 +165,9 @@ impl Shell {
     /// Every pane page `n` can have, closed ones included, in the order of
     /// their tabs.
     fn items(&self, n: Option<usize>, app: &App, page: Page) -> Vec<Item> {
-        let mut items = Vec::new();
+        let beside = self.shared.iter().enumerate().filter(|(_, p)| p.beside(app, page));
+        let mut items: Vec<Item> = beside.map(|(i, p)| Item { pane: p.pane(), kind: Kind::Shared(i) }).collect();
         if let Some(n) = n {
-            let beside = self.shared.iter().enumerate().filter(|(_, p)| p.beside(app, page));
-            items.extend(beside.map(|(i, p)| Item { pane: p.pane(), kind: Kind::Shared(i) }));
             items.extend(self.screens[n].panes(app).into_iter().map(|pane| Item { pane, kind: Kind::Own }));
         }
         items.extend(WindowPane::ALL.map(|p| Item { pane: p.pane(), kind: Kind::Window(p) }));
@@ -292,16 +289,7 @@ impl Shell {
                 self.want = Some((Part::Pane(place_of(&cx.app.frame.panes.layout(id), &items[item])), TRIES));
             }
         }
-        let library = items.iter().find(|i| i.pane.id == LIBRARY);
-        match (cx.app.frame.library.ask.take(), library) {
-            (Some(true), Some(item)) => self.show(cx, id, item),
-            (Some(false), Some(_)) => {
-                cx.app.frame.panes.edit(id).shut.insert(LIBRARY.to_owned());
-                self.filled = self.filled.filter(|id| *id != LIBRARY);
-            }
-            _ => {}
-        }
-        if cx.app.frame.library.focus && let Some(item) = library {
+        if cx.app.frame.library.focus && let Some(item) = items.iter().find(|i| i.pane.id == LIBRARY) {
             // Its search takes the keyboard itself.
             self.show(cx, id, item);
             self.filled = self.filled.filter(|id| *id == LIBRARY);
@@ -430,10 +418,8 @@ impl Shell {
             }
         });
         let seen: Vec<Seen> = seen.collect();
-        let library = &mut cx.app.frame.library;
-        library.pane = seen.iter().find(|p| p.id == LIBRARY).map(|p| p.rect.is_some());
-        if library.pane != Some(true) && self.screens.iter().any(|s| s.id() == id) {
-            library.inside = false;
+        if !seen.iter().any(|p| p.id == LIBRARY && p.rect.is_some()) {
+            cx.app.frame.library.inside = false;
         }
         (cx.app.frame.panes.screen, cx.app.frame.panes.seen) = (id, seen);
     }
@@ -540,7 +526,7 @@ impl Shell {
                 }
             }
             // Beside a page that has it only when it is asked for, it goes.
-            _ if pane == LIBRARY && cx.app.frame.library.overlay => cx.app.frame.library.fold(),
+            _ if pane == LIBRARY && cx.app.frame.library.asked => cx.app.frame.library.asked = false,
             _ => {
                 cx.app.frame.panes.edit(id).shut.insert(pane.to_owned());
             }

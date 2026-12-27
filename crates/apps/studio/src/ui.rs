@@ -67,7 +67,6 @@ pub mod map_list;
 mod modeling;
 mod uv;
 pub(crate) mod outliner;
-mod sidebar_tags;
 mod tag_explorer;
 mod palette;
 mod menu_commands;
@@ -261,8 +260,6 @@ pub struct Studio {
     pub tags: tags::TagsUi,
     /// The Library's query and rows (the drawer's and the Repository's).
     pub library: library::LibraryUi,
-    /// The level sidebar's Tags list (`sidebar_tags`).
-    sidebar_tags: sidebar_tags::SidebarTagsUi,
     /// The Outline lists kinds with no placement too.
     pub(crate) outline_empty: bool,
     history: history::HistoryUi,
@@ -448,7 +445,6 @@ impl Studio {
             grip_view: Default::default(),
             tags: tags::TagsUi::default(),
             library: library::LibraryUi::default(),
-            sidebar_tags: Default::default(),
             outline_empty: false,
             history: history::HistoryUi::default(),
             problems: problems::ProblemsUi::default(),

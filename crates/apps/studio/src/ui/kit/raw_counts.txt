@@ -32,7 +32,6 @@
 1 ui/forge_variant.rs
 5 ui/frame.rs
 2 ui/frame/docking.rs
-2 ui/frame/sidebar.rs
 17 ui/frame/tag_header.rs
 6 ui/frame/tag_tabs.rs
 14 ui/game_presets.rs

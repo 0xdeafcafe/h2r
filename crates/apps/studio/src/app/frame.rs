@@ -530,7 +530,7 @@ impl Chain {
     }
 }
 
-/// The tag library sidebar's scope: the open level's tags, every tag
+/// What the Library lists: the open level's tags, every tag
 /// across the maps and packages, the changed ones or the favourites.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LibraryScope {
@@ -567,172 +567,31 @@ impl LibraryScope {
     }
 }
 
-/// The tag library sidebar (docs/apps/studio/frame.md, "The tag library
-/// sidebar"): a fixed region at the window's left edge, from the strip down to
-/// the drawer, beside the document's pages and the tag tools
-/// ([`LinkPage::library_beside`](super::LinkPage::library_beside)). Wide
-/// windows dock it; under [`LibraryState::NARROW`] it is a strip that opens
-/// over the page. On any other page it lies over the page's left edge when it
-/// is asked and takes nothing from the page.
-#[derive(Clone, Debug, PartialEq)]
+/// The Library pane's state (docs/apps/studio/frame.md, "The Library"):
+/// where it is, how wide and whether it is closed are the page's layout
+/// (`app::panes`), as any pane's.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct LibraryState {
-    /// Docked open. Folded, it is a strip of [`Self::STRIP`] points.
-    pub open: bool,
-    /// The width a drag set, points; `None` is [`Self::WIDTH`].
-    pub width: Option<f32>,
     pub scope: LibraryScope,
-    /// Open over the page: in a window narrower than [`Self::NARROW`], or on
-    /// a page the library does not stand beside.
-    pub overlay: bool,
-    /// The sidebar's search takes the keys at the next draw (Cmd+L, `shell.open {page: "tags"}`).
+    /// Asked for on a page that does not start with it
+    /// ([`LinkPage::library_beside`](super::LinkPage::library_beside)).
+    pub asked: bool,
+    /// Its search takes the keys at the next draw (Cmd+L, `shell.open {page: "tags"}`).
     pub focus: bool,
-    /// The sidebar held keyboard focus on the last frame.
+    /// It held the keyboard on the last frame.
     pub inside: bool,
-    /// The window's width as the last frame saw it, points.
-    pub window: f32,
-    /// Whether it shows, where the page in front has it as a pane of its
-    /// own, whatever the window's width. `None` on a page that has not.
-    pub pane: Option<bool>,
-    /// Show or shut that pane at the next draw.
-    pub ask: Option<bool>,
-}
-
-impl Default for LibraryState {
-    fn default() -> Self {
-        Self {
-            open: true,
-            width: None,
-            scope: LibraryScope::default(),
-            overlay: false,
-            focus: false,
-            inside: false,
-            window: 1440.0,
-            pane: None,
-            ask: None,
-        }
-    }
 }
 
 impl LibraryState {
-    /// The width it opens at, and its bounds, points.
-    pub const WIDTH: f32 = 280.0;
-    pub const MIN: f32 = 220.0;
-    pub const MAX: f32 = 420.0;
-    /// The folded strip's width: a rail's, with room for the Tags icon as
-    /// a rail tab.
-    pub const STRIP: f32 = 40.0;
-    /// The window width under which it starts folded and opens over the page.
-    pub const NARROW: f32 = 1200.0;
-
-    /// What the session keeps: the width, whether it is docked open and the
-    /// scope. The overlay and the focus ask are not kept.
+    /// What the session keeps: the scope.
     pub fn snapshot(&self) -> Value {
-        json!({"open": self.open, "width": self.width, "scope": self.scope.id()})
+        json!({"scope": self.scope.id()})
     }
 
     /// The state a snapshot kept; anything else gives the default.
     pub fn restore(value: &Value) -> Self {
-        Self {
-            open: value["open"].as_bool().unwrap_or(true),
-            width: value["width"].as_f64().map(|w| w as f32).filter(|w| w.is_finite() && *w > 0.0),
-            scope: value["scope"].as_str().and_then(LibraryScope::parse).unwrap_or_default(),
-            ..Self::default()
-        }
+        Self { scope: value["scope"].as_str().and_then(LibraryScope::parse).unwrap_or_default(), ..Self::default() }
     }
-
-    /// The width it opens at: a dragged width, kept in its bounds.
-    pub fn open_width(&self) -> f32 {
-        self.width.unwrap_or(Self::WIDTH).clamp(Self::MIN, Self::MAX).round()
-    }
-
-    /// Set the width by hand: kept finite and in bounds.
-    pub fn set_width(&mut self, points: f32) {
-        if points.is_finite() && points > 0.0 {
-            self.width = Some(points.clamp(Self::MIN, Self::MAX).round());
-        }
-    }
-
-    /// The window is narrower than [`Self::NARROW`].
-    pub fn narrow(&self) -> bool {
-        self.window < Self::NARROW
-    }
-
-    /// How it shows in the window as the last frame saw it.
-    pub fn mode(&self) -> LibraryMode {
-        if self.overlay {
-            LibraryMode::Overlay(self.open_width())
-        } else if self.narrow() || !self.open {
-            LibraryMode::Strip
-        } else {
-            LibraryMode::Docked(self.open_width())
-        }
-    }
-
-    /// Whether the library's body shows: the page's own pane of it, or the
-    /// sidebar's.
-    pub fn showing(&self) -> bool {
-        self.pane.unwrap_or(!matches!(self.mode(), LibraryMode::Strip))
-    }
-
-    fn ask_pane(&mut self, shown: bool) {
-        self.ask = Some(shown);
-        self.pane = self.pane.map(|_| shown);
-    }
-
-    /// Show the sidebar's body: docked in a wide window, over the page in a
-    /// narrow one.
-    pub fn show(&mut self) {
-        self.ask_pane(true);
-        if self.narrow() {
-            self.overlay = true;
-        } else {
-            self.open = true;
-        }
-    }
-
-    /// Show it over the page's left edge, whatever the window's width: a
-    /// page it does not stand beside keeps the whole width
-    /// (`App::show_library`).
-    pub fn float(&mut self) {
-        self.ask_pane(true);
-        self.overlay = true;
-    }
-
-    /// [`Self::show`] on a page the library stands beside (`beside`),
-    /// [`Self::float`] on any other.
-    pub fn show_beside(&mut self, beside: bool) {
-        if beside {
-            self.show();
-        } else {
-            self.float();
-        }
-    }
-
-    /// Fold it to the strip, or close what lies over a page. Closing an
-    /// overlay leaves whether it stands open beside the page as it was.
-    pub fn fold(&mut self) {
-        self.ask_pane(false);
-        self.focus = false;
-        self.inside = false;
-        if self.overlay {
-            self.overlay = false;
-            // It goes with the page it lies over, and shuts no other page's.
-            self.ask = None;
-        } else if !self.narrow() {
-            self.open = false;
-        }
-    }
-}
-
-/// How the sidebar shows at a window width ([`LibraryState::mode`]).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum LibraryMode {
-    /// The folded strip.
-    Strip,
-    /// Beside the page, taking its width off the page.
-    Docked(f32),
-    /// Over the page's left edge, taking nothing from it.
-    Overlay(f32),
 }
 
 /// The frame's state in the App.
@@ -741,8 +600,7 @@ pub struct Frame {
     /// Last evaluated gameplay overlay, shared by the Level view and snapshots.
     #[cfg(feature = "native")]
     gameplay: std::cell::RefCell<gameplay::LastFrame>,
-    /// The tag library sidebar (`ui/frame.rs`, `sidebar`): fixed at the
-    /// window's left edge, beside the document's pages and the tag tools.
+    /// The Library pane (`ui::screens::library`).
     pub library: LibraryState,
     pub chain: Chain,
     pub level_tabs: std::collections::BTreeMap<String, super::level_tab::LevelTab>,
@@ -798,7 +656,7 @@ pub struct Frame {
     pub level_started: Option<String>,
     /// The picked block-out brush as `sync_bench` last saw it.
     pub blockout_seen: Option<String>,
-    /// The Map tags list's filters (`app::map_tags`).
+    /// What `chain.layout {tags}` narrows the open map's tags to (`app::map_tags`).
     pub map_tags: super::map_tags::MapTags,
     /// The tab the next tag opened from a tag list gets.
     pub tab_open: TabOpen,
@@ -812,7 +670,7 @@ pub struct Frame {
     /// history) are put away (`screens::tag`): the user's, saved in the
     /// layout's file ([`Frame::ini`]), not per tag.
     pub aside_folded: bool,
-    /// How the Tag Explorer arranges and narrows its tags (`ui/library.rs`).
+    /// How the Library arranges and narrows its tags (`ui/library.rs`).
     pub tags_home: TagsHome,
     /// The command pane's Clear tag filters asked the Tags home to show
     /// everything: its next draw clears the search, type, origin and map

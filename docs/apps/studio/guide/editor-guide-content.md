@@ -274,13 +274,13 @@ projectile's flags, a vehicle's weapon reference. Open a scenario first
 
 ### Find a tag
 
-The **tag library** is the column at the window's left edge. Cmd+L (Ctrl+L
+The **Library** is the pane at the page's left. Cmd+L (Ctrl+L
 outside macOS) shows it and puts the keys in its search.
 
 | Pick | To see |
 |---|---|
-| The level's name | The open level's tags. Tags you changed stand under **Edited** |
-| **All tags** | The whole library's tags |
+| **This level** | The open level's tags |
+| **All levels** | Every level's tags |
 | **Changed** | The tags you or a package changed |
 
 The filter button's menu arranges the list (**By folder**, **By class**, and for

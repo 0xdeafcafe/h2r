@@ -73,7 +73,7 @@ the calls before it):
 
 Built. Code: `crates/apps/studio/src/ui/shell/doc_tabs.rs` (the homes'
 tabs), `ui/frame/level_panel.rs` (the Scenario home's tool panel and its rail),
-`app/level_tab.rs` (`LevelTab`), `ui/sidebar_tags.rs` (Scenario tags),
+`app/level_tab.rs` (`LevelTab`), `app/map_tags.rs` (the open map's tags),
 `ui/library.rs` (the tag library), `ui/frame.rs` (`show_map`,
 `show_repository`, `open_in_tags`), `app/interact.rs`
 (`drop_check`, `foreign_tag`), `app/graph.rs` (`sharing_text`). Tests:
@@ -192,7 +192,7 @@ a glyph.
 
 | Shown | Where | From |
 |---|---|---|
-| What uses the tag, and what it uses | Scenario tags: with a row hovered or its tag in front, the rows that reach it read **uses it** and the rows it reaches read **used by it** | `tag_api::uses`, the tag's references (`ui::sidebar_tags::Related`) |
+| What uses the tag, and what it uses | Scenario tags: with a row hovered or its tag in front, the rows that reach it read **uses it** and the rows it reaches read **used by it** | `tag_api::uses`, the tag's references |
 | Where it is placed | the viewport: its placements are outlined while the row is hovered | `App::set_highlighted_uses` |
 | Only this map holds it | Scenario tags: **This scenario only** on wide rows and in the hover card; the head's write chip on the sheet (**1 map**) | `Index::reach` (`App::sharing_text`) |
 | Shared | the row's tooltip and every drop's line: **shared by 4 maps** | the same |

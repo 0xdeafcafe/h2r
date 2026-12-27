@@ -16,7 +16,6 @@ use crate::theme;
 use crate::viewport::Gpu;
 
 pub(crate) mod docking;
-mod sidebar;
 mod level_panel;
 pub(crate) mod rect;
 mod tag_actions;
@@ -48,14 +47,9 @@ pub(crate) fn side_panel(ui: &Ui, window: Window<'_>, body: impl FnOnce()) {
 /// what the tool column leaves when the tools are in front.
 fn main_share(app: &App, width: f32) -> f32 {
     use crate::app::bench_share;
-    // The dock applies the share after reserving the library and both gaps.
-    // Keep the tool's automatic point width relative to the window. An
-    // explicit split divides only the space the two panes actually share.
-    let window = width - PANE_GAP;
-    let total = (window - sidebar::width(app) - PANE_GAP).max(1.0);
+    let total = (width - PANE_GAP).max(1.0);
     let here = if level_panel::tools_front(app) {
-        let basis = if app.bench_share.get(bench_share::class(app)).is_some() { total } else { window };
-        total - level_panel::width(app, basis)
+        total - level_panel::width(app, total)
     } else {
         let (here, _) = bench_share::widths(total, bench_share::split(app).percent());
         if here == 0.0 { bench_share::HERE_MIN.min(total * 0.5) } else { here }
@@ -80,7 +74,7 @@ const RECENT_SHOWN: usize = 5;
 
 /// Whether the bench draws an empty state: the Tags tab with no tag open
 /// draws its one state there and the list beside stays quiet
-/// (`ui::library::draw`).
+/// (`ui::library::failed`).
 pub(super) fn bench_is_empty(app: &App) -> bool {
     bench_of(app) == Bench::Empty
 }
@@ -135,7 +129,7 @@ fn repository(app: &App) -> bool {
     app.on_repository()
 }
 
-/// The tag library sidebar shown on everything, its search focused
+/// The Library shown on everything, its search focused
 /// ([`App::show_library`]).
 pub(super) fn show_repository(app: &mut App) {
     app.show_library(Some(frame::LibraryScope::Everything));
@@ -154,8 +148,8 @@ pub(super) fn show_map(app: &mut App) {
     }
 }
 
-/// The tag library sidebar shown on the open level's tags (View > Scenario
-/// tags), its search focused.
+/// The Library shown on the open level's tags (View > Scenario tags), its
+/// search focused.
 pub(super) fn show_map_tags(app: &mut App) {
     app.show_library(Some(frame::LibraryScope::Scenario));
 }
@@ -419,27 +413,15 @@ impl Studio {
     ) {
         app.sync_bench();
         self.library.follow(app);
-        app.frame.library.window = ui.main_viewport().work_size()[0];
-        // A document's screen has the library in a pane of its own.
-        let own = self.shell.has(app, app.front_page()) && app.library_beside();
-        if own || !app.frame.library.narrow() && self.library_beside(app) {
-            // Over a page it does not stand beside, the library stays until
-            // it is folded. Elsewhere a wide window has it docked or folded.
-            app.frame.library.overlay = false;
-        } else if app.frame.library.focus && app.frame.library.narrow() {
-            // A request before the first frame did not yet know the width.
-            app.frame.library.show();
-        }
         self.frame_keys(ui, app);
         app.sync_pages();
         if app.frame.panes.fresh && app.front_doc().is_some() {
             app.frame.panes.fresh = false;
             app.frame.drawer.get_or_insert(crate::app::frame::Drawer::Problems);
         }
-        if app.frame.library.overlay && !app.frame.library.narrow() && self.library_beside(app) {
-            // The page changed under it to one the library stands beside.
-            app.frame.library.overlay = false;
-        }
+        // On a page that does not start with it the Library stays until it
+        // is closed, or a page that does comes in front.
+        app.frame.library.asked &= !app.library_beside();
         if std::mem::take(&mut app.pairing.open_pending) {
             app.frame.drawer = Some(frame::Drawer::Patches);
         }
@@ -478,54 +460,20 @@ impl Studio {
     }
 
     /// Draw `page`, one with no screen yet (`ui::screens`), over `r`: its
-    /// own panels in windows of their own, and the tag library where the
-    /// page has it.
+    /// own panels in windows of their own.
     pub(super) fn old_page(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, page: Page, r: Rect, actions: &mut Vec<Action>) {
-        let shown = app.page_body(page);
-        // The tag library stands beside the document's pages and the tag
-        // tools, docked or folded to its strip (`App::library_beside`). Any
-        // other page takes the whole width, and Cmd+L opens the library over
-        // its left edge.
-        let beside = self.library_beside(app);
-        let places = sidebar::places(app, r, beside);
-        let docked = shown == Body::Dock;
-        // A page with no dock takes the sidebar's width off its left edge.
-        let body = if docked || !beside { r } else { places.page };
-        if beside && !docked {
-            self.sidebar(ui, app, places.sidebar, actions);
-            self.sidebar_divider(ui, app, places.sidebar, app.frame.panel.locked);
-        }
-        match shown {
+        match app.page_body(page) {
             // `screens::script` draws it.
             Body::Scripts => {}
-            Body::Cinematics => {
-                self.sidebar_tags.release(app);
-                self.cinematics_document(ui, app, gpu, body, actions);
-            }
-            Body::Bench => self.bench(ui, app, gpu, body, actions),
-            Body::Page(page) if page.is_tool() => self.tool_page(ui, app, page, gpu, body, actions),
-            Body::Page(page) => self.page(ui, app, gpu, page, body),
+            Body::Cinematics => self.cinematics_document(ui, app, gpu, r, actions),
+            Body::Bench => self.bench(ui, app, gpu, r, actions),
+            Body::Page(page) if page.is_tool() => self.tool_page(ui, app, page, gpu, r, actions),
+            Body::Page(page) => self.page(ui, app, gpu, page, r),
             Body::Dock => {
                 let _t = crate::perf::span("ui.dock");
                 self.dock_body(ui, app, gpu, r, actions);
             }
         }
-        self.sidebar_overlay(ui, app, &places, actions);
-        // Where the library was drawn, for View > Panels and the agent API:
-        // over the page when it is open there, else its strip or body beside
-        // the page, and nowhere on a page it was not asked on.
-        let drawn = if !docked || places.overlay.is_some() { places.overlay.or_else(|| beside.then_some(places.sidebar)) } else { None };
-        if let Some(rect) = drawn {
-            use crate::app::dock::{Area, Panel};
-            app.frame.dock_seen.retain(|(panel, _)| *panel != Panel::Library);
-            app.frame.dock_seen.push((Panel::Library, Area::new(rect.pos[0], rect.pos[1], rect.size[0], rect.size[1])));
-        }
-    }
-
-    /// Whether the tag library stands beside the page in front: a page with
-    /// a screen has panes of its own there.
-    fn library_beside(&self, app: &App) -> bool {
-        app.library_beside() && !self.shell.has(app, app.front_page())
     }
 
     /// A link page that draws its own page over the whole width, whatever
@@ -563,13 +511,13 @@ impl Studio {
         });
     }
 
-    /// ` steps the divider; Cmd+L shows the map's tags in a level and the
-    /// Tags home outside one. Back and Forward (Cmd+[ and Cmd+], mouse
+    /// ` steps the divider; Cmd+L goes to the Library, and back. Back and
+    /// Forward (Cmd+[ and Cmd+], mouse
     /// buttons 4 and 5) are `ui::shortcuts`, through [`step`].
     fn frame_keys(&mut self, ui: &Ui, app: &mut App) {
         let io = ui.io();
         let cmd = io.key_ctrl() || io.key_super();
-        // Cmd+L also works while typing in the sidebar's search.
+        // Cmd+L also works while typing in the Library's search.
         if cmd && !io.key_shift() && !io.key_alt() && ui.is_key_pressed_with_repeat(Key::L, false) && !app.pairing.input.captured() {
             app.library_key();
             if !app.frame.library.focus {
@@ -843,7 +791,7 @@ impl Studio {
             Bench::Empty => {
                 let window = pinned(ui.window("##bench-empty"), r, WindowFlags::empty());
                 let no_map = app.loaded_map().is_none();
-                // The prompt follows what the sidebar shows: the art
+                // The prompt follows what the Library shows: the art
                 // bible's list, tags not there yet, or the tag tree.
                 let bible = self.library.showing_bible();
                 let level = app.loaded_map().map(|m| (m.to_owned(), app.shown_tags().tags().len()));

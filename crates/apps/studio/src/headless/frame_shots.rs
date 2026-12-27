@@ -365,7 +365,7 @@ fn the_frame_screens_render_with_one_shape() {
     let kept = app.frame.chain.cursor;
     app.show_library(Some(crate::app::frame::LibraryScope::Everything));
     shot(&mut h, &mut app, &dir, "6-tags-home");
-    assert!(rect(&h, "tag-library").is_some());
+    assert!(h.scene.find("##library-text-here").is_ok());
     assert!(!h.studio.library.shown().is_empty(), "the Tags home lists the tree");
     assert_eq!(app.loaded_map(), Some("example"));
     let foot: Vec<_> = h.scene.items.iter()
@@ -766,15 +766,14 @@ fn the_repository_is_a_tree_with_the_tags_fields_and_links() {
 /// class, reveal a placement's tag, ask what uses one, and show and keep
 /// tags with the Library beside them.
 #[test]
-fn the_map_home_lists_the_maps_tags_by_type() {
-    use scenario_edit::BlockKind;
+fn the_library_lists_the_levels_tags_and_a_click_previews_one() {
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
         return;
     };
     let dir = out_dir();
     let _ = std::fs::create_dir_all(&dir);
-    let t = crate::app::shell_tests::Temp::new("frame-shots-sidebar-tags");
+    let t = crate::app::shell_tests::Temp::new("frame-shots-level-tags");
     super::tests::browser_tree(&t.0.join("data"));
     let (mut app, _, _) = crate::app::tag_tests::opened_with_registry(
         &t.0,
@@ -785,7 +784,13 @@ fn the_map_home_lists_the_maps_tags_by_type() {
     app.wait_index();
     h.frames(&mut app, 4).unwrap();
     let click = |target: &str| Step::Click(target.into(), Button::Left);
-    // The tags listed: the matches of a search, or those of the open folders.
+    // The classes of what the list holds.
+    let shown = |h: &Headless| -> Vec<String> {
+        let mut classes: Vec<String> = h.studio.library.shown().iter().filter_map(|a| a.split(':').nth(1).map(str::to_owned)).collect();
+        classes.sort();
+        classes
+    };
+    // The tags drawn: the matches of a search, or those of the open folders.
     let rows = |h: &Headless| -> Vec<String> {
         let mut rows: Vec<String> = h
             .scene
@@ -801,34 +806,42 @@ fn the_map_home_lists_the_maps_tags_by_type() {
     // The level's tags are in the Library, apart from what is placed in it.
     app.show_library(Some(crate::app::frame::LibraryScope::Scenario));
     h.frames(&mut app, 3).unwrap();
-    shot(&mut h, &mut app, &dir, "0g-map-tags-tool");
+    shot(&mut h, &mut app, &dir, "0g-level-tags");
     assert!(rect(&h, "pane-world-library").is_some());
     h.scene.find("###library-scope").expect("it says whose tags they are");
+    assert_eq!(shown(&h), ["itmc", "matg", "scnr", "weap"]);
 
     // The search has the keyboard.
     h.step(&mut app, &Step::Type("test".into())).unwrap();
     h.frames(&mut app, 3).unwrap();
-    assert_eq!(rows(&h), ["blaster.weapon", "fixture.scenario", "kit.item_collection"]);
-    // A class's name narrows to it. One the map has none of lists nothing.
+    assert_eq!(shown(&h), ["itmc", "scnr", "weap"]);
+    // The filter's menu narrows to a class; All types lists every match again.
+    h.step(&mut app, &click("##library-filter")).unwrap();
+    h.frames(&mut app, 2).unwrap();
+    shot(&mut h, &mut app, &dir, "0g-level-tags-filter");
+    h.step(&mut app, &click("###menu-library-type-4")).unwrap();
+    h.frames(&mut app, 3).unwrap();
+    assert!(shown(&h).is_empty(), "the level has no bitmap");
+    h.step(&mut app, &click("##library-filter")).unwrap();
+    h.frames(&mut app, 2).unwrap();
+    h.step(&mut app, &click("###menu-library-type-0")).unwrap();
+    h.frames(&mut app, 3).unwrap();
+    assert_eq!(shown(&h).len(), 3);
+
+    // A class's name narrows to it too.
+    h.step(&mut app, &click("##library-text-here")).unwrap();
     h.step(&mut app, &Step::Type(" weapon".into())).unwrap();
     h.frames(&mut app, 2).unwrap();
-    shot(&mut h, &mut app, &dir, "0g-map-tags-filter");
     assert_eq!(rows(&h), ["blaster.weapon"]);
-    h.step(&mut app, &click("##library-text-here-clear")).unwrap();
-    h.step(&mut app, &click("##library-text-here")).unwrap();
-    h.step(&mut app, &Step::Type("vehicle".into())).unwrap();
-    h.frames(&mut app, 2).unwrap();
-    assert!(rows(&h).is_empty(), "the map has no vehicle: {:?}", rows(&h));
     h.step(&mut app, &click("##library-text-here-clear")).unwrap();
     h.frames(&mut app, 2).unwrap();
 
     // A placement selected in the view opens the folders of its tag.
     assert!(!rows(&h).iter().any(|r| r == "blaster.weapon"), "its folder is shut: {:?}", rows(&h));
     app.dispatch(Action::Select(Some((BlockKind::Weapons, 0))));
-    shot(&mut h, &mut app, &dir, "0h-map-tags-selected");
+    shot(&mut h, &mut app, &dir, "0h-level-tags-selected");
     assert!(rows(&h).iter().any(|r| r == "blaster.weapon"), "{:?}", rows(&h));
     app.dispatch(Action::Select(None));
-    h.frames(&mut app, 3).unwrap();
 
     // A click shows the tag in a tab for looking, the Library still beside it.
     let weap = crate::app::Doc::Tag(crate::app::tag_tests::weap_id());
@@ -855,7 +868,6 @@ fn the_map_home_lists_the_maps_tags_by_type() {
     assert!(app.tabs().iter().any(|t| t.doc == weap && !t.preview), "the tab is kept");
     let link = app.frame.chain.current().expect("the tag's link");
     assert!(matches!(&link.address, Address::Tag { key, .. } if key.group.0 == *b"weap"), "{}", link.address);
-    assert!(rect(&h, "bench-map-tags").is_none(), "a tag page has no Scenario tags column");
     let words = super::package_shots::label_of(&h, "###bar-writes");
     assert!(words.starts_with("Unsorted"), "the toolbar says where edits go: {words}");
     h.scene.find("###tag-reach").expect("the tag's bar says which levels they change");
@@ -875,7 +887,7 @@ fn the_map_home_lists_the_maps_tags_by_type() {
     assert_eq!(app.front_doc(), Some(crate::app::Doc::Tag(kit)));
     assert!(app.tabs().iter().any(|t| t.doc == crate::app::Doc::Tag(kit) && t.preview));
     assert!(app.tabs().iter().any(|t| t.doc == weap && !t.preview));
-    shot(&mut h, &mut app, &dir, "0k-level-tag-edit-replaced");
+    shot(&mut h, &mut app, &dir, "0k-level-tag-preview-replaced");
 }
 
 /// The World through a level's life: a source open with no level picked
