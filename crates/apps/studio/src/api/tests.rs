@@ -2706,6 +2706,8 @@ fn run_examples(tag: &str, methods: &[MethodDef]) -> Vec<&'static str> {
                         | m::WORLD_MOVE
                         // No sim runner is wired to Studio's own API.
                         | m::PLAYTEST_RUN
+                        // So no match has ended (api/tests/playtest_tests.rs watches one).
+                        | m::PLAYTEST_WATCH
                         // The pick, the speed and the view mode go to a game (api/tests/inspect_tests.rs).
                         | m::INSPECT_MODE
                         | m::INSPECT_PICK
@@ -2981,7 +2983,7 @@ fn run_examples(tag: &str, methods: &[MethodDef]) -> Vec<&'static str> {
             (None, Err(e)) if d.name == m::POSE_BROW && e.message.contains("brow") => {}
             // No game type is ready on this test's map (`playtest_tests`
             // readies one and plays it on a fake runner).
-            (None, Err(e)) if d.name == m::PLAYTEST_RUN && e.code == code::REFUSED => {}
+            (None, Err(e)) if matches!(d.name, m::PLAYTEST_RUN | m::PLAYTEST_WATCH) && e.code == code::REFUSED => {}
             // A clanker is seated in a paired game (`training_tests`).
             (None, Err(e)) if d.name == m::TRAIN_PLAY && e.code == code::REFUSED => {}
             // A grant binds on the agent listener only (`scope_tests`).

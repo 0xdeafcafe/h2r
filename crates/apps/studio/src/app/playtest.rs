@@ -20,6 +20,8 @@ use sim_bench::config::{
 use sim_bench::spatial::compare::{self, Comparison};
 use sim_bench::spatial::{self, Measures, TICK_RATE, Trace};
 
+pub use outcome::Outcome;
+
 /// Seats in a match when the call names no number.
 pub const DEFAULT_BOTS: u32 = 4;
 /// Most seeds a call may ask for.
@@ -34,10 +36,14 @@ pub const BOTS: std::ops::RangeInclusive<u32> = 2..=16;
 /// it is played alone (its matches have a `bounce` block, a built-in game
 /// type's do not).
 pub const SUPERBOUNCE: &str = "superbounce";
+/// A run whose matches play a rules script ([`Script`]), as a game type of
+/// its own. Like the bounce practice it is played alone, and what it needs
+/// of the level only the script knows.
+pub const SCRIPT: &str = "script";
 /// The bots' skill in a superbounce match: they practise, so the best.
 const PRACTICE_SKILL: &str = "legendary";
-/// Game minutes of a superbounce match whose call names none and whose
-/// preset plays to the game's end.
+/// Game minutes of a superbounce match, or of a script's, whose call names
+/// none and whose preset plays to the game's end.
 const BOUNCE_MINUTES: u32 = 10;
 /// Fewer seeds than this give a spread not worth trusting; the result is
 /// marked coarse.
@@ -100,10 +106,40 @@ impl Preset {
     }
 }
 
+/// The rules script a run's matches play.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Script {
+    /// What it is called: a built-in's key or name, or a file's.
+    pub name: String,
+    /// The text of one that is no built-in: it is written beside the match
+    /// file, as it is now.
+    pub text: Option<String>,
+}
+
+impl Script {
+    /// The file a script of our own is written to, beside the match file.
+    const FILE: &'static str = "script.rules";
+
+    /// What the match file calls it.
+    fn file(&self) -> String {
+        if self.text.is_some() { Self::FILE.to_owned() } else { self.name.clone() }
+    }
+
+    /// Two scripts with one key are the same script.
+    fn key(&self) -> String {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut h = DefaultHasher::new();
+        self.text.hash(&mut h);
+        format!("{} {:016x}", self.name, h.finish())
+    }
+}
+
 /// What a `playtest.run` asks for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Spec {
     pub preset: Preset,
+    /// The script the matches play in place of a game type.
+    pub script: Option<Script>,
     /// Game types by name; none: the preset's choice among the ready ones.
     pub game_types: Vec<String>,
     /// Seeds 1 to this; none: the preset's count.
@@ -119,6 +155,7 @@ impl Default for Spec {
     fn default() -> Self {
         Spec {
             preset: Preset::Probe,
+            script: None,
             game_types: Vec::new(),
             seeds: None,
             minutes: None,
@@ -170,6 +207,13 @@ pub struct JobId {
     pub seed: u64,
     /// The second leg of a swapped pair.
     pub swapped: bool,
+}
+
+impl JobId {
+    /// The match's name within its run: `slayer-s3`, `slayer-s3-swapped`.
+    pub fn id(&self) -> String {
+        format!("{}-s{}{}", self.game_type, self.seed, if self.swapped { "-swapped" } else { "" })
+    }
 }
 
 /// The build of the open project.
@@ -251,6 +295,8 @@ pub struct Finished {
     pub trace: Result<Trace, String>,
     /// A superbounce match's `bounce` block of its report.
     pub bounce: Option<BounceReport>,
+    /// Its scores, players and digest, when its report has them.
+    pub outcome: Option<Outcome>,
     /// Where it died, when it gave no result and the source can say.
     pub died: Option<Died>,
 }
@@ -323,10 +369,13 @@ pub struct Run {
     pub stale: bool,
     /// What it is compared with by default: a run's id or `baseline`.
     pub compare_to: Option<String>,
+    /// The rules script it plays, by name.
+    pub script: Option<String>,
     /// The static checks' problems when it started, as `kind: text`.
     pub statics: Vec<String>,
     traces: Arc<Vec<(JobId, Trace)>>,
     bounce: Arc<Vec<(JobId, BounceReport)>>,
+    outcomes: Arc<Vec<(JobId, Outcome)>>,
     practice: Arc<OnceLock<PracticeBatch>>,
     failed: Vec<(JobId, String)>,
     died: Vec<(JobId, Died)>,
@@ -370,6 +419,29 @@ impl Run {
     pub fn speedup(&self) -> Option<f64> {
         let wall = self.last_s - self.started_s;
         (wall > 0.0 && !self.traces.is_empty()).then(|| f64::from(self.game_seconds()) / wall)
+    }
+
+    /// The matches that left a trace, in the run's order, each with what it
+    /// came to.
+    pub fn matches(&self) -> impl Iterator<Item = (&JobId, &Trace, Option<&Outcome>)> {
+        self.jobs.iter().filter_map(|job| {
+            let (_, trace) = self.traces.iter().find(|(j, _)| j == job)?;
+            Some((job, trace, self.outcomes.iter().find(|(j, _)| j == job).map(|(_, o)| o)))
+        })
+    }
+
+    /// The match called `id` ([`JobId::id`]), or the first that ended.
+    pub fn match_of(&self, id: Option<&str>) -> Result<(&JobId, &Trace, Option<&Outcome>), String> {
+        match id {
+            None => self.matches().next().ok_or_else(|| "no match has ended yet".to_owned()),
+            Some(id) => self.matches().find(|(j, ..)| j.id() == id).ok_or_else(|| {
+                match self.jobs.iter().find(|j| j.id() == id) {
+                    None => format!("run {} has no match {id:?}", self.id),
+                    Some(j) if self.failed.iter().any(|(f, _)| f == j) => format!("{id} failed and left nothing"),
+                    Some(_) => format!("{id} has not ended yet"),
+                }
+            }),
+        }
     }
 
     /// The game types with a trace, in the run's order.
@@ -578,12 +650,13 @@ impl Runner {
         let seeds: Vec<u64> = (1..=u64::from(spec.seed_count())).collect();
         let swapped = swaps(spec, &game_types);
         let key = format!(
-            "build {}; map {}; image {}; bots {}; {}; seeds {}; swapped {}; minutes {:?}; seats {}",
+            "build {}; map {}; image {}; bots {}; {}; script {}; seeds {}; swapped {}; minutes {:?}; seats {}",
             built.key,
             built.map,
             versions.image,
             versions.bots,
             game_types.join(","),
+            spec.script.as_ref().map_or_else(|| "none".to_owned(), Script::key),
             seeds.len(),
             swapped,
             spec.game_minutes(),
@@ -659,9 +732,11 @@ impl Runner {
             state: State::Running,
             stale: false,
             compare_to: spec.compare_to.clone(),
+            script: spec.script.as_ref().map(|s| s.name.clone()),
             statics: Vec::new(),
             traces: Arc::new(Vec::new()),
             bounce: Arc::new(Vec::new()),
+            outcomes: Arc::new(Vec::new()),
             practice: Arc::default(),
             failed: Vec::new(),
             died: Vec::new(),
@@ -697,6 +772,9 @@ impl Runner {
                     if let Some(b) = f.bounce {
                         Arc::make_mut(&mut run.bounce).push((f.job.clone(), b));
                         run.practice = Arc::default();
+                    }
+                    if let Some(o) = f.outcome {
+                        Arc::make_mut(&mut run.outcomes).push((f.job.clone(), o));
                     }
                     Arc::make_mut(&mut run.traces).push((f.job, t));
                 }
@@ -842,15 +920,26 @@ pub fn compare_runs(a: &Run, b: &Run, game_type: Option<&str>) -> Result<Compare
 }
 
 /// Whether a run swaps sides: a soak does, but the bounce practice has no
-/// sides.
+/// sides, and a script's are its own.
 fn swaps(spec: &Spec, game_types: &[String]) -> bool {
-    spec.preset.swapped() && !game_types.iter().any(|g| g == SUPERBOUNCE)
+    spec.preset.swapped() && !game_types.iter().any(|g| alone(g))
+}
+
+/// Played by a script of its own, in one kind of match.
+pub fn alone(game_type: &str) -> bool {
+    game_type == SUPERBOUNCE || game_type == SCRIPT
 }
 
 /// The sim's names of the game types a run plays. `ready` holds the
 /// built-in game types the static checks call ready, and [`SUPERBOUNCE`]
 /// when the map has spots to practise.
 fn choose(spec: &Spec, ready: &[String]) -> Result<Vec<String>, String> {
+    if spec.script.is_some() {
+        if !spec.game_types.is_empty() {
+            return Err("a script is a game type of its own: name no other beside it".into());
+        }
+        return Ok(vec![SCRIPT.to_owned()]);
+    }
     let bounce_ready = ready.iter().any(|n| n == SUPERBOUNCE);
     let ready: Vec<GameType> = ready
         .iter()
@@ -901,36 +990,36 @@ fn write_files(
 ) -> Result<Batch, String> {
     let swapped = swaps(spec, game_types);
     let bounce = game_types.iter().any(|g| g == SUPERBOUNCE);
+    // Both play a script, over Slayer.
+    let scripted = bounce || spec.script.is_some();
+    let script = if bounce { Some(SUPERBOUNCE.to_owned()) } else { spec.script.as_ref().map(Script::file) };
     let m = MatchConfig {
         map: map.to_owned(),
-        game_type: if bounce {
+        game_type: if scripted {
             "slayer".to_owned()
         } else {
             game_types[0].clone()
         },
         // The practising bots never fight, but a free-for-all sim match
         // ends at tick 0: the practice's match files play in teams.
-        team_play: bounce.then_some(true),
+        team_play: scripted.then_some(true),
         // The tick limit ends it, not the game's own time or score limit.
-        time_limit_s: bounce
+        time_limit_s: scripted
             .then(|| (spec.game_minutes().unwrap_or(BOUNCE_MINUTES) + 5) * 60),
         score_limit: bounce.then_some(50),
-        rules: bounce.then(|| RulesConfig {
-            script: SUPERBOUNCE.to_owned(),
-            ..RulesConfig::default()
-        }),
+        rules: script.map(|script| RulesConfig { script, ..RulesConfig::default() }),
         seed: 1,
         // Practising bots never end a game: the bounce practice always
-        // has a tick limit.
+        // has a tick limit, and so has a script that may never end one.
         max_ticks: spec
             .game_minutes()
-            .or(bounce.then_some(BOUNCE_MINUTES))
+            .or(scripted.then_some(BOUNCE_MINUTES))
             .map(|m| (f64::from(m) * 60.0 * f64::from(TICK_RATE)) as u64),
         detail: Some("spatial".into()),
         bot_threads: Some(BotThreads::Word("off".into())),
         bots: (0..spec.seats())
             .map(|i| BotSpec {
-                team: bounce.then_some((i % 2) as u8),
+                team: scripted.then_some((i % 2) as u8),
                 skill: bounce.then(|| PRACTICE_SKILL.to_owned()),
                 ..BotSpec::default()
             })
@@ -945,9 +1034,8 @@ fn write_files(
         out: "results".into(),
         parallel: Some(parallel),
         match_file: "match.json".into(),
-        // The bounce practice is the match file's own script: no per-type
-        // override.
-        game_types: if bounce { Vec::new() } else { game_types.to_vec() },
+        // A script is the match file's own: no per-type override.
+        game_types: if scripted { Vec::new() } else { game_types.to_vec() },
         seeds: seeds.to_vec(),
         mode: swapped.then(|| "arm_swap".to_owned()),
         detail: Some("spatial".into()),
@@ -958,6 +1046,10 @@ fn write_files(
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let match_file = dir.join("match.json");
     let batch_file = dir.join("batch.json");
+    if let Some(text) = spec.script.as_ref().and_then(|s| s.text.as_deref()) {
+        let file = dir.join(Script::FILE);
+        std::fs::write(&file, text).map_err(|e| format!("{}: {e}", file.display()))?;
+    }
     let text = |v: Result<String, serde_json::Error>| v.map_err(|e| e.to_string());
     std::fs::write(&match_file, text(serde_json::to_string_pretty(&m))?)
         .map_err(|e| format!("{}: {e}", match_file.display()))?;
@@ -1047,6 +1139,8 @@ fn layers_json(d: &compare::Diff) -> Value {
         "stuck": one(&d.stuck),
     })
 }
+
+pub mod outcome;
 
 #[cfg(test)]
 pub mod fake;

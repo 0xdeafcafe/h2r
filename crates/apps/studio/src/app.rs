@@ -203,6 +203,7 @@ pub mod playtest_shown;
 pub mod playtest_static;
 pub mod playtest_words;
 pub mod map_review;
+pub mod sim_work;
 pub mod simulation;
 pub mod external;
 pub mod rules_edit;

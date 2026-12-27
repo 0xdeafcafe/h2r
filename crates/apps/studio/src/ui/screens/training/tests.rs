@@ -153,6 +153,7 @@ fn matches_that_were_played_are_read_on_the_page() {
         assert!(h.scene.items.iter().any(|i| i.label.contains("playtest-failed-0")), "the failed one, with what is known of it");
         press(h, app, "###playtest-failed");
         assert!(!h.scene.items.iter().any(|i| i.label.contains("playtest-failed-0")), "folded away");
+        assert!(h.scene.items.iter().any(|i| i.label.contains("playtest-played-slayer-s1")), "the one that was played");
     });
 }
 

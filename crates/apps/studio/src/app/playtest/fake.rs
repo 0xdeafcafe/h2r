@@ -66,6 +66,7 @@ impl Fake {
             wall_s: 10.0,
             trace: Ok(trace(job, kills, jitter)),
             bounce: None,
+            outcome: super::Outcome::read(&report()).ok(),
             died: None,
         });
     }
@@ -77,6 +78,7 @@ impl Fake {
             wall_s: 1.0,
             trace: Err(why.into()),
             bounce: None,
+            outcome: None,
             died: None,
         });
     }
@@ -187,4 +189,18 @@ pub fn trace(job: &JobId, kills: usize, jitter: bool) -> Trace {
         },
         events,
     }
+}
+
+/// The report of a match blue won 25 to 18, at fifteen times real time.
+pub fn report() -> serde_json::Value {
+    serde_json::json!({
+        "format": "h2-sim-report/1",
+        "match": {"map": "invented"},
+        "result": {"end": "game_over", "winner": {"team": 1}, "teams": [{"team": 0, "score": 18}, {"team": 1, "score": 25}]},
+        "ticks": 3600, "game_seconds": 120.0,
+        "wall": {"setup_s": 2.0, "match_s": 8.0, "speedup": 15.0, "footprint_mib": 900},
+        "players": [{"index": 1, "name": "Bot 2", "bot": true, "team": 1, "score": 25, "kills": 25, "deaths": 18, "assists": 3}],
+        "kills": [], "nav": "loaded",
+        "state_digest_v1": {"stride": 30, "ticks": 3600, "digest": "00ff00ff00ff00ff"},
+    })
 }

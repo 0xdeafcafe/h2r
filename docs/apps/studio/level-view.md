@@ -359,7 +359,9 @@ runs, and the line the user reads while the game starts for it.
 | Matches with no picture (`matches`) | simulation | Playing matches with no picture |
 
 `game.need {for}` starts the game for one of them and answers at once;
-without `for` it lists them.
+without `for` it lists them. What the simulation does alone, and what it
+cannot yet, is
+[What runs with no picture](playtest.md#what-runs-with-no-picture).
 
 #### Warming up
 
