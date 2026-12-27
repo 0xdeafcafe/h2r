@@ -4,7 +4,7 @@
 
 use dear_imgui_rs::Ui;
 
-use super::shown::taken_back;
+use super::shown::{taken_back, taken_in};
 use super::{FIND_KEY, History, hour, icon, keep, opens, undo, upload};
 use crate::app::dates::date_line;
 use crate::app::past::rows::Row;
@@ -214,12 +214,8 @@ fn answers(ui: &Ui, entry: &Entry, on: &Touch, asks: &mut Vec<Ask>) {
     }
     let Some(_menu) = menu::context(ui, &format!("history-menu-{}", entry.key), on) else { return };
     if let Some(ask) = keep(entry) {
-        let (words, does) = match entry.stands {
-            Stands::Waiting => ("Keep", "Takes it in beside your own work"),
-            Stands::Unsaved => ("Save", "Saves it to its package"),
-            _ => ("Do it again", "Puts back what was undone, as a new entry"),
-        };
-        if MenuRow::new("history-row-keep", words).does(does).icon(Icon::Done).show(ui) {
+        let (words, does, icon) = taken_in(entry);
+        if MenuRow::new("history-row-keep", words).does(does).icon(icon).show(ui) {
             asks.push(ask);
         }
     }

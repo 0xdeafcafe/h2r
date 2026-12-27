@@ -176,6 +176,8 @@ impl App {
         let Some(item) = self.reviews.get(id).cloned() else { return Detail::default() };
         match &item.target {
             Some(Target::ChangeSet(set)) => match self.change_set_fits(set) {
+                // Nothing is to be chosen of what does not wait.
+                Ok(fits) if item.state == State::Discarded => Detail { clashes: Vec::new(), ..detail_of(&fits) },
                 Ok(fits) => detail_of(&fits),
                 Err(why) => {
                     self.error(why);
@@ -219,6 +221,14 @@ impl App {
         }
         self.past.page.choosing = false;
         self.run_review(ReviewAction::Resolve { id, verdict, comment });
+        self.past.reading.forget();
+        self.past_follow();
+        Ok(())
+    }
+
+    /// What was discarded as review `id` waits for a verdict again.
+    pub(super) fn past_review_again(&mut self, id: u64) -> Result<(), String> {
+        self.review_again(id)?;
         self.past.reading.forget();
         self.past_follow();
         Ok(())

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use ::workspace::journal::back::{Holds, State};
 use ::workspace::journal::{self, Change, FieldRow, Row};
 
-use super::says;
+use super::{level, says};
 use super::{Art, KeptFile, Kind, Sides, TextRow, Thing, Value, Wave};
 use crate::app::changes_history::line_diff;
 use crate::app::field_addr::FieldPath;
@@ -30,8 +30,6 @@ const ROOM: f64 = 1.25;
 pub(super) fn row_id(change: &Change, row: usize) -> String {
     format!("{}/{row}", change.id)
 }
-
-
 
 /// The things `changes` of package `package` did something to, each from how
 /// it was before the first of them to how it was after the last. `state` is
@@ -226,6 +224,17 @@ pub(super) fn sides_of_file(dir: &Path, file: &KeptFile) -> Sides {
         // One side was not kept: the other alone would say it is new.
         _ => Sides::None,
     }
+}
+
+/// Reads what changed in the level where `thing` is its document: its places
+/// and values. Whether anything that stands in it did.
+pub(super) fn read_level(dir: &Path, thing: &mut Thing) -> bool {
+    let Some(file) = thing.file.as_ref().filter(|f| level::map_of(&f.name).is_some()) else { return false };
+    let read = |sha: &Option<String>| sha.as_deref().map(|sha| journal::blob(dir, sha)).transpose();
+    let [Ok(was), Ok(is)] = file.sides.each_ref().map(read) else { return false };
+    let Some(changed) = level::changed(was.as_deref(), is.as_deref()) else { return false };
+    (thing.places, thing.values, thing.note) = (changed.places, changed.values, changed.note);
+    true
 }
 
 /// The file `name` before and after, by its bytes each time.

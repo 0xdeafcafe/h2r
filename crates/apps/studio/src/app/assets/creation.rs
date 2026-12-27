@@ -5,6 +5,7 @@ use content::package::{LOCK_FILE, MANIFEST_FILE};
 
 use super::*;
 use crate::app::shell::Dest;
+use crate::app::package_journal::Added;
 use crate::app::sound_import;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -304,7 +305,23 @@ impl App {
         }
     }
 
+    /// Adds what `request` asks for to `package`. A file that is brought in
+    /// leaves a save point before it.
     pub(crate) fn create_asset(
+        &mut self,
+        request: CreateAsset,
+        package: &str,
+    ) -> Result<Value, CopyRefusal> {
+        match &request {
+            CreateAsset::Sound { file, .. } | CreateAsset::Model { file, .. } => {
+                let file = file.clone();
+                self.past_brings(&file, |app| app.create_asset_now(request, package))
+            }
+            CreateAsset::Copy { .. } | CreateAsset::Tag { .. } => self.create_asset_now(request, package),
+        }
+    }
+
+    fn create_asset_now(
         &mut self,
         request: CreateAsset,
         package: &str,
@@ -623,6 +640,7 @@ fn import_model(data: &Path, file: &Path, package: &str, tag: &str) -> Result<Va
     manifest.items.push(make_item(ItemKind::Data, atlas, None));
     manifest.validate().map_err(|e| Refused(e.to_string()))?;
 
+    let added = Added::before(&dir).map_err(Failed)?;
     let manifest_path = dir.join(MANIFEST_FILE);
     let before = read(&manifest_path)?;
     let lock_path = dir.join(LOCK_FILE);
@@ -663,6 +681,7 @@ fn import_model(data: &Path, file: &Path, package: &str, tag: &str) -> Result<Va
         }
         return Err(Failed(format!("writing model to {package}: {e}")));
     }
+    added.record(package, &dir).map_err(Failed)?;
     Ok(
         json!({"package": package, "tag": format!("tag:hlmt:{tag}"), "source": model, "item": index, "dir": dir}),
     )

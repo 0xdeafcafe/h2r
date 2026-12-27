@@ -15,6 +15,7 @@ use tags::defs::fourcc_text;
 use tags::repo::TagKey;
 
 use super::App;
+use super::package_journal::Added;
 use super::package_set::read_set;
 use super::source_asset::tag_id;
 
@@ -75,7 +76,9 @@ pub(crate) fn import_bytes(
 ) -> Result<Value, CopyRefusal> {
     let dir = package_dir(data_root, package)?;
     let imported = importer.import(file, bytes, options).map_err(refusal)?;
+    let added = Added::before(&dir).map_err(CopyRefusal::Failed)?;
     let item = importer::into_package(&dir, package, &imported).map_err(refusal)?;
+    added.record(package, &dir).map_err(CopyRefusal::Failed)?;
     let mut out = imported.summary;
     if let Value::Object(map) = &mut out {
         map.insert("package".into(), json!(package));
@@ -137,6 +140,7 @@ pub(super) fn write_tag_item(
         like: None,
         preset: None,
     };
+    let added = Added::before(dir).map_err(Failed)?;
     if check_source {
         let builder = ::workspace::builder(ItemKind::Tag).expect("registered tag builder");
         (builder.check)(&::workspace::Job {
@@ -175,6 +179,7 @@ pub(super) fn write_tag_item(
         let _ = hostfs::remove_file(&file);
         return Err(Failed(format!("writing {} to {package}: {e}", tag_id(key))));
     }
+    added.record(package, dir).map_err(Failed)?;
     Ok(json!({
         "package": package,
         "tag": tag_id(key),

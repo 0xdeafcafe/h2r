@@ -13,13 +13,15 @@ use ::workspace::journal::{self, Change};
 use hostfs as fs;
 
 #[cfg(not(feature = "native"))]
-use super::alone::{Coming, Commits};
+use super::alone::{Coming, Commits, Shots};
 #[cfg(feature = "native")]
 use super::commits::Commits;
 use super::kept::{Kept, Listed, Of, Reader, stamp_of};
 #[cfg(feature = "native")]
 use super::pages::Coming;
 use super::points::{Points, SavePoint};
+#[cfg(feature = "native")]
+use super::shots::Shots;
 use super::{Book, Detail, Entry, Kind, Stands, Who, detail, says};
 use crate::App;
 use crate::app::changes_history::{author, ms_of};
@@ -85,7 +87,10 @@ pub(super) struct Reading {
     points_of: Option<PathBuf>,
     /// Counts up as they change.
     points_rev: usize,
+    /// The files that were brought in last.
+    pub batch: Option<super::act::Batch>,
     pub commits: Commits,
+    pub shots: Shots,
     /// The entries whose small picture was made, or that have none.
     pub tried: std::collections::HashSet<String>,
     /// Where the sound that plays began, a share of it, and its length in
@@ -108,6 +113,17 @@ impl Reading {
         let (package, _) = key.strip_prefix("change:")?.split_once('/')?;
         let (_, ids) = self.journals.get(package)?.entry(key)?;
         Some(Source::Changes { package: package.to_owned(), ids: ids.clone() })
+    }
+
+    /// Whether entry `key`, of a journal, came after save point `point`.
+    fn is_after(&self, key: &str, point: &SavePoint) -> bool {
+        let Some(Source::Changes { package, ids }) = self.source(key) else { return false };
+        // An id counts up.
+        let nth = |id: &String| (id.len(), id.clone());
+        match (point.marks.get(&package), ids.last()) {
+            (Some(mark), Some(id)) => nth(id) > nth(mark),
+            _ => true,
+        }
     }
 
     /// Takes `kept` as what package `package`'s journal says, unless it was
@@ -230,7 +246,11 @@ fn point_entry(point: &SavePoint) -> Entry {
         words: point.words.clone(),
         named: !point.by_itself,
         at: point.at,
-        stands: Stands::Point { by_itself: point.by_itself },
+        stands: match point.forgotten {
+            true => Stands::Undone,
+            false => Stands::Point { by_itself: point.by_itself },
+        },
+        about: if point.forgotten { "You took this save point off the list. It is gone when ick closes".into() } else { String::new() },
         kind: Kind::Package,
         ..Entry::default()
     }
@@ -247,6 +267,7 @@ impl App {
         let root = self.data_root();
         self.past_points_read();
         self.past_heard();
+        self.past_drawn();
         let packages = self.package_sets.rev();
         self.past_journals(packages);
         let fresh = self.past.reading.key.as_ref().is_none_or(|k| k.packages != packages || k.root != root);
@@ -382,6 +403,17 @@ impl App {
         all.extend(others.into_iter().map(|(entry, _)| Arc::new(entry)));
         // Of two at one time the one read later is the later.
         all.sort_by_key(|entry| entry.at);
+        // A journal keeps whole seconds. What was changed after a save point
+        // comes after it, within its second too.
+        for point in &reading.points.all {
+            let (second, key) = (point.at / 1000, format!("point:{}", point.id));
+            let from = all.partition_point(|entry| entry.at / 1000 < second);
+            let Some(mut at) = all[from..].iter().position(|entry| entry.key == key).map(|n| from + n) else { continue };
+            while at > from && reading.is_after(&all[at - 1].key, point) {
+                all.swap(at - 1, at);
+                at -= 1;
+            }
+        }
         all.extend(last.into_iter().map(|(entry, _)| Arc::new(entry)));
         all.reverse();
         Book { more: reading.journals.values().any(|k| !k.whole), ..Book::new(all) }
@@ -488,6 +520,7 @@ impl App {
             self.past.details.insert(shown.to_owned(), Arc::new(detail));
         }
         self.past_sides(shown);
+        self.past_draw(key, shown);
     }
 
     /// Reads the sides of one file of detail `shown`: of the thing in front,
@@ -500,10 +533,13 @@ impl App {
         let Some(n) = std::iter::once(front).chain(0..detail.things.len().min(CARDS)).find(waits) else { return };
         let (package, file) = (detail.things[n].package.clone(), detail.things[n].file.clone().unwrap_or_default());
         let dir = dir_of(&self.data_root(), &package).ok().flatten();
-        let sides = dir.map_or_else(Default::default, |dir| detail::sides_of_file(&dir, &file));
         if let Some(detail) = self.past.details.get_mut(shown) {
             let thing = &mut Arc::make_mut(detail).things[n];
-            thing.sides = sides;
+            // Of a level's document it is the level that is seen.
+            let level = dir.as_ref().is_some_and(|dir| detail::read_level(dir, thing));
+            if !level {
+                thing.sides = dir.map_or_else(Default::default, |dir| detail::sides_of_file(&dir, &file));
+            }
             thing.file = Some(super::KeptFile { read: true, ..file });
         }
     }

@@ -13,6 +13,7 @@ pub mod cli;
 pub mod extract;
 pub mod library;
 pub mod mcp;
+pub mod own;
 mod short;
 pub mod tasks;
 pub mod tools;

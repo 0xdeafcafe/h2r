@@ -10,7 +10,7 @@ use dear_imgui_rs::Ui;
 use super::{History, KEEP_KEY, LOOK_KEY, OPEN_KEY, POINT_KEY, RENAME_KEY, UNDO_KEY, hour, icon, keep, opens, undo, upload};
 use crate::app::dates::{date_line, day_heading};
 use crate::app::frame::plural;
-use crate::app::past::{Art, Ask, Detail, Entry, Kind, Sides, Stands, Thing, Wave, Way, Who};
+use crate::app::past::{Art, Ask, Detail, Drawing, Entry, Kind, Sides, Stands, Thing, Wave, Way, Who};
 use crate::theme;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{self, Button, Tone, Tool};
@@ -119,9 +119,20 @@ impl Verb {
 /// What [`undo`] is called for an entry, and what it does.
 pub(super) fn taken_back(entry: &Entry) -> (&'static str, &'static str, Icon) {
     match entry.stands {
-        Stands::Waiting => ("Discard", "Drops what was made. It stays in the list of the day", Icon::Close),
-        Stands::Point { .. } => ("Forget it", "Takes this save point off the list. Nothing else changes", Icon::Close),
+        Stands::Waiting => ("Discard", "Drops what was made. It stays in the list of its day, to put back", Icon::Close),
+        Stands::Point { .. } => ("Forget it", "Takes this save point off the list. Nothing else changes, and it can be put back until ick closes", Icon::Close),
         _ => ("Undo it", "Takes this back and keeps what came after it", Icon::Undo),
+    }
+}
+
+/// What [`keep`] is called for an entry, and what it does.
+pub(super) fn taken_in(entry: &Entry) -> (&'static str, &'static str, Icon) {
+    match entry.stands {
+        Stands::Waiting => ("Keep", "Takes it in beside your own work", Icon::Done),
+        Stands::Unsaved => ("Save", "Saves it to its package", Icon::Save),
+        _ if entry.key.starts_with("review:") => ("Put it back", "It waits for you again, as it was", Icon::Undo),
+        _ if entry.key.starts_with("point:") => ("Put it back", "Puts this save point back on the list", Icon::Undo),
+        _ => ("Do it again", "Puts back what was undone, as a new entry", Icon::Redo),
     }
 }
 
@@ -129,11 +140,8 @@ pub(super) fn taken_back(entry: &Entry) -> (&'static str, &'static str, Icon) {
 fn verbs(entry: &Entry) -> Vec<Verb> {
     let mut out = Vec::new();
     if let Some(ask) = keep(entry) {
-        let (words, does, icon, tone) = match entry.stands {
-            Stands::Waiting => ("Keep", "Takes it in beside your own work", Icon::Done, Tone::Primary),
-            Stands::Unsaved => ("Save", "Saves it to its package", Icon::Save, Tone::Primary),
-            _ => ("Do it again", "Puts back what was undone, as a new entry", Icon::Redo, Tone::Plain),
-        };
+        let (words, does, icon) = taken_in(entry);
+        let tone = if entry.stands == Stands::Undone { Tone::Plain } else { Tone::Primary };
         out.push(Verb { id: "history-keep", words, does, icon, tone, key: Bound::Panel(KEEP_KEY), ask });
     }
     if let Some(ask) = undo(entry) {
@@ -306,9 +314,9 @@ impl History {
             let words = format!("You are trying something, since {}", date_line(at));
             let acts = [
                 Button::new("history-tried-keep", "Keep it", "Leaves everything as it is by now").tone(Tone::Primary),
-                Button::new("history-tried-drop", "Drop it", "Makes everything as it was when you began, as a new entry"),
+                Button::new("history-tried-drop", "Drop it", "Makes everything as it was when you began, as a new entry. What is not saved goes back by Undo, and Redo has it"),
             ];
-            let about = "Save and play as always. Drop it, and everything goes back at once.";
+            let about = "Save and play as always. Drop it, and everything goes back at once. The list keeps what you tried.";
             let banner = Banner { level: Level::Info, words: &words, amount: "", bar: None, about, note: "", acts: &acts };
             self.asks.extend(banner.show(ui, wide).map(|n| Ask::Tried { keep: n == 0 }));
         } else if entry.stands == Stands::Waiting {
@@ -362,12 +370,16 @@ impl History {
         y += size::TOOLBAR;
         ui.set_cursor_screen_pos([x, y]);
         let picture = [room[0], (foot - y - values).max(60.0)];
-        if matches!(thing.sides, Sides::None) {
+        if !has_picture(thing) {
             // Its values are all there is to see.
             self.values(cx, entry, thing, on, [room[0], foot - y]);
             return;
         }
-        self.compare(cx, thing, on, picture);
+        if thing.sides == Sides::None {
+            feedback::empty(ui, "history-drawing", icon(thing.kind), "Drawing it before and after\u{2026}", "The first one takes longest", None, picture);
+        } else {
+            self.compare(cx, thing, on, picture);
+        }
         if values > 0.0 {
             ui.set_cursor_screen_pos([x, y + picture[1]]);
             self.values(cx, entry, thing, on, [room[0], values]);
@@ -387,7 +399,7 @@ impl History {
                 let id = format!("history-thing-{n}");
                 let art = match &thing.sides {
                     Sides::Pictures { before, after, .. } => after.as_ref().or(before.as_ref()),
-                    _ => None,
+                    _ => thing.face.as_ref(),
                 };
                 let picture = art.and_then(|art| upload(&mut self.pictures, cx.gpu, &format!("{}/{n}/card", entry.key), art));
                 let tip = Tip::new(&thing.name, "Shows it before and after");
@@ -449,7 +461,12 @@ impl History {
                         page.way = [Way::Beside, Way::Blink][n];
                     }
                 }
-                Sides::Waves { .. } | Sides::None => bar::said(ui, &thing.name),
+                Sides::None => bar::said(ui, &match &thing.drawing {
+                    Drawing::Same => format!("{} looks the same before and after", thing.name),
+                    Drawing::Failed(why) => format!("{} has no picture. {why}", thing.name),
+                    Drawing::No | Drawing::Coming | Drawing::Done => thing.name.clone(),
+                }),
+                Sides::Waves { .. } => bar::said(ui, &thing.name),
             },
             bar::End::Right => {
                 let Some(words) = one else { return };
@@ -515,7 +532,7 @@ impl History {
 
     /// The room the values under the picture take.
     fn values_height(&self, thing: &Thing, wide: f32, room: f32) -> f32 {
-        if thing.values.is_empty() || matches!(thing.sides, Sides::None) {
+        if thing.values.is_empty() || !has_picture(thing) {
             return 0.0;
         }
         let rows = thing.values.len().div_ceil(if wide >= TWO { 2 } else { 1 });
@@ -612,6 +629,11 @@ impl History {
         }
         end_at(ui, [x, y + WHEN]);
     }
+}
+
+/// Whether `thing` is seen, or will be.
+fn has_picture(thing: &Thing) -> bool {
+    thing.sides != Sides::None || thing.drawing == Drawing::Coming
 }
 
 fn lane<'a>(wave: Option<&'a Wave>, name: &'a str, missing: &'a str) -> Lane<'a> {

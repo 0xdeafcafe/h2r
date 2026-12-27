@@ -1,6 +1,6 @@
 # A package's journal: its history of changes
 
-Status: built. A Save, an item save, a manifest edit, a map ground, a geometry save, a map fork, a scenery batch, a move and a revert are each a change; "Rules and limits" lists the writes that are not.
+Status: built. A Save, an item save, a manifest edit, a map ground, a geometry save, a map fork, a scenery batch, a file that is brought in, a package that an archive replaces, a move and a revert are each a change; "Rules and limits" lists the writes that are not.
 Code: `crates/tools/workspace/src/journal.rs` (the format, `diff_patches`, `name_of`, `record`, `rename`, `plan_revert`), `crates/tools/workspace/src/journal/manifest.rs` (`diff_manifest`, `undo_manifest`), `crates/apps/studio/src/app/package_journal.rs` (the author, `App::change_*`, `App::move_changes`), `crates/apps/studio/src/app/patch_store.rs` (`App::patches_write_as`), `crates/apps/studio/src/app/package_doc/files.rs` (`journal_file`, `Wrote`), `crates/apps/studio/src/app/package_doc/manifest.rs` (`restore`), `crates/apps/studio/src/api/changes.rs` (`change.*`). Tests: `crates/tools/workspace/src/journal_tests.rs`, `crates/apps/studio/src/api/tests/changes_tests.rs`.
 Switch: none.
 
@@ -164,11 +164,17 @@ recorded.
   larger id, where it applied before.
 - An item row is the manifest's entry alone. Taking an item out leaves its
   file in the folder, and reverting that puts the entry back.
-- A new package and an imported one start with no history. `asset.create`
-  (`app/assets/creation.rs`), and the files a sound or music replacement
-  (`app/sound_replace.rs`, `app/music.rs`) or a move copies in, record no
-  row. A revert over a place such a write changed is refused as a write
-  outside the journal.
+- A new package and an imported one start with no history. An archive that
+  takes the place of a package is one change of that package's journal: its
+  files, its patches and its manifest
+  (`app/package_doc/archive.rs`, `replace_with`). What a package may not hold,
+  such as a bake, is not in it and stays.
+- A file that is brought in and a new tag are written by
+  `app/into_package.rs`, `app/assets/creation.rs` and `api/slot_art.rs`, and
+  recorded by `package_journal::Added`.
+- The files a sound or music replacement (`app/sound_replace.rs`,
+  `app/music.rs`) or a move copies in record no row. A revert over a place
+  such a write changed is refused as a write outside the journal.
 - `journal.blobs/` is never pruned.
 - A journal that does not read or write fails the write's answer (`<pkg> was written, but its journal was not: …`) after the package was written.
 

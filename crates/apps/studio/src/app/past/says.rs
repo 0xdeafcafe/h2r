@@ -45,6 +45,11 @@ pub(super) fn kind_of_file(file: &str) -> Kind {
         "obj" | "glb" | "gltf" => Kind::Model,
         "strings" | "txt" => Kind::Words,
         _ if file.starts_with("ground") || file.starts_with("levels") || file.starts_with("maps") => Kind::Level,
+        // A level's own sky, water and lighting: `sources/<map>/sky.json`.
+        _ if file.starts_with("sources/") => match file.rsplit('/').next() {
+            Some(name) if name.starts_with("sky") => Kind::Sky,
+            _ => Kind::Level,
+        },
         _ if file.starts_with("sky") => Kind::Sky,
         _ if file.starts_with("ui") || file.starts_with("hud") => Kind::Menu,
         _ => Kind::Package,
@@ -62,8 +67,15 @@ fn name_words(name: &str) -> String {
     letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
 }
 
+/// The name of tag `key` (`bloc:objects\big_crate`): "Big crate".
+pub(super) fn name_of_tag(key: &str) -> String {
+    name_words(&tag_words(key).1)
+}
+
+/// `lockout.level.toml` is "Lockout".
 fn file_name(file: &str) -> String {
-    name_words(Path::new(file).file_stem().and_then(|s| s.to_str()).unwrap_or(file))
+    let name = Path::new(file).file_name().and_then(|s| s.to_str()).unwrap_or(file);
+    name_words(name.split('.').next().filter(|s| !s.is_empty()).unwrap_or(name))
 }
 
 /// A tag, or the one placement of the level that `path` is in.
@@ -78,7 +90,7 @@ pub(super) fn of_tag(key: &str, path: &str) -> Of {
         let kind = if placed(list) { Kind::Object } else { Kind::Level };
         return Of { id: format!("{key}#{list}[{index}]"), name: format!("{one} {index}"), kind };
     }
-    Of { id: key.to_owned(), name: name_words(&tag_words(key).1), kind }
+    Of { id: key.to_owned(), name: name_of_tag(key), kind }
 }
 
 /// The lists of a level whose elements stand in it.
@@ -89,7 +101,7 @@ fn placed(list: &str) -> bool {
 }
 
 /// One of a list by its name: "Crate" of `crates`.
-fn one_of(list: &str) -> String {
+pub(super) fn one_of(list: &str) -> String {
     let list = list.rsplit('.').next().unwrap_or(list);
     let one = match list {
         "scenery" | "equipment" | "sound_scenery" => list.to_owned(),

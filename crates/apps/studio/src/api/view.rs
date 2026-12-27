@@ -8,7 +8,7 @@
 use std::path::PathBuf;
 
 use anyhow::{Result, anyhow};
-use scenario_edit::geometry::{BspLighting, Camera, Ortho};
+use scenario_edit::geometry::{BspLighting, Camera, Occluders, Ortho};
 use scenario_edit::layers::{LayerId, Preset};
 use scenario_edit::native_view::Lighting;
 use scenario_edit::render::Viewport;
@@ -333,8 +333,11 @@ pub fn snapshot(gpu: &Gpu, app: &mut App, p: &P) -> Reply {
     let size = size_param(p, [960, 540])?;
     let mut cam = *app.session.camera();
     cam.ortho = None;
-    if let Some(c) = p.get("camera") {
-        apply_camera(&mut cam, &P(c))?;
+    if let Some(c) = p.get("camera").map(P) {
+        apply_camera(&mut cam, &c)?;
+        if c.bool("clear")? {
+            cam = cam.clear_eye(&Occluders::new(app.session.world().0));
+        }
     }
     let projection = p.opt_str("projection")?.unwrap_or("perspective");
     let ortho = match projection {

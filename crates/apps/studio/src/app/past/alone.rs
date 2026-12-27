@@ -5,11 +5,15 @@ use std::collections::VecDeque;
 use super::act::Verdict;
 use super::kept::{Kept, Of, Reader};
 use super::read::Source;
-use super::{Art, Detail, Entry};
+use super::{Art, Detail, Entry, Thing};
 use crate::App;
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct Commits;
+
+/// There is no other Studio that could draw what an entry changed.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Shots;
 
 /// Journals read as they are asked for: there is no other thread.
 #[derive(Clone, Debug, Default)]
@@ -36,6 +40,12 @@ impl App {
     pub(super) fn past_reviews_rev(&mut self, _: bool) -> (u64, usize, usize) {
         (0, 0, 0)
     }
+
+    pub(super) fn past_drawn(&mut self) {}
+
+    pub(super) fn past_draw(&mut self, _: &str, _: &str) {}
+
+    pub(super) fn past_ask_small(&mut self, _: &str, _: &[Thing]) {}
 
     pub(super) fn past_reviews(&mut self) -> Vec<(Entry, Source)> {
         Vec::new()

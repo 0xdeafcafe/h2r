@@ -983,7 +983,7 @@ impl App {
         let file = file.to_owned();
         let reply = match drop {
             DropKind::Bitmap => {
-                let reply = import_bitmap(&self.data_root(), &file, &package, &tag).map_err(words)?;
+                let reply = self.bring_bitmap(&file, &package, &tag).map_err(words)?;
                 self.refresh_package_document();
                 reply
             }

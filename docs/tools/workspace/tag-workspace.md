@@ -479,8 +479,10 @@ tree's maps, the patches that apply, are skipped by their guard (`from`) or
 lack their tag, what it requires that is missing, and whether it replaces a
 package. The write (`archive::install`) goes through a staging folder, reads
 the package back and compares the lock, then moves it in and switches it
-off in the set: it is on only when ticked. With the tree's maps present the
-patches are lowered again over them.
+off in the set: it is on only when ticked. One that takes the place of a
+package that is here is written over it as one change of its journal
+(`archive::replace_with`), so History brings the old one back. With the
+tree's maps present the patches are lowered again over them.
 
 ### Projects
 

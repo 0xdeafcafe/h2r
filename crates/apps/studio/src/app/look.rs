@@ -700,6 +700,13 @@ impl App {
         Ok(json!({"id": id, "state": "discarded", "written": []}))
     }
 
+    /// A proposal that was discarded, taken up again.
+    pub(super) fn look_again(&mut self, id: &str) -> Result<(), String> {
+        let p = self.look.proposal_mut(id).ok_or("This look was made before ick was last closed. Ask for it again")?;
+        p.discarded = false;
+        Ok(())
+    }
+
     /// The owner confirms (or withdraws) a region's outline.
     pub fn look_confirm(&mut self, id: &str, slot: &str, on: bool) -> Result<(), String> {
         let p = self.look.proposal_mut(id).ok_or_else(|| format!("no look proposal {id:?} in this session"))?;

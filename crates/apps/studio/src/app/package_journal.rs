@@ -3,16 +3,19 @@
 //! and reverting a change. The format, the rows and the revert's plan are
 //! `workspace::journal`; the writes are `App::patches_write_as` (a Save's
 //! patches) and `package_doc`'s: its item saves (`put_source`,
-//! `put_item_file`) and its manifest edits (`Wrote`).
+//! `put_item_file`) and its manifest edits (`Wrote`). A file that is brought
+//! in and a new tag are written by others, and recorded by [`Added`].
 //!
 //! The author is the window's owner unless the call came in on the socket:
 //! `Api::take` runs a socket call inside [`as_by`] with the caller's name.
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::path::PathBuf;
 
 use ::workspace::journal::{self, Change, Note, Row};
 use ::workspace::patches::Patch;
+use content::package::{MANIFEST_FILE, Manifest};
 use hostfs::{self as fs, PathExt};
 use serde::Serialize;
 
@@ -78,6 +81,39 @@ pub(crate) fn record(pkg: &str, dir: &Path, note: Note, rows: Vec<Row>) -> Resul
         });
     }
     Ok(c)
+}
+
+/// What a write that goes file by file on its own puts into a package, for
+/// its journal: the items that are new after it, with their files. It holds
+/// the manifest as it was.
+pub(crate) struct Added(Manifest);
+
+impl Added {
+    /// What the package in `dir` is before the write.
+    pub(crate) fn before(dir: &Path) -> Result<Self, String> {
+        manifest_in(dir).map(Self)
+    }
+
+    /// Records the write as one change of package `pkg`.
+    pub(crate) fn record(self, pkg: &str, dir: &Path) -> Result<(), String> {
+        let not = |e: String| format!("{pkg} was written, but its journal was not: {e}");
+        let now = manifest_in(dir).map_err(not)?;
+        let files = |m: &Manifest| -> BTreeSet<String> { m.items.iter().flat_map(|i| i.source.iter().chain(&i.inputs)).cloned().collect() };
+        let mut rows = Vec::new();
+        for file in files(&now).difference(&files(&self.0)) {
+            if let Ok(bytes) = fs::read(dir.join(file)) {
+                rows.extend(journal::file_row(dir, file, None, None, Some(&bytes)).map_err(not)?);
+            }
+        }
+        rows.extend(journal::diff_manifest(&self.0, &now).map_err(not)?);
+        record(pkg, dir, Note::default(), rows).map(drop)
+    }
+}
+
+fn manifest_in(dir: &Path) -> Result<Manifest, String> {
+    let file = dir.join(MANIFEST_FILE);
+    let text = fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+    Manifest::from_toml(&text).map_err(|e| format!("{}: {e}", file.display()))
 }
 
 /// The folder of local package `pkg`; `None` for `scratch` before it is

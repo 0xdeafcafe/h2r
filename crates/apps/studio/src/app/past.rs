@@ -13,6 +13,9 @@
 //! | `read` | the book read from the packages' journals, what waits, what is not saved, the save points and the commits |
 //! | `says` | what was done, in a sentence |
 //! | `detail` | what an entry changed, before and after |
+//! | `level` | what changed in a level's document |
+//! | `shots` | which pictures are drawn of what an entry changed, and where they go |
+//! | `shoot` | draws them, in a Studio with no window, and keeps them on disk |
 //! | `act` | what a press does ([`Ask`]) |
 //! | `points` | the save points |
 //! | `waits` | what an assistant made, and its verdict |
@@ -28,11 +31,16 @@ mod alone;
 mod commits;
 mod detail;
 mod kept;
+mod level;
 mod play;
 #[cfg(feature = "native")]
 mod pages;
 mod points;
 mod read;
+#[cfg(feature = "native")]
+mod shoot;
+#[cfg(feature = "native")]
+mod shots;
 pub mod rows;
 mod says;
 mod small;
@@ -301,6 +309,21 @@ pub struct KeptFile {
     pub read: bool,
 }
 
+/// How far the pictures of a thing are, which another Studio draws.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Drawing {
+    /// Nobody asked for them, or it has none.
+    #[default]
+    No,
+    /// They are being drawn.
+    Coming,
+    Done,
+    /// It looks the same before and after.
+    Same,
+    /// Why there are none.
+    Failed(String),
+}
+
 /// One of the things an entry changed.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Thing {
@@ -316,6 +339,11 @@ pub struct Thing {
     /// The file it is, whose sides are read when it is first in sight.
     pub file: Option<KeptFile>,
     pub sides: Sides,
+    /// What of a level it is, and where that stood and stands.
+    pub places: Vec<level::Place>,
+    pub drawing: Drawing,
+    /// What it looks like, where that did not change.
+    pub face: Option<Art>,
     pub values: Vec<Value>,
 }
 

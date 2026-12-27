@@ -5,7 +5,7 @@
 //! reach.
 use super::narrow_pages::checked_to;
 use super::*;
-use crate::app::past::{Ask, Past, Way};
+use crate::app::past::{Ask, Drawing, Past, Way};
 use crate::app::App;
 use crate::script::{Button, Step};
 use crate::ui::past_sample as sample;
@@ -198,4 +198,10 @@ fn of_twenty_thousand_entries_only_those_in_sight_are_drawn() {
         assert!(h.scene.find(&format!("###history-{picked}")).is_ok(), "{picked} is not in sight");
         h.screenshot(&mut app, 2, &dir().join(format!("{name}-1440.png"))).unwrap();
     }
+}
+
+#[test]
+fn pictures_on_their_way_have_their_room_and_none_says_why() {
+    shot("drawing", || sample::drawn(Drawing::Coming), &["###history-value-0"]);
+    shot("no-picture", || sample::drawn(Drawing::Failed("Open a level that has it to see it".into())), &["###history-value-0"]);
 }

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use resvg::{tiny_skia, usvg};
 
 use crate::app::map_pack::Picture;
-use crate::app::past::{Art, Book, Choice, Clash, Detail, Entry, Kind, Moved, Past, Sides, Stands, TextRow, Thing, Value, Wave, Who};
+use crate::app::past::{Art, Book, Choice, Clash, Detail, Drawing, Entry, Kind, Moved, Past, Sides, Stands, TextRow, Thing, Value, Wave, Who};
 
 const LAND: &str = include_str!("samples/land.svg");
 const RIFLE: &str = include_str!("samples/rifle.svg");
@@ -406,6 +406,16 @@ pub(crate) fn found(find: &str) -> Past {
     let mut past = months();
     past.page.filter.find = find.into();
     past
+}
+
+/// The ground of a day's first entry, whose pictures are on their way, are
+/// the same or can't be had.
+pub(crate) fn drawn(drawing: Drawing) -> Past {
+    let mut detail = hill();
+    for thing in &mut detail.things {
+        (thing.sides, thing.drawing) = (Sides::None, drawing.clone());
+    }
+    past(today(), &[("hill", detail)], "hill")
 }
 
 /// Twenty thousand entries, an edit every hour or so.
