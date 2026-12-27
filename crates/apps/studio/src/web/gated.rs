@@ -144,7 +144,7 @@ pub const GATED: &[Gated] = &[
     },
     Gated {
         name: "The browser's own keys",
-        why: "the browser may keep Ctrl or Cmd W, T, N and Tab for its own tabs",
+        why: "the browser may keep the keys that open, close and change its own tabs",
         instead: "a tab's cross closes it, and the middle button does too",
     },
     Gated {

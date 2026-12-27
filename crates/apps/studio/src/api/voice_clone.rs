@@ -96,7 +96,7 @@ fn clone_error(app: &App, e: VoiceError) -> RpcError {
     // What is missing: the model (its install has been started), or the
     // character's dataset or its text.
     let step = match &e {
-        VoiceError::Setup(w) if w.contains(crate::voice::sidecar::NO_MODEL) => Some("model"),
+        VoiceError::Setup(w) if w.contains(crate::voice::sidecar::no_model()) => Some("model"),
         VoiceError::Setup(w) if w.contains("install") => Some("install"),
         VoiceError::Setup(_) => Some("dataset"),
         _ => None,

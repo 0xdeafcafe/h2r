@@ -105,7 +105,7 @@ impl Api {
                 };
                 let mut out = json!({
                     "id": row.id, "label": row.label, "kind": row.kind, "detail": row.detail,
-                    "shortcut": row.shortcut, "enabled": !matches!(row.target, BarTarget::Disabled),
+                    "shortcut": host_shell::words::say(&row.shortcut), "enabled": !matches!(row.target, BarTarget::Disabled),
                     "fields": fields,
                 });
                 if let Some(f) = &row.field {

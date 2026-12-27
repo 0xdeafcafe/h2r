@@ -38,8 +38,10 @@ pub const MODEL_FILE: &str = "ggml-large-v3-turbo-q5_0.bin";
 /// `whisper-cli` on the `PATH` or where Homebrew puts it).
 pub const CLI_ENV: &str = "H2_WHISPER_CLI";
 
-/// Why this Mac says nothing new.
-pub const NO_MODEL: &str = "No voice that runs on this Mac can say new lines yet";
+/// Why this computer says nothing new.
+pub fn no_model() -> &'static str {
+    host_shell::words::fixed("No voice that runs on this Mac can say new lines yet")
+}
 
 /// The sample rate whisper.cpp reads.
 const WHISPER_RATE: u32 = 16_000;
@@ -224,7 +226,7 @@ impl Launcher for Managed {
 
     /// whisper.cpp hears words. It says none.
     fn speaks(&self, _b: Backend) -> Result<(), VoiceError> {
-        Err(VoiceError::Setup(NO_MODEL.into()))
+        Err(VoiceError::Setup(no_model().into()))
     }
 
     fn install(&self, b: Backend, progress: &mut dyn FnMut(&Progress)) -> Result<(), VoiceError> {

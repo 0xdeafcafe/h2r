@@ -267,8 +267,7 @@ pub fn adb_reverse(port: u16, remove: bool) -> Result<String, String> {
         });
     }
     Err(if text.contains("unauthorized") {
-        "the headset has not authorised this Mac: accept the USB debugging prompt in the headset"
-            .into()
+        host_shell::words::fixed("the headset has not authorised this Mac: accept the USB debugging prompt in the headset").into()
     } else if text.contains("no devices") || text.contains("not found") {
         "no headset on USB: plug it in and turn on USB debugging".into()
     } else if text.contains("Address already in use") || text.contains("already") {

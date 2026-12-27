@@ -201,7 +201,7 @@ fn a_missing_key_says_how_to_add_it_and_holds_no_secret() {
     // A Keychain that cannot be read says why, without the key.
     let mut f = Fish::new(Box::new(FixedKey(Err(KeyError::Unreadable("denied".into())))));
     assert_eq!(f.say(&req).unwrap_err(), VoiceError::Key("denied".into()));
-    assert!(key::ADD_COMMAND.contains("<your-fish-audio-key>"));
+    assert!(key::add_command().is_none_or(|c| c.contains("<your-fish-audio-key>")));
 }
 
 #[test]

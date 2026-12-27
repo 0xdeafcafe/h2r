@@ -1,35 +1,33 @@
-//! The Fish Audio key, from the macOS Keychain or Windows Credential
-//! Manager. It is read when a line is
-//! asked of the service (never for a cached one), held in a [`Secret`]
-//! that prints as `[key]`, sent as a bearer header, and dropped. It is
-//! never logged, never put in an error message and never written to disk.
+//! The Fish Audio key, from where the system keeps passwords
+//! (`host_shell::vault`). It is read when a line is asked of the service
+//! (never for a cached one), held in a [`Secret`] that prints as `[key]`,
+//! sent as a bearer header, and dropped. It is never logged, never put in an
+//! error message and never written to disk.
 
 use std::fmt;
 
-/// The Keychain item's service name.
+/// The service name the key is kept under.
 pub const SERVICE: &str = "fish-audio";
 
-
-/// The one-time setup: the command to run in a terminal, with a
-/// placeholder where the key goes.
-pub const ADD_COMMAND: &str = if cfg!(windows) {
-    "cmdkey /generic:fish-audio /user:me /pass:<your-fish-audio-key>"
-} else {
-    "security add-generic-password -s fish-audio -a \"$USER\" -w '<your-fish-audio-key>'"
-};
+/// The one-time setup: the command to run in a terminal, with a placeholder
+/// where the key goes. `None` where the system keeps no passwords.
+pub fn add_command() -> Option<String> {
+    host_shell::vault::add_command(SERVICE, Some("<your-fish-audio-key>")).ok()
+}
 
 /// What Studio says when there is no key.
 pub fn add_key_help() -> String {
-    let (kept, off) = if cfg!(windows) {
-        ("Windows Credential Manager", ":<your-fish-audio-key> and `cmdkey`")
-    } else {
-        ("the Keychain", "the key after -w and `security`")
+    let asks = match host_shell::vault::add_command(SERVICE, None) {
+        Ok(command) => command,
+        Err(why) => return format!("add your Fish Audio key: there is none, and nowhere to keep one. {why}"),
     };
+    let whole = add_command().unwrap_or_default();
     format!(
-        "add your Fish Audio key: there is none in {kept} (service \"{SERVICE}\"). \
+        "add your Fish Audio key: there is none in {} (service \"{SERVICE}\"). \
          Make a key at https://fish.audio/app/api-keys/, then run this once in a terminal: \
-         {ADD_COMMAND}   (leave off {off} asks for it, \
-         which keeps it out of your shell history)"
+         {whole}   (`{asks}` asks for the key instead, \
+         which keeps it out of your shell history)",
+        host_shell::words::secrets()
     )
 }
 
@@ -76,7 +74,7 @@ pub enum KeyError {
     Unreadable(String),
 }
 
-/// Where the key comes from: the Keychain, or a fake in the tests.
+/// Where the key comes from: the system's store, or a fake in the tests.
 pub trait KeySource {
     /// The key.
     fn key(&self) -> Result<Secret, KeyError>;

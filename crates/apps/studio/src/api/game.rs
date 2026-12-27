@@ -34,64 +34,64 @@ use crate::play::start::Seats;
 #[derive(Default)]
 pub struct Game;
 
-const METHODS_DEFS: [(&str, &str, &str, &str, &str); 9] = [
-    (
+const METHODS_DEFS: [MethodDef; 9] = [
+    def(
         m::GAME_STATUS,
         "The one game session: instance, origin (launched by ick, or connected), lifecycle rights, access (edit or view), endpoint, map, tick and placement, with the link's state, edit permissions and issues, the picture's state, size, rate, age, dropped frames and tick lag, and how the own game last exited with the restarts after it, and what the World draws over itself (recovery: starting, restarting, reconnecting, lost, crashed or failed). Reading it takes the newest frame. Needs the window or --serve for the link fields",
         "{}",
         r#"{"session":"{instance,origin:launched|connected,endpoint,pid,rights:{stop,replace_map,edit_at_start},access:edit|view,state,map,tick,placement}|null","state":"off|connecting|reconnecting|connected|lost","why":"string|null","socket":"string|null","map":"string|null","phase":"string|null","paused":"boolean|null","tick":"integer|null","matches":"same|different|unknown","open_map":"string|null","live_edits":"boolean","edits_blocked":"string|null","games":"integer","ask":"send|load|null","prompt":"integer|null","playtest_busy":"boolean","package":"{id,name,on (Play takes it along),in_game (the running game has it as it is),due (a reload or Play brings what it has not),building_ms,failed (why it cannot be built in)}","link":"{state,text,why,issues,unavailable?,elapsed_ms?}|null","camera":"player|free|editor","controller":"camera|game|null (who has the controller while the Free cam is over the game that is played; null: it does not go to and fro)","placement":"docked|window","launched":"{state,map?,socket?,editor?,forge?,walkthrough?}","h2":"{path,skipped:[string]}|null (the h2 ick runs for jobs, and the dangling h2 links it passed over)","picture":"{state,why?,transport:surface|ring,fell_back,size,asked_fps,frames,dropped,dropped_per_s,measuring,fps,age_ms,tick,tick_lag,events,stream,input_to_frame_ms,hitches,hitch_max_ms,gap_ms}|null","level_view":"{state:off|none|starting|opening|ready|failed,why,pid,log,stage,size,frames,settled,gaps:[string],edits:{state:shown|waiting|failed,why},refused} (the open level drawn by the renderer's own process, shown until the game's picture)","play_waits":"boolean (what needs the game is kept until it is ready)","starting":"{id,runs,why}|null (what the game is starting for, game.need)","live":"{camera:{connection:own|placing|reopening|link,sent?,superseded?,refused?,timeouts?,rtt_ms?,rtt_max_ms?,failed?,predicted_draws},link:{waiting,answer_age_ms,reconnects,waits,given_up,picture_reopens}} (the editor camera's own connection and the link's timing: docs/apps/studio/game-view.md, Live camera and latency)","exited":"{code,signal,why,log,restarts,pid,report:{path,frames,exception}|null}|null (how ick's own game last ended when ick did not end it)","restarts":"integer (times in a row the game at rest was started again on its own)","recovery":"{state:none|building|starting|retrying|restarting|reconnecting|waiting|lost|crashed|failed|load_failed|stopped,...} (what the World draws over itself: building {package,level,elapsed_ms}; starting {level,step,steps,elapsed_ms,slow,load}; retrying {why,elapsed_ms,slow}; restarting {why,restarts,max_restarts,backoff_ms,due_in_ms}; reconnecting {why,elapsed_ms,gives_up_in_ms}; waiting {why,elapsed_ms,load}; lost, failed and load_failed {why}; stopped {}; crashed {why,code,signal,restarts,max_restarts,gave_up,log,tail,report})","world":"{phase:idle|starting|stalled|waiting_for_map|live|reconnecting|lost|exited|load_failed|retry_due|stopped,map,attempt,host,reason,stopped,run:{id,host,pid,build,map,log,attempt}|null,first_failure:{run,why,tail,log}|null} (the World as separate facts of process, link and picture: a dropped link is reconnecting, never exited; a deliberate stop stays stopped; the first failure and its log tail are kept across retries)"}"#,
         "null",
     ),
-    (
+    def(
         m::GAME_POGO,
         "Inspect the paired game's Pogo rider, camera and tricks. While running, give a trick id to preview it on ick's own local rider without awarding a bounce. Use game.control to step and game.snapshot to inspect the corresponding frames.",
         r#"{"trick?":"id from tricks"}"#,
         r#"{"at":"object","active?":"boolean","riders?":"[rider]","camera?":"object","tricks?":"[string]","player?":"integer","trick?":"string","name?":"string"}"#,
         "{}",
     ),
-    (
+    def(
         m::GAME_SNAPSHOT,
         "The panel's newest frame as a PNG, at the size the game published. Refused with no picture or no frame yet, and inside a Git checkout",
         r#"{"out?":"string"}"#,
         r#"{"path":"string","width":"integer","height":"integer","frame":"integer","tick":"integer|null"}"#,
         r#"{"out":"$OUT/game.png"}"#,
     ),
-    (
+    def(
         m::GAME_START,
         "Start the editor's own game on the open document: h2 play --editor, no window, no menu, the session shown in the Game panel. Replaces the game this editor started before; refused while ick is connected to a game it did not start (game.disconnect first). With no params it starts in the mode the Game panel's picker holds for the document (the game's default until one is chosen). variant (a .h2variant file path), script (a built-in script's key such as siege, a game type's key such as slayer, or a .rules file path) or mode (default or firefight) start in that mode instead, and the document keeps it: give one of them, or none. forge starts the level in Forge, with the open Forge document when it is a map variant of this map, and takes none of the three. bots (1 to 15, 0 for none) seats that many bots beside the player in a System Link lobby only this Mac sees, at bot_difficulty (normal when left out); every later start keeps them until bots is given again, and a campaign map refuses them. Refused with no map open, with no h2 or disc to start, with a script or variant that does not build, and in a window-less editor with no game link. What the package in front gives the level (the one last saved to, else the one saves go to) is built in first, which takes seconds the first time (game.status' package); package false starts without it from here on, true with it again. The game is up once game.status says launched.state running",
         r#"{"variant?":"path of a .h2variant file","script?":"script key, game type key or .rules path","mode?":"default|firefight","forge?":"boolean","bots?":"integer, 0 to 15","bot_difficulty?":"easy|normal|heroic|legendary|mixed","walkthrough?":"boolean","package?":"boolean, kept for the level"}"#,
         r#"{"requested":"boolean","package?":"string, the one that goes in"}"#,
         r#"{"script":"siege"}"#,
     ),
-    (
+    def(
         m::GAME_STOP,
         "Stop the game this editor launched. Refused when this editor started none: a connected game is left running (game.disconnect)",
         "{}",
         r#"{"requested":"boolean"}"#,
         "null",
     ),
-    (
+    def(
         m::GAME_DEBUG_DROP_LINK,
         "A fault for gate tests: end the link to the connected game as if its socket broke, leaving the game running. ick reconnects on its own; game.status shows world.phase reconnecting and then live (or lost when the game is gone). Refused with no connected link. Needs the window or --serve",
         "{}",
         r#"{"requested":"boolean"}"#,
         "null",
     ),
-    (
+    def(
         m::GAME_CAMERA,
         "The launched game's camera in the Game panel: player (the game's own first-person view, render.view reset), free (a private world view placed once, at the viewport's eye or at eye with yaw and pitch, then left) or editor (the free view driven by the viewport's eye, sent when it changes, at most once a frame). Refused while the session is not a game ick launched",
         r#"{"mode":"player|free|editor","eye?":"[x, y, z], free only","yaw?":"radians","pitch?":"radians"}"#,
         r#"{"mode":"player|free|editor"}"#,
         r#"{"mode":"player"}"#,
     ),
-    (
+    def(
         m::GAME_PLACEMENT,
         "Where the Game panel's picture shows: docked in the level's surface, or popped out into ick's Game window (its own OS window: the picture, Snap back, camera, pause and Take control). The window does the move at its next frame and game.status's placement reports it; the session, camera, pause, picture subscription and input capture stay as they are. Closing the window snaps back. Refused in a window-less editor (h2studio --serve), which has no window to pop out into",
         r#"{"to":"docked|window"}"#,
         r#"{"placement":"docked|window","requested":"docked|window"}"#,
         r#"{"to":"window"}"#,
     ),
-    (
+    def(
         m::GAME_WAIT_FRAME,
         "With level true wait for the open scenario past its loading frames. Wait for the game picture's first frame, or with after_frames (frames of an earlier answer) for a frame taken after that many; with min_tick, one the game drew at that tick or later. From the socket the call is held and answered between frames (each settle shows and polls the picture), so the window and --serve stay live; a direct call answers at once. ready is false when timeout_ms (at most 120000) passes first. frames counts the frames taken from this picture: a new picture (a new session, a reopened picture) counts from 0 again",
         r#"{"timeout_ms":"integer, at most 120000","after_frames?":"integer (exclusive)","min_tick?":"integer","level?":"boolean"}"#,
@@ -102,10 +102,7 @@ const METHODS_DEFS: [(&str, &str, &str, &str, &str); 9] = [
 
 impl Provider for Game {
     fn methods(&self) -> Vec<MethodDef> {
-        METHODS_DEFS
-            .iter()
-            .map(|&(name, summary, params, result, example)| def(name, summary, params, result, example))
-            .collect()
+        METHODS_DEFS.to_vec()
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {

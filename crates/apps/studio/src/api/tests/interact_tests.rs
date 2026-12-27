@@ -592,11 +592,12 @@ fn shortcut_list_is_the_table_without_clashes() {
     let has = |keys: &str, context: &str, run: &str| {
         rows.iter().any(|r| r["keys"] == keys && r["context"] == context && r["run"] == run)
     };
-    assert!(has("Cmd+C", "scene", "shell"));
-    assert!(has("Cmd+C", "data", "shell"));
-    assert!(has("Cmd+/", "global", "shell"));
+    let here = host_shell::words::say;
+    assert!(has(&here("Cmd+C"), "scene", "shell"));
+    assert!(has(&here("Cmd+C"), "data", "shell"));
+    assert!(has(&here("Cmd+/"), "global", "shell"));
     assert!(has("Tab", "form", "panel"));
-    assert!(has("Cmd+B", "mesh-edit", "panel"));
+    assert!(has(&here("Cmd+B"), "mesh-edit", "panel"));
     let contexts = all["contexts"].as_array().unwrap();
     assert!(contexts.iter().any(|c| c["id"] == "viewport" && c["parent"] == "scene"));
 

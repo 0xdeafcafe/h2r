@@ -138,7 +138,7 @@ fn device_signing_asks_the_owner_before_the_debug_key_moves() {
     let mut api = Api::new();
     assert_eq!(get(&mut api, &mut app, id)["state"], "pending");
     let line = app.review_resolve(id, State::Accepted, None).unwrap();
-    assert!(line.contains("is this Mac's"), "{line}");
+    assert!(line.contains(&format!("is {}'s", host_shell::words::this_computer())), "{line}");
     assert_eq!(std::fs::read(&key).unwrap(), std::fs::read(&b).unwrap());
     let status = call(
         &mut api,

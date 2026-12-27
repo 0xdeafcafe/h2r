@@ -273,6 +273,15 @@ pub struct MethodDef {
     pub planned: Option<&'static str>,
 }
 
+impl MethodDef {
+    /// The same with its texts as `say` has them: this system's words for
+    /// the machine, its keys and its password store
+    /// (`host_shell::words::fixed`). No field's name is one of those words.
+    pub(crate) fn said(self, say: impl Fn(&'static str) -> &'static str) -> MethodDef {
+        MethodDef { summary: say(self.summary), params: say(self.params), result: say(self.result), ..self }
+    }
+}
+
 const fn def(
     name: &'static str,
     summary: &'static str,
@@ -1594,6 +1603,9 @@ impl MethodTable {
     fn extend(&mut self, definitions: impl IntoIterator<Item = MethodDef>) {
         use std::collections::hash_map::Entry;
         for d in definitions {
+            // Here, so that the list, the Chat's tools and the command pane
+            // all have it.
+            let d = d.said(host_shell::words::fixed);
             match self.index.entry(d.name) {
                 Entry::Occupied(slot) => self.ordered[*slot.get()] = d,
                 Entry::Vacant(slot) => {
