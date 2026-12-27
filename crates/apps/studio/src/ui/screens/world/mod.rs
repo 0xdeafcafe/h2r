@@ -13,7 +13,6 @@ mod blockout;
 mod building;
 #[cfg(feature = "native")]
 mod colours;
-#[cfg(feature = "native")]
 mod creatures;
 mod events;
 mod fog;
@@ -277,7 +276,8 @@ impl World {
     }
 
     /// The panel's tab says a tool of the old panel is in front, or the
-    /// Sky's, the Light's or the Squad's: bring the pane that has it.
+    /// Sky's, the Light's or the Squad's: bring the pane that has it. The
+    /// Outliner's puts those tools away, so what is picked has the pane.
     #[cfg(feature = "native")]
     fn follow_tab(&mut self, cx: &mut Cx<'_, '_>) {
         Studio::world_lens(cx.app);
@@ -286,6 +286,11 @@ impl World {
             Some(LevelTab::Lighting) => Some(WorldTool::Light),
             Some(LevelTab::Encounters) => Some(WorldTool::Squad),
             Some(LevelTab::Geometry) => Some(WorldTool::Geometry),
+            // It has no tool of its own, and none of another tab's.
+            Some(LevelTab::Outliner) => {
+                let others = |tool| LevelTab::of_tool(tool) != LevelTab::Outliner;
+                (others(self.held) && others(cx.app.world_tool())).then_some(WorldTool::Select)
+            }
             _ => None,
         };
         if let Some(tool) = tool.filter(|tool| *tool != self.held)
@@ -612,7 +617,14 @@ impl World {
         let level = cx.app.level;
         let dug = std::mem::take(&mut cx.app.terrain.undrawn);
         let day = crate::app::environment::picture_light(cx.app, timeline::host_clock::Instant::now());
-        let land = Land { dug: &dug, worn: cx.app.pairing.environment.own.dressing(), air: cx.app.level_veils(), day };
+        let land = Land {
+            art: cx.app.read_level_art(),
+            lit: cx.app.lit(),
+            dug: &dug,
+            worn: cx.app.pairing.environment.own.dressing(),
+            air: cx.app.level_veils(),
+            day,
+        };
         let Some(picture) = cx.studio.picture.draw(cx.gpu, &cx.app.desk(), level, &land, &camera, size) else {
             feedback::empty(ui, "no-picture", Icon::Warning, "The level could not be drawn", "The browser would not make its picture", None, cx.room);
             return false;

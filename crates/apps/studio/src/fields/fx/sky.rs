@@ -16,6 +16,7 @@ use crate::fields::rich::ViewCx;
 use crate::fields::{PanelState, curve};
 use crate::theme::{self, icon};
 use crate::ui::controls;
+use crate::ui::kit::tips;
 
 /// The dome picture's size, in pixels.
 const DOME: [u32; 2] = [480, 240];
@@ -44,7 +45,7 @@ fn angle_row(
     let was = radians.to_degrees();
     let mut v = was;
     ui.set_next_item_width(120.0);
-    ui.input_float(format!("{label} (degrees)##{path}"), &mut v);
+    tips::told(ui, ui.input_float(format!("{label} (degrees)##{path}"), &mut v), format!("{label}: the angle, in degrees"));
     if ui.is_item_deactivated_after_edit() && v.is_finite() && v != was {
         write(doc, tag, path, &json!(v.to_radians()), panel, actions);
     }
@@ -182,7 +183,7 @@ fn render_dome(app: &App, model_tag: TagId, background: [f64; 3], gpu: &mut crat
 /// each light at its yaw (east right) and pitch, in its colour, larger
 /// with more power.
 fn sun_chart(ui: &Ui, s: &fx::Sky) {
-    let (c, _, _) = Canvas::take(ui, "##fx-sun", 180.0);
+    let (c, _, _) = Canvas::take(ui, "##fx-sun", 180.0, "Lights: the sky from above, with straight up in the middle and the horizon at the rim");
     let dl = ui.get_window_draw_list();
     let centre = c.at([0.5, 0.5]);
     let radius = c.size[1] * 0.45;
@@ -216,7 +217,7 @@ fn sun_chart(ui: &Ui, s: &fx::Sky) {
 /// the start distance to the fog colour at its maximum density by the
 /// opaque distance (a straight ramp, **S**).
 fn fog_strip(ui: &Ui, clear: [f32; 3], f: &fx::Fog) {
-    let (c, _, _) = Canvas::take(ui, &format!("##fx-fog-{:x}", f.field), 28.0);
+    let (c, _, _) = Canvas::take(ui, &format!("##fx-fog-{:x}", f.field), 28.0, "Fog: how it thickens from the eye, at the left, to its far distance");
     let dl = ui.get_window_draw_list();
     let far = (f.opaque.max(f.start) * 1.25).max(1.0);
     let n = 48;

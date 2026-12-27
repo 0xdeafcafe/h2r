@@ -52,6 +52,7 @@ pub mod game_window;
 pub mod window_capture;
 mod favourites;
 mod kept;
+mod kept_geometry;
 pub(crate) mod building;
 pub(crate) mod palettes;
 pub(crate) mod standing;
@@ -160,6 +161,7 @@ pub mod sky_scene;
 pub mod path_tool;
 pub mod brush_tool;
 pub mod place_bring;
+pub(crate) mod play_package;
 pub(crate) mod place_piece;
 pub mod pools;
 pub mod place_tools;
@@ -205,6 +207,7 @@ pub mod fx;
 pub mod font_edit;
 /// Films and screenshots: the browser, the film player and the screenshot
 /// viewer's document (docs/apps/studio/films.md).
+pub mod dates;
 pub mod films;
 pub mod glyph_set;
 pub mod shader;
@@ -248,6 +251,7 @@ pub mod links;
 pub mod edit_lines;
 mod doc_save;
 pub mod edit_target;
+pub mod working_package;
 pub mod level_values;
 pub mod package_stack;
 pub mod patch_store;
@@ -1325,6 +1329,9 @@ pub struct App {
     pub(crate) object_clock: object_clock::Clock,
     /// What every object picture shares (`app::object_picture`).
     pub(crate) object_pictures: object_picture::Pictures,
+    /// What the pictures a page asks for are drawn with, once one was
+    /// (`api::view::with_renderer`).
+    pub(crate) page_gpu: Option<crate::api::PageGpu>,
     pub cinematics: CinematicsTool,
     /// The Encounters editor: the open campaign level's squads and zones.
     pub encounters: EncountersTool,
@@ -1543,8 +1550,10 @@ pub struct App {
     /// The package set the window reads each frame, read once per change
     /// (`app::package_set`).
     pub(crate) package_sets: package_set::Cache,
+    /// What Play takes along (`app::play_package`).
+    pub(crate) play_package: play_package::PlayPackage,
     /// `edit_target` as last read, and when (`edit_target.rs`).
-    pub(crate) edit_target_seen: std::sync::Mutex<Option<(std::time::Instant, PathBuf, Option<String>)>>,
+    pub(crate) edit_target_seen: working_package::Seen,
 }
 
 impl Default for App {
@@ -1709,6 +1718,7 @@ impl App {
             object_lights: object_lights::ObjectLights::default(),
             object_clock: object_clock::Clock::default(),
             object_pictures: object_picture::Pictures::default(),
+            page_gpu: None,
             cinematics: CinematicsTool::default(),
             encounters: EncountersTool::default(),
             creatures: CreaturesTool::default(),
@@ -1785,6 +1795,7 @@ impl App {
             bench_share: Default::default(),
             patch_state: Default::default(),
             package_sets: Default::default(),
+            play_package: Default::default(),
             edit_target_seen: Default::default(),
         };
         app.session.share_steps(app.tags.step_clock());
@@ -3270,7 +3281,7 @@ impl App {
                 let archive = (matches!(self.source(), Some(MapSource::Disc(_)))
                     && !self.is_mappack_map(name))
                     .then(|| content::store::tags_root(&self.data_root()));
-                let saved = if saved { self.saved_geometry(name) } else { None };
+                let saved = if saved { self.kept_geometry(name) } else { None };
                 self.start_open(open, loading::Prep::Source { source, archive, saved });
             }
             Err(e) => self.open_failed(open, e),

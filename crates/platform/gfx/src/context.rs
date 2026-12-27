@@ -119,17 +119,25 @@ impl GfxContext {
         Ok((ctx, surface))
     }
 
-    /// Headless context (no surface), blocking. Every headless context in a
-    /// process shares one wgpu instance: `wgpu::Device` equality compares
-    /// the id within the instance's registry, so devices from separate
-    /// instances can compare equal (both `(0, 1)`), and the per-device
-    /// caches keyed by `Device` (`native_render::frame_graph::sun`) would
-    /// hand one test's layouts to another's device. Not on wasm32, where
+    /// The instance every headless context of the process is of. A window
+    /// whose process makes headless contexts too takes it for its surface:
+    /// `wgpu::Device` equality compares the id within the instance's
+    /// registry, so devices from separate instances can compare equal (both
+    /// `(0, 1)`), and the per-device caches keyed by `Device`
+    /// (`native_render::frame_graph::sun`) would hand one's layouts to the
+    /// other.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn shared_instance() -> wgpu::Instance {
+        static SHARED: std::sync::OnceLock<wgpu::Instance> = std::sync::OnceLock::new();
+        SHARED.get_or_init(instance).clone()
+    }
+
+    /// Headless context (no surface), blocking, of the
+    /// [`shared_instance`](Self::shared_instance). Not on wasm32, where
     /// nothing may block: await [`new`](Self::new) there.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn headless() -> Result<Self, GfxError> {
-        static SHARED: std::sync::OnceLock<wgpu::Instance> = std::sync::OnceLock::new();
-        pollster::block_on(Self::new(SHARED.get_or_init(instance).clone(), None))
+        pollster::block_on(Self::new(Self::shared_instance(), None))
     }
 }
 

@@ -94,6 +94,7 @@ pub fn value_row(ui: &Ui, id: &str, name: &str, v: &mut f32, bar: ValueBar<'_>, 
     ui.set_cursor_screen_pos([x + label_w, y]);
     let bar_w = (width - label_w - number_w - ROW_GAP).max(40.0);
     let changed = super::value_bar(ui, id, v, bar_w, ValueBar { label: "", ..bar });
+    crate::ui::kit::tips::called(name);
     let number = shown_number(*v, bar.decimals, bar.unit);
     let nw = ui.calc_text_size(&number)[0];
     theme::paint().add_text([x + width - nw, ty], ink(ui, theme::TEXT), &number);

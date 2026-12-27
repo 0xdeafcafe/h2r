@@ -7,8 +7,9 @@
 //! same place.
 use dear_imgui_rs::{Ui, WindowFlags};
 
-use super::{ActionGroup, segmented, segmented_width};
+use super::{ActionGroup, segmented_tips, segmented_width};
 use crate::theme::{self, ValueBar};
+use crate::ui::kit::tips;
 
 /// How a picture is framed.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -60,18 +61,20 @@ pub fn framing_items(row: &mut ActionGroup<'_>, id: &str, framing: &mut Framing,
     let ui = row.ui();
     let modes: Vec<String> = MODES.iter().map(|m| (*m).to_owned()).collect();
     let mut changed = false;
-    if let Some(i) = row.item(segmented_width(ui, &modes), |ui| segmented(ui, &MODES, &format!("{id}-framing"), framing.segment())) {
+    if let Some(i) = row.item(segmented_width(ui, &modes), |ui| segmented_tips(ui, &MODES, &["Shows the whole picture, as large as it fits", "Shows a pixel of the picture as one here"], &format!("{id}-framing"), framing.segment())) {
         *framing = if i == 0 { Framing::Fit } else { Framing::Scale(1.0) };
         changed = true;
     }
     let mut zoom = shown.clamp(ZOOM_LO, ZOOM_HI);
     let bar = ValueBar { label: "Zoom", lo: ZOOM_LO, hi: ZOOM_HI, decimals: 2, unit: "" };
     let words = percent(shown);
-    if row.labelled_bar(&format!("{id}-zoom"), &mut zoom, ZOOM_W, bar, Some(&words)) {
+    let zoomed = row.labelled_bar(&format!("{id}-zoom"), &mut zoom, ZOOM_W, bar, Some(&words));
+    tips::says(ui, "How large the picture is drawn, as a share of its own size");
+    if zoomed {
         *framing = Framing::Scale(zoom);
         changed = true;
     }
-    ui.set_item_tooltip("The scale the picture is drawn at: drag for another, or pick Fit or 100%");
+    tips::says(ui, "The scale the picture is drawn at: drag for another, or pick Fit or 100%");
     changed
 }
 

@@ -3,7 +3,7 @@
 //!
 //! - the last Save's receipt, with its journal change and the build's
 //!   applied, skipped, needs export and failed outcomes;
-//! - a draft a run that did not end left for the map: **Restore 3 unsaved
+//! - a draft of the map that was never saved: **Restore 3 unsaved
 //!   changes** or **Discard** (`App::restore_draft`, `discard_draft`);
 //! - a write into data other tags share: the tags named, **Edit both**
 //!   (remembered for the tab) or **Cancel** (`App::answer_shared`).
@@ -15,12 +15,13 @@ use dear_imgui_rs::Ui;
 use super::shared_band::{self, band};
 use crate::app::frame::Scope;
 use crate::app::graph::Address;
-use crate::app::tag_changes::SaveReceipt;
+use crate::app::tag_changes::{NEEDS, SaveReceipt};
 use crate::app::tag_doc::TagEntry;
 use crate::app::{Action, App};
 use crate::theme;
 use crate::ui::controls;
 use crate::ui::kit::button::Button;
+use crate::ui::kit::feedback::{self, Level};
 use crate::ui::screens::changes::moving::{Move, Rename};
 
 /// The bands' memory: the receipt closed, and the recovered draft's line
@@ -34,6 +35,13 @@ pub struct Bands {
     error: Option<String>,
 }
 
+/// The way to keep what no package can hold: its button and what it does.
+const EXPORT: (&str, &str) = if cfg!(feature = "native") {
+    ("Export map\u{2026}", "Writes the whole map to a file, with what no package can hold")
+} else {
+    ("Save a patched copy\u{2026}", "Downloads the whole map as a patched file, with what no package can hold")
+};
+
 /// `1 change`, `3 changes`.
 fn changes(n: usize) -> String {
     if n == 1 { "1 change".to_owned() } else { format!("{n} changes") }
@@ -41,7 +49,7 @@ fn changes(n: usize) -> String {
 
 /// The lines of a recovery file: a patch's `set` and `block` lines.
 fn lines_in(path: &std::path::Path) -> usize {
-    std::fs::read_to_string(path)
+    hostfs::read_to_string(path)
         .ok()
         .and_then(|text| ::workspace::parse_edits(&text).ok())
         .map_or(0, |edits| edits.iter().map(|(e, _)| e.set.len() + e.block.len()).sum())
@@ -73,7 +81,7 @@ pub fn receipt_lines(r: &SaveReceipt, name: &str) -> Vec<(&'static str, String, 
     if !r.needs_export.is_empty() {
         out.push((
             "warn",
-            format!("{} {} need Export map: {}", theme::icon::ALERT_TRIANGLE, r.needs_export.len(), r.needs_export.join("; ")),
+            format!("{} {} need {NEEDS}: {}", theme::icon::ALERT_TRIANGLE, r.needs_export.len(), r.needs_export.join("; ")),
             Act::ExportMap,
         ));
     }
@@ -94,7 +102,8 @@ pub fn bands(ui: &Ui, app: &mut App, st: &mut super::TagsUi, t: &TagEntry, actio
     recovered(ui, app, &mut st.bands);
     shared_band::draw(ui, app, t, actions);
     if let Some(why) = app.tag_refusal(t.id) {
-        band(ui, || crate::ui::states::failed(ui, "The edit was not made", why));
+        let words = format!("The edit was not made: {why}");
+        band(ui, || feedback::message(ui, Level::Error, &words, ui.content_region_avail()[0]));
     }
     receipt(ui, app, st);
 }
@@ -114,7 +123,7 @@ fn recovered(ui: &Ui, app: &mut App, b: &mut Bands) {
     };
     let mut answer = None;
     band(ui, || {
-        ui.text_colored(theme::WARN, "A run that did not end left a draft of this map.");
+        ui.text_colored(theme::WARN, "This map has a draft that was not saved.");
         let words = format!("Restore {} unsaved", changes(n));
         if Button::new("tag-draft-restore", &words, "Puts the draft back on the map's tags, one undo step a line").show(ui) {
             answer = Some(true);
@@ -200,7 +209,7 @@ fn receipt(ui: &Ui, app: &mut App, st: &mut super::TagsUi) {
                 Act::None => None,
                 Act::Show if r.change.is_some() => Some(("Show skipped", "Shows in Changes what was left out")),
                 Act::Show => Some(("Show in Changes", "Shows what was saved on the Changes page")),
-                Act::ExportMap => Some(("Export map\u{2026}", "Writes the whole map to a file, with what no package can hold")),
+                Act::ExportMap => Some(EXPORT),
                 Act::SaveAgain => Some(("Save again", "Tries what failed once more")),
             };
             if let Some((words, does)) = said

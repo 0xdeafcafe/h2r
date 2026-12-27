@@ -34,8 +34,9 @@
 //! - **Mode.** [`Mode::Mapping`] is the drawing above. [`Mode::Shaded`]
 //!   ([`shading`]) puts the draft in the slot it fills (base, detail or
 //!   bump, [`Role`], read from the bitmap's usage and name), lit by a key
-//!   light. Neither is the game's material program; the API and the bench
-//!   say why Rendered is not offered ([`RENDERED_UNAVAILABLE`]).
+//!   light. Neither is the game's material program.
+//! - **As in the game.** The open level's objects are drawn by the game's
+//!   own renderer, with the paint on them ([`game`]).
 //! - **Which user.** An explicit pick, else the object, render model or
 //!   shader the bitmap was opened from (the frame chain's links before it,
 //!   [`choose`]), else the window's last pick for the bitmap, else the
@@ -58,18 +59,20 @@ use super::anim::GraphKey;
 use super::art_reads::Got;
 use super::map_pack::Picture;
 use super::model_view::{self, Orbit, raster::Canvas};
+use super::object_picture::Stood;
 use super::tag_browse::AnyMap;
 use crate::api::models::seen::{self, Bases, Way};
 
 mod bands;
 mod far;
+mod game;
 mod shading;
 mod shared;
 mod skin;
 mod ways;
 pub(crate) use bands::{CM, Striped};
 pub(crate) use far::FarPaint;
-pub use shading::{Mode, RENDERED_UNAVAILABLE, Role, role_json, role_of};
+pub use shading::{Mode, NormalAxes, Role, role_json, role_of};
 pub(crate) use skin::{Marked, Met, Skin};
 pub(crate) use ways::{Sight, Ways, looks};
 
@@ -431,6 +434,9 @@ pub struct Worn {
     /// model calls each bone. A surface of the level has none.
     bones: Vec<u8>,
     names: Vec<Option<String>>,
+    /// The same as the game's renderer has it stand. Nothing for what that
+    /// does not draw this way: a surface of the level, a copy from far away.
+    stood: Vec<Stood>,
 }
 
 impl Worn {
@@ -450,6 +456,7 @@ impl Worn {
             bases,
             bones: model.model.vertices.iter().map(most).collect(),
             names: piece.node_names.clone(),
+            stood: vec![Stood::of(piece)],
         }
     }
 
@@ -1003,6 +1010,7 @@ impl App {
                     bases: Vec::new(),
                     bones: Vec::new(),
                     names: Vec::new(),
+                    stood: Vec::new(),
                 });
             }
             let ctx = Context::read(&mut map).map_err(|e| format!("the map's tags: {e}"));

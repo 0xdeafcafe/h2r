@@ -14,54 +14,40 @@
 //!   names, sizes and times every [`STAMP_EVERY`] and a new stamp drops
 //!   the cache.
 //!
-//! Code that writes and then reads the set in one call keeps
-//! [`super::assets::read_set`], which always reads.
+//! In the browser nothing outside the page writes its files, so there is no
+//! thread: the page says when they changed (`web::shell`).
+//!
+//! Code that writes and then reads the set in one call keeps [`read_set`],
+//! which always reads.
 
 use std::cell::{Cell, RefCell};
-use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
-use ::workspace::{CACHE_DIR, GameSet, PACKAGES_DIR};
+use ::workspace::GameSet;
 
 use super::App;
+#[cfg(feature = "native")]
+use watch::Watch;
+#[cfg(all(test, feature = "native"))]
+use watch::stamp;
+
+/// The set under `data_root`, read now: the game's own packages, then the
+/// user's. The page has none of the game's.
+pub fn read_set(data_root: &Path) -> GameSet {
+    #[cfg(feature = "native")]
+    let baked = boot::packages::baked().0;
+    #[cfg(not(feature = "native"))]
+    let baked = Vec::new();
+    GameSet::read(baked, data_root, &|_| true)
+}
 
 /// How often the background thread stamps the packages folder.
 pub const STAMP_EVERY: Duration = Duration::from_secs(1);
 
-/// The package folder's stamp: every file and folder under
-/// `<data>/packages` but the built maps' cache, by relative path, size
-/// and modified time. Any write, add, rename or removal changes it.
-pub fn stamp(data_root: &Path) -> u64 {
-    let root = data_root.join(PACKAGES_DIR);
-    let mut h = DefaultHasher::new();
-    let mut dirs = vec![root.clone()];
-    let mut entries: Vec<(PathBuf, u64, u128)> = Vec::new();
-    while let Some(dir) = dirs.pop() {
-        for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-            let path = e.path();
-            if dir == root && e.file_name() == CACHE_DIR {
-                continue;
-            }
-            let Ok(meta) = e.metadata() else { continue };
-            let modified = meta
-                .modified()
-                .ok()
-                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                .map_or(0, |d| d.as_nanos());
-            if meta.is_dir() {
-                dirs.push(path.clone());
-            }
-            let rel = path.strip_prefix(&root).unwrap_or(&path).to_path_buf();
-            entries.push((rel, meta.len(), modified));
-        }
-    }
-    entries.sort();
-    entries.hash(&mut h);
-    h.finish()
-}
+#[cfg(feature = "native")]
+mod watch;
 
 struct Entry {
     root: PathBuf,
@@ -70,41 +56,12 @@ struct Entry {
     set: Arc<GameSet>,
 }
 
-/// The background stamp of one data root.
-struct Watch {
-    root: PathBuf,
-    stamp: Arc<AtomicU64>,
-    stop: Arc<AtomicBool>,
-}
-
-impl Watch {
-    fn start(root: &Path) -> Self {
-        let stamp = Arc::new(AtomicU64::new(self::stamp(root)));
-        let stop = Arc::new(AtomicBool::new(false));
-        let (s, st, r) = (Arc::clone(&stamp), Arc::clone(&stop), root.to_path_buf());
-        let _ = std::thread::Builder::new()
-            .name("studio-package-stamp".into())
-            .spawn(move || {
-                while !st.load(Ordering::Relaxed) {
-                    std::thread::sleep(STAMP_EVERY);
-                    s.store(self::stamp(&r), Ordering::Relaxed);
-                }
-            });
-        Self { root: root.to_path_buf(), stamp, stop }
-    }
-}
-
-impl Drop for Watch {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-    }
-}
-
 /// The cached set and what it was read at.
 #[derive(Default)]
 pub struct Cache {
     entry: RefCell<Option<Entry>>,
     rev: Cell<u64>,
+    #[cfg(feature = "native")]
     watch: RefCell<Option<Watch>>,
     /// Sets read from disk (tests).
     pub(crate) reads: Cell<u64>,
@@ -113,12 +70,15 @@ pub struct Cache {
 impl Cache {
     /// The set under `root`, read when anything it depends on changed.
     pub fn get(&self, root: &Path, read: impl FnOnce(&Path) -> GameSet) -> Arc<GameSet> {
+        #[cfg(not(feature = "native"))]
+        let stamp = 0;
+        #[cfg(feature = "native")]
         let stamp = {
             let mut watch = self.watch.borrow_mut();
-            if watch.as_ref().is_none_or(|w| w.root.as_path() != root) {
+            if watch.as_ref().is_none_or(|w| w.root() != root) {
                 *watch = Some(Watch::start(root));
             }
-            watch.as_ref().map_or(0, |w| w.stamp.load(Ordering::Relaxed))
+            watch.as_ref().map_or(0, |w| w.now())
         };
         let rev = self.rev.get();
         let mut entry = self.entry.borrow_mut();
@@ -152,19 +112,21 @@ impl App {
     /// packages and the folders under the data root, read once per
     /// change (`app::package_set`).
     pub fn package_set(&self) -> Arc<GameSet> {
-        self.package_sets.get(&self.data_root(), super::assets::read_set)
+        self.package_sets.get(&self.data_root(), read_set)
     }
 
     /// Studio may have written under the data root: the cached package
     /// set is read again.
     pub fn packages_changed(&self) {
         self.package_sets.changed();
-        *self.edit_target_seen.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        self.forget_edit_target();
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests {
+    use ::workspace::{CACHE_DIR, PACKAGES_DIR};
+
     use super::*;
 
     fn temp(tag: &str) -> PathBuf {
@@ -227,7 +189,7 @@ mod tests {
         let cache = Cache::default();
         cache.get(&root, empty);
         // As the background thread does after an outside write.
-        cache.watch.borrow().as_ref().unwrap().stamp.fetch_add(1, Ordering::Relaxed);
+        cache.watch.borrow().as_ref().unwrap().outside_write();
         cache.get(&root, empty);
         assert_eq!(cache.reads.get(), 2);
         let _ = std::fs::remove_dir_all(root);

@@ -7,9 +7,10 @@ use dear_imgui_rs::Ui;
 
 use crate::app::{Action, App};
 use crate::theme;
+use crate::ui::kit::tips;
 
 pub(super) fn draw(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
-    if super::controls::action(ui, "New draft", "create-cinematic-draft") {
+    if tips::told(ui, super::controls::action(ui, "New draft", "create-cinematic-draft"), "Starts an empty cutscene script, kept here until it goes into a map") {
         app.new_cinematic_draft();
     }
     ui.same_line();
@@ -45,7 +46,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
     let mut title_changed = false;
     if let Some(draft) = app.cinematic_drafts.active.as_mut() {
         ui.set_next_item_width(-1.0);
-        title_changed = ui.input_text("##cinematic-draft-title", &mut draft.title).build();
+        title_changed = tips::told(ui, ui.input_text("##cinematic-draft-title", &mut draft.title).build(), "Title: what the draft is called in the list");
     }
     theme::section(ui, "Timeline");
     let source = app.cinematic_drafts.active.as_ref().map(|d| d.source.clone()).unwrap_or_default();
@@ -60,7 +61,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
                     event.call,
                     event.args.join(" ")
                 );
-                if ui.selectable_config(label).build() {
+                if tips::told(ui, ui.selectable_config(label).build(), "Script call: puts this line in the field below to edit, with its time in the scene") {
                     pick = Some(event.span);
                 }
             }
@@ -73,8 +74,8 @@ pub(super) fn draw(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
     let mut apply = false;
     if let Some(cue) = app.cinematic_drafts.cue.as_mut().filter(|c| c.draft == id) {
         ui.set_next_item_width(-1.0);
-        ui.input_text("##cinematic-cue", &mut cue.text).hint("Cue source").build();
-        apply = super::controls::action(ui, "Update cue", "update-cinematic-cue");
+        tips::told(ui, ui.input_text("##cinematic-cue", &mut cue.text).hint("Cue source").build(), "Cue: the script of the line picked above");
+        apply = tips::told(ui, super::controls::action(ui, "Update cue", "update-cinematic-cue"), "Writes this line back into the draft's script");
         if cue.edited() {
             ui.text_disabled("Compile, another cue or another draft writes this cue first");
         }
@@ -86,9 +87,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
     if theme::fold(ui, "Cinematic source", false)
         && let Some(draft) = app.cinematic_drafts.active.as_mut()
     {
-        source_changed = ui
-            .input_text_multiline("##cinematic-draft-source", &mut draft.source, [-1.0, 160.0])
-            .build();
+        source_changed = tips::told(ui, ui.input_text_multiline("##cinematic-draft-source", &mut draft.source, [-1.0, 160.0]).build(), "Script: the whole cutscene, in the game's script language");
     }
     // A cue nobody typed in follows the source; a typed one is kept, and
     // its write says so if the source moved under it.
@@ -101,7 +100,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
     if let Some(map) = scenario {
         let fit = app.cinematic_draft_fit();
         let off = fit.as_ref().err().map(String::as_str);
-        if super::controls::action_off(ui, &format!("Compile into {map}"), "install-cinematic-draft", off) {
+        if tips::told(ui, super::controls::action_off(ui, &format!("Compile into {map}"), "install-cinematic-draft", off), "Compiles the script and adds it to the open map, as an edit to save") {
             let _ = app.cinematic_draft_compile();
         }
         if let Err(why) = &fit {

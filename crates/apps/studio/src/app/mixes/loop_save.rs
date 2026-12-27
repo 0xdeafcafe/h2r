@@ -33,7 +33,6 @@ use super::super::audition::sound_named;
 use super::super::music::{self, LSND};
 use super::super::sound_replace::{NewTake, Placing, package_dir_in};
 use super::super::{App, package_doc};
-use super::edit::Edit;
 use super::open::leaf;
 use super::save::Saved;
 use super::{Around, PARTS, Takes};
@@ -113,7 +112,7 @@ impl Slot {
 
 /// What plays in a place.
 #[derive(Clone, Debug, PartialEq)]
-enum Has {
+pub(super) enum Has {
     None,
     /// A sound of the open level.
     Level(TagId),
@@ -139,6 +138,13 @@ impl Held {
 
     fn rows(&self, list: &str) -> usize {
         self.level_rows(list) + self.file.rows(list)
+    }
+
+    /// Whether what `into` says can be taken out of it: any but a track of
+    /// the level's own, or the only one.
+    fn lets_go(&self, into: Looping) -> bool {
+        let track = into.goes_round() && !into.alternate;
+        !track || (into.track >= self.level_rows(TRACKS) && self.rows(TRACKS) > 1)
     }
 
     /// Gives it a row `n` in `list`. Whether it had none.
@@ -252,6 +258,42 @@ impl App {
         }
     }
 
+    /// The path that a new sound of `held` goes by: `path`, unless it plays
+    /// another by that one, or one with more takes that it no longer plays is
+    /// there.
+    fn free_path(&self, package: &str, held: &Held, path: String) -> String {
+        let named = |n: usize| if n < 2 { path.clone() } else { format!("{path}_{n}") };
+        let plays = |p: &str| held.file.fields().any(|(field, _)| held.file.sound(field).is_some_and(|s| s.eq_ignore_ascii_case(p)));
+        (1..).map(named).find(|p| !plays(p) && self.new_sound_takes(package, p) < 2).unwrap_or_else(|| named(1))
+    }
+
+    /// The sounds that have the take `target` says of a looping sound: its
+    /// loop, and the start and the end where they have as many. Of one with
+    /// fewer, which take goes with which is not known.
+    pub(super) fn loop_sounds(&mut self, package: &str, target: &Target) -> Result<Vec<Has>, String> {
+        let into = target.looping.unwrap_or_default();
+        let held = self.loop_held(package, &target.tag)?;
+        let main = self.loop_has(&held, Slot::main(into));
+        let count = self.loop_takes(package, &main)?;
+        let mut out = Vec::new();
+        for slot in Slot::of(into) {
+            let has = self.loop_has(&held, slot);
+            if !out.contains(&has) && self.loop_takes(package, &has)? == count && self.loop_own(&has) <= target.permutation {
+                out.push(has);
+            }
+        }
+        Ok(out)
+    }
+
+    /// How many of its takes were added to none.
+    fn loop_own(&mut self, has: &Has) -> usize {
+        match has {
+            Has::None => 0,
+            Has::Level(tag) => self.sound_info(*tag).ok().and_then(|info| info.ranges.first().map(Vec::len)).unwrap_or(0),
+            Has::Own(_) => 1,
+        }
+    }
+
     /// How many takes there are of it, once `package` is built.
     fn loop_takes(&mut self, package: &str, has: &Has) -> Result<usize, String> {
         match has {
@@ -347,6 +389,8 @@ impl App {
         };
         Ok(Takes {
             count: self.loop_takes(package, &has)?,
+            own: self.loop_own(&has),
+            part: has != Has::None && held.lets_go(into),
             adds: true,
             saved: self.loop_saved_in(package, target),
             places: self.loop_places(&held),
@@ -402,7 +446,10 @@ impl App {
         let mut goes: Vec<(Slot, Has, usize, Wave)> = Vec::new();
         for (n, (slot, wave)) in Slot::of(into).into_iter().zip(waves).enumerate() {
             let had = self.loop_has(&held, slot);
-            let to = if had == Has::None { Has::Own(slot.path(&target.tag)) } else { had.clone() };
+            let to = match &had {
+                Has::None => Has::Own(self.free_path(&package, &held, slot.path(&target.tag))),
+                had => had.clone(),
+            };
             let takes = self.loop_takes(&package, &to)?;
             // A start or an end may have fewer takes than the loop: it is
             // given one with a new take of the loop, and else has its first.
@@ -510,23 +557,55 @@ impl App {
         Ok(Placing { class: ::workspace::import::class_name(info.class).map(str::to_owned), distance: reach, pitch_cents: None })
     }
 
-    /// Takes what sound `id` goes into out of its looping sound: a detail, or
-    /// the way out of an alternate. The sound itself stays, and `id` goes
-    /// nowhere.
+    /// Takes what sound `id` goes into out of its looping sound: a detail, the
+    /// way out of an alternate, an alternate with its way out, or a track that
+    /// the package added with all of its. The sounds themselves stay, and `id`
+    /// goes nowhere. The tracks after one are called one less.
     pub fn mix_loop_out(&mut self, id: u64) -> Result<(), String> {
         let mix = self.mixes.get(id)?;
         let named = mix.package.clone();
         let target = mix.project().target.clone().ok_or("it goes into no sound")?;
-        let into = target.looping.filter(|l| !l.goes_round());
-        let slot = Slot::main(into.ok_or("only a detail of a looping sound, or the way out of its alternate, is taken out")?);
+        let into = target.looping.ok_or("it goes into no looping sound")?;
         let package = self.save_package(named.as_deref())?;
         let mut held = self.loop_held(&package, &target.tag)?;
-        if self.loop_has(&held, slot) == Has::None {
+        if self.loop_has(&held, Slot::main(into)) == Has::None {
             return Err("the looping sound has nothing there yet".into());
         }
-        held.file.put_none(&slot.field());
+        let (n, rows) = (into.track, held.level_rows(TRACKS));
+        if !held.lets_go(into) {
+            return Err(match n < rows {
+                true => format!("track {} is the level's own, and only one that was added is taken out", n + 1),
+                false => "it is the looping sound's only track".to_owned(),
+            });
+        }
+        let (track, alternate) = (into.goes_round() && !into.alternate, into.goes_round() && into.alternate);
+        if track {
+            held.file.take_row(TRACKS, rows, n);
+        } else {
+            let back = alternate.then_some(Slot::Piece { track: n, segment: WAY_OUT });
+            for slot in Slot::of(into).into_iter().chain(back) {
+                if self.loop_has(&held, slot) != Has::None {
+                    held.file.put_none(&slot.field());
+                }
+            }
+        }
         self.loop_write(&package, &target.tag, &held)?;
         self.packages_changed();
-        self.mix_edit(id, Edit::Target(None), None).map(drop)
+        let now = |target_now: &mut Option<Target>| {
+            let Some(goes) = target_now.as_mut().filter(|t| t.tag.eq_ignore_ascii_case(&target.tag)) else { return };
+            let Some(l) = goes.looping.as_mut() else { return };
+            let of_track = l.detail.is_none() && l.track == n;
+            let gone = match (track, alternate) {
+                (true, _) => of_track,
+                (_, true) => of_track && l.alternate,
+                _ => *l == into,
+            };
+            if gone {
+                *target_now = None;
+            } else if track && l.detail.is_none() && l.track > n {
+                l.track -= 1;
+            }
+        };
+        self.mix_moved(&package, Vec::new(), &now, &|goes, _| Self::loop_stem(goes))
     }
 }

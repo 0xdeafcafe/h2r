@@ -11,8 +11,7 @@ use super::table::{Group, Line, Look, Sort, Table, fits, turned};
 use super::DID;
 use crate::app::changes_history::{DiffRow, Entry, author, time_of_day};
 use crate::app::changes_view::By;
-use crate::app::films;
-use crate::ui::console::copy_text;
+use crate::app::dates;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::lines::{self, Pick};
@@ -85,7 +84,7 @@ fn icon(e: &Entry) -> Icon {
 fn groups(mut entries: Vec<&Entry>, sort: Sort, now: u64) -> Vec<Group<String>> {
     let line = |e: &Entry| {
         let c = &e.change;
-        let time = if sort.is_some() { films::date_line(e.ms) } else { time_of_day(e.ms) };
+        let time = if sort.is_some() { dates::date_line(e.ms) } else { time_of_day(e.ms) };
         let cells = vec![c.name.clone(), author(&c.by).to_owned(), time, c.rows.len().to_string(), e.levels.clone()];
         Line { key: c.id.clone(), id: format!("changes-entry-{}", c.id), icon: icon(e), cells }
     };
@@ -104,7 +103,7 @@ fn groups(mut entries: Vec<&Entry>, sort: Sort, now: u64) -> Vec<Group<String>> 
     }
     let mut out: Vec<Group<String>> = Vec::new();
     for e in entries {
-        let day = films::day_heading(e.ms, now);
+        let day = dates::day_heading(e.ms, now);
         match out.last_mut().filter(|g| g.words == day) {
             Some(group) => group.lines.push(line(e)),
             None => out.push(Group { key: day.clone(), words: day, ..Group::plain(vec![line(e)]) }),
@@ -121,9 +120,9 @@ impl History {
     /// newest is open until another is.
     pub(super) fn read(&mut self, cx: &mut Cx<'_, '_>) {
         let all = cx.app.changes_history();
-        let now = films::now_ms();
+        let now = dates::now_ms();
         let page = &cx.app.changes_page;
-        let of = (Arc::clone(&all), page.find.clone(), page.by, self.sort, films::date_line(now).split(',').next().unwrap_or_default().to_owned());
+        let of = (Arc::clone(&all), page.find.clone(), page.by, self.sort, dates::date_line(now).split(',').next().unwrap_or_default().to_owned());
         let same = |was: &Of| Arc::ptr_eq(&was.0, &of.0) && (&was.1, was.2, was.3, &was.4) == (&of.1, of.2, of.3, &of.4);
         if !self.of.as_ref().is_some_and(same) {
             let shown = cx.app.changes_entries();
@@ -291,7 +290,7 @@ fn text_of(cx: &Cx<'_, '_>, text: &Result<Vec<String>, String>, pick: &mut Pick,
     };
     if pick.keys(ui, cx.focused) {
         let words = pick.of(all).unwrap_or(all).join("\n");
-        copy_text(ui, &words);
+        crate::ui::interact::set_system_text(ui, &words);
         crate::ui::toast::push("Copied");
     }
     lines::list(ui, "##changes-text", room, all.len(), false, None, |n| {

@@ -9,7 +9,7 @@ use crate::app::games::{EVOLVED_LEVEL, Said};
 use crate::app::{Action, App};
 use crate::ui::file_dialog::{FileDialog, NO_WINDOW};
 use crate::ui::kit::button::{Button, Tone};
-use crate::ui::screens::captures::parts::band;
+use crate::ui::screens::parts::facts::band;
 use crate::ui::screens::model::parts::words_in;
 use crate::ui::shell::Cx;
 

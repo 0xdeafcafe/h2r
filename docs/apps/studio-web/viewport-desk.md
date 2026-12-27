@@ -73,12 +73,12 @@ A function takes the least it needs:
 
 ### The tools
 
-A tool with a document of its own builds under `native`: block-out, sculpt, paint, cinematics, creatures, decals, Forge. The ground, the water, the sky, the lights, the squads, the events, the paths and the level's geometry build in both. `ViewportView::draw` calls them through one module with two files, and `viewport.rs` names neither.
+A tool with a document of its own builds under `native`: block-out, sculpt, paint, cinematics, decals, Forge. The ground, the water, the sky, the lights, the squads, the creatures, the events, the paths and the level's geometry build in both. `ViewportView::draw` calls them through one module with two files, and `viewport.rs` names neither.
 
 | File | Built | What it answers |
 |---|---|---|
 | `viewport/level_tools.rs` | `native` | each tool's marks, input and keys |
-| `viewport/no_tools.rs` | `web` | the same for the ground (`viewport/terrain_tool.rs`) and water (`viewport/water_tool.rs`, `pool_tool.rs`), the lights (`viewport/light_tool.rs`, `lighting.rs`), the squads (`viewport/encounters.rs`), the events (`viewport/event_tool.rs`), the paths (`viewport/path_tool.rs`), the level's geometry (`viewport/geometry_tool.rs`, over `bsp_area.rs`, `bsp_whole.rs` and `mesh_tool.rs`), and the time-of-day bar with the sun's handle (`viewport/daylight.rs`); of the rest, that none is in hand |
+| `viewport/no_tools.rs` | `web` | the same for the ground (`viewport/terrain_tool.rs`) and water (`viewport/water_tool.rs`, `pool_tool.rs`), the lights (`viewport/light_tool.rs`, `lighting.rs`), the squads (`viewport/encounters.rs`), the creatures (`viewport/creatures.rs`), the events (`viewport/event_tool.rs`), the paths (`viewport/path_tool.rs`), the level's geometry (`viewport/geometry_tool.rs`, over `bsp_area.rs`, `bsp_whole.rs` and `mesh_tool.rs`), and the time-of-day bar with the sun's handle (`viewport/daylight.rs`); of the rest, that none is in hand |
 
 `Desk`, `DeskMut`, `Stage` and `StageAction` leave out the same tools' fields, calls and variants under `web`. A tool turned on in the browser gets its lines in the second file, in the first one's order, and loses its `cfg`s. A tool's document goes through `ToolStore`: `app::desk::HostStore` answers it in both builds, over the page's own packages in the browser ([web-editor.md](web-editor.md#what-is-kept)).
 
@@ -105,7 +105,7 @@ A screen builds in the browser when it names only what these two files have. The
 |---|---|
 | Keyboard shortcuts | the native one |
 | The guide | the native one ([guide.md](../studio/design/guide.md#in-the-browser)), where a try is on the level that is open |
-| World | the native one, with the tools of `world::hand::all` the browser has: Select, Move, Rotate, Size, Place, Path, Volume, Ground, Paint's layers, Water, Sky, Fog, Light, Squad, Geometry, Building and Event. The rest stand in the strip as `world::hand::AWAY`, off, with the reason from `App::world_tool_off`. `World::picture` draws the page's own picture ("The picture") |
+| World | the native one, with every tool of `world::hand::all`. A part of one that needs the game, a bake or a package says "Not in the browser" where it would show. `World::picture` draws the page's own picture ("The picture") |
 | the Level pane | the native tree: every kind of placement, the trigger volumes and the bots' goals, with its search, its folds, its eyes and its menus. One row names what it leaves out |
 | Properties | the native ones of the level, of placements (one or many) and of a volume, a flag's area among them |
 | Home | `home/browser` |
@@ -116,6 +116,8 @@ A screen builds in the browser when it names only what these two files have. The
 | Effect | the native one: an effect on its timeline or as its fields, and a particle, a decal, a flare or a light alone (`app::effect_edit`, `app::fx`). The page's own device draws its particles as the game's draw does (`app::fx::render`, over `level_objects::particle_templates`). **Play it there** says "Not in the browser" |
 | Sound | the native one: a take of the disc or a file of the visitor's own as tracks, heard through the page's own output (`app::mixes`, `app/browser/{mix_files,audition_output}.rs`). Save downloads the finished WAV. Hear it in the game says "Not in the browser" |
 | Game type | the native one: the script with its check, its options, its problems and its scenarios. Presets and Map setup, Open in, and Reload into the game say "Not in the browser" ([game-types.md](../studio/design/game-types.md#in-a-browser)) |
+| Changes | the native one: the packages in the page's own files, what each changes, its history and the levels it reaches, with the dialogs that make and open one (`app::changes_view`, `app::package_stack`, `ui::package_dialogs`, `app/browser/{packages,pending_edits}.rs`; [web-editor.md](web-editor.md#packages)). **Show its folder** says that a page has none |
+| Package | the native one: what is in a package as cards, its words and its picture (`ui/screens/package/`). Send to a game, Sharing and Build every level say "Not in the browser" (`ui/screens/package/browser.rs`) |
 | the Library pane | the native one, over the open map's tags and the changed ones |
 
 What each waits for:
@@ -132,17 +134,18 @@ What each waits for:
 | Game type: presets as forms, Firefight's and Siege's places | the older panels they are in, and the map variants they save |
 | Squad: "In the game", **Ask Agent** | a running game, and an agent |
 | Ground: who climbs it, the ground in the built map | the block-out's base map, and a build of a map, which reads the whole disc. **Download the ground** hands over its file, which goes in a package at `sources/<map>/terrain.json` |
+| Creature: one of another level, its picture | a package brings the first in; the second is the model's own picture. Each stands as a mark ([creatures.md](../studio/creatures.md#in-a-browser)) |
 | Sky: the cloud layer, the planet and the light settings, and what a script does to the sun | tags of the map's sky and a running game's dials. The time bar has no cloud cover |
 | Paint: the pictures of the materials, and painting with things | the disc's textures, and the palettes of every map |
 | Water: the list of what the level came with, looks beyond the plain one | a running game lists the first, and its materials make the second. What is placed or drawn keeps its look, and a build uses it |
 | World: Scatter, Lean and Turn in Place, the pieces in the Library | the level palettes, which are read off every map of the disc. Place puts down a new entry of a kind; a tag is dragged out of the Library |
 | World: the structure, a structure of the player's pack | what a press picks of the structure is the running game's answer; the pack is a package |
-| Light: one with a look of its own, the baked light, one light alone, the surfaces that glow | the first is a new tag, which a package's build adds; a bake works on files beside the map; a running game has the other two. **Same as** puts down any light the level has. No light shines in the page's picture: each is a dot, and the picked one shows its reach |
-| World: the light button, frames a second, "In the game", what the game says of a field | the running game, and the level's art |
+| Light: one with a look of its own, the baked light and how it is drawn, two looks compared, the light of a room, one light alone, the surfaces that glow | the first is a new tag, which a package's build adds; a bake works on files beside the map; the rest are numbers of the game's picture or answers of a running game, and each band says so. **Same as** puts down any light the level has. No light shines in the page's picture: each is a dot, and the picked one shows its reach |
+| World: Retail or Evolve light, frames a second, "In the game", what the game says of a field | the running game. The light button shows the level in the light it came with, or in its plain colours |
 | Properties: the level's name, scripts and cinematics | the level cards and the two tools' documents |
-| Sound: its tracks saved, and a sound put into the game | a package to keep them in |
+| Sound: its tracks saved, and a sound put into the game | `app/mixes/save.rs`, which keeps a sound's tracks beside its package, and a package's build |
 | a sound's takes, levels and lip movements | the native **Wave** tab (`ui::sound`) |
-| Model: Shape, Bumps, Wrap and Bring clips | a package to keep what they make in |
+| Model: Shape, Bumps, Wrap and Bring clips | the documents they keep in a package, and a package's build, which adds what they make to a level |
 | Preview: Drive, Fire and Damage | the running game |
 
 ### Geometry in a page
@@ -152,7 +155,7 @@ What each waits for:
 | the level's parts, a part's mesh, the whole surface | a thread of its own (`app/side_reads.rs`) | `App::poll_reads` tries each read once a frame until its bytes are here ([web-editor.md](web-editor.md#bytes-read-on-demand)), and then the action that needed it runs again (`app/browser/side_reads.rs`). A long one is read a batch a frame, 48 parts of the level or 24 meshes (`Part` there), and the pane says how far it is |
 | how much opens | the whole level | up to 200,000 faces together (`WHOLE_FACES` in `app/browser/geometry.rs`, some 650 bytes a face). Of a larger level one part opens at a time |
 | the picture | the game's renderer | the level's triangles, without those of a part that has edits, and that part's mesh in their place (`viewport/edited_surface.rs`) |
-| Save | a `map-patch` item in the open package, or the map itself | the worker makes the patch, the page keeps it in Unsorted, and the level opens with it the next time ([web-editor.md](web-editor.md#saving)) |
+| Save | a `map-patch` item in the open package, or the map itself | the worker makes the patch, the page keeps it in the package saves go to, and the level opens with it the next time ([web-editor.md](web-editor.md#saving)) |
 
 ### What the page is sent
 
@@ -322,18 +325,51 @@ Plain data the game and the viewport share needs no trait and sits with the view
 
 | Part | Drawn |
 |---|---|
-| the level's shape, collision, navigation, volumes | yes, by `scenario_edit::render::Viewport`; the shape in grey, as Geometry has edited it |
-| the light of the hour | yes, on the level's shape and the ground (`app::environment::picture_light`): that of the level's own sky, else the time of day over the map's sun. No shadows |
+| the level's surfaces | yes, by their base maps and their lightmap ([below](#the-levels-art)); the level's shape in grey until they are read |
+| an area Geometry has edited | yes, in grey, in place of the art or the shape it was (`viewport/edited_surface.rs`) |
+| collision, navigation, volumes | yes, by `scenario_edit::render::Viewport` |
+| the light of the hour | yes, on the level and the ground (`app::environment::picture_light`): that of the level's own sky, else the time of day over the map's sun. No shadows |
 | the ground's sheet | yes, in the colours of its layers (`viewport/ground_picture.rs`), over the level's shape; the blocks a stroke changed are uploaded again |
 | the level's own sky, fog and mist | yes, by `level_picture::dress` and `level_picture::air`: the dome at 64 rows while a control is dragged and 512 at rest (a build's has more). A view with no perspective has none of them |
 | water | yes, by `level_picture::dress`, in the colour of its look, with its ripples and what it mirrors of the level's own sky. Placed water is a flat pool in one colour (`viewport/water_picture.rs`) |
-| the level's art | only when the session reads it (`Session::build_scenes`), through `level-picture` |
 | placements | as the viewport's marks; no models |
 | the sky model, lit objects | no: game crates draw them (`level_picture::GAPS`) |
 
-`Viewport::render_worn` draws them in this order: the level's shape and the ground, what the level wears, then every mark. What it wears reads the depth of the first and is hidden by it.
+`Viewport::render_worn` draws them in this order: the level and the ground, what the level wears, then every mark. What it wears reads the depth of the first and is hidden by it.
 
-The page's level has no art because `h2_web::scenario::open` turns `build_scenes` off and `record` keeps only the blocks that read touched. With it on, `record` also touches `native_world()` and `native_models()`, which are lazy, so the page finds their blocks; `Session::native_art` then reads them in one step on the page's thread, and `max_level_bytes` needs a new measurement.
+### The level's art
+
+`h2_web::scenario::open` reads a level without its art (`Session::build_scenes`). `app/browser/level_art.rs` reads it afterwards out of the open map and the disc ([bytes read on demand](web-editor.md#bytes-read-on-demand)), a part a frame while the World is on show, and hands `EditPicture` a picture three times:
+
+```text
+ structures ─> lightmap pages ─> 1  grey, in the baked light
+                                    └─> base maps, 64 texels ─> 2  its colours
+                                          └─> as large as fit ─> 3  the last
+```
+
+Each is a sketch, as the [first pictures](../studio/level-view.md) of the renderer's process are (`native_view::sketch`, `Shape::plain_sketch`): base map times lightmap by the renderer's fixed pass, which needs none of the game's material programs.
+
+| What | Most | Past it |
+|---|---|---|
+| structures (vertices and indices) | 48 MiB | the level stays its grey shape, and the log and the light button say why |
+| lightmap pages, decoded | 48 MiB | all of them no wider than 512, 256 or 128 texels |
+| base maps, decoded | 64 MiB | the same |
+
+The module's memory does not grow, hence the limits. The decoded copies go once they are uploaded.
+
+- **The hour.** The lightmap holds the light the level came with. With a sky of its own or another time of day, the art is drawn in its plain colours, and `Viewport::set_based_surface` lays the light of the hour over it.
+- **Edits.** An area with edits is left out of the art (`Viewport::leave_native_sections`) and drawn in grey as it is. Edits of tags made after the art was read do not show in it.
+- **The light button**, and Z with nothing to keep to an axis: the light, or the plain colours (`LevelLook::view`, Game or Flat).
+
+Missing beside the level as the game draws it:
+
+| Missing | Because |
+|---|---|
+| bump, detail and glowing layers, reflections, moving textures | they are the materials' programs |
+| the holes in fences and leaves | the alpha test is a program's too: such a face is solid |
+| glass, water and other see-through surfaces | drawn after the level by its later layers |
+| the level's own sky and fog | the sky model's loader is a game crate's |
+| objects, decals, decorators, shadows | the same. A placement is a mark |
 
 `ViewportView::draw` does not draw the level. Natively the running game or the [renderer's process](../studio/level-view.md) does: `ui/game_view.rs` shows its frame and hands over a `World` (the picture's place and the camera it was drawn from), and the viewport puts marks, gizmos and tools over it. `LevelView`, `Placements`, `follow_paint` and `upload_overlays` run only for `view.snapshot` (`draw_framed` in `crates/apps/studio/src/api/view.rs`).
 

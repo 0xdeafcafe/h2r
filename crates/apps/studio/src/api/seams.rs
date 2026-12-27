@@ -139,7 +139,7 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::colour_sets::ColourSets));
     // The effects family's tabs (rich editors, "Effects, particles,
     // decals and sky"): what each shows, and a level's placed decals.
-    api.register(Box::new(super::fx::Fx));
+    api.register(Box::new(super::fx::Fx::default()));
     // An effect as a timeline, and shaders as nodes and wires, read and
     // edited as documents (agent-api-methods-assets.md, "Effects and
     // shaders as documents").

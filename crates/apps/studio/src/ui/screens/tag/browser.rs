@@ -1,6 +1,6 @@
 //! What a tag's screen has in the browser where the native build reads the
-//! disc's pictures and sounds, the packages or a file: each part says that
-//! it is not here, and why, in the place it would be.
+//! disc's pictures and sounds, or a file: each part says that it is not
+//! here, and why, in the place it would be.
 
 use dear_imgui_rs::Ui;
 
@@ -14,7 +14,7 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::shell::Cx;
-use crate::ui::tags::{facts, keys};
+use crate::ui::tags::{facts, keep, keys};
 
 /// Over the fields of a tag whose kind has an editor of its own.
 pub(super) fn no_editor(ui: &Ui, t: &TagEntry) {
@@ -24,8 +24,8 @@ pub(super) fn no_editor(ui: &Ui, t: &TagEntry) {
 }
 
 /// The rows of the whole tag's menu that the page can do, and the ones that
-/// need a file or a package.
-pub(super) fn whole(ui: &Ui, app: &App, l: &Link, t: Option<&TagEntry>, actions: &mut Vec<Action>) {
+/// need a file. A tag that can be edited has `unsaved` changes.
+pub(super) fn whole(ui: &Ui, app: &mut App, l: &Link, t: Option<&TagEntry>, unsaved: Option<usize>, actions: &mut Vec<Action>) {
     let Address::Tag { key, .. } = &l.address else { return };
     let tag = key.to_string();
     let copy = |text: &str| interact::set_system_text(ui, text);
@@ -53,9 +53,11 @@ pub(super) fn whole(ui: &Ui, app: &App, l: &Link, t: Option<&TagEntry>, actions:
     let files = Some("Not in the browser: a tag's own file is read and written by h2studio");
     MenuRow::new("tag-export", "Take out as a file\u{2026}").does("Writes the tag to a file of its own").icon(Icon::Upload).off(files).show(ui);
     MenuRow::new("tag-import", "Read over this tag\u{2026}").does("Replaces the tag with one from a file").icon(Icon::Download).off(files).show(ui);
-    let kept = Some("Not in the browser: kept points are files of h2studio's");
-    MenuRow::new("tag-act-checkpoint", "Keep it as it is\u{2026}").does("Names the tag as it is now, to come back to").icon(Icon::Pin).off(kept).show(ui);
     let Some(t) = t else { return };
+    if let Some(unsaved) = unsaved {
+        menu::rule(ui);
+        keep::rows(ui, app, t.id, unsaved);
+    }
     menu::rule(ui);
     let (words, _) = facts(app, t);
     menu::group(ui, &format!("{words} \u{b7} {:#010x}", t.id.0));
@@ -75,35 +77,5 @@ pub(super) mod try_it {
             Kind::Damage => "It is hurt in the running game, and none runs beside the page. The Model screen's Damage wears it down here",
         };
         feedback::empty(cx.ui, "tag-preview-none", Icon::Play, "Not in the browser", why, None, room);
-    }
-}
-
-/// The dialog that says which levels a package's change is for.
-pub(super) mod levels {
-    use dear_imgui_rs::Ui;
-
-    use crate::app::App;
-
-    pub(in super::super) enum Levels {}
-
-    impl Levels {
-        pub(in super::super) fn of(_app: &App, _package: &str, _id: &str, _words: &str) -> Result<Self, String> {
-            Err("Not in the browser: the page has no packages".to_owned())
-        }
-    }
-
-    pub(in super::super) fn draw(_ui: &Ui, _app: &mut App, _ask: &mut Option<Levels>) {}
-}
-
-/// The History pane.
-pub(super) mod history {
-    use super::{Cx, Icon, TagEntry, feedback};
-
-    #[derive(Default)]
-    pub(in super::super) struct History;
-
-    pub(in super::super) fn draw(cx: &mut Cx<'_, '_>, _st: &mut History, _t: &TagEntry) {
-        let why = "It lists what packages saved, and the page has none. Undo takes back what you did here";
-        feedback::empty(cx.ui, "tag-history-none", Icon::Clock, "Not in the browser", why, None, cx.room);
     }
 }

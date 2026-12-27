@@ -20,10 +20,11 @@ use bitmap_edit::{BlendMode, Change, LayerId, MaskStart, Place};
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
+use super::models::seen::Way;
 use super::structure::opt_bool;
 use super::{MethodDef, P, Provider, Reply, RpcError, def, err};
 use crate::App;
-use crate::app::bitmap_preview::{Mode, RENDERED_UNAVAILABLE, Shape, Subject, User, role_json};
+use crate::app::bitmap_preview::{Mode, Shape, Subject, User, role_json};
 use crate::app::model_view::{Orbit, Preset};
 use crate::app::pixels::{Pen, Sides, View, tag_text};
 use crate::app::{Action, Doc, tag_api};
@@ -94,9 +95,9 @@ const VIEW: MethodDef = def(
 );
 const PREVIEW: MethodDef = def(
     m::BITMAP_PREVIEW,
-    "The Pixels bench's 3D preview: the document (edits included, alpha ignored) wrapped on an object of the shown map that draws the bitmap, or on a shape. `users` are the objects whose render model has a material whose shader names the bitmap (bitmap, shader, render model, object), objects first, then render models no object draws, then the level's surfaces (`surface`, the BSP's tag with the shader's path behind a `#`); the first 64 of `users_total`. `subject` picks what is drawn: a user's tag, `sphere`, `cube` or `plane`, `first` (the first user, else the plane) or `auto` (the default: the user the bitmap was opened from, else the bench's last pick for it, else the first); `why` says how an unpicked subject was chosen. `way` has the object as it is seen in one of the ways of pixels.seen (your hands, someone else's, on the ground, from far), and `player` says who holds it there. `from` (tags as `group:path`, nearest first) stands in for the frame chain the bitmap was opened along: the object, its render model or one of its shaders picks that user. The pick and the mode are the bench's too. `mode` `mapping` (the default) draws the draft's colour on every face of a material that names it, lit from the eye; `shaded` puts it in the slot it fills (`slot`: base, detail, bump or other, from the bitmap's usage and name), bump maps as tangent-space normals, under a key light. `look` `checker` draws squares in the bitmap's place and `stretch` colours each face by how wide the bitmap's pixels are on it (red wider than usual, blue narrower), both unlit; `lies` says it in numbers: the faces that show it, the pieces they hang together in, and the widest and narrowest its pixels are against the usual 1, and in `shared` what of it is worn in more places than one (`faces`; `all` of them; `most` places of one dot; `sides` when they are the two sides of a mirrored thing), null on ground it repeats over; with `at`, a pixel of it, `at` there has every place that is worn (nine at most). Neither mode is the game's material program: `rendered` says why that is not offered, `limits` what the mode leaves out. `yaw`, `pitch` (radians) and `zoom` (times the framing distance) turn the camera; `out` writes the picture as a PNG (outside Git). Drawn on the CPU, so it needs no GPU; faces of other materials keep their own base maps. `painted` counts the triangles of the materials that name the bitmap, `covered` the pixels the subject covers. With no map open there are no users and the shapes draw",
-    r#"{"tag?":"string (bitm:<path>; opened in Pixels when it is not the document)","subject?":"auto|first|sphere|cube|plane|<user tag>","way?":"hands|held|ground|far","player?":"integer","mode?":"mapping|shaded","look?":"own|checker|stretch","at?":"[x, y] (a pixel)","from?":"string|[string] (group:path, nearest first)","yaw?":"number","pitch?":"number","zoom?":"number","size?":"[w, h] (16 to 2048, default [480, 360])","out?":"string (a PNG path outside Git)"}"#,
-    r#"{"tag":"string","subject":"{kind:shape,shape}|{kind:user,tag}","why":"string|null","way":"hands|held|ground|far|null","from":"[string]","mode":"mapping|shaded","look":"own|checker|stretch","lies":"{faces,pieces,widest,narrowest,shared:{faces,all,most,sides,words}|null,at?:[{face,at}]}|{why}|null","renderer":"cpu-mapping|cpu-shaded","slot":"{role:base|detail|bump|other,usage:string|null,applied,how}","rendered":"{available:false,why}","limits":"[string]","users":"[{tag,group,name,model,materials,shaders,surface}]","users_total":"integer","shapes":"[string]","width":"integer","height":"integer","triangles":"integer","painted":"integer","covered":"integer","notes":"[string]","file?":"string","sha":"string (the picture's FNV-1a hash)"}"#,
+    "The Pixels bench's 3D preview: the document (edits included, alpha ignored) wrapped on an object of the shown map that draws the bitmap, or on a shape. `users` are the objects whose render model has a material whose shader names the bitmap (bitmap, shader, render model, object), objects first, then render models no object draws, then the level's surfaces (`surface`, the BSP's tag with the shader's path behind a `#`); the first 64 of `users_total`. `subject` picks what is drawn: a user's tag, `sphere`, `cube` or `plane`, `first` (the first user, else the plane) or `auto` (the default: the user the bitmap was opened from, else the bench's last pick for it, else the first); `why` says how an unpicked subject was chosen. `way` has the object as it is seen in one of the ways of pixels.seen (your hands, someone else's, on the ground, from far), and `player` says who holds it there. `from` (tags as `group:path`, nearest first) stands in for the frame chain the bitmap was opened along: the object, its render model or one of its shaders picks that user. The pick and the mode are the bench's too. `mode` `mapping` (the default) draws the draft's colour on every face of a material that names it, lit from the eye; `shaded` puts it in the slot it fills (`slot`: base, detail, bump or other, from the bitmap's usage and name), bump maps as tangent-space normals, under a key light; `game` is the game's own renderer on the open level's objects, with what is painted on them, saved or not: their glow, shine and bumps, in the light of view.object_light, `seconds` on the clock of what moves by itself in them (`swing` is how long that takes to come round), in its place the picture of the bench's mode and `rendered.why` when it cannot draw that. `look` `checker` draws squares in the bitmap's place and `stretch` colours each face by how wide the bitmap's pixels are on it (red wider than usual, blue narrower), both unlit; `lies` says it in numbers: the faces that show it, the pieces they hang together in, and the widest and narrowest its pixels are against the usual 1, and in `shared` what of it is worn in more places than one (`faces`; `all` of them; `most` places of one dot; `sides` when they are the two sides of a mirrored thing), null on ground it repeats over; with `at`, a pixel of it, `at` there has every place that is worn (nine at most). `rendered` says whether the game's renderer draws it, `limits` what the picture leaves out. `yaw`, `pitch` (radians) and `zoom` (times the framing distance) turn the camera; `out` writes the picture as a PNG (outside Git). `mapping` and `shaded` are drawn on the CPU, so they need no GPU; faces of other materials keep their own base maps. `painted` counts the triangles of the materials that name the bitmap, `covered` the pixels the subject covers. With no map open there are no users and the shapes draw",
+    r#"{"tag?":"string (bitm:<path>; opened in Pixels when it is not the document)","subject?":"auto|first|sphere|cube|plane|<user tag>","way?":"hands|held|ground|far","player?":"integer","mode?":"mapping|shaded|game","seconds?":"number (default 0)","look?":"own|checker|stretch","at?":"[x, y] (a pixel)","from?":"string|[string] (group:path, nearest first)","yaw?":"number","pitch?":"number","zoom?":"number","size?":"[w, h] (16 to 2048, default [480, 360])","out?":"string (a PNG path outside Git)"}"#,
+    r#"{"tag":"string","subject":"{kind:shape,shape}|{kind:user,tag}","why":"string|null","way":"hands|held|ground|far|null","from":"[string]","mode":"mapping|shaded|game","look":"own|checker|stretch","lies":"{faces,pieces,widest,narrowest,shared:{faces,all,most,sides,words}|null,at?:[{face,at}]}|{why}|null","renderer":"cpu-mapping|cpu-shaded|game","slot":"{role:base|detail|bump|other,usage:string|null,applied,how}","rendered":"{available,why:string|null}","light":"string|null","seconds":"number|null","swing":"number|null","limits":"[string]","users":"[{tag,group,name,model,materials,shaders,surface}]","users_total":"integer","shapes":"[string]","width":"integer","height":"integer","triangles":"integer","painted":"integer","covered":"integer","notes":"[string]","file?":"string","sha":"string (the picture's FNV-1a hash)"}"#,
     r#"{"subject":"cube","mode":"shaded","yaw":0.6,"out":"$OUT/preview.png"}"#,
 );
 
@@ -762,9 +763,11 @@ fn preview(app: &mut App, p: &P) -> Reply {
     }
     app.pixels_doc().map_err(no_doc)?;
     let users = app.bitmap_users(&tag).unwrap_or_default();
-    if let Some(m) = p.opt_str("mode")? {
-        app.bitmap_preview.mode = Mode::parse(m).ok_or_else(|| bad(format!("mode {m:?}: mapping or shaded")))?;
+    let game = p.opt_str("mode")? == Some("game");
+    if let Some(m) = p.opt_str("mode")?.filter(|_| !game) {
+        app.bitmap_preview.mode = Mode::parse(m).ok_or_else(|| bad(format!("mode {m:?}: mapping, shaded or game")))?;
     }
+    let seconds = p.opt_f32("seconds")?.unwrap_or(0.0).max(0.0);
     if let Some(v) = p.get("from") {
         let one = v.as_str().map(|s| vec![tag_text_any(s)]);
         let many = v.as_array().and_then(|a| a.iter().map(|s| s.as_str().map(tag_text_any)).collect::<Option<Vec<_>>>());
@@ -782,32 +785,44 @@ fn preview(app: &mut App, p: &P) -> Reply {
         Some(l) => look_of(l)?,
     };
     let at = p.get("at").map(|v| point(v, "at")).transpose()?;
+    if game && look != Look::Own {
+        return Err(bad("mode game draws the picture itself: leave look out"));
+    }
     let shown = app.bitmap_preview_as(size, look).map_err(bad)?;
-    let pic = &shown.picture;
-    let png = crate::app::plan_draft::encode_png(&pic.rgba, [pic.width, pic.height]).map_err(bad)?;
+    let still = game.then(|| app.bitmap_game_still(size, f64::from(seconds)));
+    let why = match &still {
+        Some(still) => still.as_ref().err().cloned(),
+        None => app.bitmap_in_game(size, None).err(),
+    };
+    let drawn = still.as_ref().and_then(|s| s.as_ref().ok());
+    let (rgba, [width, height]) = drawn.map_or((&shown.picture.rgba, [shown.picture.width, shown.picture.height]), |s| (&s.rgba, s.size));
+    let png = crate::app::plan_draft::encode_png(rgba, [width, height]).map_err(bad)?;
     let mut out = json!({
         "tag": tag,
         "subject": shown.subject.json(),
         "why": shown.why,
         "way": app.bitmap_way(&users).map(Way::id),
         "from": app.bitmap_preview_from(),
-        "mode": shown.mode.id(),
+        "mode": if drawn.is_some() { "game" } else { shown.mode.id() },
         "look": look.id(),
         "lies": lies(app, at),
-        "renderer": shown.mode.renderer(),
+        "renderer": if drawn.is_some() { "game" } else { shown.mode.renderer() },
         "slot": role_json(&shown.role, shown.usage),
-        "rendered": {"available": false, "why": RENDERED_UNAVAILABLE},
-        "limits": shown.mode.limits(),
+        "rendered": {"available": why.is_none(), "why": why},
+        "light": drawn.and_then(|s| s.light.as_ref()),
+        "seconds": drawn.map(|s| s.seconds),
+        "swing": drawn.and_then(|s| s.swing),
+        "limits": if let Some(s) = drawn { s.left_out.clone() } else { shown.mode.limits().iter().map(|l| (*l).to_owned()).collect() },
         "users": users.iter().take(USERS).map(|u| u.json()).collect::<Vec<_>>(),
         "users_total": users.len(),
         "shapes": Shape::ALL.iter().map(|s| s.id()).collect::<Vec<_>>(),
-        "width": pic.width,
-        "height": pic.height,
+        "width": width,
+        "height": height,
         "triangles": shown.triangles,
         "painted": shown.painted,
         "covered": shown.covered,
         "notes": shown.notes,
-        "sha": fnv(&pic.rgba),
+        "sha": fnv(rgba),
     });
     if let Some(file) = p.opt_str("out")? {
         write_png(file, &png)?;

@@ -1,0 +1,2 @@
+# Controls of the old panels that give no tooltip, by file (told.rs). Lines may
+# only fall.

@@ -72,14 +72,15 @@ Each has its own tab. **Views** are the switch at the right of its bar.
 | Picture | `bitm`, a new picture, a package's own | Paint, Wrap, Make, Form | Bitmaps, Pixels, New picture, image editor |
 | Rig | A character's or a weapon's bones | Bones, Weights, Pose, Grip | Pose, skeleton, VR grip |
 | Animation graph | `jmad` | Graph, List | Animation's graph |
-| Clip | One animation | Timeline, Check | camera track |
+| Clip | One animation | Timeline, Check | |
+| [Camera track](../camera-tracks.md#the-editor) | A package's `trak` | | Camera track |
 | Cinematic | A cinematic | Timeline, Curves | Cinematics page, drafts, theatre recordings |
 | Sound | `snd!`, `lsnd` | Wave, Loops, Lips | Sound editor, music, lip sync |
 | Voice | A character's voice | Lines, Set up | Voice document, new line |
 | Script | A level's scripts | Script, Events | Scripts tab |
 | Game type | A `.rules` file, a skull set, a campaign, Firefight, Siege | Rules, Presets, Map setup | Game type script, Presets, Game content, Game setup, Skulls, Campaigns |
 | Screen | A HUD, a menu, a font | Draw, Try | HUD, UI Screens, Fonts |
-| Text | Strings and names the game matches by | Strings, Names | Strings, map notes, string IDs |
+| [Text](strings.md) | The words of a level, a string table | Strings, Map labels | Strings, map notes |
 | Package | A package | Contents; Changes, History, Levels | Package, Changes, History, Patches |
 | Playlists | The playlists, Live's or a file's | | Playlists |
 | [Bots and training](training.md) | A clanker's training, the open level's matches | Training, Playtest, Superbounce | Playtest, Simulations, Director, Incursion |
@@ -174,7 +175,8 @@ and the file of the same name.
 | Model | `level_assets.rs`, `modeling/*`, `uv.rs` |
 | Picture | `textures.rs`, `pixels.rs`, `image_gen/*`, `new_asset/*`, `asset_maker.rs` |
 | Rig | `pose/*`, `vr_grip.rs` |
-| Animation graph, Clip | `screens/clip/`, `camera_track.rs` |
+| Animation graph, Clip | `screens/clip/` |
+| Camera track | built: `screens/camera_track/` |
 | Cinematic | `screens/cinematic/`, `cinematic_drafts.rs` |
 | Sound | `screens/sound/`, `screens/lips/`, `sound.rs`, `music.rs`, `dialog_sync.rs` |
 | Voice | `screens/voice/` |
@@ -184,7 +186,7 @@ and the file of the same name.
 | Skulls, Campaigns | built: `screens/setup/` |
 | Screen | `screens/hud/`, `hud.rs`, `font_edit.rs` |
 | UI screens | built: `screens/ui_screens/` |
-| Text | `text.rs` |
+| Text | built: `screens/strings/` |
 | Package | `screens/package/`, `screens/changes/`, `patches.rs`, `history.rs` |
 | Playlists | `screens/playlists/`, `playlist_table.rs` |
 | Bots and training | `training/`; the Director is still `console/director.rs` |

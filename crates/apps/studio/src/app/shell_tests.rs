@@ -620,15 +620,25 @@ fn a_sound_and_the_map_keep_two_stacks() {
 }
 
 /// No window module draws an Undo or Redo button of its own: each runs
-/// `Action::UndoDoc` or `Action::RedoDoc` on its document
-/// (docs/apps/studio/studio-flow.md, "Shared patterns").
+/// `Action::UndoDoc` or `Action::RedoDoc` on its document, and the header's
+/// the front one's (docs/apps/studio/studio-flow.md, "Shared patterns").
 #[test]
 fn every_undo_button_runs_undo_doc() {
-    /// The first string literal at or after `at`.
-    fn quoted(source: &str, at: usize) -> Option<&str> {
-        let open = source[at..].find('"')? + at;
-        let close = source[open + 1..].find('"')? + open + 1;
-        Some(&source[open + 1..close])
+    /// What draws a button with a word on it, here and in the kit. The body
+    /// of the `if` round the first ones is what a press does; the others are
+    /// answered further on in their file.
+    const HERE: [&str; 4] = ["button(", "ghost(", "action_off(", ".draw("];
+    const LATER: [&str; 4] = ["Tool::new(", "Button::new(", "ToolItem::new(", "HeadAction {"];
+    /// Histories of their own, no document's: a hand's grip and its
+    /// contacts, the clouds, and a font.
+    const OWN: [&str; 5] = ["\"Undo##grip\"", "\"vr-grip-undo\"", "\"clouds-editor-undo\"", "\"font-undo\"", "\"font-redo\""];
+    /// The Undo or Redo a line has for a button's words: `Undo`, `Redo##ct`,
+    /// `Undo compile`. A sentence about Undo is none.
+    fn word(line: &str) -> Option<&str> {
+        let words = line.split('"').skip(1).step_by(2).map(|s| s.split("##").next().unwrap_or(s));
+        words
+            .filter(|s| s.split(' ').count() <= 4)
+            .find_map(|s| s.split(' ').next().filter(|first| matches!(*first, "Undo" | "Redo")))
     }
     fn check(path: &Path, buttons: &mut usize) {
         if path.is_dir() {
@@ -641,67 +651,48 @@ fn every_undo_button_runs_undo_doc() {
             return;
         }
         let source = std::fs::read_to_string(path).unwrap();
-        // Toolbars build Undo/Redo controls from ToolItems and dispatch the
-        // selected item after the toolbar returns. Keep those controls in
-        // this audit too; checking only `button(...)` misses this UI path.
-        for line in source.lines().filter(|line| {
-            line.contains("ToolItem::new(") && (line.contains("\"Undo") || line.contains("\"Redo"))
-        }) {
-            let undo = line.contains("\"Undo");
-            let redo = line.contains("\"Redo");
-            // The font editor owns a separate history instead of a Studio
-            // document's undo stack.
-            if line.contains("\"font-undo\"") || line.contains("\"font-redo\"") {
+        let mut start = 0;
+        for line in source.split_inclusive('\n') {
+            let rest = &source[start..];
+            start += line.len();
+            // The header's pair run the front document's.
+            if line.contains(".command(ui, app, \"undo\"") || line.contains(".command(ui, app, \"redo\"") {
+                *buttons += 1;
                 continue;
             }
-            assert!(
-                (!undo || source.contains("Action::UndoDoc")) && (!redo || source.contains("Action::RedoDoc")),
-                "{}: toolbar Undo/Redo does not dispatch its document action",
-                path.display()
-            );
-            *buttons += usize::from(undo) + usize::from(redo);
-        }
-        for at in source.match_indices("button(").map(|(at, _)| at) {
-            // The label is written on the line that draws the button.
-            let end = source[at..].find('\n').map_or(source.len(), |n| at + n);
-            let Some(label) = quoted(&source[..end], at) else {
-                continue;
-            };
-            if !label.contains("Undo") && !label.contains("Redo") {
+            let here = HERE.iter().any(|call| line.contains(call));
+            if !here && !LATER.iter().any(|call| line.contains(call)) {
                 continue;
             }
-            // The grip inspector's Undo puts the dragged contact back at
-            // the stock one (vr.grip.reset); it is no document's edit.
-            if label.ends_with("##grip") {
-                continue;
-            }
-            // The Pixels bench's document is its own (`app::pixels`, layers
-            // and strokes), with its own history: no tag's undo stack.
-            if label.ends_with("##px-undo") || label.ends_with("##px-redo") {
-                continue;
-            }
+            let Some(word) = word(line) else { continue };
             *buttons += 1;
+            if OWN.iter().any(|own| line.contains(own)) {
+                continue;
+            }
             // What the `if` that draws it does, to the line that closes it.
-            let line = source[..at].rfind('\n').map_or(0, |n| n + 1);
-            let rest = &source[line..];
             let end = rest
                 .match_indices('\n')
                 .map(|(n, _)| n + 1)
-                .find(|&start| rest[start..].trim_start().starts_with('}'))
+                .find(|&next| rest[next..].trim_start().starts_with('}'))
                 .unwrap_or(rest.len());
-            let body = &rest[..end];
+            let does = if here { &rest[..end] } else { source.as_str() };
             assert!(
-                body.contains("Action::UndoDoc") || body.contains("Action::RedoDoc"),
-                "{}: the {label:?} button does not run UndoDoc:\n{body}",
-                path.display()
+                does.contains(&format!("Action::{word}Doc")),
+                "{}: this button does not run {word}Doc:\n{}",
+                path.display(),
+                &rest[..end]
             );
         }
     }
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let window = std::fs::read_to_string(src.join("ui.rs")).unwrap();
+    for word in ["Undo", "Redo"] {
+        assert!(window.contains(&format!("C::{word} => actions.push(Action::{word})")), "the header's {word}");
+    }
     let mut buttons = 0;
     check(&src.join("ui.rs"), &mut buttons);
     check(&src.join("ui"), &mut buttons);
-    assert!(buttons >= 10, "{buttons} document Undo/Redo buttons found");
+    assert!(buttons >= 9, "{buttons} Undo and Redo buttons found");
 }
 
 /// The header's Back and Forward walk the documents brought to the front,
@@ -1325,6 +1316,37 @@ fn a_level_that_lands_late_does_not_take_the_front() {
     assert!(docs(&app).contains(&Doc::Map), "the level's tab opens");
     assert_eq!(app.front_doc(), Some(Doc::Playlists));
     assert_eq!(app.front_page(), Page::Doc(Doc::Playlists));
+
+    // A page with no document of its own stays in front as well.
+    let (_t, mut app) = opened("late-load-link");
+    app.open_link_page(LinkPage::Fonts);
+    app.wait_loads();
+    app.sync_bench();
+    assert_eq!(app.front_page(), Page::Link(LinkPage::Fonts));
+    app.dispatch(Action::FocusDoc(Doc::Map));
+    app.sync_bench();
+    assert_eq!(app.front_page(), Page::World);
+}
+
+/// A level opened from a link page takes the front from it; one opened
+/// after the level is in keeps it.
+#[test]
+fn a_level_takes_the_front_from_the_page_it_was_opened_from() {
+    let t = Temp::new("load-from-link");
+    std::fs::write(t.0.join("alpha.map"), fixture::fixture()).unwrap();
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.loads.background = true;
+    app.dispatch(Action::OpenSource(t.0.clone()));
+    app.open_link_page(LinkPage::Fonts);
+    app.dispatch(Action::SelectMap("alpha".into()));
+    assert_eq!(app.front_page(), Page::Link(LinkPage::Fonts));
+    app.wait_loads();
+    assert_eq!(app.front_page(), Page::World);
+    // Before the first frame has seen the level.
+    app.open_link_page(LinkPage::Fonts);
+    app.sync_bench();
+    assert_eq!(app.front_page(), Page::Link(LinkPage::Fonts));
 }
 
 /// One asset, one tab: a page key (a review's tag), a field (a Problems

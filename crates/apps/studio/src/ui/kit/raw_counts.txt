@@ -8,10 +8,9 @@
 1 fields/shader.rs
 1 fields/table.rs
 8 fields/view_as_ui.rs
-8 ui.rs
+7 ui.rs
 7 ui/about.rs
 1 ui/asset_maker.rs
-22 ui/camera_track.rs
 1 ui/campaign_evolved_scan.rs
 1 ui/chain_row.rs
 3 ui/cinematic_drafts.rs
@@ -60,6 +59,5 @@
 2 ui/states.rs
 5 ui/tag_preview.rs
 5 ui/tag_preview/sound.rs
-18 ui/text.rs
 1 ui/toolbar.rs
 5 ui/uv.rs

@@ -13,7 +13,8 @@
 //! font, or the pose (its graph's document, `EditOwner::Doc(Doc::Tag(graph))`,
 //! its steps named "Undo Rotate l_forearm"), is the whole chain, and a step it lacks is off rather than taken
 //! from an editor behind the page. The VR page is the same with its own
-//! history ([`EditOwner::Vr`]). The Cinematics page is the cinematic's
+//! history ([`EditOwner::Vr`]), and so is the Strings page
+//! ([`EditOwner::Strings`]). The Cinematics page is the cinematic's
 //! history alone ([`EditOwner::Cinematic`]). The game type page's Presets lens is its
 //! own history (`App::presets_step`). A document drawn over the Engine bench
 //! (Skulls, Campaigns, the game type page, Game content) is its own stack,
@@ -62,6 +63,9 @@ pub enum EditOwner {
     /// The VR page's own history: the hold, the scope, the pacing, the
     /// buttons and the settings changed there (`app::vr_desk`).
     Vr,
+    /// The strings that are not saved (`app::string_drafts`), or the labels
+    /// on the map (`app::map_text`), while the page of either is in front.
+    Strings,
     /// The file of the package's HUD in front (`app::package_hud`).
     PackageHud,
     /// The saved clips, while the Captures page is in front
@@ -101,8 +105,13 @@ impl App {
         if self.vr_in_front() {
             return vec![EditOwner::Vr];
         }
+        if self.strings_in_front() {
+            // A string table's tab has the tag's own steps after those.
+            let tag = self.undo_target().map(EditOwner::Doc);
+            return std::iter::once(EditOwner::Strings).chain(tag).collect();
+        }
 
-        // Home and a link page (Strings, Session, Devices, ...) show no
+        // Home and a link page (Session, Devices, ...) show no
         // editor's stack: the tool behind them is not in front, so a step
         // from it reveals it first ([`Self::edit_run`]).
         if matches!(self.front_page(), super::shell::Page::Link(_)) {
@@ -184,6 +193,8 @@ impl App {
             EditOwner::Cinematic => self.cinematic_can(),
             EditOwner::Model => self.model_can(),
             EditOwner::Vr => (self.vr_desk.can_undo(), self.vr_desk.can_redo()),
+            EditOwner::Strings if self.map_text.front => self.map_text.can_step(),
+            EditOwner::Strings => self.string_drafts.can_step(),
             EditOwner::PackageHud => self.package_hud_front().map_or((false, false), |name| self.package_huds.can(&name)),
             EditOwner::Captures => self.films.can_step(),
             EditOwner::Tool(tool) => match tool {
@@ -233,7 +244,12 @@ impl App {
         // document stays an explicit choice, made in that document). Nor does it from a
         // document page holding unsaved edits it has no step for, nor from a
         // clip being matched, whose choices are no steps.
-        let own = self.fonts_in_front() || self.pose_in_front() || self.match_in_front() || self.vr_in_front() || self.front_doc_unstepped();
+        let own = self.fonts_in_front()
+            || self.pose_in_front()
+            || self.match_in_front()
+            || self.vr_in_front()
+            || self.front_page() == super::shell::Page::Link(super::shell::LinkPage::Strings)
+            || self.front_doc_unstepped();
         if front.is_some() || own {
             return front;
         }
@@ -285,6 +301,26 @@ impl App {
         matches!(self.front_page(), super::shell::Page::Link(super::shell::LinkPage::Vr))
     }
 
+    /// The Strings page is in front, or a string table on the strings it
+    /// holds, which is the same screen.
+    pub(crate) fn strings_in_front(&self) -> bool {
+        use super::shell::{LinkPage, Page};
+        match self.front_page() {
+            Page::Link(LinkPage::Strings) => true,
+            Page::Tag | Page::Doc(Doc::Tag(_)) => self.string_table().is_some(),
+            _ => false,
+        }
+    }
+
+    /// The path of the string table (`unic`) whose strings are in front.
+    pub(crate) fn string_table(&self) -> Option<&str> {
+        let link = self.frame.chain.current()?;
+        match &link.address {
+            super::graph::Address::Tag { key, .. } if key.group.0 == *b"unic" && link.lens == "primary" => Some(&key.path),
+            _ => None,
+        }
+    }
+
     /// The package's HUD in front, by its name.
     fn package_hud_front(&self) -> Option<String> {
         match self.flat_front() {
@@ -320,6 +356,7 @@ impl App {
             EditOwner::Model => self.front_tag_doc().map_or_else(|| "Model".to_owned(), |id| self.doc_title(Doc::Tag(id))),
             EditOwner::Cinematic => self.cinematics.selected.clone().unwrap_or_else(|| "Cinematics".to_owned()),
             EditOwner::Vr => "VR".into(),
+            EditOwner::Strings => "Strings".into(),
             EditOwner::PackageHud => self.package_hud_front().unwrap_or_else(|| "HUD".to_owned()),
             EditOwner::Captures => "Captures".into(),
             EditOwner::Tool(ToolKind::Scenario) => self.loaded_map().unwrap_or("Scenario").to_owned(),
@@ -368,6 +405,14 @@ impl App {
                     self.info(format!("{}: {name}", if undo { "Undid" } else { "Redid" }));
                 }
             }
+            Some(EditOwner::Strings) => {
+                let done = if self.map_text.front { self.map_text.step(undo) } else { Ok(self.string_drafts.step(undo)) };
+                match done {
+                    Ok(Some(name)) => self.info(format!("{}: {name}", if undo { "Undid" } else { "Redid" })),
+                    Ok(None) => self.edit_nothing(undo),
+                    Err(why) => self.error(why),
+                }
+            }
             Some(EditOwner::PackageHud) => {
                 if let Some(name) = self.package_hud_front()
                     && let Err(why) = self.package_step(&name, undo)
@@ -406,7 +451,7 @@ impl App {
             // The page in front, or nothing.
             EditOwner::Model => {}
             // It owns a step only while it is in front.
-            EditOwner::PackageHud | EditOwner::Captures => {}
+            EditOwner::PackageHud | EditOwner::Captures | EditOwner::Strings => {}
             EditOwner::Tool(tool) => self.bring_tool_forward(tool),
         }
         // A link page or Home in front still hides it: the one resolver
@@ -467,6 +512,8 @@ impl App {
             }
             EditOwner::Captures => self.films.step_name(undo).map(str::to_owned),
             EditOwner::Vr => self.vr_desk.step_name(undo).map(str::to_owned),
+            EditOwner::Strings if self.map_text.front => self.map_text.steps(undo).next().map(str::to_owned),
+            EditOwner::Strings => self.string_drafts.steps(undo).next().map(str::to_owned),
             _ => None,
         }
     }

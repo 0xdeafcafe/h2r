@@ -85,6 +85,7 @@ name: see-through, shine, or team colour.
 |---|---|
 | **Flat**, **Both**, **Model** | The picture, both, or what wears it. Tab goes to the next while the pointer is on either. Paint starts flat and Wrap with both, and each keeps its own |
 | A stroke | On either side, into the same layer. What is under the pointer has its ring on both |
+| The model | Is drawn as in the game while the open level has it: its glow, its shine and its bumps, with the paint on them ([level lights](../level-lights.md)). The light and the time are over it, as on the other pages; Space stops and starts what moves by itself on it. A plain shape, a surface of the level, the copy for far away and Wrap's squares and stretch have the plain picture |
 | **Both sides wear these dots** | At the foot of the model: where else the dot under the pointer is worn, and with the pointer on neither side, whether the picture is worn in more places than one. Every other place that wears the dot has a ring too. The pointer on these words outlines all that has another like it |
 | The bar between | Gives either side more room. A double click halves them |
 | A mark that is not put down | Is on the picture, so **Model** has both sides until it is |
@@ -120,9 +121,11 @@ differs from the lowest layer. `app::bitmap_preview::far` takes it to the small
 picture by its place on the thing, as the two models lie on their pictures each
 in its own way, and puts it there as one step in a layer called "From" and the
 picture's name. That picture is then unsaved like any other that was painted,
-and Save keeps both. `app::bitmap_preview::ways`
-draws them on the CPU, so paint that no map has yet is on them. What only the
-level wears has no such cards.
+and Save keeps both. The game's renderer draws the cards
+(`app::bitmap_preview::game`), held at the moment the clock is held at, and
+one of them follows each frame while the brush is down. **From far**, and all
+of them until the object is read, are `app::bitmap_preview::ways`' on the CPU.
+What only the level wears has no such cards.
 
 ## Who sees it
 

@@ -99,6 +99,9 @@ impl Worn {
             let bases = bases.get(n).cloned().unwrap_or_default();
             let mut one = Self::of_piece(&thing.0, Vec::new(), bases);
             (one.mesh.positions, one.mesh.normals) = posed(thing);
+            one.stood
+                .iter_mut()
+                .for_each(|s| s.nodes = Some(thing.1.clone()));
             let Some(whole) = &mut all else {
                 one.mesh.front = one.mesh.bounds();
                 one.painted.clone_from(&painted);
@@ -120,19 +123,25 @@ impl Worn {
                 .extend(one.others.into_iter().map(|(m, i)| (m | by, i)));
             let bases = one.bases.into_iter();
             whole.bases.extend(bases.map(|(m, p, i)| (m | by, p, i)));
+            whole.stood.extend(one.stood);
         }
         all.filter(|w| !w.mesh.triangles.is_empty())
     }
 }
 
 impl Sight {
-    fn of(stance: &Stance) -> Result<Self, String> {
+    fn of(way: Way, stance: &Stance) -> Result<Self, String> {
         let painted = match &stance.wears {
             Wears::Same(on) => on.clone(),
             _ => Vec::new(),
         };
         let nothing = || "Its model has no faces".to_owned();
-        let worn = Worn::standing(&stance.things, &stance.bases, painted).ok_or_else(nothing)?;
+        let mut worn =
+            Worn::standing(&stance.things, &stance.bases, painted).ok_or_else(nothing)?;
+        if way == Way::Far {
+            // The game's picture of it would be the near one's.
+            worn.stood.clear();
+        }
         Ok(Self {
             faces: stance.faces(),
             wears: stance.wears.clone(),
@@ -145,7 +154,7 @@ impl Sight {
 
     /// Where its small picture is taken from: your own eyes for what is in
     /// your hands.
-    fn camera(&self, way: Way, size: [u32; 2]) -> Camera {
+    pub(super) fn camera(&self, way: Way, size: [u32; 2]) -> Camera {
         if way == Way::Hands {
             return preview::first_person_camera(SIGHT.to_radians(), size);
         }
@@ -159,7 +168,7 @@ impl Ways {
         let each = seen
             .ways
             .into_iter()
-            .map(|(way, stance)| (way, stance.and_then(|s| Sight::of(&s))));
+            .map(|(way, stance)| (way, stance.and_then(|s| Sight::of(way, &s))));
         Self {
             object: seen.object,
             path: seen.path,
@@ -338,12 +347,14 @@ impl App {
     /// The small picture of each way of `ways`, `size` large. At most `most`
     /// that are not as the picture in front is now are drawn again, those
     /// that are the furthest behind first, and the others stay as they were.
-    /// And whether all are as they should be.
+    /// Those in `but` are drawn some other way. And whether all are as they
+    /// should be.
     pub(crate) fn bitmap_cards(
         &mut self,
         ways: &Arc<Ways>,
         size: [u32; 2],
         most: usize,
+        but: &[Way],
     ) -> Result<(Vec<(Way, Arc<Picture>)>, bool), String> {
         let now = self.pixels.canvas().ok_or("no picture is open")?;
         self.bitmap_preview.follow(now);
@@ -379,7 +390,7 @@ impl App {
             others_of(c.of.1) == Some(&c.others) && (is_now(c) || still(c, sight))
         };
         let mut behind: Vec<(u64, Way)> = Vec::new();
-        for (way, sight) in &ways.each {
+        for (way, sight) in ways.each.iter().filter(|(way, _)| !but.contains(way)) {
             let Ok(sight) = sight else { continue };
             match cards.iter().find(|c| c.of.1 == *way) {
                 Some(card) if held(card, sight) => {}
@@ -491,6 +502,11 @@ mod tests {
                 .count()
         };
         assert_eq!(wears(&both), wears(&alone));
+        // The game has each stand as it does here.
+        let nodes = |w: &Worn| w.stood.iter().map(|s| s.nodes.clone()).collect::<Vec<_>>();
+        assert_eq!(nodes(&alone), [Some(ground.things[0].1.clone())]);
+        assert_eq!(nodes(&both).len(), 2);
+        assert_ne!(nodes(&both)[0], nodes(&both)[1]);
         assert_eq!(both.others.len(), 2 * alone.others.len());
         assert!(!alone.bases.is_empty() && both.bases.len() == 2 * alone.bases.len());
         // It stands ten off, and looks the way it did.

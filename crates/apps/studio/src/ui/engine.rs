@@ -5,6 +5,7 @@
 //! section is drawn when it has data; until either has some, one quiet
 //! status line says what is awaited.
 use crate::theme;
+use crate::ui::kit::tips;
 use dear_imgui_rs::{TableColumnFlags, TableColumnWidth, Ui};
 
 use crate::app::App;
@@ -30,7 +31,7 @@ pub fn draw(ui: &Ui, app: &mut App) {
         let mut asks = Vec::new();
         for t in &toggles {
             let mut on = t.on;
-            if theme::checkbox(ui, &format!("{}##engine-{}", t.label, t.id), &mut on) {
+            if tips::told(ui, theme::checkbox(ui, &format!("{}##engine-{}", t.label, t.id), &mut on), "Draws this pass of the running game's picture, or leaves it out") {
                 let mode = if on { "on" } else { "off" };
                 asks.push(Ask::Set { id: t.id.clone(), mode: mode.to_owned() });
             }

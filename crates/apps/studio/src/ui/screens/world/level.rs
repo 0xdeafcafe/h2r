@@ -340,7 +340,7 @@ impl Tree<'_> {
         let (words, note) = if depth > 2 { (format!("#{i}"), String::new()) } else { (name.clone(), what) };
         let path = app.session.scenario().and_then(|s| s.tag_name(s.object_tag(kind, i)?.id)).unwrap_or_default();
         let selected = app.session.is_selected(entry);
-        let hit = Row::new(&id, &words).icon(icon).note(&note).tree(depth, None).selected(selected, self.focused).does(path).dim(!app.layers.placement(kind)).show(ui);
+        let hit = Row::new(&id, &words).icon(icon).note(&note).name_first().tree(depth, None).selected(selected, self.focused).does(path).dim(!app.layers.placement(kind)).show(ui);
         self.land(&id);
         if hit.opened {
             actions.push(Action::FocusSelected);
@@ -1082,7 +1082,8 @@ mod tests {
     #[test]
     fn what_the_items_put_down_is_counted_and_said() {
         assert_eq!(from_items(0, 8), "8 from items");
-        assert_eq!(from_items(3, 1_200), "3 + 1,200 from items");
+        assert_eq!(from_items(3, 1_200), "3 + 1200 from items");
+        assert_eq!(from_items(3, 12_000), "3 + 12,000 from items");
         let vehicles = where_from("Things to drive", 0, 8);
         assert_eq!(vehicles, "Things to drive. None is placed by hand: 8 come from Multiplayer items, each in its own game types");
         assert_eq!(where_from("Things to drive", 2, 1), "Things to drive, placed by hand. 1 more comes from Multiplayer items, each in its own game types");

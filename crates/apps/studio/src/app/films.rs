@@ -16,7 +16,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Instant, UNIX_EPOCH};
 
 use agent_proto::theater::{CameraMode, SeekSource, State};
 use serde_json::{Value, json};
@@ -30,6 +30,8 @@ pub mod png_meta;
 pub mod tests;
 
 pub use gallery::{Facets, Key, Only};
+
+pub use super::dates::{date_line, day_heading, local_time, now_ms, size_line};
 
 pub use super::shell::page::{FILM, LIBRARY, LIBRARY_REST, SHOT};
 
@@ -771,112 +773,6 @@ pub fn clock(seconds: f64) -> String {
     let s = seconds.max(0.0).floor() as u64;
     let (h, m, s) = (s / 3600, (s / 60) % 60, s % 60);
     if h > 0 { format!("{h}:{m:02}:{s:02}") } else { format!("{m}:{s:02}") }
-}
-
-/// Bytes as the Finder says them: `38.7 MB`.
-pub fn size_line(bytes: u64) -> String {
-    let b = bytes as f64;
-    match bytes {
-        0..1_000 => format!("{bytes} B"),
-        1_000..1_000_000 => format!("{:.0} KB", b / 1e3),
-        1_000_000..1_000_000_000 => format!("{:.1} MB", b / 1e6),
-        _ => format!("{:.2} GB", b / 1e9),
-    }
-}
-
-/// The local calendar day and time of Unix milliseconds:
-/// `(year, month 1-12, day, hour, minute)`.
-pub fn local_time(ms: u64) -> (i64, u32, u32, u32, u32) {
-    let secs = (ms / 1000) as i64;
-    #[cfg(unix)]
-    {
-        // SAFETY: localtime_r writes the whole tm it is given.
-        let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-        let t: libc::time_t = secs as libc::time_t;
-        if !unsafe { libc::localtime_r(&t, &mut tm) }.is_null() {
-            return (
-                i64::from(tm.tm_year) + 1900,
-                (tm.tm_mon + 1) as u32,
-                tm.tm_mday as u32,
-                tm.tm_hour as u32,
-                tm.tm_min as u32,
-            );
-        }
-    }
-    let days = secs.div_euclid(86_400);
-    let rest = secs.rem_euclid(86_400);
-    let (y, m, d) = civil(days);
-    (y, m, d, (rest / 3600) as u32, ((rest / 60) % 60) as u32)
-}
-
-/// The civil date of days since 1970-01-01 (Howard Hinnant's algorithm).
-pub(super) fn civil(days: i64) -> (i64, u32, u32) {
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
-    (yoe + era * 400 + i64::from(m <= 2), m, d)
-}
-
-const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-/// `3 Dec 2026, 10:11`.
-pub fn date_line(ms: u64) -> String {
-    if ms == 0 {
-        return "Unknown date".into();
-    }
-    let (y, m, d, h, min) = local_time(ms);
-    format!("{d} {} {y}, {h:02}:{min:02}", MONTHS[(m as usize).clamp(1, 12) - 1])
-}
-
-/// The heading of the day a row falls in: `Today`, `Yesterday`, else
-/// `Thursday 3 December` (with the year when it is not this one).
-pub fn day_heading(ms: u64, now_ms: u64) -> String {
-    if ms == 0 {
-        return "Unknown date".into();
-    }
-    let day = |ms: u64| {
-        let (y, m, d, ..) = local_time(ms);
-        (y, m, d)
-    };
-    let (y, m, d) = day(ms);
-    if (y, m, d) == day(now_ms) {
-        return "Today".into();
-    }
-    if (y, m, d) == day(now_ms.saturating_sub(86_400_000)) {
-        return "Yesterday".into();
-    }
-    const LONG: [&str; 12] = [
-        "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December",
-    ];
-    // 1970-01-01 was a Thursday.
-    let days = civil_days(y, m, d);
-    let weekday = ["Thursday", "Friday", "Saturday", "Sunday", "Monday", "Tuesday", "Wednesday"][days.rem_euclid(7) as usize];
-    let month = LONG[(m as usize).clamp(1, 12) - 1];
-    if y == day(now_ms).0 {
-        format!("{weekday} {d} {month}")
-    } else {
-        format!("{weekday} {d} {month} {y}")
-    }
-}
-
-/// Days since 1970-01-01 of a civil date.
-pub(super) fn civil_days(y: i64, m: u32, d: u32) -> i64 {
-    let y = if m <= 2 { y - 1 } else { y };
-    let era = y.div_euclid(400);
-    let yoe = y.rem_euclid(400);
-    let m = i64::from(m);
-    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + i64::from(d) - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
-}
-
-pub fn now_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
 /// What the browser or the API asks the film session to do

@@ -82,7 +82,8 @@ Each kind of item has one place, and none is listed in two (a test in
 | Open | the level picker ([Opening a level](#opening-a-level)) |
 | Save, Save all | the document in front, or every one with unsaved work |
 | Undo, Redo | as the Edit menu, naming the edit |
-| Play | plays the open level, and is lit and says **Playing** while the game has the pointer and keys. Its arrow lists the ways to play, and the box after it what you play as |
+| Play | plays the open level, and is lit and says **Playing** while the game has the pointer and keys. Its arrow lists the ways to play, and the box after it what you play as. With a package that changes the level its tooltip says `Play with <package>` and the list has **Without the package** ([With the package](editor-play.md#with-the-package)) |
+| Building, Game audio is off | beside Play: the package on its way in and how long it has taken; and, once a sound was saved from the level, that the game is silent, with **Turn on** |
 | Pause, Stop, Restart | the running game |
 | Rebuild the game | builds `h2` from your source and starts the game again on it (⌘B); lit while it builds, when a press stops the build. **Before and after** stands beside it once a build has run ([engine-loop.md](engine-loop.md)). It is there while the last game's `h2` came from a cargo target directory |
 | What waits on you | a restart or a reload that has to be asked for, as buttons with its words |
@@ -117,7 +118,7 @@ toolbar's right names the **working package**, the one every Save goes to
 | Amber | Saves go to Unsorted and it holds changes |
 | The first rows | The working package (marked), **Unsorted** and the five packages written last; a row's tooltip says `<n> changes · v<release>` |
 | **All packages...**, **Open Changes** | The [Changes page](design/changes.md) on the working package: every package in the order it loads, what the one shown changes, its history and the levels it reaches |
-| **New package...** | Names a package and makes it the working one |
+| **New package...** | Names a package and makes it the working one, or picks one there is (`ui/package_dialogs.rs`) |
 | **Save to** | Lists the other packages: one Save of every unsaved edit there, the working package left as it is (`App::save_all_to`). Off while nothing is unsaved |
 
 **Unsorted** is the local package `scratch` (`patch_store::SCRATCH_LABEL`),

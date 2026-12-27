@@ -12,6 +12,7 @@ use super::controls::{self, MenuItem, MenuRow};
 use super::toolbar;
 use crate::app::{Action, App};
 use crate::theme;
+use crate::ui::kit::tips;
 use crate::viewport::ViewportView;
 use crate::viewport::menus::Ask;
 use crate::viewport::modal::Kind;
@@ -243,7 +244,7 @@ fn pie_popup(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut 
         if controls::named_tool(ui, slot.label, slot.id, false) {
             picked = Some(i);
         }
-        ui.set_item_tooltip(slot.tip);
+        tips::says(ui, slot.tip);
         drop(off);
     }
     ui.set_cursor_screen_pos(origin);

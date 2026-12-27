@@ -2,9 +2,10 @@
 //! message. `push` queues one from anywhere in a frame; `draw` shows the
 //! newest for [`LIFE`] and drops it.
 use std::cell::RefCell;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use dear_imgui_rs::{StyleColor, Ui, WindowFlags};
+use timeline::host_clock::Instant;
 
 use crate::theme;
 

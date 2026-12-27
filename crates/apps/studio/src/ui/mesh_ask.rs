@@ -10,6 +10,7 @@ use super::controls;
 use crate::app::App;
 use crate::app::structure::overwrite_warning;
 use crate::theme::{self, ButtonKind};
+use crate::ui::kit::tips;
 
 const POPUP: &str = "Import a mesh###mesh-ask";
 
@@ -44,15 +45,15 @@ pub fn draw(ui: &Ui, app: &mut App) {
     let new_off = app.import_mesh_off();
     let replace_off = app.replace_structure_off();
     let (cancel, new_map, replace) = controls::action_group(ui, |row| {
-        let cancel = row.ghost("Cancel", "mesh-ask-cancel") || ui.is_key_pressed(Key::Escape);
+        let cancel = tips::told(row.ui(), row.ghost("Cancel", "mesh-ask-cancel"), "Leaves the map as it is") || ui.is_key_pressed(Key::Escape);
         let new_map = ask.new_map
             && match new_off {
-                None => row.button("New scenario", ButtonKind::Primary),
-                Some(why) => row.action_off("New scenario", "mesh-ask-new", Some(why)),
+                None => tips::told(row.ui(), row.button("New scenario", ButtonKind::Primary), "Makes a new map from this model and leaves the open one alone"),
+                Some(why) => tips::told(row.ui(), row.action_off("New scenario", "mesh-ask-new", Some(why)), "Makes a new map from this model and leaves the open one alone"),
             };
         let replace = match replace_off {
-            None => row.button("Replace structure", ButtonKind::Danger),
-            Some(why) => row.action_off("Replace structure", "mesh-ask-replace", Some(why)),
+            None => tips::told(row.ui(), row.button("Replace structure", ButtonKind::Danger), "Puts this model in place of the open level's walls and ground"),
+            Some(why) => tips::told(row.ui(), row.action_off("Replace structure", "mesh-ask-replace", Some(why)), "Puts this model in place of the open level's walls and ground"),
         };
         (cancel, new_map, replace)
     });

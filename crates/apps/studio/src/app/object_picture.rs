@@ -19,7 +19,8 @@
 //! it was until the new objects have all their pipelines, which the read
 //! builds: the compile workers have the lowest priority there is, and a level
 //! that loads leaves them next to nothing. The last few reads are kept, so an
-//! object that is gone back to is there at once.
+//! object that is gone back to is there at once. What is painted on their
+//! pictures shows with no read ([`painted`]).
 //!
 //! The browser's is its own (`app/browser/object_picture.rs`).
 
@@ -42,6 +43,7 @@ use super::model_view::{Posed, Shading, UNSAVED};
 use crate::viewport::Gpu;
 
 mod offscreen;
+mod painted;
 mod shared;
 
 pub(crate) use offscreen::{ASKED_PLAIN, Asked, Still, told};
@@ -58,6 +60,14 @@ pub(crate) struct Pictures {
     shared: shared::Shared,
     offscreen: offscreen::Offscreen,
     shapes: Shapes,
+}
+
+#[cfg(test)]
+impl Pictures {
+    /// How many frames of the game's renderer the window's pictures took.
+    pub(crate) fn frames(&self) -> u32 {
+        self.shared.frames()
+    }
 }
 
 /// The unsaved shapes of the open map's models.
@@ -159,6 +169,8 @@ pub(crate) struct Shot {
 #[derive(Clone, Debug, PartialEq)]
 struct Shows {
     number: u32,
+    /// How often its textures were painted.
+    painted: u64,
     shot: Shot,
     stood: Vec<Stood>,
     floor: FloorTexels,
@@ -329,6 +341,14 @@ impl ObjectPicture {
         self.draw(app, gpu, shot, &stood)
     }
 
+    /// `stood` as `shot` has them, read again as their map is edited. None
+    /// until they are read, and when the game's renderer refuses the first.
+    pub(crate) fn stands(&mut self, app: &mut App, gpu: &mut Gpu<'_>, shot: Shot, stood: &[Stood]) -> Option<TextureId> {
+        let objects: Vec<TagId> = stood.iter().map(|s| s.object).collect();
+        self.follow(app, &objects, gpu.ctx);
+        self.draw(app, gpu, shot, stood)
+    }
+
     /// The part that `posed` is, by itself, once the picture is of it as it
     /// is now. It does not run: it is one of a row of small ones.
     pub(crate) fn part(&mut self, app: &mut App, gpu: &mut Gpu<'_>, posed: &Posed, camera: Camera, size: [u32; 2]) -> Option<TextureId> {
@@ -366,10 +386,11 @@ impl ObjectPicture {
     /// refuses them, which the next [`Self::follow`] says.
     pub(crate) fn draw(&mut self, app: &mut App, gpu: &mut Gpu<'_>, shot: Shot, stood: &[Stood]) -> Option<TextureId> {
         let (Some((_, whole)), Some(ctx)) = (&self.whole, gpu.ctx) else { return None };
+        app.paint_objects(whole, &ctx.queue, false);
         let floor = app.object_light().floor;
-        let (number, swing) = {
+        let (number, painted, swing) = {
             let whole = lock(whole);
-            (whole.number, whole.swing(stood))
+            (whole.number, whole.painted.times, whole.swing(stood))
         };
         self.swing = swing;
         if swing.is_some() && shot.seconds.is_none() && app.object_clock.runs() {
@@ -378,7 +399,7 @@ impl ObjectPicture {
         // One in which nothing moves is the same at any time.
         let seconds = swing.map_or(0.0, |_| shot.seconds.unwrap_or_else(|| app.object_clock.now()));
         let shot = Shot { seconds: Some(seconds), ..shot };
-        let same = |s: &Shows| s.number == number && s.shot == shot && s.floor == floor && s.stood == stood;
+        let same = |s: &Shows| (s.number, s.painted) == (number, painted) && s.shot == shot && s.floor == floor && s.stood == stood;
         if !self.shows.as_ref().is_some_and(same) {
             match app.object_pictures.shared.take(ctx, whole, stood, &shot, &floor) {
                 Ok(taken) if taken.warming => {
@@ -390,7 +411,7 @@ impl ObjectPicture {
                 Ok(mut taken) => {
                     self.left_out = std::mem::take(&mut taken.left_out);
                     self.keep(gpu, &taken, shot.size.map(|v| v.max(1)));
-                    self.shows = Some(Shows { number, shot, stood: stood.to_vec(), floor });
+                    self.shows = Some(Shows { number, painted, shot, stood: stood.to_vec(), floor });
                 }
                 Err(Missed::Look(why)) => {
                     self.unshown = Some(why);

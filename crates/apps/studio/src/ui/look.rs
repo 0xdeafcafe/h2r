@@ -17,6 +17,7 @@ use crate::app::look::LookAction;
 use crate::app::map_pack::Picture;
 use crate::app::{Action, App};
 use crate::theme;
+use crate::ui::kit::tips;
 use crate::viewport::Gpu;
 
 /// The tallest a preview is drawn.
@@ -136,7 +137,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LookUi, id: &str, actions: &
         }
         let mut on = p.confirmed.contains(slot);
         let d = theme::off_if(ui, !open, "This proposal is already accepted or discarded");
-        if theme::checkbox(ui, &format!("Confirm outline##look-confirm-{slot}"), &mut on) {
+        if tips::told(ui, theme::checkbox(ui, &format!("Confirm outline##look-confirm-{slot}"), &mut on), "Says the outline sits on the surface it names, which Accept needs") {
             actions.push(Action::Look(LookAction::Confirm { proposal: id.to_owned(), slot: slot.clone(), on }));
         }
         d.end();

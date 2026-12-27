@@ -14,8 +14,8 @@ use super::super::slug::slug_of;
 use super::open::stem;
 use crate::web::start::Ask;
 
-/// Said of what reads or writes a package, or a file by its path.
-const NO_PACKAGES: &str = "Not in the browser: the page has no packages and opens a file through File > Open a sound";
+/// Said of what puts a sound in a package, or reads a file by its path.
+const NO_PACKAGES: &str = "Not in the browser: a sound is not put into a package here, and a file is opened through File > Open a sound";
 
 /// What a save handed over.
 #[derive(Clone, Debug, PartialEq)]
@@ -126,6 +126,10 @@ impl App {
     }
 
     pub fn mix_loop_out(&mut self, _id: u64) -> Result<(), String> {
+        Err(NO_PACKAGES.to_owned())
+    }
+
+    pub fn mix_take_out(&mut self, _id: u64) -> Result<(), String> {
         Err(NO_PACKAGES.to_owned())
     }
 
