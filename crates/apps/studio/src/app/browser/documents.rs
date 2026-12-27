@@ -156,6 +156,7 @@ impl App {
         self.forget_creatures();
         self.forget_level_file();
         self.events = Default::default();
+        self.scripts.forget_level();
         self.building_left();
         self.sync_tags();
         self.push_tag_patches();
@@ -177,6 +178,7 @@ impl App {
         self.forget_creatures();
         self.forget_level_file();
         self.events = Default::default();
+        self.scripts.forget_level();
         self.sync_tags();
         self.drop_level();
     }
@@ -221,6 +223,7 @@ impl App {
         self.forget_creatures();
         self.forget_level_file();
         self.events = Default::default();
+        self.scripts.forget_level();
         self.recent.clear();
         // Edits that were not saved stay in the map's draft, which is
         // offered when it opens again.

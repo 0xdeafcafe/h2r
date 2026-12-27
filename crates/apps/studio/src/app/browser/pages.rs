@@ -35,6 +35,10 @@ pub struct Tabs {
     front: Option<Doc>,
     /// The open tabs that have been in front, least recently first.
     history: Vec<Doc>,
+    /// The level's own pages open in the strip (its scripts).
+    level: Vec<Page>,
+    /// The one of them that shows while the level's tab is in front.
+    own: Option<Page>,
     /// The tool pages open in the strip, in the order they opened.
     links: Vec<LinkPage>,
     /// The tag tabs closed, the latest last.
@@ -114,23 +118,26 @@ impl App {
     }
 
     /// The page in front: the tool page the chain is on, else the front
-    /// tab's, the level's being World. With nothing open, Home.
+    /// tab's, the level's being World or the page of it that was opened over
+    /// it. With nothing open, Home.
     pub fn front_page(&self) -> Page {
         if let Some(page) = self.frame.chain.current().and_then(|l| LinkPage::of(&l.address)) {
             return Page::Link(page);
         }
         match self.tabs.front {
-            Some(Doc::Map) => Page::World,
+            Some(Doc::Map) => self.tabs.own.unwrap_or(Page::World),
             Some(doc) => Page::Doc(doc),
             None if self.tabs.has(Doc::Map) => Page::World,
             None => Page::Link(LinkPage::Home),
         }
     }
 
-    /// The strip: Home, the level, the tool pages and the tags.
+    /// The strip: Home, the level and its own pages, the tool pages and the
+    /// tags.
     pub fn strip_pages(&self) -> Vec<Page> {
         let mut pages = vec![Page::Link(LinkPage::Home)];
         pages.extend(self.tabs.has(Doc::Map).then_some(Page::World));
+        pages.extend(&self.tabs.level);
         pages.extend(self.tabs.links.iter().map(|&p| Page::Link(p)));
         pages.extend(self.tabs.open.iter().map(|t| t.doc).filter(|&d| d != Doc::Map).map(Page::Doc));
         pages
@@ -180,6 +187,7 @@ impl App {
         match page {
             Page::World | Page::Doc(Doc::Map) => "world".to_owned(),
             Page::Link(link) => link.key().to_owned(),
+            Page::Scripts => "scripts".to_owned(),
             Page::Doc(Doc::Tag(id)) => match self.tags.tag(id) {
                 Some(t) => Address::tag(&TagKey::new(t.group, &t.name)).to_string(),
                 None => format!("tag:{:#010x}", id.0),
@@ -238,6 +246,8 @@ impl App {
     /// front.
     pub(super) fn drop_level(&mut self) {
         self.tabs.open.retain(|t| t.doc != Doc::Map);
+        self.tabs.level.clear();
+        self.tabs.own = None;
         self.tabs.history.retain(|&d| d != Doc::Map);
         if self.tabs.front == Some(Doc::Map) {
             self.tabs.front = None;
@@ -546,6 +556,20 @@ impl App {
         if !self.tabs.has(Doc::Map) {
             return Err("no level is open".to_owned());
         }
+        self.tabs.own = None;
+        self.focus_doc(Doc::Map);
+        Ok(())
+    }
+
+    /// Bring `page` of the open level to the front, opening it.
+    fn open_level_page(&mut self, page: Page) -> Result<(), String> {
+        if !self.tabs.has(Doc::Map) {
+            return Err(format!("{} are the open level's: open the level first", self.page_title(page)));
+        }
+        if !self.tabs.level.contains(&page) {
+            self.tabs.level.push(page);
+        }
+        self.tabs.own = Some(page);
         self.focus_doc(Doc::Map);
         Ok(())
     }
@@ -554,6 +578,9 @@ impl App {
     pub fn open_page(&mut self, key: &str) -> Result<(), String> {
         if key == "world" {
             return self.open_world();
+        }
+        if key == "scripts" {
+            return self.open_level_page(Page::Scripts);
         }
         if let Some(id) = key.strip_prefix("material:").and_then(|id| id.parse().ok()) {
             self.open_doc(Doc::Material(id));
@@ -625,8 +652,12 @@ impl App {
         }
     }
 
-    /// The level's scripts and cinematics have no page here to close.
-    pub fn close_level_page(&mut self, _page: Page) {}
+    /// Take a page of the level's own off the strip. In front, it gives way
+    /// to the level.
+    pub fn close_level_page(&mut self, page: Page) {
+        self.tabs.level.retain(|&p| p != page);
+        self.tabs.own = self.tabs.own.filter(|&p| p != page);
+    }
 
     /// Home, if it is in front, gives way to what is behind it.
     pub(crate) fn leave_home(&mut self) {

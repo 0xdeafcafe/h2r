@@ -78,6 +78,8 @@ web = [
     "dep:path-array",
     # A game type's script, and the events of a level, which are lines of one.
     "dep:rules", "dep:firefight",
+    # A level's own scripts.
+    "dep:hs",
     # The fields of a light tag as a package has them.
     "dep:serde_yaml_ng",
     "dear-imgui-rs/wasm",

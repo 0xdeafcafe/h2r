@@ -201,3 +201,25 @@ fn file_names_and_changes_read_plainly() {
     assert_eq!(c.count(), 3);
     assert!(Changes::default().is_empty());
 }
+
+#[test]
+fn the_text_says_its_map_and_only_what_differs_is_compiled() {
+    let t = Temp::new("hs-edits");
+    let app = open(&t);
+    let l = app.scripts_loaded().unwrap();
+    let text = working_text(l);
+    assert_eq!(written_of(&text), Some(l.map.as_str()));
+    assert_eq!(written_of("(script static void helper)"), None);
+
+    let ctx = context(l, app.session.scenario());
+    let same = changes(l, &text, &ctx);
+    assert!(same.is_empty(), "{same:?}");
+    assert_eq!(edits(&text, &ctx, &same), "");
+
+    let text = text.replace("(invented_select door)", "(invented_wait 2)") + "\n(script static void extra\n  (invented_wait 1))\n";
+    let differs = changes(l, &text, &ctx);
+    assert_eq!((&differs.changed[..], &differs.added[..]), (&["helper".to_owned()][..], &["extra".to_owned()][..]));
+    let source = edits(&text, &ctx, &differs);
+    assert!(source.contains("helper") && source.contains("extra"), "{source}");
+    assert!(!source.contains("invented_all"), "main is as the map has it: {source}");
+}

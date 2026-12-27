@@ -283,6 +283,23 @@ impl Editor {
         front
     }
 
+    /// Whether the file `name` is a level's scripts, or a script listing.
+    pub fn takes_text(name: &str) -> bool {
+        crate::app::script_files::takes_text(name)
+    }
+
+    /// Such a file was picked or dropped.
+    pub fn text_came(&mut self, name: &str, bytes: &[u8]) {
+        self.app.text_came(name, bytes);
+    }
+
+    /// The level's scripts, in front.
+    pub fn show_scripts(&mut self) {
+        if let Err(why) = self.app.open_page("scripts") {
+            self.app.error(why);
+        }
+    }
+
     /// A picture was picked, for what asked for one.
     pub fn picture_came(&mut self, name: String, bytes: Vec<u8>) {
         self.app.picture_came(name, bytes);

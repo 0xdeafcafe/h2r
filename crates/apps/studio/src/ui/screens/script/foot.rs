@@ -1,20 +1,30 @@
 //! Along the foot: what is wrong with the text, what the running game
 //! answers, and the working copy an outside editor has.
 
-use dear_imgui_rs::{Key, Ui};
+#[cfg(feature = "native")]
+use dear_imgui_rs::Key;
+use dear_imgui_rs::Ui;
 
 use super::{Wrong, said_of, shown};
+#[cfg(feature = "native")]
 use crate::app::external::WorkingCopy;
 use crate::app::script_edit::{Outcome, Refusal, Report};
+#[cfg(feature = "native")]
 use crate::app::{Action, App, ScriptAction};
+#[cfg(feature = "native")]
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
+#[cfg(feature = "native")]
 use crate::ui::kit::field::TextField;
 use crate::ui::kit::findings::{self, Finding};
 use crate::ui::kit::icon::Icon;
+#[cfg(feature = "native")]
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::{size, space};
+#[cfg(feature = "native")]
+use crate::ui::kit::tokens::size;
+use crate::ui::kit::tokens::space;
 use crate::ui::kit::touch::{end_at, scroll};
+#[cfg(feature = "native")]
 use crate::ui::screens::parts::words_in;
 use crate::ui::shell::Cx;
 
@@ -85,9 +95,18 @@ pub(super) fn problems(cx: &mut Cx<'_, '_>, wrong: &[Wrong]) {
 /// An expression for the running game, and what it said.
 #[derive(Default)]
 pub(super) struct Game {
+    #[cfg(feature = "native")]
     expression: String,
 }
 
+#[cfg(not(feature = "native"))]
+impl Game {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
+        feedback::empty(cx.ui, "script-game-none", Icon::Console, "Not in the browser", "The running game works out an expression here, and a page can't reach one", None, cx.room);
+    }
+}
+
+#[cfg(feature = "native")]
 impl Game {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
         let (ui, room) = (cx.ui, cx.room);
@@ -123,6 +142,7 @@ impl Game {
 }
 
 /// The working copy of the level's scripts, when an editor has one.
+#[cfg(feature = "native")]
 pub(super) fn copy(app: &App) -> Option<&WorkingCopy> {
     let l = app.scripts_loaded().ok()?;
     app.scripts.external.as_ref().filter(|w| w.map == l.map)
@@ -130,10 +150,12 @@ pub(super) fn copy(app: &App) -> Option<&WorkingCopy> {
 
 /// Whether a script here asked for the last compile. When none did, it was
 /// of the working copy.
+#[cfg(feature = "native")]
 fn compiled_here(app: &App) -> bool {
     app.scripts.drafts.borrow().values().any(|d| d.asked.is_some_and(|a| a.compile == app.scripts.compiles))
 }
 
+#[cfg(feature = "native")]
 pub(super) fn working(cx: &mut Cx<'_, '_>) {
     let (ui, room) = (cx.ui, cx.room);
     let app = &*cx.app;

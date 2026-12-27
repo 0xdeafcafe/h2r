@@ -4,6 +4,7 @@
 //! right, and what is wrong with it, the running game's answers and the
 //! level's recordings along the foot.
 
+#[cfg(feature = "native")]
 mod ask;
 mod builtins;
 mod foot;
@@ -13,6 +14,7 @@ mod recordings;
 mod side;
 mod text;
 
+use crate::app::art_reads::is_reading;
 use crate::app::script_edit::{Outcome, Refusal};
 use crate::app::scripts::nav::code::Analysis;
 use crate::app::scripts::nav::{self, Asked, Draft, Goes, History, Key as DraftKey};
@@ -31,7 +33,26 @@ use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 const OPEN_IN: &str = "##script-open-in-list";
 /// The editors Open in names: its row, what it says, and the program.
+#[cfg(feature = "native")]
 const EDITORS: [(&str, &str, &str); 2] = [("script-in-code", "VS Code", "code"), ("script-in-zed", "Zed", "zed")];
+/// What the browser has for an editor on the computer: a file each way.
+#[cfg(not(feature = "native"))]
+const BY_FILE: [(&str, &str, &str, ScriptAction); 2] = [
+    ("script-download", "Download them", "Every script and global as one file, for an editor of your own", ScriptAction::Download),
+    ("script-bring", "Bring a file back", "Compiles what the file changes, or adds, into the level as one step to undo", ScriptAction::BringBack),
+];
+const OPENS_IN: &str = if cfg!(feature = "native") {
+    "Writes every script to a file and opens it in an outside editor. What is saved there comes back here"
+} else {
+    "Every script as a file for an editor of your own, and back"
+};
+#[cfg(not(feature = "native"))]
+const NO_CHAT: &str = "Not in the browser: the Chat is a program on the computer";
+const SAVES: &str = if cfg!(feature = "native") {
+    "Compiles it into the level as one step to undo. Saving the level writes it to its file"
+} else {
+    "Compiles it into the level as one step to undo. File > Save patched copy gives you the level with it"
+};
 /// The room under a page that did not read, for why.
 const WHY_H: f32 = 72.0;
 
@@ -123,6 +144,7 @@ fn shown<R>(app: &App, f: impl FnOnce(&Loaded, &Entry, &mut Draft) -> R) -> Opti
 enum Send {
     Check,
     Save,
+    #[cfg(feature = "native")]
     Test,
 }
 
@@ -131,6 +153,7 @@ fn send(app: &App, actions: &mut Vec<Action>, what: Send) {
         let source = d.text.clone();
         d.asked = Some(Asked { compile: app.scripts.compiles + 1, revision: d.revision, apply: what != Send::Check });
         actions.push(Action::Script(match what {
+            #[cfg(feature = "native")]
             Send::Test => ScriptAction::ApplyToTest { source },
             _ => ScriptAction::Compile { source, apply: what == Send::Save },
         }));
@@ -156,6 +179,7 @@ pub(super) struct Scripts {
     builtins: builtins::Builtins,
     game: foot::Game,
     recordings: recordings::Recordings,
+    #[cfg(feature = "native")]
     ask: ask::Ask,
     new: new::New,
     history: History,
@@ -181,6 +205,7 @@ impl Scripts {
             self.list.follow = on.map(|e| e.source.item);
             self.of.clone_from(&key);
             self.wrong.clear();
+            #[cfg(feature = "native")]
             self.ask.clear();
         }
         let mut drafts = app.scripts.drafts.borrow_mut();
@@ -205,6 +230,10 @@ impl Scripts {
     fn nothing(&mut self, cx: &mut Cx<'_, '_>) -> bool {
         let (ui, room) = (cx.ui, cx.room);
         match has_any(cx.app) {
+            Err(why) if is_reading(&why) => {
+                feedback::empty(ui, "scripts-reading", Icon::Script, "Reading the level's scripts", "", None, room);
+                true
+            }
             Err(why) => {
                 let [x, y] = ui.cursor_screen_pos();
                 let hint = why.split_inclusive(". ").next().unwrap_or(&why).trim_end();
@@ -262,30 +291,47 @@ impl Scripts {
         let pressed = Tool::new("script-insert", Icon::Insert, "Insert", "Finds a function, a script or a name and puts it in at the cursor").more().off(none).show(ui);
         self.text.insert(ui, cx.app, pressed);
         bar::next(ui);
-        let pressed = Tool::new("script-ai", Icon::Chat, "Ask AI", "Asks the Chat to change it. It runs on your Rush account").more().off(none).show(ui);
-        self.ask.show(ui, cx.app, cx.actions, pressed);
+        let ask = Tool::new("script-ai", Icon::Chat, "Ask AI", "Asks the Chat to change it. It runs on your Rush account").more();
+        #[cfg(feature = "native")]
+        {
+            let pressed = ask.off(none).show(ui);
+            self.ask.show(ui, cx.app, cx.actions, pressed);
+        }
+        #[cfg(not(feature = "native"))]
+        ask.off(Some(NO_CHAT)).show(ui);
         bar::gap(ui);
-        let does = "Writes every script to a file and opens it in an outside editor. What is saved there comes back here";
-        if Tool::new("script-open-in", Icon::Open, "Open in", does).more().off(unread).show(ui) {
+        if Tool::new("script-open-in", Icon::Open, "Open in", OPENS_IN).more().off(unread).show(ui) {
             menu::open_below(ui, OPEN_IN, false);
         }
         if let Some(_list) = menu::popup(ui, OPEN_IN) {
+            #[cfg(feature = "native")]
             for (id, words, program) in EDITORS {
                 if MenuRow::new(id, words).does("Opens them at the script shown").show(ui) {
                     cx.actions.push(Action::Script(ScriptAction::OpenInEditor(Some(program))));
                 }
             }
+            #[cfg(not(feature = "native"))]
+            for (id, words, does, act) in BY_FILE {
+                if MenuRow::new(id, words).does(does).show(ui) {
+                    cx.actions.push(Action::Script(act));
+                }
+            }
         }
         bar::next(ui);
-        let off = none.or(cx.app.can_apply_script_to_test().err());
-        if Tool::new("script-test", Icon::Play, "Put it in the test", "Saves it to the level and loads the level again in the running test").off(off).show(ui) {
+        let off = cx.app.can_apply_script_to_test().err();
+        let off = if cfg!(feature = "native") { none.or(off) } else { off };
+        let pressed = Tool::new("script-test", Icon::Play, "Put it in the test", "Saves it to the level and loads the level again in the running test").off(off).show(ui);
+        #[cfg(feature = "native")]
+        if pressed {
             send(cx.app, cx.actions, Send::Test);
         }
+        #[cfg(not(feature = "native"))]
+        let _ = pressed;
     }
 }
 
 fn save(off: Option<&str>) -> Button<'_> {
-    Button::new("script-save", "Save to the level", "Compiles it into the level as one step to undo. Saving the level writes it to its file")
+    Button::new("script-save", "Save to the level", SAVES)
         .tone(Tone::Primary)
         .beside_field()
         .off(off)
@@ -358,6 +404,7 @@ impl Screen for Scripts {
         if app.recordings_loaded().is_ok_and(|rows| !rows.is_empty()) {
             all.push(Pane::new("recordings", "Recordings", Icon::Record, Place::Foot));
         }
+        #[cfg(feature = "native")]
         if foot::copy(app).is_some() {
             all.push(Pane::new("copy", "Working copy", Icon::Open, Place::Foot));
         }
@@ -379,6 +426,7 @@ impl Screen for Scripts {
             "scripts" => some(unsaved(app)).map(|n| format!("{n} to save")),
             "problems" => some(self.wrong.len()),
             "recordings" => app.recordings_loaded().ok().and_then(|rows| some(rows.len())),
+            #[cfg(feature = "native")]
             "copy" => foot::copy(app).and_then(|w| some(w.changes.count())),
             _ => None,
         }
@@ -393,6 +441,7 @@ impl Screen for Scripts {
             "problems" => foot::problems(cx, &self.wrong),
             "game" => self.game.draw(cx),
             "recordings" => self.recordings.draw(cx),
+            #[cfg(feature = "native")]
             "copy" => foot::working(cx),
             _ => {}
         }

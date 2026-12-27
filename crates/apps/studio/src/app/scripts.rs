@@ -11,6 +11,11 @@
 //! documentation listing the user points at (`hs::Naming`). "Open in VS
 //! Code" and "Open in Zed" write the scripts as a working copy
 //! (`app::external`).
+//!
+//! The browser reads them from the disc the page has, once their bytes are
+//! here ([`super::art_reads::READING`] until then). What needs a running
+//! game or another program is the native build's, and
+//! `app/browser/scripts.rs` has what the page does in its place.
 
 pub mod nav;
 
@@ -131,6 +136,7 @@ pub struct ScriptsTool {
     /// The script documentation listing to name builtins from.
     pub doc_path: Option<PathBuf>,
     /// The working copy an outside editor has (`app::external`).
+    #[cfg(feature = "native")]
     pub external: Option<super::external::WorkingCopy>,
     /// The tables as the map holds them and the undo stack of compiles
     /// (`app::script_edit`); none when the scripts did not read.
@@ -141,7 +147,10 @@ pub struct ScriptsTool {
     pub compiles: u64,
     /// The last expression sent to the paired game (`hs.eval`) and what
     /// it answered, as one line, or why it did not.
+    #[cfg(feature = "native")]
     pub evaluated: Option<(String, Result<String, String>)>,
+    /// The definition that was shown, while the scripts are read again.
+    shown: Option<nav::Key>,
 }
 
 /// A Scripts tool command.
@@ -155,7 +164,17 @@ pub enum ScriptAction {
     SetDoc(Option<PathBuf>),
     /// Write the working copy and open it in `code`, `zed` or (`None`)
     /// any editor, at the shown definition.
+    #[cfg(feature = "native")]
     OpenInEditor(Option<&'static str>),
+    /// Every script and global as a file the visitor's own editor opens.
+    #[cfg(not(feature = "native"))]
+    Download,
+    /// Ask the page for such a file, to compile what was changed in it.
+    #[cfg(not(feature = "native"))]
+    BringBack,
+    /// Ask the page for a script listing to name builtins from.
+    #[cfg(not(feature = "native"))]
+    PickDoc,
     /// Compile `source` into the map's tables (one undo step), or (not
     /// `apply`) only check it.
     Compile { source: String, apply: bool },
@@ -164,24 +183,41 @@ pub enum ScriptAction {
     /// Read the open map's scripts again, after they did not read.
     Reread,
     /// Compile the current draft and reload this scenario in the Studio test.
+    #[cfg(feature = "native")]
     ApplyToTest { source: String },
+    #[cfg(feature = "native")]
     ApplyWorkingToTest,
     /// Compile the definitions the working copy changed or added.
+    #[cfg(feature = "native")]
     CompileWorking,
     /// Undo (or redo) the last compile.
     CompileUndo { redo: bool },
     /// Play the recording `name` on `player`'s unit in the paired game
     /// and keep the path it takes (`recording.play`).
+    #[cfg(feature = "native")]
     PlayRecording { name: String, player: u16 },
     /// Open the Chat and send its session `message` (the script editor's
     /// Ask AI).
+    #[cfg(feature = "native")]
     AskChat { message: String },
     /// An Agent request's button: Send, Roll back, One undo step, End
     /// (`app::agent_edit`).
+    #[cfg(feature = "native")]
     Agent(super::agent_edit::AgentAction),
     /// Evaluate an expression in the paired game (`hs.eval`); `ty` names
     /// the result's type where the expression's own is not fixed.
+    #[cfg(feature = "native")]
     Eval { expression: String, ty: Option<String> },
+}
+
+impl ScriptsTool {
+    /// Another level opens in the page, or none: what was typed stays, and
+    /// the listing.
+    #[cfg(not(feature = "native"))]
+    pub(super) fn forget_level(&mut self) {
+        let was = std::mem::take(self);
+        (self.drafts, self.doc_path, self.compiles) = (was.drafts, was.doc_path, was.compiles);
+    }
 }
 
 impl Loaded {
@@ -334,7 +370,7 @@ fn tag_id_matches(link: &Link, name: &str) -> bool {
 }
 
 fn read_doc(path: &Path) -> Result<ScriptDoc, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let bytes = hostfs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     ScriptDoc::parse(&String::from_utf8_lossy(&bytes))
         .map_err(|e| format!("{}: {e}", path.display()))
 }
@@ -491,8 +527,17 @@ fn classify(
     })
 }
 
+/// What the tool reads of a map.
+struct LevelScripts {
+    scripts: Result<Loaded, String>,
+    /// The scenario payload's address and table header.
+    header: Result<(u32, Vec<u8>), String>,
+    recordings: Result<(Vec<super::recordings::Row>, super::recordings::Doc), String>,
+}
+
 impl super::App {
     /// Applying a script reloads the Studio-owned test of the current scenario.
+    #[cfg(feature = "native")]
     pub fn can_apply_script_to_test(&self) -> Result<(), &'static str> {
         if self.pairing.held
             || !self.pairing.link.as_ref().is_some_and(|link| {
@@ -512,14 +557,32 @@ impl super::App {
         if self.scripts.for_rev == Some(rev) {
             return;
         }
-        self.scripts.for_rev = Some(rev);
         // The definition shown stays the one shown when the same map is
         // read again.
         let shown = self.scripts.selected.take().and_then(|i| match &self.scripts.state {
             Some(Ok(l)) => l.entry(i).map(|e| nav::Key::of(&l.map, e)),
             _ => None,
         });
-        self.scripts.state = rev.map(|_| self.read_scripts());
+        let shown = shown.or(self.scripts.shown.take());
+        let read = match rev.map(|at| self.disc().read(("scripts", at), || Ok(self.read_level_scripts()))) {
+            None => None,
+            // Its bytes are on their way: it is asked again.
+            Some(Err(why)) if super::art_reads::is_reading(&why) => {
+                self.scripts.state = Some(Err(why));
+                (self.scripts.edit, self.scripts.compile) = (None, None);
+                (self.scripts.recordings, self.scripts.recording_doc) = (None, None);
+                self.scripts.shown = shown;
+                return;
+            }
+            Some(Err(why)) => Some(LevelScripts { scripts: Err(why.clone()), header: Err(why.clone()), recordings: Err(why) }),
+            Some(Ok(read)) => Some(read),
+        };
+        self.scripts.for_rev = Some(rev);
+        let (state, header, recordings) = match read {
+            Some(read) => (Some(read.scripts), Some(read.header), Some(read.recordings)),
+            None => (None, None, None),
+        };
+        self.scripts.state = state;
         if let (Some(k), Some(Ok(l))) = (shown, &self.scripts.state) {
             self.scripts.selected = l
                 .entries
@@ -530,12 +593,12 @@ impl super::App {
         self.scripts_hold_names();
         self.scripts.compile = None;
         self.scripts.edit = match &self.scripts.state {
-            Some(Ok(l)) => self.read_script_header().ok().map(|(base, header)| {
+            Some(Ok(l)) => header.and_then(Result::ok).map(|(base, header)| {
                 super::script_edit::Doc::new(l.tables.clone(), base, header)
             }),
             _ => None,
         };
-        (self.scripts.recordings, self.scripts.recording_doc) = match rev.map(|_| self.read_recordings()) {
+        (self.scripts.recordings, self.scripts.recording_doc) = match recordings {
             None => (None, None),
             Some(Ok((rows, doc))) => (Some(Ok(rows)), Some(doc)),
             Some(Err(e)) => (Some(Err(e)), None),
@@ -545,16 +608,25 @@ impl super::App {
                 let e = format!("scripts: {e}");
                 self.error(e);
             }
-            Some(Ok(l)) => self.scripts.selected = l.entries.first().map(|e| e.source.item),
-            None => {}
+            Some(Ok(l)) if self.scripts.selected.is_none() => self.scripts.selected = l.entries.first().map(|e| e.source.item),
+            _ => {}
         }
+    }
+
+    fn read_level_scripts(&self) -> LevelScripts {
+        LevelScripts { scripts: self.read_scripts(), header: self.read_script_header(), recordings: self.read_recordings() }
     }
 
     fn read_scripts(&self) -> Result<Loaded, String> {
         let name = self.session.map_name().unwrap_or("map").to_owned();
         let source = self.session.source().ok_or("no scenario is open")?;
         let mut map = source.open().map_err(|e| e.to_string())?;
-        let executable = match self.source() {
+        #[cfg(feature = "native")]
+        let game = self.source();
+        // The page has the game's own file beside the map.
+        #[cfg(not(feature = "native"))]
+        let game = Some(source);
+        let executable = match game {
             Some(s) => s.executable().map_err(|e| format!("{e:#}")),
             None => Err("no disc image or folder of maps is open".to_owned()),
         };
@@ -613,7 +685,9 @@ impl super::App {
                     Err(e) => self.error(format!("script documentation: {e}")),
                 }
             }
+            #[cfg(feature = "native")]
             ScriptAction::AskChat { message } => self.ask_chat(message),
+            #[cfg(feature = "native")]
             ScriptAction::Agent(action) => self.agent_action(action),
             ScriptAction::Compile { source, apply } => self.run_script_compile(&source, apply),
             ScriptAction::Add { source } => {
@@ -628,6 +702,7 @@ impl super::App {
                 self.scripts.for_rev = None;
                 self.sync_scripts();
             }
+            #[cfg(feature = "native")]
             ScriptAction::ApplyToTest { source } => {
                 if let Err(why) = self.can_apply_script_to_test() {
                     self.error(why);
@@ -638,6 +713,7 @@ impl super::App {
                     self.pairing.requests.push(crate::play::pair::Request::Apply(crate::play::Apply::Reload));
                 }
             }
+            #[cfg(feature = "native")]
             ScriptAction::ApplyWorkingToTest => {
                 if let Err(why) = self.can_apply_script_to_test() {
                     self.error(why);
@@ -655,6 +731,7 @@ impl super::App {
                     self.pairing.requests.push(crate::play::pair::Request::Apply(crate::play::Apply::Reload));
                 }
             }
+            #[cfg(feature = "native")]
             ScriptAction::CompileWorking => {
                 self.check_working_copy(std::time::Instant::now(), true);
                 match self.working_edits() {
@@ -667,12 +744,14 @@ impl super::App {
                 Ok(false) => self.info("no compile to undo or redo"),
                 Err(e) => self.error(format!("compile not undone: {}", e.line())),
             },
+            #[cfg(feature = "native")]
             ScriptAction::PlayRecording { name, player } => {
                 match crate::api::recordings::play_on(self, &name, player, None) {
                     Ok(_) => self.info(format!("recording {name}: playing on player {player}")),
                     Err(e) => self.error(format!("recording {name} not played: {}", e.message)),
                 }
             }
+            #[cfg(feature = "native")]
             ScriptAction::Eval { expression, ty } => {
                 let answer = crate::api::scripts::eval_on(self, &expression, ty.as_deref());
                 let line = match answer {
@@ -686,11 +765,18 @@ impl super::App {
                 };
                 self.scripts.evaluated = Some((expression, line));
             }
+            #[cfg(feature = "native")]
             ScriptAction::OpenInEditor(only) => {
                 if let Err(why) = self.open_scripts_in_editor(None, only, true) {
                     self.error(format!("Scripts not opened: {why}"));
                 }
             }
+            #[cfg(not(feature = "native"))]
+            ScriptAction::Download => self.scripts_download(),
+            #[cfg(not(feature = "native"))]
+            ScriptAction::BringBack => self.start.ask(crate::web::start::Ask::Text(super::script_files::SCRIPTS)),
+            #[cfg(not(feature = "native"))]
+            ScriptAction::PickDoc => self.start.ask(crate::web::start::Ask::Text(super::script_files::LISTING)),
             ScriptAction::Select(item) => match self.scripts_loaded() {
                 Ok(l) if l.entry(item).is_some() => self.scripts.selected = Some(item),
                 Ok(_) => self.error(format!("no {item:?} in the scripts")),
@@ -724,6 +810,7 @@ impl super::App {
         }
     }
 
+    #[cfg(feature = "native")]
     fn follow(&mut self, target: Target) {
         use super::{Action, Selection, TagAction, ToolKind};
         match target {
@@ -772,6 +859,7 @@ impl super::App {
             .collect()
     }
 
+    #[cfg(feature = "native")]
     /// Shows the HaloScript draft `key` in the Scripts tool: the tool in
     /// front with that global or script selected, so its draft is the text
     /// shown (the unsaved-edits list's Review). Refused, with what to do,

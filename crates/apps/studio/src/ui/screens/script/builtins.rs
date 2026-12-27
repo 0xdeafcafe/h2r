@@ -10,6 +10,7 @@ use super::shown;
 use crate::app::scripts::Loaded;
 use crate::app::scripts::nav::code;
 use crate::app::{Action, App, ScriptAction};
+#[cfg(feature = "native")]
 use crate::ui::file_dialog::FileDialog;
 use crate::ui::kit::button::Button;
 use crate::ui::kit::feedback::{self, Level};
@@ -99,7 +100,9 @@ fn listing(ui: &Ui, app: &App, l: &Loaded, dialogs: bool) -> Option<ScriptAction
         None => {}
         Some((_, Err(why))) => say(Level::Error, &format!("The listing could not be read: {why}")),
         Some((path, Ok(doc))) => {
-            words_in(ui, &path.display().to_string());
+            // Where the page keeps it says nothing to its reader.
+            let name = path.file_name().filter(|_| !cfg!(feature = "native"));
+            words_in(ui, &name.map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned()));
             if let Some(r) = &l.naming.report {
                 say(Level::Done, &format!("{} functions got a name from its {} entries", r.named, r.functions));
                 if !r.disagree.is_empty() {
@@ -115,10 +118,15 @@ fn listing(ui: &Ui, app: &App, l: &Loaded, dialogs: bool) -> Option<ScriptAction
     ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
     let mut act = None;
     let off = (!dialogs).then_some("This window has no file dialogs");
-    if Button::new("builtins-doc", "Choose a listing", "Names more of the functions from a script listing").off(off).show(ui)
-        && let Some(path) = FileDialog::new().set_title("Script listing (hs_doc.txt)").add_filter("Text", &["txt"]).pick_file()
-    {
-        act = Some(ScriptAction::SetDoc(Some(path)));
+    if Button::new("builtins-doc", "Choose a listing", "Names more of the functions from a script listing").off(off).show(ui) {
+        #[cfg(feature = "native")]
+        if let Some(path) = FileDialog::new().set_title("Script listing (hs_doc.txt)").add_filter("Text", &["txt"]).pick_file() {
+            act = Some(ScriptAction::SetDoc(Some(path)));
+        }
+        #[cfg(not(feature = "native"))]
+        {
+            act = Some(ScriptAction::PickDoc);
+        }
     }
     if app.scripts.doc_path.is_some() {
         ui.same_line_with_spacing(0.0, space::WORD);

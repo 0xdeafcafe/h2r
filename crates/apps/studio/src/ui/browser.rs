@@ -247,8 +247,17 @@ impl Studio {
                 Command::CheatSheet => interact::toggle_sheet(app),
                 Command::Home => app.open_tool_page(LinkPage::Home),
                 Command::Row("guide") => app.open_tool_page(LinkPage::Guide),
+                Command::Row(page @ "scripts") => {
+                    if let Err(why) = app.open_page(page) {
+                        app.error(why);
+                    }
+                }
                 Command::Find => {
-                    let first = if world { interact::Panel::Outliner } else { interact::Panel::TagData };
+                    let first = match app.front_page() {
+                        Page::World => interact::Panel::Outliner,
+                        Page::Scripts => interact::Panel::Scripts,
+                        _ => interact::Panel::TagData,
+                    };
                     interact::find(interact::find_target(first));
                 }
                 Command::NextPage => app.step_page(true),
@@ -256,6 +265,7 @@ impl Studio {
                 Command::ClosePage => match app.front_page() {
                     Page::Doc(doc) => actions.push(Action::CloseDoc(doc)),
                     Page::Link(page) => app.close_link_page(page),
+                    page @ Page::Scripts => app.close_level_page(page),
                     _ => app.info("The level stays: File > Close map closes it"),
                 },
                 Command::CloseOthers => actions.push(Action::CloseBatch(None, CloseBatch::Others)),
@@ -394,6 +404,7 @@ fn answers(place: Context, run: Run) -> bool {
                 | C::Redo
                 | C::CheatSheet
                 | C::Home
+                | C::Row("guide" | "scripts")
                 | C::Find
                 | C::Document
                 | C::Pane(_)

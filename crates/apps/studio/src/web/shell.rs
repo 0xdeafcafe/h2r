@@ -189,6 +189,8 @@ pub enum Request {
     PickClip,
     /// Show the picker for a model's file (`.glb`, `.gltf`, `.obj`).
     PickMesh,
+    /// Show the picker for a file of text that ends so (`.hsc`, `.txt`).
+    PickText(&'static str),
     /// Show the picker for the archive of a package (`.h2pkg`).
     PickPackage,
     /// Cut the buildings out of this level of the disc, unless the browser
@@ -350,6 +352,7 @@ impl WebStudio {
             Incoming::Cut { level, got } => self.editor.building_cut(&level, got),
             Incoming::File { name, bytes } if name.to_ascii_lowercase().ends_with(".h2shader") => self.editor.open_material(&name, &bytes),
             Incoming::File { name, bytes } if name.to_ascii_lowercase().ends_with(".rules") => self.editor.open_script(&name, &bytes),
+            Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if Editor::takes_text(&name) => self.editor.text_came(&name, &bytes),
             Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if is_package(&name) => self.editor.package_came(&name, &bytes),
             Incoming::File { name, bytes } if is_sound(&name) => self.editor.sound_came(&name, &bytes),
             Incoming::File { name, bytes } if is_mesh(&name) => self.editor.mesh_came(&name, &bytes, true),
@@ -672,6 +675,7 @@ impl WebStudio {
                 Ask::Sound => self.requests.push(Request::PickSound),
                 Ask::Clip => self.requests.push(Request::PickClip),
                 Ask::Mesh => self.requests.push(Request::PickMesh),
+                Ask::Text(ends) => self.requests.push(Request::PickText(ends)),
                 Ask::Package => self.requests.push(Request::PickPackage),
                 Ask::Copy => self.save(),
                 Ask::Patch { text, changes } => self.requests.push(Request::Patch { text, changes }),
@@ -828,6 +832,10 @@ impl WebStudio {
             }
             if theme::MenuEntry::new("Changes").icon(icon::PACKAGE).show(ui) {
                 self.editor.show_changes();
+            }
+            let no_level = self.scenario().is_none().then_some("Open the level first");
+            if theme::menu_item(ui, "Scripts", None, false, no_level) {
+                self.editor.show_scripts();
             }
             for tool in gated::TOOLS {
                 gated_item(ui, tool, gated::TOOLS_ROW);

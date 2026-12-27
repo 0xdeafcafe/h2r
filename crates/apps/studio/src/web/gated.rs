@@ -15,10 +15,10 @@ pub struct Gated {
 }
 
 /// The tools of [`TOOLS_ROW`], as the Tools menu lists them.
-pub const TOOLS: [&str; 4] = ["Scripts", "Playlists", "UI Screens", "Modeling"];
+pub const TOOLS: [&str; 3] = ["Playlists", "UI Screens", "Modeling"];
 
 /// The row of [`GATED`] that [`TOOLS`] point at.
-pub const TOOLS_ROW: &str = "Scripts, Playlists, UI Screens and Modeling tools";
+pub const TOOLS_ROW: &str = "Playlists, UI Screens and Modeling tools";
 
 /// The HUD editor and every other part the web build leaves out. The order
 /// is the pane's.

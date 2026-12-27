@@ -1,7 +1,8 @@
 //! What is edited in the browser and not saved, under the native build's
 //! names (`app/pending_edits.rs`): of the open map its tags, and of its level
 //! what the page's package does not hold (`app/browser/level_kept.rs`), and
-//! each material, script, sound and picture of the visitor's own. Nothing waits on
+//! each script of it with text the level does not have, and each material,
+//! game type script, sound and picture of the visitor's own. Nothing waits on
 //! these here: a map with edits is asked about as another opens
 //! (`web::shell`), and a document as its tab closes.
 
@@ -14,6 +15,9 @@ use crate::web::start::Ask;
 /// What Save all does.
 pub const SAVE_ALL: &str = "Saves every open edit. Tags and a script go into the package saves go to, and the rest are downloads";
 
+/// How the text of a script gets into its level.
+const COMPILE: &str = "Save to the level, on the Scripts page, compiles it into the level. Review opens it";
+
 /// Which edits are asked for: here always all of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scope {
@@ -25,6 +29,8 @@ pub enum Scope {
 pub enum PendingEdit {
     /// The changes of the open map's tags and meshes.
     Tags,
+    /// What is typed of a level's scripts and is not compiled into it.
+    Scripts,
     /// The open map's level (`App::map_edited`), or a document.
     Doc(Doc),
 }
@@ -34,6 +40,7 @@ impl PendingEdit {
     pub fn saves(&self) -> &'static str {
         match self {
             Self::Tags => "Saves them into the package saves go to",
+            Self::Scripts => COMPILE,
             Self::Doc(Doc::Map) => "Gives you a copy of the level with every change in it",
             Self::Doc(Doc::SourceAsset(_)) => "Saves it into its package",
             Self::Doc(Doc::Rules) => "Saves it into the package saves go to",
@@ -45,10 +52,11 @@ impl PendingEdit {
 impl App {
     pub fn pending_edits(&self, _scope: Scope) -> Vec<PendingEdit> {
         let tags = self.tags_unsaved().then_some(PendingEdit::Tags);
+        let scripts = (!self.unsaved_script_drafts().is_empty()).then_some(PendingEdit::Scripts);
         let map = self.map_edited().then_some(Doc::Map);
         let own = self.tabs().iter().map(|t| t.doc).filter(|&d| matches!(d, Doc::Material(_) | Doc::Rules | Doc::Sound(_) | Doc::SourceAsset(_)));
         let docs = map.into_iter().chain(own.filter(|&d| self.doc_dirty(d))).map(PendingEdit::Doc);
-        tags.into_iter().chain(docs).collect()
+        tags.into_iter().chain(scripts).chain(docs).collect()
     }
 
     /// Each with its name.
@@ -62,6 +70,10 @@ impl App {
                 let what: Vec<String> = tags.into_iter().chain(meshes).collect();
                 format!("{}, {}", map(), what.join(", "))
             }
+            PendingEdit::Scripts => match &self.unsaved_script_drafts()[..] {
+                [one] => one.title(),
+                all => super::frame::plural(all.len(), "HaloScript draft", "HaloScript drafts"),
+            },
             PendingEdit::Doc(Doc::Map) => format!("{}, its level", map()),
             PendingEdit::Doc(doc) => self.doc_title(doc),
         };
@@ -74,6 +86,10 @@ impl App {
         for &edit in edits {
             let action = match edit {
                 PendingEdit::Tags => Action::Save,
+                PendingEdit::Scripts => {
+                    left.push((edit, COMPILE.to_owned()));
+                    continue;
+                }
                 PendingEdit::Doc(Doc::Map) => {
                     self.start.ask(Ask::Copy);
                     continue;
@@ -98,6 +114,11 @@ impl App {
                 let changed = self.tags.tags().iter().map(|t| t.id).find(|&id| self.doc_dirty(Doc::Tag(id)));
                 if let Some(id) = changed {
                     self.open_doc(Doc::Tag(id));
+                }
+            }
+            PendingEdit::Scripts => {
+                if let Err(why) = self.review_script_drafts() {
+                    self.error(why);
                 }
             }
             PendingEdit::Doc(doc) => self.open_doc(doc),
