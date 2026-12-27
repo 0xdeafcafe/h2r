@@ -202,7 +202,7 @@ The World's tools and the game type page write the package files `h2studio` writ
 - `Kept::changed` looks over the files after a frame in which one changed (`MemFs::changes`) and no button is held, and asks the host to keep each one whose bytes are others. The host writes a frame's changes in one transaction.
 - A file that comes back does not cover one written since the page opened.
 - Two pages open at once keep the files of whichever wrote last.
-- The disc and its maps are not kept, nor is what is placed on a level: File > Save patched copy is what keeps that. The ground, the mist and the flocks are no part of that copy.
+- The disc and its maps are not kept, nor is what is placed on a level: File > Save patched copy is what keeps that. The ground, the sky and its clouds, the mist and the flocks are no part of that copy.
 - A level's sky, its water and its mist are written as they change, and are over the level again when it opens ([fog.md](../studio/design/fog.md#where-it-is-kept)).
 - A browser that cannot keep a file says so in the Log.
 
@@ -283,7 +283,7 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | Standing a building in a level | it stands in a map made in `h2studio`, which builds that map again out of the whole disc | Building makes one, changes it and keeps its file, or downloads it for `h2studio` |
 | Painting a texture on the level, and a part's own tool panel | a texture is painted in the Picture editor's documents, and the panel is `h2studio`'s older one | Geometry works on the whole level, or on one part of a large one with the keys, and puts any of the level's materials on a face |
 | A light with a look of its own | it is a new tag, which a package's build adds to a map | Light puts down any light the level has, and changes how they shine |
-| The clouds with depth, and a sky put in a map | the clouds are a tag that `h2studio` puts in the map, as the sky itself is | the Skybox has all else of a sky, the pieces of every level's sky on your disc among it, and keeps it for `h2studio` to build |
+| A sky and its clouds put in a map, and other clouds for a level the game gives some | both are tags that `h2studio` puts in the map as it builds one | the Skybox makes the sky, with pieces of every level's sky on your disc, and gives a level clouds with depth. This browser keeps them for `h2studio` to build |
 | Painting with things, and building the ground into the map | both read every map of the disc | Place, and Ground's **Download the ground** |
 | A picture and an animation on their own pages | their editors are native; what they read can come ("Bytes read on demand") | the form, the bytes and what uses the tag, with a picture in its Preview pane |
 | A model's Shape, Bumps, Wrap and Bring clips | what they make is a new tag, which a package's build adds to a map, or the pane is not built for the page yet | the Model page's Looks, Damage and Clips |

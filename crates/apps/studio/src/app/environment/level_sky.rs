@@ -219,11 +219,16 @@ impl Light {
 
 /// What `sky` gives the clouds and the mist at `hour`, linear.
 fn own_light(sky: &Sky, hour: f32, pictures: sky_edit::Pictures<'_>) -> Option<OwnLight> {
-    let now = sky.drawn(hour, 0.0, pictures).ok()?;
+    given_by(&sky.drawn(hour, 0.0, pictures).ok()?).map(|(_, own)| own)
+}
+
+/// What a sky gives the clouds and the mist now, and the way to its sun or
+/// moon; up with neither.
+pub(super) fn given_by(now: &Now<'_>) -> Option<([f32; 3], OwnLight)> {
     let light = now.light();
-    let lamp = light.casts().map_or([0.0; 3], |lamp| lamp.colour);
+    let (way, lamp) = light.casts().map_or(([0.0, 0.0, 1.0], [0.0; 3]), |lamp| (lamp.way, lamp.colour));
     let own = OwnLight { lamp, above: light.above, below: light.below, through: now.through_clouds.clamp(0.0, 1.0) };
-    own.check().is_ok().then_some(own)
+    own.check().is_ok().then_some((way, own))
 }
 
 /// Where the light would stand, and how strong it would be, with `sky`, which

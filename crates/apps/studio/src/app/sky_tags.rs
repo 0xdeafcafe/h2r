@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use content::package::{Kind, MANIFEST_FILE, Manifest, Maps};
 use map::TagId;
 
+pub use crate::app::clouds::yaml_num;
 use crate::app::{App, TagDoc, TagWrite};
 use crate::play::look::{self, FileChange, SavePlan};
 
@@ -187,13 +188,6 @@ fn root_of(app: &App, tag: TagId) -> Result<u32, String> {
         return Err("the sky is edited on the level the World shows: open the map in the Scenario tool".to_owned());
     }
     Ok(app.tags.tag(tag).ok_or("the tag left the document")?.address)
-}
-
-/// A number as a source writes it: the shortest form that reads back as
-/// the same `f32`, a whole number with its `.0`.
-pub fn yaml_num(v: f32) -> String {
-    let s = format!("{v}");
-    if s.contains(['.', 'e', 'E']) || s.contains("inf") || s.contains("NaN") { s } else { format!("{s}.0") }
 }
 
 /// The top-level `fields:` mapping's lines in `lines`: the header's index

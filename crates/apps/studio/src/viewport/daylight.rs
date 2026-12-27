@@ -13,9 +13,9 @@
 //! (the viewport's preview and a paired game follow that frame). Play runs
 //! the cycle from the hour shown at the chosen speed; the cycle type and
 //! speed are menus (Real time is the map's world's day,
-//! `environment::speeds`). The cloud slider sets the cover of the map's
-//! `clds` tag from clear to overcast (`app::clouds::set_cover`), live while
-//! it drags; a map with no cloud layer reads None. Grabbing the
+//! `environment::speeds`). The cloud slider sets the cover of the level's
+//! clouds with depth from clear to overcast (`app::clouds::set_cover`), live
+//! while it drags; a level that has none reads None. Grabbing the
 //! sun moves it over the dome (`environment::set_sun`): on the world's
 //! day path the bar follows its hour, off it the bar reads "Custom sun"
 //! with Reset. A scripted map's bar says which script moves the sun.
@@ -26,7 +26,7 @@ use dear_imgui_rs::{MouseButton, MouseCursor, Ui};
 
 use crate::app::environment::{self as env, CycleKind, PRESETS, SkyPick, SunAt};
 use crate::app::level_tab::LevelTab;
-use crate::app::sky_pick;
+use crate::app::{clouds, sky_pick};
 use crate::ui::kit::tips;
 use super::desk::Desk;
 use super::stage::{Sky, Stage};
@@ -39,9 +39,6 @@ const HEIGHT: f32 = 30.0;
 const INSET: f32 = 8.0;
 /// A control's height in the bar.
 pub(super) const CONTROL: f32 = 22.0;
-/// Whether the bar has the cloud cover, which is a tag of the map's that the
-/// running game draws.
-const CLOUDS: bool = cfg!(feature = "native");
 /// The cover slider's width.
 const COVER_WIDTH: f32 = 84.0;
 /// The sun's and the moon's drawn radius, points.
@@ -292,7 +289,7 @@ impl Daylight {
         let width = |t: &str| ui.calc_text_size(t)[0] + 12.0;
         let presets_w: f32 = PRESETS.iter().map(|(n, _)| width(n) + 2.0).sum();
         let right_fixed = width(&clock) + 6.0 + width(&format!("{speed_label} {CHEVRON}")) + 6.0
-            + width(&format!("{} {CHEVRON}", kind.label())) + 6.0 + if CLOUDS { 22.0 + COVER_WIDTH + 44.0 } else { 0.0 }
+            + width(&format!("{} {CHEVRON}", kind.label())) + 6.0 + 22.0 + COVER_WIDTH + 44.0
             + if custom { width("Reset") + 4.0 } else { 0.0 };
         let show_presets = bar.b[0] - x - right_fixed - presets_w > 160.0;
         let track_end = bar.b[0] - right_fixed - if show_presets { presets_w + 6.0 } else { 0.0 } - 6.0;
@@ -403,48 +400,46 @@ impl Daylight {
         x = b[0] + 8.0;
 
         // The cloud cover: clear to overcast.
-        if CLOUDS {
-            let icon_at = [x + 8.0, y + CONTROL * 0.5];
-            let icon_hover = inside(mouse, [x, y], [x + 18.0, y + CONTROL]);
-            cloud_icon(&dl, icon_at, if icon_hover { theme::TEXT } else { theme::DIM });
-            if icon_hover {
-                ui.tooltip_text(match (cover, cover_set) {
-                    (None, _) => "Cloud cover: this scenario has no clds tag (the Sky tool's Add clouds)",
-                    (Some(_), true) => "Cloud cover: changed, not saved; click for the saved tag's",
-                    (Some(_), false) => "Cloud cover: the map's clds tag; drag the slider to change it",
-                });
-                if ui.is_mouse_clicked(MouseButton::Left) && cover_set {
-                    said = Some(sky.set_cover(None, true));
-                }
+        let icon_at = [x + 8.0, y + CONTROL * 0.5];
+        let icon_hover = inside(mouse, [x, y], [x + 18.0, y + CONTROL]);
+        cloud_icon(&dl, icon_at, if icon_hover { theme::TEXT } else { theme::DIM });
+        if icon_hover {
+            ui.tooltip_text(match (cover, cover_set) {
+                (None, _) => "Cloud cover: this level has no clouds with depth. The Sky tool adds them".to_owned(),
+                (Some(_), true) => format!("Cloud cover: changed. Click for {}", clouds::WAS_ONE),
+                (Some(_), false) => "Cloud cover: how much of the sky is cloud. Drag the slider to change it".to_owned(),
+            });
+            if ui.is_mouse_clicked(MouseButton::Left) && cover_set {
+                said = Some(sky.set_cover(None, true));
             }
-            x += 22.0;
-            let slider = ([x, y + CONTROL * 0.5 - 2.0], [x + COVER_WIDTH, y + CONTROL * 0.5 + 2.0]);
-            dl.add_rect(slider.0, slider.1, theme::INPUT).rounding(2.0).filled(true).build();
-            let shown = cover.unwrap_or(0.0);
-            dl.add_rect(slider.0, [x + COVER_WIDTH * shown, slider.1[1]], theme::DIM).rounding(2.0).filled(true).build();
-            let knob = [x + COVER_WIDTH * shown, y + CONTROL * 0.5];
-            let slider_hover = inside(mouse, [x - 4.0, y], [x + COVER_WIDTH + 4.0, y + CONTROL]);
-            dl.add_circle(knob, 5.0, if cover_set { theme::TEXT } else { theme::FAINT }).build();
-            if slider_hover && self.drag.is_none() && ui.is_mouse_clicked(MouseButton::Left) {
-                self.drag = Some(Drag::Cover);
-                self.last = None;
-            }
-            if self.drag == Some(Drag::Cover) {
-                let c = ((mouse[0] - x) / COVER_WIDTH).clamp(0.0, 1.0);
-                let c = (c * 100.0).round() / 100.0;
-                if self.last.is_none_or(|l| (l - c).abs() > 1e-4) {
-                    let begin = self.last.is_none();
-                    self.last = Some(c);
-                    said = Some(sky.set_cover(Some(c), begin));
-                }
-                ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
-            } else if slider_hover {
-                ui.set_mouse_cursor(Some(MouseCursor::Hand));
-                ui.tooltip_text("Cloud cover: clear to overcast");
-            }
-            let label = cover.map_or_else(|| "None".to_owned(), |c| format!("{:.0}%", c * 100.0));
-            dl.add_text([x + COVER_WIDTH + 8.0, y + (CONTROL - ui.text_line_height()) * 0.5], theme::FAINT, label);
         }
+        x += 22.0;
+        let slider = ([x, y + CONTROL * 0.5 - 2.0], [x + COVER_WIDTH, y + CONTROL * 0.5 + 2.0]);
+        dl.add_rect(slider.0, slider.1, theme::INPUT).rounding(2.0).filled(true).build();
+        let shown = cover.unwrap_or(0.0);
+        dl.add_rect(slider.0, [x + COVER_WIDTH * shown, slider.1[1]], theme::DIM).rounding(2.0).filled(true).build();
+        let knob = [x + COVER_WIDTH * shown, y + CONTROL * 0.5];
+        let slider_hover = inside(mouse, [x - 4.0, y], [x + COVER_WIDTH + 4.0, y + CONTROL]);
+        dl.add_circle(knob, 5.0, if cover_set { theme::TEXT } else { theme::FAINT }).build();
+        if slider_hover && self.drag.is_none() && ui.is_mouse_clicked(MouseButton::Left) {
+            self.drag = Some(Drag::Cover);
+            self.last = None;
+        }
+        if self.drag == Some(Drag::Cover) {
+            let c = ((mouse[0] - x) / COVER_WIDTH).clamp(0.0, 1.0);
+            let c = (c * 100.0).round() / 100.0;
+            if self.last.is_none_or(|l| (l - c).abs() > 1e-4) {
+                let begin = self.last.is_none();
+                self.last = Some(c);
+                said = Some(sky.set_cover(Some(c), begin));
+            }
+            ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
+        } else if slider_hover {
+            ui.set_mouse_cursor(Some(MouseCursor::Hand));
+            ui.tooltip_text("Cloud cover: clear to overcast");
+        }
+        let label = cover.map_or_else(|| "None".to_owned(), |c| format!("{:.0}%", c * 100.0));
+        dl.add_text([x + COVER_WIDTH + 8.0, y + (CONTROL - ui.text_line_height()) * 0.5], theme::FAINT, label);
 
         // The menus.
         if let Some(_p) = crate::ui::controls::begin_popup_below(ui, "##daylight-speed") {

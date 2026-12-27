@@ -15,7 +15,8 @@
 //! (`Viewport::set_based_surface`). The ground's sheet
 //! lies over either ([`super::ground_picture`]), then the sky and the water the
 //! level has of its own, the water placed on it ([`super::water_picture`]) and
-//! its own air, then every mark.
+//! its own air, the clouds with depth ([`level_picture::clouds`]), its mists,
+//! then every mark.
 
 use std::collections::{BTreeSet, HashSet};
 use std::sync::{Arc, LazyLock};
@@ -25,6 +26,7 @@ use dear_imgui_wgpu::ExternalTextureId;
 use ground_edit::sheet::BlockId;
 use level_packs::water_authored::Placed;
 use level_picture::air::AirLayer;
+use level_picture::clouds::CloudLayer;
 use level_picture::dress::{DressStage, Dressing};
 use level_picture::mist::MistLayer;
 use level_picture::{Attached, Level, LevelLook, LevelPicture};
@@ -32,9 +34,11 @@ use map::TagId;
 use native_render::world::Owner;
 use scenario_edit::geometry::{Camera, Tri};
 use scenario_edit::layers::{LayerId, Layers};
+use native_render::clouds::Sun;
 use native_render::mist::Light;
 use scenario_edit::native_view::{Lighting, NativeLoad, render_camera};
 use scenario_edit::render::{DEPTH_FORMAT, DayLight, HostedBase, UI_FORMAT, Viewport, Wear};
+use sky_clouds::SkyClouds;
 use timeline::host_clock::Instant;
 
 use super::desk::Desk;
@@ -43,7 +47,7 @@ use super::worn::Worn;
 use super::{Gpu, ground_picture, nav, upload_collision, water_picture};
 use crate::app::level_fog::Haze;
 
-/// Mist drifts from here, whichever level is on show.
+/// Mist and clouds drift from here, whichever level is on show.
 static DRIFTS_SINCE: LazyLock<Instant> = LazyLock::new(Instant::now);
 
 /// What was uploaded last: the level, its placements and its marks, as the
@@ -76,6 +80,12 @@ pub(crate) struct Land<'a> {
     pub(crate) worn: Worn,
     /// The air and the mists it has of its own.
     pub(crate) air: Haze,
+    /// Its clouds with depth as the light of the hour has them, and the sun or
+    /// moon on them.
+    pub(crate) clouds: Option<(SkyClouds, Sun)>,
+    /// The light of the sky it wears is in force for mist too
+    /// (`native_render::own_light`).
+    pub(crate) sky_lights_mist: bool,
     /// The light of the hour it stands at; `None` for the editor's own.
     pub(crate) day: Option<DayLight>,
 }
@@ -101,6 +111,8 @@ struct Open {
     own: DressStage,
     /// Its own air, over all of it.
     air: AirLayer,
+    /// The clouds with depth.
+    clouds: CloudLayer,
     /// Then its mists, as the renderer has them.
     mists: level_mist::LevelMists,
     mist: MistLayer,
@@ -205,6 +217,7 @@ impl Open {
             ground: None,
             own: DressStage::default(),
             air: AirLayer::default(),
+            clouds: CloudLayer::default(),
             mists: Default::default(),
             mist: MistLayer::default(),
             placed: Default::default(),
@@ -315,8 +328,16 @@ impl Open {
         if fog && land.air.moves() {
             crate::perf::keep_drawing("mist that drifts");
         }
+        // A view with no perspective has no sky.
+        let clouds = land.clouds.as_ref().filter(|_| camera.ortho.is_none() && desk.layers.visible(LayerId::Sky));
+        if clouds.is_some_and(|(layer, _)| self.clouds.moves(layer)) {
+            crate::perf::keep_drawing("clouds that drift");
+        }
         // The light of the hour, and the sky's as the renderer has it.
-        let light = land.day.map_or_else(Light::noted, |d| Light { to_light: d.to_light, light: d.light, ..Light::noted() });
+        let light = land.day.map_or_else(Light::noted, |d| match (land.sky_lights_mist, Light::noted()) {
+            (true, noted) => Light { to_light: d.to_light, ..noted },
+            (false, noted) => Light { to_light: d.to_light, light: d.light, ..noted },
+        });
         let placed = desk.water.shown();
         if self.placed.0 != placed {
             let ponds = Dressing { water: water_picture::pools(&placed), ..Dressing::default() };
@@ -325,9 +346,9 @@ impl Open {
         self.ponds.wear(&self.placed.1, false);
         // A view with no perspective has no sky, and what is worn is drawn by
         // the eye alone.
-        let wears = camera.ortho.is_none() && (own.is_some() || air.is_some() || !mists.is_empty() || !self.placed.0.is_empty());
+        let wears = camera.ortho.is_none() && (own.is_some() || air.is_some() || clouds.is_some() || !mists.is_empty() || !self.placed.0.is_empty());
         let eye = render_camera(camera, Viewport::target_size(size));
-        let (stage, ponds, veils, volumes) = (&mut self.own, &mut self.ponds, &self.air, &mut self.mist);
+        let (stage, ponds, veils, heaps, volumes) = (&mut self.own, &mut self.ponds, &self.air, &mut self.clouds, &mut self.mist);
         let mut lay = |encoder: &mut wgpu::CommandEncoder, colour: &wgpu::TextureView, depth: &wgpu::TextureView| {
             let [width, height] = Viewport::target_size(size);
             let on = Attached {
@@ -346,6 +367,9 @@ impl Open {
             ponds.lay(&on, encoder, &eye);
             if air.is_some() {
                 veils.lay(&on, encoder, &eye);
+            }
+            if let Some((layer, sun)) = clouds {
+                heaps.lay(&on, encoder, &eye, layer, *sun, own, seconds);
             }
             volumes.lay(&on, encoder, &eye, mists.clone(), &light, seconds);
         };

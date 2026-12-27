@@ -1,8 +1,8 @@
 # Skybox
 
 Status: Partly built. The document, the pieces, the build, the list, the calls
-and the screen are written. The browser has the screen without the clouds with
-depth ([In the browser](#in-the-browser)), and
+and the screen are written. What the browser has of it is in
+[In the browser](#in-the-browser), and
 [what the screen lacks](#what-the-screen-lacks) is listed.
 Code: `crates/tools/sky-edit/src/doc.rs` (`Piece`, `Cut`), `crates/tools/skybox/src/` (`Shape`, `Opened`, `Scene`, `edit`), `crates/tools/workspace/src/skybox_item.rs`, `crates/apps/studio/src/app/sky_scene.rs`, `crates/apps/studio/src/api/skybox.rs`; the list `crates/tools/sky-edit/src/arrange.rs` and `turn.rs`, `crates/apps/studio/src/app/sky_list.rs`, `crates/apps/studio/src/ui/screens/world/sky/layers.rs`, `crates/apps/studio/src/viewport/sky_tool.rs`, `crates/apps/studio/src/api/skybox_list.rs`; one layer by its numbers and a sky taken in part `crates/tools/skybox/src/take.rs`, `haze.rs` and `game.rs`, `crates/apps/studio/src/app/sky_place.rs`, `crates/apps/studio/src/api/skybox_place.rs`; the screen `crates/apps/studio/src/ui/screens/skybox/`, `crates/apps/studio/src/app/sky_screen.rs`, `sky_outside.rs` and `sky_shelf.rs`.
 Tests: `crates/tools/sky-edit/src/tests/pieces.rs`, `crates/tools/skybox/src/tests.rs`, `crates/tools/workspace/src/skybox_item_tests.rs`, `crates/apps/studio/src/app/sky_scene_tests.rs`, `crates/apps/studio/src/app/browser/sky_parts_tests.rs`, `crates/apps/studio/src/api/tests/skybox_tests.rs`, `crates/apps/studio/src/ui/screens/skybox/tests.rs`, `crates/apps/studio/src/app/sky_screen_tests.rs`.
@@ -404,7 +404,7 @@ go to, Unsorted with none chosen, so closing the tab loses nothing
 | A level with no sky document | Its own sky is not drawn, which the picture says. **Change this sky** takes it apart, and then it is |
 | **Standing at** | The level's starts |
 | The level in the picture | Its own surfaces by their textures, in the light of the hour ([viewport-desk.md](../../studio-web/viewport-desk.md#the-levels-art)) |
-| The clouds with depth | None: **Clouds** is off and says so |
+| The clouds with depth | As in the native window, and kept in the package with the sky. Those the game gives a level itself are shown and stay as they are ([clouds-editor.md](../clouds-editor.md#in-the-browser)) |
 | **Build** | Off: h2studio builds the package |
 
 The disc's worker sends the page the parts of a level that a sky needs

@@ -297,7 +297,7 @@ impl App {
     pub fn clouds_stay(&mut self) -> Option<&'static str> {
         let tag = clouds::find(self).ok()?;
         let layer = clouds::now(self, &tag)?;
-        (layer.paint_shape > 0.5).then_some(PAINTED)
+        tag.stays().or((layer.paint_shape > 0.5).then_some(PAINTED))
     }
 
     /// Takes hold of `grip` of the clouds, with the pointer at `way` in a
@@ -309,6 +309,9 @@ impl App {
             return Err(why.to_owned());
         }
         let tag = clouds::find(self)?;
+        if let Some(why) = tag.stays() {
+            return Err(why.to_owned());
+        }
         let start = clouds::now(self, &tag).ok_or("The level has no clouds with depth")?;
         const INSIDE: &str = "The clouds cannot be taken hold of from here";
         let round = round_at(&start, eye, middle).ok_or(INSIDE)?;

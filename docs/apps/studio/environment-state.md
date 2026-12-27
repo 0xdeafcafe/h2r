@@ -72,7 +72,7 @@ is open (`daylight::wanted`), as the sun's handle is:
 | ▶ / ❚❚ | Play runs the day from the hour shown (cycle); Pause holds it there (static at that hour) (`set_playing`) |
 | Speed ▾ | how long a day takes: 1 min, 6 min, 24 min, 2 h or Real time, the map's world's day (`wrld` `day_length_hours`, else its kind's: a planet's 24 h, a ring's 1.25 h), at most 24 h (`environment::speeds`, `set_speed`); a running day carries on from where it is |
 | Cycle type ▾ | Static, Cycle, Scripted (below); its tooltip says what each does |
-| ☁ and slider | the `clds` tag's cover, clear to overcast (`app::clouds::set_cover`, a tag edit, live while it drags); once changed the icon puts the saved tag's back; `None` on a map with no `clds` tag |
+| ☁ and slider | the `clds` tag's cover, clear to overcast (`app::clouds::set_cover`, a tag edit, live while it drags); once changed the icon puts the saved tag's back; `None` on a map with no `clds` tag. In the browser the cover is of the clouds the page keeps ([clouds-editor.md](clouds-editor.md#in-the-browser)) |
 
 **The sun's handle.** The sun is drawn in the sky where it stands, the moon
 instead at night. Grab either and drag: the sun follows the pointer over

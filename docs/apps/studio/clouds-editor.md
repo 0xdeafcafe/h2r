@@ -1,7 +1,7 @@
 # The clouds' pane: the `clds` tag, by eye
 
 Status: Partly built. Nothing here has been seen in a window.
-Code: `crates/apps/studio/src/ui/screens/world/sky/volume.rs` (`Volume`), `volume/dials.rs` (`BANDS`), `volume/pictures.rs` (`Pictures`), `app/clouds_style.rs` (`STYLES`, `apply`), `app/clouds_hands.rs` (`CloudGrip`, `CloudMarks`), `app/clouds_render.rs` (`CloudPreview`, `render_png`), `app/clouds_view.rs` (`look_up`, `camera`), `app/clouds.rs` (`set_fields`, `set_layer`, `show_now`, `set_hidden`, `open_editor`), `api/world.rs` (`clouds.style`, `clouds.render`). Tests: beside each of them; `api/tests/env_tests.rs` (`clouds_style_shapes_the_clds_tag_and_render_draws_it`, `the_clouds_are_dragged_in_the_sky_and_hidden_from_it`); `ui/screens/world/tests.rs` (`a_level_is_given_clouds_and_a_ready_made_sky_from_the_pane`).
+Code: `crates/apps/studio/src/ui/screens/world/sky/volume.rs` (`Volume`), `volume/dials.rs` (`BANDS`), `volume/pictures.rs` (`Pictures`), `app/clouds_style.rs` (`STYLES`, `apply`), `app/clouds_hands.rs` (`CloudGrip`, `CloudMarks`), `app/clouds_render.rs` (`CloudPreview`, `render_png`), `app/clouds_view.rs` (`look_up`, `camera`), `app/clouds.rs` (`set_fields`, `set_layer`, `show_now`, `set_hidden`, `open_editor`), `app/environment/level_clouds.rs` and `app/browser/clouds.rs` (the browser's), `api/world.rs` (`clouds.style`, `clouds.render`). Tests: beside each of them; `api/tests/env_tests.rs` (`clouds_style_shapes_the_clds_tag_and_render_draws_it`, `the_clouds_are_dragged_in_the_sky_and_hidden_from_it`); `ui/screens/world/tests.rs` (`a_level_is_given_clouds_and_a_ready_made_sky_from_the_pane`).
 Switch: none.
 
 A level's clouds with depth are its `clds` tag
@@ -199,6 +199,36 @@ no undo step and nothing to save.
 
 With no native world no level frame is drawn, and no clouds with it.
 
+## In the browser
+
+The pane, the marks in the sky, the ready-made skies and the cover on the time
+bar are the same files. Where the clouds are kept is not: a page cannot write
+`content/sky`, so they are a document of the level's beside its sky
+(`app/environment/level_clouds.rs`, `app/browser/clouds.rs`).
+
+```text
+ the open map's clds tag, else the game's own for it ──> shown, and stay
+ tags/<map>.clds.yaml of the package saves go to    <──> shown and changed
+```
+
+| The level | In the browser |
+|---|---|
+| has clouds from the game (`clouds::shipped`, the items of `content/sky`), or a `clds` tag | They are shown. The numbers, the ready-made skies and the drags are off, and a line says why. **Hour by hour** works |
+| has none | **Add clouds** gives it the usual ones, and every edit works |
+| has some the page keeps | They are there when it opens. **Put back** goes to the clouds it opened with, or was given |
+
+- There is no **Save**: a change is written once it rests, as an item of kind
+  `tag` at `sky\clouds` for that level alone, and `h2studio` puts it in the map
+  as it builds the package. A map has one such tag, which is why a level that
+  has clouds already is given no others.
+- Each edit, adding them and taking them out are steps of the level's own Undo,
+  and Redo has them too (`Step::LevelClouds`).
+- A file that does not read is left as it is, and the pane says why.
+- The page's picture draws them by the game's own pass
+  ([viewport-desk.md](../studio-web/viewport-desk.md#the-picture)). The sky a
+  level was made with is not in that picture, so clouds it places go by their
+  own cover there.
+
 ## Interfaces
 
 - `clouds.style {name?}` puts a ready-made sky on the tag. Without `name` it
@@ -221,6 +251,7 @@ Both are in [agent-api-workspace.md](agent-api/agent-api-workspace.md).
 ## Not verified
 
 - Any of the pane in a window, and what its pictures cost on Studio's device.
+- The clouds in a browser: how they look, and what they cost a frame.
 - That a picture has the clouds as bright as the level's own frame has them:
   the sky cube's light is not in it.
 

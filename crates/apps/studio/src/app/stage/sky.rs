@@ -4,7 +4,6 @@
 use timeline::host_clock::Instant;
 
 use crate::app::App;
-#[cfg(feature = "native")]
 use crate::app::clouds;
 use crate::app::environment::{self as env, CycleKind, EnvState, SkyPick};
 use crate::app::sky_list::Press;
@@ -41,10 +40,7 @@ impl Sky for App {
     }
 
     fn cover(&mut self) -> Option<(f32, bool)> {
-        #[cfg(feature = "native")]
-        return clouds::cover(self);
-        #[cfg(not(feature = "native"))]
-        None
+        clouds::cover(self)
     }
 
     fn set_hour(&mut self, hour: f32) -> Result<(), String> {
@@ -71,14 +67,8 @@ impl Sky for App {
         env::reset_sun(self).map(drop)
     }
 
-    #[cfg(feature = "native")]
     fn set_cover(&mut self, cover: Option<f32>, begin: bool) -> Result<(), String> {
         clouds::set_cover(self, cover, begin).map(drop)
-    }
-
-    #[cfg(not(feature = "native"))]
-    fn set_cover(&mut self, _cover: Option<f32>, _begin: bool) -> Result<(), String> {
-        Err("Not in the browser: the cloud cover is a tag of the running game's".into())
     }
 
     fn pick(&mut self, pick: Option<SkyPick>) {
@@ -106,7 +96,6 @@ impl Sky for App {
     }
 
     fn open_clouds(&mut self) {
-        #[cfg(feature = "native")]
         if let Err(why) = clouds::open_editor(self) {
             self.say(why);
         }
