@@ -407,3 +407,53 @@ fn one_image_that_cannot_be_copied_copies_none() {
     assert_eq!(app.textures.open[&floor].images.len(), 1);
     assert!(!app.textures.can_undo() && !app.textures.is_edited());
 }
+
+#[test]
+fn edits_made_together_are_one_step_of_undo_and_of_redo() {
+    let t = Temp::new("map-undo-together");
+    let (mut app, ..) = tag_app(&t.0);
+    let (x, was) = (flag_x(&app), speed(&app));
+    app.session.apply(flag(5.0)).unwrap();
+    let since = app.step_clock_now();
+    set_speed(&mut app, 4.0);
+    app.session.apply(flag(10.0)).unwrap();
+    app.session.seal();
+    app.session.apply(flag(20.0)).unwrap();
+    let step = app.keep_together(since, "make it quick".into()).expect("steps were made");
+    assert_eq!(app.next_group(true).map(|g| g.steps.last().copied()), Some(Some(step)));
+    app.tool = ToolKind::Scenario;
+    assert_eq!(app.edit_steps(true, 9)[0], "Make it quick");
+
+    app.dispatch(Action::UndoIn(ToolKind::Tags));
+    assert_eq!((flag_x(&app), speed(&app)), (5.0, was.clone()));
+    // The step before is the owner's own.
+    assert!(app.next_group(true).is_none());
+    app.dispatch(Action::RedoIn(ToolKind::Tags));
+    assert_eq!((flag_x(&app), speed(&app)), (20.0, json!(4.0)));
+    app.dispatch(Action::UndoIn(ToolKind::Tags));
+    app.dispatch(Action::UndoIn(ToolKind::Tags));
+    assert_eq!((flag_x(&app), speed(&app)), (x, was));
+}
+
+#[test]
+fn edits_tried_and_taken_back_leave_undo_and_redo_as_they_were() {
+    let t = Temp::new("map-undo-tried");
+    let (mut app, ..) = tag_app(&t.0);
+    set_speed(&mut app, 3.0);
+    set_speed(&mut app, 4.0);
+    app.session.apply(flag(10.0)).unwrap();
+    app.dispatch(Action::UndoIn(ToolKind::Tags));
+    app.dispatch(Action::UndoIn(ToolKind::Tags));
+    let before = (flag_x(&app), speed(&app), app.edit_steps(true, 9), app.edit_steps(false, 9));
+
+    let trial = app.try_edits();
+    set_speed(&mut app, 9.0);
+    app.session.apply(flag(30.0)).unwrap();
+    assert_eq!((flag_x(&app), speed(&app)), (30.0, json!(9.0)));
+    app.take_back_edits(trial).unwrap();
+    assert_eq!((flag_x(&app), speed(&app), app.edit_steps(true, 9), app.edit_steps(false, 9)), before);
+    // Redo still does what was undone before.
+    app.dispatch(Action::RedoIn(ToolKind::Tags));
+    app.dispatch(Action::RedoIn(ToolKind::Tags));
+    assert_eq!((flag_x(&app), speed(&app)), (10.0, json!(4.0)));
+}

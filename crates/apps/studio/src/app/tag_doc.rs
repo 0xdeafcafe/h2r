@@ -98,6 +98,12 @@ pub const SHARED_CHILDREN: &str = "the element has nonempty child blocks or data
 /// answers **Edit both** once ([`TagDoc::allow_shared`]) and the write goes
 /// through, filed under every owner.
 pub const SHARED_PREFIX: &str = "shared:";
+/// What [`TagDoc::try_out`] set aside, for [`TagDoc::take_back`].
+pub struct TryOut {
+    mark: usize,
+    redo: Vec<Step>,
+    shared_ok: std::collections::BTreeSet<TagId>,
+}
 /// Why a structural field is shown only: a count, address or resource
 /// pointer, which by hand would corrupt the map.
 pub const STRUCTURAL: &str = "Set by the editor. Add or remove list items to change it.";
@@ -2246,6 +2252,21 @@ impl TagDoc {
             self.redo.clear();
         }
     }
+    /// Edits from here on may be taken back whole ([`Self::take_back`]).
+    /// What Redo had is set aside, for a new edit drops it.
+    pub fn try_out(&mut self) -> TryOut {
+        self.seal();
+        TryOut { mark: self.undo.len(), redo: std::mem::take(&mut self.redo), shared_ok: self.shared_ok.clone() }
+    }
+
+    /// Take back every edit since `tried` as if none had been made: Undo,
+    /// Redo and the tabs that answered **Edit both** are as they were.
+    pub fn take_back(&mut self, tried: TryOut) {
+        self.rollback(tried.mark);
+        self.redo = tried.redo;
+        self.shared_ok = tried.shared_ok;
+    }
+
     /// Make the steps past `mark` one undo step named `label` (an import
     /// is one step). Undoing it reverts their writes newest first and
     /// takes back the strings they added.

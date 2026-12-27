@@ -80,7 +80,7 @@ const DRAFT_DISCARD: MethodDef = def(
 );
 
 /// The longest text one override holds, in 16-bit units: the game's UI wrapper copies at most 255 (docs/formats/tags/localization.md).
-const MAX_TEXT: usize = 255;
+pub(super) const MAX_TEXT: usize = 255;
 
 /// The most rows one call returns.
 const MAX_LIMIT: usize = 5000;
@@ -496,6 +496,32 @@ fn set(app: &mut App, p: &P) -> Reply {
         "changed": changed,
         "staged": false,
     }))
+}
+
+/// A text that may be drafted (`tools::change`): its draft's key, and what
+/// the string says now.
+pub(super) struct Draftable {
+    pub key: DraftKey,
+    pub was: Option<String>,
+}
+
+/// Whether string `id` may say `text` in `language`, as [`set`] checks it.
+/// Nothing is drafted.
+pub(super) fn draftable(app: &App, id: &str, language: &str, text: &str) -> Result<Draftable, RpcError> {
+    let params = json!({"id": id, "language": language});
+    let (id, language) = (id_param(&P(&params))?, language_param(&P(&params))?);
+    check_text(text)?;
+    let map = check_key(app, id, language)?;
+    let key = draft_key(&map, &app.patch_package(None), id, language);
+    let was = match app.string_drafts.get(&key) {
+        Some(draft) => Some(draft.to_owned()),
+        None => {
+            let listed = list(app, &P(&json!({"query": key.id, "language": key.language, "limit": MAX_LIMIT})))?;
+            let rows = listed["strings"].as_array().into_iter().flatten();
+            rows.filter(|row| row["id"] == key.id.as_str()).find_map(|row| row["texts"][&key.language].as_str().map(str::to_owned))
+        }
+    };
+    Ok(Draftable { key, was })
 }
 
 fn reset(app: &mut App, p: &P) -> Reply {

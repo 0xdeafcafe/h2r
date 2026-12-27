@@ -8,7 +8,7 @@ their tags, scenario placements, playlists and UI screens,
 through JSON methods on a local socket. The style is the game's agent API
 ([agent-api.md](../../../extensions/agent/agent-api.md), `h2 agent`): JSON-RPC 2.0, one
 object per line, short forms on the command line, scripts on stdin, and a
-`session.methods` call that lists every method with its params and result. It narrows: `prefix` (`shell.`), `match` (words of the name or summary, any case: `new map`) and `brief` (one line of help a method, to scan the list in a screenful).
+`session.methods` call that lists every method with its params and result. An AI starts with the ten tools over them ([Studio's tools for an AI](studio-tools.md), `h2studio mcp`). It narrows: `prefix` (`shell.`), `match` (words of the name or summary, any case: `new map`) and `brief` (one line of help a method, to scan the list in a screenful).
 
 Status: first slice built (`crates/apps/studio/src/api`, `crates/apps/studio-proto`).
 The Tags tool (`tag.*`), the HUD tool (`hud.*`) and the models provider

@@ -126,6 +126,7 @@ mod terrain_tests;
 mod water_tests;
 mod update_tests;
 mod gate1_tests;
+mod tools_tests;
 
 struct Temp(PathBuf);
 impl Temp {

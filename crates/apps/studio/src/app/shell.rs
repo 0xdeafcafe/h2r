@@ -1772,7 +1772,19 @@ impl App {
             return;
         }
         self.sync_tags();
-        match self.doc_step(id, undo) {
+        let mut last = self.doc_next_serial(id, undo);
+        let mut done = self.doc_step(id, undo);
+        // The steps of this tag that were made together with it go along
+        // (`app::together`).
+        while matches!(done, Ok(Some(_)))
+            && let (Some(was), Some(next)) = (last, self.doc_next_serial(id, undo))
+            && next != was
+            && self.together.join(was, next)
+        {
+            done = self.doc_step(id, undo);
+            last = Some(next);
+        }
+        match done {
             Ok(Some((_, what))) => {
                 let verb = if undo { "undid" } else { "redid" };
                 self.info(format!("{verb} {what} in {}", self.doc_title(doc)));

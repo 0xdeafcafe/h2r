@@ -21,6 +21,7 @@ next: packages = what a change belongs to; picture = pictures made from words; w
 
 ## What only you can do
 - Accept or keep what was made, turn a package on, and send one out.
+- Start what may cost money, save over a file, and delete. When it wants one of these it says which button is yours.
 
 ## What Cmd+S keeps
 What the Chat changes in a level or a tag waits to be saved like a change of your own, and `Cmd+Z` takes it back. The list in *Review* is kept by itself.
