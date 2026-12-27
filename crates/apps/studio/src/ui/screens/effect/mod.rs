@@ -77,7 +77,7 @@ fn front(app: &App, page: Page) -> Option<Front> {
     }
     let (link, key) = tag::front(app)?;
     let effect = key.group == EFFE;
-    if !(effect || alone::opens(key.group)) || frame::tab_of(&link.address, &link.lens) != "effect" {
+    if !(effect || alone::opens_alone(key.group)) || frame::tab_of(&link.address, &link.lens) != "effect" {
         return None;
     }
     Some(match tag::entry(app) {
