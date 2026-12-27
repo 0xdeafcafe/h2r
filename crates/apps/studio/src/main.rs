@@ -346,6 +346,10 @@ fn run() -> Result<()> {
         library::install();
         return studio_proto::mcp::run(std::env::args().skip(2).collect());
     }
+    // A server of tools the owner added, for the assistant.
+    if std::env::args().nth(1).as_deref() == Some(studio::assistant::serve::VERB) {
+        return studio::assistant::serve::run(std::env::args().skip(2).collect());
+    }
     // Expired captures, old bakes and dead sockets, in the background at
     // most every six hours (docs/runtime/vfs/storage.md, "Tidying").
     host_dirs::tidy::run_due(&[]);

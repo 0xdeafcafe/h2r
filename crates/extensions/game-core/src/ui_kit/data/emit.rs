@@ -222,6 +222,9 @@ pub fn to_yaml(doc: &ScreenDoc) -> String {
             if let Some(p) = s.point {
                 let _ = writeln!(out, "    point: {}", pair(p));
             }
+            if let Some(t) = s.tab {
+                let _ = writeln!(out, "    tab: {t}");
+            }
         }
     }
     if let Some(st) = &doc.settings {
@@ -240,6 +243,16 @@ pub fn to_yaml(doc: &ScreenDoc) -> String {
             row(&mut out, id, r);
         }
     }
+    if !doc.blank.is_empty() {
+        out.push_str("blank:\n");
+        for (name, b) in &doc.blank {
+            let _ = writeln!(out, "  {name}:");
+            let _ = writeln!(out, "    text: {}", quoted(&b.text));
+            if let Some(h) = &b.help {
+                let _ = writeln!(out, "    help: {}", quoted(h));
+            }
+        }
+    }
     if !doc.props.is_empty() {
         out.push_str("props:\n");
         for (id, p) in &doc.props {
@@ -248,7 +261,9 @@ pub fn to_yaml(doc: &ScreenDoc) -> String {
     }
     if let Some(c) = &doc.cards {
         out.push_str("cards:\n");
-        let _ = writeln!(out, "  layout: {}", key(&c.layout));
+        if !c.layout.is_empty() {
+            let _ = writeln!(out, "  layout: {}", key(&c.layout));
+        }
         if let Some(b) = &c.bind {
             let _ = writeln!(out, "  bind: {}", key(b));
         }

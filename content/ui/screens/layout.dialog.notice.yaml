@@ -1,0 +1,14 @@
+screen: layout.dialog.notice
+view: notice
+backing: over
+opener: main-menu
+states:
+  rest:
+    focus: 0
+  full:
+    focus: 0
+widgets:
+  title:
+    text: "SIGNED OUT"
+  body:
+    text: "{body}"

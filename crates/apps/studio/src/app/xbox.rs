@@ -312,7 +312,7 @@ impl App {
             map: job.map.clone(),
             with,
             tree: self.tags_root(),
-            items: self.level_items(),
+            items: self.carried_items(),
             sources: made_here.map(|dir| dir.join("sources").join(&job.map)),
             of_disc: job.of_disc,
             lacks,

@@ -286,8 +286,9 @@ of each page; opening one that is open brings it forward.
 |---|---|---|
 | Game > Session, Rendering, Objects | `session`, `rendering`, `objects` | no game: the page says so and has the button that starts or chooses one ([Running game](design/running-game.md#with-no-game)) |
 | Game > VR | `vr` | no headset: the VR page's own state |
-| Tag > UI screens | `ui` | no screen: the tab shows all of them ([design/ui-screens.md](design/ui-screens.md)) and stays until it is closed |
-| Tag > HUD | `hud` | no HUD: the tab opens empty (`Tabs::hold`) and stays until it is closed |
+| Tag > Menus and HUD | `ui` | the page in the view it was in ([design/hud-ui.md](design/hud-ui.md)) |
+| Tag > HUD | `hud` | the same page on the level's HUD, or with the pictures of every HUD when there is none |
+| Tag > Strings | `strings` | the same page with **Every string** at the foot |
 | Tools > Devices | `devices` | no device: the page says what is missing |
 | File > Sources > Games | `games` | no disc folder or store: it asks for the Halo 2 disc |
 | Animate > Pose | `pose` | with no map the page offers **Open Home**, with no character the list of them (`ui::screens::rig`) |

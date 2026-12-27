@@ -56,9 +56,12 @@ macOS gives notifications to an app alone, by the bundle its program is in.
 **Tools > Settings** (Cmd+,), a [tool page](frame.md#tool-pages) with the key
 `settings`. It has a switch per kind, all on to begin with, and says whether
 notifications can be seen here. Where the browser or the system has not been
-asked, **Allow notifications** asks: nothing else does in a browser. Under
-them is **Work in a copy**, for
-[assistants](agent-api/studio-tools.md#a-copy-of-its-own).
+asked, **Allow notifications** asks: nothing else does in a browser.
 
 The kinds that are off are kept in `studio/notices.json` under the data root
 (`app/kept.rs`), for every window. A kind that is new is on.
+
+Under them is the assistant: its connections, **Work in a copy**
+([a copy of its own](agent-api/studio-tools.md#a-copy-of-its-own)), and its
+skills and servers of tools ([Assistant](assistant.md#skills)). A browser has
+none of these.

@@ -10,12 +10,13 @@ use std::sync::Arc;
 use hud_edit::layout::offset_keys;
 use hud_edit::render::Picture as HudPicture;
 use hud_edit::shapes::Anchor;
-use hud_edit::{Hud, Value, WidgetKey, WidgetKind};
+use hud_edit::{Hud, Value, WidgetKey, WidgetKind, checks};
 
 use super::graph::Address;
 use super::map_pack::Picture;
 use super::package_hud::PackageHudAction;
-use super::screen_kit::ui_kit::preview::{RetailField, retail_field};
+use super::screen_kit::ui_kit::findings::{self, Found};
+use super::screen_kit::ui_kit::preview::{RetailField, inspect, retail_field};
 use super::screen_kit::ui_kit::view::{Kind as Drawn, View, Widget};
 use super::shell::Doc;
 use super::ui_screens::edit::EditAction;
@@ -110,12 +111,150 @@ pub struct Piece {
     pub notes: Vec<String>,
 }
 
+/// An edge of a box.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    Left,
+    Top,
+    Right,
+    Bottom,
+}
+
+impl Side {
+    /// The word the calls use.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Left => "left",
+            Self::Top => "top",
+            Self::Right => "right",
+            Self::Bottom => "bottom",
+        }
+    }
+}
+
+/// What puts a check right.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Fix {
+    /// The piece goes in this box.
+    Place { piece: String, to: [f32; 4] },
+    /// Its words go over more lines.
+    Wrap { piece: String },
+    /// An option of the view the screen is on.
+    Option { name: String, value: String },
+    /// Its words are to be made shorter, by whoever writes them.
+    Words { piece: String },
+}
+
+/// One way to put a check right, tried by the checks before it is offered.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mend {
+    /// What a button for it says.
+    pub words: String,
+    pub fix: Fix,
+}
+
 /// Something the checks found.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Check {
+    /// It is likely a fault. One of the game's own as it shipped is none.
     pub warning: bool,
+    /// Which check found it: `cut_off`, `text_overlap`.
+    pub kind: String,
     pub text: String,
     pub pieces: Vec<String>,
+    /// The part of the picture that is wrong, where the first of its pieces
+    /// is at 640 by 480: left, top, right, bottom.
+    pub at: Option<[f32; 4]>,
+    /// How far it is past that side, or into what is there, in pixels.
+    pub past: Option<(Side, f32)>,
+    /// The best first.
+    pub mends: Vec<Mend>,
+}
+
+impl Check {
+    /// `other` says the same of the same pieces.
+    pub fn same(&self, other: &Self) -> bool {
+        self.kind == other.kind && self.pieces == other.pieces
+    }
+
+    /// It goes on the picture in red: a fault with a place.
+    pub fn marked(&self) -> bool {
+        self.warning && self.at.is_some()
+    }
+}
+
+/// A box of the kit's, `top, left, bottom, right` from the middle, in pixels
+/// from the top left.
+pub(crate) fn from_middle([top, left, bottom, right]: [i16; 4]) -> [f32; 4] {
+    let [x, y] = SIZE.map(|v| v * 0.5);
+    let [top, left, bottom, right] = [top, left, bottom, right].map(f32::from);
+    [x + left, y - top, x + right, y - bottom]
+}
+
+/// What the kit's checks found of a menu.
+pub(crate) fn of_found(f: &Found) -> Check {
+    let side = |side| match side {
+        findings::Side::Left => Side::Left,
+        findings::Side::Top => Side::Top,
+        findings::Side::Right => Side::Right,
+        findings::Side::Bottom => Side::Bottom,
+    };
+    let fix = |mend: &findings::Mend| match mend.clone() {
+        findings::Mend::Move { piece, rect } | findings::Mend::Shrink { piece, rect } => Fix::Place { piece, to: from_middle(rect) },
+        findings::Mend::Wrap { piece } => Fix::Wrap { piece },
+        findings::Mend::Option { name, value } => Fix::Option { name, value },
+        findings::Mend::Words { piece } => Fix::Words { piece },
+    };
+    Check {
+        warning: true,
+        kind: f.kind.clone(),
+        text: f.text.clone(),
+        pieces: f.ids.clone(),
+        at: f.at.map(from_middle),
+        past: f.past.map(|p| (side(p.side), p.by as f32)),
+        mends: f.mends.iter().map(|m| Mend { words: m.text(), fix: fix(m) }).collect(),
+    }
+}
+
+/// What the HUD editor's checks found, its pieces as `named` names them. The
+/// ones of the HUDs drawn with it have no name.
+pub(crate) fn of_finding(f: &checks::Finding, named: &dyn Fn(usize, WidgetKey) -> Option<String>) -> Check {
+    let side = |side| match side {
+        checks::Side::Left => Side::Left,
+        checks::Side::Top => Side::Top,
+        checks::Side::Right => Side::Right,
+        checks::Side::Bottom => Side::Bottom,
+    };
+    let four = |r: hud_edit::place::Rect| [r.x0, r.y0, r.x1, r.y1];
+    let mend = |m: &checks::Mend| {
+        let checks::Mend::Move { hud, widget, rect } = m;
+        Some(Mend { words: m.text(), fix: Fix::Place { piece: named(*hud, *widget)?, to: four(*rect).map(f32::round) } })
+    };
+    Check {
+        warning: f.severity == checks::Severity::Warning,
+        kind: f.code.to_owned(),
+        text: f.text.clone(),
+        pieces: f.widgets.iter().filter_map(|(hud, k)| named(*hud, *k)).collect(),
+        at: f.at.map(four),
+        past: f.past.map(|p| (side(p.side), p.by)),
+        mends: f.mends.iter().filter_map(mend).collect(),
+    }
+}
+
+/// The game's own faults are not those of the edits: what `was` had already
+/// is no warning. Words are looked at in every language, so theirs stay.
+pub(crate) fn as_shipped(mut now: Vec<Check>, was: &[Check]) -> Vec<Check> {
+    for check in &mut now {
+        if !matches!(check.kind.as_str(), "cut_off" | "no_glyph") && was.iter().any(|w| w.same(check)) {
+            check.warning = false;
+        }
+    }
+    now
+}
+
+/// The name of a HUD's own widget among its pieces.
+pub(crate) fn hud_piece(hud: usize, key: WidgetKey) -> Option<String> {
+    (hud == 0).then(|| id_of(key))
 }
 
 /// What the picture shows.
@@ -240,7 +379,7 @@ fn of_view(view: &View, was: Option<&View>, ours: bool) -> Vec<Piece> {
             notes: Vec::new(),
         }
     };
-    view.widgets.iter().map(piece).collect()
+    inspect::painted(view).into_iter().map(piece).collect()
 }
 
 /// The pieces of the HUD `now` as `picture` has them; `was` is it before
@@ -430,19 +569,42 @@ impl App {
         if self.flat_rev(front).is_none() {
             return Vec::new();
         }
-        if let Front::Package(name) = front {
-            return self.package_checks(name);
+        // In a window that is not 4:3 the pieces go to its edges.
+        let window = self.menus.window();
+        let moved = front.is_hud() && window.size[0] != 640 && !self.shapes_shown();
+        let more = if moved { self.menus_meets(front, window) } else { Vec::new() };
+        let mut found = match front {
+            Front::Package(name) => self.package_checks(name),
+            Front::Hud(_) => {
+                let of = |s: &super::hud::Shot| s.findings.iter().map(|f| of_finding(f, &hud_piece)).collect::<Vec<_>>();
+                let was = self.hud.before().map(of).unwrap_or_default();
+                as_shipped(self.hud.shot().map(of).unwrap_or_default(), &was)
+            }
+            Front::Menu(_) => {
+                let was = self.ui_screens.before().map(|s| s.findings.clone()).unwrap_or_default();
+                as_shipped(self.ui_screens.shot().map(|s| s.findings.clone()).unwrap_or_default(), &was)
+            }
+            _ => self.ui_screens.shot().map(|s| s.findings.clone()).unwrap_or_default(),
+        };
+        found.extend(more);
+        found
+    }
+
+    /// Does what `fix` says to `front`, as one step of Undo. Nothing for words
+    /// that are to be written.
+    pub fn piece_fix(&mut self, front: &Front, fix: &Fix, run: Option<u64>) -> Option<Action> {
+        match fix {
+            Fix::Place { piece, to } => {
+                let piece = self.pieces(front)?.iter().find(|p| p.id == *piece)?.clone();
+                self.piece_put(front, &piece, *to, run, false)
+            }
+            Fix::Wrap { piece } => {
+                let words = self.ui_screens.edit_widget(piece).ok()?;
+                let broken = self.ui_screens.broken_over(&words)?;
+                Some(Action::UiEdit(EditAction::SetText { id: piece.clone(), text: broken }))
+            }
+            Fix::Option { .. } | Fix::Words { .. } => None,
         }
-        if matches!(front, Front::Hud(_)) {
-            let found = |f: &hud_edit::checks::Finding| Check {
-                warning: f.severity == hud_edit::checks::Severity::Warning,
-                text: f.text.clone(),
-                pieces: f.widgets.iter().filter(|(hud, _)| *hud == 0).map(|(_, k)| id_of(*k)).collect(),
-            };
-            return self.hud.shot().map(|s| s.findings.iter().map(found).collect()).unwrap_or_default();
-        }
-        let found = |f: &super::ui_screens::Finding| Check { warning: true, text: f.text.clone(), pieces: f.ids.clone() };
-        self.ui_screens.shot().map(|s| s.findings.iter().map(found).collect()).unwrap_or_default()
     }
 
     /// A screen's link in front gives way to the page of all of them,
@@ -482,11 +644,26 @@ mod tests {
 
     #[test]
     fn a_hud_piece_is_named_as_the_calls_name_it() {
+        assert_eq!(hud_piece(1, WidgetKey { kind: WidgetKind::Text, index: 0 }), None, "of a HUD drawn with it");
         for id in ["bitmap:0", "text:12"] {
             assert_eq!(key_of(id).map(id_of).as_deref(), Some(id));
         }
         assert_eq!(key_of("text.0"), None);
         assert_eq!(key_of("bitmap:x"), None);
+    }
+
+    #[test]
+    fn what_the_game_shipped_with_is_no_warning_but_for_its_words() {
+        let check = |kind: &str| Check { warning: true, kind: kind.into(), pieces: vec!["text.0".into()], ..Check::default() };
+        let was = [check("text_overlap"), check("cut_off")];
+        let now = as_shipped(vec![check("text_overlap"), check("cut_off"), check("off_screen")], &was);
+        assert_eq!(now.iter().map(|c| c.warning).collect::<Vec<_>>(), [false, true, true]);
+    }
+
+    #[test]
+    fn a_box_from_the_middle_is_one_of_the_picture() {
+        assert_eq!(from_middle([240, -320, -240, 320]), [0.0, 0.0, 640.0, 480.0]);
+        assert_eq!(from_middle([204, -272, 180, 0]), [48.0, 36.0, 320.0, 60.0]);
     }
 
     #[test]

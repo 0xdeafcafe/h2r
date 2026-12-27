@@ -37,6 +37,11 @@ impl Spot {
         [at[0] - x, at[1] - y, at[2] - x, at[3] - y]
     }
 
+    /// How far it is on the sheet from its place at 640 by 480.
+    pub fn moved(&self) -> [f32; 2] {
+        self.by
+    }
+
     /// Where it is counted from and where it is, on the sheet.
     pub fn held(&self) -> Option<[[f32; 2]; 2]> {
         self.piece.held.map(|ends| ends.map(|p| [p[0] + self.by[0], p[1] + self.by[1]]))

@@ -108,6 +108,8 @@ impl Values {
                 words_in(ui, "The game places it where it places its own");
             } else {
                 self.package_place(cx, desk, &of);
+                self.box_of(cx, f, desk, piece, 2);
+                self.margins(cx, f, desk, piece);
             }
         }
         if let Some(art) = of.e.kind.art()

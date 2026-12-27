@@ -362,6 +362,11 @@ the window and the API stay one path.
   the samples and from other made ones. `ui.undo` takes it back and
   `ui.save` writes it. A link that no file holds, and a screen the game
   can't open from there, are `REFUSED` with the reason.
+- **Menus and HUD.** `api/menus.rs`: the page as a whole
+  ([hud-ui.md](../design/hud-ui.md#calls)). `menus.set` picks a screen and says what
+  everything is drawn at, `menus.render` writes the large picture so, and
+  `menus.checks` finds what is wrong there and in every other size and language.
+  A screen is `menu:<tag>`, `ours:<name>`, `hud:<tag>` or `package:<HUD>`.
 - **HUDs (studio-hud, landed).** `api/hud.rs`: `hud.list` opens a map of
   the source (or a package) on the HUD page and lists its `nhdt` tags
   and who names them; `hud.read` shows one and gives its widgets
@@ -372,7 +377,7 @@ the window and the API stay one path.
   state's screen mode; `hud.anchor` holds a widget to another corner and
   leaves it where it is, `hud.revert` puts it back as its map has it and
   `hud.select` picks it on the
-  [HUD and menu screen](../design/hud-ui.md); `hud.render` and `hud.check` draw at a `state`
+  page [Menus and HUD](../design/hud-ui.md); `hud.render` and `hud.check` draw at a `state`
   (mode, shield, body, grenade, frags, plasmas, rounds, heat, battery,
   zoomed, gate, words, inputs; `Action::HudState`) and give the PNG and
   the checks' findings, `hud.render` with `before` without the edits, and with `shapes` in every shape of
@@ -414,7 +419,7 @@ the window and the API stay one path.
   Each element reports the translated offset for the selected mode,
   anchor, rectangle, text and visibility. A HUD over the score plate
   (`firefight`) is drawn with a stand-in of the plate under it, its second
-  score row and time left faint (`hud_kit_core::plate`). The HUD and menu screen
+  score row and time left faint (`hud_kit_core::plate`). The page Menus and HUD
   ([hud-ui.md](../design/hud-ui.md), "A package's HUD") shows the same named states,
   and every one of these writes is a step of its Undo: `doc.undo` takes it back while
   the HUD is in front. Use `base` with

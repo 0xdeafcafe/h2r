@@ -8,6 +8,8 @@ states:
     focus: 3
   focus-5:
     focus: 5
+  full:
+    focus: 3
 links:
   invite: { text: "Invite a Friend", open: coop.friends }
 widgets:

@@ -109,7 +109,7 @@ impl Process {
 }
 
 /// The last [`SAID`] bytes of `text` or so, from the start of a character.
-fn tail(text: &str) -> &str {
+pub(super) fn tail(text: &str) -> &str {
     let mut from = text.len().saturating_sub(SAID);
     while !text.is_char_boundary(from) {
         from += 1;

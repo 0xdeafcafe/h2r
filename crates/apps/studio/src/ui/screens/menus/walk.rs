@@ -87,7 +87,7 @@ pub(super) fn foot(ui: &Ui, cx: &mut Cx<'_, '_>, width: f32) {
                 act = Some(MenusAction::Press(Input::B));
             }
             bar::next(ui);
-            if Tool::new("menus-walk-go", Icon::Go, "Press", "Presses A on what is lit").key(Bound::Own("Return")).show(ui) {
+            if Tool::new("menus-walk-go", Icon::Forward, "Press", "Presses A on what is lit").key(Bound::Own("Return")).show(ui) {
                 act = Some(MenusAction::Press(Input::A));
             }
             bar::gap(ui);
