@@ -4,12 +4,13 @@
 
 use dear_imgui_rs::Ui;
 use map::TagId;
-use shader_edit::instance::{Glow, GlowEdit, Swing};
+use shader_edit::instance::{Glow, GlowEdit, GlowPart, Swing};
 
 use super::BITM;
 use super::sheet::ink;
 use crate::app::object_clock::Clock;
 use crate::app::picture_material::{Material, PaintOn, Under};
+use crate::app::tag_api;
 use crate::theme;
 use crate::ui::kit::colour::{ColourField, Kept};
 use crate::ui::kit::field::{Change, Combo, Number, TagField, TagHit};
@@ -36,6 +37,36 @@ fn swings(swing: Swing) -> &'static str {
         Swing::Evenly => "Evenly",
         Swing::Jumps => "There, then at once back",
         Swing::Own => "By a curve of its own",
+    }
+}
+
+fn hex(c: u32) -> String {
+    format!("#{:06x}", c & 0x00ff_ffff)
+}
+
+/// The colour that [`hex`] says.
+fn unhex(words: &str) -> Option<u32> {
+    let digits = words.strip_prefix('#').filter(|d| d.len() == 6)?;
+    u32::from_str_radix(digits, 16).ok()
+}
+
+fn timed(seconds: f32) -> String {
+    format!("{} s", (seconds * 1000.0).round() / 1000.0)
+}
+
+/// The time that [`timed`] says, as long as one can be made here.
+fn untimed(words: &str) -> Option<f32> {
+    let seconds: f32 = words.strip_suffix(" s")?.parse().ok()?;
+    seconds.is_finite().then(|| seconds.clamp(0.1, LONGEST))
+}
+
+/// How a value stands that `was` another: the open level's `own`, or changed
+/// for every one.
+fn stands(was: Option<&String>, own: bool) -> Change {
+    match (was, own) {
+        (None, _) => Change::None,
+        (Some(_), true) => Change::Level,
+        (Some(_), false) => Change::Everywhere,
     }
 }
 
@@ -79,10 +110,11 @@ impl Glows {
     /// The two bands. The picture of the material that is asked for.
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, run: &mut Run, made: &Material) -> Option<PaintOn> {
         let off = cx.app.shown_tags().refusal(made.shader);
+        cx.studio.tags.panel.follow_level(cx.app, made.shader);
         let mut moment = None;
         if made.on == Some(PaintOn::Glow) && opens(cx.ui, "picture-glow", "How it glows", "", &mut self.glow) {
             match &made.glow {
-                Some(glow) => moment = self.glow(cx, run, (made.shader, glow), off),
+                Some(glow) => moment = self.glow(cx, run, (made, glow), off),
                 None => words_in(cx.ui, OWN),
             }
         }
@@ -94,23 +126,28 @@ impl Glows {
         }
         let mut to = None;
         for one in others {
-            to = self.other(cx, one, off).or(to);
+            to = self.other(cx, made, one, off).or(to);
         }
         to
     }
 
     /// Its colours, how it goes between them and how long that takes. The
     /// moment of a swing, in seconds, that has the colour pointed at.
-    fn glow(&mut self, cx: &mut Cx<'_, '_>, run: &mut Run, (shader, glow): (TagId, &Glow), off: Option<&'static str>) -> Option<f64> {
+    fn glow(&mut self, cx: &mut Cx<'_, '_>, run: &mut Run, (made, glow): (&Material, &Glow), off: Option<&'static str>) -> Option<f64> {
         let ui = cx.ui;
         let of = glow.colours.len();
-        let key = (shader, of);
+        let key = (made.shader, of);
+        let own = [
+            level_has(cx, made.shader, &format!("colors[{}].color", glow.slot)),
+            glow.curve.is_some_and(|n| ["function", "input", "input_b"].iter().any(|f| level_has(cx, made.shader, &format!("properties[{n}].{f}")))),
+        ]
+        .contains(&true);
         let dark_first = match self.dark_first {
             Some((k, first)) if k == key => first,
             _ => glow.dark_first(),
         };
         self.dark_first = Some((key, dark_first));
-        let mut change = None;
+        let (mut change, mut back) = (None, None);
         let mut on = None;
         for n in order(of, dark_first) {
             let name = called(n, of, dark_first);
@@ -118,12 +155,19 @@ impl Glows {
             let does = if of == 1 { "What the glow is seen in, everywhere it is white" } else { "What a white glow is seen in as it goes there and back. Point at it to see that moment" };
             let tip = Tip::new(&name, does);
             let mut c = rgb(glow.colours[n]);
+            let was = made.glow_was(GlowPart::Colour(n)).map(|g| hex(g.colours[n]));
+            let stood = stands(was.as_ref(), own);
             let (mut hit, mut at) = (crate::ui::kit::colour::Hit::default(), false);
-            Property { id: &id, tip, off, fixed: true, ..Property::default() }.show(ui, |w, name| {
+            let row = Property { id: &id, tip, change: stood, was: was.as_deref().unwrap_or(""), value: &hex(glow.colours[n]), off, ..Property::default() }.show(ui, |w, name| {
                 let a = ui.cursor_screen_pos();
                 at = name.hovered || over(ui, a, [a[0] + w, a[1] + size::FIELD]);
-                hit = ColourField::new(&id, tip, w, Kept::Screen).off(off).show(ui, &mut c);
+                hit = ColourField::new(&id, tip, w, Kept::Screen).change(stood).off(off).show(ui, &mut c);
             });
+            if row.reset {
+                back = Some(GlowPart::Colour(n));
+            } else if let Some(rgb) = row.copied.as_deref().and_then(unhex) {
+                change = Some((GlowEdit::Colour { n, rgb }, None));
+            }
             if at && of > 1 {
                 let [dark, bright] = glow.moments();
                 on = match name.as_str() {
@@ -142,19 +186,34 @@ impl Glows {
         let names: Vec<&str> = Swing::ALL.into_iter().map(swings).collect();
         let now = Swing::ALL.iter().position(|s| *s == glow.swing).unwrap_or(names.len());
         let mut to = None;
-        Property { id: "picture-glow-swings", tip, off, fixed: true, ..Property::default() }.show(ui, |w, _| {
-            to = Combo::new("picture-glow-swing-in", tip, swings(glow.swing), w).off(off).choose(ui, &names, now);
+        let was = made.glow_was(GlowPart::Swing).map(|g| match &g.by {
+            Some(by) if g.swing == glow.swing => format!("moved by the object's {}", by.replace('_', " ")),
+            _ => swings(g.swing).to_owned(),
         });
+        let stood = stands(was.as_ref(), own);
+        let row = Property { id: "picture-glow-swings", tip, change: stood, was: was.as_deref().unwrap_or(""), value: swings(glow.swing), off, ..Property::default() }.show(ui, |w, _| {
+            to = Combo::new("picture-glow-swing-in", tip, swings(glow.swing), w).change(stood).off(off).choose(ui, &names, now);
+        });
+        if row.reset {
+            back = Some(GlowPart::Swing);
+        }
+        let to = to.or_else(|| row.copied.and_then(|words| names.iter().position(|n| *n == words)));
         if let Some(n) = to.filter(|n| *n != now) {
             change = Some((GlowEdit::Swing(Swing::ALL[n]), None));
         }
         if let Some(mut seconds) = glow.seconds {
             let tip = Tip::new("There and back", "How long one swing takes");
             let mut moved = false;
-            Property { id: "picture-glow-seconds", tip, off, fixed: true, ..Property::default() }.show(ui, |w, _| {
-                moved = Number::new("picture-glow-seconds-in", tip, w).step(0.05, 1).unit("s").ends([0.1, LONGEST]).off(off).show(ui, &mut seconds);
+            let was = made.glow_was(GlowPart::Seconds).and_then(|g| g.seconds).map(timed);
+            let stood = stands(was.as_ref(), own);
+            let row = Property { id: "picture-glow-seconds", tip, change: stood, was: was.as_deref().unwrap_or(""), value: &timed(seconds), off, ..Property::default() }.show(ui, |w, _| {
+                moved = Number::new("picture-glow-seconds-in", tip, w).step(0.05, 1).unit("s").ends([0.1, LONGEST]).change(stood).off(off).show(ui, &mut seconds);
             });
-            if moved {
+            if row.reset {
+                back = Some(GlowPart::Seconds);
+            } else if let Some(seconds) = row.copied.as_deref().and_then(untimed) {
+                change = Some((GlowEdit::Seconds(seconds), None));
+            } else if moved {
                 change = Some((GlowEdit::Seconds(seconds), run.typed()));
             }
         }
@@ -162,9 +221,12 @@ impl Glows {
             bar(cx, glow);
         }
         words_in(ui, &glow.by.as_ref().map_or_else(|| SAYS.to_owned(), |by| format!("What moves it is the object's {}. {SAYS}", by.replace('_', " "))));
-        if let Some((change, run)) = change
-            && let Err(why) = cx.app.picture_glow(&change, run)
-        {
+        let done = match (back, change) {
+            (Some(part), _) => cx.app.picture_glow_back(part),
+            (None, Some((change, run))) => cx.app.picture_glow(&change, run),
+            (None, None) => Ok(()),
+        };
+        if let Err(why) = done {
             cx.app.info(why);
         }
         on.zip(glow.seconds).map(|(share, long)| f64::from(share * long))
@@ -189,7 +251,7 @@ impl Glows {
 
     /// One of the other pictures of the material. The one to paint, when it
     /// is one that can be and it is opened.
-    fn other(&mut self, cx: &mut Cx<'_, '_>, under: &Under, off: Option<&'static str>) -> Option<PaintOn> {
+    fn other(&mut self, cx: &mut Cx<'_, '_>, made: &Material, under: &Under, off: Option<&'static str>) -> Option<PaintOn> {
         let ui = cx.ui;
         let now = under.path.as_deref().unwrap_or("");
         let id = format!("picture-under-{}", under.slot);
@@ -201,9 +263,12 @@ impl Glows {
         };
         let tip = Tip::new(&under.words, does);
         let (mut asked, mut picked) = (None, None);
-        Property { id: &id, tip, value: now, off, fixed: true, ..Property::default() }.show(ui, |w, _| {
+        let before = made.under_was(under.slot);
+        let was = before.map(|p| p.unwrap_or("nothing").to_owned());
+        let change = stands(was.as_ref(), level_has(cx, made.shader, &format!("bitmaps[{}].bitmap", under.slot)));
+        let row = Property { id: &id, tip, change, was: was.as_deref().unwrap_or(""), value: now, off, ..Property::default() }.show(ui, |w, _| {
             let missing = !now.is_empty() && under.bitmap.is_none();
-            let field = TagField { id: &id, tip, icon: Icon::Picture, path: now, class: "bitm", missing, takes: &["bitm"], width: w, change: Change::None, off };
+            let field = TagField { id: &id, tip, icon: Icon::Picture, path: now, class: "bitm", missing, takes: &["bitm"], width: w, change, off };
             ui.group(|| asked = field.show(ui));
             if asked == Some(TagHit::Pick) {
                 self.slot = under.slot;
@@ -213,7 +278,10 @@ impl Glows {
                 picked = self.pick.show(ui, cx.app.shown_tags(), LIST, &[BITM], now);
             }
         });
+        let copied = row.copied.filter(|p| tag_api::find_tag(cx.app.shown_tags(), &format!("bitm:{p}")).is_some());
         let to = match asked {
+            _ if row.reset => before?.map(str::to_owned),
+            _ if copied.is_some() => copied,
             Some(TagHit::Open) if under.on.is_some() => return under.on,
             Some(TagHit::Open) => {
                 open_tag(cx.app, BITM, now, cx.actions);
@@ -228,6 +296,13 @@ impl Glows {
         }
         None
     }
+}
+
+/// Whether the open level has a value of its own at `field` of what is
+/// compiled in the material.
+fn level_has(cx: &Cx<'_, '_>, shader: TagId, field: &str) -> bool {
+    let path = format!("postprocess[0].{field}");
+    cx.studio.tags.panel.stands(cx.app.shown_tags(), shader, &path).change == Change::Level
 }
 
 /// One swing, from its start to its end, with where the clock is in it. A
@@ -291,6 +366,14 @@ mod tests {
         assert_eq!(names(3, false), ["Dark", "Between", "Bright"]);
         assert_eq!(names(4, true), ["Dark", "Between 1", "Between 2", "Bright"]);
         assert_eq!(order(2, false), [1, 0]);
+    }
+
+    #[test]
+    fn a_value_that_is_carried_is_read_from_its_words() {
+        assert_eq!(unhex(&hex(0xff5a_1400)), Some(0x005a_1400));
+        assert_eq!([unhex("5a1400"), unhex("#5a14"), unhex("bitm:a")], [None; 3]);
+        assert_eq!((timed(8.0), untimed("2.5 s"), untimed("900 s")), ("8 s".to_owned(), Some(2.5), Some(LONGEST)));
+        assert_eq!([untimed("#5a1400"), untimed("NaN s")], [None; 2]);
     }
 
     #[test]

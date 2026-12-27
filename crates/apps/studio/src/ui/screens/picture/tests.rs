@@ -1060,6 +1060,66 @@ fn the_glow_is_changed_under_its_layers() {
     assert!(!there(&h, "picture-glow-swing-in"));
 }
 
+/// The mark at a row's end says that it was changed, and a press on it puts
+/// that back alone.
+#[test]
+fn what_is_changed_of_the_material_is_marked_and_goes_back() {
+    use shader_edit::instance::{GlowEdit, GlowPart, Swing};
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("glow-marks");
+    let (mut app, mut h) = opened_on(&dir, fixture::fixture_with_glow(), FLOOR);
+    app.bitmap_users(&format!("bitm:{FLOOR}")).unwrap();
+    app.picture_paint_on(PaintOn::Glow).unwrap();
+    frames(&mut h, &mut app, 4);
+    let made = |app: &mut App| app.picture_material_now().unwrap();
+    let first = GlowPart::Colour(0);
+    let was = made(&mut app);
+    assert!(was.glow_was(first).is_none() && was.under_was(0).is_none());
+    let mark = |id: &str| format!("pane-picture-layers>##{id}-mark");
+
+    app.picture_glow(&GlowEdit::Colour { n: 0, rgb: 0x12_3456 }, None).unwrap();
+    frames(&mut h, &mut app, 3);
+    assert_eq!(made(&mut app).glow_was(first), was.glow.as_ref());
+    click(&mut h, &mut app, &mark("picture-glow-0"));
+    assert_eq!(made(&mut app).glow, was.glow);
+
+    app.picture_glow(&GlowEdit::Swing(Swing::Gently), None).unwrap();
+    frames(&mut h, &mut app, 3);
+    let now = made(&mut app);
+    assert!(now.glow_was(GlowPart::Swing).is_some() && now.glow_was(first).is_none());
+    click(&mut h, &mut app, &mark("picture-glow-swings"));
+    assert_eq!(made(&mut app).glow, was.glow);
+
+    app.picture_put_under(0, None).unwrap();
+    frames(&mut h, &mut app, 3);
+    assert_eq!(made(&mut app).under_was(0), Some(Some(FLOOR)));
+    click(&mut h, &mut app, &mark("picture-under-0"));
+    assert_eq!(made(&mut app).pictures, was.pictures);
+    assert_eq!(made(&mut app).under_was(0), None);
+}
+
+/// Where the bar has no room for their words, what a stroke keeps to and
+/// where it sinks in are tools of it.
+#[test]
+fn a_narrow_page_keeps_the_choices_of_a_stroke_on_its_bar() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("narrow");
+    let (mut app, mut h) = opened_on(&dir, fixture::fixture_with_bumps(), FLOOR);
+    app.bitmap_users(&format!("bitm:{FLOOR}")).unwrap();
+    h.resize([2200.0, 900.0]);
+    frames(&mut h, &mut app, 4);
+    for id in ["piece", "press"] {
+        assert!(h.scene.find(&format!("tools-picture>###picture-{id}")).is_ok(), "{id} has its words");
+    }
+    h.resize([1100.0, 900.0]);
+    frames(&mut h, &mut app, 4);
+    assert!(h.scene.find("tools-picture>###picture-piece").is_err());
+    for (id, on) in [("piece", (true, false)), ("press", (true, true))] {
+        click(&mut h, &mut app, &format!("tools-picture>##picture-{id}"));
+        assert_eq!((app.pixels.one_piece, app.pixels.press), on);
+    }
+}
+
 /// The floor is the level's own: it is seen in one place.
 #[test]
 fn what_only_the_level_wears_has_no_other_ways() {

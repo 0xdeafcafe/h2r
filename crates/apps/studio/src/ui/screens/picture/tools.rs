@@ -24,7 +24,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{self as t, size};
+use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{fill, line, over, touch};
 use crate::ui::screens::model::free;
 use crate::ui::screens::parts::Run;
@@ -73,25 +73,71 @@ fn mixes(ui: &Ui, hand: &mut Hand) {
     }
 }
 
-/// The options of the tool in hand. `press` is there when a stroke can sink
-/// into the bumps too, with why it can't here.
-pub(super) fn options(ui: &Ui, app: &mut App, hand: &mut Hand, press: Option<Option<&str>>, off: Option<&str>) {
+/// What a stroke keeps to, and where it sinks in too.
+const PIECE: [&str; 2] = ["The piece", "A stroke stays inside the piece of the wrap it begins in. One that begins beside every piece goes anywhere"];
+const PRESS: [&str; 2] = ["Press into Bumps too", "The same stroke sinks into the metal. Undo takes both off"];
+
+/// How wide the options of a stroke are with those two in words: one of
+/// them, or both.
+fn stroke_w(ui: &Ui, hand: &Hand, press: bool) -> f32 {
+    let word = |words: &str| ui.calc_text_size(words)[0].ceil() + 2.0 * space::ICON;
+    let field = |words: &str, w: f32| word(words) + w + bar::NEXT;
+    let check = |[name, _]: [&str; 2]| (size::CHECK + space::TAB + ui.calc_text_size(name)[0]).ceil() + bar::GAP;
+    let mut w = field("Size", NUMBER_W) + field("Flow", NUMBER_W) + bar::GAP + check(PIECE);
+    if hand.has_edge() {
+        w += field("Soft edge", NUMBER_W);
+    }
+    if press {
+        w += check(PRESS) + bar::GAP;
+    }
+    if !matches!(hand.hold, Hold::Eraser | Hold::Smooth) {
+        w += field("Mix", MIX_W);
+    }
+    w + 2.0 * size::TOOL + bar::NEXT
+}
+
+/// The two as tools, for a bar with no room for their words.
+fn small(ui: &Ui, app: &mut App, press: Option<Option<&str>>) {
+    let piece = Tool::new("picture-piece", Icon::Inset, PIECE[0], PIECE[1]).key(Bound::None);
+    if piece.switch(app.pixels.one_piece).show(ui) {
+        app.pixels.one_piece ^= true;
+    }
+    if let Some(why) = press {
+        bar::next(ui);
+        let press = Tool::new("picture-press", Icon::Dig, PRESS[0], PRESS[1]).key(Bound::None);
+        if press.switch(app.pixels.press).off(why).show(ui) {
+            app.pixels.press ^= true;
+        }
+    }
+    bar::gap(ui);
+}
+
+/// The options of the tool in hand, in `room` points. `press` is there when a
+/// stroke can sink into the bumps too, with why it can't here.
+pub(super) fn options(ui: &Ui, app: &mut App, hand: &mut Hand, press: Option<Option<&str>>, off: Option<&str>, room: f32) {
     let _off = theme::off(ui, off);
     match hand.hold {
         hold if hold.strokes() => {
+            let press = press.filter(|_| matches!(hold, Hold::Brush | Hold::Line));
+            let in_words = stroke_w(ui, hand, press.is_some()) <= room;
             pixels(ui, "picture-size", "Size", "How wide the brush is, in pixels. [ and ] step it", SIZES, &mut hand.size);
             bar::next(ui);
+            if !in_words {
+                small(ui, app, press);
+            }
             share(ui, "picture-flow", "Flow", "How much one pass puts down. 1 to 0 set it", &mut hand.flow);
             if hand.has_edge() {
                 bar::next(ui);
                 share(ui, "picture-soft", "Soft edge", "How much of the brush fades out. Shift and [ or ] step it", &mut hand.soft);
             }
-            bar::gap(ui);
-            let tip = Tip::new("The piece", "A stroke stays inside the piece of the wrap it begins in. One that begins beside every piece goes anywhere");
-            bar::centred(ui, size::BUTTON, || button::check(ui, "picture-piece", &tip, &mut app.pixels.one_piece, false, None));
-            if let Some(why) = press.filter(|_| matches!(hold, Hold::Brush | Hold::Line)) {
+            if in_words {
                 bar::gap(ui);
-                let tip = Tip::new("Press into Bumps too", "The same stroke sinks into the metal. Undo takes both off");
+                let tip = Tip::new(PIECE[0], PIECE[1]);
+                bar::centred(ui, size::BUTTON, || button::check(ui, "picture-piece", &tip, &mut app.pixels.one_piece, false, None));
+            }
+            if let Some(why) = press.filter(|_| in_words) {
+                bar::gap(ui);
+                let tip = Tip::new(PRESS[0], PRESS[1]);
                 bar::centred(ui, size::BUTTON, || button::check(ui, "picture-press", &tip, &mut app.pixels.press, false, why));
                 bar::gap(ui);
             }

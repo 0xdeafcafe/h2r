@@ -87,6 +87,11 @@ A still glow that begins to swing goes from three tenths of its colour to the
 whole of it, in 4 seconds. One that is made still keeps its brightest colour.
 Time or a value of the object moves the curve; only the first has a length.
 
+`Glow::differs` says whether a colour, the swing or its time is another than it
+was, and `glow_back` makes the edits that put that one part back. A swing goes
+back as a wave with the colours and time there are; one that is stopped now, or
+was a curve of its own or the object's, goes back as the whole curve it was.
+
 ### A graph from one
 
 `ShaderTag::as_graph` starts a shader of our own that comes as near as the
