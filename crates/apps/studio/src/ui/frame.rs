@@ -558,8 +558,8 @@ impl Studio {
             // The level's own column has no head: the Map home's tool row
             // names it (`level_panel`).
             Bench::Empty | Bench::Level => 0.0,
-            // Strings and Fonts own their one title (`controls::page_header`).
-            Bench::Link(l) if matches!(&l.address, Address::Other { kind, .. } if kind == "text" || kind == "font") => 0.0,
+            // Strings owns its one title.
+            Bench::Link(l) if matches!(&l.address, Address::Other { kind, .. } if kind == "text") => 0.0,
             // A tag's head measures itself (`tag_header::height`).
             Bench::Link(l) if tag_head(l) || scenario_head(l) => 1.0,
             // Wide enough, the view picker shares the name row (item 9).
@@ -920,11 +920,6 @@ impl Studio {
                 let window = pinned(ui.window("Article###bench-article"), r, WindowFlags::empty());
                 window.build(|| self.article.draw(ui, app, &self.fonts, rest));
             }
-            (Address::Other { kind, .. }, _) if kind == "font" => {
-                let window = pinned(ui.window("Fonts###bench-fonts"), r, WindowFlags::empty());
-                let dialogs = self.dialogs;
-                window.build(|| super::font_edit::draw(ui, app, gpu, &mut self.map_list, dialogs));
-            }
             // A cutscene and the drafts are the Cinematics page's: the
             // panel has that one UI (docs/apps/studio/cinematics.md).
             (Address::Other { kind, rest }, _) if kind == "cine" => {
@@ -987,13 +982,10 @@ impl Studio {
         window.build(|| live_rows(ui, app, a));
     }
 
-    /// The Links column: is a, uses, used by, seen in, live, as chips.
+    /// A document that is still a window of its own.
     fn tool_bench(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: Rect, actions: &mut Vec<Action>) {
-        let (list, rest) = r.split_x((r.size[0] * 0.24).clamp(160.0, 300.0));
-        let (centre, side) = rest.split_x(rest.size[0] - (rest.size[0] * 0.32).clamp(220.0, 360.0));
-        let three = [list, centre, side];
-        match (app.visible_doc(), app.surface()) {
-            (Some(Doc::Forge), _) => {
+        match app.visible_doc() {
+            Some(Doc::Forge) => {
                 next(r);
                 super::forge_variant::window(
                     ui,
@@ -1005,11 +997,10 @@ impl Studio {
                     &mut self.map_list,
                 );
             }
-            (Some(doc @ Doc::SourceAsset(_)), _) => {
+            Some(doc @ Doc::SourceAsset(_)) => {
                 let window = pinned(ui.window("Source###bench-source"), r, WindowFlags::empty());
                 window.build(|| super::source_view::draw(ui, app, doc, actions, &mut self.play.play, &self.grip_view));
             }
-            (_, Surface::Hud) => self.hud_windows(ui, app, gpu, three, actions),
             _ => {}
         }
     }

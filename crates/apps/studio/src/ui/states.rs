@@ -234,13 +234,13 @@ fn panel_glyph(window: &str) -> &'static str {
     match Panel::ALL.iter().find(|p| p.id() == id) {
         Some(Panel::Problems) => icon::ALERT,
         Some(Panel::Log) => icon::LOG,
-        Some(Panel::Browser | Panel::Levels | Panel::ScreenList | Panel::HudList) => icon::SEARCH,
+        Some(Panel::Browser | Panel::Levels | Panel::ScreenList) => icon::SEARCH,
         Some(Panel::Scene) => icon::TREE,
         // The Scripts tool's own mark (`type_glyph::level_tab`), so its
         // empty list matches its tab.
         Some(Panel::Scripts | Panel::GameScript) => icon::SCROLL,
-        Some(Panel::Viewport | Panel::ScreenPreview | Panel::HudPreview) => icon::EYE,
-        Some(Panel::Inspector | Panel::PlaylistInspector | Panel::ScreenInspector | Panel::HudInspector) => icon::SLIDERS,
+        Some(Panel::Viewport | Panel::ScreenPreview) => icon::EYE,
+        Some(Panel::Inspector | Panel::PlaylistInspector | Panel::ScreenInspector) => icon::SLIDERS,
         Some(Panel::Game | Panel::Playtest | Panel::Cinematics) => icon::PLAY,
         Some(Panel::Package) => icon::PACKAGE,
         Some(_) => icon::INFO,

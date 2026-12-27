@@ -61,6 +61,12 @@ impl Values {
 }
 
 impl PanelState {
+    /// The fields shown are of a map that is not the level's: none has a
+    /// value of the level's own.
+    pub(crate) fn leave_level(&mut self) {
+        self.level = Values::default();
+    }
+
     /// Do what the rows asked, and read which fields of `tag` have a value
     /// of the open level's own.
     pub(crate) fn follow_level(&mut self, app: &mut App, tag: TagId) {

@@ -205,7 +205,7 @@ reaches on its write chip; **Tag actions** picks **This scenario only** or
 **Tag → Strings** opens the words of the open level, and the labels on its map
 ([Strings](design/strings.md)).
 
-**Tag → Fonts** opens the Font editor on the open source's `maps/fonts`
+**Tag → Fonts** opens the fonts of the open source's `maps/fonts`
 ([fonts.md](fonts.md)).
 
 **Animate → Captures** opens the owner's films, screenshots and clips, a film

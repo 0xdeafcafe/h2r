@@ -121,3 +121,51 @@ fn fields_beside_each_other_are_one_write() {
     assert_eq!(differing(WidgetKind::Bitmap, &was, &now), [0x05..0x06, 0x34..0x38]);
     assert!(differing(WidgetKind::Bitmap, &was, &was).is_empty());
 }
+
+#[test]
+fn another_hud_of_the_same_map_is_followed_too() {
+    let (_t, mut app) = open("pick");
+    let s = app.hud.session.as_ref().unwrap();
+    let other = s.huds.iter().find(|h| Some(h.id) != s.current).map(|h| (h.id, h.name.clone())).unwrap();
+    app.dispatch(Action::HudPick(other.0));
+    assert_eq!(app.hud.follows.as_ref().map(|f| f.name.as_str()), Some(other.1.as_str()));
+    assert_eq!(app.hud.session.as_ref().unwrap().current, Some(other.0));
+}
+
+#[test]
+fn a_map_no_longer_looked_in_is_let_go_of() {
+    let (_t, mut app) = open("leave");
+    let mut state = app.hud.state.clone();
+    state.mode = Mode::Half;
+    app.dispatch(Action::HudState(Box::new(state)));
+    app.inline(|app| app.dispatch(Action::BrowseTags(None)));
+    app.hud_follow();
+    assert!(app.hud.session.is_none() && app.hud.follows.is_none(), "it would be taken for the tool's own");
+    assert_eq!(app.hud.state.mode, Mode::Half, "how it is looked at stays");
+}
+
+#[test]
+fn a_hud_does_not_open_over_changes_that_are_only_in_the_tool() {
+    let (_t, mut app) = open("unsaved");
+    app.dispatch(Action::HudOpenMap("hudtest".into()));
+    app.dispatch(Action::HudMove(FIRST, (1, 2), false));
+    app.hud_show_tag("invented\\hud\\player");
+    assert_eq!(app.hud.why.as_deref(), Some(super::UNSAVED));
+    assert!(app.hud.follows.is_none());
+    assert_eq!(at(&app), (1, 2), "the change is still there");
+}
+
+#[test]
+fn the_page_has_the_hud_of_its_own_map_in_front() {
+    let (_t, mut app) = open("front");
+    app.inline(|app| app.dispatch(Action::BrowseTags(None)));
+    app.dispatch(Action::HudOpenMap("hudtest".into()));
+    assert_eq!(app.hud_level(), None, "no level is open");
+    app.open_page("hud").unwrap();
+    assert!(app.hud_page());
+    let front = app.flat_front().unwrap();
+    assert_eq!(front, crate::app::pieces::Front::Hud("invented\\hud\\player".into()));
+    assert_eq!(app.pieces(&front).map(|all| all.is_empty()), Some(false));
+    app.hud.let_go();
+    assert_eq!(app.flat_front(), None, "and none with no map");
+}

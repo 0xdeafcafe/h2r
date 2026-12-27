@@ -83,12 +83,10 @@ a loose derived map replaces the visible source, including the startup
   ([HUD and menus](../../apps/studio/design/hud-ui.md)), which draws a HUD of the
   open level or of a map looked in. Its edits are the tag document's, and
   `app/hud_doc.rs` has the session follow that (`App::hud_follow`,
-  `HudSession::adopt`). For a map nothing has open there is the HUD tool:
-  `app/hud.rs` (`HudTool`: the session, the state, the
-  selection, the picture and findings; the `Hud*` actions) and
-  `ui/hud.rs` (the windows: maps, HUDs and widgets in the outliner; the
-  picture and the state in the centre; the generic field panel, checks,
-  HUDs drawn with it, placement rules and save in the inspector).
+  `HudSession::adopt`). `app/hud.rs` (`HudTool`) has the session, the
+  state, the selection, the picture and findings, and the `Hud*` actions.
+  For a map nothing else has open it also has the edits, their history and
+  the save (`HudTool::own`); the page then has that map to itself.
 
 ## Placement
 
@@ -181,16 +179,16 @@ only. Nothing grows, so nothing moves.
 
 ## The field panel
 
-The inspector shows the selected widget's element in the studio's generic
-field panel (`studio::fields::panel`, the Tags tool's), named by the `nhdt`
-definition `crates/formats/tag-defs-data/defs/nhdt.txt`: anchor (an enum), flags,
-inputs, the show and hide words of the gate (word A's known bits named),
-bitmap and shader references with the tag picker, sequences, offsets and
-registrations per screen mode, the special type, and the effects blocks
-(shown; their elements are the Tags tool's).
+**Properties** shows the selected widget's fields by its own names, and
+the rest of its element with **All its fields**, on the tag's own tab. The
+`nhdt` definition `crates/formats/tag-defs-data/defs/nhdt.txt` names them:
+anchor (an enum), flags, inputs, the show and hide words of the gate (word
+A's known bits named), bitmap and shader references, sequences, offsets and
+registrations per screen mode, the special type, and the effects blocks.
 
-The HUD tool keeps one history and one save: its own `TagDoc` is loaded
-with the session and only shows bytes. The panel's writes come back as
+A map the page has open for itself keeps one history and one save
+(`HudTool::own`): its own `TagDoc` is loaded with the session and only
+shows bytes. A field's write comes back as
 `Action::HudWrite` and go to `HudSession::write` (address and bytes, which
 must fall inside one widget record), and after every change the session's
 widget bytes are mirrored into the document (`TagDoc::mirror`, no undo
@@ -207,8 +205,8 @@ converted Blood Gulch's "Reload" widget, `00 0b 01 00` written, `00 da 22
 
 The schema leaves that word out
 (`tags::schema::infer::ENGINE_DATA`, docs/formats/tags/tag-schema.md step 9)
-and the definition types the bytes. The HUD tool still keeps a row from
-`hud_edit::layout`'s tables for the justification. A test
+and the definition types the bytes. The justification is read by
+`hud_edit::layout`'s tables. A test
 (`the_nhdt_definition_agrees_with_the_layout_tables`) keeps the
 definition and the tables together.
 
@@ -239,8 +237,7 @@ definition and the tables together.
   `ui\hud\masterchief` shield meter at x 47..175, y 346..378 and tracker
   at x 47..130, y 360..443, and every drawn bitmap widget of every HUD on
   the screen.
-- `cargo test -p studio hud`: the tool's actions (open, hit testing,
+- `cargo xtask test -p studio hud`: the tool's actions (open, hit testing,
   a drag as one undo step, the dirty marker, the unsaved-edits prompt and
-  Save as) and `headless::tests::the_hud_tool_picks_and_drags_a_widget`,
-  which picks the map and a widget and drags it on the picture through
-  the test-engine hooks.
+  Save as) and `headless::hud_screen_shots`, which picks a map and a widget
+  and drags it on the picture through the test-engine hooks.

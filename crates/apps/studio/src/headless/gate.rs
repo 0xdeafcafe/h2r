@@ -98,9 +98,6 @@ fn fixtures(panel: Panel) -> [Kind; 4] {
         P::ScreenList => [R, R, R, R],
         P::ScreenPreview => [E, E, E, E],
         P::ScreenInspector => [E, E, E, E],
-        P::HudList => [R, R, R, R],
-        P::HudPreview => [E, E, E, E],
-        P::HudInspector => [E, E, E, E],
     }
 }
 

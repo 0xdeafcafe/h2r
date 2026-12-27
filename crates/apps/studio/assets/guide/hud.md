@@ -7,10 +7,12 @@ next: picture = draw a new icon; packages = share it; playing = see it in the ga
 
 ## What is where
 - *Pieces*: Every picture and text, as a list
+- *HUDs*: The level's HUDs, and those of every other map
 - *The picture*: The screen as the game lays it out
 - *Properties*: Where the picked piece is and how it looks
 - *State*: Pretend shield, rounds and grenades
 - *Checks*: Pieces that overlap, fall off the screen or do not fit
+- *Placement*: The rules pieces are placed by, and how sure each is
 - *Now, Before, Game, Difference*: Compare your change
 
 ## Things people do first
@@ -21,7 +23,7 @@ next: picture = draw a new icon; packages = share it; playing = see it in the ga
 5. *Compare in the game*: Press *Hold it in the game*, and *Let go* when done.
 
 ## What Cmd+S keeps
-The pieces you changed, in your package. A package's own extra fields are written to their file as you make each change.
+The pieces you changed, in your package. A package's own extra fields are written to their file as you make each change. A map picked in *HUDs* is kept with *Save map as*, in a file of its own.
 
 ## What the game can't do
 - A HUD picture cannot be resized. It is as big as its image.

@@ -6,7 +6,7 @@ Switch: none.
 
 | # | Bench | Mark and lens | Opens for | Body it re-homes | Here shows |
 |---|---|---|---|---|---|
-| 1 | [HUD](#1-hud) | `U`, HUD | `nhdt`, `hudg`, a kit HUD (`hud:`) | the HUD tool (`ui/hud.rs`, `hud-edit`), the kit's preview (`hud-kit`) | the game's frame, the HUD at the bench's state |
+| 1 | [HUD](#1-hud) | `U`, HUD | `nhdt`, `hudg`, a kit HUD (`hud:`) | the HUD and menu screen (`ui/screens/hud/`, `hud-edit`), the kit's preview (`hud-kit`) | the game's frame, the HUD at the bench's state |
 | 2 | [Screen](#2-screen) | `U`, Screen | `wgit`, `wgtz`, `wigl`, `skin`, a screen of ours (`screen:`) | UI screens (`ui/screens/ui_screens/`) to find one, the HUD and menu screen (`ui/screens/hud/`) to change it | the game on that screen |
 | 3 | [Cutscene](#3-cutscene) | `C`, Plan | `cine:` | the Cinematic screen (`ui/screens/cinematic/`), Recordings | the level through the shot's camera |
 | 4 | [Motion](#4-motion) | `A`, Animate; Rig on `mode`, `hlmt` | `jmad` | the Clip screen (`ui/screens/clip/`), `ui/screens/world/physics/shapes.rs`, `ui/vr_grip.rs` | the object in the level, on the bench's frame |
@@ -128,7 +128,7 @@ same inputs in the own game (`hud.inputs.set`, which touches no sim state); `gam
 
 | Slice | What | Proof |
 |---|---|---|
-| H1 | The HUD tool is the `nhdt` bench; a write is a `set` patch; the save dialog goes | a moved widget is one `set` patch with its `from`, undo removes it, a map with another value is skipped by the guard |
+| H1 | The HUD screen is the `nhdt` bench; a write is a `set` patch | a moved widget is one `set` patch with its `from`, undo removes it, a map with another value is skipped by the guard |
 | H2 | Kit elements in the same picture and rail; the template dialog; `differs` | `hud.kit.set` on a place changes `hud.render`; a departure with no `why` fails `check.run` |
 | H3 | State to the game, capture, Diff | fake game: one `hud.inputs.set` and one job a press. On a game: a retail HUD's Diff, recorded in `notes/` |
 | H4 | Draft draws what hud-editor.md's "Not modelled" lists: shader colours, strings, widget effects, split frames | each item against a capture of the game, per widget |

@@ -61,7 +61,7 @@ const fn def(
 const METHODS: &[MethodDef] = &[
     def(
         m::HUD_LIST,
-        "The HUDs (nhdt) of the map open in the HUD tool, who names them and which are edited. `map` (a map of the source) or `package` (a Maps list key) opens one first; with neither and nothing open, the map open in the scenario tool",
+        "The HUDs (nhdt) of the map the HUD page shows, who names them and which are edited. `map` (a map of the source) or `package` (a Maps list key) opens one first; with neither and nothing open, the open level's, whose edits are its tags'",
         r#"{"map?":"string","package?":"string","discard?":"boolean"}"#,
         r#"{"map":"string","current":"string|null","huds":"[{id,name,category,halo1,owners:[{group,name,at}],edited}]","dirty":"boolean"}"#,
         r#"{"map":"hudtest"}"#,
@@ -304,14 +304,21 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
     }
 }
 
-fn need_open(app: &App) -> Result<(), RpcError> {
-    if app.hud.session.is_some() {
-        Ok(())
-    } else {
-        Err(err(
-            code::NO_DOCUMENT,
-            "no map is open in the HUD tool: hud.list {\"map\": ...}",
-        ))
+fn nothing_open() -> RpcError {
+    err(code::NO_DOCUMENT, "no map with a HUD is open: hud.list {\"map\": ...}")
+}
+
+/// A HUD is open, the open level's when none was asked for.
+fn need_open(app: &mut App) -> Result<(), RpcError> {
+    if app.hud.session.is_none()
+        && let Some(name) = app.hud_level()
+    {
+        app.hud_show_tag(&name);
+    }
+    match (&app.hud.session, &app.hud.why) {
+        (Some(_), _) => Ok(()),
+        (None, Some(why)) => Err(err(code::FAILED, why.clone())),
+        (None, None) => Err(nothing_open()),
     }
 }
 
@@ -323,9 +330,12 @@ fn list(app: &mut App, p: &P) -> Reply {
         }
         (Some(map), None) => Some(Action::HudOpenMap(map.to_owned())),
         (None, Some(key)) => Some(Action::HudOpenPackage(key.to_owned())),
-        (None, None) if app.hud.session.is_none() => match app.loaded_map() {
-            Some(map) => Some(Action::HudOpenMap(map.to_owned())),
-            None => {
+        // The open level's, whose edits are its tags'. One with no HUD
+        // still lists as what it is: none.
+        (None, None) if app.hud.session.is_none() => match (app.hud_level(), app.loaded_map()) {
+            (Some(_), _) => None,
+            (None, Some(map)) => Some(Action::HudOpenMap(map.to_owned())),
+            (None, None) => {
                 return Err(err(
                     code::NO_DOCUMENT,
                     "no map is open: hud.list {\"map\": ...} (source.maps lists them)",
@@ -339,7 +349,12 @@ fn list(app: &mut App, p: &P) -> Reply {
     }
     need_open(app)?;
     let s = app.hud.session.as_ref().expect("open");
-    let edited = s.edited();
+    // One of the level is edited in its tag document.
+    let tags = app.hud.follows.is_some().then(|| app.shown_tags());
+    let edited: Vec<TagId> = match tags {
+        Some(tags) => s.huds.iter().map(|h| h.id).filter(|id| tags.is_changed(*id)).collect(),
+        None => s.edited(),
+    };
     let huds: Vec<Value> = s
         .huds
         .iter()
@@ -362,7 +377,7 @@ fn list(app: &mut App, p: &P) -> Reply {
         "map": s.name,
         "current": s.hud().map(|h| h.name.clone()),
         "huds": huds,
-        "dirty": s.is_dirty(),
+        "dirty": s.is_dirty() || (tags.is_some() && !edited.is_empty()),
     }))
 }
 
@@ -726,8 +741,7 @@ fn read(app: &mut App) -> Reply {
 
 /// `doc.diff {"doc":"hud"}`: the patches a save writes, by widget.
 pub fn diff(app: &App) -> Reply {
-    need_open(app)?;
-    let s = app.hud.session.as_ref().expect("open");
+    let s = app.hud.session.as_ref().ok_or_else(nothing_open)?;
     let patches: Vec<Value> = s
         .patches()
         .iter()

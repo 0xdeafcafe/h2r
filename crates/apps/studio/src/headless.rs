@@ -661,6 +661,9 @@ mod tag_head_shots;
 mod hud_screen_shots;
 
 #[cfg(all(test, unix))]
+mod font_screen_shots;
+
+#[cfg(all(test, unix))]
 mod training_screen_shots;
 
 #[cfg(all(test, unix))]
@@ -1147,34 +1150,6 @@ mod tests {
         let modal = |w: &str| w.contains("game-modes-hub") || w.starts_with("Browse rules");
         assert!(!h.scene.windows.iter().any(|w| modal(&w.name)), "the old dialog is drawn");
         assert!(h.scene.find("win:screen-game-content").is_ok(), "the page is not drawn");
-    }
-
-    /// Dedicated editor workspaces use the same three regions.
-    #[test]
-    fn the_default_layout_places_every_window() {
-        use crate::app::Surface;
-        let Some((_turn, mut h)) = headless() else { return };
-        let source = crate::app::map_cards_tests::Temp::new("workspaces");
-        let mut app = App::new();
-        app.set_data_root(source.0.join("data"));
-        app.live_account = crate::app::live_account::tests::admin();
-        let workspaces = [(Surface::Hud, "hud", ["hud-list", "hud-preview", "hud-inspector"])];
-        h.frames(&mut app, 1).unwrap();
-        let mut regions = None;
-        let mut workspace_keys = std::collections::HashSet::new();
-        for (surface, page, keys) in workspaces {
-            assert!(keys.iter().all(|key| workspace_keys.insert(*key)));
-            app.dispatch(Action::Show(surface));
-            h.frames(&mut app, 4).unwrap();
-            assert_eq!(app.page_key(app.front_page()), page);
-            assert_eq!(app.frame.body_drawn, Some("bench"));
-            let actual = keys.map(|key| h.scene.find(&format!("win:###{key}")).unwrap().0);
-            assert!(actual[0][2] < actual[1][0] && actual[1][2] < actual[2][0]);
-            if let Some(regions) = regions {
-                assert_eq!(actual, regions, "{surface:?} must fit the same regions");
-            }
-            regions = Some(actual);
-        }
     }
 
     /// An item opened for review docks the Review pane under the World: it
@@ -1891,83 +1866,6 @@ mod tests {
             .copied()
             .collect();
         assert!(distinct.len() > 8);
-    }
-
-    /// The HUD tool through its widgets: pick the invented map in the
-    /// outliner's map combo, the stray widget in the list, then drag it on the picture
-    /// by 20 HUD pixels. One undo step, its offset moved by the drag, and
-    /// the checks still find it. Skipped without a wgpu adapter.
-    #[test]
-    fn the_hud_tool_picks_and_drags_a_widget() {
-        use crate::app::{Doc, ToolKind};
-        use crate::script::{Button, Step};
-        use hud_edit::{WidgetKey, WidgetKind};
-        // Fit must enlarge the 640 px picture between the list and the
-        // inspector with the tag library docked, for the exact pixel drag.
-        let Some((_turn, mut h)) = headless_sized([1700.0, 1700.0]) else {
-            return;
-        };
-        // A combo reports no label of its own: name it to the probe.
-        crate::probe::want(vec!["##hud-map-combo".to_owned()]);
-        let dir = std::env::temp_dir().join(format!("h2studio-hud-shot-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let map = dir.join("hudtest.map");
-        std::fs::write(&map, hud_edit::fixture::build().0).unwrap();
-        let mut app = App::new();
-        app.set_data_root(dir.join("data"));
-        app.dispatch(Action::OpenSource(map));
-        app.dispatch(Action::OpenPage("hud".into()));
-        h.frames(&mut app, 3).unwrap();
-        assert_eq!(app.visible_doc(), Some(Doc::Hud));
-        let click = |t: &str| Step::Click(t.into(), Button::Left);
-        h.step(&mut app, &click("##hud-map-combo")).unwrap();
-        h.step(&mut app, &click("##hud-map-hudtest")).unwrap();
-        h.frames(&mut app, 2).unwrap();
-        assert!(app.hud.session.is_some(), "the map opened");
-        let stray = WidgetKey {
-            kind: WidgetKind::Bitmap,
-            index: 2,
-        };
-        h.step(&mut app, &click("##hud-w-Bitmap-2")).unwrap();
-        assert_eq!(app.hud.selected, Some(stray));
-        let (origin, zoom) = h.studio.hud.shown.expect("the picture is shown");
-        let rect = app
-            .hud
-            .shot()
-            .unwrap()
-            .picture
-            .placed
-            .iter()
-            .find(|p| p.hud == 0 && p.key == stray)
-            .and_then(|p| p.rect)
-            .expect("the stray has a rectangle");
-        let (x, y) = ((rect.x0 + rect.x1) / 2.0, (rect.y0 + rect.y1) / 2.0);
-        assert_eq!(app.hud.widget_at([x, y]), Some(stray));
-        // Move from the widget's middle by 20 HUD pixels. Dear ImGui floors
-        // the pointer to whole points, so the drag starts on one and moves
-        // a whole number of points: n HUD pixels are round(n * zoom) of
-        // them, which the drag reads back as n while the zoom is over 1.
-        assert!(zoom > 1.0, "the HUD is drawn larger than its pixels: {zoom}");
-        let (x0, y0) = ((origin[0] + x * zoom).floor(), (origin[1] + y * zoom).floor());
-        let at = |n: f32| format!("{},{}", x0 + (n * zoom).round(), y0);
-        for step in [
-            Step::Move(at(0.0)),
-            Step::Down,
-            Step::Move(at(10.0)),
-            Step::Move(at(20.0)),
-            Step::Up,
-        ] {
-            h.step(&mut app, &step).unwrap();
-        }
-        assert_eq!(app.hud.selected, Some(stray));
-        assert_eq!(app.hud.offset(stray), Some((60, -48)));
-        assert_eq!(app.hud.session.as_ref().unwrap().history().count(), 1);
-        assert!(app.tool_dirty(ToolKind::Hud));
-        let (rgba, _) = h.capture(&mut app, 2).unwrap();
-        let distinct: std::collections::HashSet<[u8; 4]> =
-            rgba.as_chunks::<4>().0.iter().step_by(97).copied().collect();
-        assert!(distinct.len() > 8);
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -3393,7 +3291,7 @@ mod tests {
     /// adapter.
     #[test]
     fn with_nothing_open_every_panel_draws_its_state() {
-        use crate::app::panel_state::{Kind, Panel, State};
+        use crate::app::panel_state::{Panel, State};
         use crate::app::shell::Scope;
         use crate::ui::states::window_id;
         let Some((_turn, mut h)) = headless() else { return };
@@ -3403,8 +3301,7 @@ mod tests {
         // An empty store still leaves Home in front.
         std::fs::create_dir_all(app.tags_root()).unwrap();
         std::fs::write(app.tags_root().join("repo.txt"), "").unwrap();
-        let mut seen = Vec::new();
-        let mut check_panels = |app: &App, h: &Headless| {
+        let check_panels = |app: &App, h: &Headless| {
             // The scope the frames drew.
             let scope = app.scope();
             for panel in app.panels_shown() {
@@ -3414,7 +3311,6 @@ mod tests {
                 if !h.scene.windows.iter().any(|w| w.name.ends_with(&suffix)) {
                     continue;
                 }
-                seen.push((scope, panel));
                 // The Disc's asset preview says "Choose an asset in Content"
                 // in a card of its own, not the viewport's state.
                 if scope == Scope::Disc && panel == Panel::Viewport {
@@ -3458,15 +3354,6 @@ mod tests {
             assert!(h.scene.find("win:bench-empty").is_err());
             assert!(h.scene.find("win:bench-head").is_err());
             check_panels(&app, &h);
-        }
-        // Changing scope alone keeps Home in front. Open an empty editor
-        // too, so the state checks above always exercise real panels.
-        app.dispatch(Action::Show(crate::app::Surface::Hud));
-        h.frames(&mut app, 6).unwrap();
-        check_panels(&app, &h);
-        for (panel, kind) in [(Panel::HudList, Kind::Ready), (Panel::HudPreview, Kind::Empty), (Panel::HudInspector, Kind::Empty)] {
-            assert!(seen.iter().any(|(_, p)| *p == panel), "{panel:?} was never checked");
-            assert_eq!(app.panel_state(panel).kind(), kind);
         }
     }
 

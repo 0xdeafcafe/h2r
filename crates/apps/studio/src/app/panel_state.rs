@@ -283,13 +283,10 @@ pub enum Panel {
     ScreenList,
     ScreenPreview,
     ScreenInspector,
-    HudList,
-    HudPreview,
-    HudInspector,
 }
 
 impl Panel {
-    pub const ALL: [Panel; 25] = [
+    pub const ALL: [Panel; 22] = [
         Panel::Browser,
         Panel::Levels,
         Panel::Scene,
@@ -312,9 +309,6 @@ impl Panel {
         Panel::ScreenList,
         Panel::ScreenPreview,
         Panel::ScreenInspector,
-        Panel::HudList,
-        Panel::HudPreview,
-        Panel::HudInspector,
     ];
 
     /// The panel's window id in the scope that is its home
@@ -343,9 +337,6 @@ impl Panel {
             Panel::ScreenList => "screens-list",
             Panel::ScreenPreview => "screens-preview",
             Panel::ScreenInspector => "screens-inspector",
-            Panel::HudList => "hud-list",
-            Panel::HudPreview => "hud-preview",
-            Panel::HudInspector => "hud-inspector",
         }
     }
 
@@ -359,8 +350,7 @@ impl Panel {
             Panel::Viewport => "Viewport",
             Panel::Inspector
             | Panel::PlaylistInspector
-            | Panel::ScreenInspector
-            | Panel::HudInspector => "Inspector",
+            | Panel::ScreenInspector => "Inspector",
             Panel::Game => "Game",
             Panel::RenderPasses => "Render passes",
             Panel::Bench => "Bench",
@@ -375,8 +365,6 @@ impl Panel {
             Panel::PlaylistEntries => "Entries",
             Panel::ScreenList => "Screens",
             Panel::ScreenPreview => "Preview",
-            Panel::HudList => "HUDs",
-            Panel::HudPreview => "HUD",
         }
     }
 
@@ -472,7 +460,6 @@ impl App {
                     Surface::UiScreens => {
                         vec![P::ScreenList, P::ScreenPreview, P::ScreenInspector]
                     }
-                    Surface::Hud => vec![P::HudList, P::HudPreview, P::HudInspector],
                     _ => Vec::new(),
                 };
                 v.extend([P::Patches, P::Game]);
@@ -660,7 +647,7 @@ impl App {
                     if panel == P::PlaylistEntries { state } else { state.quiet() }
                 }
             }
-            P::ScreenList | P::HudList => State::Ready,
+            P::ScreenList => State::Ready,
             P::ScreenPreview => {
                 if self.ui_screens.pick.is_some() || self.ui_screens.gallery.at.is_some() {
                     State::Ready
@@ -674,19 +661,6 @@ impl App {
                     State::Ready
                 } else {
                     State::empty("Pick a screen to see its checks").quiet()
-                }
-            }
-            P::HudPreview | P::HudInspector => {
-                if self.hud.session.is_some() {
-                    State::Ready
-                } else {
-                    // With no map to choose, the one way to get some.
-                    let state = if self.maps().is_empty() && self.packages().is_empty() {
-                        State::empty_with("No maps to choose from. Open a disc, a map or a folder of maps", Fix::OpenSource)
-                    } else {
-                        State::empty("Choose a map on the left to see its HUDs")
-                    };
-                    if panel == P::HudInspector { state.quiet() } else { state }
                 }
             }
         }
@@ -872,7 +846,6 @@ mod tests {
             Panel::Browser,
             Panel::GameScript,
             Panel::ScreenList,
-            Panel::HudList,
             Panel::Log,
         ];
         for scope in Scope::ALL {
@@ -911,8 +884,7 @@ mod tests {
         let app = App::new();
         let quiet = |p: Panel| matches!(app.panel_state(p), State::Empty(Empty { quiet: true, .. }));
         assert!(!quiet(Panel::ScreenPreview) && quiet(Panel::ScreenInspector));
-        assert!(!quiet(Panel::HudPreview) && quiet(Panel::HudInspector));
         // Quiet in the window, answered all the same.
-        assert_eq!(app.panel_state(Panel::HudInspector).kind(), Kind::Empty);
+        assert_eq!(app.panel_state(Panel::ScreenInspector).kind(), Kind::Empty);
     }
 }

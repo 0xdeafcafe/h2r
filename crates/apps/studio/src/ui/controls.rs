@@ -44,8 +44,6 @@ pub mod scrub;
 pub use scrub::{Scrub, Transport, scrub_bar, transport};
 pub mod anchored;
 pub use anchored::{Anchor, Host, anchored_window, toast_window};
-mod framing;
-pub use framing::{Framing, centred, framing_flags, framing_items, picture_room};
 
 /// The mark that ends a menu's label. It is recorded in [`Drawn::shown`] and
 /// drawn as a stroke (`theme::chevron`), never as text, so the fonts need

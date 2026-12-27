@@ -187,7 +187,7 @@ and the file of the same name.
 | Game type | built: `screens/game_type/*`, with `rules_slot.rs` for the web editor's trial |
 | Game content | built: `screens/game_content/` |
 | Skulls, Campaigns | built: `screens/setup/` |
-| Screen | `screens/hud/`, `hud.rs`, `font_edit.rs` |
+| Screen | built: `screens/hud/`, `screens/fonts/` |
 | UI screens | built: `screens/ui_screens/` |
 | Text | built: `screens/strings/` |
 | Package | `screens/package/`, `screens/changes/`, `patches.rs`, `history.rs` |

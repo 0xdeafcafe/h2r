@@ -219,7 +219,7 @@ impl App {
                 }
                 ToolKind::Playlists => (self.hoppers.can_undo(), self.hoppers.can_redo()),
                 ToolKind::UiScreens => (self.ui_can_undo_redo(false), self.ui_can_undo_redo(true)),
-                ToolKind::Hud => self.hud.session.as_ref().map_or((false, false), |s| (s.can_undo(), s.can_redo())),
+                ToolKind::Hud => self.hud_can(),
                 // The open map's tags are the map's (`app::map_undo`); a
                 // browsed map's draft is its own.
                 ToolKind::Tags => match &self.tag_browse {
