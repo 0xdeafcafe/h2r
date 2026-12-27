@@ -60,6 +60,12 @@ fn bands(scale: [f32; 2], limit: u32) -> Option<(Vec<Band>, [u32; 2])> {
     // Keep detail for previews and graph zoom at low framebuffer scales.
     sizes.push(sizes.last()?.map(|px| px.max(48)));
     sizes.dedup();
+    // Give the larger framebuffers room across as well as down the texture.
+    let preferred_width = sizes.last()?[0]
+        .saturating_add(2 * GUTTER)
+        .saturating_mul(16)
+        .max(WIDTH)
+        .min(limit);
     let grey = texels(VIEW, scale);
     for (pixels, grey) in sizes
         .into_iter()
@@ -70,7 +76,7 @@ fn bands(scale: [f32; 2], limit: u32) -> Option<(Vec<Band>, [u32; 2])> {
         if w > limit || h > limit {
             return None;
         }
-        let across = (WIDTH.min(limit) / w).clamp(1, count);
+        let across = (preferred_width / w).clamp(1, count);
         let height = count.div_ceil(across).checked_mul(h)?;
         let bottom = top.checked_add(height)?;
         if bottom > limit {
@@ -333,7 +339,7 @@ mod tests {
 
     #[test]
     fn exact_sizes_get_their_own_texels() {
-        for scale in [1.0, 1.25, 1.5, 2.0, 3.0] {
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0] {
             let bands = bands([scale; 2], 4096).expect("atlas fits").0;
             for side in [14.0, 16.0, 20.0] {
                 assert!(
