@@ -94,6 +94,20 @@ func screenDispatch(root *os.Root, index, entries map[string][]string, wide bool
 	return declarations, unsupported, nil
 }
 
+// Keep these holds across pin changes until original-byte replay clears
+// the affected paths. A non-target can still run through a linked call.
+func replayHolds(entries map[string][]string) map[string]bool {
+	held := map[string]bool{
+		// mask1 returned different XMM words from the image.
+		"0002dba0": true, "0004dfa0": true, "0006ab90": true,
+		"0008a460": true, "0008b2a0": true,
+		// This body can resume through the host at its own block 0008893a.
+		"00088750": true,
+	}
+	propagateUnsupported(entries, held)
+	return held
+}
+
 func propagateUnsupported(entries map[string][]string, unsupported map[string]bool) {
 	var queue []string
 	for at := range unsupported {

@@ -96,6 +96,12 @@ func writeCoverage(out io.Writer, entries map[string][]string, bindings []byte) 
 // can contain details that belong in the private ledger.
 func coverageRetainedReason(reason string) string {
 	switch reason {
+	case "original replay hold", "unsupported machine context", "x87 entry state",
+		"entry cleanup mismatch or unknown", "entry lane mask mismatch", "unsupported argument location",
+		"unsupported context position", "unsupported result location", "unsupported argument type",
+		"unsupported result type or order", "unsupported context-free result", "unknown entry contract",
+		"unsupported error bound":
+		return strings.ReplaceAll(reason, " ", "_")
 	case "outside host-free subset", "missing or inconsistent index", "no isolated return contract", "unresolved host call",
 		"incomplete callback results", "stack delta mismatch", "unproven stack delta",
 		"incomplete callback XMM results", "unproven XMM result", "unsupported host dispatch width",

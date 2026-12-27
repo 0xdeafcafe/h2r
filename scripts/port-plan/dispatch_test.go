@@ -8,6 +8,23 @@ import (
 
 const plainCall = "host.dispatch_words::<7>(target, &[a,b,c,d,stack,bp,si,di,ret,pop])?;"
 
+func TestReplayHoldFollowsLinkedCallsThroughNonTargets(t *testing.T) {
+	held := replayHolds(map[string][]string{
+		"00012000": {6: "00012010"},
+		"00012010": {6: "00012000,0006ab90"},
+		"0006ab90": {6: "00012020"},
+		"00012020": {6: ""},
+	})
+	for _, entry := range []string{"00012000", "00012010", "0006ab90", "0002dba0", "00088750"} {
+		if !held[entry] {
+			t.Errorf("missing hold on %s", entry)
+		}
+	}
+	if held["00012020"] {
+		t.Error("hold spread to independent callee")
+	}
+}
+
 func TestDispatchWidths(t *testing.T) {
 	const call = plainCall
 	for _, line := range []string{"", call, call + call} {

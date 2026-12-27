@@ -122,11 +122,16 @@ func screenInstall(discovery, export, tree, out string, subset bool) error {
 		return err
 	}
 	candidates := map[string]bindingCandidate{}
+	held := replayHolds(entries)
 	retained := map[string]string{}
 	order := slices.Sorted(maps.Keys(inv.Methods))
 	for _, va := range order {
 		m, row, idx, contract := inv.Methods[va], entries[va], index[va], contracts[va]
 		if row == nil || row[1] == "skipped" {
+			continue
+		}
+		if held[va] {
+			retained[va] = "original replay hold"
 			continue
 		}
 		if idx == nil || row[2] != idx[1] {

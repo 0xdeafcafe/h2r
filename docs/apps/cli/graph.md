@@ -321,6 +321,10 @@ digest, return fingerprints or native host lists. Entries marked
 `pending discovery checks` still need image verification, independent
 return contracts and host resolution before installation.
 
+An original replay hold excludes the body and every caller that links
+to it transitively, even through entries outside discovery. Both ABI
+readers apply these holds before selecting generated host targets.
+
 The generated family uses the standard boot callback installation and
 replacement plan. A body with interior entries, an unsupported register
 signature or an unknown return contract stays lifted. Discovery includes
