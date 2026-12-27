@@ -14,7 +14,7 @@ use crate::source::Source;
 /// Raise it when a structure would be found, cut out, closed or set down
 /// differently: here, in `structure-pack` or in `level-read`. What was kept
 /// before is then read off the disc again.
-pub const CUTTER: u32 = 4;
+pub const CUTTER: u32 = 5;
 
 const MAGIC: &[u8; 8] = b"h2chunks";
 /// Of a skin with no object.
@@ -48,6 +48,7 @@ struct Row {
     buried: f32,
     hangs: bool,
     cliff: bool,
+    plinth: f32,
     backdrop: bool,
     unlit: usize,
     joints: Vec<Joint>,
@@ -149,6 +150,7 @@ impl Stock {
             buried: s.buried,
             hangs: s.hangs,
             cliff: s.cliff,
+            plinth: s.plinth,
             backdrop: s.backdrop,
             unlit: s.unlit,
             joints: s.joints.clone(),
@@ -224,6 +226,7 @@ impl Stock {
                 buried: row.buried,
                 hangs: row.hangs,
                 cliff: row.cliff,
+                plinth: row.plinth,
                 backdrop: row.backdrop,
                 unlit: row.unlit,
                 joints: row.joints,
@@ -267,6 +270,7 @@ mod tests {
     fn what_is_kept_comes_back_as_it_was() {
         let mut one = source("hall-1", hall(3));
         one.mass.skins[3].object = Some(4);
+        one.plinth = 1.7;
         one.mass.open = vec![[[0.1, 0.2, 0.3], [1.0 / 3.0, 5.0, 6.0]]];
         one.joints = structure_pack::joint::of(
             &[
