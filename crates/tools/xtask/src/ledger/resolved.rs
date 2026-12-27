@@ -21,6 +21,17 @@ pub fn resolved(ws: &Workspace, packages: &BTreeSet<String>) -> Result<BTreeMap<
     let lock = read_lock(&std::fs::read_to_string(ws.root.join("Cargo.lock"))?)?;
     let graph = resolve(ws, &["test", "--no-run"], packages)?;
     let mut keys = graph.keys(&lock, packages)?;
+    // The builder runs doctests with only the library packages. Their
+    // features can differ from the archive when a binary enables an edge.
+    if std::env::var("DOCTESTS").is_ok_and(|v| v.eq_ignore_ascii_case("true")) {
+        let docs = crate::doc_packages(ws, packages);
+        if !docs.is_empty() {
+            let graph = resolve(ws, &["test", "--doc"], &docs)?;
+            for (p, stamp) in graph.keys(&lock, &docs)? {
+                keys.get_mut(&p).context("doctest outside selection")?.push_str(&format!(" docs={stamp}"));
+            }
+        }
+    }
     // A program launched separately by a test need not be a Cargo edge.
     // Ask for its own default build, without unifying it with the tests.
     for (name, key) in &mut keys {

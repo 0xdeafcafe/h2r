@@ -355,8 +355,8 @@ The local ledger keys the whole lock file. The CI planner
 inputs and ledger keys. It reads Cargo's test unit graph for the exact
 package selection (`ledger/resolved.rs`). Each root includes the
 features, profile, dependency edges and resolved external sources and
-checksums that it uses. Tools launched separately have their own build
-graph. Files read as data still count, including `Cargo.lock` for the
+checksums that it uses. Doctests resolve with just the library packages.
+Tools launched separately have their own build graph. Files read as data still count, including `Cargo.lock` for the
 workspace builder. Removing a proven package can change features, so
 the planner resolves the smaller build again before recording it.
 
