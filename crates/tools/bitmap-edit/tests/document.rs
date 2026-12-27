@@ -508,6 +508,39 @@ fn what_another_tool_wrote_is_taken_in_and_is_no_step() {
 }
 
 #[test]
+fn what_is_under_the_paint_is_another_picture_in_every_step() {
+    let (mut d, base) = doc(GREY);
+    let top = d.add_layer("Paint", Place::Top).unwrap();
+    let r = Rect::new(1, 1, 1, 1);
+    d.write_pixels(top, r, &RED).unwrap();
+    d.write_pixels(top, r, &BLACK).unwrap();
+    d.undo();
+    d.mark_saved();
+    let made = d.steps_made();
+    d.put_under(base, 4, 4, &solid(4, 4, WHITE)).unwrap();
+    assert_eq!((at(&d, 0, 0), at(&d, 1, 1)), (WHITE, RED));
+    assert_eq!((d.undo_len(), d.redo_len(), d.steps_made()), (2, 1, made));
+    assert!(!d.is_edited());
+    d.undo();
+    assert_eq!((at(&d, 0, 0), at(&d, 1, 1)), (WHITE, WHITE));
+    d.redo();
+    d.redo();
+    assert_eq!((at(&d, 0, 0), at(&d, 1, 1)), (WHITE, BLACK));
+
+    // At another size the paint goes with it.
+    d.put_under(base, 8, 8, &solid(8, 8, GREY)).unwrap();
+    assert_eq!((d.width(), at(&d, 0, 0)), (8, GREY));
+    assert!(at(&d, 2, 2)[0] < GREY[0], "black");
+    d.undo();
+    assert_eq!((d.width(), at(&d, 0, 0)), (8, GREY));
+    assert!(at(&d, 2, 2)[0] > GREY[0], "red");
+    d.undo();
+    assert_eq!((d.width(), at(&d, 2, 2)), (8, GREY));
+    assert!(d.put_under(base, 4, 4, &GREY).is_err());
+    assert_eq!(d.width(), 8);
+}
+
+#[test]
 fn an_alpha_of_its_own_stays_under_paint_and_has_layers_of_its_own() {
     let mut d = Document::open(
         "image",

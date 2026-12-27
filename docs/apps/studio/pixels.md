@@ -58,7 +58,7 @@ What the builder makes of it:
 | a painted mip | `sources/<name>.copy<n>.png`, in the patch's `inputs` | `<stem>.copy<n>.png`, in the item's `inputs` |
 | the document's `format` (`pixels.mips`) | kept in the sidecar, not built | the same |
 
-A painted mip is a document of its own (`app::picture_copies`, [picture.md](design/picture.md#how-it-is-kept)): `Pixels::copy` says which is in front. Its layer 0 is `picture_output::smaller` of the full size, made again when either is opened or saved, and its layers are `sources/<name>.copy<n>.pixels.json` and the PNGs that names.
+A painted mip is a document of its own (`app::picture_copies`, [picture.md](design/picture.md#how-it-is-kept)): `Pixels::copy` says which is in front. Its layer 0 is `picture_output::smaller` of the full size, made again under the paint, in the undo steps too, when either is opened or saved (`Document::put_under`). `play::raw_sync` sends its paint to a paired game as the bytes of that mip (`App::painted_copies`, `assets::encode::encode_painted`). Its layers are `sources/<name>.copy<n>.pixels.json` and the PNGs that names.
 
 ## On an object
 

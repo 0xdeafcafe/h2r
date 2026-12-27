@@ -901,7 +901,7 @@ impl App {
     fn pixels_live(&mut self) -> Option<TagId> {
         let doc = self.pixels.doc.as_ref()?;
         let why = match self.pixels.live {
-            None if self.pixels.copy > 0 => "a smaller copy: it is in the level once that is built",
+            None if self.pixels.copy > 0 => "a smaller copy: the game that runs beside Studio has it, the level here shows the full size",
             None => "not in the open scenario: saved edits reload",
             Some((id, size)) if self.textures.open.contains_key(&id) => {
                 let same = (doc.width(), doc.height()) == size;

@@ -350,8 +350,8 @@ fn a_level_painted_by_hand_is_stored_as_it_is_and_the_others_as_made() {
             rgba: &own,
         };
         let made = decode(&img, 0, &encode_lod(&img, 0, &planes(&img, &data)).unwrap());
-        let with = encode_lod_painted(&img, 0, &planes(&img, &data), &[mine]).unwrap();
-        let with = decode(&img, 0, &with);
+        let with_bytes = encode_lod_painted(&img, 0, &planes(&img, &data), &[mine]).unwrap();
+        let with = decode(&img, 0, &with_bytes);
         for (n, (a, b)) in made.iter().zip(&with).enumerate() {
             if n == 2 {
                 assert!(b.rgba.chunks_exact(4).all(|p| p == red), "{format:?}");
@@ -362,6 +362,19 @@ fn a_level_painted_by_hand_is_stored_as_it_is_and_the_others_as_made() {
         // A chain that begins farther on has the level too.
         let far = encode_lod_painted(&img, 1, &planes(&img, &data), &[mine]).unwrap();
         assert_eq!(decode(&img, 1, &far)[1].rgba, with[2].rgba);
+        // Alone, it is the bytes of its level in each chain and no others.
+        let img = image(format, TagKind::D2, [16, 8, 1], 4, flags, 2);
+        let spans = encode_painted(&img, &planes(&img, &data), &[mine]).unwrap();
+        for (lod, whole) in [(0, &with_bytes), (1, &far)] {
+            let mut bytes = encode_lod(&img, lod, &planes(&img, &data)).unwrap();
+            apply(&mut bytes, &spans, lod);
+            assert_eq!(&bytes, whole, "{format:?} LOD {lod}");
+        }
+        assert!(
+            encode_painted(&img, &planes(&img, &data), &[])
+                .unwrap()
+                .is_empty()
+        );
         let wrong = Painted { level: 1, ..mine };
         let why = encode_lod_painted(&img, 0, &planes(&img, &data), &[wrong]).unwrap_err();
         assert!(why.to_string().contains("it is 8x4"), "{why}");

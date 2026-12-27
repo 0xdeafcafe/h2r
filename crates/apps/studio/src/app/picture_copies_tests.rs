@@ -157,6 +157,24 @@ fn a_copy_is_painted_over_what_the_full_size_makes() {
 }
 
 #[test]
+fn a_copy_s_steps_stay_when_the_full_size_changes() {
+    let (_t, mut app, _) = moss("steps", (8, 8));
+    app.picture_copy_show(1).unwrap();
+    app.pixels_pen(Pen::Brush, &[[1.5, 1.5]]).unwrap();
+    app.pixels_pen(Pen::Brush, &[[2.5, 2.5]]).unwrap();
+    app.pixels_undo(false).unwrap();
+    app.picture_copy_show(0).unwrap();
+    cover(&mut app, GREEN);
+    app.picture_copy_show(1).unwrap();
+    let two = |app: &App| [seen(app, 1, 1), seen(app, 2, 2)];
+    assert_eq!(two(&app), [RED, GREEN]);
+    assert!(app.pixels_undo(true).unwrap());
+    assert_eq!(two(&app), [RED, RED]);
+    assert!(app.pixels_undo(false).unwrap() && app.pixels_undo(false).unwrap());
+    assert_eq!(two(&app), [GREEN, GREEN]);
+}
+
+#[test]
 fn a_save_writes_the_copies_that_have_paint() {
     let (t, mut app, doc) = moss("saves", (8, 8));
     app.picture_copy_show(2).unwrap();
@@ -270,10 +288,26 @@ fn a_copy_of_a_level_s_picture_goes_into_its_patch() {
     app.pixels_pen(Pen::Brush, &[[0.5, 0.5]]).unwrap();
     assert!(app.picture_show(id, FLOOR, at) && app.picture_dirty(id));
     assert_eq!((app.pixels.copy, seen(&app, 0, 0)), (1, RED));
+    // The running game is sent it.
+    #[cfg(feature = "native")]
+    {
+        let sent = app.painted_copies(id);
+        let first = sent
+            .iter()
+            .map(|c| (c.image, c.copy, c.size, c.rgba[..4].to_vec()));
+        assert_eq!(first.collect::<Vec<_>>(), [(0, 1, [2, 2], RED.to_vec())]);
+    }
+    #[cfg(feature = "native")]
+    let rev = format!("{:?}", app.copies_rev());
     // The tab's undo is the copy's.
     assert_eq!(app.doc_can(Shown::Tag(id)), (true, false));
     app.undo_redo_doc(Shown::Tag(id), true);
     assert_eq!(seen(&app, 0, 0), was);
+    #[cfg(feature = "native")]
+    {
+        assert!(app.painted_copies(id).is_empty());
+        assert_ne!(format!("{:?}", app.copies_rev()), rev);
+    }
     app.undo_redo_doc(Shown::Tag(id), false);
 
     let (package, patch) = app.pixels_save(Some("mine"), None).unwrap();

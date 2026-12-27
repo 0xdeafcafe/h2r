@@ -1172,6 +1172,79 @@ impl Document {
         self.resize_with(width, height, Some((id, c)))
     }
 
+    /// Has layer `id` be `rgba` (`width * height`), and the picture that
+    /// size, now and in every step there is to undo and to make again: what
+    /// the others are painted over is another picture. The other layers are
+    /// resampled when the size is another. It is no step.
+    pub fn put_under(
+        &mut self,
+        id: NodeId,
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+    ) -> Result<(), Error> {
+        if self.active.is_some() {
+            return Err(Error::Busy);
+        }
+        if self.node(id).ok_or(Error::NoNode(id))?.canvas().is_none() {
+            return Err(Error::Params(format!("layer {id} holds no pixels")));
+        }
+        check_size(width, height)?;
+        let put = (id, Canvas::from_rgba(width, height, rgba)?);
+        // What the steps share they share after it too.
+        let mut nodes: BTreeMap<*const Node, Arc<Node>> = BTreeMap::new();
+        let mut masks: BTreeMap<*const Mask, Arc<Mask>> = BTreeMap::new();
+        let mut remade = |s: &State| -> Result<State, Error> {
+            let same = (s.width, s.height) == (width, height);
+            let mut next = s.clone();
+            let mut apart = s.apart;
+            for n in &mut next.nodes {
+                let at = Arc::as_ptr(n);
+                if let Some(made) = nodes.get(&at) {
+                    *n = made.clone();
+                } else if n.id == id || !same {
+                    let mut made = Node::clone(n);
+                    if !same {
+                        scale(&mut made, width, height, Some(&put), apart)?;
+                    } else if let Content::Pixels(c) = &mut made.content {
+                        *c = put.1.clone();
+                    }
+                    let made = Arc::new(made);
+                    nodes.insert(at, made.clone());
+                    *n = made;
+                }
+                apart = false;
+            }
+            if let Some(m) = next.selection.as_mut().filter(|_| !same) {
+                let at = Arc::as_ptr(m);
+                let made = match masks.get(&at) {
+                    Some(made) => made.clone(),
+                    None => Arc::new(m.resized(width, height)?),
+                };
+                masks.insert(at, made.clone());
+                *m = made;
+            }
+            (next.width, next.height) = (width, height);
+            Ok(next)
+        };
+        let state = remade(&self.state)?;
+        let mut again = |steps: &[Step]| -> Result<Vec<Step>, Error> {
+            let each = steps.iter().map(|s| {
+                let state = remade(&s.state)?;
+                Ok(Step {
+                    kind: s.kind,
+                    state,
+                })
+            });
+            each.collect()
+        };
+        let (undo, redo) = (again(&self.undo)?, again(&self.redo)?);
+        let was = std::mem::replace(&mut self.state, state);
+        (self.undo, self.redo) = (undo, redo);
+        self.note(self.state.changed_rect(&was));
+        Ok(())
+    }
+
     fn resize_with(
         &mut self,
         width: u32,
@@ -1229,9 +1302,13 @@ impl Document {
         self.state.apart
     }
 
-    /// As [`Document::set_apart`], part of opening the picture: no step.
+    /// As [`Document::set_apart`], part of opening the picture: no step. The
+    /// steps there are were made so too.
     pub fn open_apart(&mut self, apart: bool) {
         self.state.apart = apart;
+        for step in self.undo.iter_mut().chain(&mut self.redo) {
+            step.state.apart = apart;
+        }
     }
 
     /// Whether the picture is one of bumps, whose pixels are directions. Then

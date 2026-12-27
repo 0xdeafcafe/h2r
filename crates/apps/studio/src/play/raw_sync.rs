@@ -24,7 +24,8 @@
 //! bounds, and `evict` naming the section, in that order. Moved vertices
 //! go as one batch: the stream bytes as `raw` and the bounds as `writes`.
 //! Pixels go as `raw` entries per LOD chain; during a stroke only mip 0's
-//! bytes go, and the rebuilt mips at the stroke's end.
+//! bytes go, and the rebuilt mips at the stroke's end. A mip that has paint
+//! of its own (`app::picture_copies`) goes as that.
 //!
 //! Collision a geometry edit compiles again (an edited `coll` BSP, a
 //! sculpted structure's level collision) is not in the want: it goes as a
@@ -45,6 +46,7 @@ use geometry_edit::{Target, TargetKind};
 use map::TagId;
 
 use super::tag_sync::{self, Effect};
+use crate::app::picture_copies::PaintedCopy;
 use super::*;
 
 /// Raw bytes in one `edit.batch`. A larger plan goes as several batches,
@@ -453,6 +455,7 @@ pub(crate) fn doc_rev(app: &App) -> u64 {
         .collect();
     revs.sort_unstable();
     revs.hash(&mut h);
+    app.copies_rev().hash(&mut h);
     super::collision_sync::doc_rev(app).hash(&mut h);
     h.finish()
 }
@@ -633,6 +636,10 @@ fn pixel_want(app: &App, cache: &mut PixelCache, want: &mut Want) {
         for l in open.bitmap.layers().iter().filter(|l| l.is_edited()) {
             by_image.entry(l.id.image).or_default().push(l);
         }
+        let copies = app.painted_copies(tag);
+        for c in &copies {
+            by_image.entry(c.image).or_default();
+        }
         for (image, layers) in by_image {
             let path = format!("{} · image {image}", open.name);
             let pixels = |lod| Owner::Pixels {
@@ -661,8 +668,9 @@ fn pixel_want(app: &App, cache: &mut PixelCache, want: &mut Want) {
                     continue;
                 }
             };
+            let copies: Vec<&PaintedCopy> = copies.iter().filter(|c| c.image == image).collect();
             if let Err(why) =
-                image_want(app, cache, want, tag, image, &img, &layers, stroking == Some(tag))
+                image_want(app, cache, want, tag, image, &img, &layers, &copies, stroking == Some(tag))
             {
                 refuse(want, why);
             }
@@ -672,8 +680,9 @@ fn pixel_want(app: &App, cache: &mut PixelCache, want: &mut Want) {
 
 /// One image's painted tiles in every LOD chain and mip it stores, as
 /// `assets::encode::encode_tiles` writes them (docs/tools/mesh-edit/modeling.md,
-/// "Texture editing"): the bytes a save patches in place. During a stroke
-/// the levels below mip 0 wait for its end.
+/// "Texture editing"): the bytes a save patches in place, and those of the
+/// smaller copies with paint of their own over them. During a stroke the
+/// levels below mip 0 wait for its end.
 #[allow(clippy::too_many_arguments)]
 fn image_want(
     app: &App,
@@ -683,9 +692,10 @@ fn image_want(
     image: u32,
     img: &tags::Image,
     layers: &[&Layer],
+    copies: &[&PaintedCopy],
     stroking: bool,
 ) -> Result<(), String> {
-    use assets::encode::{Dirty, PixelRect, Planes};
+    use assets::encode::{Dirty, Painted, PixelRect, Planes};
     let open = &app.textures.open[&tag];
     let desc0 = assets::texture_desc(img, 0).map_err(|e| e.to_string())?;
     let depth = if desc0.kind == gfx::texture::TextureKind::Volume {
@@ -724,7 +734,18 @@ fn image_want(
         })
         .filter(|d| !d.rect.is_empty())
         .collect();
-    let spans = assets::encode::encode_tiles(img, &planes, &dirty).map_err(|e| e.to_string())?;
+    let mut spans = assets::encode::encode_tiles(img, &planes, &dirty).map_err(|e| e.to_string())?;
+    let painted: Vec<Painted> = copies
+        .iter()
+        .map(|c| Painted {
+            level: c.copy,
+            width: c.size[0],
+            height: c.size[1],
+            rgba: &c.rgba,
+        })
+        .collect();
+    // After the ones made from the full size, which they go over.
+    spans.extend(assets::encode::encode_painted(img, &planes, &painted).map_err(|e| e.to_string())?);
     // During a stroke, every level below mip 0 keeps what the game holds.
     let mut held_back: Vec<(Owner, Range<u32>)> = Vec::new();
     for lod in 0..assets::bitmap::LOD_COUNT {
@@ -747,7 +768,7 @@ fn image_want(
             }
         }
     }
-    let mut wanted = Vec::new();
+    let mut wanted = BTreeMap::new();
     for span in spans {
         let chain = cache.chain(app, tag, image, img, span.lod)?;
         let owner = Owner::Pixels {
@@ -762,8 +783,13 @@ fn image_want(
                 .get(at)
                 .ok_or("the encoded pixels run past the LOD")?;
             let at = at as u32;
-            if n != f && !held_back.iter().any(|(o, r)| *o == owner && r.contains(&at)) {
-                wanted.push(((owner, at), (n, f)));
+            if held_back.iter().any(|(o, r)| *o == owner && r.contains(&at)) {
+                continue;
+            }
+            if n != f {
+                wanted.insert((owner, at), (n, f));
+            } else {
+                wanted.remove(&(owner, at));
             }
         }
     }

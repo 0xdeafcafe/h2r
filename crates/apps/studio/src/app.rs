@@ -257,7 +257,7 @@ pub mod level_values;
 pub mod package_stack;
 pub mod patch_store;
 pub mod picture_files;
-mod picture_copies;
+pub(crate) mod picture_copies;
 mod picture_home;
 pub(crate) mod picture_levels;
 pub(crate) mod picture_material;

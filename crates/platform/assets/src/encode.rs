@@ -718,18 +718,7 @@ pub fn encode_lod_painted(
     let planes = &read_as(image, planes)?;
     let desc0 = texture_desc(image, 0)?;
     planes.check(&desc0)?;
-    if !painted.is_empty() && desc0.kind != TextureKind::D2 {
-        return Err(invalid("only a flat image has levels painted by hand"));
-    }
-    for p in painted {
-        let want = [desc0.width, desc0.height].map(|n| (n >> p.level.min(31)).max(1));
-        if [p.width, p.height] != want || p.rgba.len() != p.width as usize * p.height as usize * 4 {
-            return Err(invalid(format!(
-                "level {} is painted at {}x{}, it is {}x{}",
-                p.level, p.width, p.height, want[0], want[1]
-            )));
-        }
-    }
+    check_painted(&desc0, painted)?;
     let desc = texture_desc(image, lod)?;
     let layout = desc.layout()?;
     let mut out = vec![0u8; layout.total_size.next_multiple_of(LOD_ALIGN)];
@@ -759,6 +748,62 @@ pub fn encode_lod_painted(
         }
     }
     Ok(out)
+}
+
+/// Checks that each level `painted` by hand is one of a flat image, at the
+/// size of its level.
+fn check_painted(desc0: &TextureDesc, painted: &[Painted]) -> Result<()> {
+    if !painted.is_empty() && desc0.kind != TextureKind::D2 {
+        return Err(invalid("only a flat image has levels painted by hand"));
+    }
+    for p in painted {
+        let want = [desc0.width, desc0.height].map(|n| (n >> p.level.min(31)).max(1));
+        if [p.width, p.height] != want || p.rgba.len() != p.width as usize * p.height as usize * 4 {
+            return Err(invalid(format!(
+                "level {} is painted at {}x{}, it is {}x{}",
+                p.level, p.width, p.height, want[0], want[1]
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// The stored bytes of the levels `painted` by hand, in every LOD of `image`
+/// that has them, as [`encode_tiles`] gives a painted region's. `planes` are
+/// the image's mip 0 pixels.
+pub fn encode_painted(image: &Image, planes: &Planes, painted: &[Painted]) -> Result<Vec<Span>> {
+    let _scope = mem_watch::scope("assets.encode");
+    check_format(image)?;
+    let planes = &read_as(image, planes)?;
+    let desc0 = texture_desc(image, 0)?;
+    planes.check(&desc0)?;
+    check_painted(&desc0, painted)?;
+    let mut units: BTreeMap<(u32, usize), Vec<u8>> = BTreeMap::new();
+    for lod in 0..LOD_COUNT {
+        if painted.is_empty() || image.lods[lod as usize].is_none() {
+            continue;
+        }
+        let desc = texture_desc(image, lod)?;
+        for lv in &desc.layout()?.levels {
+            let Some(own) = painted.iter().find(|p| p.level == lod + lv.level) else {
+                continue;
+            };
+            encode_region(
+                &desc,
+                lv,
+                own.level,
+                planes,
+                Some(own.rgba),
+                0,
+                0..1,
+                PixelRect::new(0, 0, lv.width, lv.height),
+                &mut |off, b| {
+                    units.insert((lod, off), b.to_vec());
+                },
+            )?;
+        }
+    }
+    Ok(joined(units))
 }
 
 fn d3d_of(image: &Image) -> Result<D3DFormat> {
@@ -831,6 +876,11 @@ pub fn encode_tiles(image: &Image, planes: &Planes, dirty: &[Dirty]) -> Result<V
             }
         }
     }
+    Ok(joined(units))
+}
+
+/// Units that follow each other in a LOD, as one span.
+fn joined(units: BTreeMap<(u32, usize), Vec<u8>>) -> Vec<Span> {
     let mut spans: Vec<Span> = Vec::new();
     for ((lod, offset), bytes) in units {
         match spans.last_mut() {
@@ -840,7 +890,7 @@ pub fn encode_tiles(image: &Image, planes: &Planes, dirty: &[Dirty]) -> Result<V
             _ => spans.push(Span { lod, offset, bytes }),
         }
     }
-    Ok(spans)
+    spans
 }
 
 #[cfg(test)]

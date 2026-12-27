@@ -6,7 +6,8 @@
 //! document of its own ([`super::pixels::Pixels::copy`]) whose lowest layer
 //! is what is made. That layer stays, and follows the full size: it is made
 //! again when the copy is opened and when the picture is saved. No open map
-//! shows a copy's paint. The build puts it there.
+//! shows a copy's paint. A paired game is sent it (`play::raw_sync`), and the
+//! build puts it in the level.
 //!
 //! A save of a picture writes the copies that have paint with it
 //! (`workspace::stored_picture`).
@@ -54,9 +55,8 @@ impl Own {
     }
 }
 
-/// Has the lowest layer of copy `doc` be `made`. Whether it was not. What was
-/// done before cannot be undone then, for its steps go back to another
-/// picture.
+/// Has the lowest layer of copy `doc` be `made`, now and in each of its
+/// steps: they are what was painted, whatever it is over. Whether it was not.
 fn follow(doc: &mut Doc, (w, h, rgba): &Flat) -> Result<bool, String> {
     let base = doc.layers().first().ok_or("the copy has no layers")?;
     let same = base
@@ -65,16 +65,21 @@ fn follow(doc: &mut Doc, (w, h, rgba): &Flat) -> Result<bool, String> {
     if same {
         return Ok(false);
     }
-    let (id, edited) = (base.id, doc.is_edited());
+    let id = base.id;
     let picture = doc.picture_mut();
     picture
-        .replace_and_resize(id, *w, *h, rgba)
+        .put_under(id, *w, *h, rgba)
         .map_err(|e| e.to_string())?;
-    picture.forget_history();
-    if edited {
-        picture.mark_unsaved();
-    }
     Ok(true)
+}
+
+/// A smaller copy with paint on it, as the running game is to have it.
+#[cfg(feature = "native")]
+pub(crate) struct PaintedCopy {
+    pub image: u32,
+    pub copy: u32,
+    pub size: [u32; 2],
+    pub rgba: Vec<u8>,
 }
 
 /// Whether the lowest layer of a copy is what it `was`, after an edit, and
@@ -139,6 +144,62 @@ impl App {
     /// `id`: its steps are its own.
     pub(super) fn copy_of_bitmap(&self, id: TagId) -> bool {
         self.pixels.copy > 0 && self.picture_on_map() == Some(id)
+    }
+
+    /// The smaller copies that are open and were worked on, with what they
+    /// are copies of.
+    #[cfg(feature = "native")]
+    fn copies_open(&self) -> impl Iterator<Item = (&str, LayerId, u32, &Doc)> {
+        let px = &self.pixels;
+        let front = px.tag.as_deref().zip(px.doc.as_ref());
+        let front = front.map(|(tag, doc)| (tag, px.at, px.copy, doc));
+        let others = px.drafts.iter();
+        let others = others.map(|((tag, at, copy), d)| (tag.as_str(), *at, *copy, &d.doc));
+        let copies = front.into_iter().chain(others);
+        copies.filter(|(_, at, copy, doc)| {
+            let worked_on = doc.is_edited() || doc.undo_len() + doc.redo_len() > 0;
+            *copy > 0 && (at.face, at.slice) == (0, 0) && worked_on
+        })
+    }
+
+    /// What tells [`App::painted_copies`] to be asked for again, beside the
+    /// open bitmaps.
+    #[cfg(feature = "native")]
+    pub(crate) fn copies_rev(&self) -> Vec<(&str, u32, u32, [u64; 3])> {
+        let each = self.copies_open().map(|(tag, at, copy, doc)| {
+            let steps = [doc.undo_len() as u64, doc.redo_len() as u64];
+            let made = doc.picture().steps_made();
+            (tag, at.image, copy, [made, steps[0], steps[1]])
+        });
+        let mut all: Vec<_> = each.collect();
+        all.sort_unstable();
+        all
+    }
+
+    /// The smaller copies of bitmap `id`'s pictures that are painted, over
+    /// what the open map's copy of each makes now. A stroke in progress is
+    /// not in them.
+    #[cfg(feature = "native")]
+    pub(crate) fn painted_copies(&self, id: TagId) -> Vec<PaintedCopy> {
+        let Some(open) = self.textures.open.get(&id) else {
+            return Vec::new();
+        };
+        let name = tag_text(&open.name);
+        let ours = self.copies_open().filter(|(tag, ..)| *tag == name);
+        let each = ours.filter_map(|(_, at, copy, doc)| {
+            let made = smaller(&open.bitmap.layer(at)?.canvas, copy);
+            let mut doc = doc.clone();
+            doc.picture_mut().cancel_stroke();
+            follow(&mut doc, &made).ok()?;
+            let rgba = doc.picture().composite_kept();
+            (rgba != made.2).then_some(PaintedCopy {
+                image: at.image,
+                copy,
+                size: [made.0, made.1],
+                rgba,
+            })
+        });
+        each.collect()
     }
 
     /// The full size of the picture in front.
