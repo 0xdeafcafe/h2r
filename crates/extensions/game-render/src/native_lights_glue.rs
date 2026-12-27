@@ -1,6 +1,7 @@
 //! Native light draws from the scene's light groups, each pushed into the
 //! frame as a stage (`native_render::stage`).
 mod host;
+pub(crate) use host::drawn_over_tag;
 mod materials;
 pub mod models;
 mod residency;

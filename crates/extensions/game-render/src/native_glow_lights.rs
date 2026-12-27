@@ -35,6 +35,7 @@ pub fn install(world: crate::native_world_glue::State) {
     render_bridge::scene_step::set_glow_lights(Some(Arc::new(move |mem, scene, view| {
         let mut lights = glow_lights(mem, scene, view, &world);
         lights.extend(emitted(mem, view));
+        crate::level_mist::shine(mem, scene, view, &lights);
         lights
     })));
 }

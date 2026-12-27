@@ -4,9 +4,11 @@ use super::super::Action;
 use super::super::level_file::tests::{Temp, said};
 use super::*;
 
+/// The invented level, lit as Retail.
 fn open(name: &str) -> (Temp, App) {
     let t = Temp::with(name, &fixture::fixture_with_spare(*b"DECR"));
-    let app = t.open();
+    let mut app = t.open();
+    app.pairing.engine.lighting = Some(Lighting::Retail);
     (t, app)
 }
 
@@ -22,7 +24,7 @@ fn full(app: &App) -> Option<f32> {
 fn a_drag_of_the_air_is_one_step_and_undo_gives_the_level_its_own() {
     let (_t, mut app) = open("fog-steps");
     let came = app.level_air();
-    assert_eq!((came.whose, app.level_veils()), (Whose::Level, None), "a level as it came is drawn as it came");
+    assert_eq!((came.whose, app.level_haze()), (Whose::Level, Haze::default()), "a level as it came is drawn as it came");
     for to in [90.0, 80.0, 70.0] {
         app.set_level_air(haze(to)).unwrap();
     }
@@ -110,13 +112,103 @@ fn the_handles_move_the_sight_and_the_mist() {
 fn the_picture_has_the_air_and_the_mist_of_the_document() {
     let (_t, mut app) = open("fog-veils");
     app.set_level_mist(Some(app.usual_mist())).unwrap();
-    let veils = app.level_veils().expect("mist");
+    let veils = app.level_haze().veils.expect("mist");
     assert_eq!((veils.mists.len(), veils.airs.len()), (1, usize::from(app.level_air().ramps != Ramps::default())));
     assert!(veils.air_is_drawn, "the level's own air is the picture's already");
     app.set_level_air(haze(60.0)).unwrap();
-    let veils = app.level_veils().expect("both");
+    let veils = app.level_haze().veils.expect("both");
     assert!(!veils.air_is_drawn && veils.airs.len() == 1 && veils.check().is_ok());
-    assert!(Arc::ptr_eq(&veils, &app.level_veils().unwrap()), "the same is drawn once");
+    assert!(Arc::ptr_eq(&veils, &app.level_haze().veils.unwrap()), "the same is drawn once");
+}
+
+#[test]
+fn a_preset_that_is_pointed_at_is_in_the_picture_alone() {
+    let (_t, mut app) = open("fog-trying");
+    app.set_level_air(haze(60.0)).unwrap();
+    app.set_level_mist(Some(app.usual_mist())).unwrap();
+    let (had, kept) = (app.level_haze(), app.session.fog().cloned());
+    app.fog.trying = Some("graveyard");
+    assert_eq!(app.level_haze(), had, "the tool is not in hand");
+    app.take_world_tool(WorldTool::Fog).unwrap();
+    let tried = app.level_haze();
+    assert!(tried.mist.is_none() && tried.veils.is_some() && tried.veils != had.veils);
+    app.pairing.engine.lighting = Some(Lighting::Dynamic);
+    let tried = app.level_haze();
+    assert!(tried.veils.unwrap().mists.is_empty());
+    assert_ne!(tried.mist.unwrap().fog.mist.as_ref(), app.level_mist());
+    assert_eq!(app.session.fog().cloned(), kept, "the level keeps its own");
+    app.pairing.engine.lighting = Some(Lighting::Retail);
+    app.fog.trying = None;
+    assert_eq!(app.level_haze(), had);
+}
+
+#[test]
+fn the_picture_has_the_mist_as_a_plane_under_retail_and_as_volumes_under_evolve() {
+    let (_t, mut app) = open("fog-volumes");
+    app.set_level_air(haze(60.0)).unwrap();
+    app.set_level_mist(Some(app.usual_mist())).unwrap();
+    let retail = app.level_haze();
+    assert!(retail.mist.is_none() && retail.veils.unwrap().mists.len() == 1);
+    app.pairing.engine.lighting = Some(Lighting::Dynamic);
+    let evolve = app.level_haze();
+    let veils = evolve.veils.expect("its air");
+    assert!(veils.mists.is_empty() && veils.airs.len() == 1, "no mist twice");
+    let mist = evolve.mist.expect("a volume");
+    assert_eq!((mist.fog.mist.as_ref(), mist.fog.air.as_ref(), mist.hour), (app.level_mist(), None, app.mist_hour()));
+    assert!(Arc::ptr_eq(&mist, &app.level_haze().mist.unwrap()), "the same is sent once");
+    app.set_level_mist(None).unwrap();
+    assert!(app.level_haze().mist.is_none());
+}
+
+#[test]
+fn as_in_game_leaves_out_the_volumes_a_map_of_the_disc_has_none_of() {
+    let (_t, mut app) = open("fog-as-in-game");
+    app.set_level_mist(Some(app.usual_mist())).unwrap();
+    assert!(app.fog_look(FogView::Game).is_err(), "Retail's picture is the game's");
+    app.pairing.engine.lighting = Some(Lighting::Dynamic);
+    app.take_world_tool(WorldTool::Fog).unwrap();
+    assert_eq!(app.fog_look(FogView::Game).is_ok(), GAME_SKIPS_THE_DISCS);
+    if GAME_SKIPS_THE_DISCS {
+        let shown = app.level_haze();
+        assert!(shown.mist.is_none() && shown.veils.unwrap().mists.len() == 1, "the flat one of the game");
+        app.fog_look_or_all(FogView::Game).unwrap();
+    }
+    let all = app.level_haze();
+    assert!(all.mist.is_some() && all.veils.is_none_or(|v| v.mists.is_empty()));
+}
+
+#[test]
+fn without_fog_the_picture_is_clear_and_the_level_keeps_its_own() {
+    let (_t, mut app) = open("fog-off");
+    app.pairing.engine.lighting = Some(Lighting::Dynamic);
+    app.take_world_tool(WorldTool::Fog).unwrap();
+    app.set_level_air(haze(60.0)).unwrap();
+    app.set_level_mist(Some(app.usual_mist())).unwrap();
+    let (had, kept) = (app.level_haze(), app.session.fog().cloned());
+    app.fog_look_or_all(FogView::Off).unwrap();
+    let clear = app.level_haze();
+    let veils = clear.veils.expect("the level's own fog is not drawn either");
+    assert!(clear.mist.is_none() && veils.is_empty() && !veils.air_is_drawn);
+    app.take_world_tool(WorldTool::Select).unwrap();
+    assert_eq!((app.fog_view(), app.level_haze()), (FogView::All, had.clone()), "its switch is the Fog tool's");
+    app.take_world_tool(WorldTool::Fog).unwrap();
+    app.fog_look_or_all(FogView::Off).unwrap();
+    assert_eq!((app.level_haze(), app.session.fog().cloned()), (had, kept));
+}
+
+#[test]
+fn a_mist_whose_light_is_held_off_is_dark_in_the_picture_alone() {
+    let (_t, mut app) = open("fog-dark");
+    app.pairing.engine.lighting = Some(Lighting::Dynamic);
+    app.take_world_tool(WorldTool::Fog).unwrap();
+    app.set_level_mist(Some(app.usual_mist())).unwrap();
+    let takes = app.level_mist().unwrap().body.takes;
+    assert!(takes > 0.0);
+    let lit = |app: &mut App| app.level_haze().mist.unwrap().fog.mist.as_ref().unwrap().body.takes;
+    app.fog.dark = true;
+    assert_eq!((lit(&mut app), app.level_mist().unwrap().body.takes), (0.0, takes));
+    app.fog.dark = false;
+    assert_eq!(lit(&mut app), takes);
 }
 
 #[test]
@@ -130,7 +222,7 @@ fn mist_with_keys_is_shown_and_changed_at_the_hour_the_game_has_it() {
     let low = app.fog_ground().low;
     let height = app.mist_height().unwrap();
     assert!((height - low - 1.8).abs() < 1e-3, "{height} over {low}");
-    assert_eq!(app.level_veils().unwrap().mists.len(), 1);
+    assert_eq!(app.level_haze().veils.unwrap().mists.len(), 1);
     app.set_mist_height(low + 3.0);
     let now = app.level_mist().unwrap();
     assert_eq!(now.height.curve().unwrap().keys().len(), laid.height.curve().unwrap().keys().len(), "its key moved");
@@ -139,7 +231,7 @@ fn mist_with_keys_is_shown_and_changed_at_the_hour_the_game_has_it() {
 
     app.set_level_mist(Some(LevelMist { hidden: true, ..laid })).unwrap();
     assert!(app.mist_now().is_none() && app.mist_height().is_none());
-    assert!(app.level_veils().is_none_or(|v| v.mists.is_empty()), "a hidden one is not drawn");
+    assert!(app.level_haze().veils.is_none_or(|v| v.mists.is_empty()), "a hidden one is not drawn");
 }
 
 #[test]
@@ -154,7 +246,16 @@ fn a_level_with_a_file_of_its_own_says_why_it_has_no_mist() {
 }
 
 #[test]
+fn a_map_of_the_disc_is_told_that_its_game_draws_no_volumes() {
+    let mut app = App::new();
+    app.pairing.engine.lighting = Some(Lighting::Retail);
+    assert!(!app.game_skips_volumes(), "Retail says why itself");
+    app.pairing.engine.lighting = Some(Lighting::Dynamic);
+    assert_eq!(app.game_skips_volumes(), GAME_SKIPS_THE_DISCS);
+}
+
+#[test]
 fn what_only_volumes_show_is_offered_where_they_are_drawn() {
-    assert_eq!(no_volumes(Lighting::Dynamic).is_none(), DRAWS_VOLUMES);
+    assert_eq!(no_volumes(Lighting::Dynamic), None);
     assert!(no_volumes(Lighting::Retail).is_some(), "Retail has none");
 }

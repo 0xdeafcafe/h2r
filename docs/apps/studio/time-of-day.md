@@ -55,7 +55,7 @@ Clouds (`clouds.*`), Fog (`fog.*`, `rays.*`,
 `environment::store` selects the `environment::EnvironmentStore` that saves
 the draft. It writes one JSON file per map,
 `<data root>/environment/<map>.json` (`sky_light::environment::EnvDoc`:
-`package`, `cycle`, `hour`, `sun`, `period_minutes`, `start_hour`, `strength`, `night`, `exposure`). The `clds` tag stores cloud fields separately.
+`package`, `cycle`, `hour`, `sun`, `period_minutes`, `start_hour`, `strength`, `night`, `exposure`, and `own_light`, what a sky of the level's own gives its clouds and mist). The `clds` tag stores cloud fields separately.
 
 `package` names the local package the save is for: the edit target, as
 every Studio write takes it (`environment::save_for_target`), and with no
@@ -118,7 +118,7 @@ click (no Alt, no tool armed, the objects mode) picks, in order:
 | The sun's or the moon's handle, with the same tools (within 14 points, `sky_pick::REACH`) | ring and "Sun · drag to move the sun, click to select" | picks the **Sun** (a drag moves it, above) |
 | A live object, placement, volume, navigation pick or collision surface that no shown structure hides | the placement's hover | selects the tightest of them as ever (below), and lets go of any sky pick |
 | A shown surface with nothing on it | none | clears the selection and the sky pick |
-| Open sky, at least 12 degrees up (`sky_pick::CLOUDS_ABOVE`) while the map has a cloud layer | a thin rule along the picture's edge and "Clouds · double-click to edit" | picks the **Clouds** quietly (no tool, tab or editor changes) and clears the selection; a double-click opens the [Clouds editor](clouds-editor.md) |
+| Open sky, at least 12 degrees up (`sky_pick::CLOUDS_ABOVE`) while the map has a cloud layer | a thin rule along the picture's edge and "Clouds · double-click to edit" | picks the **Clouds** quietly (no tool or tab changes) and clears the selection; a double-click opens [their pane](clouds-editor.md) in the World |
 | Open sky lower down, or any open sky with no cloud layer | the rule and "Sky · click to select" | picks the **Sky** and clears the selection |
 
 What a click picks, and Alt-click cycling, is in [editor-scenario.md](editor-scenario.md), "Picking in the viewport".

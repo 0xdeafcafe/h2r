@@ -65,6 +65,10 @@ pub mod cloud_cover;
 #[cfg(feature = "gpu")]
 pub mod clouds;
 #[cfg(feature = "gpu")]
+pub mod mist;
+#[cfg(feature = "gpu")]
+pub mod native_reload;
+#[cfg(feature = "gpu")]
 pub mod glamour;
 #[cfg(feature = "gpu")]
 pub mod smaa;
@@ -274,6 +278,7 @@ pub mod sky_compose;
 pub mod sky_phase;
 pub mod sky_ring;
 pub mod sun_live;
+pub mod own_light;
 // The sun of the world being drawn, as the frame noted it (world_sun.rs).
 pub mod world_sun;
 pub mod sun_cycle;

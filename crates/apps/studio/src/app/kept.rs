@@ -1,13 +1,17 @@
 //! A small JSON file under `<data>/studio` that belongs to the person, not to
 //! a level or a package. Every open window shares it: a change locks the
-//! file, reads what another window wrote, and writes it whole.
+//! file, reads what another window wrote, and writes it whole. The page is
+//! one window with files of its own (`web::files`), and locks nothing.
 
-use std::fs::{self, File};
+#[cfg(feature = "native")]
+use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+
+use hostfs as fs;
 
 pub(crate) struct Kept<T> {
     /// None in tests that give no data root: kept in memory only.
@@ -49,8 +53,12 @@ impl<T: Default + Serialize + DeserializeOwned> Kept<T> {
         if let Some(dir) = file.parent() {
             fs::create_dir_all(dir)?;
         }
-        let lock = File::options().create(true).truncate(false).read(true).write(true).open(file.with_extension("lock"))?;
-        lock.lock()?;
+        #[cfg(feature = "native")]
+        let _held = {
+            let lock = File::options().create(true).truncate(false).read(true).write(true).open(file.with_extension("lock"))?;
+            lock.lock()?;
+            lock
+        };
         let mut now = Self::read(file)?;
         let out = f(&mut now);
         content::store::write_atomic(file, &serde_json::to_vec(&now)?)?;

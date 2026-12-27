@@ -47,6 +47,7 @@ fn entries(app: &App) -> Vec<Entry> {
                 Page::World => (format!("document-{:?}", Doc::Map), app.doc_title(Doc::Map), Icon::Level, format!("The open level. {} closes it", tab_menu::CLOSES_LEVEL)),
                 Page::Scripts => ("document-scripts".to_owned(), "Scripts".to_owned(), Icon::Script, "The level's HaloScript".to_owned()),
                 Page::Cinematics => ("document-cinematics".to_owned(), "Cinematics".to_owned(), Icon::Film, "The level's shots, camera and timeline".to_owned()),
+                Page::Sky => ("document-sky".to_owned(), app.page_title(Page::Sky), Icon::Sky, "What is in the level's sky, piece by piece".to_owned()),
                 Page::Tag => ("page-tag".to_owned(), app.page_title(Page::Tag), Icon::Search, "From the Library. Open it in a tab to keep it".to_owned()),
                 Page::Doc(doc) => {
                     let name = names.iter().find(|(d, _)| *d == doc).map_or_else(String::new, |(_, name)| name.clone());
@@ -271,7 +272,7 @@ fn close_from_strip(page: Page) -> Option<StripClose> {
         Page::World | Page::Doc(Doc::Map) => None,
         Page::Doc(doc) => Some(StripClose::Doc(doc)),
         Page::Link(link) => link.close_off().is_none().then_some(StripClose::Link(link)),
-        Page::Scripts | Page::Cinematics => Some(StripClose::Level(page)),
+        Page::Scripts | Page::Cinematics | Page::Sky => Some(StripClose::Level(page)),
         Page::Tag => None,
     }
 }
@@ -313,7 +314,6 @@ pub(in crate::ui) fn link_icon(link: LinkPage) -> Icon {
         LinkPage::Strings | LinkPage::Fonts => Icon::Text,
         LinkPage::Make => Icon::Settings,
         LinkPage::History => Icon::Clock,
-        LinkPage::Clouds => Icon::Sky,
         LinkPage::Shortcuts => Icon::Key,
         LinkPage::Training => Icon::Bot,
         LinkPage::Kit => Icon::Building,
@@ -341,7 +341,6 @@ fn link_tip(link: LinkPage) -> &'static str {
         LinkPage::Fonts => "The fonts the menus and the HUD draw with",
         LinkPage::Make => "What makes each kind of asset, and the one chosen",
         LinkPage::History => "The project's commits, branches and restores",
-        LinkPage::Clouds => "The open level's cloud layers",
         LinkPage::Shortcuts => "Every key, from the one shortcut table",
         LinkPage::Training => "Trains bots, plays test matches, and searches for superbounces",
         LinkPage::Kit => "Every part of the window in every state",
@@ -361,7 +360,7 @@ mod tests {
         assert_eq!(close_from_strip(Page::World), None);
         assert_eq!(close_from_strip(Page::Doc(Doc::Map)), None);
         assert_eq!(close_from_strip(Page::Tag), None);
-        for own in [Page::Scripts, Page::Cinematics] {
+        for own in [Page::Scripts, Page::Cinematics, Page::Sky] {
             assert_eq!(close_from_strip(own), Some(StripClose::Level(own)));
         }
         assert_eq!(close_from_strip(Page::Doc(Doc::Playlists)), Some(StripClose::Doc(Doc::Playlists)));

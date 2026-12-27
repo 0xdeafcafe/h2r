@@ -54,6 +54,7 @@ mod script;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod setup;
 mod shortcuts;
+pub(in crate::ui) mod skybox;
 pub(in crate::ui) mod sound;
 /// The browser build has no packages to write a string to.
 #[cfg(feature = "native")]
@@ -92,6 +93,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(picture::Picture::default()),
         Box::new(picture::NewPicture::default()),
         Box::new(hud::Hud::default()),
+        Box::new(skybox::Skybox::default()),
         Box::new(ui_screens::UiScreens::default()),
         Box::new(sound::Sound::default()),
         Box::new(package::Package::default()),
@@ -118,6 +120,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
 pub(super) fn all() -> Vec<Box<dyn Screen>> {
     vec![
         Box::new(world::World::default()),
+        Box::new(skybox::Skybox::default()),
         Box::new(home::Home::default()),
         Box::new(guide::Guide::default()),
         Box::new(games::Games::default()),

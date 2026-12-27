@@ -131,7 +131,11 @@ pub mod log;
 pub mod look;
 pub mod inspect;
 pub mod level_file;
+pub mod day_rows;
+mod fog_shore;
 pub mod level_fog;
+pub mod looks;
+pub mod mist_places;
 mod level_patches;
 pub mod light_hand;
 pub mod light_inspect;
@@ -144,6 +148,7 @@ pub mod profiler;
 pub mod vr_desk;
 pub mod light_sets;
 pub mod clouds;
+pub mod clouds_hands;
 pub mod clouds_render;
 pub mod clouds_style;
 pub mod clouds_view;
@@ -158,7 +163,14 @@ pub mod sky_presets;
 pub mod sky_library;
 pub mod sky_list;
 pub mod sky_place;
+/// The page's, which its own build has no tests for.
+#[cfg(test)]
+#[path = "app/browser/sky_parts.rs"]
+mod sky_parts;
 pub mod sky_scene;
+pub mod sky_outside;
+pub mod sky_screen;
+pub mod sky_shelf;
 pub mod path_tool;
 pub mod brush_tool;
 pub mod place_bring;
@@ -976,6 +988,9 @@ pub enum Action {
     /// skies apart, copy, paste, duplicate, take out
     /// (docs/apps/studio/design/skybox.md, "The list").
     Sky(sky_list::SkyAction),
+    /// Copy, cut, paste, duplicate or take out the picked mist
+    /// (docs/apps/studio/design/fog.md, "Mist in one place").
+    Fog(mist_places::FogAction),
     /// A command of the level's events: pick, add, change, order or try one
     /// (docs/apps/studio/events.md).
     Event(EventAction),
@@ -1453,8 +1468,14 @@ pub struct App {
     pub sky_library: sky_library::SkyLibrary,
     /// What is in the level's sky as a list, and what of it is picked.
     pub sky_list: sky_list::State,
+    /// The ready-made look that is pointed at (`app::looks`).
+    looks: looks::Looks,
     /// The game's own skies, for the pieces of a level's (`app::sky_scene`).
     sky_scene: sky_scene::State,
+    /// Where the Skybox screen looks from, and what it has hold of.
+    pub sky_screen: sky_screen::State,
+    /// The pieces of every sky on the disc, as they are read.
+    pub sky_shelf: sky_shelf::State,
     /// The skies the maker kept (`app::sky_place`).
     my_skies: sky_place::Mine,
     /// The New map dialog and the popups agents open (`app::dialogs`).
@@ -1585,8 +1606,11 @@ impl App {
             env_tab: Default::default(),
             sky_library: Default::default(),
             sky_list: Default::default(),
+            looks: Default::default(),
             my_skies: Default::default(),
             sky_scene: Default::default(),
+            sky_screen: Default::default(),
+            sky_shelf: Default::default(),
             dialogs: Default::default(),
             window_menus: Default::default(),
             window_capture: Default::default(),
@@ -2772,6 +2796,10 @@ impl App {
                     self.error(why);
                 }
             }
+            Action::Fog(a) => {
+                let done = self.fog_act(&a);
+                self.fog_said(done);
+            }
             Action::Event(a) => self.run_event(a),
             Action::GameSetup(a) => self.run_game_setup(a),
             Action::Material(a) => self.run_material(a),
@@ -3231,6 +3259,7 @@ impl App {
                 self.loads.supersede("another source was opened");
                 self.source = Some(source);
                 self.forget_skies();
+                self.forget_sky_shelf();
                 self.disc = Default::default();
                 self.disc_index.get_mut().invalidate();
                 // Another source: its maps are not the browsed ones, whose

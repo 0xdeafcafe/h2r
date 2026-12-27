@@ -168,6 +168,8 @@ impl Editor {
 
     pub fn show_script(&mut self) {}
 
+    pub fn show_skybox(&mut self) {}
+
     pub fn open_script(&mut self, _name: &str, _bytes: &[u8]) {}
 
     pub fn save_script(&mut self) -> bool {

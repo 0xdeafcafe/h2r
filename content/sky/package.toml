@@ -27,13 +27,13 @@ notes = "Tuned by eye per level; an experiment (docs/engine/native-render/post/c
 # stem, at load.
 
 # A map's layer is its own game's clouds with depth (clouds.md, "The styles
-# by game"): Halo 2's maps take a thin, soft, see-through veil placed by the
-# sky's painted cloud layer; Halo 3's take heaped cumulus in the haze; a
+# by game"): Halo 2's maps take full clouds of the kind each sky has
+# painted, in the painted layer's place; Halo 3's take heaped cumulus in the haze; a
 # converted Halo 1 level's is written by its import (a thin sheet of small
 # puffs), not here.
 
-# Halo 2's open multiplayer skies: a high, thin veil over the painted cloud
-# cover. Coagulation and Beaver Creek share the sky model, whose painted
+# Halo 2's open multiplayer skies: heaps of cumulus in the painted
+# cloud's place. Coagulation and Beaver Creek share the sky model, whose painted
 # layer the edits item below lists.
 [[item]]
 kind = "tag"
@@ -46,7 +46,7 @@ kind = "edits"
 source = "edits/coagulation.yaml"
 maps = ["coagulation", "beavercreek"]
 
-# Each map whose painted clouds differ: its own veil in their place.
+# Each map whose painted clouds differ: its own layer in their place.
 [[item]]
 kind = "tag"
 source = "tags/zanzibar.clds.yaml"
@@ -86,14 +86,14 @@ source = "tags/valhalla.clds.yaml"
 tag = 'sky\clouds'
 maps = ["riverworld"]
 
-# Earth's cities: hazy streaks high over Outskirts and Metropolis.
+# Earth's cities: small puffs in rows high over Outskirts and Metropolis.
 [[item]]
 kind = "tag"
 source = "tags/earth.clds.yaml"
 tag = 'sky\clouds'
 maps = ["03a_oldmombasa", "03b_newmombasa"]
 
-# Delta Halo: a thin veil of streaks over the lake and the cliffs.
+# Delta Halo: heavy broken rolls over the lake and the cliffs.
 [[item]]
 kind = "tag"
 source = "tags/delta.clds.yaml"

@@ -19,11 +19,13 @@
 #[cfg(feature = "native")]
 pub mod clusters;
 pub(crate) mod level_docs;
+pub(crate) mod level_look;
 pub(crate) mod level_sky;
 pub(crate) mod level_water;
 #[cfg(feature = "native")]
 pub mod shadows;
 pub mod night;
+mod own_light;
 
 use std::path::PathBuf;
 
@@ -239,9 +241,6 @@ pub struct EnvState {
     /// What of the sky the viewport last picked (the sun handle, the sky,
     /// the clouds), for the inspector's Sky panels.
     pub picked: Option<SkyPick>,
-    /// The Clouds editor's window is open (`ui::clouds_editor`; opened by
-    /// `app::clouds::open_editor`).
-    pub clouds_editor: bool,
     /// The kept skies a level's bodies can be from (`app::sky_presets`).
     #[cfg(feature = "native")]
     pub sky_picker: crate::app::sky_presets::Picker,
@@ -253,6 +252,16 @@ pub struct EnvState {
     /// viewport draws none until Add, whatever the open map's tag still
     /// holds before its next build. Reset when the map changes.
     pub cloud_removed: bool,
+    /// The clouds are hidden until ick closes or another map opens
+    /// (`app::clouds::set_hidden`). The level keeps them.
+    pub cloud_hidden: bool,
+    /// A layer shown in place of the map's for a moment, and when it was
+    /// asked for last (`app::clouds::show_now`).
+    #[cfg(feature = "native")]
+    pub cloud_look: Option<(sky_clouds::SkyClouds, Instant)>,
+    /// The drag on the clouds in the sky (`app::clouds_hands`).
+    #[cfg(feature = "native")]
+    pub cloud_hold: Option<crate::app::clouds_hands::Held>,
     /// The map's script that moves the sun or the clouds, by map and the
     /// count of definitions read ([`scripted_by`]).
     pub scripted: Option<(String, usize, Option<String>)>,
@@ -554,11 +563,12 @@ pub fn tag_sun(app: &mut App) -> Option<([f32; 3], [f32; 3])> {
 /// start under.
 #[cfg(feature = "native")]
 pub(crate) fn level_inputs(app: &mut App, now: Instant) -> Inputs {
-    let sun = match app.pairing.environment.sun_at(now) {
+    let sun_of = |at: SunAt| match at {
         SunAt::Own => Sun::Own,
         SunAt::Hour(h) => Sun::Hour(h),
         SunAt::Angles(a) => Sun::Angles(a),
     };
+    let sun = sun_of(app.pairing.environment.sun_at(now));
     let tag_sun = tag_sun(app).map(|(dir, _)| dir);
     // The layer in force: `clouds::sync` makes it the panels' layer.
     // The loaded layer, not `sky_clouds::get` (which has the render
@@ -584,8 +594,14 @@ pub(crate) fn level_inputs(app: &mut App, now: Instant) -> Inputs {
     } else {
         (sun, 1.0)
     };
+    // A look that is pointed at has a light of its own, and the lighting that
+    // giving it to the level chooses.
+    let looked = app.pairing.environment.own.look().map(|look| look.light);
+    let (sun, sun_scale, lighting) = looked.map_or((sun, sun_scale, lighting), |(at, strength)| {
+        (sun_of(at), strength, native_render::Lighting::Dynamic)
+    });
     let dressing = app.pairing.environment.own.dressing();
-    let air = app.level_veils();
+    let air = app.level_haze();
     Inputs { sun, sun_scale, tag_sun, clouds, lighting, look: app.lighting, dressing, air }
 }
 
@@ -743,7 +759,9 @@ pub fn preview_now(app: &mut App, now: Instant) -> Option<Preview> {
 pub(crate) fn picture_light(app: &mut App, now: Instant) -> Option<scenario_edit::render::DayLight> {
     use scenario_edit::render::{AMBIENT_SHARE, DayLight, SUN_SHARE};
     let hour = app.pairing.environment.hour_now(now).rem_euclid(24.0);
-    if let Some(sky) = app.level_sky_now(Some(hour)) {
+    let looked = app.pairing.environment.own.look().map(|look| &*look.sky);
+    let looked = looked.and_then(|sky| sky.drawn(sky.day.hour(0.0), 0.0, sky_edit::Pictures::default()).ok());
+    if let Some(sky) = looked.or_else(|| app.level_sky_now(Some(hour))) {
         let light = sky.light();
         let lamp = light.casts();
         return Some(DayLight {
@@ -778,8 +796,11 @@ pub fn ensure(app: &mut App) -> Result<String, String> {
             env.cloud_undo.clear();
             env.clouds_tag = None;
             env.world_tag = None;
+            env.cloud_look = None;
+            env.cloud_hold = None;
         }
         env.cloud_removed = false;
+        env.cloud_hidden = false;
         env.history.clear();
         env.world_draft = None;
         env.world = None;
@@ -925,6 +946,7 @@ fn put(app: &mut App) -> Sent {
     }
     // The map's sky: the original, or the 3D sky and its bodies.
     night::put(e, &mut sent, &doc.night);
+    own_light::put(e, &mut sent, doc.own_light);
     #[cfg(feature = "native")]
     {
         super::sky3d::put(&doc);

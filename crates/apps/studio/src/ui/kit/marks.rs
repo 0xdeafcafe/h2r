@@ -34,6 +34,9 @@ const BONE_HIT: f32 = 6.0;
 /// A handle, and how near the pointer takes it.
 const HANDLE: f32 = 5.0;
 const HANDLE_HIT: f32 = 10.0;
+/// A square that sizes, to each side, and a dash.
+const SQUARE: f32 = 3.5;
+const DASH: f32 = 5.0;
 /// How far a kept part's corner runs along its two edges.
 const CORNER: f32 = 16.0;
 /// A health tag, and the bar in it.
@@ -126,6 +129,32 @@ impl Over {
                 .thickness(wide)
                 .build();
         }
+    }
+
+    /// A line through `points`: a way something goes, or `dashed` the edge
+    /// of what fades. One place that is out of sight breaks it.
+    pub(crate) fn trace(&self, points: &[Option<[f32; 2]>], ink: [f32; 4], dashed: bool) {
+        let dl = theme::paint();
+        let _clip = dl.clip(self.min, self.max);
+        let mut gone = 0.0;
+        for pair in points.windows(2) {
+            let [Some(a), Some(b)] = [pair[0], pair[1]].map(|p| p.map(|p| self.at(p))) else { continue };
+            // A dash is as long as the room after it.
+            if !dashed || (gone / DASH) as u32 % 2 == 0 {
+                dl.add_line(a, b, theme::ink(ink)).thickness(EDGE).build();
+            }
+            gone += (b[0] - a[0]).hypot(b[1] - a[1]);
+        }
+    }
+
+    /// A square to pull a size by.
+    pub(crate) fn square(&self, at: [f32; 2], hot: bool) {
+        let dl = theme::paint();
+        let _clip = dl.clip(self.min, self.max);
+        let [x, y] = self.at(at);
+        let r = if hot { SQUARE + 1.0 } else { SQUARE };
+        fill(&dl, [x - r, y - r], [x + r, y + r], if hot { t::LINK } else { t::MARK });
+        dl.add_rect([x - r, y - r], [x + r, y + r], theme::ink(t::MARK_EDGE)).build();
     }
 
     pub(crate) fn bones(&self, bones: &[([f32; 2], [f32; 2])], joints: &[[f32; 2]]) {

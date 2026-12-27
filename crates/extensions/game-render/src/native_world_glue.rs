@@ -459,6 +459,8 @@ impl Host for Glue {
         crate::sky_tags::ensure(mem, &map, generation);
         // Its sky light and atmosphere item, from the `content/sky` package.
         crate::sky_light_package::ensure(mem, &map, generation);
+        // And its mist, from the fog document of a map made here.
+        crate::level_mist::ensure(&map, generation);
         // And its material looks (docs/engine/native-render/material-look.md).
         crate::material_look_package::ensure(&map, generation);
         if !render_bridge::native_world::on(&self.switches) {
@@ -507,6 +509,7 @@ impl Host for Glue {
     }
 
     fn begin_frame(&self, mem: &dyn GuestMemory) {
+        crate::level_mist::frame();
         let running = crate::native_map::running_name();
         let incursion = agent::hot::region::is_incursion(running.as_deref());
         let (retired, world) = {
@@ -1366,7 +1369,7 @@ pub(crate) fn view_rect(view: &ViewInputs) -> (u32, u32, u32, u32) {
 
 /// A stage that draws nothing: what a world stage returns after logging
 /// the gap that stopped it.
-fn skipped() -> native_render::stage::StageWork {
+pub(crate) fn skipped() -> native_render::stage::StageWork {
     native_render::stage::StageWork::Draws(gfx::external::ExternalDraws {
         ranges: 0, packets: Vec::new(), discards: false, writes: Vec::new(),
     })

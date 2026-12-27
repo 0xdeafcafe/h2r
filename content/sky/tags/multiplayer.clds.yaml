@@ -3,59 +3,53 @@
 # Leave a field out to keep its default; a live edit of the tag shows at
 # the next frame, and `render.param` (`clouds.<field>`) sets one over it.
 #
-# Coagulation and Beaver Creek share one sky model; its painted cloud layer
-# (`coag_cloudcover`, a `two_alpha_clouds` shader) is a 256 by 256 mask
-# spread once over the dome, about a quarter of the sky (mean alpha 0.25,
-# 42% of its texels over a quarter): soft, flat, low-contrast fields of
-# cloud (luma spread 0.13), white shaded blue-grey, with a near-white
-# cloud tile eight times over it, drifting. This layer is that painted
-# layer with depth, built as Halo 2 builds it (clouds.md, "The Halo 2
-# veil"): the painted mask places the cloud (`paint_shape`), the shape
-# noise is its tile's mottle, a thin, soft, see-through veil high over the
-# canyon, and its colour is the sky's light and the sun's alone.
-# `painted_clouds` lists the shader on Coagulation and Beaver Creek, whose
-# sky has it (`edits/coagulation.yaml`): the painted layer keeps the sky
-# below the blend band and the veil takes over above it (clouds.md, "The
-# painted clouds"). Terminal takes this tag without that sky: the
-# procedural weather places the veil there.
+# Coagulation and Beaver Creek share one sky model: a blue starfield with
+# the ring and a planet in it, and one painted cloud layer
+# (`coag_cloudcover`, a `two_alpha_clouds` shader), soft flat fields of
+# white shaded blue-grey. This layer is large heaps of cumulus in a blue
+# sky, in its place: the painted layer gives way while these draw.
+# `painted_clouds` lists the shader on those two maps, whose sky has it
+# (`edits/coagulation.yaml`). Terminal takes this tag without that sky.
 fields:
-  # How much of the sky is cloud where the procedural weather places it (the
-  # painted mask's share), all of it a deck; the base far above the canyon
-  # rims; a slab an eighth of that deep; and the opacity of its fullest
-  # column, which sets the march's density. A veil's columns are mostly
-  # shallower than the fullest: the median cloudy column is about a
-  # quarter opaque, as the painted layer's mean alpha, the densest a half.
-  coverage: 0.35
-  deck: 1.0
-  altitude: 2600.0
-  thickness: 320.0
-  opacity: 0.7
+  # How much of the sky is cloud; towers (0) or a deck (1); the base over
+  # the canyon and how deep the tallest are; and the density of the march.
+  coverage: 0.4
+  deck: 0.1
+  altitude: 900.0
+  thickness: 1400.0
+  density: 0.04
 
-  # Drift (world units a second, x and y); how much the detail erodes the
-  # rims; the style (0 cumulus billows, 1 wisps): between; a little longer
-  # along the wind, the detail a little more, curled.
+  # The kind (0 stratus, 0.5 cumulus, 1 storm towers); the style (0
+  # billows, 1 wisps); how much longer along the wind than across; how far
+  # the strands curl; the drift (world units a second, x and y).
+  cloud_type: 0.55
+  style: 0.15
+  stretch: 1.2
+  curl: 0.4
   wind: [3.5, 1.1]
-  detail: 0.5
-  cloud_type: 0.2
-  style: 0.5
-  stretch: 1.4
-  curl: 0.6
 
-  # The pattern's scale, the mottle of Halo 2's tile (eight across the
-  # dome): the shape's tile is 0.45 of the base's height, so its first
-  # cell is about 6 degrees overhead; the detail a sixth of it.
-  shape_size: 1200.0
-  detail_size: 200.0
+  # How large a cloud, its billows and its weather are.
+  shape_size: 3000.0
+  detail_size: 450.0
   weather_size: 20000.0
 
-  # The light is the sky's and the sun's, nothing else. The sun shades
-  # the veil gently (a painted layer's contrast is low: `multi`); its
-  # strength puts a lit rim at the painted mask's brightest third (0.90). The sky
-  # cube lights the rest: from above the sky about the cloud, from below
-  # the painted horizon under it (`bounce`). `ambient` holds where the cube
-  # is not drawn. The sun is this tint, strength, azimuth and elevation
-  # unless the world notes one; `render.clouds` reports the sky cube's
-  # brightest patch (`sky.cube.lobe`) to aim it by.
+  # The rims: how far the detail cuts into them, how softly the density
+  # rises, how much the edge noise frays them, how large and how long its
+  # strands are, and how much thinner a thin cloud is.
+  detail: 0.8
+  softness: 0.4
+  edge: 0.4
+  edge_size: 0.35
+  streak: 1.8
+  thin: 0.4
+
+  # The light is the sky's and the sun's, nothing else. `multi` is how far
+  # the sun's light goes on through a cloud, `silver` its lining towards the
+  # sun, `bounce` the light from below. The sky cube lights the rest, and
+  # `ambient` holds where the cube is not drawn. The sun is this tint,
+  # strength, azimuth and elevation unless the world notes one;
+  # `render.clouds` reports the sky cube's brightest patch
+  # (`sky.cube.lobe`) to aim it by.
   sun_tint: [1.0, 0.96, 0.9]
   sun_strength: 1.0
   ambient: [0.45, 0.5, 0.6]
@@ -69,56 +63,25 @@ fields:
   sky_strength: 2.0
 
   # How far the march goes: the coverage ends from 35% to 80% of it across
-  # the ground (10 to 5 degrees of elevation for this base) and the haze
-  # takes a third of a cloud at 15 degrees and half at 8; the elevation
-  # below which the veil fades into the painted horizon; the sun's shafts.
+  # the ground; the elevation below which the clouds fade into the painted
+  # horizon; the sun's shafts.
   max_distance: 40000.0
   horizon_fade_deg: 5.0
   sky_depth: 0.999
   shafts: 0.3
 
-  # The rims: the density rises over the outer 80% of a cloud, the edge
-  # noise frays the thin parts, thin cloud thinner.
-  softness: 0.8
-  edge: 0.4
-  edge_size: 0.35
-  streak: 1.8
-  thin: 0.4
+  # A second, higher layer: thin streaks of cirrus.
+  cirrus: 0.3
+  cirrus_altitude: 5800.0
+  cirrus_size: 14000.0
+  cirrus_stretch: 6.0
 
-  # No grade: the colour is the light's. The tones are the painted mask's
-  # darkest, middle and brightest thirds, kept as the reference a capture
-  # is judged against (`clouds.paint` over 0 grades towards them).
+  # The painted layer's darkest, middle and brightest thirds, the
+  # reference a capture is judged against (`paint` over 0 grades towards
+  # them).
   contrast: 1.0
   paint: 0.0
   side: 0.0
   shadow_tone: [0.59, 0.62, 0.64]
   mid_tone: [0.76, 0.79, 0.81]
   lit_tone: [0.88, 0.90, 0.91]
-
-  # The crossfade, degrees of elevation: the painted layer alone below the
-  # first, the veil alone above the second, so the veil's far reach runs
-  # down into the haze.
-  blend_low_deg: 6.0
-  blend_high_deg: 16.0
-
-  # A second, higher layer: thin streaks of cirrus over a third of the sky.
-  cirrus: 0.3
-  cirrus_altitude: 5800.0
-  cirrus_size: 14000.0
-  cirrus_stretch: 6.0
-
-  # The mask (clouds.md, "The painted mask"): the sky's own painted cloud
-  # layers (the ones `painted_clouds` lists) place the veil. A typical
-  # painted cloud is `paint_mean` of full cover (a veil with few gaps), the
-  # brightest twentieth full and the faintest tenth clear whatever the
-  # painting's own histogram (`paint_spread`); the veil is deepest in a
-  # painted bank's middle (`paint_height`); and half of a slant ray's longer
-  # path through the veil is taken out (`paint_slant`), so the far reach
-  # thickens towards the horizon without closing.
-  paint_shape: 1.0
-  paint_mean: 0.85
-  paint_spread: 1.0
-  paint_gain: 1.0
-  paint_detail: 0.0
-  paint_height: 0.5
-  paint_slant: 0.5

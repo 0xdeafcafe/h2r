@@ -129,7 +129,7 @@ sequenceDiagram
 | one read's place in the queue | `h2_web::on_demand::Wait`, kept by who reads; dropping it gives its bytes up |
 | the worker's half | `h2w_files_read` (`h2_web::on_demand::read_parts`) |
 
-- The files are the map's, the disc's `mainmenu.map`, `shared.map` and `single_player_shared.map`, and its `default.xbe`. A loose `.map` opened alone has none beside it, and a picture in one of them says so.
+- The files are the map's, every other map of its disc and its `default.xbe` (`WebStudio::disc_bytes`, `discFiles` in `web/src/halo2/studio/model.ts`). A document reads the shared maps among them; a sky reads any ([skybox.md](../studio/design/skybox.md#in-the-browser)). A loose `.map` opened alone has none beside it, and a picture in one of them says so.
 - A screen calls the native build's own reads (`app::art_reads`): `App::art_image`, `art_mesh`, `art_look`. What runs them differs, on a worker natively and inside `DiscBytes::read` here (`app/browser/disc_reads.rs`). `App::shown_map` opens the map and its shared maps.
 - A read that fills what the app keeps goes through `App::disc().read(what, job)` in the frame that asks. Natively it runs `job`. Here it answers `Err(art_reads::READING)` until the bytes are in: the caller keeps nothing of that answer, drops what `job` filled, and asks again the next frame. `app::model_view` and `ui::tags::preview` read so.
 - The game's own tables, which its materials and objects are drawn with, are read once from `default.xbe` (`app/browser/tables.rs`). A folder without one draws materials without them, the Log says so, and an object is drawn by Studio alone.
@@ -244,8 +244,8 @@ A visitor's packages are folders under `/data/packages`, read and written by the
 
 | Part | What it has |
 |---|---|
-| Menu bar | File (Open disc image, Open game folder, Open map files, New material, Open material, New sound, Open a sound, Open game type script, Continue with *name*, Open or Show the level, Save the material, Save the sound, Save the script, Save the tags into the package, Save patched copy, Close map, Open a package, Back to h2r), Edit (Undo, Redo), Window (the panes round the page in front, Reset the panes), Tools (Game type script, Changes, and each gated tool with why), Help (Keyboard shortcuts, What is not in the browser) |
-| Tabs | Home, Games, the guide, the level, Keyboard shortcuts, and a tab for each open tag, material of your own and sound, the game type script and the package, with the native tabs' menu |
+| Menu bar | File (Open disc image, Open game folder, Open map files, New material, Open material, New sound, Open a sound, Open game type script, Continue with *name*, Open or Show the level, Save the material, Save the sound, Save the script, Save the tags into the package, Save patched copy, Close map, Open a package, Back to h2r), Edit (Undo, Redo), Window (the panes round the page in front, Reset the panes), Tools (Game type script, Skybox, Changes, and each gated tool with why), Help (Keyboard shortcuts, What is not in the browser) |
+| Tabs | Home, Games, the guide, the level, its Skybox, Keyboard shortcuts, and a tab for each open tag, material of your own and sound, the game type script and the package, with the native tabs' menu |
 | Home | what to open, and the open disc's maps: double click, Return or **Open** opens one |
 | Games | the disc or folder that is open, its maps, and what is only in ick for the computer |
 | Library | the open map's tags by folder, by words or by class, and the changed ones, beside every page but Home, Games, the guide and Keyboard shortcuts |
@@ -285,6 +285,7 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | Standing a building in a level | it stands in a map made in `h2studio`, which builds that map again out of the whole disc | Building makes one, changes it and keeps its file, or downloads it for `h2studio` |
 | Painting a texture on the level, and a part's own tool panel | a texture is painted in the Picture editor's documents, and the panel is `h2studio`'s older one | Geometry works on the whole level, or on one part of a large one with the keys, and puts any of the level's materials on a face |
 | A light with a look of its own | it is a new tag, which a package's build adds to a map | Light puts down any light the level has, and changes how they shine |
+| The clouds with depth, and a sky put in a map | the clouds are a tag that `h2studio` puts in the map, as the sky itself is | the Skybox has all else of a sky, the pieces of every level's sky on your disc among it, and keeps it for `h2studio` to build |
 | Painting with things, and building the ground into the map | both read every map of the disc | Place, and Ground's **Download the ground** |
 | A picture and an animation on their own pages | their editors are native; what they read can come ("Bytes read on demand") | the form, the bytes and what uses the tag, with a picture in its Preview pane |
 | A model's Shape, Bumps, Wrap and Bring clips | what they make is a new tag, which a package's build adds to a map, or the pane is not built for the page yet | the Model page's Looks, Damage and Clips |

@@ -630,8 +630,8 @@ fn every_undo_button_runs_undo_doc() {
     const HERE: [&str; 4] = ["button(", "ghost(", "action_off(", ".draw("];
     const LATER: [&str; 4] = ["Tool::new(", "Button::new(", "ToolItem::new(", "HeadAction {"];
     /// Histories of their own, no document's: a hand's grip and its
-    /// contacts, the clouds, and a font.
-    const OWN: [&str; 5] = ["\"Undo##grip\"", "\"vr-grip-undo\"", "\"clouds-editor-undo\"", "\"font-undo\"", "\"font-redo\""];
+    /// contacts, and a font.
+    const OWN: [&str; 4] = ["\"Undo##grip\"", "\"vr-grip-undo\"", "\"font-undo\"", "\"font-redo\""];
     /// The Undo or Redo a line has for a button's words: `Undo`, `Redo##ct`,
     /// `Undo compile`. A sentence about Undo is none.
     fn word(line: &str) -> Option<&str> {
@@ -692,7 +692,7 @@ fn every_undo_button_runs_undo_doc() {
     let mut buttons = 0;
     check(&src.join("ui.rs"), &mut buttons);
     check(&src.join("ui"), &mut buttons);
-    assert!(buttons >= 9, "{buttons} Undo and Redo buttons found");
+    assert!(buttons >= 8, "{buttons} Undo and Redo buttons found");
 }
 
 /// The header's Back and Forward walk the documents brought to the front,
@@ -1456,7 +1456,7 @@ fn the_window_title_names_the_tab_in_front() {
 fn scripts_and_cinematics_are_keyed_by_the_open_level() {
     let t = Temp::new("go-level-keys");
     let mut app = level_app(&t.0);
-    for page in [Page::Scripts, Page::Cinematics] {
+    for page in [Page::Scripts, Page::Cinematics, Page::Sky] {
         let key = app.page_key(page);
         let (word, map) = key.split_once(':').expect("a level's key names it");
         assert_eq!(Some(map), app.loaded_map());

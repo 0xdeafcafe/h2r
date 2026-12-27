@@ -152,10 +152,18 @@ fn the_frame_screens_render_with_one_shape() {
             LevelTab::Playtest => "pane-world-playtest",
             LevelTab::Scripts => "screen-scripts",
             LevelTab::Cinematics => "screen-cinematic",
+            LevelTab::Sky => "screen-skybox",
         };
         let pane = rect(&h, body).unwrap_or_else(|| panic!("missing tool body for {name}"));
         assert!(pane[2] > pane[0], "{name} has room to draw");
         match job {
+            LevelTab::Sky => {
+                let region = |id: &str| h.scene.windows.iter()
+                    .find(|w| w.name.contains(id)).unwrap_or_else(|| panic!("missing {id}")).rect;
+                assert!(region("pane-skybox-layers")[2] <= pane[0], "what is in it is at the left");
+                assert!(pane[2] <= region("pane-skybox-picked")[0], "what is picked is at the right");
+                assert!(pane[3] <= region("pane-skybox-day")[1], "the day is under the picture");
+            }
             // Its list stands beside it once the level's scripts read
             // (`ui/screens/script/tests.rs`); this level has no executable.
             LevelTab::Scripts => assert!(world(&h).is_none(), "Scripts takes the whole workspace"),

@@ -214,7 +214,7 @@ fn alt_click_cycles_to_the_next_thing_behind_and_wraps() {
 }
 
 #[test]
-fn a_click_on_open_sky_leaves_the_clouds_editor_and_the_open_tool_alone() {
+fn a_click_on_open_sky_leaves_the_open_tool_alone() {
     let t = Temp::new("view-pick-sky-quiet");
     let (mut app, mut api) = ready(&t);
     env::ensure(&mut app).unwrap();
@@ -222,9 +222,9 @@ fn a_click_on_open_sky_leaves_the_clouds_editor_and_the_open_tool_alone() {
     tag_sun(&mut app, None);
     app.pairing.environment.draft.clouds.insert(crate::app::clouds::COVERAGE.to_owned(), 0.5);
     look(&mut app, up(40.0));
-    assert!(!app.pairing.environment.clouds_editor);
+    let tool = app.world_tool();
     let v = pick(&mut api, &mut app, [0.5, 0.5], true);
     assert_eq!(v["kind"], "clouds");
     assert_eq!(app.pairing.environment.picked, Some(env::SkyPick::Clouds), "it picks the clouds quietly");
-    assert!(!app.pairing.environment.clouds_editor, "but does not open their editor");
+    assert_eq!(app.world_tool(), tool, "but does not open their pane");
 }

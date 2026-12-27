@@ -18,6 +18,7 @@ use crate::app::environment::level_docs;
 use crate::app::material::MaterialAction;
 use crate::app::mixes::MixAction;
 use crate::app::shell::{Doc, LinkPage, Page};
+use crate::app::sky_list::SkyAction;
 use crate::app::{Action, App};
 use crate::theme;
 use crate::ui::Studio;
@@ -247,6 +248,11 @@ impl Editor {
     /// The game type script, in front: a blank one when none is open.
     pub fn show_script(&mut self) {
         self.app.dispatch(Action::OpenDoc(Doc::Rules));
+    }
+
+    /// The Skybox of the open level.
+    pub fn show_skybox(&mut self) {
+        self.app.dispatch(Action::Sky(SkyAction::Open));
     }
 
     /// Open the script whose file is `name` and holds `bytes`.

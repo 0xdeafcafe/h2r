@@ -51,11 +51,9 @@ pub mod changes_disc;
 pub mod changes_history;
 pub mod changes_rows;
 pub mod changes_view;
-/// What a cloud cover does to the light.
-pub mod clouds {
-    mod weather;
-    pub use weather::Weather;
-}
+#[path = "browser/clouds.rs"]
+pub mod clouds;
+pub use clouds::hands as clouds_hands;
 pub mod creatures;
 pub mod crumbs;
 pub mod dates;
@@ -92,8 +90,13 @@ pub mod guide;
 pub mod graph_picture;
 pub mod index_links;
 pub mod interact;
+mod kept;
 pub mod kinds;
+pub mod day_rows;
+mod fog_shore;
 pub mod level_fog;
+pub mod looks;
+pub mod mist_places;
 pub mod level_tab;
 pub mod level_values;
 /// Which map a level's light is kept for.
@@ -199,9 +202,12 @@ mod stage {
     mod sky;
 }
 pub mod sky_list;
+pub mod sky_outside;
 pub mod sky_pick;
 pub mod sky_place;
 pub mod sky_scene;
+pub mod sky_screen;
+pub mod sky_shelf;
 pub mod terrain;
 pub mod water;
 pub(crate) mod word_match;
@@ -241,6 +247,8 @@ mod materials;
 pub(crate) mod object_picture;
 #[path = "browser/packages.rs"]
 pub(crate) mod packages;
+#[path = "browser/sky_parts.rs"]
+mod sky_parts;
 #[path = "browser/pages.rs"]
 mod pages;
 #[path = "browser/pending_edits.rs"]
@@ -343,6 +351,8 @@ pub enum Action {
     SaveRules,
     /// What is done to the level's own sky.
     Sky(sky_list::SkyAction),
+    /// What is done to the picked mist.
+    Fog(mist_places::FogAction),
     Mix(mixes::MixAction),
     /// What is done to an effect, or to a particle's own curves.
     Effect(effect_edit::EffectAction),
@@ -433,7 +443,14 @@ pub struct App {
     pub fog: level_fog::FogTool,
     /// What is in the level's sky, and which of it is picked.
     pub sky_list: sky_list::State,
+    /// The ready-made look that is pointed at (`app::looks`).
+    looks: looks::Looks,
     sky_scene: sky_scene::State,
+    /// The Skybox screen, and its shelf of the game's skies.
+    pub sky_screen: sky_screen::State,
+    pub sky_shelf: sky_shelf::State,
+    /// The skies the maker kept.
+    my_skies: sky_place::Mine,
     /// Path.
     pub path_tool: path_tool::PathTool,
     /// Geometry: the areas of the level, what is open of them and its edits.
@@ -549,7 +566,11 @@ impl App {
             lighting_tool: Default::default(),
             fog: Default::default(),
             sky_list: Default::default(),
+            looks: Default::default(),
             sky_scene: Default::default(),
+            sky_screen: Default::default(),
+            sky_shelf: Default::default(),
+            my_skies: Default::default(),
             path_tool: Default::default(),
             areas: Default::default(),
             bsp: Default::default(),
@@ -668,8 +689,10 @@ impl App {
     /// Whose the next step is while a tool of the World that has edits of its
     /// own is in hand; `None` for the level's.
     fn tool_steps(&self, undo: bool) -> Option<Steps> {
-        if self.front_page() != shell::Page::World {
-            return None;
+        match self.front_page() {
+            shell::Page::World => {}
+            shell::Page::Sky => return self.environment_can_undo(undo).then_some(Steps::Environment),
+            _ => return None,
         }
         let mut chain = Vec::new();
         if self.water.takes_undo() {
@@ -909,6 +932,10 @@ impl App {
                     self.error(why);
                 }
             }
+            Action::Fog(action) => {
+                let done = self.fog_act(&action);
+                self.fog_said(done);
+            }
             Action::Mix(action) => self.run_mix(action),
             Action::Effect(action) => self.run_effect(action),
             Action::Disc(action) => {
@@ -1080,6 +1107,11 @@ impl Stage for App {
 
     fn fogs(&mut self) -> Option<&mut dyn crate::viewport::stage::Fogs> {
         (self.world_tool() == world_tool::WorldTool::Fog).then_some(self as &mut dyn crate::viewport::stage::Fogs)
+    }
+
+    fn mists(&mut self) -> Option<&mut dyn crate::viewport::stage::Mists> {
+        let there = self.world_tool() == world_tool::WorldTool::Fog && self.mist_off().is_none();
+        there.then_some(self as &mut dyn crate::viewport::stage::Mists)
     }
 
     fn light_position(&mut self, id: &str) -> Option<geometry::Vec3> {

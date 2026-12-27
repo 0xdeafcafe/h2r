@@ -2,6 +2,7 @@
 
 use sky_edit::{Kind, Sky, angles, way};
 
+use super::titled;
 use crate::app::map_pack::Picture;
 use crate::ui::kit::card::Card;
 use crate::ui::kit::icon::Icon;
@@ -29,15 +30,7 @@ fn does(name: &str) -> &'static str {
     }
 }
 
-fn titled(name: &str) -> String {
-    let mut words = name.to_owned();
-    if let Some(first) = words.get_mut(..1) {
-        first.make_ascii_uppercase();
-    }
-    words
-}
-
-pub(super) struct Skies {
+pub(in crate::ui::screens) struct Skies {
     all: Vec<(&'static str, Sky)>,
     made: swatch::Made<()>,
 }
@@ -55,7 +48,7 @@ impl Skies {
     }
 
     /// The one that was pressed.
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, now: Option<&Sky>) -> Option<&'static str> {
+    pub(in crate::ui::screens) fn draw(&mut self, cx: &mut Cx<'_, '_>, now: Option<&Sky>) -> Option<&'static str> {
         // A picture has every star and cloud looked at: one a frame.
         let mut drawn = false;
         let mut shown = Vec::new();

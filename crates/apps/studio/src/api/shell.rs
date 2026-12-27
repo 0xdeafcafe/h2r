@@ -203,7 +203,7 @@ fn open(app: &mut App, p: &P) -> Reply {
 /// `shell.open {page}`: a page by its key, as `shell.tabs` lists it under
 /// `frame.strip` ([`App::open_page`], run as [`Action::OpenPage`], the
 /// menu rows' and the strip's own command): `home`, `world`, `tags`,
-/// `scripts` and `cinematics` (or `scripts:<map>`, `cinematics:<map>`), a
+/// `scripts`, `cinematics` and `sky` (or `scripts:<map>` and so on), a
 /// link page (`session`, `rendering`, `objects`, `devices`, `vr`, `films`,
 /// `packages`, `strings`, `fonts`), a single-instance tab open with
 /// nothing in it (`ui`, `hud`, `playlists`, `rules`, `skulls`,
@@ -242,7 +242,7 @@ fn open_page(app: &mut App, p: &P, page: &str, discard: bool) -> Reply {
     // pages are the map's).
     let front = match app.front_page() {
         Page::Doc(doc) => Some(doc),
-        Page::World | Page::Scripts | Page::Cinematics => Some(Doc::Map),
+        Page::World | Page::Scripts | Page::Cinematics | Page::Sky => Some(Doc::Map),
         _ => None,
     };
     let tab = front
@@ -336,7 +336,7 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
                     "World is pinned and never closes: close the scenario with shell.close {\"doc\": \"map\"}",
                 ));
             }
-            // The level's scripts or cinematics leave the strip.
+            // The level's scripts, cinematics or sky leave the strip.
             if let Some((page, map)) = tab_param(p)?.or(p.opt_str("page")?).and_then(crate::app::shell::level_page) {
                 if map.is_some_and(|map| app.loaded_map() != Some(map)) {
                     return Err(err(code::REFUSED, "that level is not open"));

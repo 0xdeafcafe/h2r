@@ -486,6 +486,10 @@ impl Studio {
         if page != Page::Cinematics {
             super::screens::cinematic::away(app, &mut self.viewport.camera);
         }
+        // The Skybox stands in the level to look at its sky the same way.
+        if page != Page::Sky {
+            super::screens::skybox::rest(app, &mut self.viewport.camera);
+        }
         app.frame.dock_seen.clear();
         let r = Rect::new(origin[0], origin[1] + top, extent[0], extent[1] - top);
         self.page_frame(ui, app, gpu, page, r, actions);
@@ -503,8 +507,10 @@ impl Studio {
             // `screens::script` draws it.
             Body::Scripts => {}
             Body::Cinematics => self.cinematics_document(ui, app, gpu, r, actions),
+            // Of a level of Halo 2 alone, whose Skybox screen draws it.
+            Body::Sky => {}
             Body::Bench => self.bench(ui, app, gpu, r, actions),
-            Body::Page(page) if page.is_tool() => self.tool_page(ui, app, page, gpu, r, actions),
+            Body::Page(page) if page.is_tool() => self.tool_page(ui, app, page, r, actions),
             Body::Page(page) => self.page(ui, app, page, r),
             Body::Dock => {
                 let _t = crate::perf::span("ui.dock");
@@ -1074,7 +1080,7 @@ pub(super) fn cinematics_in_front(app: &App) -> bool {
 /// scripts or cinematics, a full-width editor or a page of its own
 /// ([`App::page_body`]).
 pub(super) fn full_width_editor(app: &App) -> bool {
-    matches!(app.page_body(app.front_page()), Body::Scripts | Body::Cinematics | Body::Bench | Body::Page(_))
+    matches!(app.page_body(app.front_page()), Body::Scripts | Body::Cinematics | Body::Sky | Body::Bench | Body::Page(_))
 }
 
 #[cfg(test)]

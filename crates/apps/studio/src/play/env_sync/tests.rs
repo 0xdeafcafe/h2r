@@ -73,6 +73,35 @@ fn clouds_reach_the_game_as_the_whole_layer_and_follow_each_edit() {
     assert_eq!(game.params("render.environment")[3]["clouds"], json!(null));
 }
 
+/// Adding clouds to a disc map, or opening one the package gives them,
+/// shows them in the game with no slider moved.
+#[test]
+fn a_layer_the_map_does_not_hold_goes_to_the_game_with_no_edit() {
+    let layer = covered(0.4);
+    assert_eq!(cloud_for(false, false, false, false, Some(layer)), Cloud::Layer(layer), "a disc map");
+    assert_eq!(cloud_for(false, true, false, false, Some(layer)), Cloud::Untouched, "the game's copy holds the tag");
+    assert_eq!(cloud_for(false, true, true, false, Some(layer)), Cloud::Layer(layer), "a draft over it");
+    assert_eq!(cloud_for(false, true, false, true, Some(layer)), Cloud::Layer(layer), "back at the tag's, over the one sent");
+    assert_eq!(cloud_for(false, false, false, false, None), Cloud::Untouched, "a map with none");
+    assert_eq!(cloud_for(false, false, false, true, None), Cloud::Removed, "none, over the one sent");
+    assert_eq!(cloud_for(true, false, false, false, Some(layer)), Cloud::Removed);
+
+    let t = Temp::new("env-disc-map");
+    let mut game = StageGame::new(&t.0);
+    let mut s = Sync::default();
+    let want = params(SkyChoice::Original, &[], cloud_for(false, false, false, false, Some(layer)));
+    assert_eq!(s.step(&mut game, 1, want), Ok(true));
+    let sent = &game.params("render.environment")[0]["clouds"];
+    assert_eq!(sent.as_object().map(|o| o.len()), Some(sky_clouds::FIELDS.len()), "the whole layer");
+    let call = game.params("render.environment")[0];
+    assert!(call.get("sky").is_none() && call.get("bodies").is_none(), "the game's own sky stands: {call}");
+    // A sky changed with it is named, whole.
+    let want = params(SkyChoice::Threed, &ring(), Cloud::Layer(layer));
+    assert_eq!(s.step(&mut game, 1, want), Ok(true));
+    let call = game.params("render.environment")[1];
+    assert_eq!((call["sky"].clone(), call["bodies"][0]["kind"].clone()), (json!("3d"), json!("ring")));
+}
+
 #[test]
 fn no_game_in_between_means_the_next_is_told_again() {
     let t = Temp::new("env-forget");

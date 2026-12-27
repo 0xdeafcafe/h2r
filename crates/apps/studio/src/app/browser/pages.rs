@@ -1,6 +1,6 @@
-//! The browser window's pages and tabs: Home, the level, and a tab for each
-//! open tag, under the native build's names (`app::shell`), so the strip,
-//! the menus and the screens are the native build's own.
+//! The browser window's pages and tabs: Home, the level and its sky, and a tab
+//! for each open tag, under the native build's names (`app::shell`), so the
+//! strip, the menus and the screens are the native build's own.
 //!
 //! The native window's tabs also hold the documents of tools the browser has
 //! not got (playlists, a HUD), and each keeps a dock layout. Here a tab is the
@@ -13,6 +13,7 @@ use tags::repo::TagKey;
 use super::{Action, App};
 use crate::app::frame::{self, Link, Scope, TabOpen};
 use crate::app::graph::Address;
+use crate::app::level_tab::LevelTab;
 use crate::app::shell::page;
 use crate::app::shell::{CloseBatch, Dest, Doc, LinkPage, Page, told_apart};
 use crate::app::tag_doc::{Access, TagAction};
@@ -41,6 +42,9 @@ pub struct Tabs {
     /// The strip as the player set it out ([`App::move_tab`]); empty until a
     /// tab is moved.
     order: Vec<Page>,
+    /// The Skybox screen, the level's second page, while it is in the strip:
+    /// whether it is in front of the World.
+    sky: Option<bool>,
     /// The tag tabs closed, the latest last.
     closed: Vec<TagId>,
     /// The tab whose document would go with changes nobody saved: a second
@@ -118,23 +122,25 @@ impl App {
     }
 
     /// The page in front: the tool page the chain is on, else the front
-    /// tab's, the level's being World. With nothing open, Home.
+    /// tab's, the level's being World or its sky. With nothing open, Home.
     pub fn front_page(&self) -> Page {
         if let Some(page) = self.frame.chain.current().and_then(|l| LinkPage::of(&l.address)) {
             return Page::Link(page);
         }
+        let level = if self.tabs.sky == Some(true) { Page::Sky } else { Page::World };
         match self.tabs.front {
-            Some(Doc::Map) => Page::World,
+            Some(Doc::Map) => level,
             Some(doc) => Page::Doc(doc),
-            None if self.tabs.has(Doc::Map) => Page::World,
+            None if self.tabs.has(Doc::Map) => level,
             None => Page::Link(LinkPage::Home),
         }
     }
 
-    /// The strip: Home, the level, the tool pages and the tags.
+    /// The strip: Home, the level, its sky, the tool pages and the tags.
     pub fn strip_pages(&self) -> Vec<Page> {
         let mut pages = vec![Page::Link(LinkPage::Home)];
         pages.extend(self.tabs.has(Doc::Map).then_some(Page::World));
+        pages.extend(self.tabs.sky.map(|_| Page::Sky));
         pages.extend(self.tabs.links.iter().map(|&p| Page::Link(p)));
         pages.extend(self.tabs.open.iter().map(|t| t.doc).filter(|&d| d != Doc::Map).map(Page::Doc));
         page::arranged(pages, &self.tabs.order)
@@ -181,6 +187,7 @@ impl App {
             Page::Tag => "Tag".to_owned(),
             Page::Scripts => "Scripts".to_owned(),
             Page::Cinematics => "Cinematics".to_owned(),
+            Page::Sky => "Sky".to_owned(),
         }
     }
 
@@ -188,6 +195,7 @@ impl App {
     pub fn page_key(&self, page: Page) -> String {
         match page {
             Page::World | Page::Doc(Doc::Map) => "world".to_owned(),
+            Page::Sky => "sky".to_owned(),
             Page::Link(link) => link.key().to_owned(),
             Page::Doc(Doc::Tag(id)) => match self.tags.tag(id) {
                 Some(t) => Address::tag(&TagKey::new(t.group, &t.name)).to_string(),
@@ -246,6 +254,7 @@ impl App {
     pub(super) fn drop_level(&mut self) {
         self.tabs.open.retain(|t| t.doc != Doc::Map);
         self.tabs.history.retain(|&d| d != Doc::Map);
+        self.tabs.sky = None;
         if self.tabs.front == Some(Doc::Map) {
             self.tabs.front = None;
             if let Some(next) = self.tabs.recent() {
@@ -284,7 +293,7 @@ impl App {
     pub(in crate::app) fn open_doc(&mut self, doc: Doc) {
         let preview = std::mem::take(&mut self.frame.tab_open) == TabOpen::Preview;
         match doc {
-            Doc::Map if self.tabs.has(Doc::Map) => {}
+            Doc::Map if self.tabs.has(Doc::Map) => self.sky_behind(),
             Doc::Map => return self.error("no level is open"),
             Doc::Tag(id) if self.tags.tag(id).is_none() => {
                 return self.error(format!("no tag {:#010x} in the open map", id.0));
@@ -539,19 +548,47 @@ impl App {
 
     // ---- pages -------------------------------------------------------------
 
-    /// The level in front.
+    /// The World in front.
     pub fn open_world(&mut self) -> Result<(), String> {
         if !self.tabs.has(Doc::Map) {
             return Err("no level is open".to_owned());
         }
+        self.sky_behind();
         self.focus_doc(Doc::Map);
         Ok(())
+    }
+
+    /// The Skybox screen in front, with a tab of its own.
+    fn open_sky_page(&mut self) -> Result<(), String> {
+        self.open_world()?;
+        self.tabs.sky = Some(true);
+        Ok(())
+    }
+
+    /// The World is the level's page again. The Skybox keeps its tab.
+    fn sky_behind(&mut self) {
+        self.tabs.sky = self.tabs.sky.map(|_| false);
+    }
+
+    /// Whether the level has its tools here.
+    pub(crate) fn level_tools(&self) -> bool {
+        self.tabs.has(Doc::Map) && self.session.is_open()
+    }
+
+    /// The level with `tab` of its tools in front: the Skybox has a page of
+    /// its own, and the rest are the World's.
+    pub fn choose_level_tab(&mut self, tab: LevelTab) -> bool {
+        let opened = if tab == LevelTab::Sky { self.open_sky_page() } else { self.open_world() };
+        opened.is_ok()
     }
 
     /// Open or bring forward the page `key` names ([`Self::page_key`]).
     pub fn open_page(&mut self, key: &str) -> Result<(), String> {
         if key == "world" {
             return self.open_world();
+        }
+        if key == "sky" {
+            return self.open_sky_page();
         }
         if let Some(id) = key.strip_prefix("material:").and_then(|id| id.parse().ok()) {
             self.open_doc(Doc::Material(id));
@@ -620,8 +657,13 @@ impl App {
         }
     }
 
-    /// The level's scripts and cinematics have no page here to close.
-    pub fn close_level_page(&mut self, _page: Page) {}
+    /// Take the Skybox off the strip. In front, it gives way to the World. The
+    /// level's scripts and cinematics have no page here to close.
+    pub fn close_level_page(&mut self, page: Page) {
+        if page == Page::Sky {
+            self.tabs.sky = None;
+        }
+    }
 
     /// Home, if it is in front, gives way to what is behind it.
     pub(crate) fn leave_home(&mut self) {

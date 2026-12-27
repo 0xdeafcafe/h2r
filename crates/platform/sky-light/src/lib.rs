@@ -18,6 +18,7 @@ pub mod environment;
 pub mod exposure;
 pub mod far;
 pub mod night;
+pub mod own_light;
 pub mod preset;
 pub mod selection;
 pub mod sky3d;

@@ -44,8 +44,8 @@ impl Default for Starts {
 }
 
 impl Starts {
-    /// The one that was pressed.
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, off: Option<&str>) -> Option<&'static str> {
+    /// The one that was pressed, and the one under the pointer.
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, off: Option<&str>) -> [Option<&'static str>; 2] {
         // Each has a small valley looked at through it: one a frame.
         let mut drawn = false;
         let mut shown = Vec::new();
@@ -63,7 +63,7 @@ impl Starts {
             .zip(fogs::NAMES)
             .map(|((words, id, picture), name)| Card {
                 id,
-                tip: Tip::new(words, does(name)).note("In place of the fog the level has. Undo puts that back"),
+                tip: Tip::new(words, does(name)).note("The picture has it while you point at it. A press gives it to the level, in place of its own"),
                 note: "",
                 picture: *picture,
                 icon: Icon::Fog,
@@ -71,7 +71,7 @@ impl Starts {
                 off,
             })
             .collect();
-        swatch::cards(cx.ui, &cards).map(|n| fogs::NAMES[n])
+        swatch::cards_over(cx.ui, &cards).map(|n| Some(fogs::NAMES[n?]))
     }
 
     /// All of them in one list, for the bar over the picture.

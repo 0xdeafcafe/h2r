@@ -202,7 +202,7 @@ pub(in crate::ui) struct Hud {
 }
 
 fn front(app: &App, page: Page) -> Option<Front> {
-    if matches!(page, Page::Link(_) | Page::Scripts | Page::Cinematics) {
+    if matches!(page, Page::Link(_) | Page::Scripts | Page::Cinematics | Page::Sky) {
         return None;
     }
     app.flat_front()

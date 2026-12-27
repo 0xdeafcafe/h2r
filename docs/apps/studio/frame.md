@@ -224,7 +224,7 @@ app state ──► App::front_page ──► App::page_body ──► ui/frame.
 |---|---|---|
 | 1 | the chain is on a link page's link | that link page, Home (`home`) among them |
 | 2 | a library tag is open with no tab and no level | Tag, a page of its own that shows only while in front |
-| 3 | the map's tab is in front, or none with a level open | World, or Scripts or Cinematics while the level's tools are in front on that tab |
+| 3 | the map's tab is in front, or none with a level open | World, or Scripts, Cinematics or Sky while the level's tools are in front on that tab |
 | 4 | another tab is in front | that document |
 | 5 | nothing else is open | Home |
 
@@ -238,7 +238,7 @@ package or a file brings it in front of Home.
 | Home | `home` | its own page (`page:home`, `ui::screens::home`): where you were, the ways in, and [what needs an answer](home.md#needs-attention) |
 | Guide | `guide` | its own page (`page:guide`, `ui::screens::guide`): [the guide](design/guide.md). `guide:<page>` opens one page of it, and the tab has that page's name |
 | World | `world` | the dock. Pinned after Home while a level is open. The map's tab is this page |
-| Scripts, Cinematics | `scripts:<map>`, `cinematics:<map>` (`scripts`, `cinematics` for the open level) | their own screens (`ui::screens::script`, `ui::screens::cinematic`). They are the open level's: another level's key is refused. Each has a tab from the first time it is opened until it is closed or its level is (`Tabs::level`, `App::close_level_page`) |
+| Scripts, Cinematics, Sky | `scripts:<map>`, `cinematics:<map>`, `sky:<map>` (`scripts`, `cinematics`, `sky` for the open level) | their own screens (`ui::screens::script`, `ui::screens::cinematic`, `ui::screens::skybox`). They are the open level's: another level's key is refused. Each has a tab from the first time it is opened until it is closed or its level is (`Tabs::level`, `App::close_level_page`) |
 | Session, Rendering, Objects | `session`, `rendering`, `objects` | its own page (`page:<key>`): `ui::engine_session`, `ui::engine_rendering`, `ui::engine_objects` |
 | Devices | `devices` | its own screen (`page:devices`): [Devices](design/devices.md) |
 | Games | `games` | its own screen (`page:games`): every disc and folder of maps, what is converted, and what failed ([Games](design/games.md)). `imports` names it too |
@@ -295,13 +295,13 @@ of each page; opening one that is open brings it forward.
 | Game > Game types > Game types | `game-content` | Game content, every row |
 | Help > Keyboard shortcuts (Cmd+/) | `shortcuts` | every key, found by command, keys or place, with the places in a pane at the left; Cmd+/ again, Escape or Close closes it |
 
-`world`, `scripts` and `cinematics` open the same way, as `home` does as a link page; World,
-Scripts and Cinematics need a level (refused without one). The old open
+`world`, `scripts`, `cinematics` and `sky` open the same way, as `home` does as a link page; World,
+Scripts, Cinematics and Sky need a level (refused without one). The old open
 actions are the same opens: `OpenEngineVr` is `vr`, `OpenText` `strings`,
 `OpenFonts` `fonts`.
 
-The strip, in order: World (while a level is open), its Scripts and
-Cinematics if they are open, Tags, the link pages in the order they opened,
+The strip, in order: World (while a level is open), its Scripts,
+Cinematics and Sky if they are open, Tags, the link pages in the order they opened,
 then the other tabs (`App::strip_pages`). The switch draws the same order. Tabs of
 one name are told apart by the nearest part of their key that differs
 (`kit · test` beside `kit · other`, `told_apart` in
@@ -322,15 +322,15 @@ same asset opens the same tab from any of them:
 
 A route that edits the level brings World forward (`App::open_world`): a
 level tool, a placement revealed, a plan's read, block-out turned on, a
-viewport pick. World keeps the level tool it was left on; Scripts and
-Cinematics give way to it. With no level open the Library shows every level's tags and the front page stays. No
+viewport pick. World keeps the level tool it was left on; Scripts,
+Cinematics and Sky give way to it. With no level open the Library shows every level's tags and the front page stays. No
 other code writes the focus: `deep_links_write_no_focus_of_their_own`
 (`app/shell_tests.rs`) holds the old writers (a tool switch, a direct tool
 write) at zero in the deep-link files.
 
 **Keys.** Shift+Cmd+] and Shift+Cmd+[ step to the next and the previous
 page of the strip, wrapping, those its width hides included; Cmd+W closes
-the unpinned page in front, Scripts and Cinematics among them, as **Close
+the unpinned page in front, Scripts, Cinematics and Sky among them, as **Close
 page** does (`App::close_front_page`),
 Alt+Cmd+W closes the other saved documents and Shift+Cmd+T reopens the
 tag tab closed last. They are the catalogue's **Window** commands (Next
@@ -339,7 +339,7 @@ tab, Previous tab, Close page, Close others, Reopen closed tab;
 
 **Save and Undo follow the page in front.** File > Save and Cmd+S save
 the visible page's document (`App::visible_doc`, `App::save_action`):
-the tab in front, the map for World, Scripts and Cinematics. Strings
+the tab in front, the map for World, Scripts, Cinematics and Sky. Strings
 saves the drafts of the map, language and package it lists
 (`Action::SaveStrings`; its **Save all** writes the rest), and Fonts
 saves the open font as its header's Save does (`Action::SaveFont`);
@@ -378,7 +378,7 @@ and **Close page** close the others (`ui/shell/doc_tabs.rs`).
 **File > Close scenario** closes the level after checking for unsaved
 edits. Agents close the scenario with `shell.close {doc: "map"}`.
 
-`shell.close {doc: "scripts"}` and `"cinematics"` close those tabs of the open
+`shell.close {doc: "scripts"}`, `"cinematics"` and `"sky"` close those tabs of the open
 level. Closing `home` or `world` through `shell.close` is refused. A chain
 close that would drop Home is also refused (`chain.close`).
 
@@ -412,7 +412,6 @@ as one page of the strip, never as a window over the frame
 |---|---|---|---|
 | Make | `make` | Tools > Make, `shell.dialog {id: "make"}` | `maker.ui.open` |
 | History | `history` | the inspector's and Tags' **History** | `history.shown` |
-| Clouds | `clouds` | the Sky tool's Clouds band, a double-click on the clouds | `environment.clouds_editor` |
 | Keyboard shortcuts | `shortcuts` | Help > Keyboard shortcuts, Cmd+/ | none |
 | New picture | `new-asset` | File > New > New picture..., File > New, the command pane, `asset.new.open` | `new_asset.form.open` |
 | Generate lightmaps | `generate-lightmaps` | the Light tool's **Bake several levels** | `light_bake.dialog.open` |
@@ -823,10 +822,11 @@ Studio saves the last tool for each level in the session
 |---|---|
 | Scripts | The map’s scripts in a central document with an outline and source |
 | Cinematics | Cutscenes, timelines, camera points and playback. **Drafts** opens shot authoring |
+| Sky | The [Skybox](design/skybox.md): what is in the sky, from the level and from outside, over the day |
 
 The central document strip keeps the level available beside open tags.
-Scripts and Cinematics use the document area, each in a tab from the time you
-open it (**Level > Scripts**, **Level > Cinematics**). **World** returns to the level. **Devices** stays available on Home and displays the active
+Scripts, Cinematics and Sky use the document area, each in a tab from the time you
+open it (**Level > Scripts**, **Level > Cinematics**, **Level > Skybox**). **World** returns to the level. **Devices** stays available on Home and displays the active
 build status while you work.
 
 Pick a tag in the [Library](#the-library) to preview it.
@@ -888,7 +888,7 @@ page: showing it never changes the page in front.
 
 | Rule | Behaviour |
 |---|---|
-| Pages | It stands beside World, Scripts, Cinematics, a tag's tab, a document's editor and the tag tools (Strings, Fonts, Make and Clouds; `LinkPage::library_beside`). Every other page has the whole width, and has the Library while it is asked for there (`frame.library.asked`): Cmd+L or **Tag > Library** brings it, and closing it or going to a page that starts with it ends that |
+| Pages | It stands beside World, Scripts, Cinematics, Sky, a tag's tab, a document's editor and the tag tools (Strings, Fonts and Make; `LinkPage::library_beside`). Every other page has the whole width, and has the Library while it is asked for there (`frame.library.asked`): Cmd+L or **Tag > Library** brings it, and closing it or going to a page that starts with it ends that |
 | Width | 240 pt; a drag on the gap beside it sets it, a double-click gives the usual one back. The session keeps it with the page's layout (`app/panes.rs`) |
 | Sides | **Pieces** lists what the World places, **Tags** the tags, and **Art** the [art bible's](visual-bible.md) cards and articles where there are some |
 | Tags of | The menu beside the sides: **All levels**, **Changed** (the tags edited here or changed by a package of your own), **Favourites** and, with a level open, **This level**. A tag a package that ships with the game changes has that package's name on its row and does not count as changed |

@@ -66,9 +66,9 @@ const FIRST: [(&str, Key); 5] = [
 
 fn shown_by(show: usize, kind: Kind) -> bool {
     match show {
-        1 => matches!(kind, Kind::Level | Kind::Scripts | Kind::Cinematics),
+        1 => kind.of_level(),
         2 => kind == Kind::Tag,
-        3 => !matches!(kind, Kind::Level | Kind::Scripts | Kind::Cinematics | Kind::Tag | Kind::Film | Kind::Screenshot),
+        3 => !kind.of_level() && !matches!(kind, Kind::Tag | Kind::Film | Kind::Screenshot),
         _ => true,
     }
 }
@@ -83,6 +83,7 @@ fn icon_of(item: &Item) -> Icon {
         Kind::Level => Icon::Level,
         Kind::Scripts => Icon::Script,
         Kind::Cinematics | Kind::Film => Icon::Film,
+        Kind::Sky => Icon::Sky,
         Kind::Tag => item.group_code().map_or(Icon::Label, class::icon),
         Kind::Package | Kind::Thing => Icon::Package,
         Kind::GameType => Icon::Rules,

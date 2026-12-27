@@ -79,6 +79,8 @@ pub enum Page {
     Scripts,
     /// The open level's cinematics.
     Cinematics,
+    /// The open level's sky, piece by piece (docs/apps/studio/design/skybox.md).
+    Sky,
     /// A page a link of the chain opens, with no document tab of its own.
     Link(LinkPage),
     /// An open document other than the map.
@@ -164,8 +166,6 @@ pub enum LinkPage {
     Make,
     /// The project's history (`tool:history`).
     History,
-    /// The Clouds editor (`tool:clouds`).
-    Clouds,
     /// The keyboard shortcuts (`tool:shortcuts`).
     Shortcuts,
     /// The New picture tool (`tool:new-asset`; docs/apps/studio/new-asset.md).
@@ -205,7 +205,6 @@ impl LinkPage {
             ("font", _) => LinkPage::Fonts,
             ("tool", "make") => LinkPage::Make,
             ("tool", "history") => LinkPage::History,
-            ("tool", "clouds") => LinkPage::Clouds,
             ("tool", "shortcuts") => LinkPage::Shortcuts,
             ("tool", "new-asset") => LinkPage::NewPicture,
             ("tool", "generate-lightmaps") => LinkPage::GenerateLightmaps,
@@ -238,7 +237,6 @@ impl LinkPage {
             LinkPage::Fonts => other("font", "Fonts"),
             LinkPage::Make => other("tool", "make"),
             LinkPage::History => other("tool", "history"),
-            LinkPage::Clouds => other("tool", "clouds"),
             LinkPage::Shortcuts => other("tool", "shortcuts"),
             LinkPage::NewPicture => other("tool", "new-asset"),
             LinkPage::GenerateLightmaps => other("tool", "generate-lightmaps"),
@@ -247,7 +245,7 @@ impl LinkPage {
         }
     }
 
-    pub const ALL: [LinkPage; 23] = [
+    pub const ALL: [LinkPage; 22] = [
         LinkPage::Home,
         LinkPage::Guide,
         LinkPage::Vr,
@@ -265,7 +263,6 @@ impl LinkPage {
         LinkPage::Fonts,
         LinkPage::Make,
         LinkPage::History,
-        LinkPage::Clouds,
         LinkPage::Shortcuts,
         LinkPage::NewPicture,
         LinkPage::GenerateLightmaps,
@@ -277,7 +274,7 @@ impl LinkPage {
     /// open and edit tags. Every other link page has it only while it is
     /// asked for (`App::show_library`).
     pub fn library_beside(self) -> bool {
-        matches!(self, LinkPage::Make | LinkPage::Clouds | LinkPage::Strings | LinkPage::Fonts)
+        matches!(self, LinkPage::Make | LinkPage::Strings | LinkPage::Fonts)
     }
 
     /// Its key in `shell.tabs` and [`App::open_page`].
@@ -300,7 +297,6 @@ impl LinkPage {
             LinkPage::Fonts => "fonts",
             LinkPage::Make => "make",
             LinkPage::History => "history",
-            LinkPage::Clouds => "clouds",
             LinkPage::Shortcuts => "shortcuts",
             LinkPage::NewPicture => "new-asset",
             LinkPage::GenerateLightmaps => "generate-lightmaps",
@@ -340,7 +336,6 @@ impl LinkPage {
             LinkPage::Fonts => "Fonts",
             LinkPage::Make => "Make",
             LinkPage::History => "History",
-            LinkPage::Clouds => "Clouds",
             LinkPage::Shortcuts => "Keyboard shortcuts",
             LinkPage::NewPicture => "New picture",
             LinkPage::GenerateLightmaps => "Generate lightmaps",

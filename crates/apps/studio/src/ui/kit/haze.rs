@@ -51,17 +51,34 @@ pub(crate) struct HazeLine<'a> {
     pub hides: &'a dyn Fn(f32) -> f32,
     /// The colour there, as a display shows it.
     pub colour: &'a dyn Fn(f32) -> [f32; 3],
-    /// A distance to mark: how far one sees.
+    /// A distance to mark: how far one sees. Its line drags, and the screen
+    /// moves all of the fog with it.
     pub mark: Option<f32>,
     pub off: Option<&'a str>,
 }
 
-/// A handle: of ramp `slope`, where it is full or where it starts.
+/// What was done to a [`HazeLine`].
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Hazed {
+    /// The ramp that was changed, and what it is.
+    pub slope: Option<(usize, Slope)>,
+    /// The distance the mark was dragged to.
+    pub mark: Option<f32>,
+    /// The distance under the pointer.
+    pub over: Option<f32>,
+}
+
+/// A handle: of ramp `slope`, where it is full or where it starts. The mark is
+/// that of no ramp.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Grip {
     slope: usize,
     full: bool,
 }
+
+const MARK: Grip = Grip { slope: usize::MAX, full: false };
+/// How near the mark's line the pointer takes it.
+const BY: f32 = 5.0;
 
 thread_local! {
     /// The handle in hand, and whose.
@@ -69,21 +86,28 @@ thread_local! {
 }
 
 impl HazeLine<'_> {
-    /// The ramp that was changed, and what it is.
-    pub(crate) fn show(&self, ui: &Ui) -> Option<(usize, Slope)> {
+    pub(crate) fn show(&self, ui: &Ui) -> Hazed {
         let _off = theme::off(ui, self.off);
         let [x, y] = ui.cursor_screen_pos();
         let tip = self.tip.key(Bound::Own("Left Right Up Down"));
         let on = tight(ui, || touch(ui, &format!("##{}", self.id), [self.width, HIGH], &tip));
-        let grip = HAND.get().filter(|(id, g)| *id == on.id && g.slope < self.slopes.len()).map(|(_, g)| g);
-        let mut to = None;
+        let grip = HAND.get().filter(|(id, g)| *id == on.id && (*g == MARK || g.slope < self.slopes.len())).map(|(_, g)| g);
+        let mut out = Hazed::default();
         if self.off.is_none() && theme::posed().is_none() {
-            to = self.steer(ui, &on, grip);
+            let far = self.at(&on, ui.io().mouse_pos())[0];
+            out.over = (on.hovered || on.held).then_some(far);
+            if grip == Some(MARK) && on.held && !on.pressed {
+                ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
+                out.mark = Some(far.max(self.far * 0.01)).filter(|far| ui.io().mouse_delta()[0] != 0.0 && self.mark != Some(*far));
+            } else {
+                out.slope = self.steer(ui, &on, grip.filter(|g| *g != MARK));
+            }
         }
         self.paint(ui, &on, HAND.get().filter(|(id, _)| *id == on.id).map(|(_, g)| g));
         finish(ui, &theme::paint(), on.min, on.max, on.focused, false);
         end_at(ui, [x, y + HIGH + size::ROW]);
-        to.filter(|(n, slope)| self.slopes.get(*n) != Some(slope))
+        out.slope = out.slope.filter(|(n, slope)| self.slopes.get(*n) != Some(slope));
+        out
     }
 
     fn place(&self, on: &Touch, far: f32, hides: f32) -> [f32; 2] {
@@ -101,8 +125,12 @@ impl HazeLine<'_> {
     fn steer(&self, ui: &Ui, on: &Touch, mut grip: Option<Grip>) -> Option<(usize, Slope)> {
         let mouse = ui.io().mouse_pos();
         let places: Vec<(Grip, [f32; 2])> = self.grips().map(|(g, far, up)| (g, self.place(on, far, up))).collect();
-        let near = nearest(&places, mouse);
-        if on.hovered && near.is_some() || on.held {
+        // A handle on the line of the mark is the handle.
+        let line = self.mark.map(|mark| self.place(on, mark, 0.0)[0]).is_some_and(|x| (x - mouse[0]).abs() <= BY);
+        let near = nearest(&places, mouse).or(line.then_some(MARK));
+        if on.hovered && near == Some(MARK) {
+            ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
+        } else if on.hovered && near.is_some() || on.held {
             ui.set_mouse_cursor(Some(MouseCursor::ResizeAll));
         }
         if on.pressed {
@@ -154,7 +182,17 @@ impl HazeLine<'_> {
         dl.add_polyline(top, theme::ink(t::TEXT)).thickness(1.5).build();
         if let Some(mark) = self.mark {
             let [x, _] = self.place(on, mark, 0.0);
-            fill(&dl, [x, a[1]], [x + 1.0, b[1]], t::GOLD);
+            let lit = held == Some(MARK);
+            // Dashed: it is no part of the curve.
+            let mut y = a[1];
+            while y < b[1] {
+                fill(&dl, [x, y], [x + if lit { 2.0 } else { 1.0 }, (y + 4.0).min(b[1])], t::GOLD);
+                y += 7.0;
+            }
+            let words = format!("you see {mark:.0}");
+            let w = ui.calc_text_size(&words)[0].ceil();
+            let at = if x - w - 4.0 > a[0] { x - w - 4.0 } else { x + 5.0 };
+            text(ui, &dl, at, a[1] + 1.0, size::ROW, w + 1.0, t::GOLD, &words);
         }
         for (grip, far, up) in self.grips() {
             let at = self.place(on, far, up);

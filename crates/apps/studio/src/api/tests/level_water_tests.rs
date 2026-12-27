@@ -106,5 +106,5 @@ fn water_has_the_light_and_the_mirror_of_the_level_s_own_sky() {
     );
     assert!(night.sky.expect("a mirror").bytes().is_ok());
     let worn = app.pairing.environment.own.dressing().0.expect("water");
-    assert!(worn.sky.is_none(), "no build can give this level another sky, so none is shown");
+    assert!(worn.sky.is_some(), "the picture has the level under the sky it was given");
 }
