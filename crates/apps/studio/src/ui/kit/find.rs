@@ -486,8 +486,10 @@ impl CommandPane {
         let dl = theme::paint();
         fill(&dl, [x, y], b, t::PANE);
         let live = theme::posed().is_none();
+        let before = self.typed.clone();
         let typing = self.head(ui, room[0], found);
         self.kinds(ui, [x + space::WORD, y + HEAD_H]);
+        let old = self.typed != before;
         let kinds: Vec<Kind> = found.iter().map(|f| f.kind).collect();
         let lines = grouped(&kinds, asked(&self.typed).0, &self.opened);
         let order: Vec<On> = lines.iter().filter_map(|l| l.on()).collect();
@@ -548,6 +550,11 @@ impl CommandPane {
         let pressed = ui.is_mouse_released(MouseButton::Left) && ui.is_window_hovered_with_flags(WindowHoveredFlags::ROOT_AND_CHILD_WINDOWS);
         if pressed || key.is_some_and(|how| how != Go::Inside) {
             self.type_on();
+        }
+        if old {
+            // `found` is of the words before these: a place in it is some
+            // other result's in the list to come.
+            self.on = On::First;
         }
         self.foot(ui, &dl, [x, b[1] - FOOT_H], room[0]);
         line(&dl, [x, y], b, t::ACCENT);
