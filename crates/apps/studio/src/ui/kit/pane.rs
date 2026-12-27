@@ -8,7 +8,7 @@ use super::drag::{self, Cargo, Carried};
 use super::icon::Icon;
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{end_at, fill, label, line, mid, text, tight, touch, wash};
+use super::touch::{end_at, fill, label, mid, text, tight, touch, wash};
 use crate::theme;
 
 /// What was done to a pane's title.
