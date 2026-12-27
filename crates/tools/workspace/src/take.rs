@@ -7,6 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+use content::disc_mark;
 use map::build::{TagPayload, TagSet};
 use tag_repo_build::build::{SoundAnswer, add_closure};
 use tags::repo::{TagKey, TagRepo, TagSource};
@@ -95,13 +96,26 @@ pub(crate) fn add(
     let added = add_closure(set, src.as_mut(), std::slice::from_ref(key), Some(&mut sounds)).map_err(|e| broke(e.to_string()))?;
     let placed = sounds.placed;
     sounds.finish(set).map_err(broke)?;
+    if !halo2 {
+        mark(set);
+    }
     brought.extend(copies);
     Ok(Added { keys: added.keys, sounds: placed })
 }
 
+/// Say in `set` that it is built from the player's own disc
+/// (docs/apps/studio/structure-pack.md, "Built from your disc"): it holds
+/// what was converted from one.
+fn mark(set: &mut TagSet) {
+    if !set.raw.iter().any(|r| r.bytes == disc_mark::MARK) {
+        set.add_raw(disc_mark::MARK.to_vec(), 16);
+    }
+}
+
 /// Place the sounds `takes` (each tag and the map it is from) brought into
 /// `set`, a map built from the stack `src` over a base that holds `held`:
-/// its closure laid each `snd!` with the indices it is stored with.
+/// its closure laid each `snd!` with the indices it is stored with. A set
+/// that holds what a converted level gave is marked ([`mark`]).
 pub(crate) fn settle_sounds(
     tree: &Path,
     set: &mut TagSet,
@@ -115,6 +129,9 @@ pub(crate) fn settle_sounds(
     let mut from_maps = BTreeMap::new();
     for (root, from) in takes {
         let donor = donor::find(tree, from)?;
+        if donor.is_some() && !held.contains(root) {
+            mark(set);
+        }
         let mut halo2 = Vec::new();
         let mut todo = vec![root.clone()];
         while let Some(key) = todo.pop() {
@@ -416,6 +433,27 @@ mod tests {
         let has = |group: &[u8; 4]| map.tags().iter().filter(|t| t.group == cc(group)).count();
         assert_eq!(has(b"ugh!"), 1);
         assert!(built.report.added.iter().any(|k| k.path == "halo1\\skid"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A map with something converted from the player's disc in it holds the
+    /// mark that keeps it on their machine. The package, which only names
+    /// it, does not.
+    #[test]
+    fn a_map_with_a_converted_take_is_marked_as_built_from_the_disc() {
+        let root = heard("marked");
+        let bytes = base().build().unwrap().0;
+        let build = |package: Loaded| {
+            let mut assets = OfMap::of_map(&bytes).with_tree(Some(&root));
+            let built = build_map_settled(&bytes, &[package], &target(), &BTreeSet::new(), Some(&mut assets)).unwrap();
+            assert!(built.report.refused.is_empty(), "{:?}", built.report.refused);
+            disc_mark::holds(&built.bytes)
+        };
+        assert!(build(takes("cart", "halo1\\cart", "halo1_glade")));
+        assert!(!build(takes("hit", HIT, "other")), "a Halo 2 map's own tag");
+        let cart = takes("cart", "halo1\\cart", "halo1_glade");
+        let files = cart.files.iter().map(|(name, bytes)| (name.as_str(), &bytes[..]));
+        disc_mark::check_package(&cart.package.manifest, files, disc_mark::Way::Publish).unwrap();
         let _ = std::fs::remove_dir_all(&root);
     }
 
