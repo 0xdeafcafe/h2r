@@ -10,7 +10,6 @@ use super::Captures;
 use super::parts::{Thing, counted, leaf};
 use crate::app::films::Key;
 use crate::app::{Action, App};
-use crate::ui::controls;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Bound;

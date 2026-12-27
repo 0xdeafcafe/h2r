@@ -27,7 +27,6 @@ use crate::ui::kit::row::Row;
 
 use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::kit::words::paragraph;
-use crate::ui::controls;
 use crate::ui::shell::Cx;
 use crate::ui::tags::class;
 use crate::app::{Action, App, Doc};

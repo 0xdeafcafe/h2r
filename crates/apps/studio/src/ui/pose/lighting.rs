@@ -9,8 +9,8 @@
 use super::*;
 use crate::app::stage_light::{self, AMBIENT_MAX, EXPOSURE, FILL_MAX, KEY_MAX, Lamp, PRESETS, RIM_MAX, Rig};
 use crate::ui::kit::tips;
-use controls::drawer::Act;
-use controls::Thumb;
+use crate::ui::kit::drawer::Act;
+use crate::ui::kit::tile::Thumb;
 
 /// A preset tile's picture, square, in points.
 const TILE: f32 = 72.0;
@@ -27,8 +27,8 @@ pub(super) fn lighting_card(ui: &Ui, app: &mut App, st: &mut PoseUi, gpu: &mut G
         Act::button("Save as\u{2026}", "pose-light-save", ButtonKind::Ghost).tip("Keep this light under a name of your own"),
         Act::button("Reset", "pose-light-reset", ButtonKind::Ghost).off((!changed).then_some("The light is as its preset has it")).tip("Back to the preset as it was"),
     ];
-    let head = controls::CardHead::new("Lighting").acts(&acts);
-    match controls::card(ui, "##pose-lighting-card", head, || body(ui, app, st, gpu)) {
+    let head = crate::ui::kit::pane::section_card::CardHead::new("Lighting").acts(&acts);
+    match crate::ui::kit::pane::section_card::card(ui, "##pose-lighting-card", head, || body(ui, app, st, gpu)) {
         Some(0) => st.light_name = Some(String::new()),
         Some(_) => app.pose.light.reset(),
         None => {}
@@ -41,22 +41,22 @@ fn body(ui: &Ui, app: &mut App, st: &mut PoseUi, gpu: &mut Gpu<'_>) {
         st.light_name = None;
     }
     let mut rig = app.pose.light.rig;
-    let column = controls::field_column(ui, &[("Key", ""), ("Direction", ""), ("Fill", ""), ("Rim", ""), ("Ambient", ""), ("Exposure", "")]);
-    controls::field_row(ui, "Key", "", column, |w| lamp(ui, "key", "Key", &mut rig.key, KEY_MAX, w));
-    controls::field_row(ui, "Direction", "", column, |_| {
+    let column = crate::ui::kit::form::layout::field_column(ui, &[("Key", ""), ("Direction", ""), ("Fill", ""), ("Rim", ""), ("Ambient", ""), ("Exposure", "")]);
+    crate::ui::kit::form::layout::field_row(ui, "Key", "", column, |w| lamp(ui, "key", "Key", &mut rig.key, KEY_MAX, w));
+    crate::ui::kit::form::layout::field_row(ui, "Direction", "", column, |_| {
         let (mut yaw, mut pitch) = (rig.key.yaw, rig.key.pitch);
-        if controls::direction_ball(ui, "pose-light-key-ball", &mut yaw, &mut pitch, BALL, -90.0) {
+        if crate::ui::kit::adjust::direction_ball(ui, "pose-light-key-ball", &mut yaw, &mut pitch, BALL, -90.0) {
             rig.key.yaw = yaw;
             rig.key.pitch = pitch;
         }
         tips::says(ui, "Where the key light comes from; the ball's bottom is the camera side (\u{2325}-drag too)");
     });
-    controls::field_row(ui, "Fill", "", column, |w| lamp(ui, "fill", "Fill", &mut rig.fill, FILL_MAX, w));
-    controls::field_row(ui, "Rim", "", column, |w| lamp(ui, "rim", "Rim", &mut rig.rim, RIM_MAX, w));
+    crate::ui::kit::form::layout::field_row(ui, "Fill", "", column, |w| lamp(ui, "fill", "Fill", &mut rig.fill, FILL_MAX, w));
+    crate::ui::kit::form::layout::field_row(ui, "Rim", "", column, |w| lamp(ui, "rim", "Rim", &mut rig.rim, RIM_MAX, w));
     if theme::fold(ui, "Fill and rim directions##pose-light-more", false) {
         for (id, l) in [("fill", &mut rig.fill), ("rim", &mut rig.rim)] {
             let (mut yaw, mut pitch) = (l.yaw, l.pitch);
-            if controls::direction_ball(ui, &format!("pose-light-{id}-ball"), &mut yaw, &mut pitch, SMALL_BALL, -90.0) {
+            if crate::ui::kit::adjust::direction_ball(ui, &format!("pose-light-{id}-ball"), &mut yaw, &mut pitch, SMALL_BALL, -90.0) {
                 l.yaw = yaw;
                 l.pitch = pitch;
             }
@@ -66,21 +66,21 @@ fn body(ui: &Ui, app: &mut App, st: &mut PoseUi, gpu: &mut Gpu<'_>) {
             }
         }
     }
-    controls::field_row(ui, "Ambient", "", column, |w| {
-        controls::swatch(ui, "pose-light-sky", &mut rig.ambient.sky, "The ambient from above (the sky): click to pick");
+    crate::ui::kit::form::layout::field_row(ui, "Ambient", "", column, |w| {
+        crate::ui::kit::colour::field::swatch(ui, "pose-light-sky", &mut rig.ambient.sky, "The ambient from above (the sky): click to pick");
         ui.same_line_with_spacing(0.0, 4.0);
-        controls::swatch(ui, "pose-light-ground", &mut rig.ambient.ground, "The ambient from below (the ground): click to pick");
+        crate::ui::kit::colour::field::swatch(ui, "pose-light-ground", &mut rig.ambient.ground, "The ambient from below (the ground): click to pick");
         ui.same_line_with_spacing(0.0, 6.0);
         let room = (w - 2.0 * theme::control_h() - 10.0).max(60.0);
         let bar = ValueBar { label: "Strength", lo: 0.0, hi: AMBIENT_MAX, decimals: 2, unit: "\u{d7}" };
-        controls::value_bar(ui, "pose-light-ambient", &mut rig.ambient.strength, room, bar);
+        crate::ui::kit::number::value_bar(ui, "pose-light-ambient", &mut rig.ambient.strength, room, bar);
         tips::says(ui, "How strong the light from everywhere is");
     });
-    controls::toggle(ui, "Follow camera", "pose-light-follow", &mut rig.follow_camera);
+    crate::ui::kit::button::flip_setting(ui, "Follow camera", "pose-light-follow", &mut rig.follow_camera);
     tips::says(ui, "On, the lights turn with the camera as it orbits; off, they stay with the stage");
-    controls::field_row(ui, "Exposure", "", column, |w| {
+    crate::ui::kit::form::layout::field_row(ui, "Exposure", "", column, |w| {
         let bar = ValueBar { label: "Stops", lo: EXPOSURE[0], hi: EXPOSURE[1], decimals: 1, unit: " EV" };
-        controls::value_bar(ui, "pose-light-exposure", &mut rig.exposure, w, bar);
+        crate::ui::kit::number::value_bar(ui, "pose-light-exposure", &mut rig.exposure, w, bar);
         tips::says(ui, "Brighter or darker by stops: every light times 2 to the exposure");
     });
     let rig = rig.clamped();
@@ -92,11 +92,11 @@ fn body(ui: &Ui, app: &mut App, st: &mut PoseUi, gpu: &mut Gpu<'_>) {
 /// A lamp's swatch (a click opens its colour picker) and its strength
 /// bar, on one row `w` wide, as the Lighting tool's colour and intensity.
 fn lamp(ui: &Ui, id: &str, name: &str, l: &mut Lamp, hi: f32, w: f32) {
-    controls::swatch(ui, &format!("pose-light-{id}-colour"), &mut l.colour, &format!("The {} light's colour: click to pick", name.to_lowercase()));
+    crate::ui::kit::colour::field::swatch(ui, &format!("pose-light-{id}-colour"), &mut l.colour, &format!("The {} light's colour: click to pick", name.to_lowercase()));
     ui.same_line_with_spacing(0.0, 6.0);
     let room = (w - theme::control_h() - 6.0).max(60.0);
     let bar = ValueBar { label: "Strength", lo: 0.0, hi, decimals: 2, unit: "\u{d7}" };
-    controls::value_bar(ui, &format!("pose-light-{id}"), &mut l.strength, room, bar);
+    crate::ui::kit::number::value_bar(ui, &format!("pose-light-{id}"), &mut l.strength, room, bar);
     tips::says(ui, format!("How strong the {} light is (0 is off)", name.to_lowercase()));
 }
 
@@ -116,7 +116,7 @@ fn presets(ui: &Ui, app: &mut App, st: &mut PoseUi, gpu: &mut Gpu<'_>) {
     let scale = ui.io().display_framebuffer_scale()[0].max(1.0);
     let px = (TILE * scale).round() as u32;
     let ids = sphere_textures(gpu, &mut st.light_tiles, &rigs, px);
-    let picked = controls::thumbnail_grid(ui, &tiles, on, [TILE, TILE], |dl, i, a, b| {
+    let picked = crate::ui::kit::tile::thumbnail_grid(ui, &tiles, on, [TILE, TILE], |dl, i, a, b| {
         dl.add_rect(a, b, theme::STAGE).filled(true).build();
         if let Some(Some(id)) = ids.get(i) {
             ui.get_window_draw_list().add_image(id.texture_id(), a, b, [0.0; 2], [1.0; 2], theme::IMAGE);
@@ -130,7 +130,7 @@ fn presets(ui: &Ui, app: &mut App, st: &mut PoseUi, gpu: &mut Gpu<'_>) {
         None => {}
     }
     let name = app.pose.light.name();
-    controls::note(ui, &format!("{name} \u{b7} L steps the presets"), Some(theme::DIM));
+    crate::ui::kit::words::note(ui, &format!("{name} \u{b7} L steps the presets"), Some(theme::DIM));
 }
 
 /// The name field and Save, under the presets while Save as is open:
@@ -139,7 +139,7 @@ fn save_as(ui: &Ui, app: &mut App, name: &mut String) -> bool {
     crate::ui::kit::field::TextField::new("pose-light-name", crate::ui::kit::tips::Tip::new("Light name", "What this light is called in the list"), "Name this light", (ui.content_region_avail()[0] - 80.0).max(80.0)).show(ui, name);
     ui.same_line();
     let off = name.trim().is_empty().then_some("Name the light first");
-    if tips::told(ui, controls::action_off(ui, "Save", "pose-light-save-name", off), "Keeps the light under this name, to use on any character") {
+    if tips::told(ui, crate::ui::kit::button::action_off(ui, "Save", "pose-light-save-name", off), "Keeps the light under this name, to use on any character") {
         let r = app.pose_light_save(name).map(|path| format!("Saved the light {} to {}", name.trim(), path.display()));
         let done = r.is_ok();
         app.pose.said = Some(r);

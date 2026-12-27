@@ -17,7 +17,6 @@ use super::{fact, prop, said};
 use crate::device_build::android_key::{self, Refusal};
 use crate::device_build::signing::{self, Inventory};
 use crate::device_build::{Action, Target};
-use crate::ui::controls;
 use crate::ui::file_dialog::FileDialog;
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::feedback::Level;

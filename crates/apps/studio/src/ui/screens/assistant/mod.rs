@@ -26,7 +26,6 @@ use crate::app::shell::Page;
 use crate::app::shortcuts::Command as K;
 use crate::app::{App, dates};
 use crate::assistant::conversation::{About, Conversation};
-use crate::ui::controls;
 use crate::ui::kit::bar::{self, End};
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::card::Shown;

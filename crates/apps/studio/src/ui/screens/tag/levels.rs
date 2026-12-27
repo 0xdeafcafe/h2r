@@ -10,7 +10,6 @@ use dear_imgui_rs::{ListClipper, Ui};
 use crate::app::App;
 use crate::app::frame::plural;
 use crate::app::patch_store::PickerRow;
-use crate::ui::controls;
 use crate::ui::kit::button::{Button, Tone, check, radio};
 use crate::ui::kit::feedback;
 use crate::ui::kit::field::search;

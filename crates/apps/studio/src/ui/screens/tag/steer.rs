@@ -25,7 +25,6 @@ use crate::app::model_view::{self, Orbit, Posed};
 use crate::app::steer::{Held, Place, angles};
 use crate::app::tag_doc::TagEntry;
 use crate::fields::model_view::Shots;
-use crate::ui::controls;
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, Foot};

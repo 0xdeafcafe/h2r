@@ -11,7 +11,7 @@ use map::TagId;
 use crate::app::tag_doc::TagDoc;
 use crate::app::{Action, App, kinds, tag_api};
 use crate::fields::row;
-use crate::ui::controls::popup_anchor;
+use crate::ui::kit::popup_anchor;
 use crate::ui::kit::field::search;
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;

@@ -9,7 +9,6 @@ use dear_imgui_rs::{Key, Ui};
 use crate::app::rules_edit::{self, Replacement, Resolve, outline};
 use crate::app::{App, Doc};
 use crate::theme;
-use crate::ui::controls;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::field::{TextField, search};
 use crate::ui::kit::row::{self, Row};

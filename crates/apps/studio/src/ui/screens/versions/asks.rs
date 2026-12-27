@@ -7,7 +7,6 @@ use studio_proto::method as m;
 
 use super::past::Pick;
 use super::{below, edit};
-use crate::ui::controls;
 use crate::ui::kit::button::check;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::TextField;

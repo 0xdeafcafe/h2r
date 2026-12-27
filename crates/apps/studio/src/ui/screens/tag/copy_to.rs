@@ -8,7 +8,6 @@ use crate::app::frame::plural;
 use crate::app::interact::ClipAction;
 use crate::app::tag_doc::Access;
 use crate::app::{Action, App};
-use crate::ui::controls;
 use crate::ui::kit::button::{Button, Tone, check};
 use crate::ui::kit::feedback;
 use crate::ui::kit::field::search;

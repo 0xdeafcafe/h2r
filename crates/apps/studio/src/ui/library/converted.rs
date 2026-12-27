@@ -6,7 +6,6 @@ use crate::app::{
     patch_store::bring::Preview,
 };
 use crate::theme;
-use crate::ui::controls;
 use crate::ui::kit::{menu::MenuRow, row::Row, tips, tokens::size};
 use dear_imgui_rs::{Key, ListClipper, Ui};
 
@@ -64,7 +63,7 @@ impl Results {
             package: app.patch_package(None),
         };
         let _id = ui.push_id("converted");
-        let refresh = controls::ghost(ui, "Refresh", "refresh");
+        let refresh = crate::ui::kit::button::ghost(ui, "Refresh", "refresh");
         if refresh || self.search.as_ref() != Some(&key) {
             *self = Self {
                 found: Some(app.cross_search(query, 120)),
@@ -130,7 +129,7 @@ impl Results {
                 let end = ui.cursor_pos()[0] + ui.content_region_avail()[0]
                     - ui.calc_text_size(state)[0];
                 let cut =
-                    controls::fit_text(ui, &label, (end - ui.cursor_pos()[0] - 8.).max(1.));
+                    crate::ui::kit::overlay::fit_text(ui, &label, (end - ui.cursor_pos()[0] - 8.).max(1.));
                 let does = format!("{} · {}", hit.key.path, hit.reason);
                 if Row::from_label(&format!("{cut}##hit{i}")).list().selected(i == next, true)
                     .note(state).does(&does).show(ui).clicked
@@ -147,13 +146,13 @@ impl Results {
         let hit = &found.hits[next];
         let tag = ::workspace::edits::key_text(&hit.key);
         crate::theme::inset_pane(ui, "##detail", [0., 0.], || {
-            if tips::told(ui, controls::ghost(ui, "Copy", "path"), "Copies the tag's name and kind") {
+            if tips::told(ui, crate::ui::kit::button::ghost(ui, "Copy", "path"), "Copies the tag's name and kind") {
                 crate::ui::console::copy_text(ui, &tag);
             }
             ui.same_line();
             ui.text_wrapped(&tag);
             if hit.here {
-                if tips::told(ui, controls::action(ui, "Open editor", "open"), "Opens the tag in this map") {
+                if tips::told(ui, crate::ui::kit::button::action(ui, "Open editor", "open"), "Opens the tag in this map") {
                     let level = app.loaded_map().map(str::to_owned);
                     super::open_editor(
                         app,
@@ -198,7 +197,7 @@ impl Results {
             }
             let pkg = app.patch_package(None);
             ui.text_wrapped(format!("To {level} · {pkg}"));
-            if tips::told(ui, controls::action(ui, "Check dependencies", "check"), "Lists the other tags it needs and whether this map has them. Writes nothing") {
+            if tips::told(ui, crate::ui::kit::button::action(ui, "Check dependencies", "check"), "Lists the other tags it needs and whether this map has them. Writes nothing") {
                 self.checked = Some((|| {
                     let maps = app.bring_default_maps()?;
                     let from = app.bring_donor(&hit.key, Some(&self.donor))?;
@@ -209,7 +208,7 @@ impl Results {
                 Some(Err(e)) => ui.text_wrapped(e),
                 Some(Ok(p)) => {
                     ui.text_wrapped(p.text());
-                    if p.ok() && tips::told(ui, controls::action(ui, "Write take to package", "write"), "Adds the tag and all it needs to the package named above") {
+                    if p.ok() && tips::told(ui, crate::ui::kit::button::action(ui, "Write take to package", "write"), "Adds the tag and all it needs to the package named above") {
                         match app.bring_write(p) {
                             Ok(_) => {
                                 self.written =

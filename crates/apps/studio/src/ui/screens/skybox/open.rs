@@ -18,7 +18,6 @@ use crate::app::sky_screen::FAR;
 use crate::app::sky_shelf::{Looked, Place, picture_of};
 use crate::app::{App, pools};
 use crate::theme;
-use crate::ui::controls;
 use crate::ui::kit::button::{self, Button, Tone, Tool};
 use crate::ui::kit::card::Shot;
 use crate::ui::kit::drag::{self, Cargo, Carried};
@@ -429,7 +428,7 @@ impl Open {
     fn pieces(&mut self, cx: &mut Cx<'_, '_>, looked: &Looked) {
         let ui = cx.ui;
         // Return uses the sky, and is no press on the row that has the ring.
-        let entered = controls::enter_pressed(ui);
+        let entered = crate::ui::kit::popup_anchor::enter_pressed(ui);
         for (nth, (at, layer)) in looked.opened.sky.layers.iter().enumerate().rev().enumerate() {
             let shape = looked.shown.scene.pieces.iter().find(|p| p.id == layer.id).map(|p| p.shape.triangles.len());
             let note = match shape {
@@ -508,7 +507,7 @@ impl Open {
             does = what.filter(|_| hit).or(does);
             at += button.natural(ui).max(size::DIALOG_BUTTON[0]) + space::WORD;
         }
-        if !ringed && controls::enter_pressed(ui) {
+        if !ringed && crate::ui::kit::popup_anchor::enter_pressed(ui) {
             does = Some(Does::Use);
         } else if self.name.is_some() && ui.io().want_text_input() && ui.is_key_pressed_with_repeat(Key::Enter, false) {
             // Return in the name keeps it.

@@ -17,8 +17,8 @@ const NONE: &str = if cfg!(feature = "native") {
 };
 
 /// A row's height and its picture's side.
-const ROW_H: f32 = controls::THUMB_ROW_H;
-const PICTURE: f32 = controls::THUMB_PICTURE;
+const ROW_H: f32 = crate::ui::kit::tile::THUMB_ROW_H;
+const PICTURE: f32 = crate::ui::kit::tile::THUMB_PICTURE;
 /// The pictures' keys among the other windows' ([`MapListUi::picture`]).
 const PREFIX: &str = "pose-thumb-";
 /// The most pictures left on the GPU between frames.
@@ -125,7 +125,7 @@ fn catalog_rows(
                     // The row's label, for the keys and the probe; its text
                     // is painted beside the picture.
                     let _text = ui.push_style_color(dear_imgui_rs::StyleColor::Text, [0.0; 4]);
-                    controls::ListRow::new(&label, current).height(ROW_H).draw(ui)
+                    crate::ui::kit::row::ListRow::new(&label, current).height(ROW_H).draw(ui)
                 };
                 if clicked {
                     picked = Some((g.map.to_owned(), r.object));
@@ -171,7 +171,7 @@ fn paint_row(ui: &Ui, texture: Option<dear_imgui_rs::TextureId>, glyph: theme::t
     let room = (right - inset - left).max(0.0);
     let line = ui.text_line_height();
     let top = y + ((ROW_H - 2.0 * line - 2.0) * 0.5).round();
-    let shown = controls::fit_text(ui, name, room);
+    let shown = crate::ui::kit::overlay::fit_text(ui, name, room);
     let under = theme::fit_caption(ui, path, room);
     theme::paint().add_text([left, top], theme::TEXT, &shown);
     theme::caption_text(ui, &theme::paint(), [left, top + line + 2.0], theme::DIM, &under);
@@ -247,9 +247,9 @@ pub(super) fn sounds_dialog(ui: &Ui, app: &mut App) {
                     last = Some(f);
                 }
                 let short = name.rsplit(['\\', '/']).next().unwrap_or(name);
-                let item = controls::MenuItem::new((), format!("pose-sound-{:x}", id.0), icon::SOUND, short, name.clone())
+                let item = crate::ui::kit::menu::rich::MenuItem::new((), format!("pose-sound-{:x}", id.0), icon::SOUND, short, name.clone())
                     .current(on == Some(*id));
-                if controls::rich_row(ui, &item, inner) {
+                if crate::ui::kit::menu::rich::rich_row(ui, &item, inner) {
                     picked = Some(*id);
                 }
             }

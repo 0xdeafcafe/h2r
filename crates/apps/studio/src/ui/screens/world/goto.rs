@@ -4,7 +4,7 @@
 use dear_imgui_rs::Ui;
 
 use crate::app::{Action, App};
-use crate::ui::controls::popup_anchor;
+use crate::ui::kit::popup_anchor;
 use crate::ui::kit::button::Button;
 use crate::ui::kit::field::{self, Boxed};
 use crate::ui::kit::menu::{self, MenuRow};

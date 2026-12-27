@@ -22,7 +22,7 @@ use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::kit::words::paragraph;
 use crate::ui::kit::{bar, feedback};
 use crate::ui::shell::Cx;
-use crate::ui::{controls, interact};
+use crate::ui::interact;
 use ::rules::ide::Position;
 
 const KEEP: &str = "Keep a match###rules-keep-match";

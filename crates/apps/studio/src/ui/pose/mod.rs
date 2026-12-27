@@ -15,7 +15,6 @@ use map::{FourCC, TagId};
 use scenario_edit::geometry::Camera;
 use scenario_edit::native_view::preview;
 
-use super::controls;
 use super::map_list::MapListUi;
 use crate::app::App;
 use crate::app::anim::{AnimError, FacePose};
@@ -273,7 +272,7 @@ pub(super) fn setting(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PoseUi
 pub(super) fn choose(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, st: &mut PoseUi) {
     let mut query = std::mem::take(&mut app.pose.characters.query);
     let mut picked = None;
-    controls::card_filling(ui, "##pose-choose-card", controls::CardHead::new("Choose a character"), || {
+    crate::ui::kit::pane::section_card::card_filling(ui, "##pose-choose-card", crate::ui::kit::pane::section_card::CardHead::new("Choose a character"), || {
         let width = ui.content_region_avail()[0];
         theme::search(ui, "pose-body-search", FIND, &mut query, width);
         picked = catalog_list(ui, app, &query, 0.0, "pose-body", gpu, pictures, &mut st.row_pictures);

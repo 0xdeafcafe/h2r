@@ -10,7 +10,6 @@ use super::parts::counted;
 use crate::app::App;
 use crate::app::changes_rows::RowKey;
 use crate::app::package_journal::ChangeRef;
-use crate::ui::controls;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{TextField, search};
 use crate::ui::kit::icon::Icon;

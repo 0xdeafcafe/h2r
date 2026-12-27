@@ -26,7 +26,6 @@ use crate::app::games::{Next, Row, Show, State, What};
 use crate::app::games_away::Room;
 use crate::app::shell::{LinkPage, Page};
 use crate::app::{Action, App};
-use crate::ui::controls;
 use crate::ui::file_dialog::FileDialog;
 use crate::ui::interact;
 use crate::ui::kit::button;

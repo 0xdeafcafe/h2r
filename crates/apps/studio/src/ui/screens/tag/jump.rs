@@ -9,7 +9,6 @@ use map::TagId;
 
 use crate::app::{Action, App};
 use crate::fields::find::Schema;
-use crate::ui::controls;
 use crate::ui::kit::feedback;
 use crate::ui::kit::field::search;
 use crate::ui::kit::icon::Icon;

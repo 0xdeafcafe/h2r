@@ -21,7 +21,6 @@ use crate::app::game_setup::{Resolve, SaveAs, Saved, SetupAction};
 use crate::app::patch_store::package_label;
 use crate::app::shell::Page;
 use crate::app::{Action, App, Doc};
-use crate::ui::controls;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::form::Property;
@@ -177,7 +176,7 @@ impl Question<'_> {
                 ui.same_line_with_spacing(0.0, space::EDGE);
             }
             ui.new_line();
-            if answer.is_none() && crate::theme::posed().is_none() && controls::enter_pressed(ui) {
+            if answer.is_none() && crate::theme::posed().is_none() && crate::ui::kit::popup_anchor::enter_pressed(ui) {
                 answer = Some(first.3);
             }
             answer.is_some()

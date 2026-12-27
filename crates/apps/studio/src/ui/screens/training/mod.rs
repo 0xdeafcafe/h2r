@@ -40,7 +40,7 @@ use crate::ui::kit::tokens::{self as t, space};
 use crate::ui::kit::words::paragraph;
 use crate::ui::kit::{bar, tabs};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
-use crate::ui::{controls, interact};
+use crate::ui::interact;
 
 const SAVE: &str = "Keep this clanker##training-save";
 const ROUNDS: &str = "##training-rounds";

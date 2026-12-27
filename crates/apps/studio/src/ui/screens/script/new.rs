@@ -3,7 +3,6 @@
 
 use crate::app::scripts::nav::{self, GLOBAL};
 use crate::app::{Action, ScriptAction};
-use crate::ui::controls;
 use crate::ui::kit::field::{Combo, TextField, note};
 use crate::ui::kit::menu;
 use crate::ui::kit::tips::Tip;
