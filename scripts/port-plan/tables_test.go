@@ -393,7 +393,7 @@ func TestPointerBindings(t *testing.T) {
 	}
 	owners := "type\toriginal\tsize\tcrate\tside\tsource\tstorage\tcapacity\n"
 	for _, name := range strings.Fields("Scenario GameGlobals GameEngineGlobals GameTime PlayerGlobals HkWorld HkSimulationIsland HkEntity NetworkSession RealVector3d Kpcr NetworkChannel NetworkObserver NetworkSessionPeer D3dCDevice") {
-		owners += name + "\t" + name + "\t\tsim-core\tshared\tfixture\t\t\n"
+		owners += name + "\t" + name + "\t\t\t\tfixture\t\t\n"
 	}
 	write("owners", owners)
 	fields := "type\tfield\toffset\twidth\trust_type\tpointee\tsource\textension\tparam\nKpcr\tprcb\t32\t4\tu32\t\tfixture\t\t\n"
