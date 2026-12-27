@@ -240,39 +240,8 @@ pub fn bots_level(level: &boot::level_boot::Request) -> Result<()> {
     Ok(())
 }
 
-/// Ends this game when its editor goes: once the process `H2_EDITOR_PID`
-/// names has ended, `close` asks the run to end as Ctrl-C does, and it is
-/// ended without ceremony [`PARENT_GRACE`] later.
 #[cfg(windows)]
-pub fn watch_parent(close: impl FnOnce() + Send + 'static) {
-    let Some(pid) = std::env::var(agent_proto::editor::PARENT_ENV)
-        .ok()
-        .and_then(|text| text.trim().parse::<u32>().ok())
-        .filter(|pid| *pid != 0)
-    else {
-        return;
-    };
-    let spawned = std::thread::Builder::new().name("editor-parent".into()).spawn(move || {
-        if let Err(e) = agent_proto::process::ended(pid) {
-            eprintln!("play: cannot watch the editor (pid {pid}): {e}");
-            return;
-        }
-        eprintln!("play: the editor (pid {pid}) has gone; ending the game it owned");
-        close();
-        std::thread::sleep(PARENT_GRACE);
-        eprintln!("play: the game did not close in {PARENT_GRACE:?}; ending it");
-        std::process::exit(0);
-    });
-    if let Err(e) = spawned {
-        eprintln!("play: cannot watch the editor (pid {pid}): {e}");
-    }
-}
-
-/// How long a game that has seen its editor go has to close before it is
-/// ended without ceremony ([`watch_parent`]).
-#[cfg(windows)]
-const PARENT_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
-
+pub use crate::editor_parent::watch_parent;
 #[cfg(unix)]
 pub use crate::editor_parent::{Parent, watch_parent};
 

@@ -396,7 +396,7 @@ pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
     }
     // `serve` never builds, and runs clang's module unless told otherwise.
     let choice = if serve && tier.is_none() && std::env::var_os("H2_TIER").is_none() { Choice::Clang } else { choice };
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     let between_slices;
     let lib = if serve {
         let plan = if host_light {
@@ -427,11 +427,15 @@ pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
                 crate::editor_parent::watch_parent(parent);
             }
         }
+        #[cfg(windows)]
+        {
+            between_slices = crate::editor_parent::serve();
+        }
         plan.dylib
     } else {
         #[cfg(feature = "desktop")]
         {
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             {
                 between_slices = None;
             }
@@ -455,7 +459,7 @@ pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
     crate::firefight_kits::start(&disc, &data);
     let host = boot::Host {
         film_out: film,
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         between_slices,
         host_light,
         host_bots,

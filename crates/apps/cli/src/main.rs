@@ -42,6 +42,9 @@ mod render_census;
 mod boot_cmd;
 #[cfg(unix)]
 mod editor_parent;
+#[cfg(windows)]
+#[path = "editor_parent/windows.rs"]
+mod editor_parent;
 mod help_index;
 use cmd_dev::mem_cmd;
 #[cfg(feature = "desktop")]
