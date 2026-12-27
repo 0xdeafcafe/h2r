@@ -140,6 +140,9 @@ level-light = { path = "../../engine/level-light", default-features = false, opt
 # The browser's package set (src/app/assets.rs): `GameSet`, edit files.
 workspace = { path = "../../tools/workspace", optional = true }
 editor-core = { path = "../../tools/editor-core" }
+# The person's devices: what is known of them, in the browser too, and what
+# sends the game to them (docs/apps/device-play/device-play.md).
+device-play = { path = "../device-play" }
 # Its features are h2 desktop's, named, so h2 and h2studio share one build of it
 # and everything above it (docs/dev/build-speed.md, "One feature set").
 scenario-edit = { path = "../../tools/scenario-edit", default-features = false, features = ["native-preview"] }

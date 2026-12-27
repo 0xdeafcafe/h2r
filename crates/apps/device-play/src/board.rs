@@ -116,17 +116,18 @@ pub enum Stage {
     /// What is needed is there: the tools, the disc, the device.
     Check,
     Build,
-    /// The maps and packages it lacks, by what they hold.
-    Content,
     /// Signed and put on the device.
     Install,
+    /// The maps and packages it lacks, by what they hold. The app takes them
+    /// itself, so it is there before them.
+    Content,
     Start,
     /// The game answers.
     Connect,
 }
 
 impl Stage {
-    pub const ALL: [Self; 6] = [Self::Check, Self::Build, Self::Content, Self::Install, Self::Start, Self::Connect];
+    pub const ALL: [Self; 6] = [Self::Check, Self::Build, Self::Install, Self::Content, Self::Start, Self::Connect];
 
     pub fn key(self) -> &'static str {
         match self {
@@ -416,6 +417,10 @@ pub enum Need {
     Signing,
     /// USB debugging allowed in the headset.
     UsbDebugging,
+    /// The person lets this computer follow the game on the device: it sends
+    /// levels there, reads the log and stops the game. Nothing on a device
+    /// listens before.
+    Link,
     /// The console's address.
     Address,
     /// The Halo 2 disc image.
@@ -423,7 +428,7 @@ pub enum Need {
 }
 
 impl Need {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Tools,
         Self::Connect,
         Self::PairCode,
@@ -431,6 +436,7 @@ impl Need {
         Self::DeveloperMode,
         Self::Signing,
         Self::UsbDebugging,
+        Self::Link,
         Self::Address,
         Self::Disc,
     ];
@@ -444,6 +450,7 @@ impl Need {
             Self::DeveloperMode => "developer-mode",
             Self::Signing => "signing",
             Self::UsbDebugging => "usb-debugging",
+            Self::Link => "link",
             Self::Address => "address",
             Self::Disc => "disc",
         }
@@ -456,9 +463,13 @@ impl Need {
     /// What `kind` needs, in the order it is done.
     pub fn of(kind: Kind) -> &'static [Self] {
         match kind {
-            Kind::Phone | Kind::Tablet => &[Self::Tools, Self::Connect, Self::Trust, Self::DeveloperMode, Self::Signing, Self::Disc],
-            Kind::AppleTv => &[Self::Tools, Self::Connect, Self::PairCode, Self::DeveloperMode, Self::Signing, Self::Disc],
-            Kind::Quest => &[Self::Tools, Self::DeveloperMode, Self::Connect, Self::UsbDebugging, Self::Disc],
+            Kind::Phone | Kind::Tablet => {
+                &[Self::Tools, Self::Connect, Self::Trust, Self::DeveloperMode, Self::Signing, Self::Link, Self::Disc]
+            }
+            Kind::AppleTv => {
+                &[Self::Tools, Self::Connect, Self::PairCode, Self::DeveloperMode, Self::Signing, Self::Link, Self::Disc]
+            }
+            Kind::Quest => &[Self::Tools, Self::DeveloperMode, Self::Connect, Self::UsbDebugging, Self::Link, Self::Disc],
             Kind::Xbox => &[Self::DeveloperMode, Self::Address, Self::Disc],
         }
     }
