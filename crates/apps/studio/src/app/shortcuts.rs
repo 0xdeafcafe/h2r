@@ -94,13 +94,13 @@ impl Context {
     /// The context whose rows are live too, behind this one's.
     pub const fn parent(self) -> Option<Context> {
         match self {
-                        | Context::Skybox
-Context::Global => None,
+            Context::Global => None,
             Context::Viewport | Context::Outliner | Context::MeshEdit => Some(Context::Scene),
             Context::Scene
             | Context::TagData
             | Context::Browser
             | Context::Cinematic
+            | Context::Skybox
             | Context::Sound
             | Context::Package
             | Context::Playlists
