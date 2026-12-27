@@ -955,7 +955,9 @@ grey, and is silent. The mix is at most 180 s.
   moves the start and end to the nearest beat.
 - A loop piece's **Crossfade** folds its tail over its head with an
   equal-power fade (`Edit::LoopCrossfade`), so it repeats without a seam.
-- The swap plays in the piece's place at once.
+- The swap plays in the piece's place at once. Choosing the file again
+  imports its current audio. The range, crossfade and snap controls use
+  the imported samples.
 
 **Save** (`App::lsnd_save`) writes patches to the package:
 

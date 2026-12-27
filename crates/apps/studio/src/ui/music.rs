@@ -509,7 +509,7 @@ fn card(ui: &Ui, app: &mut App, st: &mut MusicUi, id: TagId, s: &Sequenced, remi
         }
         None => {}
     }
-    let Some(sw) = swap else {
+    let Some(mut sw) = swap else {
         return;
     };
     let whole = sw.wave.duration_ms() as f32;
@@ -532,8 +532,11 @@ fn card(ui: &Ui, app: &mut App, st: &mut MusicUi, id: TagId, s: &Sequenced, remi
     ui.same_line();
     edit |= controls::icon_toggle(ui, Mark::Font(icon::CROSSHAIR), &format!("music-snap-{i}-{p}"), "Snap the ends to the beat", &mut snap);
     if edit && end > start {
-        let end = (end < whole).then_some(f64::from(end));
-        match app.lsnd_swap(id, i, p, &sw.file, f64::from(start), end, f64::from(fade), snap) {
+        sw.start_ms = f64::from(start);
+        sw.end_ms = (end < whole).then_some(f64::from(end));
+        sw.crossfade_ms = f64::from(fade);
+        sw.snap = snap;
+        match app.lsnd_keep_swap(id, i, p, sw) {
             Ok(_) => st.problem = None,
             Err(e) => st.problem = Some(e),
         }
