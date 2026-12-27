@@ -37,6 +37,7 @@ pub(crate) mod page;
 pub(crate) mod pane;
 pub(crate) mod piece;
 pub(crate) mod plot;
+pub(crate) mod prose;
 #[cfg(test)]
 mod raw;
 pub(crate) mod row;

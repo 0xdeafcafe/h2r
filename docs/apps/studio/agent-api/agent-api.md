@@ -154,6 +154,16 @@ check out or none is held. `api/tests/gate1_tests.rs` tests both.
 
 Both are `REFUSED` for an `id` that is not on the list.
 
+## guide.read, guide.try and guide.practice
+
+[The guide](../design/guide.md) (`api/guide.rs`).
+
+| Call | Does |
+|---|---|
+| `guide.read {page?}` | Every page (`pages`: `id`, `title`, `folder`), or the words of one: `lead`, `opens`, `sections`, `next`. A page of something to make has `tries`: its `id`, `steps`, `level`, `needs`, and `off`, why it cannot be tried now |
+| `guide.try {id}` | **Try it**: saves go to the Practice package, the topic's level opens and then its editor. A level that loads in the background lands after the answer. `REFUSED` with the reason `off` gives |
+| `guide.practice {act?}` | How Practice is: `things` (`null` for no package), `saves`, `before` and `put_back`. `act` is `again`, `throw`, `leave` or `back`. `REFUSED` with unsaved changes |
+
 ## content.list
 
 The Games page's source and package cards

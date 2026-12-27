@@ -37,6 +37,8 @@ pub enum Context {
     Browser,
     /// Home: where somebody was, and the ways in.
     Home,
+    /// The guide: its list of pages and the cards of what can be made.
+    Guide,
     /// The Cinematic screen, its timeline and its picture.
     Cinematic,
     /// The Sound screen: a sound's tracks.
@@ -73,9 +75,10 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 24] = [
+    pub const ALL: [Context; 25] = [
         Context::Global,
         Context::Home,
+        Context::Guide,
         Context::Scene,
         Context::Viewport,
         Context::Outliner,
@@ -109,6 +112,7 @@ impl Context {
             | Context::TagData
             | Context::Browser
             | Context::Home
+            | Context::Guide
             | Context::Cinematic
             | Context::Sound
             | Context::Package
@@ -159,6 +163,7 @@ impl Context {
             Context::TagData => "data",
             Context::Browser => "browser",
             Context::Home => "home",
+            Context::Guide => "guide",
             Context::Cinematic => "cinematic",
             Context::Sound => "sound",
             Context::Package => "package",
@@ -189,6 +194,7 @@ impl Context {
             Context::TagData => "Tag data",
             Context::Browser => "Browser",
             Context::Home => "Home",
+            Context::Guide => "Guide",
             Context::Cinematic => "Cinematic",
             Context::Sound => "Sound",
             Context::Package => "Package",
@@ -402,6 +408,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(cmd("K"), X::Global, C::CommandBar, "Command pane: go to anything, run any command"),
     shell(cmd("P"), X::Global, C::CommandBar, "Command pane"),
     shell(cmd("/"), X::Global, C::CheatSheet, "Keyboard shortcuts"),
+    shell(key("F1"), X::Global, C::Row("guide"), "The guide"),
     shell(cmd("O"), X::Global, C::OpenSource, "Open a disc or map"),
     shell(cmd("S"), X::Global, C::Save, "Save the document in front"),
     shell(cmd("Q"), X::Global, C::Quit, "Quit"),
@@ -661,6 +668,14 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("3"), X::Home, "Open the third"),
     panel(key("4"), X::Home, "Open the fourth"),
     panel(key("5"), X::Home, "Open the fifth"),
+    // The guide (`ui::screens::guide`).
+    panel(key("Left"), X::Guide, "The card before"),
+    panel(key("Right"), X::Guide, "The card after"),
+    panel(key("Up"), X::Guide, "The card over it"),
+    panel(key("Down"), X::Guide, "The card under it"),
+    panel(key("Enter"), X::Guide, "Try it"),
+    panel(key("Space"), X::Guide, "Read its page"),
+    panel(key("Escape"), X::Guide, "Back to Home"),
     // The Package screen (`ui::screens::package`).
     over(panel(cmd("Enter"), X::Package, "Send the package to a game")),
     panel(key("Delete"), X::Package, "Take the item out"),

@@ -1,0 +1,90 @@
+# The guide
+
+Status: Built. The guide has no pictures with numbers on them yet: its pages say in words what is where.
+Code: `crates/apps/studio/src/app/guide.rs` (the pages, the ten things to make and what a try opens), `crates/apps/studio/assets/guide/` (the pages' words), `crates/apps/studio/src/app/practice.rs` (Practice), `crates/apps/studio/src/ui/screens/guide/` (`begin.rs` Getting started, `opens.rs` its right pane, `page.rs` a page, `tree.rs` the list, `first.rs` the first steps), `crates/apps/studio/src/ui/kit/prose.rs` (its parts), `crates/apps/studio/src/ui/guide.rs` (icons, the steps' words, what is new). Tests: beside each, `ui/screens/guide/tests.rs`, `app/practice_tests.rs`, `api/guide.rs`.
+Switch: none.
+
+A page of the strip (`LinkPage::Guide`, key `guide`), opened by **Help > The
+guide** (F1), **Read** on [Home](start.md) and `shell.open {page: "guide"}`.
+Its address names the page, `guide:sound`, so Back and Forward go between
+pages. Its tab has the name of the page.
+
+```text
++-- Guide -------+--------------------------------------------+ What it opens +
+| [ search     ] | First steps                    3 of 4 done |  picture      |
+| Getting started|  [disc] [level] [change] [play]            |  what you make|
+| > Make      10 +--------------------------------------------+ What you will |
+| > The editors  | What do you want to make?                  |  do    1 2 3 4|
+| > Keeping ...  |  [card] [card] [card] [card] [card]        | It opens      |
+| Every key      |   Read  Try it                             | Needs         |
+| When something |  [card] [card] [card] [card] [card]        |  Read  Try it |
+|   is wrong     |                                            | Practice      |
++----------------+--------------------------------------------+---------------+
+```
+
+## Getting started
+
+| Part | Press | Notes |
+|---|---|---|
+| A first step | Its button goes there: Games or Home for the disc, the level picker, the level, Play | The first that is not done stands out. Each ticks itself (`App::first_steps`) |
+| A card | Picks it. The right pane says what is done, what opens and what is needed | Its picture is the level of the disc it is tried in, or its icon |
+| **Read** | Its page | Space |
+| **Try it** | The real editor, on something of the disc | Return. Off with the reason: no disc, a level opening, or changes that are not saved |
+
+Arrows go between the cards, Escape goes to Home, Cmd+F to the search
+(`app::shortcuts`, "Guide"). Five cards stand side by side, or three, or two:
+no word is cut.
+
+## A page
+
+The words of an editor's page are a text file. The first line is its title and
+the next what is done there. Then come its head and its sections:
+
+| In the file | On the page |
+|---|---|
+| `opens: a; b` | The ways to open the editor |
+| `keys: sound` | The keys of that place, read from the shortcut table |
+| `next: voice = why` | **Read next** |
+| `- *Name*: about` | A name and what it is, side by side |
+| `1. *Name*: about` | A numbered step |
+| `- words` | A note in a box |
+| `*Save*`, `` `Cmd+S` `` | A name in bold, a key in a cap as this keyboard writes it |
+
+A test reads every file and refuses a page that leads to one that is not there.
+A page of something to make has its words in `TOPICS`, and **Every key** comes
+from the shortcut table. The page of an editor that something is made in has
+**Try it** too.
+
+## Practice
+
+**Try it** (`Action::TryIt`) makes the package **Practice** (`ick-practice`)
+if there is none, has saves go to it, opens the level the topic is tried in
+and then its editor. The disc is never written to, and no other package gets a
+save while Practice does.
+
+| Button | Does |
+|---|---|
+| **Save to ... again** | Saves go to the package they went to before the first try |
+| **Start it again** | An empty Practice in its place |
+| **Throw it away** | No Practice. Saves go where they went before |
+| **Put Practice back**, in the status bar | The one last taken away, in the place of the one there is |
+
+What is taken away is kept in `<data>/studio/practice-before` until the next is.
+Each is refused while something is not saved, since an unsaved change belongs to
+the package it was made for. A level that is open keeps what it shows until it
+is opened again, and the status bar says so.
+
+## In the browser
+
+The same pages. A try is on the level that is open, so what needs another
+editor says **Not in the browser**. There are no packages, so there is no
+Practice: the pane says how to keep a copy.
+
+## Agent API
+
+| Does | Call |
+|---|---|
+| The pages, or the words of one | `guide.read` |
+| Try it | `guide.try` |
+| Practice, and its buttons | `guide.practice` |
+| Show a page | `shell.open {page: "guide:sound"}` |

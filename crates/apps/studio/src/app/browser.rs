@@ -77,6 +77,7 @@ pub mod game_setup {
 }
 pub mod geometry_kind;
 pub mod graph;
+pub mod guide;
 pub mod graph_picture;
 pub mod index_links;
 pub mod interact;

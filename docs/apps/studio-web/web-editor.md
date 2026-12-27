@@ -198,9 +198,9 @@ The World's tools and the game type page write the package files `h2studio` writ
 | Part | What it has |
 |---|---|
 | Menu bar | File (Open disc image, Open game folder, Open map files, New material, Open material, New sound, Open a sound, Open game type script, Continue with *name*, Open or Show the level, Save the material, Save the sound, Save the script, Save patched copy, Close map, Open package or project (gated), Back to h2r), Edit (Undo, Redo), Window (the panes round the page in front, Reset the panes), Tools (each gated tool, with why), Help (Keyboard shortcuts, What is not in the browser) |
-| Tabs | Home, the level, Keyboard shortcuts, and a tab for each open tag, material of your own and sound, and the game type script, with the native tabs' menu |
+| Tabs | Home, the guide, the level, Keyboard shortcuts, and a tab for each open tag, material of your own and sound, and the game type script, with the native tabs' menu |
 | Home | what to open, and the open disc's maps: double click, Return or **Open** opens one |
-| Library | the open map's tags by folder, by words or by class, and the changed ones, beside every page but Home and Keyboard shortcuts |
+| Library | the open map's tags by folder, by words or by class, and the changed ones, beside every page but Home, the guide and Keyboard shortcuts |
 | A tag | the native tag screen ([tag-editing.md](../studio/tag-editing.md)). A map opens on its scenario's tag until the level is read |
 | A material | the native Material screen ([material.md](../studio/design/material.md)): one of the disc as a form, as nodes and as code, and one of your own as nodes or a form with its preview |
 | A model | the native Model screen ([model.md](../studio/design/model.md)): Looks, Damage and Clips. A model opens on it; a vehicle, a weapon and a character have it beside their form |

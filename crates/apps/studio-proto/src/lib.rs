@@ -92,6 +92,15 @@ pub mod method {
     pub const GET_STARTED_OPEN: &str = "get_started.open";
     /// Take a row off that list. Its files stay.
     pub const GET_STARTED_FORGET: &str = "get_started.forget";
+    /// The guide's pages, or the words of one
+    /// (docs/apps/studio/design/guide.md).
+    pub const GUIDE_READ: &str = "guide.read";
+    /// Try it: open an editor on something of the disc, with saves going to
+    /// the Practice package.
+    pub const GUIDE_TRY: &str = "guide.try";
+    /// The Practice package: how it is, and begin it again, throw it away,
+    /// leave it or put it back.
+    pub const GUIDE_PRACTICE: &str = "guide.practice";
     /// Frame timing: frame ms, p95, max, the costliest stages, the
     /// allocations per frame and the redraw mode (studio's `perf`).
     pub const STUDIO_PERF: &str = "studio.perf";

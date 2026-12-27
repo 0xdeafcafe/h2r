@@ -195,6 +195,7 @@ impl Studio {
             match command {
                 Command::CheatSheet => interact::toggle_sheet(app),
                 Command::Home => app.open_tool_page(LinkPage::Home),
+                Command::Row("guide") => app.open_tool_page(LinkPage::Guide),
                 Command::Find => {
                     let first = if world { interact::Panel::Outliner } else { interact::Panel::TagData };
                     interact::find(interact::find_target(first));

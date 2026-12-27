@@ -5,6 +5,7 @@ use super::levels::Levels;
 use super::page::every_level;
 use super::parts::Pen;
 use crate::app::commands::catalogue;
+use crate::app::guide::START;
 use crate::app::voices::ANNOUNCER;
 use crate::app::{Action, App, frame};
 use crate::ui::file_dialog::FileDialog;
@@ -88,8 +89,10 @@ const OPEN: [Way; 5] = [
     way("start-devices", Icon::Device, "A console, phone or headset", Goes::Device, "Builds and starts the game on a phone, an Apple TV, a Quest or an Xbox"),
 ];
 
-const READ: [Way; 2] =
-    [way("home-guide", Icon::Help, "The guide", Goes::Guide, "Opens it in your browser"), way("home-keys", Icon::Key, "Every key", Goes::Run("cheat-sheet"), "")];
+const READ: [Way; 2] = [
+    way("home-guide", Icon::Help, "The guide", Goes::Guide, "The first steps, what can be made, and how each editor works"),
+    way("home-keys", Icon::Key, "Every key", Goes::Run("cheat-sheet"), ""),
+];
 
 /// `make` is the key of New: its list opens under its title. `no_disc` is
 /// nothing to open at all.
@@ -149,6 +152,7 @@ fn ways(cx: &mut Cx<'_, '_>, pen: &mut Pen, all: &[Way], no_disc: bool) -> Optio
             _ => command.map_or(way.does, |d| d.explain),
         };
         let key = match way.id {
+            "home-guide" => bound(catalogue::get("guide")),
             "home-anything" | "home-keys" => command.map_or(Bound::None, bound),
             _ => Bound::None,
         };
@@ -178,7 +182,7 @@ fn go(cx: &mut Cx<'_, '_>, goes: Goes, new: &mut New) {
             }
         }
         Goes::Device => cx.studio.workspace.device_builds(cx.app),
-        Goes::Guide => guide::read(ui, guide::GUIDE),
+        Goes::Guide => guide::show(cx.app, START),
     }
 }
 

@@ -293,6 +293,7 @@ pub(super) fn leaves_map(app: &App, action: &Action) -> bool {
                     || app.browsing().is_some())
         }
         Action::OpenWork { id, landed: false } => app.work_opens(id).is_some_and(|open| leaves_map(app, &open)),
+        Action::TryIt { id, landed: false } => app.try_opens(id).is_some_and(|open| leaves_map(app, &open)),
         Action::CloseDoc(Doc::Map) => true,
         _ => false,
     }
