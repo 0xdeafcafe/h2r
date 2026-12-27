@@ -3075,6 +3075,26 @@ mod tests {
         );
     }
 
+    /// Draws until the World draws a light's dot, and answers its corners. A
+    /// second of frames without one fails with what was drawn.
+    #[cfg(unix)]
+    fn light_dot(h: &mut Headless, app: &mut App) -> [f32; 4] {
+        for _ in 0..60 {
+            if let Some(dot) = h.overlay.iter().find(|o| o.text == "\u{1}light") {
+                return dot.rect;
+            }
+            h.frames(app, 1).unwrap();
+        }
+        let lights: Vec<_> = app.lighting_tool.rows.iter().map(|r| (&r.id, r.kind(), r.position)).collect();
+        let drawn: Vec<_> = h.overlay.iter().map(|o| (&o.text, o.rect)).collect();
+        panic!(
+            "no light has a dot: tab {:?}, World {:?}, camera {:?}, lights {lights:?}, drawn {drawn:?}",
+            app.level_tab(),
+            h.studio.viewport.shown(),
+            app.session.camera(),
+        );
+    }
+
     /// A press on the ground puts a light there and a press on it picks it.
     /// A drag of it moves it once.
     #[cfg(unix)]
@@ -3105,7 +3125,7 @@ mod tests {
         app.light_pick(None);
         h.frames(&mut app, 2).unwrap();
         // Its dot, where the World draws it.
-        let dot = h.overlay.iter().find(|o| o.text == "\u{1}light").expect("the light has a dot").rect;
+        let dot = light_dot(&mut h, &mut app);
         h.step(&mut app, &Step::Move(format!("{},{}", (dot[0] + dot[2]) / 2.0, (dot[1] + dot[3]) / 2.0))).unwrap();
         h.step(&mut app, &Step::Down).unwrap();
         assert_eq!(picked_light(&mut h, &mut app, "by a press on its dot"), was, "a press alone moves nothing");
