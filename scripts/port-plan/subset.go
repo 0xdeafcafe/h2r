@@ -20,10 +20,60 @@ func subsetCrate(name string) bool {
 	return false
 }
 
+// Only an explicit part record extends the allowlist. Layer names and
+// suffixes alone say nothing about a crate's dependencies.
+func subsetPackages(export string, index map[string][]string) (map[string]bool, error) {
+	allowed := map[string]bool{}
+	indexed := map[string]bool{}
+	for _, row := range index {
+		indexed[row[2]] = true
+		if subsetCrate(row[2]) {
+			allowed[row[2]] = true
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(export, "crate-parts.tsv"))
+	if os.IsNotExist(err) {
+		return allowed, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	lines := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+	if lines[0] != "crate\tparent\tpart" {
+		return nil, fmt.Errorf("crate-parts.tsv: invalid header")
+	}
+	parents := map[string]string{}
+	seen := map[[2]string]bool{}
+	for i, line := range lines[1:] {
+		row := strings.Split(line, "\t")
+		if len(row) != 3 {
+			return nil, fmt.Errorf("crate-parts.tsv:%d: expected three columns", i+2)
+		}
+		name, parent := row[0], row[1]
+		n, err := strconv.Atoi(row[2])
+		key := [2]string{parent, row[2]}
+		if err != nil || n < 2 || strconv.Itoa(n) != row[2] || seen[key] || parents[name] != "" ||
+			!cleanName.MatchString(name) || !cleanName.MatchString(parent) || name == "runtime" ||
+			subsetCrate(name) || !indexed[name] || !indexed[parent] {
+			return nil, fmt.Errorf("crate-parts.tsv:%d: invalid or duplicate part", i+2)
+		}
+		parents[name], seen[key] = parent, true
+	}
+	for name, parent := range parents {
+		if parents[parent] != "" {
+			return nil, fmt.Errorf("crate-parts.tsv: nested part")
+		}
+		if subsetCrate(parent) {
+			allowed[name] = true
+		}
+	}
+	return allowed, nil
+}
+
 // Filtering registrations alone still builds every dependency of the export
 // root. Re-export the same symbols from only the packages actually installed.
 // Keep the original export untouched for inventory and image comparisons.
-func subsetPackage(export, out string, index map[string][]string, installed map[string]bool) (string, error) {
+func subsetPackage(export, out string, index map[string][]string, installed, allowed map[string]bool) (string, error) {
 	dir, err := filepath.Abs(filepath.Join(out, "subset"))
 	if err != nil {
 		return "", err
@@ -31,7 +81,7 @@ func subsetPackage(export, out string, index map[string][]string, installed map[
 	names := map[string]bool{"runtime": true}
 	for va := range installed {
 		idx := index[va]
-		if len(idx) < 3 || !subsetCrate(idx[2]) {
+		if len(idx) < 3 || !allowed[idx[2]] {
 			return "", fmt.Errorf("invalid subset crate")
 		}
 		names[idx[2]] = true

@@ -69,6 +69,13 @@ func generateInstall(discovery, export, tree, out string, subset bool) error {
 	if err != nil {
 		return err
 	}
+	var allowedPackages map[string]bool
+	if subset {
+		allowedPackages, err = subsetPackages(export, index)
+		if err != nil {
+			return err
+		}
+	}
 	root, err := os.OpenRoot(export)
 	if err != nil {
 		return err
@@ -90,7 +97,7 @@ func generateInstall(discovery, export, tree, out string, subset bool) error {
 			retained[va] = "missing or inconsistent index"
 			continue
 		}
-		if subset && (row[1] != "emitted" || !subsetCrate(idx[2])) {
+		if subset && (row[1] != "emitted" || !allowedPackages[idx[2]]) {
 			retained[va] = "outside host-free subset"
 			continue
 		}
@@ -198,7 +205,7 @@ func generateInstall(discovery, export, tree, out string, subset bool) error {
 	code := host + "\n" + dispatchTests + "\nfn converted(pc:u32,h:&mut Bridge<'_>)->Result<u32,Failure>{match pc {\n" + arms.String() + "_=>Err(UNSUPPORTED)}}\n" +
 		"pub(super) static FAMILY:Family=Family{feature:\"host:oxidised\",name:\"0xidise\",sites:&[\n" + sites.String() + "],callees:&[],references:&[" + callbackReferences(inv, installed) + "]};\n"
 	if subset {
-		export, err = subsetPackage(export, out, index, installed)
+		export, err = subsetPackage(export, out, index, installed, allowedPackages)
 		if err != nil {
 			return err
 		}
