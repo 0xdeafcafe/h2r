@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use super::{checked, level};
 use crate::cave::{Plan, is_mouth};
-use crate::{Brush, Budget, Cave, Climber, Error, Ground, Join, Op, Recipe, Step, Stroke};
+use crate::{Brush, Budget, Cave, Climber, Error, Ground, Join, Mirror, Op, Recipe, Step, Stroke, Symmetry};
 
 /// Three blocks by three, level at 0 but for a ridge 8 high across the middle
 /// of it, along x: its sides go up 8 over 8 units, its top is 24 wide.
@@ -284,4 +284,69 @@ fn a_game_without_the_rock_has_the_ground_closed_over_it() {
     let filled = Recipe { steps, ..recipe };
     assert!(filled.caves().is_empty());
     assert_eq!(Recipe::parse(&filled.text().expect("text")).expect("it reads"), filled);
+}
+
+/// The ridge with a cave in its near side, west of its middle, and a line
+/// from north to south through the middle that keeps the west.
+fn half_dug() -> (Ground, Mirror) {
+    let mut g = ridge();
+    checked(&mut g, &Op::Cave(planned(&g, PLAN, &[[20.0, 20.0], [20.0, 46.0]])));
+    (g, Mirror { line: [[48.0, 0.0], [48.0, 96.0]], symmetry: Symmetry::Mirror, seam: 0.0 })
+}
+
+#[test]
+fn a_mirror_digs_the_cave_on_the_other_half_in_place_of_what_was_there() {
+    let (mut g, m) = half_dug();
+    let old = Cave { id: "old".into(), ..planned(&g, PLAN, &[[76.0, 20.0], [76.0, 44.0]]) };
+    checked(&mut g, &Op::Cave(old));
+    let was = g.clone();
+    let done = g.apply(&Op::Mirror(m.clone())).expect("a mirror");
+    let ids: Vec<&str> = g.caves().iter().map(|c| c.cave.id.as_str()).collect();
+    assert_eq!(ids, ["den", "den-b"]);
+    let ends = |c: &Cave| (c.path[0], c.path[c.path.len() - 1]);
+    let ((from, to), (from_b, to_b)) = (ends(&g.caves()[0].cave), ends(&g.caves()[1].cave));
+    for (a, b) in [(from, from_b), (to, to_b)] {
+        assert!((a[0] + b[0] - 96.0).abs() < 1e-3 && (a[1] - b[1]).abs() < 1e-3 && a[2] == b[2], "{a:?} {b:?}");
+    }
+    assert_eq!(g.joins().len(), 2);
+    assert!(m.caves_left(&g).is_empty());
+    assert_closed(&g);
+    assert_faces_in(&g);
+    // One edit, there and back.
+    let both = g.clone();
+    g.replay(&done.edit.inverse()).expect("undo");
+    assert!(g.same(&was));
+    g.replay(&done.edit).expect("redo");
+    assert!(g.same(&both));
+}
+
+#[test]
+fn a_cave_over_the_line_stays_and_one_with_no_room_there_is_left_out() {
+    let (mut g, m) = half_dug();
+    // It ends 2 past the line.
+    let over = Cave { id: "over".into(), ..planned(&g, PLAN, &[[34.0, 20.0], [36.0, 40.0], [50.0, 48.0]]) };
+    checked(&mut g, &Op::Cave(over));
+    g.apply(&Op::Mirror(m.clone())).expect("a mirror");
+    let ids: Vec<&str> = g.caves().iter().map(|c| c.cave.id.as_str()).collect();
+    assert_eq!(ids, ["den", "over", "den-b"]);
+
+    // With the line nearer, the copy would run into the cave itself.
+    let (mut g, _) = half_dug();
+    let near = Mirror { line: [[21.6, 0.0], [21.6, 96.0]], symmetry: Symmetry::Mirror, seam: 0.0 };
+    g.apply(&Op::Mirror(near.clone())).expect("a mirror");
+    assert_eq!(g.caves().len(), 1);
+    assert_eq!(near.caves_left(&g), ["den"]);
+    assert_closed(&g);
+}
+
+#[test]
+fn a_recipe_knows_the_caves_a_mirror_dug() {
+    let cave = planned(&level(3), PLAN, &[[20.0, 30.0], [20.0, 64.0]]);
+    let mirror = Op::Mirror(Mirror { line: [[48.0, 0.0], [48.0, 96.0]], symmetry: Symmetry::HalfTurn, seam: 0.0 });
+    let mut steps = vec![Step::new("Mirror", vec![mirror])];
+    let recipe = |steps: &[Step]| Recipe { at: [0, 0], blocks: [3, 3], z: 0.0, steps: steps.to_vec(), pools: Vec::new() };
+    assert!(recipe(&steps).caves().is_empty());
+    steps.insert(0, Step::new("Cave", vec![Op::Cave(cave)]));
+    let ids: Vec<String> = recipe(&steps).caves().into_iter().map(|c| c.id).collect();
+    assert_eq!(ids, ["den", "den-b"]);
 }

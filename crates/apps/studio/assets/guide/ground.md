@@ -20,7 +20,7 @@ next: level = place things on it; geometry = walls and floors; sky = the light i
 5. *Fill a lake*: Take *Water*, press where the shore should be, and drag up or down.
 6. *Let rain at it*: Under *Whole ground*, press *Wear it down*. *Stop here* keeps what it has done, *Put it back* gives it up.
 7. *Try another one*: Take *New land* and press. Press `.` for another one in its place.
-8. *Do the other half*: Take *Mirror* and drag a line through the middle. Weapons, starts and goals go along, and red and blue change over.
+8. *Do the other half*: Take *Mirror* and drag a line through the middle. Weapons, goals, water, buildings and caves go along, and red and blue change over.
 9. *Plant it*: Press `B`, open *Things*, pick a few and drag. *Slope* and *Height* say where they may stand.
 
 ## Can I have more room?
@@ -40,4 +40,4 @@ The ground is kept as you go. Save keeps the things on it. *Build it in* in the 
 - Ground is at most 256 blocks of 32 by 32 units.
 
 ## What ick can't do yet
-- Mirror lakes, buildings and trigger volumes with the ground.
+- Turn a building into its mirror image. *Mirror* leaves one out that has another shape on each side: set *Copies* to *Turned half round* and it goes along.

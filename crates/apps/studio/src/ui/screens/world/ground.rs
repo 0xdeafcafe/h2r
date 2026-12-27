@@ -226,11 +226,7 @@ fn options(ui: &Ui, tool: ShapeTool, w: &mut Ways, here: f32) {
         }
         ShapeTool::PullUp => {
             wall(ui, w);
-            let was = w.flat.then_some("off");
-            let put_back = land::property(ui, "ground-flat", Tip::new("Top", "The top is level, not the shape of the ground it came from"), was, |_| {
-                button::check(ui, "ground-flat", &Tip::new("Level", "The top is level, not the shape of the ground it came from"), &mut w.flat, false, None);
-            });
-            w.flat &= !put_back;
+            unticked(ui, "ground-flat", Tip::new("Top", "The top is level, not the shape of the ground it came from"), "Level", &mut w.flat);
         }
         ShapeTool::Slice => {
             let tip = Tip::new("Move by", "How far up the left of the line goes, or down below 0");
@@ -243,22 +239,22 @@ fn options(ui: &Ui, tool: ShapeTool, w: &mut Ways, here: f32) {
             one(ui, "ground-symmetry", Tip::new("Copies", "How the other half is turned"), &SYMMETRIES, &mut w.symmetry);
             let tip = Tip::new("Blend", "How wide the two halves run into each other along the line");
             land::number(ui, "ground-seam", tip, usual.seam, &mut w.seam, |n| n.ends([0.0, 32.0]).unit(units));
-            let does = "Weapons, vehicles, starts, goals, scenery and plants go onto the other half too, in place of what stands there";
+            let does = "Weapons, vehicles, starts, goals, scenery, plants, flocks, water and buildings go onto the other half too, in place of what stands there";
             ticked(ui, "ground-things", Tip::new("Takes along", does), "What stands there", &mut w.things);
             if w.things {
                 let does = "What is red's on the one half is blue's on the other";
                 ticked(ui, "ground-swap", Tip::new("Teams", does), "Red and blue change over", &mut w.swap);
+                let does = "Trigger volumes go too, in place of those there. Scripts know them by name or number: the copies are other ones";
+                unticked(ui, "ground-volumes", Tip::new("Volumes", does), "Trigger volumes too", &mut w.volumes);
+                let does = "Squads go too, with their starting and firing positions, in place of those there. Scripts still order only the first ones";
+                unticked(ui, "ground-squads", Tip::new("Squads", does), "Squads too", &mut w.squads);
             }
         }
         ShapeTool::Copy => {
             let tip = Tip::new("Turn", "How far round the copy is turned. The blue handle on its rim turns it too");
             land::number(ui, "ground-turn", tip, usual.turn, &mut w.turn, |n| n.step(1.0, 0).ends([-180.0, 180.0]).unit("\u{b0}"));
             let does = "The copy is turned over, left to right, as in a mirror";
-            let was = w.flip.then_some("off");
-            let put_back = land::property(ui, "ground-flip", Tip::new("Mirrored", does), was, |_| {
-                button::check(ui, "ground-flip", &Tip::new("Turned over", does), &mut w.flip, false, None);
-            });
-            w.flip &= !put_back;
+            unticked(ui, "ground-flip", Tip::new("Mirrored", does), "Turned over", &mut w.flip);
             let tip = Tip::new("Larger", "How many times the size of the ground it came from");
             land::number(ui, "ground-scale", tip, usual.scale, &mut w.scale, |n| n.step(0.02, 2).ends([0.25, 4.0]).unit("x"));
             let tip = Tip::new("Taller", "How many times as high. Below 0 a hill lands as a hollow");
@@ -283,6 +279,15 @@ fn ticked(ui: &Ui, id: &str, tip: Tip<'_>, words: &str, on: &mut bool) {
         button::check(ui, id, &Tip::new(words, does), on, false, None);
     });
     *on |= put_back;
+}
+
+/// Something that is off till it is ticked.
+fn unticked(ui: &Ui, id: &str, tip: Tip<'_>, words: &str, on: &mut bool) {
+    let does = tip.does;
+    let put_back = land::property(ui, id, tip, on.then_some("off"), |_| {
+        button::check(ui, id, &Tip::new(words, does), on, false, None);
+    });
+    *on &= !put_back;
 }
 
 fn wall(ui: &Ui, w: &mut Ways) {

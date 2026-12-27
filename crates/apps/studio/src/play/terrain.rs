@@ -127,6 +127,7 @@ impl Play {
     /// when that runs this level.
     pub(super) fn send_terrain(&mut self, app: &mut App, now: Instant) {
         app.desk_mut().terrain_tick();
+        app.terrain_along();
         if app.world_tool() == WorldTool::Paint && app.paints_things() {
             app.paint_pieces();
         }

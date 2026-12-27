@@ -17,6 +17,7 @@ use std::time::Duration;
 
 use content::package::bare_map;
 use ground_edit::brush::{MAX_BY, MAX_RADIUS};
+use ground_edit::cave::partner;
 use ground_edit::sheet::{BlockId, CELLS};
 use ground_edit::{
     Area, Brush, Cave, Climber, Drag, Edit, Erode, Extrude, Falloff, Fill, Look, Mirror, Op, Ramp, Regenerate, Resize, Run, Side, Slice, Stamp, Stretch,
@@ -31,6 +32,7 @@ use super::place_tools::AreaKind;
 use super::rays::ground_hit;
 use crate::viewport::desk::DeskMut;
 
+mod along;
 pub mod caves;
 pub mod coat;
 pub mod edges;
@@ -44,6 +46,11 @@ mod tests;
 use caves::CaveWays;
 use edges::{Ends, Loses};
 use grips::Which;
+#[cfg(feature = "native")]
+pub(crate) use along::{Count, Went};
+#[cfg(feature = "native")]
+pub(in crate::app) use along::{stood, turned};
+pub(crate) use halves::Along;
 use halves::Copies;
 use sheet::{Opening, Recipe, Sheet, Step};
 use stand::Stood;
@@ -321,7 +328,7 @@ impl Halves {
                     let [x, y] = self.across(middle, [p[0], p[1]]);
                     [x, y, p[2]]
                 };
-                Some(Op::Cave(Cave { id: caves::partner(&c.id), path: c.path.iter().map(to).collect(), ..c.clone() }))
+                Some(Op::Cave(Cave { id: partner(&c.id), path: c.path.iter().map(to).collect(), ..c.clone() }))
             }
             _ => None,
         }
@@ -390,6 +397,10 @@ pub struct Ways {
     /// Mirror takes what stands there along, and changes red and blue over.
     pub things: bool,
     pub swap: bool,
+    /// And trigger volumes and squads, which a map's scripts can name by
+    /// number.
+    pub volumes: bool,
+    pub squads: bool,
     /// How Copy lays the ground down: turned so many degrees, turned over,
     /// larger, and so much taller, or as much as it is larger.
     pub turn: f32,
@@ -431,6 +442,8 @@ impl Default for Ways {
             seam: 4.0,
             things: true,
             swap: true,
+            volumes: false,
+            squads: false,
             turn: 0.0,
             flip: false,
             scale: 1.0,
@@ -442,6 +455,13 @@ impl Default for Ways {
             seed: 1,
             rise: None,
         }
+    }
+}
+
+impl Ways {
+    /// What Mirror takes along, when it takes anything.
+    pub(crate) fn along(&self) -> Option<Along> {
+        self.things.then_some(Along { swap: self.swap, volumes: self.volumes, squads: self.squads })
     }
 }
 
@@ -564,6 +584,8 @@ pub struct TerrainTool {
     key: Option<(String, String)>,
     /// The ground that is in the built map.
     built: Option<Recipe>,
+    /// Its caves.
+    built_caves: Vec<Cave>,
     /// Why there is no sheet, when there should be one.
     problem: Option<String>,
     gesture: Option<Gesture>,
@@ -579,6 +601,9 @@ pub struct TerrainTool {
     carry: Option<u64>,
     /// What stood on one half of the map and went onto the other.
     copies: Copies,
+    /// Where the things are that a standing structure brought into the level:
+    /// its copy brings its own.
+    brought: Vec<Vec3>,
     under: Option<((u64, [u32; 3], usize), Under)>,
     climbers: Vec<Climber>,
     counted: BTreeMap<BlockId, Counted>,
@@ -615,6 +640,7 @@ impl Default for TerrainTool {
             opening: None,
             key: None,
             built: None,
+            built_caves: Vec::new(),
             problem: None,
             gesture: None,
             run: None,
@@ -622,6 +648,7 @@ impl Default for TerrainTool {
             stood: None,
             carry: None,
             copies: Copies::default(),
+            brought: Vec::new(),
             under: None,
             climbers: Vec::new(),
             counted: BTreeMap::new(),
@@ -673,6 +700,13 @@ impl TerrainTool {
     pub fn as_built(&self) -> bool {
         let still = self.gesture.is_none() && self.run.is_none();
         still && self.sheet.as_ref().is_some_and(|s| self.built.as_ref() == Some(s.recipe()))
+    }
+
+    /// The caves of the kept half that the mirror among `ops` has no room for
+    /// on the other.
+    pub(crate) fn caves_left(&self, ops: &[Op]) -> Vec<String> {
+        let mirror = ops.iter().rev().find_map(|op| if let Op::Mirror(m) = op { Some(m) } else { None });
+        mirror.zip(self.sheet.as_ref()).map_or_else(Vec::new, |(m, sheet)| m.caves_left(sheet.ground()))
     }
 
     /// What a drag would do now: the line, area or path the picture shows.
@@ -837,6 +871,7 @@ impl TerrainTool {
     #[cfg(test)]
     pub(crate) fn build_for_test(&mut self) {
         self.built = self.sheet.as_ref().map(|s| s.recipe().clone());
+        self.built_caves = self.built.as_ref().map(Recipe::caves).unwrap_or_default();
     }
 
     fn middle(&self) -> [f32; 2] {
@@ -1175,6 +1210,7 @@ impl DeskMut<'_> {
     /// is open.
     pub(crate) fn terrain_see_built(&mut self) {
         self.terrain.built = self.store.built_ground();
+        self.terrain.built_caves = self.terrain.built.as_ref().map(Recipe::caves).unwrap_or_default();
     }
 
     /// The next tick reads the open level's ground again.
@@ -1785,10 +1821,10 @@ impl DeskMut<'_> {
             return;
         }
         // A mirror taken up again takes along what it did, else what is asked.
-        let held = self.terrain.copies.held.take().map(|c| c.half.swap_teams);
+        let held = self.terrain.copies.held.take().map(|c| Along::of(&c.half));
         let things = match gesture {
             Gesture::Trial { grip: Some(_), .. } => held,
-            _ => self.terrain.ways.things.then_some(self.terrain.ways.swap),
+            _ => self.terrain.ways.along(),
         };
         if let Gesture::Dig { trail, fill, ops, why, .. } = &gesture {
             self.terrain_dug(trail, *fill, ops, why.as_deref());
@@ -1824,14 +1860,18 @@ impl DeskMut<'_> {
                 Err(why) => self.error(format!("the other half stays as it was: {why}")),
             }
         }
-        let mirrors = things.filter(|_| matches!(ops[..], [Op::Mirror(_)])).map(|swap| (swap, ops.clone()));
+        let mirrors = things.filter(|_| matches!(ops[..], [Op::Mirror(_)])).map(|along| (along, ops.clone()));
+        let caves = self.terrain.caves_left(&ops);
         let before = self.terrain_steps();
         if let Err(why) = self.terrain_keep(Step::new(name, ops), edit) {
             return self.error(why);
         }
-        if let Some((swap, ops)) = mirrors {
+        if !caves.is_empty() {
+            self.info(format!("no room on the other half for {}: it stays on this one alone", caves.join(", ")));
+        }
+        if let Some((along, ops)) = mirrors {
             let alone = self.terrain_steps() == before;
-            self.terrain_copy_drawn(&ops, swap, alone);
+            self.terrain_copy_drawn(&ops, along, alone);
         }
     }
 

@@ -130,6 +130,7 @@ impl Studio {
         app.sync_chain();
         let shaped = app.sync_shape();
         app.desk_mut().terrain_tick();
+        app.terrain_along();
         app.water_keep_up();
         let now = timeline::host_clock::Instant::now();
         level_docs::tick(app, now);

@@ -36,7 +36,7 @@ mod slide;
 pub(crate) mod stood;
 mod volume_edit;
 pub use area::AreaFrom;
-pub use halves::{HalfCopy, Halved};
+pub use halves::{Across, HalfCopy, Halved};
 pub use level::LevelWrites;
 pub use multi::FieldEdit;
 pub use props::{CARRIED, GROUND_LIFT, yaw_towards};

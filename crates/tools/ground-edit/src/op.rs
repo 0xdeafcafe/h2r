@@ -95,6 +95,7 @@ impl Ground {
     pub fn apply(&mut self, op: &Op) -> Result<Change> {
         match op {
             Op::Resize(r) => r.apply(self),
+            Op::Mirror(m) if !self.caves().is_empty() => cave::mirrored(self, m),
             _ => {
                 let draft = op.draft(self)?;
                 self.commit(draft)

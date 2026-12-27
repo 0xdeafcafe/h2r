@@ -155,10 +155,30 @@ fn a_mirror_says_what_it_stood_on_the_other_half() {
     let line = json!({"op": "mirror", "line": [[-1.0, -30.0], [-1.0, 30.0]]});
     let done = call(&mut api, &mut app, m::TERRAIN_DO, json!({"ops": [hill(3.0), line], "things": true, "swap_teams": false}));
     assert_eq!(done["things"]["left_out"], json!(0));
+    assert_eq!((&done["things"]["water"], &done["things"]["stays"]), (&json!({"copied": 0, "taken": 0}), &json!([])));
     assert!(done["things"]["taken"].as_u64().unwrap() >= was as u64 && was > 0);
     assert_eq!(weapons(&app), 0);
     call(&mut api, &mut app, m::TERRAIN_UNDO, json!({}));
     assert_eq!(weapons(&app), was);
+}
+
+#[test]
+fn a_mirror_takes_water_along_and_volumes_only_with_things() {
+    let t = Temp::new("terrain-water-along");
+    let (mut api, mut app) = (Api::new(), app(&t));
+    setup(&mut api, &mut app);
+    let pond = json!({"id": "pond", "look": "sea", "shape": {"rectangle": {"at": [12, 0], "size": [4, 4], "z": 1.2}}});
+    call(&mut api, &mut app, m::LEVEL_WATER_DO, json!({"ops": [{"op": "put", "body": pond}]}));
+    let line = json!({"op": "mirror", "line": [[0.0, 30.0], [0.0, -30.0]]});
+    let alone = json!({"ops": [line], "volumes": true});
+    assert_eq!(code_of(api.call(&mut app, m::TERRAIN_DO, alone)), code::INVALID_PARAMS);
+    let ponds = |app: &crate::App| app.level_water().unwrap().bodies.iter().map(|b| b.id.clone()).collect::<Vec<_>>();
+    assert_eq!(ponds(&app), ["pond"]);
+    let done = call(&mut api, &mut app, m::TERRAIN_DO, json!({"ops": [line], "things": true, "volumes": true, "squads": true}));
+    assert_eq!(done["things"]["water"], json!({"copied": 1, "taken": 0}));
+    assert_eq!(ponds(&app), ["pond", "pond-b"]);
+    call(&mut api, &mut app, m::TERRAIN_UNDO, json!({}));
+    assert_eq!(ponds(&app), ["pond"]);
 }
 
 #[test]

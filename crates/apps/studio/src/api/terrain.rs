@@ -14,14 +14,14 @@ use crate::app::terrain::coat::{LAYERS, THINGS, material_words};
 use crate::app::terrain::edges;
 use crate::app::terrain::grips::Which;
 use crate::app::terrain::sheet::Recipe;
-use crate::app::terrain::{CoatTool, ShapeTool, no_sheet};
+use crate::app::terrain::{Along, CoatTool, Count, ShapeTool, no_sheet};
 use crate::app::world_tool::WorldTool;
 
 /// The most changes one call makes.
 const MOST_OPS: usize = 64;
 
 const STATE_PARAMS: &str = r#"{"offers?":"boolean"}"#;
-const STATE_RESULT: &str = r#"{"map":"string","ground":"{at,blocks,size,of,z,water,layers,steps,last,holes,caves,cannot_climb,counted,in_map}|null","plate":"[string]","opening":"{done,of}|null","running":"{name,done,of}|null","problem":"string|null","game_refused":"string|null","built_stays":"string|null","tool":"{hand,tool,size,strength,soft,layer,things,picked}","handles":"[{handle,at}]","can_undo":"boolean","can_redo":"boolean","things?":"{copied,taken,left_out}","offers?":"[{material,kind}]"}"#;
+const STATE_RESULT: &str = r#"{"map":"string","ground":"{at,blocks,size,of,z,water,layers,steps,last,holes,caves,cannot_climb,counted,in_map}|null","plate":"[string]","opening":"{done,of}|null","running":"{name,done,of}|null","problem":"string|null","game_refused":"string|null","built_stays":"string|null","tool":"{hand,tool,size,strength,soft,layer,things,picked}","handles":"[{handle,at}]","can_undo":"boolean","can_redo":"boolean","things?":"{copied,taken,left_out,flocks_left_out,kept,water,buildings,brushes,stays}","caves_left_out?":"[string]","offers?":"[{material,kind}]"}"#;
 
 const STATE: MethodDef = def(
     m::TERRAIN_STATE,
@@ -65,8 +65,8 @@ const BUILD: MethodDef = def(
 
 const DO: MethodDef = def(
     m::TERRAIN_DO,
-    "Change the ground: raise, dig, smooth, cut, paint or weather it, as one step of Undo. Each of `ops` is a change to a ground (docs/apps/studio/ground.md, \"Operations\"): stroke, ramp, stamp, mirror, slice, extrude, lock, water, paint, fill, erode, regenerate, join, unjoin, cave, uncave, resize. All of them go in or none does. `name` is what Undo calls the step. With `things`, a mirror stands what is on the half it keeps on the other half too, in place of what stands there: placements, starts, goals and plants, with red and blue changed over unless `swap_teams` is false. `things` in the reply counts them. terrain.cave plans a cave from a path, and terrain.resize makes the land that goes with another size. An erode or a regenerate goes alone and runs a step a frame: terrain.state says how far it is, terrain.stop ends it there. INVALID_PARAMS for a change that does not read or that the ground cannot take, REFUSED with no sheet or while something else is under way",
-    r#"{"ops":"[{op,...}] (1 to 64)","name?":"string","things?":"boolean","swap_teams?":"boolean"}"#,
+    "Change the ground: raise, dig, smooth, cut, paint or weather it, as one step of Undo. Each of `ops` is a change to a ground (docs/apps/studio/ground.md, \"Operations\"): stroke, ramp, stamp, mirror, slice, extrude, lock, water, paint, fill, erode, regenerate, join, unjoin, cave, uncave, resize. All of them go in or none does. `name` is what Undo calls the step. With `things`, a mirror stands what is on the half it keeps on the other half too, in place of what stands there: placements, starts, goals, plants, flocks, the level's water, structures and buildings and the block-out, with red and blue changed over unless `swap_teams` is false, and trigger volumes and squads with `volumes` and `squads`. `things` in the reply counts them: `kept` are volumes and squads of the other half that a script may name, `stays` says what does not go along and why, as a building that is not the same on both sides does not in a mirror. `caves_left_out` names caves the other half has no room for. terrain.cave plans a cave from a path, and terrain.resize makes the land that goes with another size. An erode or a regenerate goes alone and runs a step a frame: terrain.state says how far it is, terrain.stop ends it there. INVALID_PARAMS for a change that does not read or that the ground cannot take, REFUSED with no sheet or while something else is under way",
+    r#"{"ops":"[{op,...}] (1 to 64)","name?":"string","things?":"boolean","swap_teams?":"boolean","volumes?":"boolean","squads?":"boolean"}"#,
     STATE_RESULT,
     r#"{"ops":[{"op":"stroke","brush":{"raise":{"by":3}},"path":[[0,0],[8,0]],"radius":6}],"name":"Hill"}"#,
 );
@@ -161,7 +161,10 @@ impl Provider for TerrainApi {
             m::TERRAIN_TOOL => tool,
             _ => return None,
         };
-        Some(level(app).and_then(|()| run(app, &p)))
+        Some(level(app).and_then(|()| run(app, &p)).inspect(|_| {
+            // No frame need come before the next call.
+            app.terrain_along();
+        }))
     }
 }
 
@@ -179,6 +182,7 @@ fn level(app: &mut App) -> Result<(), agent_proto::RpcError> {
         return Err(err(code::NO_DOCUMENT, "Open a level first"));
     }
     app.desk_mut().terrain_tick();
+    app.terrain_along();
     Ok(())
 }
 
@@ -392,14 +396,34 @@ fn change(app: &mut App, p: &P) -> Reply {
     if name.trim().is_empty() || name.chars().count() > 64 {
         return Err(invalid("name: 1 to 64 characters"));
     }
-    if !(p.has("things") && p.bool("things")?) {
+    let asked = |k: &str| Ok::<_, agent_proto::RpcError>(p.has(k) && p.bool(k)?);
+    let along = Along { swap: !p.has("swap_teams") || p.bool("swap_teams")?, volumes: asked("volumes")?, squads: asked("squads")? };
+    if !asked("things")? {
+        if along.volumes || along.squads {
+            return Err(invalid("volumes and squads go along with `things`: give that too"));
+        }
+        let mirror = ops.clone();
         app.desk_mut().terrain_do(&name, ops).map_err(invalid)?;
-        return Ok(state(app));
+        let caves = app.terrain.caves_left(&mirror);
+        let mut out = state(app);
+        if !caves.is_empty() {
+            out["caves_left_out"] = json!(caves);
+        }
+        return Ok(out);
     }
-    let swap = !p.has("swap_teams") || p.bool("swap_teams")?;
-    let done = app.desk_mut().terrain_do_halves(&name, ops, swap).map_err(invalid)?;
+    let mirror = ops.clone();
+    let done = app.desk_mut().terrain_do_halves(&name, ops, along).map_err(invalid)?;
+    let went = app.terrain_along();
+    let caves = app.terrain.caves_left(&mirror);
     let mut out = state(app);
-    out["things"] = json!({"copied": done.copied, "taken": done.taken, "left_out": done.left_out});
+    let count = |c: Count| json!({"copied": c.copied, "taken": c.taken});
+    out["things"] = json!({
+        "copied": done.copied, "taken": done.taken, "left_out": done.left_out, "flocks_left_out": done.flocks_out, "kept": done.kept,
+        "water": count(went.waters), "buildings": count(went.buildings), "brushes": count(went.brushes), "stays": went.stays,
+    });
+    if !caves.is_empty() {
+        out["caves_left_out"] = json!(caves);
+    }
     Ok(out)
 }
 

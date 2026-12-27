@@ -20,7 +20,6 @@ pub(crate) struct Group {
 pub(crate) struct Groups(Vec<Group>);
 
 /// How many are kept: an older one is steps of its own again.
-#[cfg(feature = "native")]
 const KEPT: usize = 200;
 
 impl Groups {
@@ -48,8 +47,7 @@ impl Groups {
         }
     }
 
-    #[cfg(feature = "native")]
-    fn keep(&mut self, group: Group) {
+    pub(super) fn keep(&mut self, group: Group) {
         if self.0.len() == KEPT {
             self.0.remove(0);
         }

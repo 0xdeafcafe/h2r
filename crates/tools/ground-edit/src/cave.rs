@@ -23,7 +23,10 @@ use crate::outline::cross;
 use crate::sheet::{Draft, Ground};
 use crate::{Result, bad, within};
 
+mod over;
 mod plan;
+pub(crate) use over::mirrored;
+pub use over::partner;
 pub use plan::Plan;
 
 /// The ground over a roof, at the least, in world units.

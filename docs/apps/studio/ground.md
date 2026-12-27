@@ -48,7 +48,7 @@ operation gives the same bits on every machine.
 | `stroke` | a brush along a path: `raise` (below 0 digs), `smooth`, `flatten` (to a height, or with `lean`, how far up for each unit east and north, to a slope through where it began), `cut_out`, `noise`, `cliff`, `hole`, `paint` |
 | `ramp` | ground laid along a path with heights, with banks; can only cut or only fill |
 | `stamp` | copies a circle or an outline onto another place: turned, turned over (`flip`), larger, taller, with a soft edge, holes and hand paint too |
-| `mirror` | copies the left of a line onto the right, mirrored or turned half round. In the seam's band both halves blend, so they still match |
+| `mirror` | copies the left of a line onto the right, mirrored or turned half round. In the seam's band both halves blend, so they still match. A cave all on the left is dug on the right as well |
 | `slice` | cuts along a line and moves its left up or down, the whole side or fading over a reach |
 | `extrude` | pulls an outlined area up or down on walls, keeping its shape or level |
 | `lock` | locks an area, or frees it |
@@ -473,8 +473,15 @@ while there is one.
 
 Mirror copies the ground on the left of its line, and what stands there, over
 the other half: as in a mirror, or turned half round about the middle of the
-line (`app/terrain/halves.rs`, `scenario_edit::Session::copy_half`). **Takes
-along** and **Teams** in its pane turn the things and the change of teams off.
+line. **Takes along** and **Teams** in its pane turn the things and the change
+of teams off, and **Volumes** and **Squads** take those along too.
+
+```
+ Mirror ─► Op::Mirror ─────► the ground and its caves     ground_edit
+       ├─► copy_half ──────► placements, plants, flocks,  scenario_edit::Session
+       │                     volumes and squads
+       └─► terrain_along ──► water, buildings, block-out  app/terrain/along.rs
+```
 
 | What | On the other half |
 |---|---|
@@ -486,17 +493,32 @@ along** and **Teams** in its pane turn the things and the change of teams off.
 | A flag's area and label | go along |
 | What stands within a quarter of a unit of a mirror's line, or of the middle of a half turn | stays, and is in both halves |
 | What would be past the end of the ground sheet there | stays where it is, and is not copied |
-| Trigger volumes, squads, flocks, water, buildings of the block-out | stay as they are |
+| A flock | goes, with its area. One past the most the game runs in one place is left out, and said |
+| A trigger volume, with **Volumes** | another box, with the name and `_b`, that kills where the first does. One of the other half goes, unless a script or another part of the map names it |
+| A squad, with **Squads** | another one, with its starting locations, in a copy of its zone, with the name and `_b` and no order. A script still orders the first alone |
+| A lake, a sheet of water | another one. One that is over the line, or a lake that is wet on both sides of it, stays one |
+| A stream | another one. One over the line is cut there, and what is on the kept half goes |
+| A structure, a building | half a turn stands any. A mirror stands one that is the same on both sides (**Test** `what_is_the_same_on_both_sides_stands_as_the_mirror_shows_it`), and names each it leaves out. The things a structure brought with it are its own, and the copy brings them when the map is built |
+| A brush of the block-out | right after its own brush, so a cut takes from the same ones. A wedge lies along its other side in a mirror; a rock is only turned |
+| A cave | dug on the other half in place of those there. One over the line stays, and one there is no room for is left out and said |
+| A building, sheet of water or brush that would lie over its own copy | stays, and is in both halves |
 
 A copy has no name for scripts, and a copied device is in its first one's
-group. The things are a step of the level and the ground one of the ground:
-Undo and Redo with Ground in hand take both, and a handle of the line takes the
-things to where it then is (**Test**
-`a_mirror_takes_what_stands_there_along_and_one_undo_takes_both_back`,
-`its_handles_take_the_things_to_the_new_line_and_escape_leaves_them`). Where
-the ground is the same on both halves already, the things still go, and are a
-step alone. When something else in the level was changed since, they stay at
-Undo, and the editor says so.
+group. A second mirror on the same line puts each copy in the place of the last
+one, under its name.
+
+The ground, the level, its water, its structures and its block-out are
+documents with steps of their own. Undo and Redo with Ground in hand take all
+of them, and a handle of the line takes the things to where it then is
+(**Test** `a_mirror_takes_what_stands_there_along_and_one_undo_takes_both_back`,
+`water_goes_along_with_the_ground_and_comes_back_with_it`,
+`its_handles_take_the_things_to_the_new_line_and_escape_leaves_them`). In the
+map's Undo the steps are one group (`app/together.rs`, **Test**
+`the_maps_undo_takes_ground_things_and_water_as_one`). Where the ground is the
+same on both halves already, the things still go, and are a step alone. A
+document that was changed since keeps what it got at Undo, and the editor says
+so. Structures show at once, and are in the map when it is built again
+([structure-pack.md](structure-pack.md)).
 
 ### Larger and smaller
 
@@ -627,6 +649,7 @@ The calls are `terrain.*`
 
 - How the ring, the marks and the handles look on screen. No picture of them has been taken.
 - A cave in a game: how its rock and its mouths look, how dark it is inside, whether a player and a Warthog go over the mouth without a catch, and whether the AI's paths go in. The tests check that ground and rock close, face inwards and build.
+- A mirrored map with water, buildings, flocks and caves on it, on screen and in a game, and whether two streams that meet at the line look right there.
 - Live ground past the bounds of the map a game runs: whether it is drawn and solid there before the map is built with it.
 - How the materials look on a hill in a game, and that each reads (`h2 playspace grounds` checks all).
 - The looks' limits (how steep is rock, how deep is a hollow) are chosen, not measured from retail levels, and no look has been seen in a game.

@@ -71,8 +71,16 @@ impl Recipe {
         Recipe { at, blocks, z: lo[2], steps: Vec::new(), pools: Vec::new() }
     }
 
-    /// The caves its steps leave.
+    /// The caves its steps leave. Where a mirror took some to the other half
+    /// that takes making the ground.
     pub fn caves(&self) -> Vec<Cave> {
+        let mut ops = self.steps.iter().flat_map(|s| &s.ops);
+        if ops.any(|op| matches!(op, Op::Cave(_)))
+            && ops.any(|op| matches!(op, Op::Mirror(_)))
+            && let Ok(ground) = self.make()
+        {
+            return ground.caves().iter().map(|c| c.cave.clone()).collect();
+        }
         let mut out: Vec<Cave> = Vec::new();
         for op in self.steps.iter().flat_map(|s| &s.ops) {
             let (id, dug) = match op {

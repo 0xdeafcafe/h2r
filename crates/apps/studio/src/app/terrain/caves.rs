@@ -4,7 +4,7 @@
 //! mouths are `ground_edit::cave`'s; what is here is the way the pointer
 //! went, how the tool is set, and the handles on a cave.
 
-use ground_edit::cave::{HEIGHTS, MAX_ROOM, Plan, WIDTHS};
+use ground_edit::cave::{HEIGHTS, MAX_ROOM, Plan, WIDTHS, partner};
 use ground_edit::{Cave, Climb, Dug, Ground, Op};
 use scenario_edit::geometry::Vec3;
 
@@ -88,11 +88,6 @@ impl CaveWays {
 
 fn roomy(room: f32, wide: f32) -> f32 {
     room.max(wide / 2.0 + ROOMIER).min(MAX_ROOM)
-}
-
-/// What the cave `id` is called on the other half.
-pub(super) fn partner(id: &str) -> String {
-    id.strip_suffix("-b").map_or_else(|| format!("{id}-b"), str::to_owned)
 }
 
 /// `cave-2` as the pane has it: Cave 2.
@@ -236,7 +231,7 @@ impl TerrainTool {
     /// The caves the built map has: a game that runs it has no rock for any
     /// other.
     pub fn built_caves(&self) -> Vec<Cave> {
-        self.built.as_ref().map(ground_edit::Recipe::caves).unwrap_or_default()
+        self.built_caves.clone()
     }
 
     /// The cave being dug or changed, or the one dug or pressed last while
