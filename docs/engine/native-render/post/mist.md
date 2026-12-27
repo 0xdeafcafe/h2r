@@ -1,7 +1,7 @@
 # Mist: fog as a volume the light falls into
 
 Status: Partial. The frame graph draws the mist of a map made here from its fog document. Not seen in a running game.
-Code: `crates/engine/native-render/src/mist.rs` (`Level`, `Volume`, `Mists::apply`), `mist.wgsl` (`cs_shade`, `cs_light`, `cs_gather`, `fs_mist`), `frame_graph.rs` (`Walk::mist`); `crates/engine/level-light/src/level_mist.rs` (`LevelMists`); `crates/extensions/game-render/src/level_mist.rs`.
+Code: `crates/engine/native-render/src/mist.rs` (`Level`, `Volume`, `Mists::apply`), `mist.wgsl` (`cs_shade`, `cs_light`, `cs_gather`, `fs_mist`), `frame_graph.rs` (`Walk::mist`); `crates/extensions/game-render/src/level_mist.rs`, `level_mist/drawn.rs` (`LevelMists`).
 Switch: none.
 
 Under Evolve a level's mist is a volume in front of the camera, lit by the
@@ -28,19 +28,32 @@ and none of this, whatever is in force (`mist::drawn_with`).
 ## From the fog document
 
 ```text
- fog.toml ─► content Volumes::at(hour) ─► LevelMists::at ─► mist::set ─► the frame graph   (the game)
-                                                        └─► Mists::apply                   (an editor's view)
+ a map's own fog.toml ─┐
+                       ├─► content Volumes::at(hour) ─► LevelMists::at ─► mist::set ─► the frame graph
+ a package's .fog.toml ┘
 ```
 
 | Part | How |
 |---|---|
+| Which document | the map's own package's (`Package::fog`), else the one a package that is on has for the map (`level_mist::install_packaged`) |
 | When | the document is read once a map load (`level_mist::ensure`); its mists are put in force again when the clock's hour or the level's light set changes (`level_mist::frame`). With no clock it is noon |
 | Lamps | the level's baked lights (`ClusterSet::lights`), which shine all round |
-| The plane of the same mist | a build writes the whole level's mist as a plane of fog too (`fog_doc::MIST_TAG`). The planar layer draws nothing while the volume stands in for it (`stands_in`), and draws as ever under Retail. A map made here has no other plane |
+| The plane of the same mist | a build writes the whole level's mist as a plane of fog too (`fog_doc::MIST_TAG`). The planar layer draws nothing while the volume stands in for it (`stands_in`), and draws as ever under Retail. A map made here has no other plane. A disc map can have one of its own, and it goes too |
 | A plan | keeps its memory while the document's is the same, so it goes to the GPU once |
 
-Not read by the game: a disc map's own fog document in a package of the
-content set, and the lights the game moves or switches.
+Nothing calls `install_packaged` yet, so a disc map draws no mist volume. The
+boot holds the packages: in `crates/apps/boot/src/packages.rs`, `at_boot`,
+after `install_packaged(&workspace::map_variants(&set.loaded))` and before
+`set.loaded` is moved, under the `gpu` feature:
+
+```rust
+game::level_mist::install_packaged(set.loaded.iter().flat_map(|l| {
+    let fogs = l.package.manifest.items.iter().filter(|i| i.kind == content::package::Kind::Fog);
+    fogs.filter_map(|i| l.files.get(i.source.as_deref()?))
+}));
+```
+
+Lights the game moves or switches do not light the mist.
 
 ## Rules and limits
 

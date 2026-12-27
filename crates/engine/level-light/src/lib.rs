@@ -5,7 +5,6 @@
 //! | Module | Holds |
 //! |---|---|
 //! | [`relight`] (`gpu`) | the lightmap bundle pick, the display-only relight reader and the object lighting query |
-//! | [`level_mist`] (`gpu`) | a level's fog document as the renderer's mists |
 //! | [`lightmap_state`] | the BSP's state hash (`expected_state`) |
 //! | [`sky_light_package`], [`material_look_package`] | the `content/sky` and material look packages in force |
 //! | [`auto_rebake`] | the rebuild at launch (the import of converted levels' own lighting): its plan, progress, card and corner line |
@@ -15,8 +14,6 @@
 //!
 //! The game's glue (`game-render`, `game-core`) keeps the guest side: the
 //! loaded-BSP record, the launch import's child process, the guest's tag index.
-#[cfg(feature = "gpu")]
-pub mod level_mist;
 #[cfg(feature = "gpu")]
 pub mod relight;
 pub mod lightmap_state;
