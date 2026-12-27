@@ -8,10 +8,11 @@
 //! keeps answering; the last backdrop stays until the next one is drawn.
 
 use std::collections::HashMap;
+#[cfg(feature = "native")]
 use std::time::Duration;
 
-use boot::ui_kit::preview::Image;
-use boot::ui_kit::preview::scene::{ModelPicture, ScenePictures};
+use crate::app::screen_kit::ui_kit::preview::Image;
+use crate::app::screen_kit::ui_kit::preview::scene::{ModelPicture, ScenePictures};
 use serde_json::{Value, json};
 
 use super::menu::Scene;
@@ -20,6 +21,7 @@ use super::UiScreens;
 use crate::App;
 
 /// How long a call that waits sleeps between two looks at the load.
+#[cfg(feature = "native")]
 const LOAD_STEP: Duration = Duration::from_millis(20);
 
 /// What a step left to do.
@@ -298,6 +300,7 @@ impl App {
 
     /// Every part of the 3D scene drawn, or why not, before it answers:
     /// what a call that writes the picture waits for.
+    #[cfg(feature = "native")]
     pub(crate) fn menu_scene_settle(&mut self) {
         loop {
             match self.menu_scene_step() {

@@ -17,13 +17,13 @@
 //!   game renders behind it ([`MENU_SCENARIO`]), black until the 3D scene
 //!   is on.
 
-use boot::ui_kit::preview::{self, Disc};
-use boot::ui_kit::view::{Kind, Opener, Widget};
+use crate::app::screen_kit::ui_kit::preview::{self, Disc};
+use crate::app::screen_kit::ui_kit::view::{Kind, Opener, Widget};
 use serde_json::{Value, json};
 use tags::ui as tui;
 
 use super::scene::SceneView;
-use super::{Pick, UiScreens};
+use super::{Pick, UiScreens, place_of};
 
 /// The main menu's screen tag: what `menu.read` shows by default.
 pub const MAIN_MENU_TAG: &str = Opener::MAIN_MENU.tag;
@@ -270,22 +270,23 @@ impl Extras {
 
 impl UiScreens {
     /// The elements of the screen shown, in the view's order (empty when
-    /// nothing is drawn).
+    /// nothing is drawn, or the disc's bytes for it are on their way).
     pub fn menu_elements(&mut self) -> Vec<Element> {
         let Some(view) = self.edit_view().cloned() else {
             return Vec::new();
         };
-        let disc = self.shown_disc();
-        view.widgets
-            .iter()
-            .map(|w| {
+        let read = self.drawn(("a screen's pictures", 0), |s| {
+            let disc = s.shown_disc();
+            let element = |w: &Widget| {
                 let bitmap = match (&w.kind, disc) {
                     (Kind::Art { art, .. }, Some(d)) => d.art_bitmap(art),
                     _ => None,
                 };
                 Element::of(w, bitmap)
-            })
-            .collect()
+            };
+            Ok(view.widgets.iter().map(element).collect())
+        });
+        read.and_then(Result::ok).unwrap_or_default()
     }
 
     /// What the retail screen shown holds past its widgets, read once per
@@ -296,8 +297,8 @@ impl UiScreens {
             return None;
         };
         if self.menu.as_ref().is_none_or(|e| !e.tag.eq_ignore_ascii_case(&tag)) {
-            let read = self.disc_of(&tag).and_then(|d| Extras::read(d, &tag));
-            self.menu = read;
+            let read = self.drawn(("what a screen holds", place_of(&tag)), |s| Ok(s.disc_of(&tag).and_then(|d| Extras::read(d, &tag))));
+            self.menu = read.and_then(Result::ok).flatten();
         }
         self.menu.as_ref()
     }
@@ -306,7 +307,7 @@ impl UiScreens {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use boot::ui_kit::view::{Art, Justify, Layer};
+    use crate::app::screen_kit::ui_kit::view::{Art, Justify, Layer};
 
     fn widget(id: &str, kind: Kind) -> Widget {
         Widget {

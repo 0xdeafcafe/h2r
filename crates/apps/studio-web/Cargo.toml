@@ -15,6 +15,13 @@ doc = ["apps/studio-web/web-editor.md"]
 # built by scripts/studio-web.sh. On a native target the crate is empty.
 crate-type = ["cdylib"]
 
+[features]
+default = ["screens"]
+# UI Screens and the HUD, which the game's own code draws
+# (docs/apps/studio-web/web-editor.md, "UI screens"). Without it the page says
+# in their place why they are not there.
+screens = ["studio/web-screens"]
+
 [dependencies]
 # Studio's web build: the shell, the theme and the tag document, without
 # any native part (crates/apps/studio, `web`).

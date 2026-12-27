@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use super::{NO_DISC, fits, open, root_words, same};
+use super::{fits, no_disc, open, root_words, same};
 use crate::app::ui_screens::browse::{self, Browse, Folder, Item, Root};
 use crate::app::ui_screens::gallery::RetailTree;
 use crate::app::{Action, Pick};
@@ -77,7 +77,7 @@ impl List {
                 let shown = found.as_ref().or(tree);
                 self.folder(cx, &now, root, shown, root_words(root), "", 0);
                 if root == Root::Retail && shown.is_none() {
-                    words_in(ui, cx.app.ui_screens.disc_error().unwrap_or(NO_DISC));
+                    words_in(ui, &no_disc(cx.app));
                 }
             }
             if let Some(why) = cx.app.ui_screens.ingame_error() {

@@ -25,7 +25,7 @@
 use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
-use std::io::BufReader;
+use std::io::{BufReader, Read, Seek};
 use std::path::Path;
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -85,23 +85,75 @@ pub struct Fonts {
     files: HashMap<String, Vec<u8>>,
 }
 
-impl Fonts {
-    /// Loads the installed fonts for diagnostics without decoding menu art.
-    pub fn open(iso: &Path) -> Result<Self> {
+/// What a map's file is read with.
+pub trait Bytes: Read + Seek + Send {}
+
+impl<T: Read + Seek + Send> Bytes for T {}
+
+/// A map's file: `length` bytes at `base` of `reader`.
+pub struct MapFile {
+    pub reader: Box<dyn Bytes>,
+    pub base: u64,
+    pub length: u64,
+}
+
+/// The files of a disc its screens are read from: a disc image's
+/// ([`Disc::open`]), or those a browser's page has of one, which have no
+/// path to open.
+pub trait Files {
+    /// The bytes of `name` in the disc's `maps/fonts`.
+    fn font(&mut self, name: &str) -> Result<Vec<u8>>;
+    /// The file of map `name` (without `.map`).
+    fn map(&mut self, name: &str) -> Result<MapFile>;
+}
+
+/// The files of a disc image.
+struct IsoFiles<'a> {
+    iso: &'a Path,
+    disc: xiso::Xiso<BufReader<File>>,
+    entries: Vec<xiso::Entry>,
+}
+
+impl<'a> IsoFiles<'a> {
+    fn open(iso: &'a Path) -> Result<Self> {
         let mut disc = xiso::Xiso::open(BufReader::new(
             File::open(iso).with_context(|| iso.display().to_string())?,
         ))?;
         let entries = disc.entries()?;
-        Self::read(|name| {
-            let entry = entries.iter().find(|entry| entry.path.eq_ignore_ascii_case(name))
-                .ok_or_else(|| anyhow!("{name} is not on the disc"))?;
-            Ok(disc.read(entry)?)
-        })
+        Ok(Self { iso, disc, entries })
     }
 
-    fn read(mut read: impl FnMut(&str) -> Result<Vec<u8>>) -> Result<Self> {
-        let table =
-            String::from_utf8_lossy(&read("/maps/fonts/font_table.txt")?).into_owned();
+    fn find(&self, path: &str) -> Result<xiso::Entry> {
+        let entry = self.entries.iter().find(|e| e.path.eq_ignore_ascii_case(path));
+        entry.cloned().ok_or_else(|| anyhow!("{path} is not on the disc"))
+    }
+}
+
+impl Files for IsoFiles<'_> {
+    fn font(&mut self, name: &str) -> Result<Vec<u8>> {
+        let entry = self.find(&format!("/maps/fonts/{name}"))?;
+        Ok(self.disc.read(&entry)?)
+    }
+
+    fn map(&mut self, name: &str) -> Result<MapFile> {
+        let entry = self.find(&format!("/maps/{name}.map"))?;
+        Ok(MapFile {
+            reader: Box::new(BufReader::new(File::open(self.iso)?)),
+            base: self.disc.partition_offset() + u64::from(entry.sector) * xiso::SECTOR,
+            length: entry.size.into(),
+        })
+    }
+}
+
+impl Fonts {
+    /// Loads the installed fonts for diagnostics without decoding menu art.
+    pub fn open(iso: &Path) -> Result<Self> {
+        Self::read(&mut IsoFiles::open(iso)?)
+    }
+
+    /// The fonts of `files`.
+    pub fn read(files: &mut dyn Files) -> Result<Self> {
+        let table = String::from_utf8_lossy(&files.font("font_table.txt")?).into_owned();
         let table: Vec<String> = table
             .split(['\r', '\n'])
             .filter(|l| !l.trim().is_empty())
@@ -113,7 +165,7 @@ impl Fonts {
                 // As the game opens it: with the bot mark, the Mods
                 // list's marks and, in the message fonts, the superbounce
                 // medals added (`bot_mark::patch`).
-                let raw = read(&format!("/maps/fonts/{name}"))?;
+                let raw = files.font(name)?;
                 let font = crate::bot_mark::patch(name, &raw).unwrap_or(raw);
                 files.insert(name.clone(), font);
             }
@@ -292,7 +344,7 @@ pub struct Disc {
     pub shared: tui::SharedGlobals,
     skins: HashMap<i16, tui::Skin>,
     pub fonts: Fonts,
-    map: RefCell<map::Map<BufReader<File>>>,
+    map: RefCell<map::Map<Box<dyn Bytes>>>,
     files: RefCell<assets::ResourceFiles>,
     images: RefCell<HashMap<(TagId, i16), Option<Image>>>,
     /// Unsaved Studio edits survive a package refresh. Removing an edit
@@ -304,6 +356,9 @@ pub struct Disc {
     /// The screens modals open over, made and drawn once, or why one
     /// could not be.
     openers: RefCell<HashMap<Opener, std::result::Result<Drawn, String>>>,
+    /// Whether a read that runs came to bytes that are not here yet
+    /// ([`Disc::with_lacks`]).
+    lacks: Option<Box<dyn Fn() -> bool + Send>>,
 }
 
 /// Populate only this bitmap's appended slots. Evict a cached miss as
@@ -375,42 +430,27 @@ impl Disc {
     /// `mainmenu.map` has no game shell, so its screens are drawn over
     /// black.
     pub fn open_map(iso: &Path, map: &str) -> Result<Disc> {
-        let mut x = xiso::Xiso::open(BufReader::new(
-            File::open(iso).with_context(|| iso.display().to_string())?,
-        ))?;
-        let part = x.partition_offset();
-        let entries = x.entries()?;
-        let find = |p: &str| {
-            entries
-                .iter()
-                .find(|e| e.path.eq_ignore_ascii_case(p))
-                .cloned()
-                .ok_or_else(|| anyhow!("{p} is not on the disc"))
-        };
-        let fonts = Fonts::read(|path| Ok(x.read(&find(path)?)?))?;
-        let region = |name: &str| -> Result<assets::Region> {
-            let e = find(&format!("/maps/{name}.map"))?;
-            Ok(assets::Region {
-                path: iso.to_path_buf(),
-                base: part + u64::from(e.sector) * xiso::SECTOR,
-                length: e.size.into(),
-            })
-        };
-        let own = region(map)?;
+        Self::open_from(&mut IsoFiles::open(iso)?, map)
+    }
+
+    /// [`Disc::open_map`] from `files`.
+    pub fn open_from(files: &mut dyn Files, map: &str) -> Result<Disc> {
+        let fonts = Fonts::read(files)?;
         let mut res = assets::ResourceFiles::new();
-        res.set(map::ResourceFile::Local, own.clone())?;
+        let own = files.map(map)?;
+        res.set_reader(map::ResourceFile::Local, own.reader, own.base, own.length);
         for (file, name) in [
             (map::ResourceFile::MainMenu, MENU_MAP),
             (map::ResourceFile::Shared, "shared"),
             (map::ResourceFile::SinglePlayerShared, "single_player_shared"),
         ] {
-            if let Ok(r) = region(name) {
-                res.set(file, r)?;
+            if let Ok(r) = files.map(name) {
+                res.set_reader(file, r.reader, r.base, r.length);
             }
         }
-        let mut m =
-            map::Map::from_region(BufReader::new(File::open(iso)?), own.base, own.length)?;
-        let id_of = |m: &map::Map<BufReader<File>>, name: &str| -> Result<TagId> {
+        let own = files.map(map)?;
+        let mut m = map::Map::from_region(own.reader, own.base, own.length)?;
+        let id_of = |m: &map::Map<Box<dyn Bytes>>, name: &str| -> Result<TagId> {
             Ok(m.tag(map::TagQuery::NameInGroup(name, tui::SCREEN))?.id)
         };
         let shell = map.eq_ignore_ascii_case(MENU_MAP);
@@ -461,7 +501,21 @@ impl Disc {
             level_pictures: OnceCell::new(),
             screens: RefCell::new(None),
             openers: RefCell::new(HashMap::new()),
+            lacks: None,
         })
+    }
+
+    /// Asks `lacks` before it keeps what it read: a browser's page has a
+    /// disc's bytes a part at a time, and a read that comes to one that is
+    /// not here sees zeroes, which are not the disc's picture.
+    pub fn with_lacks(mut self, lacks: impl Fn() -> bool + Send + 'static) -> Disc {
+        self.lacks = Some(Box::new(lacks));
+        self
+    }
+
+    /// Whether what was read may be kept.
+    fn whole(&self) -> bool {
+        self.lacks.as_ref().is_none_or(|lacks| !lacks())
     }
 
     /// Image `index` of the bitmap tag `r`, decoded once.
@@ -488,7 +542,9 @@ impl Disc {
                 rgba: l.rgba.get(..n)?.to_vec(),
             })
         })();
-        self.images.borrow_mut().insert((id, index), img.clone());
+        if self.whole() {
+            self.images.borrow_mut().insert((id, index), img.clone());
+        }
         img
     }
 
@@ -732,6 +788,10 @@ impl Disc {
                     all.insert(sc.screen_id, sc);
                 }
             }
+            drop(m);
+            if !self.whole() {
+                return all.remove(&id);
+            }
             *self.screens.borrow_mut() = Some(all);
         }
         self.screens.borrow().as_ref()?.get(&id).cloned()
@@ -861,7 +921,7 @@ impl Disc {
         match *a {
             Art::Solid { .. } => None,
             Art::Level { ref stem } => {
-                let pictures = self.level_pictures.get_or_init(|| {
+                let read = || {
                     let template = crate::mods_screen::page_layout::PICTURE;
                     let unknown_map = self
                         .screen(template.screen_id as i16)
@@ -880,14 +940,19 @@ impl Disc {
                         tags::ui_levels::read_campaign(&mut *map).unwrap_or_default(),
                         unknown_map,
                     )
-                });
-                Some((
-                    tui::TagRef {
-                        group: tui::BITMAP,
-                        id: Some(TagId(*pictures.get(stem)?)),
-                    },
-                    0,
-                ))
+                };
+                let picture = match self.level_pictures.get() {
+                    Some(pictures) => *pictures.get(stem)?,
+                    None => {
+                        let pictures = read();
+                        let picture = pictures.get(stem).copied();
+                        if self.whole() {
+                            let _ = self.level_pictures.set(pictures);
+                        }
+                        picture?
+                    }
+                };
+                Some((tui::TagRef { group: tui::BITMAP, id: Some(TagId(picture)) }, 0))
             }
             Art::Skin { skin, index, image } => {
                 let b = self.skins.get(&skin)?.bitmaps.get(usize::from(index))?;
@@ -1124,7 +1189,9 @@ impl Disc {
             Ok(std::sync::Arc::new((v, c)))
         });
         let d = d.map_err(|e| format!("the opener {}: {e:#}", o.name));
-        self.openers.borrow_mut().insert(*o, d.clone());
+        if self.whole() {
+            self.openers.borrow_mut().insert(*o, d.clone());
+        }
         d.map_err(|e| anyhow!(e))
     }
 

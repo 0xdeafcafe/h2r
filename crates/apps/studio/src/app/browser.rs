@@ -270,6 +270,9 @@ pub mod sky_shelf;
 pub mod terrain;
 pub mod texture_editor;
 pub mod textures;
+/// The game's menus and ours.
+#[cfg(feature = "web-screens")]
+pub mod ui_screens;
 pub mod water;
 pub(crate) mod word_match;
 pub mod working_package;
@@ -331,12 +334,17 @@ mod map_setup;
 mod script_page;
 #[path = "browser/scripts.rs"]
 pub(crate) mod script_files;
+#[cfg(feature = "web-screens")]
+#[path = "browser/screen_kit.rs"]
+pub(crate) mod screen_kit;
 #[path = "browser/side_reads.rs"]
 pub mod side_reads;
 #[path = "browser/structures.rs"]
 mod structures;
 #[path = "browser/tables.rs"]
 mod tables;
+#[path = "browser/ui_page.rs"]
+mod ui_page;
 
 /// What a picture for the GPU is made of.
 pub mod map_pack {
@@ -360,6 +368,8 @@ pub(crate) use navigation::SelectionRevision;
 pub use scripts::{ScriptAction, ScriptsTool};
 pub use shell::Doc;
 pub use tag_doc::{BlockEdit, BlockOp, TagAction, TagDoc, TagWrite};
+#[cfg(feature = "web-screens")]
+pub use ui_screens::Pick;
 pub use working_package::EditChoice;
 
 /// One command. Each does what the native build's of its name does.
@@ -454,6 +464,21 @@ pub enum Action {
     PinDoc(Doc, bool),
     CloseBatch(Option<Doc>, shell::CloseBatch),
     ReopenClosed,
+    /// Show a screen of ours in a state, or one of the game's.
+    #[cfg(feature = "web-screens")]
+    UiPick(Pick),
+    /// Show the pictures of a folder of screens (none: the one picked).
+    #[cfg(feature = "web-screens")]
+    UiBrowse(Option<ui_screens::Browse>),
+    /// A pad press on the screen shown.
+    #[cfg(feature = "web-screens")]
+    UiPress(screen_kit::ui_kit::input::Input),
+    /// Give the visitor the screen's picture and its pieces as JSON.
+    #[cfg(feature = "web-screens")]
+    UiExport,
+    /// Select or edit a piece of the screen shown, revert, save.
+    #[cfg(feature = "web-screens")]
+    UiEdit(ui_screens::edit::EditAction),
     /// Save what is changed of the tags into the package saves go to.
     Save,
     /// Save every open edit.
@@ -566,6 +591,8 @@ pub struct App {
     /// The game type script, which holds the events.
     pub rules: rules_edit::RulesEditor,
     pub game_setup: game_setup::GameSetup,
+    #[cfg(feature = "web-screens")]
+    pub ui_screens: ui_screens::UiScreens,
     /// The level's light, air and water of its own.
     pub pairing: crate::play::Bridge,
     /// Where the panes round the level are.
@@ -744,6 +771,8 @@ impl App {
             disc_waits: Default::default(),
             model_view: Default::default(),
             tables: Default::default(),
+            #[cfg(feature = "web-screens")]
+            ui_screens: Default::default(),
             tag_homes: Default::default(),
             nav: Default::default(),
             doc_trail: Default::default(),
@@ -803,6 +832,9 @@ impl App {
         }
         if let Some(id) = self.front_sound() {
             return self.mixes.get(id).map_or((false, false), |m| m.can());
+        }
+        if self.screens_in_front() {
+            return self.screens_can();
         }
         if let Some(doc) = self.picture_in_front() {
             return self.picture_can(doc);
@@ -1016,6 +1048,7 @@ impl App {
                 }
             }
             Action::Undo | Action::Redo if self.script_in_front() => self.step_rules(action == Action::Undo),
+            Action::Undo | Action::Redo if self.screens_in_front() => self.step_screens(action == Action::Undo),
             Action::Undo | Action::Redo if self.front_page() == shell::Page::Cinematics => {
                 self.run_cinematic(CinematicAction::Undo { redo: action == Action::Redo });
             }
@@ -1166,6 +1199,8 @@ impl App {
                     self.error(why);
                 }
             }
+            #[cfg(feature = "web-screens")]
+            Action::UiPick(_) | Action::UiBrowse(_) | Action::UiPress(_) | Action::UiExport | Action::UiEdit(_) => self.run_screens(action),
             Action::Save => {
                 if let Err(why) = self.save_open_map() {
                     self.error(why);
@@ -1199,6 +1234,9 @@ impl App {
     fn step_doc(&mut self, doc: Doc, undo: bool) {
         if doc == Doc::Rules {
             return self.step_rules(undo);
+        }
+        if doc == Doc::Ui {
+            return self.step_screens(undo);
         }
         if let Doc::Material(id) = doc {
             return self.step_material(id, undo);

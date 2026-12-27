@@ -9,10 +9,10 @@
 //! The picture is still drawn from the disc's map; the moved fields are
 //! read back from the document as [`RetailPlaces`], and the pane's edited
 //! blocks as `RetailBlocks` ([`super::retail_tag`]), and applied before it
-//! is drawn ([`boot::ui_kit::preview::Disc::render_retail_edited`]).
+//! is drawn ([`ui_kit::preview::Disc::render_retail_edited`]).
 
-use boot::ui_kit::preview::{RetailField, RetailPlaces, retail_block, retail_field};
-use boot::ui_kit::view::{View, Widget};
+use crate::app::screen_kit::ui_kit::preview::{RetailField, RetailPlaces, retail_block, retail_field};
+use crate::app::screen_kit::ui_kit::view::{View, Widget};
 use map::TagId;
 
 use super::Change;

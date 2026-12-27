@@ -549,6 +549,11 @@ variant is loaded once per process.
   others at 55%; the frame (flag bit 0) on every row, lit on the focused
   one; text with a drop shadow, button glyphs in the font's own colours.
 
+`Disc::open` reads a disc image. `Disc::open_from` takes the maps and the fonts
+from any `preview::Files`, and `Disc::with_lacks` keeps nothing that was read
+while its bytes were on their way: the browser's Studio opens a disc so
+([web-editor.md](../../apps/studio-web/web-editor.md#ui-screens)).
+
 `Disc::replace_package_art` overlays the UI package's PNGs at the bitmap
 indices assigned by `ui_art::ALL`. For example, `mp_games2` has eleven
 retail images and the package's first icon is image 11. An unsaved

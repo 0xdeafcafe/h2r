@@ -375,6 +375,7 @@ pub fn ours_tree() -> &'static Ours {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::screen_kit::ui_kit;
 
     fn ids(f: &Folder) -> Vec<&str> {
         f.folders.iter().map(|f| f.id.as_str()).collect()
@@ -562,8 +563,8 @@ mod tests {
     #[test]
     fn the_registry_tree_has_every_screen() {
         let o = ours_tree();
-        assert_eq!(o.tree.count(), boot::ui_kit::screens::NAMES.len());
-        for n in boot::ui_kit::screens::NAMES {
+        assert_eq!(o.tree.count(), ui_kit::screens::NAMES.len());
+        for n in ui_kit::screens::NAMES {
             assert!(o.tree.contains(n), "{n}");
             assert!(o.states.contains_key(n));
         }

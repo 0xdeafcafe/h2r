@@ -3,7 +3,7 @@
 //! rect or a text by widget id, sent to the screen's sink.
 //!
 //! - [`ours`]: our screens, whose presentation is `ScreenDoc`s
-//!   (`content/ui/screens/<name>.yaml`, `boot::ui_kit::data`), saved into
+//!   (`content/ui/screens/<name>.yaml`, `ui_kit::data`), saved into
 //!   the checkout the editor was started from.
 //! - [`retail`]: the disc's screens, `wgit` tags of `mainmenu.map` or of
 //!   the open level ([`super::ingame`]), edited
@@ -22,11 +22,13 @@ pub mod retail_tag;
 use std::collections::BTreeMap;
 
 use anyhow::{Context as _, Result};
-use boot::ui_kit::animation::{AnimatedView, Phase, Transition};
-use boot::ui_kit::preview::{self, Canvas, RetailBlocks, RetailEdits, RetailPlaces};
-use boot::ui_kit::view::{View, Widget};
+use crate::app::art_reads::READING;
+use crate::app::screen_kit::ui_kit;
+use crate::app::screen_kit::ui_kit::animation::{AnimatedView, Phase, Transition};
+use crate::app::screen_kit::ui_kit::preview::{self, Canvas, RetailBlocks, RetailEdits, RetailPlaces};
+use crate::app::screen_kit::ui_kit::view::{View, Widget};
 
-use super::{Pick, UiScreens};
+use super::{Pick, UiScreens, place_of};
 use crate::App;
 
 /// What an edit sets on a widget, in UI units (640 by 480, origin at the
@@ -342,9 +344,11 @@ impl UiScreens {
     /// Retail screen `tag`'s widgets as the disc has them (pane
     /// [`retail::PANE`]).
     pub(super) fn retail_base_view(&mut self, tag: &str) -> Result<View, String> {
-        let d = self.disc_of(tag).ok_or("retail screens need the disc")?;
-        d.retail_view(&retail_pick(tag, None), &RetailPlaces::new())
-            .map_err(|e| format!("{tag}: {e:#}"))
+        let read = self.drawn(("a screen's own widgets", place_of(&tag)), |s| {
+            let d = s.disc_of(tag).context("retail screens need the disc")?;
+            d.retail_view(&retail_pick(tag, None), &RetailPlaces::new())
+        });
+        read.ok_or(READING)?.map_err(|e| format!("{tag}: {e:#}"))
     }
 
     /// The edited docs our screens are drawn with.
@@ -585,7 +589,7 @@ impl App {
             }
             EditAction::SetListRows { rows } => {
                 retail_tag::retail_only(&pick, "setting a list's rows")?;
-                let max = boot::ui_kit::retail_edits::MAX_ROWS;
+                let max = ui_kit::retail_edits::MAX_ROWS;
                 if !(1..=max).contains(&rows) {
                     return Err(format!("rows: {rows} is not 1 to {max}"));
                 }
@@ -630,6 +634,12 @@ impl App {
                     let written = self.ui_save_ours()?;
                     Ok(Some(match written.len() {
                         0 => "no edits of our screens to save".to_owned(),
+                        #[cfg(not(feature = "native"))]
+                        n => format!(
+                            "kept {n} changed screen{} in this browser: Export gives you a screen's file",
+                            if n == 1 { "" } else { "s" }
+                        ),
+                        #[cfg(feature = "native")]
                         n => format!(
                             "saved {n} screen file{}: {}",
                             if n == 1 { "" } else { "s" },

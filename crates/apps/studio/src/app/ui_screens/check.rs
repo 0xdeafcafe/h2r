@@ -4,15 +4,15 @@
 //! `ui.check` and `check.run` over every screen and state.
 
 use anyhow::{Context as _, Result, bail};
-use boot::ui_kit::findings::{self, StateReport};
-use boot::ui_kit::preview;
-use boot::ui_kit::screens;
+use crate::app::screen_kit::ui_kit::findings::{self, StateReport};
+use crate::app::screen_kit::ui_kit::preview;
+use crate::app::screen_kit::ui_kit::screens;
 
 use super::{UiScreens, edit, presented};
 
 impl UiScreens {
     /// Screen `screen` in state `state`: every check's findings
-    /// (`boot::ui_kit::findings::of_state`), with the unsaved edits.
+    /// (`ui_kit::findings::of_state`), with the unsaved edits.
     pub fn check_state(&mut self, screen: &str, state: &str) -> Result<StateReport> {
         let docs = self.shown_docs();
         let disc = self.disc();

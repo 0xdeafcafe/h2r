@@ -6,10 +6,11 @@
 //! `shared.map` holds one of each. The tool reads the open level's, which
 //! is the copy an edit changes, and `shared.map`'s with no level open.
 
-use boot::ui_kit::preview::{Disc, MENU_MAP};
+use crate::app::screen_kit::ui_kit::preview::{Disc, MENU_MAP};
 
 use super::{Pick, UiScreens};
 use crate::App;
+use crate::app::art_reads::is_reading;
 
 /// The map read with no level open.
 pub const SHARED_MAP: &str = "shared";
@@ -50,11 +51,20 @@ impl UiScreens {
 
     fn ingame_disc(&mut self) -> Option<&Disc> {
         if self.ingame.disc.is_none() {
-            let iso = self.disc_path.as_deref()?;
+            let files = self.files.clone()?;
             let map = self.ingame.map();
-            self.ingame.disc = Some(Disc::open_map(iso, map).map_err(|e| format!("{map}.map: {e:#}")));
+            let read = files.read(("the in-game map", 0), || files.open(map)).map_err(|why| format!("{map}.map: {why}"));
+            // Its bytes may be on their way: what was read then is not the disc's.
+            if !files.lacks() && !read.as_ref().is_err_and(|why| is_reading(why)) {
+                self.ingame.disc = Some(read);
+            }
         }
         self.ingame.disc.as_ref()?.as_ref().ok()
+    }
+
+    /// Whether the bytes its map opens from are on their way.
+    pub(super) fn ingame_reading(&self) -> bool {
+        self.files.is_some() && self.ingame.disc.is_none()
     }
 
     /// Whether `tag` is a screen `mainmenu.map` lacks and the in-game map
@@ -117,11 +127,11 @@ impl App {
     /// The in-game screens come from the open level when the disc has it.
     /// A name to compare, so the tool calls it every frame.
     pub fn sync_ui_level(&mut self) {
-        let level = self
-            .loaded_map()
-            .filter(|m| !NOT_LEVELS.iter().any(|n| n.eq_ignore_ascii_case(m)))
-            .filter(|m| self.maps().iter().any(|have| have.eq_ignore_ascii_case(m)))
-            .map(str::to_owned);
+        let level = self.loaded_map().filter(|m| !NOT_LEVELS.iter().any(|n| n.eq_ignore_ascii_case(m)));
+        // The browser's open map is always one of its disc's.
+        #[cfg(feature = "native")]
+        let level = level.filter(|m| self.maps().iter().any(|have| have.eq_ignore_ascii_case(m)));
+        let level = level.map(str::to_owned);
         if self.ui_screens.set_level(level.as_deref())
             && let Some(Pick::Retail { tag, .. }) = self.ui_screens.pick.clone()
         {

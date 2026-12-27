@@ -85,6 +85,7 @@ impl Waits {
 
 /// The open map's files, read in the frame that asks. It holds nothing of
 /// the app, so a read can fill what the app keeps.
+#[derive(Clone)]
 pub(crate) struct Disc {
     from: Option<DiscBytes>,
     waits: Waits,

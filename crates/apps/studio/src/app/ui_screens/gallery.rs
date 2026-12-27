@@ -6,20 +6,29 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
-use boot::ui_kit::preview::{self, Canvas, Disc, Retail};
-use boot::ui_kit::screens;
+use timeline::host_clock::Instant;
+
+use crate::app::screen_kit::ui_kit;
+use crate::app::screen_kit::ui_kit::preview::{self, Canvas, Disc, Retail};
+use crate::app::screen_kit::ui_kit::screens;
 
 use super::browse::{self, Browse, Folder, Item, Ours, Root};
-use super::{Pick, UiScreens};
+use super::{Pick, UiScreens, place_of};
+use crate::app::map_pack::Picture;
 
 /// A thumbnail fits in this many pixels (half the screen).
 pub const THUMB: [u32; 2] = [320, 240];
 
-/// Thumbnails kept before those off screen are dropped.
-const KEEP: usize = 512;
+/// Thumbnails kept before those off screen are dropped: in the browser about
+/// 40 MiB of a page's memory.
+pub const KEEP: usize = if cfg!(feature = "native") { 512 } else { 128 };
+
+/// Thumbnails whose bytes of the disc are asked for in one frame, so that they
+/// come together.
+const LACKING: usize = 8;
 
 /// One preview in the grid.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,7 +52,7 @@ pub struct Thumb {
     /// Bumped on every draw, so a texture knows to upload.
     pub id: u64,
     /// At most [`THUMB`]; none when the screen did not draw.
-    pub canvas: Option<Canvas>,
+    pub canvas: Option<Arc<Picture>>,
     pub findings: usize,
     /// Each finding's line (`layout: ...`, `consistency: ...`).
     pub found: Vec<String>,
@@ -200,7 +209,7 @@ impl UiScreens {
     /// Returns how many it drew.
     pub fn draw_thumbs(&mut self, wanted: &[Pick], budget: Duration) -> usize {
         let start = Instant::now();
-        let mut n = 0;
+        let (mut n, mut lacking) = (0, 0);
         for pick in wanted {
             if self.gallery.thumbs.contains_key(pick) {
                 continue;
@@ -211,16 +220,26 @@ impl UiScreens {
             if self.gallery.thumbs.len() >= KEEP {
                 self.gallery.thumbs.retain(|p, _| wanted.contains(p));
             }
+            let made = self.drawn(("a small screen", place_of(pick)), |s| {
+                let disc = match pick {
+                    Pick::Retail { tag, .. } => s.disc_of(tag),
+                    Pick::Native { .. } => s.disc(),
+                };
+                render_thumb(disc, pick)
+            });
+            let Some(made) = made else {
+                lacking += 1;
+                if lacking == LACKING {
+                    break;
+                }
+                continue;
+            };
             self.gallery.drawn += 1;
             let id = self.gallery.drawn;
-            let disc = match pick {
-                Pick::Retail { tag, .. } => self.disc_of(tag),
-                Pick::Native { .. } => self.disc(),
-            };
-            let thumb = match render_thumb(disc, pick) {
+            let thumb = match made {
                 Ok((canvas, found, checked)) => Thumb {
                     id,
-                    canvas: Some(canvas),
+                    canvas: Some(Arc::new(Picture { width: canvas.width, height: canvas.height, rgba: canvas.rgba })),
                     findings: found.len(),
                     found,
                     checked,
@@ -246,14 +265,20 @@ impl UiScreens {
     pub fn sheet(&mut self, tiles: &[Tile], columns: usize) -> (Canvas, Vec<SheetTile>) {
         let picks: Vec<Pick> = tiles.iter().map(|t| t.pick.clone()).collect();
         self.draw_thumbs(&picks, Duration::MAX);
+        let canvas = |t: &Tile| {
+            let drawn = self.gallery.thumb(&t.pick)?.canvas.as_ref()?;
+            Some(Canvas { width: drawn.width, height: drawn.height, rgba: drawn.rgba.clone() })
+        };
+        let canvases: Vec<Option<Canvas>> = tiles.iter().map(canvas).collect();
         let cells: Vec<Cell> = tiles
             .iter()
-            .map(|t| {
+            .zip(&canvases)
+            .map(|(t, canvas)| {
                 let th = self.gallery.thumb(&t.pick);
                 Cell {
                     label: t.label.clone(),
                     findings: th.map_or(0, |t| t.findings),
-                    canvas: th.and_then(|t| t.canvas.as_ref()),
+                    canvas: canvas.as_ref(),
                 }
             })
             .collect();
@@ -310,7 +335,7 @@ fn render_thumb(disc: Option<&Disc>, pick: &Pick) -> Result<(Canvas, Vec<String>
             };
             let src = from.source();
             let view = from.view(&spec, state)?;
-            let found = boot::ui_kit::findings::of_state(&from, &spec, &view)?
+            let found = ui_kit::findings::of_state(&from, &spec, &view)?
                 .findings
                 .iter()
                 .map(ToString::to_string)

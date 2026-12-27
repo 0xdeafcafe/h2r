@@ -1,6 +1,6 @@
 # Main menu editing in Studio
 
-Status: Built. Elements of `mainmenu.map`'s screens and of the in-game screens read and edit, and the 3D scene draws the menu's level and characters.
+Status: Built, but for the 3D scene in the browser. Elements of `mainmenu.map`'s screens and of the in-game screens read and edit, and the 3D scene draws the menu's level and characters.
 Code: `crates/apps/studio/src/app/ui_screens/menu.rs` (`Element`, `Extras`, `UiScreens::menu_elements`), `crates/apps/studio/src/app/ui_screens/scene.rs` (`SceneView`, `App::menu_scene_step`), `crates/apps/studio/src/app/ui_screens/scene_stage.rs` (`Stage`), `crates/extensions/game-core/src/ui_kit/preview/scene.rs` (`Disc::render_retail_scene`), `crates/apps/studio/src/app/ui_screens/ingame.rs` (`UiScreens::map_of`, `App::sync_ui_level`), `crates/apps/studio/src/api/menu.rs` (`menu.read`, `menu.set`, `menu.scene`), `crates/apps/studio/src/ui/screens/ui_screens/about.rs` (the page's **3D scene**). Tests: the `tests` modules of these files.
 Switch: **3D scene > Show it** beside a screen on the UI screens page, off when Studio opens.
 
