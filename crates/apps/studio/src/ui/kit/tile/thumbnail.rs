@@ -91,13 +91,8 @@ pub(crate) fn thumb_row(ui: &Ui, id: &str, r: ThumbRow<'_>) -> ThumbHit {
         let (a, end) = ([left, top], [left + THUMB_PICTURE, top + THUMB_PICTURE]);
         fill(&dl, a, end, t::WELL);
         match thumb {
-            RowThumb::Image(tex) => ui.get_window_draw_list().add_image(
-                tex,
-                a,
-                end,
-                [0.0; 2],
-                [1.0; 2],
-                theme::ink(theme::IMAGE),
+                        RowThumb::Image(tex) => crate::ui::kit::card::picture::part(
+                ui, tex, [a, end], [[0.0; 2], [1.0; 2]], theme::ink(theme::IMAGE),
             ),
             RowThumb::Glyph(glyph, colour) => {
                 let _icon = theme::icon_size(ui, size::ICON);

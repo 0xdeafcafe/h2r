@@ -195,31 +195,13 @@ pub(super) fn shown() -> Option<super::card::Shown> {
 /// A square picture of the product's own (its mark) with its top left at
 /// `at`, `side` points wide.
 pub(crate) fn mark(ui: &Ui, picture: TextureId, at: [f32; 2], side: f32) {
-    ui.get_window_draw_list().add_image(
-        picture,
-        at,
-        [at[0] + side, at[1] + side],
-        [0.0; 2],
-        [1.0; 2],
-        crate::theme::IMAGE,
-    );
+    part(ui, picture, at, [at[0] + side, at[1] + side], [0.0; 2], [1.0; 2]);
 }
 
 /// `picture`, `[pw, ph]` of its own pixels, in the middle of `[w, h]` at
 /// the cursor: as big as it fits, up to twice its own size.
 pub(crate) fn fitted(ui: &Ui, picture: TextureId, [pw, ph]: [f32; 2], [w, h]: [f32; 2]) {
-    let [x, y] = ui.cursor_screen_pos();
-    let fit = (w / pw.max(1.0)).min(h / ph.max(1.0)).min(2.0);
-    let [pw, ph] = [pw * fit, ph * fit];
-    let at = [(x + (w - pw) * 0.5).round(), (y + (h - ph) * 0.5).round()];
-    ui.get_window_draw_list().add_image(
-        picture,
-        at,
-        [at[0] + pw, at[1] + ph],
-        [0.0; 2],
-        [1.0; 2],
-        crate::theme::IMAGE,
-    );
+    super::card::picture::fitted(ui, picture, [pw, ph], [ui.cursor_screen_pos(), [w, h]], 2.0, crate::theme::IMAGE);
 }
 
 /// The part of `picture` from `from` to `to`, each a share of it, over
@@ -232,8 +214,7 @@ pub(crate) fn part(
     from: [f32; 2],
     to: [f32; 2],
 ) {
-    ui.get_window_draw_list()
-        .add_image(picture, a, b, from, to, crate::theme::IMAGE);
+    super::card::picture::part(ui, picture, [a, b], [from, to], crate::theme::IMAGE);
 }
 
 /// Snap the top left and the extent to the framebuffer's pixel grid.

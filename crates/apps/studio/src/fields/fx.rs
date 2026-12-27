@@ -277,11 +277,7 @@ impl Canvas {
             origin,
             size: [width, height],
         };
-        let dl = ui.get_window_draw_list();
-        dl.add_rect(origin, c.corner(), theme::WELL)
-            .rounding(theme::CONTROL_R)
-            .filled(true)
-            .build();
+        crate::ui::kit::card::picture::frame(ui, [origin, c.corner()], theme::WELL, None);
         (c, hovered, active)
     }
     pub(super) fn corner(self) -> [f32; 2] {

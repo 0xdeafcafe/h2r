@@ -421,6 +421,30 @@ impl<'a> ListRow<'a> {
         self.draw_with_width(ui, ui.content_region_avail()[0].max(1.0))
     }
 
+    /// A compact picture at the start of the row and its name beside it.
+    /// The picture slot stays the same size while the texture uploads.
+    pub(crate) fn draw_picture(self, ui: &Ui, picture: Option<TextureId>, side: f32, ink: [f32; 4]) -> bool {
+        let words = self.row.words;
+        let height = self.height;
+        let picked = {
+            let _text = ui.push_style_color(StyleColor::Text, theme::FLAT_BUTTON);
+            self.draw(ui)
+        };
+        if !ui.is_item_visible() {
+            return picked;
+        }
+        let [x, y] = ui.item_rect_min();
+        if let Some(picture) = picture {
+            let top = mid(y, height, side);
+            super::card::picture::part(ui, picture, [[x, top], [x + side, top + side]], [[0.0; 2], [1.0; 2]], theme::IMAGE);
+        }
+        let left = x + side + theme::space().item_inner_spacing[0];
+        let room = (ui.item_rect_max()[0] - left).max(0.0);
+        let shown = super::overlay::fit_text(ui, words, room);
+        theme::paint().add_text([left, mid(y, height, ui.text_line_height())], ink, &shown);
+        picked
+    }
+
     fn draw_with_width(mut self, ui: &Ui, width: f32) -> bool {
         self.row.focused = ui.is_window_focused();
         self.row.show_sized(ui, width, self.height, Some(self.flags)).clicked

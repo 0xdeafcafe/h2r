@@ -213,7 +213,7 @@ impl Wells {
         };
         let Some(picture) = picture else { return false };
         if self.visual.is_cold(app, &picture) && cold(&mut self.loading) {
-            Visual::loading(ui, h);
+            crate::ui::kit::card::picture::loading(ui, h);
         } else {
             self.visual.draw_in_well(ui, app, &picture, gpu, pictures, "command-pane", h);
         }

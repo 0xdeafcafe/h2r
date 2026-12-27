@@ -3,6 +3,7 @@
 use super::*;
 use crate::app::fx::render::{Batch, Look};
 use crate::theme::icon;
+use crate::ui::kit::card::picture;
 use crate::ui::map_list::MapListUi;
 
 /// Behind the particles (sRGB-encoded, as the picture).
@@ -59,11 +60,10 @@ impl FxUi {
                 };
                 let [x, y] = ui.cursor_screen_pos();
                 ui.dummy(size);
-                let dl = ui.get_window_draw_list();
-                dl.add_rect([x, y], [x + size[0], y + size[1]], theme::RULE_STRONG).rounding(theme::CONTAINER_R).filled(true).build();
+                picture::frame(ui, [[x, y], [x + size[0], y + size[1]]], theme::RULE_STRONG, None);
                 let (side, middle) = (0.92 * size[1], x + 0.5 * size[0]);
                 let top = y + 0.04 * size[1];
-                dl.add_image(tex, [middle - side * 0.5, top], [middle + side * 0.5, top + side], [0., 0.], [1., 1.], tint);
+                picture::part(ui, tex, [[middle - side * 0.5, top], [middle + side * 0.5, top + side]], [[0.0; 2], [1.0; 2]], tint);
                 ui.text_disabled("Decal · midpoint tint on grey");
             }
             _ => {}
@@ -121,8 +121,7 @@ impl FxUi {
             r.drawn = Some(key);
         }
         let corner = [x + room[0], y + room[1]];
-        let all = dear_imgui_rs::DrawFlags::ROUND_ALL;
-        ui.get_window_draw_list().add_image_rounded(r.id.texture_id(), [x, y], corner, [0.0, 0.0], [1.0, 1.0], [1.0; 4], theme::CONTAINER_R, all);
+        picture::part(ui, r.id.texture_id(), [[x, y], corner], [[0.0; 2], [1.0; 2]], theme::IMAGE);
         match refused {
             Some(why) => ui.text_wrapped(why),
             None => ui.text_disabled("GPU particles · studio motion · unlit"),

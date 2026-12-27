@@ -27,7 +27,7 @@ use crate::play::input::{Frame, PadSample};
 use crate::play::picture::{Frame as PictureFrame, Picture, State, Stats, SurfaceFrame, SurfacePair};
 use crate::play::possession;
 use crate::theme;
-use crate::ui::kit::{tips, touch};
+use crate::ui::kit::{card::picture, tips, touch};
 use crate::viewport::{GizmoSurface, Gpu, Pointer, Press, ViewportView, World};
 
 struct Texture {
@@ -558,12 +558,12 @@ fn draw_picture(ui: &Ui, texture: TextureId, origin: [f32; 2], size: [f32; 2], u
     use crate::play::predict::GRID;
     touch::aside(ui, || touch::touch(ui, "##game-view-picture", size, &tips::Tip::new("Game", "Click to play it from here. Escape gives the mouse and keys back")));
     let end = [origin[0] + size[0], origin[1] + size[1]];
-    let list = ui.get_window_draw_list();
     let Some(grid) = warp.filter(|g| g.len() == (GRID + 1) * (GRID + 1)) else {
-        list.add_image(texture, origin, end, [uv[0], uv[1]], [uv[2], uv[3]], theme::IMAGE);
+        picture::part(ui, texture, [origin, end], [[uv[0], uv[1]], [uv[2], uv[3]]], theme::IMAGE);
         return;
     };
-    list.add_rect(origin, end, theme::PICTURE_BACKING).filled(true).build();
+    picture::frame(ui, [origin, end], theme::PICTURE_BACKING, None);
+    let list = ui.get_window_draw_list();
     let _clip = list.push_clip_rect(origin, end, true);
     let at = |i: usize, j: usize| [origin[0] + size[0] * i as f32 / GRID as f32, origin[1] + size[1] * j as f32 / GRID as f32];
     for j in 0..GRID {

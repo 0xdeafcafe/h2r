@@ -3,7 +3,9 @@
 //! picture that is never stretched with its name under it, as the Start
 //! Page lists levels.
 
+pub(crate) mod captioned;
 pub(crate) mod level;
+pub(crate) mod picture;
 
 use dear_imgui_rs::{TextureId, Ui};
 
@@ -42,9 +44,21 @@ pub(crate) fn cover_uv(size: [u32; 2], room: [f32; 2], focus: [f32; 2]) -> ([f32
 }
 
 /// Draw a picture over `a`..`b`, filled as [`cover_uv`] says.
-pub(crate) fn cover(ui: &Ui, (picture, size): Shown, a: [f32; 2], b: [f32; 2], focus: [f32; 2]) {
+pub(crate) fn cover(ui: &Ui, (texture, size): Shown, a: [f32; 2], b: [f32; 2], focus: [f32; 2]) {
     let (from, to) = cover_uv(size, [b[0] - a[0], b[1] - a[1]], focus);
-    ui.get_window_draw_list().add_image(picture, a, b, from, to, theme::ink([1.0; 4]));
+    picture::part(ui, texture, [a, b], [from, to], theme::ink([1.0; 4]));
+}
+
+/// A square application mark with a quiet inset plate while it uploads.
+pub(crate) fn mark(ui: &Ui, picture: Option<TextureId>, side: f32) {
+    let [x, y] = ui.cursor_screen_pos().map(f32::round);
+    ui.dummy([side, side]);
+    if let Some(picture) = picture {
+        self::picture::part(ui, picture, [[x, y], [x + side, y + side]], [[0.0; 2], [1.0; 2]], theme::IMAGE);
+    } else {
+        let inset = side * 0.1;
+        fill(&theme::paint(), [x + inset, y + inset], [x + side - inset, y + side - inset], theme::BG);
+    }
 }
 
 /// A level by its picture: the picture alone, or with its name under it as

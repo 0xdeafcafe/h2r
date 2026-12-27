@@ -8,6 +8,7 @@
 
 use super::*;
 use crate::app::stage_light::{self, AMBIENT_MAX, EXPOSURE, FILL_MAX, KEY_MAX, Lamp, PRESETS, RIM_MAX, Rig};
+use crate::ui::kit::card::picture;
 use crate::ui::kit::tips;
 use crate::ui::kit::drawer::Act;
 use crate::ui::kit::tile::Thumb;
@@ -116,10 +117,10 @@ fn presets(ui: &Ui, app: &mut App, st: &mut PoseUi, gpu: &mut Gpu<'_>) {
     let scale = ui.io().display_framebuffer_scale()[0].max(1.0);
     let px = (TILE * scale).round() as u32;
     let ids = sphere_textures(gpu, &mut st.light_tiles, &rigs, px);
-    let picked = crate::ui::kit::tile::thumbnail_grid(ui, &tiles, on, [TILE, TILE], |dl, i, a, b| {
-        dl.add_rect(a, b, theme::STAGE).filled(true).build();
+    let picked = crate::ui::kit::tile::thumbnail_grid(ui, &tiles, on, [TILE, TILE], |_, i, a, b| {
+        picture::frame(ui, [a, b], theme::STAGE, None);
         if let Some(Some(id)) = ids.get(i) {
-            ui.get_window_draw_list().add_image(id.texture_id(), a, b, [0.0; 2], [1.0; 2], theme::IMAGE);
+            picture::part(ui, id.texture_id(), [a, b], [[0.0; 2], [1.0; 2]], theme::IMAGE);
         }
     });
     match picked {

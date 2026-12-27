@@ -55,7 +55,10 @@ use crate::app::App;
 use crate::app::map_pack::Picture;
 use crate::app::shortcuts::{self, Command};
 use crate::theme::{self, ButtonKind, Fonts};
-use crate::ui::kit::tips;
+use crate::ui::kit::card::captioned::Captioned;
+#[cfg(test)]
+use crate::ui::kit::card::cover_uv;
+use crate::ui::kit::tips::{self, Tip};
 use crate::viewport::Gpu;
 
 /// The popup's title and id.
@@ -71,6 +74,7 @@ pub(crate) const CAPTION: &str = "Not this .ASS again";
 /// The caption's size in the full-size card, SemiBold.
 const CAPTION_SIZE: f32 = 18.0;
 /// The thinnest band the drawer's small card keeps.
+#[cfg(test)]
 const CAPTION_MIN_H: f32 = 16.0;
 
 /// The bundled photo. The card centre-crops it to 1:2 at display time.
@@ -160,43 +164,11 @@ pub(super) fn upload(gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
     MARK.with(|t| t.set(pictures.held("about:ick")));
 }
 
-/// The part of a `w` x `h` picture that covers a 1:2 frame, centred:
-/// `(uv_min, uv_max)`.
-fn cover_uv(w: f32, h: f32) -> ([f32; 2], [f32; 2]) {
-    let frame = FRAME_W / FRAME_H;
-    if w <= 0.0 || h <= 0.0 {
-        return ([0.0; 2], [1.0; 2]);
-    }
-    let aspect = w / h;
-    if aspect > frame {
-        // Wider than the frame: crop the sides.
-        let keep = frame / aspect;
-        ([(1.0 - keep) * 0.5, 0.0], [(1.0 + keep) * 0.5, 1.0])
-    } else {
-        // Taller: crop the top and bottom.
-        let keep = aspect / frame;
-        ([0.0, (1.0 - keep) * 0.5], [1.0, (1.0 + keep) * 0.5])
-    }
-}
+const PHOTO_CARD: Captioned = Captioned { picture_size: [FRAME_W, FRAME_H], band: CAPTION_H, font: CAPTION_SIZE };
 
-/// The card [`photo_card`] draws `height` points tall: `(width, photo,
-/// band)`, the photo exactly twice as tall as wide in whole points, the
-/// caption band the rest.
+/// The About photograph's width, image and caption heights at `height`.
 pub(crate) fn card(height: f32) -> (f32, f32, f32) {
-    let band = (CAPTION_H * height / COLUMN_H).round().max(CAPTION_MIN_H).min(height * 0.5);
-    let width = ((height - band) * FRAME_W / FRAME_H).floor().max(1.0);
-    let photo = width * FRAME_H / FRAME_W;
-    (width, photo, height - photo)
-}
-
-/// The caption's size for a card `width` points wide with a `band`
-/// point band: [`CAPTION_SIZE`] at full size, smaller where the line
-/// would cross the card's edges or fill the band.
-fn caption_size(width: f32, band: f32, measured: f32) -> f32 {
-    let room = (width - 2.0 * (8.0 * width / FRAME_W).max(3.0)).max(1.0);
-    let scale = width / FRAME_W;
-    let fit = if measured > 0.0 { CAPTION_SIZE * room / measured } else { CAPTION_SIZE };
-    (CAPTION_SIZE * scale).max(9.0).min(fit).min(band * 0.62)
+    PHOTO_CARD.measure(height)
 }
 
 /// The Problems drawer always draws the bundled card.
@@ -209,42 +181,9 @@ pub(crate) fn ass_error(ui: &Ui, height: f32) {
 /// bordered card `height` points tall ([`card`] gives its width; the About
 /// window's is [`COLUMN_H`]).
 fn photo_card(ui: &Ui, height: f32, texture: Option<TextureId>, picture: Option<&Arc<Picture>>) {
-    let (w, photo_h, band) = card(height);
-    let [x, y] = ui.cursor_screen_pos().map(f32::round);
-    ui.dummy([w, height]);
-    let hovered = ui.is_item_hovered();
-    let (a, b) = ([x, y], [x + w, y + height]);
-    let split = y + photo_h;
-    let dl = ui.get_window_draw_list();
-    let radius = theme::CONTAINER_R;
-    let clip = dl.push_clip_rect(a, b, true);
-    match (texture, picture) {
-        (Some(tex), Some(p)) => {
-            let (uv0, uv1) = cover_uv(p.width as f32, p.height as f32);
-            dl.add_image_rounded(tex, a, [b[0], split], uv0, uv1, theme::IMAGE, radius, dear_imgui_rs::DrawFlags::ROUND_TOP);
-        }
-        // The frame before the upload, or no picture.
-        _ => dl.add_rect(a, [b[0], split], theme::CANVAS).rounding(radius).flags(dear_imgui_rs::DrawFlags::ROUND_TOP).filled(true).build(),
-    }
-    dl.add_rect([x, split], b, theme::BG).rounding(radius).flags(dear_imgui_rs::DrawFlags::ROUND_BOTTOM).filled(true).build();
-    {
-        let measured = {
-            let _font = theme::push_title_at(ui, CAPTION_SIZE);
-            ui.calc_text_size(CAPTION)[0]
-        };
-        let _font = theme::push_title_at(ui, caption_size(w, band, measured));
-        let size = ui.calc_text_size(CAPTION);
-        let at = [(x + (w - size[0]) * 0.5).round(), (split + (band - size[1]) * 0.5).round()];
-        dl.add_text(at, theme::TEXT, CAPTION);
-    }
-    // The rule between photo and band, then the card's edge, both inside it.
-    dl.add_line([x, split + 0.5], [b[0], split + 0.5], theme::CONTROL_BORDER).build();
-    dl.add_rect([x + 0.5, y + 0.5], [b[0] - 0.5, b[1] - 0.5], theme::CONTROL_BORDER).rounding(radius).thickness(1.0).build();
-    drop(clip);
-    drop(dl);
-    if hovered {
-        ui.tooltip_text("After the Halo 2 Editing Kit's \".ASS Error!\" report: .ass was its export format");
-    }
+    let picture = texture.zip(picture).map(|(tex, pic)| (tex, [pic.width, pic.height]));
+    let tip = Tip::new("About photo", "After the Halo 2 Editing Kit's \".ASS Error!\" report: .ass was its export format");
+    PHOTO_CARD.show(ui, height, picture, CAPTION, &tip);
 }
 
 /// The mark for the title row, once it is on the GPU.
@@ -254,19 +193,7 @@ pub(super) fn title_mark() -> Option<TextureId> {
 
 /// ick's mark, `size` points square (a plain plate before the upload).
 fn mark_image(ui: &Ui, size: f32) {
-    let [x, y] = ui.cursor_screen_pos().map(f32::round);
-    ui.dummy([size, size]);
-    let dl = ui.get_window_draw_list();
-    match MARK.with(Cell::get) {
-        Some(tex) => dl.add_image(tex, [x, y], [x + size, y + size], [0.0; 2], [1.0; 2], theme::IMAGE),
-        None => {
-            let inset = size * 0.1;
-            dl.add_rect([x + inset, y + inset], [x + size - inset, y + size - inset], theme::BG)
-                .rounding(size * 0.18)
-                .filled(true)
-                .build();
-        }
-    }
+    crate::ui::kit::card::mark(ui, MARK.with(Cell::get), size);
 }
 
 /// What the build is, a row each: `(label, value)`. The commit, branch
@@ -400,11 +327,11 @@ mod tests {
         let p = photo().expect("assets/about/ass.jpg is a JPEG, not an LFS pointer");
         assert!(p.width > 0 && p.height > 0);
         // The expected 480 x 960 fills the frame whole.
-        assert_eq!(cover_uv(480.0, 960.0), ([0.0, 0.0], [1.0, 1.0]));
+        assert_eq!(cover_uv([480, 960], [FRAME_W, FRAME_H], [0.5; 2]), ([0.0, 0.0], [1.0, 1.0]));
         // A square crops its sides to the middle half.
-        assert_eq!(cover_uv(100.0, 100.0), ([0.25, 0.0], [0.75, 1.0]));
+        assert_eq!(cover_uv([100, 100], [FRAME_W, FRAME_H], [0.5; 2]), ([0.25, 0.0], [0.75, 1.0]));
         // A taller one crops top and bottom.
-        assert_eq!(cover_uv(100.0, 400.0), ([0.0, 0.25], [1.0, 0.75]));
+        assert_eq!(cover_uv([100, 400], [FRAME_W, FRAME_H], [0.5; 2]), ([0.0, 0.25], [1.0, 0.75]));
     }
 
     #[test]
@@ -423,13 +350,13 @@ mod tests {
     #[test]
     fn the_caption_fits_its_card() {
         // Full size it is the design size when the line fits.
-        assert_eq!(caption_size(FRAME_W, CAPTION_H, 180.0), CAPTION_SIZE);
+        assert_eq!(PHOTO_CARD.caption_size(FRAME_W, CAPTION_H, 180.0), CAPTION_SIZE);
         // A line too wide for the card shrinks until it fits.
-        let s = caption_size(FRAME_W, CAPTION_H, 300.0);
+        let s = PHOTO_CARD.caption_size(FRAME_W, CAPTION_H, 300.0);
         assert!(s < CAPTION_SIZE && 300.0 * s / CAPTION_SIZE <= FRAME_W - 16.0, "{s}");
         // A small card never lets the line cross its edges.
         let (w, _, band) = card(100.0);
-        let s = caption_size(w, band, 180.0);
+        let s = PHOTO_CARD.caption_size(w, band, 180.0);
         assert!(180.0 * s / CAPTION_SIZE <= w, "{s} in {w}");
     }
 }

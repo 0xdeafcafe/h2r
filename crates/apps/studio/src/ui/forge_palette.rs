@@ -209,25 +209,11 @@ impl Palette {
                 let selected = app.forge_variants.armed.as_ref().is_some_and(|(a, r)| a == &asset && r == row);
                 let id = format!("{name}##{}", row["asset"].as_str().unwrap_or(""));
                 let _disabled = theme::off_if(ui, blocked, "Controls cannot be placed from here");
-                let picked = {
-                    // Keep the full accessible label while painting it beside the thumbnail.
-                    let _text = ui.push_style_color(dear_imgui_rs::StyleColor::Text, [0.; 4]);
-                    crate::ui::kit::row::ListRow::new(&id, selected).height(row_height).draw(ui)
-                };
+                let ink = if blocked { theme::FAINT } else { theme::TEXT };
+                let picked = crate::ui::kit::row::ListRow::new(&id, selected)
+                    .height(row_height).draw_picture(ui, picture, THUMB, ink);
                 if picked {
                     app.forge_variants.armed = Some((asset.clone(), row.clone()));
-                }
-                if ui.is_item_visible() {
-                    let [x, y] = ui.item_rect_min();
-                    let top = y + ((row_height - THUMB) * 0.5).round();
-                    let left = x + THUMB + theme::space().item_inner_spacing[0];
-                    let width = (ui.item_rect_max()[0] - left).max(0.0);
-                    let draw = ui.get_window_draw_list();
-                    if let Some(texture) = picture {
-                        draw.add_image_rounded(texture, [x, top], [x + THUMB, top + THUMB], [0.; 2], [1.; 2], theme::IMAGE, theme::CONTAINER_R, dear_imgui_rs::DrawFlags::ROUND_ALL);
-                    }
-                    let ty = y + ((row_height - ui.text_line_height()) * 0.5).round();
-                    draw.add_text([left, ty], if blocked { theme::FAINT } else { theme::TEXT }, crate::ui::kit::overlay::fit_text(ui, name, width));
                 }
                 if !ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
                     continue;

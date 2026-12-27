@@ -5,6 +5,7 @@
 use super::*;
 use crate::app::pose_ask::Ask;
 use crate::app::pose_catalog::Catalog;
+use crate::ui::kit::tile::{RowThumb, ThumbRow, thumb_row};
 #[cfg(feature = "native")]
 use crate::app::tags_side::Thumb;
 
@@ -16,9 +17,8 @@ const NONE: &str = if cfg!(feature = "native") {
     "Nothing in this level has a skeleton and animations"
 };
 
-/// A row's height and its picture's side.
+/// The height shared by the kit's thumbnail rows and the clipper.
 const ROW_H: f32 = crate::ui::kit::tile::THUMB_ROW_H;
-const PICTURE: f32 = crate::ui::kit::tile::THUMB_PICTURE;
 /// The pictures' keys among the other windows' ([`MapListUi::picture`]).
 const PREFIX: &str = "pose-thumb-";
 /// The most pictures left on the GPU between frames.
@@ -120,68 +120,24 @@ fn catalog_rows(
                 let current = on.as_ref().is_some_and(|(m, o)| {
                     *o == r.object && m.as_deref().is_some_and(|m| m.eq_ignore_ascii_case(g.map))
                 });
-                let label = format!("{short}###{id}-{}-{:x}", g.map, r.object.0);
-                let clicked = {
-                    // The row's label, for the keys and the probe; its text
-                    // is painted beside the picture.
-                    let _text = ui.push_style_color(dear_imgui_rs::StyleColor::Text, [0.0; 4]);
-                    crate::ui::kit::row::ListRow::new(&label, current).height(ROW_H).draw(ui)
+                let item = format!("{id}-{}-{:x}", g.map, r.object.0);
+                let thumb = picture(app, g.map, r.object).map_or(RowThumb::Glyph(glyph.0, glyph.1), RowThumb::Image);
+                let row = ThumbRow {
+                    thumb: Some(thumb),
+                    title: short,
+                    meta: &r.name,
+                    chips: &[],
+                    trailing: None,
+                    selected: current,
                 };
-                if clicked {
+                if thumb_row(ui, &item, row).row {
                     picked = Some((g.map.to_owned(), r.object));
-                }
-                if ui.is_item_visible() {
-                    let texture = picture(app, g.map, r.object);
-                    paint_row(ui, texture, glyph, short, &r.name);
                 }
             }
         }
     });
     picked
 }
-
-/// The row last drawn: its picture (its kind's glyph until there is one),
-/// the name and the tag's path under it, whole in the tooltip when cut.
-fn paint_row(ui: &Ui, texture: Option<dear_imgui_rs::TextureId>, glyph: theme::type_glyph::Glyph, name: &str, path: &str) {
-    let ([x, y], right) = (ui.item_rect_min(), ui.item_rect_max()[0]);
-    let hovered = ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::FOR_TOOLTIP);
-    let inset = (ROW_H - PICTURE) * 0.5;
-    let (a, b) = ([x + inset, y + inset], [x + inset + PICTURE, y + inset + PICTURE]);
-    match texture {
-        Some(texture) => ui.get_window_draw_list().add_image_rounded(
-            texture,
-            a,
-            b,
-            [0.0; 2],
-            [1.0; 2],
-            theme::IMAGE,
-            theme::CONTAINER_R,
-            dear_imgui_rs::DrawFlags::ROUND_ALL,
-        ),
-        None => {
-            theme::paint().add_rect(a, b, theme::WELL).rounding(theme::CONTAINER_R).filled(true).build();
-            let (mark, colour) = glyph;
-            let _icon = theme::icon_size(ui, GLYPH);
-            let size = ui.calc_text_size(mark);
-            let at = std::array::from_fn(|k| (a[k] + (PICTURE - size[k]) * 0.5).round());
-            theme::paint().add_text(at, colour, mark);
-        }
-    }
-    let left = b[0] + theme::space().item_inner_spacing[0] + 4.0;
-    let room = (right - inset - left).max(0.0);
-    let line = ui.text_line_height();
-    let top = y + ((ROW_H - 2.0 * line - 2.0) * 0.5).round();
-    let shown = crate::ui::kit::overlay::fit_text(ui, name, room);
-    let under = theme::fit_caption(ui, path, room);
-    theme::paint().add_text([left, top], theme::TEXT, &shown);
-    theme::caption_text(ui, &theme::paint(), [left, top + line + 2.0], theme::DIM, &under);
-    if hovered && (shown != name || under != path) {
-        ui.tooltip_text(path);
-    }
-}
-
-/// The glyph that stands in for a picture not drawn yet, points.
-const GLYPH: f32 = 20.0;
 
 /// Put a picked character on the page.
 pub(super) fn pick_character(app: &mut App, map: &str, object: TagId) {

@@ -21,6 +21,7 @@ use crate::app::map_pack::Picture;
 use crate::app::object_picture::{Floor, ObjectPicture, Shot, Stood};
 use crate::app::tag_api;
 use crate::theme;
+use crate::ui::kit::{card::picture, tile::media_image};
 use crate::viewport::Gpu;
 
 use super::super::map_list::MapListUi;
@@ -185,60 +186,6 @@ impl Visual {
         self.current.as_ref().is_none_or(|(old, _)| old != &cache_key)
     }
 
-    /// An empty well with a dim "Loading preview" in it, `height` high.
-    pub(in crate::ui) fn loading(ui: &Ui, height: f32) {
-        let width = ui.content_region_avail()[0];
-        let origin = ui.cursor_screen_pos();
-        Self::well_box(ui, origin, width, height);
-        let text = "Loading preview\u{2026}";
-        let size = ui.calc_text_size(text);
-        ui.set_cursor_screen_pos([origin[0] + (width - size[0]) * 0.5, origin[1] + (height - size[1]) * 0.5]);
-        ui.text_disabled(text);
-        ui.set_cursor_screen_pos([origin[0], origin[1] + height]);
-        ui.dummy([width, 0.0]);
-    }
-
-    /// The well with no picture: its title and the reason in it.
-    fn unavailable(ui: &Ui, height: f32, title: &str, hint: &str) {
-        let width = ui.content_region_avail()[0];
-        let origin = ui.cursor_screen_pos();
-        Self::well_box(ui, origin, width, height);
-        theme::empty_state_in(ui, theme::icon::PACKAGE, title, hint, height);
-        ui.set_cursor_screen_pos([origin[0], origin[1] + height]);
-        ui.dummy([width, 0.0]);
-    }
-
-
-    /// The well's fill and its 1 pt rule border.
-    fn well_box(ui: &Ui, origin: [f32; 2], width: f32, height: f32) {
-        let dl = ui.get_window_draw_list();
-        dl.add_rect(origin, [origin[0] + width, origin[1] + height], theme::WELL)
-            .rounding(theme::CONTAINER_R)
-            .filled(true)
-            .build();
-        dl.add_rect(
-            [origin[0] + 0.5, origin[1] + 0.5],
-            [origin[0] + width - 0.5, origin[1] + height - 0.5],
-            theme::RULE,
-        )
-        .rounding(theme::CONTAINER_R)
-        .build();
-    }
-
-    /// Draw the well's fill and place the cursor for a picture of `size`
-    /// fitted inside it; the cursor goes under the well after the picture.
-    fn well_frame(ui: &Ui, height: f32, size: [f32; 2], image: impl FnOnce([f32; 2])) {
-        let width = ui.content_region_avail()[0];
-        let origin = ui.cursor_screen_pos();
-        Self::well_box(ui, origin, width, height);
-        let fit = (width / size[0].max(1.0)).min(height / size[1].max(1.0));
-        let shown = [size[0] * fit, size[1] * fit];
-        ui.set_cursor_screen_pos([origin[0] + (width - shown[0]) * 0.5, origin[1] + (height - shown[1]) * 0.5]);
-        image(shown);
-        ui.set_cursor_screen_pos([origin[0], origin[1] + height]);
-        ui.dummy([width, 0.0]);
-    }
-
     /// Read the picture for `key` (rendered at `size` pixels) unless it is
     /// the one held. A render takes a moment: the frame it runs in stalls.
     fn prepare(&mut self, app: &mut App, key: &TagKey, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, slot: &str, size: [u32; 2]) {
@@ -273,33 +220,20 @@ impl Visual {
     /// The held picture fitted and centred in `a`..`b` at `alpha` (a
     /// [`theme::preview_slot`]'s fill); a failed one says why there.
     fn paint_into(&self, ui: &Ui, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, slot: &str, a: [f32; 2], b: [f32; 2], alpha: f32) {
-        let dl = ui.get_window_draw_list();
-        let fitted = |w: f32, h: f32| {
-            let fit = ((b[0] - a[0]) / w.max(1.0)).min((b[1] - a[1]) / h.max(1.0)).min(1.0);
-            let (sw, sh) = (w * fit, h * fit);
-            let p0 = [(a[0] + (b[0] - a[0] - sw) * 0.5).round(), (a[1] + (b[1] - a[1] - sh) * 0.5).round()];
-            (p0, [p0[0] + sw, p0[1] + sh])
-        };
+        let room = [b[0] - a[0], b[1] - a[1]];
         let tint = theme::faded(theme::IMAGE, alpha);
         match self.current.as_ref().map(|(_, value)| value) {
             Some(Ok(Media::Image(pic))) => {
                 if let Some(tex) = pictures.picture(gpu, slot, pic) {
-                    let (p0, p1) = fitted(pic.width as f32, pic.height as f32);
-                    dl.add_image_rounded(tex, p0, p1, [0.0, 0.0], [1.0, 1.0], tint, theme::CONTAINER_R, dear_imgui_rs::DrawFlags::ROUND_ALL);
+                    picture::fitted(ui, tex, [pic.width as f32, pic.height as f32], [a, room], 1.0, tint);
                 }
             }
             Some(Ok(Media::Model { id, size, .. })) => {
-                let (p0, p1) = fitted(size[0] as f32, size[1] as f32);
-                dl.add_image_rounded(self.lit.unwrap_or(id.texture_id()), p0, p1, [0.0, 0.0], [1.0, 1.0], tint, theme::CONTAINER_R, dear_imgui_rs::DrawFlags::ROUND_ALL);
+                picture::fitted(ui, self.lit.unwrap_or(id.texture_id()), size.map(|v| v as f32), [a, room], 1.0, tint);
             }
             Some(Err(message)) => {
                 let (title, hint) = no_preview(message);
-                dl.add_rect(a, b, theme::faded(theme::WELL, alpha)).rounding(theme::CONTAINER_R).filled(true).build();
-                let line = ui.text_line_height();
-                let mid = ((a[1] + b[1]) * 0.5 - line).round();
-                let room = b[0] - a[0] - 16.0;
-                dl.add_text([a[0] + 8.0, mid], theme::faded(theme::DIM, alpha), title);
-                dl.add_text([a[0] + 8.0, mid + line + 2.0], theme::faded(theme::FAINT, alpha), theme::fit(ui, &hint, room));
+                picture::unavailable_at(ui, [a, b], alpha, title, &hint);
             }
             None => {}
         }
@@ -349,45 +283,44 @@ impl Visual {
         }
         self.light(app, key, gpu);
         // What the picture draws and what it does not, under it in a well.
-        let _image = ui.push_style_var(dear_imgui_rs::StyleVar::ImageRounding(theme::CONTAINER_R));
         let covers = coverage(key.group, draft_rev(app, key).is_some());
         match self.current.as_ref().map(|(_, value)| value) {
             Some(Ok(Media::Image(pic))) => {
                 if let Some(tex) = pictures.picture(gpu, slot, pic) {
                     if let Some(height) = self.well {
-                        Self::well_frame(ui, height, [pic.width as f32, pic.height as f32], |size| ui.image(tex, size));
+                        picture::in_well(ui, height, [pic.width as f32, pic.height as f32], tex);
                         crate::ui::kit::words::note(ui, covers, None);
                         return;
                     }
                     let scale = edge.min(ui.content_region_avail()[0])
                         / pic.width.max(pic.height).max(1) as f32;
                     let scale = scale.min(1.0);
-                    ui.image(tex, [pic.width as f32 * scale, pic.height as f32 * scale]);
+                    media_image(ui, tex, [pic.width as f32 * scale, pic.height as f32 * scale]);
                 }
             }
             Some(Ok(Media::Model { id, size: picture, .. })) => {
                 let id = self.lit.unwrap_or(id.texture_id());
                 if let Some(height) = self.well {
-                    Self::well_frame(ui, height, [picture[0] as f32, picture[1] as f32], |size| ui.image(id, size));
+                    picture::in_well(ui, height, picture.map(|v| v as f32), id);
                     crate::ui::kit::words::note(ui, covers, None);
                     return;
                 }
                 let width = edge.min(ui.content_region_avail()[0]);
-                ui.image(id, [width, width * 0.75]);
+                media_image(ui, id, [width, width * 0.75]);
             }
             // A preview that failed says why where the picture goes, never
             // an empty box; the inspection under it stays.
             Some(Err(message)) => {
                 let (title, hint) = no_preview(message);
                 match self.well {
-                    Some(height) => Self::unavailable(ui, height, title, &hint),
-                    None => crate::theme::empty_state(ui, crate::theme::icon::PACKAGE, title, &hint),
+                    Some(height) => picture::unavailable(ui, height, title, &hint),
+                    None => crate::ui::kit::feedback::empty_state(ui, crate::theme::icon::PACKAGE, title, &hint),
                 }
             }
             // It is on its way from the disc.
             None => {
                 if let Some(height) = self.well {
-                    Self::loading(ui, height);
+                    picture::loading(ui, height);
                 }
             }
         }
