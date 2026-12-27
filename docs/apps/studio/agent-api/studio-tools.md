@@ -16,7 +16,7 @@ same ten, with a window or without one.
 | `context` | the level, the package edits go to and its [notes](#notes), the page in front, what is selected, what is unsaved | `App` |
 | `find` | tags, things in the level, a tag's fields, strings, docs, methods, levels, by plain words | `tag.search`, `tag.find`, `strings.list` |
 | `read` | one thing by its id, short first, more with `offset` | `tag.data`, `tag.elements`, `scenario.get`, `encounters.list`, `strings.list`, `package.read`, `guide.read` |
-| `change` | one or many edits as one step of Undo ([change](#change)) | `tag.set`, `tag.block.*`, `scenario.*`, `encounters.edit`, string drafts |
+| `change` | one or many edits as one step of Undo ([change](#change)) | `tag.set`, `tag.block.*`, `tag.own.*`, `scenario.*`, `encounters.edit`, string drafts |
 | `picture` | a PNG of the window, the level, a tag, a menu or the HUD | `shell.capture`, `view.snapshot`, `model.render`, `bitmap.export`, `ui.render`, `hud.render` |
 | `check` | what is wrong, worst first | `check.run`, `package.check`, `rules.get` |
 | `simulate` | the rules' scenarios, bots on the saved level, or a campaign level, none of them drawn | `rules.scenarios.run`, `playtest.*` |
@@ -85,6 +85,7 @@ edits ─► tried ─► all taken back ─► one refused, or dry_run? ── 
 | One step | Tags and placements keep stacks of their own on one count of steps; a group names the steps that go together (`app::together`), so Edit > Undo shows the `label` once and takes all of them |
 | A trial leaves nothing | Undo, Redo, the selection and the unsaved mark are as they were (`App::try_edits`, `App::take_back_edits`) |
 | `times`, `plus` | reckon from the number there is; a whole number stays whole, a list of numbers is reckoned one by one |
+| `own`, `shared` | `do: own` gives what `here` names a tag of its own (`tag.own.make`), and `now` is the copy's id, which a later edit of the same change may name; `do: shared` gives it back (`tag.own.share`). `here` is a list of placements, `vehicles[3]`, or of structures, `sbsp:PATH`, for their faces with the tag |
 | Strings | go in a change of their own: their drafts have an Undo of their own. `path` is the language |
 | Another level's tags | on the Tags page go in a change of their own, for the same reason |
 | Saving | is not part of it: `doc.save` through `call` writes the package, never over a map file |

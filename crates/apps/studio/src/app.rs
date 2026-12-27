@@ -286,6 +286,7 @@ mod doc_save;
 pub mod edit_target;
 pub mod working_package;
 pub mod level_values;
+pub mod own_tags;
 pub mod package_stack;
 pub mod patch_store;
 pub mod picture_files;
@@ -1004,6 +1005,9 @@ pub enum Action {
     /// A list command with what changes with it (a deep copy, index
     /// fields renumbered), one undo step (`app::tag_structure`).
     Structure(tag_structure::Command),
+    /// A tag of its own for one use on the level, or the shared one again
+    /// ([`own_tags`]).
+    Own(own_tags::OwnAction),
     /// An inspector edit always targets the open map's tag document.
     InspectorTag(TagAction),
     /// Open a tag from a shared cache by group and name.
@@ -2854,6 +2858,11 @@ impl App {
             Action::HudRefused(why) => self.error(why),
             Action::Tag(a) => self.run_tag(a),
             Action::Structure(c) => self.run_structure(c),
+            Action::Own(action) => {
+                if let Some(tag) = self.own_action(action) {
+                    self.open_tab(Doc::Tag(tag));
+                }
+            }
             Action::Script(a) => self.run_script(a),
             Action::Cinematic(a) => self.run_cinematic(a),
             Action::Encounter(a) => self.run_encounter(a),

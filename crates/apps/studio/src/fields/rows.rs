@@ -751,7 +751,9 @@ impl Cx<'_, '_> {
     /// from one to the other.
     fn reach_rows(&mut self, r: &Row) {
         let ui = self.ui;
-        let Some(name) = self.st.level.name.clone() else { return };
+        if self.st.level.name.is_none() {
+            return;
+        }
         let own = self.st.level.own(&r.path).cloned();
         let changed = self.change(r) != Change::None;
         let why = r
@@ -761,11 +763,11 @@ impl Cx<'_, '_> {
         menu::rule(ui);
         menu::group(ui, "The value is for");
         for (id, words, does, to) in [
-            ("value-everywhere", "Everywhere".to_owned(), "Every level that has the tag gets this value", Reach::Everywhere),
-            ("value-level", format!("Only {name}"), "The other levels keep the value they have", Reach::Level),
+            ("value-everywhere", "In every map", "Every map that has the tag gets this value", Reach::Everywhere),
+            ("value-level", "Everywhere on this map", "The other maps keep the value they have", Reach::Level),
         ] {
             let on = changed && own.is_some() == (to == Reach::Level);
-            if MenuRow::new(id, &words).does(does).radio(on).off(why).show(ui) && !on {
+            if MenuRow::new(id, words).does(does).radio(on).off(why).show(ui) && !on {
                 self.st.level.ask(self.tag, &r.path, level::Ask::Move(to));
             }
         }

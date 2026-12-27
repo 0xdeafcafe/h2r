@@ -54,6 +54,9 @@ click does. Everything else stays put. The frame round it is
   flies at any time.
 - **Steer in 3D** in Properties flies the thing instead, with the camera
   ([Steer in 3D](../editor-scenario.md#steer-in-3d)).
+- **Only here** in Properties, for one thing or one picked wall, gives it a
+  copy of its tag to change alone, and **Back to shared** takes it away
+  ([click-to-edit.md](../click-to-edit.md#only-here-everywhere-on-this-map-in-every-map)).
 - The keyboard cursor: arrows move it over the surface, Space presses the
   tool there.
 

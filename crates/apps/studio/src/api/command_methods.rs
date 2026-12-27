@@ -35,7 +35,7 @@ pub(crate) fn is_action(method: &MethodDef) -> bool {
             | m::TAG_LIST | m::TAG_DATA | m::TAG_FIND | m::TAG_SEARCH | m::TAG_CHOICES | m::TAG_NAMES
             | m::TAG_BYTES | m::TAG_ELEMENTS | m::TAG_READ | m::TAG_TREE | m::TAG_REFS
             | m::TAG_KINDS | m::TAG_UNITS | m::TAG_SUBJECT | m::TAG_CHAIN | m::TAG_RESOURCES | m::TAG_COLOURS | m::FX_READ | m::FONT_LIST | m::FONT_READ
-            | m::TAG_CHANGES | m::TAG_OWNERS | m::TAG_CHECKPOINT_LIST | m::TAG_LEVEL_READ | m::TAG_LEVEL_LIST | m::TAG_LEVEL_REACH
+            | m::TAG_CHANGES | m::TAG_OWNERS | m::TAG_CHECKPOINT_LIST | m::TAG_LEVEL_READ | m::TAG_LEVEL_LIST | m::TAG_LEVEL_REACH | m::TAG_OWN_READ | m::TAG_OWN_LIST
             | m::DISC_SAVED | m::DISC_REFERENCES | m::DISC_UNREFERENCED | m::STRINGS_LIST | m::STRING_ID_LIST | m::STRING_ID_USES
             | m::FUNCTION_READ | m::FUNCTION_SAMPLE | m::FUNCTION_COLOURS
             | m::SHADER_READ | m::SHADER_CODE | m::SOUND_READ | m::MIX_READ | m::MIX_MEASURE

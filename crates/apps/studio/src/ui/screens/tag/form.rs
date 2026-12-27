@@ -172,6 +172,7 @@ fn pressed(ui: &Ui, app: &mut App, st: &mut TagsUi) {
     match key {
         "bytes" => show(app, View::Bytes.id()),
         "help" => app.open_tool_page(LinkPage::Shortcuts),
+        "scope" => st.reach.ask(),
         // A jump from the keyboard lands on a row: it wears the outline.
         "jump" => {
             st.jump.open = true;

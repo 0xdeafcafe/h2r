@@ -668,6 +668,7 @@ pub const TABLE: &[Shortcut] = &[
     panel(alt_cmd("Down"), X::TagData, "Next section"),
     panel(shift_cmd("B"), X::TagData, "Show the form or the bytes"),
     panel(cmd("J"), X::TagData, "Jump to a section or field"),
+    panel(alt_cmd("E"), X::TagData, "What edits apply to: only here, this map or every map"),
     panel(cmd("G"), X::TagData, "Next hit"),
     panel(shift_cmd("G"), X::TagData, "Previous hit"),
     panel(shift("="), X::TagData, "Add an element"),

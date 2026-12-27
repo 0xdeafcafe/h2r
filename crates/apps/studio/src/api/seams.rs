@@ -281,6 +281,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::string_ids::StringIds));
     // tag.level.*: values for the open level alone (app/level_values.rs).
     api.register(Box::new(super::level_values::LevelValues));
+    // tag.own.*: a tag of its own for one use (app/own_tags.rs).
+    api.register(Box::new(super::own_tags::OwnTags));
     // model.damage.read: what damage does to a model (app/model_damage.rs).
     api.register(Box::new(super::model_damage::ModelDamage));
     // model.look.*: a look with its own health (app/model_view/own_health.rs).

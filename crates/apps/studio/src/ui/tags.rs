@@ -61,6 +61,8 @@ pub struct TagsUi {
     pub(in crate::ui) jump: super::screens::tag::jump::Jump,
     /// The list a step of the bar's path opened.
     pub(in crate::ui) beside: super::screens::tag::path::Beside,
+    /// **Edits apply to**, while its list is open.
+    pub(in crate::ui) reach: super::screens::tag::reach::Uses,
     reference_sound: preview::Sound,
     /// The navigation's field last focused in the panel.
     focus: Option<(String, TagId, String)>,

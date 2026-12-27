@@ -21,6 +21,23 @@ pub(crate) struct Index {
     edges: HashMap<TagId, Vec<(TagId, String)>>,
 }
 
+impl Index {
+    /// The tags that name `tag`, each with the field it does in.
+    pub(crate) fn names(&self, tag: TagId) -> &[(TagId, String)] {
+        self.edges.get(&tag).map_or(&[], Vec::as_slice)
+    }
+
+    /// `tag` and every tag that reaches it.
+    pub(crate) fn reaching(&self, tag: TagId) -> HashSet<TagId> {
+        let mut seen = HashSet::from([tag]);
+        let mut queue = vec![tag];
+        while let Some(at) = queue.pop() {
+            queue.extend(self.names(at).iter().map(|(from, _)| *from).filter(|from| seen.insert(*from)));
+        }
+        seen
+    }
+}
+
 /// One tag that reaches the asked-for tag.
 pub struct Used {
     pub tag: TagId,
