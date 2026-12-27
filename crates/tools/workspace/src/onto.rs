@@ -13,7 +13,7 @@ use std::io::Cursor;
 use content::package::{MapScope, Refusal};
 use content::patch::{Overlay, OverlayView, Reader};
 use map::build::{BuildLayout, StreamedBuild, TagSet};
-use map::{CacheType, Map};
+use map::CacheType;
 
 use crate::assets::Assets;
 use crate::base::Base;
@@ -308,8 +308,7 @@ fn attempt(
     mut assets: Option<&mut dyn Assets>,
     streamed: bool,
 ) -> Result<(TagSet, Report, Option<Overlay>), Broke> {
-    let mut map =
-        Map::from_reader(base.reader()).map_err(|e| Broke::Failed(format!("not a map: {e}")))?;
+    let mut map = base.map().map_err(|e| Broke::Failed(format!("not a map: {e}")))?;
     let unpin = MapUnpin::new(&mut map);
     let decomposed = if streamed {
         TagSet::from_map_streamed(&mut map)
