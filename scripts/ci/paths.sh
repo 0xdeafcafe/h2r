@@ -5,11 +5,12 @@ pages=false
 studio=false
 while IFS= read -r -d '' path; do
     case "$path" in
-        .github/workflows/ci.yml|scripts/ci/paths.sh|Cargo.lock|Cargo.toml|rust-toolchain.toml)
+        .github/workflows/ci.yml|.github/actions/setup/*|.github/actions/lfs/*|scripts/ci/paths.sh|Cargo.lock|Cargo.toml|rust-toolchain.toml)
             pages=true
             studio=true ;;
         crates/tools/starter-templates/*|content/new-map/*|content/incursion/*|\
-        .github/workflows/studio.yml|crates/apps/studio-director/*|crates/apps/incursion-live/*|crates/apps/studio-proto/*|crates/apps/level-view/*|crates/engine/native-render/*|\
+        .github/workflows/tests.yml|scripts/ci/test-packages.sh|scripts/ci/studio-gpu.filter|\
+        scripts/ci/apple-types.sh|crates/tools/level-picture/*|.github/workflows/studio.yml|crates/apps/studio-director/*|crates/apps/incursion-live/*|crates/apps/studio-proto/*|crates/apps/level-view/*|crates/engine/native-render/*|\
         crates/extensions/game-render/*|crates/formats/tags-material/*|crates/runtime/background/*|\
         crates/runtime/timeline/*|crates/tools/hud-kit/*|crates/engine/hud-kit-core/*|\
         crates/tools/scenario-core/*|crates/tools/scenario-edit/*|crates/tools/geometry-edit/*)

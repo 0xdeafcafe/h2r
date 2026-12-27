@@ -26,6 +26,15 @@ paths true false web/src/halo2/room.ts
 paths true true crates/apps/studio/src/lib.rs
 paths true true crates/apps/studio-proto/src/lib.rs scripts/game-web.sh
 paths true true Cargo.lock
+paths true true .github/actions/setup/action.yml
+paths false true .github/workflows/tests.yml
+paths false true scripts/ci/studio-gpu.filter
+paths false true crates/tools/level-picture/src/lib.rs
+# Live reads the exact caller / callee names, even on a docs-only failure.
+grep -A1 '^  linux:$' .github/workflows/ci.yml | grep -Fxq '    name: Linux'
+grep -A1 '^  linux:$' .github/workflows/linux.yml | grep -Fxq '    name: ubuntu-latest'
+grep -A1 '^  pages:$' .github/workflows/ci.yml | grep -Fxq '    name: Pages'
+grep -A1 '^  build:$' .github/workflows/pages.yml | grep -Fq 'runs-on: ubuntu-latest'
 
 # Only the older push passed Linux. An unrelated CI failure is immaterial.
 export GITHUB_REPOSITORY=owner/project
@@ -54,11 +63,13 @@ JSON
 JSON
             ;;
         */runs/1/jobs\?*)
+            [[ $3 == --paginate ]] || return 1
+            echo '{"jobs":[{"name":"tests / Linux / ubuntu-latest","conclusion":"success"}]}'
             cat <<JSON
 {"jobs":[
  {"name":"Linux / ubuntu-latest","head_sha":"$older","conclusion":"$linux"},
  {"name":"Pages / build","head_sha":"$older","conclusion":"$pages"},
- {"name":"Studio / Studio (api)","head_sha":"$older","conclusion":"failure"}]}
+ {"name":"tests / tests (1 of 10)","head_sha":"$older","conclusion":"failure"}]}
 JSON
             ;;
         *) echo "Unexpected request $2" >&2; return 1 ;;
@@ -76,6 +87,39 @@ expect "sha=$manual" "$(pick ccccccc)"
 
 dir=$(mktemp -d "${TMPDIR:-${RUNNER_TEMP:?}}/ci.XXXXXXXX")
 trap 'rm -rf "$dir"' EXIT
+# Mock only the anonymous GET used by the schedule guard.
+scheduled() (
+    export GITHUB_API_URL=https://example.invalid GITHUB_EVENT_NAME=${1:-schedule}
+    export GITHUB_OUTPUT="$dir/output" GITHUB_RUN_ID=11 GITHUB_SHA=$newer GITHUB_REF=refs/heads/master
+    export FULL=${2:-false}
+    : > "$GITHUB_OUTPUT"
+    curl() {
+        [[ ${!#} == *"actions/workflows/ci.yml/runs?branch=master&head_sha=$newer&status=success"* ]] || return 2
+        [[ $event != unavailable ]] || return 1
+        cat <<JSON
+{"workflow_runs":[{"id":10,"event":"$event","conclusion":"$conclusion","head_branch":"master","head_repository":{"full_name":"$source_repo"},"head_sha":"$head"}]}
+JSON
+    }
+    source scripts/ci/scheduled.sh ci.yml >&2
+    cat "$GITHUB_OUTPUT"
+)
+source_repo=owner/project
+head=$newer
+conclusion=success
+event=schedule
+expect run=false "$(scheduled)"
+expect run=true "$(scheduled schedule true)"
+expect run=true "$(scheduled workflow_dispatch)"
+event=workflow_dispatch
+expect run=false "$(scheduled)"
+event=push
+expect run=true "$(scheduled)"
+event=schedule
+expect run=true "$(head=$older scheduled)"
+expect run=true "$(source_repo=fork/project scheduled)"
+expect run=true "$(conclusion=failure scheduled)"
+expect run=true "$(event=unavailable scheduled)"
+
 mkdir "$dir/game" "$dir/studio"
 for file in h2-web.wasm game/{web_runtime.js,web_runtime_bg.wasm,lift_web.wasm} \
     studio/{studio-web.js,studio-web_bg.wasm,imgui-sys-v1.js,imgui-sys-v1.wasm,imgui-sys-v1-wrapper.js}; do
