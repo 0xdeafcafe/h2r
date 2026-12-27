@@ -30,7 +30,7 @@ use crate::app::App;
 use crate::app::play_package::{With, build_over_copy, ids_of};
 
 /// What a person does about a package that cannot be built in.
-const WITHOUT: &str = "Play's menu starts the level without the package";
+pub(super) const WITHOUT: &str = "Play's menu starts the level without the package";
 
 /// Everything a copy with the package in it was made of.
 #[derive(PartialEq)]
@@ -578,7 +578,7 @@ impl Play {
     }
 }
 
-fn cannot(with: &With, level: &str, why: &str) -> String {
+pub(super) fn cannot(with: &With, level: &str, why: &str) -> String {
     format!("{} can't be built into {level}: {why}", with.name)
 }
 

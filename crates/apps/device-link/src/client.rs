@@ -5,7 +5,7 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
-use paired_link::duplex::{Ends, Reads, Writes};
+pub use paired_link::duplex::{Ends, Reads, Writes};
 use paired_link::{ask, duplex, tls};
 
 use crate::SPEAKS;

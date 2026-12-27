@@ -304,6 +304,23 @@ impl Embedded {
         self.life.set_paused(paused);
     }
 
+    /// Lets `host.screenshot` write the newest frame of this shell to the
+    /// path it is given, until [`Self::stop`]. The computer paired with the
+    /// device asks for it over the game's agent (docs/apps/device-play/device-link.md).
+    pub fn answer_shots(&self) {
+        let (ctx, source) = (self.ctx.clone(), self.source.clone());
+        agent_proto::host_shot::hub().attach(Box::new(move |path| {
+            let path = path.ok_or("this app keeps no pictures; pass a path")?;
+            let frame = source.peek().ok_or("no frame to capture yet")?;
+            let (width, height) = crate::theater_overlay::screenshot_to(&ctx, &frame, &path)?;
+            Ok(agent_proto::host_shot::Shot {
+                path,
+                width,
+                height,
+            })
+        }));
+    }
+
     /// How the guest thread ended, once it has.
     pub fn guest_exit(&mut self) -> Option<&GuestExit> {
         if self.exit.is_none() {
@@ -315,6 +332,7 @@ impl Embedded {
     /// Stops the guest (joining on Android, otherwise waiting up to `config.shutdown_timeout`) and
     /// reports as [`crate::run`] does.
     pub fn stop(mut self) -> ExitReport {
+        agent_proto::host_shot::hub().detach();
         let guest = match self.guest_exit().cloned() {
             Some(e) => e,
             #[cfg(target_os = "android")]

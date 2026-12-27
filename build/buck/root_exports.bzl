@@ -1042,6 +1042,7 @@ def root_exports():
         srcs = [
             "ship/deploy/host/entrypoint.sh",
             "ship/platform/apple/h2host.h",
+            "ship/platform/quest/app/src/main/AndroidManifest.xml",
             "ship/platform/quest/app/src/main/cpp/CMakeLists.txt",
             "ship/platform/quest/app/src/main/cpp/app_link.c",
             "ship/platform/quest/app/src/main/cpp/app_link.h",
