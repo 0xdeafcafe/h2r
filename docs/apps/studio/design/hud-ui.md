@@ -3,8 +3,8 @@
 Status: Built, in the desktop window and, but for what [In the browser](#in-the-browser) lists, in the browser. One page for every
 screen a player sees: the game's menus (`wgit`), our own screens, the HUDs
 (`nhdt`) and those of packages (`hud:`).
-Code: `crates/apps/studio/src/app/menus.rs` (`Menus`, `MenusAction`), `crates/apps/studio/src/ui/screens/menus/mod.rs` (`Menus`), `crates/apps/studio/src/ui/screens/hud/` (`Hud`, the Design view), `crates/apps/studio/src/ui/kit/flat.rs` (`Flat`), `crates/apps/studio/src/app/pieces.rs` (`Piece`, `Check`, `Board`), `crates/apps/studio/src/app/shapes.rs` (`Shapes`, `Sheet`), `crates/apps/studio/src/app/hud.rs` (`HudTool`), `crates/apps/studio/src/app/hud_doc.rs` (`App::hud_follow`), `crates/apps/studio/src/app/package_hud.rs` (`PackageHuds`), `crates/apps/studio/src/api/menus.rs` (`menus.*`), `crates/tools/hud-edit/src/session.rs` (`HudSession`).
-Tests: `ui::screens::menus`, `ui::screens::hud`, `ui::kit::flat`, `app::menus`, `app::pieces`, `app::shapes`, `app::hud`, `app::hud_doc`, `app::package_hud`, `headless::hud_screen_shots`, `crates/tools/hud-edit/src/tests.rs`, `crates/tools/hud-edit/src/shapes.rs`, `crates/tools/hud-kit/src/pieces.rs`.
+Code: `crates/apps/studio/src/app/menus.rs` (`Menus`, `MenusAction`), `crates/apps/studio/src/app/menus/kit.rs` (`IconTo`), `crates/apps/studio/src/app/ui_screens/kit.rs` (`Grounds`), `crates/apps/studio/src/ui/screens/menus/mod.rs` (`Menus`), `crates/apps/studio/src/ui/screens/hud/` (`Hud`, the Design view), `crates/apps/studio/src/ui/kit/flat.rs` (`Flat`), `crates/apps/studio/src/app/pieces.rs` (`Piece`, `Check`, `Board`), `crates/apps/studio/src/app/shapes.rs` (`Shapes`, `Sheet`), `crates/apps/studio/src/app/hud.rs` (`HudTool`), `crates/apps/studio/src/app/hud_doc.rs` (`App::hud_follow`), `crates/apps/studio/src/app/package_hud.rs` (`PackageHuds`), `crates/apps/studio/src/api/menus.rs` (`menus.*`), `crates/tools/hud-edit/src/session.rs` (`HudSession`).
+Tests: `ui::screens::menus`, `ui::screens::hud`, `ui::kit::flat`, `app::menus`, `app::ui_screens::kit`, `app::ui_screens::edit::view`, `app::pieces`, `app::shapes`, `app::hud`, `app::hud_doc`, `app::package_hud`, `headless::hud_screen_shots`, `crates/tools/hud-edit/src/tests.rs`, `crates/tools/hud-edit/src/shapes.rs`, `crates/tools/hud-kit/src/pieces.rs`.
 Switch: none.
 
 ```text
@@ -15,7 +15,7 @@ Switch: none.
 |  Lobby    |      . . . . . . . . . . . . . . . . . . . .                 |  place, size |
 |  HUD      |      .  +------+                           .                 |  margins     |
 |-----------|      .  |shield|<- 24 -> +-----+           .                 +--------------+
-| Pieces    |      .  +------+         |radar|           .                 | State        |
+| Pieces|Kit|      .  +------+         |radar|           .                 | State        |
 |  Pictures |      .                   +-----+           .                 |  shield 60 % |
 |   shield  |      . . . . . . . . . . . . . . . . . . . .                 |  rounds 36   |
 +-----------+--------------------------------------------------------------+              |
@@ -45,7 +45,8 @@ The list at the left has every screen and HUD by where a player meets it
 (`app/menus/places.rs`): Main menu, Lobby, Campaign, Forge, In game, HUD, and
 Samples for what our screens are made of. A press picks one, a double press opens
 it in Design. Picking one anywhere opens its place here and goes to it. With one
-open, **Pieces** stands beside the list.
+open, **Pieces** stands beside the list, and **Kit** has what a screen can be
+[made of](#kit).
 
 The picture of a screen is made the same way in the list, the flow and the large
 one (`app/menus/seen.rs`): at the size, in the words and at the moment the preview
@@ -345,10 +346,66 @@ The package's code gives a piece its value by its name. Until it does, a new pie
 drawn here and not in the game: its row says "waits for its code", and the checks say so.
 They also name a value the code gives to a piece that is not there.
 
+## Kit
+
+What a screen of ours is made of, and what can be put on any of them. A pane beside
+the list, over the views of the kit
+([ui-views.md](../../../extensions/game/ui-views.md)) and its icons
+([ui-icons.md](../../../extensions/game/ui-icons.md)), each with a search.
+
+```text
+ [Views|Icons]                 [Views|Icons]
+ [find a view        ]         [find an icon       ]
+ +--------+ +--------+         Game types
+ | list   | | form   |         [o][o][o][o][o][o]
+ +--------+ +--------+         Marks in a row or a line
+ | message| | cards  |         [o][o][o][o]
+ ---------------------         ---------------------
+ List          on it           Crown on a hill
+ [ picture, as tried ]         [dark][panel][focused row]
+ [Use it on this screen]       King of the Hill.
+ Place        Left   v         [Use it]
+ Description  Beside v         Use it for / Not for
+```
+
+### Views
+
+Every view is drawn with sample words, and the one the open screen is on is marked.
+The options under a view are tried on its picture first: options that don't go together
+say why there. **Use it on this screen** puts the screen on it with those options. Its
+words and its rows stay, and what it placed by hand goes. A screen the view has no room
+for is refused with the kit's own reason, and nothing changes.
+
+With no piece picked, **Properties** has the view of the open screen and its options.
+A press on the mark of one puts it back to what the view has. Each change is one step of
+Undo, in the screen's file. A mend that is an option of the view
+([Faults in red](#faults-in-red)) sets it the same way.
+
+### Icons
+
+By group, or by the words typed with the best match first. Each stands on black, on a
+panel and on the row that has the focus, both cut from the kit's own pages. Under it is
+what it means, what to use it for and what not, the maps that have its picture, the
+heights it is sharp at and how far it can be coloured. One that is nearly the same as
+another says which to take.
+
+**Use it**, a double press, or a drag onto the picture puts it where it goes:
+
+| On | It goes |
+|---|---|
+| A settings dialog of ours | In the header, if it is one of the pictures a header shows. **Fits the header** lists those alone |
+| A text of a screen of ours | At the end of its words, for a button or a mark of the game's font |
+| A picture of a menu or a HUD of the game that is open | In place of what the piece draws: its bitmap and its image, as one step. The map has to have the bitmap |
+| Anything else | Nowhere: the button is off, and the pointer says why |
+
+A HUD names a sequence of its bitmap and not an image, so an icon that is in none of
+the sequences can't be put on one.
+
 ## Properties
 
 | Section | Rows |
 |---|---|
+| View | Of a screen of ours, with no piece picked: the view it is on and its options ([Kit](#kit)) |
 | Place | A HUD's: the corner it is held to, and Across and Down in pixels for each of the three shapes. A menu's: Left, Top, Width and Height in pixels. Both: the size and the [margins](#measure) |
 | Looks | The picture and the material as one line each, with the picture itself in the tooltip; which image, for each shape; mirrored |
 | Text | The string as one line; how it lines up; the font for each shape; what it writes instead of the string |
@@ -497,6 +554,7 @@ team: the colours a team gives it are worked out by its material.
 | Movement, Play | `menus.motion`, `menus.track`, `menus.press` |
 | Faults, here and elsewhere | `menus.checks`, `menus.mend` |
 | Distances, layers | `menus.measure`, `menus.layers` |
+| The kit | `menus.views`, `menus.icons`, `menus.use`; `kit` of `menus.set` brings the pane in front on one of them |
 | A HUD | `hud.list`, `hud.read`, `hud.select`, `hud.set`, `hud.move`, `hud.anchor`, `hud.revert`, `hud.state`, `hud.check` |
 | A menu, a screen of ours | `ui.pick`, `ui.widgets`, `ui.select`, `ui.move`, `ui.set_rect`, `ui.set_text`, `ui.set_image`, `ui.revert`, `ui.press` |
 | A package's HUD | `hud.kit.list`, `hud.kit.read`, `hud.kit.set`, `hud.kit.revert`, `hud.kit.new`, `hud.kit.copy`, `hud.kit.delete`, `hud.kit.move`, `hud.kit.render` |

@@ -2,12 +2,15 @@
 //! characters of their own, are the pictures of its font
 //! (`app::glyph_set`).
 
+use std::sync::Arc;
+
 use dear_imgui_rs::{TextureId, Ui};
 
 use crate::app::App;
 #[cfg(feature = "native")]
 use crate::app::font_edit::Origin;
 use crate::app::glyph_set::{self, GameGlyphs, Run, Token};
+use crate::app::map_pack::Picture;
 use crate::theme;
 use crate::ui::kit::icon;
 use crate::ui::kit::tokens::{self as t, space};
@@ -56,6 +59,16 @@ impl Icons {
         let glyphs = self.read.as_ref()?.1.as_ref().ok()?;
         let picture = cx.studio.map_list.picture(cx.gpu, "text-glyphs", &glyphs.sheet)?;
         Some(Sheet { glyphs, picture })
+    }
+
+    /// All of them on one sheet, if there are any.
+    pub(super) fn sheet_picture(&self) -> Option<&Arc<Picture>> {
+        Some(&self.read.as_ref()?.1.as_ref().ok()?.sheet)
+    }
+
+    /// The one of `unit` alone.
+    pub(super) fn one(&self, unit: u16) -> Option<Picture> {
+        self.read.as_ref()?.1.as_ref().ok()?.picture(unit)
     }
 
     /// Why there are none.

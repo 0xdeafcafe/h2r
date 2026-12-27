@@ -1,6 +1,6 @@
 # Views: whole arrangements of a menu, by name
 
-Status: Built. Twelve views; 33 of our 95 screens are on them, the rest are listed in `views::BY_HAND`. The game draws what "In the game" lists. In Studio: design.
+Status: Built. Twelve views; 33 of our 95 screens are on them, the rest are listed in `views::BY_HAND`. The game draws what "In the game" lists. Studio's Kit pane shows each and puts a screen on one ([hud-ui.md](../../apps/studio/design/hud-ui.md#kit)).
 Code: `crates/extensions/game-core/src/ui_kit/views.rs`, `content/ui/design.yaml`. Tests: `ui_kit::views::tests`, `game::core_whole_game_tests::ui_kit_screens`.
 
 A screen names a view and its options, and gives its words. The view places

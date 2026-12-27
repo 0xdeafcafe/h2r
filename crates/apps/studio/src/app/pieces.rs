@@ -603,7 +603,8 @@ impl App {
                 let broken = self.ui_screens.broken_over(&words)?;
                 Some(Action::UiEdit(EditAction::SetText { id: piece.clone(), text: broken }))
             }
-            Fix::Option { .. } | Fix::Words { .. } => None,
+            Fix::Option { name, value } => Some(Action::UiEdit(EditAction::SetOption { name: name.clone(), value: Some(value.clone()) })),
+            Fix::Words { .. } => None,
         }
     }
 

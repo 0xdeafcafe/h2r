@@ -4,10 +4,11 @@
 //! picked large ([`shelf`]), and the design has the pieces of the one that is
 //! open ([`super::hud`]). The list at the left is the same for all three
 //! ([`tree`]), and so is the bar that says how large a window everything is
-//! drawn in and in which words ([`preview`]). The strings are the table at
-//! the foot ([`words`], and [`super::strings`] for every one there is).
+//! drawn in and in which words ([`preview`]). What a screen can be made of is
+//! a pane beside the list ([`kit`]). The strings are the table at the foot ([`words`], and [`super::strings`] for every one there is).
 
 mod about;
+pub(in crate::ui::screens) mod kit;
 pub(in crate::ui::screens) mod pictures;
 mod preview;
 mod shelf;
@@ -48,6 +49,7 @@ use hud_edit::Mode;
 const TREE: &str = "screens";
 const PROPERTIES: &str = "properties";
 const STRINGS: &str = "strings";
+const KIT: &str = "kit";
 const MOVING: &str = "timeline";
 /// The panes of the table of every string.
 #[cfg(feature = "native")]
@@ -79,6 +81,7 @@ pub(super) struct Menus {
     shelf: shelf::Shelf,
     about: about::About,
     words: words::Words,
+    kit: kit::Kit,
     moving: timeline::Moving,
     pictures: pictures::Pictures,
     rows: Rows,
@@ -229,6 +232,10 @@ impl Menus {
             self.every = every;
             cx.show_pane(STRINGS);
         }
+        if let Some(ask) = cx.app.menus.kit.take() {
+            self.kit.go(ask.icons, ask.name.as_deref());
+            cx.show_pane(KIT);
+        }
         self.moving.follow(cx);
         self.hud.follow_level(cx);
         let designs = cx.app.menus_view() == View::Design;
@@ -272,6 +279,19 @@ impl Menus {
             &self.icons
         };
         self.hud.pane_with(PROPERTIES, cx, &mut |cx, front, piece| words.draw(cx, icons, front, piece));
+    }
+
+    /// What the screen that is open can be made of.
+    fn kit(&mut self, cx: &mut Cx<'_, '_>) {
+        let front = self.front(cx);
+        #[cfg(feature = "native")]
+        let icons = self.strings.icons(cx.app);
+        #[cfg(not(feature = "native"))]
+        let icons = {
+            self.icons.sync(cx.app);
+            &self.icons
+        };
+        self.kit.draw(cx, icons, front.as_ref());
     }
 
     /// The table at the foot: the strings of the one picked, or every one.
@@ -369,6 +389,7 @@ impl Screen for Menus {
         } else {
             panes.push(Pane::new(PROPERTIES, "Properties", Icon::Settings, Place::Right));
         }
+        panes.push(Pane::new(KIT, "Kit", Icon::Package, Place::Left));
         panes.push(Pane::new(MOVING, "Animation", Icon::Clip, Place::Foot).size(STRINGS_H));
         panes.push(Pane::new(STRINGS, "Strings", Icon::Text, Place::Foot).size(STRINGS_H));
         #[cfg(feature = "native")]
@@ -391,7 +412,7 @@ impl Screen for Menus {
 
     fn note(&self, app: &App, id: &str) -> Option<String> {
         match id {
-            TREE | PROPERTIES | MOVING => None,
+            TREE | PROPERTIES | MOVING | KIT => None,
             #[cfg(feature = "native")]
             STRINGS => Some(app.menus_unsaved_words()).filter(|n| *n > 0).map(|n| n.to_string()),
             #[cfg(feature = "native")]
@@ -408,6 +429,7 @@ impl Screen for Menus {
                 self.tree.draw(cx, &self.rows, alone);
             }
             PROPERTIES => self.properties(cx),
+            KIT => self.kit(cx),
             STRINGS => self.table(cx),
             MOVING => {
                 let front = self.front(cx);

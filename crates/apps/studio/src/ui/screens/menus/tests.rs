@@ -268,6 +268,53 @@ fn a_piece_dragged_off_the_screen_is_marked_and_mended() {
     });
 }
 
+fn kit(h: &mut Headless, app: &mut App, icons: bool, name: &str) {
+    app.menus.kit = Some(crate::app::menus::kit::Ask { icons, name: Some(name.to_owned()) });
+    // It is laid out, brought in front, and its picture drawn.
+    frames(h, app, 12);
+}
+
+fn view_of(app: &mut App, name: &str) -> (Option<String>, usize) {
+    let doc = app.ui_screens.edit.ours.doc(name).unwrap();
+    (doc.view.clone(), doc.options.len())
+}
+
+#[test]
+fn the_kit_puts_a_screen_on_a_view_and_its_options_are_among_its_values() {
+    page(|h, app| {
+        pick(app, "layout.list");
+        app.dispatch(Action::Menus(MenusAction::View(View::Design)));
+        kit(h, app, false, "list");
+        assert!(h.scene.find("pane-menus-kit>###menus-kit-view-list").is_ok());
+        assert!(app.ui_screens.sample("list", &Default::default()).is_some(), "it is drawn once it is in sight");
+        assert!(h.scene.items.iter().any(|i| i.label.contains("kit-open-place")), "with no piece picked its options are its values");
+        app.dispatch(Action::UiEdit(crate::app::ui_screens::edit::EditAction::SetOption { name: "place".into(), value: Some("left".into()) }));
+        frames(h, app, 3);
+        press(h, app, "pane-menus-kit>###menus-kit-use-view", Button::Left);
+        assert_eq!(view_of(app, "layout.list"), (Some("list".to_owned()), 0), "as the view has it, with nothing tried");
+        app.ui_screens.edit.ours.undo().unwrap();
+        assert_eq!(view_of(app, "layout.list").1, 1, "it was one step");
+    });
+}
+
+#[test]
+fn an_icon_is_found_by_its_name_and_says_where_it_goes() {
+    page(|h, app| {
+        pick(app, "clankers");
+        frames(h, app, 3);
+        kit(h, app, true, "crown");
+        assert!(h.scene.find("pane-menus-kit>##menus-kit-icon-crown").is_ok(), "it is in sight");
+        press(h, app, "pane-menus-kit>###menus-kit-use-icon", Button::Left);
+        let icon = app.ui_screens.edit.ours.doc("clankers").unwrap().settings.clone().unwrap().icon;
+        assert_eq!(icon.as_deref(), Some("crown"));
+        press(h, app, "pane-menus-kit>##menus-kit-icon", Button::Left);
+        h.step(app, &Step::Type("no such icon".into())).unwrap();
+        frames(h, app, 3);
+        press(h, app, "pane-menus-kit>###menus-kit-no-icon", Button::Left);
+        assert!(h.scene.items.iter().any(|i| i.label.contains("##menus-kit-icon-")), "every icon is listed again");
+    });
+}
+
 #[test]
 fn a_changed_screen_is_said_at_the_foot_and_a_press_goes_to_it() {
     page(|h, app| {
