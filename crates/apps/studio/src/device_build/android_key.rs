@@ -9,6 +9,9 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use device_play::quest;
+use device_play::tools::{Fail, Real, Stop, Tools};
+
 use super::signing::{TIMEOUT, output};
 
 /// The store and key password of an Android debug keystore, as the recipes
@@ -75,7 +78,7 @@ pub enum Refusal {
     Relative,
     /// Reading or writing a file: the system's words, without the path.
     Io(String),
-    /// openssl is not there or did not answer in time.
+    /// Neither openssl nor the JDK's keytool is there, or it did not answer.
     Tool,
 }
 
@@ -96,7 +99,7 @@ impl Refusal {
             Self::Relative => "Choose where to save the key.".into(),
             Self::Io(why) => why.clone(),
             Self::Tool => {
-                "The key could not be read. Check /usr/bin/openssl, then try again.".into()
+                "The key could not be read. Set up the Quest's tools on the Devices page, then try again.".into()
             }
         }
     }
@@ -249,6 +252,9 @@ pub fn read(path: &Path) -> Result<Certificate, Refusal> {
     let file = path
         .to_str()
         .ok_or_else(|| Refusal::Io("The path is not text.".into()))?;
+    if !Path::new(OPENSSL).is_file() {
+        return by_keytool(file);
+    }
     let until = Instant::now() + Duration::from_secs(5);
     let password = format!("pass:{PASSWORD}");
     // The key's text reaches this process's pipe and no further: the
@@ -296,6 +302,44 @@ pub fn read(path: &Path) -> Result<Certificate, Refusal> {
         until,
     )?;
     certificate(&info).ok_or(Refusal::NotADebugKey)
+}
+
+/// [`read`] where there is no openssl, as on Windows: by the JDK's own tool,
+/// which Android's signer comes with. It says what the certificate is and
+/// that a key is with it, and never the key.
+fn by_keytool(file: &str) -> Result<Certificate, Refusal> {
+    let call = quest::keytool(&Real::default())
+        .args(["-J-Duser.language=en", "-J-Duser.country=US", "-J-Duser.timezone=UTC"])
+        .args(["-list", "-v", "-keystore", file, "-storepass", PASSWORD]);
+    match Real::default().run(&call, &Stop::default(), &mut |_| {}) {
+        Ok(said) => keytool_certificate(&String::from_utf8_lossy(&said)).ok_or(Refusal::NotADebugKey),
+        Err(Fail::Said(_)) => Err(Refusal::NotADebugKey),
+        Err(Fail::Missing(_) | Fail::Stopped) => Err(Refusal::Tool),
+    }
+}
+
+/// The first key's certificate of `keytool -list -v`:
+///
+/// ```text
+/// Entry type: PrivateKeyEntry
+/// Valid from: Wed Dec 02 03:40:51 UTC 2026 until: Fri Nov 24 03:40:51 UTC 2056
+///          SHA256: AB:CD:...
+/// ```
+fn keytool_certificate(said: &str) -> Option<Certificate> {
+    let (_, entry) = said.split_once("PrivateKeyEntry")?;
+    let after = |start: &str| entry.lines().find_map(|l| l.trim().strip_prefix(start)).map(str::trim);
+    let (from, until) = after("Valid from:")?.split_once("until:")?;
+    // The day of the week goes, and the zone, which is asked to be UTC.
+    let as_openssl = |date: &str| {
+        let [_, month, day, time, zone, year] = date.split_whitespace().collect::<Vec<_>>()[..] else { return None };
+        Some(format!("{month} {day} {time} {year} {zone}"))
+    };
+    certificate(&format!(
+        "Fingerprint={}\nnotBefore={}\nnotAfter={}",
+        after("SHA256:")?,
+        as_openssl(from)?,
+        as_openssl(until)?
+    ))
 }
 
 /// openssl's answer. A tool that ran and refused says the file is no debug
@@ -580,6 +624,23 @@ mod tests {
         ] {
             assert!(certificate(&bad).is_none(), "{bad}");
         }
+    }
+
+    #[test]
+    fn keytool_output_becomes_the_same_certificate() {
+        let hex = vec!["AB"; 32].join(":");
+        let said = format!(
+            "Keystore type: PKCS12\n\nAlias name: androiddebugkey\nEntry type: PrivateKeyEntry\n\
+             Certificate chain length: 1\nOwner: C=US, O=Android, CN=Android Debug\n\
+             Valid from: Wed Dec 02 03:40:51 UTC 2026 until: Fri Nov 24 03:40:51 UTC 2056\n\
+             Certificate fingerprints:\n\t SHA1: 01:02\n\t SHA256: {hex}\n"
+        );
+        let made = keytool_certificate(&said).unwrap();
+        assert_eq!((made.from.as_str(), made.until.as_str()), ("2026-12-02", "2056-11-24"));
+        assert_eq!(made.fingerprint, "ab".repeat(32));
+        // A certificate alone signs nothing.
+        assert_eq!(keytool_certificate(&said.replace("PrivateKeyEntry", "trustedCertEntry")), None);
+        assert_eq!(keytool_certificate(""), None);
     }
 
     #[test]

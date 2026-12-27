@@ -1,0 +1,134 @@
+# Playing on a person's own devices
+
+Status: Partly built. No device was used to check any of it; "Not verified" lists what only one can show.
+Code: `crates/apps/device-play/src/run.rs` (`go`), `machine.rs` (`Machine`), `crates/apps/studio/src/app/device_machine.rs`, `crates/apps/device-play/src/bin/h2-device.rs`. Tests: `crates/apps/device-play/src/tests.rs`, with a stand-in device.
+Switch: none.
+
+One action, Play on a device, works out what is stale and does only that. The
+[Devices page](../studio/design/devices.md), its API and
+`cargo xtask device` use the same machinery. A game goes only to devices the
+person paired with this computer; nothing here makes a package for others.
+
+```text
+        Check ─> Build ─> Install ─> Content ─> Start ─> Connect
+          |        |         |          |          |        |
+ tools, disc,   runtime,  the app,   what it    Start,   the game's
+ pairing,       module,   if it is   lacks,     or       agent API
+ device ready   sign      not there  by hash    reload   answers
+```
+
+## The stages
+
+| Stage | Nothing to do when | Stopped, or cut off |
+|---|---|---|
+| Check | never skipped, and quick | begins again |
+| Build | the sources, the disc and the team are those of the last build (`build::Receipt`) | each part that was finished counts |
+| Install | the device has that app (`Driver::has`) | is done again |
+| Content | every file there has the wanted hash | goes on with the blocks that are missing |
+| Start | the same level runs with nothing under it changed: it is reloaded in place | begins again |
+| Connect | never skipped | begins again |
+
+Each stage says what it does, how far it is when that is known, and what it
+took the last time on that device (`Progress`, `kept::Memory`). A failure is a
+`Trouble`: what is wrong, what to do, and which button mends it. `remedy.rs`
+turns the tools' words into one.
+
+## What goes over
+
+The app, the game's module and the disc are apart, and a file is sent as 1 MiB
+blocks by their hashes ([device-link.md](device-link.md)).
+
+| What changed | Apple | Quest |
+|---|---|---|
+| Nothing | nothing | nothing |
+| The open level | its changed blocks | its changed blocks |
+| A map or a package | its changed blocks | its changed blocks |
+| Rust or shell code | the app, with the module in it | the APK, without the module |
+| The module | the app | the module's changed blocks |
+| The first time, one level | the app, the disc's base files, that map and its copy | the same, and the module |
+| The first time, Halo 2 | the app, the whole disc, the map pack and the imported levels | the same, and the module |
+
+Apple's systems run only code that is signed inside the app, so the module
+(about 345 MB) is part of it there. The base files are `content::BASE`: the
+program, the menu, the two shared maps, the fonts and the menu's films.
+
+## The level that is open
+
+`play/for_device.rs` in Studio writes the copy Play starts here: with the
+edits that are not saved, the game type of the Play menu, and the package in
+front, which is built in on the run's thread.
+
+- A level set to another game's sandbox is refused, for the device has no
+  store to build it from.
+- A mission's settings, bots and baked light of the person's own do not go.
+- An Xbox takes only the whole game (`xbox.rs`).
+
+A copy that is loaded over a running game is sent under a new name, since a
+map that is being read is not replaced.
+
+## The game that runs there
+
+`live.rs` follows it over the agent API, which is a socket on this computer
+too (`relay.rs`): `agents/device-<10 hex digits>.sock`. So `h2 agent --socket`
+and Studio's pairing work on it as on a game that runs here.
+
+| What | How |
+|---|---|
+| Log | the app's own output, as it is written |
+| Picture | the game writes one every 2 s while somebody looks |
+| Frame time, memory | once a second |
+| Pause, resume, step | under a session claim, which is let go of with the game |
+| Crashes | Apple's reports and `atos`; Android's crash log and `llvm-symbolizer`. Names are looked up only in the build the report names |
+| Debugger | `lldb` in a terminal: Xcode's, or the NDK's with `lldb-server` in the headset |
+
+## In ick
+
+`device_machine::begin` gives the app its `Machine`, for the window and for
+`--serve`. After Play sent a level, ick connects to the game there and edits
+go to it. It does not leave a game it is connected to already: then the next
+Play sends the edits.
+
+## From a terminal
+
+`cargo xtask device`, or `just device`, needs no shell, so it runs on Windows
+and Linux too.
+
+```sh
+cargo xtask device list
+cargo xtask device setup quest            # what is still to do, with the command for each
+cargo xtask device setup quest link       # pairs this computer with it
+cargo xtask device play quest level=lockout
+cargo xtask device crashes "Living Room"
+```
+
+`just quest-setup`, `quest`, `quest-install`, `quest-run` and `quest-debug`
+are these commands on Linux and Windows. On a Mac they build the
+self-contained app of [quest.md](../h2host/quest.md).
+
+## Rules and limits
+
+- **Signing is the tools' own.** Xcode signs for Apple and `apksigner` for the
+  Quest. No key, certificate password or Apple ID is read here.
+- **Terms are the person's.** A licence is shown in a terminal and never
+  answered.
+- **Disc content** goes only to a paired device, and the app keeps its mark.
+  The map pack and imported levels are made from the discs (`seed.rs`), never
+  from this computer's tags or saves.
+- **Saves** go only when they are asked for by name, and one that is replaced
+  here is kept in `<data>/saves-before`.
+- Apple's devices and the Xbox need a Mac. The Xbox goes through
+  `scripts/device.sh` as a whole.
+
+## Not verified
+
+- That `devicectl` installs only the files of an app that changed.
+- That an app's port is reached over Apple's tunnel, and what macOS's Local
+  Network permission does to it.
+- That `devicectl manage pair` takes an Apple TV's code on its input.
+- That the module loads from the app's private folder on a Quest, and that
+  `lldb-server` starts there through `run-as`.
+
+## Related
+
+[device-link.md](device-link.md), [tvos.md](../h2host/tvos.md),
+[ios.md](../h2host/ios.md), [quest.md](../h2host/quest.md).

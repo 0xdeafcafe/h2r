@@ -265,7 +265,9 @@ Simulators window), trust the Mac, and turn on Developer Mode on the device
 (Settings > Privacy & Security > Developer Mode). `xcrun devicectl list
 devices` should then show it as available.
 
-From the root,
+`just device play iphone` builds, signs and sends only what changed, and
+follows the game ([device-play.md](../device-play/device-play.md)). For the
+self-contained app, from the root,
 run `just iphone-install` or `just ipad-install`. For a smaller install,
 use `just ios-install maps=external`, then **Choose ISO in Files**.
 

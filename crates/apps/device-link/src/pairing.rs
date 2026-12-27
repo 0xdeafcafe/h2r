@@ -2,7 +2,7 @@
 //! can reach through its system's own trusted connection.
 //!
 //! The person makes it (Studio's set-up of a device, `cargo xtask device
-//! pair`). The computer makes both keys, keeps its half ([`Kept`]) and puts
+//! setup`). The computer makes both keys, keeps its half ([`Kept`]) and puts
 //! the device's ([`Pair`]) in the app's folder with Apple's or Android's own
 //! tool, which only a computer the person let onto the device can do. There
 //! is no code to type and nothing on the network to be seen by others.

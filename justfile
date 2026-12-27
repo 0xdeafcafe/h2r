@@ -198,6 +198,11 @@ ios-reload *args:
 ios-data *args:
     @scripts/device.sh ios data "$@"
 
+# A person's own devices: list, setup, build, play, crashes; sends only what changed
+[group('device')]
+device *args:
+    @cargo xtask device "$@"
+
 # Install missing Quest tools and create a signing key, without a headset or ISO
 [group('quest')]
 quest-setup:

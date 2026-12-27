@@ -143,6 +143,8 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [cache-slots.md](runtime/cache-slots.md): the campaign cache-slot integration test
 - [cache-slots-host-copy.md](runtime/cache-slots-host-copy.md): the host's payload copy and N: kept across launches
 - [quest.md](apps/h2host/quest.md): standalone Quest game, APK build, disc transfer, OpenXR screen and Touch controls
+- [device-play.md](apps/device-play/device-play.md): Play on a person's own device: what is stale of build, install and content, what goes over in each case, following the game there, `cargo xtask device`
+- [device-link.md](apps/device-play/device-link.md): the paired connection between a computer and the game on a device: pairing, files by hash, the log, the agent API
 - [tvos.md](apps/h2host/tvos.md): building and deploying to Apple TV (`ship/platform/tvos`, `H2_EMIT_TARGET=tvos`)
 - [windows.md](apps/app/windows.md): cross-building the runtime and the game module as a Windows DLL from a Mac (`x86_64-pc-windows-msvc`)
 - [linux.md](apps/app/linux.md): the Linux desktop `h2 play` (Buck2 build, Vulkan, XDG data, a prebuilt module on a machine without clang) and the Linux x86-64 game module (`libh2game.so`) the dedicated host runs
@@ -177,6 +179,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 ## The desktop and the browser (`host-shell/`)
 
 - [host-shell.md](platform/host-shell/host-shell.md): what the host desktop or browser offers an app, one typed interface per platform (`crates/platform/host-shell`)
+- [paired-link.md](platform/paired-link/paired-link.md): TLS with a pinned key between two paired machines, for the lab and a person's devices (`crates/platform/paired-link`)
 
 ## Graphics (`graphics/`)
 
