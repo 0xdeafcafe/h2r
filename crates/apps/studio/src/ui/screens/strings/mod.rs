@@ -106,7 +106,7 @@ impl Strings {
     pub(in crate::ui::screens) fn foot(&mut self, cx: &mut Cx<'_, '_>, lead_w: f32, mut lead: impl FnMut(&Ui)) {
         self.ready(cx);
         let (ui, room) = (cx.ui, cx.room);
-        let right = FIND_W + bar::NEXT + LANGUAGE_W + bar::NEXT + size::TOOL;
+        let right = FIND_W + LANGUAGE_W + size::TOOL;
         bar::pane_bar(ui, "strings-foot", room[0], right.min((room[0] - lead_w).max(0.0)), |end, _| match end {
             bar::End::Left => {
                 lead(ui);
@@ -295,8 +295,8 @@ impl Strings {
                 let was = line.own.as_ref().map(|own| format!("The game's own words are {own:?}"));
                 let does_say = was.unwrap_or_else(|| line.table.clone());
                 let hit = row::drawn_row(ui, &id, &Tip::new(&line.name, &does_say), &columns, selected, cx.focused, |n, [x, y], w, ink| {
-                    let (x, w) = (x + space::FIELD, w - 2.0 * space::FIELD);
-                    let marked = if state.is_empty() || (selected && cx.focused) { ink } else { t::GOLD };
+                    let (x, w) = (x + space::EDGE, (w - 2.0 * space::EDGE).max(0.0));
+                    let marked = if state.is_empty() || ink != t::TEXT { ink } else { t::GOLD };
                     match n {
                         0 => _ = text(ui, &theme::paint(), x, y, size::ROW, w + 1.0, ink, &theme::fit_key(ui, &line.name, w)),
                         1 => {

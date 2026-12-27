@@ -357,6 +357,11 @@ impl Shell {
         let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
         let _least = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
         let (r, foot) = all.cut_top(all.size[1] - size::STATUS - if away.is_empty() { 0.0 } else { EDGE });
+        let gap = size::PANE_GAP;
+        let r = Rect {
+            pos: [r.pos[0] + gap, r.pos[1] + gap],
+            size: [(r.size[0] - 2.0 * gap).max(1.0), (r.size[1] - gap).max(1.0)],
+        };
         let locked = cx.app.frame.panel.locked;
         let mut asks = Vec::new();
         self.halves.clear();
@@ -554,9 +559,9 @@ impl Shell {
         part(cx, &name, r, has, over, |cx| {
             let ui = cx.ui;
             let [w, h] = cx.room;
-            pane::ground(ui, [w, h], false);
             title(cx, item, said.as_deref().unwrap_or(p.words), i, g.place, me, look, asks);
             cx.room = [w, (h - size::PANE_TITLE - foot).max(1.0)];
+            pane::ground(ui, cx.room, false);
             touch::scroll(ui, &format!("##pane-{}", p.id), cx.room, || {
                 let mut body = || match (item.kind, n) {
                     (Kind::Window(p), _) => window_panes::draw_window_pane(cx, p),

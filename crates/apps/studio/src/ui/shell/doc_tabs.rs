@@ -18,7 +18,7 @@ use crate::ui::kit::drag::{self, Cargo};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tabs::{self, DocTab, TabHit};
-use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::tokens::{self as t, size};
 use crate::ui::kit::touch;
 use crate::ui::tags::{class, preview};
 
@@ -115,7 +115,7 @@ fn visible(widths: &[f32], front: Option<usize>, room: f32) -> Vec<usize> {
 }
 
 /// How tall the strip is: a gap, the tabs and the line under them.
-pub(super) const HEIGHT: f32 = space::ICON + size::TAB + size::TAB_LINE;
+pub(super) const HEIGHT: f32 = size::TAB + size::TAB_LINE;
 
 /// What was done to a page's tab.
 #[derive(Clone, Copy, Debug)]
@@ -164,11 +164,11 @@ pub(super) fn draw(ui: &Ui, shell: &Shell, app: &mut App, r: Rect, focused: bool
     row(ui, "##document-tabs", r, || {
         let ([x, top], [w, h]) = (r.pos, r.size);
         touch::fill(&theme::paint(), r.pos, [x + w, top + h], t::WINDOW);
-        let y = top + space::ICON;
+        let y = top;
         let entries = entries(app);
         let page = app.front_page();
         let front = entries.iter().position(|e| e.page == page || (page == Page::Doc(Doc::Map) && e.page == Page::World));
-        let room = w - 2.0 * space::ICON - size::TOOL;
+        let room = w - size::TOOL;
         let mut widths: Vec<f32> = entries.iter().enumerate().map(|(i, e)| doc_tab(e, Some(i) == front, focused).width(ui)).collect();
         if widths.iter().sum::<f32>() > room {
             widths.iter_mut().for_each(|w| *w = w.min(TIGHT));
@@ -177,7 +177,7 @@ pub(super) fn draw(ui: &Ui, shell: &Shell, app: &mut App, r: Rect, focused: bool
             widths[f] = widths[f].min(room.max(1.0));
         }
         let mut asked: Option<(usize, Did)> = None;
-        let mut left = x + space::ICON;
+        let mut left = x;
         let shown = visible(&widths, front, room);
         let mut stops = vec![left];
         for &i in &shown {

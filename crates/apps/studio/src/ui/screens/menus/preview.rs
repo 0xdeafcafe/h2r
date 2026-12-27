@@ -61,7 +61,7 @@ fn icon_of(icon: Icon, wrong: bool) -> Icon {
 pub(super) fn draw(cx: &mut Cx<'_, '_>, front: Option<&Front>) -> f32 {
     let (ui, room) = (cx.ui, cx.room);
     let top = ui.cursor_screen_pos()[1];
-    let right = 3.0 * size::TOOL + 2.0 * bar::NEXT;
+    let right = 3.0 * size::TOOL;
     bar::pane_bar(ui, "menus-preview", room[0], right, |end, _| match end {
         bar::End::Left => {
             sizes(cx);

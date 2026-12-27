@@ -74,7 +74,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>) {
     };
     let game = cx.app.training.line.as_ref().map(|line| line.said());
     let (list_w, mut pace) = (if round.live { PACE_W } else { SPEED_W }, None);
-    bar::pane_tools(ui, w, list_w + 2.0 * size::TOOL + 2.0 * bar::NEXT, |end| match end {
+    bar::pane_tools(ui, w, list_w + 2.0 * size::TOOL, |end| match end {
         bar::End::Left => {
             let (icon, name, does) = if round.playing { (Icon::Pause, "Pause", "Holds it where it is") } else { (Icon::Play, "Play", "Lets it go on") };
             if Tool::new("round-play", icon, name, does).key(Bound::Own("Space")).show(ui) {
