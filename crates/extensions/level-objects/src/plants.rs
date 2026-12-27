@@ -24,7 +24,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use frame_scene::Row;
 use frame_scene::decorator::{InstanceWords, REGISTERS, SetGeometry};
@@ -52,6 +52,7 @@ use tags::decorators::{
     read_look_at,
 };
 use tags::geometry::{RawSource, TagView};
+use timeline::host_clock::Instant;
 use wgpu::util::DeviceExt;
 
 use crate::{Opened, Seams, Target, object_lightmap, opened};

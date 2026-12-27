@@ -1,0 +1,94 @@
+# Running game
+
+Status: Built, in the desktop window.
+What the running game says of itself: the objects alive in it, the passes of
+its picture, its session and what it holds in memory. It is never the open
+scenario.
+Code: `crates/apps/studio/src/ui/screens/running/` (`Running`), `crates/apps/studio/src/play/engine/live.rs` (`Live`), `crates/apps/studio/src/play/render_passes.rs`, `crates/apps/studio/src/api/bench.rs`.
+Tests: `ui::screens::running`, `play::engine::live`.
+Switch: none.
+
+```text
+ [Objects|Rendering] | hold  < > | go  tag                        [ Find objects ]
++----------------+---------------------------------------------+----------------+
+| Session        | Object     Kind    Id        Position  Team | Properties     |
+| v Level        | rifle      weapon  weapon.2  1, 2, 3.5    0 | Id   weapon.2  |
+|   ascension    | crate      scenery scenery.1 -            - | Pos  1, 2, 3.5 |
+| v Process      |                                             | [Go to it]     |
+|   60.0 fps     +---------------------------------------------+ [Open its tag] |
+| v Game code    | Memory  Timing                              | [Let it go]    |
+| v Players  2   | v Process  3.4 MiB   ====---                |                |
++----------------+---------------------------------------------+----------------+
+```
+
+Game > Inspect has a row for each of its three page keys. They share one tab.
+
+| Key | Opens |
+|---|---|
+| `objects` | The objects, with **Memory** in front below |
+| `rendering` | The passes, with **Timing** in front below |
+| `session` | The objects, with the **Session** pane in front |
+
+A part is read about once a second while it is drawn, and at no other time
+([the reads](../frame-world.md#engine-pages)).
+
+## With no game
+
+The page says why there is nothing to show and has the one way on. The panes
+say the same and leave the button to the page.
+
+| Then | Says | Button |
+|---|---|---|
+| No game, a level is open | No game is running | **Start the game** |
+| No game, no level | No game is running | **Choose a game**: the games that run on this Mac, and one on another |
+| A game is starting | The step it is at | |
+| Starting failed | What failed and why | **Start the game** or **Choose a game** |
+| It was asked a moment ago | Waiting for the game to answer | |
+| It has not answered for 3 s | For how many seconds it has not | **Choose a game** |
+| It answered with a failure | The game does not answer, and why | **Choose a game** |
+
+What was read stays on the page when the game stops answering, with its age
+over it.
+
+## Objects
+
+A page of 250 of the game's own table. **Find objects** looks through all of
+them: a word that names a kind (`weapon`, `vehicle`) keeps that kind, the other
+words are looked for in the tags' names. A column's title sorts the page that is
+shown, and a row with nothing in the column stays last.
+
+The object that is picked stays picked through searches and pages, and Properties
+has every field the game gives. It says so when the object has left the level.
+
+## Rendering
+
+The passes in the order they are drawn, each with how it stands and why it was
+not drawn. Leaving one out changes the game's view of its frame and nothing
+else: no package, no tag, nothing of the simulation. A pass the game draws
+nothing without has no switches. A game that has drawn no frame since it was
+asked lists its groups alone.
+
+## Keys
+
+| Key | Does |
+|---|---|
+| 1, 2, 3 | Objects, Rendering, the Session pane |
+| Up, Down | The object or the pass beside the picked one |
+| F | Find objects |
+| Comma, full stop | The 250 objects before, after |
+| H | Hold: stops the read once a second and keeps what is shown |
+| J, Enter | Goes to the object in the World |
+| T | Opens the tag it was made from |
+| O, S | Leaves the pass out, draws it alone. Again puts it back. Enter is O |
+| R | Draws every pass |
+| C | Copies the id the agent API knows it by |
+| Esc | Lets the picked one go |
+
+A right click, or Shift F10, has the same on a row.
+
+## For agents
+
+`engine.live` reads and works Session, Rendering and Objects, `bench.engine`
+the passes and the timing
+([agent API](../agent-api/agent-api-workspace.md)). An agent and the page see
+the same numbers.

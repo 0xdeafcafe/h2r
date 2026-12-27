@@ -158,7 +158,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::jobs::JobApi));
     // Home's content: the disc folder's sources and their installs.
     api.register(Box::new(super::content::ContentApi));
-    // The Imports view: Halo 1 and Halo 3 conversions, gaps and logs.
+    // The Games page's list, and its conversions: what was made, gaps and logs.
+    api.register(Box::new(super::games::GamesApi));
     api.register(Box::new(super::imports::ImportsApi));
     // The Extract tool: tags out as standard files.
     api.register(Box::new(super::extract::ExtractApi));

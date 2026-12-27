@@ -789,7 +789,8 @@ fn is_source(path: &Path) -> bool {
 
 impl App {
     /// A file dropped on the window, or picked on Home. A disc is
-    /// Home's answer while it asks for one. A film opens in the
+    /// Home's answer while it asks for one, and one more game while Games
+    /// is in front. A film opens in the
     /// player and a screenshot in the viewer (docs/apps/studio/films.md); a
     /// picture goes on the one in front as a layer
     /// (docs/apps/studio/design/picture.md); a sound goes on a track of the
@@ -804,6 +805,10 @@ impl App {
         if self.frame.disc_asked && self.home_front() && is_source(&path) {
             self.frame.disc_dropped = Some(path);
             return;
+        }
+        // With Games in front it is one more for the list.
+        if self.front_page() == super::shell::Page::Link(super::shell::LinkPage::Games) && (is_source(&path) || path.extension().is_some_and(|e| e.eq_ignore_ascii_case("utoc"))) {
+            return self.games_add(&path);
         }
         if let Some(action) = super::films::opens(&path) {
             self.dispatch(action);

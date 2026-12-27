@@ -113,6 +113,9 @@ pub mod lighting;
 pub mod live;
 pub mod log;
 mod kept_geometry;
+pub mod level_file;
+mod level_patches;
+mod save_to_package;
 mod map_facts;
 /// A package's own picture.
 pub mod map_cards {
@@ -157,6 +160,11 @@ pub(crate) mod object_light;
 pub mod package_journal;
 pub mod package_set;
 pub mod package_stack;
+/// What a state of the window's panels offers. The states are h2studio's.
+pub mod panel_state {
+    mod fix;
+    pub use fix::{Fix, action_does};
+}
 pub mod panes;
 pub mod path_tool;
 pub mod patch_store;
@@ -232,12 +240,14 @@ pub mod disc;
 pub(crate) mod disc_reads;
 #[path = "browser/documents.rs"]
 mod documents;
-#[path = "browser/flocks.rs"]
-mod flocks;
 #[path = "browser/geometry.rs"]
 mod geometry_page;
 #[path = "browser/level_art.rs"]
 mod level_art;
+#[path = "browser/level_objects.rs"]
+mod level_objects;
+#[path = "browser/level_scenery.rs"]
+pub(crate) mod level_scenery;
 #[path = "browser/links.rs"]
 pub mod links;
 #[path = "browser/materials.rs"]
@@ -465,10 +475,13 @@ pub struct App {
     pub encounters: EncountersTool,
     /// Creature.
     pub creatures: CreaturesTool,
-    flocks_kept: flocks::FlocksKept,
     structures: structures::Structures,
     /// How far the level's own surfaces are read for its picture.
     level_art: level_art::LevelArt,
+    /// How far its objects are.
+    level_objects: level_objects::LevelObjects,
+    /// How far its sky, fog, decals and plants are.
+    level_scenery: level_scenery::LevelScenery,
     /// Event.
     pub events: EventsTool,
     /// The game type script, which holds the events.
@@ -528,6 +541,13 @@ pub struct App {
     map_class: Option<content::package::MapScope>,
     /// The package the geometry asked for with the map is from.
     laid_from: Option<String>,
+    /// Where the open level is kept ([`level_file`]).
+    pub level_file: level_file::LevelFile,
+    /// The geometry whose patch the disc's worker is making, and the level it
+    /// is of (`App::level`).
+    geometry_sent: Option<(u64, scenario_edit::GeometryChanges)>,
+    /// The same of the last one that went into a package.
+    geometry_in: Option<(u64, scenario_edit::GeometryChanges)>,
     /// The tags opened of late, the latest first.
     recent: Vec<map::TagId>,
     /// What the page has to open, which Home shows.
@@ -575,9 +595,10 @@ impl App {
             env_tab: Default::default(),
             encounters: Default::default(),
             creatures: Default::default(),
-            flocks_kept: Default::default(),
             structures: Default::default(),
             level_art: Default::default(),
+            level_objects: Default::default(),
+            level_scenery: Default::default(),
             events: Default::default(),
             rules: Default::default(),
             game_setup: Default::default(),
@@ -622,6 +643,9 @@ impl App {
             map: None,
             map_class: None,
             laid_from: None,
+            level_file: Default::default(),
+            geometry_sent: None,
+            geometry_in: None,
             recent: Vec::new(),
             start: Default::default(),
         };
@@ -937,7 +961,7 @@ impl App {
                 }
             }
             Action::Save => {
-                if let Err(why) = self.save_map_tags() {
+                if let Err(why) = self.save_open_map() {
                     self.error(why);
                 }
             }
@@ -1027,9 +1051,10 @@ impl App {
         }
     }
 
-    /// Where the tools keep their documents: Unsorted, of the page's files.
+    /// Where the tools keep their documents, of the page's files.
     fn tool_store(&self) -> desk::HostStore {
-        desk::HostStore { data_root: self.data_root(), package: self.patch_package(None), opened: None }
+        let level = self.level_file.package.clone();
+        desk::HostStore { data_root: self.data_root(), package: self.patch_package(None), level, opened: None }
     }
 
     pub(crate) fn desk_mut(&mut self) -> DeskMut<'_> {

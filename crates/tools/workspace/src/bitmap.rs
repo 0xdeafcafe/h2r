@@ -264,7 +264,8 @@ fn replace(cx: &mut Cx<'_>, id: TagId, key: &TagKey, n: u32, given: Given) -> Re
         .get(from..from + IMAGE_LEN)
         .ok_or_else(|| format!("it has {have} images"))?;
     let (image, sizes) = crate::bitmap_images::image_of(record)?;
-    if !assets::encode::writable(image.format) {
+    // Bumps kept as numbers become the directions themselves.
+    if !assets::encode::writable(assets::write::made_as(image.format)) {
         return Err(format!(
             "{:?} is not a format a picture is written in",
             image.format

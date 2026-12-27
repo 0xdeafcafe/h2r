@@ -534,6 +534,10 @@ fn home_counts_what_opens_what_to_import_and_an_empty_install() {
     let empty = app.content_summary();
     assert_eq!((empty.levels, empty.to_import), (0, 0));
     assert_eq!(empty.state(), StartState::Empty);
+    assert!(empty.nothing_opens());
+    let waits = ContentSummary { to_import: 1, ..empty };
+    assert_eq!(waits.state(), StartState::MissingContent);
+    assert!(waits.nothing_opens(), "a game to bring in is no level yet");
 
     // A folder of sources not imported yet: missing content.
     let t = Temp::new("catalog-start-missing");

@@ -81,8 +81,8 @@ level (`App::halo1_way`, `ui::play::no_level_card`):
 | The store and the content folder | The card's action |
 |---|---|
 | The store holds the level | **Open imported level** opens it (`Action::OpenStoreLevel`), and the live view starts on it |
-| A conversion runs | **Show Imports** shows it on the Imports page |
-| A Halo 1 source in the content folder holds the map | **Import Halo 1** converts it (`App::imports_convert`) and shows Imports |
+| A conversion runs | **Show Games** shows it on the [Games](design/games.md) page |
+| A Halo 1 source in the content folder holds the map | **Import Halo 1** converts it (`App::imports_convert`) and shows Games |
 | No source in the content folder holds it | the card says where the disc goes, with no button |
 
 `world.get`'s `halo1` reports the map and the way (`open`, `importing`,
@@ -335,26 +335,24 @@ numbers `h2 agent render.passes` and `h2 agent profile.capture` print. They
 are read about every two seconds while the bench is drawn or `bench.engine`
 is read, and the agent API's switches wait for the link's next frame.
 The bench shows the phases the capture names. Process memory, the data
-arrays and GPU memory are the Engine pages' (below); sim rows need a game
+arrays and GPU memory are on the running game's screen (below); sim rows need a game
 method whose shape is not fixed yet.
 
 ## Engine pages
 
-Session, Rendering and Objects are pages about the running game, never
-the open scenario. Each is a page of the strip of its own, one of each,
-opened by its Game → Inspect row or `shell.open {page}` and drawn over the
-whole width whatever the dock shows or hides (`Studio::page` in
-`ui/frame.rs`; [frame.md](frame.md#pages-and-focus)). Each draw is
-`(ui, app)` with no state of its own:
+Session, Rendering and Objects are one screen about the running game, never
+the open scenario ([design/running-game.md](design/running-game.md),
+`ui/screens/running/`). A Game → Inspect row or `shell.open {page}` opens it at
+its part. What each part reads:
 
-| Page | Code | Read from the game | Shown |
-|---|---|---|---|
-| Session | `ui/engine_session.rs` | `session.status`, `session.takeover_info`, `game.code`, `load.progress`, `host.memory`, `world.query` (players, skipped during a load) | map, mode, phase, tick, time on the map, a load's stage, process id, window, uptime, footprint, frame rate, tier and build, players |
-| Rendering | `ui/engine_rendering.rs` | the bench's `render.passes` and `profile.capture` (above), `host.memory.gpu` | pass groups and timing as the bench shows them, then the GPU census (`_bytes` names as sizes) |
-| Objects | `ui/engine_objects.rs` | `host.memory`, `world.pools`, one `world.query` page of 250, `world.object` of the selection | footprint against the soft limit (else hard, else peak) with the probes, each data array's use against its capacity, the object table, the selected object's fields |
+| Part | Read from the game | Shown |
+|---|---|---|
+| Session | `session.status`, `session.takeover_info`, `game.code`, `load.progress`, `host.memory`, `world.query` (players, skipped during a load) | map, mode, phase, tick, time on the map, a load's stage, process id, window, uptime, footprint, frame rate, tier and build, players |
+| Rendering | `render.passes` and `profile.capture` (above), `host.memory.gpu` | the pass tree, the timing, and the GPU census under Memory (`_bytes` names as sizes) |
+| Objects | `host.memory`, `world.pools`, one `world.query` page of 250, `world.object` of the selection | the object table, the selected object's fields, and under Memory the footprint against the soft limit (else hard, else peak), the probes and each data array's use against its capacity |
 
 ```text
-page drawn / engine.live ──▶ wanted ──▶ Live::pump (once a frame, Play::engine_pump)
+part drawn / engine.live ──▶ wanted ──▶ Live::pump (once a frame, Play::engine_pump)
                                             │  one read per page in flight, every second
                                             ▼
                                    worker thread, own connection ──▶ game socket
@@ -371,26 +369,28 @@ The reads live in `play/engine/live.rs` on `app.pairing.engine_live`:
   selection is cleared, and a late reply of the old session is ignored.
 - **One read at a time.** A page has at most one read in flight. A filter,
   page or selection changed meanwhile is read as soon as it answers.
+- **A lost game ends the read.** After a call that got no answer, `run` makes
+  no more of that read's calls. A call the game refused does not end it.
 - **Read while shown.** A page is read only while it is drawn or
   `engine.live` is called for it. With no page shown for five seconds the
   worker ends and its connection closes. Nothing is read per frame on the
   window's thread.
 - **States.** `offline` names the page under its glyph and offers the one
-  way to get a game: **Start the game** on an open level, else **Pair a
-  game...**, which opens the status bar's game menu (`Fix::PairGame`);
-  `waiting`; `failed` with the reason; `ready`. Each part of Objects keeps
+  way to get a game: **Start the game** on an open level, else **Choose a
+  game**, which opens the status bar's game menu (`Fix::PairGame`);
+  `waiting`, with how long the game has not answered (`Live::waited`);
+  `failed` with the reason; `ready`. Each part of Objects keeps
   its last value and its own age when its call fails (a map load refuses
-  `world.query`), and the failed calls are listed under the age line. A
+  `world.query`), and the failed calls are listed above it. A
   method the game lacks (`game.code` off `h2 play`) is named, not counted as
   a failure.
 - **Objects filter.** Words naming a kind (`weapon`, `vehicle`, ...) go to
   `world.query` as `kind`, the rest as `tag` (part of the definition's
-  name), so the filter covers every object, not just the page read. Prev and
-  Next step by 250. The table says when it is truncated, when the world is
-  empty, and when a filter keeps nothing.
+  name), so the filter covers every object, not just the page read. The page
+  turns by 250.
 - **Selection.** A row's id stays selected through refreshes, pages and
-  filters, and is read with `world.object` each refresh; when it leaves the
-  world it reads "Gone" until cleared. Hold pauses the once-a-second
+  filters, and is read with `world.object` each refresh, until it is cleared.
+  Hold pauses the once-a-second
   refresh and keeps what is shown; a row chosen, a filter or a page is
   still read once (`Live::pump` reads a dirty gate, and a page with nothing
   read yet), and "Reading the object" shows only while that read is asked

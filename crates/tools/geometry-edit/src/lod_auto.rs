@@ -166,7 +166,7 @@ impl GeometrySession {
             made.push((x, ratio, lod, to));
         }
         let before = self.state.clone();
-        self.record(before, None);
+        self.record(before, None, "make the lower LODs");
         let mut out = Vec::with_capacity(made.len());
         for (x, ratio, lod, to) in made {
             if weighted {

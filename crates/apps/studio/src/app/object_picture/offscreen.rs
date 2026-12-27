@@ -9,6 +9,7 @@ use scenario_edit::MapSource;
 use scenario_edit::render::lock;
 use serde_json::{Value, json};
 
+use super::painted::Laid;
 use super::shared::{Missed, NO_TABLES, Of, Read, Shared};
 use super::{Shot, Stood, picture_texture};
 use crate::app::App;
@@ -120,7 +121,7 @@ impl App {
         let whole = read.got().ok_or("its read did not finish")??;
         lock(&whole).draws(first)?;
         if shown {
-            self.paint_objects(&whole, &ctx.queue, true);
+            self.paint_objects(&whole, &ctx.queue, Laid { at_once: true, fresh: true });
         }
         let offscreen = &mut self.object_pictures.offscreen;
         let mut take = || offscreen.shared.take(&ctx, &whole, stood, shot, &light.floor).map_err(Missed::why);

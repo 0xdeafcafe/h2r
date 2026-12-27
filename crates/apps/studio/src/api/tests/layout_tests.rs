@@ -35,7 +35,7 @@ fn the_default_layout_names_the_regions_and_every_panel() {
     assert_eq!(panel(&g, "library")["region"], "library");
     assert!(
         g["panels"].as_array().unwrap().iter().all(|p| p["id"] != "imports"),
-        "Imports is a page of the strip, not a pane"
+        "the conversions are on the Games page, not in a pane"
     );
     for p in g["panels"].as_array().unwrap() {
         assert!(p.get("state").is_none() && p.get("with").is_none(), "nothing floats or tabs: {p}");
@@ -81,7 +81,7 @@ fn each_pane_at_the_foot_opens_by_its_id_and_is_put_away() {
         assert_eq!(panel(&g, id)["open"], true);
         assert!(app.home_front(), "it opens under Home");
     }
-    assert_eq!(code_of(api.call(&mut app, m::LAYOUT_SET, json!({"drawer": "imports"}))), code::INVALID_PARAMS, "Imports is a page");
+    assert_eq!(code_of(api.call(&mut app, m::LAYOUT_SET, json!({"drawer": "imports"}))), code::INVALID_PARAMS, "the conversions are on a page");
     let g = set(&mut api, &mut app, json!({"drawer": null, "drawer_height": null}));
     assert_eq!(g["drawer"], Value::Null);
     assert_eq!(g["drawer_height"], Value::Null);

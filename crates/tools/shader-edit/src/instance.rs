@@ -8,6 +8,7 @@
 //! bytes, and an untouched document writes back the tag it read.
 
 mod as_graph;
+mod glow;
 mod names;
 mod read;
 mod template;
@@ -27,6 +28,7 @@ use tags::repo::{Body, LooseTag, TagKey};
 use read::{block, int, named};
 use tree::{BITMAPS, PIXELS, Tree, VERTICES, Write};
 
+pub use glow::{Glow, GlowEdit, Swing};
 pub use names::{Lane, Named, Names};
 pub use template::{Counts, PassAt, SPAS, STEM, Slot, SlotKind, Template, Use};
 pub use view::{Field, NodeId, View, ViewNode, Wire};

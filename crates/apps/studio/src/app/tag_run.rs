@@ -44,14 +44,11 @@ impl App {
             return;
         }
         // The browser reads a map's tags before its level, which takes what
-        // was edited of them as it opens. The level's own edits are what it
-        // counts there: a tag's go into a package (`App::map_edited`).
+        // was edited of them as it opens.
         #[cfg(not(feature = "native"))]
         if !self.session.is_open() {
             return self.sync_edit_lines();
         }
-        #[cfg(not(feature = "native"))]
-        let clean = !self.session.is_dirty();
         let r = self.session.set_tag_patches(self.tags.patches());
         self.ok_or_log(r);
         let r = self.session.set_bsp_patches(self.tags.bsp_patches());
@@ -62,10 +59,6 @@ impl App {
             .session
             .set_tag_strings(self.tags.new_strings().to_vec());
         self.ok_or_log(r);
-        #[cfg(not(feature = "native"))]
-        if clean {
-            self.session.mark_saved();
-        }
         self.sync_edit_lines();
     }
 

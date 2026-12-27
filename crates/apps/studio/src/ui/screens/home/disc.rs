@@ -11,11 +11,11 @@ use super::levels::Levels;
 use super::parts::{OPEN_STEPS, Pen};
 use crate::app::content_sources::{opens, source_id};
 use crate::app::frame::plural;
-use crate::app::level_catalog::{ContentSummary, StartState};
+use crate::app::level_catalog::ContentSummary;
 use crate::app::workspace::disc_summary;
 use crate::app::{Action, App};
 use crate::ui::file_dialog::FileDialog;
-use crate::ui::games_page;
+use crate::ui::file_dialog::NO_WINDOW;
 use crate::ui::guide::STEPS;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
@@ -24,6 +24,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::start::{self, STEP_WORDS, Stage};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::screens::games;
 use crate::ui::shell::Cx;
 
 /// The widest the question is.
@@ -68,14 +69,14 @@ impl Disc {
     /// or it is being read. With a session held the page leads with that,
     /// and says itself when its disc is gone.
     pub(super) fn shows(&self, app: &App, found: &ContentSummary) -> bool {
-        let none = found.state() == StartState::Empty && !app.session.is_open() && app.continue_check().is_none();
+        let none = found.nothing_opens() && !app.session.is_open() && app.continue_check().is_none();
         self.asked || self.reading.is_some() || none
     }
 
     /// Whether this is the first disc there ever was: nothing else on the
     /// page can be done without it.
     pub(super) fn first(&self, found: &ContentSummary) -> bool {
-        self.reading.as_ref().map_or(found.state() == StartState::Empty, |r| r.first)
+        self.reading.as_ref().map_or(found.nothing_opens(), |r| r.first)
     }
 
     /// What is at the path in the field, read once.
@@ -234,7 +235,7 @@ impl Disc {
     fn field(&mut self, cx: &mut Cx<'_, '_>, pen: &mut Pen, first: bool) {
         let ui = cx.ui;
         let ready = self.looked().map(Result::is_ok);
-        let no_dialogs = (!cx.studio.dialogs).then_some(games_page::NO_WINDOW);
+        let no_dialogs = (!cx.studio.dialogs).then_some(NO_WINDOW);
         let words = if ready == Some(false) { "Choose another\u{2026}" } else { "Choose\u{2026}" };
         let read = Button::new("start-disc-use", "Use it", "Opens it and reads its levels").tone(Tone::Primary).key(Bound::Own("Return"));
         let file = Button::new("start-disc-file", words, "Picks a disc image or a map file").key(Bound::Own("Return")).off(no_dialogs);
@@ -302,10 +303,10 @@ impl Disc {
             };
             pen.tell(ui, t::DIM, &words);
             pen.gap(space::ICON);
-            let off = (!cx.studio.dialogs).then_some(games_page::NO_WINDOW);
-            let choose = Button::new("start-content-folder", "Look in another folder\u{2026}", "Picks the folder your discs and maps are in").tone(Tone::Link).off(off);
+            let off = (!cx.studio.dialogs).then_some(NO_WINDOW);
+            let choose = Button::new("start-content-folder", "Look in another folder\u{2026}", "Picks a folder to look for games in").tone(Tone::Link).off(off);
             if pen.put(ui, |_| choose.show(ui)) {
-                games_page::choose_folder(cx.app);
+                games::look_in(cx.app);
             }
             return;
         }
@@ -321,8 +322,7 @@ impl Disc {
             self.path = row.path.display().to_string();
             self.begin(cx, first);
         } else {
-            cx.studio.workspace.games.show_conversions(vec![row.id.clone()]);
-            cx.app.dispatch(Action::OpenPage("games".into()));
+            cx.app.games_show(&row.id);
         }
     }
 }

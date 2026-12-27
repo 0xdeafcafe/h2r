@@ -1,27 +1,29 @@
 # Games
 
-Status: Planned. One list of every disc and folder the owner has added, with
-what is in it, whether it opens, and what needs doing.
-Code: `crates/apps/studio/src/ui/imports_page.rs`, `crates/apps/studio/src/app/imports.rs`, `crates/apps/studio/src/app/content_sources.rs`, `crates/apps/ark-install/src/lib.rs`.
+Status: Built. One list of every disc and folder there is, with what is in it, whether it opens, and what it needs next. "Not built" lists what is left.
+Code: `crates/apps/studio/src/app/games.rs` (the list and what is done to it), `ui/screens/games/` (the page; `browser.rs` in the browser), `ui/kit/things.rs` (the rows, the banner and the level cards), `app/content_sources.rs` (the look in each place), `app/imports.rs` (what was converted), `api/games.rs` (`games.*`), `crates/tools/level-sources/src/facts.rs`, `crates/apps/ark-install/src/discovery.rs`. Tests: `app/games_tests.rs`, `ui/screens/games/tests.rs`, `api/games.rs`.
 Switch: none.
+
+**File > Sources > Games** opens the page (`LinkPage::Games`, key `games`, body
+`page:games`). So do Games at the foot of Home, a conversion in the status bar,
+and every address and call that asks for `imports`.
 
 ```text
  [Add a game...] [Look in a folder...]  [All|Need you 1|Ready]            [search]
 +------------------------------------------------------------------+  +-----------+
-|      Game            Levels in it          State      Size       |  | the game  |
-| Halo 2   opens as it is, straight from the disc                  |  |  band     |
-|  (o) Halo 2          15 campaign, 12 ...   * Ready    4.3 GB Open|  | Where it  |
-|  [ ] Downloaded ...  2 multiplayer         * Ready    142 MB Open|  | the level |
-| Halo 3   converted once, then opens like the rest                |  | Left out  |
-|  (o) Halo 3          9 campaign, 11 ...    * 37%      7.3 GB Open|  |           |
-+-- Levels in Halo 3 ----------------------------------------------+  |           |
-|  picture cards, ten a row: name, state                           |  | tabs      |
+|      Game            Levels in it          State      Size       |  | Details   |
+| Halo 2   opens as it is, straight from the disc                  |  |  banner   |
+|  (o) Halo 2          15 campaign, 12 ...   * Ready    4.3 GB Open|  | the level |
+| Halo 3   converted once, then opens like the rest                |  | Where it  |
+|  (o) Halo 3          9 campaign, 11 ...    * 37%      7.3 GB     |  |  is       |
++-- Levels | Log --------------------------------------------------+  | Left out  |
+|  picture cards: name, state                                      |  |           |
 +------------------------------------------------------------------+  +-----------+
 ```
 
 Converting is not a page of its own. A conversion is a state one of these games
 is in, its results are levels in the same list, and its failures are fixed
-where the game is. The `imports.*` calls and what they read are in
+where the game is. What a conversion writes and the `imports.*` calls are in
 [imports.md](../imports.md).
 
 | Size | Points |
@@ -30,52 +32,146 @@ where the game is. The `imports.*` calls and what they read are in
 | A group's heading | 24 |
 | Levels pane | 238: two rows of cards |
 | A level's picture | 50 high |
-| Details | 304 |
+| Details | the kit's right pane |
+
+## Where the list is from
+
+| Row | Its state is read from |
+|---|---|
+| A disc or folder in the disc folder, or in a place somebody added | the installer's look at it, and what the tag store has of its levels |
+| A place that is not where it was | the list itself, which keeps what was there |
+| Levels converted from a disc that is not here | the tag store |
+| A disc or a file that is open and in no place | the open source |
+| Campaign Evolved | the folder that was added; without one, a row that asks for it |
+
+The list is `<data>/studio/games.json`: the places added, what was taken off,
+and the levels left alone. Taking a game off takes nothing off the disk. The
+places are looked in at the start and every 5 seconds.
 
 ## What each part does
 
 | Part | Click | Else |
 |---|---|---|
-| **Add a game** | Choose a disc image, a folder or `.map` files | A drop anywhere on the page does the same |
-| **Look in a folder** | Lists the games found in it, ticked, those already added not | |
-| A game | Its levels below, its details beside | Twice: opens the level last open. Right click: open, show its files, convert again, take away |
-| The word at the end of the row | The one thing it needs next: Open, Convert, Update, Fix, Find | |
-| A level | Its state and what was left out | Twice: opens it. A drag on to the tabs does too |
-| **Start a level from it** | A new level with this one's ground | |
-| **Take away** | Removes what was converted, after asking | The disc, the folder and packages stay |
+| **Add a game...** | Picks a disc image or a map file. A map file adds the folder it is in | A drop anywhere on the page does the same |
+| **Look in a folder...** | Picks a folder, and lists every game in it | |
+| **All, Need you, Ready** | Which games are listed | |
+| A game | Its levels below, its details beside | Twice: opens the level of it that was open last. Right click: what it needs, open, convert it again, its log, show it in Finder, take it off |
+| The word at the end of a row | The one thing it needs next: Open, Convert, Update, Fix, Check again, Find, Add | |
+| A level | Its state, its map file, why it failed and what was left out | Twice: opens it. Right click: open, what was left out, leave it out |
+| A red line of the log | Picks its level | |
+| **Take it off the list...** | Asks, then takes the game off | Its disc, the levels converted from it and the packages stay. A line at the end of the list puts back what was taken off |
 
 | Key | Does |
 |---|---|
-| ↑ ↓ | Through the games. → goes into the levels, ← back |
-| ⏎ | Opens |
-| U, N, L | Update or convert, the next that needs you, the log |
+| ↑ ↓ | Through the games. → goes into the levels, where the arrows go through them; ← or Esc goes back |
+| ⏎ | What the game needs next, or opens the level |
+| U | Converts or updates, when that is what the game needs |
+| R | Tries again what failed |
+| N | The next one that needs you |
+| L, E | The log; only what went wrong in it |
+| ⌫ | Takes the game off the list |
+| ⌘O | Adds a game |
 
 ## The states of a game
 
 | Dot | State | Shows | Next |
 |---|---|---|---|
 | Green | Ready | Its levels | Open |
+| Green | Ready, in the game only | Halo 2 for Windows: the game plays it, ick does not open it | |
+| Green | Converted, the disc is not here | Its levels | Open |
 | Ring | Not converted | How many levels, that it is done once | Convert |
-| Blue | Converting | The share, and the level in progress. It can't stop part way | Open, for what was there before |
-| Ring | Waiting | Which game is before it | |
-| Amber | From an older ick | How many still open | Update |
-| Red | Some failed | How many are ready, and which failed | Fix |
-| Amber | The file has gone | That what was converted still opens | Find it |
+| Amber | Some converted | How many of them | Convert |
+| Blue | Converting | The share, and the level in progress | Open, for what was there before |
+| Ring | Next | Which game is before it | Open, for what was there before |
+| Amber | From an older ick | How many open | Update |
+| Red | Some failed | Which, why, and what to do | Fix |
+| Red | It stopped | Why, and that what was done is kept | Fix |
+| Amber | It could not be checked | | Check again |
+| Amber | Not where it was | That what was converted still opens | Find |
+| Grey | Not a game ick reads | Why | |
 
 The converter says the share and the level in progress, not which levels are
-finished, so no level turns green until the whole game is done. A game converts
-as a whole.
+finished, so a level that was not there before turns green when the whole game
+is done.
+
+## Converting
+
+One conversion runs at a time and it can't stop part way, so another waits its
+turn (`Games::queue`). Every game stands on Halo 2's own files: when they were
+not made yet, they are made first. A game is converted whole.
+
+| What the page says | What is true |
+|---|---|
+| "If you close ick, what is done is kept, and converting it again goes on from there" | Each file and level is written whole, and a level's entry last. A game or level that is finished is skipped the next time; the one that was being made begins again |
+| "There is no room left on the disk. The levels already done are kept" | A file that could not be written whole is not there at all, so no level is half made |
+| "Your own levels stay as they are" | A conversion writes its own files, and never a package |
 
 ## A failure
 
-The band at the top of the details says what failed, why in one sentence, and
-has the button that puts it right. **Leave it out** ends the red without fixing
-it. The log opens in the levels pane's place, at the line; a click on a red line
-picks its level. **Try again** does only what failed.
+The banner at the top of the details says what failed, why in one sentence, and
+what to do. **Try again** converts what is left; with nothing else left it
+converts all of the game again, since one level is not converted alone.
+**Leave it out** ends the red without fixing it: the level stays in the list in
+grey, and **Count it again** takes that back. **Show the log** brings the Log
+pane to the front at the level.
+
+## Campaign Evolved
+
+Its row's details have what can be brought in: the level e10 as a grey box, and
+its weapons and player. **See its files** lists what is in its containers in a
+**Files** pane beside Levels, **One file...** does so for one `.utoc` or
+`.pak`, and **Definitions...** picks the folder that says how its tags are read
+([import.md](../../../games/campaign-evolved/import.md#studio-import)).
 
 ## Narrow, and in the browser
 
 | Where | Changes |
 |---|---|
-| Under 900 | The details go under the list, as **Levels, Details, Left out, Log**. The number of levels and the size go under the name |
-| Browser | Discs open and their levels can be changed. Halo and Halo 3 need ick on the computer to convert, and Play is not there. The browser asks for the disc again each time |
+| A narrow list | The number of levels and the size go under the name, and the heads of the columns go |
+| Browser | The disc or folder that is open, its levels as on Home, and a row that says Halo and Halo 3 need ick on the computer. One disc is open at a time, so there is no list to keep. A pane at the right says that the disc stays on the computer, and what is only in the app |
+
+## How it works
+
+```text
+App::poll_content (each frame, and each content call)
+   |  first time: spawn "studio-content"
+   v
+watch(folder, places, data)                           worker thread
+   |  Snapshot::gather_with(folder, None, places), Scan::fingerprint()
+   |  differs from the last sent (or asked):
+   |     ark_install::Ark::from_snapshot(snapshot, data) -> each kind's Install state
+   |  mpsc -> Found { snapshot, states }
+   |  wait 5 s, or a Rescan / Folder / Places ask
+   v
+App::games_rows() -> ui::screens::games
+```
+
+| Step | Does |
+|---|---|
+| The look | Only one whose fingerprint (each source's kind, path, size and time) differs from the last reaches the page, with each kind's install state from a dry run of its converter, the status `h2 import --list` prints |
+| Open | `Action::OpenContent { kind, path, map }` for a Halo 2 disc, its downloaded levels, the Map Pack, and a Halo 1 map; the source opens first when another is open. A converted level is `App::open_store_level`. The level reads on the worker ([loading.md](../loading.md)) |
+| Convert | The background job `install-content` with the source's id (`app/jobs/install.rs`), which runs `ark_install::Ark::for_source` ([import](../../cli/import.md#discovery-and-execution)). Its events are the job's log and the row's share. When it ends the worker looks again |
+
+| Who | Does |
+|---|---|
+| `App::games_rows`, `games_picked`, `games_pick`, `games_show` | the list, what is picked in it, and Games on one of them |
+| `App::games_add`, `games_moved`, `games_take_off`, `games_put_back` | the places |
+| `App::games_convert`, `games_leave_alone`, `games_open` | what is done with a game or a level |
+| `games.list`, `games.add`, `games.take_off`, `games.convert`, `games.leave_alone` | the same as [socket calls](../agent-api/agent-api-workspace.md#games) |
+| `content.sources`, `content.install`, `content.list` | the disc folder and the package cards ([The disc folder](../agent-api/agent-api-workspace.md#the-disc-folder)) |
+
+A source's id is its kind's slug and its path (`ce:/disc/ce`); a kind's slug
+alone names it where there is one source of that kind. The install state is per
+converter: the kinds of Halo 1 share one, and the Halo 2 disc and its downloaded
+levels share the store's.
+
+## Not built
+
+| What | Why |
+|---|---|
+| Taking away what was converted | The tag store has no way to remove one game's levels |
+| **Start a level from it** | No command makes a new level on another's ground |
+| Dragging a level on to the tabs | The strip takes no levels |
+| Copying a missing `bitmaps.map` in | The banner names the file and the folder it belongs in |
+| Choosing which games of a folder to list | All are listed, and each can be taken off |
+| How long is left, and times in the log | The converter says neither |

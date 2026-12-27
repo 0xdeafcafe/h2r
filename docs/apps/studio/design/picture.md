@@ -2,8 +2,8 @@
 
 Status: Built, in the desktop window. Painting a picture in layers and seeing
 it on the model as it is painted.
-Code: `crates/apps/studio/src/ui/screens/picture/` (`Picture`, `NewPicture`), `crates/apps/studio/src/ui/kit/easel.rs` (`Easel`), `crates/apps/studio/src/ui/kit/unwrap.rs` (`Unwrapped`), `crates/apps/studio/src/app/pixels.rs` (`Pixels`), `crates/apps/studio/src/app/own_picture.rs` (`OwnPicture`), `crates/apps/studio/src/app/bitmap_preview.rs`, `crates/tools/bitmap-edit`, `crates/tools/scenario-edit/src/native_view/surface.rs` (`Surface`).
-Tests: `ui::screens::picture`, `ui::kit::easel`, `ui::kit::unwrap`, `native_view::surface`, `app::own_picture`, `app::picture_files`, `app::bitmap_preview`, `crates/tools/bitmap-edit/tests/`.
+Code: `crates/apps/studio/src/ui/screens/picture/` (`Picture`, `NewPicture`), `crates/apps/studio/src/ui/kit/easel.rs` (`Easel`), `crates/apps/studio/src/ui/kit/unwrap.rs` (`Unwrapped`), `crates/apps/studio/src/app/pixels.rs` (`Pixels`), `crates/apps/studio/src/app/own_picture.rs` (`OwnPicture`), `crates/apps/studio/src/app/bitmap_preview.rs`, `crates/apps/studio/src/app/picture_material.rs` (`Material`), `crates/tools/bitmap-edit`, `crates/tools/scenario-edit/src/native_view/surface.rs` (`Surface`).
+Tests: `ui::screens::picture`, `ui::kit::easel`, `ui::kit::unwrap`, `native_view::surface`, `app::own_picture`, `app::picture_files`, `app::bitmap_preview`, `app::picture_material`, `crates/tools/bitmap-edit/tests/`.
 Switch: none.
 
 ```text
@@ -23,6 +23,10 @@ Switch: none.
 | Wrap | How what wears it lies on it: each side with the other's faces |
 | Make | Words or a picture in, four to choose from, then back to Paint as a new layer |
 | Form | Every field of the tag, by its name |
+
+**Paint on**, first in the options bar, has another picture of the same
+material in front: its colour, its glow or its bumps
+([The material it is in](#the-material-it-is-in)).
 
 | Size | Points |
 |---|---|
@@ -96,7 +100,7 @@ Under the page while an object wears the picture. A weapon has four cards;
 another object has the last two, **As it stands** and **From far**.
 
 ```text
- 1 weapon, 2 models, 2 pictures          [x] Only in this level   Hands [Spartan]
+ 1 weapon, 2 models, 2 pictures          [x] Only in this level   Held by [Spartan]
 +------------------+ +------------------+ +------------------+ +------------------+
 |                  | |                  | |                  | |                  |
 +------------------+ +------------------+ +------------------+ +------------------+
@@ -110,8 +114,10 @@ another object has the last two, **As it stands** and **From far**.
 |---|---|
 | Shows what is painted | Each card is a picture of it with the paint on, a frame or two behind the brush |
 | Paints on it as it is there | A press on the card, or 1 to 4 with the pointer on the model: the page has it that way, held as it is held |
-| Changes who holds it | **Hands**, when more than one can |
+| Changes who holds it | **Held by**, when more than one can: the players it has hands for, then whoever this level gives it to. The card is called by that one's name |
 | Says what is missing | A yellow line: no hands, or no way of holding it |
+| Has one made for nobody's hands | **No arms or pose** on **In your hands**, which has the model of the ground straight in your face. **Set it up** goes to `first_person` in the weapon's fields: its model there, and the animations |
+| Stops a glow anywhere in its swing | While a glow that swings is painted a card after these has one swing of it side by side, on the thing as the page has it. A drag across stands the clock there, on everything that is drawn as in the game |
 | Paints its small picture from far too | **Paint it too**, on **From far** while what is painted is not on that one. **Paint it again** after more paint |
 
 `api::models::seen` reads them once, on a worker: the first-person model in
@@ -126,6 +132,35 @@ and Save keeps both. The game's renderer draws the cards
 one of them follows each frame while the brush is down. **From far**, and all
 of them until the object is read, are `app::bitmap_preview::ways`' on the CPU.
 What only the level wears has no such cards.
+
+## Worn by
+
+When more than one thing wears the picture they are in the same pane, beside
+the cards of the one the page has: a small card for each model, and for each
+surface of the level by its material. A model that a weapon has in its holder's
+hands is that weapon's, and has no card beside it.
+
+```text
+ 1 weapon, 2 models, 2 pictures   [x] Only in this level
++-----------+ +-----------+ +-----------+ +-----------+ | Worn by 6  and in 11 other levels
+| In your   | | Held by   | | On the    | | From far  | | +------+ +------+ +------+
+| hands     | |           | | ground    | |           | | |      | |      | |      |
++-----------+ +-----------+ +-----------+ +-----------+ | +------+ +------+ +------+
+```
+
+| Does | How |
+|---|---|
+| Changes what the page paints on | A press on a card, or ← and →. The four cards are then of that one |
+| Shows where it lies on the picture | The pointer on a card outlines every piece of it there |
+| Opens it | A card pressed twice: the model's tag, or the surface's material |
+| Goes along the row | The wheel. The cards of the one the page has stay where they are |
+| Finds one | With more than eight there is a search |
+
+A picture that only surfaces wear has the whole row for them, and one worn by a
+single thing has no such row. **Only in this level** leaves the other levels
+out of what is said; they are never read. The cards are the game renderer's
+where that draws the thing, and Studio's own for a surface of the level
+(`app::bitmap_preview::worn_by`). Only those in sight are read, on workers.
 
 ## Who sees it
 
@@ -142,6 +177,42 @@ goes with the choice at once, and so does the small picture from far that was
 painted too. Until something is chosen it is what the package's change is for,
 else where edits of the tag go. It is the `maps` of the picture's patch
 (`app::picture_levels`). A picture that a package adds has no such choice.
+
+## The material it is in
+
+A thing wears a material, and a material is made of several pictures. The page
+reads the one the picture is in (`app/picture_material.rs`): the material it
+was opened from, or the first of what is shown.
+
+| | |
+|---|---|
+| Paint on | **Colour**, **Glow** or **Bumps**: those the material has, when it has more than one. ⇧C, ⇧G and ⇧B. The other picture comes in the same tab, on the same thing, seen from the same place; what is painted on each stays, and Undo is each picture's own |
+| Over the colour | A glow picture is only grey: white glows, black does not. **See** starts on it in the glow's own colour at its brightest, over the colour picture, dimmed. The colour that is picked up and painted is the grey one |
+| Into the bumps | Paint on a picture of bumps is how far a place stands out: white stands out, black sinks in, and grey and even paint leave the bumps as they are. Its layers say **Pressed in**, and a layer's menu turns that off for one that holds directions of its own. What the copy brush and Smooth put down is always that. It is the same with the bumps opened alone |
+| Press into Bumps too | In the brush's options while its colour or glow is painted. What a stroke covers sinks in on a layer **Pressed in** of the bumps when it ends, as deep as the stroke is strong (`app/picture_press.rs`). Undo takes both off, unless more was done to the bumps since. Bumps that repeat another number of times over the thing can't take it, and it says so |
+| The colours in hand | White and black for a glow and for bumps, and the two that were chosen for what has colour |
+| In the status bar | "1 layer of yours on Glow, 3 on Colour" |
+
+Two bands under the layers have the rest of it (`glows.rs`).
+
+**How it glows**, while the glow is painted:
+
+| | |
+|---|---|
+| Dark, Bright | The two colours a glow that swings goes between, whichever comes first. One that stays has one, **Colour**. Pointed at, the clock stands at that moment of the swing, and goes on after |
+| Swings | It stays; Gently, slower at the ends; Evenly; There, then at once back. A curve drawn in the material is "By a curve of its own", until another is chosen |
+| There and back | How long one swing takes. A glow that a value of the object moves has none, and says which value it is |
+| One swing | The colours from its start to its end, and where the clock is. A drag stops it there, on everything that is drawn as in the game |
+
+These are the material's own, a step each in its Undo, and everything with the
+material has them. A glow whose material has no colour for it glows in the
+picture's own colours, and says so.
+
+**Under it** has the material's other pictures, by what each is to it:
+Colour, Glow, Bumps, Detail, Shine. Open has one that can be painted in front
+here and any other in a tab of its own; Pick, a drop and Clear change what the
+material reads there. What the game puts in for a picture a material lacks,
+and the tables its programs read, are not among them.
 
 ## A stripe
 
@@ -177,11 +248,6 @@ that outlines every one of them whole, on both sides.
 |  the picture, with the   |  |                               |
 |  lines of its faces      |  |     what wears it             |
 |                          |  |                               |
-|                          |  +-------------------------------+
-|                          |  | Models   2                    |
-|                          |  |  warthog                Placed|
-|                          |  | The level   1                 |
-|                          |  |  floor                 canyon |
 +--------------------------+  +-------------------------------+
 ```
 
@@ -194,7 +260,7 @@ that outlines every one of them whole, on both sides.
 | Takes the whole piece | **The whole piece**: all that hangs together with the face |
 | Goes there | **Look at it** brings what is picked near on both sides, and back |
 | Shows how it lies | **Squares** in the picture's place; **Stretch** colours a face red where pixels are wider than usual and blue where narrower. Neither is painted on |
-| Changes what wears it | A press in the list: every model, and every surface of the level by its material. Its icon opens it |
+| Changes what wears it | A press on a card of [Worn by](#worn-by) |
 
 A surface of the level stands alone, without the level round it, in every
 place it has. A face over more than 1024 repeats of the picture takes no
@@ -220,8 +286,10 @@ paint.
 |---|---|
 | A stripe | `pixels.stripe` |
 | Everywhere it is seen | `pixels.seen`, and `way` of `pixels.view` and `bitmap.preview` |
+| Worn by | `worn_by` and `thing` of `pixels.seen` |
 | Paint it too | `paint_far` of `pixels.seen` |
 | Who sees it | `pixels.levels` |
+| Paint on, How it glows, Under it | `pixels.material` |
 | Painting | `bitmap.paint`, `bitmap.fill`, `bitmap.move`, `bitmap.turn`, `bitmap.adjust` |
 | Its size | `size` of `pixels.mips` |
 | Its size when it is saved alone, and its kind | `bitmap.image.resize`, `bitmap.reshape`, `bitmap.read` |

@@ -24,7 +24,7 @@ const THEME: &[&str] = &[
 ];
 /// Those that take a tooltip among their arguments: told unless it is empty.
 const TIPPED: &[&str] = &[
-    "menu", "drop_menu", "field_menu", "rich_menu", "icon_button", "icon_button_sized", "search_button", "chevron_button",
+    "menu", "menu_key", "drop_menu", "field_menu", "rich_menu", "icon_button", "icon_button_sized", "search_button", "chevron_button",
     "swatch", "colour_chip", "icon_toggle", "inset_dots",
 ];
 /// Dear ImGui's own.

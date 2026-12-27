@@ -1,10 +1,9 @@
 # Wrap
 
 Status: Partly built. How a flat picture lies on a model, seen and changed from
-either side. A model's **Wrap** shows it and picks its pieces
-([model.md](model.md#wrap)); moving, cutting, laying flat and packing are
-planned, and so is a picture's side.
-Code: `crates/apps/studio/src/ui/screens/model/shape/wrap.rs`, `crates/apps/studio/src/ui/screens/picture/wrap.rs`, `crates/apps/studio/src/ui/uv.rs`, `crates/apps/studio/src/app/bitmap_preview/skin.rs`.
+either side. A model's **Wrap** shows it and changes how it lies
+([model.md](model.md#wrap)); **Held** and a picture's side are planned.
+Code: `crates/apps/studio/src/ui/screens/model/lay.rs`, `crates/apps/studio/src/ui/screens/picture/wrap.rs`, `crates/apps/studio/src/ui/uv.rs`, `crates/apps/studio/src/app/bitmap_preview/skin.rs`.
 Switch: none.
 
 ```text

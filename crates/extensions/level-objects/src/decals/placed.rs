@@ -906,6 +906,17 @@ fn shots(bytes: &[u8], address: u32, palette: &[u32]) -> Result<(Vec<Shot>, usiz
     Ok((shots, clusters.len(), unnamed))
 }
 
+/// Reads what [`build`] walks, and makes nothing of it: a walk through a
+/// structure whose bytes are not all there may not end.
+pub fn touch(map: &mut NativeMap, library: &ShaderLibrary) -> Result<(), String> {
+    let palette = palette(map)?;
+    Tags::read(map, library, palette);
+    for (bsp, _) in native_render::load::scenario_bsps(map).map_err(text)? {
+        tags::decal_rows::read_structure(map, bsp).map_err(text)?;
+    }
+    Ok(())
+}
+
 /// Builds the decals every structure of `map` places. A structure that does
 /// not read is a gap, and so is each kind of decal that is not built.
 pub fn build(map: &mut NativeMap, library: &ShaderLibrary) -> Result<Placed, String> {

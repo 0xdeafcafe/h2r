@@ -7,9 +7,9 @@ use frame_types::{RenderCamera, Slot};
 use level_frame::SceneLayer;
 use level_objects::plants::{Built, Given, HostPlants};
 use native_render::Stage;
-use scenario_edit::{MapSource, scene};
+use scenario_edit::MapSource;
 
-use crate::scene::{Tables, open, target};
+use crate::scene::{Files, Tables, files, target};
 
 /// The plants of the open level.
 pub struct Plants(HostPlants);
@@ -20,10 +20,19 @@ impl Plants {
         source: &MapSource,
         tables: &Tables,
     ) -> Result<Self, String> {
+        Self::of(ctx, files(source)?, tables)
+    }
+
+    /// The plants of the open map `map`, whose raw pointers select `files`.
+    pub fn of(
+        ctx: &gfx::GfxContext,
+        (map, files): Files,
+        tables: &Tables,
+    ) -> Result<Self, String> {
         let constants = tables.plants.clone()?;
         HostPlants::load(
-            open(source)?,
-            scene::resource_files(source),
+            map,
+            files,
             tables.palettes.clone(),
             tables.formats.clone(),
             constants,

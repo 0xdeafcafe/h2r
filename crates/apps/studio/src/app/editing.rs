@@ -53,6 +53,7 @@ impl App {
     /// through another tag. They stay through picks and edits, until
     /// [`Self::stop_outlines`]. How many there are.
     pub(crate) fn outline_uses(&mut self, tag: TagId) -> usize {
+        self.sync_tags();
         let found = tag_api::uses(&self.tags, self.session.scenario(), tag).placements;
         self.set_highlighted_uses(found.iter().map(|p| (p.kind, p.index)).collect());
         self.outlined = Some(Outlined { tag, world: self.session.world_rev(), placements: self.session.placement_rev() });
@@ -286,6 +287,12 @@ impl App {
             }
             None => self.session.focus_selected(),
         }
+    }
+
+    /// Bring the camera to a place that was typed, looking the way it looks.
+    pub(crate) fn go_to_place(&mut self, at: [f32; 3]) {
+        const RADIUS: f32 = 3.0;
+        *self.session.camera_mut() = crate::camera::frame_sphere(self.session.camera(), at, RADIUS);
     }
 
     /// [`Action::SetField`].

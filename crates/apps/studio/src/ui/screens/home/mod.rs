@@ -26,7 +26,7 @@ mod waits;
 mod was;
 
 #[cfg(not(feature = "native"))]
-pub(super) use self::browser::Home;
+pub(super) use self::browser::{Home, Maps, busy, reading};
 #[cfg(feature = "native")]
 pub(super) use self::levels::Levels;
 #[cfg(feature = "native")]

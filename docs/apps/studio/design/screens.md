@@ -24,6 +24,7 @@ Switch: none.
 | [Captures](captures.md) | The films, screenshots and clips that were made, a film on its timeline |
 | [Changes](changes.md) | What each package changes, its history and the levels it reaches |
 | [Profiler](profiler.md), [VR](vr.md) | How long the running game's frames take, and what a headset gets of them |
+| [Running game](running-game.md) | What is alive in the running game, its passes, its session and its memory |
 | [Package](package.md) | What is in a package, its words, and sharing it |
 | [Playlists](playlists.md) | What Xbox Live's playlists play, how many play them, and serving them |
 | [Component kit](../component-kit.md) | The parts, their sizes and what they do |
@@ -86,9 +87,11 @@ Each has its own tab. **Views** are the switch at the right of its bar.
 | [Bots and training](training.md) | A clanker's training, the open level's matches | Training, Playtest, Superbounce | Playtest, Simulations, Director, Incursion |
 | VR | The headset and the weapons in it | Picture, Hold, Frames | VR workspace, VR bench |
 | [Devices](devices.md) | A phone, an Apple TV, a Quest or an Xbox | | Devices, signing |
-| Profiler | The running game | Frames, Drawing, Memory | Engine pages, render passes, performance |
+| [Profiler](profiler.md) | The running game's frames | Frames, Drawing, Memory | Performance |
+| [Running game](running-game.md) | The running game | Objects, Rendering | Session, Rendering, Objects, render passes |
 | Pictures | Pictures and films | Library, Develop, Film | Films and screenshots |
-| Games | A disc, a folder or `.map` files | Games, Take out | Games, Imports, Extract, Campaign Evolved scan |
+| Games | A disc, a folder or `.map` files | Games, Take out | Games, Campaign Evolved scan |
+| [Extract](../extract.md) | The tags of a map, written as files | Picked, Written | Extract |
 | Settings | ⌘, | | Shortcuts, accounts, Codex, updates, write rules |
 
 Two more open as tabs and are not screens of their own. **Reading** shows
@@ -192,9 +195,11 @@ and the file of the same name.
 | Bots and training | `training/`; the Director is still `console/director.rs` |
 | Devices | `screens/devices/` |
 | VR | `screens/vr/`, `play/vr_bench.rs`, `play/vr_editor.rs`, `play/vr_inspector.rs`, `play/vr_perf.rs`, `play/vr_scene.rs` |
-| Profiler | `engine.rs`, `engine_page.rs`, `engine_session.rs`, `engine_rendering.rs`, `engine_objects.rs`, `render_passes.rs`, `bench.rs` |
+| Profiler | `screens/profiler/` |
+| Running game | `screens/running/`; the Bench window is `bench.rs`, `engine.rs` and `render_passes.rs` |
 | Pictures | `screens/captures/` |
-| Games and imports | `games_page.rs`, `imports_page.rs`, `extract_page.rs`, `campaign_evolved.rs`, `campaign_evolved_scan.rs` |
+| Games | `screens/games/`, `campaign_evolved.rs`, `campaign_evolved_scan.rs` |
+| Extract | `screens/extract/` |
 | Settings | `tool_pages.rs` |
 | Reading, Art bible | `reference/*` |
 | Problems, Output, Review, Console, Chat | `problems.rs`, `console/*`, `review.rs`, `concepts.rs`, `look.rs` |

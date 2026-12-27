@@ -6,8 +6,9 @@
 use scenario_edit::geometry::Camera;
 
 use super::ways::{Sight, Ways};
-use super::{App, BACKGROUND, Subject};
+use super::{App, BACKGROUND, Subject, Worn};
 use crate::api::models::seen::Way;
+use crate::app::model_view::Orbit;
 use crate::app::object_picture::{Floor, Shot, Still, Stood};
 
 impl App {
@@ -90,6 +91,20 @@ impl App {
             sight.worn.stood.clone(),
             self.game_shot(sight.camera(way, size), size, seconds),
         ))
+    }
+
+    /// The same of one of all that wear the picture, small.
+    pub(crate) fn bitmap_worn_in_game(
+        &self,
+        worn: &Worn,
+        size: [u32; 2],
+        seconds: Option<f64>,
+    ) -> Option<(Vec<Stood>, Shot)> {
+        if self.bitmap_out_of_game().is_some() || worn.stood.is_empty() {
+            return None;
+        }
+        let camera = Orbit::default().camera(worn.mesh.bounds()?, size);
+        Some((worn.stood.clone(), self.game_shot(camera, size, seconds)))
     }
 
     /// The picture of [`App::bitmap_in_game`] read back, `seconds` on the

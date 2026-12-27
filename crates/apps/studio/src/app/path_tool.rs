@@ -12,8 +12,7 @@
 //!   brings back the pieces and the recipe that made them together.
 //! - **On disk** the recipes are a JSON file beside the saved map
 //!   ([`FILE`]); the map holds plain placements only. Opening the map again
-//!   finds each path's pieces by where the recipe puts them. The browser keeps
-//!   no recipe: a level opened again there is as its file has it.
+//!   finds each path's pieces by where the recipe puts them.
 //!
 //! The pointer and the panel are `viewport::path_tool`; `path.*`
 //! (`api::path`) calls the functions here.
@@ -22,6 +21,7 @@ use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+use hostfs::{self as fs, PathExt};
 use map::TagId;
 use path_array::{ControlPoint, Layout, PathRecipe, PieceSpec};
 use scenario_edit::edit::{Command, Op};
@@ -32,9 +32,7 @@ use scenario_edit::{BlockKind, Role};
 use serde::{Deserialize, Serialize};
 
 use super::App;
-#[cfg(feature = "native")]
-use crate::viewport::desk::ToolStore;
-use crate::viewport::desk::{Desk, DeskMut};
+use crate::viewport::desk::{Desk, DeskMut, ToolStore};
 
 /// The recipes' file in a map package's `sources/<map>/`. Beside a map file
 /// it is the map's name with this as its extension.
@@ -460,13 +458,14 @@ impl App {
         }
         self.path_tool.revisions.retain(|r| r.id != id);
         self.path_tool.placed_at = None;
+        let file = self.desk().paths_file(&self.tool_store());
+        // The file it is in, or will be once the write under way lands.
+        #[cfg(not(feature = "native"))]
+        let busy = false;
         #[cfg(feature = "native")]
-        {
-            // The file it is in, or will be once the write under way lands.
-            let file = self.saved_path().map(paths_file_beside).or_else(|| self.desk().paths_file(&self.tool_store()));
-            if file.is_some_and(|f| self.path_tool.unread.as_ref() != Some(&f) && (self.saves.busy() || f.exists())) {
-                self.path_tool.baked += 1;
-            }
+        let (file, busy) = (self.saved_path().map(paths_file_beside).or(file), self.saves.busy());
+        if file.is_some_and(|f| self.path_tool.unread.as_ref() != Some(&f) && (busy || f.fs_exists())) {
+            self.path_tool.baked += 1;
         }
         self.desk_mut().paths_follow();
         self.info(format!("{id} is {n} plain placements"));
@@ -475,9 +474,9 @@ impl App {
 }
 
 /// What a save writes beside the map.
-#[cfg(feature = "native")]
 impl App {
     /// The recipe file of the open map in the map package at `dir`.
+    #[cfg(feature = "native")]
     pub fn paths_file_in(&self, dir: &Path) -> PathBuf {
         paths_file_in(&self.session, dir)
     }
@@ -514,8 +513,12 @@ impl App {
     pub fn edits_beyond_lines(&self) -> Vec<&'static str> {
         let mut beyond = self.session.edits_beyond_lines();
         if self.level_goes_to_package() {
-            // A package was given the pictures as they are.
+            // A package was given the pictures as they are. The page keeps
+            // a picture as a file of its own.
+            #[cfg(feature = "native")]
             let pictures = self.textures.not_kept().is_empty();
+            #[cfg(not(feature = "native"))]
+            let pictures = false;
             beyond.retain(|kind| !matches!(*kind, "placements" | "plants" | "creatures" | "fog") && !(pictures && *kind == "bitmaps"));
         } else {
             beyond.extend(self.paths_unsaved().then_some("paths"));
@@ -533,7 +536,7 @@ impl App {
     /// With no path and no file there is nothing to write. False when they
     /// could not be written; the log says why.
     pub fn paths_saved(&mut self, file: &Path, recipes: &Recipes) -> bool {
-        if recipes.stored.paths.is_empty() && !file.exists() {
+        if recipes.stored.paths.is_empty() && !file.fs_exists() {
             return true;
         }
         if recipes.unread.as_deref() == Some(file) {
@@ -542,9 +545,9 @@ impl App {
         }
         let written = serde_json::to_string_pretty(&recipes.stored).map_err(|e| e.to_string()).and_then(|text| {
             if let Some(dir) = file.parent() {
-                std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+                fs::create_dir_all(dir).map_err(|e| e.to_string())?;
             }
-            std::fs::write(file, text + "\n").map_err(|e| e.to_string())
+            fs::write(file, text + "\n").map_err(|e| e.to_string())
         });
         if let Err(e) = &written {
             self.error(format!("the map is saved, its paths are not: {}: {e}", file.display()));
@@ -746,14 +749,25 @@ impl Desk<'_> {
     /// The recipe file of the open map: its map package's, else the one
     /// beside its level document, else the one beside its map file. `None`
     /// for a level of the game's own nobody saved.
-    #[cfg(feature = "native")]
     fn paths_file(&self, store: &dyn ToolStore) -> Option<PathBuf> {
+        #[cfg(feature = "native")]
         if let Some(dir) = self.session.package_dir() {
             return Some(paths_file_in(self.session, &self.session.maps_dir().join(dir)));
         }
         if let Some(file) = self.session.map_name().and_then(|map| store.level_paths_file(map)) {
             return Some(file);
         }
+        self.paths_file_of_source()
+    }
+
+    /// The page opens a level of the disc, which has no folder.
+    #[cfg(not(feature = "native"))]
+    fn paths_file_of_source(&self) -> Option<PathBuf> {
+        None
+    }
+
+    #[cfg(feature = "native")]
+    fn paths_file_of_source(&self) -> Option<PathBuf> {
         let source = self.session.source()?;
         (source.region.is_none() && !source.is_store()).then(|| paths_file_beside(&source.path))
     }
@@ -1060,12 +1074,7 @@ impl DeskMut<'_> {
 
     // The recipes on disk.
 
-    /// The page keeps no recipes, nor the placements they made.
-    #[cfg(not(feature = "native"))]
-    fn paths_load(&mut self) {}
-
     /// Read the open map's recipes and find their pieces in it.
-    #[cfg(feature = "native")]
     fn paths_load(&mut self) {
         if self.session.scenario().is_none() {
             return;
@@ -1101,6 +1110,7 @@ impl DeskMut<'_> {
 }
 
 /// The recipe file of `session`'s map in the map package at `dir`.
+#[cfg(feature = "native")]
 fn paths_file_in(session: &scenario_edit::Session, dir: &Path) -> PathBuf {
     dir.join("sources").join(session.map_name().unwrap_or("map")).join(FILE)
 }

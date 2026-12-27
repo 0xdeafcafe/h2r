@@ -9,10 +9,11 @@
 //! ```
 //!
 //! A sketch draws by the fixed pass the debug views draw with, so it needs
-//! no world program and nothing traced. Studio in the browser draws nothing
-//! else ([`Shape::plain`], [`Shape::plain_sketch`]): it reads the parts one
-//! after another in the frames it draws, and keeps them small
-//! ([`side_that_fits`]).
+//! no world program and nothing traced. Studio in the browser starts from one
+//! too ([`Shape::plain`], [`Shape::plain_sketch`]): it reads the parts one
+//! after another in the frames it draws, keeps them small
+//! ([`side_that_fits`]), and then takes the materials as they fit
+//! ([`super::materials`]).
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
@@ -26,7 +27,7 @@ use crate::geometry::{Tri, cross, normalize, sub};
 use crate::save::{MapReader, MapSource};
 
 /// What stands for a base map that is not there.
-const GREY: [u8; 4] = [128, 128, 128, 255];
+pub(super) const GREY: [u8; 4] = [128, 128, 128, 255];
 
 /// One BSP as the map holds it, with its lightmap pages and no base map.
 pub struct Shape {
@@ -54,7 +55,7 @@ impl Shape {
     }
 
     /// BSP `index` with no page decoded.
-    fn geometry<R: Read + Seek>(map: &mut Map<R>, files: &mut ResourceFiles, index: usize) -> Result<Self, String> {
+    pub(super) fn geometry<R: Read + Seek>(map: &mut Map<R>, files: &mut ResourceFiles, index: usize) -> Result<Self, String> {
         let loaded = load::load_world(map, &mut Files(files), index, None).map_err(|e| e.to_string())?;
         let base = loaded
             .world
@@ -140,13 +141,10 @@ impl Shape {
     /// [`Self::sketch`] for a picture that stays one: a part with no base
     /// map at all is grey too, and leaves no hole.
     pub fn plain_sketch(&self, images: &HashMap<TagId, Image>) -> NativeLoad {
-        let grey = Image::solid(GREY);
-        let of = |m: &u16| self.base.get(m).and_then(|bitmap| images.get(bitmap)).unwrap_or(&grey).clone();
-        let base = self.loaded.world.materials().iter().map(|m| (*m, of(m))).collect();
         NativeLoad {
             sketch: true,
             names: Arc::clone(&self.names),
-            ..NativeLoad::new(self.loaded.bsp, self.loaded.world.clone(), base, self.pages.clone())
+            ..NativeLoad::new(self.loaded.bsp, self.loaded.world.clone(), self.grey_base(images), self.pages.clone())
         }
     }
 
@@ -274,6 +272,25 @@ pub struct Decoded {
     pub stages: Option<Arc<SharedDecodes>>,
 }
 
+/// Decodes the first image of `bitmap` into `shared`, as a material's stage
+/// samples it.
+pub(super) fn decode_stage<R: Read + Seek>(
+    shared: &Arc<SharedDecodes>,
+    map: &mut Map<R>,
+    files: &mut ResourceFiles,
+    bitmap: TagId,
+    palette: Option<&ScenePalette>,
+) {
+    let mut decoder = ScenePalette::decoder(palette);
+    decoder.share(Arc::clone(shared));
+    let (mut images, mut layered) = (StageImages::new(), LayeredImages::new());
+    let mut source = MapStageSource { map, files, decoder: &mut decoder, images: &mut images, layered: &mut layered };
+    // A cube or a volume is decoded by asking for its shape.
+    if matches!(source.dimension(bitmap, 0), Ok(TextureDim::D2)) {
+        let _ = source.image(0, bitmap, 0);
+    }
+}
+
 struct Reader {
     map: Map<MapReader>,
     files: ResourceFiles,
@@ -391,17 +408,7 @@ impl Readers {
         bitmaps.sort_unstable_by_key(|id| id.0);
         bitmaps.dedup();
         let shared = Arc::new(SharedDecodes::default());
-        self.each(&bitmaps, |map, files, &bitmap| {
-            let mut decoder = ScenePalette::decoder(palette);
-            decoder.share(Arc::clone(&shared));
-            let (mut images, mut layered) = (StageImages::new(), LayeredImages::new());
-            let mut source =
-                MapStageSource { map, files, decoder: &mut decoder, images: &mut images, layered: &mut layered };
-            // A cube or a volume is decoded by asking for its shape.
-            if matches!(source.dimension(bitmap, 0), Ok(TextureDim::D2)) {
-                let _ = source.image(0, bitmap, 0);
-            }
-        });
+        self.each(&bitmaps, |map, files, &bitmap| decode_stage(&shared, map, files, bitmap, palette));
         shared
     }
 

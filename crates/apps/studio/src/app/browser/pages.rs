@@ -14,6 +14,7 @@ use super::{Action, App};
 use crate::app::frame::{self, Link, Scope, TabOpen};
 use crate::app::graph::Address;
 use crate::app::level_tab::LevelTab;
+use crate::app::shell::page;
 use crate::app::shell::{CloseBatch, Dest, Doc, LinkPage, Page, told_apart};
 use crate::app::tag_doc::{Access, TagAction};
 use crate::app::{NavAction, kinds, tag_api};
@@ -38,6 +39,9 @@ pub struct Tabs {
     history: Vec<Doc>,
     /// The tool pages open in the strip, in the order they opened.
     links: Vec<LinkPage>,
+    /// The strip as the player set it out ([`App::move_tab`]); empty until a
+    /// tab is moved.
+    order: Vec<Page>,
     /// The Skybox screen, the level's second page, while it is in the strip:
     /// whether it is in front of the World.
     sky: Option<bool>,
@@ -69,7 +73,7 @@ impl Tabs {
 /// Why the browser does not open link page `page`, if it does not.
 fn page_off(page: LinkPage) -> Option<String> {
     match page {
-        LinkPage::Home | LinkPage::Guide | LinkPage::Shortcuts | LinkPage::Packages => None,
+        LinkPage::Home | LinkPage::Guide | LinkPage::Games | LinkPage::Shortcuts | LinkPage::Packages => None,
         other => Some(format!("{} is not in the browser: open it in h2studio", other.title())),
     }
 }
@@ -139,7 +143,13 @@ impl App {
         pages.extend(self.tabs.sky.map(|_| Page::Sky));
         pages.extend(self.tabs.links.iter().map(|&p| Page::Link(p)));
         pages.extend(self.tabs.open.iter().map(|t| t.doc).filter(|&d| d != Doc::Map).map(Page::Doc));
-        pages
+        page::arranged(pages, &self.tabs.order)
+    }
+
+    /// Put `page`'s tab in the gap `slot` of the strip, counted with the tab
+    /// still where it is. Home and the level stay first.
+    pub fn move_tab(&mut self, page: Page, slot: usize) {
+        self.tabs.order = page::moved(self.strip_pages(), page, slot);
     }
 
     /// Every tab's name, told apart from a twin, with `* ` while it has
@@ -203,7 +213,7 @@ impl App {
     pub fn doc_dirty(&self, doc: Doc) -> bool {
         match doc {
             Doc::Tag(id) => self.tags.is_changed(id),
-            Doc::Map => self.session.is_dirty(),
+            Doc::Map => self.map_edited(),
             Doc::Material(id) => self.shader_graphs.get(id).is_ok_and(|g| g.is_changed()),
             Doc::Rules => self.rules.dirty(),
             Doc::Sound(id) => self.mixes.get(id).is_ok_and(|m| m.is_changed()),
@@ -480,14 +490,15 @@ impl App {
 
     /// The tabs a tab menu's batch close takes: saved ones, never the level's.
     pub fn batch_close(&self, doc: Doc, batch: CloseBatch) -> Vec<Doc> {
-        let at = self.tabs.open.iter().position(|t| t.doc == doc);
-        let takes = |i: usize, d: Doc| match batch {
+        let strip = self.strip_pages();
+        let place = |doc| strip.iter().position(|p| *p == if doc == Doc::Map { Page::World } else { Page::Doc(doc) });
+        let at = place(doc);
+        let takes = |d: Doc| match batch {
             CloseBatch::Others => d != doc,
-            CloseBatch::Right => at.is_some_and(|at| i > at),
+            CloseBatch::Right => at.is_some() && place(d) > at,
             CloseBatch::Saved => true,
         };
-        let docs = self.tabs.open.iter().map(|t| t.doc).enumerate();
-        docs.filter(|&(i, d)| takes(i, d) && d != Doc::Map && !self.doc_dirty(d)).map(|(_, d)| d).collect()
+        self.tabs.open.iter().map(|t| t.doc).filter(|&d| takes(d) && d != Doc::Map && !self.doc_dirty(d)).collect()
     }
 
     pub fn batch_close_off(&self, doc: Doc, batch: CloseBatch) -> Option<&'static str> {

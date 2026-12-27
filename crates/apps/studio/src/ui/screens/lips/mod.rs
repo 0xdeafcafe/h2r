@@ -524,7 +524,8 @@ impl Screen for Lips {
                 }
             }
             Front::Silent(why) => {
-                if feedback::empty(ui, "lips-silent", Icon::Mouth, "Nothing opens a mouth for this sound", why, Some(("Show its wave", "Goes to the sound itself")), room) {
+                let act = Some(("Show its wave", "Goes to the sound itself", Bound::Panel("The sound itself")));
+                if feedback::empty_keyed(ui, "lips-silent", Icon::Mouth, "Nothing opens a mouth for this sound", why, act, room) {
                     tag::show(cx.app, "primary");
                 }
             }

@@ -6,9 +6,9 @@
 //! A target is one of:
 //! - `x,y`: a point, in points from the top left;
 //! - `win:<name>`: the drawn window whose name ends with `<name>`, else
-//!   the front-most one containing it (tooltips are `##Tooltip`, menus
-//!   `##Menu`, combo lists `##Combo`, context menus `##Popup`, docked
-//!   panels their key, `###inspector`);
+//!   the front-most one containing it (tooltips are `##Tooltip`, menus and
+//!   lists `##Popup`, combo lists `##Combo`, a screen's panes
+//!   `###pane-world-properties`, its picture `###screen-world`);
 //! - `[<window>>]<label>[#<n>]`: the `n`th (from 0) widget labelled
 //!   `<label>` (the `##id` part included), else whose label contains it,
 //!   in a window whose name contains `<window>`.
@@ -238,6 +238,7 @@ mod tests {
             label: label.into(),
             window: window.into(),
             rect,
+            exact: false,
         };
         Scene {
             items: vec![

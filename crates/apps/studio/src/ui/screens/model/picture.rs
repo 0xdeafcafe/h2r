@@ -15,7 +15,7 @@ use scenario_edit::geometry::Camera;
 use scenario_edit::native_view::preview::Piece;
 
 #[cfg(not(feature = "native"))]
-use super::browser::laid::{Shown, Skinned, stretch_inks};
+use super::browser::laid::{Met, Shown, Skinned, stretch_inks};
 use super::bumps;
 use super::lay::Lay;
 use super::parts::{short, thousands, tidy};
@@ -25,7 +25,7 @@ use crate::app::art_reads::is_reading;
 use crate::app::map_pack::Picture;
 use crate::app::model_damage::hit::Blow;
 #[cfg(feature = "native")]
-use crate::app::model_view::laid::{Shown, Skinned, stretch_inks};
+use crate::app::model_view::laid::{Met, Shown, Skinned, stretch_inks};
 use crate::app::model_view::pick::{self, PartShape};
 use crate::app::model_view::raster::Canvas;
 use crate::app::model_view::{self, Garment, Orbit, Posed, SetupEdit, Shading, ViewState};
@@ -150,17 +150,18 @@ impl Drawn {
         self.faces.get_or_insert_with(|| Skinned::new(&posed.piece, &posed.nodes))
     }
 
-    /// The face at `at` and its material, where nothing the look carries is
-    /// before it.
-    fn face_at(&mut self, at: [f32; 2]) -> Option<(u32, u16)> {
+    /// The face at `at`, where nothing the look carries is before it.
+    fn face_at(&mut self, at: [f32; 2]) -> Option<Met> {
         self.face_from(&self.camera.clone(), self.aspect, at)
     }
 
     /// The same, seen by another camera.
-    fn face_from(&mut self, camera: &Camera, aspect: f32, at: [f32; 2]) -> Option<(u32, u16)> {
-        let (face, material, far) = self.faces().at(camera, aspect, at)?;
+    fn face_from(&mut self, camera: &Camera, aspect: f32, at: [f32; 2]) -> Option<Met> {
+        let faces = self.faces();
+        let (face, material, far) = faces.at(camera, aspect, at)?;
+        let met = faces.met((face, material), camera, aspect, at);
         let before = pick::at(self.things(), camera, aspect, at).is_some_and(|(_, thing)| thing < far);
-        (!before).then_some((face, material))
+        (!before).then_some(met)
     }
 
     /// The part at `at`, seen by another camera.
@@ -393,7 +394,7 @@ impl View {
         };
         let does = match bench {
             Bench::Shape => "Click to pick, drag round what to pick. Alt and drag turns the picture, scroll goes nearer",
-            Bench::Wrap => "Click a face to pick it, again for the whole piece it is in. Drag to turn it, scroll to go nearer",
+            Bench::Wrap => "Click to pick what the switch at the top says, Shift and click for more. Drag to turn it, scroll to go nearer",
             Bench::Damage => "Click a part to hit it, Shift and click to mend it. Drag to turn it, scroll to go nearer",
             Bench::Bumps => "Click a line to pick what it is of. Drag to turn it, scroll to go nearer",
             _ => "Click a part to pick it. Drag to turn it, scroll to go nearer",
@@ -430,7 +431,7 @@ impl View {
             if let Some(at) = hit.at {
                 let (camera, aspect) = (drawn.camera, drawn.aspect);
                 desk.pick(drawn.part_from(cx, f.tag, &camera, aspect, at));
-                lay.press(drawn.face_at(at), desk.part.as_deref());
+                lay.press(drawn.face_at(at), ui.io().key_shift(), desk.part.as_deref());
             }
             if lay.near
                 && let Some(near) = lay.looks_at(drawn.faces())
@@ -583,7 +584,7 @@ impl View {
         }
         if let Some(at) = hit.at.filter(|_| !was_held) {
             desk.pick(drawn.part_from(cx, f.tag, &camera, aspect, at));
-            lay.press(drawn.face_from(&camera, aspect, at), desk.part.as_deref());
+            lay.press(drawn.face_from(&camera, aspect, at), ui.io().key_shift(), desk.part.as_deref());
         }
         lay.on_model(&over, &beneath.faces, &camera, aspect);
         over.divide(ui, self.split.at, ["Stretch", "Squares"], on_line || self.split.held);

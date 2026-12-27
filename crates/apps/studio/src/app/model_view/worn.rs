@@ -43,6 +43,11 @@ impl App {
         if self.browsing().is_some() { Vec::new() } else { self.textures.painted() }
     }
 
+    /// Whether a picture is painted on right now.
+    pub(in crate::app) fn is_painting(&self) -> bool {
+        self.textures.stroke.is_some()
+    }
+
     /// [`App::shown_raw_files`] with what was painted on the level's
     /// pictures over them. One that is new, of another size or can't be
     /// written is as it is stored: its save says why.
@@ -93,7 +98,8 @@ impl App {
         let open = self.textures.open.get(&id).filter(|o| self.browsing().is_none() && o.bitmap.is_edited());
         let edited = open.and_then(|o| Some((o.bitmap.layer(LayerId::new(image as u32, 0, 0))?, o.images.get(image)?.source.as_ref()?.format)));
         let (mut picture, format) = match edited {
-            Some((l, format)) => (Picture { width: l.canvas.width(), height: l.canvas.height(), rgba: l.canvas.to_rgba() }, format),
+            // The canvas has what they stand for.
+            Some((l, _)) => return Ok(Picture { width: l.canvas.width(), height: l.canvas.height(), rgba: l.canvas.to_rgba() }),
             None => {
                 let (mut map, mut files) = (self.open_shown_map()?, self.shown_raw_files()?);
                 bitmap_picture_in(&mut map, &mut files, id, image)?

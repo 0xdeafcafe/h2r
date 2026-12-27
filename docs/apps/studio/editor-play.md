@@ -106,6 +106,11 @@ when the game answers the placement request or the spawn wait ends
 (`play/camera.rs`, `drive_camera`). F5 releases the same held game after
 any pending edits finish.
 
+F6, the Game window's **Pause**, **Resume** or **Play**, and Pause and Resume
+in the menus make one request (`ui::play::pause_ask`): the switch above for
+Studio's own game, `session.pause` and `session.resume` for a connected one. At
+rest the Game window's button is **Play**.
+
 Tab is not used: the model, mesh and block-out editors take it for their own
 Edit mode. The bar has no Stop: **Shift+F5** and the session menu's **End**
 stop the game, `game.stop` ends it.
@@ -159,6 +164,12 @@ editor camera and showing live edits. The next Play mounts it in place
 ([game-view.md](game-view.md#the-game-at-rest)). A game with no
 `sim.mount` is paused instead. With `keep_game_loaded` off, Stop closes the
 game either way.
+
+While the [status screen](game-view.md#the-worlds-loading-and-recovery-screen)
+is up, Shift+F5 and its **Stop** are the same request. A game that is not up
+yet, is lost, did not load its level or is about to start again after a crash
+is ended and stays off (`Play::stop_ends`). A game being played whose level
+only loads again is unmounted and kept, unless that takes over 8 seconds.
 
 Stop is refused for a connected game, which `game.disconnect` releases. With no game,
 Play launches the document in editor mode, with no window of its own.
@@ -406,7 +417,7 @@ The World's bar has two actions on an open level (`ui/play.rs`,
 
 | Action | What it does | Code |
 |---|---|---|
-| **Walk here** | The button walks. Its ▾ list offers **Simulate**, **Walk here** and **Walk here with Superbounce**. Either walk sets `Pairing::superbounce` for the next click. The Spartan stands at the camera's position, facing the camera's heading, in the game at rest; its simulation mounts and the World shows his view. **G** over the World with nothing selected (or F5 at rest) walks at the point under the cursor; with a placement selected G is Grab | `Request::WalkHere`, `PlayUi::walk_here`, `PlayUi::walk_pick` |
+| **Walk here** | The button walks. Its ▾ list offers **Simulate**, **Walk here** and **Walk here with Superbounce**. Either walk sets `Pairing::superbounce` for the next click. The Spartan stands at the camera's position, facing the camera's heading, in the game at rest; its simulation mounts and the World shows his view. **Shift+T** over the World walks at the point under the cursor (`PlayUi::walk_key`) | `Request::WalkHere`, `PlayUi::walk_here`, `PlayUi::walk_pick` |
 | **Launch** | The rows under the Walk here ones in the list of the toolbar's Play: **Launch the mission** on a campaign level, **Launch a round** on any other. A fresh start of the level as a normal game on the Spartan's camera. A campaign mission starts from its start. Any other level is played as the box beside Play says: a game type (found by its name in the list), or a variant saved in the `game-variants` folder (`App::variants_files_typed`), with **Bots** (None, 1 to 15) and **How well they play**. **Launch in Forge** names the open Forge document when it is a map variant of this map, and starts the level in Forge with it | `Request::Launch`, `Request::StartOwnForge`, `Play::start_own_variant`, `Modes::launch_mode`, `ui/shell/toolbar.rs` (`play_rows`, `setup_rows`) |
 | **Simulate** | Run the held level with the free camera. The full simulation runs, including machinery, riders, AI and mission scripts. **Edit** freezes it again and **Simulate** resumes at that tick. | `Play::simulate_here` mounts the game and retains the editor camera without moving the player. |
 | **Superbounce** | The Walk here list's second row (`Pairing::superbounce`, off by default; no switch on the bar). With it on, Walk here forces the game's Superbounce mode on, so the assist, the readout and the guide run at the spot you walk to, on any map and game type | `Play::apply_superbounce`, `superbounce.set` |

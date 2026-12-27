@@ -134,8 +134,16 @@ pub mod method {
     /// Install one of them as a console job (`install-content`).
     pub const CONTENT_INSTALL: &str = "content.install";
 
-    /// The Imports view: Halo 1 and Halo 3 maps, their conversion state,
-    /// gaps and log (docs/apps/studio/imports.md).
+    /// The Games page's list: the discs and folders of maps, and what the
+    /// page does with one (docs/apps/studio/design/games.md).
+    pub const GAMES_LIST: &str = "games.list";
+    pub const GAMES_ADD: &str = "games.add";
+    pub const GAMES_TAKE_OFF: &str = "games.take_off";
+    pub const GAMES_CONVERT: &str = "games.convert";
+    pub const GAMES_LEAVE_ALONE: &str = "games.leave_alone";
+
+    /// What was converted of Halo 1 and Halo 3: each map's state, gaps and
+    /// log (docs/apps/studio/imports.md).
     pub const IMPORTS_LIST: &str = "imports.list";
     pub const IMPORTS_LOG: &str = "imports.log";
     pub const IMPORTS_CONVERT: &str = "imports.convert";
@@ -619,6 +627,7 @@ pub mod method {
     pub const PIXELS_STRIPE: &str = "pixels.stripe";
     pub const PIXELS_SEEN: &str = "pixels.seen";
     pub const PIXELS_LEVELS: &str = "pixels.levels";
+    pub const PIXELS_MATERIAL: &str = "pixels.material";
     // The Pixels bench's 3D preview: the bitmap on an object that uses
     // it, or on a shape (api/pixels.rs, app/bitmap_preview.rs).
     pub const BITMAP_PREVIEW: &str = "bitmap.preview";

@@ -2,8 +2,8 @@
 
 use map::FourCC;
 use shader_edit::instance::{
-    Driver, Edit, NodeId, Part, PassAt, Plain, SHAD, SPAS, STEM, ShaderTag, Slot, SlotKind,
-    SlotValue, Template, Wire, choices,
+    Driver, Edit, GlowEdit, NodeId, Part, PassAt, Plain, SHAD, SPAS, STEM, ShaderTag, Slot,
+    SlotKind, SlotValue, Swing, Template, Wire, choices,
 };
 use tags::defs::{self, Defs, Record, Str, StructDef, Target, Val};
 use tags::effects::function::{Function, FunctionType};
@@ -63,6 +63,8 @@ fn tag(group: FourCC, name: &str, record: &Record) -> LooseTag {
 /// A colour's word on the final combiner's c0, read as one of the five
 /// component modes.
 const FINAL: i64 = 0x200;
+/// The first colour of the second stage: a glow's, in a pass of one.
+const LIT: i64 = 0x40;
 /// c22 whole, and v10's colour.
 const TILE: i64 = 13 << 5 | 0x10 | 4;
 const TINT: i64 = 4 << 5 | 10;
@@ -74,6 +76,11 @@ fn stem() -> LooseTag {
 
 /// The same, whose first pass is `lit`.
 fn stem_of(lit: &str) -> LooseTag {
+    let first = if lit.contains("self_illumination") {
+        LIT
+    } else {
+        FINAL
+    };
     let binding = |target: i64, lanes: i64, source: i64| {
         row(
             STEM,
@@ -144,8 +151,8 @@ fn stem_of(lit: &str) -> LooseTag {
                 Val::Block(vec![
                     binding(0, 0, 0),
                     binding(1, 0, 1),
-                    binding(FINAL, 4, 0),
-                    binding(FINAL, 3, 1),
+                    binding(first, 4, 0),
+                    binding(first, 3, 1),
                     binding(TILE, 0, 0),
                     binding(TINT, 0, 1),
                     binding(0, 0, 1),
@@ -869,6 +876,101 @@ fn animating_one_number_of_a_vector_leaves_the_others() {
         })
         .unwrap_err();
     assert!(why.0.contains("animated already"), "{why}");
+}
+
+/// The shader whose first colour is its glow's, and a change of that glow.
+fn glowing() -> ShaderTag {
+    let stem = stem_of("passes\\self_illumination");
+    let template = Template::read(&stem, &mut spas).expect("a template");
+    ShaderTag::open(shad(&[]), Some(template)).expect("a shader")
+}
+
+fn glows(s: &mut ShaderTag, change: GlowEdit) {
+    for edit in s.glow_edits(&change).expect("edits") {
+        s.apply(&edit).expect("an edit");
+    }
+}
+
+#[test]
+fn a_glow_begins_to_swing_changes_and_stays_again() {
+    assert_eq!(open(shad(&[])).glow(), None, "it has no colour for one");
+    let mut s = glowing();
+    let still = s.glow().expect("a glow");
+    assert_eq!((still.swing, still.curve), (Swing::Still, None));
+    assert_eq!(still.colours, [0xff80_4020]);
+    assert!(
+        s.glow_edits(&GlowEdit::Seconds(2.0)).is_err(),
+        "nothing moves"
+    );
+
+    glows(&mut s, GlowEdit::Swing(Swing::Gently));
+    let swings = s.glow().expect("a glow");
+    assert_eq!((swings.swing, swings.seconds), (Swing::Gently, Some(4.0)));
+    assert_eq!(swings.colours, [0xff26_130a, 0xff80_4020]);
+    assert!(swings.dark_first());
+    // Its wave begins at the end colour and is at the first half-way.
+    assert_eq!(swings.shades.len(), 64);
+    let [dark, bright] = swings.moments();
+    assert!(
+        (dark - 0.5).abs() < 0.04 && bright == 0.0,
+        "{dark} {bright}"
+    );
+    assert_eq!(still.moments(), [0.0, 0.0]);
+
+    glows(
+        &mut s,
+        GlowEdit::Colour {
+            n: 0,
+            rgb: 0x5a1400,
+        },
+    );
+    glows(
+        &mut s,
+        GlowEdit::Colour {
+            n: 1,
+            rgb: 0xffa63c,
+        },
+    );
+    glows(&mut s, GlowEdit::Seconds(8.0));
+    glows(&mut s, GlowEdit::Swing(Swing::Jumps));
+    let now = s.glow().expect("a glow");
+    assert_eq!((now.swing, now.seconds), (Swing::Jumps, Some(8.0)));
+    assert_eq!(now.colours, [0xff5a_1400, 0xffff_a63c]);
+    assert!(s.glow_edits(&GlowEdit::Colour { n: 2, rgb: 0 }).is_err());
+    assert!(s.glow_edits(&GlowEdit::Swing(Swing::Own)).is_err());
+
+    glows(&mut s, GlowEdit::Swing(Swing::Still));
+    let still = s.glow().expect("a glow");
+    assert_eq!((still.curve, still.colours), (None, vec![0xffff_a63c]));
+}
+
+/// One the object moves says so, and is timed once it swings by itself.
+#[test]
+fn a_glow_the_object_moves_is_not_timed() {
+    let mut s = glowing();
+    s.apply(&Edit::Animate {
+        slot: Slot::new(SlotKind::Colour, 0),
+        part: Part::Colour,
+        by: Driver::Object {
+            function: "shield_vitality".into(),
+            range: None,
+        },
+        function: colours(),
+    })
+    .expect("an edit");
+    let glow = s.glow().expect("a glow");
+    assert_eq!(
+        (glow.seconds, glow.by.as_deref(), glow.swing),
+        (None, Some("shield_vitality"), Swing::Own)
+    );
+    assert!(s.glow_edits(&GlowEdit::Seconds(2.0)).is_err());
+    glows(&mut s, GlowEdit::Swing(Swing::Evenly));
+    let now = s.glow().expect("a glow");
+    assert_eq!(
+        (now.seconds, now.by, now.swing),
+        (Some(4.0), None, Swing::Evenly)
+    );
+    assert_eq!(now.colours, glow.colours);
 }
 
 #[test]

@@ -23,10 +23,11 @@ use std::path::PathBuf;
 
 use ::workspace::stored_picture::{Files, SUFFIX};
 use bitmap_edit::unwrap::Look;
-use bitmap_edit::{Applied, Canvas, Document, LayerId, Paint, Rect, Target, encode_png, resample_part};
+use bitmap_edit::{Applied, Canvas, Document, Ink, LayerId, Mask, Paint, Rect, Target, encode_png, resample_part};
 use content::package::Maps;
 use map::TagId;
 
+use super::bitmap_preview::{NormalAxes, Role, role_of};
 use super::picture_copies::{Own, Whole};
 use super::sound_import::package_dir;
 use super::side_reads::Want;
@@ -334,6 +335,9 @@ pub struct Pixels {
     /// ([`super::picture_levels`]).
     pub(super) levels: BTreeMap<String, bool>,
     pub(super) levels_seen: Option<super::picture_levels::Seen>,
+    /// A stroke of paint sinks into the bumps of the material it is on too
+    /// ([`super::picture_press`]).
+    pub press: bool,
 }
 
 impl Default for Pixels {
@@ -365,6 +369,7 @@ impl Default for Pixels {
             pasteboard: None,
             levels: BTreeMap::new(),
             levels_seen: None,
+            press: false,
         }
     }
 }
@@ -599,10 +604,33 @@ impl App {
         px.map = map;
         px.live = live;
         px.status.clear();
+        self.picture_reliefs();
         self.pixels.own = own.map(|own| Own::new(self.own_said(&own)));
         self.pixels_follow();
         self.picture_sized();
         Ok(())
+    }
+
+    /// Has paint on the picture in front stand out and sink in when its
+    /// pixels are directions: one of the game's bumps, by what its tag says
+    /// it is for, how it is kept, or its name.
+    fn picture_reliefs(&mut self) {
+        let Some(tag) = self.pixels.tag.as_deref() else { return };
+        let open = self.pixels.live.and_then(|(id, _)| self.textures.open.get(&id));
+        let source = open.and_then(|o| o.images.get(self.pixels.at.image as usize)?.source.as_ref());
+        let numbers = source.is_some_and(|s| s.format == ::tags::PixelFormat::P8Bump);
+        let path = tag.split_once(':').map_or(tag, |(_, p)| p);
+        let bumps = numbers || role_of(open.and_then(|o| o.usage), path) == Role::Bump(NormalAxes::Rg);
+        if bumps {
+            self.picture_has_reliefs();
+        }
+    }
+
+    /// As [`App::picture_reliefs`], for who knows it is one of bumps.
+    pub(super) fn picture_has_reliefs(&mut self) {
+        if let Some(d) = self.pixels.doc.as_mut() {
+            d.picture_mut().set_reliefs(true);
+        }
     }
 
     /// Makes the picture in front `size` large, as one step: each layer is
@@ -620,7 +648,7 @@ impl App {
             }
             let src = info.source.as_ref().ok_or("the image has no record")?;
             let asked = self.textures.reshape.get(&(tag, image)).copied();
-            let format = asked.map_or(src.format, |r| r.format);
+            let format = asked.map_or(assets::write::made_as(src.format), |r| r.format);
             assets::write::reshaped(src, assets::write::Reshape { width: w, height: h, format }).map_err(|e| e.to_string())?;
             // A size asked for the save alone would be made of this one.
             if asked.is_some_and(|r| (r.width, r.height) != was) {
@@ -831,6 +859,7 @@ impl App {
                 let doc = Doc::from_png(png)?;
                 self.pixels.map = OnMap::new(&doc, None);
                 self.pixels.doc = Some(doc);
+                self.picture_reliefs();
                 0
             }
             (Some(d), Some(name)) => d.import_layer(name, png)?,
@@ -995,7 +1024,12 @@ impl App {
         self.pixels.run = None;
         let live = self.pixels_live();
         let at = self.pixels.at;
-        self.pixels_doc()?.picture_mut().begin_stroke(paint).map_err(|e| e.to_string())?;
+        let sinks = paint.target == Target::Pixels && paint.ink == Ink::Colour && self.picture_sinks();
+        let doc = self.pixels_doc()?.picture_mut();
+        doc.begin_stroke(paint).map_err(|e| e.to_string())?;
+        if sinks {
+            doc.keep_cover();
+        }
         if let Some(id) = live {
             let begun = self.textures.open.get_mut(&id).map(|o| o.bitmap.begin_show(at));
             if let Some(Err(e)) = begun {
@@ -1025,7 +1059,9 @@ impl App {
     /// Ends the stroke: one step when it changed anything. The pixels it
     /// changed.
     pub fn picture_end(&mut self) -> Result<usize, String> {
-        let n = self.pixels_doc()?.picture_mut().end_stroke().map_err(|e| e.to_string());
+        let doc = self.pixels_doc()?.picture_mut();
+        let n = doc.end_stroke().map_err(|e| e.to_string());
+        let cover = doc.take_cover();
         let Some(id) = self.textures.stroke.take() else {
             self.pixels_send()?;
             return n;
@@ -1035,7 +1071,18 @@ impl App {
         self.picture_noted(id, applied);
         self.picture_sized();
         went?;
+        self.sink_or_say(cover.as_ref());
         n
+    }
+
+    /// Has a stroke that covered `cover` sink into the bumps too. The stroke
+    /// is there whether that goes or not.
+    fn sink_or_say(&mut self, cover: Option<&Mask>) {
+        if let Some(cover) = cover
+            && let Err(why) = self.picture_sink(cover)
+        {
+            self.info(format!("The stroke did not sink into the bumps: {why}"));
+        }
     }
 
     /// Drops the stroke and what it painted.
@@ -1083,6 +1130,7 @@ impl App {
         self.pixels_follow();
         let (active, brush, tol) = (self.pixels.active, self.pixels.brush, self.pixels.tolerance);
         let of_copy = self.pixels.copy > 0;
+        let sinks = pen == Pen::Brush && self.picture_sinks();
         let d = self.pixels_doc()?;
         let first = *points.first().ok_or("a stroke needs a point")?;
         let active = match pen {
@@ -1092,7 +1140,12 @@ impl App {
         };
         let texel = |p: [f32; 2]| [p[0].max(0.0) as u32, p[1].max(0.0) as u32];
         let n = match pen {
-            Pen::Brush => d.stroke(active, Tool::Brush, &brush, points)?,
+            Pen::Brush => {
+                if sinks {
+                    d.picture_mut().keep_cover();
+                }
+                d.stroke(active, Tool::Brush, &brush, points)?
+            }
             Pen::Erase => d.stroke(active, Tool::Erase, &brush, points)?,
             Pen::Fill => d.fill(active, texel(first), brush.color, tol)?,
             Pen::Picker => {
@@ -1104,9 +1157,11 @@ impl App {
         if pen != Pen::Picker {
             self.pixels.active = active;
         }
+        let cover = self.pixels_doc()?.picture_mut().take_cover();
         if n > 0 || of_copy {
             self.pixels_send()?;
         }
+        self.sink_or_say(cover.as_ref());
         Ok(n)
     }
 
@@ -1274,12 +1329,6 @@ impl App {
         let dir = package_dir(&data, &pkg).map_err(|e| format!("{e:?}"))?;
         write_files(&dir, files)?;
         write_files(&dir, &beside.write)?;
-        for file in &beside.gone {
-            match std::fs::remove_file(dir.join(file)) {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("{file}: {e}")),
-                _ => {}
-            }
-        }
         let inputs = beside.inputs;
         let maps = maps.unwrap_or_else(|| self.picture_maps(tag, &pkg));
         let name = px::name_of(tag);
@@ -1324,6 +1373,14 @@ impl App {
             }
             Ok(())
         })?;
+        // Once the patch names them no more: a package that names a file it
+        // does not have cannot be read.
+        for file in &beside.gone {
+            match std::fs::remove_file(dir.join(file)) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("{file}: {e}")),
+                _ => {}
+            }
+        }
         Ok((pkg, id))
     }
 

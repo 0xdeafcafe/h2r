@@ -33,7 +33,7 @@ impl PendingEdit {
     pub fn saves(&self) -> &'static str {
         match self {
             Self::Tags => "Saves them into the package saves go to",
-            Self::Doc(Doc::Map) => "Gives you a copy of the level with every change in it",
+            Self::Doc(Doc::Map) => "Saves it into the package saves go to",
             Self::Doc(Doc::Rules) => "Saves it into the package saves go to",
             Self::Doc(_) => "Gives you its file",
         }
@@ -41,10 +41,10 @@ impl PendingEdit {
 }
 
 impl App {
-    /// What is placed on the open map has edits no copy has. A tag's go into
-    /// a package, and are [`PendingEdit::Tags`].
+    /// What is placed on the open map has edits that are not saved. A tag's
+    /// are [`PendingEdit::Tags`].
     pub(crate) fn map_edited(&self) -> bool {
-        self.session.is_open() && self.session.is_dirty()
+        self.session.is_level_dirty()
     }
 
     pub fn pending_edits(&self, _scope: Scope) -> Vec<PendingEdit> {
@@ -74,9 +74,21 @@ impl App {
         let mut left = Vec::new();
         for &edit in edits {
             let action = match edit {
-                PendingEdit::Tags => Action::Save,
+                PendingEdit::Tags => {
+                    if let Err(why) = self.save_map_tags() {
+                        left.push((edit, why));
+                    }
+                    continue;
+                }
                 PendingEdit::Doc(Doc::Map) => {
-                    self.start.ask(Ask::Copy);
+                    // What no package can hold is in the patched copy.
+                    let copy = !self.edits_beyond_lines().is_empty();
+                    let saved = self.perform(Action::Save, false);
+                    if copy {
+                        self.start.ask(Ask::Copy);
+                    } else if let Err(Refused::Failed(why)) = saved {
+                        left.push((edit, why));
+                    }
                     continue;
                 }
                 PendingEdit::Doc(Doc::Material(id)) => Action::Material(MaterialAction::Save(id)),

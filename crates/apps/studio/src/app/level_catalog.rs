@@ -286,7 +286,7 @@ fn path_tag(p: &std::path::Path) -> String {
     format!("{:04x}", h & 0xffff)
 }
 
-fn mode_of_group(g: MapGroup) -> Mode {
+pub(super) fn mode_of_group(g: MapGroup) -> Mode {
     match g {
         MapGroup::Campaign => Mode::Campaign,
         MapGroup::SharedAndMenu => Mode::Shared,
@@ -310,7 +310,7 @@ impl App {
     /// A level's name and card when its source is the open one, else its
     /// file name; a menu or shared map that no level list names goes by
     /// its own name (`mainmenu` is **Main menu**, `map_cards::shared_map_name`).
-    fn level_name(&self, kind: Kind, path: &std::path::Path, stem: &str) -> (String, Option<&Card>) {
+    pub(super) fn level_name(&self, kind: Kind, path: &std::path::Path, stem: &str) -> (String, Option<&Card>) {
         let (name, card) = self.listed_name(kind, path, stem);
         (own_name(stem, name), card)
     }
@@ -709,6 +709,12 @@ impl ContentSummary {
         } else {
             StartState::Empty
         }
+    }
+
+    /// The disc folder was looked at and there is no level to open. There
+    /// may be games in it that have to be brought in first.
+    pub fn nothing_opens(&self) -> bool {
+        self.scanned && self.installing.is_none() && self.levels == 0 && !self.source_open
     }
 
     pub fn json(&self) -> Value {

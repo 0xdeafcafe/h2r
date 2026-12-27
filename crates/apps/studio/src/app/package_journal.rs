@@ -206,7 +206,6 @@ impl App {
 }
 
 /// The rows writing `after` over `before` records: what a move names.
-#[cfg(feature = "native")]
 pub(crate) fn rows_between(before: &[Patch], after: &[Patch]) -> usize {
     journal::diff_patches(before, after).len()
 }

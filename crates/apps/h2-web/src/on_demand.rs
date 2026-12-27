@@ -306,6 +306,13 @@ impl DiscBytes {
         None
     }
 
+    /// Whether the read that runs has come to bytes that are not here, so
+    /// that what it read may be zeroes. A reader that follows links through
+    /// its bytes asks before it does: a chain of zeroes may have no end.
+    pub fn lacks(&self) -> bool {
+        lock(&self.state).run.as_ref().is_some_and(|run| !run.missed.is_empty())
+    }
+
     /// The parts to ask the worker for. Called once a frame.
     pub fn take_asks(&self) -> Vec<Ask> {
         let mut state = lock(&self.state);

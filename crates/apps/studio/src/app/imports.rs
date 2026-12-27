@@ -1,6 +1,7 @@
-//! The Imports view (docs/apps/studio/imports.md): which Halo 1 and Halo 3
-//! maps are converted into the tag store, which are not, which failed and why,
-//! which are stale against the converter, and what each conversion left out.
+//! What was converted (docs/apps/studio/imports.md): which Halo 1 and Halo 3
+//! maps are in the tag store, which are not, which failed and why, which are
+//! stale against the converter, and what each conversion left out. The Games
+//! page (`app::games`) and the `imports.*` calls read it.
 //!
 //! The state is read from what the converters leave under
 //! `<data>/tags/<game>/` (docs/games/h3/import.md, "Console and log"), not
@@ -48,7 +49,7 @@ pub fn store_game(game: Game) -> Option<StoreGame> {
     StoreGame::from_dir(store.dir)
 }
 
-/// The agent API's and the tab's id of a game.
+/// The agent API's id of a game.
 pub fn game_id(game: StoreGame) -> &'static str {
     game.dir()
 }
@@ -57,25 +58,17 @@ pub fn game_named(id: &str) -> Option<StoreGame> {
     StoreGame::from_dir(id)
 }
 
-/// The Imports view's state (`App::imports`).
+/// What the Games page shows of the conversions (`App::imports`), which
+/// `imports.view` reads and sets.
 #[derive(Default)]
 pub struct Imports {
-    /// The tab: an index of [`StoreGame::all`].
+    /// The game whose levels were shown last: an index of [`StoreGame::all`].
     pub tab: usize,
-    /// The search over the maps.
+    /// The search over the games and their levels.
     pub query: String,
-    /// Show only maps that are not converted, failed, stale or have gaps.
-    pub only_problems: bool,
-    /// The map (a stem of the tab's game) whose gaps and log the view shows.
+    pub show: super::games::Show,
+    /// The level picked, of the game that is.
     pub picked: Option<String>,
-    /// The search and switch the list last opened its groups for.
-    pub filter_seen: String,
-    /// Whether the overview's problem list shows every map, not the first few.
-    pub attention_all: bool,
-    /// The map the running conversion is on, for the list.
-    pub running_map: Option<String>,
-    /// The last refusal, under the list.
-    pub note: Option<String>,
     /// Read the selected section only on request, never on the draw path.
     pub log: Option<ImportLog>,
     /// The last read of the stores and when.
@@ -423,6 +416,38 @@ pub fn log_lines(text: &str, stem: Option<&str>, max: usize) -> Vec<String> {
     picked[from..].iter().map(|l| (*l).to_owned()).collect()
 }
 
+/// A line of `import.log`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LogLine {
+    pub words: String,
+    /// The level whose heading it is under.
+    pub level: Option<String>,
+    /// It is that heading.
+    pub head: bool,
+    /// It says what went wrong.
+    pub bad: bool,
+}
+
+/// The whole of `import.log`. `errors` is what the store says went wrong
+/// with each level ([`parse_errors`]).
+pub fn log_all(text: &str, errors: &BTreeMap<String, Vec<String>>) -> Vec<LogLine> {
+    let mut level: Option<String> = None;
+    let mut wrong: Vec<(&str, &str)> = Vec::new();
+    text.lines()
+        .map(|line| {
+            let head = line.trim_end().strip_prefix("== ").and_then(|l| l.strip_suffix(" =="));
+            if let Some(stem) = head {
+                level = Some(stem.to_owned());
+                let of = errors.get(&stem.to_lowercase()).map_or(&[][..], |e| e.as_slice());
+                wrong = of.iter().filter_map(|e| e.split_once(' ')?.1.split_once(": ")).collect();
+            }
+            let told = |(path, why): &(&str, &str)| line.contains(path) && line.contains(why);
+            let bad = line.contains("NOT listed") || line.trim_start().starts_with("error ") || wrong.iter().any(told);
+            LogLine { words: head.unwrap_or(line).to_owned(), level: level.clone(), head: head.is_some(), bad }
+        })
+        .collect()
+}
+
 fn ms_of(t: SystemTime) -> Option<u64> {
     t.duration_since(UNIX_EPOCH).ok().map(|d| d.as_millis() as u64)
 }
@@ -457,7 +482,7 @@ fn source_game(s: &Source) -> Option<StoreGame> {
 
 impl App {
     /// Every game's conversions, read now (a read within [`FRESH`] stands).
-    fn imports_read(&mut self, force: bool) -> Arc<[GameRead]> {
+    pub(super) fn imports_read(&mut self, force: bool) -> Arc<[GameRead]> {
         if !force
             && let Some((at, read)) = &self.imports.read
             && at.elapsed() < FRESH
@@ -684,6 +709,14 @@ impl App {
         self.imports.log = Some(ImportLog { game, map, path, lines });
     }
 
+    /// Every line of `game`'s last import log; none before the first.
+    pub fn imports_log_all(&mut self, game: StoreGame) -> Vec<LogLine> {
+        let Ok((_, text)) = self.imports_log_text(game) else { return Vec::new() };
+        let read = self.imports_read(false);
+        let none = BTreeMap::new();
+        log_all(&text, read.iter().find(|r| r.game == Some(game)).map_or(&none, |r| &r.errors))
+    }
+
     /// The text of `game`'s last import log, whole.
     pub fn imports_log_text(&self, game: StoreGame) -> Result<(PathBuf, String), String> {
         let path = ::content::store::tags_root(&self.data_root()).join(game.dir()).join("import.log");
@@ -748,9 +781,9 @@ impl App {
         Some(share(job["done"].as_u64().unwrap_or(0), job["total"].as_u64().unwrap_or(0)))
     }
 
-    /// Whether a task of [`App::activity`] is a conversion this page shows:
-    /// the install job a source converts on, or a Campaign Evolved import.
-    /// The footer's activity element opens the Imports page for it.
+    /// Whether a task of [`App::activity`] is a conversion the Games page
+    /// shows: the install job a source converts on, or a Campaign Evolved
+    /// import. The footer's activity element opens the page for it.
     pub fn imports_task(&self, task: &super::activity::Task) -> bool {
         task.key.starts_with("import:")
             || self
@@ -759,23 +792,30 @@ impl App {
                 .is_some_and(|p| task.job == Some(p.job))
     }
 
-    /// The Imports page is in front.
+    /// The Games page is in front.
     pub fn imports_visible(&self) -> bool {
-        self.front_page() == super::shell::Page::Link(super::shell::LinkPage::Imports)
+        self.front_page() == super::shell::Page::Link(super::shell::LinkPage::Games)
     }
 
-    /// Bring the Imports page to the front (on `game`'s tab), opening it
-    /// in the strip the first time, or, with `open` false, close it.
+    /// Bring the Games page to the front, on the first of `game`'s sources,
+    /// opening it in the strip the first time, or, with `open` false, close
+    /// it.
     pub fn imports_show(&mut self, open: bool, game: Option<StoreGame>) {
         if let Some(g) = game {
-            self.imports.tab = StoreGame::all().iter().position(|x| *x == g).unwrap_or(0);
+            self.imports_pick_game(g);
         }
         if open {
-            self.open_link_page(super::shell::LinkPage::Imports);
+            self.open_link_page(super::shell::LinkPage::Games);
             self.imports_forget();
         } else {
-            self.close_link_page(super::shell::LinkPage::Imports);
+            self.close_link_page(super::shell::LinkPage::Games);
         }
+    }
+
+    /// The levels shown are `game`'s.
+    pub fn imports_pick_game(&mut self, game: StoreGame) {
+        self.imports.tab = StoreGame::all().iter().position(|x| *x == game).unwrap_or(0);
+        self.games_pick_store(game);
     }
 
     /// Whether the kind is one the Imports view converts.

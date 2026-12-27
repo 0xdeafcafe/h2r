@@ -5,7 +5,7 @@
 //! [`hand::all`] that need nothing but the level, and a picture of its own
 //! (docs/apps/studio-web/viewport-desk.md, "The shell").
 
-mod arrange;
+pub(in crate::ui) mod arrange;
 #[cfg(feature = "native")]
 mod aside;
 #[cfg(feature = "native")]
@@ -20,6 +20,7 @@ mod fog;
 #[cfg(feature = "native")]
 mod gauges;
 mod geometry;
+mod goto;
 mod ground;
 mod hand;
 mod keyed;
@@ -130,6 +131,7 @@ pub(super) struct World {
     /// the pointer.
     carried: Option<String>,
     properties: Properties,
+    go: goto::Go,
     #[cfg(feature = "native")]
     colours: colours::Together,
     /// What the browser's picture lacks of the level.
@@ -157,6 +159,7 @@ impl Default for World {
             framing: None,
             carried: None,
             properties: Properties::default(),
+            go: Default::default(),
             #[cfg(feature = "native")]
             colours: Default::default(),
             #[cfg(not(feature = "native"))]
@@ -304,6 +307,12 @@ impl World {
         let beside = aside::here(cx.app);
         if let Some(new) = beside.iter().find(|a| !self.beside.contains(a)) {
             self.bring = Some(new.id());
+        } else if let Some(gone) = self.beside.iter().find(|a| a.tab().is_none() && !beside.contains(a) && cx.app.frame.panes.rect(a.id()).is_some()) {
+            // The one in front was put away: another that is still there has
+            // its place, before what is picked does. One that went with its
+            // tab leaves the place to the tool that was taken.
+            let place = gone.pane().place;
+            self.bring = beside.iter().rfind(|a| a.pane().place == place).map(|a| a.id());
         }
         self.beside = beside;
     }
@@ -459,6 +468,7 @@ impl Screen for World {
             }
             structures::settle(cx);
         }
+        self.go.show(cx);
         theme::settle_cursor(ui);
     }
 
@@ -567,11 +577,7 @@ impl Screen for World {
         if let Some(words) = app.outlined_words() {
             cells.push(Cell { id: "world-uses", words, does: "Each has a frame in the picture. Press to stop, or Escape with nothing picked", acts: true });
         }
-        let at = app.session.selected_transform().map(|t| t.position);
-        if let Some([x, y, z]) = at.or(app.tool_options.pointer) {
-            let does = if at.is_some() { "Where what is selected is, in world units. Press to go to it" } else { "Where the pointer meets the level, in world units" };
-            cells.push(Cell { id: "world-at", words: format!("X {x:.2}   Y {y:.2}   Z {z:.2}"), does, acts: at.is_some() });
-        }
+        cells.extend(goto::cell(app));
         #[cfg(feature = "native")]
         if let Some(fps) = app.picture_fps() {
             cells.push(Cell { id: "world-fps", words: format!("{fps:.0} fps"), does: "How many pictures of the level come in a second", acts: false });
@@ -584,8 +590,8 @@ impl Screen for World {
     }
 
     fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
-        if id == "world-at" {
-            cx.actions.push(Action::FocusSelected);
+        if id == goto::ID {
+            self.go.ask(cx.app);
             return;
         }
         if id == "world-uses" {
@@ -621,7 +627,9 @@ pub(in crate::ui) fn page_picture(cx: &mut Cx<'_, '_>, room: [f32; 2]) -> Result
     let clouds = sky_clouds::loaded().map(|layer| crate::app::clouds_render::over_level(cx.app, &layer, now, camera.eye()[2]));
     let given = crate::app::environment::picture_clouds_light(cx.app, now).map(|(_, light)| light);
     let land = Land {
-        art: cx.app.read_level_art(),
+        art: cx.app.read_level_art(cx.gpu.ctx),
+        objects: cx.app.read_level_objects(cx.gpu.ctx),
+        scenery: cx.app.read_level_scenery(cx.gpu.ctx),
         lit: cx.app.lit(),
         dug: &dug,
         worn: cx.app.pairing.environment.own.dressing(),
@@ -651,6 +659,7 @@ impl World {
         }
         self.gaps = cx.studio.picture.gaps.len();
         let world = crate::viewport::World::of_item(ui, camera);
+        cx.studio.viewport.unseen = cx.app.marked_objects();
         let mut asked = Vec::new();
         cx.studio.viewport.draw(ui, cx.app, cx.gpu, &world, &mut asked);
         cx.actions.extend(queued(asked));

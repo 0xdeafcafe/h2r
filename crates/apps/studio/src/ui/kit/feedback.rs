@@ -146,6 +146,11 @@ pub(crate) fn toast(ui: &Ui, id: &str, level: Level, words: &str, act: &str, doe
 /// A place with nothing in it: what it is for, and the button that puts
 /// something there, if there is one. Whether it was pressed.
 pub(crate) fn empty(ui: &Ui, id: &str, icon: Icon, words: &str, hint: &str, act: Option<(&str, &str)>, area: [f32; 2]) -> bool {
+    empty_keyed(ui, id, icon, words, hint, act.map(|(words, does)| (words, does, Bound::None)), area)
+}
+
+/// [`empty`] whose button a key presses too.
+pub(crate) fn empty_keyed(ui: &Ui, id: &str, icon: Icon, words: &str, hint: &str, act: Option<(&str, &str, Bound)>, area: [f32; 2]) -> bool {
     let [x, y] = ui.cursor_screen_pos();
     let dl = theme::paint();
     let tall = 24.0 + space::WORD + 2.0 * size::ROW + if act.is_some() { size::BUTTON + space::WORD } else { 0.0 };
@@ -159,8 +164,8 @@ pub(crate) fn empty(ui: &Ui, id: &str, icon: Icon, words: &str, hint: &str, act:
         at += size::ROW;
     }
     let mut hit = false;
-    if let Some((words, does)) = act {
-        let button = Button::new(id, words, does);
+    if let Some((words, does, key)) = act {
+        let button = Button::new(id, words, does).key(key);
         ui.set_cursor_screen_pos([mid(button.natural(ui)), at + space::WORD]);
         hit = button.show(ui);
     }

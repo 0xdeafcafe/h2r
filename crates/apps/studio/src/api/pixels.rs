@@ -8,6 +8,7 @@
 //! preview. docs/apps/studio/agent-api/agent-api.md,
 //! "Pixels", docs/apps/studio/pixels.md.
 
+mod material;
 mod seen;
 mod stripe;
 
@@ -45,16 +46,16 @@ const IMPORT: MethodDef = def(
 );
 const STROKE: MethodDef = def(
     m::PIXELS_STROKE,
-    "One edit of the document, one undo step. `op` brush or erase: a stroke through `points` ([x, y] in pixels, a pixel's centre at x + 0.5) with `size` (diameter), `hardness` (0 to 1) and `color` ([r,g,b,a] or \"#rrggbb[aa]\"); fill: flood `color` from `at` within `tolerance` (0 to 255); pick: the composite's texel at `at`, which becomes the brush colour; undo, redo; layer.add {name?}, layer.remove, layer.show, layer.hide (of `layer`). Strokes go to `layer` (the active one by default; 0 is the image). Answers the pixels changed, the history, whether the paired game takes the change on its next frame (`live`), and `read` ([[x, y], ...]) as the composite's texels. `copy` picks a smaller copy as in pixels.import; `tag` without it is the full size",
-    r#"{"op":"brush|erase|fill|pick|undo|redo|layer.add|layer.remove|layer.show|layer.hide","tag?":"string (opened if it is not the document)","copy?":"integer","layer?":"integer","points?":"[[x,y]]","at?":"[x,y]","color?":"[r,g,b,a]|string","size?":"number","hardness?":"number","tolerance?":"integer","name?":"string","read?":"[[x,y]]"}"#,
+    "One edit of the document, one undo step. `op` brush or erase: a stroke through `points` ([x, y] in pixels, a pixel's centre at x + 0.5) with `size` (diameter), `hardness` (0 to 1) and `color` ([r,g,b,a] or \"#rrggbb[aa]\"); fill: flood `color` from `at` within `tolerance` (0 to 255); pick: the composite's texel at `at`, which becomes the brush colour; undo, redo; layer.add {name?}, layer.remove, layer.show, layer.hide (of `layer`). Strokes go to `layer` (the active one by default; 0 is the image). Answers the pixels changed, the history, whether the paired game takes the change on its next frame (`live`), and `read` ([[x, y], ...]) as the composite's texels. With `press` true a brush stroke sinks into the bumps of the material the picture is in too, by how much it covers, on a layer of theirs called Pressed in, and undoing the stroke takes that off again; refused where the material has no bumps of its own beside this picture, or they repeat another number of times. `copy` picks a smaller copy as in pixels.import; `tag` without it is the full size",
+    r#"{"op":"brush|erase|fill|pick|undo|redo|layer.add|layer.remove|layer.show|layer.hide","tag?":"string (opened if it is not the document)","copy?":"integer","layer?":"integer","points?":"[[x,y]]","at?":"[x,y]","color?":"[r,g,b,a]|string","size?":"number","hardness?":"number","tolerance?":"integer","press?":"boolean","name?":"string","read?":"[[x,y]]"}"#,
     r#"{"tag":"string","copy":"integer","copies":"integer","op":"string","changed":"integer","layer":"integer","layers":"integer","history":"{undo,redo}","live":"boolean","status":"string","color?":"[r,g,b,a]","texels?":"[{x,y,rgba}]"}"#,
     r##"{"tag":"bitm:ui\\test\\pixels","op":"brush","points":[[1.5,1.5],[4.5,1.5]],"color":"#ff0000","size":1,"hardness":1,"read":[[1,1]]}"##,
 );
 const LAYER: MethodDef = def(
     m::PIXELS_LAYER,
-    "Change how a layer of the document sits in the picture, or read them all. `op` read (the default) changes nothing; set: any of `name`, `opacity` (0 to 1), `mix` (normal, multiply, screen, overlay and the rest `mixes` lists), `lock` (its clear pixels stay clear) and `alpha` (its paint goes into the picture's own alpha, by how light it is, not into its colours), one undo step each; move: to place `to` in the stack (1 is just over the image); duplicate; join: into the layer under it; mask: hide nothing yet (`hide` true: hide it all); unmask; clear: all its pixels. `layer` is the active one by default, 0 is the image, which is not moved or joined. `apart` true or false says whether the picture's alpha is a channel of its own (shine, team colour) or how clear it is. `image` picks another image of the bitmap with `tag`, and `copy` a smaller copy, whose layer 0 is made from the full size. Edits are steps of the bitmap's undo list and reach the paired game as strokes do",
-    r#"{"op?":"read|set|move|duplicate|join|mask|unmask|clear","tag?":"string (opened if it is not the document)","image?":"integer (with tag)","copy?":"integer","layer?":"integer","name?":"string","opacity?":"number","mix?":"string","lock?":"boolean","alpha?":"boolean","to?":"integer","hide?":"boolean","apart?":"boolean"}"#,
-    r#"{"tag":"string","image":"integer","copy":"integer","copies":"integer","layer":"integer","apart":"boolean","layers":"[{index,name,visible,opacity,mix,lock,alpha,mask}]","mixes":"[string]","history":"{undo,redo}","live":"boolean"}"#,
+    "Change how a layer of the document sits in the picture, or read them all. `op` read (the default) changes nothing; set: any of `name`, `opacity` (0 to 1), `mix` (normal, multiply, screen, overlay and the rest `mixes` lists), `lock` (its clear pixels stay clear), `alpha` (its paint goes into the picture's own alpha, by how light it is, not into its colours) and `relief` (on a picture of bumps, where a new layer has it: white stands out and black sinks in; off, its pixels are directions), one undo step each; move: to place `to` in the stack (1 is just over the image); duplicate; join: into the layer under it; mask: hide nothing yet (`hide` true: hide it all); unmask; clear: all its pixels. `layer` is the active one by default, 0 is the image, which is not moved or joined. `apart` true or false says whether the picture's alpha is a channel of its own (shine, team colour) or how clear it is. `image` picks another image of the bitmap with `tag`, and `copy` a smaller copy, whose layer 0 is made from the full size. Edits are steps of the bitmap's undo list and reach the paired game as strokes do",
+    r#"{"op?":"read|set|move|duplicate|join|mask|unmask|clear","tag?":"string (opened if it is not the document)","image?":"integer (with tag)","copy?":"integer","layer?":"integer","name?":"string","opacity?":"number","mix?":"string","lock?":"boolean","alpha?":"boolean","relief?":"boolean","to?":"integer","hide?":"boolean","apart?":"boolean"}"#,
+    r#"{"tag":"string","image":"integer","copy":"integer","copies":"integer","layer":"integer","apart":"boolean","bumps":"boolean","layers":"[{index,name,visible,opacity,mix,lock,alpha,relief,mask}]","mixes":"[string]","history":"{undo,redo}","live":"boolean"}"#,
     r#"{"tag":"bitm:ui\\test\\pixels","op":"set","layer":0,"name":"Picture"}"#,
 );
 const MIPS: MethodDef = def(
@@ -127,7 +128,7 @@ fn levels(app: &mut App, p: &P) -> Reply {
 
 impl Provider for Pixels {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![IMPORT, STROKE, LAYER, MIPS, SAVE, RENAME, KEEP, VIEW, stripe::STRIPE, seen::SEEN, LEVELS, PREVIEW]
+        vec![IMPORT, STROKE, LAYER, MIPS, SAVE, RENAME, KEEP, VIEW, stripe::STRIPE, seen::SEEN, LEVELS, material::MATERIAL, PREVIEW]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -144,6 +145,7 @@ impl Provider for Pixels {
             m::PIXELS_STRIPE => stripe::stripe(app, &p),
             m::PIXELS_SEEN => seen::seen(app, &p),
             m::PIXELS_LEVELS => levels(app, &p),
+            m::PIXELS_MATERIAL => material::material(app, &p),
             m::BITMAP_PREVIEW => preview(app, &p),
             _ => return None,
         })
@@ -299,7 +301,17 @@ fn stroke(app: &mut App, p: &P) -> Reply {
     match op {
         "brush" | "erase" => {
             let pen = if op == "brush" { Pen::Brush } else { Pen::Erase };
-            changed = app.pixels_pen(pen, &points(p, "points")?).map_err(bad)?;
+            let (points, press) = (points(p, "points")?, opt_bool(p, "press")? == Some(true));
+            if press && op == "erase" {
+                return Err(bad("press: paint sinks in, and rubbing it out does not"));
+            }
+            if press {
+                app.picture_can_sink().map_err(|why| bad(format!("press: {why}")))?;
+            }
+            let was = std::mem::replace(&mut app.pixels.press, press);
+            let done = app.pixels_pen(pen, &points);
+            app.pixels.press = was;
+            changed = done.map_err(bad)?;
         }
         "fill" | "pick" => {
             let at = point(p.get("at").ok_or_else(|| bad("at: [x, y]"))?, "at")?;
@@ -402,8 +414,11 @@ fn layer(app: &mut App, p: &P) -> Reply {
             if let Some(on) = opt_bool(p, "alpha")? {
                 changes.push(Change::Fourth(on));
             }
+            if let Some(on) = opt_bool(p, "relief")? {
+                changes.push(Change::Relief(on));
+            }
             if changes.is_empty() {
-                return Err(bad("set: name, opacity, mix, lock or alpha"));
+                return Err(bad("set: name, opacity, mix, lock, alpha or relief"));
             }
             for change in changes {
                 app.picture_edit(None, |d| d.set(id, change)).map_err(bad)?;
@@ -456,12 +471,14 @@ fn layer(app: &mut App, p: &P) -> Reply {
                 "mix": mix_name(l.blend),
                 "lock": l.lock_alpha,
                 "alpha": l.fourth,
+                "relief": l.relief,
                 "mask": l.mask.is_some(),
             })
         })
         .collect();
     out["image"] = json!(image);
     out["apart"] = json!(d.picture().is_apart());
+    out["bumps"] = json!(d.picture().has_reliefs());
     out["layers"] = json!(layers);
     out["mixes"] = json!(BlendMode::ALL.map(mix_name).to_vec());
     Ok(out)

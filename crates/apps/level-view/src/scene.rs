@@ -7,15 +7,18 @@
 //!  the map, the executable's tables ─> Sky::load, Lit::load ─> SceneLayer
 //!  the open document's placements ───> Lit::place ──────────────┘
 //! ```
+//!
+//! The browser's Studio draws by the same layers, made of the files it has
+//! open ([`Sky::of`]). It reads the objects one after another (`HostLoader`)
+//! and gives each to the layer as it comes ([`Lit::take`]).
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
 
 use frame_types::{RenderCamera, Slot};
 use level_frame::SceneLayer;
 use level_objects::host::{
-    FloorTexels, HostLight, HostObjects, HostPlacement, HostSky, HostStage, SkyConstants,
+    FloorTexels, HostLight, HostLoader, HostObjects, HostPlacement, HostSky, HostStage, SkyConstants,
     floor_light,
 };
 use level_objects::plants::PlantConstants;
@@ -30,8 +33,13 @@ use scenario_edit::geometry::Marker;
 use scenario_edit::native_view::{self, LevelLights, ScenePalette};
 use scenario_edit::render::lock;
 use scenario_edit::{MapSource, object_collision, scene};
+use tags::object::Context;
+use timeline::host_clock::Instant;
 
-use crate::carried::{self, Carried};
+use crate::carried::{self, Carried, Named};
+
+/// An open map, and the files its raw pointers select.
+pub type Files = (map::NativeMap, assets::ResourceFiles);
 
 /// A layer the reader loaded, or why it did not load.
 pub type Part<T> = Result<Arc<Mutex<T>>, String>;
@@ -73,6 +81,17 @@ impl Tables {
         }
     }
 
+    /// Opens `files` to load objects from, one after another.
+    pub fn loader(&self, (map, files): Files) -> Result<HostLoader, String> {
+        HostLoader::open(
+            map,
+            files,
+            self.palettes.clone(),
+            self.formats.clone(),
+            Seams::ALONE,
+        )
+    }
+
     /// Without the executable, `why`: the sky does not load, and the
     /// objects draw what needs none of its tables.
     pub fn missing(why: &str) -> Self {
@@ -99,6 +118,51 @@ pub fn open(source: &MapSource) -> Result<map::NativeMap, String> {
         .map_err(|e| e.to_string())
 }
 
+/// `source`, opened for one layer.
+pub fn files(source: &MapSource) -> Result<Files, String> {
+    Ok((open(source)?, scene::resource_files(source)))
+}
+
+/// What the placed objects of a level are made of.
+#[derive(Default)]
+pub struct Wanted {
+    /// Each object tag's definition (a collection's first entry), or none
+    /// when it does not resolve.
+    definitions: HashMap<TagId, Option<TagId>>,
+    /// What each definition carries.
+    named: Named,
+    /// Every definition to load, those that are carried too.
+    pub all: Vec<TagId>,
+}
+
+impl Wanted {
+    /// The object tags `placed` of the map whose tags are `catalog`.
+    pub fn of(catalog: &Context, placed: &[TagId]) -> Self {
+        let mut definitions = HashMap::new();
+        for &tag in placed {
+            definitions.entry(tag).or_insert_with(|| {
+                object_collision::resolve(catalog, tag)
+                    .ok()
+                    .map(|(definition, _)| definition)
+            });
+        }
+        let mut all: Vec<TagId> = definitions.values().flatten().copied().collect();
+        all.sort_unstable_by_key(|tag| tag.0);
+        all.dedup();
+        let named = carried::named(catalog, &mut all);
+        Self {
+            definitions,
+            named,
+            all,
+        }
+    }
+
+    /// The definition `object` stands for; none when it does not resolve.
+    pub fn definition(&self, object: TagId) -> Option<TagId> {
+        self.definitions.get(&object).copied().flatten()
+    }
+}
+
 /// The scenario's first sky model, behind the level.
 pub struct Sky {
     sky: HostSky,
@@ -118,14 +182,22 @@ impl Sky {
         source: &MapSource,
         tables: &Tables,
     ) -> Result<Self, String> {
+        Self::of(ctx, files(source)?, tables)
+    }
+
+    /// The sky of the open map `map`, whose raw pointers select `files`.
+    pub fn of(
+        ctx: &gfx::GfxContext,
+        (mut map, files): Files,
+        tables: &Tables,
+    ) -> Result<Self, String> {
         let constants = tables.constants.clone()?;
-        let mut map = open(source)?;
         let sky = *scene::scenario_skies(&mut map)
             .first()
             .ok_or("the scenario names no sky")?;
         let sky = HostSky::load(
             map,
-            scene::resource_files(source),
+            files,
             tables.palettes.clone(),
             tables.formats.clone(),
             sky,
@@ -228,47 +300,81 @@ impl Lit {
         sun: Option<Light>,
     ) -> Result<Self, String> {
         let mut map = open(source)?;
-        let catalog = tags::object::Context::read(&mut map).map_err(|e| e.to_string())?;
-        let mut definitions = HashMap::new();
-        for &tag in placed {
-            definitions.entry(tag).or_insert_with(|| {
-                object_collision::resolve(&catalog, tag)
-                    .ok()
-                    .map(|(definition, _)| definition)
-            });
-        }
-        let mut wanted: Vec<TagId> = definitions.values().flatten().copied().collect();
-        wanted.sort_unstable_by_key(|tag| tag.0);
-        wanted.dedup();
-        let named = carried::named(&catalog, &mut wanted);
-        let again = || -> Result<_, String> { Ok((open(source)?, scene::resource_files(source))) };
+        let catalog = Context::read(&mut map).map_err(|e| e.to_string())?;
+        let wanted = Wanted::of(&catalog, placed);
+        let again = || files(source);
         let objects = HostObjects::load_ahead(
             &again,
             tables.palettes.clone(),
             tables.formats.clone(),
-            &wanted,
+            &wanted.all,
             &ctx.device,
             &ctx.queue,
             Seams::ALONE,
         )?;
-        let skeleton = |definition| objects.skeleton_of(definition);
-        let (carried, unplaced) = Carried::on_markers(&catalog, named, skeleton);
-        Ok(Self {
+        let mut lit = Self::over(&ctx.device, objects, tables, lights, sun);
+        lit.wants(&catalog, &wanted);
+        Ok(lit)
+    }
+
+    /// The layer of `objects`, lit by `lights` and `sun`. It draws none
+    /// until it knows what is placed ([`Self::take`], [`Self::place`]).
+    pub fn over(
+        device: &wgpu::Device,
+        objects: HostObjects,
+        tables: &Tables,
+        lights: LevelLights,
+        sun: Option<Light>,
+    ) -> Self {
+        Self {
             objects,
-            definitions,
-            carried,
-            unplaced,
+            definitions: HashMap::new(),
+            carried: Carried::default(),
+            unplaced: Vec::new(),
             lights,
             sun,
             placements: Vec::new(),
-            device: ctx.device.clone(),
+            device: device.clone(),
             defaults: tables.defaults,
             started: Instant::now(),
             error: None,
             left_out: Vec::new(),
             whole: false,
             compiling: false,
-        })
+        }
+    }
+
+    /// Takes `objects`, more of what is `wanted` than it had. What is placed
+    /// is to be put there again ([`Self::place`]).
+    pub fn take(&mut self, objects: HostObjects, catalog: &Context, wanted: &Wanted) {
+        self.objects = objects;
+        self.wants(catalog, wanted);
+    }
+
+    fn wants(&mut self, catalog: &Context, wanted: &Wanted) {
+        let skeleton = |definition| self.objects.skeleton_of(definition);
+        let (carried, unplaced) = Carried::on_markers(catalog, &wanted.named, skeleton);
+        self.definitions = wanted.definitions.clone();
+        self.carried = carried;
+        self.unplaced = unplaced;
+    }
+
+    /// Builds the programs `definition` is drawn with at its first place, so
+    /// that no frame waits for them. How many draws there are.
+    pub fn build(&self, definition: TagId) -> Result<usize, String> {
+        let Some(placed) = self.placements.iter().find(|p| p.definition == definition) else {
+            return Ok(0);
+        };
+        let time = Some(self.started.elapsed().as_secs_f64());
+        self.objects
+            .build_pipelines(placed, self.defaults, time, target(&self.device))
+    }
+
+    /// Whether `definition` needs nothing to stand in for it: it is loaded,
+    /// or it has no model to draw.
+    pub fn has(&self, definition: TagId) -> bool {
+        self.objects.sphere_of(definition).is_some()
+            || self.objects.drawless.contains(&definition.0)
     }
 
     /// Puts the objects where `markers` have them, each lit where it stands.

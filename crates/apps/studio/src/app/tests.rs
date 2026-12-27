@@ -825,7 +825,7 @@ fn save_to_an_edit_target_names_a_move_it_cannot_hold_and_quit_offers_export() {
         other => panic!("Save claimed success: {other:?}"),
     };
     assert!(said.starts_with("Not saved") && said.contains("placements"), "{said}");
-    assert!(said.contains(&id) && said.contains("Export map"), "{said}");
+    assert!(said.contains(patch_store::package_label(&id)) && said.contains("Export map"), "{said}");
     assert!(app.take_export_offer());
     assert!(!app.take_export_offer(), "the window opens it once");
     assert!(app.is_dirty(), "the move is still unsaved");

@@ -12,7 +12,7 @@ use bitmap_edit::{MeshFace, MeshHit, MeshMap};
 use scenario_edit::geometry::{self, Camera};
 
 use super::shared::Shared;
-use super::{App, GraphKey, Mesh, Shape, Subject, shape_mesh};
+use super::{App, GraphKey, Mesh, Shape, Subject, Worn, shape_mesh};
 use crate::app::art_reads::Got;
 use crate::app::model_view::{self, Orbit};
 
@@ -28,7 +28,7 @@ const BESIDE: [u8; 3] = [64, 64, 64];
 /// How much more than what is looked at is in sight, a share of it.
 const ROUND: f32 = 0.15;
 /// The level, the picture and what it is on, and its size.
-type SkinKey = (GraphKey, String, [u32; 2]);
+pub(super) type SkinKey = (GraphKey, String, [u32; 2]);
 
 /// The one material [`Skin::unwrap`] has: all of it shows this picture.
 const OURS: u32 = 0;
@@ -191,6 +191,12 @@ impl Skin {
         };
         skin.shared = skin.count_shared();
         Ok(skin)
+    }
+
+    /// `worn` on a picture of `size`, its parts by their names.
+    pub(super) fn of_worn(worn: &Worn, size: [u32; 2]) -> Result<Skin, String> {
+        let skin = Skin::new(&worn.mesh, &worn.painted, size)?;
+        Ok(skin.named(&worn.mesh, &worn.bones, &worn.names))
     }
 
     /// The face at `pixel` of the picture, and with `last` the next one that
@@ -466,10 +472,7 @@ impl App {
         let key = (self.anim_graph_key(map::TagId::NULL), name, size);
         let job = move || {
             let skin = match worn {
-                Some((_, worn)) => {
-                    let skin = Skin::new(&worn.mesh, &worn.painted, size)?;
-                    skin.named(&worn.mesh, &worn.bones, &worn.names)
-                }
+                Some((_, worn)) => Skin::of_worn(&worn, size)?,
                 None => Skin::new(&shape_mesh(shape), &[], size)?,
             };
             Ok(Arc::new(skin))

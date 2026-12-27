@@ -136,6 +136,7 @@ impl App {
     /// or that of the Face clip `clip`, by every line said under it. One
     /// step of Undo, and the Face clip is picked.
     pub fn cinematic_mouth(&mut self, name: Option<&str>, clip: u64) -> Result<Shaped, Refusal> {
+        self.sync_tags();
         let i = self.cinematic_authored_index(name)?;
         let timeline = self.cinematics.authored.docs[i].to_timeline();
         let picked = timeline.main.clip(clip).map_err(Refusal::Params)?;

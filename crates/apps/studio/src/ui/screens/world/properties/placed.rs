@@ -747,6 +747,12 @@ impl Placed {
                 sheet.flag_group();
             }
             sheet.acts();
+            #[cfg(not(feature = "native"))]
+            if let &[(kind, index)] = sheet.all
+                && let Some(why) = sheet.app.mark_why(kind, index)
+            {
+                parts::lines(ui, Icon::Info, t::TEXT, &why);
+            }
         }
         if !place.is_empty() {
             form::band(ui, "placed-place", "Place", "", &mut self.open[1]);

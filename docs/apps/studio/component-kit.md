@@ -213,11 +213,18 @@ its tooltip from the kit too:
 | `tips::told_key(ui, control, does, key)` | The same, with the keys that do it |
 | `tips::says(ui, does)`, after the control | The same, as a line of its own |
 | `controls::segmented_tips` | A tooltip for each option of a segmented control |
+| `controls::menu_key` | `controls::menu`, with the keys that open the same list |
+| `controls::page_header_told` | A page's header, with a tooltip and the keys for each of its commands |
 
 The words on the control are the tooltip's name. A control that shows only an
 icon or a value starts `does` with a name and a colon: `Search: shows only the
 maps with these letters`. A value bar adds its range, and a control that is off
 adds why.
+
+A control names a key only where the shortcut table's row does the same thing.
+The key is given as a `Bound`, never spelt in the words, so it follows the table
+and shows while Option is held. An empty state's button takes one through
+`feedback::empty_keyed`, and through `theme::empty_state_keyed` in the old panels.
 
 ## The parts
 
@@ -273,7 +280,7 @@ adds why.
 | [Sweep of places](#the-sweep) | Picks the place | Moves it, and answers the drag as one | Left and Right a place, Home, End |
 | Stage: a picture looked round | Answers where, so a screen can pick what is there | Turns it; the wheel goes nearer | Arrows turn, `+` and `-` go nearer and further |
 | Second picture (`inset::Inset`): the same thing from somewhere else, in a corner of a large one, with its name over it | Its button makes it the large one | Turns it, as a stage | |
-| Flat picture (`easel::Easel`): one that is painted on | Answers the pixel, for the tool in hand | The tool's; with Space or the middle button it moves the picture | The wheel zooms on the pointer; `+` and `-` zoom, the arrows move it. A screen with no tool in hand moves it on a drag (`View::slide`). `Mark::Wires` draws lines one pixel wide over it, `Mark::Rim` a line 2 wide or in dashes, `Mark::Wash` faces in one tint, `Mark::Tints` faces in colours, `Mark::Line` the line that is being drawn |
+| Flat picture (`easel::Easel`): one that is painted on | Answers the pixel, for the tool in hand | The tool's; with Space or the middle button it moves the picture | The wheel zooms on the pointer; `+` and `-` zoom, the arrows move it. A screen with no tool in hand moves it on a drag (`View::slide`). `Mark::Wires` draws lines one pixel wide over it, `Mark::Rim` a line 2 wide or in dashes, `Mark::Wash` faces in one tint, `Mark::Tints` faces in colours, `Mark::Dots` points 3 across, or 7 when they are picked, `Mark::Line` the line that is being drawn |
 | [What a picture lies on](#what-a-picture-lies-on) | | | |
 | Curve value: its line and its number | On the line opens the curve under it | On the number scales the whole curve; Shift finer | Return opens, Up and Down scale |
 | A day as a line (`day::DayLine`): the sun's height over the hours, on a sky as light as it is then | Sets the hour | Sets the hour, by five minutes | Left and Right a quarter of an hour |
@@ -284,6 +291,11 @@ adds why.
 | Card of a set (`Card::member`): the same, with a box at its right that says whether the set has it; its picture is faint while it has not | The card picks it, the box puts it in or takes it out | | Return on the card, Space on the box |
 | Card of hardware (`Card::drawn`): the same, with a drawing in the place of its icon (`kit::portrait`), under the head of who makes it (`portrait::maker`) | Picks it | | Return, and the screen's own number |
 | Level by its picture (`card::Shot`): the picture cut to 16 by 9 and never stretched, its name as a link, a small dim line; `alone` is the picture by itself, `pick` is one of a grid to pick from, on a face that says whether it is picked, with a tag in the picture's corner | Opens it | | Return |
+| One of a list of things (`things::Thing`): an icon, a name over where it is, what it has, a dot with its state, its size and the one thing it needs next. 36 high. `Columns::of` gives every row the same columns; in a narrow list what it has and its size go under the name | Picks it; the words at the end do that | | Return does what it needs next |
+| The heads of those columns (`things::heads`), and a group's name with a note (`things::group`) | | | |
+| How something stands (`things::Dot`): good, busy, waits, care, bad or off. The words beside it say the same | | | |
+| Banner (`things::Banner`): what is going on or went wrong, how far, a line about it, a note and its buttons | The buttons do it | | Tab |
+| Level card (`things::Level`): its picture, its name and its state. `things::Grid` says how many stand side by side, by the longest name, so that a name is not cut while there is room | Picks it | | Return |
 | Link row (`start::Link`): an icon, the words as a link, its keys at the right; with `line`, a dim sentence under it. 24 high, 44 with the sentence | Runs it | | Return |
 | Section line of a page (`start::section`, `section_note`, `section_link`): a title on a band, with a note, a link or tools at the right | The link does it | | Tab |
 | What waits for an answer (`start::Want`): an icon, its words, a note, its button and a second, quieter one | The button does it | | Tab |
@@ -351,7 +363,7 @@ that was, and `bones_at` and `on_handle` say what is there.
 | `skeleton` | A character's bones, each a long white diamond from the joint that turns it, 1.25 thick. A joint is 7 across and 20 to hit, filled once it has moved. The picked one is in the accent |
 | `handle`, `held` | A diamond 10 across on a line to what turns to it, 20 to hit. A gold square round a hand or a foot that stays |
 | `mesh` | The mesh worked on: its edges in `tokens::MESH_EDGE` and one pixel of the screen wide, a face picked in `tokens::MESH_FACE`, an edge picked 2 thick and a corner 7 across in the accent, the edge under the pointer in the link's blue |
-| `wash`, `dashed` | Faces filled in one colour, so that the picture shows through. The lines round what else lies where the picked faces do, in dashes of 4 |
+| `wash`, `dashed`, `dots` | Faces filled in one colour, so that the picture shows through. The lines round what else lies where the picked faces do, in dashes of 4. Points that are picked, 7 across |
 | `arms`, `rings` | Three arms or rings in the axes' colours, 2 thick and 14 to hit, the one taken in gold. Arrows move, square ends size. `arm_at` and `ring_at` say which is there |
 | `trace`, `square` | A line through places, broken where one is out of sight: a way something goes, or dashed the edge of what fades. A square to pull a size by |
 | `boxed`, `brush`, `measure`, `lines` | The box being dragged, a brush's edge where it lies, a gold line with its length in a chip, and lines in a colour of their own: `tokens::BUMP_BODY` for what a thing moves by, `tokens::BUMP_SKIN` for what shots hit. `off_lines` says how near they are to a place |

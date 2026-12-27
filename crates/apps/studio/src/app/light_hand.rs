@@ -131,7 +131,9 @@ impl App {
 
     /// Why a press puts no light down.
     pub fn light_next_off(&self) -> Option<&'static str> {
-        (self.lighting_tool.next.like.is_none() && !self.level_goes_to_package()).then_some(NO_PACKAGE)
+        // A look of its own is a new tag, which the page makes in no package.
+        let makes = cfg!(feature = "native") && self.level_goes_to_package();
+        (self.lighting_tool.next.like.is_none() && !makes).then_some(NO_PACKAGE)
     }
 
     /// Puts the next light where `ray` met the level, `at`, and picks it.

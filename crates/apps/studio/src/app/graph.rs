@@ -69,7 +69,8 @@ const OTHER_KINDS: &[&str] = &[
     "films", "film", "shot",
     // The guide's pages (docs/apps/studio/design/guide.md).
     "guide",
-    // The Imports page (docs/apps/studio/imports.md).
+    // The Games page, by the name its conversions had
+    // (docs/apps/studio/imports.md).
     "imports",
     // The tools' pages (docs/apps/studio/frame.md, "Tool pages").
     "tool",

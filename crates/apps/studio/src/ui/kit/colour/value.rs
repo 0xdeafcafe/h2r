@@ -79,8 +79,8 @@ impl Kept {
     /// when `c` is the colour they already are.
     pub(crate) fn put(self, was: [f32; 4], c: Colour) -> [f32; 4] {
         let now = self.read(was);
-        let [r, g, b, a] = if now.shown == c.shown && now.strength == c.strength { was } else { self.write(c) };
-        [r, g, b, if now.alpha == c.alpha { was[3] } else { a }]
+        let [r, g, b, _] = if now.shown == c.shown && now.strength == c.strength { was } else { self.write(c) };
+        [r, g, b, if now.alpha == c.alpha { was[3] } else { c.alpha }]
     }
 
     /// The numbers of `raw`, kept `from` another way, kept this way.
@@ -289,7 +289,7 @@ mod tests {
         for byte in 0..=255u8 {
             let v = f32::from(byte) / 255.0;
             for kept in BOTH {
-                let raw = [v, 1.0 - v, v * 0.5, v];
+                let raw = [v, 1.0 - v, f32::from(byte / 2) / 255.0, v];
                 let back = kept.write(kept.read(raw));
                 for (a, b) in raw.into_iter().zip(back) {
                     assert_eq!((a * 255.0).round(), (b * 255.0).round(), "{kept:?} {byte}");

@@ -27,7 +27,7 @@ fn frame(picture: &Picture, marker: &Marker, local: &Bounds) -> Option<[f32; 4]>
             let r = r.unwrap_or([p[0], p[1], p[0], p[1]]);
             Some([r[0].min(p[0]), r[1].min(p[1]), r[2].max(p[0]), r[3].max(p[1])])
         })?;
-    let r = gizmo_look::at_least(round, LEAST);
+    let r = gizmo_look::at_least(round, 2.0 * LEAST);
     let ([x, y], [w, h]) = (picture.origin, picture.size);
     (r[2] >= x && r[0] <= x + w && r[3] >= y && r[1] <= y + h).then_some(r)
 }

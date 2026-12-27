@@ -264,6 +264,20 @@ fn a_layers_settings_and_its_mask_come_back_from_the_files() {
     assert!(!back.is_edited());
 }
 
+/// Paint pressed into bumps comes back pressed in, and paint does not.
+#[test]
+fn relief_stays_relief_in_the_package() {
+    let mut d = doc();
+    d.picture_mut().set_reliefs(true);
+    d.add_layer("dent");
+    let paint = d.picture_mut().add_layer("paint", Place::Top).unwrap();
+    d.picture_mut().set(paint, Change::Relief(false)).unwrap();
+    let files = d.files("p").unwrap();
+    let read = |p: &str| files.iter().find(|(f, _)| f == p).map(|(_, b)| b.clone());
+    let back = Doc::load("p", &read).unwrap().unwrap();
+    assert_eq!(back.layers().iter().map(|l| l.relief).collect::<Vec<_>>(), [false, true, false]);
+}
+
 /// A stripe laid on a model comes back as one that can be laid again.
 #[test]
 fn a_stripe_stays_a_stripe_in_the_package() {
