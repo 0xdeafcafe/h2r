@@ -51,6 +51,7 @@ use super::tag_doc::{BlockOp, TagDoc};
 use super::tag_structure::{self, Command, Op};
 use super::{App, tag_api};
 
+pub mod fitted;
 pub mod looks;
 pub mod pick;
 pub mod raster;
@@ -205,6 +206,8 @@ pub struct ViewState {
     pub shading: Shading,
     pub bones: bool,
     pub markers: bool,
+    /// What the look carries is drawn where it is fitted.
+    pub fitted: bool,
     pub orbit: Orbit,
     /// The animation playing (its name in the list), none for the rest pose.
     pub animation: Option<String>,
@@ -231,6 +234,7 @@ impl Default for ViewState {
             shading: Shading::Textured,
             bones: false,
             markers: false,
+            fitted: true,
             orbit: Orbit::default(),
             animation: None,
             overlay: None,
@@ -451,7 +455,9 @@ pub struct Posed {
     /// Node matrices in model space, model node order.
     pub nodes: Vec<Matrix>,
     pub parents: Vec<i16>,
-    /// The rest pose's bounds: the framing.
+    /// What the look carries, where it is.
+    pub things: Vec<fitted::Thing>,
+    /// The rest pose's bounds, what it carries with it: the framing.
     pub bounds: ([f32; 3], [f32; 3]),
     pub sphere: ([f32; 3], f32),
     pub markers: Vec<(String, Matrix)>,
@@ -474,6 +480,9 @@ struct Source {
     built: Option<Built>,
     /// The parts built one by one ([`App::model_parts`]).
     parts: HashMap<pick::Worn, Result<Arc<Piece>, String>>,
+    /// The things a look carries, by the tag and its own point, with what
+    /// was said of each.
+    hung: HashMap<(String, String), (Result<fitted::Pieces, String>, Vec<String>)>,
 }
 
 /// A built piece and what it was built from.
@@ -512,13 +521,14 @@ impl ModelView {
     /// The state for `tag`: another tag's starts over, keeping the look.
     pub fn state_for(&mut self, tag: TagId) -> &mut ViewState {
         if self.state.tag != Some(tag) {
-            let keep = (self.state.shading, self.state.bones, self.state.markers, self.state.orbit);
+            let keep = (self.state.shading, self.state.bones, self.state.markers, self.state.orbit, self.state.fitted);
             self.state = ViewState {
                 tag: Some(tag),
                 shading: keep.0,
                 bones: keep.1,
                 markers: keep.2,
                 orbit: Orbit { on: None, ..keep.3 },
+                fitted: keep.4,
                 ..ViewState::default()
             };
         }
@@ -653,6 +663,7 @@ impl App {
             chain: None,
             built: None,
             parts: HashMap::new(),
+            hung: HashMap::new(),
         });
         Ok(())
     }
@@ -996,6 +1007,7 @@ impl App {
             .or_else(|| piece.bounds())
             .ok_or("the model has no visible bounds")?;
         let posed_bounds = preview::posed_bounds(&piece, &nodes);
+        let carried = self.model_carried(&setup, &piece, &nodes, bounds, &mut notes);
         let source = self.model_view.source.as_ref().expect("read above");
         let markers = source
             .markers
@@ -1007,7 +1019,8 @@ impl App {
             piece,
             nodes,
             parents,
-            bounds,
+            things: carried.things,
+            bounds: carried.bounds,
             markers,
             entry,
             frame,
@@ -1552,14 +1565,17 @@ pub fn camera_for(posed: &Posed, orbit: &Orbit, size: [u32; 2]) -> Camera {
 /// Textured: the posed model by the native object renderer, with light or
 /// not `lit`.
 pub fn textured(device: &wgpu::Device, queue: &wgpu::Queue, posed: &Posed, camera: &Camera, size: [u32; 2], lit: bool) -> wgpu::Texture {
+    let body = preview::Posed {
+        piece: &posed.piece,
+        nodes: &posed.nodes,
+        sphere: posed.sphere,
+    };
+    let things = posed.things.iter().map(|t| preview::Posed { piece: &t.piece, nodes: &t.nodes, sphere: t.sphere });
+    let all: Vec<_> = std::iter::once(body).chain(things).collect();
     preview::render_posed(
         device,
         queue,
-        &[preview::Posed {
-            piece: &posed.piece,
-            nodes: &posed.nodes,
-            sphere: posed.sphere,
-        }],
+        &all,
         camera,
         size,
         BACKGROUND,
@@ -1605,7 +1621,10 @@ pub fn picture(
 /// Shaded or Wireframe on the CPU.
 pub fn shaded(posed: &Posed, camera: &Camera, size: [u32; 2], wire: bool) -> raster::Canvas {
     let mut canvas = raster::Canvas::new(size, BACKGROUND);
-    raster::surface(&mut canvas, posed, camera, wire);
+    raster::surface(&mut canvas, &posed.piece, &posed.nodes, camera, wire);
+    for thing in &posed.things {
+        raster::surface(&mut canvas, &thing.piece, &thing.nodes, camera, wire);
+    }
     canvas
 }
 
