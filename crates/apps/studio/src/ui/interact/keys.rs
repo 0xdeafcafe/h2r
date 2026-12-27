@@ -111,6 +111,35 @@ pub(crate) fn pressed(ui: &Ui) -> Vec<Chord> {
         .collect()
 }
 
+/// Press `chord` and let it go, for the frame about to be drawn: a key the
+/// system's menu took that the page in front answers. Dear ImGui keeps the
+/// two apart by a frame. A modifier let go since the key was pressed is held
+/// for it again.
+#[cfg(feature = "native")]
+pub(crate) fn press(io: &mut dear_imgui_rs::Io, chord: Chord) {
+    let Some(key) = key_of(chord.key) else { return };
+    // Dear ImGui swaps Cmd and Ctrl on a Mac; the window reads either.
+    let command = io.key_super() || io.key_ctrl();
+    let missing: Vec<Key> = [
+        (chord.cmd, command, Key::ModSuper),
+        (chord.ctrl, command, Key::ModCtrl),
+        (chord.shift, io.key_shift(), Key::ModShift),
+        (chord.alt, io.key_alt(), Key::ModAlt),
+    ]
+    .into_iter()
+    .filter(|(wants, held, _)| *wants && !held)
+    .map(|(.., modifier)| modifier)
+    .collect();
+    for modifier in &missing {
+        io.add_key_event(*modifier, true);
+    }
+    io.add_key_event(key, true);
+    io.add_key_event(key, false);
+    for modifier in &missing {
+        io.add_key_event(*modifier, false);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

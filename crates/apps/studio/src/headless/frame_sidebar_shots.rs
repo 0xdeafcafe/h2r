@@ -541,3 +541,40 @@ fn cmd_l_shows_and_focuses_the_library_and_returns_keys_to_the_page() {
     drop(turn);
     found.done();
 }
+
+/// The system menu takes Cmd+N before the window sees it: on Home the key is
+/// handed back and opens the New list, and New scenario still answers a
+/// click, and the key on every page with no row for it.
+#[test]
+fn the_menus_new_key_on_home_opens_the_new_list() {
+    use dear_imgui_rs::Key;
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = crate::app::shell_tests::Temp::new("sidebar-menu-key");
+    let Some(mut h) = super::gate::renderer(SIZES[0], 1.0) else { return };
+    let mut app = opened_level(&t);
+    h.frames(&mut app, 2).unwrap();
+    app.dispatch(Action::ShowHome);
+    h.frames(&mut app, 3).unwrap();
+    assert!(app.home_front());
+
+    let row = "###menu-new-map";
+    assert!(h.scene.find(row).is_err());
+    h.pick_menu_item(&app, "new-map", true);
+    h.frames(&mut app, 3).unwrap();
+    h.scene.find(row).expect("the New list is open");
+    assert!(app.dialogs.new_map.is_none(), "the menu's own item ran too");
+    h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
+    h.frames(&mut app, 2).unwrap();
+    assert!(h.scene.find(row).is_err());
+
+    h.pick_menu_item(&app, "new-map", false);
+    h.frames(&mut app, 1).unwrap();
+    assert!(app.dialogs.new_map.take().is_some(), "a click is New scenario");
+    h.frames(&mut app, 2).unwrap();
+
+    app.open_page("world").unwrap();
+    h.frames(&mut app, 3).unwrap();
+    h.pick_menu_item(&app, "new-map", true);
+    h.frames(&mut app, 1).unwrap();
+    assert!(app.dialogs.new_map.is_some(), "the World has no row for the key");
+}

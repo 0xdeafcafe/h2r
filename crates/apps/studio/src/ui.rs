@@ -189,6 +189,8 @@ pub struct Studio {
     native_menu: bool,
     /// What each item of the system menu runs, by tag (`native_menu`).
     native_entries: Vec<native_menu::Entry>,
+    /// The system menu's picks for the frame under way.
+    native_picks: Vec<native_menu::Pick>,
     fonts: Fonts,
     pub viewport: ViewportView,
     /// The pointer is over the World's picture, whether or not there is one
@@ -397,6 +399,7 @@ impl Studio {
             pieces: Default::default(),
             native_menu: false,
             native_entries: Vec::new(),
+            native_picks: Vec::new(),
             fonts,
             viewport: ViewportView::new(),
             over_level: false,
@@ -891,7 +894,8 @@ impl Studio {
         match interact::focused() {
             Some(interact::Panel::Viewport) if map => Context::Viewport,
             Some(interact::Panel::TagData) => Context::TagData,
-            Some(interact::Panel::GameType) => Context::Script,
+            // The web editor under trial has its own keys (`rules_web`).
+            Some(interact::Panel::GameType) if !app.rules_view.enabled => Context::Script,
             Some(interact::Panel::Outliner) if map => Context::Outliner,
             _ if map => Context::Scene,
             _ => Context::Global,

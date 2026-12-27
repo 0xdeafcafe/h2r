@@ -353,6 +353,13 @@ impl<'a> TextField<'a> {
     }
 }
 
+/// Whether Return was pressed in the one-line field just drawn, which lets
+/// go of the keys with it: a dialog's foot takes it as its own
+/// ([`menu::dialog_foot_typed`]).
+pub(crate) fn returned(ui: &Ui) -> bool {
+    ui.is_item_deactivated() && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter))
+}
+
 /// The text box every field that is typed in shares. `trail` is kept
 /// clear at its right.
 pub(super) struct Input<'a> {

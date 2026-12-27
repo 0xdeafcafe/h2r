@@ -147,12 +147,14 @@ when its editor is behind the page in front ("Undo Set position in
 ascension"), while they can run.
 
 `appkit::sync` sets only what changed since the last frame, so AppKit
-sees a `setTitle:` only when the step changes. The frame then runs the picks queued since
-(`appkit::take_picks`). The window's row shows the same titles.
+sees a `setTitle:` only when the step changes. The frame then runs the picks
+handed to it. The window's row shows the same titles.
 
-The AppKit target records the tag and its destination when the user picks
-the item. `about_to_wait` wakes the redraw so the next frame can deliver
-the action even if focus has moved.
+The AppKit target records the tag, its destination and whether its key or
+the item itself was picked (`Pick`, from the application's current event:
+`By::pressed`). `about_to_wait` wakes the redraw so the next frame can deliver
+the action even if focus has moved. Before that frame `take_menu_picks` hands
+each pick over: to the item, or to the page in front ([below](#a-key-the-page-has-its-own-row-for)).
 
 ## Key equivalents
 
@@ -165,6 +167,27 @@ and Snap to ground (their meaning depends on the focused panel or text
 field), Export map, Back and Forward (their keys mean another thing on
 other surfaces) and Preview in game show no equivalent; their
 keys still reach the window's shortcut handling.
+
+### A key the page has its own row for
+
+Where the page in front has a row of its own for a menu item's chord
+(`shortcuts::claims`), the key does what the page says: Cmd+N on Home opens
+the New list, and everywhere else New scenario. The item clicked always does
+what it says.
+
+| Picked | Page in front | Runs |
+|---|---|---|
+| with a click, or Return in the open menu | any | the item |
+| with its key | has no row for the chord, or the item's own | the item |
+| with its key | has another row for it | the page's: the chord is pressed in the window (`interact::press`), once however long it is held |
+| with its key, the caret in the page's own text (a script) | has another row for it that works while typing (`Shortcut::typed`) | the page's |
+| with its key, the caret in any other text field | any | the item |
+| with its key, while the game or the Rules editor has the keyboard, or another window is in front | any | the item |
+
+The table says which rows work in the page's own text, and the keys Option
+shows follow it (`shortcuts::here`). The page says its text is typed in with
+`interact::document_text`. Copy, cut, paste, Select all and Undo stay the
+text's. The Rules editor's own Cmd+S is the item, which records its model.
 
 With the macOS Rules spike enabled, the child first responder gets the
 system Cut, Copy, Paste and Select All actions. Undo, Redo and Find become

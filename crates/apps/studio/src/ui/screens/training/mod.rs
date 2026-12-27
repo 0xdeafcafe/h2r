@@ -31,7 +31,7 @@ use crate::app::shell::{LinkPage, Page};
 use crate::app::training::{KEPT, State, Training as Kept, TrainingAction, View, act};
 use crate::app::{Action, App};
 use crate::ui::kit::button::Tool;
-use crate::ui::kit::field::TextField;
+use crate::ui::kit::field::{TextField, returned};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
@@ -366,12 +366,14 @@ impl Training {
             if ui.is_window_appearing() {
                 ui.set_keyboard_focus_here();
             }
+            let mut entered = false;
             Property { id: "training-save-name", tip, ..Property::default() }.show(ui, |w, _| {
                 TextField::new("training-save-name-value", tip, "Rusty", w).show(ui, &mut name);
+                entered = returned(ui);
             });
             ui.dummy([0.0, space::WORD]);
             let off = name.trim().is_empty().then_some("Give it a name first");
-            let foot = menu::dialog_foot(ui, "training-save", "Keep", false, off);
+            let foot = menu::dialog_foot_typed(ui, "training-save", "Keep", off, entered);
             go = foot == Some(true);
             foot.is_some()
         });

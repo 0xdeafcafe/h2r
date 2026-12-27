@@ -8,7 +8,7 @@
 //! command pane and `shell.menu` run. The model is plain data, so it is
 //! tested on every host.
 
-use dear_imgui_rs::Ui;
+use dear_imgui_rs::{Io, Ui};
 
 use super::kit::icon::Icon;
 use super::kit::menu::MenuRow;
@@ -21,7 +21,7 @@ use crate::app::commands::catalogue::System as Std;
 use crate::app::commands::menu_bar::{ACCOUNT, WindowItem};
 use crate::app::dock::Panel;
 use crate::app::rules_view::RulesViewCommand;
-use crate::app::shortcuts::{self, Command as K};
+use crate::app::shortcuts::{self, Chord, Command as K, Context, Typing};
 use crate::app::{Action, App};
 
 #[cfg(target_os = "macos")]
@@ -29,7 +29,7 @@ mod appkit;
 #[cfg(not(target_os = "macos"))]
 mod appkit {
     //! Other hosts draw the menus in the window.
-    use super::{Menu, State};
+    use super::{Menu, Pick, State};
 
     pub(super) fn name_process() {}
     pub(super) fn install(_menus: &[Menu]) -> bool {
@@ -37,7 +37,7 @@ mod appkit {
     }
     pub(super) fn sync(_states: &[State], _rules_front: bool) {}
     pub(super) fn set_rules_focus(_focused: bool) {}
-    pub(super) fn take_picks() -> Vec<(usize, bool)> {
+    pub(super) fn take_picks() -> Vec<Pick> {
         Vec::new()
     }
     pub(super) fn has_picks() -> bool {
@@ -137,6 +137,70 @@ impl Key {
             }
         }
         mask
+    }
+}
+
+/// How an item of the system's menu was picked.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(super) enum By {
+    /// The item itself: with the mouse, or with Return in the open menu.
+    Item,
+    /// Its key equivalent; `again` while it is held.
+    Key { again: bool },
+}
+
+impl By {
+    /// What a key pressed as the item was picked says. `held` and `wants`
+    /// are the modifiers held and the item's own, as NSEventModifierFlags,
+    /// and `code` is the key's virtual key code. In an open menu Return,
+    /// Enter and Space pick the row that is lit.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub fn pressed(held: usize, wants: usize, code: u16, again: bool) -> By {
+        const CMD_OR_CTRL: usize = (1 << 20) | (1 << 18);
+        const RETURN: u16 = 36;
+        const SPACE: u16 = 49;
+        const ENTER: u16 = 76;
+        let lit = matches!(code, RETURN | SPACE | ENTER) && held & CMD_OR_CTRL == 0;
+        if lit || held & wants != wants { By::Item } else { By::Key { again } }
+    }
+}
+
+/// An item of the system's menu, picked since the last frame.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct Pick {
+    pub tag: usize,
+    /// The Rules editor had the keys: its model answers.
+    pub rules: bool,
+    pub by: By,
+}
+
+/// Who a pick is handed to.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Handed {
+    Item,
+    /// The page in front, as the chord it has its own row for.
+    Page(Chord),
+    /// No one: the page's key is held, and it has had the press.
+    Nobody,
+}
+
+/// Who `entry`, picked `by`, is handed to with the page's keys at `front`
+/// and what is typed in there. `None` is the game, the Rules editor or
+/// another window having them: the menu keeps its own.
+fn handed(entry: Entry, by: By, front: Option<(Context, Typing)>) -> Handed {
+    let (By::Key { again }, Some((front, typing)), Entry::Def(d)) = (by, front, entry) else {
+        return Handed::Item;
+    };
+    let row = match d.key {
+        Bind::None => None,
+        Bind::Shell(k) => shortcuts::shell_row(k),
+        Bind::Panel(label) => shortcuts::panel_row(label),
+    };
+    match row.filter(|row| shortcuts::claims(front, typing, row)) {
+        None => Handed::Item,
+        Some(_) if again => Handed::Nobody,
+        Some(row) => Handed::Page(row.chord),
     }
 }
 
@@ -535,6 +599,39 @@ impl Studio {
         self.native_menu && appkit::has_picks()
     }
 
+    /// Take what the system's menu was picked to do since the last frame,
+    /// before the next one: a key the page in front has its own row for is
+    /// pressed there, and the rest wait for `native_menu_frame`. `front` is
+    /// whether this window has the keyboard.
+    pub fn take_menu_picks(&mut self, app: &App, io: &mut Io, front: bool) {
+        for pick in appkit::take_picks() {
+            self.hand_pick(app, io, front, pick);
+        }
+    }
+
+    fn hand_pick(&mut self, app: &App, io: &mut Io, front: bool, pick: Pick) {
+        let Some(entry) = self.native_entries.get(pick.tag) else { return };
+        let elsewhere =
+            !front || pick.rules || app.pairing.input.captured() || app.rules_view.focus_owner == "editor";
+        let keys = (!elsewhere).then(|| (interact::context(), interact::typing(io.want_text_input())));
+        match handed(*entry, pick.by, keys) {
+            Handed::Item => self.native_picks.push(pick),
+            Handed::Page(chord) => interact::press(io, chord),
+            Handed::Nobody => {}
+        }
+    }
+
+    /// Pick the menu item `id` as the system's menu does, with its key or
+    /// with a click.
+    #[cfg(test)]
+    pub(crate) fn pick_menu_item(&mut self, app: &App, io: &mut Io, id: &str, key: bool) {
+        self.native_entries = flat(&menus(app));
+        self.native_menu = true;
+        let tag = self.native_entries.iter().position(|e| e.id() == Some(id)).unwrap();
+        let by = if key { By::Key { again: false } } else { By::Item };
+        self.hand_pick(app, io, true, Pick { tag, rules: false, by });
+    }
+
     /// Whether an entry can run now, whether it shows a check (a toggle
     /// that is on, or the page in front), its words now, and why it is off.
     fn native_state(&self, app: &App, entry: Entry) -> State {
@@ -577,9 +674,9 @@ impl Studio {
             .collect();
         let rules_front = app.rules_view.enabled && app.front_doc() == Some(crate::app::Doc::Rules);
         appkit::sync(&states, rules_front);
-        for (tag, rules_pick) in appkit::take_picks() {
-            if let (Some(entry), Some(state)) = (self.native_entries.get(tag).copied(), states.get(tag)) {
-                if rules_pick {
+        for pick in std::mem::take(&mut self.native_picks) {
+            if let (Some(entry), Some(state)) = (self.native_entries.get(pick.tag).copied(), states.get(pick.tag)) {
+                if pick.rules {
                     let command = match (entry, entry.id()) {
                         (_, Some("save")) => RulesViewCommand::Save,
                         (_, Some("undo")) => RulesViewCommand::Undo,
@@ -853,6 +950,54 @@ mod tests {
                 assert!(function || key.mods & (CMD | CTRL) != 0, "{}", item.title);
             }
         }
+    }
+
+    /// A key the page in front has its own row for is the page's; the item
+    /// clicked is always the item, and so is every key while a text field
+    /// has the keyboard, but for the page's own text.
+    #[test]
+    fn a_menu_key_goes_to_the_page_that_has_its_own_row() {
+        let app = App::new();
+        let menus = menus(&app);
+        let all = items(&menus);
+        let entry = |id: &str| all.iter().find(|(_, i)| i.entry.id() == Some(id)).unwrap().1.entry;
+        let key = By::Key { again: false };
+        for id in ["new-map", "open-source"] {
+            let Handed::Page(chord) = handed(entry(id), key, Some((Context::Home, Typing::No))) else {
+                panic!("{id} is not Home's");
+            };
+            assert_eq!(Key::parse(&chord.label()), Key::parse(&key_text(entry(id))), "{id}");
+            let held = handed(entry(id), By::Key { again: true }, Some((Context::Home, Typing::No)));
+            assert_eq!(held, Handed::Nobody, "{id}");
+            assert_eq!(handed(entry(id), key, Some((Context::Viewport, Typing::No))), Handed::Item, "{id}");
+        }
+        // The script's own keys, with the caret in it.
+        for id in ["save", "maps"] {
+            let written = handed(entry(id), key, Some((Context::Script, Typing::Document)));
+            assert!(matches!(written, Handed::Page(_)), "{id}");
+        }
+        for (_, item) in &all {
+            for context in Context::ALL {
+                assert_eq!(handed(item.entry, By::Item, Some((context, Typing::No))), Handed::Item, "{}", item.title);
+                assert_eq!(handed(item.entry, key, Some((context, Typing::Field))), Handed::Item, "{}", item.title);
+            }
+            assert_eq!(handed(item.entry, key, Some((Context::Global, Typing::No))), Handed::Item, "{}", item.title);
+            assert_eq!(handed(item.entry, key, None), Handed::Item, "{}", item.title);
+        }
+    }
+
+    #[test]
+    fn a_key_equivalent_is_told_from_a_pick_in_the_open_menu() {
+        let (cmd, shift, function) = (1 << 20, 1 << 17, 1 << 23);
+        let (n, f5, enter) = (45, 96, 36);
+        let key = By::Key { again: false };
+        assert_eq!(By::pressed(cmd, cmd, n, false), key);
+        assert_eq!(By::pressed(cmd, cmd, n, true), By::Key { again: true });
+        assert_eq!(By::pressed(function, 0, f5, false), key);
+        // Return on the row that is lit, with a key of its own or not.
+        assert_eq!(By::pressed(0, cmd, enter, false), By::Item);
+        assert_eq!(By::pressed(0, 0, enter, false), By::Item);
+        assert_eq!(By::pressed(shift, cmd | shift, n, false), By::Item);
     }
 
     #[test]
