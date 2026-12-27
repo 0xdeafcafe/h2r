@@ -1,6 +1,6 @@
 # Studio's tools for an AI
 
-Status: Partly built. Not built: `simulate walk`, an AI's own copy of a package, notes per package, the test bench.
+Status: Partly built. Not built: an AI's own copy of a package, notes per package, the test bench.
 Code: `crates/apps/studio/src/api/tools/mod.rs` (`tools.call`), `crates/apps/studio-proto/src/tools.rs` (what each tool says and takes), `crates/apps/studio-proto/src/mcp.rs` (the MCP server). Tests: `crates/apps/studio/src/api/tests/tools_tests.rs` and in the sources.
 Switch: `H2_STUDIO` (the socket), `H2_STUDIO_CONVERSATION`, listed in [switches.md](../../../runtime/switches.md).
 
@@ -19,7 +19,7 @@ same ten, with a window or without one.
 | `change` | one or many edits as one step of Undo ([change](#change)) | `tag.set`, `tag.block.*`, `scenario.*`, `encounters.edit`, string drafts |
 | `picture` | a PNG of the window, the level, a tag, a menu or the HUD | `shell.capture`, `view.snapshot`, `model.render`, `bitmap.export`, `ui.render`, `hud.render` |
 | `check` | what is wrong, worst first | `check.run`, `package.check`, `rules.get` |
-| `simulate` | the rules' scenarios, or bots on the saved level | `rules.scenarios.run`, `playtest.*` |
+| `simulate` | the rules' scenarios, bots on the saved level, or a campaign level, none of them drawn | `rules.scenarios.run`, `playtest.*` |
 | `history` | the steps by name, what is unsaved, what was saved; undo and redo of what `change` made | `doc.undo`, `tag.changes`, `change.list` |
 | `help` | how something is done: the guide, the docs, the methods with an example of each | `guide.read`, `session.methods` |
 | `call` | any other method by its name | all |
@@ -152,7 +152,7 @@ says when a page of `docs/formats` is missing there.
 
 ## Limits
 
-- `simulate walk` answers `NOT_YET`: no method walks a route.
+- `simulate` looks up `playtest.level`, `playtest.matches` and `playtest.kinds` before it calls them, and answers `NOT_YET` for `level` and `kinds` in a Studio without them. No tool walks a route: a run's matches say how far its bots walked.
 - A squad's fields are set; adding and removing squads is `encounters.edit` through `call`.
 - A grant of an agent session ([the agent socket](agent-api.md#the-agent-socket)) admits none of the tools.
 
