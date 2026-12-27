@@ -12,7 +12,7 @@ use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{Touch, end_at, still};
 use crate::ui::shell::Cx;
 
-pub(super) use crate::ui::screens::captures::parts::{band, counted, fact};
+pub(super) use crate::ui::screens::parts::facts::{band, counted, fact};
 
 /// A package in the list at the left.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

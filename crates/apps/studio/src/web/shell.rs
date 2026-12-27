@@ -86,6 +86,17 @@ impl DiscMap {
     }
 }
 
+/// The buildings cut out of one level of the visitor's disc
+/// (`level_read::chunks::cut`).
+#[derive(Debug)]
+pub struct Cut {
+    pub bytes: Vec<u8>,
+    /// The browser had them from an earlier cut.
+    pub kept: bool,
+    /// Why it does not have them for the next visit.
+    pub unkept: Option<String>,
+}
+
 /// What the page hands the shell.
 #[derive(Debug)]
 pub enum Incoming {
@@ -111,10 +122,16 @@ pub enum Incoming {
     /// The patch asked for by [`Request::Patch`] of the map `file`: the
     /// SHA-256 of the map and the patch, or why there is none.
     Patched { file: String, got: Result<(String, Vec<u8>), String> },
+    /// How far the cut of a level's buildings is: `done` of `of`, 0 while that
+    /// is not known.
+    Cutting { level: String, doing: String, done: usize, of: usize },
+    /// The buildings of a level asked for by [`Request::Cut`], or why there
+    /// are none. A cut that was stopped sends nothing.
+    Cut { level: String, got: Result<Cut, String> },
     /// A file of the visitor's own that was picked: a material, a script, a
-    /// sound or a picture.
+    /// sound, a package or a picture.
     File { name: String, bytes: Vec<u8> },
-    /// A sound of the visitor's own that was dropped on the window.
+    /// A sound or a package that was dropped on the window.
     Dropped { name: String, bytes: Vec<u8> },
     /// The disc or folder the site remembers (`web/src/halo2/remember.ts`),
     /// which File > Continue opens, or none.
@@ -160,6 +177,14 @@ pub enum Request {
     PickScript,
     /// Show the picker for a sound (`.wav`, `.flac`).
     PickSound,
+    /// Show the picker for the archive of a package (`.h2pkg`).
+    PickPackage,
+    /// Cut the buildings out of this level of the disc, unless the browser
+    /// has them from before (docs/apps/studio-web/web-editor.md,
+    /// "Buildings").
+    Cut(String),
+    /// End the cut that runs, which then sends nothing.
+    StopCut,
     /// Download `bytes` as the file `name`.
     Download { name: String, bytes: Vec<u8> },
     /// Keep a file of the tools' own for the next visit, or drop it when it
@@ -208,6 +233,20 @@ pub fn file_too_big(name: &str, held: u64, memory: u64) -> Option<String> {
     })
 }
 
+/// Why the buildings of `level` are not taken into a module of `memory`
+/// bytes: they are read out of the page's copy, and held twice while the
+/// style's other levels are cut.
+pub fn cut_too_big(level: &str, held: u64, memory: u64) -> Option<String> {
+    let most = memory / 8;
+    (held > most).then(|| {
+        format!(
+            "the buildings of {level} are too much for the browser: they take {} MiB, and the most is {} MiB",
+            held.div_ceil(1 << 20),
+            most >> 20
+        )
+    })
+}
+
 /// The download name for an edited copy of `file`: `zanzibar.map` gives
 /// `zanzibar.edited.map`, so it never replaces the source by name alone.
 pub fn edited_name(file: &str) -> String {
@@ -219,6 +258,11 @@ pub fn edited_name(file: &str) -> String {
 fn is_sound(name: &str) -> bool {
     let end = name.rsplit_once('.').map_or("", |(_, end)| end);
     ["wav", "flac"].iter().any(|s| end.eq_ignore_ascii_case(s))
+}
+
+/// Whether the file `name` is the archive of a package.
+fn is_package(name: &str) -> bool {
+    name.to_ascii_lowercase().ends_with(".h2pkg")
 }
 
 /// How a log line reads.
@@ -284,8 +328,11 @@ impl WebStudio {
                 self.read();
                 self.editor.geometry_patched(&file, got);
             }
+            Incoming::Cutting { level, doing, done, of } => self.editor.building_heard(&level, &doing, done, of),
+            Incoming::Cut { level, got } => self.editor.building_cut(&level, got),
             Incoming::File { name, bytes } if name.to_ascii_lowercase().ends_with(".h2shader") => self.editor.open_material(&name, &bytes),
             Incoming::File { name, bytes } if name.to_ascii_lowercase().ends_with(".rules") => self.editor.open_script(&name, &bytes),
+            Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if is_package(&name) => self.editor.package_came(&name, &bytes),
             Incoming::File { name, bytes } if is_sound(&name) => self.editor.sound_came(&name, &bytes),
             Incoming::File { name, bytes } => self.editor.picture_came(name, bytes),
             Incoming::Dropped { name, bytes } => self.editor.sound_dropped(&name, &bytes),
@@ -560,7 +607,11 @@ impl WebStudio {
         self.editor.frame(ui, gpu, area.work_pos(), area.work_size());
         // A drag writes its file when it is let go of.
         if !ui.is_mouse_down(MouseButton::Left) {
-            self.requests.extend(self.kept.changed(&self.files).into_iter().map(|(path, bytes)| Request::Keep { path, bytes }));
+            let changed = self.kept.changed(&self.files);
+            if !changed.is_empty() {
+                self.editor.files_changed();
+            }
+            self.requests.extend(changed.into_iter().map(|(path, bytes)| Request::Keep { path, bytes }));
         }
         self.ask_bytes();
         for ask in self.editor.start_mut().take() {
@@ -574,7 +625,11 @@ impl WebStudio {
                 Ask::Picture => self.requests.push(Request::PickPicture),
                 Ask::Script => self.requests.push(Request::PickScript),
                 Ask::Sound => self.requests.push(Request::PickSound),
+                Ask::Package => self.requests.push(Request::PickPackage),
+                Ask::Copy => self.save(),
                 Ask::Patch { text, changes } => self.requests.push(Request::Patch { text, changes }),
+                Ask::Cut(level) => self.requests.push(Request::Cut(level)),
+                Ask::StopCut => self.requests.push(Request::StopCut),
                 Ask::Download { name, bytes } => self.requests.push(Request::Download { name, bytes }),
             }
         }
@@ -680,7 +735,9 @@ impl WebStudio {
             if theme::menu_item(ui, "Close map", None, false, no_map) {
                 self.close();
             }
-            gated_item(ui, "Open package or project...", "Packages and projects");
+            if theme::MenuEntry::new("Open a package...").icon(icon::PACKAGE).show(ui) {
+                self.requests.push(Request::PickPackage);
+            }
             ui.separator();
             if theme::MenuEntry::new("Back to h2r").show(ui) {
                 self.requests.push(Request::Navigate("../".to_owned()));
@@ -711,6 +768,9 @@ impl WebStudio {
             }
             if theme::MenuEntry::new("Skybox").show(ui) {
                 self.editor.show_skybox();
+            }
+            if theme::MenuEntry::new("Changes").icon(icon::PACKAGE).show(ui) {
+                self.editor.show_changes();
             }
             for tool in gated::TOOLS {
                 gated_item(ui, tool, gated::TOOLS_ROW);

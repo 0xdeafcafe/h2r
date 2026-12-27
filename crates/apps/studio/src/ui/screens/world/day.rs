@@ -18,7 +18,7 @@ use crate::app::day_rows::{DAY, DayRow, LAST, Line, Move, Of, View};
 use crate::app::environment as env;
 use crate::app::sky_list;
 use crate::ui::kit::button::Tool;
-use crate::ui::kit::feedback::Level;
+use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::timeline::{Clock, Hit, Item, Key, Span, Timeline, Track};
@@ -123,11 +123,12 @@ impl Day {
         }
         let rows = self.rows(cx.app);
         if rows.is_empty() && !self.view.all {
-            let words = match whose {
-                Whose::Fog => "The air is clear and there is no mist. Lay some in the Fog pane, and it has a row here",
-                Whose::Sky => "The sky the level was made with has no keys. Give the level a sky of its own, and any number of that can have a key at an hour",
-            };
-            land::say(ui, Level::Info, words);
+            match whose {
+                Whose::Fog => land::say(ui, Level::Info, "The air is clear and there is no mist. Lay some in the Fog pane, and it has a row here"),
+                Whose::Sky => {
+                    feedback::empty(ui, "day-no-keys", Icon::Clock, "This sky has no keys", "", None, room);
+                }
+            }
             return Ok(());
         }
         self.follow(cx.app, &rows, whose);

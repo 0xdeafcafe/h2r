@@ -10,7 +10,7 @@ use super::button::{Tool, fly_out};
 use super::icon::{self, Icon};
 use super::tips::Tip;
 use super::tokens::{self as t, size, space};
-use super::touch::{Room, end_at, fill, follows, label, line, mid, parts, text, tight, touch, wash, within};
+use super::touch::{Room, Touch, end_at, fill, follows, label, line, mid, parts, text, tight, touch, wash, within};
 use crate::theme;
 
 /// The ground of a bar `width` wide and `height` tall, with a line under
@@ -217,9 +217,9 @@ pub(crate) fn status(ui: &Ui, mode: Mode, width: f32, hint: &str, right: &[Statu
 }
 
 /// The box that opens the command pane: `hint`, its key and the glass.
-/// Whether it was pressed. It is a button: the typing happens in the pane,
-/// and it is lit while that is `open`.
-pub(crate) fn find(ui: &Ui, id: &str, hint: &str, tip: &Tip<'_>, width: f32, open: bool) -> bool {
+/// It is a button: the typing happens in the pane, and it is lit while that
+/// is `open`.
+pub(crate) fn find(ui: &Ui, id: &str, hint: &str, tip: &Tip<'_>, width: f32, open: bool) -> Touch {
     let on = touch(ui, &label(hint, id), [width, size::SEARCH], tip);
     let dl = theme::paint();
     fill(&dl, on.min, on.max, if open { t::FIELD_HOVER } else { on.ease(t::FIELD, t::FIELD_HOVER, t::FIELD_HOVER) });
@@ -238,7 +238,7 @@ pub(crate) fn find(ui: &Ui, id: &str, hint: &str, tip: &Tip<'_>, width: f32, ope
     }
     text(ui, &dl, on.min[0] + space::EDGE, on.min[1], size::SEARCH, end - on.min[0] - space::EDGE, t::DIM, hint);
     on.ring(ui, &dl, false);
-    on.clicked
+    on
 }
 
 /// A panel that floats over the 3D view, `size` big at the cursor: seen

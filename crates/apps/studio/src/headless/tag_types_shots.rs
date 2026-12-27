@@ -12,7 +12,7 @@
 use super::*;
 
 use crate::app::frame::LibraryScope;
-use crate::app::{Action, App};
+use crate::app::App;
 use crate::script::{Button, Step};
 use map::{
     FourCC,
@@ -169,14 +169,15 @@ fn tag_types_read_one_way_in_the_library() {
             return;
         };
 
-        // The open level's tags, by class, beside the Start Page.
+        // The open level's tags, by class, beside Home.
         let dir = temp(&format!("level-{}", size[0]));
         write_repo(&dir.join("data"));
         let mut app = open_map(&dir);
         app.start_index();
         app.wait_index();
+        // It lies over Games; the World and Home have the library as a pane.
         h.frames(&mut app, 1).unwrap();
-        app.dispatch(Action::ShowHome);
+        app.open_page("games").unwrap();
         app.show_library(Some(LibraryScope::Scenario));
         by_class(&mut h, &mut app, "level-by-type", size, &mut missing);
         let _ = std::fs::remove_dir_all(&dir);

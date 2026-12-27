@@ -58,6 +58,10 @@ pub(super) fn settled(ui: &Ui, id: u32, changed: bool) -> Hit {
 }
 
 impl<'a> ColourField<'a> {
+    /// How wide each number after its hex is, with a gap of `space::ICON`
+    /// before it: how strong it is, then how much there is of it.
+    pub(crate) const NUMBER: f32 = NUMBER;
+
     /// A colour whose numbers are `kept` so.
     pub(crate) fn new(id: &'a str, tip: Tip<'a>, width: f32, kept: Kept) -> Self {
         Self { id, tip, width, kept, most: 1.0, change: Change::None, off: None, opens: false }

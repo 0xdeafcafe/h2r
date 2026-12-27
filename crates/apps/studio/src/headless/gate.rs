@@ -481,8 +481,8 @@ pub(super) fn game_setup_page(app: &mut App, page: &str) {
 }
 
 /// Design review #1, #6, #9 and #11: the game setup pages at 900 x 640
-/// and 1280 x 800, each drawn in its own panes (the Playlists and game
-/// setup windows) with nothing overlapping, cut by its pane, past it,
+/// and 1280 x 800, each drawn in its own panes with nothing overlapping,
+/// cut by its pane, past it,
 /// squeezed under the minimum width, or with its label wider than it.
 #[test]
 fn game_setup_pages_fit_their_panes_at_900_and_1280() {
@@ -490,7 +490,7 @@ fn game_setup_pages_fit_their_panes_at_900_and_1280() {
     let pages = ["playlists", "skulls", "campaigns"];
     let own = |window: &str| {
         let id = window_id(window);
-        id.contains("playlists") || id.starts_with("game-setup")
+        pages.iter().any(|page| id.contains(page))
     };
     let mut found: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut drawn = 0;
@@ -645,7 +645,9 @@ fn ui_gate_every_control_looks_like_its_kind_and_no_two_share_a_name() {
             app.dispatch(Action::SetTool(tool));
             app.set_scope(scope);
             h.frames(&mut app, 6).unwrap();
-            assert!(!h.controls.is_empty(), "{scenario:?} {name}: no controls recorded");
+            // The kit draws a screen; an old page's bars are `ui::controls`.
+            let screen = h.studio.has_screen(&app);
+            assert!(screen || !h.controls.is_empty(), "{scenario:?} {name}: no controls recorded");
             for f in crate::ui::controls::check(&h.scene.items, &h.controls) {
                 found.entry(f).or_default().push(format!("{scenario:?} {name}"));
             }
@@ -658,6 +660,12 @@ fn ui_gate_every_control_looks_like_its_kind_and_no_two_share_a_name() {
                 found.entry(f).or_default().push(format!("{scenario:?} {name}"));
             }
         }
+        // A page that is still an old one, so a recorder that keeps nothing
+        // cannot pass every check.
+        app.dispatch(Action::Show(crate::app::Surface::UiScreens));
+        h.frames(&mut app, 6).unwrap();
+        assert!(!h.studio.has_screen(&app), "UI screens is a screen now: show an old page here");
+        assert!(h.controls.iter().any(|d| d.label.contains("new-screen-tag")), "{scenario:?}: the old page's controls are recorded");
     }
     assert!(found.is_empty(), "{found:#?}");
 }

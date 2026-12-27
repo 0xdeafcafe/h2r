@@ -154,6 +154,7 @@ The Shortcuts page and the cheat sheet have them all, under Clip
 | ⌘C, ⌘V, ⇧⌘V, ⌘D | copy keys, put them here, on the other side, once more here |
 | 1 to 4, 0, F | from the front, the side, between, the back; as at first; fit |
 | Z, ⇧Z | his light on or off, the next light ([level-lights.md](level-lights.md#the-light-of-an-objects-picture)) |
+| T, ⇧T | what moves in his materials runs or stops, an eighth further ([level-lights.md](level-lights.md#what-moves-in-it)) |
 | Arrows, in the picture | walk the bones |
 | ⌘↓, ⌘↑ | his bones, his clips |
 

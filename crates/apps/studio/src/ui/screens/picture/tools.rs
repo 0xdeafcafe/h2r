@@ -11,6 +11,7 @@ use super::laid::Decal;
 use super::layers::{is_disc, stays};
 use super::see::See;
 use super::sheet::{How, Sheet, ink, picked, put_words, shift_layer};
+use super::stripe::{self, Bands};
 use crate::app::App;
 use crate::app::picture_files;
 use crate::app::pixels::Alpha;
@@ -112,6 +113,7 @@ pub(super) fn options(ui: &Ui, app: &mut App, hand: &mut Hand, off: Option<&str>
             let tip = Tip::new("Selection", "What can be done with what is selected, or to it");
             Combo::new("picture-selection", tip, words, SELECT_W).bar().list(ui, || selection_rows(ui, app, hand));
         }
+        Hold::Stripe => stripe::options(ui, app, hand),
         Hold::Decal => {
             bar::word(ui, "Mark");
             let words = hand.decal.words().to_owned();
@@ -417,8 +419,8 @@ fn pressed(ui: &Ui, key: Key) -> bool {
 
 /// The keys of the page. The arrows move what is in hand only while the
 /// picture does not have the ring: then they move the picture.
-pub(super) fn keys(cx: &mut Cx<'_, '_>, hand: &mut Hand, sheet: &mut Sheet, how: &How<'_>, run: &mut Run) {
-    const TOOLS: [Key; 12] = [Key::V, Key::M, Key::L, Key::I, Key::B, Key::E, Key::S, Key::G, Key::R, Key::D, Key::T, Key::P];
+pub(super) fn keys(cx: &mut Cx<'_, '_>, hand: &mut Hand, sheet: &mut Sheet, bands: &mut Bands, how: &How<'_>, run: &mut Run) {
+    const TOOLS: [Key; 13] = [Key::V, Key::M, Key::L, Key::I, Key::B, Key::E, Key::S, Key::G, Key::R, Key::U, Key::D, Key::T, Key::P];
     const FLOW: [Key; 10] = [Key::Key1, Key::Key2, Key::Key3, Key::Key4, Key::Key5, Key::Key6, Key::Key7, Key::Key8, Key::Key9, Key::Key0];
     let ui = cx.ui;
     if !cx.focused || !free(ui) || ui.is_any_item_active() {
@@ -445,11 +447,11 @@ pub(super) fn keys(cx: &mut Cx<'_, '_>, hand: &mut Hand, sheet: &mut Sheet, how:
         }
         return;
     }
-    if sheet.laid_keys(ui, cx.app, run) {
+    if sheet.laid_keys(ui, cx.app, run) || bands.keys(ui, cx.app, hand, run) {
         return;
     }
     for (key, by) in [(Key::LeftBracket, -1), (Key::RightBracket, 1)] {
-        if ui.is_key_pressed(key) {
+        if hand.hold != Hold::Stripe && ui.is_key_pressed(key) {
             if shift { hand.softer(0.05 * by as f32) } else { hand.wider(by) }
         }
     }
@@ -500,6 +502,6 @@ mod tests {
     fn a_key_takes_the_tool_the_strip_says_it_does() {
         // `keys` finds a tool by its place in the strip.
         let keys: String = FACES.iter().copied().flatten().map(|f| f.key).collect();
-        assert_eq!(keys, "VMLIBESGRDTP");
+        assert_eq!(keys, "VMLIBESGRUDTP");
     }
 }

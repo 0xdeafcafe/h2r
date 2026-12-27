@@ -15,7 +15,7 @@ use crate::ui::kit::feedback;
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::{Column, Row};
-use crate::ui::screens::package::items;
+use crate::ui::screens::package::kinds;
 use crate::ui::shell::Cx;
 use crate::ui::tags::class;
 
@@ -88,7 +88,7 @@ fn groups(held: &Held, sort: Sort, waits: impl Fn(&RowKey) -> bool) -> Vec<Group
         .items
         .iter()
         .map(|i| {
-            let (kind, icon) = items::words_of(&i.kind);
+            let (kind, icon) = kinds::words_of(&i.kind);
             let cells = vec![i.name.clone(), NONE.into(), kind.into(), i.maps.clone(), ON.into()];
             Line { key: i.key.clone(), id: format!("changes-row-{}", i.key.word()), icon, cells }
         })
@@ -175,7 +175,7 @@ fn unsaved_band(ui: &Ui, unsaved: &[(PendingEdit, String)], shut: &mut bool) -> 
     for (n, (edit, words)) in unsaved.iter().enumerate().filter(|_| open) {
         let id = format!("changes-unsaved-{n}");
         let row = Row::new(&id, words).icon(Icon::Save).changed(true).does("Goes to it");
-        let hit = row.trail(Icon::SaveAll, "Save it", "Saves this one, into the package it goes to").show(ui);
+        let hit = row.trail(Icon::SaveAll, "Save it", edit.saves()).show(ui);
         if hit.trail {
             ask = Some(Ask::Save(edit.clone()));
         } else if hit.clicked || hit.opened {

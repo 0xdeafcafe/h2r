@@ -2,7 +2,7 @@
 
 Status: Built. What is in a package as pictures, its words, and the way it
 gets to a game, to a file and to Xbox Live.
-Code: `crates/apps/studio/src/ui/screens/package/` (`Package`), `crates/apps/studio/src/app/package_doc.rs` (`receipt`, `picture`), `crates/apps/studio/src/app/package_share.rs` (`check`, `recipe_of`), `crates/apps/studio/src/app/live_account/send.rs` (`publish`, `list`), `crates/apps/studio/src/api/packages.rs`.
+Code: `crates/apps/studio/src/ui/screens/package/` (`Package`; `browser.rs`, the browser's Sharing pane), `crates/apps/studio/src/app/package_doc/document.rs` (`receipt`), `crates/apps/studio/src/app/package_doc/manifest.rs` (`picture`), `crates/apps/studio/src/app/package_share.rs` (`check`, `recipe_of`), `crates/apps/studio/src/app/live_account/send.rs` (`publish`, `list`), `crates/apps/studio/src/api/packages.rs`.
 Tests: `crates/apps/studio/src/ui/screens/package/tests.rs`, `crates/apps/studio/src/app/package_share_tests.rs`, `crates/apps/studio/src/api/tests/packages_tests.rs`.
 Switch: none.
 
@@ -92,6 +92,21 @@ already are not sent again.
 A package built from the disc is shared as its recipe, which others build
 from their own disc. `recipe_of` is where a recipe comes from. It has none to
 give, so such a package stays on this Mac and the pane says so.
+
+## In a browser
+
+The same page, over the packages in the page's own files
+([web-editor.md](../../studio-web/web-editor.md#packages)). An item of a level
+opens in the World while its level is open, and the page says which level to
+open while it is not.
+
+| Part | In a browser |
+|---|---|
+| Send to a game, Build every level | Off: a page can't start a game or read the whole disc |
+| Sharing | Says that Live is reached from `h2studio`, with **Export**, or why the package is not given out |
+| Export | One `.h2pkg`, as a download. One built from the disc is refused, so it never leaves the page |
+| Picture | A PNG or JPEG. The view and the level's own picture are off |
+| A level's card | Has the icon of its kind: the page does not read the main menu's pictures |
 
 ## States
 

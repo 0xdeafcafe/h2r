@@ -472,7 +472,9 @@ pub(super) fn test_setup(app: &mut App, dir: &Path, method: &str) {
     std::fs::create_dir_all(dir.join("out")).unwrap();
     std::fs::write(dir.join("out/frames.csv"), "frame,total_us,cpu_us\n1,8000,4000\n2,9000,4000\n").unwrap();
     let p = &mut app.profiler;
-    p.open_files(dir.join("profiler"));
+    // A folder of its method's: the thread of the app before this one may
+    // still be writing its recording at the same path.
+    p.open_files(dir.join(format!("profiler-{method}")));
     p.follow(Some(1));
     let spikes: Vec<Value> = (1..=3).map(|n| json!({"present": n, "ms": 8.0, "map": "example", "phases": {"cpu": 5.0, "encode": 2.0}})).collect();
     let window = json!({"frames": 3, "spikes": spikes});

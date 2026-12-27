@@ -137,6 +137,7 @@ impl Flat {
             height: self.height,
             depth: self.depth,
             planes: &planes,
+            palette: None,
         })
     }
 }

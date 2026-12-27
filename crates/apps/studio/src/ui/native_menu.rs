@@ -277,7 +277,8 @@ pub(super) fn picture(id: &str) -> Option<Icon> {
         "pose" => Icon::Players,
         "new-cinematic" => Icon::Film,
         "device-builds" => Icon::Device,
-        "cheat-sheet" => Icon::Help,
+        "guide" => Icon::Help,
+        "cheat-sheet" => Icon::Key,
         _ => return None,
     })
 }
@@ -799,7 +800,7 @@ mod tests {
             assert_eq!(menu_of(id), Some("Game"), "{id}");
         }
         // View owns Home, the history and the layout; the tabs are Window's.
-        for id in ["home", "back", "forward", "lock-layout", "side-panel", "dock-side", "reset-layout"] {
+        for id in ["home", "back", "forward", "fold-panes", "lock-layout", "side-panel", "dock-side", "reset-layout"] {
             assert_eq!(menu_of(id), Some("View"), "{id}");
         }
         for id in ["next-tab", "previous-tab", "close-page"] {

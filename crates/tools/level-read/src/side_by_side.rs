@@ -1,10 +1,13 @@
 //! Several maps read at once. Each holds a whole level in memory, so the
 //! caller says how many.
+#[cfg(not(target_arch = "wasm32"))]
 use std::sync::Mutex;
+#[cfg(not(target_arch = "wasm32"))]
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// `job` for each of `0..count`, in order: at most `at_once` together, and
 /// no more than the machine has cores.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn side_by_side<T: Send>(
     at_once: usize,
     count: usize,
@@ -28,6 +31,16 @@ pub fn side_by_side<T: Send>(
     done.into_iter()
         .filter_map(|d| d.into_inner().unwrap_or_else(|e| e.into_inner()))
         .collect()
+}
+
+/// `job` for each of `0..count`, one after the other: a page has one thread.
+#[cfg(target_arch = "wasm32")]
+pub fn side_by_side<T: Send>(
+    _at_once: usize,
+    count: usize,
+    job: impl Fn(usize) -> T + Sync,
+) -> Vec<T> {
+    (0..count).map(job).collect()
 }
 
 #[cfg(test)]

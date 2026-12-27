@@ -13,7 +13,8 @@
 //! Redo takes the oldest undone step, unless a newer one was made after it
 //! was undone: that step made it wrong. A tag's tab still steps its own
 //! edits alone (`App::undo_redo_doc`). A model's page steps the timeline
-//! with the meshes' steps in their place in it ([`App::model_step`]): the
+//! with the meshes' steps in their place in it, and what was painted on a
+//! picture since one of those repainted it ([`App::model_step`]): the
 //! geometry session numbers its steps on the same counter.
 use super::App;
 #[cfg(feature = "native")]
@@ -41,6 +42,10 @@ enum Stack {
     /// The level's picture and words ([`super::map_picture`]).
     #[cfg(feature = "native")]
     Picture,
+    /// What was painted on a picture since it was repainted with a mesh's
+    /// step ([`super::textures`]). On a model's page alone.
+    #[cfg(feature = "native")]
+    Painted(map::TagId),
 }
 
 impl App {
@@ -104,13 +109,17 @@ impl App {
     #[cfg(feature = "native")]
     fn model_next(&self, undo: bool) -> Option<Option<(Stack, u64)>> {
         let mesh = &self.modeling.session;
-        let (top, mesh_top) = (self.map_top(), mesh.step_serial());
+        let painted = |undo| self.textures.painted_since(undo).map(|(tag, serial)| (Stack::Painted(tag), serial));
         let number = |step: Option<(Stack, u64)>| step.map(|(_, serial)| serial);
+        let top = self.map_top().into_iter().chain(painted(true)).max_by_key(|(_, serial)| *serial);
+        let mesh_top = mesh.step_serial();
         if undo {
             return if mesh_top > number(top) { Some(None) } else { top.map(Some) };
         }
         let floor = number(top).max(mesh_top).unwrap_or(0);
-        let (redo, mesh_redo) = (self.map_redo_over(floor), mesh.redo_serial().filter(|serial| *serial > floor));
+        let redo = self.map_redo_over(floor).into_iter().chain(painted(false).filter(|(_, serial)| *serial > floor)).min_by_key(|(_, serial)| *serial);
+        // One whose picture was painted since is wrong by now.
+        let mesh_redo = mesh.redo_serial().filter(|serial| *serial > floor && self.carried_refusal(*serial, false).is_none());
         match (redo, mesh_redo) {
             (Some((_, map)), Some(mesh)) if mesh < map => Some(None),
             (Some(step), _) => Some(Some(step)),
@@ -190,6 +199,14 @@ impl App {
                     self.info(format!("{} {label}", if undo { "undid" } else { "redid" }));
                 }
                 label.is_some()
+            }
+            #[cfg(feature = "native")]
+            Stack::Painted(tag) => {
+                let done = self.textures_undo_in(tag, undo);
+                if done {
+                    self.info(if undo { "undid what was painted on its picture" } else { "redid what was painted on its picture" });
+                }
+                done
             }
             #[cfg(feature = "native")]
             Stack::Structures => {

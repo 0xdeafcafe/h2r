@@ -65,6 +65,15 @@ impl Mode {
         }
     }
 
+    /// What the camera shows, its button's tooltip.
+    pub fn does(self) -> &'static str {
+        match self {
+            Self::Player => "The game as the player sees it",
+            Self::Free => "The game from where a call has put the camera",
+            Self::Editor => "Flies your own camera while the game runs",
+        }
+    }
+
     pub fn parse(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|m| m.name() == name)
     }

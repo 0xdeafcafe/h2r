@@ -1,5 +1,6 @@
 //! The F5 decision and the work that must wait for replies from the game.
 
+use super::with_package::Then;
 use super::*;
 
 pub(super) const MANUAL_RELOAD: &str =
@@ -379,6 +380,7 @@ impl Play {
             return Ok(());
         }
         let mut step = offer.step;
+        let answered = answer.is_some();
         if let Some((prompt, choice)) = answer {
             if offer.prompt.as_ref() != Some(&prompt)
                 || app.pairing.prompt.as_ref() != Some(&prompt)
@@ -400,7 +402,7 @@ impl Play {
         match step {
             Step::Refused(why) => return Err(why),
             Step::Ask { .. } => app.pairing.show_prompt(offer.prompt),
-            Step::Launch => self.launch_copy(app)?,
+            Step::Launch => self.launch_for_play(app)?,
             Step::Pair => {
                 let games = self.finder.running();
                 if let Some(path) = auto::choose(
@@ -413,7 +415,7 @@ impl Play {
                     self.waiting = Waiting::Pair;
                 } else {
                     // No picker for a running game: Studio launches its own.
-                    self.launch_copy(app)?;
+                    self.launch_for_play(app)?;
                 }
             }
             Step::Resume => {
@@ -450,10 +452,24 @@ impl Play {
                 if let Some(why) = refusal {
                     return Err(why);
                 }
+                let variant = if route == Reload::Relaunch { Self::start_variant(app)? } else { None };
+                // An answered question is of a game that is not Studio's.
+                if !answered && self.package_first(app, variant.as_deref(), &mut None, Then::Ask(Request::Play))? {
+                    return Ok(());
+                }
                 self.reload_for_play(app, route)?;
             }
         }
         Ok(())
+    }
+
+    /// The open document's own game, once its package is in the copy.
+    fn launch_for_play(&mut self, app: &mut App) -> Result<(), String> {
+        let variant = Self::start_variant(app)?;
+        if self.package_first(app, variant.as_deref(), &mut None, Then::Ask(Request::Play))? {
+            return Ok(());
+        }
+        self.launch_copy(app)
     }
 
     pub(super) fn finish_playtest(&mut self, app: &mut App) {

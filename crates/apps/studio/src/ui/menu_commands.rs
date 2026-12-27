@@ -55,7 +55,7 @@ impl Studio {
             SidePanel | DockSide if frame::full_width_editor(app) || self.shell.has(app, app.front_page()) => {
                 Some("The page in front has no side panel")
             }
-            LockLayout => None,
+            FoldPanes | LockLayout => None,
             SidePanel | DockSide | ResetLayout => app.frame.panel.locked
             .then_some("The layout is locked: unlock it first"),
             About => None,
@@ -80,6 +80,7 @@ impl Studio {
             Edit => self.play.play.live_edits,
             Review => app.frame.drawer == Some(crate::app::frame::Drawer::Review),
             Chat => self.chat_shown(app),
+            FoldPanes => self.shell.folded(),
             LockLayout => app.frame.panel.locked,
             SidePanel => !app.home_front() && app.frame.dock.side_open(),
             _ => false,
@@ -105,7 +106,7 @@ impl Studio {
             // asked about first.
             CloseScenario => actions.push(Action::CloseDoc(Doc::Map)),
             OpenPackage => self.show_open_package = true,
-            DeviceBuilds => self.workspace.device_builds(app),
+            DeviceBuilds => screens::devices::open(app),
             ExportHud => actions.extend(hud::save_dialog(self.dialogs, app).map(Action::HudSaveAs)),
             ImportMesh | ReplaceStructure | ExportStructure => structure_command(app, self.dialogs, item),
             ImportPng => screens::picture::bring_in(app),
@@ -154,6 +155,7 @@ impl Studio {
             // ahead leaves it where it is.
             Back => frame::step(app, false),
             Forward => frame::step(app, true),
+            FoldPanes => self.shell.go(super::shell::Go::Fold),
             LockLayout => {
                 app.frame.panel.locked = !app.frame.panel.locked;
             }

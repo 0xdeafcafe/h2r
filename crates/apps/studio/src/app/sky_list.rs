@@ -399,7 +399,10 @@ impl App {
             Arrange::Hide(hidden) => sky.hidden(&ids, *hidden),
             Arrange::Only => sky.alone(&ids),
             Arrange::ShowAll => Ok(sky.all_shown()),
-            Arrange::Remove => sky.without(&ids),
+            Arrange::Remove => {
+                picks = Some(Vec::new());
+                sky.without(&ids)
+            }
             Arrange::Duplicate => sky.doubled(&ids).map(|(ops, made)| {
                 picks = Some(made);
                 ops

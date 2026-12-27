@@ -7,18 +7,23 @@
 //! API's are.
 
 mod about;
-pub(in crate::ui::screens) mod items;
+#[cfg(not(feature = "native"))]
+mod browser;
+mod items;
+pub(in crate::ui::screens) mod kinds;
+#[cfg(feature = "native")]
 mod send;
+#[cfg(feature = "native")]
 mod share;
 
 use dear_imgui_rs::{FocusedFlags, Key};
 use serde_json::{Value, json};
-use studio_proto::method as m;
 
-use crate::app::package_share::Check;
+use crate::app::package_doc::method as m;
 use crate::app::patch_store::{SCRATCH, UNSORTED_OFF};
 use crate::app::shell::{Doc, Page};
 use crate::app::{Action, App};
+#[cfg(feature = "native")]
 use crate::ui::file_dialog::FileDialog;
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::feedback::{self, Level};
@@ -30,12 +35,16 @@ use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::kit::bar;
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
+#[cfg(not(feature = "native"))]
+use browser::{send, share};
 
 const EXPORT: &str = "##package-export-list";
 const MORE: &str = "##package-more-list";
 const FIND_W: f32 = 200.0;
 /// How many of its problems the page lists.
 const PROBLEMS: usize = 6;
+/// Why the browser has no folder of it to give.
+const NO_FOLDER: Option<&str> = if cfg!(feature = "native") { None } else { Some("Not in the browser: a page gives out one file at a time") };
 
 /// Run `method` after the frame, as the agent API would.
 fn command(cx: &mut Cx<'_, '_>, method: &'static str, params: Value) {
@@ -58,7 +67,7 @@ pub(in crate::ui) struct Package {
     about: about::About,
     send: send::Send,
     /// What the last frame found of sharing it.
-    check: Option<Check>,
+    check: Option<share::Check>,
 }
 
 impl Package {
@@ -117,9 +126,12 @@ impl Package {
             if MenuRow::new("package-check", "Check it").icon(Icon::Done).does("Looks for anything in it that would not build").show(ui) {
                 command(cx, m::PACKAGE_CHECK, json!({"id": id}));
             }
-            let no_source = cx.app.source().is_none().then_some("Open your disc or a folder of levels first");
+            #[cfg(feature = "native")]
+            let off = cx.app.source().is_none().then_some("Open your disc or a folder of levels first");
+            #[cfg(not(feature = "native"))]
+            let off = Some(crate::app::packages::NO_BUILD);
             let build = MenuRow::new("package-build", "Build every level").icon(Icon::Building).does("Builds every level it changes, and says which would not");
-            if build.off(no_source).show(ui) {
+            if build.off(off).show(ui) {
                 command(cx, m::PACKAGE_BUILD, json!({"id": id}));
             }
         }
@@ -129,16 +141,29 @@ impl Package {
         let ui = cx.ui;
         let Some(_list) = menu::popup(ui, EXPORT) else { return };
         let id = read["id"].as_str().unwrap_or_default();
-        let mut to = None;
-        if MenuRow::new("package-export-file", "As one file\u{2026}").icon(Icon::Package).does("A .h2pkg that Import package takes").show(ui) {
-            let asked = FileDialog::new().set_title("Export the package").add_filter("Package", &[::workspace::h2pkg::EXT]);
-            to = asked.set_file_name(format!("{id}.{}", ::workspace::h2pkg::EXT)).save_file();
+        let disc = (read["package"]["built_from_disc"] == true).then_some("It is built from your disc, so it is never handed on");
+        let file = MenuRow::new("package-export-file", "As one file\u{2026}").icon(Icon::Package).does("A .h2pkg that Import package takes");
+        let file = file.off(disc).show(ui);
+        let folder = MenuRow::new("package-export-folder", "As a folder\u{2026}").icon(Icon::Folder).does("Its files as they are, in a new folder");
+        let folder = folder.off(NO_FOLDER.or(disc)).show(ui);
+        #[cfg(feature = "native")]
+        {
+            let to = if file {
+                let asked = FileDialog::new().set_title("Export the package").add_filter("Package", &[::workspace::h2pkg::EXT]);
+                asked.set_file_name(format!("{id}.{}", ::workspace::h2pkg::EXT)).save_file()
+            } else if folder {
+                FileDialog::new().set_title("Where the package's folder goes").pick_folder().map(|dir| dir.join(id))
+            } else {
+                None
+            };
+            if let Some(out) = to {
+                command(cx, m::PACKAGE_EXPORT, json!({"id": id, "out": out}));
+            }
         }
-        if MenuRow::new("package-export-folder", "As a folder\u{2026}").icon(Icon::Folder).does("Its files as they are, in a new folder").show(ui) {
-            to = FileDialog::new().set_title("Where the package's folder goes").pick_folder().map(|dir| dir.join(id));
-        }
-        if let Some(out) = to {
-            command(cx, m::PACKAGE_EXPORT, json!({"id": id, "out": out}));
+        // The page gives its files out as downloads, with no place asked.
+        #[cfg(not(feature = "native"))]
+        if file || folder {
+            command(cx, m::PACKAGE_EXPORT, json!({"id": id}));
         }
     }
 }
@@ -181,7 +206,8 @@ impl Screen for Package {
         };
         let id = read["id"].as_str().unwrap_or_default();
         self.keys(cx, &read);
-        self.check = (read["editable"] == true).then(|| cx.app.share_shown(id));
+        let last = self.check.take();
+        self.check = (read["editable"] == true).then(|| share::shown(cx.app, id, last));
         self.cards.pictures.turn(cx, id);
         let room = cx.room;
         scroll(ui, "##package-items", room, || {
@@ -247,8 +273,8 @@ impl Screen for Package {
         let id = read["id"].as_str().unwrap_or_default();
         let place = if read["editable"] == true { read["dir"].as_str().unwrap_or(id) } else { "Comes with the game" };
         let mut cells = vec![Cell { id: "place", words: place.to_owned(), does: "Where the package is", acts: false }];
-        if let Some(check) = &self.check {
-            cells.insert(0, Cell { id: "size", words: share::goes(check), does: "What goes when it is shared", acts: true });
+        if let Some(goes) = self.check.as_ref().map(share::goes).filter(|words| !words.is_empty()) {
+            cells.insert(0, Cell { id: "size", words: goes, does: "What goes when it is shared", acts: true });
         }
         // What the last thing done here did, or why it was refused.
         let refused = app.package_document.result.as_ref().and_then(|(_, r)| r.as_ref().err());

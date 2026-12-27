@@ -88,11 +88,15 @@ pub(in crate::ui::screens) fn light(cx: &mut Cx<'_, '_>) {
     }
 }
 
-/// The browser's lamp: its picture has no light to turn off.
+/// The lamp alone: the browser has one light.
 #[cfg(not(feature = "native"))]
 pub(in crate::ui::screens) fn light(cx: &mut Cx<'_, '_>) {
-    let off = "Not in the browser: the page is not sent the level's light";
-    Tool::new("world-light", Icon::Light, "Light", "The game's light, or the level's plain colours").off(Some(off)).show(cx.ui);
+    let off = cx.app.level_art_off();
+    let does = "The light the level came with, or its plain colours";
+    let lamp = Tool::new("world-light", Icon::Light, "Light", does).switch(cx.app.lit()).key(Bound::Own("Z"));
+    if lamp.off(off.as_deref()).show(cx.ui) {
+        cx.actions.push(cx.app.other_light());
+    }
 }
 
 fn view_rows(cx: &mut Cx<'_, '_>) {

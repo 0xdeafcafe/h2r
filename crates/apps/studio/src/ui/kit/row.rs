@@ -62,6 +62,7 @@ pub(crate) struct Row<'a> {
     swatch: Option<[f32; 4]>,
     of: &'a str,
     note: &'a str,
+    note_yields: bool,
     depth: usize,
     open: Option<bool>,
     list: bool,
@@ -114,6 +115,13 @@ impl<'a> Row<'a> {
     /// Words at its right: a count, a class.
     pub(crate) fn note(mut self, note: &'a str) -> Self {
         self.note = note;
+        self
+    }
+
+    /// The note has only the room the whole name leaves, for rows that are
+    /// told apart by their names.
+    pub(crate) fn name_first(mut self) -> Self {
+        self.note_yields = true;
         self
     }
 
@@ -233,10 +241,15 @@ impl<'a> Row<'a> {
             at = x + space::EDGE;
         }
         let end = x + w - trail - space::ICON;
-        // The name keeps at least half of the row.
-        let note = theme::fit(ui, self.note, ((end - at) * 0.5).max(0.0));
-        let note_w = if note.is_empty() { 0.0 } else { ui.calc_text_size(&note)[0] + space::WORD };
         let shown = if self.changed { format!("{} *", self.words) } else { self.words.to_owned() };
+        // The name keeps at least half of the row, or all it needs.
+        let note = if self.note_yields {
+            let left = (end - at - ui.calc_text_size(&shown)[0] - space::WORD).floor();
+            if left < size::ROW { String::new() } else { theme::fit(ui, self.note, left) }
+        } else {
+            theme::fit(ui, self.note, ((end - at) * 0.5).max(0.0))
+        };
+        let note_w = if note.is_empty() { 0.0 } else { ui.calc_text_size(&note)[0] + space::WORD };
         // Its whole name is in its tip.
         let room = (end - note_w - at).max(0.0);
         cut_to(&shown, &theme::fit(ui, &shown, room));
@@ -357,6 +370,16 @@ pub(crate) fn table_head(ui: &Ui, id: &str, columns: &[Column<'_>], sorted: Opti
     hit
 }
 
+/// Column `by` of a head was pressed: from the top down, then from the
+/// foot up, then the page's own order again.
+pub(crate) fn sort_by(sorted: &mut Option<(usize, bool)>, by: usize) {
+    *sorted = match *sorted {
+        Some((was, true)) if was == by => Some((by, false)),
+        Some((was, false)) if was == by => None,
+        _ => Some((by, true)),
+    };
+}
+
 pub(super) fn cell(ui: &Ui, c: &Column<'_>, [x, y]: [f32; 2], w: f32, h: f32, ink: [f32; 4], words: &str) {
     let room = w - 2.0 * space::FIELD;
     let shown = theme::fit(ui, words, room);
@@ -382,26 +405,44 @@ pub(crate) fn table_row_with(
     off: Option<&str>,
 ) -> Touch {
     let _off = theme::off(ui, off);
-    let w = ui.content_region_avail()[0];
     let words = cells.first().copied().unwrap_or("");
-    let on = tight(ui, || touch(ui, &label(words, id), [w, size::ROW], &Tip::new(words, cells.get(1).copied().unwrap_or("")).key(Bound::Own("Return"))));
+    let tip = Tip::new(words, cells.get(1).copied().unwrap_or(""));
+    drawn_row(ui, id, &tip, columns, selected, focused, |n, [x, y], w, ink| {
+        let lead = match icon.filter(|_| n == 0) {
+            Some(icon) => {
+                icon::draw(ui, icon, [x + space::FIELD, mid(y, size::ROW, size::ICON)]);
+                size::ICON + space::FIELD
+            }
+            None => 0.0,
+        };
+        cell(ui, &columns[n], [x + lead, y], w - lead, size::ROW, ink, cells.get(n).copied().unwrap_or(""));
+    })
+}
+
+/// A table's row whose cells the page draws, for one that holds more than
+/// words. `draw` has the column, its top left, its width and the colour of
+/// its words. `tip` names the row.
+pub(crate) fn drawn_row(
+    ui: &Ui,
+    id: &str,
+    tip: &Tip<'_>,
+    columns: &[Column<'_>],
+    selected: bool,
+    focused: bool,
+    mut draw: impl FnMut(usize, [f32; 2], f32, [f32; 4]),
+) -> Touch {
+    let w = ui.content_region_avail()[0];
+    let on = tight(ui, || touch(ui, &label(tip.name, id), [w, size::ROW], &tip.key(Bound::Focused("Return"))));
     let dl = theme::paint();
     fill(&dl, on.min, on.max, row_fill(&on, selected, focused));
     let lit = selected && focused;
-    for (n, (c, (cx, cw))) in columns.iter().zip(columns_at(columns, w)).enumerate() {
+    for (n, (cx, cw)) in columns_at(columns, w).into_iter().enumerate() {
         let ink = match (lit, n) {
             (true, _) => t::ON_SELECTED,
             (_, 0) => t::TEXT,
             _ => t::LABEL,
         };
-        let lead = match icon.filter(|_| n == 0) {
-            Some(icon) => {
-                icon::draw(ui, icon, [on.min[0] + cx + space::FIELD, mid(on.min[1], size::ROW, size::ICON)]);
-                size::ICON + space::FIELD
-            }
-            None => 0.0,
-        };
-        cell(ui, c, [on.min[0] + cx + lead, on.min[1]], cw - lead, size::ROW, ink, cells.get(n).copied().unwrap_or(""));
+        draw(n, [on.min[0] + cx, on.min[1]], cw, ink);
     }
     if !lit {
         line(&dl, [on.min[0], on.max[1] - 1.0], on.max, theme::faded(t::LINE, 0.35));
@@ -437,7 +478,7 @@ impl ChoiceRow<'_> {
         let words = self.cells.first().copied().unwrap_or("");
         let part = |id: &str, a: f32, b: f32| {
             ui.set_cursor_screen_pos([x + a, y]);
-            tight(ui, || touch(ui, &label(words, id), [b - a, size::ROW], &Tip::new(words, "").key(Bound::Own("Return"))))
+            tight(ui, || touch(ui, &label(words, id), [b - a, size::ROW], &Tip::new(words, "").key(Bound::Focused("Return"))))
         };
         let mut on = part(id, 0.0, from);
         if from + wide < w {

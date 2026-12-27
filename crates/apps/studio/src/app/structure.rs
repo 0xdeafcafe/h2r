@@ -5,7 +5,6 @@
 //! builds are `start_new_map_mesh`, `start_restructure` and
 //! `start_place_structures` (app/new_map.rs); the caller waits for one
 //! (`wait_new_map`, the API) or lets `poll_new_map` finish it (the window).
-use std::fmt;
 use std::path::{Path, PathBuf};
 
 use content::disc_mark::Way;
@@ -19,29 +18,12 @@ use super::light_bake::{BakeAsk, Bsps, DEFAULT_TIER};
 use super::problems::Problem;
 use crate::api::checks::Severity;
 
+mod error;
+
+pub use error::StructureError;
+
 /// The code of a Problems row an import leaves (`structure_problem_rows`).
 pub const PROBLEM_CODE: &str = "structure.import";
-
-/// Why a mesh import or export did not start or finish. The API maps each
-/// to its error code; the window shows the text.
-#[derive(Debug, Clone, PartialEq)]
-pub enum StructureError {
-    /// A parameter is wrong (`INVALID_PARAMS`).
-    Invalid(String),
-    /// The state of the editor or the package refuses it (`REFUSED`).
-    Refused(String),
-    /// No map is open (`NO_DOCUMENT`).
-    NoDocument(String),
-    /// The work failed (`FAILED`).
-    Failed(String),
-}
-
-impl fmt::Display for StructureError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let (Self::Invalid(m) | Self::Refused(m) | Self::NoDocument(m) | Self::Failed(m)) = self;
-        f.write_str(m)
-    }
-}
 
 use StructureError::{Failed, Invalid, NoDocument, Refused};
 

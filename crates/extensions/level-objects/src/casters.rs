@@ -224,7 +224,7 @@ impl SunModels {
     }
 
     /// These models with `model` as `definition`'s
-    /// ([`host::HostObjects::dress`]).
+    /// ([`host::HostObjects::wear`]).
     pub fn dressed(&self, definition: u32, model: Arc<native_render::model::Model>) -> Self {
         let mut models = self.0.clone();
         models.insert(definition, model);

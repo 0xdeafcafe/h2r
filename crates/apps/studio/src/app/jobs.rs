@@ -36,6 +36,8 @@ fn now_ms() -> u64 {
 struct Entry {
     id: u64,
     spec: &'static JobSpec,
+    /// What it was started with, to start it again.
+    params: Value,
     started: u64,
     /// When it stopped running, milliseconds; 0 while it runs.
     ended: u64,
@@ -44,6 +46,16 @@ struct Entry {
     state: &'static str,
     task: Option<Box<dyn Job>>,
     stopping: bool,
+}
+
+/// A job that failed: Home offers to start it again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Failed {
+    pub id: u64,
+    /// The last line of its log, for [`Jobs::reveal`].
+    pub seq: u64,
+    pub label: &'static str,
+    pub reason: String,
 }
 
 impl Entry {
@@ -147,6 +159,14 @@ impl Jobs {
         Value::Array(self.entries.iter().map(Entry::summary).collect())
     }
 
+    /// The jobs that failed and were not started again since, the newest
+    /// first.
+    pub fn failed(&self) -> Vec<Failed> {
+        let again = |e: &Entry| self.entries.iter().any(|later| later.id > e.id && later.spec.key == e.spec.key && later.params == e.params);
+        let failed = self.entries.iter().rev().filter(|e| e.state == "failed" && !again(e));
+        failed.map(|e| Failed { id: e.id, seq: e.log.ring.last, label: e.spec.label, reason: e.log.reason().unwrap_or_default().to_owned() }).collect()
+    }
+
     pub fn log(&self, id: u64, after: u64) -> Result<Value, String> {
         let entry = self
             .entries
@@ -222,6 +242,13 @@ impl Jobs {
 }
 
 impl App {
+    /// Start job `id` again, with what it was started with.
+    pub fn job_again(&mut self, id: u64) -> Result<u64, String> {
+        let entry = self.jobs.entries.iter().find(|e| e.id == id).ok_or_else(|| format!("unknown job {id}"))?;
+        let (key, params) = (entry.spec.key, entry.params.clone());
+        self.start_job(key, &params)
+    }
+
     pub fn start_job(&mut self, key: &str, params: &Value) -> Result<u64, String> {
         let spec = CATALOG
             .iter()
@@ -323,6 +350,7 @@ impl App {
         self.jobs.entries.push_back(Entry {
             id,
             spec,
+            params: params.clone(),
             started,
             ended: 0,
             path,
@@ -420,6 +448,23 @@ mod tests {
             .unwrap_err();
         assert!(why.contains("ascension is not a custom map"), "{why}");
         assert_eq!(app.jobs.list(), json!([]), "no job, no log");
+    }
+
+    /// One that failed is offered until it is started again, whatever comes
+    /// of that.
+    #[test]
+    fn a_failed_job_is_started_again_with_what_it_had() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = App::new();
+        app.set_data_root(root.path().into());
+        app.jobs.set_program(root.path().join("absent-h2"));
+        let first = app.start_job("h2-help", &json!({})).unwrap();
+        let failed = app.jobs.failed();
+        assert_eq!(failed.iter().map(|f| f.id).collect::<Vec<_>>(), [first]);
+        assert!(!failed[0].reason.is_empty());
+        let second = app.job_again(first).unwrap();
+        assert_eq!(app.jobs.failed().iter().map(|f| f.id).collect::<Vec<_>>(), [second], "the first is not offered twice");
+        assert!(app.job_again(999).is_err());
     }
 
     #[test]

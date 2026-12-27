@@ -9,23 +9,27 @@ use std::sync::Arc;
 
 use bitmap_edit::unwrap::{Line, Look};
 use bitmap_edit::{MeshHit, Rect};
-use dear_imgui_rs::{Key, TextureId};
+use dear_imgui_rs::{Key, TextureId, Ui};
 
+use super::chip::Chip;
 use super::hand::{Hand, Hold, Source};
 use super::sheet::{How, STILL, Sheet, begin_on, ink, level};
+use super::stripe::{Bands, Pointer, Way};
 use super::worn::Worn;
 use crate::app::App;
 use crate::app::art_reads::Got;
 use crate::app::bitmap_preview::{Marked, Met, Skin, Subject, User};
 use crate::app::model_view::Orbit;
+use crate::app::object_picture::ObjectPicture;
 use crate::ui::kit::bar::{self, End};
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::easel::Mark;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::stage::{Over, Stage};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{self as t, size};
+use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::unwrap::{self, Unwrapped, Ways};
+use crate::ui::screens::lit_by::{LIGHT_TOOLS_W, light_tools, run_tool, time_tools, time_tools_w};
 use crate::ui::screens::parts::texels;
 use crate::ui::shell::Cx;
 
@@ -41,6 +45,8 @@ const APART: f32 = 3.0;
 const MOST: f32 = 2048.0;
 /// How wide the ring of a tool that has no size is, in pixels.
 const DOT: f32 = 6.0;
+/// What the row over it needs beside the time and the light in full.
+const NAME_W: f32 = 180.0;
 const HINT: &str = "Paint on it or on the picture. Drag beside it, or with Space held, to turn it, wheel to go nearer.";
 const PICKS: &str = "Press a face on the picture or on the model to see it on both. Again on the picture goes to the next one there.";
 
@@ -51,13 +57,15 @@ enum Doing {
     Stroke,
     /// A straight line, painted when it is let go. 0 to 1 from the top left.
     Line { from: [f32; 2] },
+    /// A band of a stripe, which the page drags ([`Wrap::band`]).
+    Band,
     /// It is turned, or the press did all it had to.
     Other,
 }
 
 impl Doing {
     fn paints(self) -> bool {
-        matches!(self, Doing::Stroke | Doing::Line { .. })
+        matches!(self, Doing::Stroke | Doing::Line { .. } | Doing::Band)
     }
 }
 
@@ -118,6 +126,28 @@ pub(super) struct Wrap {
     copies: Option<Copies>,
     /// A pixel of the picture to bring to its middle.
     pub go: Option<[f32; 2]>,
+    /// The pointer on the thing, while the stripe tool is in hand.
+    pub band: Option<(Pointer, Way)>,
+    /// What a chip has shown while the pointer is on it: the lines round the
+    /// pieces its faces are in.
+    outlined: Option<Outlined>,
+    /// The thing by the game's renderer, and whether it is what is shown.
+    whole: ObjectPicture,
+    in_game: bool,
+}
+
+/// Whose faces are outlined.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Of {
+    Stripe,
+    /// What is worn in more places than one.
+    Shared,
+}
+
+struct Outlined {
+    of: Of,
+    faces: Vec<u32>,
+    lines: Marked,
 }
 
 /// What goes over the picture.
@@ -131,11 +161,16 @@ pub(super) struct Lies {
     /// Where the pointer on the thing is on the picture, and how wide the
     /// brush is there.
     ring: Option<([f32; 2], f32)>,
+    /// The pieces a chip shows.
+    outlined: Vec<Line>,
 }
 
 impl Lies {
     pub(super) fn marks(&self) -> Vec<Mark<'_>> {
         let mut marks = self.laid();
+        if !self.outlined.is_empty() {
+            marks.push(Mark::Wires { lines: &self.outlined, ink: t::ACCENT });
+        }
         marks.extend(self.ring.map(|(at, across)| Mark::Ring { at, across, whole: 1.0 }));
         marks
     }
@@ -212,7 +247,8 @@ impl Wrap {
     /// What goes over the picture, once the thing is drawn.
     pub(super) fn lies(&mut self, cx: &mut Cx<'_, '_>, hand: &Hand) -> Lies {
         let ring = self.ring.map(|at| (at, wide(hand)));
-        let Some(skin) = self.skin.clone().filter(|_| !self.plain) else { return Lies { ring, ..Lies::default() } };
+        let outlined = self.outlined.as_ref().map(|o| o.lines.on_picture.clone()).unwrap_or_default();
+        let Some(skin) = self.skin.clone().filter(|_| !self.plain) else { return Lies { ring, outlined, ..Lies::default() } };
         let checker = (self.ways.look == Look::Checker).then(|| {
             let squares = cx.app.bitmap_preview.checker([skin.map.width(), skin.map.height()]);
             cx.studio.map_list.picture(cx.gpu, "picture-squares", &squares)
@@ -224,16 +260,44 @@ impl Wrap {
         let picked = on(marked(picked, &skin, self.picked, whole));
         let mut lit = on(marked(here, &skin, self.here.filter(|_| !paints), whole));
         lit.extend(on(marked(there, &skin, self.there.filter(|_| self.ways.picks), whole)));
-        Lies { ways: self.ways, skin: Some(skin), checker: checker.flatten(), picked, lit, ring }
+        Lies { ways: self.ways, skin: Some(skin), checker: checker.flatten(), picked, lit, ring, outlined }
+    }
+
+    /// Has every piece that `faces` are in outlined on both sides from the
+    /// next frame on, and with `None` what `of` had is not any more.
+    pub(super) fn outline(&mut self, of: Of, faces: Option<&[u32]>) {
+        let had = self.outlined.as_ref().filter(|o| o.of == of);
+        let Some((skin, faces)) = self.skin.as_ref().zip(faces) else {
+            if had.is_some() {
+                self.outlined = None;
+                crate::perf::keep_drawing(KEY);
+            }
+            return;
+        };
+        if had.is_none_or(|o| o.faces != faces) {
+            self.outlined = Some(Outlined { of, faces: faces.to_vec(), lines: skin.around(faces) });
+            crate::perf::keep_drawing(KEY);
+        }
+    }
+
+    /// The thing's faces on the picture, once they are laid out.
+    pub(super) fn skin(&self) -> Option<&Arc<Skin>> {
+        self.skin.as_ref()
+    }
+
+    /// Has the faces of what wears the picture while the thing itself is not
+    /// drawn.
+    pub(super) fn wears(&mut self, cx: &mut Cx<'_, '_>) {
+        match cx.app.bitmap_skin() {
+            None => crate::perf::keep_drawing(KEY),
+            Some(got) => self.wear(got.ok()),
+        }
     }
 
     /// The picture is in front alone, with the lines of the thing's faces
     /// over it: the row of [`Wrap::draw`], and no thing.
     pub(super) fn alone(&mut self, cx: &mut Cx<'_, '_>, width: f32, sheet: &Sheet) {
-        match cx.app.bitmap_skin() {
-            None => crate::perf::keep_drawing(KEY),
-            Some(got) => self.wear(got.ok()),
-        }
+        self.wears(cx);
         self.there = self.lit_by(sheet);
         self.tools(cx, width, sheet);
     }
@@ -244,7 +308,7 @@ impl Wrap {
         self.skin.as_ref()?.next_at(at, None)
     }
 
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2], hand: &mut Hand, sheet: &Sheet, how: &How<'_>) {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2], hand: &mut Hand, sheet: &Sheet, bands: &Bands, how: &How<'_>) {
         let ui = cx.ui;
         let [x, y] = ui.cursor_screen_pos();
         let got = cx.app.bitmap_skin();
@@ -253,7 +317,7 @@ impl Wrap {
         let users = if known { cx.app.bitmap_users(&tag).unwrap_or_default() } else { Vec::new() };
         let now = known.then(|| cx.app.bitmap_preview_subject(&users));
         let list = if self.plain {
-            head(cx, room[0], now.as_ref(), &users);
+            self.head(cx, room[0], now.as_ref(), &users);
             0.0
         } else {
             self.tools(cx, room[0], sheet);
@@ -261,13 +325,32 @@ impl Wrap {
         };
         let stage = [room[0], (room[1] - size::PANE_TOOLS - list).max(LEAST)];
         ui.set_cursor_screen_pos([x, y + size::PANE_TOOLS]);
-        self.stage(cx, stage, got, hand, sheet, how);
+        self.stage(cx, stage, got, hand, sheet, bands, how);
         if let Some(now) = now.filter(|_| !self.plain) {
             ui.set_cursor_screen_pos([x, y + size::PANE_TOOLS + stage[1]]);
             if let Some(to) = self.worn.draw(cx, [room[0], list], &users, &now) {
                 cx.app.bitmap_preview.pick(&tag, to);
             }
         }
+    }
+
+    /// How long what moves by itself on the thing takes to come round.
+    pub(super) fn swing(&self) -> Option<f64> {
+        self.whole.swing().filter(|_| self.in_game)
+    }
+
+    /// The thing as the game draws it, and what is said of it. Nothing until
+    /// it has been read, and for what the game does not draw: a plain shape,
+    /// a surface of the level, a picture no level has.
+    fn as_in_game(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2]) -> (Option<TextureId>, String) {
+        self.in_game = false;
+        if cx.gpu.ctx.is_none() {
+            return (None, String::new());
+        }
+        let Ok((stood, shot)) = cx.app.bitmap_in_game(texels(cx.ui, room), None) else { return (None, String::new()) };
+        let picture = self.whole.stands(cx.app, cx.gpu, shot, &stood);
+        self.in_game = picture.is_some();
+        (picture, self.whole.said(self.in_game).unwrap_or_default())
     }
 
     /// The row over it: how the picture lies, and what is picked in sight.
@@ -310,7 +393,8 @@ impl Wrap {
     }
 
     /// The thing the picture is on.
-    fn stage(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2], got: Option<Got<Arc<Skin>>>, hand: &mut Hand, sheet: &Sheet, how: &How<'_>) {
+    #[allow(clippy::too_many_arguments)]
+    fn stage(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2], got: Option<Got<Arc<Skin>>>, hand: &mut Hand, sheet: &Sheet, bands: &Bands, how: &How<'_>) {
         let ui = cx.ui;
         let corner = ui.cursor_screen_pos();
         if self.doing != Doing::Nothing {
@@ -319,24 +403,31 @@ impl Wrap {
         let ways = self.ways();
         // It is drawn small while it changes, and sharp once it rests.
         let size = if self.doing == Doing::Nothing { texels(ui, room) } else { room.map(|v| (v.round() as u32).clamp(8, 4096)) };
-        let (mut words, mut picture) = (String::new(), None);
         let waits = got.is_none();
+        let (mut picture, mut words) = (None, String::new());
+        if ways.look == Look::Own && !waits {
+            (picture, words) = self.as_in_game(cx, room);
+        } else {
+            self.in_game = false;
+        }
         match got {
             None => {
                 "Finding what wears it\u{2026}".clone_into(&mut words);
                 crate::perf::keep_drawing(KEY);
             }
             Some(got) => {
-                match cx.app.bitmap_preview_as(size, ways.look) {
-                    Ok(shown) => {
-                        picture = cx.studio.map_list.picture(cx.gpu, KEY, &shown.picture);
-                        words = match shown.notes.first() {
-                            Some(why) => why.clone(),
-                            None if ways.look == Look::Stretch => "Red has wider pixels than usual here, blue has narrower ones".to_owned(),
-                            None => String::new(),
-                        };
+                if picture.is_none() {
+                    match cx.app.bitmap_preview_as(size, ways.look) {
+                        Ok(shown) => {
+                            picture = cx.studio.map_list.picture(cx.gpu, KEY, &shown.picture);
+                            if let Some(why) = shown.notes.first() {
+                                words.clone_from(why);
+                            } else if ways.look == Look::Stretch {
+                                "Red has wider pixels than usual here, blue has narrower ones".clone_into(&mut words);
+                            }
+                        }
+                        Err(why) => words = why,
                     }
-                    Err(why) => words = why,
                 }
                 match got {
                     Ok(skin) => self.wear(Some(skin)),
@@ -364,6 +455,9 @@ impl Wrap {
             (Some(skin), Some(on)) => skin.ring(&orbit, size, &on, wide(hand) / skin.map.pixels_per_unit().max(1e-6)),
             _ => Vec::new(),
         };
+        // And everywhere else that wears the same dot.
+        let dot = met.map(|m| m.pixel).or(sheet.pointer()).filter(|_| works);
+        let places = skin.as_ref().zip(dot).map(|(s, dot)| s.worn_at(dot)).unwrap_or_default();
         let eye = Eye { orbit, size, room };
         let shift = ui.io().key_shift();
         let reads = match &skin {
@@ -371,6 +465,18 @@ impl Wrap {
             _ => Vec::new(),
         };
         let mut over = skin.as_ref().map(|s| self.round(s, &orbit, size)).unwrap_or_default();
+        over.extend(bands.on_thing(&orbit, size, room));
+        if let (Some(skin), Some(o)) = (&skin, &self.outlined) {
+            over.extend(skin.seen(&o.lines, &orbit, size).into_iter().map(|[from, to]| Over::Line { from, to, ink: t::ACCENT }));
+        }
+        if let Some(skin) = &skin {
+            let own = met.or(there).map(|m| m.at);
+            let wide = wide(hand) / skin.map.pixels_per_unit().max(1e-6);
+            for place in places.iter().filter(|p| own.is_none_or(|own| apart(own, p.at) > 1.0 / skin.map.pixels_per_unit().max(1e-6))) {
+                let ring = skin.ring(&orbit, size, place, wide);
+                over.extend(ring.windows(2).map(|p| Over::Line { from: p[0], to: p[1], ink: t::LINK }));
+            }
+        }
         over.extend(ring.windows(2).map(|p| Over::Line { from: p[0], to: p[1], ink: t::TEXT }));
         over.extend(reads.windows(2).map(|p| Over::Line { from: p[0], to: p[1], ink: t::ACCENT }));
         if let Doing::Line { from } = self.doing {
@@ -379,6 +485,10 @@ impl Wrap {
         }
         let tip = Tip::new("What wears it", "The brush paints on it, through to the picture. Drag beside it, or with Space held, to turn it");
         let hit = Stage { id: KEY, tip, picture, icon: Icon::Picture, words: &words, busy: waits }.show_with(ui, room, &over);
+        if let Some(skin) = &skin {
+            let up = if words.is_empty() { 0.0 } else { size::TOOL + space::ICON };
+            self.shared(ui, skin, &places, [corner[0], corner[1] + room[1] - up], room[0]);
+        }
         self.over = hit.touch.hovered || hit.touch.held;
         self.under = self.over.then_some(hit.touch.id);
 
@@ -421,6 +531,11 @@ impl Wrap {
                 cx.app.info(why);
             }
         }
+        self.band = (hand.hold == Hold::Stripe).then(|| {
+            let on = self.doing == Doing::Band;
+            let pointer = Pointer { at: eye.points(at), met, point: 1.0, down: on && hit.touch.pressed, held: on && hit.touch.held };
+            (pointer, Way::Thing { orbit, size, room })
+        });
         let orbit = &mut cx.app.bitmap_preview.orbit;
         if !self.doing.paints() {
             orbit.yaw -= hit.turn[0];
@@ -430,6 +545,17 @@ impl Wrap {
         if hit.picked {
             *orbit = Default::default();
         }
+    }
+
+    /// At its foot, where else what is painted goes: of the dot the pointer
+    /// is on, which is at `places`, or else of the whole picture.
+    fn shared(&mut self, ui: &Ui, skin: &Skin, places: &[Met], corner: [f32; 2], wide: f32) {
+        let Some(shared) = skin.shared() else { return };
+        let (words, more) = if places.is_empty() { shared.words() } else { (skin.worn_words(places), "") };
+        let does = "Places of it that lie on the same part of the picture take the same paint. Outlines every piece that has another like it";
+        let on = Chip { id: "picture-shared", words: &words, more, does }.show(ui, corner, wide);
+        let some = on && !shared.faces.is_empty();
+        self.outline(Of::Shared, some.then_some(&shared.faces));
     }
 
     /// Another thing wears it, or the same one laid out again: its faces
@@ -442,7 +568,7 @@ impl Wrap {
         };
         if !same {
             (self.picked, self.here, self.there, self.lines) = (None, None, None, Default::default());
-            (self.last, self.copies) = (None, None);
+            (self.last, self.copies, self.outlined) = (None, None, None);
             self.skin = skin;
         }
     }
@@ -478,6 +604,9 @@ impl Wrap {
         if hand.hold == Hold::Pick || (alt && (hand.hold.strokes() || hand.hold == Hold::Fill)) {
             sheet.take(cx.app, hand, how, met.pixel);
             return Ok(Doing::Other);
+        }
+        if hand.hold == Hold::Stripe {
+            return how.off.map_or(Ok(Doing::Band), |why| Err(why.to_owned()));
         }
         if !hand.hold.strokes() && hand.hold != Hold::Fill {
             // The other tools are for the picture beside it: here they turn it.
@@ -589,25 +718,52 @@ impl Wrap {
     }
 }
 
-/// The row over the thing beside Paint: what it is.
-fn head(cx: &Cx<'_, '_>, width: f32, now: Option<&Subject>, users: &[User]) {
-    let ui = cx.ui;
-    let user = match now {
-        Some(Subject::User(key)) => users.iter().find(|u| u.key() == *key),
-        _ => None,
-    };
-    let words = match (now, user) {
-        (None, _) => "What wears it",
-        (_, Some(user)) if user.surface.is_some() => "The surface wearing it",
-        (_, Some(_)) => "The model wearing it",
-        _ => "Shown on a shape",
-    };
-    bar::pane_tools(ui, width, 0.0, |end| {
-        if end == End::Left {
-            bar::word(ui, words);
-            bar::said(ui, user.map_or("", User::label));
-        }
-    });
+impl Wrap {
+    /// The row over the thing beside Paint: what it is, and with the game's
+    /// picture of it the light it stands in and the clock of what moves on
+    /// it.
+    fn head(&self, cx: &mut Cx<'_, '_>, width: f32, now: Option<&Subject>, users: &[User]) {
+        let ui = cx.ui;
+        let user = match now {
+            Some(Subject::User(key)) => users.iter().find(|u| u.key() == *key),
+            _ => None,
+        };
+        let words = match (now, user) {
+            (None, _) => "What wears it",
+            (_, Some(user)) if user.surface.is_some() => "The surface wearing it",
+            (_, Some(_)) => "The model wearing it",
+            _ => "Shown on a shape",
+        };
+        let swing = self.swing();
+        let whole = time_tools_w(swing) + LIGHT_TOOLS_W;
+        let fits = width >= NAME_W + whole;
+        let right = match (self.in_game, swing) {
+            (false, _) => 0.0,
+            (true, _) if fits => whole,
+            (true, Some(_)) => size::TOOL,
+            (true, None) => 0.0,
+        };
+        bar::pane_tools(ui, width, right, |end| match end {
+            End::Left => {
+                bar::word(ui, words);
+                bar::said(ui, user.map_or("", User::label));
+            }
+            End::Right if !self.in_game => {}
+            End::Right if fits => {
+                time_tools(cx, ["picture-runs", "picture-time"], swing, Bound::Own("Space"));
+                light_tools(cx, ["picture-light", "picture-lit-from"], [Bound::None, Bound::None]);
+            }
+            End::Right => {
+                if swing.is_some() {
+                    run_tool(cx, "picture-runs", Bound::Own("Space"));
+                }
+            }
+        });
+    }
+}
+
+fn apart(a: [f32; 3], b: [f32; 3]) -> f32 {
+    (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f32>().sqrt()
 }
 
 /// How wide the ring of the tool in hand is, in pixels of the picture.

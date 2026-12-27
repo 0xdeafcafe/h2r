@@ -21,8 +21,11 @@ pub(crate) enum Bound {
     Shell(Command),
     /// A row a panel runs itself, by its label in the table.
     Panel(&'static str),
-    /// Keys the part itself answers (`Return`, `Space`), as they are written.
+    /// Keys the page answers itself, as they are written.
     Own(&'static str),
+    /// Keys the part answers while it has the ring (`Return`, `Space`):
+    /// Option shows them on that part alone.
+    Focused(&'static str),
 }
 
 impl Bound {
@@ -32,7 +35,7 @@ impl Bound {
             Bound::None => String::new(),
             Bound::Shell(command) => shortcuts::text(command),
             Bound::Panel(label) => shortcuts::panel_text(label),
-            Bound::Own(keys) => keys.to_owned(),
+            Bound::Own(keys) | Bound::Focused(keys) => keys.to_owned(),
         })
     }
 }
@@ -100,10 +103,202 @@ struct Tips {
     shown: Option<f64>,
     /// Labels of the parts drawn with no name this frame.
     nameless: Vec<String>,
+    /// The control of the old panels drawn last.
+    old: Old,
+    /// The window the frame is drawn in: Dear ImGui's context, by address.
+    home: usize,
+    /// The controls of the old panels drawn with no tip: item, label and
+    /// window, since the last [`untold`].
+    #[cfg(test)]
+    untold: Vec<(u32, String, String)>,
+    /// The item that said what it does last.
+    #[cfg(test)]
+    told: u32,
+}
+
+/// What a control of the old panels says of itself as it is drawn: its item,
+/// the words on it, its range with the unit, and why it is off.
+#[derive(Default)]
+struct Old {
+    id: u32,
+    name: String,
+    note: String,
+    why: String,
 }
 
 thread_local! {
     static TIPS: RefCell<Tips> = RefCell::default();
+}
+
+/// Before the frame's first part: the context it is drawn in.
+pub(super) fn begin() {
+    TIPS.with(|s| {
+        let mut s = s.borrow_mut();
+        s.home = here();
+        s.old = Old::default();
+    });
+}
+
+/// Dear ImGui's current context, by address.
+fn here() -> usize {
+    // SAFETY: reads the UI thread's current context.
+    unsafe { sys::igGetCurrentContext() as usize }
+}
+
+/// The words of `label` that name it: without its id, an icon or the mark
+/// of a picker or a menu.
+fn words(label: &str) -> &str {
+    let shown = label.split("##").next().unwrap_or("");
+    let shown = shown.trim_matches(|c: char| c.is_whitespace() || matches!(c, '\u{2026}' | '\u{25be}' | '\u{e000}'..='\u{f8ff}'));
+    if shown.contains(char::is_alphabetic) { shown } else { "" }
+}
+
+/// A control of the old panels was drawn as `label` and is the last item
+/// (`theme::press_box`): [`says`] takes its name from here.
+pub(crate) fn drawn(label: &str) {
+    // SAFETY: reads the last item's id on the UI thread's context.
+    let id = unsafe { sys::igGetItemID() };
+    TIPS.with(|s| {
+        let mut s = s.borrow_mut();
+        let old = &mut s.old;
+        old.id = id;
+        old.name.clear();
+        old.name.push_str(words(label));
+        old.note.clear();
+        old.why.clear();
+        if let Some(why) = theme::off_now() {
+            old.why = why;
+        }
+    });
+}
+
+/// [`drawn`] for a control whose name stands beside it: the last item keeps
+/// its range and has `name` for its tip.
+pub(crate) fn called(name: &str) {
+    // SAFETY: as in [`drawn`].
+    let id = unsafe { sys::igGetItemID() };
+    TIPS.with(|s| {
+        let mut s = s.borrow_mut();
+        if s.old.id != id {
+            s.old = Old { id, ..Old::default() };
+        }
+        s.old.name = words(name).to_owned();
+    });
+}
+
+/// The last item, a control of the old panels, goes from `lo` to `hi`, both
+/// as it writes them, with their unit.
+pub(crate) fn range(lo: &str, hi: &str) {
+    // SAFETY: as in [`drawn`].
+    let id = unsafe { sys::igGetItemID() };
+    TIPS.with(|s| {
+        let mut s = s.borrow_mut();
+        let old = &mut s.old;
+        if old.id != id {
+            *old = Old { id, ..Old::default() };
+        }
+        old.note = format!("{lo} to {hi}");
+    });
+}
+
+/// The last item, a control of the old panels, has to say what it does:
+/// the kit's walk of the window looks for [`says`] or [`last`].
+#[cfg(test)]
+pub(crate) fn owed(label: &str) {
+    // SAFETY: as in [`drawn`].
+    let id = unsafe { sys::igGetItemID() };
+    TIPS.with(|s| {
+        let mut s = s.borrow_mut();
+        if s.told != id {
+            s.untold.push((id, label.to_owned(), crate::probe::current_window()));
+        }
+    });
+}
+
+/// The controls of the old panels drawn since the last call that did not
+/// say what they do, as `window>label`.
+#[cfg(test)]
+pub(crate) fn untold() -> Vec<String> {
+    let left = TIPS.with(|s| std::mem::take(&mut s.borrow_mut().untold));
+    left.into_iter().map(|(_, label, window)| format!("{window}>{label}")).collect()
+}
+
+/// What the last item does, a control of the old panels. Its tip has the
+/// words on it for a name; where it shows only an icon or a value, `does`
+/// starts with the name, then a full stop or a colon.
+pub(crate) fn says(ui: &Ui, does: impl AsRef<str>) {
+    says_key(ui, does, Bound::None);
+}
+
+/// [`says`], with the keys that do the same.
+pub(crate) fn says_key(ui: &Ui, does: impl AsRef<str>, key: Bound) {
+    let does = does.as_ref();
+    if TIPS.with(|s| s.borrow().home) != here() {
+        // The Game window has no kit frame of its own.
+        ui.set_item_tooltip(does);
+        return;
+    }
+    // SAFETY: as in [`drawn`].
+    let id = unsafe { sys::igGetItemID() };
+    let (name, note) = TIPS.with(|s| {
+        let s = s.borrow();
+        let old = &s.old;
+        if old.id == id { (old.name.clone(), old.note.clone()) } else { Default::default() }
+    });
+    let (name, does) = named(&name, does);
+    last(ui, &Tip { name, does, note: &note, key, ..Tip::default() });
+}
+
+/// `drawn`, the answer of the control of the old panels just drawn, which
+/// [`says`] what it does: the two in one expression.
+pub(crate) fn told<T>(ui: &Ui, drawn: T, does: impl AsRef<str>) -> T {
+    says(ui, does);
+    drawn
+}
+
+/// [`told`], with the keys that do the same.
+pub(crate) fn told_key<T>(ui: &Ui, drawn: T, does: impl AsRef<str>, key: Bound) -> T {
+    says_key(ui, does, key);
+    drawn
+}
+
+/// A name and what it does out of `does`: `name` where there is one, else
+/// what comes before the first full stop or colon.
+fn named<'a>(name: &'a str, does: &'a str) -> (&'a str, &'a str) {
+    let after = |at: usize| does[at..].trim_start_matches(['.', ':', ' ']);
+    if name.is_empty() {
+        let end = [". ", ": "].into_iter().filter_map(|m| does.find(m)).min();
+        return end.map_or((does, ""), |at| (&does[..at], after(at)));
+    }
+    match does.get(..name.len()) {
+        Some(head) if head.eq_ignore_ascii_case(name) && !does[head.len()..].starts_with(|c: char| c.is_alphanumeric() || c == ' ') => (name, after(name.len())),
+        _ => (name, does),
+    }
+}
+
+/// The last item is off, and the scope that says `why` has ended
+/// (`theme::Off`). Whether the kit's tip has it; else the scope shows it.
+pub(crate) fn off(ui: &Ui, why: &str) -> bool {
+    if TIPS.with(|s| s.borrow().home) != here() {
+        return false;
+    }
+    // SAFETY: as in [`drawn`].
+    let id = unsafe { sys::igGetItemID() };
+    let name = TIPS.with(|s| {
+        let mut s = s.borrow_mut();
+        let old = &mut s.old;
+        if old.id != id {
+            *old = Old { id, ..Old::default() };
+        }
+        old.why = why.to_owned();
+        old.name.clone()
+    });
+    let (name, foot) = if name.is_empty() { (why.to_owned(), String::new()) } else { (name, why.to_owned()) };
+    let asked = Asked { id, name, does: String::new(), foot, picture: None, beside: None };
+    if !ui.is_mouse_down(MouseButton::Left) {
+        TIPS.with(|s| s.borrow_mut().asked = Some(asked));
+    }
+    true
 }
 
 /// The last item's tip, and its shortcut label while Option is held.
@@ -117,17 +312,32 @@ pub(super) fn offer(ui: &Ui, tip: &Tip<'_>, min: [f32; 2], max: [f32; 2]) {
     // SAFETY: reads the last item's state on the UI thread's context.
     let (id, visible) = unsafe { (sys::igGetItemID(), sys::igIsItemVisible()) };
     #[cfg(test)]
-    super::touch::roll::call(id, tip.name);
+    {
+        super::touch::roll::call(id, tip.name);
+        TIPS.with(|s| {
+            let mut s = s.borrow_mut();
+            s.untold.retain(|(of, ..)| *of != id);
+            s.told = id;
+        });
+    }
     if visible {
         super::colour::dropper::passes(tip.name, min, max);
     }
-    if visible && tip.key != Bound::None && super::keys::labels() {
-        super::keys::label(tip.key.chord(), min, max);
+    if visible && super::keys::labels() {
+        // SAFETY: as above.
+        let ring = || unsafe { sys::igIsItemFocused() };
+        match tip.key {
+            Bound::None => {}
+            Bound::Focused(_) if !ring() => {}
+            Bound::Focused(_) => super::keys::label(tip.key.chord(), min, max, false),
+            _ => super::keys::label(tip.key.chord(), min, max, true),
+        }
     }
     if theme::posed().is_some() || !ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
         return;
     }
-    let why = theme::off_now().unwrap_or_default();
+    let ended = || TIPS.with(|s| Some(s.borrow().old.why.clone()).filter(|_| s.borrow().old.id == id));
+    let why = theme::off_now().or_else(ended).unwrap_or_default();
     let foot = [tip.note, &tip.key.chord(), &why].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" \u{b7} ");
     let beside = tip.beside.then(|| {
         // SAFETY: reads the window being drawn on the UI thread's context.
@@ -140,6 +350,12 @@ pub(super) fn offer(ui: &Ui, tip: &Tip<'_>, min: [f32; 2], max: [f32; 2]) {
     });
     let asked = Asked { id, name: tip.name.into(), does: tip.does.into(), foot, picture: tip.picture, beside };
     TIPS.with(|s| s.borrow_mut().asked = Some(asked));
+}
+
+/// The tip of the item just drawn by something that is not a part of the
+/// kit: an edge that is dragged, a picture.
+pub(crate) fn last(ui: &Ui, tip: &Tip<'_>) {
+    offer(ui, tip, ui.item_rect_min(), ui.item_rect_max());
 }
 
 /// A page shows a card of its own for what is under the pointer: no tip
@@ -229,7 +445,7 @@ pub(crate) fn specimen(ui: &Ui, tip: &Tip<'_>, why: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::due;
+    use super::{due, named, words};
 
     #[test]
     fn a_tip_waits_and_the_next_does_not() {
@@ -237,5 +453,18 @@ mod tests {
         assert!(due(10.0, None, 10.5));
         assert!(due(10.0, Some(9.9), 10.0), "one was up a moment ago");
         assert!(!due(10.0, Some(9.0), 10.1));
+    }
+
+    #[test]
+    fn an_old_controls_tip_has_the_words_on_it_for_a_name() {
+        assert_eq!(words("Bake\u{2026}###bake"), "Bake");
+        assert_eq!(words("\u{e123}##fit"), "", "an icon is no name");
+        assert_eq!(words("\u{e123} Fit##fit"), "Fit");
+        assert_eq!(named("Bake", "Lights the level again"), ("Bake", "Lights the level again"));
+        assert_eq!(named("Fit", "Fit: the whole model in the view"), ("Fit", "the whole model in the view"));
+        assert_eq!(named("Fit", "Fits the model"), ("Fit", "Fits the model"));
+        assert_eq!(named("Fit", "Fit the model"), ("Fit", "Fit the model"));
+        assert_eq!(named("", "Fit. The whole model in the view"), ("Fit", "The whole model in the view"));
+        assert_eq!(named("", "Fit the model"), ("Fit the model", ""));
     }
 }

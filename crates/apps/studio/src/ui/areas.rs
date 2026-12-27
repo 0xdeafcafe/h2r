@@ -20,6 +20,7 @@ use geometry_edit::areas::{AreaRow, BspGroup, faces_label};
 
 use crate::app::bsp_areas::AreaAction;
 use crate::app::rendered_bsp::{RenderedBsp, ScenarioBsp};
+use crate::ui::kit::tips;
 use super::controls::{self, MenuItem, MenuRow};
 use crate::app::{Action, App};
 use crate::theme;
@@ -153,7 +154,7 @@ pub(crate) fn rendered_note(ui: &Ui, app: &mut App, [x, y, _w, _h]: [f32; 4]) {
             if controls::ghost(ui, &format!("Render {name}"), "world-render-bsp") {
                 app.dispatch(Action::Area(AreaAction::Render(index)));
             }
-            ui.set_item_tooltip(format!("The camera is in {name}; the game renders another BSP"));
+            tips::says(ui, format!("The camera is in {name}; the game renders another BSP"));
         }
         (None, None) => {}
     }
@@ -205,7 +206,7 @@ pub(super) fn picker(ui: &Ui, app: &mut App, id: &str, actions: &mut Vec<Action>
         Some((t, chip)) => {
             let kind = app.desk().geometry_kind(t);
             super::controls::mark_badge(ui, kind.mark(), kind.label(), kind.badge());
-            ui.set_item_tooltip(kind.about());
+            tips::says(ui, kind.about());
             ui.same_line();
             ui.text_disabled(chip);
         }
@@ -255,7 +256,7 @@ pub(super) fn picker(ui: &Ui, app: &mut App, id: &str, actions: &mut Vec<Action>
                     selected == Some(r.target),
                     !r.local,
                 );
-                ui.set_item_tooltip(cell_tip(r));
+                tips::says(ui, cell_tip(r));
                 if press.hovered {
                     hovered = Some(r.target);
                 }

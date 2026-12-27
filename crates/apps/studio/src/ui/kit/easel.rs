@@ -76,6 +76,13 @@ impl View {
         (self.mid, self.fits) = (at, false);
     }
 
+    /// The same, where not all of it is in sight already.
+    pub(crate) fn reach(&mut self, at: [f32; 2]) {
+        if !self.fits {
+            self.mid = at;
+        }
+    }
+
     /// The next zoom of [`STEPS`], the middle where it is.
     pub(crate) fn step(&mut self, nearer: bool) {
         let next = if nearer { STEPS.iter().find(|z| **z > self.zoom * 1.001) } else { STEPS.iter().rfind(|z| **z < self.zoom * 0.999) };
@@ -139,6 +146,9 @@ pub(crate) enum Mark<'a> {
     Corner { at: [f32; 2], held: bool },
     /// Where a copy is read from.
     Cross([f32; 2]),
+    /// Another picture in its place, `size` pixels big as it is, from so far
+    /// down the room (0 to 1) to the foot.
+    Under { picture: TextureId, size: [f32; 2], from: f32 },
     /// Another picture on it, by its corners from the top left round.
     Face { picture: TextureId, corners: [[f32; 2]; 4], ink: [f32; 4] },
 }
@@ -408,6 +418,13 @@ fn paint_mark(ui: &Ui, dl: &Paint, lies: &Lies, on: &Touch, mark: &Mark<'_>) {
             for (ink, wide) in [(dark, 3.0), (light, 1.0)] {
                 dl.add_line([x - 7.0, y], [x + 7.0, y], ink).thickness(wide).build();
                 dl.add_line([x, y - 7.0], [x, y + 7.0], ink).thickness(wide).build();
+            }
+        }
+        Mark::Under { picture, size, from } => {
+            let high = size[1].max(1.0);
+            let top = lies.pixel([on.min[0], on.min[1] + (on.max[1] - on.min[1]) * from])[1].clamp(0.0, high);
+            if top < high {
+                ui.get_window_draw_list().add_image(*picture, lies.screen([0.0, top]), lies.screen([size[0], high]), [0.0, top / high], [1.0; 2], theme::ink([1.0; 4]));
             }
         }
         Mark::Face { picture, corners, ink } => {

@@ -296,11 +296,9 @@ impl App {
     pub fn world_tool_off(&self, tool: WorldTool) -> Option<String> {
         match tool {
             tool if tool.arranges() => None,
-            WorldTool::Place | WorldTool::Volume | WorldTool::Ground | WorldTool::Paint | WorldTool::Sky | WorldTool::Fog | WorldTool::Light | WorldTool::Squad | WorldTool::Event | WorldTool::Geometry => (!self.session.is_open()).then(|| "Open a level first".into()),
             WorldTool::Water => self.water_off(),
             WorldTool::Path => self.desk().path_off().map(str::to_owned),
-            WorldTool::Building => Some("Not in the browser: a building is made of pieces of every level on the disc, and stands in a map made in h2studio".into()),
-            _ => Some("Not in the browser".into()),
+            _ => (!self.session.is_open()).then(|| "Open a level first".into()),
         }
     }
 
@@ -332,6 +330,10 @@ impl App {
             WorldTool::Geometry => self.hold_geometry(),
             WorldTool::Place => self.world.pieces_asked = true,
             _ => {}
+        }
+        let creatures = tool == WorldTool::Creature;
+        if creatures || self.creatures.on {
+            self.creatures_in_hand(creatures);
         }
         self.lighting_tool.moving = tool == WorldTool::Light;
         self.lighting_tool.grab = None;

@@ -415,4 +415,11 @@ pub(crate) mod roll {
         // SAFETY: reads the navigation id on the test's own context.
         unsafe { (*sys::igGetCurrentContext()).NavId }
     }
+
+    /// The same once the ring shows: a window that opens has a part in hand
+    /// before anyone pressed a key.
+    pub(crate) fn ringed() -> u32 {
+        // SAFETY: reads the current context's IO on the test's own thread.
+        if unsafe { (*sys::igGetIO_Nil()).NavVisible } { focused() } else { 0 }
+    }
 }

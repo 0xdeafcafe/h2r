@@ -775,7 +775,9 @@ fn the_game_is_told_who_has_the_controller() {
     until(&mut play, &mut app, "the game told it has it", |_, _| last() == Some(json!({"editor": false})));
     assert_eq!(app.pairing.hands.whose(), Some(true));
 
-    // Following a player there is nothing to fly: it is the game's.
+    // Following a player there is nothing to fly: it is the game's. A game
+    // that is held has the Free cam alone, so this one plays.
+    app.pairing.held = false;
     app.pairing.camera.mode = crate::camera::CameraMode::Follow;
     play.update(&mut app);
     assert_eq!(app.pairing.hands.whose(), None);

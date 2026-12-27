@@ -7,6 +7,7 @@ use crate::app::{
 };
 use crate::theme;
 use crate::ui::controls;
+use crate::ui::kit::tips;
 use dear_imgui_rs::{Key, ListClipper, Ui};
 
 pub(crate) fn game(query: &str) -> Option<&'static str> {
@@ -90,7 +91,7 @@ impl Results {
                 theme::ERROR,
                 format!("{} catalog issues", result.problems.len()),
             );
-            ui.set_item_tooltip(result.problems.join(" · "));
+            tips::says(ui, result.problems.join(" · "));
         }
         if result.hits.is_empty() {
             ui.text_wrapped("No converted tags match. Check the conversion or try a shorter name.");
@@ -140,7 +141,7 @@ impl Results {
                 if hit.here {
                     crate::ui::tags::preview::offer(ui, &hit.key, &hit.reason);
                 } else {
-                    ui.set_item_tooltip(format!("{} · {}", hit.key.path, hit.reason));
+                    tips::says(ui, format!("{} · {}", hit.key.path, hit.reason));
                 }
                 ui.same_line_with_pos(end);
                 ui.text_disabled(state);
@@ -151,13 +152,13 @@ impl Results {
         let hit = &found.hits[next];
         let tag = ::workspace::edits::key_text(&hit.key);
         crate::theme::inset_pane(ui, "##detail", [0., 0.], || {
-            if controls::ghost(ui, "Copy", "path") {
+            if tips::told(ui, controls::ghost(ui, "Copy", "path"), "Copies the tag's name and kind") {
                 crate::ui::console::copy_text(ui, &tag);
             }
             ui.same_line();
             ui.text_wrapped(&tag);
             if hit.here {
-                if controls::action(ui, "Open editor", "open") {
+                if tips::told(ui, controls::action(ui, "Open editor", "open"), "Opens the tag in this map") {
                     let level = app.loaded_map().map(str::to_owned);
                     super::open_editor(
                         app,
@@ -176,13 +177,10 @@ impl Results {
             }
             if hit.maps.len() > 1 {
                 if let Some(_c) =
-                    theme::combo(ui, "##source", &self.donor, ui.content_region_avail()[0])
+                    tips::told(ui, theme::combo(ui, "##source", &self.donor, ui.content_region_avail()[0]), "Source map: the map the tag is taken from")
                 {
                     for map in &hit.maps {
-                        if ui
-                            .selectable_config(map)
-                            .selected(map == &self.donor)
-                            .build()
+                        if tips::told(ui, ui.selectable_config(map).selected(map == &self.donor).build(), format!("{map}: takes the tag from this map"))
                             && self.donor != *map
                         {
                             self.donor = map.clone();
@@ -204,7 +202,7 @@ impl Results {
             }
             let pkg = app.patch_package(None);
             ui.text_wrapped(format!("To {level} · {pkg}"));
-            if controls::action(ui, "Check dependencies", "check") {
+            if tips::told(ui, controls::action(ui, "Check dependencies", "check"), "Lists the other tags it needs and whether this map has them. Writes nothing") {
                 self.checked = Some((|| {
                     let maps = app.bring_default_maps()?;
                     let from = app.bring_donor(&hit.key, Some(&self.donor))?;
@@ -215,7 +213,7 @@ impl Results {
                 Some(Err(e)) => ui.text_wrapped(e),
                 Some(Ok(p)) => {
                     ui.text_wrapped(p.text());
-                    if p.ok() && controls::action(ui, "Write take to package", "write") {
+                    if p.ok() && tips::told(ui, controls::action(ui, "Write take to package", "write"), "Adds the tag and all it needs to the package named above") {
                         match app.bring_write(p) {
                             Ok(_) => {
                                 self.written =

@@ -566,7 +566,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         n if n.starts_with("bsp.mesh.") => bsp_mesh_tests::setup(api, app, t, n),
         // The same map with its whole BSP open and every face selected.
         n if n.starts_with("bsp.whole.") => bsp_whole_tests::setup(api, app, t, n),
-        m::PIXELS_IMPORT | m::PIXELS_STROKE | m::PIXELS_LAYER | m::PIXELS_MIPS | m::PIXELS_SAVE | m::PIXELS_RENAME | m::PIXELS_KEEP | m::PIXELS_VIEW | m::BITMAP_PREVIEW => {
+        m::PIXELS_IMPORT | m::PIXELS_STROKE | m::PIXELS_LAYER | m::PIXELS_MIPS | m::PIXELS_SAVE | m::PIXELS_RENAME | m::PIXELS_KEEP | m::PIXELS_VIEW | m::PIXELS_STRIPE | m::PIXELS_LEVELS | m::BITMAP_PREVIEW => {
             // A package `mine`, the invented ramp, and the document open on it.
             pixels_tests::setup(api, app, t, name);
         }
@@ -1279,7 +1279,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         // The grip's Draft draws the weapon's first-person model: the map
         // holds the stick in a render model that loads (the kit's copied
         // view names the fixture's invented models, which do not).
-        m::MODEL_GRIP_DRAFT => {
+        m::MODEL_GRIP_DRAFT | m::PIXELS_SEEN => {
             super::models::tests::open_court(app, &t.path("court.map"), &super::models::tests::with_first_person());
         }
         // The sweep's invented kit (a biped, four weapons), as court.map;
@@ -1351,11 +1351,11 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         // The Model tab's fixture: the two-bone model with a second
         // permutation and an hlmt variant (api/anim/player_tests.rs).
         m::MODEL_SETUP_READ | m::MODEL_SETUP_SET | m::MODEL_DAMAGE_READ | m::MODEL_DAMAGE_SET | m::MODEL_DAMAGE_HIT
-        | m::MODEL_LOOK_OWN_HEALTH | m::MODEL_LOOK_USERS | m::MODEL_BUMPS_READ | m::MODEL_BUMPS_MAKE | m::MODEL_WRAP_READ | m::MODEL_VIEW | m::MODEL_NEEDS | m::MODEL_START
+        | m::MODEL_LOOK_OWN_HEALTH | m::MODEL_LOOK_USERS | m::MODEL_BUMPS_READ | m::MODEL_BUMPS_MAKE | m::MODEL_WRAP_READ | m::MODEL_WRAP_SET | m::MODEL_VIEW | m::MODEL_NEEDS | m::MODEL_START
         | m::ANIM_PLAY | m::ANIM_SAMPLE | m::ANIM_PORT => {
             let map = t.path("model.map");
             let bytes = match name {
-                m::MODEL_BUMPS_READ | m::MODEL_BUMPS_MAKE | m::MODEL_WRAP_READ | m::MODEL_VIEW | m::MODEL_NEEDS | m::MODEL_START => super::anim::tests::anim_map_solid(),
+                m::MODEL_BUMPS_READ | m::MODEL_BUMPS_MAKE | m::MODEL_WRAP_READ | m::MODEL_WRAP_SET | m::MODEL_VIEW | m::MODEL_NEEDS | m::MODEL_START => super::anim::tests::anim_map_solid(),
                 _ => super::anim::tests::anim_map_with(true, true),
             };
             std::fs::write(&map, bytes).unwrap();
@@ -2697,6 +2697,9 @@ fn every_method_in_methods_has_a_test() {
             // map has no labels placed for the check to pass
             // (app/ground_tests.rs places them).
             (None, Err(e)) if d.name == m::GROUND_SAVE && e.code == code::REFUSED => {}
+            // The stickman's mesh has no place on a picture for a corner to
+            // keep (app/model_view/wrap_edit.rs lays one that has).
+            (None, Err(e)) if d.name == m::MODEL_WRAP_SET && e.code == code::REFUSED => {}
             // The fixture is a source map. Only a derived campaign can export ground.
             (None, Err(e)) if d.name == m::NAV_BUILD && e.code == code::REFUSED => {}
             // No tag tree under the test's data root: the build and the
@@ -2867,6 +2870,11 @@ fn every_method_in_methods_has_a_test() {
             (None, Err(e)) if d.name == m::SESSION_SAFE_START && e.code == code::REFUSED => {}
             // No session is held here (`gate1_tests` holds one and continues it).
             (None, Err(e)) if d.name == m::GET_STARTED_CONTINUE && e.code == code::REFUSED => {}
+            // Nothing was open here before (`gate1_tests` opens a level again).
+            (None, Err(e)) if matches!(d.name, m::GET_STARTED_OPEN | m::GET_STARTED_FORGET) && e.code == code::REFUSED => {}
+            // No disc has the level it is tried in, so there is no Practice
+            // either (`app/practice_tests.rs` makes one).
+            (None, Err(e)) if matches!(d.name, m::GUIDE_TRY | m::GUIDE_PRACTICE) && e.code == code::REFUSED => {}
             // The invented map has no effe to draw: the example's params
             // pass and its tag is not found (api/fx/tests.rs checks the
             // other refusals, app/fx/render_picture_tests.rs the picture).
@@ -3469,6 +3477,26 @@ fn view_object_light_lists_the_lights_and_picks_one() {
     assert_eq!(app.object_light().name, "Daylight");
     let back = call(&mut api, &mut app, m::VIEW_OBJECT_LIGHT, json!({"name": null}));
     assert_eq!(back["light"], read["light"]);
+}
+
+#[test]
+fn view_object_time_stands_runs_and_reads_the_clock() {
+    let t = Temp::new("view-object-time");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let read = call(&mut api, &mut app, m::VIEW_OBJECT_TIME, Value::Null);
+    assert_eq!(read["running"], true, "it runs by itself: {read}");
+    let stood = call(&mut api, &mut app, m::VIEW_OBJECT_TIME, json!({"seconds": 2.5}));
+    assert_eq!(stood, json!({"seconds": 2.5, "running": false}));
+    for invalid in [json!({"seconds": -1.0}), json!({"seconds": "2"}), json!({"seconds": 1.0, "running": 1})] {
+        let reply = api.call(&mut app, m::VIEW_OBJECT_TIME, invalid);
+        assert_eq!(code_of(reply), code::INVALID_PARAMS);
+    }
+    let still = call(&mut api, &mut app, m::VIEW_OBJECT_TIME, Value::Null);
+    assert_eq!(still, stood, "a refused call changes nothing");
+    let runs = call(&mut api, &mut app, m::VIEW_OBJECT_TIME, json!({"running": true}));
+    assert_eq!(runs["running"], true);
+    assert!(runs["seconds"].as_f64().unwrap() >= 2.5, "{runs}");
 }
 
 #[test]

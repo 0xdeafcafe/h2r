@@ -10,6 +10,7 @@ use crate::app::App;
 use crate::play::{Play, start};
 use crate::theme;
 use crate::ui::controls::option_row;
+use crate::ui::kit::tips;
 use crate::ui::states;
 
 /// The Forge row, when `search` leaves it in. Whether it was picked.
@@ -34,7 +35,7 @@ pub(super) fn bots_picker(ui: &Ui, play: &mut Play) {
             }
         }
     }
-    ui.set_item_tooltip("Bots in the own game, from its next start");
+    tips::says(ui, "Bots in the own game, from its next start");
     states::help(
         ui,
         "play-bots",
@@ -51,5 +52,5 @@ pub(super) fn bots_picker(ui: &Ui, play: &mut Play) {
             }
         }
     }
-    ui.set_item_tooltip("How well the bots play; Mixed is Normal, Heroic and Easy in turn");
+    tips::says(ui, "How well the bots play; Mixed is Normal, Heroic and Easy in turn");
 }

@@ -27,7 +27,7 @@ use crate::mask::Mask;
 use crate::mesh::Stripe;
 use crate::painting::Painting;
 use crate::rect::Rect;
-use crate::resample::resample;
+use crate::resample::{resample, resample_part};
 use crate::text::Text;
 
 /// Undo steps kept (the oldest drop first).
@@ -1132,8 +1132,12 @@ impl Document {
             return Ok(());
         }
         self.edit(StepKind::Structure, |s| {
+            let mut apart = s.apart;
             for n in &mut s.nodes {
-                scale(Arc::make_mut(n), width, height, put.as_ref())?;
+                scale(Arc::make_mut(n), width, height, put.as_ref(), apart)?;
+                // The layers over the lowest have an alpha that says how
+                // clear they are.
+                apart = false;
             }
             if let Some(m) = &mut s.selection {
                 *m = Arc::new(m.resized(width, height)?);
@@ -1269,6 +1273,7 @@ fn scale(
     width: u32,
     height: u32,
     put: Option<&(NodeId, Canvas)>,
+    apart: bool,
 ) -> Result<(), Error> {
     if let Some(m) = &mut n.mask {
         m.cover = m.cover.resized(width, height)?;
@@ -1280,14 +1285,14 @@ fn scale(
             *c = match put {
                 Some((id, new)) if *id == n.id => new.clone(),
                 _ => {
-                    let data = resample(&c.to_rgba(), c.width(), c.height(), width, height)?;
+                    let (_, data) = resample_part(c, c.bounds(), (width, height), apart)?;
                     Canvas::from_rgba(width, height, &data)?
                 }
             };
         }
         Content::Group(g) => {
             for n in &mut g.children {
-                scale(Arc::make_mut(n), width, height, put)?;
+                scale(Arc::make_mut(n), width, height, put, false)?;
             }
         }
         Content::Adjustment(_) => {}

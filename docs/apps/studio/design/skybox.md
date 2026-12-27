@@ -370,7 +370,7 @@ A level made here is baked under its own sky and needs none of this.
 | State | Shows |
 |---|---|
 | No level is open | "Open a level to change its sky", and **Open** |
-| The level has no sky document | Its own sky, read only, and **Change this sky** |
+| The level has no sky document | Its own sky, read only, and **Change this sky** over the picture and at the left. **Picked** and **The day** only say that they are empty |
 | A cut is not on this disc | Its row is red and says which map it is from; the build says so too, and leaves it out |
 | Over the most | The count is red and **Build** says by how many |
 | Building | The last picture stays |
@@ -391,8 +391,9 @@ its pane and its window, which `shell.capture` has from the next frame.
 
 ## In the browser
 
-The same files draw it, and the page keeps the sky document in Unsorted, so
-closing the tab loses nothing ([viewport-desk.md](../../studio-web/viewport-desk.md#the-shell)).
+The same files draw it, and the page keeps the sky document in the package saves
+go to, Unsorted with none chosen, so closing the tab loses nothing
+([viewport-desk.md](../../studio-web/viewport-desk.md#the-shell)).
 
 | Part | In the browser |
 |---|---|
@@ -402,7 +403,7 @@ closing the tab loses nothing ([viewport-desk.md](../../studio-web/viewport-desk
 | The pieces of the game's skies, the window that opens one, the maker's own skies | As in the native window. The levels go by their names on the disc and have no pictures |
 | A level with no sky document | Its own sky is not drawn, which the picture says. **Change this sky** takes it apart, and then it is |
 | **Standing at** | The level's starts |
-| The level in the picture | The page's grey one |
+| The level in the picture | Its own surfaces by their textures, in the light of the hour ([viewport-desk.md](../../studio-web/viewport-desk.md#the-levels-art)) |
 | The clouds with depth | None: **Clouds** is off and says so |
 | **Build** | Off: h2studio builds the package |
 

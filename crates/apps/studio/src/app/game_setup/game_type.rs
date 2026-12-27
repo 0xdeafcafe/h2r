@@ -274,12 +274,10 @@ impl App {
     }
 
     /// The lens has unsaved edits. Rules and Presets are one file: both
-    /// show its unsaved mark, and Presets a number typed and not yet
-    /// committed too.
+    /// show its unsaved mark.
     pub fn game_type_dirty(&self, lens: Lens) -> bool {
         match lens {
-            Lens::Rules => self.rules.dirty(),
-            Lens::Presets => self.rules.dirty() || !self.game_setup.presets.drafts.is_empty(),
+            Lens::Rules | Lens::Presets => self.rules.dirty(),
             Lens::MapSetup => match self.game_type_info().map_mode {
                 Some(MapMode::Firefight) => self.firefight_dirty(),
                 Some(MapMode::Siege) => self.game_setup.siege.dirty(),
@@ -290,15 +288,14 @@ impl App {
 
     /// Save one lens, to its own place (`SetupAction::SaveLens`,
     /// `game_type.save`). Answers what was written. Rules and Presets save
-    /// the file, rules and presets together, the numbers being typed
-    /// committed first; Map setup saves the map variant alone.
+    /// the file, rules and presets together; Map setup saves the map
+    /// variant alone.
     pub fn game_type_save(&mut self, lens: Lens) -> Result<String, String> {
         if let Some(why) = self.game_type_save_refusal(lens) {
             return Err(why);
         }
         match lens {
             Lens::Rules | Lens::Presets => {
-                self.presets_flush()?;
                 let target = self.save_package(None)?;
                 let path = self.save_rules_item(&target).map_err(|e| e.to_string())?;
                 Ok(format!("saved {}", path.display()))

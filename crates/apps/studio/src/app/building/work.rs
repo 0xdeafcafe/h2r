@@ -1,78 +1,18 @@
-//! The Building tool's one job at a time, on a thread of its own.
+//! The Building tool's one job at a time, on a thread of its own. The
+//! browser's twin is `app/browser/building_work.rs`.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use building_chunks::{Fit, Made};
 use building_kit::Style;
 use editor_core::MapSource;
 use level_read::chunks::Ready;
 
-use super::{InHand, Standing};
-use crate::app::map_pack::Picture;
-
-/// How far a job is.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct Progress {
-    pub doing: String,
-    pub done: usize,
-    /// 0 while that is not known.
-    pub of: usize,
-}
-
-impl Progress {
-    pub(crate) fn said(&self) -> String {
-        let doing = &self.doing;
-        match self.of {
-            0 => format!("the Building tool is at work ({doing}): ask again in a little"),
-            of => format!("the Building tool is at work ({doing}, {} of {of}): ask again in a little", self.done),
-        }
-    }
-}
-
-type Shown = Option<Arc<Picture>>;
-
-/// What a job ends with.
-pub(crate) enum Done {
-    Stopped,
-    /// Each card with how far it turns. `shape` is the building they have the
-    /// shape of.
-    Offer { ready: Arc<Ready>, seed: u64, tried: usize, cards: Vec<(Made, Shown, f32)>, shape: Option<Arc<InHand>> },
-    /// Another building came in hand.
-    Opened { hand: Box<InHand>, name: String, file: Option<String>, standing: Option<Standing> },
-    /// The one in hand changed.
-    Changed(Box<InHand>),
-    /// Another took its place and name: `by` is how far that turns, and
-    /// `turn` how far from the one whose shape both have.
-    Swapped { hand: Box<InHand>, by: f32, turn: f32 },
-    Fits { of: Arc<InHand>, handle: String, list: Vec<(Fit, Shown)> },
-}
-
-/// The structures, when the job read them, and how it ended.
-pub(crate) type Ended = (Option<Arc<Ready>>, Result<Done, String>);
-
-/// What a job says how far it is with, and hears that it should stop.
-pub(crate) struct Say {
-    at: Arc<Mutex<Progress>>,
-    stop: Arc<AtomicBool>,
-}
-
-impl Say {
-    pub(crate) fn at(&self, done: usize, of: usize) {
-        let mut at = self.at.lock().unwrap_or_else(|e| e.into_inner());
-        (at.done, at.of) = (done, of);
-    }
-
-    fn doing(&self, doing: String) {
-        *self.at.lock().unwrap_or_else(|e| e.into_inner()) = Progress { doing, ..Progress::default() };
-    }
-
-    pub(crate) fn stopped(&self) -> bool {
-        self.stop.load(Ordering::Relaxed)
-    }
-}
+use super::Of;
+use super::job::{Done, Ended, Job, Progress, Say};
+use crate::app::App;
+use crate::app::structure::StructureError::{self, Failed, NoDocument};
 
 pub(crate) struct Work {
     say: Say,
@@ -81,14 +21,14 @@ pub(crate) struct Work {
 
 impl Work {
     pub(crate) fn progress(&self) -> Progress {
-        self.say.at.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.say.progress()
     }
 
     pub(crate) fn stop(&self) {
-        self.say.stop.store(true, Ordering::Relaxed);
+        self.say.stop();
     }
 
-    pub(super) fn ended(&mut self) -> Option<Ended> {
+    fn ended(&mut self) -> Option<Ended> {
         match self.ended.try_recv() {
             Ok(ended) => Some(ended),
             Err(TryRecvError::Empty) => None,
@@ -96,7 +36,7 @@ impl Work {
         }
     }
 
-    pub(super) fn wait(&mut self, long: Duration) -> Option<Ended> {
+    fn wait(&mut self, long: Duration) -> Option<Ended> {
         match self.ended.recv_timeout(long) {
             Ok(ended) => Some(ended),
             Err(RecvTimeoutError::Timeout) => None,
@@ -110,20 +50,13 @@ fn short() -> Ended {
 }
 
 /// Starts `job` with the structures of `style`: `had`, or read from `disc`.
-pub(super) fn start(
-    style: Style,
-    had: Option<Arc<Ready>>,
-    disc: Option<MapSource>,
-    doing: &str,
-    job: impl FnOnce(&Arc<Ready>, &Say) -> Result<Done, String> + Send + 'static,
-) -> Result<Work, String> {
-    let (at, stop) = (Arc::new(Mutex::new(Progress::default())), Arc::new(AtomicBool::new(false)));
-    let say = Say { at: at.clone(), stop: stop.clone() };
-    let doing = doing.to_owned();
-    say.doing(match had {
-        Some(_) => doing.clone(),
-        None => format!("Reading the structures of {}", style.name),
-    });
+fn start(style: Style, had: Option<Arc<Ready>>, disc: Option<MapSource>, doing: &str, mut job: Job) -> Result<Work, String> {
+    let say = Say::default();
+    let (doing, own) = (doing.to_owned(), say.clone());
+    match had {
+        Some(_) => say.doing(&doing),
+        None => say.doing(&format!("Reading the structures of {}", style.name)),
+    }
     let (tx, ended) = mpsc::channel();
     let run = move || {
         let is_read = had.is_none();
@@ -136,11 +69,15 @@ pub(super) fn start(
             (None, None) => return (None, Err("there is no disc to read".into())),
         };
         let read = is_read.then(|| ready.clone());
-        if say.stopped() {
+        if own.stopped() {
             return (read, Ok(Done::Stopped));
         }
-        say.doing(doing);
-        (read, job(&ready, &say))
+        own.doing(&doing);
+        loop {
+            if let Some(done) = job(&ready, &own) {
+                return (read, done);
+            }
+        }
     };
     std::thread::Builder::new()
         .name("buildings".into())
@@ -149,5 +86,47 @@ pub(super) fn start(
             let _ = tx.send(run());
         })
         .map_err(|e| format!("the Building tool has no thread to work on: {e}"))?;
-    Ok(Work { say: Say { at, stop }, ended })
+    Ok(Work { say, ended })
+}
+
+impl App {
+    /// Starts `job` with the structures of `of`, read off the disc first when
+    /// they are not at hand.
+    pub(super) fn building_start(&mut self, of: Of, doing: &str, job: Job) -> Result<Work, StructureError> {
+        let (style, had) = match of {
+            Of::Ready(ready) => (ready.style.clone(), Some(ready)),
+            Of::Style(style) | Of::Form(style, _) => {
+                let sources = self.halo2_sources();
+                let had = self.building.ready.as_ref();
+                let had = had.filter(|(of, ready)| *of == sources && ready.style.key == style.key);
+                let had = had.map(|(_, ready)| ready.clone());
+                (style, had)
+            }
+        };
+        let disc = match had {
+            Some(_) => None,
+            None => Some(self.whole_disc().ok_or_else(|| NoDocument("open your Halo 2 disc first".into()))?),
+        };
+        start(style, had, disc, doing, job).map_err(Failed)
+    }
+
+    /// What the job that runs ended with, once it has.
+    pub(super) fn building_turn(&mut self) -> Option<Ended> {
+        self.building.work.as_mut().and_then(Work::ended)
+    }
+
+    /// Waits up to `long` for the job that runs. False while it still does.
+    pub(crate) fn wait_building(&mut self, long: Duration) -> bool {
+        let ended = self.building.work.as_mut().and_then(|w| w.wait(long));
+        self.building_ended(ended);
+        self.building.work.is_none()
+    }
+
+    /// The styles of the disc at hand, the ones chosen by hand first.
+    pub(super) fn building_disc_styles(&self) -> Result<Vec<Style>, StructureError> {
+        let disc = self
+            .whole_disc()
+            .ok_or_else(|| NoDocument("buildings are made of a Halo 2 disc's own: open one, or its maps folder".into()))?;
+        level_read::chunks::styles(&disc).map_err(|e| Failed(format!("{e:#}")))
+    }
 }

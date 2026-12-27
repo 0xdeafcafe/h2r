@@ -389,17 +389,31 @@ pub(super) fn input(ui: &Ui, look: &Input<'_>, value: &mut String) -> bool {
 
 /// A box for more than one line of text. Whether the text changed.
 pub(crate) fn area(ui: &Ui, id: &str, tip: Tip<'_>, value: &mut String, size: [f32; 2]) -> bool {
+    area_at(ui, id, tip, value, size, &mut 0)
+}
+
+/// [`area`] that keeps where its caret is, in bytes from the start, for a
+/// page that puts something in there.
+pub(crate) fn area_at(ui: &Ui, id: &str, tip: Tip<'_>, value: &mut String, size: [f32; 2], caret: &mut usize) -> bool {
     let [x, y] = ui.cursor_screen_pos();
     let max = [x + size[0], y + size[1]];
     let dl = theme::paint();
     fill(&dl, [x, y], max, if over(ui, [x, y], max) { t::FIELD_HOVER } else { t::FIELD });
     theme::push_padding(dear_imgui_rs::sys::ImGuiStyleVar_FramePadding, [space::FIELD, space::FIELD]);
-    let typed = bare(|| ui.input_text_multiline(format!("##{id}"), value, size).build());
+    let typed = bare(|| ui.input_text_multiline(format!("##{id}"), value, size).callback(InputTextCallback::ALWAYS, CaretAt(caret)).build());
     theme::pop_vars(1);
     tips::offer(ui, &tip, [x, y], max);
     line(&dl, [x, y], max, t::FIELD_LINE);
     finish(ui, &dl, [x, y], max, item_focused(ui), false);
     typed
+}
+
+struct CaretAt<'a>(&'a mut usize);
+
+impl InputTextCallbackHandler for CaretAt<'_> {
+    fn on_always(&mut self, data: TextCallbackData<'_>) {
+        *self.0 = data.cursor_pos();
+    }
 }
 
 /// Puts the caret at the end, unselected, the first frame a field is typed
@@ -436,9 +450,25 @@ pub(super) fn line_edit(ui: &Ui, id: &str, tip: Tip<'_>, hint: &str, value: &mut
     (typed, typing)
 }
 
+thread_local! {
+    /// The next search box drawn takes the keyboard ([`seeking`]).
+    static SEEK: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Draw something whose first search box takes the keyboard. Whether it
+/// had one.
+pub(crate) fn seeking(draw: impl FnOnce()) -> bool {
+    SEEK.set(true);
+    draw();
+    !SEEK.replace(false)
+}
+
 /// A search box: its glass at the right, a cross in its place once it
 /// holds something. Escape clears it.
 pub(crate) fn search(ui: &Ui, id: &str, tip: Tip<'_>, hint: &str, value: &mut String, width: f32) -> bool {
+    if SEEK.replace(false) {
+        ui.set_keyboard_focus_here();
+    }
     let at = ui.cursor_screen_pos();
     let look = Input { id, tip, hint, width, height: size::SEARCH, trail: size::SEARCH, secret: false, change: Change::None };
     let mut changed = input(ui, &look, value);
@@ -453,7 +483,7 @@ pub(crate) fn search(ui: &Ui, id: &str, tip: Tip<'_>, hint: &str, value: &mut St
         icon::draw_at(ui, Icon::Search, button.map(|v| mid(v, size::FIELD, 14.0)), 14.0, 1.0);
     } else {
         ui.set_cursor_screen_pos(button);
-        if Tool::new(&format!("{id}-clear"), Icon::Close, "Clear", "Empties the search").key(Bound::Own("Esc")).side(size::FIELD).show(ui) {
+        if Tool::new(&format!("{id}-clear"), Icon::Close, "Clear", "Empties the search").key(Bound::Focused("Esc")).side(size::FIELD).show(ui) {
             value.clear();
             changed = true;
         }
@@ -775,7 +805,7 @@ impl TagField<'_> {
             (Icon::Close, "clear", "Clear", "Leaves it with no tag", "Delete", self.off.or(nothing), TagHit::Clear),
         ] {
             ui.same_line_with_spacing(0.0, 0.0);
-            if Tool::new(&format!("{}-{part}", self.id), icon, name, does).key(Bound::Own(key)).side(size::FIELD).off(why).show(ui) {
+            if Tool::new(&format!("{}-{part}", self.id), icon, name, does).key(Bound::Focused(key)).side(size::FIELD).off(why).show(ui) {
                 hit = Some(answer);
             }
         }

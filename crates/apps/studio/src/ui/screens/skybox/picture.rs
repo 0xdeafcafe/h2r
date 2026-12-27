@@ -982,8 +982,8 @@ fn world(cx: &mut Cx<'_, '_>, _room: [f32; 2]) -> bool {
     true
 }
 
-/// The same drawn by the page: its level has no textures and no baked light,
-/// and its sky is the one the build draws.
+/// The same drawn by the page: the level's own surfaces in the light of the
+/// hour, under the sky the build draws.
 #[cfg(not(feature = "native"))]
 fn world(cx: &mut Cx<'_, '_>, room: [f32; 2]) -> bool {
     let ui = cx.ui;

@@ -17,11 +17,15 @@ mod files;
 mod files;
 mod look;
 mod looping;
+#[cfg(feature = "native")]
+mod loop_save;
 mod open;
 mod play;
 mod record;
 #[cfg(feature = "native")]
 mod save;
+#[cfg(feature = "native")]
+mod take_out;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -32,7 +36,7 @@ use map::TagId;
 use sound_edit::mixdown::GAME_RATES;
 use sound_edit::project::{Clip, Clipboard, On, Selection};
 use sound_edit::spectrogram::View;
-use sound_edit::{Audio, History, Loading, Looping, Mixer, Pool, Project, Wave};
+use sound_edit::{Audio, History, Loading, Looping, Mixer, Pool, Project, Wave, When};
 use timeline::host_clock::Instant;
 
 use super::shell::Doc;
@@ -46,6 +50,8 @@ pub use files::Saved;
 pub use edit::{ClipSet, Edit, EffectOp, LineOp, TrackSet, Whose};
 pub use look::{Lines, Look};
 pub use looping::{Round, rounds};
+#[cfg(feature = "native")]
+use looping::{Around, PARTS};
 #[cfg(not(feature = "native"))]
 pub use ears::NOT_HERE;
 pub use play::{Own, heard_at};
@@ -75,6 +81,10 @@ pub enum MixAction {
     /// A sound of a package, in front.
     Item { package: String, source: String },
     Save(u64),
+    /// Takes the part that the sound goes into out of its looping sound.
+    LoopOut(u64),
+    /// Takes the take that the sound goes into out of it.
+    TakeOut(u64),
     /// A change of the document. `run` names a drag, which is one step.
     Edit { mix: u64, edit: Box<Edit>, run: Option<u64> },
     /// The drag is let go of with Escape.
@@ -120,6 +130,31 @@ pub struct Mixes {
     /// track and the time. A sound of its own with none.
     #[cfg(not(feature = "native"))]
     into: Option<(u64, Option<u64>, u64)>,
+}
+
+/// The takes of the sound a document goes into, once the package is built that
+/// a save of it goes to.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Takes {
+    /// How many there are, in the pitch range it goes into, or of the loop of
+    /// a looping sound.
+    pub count: usize,
+    /// How many of them are the sound's own: the ones after were added to it,
+    /// and can be taken out.
+    pub own: usize,
+    /// Whether a save can add one.
+    pub adds: bool,
+    /// The document the take it goes into was last saved with.
+    pub saved: Option<PathBuf>,
+    /// What a looping sound has and what it has a place for, in words: its
+    /// tracks, their alternates and the ways out of them, its details, and
+    /// one more of each.
+    pub places: Vec<(Looping, String)>,
+    /// Whether the part of one it goes into can be taken out.
+    pub part: bool,
+    /// How often a detail of one is heard, seconds, and when.
+    pub every: [f64; 2],
+    pub when: When,
 }
 
 /// Where a file that is being read goes.
@@ -176,6 +211,8 @@ pub struct Mix {
     drawn: bool,
     /// The game's sound it goes into, by the map and path it was read for.
     own: Option<(String, Option<play::Own>)>,
+    /// The takes of the sound it goes into, by what they were read for.
+    takes: Option<(String, Takes)>,
 
     /// The stretch of time that is picked, on its tracks.
     pub stretch: Option<Selection>,
@@ -223,6 +260,7 @@ impl Mix {
             whole: None,
             drawn: true,
             own: None,
+            takes: None,
             stretch: None,
             picked: Vec::new(),
             lane: None,
@@ -251,14 +289,23 @@ impl Mix {
                     if into.track > 0 {
                         name.push_str(&format!(" track {}", into.track + 1));
                     }
-                    if into.alternate {
-                        name.push_str(" alternate");
+                    match into.detail {
+                        Some(n) => name.push_str(&format!(" now and then {}", n + 1)),
+                        None if into.way_out => name.push_str(" out of the alternate"),
+                        None if into.alternate => name.push_str(" alternate"),
+                        None => {}
                     }
                 }
                 if t.permutation == 0 { name } else { format!("{name} {}", t.permutation + 1) }
             }
             None => self.name.clone(),
         }
+    }
+
+    /// The path it is saved at as a new sound when it is given none: what its
+    /// tab is called.
+    pub fn new_path(&self) -> String {
+        format!("sounds\\{}", super::slug::slug_of(&self.title()))
     }
 
     pub fn is_changed(&self) -> bool {
@@ -293,6 +340,11 @@ impl Mix {
         // The audio thread holds it for a block at a time. One it left in a
         // panic still plays.
         self.mixer.as_ref().map(|m| m.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// The package it is saved in, once it is.
+    pub fn package(&self) -> Option<&str> {
+        self.package.as_deref()
     }
 
     /// The last frame of the last clip.
@@ -582,6 +634,8 @@ impl App {
             MixAction::Loop { tag, into, take } => self.mix_open_loop(tag, into, take).map(drop),
             MixAction::Item { package, source } => self.mix_open_item(&package, &source).map(drop),
             MixAction::Save(id) => self.mix_save(id, None).map(|saved| self.info(saved.line())),
+            MixAction::LoopOut(id) => self.mix_loop_out(id),
+            MixAction::TakeOut(id) => self.mix_take_out(id),
             MixAction::Edit { mix, edit, run } => self.mix_edit(mix, *edit, run).map(drop),
             MixAction::PutBack { mix, run } => self.mixes.get_mut(mix).map(|m| m.put_back(run)),
             MixAction::Import { mix, file, track, at } => self.mix_import(mix, &file, track, at),

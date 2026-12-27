@@ -801,7 +801,7 @@ impl Line {
             if MenuRow::new("line-game", "Play it there").does("Shows what it is fired from in the game, which fires it").off(why.as_deref()).show(ui)
                 && let Some(from) = film.from
             {
-                cx.actions.push(Action::PreviewInGame(Some(Doc::Tag(from))));
+                show_there(cx, from);
             }
             if let Some(Part::Curve(of)) = on {
                 menu::rule(ui);
@@ -888,11 +888,27 @@ pub(super) fn adds(cx: &mut Cx<'_, '_>, open: &Open, at: Place) {
 }
 
 /// Whether the object an effect is fired from can be shown in the game.
+#[cfg(feature = "native")]
 pub(super) fn in_game(app: &App, from: Option<TagId>) -> Result<(), String> {
     let from = from.ok_or("Pick what it is fired from first")?;
     let tag = app.shown_tags().tag(from).ok_or("The level has no such object")?;
     crate::app::preview_switch::plan_for_tag(tag.group, &tag.name).map(drop)
 }
+
+/// A page has no game to show it in.
+#[cfg(not(feature = "native"))]
+pub(super) fn in_game(_: &App, _: Option<TagId>) -> Result<(), String> {
+    Err("Not in the browser: a page can't reach a running game".to_owned())
+}
+
+/// Shows `from` in the game.
+#[cfg(feature = "native")]
+fn show_there(cx: &mut Cx<'_, '_>, from: TagId) {
+    cx.actions.push(Action::PreviewInGame(Some(Doc::Tag(from))));
+}
+
+#[cfg(not(feature = "native"))]
+fn show_there(_: &mut Cx<'_, '_>, _: TagId) {}
 
 pub(super) fn edit(tag: TagId, edit: Edit, run: Option<u64>) -> Action {
     Action::Effect(EffectAction::Edit { tag, edits: vec![edit], run })

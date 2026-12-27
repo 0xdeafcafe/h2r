@@ -20,8 +20,7 @@ use scenario_edit::native_view::preview::{self, MaterialPreview, Matrix, Setting
 use tags_material::ShaderLibrary;
 
 #[cfg(feature = "native")]
-use super::bitmap_preview::{Skin, Users, Worn};
-#[cfg(feature = "native")]
+use super::bitmap_preview::{Skin, Users, Ways, Worn};
 use super::fx::render;
 use super::graph_picture::{self, Mesh};
 use super::shader::{self, ShaderRead};
@@ -66,7 +65,6 @@ pub(crate) struct DiscLook {
 }
 
 /// An object an effect is fired from: where its markers are, and its box.
-#[cfg(feature = "native")]
 pub(crate) struct Thing {
     pub markers: Vec<(String, Matrix)>,
     pub bounds: Option<([f32; 3], [f32; 3])>,
@@ -86,9 +84,7 @@ pub(crate) struct ArtReads {
     images: Reads<String, Image>,
     meshes: Reads<TagId, Mesh>,
     looks: Reads<LookKey, DiscLook>,
-    #[cfg(feature = "native")]
     systems: Reads<(TagId, u64), render::System>,
-    #[cfg(feature = "native")]
     things: Reads<TagId, Thing>,
     pub(super) users: Reads<(), shader_users::Graph>,
     /// Who draws a bitmap, and what they are drawn as, for its preview.
@@ -98,6 +94,8 @@ pub(crate) struct ArtReads {
     pub(super) worn: Reads<String, Worn>,
     #[cfg(feature = "native")]
     pub(super) skins: Reads<(String, [u32; 2]), Arc<Skin>>,
+    #[cfg(feature = "native")]
+    pub(super) ways: Reads<(String, TagId, Option<usize>), Arc<Ways>>,
 }
 
 impl App {
@@ -218,7 +216,6 @@ impl App {
 }
 
 /// An effect's.
-#[cfg(feature = "native")]
 impl App {
     /// The particle `key.0` as the game's own draw takes it, with its
     /// edits at the document's count `key.1`, once it is read.

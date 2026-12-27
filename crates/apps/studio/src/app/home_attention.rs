@@ -1,4 +1,4 @@
-//! The Start Page's rows of what could not be converted or opened
+//! Home's rows of what could not be converted or opened
 //! (docs/apps/studio/home.md). Each points to an existing repair route.
 //! Nothing here starts a scan, runs content checks or keeps a second list
 //! of problems.
@@ -141,7 +141,7 @@ impl App {
     }
 
     /// Whether there is no tag tree to index. The Library stands beside
-    /// the document's pages, not beside the Start Page, so that page says it
+    /// the document's pages, not beside Home, so that page says it
     /// itself, under Needs you.
     /// [`App::index`] also starts the Index's build when a tree exists, as
     /// the library's list did on every draw. A build in flight or a failed
@@ -384,7 +384,7 @@ mod tests {
     fn no_tag_tree_is_not_a_repair_route_but_home_is_told() {
         let (_root, mut app) = scratch();
         assert!(app.home_attention().is_empty(), "no tag tree is not a repair route");
-        assert!(app.no_tag_library(), "the Start Page says so");
+        assert!(app.no_tag_library(), "Home says so");
         assert!(!app.frame.home_extract, "only its button opens the setup page");
     }
 

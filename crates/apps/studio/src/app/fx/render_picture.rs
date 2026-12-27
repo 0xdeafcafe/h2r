@@ -18,8 +18,10 @@ use frame_scene::RenderCamera;
 use map::{FourCC, Map, TagId};
 
 use super::{Batch, FOV, Look, Stage, births_by_particle, orbit_camera, particles, strip, strip_camera, uses};
+#[cfg(feature = "native")]
 use crate::App;
 use crate::app::fx::{self, Bytes, Effect, Particle, preview};
+#[cfg(feature = "native")]
 use crate::app::tag_browse::{AnyMap, Locator};
 
 /// The picture's size when none is asked for.
@@ -265,6 +267,7 @@ pub fn key(want: &str) -> Option<tags::repo::TagKey> {
 }
 
 /// The map `fx.render` drew from.
+#[cfg(feature = "native")]
 pub struct Opened {
     pub map: AnyMap,
     pub files: assets::ResourceFiles,
@@ -274,6 +277,7 @@ pub struct Opened {
     pub edited: bool,
 }
 
+#[cfg(feature = "native")]
 impl App {
     /// Whether `map` (none: the shown one) is the map the Tags tool shows.
     pub(crate) fn fx_render_is_shown(&self, map: Option<&str>) -> bool {
@@ -344,6 +348,7 @@ pub struct Picture {
 /// particle built as the game builds it, then, with a device, the game's
 /// particle draw read back as RGBA. Without one the systems are still
 /// built, so what would draw and what is refused still answer.
+#[cfg(feature = "native")]
 pub fn render<R: Read + Seek>(
     map: &mut Map<R>,
     files: &mut assets::ResourceFiles,

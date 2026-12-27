@@ -15,6 +15,7 @@ use crate::ui::kit::marks::{Arms, Health, Joint, Mesh, Over};
 use crate::ui::kit::pads::{self, Pad};
 use crate::ui::kit::piece::PieceCard;
 use crate::ui::kit::stage::{Stage, StageHit};
+use crate::ui::kit::sweep::{Grip, Place, Sweep};
 use crate::ui::kit::touch::end_at;
 use crate::ui::kit::timeline::{self, Clip, Clock, Key, Span, Timeline, Track, ink};
 use crate::ui::kit::tips::{Bound, Tip};
@@ -69,7 +70,14 @@ pub(super) struct Boards {
     /// the card picked under them.
     line: f32,
     line_held: bool,
+    level: f32,
+    level_held: bool,
     piece: usize,
+    /// What a camera passes, the one picked, how far on it is and the drag.
+    places: Vec<Place>,
+    place: Option<usize>,
+    on_way: f32,
+    grip: Grip,
 }
 
 const fn end(node: u32, row: usize, gives: bool) -> End {
@@ -108,7 +116,13 @@ impl Default for Boards {
             sound_at: 0.0,
             line: 0.5,
             line_held: false,
+            level: 0.8,
+            level_held: false,
             piece: 0,
+            places: (0..7).map(|n| (n as f32 * 30.0 - 90.0).to_radians()).map(|faces| Place { at: [-3.0 * faces.cos(), 1.0 - 3.0 * faces.sin()], faces, wrong: false }).collect(),
+            place: Some(2),
+            on_way: 3.0,
+            grip: Grip::default(),
             sound: Span::sweeping(),
             day: Span::default(),
             hours: [6.5, 12.0, 18.5].into_iter().zip(1..).map(|(at, id)| Key { id, at, value: None }).collect(),
@@ -136,6 +150,7 @@ fn worked_on(ui: &Ui, over: &Over) {
     over.trace(&[Some([0.52, 0.18]), Some([0.6, 0.14]), Some([0.7, 0.13])], t::MARK, true);
     over.square([0.52, 0.14], false);
     over.square([0.7, 0.09], true);
+    over.dashed(&[[[0.02, 0.76], [0.1, 0.76]], [[0.1, 0.76], [0.1, 0.8]]], t::MARK);
     over.measure(ui, [0.16, 0.92], [0.28, 0.9], "0.42 units");
 }
 
@@ -292,6 +307,20 @@ impl Boards {
         self.point = plot.show(ui, size, self.point).picked.or(self.point);
     }
 
+    /// What a camera passes round someone, one of them picked.
+    fn sweep(&mut self, ui: &Ui, size: [f32; 2]) {
+        let said = |i: usize| format!("Place {i}");
+        let now = self.places.get(self.on_way.round() as usize).copied();
+        let does = "Drag a place to move it. The wheel goes on through them";
+        let sweep = Sweep { id: "kit-sweep", name: "Round someone", does, places: &self.places, now, middle: "eyes", ways: "Ahead is right, up is up", said: &said };
+        let hit = sweep.show(ui, size, self.place, &mut self.grip);
+        self.place = hit.picked.unwrap_or(self.place);
+        self.on_way = (self.on_way + hit.turned).clamp(0.0, 6.0);
+        if let Some((n, at)) = hit.moved {
+            self.places[n].at = at;
+        }
+    }
+
     /// A picture's place, with a brush on it and a part of it selected.
     fn flat(&mut self, ui: &Ui, size: [f32; 2]) {
         let tip = Tip::new("Flat picture", "The wheel zooms on the pointer");
@@ -314,12 +343,19 @@ impl Boards {
         let over = Over::new(from, size);
         let mouse = ui.io().mouse_pos();
         let near = touch.hovered && over.on_line(self.line, mouse);
+        let on_level = touch.hovered && !near && over.on_level(self.level, mouse);
         self.line_held = touch.held && (self.line_held || touch.pressed && near);
+        self.level_held = touch.held && !self.line_held && (self.level_held || touch.pressed && on_level);
+        if self.level_held {
+            self.level = over.down(mouse);
+        }
         if self.line_held {
             self.line = over.along(mouse);
         }
+        over.level(ui, self.level, "Bumps", on_level || self.level_held);
         over.divide(ui, self.line, ["Stretch", "Squares"], near || self.line_held);
         over.scale(ui, ["Coarse", "Sharp"], &[t::ERROR, t::LABEL, t::LINK]);
+        Over::new(from, [size[0], size[1] - 32.0]).said(ui, Icon::Done, "Worn once");
         end_at(ui, [from[0], from[1] + size[1]]);
     }
 
@@ -489,6 +525,9 @@ pub(super) fn draw(ui: &Ui, b: &mut Boards) {
     b.divided(ui, [316.0, 120.0]);
     ui.same_line_with_spacing(0.0, t::space::EDGE);
     ui.group(|| b.pieces(ui));
+    ui.dummy([1.0, t::space::EDGE]);
+    ui.text_colored(t::LABEL, "Places round someone: drag one, or Shift and an arrow. The wheel, Up and Down go on through them");
+    b.sweep(ui, [460.0, 180.0]);
 }
 
 #[cfg(test)]
@@ -510,6 +549,22 @@ mod tests {
         SAMPLE.with(|s| s.borrow_mut().boards = Boards::default());
         h.step(&mut app, &Step::Wait(3)).unwrap();
         (h, app)
+    }
+
+    #[test]
+    fn a_place_is_picked_and_moved_and_the_wheel_goes_on_through_them() {
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let (mut h, mut app) = page();
+        h.step(&mut app, &Step::Click("###kit-sweep@2,176".into(), Button::Left)).unwrap();
+        assert_eq!(see(|b| b.place), None, "a press beside them picks none");
+        use dear_imgui_rs::Key as Press;
+        for (key, on) in [(Press::Home, 0), (Press::RightArrow, 1), (Press::End, 6), (Press::LeftArrow, 5)] {
+            h.step(&mut app, &Step::Key(key, 1)).unwrap();
+            assert_eq!(see(|b| b.place), Some(on), "{key:?}");
+        }
+        let was = see(|b| (b.places[5].at, b.on_way));
+        h.step(&mut app, &Step::Key(Press::DownArrow, 1)).unwrap();
+        assert_eq!(see(|b| (b.places[5].at, b.on_way)), (was.0, was.1 - 1.0));
     }
 
     fn picked(b: &Boards) -> BTreeSet<u32> {

@@ -64,9 +64,9 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::GAME_PLAY,
-        "Play the open level. mode walk is Walk here: the Spartan in the game at rest at at (default the camera's position), facing the camera, the simulation mounted; superbounce true turns the Superbounce mode on there (assist, readout, guide), false off, default as the Play bar's Superbounce switch is; Stop returns to the editor camera behind him. mode launch is Launch: a fresh start of the level as a normal game, a campaign mission from its start, any other level in variant (a game type's or script's key or a .h2variant path, superbounce for the Superbounce game type; default the last chosen, else Slayer). With no mode: F5, focus or resume the session, or start this document's game; a confirmation answers the current playtest prompt. While the level's game is still starting, Play and walk are kept and made when it is ready (step wait; game.status' play_waits). Needs the window or --serve",
-        r#"{"mode?":"walk|launch","at?":"[x,y,z] (walk)","superbounce?":"boolean (walk)","variant?":"string (launch)","confirm?":"send|cancel|load|open","prompt?":"integer"}"#,
-        r#"{"mode?":"walk|launch","at?":"[x,y,z]|null","superbounce?":"boolean (walk)","variant?":"string|null (the mode id launched)","requested?":"boolean","step?":"launch|pair|resume|reload|ask|wait","ask?":"send|load","prompt?":"integer","place?":"{pos,yaw,pitch}","why?":"string","answer?":"cancel|open"}"#,
+        "Play the open level. mode walk is Walk here: the Spartan in the game at rest at at (default the camera's position), facing the camera, the simulation mounted; superbounce true turns the Superbounce mode on there (assist, readout, guide), false off, default as the Play bar's Superbounce switch is; Stop returns to the editor camera behind him. mode launch is Launch: a fresh start of the level as a normal game, a campaign mission from its start, any other level in variant (a game type's or script's key or a .h2variant path, superbounce for the Superbounce game type; default the last chosen, else Slayer). With no mode: F5, focus or resume the session, or start this document's game; a confirmation answers the current playtest prompt. While the level's game is still starting, Play and walk are kept and made when it is ready (step wait; game.status' play_waits). What the package in front gives the level (the one last saved to, else the one saves go to) is built in first, which takes seconds the first time (game.status' package); package false plays without it from here on, true with it again. Needs the window or --serve",
+        r#"{"mode?":"walk|launch","at?":"[x,y,z] (walk)","superbounce?":"boolean (walk)","variant?":"string (launch)","confirm?":"send|cancel|load|open","prompt?":"integer","package?":"boolean, kept for the level"}"#,
+        r#"{"mode?":"walk|launch","at?":"[x,y,z]|null","superbounce?":"boolean (walk)","variant?":"string|null (the mode id launched)","requested?":"boolean","step?":"launch|pair|resume|reload|ask|wait","ask?":"send|load","prompt?":"integer","place?":"{pos,yaw,pitch}","why?":"string","answer?":"cancel|open","package":"string|null, the one that goes in"}"#,
         "null",
     ),
     def(
@@ -298,7 +298,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             app.pairing.requests.push(request);
             Ok(json!({ "requested": true }))
         }
-        m::GAME_PLAY => {
+        m::GAME_PLAY => with_or_without(app, p, |app| {
             match p.opt_str("mode")? {
                 Some("walk") => return walk(app, p),
                 Some("launch") => return launch(app, p),
@@ -362,7 +362,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             };
             app.pairing.requests.push(request);
             Ok(reply)
-        }
+        }),
         m::GAME_SETTINGS => {
             use crate::play::pair::GameStart;
             use crate::play::setup;
@@ -600,6 +600,30 @@ fn walk(app: &mut App, p: &P) -> Reply {
         return Err(refusal);
     }
     Ok(json!({"mode": "walk", "at": at, "superbounce": app.pairing.superbounce, "requested": true}))
+}
+
+/// `start`, with the package in front or without as `package` says
+/// (`app::play_package`): kept for the level, unless the start is refused.
+/// The answer says which goes in.
+pub(super) fn with_or_without(app: &mut App, p: &P, start: impl FnOnce(&mut App) -> Reply) -> Reply {
+    let package = p
+        .get("package")
+        .map(|v| v.as_bool().ok_or_else(|| err(code::INVALID_PARAMS, "package is true or false")))
+        .transpose()?;
+    let before = app.play_without();
+    if let Some(on) = package {
+        app.set_play_with(on).map_err(|why| err(code::REFUSED, why))?;
+    }
+    let mut reply = match start(app) {
+        Ok(reply) => reply,
+        Err(refusal) => {
+            app.put_play_without(before);
+            return Err(refusal);
+        }
+    };
+    app.read_play_package();
+    reply["package"] = json!(app.play_with().map(|with| &with.name));
+    Ok(reply)
 }
 
 /// The level's kind, from its header: campaign, multiplayer or neither.

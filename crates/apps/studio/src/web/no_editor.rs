@@ -13,7 +13,7 @@ use map::FourCC;
 use scenario_edit::{SaveJob, Saved};
 
 use super::files::Files;
-use super::shell::Tone;
+use super::shell::{Cut, Tone};
 use super::start::{Lay, Start};
 
 /// The GPU, which nothing here uses.
@@ -30,6 +30,8 @@ pub struct Editor {
     /// The geometry that was saved, by its map's file name.
     geometry: std::collections::BTreeMap<String, Lay>,
     pub said: Vec<(Tone, String)>,
+    /// The archives of packages that came, by their files' names.
+    pub packages: Vec<String>,
 }
 
 impl Editor {
@@ -103,6 +105,16 @@ impl Editor {
 
     pub fn files_came_back(&mut self) {}
 
+    pub fn files_changed(&mut self) {}
+
+    pub fn package_came(&mut self, name: &str, _bytes: &[u8]) {
+        self.packages.push(name.to_owned());
+    }
+
+    pub fn show_changes(&mut self) {
+        self.level_front = false;
+    }
+
     pub fn geometry_patched(&mut self, file: &str, got: Result<(String, Vec<u8>), String>) {
         if let Ok((sha256, patch)) = got {
             self.geometry.insert(file.to_owned(), Lay { sha256, patch });
@@ -111,6 +123,17 @@ impl Editor {
 
     pub fn saved_geometry(&mut self, file: &str) -> Option<Lay> {
         self.geometry.get(file).cloned()
+    }
+
+    pub fn building_heard(&mut self, level: &str, doing: &str, done: usize, of: usize) {
+        self.said.push((Tone::Info, format!("{level}: {doing}, {done} of {of}")));
+    }
+
+    pub fn building_cut(&mut self, level: &str, got: Result<Cut, String>) {
+        self.said.push(match got {
+            Ok(cut) => (Tone::Info, format!("{level}: {} bytes", cut.bytes.len())),
+            Err(why) => (Tone::Bad, format!("{level}: {why}")),
+        });
     }
 
     pub fn unverified_geometry(&self) -> bool {

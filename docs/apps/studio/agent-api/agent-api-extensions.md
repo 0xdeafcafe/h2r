@@ -79,7 +79,7 @@ the window and the API stay one path.
   `strings.reset {id, language, package?, map?}` takes the line out (the last
   one takes the file and the item) and answers `{..., removed}`; a string
   with no override is `removed: false`.
-  Unsaved text is the app's, not the Text pane's (`app/string_drafts.rs`):
+  Unsaved text is the app's, not the Strings page's (`app/string_drafts.rs`):
   a draft is keyed by map, language, string id and package, and no switch
   of map, language or package drops it. `strings.set {..., stage: true}`
   checks the text and the key as a write does, then only drafts it: nothing
@@ -90,12 +90,12 @@ the window and the API stay one path.
   `strings.draft.save` and `strings.draft.discard` take the same filters, or
   `all: true` (a call with neither is `INVALID_PARAMS`). Save writes each
   draft to its own package as `strings.set` would (a text over 255 UTF-16
-  units, which the Text pane drafts as it is typed, fails with the
+  units, which the Strings page drafts as it is typed, fails with the
   `strings.set` reason) and answers
   `{saved: [{..., changed}], failed: [{..., error}], remaining}`; a draft
   that did not write stays. Discard answers `{discarded, remaining}`. A
-  draft typed in the Text pane is in the same store, so `strings.draft.list`
-  reads it. Quit, Restart and a map change hold for the drafts in Studio's
+  draft typed on the Strings page is in the same store, so `strings.draft.list`
+  reads it. Each call that drafts or discards is one undo step of that page. Quit, Restart and a map change hold for the drafts in Studio's
   one unsaved-edits list ([studio-flow.md](../studio-flow.md), "Unsaved
   edits at every exit"), and an action the API runs is refused over them
   unless it discards.
@@ -757,9 +757,9 @@ nothing, even when the call made several.
 | `game_content.open` | `id?`, `action?` (`open`, `playtest`, `map-setup`, `reveal`), `lens?` (`rules`, `presets`, `map-setup`), `discard?` | with no `id` shows Game content; else runs the action (default `open`, on `lens`, default `rules`); `UNSAVED` when it would replace a changed script, unless `discard`; answers `{said, front, game_type, lens}` |
 | `game_type.status` | | the game type page: `key`, `title`, `retail_type`, `map_mode`, `lens`, `lenses` (`lens`, `offered`: every lens on every view, Map setup saying so where `map_mode` is null, `dirty`, `save_refused`), its `presets` (`name`, `values`) and `pending_replace` |
 | `game_type.lens` | `lens` (`rules`, `presets`, `map-setup`) | shows that lens; answers as `game_type.status` |
-| `game_type.save` | `lens`, `package?` | `rules` and `presets` save the one file, rules and presets together (typed numbers committed first), to `package` or the edit target; `map-setup` the open map's map variant; `REFUSED` with the lens's `save_refused`; answers `{lens, package, path}` |
+| `game_type.save` | `lens`, `package?` | `rules` and `presets` save the one file, rules and presets together, to `package` or the edit target; `map-setup` the open map's map variant; `REFUSED` with the lens's `save_refused`; answers `{lens, package, path}` |
 | `game_type.preset.list` | | the open game type's presets in source order (`name`, `values`, `about`), the `selected` one, `problem` (the first error when the file does not build), `dirty`, `can_undo`, `can_redo`; `REFUSED` with no game type open |
-| `game_type.preset.open` | `name` | shows it in the Presets lens and answers its form: `name`, `about`, `values`, `refused`, `issues`, `pages` (`title`, `settings`: `id`, `title`, `value`, `text`, `set` (the preset sets it), `default` (the game type's own value), `typed`, `choices`) and the script's `options` (`index`, `name`, `label`, `value`, `text`, `default`, `set`) |
+| `game_type.preset.open` | `name` | shows it in the Presets lens and answers its form: `name`, `about`, `values`, `refused`, `issues`, `pages` (`title`, `settings`: `id`, `title`, `value`, `text`, `set` (the preset sets it), `default` (the game type's own value), `choices`) and the script's `options` (`index`, `name`, `label`, `value`, `text`, `default`, `set`) |
 | `game_type.preset.set` | `name?`, `settings?` `{id, script name or title: number, bool, choice label, or null for the game type's own value}`, `options?` `{name: value}`, `about?` | edits the shown preset (`name` shows it first); each change is written into the script's text as one step of the lens's history; every change or none; answers the form |
 | `game_type.preset.new` | `name?`, `duplicate?` | a new preset under a free name with nothing set, or a copy of the shown one; `REFUSED` past 32 presets or when the file does not build; answers as `game_type.preset.list` |
 | `game_type.preset.rename` | `name`, `to` | renames it; `REFUSED` for a name taken or one the language refuses |

@@ -2,20 +2,23 @@
 //! closed, as `building_chunks` builds with them. Finding them takes about a
 //! hundred seconds for a large style, so they are kept in a cache folder.
 //! What is kept there is the game's own geometry.
+//!
+//! Studio in the browser cuts one level at a time ([`cut`]) and keeps each by
+//! its [`cut_key`]: a level's structures are the same whichever style asks.
 use std::collections::BTreeMap;
 use std::io::{Read as _, Seek as _, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::time::Instant;
 
 use anyhow::{Context, Result, anyhow, bail};
 use building_chunks::grow::Miss;
 use building_chunks::stock::CUTTER;
-use building_chunks::{Made, Palette, Source, Step, Stock, Study, Styled, Wish};
+use building_chunks::{Class, Made, Palette, Source, Step, Stock, Study, Styled, Wish};
 use building_kit::picture::Rgb;
 use building_kit::{Library, Style};
 use content_hash::Sha256;
 use editor_core::MapSource;
 use structure_pack::{Kind, Proposal, Recipes, Settings, choose, find, number};
+use timeline::host_clock::Instant;
 
 use crate::looks::{self, Looks};
 use crate::{side_by_side, structures};
@@ -53,25 +56,22 @@ impl Ready {
 
     pub fn of(style: &Style, stock: Stock) -> Ready {
         let start = Instant::now();
-        let Stock {
-            sources,
-            materials,
-            colours,
-            mut notes,
-        } = stock;
-        let studies = side_by_side(usize::MAX, sources.len(), |i| {
-            Study::new(&sources[i], &materials)
+        let studies = side_by_side(usize::MAX, stock.sources.len(), |i| {
+            Study::new(&stock.sources[i], &stock.materials)
         });
-        let styled = Styled::studied(sources, materials, studies);
-        notes.push(format!(
-            "measured in {:.1} s",
-            start.elapsed().as_secs_f32()
-        ));
+        let mut ready = Ready::studied(style.clone(), stock, studies);
+        let long = start.elapsed().as_secs_f32();
+        ready.notes.push(format!("measured in {long:.1} s"));
+        ready
+    }
+
+    /// With each structure measured already.
+    fn studied(style: Style, stock: Stock, studies: Vec<Study>) -> Ready {
         Ready {
-            style: style.clone(),
-            styled,
-            colours,
-            notes,
+            style,
+            styled: Styled::studied(stock.sources, stock.materials, studies),
+            colours: stock.colours,
+            notes: stock.notes,
         }
     }
 
@@ -111,8 +111,20 @@ impl Ready {
         wish: &Wish,
         at_once: usize,
     ) -> Vec<Result<Made, Miss>> {
+        self.attempts_of(Class::Building, first, tries, wish, at_once)
+    }
+
+    /// The same, of a class: buildings or spires.
+    pub fn attempts_of(
+        &self,
+        class: Class,
+        first: u64,
+        tries: usize,
+        wish: &Wish,
+        at_once: usize,
+    ) -> Vec<Result<Made, Miss>> {
         side_by_side(at_once, tries, |i| {
-            self.styled.attempt(first + i as u64, wish)
+            self.styled.attempt_of(class, first + i as u64, wish)
         })
     }
 
@@ -134,11 +146,97 @@ impl Ready {
     }
 }
 
+/// A style made ready a level and a structure at a time, for a page that
+/// draws in between and builds from the first level while the rest are cut.
+pub struct Filling {
+    style: Style,
+    stock: Stock,
+    /// Of the first sources. Another level adds sources and materials after
+    /// those that were there, so what was measured holds.
+    studies: Vec<Study>,
+    /// How many of the style's levels are in.
+    levels: usize,
+}
+
+impl Filling {
+    pub fn new(style: Style) -> Filling {
+        Filling {
+            style,
+            stock: Stock::default(),
+            studies: Vec::new(),
+            levels: 0,
+        }
+    }
+
+    pub fn style(&self) -> &Style {
+        &self.style
+    }
+
+    /// The level that comes next, unless all are in.
+    pub fn next_level(&self) -> Option<&str> {
+        self.style.levels.get(self.levels).map(String::as_str)
+    }
+
+    /// Takes in what was cut of the level [`next_level`](Self::next_level) names.
+    pub fn add(&mut self, cut: Stock) {
+        self.stock.add(cut);
+        self.levels += 1;
+    }
+
+    /// Whether the level `name` is in.
+    pub fn has(&self, name: &str) -> bool {
+        self.style.levels[..self.levels].iter().any(|l| l == name)
+    }
+
+    /// The structures with these keys, of those that are in.
+    pub fn pick(&self, keys: &[String]) -> Stock {
+        self.stock.pick(keys)
+    }
+
+    /// How many levels are in, and how many the style has.
+    pub fn levels(&self) -> [usize; 2] {
+        [self.levels, self.style.levels.len()]
+    }
+
+    /// Measures one more structure. False when none is left.
+    pub fn step(&mut self) -> bool {
+        let Some(source) = self.stock.sources.get(self.studies.len()) else {
+            return false;
+        };
+        self.studies.push(Study::new(source, &self.stock.materials));
+        true
+    }
+
+    /// The style as far as it is in, all of that measured. `None` while no
+    /// level had a structure.
+    pub fn so_far(&mut self) -> Option<Ready> {
+        while self.step() {}
+        if self.stock.sources.is_empty() {
+            return None;
+        }
+        let (stock, studies) = (self.stock.clone(), self.studies.clone());
+        Some(Ready::studied(self.style.clone(), stock, studies))
+    }
+
+    /// The whole of it, or as much as is in.
+    pub fn ready(mut self) -> Result<Ready> {
+        while self.step() {}
+        if self.stock.sources.is_empty() {
+            bail!("{} has no whole structures to build from", self.style.name);
+        }
+        Ok(Ready::studied(self.style, self.stock, self.studies))
+    }
+}
+
 /// The styles a disc has: one for each level whose structures are known, or
 /// for a few built by the same hands. Each is named for a person.
 pub fn styles(source: &MapSource) -> Result<Vec<Style>> {
-    let recipes = Recipes::built_in().map_err(|e| anyhow!("the committed recipes: {e}"))?;
-    let maps = source.map_names();
+    styles_of(&source.map_names())
+}
+
+/// The same, of a disc whose maps are called `maps`, without `.map`.
+pub fn styles_of(maps: &[String]) -> Result<Vec<Style>> {
+    let recipes = recipes()?;
     let has = |level: &String| maps.iter().any(|m| m.eq_ignore_ascii_case(level));
     let mut out: Vec<Style> = Vec::new();
     for row in &recipes.levels {
@@ -156,16 +254,32 @@ pub fn styles(source: &MapSource) -> Result<Vec<Style>> {
     Ok(out)
 }
 
+fn recipes() -> Result<Recipes> {
+    Recipes::built_in().map_err(|e| anyhow!("the committed recipes: {e}"))
+}
+
+/// Hears what a cut is at, and how many of how many are done. 0 of 0 while
+/// that is not known.
+pub type Heard<'a> = &'a (dyn Fn(&'static str, usize, usize) + Sync);
+
+/// The structures of the level `name` alone, cut out and closed. Those of a
+/// style's levels put together in its order ([`Stock::add`]) are the style's.
+pub fn cut(source: &MapSource, name: &str, heard: Heard) -> Result<Stock> {
+    level(source, name, &recipes()?, heard)
+}
+
 /// The structures of one level, cut out and closed.
-fn level(source: &MapSource, name: &str, recipes: &Recipes) -> Result<Stock> {
+fn level(source: &MapSource, name: &str, recipes: &Recipes, heard: Heard) -> Result<Stock> {
     let row = recipes
         .level(name)
         .with_context(|| format!("the recipe file has no level {name}"))?;
     let words = row.words();
     let mut clock = Clock::new();
+    heard("Reading the level", 0, 0);
     let read = structures::level(source, name, false)?;
     clock.tick("read");
     let found = side_by_side(usize::MAX, read.levels.len(), |i| {
+        heard("Finding its structures", i, read.levels.len());
         find(&read.levels[i], row, &Settings::default()).proposals
     });
     let mut proposals: Vec<Proposal> = found.into_iter().flatten().collect();
@@ -187,6 +301,7 @@ fn level(source: &MapSource, name: &str, recipes: &Recipes) -> Result<Stock> {
     let mut looks = Looks::open(source, name)?;
     let mut palette = Palette::default();
     let mut out = Stock::default();
+    let mut closed = 0;
     for (level, shaders) in read.levels.iter().zip(&read.shaders) {
         let bsp = level.structure.bsp;
         let here: Vec<&Proposal> = kept
@@ -204,6 +319,7 @@ fn level(source: &MapSource, name: &str, recipes: &Recipes) -> Result<Stock> {
         )?;
         clock.tick("cut into pieces");
         let settled = side_by_side(usize::MAX, here.len(), |i| {
+            heard("Closing its structures", closed + i, kept.len());
             let mut p = here[i].clone();
             p.settle(level, &words, &library);
             p
@@ -212,6 +328,7 @@ fn level(source: &MapSource, name: &str, recipes: &Recipes) -> Result<Stock> {
             out.sources
                 .extend(Source::new(level, p, &words, &mut palette));
         }
+        closed += here.len();
         clock.tick("closed");
         let own = looks.colours(shaders);
         for (material, colour) in level.structure.materials.iter().zip(own) {
@@ -283,22 +400,37 @@ impl Clock {
     }
 }
 
+/// What marks the map of the level `name` as the disc has it: its name, its
+/// length and its header, which has its build and a checksum of the rest.
+fn marks(source: &MapSource, name: &str) -> Result<Vec<u8>> {
+    let (path, region) = source.location(name)?;
+    let (from, long) = match region {
+        Some(region) => region,
+        None => (0, hostfs::metadata(&path)?.len()),
+    };
+    let mut says = name.as_bytes().to_vec();
+    says.extend(long.to_le_bytes());
+    let mut file = hostfs::File::open(&path)?;
+    file.seek(SeekFrom::Start(from))?;
+    file.take(long.min(HEADER_BYTES)).read_to_end(&mut says)?;
+    Ok(says)
+}
+
+/// What the structures of the level `name` are kept under: its name, then a
+/// mark of its map, the recipes and the cutter. Another disc's differ.
+pub fn cut_key(source: &MapSource, name: &str) -> Result<String> {
+    let mut says = format!("{CUTTER}\n{:?}\n", recipes()?).into_bytes();
+    says.extend(marks(source, name)?);
+    let key = Sha256::of(&says).to_string();
+    Ok(format!("{name}.{}", &key[..16]))
+}
+
 /// Where a style's structures are kept once they are cut out: named by the
 /// maps as the disc has them, the recipes and the cutter.
 fn kept_at(dir: &Path, source: &MapSource, style: &Style, recipes: &Recipes) -> Result<PathBuf> {
     let mut says = format!("{CUTTER}\n{}\n{recipes:?}\n", style.key).into_bytes();
     for level in &style.levels {
-        let (path, region) = source.location(level)?;
-        let (from, long) = match region {
-            Some(region) => region,
-            None => (0, std::fs::metadata(&path)?.len()),
-        };
-        says.extend(level.as_bytes());
-        says.extend(long.to_le_bytes());
-        // A map's header has its build and a checksum of the rest.
-        let mut file = std::fs::File::open(&path)?;
-        file.seek(SeekFrom::Start(from))?;
-        file.take(long.min(HEADER_BYTES)).read_to_end(&mut says)?;
+        says.extend(marks(source, level)?);
     }
     let key = Sha256::of(&says).to_string();
     Ok(dir.join(format!("{}.{}.chunks", style.key, &key[..16])))
@@ -329,7 +461,7 @@ fn keep(file: &Path, style: &Style, stock: &Stock) -> Result<()> {
 
 /// A style's structures: as they were kept, or off the disc.
 fn stock(cache: &Path, source: &MapSource, style: &Style, fresh: bool) -> Result<Stock> {
-    let recipes = Recipes::built_in().map_err(|e| anyhow!("the committed recipes: {e}"))?;
+    let recipes = recipes()?;
     let file = kept_at(&cache.join(FOLDER), source, style, &recipes)?;
     if !fresh
         && let Ok(bytes) = std::fs::read(&file)
@@ -340,7 +472,7 @@ fn stock(cache: &Path, source: &MapSource, style: &Style, fresh: bool) -> Result
     }
     let read = side_by_side(usize::MAX, style.levels.len(), |i| {
         let name = &style.levels[i];
-        level(source, name, &recipes).with_context(|| format!("reading {name}"))
+        level(source, name, &recipes, &|_, _, _| {}).with_context(|| format!("reading {name}"))
     });
     let mut out = Stock::default();
     for own in read {
@@ -375,6 +507,7 @@ mod tests {
         std::fs::write(dir.path().join("zanzibar.map"), [0u8; 16]).unwrap();
         let found = styles(&source).unwrap();
         assert_eq!(keys(&found), ["delta-stone", "zanzibar"]);
+        assert_eq!(found, styles_of(&source.map_names()).unwrap());
         assert_eq!(found[1].name, "Zanzibar");
     }
 
@@ -392,12 +525,16 @@ mod tests {
         let at = || kept_at(&cache, &source, &style, &recipes).unwrap();
         let first = at();
         assert_eq!(first, at());
+        let cut = cut_key(&source, "invented").unwrap();
+        assert!(cut.starts_with("invented."), "{cut}");
+        assert_eq!(cut, cut_key(&source, "invented").unwrap());
         let stock = Stock::default();
         keep(&first, &style, &stock).unwrap();
         // Another map of the same name.
         std::fs::write(&map, [2u8; 5000]).unwrap();
         let second = at();
         assert_ne!(first, second);
+        assert_ne!(cut, cut_key(&source, "invented").unwrap());
         keep(&second, &style, &stock).unwrap();
         let bytes = std::fs::read(&second).unwrap();
         assert_eq!(Stock::from_bytes(&bytes), Some(stock));
