@@ -15,7 +15,6 @@ use crate::app::{Action, App, Pick};
 use crate::ui::kit::button::{self, Button};
 use crate::ui::kit::field::{Combo, Number};
 use crate::ui::kit::form::Property;
-use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{end_at, scroll};
@@ -233,7 +232,7 @@ fn menu(cx: &mut Cx<'_, '_>) {
     for row in PAD {
         for (n, (input, words, does)) in row.into_iter().enumerate() {
             ui.set_cursor_screen_pos([x + space::EDGE + n as f32 * (wide + space::FIELD), y]);
-            if Button::new(&format!("pad-{words}"), words, does).icon(Icon::Controller).width(wide).show(ui) {
+            if Button::new(&format!("pad-{words}"), words, does).width(wide).show(ui) {
                 cx.actions.push(Action::UiPress(input));
             }
         }

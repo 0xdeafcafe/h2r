@@ -5,7 +5,7 @@ the game: a HUD (`nhdt`), one of Halo 2's menus (`wgit`) and one of our own
 screens. The HUDs of packages (`hud:`) keep the page of
 [benches.md](../benches.md#1-hud), opened from this screen's bar.
 Code: `crates/apps/studio/src/ui/screens/hud/` (`Hud`), `crates/apps/studio/src/ui/kit/flat.rs` (`Flat`), `crates/apps/studio/src/app/pieces.rs` (`Piece`, `Board`), `crates/apps/studio/src/app/hud_doc.rs` (`App::hud_follow`), `crates/tools/hud-edit/src/session.rs` (`HudSession`).
-Tests: `ui::kit::flat`, `ui::screens::hud`, `app::pieces`, `app::hud_doc`, `crates/tools/hud-edit/src/tests.rs`.
+Tests: `ui::kit::flat`, `ui::screens::hud`, `app::pieces`, `app::hud_doc`, `headless::hud_screen_shots`, `crates/tools/hud-edit/src/tests.rs`.
 Switch: none.
 
 ```text
