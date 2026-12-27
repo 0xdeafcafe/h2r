@@ -45,8 +45,14 @@ impl Editor {
         Self { app: App::new(), studio: Studio::new(), saving: None, came_back: false, first: None }
     }
 
-    pub fn app_mut(&mut self) -> &mut App {
-        &mut self.app
+    /// The page has the visitor's keys, or something else does.
+    pub fn front(&mut self, front: bool) {
+        self.app.notices.front(front);
+    }
+
+    /// Tells the visitor what there is to tell of the long jobs.
+    pub fn tell(&mut self, reach: &mut crate::app::notices::Reach) -> crate::app::notices::Back {
+        reach.turn(&mut self.app)
     }
 
     /// What there is to open, which Home shows.

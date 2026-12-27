@@ -103,7 +103,7 @@ fn a_pressed_notice_goes_to_the_jobs_and_shows_that_one() {
     assert_eq!(app.jobs.focus, None, "it knows no such job");
     app.notice_pressed("job:7");
     assert_eq!(app.jobs.focus.as_deref(), Some("job:7"));
-    assert_eq!(app.frame.drawer, Some(crate::app::shell::Drawer::Jobs));
+    assert_eq!(app.frame.drawer, Some(crate::app::frame::Drawer::Jobs));
 }
 
 #[test]

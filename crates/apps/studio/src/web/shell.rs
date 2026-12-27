@@ -617,12 +617,12 @@ impl WebStudio {
 
     /// The page has the visitor's keys, or something else does.
     pub fn front(&mut self, front: bool) {
-        self.editor.app_mut().notices.front(front);
+        self.editor.front(front);
     }
 
     /// Tells the visitor what there is to tell of the long jobs.
     pub fn tell(&mut self, reach: &mut crate::app::notices::Reach) -> crate::app::notices::Back {
-        reach.turn(self.editor.app_mut())
+        self.editor.tell(reach)
     }
 
     /// The window's title: the map, after `* ` while it has edits.

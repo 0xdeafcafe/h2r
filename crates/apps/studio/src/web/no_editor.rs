@@ -47,6 +47,12 @@ impl Editor {
         &mut self.start
     }
 
+    pub fn front(&mut self, _front: bool) {}
+
+    pub fn tell(&mut self, _reach: &mut crate::app::notices::Reach) -> crate::app::notices::Back {
+        crate::app::notices::Back::default()
+    }
+
     pub fn say(&mut self, tone: Tone, text: &str) {
         self.said.push((tone, text.to_owned()));
     }
@@ -314,6 +320,10 @@ impl Editor {
     }
 
     pub fn show_home(&mut self) {
+        self.level_front = false;
+    }
+
+    pub fn show_settings(&mut self) {
         self.level_front = false;
     }
 
