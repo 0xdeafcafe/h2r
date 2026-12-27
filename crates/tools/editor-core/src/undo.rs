@@ -108,6 +108,12 @@ impl<T> UndoStack<T> {
         !self.undo.is_empty()
     }
 
+    /// The state before and after each step Undo (`undo`), or Redo, takes
+    /// from `current`, the next one first: what a step did is what differs.
+    pub fn changes<'a>(&'a self, current: &'a T, undo: bool) -> impl Iterator<Item = (&'a T, &'a T)> {
+        either_side(current, if undo { self.undo.iter() } else { self.redo.iter() }, undo)
+    }
+
     pub fn can_redo(&self) -> bool {
         !self.redo.is_empty()
     }
@@ -123,6 +129,21 @@ impl<T> UndoStack<T> {
         self.redo.clear();
         self.coalesce = None;
     }
+}
+
+/// The document before and after each step of a stack of snapshots, the
+/// next one Undo (`undo`), or Redo, takes first. `stack` is oldest first,
+/// as one is pushed; `now` is the document as it stands.
+pub fn either_side<'a, T: ?Sized + 'a>(
+    now: &'a T,
+    stack: impl DoubleEndedIterator<Item = &'a T>,
+    undo: bool,
+) -> impl Iterator<Item = (&'a T, &'a T)> {
+    let mut at = now;
+    stack.rev().map(move |next| {
+        let was = std::mem::replace(&mut at, next);
+        if undo { (next, was) } else { (was, next) }
+    })
 }
 
 impl<T: PartialEq> UndoStack<T> {
@@ -144,6 +165,22 @@ impl<T: PartialEq> UndoStack<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Each step as it was made, whichever way it is taken next.
+    #[test]
+    fn the_changes_are_listed_from_the_next_one() {
+        let mut s = UndoStack::default();
+        let mut now = 0;
+        for next in 1..=3 {
+            s.record(std::mem::replace(&mut now, next));
+        }
+        let list = |s: &UndoStack<i32>, now: &i32, undo| s.changes(now, undo).map(|(a, b)| (*a, *b)).collect::<Vec<_>>();
+        assert_eq!(list(&s, &now, true), [(2, 3), (1, 2), (0, 1)]);
+        s.undo(&mut now);
+        s.undo(&mut now);
+        assert_eq!(list(&s, &now, true), [(0, 1)]);
+        assert_eq!(list(&s, &now, false), [(1, 2), (2, 3)]);
+    }
 
     #[test]
     fn undo_and_redo_walk_the_history() {

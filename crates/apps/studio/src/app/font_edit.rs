@@ -591,6 +591,12 @@ impl OpenFont {
     pub fn can_redo(&self) -> bool {
         !self.redo.is_empty()
     }
+    /// The label of each step [`Self::step`] takes that way, the next one
+    /// first.
+    pub fn steps(&self, undo: bool) -> impl Iterator<Item = &str> {
+        let stack = if undo { &self.undo } else { &self.redo };
+        stack.iter().rev().map(|(label, _)| label.as_str())
+    }
 
     fn refresh(&mut self) {
         self.rev += 1;

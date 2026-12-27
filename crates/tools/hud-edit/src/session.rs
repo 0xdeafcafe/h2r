@@ -163,6 +163,12 @@ impl HudSession {
     pub fn can_redo(&self) -> bool {
         !self.redo.is_empty()
     }
+    /// The label of each step [`Self::undo`] (`undo`), or [`Self::redo`],
+    /// takes, the next one first.
+    pub fn labels(&self, undo: bool) -> impl Iterator<Item = &str> {
+        let stack = if undo { &self.undo } else { &self.redo };
+        stack.iter().rev().map(|e| e.label.as_str())
+    }
     pub fn history(&self) -> impl Iterator<Item = &Edit> {
         self.undo.iter()
     }
