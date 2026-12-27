@@ -41,6 +41,8 @@ pub(super) mod cells;
 mod choices;
 mod colours;
 mod live;
+#[cfg(all(feature = "native", debug_assertions))]
+mod live_values;
 mod past;
 mod speech;
 mod start;
@@ -118,6 +120,10 @@ impl State {
 /// What the parts that can be tried hold.
 struct Sample {
     part: usize,
+    #[cfg(all(feature = "native", debug_assertions))]
+    look_part: usize,
+    #[cfg(all(feature = "native", debug_assertions))]
+    live_values: live_values::Editor,
     ticked: bool,
     switched: bool,
     choice: usize,
@@ -157,6 +163,10 @@ impl Default for Sample {
     fn default() -> Self {
         Self {
             part: 0,
+            #[cfg(all(feature = "native", debug_assertions))]
+            look_part: 0,
+            #[cfg(all(feature = "native", debug_assertions))]
+            live_values: Default::default(),
             ticked: true,
             switched: true,
             choice: 0,
@@ -230,7 +240,19 @@ pub(crate) fn draw(ui: &Ui, fonts: &Fonts) {
         }
         ui.dummy([1.0, space::EDGE]);
         match s.part {
-            0 => look(ui, fonts),
+            0 => {
+                #[cfg(all(feature = "native", debug_assertions))]
+                {
+                    if let Some(n) = tabs::word_tabs(ui, "kit-look", &["Swatches", "Live values"], s.look_part) {
+                        s.look_part = n;
+                    }
+                    if s.look_part == 1 {
+                        s.live_values.draw(ui);
+                        return;
+                    }
+                }
+                look(ui, fonts);
+            }
             1 => buttons(ui, &mut s),
             2 => fields(ui, &mut s),
             3 => tag_form(ui, &mut s),

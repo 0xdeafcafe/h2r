@@ -97,6 +97,51 @@ The frame, active tab, section, button and status ramps use the stops below.
 Floating cards and picture overlays use translucent fills and an inset light
 edge. Popups cast a soft shadow. Control corners are square.
 
+## Live values
+
+The native debug build adds **Tools > Component kit > Look > Live values**.
+The colour and number fields write `<data>/studio/look-values.txt`, where
+`<data>` is Studio's data root (`--data` or the default). The page shows
+the path. **Copy as code** puts the changed Rust consts and their source
+locations on the clipboard. **Reset all** removes the file. The built
+values apply when the file is absent.
+
+The file takes one case-sensitive `name = value` per line in UTF-8, up to
+64 KiB. Colours are RGBA arrays in display sRGB with channels from 0 to 1. Sizes and gaps
+are numbers in points. Blank lines and `#` comments are ignored. The last
+valid assignment of a name takes effect.
+
+```text
+theme.ACCENT = [0.2, 0.6, 0.9, 1]
+size.BUTTON = 24
+space.WORD = 6
+```
+
+A worker checks the modification time every 200 ms and wakes the window
+after a change, with a target of 250 ms from save to display. The worker
+reads and writes the file off the frame thread. A bad line appears by
+number on the page and in the log while the good lines still apply.
+The [agent API](agent-api/agent-api-methods-editor.md#live-values) lists
+the same names, their built values and any file problems.
+
+| Live value | Where it applies |
+|---|---|
+| The `theme.*` and `kit.*` colour rows | Dear ImGui style and the kit's shared paint helpers. Equal built RGBA swatches share one override. For example, `theme.RULE` also colours `WELL_HOVER` and `RAISED`. |
+| `size.BUTTON`, `space.WORD` | Default button and checkbox heights in the button kit, and the inset beside a plain button's word. |
+| `theme.TIGHT`, `theme.GAP`, `theme.EDGE`, `theme.GROUP_GAP` | Dear ImGui padding, spacing and indent, and controls using the active density. |
+| `theme.SCROLLBAR_W` | Dear ImGui scrollbar width. |
+
+The editor lists every supported token. Const expressions, precomputed
+layout and fixed geometry keep their built values because they are
+evaluated before drawing. Font and icon sizes, independent gradient
+stops, colours already mixed before the shared paint call, and drawing
+paths that bypass it also keep their built values. Release and browser
+builds compile out the file worker, lookups, editor and methods.
+
+The registry and file worker live in `ui/kit/look_values.rs`. Kit tokens
+live in `ui/kit/tokens.rs`, and the Dear ImGui style and density live in
+`theme.rs`.
+
 ## Drawing and implementation
 
 One CSS pixel in `ick.css` is one Studio point. The tables use the final
