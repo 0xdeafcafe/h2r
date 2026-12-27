@@ -66,7 +66,7 @@ fn stopped(why: &str) -> String {
     if lower.contains("no space") || lower.contains("disk full") || lower.contains("os error 28") || lower.contains("os error 112") {
         return "There is no room left on the disk. The levels already done are kept. Make room, then try again: it goes on from there.".to_owned();
     }
-    format!("{}. What was done is kept.", why.trim_end_matches('.'))
+    format!("{}. What was done is kept.", crate::plain::said(why).trim_end_matches('.'))
 }
 
 const MAKE: &str = "It is done once, and you can keep working meanwhile. Halo 2's own files are made first, if they were not yet.";

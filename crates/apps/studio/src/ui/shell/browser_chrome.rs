@@ -9,6 +9,7 @@ use super::window_panes::{Panes, WindowPane};
 use super::{Status, row};
 use crate::app::shell::Page;
 use crate::app::{Action, App};
+use crate::plain;
 use crate::theme;
 use crate::ui::Studio;
 use crate::ui::frame::Rect;
@@ -46,10 +47,13 @@ impl Studio {
     }
 
     fn status_bar(&mut self, ui: &Ui, app: &mut App, r: Rect) {
+        for raw in plain::taken() {
+            app.log_only(raw);
+        }
         let said = std::mem::take(&mut self.chrome.said);
         let one_line = |text: &str| lines::short_paths(text).replace(['\n', '\r', '\t'], " ");
         let reading = app.start.reading.as_ref().map(|name| format!("Reading {name}"));
-        let error = app.unseen_error().map(str::to_owned);
+        let error = app.unseen_error().map(plain::said);
         let short = error.as_deref().map(|e| theme::fit(ui, &one_line(e), WORDS_MAX));
         let mut cells: Vec<(Does, bar::Status<'_>)> = Vec::new();
         if let Some(words) = &reading {
@@ -67,7 +71,7 @@ impl Studio {
         if nothing {
             cells.push((Does::Nothing, bar::Status { id: "status-nothing", words: "Nothing open", does: "Open a disc image or a game folder, then one of its maps", acts: false, icon: None, work: None }));
         }
-        let info = app.said().filter(|words| Some(*words) != error.as_deref()).map(one_line);
+        let info = app.said().map(plain::said).filter(|words| Some(words) != error.as_ref()).map(|words| one_line(&words));
         let hint = info.unwrap_or_else(|| if said.hint.is_empty() { "Ready".to_owned() } else { said.hint.clone() });
         let mode = if nothing { Mode::Nothing } else { Mode::Ready };
         let shown: Vec<bar::Status<'_>> = cells.iter().map(|(_, cell)| *cell).collect();

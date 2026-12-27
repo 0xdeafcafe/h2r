@@ -142,7 +142,7 @@ pub(super) fn draw(
                     }));
                 }
                 if let Some(why) = &cell.reason {
-                    ui.text_wrapped(why);
+                    ui.text_wrapped(crate::plain::shown(why));
                 }
                 if cell.billing == Some("unknown") {
                     let dispatch = set.dispatch_id(&at);

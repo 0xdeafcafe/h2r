@@ -17,10 +17,14 @@ use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::screens::parts::{button, fact, opens, says, words_in};
 use crate::ui::shell::Cx;
 
-/// What stands for a value the game did not give.
-fn or_dash<T: ToString>(v: Option<T>) -> String {
-    v.map_or_else(|| "-".to_owned(), |v| v.to_string())
+/// A line the game gave a value for; one it has not is not shown.
+fn given<T: ToString>(ui: &Ui, id: &str, name: &str, does: &str, value: Option<T>) {
+    if let Some(value) = value {
+        fact(ui, &format!("running-{id}"), name, does, &value.to_string());
+    }
 }
+
+const UNSAID: &str = "The game has not said yet";
 
 /// A count or a size the game names, by its name.
 fn census(name: &str, v: f64) -> String {
@@ -120,7 +124,7 @@ impl Side {
             say(ui, "running-no-session", &it, false, cx.room);
             return None;
         }
-        let said = lacks(cx.app, Which::Session);
+        let said = lacks(cx.app, Which::Session, now);
         let at = cx.app.pairing.resolver.current().map(|s| (s.origin.name(), s.endpoint.to_string()));
         let live = &cx.app.pairing.engine_live;
         let s = live.session.as_ref()?;
@@ -128,75 +132,49 @@ impl Side {
             for (level, words) in &said {
                 says(ui, *level, words);
             }
-            if let Some(words) = live.gate(Which::Session).answered.and_then(|at| old(at, now)) {
+            let gate = live.gate(Which::Session);
+            // A load says its own age (`lacks`).
+            if let Some(words) = gate.answered.filter(|_| !gate.loading).and_then(|at| old(at, now)) {
                 says(ui, Level::Warning, &words);
             }
-            let line = |id: &str, name: &str, does: &str, value: String| {
-                fact(ui, &format!("running-{id}"), name, does, &value)
-            };
             if opens(ui, "running-level", "Level", s.map.as_deref().unwrap_or(""), &mut self.level) {
-                line("map", "Level", "The level the game has loaded", or_dash(s.map.as_deref()));
-                line("mode", "Mode", "Campaign, multiplayer or the menus", or_dash(s.mode.as_deref()));
-                let phase = match (s.phase.as_deref(), s.paused) {
-                    (Some(p), Some(true)) => format!("{p}, paused"),
-                    (p, _) => or_dash(p),
-                };
-                line("phase", "Phase", "What the game is doing", phase);
-                line("tick", "Tick", "Ticks simulated since it started, 30 a second", or_dash(s.tick));
-                line(
-                    "since",
-                    "On this level",
-                    "How long the level has run",
-                    s.map_ticks.map_or_else(|| "-".to_owned(), |t| span(t * 1000 / 30)),
-                );
+                given(ui, "map", "Level", "The level the game has loaded", s.map.as_deref());
+                given(ui, "mode", "Mode", "Campaign, multiplayer or the menus", s.mode.as_deref());
+                let phase = s.phase.as_deref().map(|p| if s.paused == Some(true) { format!("{p}, paused") } else { p.to_owned() });
+                given(ui, "phase", "Phase", "What the game is doing", phase);
+                given(ui, "tick", "Tick", "Ticks simulated since it started, 30 a second", s.tick);
+                given(ui, "since", "On this level", "How long the level has run", s.map_ticks.map(|t| span(t * 1000 / 30)));
                 if let Some((stage, part)) = &s.load {
-                    line("load", "Loading", "The level that is on its way", format!("{stage}, {:.0}%", part * 100.0));
+                    let value = format!("{stage}, {:.0}%", part * 100.0);
+                    given(ui, "load", "Loading", "The level that is on its way", Some(value));
                     along(ui, *part as f32);
                 }
-                line("loads", "Loads ended", "Levels loaded since it started", or_dash(s.loads));
+                given(ui, "loads", "Loads ended", "Levels loaded since it started", s.loads);
             }
             if opens(ui, "running-process", "Process", "", &mut self.process) {
                 if let Some((origin, endpoint)) = &at {
                     let does = "Whether Studio started it or connected to it, and where it answers";
-                    line("at", "Game", does, format!("{origin}, at {endpoint}"));
+                    given(ui, "at", "Game", does, Some(format!("{origin}, at {endpoint}")));
                 }
-                line("pid", "Process id", "The number this Mac knows it by", or_dash(s.pid));
-                let window = s.windowed.map_or_else(
-                    || "-".to_owned(),
-                    |w| (if w { "Yes" } else { "None: it draws no picture here" }).to_owned(),
-                );
-                line("window", "Window", "Whether it has one of its own", window);
-                line("uptime", "Up for", "How long it has run", s.uptime_ms.map_or_else(|| "-".to_owned(), span));
-                line(
-                    "footprint",
-                    "Memory",
-                    "What the whole process holds",
-                    s.footprint.map_or_else(|| "-".to_owned(), bytes),
-                );
-                line(
-                    "fps",
-                    "Frame rate",
-                    "Frames shown a second",
-                    s.fps.map_or_else(|| "-".to_owned(), |f| format!("{f:.1} fps")),
-                );
-                line("present", "Frames shown", "Since it started", or_dash(s.present));
-                line("protocol", "Protocol", "The version of the agent API it speaks", or_dash(s.protocol));
+                given(ui, "pid", "Process id", "The number this Mac knows it by", s.pid);
+                let window = s.windowed.map(|w| if w { "Yes" } else { "None: it draws no picture here" });
+                given(ui, "window", "Window", "Whether it has one of its own", window);
+                given(ui, "uptime", "Up for", "How long it has run", s.uptime_ms.map(span));
+                given(ui, "footprint", "Memory", "What the whole process holds", s.footprint.map(bytes));
+                given(ui, "fps", "Frame rate", "Frames shown a second", s.fps.map(|f| format!("{f:.1} fps")));
+                given(ui, "present", "Frames shown", "Since it started", s.present);
+                given(ui, "protocol", "Protocol", "The version of the agent API it speaks", s.protocol);
             }
             if opens(ui, "running-code", "Game code", s.tier.as_deref().unwrap_or(""), &mut self.code) {
-                line(
-                    "tier",
-                    "Tier",
-                    "How its code was built: clang is the one players run",
-                    or_dash(s.tier.as_deref()),
-                );
-                line("build", "Build", "The build's own stamp", or_dash(s.build.as_deref()));
-                let does = "The build that takes over once it is ready, for a game started on a quicker one";
-                line(
-                    "background",
-                    "Full-speed build",
-                    does,
-                    s.background.clone().unwrap_or_else(|| "None under way".to_owned()),
-                );
+                if s.code_read {
+                    given(ui, "tier", "Tier", "How its code was built: clang is the one players run", s.tier.as_deref());
+                    given(ui, "build", "Build", "The build's own stamp", s.build.as_deref());
+                    let does = "The build that takes over once it is ready, for a game started on a quicker one";
+                    let under_way = s.background.as_deref().unwrap_or("None under way");
+                    given(ui, "background", "Full-speed build", does, Some(under_way));
+                } else {
+                    words_in(ui, UNSAID);
+                }
             }
             let count = s.players.as_ref().map_or_else(String::new, |p| p.len().to_string());
             if opens(ui, "running-players", "Players", &count, &mut self.players) {
@@ -233,7 +211,7 @@ impl Side {
             say(ui, "running-no-memory", &it, false, cx.room);
             return None;
         }
-        let gpu_said = lacks(cx.app, Which::Rendering);
+        let gpu_said = lacks(cx.app, Which::Rendering, now);
         let live = &cx.app.pairing.engine_live;
         let aged = |at: Instant| {
             if let Some(words) = old(at, now).filter(|_| !live.hold) {

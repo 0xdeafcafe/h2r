@@ -46,7 +46,7 @@ pub(super) fn inspector(ui: &Ui, view: &campaign_evolved_view::EvolvedView) {
             }
             _ => {
                 if let Some(error) = &tag.framing_error {
-                    ui.text_colored(theme::WARN, error);
+                    ui.text_colored(theme::WARN, crate::plain::shown(error));
                 }
             }
         }

@@ -371,6 +371,10 @@ The reads live in `play/engine/live.rs` on `app.pairing.engine_live`:
   page or selection changed meanwhile is read as soon as it answers.
 - **A lost game ends the read.** After a call that got no answer, `run` makes
   no more of that read's calls. A call the game refused does not end it.
+- **A load is no failure.** A call that timed out (`Failed::late`) or was
+  refused with `LOADING` marks the page `loading`. It is in `failures`, never
+  in `refused` or `failed`, and `session_view` puts what did answer over the
+  last answers.
 - **Read while shown.** A page is read only while it is drawn or
   `engine.live` is called for it. With no page shown for five seconds the
   worker ends and its connection closes. Nothing is read per frame on the

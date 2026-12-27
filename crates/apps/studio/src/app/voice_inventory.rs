@@ -234,7 +234,7 @@ impl LineSource for StoreLines {
         let channels: u16 = match h.encoding {
             Encoding::Mono => 1,
             Encoding::Stereo => 2,
-            e => return Err(format!("{e:?} channels are not read here")),
+            _ => return Err("only mono and stereo sounds are read here".to_owned()),
         };
         let perm = sound
             .ranges
@@ -246,7 +246,7 @@ impl LineSource for StoreLines {
             Compression::XboxAdpcm => ::audio::adpcm::decode(&data, usize::from(channels)).map_err(|e| e.to_string())?,
             Compression::NoneLittleEndian => data.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect(),
             Compression::NoneBigEndian => data.chunks_exact(2).map(|b| i16::from_be_bytes([b[0], b[1]])).collect(),
-            c => return Err(format!("{c:?} is not decoded here")),
+            _ => return Err("a sound compressed this way is not decoded here".to_owned()),
         };
         Ok(Decoded { rate, channels, pcm })
     }

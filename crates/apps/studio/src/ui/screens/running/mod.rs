@@ -22,6 +22,7 @@ use crate::app::panel_state::{Fix, Panel, State as Standing};
 use crate::app::shell::{LinkPage, Page};
 use crate::app::{Action, App};
 use crate::play::engine::live::{EVERY, PAGE, State, Which};
+use crate::plain;
 use crate::ui::interact;
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::feedback::{self, Level};
@@ -143,15 +144,24 @@ fn instead(app: &App, which: Which, now: Instant) -> Option<Instead> {
     match live.state(which) {
         State::Offline | State::Ready => None,
         State::Failed => {
-            let why = live.gate(which).failed.clone().unwrap_or_default();
+            let gate = live.gate(which);
+            let why = match (gate.refused.first(), gate.absent.is_empty()) {
+                (Some(why), _) => plain::told(why),
+                (None, false) => lacking(&gate.absent),
+                (None, true) => gate.failed.as_deref().map(plain::told).unwrap_or_default(),
+            };
             Some(Instead::new(
                 Icon::Warning,
                 "The game does not answer",
-                format!("Asked again every second. {why}"),
+                format!("{why}. It is asked again every second"),
                 Some(Fix::PairGame),
             ))
         }
         State::Waiting => Some(match live.waited(which, now).filter(|t| *t >= PATIENCE) {
+            Some(t) if live.gate(which).loading => {
+                let hint = format!("This page fills once the level is in. It was asked {} s ago", t.as_secs());
+                Instead::new(Icon::Clock, LOADING, hint, Some(Fix::PairGame))
+            }
             Some(t) => {
                 let words = format!("The game has not answered for {} s", t.as_secs());
                 Instead::new(Icon::Warning, words, "It may be loading a level, or have stopped", Some(Fix::PairGame))
@@ -178,12 +188,48 @@ fn old(at: Instant, now: Instant) -> Option<String> {
     (age > EVERY * 3).then(|| format!("Read {} s ago", age.as_secs()))
 }
 
-/// What the last read of `which` did not give, over what it did.
-fn lacks(app: &App, which: Which) -> Vec<(Level, String)> {
+const LOADING: &str = "The game is loading";
+
+/// That the game is too busy with a level to answer, and how long ago it
+/// last said all that `which` shows.
+fn loading(app: &App, which: Which, now: Instant) -> Option<String> {
     let gate = app.pairing.engine_live.gate(which);
-    let mut out: Vec<_> = gate.failures.iter().map(|why| (Level::Warning, why.clone())).collect();
+    gate.loading.then(|| match gate.whole {
+        Some(at) => format!("{LOADING}: read {} s ago", now.saturating_duration_since(at).as_secs()),
+        None => LOADING.to_owned(),
+    })
+}
+
+/// What a call of the game's would have said.
+fn asked_for(method: &str) -> &'static str {
+    match method {
+        "session.status" => "what it is doing",
+        "session.takeover_info" => "which process it is",
+        "game.code" => "how its code was built",
+        "load.progress" => "how far a load has come",
+        "host.memory" => "how much memory it holds",
+        "host.memory.gpu" => "what it holds on the GPU",
+        "world.pools" => "how full its arrays are",
+        "world.query" => "what is alive in it",
+        "world.object" => "what an object holds",
+        _ => "all that this page shows",
+    }
+}
+
+/// What the game does not tell, of the calls it does not offer.
+fn lacking(absent: &[&'static str]) -> String {
+    plain::keep(&format!("the game does not offer {}", absent.join(", ")));
+    format!("This game does not say {}", absent.iter().map(|m| asked_for(m)).collect::<Vec<_>>().join(", or "))
+}
+
+/// What the last read of `which` did not give, over what it did. A load is
+/// said once, and is nothing wrong.
+fn lacks(app: &App, which: Which, now: Instant) -> Vec<(Level, String)> {
+    let gate = app.pairing.engine_live.gate(which);
+    let mut out: Vec<_> = loading(app, which, now).map(|words| (Level::Info, words)).into_iter().collect();
+    out.extend(gate.refused.iter().map(|why| (Level::Warning, plain::told(why))));
     if !gate.absent.is_empty() {
-        out.push((Level::Info, format!("This game does not offer {}", gate.absent.join(", "))));
+        out.push((Level::Info, lacking(&gate.absent)));
     }
     out
 }
@@ -491,7 +537,8 @@ impl Screen for Running {
                 acts: true,
             });
         } else if let Some(at) = gate.answered {
-            let words = old(at, Instant::now()).unwrap_or_else(|| "Live".into());
+            let now = Instant::now();
+            let words = if gate.loading { "Loading".into() } else { old(at, now).unwrap_or_else(|| "Live".into()) };
             cells.push(Cell {
                 id: "age",
                 words,
