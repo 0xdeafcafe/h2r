@@ -286,6 +286,12 @@ impl App {
         }
     }
 
+    /// Bring the camera to a place that was typed, looking the way it looks.
+    pub(crate) fn go_to_place(&mut self, at: [f32; 3]) {
+        const RADIUS: f32 = 3.0;
+        *self.session.camera_mut() = crate::camera::frame_sphere(self.session.camera(), at, RADIUS);
+    }
+
     /// [`Action::SetField`].
     pub(super) fn set_field(
         &mut self,
