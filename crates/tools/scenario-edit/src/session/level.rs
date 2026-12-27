@@ -12,13 +12,6 @@ impl Session {
         doc.scenario.level_doc(&doc.name)
     }
 
-    /// [`Self::level_doc`] with the volumes alone
-    /// ([`Scenario::volumes_doc`]).
-    pub fn volumes_doc(&mut self) -> Result<Option<LevelDoc>> {
-        let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
-        doc.scenario.volumes_doc(&doc.name)
-    }
-
     /// Name a tag the open map does not hold and a package adds
     /// ([`Scenario::expect_tag`]).
     pub fn expect_tag(&mut self, group: map::FourCC, path: &str) -> Result<map::TagId> {
