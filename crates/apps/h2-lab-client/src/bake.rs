@@ -17,7 +17,7 @@ use super::proto::BakeReq;
 #[cfg(test)]
 use super::proto;
 
-pub(crate) static HELP_BAKE: Help = Help {
+pub static HELP_BAKE: Help = Help {
     name: "h2 lab bake",
     usage: &["h2 lab bake --name <TEXT> (--map <MAP>... | --all) [OPTIONS]"],
     summary: "Bake lightmaps on the host into its own data root, one BSP at a time.",

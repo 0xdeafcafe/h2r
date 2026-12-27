@@ -2,13 +2,14 @@
 
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, IsTerminal, Read, Seek, SeekFrom, Write};
+use std::io::{self, IsTerminal, Read, Seek, SeekFrom};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context, Result, ensure};
 
+use super::client::write_line;
 use super::host::{Meta, is_final, load_meta, now};
 use super::{cache_dir, service};
 
@@ -39,15 +40,6 @@ pub(super) fn local(args: &[String]) -> Result<()> {
         }
         std::thread::sleep(POLL_INTERVAL);
     }
-}
-
-pub(super) fn write_line(out: &mut impl Write, line: &str, color: bool) -> io::Result<()> {
-    if color && let Some((prefix, rest)) = line.split_once(']') {
-        writeln!(out, "\x1b[36m{prefix}]\x1b[0m{rest}")?;
-    } else {
-        writeln!(out, "{line}")?;
-    }
-    out.flush()
 }
 
 pub(super) struct Watch<'a> {
@@ -473,6 +465,7 @@ fn clean_line(line: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use serde_json::json;

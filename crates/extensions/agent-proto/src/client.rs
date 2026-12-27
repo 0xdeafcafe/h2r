@@ -187,8 +187,8 @@ impl Client {
         Self::from_conn(s)
     }
 
-    /// Use an already connected local stream, such as a relay's stdio socket pair.
-    #[cfg(unix)]
+    /// Use an already connected local stream, such as a relay's.
+    #[cfg(any(unix, windows))]
     pub fn from_unix_stream(stream: UnixStream) -> std::io::Result<Client> {
         Self::from_conn(Conn::Unix(stream))
     }

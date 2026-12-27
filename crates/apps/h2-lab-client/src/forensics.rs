@@ -11,7 +11,7 @@ const MAX_GROWERS: usize = 20;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
-pub(super) enum Summary {
+pub enum Summary {
     Ready {
         pid: u32,
         #[serde(flatten)]
@@ -25,7 +25,7 @@ pub(super) enum Summary {
 impl Summary {
     /// A missing recorder (for example, a game that died during startup) is
     /// recorded explicitly. Reading a large report never holds the jobs mutex.
-    pub(super) fn read(dir: &Path) -> Self {
+    pub fn read(dir: &Path) -> Self {
         match postmortem(dir, None) {
             Ok(mut evidence) => {
                 evidence.diff.growers.truncate(MAX_GROWERS);
@@ -40,7 +40,7 @@ impl Summary {
         }
     }
 
-    pub(super) fn print(&self) -> Result<()> {
+    pub fn print(&self) -> Result<()> {
         match self {
             Self::Unavailable { reason } => bail!("postmortem unavailable: {reason}"),
             Self::Ready { pid, diff } => {
@@ -69,7 +69,7 @@ impl Summary {
 }
 
 /// Both bulk-download commands take a validated numeric job ID and destination.
-pub(super) fn fetch_args(cmd: &str, args: Vec<String>) -> Result<(String, Option<PathBuf>)> {
+pub fn fetch_args(cmd: &str, args: Vec<String>) -> Result<(String, Option<PathBuf>)> {
     let help = if cmd == "mem" { &super::client::HELP_MEM } else { &super::client::HELP_FETCH };
     let mut id = None;
     let mut to = None;

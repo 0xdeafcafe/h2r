@@ -28,8 +28,9 @@ use sha2::{Digest, Sha256};
 
 use super::proto::{self, BakeReq, BuildSpec, BuildtimeReq, INPUT_FILE, Manifest, Request, RunReq, SimArm, SimReq};
 use super::forensics::Summary;
-use super::transfer::{Artifacts, Transfers};
-use super::{build_cache, discovery, lan, service, simbench, takeover, testrun, transfer, watch};
+use super::transfer::Artifacts;
+use super::transfers::Transfers;
+use super::{advertise, build_cache, lan, service, simbench, takeover, testrun, transfer, watch};
 
 /// Where the host keeps everything, and what it runs.
 #[derive(Clone, Debug)]
@@ -209,7 +210,7 @@ pub fn serve(cfg: HostConfig) -> Result<()> {
     let lan_pin = authority.as_ref().map(lan::Server::pin);
     let listener = bind(&cfg.socket)?;
     let _advertisement = match (&service_name, listen_addr) {
-        (Some(name), Some(addr)) => Some(discovery::advertise(name, addr.port())?),
+        (Some(name), Some(addr)) => Some(advertise::advertise(name, addr.port())?),
         _ => None,
     };
     let takeover = takeover::Gate::new(cfg.takeover, &cfg.root, &cfg.h2, &cfg.agents);
@@ -275,7 +276,7 @@ fn open_lan(listen: &lan::Listen) -> Result<(SocketAddr, Option<String>, TcpList
     let name = match &listen.name {
         Some(name) => Some(name.clone()),
         None if cfg!(target_os = "macos") && !addr.ip().is_loopback() => {
-            Some(discovery::default_name()?)
+            Some(advertise::default_name()?)
         }
         None => None,
     };
