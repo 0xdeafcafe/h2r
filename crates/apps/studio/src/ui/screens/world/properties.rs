@@ -33,6 +33,7 @@ use crate::app::world_tool::WorldTool;
 use crate::app::{Action, App, Selection};
 #[cfg(feature = "native")]
 use crate::play::select::selected_object;
+use crate::theme;
 use crate::ui::interact;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
@@ -189,7 +190,13 @@ fn made_by(source: &str) -> &str {
 
 pub(super) fn shown(ui: &Ui, id: &str, tip: Tip<'_>, words: &str) {
     land::property(ui, id, tip, None, |w| {
-        Shown::new(id, tip, words, w).show(ui);
+        let visible = theme::fit(ui, words, w - space::FIELD);
+        if visible == words {
+            Shown::new(id, tip, words, w).show(ui);
+        } else {
+            let note = if tip.note.is_empty() { words.to_owned() } else { format!("{words}\n{}", tip.note) };
+            Shown::new(id, tip.note(&note), &visible, w).show(ui);
+        }
     });
 }
 
