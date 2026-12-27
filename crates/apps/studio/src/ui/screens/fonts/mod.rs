@@ -17,10 +17,12 @@ mod side;
 use dear_imgui_rs::{Key, Ui};
 
 use crate::app::font_edit::{self, FontEdit, GlyphRow, Origin, label, search_units};
+#[cfg(feature = "native")]
 use crate::app::panel_state::Fix;
 use crate::app::shell::{LinkPage, Page};
 use crate::app::{Action, App};
 use crate::theme;
+#[cfg(feature = "native")]
 use crate::ui::file_dialog::FileDialog;
 use crate::ui::interact;
 use crate::ui::kit::button::Tool;
@@ -136,20 +138,47 @@ fn once(ui: &Ui, key: Key) -> bool {
     ui.is_key_pressed_with_repeat(key, false)
 }
 
+/// The way to fonts, where there are none: what to press, and what it does.
+#[cfg(feature = "native")]
+const OPEN_ONE: (&str, &str) = ("Open a disc or a level\u{2026}", "Opens a file dialog");
+#[cfg(feature = "native")]
+const NONE_HERE: &str = "Halo 2's fonts are files beside its levels. A font file or a folder of them opens from the bar";
+#[cfg(not(feature = "native"))]
+const NONE_HERE: &str = "Halo 2's fonts are files beside its levels. A font file opens from the bar";
+#[cfg(not(feature = "native"))]
+const OPEN_ONE: (&str, &str) = ("Open a disc or a level", "The fonts are read beside a level of the disc");
+
+#[cfg(feature = "native")]
+fn open_one(_cx: &mut Cx<'_, '_>) {
+    crate::ui::states::press_fix(Fix::OpenSource);
+}
+
+/// The levels of the disc are on Home.
+#[cfg(not(feature = "native"))]
+fn open_one(cx: &mut Cx<'_, '_>) {
+    if cx.app.start.disc.is_some() {
+        cx.app.open_tool_page(LinkPage::Home);
+    } else {
+        cx.app.start.ask(crate::web::start::Ask::Disc);
+    }
+}
+
 /// Starts at `path`: a font file, or a folder of them, which the page then
 /// stays on.
+#[cfg(feature = "native")]
 fn open_from(cx: &mut Cx<'_, '_>, path: &std::path::Path) {
     let fe = &mut cx.app.font_edit;
     fe.set_origin(Some(Origin::of(path)));
     fe.pinned = true;
     match &fe.list {
         // Through the list of what is not saved, as any other pick.
-        Ok(list) => cx.actions.extend(list::front(list).map(|name| Action::OpenFont(name.to_owned()))),
+        Ok(list) => cx.actions.extend(font_edit::front(list).map(|name| Action::OpenFont(name.to_owned()))),
         Err(why) => fe.status = Some(Err(why.clone())),
     }
 }
 
 /// Where **Save font as…** writes the open font.
+#[cfg(feature = "native")]
 fn save_as(app: &mut App) {
     let fe = &app.font_edit;
     let Some(open) = &fe.open else { return };
@@ -219,12 +248,17 @@ impl Fonts {
         if self.tried.as_ref() == Some(origin) {
             return;
         }
-        self.tried = Some(origin.clone());
         let stays = fe.open.as_ref().is_some_and(|o| fe.pinned || o.unsaved() || o.origin == *origin);
-        let Ok(list) = &fe.list else { return };
-        let same = fe.open.as_ref().and_then(|o| list.iter().find(|f| f.name.eq_ignore_ascii_case(&o.name)));
-        let name = same.map(|f| f.name.clone()).or_else(|| list::front(list).map(str::to_owned));
-        if let Some(name) = name.filter(|_| !stays)
+        let name = fe.list.as_ref().ok().filter(|_| !stays).and_then(|list| {
+            let same = fe.open.as_ref().and_then(|o| list.iter().find(|f| f.name.eq_ignore_ascii_case(&o.name)));
+            same.map(|f| f.name.as_str()).or_else(|| font_edit::front(list)).map(str::to_owned)
+        });
+        // The browser has to read it first.
+        if let Some(name) = name.as_ref().filter(|name| !fe.has(name)) {
+            return fe.want(name);
+        }
+        self.tried = Some(origin.clone());
+        if let Some(name) = name
             && let Err(why) = fe.open_font(&name, false)
         {
             fe.status = Some(Err(why));
@@ -262,10 +296,8 @@ impl Fonts {
             return false;
         }
         if fe.origin.is_none() {
-            let act = Some(("Open a disc or a level\u{2026}", "Opens a file dialog"));
-            let hint = "Halo 2's fonts are files beside its levels. A font file or a folder of them opens from the bar";
-            if feedback::empty(ui, "fonts-closed", Icon::Text, "No fonts to read", hint, act, room) {
-                crate::ui::states::press_fix(Fix::OpenSource);
+            if feedback::empty(ui, "fonts-closed", Icon::Text, "No fonts to read", NONE_HERE, Some(OPEN_ONE), room) {
+                open_one(cx);
             }
             return true;
         }
@@ -277,6 +309,7 @@ impl Fonts {
                     fe.set_origin(fe.origin.clone());
                 }
             }
+            #[cfg(feature = "native")]
             Ok(list) if list.is_empty() => {
                 let hint = "They stand in maps/fonts, beside font_table.txt";
                 if feedback::empty(ui, "fonts-none", Icon::Text, "This folder has no fonts", hint, Some(("Open another\u{2026}", "Opens a folder dialog")), room)
@@ -285,6 +318,7 @@ impl Fonts {
                     open_from(cx, &folder);
                 }
             }
+            Ok(_) if self.tried != fe.origin => _ = feedback::empty(ui, "fonts-read", Icon::Text, "Reading the fonts\u{2026}", "They come from the disc, one after the other", None, room),
             Ok(_) => _ = feedback::empty(ui, "fonts-pick", Icon::Text, "No font is open", "Pick one in the list", None, room),
         }
         true
@@ -325,8 +359,9 @@ impl Fonts {
         }
     }
 
-    /// Where fonts are read from and saved to, then the tools of the lens.
-    fn verbs(&mut self, cx: &mut Cx<'_, '_>) {
+    /// The dialogs a font file and a folder of them open from.
+    #[cfg(feature = "native")]
+    fn openers(cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         if Tool::new("fonts-file", Icon::Open, "Open a font file\u{2026}", "Opens one of Halo 2's packed fonts from anywhere on this Mac").show(ui)
             && let Some(file) = FileDialog::new().set_title("Open a font").pick_file()
@@ -339,6 +374,21 @@ impl Fonts {
         {
             open_from(cx, &folder);
         }
+    }
+
+    /// The page's picker of a font file: a disc's folder of them is read with
+    /// the disc.
+    #[cfg(not(feature = "native"))]
+    fn openers(cx: &mut Cx<'_, '_>) {
+        if Tool::new("fonts-file", Icon::Open, "Open a font file\u{2026}", "Opens one of Halo 2's packed fonts from your computer").show(cx.ui) {
+            cx.app.pick_font();
+        }
+    }
+
+    /// Where fonts are read from and saved to, then the tools of the lens.
+    fn verbs(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        Self::openers(cx);
         bar::next(ui);
         let off = (!cx.app.font_edit.pinned).then_some("These are the fonts of the disc that is open");
         if Tool::new("fonts-back", Icon::Disc, "The game's fonts", "Lists the fonts of the disc or the levels that are open again").off(off).show(ui) {
@@ -347,8 +397,13 @@ impl Fonts {
         }
         bar::gap(ui);
         let off = cx.app.font_edit.open.is_none().then_some("No font is open");
+        #[cfg(feature = "native")]
         if Tool::new("fonts-save-as", Icon::Save, "Save font as\u{2026}", "Writes the font with your changes to a file. Save writes there from then on").off(off).show(ui) {
             save_as(cx.app);
+        }
+        #[cfg(not(feature = "native"))]
+        if Tool::new("fonts-save", Icon::Save, "Download the font", "Gives you the font with your changes, under its own name").off(off).show(ui) {
+            cx.actions.push(Action::SaveFont);
         }
         if off.is_some() {
             return;
@@ -524,8 +579,10 @@ impl Screen for Fonts {
         let all = open.rows.len();
         let count = if self.found.len() == all { format!("{all} characters") } else { format!("{} of {all} characters", self.found.len()) };
         cells.push(Cell { id: "count", words: count, does: "How many the font draws", acts: false });
-        let to = if fe.save_path.trim().is_empty() { "Saves to no file yet".to_owned() } else { format!("Saves to {}", file_name(&fe.save_path)) };
-        cells.push(Cell { id: "to", words: to, does: "Where Save writes the font. It is under Properties", acts: true });
+        if cfg!(feature = "native") {
+            let to = if fe.save_path.trim().is_empty() { "Saves to no file yet".to_owned() } else { format!("Saves to {}", file_name(&fe.save_path)) };
+            cells.push(Cell { id: "to", words: to, does: "Where Save writes the font. It is under Properties", acts: true });
+        }
         let hint = match (&fe.status, self.lens) {
             (Some(Ok(done)), _) => done.clone(),
             (_, Lens::Sheet) => "Press a character for its numbers. A double press or Return paints it".to_owned(),
@@ -576,5 +633,5 @@ fn kernable(typed: &str) -> Result<u8, String> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests;

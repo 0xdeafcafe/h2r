@@ -123,6 +123,7 @@ pub(crate) mod into_package;
 pub mod kinds;
 pub mod day_rows;
 mod fog_shore;
+pub mod font_edit;
 pub mod level_fog;
 pub mod looks;
 pub mod mist_places;
@@ -295,9 +296,8 @@ pub mod sky_shelf;
 pub mod terrain;
 pub mod texture_editor;
 pub mod textures;
-/// The game's menus and ours, its HUDs and those packages draw.
-#[cfg(feature = "web-screens")]
 pub mod glyph_set;
+/// The game's menus and ours, its HUDs and those packages draw.
 #[cfg(feature = "web-screens")]
 pub mod hud;
 #[cfg(feature = "web-screens")]
@@ -392,6 +392,8 @@ mod pictures;
 mod playlists;
 #[path = "browser/map_setup.rs"]
 mod map_setup;
+#[path = "browser/fonts.rs"]
+mod fonts;
 #[path = "browser/game_type.rs"]
 mod script_page;
 #[path = "browser/scripts.rs"]
@@ -518,6 +520,10 @@ pub enum Action {
     /// Save the playlists into the package saves go to.
     SaveHopper,
     DownloadPlaylists,
+    /// Open this one of the fonts that are listed.
+    OpenFont(String),
+    /// Give the visitor the open font as it is.
+    SaveFont,
     /// The picker of a game type, for a playlist's entries.
     PickGameType,
     RefreshPickerVariants,
@@ -716,6 +722,7 @@ pub struct App {
     /// The old playlist picked for the one shown, before it is filled from it.
     pub hopper_preset: Option<usize>,
     playlists: playlists::Held,
+    pub font_edit: font_edit::FontEdit,
     #[cfg(feature = "web-screens")]
     pub ui_screens: ui_screens::UiScreens,
     #[cfg(feature = "web-screens")]
@@ -891,6 +898,7 @@ impl App {
             hopper_selected: 0,
             hopper_preset: None,
             playlists: Default::default(),
+            font_edit: Default::default(),
             pairing: Default::default(),
             frame: Default::default(),
             highlighted: BTreeSet::new(),
@@ -1014,6 +1022,9 @@ impl App {
         }
         if self.playlists_in_front() {
             return (self.hoppers.can_undo(), self.hoppers.can_redo());
+        }
+        if self.fonts_in_front() {
+            return self.font_edit.open.as_ref().map_or((false, false), |o| (o.can_undo(), o.can_redo()));
         }
         if self.front_page() == shell::Page::Scripts {
             return self.scripts.edit.as_ref().map_or((false, false), |d| (d.depth().0 > 0, d.depth().1 > 0));
@@ -1253,6 +1264,7 @@ impl App {
                 }
             }
             Action::Undo | Action::Redo if self.playlists_in_front() => self.step_doc(Doc::Playlists, action == Action::Undo),
+            Action::Undo | Action::Redo if self.fonts_in_front() => self.font_step(action == Action::Redo),
             Action::Undo | Action::Redo if self.screens_in_front() => self.step_screens(action == Action::Undo),
             Action::Undo | Action::Redo if self.front_page() == shell::Page::Doc(Doc::Hud) => self.step_hud(action == Action::Undo),
             Action::Undo | Action::Redo if self.front_page() == shell::Page::Cinematics => {
@@ -1396,6 +1408,8 @@ impl App {
             Action::SetEntryVariant(playlist, entry, v) => self.give_entry_variant(playlist, entry, &v),
             Action::SaveHopper => self.save_playlists(),
             Action::DownloadPlaylists => self.download_playlists(),
+            Action::OpenFont(name) => self.font_open(&name),
+            Action::SaveFont => self.font_save(),
             Action::PickGameType => self.pick_game_type(),
             Action::RefreshPickerVariants => self.playlist_choices_again(),
             Action::Script(action) => self.run_script(action),

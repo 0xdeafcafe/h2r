@@ -1,7 +1,7 @@
 # Fonts
 
 Status: Built. Not yet seen in a running window or on a disc's fonts; the tests use invented fonts.
-Code: `crates/apps/studio/src/app/font_edit.rs` (`FontEdit`, `OpenFont`, `EditBox`, `rasterise`, `search_units`, `count_changes`), `crates/apps/studio/src/ui/screens/fonts/` (`mod.rs`, `list.rs`, `sheet.rs`, `glyph.rs`, `line.rs`, `side.rs`), `crates/apps/studio/src/app/pending_edits.rs` (`Scope::Font`, `PendingEdit::Font`), `crates/apps/studio/src/api/fonts.rs`, `crates/formats/font/src/edit.rs`. Tests: `crates/apps/studio/src/app/font_edit_tests.rs`, `crates/apps/studio/src/ui/screens/fonts/tests.rs`, `crates/apps/studio/src/headless/font_screen_shots.rs`, `crates/apps/studio/src/api/fonts/tests.rs`, `crates/formats/font/src/edit.rs` (`tests`).
+Code: `crates/apps/studio/src/app/font_edit.rs` (`FontEdit`, `OpenFont`, `EditBox`, `rasterise`, `search_units`, `count_changes`), `crates/apps/studio/src/ui/screens/fonts/` (`mod.rs`, `list.rs`, `sheet.rs`, `glyph.rs`, `line.rs`, `side.rs`), `crates/apps/studio/src/app/pending_edits.rs` (`Scope::Font`, `PendingEdit::Font`), `crates/apps/studio/src/api/fonts.rs`, `crates/apps/studio/src/app/browser/fonts.rs` (the browser), `crates/formats/font/src/edit.rs`. Tests: `crates/apps/studio/src/app/font_edit_tests.rs`, `crates/apps/studio/src/ui/screens/fonts/tests.rs`, `crates/apps/studio/src/headless/font_screen_shots.rs`, `crates/apps/studio/src/api/fonts/tests.rs`, `crates/formats/font/src/edit.rs` (`tests`).
 Switch: none.
 
 Halo 2 (Xbox) fonts are not tags. They are packed files under `maps/fonts`
@@ -134,6 +134,20 @@ or **Saves to** under Properties. **Review** brings the Fonts page forward on th
 them. **Saves to** clears when a different font opens. Studio compares the current bytes
 with the last successful save, including after undo and redo. The API's
 `edited` field compares the open font with its original source.
+
+## In the browser
+
+**Tools > Fonts** in the browser's Studio is the same page (`crates/apps/studio/src/app/browser/fonts.rs`). What differs:
+
+| Part | In the browser |
+|---|---|
+| The disc's fonts | read while the page shows and a level of the disc is open, one after the other: `font_table.txt`, then the font that is asked for or that the game calls first, then the rest. A press on one that is not here yet opens it once it is |
+| **Open a font file…** | the browser's picker. The file's name needs no ending: what it holds says that it is a font (`App::takes_font`) |
+| A folder of fonts | read with the game folder that has it (**File > Open game folder**) |
+| **Import** | takes a TTF or OTF from the picker or dropped on the page |
+| **Download the font**, Ctrl+S | gives the visitor the edited font under its own name. There is no **Saves to**: a package holds no fonts |
+| Another font over unsaved edits | is refused once, with why. The same press again drops them |
+| Unsaved edits | one row of the page's list, and **Save all** downloads the font |
 
 ## Italic
 

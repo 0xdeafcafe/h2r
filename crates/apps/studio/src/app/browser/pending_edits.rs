@@ -2,7 +2,7 @@
 //! names (`app/pending_edits.rs`): the open map's level and its tags, each
 //! script of the level with text it does not have, its cinematics, its
 //! Firefight and Siege setups, our menus' screens, the skull set and the
-//! campaign that are open, and each material, game
+//! campaign that are open, the open font, and each material, game
 //! type script, sound and picture of the visitor's own. Nothing waits on
 //! these here: a map with edits is asked about as another opens
 //! (`web::shell`), and a document as its tab closes.
@@ -10,7 +10,7 @@
 use super::game_setup::{MapMode, Saved, SetupAction};
 use super::material::MaterialAction;
 use super::mixes::MixAction;
-use super::shell::Doc;
+use super::shell::{Doc, LinkPage};
 use super::{Action, App, CinematicAction, Refused};
 use crate::web::start::Ask;
 
@@ -42,6 +42,8 @@ pub enum PendingEdit {
     Shots,
     /// The open map's setup for a mode.
     MapMode(MapMode),
+    /// The font that is open.
+    Font,
     /// What is placed on the open map and changed of the meshes
     /// (`Doc::Map`), or a document.
     Doc(Doc),
@@ -56,6 +58,7 @@ impl PendingEdit {
             Self::Cinematics => "Saves them into the package saves go to",
             Self::Shots => SHOTS,
             Self::MapMode(_) => "Saves it, as a variant of the map, into the package saves go to",
+            Self::Font => "Gives you its file",
             Self::Doc(Doc::Map) => "Saves it into the package saves go to",
             Self::Doc(Doc::SourceAsset(_)) => "Saves it into its package",
             Self::Doc(Doc::Ui) => "Keeps them in this browser",
@@ -86,7 +89,8 @@ impl App {
         let map = self.map_edited().then_some(Doc::Map);
         let own = self.tabs().iter().map(|t| t.doc).filter(|&d| matches!(d, Doc::Material(_) | Doc::Rules | Doc::Ui | Doc::Skulls | Doc::Campaigns | Doc::Playlists | Doc::Sound(_) | Doc::SourceAsset(_)));
         let docs = map.into_iter().chain(own.filter(|&d| self.doc_dirty(d))).map(PendingEdit::Doc);
-        tags.into_iter().chain(scripts).chain(films).chain(shots).chain(modes).chain(docs).collect()
+        let font = self.font_edit.open.as_ref().is_some_and(|f| f.unsaved()).then_some(PendingEdit::Font);
+        tags.into_iter().chain(scripts).chain(films).chain(shots).chain(modes).chain(font).chain(docs).collect()
     }
 
     /// Each with its name.
@@ -115,6 +119,7 @@ impl App {
                 all => format!("The shots of {} cutscenes", all.len()),
             },
             PendingEdit::MapMode(mode) => format!("{}, set up for {}", map(), mode.label()),
+            PendingEdit::Font => self.font_draft().unwrap_or_default(),
             PendingEdit::Doc(Doc::Skulls) => format!("{}, a skull set", self.game_setup.skulls.set.name),
             PendingEdit::Doc(Doc::Campaigns) => format!("{}, a campaign", self.game_setup.campaign.info.name),
             PendingEdit::Doc(doc) => self.doc_title(doc),
@@ -145,6 +150,12 @@ impl App {
                 }
                 PendingEdit::Shots => {
                     left.push((edit, SHOTS.to_owned()));
+                    continue;
+                }
+                PendingEdit::Font => {
+                    if let Err(why) = self.save_font_draft() {
+                        left.push((edit, why));
+                    }
                     continue;
                 }
                 PendingEdit::MapMode(mode) => Action::GameSetup(SetupAction::Save(Saved::of(mode))),
@@ -202,6 +213,7 @@ impl App {
                     Err(why) => self.error(why),
                 }
             }
+            PendingEdit::Font => self.open_tool_page(LinkPage::Fonts),
             PendingEdit::MapMode(mode) => self.dispatch(Action::GameSetup(SetupAction::OpenMode(mode))),
             PendingEdit::Doc(doc) => self.open_doc(doc),
         }

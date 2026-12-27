@@ -471,6 +471,35 @@ impl Editor {
         self.app.playlists_came(name, bytes);
     }
 
+    /// The Fonts page, in front.
+    pub fn show_fonts(&mut self) {
+        self.app.open_tool_page(LinkPage::Fonts);
+    }
+
+    /// Whether a font is open and in front.
+    pub fn font_in_front(&self) -> bool {
+        self.app.fonts_in_front() && self.app.font_edit.open.is_some()
+    }
+
+    /// Download the font in front. Whether there is one.
+    pub fn save_font(&mut self) -> bool {
+        let front = self.font_in_front();
+        if front {
+            self.app.dispatch(Action::SaveFont);
+        }
+        front
+    }
+
+    /// Whether the file `name` that holds `bytes` is a font.
+    pub fn takes_font(name: &str, bytes: &[u8]) -> bool {
+        App::takes_font(name, bytes)
+    }
+
+    /// Such a file was picked or dropped.
+    pub fn font_came(&mut self, name: &str, bytes: Vec<u8>) {
+        self.app.font_came(name, bytes);
+    }
+
     /// What saving the skull set or the campaign in front is called, while
     /// one is.
     pub fn setup_in_front(&self) -> Option<&'static str> {

@@ -142,9 +142,9 @@ export function askedFiles<F extends { name: string }>(files: readonly F[], ask:
 }
 
 /** The files of the visitor's own that were dropped, sounds, pictures, clips,
- * models, packages, game variants and scripts, when nothing else was. */
+ * models, packages, game variants, scripts and fonts, when nothing else was. */
 export function droppedOwn<F extends { name: string }>(files: F[]): F[] {
-  return files.every((f) => /\.(wav|flac|png|jpe?g|tga|psd|dds|glb|gltf|obj|h2pkg|h2variant|hsc|dat|map-variants\.json)$/i.test(f.name)) ? files : [];
+  return files.every((f) => /\.(wav|flac|png|jpe?g|tga|psd|dds|glb|gltf|obj|h2pkg|h2variant|hsc|dat|ttf|otf|map-variants\.json)$/i.test(f.name)) ? files : [];
 }
 
 /** Which dropped files to open: a disc image, or .map files. A folder is

@@ -159,7 +159,7 @@ pub const GATED: &[Gated] = &[
         instead: "the Picture and the Sound pages take a file",
     },
     Gated {
-        name: "Fonts, a character's bones, a camera's track and the list of every game type",
+        name: "A character's bones, a camera's track and the list of every game type",
         why: "their editors are not made for the page yet",
         instead: "h2studio has them, and Tools > Game type script opens one game type at a time",
     },
@@ -232,7 +232,7 @@ pub fn of_page(page: LinkPage) -> Option<&'static Gated> {
         LinkPage::Session | LinkPage::Rendering | LinkPage::Objects | LinkPage::Profiler => "What a running game is doing",
         LinkPage::Vr => "VR",
         LinkPage::Devices => "The game on a phone, a television, a headset or an Xbox",
-        LinkPage::Pose | LinkPage::Fonts => "Fonts, a character's bones, a camera's track and the list of every game type",
+        LinkPage::Pose => "A character's bones, a camera's track and the list of every game type",
         LinkPage::Extract => "Tags written out as files",
         LinkPage::Films => "Films and pictures of a game",
         LinkPage::Strings => "Words typed over a menu or a HUD of the game",
@@ -240,7 +240,7 @@ pub fn of_page(page: LinkPage) -> Option<&'static Gated> {
         LinkPage::History => "A package shared or played, and projects",
         LinkPage::GenerateLightmaps => "New baked light in a level",
         LinkPage::Training => "Matches and missions run with no picture, and bots that are trained",
-        LinkPage::Home | LinkPage::Guide | LinkPage::Games | LinkPage::Packages | LinkPage::Shortcuts | LinkPage::NewPicture | LinkPage::Settings | LinkPage::Kit => return None,
+        LinkPage::Home | LinkPage::Guide | LinkPage::Games | LinkPage::Packages | LinkPage::Shortcuts | LinkPage::NewPicture | LinkPage::Fonts | LinkPage::Settings | LinkPage::Kit => return None,
     })
 }
 

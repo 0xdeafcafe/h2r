@@ -20,8 +20,6 @@ mod effect;
 /// The browser build writes no files of a map's tags.
 #[cfg(feature = "native")]
 mod extract;
-/// The browser build has no files of fonts.
-#[cfg(feature = "native")]
 pub(in crate::ui) mod fonts;
 /// What it draws is drawn by the game's own code, as the menus are.
 #[cfg(any(feature = "native", feature = "web-screens"))]
@@ -163,6 +161,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(history::History::default()),
         #[cfg(feature = "web-screens")]
         Box::new(menus::Menus::default()),
+        Box::new(fonts::Fonts::default()),
         Box::new(tag::Tag::default()),
         Box::new(game_type::GameType::default()),
         Box::new(script::Scripts::default()),

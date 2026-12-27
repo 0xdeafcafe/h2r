@@ -314,6 +314,22 @@ impl Editor {
 
     pub fn playlists_came(&mut self, _name: &str, _bytes: &[u8]) {}
 
+    pub fn show_fonts(&mut self) {}
+
+    pub fn font_in_front(&self) -> bool {
+        false
+    }
+
+    pub fn save_font(&mut self) -> bool {
+        false
+    }
+
+    pub fn takes_font(_name: &str, _bytes: &[u8]) -> bool {
+        false
+    }
+
+    pub fn font_came(&mut self, _name: &str, _bytes: Vec<u8>) {}
+
     pub fn setup_in_front(&self) -> Option<&'static str> {
         None
     }
