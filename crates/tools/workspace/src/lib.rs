@@ -96,6 +96,7 @@ mod bitmap;
 mod bitmap_images;
 mod build;
 mod builders;
+pub mod bumps;
 pub mod card;
 pub mod cache;
 mod convert;

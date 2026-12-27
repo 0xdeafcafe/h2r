@@ -168,7 +168,7 @@ pub struct Painted<'a> {
 /// Whether [`encode_lod`] and [`encode_tiles`] write `format`: the colour
 /// formats of `FORMAT_TABLE` with known channels. The data formats (P8,
 /// bump, V8U8, G8B8) and the float formats are not pictures. `P8Bump` is
-/// written where it stands, by its table, and nothing is made one.
+/// written by its table ([`Planes::palette`]) and is not one of these.
 pub fn writable(format: tags::PixelFormat) -> bool {
     use tags::PixelFormat as P;
     matches!(
@@ -321,6 +321,16 @@ fn leans(p: &[u8]) -> [i32; 4] {
 fn number(palette: &[[u8; 4]; 256], p: &[u8]) -> u8 {
     let own = palette.iter().position(|e| e == p);
     own.map_or_else(|| nearest(palette, leans(p)), |n| n as u8)
+}
+
+/// `rgba`, directions, as an image that keeps them as numbers shows them:
+/// each is the one of `palette` that stands nearest.
+pub fn through_numbers(palette: &[[u8; 4]; 256], rgba: &[u8]) -> Vec<u8> {
+    let mut out = numbers(palette, rgba);
+    for p in out.as_chunks_mut::<4>().0 {
+        *p = palette[usize::from(p[0])];
+    }
+    out
 }
 
 /// `rgba`, directions, as their numbers in `palette`, in every channel.

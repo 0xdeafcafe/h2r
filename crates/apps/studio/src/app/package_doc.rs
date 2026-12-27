@@ -686,6 +686,7 @@ pub fn build(
                         .collect::<Vec<_>>()
                 );
                 r["bytes"] = json!(bytes.len());
+                r["notes"] = json!(report.notes);
                 r
             }
             Err(e) => row(true, vec![e]),

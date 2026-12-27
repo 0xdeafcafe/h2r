@@ -189,6 +189,10 @@ impl WebMachine {
             .map_err(|e| format!("default.xbe: {e:?}"))?
             .certificate
             .title_id;
+        // The packages' bumps are kept by the disc's own list of directions.
+        if let Err(why) = workspace::bumps::lend_from(&xbe_bytes) {
+            eprintln!("packages: bumps are kept whole: {why}");
+        }
         let store = Storage::new(title_id)?;
         if let Some(saves) = saves {
             store.restore(saves)?;

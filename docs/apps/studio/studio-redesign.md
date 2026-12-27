@@ -1016,10 +1016,12 @@ the same tag or override the same asset whole for maps that can meet.
 `h2 package check --store <data>/tags <dir>...` also names a file whose
 SHA-256 is a raw resource or a tag file of the store.
 `h2 package build <dir>...
---base <map> -o <out.map> [--map NAME] [--scope CLASS] [--no-lock]` runs
-the same checks, applies the packages to the base map and writes the
-result and each package's `package.lock`, then prints what was added,
-changed and overridden, and the cache key.
+--base <map> -o <out.map> [--map NAME] [--scope CLASS] [--no-lock]
+[--disc PATH]` runs the same checks, applies the packages to the base map
+and writes the result and each package's `package.lock`, then prints what
+was added, changed and overridden, what was kept otherwise than asked, and
+the cache key. `--disc` is the disc or `default.xbe` whose list of
+directions bumps are kept by, the default disc's without.
 
 ### How the game consumes packages
 

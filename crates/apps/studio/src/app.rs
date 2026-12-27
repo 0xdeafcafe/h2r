@@ -3231,6 +3231,8 @@ impl App {
                     },
                 };
                 self.session.scene_palette = self.install_retail_tables(exe);
+                // What is built here keeps bumps as the game does.
+                ::workspace::bumps::lend(self.bump_table());
                 // A level still loading from the source before is dropped.
                 self.loads.supersede("another source was opened");
                 self.source = Some(source);

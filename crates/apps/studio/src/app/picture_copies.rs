@@ -558,6 +558,7 @@ impl App {
     /// a stroke is painted, and on a smaller copy, it is what it was.
     pub fn own_kept(&mut self) -> Result<Kept, String> {
         let (stored, _) = self.own_stored()?;
+        let table = self.bump_table();
         let still = self.pixels.copy > 0 || self.picture_painting();
         let now = self.pixels.canvas().cloned().ok_or("no picture is open")?;
         let of_copy = self.pixels.copy > 0;
@@ -566,16 +567,26 @@ impl App {
             .own
             .as_mut()
             .ok_or("no picture that a package adds is in front")?;
+        // Whether there is a list of directions changes with the disc.
+        let numbers = stored.format == Some(PixelFormat::P8Bump);
+        let same = |was: &Canvas| was.bounds() == now.bounds() && now.changed_rect(was).is_empty();
         if let Some((was, how, kept)) = &own.facts
             && *how == stored
-            && (still || was.bounds() == now.bounds() && now.changed_rect(was).is_empty())
+            && (still || !numbers && same(was))
         {
             return Ok(*kept);
         }
         if of_copy {
             return Err("What it takes is worked out on the full size".into());
         }
-        let kept = kept_as([now.width(), now.height()], stored, &now.to_rgba())?;
+        // Its pixels are looked at only where they say the format.
+        let rgba = if stored.format.is_none() {
+            now.to_rgba()
+        } else {
+            Vec::new()
+        };
+        let size = [now.width(), now.height()];
+        let kept = kept_as(size, stored, &rgba, table.as_ref())?;
         own.facts = Some((now, stored, kept));
         Ok(kept)
     }
@@ -612,6 +623,11 @@ impl App {
         let said = stored.filter(|s| *s != usual);
         let now = said.unwrap_or(usual);
         now.suits([w, h])?;
+        if now.format == Some(PixelFormat::P8Bump) && !self.are_bumps(&own.tag, None, 0) {
+            return Err(
+                "only bumps, whose pixels are directions, are kept by the game's list".into(),
+            );
+        }
 
         let dir = package_dir(&self.data_root(), &own.package).map_err(|e| keep_words(&e))?;
         let flat = Canvas::from_rgba(w, h, &rgba).map_err(|e| e.to_string())?;

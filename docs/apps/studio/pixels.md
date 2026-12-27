@@ -55,6 +55,7 @@ What the builder makes of it:
 |---|---|---|
 | format | the tag's own when it holds the picture's alpha, the one asked for in Studio when one was | `<stem>.stored.toml`, else `Stored::usual` |
 | mips | as many as the tag has | every one its size allows, or none |
+| bumps | numbers into the game's list of directions where the tag's are, or whole when that was asked for; whole with no disc open (`workspace::bumps`) | numbers when they are called bumps, or whole; whole with no disc open |
 | a painted mip | `sources/<name>.copy<n>.png`, in the patch's `inputs` | `<stem>.copy<n>.png`, in the item's `inputs` |
 | the document's `format` (`pixels.mips`) | kept in the sidecar, not built | the same |
 

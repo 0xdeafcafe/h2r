@@ -935,14 +935,16 @@ fn sizes_a_format_refuses_are_named_and_change_nothing() {
             .contains("65535")
     );
     // data formats and floats are not written
-    for format in [
-        PixelFormat::P8,
-        PixelFormat::V8U8,
-        PixelFormat::G8B8,
-        PixelFormat::P8Bump,
-    ] {
+    for format in [PixelFormat::P8, PixelFormat::V8U8, PixelFormat::G8B8] {
         assert!(ask(&img, 16, 16, format).is_some(), "{format:?}");
     }
+    // bumps kept as numbers have no rows
+    assert!(ask(&img, 16, 16, PixelFormat::P8Bump).is_none());
+    assert!(
+        ask(&img, 20, 16, PixelFormat::P8Bump)
+            .unwrap()
+            .contains("no linear storage")
+    );
     // a cube stays square and a power of two
     let cube = image(PixelFormat::Argb8888, TagKind::Cube, [8, 8, 1], 0, SWZ, 1);
     assert!(
@@ -1068,6 +1070,68 @@ fn a_bump_image_is_written_by_the_numbers_of_its_directions() {
         .is_err(),
         "no table, no numbers"
     );
+}
+
+#[test]
+fn bumps_are_numbers_at_a_new_size_while_there_is_a_table() {
+    use crate::encode::through_numbers;
+    use crate::write::{made_as, suggest_format};
+
+    let mut palette = [[128u8, 128, 255, 255]; 256];
+    palette[20] = [218, 128, 218, 255];
+    let img = image(PixelFormat::P8Bump, TagKind::D2, [8, 8, 1], 3, SWZ, 1);
+    let near = [210, 130, 222, 255].repeat(16 * 16);
+    let planes = |table: bool| Planes {
+        width: 16,
+        height: 16,
+        depth: 1,
+        planes: &[&[]],
+        palette: table.then_some(&palette),
+    };
+    assert_eq!(
+        suggest_format(&planes(true), PixelFormat::P8Bump),
+        PixelFormat::P8Bump
+    );
+    assert_eq!(
+        suggest_format(&planes(false), PixelFormat::P8Bump),
+        PixelFormat::Argb8888
+    );
+    assert_eq!(
+        made_as(PixelFormat::P8Bump, [20, 16], true),
+        PixelFormat::Argb8888
+    );
+    assert_eq!(
+        made_as(PixelFormat::Dxt1, [20, 16], false),
+        PixelFormat::Dxt1
+    );
+
+    let r = Reshape {
+        width: 16,
+        height: 16,
+        format: PixelFormat::P8Bump,
+    };
+    let (new, _) = reshaped(&img, r).unwrap();
+    assert_eq!(new.wire.flags.0 & 0x1f, 1 | 4 | 8);
+    let plan = plan_image(
+        &Edit {
+            image: &img,
+            image_at: 0x4000,
+            planes: Planes {
+                planes: &[&near],
+                ..planes(true)
+            },
+            dirty: &[],
+            reshape: Some(r),
+        },
+        &mut ResourceFiles::new(),
+    )
+    .unwrap();
+    let d = read_back(&plan, 0x4000, &new);
+    assert_eq!(d.levels.len(), 5);
+    assert!(d.levels.iter().all(|l| l.rgba[0] == 20));
+    // One byte a texel: a quarter of whole directions.
+    assert_eq!(plan.appended[0].bytes.len(), 384);
+    assert_eq!(through_numbers(&palette, &near[..8]), palette[20].repeat(2));
 }
 
 #[test]

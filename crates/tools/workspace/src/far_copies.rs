@@ -9,6 +9,7 @@ use assets::encode::{Painted, Planes, encode_lod, made_level};
 use tags::Image;
 
 use crate::build::Cx;
+use crate::bumps::Table;
 
 /// An image's small copy in its record: its place in the region, its length,
 /// its format, its width, height and depth.
@@ -126,13 +127,15 @@ impl Small {
     }
 
     /// Puts it in the map for `image`, whose record is `record`, in the
-    /// format the image is kept in now. A copy cannot have rows with a gap
-    /// after them, so an image kept that way has none.
+    /// format the image is kept in now, bumps as numbers into `table`. A copy
+    /// cannot have rows with a gap after them, so an image kept that way has
+    /// none.
     pub(crate) fn keep(
         self,
         cx: &mut Cx<'_>,
         image: &Image,
         record: &mut [u8],
+        table: Option<&Table>,
     ) -> Result<(), String> {
         if image.is_linear() {
             record[RECORD].fill(0);
@@ -147,7 +150,7 @@ impl Small {
             height: self.height,
             depth: 1,
             planes: &[&self.rgba],
-            palette: None,
+            palette: table,
         };
         let bytes = encode_lod(&small, 0, &planes).map_err(|e| e.to_string())?;
         let mut far = Far::default();

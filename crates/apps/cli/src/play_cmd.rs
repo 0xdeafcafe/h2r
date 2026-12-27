@@ -1155,6 +1155,7 @@ pub(crate) fn run_with_theater(
         eprintln!("play: {} {} bots join as phantom peers", req.count, req.difficulty.name());
     }
     let xbe = timeline::launch::timed("read the XBE", || boot::read_xbe(&disc))?;
+    crate::lend_bumps(&xbe);
     let choice = match tier {
         Some(t) => t,
         None => boot::tier::Choice::from_env()?,

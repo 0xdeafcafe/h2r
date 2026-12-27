@@ -678,7 +678,8 @@ impl App {
             }
             let src = info.source.as_ref().ok_or("the image has no record")?;
             let asked = self.textures.reshape.get(&(tag, image)).copied();
-            let format = asked.map_or(assets::write::made_as(src.format), |r| r.format);
+            let format = asked.map_or(src.format, |r| r.format);
+            let format = assets::write::made_as(format, [w, h], self.bump_table().is_some());
             assets::write::reshaped(src, assets::write::Reshape { width: w, height: h, format }).map_err(|e| e.to_string())?;
             // A size asked for the save alone would be made of this one.
             if asked.is_some_and(|r| (r.width, r.height) != was) {

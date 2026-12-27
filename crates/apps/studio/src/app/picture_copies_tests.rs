@@ -245,6 +245,61 @@ fn a_picture_is_kept_another_way_and_the_usual_way_again() {
 }
 
 #[test]
+fn bumps_are_kept_by_the_games_list_or_whole() {
+    const BUMPS: &str = r"bitm:textures\moss_bump";
+    let numbers = Stored {
+        format: Some(PixelFormat::P8Bump),
+        copies: true,
+    };
+    let (_t, mut app, _) = moss("no-bumps", (8, 8));
+    let why = app.own_picture_keep(MOSS, Some(numbers)).unwrap_err();
+    assert!(why.contains("only bumps"), "{why}");
+    assert!(app.bumps_by_number().is_none() && app.bitmap_both_ways([64, 32]).is_err());
+
+    let (t, mut app) = (Temp::new("bumps"), App::new());
+    app.set_data_root(t.0.join("data"));
+    app.session.scene_palette = None;
+    let leans = [200, 128, 200, 255].repeat(64);
+    let doc = app
+        .own_picture_new("mine", r"textures\moss_bump", (8, 8), &leans)
+        .unwrap();
+    app.own_picture_show(doc).unwrap();
+    // With no disc open they are whole, and it says why.
+    let kept = app.own_kept().unwrap();
+    assert_eq!((kept.format, kept.copies), (PixelFormat::Argb8888, 3));
+    let why = app.bumps_by_number().unwrap().unwrap_err();
+    assert!(why.contains("no disc is open"), "{why}");
+    assert_eq!(app.bitmap_both_ways([64, 32]).unwrap_err(), why);
+
+    let mut words = [0xff80_80ff_u32; 256];
+    words[20] = 0xffda_80da;
+    app.session.scene_palette = Some(words.into());
+    assert_eq!(app.own_stored().unwrap(), (numbers, false));
+    let kept = app.own_kept().unwrap();
+    assert_eq!((kept.format, kept.copies), (PixelFormat::P8Bump, 3));
+    // One ball leans the nearest way in the list, the other as painted.
+    let pair = app.bitmap_both_ways([64, 32]).unwrap();
+    assert_eq!((pair.width, pair.height), (64, 32));
+    let differs = pair.rgba.chunks_exact(64 * 4).any(|row| {
+        let (left, right) = row.split_at(32 * 4);
+        left != right
+    });
+    assert!(differs);
+    let tall = app.bitmap_both_ways([32, 64]).unwrap();
+    assert_eq!((tall.width, tall.height), (32, 64));
+
+    let whole = Stored {
+        format: Some(PixelFormat::Argb8888),
+        ..numbers
+    };
+    let kept = app.own_picture_keep(BUMPS, Some(whole)).unwrap();
+    assert_eq!((kept.format, kept.copies), (PixelFormat::Argb8888, 3));
+    assert_eq!(t.inputs(), ["bitmaps/moss_bump.stored.toml"]);
+    app.own_picture_keep(BUMPS, Some(numbers)).unwrap();
+    assert_eq!(t.inputs(), [""; 0], "it is the usual way");
+}
+
+#[test]
 fn a_side_that_is_no_power_of_two_is_kept_whole() {
     let (t, mut app, _) = moss("uneven", (6, 4));
     assert_eq!(app.own_stored().unwrap(), (Stored::WHOLE, false));

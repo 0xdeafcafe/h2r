@@ -51,6 +51,7 @@ pub(crate) static HELP: Help = Help {
                 ("--map <NAME>", "the map the packages are for (default: the base file's name)"),
                 ("--scope <SCOPE>", "multiplayer, campaign, mainmenu or shared"),
                 ("--no-lock", "do not write each package's package.lock"),
+                ("--disc <PATH>", "the disc or default.xbe whose list of directions bumps are kept by (default: the disc h2 plays, when there is one)"),
             ],
         ),
     ],
@@ -81,6 +82,7 @@ struct Args {
     scope: Option<String>,
     no_lock: bool,
     store: Option<PathBuf>,
+    disc: Option<PathBuf>,
 }
 
 fn parse(args: Vec<String>, building: bool) -> Result<Args> {
@@ -98,6 +100,7 @@ fn parse(args: Vec<String>, building: bool) -> Result<Args> {
             "--map" if building => out.map = Some(value("--map")?),
             "--scope" if building => out.scope = Some(value("--scope")?),
             "--no-lock" if building => out.no_lock = true,
+            "--disc" if building => out.disc = Some(value("--disc")?.into()),
             "--store" if !building => out.store = Some(value("--store")?.into()),
             "-h" | "--help" => HELP.exit(),
             s if s.starts_with('-') => return Err(HELP.unknown(s)),
@@ -219,7 +222,26 @@ fn scope_of(word: &str) -> Result<MapScope> {
     })
 }
 
+/// Has what is built keep bumps by the list of directions of the game's
+/// program on `disc`, or on the default one when that has it.
+fn lend_bumps(disc: Option<&Path>) -> Result<()> {
+    let lend = |path: &Path| -> Result<()> {
+        let exe = crate::load_xbe(path)?;
+        workspace::bumps::lend_from(&exe).map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))
+    };
+    match (disc, crate::default_disc()) {
+        (Some(path), _) => lend(path).context("--disc gives no list of directions"),
+        // A build with none says what it did in its place.
+        (None, Ok(path)) => {
+            let _ = lend(&path);
+            Ok(())
+        }
+        (None, Err(_)) => Ok(()),
+    }
+}
+
 fn build_cmd(args: Args) -> Result<()> {
+    lend_bumps(args.disc.as_deref())?;
     let r = read(&args.dirs, args.store.as_deref())?;
     // A missing or stale lock is what this command writes; the rest stops it.
     let blocking: Vec<&String> = r
@@ -276,6 +298,9 @@ fn build_cmd(args: Args) -> Result<()> {
     }
     for o in &report.overrides {
         println!("override {o}");
+    }
+    for n in &report.notes {
+        println!("note {n}");
     }
     println!(
         "{} for {} ({}): {} bytes, key {key}",

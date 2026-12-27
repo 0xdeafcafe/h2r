@@ -590,7 +590,9 @@ the window and the API stay one path.
   height?, format?}` ask for a new size and/or format (`dxt1`,
   `argb8888`, ...) for an image, or `auto` (the format it has when that
   holds the painted alpha, else `dxt1` or `dxt5`, or a linear format at a
-  size DXT refuses), refused at once when a save would refuse it;
+  size DXT refuses; bumps are `p8bump`, one byte a pixel into the game's
+  list of directions, or `argb8888` where they cannot be), refused at once
+  when a save would refuse it, as `p8bump` is for a picture of colour;
   `bitmap.image.add {bitmap, from?, size?, format?}` appends an image
   after the bitmap's last, its record copied from image `from` (default
   0; a 2D image) at `size` and `format` or the source's, its pixels

@@ -654,9 +654,23 @@ fn bumps_kept_as_numbers_are_painted_as_directions() {
     assert_eq!([&v["bumps"], &v["layers"][0]["relief"], &v["layers"][1]["relief"]], [true, false, true].map(Value::from).each_ref(), "{v}");
     let v = call(&mut api, &mut app, m::PIXELS_LAYER, json!({"op": "set", "relief": false}));
     assert_eq!(v["layers"][1]["relief"], false);
-    // At another size it is whole directions.
+    // Both ways it can be kept are seen on two balls.
+    let v = call(&mut api, &mut app, m::BITMAP_PREVIEW, json!({"both": true, "size": [96, 48]}));
+    assert_eq!([&v["both"], &v["width"], &v["height"]], [&json!("across"), &json!(96), &json!(48)]);
+    let one = call(&mut api, &mut app, m::BITMAP_PREVIEW, json!({"size": [96, 48]}));
+    assert!(one["both"].is_null() && one["sha"] != v["sha"]);
+    assert!(api.call(&mut app, m::BITMAP_PREVIEW, json!({"both": true, "mode": "game"})).is_err());
+
+    // At another size it is numbers still, and whole when that is asked for.
+    use ::tags::PixelFormat;
     call(&mut api, &mut app, m::BITMAP_RESHAPE, json!({"bitmap": BUMPS, "width": 8, "height": 8}));
-    assert_eq!(app.textures.wanted(tag, 0).unwrap().format, ::tags::PixelFormat::Argb8888);
+    assert_eq!(app.textures.wanted(tag, 0).unwrap().format, PixelFormat::P8Bump);
+    call(&mut api, &mut app, m::BITMAP_RESHAPE, json!({"bitmap": BUMPS, "format": "argb8888"}));
+    assert_eq!(app.textures.wanted(tag, 0).unwrap().format, PixelFormat::Argb8888);
+    call(&mut api, &mut app, m::BITMAP_RESHAPE, json!({"bitmap": BUMPS, "format": "auto"}));
+    assert_eq!(app.textures.wanted(tag, 0).unwrap().format, PixelFormat::P8Bump);
+    // A picture of colour is not.
+    assert!(api.call(&mut app, m::BITMAP_RESHAPE, json!({"bitmap": FLOOR, "format": "p8bump"})).is_err());
 }
 
 /// A stroke on the colour that is asked to sinks into the bumps of the same

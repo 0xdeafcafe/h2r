@@ -645,6 +645,9 @@ impl PackageRewrite {
             }
         }
         let built = built.expect("built above");
+        for note in &built.report.notes {
+            eprintln!("packages: {name}: {note}");
+        }
         let overlay = built.overlay;
         let receipt = Receipt {
             key,

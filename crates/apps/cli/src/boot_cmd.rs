@@ -316,6 +316,7 @@ pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
         }
     }
     let xbe = boot::read_xbe(&disc)?;
+    crate::lend_bumps(&xbe);
     use boot::tier::{Choice, Tier};
     let choice = match tier {
         Some(t) => t,

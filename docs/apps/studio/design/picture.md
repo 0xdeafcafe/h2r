@@ -317,7 +317,7 @@ paint.
 | Opened from | A tag, a list, the World | The package's list, the New page. No level has to be open |
 | Kept | A layer over the disc's own | Whole, as `sources/<name>.png` and its layers |
 | Its size | One the game takes. **Size** makes every layer that large as one step, and what is painted from then on is as fine. The open map and the running game show it at the size it had until the level is built | Any, up to what the game takes |
-| Smaller copies, kind | The kind it has, or the one asked for | What suits it, and every smaller copy its size allows ([How it is kept](#how-it-is-kept)) |
+| Smaller copies, kind | The kind it has, or the one asked for | What suits it (bumps: in 256 ways), and every smaller copy its size allows ([How it is kept](#how-it-is-kept)) |
 | In the game | As it is painted, when it runs beside Studio | Once a level is built with the package |
 
 The New page makes the second kind. **Start from one in the game** takes that
@@ -350,6 +350,25 @@ A picture that a package adds says how it is kept, in the Picture band:
 | Kept as | **What suits it**, the smallest kind that holds all it has, or one that is picked |
 | Smaller copies | On or off. What was painted on them is there when they are on again |
 | Takes | What all of it takes of a level's memory |
+
+Bumps have two ways, for blocks of four colours show on them:
+
+| Kept as | Each pixel | Suits |
+|---|---|---|
+| **Bumps, in 256 ways** | One byte: the nearest way in the game's list of 256 directions, as the game's own are | Nearly all. Usual |
+| **Bumps, whole** | Four bytes: just as it is painted | A smooth slope that shows steps |
+
+What is painted stays whole in the package either way. **Show both** puts the
+two on balls beside each other in the Preview, in the same light and with a
+shine, where steps show first (`app::bitmap_preview::both`). It goes when the
+picture is put on something else.
+
+The list is in the game's program, so on the player's disc. Whoever opens the
+disc lends it to the builders (`workspace::bumps::lend`), and it is written
+nowhere. A level built with no disc open keeps bumps whole and says so, on the
+page and in what the build prints. The id of a level whose packages may have
+such a picture has the list's hash: every process that hosts or joins a game
+lends it.
 
 It is said at once, with no Save. Usually that is **What suits it** with its
 smaller copies; the interface's (`ui`, `hud`, `font`) and a picture with a side

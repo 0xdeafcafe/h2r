@@ -135,6 +135,7 @@ fn format_id(f: PixelFormat) -> Option<u16> {
         Dxt1 => 14,
         Dxt3 => 15,
         Dxt5 => 16,
+        P8Bump => 17,
         _ => return None,
     })
 }
@@ -148,11 +149,12 @@ pub fn compressed(f: PixelFormat) -> bool {
 /// record say so (offsets in the record): size, format, the storage flags (compressed, swizzled or
 /// linear, power of two) and the mip count. Mips stay a full chain when the
 /// image had mips, else none; a size that is not a power of two is linear
-/// (no mips), as the hardware needs. The image's depth, kind, LOD pointers
-/// and everything else are kept.
+/// (no mips), as the hardware needs. Bumps kept as numbers have no linear
+/// storage. The image's depth, kind, LOD pointers and everything else are
+/// kept.
 pub fn reshaped(image: &Image, r: Reshape) -> Result<(Image, Vec<(u32, Vec<u8>)>)> {
     let id = format_id(r.format)
-        .filter(|_| writable(r.format))
+        .filter(|_| writable(r.format) || r.format == PixelFormat::P8Bump)
         .ok_or_else(|| Error::UnsupportedFormat(format!("{:?} (not written)", r.format)))?;
     let (w, h) = (
         u16::try_from(r.width).map_err(|_| invalid("width over 65535"))?,
@@ -192,6 +194,9 @@ pub fn reshaped(image: &Image, r: Reshape) -> Result<(Image, Vec<(u32, Vec<u8>)>
         2
     } else if linear {
         16
+    } else if r.format == PixelFormat::P8Bump {
+        // Its texels are numbers into a table: palettised, as the disc has it.
+        4 | 8
     } else {
         8
     };
@@ -262,12 +267,14 @@ fn holds_alpha(format: PixelFormat, alpha: AlphaUse) -> bool {
     }
 }
 
-/// The format a picture of `format` is made again in when it cannot stay
-/// where it is, at another size or in another file: its own, or whole
-/// directions for bumps kept as numbers.
-pub fn made_as(format: PixelFormat) -> PixelFormat {
+/// The format a picture asked for in `format` is made in, `width` by
+/// `height`: its own. Bumps kept as numbers take the game's table of them
+/// (`table`: it is there) and sides that are powers of two, and are whole
+/// directions without.
+pub fn made_as(format: PixelFormat, [width, height]: [u32; 2], table: bool) -> PixelFormat {
+    let can = table && width.is_power_of_two() && height.is_power_of_two();
     match format {
-        PixelFormat::P8Bump => PixelFormat::Argb8888,
+        PixelFormat::P8Bump if !can => PixelFormat::Argb8888,
         other => other,
     }
 }
@@ -279,7 +286,8 @@ pub fn made_as(format: PixelFormat) -> PixelFormat {
 ///   are masks and greys on purpose.
 /// * A side that is not a power of two (or a volume that is not) cannot be
 ///   DXT or swizzled: it gets `X8R8G8B8` when opaque, else `A8R8G8B8`.
-/// * Bumps kept as numbers become whole directions, `A8R8G8B8`: blocks of
+/// * Bumps kept as numbers stay so where `planes` have the table of them,
+///   and are whole directions, `A8R8G8B8`, without ([`made_as`]): blocks of
 ///   four colours show on them.
 /// * Otherwise opaque and cut-out pictures take DXT1 and blended ones
 ///   DXT5.
@@ -293,7 +301,11 @@ pub fn suggest_format(planes: &Planes, current: PixelFormat) -> PixelFormat {
         return current;
     }
     if current == PixelFormat::P8Bump {
-        return made_as(current);
+        return made_as(
+            current,
+            [planes.width, planes.height],
+            planes.palette.is_some(),
+        );
     }
     let alpha = alpha_use(planes);
     let pow2 = planes.width.is_power_of_two()

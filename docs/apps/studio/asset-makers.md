@@ -95,7 +95,7 @@ measured features. Keep records the source and result in the package.
 
 The original's pixels never reach a generator: the job has no reference, the brief is words and numbers, and the original's PNG and the sheet live under `<data>/reference/make/<set>/`, where a briefed job refuses any file (`ai.disc_upload`). The sheet is for the owner's eyes.
 
-Keep writes what `import.bitmap` writes: a picture kept the usual way ([picture.md](design/picture.md#how-it-is-kept)), compressed with its mips where its size allows. The original's format and mips are in the provenance; `pixels.keep` gives the new one others.
+Keep writes what `import.bitmap` writes: a picture kept the usual way ([picture.md](design/picture.md#how-it-is-kept)), compressed with its mips where its size allows, bumps as the game keeps them. The original's format and mips are in the provenance; `pixels.keep` gives the new one others.
 
 ## Make with code (`make.code.*`)
 
