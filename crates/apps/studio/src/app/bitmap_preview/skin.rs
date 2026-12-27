@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use bitmap_edit::unwrap::{self, FaceName, Lay, Line, Lines, Unwrap};
-use bitmap_edit::{MeshFace, MeshHit, MeshMap};
+use bitmap_edit::{Mask, MeshFace, MeshHit, MeshMap};
 use scenario_edit::geometry::{self, Camera};
 
 use super::shared::Shared;
@@ -206,6 +206,52 @@ impl Skin {
         let uv = [pixel[0] / size[0], pixel[1] / size[1]];
         let last = last.map(|n| n as usize);
         self.unwrap.next_at(uv, OURS, last).map(|n| n as u32)
+    }
+
+    /// Every face that lies at `pixel` of the picture, on whichever copy of
+    /// it. In the padding round a piece they are the piece's.
+    fn faces_at(&self, pixel: [f32; 2]) -> Vec<u32> {
+        let size = [self.map.width(), self.map.height()];
+        let there = |at: [f32; 2]| -> Vec<u32> {
+            let uv = std::array::from_fn(|k| at[k] / size[k] as f32);
+            self.unwrap.all_at(uv, OURS).map(|n| n as u32).collect()
+        };
+        let on = there(pixel);
+        if !on.is_empty() {
+            return on;
+        }
+        let [x, y] = std::array::from_fn(|k| {
+            (pixel[k].floor() as i64).rem_euclid(i64::from(size[k])) as u32
+        });
+        let home = self.map.home_of(x, y);
+        home.map_or_else(Vec::new, |(x, y)| there([x as f32 + 0.5, y as f32 + 0.5]))
+    }
+
+    /// The pixels that a stroke which begins on one of `faces` may paint:
+    /// those of the pieces they are in. `None` when there are none.
+    pub(crate) fn cover(&self, faces: &[u32]) -> Result<Option<Mask>, String> {
+        let pieces: BTreeSet<u32> = faces
+            .iter()
+            .filter_map(|n| self.unwrap.piece_of(*n as usize))
+            .collect();
+        if pieces.is_empty() {
+            return Ok(None);
+        }
+        let all = pieces
+            .iter()
+            .flat_map(|p| self.unwrap.piece(*p))
+            .map(|n| n as u32);
+        self.map.cover_of(all).map(Some).map_err(|e| e.to_string())
+    }
+
+    /// [`Skin::cover`] of what lies at `pixel`, and with `mirror` at the
+    /// same place on the other side of the picture's middle too.
+    pub(crate) fn cover_at(&self, pixel: [f32; 2], mirror: bool) -> Result<Option<Mask>, String> {
+        let mut on = self.faces_at(pixel);
+        if mirror {
+            on.extend(self.faces_at([self.map.width() as f32 - pixel[0], pixel[1]]));
+        }
+        self.cover(&on)
     }
 
     /// The faces of the piece `n` is in, or `n` alone.
@@ -482,10 +528,61 @@ impl App {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     const SIZE: [u32; 2] = [200, 200];
+
+    /// Has the picture in front worn by two sheets that lie apart: one shows
+    /// its left half and one its right, each a piece of its own.
+    pub(crate) fn wear_halves(app: &mut App) {
+        let mut mesh = Mesh::default();
+        for (at, from) in [(0.0, 0.0), (3.0, 0.5)] {
+            let ends = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+            mesh.quad(
+                ends.map(|[x, y]| [at + x, y, 0.0]),
+                ends.map(|[x, y]| [from + x * 0.5, y]),
+            );
+        }
+        let tag = app.pixels.tag.clone().unwrap();
+        let (key, _) = app.skin_job(&tag).unwrap();
+        let skin = Skin::new(&mesh, &[], key.2).unwrap();
+        assert_eq!(skin.unwrap.pieces(), 2);
+        app.bitmap_preview.skin = Some((key, Ok(Arc::new(skin))));
+    }
+
+    /// A stroke's piece is found from the pixel it begins at, in the padding
+    /// round it too, and with the mirror from the other side as well.
+    #[test]
+    fn a_piece_is_found_from_a_pixel_of_it_or_beside_it() {
+        let mut mesh = Mesh::default();
+        for at in [0.25, 0.75] {
+            let ends = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+            mesh.quad(
+                ends.map(|[x, y]| [at * 9.0 + x, y, 0.0]),
+                ends.map(|[x, y]| [at - 0.0625 + x * 0.125, 0.25 + y * 0.5]),
+            );
+        }
+        let skin = Skin::new(&mesh, &[], [64, 64]).unwrap();
+        let held = |at, mirror| {
+            let cover = skin.cover_at(at, mirror).unwrap();
+            cover.map(|m| [16, 48].map(|x| m.value(x, 32) > 0))
+        };
+        assert_eq!(held([16.5, 32.5], false), Some([true, false]));
+        assert_eq!(
+            held([10.5, 32.5], false),
+            Some([true, false]),
+            "its padding"
+        );
+        assert_eq!(
+            held([48.5 + 64.0, 32.5], false),
+            Some([false, true]),
+            "another copy"
+        );
+        assert_eq!(held([16.5, 32.5], true), Some([true, true]));
+        assert_eq!(held([32.5, 2.5], false), None);
+        assert!(skin.cover(&[]).unwrap().is_none());
+    }
 
     /// Seen from in front, the middle of a box's near face is the middle of
     /// the picture, and a point beside the box meets nothing.

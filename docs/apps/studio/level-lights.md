@@ -220,10 +220,10 @@ bumps, its shine. Nothing is read again for it
 (`object_picture::painted`): the painted pixels are put as a save would store
 them, decoded for each stage that samples them and written over the
 textures of the read. While a stroke is long the writes take half of the time
-at most. Undo and Discard write the stored pixels back. Paint that is saved
-stays on it until the object is read again from the map as it is then. A
-picture that is
-painted at a size or in a format the level does not have it in, a cube and a
+at most. Undo and Discard write the stored pixels back. An image that is added
+to a picture, a frame of a run, is in the map the object is read from
+(`App::grown_shown_map`), so adding one or taking it back reads the object
+again; painting on it does not. A picture that is painted at a size or in a format the level does not have it in, a cube and a
 volume show once they are saved, and the foot of the picture says so of the
 first two. A part whose shader came from Halo 1 or Halo 3 shows its paint once
 it is saved. So does the shadow of a cut-out part, a grille or a leaf, whose

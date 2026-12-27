@@ -9,7 +9,7 @@ use scenario_edit::fixture;
 use super::hand::Hold;
 use super::*;
 use crate::app::Action;
-use crate::app::bitmap_preview::{Shape, Subject};
+use crate::app::bitmap_preview::{Shape, Subject, wear_halves};
 use crate::app::shell::LinkPage;
 use crate::app::textures::BitmapAction;
 use crate::app::{tag_api, tag_tests};
@@ -413,6 +413,41 @@ fn a_stroke_on_what_wears_it_goes_into_the_picture() {
     assert!(!painted(&app));
 }
 
+/// The brush is wider than the picture, whose two halves are pieces of their
+/// own: held to the piece it paints the half it began in, on either side.
+#[test]
+fn a_stroke_stays_inside_the_piece_it_began_in() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("piece");
+    let (mut app, mut h) = opened(&dir);
+    let halves = |app: &App| [0, 3].map(|x| shown(app, [x, 1]) != WAS);
+    let (left, right) = (pixel(&h, 0.0, 1.0), pixel(&h, 3.0, 1.0));
+    drag(&mut h, &mut app, &left, &left);
+    assert_eq!(halves(&app), [true, true], "it is off to start");
+    assert!(app.pixels_undo(false).unwrap());
+
+    click(&mut h, &mut app, "tools-picture>###picture-piece");
+    assert!(app.pixels.one_piece);
+    for _ in 0..200 {
+        frames(&mut h, &mut app, 1);
+        if app.bitmap_skin().is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    for (from, to, after) in [(&left, &right, [true, false]), (&right, &left, [false, true])] {
+        wear_halves(&mut app);
+        frames(&mut h, &mut app, 2);
+        drag(&mut h, &mut app, from, to);
+        assert_eq!(halves(&app), after);
+        assert!(app.pixels_undo(false).unwrap());
+        assert_eq!(halves(&app), [false, false]);
+    }
+    click(&mut h, &mut app, "tools-picture>###picture-piece");
+    drag(&mut h, &mut app, &left, &right);
+    assert_eq!(halves(&app), [true, true]);
+}
+
 /// Beside the picture stands what wears it, over a list of all that does.
 /// A face picked on either is one that can be looked at.
 #[test]
@@ -736,7 +771,7 @@ fn the_disc_s_picture_stays_and_what_is_lifted_from_it_moves() {
     let dir = Temp::new("move");
     let (mut app, ..) = tag_tests::app_with_registry(&dir.0, fixture::fixture_with_textured_bsp(), tags::registry::Registry::builtin());
     app.pixels_open(FLOOR, None).unwrap();
-    let how = |app: &App| How { see: See::Colour, over: None, copy: 0, around: false, grid: false, mask: false, disc: is_disc(app), cut: None, lies: &[], picks: false, off: None };
+    let how = |app: &App| How { see: See::Colour, over: None, copy: 0, around: false, grid: false, mask: false, disc: is_disc(app), cut: None, lies: &[], picks: false, within: Within::Anywhere, off: None };
     let disc = how(&app);
     assert!(disc.disc);
     assert!(sheet::shift_layer(&mut app, &disc, None, [1.0, 0.0]).is_err());

@@ -40,7 +40,7 @@ use self::layers::{Layers, is_disc};
 use self::make::Make;
 use self::preview::Preview;
 use self::see::{Over, See};
-use self::sheet::{How, Sheet};
+use self::sheet::{How, Sheet, Within};
 use self::stripe::{Bands, Pointer, Way};
 use self::tools::Said;
 use self::wrap::{Of, Wrap};
@@ -494,7 +494,8 @@ impl Picture {
         }
         let sides = self.sides(cx.app);
         let stripes = self.hand.hold == Hold::Stripe;
-        if stripes && sides == Sides::Flat {
+        let held = cx.app.pixels.one_piece && self.hand.hold.strokes();
+        if (stripes || held) && sides == Sides::Flat {
             self.wrap.wears(cx);
         }
         self.bands.follow(cx.app, &mut self.hand, &mut self.run, self.wrap.skin());
@@ -509,6 +510,7 @@ impl Picture {
             cut: tag.and_then(|tag| self.frames.cut(cx.app, tag, self.at)),
             lies: &[],
             picks: self.wrap.picks(),
+            within: if held { self.wrap.within() } else { Within::Anywhere },
             off: self.off.as_deref().or(self.wrap.holds()),
         };
         if !self.sheet.busy() && !self.bands.busy() {

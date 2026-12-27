@@ -76,6 +76,8 @@ wrote to the same picture, and is no step.
 `end_stroke` or `cancel_stroke`. Until it ends, every other edit is refused
 with `Error::Busy`. After `keep_cover`, `take_cover` has what the stroke
 covered, and `put_through` puts a colour on another picture as far as that.
+`hold_stroke` has the next stroke stay inside a mask as well as the
+selection; `MeshMap::cover_of` makes the one of some of a model's faces.
 
 | Setting | Means |
 |---|---|
