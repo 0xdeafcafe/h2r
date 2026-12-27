@@ -64,6 +64,40 @@ pub enum Lay {
 /// A line on a picture.
 pub type Line = [[f32; 2]; 2];
 
+/// `lines` in the pixels of a picture of `size`.
+pub fn in_pixels(lines: &[Line], size: [u32; 2]) -> Vec<Line> {
+    let to = |p: [f32; 2]| [p[0] * size[0] as f32, p[1] * size[1] as f32];
+    lines.iter().map(|l| l.map(to)).collect()
+}
+
+/// What the faces show, to see how the picture lies on them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Look {
+    /// The picture.
+    #[default]
+    Own,
+    /// Squares in its place ([`checker`]).
+    Checker,
+    /// How far each stretches it ([`stretch_colour`]).
+    Stretch,
+}
+
+impl Look {
+    pub const ALL: [Look; 3] = [Look::Own, Look::Checker, Look::Stretch];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Look::Own => "own",
+            Look::Checker => "checker",
+            Look::Stretch => "stretch",
+        }
+    }
+
+    pub fn parse(id: &str) -> Option<Look> {
+        Self::ALL.into_iter().find(|l| l.id() == id)
+    }
+}
+
 /// The faces of what wears a picture, laid out.
 #[derive(Clone, Debug, Default)]
 pub struct Unwrap {
@@ -188,6 +222,48 @@ impl Unwrap {
     /// The first of [`Unwrap::all_at`].
     pub fn at(&self, uv: [f32; 2], material: u32) -> Option<usize> {
         self.all_at(uv, material).next()
+    }
+
+    /// The one of [`Unwrap::all_at`] that comes after `last`, and after the
+    /// last of them the first again: a press at one place goes through
+    /// every face that lies there. The first when `last` lies elsewhere.
+    pub fn next_at(&self, uv: [f32; 2], material: u32, last: Option<usize>) -> Option<usize> {
+        let mut there = self.all_at(uv, material);
+        let first = there.next()?;
+        let mut all = std::iter::once(first).chain(there);
+        let after = all.any(|n| Some(n) == last).then(|| all.next()).flatten();
+        Some(after.unwrap_or(first))
+    }
+
+    /// Where the corners of the triangle `face` lie on the first copy of the
+    /// picture ([`Lay::OnPicture`]).
+    pub fn on_picture(&self, face: usize) -> Option<[[f32; 2]; 3]> {
+        let uv = self.faces.get(face)?.uv;
+        Some(moved(uv, copy_of(&uv)))
+    }
+
+    /// The lines round `faces` on the model: the sides that only one of
+    /// them has.
+    pub fn on_model(&self, faces: impl IntoIterator<Item = usize>) -> Vec<[[f32; 3]; 2]> {
+        let mut seen: HashMap<[[i64; 3]; 2], (usize, u32)> = HashMap::new();
+        let mut lines = Vec::new();
+        for f in faces.into_iter().filter_map(|n| self.faces.get(n)) {
+            for k in 0..3 {
+                let line = [f.at[k], f.at[(k + 1) % 3]];
+                let [a, b] = line.map(key_at);
+                let of = seen.entry(ordered(a, b)).or_insert_with(|| {
+                    lines.push(line);
+                    (lines.len() - 1, 0)
+                });
+                of.1 += 1;
+            }
+        }
+        let mut alone = vec![false; lines.len()];
+        for (at, times) in seen.into_values() {
+            alone[at] = times == 1;
+        }
+        let kept = lines.into_iter().zip(alone);
+        kept.filter_map(|(l, alone)| alone.then_some(l)).collect()
     }
 
     /// The lines of `material` on its picture, each once.

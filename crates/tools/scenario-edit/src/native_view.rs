@@ -2599,6 +2599,7 @@ pub mod animate;
 pub mod code;
 pub mod preview;
 pub mod sketch;
+pub mod surface;
 
 #[cfg(test)]
 mod tests;

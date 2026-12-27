@@ -109,10 +109,14 @@ one face.
 | Call | Answers |
 |---|---|
 | `at`, `all_at` | the face at a place of the picture, on any copy of one that repeats |
+| `next_at` | the same, and the next one there each time it is asked with the last |
 | `index_of`, `piece_of`, `piece` | a face by its name, and the piece it hangs together with |
 | `outline`, `face_outline`, `piece_outline` | the lines to draw, round every face or round each piece, on the picture (`Lay::OnPicture`) or where the corners say (`Lay::AsItIs`) |
+| `on_picture`, `on_model` | one face's corners on the picture, and the lines round some faces on the model |
+| `in_pixels` | those lines of a picture of one size |
 | `stretches`, `stretch_colour` | how much wider or narrower each face's pixels are than the usual, and a colour for it |
 | `checker` | squares to lay in the picture's place |
+| `Look` | which of the three is drawn: its own pixels, squares, or the stretch |
 
 Faces hang together where they share an edge on the model and that edge has
 one place on the picture.

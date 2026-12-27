@@ -297,16 +297,24 @@ impl MeshMap {
         let laid: Vec<Option<Face>> = faces.iter().map(|f| Face::new(f, w, h)).collect();
 
         let mut known = vec![false; width as usize * height as usize];
+        let mut left = known.len();
         let (mut flat, mut solid) = (0.0f64, 0.0f64);
         for f in laid.iter().flatten() {
             let area = dot(cross(sub(f.p[1], f.p[0]), sub(f.p[2], f.p[0])), f.normal);
             solid += area;
             flat += area * f.scale * f.scale;
+            // Ground a picture repeats over is thousands of faces with every
+            // pixel on each: once all are known the rest say nothing new.
+            if left == 0 {
+                continue;
+            }
             let ([x0, y0], [x1, y1]) = f.pixels();
             for y in y0..y1 {
                 for x in x0..x1 {
-                    if f.holds(x, y) {
-                        known[pixel(width, height, x, y) as usize] = true;
+                    let at = pixel(width, height, x, y) as usize;
+                    if !known[at] && f.holds(x, y) {
+                        known[at] = true;
+                        left -= 1;
                     }
                 }
             }

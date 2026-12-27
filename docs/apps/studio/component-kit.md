@@ -235,7 +235,8 @@ short shows its whole name.
 | [Timeline](#the-timeline) | Goes there, or picks | Moves, trims, scrubs | Space, K, J, L, `,` and `.` |
 | [Strip of bars](#the-strip-of-bars) | Picks a bar | Picks as it goes | Left and Right a bar, Home, End |
 | Stage: a picture looked round | Answers where, so a screen can pick what is there | Turns it; the wheel goes nearer | Arrows turn, `+` and `-` go nearer and further |
-| Flat picture (`easel::Easel`): one that is painted on | Answers the pixel, for the tool in hand | The tool's; with Space or the middle button it moves the picture | The wheel zooms on the pointer; `+` and `-` zoom, the arrows move it. `Mark::Wires` draws lines over it, as a skin's outline |
+| Flat picture (`easel::Easel`): one that is painted on | Answers the pixel, for the tool in hand | The tool's; with Space or the middle button it moves the picture | The wheel zooms on the pointer; `+` and `-` zoom, the arrows move it. `Mark::Wires` draws lines over it, `Mark::Tints` faces in colours |
+| [What a picture lies on](#what-a-picture-lies-on) | | | |
 | Curve value: its line and its number | On the line opens the curve under it | On the number scales the whole curve; Shift finer | Return opens, Up and Down scale |
 | A day as a line (`day::DayLine`): the sun's height over the hours, on a sky as light as it is then | Sets the hour | Sets the hour, by five minutes | Left and Right a quarter of an hour |
 | [Over a picture](#over-a-picture) | | | |
@@ -321,6 +322,24 @@ zoom, the pan, whether it snaps) and does what each `Hit` asks.
 A drag snaps to the edges and middles of the other parts, of the frames and of
 the picture. The wheel and a pinch zoom, a middle drag or Space pans, F fits
 and 0 shows its own size.
+
+## What a picture lies on
+
+`Unwrapped` (`crates/apps/studio/src/ui/kit/unwrap.rs`) draws how a picture
+is laid on a model, over that picture on an `easel::Easel`. The page reads it
+with `bitmap_edit::unwrap::Unwrap`
+([picture-document.md](../../tools/bitmap-edit/picture-document.md#how-it-lies-on-a-model)),
+gives the lines in the picture's pixels, and puts `marks` on its easel.
+
+| In `Ways`, kept by the page | Its switch in `tools` |
+|---|---|
+| `lines`, `every` | The outline, round each piece or round every face |
+| `look` | The picture, squares in its place, or each face coloured by its stretch |
+| `picks`, `whole` | A press picks a face, or the whole piece it is in |
+
+What is picked is drawn in the accent, what the pointer is on here or on the
+model in white. The page draws the same lines on its model
+(`stage::Over::Line`).
 
 ## The timeline
 
