@@ -226,7 +226,7 @@ pub(crate) struct BlockList<'a> {
     /// The page answers the keys itself.
     pub keyed: bool,
     /// The tag form gives the list focus when `keyed` is false and handles
-    /// clipboard, duplicate and delete keys itself.
+    /// clipboard, duplicate and Backspace itself.
     pub form_keys: bool,
     /// Runs with the header's part the last item: its menu, a drop.
     pub head: Option<&'a dyn Fn(&Touch)>,
@@ -504,7 +504,7 @@ impl<'a> BlockList<'a> {
         let once = |key| ui.is_key_pressed_with_repeat(key, false);
         if !io.key_alt() {
             for (n, (.., key)) in COMMANDS.iter().enumerate().skip(1) {
-                if self.form_keys && matches!(n, COPY | PASTE | DUPLICATE | DELETE) {
+                if self.form_keys && matches!(n, COPY | PASTE | DUPLICATE) {
                     continue;
                 }
                 let with = match n {
@@ -512,7 +512,7 @@ impl<'a> BlockList<'a> {
                     BELOW | DELETE => !command && !shift,
                     _ => command && !shift,
                 };
-                let pressed = once(*key) || (n == DELETE && once(Key::Backspace));
+                let pressed = once(*key) || (n == DELETE && !self.form_keys && once(Key::Backspace));
                 if with && pressed && self.why(n, found).is_none() {
                     return Some(answer(n, picked, self.count, found));
                 }
