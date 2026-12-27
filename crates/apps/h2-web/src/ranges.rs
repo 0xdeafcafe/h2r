@@ -58,7 +58,7 @@ impl Ranges {
     }
 
     /// Keep `bytes` read at `offset`, merged with the runs they touch.
-    fn keep(&mut self, offset: u64, bytes: &[u8]) {
+    pub(crate) fn keep(&mut self, offset: u64, bytes: &[u8]) {
         if bytes.is_empty() {
             return;
         }
@@ -90,7 +90,7 @@ impl Ranges {
     }
 
     /// The bytes at `offset`, as many as one run holds up to `want`.
-    fn at(&self, offset: u64, want: usize) -> Option<&[u8]> {
+    pub(crate) fn at(&self, offset: u64, want: usize) -> Option<&[u8]> {
         let (&o, b) = self.runs.range(..=offset).next_back()?;
         let skip = (offset - o) as usize;
         (skip < b.len()).then(|| &b[skip..b.len().min(skip + want)])

@@ -11,6 +11,8 @@ export type HostEvent =
   | { kind: "disc"; name: string; maps: { path: string; name: string; kind: string; scenario: string; bytes: number }[] }
   | { kind: "opened"; file: string; ranges: Uint8Array }
   | { kind: "scenario"; file: string; files: Uint8Array }
+  | { kind: "bytes"; id: number; files: Uint8Array }
+  | { kind: "bytes"; id: number; why: string }
   | { kind: "saved"; name: string; bytes: number }
   | { kind: "file"; name: string; bytes: Uint8Array }
   | { kind: "remembered"; name: string | null }
@@ -50,6 +52,23 @@ export function levelFiles<M extends { path: string }>(maps: readonly M[], level
     if (map) out.push({ name, map });
   }
   return out;
+}
+
+/** What Studio asks for when a screen shows a picture, a model or a sound
+ * (crates/apps/h2-web/src/on_demand.rs, `Ask`): runs of a level's files. */
+export interface BytesAsk {
+  id: number;
+  files: { name: string; runs: [number, number][] }[];
+}
+
+/** Studio's ask with the map each file is. A file the disc has not is an error. */
+export function askedFiles<M extends { path: string }>(maps: readonly M[], level: M, ask: BytesAsk): { map: M; name: string; runs: [number, number][] }[] {
+  const files = levelFiles(maps, level);
+  return ask.files.map(({ name, runs }) => {
+    const file = files.find((f) => f.name === name);
+    if (!file) throw new Error(`${name} is not beside ${fileName(level.path)} on the open disc.`);
+    return { ...file, runs };
+  });
 }
 
 /** Which dropped files to open: a disc image, or .map files. A folder is

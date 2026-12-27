@@ -3,6 +3,8 @@
 //! page was asked to open. The shell fills it from the page's host and
 //! turns what was asked into requests; Home draws it.
 
+use h2_web::on_demand::DiscBytes;
+
 use super::shell::DiscMap;
 
 /// The open disc image or game folder.
@@ -38,6 +40,8 @@ pub struct Start {
     pub reading: Option<String>,
     /// The open map's file name.
     pub file: Option<String>,
+    /// Its files, for what is read of them when a screen needs it.
+    pub bytes: Option<DiscBytes>,
     asks: Vec<Ask>,
 }
 

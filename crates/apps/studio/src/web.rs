@@ -154,6 +154,45 @@ mod tests {
         assert_eq!(s.file(), Some("level.map"), "the tags stay until the next map is there");
     }
 
+    /// A picture in a shared cache nothing was sent of: its bytes are asked
+    /// for when it is read, and it is there once the worker has answered.
+    #[test]
+    fn what_a_screen_reads_of_the_disc_comes_when_it_is_asked_for() {
+        use h2_web::on_demand::{Wait, read_parts};
+        use std::io::{Read, Seek, SeekFrom};
+        use std::sync::Arc;
+        let shared: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8).collect();
+        let mut s = WebStudio::new();
+        let cache = DiscMap { bytes: shared.len() as u64, ..disc_map("/maps/Shared.map") };
+        s.incoming(Incoming::Disc { name: "halo2.iso".into(), maps: vec![disc_map("/maps/tiny.map"), cache] });
+        assert!(s.bytes().is_none());
+        s.incoming(Incoming::Opened { file: "tiny.map".into(), ranges: sent(&tiny()) });
+        s.take_requests();
+        let mut wait = Wait::default();
+        let picture = |s: &WebStudio, wait: &mut Wait| {
+            let disc = s.bytes().expect("the map is open").clone();
+            s.files().scoped(|| {
+                disc.read(wait, || {
+                    let mut file = hostfs::portable::File::open("/maps/shared.map").unwrap();
+                    let mut out = [0; 4];
+                    file.seek(SeekFrom::Start(100_000)).unwrap();
+                    file.read_exact(&mut out).unwrap();
+                    out
+                })
+            })
+        };
+        assert_eq!(picture(&s, &mut wait), None);
+        s.ask_bytes();
+        let asked = s.take_requests();
+        let [Request::ReadBytes(ask)] = asked.as_slice() else { panic!("{asked:?}") };
+        assert_eq!(ask.files.len(), 1);
+        let got = read_parts(vec![("shared.map".into(), Arc::new(shared.clone()), ask.files[0].runs.clone())]);
+        s.incoming(Incoming::Bytes { id: ask.id, got });
+        assert_eq!(picture(&s, &mut wait), Some(Ok([shared[100_000], shared[100_001], shared[100_002], shared[100_003]])));
+        s.ask_bytes();
+        assert!(s.take_requests().is_empty());
+    }
+
     #[test]
     fn a_bad_buffer_opens_nothing() {
         let mut s = WebStudio::new();

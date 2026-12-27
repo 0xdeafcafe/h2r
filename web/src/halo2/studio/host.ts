@@ -8,14 +8,15 @@
 // the game plays from), opens it in the site's worker (disc.ts, which
 // reads a few kilobytes at a time with FileReaderSync), and hands Studio
 // the disc's maps and, for the map picked, the byte ranges the worker's
-// load read. A save goes back to the worker as patches and comes out as a
-// download.
+// load read. The bytes of a picture, a model or a sound follow when Studio
+// shows one and asks for them. A save goes back to the worker as patches
+// and comes out as a download.
 
 import { ask, open, type Opened } from "../disc";
-import type { DocOpened, DocSaved, ScenarioOpened } from "../protocol";
+import type { DocOpened, DocSaved, FilesRead, ScenarioOpened } from "../protocol";
 import { canRemember, last, pickFolder, pickIso, reopen, type Remembered } from "../remember";
 import type { MapReport } from "../report";
-import { fileName, hostEvents, levelFiles, routeDrop, type HostEvent } from "./model";
+import { askedFiles, fileName, hostEvents, levelFiles, routeDrop, type BytesAsk, type HostEvent } from "./model";
 
 let queue: HostEvent[] = [];
 let opened: Opened | null = null;
@@ -69,6 +70,20 @@ async function openScenario() {
   const files = levelFiles(maps, m).map(({ name, map }) => ({ name, ...disc.where(map) }));
   const r = await ask<ScenarioOpened>({ op: "scenario.open", files });
   push({ kind: "scenario", file, files: new Uint8Array(r.files) });
+}
+
+/** Read the parts of the open map's files that Studio asks for. Every ask is
+ * answered, so what waits for it can say why it has nothing. */
+async function readBytes(q: BytesAsk) {
+  try {
+    const disc = opened;
+    if (!disc || !current) throw new Error("The disc this map came from is not open any more.");
+    const files = askedFiles(maps, current, q).map(({ map, name, runs }) => ({ name, runs, ...disc.where(map) }));
+    const r = await ask<FilesRead>({ op: "files.read", files });
+    push({ kind: "bytes", id: q.id, files: new Uint8Array(r.files) });
+  } catch (e) {
+    push({ kind: "bytes", id: q.id, why: (e as Error).message ?? String(e) });
+  }
 }
 
 async function save(name: string, patches: Uint8Array) {
@@ -132,6 +147,9 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
       break;
     case "openScenario":
       await openScenario();
+      break;
+    case "readBytes":
+      await readBytes(JSON.parse(text) as BytesAsk);
       break;
     case "pickMaterial":
       for (const file of await input(".h2shader", false)) push({ kind: "file", name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });

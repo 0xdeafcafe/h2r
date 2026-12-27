@@ -20,7 +20,9 @@
 //! with Studio's edits.
 //!
 //! For a level's scenario document `h2w_scenario_open` does the same with
-//! the map and the shared caches beside it ([`scenario`]).
+//! the map and the shared caches beside it ([`scenario`]). What a picture,
+//! a model or a sound needs beside those comes by `h2w_files_read` when a
+//! screen shows it ([`on_demand`]).
 //!
 //! The boot load (`boot`, feature `boot`, on by default) runs the game's
 //! asset loads for the main menu over the page's files, one step per
@@ -38,6 +40,8 @@ pub mod doc;
 pub mod movie;
 #[cfg(feature = "module")]
 pub mod music;
+#[cfg(feature = "scenario")]
+pub mod on_demand;
 pub mod ranges;
 pub mod report;
 #[cfg(feature = "scenario")]
@@ -299,6 +303,40 @@ mod editor {
             let (summary, ranges) = scenario::record(open, registry())?;
             SAVED.with_borrow_mut(|s| *s = scenario::encode(&ranges));
             Ok(summary)
+        })())
+    }
+
+    /// Parts of a level's files for Studio: `files` is a JSON list of
+    /// `{name, handle, inside?, runs}`, each run an offset and a length.
+    /// Their bytes go in the binary result (`on_demand::read_parts`);
+    /// answers how many the buffer has. Nothing is kept here.
+    ///
+    /// # Safety
+    /// `files_ptr..+files_len` is from `h2w_alloc`.
+    #[cfg(feature = "scenario")]
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn h2w_files_read(files_ptr: *const u8, files_len: u32) -> u32 {
+        #[derive(serde::Deserialize)]
+        struct Part {
+            #[serde(flatten)]
+            file: LevelFile,
+            runs: Vec<(u64, u64)>,
+        }
+        // SAFETY: the caller's contract.
+        let files = unsafe { path_arg(files_ptr, files_len) };
+        answer((|| -> Result<usize, String> {
+            let files: Vec<Part> = serde_json::from_str(&files).map_err(|e| e.to_string())?;
+            let mut open = Vec::new();
+            for Part { file: f, runs } in files {
+                let (base, len) = region(f.handle, &f.inside)?;
+                let file: std::sync::Arc<dyn hostfs::ReadOnly> =
+                    std::sync::Arc::new(PageRegion { handle: f.handle, base, len });
+                open.push((f.name, file, runs));
+            }
+            let bytes = on_demand::read_parts(open)?;
+            let held = bytes.len();
+            SAVED.with_borrow_mut(|s| *s = bytes);
+            Ok(held)
         })())
     }
 

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { hostEvents, levelFiles, routeDrop } from "../../src/halo2/studio/model";
+import { askedFiles, hostEvents, levelFiles, routeDrop } from "../../src/halo2/studio/model";
 import type { DiscReport, MapReport } from "../../src/halo2/report";
 
 const map = (path: string): MapReport => ({ path, bytes: 1000, name: "zanzibar", kind: "multiplayer", scenario: "scenarios\\multi\\zanzibar\\zanzibar", tags: 9, groups: [] });
@@ -37,6 +37,26 @@ describe("levelFiles", () => {
   test("a shared cache opened as the level is not its own sibling", () => {
     const maps = [map("halo2\\maps\\shared.map")];
     expect(levelFiles(maps, maps[0]!)).toEqual([{ name: "shared.map", map: maps[0]! }]);
+  });
+});
+
+describe("askedFiles", () => {
+  const maps = [map("/maps/Shared.map"), map("/maps/zanzibar.map")];
+
+  test("each file Studio names is the map it is on the disc", () => {
+    const files = [
+      { name: "zanzibar.map", runs: [[65536, 131072]] as [number, number][] },
+      { name: "shared.map", runs: [[0, 65536]] as [number, number][] },
+    ];
+    expect(askedFiles(maps, maps[1]!, { id: 7, files })).toEqual([
+      { name: "zanzibar.map", map: maps[1]!, runs: [[65536, 131072]] },
+      { name: "shared.map", map: maps[0]!, runs: [[0, 65536]] },
+    ]);
+  });
+
+  test("a file the disc has not is named", () => {
+    const ask = { id: 7, files: [{ name: "mainmenu.map", runs: [] }] };
+    expect(() => askedFiles(maps, maps[1]!, ask)).toThrow("mainmenu.map is not beside zanzibar.map");
   });
 });
 

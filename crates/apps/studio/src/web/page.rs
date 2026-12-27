@@ -8,7 +8,8 @@
 //! and the download of a patched copy. Studio asks it for things
 //! ([`ask`]) and takes what it has for the shell each frame ([`take`]):
 //! the disc's maps, and a map's document as the byte ranges the worker's
-//! load read. The disc is never read into this module's memory, which it
+//! load read, and the parts a picture, a model or a sound needs when one is
+//! shown. The disc is never read into this module's memory, which it
 //! shares with Dear ImGui's provider on the main thread (the dear-imgui-rs
 //! WASM guide, "Runtime model").
 
@@ -83,6 +84,13 @@ fn incoming(e: &JsValue) -> Option<Incoming> {
             }
             Incoming::Scenario { file, files: files.to_vec() }
         }
+        "bytes" => {
+            let got = match field(e, "files").dyn_into::<Uint8Array>() {
+                Ok(files) => Ok(files.to_vec()),
+                Err(_) => Err(string(e, "why")),
+            };
+            Incoming::Bytes { id: field(e, "id").as_f64().unwrap_or(0.0) as u32, got }
+        }
         "saved" => Incoming::Saved { name: string(e, "name"), bytes: field(e, "bytes").as_f64().unwrap_or(0.0) as u64 },
         "file" => Incoming::File { name: string(e, "name"), bytes: field(e, "bytes").dyn_into::<Uint8Array>().ok()?.to_vec() },
         "remembered" => Incoming::Remembered(field(e, "name").as_string()),
@@ -109,6 +117,7 @@ pub fn ask(request: Request) -> Option<Incoming> {
         Request::ContinueLast => host_request("continue", "", None),
         Request::OpenMap(path) => host_request("openMap", &path, None),
         Request::OpenScenario => host_request("openScenario", "", None),
+        Request::ReadBytes(ask) => host_request("readBytes", &ask.json(), None),
         Request::Save { name, patches } => host_request("save", &name, Some(Uint8Array::from(&patches[..]))),
         Request::PickMaterial => host_request("pickMaterial", "", None),
         Request::Download { name, bytes } => host_request("download", &name, Some(Uint8Array::from(&bytes[..]))),

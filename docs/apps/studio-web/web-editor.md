@@ -99,10 +99,40 @@ Between Studio and the host (`globalThis.h2rStudioHost`):
 
 | Direction | Form | Kinds |
 |---|---|---|
-| host to Studio, taken each frame (`take()`) | `{kind, ...}` | `reading {name}`, `disc {name, maps: [{path, name, kind, scenario, bytes}]}`, `opened {file, ranges: Uint8Array}`, `scenario {file, files: Uint8Array}`, `saved {name, bytes}`, `file {name, bytes: Uint8Array}`, `remembered {name \| null}`, `failed {why}` |
-| Studio to host (`request(kind, text, bytes?)`) | a kind, a text, a buffer | `pickDisc`, `pickFolder`, `pickMap`, `continue`, `openMap` (the map's path), `openScenario`, `save` (the file name, the patches), `pickMaterial`, `download` (the file name, its bytes) |
+| host to Studio, taken each frame (`take()`) | `{kind, ...}` | `reading {name}`, `disc {name, maps: [{path, name, kind, scenario, bytes}]}`, `opened {file, ranges: Uint8Array}`, `scenario {file, files: Uint8Array}`, `bytes {id, files: Uint8Array}` or `bytes {id, why}`, `saved {name, bytes}`, `file {name, bytes: Uint8Array}`, `remembered {name \| null}`, `failed {why}` |
+| Studio to host (`request(kind, text, bytes?)`) | a kind, a text, a buffer | `pickDisc`, `pickFolder`, `pickMap`, `continue`, `openMap` (the map's path), `openScenario`, `readBytes` (`h2_web::on_demand::Ask` as JSON), `save` (the file name, the patches), `pickMaterial`, `download` (the file name, its bytes) |
 
 A failure in the host, the worker or the module comes back as `failed`; closing a picker says nothing.
+
+## Bytes read on demand
+
+Pictures, models and sounds are not sent with a map. Studio reads each with the native reader, over the files in `/maps`, and the bytes come from the worker when a screen shows it. Nothing leaves the machine: the page asks its own worker, which reads the visitor's file.
+
+```mermaid
+sequenceDiagram
+  participant R as a screen's read
+  participant B as DiscBytes
+  participant H as host.ts and the worker
+  R->>B: read(wait, reader)
+  B->>B: the reader runs: bytes not here are noted, and read as zeroes
+  B-->>R: None, and what it made is dropped
+  B->>H: readBytes {id, files: [{name, runs}]}
+  H-->>B: bytes {id, files}
+  R->>B: read(wait, reader), the next frame
+  B-->>R: what it made of the real bytes
+```
+
+| Part | Where |
+|---|---|
+| the files, what is kept of them, what is asked for | `h2_web::on_demand::DiscBytes`, held by `Start::bytes` and laid over `/maps` by `Files::with_disc` |
+| one read's place in the queue | `h2_web::on_demand::Wait`, kept by who reads; dropping it gives its bytes up |
+| the worker's half | `h2w_files_read` (`h2_web::on_demand::read_parts`) |
+
+- The files are the map's and the disc's `mainmenu.map`, `shared.map` and `single_player_shared.map`. A loose `.map` opened alone has none beside it, and a picture in one of them says so.
+- The first run goes on past the zeroes, so it finds nearly all its bytes at once. A reader whose second place is written at its first asks twice.
+- Outside `DiscBytes::read` such a read is an error that names the offset.
+- Bytes come in parts of 64 KiB and are kept up to `max_kept_bytes` (32 MiB in the 512 MiB module). The ones used longest ago go first. A read that needs more than that says so.
+- Two reads run in a frame at most, so a list of thumbnails fills in while the page answers.
 
 ## Saving
 
@@ -197,7 +227,7 @@ The document's own rules:
 | the glue | `wasm-bindgen --target web --no-typescript --out-name studio-web` (wasm-bindgen-cli 0.2.130, the lock's) | `studio-web.js`, `studio-web_bg.wasm` |
 | the provider | in a dear-imgui-rs v0.23.0 checkout with submodules and `SHARED_MEMORY_SIZE` set to the module's memory: `cargo run -p xtask -- build-cimgui-provider --out-dir web/public/halo2/studio` (Emscripten 7.0.1, libclang for bindgen) | `imgui-sys-v1.js`, `.wasm`, `-wrapper.js` |
 
-The Pages workflow (`.github/workflows/pages.yml`, "Build Studio for the browser") installs wasm-bindgen-cli and the Emscripten SDK and runs the script before `bun run build`. The step has `continue-on-error: true`, so a failed Studio build doesn't hold the site, but the step after it writes an error annotation on the run; the page then says Studio could not start. The page's host and the worker are the site's own, built by `bun run build`, and `h2-web.wasm` (`bun run wasm`) carries `h2w_doc_open`, `h2w_scenario_open` and `h2w_doc_save`.
+The Pages workflow (`.github/workflows/pages.yml`, "Build Studio for the browser") installs wasm-bindgen-cli and the Emscripten SDK and runs the script before `bun run build`. The step has `continue-on-error: true`, so a failed Studio build doesn't hold the site, but the step after it writes an error annotation on the run; the page then says Studio could not start. The page's host and the worker are the site's own, built by `bun run build`, and `h2-web.wasm` (`bun run wasm`) carries `h2w_doc_open`, `h2w_scenario_open`, `h2w_files_read` and `h2w_doc_save`.
 
 CI's wasm32 check (`.github/workflows/ci.yml`, job `wasm32`) compiles `studio-web` and, in a step of their own, the tools' documents for wasm32 on every push and pull request, so a change that breaks either fails there. On the host, `cargo xtask test -p studio` and `cargo xtask check` run `cargo check -p studio --no-default-features --features web` (`studio_web_check` in `crates/tools/xtask/src/main.rs`), the one build of the web feature set that needs no wasm32 toolchain: a native-gated module reached from `theme`, `web` or `h2-web` fails it.
 
