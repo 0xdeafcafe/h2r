@@ -27,8 +27,9 @@ pub(crate) const TOOL_LINE: [f32; 4] = GRIP;
 pub(crate) const ON_ACCENT_HOVER: [f32; 4] = [0.32, 0.69, 0.94, 1.0];
 /// A selected card, under its picture.
 pub(crate) const SELECTED_CARD: [f32; 4] = [0.122, 0.231, 0.341, 1.0];
-/// A form's row under the pointer, darker than its boxes.
-pub(crate) const ROW_LIT: [f32; 4] = rgb(40, 40, 43);
+/// Over a form's row under the pointer: darker than the page or the pane
+/// it stands on, so its boxes stand out.
+pub(crate) const ROW_LIT: [f32; 4] = [0.0, 0.0, 0.0, 0.36];
 /// The ground of a list inside a form.
 pub(crate) const LIST: [f32; 4] = [0.169, 0.169, 0.184, 1.0];
 /// How far a number with known ends goes, behind its digits.

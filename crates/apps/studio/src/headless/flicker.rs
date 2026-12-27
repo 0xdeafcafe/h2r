@@ -207,9 +207,8 @@ fn a_pointer_moving_along_a_row_keeps_it_steady() {
     assert!(found.is_empty(), "{found:#?}");
 }
 
-/// The idle rule: a hover eases in over a few frames, asking for each
-/// next one ("motion"); once it has settled, a frame with nothing moving
-/// asks for none, so the window idles.
+/// The idle rule: a frame with nothing moving asks for no next one, so the
+/// window idles, with the pointer at rest over a tool too.
 #[test]
 fn a_settled_window_asks_for_no_redraw() {
     let Some((turn, mut h)) = animated([1280.0, 800.0]) else {
