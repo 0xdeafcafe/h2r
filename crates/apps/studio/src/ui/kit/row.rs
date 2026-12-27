@@ -1,22 +1,41 @@
 //! Rows: a tree's and a list's, and a table's head and rows.
 
-use dear_imgui_rs::{Key, MouseButton, TextureId, Ui};
+use dear_imgui_rs::{Key, MouseButton, StyleVar, TextureId, Ui};
 
 use super::button::Tool;
 use super::field::Change;
 use super::icon::{self, Icon};
 use super::tokens::{self as t, size, space};
 use super::tips::{Bound, Tip};
-use super::touch::{Touch, aside, cut_to, end_at, fill, label, line, mid, text, tight, touch};
+use super::touch::{Touch, aside, cut_to, end_at, fill, label, line, mid, over, text, tight, touch};
 use crate::theme;
 
-/// What a row's fill says: selected, in a pane that has the keyboard or
-/// one that has not.
+const ROW_HOVER: [f32; 4] = [47.0 / 255.0, 47.0 / 255.0, 51.0 / 255.0, 1.0];
+pub(super) const CELL_LINE: [f32; 4] = [46.0 / 255.0, 46.0 / 255.0, 49.0 / 255.0, 1.0];
+pub(super) const DISABLED_ICON: f32 = 0.45;
+
+/// Whether the row uses the active selection colours.
+pub(super) fn row_lit(on: &Touch, selected: bool, focused: bool) -> bool {
+    on.held || (selected && focused)
+}
+
 pub(super) fn row_fill(on: &Touch, selected: bool, focused: bool) -> [f32; 4] {
+    if row_lit(on, selected, focused) {
+        return t::SELECTED;
+    }
     match (selected, focused) {
-        (true, true) => on.ease(t::SELECTED, theme::SELECT_HOVER, theme::SELECT_PRESS),
-        (true, false) => t::SELECTED_IDLE,
-        _ => on.ease(theme::FLAT_BUTTON, t::POPUP_HOVER, t::BUTTON_PRESS),
+        (true, _) => t::SELECTED_IDLE,
+        _ => on.ease(theme::FLAT_BUTTON, ROW_HOVER, t::SELECTED),
+    }
+}
+
+/// When disabled while focused, the old keyboard ring and its actions go too.
+fn row_touch(ui: &Ui, id: &str, width: f32, tip: &Tip<'_>, disabled: bool) -> Touch {
+    let on = tight(ui, || touch(ui, id, [width, size::ROW], tip));
+    if disabled {
+        Touch { min: on.min, max: on.max, id: on.id, ..Touch::default() }
+    } else {
+        on
     }
 }
 
@@ -187,23 +206,33 @@ impl<'a> Row<'a> {
 
     /// Draw it across `ui`'s width.
     pub(crate) fn show(&self, ui: &Ui) -> RowHit {
+        let _alpha = self.off.map(|_| ui.push_style_var(StyleVar::DisabledAlpha(1.0)));
         let _off = theme::off(ui, self.off);
+        let disabled = self.off.is_some() || theme::off_now().is_some() || theme::read_only_now();
         let [x, y] = ui.cursor_screen_pos();
-        let w = ui.content_region_avail()[0].max(size::ROW);
-        let trail = if self.trail.is_some() { size::ROW } else { 0.0 };
-        let on = tight(ui, || touch(ui, &label(self.words, self.id), [w - trail, size::ROW], &Tip::new(self.words, self.does).note(self.note)));
+        let w = ui.content_region_avail()[0].max(1.0);
+        let trail = if self.trail.is_some() { size::ROW.min(w - 1.0) } else { 0.0 };
+        let a = [x, y];
+        let b = [x + w, y + size::ROW];
+        let on = row_touch(ui, &label(self.words, self.id), w - trail, &Tip::new(self.words, self.does).note(self.note), disabled);
         let dl = theme::paint();
-        fill(&dl, [x, y], [x + w, y + size::ROW], row_fill(&on, self.selected, self.focused));
-        let lit = self.selected && self.focused;
-        let [ink, note_ink] = inks(lit, self.dim, self.change);
+        let face = Touch { hovered: on.hovered || (!disabled && trail > 0.0 && over(ui, [on.max[0], y], b)), ..on };
+        let lit = !disabled && row_lit(&on, self.selected, self.focused);
+        if !disabled {
+            fill(&dl, a, b, row_fill(&face, self.selected, self.focused));
+        }
+        let [ink, note_ink] = if disabled { [t::DISABLED; 2] } else { inks(lit, self.dim, self.change) };
+        let icon_alpha = if disabled { DISABLED_ICON } else if self.dim && !lit { 0.5 } else { 1.0 };
         let mut hit = RowHit { clicked: on.clicked, at: on, ..RowHit::default() };
-        let mut at = x + space::ICON + self.depth as f32 * size::INDENT;
+        let lead = x + space::ICON + self.depth as f32 * size::INDENT;
+        let mut at = lead;
         let icon_y = mid(y, size::ROW, size::ICON);
+        let on_arrow = !self.list && self.open.is_some()
+            && (lead..lead + size::ICON).contains(&ui.io().mouse_pos()[0]);
         if !self.list {
             if let Some(open) = self.open {
-                icon::draw(ui, if open { Icon::Opened } else { Icon::Closed }, [at, icon_y]);
-                let mouse = ui.io().mouse_pos();
-                if on.clicked && !on.focused && mouse[0] < at + size::ICON {
+                icon::draw_at(ui, if open { Icon::Opened } else { Icon::Closed }, [at, icon_y], size::ICON, icon_alpha);
+                if on.clicked && on_arrow && ui.is_mouse_released(MouseButton::Left) {
                     hit.fold = Some(!open);
                     hit.clicked = false;
                 }
@@ -213,62 +242,63 @@ impl<'a> Row<'a> {
                     hit.fold = Some(false);
                 }
             }
-            at += size::ARROW;
+            at += size::ICON + space::ICON;
         }
         if let Some(ticked) = self.tick {
-            super::button::tick_face(&dl, [at, mid(y, size::ROW, size::CHECK)], ticked, on.ease(t::DIM, t::TEXT, t::ACCENT));
+            let _faint = disabled.then(|| ui.push_style_var(StyleVar::Alpha(theme::ink(t::TEXT)[3] * DISABLED_ICON)));
+            let tick_ink = if on.held { t::ACCENT } else if face.hovered { t::TEXT } else { t::DIM };
+            super::button::tick_face(&dl, [at, mid(y, size::ROW, size::CHECK)], ticked, tick_ink);
             at += size::CHECK + space::ICON;
         }
         if let Some(ink) = self.swatch {
-            let faint = if self.dim && !lit { 0.5 } else { 1.0 };
             let (a, b) = ([at, y + 5.0], [at + SWATCH_W, y + size::ROW - 5.0]);
-            fill(&dl, a, b, theme::faded(ink, faint));
+            fill(&dl, a, b, theme::faded(ink, icon_alpha));
             line(&dl, a, b, t::LINE);
             at += SWATCH_W + space::ICON;
         }
         if let Some(picture) = self.picture {
-            let faint = if self.dim && !lit { 0.4 } else { 1.0 };
+            let faint = if !disabled && self.dim && !lit { 0.4 } else { icon_alpha };
             let a = [at, mid(y, size::ROW, PICTURE[1])];
             let b = [a[0] + PICTURE[0], a[1] + PICTURE[1]];
             ui.get_window_draw_list().add_image(picture, a, b, [0.0; 2], [1.0; 2], theme::ink([1.0, 1.0, 1.0, faint]));
             line(&dl, a, b, t::FIELD_LINE);
             at = b[0] + space::ICON;
         } else if let Some(icon) = self.icon {
-            let faint = if self.dim && !lit { 0.5 } else { 1.0 };
-            icon::draw_at(ui, icon, [at, icon_y], size::ICON, faint);
+            icon::draw_at(ui, icon, [at, icon_y], size::ICON, icon_alpha);
             at += size::ICON + space::ICON;
-        } else if self.list {
-            at = x + space::EDGE;
         }
-        let end = x + w - trail - space::ICON;
+        let end = b[0] - trail - space::EDGE;
         let shown = if self.changed { format!("{} *", self.words) } else { self.words.to_owned() };
         // The name keeps at least half of the row, or all it needs.
         let note = if self.note_yields {
-            let left = (end - at - ui.calc_text_size(&shown)[0] - space::WORD).floor();
+            let left = (end - at - ui.calc_text_size(&shown)[0] - space::ICON).floor();
             if left < size::ROW { String::new() } else { theme::fit(ui, self.note, left) }
         } else {
             theme::fit(ui, self.note, ((end - at) * 0.5).max(0.0))
         };
-        let note_w = if note.is_empty() { 0.0 } else { ui.calc_text_size(&note)[0] + space::WORD };
+        let note_w = if note.is_empty() { 0.0 } else { ui.calc_text_size(&note)[0] + space::ICON };
         // Its whole name is in its tip.
         let room = (end - note_w - at).max(0.0);
-        cut_to(&shown, &theme::fit(ui, &shown, room));
+        cut_to(self.words, &theme::fit(ui, &shown, room));
         let name_w = text(ui, &dl, at, y, size::ROW, room, ink, &shown);
-        let of_at = at + name_w + space::WORD;
+        let of_at = at + name_w + space::ICON;
         if !self.of.is_empty() && of_at < end - note_w {
-            text(ui, &dl, of_at, y, size::ROW, end - note_w - of_at, if lit { t::ON_SELECTED_NOTE } else { t::DIM }, self.of);
+            text(ui, &dl, of_at, y, size::ROW, end - note_w - of_at, note_ink, self.of);
         }
-        text(ui, &dl, end - note_w + space::WORD, y, size::ROW, note_w, note_ink, &note);
-        on.ring(ui, &dl, lit);
-        hit.opened = (on.hovered && ui.is_mouse_double_clicked(MouseButton::Left) && hit.fold.is_none()) || on.key(ui, Key::Enter);
+        text(ui, &dl, end - note_w + space::ICON, y, size::ROW, note_w, note_ink, &note);
+        Touch { max: b, ..on }.ring(ui, &dl, lit);
+        hit.opened = (on.hovered && ui.is_mouse_double_clicked(MouseButton::Left) && !on_arrow) || on.key(ui, Key::Enter);
         hit.rename = on.key(ui, Key::F2);
-        if let Some((icon, name, does)) = self.trail {
+        if let Some((icon, name, does)) = self.trail.filter(|_| trail > 0.0) {
             ui.same_line_with_spacing(0.0, 0.0);
-            let side = tight(ui, || touch(ui, &format!("##{}-trail", self.id), [size::ROW, size::ROW], &Tip::new(name, does)));
-            if !self.trail_waits || on.hovered || on.focused || side.hovered || side.focused {
-                icon::draw(ui, icon, [mid(side.min[0], size::ROW, size::ICON), icon_y]);
+            let side = row_touch(ui, &format!("##{}-trail", self.id), trail, &Tip::new(name, does), disabled);
+            if side.held {
+                fill(&dl, side.min, side.max, t::SELECTED);
             }
-            side.ring(ui, &dl, lit);
+            if trail >= size::ICON && (!self.trail_waits || face.hovered || on.focused || side.focused) {
+                icon::draw_at(ui, icon, [mid(side.min[0], trail, size::ICON), icon_y], size::ICON, icon_alpha);
+            }
+            side.ring(ui, &dl, lit || side.held);
             hit.trail = side.clicked;
         }
         hit
@@ -329,12 +359,19 @@ pub(crate) struct Column<'a> {
 /// Each column's left and width across `room`.
 pub(super) fn columns_at(columns: &[Column<'_>], room: f32) -> Vec<(f32, f32)> {
     let fixed: f32 = columns.iter().map(|c| c.width).sum();
-    let open = columns.iter().filter(|c| c.width == 0.0).count().max(1) as f32;
+    let open = columns.iter().filter(|c| c.width == 0.0).count();
+    let extra = (room - fixed).max(0.0) / open.max(1) as f32;
     let mut x = 0.0;
     columns
         .iter()
-        .map(|c| {
-            let w = if c.width == 0.0 { ((room - fixed) / open).max(24.0).floor() } else { c.width };
+        .enumerate()
+        .map(|(n, c)| {
+            let w = if c.width == 0.0 || (open == 0 && n + 1 == columns.len()) {
+                c.width + extra
+            } else {
+                c.width
+            };
+            let w = w.min((room - x).max(0.0));
             let at = (x, w);
             x += w;
             at
@@ -350,15 +387,20 @@ pub(crate) fn table_head(ui: &Ui, id: &str, columns: &[Column<'_>], sorted: Opti
     let dl = theme::paint();
     let mut hit = None;
     fill(&dl, [x, y], [x + w, y + size::BAND], t::WINDOW);
-    for (n, (c, (cx, cw))) in columns.iter().zip(columns_at(columns, w)).enumerate() {
+    for (n, (c, (cx, cw))) in columns.iter().zip(columns_at(columns, w)).enumerate().filter(|(_, (_, (_, cw)))| *cw > 0.0) {
         ui.set_cursor_screen_pos([x + cx, y]);
         let on = tight(ui, || touch(ui, &label(c.title, &format!("{id}-{n}")), [cw, size::BAND], &Tip::new(c.title, "Sorts by this column")));
-        fill(&dl, on.min, on.max, on.ease(theme::FLAT_BUTTON, t::BAND, t::BUTTON_PRESS));
-        cell(ui, c, [on.min[0], y], cw, size::BAND, t::LABEL, c.title);
-        fill(&dl, [on.max[0] - 1.0, y + 3.0], [on.max[0], on.max[1] - 3.0], t::LINE);
-        if let Some((_, down)) = sorted.filter(|(by, _)| *by == n) {
+        fill(&dl, on.min, on.max, row_fill(&on, false, false));
+        let sort = sorted.filter(|(by, _)| *by == n && cw >= 2.0 * space::EDGE + size::ICON);
+        let ink = if on.held { t::ON_SELECTED } else { t::LABEL };
+        let space_for_sort = if sort.is_some() { size::ICON } else { 0.0 };
+        cell(ui, c, on.min, cw - space_for_sort, size::BAND, ink, c.title);
+        if let Some((_, down)) = sort {
             let mark = if down { Icon::Down } else { Icon::Opened };
-            icon::draw_at(ui, mark, [on.max[0] - 15.0, mid(y, size::BAND, 12.0)], 12.0, 1.0);
+            icon::draw_at(ui, mark, [on.max[0] - space::EDGE - 12.0, mid(y, size::BAND, 12.0)], 12.0, 1.0);
+        }
+        if n + 1 < columns.len() && cx + cw < w {
+            table_rule(&dl, on.min, cw, size::BAND, t::LINE);
         }
         on.ring(ui, &dl, false);
         if on.clicked {
@@ -381,10 +423,14 @@ pub(crate) fn sort_by(sorted: &mut Option<(usize, bool)>, by: usize) {
 }
 
 pub(super) fn cell(ui: &Ui, c: &Column<'_>, [x, y]: [f32; 2], w: f32, h: f32, ink: [f32; 4], words: &str) {
-    let room = w - 2.0 * space::FIELD;
+    let room = w - 2.0 * space::EDGE;
     let shown = theme::fit(ui, words, room);
-    let at = if c.right { x + w - space::FIELD - ui.calc_text_size(&shown)[0] } else { x + space::FIELD };
+    let at = if c.right { x + w - space::EDGE - ui.calc_text_size(&shown)[0] } else { x + space::EDGE };
     text(ui, &theme::paint(), at.round(), y, h, room + 1.0, ink, &shown);
+}
+
+pub(super) fn table_rule(dl: &theme::Paint, [x, y]: [f32; 2], w: f32, h: f32, ink: [f32; 4]) {
+    fill(dl, [x + (w - 1.0).max(0.0), y], [x + w, y + h], ink);
 }
 
 /// A table's row: a cell for each of `columns`.
@@ -404,16 +450,18 @@ pub(crate) fn table_row_with(
     focused: bool,
     off: Option<&str>,
 ) -> Touch {
+    let _alpha = off.map(|_| ui.push_style_var(StyleVar::DisabledAlpha(1.0)));
     let _off = theme::off(ui, off);
     let words = cells.first().copied().unwrap_or("");
     let tip = Tip::new(words, cells.get(1).copied().unwrap_or(""));
     drawn_row(ui, id, &tip, columns, selected, focused, |n, [x, y], w, ink| {
         let lead = match icon.filter(|_| n == 0) {
-            Some(icon) => {
-                icon::draw(ui, icon, [x + space::FIELD, mid(y, size::ROW, size::ICON)]);
-                size::ICON + space::FIELD
+            Some(icon) if w >= space::EDGE + size::ICON => {
+                let alpha = if ink == t::DISABLED { DISABLED_ICON } else { 1.0 };
+                icon::draw_at(ui, icon, [x + space::EDGE, mid(y, size::ROW, size::ICON)], size::ICON, alpha);
+                size::ICON + space::ICON
             }
-            None => 0.0,
+            _ => 0.0,
         };
         cell(ui, &columns[n], [x + lead, y], w - lead, size::ROW, ink, cells.get(n).copied().unwrap_or(""));
     })
@@ -431,21 +479,21 @@ pub(crate) fn drawn_row(
     focused: bool,
     mut draw: impl FnMut(usize, [f32; 2], f32, [f32; 4]),
 ) -> Touch {
-    let w = ui.content_region_avail()[0];
-    let on = tight(ui, || touch(ui, &label(tip.name, id), [w, size::ROW], &tip.key(Bound::Focused("Return"))));
+    let w = ui.content_region_avail()[0].max(1.0);
+    let disabled = theme::off_now().is_some() || theme::read_only_now();
+    let on = row_touch(ui, &label(tip.name, id), w, &tip.key(Bound::Focused("Return")), disabled);
     let dl = theme::paint();
-    fill(&dl, on.min, on.max, row_fill(&on, selected, focused));
-    let lit = selected && focused;
-    for (n, (cx, cw)) in columns_at(columns, w).into_iter().enumerate() {
-        let ink = match (lit, n) {
-            (true, _) => t::ON_SELECTED,
-            (_, 0) => t::TEXT,
-            _ => t::LABEL,
-        };
-        draw(n, [on.min[0] + cx, on.min[1]], cw, ink);
+    let lit = !disabled && row_lit(&on, selected, focused);
+    if !disabled {
+        fill(&dl, on.min, on.max, row_fill(&on, selected, focused));
     }
-    if !lit {
-        line(&dl, [on.min[0], on.max[1] - 1.0], on.max, theme::faded(t::LINE, 0.35));
+    let ink = if disabled { t::DISABLED } else if lit { t::ON_SELECTED } else { t::TEXT };
+    for (n, (cx, cw)) in columns_at(columns, w).into_iter().enumerate().filter(|(_, (_, cw))| *cw > 0.0) {
+        let at = [on.min[0] + cx, on.min[1]];
+        draw(n, at, cw, ink);
+        if n + 1 < columns.len() && cx + cw < w {
+            table_rule(&dl, at, cw, size::ROW, CELL_LINE);
+        }
     }
     on.ring(ui, &dl, lit);
     on
@@ -472,48 +520,60 @@ impl ChoiceRow<'_> {
     /// the rest of the row.
     pub(crate) fn show(&self, ui: &Ui, id: &str, choice: impl FnOnce(f32, [f32; 4])) -> Touch {
         let [x, y] = ui.cursor_screen_pos();
-        let w = ui.content_region_avail()[0];
+        let w = ui.content_region_avail()[0].max(1.0);
         let places = columns_at(self.columns, w);
         let (from, wide) = places[self.at];
         let words = self.cells.first().copied().unwrap_or("");
+        let disabled = theme::off_now().is_some() || theme::read_only_now();
         let part = |id: &str, a: f32, b: f32| {
             ui.set_cursor_screen_pos([x + a, y]);
-            tight(ui, || touch(ui, &label(words, id), [b - a, size::ROW], &Tip::new(words, "").key(Bound::Focused("Return"))))
+            row_touch(ui, &label(words, id), b - a, &Tip::new(words, "").key(Bound::Focused("Return")), disabled)
         };
-        let mut on = part(id, 0.0, from);
-        if from + wide < w {
+        let mut on = if from > 0.0 {
+            part(id, 0.0, from)
+        } else if from + wide < w {
+            part(id, from + wide, w)
+        } else {
+            Touch::default()
+        };
+        if from > 0.0 && from + wide < w {
             let end = aside(ui, || part(&format!("{id}-end"), from + wide, w));
             on.clicked |= end.clicked;
             on.pressed |= end.pressed;
             on.hovered |= end.hovered;
             on.held |= end.held;
         }
+        let face = Touch {
+            hovered: on.hovered || (!disabled && wide > 0.0 && over(ui, [x + from, y], [x + from + wide, y + size::ROW])),
+            ..on
+        };
+        on.min = [x, y];
         on.max = [x + w, y + size::ROW];
         let dl = theme::paint();
-        fill(&dl, on.min, on.max, row_fill(&on, self.selected, self.focused));
-        let lit = self.selected && self.focused;
+        let lit = !disabled && row_lit(&on, self.selected, self.focused);
+        if !disabled {
+            fill(&dl, on.min, on.max, row_fill(&face, self.selected, self.focused));
+        }
         let asks = if lit { t::ON_SELECTED } else { t::GOLD };
-        for (n, (c, (cx, cw))) in self.columns.iter().zip(places).enumerate().filter(|(n, _)| *n != self.at) {
-            let ink = match (lit, n) {
-                (true, _) => t::ON_SELECTED,
-                (_, 0) => t::TEXT,
-                _ if self.asks => asks,
-                _ => t::LABEL,
-            };
+        for (n, (c, (cx, cw))) in self.columns.iter().zip(places).enumerate().filter(|(n, (_, (_, cw)))| *n != self.at && *cw > 0.0) {
+            let ink = if disabled { t::DISABLED } else if lit { t::ON_SELECTED } else if n != 0 && self.asks { asks } else { t::TEXT };
             let mut lead = 0.0;
-            if n == 0 {
-                icon::draw(ui, self.icon, [x + space::FIELD, mid(y, size::ROW, size::ICON)]);
-                lead = size::ICON + space::FIELD;
+            if n == 0 && cw >= space::EDGE + size::ICON {
+                let alpha = if disabled { DISABLED_ICON } else { 1.0 };
+                icon::draw_at(ui, self.icon, [x + space::EDGE, mid(y, size::ROW, size::ICON)], size::ICON, alpha);
+                lead = size::ICON + space::ICON;
             }
             cell(ui, c, [x + cx + lead, y], cw - lead, size::ROW, ink, self.cells.get(n).copied().unwrap_or(""));
-        }
-        if !lit {
-            line(&dl, [x, on.max[1] - 1.0], on.max, theme::faded(t::LINE, 0.35));
+            if n + 1 < self.columns.len() && cx + cw < w {
+                table_rule(&dl, [x + cx, y], cw, size::ROW, CELL_LINE);
+            }
         }
         on.ring(ui, &dl, lit);
-        ui.set_cursor_screen_pos([x + from, y]);
-        let ink = if self.asks { asks } else if lit { t::ON_SELECTED } else { t::TEXT };
-        tight(ui, || choice(wide, ink));
+        if wide > 0.0 {
+            ui.set_cursor_screen_pos([x + from, y]);
+            let ink = if disabled { t::DISABLED } else if self.asks { asks } else if lit { t::ON_SELECTED } else { t::TEXT };
+            tight(ui, || choice(wide, ink));
+        }
         end_at(ui, [x, y + size::ROW]);
         on
     }
@@ -535,5 +595,22 @@ mod tests {
     fn a_column_with_no_width_takes_what_is_left() {
         let c = |width| Column { title: "", width, right: false };
         assert_eq!(columns_at(&[c(50.0), c(0.0), c(30.0)], 200.0), [(0.0, 50.0), (50.0, 120.0), (170.0, 30.0)]);
+    }
+
+    #[test]
+    fn table_columns_cover_the_width_and_stop_at_its_edge() {
+        let c = |width| Column { title: "", width, right: false };
+        assert_eq!(columns_at(&[c(20.0), c(30.0)], 60.0), [(0.0, 20.0), (20.0, 40.0)]);
+        assert_eq!(columns_at(&[c(20.0), c(0.0), c(0.0)], 61.0), [(0.0, 20.0), (20.0, 20.5), (40.5, 20.5)]);
+        assert_eq!(columns_at(&[c(20.0), c(30.0), c(0.0)], 32.0), [(0.0, 20.0), (20.0, 12.0), (32.0, 0.0)]);
+    }
+
+    #[test]
+    fn row_selection_and_press_use_the_drawn_colours() {
+        let rest = Touch::default();
+        let held = Touch { held: true, ..rest };
+        assert_eq!(row_fill(&rest, true, true), t::SELECTED);
+        assert_eq!(row_fill(&rest, true, false), t::SELECTED_IDLE);
+        assert_eq!(row_fill(&held, false, false), t::SELECTED);
     }
 }
