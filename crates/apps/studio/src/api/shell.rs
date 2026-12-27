@@ -321,7 +321,11 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
         m::SHELL_OPEN => open(app, p),
         m::SHELL_FOCUS => {
             let doc = doc_param(app, p)?;
+            let at = p.opt_usize("at")?;
             let log = run(app, Action::FocusDoc(doc), false)?;
+            if let Some(slot) = at {
+                app.move_tab(Page::Doc(doc), slot);
+            }
             answer(app, doc, log)
         }
         m::SHELL_CLOSE => {

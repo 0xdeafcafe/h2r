@@ -85,6 +85,37 @@ pub enum Page {
     Doc(Doc),
 }
 
+impl Page {
+    /// Home and the level begin the strip, and stay there.
+    pub(crate) fn stays_first(self) -> bool {
+        matches!(self, Page::World | Page::Link(LinkPage::Home))
+    }
+}
+
+/// The strip's `pages` as the player set them out: Home and the level, then
+/// `order`'s, then those opened since.
+pub(crate) fn arranged(mut pages: Vec<Page>, order: &[Page]) -> Vec<Page> {
+    if !order.is_empty() {
+        pages.sort_by_key(|page| match order.iter().position(|p| p == page) {
+            _ if page.stays_first() => (0, 0),
+            Some(at) => (1, at),
+            None => (2, 0),
+        });
+    }
+    pages
+}
+
+/// `pages` with `page` put in the gap `slot`, counted with it still where it
+/// is. As they are when it stays first.
+pub(crate) fn moved(mut pages: Vec<Page>, page: Page, slot: usize) -> Vec<Page> {
+    if let Some(from) = pages.iter().position(|p| *p == page).filter(|_| !page.stays_first()) {
+        pages.remove(from);
+        let first = pages.iter().filter(|p| p.stays_first()).count();
+        pages.insert((slot - usize::from(slot > from)).clamp(first, pages.len()), page);
+    }
+    pages
+}
+
 /// A page one kind of chain link opens: one of each, kept in the strip
 /// from its first open until it is closed, and showing the link it was
 /// left on when it comes back ([`App::open_page`]). Each opens with
