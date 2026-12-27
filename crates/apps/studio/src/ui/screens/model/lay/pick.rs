@@ -59,7 +59,7 @@ impl Several {
 
     /// What it is when it is one thing.
     fn one(&self, laid: &Laid) -> Option<What> {
-        fn only<T: Copy>(of: &BTreeSet<T>) -> Option<T> {
+        fn only<T: Copy + Ord>(of: &BTreeSet<T>) -> Option<T> {
             of.first().copied().filter(|_| of.len() == 1)
         }
         match self.picks.mode {

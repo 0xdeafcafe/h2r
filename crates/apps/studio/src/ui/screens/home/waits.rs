@@ -393,7 +393,8 @@ fn run(cx: &mut Cx<'_, '_>, disc: &mut Disc, does: Do, answer: Answer) {
             Ok(())
         }
         Do::Convert => {
-            if let Some(first) = cx.app.conversion_sources().next().map(source_id) {
+            let first = cx.app.conversion_sources().next().map(source_id);
+            if let Some(first) = first {
                 cx.app.games_show(&first);
             }
             Ok(())

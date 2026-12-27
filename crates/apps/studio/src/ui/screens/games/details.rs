@@ -23,9 +23,9 @@ use crate::ui::kit::things::Banner;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::space;
 use crate::ui::kit::touch::{end_at, scroll};
-use crate::ui::screens::captures::parts::{band, fact};
 use crate::ui::screens::home::Pen;
 use crate::ui::screens::model::parts::words_in;
+use crate::ui::screens::parts::facts::{band, fact};
 use crate::ui::shell::Cx;
 
 /// How many reasons the details list before the rest is asked for.
