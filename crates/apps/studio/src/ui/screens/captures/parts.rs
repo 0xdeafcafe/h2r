@@ -166,7 +166,7 @@ pub(super) fn level(app: &App, map: &str) -> String {
 }
 
 /// `1 clip`, `3 clips`.
-pub(super) fn counted(n: usize, what: &str) -> String {
+pub(in crate::ui::screens) fn counted(n: usize, what: &str) -> String {
     format!("{n} {what}{}", if n == 1 { "" } else { "s" })
 }
 
@@ -189,13 +189,13 @@ pub(super) fn leaf(path: &Path) -> String {
 }
 
 /// A fact in a pane: what it is called, and what it is, whole in its tip.
-pub(super) fn fact(ui: &Ui, id: &str, name: &str, does: &str, words: &str) {
+pub(in crate::ui::screens) fn fact(ui: &Ui, id: &str, name: &str, does: &str, words: &str) {
     let tip = Tip::new(name, does).note(words);
     Property { id, tip, fixed: true, ..Property::default() }.show(ui, |w, _| note(ui, &theme::fit(ui, words, w)));
 }
 
 /// A band of a pane that stays as it was left. Whether it is open.
-pub(super) fn band(ui: &Ui, shut: &mut std::collections::BTreeSet<&'static str>, id: &'static str, words: &str, count: &str) -> bool {
+pub(in crate::ui::screens) fn band(ui: &Ui, shut: &mut std::collections::BTreeSet<&'static str>, id: &'static str, words: &str, count: &str) -> bool {
     let mut open = !shut.contains(id);
     if form::band(ui, id, words, count, &mut open) {
         if open { shut.remove(id) } else { shut.insert(id) };

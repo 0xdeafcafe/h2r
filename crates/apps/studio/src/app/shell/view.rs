@@ -40,6 +40,7 @@ impl LinkPage {
             | LinkPage::Games
             | LinkPage::Pose
             | LinkPage::Films
+            | LinkPage::Packages
             | LinkPage::Extract => {
                 Body::Page(self)
             }
@@ -53,7 +54,6 @@ impl LinkPage {
             | LinkPage::Training
             | LinkPage::Kit => Body::Page(self),
             LinkPage::Vr
-            | LinkPage::Packages
             | LinkPage::Strings
             | LinkPage::Fonts => Body::Bench,
         }

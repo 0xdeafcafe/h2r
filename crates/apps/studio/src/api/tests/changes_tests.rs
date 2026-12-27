@@ -100,6 +100,39 @@ fn revert_restores_before_and_refuses_a_field_a_later_change_wrote() {
 }
 
 #[test]
+fn the_page_is_read_and_set_as_a_person_has_it() {
+    use crate::app::patch_store::{SCRATCH, tests::guarded};
+    let t = Temp::new("changes-page-api");
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    crate::app::patch_store::tests::tree(&app.tags_root());
+    app.start_index();
+    app.wait_index();
+    app.patches_write(SCRATCH, &[guarded("p-0001", Default::default())]).unwrap();
+    let mut api = Api::new();
+    let page = call(&mut api, &mut app, m::CHANGE_PAGE, json!({"package": SCRATCH, "pick": ["p-0001"]}));
+    let row = &page["tags"][0]["rows"][0];
+    assert_eq!((page["count"].as_u64(), page["picked"][0].as_str()), (Some(1), Some("p-0001")), "{page}");
+    assert_eq!((row["sets"][0]["game"].as_str(), row["sets"][0]["package"].as_str()), (Some("8.0"), Some("10.0")), "{page}");
+    assert_eq!(row["skipped"][0]["level"], "05a", "the campaign holds another value: {page}");
+    assert_eq!(app.changes_package(), SCRATCH);
+    let page = call(&mut api, &mut app, m::CHANGE_PAGE, json!({"entry": "c-0001"}));
+    assert_eq!((page["view"].as_str(), page["entries"][0]["id"].as_str()), (Some("history"), Some("c-0001")), "{page}");
+    let page = call(&mut api, &mut app, m::CHANGE_PAGE, json!({"view": "changes", "find": "no such field"}));
+    assert_eq!((page["tags"].clone(), page["count"].as_u64()), (json!([]), Some(1)));
+    for bad in [json!({"view": "stack"}), json!({"by": "me"}), json!({"package": "none"}), json!({"pick": ["p-0009"]}), json!({"entry": "c-0009"})] {
+        assert_eq!(code_of(api.call(&mut app, m::CHANGE_PAGE, bad)), code::INVALID_PARAMS);
+    }
+
+    let disc = call(&mut api, &mut app, m::CHANGE_DISC, json!({"package": SCRATCH}));
+    let levels: Vec<&str> = disc["levels"].as_array().unwrap().iter().map(|l| l["level"].as_str().unwrap()).collect();
+    assert_eq!(levels, ["05a", "05b", "lockout", "midship"], "{disc}");
+    let one = call(&mut api, &mut app, m::CHANGE_DISC, json!({"package": SCRATCH, "level": "lockout"}));
+    let field = &one["levels"][0]["fields"][0];
+    assert_eq!((field["disc"].as_f64(), field["package"].as_f64(), field["row"].as_str()), (Some(8.0), Some(10.0), Some("p-0001")), "{one}");
+}
+
+#[test]
 fn a_move_is_recorded_in_both_packages() {
     let t = Temp::new("changes-move");
     let mut app = open(&t);

@@ -10,7 +10,7 @@
 mod command;
 mod film;
 mod gallery;
-mod parts;
+pub(in crate::ui::screens) mod parts;
 mod shot;
 mod side;
 

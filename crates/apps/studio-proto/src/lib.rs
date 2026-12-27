@@ -222,9 +222,12 @@ pub mod method {
     pub const PACKAGE_IMPORT: &str = "package.import";
     pub const PACKAGE_PLAY: &str = "package.play";
     pub const PACKAGE_DIFF: &str = "package.diff";
-    // The Changes page (docs/apps/studio/changes-page.md; api/change_rows.rs).
+    // The Changes page (docs/apps/studio/design/changes.md; api/change_rows.rs,
+    // api/change_page.rs).
     pub const CHANGE_ROWS: &str = "change.rows";
     pub const CHANGE_MOVE: &str = "change.move";
+    pub const CHANGE_PAGE: &str = "change.page";
+    pub const CHANGE_DISC: &str = "change.disc";
     // A package's journal: its changes, named, renamed and reverted
     // (api/changes.rs; docs/tools/workspace/package-journal.md).
     pub const CHANGE_LIST: &str = "change.list";

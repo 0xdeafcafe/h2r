@@ -691,14 +691,16 @@ first`), or the place no longer holds what the change left. `tag.save`
 answers `change: {package, id, name}` for the change it recorded, null when
 it wrote nothing.
 
-The Changes page's Now tab without the window
-([changes-page.md](../changes-page.md), `api/change_rows.rs`). A row there is
-a patch (`p-0001`) or an item no patch lowers to (`item:<source>`).
+The [Changes page](../design/changes.md) without the window
+(`api/change_rows.rs`, `api/change_page.rs`). A row there is a patch
+(`p-0001`) or an item no patch lowers to (`item:<source>`).
 
 | Method | Params | Result |
 |---|---|---|
 | `change.rows` | `{package?}` | `{package, name, tags: [{tag, name, on, rows: [{row, what, reach, on}]}], items: [{row, kind, name, maps}]}`: the working package's rows, else `package`'s |
 | `change.move` | `{from, to?, new_name?, rows}` | `{from, to, rows, patches, left: [{row, why}]}`: the rows leave `from` and join `to`, or a package made from `new_name` (`App::move_rows`); a row that cannot move is left with why, and the rest move. Both packages say the move in the Log |
+| `change.page` | `{package?, view?, find?, by?, pick?, entry?}` | What the page shows, after setting what is given: `view` is `changes`, `history` or `levels`, `by` is `anyone`, `you` or `agents`, `pick` the rows picked and `entry` the save that is open (`""` for none). Each row has what it `sets` (`{words, path, game, package}`), the packages that set the same field (`over`, `wins`), the levels that skip it with why (`skipped`) and whether it `waits` for a reload; `entries` is the history |
+| `change.disc` | `{package?, level?}` | `{package, tree, off, errors, levels: [{level, fields, others, skipped}]}`: what each level gets of the package and what it skips. Without the tag tree (`tree` false) only the levels that are known are listed |
 
 
 ## Problems

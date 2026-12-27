@@ -501,7 +501,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             call(api, app, m::TAG_SET, json!({"tag":"weap", "path":"speed", "value":4.0}));
         }
         // Unsorted holds one patch; `br` is where a move takes it.
-        m::CHANGE_ROWS | m::CHANGE_MOVE => {
+        m::CHANGE_ROWS | m::CHANGE_MOVE | m::CHANGE_PAGE | m::CHANGE_DISC => {
             c(m::PACKAGE_NEW, json!({"id": "br", "name": "Reach BR"}));
             let patch = crate::app::patch_store::tests::guarded("p-0001", Default::default());
             app.patches_write(crate::app::patch_store::SCRATCH, &[patch]).unwrap();

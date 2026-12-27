@@ -103,7 +103,9 @@ pub mod string_drafts;
 pub mod pending_edits;
 pub mod changes;
 pub mod changes_disc;
+pub mod changes_history;
 pub mod changes_rows;
+pub mod changes_view;
 pub mod blockout;
 pub mod blockout_bench;
 pub mod blockout_live;
@@ -1227,6 +1229,8 @@ pub struct App {
     pub font_edit: font_edit::FontEdit,
     /// Films & Screenshots (docs/apps/studio/films.md).
     pub films: films::Films,
+    /// What the Changes page shows and has picked.
+    pub changes_page: changes_view::ChangesPage,
     pub map_text: map_text::MapText,
     /// Unsaved string edits, kept across a switch of map, language or
     /// package (`app/string_drafts.rs`).
@@ -1591,6 +1595,7 @@ impl App {
             cinematic_drafts: cinematic_drafts::Drafts::default(),
             font_edit: font_edit::FontEdit::default(),
             films: films::Films::default(),
+            changes_page: changes_view::ChangesPage::default(),
             map_text: map_text::MapText::default(),
             string_drafts: string_drafts::StringDrafts::default(),
             tag_run: None,

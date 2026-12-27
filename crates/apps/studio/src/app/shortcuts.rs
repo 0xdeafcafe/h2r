@@ -41,6 +41,8 @@ pub enum Context {
     Sound,
     /// The Package screen: what is in a package, and its words.
     Package,
+    /// The Changes screen: what a package changes, and its history.
+    Changes,
     /// The Captures screen: its library, and a screenshot of it.
     Captures,
     /// A film of the Captures screen: its picture and its timeline.
@@ -69,7 +71,7 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 22] = [
+    pub const ALL: [Context; 23] = [
         Context::Global,
         Context::Scene,
         Context::Viewport,
@@ -81,6 +83,7 @@ impl Context {
         Context::Cinematic,
         Context::Sound,
         Context::Package,
+        Context::Changes,
         Context::Captures,
         Context::Film,
         Context::Playlists,
@@ -105,6 +108,7 @@ impl Context {
             | Context::Cinematic
             | Context::Sound
             | Context::Package
+            | Context::Changes
             | Context::Captures
             | Context::Film
             | Context::Playlists
@@ -153,6 +157,7 @@ impl Context {
             Context::Cinematic => "cinematic",
             Context::Sound => "sound",
             Context::Package => "package",
+            Context::Changes => "changes",
             Context::Captures => "captures",
             Context::Film => "film",
             Context::Playlists => "playlists",
@@ -181,6 +186,7 @@ impl Context {
             Context::Cinematic => "Cinematic",
             Context::Sound => "Sound",
             Context::Package => "Package",
+            Context::Changes => "Changes",
             Context::Captures => "Captures",
             Context::Film => "Film",
             Context::Playlists => "Playlists",
@@ -630,6 +636,22 @@ pub const TABLE: &[Shortcut] = &[
     // The Package screen (`ui::screens::package`).
     over(panel(cmd("Enter"), X::Package, "Send the package to a game")),
     panel(key("Delete"), X::Package, "Take the item out"),
+    // The Changes screen (`ui::screens::changes`).
+    panel(key("Up"), X::Changes, "The change above"),
+    panel(key("Down"), X::Changes, "The change below"),
+    panel(shift("Up"), X::Changes, "Pick up to the change above"),
+    panel(shift("Down"), X::Changes, "Pick down to the change below"),
+    panel(cmd("A"), X::Changes, "Pick every change shown"),
+    panel(key("Enter"), X::Changes, "Open the change where it is edited"),
+    panel(key("M"), X::Changes, "Move the changes picked to another package"),
+    panel(key("O"), X::Changes, "Turn the changes picked on or off"),
+    panel(key("Delete"), X::Changes, "Take the changes picked out"),
+    panel(key("Escape"), X::Changes, "Pick no change"),
+    panel(key("1"), X::Changes, "What the package changes"),
+    panel(key("2"), X::Changes, "The package's history"),
+    panel(key("3"), X::Changes, "The levels the package reaches"),
+    panel(alt("Up"), X::Changes, "Load the package earlier"),
+    panel(alt("Down"), X::Changes, "Load the package later"),
     // The Captures screen (`ui::screens::captures`): the library, and a
     // screenshot that is open.
     panel(key("Left"), X::Captures, "The capture before"),

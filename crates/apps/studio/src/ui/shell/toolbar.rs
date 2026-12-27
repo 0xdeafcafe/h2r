@@ -259,7 +259,7 @@ impl Studio {
         if package >= PACKAGE_LEAST {
             end -= package;
             ui.set_cursor_screen_pos([end, top]);
-            package_bar::saves_to(ui, app, package, self.dialogs, actions);
+            package_bar::saves_to(ui, app, package, actions);
             if worded {
                 end -= label;
                 touch::text(ui, &theme::paint(), end, top, size::TOOL, label, t::DIM, LABEL);

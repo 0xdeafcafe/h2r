@@ -71,7 +71,6 @@ mod palette;
 mod menu_commands;
 pub(crate) mod native_menu;
 mod history;
-pub(crate) mod changes_page;
 mod package_bar;
 mod bring;
 mod pending_edits;
@@ -829,6 +828,9 @@ impl Studio {
             return Context::Package;
         }
         if let Some(context) = screens::captures::context(app) {
+            return context;
+        }
+        if let Some(context) = screens::changes::context(app) {
             return context;
         }
         if screens::playlists::has_keys(app) {

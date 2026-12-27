@@ -121,7 +121,7 @@ what fills it ([Foot panes](design-standards.md#foot-panes)).
 | Console | the views **Log**, **Terminal** and **Director**; for the Log, **Debug** and one Copy at the right | the app log's lines, a terminal, or the [Director](director.md)'s run |
 | Problems | errors, warnings and notes as switches with their counts, the source, a search, **Check** | findings as rows, a repeated one folded under one row with its occurrences; what a row is about at its end as a link, **Copy**, **Copy path** and **Reveal in Finder** in its menu |
 | Output | **Run a job…**, and for the picked job **Stop**, one Copy and **Log file** | the work running in Studio under **Running in ick**, then the jobs; the picked one's output beside them |
-| Changes | **Send**, **Reload the map**, **Respawn**, how many edits wait; at the right the unsaved edits, a link to the [Changes page](changes-page.md) | the game and its settings, what the game already holds, the edits waiting for it by what sending them does, each conflict with **Take the game's value** and **Overwrite** |
+| Changes | **Send**, **Reload the map**, **Respawn**, how many edits wait; at the right the unsaved edits, a link to the [Changes page](design/changes.md) | the game and its settings, what the game already holds, the edits waiting for it by what sending them does, each conflict with **Take the game's value** and **Overwrite** |
 | Review | the state, with counts; **Accept** and **Discard** for the open item | items as rows; the open item beside them, its note, its picture and the words that go back to the agent |
 | Chat | **History**, **New chat**, what the agent asks | the conversation, or how to sign in; **Ask in the command pane** ([studio-chat.md](studio-chat.md)) |
 
@@ -487,7 +487,7 @@ The edit strip reads `EDITED IN  package [x]  maps [..]  <summary>` and
 `pkg (maps)` (`frame::Edited`). A change made from the repository applies to
 every map that has the tag; one made from a level, to that level, marked with a leading dot.
 
-A package's patches are rows of [the Changes page](changes-page.md). A tag's
+A package's patches are rows of [the Changes page](design/changes.md). A tag's
 Changes pane has each patch as the change it makes, and turns it on and off
 ([tag-fields.md](tag-fields.md#changes)). The patch model is in
 [tag-workspace.md](../../tools/workspace/tag-workspace.md#patches).
@@ -499,7 +499,7 @@ The toolbar's **Saves to** box (`ui/package_bar.rs`) and the Changes page carry 
 | Control | Does |
 |---|---|
 | **Saves to**: the working package every save goes to (its tooltip adds its ID, its changes and the unsaved edits; **Unsorted** while none is chosen, as the pages' write chips say it, `patch_store::package_label`: the local package `scratch`, made on the first save; nothing asks first) | the menu lists the working package, **Unsorted**, the five packages written last, **All packages...** (the Changes page, `[K]`), **New package...**, **Save to** and **Open Changes** ([frame.md](frame.md#saves-to)) |
-| The Changes page | the link page for `pkg:` addresses ([changes-page.md](changes-page.md)): local packages at the left, then **Now** for unsaved edits and package rows, **History** for the shown package's journal, **Against disc** for what it does to each map and **Stack** for the load order. Its header holds **Import…** (reads a `.h2pkg`) and **New package…** |
+| The Changes page | the link page for `pkg:` addresses ([design/changes.md](design/changes.md)): the packages at the left in the order they load, with **New** and **Import** (reads a `.h2pkg`), and the shown one's **Changes**, **History** and **Levels** |
 | N changes wait on a reload | a package or patch turned on or off, or a patch whose op is `reload`, is not in the running game until its map is read again. **Reload map** reads it again and clears the count; it is off with no paired game |
 | Import dialog | the archive's preflight, before anything is written: patches that apply, are skipped by their guard or lack their tag over this tree's maps, what it requires that is missing, and whether it replaces a package. **Import** writes it off in the set; it runs once ticked |
 

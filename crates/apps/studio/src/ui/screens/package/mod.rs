@@ -7,7 +7,7 @@
 //! API's are.
 
 mod about;
-mod items;
+pub(in crate::ui::screens) mod items;
 mod send;
 mod share;
 

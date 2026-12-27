@@ -524,7 +524,7 @@ element table, as `glyph-*.png` in `<temp>/studio-frame-shots/`):
 **Rename** changes the journal entry's name. **Move…** files the rows
 written by the Save in another package and takes those rows out of the
 source package. **Show in Changes** opens the entry in
-[the History tab](changes-page.md#the-history-tab).
+[the package's history](design/changes.md#history).
 
 After a save that applied, **Applies to** shows where the tag's saves
 apply. A pick moves the tag's patches in the package to the chosen reach
@@ -533,9 +533,9 @@ tag shows no receipt.
 
 ### Changes
 
-The Changes pane beside the form (`ui/screens/tag/changes.rs`) and the
-Changes page's **Now** are one account (`ui/tags/changes.rs`): the change
-records of `App::tag_records`, never a walk of the form. The `changes` tab
+The Changes pane beside the form (`ui/screens/tag/changes.rs`) is one account
+of the tag (`ui/tags/changes.rs`): the change records of `App::tag_records`,
+never a walk of the form. The `changes` tab
 of a tag is its form with this pane in front. A row is a field, a list
 element or a data payload.
 
@@ -559,7 +559,7 @@ element or a data payload.
 
 Where a tag's saved changes apply is the receipt's **Applies to** and
 `patches.rescope`; what a package holds in full is
-[the Changes page](changes-page.md).
+[the Changes page](design/changes.md).
 
 Undo and conflicts follow [live-mirror.md](../live-mirror/live-mirror.md), "Undo and
 sync". The Pending tab's headings are the effect sentences, and each row

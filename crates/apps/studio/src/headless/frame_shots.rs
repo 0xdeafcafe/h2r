@@ -380,15 +380,14 @@ fn the_frame_screens_render_with_one_shape() {
     );
     app.frame.chain.restore(kept);
 
-    // The Changes page: the [K] bench.
+    // The Changes screen.
     app.frame.drawer = Some(Drawer::Patches);
     app.frame.chain.restore(None);
     hop(&mut app, Address::Other { kind: "pkg".into(), rest: "kit-test".into() }, "primary", Scope::Everywhere);
     shot(&mut h, &mut app, &dir, "7-packages");
-    assert!(rect(&h, "bench-packages").is_some());
-    // Its header is the page's one title, with its commands.
-    assert!(h.scene.find("Import\u{2026}###changes-import").is_ok());
-    assert!(h.scene.find("New package\u{2026}###changes-new").is_ok());
+    assert!(rect(&h, "screen-changes").is_some());
+    assert!(h.scene.find("pane-changes-packages>##changes-import").is_ok());
+    assert!(h.scene.find("pane-changes-packages>##changes-new").is_ok());
 
     // Game types are global: the Game menu opens their workspace
     // over whatever level is open (the menu also shows the floating

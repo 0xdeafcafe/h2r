@@ -6,6 +6,9 @@ mod browser_start;
 /// The browser build has no files of films and screenshots.
 #[cfg(feature = "native")]
 pub(in crate::ui) mod captures;
+/// The browser build has no packages to change.
+#[cfg(feature = "native")]
+pub(in crate::ui) mod changes;
 /// The browser build has no cinematics of a package.
 #[cfg(feature = "native")]
 pub(in crate::ui) mod cinematic;
@@ -67,6 +70,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(hud::Hud::default()),
         Box::new(sound::Sound::default()),
         Box::new(package::Package::default()),
+        Box::new(changes::Changes::default()),
         Box::new(captures::Captures::default()),
         Box::new(playlists::Playlists::default()),
         Box::new(voice::Voice::default()),

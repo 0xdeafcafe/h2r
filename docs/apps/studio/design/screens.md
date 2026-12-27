@@ -17,6 +17,7 @@ Switch: none.
 | [Game types](game-types.md) | A game type's script, its options, its scenarios and the game that plays it |
 | [HUD and menus](hud-ui.md) | What is drawn flat over the game: its pieces, their values and the state |
 | [Captures](captures.md) | The films, screenshots and clips that were made, a film on its timeline |
+| [Changes](changes.md) | What each package changes, its history and the levels it reaches |
 | [Package](package.md) | What is in a package, its words, and sharing it |
 | [Playlists](playlists.md) | What Xbox Live's playlists play, how many play them, and serving them |
 | [Component kit](../component-kit.md) | The parts, their sizes and what they do |
@@ -73,7 +74,7 @@ Each has its own tab. **Views** are the switch at the right of its bar.
 | Game type | A `.rules` file, a skull set, a campaign, Firefight, Siege | Rules, Presets, Map setup | Game type script, Presets, Game content, Game setup, Skulls, Campaigns |
 | Screen | A HUD, a menu, a font | Draw, Try | HUD, UI Screens, Fonts |
 | Text | Strings and names the game matches by | Strings, Names | Strings, map notes, string IDs |
-| Package | A package | Contents, Changes, Against disc, History | Package, Changes, History, Patches |
+| Package | A package | Contents; Changes, History, Levels | Package, Changes, History, Patches |
 | Playlists | The playlists, Live's or a file's | | Playlists |
 | [Bots and training](training.md) | A clanker's training, the open level's matches | Training, Playtest, Superbounce | Playtest, Simulations, Director, Incursion |
 | Devices | A console, phone, Mac or headset | Build, Headset | Devices, signing, VR workspace |
@@ -175,7 +176,7 @@ and the file of the same name.
 | Game type: the rest | `game_content.rs`, `game_presets.rs`, `game_setup.rs` |
 | Screen | `screens/hud/`, `hud.rs`, `ui_screens/*`, `font_edit.rs` |
 | Text | `text.rs` |
-| Package | `screens/package/`, `changes_page/*`, `patches.rs`, `history.rs` |
+| Package | `screens/package/`, `screens/changes/`, `patches.rs`, `history.rs` |
 | Playlists | `screens/playlists/`, `playlist_table.rs` |
 | Bots and training | `training/`; the Director is still `console/director.rs` |
 | Devices | `workspace/devices/*`, `workspace/devices.rs`, `play/vr_bench.rs`, `play/vr_editor.rs`, `play/vr_inspector.rs`, `play/vr_perf.rs`, `play/vr_scene.rs` |

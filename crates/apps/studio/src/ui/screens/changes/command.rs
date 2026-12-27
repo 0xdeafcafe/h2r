@@ -1,0 +1,180 @@
+//! What can be done to what is picked, and doing it.
+
+use super::moving::Move;
+use super::Changes;
+use crate::app::changes_rows::RowKey;
+use crate::app::pending_edits::PendingEdit;
+use crate::app::{Action, EditChoice};
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::tips::Bound;
+use crate::ui::shell::Cx;
+
+/// What a press asks for.
+#[derive(Clone, Debug)]
+pub(super) enum Ask {
+    /// Show a package.
+    Show(String),
+    /// Open a change where it is edited.
+    Open(RowKey),
+    /// Go to an edit that is not saved.
+    Unsaved(PendingEdit),
+    /// Save one edit.
+    Save(PendingEdit),
+    Turn(Vec<RowKey>, bool),
+    TakeOut(Vec<RowKey>),
+    Move(Vec<RowKey>),
+    /// Undo an entry of the history, by its id.
+    Undo(String),
+    /// Turn a package on or off.
+    Switch(String, bool),
+    /// Load a package earlier or later.
+    Order(String, i32),
+    Export(String),
+    SaveHere(String),
+    /// Open a package's own page.
+    Page(String),
+    New,
+    Import,
+}
+
+pub(super) const NOTHING: &str = "Pick a change first";
+const WHOLE: &str = "A file has no switch of its own: turn its package off";
+
+/// What is picked, for what can be done to it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct Picked {
+    pub keys: Vec<RowKey>,
+    /// Those of them with a switch, and whether any of them is on.
+    pub switched: Vec<RowKey>,
+    pub on: bool,
+}
+
+impl Picked {
+    pub(super) fn of(cx: &mut Cx<'_, '_>) -> Self {
+        let held = cx.app.changes_held();
+        let keys: Vec<RowKey> = held.keys().into_iter().filter(|k| cx.app.changes_page.is_picked(k)).collect();
+        let switched: Vec<RowKey> = keys.iter().filter(|k| held.saved(k).is_some()).cloned().collect();
+        let on = switched.iter().any(|k| held.saved(k).is_some_and(|(_, s)| s.row.on));
+        Self { keys, switched, on }
+    }
+
+    /// Why nothing can be done to it.
+    pub(super) fn off(&self) -> Option<&'static str> {
+        self.keys.is_empty().then_some(NOTHING)
+    }
+
+    pub(super) fn switch_off(&self) -> Option<&'static str> {
+        self.off().or(self.switched.is_empty().then_some(WHOLE))
+    }
+
+    /// The name of its switch, and what pressing it does.
+    pub(super) fn switch(&self) -> (&'static str, &'static str) {
+        if self.on { ("Turn off", "Keeps the change, and the game does without it") } else { ("Turn on", "The game gets the change again") }
+    }
+}
+
+/// The right-click menu of what is picked.
+pub(super) fn menu(cx: &mut Cx<'_, '_>) -> Option<Ask> {
+    let ui = cx.ui;
+    let picked = Picked::of(cx);
+    let one = cx.app.changes_page.lead().cloned();
+    let mut ask = None;
+    let does = "Goes to the field, or to the file, on a level that has it";
+    if MenuRow::new("changes-open", "Open where it is edited").icon(Icon::Open).does(does).key(Bound::Own("Return")).off(picked.off()).show(ui) {
+        ask = one.map(Ask::Open);
+    }
+    if MenuRow::new("changes-move", "Move to\u{2026}").icon(Icon::Package).does("Puts it in another package").key(Bound::Panel(MOVE)).off(picked.off()).show(ui) {
+        ask = Some(Ask::Move(picked.keys.clone()));
+    }
+    let (words, does) = picked.switch();
+    if MenuRow::new("changes-turn", words).icon(Icon::Show).does(does).key(Bound::Panel(TURN)).off(picked.switch_off()).show(ui) {
+        ask = Some(Ask::Turn(picked.switched.clone(), !picked.on));
+    }
+    menu::rule(ui);
+    if MenuRow::new("changes-out", "Take out").icon(Icon::Delete).does(TAKE_OUT).key(Bound::Panel(OUT)).danger().off(picked.off()).show(ui) {
+        ask = Some(Ask::TakeOut(picked.keys));
+    }
+    ask
+}
+
+pub(super) const UNDO: &str = "Undo this change";
+pub(super) const UNDOES: &str = "Puts back what it changed, as a change of its own";
+pub(super) const TAKE_OUT: &str = "Takes it out of the package. History puts it back";
+/// The rows of the shortcuts these are.
+pub(super) const MOVE: &str = "Move the changes picked to another package";
+pub(super) const TURN: &str = "Turn the changes picked on or off";
+pub(super) const OUT: &str = "Take the changes picked out";
+pub(super) const EARLIER: &str = "Load the package earlier";
+pub(super) const LATER: &str = "Load the package later";
+
+impl Changes {
+    pub(super) fn answer(&mut self, cx: &mut Cx<'_, '_>, ask: Ask) {
+        let app = &mut *cx.app;
+        let pkg = app.changes_package();
+        let done = match ask {
+            Ask::Show(id) => app.changes_show(&id),
+            Ask::Open(key) => {
+                let opens = app.changes_opens(&key);
+                cx.actions.extend(opens);
+                Ok(())
+            }
+            Ask::Unsaved(edit) => {
+                app.review_pending(&edit);
+                Ok(())
+            }
+            Ask::Save(edit) => {
+                let why = app.save_pending(&[edit]).into_iter().next().map(|(_, why)| why);
+                why.map_or(Ok(()), Err)
+            }
+            Ask::Turn(keys, on) => app.toggle_rows(&pkg, &keys, on),
+            Ask::TakeOut(keys) => app.revert_rows(&pkg, &keys).map(|n| {
+                let name = app.changes_name(&pkg);
+                app.info(format!("Took {} out of {name}. History puts them back", super::parts::counted(n, "change")));
+            }),
+            Ask::Move(keys) => {
+                self.moving = Some(Move::rows(app, &pkg, keys));
+                Ok(())
+            }
+            Ask::Undo(id) => {
+                match app.change_revert(&pkg, &id) {
+                    Ok(made) => app.changes_enter(&made.id),
+                    // Said on the entry too, whole.
+                    Err(why) => {
+                        self.side.refused = Some((id, why.clone()));
+                        app.error(why);
+                    }
+                }
+                Ok(())
+            }
+            Ask::Switch(id, on) => app.stack_toggle(&id, on).map(|_| ()),
+            Ask::Order(id, by) => app.stack_move(&id, by).map(|_| ()),
+            Ask::Export(id) => app.export_h2pkg(&id, None).map(|path| {
+                app.info(format!("Exported {} to {}", app.changes_name(&id), path.display()));
+                cx.actions.push(Action::RevealPath(path.display().to_string()));
+            }),
+            Ask::SaveHere(id) if id == crate::app::patch_store::SCRATCH => {
+                crate::app::package_doc::edit_target(&app.data_root(), None, true).map(|_| app.packages_changed()).map_err(|e| e.to_string())
+            }
+            Ask::SaveHere(id) => {
+                cx.actions.push(Action::ChooseEditTarget(EditChoice::Existing(id)));
+                Ok(())
+            }
+            Ask::Page(id) => {
+                cx.actions.push(Action::OpenAsset { asset: format!("package:{id}"), map: None });
+                Ok(())
+            }
+            Ask::New => {
+                app.edits.open_picker();
+                Ok(())
+            }
+            Ask::Import => {
+                crate::ui::package_bar::ask_import(app, cx.studio.dialogs);
+                Ok(())
+            }
+        };
+        if let Err(why) = done {
+            cx.app.error(why);
+        }
+    }
+}

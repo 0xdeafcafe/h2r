@@ -98,6 +98,7 @@ windows, one PNG each beside the frame screens:
 | Test | Draws | Also asserts |
 |---|---|---|
 | `captures_fits_its_kinds_order_and_search_when_narrow` | Captures (`captures`) | |
+| `changes_fits_its_views_tools_and_search_when_narrow` | Changes (`changes`) | |
 | `ui_screens_wraps_its_controls_and_fits_the_picture` | UI Screens with a screen picked (`screens-preview`, `screens-inspector`) | the picture in Fit is whole inside its pane |
 | `environment_shows_every_daylight_speed` | Environment on the invented map (`level-light`) | |
 | `the_strip_names_every_destination_when_it_folds_to_glyphs` | the document strip with every link page open | each link page's control carries its word, shown or hidden |
