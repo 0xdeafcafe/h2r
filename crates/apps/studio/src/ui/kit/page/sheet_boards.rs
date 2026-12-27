@@ -69,7 +69,7 @@ fn panel(ui: &Ui, at: [f32; 2], height: f32) -> [f32; 2] {
 fn timeline(ui: &Ui, room: [f32; 2]) {
     // The drawing's ruler advances one second every 80 CSS pixels.
     let seconds = |x: f32| x / 80.0;
-    let clip = |id, name, [from, to], [r, g, b]: [u8; 3]| Clip {
+    let clip = |id, name, [from, to]: [f32; 2], [r, g, b]: [u8; 3]| Clip {
         id,
         name,
         from: seconds(from),

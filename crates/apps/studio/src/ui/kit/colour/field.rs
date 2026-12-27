@@ -15,7 +15,7 @@ use super::swatches;
 use super::value::{Colour, Kept, parse};
 use crate::theme;
 use crate::ui::kit::drag::{self, Cargo, Carried};
-use crate::ui::kit::field::{Change, Input, Number, input};
+use crate::ui::kit::field::{Change, Number, TextField};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{fill, line, touch};
@@ -163,9 +163,9 @@ impl<'a> ColourField<'a> {
         let id = format!("{}-hex", self.id);
         let name = format!("{} in numbers", self.tip.name);
         let tip = Tip::new(&name, "Type #RRGGBB, or three numbers to 255 or to 1");
-        let look = Input { id: &id, tip, hint: "#RRGGBB", width, height: size::FIELD, trail: 0.0, secret: false, change: self.change };
+        let look = TextField::new(&id, tip, "#RRGGBB", width).change(self.change);
         let mut words = c.hex();
-        let typed = input(ui, &look, &mut words).then(|| parse(&words)).flatten().filter(|to| Colour::plain(*to).bytes() != c.bytes());
+        let typed = look.show(ui, &mut words).then(|| parse(&words)).flatten().filter(|to| Colour::plain(*to).bytes() != c.bytes());
         if let Some(to) = typed {
             c.shown = to;
         }

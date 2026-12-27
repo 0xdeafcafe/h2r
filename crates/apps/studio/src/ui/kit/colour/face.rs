@@ -19,7 +19,7 @@ use super::dropper;
 use crate::theme::{self, Paint};
 use crate::ui::interact;
 use crate::ui::kit::button::Tool;
-use crate::ui::kit::field::{Change, Input, Number, input};
+use crate::ui::kit::field::{Number, TextField};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::keys as steer;
 use crate::ui::kit::menu::{self, MenuRow};
@@ -698,9 +698,9 @@ fn code(ui: &Ui, o: &mut Open, wide: f32) {
     let width = (x + wide - left - 2.0 * size::TOOL - strong).clamp(1.0, 84.0);
     ui.set_cursor_screen_pos([left, top]);
     let tip = Tip::new("Code", "Type #RRGGBB, or three numbers to 255 or to 1");
-    let field = Input { id: "colour-hex", tip, hint: "#RRGGBB", width, height: size::FIELD, trail: 0.0, secret: false, change: Change::None };
+    let field = TextField::new("colour-hex", tip, "#RRGGBB", width);
     let mut hex = o.now.hex();
-    if input(ui, &field, &mut hex)
+    if field.show(ui, &mut hex)
         && let Some(to) = parse(&hex)
         && Colour::plain(to).bytes() != o.now.bytes()
     {
