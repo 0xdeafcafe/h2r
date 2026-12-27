@@ -3,7 +3,7 @@ use super::*;
 
 /// The editor on the invented map, with an edit no placement shows.
 fn edited(t: &Temp) -> App {
-    let mut app = super::super::super::tests::editor(t);
+    let mut app = super::super::super::testing::editor(t);
     app.session.set_tag_strings(vec!["a new name".into()]).unwrap();
     app
 }
@@ -82,7 +82,7 @@ fn a_copy_that_cannot_be_written_says_why_until_the_next_edit() {
 #[test]
 fn an_unread_object_asks_for_one_copy() {
     let t = Temp::new("level-edits-object");
-    let app = super::super::super::tests::editor(&t);
+    let app = super::super::super::testing::editor(&t);
     let mut edits = Edits::default();
     let status = Status { unread: vec![7], ..Default::default() };
     let asked = edits.mark(&app, &status);

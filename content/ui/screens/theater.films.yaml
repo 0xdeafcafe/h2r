@@ -24,6 +24,8 @@ states:
     focus: 27
   unplayable:
     focus: 4
+links:
+  film: { text: "A film", open: theater.film }
 widgets:
   title:
     component: title

@@ -677,7 +677,7 @@ fn copy_path(ui: &Ui, path: &Path) {
 /// Open `path`; a failure is kept to show beside the actions, a success
 /// drops the last one.
 fn open_noting(path: &Path) {
-    let failed = open(path).err().map(|why| OpenFailed { path: path.to_path_buf(), why });
+    let failed = host_shell::files::open(path).err().map(|why| OpenFailed { path: path.to_path_buf(), why });
     OPEN_FAILED.with(|f| *f.borrow_mut() = failed);
 }
 
@@ -710,7 +710,8 @@ fn open_failed_line(path: &Path, why: &str) -> String {
 }
 
 fn crashed_head(ui: &Ui, c: &Crashed, compact: bool, width: f32) {
-    let heading = if c.signal.is_some() { "The game crashed" } else { "The game stopped" };
+    let crashed = c.signal.is_some() || c.code.and_then(exit::crash_name).is_some();
+    let heading = if crashed { "The game crashed" } else { "The game stopped" };
     title(ui, theme::ERROR, heading);
     why(ui, crash_reason(&c.why), compact, width);
     let mut meta = Vec::new();
@@ -808,42 +809,7 @@ pub(super) fn log_text(c: &Crashed) -> String {
 }
 
 fn open_off(path: &Path) -> Option<&'static str> {
-    if !cfg!(target_os = "macos") {
-        Some("Opening files is macOS only")
-    } else if !path.exists() {
-        Some("The file is gone")
-    } else {
-        None
-    }
-}
-
-/// Open `path` with the system's opener and wait for its answer: a file
-/// gone since the menu drew, an opener that does not run or one that
-/// refuses (no app for the file) says why.
-fn open(path: &Path) -> Result<(), String> {
-    if let Some(why) = open_off(path) {
-        return Err(why.to_owned());
-    }
-    let out = std::process::Command::new("open")
-        .arg(path)
-        .output()
-        .map_err(|e| format!("the opener did not run: {e}"))?;
-    opener_answer(out.status.success(), out.status.code(), &String::from_utf8_lossy(&out.stderr))
-}
-
-/// What the opener's exit means: nothing when it succeeded, else its own
-/// first line, else its status.
-fn opener_answer(success: bool, code: Option<i32>, stderr: &str) -> Result<(), String> {
-    if success {
-        return Ok(());
-    }
-    match stderr.lines().map(str::trim).find(|l| !l.is_empty()) {
-        Some(line) => Err(line.to_owned()),
-        None => Err(match code {
-            Some(c) => format!("the opener exited with status {c}"),
-            None => "the opener was stopped by a signal".to_owned(),
-        }),
-    }
+    host_shell::can(host_shell::Offer::OpenFile).err().or_else(|| (!path.exists()).then_some("The file is gone"))
 }
 
 #[cfg(test)]
@@ -1116,17 +1082,9 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_open_says_why_from_the_openers_answer() {
-        assert_eq!(opener_answer(true, Some(0), ""), Ok(()));
-        assert_eq!(
-            opener_answer(false, Some(1), "\nThe file /tmp/x.ips does not exist.\nmore"),
-            Err("The file /tmp/x.ips does not exist.".into())
-        );
-        assert_eq!(opener_answer(false, Some(1), "  "), Err("the opener exited with status 1".into()));
-        assert_eq!(opener_answer(false, None, ""), Err("the opener was stopped by a signal".into()));
-        // A file gone since the menu drew is refused before the opener runs.
+    fn a_file_gone_since_the_menu_drew_is_not_opened_and_says_so() {
         let gone = Path::new("/nonexistent/h2-recovery/play-9.log");
-        assert!(open(gone).is_err());
+        assert!(open_off(gone).is_some() && host_shell::files::open(gone).is_err());
         assert_eq!(
             open_failed_line(gone, "The file is gone"),
             "Could not open /nonexistent/h2-recovery/play-9.log: The file is gone"

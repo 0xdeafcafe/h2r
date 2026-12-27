@@ -232,10 +232,13 @@ slots at `+0x04` go to the same matcher (`0x0019ef8a`); the first entry
 that matches is used (E). They are not typed here.
 
 The spawn pass checks the game variant's loadout only after finding a
-matching entry. Incursion sets `multiplayer.variant_loadout` in
-`content/new-map/incursion.yaml`. After clearing the base placements,
-`starter_map::build::place` writes one all-games entry with null collection
-references. The variant supplies starting equipment to players and late
+matching entry, so on a map with no entry players spawn unarmed in every game
+type. A retail multiplayer map has one entry for every game type, whose first
+reference is the SMG's collection. The new-map templates name the same one in
+`multiplayer.starts_with`, and `starter_map::build::place` writes the entry
+after clearing the base placements. Incursion sets
+`multiplayer.variant_loadout` in `content/new-map/incursion.yaml` instead, and
+its all-games entry has null collection references. The variant supplies starting equipment to players and late
 joins independently of the pad's netgame equipment.
 
 ### Scenario tag inspection

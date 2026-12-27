@@ -140,6 +140,8 @@ struct Wanted {
     /// The plants laid on the level that opened at this `world_rev`.
     plants: Option<(u64, plants::Laid)>,
     pose: Option<Value>,
+    /// What it keeps only to be quick again is to go.
+    spare: bool,
     closed: bool,
 }
 
@@ -161,6 +163,7 @@ impl Wanted {
             || self.ground.is_some()
             || self.plants.is_some()
             || !self.images.is_empty()
+            || self.spare
     }
 
     /// Takes in `newer`. An open leaves nothing of the level before it,
@@ -196,6 +199,7 @@ impl Wanted {
             (waits, laid) => laid.or(waits),
         };
         self.pose = newer.pose.or(self.pose.take());
+        self.spare |= newer.spare;
     }
 }
 
@@ -395,6 +399,9 @@ fn talk(endpoint: &Endpoint, control: &Control, files: &Path) -> Result<(), Stri
         if let Some(pose) = wanted.pose {
             let _ = call(&mut client, control, agent_proto_render::method::RENDER_VIEW, pose)?;
         }
+        if wanted.spare {
+            let _ = call(&mut client, control, wire::method::SPARE, Value::Null)?;
+        }
         if told || asked.is_none_or(|at| at.elapsed() >= every) {
             asked = Some(Instant::now());
             if let Ok(answer) = call(&mut client, control, wire::method::STATUS, Value::Null)? {
@@ -474,6 +481,16 @@ pub fn find_beside(exe: Option<&Path>, h2: Option<&Path>) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
+/// What the World and the footer say when [`find_beside`] finds none.
+fn missing() -> String {
+    format!(
+        "{}{} is not in ick's folder, so a level has no picture until the game is up. Put it back beside ick, \
+         from the same download or build",
+        ::level_view::BIN,
+        std::env::consts::EXE_SUFFIX
+    )
+}
+
 impl Process {
     fn start(program: &Path, data: &Path, n: u32) -> Result<Self, String> {
         let pid = std::process::id();
@@ -492,7 +509,8 @@ impl Process {
             .prefix(&format!("h2studio-level-{pid}-"))
             .tempdir()
             .map_err(|e| format!("a folder for its maps: {e}"))?;
-        let child: OwnedChild = std::process::Command::new(program)
+        let copy = super::running_copy::of(program).map_err(|e| e.to_string())?;
+        let child: OwnedChild = std::process::Command::new(copy)
             .arg("--socket")
             .arg(&socket)
             .env(agent_proto::editor::PARENT_ENV, pid.to_string())
@@ -579,7 +597,13 @@ struct Sent {
     plants: plants::Sets,
     size: Option<[u32; 2]>,
     pose: Option<Pose>,
+    /// It was told to let go of what it can spare, and nothing was read since.
+    spare: bool,
 }
+
+/// How long the window is not seen before the process lets go of what it can
+/// spare.
+const HIDDEN: Duration = Duration::from_secs(10);
 
 /// The renderer's process as Studio keeps it.
 #[derive(Debug)]
@@ -607,8 +631,16 @@ pub struct LevelView {
     pub unwatched: bool,
     /// When the World last had the picture's place on screen.
     placed: Option<Instant>,
+    /// The level (`world_rev`) this follows, and since when.
+    asked: Option<(u64, Instant)>,
+    /// Since when no frame of the window has been drawn: it is covered,
+    /// minimised or on another Space.
+    hidden: Option<Instant>,
     /// Why the last process ended on its own, since [`Self::restart`].
     last_end: Option<String>,
+    /// The footer said that the program is not there ([`missing`]): once a
+    /// run, whatever levels open.
+    missing_said: bool,
     /// `view.compare_renderers`.
     pub(crate) compare: Comparison,
 }
@@ -628,7 +660,10 @@ impl Default for LevelView {
             starts: 0,
             unwatched: false,
             placed: None,
+            asked: None,
+            hidden: None,
             last_end: None,
+            missing_said: false,
             compare: Comparison::default(),
         }
     }
@@ -650,6 +685,50 @@ impl LevelView {
         let picture = self.picture_mut()?;
         picture.show(now);
         Some(picture)
+    }
+
+    /// A frame of the window is drawn, or is not because nobody would see it.
+    pub fn seen(&mut self, seen: bool, now: Instant) {
+        if seen {
+            self.hidden = None;
+        } else {
+            self.hidden.get_or_insert(now);
+        }
+    }
+
+    /// The whole of the level at `world` is on show, whatever is still to
+    /// settle.
+    pub fn whole(&self, world: u64) -> bool {
+        self.shows(world) && !self.reading(world)
+    }
+
+    /// When the level at `world` was opened, as far as this knows.
+    pub fn asked_at(&self, world: u64) -> Option<Instant> {
+        self.asked.filter(|(on, _)| *on == world).map(|(_, at)| at)
+    }
+
+    pub fn pid(&self) -> Option<u32> {
+        self.process.as_ref().map(|p| p.child.id())
+    }
+
+    /// Levels the process keeps decoded, by its last word.
+    pub fn kept_levels(&self) -> usize {
+        self.said.status.kept
+    }
+
+    /// A process draws, or is about to.
+    pub fn runs(&self) -> bool {
+        self.process.is_some()
+    }
+
+    /// Nothing more is tried to draw the level at `world`.
+    pub fn gave_up_on(&self, world: u64) -> bool {
+        self.gave_up.as_ref().is_some_and(|(on, _)| *on == world) || matches!(&self.said.opened, Some((on, Err(_))) if *on == world)
+    }
+
+    /// Its picture is being compared with the game's.
+    pub fn compares(&self) -> bool {
+        self.compare.view().is_some()
     }
 
     /// Whether the World had the picture's place on screen since `at`.
@@ -771,6 +850,9 @@ impl LevelView {
             "reading": status.reading,
             "size": status.size,
             "frames": status.frames,
+            "first_ms": status.first_ms,
+            "whole_ms": status.whole_ms,
+            "kept": status.kept,
             "settled": status.settled,
             "gaps": status.gaps,
             "edits": self.edits_json(world),
@@ -839,6 +921,9 @@ impl LevelView {
             return;
         }
         let world = app.session.world_rev();
+        if self.asked.is_none_or(|(on, _)| on != world) {
+            self.asked = Some((world, now));
+        }
         if self.gave_up.as_ref().is_some_and(|(on, _)| *on != world) {
             (self.gave_up, self.ends, self.due) = (None, 0, None);
         }
@@ -851,15 +936,16 @@ impl LevelView {
             }
             let exe = std::env::current_exe().ok();
             let rebuilt = app.rebuild.run_instead(Part::Renderer).filter(|p| p.is_file()).map(Path::to_path_buf);
-            let started = rebuilt
-                .or_else(|| find_beside(exe.as_deref(), h2().as_deref()))
-                .ok_or_else(|| format!("no {} beside ick or the h2 in use", ::level_view::BIN))
-                .and_then(|program| {
-                    self.starts += 1;
-                    app.rebuild.launched_from(Part::Renderer, &program);
-                    Process::start(&program, &app.data_root(), self.starts)
-                });
-            match started {
+            let Some(program) = rebuilt.or_else(|| find_beside(exe.as_deref(), h2().as_deref())) else {
+                if !std::mem::replace(&mut self.missing_said, true) {
+                    app.notice(missing());
+                }
+                self.gave_up = Some((world, missing()));
+                return;
+            };
+            self.starts += 1;
+            app.rebuild.launched_from(Part::Renderer, &program);
+            match Process::start(&program, &app.data_root(), self.starts) {
                 Ok(process) => self.process = Some(process),
                 Err(why) => {
                     app.log_only(format!("The level's picture without the game: {why}"));
@@ -914,6 +1000,7 @@ impl LevelView {
             self.sent.air = Haze::default();
             self.sent.ground = false;
             self.sent.life = None;
+            self.sent.spare = false;
             self.sent.plants.clear();
             self.edits = Edits::default();
             self.sent.world = Some(world);
@@ -955,6 +1042,11 @@ impl LevelView {
                 wanted.size = Some(size);
             }
         }
+        let spare = self.hidden.is_some_and(|at| now.saturating_duration_since(at) >= HIDDEN) || host_shell::machine().short_of_memory();
+        if spare && !self.sent.spare && self.whole(world) {
+            self.sent.spare = true;
+            wanted.spare = true;
+        }
         // The first picture is not held up by edits made before it.
         if self.shows(world) {
             let reading = self.reading(world);
@@ -982,14 +1074,15 @@ impl Play {
         }
         view.step(app, self.world_size, || launch::find_h2(named.as_deref()), now);
         // The running game has the creatures of its own copy.
-        app.creatures.drawn = !self.picture_shown(app) && view.shows(app.session.world_rev());
+        let by_game = self.picture_shown(app) && !self.upkeep.renderer_stays();
+        app.creatures.drawn = !by_game && view.shows(app.session.world_rev());
         // Where the game draws the World, the plants are as its last build
         // had them.
-        app.place_tools.plants_drawn =
-            if self.picture_shown(app) { BTreeSet::new() } else { view.plants_drawn(app.session.world_rev()) };
+        app.place_tools.plants_drawn = if by_game { BTreeSet::new() } else { view.plants_drawn(app.session.world_rev()) };
         app.pairing.level_view = view;
         compare::drive(app, now);
         self.drive_handover(app, now);
+        self.drive_upkeep(app, now);
 
         let start = Start {
             idle: app.pairing.held && app.pairing.play_state == PlayState::Idle,
@@ -998,6 +1091,7 @@ impl Play {
             // The level is up in the game: its first picture is next.
             loaded: self.is_paired() && self.map().is_some() && self.game_load().is_none(),
             shown: self.picture_shown(app),
+            warm: self.upkeep.is_warm(),
         };
         self.priority.keep(self.child.as_ref().map(|c| c.id()), start.quiet());
     }
@@ -1028,19 +1122,20 @@ impl Play {
         app.pairing.held && self.is_paired() && self.own_game() && self.map_match(app) == MapMatch::Same && self.picture_shown(app)
     }
 
-    /// Play or Walk here before the game is up: kept, and the game started
-    /// where nothing starts it.
+    /// Something that needs the game before it is up: kept, and the game
+    /// started where nothing starts it.
     pub(super) fn play_when_ready(&mut self, app: &mut App, request: Request, start_due: bool) {
         let world = app.session.world_rev();
         app.pairing.hold_next = false;
         app.pairing.game_wanted = Some(world);
+        self.upkeep.needed(Instant::now());
         if self.child.is_none() && !start_due {
             self.retry_rest(app);
         }
         app.pairing.play_due = Some((world, request));
     }
 
-    /// The Play that waits is made once the game shows the level, and
+    /// What waits is asked for again once the game shows the level, and
     /// dropped when the start fails, is stopped or another level opens.
     pub(super) fn drive_play_due(&mut self, app: &mut App, now: Instant) {
         let Some((world, _)) = &app.pairing.play_due else { return };
@@ -1068,7 +1163,7 @@ impl Play {
             }
             Err(why) => {
                 app.pairing.play_due = None;
-                app.error(format!("Play: {why}"));
+                app.error(format!("The game: {why}"));
             }
         }
     }
@@ -1085,11 +1180,13 @@ struct Start {
     asked: bool,
     loaded: bool,
     shown: bool,
+    /// Nobody has needed it yet: the renderer's picture stays when it is up.
+    warm: bool,
 }
 
 impl Start {
     fn quiet(&self) -> bool {
-        self.idle && self.drawn && !self.asked && !self.loaded && !self.shown
+        self.idle && self.drawn && !self.asked && (self.warm || !self.loaded && !self.shown)
     }
 }
 
@@ -1140,4 +1237,4 @@ fn set_background(_: u32, _: bool) -> bool {
 
 #[cfg(test)]
 #[path = "level_view/tests.rs"]
-mod tests;
+pub(super) mod tests;

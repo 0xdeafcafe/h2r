@@ -250,7 +250,7 @@ impl Screen for GameType {
         vec![
             Pane::new("options", "Options", Icon::Settings, Place::Right),
             Pane::new("check", "Check", Icon::Done, Place::Right),
-            Pane::new("problems", "Problems", Icon::Warning, Place::Foot),
+            Pane::new("problems", "Script problems", Icon::Warning, Place::Foot),
             Pane::new("scenarios", "Scenarios", Icon::Play, Place::Foot),
             Pane::new("game", "In the game", Icon::Console, Place::Foot),
         ]

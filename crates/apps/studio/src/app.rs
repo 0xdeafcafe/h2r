@@ -62,6 +62,7 @@ pub(crate) mod standing;
 pub(crate) mod structure_shelf;
 pub(crate) mod thing_pictures;
 pub(crate) mod new_map;
+pub mod notices;
 pub(crate) mod share_map;
 pub mod structure;
 pub mod history;
@@ -71,10 +72,10 @@ pub mod hud_doc;
 pub mod hud_kit;
 pub mod pieces;
 pub mod package_hud;
+pub mod menus;
 pub mod shapes;
 pub mod kinds;
 pub mod live;
-pub(crate) mod keychain;
 pub mod live_account;
 pub mod image_gen;
 pub mod asset_maker;
@@ -85,6 +86,8 @@ pub mod env_tab;
 pub mod lightmaps_view;
 pub mod slot_art;
 pub mod map_undo;
+#[cfg_attr(not(feature = "native"), allow(dead_code))]
+pub(crate) mod together;
 pub mod side_reads;
 pub mod saves;
 pub mod field_clip;
@@ -203,6 +206,7 @@ pub mod playtest_shown;
 pub mod playtest_static;
 pub mod playtest_words;
 pub mod map_review;
+pub mod sim_work;
 pub mod simulation;
 pub mod external;
 pub mod rules_edit;
@@ -334,6 +338,7 @@ pub mod textures;
 pub mod texture_editor;
 pub mod training;
 pub(crate) mod screen_kit;
+pub mod ui_flow;
 pub mod ui_screens;
 pub mod voice_batch;
 pub mod voice_cast;
@@ -556,6 +561,9 @@ pub enum Action {
     /// (`play::possession`): the object handle, or with none what is picked,
     /// else what the player looks at. It comes with the keys.
     TakeOver(Option<u32>),
+    /// Get in a vehicle the level places, by its block and entry: with
+    /// nobody playing, the game is started for it (`play::need`).
+    GetIn((scenario_edit::BlockKind, usize)),
     /// Out of the vehicle, or back to the player's own body.
     GiveBack,
     /// File > New scenario: build a starter map of the kind, called `title`,
@@ -964,8 +972,13 @@ pub enum Action {
     PackageHud(String, package_hud::PackageHudAction),
     /// Clanker training (`app::training`).
     Training(Box<training::TrainingAction>),
+    /// A level run with no picture (`play::apart`).
+    Apart(crate::play::apart::Op),
     /// The state the HUD is drawn at.
     HudState(Box<hud_edit::HudState>),
+    /// The workspace of the menus and the HUDs: its view, what is picked in
+    /// it and what everything in it is drawn at.
+    Menus(menus::MenusAction),
     /// Write the map with the HUD edits as a new `.map`.
     HudSaveAs(PathBuf),
     /// A write from the generic field panel into the selected widget's
@@ -1179,6 +1192,8 @@ pub struct App {
     pub assistant: crate::assistant::Assistant,
     /// The Agent requests sent to the assistant, which bound its edits (`app::agent_edit`).
     pub(crate) agent_edits: agent_edit::Requests,
+    /// Edits that were made together and are one step (`app::together`).
+    pub(crate) together: together::Groups,
     pub session: Session,
     /// The level open in flight on its worker thread, and whether opens
     /// run in the background ([`loading`]).
@@ -1294,6 +1309,9 @@ pub struct App {
     pub(crate) place_bring: place_bring::PlaceBring,
     /// The disc's things by palette, favourites and last placed.
     pub(crate) palettes: palettes::Palettes,
+    /// What the person is told of a long job while they look at something
+    /// else.
+    pub notices: notices::Notices,
     /// The models of the pieces Place shows in the level.
     pub(crate) piece_models: piece_models::PieceModels,
     /// What Halo 1 and Halo 3 have to place.
@@ -1438,6 +1456,8 @@ pub struct App {
     pub sim: simulation::Sim,
     /// Clanker training (docs/apps/studio/design/training.md).
     pub training: Box<training::Training>,
+    /// The level that runs with no picture, if one does.
+    pub apart: crate::play::apart::Apart,
     /// Each document's preview target and the Preview in game ask
     /// (`app::preview_switch`).
     pub preview: preview_switch::PreviewSwitch,
@@ -1448,6 +1468,7 @@ pub struct App {
     pub board: pieces::Board,
     /// It in every shape of the window and of the split screen at once.
     pub shapes: shapes::Shapes,
+    pub menus: menus::Menus,
     /// The HUDs of packages that were opened.
     pub package_huds: package_hud::PackageHuds,
     /// The fan-out of every write to the Preview, the own game and an
@@ -1666,10 +1687,12 @@ impl App {
             map_review: Default::default(),
             sim: Default::default(),
             training: Default::default(),
+            apart: Default::default(),
             preview: Default::default(),
             bench_stage: Default::default(),
             board: Default::default(),
             shapes: Default::default(),
+            menus: Default::default(),
             package_huds: Default::default(),
             fly_speed: crate::camera::DEFAULT_SPEED,
             camera_fov: crate::camera::DEFAULT_FOV,
@@ -1678,6 +1701,7 @@ impl App {
             director_socket: None,
             assistant: Default::default(),
             agent_edits: Default::default(),
+            together: Default::default(),
             session: Session::new(),
             loads: Default::default(),
             reads: Default::default(),
@@ -1733,6 +1757,7 @@ impl App {
             fog: Default::default(),
             place_bring: Default::default(),
             palettes: Default::default(),
+            notices: Default::default(),
             piece_models: Default::default(),
             other_games: Default::default(),
             building: Default::default(),
@@ -2449,6 +2474,11 @@ impl App {
                     self.error(why);
                 }
             }
+            Action::GetIn(entry) => {
+                if let Err(why) = crate::play::possession::get_in(self, entry) {
+                    self.error(why);
+                }
+            }
             Action::GiveBack => {
                 if let Err(why) = crate::play::possession::request(self, crate::play::possession::Op::Release) {
                     self.error(why);
@@ -2733,6 +2763,7 @@ impl App {
                 self.update.request_relaunch();
                 self.quit = true;
             }
+            Action::Menus(action) => self.run_menus(action),
             Action::UiPick(pick) => {
                 self.sync_ui_disc();
                 // The text typed into the field is the screen's it was
@@ -2746,6 +2777,7 @@ impl App {
                 if let Err(e) = self.ui_screens.select(pick) {
                     self.error(format!("{e:#}"));
                 }
+                self.menus_shown();
                 // A retail screen shows the open menu map's edits of its
                 // tag, saved ones too.
                 if let Some(Pick::Retail { tag, .. }) = self.ui_screens.pick.clone() {
@@ -2784,6 +2816,11 @@ impl App {
             }
             Action::Training(action) => {
                 if let Err(why) = self.training_act(*action) {
+                    self.error(why);
+                }
+            }
+            Action::Apart(op) => {
+                if let Err(why) = self.apart_act(op) {
                     self.error(why);
                 }
             }

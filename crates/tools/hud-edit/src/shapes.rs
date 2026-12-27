@@ -30,8 +30,22 @@ pub const WINDOWS: [Window; 3] = [
     Window { name: "21:9", size: [1120, 480] },
 ];
 
+impl Window {
+    /// The shape of a window of `pixels`, at the 480 lines a sheet has.
+    pub fn of(name: &'static str, pixels: [u32; 2]) -> Self {
+        let [w, h] = pixels.map(|v| v.max(1) as f32);
+        Self { name, size: [(w * H as f32 / h).round().clamp(1.0, MOST as f32) as u32, H] }
+    }
+}
+
+/// The widest a window of a sheet is.
+const MOST: u32 = 2400;
+
 /// Clear pixels between the cells.
 pub const GAP: u32 = 32;
+
+/// How wide a row of windows gets before the next one starts another.
+const ROW: u32 = 2200;
 
 /// What of a widget's anchor and flags holds it on a window that is not
 /// 4:3: its corner, or for a converted widget the middle its flags name
@@ -70,8 +84,9 @@ pub fn shift(window: Window, mode: Mode, anchor: Anchor, pinned: bool) -> i32 {
 /// One view of the sheet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cell {
-    /// Its number in [`WINDOWS`].
+    /// Its number among the windows of the sheet.
     pub window: usize,
+    pub of: Window,
     pub mode: Mode,
     /// Its top left on the sheet, and its size.
     pub at: [u32; 2],
@@ -79,16 +94,16 @@ pub struct Cell {
 }
 
 impl Cell {
-    fn new(window: usize, mode: Mode, at: [u32; 2]) -> Self {
+    fn new(window: usize, of: Window, mode: Mode, at: [u32; 2]) -> Self {
         let [_, _, w, h] = view(mode);
-        let wide = w * WINDOWS[window].size[0] as f32 / W as f32;
-        Self { window, mode, at, size: [wide.round() as u32, h as u32] }
+        let wide = w * of.size[0] as f32 / W as f32;
+        Self { window, of, mode, at, size: [wide.round() as u32, h as u32] }
     }
 
     /// From a place at 640 by 480 to one on the sheet, for what is held at
     /// `anchor`.
     pub fn offset(&self, anchor: Anchor, pinned: bool) -> [i32; 2] {
-        [self.at[0] as i32 + shift(WINDOWS[self.window], self.mode, anchor, pinned), self.at[1] as i32]
+        [self.at[0] as i32 + shift(self.of, self.mode, anchor, pinned), self.at[1] as i32]
     }
 
     /// The frame the HUD's corners are counted from, on the sheet.
@@ -100,30 +115,30 @@ impl Cell {
     }
 }
 
-/// Where each cell of a sheet of `modes` goes, and how large the sheet is.
-/// With a split screen every window is a row: one player at the left, two
-/// over four beside it. With none the widest window is under the others.
-pub fn cells(modes: &[Mode]) -> (Vec<Cell>, [u32; 2]) {
+/// Where each cell of a sheet of `windows` in `modes` goes, and how large
+/// the sheet is. With more than one mode every window is a row: one player at
+/// the left, two over four beside it. With one they stand side by side, as
+/// many to a row as fit.
+pub fn cells(windows: &[Window], modes: &[Mode]) -> (Vec<Cell>, [u32; 2]) {
     let mut out = Vec::new();
-    let split = modes.iter().any(|m| *m != Mode::Full);
     let (mut x, mut y) = (0, 0);
-    for (n, window) in WINDOWS.iter().enumerate() {
+    for (n, window) in windows.iter().enumerate() {
         let [w, h] = window.size;
-        if split {
+        if modes.len() > 1 {
             for mode in modes {
                 let at = match mode {
                     Mode::Full => [0, y],
                     Mode::Half => [w + GAP, y],
                     Mode::Quarter => [w + GAP, y + h / 2 + GAP],
                 };
-                out.push(Cell::new(n, *mode, at));
+                out.push(Cell::new(n, *window, *mode, at));
             }
             y += h + 2 * GAP;
         } else {
-            if n + 1 == WINDOWS.len() {
-                (x, y) = (0, h + GAP);
+            if x > 0 && x + w > ROW {
+                (x, y) = (0, y + h + GAP);
             }
-            out.push(Cell::new(n, Mode::Full, [x, y]));
+            out.push(Cell::new(n, *window, modes.first().copied().unwrap_or(Mode::Full), [x, y]));
             x += w + GAP;
         }
     }
@@ -154,9 +169,14 @@ pub struct Sheet {
 }
 
 impl Sheet {
-    /// Every cell empty.
+    /// Every cell of [`WINDOWS`] empty.
     pub fn new(modes: &[Mode], pinned: bool) -> Self {
-        let (cells, [width, height]) = cells(modes);
+        Self::over(&WINDOWS, modes, pinned)
+    }
+
+    /// Every cell of `windows` empty.
+    pub fn over(windows: &[Window], modes: &[Mode], pinned: bool) -> Self {
+        let (cells, [width, height]) = cells(windows, modes);
         let mut canvas = Canvas { width, height, rgba: vec![0; (width * height * 4) as usize] };
         for c in &cells {
             for y in 0..c.size[1] {
@@ -180,8 +200,7 @@ impl Sheet {
         let owner = owners(held, &mut anchors);
         let [_, _, wide, high] = view(mode).map(|v| v as u32);
         for c in self.cells.iter().filter(|c| c.mode == mode) {
-            let window = WINDOWS[c.window];
-            let by: Vec<i32> = anchors.iter().map(|a| shift(window, mode, *a, self.pinned)).collect();
+            let by: Vec<i32> = anchors.iter().map(|a| shift(c.of, mode, *a, self.pinned)).collect();
             for y in 0..high {
                 for x in 0..wide {
                     let n = (y * W + x) as usize;
@@ -215,7 +234,8 @@ impl Sheet {
             [of[n], of[n + 1], of[n + 2], of[n + 3]]
         };
         for c in &self.cells {
-            let by = shift(WINDOWS[c.window], c.mode, Anchor::Centre, self.pinned) as u32;
+            // A window that is not as wide as the menu cuts its sides.
+            let by = shift(c.of, c.mode, Anchor::Centre, self.pinned);
             for y in 0..c.size[1] {
                 let row = (c.at[1] + y) * self.canvas.width + c.at[0];
                 let mut put = |x: u32, colour: [u8; 4]| {
@@ -226,9 +246,9 @@ impl Sheet {
                     (0..c.size[0]).for_each(|x| put(x, texel(wide, x * W / c.size[0], y)));
                 }
                 for x in 0..W {
-                    let colour = texel(from, x, y);
-                    if wide.is_none_or(|w| texel(w, x, y) != colour) {
-                        put(x + by, colour);
+                    let (to, colour) = (x as i32 + by, texel(from, x, y));
+                    if (0..c.size[0] as i32).contains(&to) && wide.is_none_or(|w| texel(w, x, y) != colour) {
+                        put(to as u32, colour);
                     }
                 }
             }
@@ -381,7 +401,7 @@ mod tests {
     #[test]
     fn no_cell_lies_over_another() {
         for modes in [&Mode::ALL[..], &[Mode::Full]] {
-            let (cells, size) = cells(modes);
+            let (cells, size) = cells(&WINDOWS, modes);
             assert_eq!(cells.len(), WINDOWS.len() * modes.len());
             for (n, a) in cells.iter().enumerate() {
                 assert!((0..2).all(|i| a.at[i] + a.size[i] <= size[i]));
@@ -394,8 +414,25 @@ mod tests {
     }
 
     #[test]
+    fn a_window_of_any_size_is_a_sheet_of_one_cell() {
+        let phone = Window::of("Phone", [2556, 1179]);
+        assert_eq!(phone.size, [1041, 480]);
+        assert_eq!(Window::of("4:3", [1600, 1200]), WINDOWS[0]);
+        for mode in Mode::ALL {
+            let sheet = Sheet::over(&[phone], &[mode], true);
+            assert_eq!((sheet.cells.len(), sheet.cells[0].mode, sheet.cells[0].at), (1, mode, [0, 0]));
+            assert_eq!([sheet.canvas.width, sheet.canvas.height], sheet.cells[0].size);
+        }
+        // Narrower than the menu: its sides are cut, and nothing wraps round.
+        let mut tall = Sheet::over(&[Window::of("Tall", [480, 480])], &[Mode::Full], true);
+        let from = RED.repeat((W * H) as usize);
+        tall.put_menu(&from, None);
+        assert_eq!(pixel(&tall, 0, 0, 0), RED);
+    }
+
+    #[test]
     fn the_frame_goes_to_the_edges_or_stays_in_the_middle() {
-        let (cells, _) = cells(&[Mode::Full]);
+        let (cells, _) = cells(&WINDOWS, &[Mode::Full]);
         let wide = cells[2];
         let [pinned, boxed] = [true, false].map(|p| wide.frame(p));
         let from = |r: &Rect| [r.x0 - wide.at[0] as f32, wide.at[0] as f32 + wide.size[0] as f32 - r.x1];

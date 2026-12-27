@@ -53,7 +53,7 @@ Each cell's prerequisites are checked when it is asked:
 |---|---|---|
 | A local package to keep into | `App::local_packages` | Bitmap, Sound, Model, Shader, Effect |
 | The image source ready | Codex installed and signed in (`codex_link::Status::ready`); any other source counts as ready | Bitmap AI, Material AI |
-| The macOS sandbox and the `go` tool | `code::sandbox_available`; for Make with code only, so Import runs without it | Bitmap and Sound Classic |
+| The sandbox (macOS and Windows have one) and the `go` tool | `code::sandbox_available`; for Make with code only, so Import runs without it | Bitmap and Sound Classic |
 | A picture of the level that was opened | `App::maker_like`; for Make one like this only, as New picture needs none | Bitmap AI |
 | A block-out map open | `blockout.doc()` | Material |
 | An accepted key concept | `concepts/chosen.yaml` beside the block-out; for the look only | Material AI |
@@ -134,7 +134,7 @@ Contract: one Go file (`package main`, standard library only: no cgo, no modules
 
 **The build.** `code::build` runs `go build -trimpath` (cgo off, `GO111MODULE=off`, `GOPROXY=off`, `GOTOOLCHAIN=local`, environment cleared) on the file into `<out>/.tmp/gen` before the sandbox: compiling runs none of the generator's code. The compiled packages are shared in `<caches>/asset-maker/go-build`, so only the first build compiles the standard library (180 seconds allowed). A compile error is `failed` with the compiler's output as the log; no `go` is `no_toolchain`.
 
-**The sandbox.** `code::run_script` starts the built binary under `/usr/bin/sandbox-exec` with a profile (`code::profile`): everything readable, `file-write*` denied except the run's output directory and `/dev/null`, `network*` denied. The environment is cleared (`HOME` and `TMPDIR` are inside the output directory), 60 seconds, 64 MiB output. Without `sandbox-exec` (not macOS) nothing runs: `sandbox_unavailable`, no unsandboxed fallback.
+**The sandbox.** `code::run_script` starts the built binary under `/usr/bin/sandbox-exec` with a profile (`code::profile`): everything readable, `file-write*` denied except the run's output directory and `/dev/null`, `network*` denied. The environment is cleared (`HOME` and `TMPDIR` are inside the output directory), 60 seconds, 64 MiB output. On Windows it runs in an AppContainer with no capability, inside a job (`asset_maker/app_container.rs`): it reads Windows and the installed programs, none of the user's files, writes only a folder made for the run, has no network, starts no program, and holds 2 GiB at most. Its `out.png` or `out.wav` is copied from that folder to the output directory, and the folder goes. Elsewhere, and where a step of the sandbox fails, nothing runs: `sandbox_unavailable` or `failed`, no unsandboxed fallback.
 
 **Re-run on edit.** Studio calls `App::make_code_tick` each frame: when the newest run's script file changed it runs again with the values that still fit. A drag updates the draft until release. Changes made during a run collect into one next run. Keep requires output matching the draft, the name the run was given and the script as it ran (`make.code.result`'s `script_current`): Keep is off and says which changed.
 

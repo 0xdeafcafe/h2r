@@ -182,7 +182,7 @@ impl Files {
             None => (came_to(rows), None),
         };
         let room = head(ui, &words, share, cx.room);
-        let trail = (Icon::FolderOpen, "Show in Finder", "Shows the first file it wrote");
+        let trail = (Icon::FolderOpen, host_shell::words::show_in_manager(), "Shows the first file it wrote");
         let path = match draw(ui, room, cx.focused, &out, &lines, trail, true, &mut self.open)? {
             Hit::Trail(n) => rows[n].files.first()?.clone(),
             Hit::File(path) => path,

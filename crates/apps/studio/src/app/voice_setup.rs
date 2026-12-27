@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use host_shell::words;
 use serde_json::{Value, json};
 
 use super::App;
@@ -292,6 +293,7 @@ fn find(f: &Facts, of: &Pronouns, here: usize, level: bool, jobs: &Jobs) -> Card
 }
 
 fn write_down(f: &Facts, of: &Pronouns, jobs: &Jobs) -> Card {
+    let here = words::this_computer();
     let mut card = Card {
         id: "listen",
         title: format!("Write down what {} {}", of.they, of.says),
@@ -318,11 +320,11 @@ fn write_down(f: &Facts, of: &Pronouns, jobs: &Jobs) -> Card {
         if p.stage == "transcribe" {
             card.progress = Some(share_of(p));
             card.count = Some(format!("{} of {}", p.done, p.total));
-            card.words = format!("{} of {}.{subtitles} It runs on this Mac.", p.done, p.total);
+            card.words = format!("{} of {}.{subtitles} It runs on {here}.", p.done, p.total);
             card.clip = j.feed.clips.back().cloned();
             card.left = left_of(j);
         } else {
-            card.words = "Getting ready to listen. The first time, that fetches what this Mac listens with.".into();
+            card.words = words::fixed("Getting ready to listen. The first time, that fetches what this Mac listens with.").into();
         }
         return card;
     }
@@ -332,12 +334,12 @@ fn write_down(f: &Facts, of: &Pronouns, jobs: &Jobs) -> Card {
                 card.mark = Mark::Warning;
                 why.clone()
             }
-            None => format!("{} have no words yet.{subtitles} It runs on this Mac.", count(s.pending_asr, "line")),
+            None => format!("{} have no words yet.{subtitles} It runs on {here}.", count(s.pending_asr, "line")),
         };
         card.buttons.push(Button {
             act: Act::Listen,
             words: "Write them down".into(),
-            does: format!("Listen to {} lines on this Mac, and write down the words", of.their),
+            does: format!("Listen to {} lines on {here}, and write down the words", of.their),
             off: jobs.off(),
         });
         return card;
@@ -362,6 +364,7 @@ fn write_down(f: &Facts, of: &Pronouns, jobs: &Jobs) -> Card {
 }
 
 fn teach(f: &Facts, of: &Pronouns, jobs: &Jobs) -> Card {
+    let here = words::this_computer();
     let with_words = f.summary.as_ref().map_or(0, |s| s.usable_ms);
     let needs = (f.standing.needs_minutes * 60_000.0) as u64;
     let mut card = Card {
@@ -381,8 +384,8 @@ fn teach(f: &Facts, of: &Pronouns, jobs: &Jobs) -> Card {
         card.progress = Some(share_of(p));
         card.count = (p.total > 0).then(|| format!("{} of {}", p.done, p.total));
         card.words = match &card.count {
-            Some(c) => format!("Round {c}. It runs on this Mac."),
-            None => "Getting ready. It runs on this Mac.".into(),
+            Some(c) => format!("Round {c}. It runs on {here}."),
+            None => format!("Getting ready. It runs on {here}."),
         };
         card.left = left_of(j);
         return card;
@@ -412,7 +415,7 @@ fn teach(f: &Facts, of: &Pronouns, jobs: &Jobs) -> Card {
     card.buttons.push(Button {
         act: Act::Teach,
         words: if f.standing.learnt.is_some() { "Teach it again" } else { "Teach it" }.into(),
-        does: format!("Let this Mac learn how {} {} things, from {} own lines", of.they, of.says, of.their),
+        does: format!("Let {here} learn how {} {} things, from {} own lines", of.they, of.says, of.their),
         off: cannot.or(short).or_else(|| jobs.off()),
     });
     card
@@ -569,7 +572,7 @@ impl App {
         let (cards, note) = if facts.status.is_announcer() {
             (
                 vec![say(&facts, &of)],
-                "The key stays in your Keychain. The game's own announcer lines are never sent anywhere.".to_owned(),
+                words::fixed("The key stays in your Keychain. The game's own announcer lines are never sent anywhere.").to_owned(),
             )
         } else {
             (
@@ -580,8 +583,9 @@ impl App {
                     say(&facts, &of),
                 ],
                 format!(
-                    "{} lines, what is written down and what is learnt stay on this Mac. None of it goes in a package except the lines you keep.",
-                    cap(of.their)
+                    "{} lines, what is written down and what is learnt stay on {}. None of it goes in a package except the lines you keep.",
+                    cap(of.their),
+                    words::this_computer()
                 ),
             )
         };

@@ -281,6 +281,13 @@ impl App {
         self.start.ask(Ask::Download { name, bytes: png });
     }
 
+    /// Gives the visitor `bytes` as the file `name`.
+    #[cfg(feature = "web-screens")]
+    pub(crate) fn download_file(&mut self, name: &str, bytes: Vec<u8>) {
+        self.info(format!("Wrote {name}. Your browser downloads it"));
+        self.start.ask(Ask::Download { name: name.to_owned(), bytes });
+    }
+
     /// Whether the file `name` is a picture's.
     pub(crate) fn takes_picture(name: &str) -> bool {
         picture_files::is_picture(Path::new(name))

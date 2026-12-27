@@ -135,7 +135,8 @@ nothing selected leaves Block-out.
 Esc in a text field drops its focus first; a second Esc leaves the mode.
 
 With `game.settings {game_start: "play"}` (tests) the editor waits for
-Play, **Enable Live World** or an explicit launch.
+Play or an explicit launch. Where the renderer's process has no picture
+either, the World says why and offers **Draw it with the game**.
 
 **One editor camera.** Studio's viewport camera is the only editor
 camera. The game is sent its pose and lens every frame it changes (outside Play it is the only camera: no

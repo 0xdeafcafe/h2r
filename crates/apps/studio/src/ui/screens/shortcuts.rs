@@ -140,7 +140,7 @@ impl Screen for Shortcuts {
         let shown = self.found().len();
         let words = if shown == self.lines.len() { format!("{shown} shortcuts") } else { format!("{shown} of {} shortcuts", self.lines.len()) };
         Status {
-            hint: "A place's keys work while it has the keyboard. Cmd is Ctrl on other keyboards".into(),
+            hint: "A place's keys work while it has the keyboard".into(),
             cells: vec![Cell { id: "count", words, does: "How many keys show", acts: false }],
         }
     }

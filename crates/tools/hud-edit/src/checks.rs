@@ -4,7 +4,7 @@
 
 use crate::model::{WidgetKey, WidgetKind};
 use crate::place::{Rect, SCREEN};
-use crate::render::{Cover, Picture};
+use crate::render::{Cover, Picture, Placed};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Severity {
@@ -12,6 +12,41 @@ pub enum Severity {
     Note,
     /// Likely a layout bug.
     Warning,
+}
+
+/// An edge of a rectangle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Side {
+    Top,
+    Left,
+    Bottom,
+    Right,
+}
+
+/// How far a piece is past an edge, or into what it meets, in pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Past {
+    pub side: Side,
+    pub by: f32,
+}
+
+/// A change that mends a finding, tried here first.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Mend {
+    /// Put the widget's rectangle there.
+    Move { hud: usize, widget: WidgetKey, rect: Rect },
+}
+
+impl Mend {
+    /// What a button for it says.
+    pub fn text(&self) -> String {
+        match self {
+            Mend::Move { rect, .. } => {
+                let [x, y, ..] = rect.pixels();
+                format!("Move it to {x}, {y}")
+            }
+        }
+    }
 }
 
 /// One finding, with the widgets it names (`(hud, key)`).
@@ -23,6 +58,63 @@ pub struct Finding {
     pub code: &'static str,
     pub text: String,
     pub widgets: Vec<(usize, WidgetKey)>,
+    /// The part that is wrong, in pixels from the top left.
+    pub at: Option<Rect>,
+    pub past: Option<Past>,
+    /// What would mend it, the shortest move first.
+    pub mends: Vec<Mend>,
+}
+
+/// How far `r` is past `outer`, at the side it is furthest past.
+fn past(r: &Rect, outer: &Rect) -> Option<Past> {
+    [
+        (Side::Top, outer.y0 - r.y0),
+        (Side::Left, outer.x0 - r.x0),
+        (Side::Bottom, r.y1 - outer.y1),
+        (Side::Right, r.x1 - outer.x1),
+    ]
+    .into_iter()
+    .map(|(side, by)| Past { side, by })
+    .filter(|p| p.by > 0.0)
+    .max_by(|a, b| a.by.total_cmp(&b.by))
+}
+
+/// The four moves of `r` that take it off `other`, the shortest first.
+fn off(r: &Rect, other: &Rect) -> [(Side, [f32; 2]); 4] {
+    let mut by = [
+        (Side::Bottom, [0.0, other.y0 - r.y1]),
+        (Side::Top, [0.0, other.y1 - r.y0]),
+        (Side::Right, [other.x0 - r.x1, 0.0]),
+        (Side::Left, [other.x1 - r.x0, 0.0]),
+    ];
+    by.sort_by(|(_, a), (_, b)| (a[0].abs() + a[1].abs()).total_cmp(&(b[0].abs() + b[1].abs())));
+    by
+}
+
+/// How far `r` reaches into `other`.
+fn into(r: &Rect, other: &Rect) -> Option<Past> {
+    r.intersect(other)?;
+    let (side, [x, y]) = off(r, other)[0];
+    Some(Past { side, by: x.abs() + y.abs() })
+}
+
+/// `w` moved by `by`, when that keeps it on `screen` and off every other
+/// widget it is not already within or around.
+fn moved(drawn: &[&Placed], w: &Placed, by: [f32; 2], screen: &Rect) -> Option<Mend> {
+    let r = w.rect?;
+    let to = Rect { x0: r.x0 + by[0], y0: r.y0 + by[1], x1: r.x1 + by[0], y1: r.y1 + by[1] };
+    let clear = screen.contains(&to)
+        && drawn.iter().filter(|o| (o.hud, o.key) != (w.hud, w.key)).all(|o| {
+            o.rect.is_none_or(|o| to.intersect(&o).is_none() || o.contains(&to) || to.contains(&o))
+        });
+    clear.then_some(Mend::Move { hud: w.hud, widget: w.key, rect: to })
+}
+
+/// Moves that take either of two widgets off the other.
+fn apart(drawn: &[&Placed], a: &Placed, b: &Placed, screen: &Rect) -> Vec<Mend> {
+    let (Some(ra), Some(rb)) = (a.rect, b.rect) else { return Vec::new() };
+    let first = |w: &Placed, moves: [(Side, [f32; 2]); 4]| moves.into_iter().find_map(|(_, by)| moved(drawn, w, by, screen));
+    first(a, off(&ra, &rb)).into_iter().chain(first(b, off(&rb, &ra))).collect()
 }
 
 /// Opaque pixels two pieces of art must share to count as overlapping.
@@ -55,12 +147,21 @@ pub fn check(p: &Picture) -> Vec<Finding> {
     for w in &drawn {
         let r = w.rect.unwrap();
         let id = vec![(w.hud, w.key)];
+        // Straight back over the edges it is past.
+        let back = |outer: &Rect| {
+            let x = (outer.x0 - r.x0).max(0.0) - (r.x1 - outer.x1).max(0.0);
+            let y = (outer.y0 - r.y0).max(0.0) - (r.y1 - outer.y1).max(0.0);
+            moved(&drawn, w, [x, y], &screen).into_iter().collect::<Vec<_>>()
+        };
         if !screen.contains(&r) {
             out.push(Finding {
                 severity: Severity::Warning,
                 code: "off_screen",
                 text: format!("{} runs off the screen ({})", w.name, show(&r)),
                 widgets: id,
+                at: Some(r),
+                past: past(&r, &screen),
+                mends: back(&screen),
             });
         } else if !frame.contains(&r) {
             // The screen check above keeps the full rectangle, since pixels
@@ -75,15 +176,16 @@ pub fn check(p: &Picture) -> Vec<Finding> {
                 code: "outside_frame",
                 text: format!("{} leaves the HUD frame ({})", w.name, show(&r)),
                 widgets: id,
+                at: Some(r),
+                past: past(&r, &frame),
+                mends: back(&frame),
             });
         }
     }
     for (i, a) in drawn.iter().enumerate() {
         for b in &drawn[i + 1..] {
             let (ra, rb) = (a.rect.unwrap(), b.rect.unwrap());
-            if ra.intersect(&rb).is_none() {
-                continue;
-            }
+            let Some(both) = ra.intersect(&rb) else { continue };
             let ids = vec![(a.hud, a.key), (b.hud, b.key)];
             match (a.key.kind, b.key.kind) {
                 (WidgetKind::Bitmap, WidgetKind::Bitmap) => {
@@ -100,6 +202,9 @@ pub fn check(p: &Picture) -> Vec<Finding> {
                             code: "art_overlap",
                             text: format!("{} and {} overlap ({n} opaque pixels)", a.name, b.name),
                             widgets: ids,
+                            at: Some(both),
+                            past: into(&ra, &rb),
+                            mends: apart(&drawn, a, b, &screen),
                         });
                     }
                 }
@@ -114,6 +219,9 @@ pub fn check(p: &Picture) -> Vec<Finding> {
                             code: "text_overlap",
                             text: format!("texts {} and {} overlap", a.name, b.name),
                             widgets: ids,
+                            at: Some(both),
+                            past: into(&ra, &rb),
+                            mends: apart(&drawn, a, b, &screen),
                         });
                     }
                 }
@@ -147,6 +255,7 @@ pub fn check(p: &Picture) -> Vec<Finding> {
         }
         let mut ids = vec![(t.hud, t.key)];
         ids.extend(crossed.iter().map(|b| (b.hud, b.key)));
+        let (first, on) = (crossed[0], crossed[0].rect.unwrap());
         let names: Vec<_> = crossed.iter().map(|b| b.name.as_str()).collect();
         out.push(Finding {
             severity: Severity::Warning,
@@ -159,6 +268,9 @@ pub fn check(p: &Picture) -> Vec<Finding> {
                 crossed.iter().map(|b| show(&b.rect.unwrap())).collect::<Vec<_>>().join(", ")
             ),
             widgets: ids,
+            at: Some(rt),
+            past: past(&rt, &on),
+            mends: apart(&drawn, t, first, &screen).into_iter().take(1).collect(),
         });
     }
     out.sort_by_key(|check| std::cmp::Reverse(check.severity));
@@ -168,4 +280,27 @@ pub fn check(p: &Picture) -> Vec<Finding> {
 fn show(r: &Rect) -> String {
     let [x0, y0, x1, y1] = r.pixels();
     format!("x {x0}..{x1}, y {y0}..{y1}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HOME: Rect = Rect { x0: 100.0, y0: 100.0, x1: 200.0, y1: 150.0 };
+
+    #[test]
+    fn how_far_past_is_told_at_the_worst_side() {
+        assert_eq!(past(&HOME, &HOME), None);
+        let r = Rect { x0: 90.0, y0: 110.0, x1: 195.0, y1: 163.0 };
+        assert_eq!(past(&r, &HOME), Some(Past { side: Side::Bottom, by: 13.0 }));
+    }
+
+    #[test]
+    fn how_far_into_another_is_the_shortest_way_off_it() {
+        let r = Rect { x0: 192.0, y0: 90.0, x1: 260.0, y1: 140.0 };
+        assert_eq!(into(&r, &HOME), Some(Past { side: Side::Left, by: 8.0 }));
+        assert_eq!(off(&r, &HOME)[0].1, [8.0, 0.0]);
+        let clear = Rect { x0: 200.0, x1: 268.0, ..r };
+        assert_eq!(into(&clear, &HOME), None);
+    }
 }

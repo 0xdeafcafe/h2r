@@ -194,7 +194,7 @@ fn state(app: &mut App, p: &P) -> Reply {
         "learnt": facts.standing.learnt,
         "dir": app.voice_dir(&id).display().to_string(),
     });
-    v["made_by"] = json!(app.voice_maker(crate::app::voice_takes::engine_of(&id)).name());
+    v["made_by"] = json!(host_shell::words::fixed(app.voice_maker(crate::app::voice_takes::engine_of(&id)).name()));
     v["ready"] = json!(facts.standing.say.is_ok());
     v["why"] = json!(facts.standing.say.as_ref().err());
     Ok(json!({"level": level, "setup": v}))

@@ -9,6 +9,8 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
+use host_shell::process::Tree;
+
 /// How long a program has to end once its input is closed.
 const GRACE: Duration = Duration::from_secs(3);
 /// What is kept of what it said on stderr, to say why it ended.
@@ -56,7 +58,7 @@ pub fn system() -> Starter {
 }
 
 struct Process {
-    child: Option<Child>,
+    child: Option<(Child, Tree)>,
     stdin: Option<ChildStdin>,
     came: Receiver<Came>,
     ended: bool,
@@ -77,9 +79,7 @@ impl Process {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         // Its own group: Ctrl-C in Studio's terminal is Studio's.
-        #[cfg(unix)]
-        std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
-        let mut child = cmd.spawn().map_err(|e| format!("{}: {e}", start.program.display()))?;
+        let (mut child, tree) = Tree::spawn(&mut cmd).map_err(|e| format!("{}: {e}", start.program.display()))?;
         let (tx, came) = mpsc::channel();
         let (stdin, stdout, stderr) = (child.stdin.take(), child.stdout.take(), child.stderr.take());
         let said = std::thread::spawn(move || {
@@ -104,7 +104,7 @@ impl Process {
                 })
                 .map_err(|e| e.to_string())?;
         }
-        Ok(Self { child: Some(child), stdin, came, ended: false })
+        Ok(Self { child: Some((child, tree)), stdin, came, ended: false })
     }
 }
 
@@ -155,13 +155,13 @@ impl Pipe for Process {
 
     fn interrupt(&mut self) {
         #[cfg(unix)]
-        if let Some(child) = self.child.as_ref().filter(|_| !self.ended) {
+        if let Some((child, _)) = self.child.as_ref().filter(|_| !self.ended) {
             // SAFETY: the child has not been waited for, so the id is its own.
             unsafe { libc::kill(child.id() as libc::pid_t, libc::SIGINT) };
         }
         #[cfg(not(unix))]
-        if let Some(child) = self.child.as_mut() {
-            let _ = child.kill();
+        if let Some((child, tree)) = self.child.as_mut() {
+            let _ = tree.kill(child);
         }
     }
 }
@@ -171,7 +171,7 @@ impl Drop for Process {
     /// the window's thread.
     fn drop(&mut self) {
         self.stdin = None;
-        let Some(mut child) = self.child.take() else { return };
+        let Some((mut child, tree)) = self.child.take() else { return };
         std::thread::spawn(move || {
             let until = Instant::now() + GRACE;
             while Instant::now() < until {
@@ -180,7 +180,7 @@ impl Drop for Process {
                 }
                 std::thread::sleep(Duration::from_millis(50));
             }
-            let _ = child.kill();
+            let _ = tree.kill(&mut child);
             let _ = child.wait();
         });
     }

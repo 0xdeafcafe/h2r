@@ -17,6 +17,7 @@ change them. How they are written and shown is in
 | Change the rules and the numbers | [Game types](../../../../crates/apps/studio/assets/guide/game-types.md) · [Tags](../../../../crates/apps/studio/assets/guide/tags.md) |
 | Keep it, play it, share it | [Packages](../../../../crates/apps/studio/assets/guide/packages.md) · [Games](../../../../crates/apps/studio/assets/guide/games.md) · [Playing and trying](../../../../crates/apps/studio/assets/guide/playing.md) · [Consoles, phones and headsets](../../../../crates/apps/studio/assets/guide/devices.md) |
 | Have an agent do some of it | [Assistant and review](../../../../crates/apps/studio/assets/guide/assistant.md) |
+| Choose what ick tells you of | [Settings and notifications](../../../../crates/apps/studio/assets/guide/settings.md) |
 | Get out of trouble | [When something is wrong](../../../../crates/apps/studio/assets/guide/wrong.md) |
 
 Getting started, the ten things to make and every key have no file: Studio puts

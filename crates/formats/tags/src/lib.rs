@@ -110,6 +110,8 @@ pub mod records {
 }
 // Localized text decoding is isolated from the generated tag codecs.
 pub mod localization;
+/// Which words are drawn while a screen is looked at outside the game.
+pub mod say;
 pub use localization::{Language, Localization, Unic};
 pub use wire::{StringId, StringIdParts};
 

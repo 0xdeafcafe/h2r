@@ -458,11 +458,12 @@ fn kept(cx: &mut Cx<'_, '_>, voice: &str, w: f32) {
     for (i, k) in kept.iter().enumerate() {
         let y = ui.cursor_screen_pos()[1];
         let words = format!("Take {} is in {} as {}", k.take, k.package, crate::voice::dataset::leaf(&k.tag));
-        const SHOW: f32 = 96.0;
-        feedback::message(ui, Level::Done, &words, w - SHOW - GAP);
-        ui.set_cursor_screen_pos([x + w - SHOW, y]);
-        let does = "Shows its file in the Finder";
-        if Button::new(&format!("voice-kept-{i}"), "Show in Finder", does).tone(Tone::Link).width(SHOW).show(ui) {
+        let id = format!("voice-kept-{i}");
+        let show = Button::new(&id, host_shell::words::show_in_manager(), "Shows its file in the Finder").tone(Tone::Link);
+        let show_w = show.natural(ui);
+        feedback::message(ui, Level::Done, &words, w - show_w - GAP);
+        ui.set_cursor_screen_pos([x + w - show_w, y]);
+        if show.width(show_w).show(ui) {
             cx.actions.push(Action::RevealPath(k.file.clone()));
         }
         end_at(ui, [x, y + size::ROW]);

@@ -30,7 +30,7 @@ impl Drop for Attached {
 
 /// Attaches `parts` as the process's picture source.
 pub(crate) fn attach(parts: Parts) -> Attached {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     {
         let parts = Arc::clone(&parts);
         agent_proto::picture::hub().attach_surfaces(Box::new(move || {
@@ -94,14 +94,14 @@ fn picture_camera(camera: gfx::present_camera::Camera) -> agent_proto::picture::
 
 /// A surface picture's GPU side: the frame copied into one of three shared
 /// surfaces, made again at the frame's size when it changes.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 pub(crate) struct SurfacePair {
     parts: Parts,
     pair: Option<Made>,
     generation: u64,
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 struct Made {
     generation: u64,
     size: (u32, u32),
@@ -109,14 +109,14 @@ struct Made {
     textures: [wgpu::Texture; SURFACES],
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 use agent_proto::picture_surface::SURFACES;
 
 /// How long the copy may take on the GPU before the frame is given up.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 const COPY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 impl SurfacePair {
     fn new(parts: Parts) -> SurfacePair {
         SurfacePair { parts, pair: None, generation: 0 }
@@ -137,7 +137,7 @@ impl SurfacePair {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 impl agent_proto::picture_surface::SurfaceWriter for SurfacePair {
     fn write(&mut self, after: Option<u64>, slot: usize) -> Result<Option<agent_proto::picture_surface::Written>, String> {
         use agent_proto::picture_surface::{Pair, Written};

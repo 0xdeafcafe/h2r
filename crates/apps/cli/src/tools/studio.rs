@@ -72,7 +72,8 @@ fn editor_command(launch: &Launch, args: &[String]) -> Result<Command> {
                 h2.display()
             )
         })?;
-        Command::new(path)
+        // Started for ick.app: the app's own copy, which macOS takes for it.
+        Command::new(crate::studio_app::editor_here(&h2).unwrap_or(path))
     };
     editor.env("H2_BIN", h2).args(args);
     Ok(editor)

@@ -9,6 +9,11 @@
 //! headless `h2 sim batch` of [`crate::app::playtest_sim::SimSource`], opened
 //! at the first run, or a fake the tests give. `playtest.compare` is the
 //! runner's too, over two runs ([`crate::app::playtest::compare_runs`]).
+//!
+//! `playtest.matches` gives what each match came to and `playtest.watch`
+//! goes over one in the World (playtest.md, "What a match leaves" and
+//! "Watching a match"). `playtest.kinds` is the table of what runs with no
+//! picture ([`crate::app::sim_work`]).
 
 use std::time::Instant;
 
@@ -18,15 +23,20 @@ use studio_proto::{code, method as m};
 use super::params::block_name;
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
-use crate::app::playtest::{self as run, Preset, Run, Runner, Source, Spec};
+use crate::app::playtest::{self as run, Preset, Run, Runner, Script, Source, Spec, outcome};
 use crate::app::playtest_static::{Fix, Report, Target, Verdict};
 
 const RESULT: &str = r#"{"ok":"boolean","nav":"no_map|idle|loading|ready|failed","problems":"[{kind,text,target,at,plain}]","info":"[{kind,text,target,at,plain}]: what a retail map has by design (islands no start reaches, one-way links); never a problem","ready":"[{game_type,engine,ok,verdict: ready|needs_work|cant_run,missing,needs: [{text,blocks,fix}]}]","superbounce":"{known,proven,ok,verdict,needs}|null: the spots the bots know and those proven"}"#;
-const RUN_PARAMS: &str = r#"{"preset?":"probe|standard|soak","game_types?":"[string]","seeds?":"number","minutes?":"number","bots?":"number","compare_to?":"run id|baseline"}"#;
+const RUN_PARAMS: &str = r#"{"preset?":"probe|standard|soak","game_types?":"[string]","seeds?":"number","minutes?":"number","bots?":"number","script?":"open|a built-in's name|a .rules file","compare_to?":"run id|baseline"}"#;
 const COMPARE_PARAMS: &str = r#"{"a?":"run id|baseline","b?":"run id","game_type?":"string"}"#;
 const COMPARE_RESULT: &str = r#"{"compared":"boolean","why?":"string","a":"string","b":"string","game_type":"string","measures":"[{name,a,b,spread,n_a,n_b,changed}]","changed":"[string]","traces":"{a,b}","layers":"{layer: {marks, top?, refused?}}","static":"{gained: [string], lost: [string]}"}"#;
 const RUN_RESULT: &str = r#"{"run":"string","build":"string","matches":"number","parallel":"number","cached":"boolean"}"#;
-const STATUS_RESULT: &str = r#"{"run":"string|null","state":"none|running|done|failed|cancelled","preset":"string","build":"string","compare_to":"string|null","done":"number","total":"number","speedup":"number|null","stale":"boolean","coarse":"boolean","failed":"[{game_type,seed,swapped,why,died: {run,trial,tick,phase,outcome,wall_s}|null}]"}"#;
+const STATUS_RESULT: &str = r#"{"run":"string|null","state":"none|running|done|failed|cancelled","preset":"string","script":"string|null","build":"string","compare_to":"string|null","done":"number","total":"number","speedup":"number|null","stale":"boolean","coarse":"boolean","failed":"[{game_type,seed,swapped,why,died: {run,trial,tick,phase,outcome,wall_s}|null}]"}"#;
+const MATCHES_RESULT: &str = r#"{"run":"string|null","state":"string","script":"string|null","matches":"[{match,game_type,seed,swapped,seconds,ticks,deaths,walked: world units all of them went,end: game_over|tick_limit|wall_limit|stopped|aborted|null,winner: {player}|{team}|null,teams: [{team,score}]|null,speed: times real time|null,digest: string|null}]","match":"the one asked for, with players: [{player,name,team,score,kills,deaths}]|null and events: [{at: seconds,tick,kind,killer,victim,place,from}] | null"}"#;
+const WATCH_PARAMS: &str = r#"{"run?":"string","match?":"string: slayer-s3","play?":"boolean","at?":"seconds","speed?":"0.5 to 4","kill?":"next|last","close?":"boolean"}"#;
+const WATCH_RESULT: &str = r#"{"watching":"{run,match,map,at,long,playing,speed,open,bots: [{player,name,team,at: [x,y,z]|null while dead,kills,deaths}]}|null"}"#;
+const LEVEL_RESULT: &str = r#"{"level":"string|null","state":"none|starting|running","tick":"number|null","speed":"times real time over the last second|null","pace":"string|null: the one last given","memory":"bytes|null","refused":"string|null: why the last start, pace or look was not done","ended":"string|null: why the last one ended by itself","look":"{tick,map,players,clipped_nodes: things with more joints than it carries,things,units: [{id,vehicle,team,player,at}]}|null"}"#;
+const KINDS_RESULT: &str = r#"{"kinds":"[{id,name,method: string|null,params: object|null,lacks: string|null}]","at_once":"number: matches there is room for now, while none has been seen"}"#;
 const RESULT_PARAMS: &str =
     r#"{"run?":"string","game_type?":"string","measure?":"heat|spawns|flow|sight|items|stuck"}"#;
 const RESULT_RESULT: &str = r#"{"run":"string|null","state":"string","stale":"boolean","coarse":"boolean","partial":"boolean","build":"string","map":"string","match_file":"string","seeds":"[number]","game_types":"[string]","game_type":"string","traces":"number","seconds":"number","bounce?":"{matches,matches_expected,failed:[{seed,why}],sites_tried,sites_proven,sites:[{site,proven,...counts}],...counts}. Batch and site counts include attempts, bounced_tries, failed_tries, bounce_rate, seeds_tried, seeds_bounced, practice_bounces, why, chain_bounces, chains, best_chain, chain_links_planned, chain_links_tried, chain_links_made, chain_link_rate, monster_tries, monster_bounces, bounced_deaths, launch, best_launch. Rates are null with no attempts or links tried","measures":"{name: {ok, refused?}}","measure":"string?","ok":"boolean?","value":"any?","refused":"{measure,what,have,need}?"}"#;
@@ -100,7 +110,7 @@ impl Provider for Playtest {
             ),
             def(
                 m::PLAYTEST_RUN,
-                "Plays the open map in headless bot matches: builds it, makes the bots' mesh, starts a batch of sim matches over fixed seeds (1 to N) of the game types the static checks call ready, and answers at once. A run with the same build, match, seeds and versions as a finished one answers from it (cached). A newer run cancels one still going. Plays in headless `h2 sim batch` children, never in the game in the World. Name superbounce alone in game_types to play the bounce practice (the bots practise the map's spots; the result carries a bounce block). The saved map is played: unsaved edits are refused. Refused when no h2 binary or disc is found",
+                "Plays the open map in headless bot matches: builds it, makes the bots' mesh, starts a batch of sim matches over fixed seeds (1 to N) of the game types the static checks call ready, and answers at once. A run with the same build, match, seeds and versions as a finished one answers from it (cached). A newer run cancels one still going. Plays in headless `h2 sim batch` children, never in the game in the World. Name superbounce alone in game_types to play the bounce practice (the bots practise the map's spots; the result carries a bounce block). With script the matches play that rules script over Slayer, as its text is now, whatever game types the level is ready for: open is the one in the rules editor. As many matches as the machine has room for go at once, after everything else on it and as fast as it lets them. The saved map is played: unsaved edits are refused. Refused when no h2 binary or disc is found",
                 RUN_PARAMS,
                 RUN_RESULT,
                 r#"{"preset":"probe"}"#,
@@ -127,6 +137,34 @@ impl Provider for Playtest {
                 "{}",
             ),
             def(
+                m::PLAYTEST_MATCHES,
+                "What each match of a run that ended came to: how it ended, the scores, how fast it was played, how far its bots walked (0 when nobody could move) and the digest of its state (two matches with one digest went the same way). With match, that one with its players and each death in order, with when and where. Reads what the matches left: starts nothing",
+                r#"{"run?":"string","match?":"string: slayer-s3, slayer-s3-swapped"}"#,
+                MATCHES_RESULT,
+                "{}",
+            ),
+            def(
+                m::PLAYTEST_WATCH,
+                "Goes over a match that ended in the World, with no game: each bot's place and look, five times a second, and who was killed where. Name a run or a match to put one there (the first that ended by default), or work the one that is there: play or pause, go to a second of it (an event's at), its speed, the next or the last kill, close. Opens the match's level when another is open. The bots are marks, not their models",
+                WATCH_PARAMS,
+                WATCH_RESULT,
+                r#"{"match":"slayer-s1","at":30}"#,
+            ),
+            def(
+                m::PLAYTEST_LEVEL,
+                "Runs a campaign level with no window, drawing or sound, in a process of its own beside the game in the World. start answers at once: read status until state is running. The saved level is run, on the campaign's difficulty, with saves of its own. pace caps it (realtime, x4, unpaced) while it runs. look asks for the state of one tick, once: read it in status, and see it marked in the World while the level is open; it has no shots, effects or sounds. forget takes the marks away, stop ends the level. Needs an h2 that has it: refused or ended says so when it has not",
+                r#"{"action?":"status|start|pace|look|forget|stop","level?":"string (start): the open one by default","pace?":"string (pace)"}"#,
+                LEVEL_RESULT,
+                r#"{"action":"status"}"#,
+            ),
+            def(
+                m::PLAYTEST_KINDS,
+                "What Studio has the game's simulation do with no picture: the call that starts each kind of work, or in lacks what this build can't do yet",
+                "{}",
+                KINDS_RESULT,
+                "{}",
+            ),
+            def(
                 m::PLAYTEST_CANCEL,
                 "Stops the running run (or the one named); what came back stays",
                 r#"{"run?":"string"}"#,
@@ -147,9 +185,38 @@ impl Provider for Playtest {
             m::PLAYTEST_RESULT => self.result(app, &p),
             m::PLAYTEST_COMPARE => self.compare(app, &p),
             m::PLAYTEST_CANCEL => self.cancel(app, &p),
+            m::PLAYTEST_MATCHES => self.matches(app, &p),
+            m::PLAYTEST_WATCH => self.watch(app, &p),
+            m::PLAYTEST_LEVEL => level(app, &p),
+            m::PLAYTEST_KINDS => Ok(json!({
+                "kinds": crate::app::sim_work::json(),
+                "at_once": crate::play::room::matches(&host_shell::machine(), None),
+            })),
             _ => return None,
         })
     }
+}
+
+/// `playtest.level`: a campaign level with no picture (`play::apart`).
+fn level(app: &mut App, p: &P) -> Reply {
+    use crate::play::apart::Op;
+    let op = match p.opt_str("action")?.unwrap_or("status") {
+        "status" => None,
+        "start" => Some(Op::Start(p.opt_str("level")?.map(str::to_owned))),
+        "pace" => Some(Op::Pace(p.str("pace")?.to_owned())),
+        "look" => Some(Op::Look),
+        "forget" => Some(Op::Forget),
+        "stop" => Some(Op::Stop),
+        other => {
+            let why = format!("action is status, start, pace, look, forget or stop, not {other:?}");
+            return Err(err(code::INVALID_PARAMS, why));
+        }
+    };
+    match op {
+        Some(op) => app.apart_act(op).map_err(|e| err(code::REFUSED, e))?,
+        None => app.apart.poll(),
+    }
+    Ok(app.apart.json())
 }
 
 fn simulation(app: &mut App, params: &Value) -> Reply {
@@ -262,7 +329,10 @@ fn source_of(
 
 impl Playtest {
     fn start(&mut self, app: &mut App, p: &P) -> Reply {
-        let spec = spec_of(p)?;
+        let mut spec = spec_of(p)?;
+        if let Some(asked) = p.opt_str("script")? {
+            spec.script = Some(script_of(app, asked).map_err(|e| err(code::INVALID_PARAMS, e))?);
+        }
         if self.source.is_none() {
             let real = crate::app::playtest_sim::SimSource::open(app)
                 .map_err(|e| err(code::REFUSED, format!("no sim runner: {e}")))?;
@@ -286,7 +356,8 @@ impl Playtest {
         if report.superbounce.as_ref().is_some_and(|s| s.known > 0) {
             ready.push(run::SUPERBOUNCE.to_owned());
         }
-        if ready.is_empty() {
+        // What a script needs of the level only the script knows.
+        if ready.is_empty() && spec.script.is_none() {
             let lacks: Vec<String> = report
                 .ready
                 .iter()
@@ -428,6 +499,38 @@ impl Playtest {
         Ok(reply)
     }
 
+    fn matches(&mut self, app: &mut App, p: &P) -> Reply {
+        self.pump();
+        let run = self.the_run(p)?;
+        self.publish_run(app, run, None);
+        let Some(r) = run else {
+            return Ok(json!({"run": null, "state": "none", "script": null, "matches": [], "match": null}));
+        };
+        let one = match p.opt_str("match")? {
+            None => Value::Null,
+            Some(id) => {
+                let (job, trace, came) = r.match_of(Some(id)).map_err(|e| err(code::INVALID_PARAMS, e))?;
+                outcome::whole(job, trace, came)
+            }
+        };
+        Ok(json!({
+            "run": r.id,
+            "state": r.state.name(),
+            "script": r.script,
+            "matches": r.matches().map(|(job, trace, came)| outcome::short(job, trace, came)).collect::<Vec<_>>(),
+            "match": one,
+        }))
+    }
+
+    fn watch(&mut self, app: &mut App, p: &P) -> Reply {
+        self.pump();
+        if p.has("run") || p.has("match") {
+            let run = self.the_run(p)?.ok_or_else(|| err(code::REFUSED, "no run yet: playtest.run plays one"))?;
+            app.match_watch(run, p.opt_str("match")?).map_err(|e| err(code::REFUSED, e))?;
+        }
+        super::training::work_watched(app, p)
+    }
+
     fn cancel(&mut self, app: &mut App, p: &P) -> Reply {
         let id = p.opt_str("run")?;
         let Some(source) = self.source.as_deref_mut() else {
@@ -440,6 +543,24 @@ impl Playtest {
         self.publish(app, None);
         Ok(json!({"cancelled": cancelled}))
     }
+}
+
+/// The rules script `asked` names: the one in the editor, a `.rules` file
+/// or a starter of the editor's. One that does not build plays nothing.
+fn script_of(app: &App, asked: &str) -> Result<Script, String> {
+    let (name, text) = if asked == "open" {
+        (app.rules.title.clone(), app.rules.text.clone())
+    } else if let Some((label, text)) = crate::app::rules_edit::find_starter(asked) {
+        (label, text.to_owned())
+    } else if asked.ends_with(".rules") {
+        let text = std::fs::read_to_string(asked).map_err(|e| format!("{asked}: {e}"))?;
+        let name = std::path::Path::new(asked).file_stem().map(|n| n.to_string_lossy().into_owned());
+        (name.unwrap_or_else(|| asked.to_owned()), text)
+    } else {
+        return Err(format!("no script is called {asked:?}: open, a built-in's name or a .rules file"));
+    };
+    ::rules::compile(&text).map_err(|e| format!("{name} does not build: {e}"))?;
+    Ok(Script { name, text: Some(text) })
 }
 
 /// The call's params as a run's spec.
@@ -467,6 +588,7 @@ fn spec_of(p: &P) -> Result<Spec, super::RpcError> {
         seeds: num("seeds")?,
         minutes: num("minutes")?,
         bots: num("bots")?,
+        script: None,
         compare_to: p.opt_str("compare_to")?.map(str::to_owned),
     };
     spec.check().map_err(bad)?;
@@ -479,6 +601,7 @@ pub fn status_json(r: &Run) -> Value {
         "run": r.id,
         "state": r.state.name(),
         "preset": r.preset.name(),
+        "script": r.script,
         "build": r.build,
         "compare_to": r.compare_to,
         "done": r.done(),

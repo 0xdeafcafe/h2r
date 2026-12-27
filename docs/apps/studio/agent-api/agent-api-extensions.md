@@ -349,6 +349,19 @@ the window and the API stay one path.
   row a picker (`kind: pick`, which opens the value picker dialog) or
   tidies a screen's spaces, and writes the file; an icon is regenerated
   or opened in Pixels, so its fix is `REFUSED`.
+- **How the screens link (design/menu-flow.md).** `api/ui_flow.rs`
+  registers `UiFlow`. `flow.graph {area?}` lists every screen and every
+  link of the game's and ours with how it is known (`code`, `tag`, `rust`,
+  `file`, `guess`) and, in `fixed`, why it can't be set. `flow.path {from,
+  to, most?}` answers the ways between two, the shortest first.
+  `flow.check` answers the findings and their counts. `flow.link {from,
+  button, to}` sends a button of ours to another screen of ours in the
+  screen's file, or in `content/ui/links.yaml` for a button on a screen of
+  the game; `coop:guest` is what the button `coop` opens for a guest.
+  `{from, button, new}` sends it to a screen made for it by its title, from
+  the samples and from other made ones. `ui.undo` takes it back and
+  `ui.save` writes it. A link that no file holds, and a screen the game
+  can't open from there, are `REFUSED` with the reason.
 - **HUDs (studio-hud, landed).** `api/hud.rs`: `hud.list` opens a map of
   the source (or a package) on the HUD page and lists its `nhdt` tags
   and who names them; `hud.read` shows one and gives its widgets

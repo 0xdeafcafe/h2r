@@ -15,6 +15,7 @@ use crate::app::game_window::Surface;
 use crate::app::{App, tag_tree};
 use crate::play::pane_size;
 use crate::play::picture::State;
+use crate::play::need::{self, Need};
 use crate::play::try_it::{self, Kind, Op, Part};
 use crate::ui::game_view;
 use crate::ui::kit::bar;
@@ -57,6 +58,9 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, kind: Kind, id: TagId, room: [f32; 2]) {
 
 /// Nothing is tried yet: what it does, or why it cannot.
 fn waiting(cx: &mut Cx<'_, '_>, kind: Kind, id: TagId, room: [f32; 2]) {
+    if starting(cx, kind, id, room) {
+        return;
+    }
     let off = try_it::off(cx.app, kind, id);
     let (words, hint) = match kind {
         Kind::Drive => ("Drive it", "On a stage over this level, with a ramp, a slope and a drop"),
@@ -67,6 +71,19 @@ fn waiting(cx: &mut Cx<'_, '_>, kind: Kind, id: TagId, room: [f32; 2]) {
     if feedback::empty(cx.ui, "tag-try", icon(kind), words, &hint, act, room) {
         ask(cx.app, Op::Try { kind, tag: id, seat: None });
     }
+}
+
+/// The game is on its way for it: why, and the way out of that.
+fn starting(cx: &mut Cx<'_, '_>, kind: Kind, id: TagId, room: [f32; 2]) -> bool {
+    if !try_it::waits(cx.app, kind, id) {
+        return false;
+    }
+    let words = need::waiting(cx.app).map_or("Starting the game", Need::reason);
+    let hint = "It begins here as soon as the game has the level";
+    if feedback::empty(cx.ui, "tag-try-start", icon(kind), words, hint, Some(("Cancel", "Drops it. The game goes on starting")), room) {
+        cx.app.pairing.play_due = None;
+    }
+    true
 }
 
 /// The game's picture, and what is done to the thing in it.
@@ -177,7 +194,8 @@ fn hurting(cx: &mut Cx<'_, '_>, id: TagId, [w, h]: [f32; 2]) {
     let hurt = cx.app.model_hurt(id);
     let known = hurt.as_ref().err().map(String::as_str);
     ui.set_cursor_screen_pos([x + space::ICON, mid(y, size::PANE_TOOLS, size::TOOL)]);
-    let off = try_it::off(cx.app, Kind::Damage, id);
+    let waits = try_it::waits(cx.app, Kind::Damage, id).then(|| "The game is starting for it".to_owned());
+    let off = waits.or_else(|| try_it::off(cx.app, Kind::Damage, id));
     if Tool::new("tag-try-damage", Icon::Play, "Try it", "Stands one before you in the running game, to shoot at").off(off.as_deref()).show(ui) {
         ask(cx.app, Op::Try { kind: Kind::Damage, tag: id, seat: None });
     }
@@ -197,7 +215,8 @@ fn hurting(cx: &mut Cx<'_, '_>, id: TagId, [w, h]: [f32; 2]) {
         Ok((_, hurt)) if hurt.dead => "Dead".to_owned(),
         Ok((_, hurt)) => format!("{:.0}% left", hurt.whole * 100.0),
     };
-    bar::word(ui, cx.app.pairing.trying.ended(Kind::Damage, id).unwrap_or(&left));
+    let starts = need::waiting(cx.app).filter(|_| try_it::waits(cx.app, Kind::Damage, id)).map(Need::reason);
+    bar::word(ui, starts.or(cx.app.pairing.trying.ended(Kind::Damage, id)).unwrap_or(&left));
     end_at(ui, [x, y + size::PANE_TOOLS]);
 
     let parts = hurt.as_ref().map_or(0, |(plan, _)| plan.parts.len());

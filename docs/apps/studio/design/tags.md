@@ -149,6 +149,9 @@ the mouse and the controller; Escape gives them back.
 | Fire | weapon, projectile, effect | You hold it, or the first weapon that fires it | Boards 5, 10, 20 and 30 units off, the weapon |
 | Damage | model, vehicle, biped, crate | One stands before you | The weapon |
 
+With no game running, a try starts one at rest and begins as soon as the
+level is there: `Starting the game to drive this`, with **Cancel**.
+
 **Start over** makes a new one at the start. **Stop** puts everything back.
 
 Damage starts with ick's own picture and a list of the parts: a click on a

@@ -53,7 +53,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::MAKE_CODE_PARAMS,
-        "Run a generator script's --describe in the sandbox: its output (`png` or `wav`) and the params it exposes (name, label, type float|int|bool|choice|color, min, max, default, options), which the Make page has a control for each of. Refused where there is no sandbox (macOS sandbox-exec)",
+        "Run a generator script's --describe in the sandbox: its output (`png` or `wav`) and the params it exposes (name, label, type float|int|bool|choice|color, min, max, default, options), which the Make page has a control for each of. Refused where the system has no sandbox for it",
         r#"{"script":"string (a path)"}"#,
         r#"{"script":"string","output":"png|wav","params":"[{name,label,type,min,max,default,options}]"}"#,
         r#"{"script":"$OUT/gen.go"}"#,

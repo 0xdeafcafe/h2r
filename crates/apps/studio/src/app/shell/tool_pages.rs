@@ -1,7 +1,7 @@
 //! Studio's tools as pages of the strip (docs/apps/studio/frame.md, "Tool
 //! pages"): Make, Versions, the keyboard shortcuts, New picture,
-//! Generate lightmaps, Bots and training and the component kit each open as
-//! one tab of the document strip, a [`LinkPage`], never as a window over the
+//! Generate lightmaps, Bots and training, the settings and the component kit
+//! each open as one tab of the document strip, a [`LinkPage`], never as a window over the
 //! frame. A second open brings the same tab forward.
 //!
 //! Most tools keep the switch they always had (`maker.ui.open`,
@@ -18,13 +18,14 @@ use super::LinkPage;
 use crate::app::App;
 
 /// The tools that are pages.
-pub const TOOL_PAGES: [LinkPage; 7] = [
+pub const TOOL_PAGES: [LinkPage; 8] = [
     LinkPage::Make,
     LinkPage::History,
     LinkPage::Shortcuts,
     LinkPage::NewPicture,
     LinkPage::GenerateLightmaps,
     LinkPage::Training,
+    LinkPage::Settings,
     LinkPage::Kit,
 ];
 
@@ -55,8 +56,8 @@ impl LinkPage {
 }
 
 impl App {
-    /// Tool `page`'s own switch, for a tool that has one: the shortcuts and the
-    /// component kit have none.
+    /// Tool `page`'s own switch, for a tool that has one: the shortcuts, the
+    /// settings and the component kit have none.
     fn tool_switch(&self, page: LinkPage) -> Option<bool> {
         Some(match page {
             LinkPage::Make => self.maker.ui.open,

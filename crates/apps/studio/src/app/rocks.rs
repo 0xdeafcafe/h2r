@@ -261,7 +261,9 @@ impl App {
 
     /// The item that lays the rock `id` of the palettes.
     pub(crate) fn rock_item(&mut self, id: &str) -> Result<Item, String> {
-        let entry = self.palettes.known().and_then(|c| c.get(id)).ok_or_else(|| format!("no {id} in the palettes"))?;
+        let (catalogue, reading) = self.palettes_stand()?;
+        let catalogue = catalogue.ok_or_else(|| reading.unwrap_or_default().said())?;
+        let entry = catalogue.get(id).ok_or_else(|| format!("no {id} in the palettes"))?;
         let recipe = match entry.route(|_, _| false) {
             Route::Structure(recipe) => recipe.clone(),
             Route::No(why) => return Err(format!("{}: {why}", entry.name)),

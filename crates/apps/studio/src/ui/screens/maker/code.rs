@@ -86,7 +86,7 @@ fn unnamed(app: &App) -> Option<String> {
 
 fn run_off(app: &App) -> Option<String> {
     if !sandbox_available() {
-        return Some("A script runs only inside macOS's sandbox, which is not here".to_owned());
+        return Some("A script runs only inside a sandbox, and this system has none".to_owned());
     }
     unnamed(app).or_else(|| last(app).filter(|r| r.state_name() == "running").map(|_| "It is running".to_owned()))
 }

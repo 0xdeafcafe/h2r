@@ -53,6 +53,9 @@ pub(crate) struct Desk<'a> {
     /// The training round that is watched, of the open level.
     #[cfg(feature = "native")]
     pub(crate) round: Option<&'a Watching>,
+    /// The last look at the open level run with no picture.
+    #[cfg(feature = "native")]
+    pub(crate) apart: Option<&'a crate::play::apart::Look>,
     #[cfg(feature = "native")]
     pub(crate) tags: &'a TagDoc,
     #[cfg(feature = "native")]
@@ -211,6 +214,9 @@ pub(crate) struct DeskMut<'a> {
     /// The training round that is watched, of the open level.
     #[cfg(feature = "native")]
     pub(crate) round: Option<&'a Watching>,
+    /// The last look at the open level run with no picture.
+    #[cfg(feature = "native")]
+    pub(crate) apart: Option<&'a crate::play::apart::Look>,
     #[cfg(feature = "native")]
     pub(crate) tags: &'a TagDoc,
     #[cfg(feature = "native")]
@@ -276,6 +282,8 @@ impl DeskMut<'_> {
             readiness: self.readiness,
             #[cfg(feature = "native")]
             round: self.round,
+            #[cfg(feature = "native")]
+            apart: self.apart,
             #[cfg(feature = "native")]
             tags: self.tags,
             #[cfg(feature = "native")]

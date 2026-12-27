@@ -1,5 +1,6 @@
-//! The UI docs the game reads: `design.yaml`, each `screens/<name>.yaml`
-//! and each `settings/<page>.yaml` of the `ui` content package
+//! The UI docs the game reads: `design.yaml`, `icons.yaml`, `links.yaml`,
+//! each `screens/<name>.yaml` and each `settings/<page>.yaml` of the `ui`
+//! content package
 //! (`content/ui/package.toml`, the `screens` and `settings` items;
 //! docs/extensions/game/adding-ui.md, "Decisions").
 //!
@@ -22,6 +23,10 @@ use std::sync::OnceLock;
 pub struct UiDocs {
     /// `design.yaml`.
     pub design: String,
+    /// `icons.yaml`.
+    pub icons: String,
+    /// `links.yaml` ([`super::links`]).
+    pub links: String,
     /// Each screen's name (the file stem) and its file's text, sorted by name.
     pub screens: Vec<(String, String)>,
     /// Each settings page's name and its file's text, sorted by name.
@@ -31,8 +36,9 @@ pub struct UiDocs {
 impl UiDocs {
     /// The docs from a package's files, by path in the package
     /// (`workspace::Loaded::files`): `design.yaml`, `screens/*.yaml`,
-    /// `settings/*.yaml`. A file that is not UTF-8, or a package with no
-    /// `design.yaml`, is an error naming it.
+    /// `icons.yaml`, `links.yaml`, `settings/*.yaml`. A file that is not
+    /// UTF-8, or a package without one of the first three, is an error
+    /// naming it.
     pub fn from_files(files: &BTreeMap<String, Vec<u8>>) -> Result<Self, String> {
         let text = |path: &str, bytes: &[u8]| {
             std::str::from_utf8(bytes)
@@ -51,9 +57,17 @@ impl UiDocs {
             }
             Ok(out)
         };
-        let design = files.get("design.yaml").ok_or("the ui package has no design.yaml")?;
-        let design = text("design.yaml", design)?;
-        Ok(Self { design, screens: under("screens")?, pages: under("settings")? })
+        let one = |path: &str| {
+            let bytes = files.get(path).ok_or_else(|| format!("the ui package has no {path}"))?;
+            text(path, bytes)
+        };
+        Ok(Self {
+            design: one("design.yaml")?,
+            icons: one("icons.yaml")?,
+            links: one("links.yaml")?,
+            screens: under("screens")?,
+            pages: under("settings")?,
+        })
     }
 
     /// The docs of the checkout's `ui` package at `root` (`content/ui`):
@@ -163,8 +177,12 @@ mod tests {
     }
 
     #[test]
-    fn a_package_without_a_design_is_a_named_error() {
-        let files = BTreeMap::from([("screens/a.yaml".to_owned(), b"x".to_vec())]);
+    fn a_package_without_a_design_icons_or_links_is_a_named_error() {
+        let mut files = BTreeMap::from([("screens/a.yaml".to_owned(), b"x".to_vec())]);
         assert_eq!(UiDocs::from_files(&files).unwrap_err(), "the ui package has no design.yaml");
+        files.insert("design.yaml".to_owned(), b"x".to_vec());
+        assert_eq!(UiDocs::from_files(&files).unwrap_err(), "the ui package has no icons.yaml");
+        files.insert("icons.yaml".to_owned(), b"x".to_vec());
+        assert_eq!(UiDocs::from_files(&files).unwrap_err(), "the ui package has no links.yaml");
     }
 }

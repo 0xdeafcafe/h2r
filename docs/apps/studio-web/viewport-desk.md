@@ -104,6 +104,7 @@ A screen builds in the browser when it names only what these two files have. The
 | Screen | Browser |
 |---|---|
 | Keyboard shortcuts | the native one |
+| Settings | the native one, with the kinds of job the page has ([notices.md](../studio/notices.md)) |
 | The guide | the native one ([guide.md](../studio/design/guide.md#in-the-browser)), where a try is on the level that is open |
 | World | the native one, with every tool of `world::hand::all`. A part of one that needs the game, a bake or a package says "Not in the browser" where it would show. `World::picture` draws the page's own picture ("The picture") |
 | the Level pane | the native tree: every kind of placement, the trigger volumes and the bots' goals, with its search, its folds, its eyes and its menus. One row names what it leaves out |
@@ -324,6 +325,8 @@ pub(crate) trait MapFiles {
 | `hover_source`, `world_picked`, `select_world_pick`, `drop_world_pick` | `world_pick` | `source_of`, `picked`, `pick_record`, `drop_pick` | nothing picked |
 | `play::select::{viewport_pick, apply}` | `viewport.rs` | `pick(ray)`, `pick_action(hit, extend)`: the action selects the placement a live object stands for, or the object itself (`SelectLive`) | the level's own picks only |
 | `shown`, `select::{matching, selected_object}`, `placement_matches`, `display`, `selection.bounds`, `path.points` | `mirror` | `scene() -> Option<LiveScene<'_>>`, `None` when the game runs another map | an empty `Scene` |
+
+What needs the simulation ([level-view.md](../studio/level-view.md#what-needs-the-game)) is refused in a page with its reason. The renderer is the page's own and draws in it, so nothing starts, warms up or ends, `game.need` and `game.cost` are not among its calls, and the only memory to let go of is the page's.
 
 Plain data the game and the viewport share needs no trait and sits with the viewport: `viewport/{gizmo_mark,placed,live_records}.rs`, and `CameraMode` in `camera.rs`. `play/` keeps when each is sent.
 

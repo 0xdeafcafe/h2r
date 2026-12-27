@@ -637,6 +637,12 @@ impl KitScreen {
         let level_select = (doc.kind.as_str(), layout) == ("list", "level_select");
         match (doc.kind.as_str(), layout) {
             ("list", "controls") => {}
+            ("list", _) if doc.placed.as_ref().is_some_and(|p| p.list.is_some()) => {
+                if let Some(l) = doc.placed.as_ref().and_then(|p| p.list) {
+                    let style = if l.skin == 2 { ValueStyle::Column } else { ValueStyle::Inline };
+                    s = s.layout(l, style);
+                }
+            }
             ("list", "level_select") => {
                 s = s.layout(crate::skulls_menu::LIST_LAYOUT, ValueStyle::Inline);
             }
@@ -679,7 +685,7 @@ impl KitScreen {
                 font,
                 colour,
                 // The level select's description fades in with its list.
-                animation: if level_select {
+                animation: if level_select || doc.placed.is_some() {
                     crate::skulls_menu::DESCRIPTION_TEXT.animation
                 } else {
                     0

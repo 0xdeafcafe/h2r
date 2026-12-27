@@ -4,7 +4,6 @@
 
 use std::collections::HashMap;
 
-use crate::app::keychain;
 use crate::app::rush_session::Harness;
 use crate::assistant::connect::{Standing, install_url, limits, program};
 use crate::assistant::conversation::{Choice, Way};
@@ -19,8 +18,6 @@ use crate::ui::kit::{talk, words};
 use crate::ui::shell::Cx;
 
 use super::said::Line;
-
-const NO_KEYCHAIN: &str = "Keys are kept in the macOS Keychain, which this computer lacks";
 
 #[derive(Default)]
 pub(super) struct Connect {
@@ -101,7 +98,7 @@ impl Connect {
                     button::web_link(ui, &of("get"), "Get it", install_url(choice));
                 }
                 Standing::SignedOut | Standing::Ready(_) if !settings.keyed(choice) => {
-                    let does = format!("Opens the sign-in of {} itself, in the Terminal. ick sees no password and no key", program(choice));
+                    let does = format!("Opens the sign-in of {} itself, in a terminal. ick sees no password and no key", program(choice));
                     let words = if standing.ready() { "Sign in again" } else { "Sign in" };
                     if acts.next(ui).show_in(&Button::new(&of("sign-in"), words, &does).icon(Icon::Key)) {
                         self.wrong = cx.app.assistant_sign_in(choice).err().unwrap_or_default();
@@ -149,7 +146,7 @@ impl Connect {
             return;
         }
         let typed = self.keys.entry(choice.runs).or_default();
-        let off = (!keychain::HERE).then_some(NO_KEYCHAIN);
+        let off = host_shell::can(host_shell::Offer::Vault).err();
         let hint = "API key, instead of the sign-in";
         let tip = Tip::new("API key", "Your own key, billed to your API account. It is kept in the Keychain and nowhere else");
         let button = Button::new("save", "Save", "").natural(ui).max(size::DIALOG_BUTTON[0] * 0.6);

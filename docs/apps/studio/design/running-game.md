@@ -32,6 +32,10 @@ Game > Inspect has a row for each of its three page keys. They share one tab.
 A part is read about once a second while it is drawn, and at no other time
 ([the reads](../frame-world.md#engine-pages)).
 
+With no game too, the **Session** pane has **Mission with no picture**: a
+campaign level run out of sight, its pace, and a look at it in the World
+([playtest.md](../playtest.md#a-campaign-level-with-no-picture)).
+
 ## With no game
 
 The page says why there is nothing to show and has the one way on. The panes
@@ -41,6 +45,7 @@ say the same and leave the button to the page.
 |---|---|---|
 | No game, a level is open | No game is running | **Start the game** |
 | No game, no level | No game is running | **Choose a game**: the games that run on this Mac, and one on another |
+| A game is starting for something | What for ([level-view.md](../level-view.md#what-needs-the-game)) | |
 | A game is starting | The step it is at | |
 | Starting failed | What failed and why | **Start the game** or **Choose a game** |
 | It was asked a moment ago | Waiting for the game to answer | |

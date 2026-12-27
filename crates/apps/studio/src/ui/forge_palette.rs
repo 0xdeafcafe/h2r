@@ -132,7 +132,7 @@ impl Palette {
                 row["label"].as_str().unwrap_or("item")
             );
             ui.text(controls::fit_text(ui, &line, width));
-            ui.text_disabled("Ctrl/Cmd-click to repeat · Esc to cancel");
+            ui.text_disabled(host_shell::words::say("Cmd-click to repeat · Esc to cancel"));
             if !ui.is_popup_open(save) && ui.is_key_pressed(Key::Escape) {
                 app.forge_variants.armed = None
             }

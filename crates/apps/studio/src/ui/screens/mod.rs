@@ -35,6 +35,9 @@ pub(in crate::ui) mod games;
 #[cfg(not(feature = "native"))]
 #[path = "games/browser.rs"]
 mod games;
+/// Words with the game's own button pictures.
+#[cfg(any(feature = "native", feature = "web-screens"))]
+mod glyphs;
 mod guide;
 pub(in crate::ui) mod home;
 mod colour;
@@ -45,6 +48,10 @@ pub(in crate::ui) mod lips;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod maker;
 mod material;
+/// The menus are drawn by the game's own code, which the browser's build has
+/// with this feature.
+#[cfg(any(feature = "native", feature = "web-screens"))]
+mod menus;
 mod model;
 pub(in crate::ui) mod package;
 #[cfg(feature = "native")]
@@ -60,6 +67,7 @@ mod rig;
 #[cfg(feature = "native")]
 mod running;
 mod script;
+mod settings;
 pub(in crate::ui) mod setup;
 mod shortcuts;
 pub(in crate::ui) mod skybox;
@@ -70,10 +78,8 @@ mod strings;
 pub(in crate::ui) mod tag;
 #[cfg(feature = "native")]
 mod training;
-/// The menus are drawn by the game's own code, which the browser's build has
-/// with this feature.
 #[cfg(any(feature = "native", feature = "web-screens"))]
-mod ui_screens;
+mod ui_flow;
 /// The browser build has no folder to keep in Git.
 #[cfg(feature = "native")]
 pub(in crate::ui) mod versions;
@@ -93,6 +99,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(games::Games::default()),
         Box::new(world::World::default()),
         Box::new(cinematic::Cinematic::default()),
+        Box::new(settings::Settings::default()),
         Box::new(shortcuts::Shortcuts::default()),
         Box::new(material::Material::default()),
         Box::new(model::Model::default()),
@@ -104,10 +111,9 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(effect::EffectScreen::default()),
         Box::new(picture::Picture::default()),
         Box::new(picture::NewPicture::default()),
-        Box::new(hud::Hud::default()),
+        Box::new(menus::Menus::default()),
         Box::new(fonts::Fonts::default()),
         Box::new(skybox::Skybox::default()),
-        Box::new(ui_screens::UiScreens::default()),
         Box::new(sound::Sound::default()),
         Box::new(package::Package::default()),
         Box::new(changes::Changes::default()),
@@ -140,6 +146,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(home::Home::default()),
         Box::new(guide::Guide::default()),
         Box::new(games::Games::default()),
+        Box::new(settings::Settings::default()),
         Box::new(shortcuts::Shortcuts::default()),
         Box::new(material::Material::default()),
         Box::new(model::Model::default()),
@@ -153,14 +160,12 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(package::Package::default()),
         Box::new(changes::Changes::default()),
         #[cfg(feature = "web-screens")]
-        Box::new(hud::Hud::default()),
+        Box::new(menus::Menus::default()),
         Box::new(tag::Tag::default()),
         Box::new(game_type::GameType::default()),
         Box::new(script::Scripts::default()),
         Box::new(setup::Skulls::default()),
         Box::new(setup::Campaigns::default()),
-        #[cfg(feature = "web-screens")]
-        Box::new(ui_screens::UiScreens::default()),
     ]
 }
 

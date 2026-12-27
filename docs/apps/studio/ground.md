@@ -201,6 +201,7 @@ ground from it, 16 units across, that repeats:
 | Size | measured on the level's own faces: how far one turn of the texture reaches, the middle one by area (`laid`). A small picture's repeat is that over its count in the shader |
 | Which part of the first picture | a stretch that lies on the land, shows mostly the wanted picture, and is as bright as the level's ground usually is |
 | Others in the blend | kept, at three tenths of the square at most |
+| The first picture's light and dark | a third of it kept (`PATCHES`). It has a texel or two to the unit, so up close, and again every 16 units, its patches are smears (**Test** `a_tile_keeps_little_of_the_level_s_own_patches`) |
 | Edges | one end of the stretch runs into the other, and the small pictures repeat a whole number of times, so there is no seam |
 
 The running game does this for a live patch, and the renderer's own process
@@ -373,14 +374,20 @@ template.
 
 ```
  terrain.json ──► triangles within the budget ──► structure BSP: drawn, solid
- materials    ──► squares from their levels   ──► pictures and shaders of the map
-                  (blockout_build::ground)        blended by a third picture
+ materials    ──► squares from their levels   ──► grain and bumps, repeating
+      │           (starter_map::ground)
+      └─ tones, weights ──► one picture over all  ──► colour, and which grain shows
  sky.json     ──► sun and sky each place sees ──► its lightmap, with the brushes'
 ```
 
 | Part | How it is |
 |---|---|
-| Two materials a face | the game's ground shader shows two pictures, blended by the alpha of a third that lies once over the map (`content_kit` `Material::Blend`). Faces go by the two that cover them most |
+| Two grains a face | the game's ground shader shows two pictures that repeat, blended by the alpha of a third that lies once over the map (`content_kit` `Material::Blend`). Faces go by the two materials that cover them most |
+| Colour | in the picture that lies once over the map, as on the disc's levels: every material there by its share, the same whichever two a face has, so no edge of a face shows (`Ground::overs`, **Test** `every_pair_s_picture_has_the_colour_of_all_that_lies_there`) |
+| Edges between materials | mixed texel by texel, 8 to the unit up to 2048 a side, and broken up by noise in bays and tufts |
+| Grain | a square of ground with its colour taken out, so it is a mid grey from far off (`surface_materials::ground::grain`) |
+| Bumps | one bump map for the whole ground, from all its grains (`surface_materials::ground::relief`): faces side by side are lit alike whichever two they have |
+| Built again | a picture that did not change is not packed again (`content_kit::stage::bitmaps`), a level is read once however many materials are its own, and a square is kept |
 | Light | the whole sheet is one chart, lit with what stands on it, so hills and buildings throw shadows on it (**Test** `open_ground_is_lit_as_one_with_what_stands_on_it`) |
 | It stays here | the pictures are the disc's, so the map holds the mark and cannot be published, exported or sent to another machine ([structure-pack.md](structure-pack.md#built-from-your-disc)). The ground's own file has only the player's work in it, and is what others are sent to build the map from their own disc ([shared-recipes.md](shared-recipes.md)) |
 | What was built | `sources/<map>/terrain-built.json` beside the ground. When the two are the same the game that runs the map needs no patches |
@@ -453,8 +460,8 @@ The calls are `terrain.*`
 - How the materials look on a hill in a game, and that each reads (`h2 playspace grounds` checks all).
 - The looks' limits (how steep is rock, how deep is a hollow) are chosen, not measured from retail levels, and no look has been seen in a game.
 - How erosion and the styles look in a game. The tests count what they move.
-- How New map's Ground looks: its hills are from numbers, and no one has stood in it. What a player who climbs them finds at the sheet's edge is open air.
-- A built ground in a game: its blend, its light and how it meets the live patches (`crates/tools/starter-map/tests/disc.rs` `a_new_map_is_ground_under_a_sky` builds one from the disc without a game).
+- How New map's Ground looks: its hills are from numbers. What a player who climbs them finds at the sheet's edge is open air.
+- A built ground in a game: its blend, its bumps (how steep they are is chosen, not measured) and how it meets the live patches, whose edges have no noise in them (`crates/tools/starter-map/tests/disc.rs` `a_new_map_is_ground_under_a_sky` builds one from the disc without a game).
 - The built ground taken out of a running game. The calls are tested against an invented one (**Test** `the_ground_of_the_built_map_is_taken_out_of_the_game_solid_and_drawn`).
 - An ick that starts beside a game running an older build of the map cannot tell, and hides parts by the newer one.
 - How many surfaces the collision compiler splits on real ground, so how much of the 32,767 the default budget should leave.

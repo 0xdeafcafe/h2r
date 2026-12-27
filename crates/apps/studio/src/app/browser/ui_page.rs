@@ -16,6 +16,7 @@ mod on {
     use crate::app::pieces::Front;
     use crate::app::screen_kit::{self, DiscFiles};
     use crate::app::shell::{Doc, Page};
+    use crate::app::ui_screens::edit::Sink;
     use crate::app::{Action, Pick};
     use crate::web::start::Ask;
 
@@ -49,6 +50,7 @@ mod on {
                     if let Err(e) = self.ui_screens.select(pick) {
                         self.error(format!("{e:#}"));
                     }
+                    self.menus_shown();
                     if let Some(Pick::Retail { tag, .. }) = self.ui_screens.pick.clone() {
                         self.ui_retail_picked(&tag);
                     }
@@ -200,9 +202,10 @@ mod on {
             self.ui_screens.edit.dirty()
         }
 
-        /// Whether Ctrl+S is our screens': one of them is picked, and changed.
+        /// Whether Ctrl+S is our screens': one of them is picked and changed, or
+        /// where a button goes was.
         pub(crate) fn screens_save(&self) -> bool {
-            self.screens_in_front() && matches!(self.ui_screens.pick, Some(Pick::Native { .. })) && self.screens_dirty()
+            self.screens_in_front() && self.ui_sink() == Some(Sink::Ours) && self.screens_dirty()
         }
 
         /// Keeps every changed screen of ours.
@@ -235,6 +238,18 @@ mod on {
 
 #[cfg(not(feature = "web-screens"))]
 impl App {
+    pub(crate) fn menus_folded(&self, pages: Vec<super::shell::Page>) -> Vec<super::shell::Page> {
+        pages
+    }
+
+    pub(crate) fn of_menus(&self, _page: super::shell::Page) -> bool {
+        false
+    }
+
+    pub(crate) fn menus_pages(&self) -> Vec<super::shell::Page> {
+        Vec::new()
+    }
+
     pub(crate) fn screens_off(&self) -> Option<&'static str> {
         Some("This page was built without the game's code that draws its menus and HUDs. h2studio shows them")
     }

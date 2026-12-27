@@ -28,6 +28,7 @@ use scenario_edit::geometry::{Camera, Vec3};
 use serde_json::{Value, json};
 
 use super::link::Purpose;
+use super::need::{self, Need};
 use super::pair::Request;
 use super::playtest::Waiting;
 use super::tag_sync::{Effect, change_effects};
@@ -150,6 +151,7 @@ pub fn wire(app: &App) -> Value {
         "holds": v.holds.map(name),
         "keys": app.pairing.input.captured(),
         "why": v.why,
+        "starting": super::need::waiting(app).map(Need::reason),
     })
 }
 
@@ -171,10 +173,26 @@ pub fn off(app: &App, kind: Kind, tag: TagId) -> Option<String> {
             None => "It is tried in the open level's game, and none is running".to_owned(),
         }),
     };
-    if let Err(why) = ready {
+    // The game is started for it, or is on its way (`play::need`).
+    if let Err(why) = ready
+        && !need::can_wait(app, need_of(kind))
+    {
         return Some(why);
     }
     (app.cinematics.possessed.is_some() || app.cinematics.take.is_some()).then(|| "Release the actor in Cinematics first".to_owned())
+}
+
+fn need_of(kind: Kind) -> Need {
+    match kind {
+        Kind::Drive => Need::Drive,
+        Kind::Fire => Need::Fire,
+        Kind::Damage => Need::Damage,
+    }
+}
+
+/// `tag` is tried as `kind` as soon as the game that starts for it is ready.
+pub fn waits(app: &App, kind: Kind, tag: TagId) -> bool {
+    matches!(&app.pairing.play_due, Some((_, Request::Try(Op::Try { kind: k, tag: t, .. }))) if (*k, *t) == (kind, tag))
 }
 
 /// Leaves `op` for the next frame, or says why not.
@@ -182,7 +200,7 @@ pub fn request(app: &mut App, op: Op) -> Result<(), String> {
     let v = &app.pairing.trying;
     match &op {
         Op::Try { kind, tag, seat } => {
-            if v.is(*kind, *tag) {
+            if v.is(*kind, *tag) || waits(app, *kind, *tag) {
                 return Err("It is being tried already".into());
             }
             if let Some(why) = off(app, *kind, *tag) {

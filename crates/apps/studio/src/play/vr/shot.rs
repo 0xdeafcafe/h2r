@@ -1,13 +1,12 @@
 //! The VR section's wide shot: the settings the Screenshot menu keeps, the
 //! `vr.capture` it sends, and the two things a finished shot offers, Reveal
-//! in Finder and Copy (docs/apps/studio/game-view.md, "Enable VR").
+//! and Copy (docs/apps/studio/game-view.md, "Enable VR").
 //!
 //! The settings are remembered in `studio/vr-wide.json` in the agent
 //! cache, read the first time the section needs them and written when a
 //! setting changes.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use agent_proto_vr::wide::{FOV_DEFAULT_DEG, FOV_MAX_DEG, FOV_MIN_DEG, Lens, PIXELS_MAX, Projection, SIDE_MAX, SIDE_MIN, SIZE_DEFAULT};
 use agent_proto_vr::VrCaptureParams;
@@ -141,37 +140,11 @@ impl WideSettings {
     }
 }
 
-/// The program and arguments that show `path` in the system's file
-/// manager, selected where it can be.
-pub fn reveal_command(path: &Path) -> (&'static str, Vec<String>) {
-    let shown = path.display().to_string();
-    if cfg!(target_os = "macos") {
-        ("open", vec!["-R".into(), shown])
-    } else if cfg!(target_os = "windows") {
-        ("explorer", vec![format!("/select,{shown}")])
-    } else {
-        ("xdg-open", vec![path.parent().map_or_else(|| ".".into(), |d| d.display().to_string())])
-    }
-}
-
-/// The program and arguments that put the PNG at `path` on the clipboard as
-/// a picture; `None` where the system has no command for it.
-pub fn copy_command(path: &Path) -> Option<(&'static str, Vec<String>)> {
-    if !cfg!(target_os = "macos") {
-        return None;
-    }
-    // The path rides as an argument of the script, never inside it.
-    let script = "on run argv\nset the clipboard to (read (POSIX file (item 1 of argv)) as «class PNGf»)\nend run";
-    Some(("osascript", vec!["-e".into(), script.into(), path.display().to_string()]))
-}
-
-fn run(program: &'static str, args: Vec<String>) -> Result<(), String> {
-    let out = Command::new(program).args(&args).output().map_err(|e| format!("{program}: {e}"))?;
-    if out.status.success() {
-        Ok(())
-    } else {
-        Err(format!("{program}: {}", String::from_utf8_lossy(&out.stderr).trim()))
-    }
+/// Puts the PNG at `path` on the clipboard as a picture.
+fn copy(path: &Path) -> Result<(), String> {
+    host_shell::can(host_shell::Offer::CopyPicture)?;
+    let png = std::fs::read(path).map_err(|e| e.to_string())?;
+    host_shell::clipboard::put(&png).map(|_| ()).ok_or_else(|| "the clipboard did not take it".to_owned())
 }
 
 impl State {
@@ -207,8 +180,7 @@ impl State {
     /// Shows the shot on screen in the file manager.
     pub fn reveal_shot(&mut self) {
         let Some(path) = self.shot.as_ref().map(|s| s.path.clone()) else { return };
-        let (program, args) = reveal_command(&path);
-        match run(program, args) {
+        match host_shell::files::reveal(&path) {
             Ok(()) => self.say(format!("Showing {}", path.display()), false),
             Err(why) => self.say(format!("Could not show the capture: {why}"), true),
         }
@@ -217,11 +189,7 @@ impl State {
     /// Puts the shot on the clipboard as a picture.
     pub fn copy_shot(&mut self) {
         let Some(path) = self.shot.as_ref().map(|s| s.path.clone()) else { return };
-        let Some((program, args)) = copy_command(&path) else {
-            self.say("Copy puts a picture on the clipboard on macOS only; Reveal shows the file", true);
-            return;
-        };
-        match run(program, args) {
+        match copy(&path) {
             Ok(()) => self.say("Copied the capture", false),
             Err(why) => self.say(format!("Could not copy the capture: {why}"), true),
         }
@@ -304,19 +272,8 @@ mod tests {
     }
 
     #[test]
-    fn reveal_and_copy_take_the_path_as_an_argument() {
-        let path = Path::new("/tmp/a b/wide.png");
-        let (program, args) = reveal_command(path);
-        assert!(!program.is_empty());
-        assert!(args.iter().any(|a| a.contains("a b")), "{args:?}");
-        if cfg!(target_os = "macos") {
-            assert_eq!((program, args[0].as_str()), ("open", "-R"));
-            let (program, args) = copy_command(path).unwrap();
-            assert_eq!(program, "osascript");
-            assert_eq!(args.last().unwrap(), "/tmp/a b/wide.png");
-            assert!(!args[1].contains("a b"), "the path is not in the script text");
-        } else {
-            assert!(copy_command(path).is_none());
-        }
+    fn a_shot_that_is_gone_is_not_copied_and_says_why() {
+        let why = copy(Path::new("/no such folder/wide.png")).unwrap_err();
+        assert!(!why.is_empty());
     }
 }

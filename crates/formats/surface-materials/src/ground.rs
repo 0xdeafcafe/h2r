@@ -43,6 +43,20 @@ const OTHERS: f32 = 0.3;
 const FADE: f32 = 0.3;
 /// The least and the most texels a side of a tile.
 const SIDES: [u32; 2] = [512, 2048];
+/// How much of the first picture's own light and dark a tile keeps. It is
+/// drawn for a whole level, a texel to a hand's breadth or two, so up close
+/// and again every [`TILE`] its patches are smears.
+const PATCHES: f32 = 0.35;
+/// Cells a side a picture's colour is taken in ([`grain`]), of which so many
+/// together, a share of the side, are one colour.
+const CELLS: f32 = 64.0;
+const TOGETHER: usize = 16;
+/// The darkest a colour is taken to be, so a black picture has a grain.
+const DARKEST: f32 = 0.02;
+/// Texels a side of a [`relief`] at the most, and how steep it is: the mean
+/// lean of its directions, as a slope.
+const RELIEF: u32 = 1024;
+const STEEP: f32 = 0.25;
 
 /// A picture of a shader and how often it repeats.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -399,6 +413,28 @@ impl Texels {
         self
     }
 
+    /// Each texel the mean of those round it, over a share of the picture
+    /// ([`TOGETHER`]) either way, twice, and on past its edges as it repeats.
+    fn evened(mut self) -> Texels {
+        for along in [true, false, true, false] {
+            let (w, h) = (self.width, self.height);
+            let n = if along { w } else { h };
+            let round = n / TOGETHER;
+            let even = |at: usize| {
+                let (c, r) = (at % w, at / w);
+                let mut sum = [0.0; 4];
+                for d in 0..=2 * round {
+                    let past = |i: usize| (i + n + d - round) % n;
+                    let texel = self.data[if along { r * w + past(c) } else { past(r) * w + c }];
+                    sum = std::array::from_fn(|k| sum[k] + texel[k]);
+                }
+                sum.map(|v| v / (2 * round + 1) as f32)
+            };
+            self.data = (0..w * h).map(even).collect();
+        }
+        self
+    }
+
     fn at(&self, u: f32, v: f32) -> [f32; 4] {
         let x = u.rem_euclid(1.0) * self.width as f32 - 0.5;
         let y = v.rem_euclid(1.0) * self.height as f32 - 0.5;
@@ -473,18 +509,31 @@ pub fn tile(mix: &Mix, part: Part, laid: &Laid, picture: &mut dyn FnMut(usize) -
         side as f32 * 1.5 / across[1].max(f32::MIN_POSITIVE),
     );
 
+    let below = |u: f32, v: f32| {
+        let mut under = [0.0; 4];
+        for (bv, sv) in stretch[1].places(v) {
+            for (bu, su) in stretch[0].places(u) {
+                if su * sv > 0.0 {
+                    let b = base.at(bu, bv);
+                    under = std::array::from_fn(|k| under[k] + b[k] * su * sv);
+                }
+            }
+        }
+        under
+    };
+    let mut usual = [0.0; 4];
+    for at in 0..USED * USED {
+        let c = below((at % USED) as f32 / USED as f32, (at / USED) as f32 / USED as f32);
+        usual = std::array::from_fn(|k| usual[k] + c[k] / (USED * USED) as f32);
+    }
+
     let rows: Vec<_> = (0..side).map(|i| (i as f32 + 0.5) / side as f32).collect();
     let mut rgba = Vec::with_capacity((side * side * 4) as usize);
     for &v in &rows {
         for &u in &rows {
-            let mut under = [0.0; 4];
-            for (bv, sv) in stretch[1].places(v) {
-                for (bu, su) in stretch[0].places(u) {
-                    if su * sv > 0.0 {
-                        let b = base.at(bu, bv);
-                        under = std::array::from_fn(|k| under[k] + b[k] * su * sv);
-                    }
-                }
+            let mut under = below(u, v);
+            for (c, usual) in under.iter_mut().zip(usual).take(3) {
+                *c = usual + (*c - usual) * PATCHES;
             }
             let of = |(p, n): &(Texels, [f32; 2])| p.at(u * n[0], v * n[1]);
             let (blend, over) = small.split_at(mix.pictures.len());
@@ -577,6 +626,75 @@ fn stretches(mix: &Mix, wanted: usize, laid: &Laid, base: &Texels, across: [f32;
     });
     let others = 1.0 - showing;
     (stretch, if others > OTHERS { OTHERS / others } else { 1.0 })
+}
+
+/// A picture that repeats, in two: its colour from far off, and its grain.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Grain {
+    /// The darker and the lighter of its colours, 0 to 1 a channel: the means
+    /// of its darkest and its lightest quarter, seen from so far off that no
+    /// stone or blade of it shows.
+    pub tones: [[f32; 3]; 2],
+    /// The picture with that colour taken out: a mid grey everywhere from far
+    /// off. Twice a colour times this is ground of that colour.
+    pub picture: Picture,
+}
+
+/// `p` as [`Grain`]; `None` when its pixels are not its size.
+pub fn grain(p: &Picture) -> Option<Grain> {
+    let far = Texels::new(p)?.at_most(CELLS, CELLS).evened();
+    let light = |c: &[f32; 4]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    let mut colours = far.data.clone();
+    colours.sort_by(|a, b| light(a).total_cmp(&light(b)));
+    let quarter = (colours.len() / 4).max(1);
+    let usual = |of: &[[f32; 4]]| -> [f32; 3] {
+        std::array::from_fn(|k| of.iter().map(|c| c[k]).sum::<f32>() / of.len() as f32)
+    };
+    let tones = [usual(&colours[..quarter]), usual(&colours[colours.len() - quarter..])];
+    let (w, h) = (p.width as usize, p.height as usize);
+    let mut rgba = Vec::with_capacity(p.rgba.len());
+    for (at, texel) in p.rgba.chunks_exact(4).enumerate() {
+        let c = far.at(((at % w) as f32 + 0.5) / w as f32, ((at / w) as f32 + 0.5) / h as f32);
+        let part = |k: usize| f32::from(texel[k]) * 0.5 / c[k].max(DARKEST);
+        rgba.extend([part(0), part(1), part(2)].map(|v| v.round().min(255.0) as u8));
+        rgba.push(255);
+    }
+    Some(Grain { tones, picture: Picture { width: p.width, height: p.height, rgba } })
+}
+
+/// The bumps of ground that is of these pictures ([`Grain::picture`]), which
+/// repeat together: a bump map, red along it, green down it and blue out of
+/// it. What is light in a picture stands out and what is dark lies in, all of
+/// them at once, so ground has one relief whichever of them shows and no edge
+/// of a triangle is lit another way than its neighbour's.
+pub fn relief(of: &[&Picture]) -> Option<Picture> {
+    let side = of.iter().map(|p| p.width.max(p.height)).max()?.next_power_of_two().min(RELIEF) as usize;
+    let mut high = vec![0.0f32; side * side];
+    for p in of {
+        let p = Texels::new(p)?.at_most(side as f32, side as f32);
+        for (at, high) in high.iter_mut().enumerate() {
+            let c = p.at(((at % side) as f32 + 0.5) / side as f32, ((at / side) as f32 + 0.5) / side as f32);
+            *high += (c[0] + c[1] + c[2]) / 3.0;
+        }
+    }
+    let slope = |at: usize| {
+        let (c, r) = (at % side, at / side);
+        let high = |c: usize, r: usize| high[r % side * side + c % side];
+        [high(c + 1, r) - high(c + side - 1, r), high(c, r + 1) - high(c, r + side - 1)]
+    };
+    let square: f32 = (0..side * side).map(|at| slope(at).iter().map(|s| s * s).sum::<f32>()).sum();
+    let usual = (square / (side * side) as f32).sqrt();
+    let by = if usual > 1e-6 { STEEP / usual } else { 0.0 };
+    let lean = |at: usize| {
+        let [along, down] = slope(at).map(|s| (s * by).clamp(-1.0, 1.0));
+        let long = (along * along + down * down + 1.0).sqrt();
+        [-along, -down, 1.0].map(|v| ((v / long + 1.0) * 127.5).round() as u8)
+    };
+    let rgba = (0..side * side).flat_map(|at| {
+        let [r, g, b] = lean(at);
+        [r, g, b, 255]
+    });
+    Some(Picture { width: side as u32, height: side as u32, rgba: rgba.collect() })
 }
 
 /// `p` repeated `times` by `times` in one picture, for a material whose own
@@ -771,6 +889,80 @@ mod tests {
             tile(&mix(), Part::Blended(0), &laid, &mut |i| Some([base.clone(), grey.clone(), grey.clone()][i].clone()))
                 .unwrap();
         assert!(t.rgba.chunks_exact(4).all(|c| c[0] < 4 && c[1] > 120));
+    }
+
+    /// A picture of patches 16 texels wide, dark and light, with a fine check
+    /// on them.
+    fn patched() -> Picture {
+        let mut p = plain([0, 0, 0, 255], 256);
+        for (at, texel) in p.rgba.chunks_exact_mut(4).enumerate() {
+            let (c, r) = (at % 256, at / 256);
+            let light = if c < 128 { 60 } else { 140 };
+            let fine = if (c + r) % 2 == 0 { 20 } else { 0 };
+            texel[..3].copy_from_slice(&[light + fine, light + fine, (light + fine) / 2]);
+        }
+        p
+    }
+
+    #[test]
+    fn a_grain_has_no_colour_and_no_patches_of_its_own() {
+        let g = grain(&patched()).unwrap();
+        assert_eq!((g.picture.width, g.picture.height), (256, 256));
+        let mean = |k: usize, from: usize| {
+            let rows = g.picture.rgba.chunks_exact(4 * 256).flat_map(|row| row.chunks_exact(4).skip(from).take(32));
+            rows.map(|c| f32::from(c[k])).sum::<f32>() / (32.0 * 256.0)
+        };
+        // The middles of the dark half and of the light one, red and blue.
+        for from in [48, 176] {
+            for k in [0, 2] {
+                assert!((mean(k, from) - 127.5).abs() < 6.0, "{} at {from}", mean(k, from));
+            }
+        }
+        let [dark, light] = g.tones;
+        assert!((dark[0] - 70.0 / 255.0).abs() < 0.05 && (light[0] - 150.0 / 255.0).abs() < 0.05, "{dark:?} {light:?}");
+        assert!((dark[2] * 2.0 - dark[0]).abs() < 0.01, "in its own colour");
+        // The check is there still.
+        assert!(g.picture.rgba[48 * 4].abs_diff(g.picture.rgba[49 * 4]) > 20);
+        let one = grain(&plain([80, 120, 40, 255], 64)).unwrap();
+        assert!(one.picture.rgba.chunks_exact(4).all(|c| c[..3].iter().all(|v| (127..=128).contains(v))));
+        assert_eq!(one.tones[0].map(|v| (v * 255.0).round() as u8), [80, 120, 40]);
+        assert!(grain(&Picture { width: 4, height: 4, rgba: vec![0; 3] }).is_none());
+    }
+
+    #[test]
+    fn what_is_light_stands_out_and_the_relief_repeats() {
+        // A ridge down the middle.
+        let mut ridge = plain([0, 0, 0, 255], 64);
+        for (at, texel) in ridge.rgba.chunks_exact_mut(4).enumerate() {
+            texel[..3].fill(255 - ((at % 64) as i32 - 32).unsigned_abs() as u8 * 7);
+        }
+        let r = relief(&[&ridge]).unwrap();
+        let texel = |c: usize| [r.rgba[c * 4], r.rgba[c * 4 + 1], r.rgba[c * 4 + 2]];
+        let ([left, level, up], [right, ..]) = (texel(16), texel(48));
+        assert!(left < 110 && right > 145, "its sides lean away from it: {left} {right}");
+        assert!((127..=128).contains(&level) && up > 230);
+        // Two alike are as steep as one, and flat ground is level.
+        assert_eq!(relief(&[&ridge, &ridge]), relief(&[&ridge]));
+        let flat = relief(&[&plain([9, 9, 9, 255], 64)]).unwrap();
+        assert!(flat.rgba.chunks_exact(4).all(|c| *c == [128, 128, 255, 255]));
+        assert_eq!(relief(&[]), None);
+    }
+
+    #[test]
+    fn a_tile_keeps_little_of_the_level_s_own_patches() {
+        // The base is dark on one side of the stretch and light on the other.
+        let mut base = plain([0, 0, 0, 0], 256);
+        for (at, texel) in base.rgba.chunks_exact_mut(4).enumerate() {
+            texel[..3].fill(if at % 256 % 16 < 8 { 60 } else { 120 });
+        }
+        let grey = plain([128, 128, 128, 255], 64);
+        let laid = Laid::of(&square(240.0)).unwrap();
+        let t = tile(&mix(), Part::Blended(0), &laid, &mut |i| Some([base.clone(), grey.clone(), grey.clone()][i].clone()));
+        let t = t.unwrap();
+        let light = t.rgba.chunks_exact(4).map(|c| c[0]);
+        let (low, high) = (light.clone().min().unwrap(), light.max().unwrap());
+        assert!(high - low >= 10 && high - low <= 24, "{low} to {high}");
+        assert!(low > 70 && high < 112, "about as bright as it was: {low} to {high}");
     }
 
     #[test]

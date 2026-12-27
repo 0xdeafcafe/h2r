@@ -13,7 +13,7 @@ next: packages = what a change belongs to; picture = pictures made from words; w
 - *Review*: The work that waits for you: pictures, screens, tags and more
 
 ## Things people do first
-1. *Connect*: Press *Connections*. Claude or Codex has to be on this computer. *Sign in* opens its own sign-in in the Terminal, and ick sees no password.
+1. *Connect*: Press *Connections*. Claude or Codex has to be on this computer. *Sign in* opens its own sign-in in a terminal, and ick sees no password.
 2. *Ask*: Type what you want and press `Return`. Or press `Cmd+K` anywhere: words that name no command go to the assistant.
 3. *Show it something*: Drop a tag, a thing in the level, a picture or a file on it.
 4. *Look at a change*: Each one is a card with what it was and what it is now. *Accept* keeps it, *Undo* puts it back.
@@ -21,7 +21,8 @@ next: packages = what a change belongs to; picture = pictures made from words; w
 6. *Say it again*: Press a message of yours, then *Edit and send again*.
 
 ## What only you can do
-- Accept or keep what was made, turn a package on, and send one out. When it wants one of these, it shows you a button.
+- Accept or keep what was made, turn a package on, and send one out.
+- Start what may cost money, save over a file, and delete. When it wants one of these, it shows you a button.
 
 ## What Cmd+S keeps
 What the assistant changes in a level or a tag waits to be saved like a change of your own, and `Cmd+Z` takes it back. Conversations and the list in *Review* are kept by themselves, on this computer.

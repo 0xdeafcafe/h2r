@@ -1,8 +1,6 @@
 screen: coop
-kind: list
-layout: controls
+view: list
 backing: shell
-scrolls: true
 states:
   focus-0:
     focus: 0
@@ -10,10 +8,10 @@ states:
     focus: 3
   focus-5:
     focus: 5
+links:
+  invite: { text: "Invite a Friend", open: coop.friends }
 widgets:
   title:
-    component: title
     text: "Co-op Campaign"
   legend:
-    component: legend
     prompts: [[Start, "START GAME"], [B, "BACK"]]

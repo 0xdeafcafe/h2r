@@ -60,7 +60,7 @@ The map packages under `<data>/maps` (`content::Library`, and the `vfs` readers 
 
 | Crate | Dependency | What it needs |
 |---|---|---|
-| `studio` (`native`) | everything in this table, `rfd`, `portable-pty`, `ureq` with TLS, Dear ImGui's test engine (C++) | the panels move to the `web` feature as their documents do |
+| `studio` (`native`) | everything in this table, `rfd` (through `host-shell`), `portable-pty`, `ureq` with TLS, Dear ImGui's test engine (C++) | the panels move to the `web` feature as their documents do |
 | `apps/app` | `cpal`; `gilrs` with `gamepads` | nothing: it is the desktop window |
 | `live/live-server` | `tokio`, `axum-server`, `rustls` (`ring`), `sqlx` (SQLite), `libwebp-sys`, `meshopt` | nothing: it is a server |
 | `apps/cmd-live` | `live-server`, `tokio`, `ureq`, `meshopt` | its account and catalogue calls in a crate over `live-net` |

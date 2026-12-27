@@ -26,7 +26,7 @@ Run job / job.start --> job catalogue --> h2 child, Studio operation or install
                                recent log   JSONL   Problems
 ```
 
-The window owns one shell session for every page. The PTY gives the foreground command its terminal dimensions and carries control keys, including Ctrl+C. Bash, Zsh and Fish use their own line editor with a completion function for `h2`.
+The window owns one shell session for every page. The PTY gives the foreground command its terminal dimensions and carries control keys, including Ctrl+C. Bash, Zsh, Fish and PowerShell use their own line editor with a completion function for `h2`. On Windows the shell is `pwsh` where it is installed, else Windows PowerShell (`console_shell.rs`): `cmd.exe` completes no program's words.
 
 Studio embeds the MIT-licensed Rust core from [Terminal Decline v0.4.0](https://github.com/0xdeafcafe/terminal-decline/releases/tag/v0.4.0). The workspace pins its `vte` fork alongside `term-core`.
 
@@ -54,9 +54,9 @@ The CLI generates its completion forms from its command declarations and the too
 |---|---|
 | Lines | A click picks a log line, Shift-click or a drag picks a run; a click on the one line picked, or Escape, lets it go. Cmd+C copies the picked lines (all when none), as the pane's one Copy does (**Copy 3 lines** while lines are picked, else **Copy all**), with a "Copied" toast. Each 16 pt line has its time in a column of its own and text coloured by severity; lines touch, so a picked run is one band (`kit::lines`). The app's log, the Console's **Log** view, works the same. |
 | The jobs list | Jobs appear newest first, as rows: the state's icon, the name, and the state and elapsed time at the right. |
-| The pane's tools | **Stop**, one Copy and **Log file**, which offers **Reveal in Finder** (`open -R`, `Action::RevealPath`) and **Copy path** of the job's `log_path`; the log itself is the view under them. |
+| The pane's tools | **Stop**, one Copy and **Log file**, which offers **Show in Finder** (`Action::RevealPath`, in the words of the platform) and **Copy path** of the job's `log_path`; the log itself is the view under them. |
 | The Output pane's list, right-click | The same two. A click opens the job's log. |
-| The Problems pane, a job's row | A double click, Return or its link goes to the Output pane, at the row's line. **Reveal in Finder** and **Copy path** are in its menu. |
+| The Problems pane, a job's row | A double click, Return or its link goes to the Output pane, at the row's line. **Show in Finder** and **Copy path** are in its menu. |
 
 A child job's first log lines say which `h2` runs it (`using the h2 at <path>`)
 and name each dangling `h2` link `launch::locate_h2_from` skipped. Before an

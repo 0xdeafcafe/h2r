@@ -1212,6 +1212,15 @@ pub(crate) fn run_with_theater(
     let closer = app::Closer::new();
     config.closer = Some(closer.clone());
     let interrupted = watch_signals(closer.clone());
+    // Windows has no signal to send itself, so it ends with its editor from
+    // here, where there is a window to close (elsewhere: with `--editor`, above).
+    #[cfg(windows)]
+    if config.tool_owned {
+        let (interrupted, closer) = (Arc::clone(&interrupted), closer.clone());
+        editor::watch_parent(move || {
+            on_signal(&interrupted, &closer);
+        });
+    }
     crate::boot_cmd::start_memory_watch(&opts.data_root);
     // The console and frame timing, kept in <data>/logs/play for the next
     // look (docs/apps/cli/play-session.md).

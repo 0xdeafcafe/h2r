@@ -61,8 +61,9 @@ impl Studio {
             SidePanel | DockSide | ResetLayout => app.frame.panel.locked
             .then_some("The layout is locked: unlock it first"),
             About => None,
+            GameWarmsUp => (app.pairing.game_start() != GameStart::Auto).then_some("Only when the game starts when needed"),
             NewMap | NewAsset | DeviceBuilds | CommandBar | Local | SnapGrid
-            | SnapAngles | SlideGround | PauseEditing | GameAudio | GameInBackground | GameOnPlay | GameNever | Review | Assistant | CheatSheet | Back | Forward => None,
+            | SnapAngles | SlideGround | PauseEditing | GameAudio | GameWhenNeeded | GameInBackground | GameOnPlay | GameNever | Review | Assistant | CheatSheet | Back | Forward => None,
         }
     }
 
@@ -75,6 +76,8 @@ impl Studio {
             Blockout => app.blockout.on,
             PauseEditing => app.pairing.pause_while_editing,
             GameAudio => app.pairing.game_audio,
+            GameWhenNeeded => app.pairing.game_start() == GameStart::Auto,
+            GameWarmsUp => app.pairing.game_warms,
             GameInBackground => app.pairing.game_start() == GameStart::Background,
             GameOnPlay => app.pairing.game_start() == GameStart::Play,
             GameNever => app.pairing.game_start() == GameStart::Never,
@@ -132,6 +135,8 @@ impl Studio {
             Stop => self.play.play.request(Request::Stop),
             PauseEditing => app.pairing.pause_while_editing = !app.pairing.pause_while_editing,
             GameAudio => self.play.play.set_game_audio(app, !app.pairing.game_audio),
+            GameWhenNeeded => app.pairing.set_game_start(GameStart::Auto),
+            GameWarmsUp => app.pairing.game_warms = !app.pairing.game_warms,
             GameInBackground => app.pairing.set_game_start(GameStart::Background),
             GameOnPlay => app.pairing.set_game_start(GameStart::Play),
             GameNever => app.pairing.set_game_start(GameStart::Never),

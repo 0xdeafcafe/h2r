@@ -34,6 +34,9 @@ pub mod method {
     pub const GROUND: &str = "level.ground";
     /// Plants laid on the level that its own structures do not have.
     pub const PLANTS: &str = "level.plants";
+    /// Lets go now of what is kept only so that a level opens again quickly:
+    /// nothing of the picture.
+    pub const SPARE: &str = "level.spare";
 
     /// Every method the process answers.
     pub const ALL: &[&str] = &[
@@ -47,6 +50,7 @@ pub mod method {
         AIR,
         GROUND,
         PLANTS,
+        SPARE,
         agent_proto::method::STATUS,
         agent_proto::method::METHODS,
         agent_proto::picture::OPEN,
@@ -157,6 +161,15 @@ pub struct Status {
     pub why: Option<String>,
     /// Frames of this level drawn.
     pub frames: u64,
+    /// From `level.open` to the first picture of the level, a sketch, and to
+    /// the whole of it on show.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub whole_ms: Option<u64>,
+    /// Levels kept decoded, to be opened again quickly.
+    #[serde(default)]
+    pub kept: usize,
     /// The whole level is on show, nothing is compiling and the last change
     /// has been drawn.
     pub settled: bool,

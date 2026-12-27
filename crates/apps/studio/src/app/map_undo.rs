@@ -280,16 +280,39 @@ impl App {
         self.map_next(undo).is_some_and(|step| self.take_map_step(step, undo))
     }
 
+    /// Step `step` back (`undo`) or again, with the steps that were made
+    /// together with it ([`super::together`]). It stops at one that is
+    /// refused.
+    fn take_map_step(&mut self, step: (Stack, u64), undo: bool) -> bool {
+        let done = self.take_one_step(step, undo);
+        let (mut last, mut more) = (step.1, false);
+        while let Some(next) = self.map_next(undo).filter(|next| next.1 != last && self.together.join(last, next.1)) {
+            self.take_one_step(next, undo);
+            (last, more) = (next.1, true);
+        }
+        if let Some(group) = self.together.of(last).filter(|_| more) {
+            let said = format!("{} {}", if undo { "undid" } else { "redid" }, group.label);
+            self.info(said);
+        }
+        done
+    }
+
+    /// The number of the step Undo (`undo`), or Redo, of the map takes next.
+    #[cfg(feature = "native")]
+    pub(super) fn map_next_serial(&self, undo: bool) -> Option<u64> {
+        self.map_next(undo).map(|(_, serial)| serial)
+    }
+
     /// Step `serial` of `stack` back (`undo`) or again.
     #[cfg(not(feature = "native"))]
-    fn take_map_step(&mut self, (stack, serial): (Stack, u64), undo: bool) -> bool {
+    fn take_one_step(&mut self, (stack, serial): (Stack, u64), undo: bool) -> bool {
         self.map_step_of(stack, serial, undo)
     }
 
     /// Step `serial` of `stack` back (`undo`) or again, with the pictures
     /// that were changed with it.
     #[cfg(feature = "native")]
-    fn take_map_step(&mut self, (stack, serial): (Stack, u64), undo: bool) -> bool {
+    fn take_one_step(&mut self, (stack, serial): (Stack, u64), undo: bool) -> bool {
         let with = self.pictures_go_with(undo, serial);
         let done = self.map_step_of(stack, serial, undo);
         match self.map_next(undo) {

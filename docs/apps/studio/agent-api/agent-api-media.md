@@ -162,7 +162,7 @@ there is stored in LFS.
 **The source.** `imagegen::ImageSource` makes the picture.
 Studio uses Codex unless `H2_IMAGEGEN` names another source
 (`imagegen::source_named`). OpenAI runs only when `H2_IMAGEGEN=openai`
-or a `concept.*` call passes `source: "openai"`; a key in the Keychain never picks it.
+or a `concept.*` call passes `source: "openai"`; a key the system keeps never picks it.
 Codex signed out is refused with `unauthenticated` and a message naming
 `codex login`; nothing falls back to OpenAI. The source, OpenAI model and
 quality are configurable in [switches](../../../runtime/switches.md).
@@ -522,7 +522,7 @@ above keep their own jobs and keys until they move onto it.
 | Piece | File | What it does |
 |---|---|---|
 | Provider | `ai/provider.rs` | `Provider`: id, kinds (image, speech, sfx, model, upscale, remesh), privacy (local or cloud), estimate, run. `Ctx` gives a run its directory, the keys, progress and the cancel flag |
-| Keys | `ai/keys.rs` | Keychain services `openai` and `fishaudio`, read when a request is sent. A key prints as `[key]` and is in no error, log or record |
+| Keys | `ai/keys.rs` | Keychain services `openai` and `fishaudio` (generic credentials of those names in Windows Credential Manager), read when a request is sent. A key prints as `[key]` and is in no error, log or record |
 | Policy | `ai/policy.rs` | Disc pixels may go to a cloud provider. Other disc files, and a cloned voice, never do: `ai.disc_upload`. Local providers are never refused, except that a request with a `brief` takes no input of origin `disc` at all |
 | Jobs | `ai/jobs.rs` | `queued`, `running` (progress 0 to 1, a note), `done`, `failed`, `cancelled`. Four cloud jobs or one local job at a time per provider. Cancel removes the partial files |
 | Cache | `ai/cache.rs` | `<data root>/ai/cache/<kind>/<key>/`, key = SHA-256 of provider, model, prompt, seed, params and input digests. A hit is done at once and costs nothing. Oldest entries go first past 2 GiB |
@@ -697,7 +697,7 @@ back), `target` (`lufs`, `from`: `given`, `retail`, `our clips` or
 `fallback`, and `why` when not retail), `verdict` (as `sound.measure`),
 `playback`, and with `clip` a `ready` object: the checkout path
 `content/announcer/<clip>.wav`, the `CLIPS` entry to add, and whether the clip
-exists. With no key in the Keychain the error is `REFUSED`, its message
+exists. With no key kept the error is `REFUSED`, its message
 says to add the key with the exact command, and its `data` is
 `{step: "add_key", service, command}`. A bad param is `INVALID_PARAMS`
 before the service is asked; the service's errors and a silent line are
@@ -914,7 +914,7 @@ window shows.
 | `voice.line.play {voice?, kind, id}` | Plays a row of that list |
 | `voice.compare {draft, take, line?}` | Plays a real line and then the take |
 | `voice.made.open {voice, id}` | Puts a made line back as a draft with its take |
-| `voice.made.remove {voice, id}` | Deletes a made line from this Mac. The copy in a package stays |
+| `voice.made.remove {voice, id}` | Deletes a made line from this computer. The copy in a package stays |
 | `voice.cast.set {voice, name?, ends?, folders?, language?}` | What is set about a voice: how the names of its lines end, folders besides, the language it is listened to in. An empty one is the game's own again |
 | `voice.cast.add {name, ends?, folders?, language?}` | A voice of the user's own |
 | `voice.cast.remove {voice}` | Takes it off the list. Its files stay in `dir`. Refused while a step of its set-up runs |

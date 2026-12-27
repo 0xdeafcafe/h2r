@@ -74,7 +74,6 @@ impl Pictures {
             let from = path.to_owned();
             let reads = std::thread::Builder::new().name("assistant-picture".into()).spawn(move || {
                 let _ = tx.send(read(&from));
-                #[cfg(any(unix, windows))]
                 crate::api::server::wake();
             });
             if reads.is_ok() { Read::Coming(rx) } else { Read::Here(None) }

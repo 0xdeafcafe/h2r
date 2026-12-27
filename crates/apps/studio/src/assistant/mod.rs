@@ -103,7 +103,7 @@ impl Setup {
 pub struct Settings {
     /// What a new conversation is with.
     pub choice: Choice,
-    /// Use the key in the Keychain, for Claude and for Codex.
+    /// Use the key in the system's password store, for Claude and for Codex.
     pub claude_key: bool,
     pub codex_key: bool,
     /// The model to ask for, by [`Choice::id`]. None is the program's own.
@@ -327,7 +327,7 @@ impl App {
         }
     }
 
-    /// Keeps `key` for `of` in the Keychain, or takes it out when it is
+    /// Keeps `key` for `of` where the system keeps passwords, or takes it out when it is
     /// empty, and uses it from now on.
     pub fn assistant_key(&mut self, of: Harness, key: &str) -> Result<(), String> {
         let key = key.trim();
@@ -725,7 +725,7 @@ impl App {
         let program = (machine.find)(connect::program(choice))
             .ok_or_else(|| format!("There is no {} on this machine. See Connection", connect::program(choice)))?;
         let key = match settings.keyed(choice) {
-            true => Some(machine.keys.get(choice.runs).ok_or("Your API key is not in the Keychain any more. See Connection")?),
+            true => Some(machine.keys.get(choice.runs).ok_or_else(|| host_shell::words::say("Your API key is not in the Keychain any more. See Connection"))?),
             false => None,
         };
         // Studio's own program is its server of tools too.

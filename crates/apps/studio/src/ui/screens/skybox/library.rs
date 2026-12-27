@@ -4,8 +4,7 @@
 //! press takes its place.
 
 use dear_imgui_rs::MouseButton;
-#[cfg(feature = "native")]
-use rfd::FileDialog;
+
 use sky_edit::Kind;
 use skybox::Sort;
 
@@ -15,6 +14,8 @@ use crate::app::sky_list::Item;
 use crate::app::sky_scene::{Deed, Goes, New};
 use crate::app::sky_shelf::{Shelved, piece_name, sort_name};
 use crate::app::pools;
+#[cfg(feature = "native")]
+use crate::ui::file_dialog::FileDialog;
 use crate::ui::kit::button::Button;
 use crate::ui::kit::card::{Card, SMALL};
 use crate::ui::kit::drag::{self, Cargo, Carried};

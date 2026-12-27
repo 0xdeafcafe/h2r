@@ -471,7 +471,7 @@ paired game after the write, and any game sees it with its watcher
 
 The dialog shows the chosen starter's description and what its map holds (spawns, the modes it starts, flags and equipment), so the map's playable state is known before Build; `map.templates` lists the same.
 
-The template is data, not code: `content/new-map/ground.yaml` (and `empty.yaml`, `courtyard.yaml`, `range.yaml` and `incursion.yaml`, below). Its `land` is a ground sheet with the look it wears ([ground.md](ground.md#in-the-built-map)), `sky_preset` the sky the map keeps as its own ([water-and-sky.md](water-and-sky.md)); its `structure` is a block-out document ([blockout.md](blockout.md)); its `pieces` are crates.
+The template is data, not code: `content/new-map/ground.yaml` (and `empty.yaml`, `courtyard.yaml`, `range.yaml` and `incursion.yaml`, below). Its `land` is a ground sheet with the look it wears ([ground.md](ground.md#in-the-built-map)), `sky_preset` the sky the map keeps as its own ([water-and-sky.md](water-and-sky.md)); its `structure` is a block-out document ([blockout.md](blockout.md)); its `pieces` are crates. `multiplayer.starts_with` names the item collections players spawn with, the SMG's as on the retail maps; with no such entry the game arms no one ([scenario-editor.md](../../tools/scenario-edit/scenario-editor.md)).
 
 | Template | Is |
 |---|---|

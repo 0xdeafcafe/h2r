@@ -202,7 +202,7 @@ impl Screen for Guide {
     #[cfg(not(feature = "native"))]
     fn status(&self, app: &App) -> Status {
         let hint = match app.guide_page() {
-            guide::START => "Try it opens the real editor on the level that is open. Ctrl or Cmd S keeps what you did in a package in this browser.",
+            guide::START => "Try it opens the real editor on the level that is open. Cmd+S keeps what you did in a package in this browser.",
             _ => "Escape goes back to Home.",
         };
         Status { hint: hint.to_owned(), cells: Vec::new() }

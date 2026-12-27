@@ -6,6 +6,8 @@ use std::path::PathBuf;
 use scenario_edit::{MapSource, Session, fixture};
 use serde_json::{Value, json};
 
+use crate::app::{Action, App};
+
 /// A scratch directory, removed on drop.
 pub struct Temp(pub PathBuf);
 
@@ -205,7 +207,17 @@ impl crate::play::stage::Link for StageGame {
     }
 }
 
-#[cfg(unix)]
+/// The editor with the invented map open as `example`.
+pub(crate) fn editor(t: &Temp) -> App {
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.dispatch(Action::OpenSource(t.map("example")));
+    assert_eq!(app.loaded_map(), Some("example"));
+    app
+}
+
+/// A game behind the agent crate's own server and socket, which Windows has
+/// too (`agent_proto::local_socket`).
 pub(crate) mod fake {
     mod object_game;
 

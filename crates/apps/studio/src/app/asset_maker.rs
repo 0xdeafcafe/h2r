@@ -844,7 +844,7 @@ struct Facts {
 }
 
 const PACKAGE: &str = "a local package to keep into";
-const SANDBOX: &str = "the macOS sandbox (sandbox-exec) and the go tool, for Make with code";
+const SANDBOX: &str = "the system's sandbox and the go tool, for Make with code";
 pub const SOURCE: &str = "the image source ready (Codex installed and signed in, by default)";
 const BLOCKOUT: &str = "a block-out map open";
 /// The text of why no AI maker makes a kind.

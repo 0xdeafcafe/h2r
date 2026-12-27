@@ -55,6 +55,48 @@ pub(crate) fn on_show(app: &mut crate::app::App) {
 }
 
 #[test]
+fn a_script_is_played_alone_over_slayer_from_a_file_of_its_own() {
+    let (_t, f, mut r) = setup("script");
+    let script = |text: &str| Script { name: "Mine".into(), text: Some(text.into()) };
+    let spec = |text: &str| Spec { seeds: Some(1), script: Some(script(text)), ..Spec::default() };
+    // Nothing is ready: what it needs only the script knows.
+    let s = go(&mut r, &f, &spec("one"), &[], 0.0).unwrap();
+    assert_eq!((s.matches, s.cached), (1, false));
+    assert_eq!(f.jobs()[0].id(), "script-s1");
+    let dir = f.w().batches[0].dir.clone();
+    assert_eq!(std::fs::read_to_string(dir.join("script.rules")).unwrap(), "one");
+    let m: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("match.json")).unwrap()).unwrap();
+    assert_eq!((m["rules"]["script"].as_str(), m["game_type"].as_str()), (Some("script.rules"), Some("slayer")));
+    f.end_all();
+    pump(&mut r, &f, 1.0);
+    assert_eq!(r.run(None).unwrap().unwrap().script.as_deref(), Some("Mine"));
+
+    // The same text answers from the run it had; another is another run.
+    assert!(go(&mut r, &f, &spec("one"), &[], 2.0).unwrap().cached);
+    assert!(!go(&mut r, &f, &spec("two"), &[], 3.0).unwrap().cached);
+    let both = Spec { game_types: vec!["slayer".into()], ..spec("one") };
+    assert!(go(&mut r, &f, &both, &["Slayer"], 4.0).is_err());
+}
+
+#[test]
+fn a_match_is_found_by_its_name_once_it_has_ended() {
+    let (_t, f, mut r) = setup("matches");
+    go(&mut r, &f, &Spec { seeds: Some(3), ..Spec::default() }, &["Slayer"], 0.0).unwrap();
+    let jobs = f.jobs();
+    f.end(&jobs[0]);
+    f.fail(&jobs[1], "the guest faulted");
+    pump(&mut r, &f, 5.0);
+    let run = r.run(None).unwrap().unwrap();
+    let (job, _, outcome) = run.match_of(None).unwrap();
+    assert_eq!((job, outcome.unwrap().score().as_str()), (&jobs[0], "25 to 18"));
+    assert_eq!(run.matches().count(), 1);
+    let why = |id: &str| run.match_of(Some(id)).err().unwrap();
+    assert!(why("slayer-s2").contains("failed"));
+    assert!(why("slayer-s3").contains("has not ended"));
+    assert!(why("slayer-s9").contains("no match"));
+}
+
+#[test]
 fn a_probe_plays_four_seeds_of_the_first_ready_game_type_and_writes_its_files() {
     let (_t, f, mut r) = setup("probe");
     let s = go(

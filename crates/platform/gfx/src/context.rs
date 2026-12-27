@@ -148,7 +148,9 @@ pub enum GpuHost {
     /// macOS, and the tvOS and iOS apps: every backend wgpu was built with,
     /// which is Metal.
     Apple,
-    /// A Windows desktop window: every backend.
+    /// A Windows desktop window: DX12 alone, the one whose textures the
+    /// game, `level-view` and Studio can share (`crate::surface`). Left to
+    /// choose, wgpu takes Vulkan where a driver has both.
     Windows,
     /// The UWP app (Xbox Dev Mode, docs/apps/app/windows.md): DX12 alone, and
     /// no `WGPU_BACKEND`. wgpu's GL backend imports `opengl32.dll`, which an
@@ -177,8 +179,8 @@ impl GpuHost {
     pub fn backends(self) -> wgpu::Backends {
         match self {
             Self::Unix => wgpu::Backends::VULKAN,
-            Self::WindowsApp => wgpu::Backends::DX12,
-            Self::Apple | Self::Windows => wgpu::Backends::all(),
+            Self::WindowsApp | Self::Windows => wgpu::Backends::DX12,
+            Self::Apple => wgpu::Backends::all(),
         }
     }
 
@@ -234,7 +236,7 @@ mod tests {
     fn every_host_has_its_backends() {
         let table = [
             (GpuHost::Apple, wgpu::Backends::all(), true),
-            (GpuHost::Windows, wgpu::Backends::all(), true),
+            (GpuHost::Windows, wgpu::Backends::DX12, true),
             // No GL on the Xbox: opengl32.dll is not in the app container.
             (GpuHost::WindowsApp, wgpu::Backends::DX12, false),
             (GpuHost::Unix, wgpu::Backends::VULKAN, true),

@@ -1,7 +1,7 @@
 # The assistant
 
 Status: Built. A conversation with the owner's own Claude or Codex, in a pane of the editor. Skills and MCP servers of the owner's own, chosen in Settings, are not built.
-Code: `crates/apps/studio/src/assistant/` (`mod.rs` the conversations and what is under way, `wire.rs` what the panel and a program say to each other, `claude.rs`, `codex.rs`, `pipe.rs`, `connect.rs`, `conversation.rs`, `labels.rs`, `requests.rs`, `says.rs`, `pictures.rs`), `crates/apps/studio/src/ui/screens/assistant/` (the pane), `ui/kit/talk.rs` and `ui/kit/markdown.rs` (its parts), `ui/palette/ask.rs` (the command pane's row), `ui/console/ask.rs` (Ask Agent), `ui/screens/script/ask.rs` (Ask AI), `app/agent_edit.rs` (Agent requests), `api/assistant.rs` (`assistant.*`), `api/scope.rs` (`Actor::Chat`, `OWNER_ONLY`), `api/server.rs` (`Listener::chat`), `app/keychain.rs`. Tests: `assistant/tests.rs` and those in each file, `app/agent_edit_tests.rs`, `api/tests/chat_scope_tests.rs`, and the captures in `headless/frame_shots.rs`.
+Code: `crates/apps/studio/src/assistant/` (`mod.rs` the conversations and what is under way, `wire.rs` what the panel and a program say to each other, `claude.rs`, `codex.rs`, `pipe.rs`, `connect.rs`, `conversation.rs`, `labels.rs`, `requests.rs`, `says.rs`, `pictures.rs`), `crates/apps/studio/src/ui/screens/assistant/` (the pane), `ui/kit/talk.rs` and `ui/kit/markdown.rs` (its parts), `ui/palette/ask.rs` (the command pane's row), `ui/console/ask.rs` (Ask Agent), `ui/screens/script/ask.rs` (Ask AI), `app/agent_edit.rs` (Agent requests), `api/assistant.rs` (`assistant.*`), `api/scope.rs` (`Actor::Chat`, `OWNER_ONLY`), `api/server.rs` (`Listener::chat`). Tests: `assistant/tests.rs` and those in each file, `app/agent_edit_tests.rs`, `api/tests/chat_scope_tests.rs`, and the captures in `headless/frame_shots.rs`.
 Switch: none.
 
 ```text
@@ -81,9 +81,9 @@ name for each.
 
 | Rule | How it is kept |
 |---|---|
-| Studio offers no sign-in of its own and reads no token. | **Sign in** writes a `.command` file that runs the program's own sign-in, and opens it in the Terminal (`Links::sign_in`). Studio asks the program whether it is signed in and reads the yes or no. |
+| Studio offers no sign-in of its own and reads no token. | **Sign in** writes a file that runs the program's own sign-in and opens it in a terminal: a `.command` on a Mac, a `.cmd` on Windows (`Links::sign_in`). Elsewhere the panel gives the command to type. Studio asks the program whether it is signed in and reads the yes or no. |
 | The programs are the owner's, as installed. | `Machine::find` looks for them; none is bundled, downloaded or changed. A missing one has a link to its maker's page. |
-| An API key is in the Keychain and nowhere else. | `app/keychain.rs`, service `ick-assistant`. It goes to `security` on stdin and to the program in its environment. `assistant.json` says only that there is one. |
+| An API key is where the system keeps passwords and nowhere else: the macOS Keychain or Windows Credential Manager. | `host_shell::vault`, services `ick-assistant-claude` and `ick-assistant-codex`. The program gets it in its environment. `assistant.json` says only that there is one. |
 
 A connection's state is asked again after ten minutes, or after 15 seconds
 when it was a no (`connect::STALE`).
@@ -250,7 +250,7 @@ Undo them in Encounters.
 ## Scope
 
 The assistant drives the whole app: every method the owner's ordinary socket
-answers, but the owner's verdicts.
+answers, but what is [the owner's to do](agent-api/studio-tools.md#the-owners-gates).
 
 ```text
 h2studio mcp ── tools.call ──► studio-chat.sock (Listener::chat)
@@ -260,6 +260,9 @@ h2studio mcp ── tools.call ──► studio-chat.sock (Listener::chat)
                                       │ no
                                       ▼
          an open Agent request refuses? ── yes ──► REFUSED agent_request
+                                      │ no
+                                      ▼
+    publishing, paid, saving over, deleting? ── yes ──► REFUSED owner
                                       │ no
                                       ▼
                        the owner's API (review.wait parks as usual)
@@ -274,7 +277,9 @@ h2studio mcp ── tools.call ──► studio-chat.sock (Listener::chat)
 | Owner's verdicts | `scope::OWNER_ONLY`: `plan.accept`, `look.accept`, `concept.settle`, `review.resolve`, `image.accept`, `image.apply`, `make.like.keep`, `make.code.keep`, `asset.new.keep`, `codex.sign_in`, `codex.sign_out`, `package.enable`, `package.export`, `director.start`, `director.act`, `director.incursion.act`, `director.terrain`, `director.site`, `director.template`, `director.rate`, and `assistant.send`, `assistant.stop` and `assistant.answer`. `scope::chat_call_refusal` reserves `start` and `stop` for the owner on both `director.incursion` and `director.expedition`. Only the owner may call [Incursion](director.md#incursion-api) actions `compose` and `geometry`. The assistant may read `status` and run the offline `check`. Refused before the handler with `REFUSED`, `data: {scope: "chat", why: "owner_only", method}`. Key, picks, Keep and spend confirmations are the Review panel's and the handlers' own refusals ([studio-agent.md](studio-agent.md), [Studio agent skill](../../../.claude/skills/h2-studio-agent/SKILL.md)). |
 | Agent request | While one is open, its gate and attribution ([Agent requests](#agent-requests)). |
 | The owner's bar | `shell.command` is refused (`scope::chat_call_refusal`, `REFUSED`, `data: {scope: "chat", why: "owner_bar", method}`): the assistant calls `command.run` or the method itself. The method a `command.run` row runs passes the same check as the assistant's own call of it (`CommandBar::chat`, set by `Api::take`), so `command.run` of an owner's verdict answers `owner_only` too. |
-| Everything else | Runs as the owner's call: edits, builds, renders, checks, play and paid generation with each handler's own refusals and confirmations. |
+| The owner's gates | Publishing, what may cost money, saving over a file, deleting and taking the window away are refused in `Api::call_now` with `data: {scope: "owner", why, button, owner, method, params}` ([The owner's gates](agent-api/studio-tools.md#the-owners-gates)). The panel shows the step as a card with its button. |
+| Tools | `tools.call` runs the ten tools ([Studio's tools for an AI](agent-api/studio-tools.md)); each call a tool makes passes the same checks. |
+| Everything else | Runs as the owner's call: edits, builds, renders, checks and play, with each handler's own refusals and confirmations. |
 
 The scope, the journal's author and the socket are named `chat` on the wire.
 The socket is the fence for the program Studio starts. It is not a fence
@@ -295,7 +300,8 @@ against a process that finds the ordinary socket: that is the owner's API.
 
 - The browser build has no assistant: a page cannot start the programs that
   answer, and a key has no safe place in one (`web/gated.rs`).
-- API keys need the macOS Keychain.
+- API keys need the macOS Keychain or Windows Credential Manager.
+- On Linux the sign-in has to be typed in a terminal: ick opens none there.
 - A conversation is on the machine it was had on.
 
 ## Related

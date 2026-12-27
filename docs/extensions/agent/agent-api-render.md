@@ -1034,15 +1034,16 @@ The ring header stores the aligned offset of the camera array at byte
 208. The surface block places it at byte 320. Each slot uses 48 bytes.
 A zero ring offset or an older 320-byte surface block means no camera.
 
-**Surface.** For a client on the same Mac. The game copies each
-presented frame on the GPU into one of three RGBA8 IOSurfaces and
+**Surface.** For a client on the same Mac or Windows machine. The game copies each
+presented frame on the GPU into one of three RGBA8 IOSurfaces, or named
+Direct3D 12 textures, and
 answers with `path`, a 464-byte block under the cache directory's
 `pictures/` (mode 0600, `.surf`), that the two sides agree through
 (`agent_proto::picture_surface::SurfaceBlock`):
 
 | Field | Written by | What |
 |---|---|---|
-| the pair | game | the three surfaces' IOSurface ids, their size and a generation, under a sequence word; a new pair (generation + 1) when the frame's size changes |
+| the pair | game | the three surfaces' ids, their size and a generation, under a sequence word; a new pair (generation + 1) when the frame's size changes |
 | a slot per surface | game | its sequence (odd while written), frame number, generation, tick, present, time, size |
 | newest | game | the newest frame and its slot in one word |
 | holds | client | a count per slot: the client holds the slot it shows until its GPU has finished sampling it |
@@ -1058,8 +1059,10 @@ the GPU copy has completed, so a held, even slot is a whole frame.
 The surfaces are global IOSurfaces opened by id
 (`gfx::surface::SharedSurface::lookup`): Apple has deprecated global
 surfaces in favour of a Mach port, which needs a channel the two
-processes do not have. A game whose device cannot wrap them (not Metal,
-no unified memory) or with no frame source answers `UNAVAILABLE`, and
+processes do not have. On Windows an id names the shared handle
+`Local\h2recomp-picture-<id>` (`crates/platform/gfx/src/surface_d3d12.rs`),
+which only the same user's session and the same GPU open. A game whose device cannot wrap them (neither
+Metal with unified memory nor Direct3D 12) or with no frame source answers `UNAVAILABLE`, and
 the client opens a ring. The game's side is the frame source's
 `SurfaceWriter` (`crates/apps/app/src/picture.rs`, `SurfacePair`), the
 client's is Studio's `play::picture`. Events are the ring's.

@@ -4,6 +4,7 @@
 //! ([`entries`]). The window runs its own items ([`WindowItem`]: file
 //! pickers, viewport settings, the game link, its panels); it publishes
 //! which are available each frame and consumes the requests queued here.
+use host_shell::words;
 use serde_json::json;
 use studio_proto::{code, method as m};
 
@@ -46,6 +47,8 @@ pub(crate) enum WindowItem {
     Stop,
     PauseEditing,
     GameAudio,
+    GameWhenNeeded,
+    GameWarmsUp,
     GameInBackground,
     GameOnPlay,
     GameNever,
@@ -98,6 +101,8 @@ impl WindowItem {
         Self::Stop,
         Self::PauseEditing,
         Self::GameAudio,
+        Self::GameWhenNeeded,
+        Self::GameWarmsUp,
         Self::GameInBackground,
         Self::GameOnPlay,
         Self::GameNever,
@@ -189,8 +194,8 @@ pub(crate) fn listing(app: &App) -> Vec<serde_json::Value> {
         .map(|d| {
             let why = catalogue::off(app, d);
             let mut row = json!({
-                "id": d.id, "menu": d.menu.title(), "label": d.label, "explain": d.explain,
-                "shortcut": d.shortcut(), "kind": kind(d), "enabled": why.is_none(), "why": why,
+                "id": d.id, "menu": d.menu.title(), "label": d.label, "explain": words::fixed(d.explain),
+                "shortcut": words::say(&d.shortcut()), "kind": kind(d), "enabled": why.is_none(), "why": why,
                 "current": catalogue::current(app, d),
             });
             if !d.group.is_empty() {
@@ -308,7 +313,7 @@ pub(crate) fn entries(app: &App) -> Vec<BarEntry> {
                 Run::Command(c) => c.item(app).detail,
                 _ => None,
             };
-            let line = catalogue::off(app, d).or(now).unwrap_or_else(|| d.explain.to_owned());
+            let line = catalogue::off(app, d).or(now).unwrap_or_else(|| words::fixed(d.explain).to_owned());
             let on = catalogue::on(app, d);
             let stands = match on {
                 Some(true) => "On · ",

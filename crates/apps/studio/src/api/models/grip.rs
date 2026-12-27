@@ -20,6 +20,7 @@ use studio_proto::code;
 use vr_grip::VrGripDoc;
 
 use super::{BACKGROUND, Models, P, camera_json, err, failed, find_tag, piece_json, reason, size};
+use crate::App;
 use crate::app::grip_draft::{Draft, Points};
 
 /// A picture's size when the call names none, for each of the two views.

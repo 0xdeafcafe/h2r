@@ -293,6 +293,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::try_it::TryIt));
     // studio-hud: the HUD tool's HUDs, widgets, picture, checks and state strip.
     api.register(Box::new(super::hud::Hud));
+    // Menus and HUD: the page's view, what it is drawn at, its screens and their strings.
+    api.register(Box::new(super::menus::Menus));
     // The HUD bench's kit elements, files of the checkout (api/hud_kit.rs).
     api.register(Box::new(super::hud_kit::HudKit));
     // studio-modeling: the Modeling tool's targets, meshes, edits and check.
@@ -361,6 +363,9 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::ui_setting::UiSetting));
     // The Screen bench's screens, flow and the owner's three rules (api/ui_rules.rs).
     api.register(Box::new(super::ui_rules::UiRules));
+    // How every screen links to the others, the ways between two and what is
+    // wrong with them (app::ui_flow).
+    api.register(Box::new(super::ui_flow::UiFlow));
     // uik-edit: the UI Screens tool's canvas edits, undo, save and filmstrip
     // (app::ui_screens::edit).
     api.register(Box::new(super::ui_edit::UiEdit));

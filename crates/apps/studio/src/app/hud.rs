@@ -9,6 +9,7 @@ use hud_edit::checks::{self, Finding};
 use hud_edit::render::Picture;
 use hud_edit::{HudSession, HudState, WidgetKey};
 use map::TagId;
+use tags::say::Say;
 
 use super::TagDoc;
 use super::art_reads::{Disc, Got, is_reading};
@@ -59,6 +60,9 @@ pub struct HudTool {
     pub(super) before: Option<(HudState, Shot)>,
     pub(super) rev: u64,
     pub(super) steps: u64,
+    /// The words its texts are drawn with, and those over the map's own.
+    say: Say,
+    typed: hud_edit::session::Typed,
 }
 
 impl Default for HudTool {
@@ -81,6 +85,8 @@ impl Default for HudTool {
             before: None,
             rev: 0,
             steps: 0,
+            say: Say::default(),
+            typed: Default::default(),
         }
     }
 }
@@ -98,7 +104,22 @@ impl HudTool {
     /// which HUD of a level was last shown.
     pub(super) fn let_go(&mut self) {
         let (state, last, rev, steps) = (std::mem::take(&mut self.state), self.last.take(), self.rev, self.steps);
-        *self = HudTool { state, last, rev, steps, ..HudTool::default() };
+        let (say, typed) = (self.say, std::mem::take(&mut self.typed));
+        *self = HudTool { state, last, rev, steps, say, typed, ..HudTool::default() };
+    }
+    /// Draw its texts with other words from now on. Whether they are others.
+    pub(super) fn set_say(&mut self, say: Say) -> bool {
+        self.say = say;
+        self.session.as_mut().is_some_and(|s| s.set_say(say))
+    }
+    /// Draw `typed` in place of the map's words. Whether that is anything
+    /// new.
+    pub(super) fn set_typed(&mut self, typed: hud_edit::session::Typed) -> bool {
+        let changed = self.typed != typed;
+        if changed {
+            self.typed = typed.clone();
+        }
+        changed && self.session.as_mut().is_some_and(|s| s.set_typed(typed))
     }
     /// Forget the picture (drawn again when next shown) and show the
     /// session's widget bytes in the field panel's document.
@@ -169,8 +190,10 @@ impl HudTool {
     }
     /// Opens the map `make` reads, and shows its HUD `on`, else its first.
     pub(super) fn open(&mut self, name: &str, on: Option<&str>, disc: Option<Disc>, make: impl FnOnce() -> Result<HudSession>) -> Result<usize> {
+        let (say, typed) = (self.say, self.typed.clone());
         let job = || -> Got<HudSession> {
             let mut s = make().map_err(|e| format!("{e:#}"))?;
+            let _ = (s.set_say(say), s.set_typed(typed.clone()));
             let first = match on {
                 Some(on) => s.huds.iter().find(|h| h.name == on),
                 None => s.huds.first(),

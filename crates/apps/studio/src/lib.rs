@@ -104,6 +104,12 @@ pub mod asset_maker;
 #[cfg(feature = "native")]
 pub mod codex_link;
 #[cfg(feature = "native")]
+pub mod dock_start;
+#[cfg(feature = "native")]
+pub mod console_shell;
+#[cfg(all(windows, feature = "native"))]
+pub mod console_window;
+#[cfg(feature = "native")]
 pub mod imagegen;
 pub mod imgui_errors;
 #[cfg(feature = "native")]
@@ -123,6 +129,8 @@ pub mod probe;
 pub mod script;
 #[cfg(feature = "native")]
 pub mod sim_spike;
+#[cfg(all(test, feature = "native"))]
+mod platform_tests;
 #[cfg(all(test, feature = "native"))]
 pub(crate) mod source_scan;
 #[cfg(feature = "native")]

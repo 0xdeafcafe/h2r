@@ -116,24 +116,19 @@ pub trait Vault: Send + Sync {
 
 // ---------- the Keychain ----------
 
-/// The login Keychain ([`super::keychain`]).
+/// The system's own store of secrets: the login Keychain on a Mac. Elsewhere
+/// there is none, and [`Vault::set`] says so.
 pub struct Keychain;
 
 impl Vault for Keychain {
     fn get(&self) -> Option<String> {
-        super::keychain::get(SERVICE, ACCOUNT)
+        host_shell::vault::read(SERVICE, ACCOUNT)
     }
-
     fn set(&self, value: &str) -> Result<(), String> {
-        match super::keychain::set(SERVICE, ACCOUNT, value) {
-            true => Ok(()),
-            false if !super::keychain::HERE => Err("The sign-in is kept in the macOS Keychain, which this machine lacks".into()),
-            false => Err("Could not keep the sign-in in the Keychain".into()),
-        }
+        host_shell::vault::keep(SERVICE, ACCOUNT, value)
     }
-
     fn clear(&self) -> Result<(), String> {
-        super::keychain::clear(SERVICE, ACCOUNT).then_some(()).ok_or_else(|| "Could not remove the sign-in from the Keychain".into())
+        host_shell::vault::forget(SERVICE, ACCOUNT)
     }
 }
 

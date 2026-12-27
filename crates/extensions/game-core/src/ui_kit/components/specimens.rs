@@ -1,7 +1,7 @@
 //! The design system's specimen pages (`design.<component>`, each
-//! component's variants as named states) and the layout gallery
-//! (`layout.<name>`, every layout a screen can take, with placeholder
-//! copy so each reads as a template). Registered in
+//! component's variants as named states) and the view gallery
+//! (`layout.<name>`, every view a screen can take, drawn from its doc with
+//! placeholder copy so each reads as a template). Registered in
 //! [`crate::ui_kit::screens::NAMES`], so they draw in the editor and pass
 //! the checks like any screen.
 
@@ -11,7 +11,7 @@ use crate::ui_kit::spec::{PaneText, ScreenSpec};
 use crate::ui_kit::view::{Justify, Opener};
 
 /// Every specimen and layout page, as `NAMES` lists them.
-pub const PAGES: [&str; 28] = [
+pub const PAGES: [&str; 33] = [
     "design.title",
     "design.body",
     "design.panel-text",
@@ -40,6 +40,11 @@ pub const PAGES: [&str; 28] = [
     "layout.dialog.over-screen",
     "layout.code-entry",
     "layout.picker",
+    "layout.list.side",
+    "layout.list.right",
+    "layout.list.top",
+    "layout.list.table",
+    "layout.detail",
 ];
 
 /// Component `name`'s font and colour (a text component of design.yaml).
@@ -322,16 +327,6 @@ pub fn states(name: &str) -> Option<Vec<(String, ScreenSpec)>> {
                 .build(),
             &[("first", 0), ("middle", 2), ("last", 4)],
         ),
-        "layout.list" => each_row(
-            rows3(Screen::list(name, "Title"), false)
-                .legend(vec![legend::select(), legend::back()])
-                .build(),
-        ),
-        "layout.list.description" => each_row(
-            rows3(Screen::list(name, "Title").description(block("description", None)), true)
-                .legend(vec![legend::select(), legend::back()])
-                .build(),
-        ),
         "layout.list.panel-edge" => each_row(
             rows3(
                 Screen::list(name, "Title").description(block("legend.panel", Some([-24, -242, -114, 120]))),
@@ -341,57 +336,12 @@ pub fn states(name: &str) -> Option<Vec<(String, ScreenSpec)>> {
             .legend_on_panel()
             .build(),
         ),
-        "layout.list.level-select" => each_row(
-            level_select_art(rows3(
-                Screen::level_select(name, "Title").description(block("description.pane", None)),
-                true,
-            ))
-            .legend(vec![legend::select(), legend::back()])
-            .build(),
-        ),
-        "layout.list.texts" => each_row(
-            table(
-                rows3(Screen::list(name, "Title").description(block("description", None)), true),
-                -70,
-            )
-            .legend(vec![legend::select(), legend::back()])
-            .build(),
-        ),
         "layout.dialog.settings" => each_row(settings_page("layout.dialog.settings")),
-        "layout.dialog.large" => each_row(
-            Screen::large(name, "TITLE", menu)
-                .row(row::action("Row 1"))
-                .row(row::action("Row 2"))
-                .legend(vec![legend::select(), legend::back()])
-                .build(),
-        ),
-        "layout.dialog.message" => rest(
-            Screen::message(name, "TITLE", "Body text.", menu)
-                .legend(vec![legend::done(), legend::cancel()]),
-        ),
-        "layout.dialog.over-screen" => each_row(
-            Screen::large(name, "TITLE", menu)
-                .row(row::action("Row 1"))
-                .row(row::action("Row 2"))
-                .legend(vec![legend::select(), legend::back()])
-                .over(crate::ui_kit::screens::sample("layout.list")?)
-                .build(),
-        ),
-        "layout.code-entry" => cursors(
-            Screen::code_entry(
-                name,
-                "TITLE",
-                "Body text.",
-                crate::ui_kit::components::dialog_cells("000000", Some(0), Some(2)),
-                menu,
-            )
-            .legend(vec![legend::digit(), legend::move_cursor(), legend::done(), legend::back()])
-            .build(),
-            &[("cursor-0", 0), ("cursor-5", 5)],
-        ),
-        "layout.picker" => each_row(
-            Screen::picker(name, "TITLE", &["Value 1", "Value 2", "Value 3"], 0, "Description.", setup).build(),
-        ),
+        // The views' pages are their docs' (`crate::ui_kit::views`).
+        _ if name.starts_with("layout.") => {
+            let doc = crate::ui_kit::data::screen(name)?;
+            crate::ui_kit::views::states_of(&doc).unwrap_or_else(|e| panic!("{e}"))
+        }
         _ => return None,
     })
 }

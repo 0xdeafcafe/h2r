@@ -8,30 +8,30 @@ use std::collections::BTreeMap;
 use dear_imgui_rs::{StyleVar, Ui};
 #[cfg(feature = "native")]
 use editor_core::map_groups::MapGroup;
-use map::{FourCC, TagId};
+use map::FourCC;
 
 #[cfg(feature = "native")]
 use crate::app::assets::NewTagScope;
+use crate::app::menus::MenusAction;
+use crate::app::pieces::Front;
 use crate::app::{Action, App};
 use crate::ui::kit::button::Tool;
-use crate::ui::kit::feedback;
-use crate::ui::kit::field::search;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::Row;
-use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll};
-use crate::ui::screens::parts::{leaf, open_tag};
+use crate::ui::screens::parts::leaf;
 use crate::ui::shell::Cx;
 
 const HUD: FourCC = FourCC(*b"nhdt");
+/// How far in they stand in the tree, under the HUDs.
+const DEPTH: usize = 1;
+/// The files of packages are read again after this many seconds.
+const AGAIN: f64 = 3.0;
 /// The group of one the saved map has none of.
 const ADDED: &str = "Added since the save";
 
 /// A HUD of the map shown.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Entry {
-    id: TagId,
     name: String,
     group: &'static str,
     /// Who uses it, in words.
@@ -68,7 +68,7 @@ fn entries(app: &App) -> Vec<Entry> {
         .map(|h| {
             let owners: Vec<String> = h.owners.iter().map(|o| leaf(&o.name).to_owned()).collect();
             let changed = own.as_ref().map_or_else(|| tags.is_changed(h.id), |edited| edited.contains(&h.id));
-            Entry { id: h.id, name: h.name.clone(), group: h.category(), users: users(&owners), changed }
+            Entry { name: h.name.clone(), group: h.category(), users: users(&owners), changed }
         })
         .collect();
     if own.is_none() {
@@ -76,7 +76,7 @@ fn entries(app: &App) -> Vec<Entry> {
         let more = tags.tags().iter().filter(|t| t.group == HUD);
         let new: Vec<Entry> = more
             .filter(|t| all.iter().all(|e| e.name != t.name))
-            .map(|t| Entry { id: t.id, name: t.name.clone(), group, users: t.name.clone(), changed: tags.is_changed(t.id) })
+            .map(|t| Entry { name: t.name.clone(), group, users: t.name.clone(), changed: tags.is_changed(t.id) })
             .collect();
         all.extend(new);
     }
@@ -111,10 +111,13 @@ fn fits(typed: &str, words: &str) -> bool {
 }
 
 #[derive(Default)]
-pub(super) struct Huds {
-    typed: String,
+pub(in crate::ui::screens) struct Huds {
+    /// What is searched for.
+    pub typed: String,
     /// The groups folded or opened by hand, by their words.
     open: BTreeMap<&'static str, bool>,
+    /// Those of packages, and when their files were last read.
+    names: Option<(f64, Vec<(String, &'static str)>)>,
 }
 
 impl Huds {
@@ -124,46 +127,56 @@ impl Huds {
         let seeks = !self.typed.trim().is_empty();
         let kept = self.open.entry(words).or_insert(open);
         let shows = seeks || *kept;
-        let hit = Row::new(&format!("huds-{words}"), words).icon(icon).note(&count.to_string()).tree(0, Some(shows)).does("Folds and opens the group").show(ui);
+        let hit = Row::new(&format!("huds-{words}"), words).icon(icon).note(&count.to_string()).tree(DEPTH, Some(shows)).does("Folds and opens the group").show(ui);
         if !seeks && (hit.clicked || hit.fold.is_some_and(|to| to != shows)) {
             *kept = !shows;
         }
         shows
     }
 
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
+    /// Every HUD there is: those of the map shown, or where it has none those
+    /// of a map of the disc, then the other maps and those of packages. How
+    /// many are listed.
+    pub(in crate::ui::screens) fn rows(&mut self, cx: &mut Cx<'_, '_>) -> usize {
+        let _tight = cx.ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
+        let mut all = entries(cx.app);
+        if all.is_empty() {
+            let of = cx.app.menus_huds();
+            all = of.into_iter().map(|e| Entry { users: e.name.clone(), name: e.name, group: e.of, changed: false }).collect();
+        }
+        let mut shown = self.here(cx, &all);
+        shown += self.packages(cx);
+        shown + self.elsewhere(cx, all.is_empty())
+    }
+
+    /// The HUDs packages draw over the game's. How many are listed.
+    fn packages(&mut self, cx: &mut Cx<'_, '_>) -> usize {
         let ui = cx.ui;
-        let room = cx.room;
-        let [x, y] = ui.cursor_screen_pos();
-        search(ui, "huds-find", Tip::new("Search the HUDs", "Shows only the HUDs, the maps and the packages with these words"), "Search the HUDs", &mut self.typed, room[0] - size::TOOL);
-        ui.set_cursor_screen_pos([x + room[0] - size::TOOL, y]);
-        new_tag(cx);
-        end_at(ui, [x, y + size::SEARCH + space::ICON]);
-        let h = (room[1] - size::SEARCH - space::ICON).max(size::ROW);
-        scroll(ui, "##huds", [room[0], h], || {
-            let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
-            let all = entries(cx.app);
-            let mut shown = self.here(cx, &all);
-            shown += self.elsewhere(cx, all.is_empty());
-            if shown > 0 {
-                return;
-            }
-            let area = [room[0], 5.0 * size::ROW];
-            if self.typed.trim().is_empty() {
-                let hint = if cfg!(feature = "native") { "Open a level, a disc or a folder of maps" } else { "Open a map on Home. A HUD of a package needs none" };
-                feedback::empty(ui, "huds-none", Icon::Picture, "There is no HUD to show", hint, None, area);
-            } else {
-                let hint = if cfg!(feature = "native") { "Search for part of the name of a HUD, a map or a package" } else { "Search for part of the name of a HUD" };
-                feedback::empty(ui, "huds-find-none", Icon::Search, "Nothing by that name", hint, None, area);
-            }
-        });
+        let now = ui.time();
+        if self.names.as_ref().is_none_or(|(at, _)| now - at > AGAIN) {
+            self.names = Some((now, crate::app::hud_kit::names(cx.app)));
+        }
+        let mut rows = self.names.as_ref().map(|(_, names)| names.clone()).unwrap_or_default();
+        rows.push(("superbounce".to_owned(), hud_kit::views::superbounce_all::NAME));
+        rows.retain(|(package, name)| fits(&self.typed, name) || fits(&self.typed, package));
+        if rows.is_empty() || !self.group(ui, "Of packages", Icon::Package, rows.len(), true) {
+            return rows.len();
+        }
+        let on = cx.app.menus_picked();
+        for (package, name) in &rows {
+            let front = Front::Package((*name).to_owned());
+            let id = format!("hud-package-{package}-{name}");
+            let row = Row::new(&id, name).note(package).icon(Icon::Picture).tree(DEPTH + 1, None);
+            let hit = row.selected(on.as_ref() == Some(&front), cx.focused).does("Drawn over the game's HUD by its package. A double press opens it").show(ui);
+            press(cx, &front, hit.clicked, hit.opened);
+        }
+        rows.len()
     }
 
     /// The HUDs of the map shown. How many are listed.
     fn here(&mut self, cx: &mut Cx<'_, '_>, all: &[Entry]) -> usize {
         let ui = cx.ui;
-        let on = cx.app.hud.session.as_ref().and_then(|s| s.current);
-        let own = cx.app.hud.own().is_some();
+        let on = cx.app.menus_picked();
         let mut groups: Vec<&'static str> = all.iter().map(|e| e.group).collect();
         groups.dedup();
         let mut shown = 0;
@@ -174,16 +187,12 @@ impl Huds {
                 continue;
             }
             for e in rows {
-                let id = format!("huds-{:x}", e.id.0);
-                let does = format!("{}. {}. A press shows it", e.name, e.users);
-                let hit = Row::new(&id, leaf(&e.name)).icon(Icon::Picture).tree(1, None).changed(e.changed).selected(on == Some(e.id), cx.focused).does(&does).show(ui);
-                if hit.clicked && on != Some(e.id) {
-                    if own {
-                        cx.actions.push(Action::HudPick(e.id));
-                    } else {
-                        open_tag(cx.app, HUD, &e.name, cx.actions);
-                    }
-                }
+                let id = format!("huds-{}", e.name);
+                let does = format!("{}. {}. A double press opens it", e.name, e.users);
+                let front = Front::Hud(e.name.clone());
+                let row = Row::new(&id, leaf(&e.name)).icon(Icon::Picture).tree(DEPTH + 1, None).changed(e.changed);
+                let hit = row.selected(on.as_ref() == Some(&front), cx.focused).does(&does).show(ui);
+                press(cx, &front, hit.clicked, hit.opened);
             }
         }
         shown
@@ -200,7 +209,7 @@ impl Huds {
         {
             shown += 1;
             let does = "Closes the map shown here, and shows the HUD of the level that is open";
-            if Row::new("huds-level", &format!("Back to {level}")).icon(Icon::Back).tree(0, None).does(does).show(ui).clicked {
+            if Row::new("huds-level", &format!("Back to {level}")).icon(Icon::Back).tree(DEPTH, None).does(does).show(ui).clicked {
                 super::to_level(cx);
             }
         }
@@ -215,7 +224,7 @@ impl Huds {
             }
             for o in rows {
                 let does = "Shows its HUDs on this page. The level that is open stays as it is";
-                if Row::new(&format!("huds-{}", o.id), &o.words).icon(Icon::Level).tree(1, None).selected(o.on, cx.focused).does(does).show(ui).clicked && !o.on {
+                if Row::new(&format!("huds-{}", o.id), &o.words).icon(Icon::Level).tree(DEPTH + 1, None).selected(o.on, cx.focused).does(does).show(ui).clicked && !o.on {
                     cx.actions.extend([o.open.clone(), Action::OpenPage("hud".into())]);
                 }
             }
@@ -224,9 +233,22 @@ impl Huds {
     }
 }
 
+/// What a press on a row does: the one picked stands large, or is open where
+/// one was.
+pub(in crate::ui::screens) fn press(cx: &mut Cx<'_, '_>, front: &Front, clicked: bool, opened: bool) {
+    let open = cx.app.menus_open();
+    if opened || clicked && open.is_some() {
+        if open.as_ref() != Some(front) {
+            cx.actions.push(Action::Menus(MenusAction::Design(front.clone())));
+        }
+    } else if clicked {
+        cx.actions.push(Action::Menus(MenusAction::Pick(front.clone())));
+    }
+}
+
 /// Copies the HUD shown to a tag of the visitor's own.
 #[cfg(not(feature = "native"))]
-fn new_tag(cx: &mut Cx<'_, '_>) {
+pub(in crate::ui::screens) fn new_tag(cx: &mut Cx<'_, '_>) {
     let shown = cx.app.hud.follows.as_ref().map(|f| f.name.clone());
     let off = shown.is_none().then_some("Pick a HUD first: a new one starts as a copy of it");
     if Tool::new("huds-new", Icon::Add, "New HUD tag", "Copies the HUD shown to a name of your own, in the package saves go to").off(off).show(cx.ui)
@@ -238,7 +260,7 @@ fn new_tag(cx: &mut Cx<'_, '_>) {
 
 /// Starts a HUD tag of the user's own for the map shown.
 #[cfg(feature = "native")]
-fn new_tag(cx: &mut Cx<'_, '_>) {
+pub(in crate::ui::screens) fn new_tag(cx: &mut Cx<'_, '_>) {
     let own = cx.app.hud.own().is_some();
     let of_own = cx.app.hud.session.as_mut().filter(|_| own).map(|s| s.map_mut().header().name.clone());
     let map = of_own.filter(|name| !name.is_empty()).or_else(|| cx.app.browsing().or(cx.app.loaded_map()).map(str::to_owned));

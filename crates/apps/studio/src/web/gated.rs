@@ -70,12 +70,17 @@ pub const GATED: &[Gated] = &[
     Gated {
         name: "The scene behind a menu, new screen tags and the sheet of every screen",
         why: "the scene is the menu's level as the game's renderer draws it, and a new screen is built into the menu's map",
-        instead: "UI Screens shows each screen as it moves, and Export downloads the one that is picked",
+        instead: "Menus and HUD shows each screen as it moves, and Export downloads the one that is picked",
+    },
+    Gated {
+        name: "Words typed over a menu or a HUD of the game",
+        why: "a string is written to a package on the computer",
+        instead: "Menus and HUD shows each text's words in every language, and where else it is drawn",
     },
     Gated {
         name: "A HUD beside the game's own picture of it",
         why: "both the picture and the state are taken from a game that h2studio is paired with",
-        instead: "the HUD page draws it at any state you set, and Before shows it without the edits",
+        instead: "Menus and HUD draws it at any state you set, and Before shows it without the edits",
     },
     Gated {
         name: TOOLS_ROW,
@@ -144,7 +149,7 @@ pub const GATED: &[Gated] = &[
     },
     Gated {
         name: "The browser's own keys",
-        why: "the browser may keep Ctrl or Cmd W, T, N and Tab for its own tabs",
+        why: "the browser may keep the keys that open, close and change its own tabs",
         instead: "a tab's cross closes it, and the middle button does too",
     },
     Gated {

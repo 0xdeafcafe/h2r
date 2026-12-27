@@ -11,7 +11,10 @@
 
 pub mod cli;
 pub mod extract;
+pub mod library;
+pub mod mcp;
 mod short;
+pub mod tools;
 
 pub use short::{parse_call, split};
 
@@ -818,6 +821,10 @@ pub mod method {
     pub const PLAYTEST_RESULT: &str = "playtest.result";
     pub const PLAYTEST_CANCEL: &str = "playtest.cancel";
     pub const PLAYTEST_COMPARE: &str = "playtest.compare";
+    pub const PLAYTEST_MATCHES: &str = "playtest.matches";
+    pub const PLAYTEST_WATCH: &str = "playtest.watch";
+    pub const PLAYTEST_LEVEL: &str = "playtest.level";
+    pub const PLAYTEST_KINDS: &str = "playtest.kinds";
     // Clanker training (docs/apps/studio/design/training.md; api/training.rs).
     pub const TRAIN_SETUP: &str = "train.setup";
     pub const TRAIN_START: &str = "train.start";
@@ -864,6 +871,12 @@ pub mod method {
     pub const UI_SETTING_LIST: &str = "ui.setting.list";
     pub const UI_SCREEN_NEW: &str = "ui.screen.new";
     pub const UI_FLOW: &str = "ui.flow";
+    // How the screens link together (docs/apps/studio/design/menu-flow.md;
+    // api/ui_flow.rs).
+    pub const FLOW_GRAPH: &str = "flow.graph";
+    pub const FLOW_PATH: &str = "flow.path";
+    pub const FLOW_CHECK: &str = "flow.check";
+    pub const FLOW_LINK: &str = "flow.link";
     pub const UI_RULE_CHECK: &str = "ui.rule.check";
     pub const UI_RULE_FIX: &str = "ui.rule.fix";
     pub const UI_PRESS: &str = "ui.press";
@@ -954,6 +967,10 @@ pub mod method {
     pub const VR_SAVE: &str = "vr.save";
     pub const VR_DISCARD: &str = "vr.discard";
     pub const GAME_SETTINGS: &str = "game.settings";
+    /// What needs the game, and starting it for one of them; what the
+    /// renderer and the game hold and took (api/game_link.rs).
+    pub const GAME_NEED: &str = "game.need";
+    pub const GAME_COST: &str = "game.cost";
     pub const PLAY_STATE: &str = "play.state";
     pub const GAME_PREVIEW: &str = "game.preview";
     pub const GAME_AUDIO: &str = "game.audio";
@@ -1608,6 +1625,13 @@ pub mod method {
     pub const HUD_SELECT: &str = "hud.select";
     pub const HUD_ANCHOR: &str = "hud.anchor";
     pub const HUD_REVERT: &str = "hud.revert";
+    // Menus and HUD (docs/apps/studio/design/hud-ui.md; api/menus.rs).
+    pub const MENUS_READ: &str = "menus.read";
+    pub const MENUS_SET: &str = "menus.set";
+    pub const MENUS_LIST: &str = "menus.list";
+    pub const MENUS_TEXTS: &str = "menus.texts";
+    pub const MENUS_TYPE: &str = "menus.type";
+    pub const MENUS_RENDER: &str = "menus.render";
     // The HUD kit's elements of ours (docs/apps/studio/benches.md, "1. HUD";
     // api/hud_kit.rs).
     pub const HUD_KIT_LIST: &str = "hud.kit.list";
@@ -1655,6 +1679,8 @@ pub mod method {
     pub const MODEL_EMBLEM: &str = "model.emblem";
     pub const CUSTOM_LIST: &str = "custom.list";
     pub const CUSTOM_SET: &str = "custom.set";
+    pub const TOOLS_LIST: &str = "tools.list";
+    pub const TOOLS_CALL: &str = "tools.call";
 }
 
 #[cfg(test)]

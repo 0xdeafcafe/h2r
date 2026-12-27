@@ -5,7 +5,6 @@ use crate::app::App;
 use anyhow::{Context, Result};
 use portable_pty::{Child, CommandBuilder, ExitStatus, MasterPty, PtySize, native_pty_system};
 use std::io::{ErrorKind, Read, Write};
-use std::path::PathBuf;
 use std::sync::{
     Arc, Mutex,
     mpsc::{self, Receiver, SyncSender},
@@ -28,7 +27,7 @@ pub(super) struct Session {
 impl Session {
     pub(super) fn open(size: PtySize, app: &App) -> Result<Self> {
         let pair = native_pty_system().openpty(size).context("open PTY")?;
-        let shell = PathBuf::from(CommandBuilder::new_default_prog().get_shell());
+        let shell = crate::console_shell::path();
         let mut cmd = CommandBuilder::new(&shell);
         cmd.env("H2_DATA", app.data_root());
         cmd.env("TERM", "xterm-256color");

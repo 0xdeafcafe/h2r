@@ -102,7 +102,7 @@ the Voice screen's Set up how far the step is.
 
 **Not available: saying and training.** `say` and `train` refuse with
 "No voice that runs on this Mac can say new lines yet"
-(`sidecar::NO_MODEL`). F5-TTS (`f5-tts-mlx`) and Qwen3-TTS are Python libraries with no
+(`sidecar::no_model`). F5-TTS (`f5-tts-mlx`) and Qwen3-TTS are Python libraries with no
 Rust or C++ port Studio can run, so cloning a line and the fine-tune wait
 for one. The datasets, the jobs, the provider, the API and the setup
 chain still run, over the fake sidecar in tests (`voice/fake.rs`).

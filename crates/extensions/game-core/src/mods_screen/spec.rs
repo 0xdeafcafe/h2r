@@ -184,8 +184,8 @@ pub fn list_spec(repo: &Repo) -> ScreenSpec {
     for row in 0..repo.list_count() as i16 {
         let line = repo.list_line(row).unwrap_or_default();
         let press = match tops.get(row as usize) {
-            Some(Top::Map(_)) => Press::Open(DETAIL.into()),
-            Some(Top::Pack(..)) => Press::Open(PACK.into()),
+            Some(Top::Map(_)) => Press::Open(super::MAP_LINK.to().into()),
+            Some(Top::Pack(..)) => Press::Open(super::PACK_LINK.to().into()),
             None => Press::Step,
         };
         let mut r = row_spec(&line, press, repo.prompts(SCREEN, Some(row)));
@@ -223,7 +223,7 @@ pub fn pack_spec(repo: &Repo) -> ScreenSpec {
         let press = if row == 0 {
             Press::Act
         } else {
-            Press::Open(DETAIL.into())
+            Press::Open(super::PACK_MAP_LINK.to().into())
         };
         let mut r = row_spec(&line, press, repo.prompts(PACK, Some(row)));
         if let Some(d) = repo.pack_description(row) {
@@ -238,16 +238,12 @@ pub fn pack_spec(repo: &Repo) -> ScreenSpec {
 /// the action, every other text in the panel.
 pub fn detail_spec(repo: &Repo) -> ScreenSpec {
     let mut s = ScreenSpec::new(DETAIL, &repo.texts.get(DETAIL_TITLE).unwrap_or_default());
-    s.list = ListPlace::from(Some(page_layout::LIST));
+    s.list = ListPlace::from(Some(page_layout::list()));
     s.style = ValueStyle::Inline;
-    s.description = Some(page_layout::STATUS.into());
+    s.description = Some(page_layout::status().into());
     s.content.row_help = true;
-    s.panel = page_layout::ART
-        .iter()
-        .zip(page_layout::ART_SIZES)
-        .map(|(p, size)| art(*p, size))
-        .collect();
-    s.art = vec![art(page_layout::PICTURE, page_layout::PICTURE_SIZE)];
+    s.panel = page_layout::backing();
+    s.art = vec![art(page_layout::picture(), page_layout::PICTURE_SIZE)];
     let texts = repo.panel();
     s.texts = page_layout::panel()
         .texts

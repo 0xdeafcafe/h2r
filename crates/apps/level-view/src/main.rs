@@ -36,7 +36,7 @@ fn run() -> Result<(), String> {
     // this process to give way to.
     background::load_process();
     let shared = Arc::new(Shared::default());
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     parent::watch(Arc::clone(&shared));
     let ctx = gfx::GfxContext::headless().map_err(|e| format!("no GPU: {e}"))?;
     let pictures = Arc::new(Pictures::of(&ctx.device));
@@ -52,34 +52,56 @@ fn run() -> Result<(), String> {
 }
 
 /// The process ends when the Studio that owns it does, however that ends.
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 mod parent {
     use std::sync::Arc;
     use std::time::Duration;
 
     use level_view::state::Shared;
 
-    const POLL: Duration = Duration::from_millis(500);
     /// How long the draw loop has to end before the process is ended.
     const GRACE: Duration = Duration::from_secs(2);
 
-    /// The process `H2_EDITOR_PID` names, when it is this one's parent. It
-    /// has gone once the parent is another.
-    pub fn watch(shared: Arc<Shared>) {
-        let named = std::env::var(agent_proto::editor::PARENT_ENV)
-            .ok()
-            .and_then(|v| v.trim().parse::<libc::pid_t>().ok());
+    /// The process `H2_EDITOR_PID` names, when it is this one's parent;
+    /// what is given back returns once it has gone. It has gone once the
+    /// parent is another.
+    #[cfg(unix)]
+    fn named(text: &str) -> Option<impl FnOnce() + Send + use<>> {
+        const POLL: Duration = Duration::from_millis(500);
         // SAFETY: getppid has no preconditions.
         let parent = || unsafe { libc::getppid() };
-        let Some(pid) = named.filter(|pid| *pid == parent()) else {
+        let pid = text.parse::<libc::pid_t>().ok().filter(|pid| *pid == parent())?;
+        Some(move || {
+            while parent() == pid {
+                std::thread::sleep(POLL);
+            }
+        })
+    }
+
+    /// Windows says when a process ends, and names no other parent then.
+    #[cfg(windows)]
+    fn named(text: &str) -> Option<impl FnOnce() + Send + use<>> {
+        let pid = text.parse::<u32>().ok()?;
+        Some(move || {
+            if let Err(e) = agent_proto::process::ended(pid) {
+                eprintln!("level-view: cannot watch Studio (pid {pid}): {e}");
+                // Studio still ends this process when it closes.
+                loop {
+                    std::thread::park();
+                }
+            }
+        })
+    }
+
+    /// Ends this process with the Studio that started it.
+    pub fn watch(shared: Arc<Shared>) {
+        let Some(gone) = std::env::var(agent_proto::editor::PARENT_ENV).ok().and_then(|v| named(v.trim())) else {
             return;
         };
         let _ = std::thread::Builder::new()
             .name("level-view parent".into())
             .spawn(move || {
-                while parent() == pid {
-                    std::thread::sleep(POLL);
-                }
+                gone();
                 shared.end();
                 std::thread::sleep(GRACE);
                 std::process::exit(0);

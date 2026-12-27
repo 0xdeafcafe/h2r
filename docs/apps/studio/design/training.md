@@ -124,6 +124,10 @@ second, and who was killed when.
 | Comma, Period | A second before the last kill, or the next |
 | Escape | Puts the round and its marks away |
 
+A match of a playtest is watched the same way, with a row for each bot in
+place of the two sides
+([playtest.md](../playtest.md#watching-a-match)).
+
 ## Two against each other
 
 Any two of the game's bots and the clankers kept, on the maps of Setup, from
@@ -142,11 +146,12 @@ bots in a multiplayer match it hosts, and says why when it does not.
 
 | View | Tools | Panes |
 |---|---|---|
-| Playtest | Run (P), Stop (X), Show in the World (W) | Setup: game type or each one the level is ready for, matches, minutes, bots |
+| Playtest | Run (P), Stop (X), Show in the World (W) | Setup: game type, each one the level is ready for or the script in the rules editor, matches, minutes, bots |
 | Superbounce | Run (P), Stop (X), Save (K) | Setup: the test, which spots, how many at a time, Spartans, pace. Spartans: what each is at |
 
-A Playtest's page is what its matches came to, in words, with those that
-failed and why. Superbounce shows the best flight as height against time, with
+A Playtest's page is what its matches came to, in words and with how fast they
+went, then each match and those that failed and why. A press of a match goes
+over it in the World. Superbounce shows the best flight as height against time, with
 a dot where the floor launched it; Space flies it again, here and in the
 World, and a press of a spot frames it there.
 

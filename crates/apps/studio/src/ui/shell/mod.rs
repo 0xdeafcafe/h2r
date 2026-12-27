@@ -67,8 +67,7 @@ use crate::viewport::Gpu;
 pub(crate) use crate::app::panes::Place;
 pub(super) use docks::Go;
 use focus::Part;
-#[cfg(feature = "native")]
-pub(in crate::ui) use foot::show_work;
+
 
 /// What a screen draws with. `ui`'s cursor is at the top left of the room
 /// it was given.

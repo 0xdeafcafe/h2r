@@ -1,5 +1,5 @@
 //! How the assistant is reached: the programs on this machine, whether they
-//! are signed in, their own sign-in, and the keys in the Keychain
+//! are signed in, their own sign-in, and the owner's API keys
 //! (docs/apps/studio/assistant.md, "Connections").
 //!
 //! Studio asks a program whether it is signed in and reads the yes or no of
@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::{Duration, Instant};
+
+use host_shell::{Host, host, vault};
 
 use super::conversation::{Choice, Way};
 use super::pipe::{Starter, system};
@@ -107,28 +109,29 @@ pub trait Keys: Send + Sync {
     fn set(&self, of: Harness, key: &str) -> Result<(), String>;
 }
 
-/// The Keychain service they are under.
-const SERVICE: &str = "ick-assistant";
+/// The name `of`'s key is kept under. Windows keeps one secret to a name.
+fn service(of: Harness) -> String {
+    format!("ick-assistant-{}", of.id())
+}
 
-struct Keychain;
+const ACCOUNT: &str = "api-key";
 
-impl Keys for Keychain {
+/// Where this system keeps passwords.
+struct Vault;
+
+impl Keys for Vault {
     fn get(&self, of: Harness) -> Option<String> {
-        crate::app::keychain::get(SERVICE, of.id())
+        vault::read(&service(of), ACCOUNT)
     }
 
     fn set(&self, of: Harness, key: &str) -> Result<(), String> {
-        use crate::app::keychain;
         if key.is_empty() {
-            return keychain::clear(SERVICE, of.id()).then_some(()).ok_or_else(|| "The key is still in the Keychain: it would not go".to_owned());
+            return vault::forget(&service(of), ACCOUNT);
         }
-        if !keychain::HERE {
-            return Err("Keys are kept in the macOS Keychain, which this machine lacks".to_owned());
-        }
-        if !keychain::takes(key) {
+        if !key.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')) {
             return Err("That is not a key: it has characters no key has".to_owned());
         }
-        keychain::set(SERVICE, of.id(), key).then_some(()).ok_or_else(|| "The Keychain did not take the key".to_owned())
+        vault::keep(&service(of), ACCOUNT, key)
     }
 }
 
@@ -155,7 +158,7 @@ impl Machine {
             run: system_runner(),
             start: system(),
             open: Arc::new(open),
-            keys: Arc::new(Keychain),
+            keys: Arc::new(Vault),
         }
     }
 
@@ -167,7 +170,7 @@ impl Machine {
                 None
             }
             fn set(&self, _: Harness, _: &str) -> Result<(), String> {
-                Err("no Keychain in a test".to_owned())
+                Err("no key is kept in a test".to_owned())
             }
         }
         Self {
@@ -182,18 +185,17 @@ impl Machine {
 
 /// The program a shell on this machine would run.
 fn find(name: &str) -> Option<PathBuf> {
-    let name = format!("{name}{}", std::env::consts::EXE_SUFFIX);
     let path = std::env::var_os("PATH").unwrap_or_default();
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    rush_bin::search_dirs(&path, home.as_deref()).into_iter().map(|d| d.join(&name)).find(|p| p.is_file())
+    host_shell::program::find(name, &rush_bin::search_dirs(&path, std::env::home_dir().as_deref()), Path::is_file)
 }
 
 fn open(file: &Path) -> Result<(), String> {
-    if !cfg!(target_os = "macos") {
-        return Err("Studio opens a terminal on a Mac only".to_owned());
+    // A file of commands opens in a terminal on these two. Elsewhere it is
+    // a text like another.
+    match host() {
+        Host::Mac | Host::Windows => host_shell::files::open(file),
+        _ => Err("ick can't open a terminal on this computer".to_owned()),
     }
-    let out = std::process::Command::new("/usr/bin/open").arg(file).status().map_err(|e| e.to_string())?;
-    out.success().then_some(()).ok_or_else(|| "The Terminal did not open".to_owned())
 }
 
 /// Whether `choice` can answer. `keyed` is a key of the owner's for it.
@@ -274,15 +276,11 @@ impl Links {
     /// error has the command to type.
     pub fn sign_in(&mut self, choice: Choice, dir: &Path) -> Result<(), String> {
         let found = (self.machine.find)(program(choice)).ok_or_else(|| format!("There is no {} on this machine", program(choice)))?;
-        let mut command = quoted(&found.display().to_string());
-        for arg in sign_in_args(choice) {
-            command.push(' ');
-            command.push_str(&quoted(&arg));
-        }
-        let file = dir.join(format!("sign-in-{}.command", choice.id()));
+        let (ending, text, command) = script(host(), &found, &sign_in_args(choice));
+        let file = dir.join(format!("sign-in-{}.{ending}", choice.id()));
         let write = || -> std::io::Result<()> {
             std::fs::create_dir_all(dir)?;
-            std::fs::write(&file, format!("#!/bin/sh\n{command}\n"))?;
+            std::fs::write(&file, text)?;
             #[cfg(unix)]
             std::fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
             Ok(())
@@ -290,6 +288,20 @@ impl Links {
         self.look_again();
         write().map_err(|e| e.to_string()).and_then(|()| (self.machine.open)(&file)).map_err(|why| format!("{why}. In a terminal, run: {command}"))
     }
+}
+
+/// The file that runs `program` in a terminal of `host`: its ending, what is
+/// in it, and the command by itself.
+fn script(host: Host, program: &Path, args: &[String]) -> (&'static str, String, String) {
+    let words = std::iter::once(program.display().to_string()).chain(args.iter().cloned());
+    if host == Host::Windows {
+        // An argument here is a word of [`Harness::sign_in_args`], and a path
+        // on Windows has no quote in it.
+        let command = words.map(|w| if w.contains(' ') { format!("\"{w}\"") } else { w }).collect::<Vec<_>>().join(" ");
+        return ("cmd", format!("@echo off\r\ncall {}\r\npause\r\n", command.replace('%', "%%")), command);
+    }
+    let command = words.map(|w| quoted(&w)).collect::<Vec<_>>().join(" ");
+    ("command", format!("#!/bin/sh\n{command}\n"), command)
 }
 
 /// `word` as a shell takes it whole.
@@ -344,10 +356,21 @@ mod tests {
         let mut links = Links::with(m);
         links.sign_in(Choice::ALL[0], dir.path()).unwrap();
         links.sign_in(Choice::ALL[2], dir.path()).unwrap();
-        assert_eq!(*opened.lock().unwrap(), ["#!/bin/sh\n/apps/claude auth login\n", "#!/bin/sh\n/apps/rush spawn claude auth login\n"]);
+        let run = |args: &[&str], name: &str| script(host(), &Path::new("/apps").join(name), &args.iter().map(|a| a.to_string()).collect::<Vec<_>>());
+        let texts = [run(&["auth", "login"], "claude").1, run(&["spawn", "claude", "auth", "login"], "rush").1];
+        assert_eq!(*opened.lock().unwrap(), texts);
         links.machine.open = Arc::new(|_| Err("No Terminal".to_owned()));
-        assert_eq!(links.sign_in(Choice::ALL[0], dir.path()).unwrap_err(), "No Terminal. In a terminal, run: /apps/claude auth login");
+        assert_eq!(links.sign_in(Choice::ALL[0], dir.path()).unwrap_err(), format!("No Terminal. In a terminal, run: {}", run(&["auth", "login"], "claude").2));
         assert!(links.sign_in(Choice::ALL[1], dir.path()).unwrap_err().contains("no codex"));
+    }
+
+    #[test]
+    fn the_sign_in_is_a_file_each_system_runs_in_a_terminal() {
+        let args = ["auth", "login"].map(str::to_owned);
+        assert_eq!(script(Host::Mac, Path::new("/a b/claude"), &args).1, "#!/bin/sh\n'/a b/claude' auth login\n");
+        let (ending, text, command) = script(Host::Windows, Path::new("C:/A b/claude.exe"), &args);
+        assert_eq!((ending, command.as_str()), ("cmd", "\"C:/A b/claude.exe\" auth login"));
+        assert_eq!(text, "@echo off\r\ncall \"C:/A b/claude.exe\" auth login\r\npause\r\n");
     }
 
     #[test]
