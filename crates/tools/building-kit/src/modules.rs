@@ -1,4 +1,4 @@
-//! Modules (docs/apps/studio/building-tool.md, "Modules"): what a building
+//! Modules (docs/tools/building-kit/building-pieces.md, "Modules"): what a building
 //! is made of. A module is one or more of the level's surfaces, the ones a
 //! builder would call one thing: a stretch of wall with its trim and its
 //! back, a doorway, a flight of stairs.

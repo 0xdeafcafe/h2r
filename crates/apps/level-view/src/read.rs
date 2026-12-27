@@ -6,7 +6,8 @@
 //!               │ Sketch              │ Sketch         │ Objects   │ Sketch      │ World
 //!                                                      ├─> the sky model ─> Sky
 //!                                                      ├─> the lit objects ─> Lit
-//!                                                      └─> the decals ─> Decals
+//!                                                      ├─> the decals ─> Decals
+//!                                                      └─> the plants ─> Plants
 //!  facts    placements, sun and fog ── Facts ─> the camera ── Camera ─> collision ── Collision
 //! ```
 //!
@@ -32,6 +33,7 @@ use scenario_edit::session::{BakeRoots, FRAME_ASPECT, opening_camera};
 
 use crate::decals::Decals;
 use crate::fog::{Fog, Haze};
+use crate::plants::Plants;
 use crate::scene::{Light, Lit, Part, Sky, Tables};
 use crate::state::Shared;
 use crate::wire::OpenParams;
@@ -88,6 +90,8 @@ pub enum Step {
     Lit(Part<Lit>),
     /// The structures' own decals, whenever they are built.
     Decals(Part<Decals>),
+    /// The level's decorators, whenever they are loaded.
+    Plants(Part<Plants>),
 }
 
 /// A read's steps, or why it stopped.
@@ -371,6 +375,13 @@ impl Job {
                     self.part("the decals", load, Step::Decals)
                 })
             };
+            let plants = {
+                let tables = tables.clone();
+                threads.spawn(move || {
+                    let load = || Plants::load(&self.ctx, source, &tables);
+                    self.part("the plants", load, Step::Plants)
+                })
+            };
             let lit = {
                 let (facts, floors) = (Arc::clone(&facts), drawn(&coarse));
                 threads.spawn(move || {
@@ -384,8 +395,8 @@ impl Job {
                 })
             };
             let layers = || {
-                self.stage("the sky, the objects and the decals", || {
-                    (joined(sky), joined(lit), joined(decals))
+                self.stage("the sky, the objects, the decals and the plants", || {
+                    (joined(sky), joined(lit), joined(decals), joined(plants))
                 })
             };
 
@@ -413,7 +424,7 @@ impl Job {
             // A level read again is shown once, with all that stands in it.
             // A new one is not kept waiting for that.
             let survey = || self.stage("the camera and the collision", || joined(survey))?;
-            let ((sky, lit, decals), survey) = if self.open.keep {
+            let ((sky, lit, decals, plants), survey) = if self.open.keep {
                 let read = (layers()?, survey()?);
                 self.world(source, &mut loads, &haze, gaps.clone())?;
                 read
@@ -434,6 +445,7 @@ impl Job {
                         sky,
                         lit,
                         decals,
+                        plants,
                     },
                 );
             }
@@ -454,6 +466,7 @@ impl Job {
         self.send(Step::Sky(level.sky.clone()));
         self.send(Step::Lit(level.lit.clone()));
         self.send(Step::Decals(level.decals.clone()));
+        self.send(Step::Plants(level.plants.clone()));
         self.world(source, &mut loads, &level.haze, level.gaps.clone())
     }
 
@@ -560,6 +573,7 @@ struct KeptLevel {
     sky: Part<Sky>,
     lit: Part<Lit>,
     decals: Part<Decals>,
+    plants: Part<Plants>,
 }
 
 /// The last levels read, decoded and compiled, so opening one again costs
@@ -711,6 +725,7 @@ mod tests {
             Step::Sky(_) => "sky",
             Step::Lit(_) => "lit",
             Step::Decals(_) => "decals",
+            Step::Plants(_) => "plants",
         })
         .collect()
     }
@@ -746,7 +761,7 @@ mod tests {
             first.iter().copied().partition(|s| beside.contains(s));
         assert_eq!(beside_it, beside, "{first:?}");
         assert_eq!(pictures[..3], ["sketch", "sketch", "objects"], "{first:?}");
-        for layer in ["sky", "lit", "decals"] {
+        for layer in ["sky", "lit", "decals", "plants"] {
             assert_eq!(
                 first.iter().filter(|s| **s == layer).count(),
                 1,
@@ -757,18 +772,28 @@ mod tests {
         assert_eq!(first.iter().filter(|s| **s == "sketch").count(), 3);
 
         let again = steps(&ctx, &shared, &kept, &open);
-        let drawn = ["sketch", "objects", "sky", "lit", "decals", "world"];
+        let drawn = [
+            "sketch", "objects", "sky", "lit", "decals", "plants", "world",
+        ];
         assert_eq!(again, [&beside[..], &drawn].concat());
 
         let copy = OpenParams { keep: true, ..open };
         let mut edited = steps(&ctx, &shared, &kept, &copy);
-        assert_eq!(edited.len(), 8, "{edited:?}");
+        assert_eq!(edited.len(), 9, "{edited:?}");
         // All of it is there before the world is.
-        assert_eq!((edited[0], edited[7]), ("facts", "world"), "{edited:?}");
-        edited[1..7].sort_unstable();
+        assert_eq!((edited[0], edited[8]), ("facts", "world"), "{edited:?}");
+        edited[1..8].sort_unstable();
         assert_eq!(
-            edited[1..7],
-            ["camera", "collision", "decals", "lit", "objects", "sky"]
+            edited[1..8],
+            [
+                "camera",
+                "collision",
+                "decals",
+                "lit",
+                "objects",
+                "plants",
+                "sky"
+            ]
         );
         std::fs::remove_file(&map).unwrap();
     }

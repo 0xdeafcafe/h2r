@@ -15,6 +15,7 @@ use hud_edit::{HudSession, HudState, Mode, Value, WidgetKey, WidgetKind};
 use map::TagId;
 use scenario_edit::MapSource as EditSource;
 
+use super::hud_doc::Follow;
 use super::{App, TagDoc};
 
 /// The picture of the HUD shown and its findings.
@@ -40,8 +41,16 @@ pub struct HudTool {
     /// session, its bytes mirrored from the session's widgets on every
     /// change (the session keeps the edits and their history).
     pub fields: TagDoc,
+    /// The HUD of the open level or the map looked in that is drawn, whose
+    /// edits are the tag document's (`super::hud_doc`).
+    pub follows: Option<Follow>,
+    /// Why the HUD in front did not open.
+    pub why: Option<String>,
     shot: Option<Shot>,
-    rev: u64,
+    pub(super) was: Option<hud_edit::model::Hud>,
+    pub(super) before: Option<(HudState, Shot)>,
+    pub(super) rev: u64,
+    pub(super) steps: u64,
 }
 
 impl Default for HudTool {
@@ -55,8 +64,13 @@ impl Default for HudTool {
             show_rects: true,
             show_frame: true,
             fields: TagDoc::default(),
+            follows: None,
+            why: None,
             shot: None,
+            was: None,
+            before: None,
             rev: 0,
+            steps: 0,
         }
     }
 }
@@ -106,8 +120,9 @@ impl HudTool {
         let s = self.session.as_ref()?;
         Some(s.hud()?.widget(key)?.offset(self.state.mode))
     }
-    fn open(&mut self, source: EditSource, name: &str) -> Result<usize> {
+    pub(super) fn open(&mut self, source: EditSource, name: &str) -> Result<usize> {
         let mut s = HudSession::open(source, name)?;
+        self.follows = None;
         let n = s.huds.len();
         self.fields = TagDoc::default();
         if let Err(e) = self.fields.load(s.map_mut()) {
@@ -126,7 +141,7 @@ impl HudTool {
     pub fn pick(&mut self, id: TagId) -> Result<()> {
         let s = self.session.as_mut().context("open a scenario first")?;
         s.select(id)?;
-        self.selected = None;
+        (self.selected, self.follows, self.was, self.before) = (None, None, None, None);
         self.redraw();
         Ok(())
     }
@@ -135,7 +150,7 @@ impl HudTool {
 impl App {
     /// Keep a loose/generated map's local reader and save path while supplying
     /// the same Halo 2 shared-cache fallback that scenario previews use.
-    fn hud_source(&self, source: EditSource) -> EditSource {
+    pub(super) fn hud_source(&self, source: EditSource) -> EditSource {
         if source.shared.is_some()
             || source.region.is_some()
             || super::halo2_disc::has_shared_beside(&source.path)
@@ -217,6 +232,9 @@ impl App {
     }
 
     pub(super) fn hud_set(&mut self, key: WidgetKey, field: &str, v: Value, merge: bool) {
+        if self.hud_put_followed(key, &[(field, v)], field, merge) {
+            return;
+        }
         let r = match self.hud.session.as_mut() {
             Some(s) => s.set(key, field, v, merge),
             None => Err(anyhow::anyhow!("no HUD open")),
@@ -228,6 +246,11 @@ impl App {
     }
 
     pub(super) fn hud_move(&mut self, key: WidgetKey, mode: Mode, to: (i16, i16), merge: bool) {
+        let (across, down) = hud_edit::layout::offset_keys(mode);
+        let place = [(across, Value::Int(to.0.into())), (down, Value::Int(to.1.into()))];
+        if self.hud_put_followed(key, &place, "place", merge) {
+            return;
+        }
         let r = match self.hud.session.as_mut() {
             Some(s) => s.move_to(key, mode, to, merge),
             None => Err(anyhow::anyhow!("no HUD open")),
@@ -245,6 +268,10 @@ impl App {
     /// drag is one write. Undo and redo run it too: a field back at the
     /// map's value has no patch.
     pub fn hud_sync_patches(&mut self) {
+        // The tag document sends its own.
+        if self.hud.follows.is_some() {
+            return;
+        }
         let Some(hud) = self.hud.session.as_ref().and_then(|s| s.hud()) else {
             return;
         };

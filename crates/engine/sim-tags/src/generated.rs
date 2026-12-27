@@ -10939,6 +10939,10 @@ pub mod layout {
             FLOCKS flocks @ 0x354: u32,
             /// `+0x35c`
             SUBTITLES subtitles @ 0x35c: Datum,
+            /// `+0x368`: The element count of [`Self::CREATURES`].
+            CREATURES_COUNT creatures_count @ 0x368: i32,
+            /// `+0x36c`: The address of the first element
+            CREATURES creatures @ 0x36c: u32,
             /// `+0x370`: The element count of [`Self::CREATURES_PALETTE`].
             CREATURES_PALETTE_COUNT creatures_palette_count @ 0x370: i32,
             /// `+0x374`: The address of the first element

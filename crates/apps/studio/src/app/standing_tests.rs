@@ -366,12 +366,12 @@ fn the_ground_goes_with_a_building_and_comes_back_when_the_build_does_not_start(
     assert_eq!(joins(&app), [[12.0, 8.0]]);
     let rev = app.terrain.sheet().map(|s| s.rev());
     app.standing.ground = Some(Ground { from: with.clone(), to: to.clone(), rev });
-    app.ground_back();
+    app.ground_put_back();
     assert_eq!(joins(&app), [[-10.0, -10.0]]);
     // And one during which the ground was worked on as well.
     assert!(app.buildings_moved(&with, &to));
     app.standing.ground = Some(Ground { from: with, to, rev });
-    app.ground_back();
+    app.ground_put_back();
     assert_eq!(joins(&app), [[-10.0, -10.0]]);
 }
 

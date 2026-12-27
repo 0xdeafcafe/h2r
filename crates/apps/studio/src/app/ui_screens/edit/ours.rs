@@ -434,6 +434,11 @@ impl Ours {
         self.docs.clone()
     }
 
+    /// The same screens with no edit, as their files have them.
+    pub fn unedited(&self) -> &Docs {
+        &self.base
+    }
+
     /// Sets `change` of widget `w` on `screen` as one undo step (or merged
     /// into the last). The step's label.
     pub fn change(

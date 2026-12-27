@@ -64,6 +64,8 @@ pub mod ui;
 pub mod anim;
 /// Sparse keys for a decoded clip: the animation editor's key reduction; see `docs/apps/studio/studio-redesign.md`.
 pub mod anim_keys;
+/// How far a clip moves the object that plays it; see `docs/formats/tags/animation.md`.
+pub mod anim_move;
 pub mod anim_sample;
 /// The `jmad` animation encoder (codecs 1, 3 and 8); see `docs/formats/tags/animation.md`.
 pub mod anim_write;

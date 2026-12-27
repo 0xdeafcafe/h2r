@@ -251,6 +251,9 @@ impl App {
         }
         self.world.hand = tool;
         self.world.structure &= tool.arranges();
+        // The picked light has its arrows while Light is in hand.
+        self.lighting_tool.moving = tool == WorldTool::Light;
+        self.lighting_tool.grab = None;
         self.tab_with_tool(before, tool);
         Ok(())
     }

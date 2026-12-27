@@ -1,6 +1,6 @@
 //! `h2 building report [MAP...] --out DIR`: cuts the disc's levels into
 //! building modules and says how well that went, a text file, a JSON file
-//! and two picture sheets a style (docs/apps/studio/building-tool.md, "The
+//! and two picture sheets a style (docs/tools/building-kit/building-pieces.md, "The
 //! disc report"). The sheets are the game's own geometry, so the folder
 //! must be outside the Git checkout.
 use std::path::{Path, PathBuf};
@@ -30,7 +30,7 @@ pub(crate) static HELP: Help = Help {
     name: "h2 building",
     usage: &[
         "h2 building report [MAP...] --out <DIR> [--style <KEY>] [--edges <N>] [--no-pictures] [--disc <ISO>]",
-        "h2 building make --style <KEY> --out <DIR> [--count <N>] [--tries <N>] [--plan <FILE>] [--fresh] [--no-pictures] [--disc <ISO>]",
+        "h2 building make --style <KEY> --out <DIR> [--count <N>] [--tries <N>] [--plan <FILE>] [--fresh] [--by-hand] [--no-pictures] [--disc <ISO>]",
     ],
     summary: "Make new buildings from the disc's own structures, and report what its levels cut into.",
     commands: &[
@@ -69,6 +69,10 @@ pub(crate) static HELP: Help = Help {
             "--fresh",
             "with make: read the structures off the disc again, not from the cache folder",
         ),
+        (
+            "--by-hand",
+            "with make: also try what Studio changes by hand on each structure (storeys, roofs, openings, stairs), as a table and a sheet",
+        ),
         ("--no-pictures", "leave the sheets out"),
         (
             "--disc <ISO>",
@@ -82,7 +86,10 @@ pub(crate) static HELP: Help = Help {
         "h2 building make --style forerunner-halls --out ~/building",
         "h2 building make --style delta-stone --plan temple.yaml --out ~/building",
     ],
-    see: &["docs/apps/studio/building-tool.md"],
+    see: &[
+        "docs/tools/building-kit/building-pieces.md",
+        "docs/tools/building-chunks/building-chunks.md",
+    ],
 };
 
 struct Opts {
@@ -352,7 +359,7 @@ mod tests {
     #[test]
     fn help_names_every_flag() {
         // `make` is read in `building_make`.
-        let make = ["--count", "--tries", "--plan", "--fresh"];
+        let make = ["--count", "--tries", "--plan", "--fresh", "--by-hand"];
         cli_help::assert_help_documented!(super::HELP, &make);
     }
 

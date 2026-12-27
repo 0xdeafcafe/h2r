@@ -29,3 +29,4 @@ The core of Studio's building tool, with no UI: a level's own geometry cut into 
 ## Docs
 
 - [apps/studio/building-tool.md](../../../docs/apps/studio/building-tool.md)
+- [tools/building-kit/building-pieces.md](../../../docs/tools/building-kit/building-pieces.md)

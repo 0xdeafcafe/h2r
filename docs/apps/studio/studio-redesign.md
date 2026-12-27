@@ -39,8 +39,8 @@ before its slice starts.
 | Map packages: a base plus patch layers, `MapId`, the resolver, Live sharing, mod packs | built | `crates/formats/content`, `crates/runtime/vfs/src/packages.rs`, [maps.md](../../formats/content/maps.md) |
 | Sound audition (A1), mouth curves read (A2), sound measurement | built | `app/audition.rs`, `ui/sound.rs`, `api/sound.rs`, `api/sound_measure.rs`, `tags::sound::Gestalt::mouth_curve` |
 | Announcer lines and voice cloning | built | [announcer.md](announcer.md), [voice-cloning.md](voice-cloning.md) |
-| Animation graphs read and sampled, every retail codec, and a graph's clips posed on the model that uses it (M1) | built | `crates/formats/tags/src/anim.rs`, `anim_sample.rs` ([animation.md](../../formats/tags/animation.md)); the pose view `crates/apps/studio/src/{app,ui,api}/anim.rs` |
-| Animation key editing, curve handles, gizmo keying, and in-memory clip checks (AN3) | built | `crates/tools/anim-edit`, Studio `app/anim/document.rs`, `ui/anim.rs`, `ui/anim/edit.rs` and `api/anim/edit.rs` |
+| Animation graphs read and sampled, every retail codec, and a graph's clips posed on the model that uses it (M1) | built | `crates/formats/tags/src/anim.rs`, `anim_sample.rs` ([animation.md](../../formats/tags/animation.md)); the pose view `crates/apps/studio/src/{app,api}/anim.rs`, `ui/screens/clip/` |
+| Animation key editing, curve handles, gizmo keying, and in-memory clip checks (AN3) | built | `crates/tools/anim-edit`, Studio `app/anim/document.rs`, `app/anim/bench.rs`, `ui/screens/clip/` and `api/anim/edit.rs` |
 | Animation package source and graph writeback (AN4) | built | `crates/tools/anim-edit/src/source.rs`, `crates/tools/workspace/src/animation.rs`, Studio `app/anim/save.rs` and `api/anim/save.rs` |
 | A `jmad` stream encoder (static stream and the 8-byte quantised codec), which the Halo 1 converter calls | built (AN2) | `crates/formats/tags/src/anim_write.rs`; the converter's graph assembly stays in `crates/games/h1-assets/src/models/jmad.rs` |
 | An Xbox ADPCM encoder and a `snd!` writer with the gestalt merge | built | `crates/platform/audio/src/adpcm.rs` (`encode`), `crates/formats/tag-writers/src/sounds/merge.rs` |
@@ -110,7 +110,7 @@ footer drawer or a second library.
 | The map's tags | Scenario > **Scenario tags**: every tag the map holds, by type, with type chips and a path filter, and the picked tag's fields under the list, beside the World. The scenario tag is one row of it | Cmd+L |
 | The selected thing's editor | the **Bench**: a placement's Properties, or a tag's editor (model, animation, texture, sound, effect, sky, shader, or the field form) | a click on a tag anywhere: a list, a Links row, a reference field |
 | The environment | Scenario > **Environment** ([light-lens.md](light-lens.md)): time and weather, sky, lighting and bake, power tools folded. The hour and cycle are the viewport's time bar's | **View > Environment** (Shift+Cmd+L) |
-| Every light of the level | Scenario > **Lighting** ([lighting-editor.md](lighting-editor.md)): placed lights, light tags, emitters, the sun and sky; the selected light's look, its placements and solo or mute | the tool rail |
+| Every light of the level | The World's **Light** ([lighting-editor.md](lighting-editor.md)): placed lights, light tags, emitters, the sun and sky; the selected light's look, its placements and solo or mute | the tool rail |
 | The map's structure | Scenario > **Geometry**: areas by BSP, cluster and instance, the mesh tools | a double-click on a surface |
 | Running it | Scenario > **Playtest**, **Scripts**, **Cinematics** | the tool rail |
 | Content across maps | the **Tags** home: the tree of every map and package, search, the new-tag picker | the Tags tab; **Content > Tag library** |
@@ -1318,7 +1318,7 @@ command line, for the coordinator and CI.
 
 Opening a `jmad` gives the animation editor. It poses the graph's model,
 edits clips on a timeline and saves authored keys to a local package.
-The window as built (skeleton, pose inspector, checks, saved state) is
+The screen as built (his bones, the timeline, Check, saved state) is
 [animation-editor.md](animation-editor.md).
 
 ```
@@ -1345,8 +1345,8 @@ The window as built (skeleton, pose inspector, checks, saved state) is
 retail codec. The native view takes node matrices from the pose in place
 of `rest_nodes` (`crates/tools/scenario-edit/src/native_view.rs`
 `posed_nodes`, drawn by `native_view/preview.rs`'s posed render; the
-Animation window and the `anim.list`/`anim.pose`/`anim.read` API over it are
-`crates/apps/studio/src/{app,ui,api}/anim.rs`). The frame a decoded
+`anim.list`/`anim.pose`/`anim.read` API over it is
+`crates/apps/studio/src/{app,api}/anim.rs`). The frame a decoded
 rotation is in relative to the render model's skeleton was an open item
 of [animation.md](../../formats/tags/animation.md); M1 settled it against the
 engine's composition rule ([anim-sampling.md](../../engine/sim-anim/anim-sampling.md)),
@@ -1410,11 +1410,10 @@ per source node with both names, then `unmatched_source`,
 without opening a document. Rest transforms come from the graph's model
 (`to_model`, `from_model` pick one when several use the graph) and are
 kept per graph, so a document can be retargeted from a map the Tags tool
-no longer shows. In the Animation window, **Retarget from...** lists the
-session's base documents (with their map) and the graph's own clips, and
-makes a document on the shown graph from the one picked, with the name
-field's name and the picked model's rest pose (`ui/anim.rs`,
-`retarget_picker`).
+no longer shows. On the Clip screen, **Start from another clip** lists the
+session's new clips of other graphs (with their map) and the graph's own,
+and makes a document on the shown graph from the one pressed
+(`ui/screens/clip/clips.rs`).
 
 **Import (AN5, built as `anim.import`).** `anim_edit::read_gltf`
 (`crates/tools/anim-edit/src/gltf.rs`) reads one animation of a `.gltf`
@@ -1899,7 +1898,7 @@ Rows are in build order.
 | M1 (built) | **Model poses** (rich-editors) | M | nothing | as there |
 | AN1 (built) | **The animation editor, read**: `anim.read`, the timeline rows, scrub, loop, the key reduction | M | M1, SH1 | an invented two-bone clip lists its channels; reduce then bake is within the tolerance at every frame |
 | AN2 | **The encoder** (built): `tags::anim_write` (codecs 1 and 3) lifted from `h1-assets`, which calls it | M | nothing | `decode(encode(c))` equals `c` within quantisation on invented clips; the converter's `jmad` tests pass unchanged |
-| AN3 (built) | **Keys and curves**: `crates/tools/anim-edit`, `AnimDoc`, `anim.key`, gizmo keying, the Curves tab, `anim.new`, `anim.duplicate`, `anim.check` | M | AN1 | a key set by the gizmo and by `anim.key` make the same document, a drag is one undo step, and a rotation survives the angle view unchanged. `api/anim/read_tests.rs`, `ui/anim/edit.rs` and `crates/tools/anim-edit/src/tests.rs` |
+| AN3 (built) | **Keys and curves**: `crates/tools/anim-edit`, `AnimDoc`, `anim.key`, gizmo keying, the Curves tab, `anim.new`, `anim.duplicate`, `anim.check` | M | AN1 | a key set by the gizmo and by `anim.key` make the same document, a drag is one undo step, and a rotation survives the angle view unchanged. `api/anim/read_tests.rs`, `app/anim/grab.rs` and `crates/tools/anim-edit/src/tests.rs` |
 | AN4 (built) | **Write back**: `anim.save`, the `animation` builder, replace and add in a `jmad`, the refusals, the live metadata flush | M | AN2, AN3, X2, PK2 | an invented graph with one animation replaced keeps its other records and streams, an added one is reachable by its action, and an inheriting graph is refused by name. `crates/tools/workspace/src/animation/tests.rs` |
 | AN5 (built) | **Retarget and glTF**: `anim.retarget`, `anim.import`, the node table | M | AN3 | a clip retargeted to a skeleton with one renamed and one longer bone keeps the end position within a bound; unmatched nodes are listed. `crates/tools/anim-edit/src/retarget/tests.rs`, `gltf/tests.rs` and `api/anim/transfer_tests.rs` |
 | AN6 | **Animation in the game** (built: `world.object.animate`, `game.preview {what: "animation"}`; the channel start is unconfirmed on a running game): the game's `world.object.animate`, `game.preview {what: "animation"}` | S | AN4 | on the fake game the preview sends spawn, animate, wait and capture in order |

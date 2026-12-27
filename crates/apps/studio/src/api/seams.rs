@@ -83,13 +83,15 @@
 //!   `model.colors`, `model.emblem` and `custom.*` are planned
 //!   (docs/apps/studio/agent-api/agent-api.md).
 //! - **model poses**: `anim.list` and `anim.pose` over the Tags tool's
-//!   own pose reading (`app::anim`), one path with the Animation window
+//!   own pose reading (`app::anim`), one path with the Clip screen
 //!   ([`super::anim`]); read-only.
 //! - **the Announcer** and **Voices**: `voice.say`, `voice.list`,
 //!   `voice.commit`, `voice.characters`, `voice.dataset.build`,
 //!   `voice.dataset.status`, `voice.clone.train` and `voice.clone.say`
 //!   ([`super::voice`], [`super::voice_clone`]) over `app::announcer`
-//!   and `app::voices`.
+//!   and `app::voices`; the Voice screen's `voice.state`, `voice.lines` and
+//!   the rest ([`super::voice_screen`]) over `app::voice_setup`,
+//!   `voice_lines`, `voice_made` and `voice_cast`.
 //! - **New map**: `map.new` builds a starter map and opens it
 //!   ([`super::new_map`], `app::new_map`, the `starter_map` crate).
 //!
@@ -385,7 +387,7 @@ pub fn register(api: &mut Api) {
     // map's lightmap recipe (docs/apps/studio/light-lens.md, "Bake").
     api.register(Box::new(super::light_bake::LightBakeApi));
     // anim.*: a jmad's animations listed and one posed on the model that
-    // uses it (app::anim), the Animation window's own path.
+    // uses it (app::anim), the Clip screen's own path.
     api.register(Box::new(super::anim::Anim::default()));
     // The Announcer: a line said by a voice, made a clip and kept
     // (app::announcer).
@@ -396,6 +398,7 @@ pub fn register(api: &mut Api) {
     // New lines: a character's clone says a line the disc lacks, the Chat
     // writes it, Keep adds it to the package (app::new_line).
     api.register(Box::new(super::voice_newline::VoiceNewLine));
+    api.register(Box::new(super::voice_screen::VoiceScreen));
     // voice.inventory: what the sources hold for voice datasets, read only
     // (app::voice_inventory).
     api.register(Box::new(super::voice_inventory::VoiceInventory));

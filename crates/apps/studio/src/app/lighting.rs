@@ -170,9 +170,15 @@ pub struct Row {
     pub shape: Option<String>,
     /// The gel's bitmap (`bitm:<path>`).
     pub gel: Option<String>,
+    /// Its lens flare (`lens:<path>`).
+    pub flare: Option<String>,
     /// It has a brightness or colour animation.
     pub flicker: Option<bool>,
     pub position: Option<[f32; 3]>,
+    /// The way a placed cone points, one long.
+    pub aim: Option<[f32; 3]>,
+    /// The point the placement is aimed at, when it names one.
+    pub target: Option<[f32; 3]>,
     pub bake: Option<Bake>,
     /// The game's live lights of it (rows of the inspector's list).
     pub live: Vec<usize>,
@@ -215,8 +221,10 @@ impl Row {
             "cone": self.cone,
             "shape": self.shape,
             "gel": self.gel,
+            "flare": self.flare,
             "flicker": self.flicker,
             "position": self.position,
+            "aim": self.aim,
             "bake": self.bake.map(Bake::name),
             "live": self.live,
             "in_view": self.in_view,
@@ -290,6 +298,13 @@ pub struct Editor {
     pub followed: Option<usize>,
     /// What the last action said.
     pub said: Option<String>,
+    /// Every light of the level, as the window's last frame read them
+    /// ([`super::light_hand`]).
+    pub rows: Vec<Row>,
+    /// What a press on the picture puts down.
+    pub next: super::light_hand::Next,
+    /// The press under way on the picture.
+    pub grab: Option<super::light_hand::Grab>,
     /// The light tags the enabled packages add and the open map does not
     /// hold, by the id the open level places them by.
     pub(super) coming: BTreeMap<TagId, Coming>,
@@ -391,6 +406,7 @@ pub struct TagLook {
     pub cone: Option<f32>,
     pub shape: Option<String>,
     pub gel: Option<String>,
+    pub flare: Option<String>,
     pub flicker: Option<bool>,
     pub bake: Option<Bake>,
 }
@@ -414,6 +430,7 @@ impl TagLook {
             cone: (!sphere).then(|| f32_of(&read("field_of_view")).map(f32::to_degrees)).flatten(),
             shape,
             gel: read("bitmap").as_str().map(str::to_owned),
+            flare: read("lens_flare").as_str().map(str::to_owned),
             flicker: Some(animated),
             bake: read("default_lightmap_setting").as_str().and_then(Bake::of_tag),
         }
@@ -426,6 +443,10 @@ pub struct Placed {
     /// The light tag its palette entry names.
     pub tag: Option<TagId>,
     pub position: [f32; 3],
+    /// Its yaw, pitch and roll, in radians.
+    pub turn: [f32; 3],
+    /// The point it is aimed at; 0, 0, 0 for none.
+    pub target: [f32; 3],
     /// Its lightmap type: 0 as its tag says ([`Bake::of_placement`]).
     pub lightmap: i64,
     /// The shape below is the light's, not its tag's.
@@ -457,6 +478,8 @@ pub fn placed(app: &App) -> Vec<Placed> {
             Placed {
                 tag: s.object_tag(LIGHTS, i).filter(|t| !t.is_none()).map(|t| t.id),
                 position: get("position").and_then(Field::as_vec3).unwrap_or_default(),
+                turn: get("rotation").and_then(Field::as_vec3).unwrap_or_default(),
+                target: get("target point").and_then(Field::as_vec3).unwrap_or_default(),
                 lightmap: int("lightmap type"),
                 own_shape: int("light flags") & 1 != 0,
                 shape: int("light type"),
@@ -470,6 +493,17 @@ pub fn placed(app: &App) -> Vec<Placed> {
             }
         })
         .collect()
+}
+
+/// The way a placement at `from` points: at its target when it names one,
+/// else as it is turned (`new_light::facing` is the way back).
+fn aim(from: [f32; 3], turn: [f32; 3], target: Option<[f32; 3]>) -> [f32; 3] {
+    let [yaw, pitch, _] = turn;
+    let ahead = [yaw.cos() * pitch.cos(), yaw.sin() * pitch.cos(), pitch.sin()];
+    let Some(to) = target else { return ahead };
+    let d: [f32; 3] = std::array::from_fn(|i| to[i] - from[i]);
+    let long = d.iter().map(|v| v * v).sum::<f32>().sqrt();
+    if long > 1e-4 { d.map(|v| v / long) } else { ahead }
 }
 
 /// Whether `p` is in front of `camera` within its picture, near enough.
@@ -526,6 +560,8 @@ pub fn rows(app: &mut App) -> Vec<Row> {
             look.shape.clone()
         };
         let sphere = shape.as_deref().is_none_or(|s| s == "sphere");
+        // A dragged light takes its target with it.
+        let target = (f.target != [0.0; 3]).then(|| std::array::from_fn(|i| f.target[i] + position[i] - f.position[i]));
         out.push(Row {
             id: format!("placed:{i}"),
             kind: Some(LightKind::Placed),
@@ -542,8 +578,11 @@ pub fn rows(app: &mut App) -> Vec<Row> {
             cone: if f.own_shape && !sphere { pick(f.cone) } else { look.cone },
             shape,
             gel: look.gel,
+            flare: look.flare,
             flicker: look.flicker,
             position: Some(position),
+            aim: (!sphere).then(|| aim(position, f.turn, target)),
+            target,
             bake: Bake::of_placement(f.lightmap, look.bake),
             live: live.iter().filter(|l| l.placement == Some(i as i64)).map(|l| l.index).collect(),
             in_view: in_view(&camera, position),
@@ -576,6 +615,7 @@ pub fn rows(app: &mut App) -> Vec<Row> {
             cone: look.cone,
             shape: look.shape,
             gel: look.gel,
+            flare: look.flare,
             flicker: look.flicker,
             position,
             // An object's or an effect's light is drawn live; a placed
@@ -604,6 +644,7 @@ pub fn rows(app: &mut App) -> Vec<Row> {
             cone: look.cone,
             shape: look.shape,
             gel: look.gel,
+            flare: look.flare,
             flicker: look.flicker,
             bake: look.bake.or(Some(Bake::Dynamic)),
             placed: fixtures.iter().filter(|f| f.tag == Some(*id)).count(),
@@ -700,6 +741,8 @@ pub struct Edit {
     pub cone: Option<f32>,
     /// `Some(None)` takes the gel off.
     pub gel: Option<Option<String>>,
+    /// `Some(None)` takes the lens flare off.
+    pub flare: Option<Option<String>>,
     /// `Some(false)` takes the flicker off; it is not made here.
     pub flicker: Option<bool>,
     pub bake: Option<Bake>,
@@ -776,7 +819,7 @@ fn scale_colour(lower: Option<[f32; 3]>, upper: Option<[f32; 3]>, to: [f32; 3]) 
 }
 
 /// The fields a look edit sets on the light tag whose fields `read` gives:
-/// colour, intensity, radius, falloff, cone, gel and lightmap setting.
+/// colour, intensity, radius, falloff, cone, gel, flare and lightmap setting.
 fn look_sets(read: &dyn Fn(&str) -> Value, e: &Edit) -> Result<Vec<(String, Value)>, String> {
     let sphere = read("kind").as_str().is_none_or(|s| s == "sphere");
     let mut sets: Vec<(String, Value)> = Vec::new();
@@ -803,6 +846,9 @@ fn look_sets(read: &dyn Fn(&str) -> Value, e: &Edit) -> Result<Vec<(String, Valu
     }
     if let Some(g) = &e.gel {
         sets.push(("bitmap".into(), g.as_ref().map_or(Value::Null, |g| json!(g))));
+    }
+    if let Some(f) = &e.flare {
+        sets.push(("lens_flare".into(), f.as_ref().map_or(Value::Null, |f| json!(f))));
     }
     if let Some(b) = e.bake {
         sets.push(("default_lightmap_setting".into(), json!(b.placement_word())));
@@ -888,6 +934,11 @@ fn placement_ops(i: usize, row: &Row, e: &Edit) -> (Vec<Op>, Wrote) {
     };
     if let Some(p) = e.position {
         set("position", Field::Vec3(p), json!(p));
+        // What it is aimed at moves with it: it points as it did.
+        if let Some((target, was)) = row.target.zip(row.position) {
+            let to: [f32; 3] = std::array::from_fn(|k| target[k] + p[k] - was[k]);
+            set("target point", Field::Vec3(to), json!(to));
+        }
     }
     if let Some(b) = e.bake {
         set("lightmap type", Field::Int(b.placement_value()), json!(b.placement_word()));
@@ -913,7 +964,7 @@ fn placement_ops(i: usize, row: &Row, e: &Edit) -> (Vec<Op>, Wrote) {
 /// and for what a kind does not have.
 pub fn edit(app: &mut App, id: &str, e: &Edit, drag: bool) -> Result<Wrote, String> {
     if e.is_empty() {
-        return Err("nothing to change: give colour, intensity, radius, falloff, cone, gel, flicker, bake or position".into());
+        return Err("nothing to change: give colour, intensity, radius, falloff, cone, gel, flare, flicker, bake or position".into());
     }
     let row = find(app, id).ok_or_else(|| format!("no light {id} (light.list lists them)"))?;
     let mut wrote = Wrote::new();
@@ -922,7 +973,7 @@ pub fn edit(app: &mut App, id: &str, e: &Edit, drag: bool) -> Result<Wrote, Stri
         LightKind::Sun => {
             let sky = row.tag_id.ok_or("the sky tag is not in this map")?;
             let i = row.placement.unwrap_or(0);
-            if e.radius.is_some() || e.falloff.is_some() || e.cone.is_some() || e.gel.is_some() || e.flicker.is_some() || e.position.is_some() || e.bake.is_some() {
+            if e.radius.is_some() || e.falloff.is_some() || e.cone.is_some() || e.gel.is_some() || e.flare.is_some() || e.flicker.is_some() || e.position.is_some() || e.bake.is_some() {
                 return Err("the sun takes colour and intensity here; its direction and time are the Environment tool's (world.sun, env.set)".into());
             }
             if let Some(c) = e.colour {
@@ -979,6 +1030,7 @@ pub fn edit(app: &mut App, id: &str, e: &Edit, drag: bool) -> Result<Wrote, Stri
                 colour: e.colour,
                 intensity: e.intensity,
                 gel: e.gel.clone(),
+                flare: e.flare.clone(),
                 flicker: e.flicker,
                 radius: e.radius.filter(|_| !row.own_shape),
                 falloff: e.falloff.filter(|_| !row.own_shape),
@@ -1053,6 +1105,19 @@ pub fn duplicate(app: &mut App, i: usize) -> Result<String, String> {
     let slot = slot_of(app, row.tag.ok_or("its palette entry names no light tag")?)?;
     let [x, y, z] = row.position;
     place(app, Some(i), &slot, [x + 0.5, y, z], format!("Duplicate light {i}"))
+}
+
+/// Gives placement `i` another light tag (`ligh:<path>`), one undo step with
+/// the palette entry it needs.
+pub fn give_tag(app: &mut App, i: usize, tag: &str) -> Result<(), String> {
+    let id = light_tag(app, tag)?;
+    let slot = slot_of(app, id)?;
+    if let Some(why) = app.session.palette_slot_refusal(&slot) {
+        return Err(why.to_owned());
+    }
+    let set = SetField { block: LIGHTS, index: i, field: "palette index", value: Field::Int(i64::from(slot.index)) };
+    let ops = slot.op().into_iter().chain([Op::Set(set)]).collect();
+    level(app, format!("Light {i} is another light"), ops, None)
 }
 
 /// Deletes placement `i`: the last row takes its place in the list, as

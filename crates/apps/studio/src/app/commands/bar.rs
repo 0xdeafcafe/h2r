@@ -621,8 +621,8 @@ mod tests {
         let settings = list("/");
         assert!(settings.iter().all(|r| r.kind == "setting"));
         let growth = settings.iter().find(|r| r.id == "menu:allow-growth").unwrap();
-        assert_eq!(growth.on, Some(false));
-        assert!(growth.detail.starts_with("Off \u{b7} "), "{}", growth.detail);
+        assert_eq!(growth.on, Some(true), "blocks may grow unless it is switched off");
+        assert!(growth.detail.starts_with("On \u{b7} "), "{}", growth.detail);
         let keys = list("?");
         assert!(keys.iter().all(|r| r.kind == "help" && !r.shortcut.is_empty()));
         assert!(keys.iter().any(|r| r.label == "Save the document in front" && r.shortcut == "Cmd+S"));

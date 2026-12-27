@@ -1,7 +1,7 @@
 # Plants with no guest
 
-Status: Partly built. The loader, the stages and Studio's half are there; `level-view` does not hold a `HostPlants` yet, so Studio marks laid plants with dots.
-Code: `crates/extensions/level-objects/src/plants.rs` (`HostPlants`, `PlantConstants`), `crates/formats/tags/src/decorators.rs` (`PlantGrid::drawn`, `baked`), `crates/formats/tags/src/decorators/look.rs` (`read_look_at`), `crates/apps/level-view/src/state.rs` (`Shared::plants`), `crates/apps/studio/src/play/level_view/plants.rs` (`Laid`). Tests: `level_objects::plants::tests`, `tags::decorators::tests`, `level_view::state::tests::a_levels_plants_come_a_set_at_a_time`, `studio::play::level_view::plants::tests`.
+Status: Built, not verified on a device ([below](#not-verified)).
+Code: `crates/extensions/level-objects/src/plants.rs` (`HostPlants`, `PlantConstants`), `crates/formats/tags/src/decorators.rs` (`PlantGrid::drawn`, `baked`), `crates/formats/tags/src/decorators/look.rs` (`read_look_at`), `crates/apps/level-view/src/plants.rs` (the layer), `crates/apps/level-view/src/state.rs` (`Shared::plants`), `crates/apps/studio/src/play/level_view/plants.rs` (`Laid`). Tests: `level_objects::plants::tests`, `tags::decorators::tests`, `level_view::state::tests::a_levels_plants_come_a_set_at_a_time`, `studio::play::level_view::plants::tests`.
 Switch: none.
 
 A host with no game draws a level's decorators from the map file: those its

@@ -572,6 +572,29 @@ fn each_fix_applied_removes_its_diagnostic() {
     }
 }
 
+/// The fixes at the first place `what` is in `src`.
+fn titles_at(src: &str, what: &str) -> Vec<String> {
+    let (line, text) = src.lines().enumerate().find(|(_, l)| l.contains(what)).unwrap();
+    let at = p(line as u32, text.find(what).unwrap() as u32 + 1);
+    actions(src, Range { start: at, end: at }).into_iter().map(|a| a.title).collect()
+}
+
+#[test]
+fn a_misspelt_name_changes_to_the_nearest_that_can_stand_there() {
+    let body = "option kill_points: int 1..5 = 1 \"Points\" \"For each\"\nglobal var round: int = 0\n\
+                on kill(victim, killer) {\n    BODY\n}\n";
+    let with = |line: &str| script("", &body.replace("BODY", line));
+    for (line, wrong, title) in [
+        ("score(victim, kill_point)", "kill_point)", "Change to `kill_points`"),
+        ("score(victm, 1)", "victm", "Change to `victim`"),
+        ("roudn = 1", "roudn", "Change to `round`"),
+        ("scoer(victim, 1)", "scoer", "Change to `score`"),
+    ] {
+        assert_eq!(titles_at(&with(line), wrong), [title], "{line}");
+    }
+    assert!(titles_at(&with("score(nobody, 1)"), "nobody").is_empty(), "nothing is near it");
+}
+
 #[test]
 fn code_actions_are_the_fixes_at_a_range() {
     let src = script("", "label barrier: objects\non tick { for each barier b { } }\n");

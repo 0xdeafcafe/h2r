@@ -624,6 +624,7 @@ impl Shared {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::wire::GroundBlock;
 
     fn open(name: &str) -> OpenParams {
         OpenParams {

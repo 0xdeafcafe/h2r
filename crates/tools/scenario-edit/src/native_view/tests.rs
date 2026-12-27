@@ -42,6 +42,53 @@ fn near(a: &Mat4, b: &Mat4) -> bool {
 }
 type Mat4 = [[f32; 4]; 4];
 
+/// The ground of a cluster goes to a point and what else is in it stays,
+/// also where the two share a corner.
+#[test]
+fn a_part_left_out_covers_nothing_and_its_neighbour_stays() {
+    let mut section = quad(4, 0.0, false);
+    section.positions.extend([[5.0, 0.0, 1.0], [6.0, 0.0, 1.0]]);
+    section.uvs.extend([[0.0; 2]; 2]);
+    section.normals.extend([[0.0, 0.0, 1.0]; 2]);
+    // The wall stands on the ground's last corner.
+    let triangles = vec![[3, 4, 5]];
+    section.parts.push(PartInput { material: 6, transparent: false, triangles });
+    let mut builder = WorldBuilder::new();
+    builder.add_section(Owner::Cluster(0), &section, &Placement::IDENTITY, None);
+    let world = builder.finish();
+    let [were, now] = folded(&world, Owner::Cluster(0), &|m| m == 4).unwrap();
+    assert_eq!(were, section.positions);
+    assert_eq!(now[..3], [were[0]; 3]);
+    assert_eq!(now[3..], were[3..]);
+    assert!(folded(&world, Owner::Cluster(0), &|m| m == 9).is_none());
+    assert!(folded(&world, Owner::Cluster(1), &|_| true).is_none());
+}
+
+/// Skipped without a wgpu adapter.
+#[test]
+fn a_world_leaves_its_ground_out_and_has_it_back() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let (mut map, mut files) = textured();
+    let mut load = NativeLoad::read(&mut map, &mut files, 0).unwrap();
+    let mut names = vec![String::new(); load.names.len()];
+    names[usize::from(load.world.draws[0].material)] = "the floor".into();
+    load.names = names.into();
+    let mut world = NativeWorld::new(&device, &queue, &load, Lighting::Flat);
+    let positions = |w: &NativeWorld| w.gpu.world().vertices.iter().map(|v| v.position).collect::<Vec<_>>();
+    let whole = positions(&world);
+    world.leave_out(&queue, &|name| name == "a wall", true);
+    assert_eq!(positions(&world), whole, "it has none");
+    world.leave_out(&queue, &|name| name == "the floor", false);
+    for _ in 0..2 {
+        world.leave_out(&queue, &|name| name == "the floor", true);
+        assert_ne!(positions(&world), whole);
+    }
+    world.leave_out(&queue, &|name| name == "the floor", false);
+    assert_eq!(positions(&world), whole);
+}
+
 #[test]
 fn placed_object_samples_the_nearest_floor_across_bsps() {
     let floor = |z, colour| {
@@ -73,6 +120,30 @@ fn placed_object_samples_the_nearest_floor_across_bsps() {
     let floor = kept.sample([0.25, 0.25, 4.0]).unwrap();
     assert_eq!(floor, FloorSample { page: [0.0, 1.0, 0.0], base: [1.0; 3], way });
     assert_eq!(kept.sample([2.0, 2.0, 4.0]), None);
+}
+
+#[test]
+fn an_object_s_light_is_the_texel_the_game_reads_and_not_the_one_drawn() {
+    // A swizzled image's texels in the order they are stored.
+    let square: Vec<[u32; 2]> = (0..6).map(|i| super::unswizzled(i, [4, 4])).collect();
+    assert_eq!(square, [[0, 0], [1, 0], [0, 1], [1, 1], [2, 0], [3, 0]]);
+    let wide: Vec<[u32; 2]> = (3..9).map(|i| super::unswizzled(i, [8, 2])).collect();
+    assert_eq!(wide, [[1, 1], [2, 0], [3, 0], [2, 1], [3, 1], [4, 0]]);
+    assert_eq!(super::unswizzled(4, [2, 4]), [0, 2]);
+
+    // Each texel its own column and row.
+    let rgba = (0..16u8).flat_map(|i| [i % 4, i / 4, 0, 255]).collect();
+    let page = Image::from_levels(vec![(4, 4, rgba)]).unwrap();
+    let at = |x: f32, y: f32| {
+        let [r, g, _] = super::game_texel(&page, [(x + 0.5) / 4.0, (y + 0.5) / 4.0]);
+        [r, g]
+    };
+    // The first row is the block at the corner, then the one beside it.
+    assert_eq!([at(0.0, 0.0), at(1.0, 0.0), at(2.0, 0.0), at(3.0, 0.0)], [[0, 0], [1, 0], [0, 1], [1, 1]]);
+    assert_eq!(at(0.0, 1.0), [2, 0]);
+    assert_eq!(at(3.0, 3.0), [3, 3]);
+    // Past the edge it goes round.
+    assert_eq!(at(4.0, 0.0), at(0.0, 0.0));
 }
 
 #[test]

@@ -85,7 +85,7 @@ pub(crate) trait Hand {
 
 /// Every tool there is. The strip orders them by `WorldTool::ALL`.
 pub(super) fn all() -> Vec<Box<dyn Hand>> {
-    use super::{arrange, building, creatures, events, nature, place, squads};
+    use super::{arrange, building, creatures, events, place, squads};
     let mut all: Vec<Box<dyn Hand>> = Vec::new();
     for tool in arrange::all() {
         all.push(Box::new(tool));
@@ -97,7 +97,7 @@ pub(super) fn all() -> Vec<Box<dyn Hand>> {
     all.push(Box::new(super::paint::Paint::default()));
     all.push(Box::new(super::water::Water::default()));
     all.push(Box::new(super::sky::Sky::default()));
-    all.push(Box::new(nature::Light));
+    all.push(Box::new(super::light::Light::default()));
     all.push(Box::new(building::Building::default()));
     all.push(Box::new(super::geometry::Geometry::default()));
     all.push(Box::new(squads::Squads::default()));

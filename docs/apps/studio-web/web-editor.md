@@ -94,7 +94,6 @@ sequenceDiagram
 - **A map.** The worker loads the map's `WebDoc` over a `Recorder` (`h2_web::ranges::record`), which keeps every byte range the load read: the header, the tag index, the strings and the ordinary metadata, never the map's raw data or BSP regions. `h2w_doc_open` writes them as one buffer (`Ranges::encode`: `"H2RR"`, version 1, the map's base and length in its container, the container's length, then each run), which the worker transfers to the page. `page.rs` checks its size against `MAX_HELD_BYTES` (32 MiB) before copying it into the shared memory, and the shell makes it the file `/maps/<name>.map` (`ranges::SentMap` in `crates/apps/studio/src/web/files.rs`), which the same document opens by its path: the same reads, the same answers, and a read outside the ranges is an error that names the offset, not a stall. One map is there at a time; closing it removes its file. Nothing of the map is kept in the worker.
 - **A level.** Tools > Scenario, or the Viewport panel's **Open the level**, asks the worker for the open map's scenario document (`h2w_scenario_open`): it opens the document over the map and the disc's `mainmenu.map`, `shared.map` and `single_player_shared.map`, and sends the blocks it read of each (`h2_web::scenario`, `"H2RS"`). Studio opens the same document from them ([studio-crates.md](studio-crates.md#opening-a-map-in-a-document)).
 - **Unsaved edits.** Picking another map while the open one has edits warns in the log; picking it again opens it and drops them.
-- **The save.** File > Save patched copy (Ctrl or Cmd S) sends the changes to the worker, whose `h2w_doc_save` reads the map from the disc again and writes it through the lossless `MapEditor`. With a level open the changes are the whole save's: the tag document's patches go to the `Session`, `SaveJob::carried` puts what it writes in one buffer (`scenario-core`'s `save/carry.rs`: `"H2SC"`, new strings, patches, BSP patches, grown lists, the areas record) and `scenario::save_carried` writes them with the native save's own writer. With only the tags open they are its patches (`ranges::encode_patches`: `"H2RP"`, then each metadata address, length and bytes; `ranges::save_patched`). The copy is made in the worker's memory and comes back as a `Blob`, which the host downloads as `<map>.edited.map`; the level's edits count as saved then (`Session::landed`). A map with no edits is not saved.
 
 Between Studio and the host (`globalThis.h2rStudioHost`):
 
@@ -104,6 +103,19 @@ Between Studio and the host (`globalThis.h2rStudioHost`):
 | Studio to host (`request(kind, text, bytes?)`) | a kind, a text, a buffer | `pickDisc`, `pickFolder`, `pickMap`, `continue`, `openMap` (the map's path), `openScenario`, `save` (the file name, the patches) |
 
 A failure in the host, the worker or the module comes back as `failed`; closing a picker says nothing.
+
+## Saving
+
+File > Save patched copy (Ctrl or Cmd S) sends the changes to the disc worker, which has the map's bytes. The page holds only what its load read.
+
+| Open | The buffer | What it carries | Written by |
+|---|---|---|---|
+| the level | `"H2SC"`, version 2 (`scenario-core`'s `save/carry.rs`, through `SaveJob::carried`) | the whole save: new strings, patches to the metadata, the structures and the raw data, grown lists and geometry, moved tags, the areas record, the decals the save writes into the structures. The tag document's edits are among them (`Session::set_tag_patches`) | `h2_web::scenario::save_carried`, with the native save's own writer |
+| the tags alone | `"H2RP"` (`h2_web::ranges::encode_patches`) | each metadata address, its length and its bytes | `h2_web::ranges::save_patched` |
+
+- `h2w_doc_save` reads the map from the disc again and writes it through the lossless `MapEditor`. The copy is made in the worker's memory and comes back as a `Blob`, which the host downloads as `<map>.edited.map`.
+- The level's edits count as saved when the copy is written (`Session::landed`).
+- A map with no edits is not saved. A change the native save refuses is refused before anything is sent, and a buffer of another version is refused by the worker.
 
 ## The window
 

@@ -7,7 +7,7 @@ license.workspace = true
 publish = false
 
 [package.metadata.h2]
-doc = ["apps/studio/building-tool.md"]
+doc = ["apps/studio/building-tool.md", "tools/building-kit/building-pieces.md"]
 status = "in progress"
 
 # Builds for wasm32: no file access, threads or native libraries here. The

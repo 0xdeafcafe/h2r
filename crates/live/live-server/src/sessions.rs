@@ -671,7 +671,7 @@ pub fn kind_shows_to(s: &State, e: &RecordedEvent, viewer: Viewer) -> bool {
     let b = &e.body;
     let xuid = |k: &str| b.data[k].as_str().and_then(|v| Xuid::parse(v).ok());
     match b.kind.as_str() {
-        live_proto::maps::MAP_PUBLISHED if b.data["staged_for"].is_string() => {
+        live_proto::maps::MAP_PUBLISHED if b.data["staged_for"].is_string() || b.data["unlisted"] == true => {
             matches!((viewer, Author::parse(&b.author)),
                 (Viewer::Account(me), Some(Author::Account { xuid, .. })) if me == xuid)
         }

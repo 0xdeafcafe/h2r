@@ -764,7 +764,10 @@ fn softening_brings_a_pixel_to_those_beside_it() {
     c.set_pixel(4, 4, WHITE);
     let (mut d, id) = open(c);
     let soften = |radius| Paint {
-        ink: Ink::Soften { radius },
+        ink: Ink::Soften {
+            from: CopyFrom::Own,
+            radius,
+        },
         ..paint(id, hard(5.0, RED))
     };
     d.stroke(&soften(1), &path(&[[4.5, 4.5]])).unwrap();
@@ -772,6 +775,25 @@ fn softening_brings_a_pixel_to_those_beside_it() {
     assert_eq!((px(&d, id, 4, 4), px(&d, id, 3, 3)), (ninth, ninth));
     assert_eq!(px(&d, id, 0, 0), BLACK);
     assert!(d.begin_stroke(&soften(0)).is_err());
+}
+
+#[test]
+fn softening_what_shows_paints_on_a_layer_over_it() {
+    let mut c = Canvas::new(9, 9, BLACK).unwrap();
+    c.set_pixel(4, 4, WHITE);
+    let (mut d, id) = open(c);
+    let over = d.add_layer("over", Place::Top).unwrap();
+    let soften = Paint {
+        ink: Ink::Soften {
+            from: CopyFrom::Picture,
+            radius: 1,
+        },
+        ..paint(over, hard(5.0, RED))
+    };
+    d.stroke(&soften, &path(&[[4.5, 4.5]])).unwrap();
+    assert_eq!(px(&d, over, 4, 4), [28, 28, 28, 255]);
+    assert_eq!(px(&d, over, 0, 0), CLEAR);
+    assert_eq!(px(&d, id, 4, 4), WHITE, "the one under it is as it was");
 }
 
 #[test]

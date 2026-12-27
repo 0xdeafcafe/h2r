@@ -24,10 +24,10 @@ use super::{
 /// source animation in the editor; new and duplicate documents have
 /// their own picker rows.
 pub(super) struct AnimationDocument {
-    graph: GraphKey,
+    pub(super) graph: GraphKey,
     summary: AnimSummary,
     retail_index: Option<usize>,
-    clip: AnimDoc,
+    pub(super) clip: AnimDoc,
 }
 
 impl Anim {
@@ -55,7 +55,7 @@ fn unknown_doc(doc: u64) -> AnimError {
 }
 
 impl Loaded {
-    fn skeleton(&self) -> Vec<Node> {
+    pub(super) fn skeleton(&self) -> Vec<Node> {
         self.graph
             .nodes
             .iter()
@@ -127,6 +127,11 @@ impl App {
             .get_mut(doc_index(doc)?)
             .map(|entry| &mut entry.clip)
             .ok_or_else(|| unknown_doc(doc))
+    }
+
+    /// The graph's clip `doc` is of, or none for a new one.
+    pub fn anim_doc_clip(&self, doc: u64) -> Result<Option<usize>, AnimError> {
+        Ok(self.anim_document(doc)?.retail_index)
     }
 
     pub fn anim_doc_info(&self, doc: u64) -> Result<&AnimSummary, AnimError> {
@@ -302,6 +307,18 @@ impl App {
         }))
     }
 
+    /// Give a clip that is not the graph's own another name. Undo does not
+    /// take it back.
+    pub fn anim_rename(&mut self, doc: u64, name: &str) -> Result<(), String> {
+        let entry = self.anim.docs.get_mut(doc_index(doc).map_err(|e| e.to_string())?).ok_or_else(|| unknown_doc(doc).to_string())?;
+        if entry.retail_index.is_some() {
+            return Err("a clip of the graph keeps its name".to_owned());
+        }
+        entry.clip.rename(name)?;
+        entry.clip.name().clone_into(&mut entry.summary.name);
+        Ok(())
+    }
+
     /// Copy a document's current keys into a new document with its own history.
     pub fn anim_duplicate_doc(&mut self, doc: u64, name: &str) -> Result<u64, AnimError> {
         let source = self.anim_document(doc)?;
@@ -318,14 +335,13 @@ impl App {
         Ok(self.anim_add(doc))
     }
 
-    /// A draft on `doc`'s graph that holds its frame 0 for `frames`
-    /// frames, in draft `into` when one is given (its history goes with
-    /// the keys replaced), else in a new one named `name`. It makes no
-    /// undo step, so the undo of the document held is as it was.
-    pub(crate) fn anim_hold(&mut self, doc: u64, name: &str, frames: usize, into: Option<u64>) -> Result<u64, AnimError> {
+    /// `clip`, made for `doc`'s graph, as a draft of it: in draft `into`
+    /// when one is given (its history goes with the keys replaced), else in
+    /// a new one. It makes no undo step, so `doc`'s undo is as it was.
+    pub(crate) fn anim_put(&mut self, doc: u64, clip: AnimDoc, into: Option<u64>) -> Result<u64, AnimError> {
         let source = self.anim_document(doc)?;
-        let clip = source.clip.hold(0.0, name.to_owned(), frames).map_err(AnimError::Refused)?;
         let graph = source.graph.clone();
+        let frames = clip.frames();
         let mut summary = authored_summary(source.summary.clone(), &clip);
         summary.frames = frames;
         let Some(into) = into else {
@@ -348,7 +364,7 @@ impl App {
     }
 
     /// Take back draft `doc`, the newest document, whose save was refused
-    /// ([`Self::anim_hold`]). A document's number is its place, so an
+    /// ([`Self::anim_put`]). A document's number is its place, so an
     /// older one stays.
     pub(crate) fn anim_drop_newest(&mut self, doc: u64) {
         if doc == self.anim.docs.len() as u64 {
