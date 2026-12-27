@@ -8,6 +8,7 @@
 //! preview. docs/apps/studio/agent-api/agent-api.md,
 //! "Pixels", docs/apps/studio/pixels.md.
 
+mod seen;
 mod stripe;
 
 use std::path::Path;
@@ -86,22 +87,22 @@ const KEEP: MethodDef = def(
 );
 const VIEW: MethodDef = def(
     m::PIXELS_VIEW,
-    "What the Picture page shows of the picture in front, or show something else: for a capture with `shell.capture`, which has it from the next frame. With no params it is only read. `view` paint is the picture to paint on, wrap has how what wears it lies on it over the picture, and make has pictures made. `sides`, of paint and of wrap each on its own, is flat (the picture alone), both (what wears it beside it) or model (that alone); paint starts flat and wrap with both. `look` is what the faces in Wrap show: own (the picture), checker (squares) or stretch (how far each pulls it); nothing can be painted with the last two. `subject` picks what wears it, as in bitmap.preview, whose camera this is too: `side` looks at one side of it and shows all of it again, then `yaw` and `pitch` (radians) and `zoom` (times the framing distance, 0.05 to 5) turn it. `tag` opens the page on a bitmap of the open map. `in_front` says whether the page was drawn in the last frame with a picture on it; `side` is null for a camera that was turned",
-    r#"{"tag?":"string (bitm:<path> or the path)","view?":"paint|wrap|make","sides?":"flat|both|model","look?":"own|checker|stretch","subject?":"auto|first|sphere|cube|plane|<user tag>","side?":"three_quarter|front|back|left|right|top","yaw?":"number","pitch?":"number","zoom?":"number"}"#,
-    r#"{"tag":"string","image":"integer","copy":"integer","view":"paint|wrap|make","sides":"flat|both|model","look":"own|checker|stretch","subject":"{kind:shape,shape}|{kind:user,tag}","side":"string|null","yaw":"number","pitch":"number","zoom":"number","in_front":"boolean"}"#,
+    "What the Picture page shows of the picture in front, or show something else: for a capture with `shell.capture`, which has it from the next frame. With no params it is only read. `view` paint is the picture to paint on, wrap has how what wears it lies on it over the picture, and make has pictures made. `sides`, of paint and of wrap each on its own, is flat (the picture alone), both (what wears it beside it) or model (that alone); paint starts flat and wrap with both. `look` is what the faces in Wrap show: own (the picture), checker (squares) or stretch (how far each pulls it); nothing can be painted with the last two. `subject` picks what wears it, as in bitmap.preview, whose camera this is too: `side` looks at one side of it and shows all of it again, then `yaw` and `pitch` (radians) and `zoom` (times the framing distance, 0.05 to 5) turn it. `way` has the object that wears it as it is seen in one of the ways of pixels.seen, and `player` says who holds it there; `way` is null on a shape or a surface of the level. `tag` opens the page on a bitmap of the open map. `in_front` says whether the page was drawn in the last frame with a picture on it; `side` is null for a camera that was turned",
+    r#"{"tag?":"string (bitm:<path> or the path)","view?":"paint|wrap|make","sides?":"flat|both|model","look?":"own|checker|stretch","subject?":"auto|first|sphere|cube|plane|<user tag>","way?":"hands|held|ground|far","player?":"integer","side?":"three_quarter|front|back|left|right|top","yaw?":"number","pitch?":"number","zoom?":"number"}"#,
+    r#"{"tag":"string","image":"integer","copy":"integer","view":"paint|wrap|make","sides":"flat|both|model","look":"own|checker|stretch","subject":"{kind:shape,shape}|{kind:user,tag}","way":"hands|held|ground|far|null","side":"string|null","yaw":"number","pitch":"number","zoom":"number","in_front":"boolean"}"#,
     r#"{"view":"wrap","look":"checker","side":"left"}"#,
 );
 const PREVIEW: MethodDef = def(
     m::BITMAP_PREVIEW,
-    "The Pixels bench's 3D preview: the document (edits included, alpha ignored) wrapped on an object of the shown map that draws the bitmap, or on a shape. `users` are the objects whose render model has a material whose shader names the bitmap (bitmap, shader, render model, object), objects first, then render models no object draws, then the level's surfaces (`surface`, the BSP's tag with the shader's path behind a `#`); the first 64 of `users_total`. `subject` picks what is drawn: a user's tag, `sphere`, `cube` or `plane`, `first` (the first user, else the plane) or `auto` (the default: the user the bitmap was opened from, else the bench's last pick for it, else the first); `why` says how an unpicked subject was chosen. `from` (tags as `group:path`, nearest first) stands in for the frame chain the bitmap was opened along: the object, its render model or one of its shaders picks that user. The pick and the mode are the bench's too. `mode` `mapping` (the default) draws the draft's colour on every face of a material that names it, lit from the eye; `shaded` puts it in the slot it fills (`slot`: base, detail, bump or other, from the bitmap's usage and name), bump maps as tangent-space normals, under a key light. `look` `checker` draws squares in the bitmap's place and `stretch` colours each face by how wide the bitmap's pixels are on it (red wider than usual, blue narrower), both unlit; `lies` says it in numbers: the faces that show it, the pieces they hang together in, and the widest and narrowest its pixels are against the usual 1, and in `shared` what of it is worn in more places than one (`faces`; `all` of them; `most` places of one dot; `sides` when they are the two sides of a mirrored thing), null on ground it repeats over; with `at`, a pixel of it, `at` there has every place that is worn (nine at most). Neither mode is the game's material program: `rendered` says why that is not offered, `limits` what the mode leaves out. `yaw`, `pitch` (radians) and `zoom` (times the framing distance) turn the camera; `out` writes the picture as a PNG (outside Git). Drawn on the CPU, so it needs no GPU; faces of other materials keep their own base maps. `painted` counts the triangles of the materials that name the bitmap, `covered` the pixels the subject covers. With no map open there are no users and the shapes draw",
-    r#"{"tag?":"string (bitm:<path>; opened in Pixels when it is not the document)","subject?":"auto|first|sphere|cube|plane|<user tag>","mode?":"mapping|shaded","look?":"own|checker|stretch","at?":"[x, y] (a pixel)","from?":"string|[string] (group:path, nearest first)","yaw?":"number","pitch?":"number","zoom?":"number","size?":"[w, h] (16 to 2048, default [480, 360])","out?":"string (a PNG path outside Git)"}"#,
-    r#"{"tag":"string","subject":"{kind:shape,shape}|{kind:user,tag}","why":"string|null","from":"[string]","mode":"mapping|shaded","look":"own|checker|stretch","lies":"{faces,pieces,widest,narrowest,shared:{faces,all,most,sides,words}|null,at?:[{face,at}]}|{why}|null","renderer":"cpu-mapping|cpu-shaded","slot":"{role:base|detail|bump|other,usage:string|null,applied,how}","rendered":"{available:false,why}","limits":"[string]","users":"[{tag,group,name,model,materials,shaders,surface}]","users_total":"integer","shapes":"[string]","width":"integer","height":"integer","triangles":"integer","painted":"integer","covered":"integer","notes":"[string]","file?":"string","sha":"string (the picture's FNV-1a hash)"}"#,
+    "The Pixels bench's 3D preview: the document (edits included, alpha ignored) wrapped on an object of the shown map that draws the bitmap, or on a shape. `users` are the objects whose render model has a material whose shader names the bitmap (bitmap, shader, render model, object), objects first, then render models no object draws, then the level's surfaces (`surface`, the BSP's tag with the shader's path behind a `#`); the first 64 of `users_total`. `subject` picks what is drawn: a user's tag, `sphere`, `cube` or `plane`, `first` (the first user, else the plane) or `auto` (the default: the user the bitmap was opened from, else the bench's last pick for it, else the first); `why` says how an unpicked subject was chosen. `way` has the object as it is seen in one of the ways of pixels.seen (your hands, someone else's, on the ground, from far), and `player` says who holds it there. `from` (tags as `group:path`, nearest first) stands in for the frame chain the bitmap was opened along: the object, its render model or one of its shaders picks that user. The pick and the mode are the bench's too. `mode` `mapping` (the default) draws the draft's colour on every face of a material that names it, lit from the eye; `shaded` puts it in the slot it fills (`slot`: base, detail, bump or other, from the bitmap's usage and name), bump maps as tangent-space normals, under a key light. `look` `checker` draws squares in the bitmap's place and `stretch` colours each face by how wide the bitmap's pixels are on it (red wider than usual, blue narrower), both unlit; `lies` says it in numbers: the faces that show it, the pieces they hang together in, and the widest and narrowest its pixels are against the usual 1, and in `shared` what of it is worn in more places than one (`faces`; `all` of them; `most` places of one dot; `sides` when they are the two sides of a mirrored thing), null on ground it repeats over; with `at`, a pixel of it, `at` there has every place that is worn (nine at most). Neither mode is the game's material program: `rendered` says why that is not offered, `limits` what the mode leaves out. `yaw`, `pitch` (radians) and `zoom` (times the framing distance) turn the camera; `out` writes the picture as a PNG (outside Git). Drawn on the CPU, so it needs no GPU; faces of other materials keep their own base maps. `painted` counts the triangles of the materials that name the bitmap, `covered` the pixels the subject covers. With no map open there are no users and the shapes draw",
+    r#"{"tag?":"string (bitm:<path>; opened in Pixels when it is not the document)","subject?":"auto|first|sphere|cube|plane|<user tag>","way?":"hands|held|ground|far","player?":"integer","mode?":"mapping|shaded","look?":"own|checker|stretch","at?":"[x, y] (a pixel)","from?":"string|[string] (group:path, nearest first)","yaw?":"number","pitch?":"number","zoom?":"number","size?":"[w, h] (16 to 2048, default [480, 360])","out?":"string (a PNG path outside Git)"}"#,
+    r#"{"tag":"string","subject":"{kind:shape,shape}|{kind:user,tag}","why":"string|null","way":"hands|held|ground|far|null","from":"[string]","mode":"mapping|shaded","look":"own|checker|stretch","lies":"{faces,pieces,widest,narrowest,shared:{faces,all,most,sides,words}|null,at?:[{face,at}]}|{why}|null","renderer":"cpu-mapping|cpu-shaded","slot":"{role:base|detail|bump|other,usage:string|null,applied,how}","rendered":"{available:false,why}","limits":"[string]","users":"[{tag,group,name,model,materials,shaders,surface}]","users_total":"integer","shapes":"[string]","width":"integer","height":"integer","triangles":"integer","painted":"integer","covered":"integer","notes":"[string]","file?":"string","sha":"string (the picture's FNV-1a hash)"}"#,
     r#"{"subject":"cube","mode":"shaded","yaw":0.6,"out":"$OUT/preview.png"}"#,
 );
 
 impl Provider for Pixels {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![IMPORT, STROKE, LAYER, MIPS, SAVE, RENAME, KEEP, VIEW, stripe::STRIPE, PREVIEW]
+        vec![IMPORT, STROKE, LAYER, MIPS, SAVE, RENAME, KEEP, VIEW, stripe::STRIPE, seen::SEEN, PREVIEW]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -116,6 +117,7 @@ impl Provider for Pixels {
             m::PIXELS_KEEP => keep(app, &p),
             m::PIXELS_VIEW => view(app, &p),
             m::PIXELS_STRIPE => stripe::stripe(app, &p),
+            m::PIXELS_SEEN => seen::seen(app, &p),
             m::BITMAP_PREVIEW => preview(app, &p),
             _ => return None,
         })
@@ -650,7 +652,10 @@ fn view(app: &mut App, p: &P) -> Reply {
     let look = p.opt_str("look")?.map(look_of).transpose()?;
     let side = p.opt_str("side")?;
     let side = side.map(|s| Preset::parse(s).ok_or_else(|| bad(format!("side {s:?}: {}", Preset::ALL.map(Preset::id).join(", "))))).transpose()?;
-    let orbit = turned(side.map_or(app.bitmap_preview.orbit, Orbit::from), p, 5.0)?;
+    let way = seen::way_of(p)?;
+    // One side of it as it is seen that way, or the usual look at that.
+    let orbit = side.map(Orbit::from).or(way.map(|(_, orbit)| orbit));
+    let orbit = turned(orbit.unwrap_or(app.bitmap_preview.orbit), p, 5.0)?;
     let tag = match p.opt_str("tag")?.map(tag_text) {
         Some(tag) => {
             let id = tag_api::find_tag(app.shown_tags(), &tag);
@@ -669,9 +674,10 @@ fn view(app: &mut App, p: &P) -> Reply {
     let users = app.bitmap_users(&tag).unwrap_or_default();
     match p.opt_str("subject")?.map(|s| subject_of(&users, s)).transpose()? {
         Some(Some(subject)) => app.bitmap_preview.pick(&tag, subject),
-        Some(None) => app.bitmap_preview.chosen = None,
+        Some(None) => app.bitmap_preview.on(None),
         None => {}
     }
+    seen::show(app, p, way.map(|(way, _)| way))?;
     app.bitmap_preview.orbit = orbit;
     let page = &mut app.pixels.page;
     page.view = to.unwrap_or(page.view);
@@ -688,12 +694,33 @@ fn view(app: &mut App, p: &P) -> Reply {
         "sides": page.sides().id(),
         "look": page.look.id(),
         "subject": app.bitmap_preview_subject(&users).json(),
+        "way": app.bitmap_way(&users).map(Way::id),
         "side": Preset::of(&orbit).map(Preset::id),
         "yaw": orbit.yaw,
         "pitch": orbit.pitch,
         "zoom": orbit.zoom,
         "in_front": page.is_in_front(),
     }))
+}
+
+/// How large a picture is asked for.
+fn size_of(p: &P, usual: [u32; 2]) -> Result<[u32; 2], RpcError> {
+    let Some(v) = p.get("size") else { return Ok(usual) };
+    let a = v.as_array().filter(|a| a.len() == 2);
+    match a.map(|a| (a[0].as_u64(), a[1].as_u64())) {
+        Some((Some(w), Some(h))) if (16..=2048).contains(&w) && (16..=2048).contains(&h) => Ok([w as u32, h as u32]),
+        _ => Err(bad("size: [w, h], each 16 to 2048")),
+    }
+}
+
+/// Writes a picture at `file`, which is outside Git.
+fn write_png(file: &str, png: &[u8]) -> Result<(), RpcError> {
+    let path = Path::new(file);
+    super::docs::outside_git(path)?;
+    if let Some(parent) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(parent).map_err(|e| err(code::FAILED, format!("{}: {e}", parent.display())))?;
+    }
+    std::fs::write(path, png).map_err(|e| err(code::FAILED, format!("{file}: {e}")))
 }
 
 fn look_of(id: &str) -> Result<Look, RpcError> {
@@ -719,19 +746,12 @@ fn preview(app: &mut App, p: &P) -> Reply {
         app.bitmap_preview.from = Some(one.or(many).ok_or_else(|| bad("from: a tag or a list of tags (group:path)"))?);
     }
     if let Some(s) = p.opt_str("subject")? {
-        app.bitmap_preview.chosen = subject_of(&users, s)?;
+        let subject = subject_of(&users, s)?;
+        app.bitmap_preview.on(subject);
     }
+    seen::show(app, p, seen::way_of(p)?.map(|(way, _)| way))?;
     app.bitmap_preview.orbit = turned(app.bitmap_preview.orbit, p, 20.0)?;
-    let size = match p.get("size") {
-        None => [480, 360],
-        Some(v) => {
-            let a = v.as_array().filter(|a| a.len() == 2);
-            match a.map(|a| (a[0].as_u64(), a[1].as_u64())) {
-                Some((Some(w), Some(h))) if (16..=2048).contains(&w) && (16..=2048).contains(&h) => [w as u32, h as u32],
-                _ => return Err(bad("size: [w, h], each 16 to 2048")),
-            }
-        }
-    };
+    let size = size_of(p, [480, 360])?;
     let look = match p.opt_str("look")? {
         None => Look::Own,
         Some(l) => look_of(l)?,
@@ -744,6 +764,7 @@ fn preview(app: &mut App, p: &P) -> Reply {
         "tag": tag,
         "subject": shown.subject.json(),
         "why": shown.why,
+        "way": app.bitmap_way(&users).map(Way::id),
         "from": app.bitmap_preview_from(),
         "mode": shown.mode.id(),
         "look": look.id(),
@@ -764,12 +785,7 @@ fn preview(app: &mut App, p: &P) -> Reply {
         "sha": fnv(&pic.rgba),
     });
     if let Some(file) = p.opt_str("out")? {
-        let path = Path::new(file);
-        super::docs::outside_git(path)?;
-        if let Some(parent) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
-            std::fs::create_dir_all(parent).map_err(|e| err(code::FAILED, format!("{}: {e}", parent.display())))?;
-        }
-        std::fs::write(path, &png).map_err(|e| err(code::FAILED, format!("{file}: {e}")))?;
+        write_png(file, &png)?;
         out["file"] = json!(file);
     }
     Ok(out)

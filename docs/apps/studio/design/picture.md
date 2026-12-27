@@ -46,8 +46,8 @@ Switch: none.
 | D | Decal | Puts a mark on: a number, a stripe, an emblem. Corners bend it to the panel |
 | T, P | Text, line | |
 
-`[` and `]` change the size, ⇧ with them the soft edge, 1 to 0 the flow, X
-swaps the two colours. The eight brushes and any picture dropped on the brush
+`[` and `]` change the size, ⇧ with them the soft edge, 1 to 0 the flow (over
+the model, 1 to 4 are [the ways it is seen](#everywhere-it-is-seen)), X swaps the two colours. The eight brushes and any picture dropped on the brush
 are in its list. A pen on a tablet paints as a mouse does, at the flow that is
 set: the window library (winit 0.30) says how hard a trackpad is pressed and
 nothing of a pen.
@@ -88,6 +88,35 @@ name: see-through, shine, or team colour.
 | **Both sides wear these dots** | At the foot of the model: where else the dot under the pointer is worn, and with the pointer on neither side, whether the picture is worn in more places than one. Every other place that wears the dot has a ring too. The pointer on these words outlines all that has another like it |
 | The bar between | Gives either side more room. A double click halves them |
 | A mark that is not put down | Is on the picture, so **Model** has both sides until it is |
+
+## Everywhere it is seen
+
+Under the page while an object wears the picture. A weapon has four cards;
+another object has the last two, **As it stands** and **From far**.
+
+```text
+ 1 weapon, 2 models, 2 pictures                                   Hands [Spartan]
++------------------+ +------------------+ +------------------+ +------------------+
+|                  | |                  | |                  | |                  |
++------------------+ +------------------+ +------------------+ +------------------+
+| In your hands    | | Held by someone  | | On the ground    | | From far         |
+| 2,390 faces, the | | 1,222 faces, the | | 1,222 faces, the | | 140 faces, its   |
+| same picture     | | same picture     | | same picture     | | own picture      |
++------------------+ +------------------+ +------------------+ +------------------+
+```
+
+| Does | How |
+|---|---|
+| Shows what is painted | Each card is a picture of it with the paint on, a frame or two behind the brush |
+| Paints on it as it is there | A press on the card, or 1 to 4 with the pointer on the model: the page has it that way, held as it is held |
+| Changes who holds it | **Hands**, when more than one can |
+| Says what is missing | A yellow line: no hands, or no way of holding it |
+
+`api::models::seen` reads them once, on a worker: the first-person model in
+its rest clip, the weapon in the hand of the player's unit, the model by
+itself, and its sections for the furthest distance. `app::bitmap_preview::ways`
+draws them on the CPU, so paint that no map has yet is on them. What only the
+level wears has no such cards.
 
 ## A stripe
 
@@ -165,6 +194,7 @@ paint.
 | For | Uses |
 |---|---|
 | A stripe | `pixels.stripe` |
+| Everywhere it is seen | `pixels.seen`, and `way` of `pixels.view` and `bitmap.preview` |
 | Painting | `bitmap.paint`, `bitmap.fill`, `bitmap.move`, `bitmap.turn`, `bitmap.adjust` |
 | Its size and kind | `bitmap.image.resize`, `bitmap.reshape`, `bitmap.read` |
 | In and out | `bitmap.import`, `bitmap.export`, `clipboard.copy`, `clipboard.paste` |

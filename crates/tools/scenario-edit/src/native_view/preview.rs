@@ -243,6 +243,37 @@ pub fn render_model<R: Read + Seek>(
     finish(map, files, mode, mode, built.model, &geo)
 }
 
+/// The render model `mode` as it is drawn from furthest away, each region's
+/// permutation of `picked` (its first without one). `None` when nothing of it
+/// has a copy for far away.
+pub fn from_far<R: Read + Seek>(
+    map: &mut Map<R>,
+    files: &mut ResourceFiles,
+    mode: TagId,
+    picked: &[(String, String)],
+) -> Result<Option<Piece>, String> {
+    let mut geo = RenderModelGeometry::read(map, mode, &mut Files(files)).map_err(|e| e.to_string())?;
+    let mut other = false;
+    for region in &mut geo.regions {
+        let name = region.name.clone().unwrap_or_default();
+        let pick = picked.iter().find(|(r, _)| *r == name).map(|(_, p)| p.clone());
+        for (k, p) in region.permutations.iter_mut().enumerate() {
+            let far = p.lod_sections.iter().flatten().next().copied();
+            let Some((near, far)) = p.best_section().zip(far) else { continue };
+            p.lod_sections = [None; 6];
+            p.lod_sections[5] = Some(far);
+            let drawn = pick.as_ref().map_or(k == 0, |pick| p.name.as_ref() == Some(pick));
+            other |= drawn && near != far;
+        }
+    }
+    if !other {
+        return Ok(None);
+    }
+    let picks: Vec<_> = picked.iter().map(|(region, p)| (region.clone(), Some(p.clone()))).collect();
+    let built = picked_model(&mut geo, &picks)?;
+    finish(map, files, mode, mode, built.model, &geo).map(Some)
+}
+
 /// One region of a render model as Studio's Model tab lists it: its name
 /// and its permutations' names, in the tag's order (an unnamed one reads
 /// `region <n>` or `permutation <n>`).
@@ -550,6 +581,16 @@ fn bound_base_map<R: Read + Seek>(
             let surface = tags::Image::read(map, bitmap, frame).ok()?;
             (surface.format != tags::PixelFormat::P8Bump).then_some((bitmap, frame))
         })
+}
+
+/// The bitmap that gives the surface of shader `shader` its colour, and
+/// which of its images: what a [`Piece`] is drawn with.
+pub fn base_map_of<R: Read + Seek>(map: &mut Map<R>, shader: TagId) -> Option<(TagId, usize)> {
+    if let Some(id) = load::base_map(map, shader) {
+        return Some((id, 0));
+    }
+    let mut library = tags_material::ShaderLibrary::read(map).ok()?;
+    bound_base_map(map, &mut library, shader)
 }
 
 /// What the preview reads of a material's shader to judge whether its

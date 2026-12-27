@@ -456,6 +456,51 @@ fn the_preview_needs_a_document() {
     assert_eq!(code_of(api.call(&mut app, m::BITMAP_PREVIEW, json!({}))), code::NO_DOCUMENT);
 }
 
+/// The kit's weapon, whose own model is what whoever holds it sees too, in a
+/// level with nobody in it.
+#[test]
+fn what_wears_the_picture_is_seen_every_way_with_the_paint_on_it() {
+    const WEAPON: &str = r"objects\weapons\multiplayer\pogo\unsc\pogo_unsc";
+    let t = Temp::new("pixels-seen");
+    let mut app = App::new();
+    app.set_data_root(t.path("data"));
+    let mut api = Api::new();
+    std::fs::create_dir_all(t.path("out")).unwrap();
+    super::super::models::tests::open_court(&mut app, &t.path("court.map"), &super::super::models::tests::with_first_person());
+    let file = t.path("out/seen.png");
+    let ask = json!({"tag": format!("bitm:{WEAPON}"), "size": [96, 64], "out": file});
+    let v = call(&mut api, &mut app, m::PIXELS_SEEN, ask.clone());
+    assert_eq!((&v["object"], &v["way"]), (&json!(format!("weap:{WEAPON}")), &json!("ground")), "{v}");
+    assert_eq!((&v["models"], &v["pictures"]), (&json!(1), &json!(1)));
+    let way = |n: usize| v["ways"][n].clone();
+    assert_eq!([0, 1, 2, 3].map(|n| way(n)["way"].clone()), ["hands", "held", "ground", "far"]);
+    assert_eq!((&way(0)["wears"], &way(0)["at"]), (&json!("same"), &json!([0, 0])));
+    assert_eq!((&way(2)["wears"], &way(2)["at"]), (&json!("same"), &json!([100, 0])));
+    assert!(way(0)["lacks"].is_string(), "the level has no hands");
+    assert!(way(1)["why"].is_string() && way(3)["why"].is_string(), "{v}");
+    assert_eq!(v["players"][0]["on"], true);
+    let was = std::fs::read(&file).unwrap();
+
+    // Paint that is not saved is on every one of them.
+    call(&mut api, &mut app, m::PIXELS_STROKE, json!({"op": "brush", "points": [[2.0, 2.0]], "size": 400, "hardness": 1, "color": "#ff00ff"}));
+    call(&mut api, &mut app, m::PIXELS_SEEN, ask);
+    assert_ne!(std::fs::read(&file).unwrap(), was);
+
+    // One of them is on the page until another thing is.
+    let size = json!([96, 72]);
+    let ground = call(&mut api, &mut app, m::BITMAP_PREVIEW, json!({"size": size}));
+    let hands = call(&mut api, &mut app, m::BITMAP_PREVIEW, json!({"way": "hands", "size": size}));
+    assert_eq!((&ground["way"], &hands["way"]), (&json!("ground"), &json!("hands")));
+    assert!(hands["sha"] != ground["sha"] && hands["painted"].as_u64() > Some(0));
+    assert_eq!(hands["lies"]["faces"], way(0)["faces"]);
+    assert_eq!(call(&mut api, &mut app, m::PIXELS_VIEW, json!({}))["way"], "hands");
+    assert_eq!(call(&mut api, &mut app, m::PIXELS_VIEW, json!({"subject": "cube"}))["way"], Value::Null);
+    assert_eq!(call(&mut api, &mut app, m::PIXELS_VIEW, json!({"way": "ground"}))["way"], "ground");
+    for bad in [json!({"way": "held"}), json!({"way": "far"}), json!({"way": "above"}), json!({"player": 9})] {
+        assert_eq!(code_of(api.call(&mut app, m::PIXELS_VIEW, bad.clone())), code::INVALID_PARAMS, "{bad}");
+    }
+}
+
 #[test]
 fn switching_pixels_tags_preserves_off_map_layers_size_and_undo() {
     let (t, mut app, mut api) = opened("pixels-switch");

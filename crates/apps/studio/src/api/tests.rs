@@ -1279,7 +1279,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         // The grip's Draft draws the weapon's first-person model: the map
         // holds the stick in a render model that loads (the kit's copied
         // view names the fixture's invented models, which do not).
-        m::MODEL_GRIP_DRAFT => {
+        m::MODEL_GRIP_DRAFT | m::PIXELS_SEEN => {
             super::models::tests::open_court(app, &t.path("court.map"), &super::models::tests::with_first_person());
         }
         // The sweep's invented kit (a biped, four weapons), as court.map;

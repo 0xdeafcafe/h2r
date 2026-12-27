@@ -132,7 +132,7 @@ pub(super) fn stripe(app: &mut App, p: &P) -> Reply {
     let users = app.bitmap_users(&tag).unwrap_or_default();
     match p.opt_str("subject")?.map(|s| subject_of(&users, s)).transpose()? {
         Some(Some(subject)) => app.bitmap_preview.pick(&tag, subject),
-        Some(None) => app.bitmap_preview.chosen = None,
+        Some(None) => app.bitmap_preview.on(None),
         None => {}
     }
     let skin = app.bitmap_skin_now().map_err(|why| err(code::REFUSED, format!("what wears it takes no paint: {why}")))?;

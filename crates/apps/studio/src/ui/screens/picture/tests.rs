@@ -60,14 +60,19 @@ fn click(h: &mut Headless, app: &mut App, on: &str) {
 
 /// The map open with its floor in front, once it has read.
 fn opened(dir: &Temp) -> (App, Headless) {
-    let (mut app, ..) = tag_tests::app_with_registry(&dir.0, fixture::fixture_with_textured_bsp(), tags::registry::Registry::builtin());
+    opened_on(dir, fixture::fixture_with_textured_bsp(), FLOOR)
+}
+
+/// `map` open with its picture `name` in front, once it has read.
+fn opened_on(dir: &Temp, map: Vec<u8>, name: &str) -> (App, Headless) {
+    let (mut app, ..) = tag_tests::app_with_registry(&dir.0, map, tags::registry::Registry::builtin());
     let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
     let mut actions = Vec::new();
-    open_tag(&mut app, BITM, FLOOR, &mut actions);
+    open_tag(&mut app, BITM, name, &mut actions);
     for action in actions {
         app.dispatch(action);
     }
-    let tag = tag_api::find_tag(app.shown_tags(), &format!("bitm:{FLOOR}")).unwrap();
+    let tag = tag_api::find_tag(app.shown_tags(), &format!("bitm:{name}")).unwrap();
     assert_eq!(front(&app, app.front_page()), Some(Front::Picture(tag)));
     for _ in 0..200 {
         frames(&mut h, &mut app, 1);
@@ -780,6 +785,54 @@ fn a_new_picture_is_painted_from_nothing_and_kept_in_its_package() {
     assert!(tag.contains("_wet") && tag != own.tag, "{tag}");
     assert_eq!(app.pixels.tag.as_deref(), Some(tag.as_str()));
     assert!(h.scene.find(SHEET).is_ok() && !app.doc_dirty(doc));
+}
+
+/// The kit's weapon, in a level with nobody in it.
+#[test]
+fn a_weapon_is_under_the_page_everywhere_it_is_seen_and_a_press_paints_on_it_there() {
+    use crate::api::models::seen::Way;
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("seen");
+    let name = r"objects\weapons\multiplayer\pogo\unsc\pogo_unsc";
+    let (mut app, mut h) = opened_on(&dir, crate::api::models::tests::with_first_person(), name);
+    let card = |way: &str| format!("pane-picture-seen>###picture-seen-{way}");
+    for _ in 0..200 {
+        frames(&mut h, &mut app, 1);
+        if h.scene.find(&card("ground")).is_ok() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    for way in Way::ALL {
+        assert!(h.scene.find(&card(way.id())).is_ok(), "{way:?}");
+    }
+    let way = |app: &mut App| {
+        let users = app.bitmap_users(&format!("bitm:{name}")).unwrap();
+        app.bitmap_way(&users)
+    };
+    assert_eq!((way(&mut app), app.pixels.page.sides()), (Some(Way::Ground), Sides::Flat));
+    click(&mut h, &mut app, &card("hands"));
+    assert_eq!((way(&mut app), app.pixels.page.sides()), (Some(Way::Hands), Sides::Both));
+    assert!(h.scene.find(WORN).is_ok());
+    // Nobody is there to hold it.
+    click(&mut h, &mut app, &card("held"));
+    assert_eq!(way(&mut app), Some(Way::Hands));
+    // Over the model, 3 is its third way.
+    step(&mut h, &mut app, &Step::Move(WORN.into()));
+    frames(&mut h, &mut app, 2);
+    step(&mut h, &mut app, &Step::Key(Key::Key3, 1));
+    frames(&mut h, &mut app, 2);
+    assert_eq!(way(&mut app), Some(Way::Ground));
+}
+
+/// The floor is the level's own: it is seen in one place.
+#[test]
+fn what_only_the_level_wears_has_no_other_ways() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("seen-floor");
+    let (app, h) = opened(&dir);
+    assert!(!app.bitmap_has_ways());
+    assert!(h.scene.find("pane-picture-seen").is_err());
 }
 
 #[test]

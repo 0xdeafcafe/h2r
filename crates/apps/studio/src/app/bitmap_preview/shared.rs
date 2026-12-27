@@ -139,7 +139,7 @@ mod tests {
                 .collect(),
             positions,
             uvs,
-            normals: Vec::new(),
+            ..Mesh::default()
         };
         Skin::new(&mesh, &[0], [64, 64]).unwrap()
     }

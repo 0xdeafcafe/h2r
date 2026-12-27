@@ -59,14 +59,17 @@ use super::art_reads::Got;
 use super::map_pack::Picture;
 use super::model_view::{self, Orbit, raster::Canvas};
 use super::tag_browse::AnyMap;
+use crate::api::models::seen::Way;
 
 mod bands;
 mod shading;
 mod shared;
 mod skin;
-pub use shading::{Mode, RENDERED_UNAVAILABLE, Role, role_json, role_of};
+mod ways;
 pub(crate) use bands::{CM, Striped};
+pub use shading::{Mode, RENDERED_UNAVAILABLE, Role, role_json, role_of};
 pub(crate) use skin::{Marked, Met, Skin};
+pub(crate) use ways::{Sight, Ways, looks};
 
 /// The picture's background (sRGB 0..1): the Model tab's.
 pub const BACKGROUND: [f64; 3] = model_view::BACKGROUND;
@@ -287,10 +290,15 @@ pub struct Mesh {
     pub uvs: Vec<[f32; 2]>,
     pub normals: Vec<[f32; 3]>,
     pub triangles: Vec<([u32; 3], Option<u16>)>,
+    /// The box of what is looked at, when more is there: whoever holds it.
+    front: Option<([f32; 3], [f32; 3])>,
 }
 
 impl Mesh {
     fn bounds(&self) -> Option<([f32; 3], [f32; 3])> {
+        if self.front.is_some() {
+            return self.front;
+        }
         let mut it = self.positions.iter();
         let first = *it.next()?;
         Some(it.fold((first, first), |(lo, hi), p| {
@@ -383,7 +391,7 @@ pub fn piece_mesh(piece: &Piece) -> Mesh {
         positions: model.vertices.iter().map(|v| v.position).collect(),
         uvs: model.vertices.iter().map(|v| v.uv).collect(),
         normals: model.vertices.iter().map(|v| v.normal).collect(),
-        triangles: Vec::new(),
+        ..Mesh::default()
     };
     for d in model.draws.iter().chain(&model.transparents) {
         let first = d.first_index as usize;
@@ -404,6 +412,7 @@ fn surface_mesh(s: Surface) -> Mesh {
         uvs: s.uvs,
         normals: s.normals,
         triangles: s.triangles.into_iter().map(|(t, m)| (t, Some(m))).collect(),
+        front: None,
     }
 }
 
@@ -411,6 +420,8 @@ fn surface_mesh(s: Surface) -> Mesh {
 /// other materials have.
 pub struct Worn {
     pub mesh: Mesh,
+    /// The materials that show the picture.
+    painted: Vec<u16>,
     others: HashMap<u16, Image>,
     /// The bone that moves each of the mesh's places the most, and what the
     /// model calls each bone. A surface of the level has none.
@@ -419,7 +430,7 @@ pub struct Worn {
 }
 
 impl Worn {
-    fn of_piece(piece: &Piece) -> Self {
+    fn of_piece(piece: &Piece, painted: Vec<u16>) -> Self {
         let model = &piece.model;
         let others = model
             .base_materials()
@@ -430,6 +441,7 @@ impl Worn {
         };
         Self {
             mesh: piece_mesh(piece),
+            painted,
             others: others.collect(),
             bones: model.model.vertices.iter().map(most).collect(),
             names: piece.node_names.clone(),
@@ -494,28 +506,29 @@ pub fn render(
     orbit: &Orbit,
     size: [u32; 2],
 ) -> Drawn {
-    render_in(mesh, painted, bitmap, others, None, orbit, size)
+    let camera = mesh.bounds().map(|b| orbit.camera(b, size));
+    render_in(mesh, painted, bitmap, others, None, camera, size)
 }
 
-/// [`render`], each triangle in its colour of `tints` when there are any.
+/// [`render`] through `camera` (none sees nothing), each triangle in its
+/// colour of `tints` when there are any.
 fn render_in(
     mesh: &Mesh,
     painted: &[u16],
     bitmap: Texels<'_>,
     others: &HashMap<u16, Texels<'_>>,
     tints: Option<&[[u8; 3]]>,
-    orbit: &Orbit,
+    camera: Option<Camera>,
     size: [u32; 2],
 ) -> Drawn {
     let mut canvas = Canvas::new(size, BACKGROUND);
-    let Some(bounds) = mesh.bounds() else {
+    let Some(camera) = camera else {
         return Drawn {
             canvas,
             triangles: 0,
             painted: 0,
         };
     };
-    let camera: Camera = orbit.camera(bounds, size);
     let (w, h) = (canvas.width as f32, canvas.height as f32);
     let aspect = w / h;
     let screen: Vec<Option<[f32; 3]>> = mesh
@@ -651,6 +664,12 @@ pub struct BitmapPreview {
     usage: Option<((GraphKey, String), Option<u16>)>,
     /// The user last read, by its map and key.
     worn: Option<((GraphKey, String), Result<Arc<Worn>, String>)>,
+    /// How the object that is picked is seen, when that is not as it stands
+    /// by itself ([`App::bitmap_see`]).
+    way: Option<Way>,
+    /// Who holds it, once someone said.
+    player: Option<usize>,
+    ways: ways::Kept,
     /// What the document shows, and its pixels in one piece, with how often
     /// they changed.
     flat: Option<(Flat, Vec<u8>)>,
@@ -670,6 +689,7 @@ struct Stamp {
     map: GraphKey,
     tag: String,
     subject: Subject,
+    seen: Option<(Way, Option<usize>)>,
     mode: Mode,
     look: Look,
     changes: u64,
@@ -682,17 +702,33 @@ impl BitmapPreview {
     /// Show `subject` on bitmap `tag`, and again the next time it opens.
     pub fn pick(&mut self, tag: &str, subject: Subject) {
         self.orbit.on = None;
+        self.way = None;
         self.picks.insert(tag.to_owned(), subject.clone());
         self.chosen = Some(subject);
+    }
+
+    /// Show `subject`, without keeping it for the next time; none lets
+    /// [`choose`] say.
+    pub fn on(&mut self, subject: Option<Subject>) {
+        self.orbit.on = None;
+        self.way = None;
+        self.chosen = subject;
     }
 
     /// A bitmap `tag` opens: nothing picked yet this visit, what the
     /// window last picked for it remembered, the API's `from` dropped.
     pub fn recall(&mut self, tag: &str) {
         self.orbit.on = None;
+        self.way = None;
         self.chosen = None;
         self.from = None;
         self.remembered = self.picks.get(tag).cloned();
+    }
+
+    /// The way its object is seen and who holds it there, when that is not as
+    /// it stands by itself.
+    fn seen_as(&self) -> Option<(Way, Option<usize>)> {
+        self.way.map(|way| (way, self.player))
     }
 
     /// `now` is what the document shows: its pixels that changed are taken
@@ -787,13 +823,11 @@ impl App {
         matches!(&self.bitmap_preview.users, Some(((m, t), _)) if *m == map && t == tag)
     }
 
-    /// Whether what the window's preview of bitmap `tag` needs is still
-    /// being read, on a worker. Asked each frame before
-    /// [`Self::bitmap_preview`], which then reads nothing itself.
-    pub(crate) fn bitmap_preview_waits(&mut self, tag: &str) -> bool {
-        let map = self.anim_graph_key(TagId::NULL);
-        let key = (map.clone(), tag.to_owned());
-        if !matches!(&self.bitmap_preview.users, Some((k, _)) if *k == key) {
+    /// Whether [`Self::bitmap_users`] of `tag` is still being read, on a
+    /// worker.
+    fn bitmap_users_wait(&mut self, tag: &str) -> bool {
+        if !self.bitmap_preview_users_known(tag) {
+            let key = (self.anim_graph_key(TagId::NULL), tag.to_owned());
             let want = tag.to_owned();
             let read = self.art_read(
                 &want,
@@ -804,6 +838,17 @@ impl App {
             // What goes wrong is said with the picture.
             let _ = self.keep_bitmap_users(key, read);
         }
+        false
+    }
+
+    /// Whether what the window's preview of bitmap `tag` needs is still
+    /// being read, on a worker. Asked each frame before
+    /// [`Self::bitmap_preview`], which then reads nothing itself.
+    pub(crate) fn bitmap_preview_waits(&mut self, tag: &str) -> bool {
+        if self.bitmap_users_wait(tag) {
+            return true;
+        }
+        let map = self.anim_graph_key(TagId::NULL);
         let users = self.bitmap_users(tag).unwrap_or_default();
         let Subject::User(name) = self.bitmap_preview_subject(&users) else {
             return false;
@@ -815,6 +860,9 @@ impl App {
         let Some(user) = users.into_iter().find(|u| u.key() == key.1) else {
             return false;
         };
+        if self.bitmap_preview.way.is_some() && user.surface.is_none() {
+            return self.bitmap_ways().is_none();
+        }
         let read = self.art_read(
             &key.1,
             |art| &mut art.worn,
@@ -913,13 +961,14 @@ impl App {
         user: &User,
     ) -> Result<impl FnOnce() -> Result<Worn, String> + Send + 'static + use<>, String> {
         let (map, tag, mode) = (self.shown_map()?, user.tag, user.mode);
-        let surface = user.surface.map(|bsp| (bsp, user.materials.clone()));
+        let (surface, painted) = (user.surface, user.materials.clone());
         Ok(move || {
             let (mut map, mut files) = map.open()?;
-            if let Some((bsp, materials)) = surface {
-                let surface = surface::read(&mut map, &mut files, bsp, &materials)?;
+            if let Some(bsp) = surface {
+                let surface = surface::read(&mut map, &mut files, bsp, &painted)?;
                 return Ok(Worn {
                     mesh: surface_mesh(surface),
+                    painted,
                     others: HashMap::new(),
                     bones: Vec::new(),
                     names: Vec::new(),
@@ -931,7 +980,7 @@ impl App {
                 let ctx = Context::read(&mut map).map_err(|e| format!("the map's tags: {e}"))?;
                 preview::object(&mut map, &ctx, &mut files, tag, None)?
             };
-            Ok(Worn::of_piece(&piece))
+            Ok(Worn::of_piece(&piece, painted))
         })
     }
 
@@ -1021,8 +1070,11 @@ impl App {
         self.bitmap_preview_choice(users).0
     }
 
-    /// What `user` is drawn as, read once per user.
+    /// What `user`, the subject, is drawn as, read once per user.
     fn bitmap_worn(&mut self, user: &User) -> Result<Arc<Worn>, String> {
+        if let Some(way) = self.bitmap_preview.way.filter(|_| user.surface.is_none()) {
+            return self.bitmap_ways_now()?.way(way).map(|s| s.worn.clone());
+        }
         let key = (self.anim_graph_key(TagId::NULL), user.key());
         if let Some((k, worn)) = &self.bitmap_preview.worn
             && *k == key
@@ -1079,6 +1131,7 @@ impl App {
             map: self.anim_graph_key(TagId::NULL),
             tag: tag.clone(),
             subject: subject.clone(),
+            seen: self.bitmap_preview.seen_as(),
             mode,
             look,
             changes: self.bitmap_preview.changes,
@@ -1122,17 +1175,18 @@ impl App {
             match worn {
                 Ok(worn) => {
                     let (mesh, others) = (&worn.mesh, worn.others());
+                    let camera = mesh.bounds().map(|b| o.camera(b, size));
                     drawn = Some(match mode {
                         Mode::Mapping => {
-                            render_in(mesh, &user.materials, bitmap, &others, tints, &o, size)
+                            render_in(mesh, &worn.painted, bitmap, &others, tints, camera, size)
                         }
                         Mode::Shaded => shading::render_shaded(
                             mesh,
-                            &user.materials,
+                            &worn.painted,
                             &role,
                             bitmap,
                             &others,
-                            &o,
+                            camera,
                             size,
                         ),
                     });
@@ -1145,21 +1199,16 @@ impl App {
         }
         let drawn = match (drawn, &subject) {
             (Some(d), _) => d,
-            (None, Subject::Shape(s)) => match mode {
-                Mode::Mapping => {
-                    let mesh = shape_mesh(*s);
-                    render_in(&mesh, &[], bitmap, &HashMap::new(), tints, &o, size)
+            (None, Subject::Shape(s)) => {
+                let (mesh, others) = (shape_mesh(*s), HashMap::new());
+                let camera = mesh.bounds().map(|b| o.camera(b, size));
+                match mode {
+                    Mode::Mapping => render_in(&mesh, &[], bitmap, &others, tints, camera, size),
+                    Mode::Shaded => {
+                        shading::render_shaded(&mesh, &[], &role, bitmap, &others, camera, size)
+                    }
                 }
-                Mode::Shaded => shading::render_shaded(
-                    &shape_mesh(*s),
-                    &[],
-                    &role,
-                    bitmap,
-                    &HashMap::new(),
-                    &o,
-                    size,
-                ),
-            },
+            }
             (None, Subject::User(_)) => unreachable!("a user drawn or fallen back to the plane"),
         };
         let covered = drawn.canvas.covered(BACKGROUND);
@@ -1486,6 +1535,7 @@ mod tests {
             uvs: vec![[0.5, 0.5]; 5],
             normals: Vec::new(),
             triangles: vec![([0, 1, 2], Some(0)), ([1, 3, 4], Some(1))],
+            front: None,
         };
         let red = [200u8, 0, 0, 255];
         let green = [0u8, 200, 0, 255];

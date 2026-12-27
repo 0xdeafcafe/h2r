@@ -453,18 +453,21 @@ impl App {
                 if let Some(user) = users.iter().find(|u| u.key() == *k)
                     && let Ok(read) = self.bitmap_worn(user)
                 {
-                    worn = Some((k.clone(), read, user.materials.clone()));
+                    worn = Some((k.clone(), read));
                 }
             }
         }
         // Another picture of the same thing is on other faces of it.
-        let on = worn.as_ref().map_or(shape.id(), |(k, ..)| k);
-        let name = format!("{tag} {on}");
+        let on = worn.as_ref().map_or(shape.id(), |(k, _)| k);
+        let mut name = format!("{tag} {on}");
+        if let (Some((way, player)), Some(_)) = (self.bitmap_preview.seen_as(), &worn) {
+            name = format!("{name} {} {player:?}", way.id());
+        }
         let key = (self.anim_graph_key(map::TagId::NULL), name, size);
         let job = move || {
             let skin = match worn {
-                Some((_, worn, materials)) => {
-                    let skin = Skin::new(&worn.mesh, &materials, size)?;
+                Some((_, worn)) => {
+                    let skin = Skin::new(&worn.mesh, &worn.painted, size)?;
                     skin.named(&worn.mesh, &worn.bones, &worn.names)
                 }
                 None => Skin::new(&shape_mesh(shape), &[], size)?,
@@ -520,8 +523,8 @@ mod tests {
         let mesh = Mesh {
             positions: [square(1.0), square(-1.0)].concat(),
             uvs: [[0.0, 1.0], [1.0, 1.0], [0.5, 0.0]].repeat(2),
-            normals: Vec::new(),
             triangles: vec![([0, 1, 2], Some(0)), ([3, 4, 5], Some(1))],
+            ..Mesh::default()
         };
         let orbit = Orbit {
             yaw: 0.0,
@@ -590,8 +593,8 @@ mod tests {
                 [f32::NAN, 0.0],
                 [9.0e5, 1.0],
             ],
-            normals: Vec::new(),
             triangles: vec![([0, 1, 2], Some(0))],
+            ..Mesh::default()
         };
         let mut wrong = mesh.clone();
         wrong.positions.extend(mesh.positions.clone());

@@ -13,6 +13,7 @@ mod layers;
 mod make;
 mod preview;
 mod see;
+mod seen;
 mod sheet;
 mod side;
 mod start;
@@ -429,7 +430,13 @@ impl Picture {
             off: self.off.as_deref().or(self.wrap.holds()),
         };
         if !self.sheet.busy() && !self.bands.busy() {
-            tools::keys(cx, &mut self.hand, &mut self.sheet, &mut self.bands, &how, &mut self.run);
+            // With the pointer on the thing the first numbers are the ways it
+            // is seen; everywhere else they are the brush's flow.
+            let on = cx.focused && self.wrap.under.is_some() && cx.app.bitmap_has_ways();
+            match on.then(|| seen::key(cx)).flatten() {
+                Some(way) => seen::show(cx.app, way),
+                None => tools::keys(cx, &mut self.hand, &mut self.sheet, &mut self.bands, &how, &mut self.run),
+            }
         }
         let foot = y + room[1];
         if sides != Sides::Flat {
@@ -604,6 +611,10 @@ impl Screen for Picture {
                 panes.push(pane);
             }
         }
+        // What only the level wears is seen where it is.
+        if app.bitmap_has_ways() {
+            panes.push(Pane::new("seen", "Everywhere it is seen", Icon::Show, Place::Foot));
+        }
         panes
     }
 
@@ -611,6 +622,7 @@ impl Screen for Picture {
         match place {
             Place::Right => Some("preview"),
             Place::Below => Some("layers"),
+            Place::Foot => Some("seen"),
             _ => None,
         }
     }
@@ -645,7 +657,8 @@ impl Screen for Picture {
                     self.at = to;
                 }
             }
-            "layers" | "colour" | "frames" => super::parts::words_in(cx.ui, "There is no picture yet"),
+            "seen" if self.state == State::Open => seen::draw(cx),
+            "layers" | "colour" | "frames" | "seen" => super::parts::words_in(cx.ui, "There is no picture yet"),
             _ => {
                 if let Some(entry) = at.tag().and_then(|tag| cx.app.shown_tags().tag(tag).cloned()) {
                     self.beside.draw(pane, cx, &entry);

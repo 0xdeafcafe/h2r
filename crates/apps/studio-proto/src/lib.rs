@@ -604,6 +604,7 @@ pub mod method {
     pub const PIXELS_KEEP: &str = "pixels.keep";
     pub const PIXELS_VIEW: &str = "pixels.view";
     pub const PIXELS_STRIPE: &str = "pixels.stripe";
+    pub const PIXELS_SEEN: &str = "pixels.seen";
     // The Pixels bench's 3D preview: the bitmap on an object that uses
     // it, or on a shape (api/pixels.rs, app/bitmap_preview.rs).
     pub const BITMAP_PREVIEW: &str = "bitmap.preview";
