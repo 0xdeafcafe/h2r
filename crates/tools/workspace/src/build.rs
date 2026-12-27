@@ -258,6 +258,9 @@ pub(crate) struct State {
     /// The package whose plants document each scenario has
     /// ([`crate::plants_item`]).
     pub(crate) plants: BTreeMap<TagKey, String>,
+    /// The package whose creatures document each scenario has
+    /// ([`crate::creatures_item`]).
+    pub(crate) creatures: BTreeMap<TagKey, String>,
 }
 
 impl State {
@@ -841,10 +844,11 @@ fn run(
         let held = crate::pogo_kit::Held::for_package(set, loaded);
         let mut ran = 0;
         // A level places the tags its package adds, wherever they are in the
-        // manifest: it runs after them, and its plants after it.
+        // manifest: it runs after them, and its plants and its creatures
+        // after it.
         let order = |(_, item): &(usize, &Item)| match item.kind {
             Kind::Level => 1,
-            Kind::Plants => 2,
+            Kind::Plants | Kind::Creatures => 2,
             _ => 0,
         };
         let mut items: Vec<_> = manifest.items.iter().enumerate().collect();

@@ -500,7 +500,8 @@ impl App {
 
     /// Write structure BSP `bsp` of the open map to `file` as a GLB. The
     /// map is read from its file on disk, so unsaved edits are not in it.
-    /// `opts` picks the collision geometry and the portals.
+    /// `opts` picks the collision geometry and the portals. The file of a
+    /// structure that is the disc's has the mark ([`super::disc_mark`]).
     pub fn export_structure(
         &mut self,
         file: &Path,
@@ -524,6 +525,7 @@ impl App {
         if let Some(why) = self.open_map_stays(Way::Export) {
             return Err(Refused(why));
         }
+        let of_the_disc = !self.structure_is_the_makers();
         let (mut map, mut raw, mut files) = timing::timed(&mut rows, "read", || {
             let map = source.open().map_err(|e| Failed(format!("reading the map: {e}")))?;
             let raw = scenario_edit::geometry::RawFiles::open(&source)
@@ -542,7 +544,10 @@ impl App {
             }
         })?;
         let bytes = timing::timed(&mut rows, "write", || {
-            let bytes = structure_import::glb::write(&out.scene).map_err(|e| Failed(e.to_string()))?;
+            let mut bytes = structure_import::glb::write(&out.scene).map_err(|e| Failed(e.to_string()))?;
+            if of_the_disc {
+                bytes = super::disc_mark::marked_glb(&bytes).map_err(Failed)?;
+            }
             std::fs::write(file, &bytes).map_err(|e| Failed(format!("{}: {e}", file.display())))?;
             Ok::<_, StructureError>(bytes)
         })?;

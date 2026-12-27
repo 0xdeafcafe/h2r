@@ -79,6 +79,32 @@ pub fn hall(bays: usize) -> Mass {
     m
 }
 
+/// [`hall`] with a niche 1 wide, 2 high and 0.8 deep in the wall of bay
+/// `at`, half a unit in from where that begins: a doorway to look at.
+pub fn doored(bays: usize, at: usize) -> Mass {
+    let mut m = hall(bays);
+    let x = BAY * at as f32;
+    // The bay's own wall, which has x to x + 2 and no other face in it.
+    m.skins.retain(|s| {
+        let p = s.points();
+        !p.iter()
+            .all(|p| p[1] == 0.0 && p[0] >= x && p[0] <= x + 2.0)
+    });
+    let (a, b, c, d) = (x + 0.5, x + 1.5, 2.0, 0.8);
+    let mut front = |x: [f32; 2], z: [f32; 2], y: f32| {
+        let ([p, q], [r, s]) = (x, z);
+        quad(&mut m, [[p, y, r], [q, y, r], [q, y, s], [p, y, s]]);
+    };
+    front([x, a], [0.0, 3.0], 0.0);
+    front([b, x + 2.0], [0.0, 3.0], 0.0);
+    front([a, b], [c, 3.0], 0.0);
+    front([a, b], [0.0, c], d);
+    quad(&mut m, [[a, 0.0, 0.0], [a, d, 0.0], [a, d, c], [a, 0.0, c]]);
+    quad(&mut m, [[b, d, 0.0], [b, 0.0, 0.0], [b, 0.0, c], [b, d, c]]);
+    quad(&mut m, [[a, d, c], [b, d, c], [b, 0.0, c], [a, 0.0, c]]);
+    m
+}
+
 /// A closed body 10 by 4 and 3 high from the origin, with two wings 3 wide on
 /// its far side: one at x 0 that ends at y 12, one at x 7 that ends at 9.
 pub fn comb() -> Mass {
@@ -142,6 +168,96 @@ pub fn flight(rises: &[f32], landing: bool) -> Mass {
             ],
         );
         z = top;
+    }
+    m
+}
+
+/// [`hall`] of three bays with a small box on its roof.
+pub fn crowned() -> Mass {
+    let mut m = hall(3);
+    // The roof is the last there.
+    m.skins.truncate(m.skins.len() - 2);
+    let (long, deep, z, top) = (3.0 * BAY, 6.0, 3.0, 4.0);
+    let (a, b) = (2.0, 4.0);
+    let mut flat = |[x, y]: [f32; 2], [p, q]: [f32; 2], z: f32| {
+        quad(&mut m, [[x, y, z], [p, y, z], [p, q, z], [x, q, z]]);
+    };
+    flat([0.0, 0.0], [long, a], z);
+    flat([0.0, b], [long, deep], z);
+    flat([0.0, a], [a, b], z);
+    flat([b, a], [long, b], z);
+    flat([a, a], [b, b], top);
+    let ring = [[a, a], [b, a], [b, b], [a, b]];
+    for i in 0..4 {
+        let ([x, y], [p, q]) = (ring[i], ring[(i + 1) % 4]);
+        quad(&mut m, [[x, y, z], [p, q, z], [p, q, top], [x, y, top]]);
+    }
+    m
+}
+
+/// A closed box 6 by 4 and `high`, from the origin. With stairs, a flight 2
+/// wide with sides of its own leads up to its top along -x, from y 1 to 3.
+pub fn platform(stairs: bool, high: f32) -> Mass {
+    let mut m = Mass::default();
+    let (l, d, h) = (6.0, 4.0, high);
+    quad(
+        &mut m,
+        [[0.0, 0.0, 0.0], [l, 0.0, 0.0], [l, 0.0, h], [0.0, 0.0, h]],
+    );
+    quad(&mut m, [[l, 0.0, 0.0], [l, d, 0.0], [l, d, h], [l, 0.0, h]]);
+    quad(&mut m, [[l, d, 0.0], [0.0, d, 0.0], [0.0, d, h], [l, d, h]]);
+    quad(&mut m, [[0.0, 0.0, h], [l, 0.0, h], [l, d, h], [0.0, d, h]]);
+    let mut front = |x: f32, [a, b]: [f32; 2], [r, s]: [f32; 2]| {
+        quad(&mut m, [[x, b, r], [x, a, r], [x, a, s], [x, b, s]]);
+    };
+    if !stairs {
+        front(0.0, [0.0, d], [0.0, h]);
+        return m;
+    }
+    front(0.0, [0.0, 1.0], [0.0, h]);
+    front(0.0, [3.0, d], [0.0, h]);
+    let count = (h / 0.2).round() as usize;
+    for i in 0..count {
+        let x = -0.3 * (count - 1 - i) as f32;
+        let (z, top) = (
+            h * i as f32 / count as f32,
+            h * (i + 1) as f32 / count as f32,
+        );
+        quad(
+            &mut m,
+            [[x, 3.0, z], [x, 1.0, z], [x, 1.0, top], [x, 3.0, top]],
+        );
+        if i + 1 == count {
+            break;
+        }
+        let far = -0.3 * (count - 2 - i) as f32;
+        quad(
+            &mut m,
+            [
+                [x, 1.0, top],
+                [far, 1.0, top],
+                [far, 3.0, top],
+                [x, 3.0, top],
+            ],
+        );
+        quad(
+            &mut m,
+            [
+                [x, 1.0, 0.0],
+                [far, 1.0, 0.0],
+                [far, 1.0, top],
+                [x, 1.0, top],
+            ],
+        );
+        quad(
+            &mut m,
+            [
+                [far, 3.0, 0.0],
+                [x, 3.0, 0.0],
+                [x, 3.0, top],
+                [far, 3.0, top],
+            ],
+        );
     }
     m
 }

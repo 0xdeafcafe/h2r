@@ -70,7 +70,7 @@ fn a_floor_plate_is_named_and_taken_and_a_level_without_one_says_so() {
     assert_eq!(code_of(api.call(&mut app, m::TERRAIN_BUILD, json!({}))), code::NO_DOCUMENT, "the disc's own level");
 
     app.open_package_for_test("yard");
-    let at = content::store::maps_dir(&app.data_root()).join("yard").join("sources").join("yard");
+    let at = ::content::store::maps_dir(&app.data_root()).join("yard").join("sources").join("yard");
     std::fs::create_dir_all(&at).unwrap();
     let floor = "grid: 16\nbrushes:\n  - { id: floor, kind: floor, shape: floor_plate, size: [2048, 2048, 16], at: [-10.24, -10.24, -0.16] }\n";
     std::fs::write(at.join(starter_map::BLOCKOUT_FILE), floor).unwrap();

@@ -1,6 +1,6 @@
 //! Model poses: a `jmad` tag's animations listed, and one sampled on the
 //! model that uses it (docs/apps/studio/agent-api/agent-api.md, "Model poses"; slice M1
-//! of docs/apps/studio/rich-editors.md). The Animation window ([`crate::ui`]) and the agent API
+//! of docs/apps/studio/rich-editors.md). The Clip screen ([`crate::ui`]) and the agent API
 //! (`anim.list`, `anim.pose`, [`crate::api::anim`]) both go through the
 //! `App` methods here, so they are one path.
 //!
@@ -42,6 +42,7 @@ use scenario_edit::native_view::{SkeletonNode, posed_nodes};
 use scenario_edit::native_view::preview::{self, Matrix, Piece};
 use tags::anim::AnimationGraph;
 use tags::anim_keys::{self, Keys, Tolerance};
+use tags::anim_move::{self, Step};
 use tags::anim_sample::{AnimationClip, Codec, Mat4, NodeDefault, NodeTransform, Pose};
 use tags::object::Context;
 use tags::sound::ResourceReader;
@@ -49,9 +50,13 @@ use tags::sound::ResourceReader;
 use super::tag_doc::DraftSpace;
 use super::{App, tag_browse};
 
+pub mod bench;
 mod document;
 pub(crate) mod face;
+pub mod find;
+pub(crate) mod grab;
 pub mod player;
+pub mod sheet;
 pub mod view;
 pub use document::save::{AnimationPlacement, SavedAnimation};
 pub use face::{Drive, FacePose, FaceWeight, mouth_weight};
@@ -672,8 +677,10 @@ pub struct Anim {
     saved: HashMap<u64, SavedMark>,
     /// The Pose page's one-frame documents ([`App::anim_new_pose`]): kept
     /// out of the graph's drafts and the unsaved-edits list, since the
-    /// page, not the Animation window, owns them.
+    /// page, not the Clip screen, owns them.
     posing: std::collections::HashSet<u64>,
+    /// What the Clip screen shows ([`bench`]).
+    pub(crate) bench: bench::Bench,
 }
 
 fn model_defaults(piece: &Piece) -> Vec<NodeDefault> {
@@ -752,15 +759,15 @@ pub(crate) fn sphere_of(bounds: Option<([f32; 3], [f32; 3])>) -> ([f32; 3], f32)
     })
 }
 
-/// The Animation window's GPU-only picture from the native object renderer.
-pub(crate) fn texture(
+/// The pose's picture as RGBA bytes, for `anim.pose` to write to a PNG.
+pub(crate) fn draw(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     model: &PoseModel,
     size: [u32; 2],
     lit: bool,
-) -> wgpu::Texture {
-    preview::render_posed(
+) -> Result<(Vec<u8>, u32, u32), String> {
+    let texture = preview::render_posed(
         device,
         queue,
         &[preview::Posed {
@@ -772,18 +779,7 @@ pub(crate) fn texture(
         size,
         BACKGROUND,
         lit,
-    )
-}
-
-/// The same picture as RGBA bytes for `anim.pose` to write to a PNG.
-pub(crate) fn draw(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    model: &PoseModel,
-    size: [u32; 2],
-    lit: bool,
-) -> Result<(Vec<u8>, u32, u32), String> {
-    let texture = texture(device, queue, model, size, lit);
+    );
     let rgba =
         crate::headless::read_texture(device, queue, &texture).map_err(|e| format!("{e:#}"))?;
     Ok((rgba, texture.width(), texture.height()))
@@ -1012,9 +1008,6 @@ impl App {
                     .to_owned(),
             );
         }
-        if record.frame_info_type != 0 {
-            notes.push("root movement (frame info) is not decoded".to_owned());
-        }
         let frames = clip.frame_count();
         let poses = if clip.is_aim_grid() {
             notes.push(
@@ -1057,6 +1050,30 @@ impl App {
             events,
             notes,
         })
+    }
+
+    /// How far animation `animation` of the graph `id` moves the object that
+    /// plays it, a frame at a time; empty when it stays in place.
+    pub fn anim_movement(&mut self, id: TagId, animation: usize) -> Result<Vec<Step>, AnimError> {
+        self.ensure_anim(id)?;
+        let mut files = self
+            .shown_raw_files()
+            .map_err(|e| AnimError::Failed(format!("the map's resource files: {e}")))?;
+        let loaded = self.anim.loaded.as_mut().expect("loaded");
+        let of = loaded.graph.animations.len();
+        let anim = loaded
+            .graph
+            .animations
+            .get(animation)
+            .ok_or_else(|| AnimError::Refused(format!("no animation {animation} of {of}")))?
+            .clone();
+        if anim.frame_info_type == 0 {
+            return Ok(Vec::new());
+        }
+        let resource = loaded
+            .resource(anim.resource_index, &mut Raw(&mut files))
+            .map_err(AnimError::Failed)?;
+        anim_move::steps(&anim, &resource).map_err(|e| AnimError::Refused(e.to_string()))
     }
 
     /// Samples animation `animation` of the graph `id` at `frame`
@@ -1179,7 +1196,7 @@ fn check_graph(map: &tag_browse::AnyMap, id: TagId) -> Result<(), AnimError> {
 
 /// The graph `key.tag` of `map` read for posing with its unsaved edits
 /// (`space`): its blocks, names and mode tree, with no clip built and no
-/// model ([`Loaded::models`] empty). The Animation window's graph
+/// model ([`Loaded::models`] empty). The Clip screen's graph
 /// ([`App::ensure_anim`]) and the Model tab's graph chain ([`player`])
 /// both read through here.
 fn read_graph(map: &tag_browse::AnyMap, space: &DraftSpace, key: GraphKey) -> Result<Loaded, AnimError> {

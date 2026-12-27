@@ -1,7 +1,7 @@
 # Voice cloning: new lines in a game character's voice
 
-Status: Partly built. The dataset builder, the jobs, the provider, the API and the sound editor's New line (setup chain, Chat-written variants, takes, Keep) are built and tested on invented maps and a fake sidecar; the whisper.cpp sidecar, the tag-path rules and the subtitle pairing are not yet run against a disc.
-Code: `crates/apps/studio/src/voice/dataset.rs` (`build`), `voice/clone.rs` (`CloneVoice`), `voice/sidecar.rs` (`Managed`, `Whisper`), `app/voices.rs` (`AppLines`, the jobs), `app/announcer.rs` (`App::voice_say` with `Engine::Clone`), `app/voice_batch.rs` (the batch), `app/new_line.rs` (new lines), `api/voice_clone.rs`, `api/voice_newline.rs`, `ui/voices/new_line.rs`, `ui/voices/training.rs` (the training view), `ui/voices.rs` and `ui/voices/{setup,lines}.rs` (the voice document). Tests: `voice/dataset/tests.rs`, `voice/tests.rs`, `ui/voices/training.rs`, `api/voice_clone/tests.rs`, `api/voice_newline/tests.rs`, `app/new_line.rs`.
+Status: Partly built. The dataset builder, the jobs, the provider, the API and the Voice screen (setup steps, Chat-written variants, takes, Keep) are built and tested on invented maps and a fake sidecar; the whisper.cpp sidecar, the tag-path rules and the subtitle pairing are not yet run against a disc.
+Code: `crates/apps/studio/src/voice/dataset.rs` (`build`), `voice/clone.rs` (`CloneVoice`), `voice/sidecar.rs` (`Managed`, `Whisper`), `app/voices.rs` (`AppLines`, the jobs), `app/announcer.rs` (`App::voice_say` with `Engine::Clone`), `app/voice_batch.rs` (the batch), `app/new_line.rs` (new lines), `api/voice_clone.rs`, `api/voice_newline.rs`, `api/voice_screen.rs`, `voice/maker.rs` (`Maker`), `ui/screens/voice/` (the [Voice screen](design/voice.md)). Tests: `voice/dataset/tests.rs`, `voice/tests.rs`, `api/voice_screen/tests.rs`, `api/voice_clone/tests.rs`, `api/voice_newline/tests.rs`, `app/new_line.rs`.
 Switch: `H2_WHISPER_CLI`.
 
 Studio makes new dialogue in the voice of a game character (Master Chief,
@@ -89,7 +89,7 @@ one process per clip: Studio resamples the 24 kHz clip to a 16 kHz WAV in
 `<caches>/voice-clone/whisper/scratch`, runs
 `whisper-cli --model … --file … --language … --no-timestamps --no-prints`
 and takes its text. The install (the
-Setup pane's button, or the first request that needs it) checks for `whisper-cli` (`brew install whisper-cpp`;
+screen's **Write them down**, or the first request that needs it) checks for `whisper-cli` (`brew install whisper-cpp`;
 `H2_WHISPER_CLI` names another) and downloads the model once with `curl`,
 `ggml-large-v3-turbo-q5_0.bin` from the whisper.cpp model repository, into
 `<caches>/voice-clone/whisper/`; `installed.json` holds a digest of the
@@ -97,15 +97,14 @@ model's name and URL. A transcription never touches the network. The ops
 are the `Sidecar` trait's (`hello`, `prepare`, `transcribe`, `say`,
 `train`); the install, the transcription and the dataset build run as
 background jobs, one at a time (`app::voices::Voices::start`);
-`voice.dataset.status` and the voice document's Setup pane show their stage,
-progress and last log lines.
+`voice.dataset.status` shows their stage, progress and last log lines, and
+the Voice screen's Set up how far the step is.
 
 **Not available: saying and training.** `say` and `train` refuse with
-"`<backend>` cannot say a line here: Studio's local voice runs speech to
-text with whisper.cpp only, and has no non-Python model that clones a
-voice". F5-TTS (`f5-tts-mlx`) and Qwen3-TTS are Python libraries with no
+"No voice that runs on this Mac can say new lines yet"
+(`sidecar::NO_MODEL`). F5-TTS (`f5-tts-mlx`) and Qwen3-TTS are Python libraries with no
 Rust or C++ port Studio can run, so cloning a line and the fine-tune wait
-for one. The datasets, the jobs, the provider, the API and the New line
+for one. The datasets, the jobs, the provider, the API and the setup
 chain still run, over the fake sidecar in tests (`voice/fake.rs`).
 
 ### The models
@@ -134,20 +133,17 @@ loads them over the base model. It needs 10 minutes of speech with text
 (`MIN_TRAIN_MINUTES`) unless `min_minutes` says otherwise; a small dataset
 (the announcer's lines come to a few minutes) can give an unstable voice.
 
-In a voice's Setup pane the dataset's minutes are shown, and while they are
-under 10 the button reads "Train anyway" and a "Least minutes" field
-(default 10, 0 or more) is the `min_minutes` it sends. The "Model" picker
-beside it chooses the backend that says and trains. `qwen3-tts` clones
+Set up shows the minutes there are and keeps **Teach it** off while they are
+under 10; `min_minutes` and `backend` are the calls' alone. `qwen3-tts` clones
 from a reference line with no fine-tune: a character with a dataset
 whose lines have text (the build transcribes the rest) is cloned by
-"Say it" with no training, from a dataset clip (default: the subtitled
+**Say it** with no training, from a dataset clip (default: the subtitled
 line nearest 7 s, else the longest line with text up to 12 s).
 
 ## Inventory
 
 The inventory says what the sources hold for voice datasets before any is
-built, read only: `voice.inventory` and the **Inventory** under a voice's
-**Setup** pane (`ui/voices/inventory.rs`). It reads what the dataset builder
+built, read only: `voice.inventory`. It reads what the dataset builder
 reads and runs the builder's own cleaning (`dataset::clean`) and pairing,
 without writing a clip.
 
@@ -205,9 +201,9 @@ seconds, and the same by count. The cleaning's drops are counted by reason
 (`too_short`, `too_long`, `silent`, `clipped`, `radio`, `decode`).
 
 **Read only.** The read runs on its own thread, apart from the voice jobs
-(it does not wait for one or hold one up), and stops before its next map on
-Cancel. It writes nothing: no clip, manifest, summary, transcript or cache
-file; the report stays in memory until **Read again** (`refresh`). It
+(it does not wait for one or hold one up), and stops before its next map when it is
+cancelled. It writes nothing: no clip, manifest, summary, transcript or cache
+file; the report stays in memory until it is asked again with `refresh`. It
 starts no sidecar and no training. The aggregate holds counts, durations,
 tag paths, string id names and scores; only `detail {tag, perm}` shows one
 clip's own text.
@@ -221,15 +217,18 @@ clip's own text.
 - Agent API: `voice.inventory`, the read-only inventory (above; agent-api-media.md, "Voices").
 - Agent API: the batch, `voice.say_batch`, `voice.batch.status`,
   `voice.batch.run`, `voice.batch.save` (agent-api.md, "Voices").
-- The voice document (`Doc::Voice`; a row of the Browser's **Voices** kind
-  or of the command pane): the announcer's Fish Audio voice says one line;
-  a character's clone says a batch, in the flow below. The dataset, the
-  fine-tune and the model's jobs are its **Setup** pane. **New line** in a
-  sound's **Lines** pane (`ui/voices/new_line.rs`) starts a draft
-  (`App::new_line_start`, above) for the voice its path maps to
-  ([studio-flow.md](studio-flow.md), "Voices and the announcer"). A batch row
-  that targets the sound (`App::sound_new_line`, `voice.say_batch`'s `tag`)
-  still shows in the pane.
+- The [Voice screen](design/voice.md) (`Doc::Voice`; a row of the Library's
+  **Voices** kind or of the command pane): its lines and takes, and the
+  dataset, the transcription and the fine-tune as the steps of **Set up**.
+  Its calls are `voice.state`, `voice.read`, `voice.listen`, `voice.lines`,
+  `voice.cast.*` and the rest of `api/voice_screen.rs`. **Make a new line**
+  under a sound that is speech starts a draft beside it
+  (`App::new_line_beside`).
+- `voice::maker::Maker` is what the screen and the takes ask: `standing` (can
+  it say a line, can it learn, how many minutes it needs, what it learnt),
+  `take` and `train`. `CloneVoice` is the one over the sidecar and `Service`
+  the one over Fish Audio; `App::voice_maker` picks by the voice
+  (`voice_takes::engine_of`). A new local model is another `Maker`.
 - `voice::sidecar::Launcher` and `Sidecar` are the seam the tests replace
   (`voice::fake::FakeLauncher`); `voice::dataset::LineSource` the one the
   dataset builder reads through (`voice::fake::FakeLines`).
@@ -237,154 +236,93 @@ clip's own text.
 ## New lines
 
 A **new line** is the whole job of "give this character a line the disc
-does not have", from the sound editor's **Lines** pane (a dialogue
-sound, or a character's voice) or from the Chat
+does not have", from the [Voice screen](design/voice.md) or from the Chat
 ([agent-api-media.md](agent-api/agent-api-media.md), "New lines").
 
 ```text
- Lines pane                      draft (app/new_line.rs)
-┌───────────────────────────┐
-│ Voice [Cortana         v] │   pick from every character, each with its
-│                           │   state: not trained | training | ready
-│ ┌ training view ────────┐ │   while a setup runs (below): the line
-│ │ (✓)──(✓)──(3)──( 4 )  │ │   editor waits under it
-│ │ Voice ready + Play    │ │   a ready chain's first line in the voice
-│ └───────────────────────┘ │
-│ New line [ Hold on...   ] │
-│ [Generate] [Write w Chat] │-> 3 takes / Chat (Rush session) ->
-│ Scene [ the hangar ...  ] │   voice.newline.offer variants
-│  ( ) Hangar's hot, Chief. │   click one to say it
-│  Take 1 ▁▃▇▅▂  Play Keep  │   waveform, Play, Keep, Again
-└───────────────────────────┘
- Keep -> sound item (new tag) + subtitle in dialogue/new-lines.json
-         of the edit target package
+ words + scene          draft (app/new_line.rs)       takes (app/voice_takes.rs)
+ typed, or the Chat --> text, how it is said,    --> one at a time on a thread,
+ (voice.newline.offer)  what it becomes              each on the voice's list
+                                                       |  (voices/<id>/made.json)
+                                                       v
+                         Keep --> sound item + kind + lips + subtitle + made
 ```
 
-1. **The voice.** The picker lists every character with its state
-   (`App::new_line_voices`): `ready` is a fine-tuned voice (or a backend
-   that clones from a reference alone, `qwen3-tts`, with its dataset);
-   `training` is a setup running; `not trained` is the rest. A voice with
-   a dataset and no fine-tune can still say a line; the picker says it is
-   not fine-tuned.
-2. **Setup, once per voice** (`App::new_line_setup`, `voice.newline.setup`,
-   the pane's **Train <name>'s voice**): one chain over the jobs above,
-   one step per frame: (1) the dataset from the open disc, (2) the
-   Whisper's text for the clips with none, (3) the local model's
-   install, (4) the fine-tune (`new_line::STEPS` names them). It draws
-   as the training view below. A step that was already done (a built
-   dataset, an installed model, a fine-tune) is passed at once. A
-   failure stops the chain with why and **Try again** starts it from the
-   top; the fine-tune's refusal for too little speech (under 10 minutes)
-   is one such stop, and `min_minutes` lowers it. Step 1 is a job too
+1. **The setup chain** (`App::new_line_setup`, `voice.newline.setup`) does the
+   steps of Set up in one go, one step per frame: (1) the dataset from the
+   open disc, (2) the Whisper's text for the clips with none, (3) the local
+   model's install, (4) the fine-tune (`new_line::STEPS` names them). A step
+   that was already done is passed at once. A failure stops the chain with
+   why; the fine-tune's refusal for too little speech (under 10 minutes) is
+   one, and `min_minutes` lowers it. Step 1 is a job too
    (`App::start_dataset`): every map of the source is read on its thread
    (`MapLines`: each map opened from its file, its sounds decoded there),
    never through the Tags tool, so the window draws on and the Tags list
-   keeps its map and selection; its progress is the maps read of all and
-   the clips kept. With no source (a lone open scenario) it reads on the
-   UI thread as `voice.dataset.build` does (`AppLines`, which puts the
-   browsed map back as it was, its selected tag with it). **Cancel**
-   (`App::new_line_cancel`, `voice.newline.cancel`) stops the dataset
-   build before its next map (its half-built manifest is removed), a
-   transcription before its next batch and a fine-tune at once (its
-   sidecar is killed, `Sidecar::stopper`); the shared model's install
-   runs on to its end. A chain that did work ends by saying a first line
-   in the new voice (`Setup::sample`: another of its dataset lines, from
-   the clone's reference clip). The chain needs the disc open for step
-   1. Everything runs on this Mac. The API's `detail` and `setup.line`
-   keep the one-line form, `Step 2 of 4: writing out the text of the
-   clips 12 of 40`.
-3. **The line.** Typed, or written by the Chat: **Write with Chat**
-   (`voice.newline.write`) sends one message into the Chat's Rush session
-   (`rush session send`) with the character's name, the scene the user
-   typed and the sound's tag path, and asks it to answer with
+   keeps its map and selection. With no source (a lone open scenario) it
+   reads on the UI thread as `voice.dataset.build` does (`AppLines`, which
+   puts the browsed map back as it was, its selected tag with it).
+   `voice.newline.cancel` and `voice.stop` stop the dataset build before its
+   next map (its half-built manifest is removed), a transcription before its
+   next batch and a fine-tune at once (its sidecar is killed,
+   `Sidecar::stopper`); the shared model's install runs on to its end. A
+   chain that did work ends by saying a first line in the new voice
+   (`Setup::sample`).
+2. **The Chat.** `voice.newline.write` sends one message into the Chat's Rush
+   session (`rush session send`) with the character's name, the scene the
+   user typed and the sound's tag path, and asks it to answer with
    `voice.newline.offer`. **No dataset line, subtitle or audio is in that
    message**: the disc's text and sound stay on the machine (the owner's
-   rule). The variants are listed in the pane; clicking one makes it the
-   text.
-4. **Takes.** **Generate** (`voice.newline.generate`) queues three takes of
-   the text with the clone, each from another reference line of the
-   dataset (`new_line::references`: the clone's own pick, then the next
-   nearest to 7 s) at pace 1.0, 0.94 and 1.06, so the three differ in
-   delivery. Each is a line as `voice.clone.say` makes it (cached,
-   trimmed, brought to the character's loudness, never played). A take
-   that fails fails alone. The pane draws each waveform; **Play** is the
-   audition, **Again** asks the model again, not the cache.
-5. **Keep** (`voice.newline.keep`, the pane's **Keep**) writes into the
-   edit target package (Unsorted, `scratch`, when there is none; nothing
-   asks): a `sound` item with a new tag beside the
-   sound the line started from (`new_line::new_tag`:
+   rule).
+3. **Takes.** `voice.newline.generate` queues one to six takes of the text,
+   three unless the draft says otherwise (`voice_takes::How`). With no line to
+   copy, each is from another reference line of the dataset
+   (`new_line::references`: the clone's own pick, then the next nearest to
+   7 s) at pace 1.0, 0.94 and 1.06, so they differ in delivery; with one, each
+   has another seed. They are said one after another on a worker thread, and a
+   frame picks up what is done (`App::poll_new_lines`). Each is cached,
+   trimmed and brought to the character's loudness as `voice.clone.say` does
+   it, and written on the voice's list (`app/voice_made.rs`). Words that were
+   said before get new seeds, so no take replaces another. A take that fails
+   fails alone.
+4. **Keep** (`voice.newline.keep`) writes into the edit target package
+   (Unsorted, `scratch`, when there is none; nothing asks): a `sound` item
+   with a new tag beside the sound the line started from (`new_line::new_tag`:
    `<folder>\<character>_new_<first words>_<4 hex of the text>`, or
-   `sound\dialog\<character>`), as `voice.batch.save` writes one; and
-   the line's subtitle (default the text said) as an entry
-   `{tag, character, text, subtitle, beside}` of the package's data item
-   `dialogue/new-lines.json`. Keeping again updates both. The cloned line
-   ships in the package like any sound; the dataset and weights never
-   enter it (`check_committable`).
-6. **A batch** (`voice.newline.batch`): lines pasted or a CSV
-   (`new_line::parse_csv`) become one draft each with its takes.
+   `sound\dialog\<character>`), the tag the draft was given, or the tag of
+   the sound it is heard in place of (`voice_takes::Becomes`). The sound's
+   settings beside it hold its class and its lip movement, heard from the take
+   ([sound-editor.md](../../tools/sound-edit/sound-editor.md)). The line is an
+   entry `{tag, character, text, subtitle, beside, made: {by, voice}}` of the
+   package's data item `dialogue/new-lines.json`: `made` marks it as made,
+   and by whom. Keeping again updates both. The line ships in the package like
+   any sound; the dataset and weights never enter it (`check_committable`).
+5. **A batch** (`voice.newline.batch`, the screen's **Lines from a file**):
+   lines pasted or a CSV (`new_line::parse_csv`) become one draft each.
 
 The subtitle record is data: no build reads it yet, so the game does not
 show the subtitle (see Not verified).
 
-### The training view
+### A step's numbers
 
-`ui/voices/training.rs` draws a voice's setup inline in the New line
-pane, on a card washed in the chain's state colour (accent running,
-green ready, amber stopped).
-
-```text
-┌──────────────────────────────────────────────────────────┐
-│  (✓)━━━━━━━━━(✓)━━━━━━━━━( 3 )─────────( 4 )              │ stepper
-│  Dataset     Transcribe   Model        Fine-tune         │
-│  done before 4 min        12 s                           │ took / running for
-│                                                          │
-│  Teaching the model Cortana's voice           [Cancel]   │ headline
-│  Learning from 412 of Cortana's lines, a pass each epoch │ status
-│  ██████████████▓▓▓▓░░░░░░░░░░░░░░░░░░░░░░░░░░░   32 %    │ eased bar
-│  [640 / 2,000] [2 of 5] [3.2 steps/s] [7 min]            │ step epoch rate left
-│  loss 0.412  down 38 % from the first steps              │
-│  ╲___                                    ·               │ the curve grows
-│      ‾‾╲____.●                                           │ across the steps
-└──────────────────────────────────────────────────────────┘
-```
-
-| Step | Headline and status | Feed |
-|---|---|---|
-| Dataset | Gathering `<name>`'s lines; `n of m maps read · clips found · ETA` | the maps as they are read (`reading <map>`) |
-| Transcribe | Listening to `<name>`'s clips; `n of m clips written out · rate · ETA` | each clip as the Whisper writes it out, newest on top: its envelope, its length, its text typing in (`heard nothing: left out` for an empty one) |
-| Model | Preparing the voice model; the install stage, one time, shared by every voice | the install's last three lines |
-| Fine-tune | Teaching the model `<name>`'s voice; the lines it learns from | tiles for step, epoch (`step / lines + 1`), rate and time left, and the loss curve: x the step over all steps, the area under it washed, the newest point pulsing once |
-| Ready | `<name>`'s voice is ready; the lines, minutes and steps it was tuned on, and how long the chain took | a burst as it lands, then the first line: **Play**, its waveform, its words |
-| Failed, cancelled | Training stopped at `<step>` (why, from `voice::readable`) or Training cancelled | **Try again** or **Start again** |
-
-Every number is a job event: the job's `Progress`, and its `Feed`
+Every number of Set up is a job event: the job's `Progress`, and its `Feed`
 (`app/voices.rs`): the clips a transcription wrote out (`JobCtl::heard`,
 after each batch of 16, with the clip's envelope read from its WAV), the
 fine-tune's mean loss parsed from the sidecar's `loss 0.4123` progress
 text (`loss_of`, `JobCtl::loss`) and the lines per epoch, the clips a dataset
 build has kept (`JobCtl::found`, its `LineSource::reading` each map), and the first
-count of the stage, which the rate and ETA run from (none for two
-seconds). A batch of clips lands at once, so each shows 90 ms after the
-one before (at most 1.5 s late). The job's `voice.dataset.status` entry
-carries the last `loss` and the `epoch`.
-
-The view moves only while something settles: the bar easing 350 ms to a
-new count, a clip's text typing (60 characters a second, at most 1.2 s),
-the newest clip's wash, a new loss point's pulse (600 ms) and the ready
-burst (1.4 s). Each asks `perf::keep_drawing` for that long; between
-events the editor idles at its tick, so a fine-tune with no new step
-draws nothing.
-
+count of the stage, which the time left runs from (`voice_setup::time_left`).
+The job's `voice.dataset.status` entry carries the last `loss` and the
+`epoch`.
 
 ## The batch
 
-`app/voice_batch.rs` holds the rows the voice document and the API share. A row
+`app/voice_batch.rs` holds the rows of `voice.say_batch` and `voice.batch.*`. A row
 is a line, its voice (its own, else the batch's), an output name (a clip
-id) and optionally the `snd!` tag it replaces. Rows are added one at a
-time, pasted (one per line; `name<Tab>text` names a row) or imported from a
+id) and optionally the `snd!` tag it replaces. Rows are given one at a
+time, pasted (one per line; `name<Tab>text` names a row) or read from a
 text file of at most 1 MB.
 
-**Say all** (`Batch::queue`) fails a row with
+`voice.batch.run` (`Batch::queue`) fails a row with
 a problem at once (no text, no voice, a bad or repeated output name) and
 queues the rest; `App::poll_voice_batch` then moves one step per call: a
 queued row becomes `running`, the next call says it with
@@ -392,24 +330,13 @@ queued row becomes `running`, the next call says it with
 trimmed and levelled as `voice.clone.say` does it. The window calls it once
 a frame; `voice.say_batch {wait}` runs it to the end. A row that fails
 (for example, the model not installed yet, whose install starts) fails
-alone with why, and **Say all** asks the failed rows again. **Re-run**
-asks the model again instead of the cache.
+alone with why, and the next run asks the failed rows again.
 
-**Save** in the document header (`App::voice_batch_save`) writes completed
+`voice.batch.save` (`App::voice_batch_save`) writes completed
 lines as `sound` items in the edit target. Each item's identity is its target sound or clip
 name. A tag names a sound as a whole, including every permutation.
 
-In **Lines**, select a row's **Standalone clip** or **Replaces** field
-(`ui/voices/targets.rs`). The picker lists every dialogue sound in the
-shown map. Scroll through the list or search by name or path. The picker
-opens at the current replacement and marks it with a check.
-
-The refresh button reads the map again. Searching, refreshing and changing
-maps leave the row's choice intact. Choose **Standalone clip** to clear it.
-
-The voice document requires an output name or a game line to replace
-(`Batch::blocked`). Until the row has one, **Say** and **Say all** are off
-and the row explains why. A row's failure is shown as a sentence
+A row needs an output name or a game line to replace (`Batch::blocked`). A row's failure is shown as a sentence
 (`voice::readable`): a known failure says what to do, a
 traceback is cut to its last line, and the whole text stays in the API's
 `why`.
@@ -427,14 +354,15 @@ traceback is cut to its last line, and the whole text stays in the API's
   install and is `REFUSED` with `step: install`.
 - Sounds whose decode needs the game's executable need it here too
   ([rich-editors.md](rich-editors.md)).
-- The window reads the character's manifest every frame it is open.
+- The window keeps what it read of a voice for a few seconds (`voice_setup::FactsKept`)
+  and looks again when a job ends.
 
 ## Evidence
 
 - The filters, the resampler, the manifest, the reference pick and the
   build over invented maps: **Test** `voice/dataset/tests.rs`.
 - The inventory: three games, an exact, normalised and fuzzy match, an ambiguous tag and a contested subtitle, a transcribed clip, an unmatched subtitle, the filters and paging, no text in the aggregate: **Test** `voice/inventory/tests.rs`; every file under `<data root>/voices` byte-identical after a read: **Test** `api/voice_inventory/tests.rs`.
-- New lines: the setup chain end to end, the Chat's request and answer, three takes, Keep with its subtitle record, the CSV batch: **Test** `api/voice_newline/tests.rs` (fake sidecar and fake Chat); the tag and CSV rules: **Test** `app/new_line.rs`.
+- New lines: the setup chain end to end, the Chat's request and answer, three takes, Keep with its subtitle record, the CSV batch: **Test** `api/voice_newline/tests.rs` (fake sidecar and fake Chat); the steps, the made list, Stop, the kept line's kind, lips and mark, the user's own voices: **Test** `api/voice_screen/tests.rs`; the tag and CSV rules: **Test** `app/new_line.rs`.
 - The jobs, the install on first use, the clone's line and loudness, the
   fine-tune record: **Test** `api/voice_clone/tests.rs` (fake sidecar).
 - The install stamp, the 16 kHz copy, `whisper-cli` and the refusal of `say` and `train`: **Test** `voice/tests.rs`

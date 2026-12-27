@@ -325,3 +325,53 @@ fn the_shapes_hold_together() {
         assert!(s.lists.iter().all(|at| at + 8 <= s.stride), "{}", s.name);
     }
 }
+
+/// Two builds of one map have the same things in other places of the lists.
+#[test]
+fn another_build_s_rows_are_named_by_this_one_s() {
+    let source = level();
+    let mut other = level();
+    // The other build's palette is the other way round, with a spare entry.
+    let lights = &mut other.blocks[at("light_fixtures")];
+    lights.palette = vec![Some(TORCH.into()), Some(LAMP.into()), Some(r"ligh:lights\spare".into())];
+    for (e, index) in lights.elements.iter_mut().zip([1i16, 0, 1]) {
+        put(e, 0, &index.to_le_bytes());
+    }
+    assert_eq!(other.clone().over(&source).unwrap(), source, "nothing was changed");
+
+    // One moved, the first gone, and one of a new thing.
+    let lights = &mut other.blocks[at("light_fixtures")];
+    lights.elements.remove(0);
+    put(&mut lights.elements[0], 8, &40f32.to_le_bytes());
+    lights.palette.push(Some(NEW.into()));
+    lights.elements.push(placed("light_fixtures", 3, 50.0));
+    lights.ids.push(RowId::Source(3));
+    lights.ids.remove(0);
+    let now = other.over(&source).unwrap();
+    let rows = &now.blocks[at("light_fixtures")];
+    assert_eq!(rows.palette, [Some(LAMP.into()), Some(TORCH.into()), Some(NEW.into())], "no spare entry");
+    let d = round(&source, &now);
+    assert_eq!(d.blocks.len(), 1);
+    assert_eq!(d.blocks[0].palette, [NEW]);
+    let places: Vec<f32> = rows.elements.iter().map(|e| f32::from_le_bytes(e.bytes[8..12].try_into().unwrap())).collect();
+    assert_eq!(places, [40.0, 2.0, 50.0], "in the order the other build has them");
+}
+
+#[test]
+fn an_inner_list_stays_with_its_row() {
+    let source = level();
+    let mut other = level();
+    // The rock with the list is first now.
+    let scenery = &mut other.blocks[at("scenery")];
+    scenery.elements.swap(0, 1);
+    scenery.elements[0].lists.insert(0x50, 0);
+    let now = other.over(&source).unwrap();
+    let rows = &now.blocks[at("scenery")];
+    assert_eq!(rows.ids, [RowId::Source(1), RowId::Source(0)]);
+    assert_eq!(rows.elements[0].lists[&0x50], 1);
+    round(&source, &now);
+
+    let mut lost = level();
+    lost.blocks[at("scenery")].elements[0].lists.insert(0x50, 7);
+    assert!(lost.over(&source).unwrap_err().contains("pathfinding"));
+}

@@ -115,7 +115,8 @@ fn report(ui: &Ui, side: &mut Side, rep: &CheckReport, starts: &[String], quick:
         for (n, h) in rep.handlers.iter().enumerate() {
             let most = rep.costliest.as_deref() == Some(h.event.as_str());
             let note = format!("{} ops{}", h.worst_ops, if most { ", the most" } else { "" });
-            let row = Row::new(&format!("rules-handler-{n}"), &h.event).list().icon(Icon::Event).note(&note);
+            let id = format!("rules-handler-{n}");
+            let row = Row::new(&id, &h.event).list().icon(Icon::Event).note(&note);
             if row.does("Press to go to it").show(ui).clicked {
                 *go = Some(h.event.clone());
             }

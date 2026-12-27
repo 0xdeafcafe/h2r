@@ -39,6 +39,24 @@ fn hall(bays: usize) -> Mass {
     m
 }
 
+/// A [`hall`] of five bays with a niche 1 wide, 2 high and 0.8 deep in the
+/// middle one: a doorway to look at.
+fn doored() -> Mass {
+    let mut m = hall(5);
+    let (x, h) = (2.0 * BAY, 3.0);
+    // The bay's own wall, and nothing else, lies there.
+    m.skins.retain(|s| !s.points().iter().all(|p| p[1] == 0.0 && p[0] >= x && p[0] <= x + 2.0));
+    let (a, b, c, d) = (x + 0.5, x + 1.5, 2.0, 0.8);
+    let front = [0.0, -1.0, 0.0];
+    for ([p, q], [r, s], y) in [([x, a], [0.0, h], 0.0), ([b, x + 2.0], [0.0, h], 0.0), ([a, b], [c, h], 0.0), ([a, b], [0.0, c], d)] {
+        quad(&mut m, [[p, y, r], [q, y, r], [q, y, s], [p, y, s]], front);
+    }
+    quad(&mut m, [[a, 0.0, 0.0], [a, d, 0.0], [a, d, c], [a, 0.0, c]], [1.0, 0.0, 0.0]);
+    quad(&mut m, [[b, d, 0.0], [b, 0.0, 0.0], [b, 0.0, c], [b, d, c]], [-1.0, 0.0, 0.0]);
+    quad(&mut m, [[a, d, c], [b, d, c], [b, 0.0, c], [a, 0.0, c]], [0.0, 0.0, -1.0]);
+    m
+}
+
 fn source(key: &str, mass: Mass) -> Source {
     let recipe = json!({"key": key, "name": key, "level": "invented", "style": "forerunner", "kind": "building", "ground": 0.0, "cut": []});
     Source::of(serde_json::from_value(recipe).unwrap(), mass, [0.0, -1.0], false)
@@ -46,9 +64,14 @@ fn source(key: &str, mass: Mass) -> Source {
 
 /// `app` with two invented halls as the only style of its disc.
 pub(crate) fn with_halls(app: &mut App) {
+    with(app, vec![source("hall-1", hall(3)), source("hall-2", hall(5))]);
+}
+
+/// `app` with these buildings as the only style of its disc.
+fn with(app: &mut App, halls: Vec<Source>) {
     let style = Style::new("invented", "Invented", &["invented"], &[]);
     let stock = Stock {
-        sources: vec![source("hall-1", hall(3)), source("hall-2", hall(5))],
+        sources: halls,
         materials: vec![Material::new("stone_wall", false)],
         colours: vec![Some([120, 130, 140])],
         notes: Vec::new(),
@@ -67,6 +90,23 @@ fn done(app: &mut App) {
 /// A hall of three bays in hand.
 pub(crate) fn with_one(app: &mut App) {
     with_halls(app);
+    first_in_hand(app);
+}
+
+/// The same, and the other hall of its style has a doorway.
+pub(crate) fn with_doors(app: &mut App) {
+    with(app, vec![source("hall-1", hall(3)), source("hall-2", doored())]);
+    first_in_hand(app);
+}
+
+/// The middle of the front of the hall in hand, over 0,0 and facing +x.
+pub(crate) fn front(app: &App) -> Vec3 {
+    let hand = app.building.hand().unwrap();
+    let [low, _] = hand.held.mass.bounds();
+    hand.frame.point([low[0] + BAY + 1.0, low[1] + 0.3, 1.2])
+}
+
+fn first_in_hand(app: &mut App) {
     let ready = app.building.ready.as_ref().unwrap().1.clone();
     app.building_work(Of::Ready(ready), "Opening", |ready, _| {
         let held = ready.styled.hold(0, &[]).unwrap();
@@ -140,6 +180,79 @@ fn what_fits_at_an_end_can_be_taken() {
     done(&mut app);
     assert_eq!(app.building.hand().unwrap().held.steps, [step]);
     assert!(app.building.fitting().is_none(), "that was of the building before");
+}
+
+#[test]
+fn a_storey_is_made_as_high_as_asked_in_one_step() {
+    let mut app = App::new();
+    with_one(&mut app);
+    let high = |app: &App| app.building.hand().unwrap().held.judged.size[2];
+    app.building_step("storey-1", Move::Height(4.5)).unwrap();
+    done(&mut app);
+    assert!((high(&app) - 4.5).abs() < 1e-3);
+    app.building_undo_redo(true).unwrap();
+    assert!((high(&app) - 3.0).abs() < 1e-3);
+    for (id, does) in [("roof", Move::Height(4.0)), ("storey-1", Move::Close), ("storey-1", Move::Pull(1))] {
+        assert!(matches!(app.building_step(id, does), Err(Invalid(_))), "{id}");
+    }
+    assert!(matches!(app.building_fits("storey-1"), Err(Invalid(_))));
+    // More than its walls can be stretched changes nothing, and says so.
+    app.building_step("storey-1", Move::Height(90.0)).unwrap();
+    assert!(app.wait_building(Duration::from_secs(120)));
+    assert!(app.building.problem().unwrap().contains(" m high"));
+}
+
+#[test]
+fn an_opening_goes_in_a_wall_and_is_taken_away_again() {
+    let mut app = App::new();
+    with_doors(&mut app);
+    let count = |app: &App| app.building.hand().unwrap().held.judged.openings;
+    assert!(matches!(app.building_adds([0.0, 0.0, 1.0], Puts::Opening), Err(Invalid(_))), "no wall is there");
+    let at = front(&app);
+    app.building_adds(at, Puts::Opening).unwrap();
+    done(&mut app);
+    let fitting = app.building.fitting().unwrap();
+    assert_eq!((fitting.handle.as_str(), fitting.list.len()), ("opening", 1));
+    app.building_step("opening", Move::Swap(0)).unwrap();
+    done(&mut app);
+    assert_eq!(count(&app), 1);
+    let hand = app.building.hand().unwrap();
+    assert_eq!(hand.called_by("opening-1"), "Opening 1, front");
+    app.building_step("opening-1", Move::Close).unwrap();
+    done(&mut app);
+    assert_eq!(count(&app), 0);
+    app.building_undo_redo(true).unwrap();
+    app.building_undo_redo(true).unwrap();
+    assert_eq!((count(&app), app.building.hand().unwrap().held.steps.len()), (0, 0));
+}
+
+#[test]
+fn another_of_the_same_shape_takes_its_name_and_its_place() {
+    let mut app = App::new();
+    with_one(&mut app);
+    let at = Stand { at: [4.0, 5.0, 0.0], turn: 30.0 };
+    app.building.set_ghost(Some(at));
+    app.building.carry(false);
+    app.building_offer(Some("invented"), Ask { count: 3, like: Some(Like::Shape), ..Ask::default() }).unwrap();
+    done(&mut app);
+    let cards: Vec<u32> = app.building.offer().cards.iter().map(|c| c.id).collect();
+    assert!(!cards.is_empty());
+    // One after the other: each lies as the first did.
+    for id in &cards {
+        let steps = app.building.card(*id).unwrap().0.made.steps.clone();
+        app.building_open_card(*id).unwrap();
+        done(&mut app);
+        let ghost = app.building.ghost().unwrap();
+        assert_eq!((app.building.name(), ghost.at), ("hall", at.at));
+        let quarters = (ghost.turn - at.turn) / 90.0;
+        assert!((quarters - quarters.round()).abs() < 1e-3, "{ghost:?}");
+        assert_eq!(app.building.hand().unwrap().held.steps, steps);
+    }
+    for _ in &cards {
+        app.building_undo_redo(true).unwrap();
+    }
+    assert_eq!((app.building.ghost(), app.building.name()), (Some(at), "hall"));
+    assert!((long(&app) - 3.0 * BAY).abs() < 1e-3);
 }
 
 #[test]

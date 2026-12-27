@@ -44,6 +44,13 @@ impl Provider for NewMap {
                 r#"{"base":"ascension","name":"Orphaned","package":"mine"}"#,
             ),
             def(
+                m::MAP_SHARE,
+                "Make the shared copy of package `map` (default the open one), a map made by map.new, as it is saved. Its built bytes hold pictures and faces of the player's own disc and never leave the machine; the copy, under maps/live-<id>/, has beside them the recipe others build the same map from: the ground, the paint, the sky and the water, the structures by the recipe of their cut, the player's own mesh, and the placements. Nothing is sent: `h2 live maps publish DIR` sends the recipe and not the map. `left_out` is what the map has and the copy does not, one line each. The working map is left alone. A copy that was made before goes when this one has another id. Waits for the build, which starts from the template and so takes as long as a new map. NO_DOCUMENT when no package is open; REFUSED for a map map.new did not make, unsaved edits (doc.save first), ground or structures that are not built in yet (terrain.build, structure.place), a file off the disc among the player's own, no Halo 2 disc at hand, or a build that is running; FAILED when the build fails, naming why",
+                r#"{"map?":"string (a package; default the open one)"}"#,
+                r#"{"map":"string","dir":"string","map_id":"string","recipe":"string (its SHA-256)","bytes":"integer (the recipe's, which is what is sent)","left_out":"[string]"}"#,
+                "{}",
+            ),
+            def(
                 m::MAP_NEW,
                 "File > New scenario: builds a starter map called `name` (`kind` multiplayer, the default, or campaign) over the open Halo 2 source's tags and writes it as a derived package in the data directory (maps/<map name>/): the `template`'s level built as the structure BSP with its lightmap and sky (`ground`: a sheet of grass and hills, 128 units a side, under a clear day, of the ground the source's own levels have; `empty`: a floor plate; `courtyard`: floor, walls, a ramp, a platform and pillars, with cover as block-out crates; `range`: a lit lane with a bench of every weapon, targets and cover, for `h2 vr --range`; `incursion`: a start pad alone in a play volume of 42 by 30 cells of 32 units for ground laid live with `world.patch.set`, Slayer only, with a Ghost, a Scorpion, the base sky and the ground shaders kept), its block-out document saved as sources/<map>/blockout.yaml (and its ground and sky as terrain.json and sky.json), and the kind's spawns (multiplayer: 16 respawns over two teams, CTF, assault, oddball, hill and territory points, a weapon and a vehicle; campaign: a start and one squad with its firing positions), so the map is playable as built (`map.templates` lists the starters and what each holds). Waits for the build, then opens the new map; `holds` says what it has and `next` the steps to a block-out and a play-test. REFUSED when no source is open, the source lacks the base map, the name is not a map name, a build is running, or the package exists (`replace` overwrites it); FAILED when the build fails, naming why",
                 r#"{"name":"string (the map's title; its map name is lowercase letters, digits and '_')","kind?":"multiplayer|campaign","template?":"ground|empty|courtyard|range|incursion (default ground)","replace?":"boolean"}"#,
@@ -58,6 +65,7 @@ impl Provider for NewMap {
             m::MAP_NEW => Some(new_map(app, &P(params))),
             m::MAP_COMPOSE => Some(compose(app, params)),
             m::MAP_FORK => Some(fork_map(app, &P(params))),
+            m::MAP_SHARE => Some(share(app, &P(params))),
             m::MAPS_CUSTOM => Some(Ok(custom_maps(&app.data_root()))),
             m::MAP_TEMPLATES => Some(templates()),
             _ => None,
@@ -197,6 +205,26 @@ fn compose(app: &mut App, params: &Value) -> Reply {
     };
     Ok(json!({"name":name, "level":level.stem, "sandbox":target, "tags":built.tags,
         "bytes":built.bytes.len(), "map_id":manifest.map_id().to_string(), "dir":saved}))
+}
+
+fn share(app: &mut App, p: &P) -> Reply {
+    let name = match p.opt_str("map")? {
+        Some(name) => name.to_owned(),
+        None => app
+            .opened_package()
+            .ok_or_else(|| err(code::NO_DOCUMENT, "no package is open; give map"))?
+            .to_owned(),
+    };
+    app.share_map(&name).map_err(super::structure::rpc)?;
+    let s = app.wait_sharing().map_err(super::structure::rpc)?;
+    Ok(json!({
+        "map": name,
+        "dir": s.dir.display().to_string(),
+        "map_id": s.map_id,
+        "recipe": s.recipe,
+        "bytes": s.bytes,
+        "left_out": s.left_out,
+    }))
 }
 
 fn fork_map(app: &App, p: &P) -> Reply {

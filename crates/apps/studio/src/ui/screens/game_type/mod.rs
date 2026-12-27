@@ -1,12 +1,13 @@
 //! A game type (docs/apps/studio/design/game-types.md): its script over the
 //! whole document, what it declares and needs in the panes at the right,
 //! and what is wrong with it, how its scenarios came out and what the game
-//! says of it along the foot. Its presets and map setup are the other two
-//! lenses of the page, drawn by the old panels.
+//! says of it along the foot. Its presets, drawn by the old panel, and what
+//! it needs of the map are the other two lenses of the page.
 
 mod check;
 mod files;
 mod game;
+mod map;
 mod options;
 mod pick;
 mod problems;
@@ -32,6 +33,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::space;
 use crate::ui::kit::{bar, menu, tabs};
+use crate::ui::screens::world::mode::Setup;
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 /// The page's lenses, in the order of [`Lens::ALL`].
@@ -50,6 +52,7 @@ pub(in crate::ui) struct GameType {
     options: options::Side,
     check: check::Side,
     scenarios: scenarios::Side,
+    map: Setup,
     /// Where Save writes, as the last frame worked it out.
     saves: String,
 }
@@ -219,9 +222,7 @@ impl Screen for GameType {
                 let (fonts, dialogs) = (cx.studio.fonts(), cx.studio.dialogs);
                 crate::ui::game_presets::lens(cx.ui, cx.app, &fonts, &mut cx.studio.game_setup.presets, dialogs, cx.actions);
             }),
-            Lens::MapSetup => super::parts::old(cx.ui, "##game-type-map", cx.room, || {
-                crate::ui::game_setup::map_setup_lens(cx.ui, cx.app, &mut cx.studio.game_setup, cx.actions);
-            }),
+            Lens::MapSetup => map::draw(cx, &mut self.map),
         }
     }
 
@@ -281,6 +282,7 @@ impl Screen for GameType {
         let on = lens(cx.app);
         bar::ends(ui, cx.room[0], tabs::switch_width(ui, &LENSES) + space::ICON, |end| match end {
             bar::End::Left if scripting(cx.app) => self.verbs(cx),
+            bar::End::Left if on == Lens::MapSetup => map::tools(cx),
             bar::End::Left => {}
             bar::End::Right => {
                 let at = Lens::ALL.iter().position(|l| *l == on).unwrap_or(0);

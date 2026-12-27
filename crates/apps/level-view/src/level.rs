@@ -5,8 +5,8 @@
 //! ```text
 //!  Sketch, Objects, Facts ─> on show at once
 //!  World, its programs compiled ─> drawn out of sight once ─> on show
-//!  Camera, Collision, Sky, Lit ─> in the picture they come to: a sketch,
-//!  the world, or both
+//!  Camera, Collision, Sky, Lit, Decals, Plants ─> in the picture they come
+//!  to: a sketch, the world, or both
 //!
 //!  look, placements, pose, size ─> LevelPicture ─> Frame (own texture, alpha 1)
 //! ```
@@ -18,7 +18,9 @@ use std::time::{Duration, Instant};
 use agent_proto::picture::PictureCamera;
 use level_frame::SharedScene;
 use level_picture::layers::NO_COLLISION_GAP;
-use level_picture::{GAPS, LevelLook, LevelPicture, NO_DECALS_GAP, NO_OBJECTS_GAP, NO_SKY_GAP};
+use level_picture::{
+    GAPS, LevelLook, LevelPicture, NO_DECALS_GAP, NO_DECORATORS_GAP, NO_OBJECTS_GAP, NO_SKY_GAP,
+};
 use native_render::HostedFrame;
 use scenario_edit::collision_view::LevelCollision;
 use scenario_edit::geometry::{Camera, Marker};
@@ -29,6 +31,7 @@ use crate::decals::Decals;
 use crate::fog::Fog;
 use crate::ground::Ground;
 use crate::picture::Frame;
+use crate::plants::Plants;
 use crate::read::{self, Facts, Kept, Objects, Step, Steps};
 use crate::scene::{self, Lit, Part, Sky};
 use crate::state::{DEFAULT_SIZE, Image, Pose, Shared, Wanted};
@@ -56,6 +59,9 @@ struct Loaded {
     sky: Option<Part<Sky>>,
     lit: Option<Part<Lit>>,
     decals: Option<Part<Decals>>,
+    plants: Option<Part<Plants>>,
+    /// The sets of `level.plants` in the last frame that waited for nothing.
+    laid: Vec<String>,
     /// The last frame wore a sky of the map's own ([`Wanted::dressing`]).
     own_sky: bool,
     /// The screen fog, which comes with the game's own worlds.
@@ -68,7 +74,8 @@ struct Loaded {
     /// models were not read.
     placed: Option<Arc<Vec<Marker>>>,
     unread: Vec<u32>,
-    /// The client knows what of `painted` and `placed` is not drawn.
+    /// The client knows what of `painted` and `placed` is not drawn, and
+    /// what of `laid` is.
     told: bool,
 }
 
@@ -91,6 +98,7 @@ impl Loaded {
                 self.placed = None;
             }
             Step::Decals(decals) => self.decals = Some(decals),
+            Step::Plants(plants) => self.plants = Some(plants),
             step => return Err(step),
         }
         Ok(())
@@ -121,6 +129,10 @@ impl Loaded {
             Some(decals) => gaps.extend(scene::gaps(decals, "decals", Decals::gaps)),
             None => gaps.push(NO_DECALS_GAP.to_owned()),
         }
+        match &self.plants {
+            Some(plants) => gaps.extend(scene::gaps(plants, "decorators", Plants::gaps)),
+            None => gaps.push(NO_DECORATORS_GAP.to_owned()),
+        }
         if let Some(fog) = &self.fog {
             gaps.extend(scene::gaps(fog, "screen fog", Fog::gaps));
         }
@@ -149,6 +161,24 @@ impl Loaded {
         (look.world && look.view == Lighting::Game).then_some(decals)
     }
 
+    /// The decorators, when `look` draws them: a debug view has none.
+    fn plants_in(&self, look: &LevelLook) -> Option<&Arc<Mutex<Plants>>> {
+        let plants = self.plants.as_ref()?.as_ref().ok()?;
+        (look.world && look.view == Lighting::Game).then_some(plants)
+    }
+
+    /// Notes which sets of `level.plants` the last frame drew in `look`. One
+    /// that left some out for a program says nothing yet.
+    fn note_laid(&mut self, look: &LevelLook) {
+        let laid = match self.plants_in(look).map(|plants| lock(plants)) {
+            Some(plants) if plants.is_compiling() => return,
+            Some(plants) => plants.drawn(),
+            None => Vec::new(),
+        };
+        self.told &= laid == self.laid;
+        self.laid = laid;
+    }
+
     /// The screen fog, when `look` draws it: a debug view has none.
     fn fog_in(&self, look: &LevelLook) -> Option<&Arc<Mutex<Fog>>> {
         let fog = self.fog.as_ref()?.as_ref().ok()?;
@@ -169,6 +199,9 @@ impl Loaded {
         if let Some(decals) = self.decals_in(look) {
             layers.push(Arc::clone(decals) as SharedScene);
         }
+        if let Some(plants) = self.plants_in(look) {
+            layers.push(Arc::clone(plants) as SharedScene);
+        }
         if let Some(lit) = self.lit_in(look) {
             whole = lock(lit).is_whole();
             layers.push(Arc::clone(lit) as SharedScene);
@@ -188,7 +221,8 @@ impl Loaded {
     fn compiling(&self, look: &LevelLook) -> usize {
         let lit = self.lit_in(look).is_some_and(|l| lock(l).is_compiling());
         let sky = self.sky_in(look).is_some_and(|s| lock(s).is_compiling());
-        usize::from(lit) + usize::from(sky)
+        let plants = self.plants_in(look).is_some_and(|p| lock(p).is_compiling());
+        usize::from(lit) + usize::from(sky) + usize::from(plants)
     }
 
     /// Draws each new image into the textures of the worlds made from its
@@ -287,7 +321,16 @@ impl Loaded {
         let size = Viewport::target_size([wanted.size.0, wanted.size.1]);
         let camera = self.camera(wanted, size)?;
         self.place(wanted.placements.as_ref());
+        if let Some(Ok(plants)) = &self.plants {
+            lock(plants).lay(&wanted.plants);
+        }
         self.own_sky = wanted.dressing.as_ref().is_some_and(|d| d.sky.is_some());
+        // A map built with a ground of its own is drawn without it while
+        // the sheet it was built from lies there.
+        let laid = !lock(ground).is_empty();
+        for world in lock(self.worlds.as_ref()?).iter_mut() {
+            world.leave_out(&ctx.queue, &level_objects::ground::draws_built, laid);
+        }
         let facts = self.facts.as_deref();
         let look = LevelLook {
             tag_sun: wanted.look.tag_sun.or(facts.and_then(|f| f.sun)),
@@ -309,7 +352,9 @@ impl Loaded {
             dressing: wanted.dressing.clone(),
             scene,
         };
-        Some((picture.draw(ctx, level, &look, size).frame, camera))
+        let frame = picture.draw(ctx, level, &look, size).frame;
+        self.note_laid(&look);
+        Some((frame, camera))
     }
 }
 
@@ -487,7 +532,8 @@ impl Level {
             | Step::Collision(_)
             | Step::Sky(_)
             | Step::Lit(_)
-            | Step::Decals(_) => {}
+            | Step::Decals(_)
+            | Step::Plants(_) => {}
             Step::Facts(facts) => self.coming.facts = Some(facts),
             Step::Objects(objects) => self.coming.objects = Some(objects),
             Step::Sketch(worlds) => self.coming.put(worlds, false),
@@ -646,15 +692,18 @@ impl Level {
         self.tell();
     }
 
-    /// Tells the client which images and objects the whole level lacks, when
-    /// that changed. A sketch lacks them only for now.
+    /// Tells the client which images and objects the whole level lacks and
+    /// which plants it has, when that changed. A sketch lacks them only for
+    /// now.
     fn tell(&mut self) {
         if !self.loaded.whole || self.loaded.told {
             return;
         }
         self.loaded.told = true;
         let (undrawn, unread) = (self.loaded.undrawn(), self.loaded.unread.clone());
+        let plants = self.loaded.laid.clone();
         self.shared.say(self.serial, |s| {
+            s.plants = plants;
             s.undrawn = undrawn;
             s.unread = unread;
         });
@@ -859,6 +908,18 @@ mod tests {
         assert!(!level.loaded.gaps().iter().any(|gap| gap == NO_SKY_GAP));
         let gap = "sky model: the scenario names no sky";
         assert!(level.loaded.gaps().iter().any(|g| g == gap));
+
+        // The plants are one, and a set is told as drawn only by them.
+        let gap = |level: &Level, gap: &str| level.loaded.gaps().iter().any(|g| g == gap);
+        assert!(gap(&level, NO_DECORATORS_GAP));
+        let why = "the executable: there is none";
+        let plants = Step::Plants(Err(why.into()));
+        assert!(level.loaded.layer(plants).is_ok());
+        assert!(!gap(&level, NO_DECORATORS_GAP));
+        assert!(gap(&level, &format!("decorators: {why}")));
+        (level.loaded.laid, level.loaded.told) = (vec!["reeds".into()], true);
+        level.loaded.note_laid(&wanted.look);
+        assert!(level.loaded.laid.is_empty() && !level.loaded.told);
 
         // The level's own view is waited for only by a client that gave none.
         let mut own = wanted.clone();

@@ -649,6 +649,7 @@ fn the_mod_list_reads_published_maps_newest_first() {
             category: None,
             source_url: None,
             credit: None,
+            unlisted: false,
         };
         let jws = sign::EventBody::new(
             &a.key,

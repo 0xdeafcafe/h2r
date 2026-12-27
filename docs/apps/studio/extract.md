@@ -148,6 +148,12 @@ The OBJ beside it has the same meshes and material names. Its `.mtl` names
 no pictures: they are in the glb. The BSP must be one the map's scenario
 names.
 
+Each glb of the disc's geometry, a structure's or a model's, says it was built
+from the player's disc, in a chunk other programs skip. A map made from it
+says so too, and stays on the player's machine
+([structure-pack.md](structure-pack.md#built-from-your-disc)). The OBJs have no
+such mark.
+
 ### Strings and placements
 
 A `unic` writes each key's id, name and text in every language: JSON, or

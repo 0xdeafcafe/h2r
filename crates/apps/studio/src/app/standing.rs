@@ -257,7 +257,7 @@ impl App {
             self.show_structures();
         }
         if self.new_map_running().is_none() {
-            self.ground_back();
+            self.ground_put_back();
         }
         self.build_structures();
     }
@@ -695,7 +695,7 @@ impl App {
         if self.new_map_running().is_some() {
             return Err("a map is being built already".into());
         }
-        self.ground_back();
+        self.ground_put_back();
         if self.standing.ground.is_some() {
             return Err("the ground is still changing".into());
         }
@@ -709,7 +709,7 @@ impl App {
         }
         let started = self.start_place_structures(name, kind, to);
         if started.is_err() {
-            self.ground_back();
+            self.ground_put_back();
         }
         started
     }
@@ -727,7 +727,7 @@ impl App {
 
     /// The build came to nothing: the ground goes back to where the map still
     /// has the buildings. While it is being changed itself it does so later.
-    fn ground_back(&mut self) {
+    fn ground_put_back(&mut self) {
         if self.standing.ground.is_none() || self.terrain.busy() {
             return;
         }

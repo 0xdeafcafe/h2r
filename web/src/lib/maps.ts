@@ -51,7 +51,7 @@ export interface MapBase {
   derived: boolean;
 }
 
-export interface MapPackageLayer { sha256: string; size: number; kind: "patch" | "pack" }
+export interface MapPackageLayer { sha256: string; size: number; kind: "recipe" | "patch" | "pack" }
 
 /** `GET /v1/maps` items. */
 export interface MapSummary {
@@ -175,7 +175,7 @@ export function parseMapSummary(raw: unknown): MapDetail | null {
   for (const l of Array.isArray(r.layers) ? r.layers : []) {
     const o = obj(l);
     if (!o || typeof o.sha256 !== "string") continue;
-    layers.push({ sha256: o.sha256, size: bytes(o.size), kind: o.kind === "pack" ? "pack" : "patch" });
+    layers.push({ sha256: o.sha256, size: bytes(o.size), kind: o.kind === "pack" || o.kind === "recipe" ? o.kind : "patch" });
   }
   const out: MapDetail = {
     map_id: r.map_id,
