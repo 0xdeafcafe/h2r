@@ -72,7 +72,7 @@ sequenceDiagram
     participant W as worker.ts + h2-web.wasm
     participant D as the visitor's disc
     S->>H: request("pickDisc")
-    H->>H: pickIso (remember.ts), the remembered entry
+    H->>H: Open or resolve the shared source (browserDisc.ts)
     H->>W: isoList, isoMap per map (disc.ts open)
     W->>D: read_at, a few KB at a time
     H-->>S: {kind: "disc", maps}
@@ -90,7 +90,37 @@ sequenceDiagram
     H->>H: download <map>.edited.map
 ```
 
-- **The disc.** File > Open disc image (Ctrl or Cmd O) and Open game folder (Ctrl or Cmd Shift O) are the site's pickers (`remember.ts`, `pickIso` and `pickFolder`: `showOpenFilePicker` and `showDirectoryPicker` where the browser has them, which keep the handle in the site's IndexedDB). The entry is the one the home screen keeps, so a disc opened in Studio is the one the game continues with, and the other way round: File > Continue with *name*, and Home's first command, reopen it (`reopen`, which asks the browser for permission again on that click). Elsewhere they are plain file inputs (`.iso`/`.xiso`, `webkitdirectory`) and nothing is remembered. File > Open map files takes loose `.map` files. A disc image or `.map` files dropped on the canvas open the same way (`model.ts`, `routeDrop`), and WAV and FLAC files open as sounds and `.h2pkg` files as packages (`droppedOwn`); a folder goes through the folder picker. A picker opens on the frame after the menu item or key, inside the browser's user-activation window.
+- **The disc.** Home has **Open disc image** and **Open game folder**
+  beside each other. File provides the same commands (Ctrl or Cmd O and
+  Ctrl or Cmd Shift O), and the canvas accepts either as a drop.
+  **Open map files** and drops of loose `.map` files still open for
+  inspection, including a folder with only maps. WAV and FLAC files open
+  as sounds and `.h2pkg` files as packages. The picker opens on the
+  frame after the command, inside the browser's user-activation window.
+- **The shared place.** Home's **Disc settings** shows the name and type
+  of the read-only place and offers **Change** and **Forget**. The choices
+  are an ISO file, a directory with a Halo 2 ISO, and an extracted game
+  directory. A directory is listed again on each open. If several Halo 2
+  ISOs are found, Studio offers a choice and keeps the selected relative
+  path with the directory handle. Chrome and Edge can remember the
+  selected place, including a drop with a handle. If a place is missing,
+  Studio names it and offers **Try again** and **Choose another place**.
+- **Opening at startup.** The host uses the same resolver as the game
+  (`browserDisc.ts`, [The shared disc](../h2-web/web-play.md#the-shared-disc)).
+  It opens an allowed place, a completed browser copy or an image lent by
+  a tab of the same origin. The game's boot mark has no effect on Studio.
+  If a click is needed, **Load <name>** comes first on Home. Choose
+  **Allow on every visit** in the browser's permission box when it is
+  offered.
+- **Keeping a copy.** Safari and Firefox use plain file and folder
+  pickers or a drop. After opening a disc, **Keep a copy in this browser**
+  shows the space it needs and lets either page open it on later visits.
+  In Chrome and Edge this is a secondary action in **Disc settings**.
+  Copying takes place in a worker and shows progress and **Cancel**.
+  **Remove it from this browser** lists the space it frees. Complete game
+  folders are composed as images for the worker and can be copied this
+  way. The copy starts only when requested. The disc and its name stay
+  in this browser.
 - **The maps.** `disc.ts`'s `open` lists the disc's maps in the worker; the host hands Studio `{kind: "disc", name, maps}` (`model.ts`, `hostEvents`), and Studio lists them on Home. Studio asks for the map of a disc with one at once.
 - **A map.** The worker loads the map's `WebDoc` over a `Recorder` (`h2_web::ranges::record`), which keeps every byte range the load read: the header, the tag index, the strings and the ordinary metadata, never the map's raw data or BSP regions. `h2w_doc_open` writes them as one buffer (`Ranges::encode`: `"H2RR"`, version 1, the map's base and length in its container, the container's length, then each run), which the worker transfers to the page. `page.rs` checks its size against `MAX_HELD_BYTES` (32 MiB) before copying it into the shared memory, and the shell makes it the file `/maps/<name>.map` (`ranges::SentMap` in `crates/apps/studio/src/web/files.rs`), which `TagDoc::load` opens by its path; a read outside the ranges is an error that names the offset, not a stall. One map is there at a time; closing it removes its file. Nothing of the map is kept in the worker.
 - **A level.** Studio asks the worker for the map's scenario document as soon as its tags are open (`h2w_scenario_open`), and File > Open the level asks again when it could not be read. The worker opens the document over the map and the disc's `mainmenu.map`, `shared.map` and `single_player_shared.map`, and sends the blocks it read of each (`h2_web::scenario`, `"H2RS"`). Studio opens the same document from them ([studio-crates.md](studio-crates.md#opening-a-map-in-a-document)). It comes to the front unless another page was opened meanwhile.
@@ -100,8 +130,8 @@ Between Studio and the host (`globalThis.h2rStudioHost`):
 
 | Direction | Form | Kinds |
 |---|---|---|
-| host to Studio, taken each frame (`take()`) | `{kind, ...}` | `reading {name}`, `disc {name, maps: [{path, name, kind, scenario, bytes}]}`, `opened {file, ranges: Uint8Array, laid}` (`laid`: with its saved geometry), `unlaid {file, why}`, `scenario {file, files: Uint8Array}`, `bytes {id, files: Uint8Array}` or `bytes {id, why}`, `saved {name, bytes}`, `patched {file, sha256, patch: Uint8Array}` or `patched {file, why}`, `cutting {level, doing, done, of}`, `cut {level, bytes: Uint8Array, kept, unkept?}` or `cut {level, why}`, `file {name, bytes: Uint8Array}`, `dropped {name, bytes: Uint8Array}`, `remembered {name \| null}`, `kept {path, bytes: Uint8Array}`, `failed {why}` |
-| Studio to host (`request(kind, text, bytes?)`) | a kind, a text, a buffer | `pickDisc`, `pickFolder`, `pickMap`, `continue`, `openMap` (`{path, sha256?}` as JSON, the saved geometry's patch), `openScenario`, `readBytes` (`h2_web::on_demand::Ask` as JSON), `save` (the file name, the patches), `patch` (what it is called, the changes), `pickMaterial`, `pickPicture`, `pickClip`, `pickMesh`, `pickScript`, `pickSound`, `pickText` (the endings it takes), `cut` (a level), `stopCut`, `download` (the file name, its bytes), `keep` (a file's path, its bytes), `drop` (a file's path) |
+| host to Studio, taken each frame (`take()`) | `{kind, ...}` | `reading {name}`, `disc {name, maps: [{path, name, kind, scenario, bytes}]}`, `opened {file, ranges: Uint8Array, laid}` (`laid`: with its saved geometry), `unlaid {file, why}`, `scenario {file, files: Uint8Array}`, `bytes {id, files: Uint8Array}` or `bytes {id, why}`, `saved {name, bytes}`, `patched {file, sha256, patch: Uint8Array}` or `patched {file, why}`, `cutting {level, doing, done, of}`, `cut {level, bytes: Uint8Array, kept, unkept?}` or `cut {level, why}`, `file {name, bytes: Uint8Array}`, `dropped {name, bytes: Uint8Array}`, `remembered {name \| null}`, `discStorage {data}` (JSON settings and progress), `discNote {text}`, `kept {path, bytes: Uint8Array}`, `failed {why}` |
+| Studio to host (`request(kind, text, bytes?)`) | a kind, a text, a buffer | `pickDisc`, `pickFolder`, `pickIsoFolder`, `pickMap`, `continue`, `selectDiscIso` (relative path), `forgetDiscPlace`, `keepDisc`, `cancelDiscCopy`, `removeDiscCopy`, `openMap` (`{path, sha256?}` as JSON, the saved geometry's patch), `openScenario`, `readBytes` (`h2_web::on_demand::Ask` as JSON), `save` (the file name, the patches), `patch` (what it is called, the changes), `pickMaterial`, `pickPicture`, `pickClip`, `pickMesh`, `pickScript`, `pickSound`, `pickText` (the endings it takes), `cut` (a level), `stopCut`, `download` (the file name, its bytes), `keep` (a file's path, its bytes), `drop` (a file's path) |
 
 A failure in the host, the worker or the module comes back as `failed`; closing a picker says nothing.
 

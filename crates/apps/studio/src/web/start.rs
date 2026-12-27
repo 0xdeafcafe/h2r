@@ -31,6 +31,8 @@ pub enum Ask {
     Files,
     /// The disc or folder the site remembers.
     Last,
+    DiscStorage(&'static str),
+    DiscIso(String),
     /// The map at this [`DiscMap::path`].
     Map(String),
     /// The open map again as the disc has it, without the geometry that was
@@ -103,6 +105,22 @@ pub struct Lay {
     pub patch: Vec<u8>,
 }
 
+#[derive(Debug, Default, serde::Deserialize)]
+pub struct DiscStorage {
+    pub keep: String,
+    pub remove: String,
+    pub progress: Option<u32>,
+    pub message: String,
+    pub place: String,
+    pub handles: bool,
+    pub keep_note: String,
+    pub copy_name: String,
+
+    pub load: String,
+    pub note: String,
+    pub isos: Vec<String>,
+}
+
 #[derive(Debug, Default)]
 pub struct Start {
     pub disc: Option<Disc>,
@@ -110,6 +128,7 @@ pub struct Start {
     pub discs: u32,
     /// The disc or folder the site remembers.
     pub remembered: Option<String>,
+    pub disc_storage: DiscStorage,
     /// What is being read or written: its name.
     pub reading: Option<String>,
     /// The open map's file name.

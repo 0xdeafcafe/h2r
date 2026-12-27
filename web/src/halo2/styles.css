@@ -355,3 +355,20 @@
 :where(.h2p) .land-monitor { position: fixed; z-index: 55; background: #0b0d10 center / 100% 100% no-repeat; view-transition-name: monitor; pointer-events: none; }
 ::view-transition-group(monitor) { animation-duration: .9s; animation-timing-function: cubic-bezier(.6, 0, .2, 1); }
 ::view-transition-old(monitor), ::view-transition-new(monitor) { width: 100%; height: 100%; object-fit: cover; }
+
+:where(.h2p) .land-disc-choice,
+:where(.h2p) .land-disc-storage:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .25rem .75rem;
+}
+:where(.h2p) .land-disc-storage-in-game {
+  position: fixed;
+  z-index: 51;
+  top: max(.6rem, env(safe-area-inset-top));
+  right: max(.6rem, env(safe-area-inset-right));
+  max-width: min(32rem, 90vw);
+  padding: .2rem .6rem;
+  background: #10170dec;
+}

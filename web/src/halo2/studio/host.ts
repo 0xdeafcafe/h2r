@@ -14,7 +14,10 @@
 
 import { ask, open, type Opened, type Where } from "../disc";
 import type { DiscFile, DocLaid, DocOpened, DocPatched, DocSaved, DocSummed, FilesRead, LevelFile, ScenarioOpened, StructureExported } from "../protocol";
-import { canRemember, last, pickFolder, pickIso, reopen, type Remembered } from "../remember";
+import { canRemember, type PlaceMode } from "../remember";
+import { browserDisc, plainFolder, placeAction, type DiscChoice } from "../browserDisc";
+import { pick } from "../files";
+import { droppedFiles, gameFolder, hasFolderPaths, missingFromFolder, type GameFolder } from "../gameFolder";
 import type { MapReport } from "../report";
 import { buildings, stopCut } from "./buildings";
 import { keep, kept as keptFiles } from "./kept";
@@ -34,7 +37,13 @@ let laid: { map: MapReport; handle: number } | null = null;
 /** The open map when it was built here (madeMaps.ts), as a file of the
  * worker's: no disc has it. */
 let made: { map: MapReport; handle: number } | null = null;
-let kept: Remembered | null = null;
+const discs = browserDisc();
+const storage = discs.storage;
+const showStorage = () => push({ kind: "discStorage", data: JSON.stringify({ ...storage.view(), ...placeAction(kept) }) });
+const refreshStorage = () => storage.refresh().then(showStorage);
+let kept: DiscChoice | null = null;
+let discTurn = 0;
+let opening = false;
 
 /** Where the worker finds `map` as it is with no patch laid over it. */
 const bareOf = (disc: Opened, map: MapReport): Where => (made?.map === map ? { handle: made.handle } : disc.where(map));
@@ -49,29 +58,63 @@ const fail = (e: unknown) => {
   push({ kind: "failed", why: (e as Error).message ?? String(e) });
 };
 
-async function remember() {
-  kept = await last();
-  push({ kind: "remembered", name: kept?.name ?? null });
+function setChoice(choice: DiscChoice | null) {
+  kept = choice;
+  push({ kind: "remembered", name: kept?.record.name ?? null });
+  showStorage();
+}
+
+async function startDisc() {
+  const turn = discTurn;
+  const found = await discs.resolve();
+  if (turn !== discTurn) return;
+  if (found) await openChoice(found);
+}
+
+async function openChoice(choice: DiscChoice) {
+  setChoice(choice);
+  if (choice.files) {
+    const folder = choice.source === "handle" || choice.source === "folder" ? choice.folder : undefined;
+    await openFiles(choice.files, choice.record.name, folder, choice.source === "copy");
+  }
 }
 
 /** Open what was picked or dropped as the disc, and list its maps. */
-async function openFiles(files: File[], name: string) {
-  if (files.length === 0) return;
+async function openFiles(files: File[], name: string, folder?: GameFolder, fromCopy = false) {
+  if (files.length === 0 || opening) return;
+  opening = true;
+  try {
+    await readDiscFiles(files, name, folder, fromCopy);
+  } finally {
+    opening = false;
+  }
+}
+
+async function readDiscFiles(files: File[], name: string, prepared: GameFolder | undefined, fromCopy: boolean) {
+  discTurn++;
   push({ kind: "reading", name });
   stopCut();
   stopLists();
   stopBuild();
   forgetLevels();
   stopXbox();
+  const folder = prepared ?? (hasFolderPaths(files) ? gameFolder(files) : null);
+  if (folder?.image) files = [folder.image];
+  else if (folder) files = folder.files;
+  const note = folder ? [missingFromFolder(folder.missing), folder.note].filter(Boolean).join(" ") : "";
   opened = await open(files, (p) => {
     if (p.step === "maps" && p.current) push({ kind: "reading", name: `${name}: ${p.current} (${p.done + 1} of ${p.total})` });
   });
+  const source = pick(files);
+  storage.offer(source.kind === "iso" && !folder?.missing.length ? source.image : null, fromCopy);
+  showStorage();
   maps = opened.report.maps;
   current = null;
   // The worker let go of every file with the disc before.
   laid = null;
   made = null;
   queue.push(...hostEvents(name, opened.report));
+  if (note) push({ kind: "discNote", text: note });
 }
 
 /** The package Studio hands over, its files out of `bytes`. */
@@ -326,35 +369,70 @@ function input(accept: string, folder: boolean): Promise<File[]> {
     if (accept) el.accept = accept;
     if (folder) el.webkitdirectory = true;
     el.onchange = () => ok([...(el.files ?? [])]);
+    el.oncancel = () => ok([]);
     el.click();
   });
 }
 
 const nameOf = (files: File[]) => (files.length === 1 ? files[0]!.name : `${files.length} files`);
-const folderName = (files: File[]) => files[0]?.webkitRelativePath.split("/")[0] || "the folder";
+
+async function choosePlace(mode: PlaceMode) {
+  if (opening) return;
+  const turn = ++discTurn;
+  if (canRemember()) {
+    const selected = await discs.pick(mode);
+    if (selected && turn === discTurn) await openChoice(selected);
+  } else {
+    const files = await input(mode === "iso-file" ? ".iso,.xiso" : "", mode !== "iso-file");
+    if (turn !== discTurn || !files.length) return;
+    if (mode === "iso-file") await openFiles(files, nameOf(files));
+    else {
+      const selected = await plainFolder(files);
+      if (turn === discTurn) await openChoice(selected);
+    }
+  }
+}
 
 async function request(kind: string, text: string, bytes?: Uint8Array) {
   switch (kind) {
-    case "pickDisc": {
-      const files = canRemember() ? await pickIso() : await input(".iso,.xiso", false);
-      await openFiles(files, nameOf(files));
-      await remember();
+    case "pickDisc":
+      await choosePlace("iso-file");
       break;
-    }
-    case "pickFolder": {
-      const files = canRemember() ? await pickFolder() : await input("", true);
-      await openFiles(files, folderName(files));
-      await remember();
+    case "pickFolder":
+      await choosePlace("game-directory");
       break;
-    }
+    case "pickIsoFolder":
+      await choosePlace("iso-directory");
+      break;
     case "pickMap": {
+      const turn = ++discTurn;
       const files = await input(".map", false);
-      await openFiles(files, nameOf(files));
+      if (turn === discTurn) await openFiles(files, nameOf(files));
       break;
     }
+    case "forgetDiscPlace":
+      await discs.forget();
+      if (kept?.source === "handle") setChoice(null);
+      break;
     case "continue":
-      if (!kept) throw new Error("This browser has no disc remembered.");
-      await openFiles(await reopen(kept), kept.name);
+    case "selectDiscIso": {
+      if (!kept || opening) return;
+      const turn = ++discTurn;
+      const selected = await discs.load(kept, kind === "selectDiscIso" ? text : undefined);
+      if (turn === discTurn) {
+        if (selected) await openChoice(selected);
+        else setChoice(null);
+      }
+      break;
+    }
+    case "keepDisc":
+      await storage.keep(showStorage);
+      break;
+    case "cancelDiscCopy":
+      storage.cancel();
+      break;
+    case "removeDiscCopy":
+      await storage.remove(showStorage);
       break;
     case "openMap":
       await openMap(JSON.parse(text) as MapAsk, bytes);
@@ -475,15 +553,29 @@ function listenForDrops(target: EventTarget) {
   });
   target.addEventListener("drop", (e) => {
     e.preventDefault();
-    const files = [...((e as DragEvent).dataTransfer?.files ?? [])];
-    const own = droppedOwn(files);
-    if (own.length > 0) {
-      dropOwn(own).catch(fail);
-      return;
-    }
-    const r = routeDrop(files);
-    if ("why" in r) push({ kind: "failed", why: r.why });
-    else openFiles(r.files, nameOf(r.files)).catch(fail);
+    const turn = ++discTurn;
+    void droppedFiles((e as DragEvent).dataTransfer).then(async ({ files, handle }) => {
+      if (turn !== discTurn || opening || !files.length) return;
+      const selected = await discs.drop(handle, files);
+      if (turn !== discTurn) return;
+      if (selected) {
+        await openChoice(selected);
+        return;
+      }
+      if (hasFolderPaths(files)) {
+        const folder = await plainFolder(files);
+        if (turn === discTurn) await openChoice(folder);
+        return;
+      }
+      const own = droppedOwn(files);
+      if (own.length > 0) {
+        await dropOwn(own);
+        return;
+      }
+      const r = routeDrop(files);
+      if ("why" in r) push({ kind: "failed", why: r.why });
+      else await openFiles(r.files, nameOf(r.files));
+    }).catch(fail);
   });
 }
 
@@ -506,6 +598,8 @@ export function install(canvas: HTMLElement) {
   };
   (globalThis as unknown as { h2rStudioHost: StudioHost }).h2rStudioHost = host;
   listenForDrops(canvas);
-  remember().catch(() => {});
+  startDisc().catch(fail);
+  discs.onChange(() => { void refreshStorage(); });
+  void refreshStorage();
   keptFiles().then((files) => queue.push(...files.map((f) => ({ kind: "kept" as const, ...f })))).catch(fail);
 }

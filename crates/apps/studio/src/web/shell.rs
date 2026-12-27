@@ -172,6 +172,8 @@ pub enum Incoming {
     /// The disc or folder the site remembers (`web/src/halo2/remember.ts`),
     /// which File > Continue opens, or none.
     Remembered(Option<String>),
+    DiscStorage(super::start::DiscStorage),
+    DiscNote(String),
     /// A file of the tools' own that the page kept from the last visit.
     Kept { path: String, bytes: Vec<u8> },
     /// Something could not be read or written.
@@ -189,6 +191,8 @@ pub enum Request {
     PickMap,
     /// Open the disc or folder the site remembers.
     ContinueLast,
+    DiscStorage(&'static str),
+    DiscIso(String),
     /// Open the map at this [`DiscMap::path`] of the open disc, or the one
     /// made here at [`made::path_of`], whose package is `own`, with its saved
     /// geometry laid over it.
@@ -456,6 +460,8 @@ impl WebStudio {
             Incoming::Dropped { name, bytes } if Editor::takes_picture(&name) => self.editor.picture_dropped(&name, &bytes),
             Incoming::Dropped { name, bytes } => self.editor.sound_dropped(&name, &bytes),
             Incoming::Remembered(name) => self.editor.start_mut().remembered = name,
+            Incoming::DiscStorage(storage) => self.editor.start_mut().disc_storage = storage,
+            Incoming::DiscNote(why) => self.say(Tone::Info, why),
             Incoming::Kept { path, bytes } => match self.kept.put_back(&self.files, &path, &bytes) {
                 Ok(()) => self.editor.files_came_back(),
                 Err(why) => self.say(Tone::Bad, format!("{path} did not come back from the last visit: {why}")),
@@ -786,6 +792,8 @@ impl WebStudio {
                 Ask::Folder => self.requests.push(Request::PickFolder),
                 Ask::Files => self.requests.push(Request::PickMap),
                 Ask::Last => self.requests.push(Request::ContinueLast),
+                Ask::DiscStorage(kind) => self.requests.push(Request::DiscStorage(kind)),
+                Ask::DiscIso(path) => self.requests.push(Request::DiscIso(path)),
                 Ask::Map(path) => self.ask_map(&path),
                 Ask::Bare => self.ask_bare(),
                 Ask::Picture => self.requests.push(Request::PickPicture),
