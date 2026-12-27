@@ -41,5 +41,7 @@ fail() {
 }
 [ $code -eq 0 ] || fail "h2 run exited $code"
 grep -q 'panicked at' "$log" && fail "a panic"
-grep -qE "^render: .*; $presents swaps" "$log" || fail "did not reach present $presents"
+swaps=$(sed -nE 's/^render: .*; ([0-9]+) swaps.*/\1/p' "$log" | tail -1)
+# The run can finish one more swap before the limit stops it.
+[ "${swaps:-0}" -ge "$presents" ] || fail "did not reach present $presents (${swaps:-0} swaps)"
 echo "xbe-boot: booted to present $presents with no DVD"
