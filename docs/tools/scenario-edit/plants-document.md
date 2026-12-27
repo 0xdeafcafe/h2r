@@ -52,6 +52,7 @@ stands, and is the same every time.
 |---|---|
 | The sets | each is looked for in the scenario's list at `+0x378` and added when it is not there, 128 at most |
 | The place | a plant is laid in every BSP whose collision has it in a cluster, looked for a little way off its surface |
+| One that is there | a plant is not laid where the level has one of its set, within the 1/128 of a unit a cache keeps a place to (`PlantGrid::places`). A package built again over a map it built lays only what is new |
 | The cache | the plants join the ones the level has. The map's own plants are kept |
 | A disc map's BSP | its bytes stay where they are, and the changed cache goes in the ordinary metadata (`TagSet::bsp_arrays`) |
 | A BSP the build makes | takes the cache as any array of its own. One that already has plants is refused |
@@ -67,8 +68,22 @@ Plants items are built after every other item, and after the level document
 (`crates/tools/workspace/src/build.rs`), so a set an earlier item adds can be
 named.
 
-A built or exported map already has the package's plants in it. Opened in Studio
-while that package is on, it has them twice: open the level itself, not its copy.
+## A built map in Studio
+
+A map built with the document has its plants twice over: in the cache, and in
+the package. Opened while the package is on, each is drawn once.
+
+```text
+ document as it opened ──► level.plants {built: true} ──► the map's own there are not drawn
+ document as it is     ──► level.plants               ──► drawn, and taken off as on any level
+```
+
+- The two are matched by set and place (`tags::decorators::Places`), so a map
+  that was not built with the document loses nothing.
+- A plant taken off is gone from the picture and from the document. The built
+  file still has it until the level is built from its own map again.
+- A plant the file has and the document lacks, as one taken off since that
+  build, is the map's own.
 
 ## Not verified
 

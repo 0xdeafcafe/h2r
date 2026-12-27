@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use agent_proto::{RpcError, code};
 use agent_proto_render::{CaptureReply, ViewParams, ViewRequest};
 use level_objects::ground::Sheet;
-use level_objects::plants::Given;
+use level_objects::plants::{Built, Given};
 use level_picture::dress::{Dome, Dressing};
 use scenario_edit::geometry::Marker;
 use scenario_edit::native_view::sketch::View;
@@ -171,6 +171,9 @@ pub struct Wanted {
     pub ground: Option<Arc<Sheet>>,
     /// The plants laid on the level.
     pub plants: Arc<Given>,
+    /// Those the level may have been built with, which it does not draw of
+    /// its own.
+    pub built: Arc<Built>,
     /// None draws from the level's opening camera.
     pub pose: Option<Pose>,
     pub size: (u32, u32),
@@ -217,6 +220,7 @@ impl Default for Shared {
                     dressing: None,
                     ground: None,
                     plants: Arc::default(),
+                    built: Arc::default(),
                     pose: None,
                     size: DEFAULT_SIZE,
                     rev: 0,
@@ -328,6 +332,7 @@ impl Shared {
             w.dressing = None;
             w.ground = None;
             w.plants = Arc::default();
+            w.built = Arc::default();
             w.pose = None;
             *status = Status {
                 serial: w.serial,
@@ -436,7 +441,15 @@ impl Shared {
         let sets = params
             .sets
             .iter()
-            .map(|set| Ok((set, set.file.as_deref().map(plants).transpose()?)))
+            .map(|set| {
+                if set.held && set.built {
+                    return Err(format!(
+                        "the plants of {} are of a stroke, and no map was built with them",
+                        set.tag
+                    ));
+                }
+                Ok((set, set.file.as_deref().map(plants).transpose()?))
+            })
             .collect::<Result<Vec<_>, String>>()
             .map_err(invalid)?;
         let mut inner = self.lock();
@@ -446,11 +459,21 @@ impl Shared {
                 params.serial, inner.wanted.serial
             )));
         }
-        let laid = Arc::make_mut(&mut inner.wanted.plants);
+        let wanted = &mut inner.wanted;
+        let laid = Arc::make_mut(&mut wanted.plants);
         for (set, plants) in sets {
+            let plants = plants.filter(|p| !p.is_empty()).map(Arc::new);
+            if set.built {
+                let built = Arc::make_mut(&mut wanted.built);
+                match plants {
+                    Some(plants) => built.insert(set.tag.clone(), plants),
+                    None => built.remove(&set.tag),
+                };
+                continue;
+            }
             let key = (set.tag.clone(), set.held);
-            match plants.filter(|p| !p.is_empty()) {
-                Some(plants) => laid.insert(key, Arc::new(plants)),
+            match plants {
+                Some(plants) => laid.insert(key, plants),
                 None => laid.remove(&key),
             };
         }
@@ -724,6 +747,7 @@ mod tests {
             sets: vec![crate::wire::PlantSet {
                 tag: tag.into(),
                 held,
+                built: false,
                 file: there.then(|| file.clone()),
             }],
         };
@@ -746,6 +770,16 @@ mod tests {
         let key = ("reeds".to_owned(), false);
         assert!(after.len() == 1 && Arc::ptr_eq(&laid[&key], &after[&key]));
 
+        // What the document opened with is not laid, and is a list by itself.
+        let mut built = set(1, "reeds", false, true);
+        built.sets[0].built = true;
+        assert_eq!(s.plants(&built), Ok(2), "as many are laid as before");
+        let had = s.wait(0, None).wanted;
+        assert_eq!(had.built["reeds"][0].position[0], 9.0);
+        assert_eq!(had.plants, after);
+        built.sets[0].held = true;
+        assert!(s.plants(&built).is_err(), "no map was built with a stroke");
+
         write(&[row(f32::NAN)]);
         assert!(s.plants(&set(1, "reeds", false, true)).is_err());
         std::fs::write(&file, [0; 35]).unwrap();
@@ -764,9 +798,11 @@ mod tests {
             ..open("first")
         })
         .unwrap();
-        assert_eq!(s.wait(0, None).wanted.plants.len(), 1);
+        let kept = s.wait(0, None).wanted;
+        assert_eq!((kept.plants.len(), kept.built.len()), (1, 1));
         s.open(open("second")).unwrap();
-        assert!(s.wait(0, None).wanted.plants.is_empty());
+        let other = s.wait(0, None).wanted;
+        assert!(other.plants.is_empty() && other.built.is_empty());
     }
 
     /// The sky's picture and the water come as files, whole or not at all.

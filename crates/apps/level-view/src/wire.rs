@@ -257,6 +257,11 @@ pub struct PlantSet {
     /// They are of the stroke in hand, beside those already laid of the set.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub held: bool,
+    /// They are not to be laid: the client's document had them when it
+    /// opened. A map built with that document has them of its own, and its
+    /// own are not drawn there. Never with `held`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub built: bool,
     /// The plants, [`PLANT_BYTES`] each, read before the call is answered.
     /// Without it the set has none any more.
     #[serde(default, skip_serializing_if = "Option::is_none")]

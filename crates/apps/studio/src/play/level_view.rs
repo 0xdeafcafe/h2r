@@ -17,7 +17,6 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ::content::plants_doc::PlantRow;
 use agent_proto::{CallError, Client, Endpoint};
 use ::level_view::wire::{
     self, Bakes, DressParams, ImageParams, LevelLook, OpenParams, Pixels, PlaceParams, Placement, State, Status, StoreAt,
@@ -562,7 +561,7 @@ struct Sent {
     dress: Worn,
     /// It has a height sheet.
     ground: bool,
-    plants: BTreeMap<(String, bool), Arc<Vec<PlantRow>>>,
+    plants: plants::Sets,
     size: Option<[u32; 2]>,
     pose: Option<Pose>,
 }

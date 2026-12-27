@@ -58,6 +58,8 @@ struct Doc {
     saved: Changes,
     /// The plants at the last save to a package: no map file has them.
     saved_plants: content::plants_doc::Plants,
+    /// The plants the package's document had when the map opened.
+    opened_plants: content::plants_doc::Plants,
     /// The flocks at the last save to a package, as the plants.
     saved_flocks: Vec<content::creatures_doc::Flock>,
     world: Vec<Tri>,

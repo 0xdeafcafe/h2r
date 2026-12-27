@@ -902,6 +902,8 @@ plant is no placement (`app/plants.rs`).
   Until then, and where the game draws the World, dots say where they are
   while the brush or the eraser is in hand.
 - The plants the level shipped with are not listed, and no eraser takes them.
+- A map built with the package that is on shows the package's plants once, and
+  the eraser takes them ([plants-document.md](../../tools/scenario-edit/plants-document.md#a-built-map-in-studio)).
 - A map saved as a file of its own has no place for them, and Export map
   leaves them out. The brush refuses there, and says so.
 - A document that does not open (a newer version, another scenario) is named,
