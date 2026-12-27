@@ -123,6 +123,7 @@ pub mod looks;
 pub mod mist_places;
 pub mod level_tab;
 pub mod level_values;
+pub mod own_tags;
 /// Which map a level's light is kept for.
 pub mod light_sets {
     mod of_map;

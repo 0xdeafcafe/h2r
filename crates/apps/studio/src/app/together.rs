@@ -20,7 +20,6 @@ pub(crate) struct Group {
 pub(crate) struct Groups(Vec<Group>);
 
 /// How many are kept: an older one is steps of its own again.
-#[cfg(feature = "native")]
 const KEPT: usize = 200;
 
 impl Groups {
@@ -48,7 +47,6 @@ impl Groups {
         }
     }
 
-    #[cfg(feature = "native")]
     fn keep(&mut self, group: Group) {
         if self.0.len() == KEPT {
             self.0.remove(0);
@@ -58,7 +56,6 @@ impl Groups {
 }
 
 /// Edits being tried ([`App::try_edits`]).
-#[cfg(feature = "native")]
 #[must_use = "the edits stay until App::take_back_edits"]
 pub(crate) struct Trial {
     of: super::tag_run::TagsOf,
@@ -66,7 +63,6 @@ pub(crate) struct Trial {
     placed: Option<scenario_edit::TryOut>,
 }
 
-#[cfg(feature = "native")]
 impl App {
     /// Edits of tags and placements from here on may be taken back whole
     /// ([`Self::take_back_edits`]), as if none had been made: a dry run, or
@@ -108,11 +104,13 @@ impl App {
     }
 
     /// Whether step `serial` of the map is made and not taken back.
+    #[cfg(feature = "native")]
     pub(crate) fn step_is_made(&self, serial: u64) -> bool {
         self.tags.undo_steps().iter().any(|(_, made)| *made == serial) || self.session.steps(true, 0).any(|(made, _)| made == serial)
     }
 
     /// The group of the step the map's Undo (`undo`), or Redo, takes next.
+    #[cfg(feature = "native")]
     pub(crate) fn next_group(&self, undo: bool) -> Option<&Group> {
         self.together.of(self.map_next_serial(undo)?)
     }

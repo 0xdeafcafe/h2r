@@ -149,9 +149,10 @@ impl App {
     }
 
     fn start_save(&mut self, job: scenario_edit::Result<SaveJob>, kind: Kind) {
+        let job = job.map_err(|e| e.to_string()).and_then(|job| self.with_copies(job));
         let job = match job {
             Ok(job) => job,
-            Err(e) => return self.error(e.to_string()),
+            Err(e) => return self.error(e),
         };
         let paths = self.paths_now();
         if !self.aside() {

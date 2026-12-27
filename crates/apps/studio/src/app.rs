@@ -281,6 +281,7 @@ mod doc_save;
 pub mod edit_target;
 pub mod working_package;
 pub mod level_values;
+pub mod own_tags;
 pub mod package_stack;
 pub mod patch_store;
 pub mod picture_files;
