@@ -1693,6 +1693,12 @@ pub mod method {
     pub const CUSTOM_SET: &str = "custom.set";
     pub const TOOLS_LIST: &str = "tools.list";
     pub const TOOLS_CALL: &str = "tools.call";
+    pub const COPY_SETTING: &str = "copy.setting";
+    pub const COPY_START: &str = "copy.start";
+    pub const COPY_OPEN: &str = "copy.open";
+    pub const COPY_SET: &str = "copy.set";
+    pub const COPY_READ: &str = "copy.read";
+    pub const COPY_TAKE: &str = "copy.take";
 }
 
 #[cfg(test)]

@@ -62,6 +62,7 @@ pub mod lifecycle;
 pub mod links;
 pub mod main_menu;
 pub mod page;
+pub mod parts;
 pub mod picker;
 pub mod points;
 pub mod preview;

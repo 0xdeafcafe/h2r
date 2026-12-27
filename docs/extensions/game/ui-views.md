@@ -146,7 +146,11 @@ panel texts and pictures.
 | `settings`, `picker`, `code`, `floating` | their own classes |
 
 A screen has at most 40 panel texts (`list_class::MAX_PANEL_TEXTS`), so a
-scoreboard of three figures has at most 12 names.
+scoreboard of three figures has at most 12 names, and at most four pictures
+(`list_class::MAX_PANEL_ART`).
+
+What a view leaves room for is filled with [parts](ui-parts.md): a label and
+its value, a note, an icon.
 
 ## What is refused
 

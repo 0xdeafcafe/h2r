@@ -145,6 +145,27 @@ pub fn present(s: &ScreenSpec, doc: &ScreenDoc, design: &DesignDoc) -> Result<Sc
                     t.rect = placed(t.rect, w.at, w.size);
                     continue;
                 }
+                // A part's piece, which only the doc has.
+                if let (Some(_), Some(at), Some(size), Some(c)) =
+                    (crate::ui_kit::parts::owner(&doc.parts, id), w.at, w.size, &w.component)
+                {
+                    if let Some(a) = w.art {
+                        let art = Art::Screen { screen_id: a.screen, pane: a.pane, index: a.index, image: a.image };
+                        if !s.art.iter().any(|drawn| drawn.at == at && drawn.art == art) {
+                            s.art.push(crate::ui_kit::view::PaneArt { art, at, size, depth: 0 });
+                        }
+                    } else if let Some(text) = &w.text {
+                        let (font, colour) = design.text_style(c)?;
+                        s.texts.push(crate::ui_kit::spec::PaneText {
+                            id: id.clone(),
+                            rect: placed([0; 4], Some(at), Some(size)),
+                            font,
+                            colour,
+                            right: design.component(c)?.justify.as_deref() == Some("right"),
+                            text: text.clone(),
+                        });
+                    }
+                }
             }
         }
     }

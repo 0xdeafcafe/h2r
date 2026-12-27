@@ -144,6 +144,7 @@ impl Server {
             }
             method::PLACE => plain(json!({"placements": self.shared.place(read(params)?)?})),
             method::LIFE => plain(json!({"placements": self.shared.life(&read(params)?)?})),
+            method::BODIES => plain(json!({"bodies": self.shared.bodies(read(params)?)?})),
             method::IMAGE => {
                 self.shared.image(&read(params)?)?;
                 plain(json!({}))

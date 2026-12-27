@@ -53,7 +53,7 @@ pub mod field_addr;
 pub mod game_window;
 pub mod window_capture;
 mod favourites;
-mod kept;
+pub(crate) mod kept;
 mod kept_geometry;
 mod save_to_package;
 pub(crate) mod building;
@@ -306,8 +306,10 @@ pub mod preview_switch;
 pub mod problems;
 pub mod reference;
 pub mod review;
+pub(crate) mod change_sets;
+pub(crate) mod assistants;
 pub mod agent_edit;
-pub mod chat_session;
+pub mod rush_session;
 pub mod rush_bin;
 pub mod rush_run;
 pub mod activity;
@@ -1186,24 +1188,22 @@ pub struct App {
     camera_fov: f32,
     /// The socket the window's agent API listens on, when it does.
     agent_socket: Option<PathBuf>,
-    /// The Chat's listener beside it, the socket the Chat's session is
-    /// given (`app::chat_session`).
-    chat_socket: Option<PathBuf>,
+    /// The listener beside it that the assistant's tools call: the owner's
+    /// API without the owner's verdicts (`api::scope`).
+    pub(crate) chat_socket: Option<PathBuf>,
     /// The Director's listener beside it, the socket the Director's
     /// session is given (`director.act`, `director.obs`).
     director_socket: Option<PathBuf>,
-    /// The Chat's session id, kept in the workspace (`app::chat_session`).
-    chat_session: Option<String>,
-    /// Messages for the Chat's session, sent once it runs (`app::chat_session`, `ask_chat`).
-    chat_outbox: Vec<String>,
-    /// Where the Chat stands and how the last message to it went, as the
-    /// command pane shows them (`app::chat_session::ChatLink`, `ChatSend`).
-    pub(crate) chat_link: chat_session::ChatLink,
-    pub(crate) chat_sent: Option<chat_session::ChatSend>,
-    /// The Agent requests sent to the Chat, which bound its edits (`app::agent_edit`).
+    /// The owner's conversations with Claude or Codex.
+    pub assistant: crate::assistant::Assistant,
+    /// The Agent requests sent to the assistant, which bound its edits (`app::agent_edit`).
     pub(crate) agent_edits: agent_edit::Requests,
     /// Edits that were made together and are one step (`app::together`).
     pub(crate) together: together::Groups,
+    /// How assistants work here (`app::assistants`).
+    pub(crate) assistants: assistants::Assistants,
+    /// How the change set in the Review panel stands (`app::change_sets`).
+    compared: change_sets::Compared,
     pub session: Session,
     /// The level open in flight on its worker thread, and whether opens
     /// run in the background ([`loading`]).
@@ -1254,7 +1254,7 @@ pub struct App {
     /// The packages under the data root.
     packages: Vec<editor_core::packages::PackageEntry>,
     /// The package entry open in the scenario tool.
-    opened_package: Option<String>,
+    pub(crate) opened_package: Option<String>,
     source_assets: Vec<Option<assets::SourceAsset>>,
     /// The Browser's link view: Where used or Show edits
     /// (`app::assets::browse`).
@@ -1711,12 +1711,11 @@ impl App {
             agent_socket: None,
             chat_socket: None,
             director_socket: None,
-            chat_session: None,
-            chat_outbox: Vec::new(),
-            chat_link: Default::default(),
-            chat_sent: None,
+            assistant: Default::default(),
             agent_edits: Default::default(),
             together: Default::default(),
+            assistants: Default::default(),
+            compared: Default::default(),
             session: Session::new(),
             loads: Default::default(),
             reads: Default::default(),
@@ -1906,6 +1905,7 @@ impl App {
     /// to and from the save storage under it.
     pub fn set_data_root(&mut self, root: PathBuf) {
         self.favourites = favourites::Favourites::at(root.clone());
+        self.assistants = assistants::Assistants::at(&root);
         self.palettes = palettes::Palettes::at(&root);
         self.work = work::Work::at(&root);
         self.games = games::Games::at(&root);
@@ -3229,6 +3229,10 @@ impl App {
         })
         .map_err(|why| eprintln!("studio: no scene palette: {why}"))
         .ok()
+    }
+
+    pub(crate) fn halo2_fallback(&self) -> Option<&Path> {
+        self.halo2_fallback.as_deref()
     }
 
     /// The Halo 2 disc (an image, an extracted disc folder or its

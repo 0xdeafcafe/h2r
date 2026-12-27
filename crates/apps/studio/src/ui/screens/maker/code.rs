@@ -105,7 +105,7 @@ fn start(app: &mut App) {
     app.maker.ui.said = app.make_code_run(&script, &name, &values).err().map(|e| Err(e.why));
 }
 
-/// Asks Chat to write the script. A picture's is told what the game's own
+/// Asks the assistant to write the script. A picture's is told what the game's own
 /// one that was last worked on measures, never what it shows.
 fn ask(app: &mut App) -> Result<String, String> {
     let ui = &app.maker.ui;
@@ -120,11 +120,11 @@ fn ask(app: &mut App) -> Result<String, String> {
     };
     let like = like.as_ref().map(|(bitmap, image, game, brief)| (bitmap.as_str(), *image, game.as_str(), brief.clone()));
     let (words, _) = app.make_code_ask(&name, made_word(made), &script, like, None)?;
-    app.ask_chat(words);
-    Ok("Chat was asked to write it. Run it once it is saved".to_owned())
+    app.ask_assistant(words)?;
+    Ok("The assistant was asked to write it. Run it once it is saved".to_owned())
 }
 
-/// Has Chat write the script, once it has a name and a place.
+/// Has the assistant write the script, once it has a name and a place.
 pub(super) fn have_written(app: &mut App) {
     if unnamed(app).is_none() {
         let said = ask(app);
@@ -149,7 +149,7 @@ pub(super) fn tools(cx: &mut Cx<'_, '_>) {
     }
     bar::gap(ui);
     let why = unnamed(cx.app);
-    let chat = Tool::new("maker-ask", Icon::Script, "Have Chat write it", "Asks Chat for a script by that name, saved where you said");
+    let chat = Tool::new("maker-ask", Icon::Script, "Have it written", "Asks the assistant for a script by that name, saved where you said");
     if chat.key(Bound::Panel(AGAIN_KEY)).off(why.as_deref()).show(ui) {
         have_written(cx.app);
     }
@@ -270,7 +270,7 @@ impl Code {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2]) {
         let ui = cx.ui;
         let Some(run) = last(cx.app) else {
-            let hint = "Say at the right what it is called and where its script is, then Run it. Chat can write the script";
+            let hint = "Say at the right what it is called and where its script is, then Run it. The assistant can write the script";
             feedback::empty(ui, "maker-code-none", Icon::Script, "A script of yours draws the picture or writes the sound", hint, None, room);
             return;
         };

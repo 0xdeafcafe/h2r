@@ -1,15 +1,18 @@
 //! Which Studio an MCP server works in: the one that is open, or one with
 //! no window that it starts, and that ends with it.
 
+use std::ffi::OsString;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use agent_proto::{CallError, Client, Endpoint};
 use serde_json::Value;
 
+use super::copy::Folder;
 use super::{Failure, Link, Told};
 
 /// How long a Studio of its own may take to answer for the first time: it
@@ -46,6 +49,34 @@ pub(super) struct Reach {
     settled: Mutex<Settled>,
 }
 
+/// The copy of the owner's level, open in a Studio of its own.
+struct Copied {
+    // Ends before its folder goes.
+    own: Own,
+    _folder: Folder,
+}
+
+/// Opens the copy `copy.start` answered.
+pub(super) fn open_copy(copy: &Value) -> Result<Arc<dyn Link>, String> {
+    let path = |key: &str| copy[key].as_str().map(PathBuf::from);
+    let folder = Folder(path("dir").ok_or("copy.start named no folder")?);
+    let mut args: Vec<OsString> = vec!["--data".into(), path("data").ok_or("copy.start named no data folder")?.into()];
+    match path("shared") {
+        Some(shared) => args.extend(["--disc".into(), shared.into()]),
+        None => args.push("--no-disc".into()),
+    }
+    let mut own = Own::start(&args)?;
+    own.first()?;
+    Ok(Arc::new(Copied { own, _folder: folder }))
+}
+
+impl Link for Copied {
+    fn call(&self, method: &str, params: Value, told: Option<Told>, patient: bool) -> Result<Value, Failure> {
+        let client = connect(&self.own.socket).map_err(|_| Failure::Away("The Studio that had your copy of the level has ended, and the edits you had not offered with it. Tell the owner; restarting this server starts afresh.".into()))?;
+        ask(client, method, params, told, patient)
+    }
+}
+
 /// A Studio of its own.
 struct Own {
     child: Child,
@@ -53,7 +84,7 @@ struct Own {
 }
 
 /// The assistants' socket of the window that listens on `ordinary`, whose
-/// calls Studio holds to what an assistant may do (`studio::app::chat_session`
+/// calls Studio holds to what an assistant may do (`studio::api::server`
 /// names it).
 pub(super) fn chat_socket(ordinary: &Path) -> PathBuf {
     let part = |part: Option<&std::ffi::OsStr>| part.and_then(|s| s.to_str()).map(str::to_owned);
@@ -102,7 +133,8 @@ impl Reach {
                 return Err("Studio is not open. Ask the owner to open it, then try again.".into());
             }
         }
-        let mut own = Own::start(&self.args)?;
+        let args: Vec<OsString> = self.args.iter().map(OsString::from).collect();
+        let mut own = Own::start(&args)?;
         let client = own.first()?;
         *settled = Settled::Own(own);
         Ok(client)
@@ -118,31 +150,37 @@ impl Reach {
 
 impl Link for Reach {
     fn call(&self, method: &str, params: Value, told: Option<Told>, patient: bool) -> Result<Value, Failure> {
-        let mut client = self.open().map_err(Failure::Away)?;
-        let quiet = (!patient).then_some(QUIET);
-        client.set_timeout(quiet).map_err(|e| Failure::Away(format!("Studio does not answer: {e}")))?;
-        // Asked for even when nobody is told: a call that says what it is
-        // doing is one that still runs.
-        let mut told = told;
-        client.on_progress(move |p| {
-            if let Some(told) = &mut told {
-                told(&p.doing);
-            }
-        });
-        client.call(method, params).map_err(|e| match e {
-            CallError::Rpc(e) => Failure::Refused(e.code, e.message),
-            e if e.is_timeout() => Failure::Away("Studio has said nothing for three minutes. It may still be working: ask context whether it answers before you try again.".into()),
-            CallError::Io(e) if e.kind() == ErrorKind::BrokenPipe || e.kind() == ErrorKind::UnexpectedEof => Failure::Away("Studio closed while it worked on this. Tell the owner.".into()),
-            e => Failure::Away(format!("Studio did not answer: {e}")),
-        })
+        let client = self.open().map_err(Failure::Away)?;
+        ask(client, method, params, told, patient)
     }
 }
 
+/// Runs `method` over `client`.
+fn ask(mut client: Client, method: &str, params: Value, mut told: Option<Told>, patient: bool) -> Result<Value, Failure> {
+    let quiet = (!patient).then_some(QUIET);
+    client.set_timeout(quiet).map_err(|e| Failure::Away(format!("Studio does not answer: {e}")))?;
+    // Asked for even when nobody is told: a call that says what it is
+    // doing is one that still runs.
+    client.on_progress(move |p| {
+        if let Some(told) = &mut told {
+            told(&p.doing);
+        }
+    });
+    client.call(method, params).map_err(|e| match e {
+        CallError::Rpc(e) => Failure::Refused(e.code, e.message),
+        e if e.is_timeout() => Failure::Away("Studio has said nothing for three minutes. It may still be working: ask context whether it answers before you try again.".into()),
+        CallError::Io(e) if e.kind() == ErrorKind::BrokenPipe || e.kind() == ErrorKind::UnexpectedEof => Failure::Away("Studio closed while it worked on this. Tell the owner.".into()),
+        e => Failure::Away(format!("Studio did not answer: {e}")),
+    })
+}
+
 impl Own {
-    fn start(args: &[String]) -> Result<Self, String> {
+    fn start(args: &[OsString]) -> Result<Self, String> {
+        static STARTED: AtomicU32 = AtomicU32::new(0);
         let failed = |e: std::io::Error| format!("A Studio with no window was not started: {e}");
         let exe = std::env::current_exe().map_err(failed)?;
-        let socket = std::env::temp_dir().join(format!("h2studio-mcp-{}.sock", std::process::id()));
+        let started = STARTED.fetch_add(1, Ordering::Relaxed);
+        let socket = std::env::temp_dir().join(format!("h2studio-mcp-{}-{started}.sock", std::process::id()));
         let child = Command::new(exe)
             .args(["--serve", "--with-stdin", "--socket"])
             .arg(&socket)

@@ -482,3 +482,24 @@ fn the_catalogues_icons_are_on_the_disc_at_their_sizes() {
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
+
+/// Each picture of the catalogue that a page can have is drawn through a
+/// block of the game's that shows its bitmap, with the image the block has.
+#[test]
+fn an_icon_on_a_page_has_a_block_of_the_games() {
+    use crate::ui_kit::parts::BLOCKS;
+    use crate::ui_kit::preview::Disc;
+    let Some(iso) = disc_iso() else { return };
+    let disc = Disc::open(&iso).unwrap();
+    let mut wrong = Vec::new();
+    for b in BLOCKS {
+        let screen = disc.screen(b.screen);
+        let block = screen.as_ref().and_then(|s| s.panes.get(usize::from(b.pane))?.bitmaps.get(usize::from(b.index)));
+        let art = crate::ui_kit::view::Art::Screen { screen_id: b.screen, pane: b.pane, index: b.index, image: b.image };
+        let tag = disc.art_bitmap(&art).map(|(tag, _)| tag);
+        if tag.as_deref() != Some(b.tag) || block.map(|x| x.image) != Some(b.image) {
+            wrong.push(format!("{b:?}: {tag:?}, image {:?}", block.map(|x| x.image)));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}

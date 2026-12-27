@@ -4,6 +4,7 @@
 //! its own: each call goes to the Studio that is open, or to one without a
 //! window that it starts and ends itself ([`reach`]).
 
+mod copy;
 mod install;
 mod reach;
 
@@ -16,7 +17,8 @@ use anyhow::{Result, bail};
 use cli_help::Help;
 use serde_json::{Value, json};
 
-use crate::{library, method, tools};
+use crate::{library, tools};
+use copy::Desk;
 use reach::{Reach, Where};
 
 /// The protocol's versions this speaks, the newest first. What is used of
@@ -103,15 +105,17 @@ pub fn run(args: Vec<String>) -> Result<()> {
     }
     let conversation = std::env::var(CONVERSATION_ENV).ok().filter(|id| !id.is_empty());
     let link = Arc::new(Reach::new(to, socket.or(env.socket), own));
-    let server = Server { link: link.clone(), asks, conversation };
+    let desk = Arc::new(Desk::new(link.clone(), Box::new(reach::open_copy)));
+    let server = Server { desk: desk.clone(), asks, conversation };
     // Calls that still run when the client goes are not waited for.
     let _running = server.serve(std::io::stdin().lock(), Arc::new(Mutex::new(std::io::stdout())))?;
+    desk.end();
     link.end();
     Ok(())
 }
 
 struct Server {
-    link: Arc<dyn Link>,
+    desk: Arc<Desk>,
     asks: bool,
     conversation: Option<String>,
 }
@@ -161,12 +165,12 @@ impl Server {
                 continue;
             }
             running.retain(|call| !call.is_finished());
-            let (link, params, out) = (self.link.clone(), asked["params"].clone(), out.clone());
+            let (desk, params, out) = (self.desk.clone(), asked["params"].clone(), out.clone());
             let (asks, conversation) = (self.asks, self.conversation.clone());
             // One slow call keeps no other from its answer.
             running.push(std::thread::spawn(move || {
                 let told = progress(&params["_meta"]["progressToken"], &out);
-                let result = call(&*link, &params, asks, conversation.as_deref(), told);
+                let result = call(&desk, &params, asks, conversation.as_deref(), told);
                 send(&out, &answer(&id, result));
             }));
         }
@@ -252,7 +256,7 @@ fn progress<W: Write + Send + 'static>(token: &Value, out: &Out<W>) -> Option<To
 }
 
 /// `tools/call`.
-fn call(link: &dyn Link, params: &Value, asks: bool, conversation: Option<&str>, told: Option<Told>) -> Result<Value, (i64, String)> {
+fn call(desk: &Desk, params: &Value, asks: bool, conversation: Option<&str>, told: Option<Told>) -> Result<Value, (i64, String)> {
     let name = params["name"].as_str().unwrap_or_default();
     let given = params.get("arguments").filter(|a| !a.is_null()).cloned().unwrap_or_else(|| json!({}));
     if asks && name == PERMISSION {
@@ -261,7 +265,7 @@ fn call(link: &dyn Link, params: &Value, asks: bool, conversation: Option<&str>,
             ask["id"] = json!(id);
         }
         // The owner may be away from the desk: it waits for them.
-        return Ok(match link.call("assistant.ask", ask, told, true) {
+        return Ok(match desk.owner.call("assistant.ask", ask, told, true) {
             Ok(said) => content(said["text"].as_str().unwrap_or_default(), None, false),
             Err(why) => content(&words(why), None, true),
         });
@@ -273,7 +277,7 @@ fn call(link: &dyn Link, params: &Value, asks: bool, conversation: Option<&str>,
     if let Some(conversation) = conversation {
         asked["conversation"] = json!(conversation);
     }
-    Ok(match link.call(method::TOOLS_CALL, asked, told, false) {
+    Ok(match desk.tool(asked, told) {
         Ok(said) => {
             let text = said["text"].as_str().unwrap_or_default();
             let picture = said["picture"]["path"].as_str().map(Path::new);
@@ -344,10 +348,14 @@ mod tests {
         }
     }
 
+    fn desk(fake: &Arc<Fake>) -> Arc<Desk> {
+        Arc::new(Desk::new(fake.clone(), Box::new(|_| panic!("no copy is asked for"))))
+    }
+
     fn talk(fake: &Arc<Fake>, asks: bool, conversation: Option<&str>, lines: &[Value]) -> Vec<Value> {
         let input: String = lines.iter().map(|line| format!("{line}\n")).collect();
         let out = Arc::new(Mutex::new(Vec::new()));
-        let server = Server { link: fake.clone(), asks, conversation: conversation.map(str::to_owned) };
+        let server = Server { desk: desk(fake), asks, conversation: conversation.map(str::to_owned) };
         for call in server.serve(input.as_bytes(), out.clone()).unwrap() {
             call.join().unwrap();
         }
@@ -388,7 +396,7 @@ mod tests {
         assert_eq!(said[0]["params"], json!({"progressToken": "t", "progress": 1, "message": "reading a map"}));
         assert_eq!(said[1]["result"], json!({"content": [{"type": "text", "text": "Hello."}], "isError": false}));
         let asked = fake.asked.lock().unwrap();
-        assert_eq!(asked[0].0, method::TOOLS_CALL);
+        assert_eq!(asked[0].0, crate::method::TOOLS_CALL);
         assert_eq!(asked[0].1, json!({"name": "find", "arguments": {"query": "warthog"}, "conversation": "c1"}));
     }
 
@@ -434,7 +442,7 @@ mod tests {
     fn a_line_that_is_no_message_is_said_so() {
         let fake = Arc::new(Fake::default());
         let out = Arc::new(Mutex::new(Vec::new()));
-        let server = Server { link: fake, asks: false, conversation: None };
+        let server = Server { desk: desk(&fake), asks: false, conversation: None };
         server.serve(&b"not json\n\n{\"id\":3}\n"[..], out.clone()).unwrap();
         let said = String::from_utf8(out.lock().unwrap().clone()).unwrap();
         let codes: Vec<Value> = said.lines().map(|l| serde_json::from_str::<Value>(l).unwrap()["error"]["code"].clone()).collect();

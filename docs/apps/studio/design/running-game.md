@@ -33,7 +33,9 @@ A part is read about once a second while it is drawn, and at no other time
 ([the reads](../frame-world.md#engine-pages)).
 
 With no game too, the **Session** pane has **Mission with no picture**: a
-campaign level run out of sight, its pace, and a look at it in the World
+campaign level run out of sight, its pace, and a look at it in the World, once
+or one after another. **Put something in it** has the rows for a squad, the
+picked object and a shot
 ([playtest.md](../playtest.md#a-campaign-level-with-no-picture)).
 
 ## With no game

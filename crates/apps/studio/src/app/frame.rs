@@ -596,6 +596,16 @@ impl LibraryState {
     }
 }
 
+/// The assistant's pane, beside every page while it is out.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AssistantPane {
+    pub out: bool,
+    /// It comes in front with the keyboard at the next draw.
+    pub front: bool,
+    /// It has the keyboard.
+    pub keys: bool,
+}
+
 /// The frame's state in the App.
 #[derive(Default)]
 pub struct Frame {
@@ -604,6 +614,7 @@ pub struct Frame {
     gameplay: std::cell::RefCell<gameplay::LastFrame>,
     /// The Library pane (`ui::screens::library`).
     pub library: LibraryState,
+    pub assistant: AssistantPane,
     /// The page the guide was left on (`app::guide`): "" before its first.
     pub guide: &'static str,
     pub chain: Chain,

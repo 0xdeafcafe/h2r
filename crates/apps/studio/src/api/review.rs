@@ -7,8 +7,8 @@
 //! `review.wait`. `review.resolve` gives a verdict as the panel's
 //! buttons do: both run [`App::review_resolve`] (`app::review`).
 //!
-//! A `plan_read`, `concept_set`, `look_proposal` or `device_key` item is the
-//! owner's alone: `review.resolve` refuses it,
+//! A `plan_read`, `concept_set`, `look_proposal`, `device_key` or
+//! `change_set` item is the owner's alone: `review.resolve` refuses it,
 //! and only the panel's buttons give its verdict (docs/apps/studio/concepts.md,
 //! "Ownership and Accept").
 //!
@@ -37,7 +37,7 @@ pub struct ReviewApi;
 /// The longest `review.wait` parks for: a longer wait calls again.
 pub const MAX_WAIT_MS: u64 = 600_000;
 
-const ITEM_SHAPE: &str = r#"{"id":"integer","kind":"image|screen|tag|reference|plan_read|concept_set|look_proposal|device_key","title":"string","note":"string","target":"{bitmap,image} | {screen,state} | {retail,sample?} | {tag} | {card} | {map,draft,digest} | {concept_set} | {look_proposal} | {device_key,path,fingerprint} | null","state":"pending|accepted|changes_asked|discarded","comment":"string|null","image_job":"integer|null","candidate":"path|null","prompt":"string|null","created_unix":"integer","seq":"integer","map":"string|null","image_state?":"running|done|failed|kept|gone","image_why?":"string","opened?":"boolean"}"#;
+const ITEM_SHAPE: &str = r#"{"id":"integer","kind":"image|screen|tag|reference|plan_read|concept_set|look_proposal|device_key|change_set","title":"string","note":"string","target":"{bitmap,image} | {screen,state} | {retail,sample?} | {tag} | {card} | {map,draft,digest} | {concept_set} | {look_proposal} | {device_key,path,fingerprint} | {change_set} | null","state":"pending|accepted|changes_asked|discarded","comment":"string|null","image_job":"integer|null","candidate":"path|null","prompt":"string|null","created_unix":"integer","seq":"integer","map":"string|null","image_state?":"running|done|failed|kept|gone","image_why?":"string","opened?":"boolean"}"#;
 
 const METHODS: &[MethodDef] = &[
     def(
@@ -63,7 +63,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::REVIEW_RESOLVE,
-        "Give an item its verdict, as the panel's Accept, Comment and Discard do. REFUSED for a plan_read, concept_set, look_proposal or device_key item: its verdict is the owner's, in the window. accepted writes a picture's candidate into its slot and keeps it (image.accept: one Textures undo step, saved with the map); discarded drops the candidate (image.discard); changes_asked needs `comment` and leaves the item open for a new candidate. A screen's or a tag's verdict is the record the agent reads. A card's verdict moves its state in its file: accepted to approved (the owner's verdict only: an agent's call is REFUSED), changes_asked to measured, discarded to retired. An accepted or discarded item takes no other verdict",
+        "Give an item its verdict, as the panel's Accept, Comment and Discard do. REFUSED for a plan_read, concept_set, look_proposal, device_key or change_set item: its verdict is the owner's, in the window. accepted writes a picture's candidate into its slot and keeps it (image.accept: one Textures undo step, saved with the map); discarded drops the candidate (image.discard); changes_asked needs `comment` and leaves the item open for a new candidate. A screen's or a tag's verdict is the record the agent reads. A card's verdict moves its state in its file: accepted to approved (the owner's verdict only: an agent's call is REFUSED), changes_asked to measured, discarded to retired. An accepted or discarded item takes no other verdict",
         r#"{"id":"integer","verdict":"accepted|changes_asked|discarded","comment?":"string"}"#,
         r#"{"id":"integer","state":"string","seq":"integer","line":"string","item":"review item (review.get)"}"#,
         r#"{"id":1,"verdict":"changes_asked","comment":"Tighter spacing between the rows"}"#,
@@ -156,6 +156,9 @@ fn add(app: &mut App, p: &P) -> Reply {
             return Err(bad(
                 "kind: a device_key item is put up by device.signing (op export or import)",
             ));
+        }
+        Kind::ChangeSet => {
+            return Err(bad("kind: a change_set item is put up by the history tool (do offer), from a copy"));
         }
         Kind::Image | Kind::Screen | Kind::Tag | Kind::Reference | Kind::ConceptSet | Kind::LookProposal => p
             .get("target")

@@ -5,7 +5,7 @@
 
 use super::{Brain as LiveBrain, BrainFactory, Config};
 use crate::api::server::{IncursionDoor, Listener};
-use crate::app::chat_session::{Harness, new_session_id};
+use crate::app::rush_session::{Harness, new_session_id};
 use crate::app::rush_run::{SessionSpec, system_runner};
 use crate::director::brain::{
     Brain as _, BrainEvent,

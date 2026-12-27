@@ -260,7 +260,7 @@ h2 studio asset.new.keep '{"package":"mine"}'
 | `make.like {bitmap, image?, n?, notes?, game?, cards?}` | Measures the image, cuts the brief, starts `n` candidates with no reference. Answers `{set, source, cite, traits, prompt, jobs}`. |
 | `make.like.result {set?, scale?}` | State, candidates, and once all finished `sheet`: the original beside them at game size. `sheet_state` is `pending`, `ready`, `failed` (with `sheet_error`) or `none`. |
 | `make.like.keep {set, candidate, package, tag}` | Owner's, once `make.like.result` has built the sheet (REFUSED before). `import.bitmap` plus provenance with the cards cited. |
-| `make.code.ask {name, kind?, pack?, script?, like?, notes?, send?}` | The request for a generator script; `send` puts it in the Chat. |
+| `make.code.ask {name, kind?, pack?, script?, like?, notes?, send?}` | The request for a generator script; `send` puts it in the assistant. |
 | `make.code.params {script}` | The script's `--describe`: output kind and params (sliders). |
 | `make.code.run {script, name?, values?}` | Runs it in the sandbox; answers `{id}`. |
 | `make.code.result {id?}` | State, `output`, `log`, `error` (`sandbox_unavailable`, `no_toolchain`, `failed`, `timeout`, `no_output`, `bad_output`). |
@@ -294,7 +294,7 @@ owner's verdict (`crates/apps/studio/src/api/review.rs`,
 `src/app/review.rs`, `src/ui/review.rs`). The panel's buttons and
 `review.resolve` run the same command (`App::review_resolve`). What
 the owner does is on the guide's page
-[Chat and review](../../../../crates/apps/studio/assets/guide/chat.md).
+[Assistant and review](../../../../crates/apps/studio/assets/guide/assistant.md).
 
 | Method | Params | Answers |
 |---|---|---|
@@ -325,6 +325,7 @@ the picture is accepted: it is added back, empty, for the item to open in.
 | `concept_set` | `{concept_set}`, a set of this session ([Concepts](#concepts)) | the board: a row a view, its clay then its paintings, with the owner's Key, Pick, Keep, Drop and Settle |
 | `look_proposal` | `{look_proposal}`, a `look.generate` id of this session ([Look](#look)) | the painting beside the before and after previews, the patch, what is kept and repainted, each outline with the owner's Confirm outline |
 | `device_key` | `{device_key, path, fingerprint}`: an export or an import of the Android debug key that [`device.signing`](agent-api-workspace.md#devicesigning) checked and put up | what Accept does with the file ([Device builds](agent-api-workspace.md#device-builds)) |
+| `change_set` | `{change_set}`, the set of an assistant's copy | each edit beside what the open level says, those the owner has changed since first, with **Take the change** and **Keep mine** |
 
 `image_job` (kind `image`) makes an `image.generate` job's picture the
 item's candidate. `target` may then be null: the job's slot is the
@@ -367,6 +368,12 @@ A `device_key` item is the owner's alone in the same way:
 Its Accept copies or replaces the key on the file as it was checked; one
 that changed since is `REFUSED`, and the agent asks again. Its Discard
 moves nothing.
+
+A `change_set` item is the owner's alone too, and `review.add` refuses the
+kind: `history` with do `offer` puts one up. Its Accept makes the edits in
+the open level as one step of Undo, but for each field the owner has changed
+since and did not take ([A copy of its own](studio-tools.md#a-copy-of-its-own)).
+Its Discard leaves the level as it is.
 
 An accepted or discarded item takes no other verdict (`REFUSED`). A
 candidate still being generated cannot be accepted (`REFUSED`).
@@ -553,8 +560,8 @@ its name in `data.error`: `ai.no_provider`, `ai.unsupported`,
 ### Text
 
 Studio has no text model provider and keeps no text key. Every text call is the
-[Chat](../studio-chat.md), a Rush session on the user's own sign-in. The script
-editor's Ask AI sends it a message ([Ask AI](../studio-chat.md#ask-ai)); the
+[assistant](../assistant.md), on the owner's own account. The script
+editor's Ask AI sends it a message ([Ask AI](../assistant.md#ask-ai)); the
 `openai` key serves image generation only.
 
 ## Content checks
@@ -870,7 +877,7 @@ The reply contains `saved`, `failed` and each row's result.
 ### New lines
 
 `voice.newline.*` (`api/voice_newline.rs`, over `app/new_line.rs`) is a new
-line of the [Voice screen](../design/voice.md) as calls, so the Chat can do the whole flow
+line of the [Voice screen](../design/voice.md) as calls, so the assistant can do the whole flow
 (for example, "give Johnson a new line when the player enters zone X"): pick
 the voice, set it up once, write the line, make takes, audition, keep. It
 is one path with the screen ([voice-cloning.md](../voice-cloning.md), "New
@@ -882,8 +889,8 @@ lines"); a draft started by a call shows there and the other way round.
 | `voice.newline.setup {character, train?, min_minutes?, backend?, wait?}` | The one-time setup: dataset from the open disc, the Whisper's text, the local model, the fine-tune (`train` false stops before it). One job at a time; a failed chain starts again from the top. `wait` blocks until it ends. A chain that did work ends with `sample`, a first line said in the new voice; a stopped one gives `reached` |
 | `voice.newline.cancel {character}` | Stops a running setup: the dataset build before its next map, a transcription before its next batch, a fine-tune at once (its sidecar is killed); the shared model's install runs on. The step becomes `cancelled` |
 | `voice.newline.start {tag?, character?, context?, text?}` | A draft. `tag` is the game sound it goes beside; the character defaults to the voice its path maps to |
-| `voice.newline.write {draft, context?, count?}` | Asks the Chat (Studio's Rush session) for variants of the scene `context`. REFUSED without a Chat session. The Chat is sent the character's name, the scene and the tag's path: never a dataset line or audio |
-| `voice.newline.offer {draft, lines}` | The variants (the Chat's answer, or an agent's own): 1 to 12 lines of up to 500 characters; a draft with no text takes the first |
+| `voice.newline.write {draft, context?, count?}` | Asks the assistant for variants of the scene `context`. REFUSED when nobody answers there. The assistant is sent the character's name, the scene and the tag's path: never a dataset line or audio |
+| `voice.newline.offer {draft, lines}` | The variants (the assistant's answer, or an agent's own): 1 to 12 lines of up to 500 characters; a draft with no text takes the first |
 | `voice.newline.pick {draft, variant? \| text?}` | The variant (1 based) or text to say |
 | `voice.newline.set {draft, character?, context?, text?, like?, speed?, takes?, picked?, name?, replaces?, class?, words?, subtitle?, lips?}` | Changes a draft. How it is said: `like`, a real line whose way of saying it is copied; `speed`, 0.5 to 2; `takes`, 1 to 6. What the kept take becomes: `name`, or `replaces`, the game sound it is heard in place of; `class`; whether its `words` are a subtitle, and `subtitle` when that is not what is said; `lips`, from the `sound` or `shut`. What is left out stays, and an empty string is the draft's own again. Everything is read before anything is changed |
 | `voice.newline.generate {draft, text?, takes?, retake?, backend?, wait?}` | As many takes as the draft asks for, three at first, said one after another away from the window (`wait` runs them, `voice.stop` ends them). With no `like`, each is from another dataset reference at its own pace. The same words again are new takes. REFUSED when the voice has no dataset or nothing here can speak for it; a take that fails fails alone with `why` |

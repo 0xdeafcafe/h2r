@@ -49,7 +49,7 @@ fn well(on: &Touch, change: Change) -> ([f32; 4], [f32; 4]) {
 }
 
 /// Dear ImGui's own frame drawn clear: the box under it is the kit's.
-fn bare<T>(draw: impl FnOnce() -> T) -> T {
+pub(super) fn bare<T>(draw: impl FnOnce() -> T) -> T {
     let _boxed = theme::boxed();
     const FRAME: [StyleColor; 4] = [StyleColor::FrameBg, StyleColor::FrameBgHovered, StyleColor::FrameBgActive, StyleColor::Border];
     for c in FRAME {
@@ -119,7 +119,7 @@ pub(crate) fn typed(ui: &Ui, id: &str, value: &mut String, hint: &str, width: f3
 }
 
 /// Whether the item just drawn has the keyboard: typed in, or ringed.
-fn item_focused(ui: &Ui) -> bool {
+pub(super) fn item_focused(ui: &Ui) -> bool {
     match theme::posed() {
         Some(p) => p == Pose::Focused,
         None => ui.is_item_active() || theme::keyboard_focus(ui),

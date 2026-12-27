@@ -147,7 +147,7 @@ jobs:
           curl -LsSf https://get.nexte.st/0.9/windows-tar | tar zxf - -C "$bin"
           cygpath -w "$bin" >> "$GITHUB_PATH"
       - name: Archive Studio and protocol tests
-        shell: bash
+        # Not bash: its own link.exe comes before the compiler's there.
         env:
           CARGO_BUILD_JOBS: 4
           CARGO_PROFILE_TEST_DEBUG: "0"
@@ -157,7 +157,7 @@ jobs:
           H2_BUILD_UNIX: "0"
         run: >-
           cargo nextest archive --locked --profile xtask -p studio -p studio-proto -p level-view
-          --archive-file "$RUNNER_TEMP/nextest/studio.tar.zst"
+          --archive-file "$env:RUNNER_TEMP/nextest/studio.tar.zst"
       - id: upload
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

@@ -16,15 +16,24 @@ use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::end_at;
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Screen, Status};
 
+#[cfg(feature = "native")]
+mod assistant;
+
 const ASK: (&str, &str) = ("Allow notifications", "Asks this browser, or the system, to let ick show them");
 
 pub(super) struct Settings {
     notices: bool,
+    #[cfg(feature = "native")]
+    assistant: assistant::Assistant,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { notices: true }
+        Self {
+            notices: true,
+            #[cfg(feature = "native")]
+            assistant: Default::default(),
+        }
     }
 }
 
@@ -46,17 +55,37 @@ fn stands(ui: &Ui, app: &App) {
     end_at(ui, [x, foot]);
 }
 
-/// The switch of `kind`: where it is turned to.
-fn switch(ui: &Ui, app: &App, kind: Kind) -> Option<bool> {
-    let id = format!("settings-notice-{}", kind.key());
-    let tip = Tip::new(kind.name(), kind.about()).note("Said when it ends and ick is not in front");
-    let mut on = app.notices.is_on(kind);
+/// A switch that is `on`: where it is turned to.
+fn switch(ui: &Ui, id: &str, tip: Tip, mut on: bool) -> Option<bool> {
     let mut to = None;
-    Property { id: &id, tip, ..Property::default() }.form(ui, |_, _| {
+    Property { id, tip, ..Property::default() }.form(ui, |_, _| {
         let words = Tip { name: if on { "On" } else { "Off" }, ..tip };
         to = toggle(ui, &format!("{id}-on"), &words, &mut on, false, None).then_some(on);
     });
     to
+}
+
+/// The switch of `kind`.
+fn notice(ui: &Ui, app: &App, kind: Kind) -> Option<bool> {
+    let tip = Tip::new(kind.name(), kind.about()).note("Said when it ends and ick is not in front");
+    switch(ui, &format!("settings-notice-{}", kind.key()), tip, app.notices.is_on(kind))
+}
+
+/// Whether assistants work in a copy: the panel's, and any other that ick's
+/// tools are given to.
+#[cfg(feature = "native")]
+fn in_a_copy(ui: &Ui, app: &mut App) {
+    use crate::app::assistants::WorksIn;
+    let tip = Tip::new(
+        "Work in a copy",
+        "An AI edits a copy of your level, not the one you have open. What it made comes to Review as one set, with each field you have changed since, and only your Accept brings it in",
+    )
+    .note("Off, its edits are made in the open level, unsaved, and Undo takes them back");
+    if let Some(on) = switch(ui, "settings-assistant-copy", tip, app.assistants.works_in() == WorksIn::Copy)
+        && let Err(why) = app.assistants.set_works_in(if on { WorksIn::Copy } else { WorksIn::Live })
+    {
+        app.error(format!("The setting was not kept: {why}"));
+    }
 }
 
 impl Screen for Settings {
@@ -86,11 +115,14 @@ impl Screen for Settings {
             form::section(ui, "settings-notices", "Notifications", "", &mut self.notices, || {
                 stands(ui, cx.app);
                 for kind in KINDS {
-                    if let Some(on) = switch(ui, cx.app, *kind) {
+                    if let Some(on) = notice(ui, cx.app, *kind) {
                         turned = Some((*kind, on));
                     }
                 }
             });
+            // A page in a browser has no assistant.
+            #[cfg(feature = "native")]
+            self.assistant.draw(cx);
         });
         if let Some((kind, on)) = turned
             && let Err(why) = cx.app.notices.set(kind, on)
@@ -132,6 +164,12 @@ mod tests {
             frames(&mut h, &mut app);
             assert_eq!(app.notices.is_on(Kind::Bake), on);
             assert!(app.notices.is_on(Kind::Build), "the others stay as they were");
+        }
+        use crate::app::assistants::WorksIn;
+        for to in [WorksIn::Copy, WorksIn::Live] {
+            h.step(&mut app, &Step::Click("##settings-assistant-copy-on".into(), Press::Left)).unwrap();
+            frames(&mut h, &mut app);
+            assert_eq!(app.assistants.works_in(), to);
         }
         assert_eq!(app.front_page(), Page::Link(LinkPage::Settings));
     }
