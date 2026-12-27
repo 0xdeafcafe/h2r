@@ -4510,7 +4510,8 @@ pub(crate) fn empty_state_actions(
             if button(ui, a, ButtonKind::Secondary) {
                 pressed = Some(i);
             }
-            tips::says(ui, crate::app::panel_state::action_does(a, if hint.is_empty() { title } else { hint }));
+            let (does, command) = crate::app::panel_state::action_does(a, if hint.is_empty() { title } else { hint });
+            tips::says_key(ui, does, command.map_or(tips::Bound::None, tips::Bound::Shell));
         }
     };
     empty_block(ui, icon, title, hint, None, centre_height, Some(Box::new(contents)));
@@ -4582,7 +4583,8 @@ fn empty_block(
         let bw = ui.calc_text_size(shown(action))[0] + 20.0;
         ui.set_cursor_screen_pos([(cx - bw * 0.5).round(), at]);
         pressed = button(ui, action, ButtonKind::Secondary);
-        tips::says(ui, crate::app::panel_state::action_does(action, if hint.is_empty() { title } else { hint }));
+        let (does, command) = crate::app::panel_state::action_does(action, if hint.is_empty() { title } else { hint });
+        tips::says_key(ui, does, command.map_or(tips::Bound::None, tips::Bound::Shell));
         at += control_h();
     } else if let Some(contents) = contents {
         at += 12.0;

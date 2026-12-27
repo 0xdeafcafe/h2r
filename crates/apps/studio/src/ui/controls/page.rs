@@ -8,7 +8,7 @@ use dear_imgui_rs::Ui;
 
 use super::form::wrap_value;
 use crate::theme::{self, ButtonKind, icon, type_glyph::Glyph};
-use crate::ui::kit::tips;
+use crate::ui::kit::tips::{self, Bound};
 
 /// `colour` at the style's alpha (a disabled block greys it).
 fn ink(ui: &Ui, colour: [f32; 4]) -> [f32; 4] {
@@ -78,6 +78,12 @@ const PATH_MIN: f32 = 120.0;
 /// [`TITLE_MIN`], they take a wrapping row of their own under the path.
 /// The index of the command clicked.
 pub fn page_header(ui: &Ui, head: &PageHead<'_>) -> Option<usize> {
+    page_header_told(ui, head, &[])
+}
+
+/// [`page_header`], with what each of its commands does and the keys that
+/// do the same, in the commands' order.
+pub(crate) fn page_header_told(ui: &Ui, head: &PageHead<'_>, does: &[(&str, Bound)]) -> Option<usize> {
     use crate::ui::tags::grid;
     let top = grid::head_top(ui);
     let gap = theme::space().item_spacing[0];
@@ -126,7 +132,7 @@ pub fn page_header(ui: &Ui, head: &PageHead<'_>) -> Option<usize> {
                 ui.same_line_with_spacing(0.0, gap);
                 ui.set_cursor_screen_pos([ui.cursor_screen_pos()[0], row_y]);
             }
-            if head_action(ui, a) {
+            if head_action(ui, a, does.get(i)) {
                 clicked = Some(i);
             }
         }
@@ -145,7 +151,7 @@ pub fn page_header(ui: &Ui, head: &PageHead<'_>) -> Option<usize> {
                 row.item(cw, |ui| write_chip(ui, &w, cw));
             }
             for (i, (a, aw)) in head.actions.iter().zip(&action_ws).enumerate() {
-                if row.item(*aw, |ui| head_action(ui, a)) {
+                if row.item(*aw, |ui| head_action(ui, a, does.get(i))) {
                     clicked = Some(i);
                 }
             }
@@ -162,8 +168,12 @@ pub fn page_header(ui: &Ui, head: &PageHead<'_>) -> Option<usize> {
     clicked
 }
 
-fn head_action(ui: &Ui, a: &HeadAction<'_>) -> bool {
-    super::verb(ui, a.text, a.id, a.kind, a.off)
+fn head_action(ui: &Ui, a: &HeadAction<'_>, does: Option<&(&str, Bound)>) -> bool {
+    let clicked = super::verb(ui, a.text, a.id, a.kind, a.off);
+    if let Some(&(does, key)) = does {
+        tips::says_key(ui, does, key);
+    }
+    clicked
 }
 
 /// A write chip's inset at each end, the room its dot or glyph takes, and

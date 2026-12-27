@@ -213,11 +213,17 @@ its tooltip from the kit too:
 | `tips::told_key(ui, control, does, key)` | The same, with the keys that do it |
 | `tips::says(ui, does)`, after the control | The same, as a line of its own |
 | `controls::segmented_tips` | A tooltip for each option of a segmented control |
+| `controls::menu_key` | `controls::menu`, with the keys that open the same list |
+| `controls::page_header_told` | A page's header, with a tooltip and the keys for each of its commands |
 
 The words on the control are the tooltip's name. A control that shows only an
 icon or a value starts `does` with a name and a colon: `Search: shows only the
 maps with these letters`. A value bar adds its range, and a control that is off
 adds why.
+
+A control names a key only where the shortcut table's row does the same thing.
+The key is given as a `Bound`, never spelt in the words, so it follows the table
+and shows while Option is held.
 
 ## The parts
 

@@ -20,11 +20,13 @@ use crate::play::mode::Mode;
 use crate::play::pair::Request;
 use crate::play::{self, LinkState, LinkView, Play, Spawn, launch, phase_label};
 use crate::theme::{self, ButtonKind, icon};
-use crate::ui::kit::tips;
+use crate::ui::kit::tips::{self, Bound};
 use crate::viewport::{Gpu, ViewportView};
 
 use super::game_view::GameViewUi;
 
+/// The shortcut table's row for the key of the cursor's spot (`walk_key`).
+const PLAYER_HERE: &str = "Put the player under the cursor (a game running)";
 const LINK_POPUP: &str = "##game-link-popup";
 const MODE_POPUP: &str = "Start mode";
 const LAUNCH_POPUP: &str = "Launch";
@@ -526,7 +528,7 @@ impl PlayUi {
     }
 
     /// A pick of the Walk here split button's list: walk with or without
-    /// Superbounce, which stays the choice for the next click and G.
+    /// Superbounce, which stays the choice for the next click and key.
     pub(super) fn walk_pick(&mut self, app: &mut App, pick: WalkPick, at: Option<scenario_edit::geometry::Vec3>) {
         if pick == WalkPick::Simulate {
             self.play.request(Request::Simulate);
@@ -669,11 +671,12 @@ impl PlayUi {
                     let here = ui.io().key_shift();
                     self.switch_mode(app, !playing, here);
                 }
-                tips::says(ui, if playing {
-                    "Freeze your character and fly the camera (F6)"
+                let does = if playing {
+                    "Freezes your character and lets you fly the camera"
                 } else {
-                    "Resume from this tick (F6), or move your character to the camera (Shift+click, Shift+F6)"
-                });
+                    "Goes on from this tick. Hold Shift to bring your character to the camera first"
+                };
+                tips::says_key(ui, does, Bound::Panel("Pause or resume the game"));
             }
             if self.play.sim_paused() {
                 ui.same_line();
@@ -694,11 +697,8 @@ impl PlayUi {
         if super::controls::primary_action_off(ui, "Walk here", "walk-here", walk_off) {
             self.walk_here(app, None);
         }
-        tips::says(ui, if app.pairing.superbounce {
-            "A Spartan at the camera's spot, Superbounce on; G walks at the cursor"
-        } else {
-            "A Spartan at the camera's spot; G over the World walks at the cursor"
-        });
+        let bounce = if app.pairing.superbounce { ", with Superbounce on" } else { "" };
+        tips::says(ui, format!("Puts a Spartan at the camera{bounce}. {} puts one under the cursor", Bound::Panel(PLAYER_HERE).chord()));
         // Run the level from the editor camera or take control of a player.
         ui.same_line_with_spacing(0.0, 2.0);
         let walk_picked = {
@@ -1024,7 +1024,7 @@ impl PlayUi {
                 if row.button(&format!("{} Teleport player here", icon::MOVE), ButtonKind::Secondary) {
                     self.play.teleport_to_camera(app);
                 }
-                tips::says(ui, "Move to the ground under the camera focus, or under the cursor (T)");
+                tips::says(ui, format!("Moves the player to the ground the camera looks at. {} puts them under the cursor", Bound::Panel(PLAYER_HERE).chord()));
             });
         }
         if let Some(_combo) = tips::told(ui, theme::combo(ui, "Spawn", self.play.spawn_choice(app).label(), 180.0), "Where the player starts when Play begins") {
@@ -1335,7 +1335,7 @@ fn lighting_chip(ui: &Ui, app: &mut App) {
     if super::controls::ghost(ui, icon::CLOSE, "lighting-ask-dismiss") || esc {
         app.light_bake_ask_dismiss();
     }
-    tips::says(ui, "Leave it; nothing bakes until you ask (Esc)");
+    tips::says_key(ui, "Not now: nothing bakes until you ask", Bound::Own("Escape"));
     // The strip goes on beside the chip, not on a row of its own.
     super::controls::same_line_if_fits(ui, "Setup: Map native");
 }
@@ -1402,6 +1402,14 @@ mod walk_split_tests {
         assert!(matches!(ui.play.queued_last(), Some(Request::WalkHere(None))));
         ui.switch_mode(&mut app, false, false);
         assert!(matches!(ui.play.queued_last(), Some(Request::Mode { play: false, here: false })));
+    }
+
+    /// The rows of the shortcut table the panel's tooltips name are there.
+    #[test]
+    fn the_keys_the_tooltips_name_are_in_the_table() {
+        for row in [PLAYER_HERE, "Pause or resume the game"] {
+            assert!(!Bound::Panel(row).chord().is_empty(), "{row}");
+        }
     }
 
     /// Walk here is the one primary start; Launch beside it names what it

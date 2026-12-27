@@ -125,7 +125,7 @@ use crate::app::playlist_live::PlaylistLiveAction;
 use crate::app::shell::{Dest, Scope};
 use crate::app::shortcuts::{self, Context};
 use crate::app::world_tool::WorldTool;
-use crate::ui::kit::tips;
+use crate::ui::kit::tips::{self, Bound};
 use crate::viewport::menus::Ask;
 use crate::viewport::modal::{Axis as ModalAxis, Kind as ModalKind};
 use crate::app::{Action, Answer, App, Doc, EditChoice, NavAction, SaveTarget, Surface};
@@ -1412,11 +1412,11 @@ impl Studio {
             ),
             None => (Some("Select a placement"), Some("Select a placement")),
         };
-        if tips::told(ui, controls::action_off(ui, &format!("{} Duplicate", icon::COPY), "outline-duplicate", add), "Adds a copy of each selected placement beside it") {
+        if tips::told_key(ui, controls::action_off(ui, &format!("{} Duplicate", icon::COPY), "outline-duplicate", add), "Adds a copy of each selected placement beside it", Bound::Shell(shortcuts::Command::Duplicate)) {
             actions.push(Action::Duplicate);
         }
         ui.same_line();
-        if tips::told(ui, controls::action_off(ui, &format!("{} Delete", icon::TRASH), "outline-delete", remove), "Takes the selected placements out of the map") {
+        if tips::told_key(ui, controls::action_off(ui, &format!("{} Delete", icon::TRASH), "outline-delete", remove), "Takes the selected placements out of the map", Bound::Shell(shortcuts::Command::Delete)) {
             actions.push(Action::Delete);
         }
         if many {
@@ -1907,7 +1907,7 @@ impl Studio {
                     if has_run {
                         controls::strip_rule(ui);
                     }
-                    if tips::told(ui, controls::picker(ui, "Find placements", "find-placements"), "Searches this map's placements by name or tag and moves the view to one")
+                    if tips::told_key(ui, controls::picker(ui, "Find placements", "find-placements"), "Searches this map's placements by name or tag and moves the view to one", Bound::Shell(shortcuts::Command::Find))
                         || app.session.is_open() && interact::find_requested(interact::Panel::Outliner)
                     {
                         crate::ui::controls::open_popup_below(ui, "viewport-placements");
@@ -2370,7 +2370,8 @@ fn volume_menu(ui: &Ui, session: &scenario_edit::Session, actions: &mut Vec<Acti
 fn placement_filter(ui: &Ui, app: &mut App) {
     ui.set_next_item_width(-1.0);
     interact::find_here(ui, interact::Panel::Outliner);
-    tips::told(ui, ui.input_text("##outliner-filter", &mut app.filter).hint(format!("{} Filter placements", icon::SEARCH)).build(), "Filter: shows only the placements whose name or tag has these words");
+    let drawn = ui.input_text("##outliner-filter", &mut app.filter).hint(format!("{} Filter placements", icon::SEARCH)).build();
+    tips::told_key(ui, drawn, "Filter: shows only the placements whose name or tag has these words", Bound::Shell(shortcuts::Command::Find));
 }
 
 /// The tree of a Halo 1 map shown read-only: its placements by kind.

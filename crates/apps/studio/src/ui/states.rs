@@ -309,8 +309,9 @@ fn banner(
             crate::ui::message::line(ui, what, why, theme::DIM);
         }
         if let Some((action, does)) = action {
+            let (does, command) = crate::app::panel_state::action_does(action, does);
             pressed = theme::button(ui, &format!("{action}##state-{what}"), ButtonKind::Secondary);
-            tips::says(ui, does);
+            tips::says_key(ui, does, command.map_or(tips::Bound::None, tips::Bound::Shell));
         }
     });
     ui.unindent_by(BANNER_INDENT);

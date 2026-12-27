@@ -521,12 +521,13 @@ fn play_from(app: &mut App, st: &mut SoundUi, id: TagId, from: u64, duration: u6
 fn replace_row(ui: &Ui, app: &mut App, st: &mut SoundUi, id: TagId) {
     let (range, permutation) = st.pick;
     let ready = super::preview_switch::in_game(app, Some(Doc::Tag(id)));
+    let preview_key = super::preview_switch::key(app, Doc::Tag(id));
     let replacement = app.sound_replacement(id, range, permutation);
     let (tracks, replace, listen, preview) = controls::action_group(ui, |row| {
         let tracks = tips::told(row.ui(), row.action_off("Edit on tracks", "sound-tracks", None), "Opens the sound on tracks, to cut it and lay other sounds over it");
         let replace = tips::told(row.ui(), row.action_off("Replace…", "sound-replace", None), "Picks a sound file on this Mac to play in place of this one");
         let listen = replacement.is_some() && tips::told(row.ui(), row.action_off("Play replacement", "sound-replacement", None), "Plays the file that takes this sound's place");
-        let preview = tips::told(row.ui(), row.action_off("Preview in game", "sound-in-game", ready.as_ref().err().map(String::as_str)), "Plays the sound with your edits in the running game");
+        let preview = tips::told_key(row.ui(), row.action_off("Preview in game", "sound-in-game", ready.as_ref().err().map(String::as_str)), "Plays the sound with your edits in the running game", preview_key);
         (tracks, replace, listen, preview)
     });
     if tracks {
