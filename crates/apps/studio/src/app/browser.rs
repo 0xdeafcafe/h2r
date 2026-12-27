@@ -281,6 +281,7 @@ pub mod sound_mouth;
 pub mod sound_replace;
 pub mod stage_light;
 pub mod step_order;
+pub(crate) mod steer;
 pub(crate) mod localized_strings;
 pub mod string_drafts;
 pub mod string_ids;

@@ -480,6 +480,12 @@ In the World, choose **View > Use it as the level's picture**, then **Frame the 
 
 **In the game** shows the kept picture. With the disc's menu data and the browser build's screen renderer available, the same pane shows the game's flat Select Map or Select Level screen and the lobby in 4:3 or wide. The menu previews use the kept picture while you frame the next one. A loose map needs an editable package of its own or its disc's main menu to have somewhere to put its picture.
 
+## Steer in 3D
+
+In a tag's **Fields** view, choose **Steer in 3D** beside a supported position or marker name, or in its context menu. The shared dialog lets you move or turn it over the model, orbit around it and look through it. It supports the same [camera, marker, bone and joint fields](../studio/design/tags.md#steer-in-3d) as the desktop. **Keep** writes the tag edit in one undo step. Save into the working package as for any tag edit.
+
+The page reads the model from the open map and its available shared files. The dialog uses mouse and keyboard here. It cannot draw the view through a camera in a running game.
+
 ## Limits
 
 Every native part the web build leaves out is a row of `gated::GATED`, shown in the **Not in the browser** pane and named where the native menu would offer it.
@@ -499,7 +505,6 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | A Forge map made or changed | Forge (`app/forge_mode.rs`) is native only | [Playlists](#playlists) plays the Forge maps of the packages that are on |
 | Levels and things of Halo and Halo 3 | `h2studio` converts them from the owner's discs of those games and keeps them on the computer | what the levels of the Halo 2 disc have, and a model brought in from a file |
 | A level made from a mesh, and a level's walls written out as one | the dialog and the export (`ui/mesh_ask.rs`, `app/structure.rs`) are native only | [New scenario](#a-map-made-here), and Geometry for the walls |
-| A camera, a marker or a bone put in its place over the model | Steer in 3D (`ui/screens/tag/steer.rs`) is native only | the tag's fields, and [Bones](#bones) for a character's |
 | Whether a level is ready to play, and where its bots can walk | both come of the `bots` crate (`app/bot_nav.rs`, `app/playtest_static.rs`), which the page's build leaves out | none |
 | What agents leave for review, and looks made from a concept | they are made by programs on the computer (`app/review.rs`, `app/look.rs`) | none |
 | The scene behind a menu, and the sheet of every screen | the scene is the menu's level as the game's renderer draws it, and drawing every screen at once would hold the page up | [UI Screens](#ui-screens) shows each screen as it moves, and Export downloads the one that is picked |
