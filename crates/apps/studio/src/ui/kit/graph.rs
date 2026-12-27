@@ -1058,7 +1058,7 @@ impl Canvas<'_> {
         let head = [a[0] + z, a[1] + z];
         let title = [b[0] - z, head[1] + canvas::TITLE * z];
         if ui.is_rect_visible_min_max(a.map(|p| p - 6.0), b.map(|p| p + 8.0)) {
-            super::bar::drop_shadow(&ui.get_window_draw_list(), a, b, 2.0, 6.0, 119.0 / 255.0);
+            super::bar::drop_shadow(a, b, 2.0, 6.0, 119.0 / 255.0, |a, b, ink| fill(dl, a, b, ink));
         }
         fill(dl, a, b, ink(t::WINDOW));
         dl.add_rect_down(head, title, theme::ink(ink(TITLE_TOP)), theme::ink(ink(t::FIELD)));
