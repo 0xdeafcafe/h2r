@@ -5,7 +5,7 @@ use dear_imgui_rs::Key;
 
 use super::*;
 use crate::api::anim::tests::anim_map;
-use crate::app::{Action, NavAction, tag_tests};
+use crate::app::{Action, Doc, tag_tests};
 use crate::headless::{Headless, ONE_CONTEXT};
 use crate::play::testing::Temp;
 use crate::script::{Button, Step};
@@ -36,7 +36,7 @@ fn page(name: &str, test: impl FnOnce(&mut Headless, &mut App)) {
     let (mut app, ..) = tag_tests::app_with_registry(&dir.0, anim_map(true), tags::registry::Registry::builtin());
     let tag = app.shown_tags().tags().iter().find(|t| t.group.0 == *b"jmad").expect("the invented graph").id;
     app.dispatch(Action::SetAllowGrowth(true));
-    app.dispatch(Action::Navigate(NavAction::Go { tag, path: None, element: None }));
+    app.dispatch(Action::OpenDoc(Doc::Tag(tag)));
     frames(&mut h, &mut app, 4);
     assert!(app.clip_in_front(), "a graph opens on its clips");
     test(&mut h, &mut app);
@@ -76,7 +76,8 @@ fn a_new_clip_asks_how_it_starts_until_he_is_keyed() {
         frames(h, app, 3);
         let card = "screen-clip>##clip-start-pose";
         assert!(h.scene.find(card).is_ok(), "the cards are up");
-        assert!(nothing_keyed(app, &showing(app)));
+        let s = showing(app);
+        assert!(nothing_keyed(app, &s));
         press(h, app, card);
         assert!(h.scene.find(card).is_err(), "and go, to pose him");
         key(h, app, Key::K);

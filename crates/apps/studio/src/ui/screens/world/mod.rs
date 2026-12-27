@@ -373,12 +373,11 @@ impl Screen for World {
         let n = self.at(cx.app.world_tool());
         let _rests = theme::off(ui, playing(cx.app));
         let right = view::WIDTH + colours::width(ui, cx.app);
-        bar::ends(ui, w, right, |end| match end {
+        bar::tools(ui, "world-more", w, right, |end, room| match end {
             bar::End::Left => {
-                let room = cx.room;
-                cx.room[0] = (w - right).max(0.0);
+                let whole = std::mem::replace(&mut cx.room[0], room);
                 self.hands[n].options(cx);
-                cx.room = room;
+                cx.room[0] = whole;
             }
             bar::End::Right => {
                 colours::tools(ui, cx.app);

@@ -256,7 +256,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
         m::MODEL_PHYSICS_SHAPES | m::MODEL_PHYSICS_SET => physics::call(app, method, p),
         m::MESH_OPEN | m::MESH_OP | m::MESH_STATS | m::MESH_SAVE => model_edit::call(app, method, p),
         m::MESH_SELECT => model_edit::select(app, p),
-        m::RIG_READ | m::RIG_BIND | m::RIG_PAINT | m::RIG_WEIGHTS | m::RIG_MARKERS => rig::call(app, method, p),
+        m::RIG_READ | m::RIG_BONES | m::RIG_BIND | m::RIG_PAINT | m::RIG_WEIGHTS | m::RIG_MARKERS => rig::call(app, method, p),
         m::GEOMETRY_LIST => {
             let model = match p.opt_str("model")? {
                 Some(s) => Some(parse_tag(s)?),

@@ -321,7 +321,8 @@ mod tests {
     use crate::ui::kit::page::{SAMPLE, show_part};
 
     fn page() -> (Headless, App) {
-        let mut h = Headless::new([1500.0, 1000.0], 1.0).unwrap();
+        // Tall enough for the whole part, its lower row too.
+        let mut h = Headless::new([1500.0, 2200.0], 1.0).unwrap();
         let mut app = App::new();
         app.open_page("kit").unwrap();
         show_part(7);

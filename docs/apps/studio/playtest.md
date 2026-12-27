@@ -17,7 +17,8 @@ the dice's.
 
 ## Play setup
 
-The **Setup** button in World and in **Playtests and Simulations** edits
+**Sandbox and loadout** in the toolbar's **Played as** list and the **Setup**
+button in **Playtests and Simulations** edit
 one choice per open map for the session. Pick [Map native](editor-play.md#sandbox)
 or a Halo 1, 2 or 3 sandbox. On multiplayer maps,
 choose a primary, secondary and starting grenades or leave each to the
@@ -32,9 +33,9 @@ These choices apply to interactive Play and Playtest launches. Recorded
 matches and the simulation panel keep their own match inputs.
 See [the agent interface](agent-api/agent-api-pairing.md) for `game.settings`.
 
-With World or Playtest visible, `shell.dialog {id:"play-setup"}` queues
-the popup. The host panel takes focus first and then opens the form
-beside Setup. Use `shell.capture` with the default settling frames to
+`shell.dialog {id:"play-setup"}` queues the popup, which opens under
+**Played as** once the panes stand, or beside Setup with Playtest in
+front. Use `shell.capture` with the default settling frames to
 inspect the form without starting Play.
 
 ## How it works

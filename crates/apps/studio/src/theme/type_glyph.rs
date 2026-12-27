@@ -127,6 +127,7 @@ fn destination(kind: &str, rest: &str) -> &'static str {
         ("game", "vr") => icon::GLASSES,
         ("game", "rendering") => icon::GAUGE,
         ("game", "objects") => icon::BOXES,
+        ("game", "profiler") => icon::LOG,
         ("game", _) => icon::GAMEPAD,
         ("devices", _) => icon::MONITOR_SMARTPHONE,
         ("imports", _) => icon::DRIVE,

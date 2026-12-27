@@ -769,11 +769,14 @@ fn panes(ui: &Ui, s: &mut Sample) {
     end_at(ui, [from[0], from[1] + size::TOOLBAR + space::EDGE]);
     heading(ui, "Options of the tool in hand");
     let from = ui.cursor_screen_pos();
-    bar::ground(ui, 900.0, size::TOOLBAR);
-    bar::ends(ui, 900.0, size::TOOL, |end| match end {
+    // Too narrow for the last of them: the arrow has it.
+    bar::ground(ui, 200.0, size::TOOLBAR);
+    bar::tools(ui, "kit-more", 200.0, size::TOOL, |end, _| match end {
         bar::End::Left => {
             bar::word(ui, "Axes");
             Combo::new("kit-axes", Tip::new("Axes", "The arrows follow the world, or the thing"), "World", 68.0).bar().choose(ui, &["World", "Its own"], 0);
+            bar::gap(ui);
+            Combo::new("kit-grid", Tip::new("Grid", "How far one step of a move is"), "0.1", 64.0).bar().choose(ui, &["0.1", "0.5"], 0);
         }
         bar::End::Right => {
             Tool::new("kit-lights", Icon::Light, "Lighting", "The game's light, or none").switch(true).show(ui);

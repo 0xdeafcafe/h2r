@@ -67,6 +67,15 @@ pub(crate) mod wire {
 pub(crate) const SHADE: [f32; 4] = [0.0, 0.0, 0.0, 0.25];
 pub(crate) const STRIPE: [f32; 4] = [0.0, 0.0, 0.0, 0.35];
 pub(crate) const LABEL_SHADE: [f32; 4] = [0.0, 0.0, 0.0, 0.5];
+/// The bars over and under a wide picture.
+pub(crate) const BLACK: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
+/// A mark on a picture of any colour: its line, the edge round the line,
+/// and what is less than the line.
+pub(crate) const MARK: [f32; 4] = [1.0; 4];
+pub(crate) const MARK_EDGE: [f32; 4] = [0.0, 0.0, 0.0, 0.8];
+pub(crate) const MARK_PART: [f32; 4] = [1.0, 1.0, 1.0, 0.6];
+/// The lower half of a day's line: the ground under its sky.
+pub(crate) const DAY_GROUND: [f32; 4] = [0.0, 0.0, 0.0, 0.45];
 /// The Kit page's stand-in for the 3D picture, top and foot.
 pub(crate) const SAMPLE_VIEW: [[f32; 4]; 2] = [[0.24, 0.42, 0.58, 1.0], [0.42, 0.42, 0.29, 1.0]];
 

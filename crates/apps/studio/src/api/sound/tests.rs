@@ -131,7 +131,9 @@ pub(crate) fn mouth_map() -> Vec<u8> {
     put(&mut b, g + 0x90, DATA_AT as u32);
     put(&mut b, g + 0x90 + 4, SIZE);
     put(&mut b, g + 0x90 + 8, u32::MAX);
-    // The range's second permutation: no chunks, no bytes, unvoiced.
+    // The range's second permutation: no chunks, no bytes, unvoiced. Its gain
+    // is where the size of the moved chunk was.
+    b[g + 0x64 + 16 + 4] = 0;
     put(&mut b, g + 0x64 + 16 + 8, 0);
     b[g + 0x64 + 16 + 14] = 0;
     b[g + 0x64 + 5] = 0; // permutation 0's descriptor

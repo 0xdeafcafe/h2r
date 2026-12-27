@@ -346,6 +346,7 @@ impl AloneSide {
             let at = p.position.map(|v| format!("{v:.2}")).join(", ");
             let hit = Row::new(&format!("effect-place-{}", p.index), &format!("Decal {}", p.index)).icon(Icon::Decal).note(&at).does("Shows it among the level's decals").show(ui);
             if let (true, Some(level)) = (hit.clicked, level) {
+                crate::ui::tags::go_to_tag(cx.app, level, cx.actions);
                 cx.actions.push(Action::Navigate(NavAction::Go { tag: level, path: Some(format!("decals[{}]", p.index)), element: None }));
             }
         }

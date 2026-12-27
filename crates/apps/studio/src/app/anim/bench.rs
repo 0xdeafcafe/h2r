@@ -922,8 +922,8 @@ impl App {
                 self.clip_named(id, label, |doc| key_values(doc, frame, &wanted).map(|_| ()))?;
                 Ok("The other side is the same here".to_owned())
             }
-            Act::Copy {} => self.clip_copy(s, id),
-            Act::Paste { across } => self.clip_paste(id, frame, *across),
+            Act::Copy {} => self.clip_keys_copy(s, id),
+            Act::Paste { across } => self.clip_keys_paste(id, frame, *across),
             Act::Between { shape } => {
                 let targets = self.clip_targets(self.anim_doc(id).map_err(|e| e.to_string())?, false);
                 if targets.is_empty() {
@@ -1022,7 +1022,7 @@ impl App {
         Ok(was.saturating_sub(count(self.anim_doc(id).map_err(|e| e.to_string())?)))
     }
 
-    fn clip_copy(&mut self, s: &Showing, id: u64) -> Result<String, String> {
+    fn clip_keys_copy(&mut self, s: &Showing, id: u64) -> Result<String, String> {
         let doc = self.anim_doc(id).map_err(|e| e.to_string())?;
         let targets = self.clip_targets(doc, true);
         let first = targets.iter().map(|t| t.2).min().ok_or("There is no key here to copy")?;
@@ -1043,7 +1043,7 @@ impl App {
         Ok(words)
     }
 
-    fn clip_paste(&mut self, id: u64, frame: usize, across: bool) -> Result<String, String> {
+    fn clip_keys_paste(&mut self, id: u64, frame: usize, across: bool) -> Result<String, String> {
         let copied = self.anim.bench.copied.clone();
         if copied.is_empty() {
             return Err("Copy some keys first".to_owned());
