@@ -20,14 +20,13 @@ use crate::play::Play;
 use crate::play::mode::Mode;
 use crate::play::possession::{self, Op};
 use crate::play::{Apply, pair::Request};
-use crate::theme;
 use crate::ui::frame::Rect;
 use crate::ui::kit::button::{self, Button, Split, Tool, ToolHit};
 use crate::ui::kit::field::{self, Combo};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::{bar, touch};
 use crate::ui::native_menu::bound;
 use crate::ui::play::{PAUSE, WalkPick};
@@ -102,8 +101,7 @@ impl Studio {
             bar::gap(ui);
             self.game(ui, app, if w < NARROW { [PLACE_NARROW, SETUP_NARROW] } else { [PLACE, SETUP] }, actions);
             bar::gap(ui);
-            let left = ui.cursor_screen_pos()[0];
-            self.right(ui, app, left, x + w - space::EDGE, actions);
+            self.right(ui, app, x + w - space::EDGE, actions);
             super::account::popup(ui, app, [x + w - space::EDGE, y + h], actions);
             package_dialogs::import_dialog(ui, app);
         });
@@ -279,17 +277,10 @@ impl Studio {
             return;
         }
         bar::next(ui);
-        let [x, top] = ui.cursor_screen_pos();
-        let words = ui.calc_text_size(WORDS)[0];
-        touch::text(ui, &theme::paint(), x + space::WORD, top, size::TOOL, words, t::DIM, WORDS);
+        bar::said(ui, WORDS);
+        bar::next(ui);
         let button = Button::new("bar-game-audio", "Turn on", "The game plays its sounds, so you hear the one you saved. A game at rest starts again");
-        let at = x + space::WORD * 2.0 + words;
-        ui.set_cursor_screen_pos([at, touch::mid(top, size::TOOL, size::BUTTON)]);
-        let pressed = button.show(ui);
-        // What follows is beside the tools, not the lower button.
-        ui.set_cursor_screen_pos([at + button.natural(ui), top]);
-        ui.dummy([space::WORD, size::TOOL]);
-        if pressed {
+        if bar::centred(ui, size::BUTTON, || button.show(ui)) {
             self.play.play.request(Request::GameAudio(true));
         }
     }
@@ -384,45 +375,44 @@ impl Studio {
         }
     }
 
-    /// What waits on you, then the package saves go to, right to left from
-    /// `edge` and never past `left`.
-    fn right(&mut self, ui: &Ui, app: &mut App, left: f32, edge: f32, actions: &mut Vec<Action>) {
+    /// What waits on you, then the package saves go to, against `edge`.
+    fn right(&mut self, ui: &Ui, app: &mut App, edge: f32, actions: &mut Vec<Action>) {
         const LABEL: &str = "Saves to";
-        let top = ui.cursor_screen_pos()[1];
-        let label = ui.calc_text_size(LABEL)[0] + space::WORD;
-        let worded = edge - left >= PACKAGE + label;
-        let package = (edge - left - if worded { label } else { 0.0 }).min(PACKAGE);
-        let mut end = edge;
-        if package >= PACKAGE_LEAST {
-            end -= package;
-            ui.set_cursor_screen_pos([end, top]);
-            package_bar::saves_to(ui, app, package, actions);
-            if worded {
-                end -= label;
-                touch::text(ui, &theme::paint(), end, top, size::TOOL, label, t::DIM, LABEL);
-            }
-        }
-        end -= space::WORD;
+        let [left, top] = ui.cursor_screen_pos();
+        let room = (edge - left).max(0.0);
         let notices = self.notices(app);
-        if notices.is_empty() {
+        let buttons: Vec<Button<'_>> = notices.iter().map(|n| Button::new(&n.id, &n.words, &n.does).off(n.off)).collect();
+        let inline_width = buttons.iter().map(|b| b.natural(ui)).sum::<f32>() + bar::NEXT * buttons.len().saturating_sub(1) as f32;
+
+        let reserve = if notices.is_empty() { 0.0 } else { size::TOOL + bar::NEXT };
+        let package_room = (room - reserve).max(0.0);
+        let label_width = ui.calc_text_size(LABEL)[0].ceil() + bar::NEXT;
+        let worded = package_room >= PACKAGE + label_width;
+        let label_width = if worded { label_width } else { 0.0 };
+        let package = (package_room - label_width).min(PACKAGE);
+        let package_width = if package >= PACKAGE_LEAST { package + label_width } else { 0.0 };
+
+        let notice_room = if package_width > 0.0 { room - package_width - bar::NEXT } else { room };
+        let inline = inline_width <= notice_room;
+        let notice_width = if inline { inline_width } else if notice_room >= size::TOOL { size::TOOL } else { 0.0 };
+        if notice_width == 0.0 && package_width == 0.0 {
             return;
         }
-        let buttons: Vec<Button<'_>> = notices.iter().map(|n| Button::new(&n.id, &n.words, &n.does).off(n.off)).collect();
-        let button_y = touch::mid(top, size::TOOL, size::BUTTON);
-        let widths: Vec<f32> = buttons.iter().map(|b| b.natural(ui)).collect();
-        let whole = widths.iter().sum::<f32>() + space::ICON * (widths.len() - 1) as f32;
+        let both = notice_width > 0.0 && package_width > 0.0;
+        let gap = if both { bar::NEXT } else { 0.0 };
+        ui.set_cursor_screen_pos([edge - package_width - gap - notice_width, top]);
+
         let mut pressed = None;
-        if whole <= end - left {
-            let mut x = end - whole;
-            for ((notice, button), w) in notices.iter().zip(&buttons).zip(&widths) {
-                ui.set_cursor_screen_pos([x, button_y]);
-                if button.show(ui) {
+        if inline {
+            for (i, (notice, button)) in notices.iter().zip(&buttons).enumerate() {
+                if i > 0 {
+                    bar::next(ui);
+                }
+                if bar::centred(ui, size::BUTTON, || button.show(ui)) {
                     pressed = Some(notice.act);
                 }
-                x += w + space::ICON;
             }
-        } else if end - left >= size::TOOL {
-            ui.set_cursor_screen_pos([end - size::TOOL, top]);
+        } else if notice_width > 0.0 {
             let open = Tool::new("bar-notices", Icon::More, "What waits on you", "Lists what there is no room for here").show(ui);
             button::fly_out(ui, "bar-notices-list", open, || {
                 for n in &notices {
@@ -431,6 +421,16 @@ impl Studio {
                     }
                 }
             });
+        }
+        if package_width > 0.0 {
+            if both {
+                bar::next(ui);
+            }
+            if worded {
+                bar::said(ui, LABEL);
+                bar::next(ui);
+            }
+            package_bar::saves_to(ui, app, package, actions);
         }
         match pressed {
             Some(Act::Restart(Restart::Studio)) => actions.push(Action::RestartStudio),
