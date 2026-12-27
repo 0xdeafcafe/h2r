@@ -428,8 +428,8 @@ struct Loaded {
     by_id: HashMap<TagId, usize>,
     /// Group → (parent, grandparent), for reference filters.
     parents: HashMap<FourCC, [Option<FourCC>; 2]>,
-    strings: Vec<Option<String>>,
-    string_ids: HashMap<String, u32>,
+    strings: Arc<Vec<Option<String>>>,
+    string_ids: Arc<HashMap<String, u32>>,
     /// String IDs added, after the map's own.
     new_strings: Vec<String>,
     /// Virtual address of `meta[0]`.
@@ -617,8 +617,8 @@ pub struct TagDoc {
     /// The reverse reference index over the map's tags, as built for
     /// `rev` ([`Self::reverse_index`], read by `tag_api::uses`).
     pub(super) uses_cache: std::cell::RefCell<(u64, std::sync::Arc<super::tag_api::UsesIndex>)>,
-    /// Every use of every name, by [`Self::rev`] (`app::string_ids`).
-    pub(super) string_uses_cache: std::cell::RefCell<(u64, std::sync::Arc<super::string_ids::Index>)>,
+    /// Every use of every name (`app::string_ids`).
+    pub(super) string_uses_cache: std::cell::RefCell<super::string_ids::Counting>,
     /// The lists the game finds entries of by name
     /// ([`super::string_ids::SORTED`]), which every edit leaves in order.
     pub(crate) searched: &'static [([u8; 4], &'static str)],
@@ -791,8 +791,8 @@ impl TagDoc {
     }
 
     /// A worker's read view of the current tag values, including unsaved
-    /// edits and grown blocks. The file's immutable metadata and BSP bytes
-    /// are shared; a later write changes only the editor's overlay.
+    /// edits and grown blocks. The file's immutable metadata, BSP bytes and
+    /// strings are shared; a later write changes only the editor's overlay.
     pub(super) fn search_snapshot(&self) -> Self {
         let mut snapshot = Self::new(self.registry);
         snapshot.loaded = self.loaded.clone();
@@ -912,8 +912,8 @@ impl TagDoc {
             tags,
             by_id,
             parents,
-            strings,
-            string_ids,
+            strings: Arc::new(strings),
+            string_ids: Arc::new(string_ids),
             new_strings: Vec::new(),
             base,
             meta: Arc::new(meta),
@@ -945,6 +945,7 @@ impl TagDoc {
         self.error = None;
         self.shared_ok.clear();
         self.shared_writes.clear();
+        self.string_uses_cache = Default::default();
         self.rev += 1;
         self.shape_rev += 1;
     }
@@ -1274,6 +1275,7 @@ impl TagDoc {
         if !overlay.is_empty() {
             l.overlay.insert(region, overlay);
         }
+        self.string_uses_cache.get_mut().wrote(address, bytes.len() as u32);
         self.rev += 1;
     }
 

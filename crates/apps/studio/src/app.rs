@@ -222,6 +222,7 @@ pub mod tag_structure;
 pub mod index_links;
 pub mod tag_rows;
 pub mod string_ids;
+pub mod steer;
 pub mod tag_view;
 pub mod assets;
 pub mod content_tree;
@@ -757,6 +758,9 @@ pub enum Action {
     /// Copy, cut, paste, duplicate: the one clipboard (`app::interact`,
     /// docs/apps/studio/studio-redesign.md, "Interaction").
     Clipboard(interact::ClipAction),
+    /// Open the window that lists the map's names, or the one that renames
+    /// one (`app::string_ids`).
+    StringIds(string_ids::Ask),
     /// Something dragged and let go on a target (`app::interact`).
     Drop { payload: interact::Payload, target: interact::Target },
     /// Esc: leave edit mode, else clear the selection
@@ -1288,6 +1292,8 @@ pub struct App {
     pub lighting_tool: lighting::Editor,
     /// A mesh waiting on the owner's answer (`structure::MeshAsk`).
     pub mesh_ask: Option<structure::MeshAsk>,
+    /// What a field asked of the names' window, until it takes it.
+    pub(crate) string_ids_asked: Option<string_ids::Ask>,
     /// The Imports view: Halo 1 and Halo 3 conversions (`imports`).
     pub imports: imports::Imports,
     /// The Extract tool: the picked tags, the options and a run (`extract`).
@@ -1497,6 +1503,7 @@ impl App {
             light_bake: Default::default(),
             lighting_tool: Default::default(),
             mesh_ask: None,
+            string_ids_asked: None,
             imports: Default::default(),
             extract: Default::default(),
             playtest: Default::default(),
@@ -2268,6 +2275,7 @@ impl App {
             Action::CreateAsset(request) => self.create_in_target(request),
             Action::DropFile { file, package } => self.drop_file(file, package),
             Action::Clipboard(action) => self.run_clip(action),
+            Action::StringIds(ask) => self.string_ids_asked = Some(ask),
             Action::Drop { payload, target } => self.run_drop(payload, target),
             Action::StepOut => self.step_out(),
             Action::LeaveGeometry => self.leave_geometry(),

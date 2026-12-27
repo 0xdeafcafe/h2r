@@ -7,7 +7,10 @@
 //! in the light of the level's sun and sky ([`level_light`]).
 //!
 //! An edit reads the object again, one read at a time. The picture stays as
-//! it was until the new object has all its pipelines.
+//! it was until the new object has all its pipelines, which the read builds:
+//! the compile workers have the lowest priority there is, and a level that
+//! loads leaves them next to nothing. The last few objects are kept, so one
+//! that is gone back to is there at once.
 
 use std::sync::{Arc, Mutex};
 
@@ -35,6 +38,10 @@ use crate::viewport::level::Loading;
 
 /// The scene key of the object: the frame holds it alone.
 const OBJECT: u32 = 0x6d74_0001;
+
+/// How many objects are kept besides the one that shows. Each holds its
+/// model and its pictures on the device.
+const KEPT: usize = 3;
 
 /// The sun of a map with none, or of one that is only browsed: a bright
 /// late morning.
@@ -85,6 +92,19 @@ struct Whole {
     left_out: Vec<String>,
 }
 
+impl Whole {
+    fn placement(&self) -> HostPlacement {
+        HostPlacement {
+            key: OBJECT,
+            definition: self.definition,
+            placement: frame_scene::NodeMatrix::IDENTITY,
+            light: Some(self.light),
+            nodes: None,
+            colours: self.objects.change_colours(self.definition),
+        }
+    }
+}
+
 impl SceneLayer for Whole {
     fn name(&self) -> &'static str {
         "object picture"
@@ -109,14 +129,7 @@ impl SceneLayer for Whole {
         scene: &mut frame_scene::SceneBuilder,
         _: &frame_types::RenderCamera,
     ) -> Vec<(frame_types::Slot, native_render::FrameOp)> {
-        let placement = HostPlacement {
-            key: OBJECT,
-            definition: self.definition,
-            placement: frame_scene::NodeMatrix::IDENTITY,
-            light: Some(self.light),
-            nodes: None,
-            colours: self.objects.change_colours(self.definition),
-        };
+        let placement = self.placement();
         let target = (self.device.clone(), COLOUR_FORMAT, DEPTH_FORMAT);
         match self.objects.stage_sorted(
             scene,
@@ -182,7 +195,7 @@ fn load(
         {
             return Err("it has no model to draw".to_owned());
         }
-        Ok(Whole {
+        let whole = Whole {
             objects,
             definition,
             defaults,
@@ -192,7 +205,16 @@ fn load(
             error: None,
             warming: false,
             left_out: Vec::new(),
-        })
+        };
+        // One that does not build is said by the frame that wants it.
+        let target = (whole.device.clone(), COLOUR_FORMAT, DEPTH_FORMAT);
+        let _ = whole.objects.build_pipelines(
+            &whole.placement(),
+            defaults,
+            Some(whole.seconds),
+            target,
+        );
+        Ok(whole)
     })
 }
 
@@ -225,6 +247,27 @@ struct Target {
     size: [u32; 2],
 }
 
+/// The last few things that were let go, by what they are of.
+struct Kept<K, V>(Vec<(K, V)>);
+
+impl<K, V> Default for Kept<K, V> {
+    fn default() -> Self {
+        Self(Vec::new())
+    }
+}
+
+impl<K: PartialEq, V> Kept<K, V> {
+    /// Keeps `last`, and gives back the one of `key`.
+    fn swap(&mut self, last: Option<(K, V)>, key: &K) -> Option<V> {
+        self.0.extend(last);
+        let back = self.0.iter().position(|(k, _)| k == key);
+        let back = back.map(|at| self.0.remove(at).1);
+        let over = self.0.len().saturating_sub(KEPT);
+        self.0.drain(..over);
+        back
+    }
+}
+
 /// One object's picture, and the renderer that draws it.
 #[derive(Default)]
 pub(crate) struct ObjectPicture {
@@ -233,6 +276,8 @@ pub(crate) struct ObjectPicture {
     load: Option<(u64, Loading<Whole>)>,
     whole: Option<(u64, Arc<Mutex<Whole>>)>,
     refused: Option<(u64, String)>,
+    /// The ones shown before it, of the same map, the last one last.
+    kept: Kept<(MapKey, TagId), (u64, Arc<Mutex<Whole>>)>,
     renderer: Option<Box<Renderer>>,
     frame: Option<HostedFrame>,
     tick: u32,
@@ -252,8 +297,13 @@ impl ObjectPicture {
     ) -> Stands<'_> {
         let of = (app.art_map(), object);
         if self.of.as_ref() != Some(&of) {
+            // Tags of another map have other numbers.
+            self.kept.0.retain(|((map, _), _)| *map == of.0);
+            let last = self.of.take().zip(self.whole.take());
+            let last = last.filter(|((map, _), _)| *map == of.0);
+            let back = self.kept.swap(last, &of);
             self.of = Some(of);
-            (self.load, self.whole, self.refused, self.shows) = (None, None, None, None);
+            (self.load, self.whole, self.refused, self.shows) = (None, back, None, None);
         }
         let now = app.shown_tags().rev();
         if let Some((rev, loading)) = &mut self.load
@@ -455,6 +505,19 @@ mod tests {
             "{shape:?} draws the base map near whole"
         );
         assert_eq!(shape.ambient, light.ambient);
+    }
+
+    #[test]
+    fn the_last_few_are_kept_and_given_back() {
+        let mut kept: Kept<u32, char> = Kept::default();
+        assert_eq!(kept.swap(None, &1), None);
+        for (key, last) in [(1, 'a'), (2, 'b'), (3, 'c'), (4, 'd')] {
+            assert_eq!(kept.swap(Some((key, last)), &(key + 1)), None);
+        }
+        assert_eq!(kept.0.len(), KEPT);
+        assert_eq!(kept.swap(Some((5, 'e')), &1), None, "the first is gone");
+        assert_eq!(kept.swap(None, &4), Some('d'));
+        assert_eq!(kept.swap(None, &4), None, "it is the one that shows");
     }
 
     #[test]

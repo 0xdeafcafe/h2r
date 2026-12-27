@@ -31,6 +31,10 @@ const DASHED: usize = 2_000;
 /// A corner to take hold of, half across, and how near the pointer takes it.
 const CORNER: f32 = 4.0;
 const CORNER_HIT: f32 = 10.0;
+/// The most thin lines in sight at once.
+const WIRES: usize = 12_000;
+/// How strong the colour of a filled triangle is.
+const TINT: f32 = 0.7;
 /// How faint the picture is round itself.
 const AROUND: f32 = 0.4;
 
@@ -65,6 +69,11 @@ impl View {
         (self.zoom, self.fits) = (1.0, false);
     }
 
+    /// Pixel `at` in the middle, as near as it is.
+    pub(crate) fn go(&mut self, at: [f32; 2]) {
+        (self.mid, self.fits) = (at, false);
+    }
+
     /// The next zoom of [`STEPS`], the middle where it is.
     pub(crate) fn step(&mut self, nearer: bool) {
         let next = if nearer { STEPS.iter().find(|z| **z > self.zoom * 1.001) } else { STEPS.iter().rfind(|z| **z < self.zoom * 0.999) };
@@ -93,6 +102,9 @@ impl View {
     }
 }
 
+/// A triangle of the picture, in its pixels, and a colour for it.
+pub(crate) type Tinted = ([[f32; 2]; 3], [u8; 3]);
+
 /// Something over the picture, placed in its pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Mark<'a> {
@@ -103,6 +115,8 @@ pub(crate) enum Mark<'a> {
     Line { from: [f32; 2], to: [f32; 2], ink: [f32; 4] },
     /// Thin lines, as round each piece of a model's skin.
     Wires { lines: &'a [[[f32; 2]; 2]], ink: [f32; 4] },
+    /// Triangles filled so that the picture shows through a little.
+    Tints(&'a [Tinted]),
     /// Something to take hold of ([`Lies::on_corner`]).
     Corner { at: [f32; 2], held: bool },
     /// Where a copy is read from.
@@ -329,10 +343,18 @@ fn paint_mark(ui: &Ui, dl: &Paint, lies: &Lies, on: &Touch, mark: &Mark<'_>) {
             }
         }
         Mark::Wires { lines, ink } => {
-            for [a, b] in lines.iter() {
-                let (a, b) = (lies.screen(*a), lies.screen(*b));
-                if (0..2).all(|i| a[i].max(b[i]) >= on.min[i] && a[i].min(b[i]) <= on.max[i]) {
-                    dl.add_line(a, b, theme::ink(*ink)).build();
+            for [a, b] in in_sight(lines, lies, on) {
+                dl.add_line(a, b, theme::ink(*ink)).build();
+            }
+        }
+        Mark::Tints(faces) => {
+            let draw = ui.get_window_draw_list();
+            for (corners, [r, g, b]) in faces.iter() {
+                let [p, q, s] = corners.map(|c| lies.screen(c));
+                let near = |i: usize| p[i].max(q[i]).max(s[i]) >= on.min[i] && p[i].min(q[i]).min(s[i]) <= on.max[i];
+                if near(0) && near(1) {
+                    let ink = theme::ink([f32::from(*r) / 255.0, f32::from(*g) / 255.0, f32::from(*b) / 255.0, TINT]);
+                    draw.add_triangle(p, q, s, ink).filled(true).build();
                 }
             }
         }
@@ -359,6 +381,12 @@ fn paint_mark(ui: &Ui, dl: &Paint, lies: &Lies, on: &Touch, mark: &Mark<'_>) {
             ui.get_window_draw_list().add_image_quad(*picture, a, b, c, d, [0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0], theme::ink(*ink));
         }
     }
+}
+
+/// The lines on the screen that are in sight, at most [`WIRES`] of them.
+fn in_sight<'a>(lines: &'a [[[f32; 2]; 2]], lies: &'a Lies, on: &'a Touch) -> impl Iterator<Item = [[f32; 2]; 2]> + 'a {
+    let there = |[a, b]: &[[f32; 2]; 2]| (0..2).all(|i| a[i].max(b[i]) >= on.min[i] && a[i].min(b[i]) <= on.max[i]);
+    lines.iter().map(|l| l.map(|p| lies.screen(p))).filter(there).take(WIRES)
 }
 
 /// The light dashes of the line from `a` to `b` that are in sight. They
@@ -450,6 +478,16 @@ mod tests {
             assert!(lies.on_corner(at, lies.pixel([p[0] + 9.0, p[1] - 9.0])));
             assert!(!lies.on_corner(at, lies.pixel([p[0] + 12.0, p[1]])));
         }
+    }
+
+    #[test]
+    fn only_lines_in_sight_are_drawn_and_not_without_end() {
+        let on = Touch { min: [0.0; 2], max: [100.0; 2], ..Touch::default() };
+        let lies = Lies { corner: [10.0, 10.0], zoom: 2.0 };
+        let lines = [[[0.0, 0.0], [5.0, 5.0]], [[60.0, 0.0], [90.0, 5.0]], [[-20.0, 20.0], [90.0, 20.0]]];
+        let seen: Vec<_> = in_sight(&lines, &lies, &on).collect();
+        assert_eq!(seen, [[[10.0, 10.0], [20.0, 20.0]], [[-30.0, 50.0], [190.0, 50.0]]]);
+        assert_eq!(in_sight(&[lines[0]].repeat(WIRES + 5), &lies, &on).count(), WIRES);
     }
 
     #[test]

@@ -94,7 +94,7 @@ the lines, arrows move the picked ones, **F** fits what is picked.
 
 | A disc material on | Drawn by |
 |---|---|
-| An object | The game's own renderer, the whole object at rest (`app::object_picture`). An edit reads it again, and the last picture stays until the new one is complete |
+| An object | The game's own renderer, the whole object at rest (`app::object_picture`). An edit reads it again, and the last picture stays until the new one is complete. Until its first, the model in its base maps, under "A first look". The last three objects are kept, so one gone back to is there at once |
 | An object that renderer refuses | Its parts that have the material, alone. **Not known** in the form says why |
 | A ball or a sheet | The material's pass for a level's lit surface, over a lightmap made of the same light (`native_view::preview::ShapeLight`). One with no such pass is drawn unlit |
 

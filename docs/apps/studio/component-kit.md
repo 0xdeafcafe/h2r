@@ -236,7 +236,8 @@ short shows its whole name.
 | [Timeline](#the-timeline) | Goes there, or picks | Moves, trims, scrubs | Space, K, J, L, `,` and `.` |
 | [Strip of bars](#the-strip-of-bars) | Picks a bar | Picks as it goes | Left and Right a bar, Home, End |
 | Stage: a picture looked round | Answers where, so a screen can pick what is there | Turns it; the wheel goes nearer | Arrows turn, `+` and `-` go nearer and further |
-| Flat picture (`easel::Easel`): one that is painted on | Answers the pixel, for the tool in hand | The tool's; with Space or the middle button it moves the picture | The wheel zooms on the pointer; `+` and `-` zoom, the arrows move it. `Mark::Wires` draws lines over it, as a skin's outline |
+| Flat picture (`easel::Easel`): one that is painted on | Answers the pixel, for the tool in hand | The tool's; with Space or the middle button it moves the picture | The wheel zooms on the pointer; `+` and `-` zoom, the arrows move it. `Mark::Wires` draws lines over it, `Mark::Tints` faces in colours |
+| [What a picture lies on](#what-a-picture-lies-on) | | | |
 | Curve value: its line and its number | On the line opens the curve under it | On the number scales the whole curve; Shift finer | Return opens, Up and Down scale |
 | A day as a line (`day::DayLine`): the sun's height over the hours, on a sky as light as it is then | Sets the hour | Sets the hour, by five minutes | Left and Right a quarter of an hour |
 | [Over a picture](#over-a-picture) | | | |
@@ -325,6 +326,26 @@ zoom, the pan, whether it snaps) and does what each `Hit` asks.
 A drag snaps to the edges and middles of the other parts, of the frames and of
 the picture. The wheel and a pinch zoom, a middle drag or Space pans, F fits
 and 0 shows its own size.
+
+## What a picture lies on
+
+`Unwrapped` (`crates/apps/studio/src/ui/kit/unwrap.rs`) draws how a picture
+is laid on a model, over that picture on an `easel::Easel`. The page reads it
+with `bitmap_edit::unwrap::Unwrap`
+([picture-document.md](../../tools/bitmap-edit/picture-document.md#how-it-lies-on-a-model)),
+gives the lines in the picture's pixels, and puts `marks` on its easel.
+
+| In `Ways`, kept by the page | Its switch, in `tools` and `pick_tools` |
+|---|---|
+| `lines`, `every` | The outline, round each piece or round every face |
+| `look` | The picture, squares in its place, or each face coloured by its stretch |
+| `picks`, `whole` | A press picks a face, or the whole piece it is in |
+
+A page where a press picks a face anyway leaves `pick_tools` out.
+
+What is picked is drawn in the accent, what the pointer is on here or on the
+model in white. The page draws the same lines on its model
+(`stage::Over::Line`).
 
 ## The timeline
 
@@ -467,7 +488,16 @@ A plot has one scale. Two measures are two plots, or a switch over one.
   Pointing at it shows the picture, name, facts and what uses it.
 - A position with a direction (a camera, a marker) has **Steer in 3D**. It
   shows the thing from outside and through it; rings turn it and a drag or a
-  controller moves it. Return keeps it, Escape goes back.
+  controller moves it. Return keeps it, Escape goes back. The rig is
+  `ui/kit/steer.rs`: it is drawn over a stage, answers how far it was moved
+  or turned, and holds no value of its own. Tab goes to the thing and to a
+  knob on each ring, and the arrows do what a drag does; Shift is finer. A
+  thing that turns only some ways has only those rings (`Rig::turns`).
+- A controller works in the native build while Studio is the window in front.
+  The kit reads Dear ImGui's gamepad keys, which `src/pads.rs` fills while
+  something asks (`pads::want`). A game reads the controller itself, so while
+  one is being played on this machine the controller is the game's; one at
+  rest or paused leaves it to Studio.
 - A changed field has a blue bar at its left and its old value after it. A
   click on the old value puts it back.
 
@@ -489,10 +519,15 @@ A tag block shows its entries as a list, then the picked entry's fields.
 ### String IDs
 
 A name the game matches by (a seat's label, a marker, an animation) is a string
-ID field. Typing finds names in use; a new one is offered as **New**. The field
-says how many places use the name. Its editor lists every name with where it
-came from and its count, shows what uses it, and renames or merges it
-everywhere at once.
+ID field (`crates/apps/studio/src/ui/kit/string_id.rs`). Typing finds names in
+use; a new one is offered as **New string**. The field says how many places use
+the name (**used by 9**). Its open icon shows the editor, which lists every name
+with where it came from and its count, shows what uses it, and renames or merges
+it everywhere at once ([string-ids.md](string-ids.md)).
+
+The page gives the field the names that fit a text and hears what was asked:
+use this one, make this one, open it. The field keeps what is typed, one for a
+page of them (`Typing`).
 
 ### Picking a tag
 
@@ -554,7 +589,21 @@ under its picture and facts, and only what it takes is there:
 
 A press picks a result and a press on the picked one opens it. One that is off
 can be picked, and says why. Closing the pane puts the focus back where it
-was. `find::window` is its window and `find::title` the bar over a page it
+was.
+
+The picture is made off the window's thread, so typing never waits for one
+(`App::tag_picture`, [level-palettes.md](level-palettes.md#pictures)):
+
+| Picked | Its picture |
+|---|---|
+| An object, a model or a render model | The model at rest, as in the Library and larger. The Library's own stands in while it is made |
+| An animation graph, a collision or a physics model | The model of the same name |
+| A shader or a bitmap | Its first picture |
+| A tag with unsaved changes, or one the disc lacks | What the Tag Explorer's card shows, read once the pick holds still |
+| An effect, a sound, a level | The effect as it plays, the sound's player, the level's own picture |
+| Anything else, and until a picture comes | Its icon |
+
+`find::window` is its window and `find::title` the bar over a page it
 turns to.
 
 ## Live previews

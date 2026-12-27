@@ -430,8 +430,9 @@ outline back.
 - **Runs of numbers**, such as a position or bounds, have **View as** and
   **Math...** in the row menu.
 - **Names (string IDs)**: type to search the map's names and pick one. A
-  name the map doesn't have is added only when you choose **Add as new
-  string ID**.
+  name the map doesn't have is added only when you choose **New string**.
+  The field says how many places use the name. The folder icon lists them,
+  and renames or merges names everywhere.
 - **References to other tags** show the name and type. Click the name to
   choose a tag, or `↗` to open it. You can also drag a tag from the
   library onto the field. **Clear** and **Import...** are in the row menu.

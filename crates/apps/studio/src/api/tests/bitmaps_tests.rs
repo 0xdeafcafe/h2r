@@ -1608,6 +1608,34 @@ fn confirmed_bitmap_revert_keeps_selection_and_clears_queued_map_writes() {
 }
 
 #[test]
+fn a_picture_is_shown_on_the_level_and_says_how_it_lies_there() {
+    let t = Temp::new("bitmap-lies");
+    let (mut api, mut app) = bitmaps(&t);
+    let on = json!({"tag": "bitm:levels\\test\\bitmaps\\floor", "subject": "first", "size": [96, 72]});
+    let own = call(&mut api, &mut app, m::BITMAP_PREVIEW, on);
+    let key = "sbsp:levels\\test\\floor#levels\\test\\shaders\\floor";
+    assert_eq!(own["subject"], json!({"kind": "user", "tag": key}));
+    assert_eq!((&own["users"][0]["surface"], &own["users_total"]), (&json!(true), &json!(1)));
+    assert_eq!((&own["look"], own["painted"].as_u64()), (&json!("own"), Some(2)));
+    // The floor is one square of two faces, the picture on it once.
+    let lies = &own["lies"];
+    assert_eq!((&lies["faces"], &lies["pieces"]), (&json!(2), &json!(1)));
+    for end in ["widest", "narrowest"] {
+        assert!((lies[end].as_f64().unwrap() - 1.0).abs() < 1e-3, "{lies}");
+    }
+    let mut seen = vec![own["sha"].clone()];
+    for look in ["checker", "stretch"] {
+        let v = call(&mut api, &mut app, m::BITMAP_PREVIEW, json!({"look": look, "size": [96, 72]}));
+        assert_eq!(v["look"], look);
+        assert!(!seen.contains(&v["sha"]), "{look} is a picture of its own");
+        seen.push(v["sha"].clone());
+    }
+    let again = call(&mut api, &mut app, m::BITMAP_PREVIEW, json!({"size": [96, 72]}));
+    assert_eq!(again["sha"], seen[0], "a look is for one call");
+    assert!(api.call(&mut app, m::BITMAP_PREVIEW, json!({"look": "squares"})).is_err());
+}
+
+#[test]
 fn a_levels_picture_is_recoloured_by_a_recipe_its_package_keeps() {
     let t = Temp::new("bitmap-recolour");
     let (mut api, mut app) = bitmaps(&t);

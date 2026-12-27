@@ -358,8 +358,9 @@ with `tag.choices`. Each edit is one undo step.
   A recognised function draws its curve in the field and opens its
   curve editor.
 - **Name (string ID).** One field that finds the map's strings as you type
-  ([string-ids.md](string-ids.md)). Text the map lacks is new until **Add as
-  new string ID** writes it.
+  and says how many fields use the one it has
+  ([string-ids.md](string-ids.md)). Text the map lacks is new until **New
+  string** writes it.
 
 ## Number runs
 

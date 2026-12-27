@@ -163,3 +163,36 @@ fn the_squares_are_square_and_the_colours_say_which_way() {
     assert!(r == g && g == b);
     assert_eq!(stretch_colour(100.0), stretch_colour(4.0));
 }
+
+#[test]
+fn a_press_at_one_place_goes_through_every_face_there() {
+    let mut faces = square([0, 1], 0.0, 1.0, [0.0, 0.0], 1.0).to_vec();
+    faces.extend(square([2, 3], -5.0, 1.0, [3.0, 0.0], 1.0));
+    let u = Unwrap::new(faces);
+    let next = |last| u.next_at([0.9, 0.1], 0, last);
+    assert_eq!(
+        [next(None), next(Some(0)), next(Some(2)), next(Some(1))],
+        [Some(0), Some(2), Some(0), Some(0)]
+    );
+    assert_eq!(u.next_at([0.9, 0.1], 4, None), None);
+    // The second lies three pictures along, and is drawn on the first.
+    let on = u.on_picture(2).unwrap();
+    assert!(
+        on.iter().flatten().all(|v| (0.0..=1.0).contains(v)),
+        "{on:?}"
+    );
+    assert_eq!(u.on_picture(9), None);
+}
+
+#[test]
+fn the_line_on_the_model_goes_round_the_faces_and_not_through_them() {
+    let u = Unwrap::new(square([0, 1], 0.0, 2.0, [0.0, 0.0], 1.0).to_vec());
+    assert_eq!(u.on_model([0, 1]).len(), 4);
+    assert_eq!(u.on_model([1]).len(), 3);
+    assert!(!u.on_model([0, 1]).contains(&[[0.0; 3], [2.0, 2.0, 0.0]]));
+    assert!(u.on_model([7]).is_empty());
+    assert_eq!(
+        in_pixels(&[[[0.5, 0.25], [1.0, 1.0]]], [64, 32]),
+        [[[32.0, 8.0], [64.0, 32.0]]]
+    );
+}

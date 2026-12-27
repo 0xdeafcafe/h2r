@@ -810,6 +810,8 @@ struct Win {
     /// ([`Win::title_press`]).
     pointer: [f32; 2],
     title_press: Option<std::time::Instant>,
+    /// The controllers plugged in, for what asks for one.
+    pads: studio::pads::Pads,
     title: String,
     /// The Game panel popped out (`GameWin`), while it is.
     game: Option<GameWin>,
@@ -910,6 +912,7 @@ impl Win {
             studio,
             pointer: [0.0; 2],
             title_press: None,
+            pads: studio::pads::Pads::default(),
             title,
             game: None,
             drew: std::time::Instant::now(),
@@ -1078,6 +1081,10 @@ impl Win {
             self.studio.service_hidden(app);
             return Ok(false);
         }
+        let io = main_ctx(&mut self.ctx)?.io_mut();
+        self.pads.feed(self.window.has_focus(), studio::pads::taken(app), |key, down, v| {
+            io.add_key_analog_event(key, down, v);
+        });
         self.platform
             .prepare_frame(main_ctx(&mut self.ctx)?, &self.window)
             .map_err(imgui_err)?;

@@ -303,6 +303,7 @@ vr-grip.workspace = true
 agent-proto-render = { path = "../../extensions/agent-proto-render", optional = true }
 agent-proto-vr = { path = "../../extensions/agent-proto-vr", optional = true }
 # The game window's desktop bindings and keyboard+mouse pad (src/play/input.rs).
+# The targets below add the controllers a camera is steered with (src/pads.rs).
 input = { path = "../../platform/input", default-features = false, optional = true }
 live-mirror = { path = "../live-mirror" }
 guest-layout = { path = "../../hooking/guest-layout", optional = true }
@@ -337,6 +338,12 @@ web-sys = { version = "0.3.107", optional = true, features = [
     "Performance",
     "Window",
 ] }
+
+[target.'cfg(target_vendor = "apple")'.dependencies]
+input = { path = "../../platform/input", default-features = false, features = ["game-controller"], optional = true }
+
+[target.'cfg(not(any(target_vendor = "apple", target_arch = "wasm32")))'.dependencies]
+input = { path = "../../platform/input", default-features = false, features = ["gilrs"], optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 wry = { version = "=0.58.2", default-features = false, optional = true }

@@ -1676,20 +1676,7 @@ impl HostObjects {
         &self, definition: TagId, defaults: frame_scene::Defaults, time: Option<f64>,
         target: Target,
     ) -> Result<usize, String> {
-        let mut scene = frame_scene::SceneBuilder::default();
-        scene.begin(frame_scene::SceneId { map_epoch: 0, frame: 0, tick: 0 });
-        let camera = frame_scene::Camera {
-            position: [0.0; 3],
-            forward: [1.0, 0.0, 0.0],
-            up: [0.0, 0.0, 1.0],
-            fov: 70f32.to_radians(),
-            projection_xy: None,
-            viewport: [0, 0, 480, 640],
-            near: 0.0625,
-            far: 1024.0,
-        };
-        let key = frame_scene::ViewKey { kind: frame_scene::ViewKind::Game, player: 0, view: 0 };
-        scene.open_view(key, camera).map_err(|why| format!("prewarm: {why:?}"))?;
+        let mut scene = scene_of_its_own().map_err(|why| format!("prewarm: {why}"))?;
         let placement = HostPlacement { key: 0, definition, placement: frame_scene::NodeMatrix::IDENTITY, light: None, nodes: None, colours: None };
         let drawn = self.stage_as(&mut scene, &[placement], Some(defaults), time, target, true)?;
         if drawn.stage.is_none() {
@@ -1701,6 +1688,62 @@ impl HostObjects {
         }
         Ok(drawn.placed.parts)
     }
+
+    /// Builds every pipeline [`Self::stage_sorted`] draws `placement` with,
+    /// in every layer of it, in a scene that is thrown away. For the thread
+    /// that loads an object somebody waits to see: the compile workers run
+    /// at the lowest priority there is (`background::lower_current`), so
+    /// what they have not begun is built on this thread, at its own. How
+    /// many draws there are.
+    pub fn build_pipelines(
+        &self, placement: &HostPlacement, defaults: Option<frame_scene::Defaults>, time: Option<f64>, target: Target,
+    ) -> Result<usize, String> {
+        let mut scene = scene_of_its_own().map_err(|why| format!("pipelines: {why}"))?;
+        let placements = std::slice::from_ref(placement);
+        let (placed, items) = self.place_parts(&mut scene, placements, defaults);
+        let inputs = frame_scene::LayerInputs { time, defaults, ..Default::default() };
+        // Every layer is asked for before the first is built here, so the
+        // workers help with the later ones.
+        let mut draws = Vec::new();
+        let mut c18 = native_render::object_program_gpu::MaterialConstant18::new([0.; 4], Some([0; 4]), Some(false));
+        for (layer, parts) in [(ONE, &items.first), (OVERLAY, &items.overlay)] {
+            if !parts.is_empty() {
+                let planned = plan_items(&self.models, &mut scene, layer, parts, inputs, target.clone(), c18)?;
+                c18 = planned.c18;
+                draws.extend(planned.draws);
+            }
+        }
+        if !items.sorted.is_empty() {
+            let none = native_render::object_program_gpu::MaterialConstant18::new([0.; 4], None, None);
+            draws.extend(plan_items(&self.models, &mut scene, SORTED, &items.sorted, inputs, target.clone(), none)?.draws);
+        }
+        // As a far model's, layer 3's are built as it is staged.
+        let opaque = self.stage_placed(&mut scene, placements, placed, time, target.clone(), true)?;
+        let (gpu, colour, depth) = target;
+        if let Some(lit) = self.models.lit.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            lit.built_pipeline_states(&gpu, colour, depth, &draws);
+        }
+        Ok(opaque.issued[0] + draws.len())
+    }
+}
+
+/// A scene with one view open, for a plan that is made and not drawn.
+fn scene_of_its_own() -> Result<frame_scene::SceneBuilder, String> {
+    let mut scene = frame_scene::SceneBuilder::default();
+    scene.begin(frame_scene::SceneId { map_epoch: 0, frame: 0, tick: 0 });
+    let camera = frame_scene::Camera {
+        position: [0.0; 3],
+        forward: [1.0, 0.0, 0.0],
+        up: [0.0, 0.0, 1.0],
+        fov: 70f32.to_radians(),
+        projection_xy: None,
+        viewport: [0, 0, 480, 640],
+        near: 0.0625,
+        far: 1024.0,
+    };
+    let key = frame_scene::ViewKey { kind: frame_scene::ViewKind::Game, player: 0, view: 0 };
+    scene.open_view(key, camera).map_err(|why| format!("{why:?}"))?;
+    Ok(scene)
 }
 
 #[cfg(test)]

@@ -52,12 +52,14 @@ bitm ──named by──▶ shad ──material of──▶ mode ──drawn by
 | shaders | every `shad` whose bitmap parameters name the bitmap (`native_render::load::shader_bitmaps`) |
 | render models | every `mode` with a material whose shader is one of those (`tags::model::material_shaders`: the header and the materials block, no section decoded) |
 | users | every object (`obje` and its children) whose model draws one of those render models; a render model no object draws (a first-person model) is a user of its own |
+| surfaces | every BSP of the scenario with a material whose shader is one of those (`native_view::surface::shaders`), one user for each such shader |
 
-`App::bitmap_users` reads the chain once per map and bitmap, `users_of` orders it (objects in a palette of the open scenario first, then the other objects, each by path, then the lone render models) and keeps 64.
+`App::bitmap_users` reads the chain once per map and bitmap, `users_of` orders it (objects in a palette of the open scenario first, then the other objects, each by path, then the lone render models, then the level's surfaces). `bitmap.preview` names the first 64.
 
 | Subject | Drawn |
 |---|---|
 | a user | its model at rest (`preview::object`, or `preview::render_model` for a lone render model); faces of a material that names the bitmap sample the document, the others keep their own base map, else grey |
+| a surface | the BSP's faces that wear that shader and nothing else, an instanced piece in each of its places (`native_view::surface::read`) |
 | Sphere | one wrap of the bitmap round the middle, top to bottom |
 | Cube | the whole bitmap on each face |
 | Plane | the bitmap twice each way, lying flat, so how it repeats shows |
@@ -75,6 +77,8 @@ Which subject shows (`bitmap_preview::choose`):
 A chain only counts while the link in front is the bitmap. The tooltip on the subject's button and the API's `why` say which rule chose it.
 
 The picture is drawn on the CPU (`model_view::raster::Canvas::triangle_with`, perspective-correct), nearest texel, UVs wrapping, alpha ignored: in Halo 2 a bitmap's alpha is mostly a mask. It is drawn again when a pixel, the subject, the mode, the orbit, the size or the map changes, so a stroke shows on the object while it is painted. The window reads the users and the model on a worker (`App::bitmap_preview_waits`); a model that does not read is drawn as the plane, with why. A shader's own scale of the bitmap is not applied: a detail map tiles once per UV unit.
+
+`App::bitmap_preview_as` draws it with a `Look`: squares in the bitmap's place, or each face in the colour of its stretch, both unlit. `App::bitmap_skin` lays the same subject on the bitmap (`bitmap_preview::Skin`) for strokes on it, for picking a face, and for the lines the [Picture screen](design/picture.md#wrap) draws.
 
 ## Mapping and Shaded
 

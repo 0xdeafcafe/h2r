@@ -4,7 +4,9 @@
 
 use dear_imgui_rs::{ChildFlags, PopupQueryFlags, Ui, WindowFlags};
 
-use super::{View, copy_to, find, front, jump, rename, show};
+#[cfg(feature = "native")]
+use super::steer;
+use super::{View, copy_to, find, front, jump, show};
 use crate::app::disc::DiscAction;
 #[cfg(feature = "native")]
 use crate::app::panel_state::Panel;
@@ -49,6 +51,8 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, t: &TagEntry) {
         return;
     }
     #[cfg(feature = "native")]
+    steer::draw(cx, t);
+    #[cfg(feature = "native")]
     let dialogs = cx.studio.dialogs;
     #[cfg(not(feature = "native"))]
     let dialogs = false;
@@ -61,7 +65,6 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, t: &TagEntry) {
     pressed(ui, app, st);
     jump::draw(ui, app, st, t.id, actions);
     copy_to::draw(ui, app, st, actions);
-    rename::draw(ui, app, st);
     if let Some(query) = st.panel.find_others.take() {
         find::others(app, st, query, actions);
     }

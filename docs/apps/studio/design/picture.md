@@ -2,8 +2,8 @@
 
 Status: Built, in the desktop window. Painting a picture in layers and seeing
 it on the model as it is painted.
-Code: `crates/apps/studio/src/ui/screens/picture/` (`Picture`, `NewPicture`), `crates/apps/studio/src/ui/kit/easel.rs` (`Easel`), `crates/apps/studio/src/app/pixels.rs` (`Pixels`), `crates/apps/studio/src/app/own_picture.rs` (`OwnPicture`), `crates/apps/studio/src/app/bitmap_preview.rs`, `crates/tools/bitmap-edit`.
-Tests: `ui::screens::picture`, `ui::kit::easel`, `app::own_picture`, `app::picture_files`, `app::bitmap_preview`, `crates/tools/bitmap-edit/tests/`.
+Code: `crates/apps/studio/src/ui/screens/picture/` (`Picture`, `NewPicture`), `crates/apps/studio/src/ui/kit/easel.rs` (`Easel`), `crates/apps/studio/src/ui/kit/unwrap.rs` (`Unwrapped`), `crates/apps/studio/src/app/pixels.rs` (`Pixels`), `crates/apps/studio/src/app/own_picture.rs` (`OwnPicture`), `crates/apps/studio/src/app/bitmap_preview.rs`, `crates/tools/bitmap-edit`, `crates/tools/scenario-edit/src/native_view/surface.rs` (`Surface`).
+Tests: `ui::screens::picture`, `ui::kit::easel`, `ui::kit::unwrap`, `native_view::surface`, `app::own_picture`, `app::picture_files`, `app::bitmap_preview`, `crates/tools/bitmap-edit/tests/`.
 Switch: none.
 
 ```text
@@ -20,7 +20,7 @@ Switch: none.
 | View | For |
 |---|---|
 | Paint | The picture flat |
-| Wrap | The model with its skin's outline over the picture; a stroke on the model lands in the picture |
+| Wrap | What wears it beside the picture, each with the other's faces; a stroke on either is on both |
 | Make | Words or a picture in, four to choose from, then back to Paint as a new layer |
 | Form | Every field of the tag, by its name |
 
@@ -67,6 +67,35 @@ every disc picture and can't be painted: **Put back** shows it through.
 the picture over squares. When the fourth channel means something it has that
 name: see-through, shine, or team colour.
 
+## Wrap
+
+```text
+ outline faces | squares stretch | pick piece      look at it
++-------------------------------+  +--------------------------+
+|                               |  |  the picture, with the   |
+|     what wears it             |  |  lines of its faces      |
+|                               |  |                          |
++-------------------------------+  |                          |
+| Models   2                    |  |                          |
+|  warthog                Placed|  |                          |
+| The level   1                 |  |                          |
+|  floor                 canyon |  |                          |
++-------------------------------+  +--------------------------+
+```
+
+| Does | How |
+|---|---|
+| Says where the pointer is | The face under it is lit on the other side |
+| Picks a face | **Pick faces**, then a press on either. Again on the picture goes to the next face there: many can share a place. A press on nothing lets go |
+| Takes the whole piece | **The whole piece**: all that hangs together with the face |
+| Goes there | **Look at it** brings what is picked near on both sides, and back |
+| Shows how it lies | **Squares** in the picture's place; **Stretch** colours a face red where pixels are wider than usual and blue where narrower. Neither is painted on |
+| Changes what wears it | A press in the list: every model, and every surface of the level by its material. Its icon opens it |
+
+A surface of the level stands alone, without the level round it, in every
+place it has. A face over more than 1024 repeats of the picture takes no
+paint.
+
 ## States
 
 | State | Shows |
@@ -74,9 +103,9 @@ name: see-through, shine, or team colour.
 | New | Paint it, start from one in the game, bring one in, have one made |
 | Loading | The smallest copy at once, sharper as it comes |
 | Many in one | A row of small pictures under the options bar: one for each frame, side or slice |
-| A smaller copy on show | "Copy 3 of 9. Paint on the full size." The tools are grey |
+| A smaller copy on show | "This is a smaller copy. Paint on the full size." The tools are grey |
 | Not a size the game takes | The size is red: "The game needs 256, 512 or 1024" and **Fit it** |
-| The model can't be drawn | The preview is a flat sheet, repeated |
+| The model can't be drawn, or nothing wears it | It is on a flat sheet, repeated |
 | Making | Each of the four has its own bar, and Stop. What failed says why and **Try again** |
 
 ## Calls
