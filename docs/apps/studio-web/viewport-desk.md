@@ -325,15 +325,15 @@ Plain data the game and the viewport share needs no trait and sits with the view
 
 | Part | Drawn |
 |---|---|
-| the level's surfaces | yes, by their base maps and their lightmap ([below](#the-levels-art)); the level's shape in grey until they are read |
+| the level's surfaces | yes, by their materials ([below](#the-levels-materials)), and by their base maps and their lightmap where those are not read or do not fit; the level's shape in grey until then |
 | an area Geometry has edited | yes, in grey, in place of the art or the shape it was (`viewport/edited_surface.rs`) |
 | collision, navigation, volumes | yes, by `scenario_edit::render::Viewport` |
 | the light of the hour | yes, on the level and the ground (`app::environment::picture_light`): that of the level's own sky, else the time of day over the map's sun. No shadows |
 | the ground's sheet | yes, in the colours of its layers (`viewport/ground_picture.rs`), over the level's shape; the blocks a stroke changed are uploaded again |
 | the level's own sky, fog and mist | yes, by `level_picture::dress` and `level_picture::air`: the dome at 64 rows while a control is dragged and 512 at rest (a build's has more). A view with no perspective has none of them |
 | water | yes, by `level_picture::dress`, in the colour of its look, with its ripples and what it mirrors of the level's own sky. Placed water is a flat pool in one colour (`viewport/water_picture.rs`) |
-| placements | as the viewport's marks; no models |
-| the sky model, lit objects | no: game crates draw them (`level_picture::GAPS`) |
+| placements | their models ([below](#the-levels-objects)); a mark where there is none |
+| the sky model, the screen fog, the level's decals and plants | yes, by `level-view`'s layers ([below](#the-levels-sky-decals-and-plants)) |
 
 `Viewport::render_worn` draws them in this order: the level and the ground, what the level wears, then every mark. What it wears reads the depth of the first and is hidden by it.
 
@@ -347,7 +347,7 @@ Plain data the game and the viewport share needs no trait and sits with the view
                                           └─> as large as fit ─> 3  the last
 ```
 
-Each is a sketch, as the [first pictures](../studio/level-view.md) of the renderer's process are (`native_view::sketch`, `Shape::plain_sketch`): base map times lightmap by the renderer's fixed pass, which needs none of the game's material programs.
+Then the [materials](#the-levels-materials) take its place, some at a time. Each of the three is a sketch, as the [first pictures](../studio/level-view.md) of the renderer's process are (`native_view::sketch`, `Shape::plain_sketch`): base map times lightmap by the renderer's fixed pass, which needs none of the game's material programs.
 
 | What | Most | Past it |
 |---|---|---|
@@ -361,15 +361,65 @@ The module's memory does not grow, hence the limits. The decoded copies go once 
 - **Edits.** An area with edits is left out of the art (`Viewport::leave_native_sections`) and drawn in grey as it is. Edits of tags made after the art was read do not show in it.
 - **The light button**, and Z with nothing to keep to an axis: the light, or the plain colours (`LevelLook::view`, Game or Flat).
 
+### The level's materials
+
+After the third picture the page draws the level by its materials' own passes: bump and detail maps, glow, reflections from a cube, the holes in fences and leaves, glass and water. They are the renderer's process's layers (`scenario_edit::native_view::NativeLayers`), with their own layer 3 in their baked light, which Studio's shader preview draws by too. `native_view::materials` cuts a structure up by material, and `level_art.rs` reads some of them at a time:
+
+```text
+ Shape::whole ─> needs ─> decode ─> Shape::dressed ─> Viewport::dress_native
+                 see-through first    ^── the next ──┘  the rest stays a sketch
+```
+
+| What | Most | Past it |
+|---|---|---|
+| the level's structures | 32 MiB | the level stays a sketch, and the log says so |
+| bitmaps decoded at once | 32 MiB, 24 materials | the next ones wait |
+| the materials' images on the device | 128 MiB | the rest stays a sketch, and the log says so |
+
+- **A pass that does not draw.** A part whose layer 3 is refused stays a sketch, without its other layers, so there is no hole. The log counts the refused passes and names one.
+- **Not the game's world.** The process draws layer 3 by `native_render::level_world::GameWorld`, which also has the live light. `GameWorld::read` compiles every material and traces the light volume in one call, more than one frame and one page's memory take. For the page it needs to take some materials at a time and to leave the volume out.
+- **See-through surfaces** are drawn back to front within the materials read together. They are read first, so that they are nearly always together.
+
 Missing beside the level as the game draws it:
 
 | Missing | Because |
 |---|---|
-| bump, detail and glowing layers, reflections, moving textures | they are the materials' programs |
-| the holes in fences and leaves | the alpha test is a program's too: such a face is solid |
-| glass, water and other see-through surfaces | drawn after the level by its later layers |
-| the level's own sky and fog | the sky model's loader is a game crate's |
-| objects, decals, decorators, shadows | the same. A placement is a mark |
+| holes, in plain colours and at another hour of the day | those are the fixed pass's, and `native_render::gpu::GpuWorld::new` takes no alpha tests |
+| moving textures | the layers are planned at one moment (`plan_without_game`), in the process too |
+| water and floors that mirror the level | the mirror is the frame graph's |
+
+### The level's objects
+
+The page draws placed objects by the layer the renderer's process draws them by: `level_view::scene::Lit` over `level_objects::host::HostObjects`, a `Level::scene` layer of the frame. Their programs, change colours, glow, reflections and what they carry are the desktop's code. `level-view`'s feature `process` holds what a page cannot run: the reader's threads, the draw loop and the socket. Without it the crate is the layers alone (`scene`, `carried`, `decals`, `plants`, `fog`).
+
+`app/browser/level_objects.rs` loads them with `HostLoader` ([one by one](../../engine/native-render/objects/native-objects-host.md#one-by-one)), after the level's own surfaces: one definition at a time, those the most stand of first.
+
+| What | Most | Past it |
+|---|---|---|
+| models: vertices, indices and the images they sample, on the device | 96 MiB | that kind and those after it that do not fit stay marks |
+| the level's floors, whose lightmap lights what stands on them | 64 MiB | the objects are lit by the sky's sun alone |
+| the ground their shadows fall on (`Lit::stand_on`) | 32 MiB | they cast none |
+
+- **Once a kind.** A definition is uploaded once, however many stand of it, and an image once however many models sample it. Each placement is a draw of its own, as in the game.
+- **Marks.** A placement with no model keeps its mark whatever Show says (`ViewportView::unseen`): one still to be read, one that does not fit, one that did not load. Properties says which (`App::mark_why`), and the log says how many kinds there are when the last is tried.
+- **Edits.** A placement that moves, comes or goes is drawn where it is. Edits of the tags of its model made after it was read do not show.
+- **Plain colours.** With the light off, and at another hour of the day, the objects are grey, by the renderer's own debug view: the sketch has no light for them there.
+- **Halo 1 models** from another map are read at upload, outside a disc read, so they stay marks.
+
+### The level's sky, decals and plants
+
+`app/browser/level_scenery.rs` reads the rest of what the process draws, one thing at a time, and makes the same layers of it (`Sky::of`, `Fog::load`, `Decals::of`, `Plants::of`):
+
+| Layer | Read | Drawn in |
+|---|---|---|
+| the fog of the first sky: the haze over the picture, and what the materials take of it | with the level's first colours | the baked light, unless the level has an air of its own |
+| the sky model | after the fog | every look with a perspective, unless the level wears a sky of its own |
+| the decals its structures place | after the materials, whose images do not fit beside a structure | the baked light |
+| the plants it ships with | after the decals | the baked light |
+
+- **What does not load** is a line in the log and one of the picture's gaps, with its reason. A read of more than the page keeps of the disc is one: the decals and the plants read every structure.
+- **Decals are laid on the level's collision**, which is walked. `DiscBytes::lacks` stops a run that would walk zeroes.
+- **Edits.** Decals and plants stay where the level has them, on an area that Geometry has edited too. The sets of `level.plants` are not drawn: their tool is native.
 
 `ViewportView::draw` does not draw the level. Natively the running game or the [renderer's process](../studio/level-view.md) does: `ui/game_view.rs` shows its frame and hands over a `World` (the picture's place and the camera it was drawn from), and the viewport puts marks, gizmos and tools over it. `LevelView`, `Placements`, `follow_paint` and `upload_overlays` run only for `view.snapshot` (`draw_framed` in `crates/apps/studio/src/api/view.rs`).
 
@@ -392,7 +442,7 @@ The browser's picture follows the snapshot's path, kept between frames:
 | Piece | Today | Shared as |
 |---|---|---|
 | the level's stages (built) | `level_picture::layers`, from `viewport/level.rs`, `app/pose_level.rs` and the process | `crates/tools/level-picture`: no socket and no process, and wasm32 builds it |
-| one frame of a level (built) | `level_picture::LevelPicture::draw`, from `viewport::level::LevelView::draw` and the process | worlds, objects, collision, look and camera in, a `HostedFrame` out. The sky model and the lit objects are `Level::scene` layers the caller adds, since `HostSky` and `HostObjects` are in a game crate |
+| one frame of a level (built) | `level_picture::LevelPicture::draw`, from `viewport::level::LevelView::draw` and the process | worlds, objects, collision, look and camera in, a `HostedFrame` out. The sky model and the lit objects are `Level::scene` layers the caller adds, since they are `level-objects`' and a tool crate may not depend on an extension; `level-view` and the page add the same ones (`level_view::scene`) |
 | how it looks (built) | `level_picture::LevelLook`, ten values, which are also `level.look`'s params | `viewport::level::Inputs::with_layers` makes it from the `Inputs` and the `Desk`'s layers |
 | the placements | `Session::markers` at a `placement_rev`; `level.place` sends the whole list | nothing on `Stage`: both read the `Desk`'s `Session` |
 | what the picture lacks | `level_picture::GAPS`, `viewport::level::Drawn::gaps` | the crate's list, shown in the page as in Studio |

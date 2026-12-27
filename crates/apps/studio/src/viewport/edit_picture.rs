@@ -4,8 +4,10 @@
 //! (docs/apps/studio-web/viewport-desk.md, "The picture").
 //!
 //! ```text
-//!  App::read_level_art ─> Art ─> LevelPicture::draw ─┐ colour, depth
-//!  Session ─> grey triangles, collision, nav ────────┴> Viewport ─> TextureId
+//!  App::read_level_art ─> Art ──────┬> LevelPicture::draw ─┐ colour, depth
+//!  App::read_level_objects ─> Lit ───┤                      │
+//!  App::read_level_scenery ─> Scenery┘                      │
+//!  Session ─> grey triangles, collision, nav ───────────────┴> Viewport ─> TextureId
 //! ```
 //!
 //! Until its art is read the level is its grey triangles. An area that has
@@ -18,7 +20,7 @@
 //! its own air, then every mark.
 
 use std::collections::{BTreeSet, HashSet};
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use dear_imgui_rs::TextureId;
 use dear_imgui_wgpu::ExternalTextureId;
@@ -26,15 +28,19 @@ use ground_edit::sheet::BlockId;
 use level_packs::water_authored::Placed;
 use level_picture::air::AirLayer;
 use level_picture::dress::{DressStage, Dressing};
+use level_frame::SharedScene;
 use level_picture::{Attached, Level, LevelLook, LevelPicture};
+use level_view::scene::Lit;
 use map::TagId;
 use native_render::world::Owner;
 use scenario_edit::geometry::{Camera, Tri};
 use scenario_edit::layers::{LayerId, Layers};
 use scenario_edit::native_view::{Lighting, NativeLoad, render_camera};
-use scenario_edit::render::{DEPTH_FORMAT, DayLight, HostedBase, UI_FORMAT, Viewport, Wear};
+use scenario_edit::render::{DEPTH_FORMAT, DayLight, HostedBase, UI_FORMAT, Viewport, Wear, lock};
 use sky_edit::Veils;
 use timeline::host_clock::Instant;
+
+use crate::app::level_scenery::Scenery;
 
 use super::desk::Desk;
 use super::edited_surface::EditedSurface;
@@ -57,15 +63,22 @@ struct Shown {
 pub(crate) type Surface = Vec<((TagId, Owner), Vec<Tri>)>;
 
 /// The level's art, to be drawn in place of what there was of it.
-pub(crate) struct Art {
-    pub(crate) loads: Vec<NativeLoad>,
-    pub(crate) surface: Arc<Surface>,
+pub(crate) enum Art {
+    /// All of it, by its base maps.
+    Level { loads: Vec<NativeLoad>, surface: Arc<Surface> },
+    /// What of one structure is still by its base maps, and more of it by its
+    /// materials.
+    Dressed(Box<[NativeLoad; 2]>),
 }
 
 /// What of the level's own documents lies over it, and how it is shown.
 pub(crate) struct Land<'a> {
     /// The level's art, when more of it is read.
     pub(crate) art: Option<Art>,
+    /// The objects that stand in it, as far as they are read.
+    pub(crate) objects: Option<Arc<Mutex<Lit>>>,
+    /// Its sky, its fog and what lies on it, as far as they are read.
+    pub(crate) scenery: Scenery,
     /// It is shown in light, not in its plain colours.
     pub(crate) lit: bool,
     /// The blocks of the ground that changed since they were drawn last.
@@ -225,14 +238,22 @@ impl Open {
     /// Draws `art` in place of the level's grey triangles, or of the art there
     /// was.
     fn take_art(&mut self, gpu: &Gpu<'_>, art: &Art) {
-        // What was there goes first: two do not fit beside each other.
-        self.vp.set_native(gpu.device, gpu.queue, &[]);
-        self.vp.set_native(gpu.device, gpu.queue, &art.loads);
-        self.vp.set_world(gpu.device, &[]);
-        self.surface = Some(Arc::clone(&art.surface));
+        match art {
+            Art::Level { loads, surface } => {
+                // What was there goes first: two do not fit beside each other.
+                self.vp.set_native(gpu.device, gpu.queue, &[]);
+                self.vp.set_native(gpu.device, gpu.queue, loads);
+                self.vp.set_world(gpu.device, &[]);
+                self.surface = Some(Arc::clone(surface));
+                self.lit_surface = false;
+            }
+            Art::Dressed(loads) => {
+                let [rest, dressed] = &**loads;
+                self.vp.dress_native(gpu.device, gpu.queue, rest, dressed);
+            }
+        }
         // A new world draws all of itself.
         self.gone.clear();
-        self.lit_surface = false;
     }
 
     /// Uploads what the light of the hour falls on, once.
@@ -341,7 +362,7 @@ impl Open {
         let (true, Some(ctx)) = (self.vp.has_native(), gpu.ctx) else {
             return self.vp.render_worn(gpu.device, gpu.queue, camera, size, None, wear);
         };
-        let (worlds, objects) = self.vp.native_shared();
+        let (worlds, models) = self.vp.native_shared();
         // The light the level came with is in its lightmap: another hour's is
         // laid over its plain colours.
         let baked = land.lit && land.day.is_none();
@@ -356,18 +377,54 @@ impl Open {
             transparent: desk.layers.transparent_geometry,
             ..LevelLook::default()
         };
+        let objects = land.objects.as_ref().filter(|_| look.objects);
+        // The layers `level-view` draws in each look, in its order. The sky
+        // that is worn stands in for the level's in every look here.
+        let there = &land.scenery;
+        let worn_sky = own.is_some_and(|own| own.sky.is_some());
+        let decals = there.decals.as_ref().filter(|_| look.world && baked);
+        let plants = there.plants.as_ref().filter(|_| look.world && baked);
+        let sky = there.sky.as_ref().filter(|_| look.sky && !worn_sky && camera.ortho.is_none());
+        let haze = there.fog.as_ref().filter(|_| look.fog && baked);
+        let mut scene: Vec<SharedScene> = Vec::new();
+        scene.extend(decals.map(|decals| Arc::clone(decals) as SharedScene));
+        scene.extend(plants.map(|plants| Arc::clone(plants) as SharedScene));
+        scene.extend(objects.map(|lit| Arc::clone(lit) as SharedScene));
+        scene.extend(sky.map(|sky| Arc::clone(sky) as SharedScene));
+        scene.extend(haze.map(|haze| Arc::clone(haze) as SharedScene));
         let level = Level {
             worlds: &worlds,
-            objects: Some(&objects),
+            objects: objects.is_none().then_some(&models),
             collision: desk.session.collision(),
-            fog: self.vp.atmosphere().view_fog,
+            fog: there.view_fog,
             camera: level_picture::camera(camera, size),
             dressing: None,
             air: None,
-            scene: Vec::new(),
+            scene,
         };
         let drawn = self.picture.draw(ctx, level, &look, size);
         *gaps = drawn.gaps;
+        gaps.extend(there.missing.iter().cloned());
+        gaps.extend(decals.map(|decals| lock(decals).gaps()).unwrap_or_default());
+        gaps.extend(haze.map(|haze| lock(haze).gaps()).unwrap_or_default());
+        if let Some(plants) = plants.map(|plants| lock(plants)) {
+            gaps.extend(plants.gaps());
+            if plants.is_compiling() {
+                crate::perf::keep_drawing("the level's plants compile");
+            }
+        }
+        if let Some(sky) = sky.map(|sky| lock(sky)) {
+            gaps.extend(sky.gaps());
+            if sky.is_compiling() {
+                crate::perf::keep_drawing("the level's sky compiles");
+            }
+        }
+        if let Some(lit) = objects.map(|lit| lock(lit)) {
+            gaps.extend(lit.gaps());
+            if lit.is_compiling() {
+                crate::perf::keep_drawing("the level's objects compile");
+            }
+        }
         let (width, height) = drawn.frame.size;
         let base = HostedBase { colour: &drawn.frame.colour, depth: &drawn.frame.depth, size: [width, height] };
         self.vp.render_worn(gpu.device, gpu.queue, camera, size, Some(&base), wear)

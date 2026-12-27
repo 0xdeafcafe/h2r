@@ -229,6 +229,10 @@ mod flocks;
 mod geometry_page;
 #[path = "browser/level_art.rs"]
 mod level_art;
+#[path = "browser/level_objects.rs"]
+mod level_objects;
+#[path = "browser/level_scenery.rs"]
+pub(crate) mod level_scenery;
 #[path = "browser/links.rs"]
 pub mod links;
 #[path = "browser/materials.rs"]
@@ -449,6 +453,10 @@ pub struct App {
     structures: structures::Structures,
     /// How far the level's own surfaces are read for its picture.
     level_art: level_art::LevelArt,
+    /// How far its objects are.
+    level_objects: level_objects::LevelObjects,
+    /// How far its sky, fog, decals and plants are.
+    level_scenery: level_scenery::LevelScenery,
     /// Event.
     pub events: EventsTool,
     /// The game type script, which holds the events.
@@ -554,6 +562,8 @@ impl App {
             flocks_kept: Default::default(),
             structures: Default::default(),
             level_art: Default::default(),
+            level_objects: Default::default(),
+            level_scenery: Default::default(),
             events: Default::default(),
             rules: Default::default(),
             game_setup: Default::default(),

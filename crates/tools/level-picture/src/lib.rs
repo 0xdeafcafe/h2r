@@ -11,8 +11,8 @@
 //! ```
 //!
 //! The caller reads the level and adds the stages of `level-objects` (the
-//! sky model, the lit objects) as [`Level::scene`] layers: that crate does
-//! not build for wasm32.
+//! sky model, the lit objects) as [`Level::scene`] layers: a tool crate may
+//! not depend on an extension.
 
 use std::sync::{Arc, Mutex};
 
