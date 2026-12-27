@@ -424,6 +424,22 @@ One value a frame, the newest at the right, with named lines across. Code:
 With more values than there is room for, a bar is the longest of those it stands for,
 and its tooltip says of how many.
 
+## The plot
+
+One measure against steps or time, as a line with round values at its left. Code:
+`crates/apps/studio/src/ui/kit/plot.rs`. The page keeps which point is picked;
+Left, Right, Home and End go along it.
+
+| Mark | Means |
+|---|---|
+| The line and its dots | The measure. With no room for a dot a point, only the last has one |
+| The band | How far either way each point may be off |
+| Small grey dots | What else was measured there: a step's tries |
+| A gold dot | The page marked it |
+| A named line | Even, or a goal |
+
+A plot has one scale. Two measures are two plots, or a switch over one.
+
 ## Tag forms
 
 - One value column. Every field starts and ends at the same place, 440 wide:
