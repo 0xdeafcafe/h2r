@@ -179,7 +179,7 @@ fn between(c: &Canvas, [x, y]: [f64; 2]) -> [f32; 4] {
 }
 
 impl MeshMap {
-    fn laid(&self) -> impl Iterator<Item = (u32, &Face)> {
+    pub(super) fn laid(&self) -> impl Iterator<Item = (u32, &Face)> {
         let all = self.faces.iter().enumerate();
         all.filter_map(|(n, f)| Some((n as u32, f.as_ref()?)))
     }

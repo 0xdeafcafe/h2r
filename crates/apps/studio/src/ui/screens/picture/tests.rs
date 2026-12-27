@@ -205,6 +205,66 @@ fn paint_has_what_wears_the_picture_beside_it() {
     assert_eq!(app.pixels.page.sides(), Sides::Both);
 }
 
+/// A press puts a band on what wears the picture, a drag slides it, and what
+/// is said of it goes to the layer.
+#[test]
+fn a_stripe_is_put_on_what_wears_the_picture_and_dragged_on_either() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("stripe");
+    let (mut app, mut h) = opened(&dir);
+    click(&mut h, &mut app, "tools-picture>###picture-sides-1");
+    click(&mut h, &mut app, "strip-picture>##picture-stripe");
+    frames(&mut h, &mut app, 3);
+    let ([a, b, c, d], _) = h.scene.find(WORN).unwrap();
+    let on = |x: f32, y: f32| format!("{},{}", a + (c - a) * x, b + (d - b) * y);
+    let steps = |app: &App| app.pixels.doc.as_ref().unwrap().undo_len();
+    let was = steps(&app);
+    // Beside it nothing is put on: that turns it.
+    drag(&mut h, &mut app, &on(0.02, 0.05), &on(0.1, 0.05));
+    assert_eq!(names(&app).len(), 1);
+    let yaw = app.bitmap_preview.orbit.yaw;
+    drag(&mut h, &mut app, &on(0.48, 0.5), &on(0.52, 0.5));
+    assert_eq!(app.bitmap_preview.orbit.yaw, yaw);
+    assert_eq!(names(&app)[1..], ["Stripe"]);
+    assert_eq!(steps(&app), was + 1, "a band and its first drag are one step");
+    let (_, first) = app.stripe_picked().unwrap();
+    assert_eq!(first.bands.len(), 1);
+
+    // It is taken hold of where it was let go, and slid on the picture too.
+    drag(&mut h, &mut app, &on(0.52, 0.5), &on(0.48, 0.5));
+    let (_, second) = app.stripe_picked().unwrap();
+    assert_eq!(second.bands.len(), 1, "it was on the band");
+    assert_ne!(second.bands, first.bands);
+    assert!(app.pixels_undo(false).unwrap());
+    assert_eq!(app.stripe_picked().unwrap().1, first);
+
+    // Escape puts back what a drag did.
+    for one in [Step::Move(on(0.52, 0.5)), Step::Down, Step::Move(on(0.47, 0.5))] {
+        step(&mut h, &mut app, &one);
+    }
+    assert_ne!(app.stripe_picked().unwrap().1, first);
+    step(&mut h, &mut app, &Step::Key(Key::Escape, 1));
+    step(&mut h, &mut app, &Step::Up);
+    frames(&mut h, &mut app, 2);
+    assert_eq!(app.stripe_picked().unwrap().1, first);
+
+    // The tool's options are the layer's.
+    click(&mut h, &mut app, "tools-picture>###stripe-around-0");
+    frames(&mut h, &mut app, 2);
+    let (id, flat) = app.stripe_picked().unwrap();
+    assert_eq!(flat.around, bitmap_edit::Around::Flat);
+    assert_eq!(flat.bands, first.bands);
+    assert!(h.scene.find("pane-picture-layers>##stripe-width-is").is_ok(), "what it is stands under the layers");
+    step(&mut h, &mut app, &Step::Move(SHEET.into()));
+    step(&mut h, &mut app, &Step::Key(Key::RightBracket, 1));
+    frames(&mut h, &mut app, 2);
+    assert!(app.stripe_picked().unwrap().1.wide > flat.wide);
+
+    // The brush makes it pixels.
+    app.picture_edit(None, |d| d.clear(id)).unwrap();
+    assert!(app.stripe_picked().is_none());
+}
+
 #[test]
 fn the_status_says_how_much_paint_the_game_has_still_to_get() {
     let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());

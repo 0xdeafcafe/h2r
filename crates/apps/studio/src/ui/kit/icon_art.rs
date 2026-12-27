@@ -131,6 +131,8 @@ icons! {
         r##"<path fill='#e8c15a' fill-opacity='.27' stroke='#e8c15a' stroke-width='1.200' d='M2 5l6-3 6 3v7l-6 3-6-3z M2 5l6 3 6-3M8 8v7'/>"##
     Decal "A decal."
         r##"<path fill='#77777c' d='M1 1h14v14H1z'/><path fill='#e8685c' d='M8 3l1.300 3 3.300-.6-2.200 2.400 2 2.700-3.200-.5L8 13.200 6.800 10l-3.200.5 2-2.700L3.400 5.400l3.300.6z'/>"##
+    Stripe "A stripe, bands round a thing."
+        r##"<path fill='#77777c' d='M1 4h14v8H1z'/><path fill='#e8c15a' d='M3.500 3h3v10h-3zM9.500 3h3v10h-3z'/>"##
     Picture "A picture, a bitmap."
         r##"<path fill='#d0d0d0' d='M1 2h14v12H1z'/><path fill='#5b8fc0' d='M2.200 3.200h11.600v9.600H2.200z'/><path fill='#7cc36e' d='M2.200 12.800L6 7l3 3.500 2-2 2.800 4.300z'/><path fill='#e8c15a' d='M10.500 4.300h2v2h-2z'/>"##
     Filter "Filter, sort."

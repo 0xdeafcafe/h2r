@@ -320,6 +320,57 @@ fn what_the_page_shows_is_picked_and_read_back() {
     assert_eq!(sides(call(&mut api, &mut app, m::PIXELS_VIEW, json!({"view": "paint"}))), "model");
 }
 
+/// On the flat sheet, 4 metres of it to a unit, which has the 4 by 4 picture
+/// twice each way.
+#[test]
+fn a_stripe_is_laid_moved_and_painted_over() {
+    let (_t, mut app, mut api) = opened("pixels-stripe");
+    let none = call(&mut api, &mut app, m::PIXELS_STRIPE, json!({"subject": "plane"}));
+    assert_eq!((&none["stripe"], &none["parts"], &none["faces"]), (&Value::Null, &json!([]), &json!(0)));
+    assert!((none["long"].as_f64().unwrap() - 304.8).abs() < 1e-2);
+
+    let was = app.pixels.canvas().unwrap().to_rgba();
+    let v = call(&mut api, &mut app, m::PIXELS_STRIPE, json!({"op": "put", "bands": [0.25], "wide": 76.2, "color": "#ff0000", "name": "Band"}));
+    assert_eq!((&v["layer"], &v["layers"][1]["name"]), (&json!(1), &json!("Band")));
+    assert_eq!((&v["faces"], &v["pieces"], &v["stripe"]["around"]), (&json!(2), &json!(1), &json!("round")));
+    // A quarter of the sheet is half of the picture, from a quarter of it.
+    let red = |app: &App| {
+        let c = app.pixels.canvas().unwrap();
+        (0..4).map(|x| c.pixel(x, 0) == [255, 0, 0, 255]).collect::<Vec<_>>()
+    };
+    assert_eq!(red(&app), [false, true, true, false]);
+
+    let v = call(&mut api, &mut app, m::PIXELS_STRIPE, json!({"op": "set", "bands": [0.5]}));
+    assert!((v["stripe"]["wide"].as_f64().unwrap() - 76.2).abs() < 1e-2, "the rest stays");
+    assert_eq!(red(&app), [true, false, false, true]);
+    let v = call(&mut api, &mut app, m::PIXELS_STRIPE, json!({"op": "set", "at": [2.0, 2.0], "around": "flat", "along": "y"}));
+    assert_eq!((&v["stripe"]["along"], &v["stripe"]["around"]), (&json!([0.0, 1.0, 0.0]), &json!("flat")));
+    let undone = call(&mut api, &mut app, m::PIXELS_STROKE, json!({"op": "undo"}));
+    assert_eq!(undone["changed"], 1);
+    assert_eq!(red(&app), [true, false, false, true], "each is a step");
+
+    for (bad, says) in [
+        (json!({"op": "lay"}), "read, put or set"),
+        (json!({"op": "put"}), "`bands` or `at`"),
+        (json!({"op": "put", "bands": [1.5]}), "0 to 1"),
+        (json!({"op": "put", "bands": [0.5], "wide": 0}), "wider than nothing"),
+        (json!({"op": "put", "bands": [0.5], "skips": ["grip"]}), "piece <n>"),
+        (json!({"op": "set", "layer": 0, "wide": 3}), "is no stripe"),
+        (json!({"op": "set", "layer": 1, "around": "about"}), "flat, round or through"),
+    ] {
+        let e = api.call(&mut app, m::PIXELS_STRIPE, bad.clone()).unwrap_err();
+        assert!(e.message.contains(says), "{bad}: {}", e.message);
+    }
+
+    // It is pixels once something else paints on it.
+    brush(&mut api, &mut app, json!({"points": [[1.5, 1.5]], "color": "#00ff00", "layer": 1}));
+    assert_eq!(call(&mut api, &mut app, m::PIXELS_STRIPE, json!({"layer": 1}))["stripe"], Value::Null);
+    while call(&mut api, &mut app, m::PIXELS_STRIPE, json!({}))["history"]["undo"] != none["history"]["undo"] {
+        assert_eq!(call(&mut api, &mut app, m::PIXELS_STROKE, json!({"op": "undo"}))["changed"], 1);
+    }
+    assert_eq!(app.pixels.canvas().unwrap().to_rgba(), was);
+}
+
 #[test]
 fn the_preview_wraps_the_document_on_a_shape_and_follows_a_stroke() {
     let (t, mut app, mut api) = opened("pixels-preview");

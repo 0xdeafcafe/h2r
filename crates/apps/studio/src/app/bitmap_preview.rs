@@ -60,9 +60,11 @@ use super::map_pack::Picture;
 use super::model_view::{self, Orbit, raster::Canvas};
 use super::tag_browse::AnyMap;
 
+mod bands;
 mod shading;
 mod skin;
 pub use shading::{Mode, RENDERED_UNAVAILABLE, Role, role_json, role_of};
+pub(crate) use bands::{CM, Striped};
 pub(crate) use skin::{Marked, Met, Skin};
 
 /// The picture's background (sRGB 0..1): the Model tab's.
@@ -409,6 +411,10 @@ fn surface_mesh(s: Surface) -> Mesh {
 pub struct Worn {
     pub mesh: Mesh,
     others: HashMap<u16, Image>,
+    /// The bone that moves each of the mesh's places the most, and what the
+    /// model calls each bone. A surface of the level has none.
+    bones: Vec<u8>,
+    names: Vec<Option<String>>,
 }
 
 impl Worn {
@@ -417,9 +423,15 @@ impl Worn {
         let others = model
             .base_materials()
             .filter_map(|m| Some((m, model.base_map(m)?.clone())));
+        let most = |v: &native_render::model::ModelVertex| {
+            let k = (0..4).fold(0, |b, k| if v.weights[k] > v.weights[b] { k } else { b });
+            v.nodes[k]
+        };
         Self {
             mesh: piece_mesh(piece),
             others: others.collect(),
+            bones: model.model.vertices.iter().map(most).collect(),
+            names: piece.node_names.clone(),
         }
     }
 
@@ -908,6 +920,8 @@ impl App {
                 return Ok(Worn {
                     mesh: surface_mesh(surface),
                     others: HashMap::new(),
+                    bones: Vec::new(),
+                    names: Vec::new(),
                 });
             }
             let piece = if tag == mode {

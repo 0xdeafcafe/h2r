@@ -1,11 +1,14 @@
 //! `pixels.import`, `pixels.stroke`, `pixels.layer`, `pixels.mips`,
-//! `pixels.save`, `pixels.rename`, `pixels.keep` and `pixels.view`
+//! `pixels.save`, `pixels.rename`, `pixels.keep`, `pixels.view` and
+//! `pixels.stripe`
 //! ([`super::Provider`], registered in [`super::seams`]): the Pixels bench's
 //! document over `app::pixels` and `workspace::pixels`, the same calls the
 //! bench's pointer makes. `bitmap.preview` draws the document on an object
 //! that uses it, or on a shape (`app::bitmap_preview`), the bench's 3D
 //! preview. docs/apps/studio/agent-api/agent-api.md,
 //! "Pixels", docs/apps/studio/pixels.md.
+
+mod stripe;
 
 use std::path::Path;
 
@@ -98,7 +101,7 @@ const PREVIEW: MethodDef = def(
 
 impl Provider for Pixels {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![IMPORT, STROKE, LAYER, MIPS, SAVE, RENAME, KEEP, VIEW, PREVIEW]
+        vec![IMPORT, STROKE, LAYER, MIPS, SAVE, RENAME, KEEP, VIEW, stripe::STRIPE, PREVIEW]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -112,6 +115,7 @@ impl Provider for Pixels {
             m::PIXELS_RENAME => rename(app, &p),
             m::PIXELS_KEEP => keep(app, &p),
             m::PIXELS_VIEW => view(app, &p),
+            m::PIXELS_STRIPE => stripe::stripe(app, &p),
             m::BITMAP_PREVIEW => preview(app, &p),
             _ => return None,
         })

@@ -42,6 +42,7 @@ Switch: none.
 | S | Copy brush | ⌥ click says where from |
 | G | Fill | Tolerance is in the options bar. ⇧ drags a blend of two colours |
 | R | Smooth | Softens |
+| U | Stripe | Bands round what wears the picture ([A stripe](#a-stripe)) |
 | D | Decal | Puts a mark on: a number, a stripe, an emblem. Corners bend it to the panel |
 | T, P | Text, line | |
 
@@ -86,6 +87,30 @@ name: see-through, shine, or team colour.
 | A stroke | On either side, into the same layer. What is under the pointer has its ring on both |
 | The bar between | Gives either side more room. A double click halves them |
 | A mark that is not put down | Is on the picture, so **Model** has both sides until it is |
+
+## A stripe
+
+Bands of one colour across what wears the picture, as wide on it wherever they
+go. Each is cut and turned to fit every piece of the picture it meets
+([picture-document.md](../../../tools/bitmap-edit/picture-document.md)).
+
+```text
+ Lay it [Flat|Round it|Straight through]  Wide [4.0 cm]  Edge [0%]  Along [Barrel]
+```
+
+| Does | How |
+|---|---|
+| Puts a band on | A press on the picture or on the model. With a stripe picked it is one more of that stripe's bands, else a new layer |
+| Slides it | A drag of the band, on either side |
+| Makes it wider | A drag of its edge, or `[` and `]`. The band that was touched last has a grip on each edge |
+| Moves it a centimetre | ← and →, ten with ⇧ |
+| Takes it off | Delete. The last band goes with the layer |
+| Leaves a part alone | **Skips**, by the name of the model's bones, or ⌥ and a press on a piece |
+
+The tool's options and the picked stripe are the same, and **This stripe**
+under the layers has the rest: how many bands, and how much of the old wear
+shows. The layer stays a stripe until something else paints on it. Its outline
+is on both sides, on the model only where it can be seen.
 
 ## Wrap
 
@@ -136,6 +161,7 @@ paint.
 
 | For | Uses |
 |---|---|
+| A stripe | `pixels.stripe` |
 | Painting | `bitmap.paint`, `bitmap.fill`, `bitmap.move`, `bitmap.turn`, `bitmap.adjust` |
 | Its size and kind | `bitmap.image.resize`, `bitmap.reshape`, `bitmap.read` |
 | In and out | `bitmap.import`, `bitmap.export`, `clipboard.copy`, `clipboard.paste` |

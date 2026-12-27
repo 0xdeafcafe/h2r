@@ -117,7 +117,8 @@ resizing the picture leaves it a stripe.
 
 `MeshMap::stripe` answers the pixels and the faces, and
 `MeshMap::stripe_lines` the lines round the bands, each on the picture and on
-the model.
+the model. `MeshMap::way_on` is how far along a way a pixel goes on one face,
+which is how a band is dragged on the picture.
 
 ## How it lies on a model
 

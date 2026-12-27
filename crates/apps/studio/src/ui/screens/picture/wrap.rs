@@ -13,6 +13,7 @@ use dear_imgui_rs::{Key, TextureId};
 
 use super::hand::{Hand, Hold, Source};
 use super::sheet::{How, STILL, Sheet, begin_on, ink, level};
+use super::stripe::{Bands, Pointer, Way};
 use super::worn::Worn;
 use crate::app::App;
 use crate::app::art_reads::Got;
@@ -51,13 +52,15 @@ enum Doing {
     Stroke,
     /// A straight line, painted when it is let go. 0 to 1 from the top left.
     Line { from: [f32; 2] },
+    /// A band of a stripe, which the page drags ([`Wrap::band`]).
+    Band,
     /// It is turned, or the press did all it had to.
     Other,
 }
 
 impl Doing {
     fn paints(self) -> bool {
-        matches!(self, Doing::Stroke | Doing::Line { .. })
+        matches!(self, Doing::Stroke | Doing::Line { .. } | Doing::Band)
     }
 }
 
@@ -118,6 +121,8 @@ pub(super) struct Wrap {
     copies: Option<Copies>,
     /// A pixel of the picture to bring to its middle.
     pub go: Option<[f32; 2]>,
+    /// The pointer on the thing, while the stripe tool is in hand.
+    pub band: Option<(Pointer, Way)>,
 }
 
 /// What goes over the picture.
@@ -226,13 +231,24 @@ impl Wrap {
         Lies { ways: self.ways, skin: Some(skin), checker: checker.flatten(), picked, lit, ring }
     }
 
-    /// The picture is in front alone, with the lines of the thing's faces
-    /// over it: the row of [`Wrap::draw`], and no thing.
-    pub(super) fn alone(&mut self, cx: &mut Cx<'_, '_>, width: f32, sheet: &Sheet) {
+    /// The thing's faces on the picture, once they are laid out.
+    pub(super) fn skin(&self) -> Option<&Arc<Skin>> {
+        self.skin.as_ref()
+    }
+
+    /// Has the faces of what wears the picture while the thing itself is not
+    /// drawn.
+    pub(super) fn wears(&mut self, cx: &mut Cx<'_, '_>) {
         match cx.app.bitmap_skin() {
             None => crate::perf::keep_drawing(KEY),
             Some(got) => self.wear(got.ok()),
         }
+    }
+
+    /// The picture is in front alone, with the lines of the thing's faces
+    /// over it: the row of [`Wrap::draw`], and no thing.
+    pub(super) fn alone(&mut self, cx: &mut Cx<'_, '_>, width: f32, sheet: &Sheet) {
+        self.wears(cx);
         self.there = self.lit_by(sheet);
         self.tools(cx, width, sheet);
     }
@@ -243,7 +259,7 @@ impl Wrap {
         self.skin.as_ref()?.next_at(at, None)
     }
 
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2], hand: &mut Hand, sheet: &Sheet, how: &How<'_>) {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2], hand: &mut Hand, sheet: &Sheet, bands: &Bands, how: &How<'_>) {
         let ui = cx.ui;
         let [x, y] = ui.cursor_screen_pos();
         let got = cx.app.bitmap_skin();
@@ -260,7 +276,7 @@ impl Wrap {
         };
         let stage = [room[0], (room[1] - size::PANE_TOOLS - list).max(LEAST)];
         ui.set_cursor_screen_pos([x, y + size::PANE_TOOLS]);
-        self.stage(cx, stage, got, hand, sheet, how);
+        self.stage(cx, stage, got, hand, sheet, bands, how);
         if let Some(now) = now.filter(|_| !self.plain) {
             ui.set_cursor_screen_pos([x, y + size::PANE_TOOLS + stage[1]]);
             if let Some(to) = self.worn.draw(cx, [room[0], list], &users, &now) {
@@ -309,7 +325,8 @@ impl Wrap {
     }
 
     /// The thing the picture is on.
-    fn stage(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2], got: Option<Got<Arc<Skin>>>, hand: &mut Hand, sheet: &Sheet, how: &How<'_>) {
+    #[allow(clippy::too_many_arguments)]
+    fn stage(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2], got: Option<Got<Arc<Skin>>>, hand: &mut Hand, sheet: &Sheet, bands: &Bands, how: &How<'_>) {
         let ui = cx.ui;
         let corner = ui.cursor_screen_pos();
         if self.doing != Doing::Nothing {
@@ -370,6 +387,7 @@ impl Wrap {
             _ => Vec::new(),
         };
         let mut over = skin.as_ref().map(|s| self.round(s, &orbit, size)).unwrap_or_default();
+        over.extend(bands.on_thing(&orbit, size, room));
         over.extend(ring.windows(2).map(|p| Over::Line { from: p[0], to: p[1], ink: t::TEXT }));
         over.extend(reads.windows(2).map(|p| Over::Line { from: p[0], to: p[1], ink: t::ACCENT }));
         if let Doing::Line { from } = self.doing {
@@ -420,6 +438,11 @@ impl Wrap {
                 cx.app.info(why);
             }
         }
+        self.band = (hand.hold == Hold::Stripe).then(|| {
+            let on = self.doing == Doing::Band;
+            let pointer = Pointer { at: eye.points(at), met, point: 1.0, down: on && hit.touch.pressed, held: on && hit.touch.held };
+            (pointer, Way::Thing { orbit, size, room })
+        });
         let orbit = &mut cx.app.bitmap_preview.orbit;
         if !self.doing.paints() {
             orbit.yaw -= hit.turn[0];
@@ -474,6 +497,9 @@ impl Wrap {
         if hand.hold == Hold::Pick || (alt && (hand.hold.strokes() || hand.hold == Hold::Fill)) {
             sheet.take(cx.app, hand, how, met.pixel);
             return Ok(Doing::Other);
+        }
+        if hand.hold == Hold::Stripe {
+            return how.off.map_or(Ok(Doing::Band), |why| Err(why.to_owned()));
         }
         if !hand.hold.strokes() && hand.hold != Hold::Fill {
             // The other tools are for the picture beside it: here they turn it.

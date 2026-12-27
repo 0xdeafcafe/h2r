@@ -10,7 +10,7 @@ use bitmap_edit::unwrap::{self, FaceName, Lay, Line, Lines, Unwrap};
 use bitmap_edit::{MeshFace, MeshHit, MeshMap};
 use scenario_edit::geometry::{self, Camera};
 
-use super::{App, Mesh, Shape, Subject, shape_mesh};
+use super::{App, GraphKey, Mesh, Shape, Subject, shape_mesh};
 use crate::app::art_reads::Got;
 use crate::app::model_view::{self, Orbit};
 
@@ -25,6 +25,9 @@ const FAR: f32 = 1024.0;
 const BESIDE: [u8; 3] = [64, 64, 64];
 /// How much more than what is looked at is in sight, a share of it.
 const ROUND: f32 = 0.15;
+/// The level, the picture and what it is on, and its size.
+type SkinKey = (GraphKey, String, [u32; 2]);
+
 /// The one material [`Skin::unwrap`] has: all of it shows this picture.
 const OURS: u32 = 0;
 
@@ -38,7 +41,7 @@ struct Face {
 /// A thing that wears the picture, laid on it.
 pub(crate) struct Skin {
     faces: Vec<Face>,
-    bounds: ([f32; 3], [f32; 3]),
+    pub(super) bounds: ([f32; 3], [f32; 3]),
     pub map: MeshMap,
     /// The same faces by the same numbers, laid out.
     pub unwrap: Unwrap,
@@ -54,6 +57,14 @@ pub(crate) struct Skin {
     pub spread: [f32; 2],
     /// The same colours by the mesh's triangles.
     pub(super) tints: Vec<[u8; 3]>,
+    /// Which triangle of the mesh each face is.
+    pub(super) triangles: Vec<usize>,
+    /// The sides each face has alone: where its piece ends.
+    pub(super) ends: Vec<[bool; 3]>,
+    /// The thing's parts, and which of them each face is of
+    /// ([`Skin::named`]).
+    pub(super) parts: Vec<String>,
+    pub(super) part_of: Vec<Option<u16>>,
 }
 
 /// The lines round a face, or round the piece it is in.
@@ -161,12 +172,16 @@ impl Skin {
             faces,
             bounds,
             map,
-            unwrap,
             faces_round,
             pieces_round,
             stretched,
             spread,
             tints,
+            ends: unwrap.ends(),
+            triangles,
+            parts: Vec::new(),
+            part_of: Vec::new(),
+            unwrap,
         })
     }
 
@@ -232,7 +247,7 @@ impl Skin {
     }
 
     /// The camera a picture of it of `size` is drawn with.
-    fn camera(&self, orbit: &Orbit, size: [u32; 2]) -> Camera {
+    pub(super) fn camera(&self, orbit: &Orbit, size: [u32; 2]) -> Camera {
         orbit.camera(self.bounds, size)
     }
 
@@ -351,14 +366,57 @@ impl App {
     /// is read and worked out (on a worker). One that cannot be drawn is the
     /// flat sheet, as in the preview.
     pub(crate) fn bitmap_skin(&mut self) -> Option<Got<Arc<Skin>>> {
-        let (Some(tag), Some(now)) = (self.pixels.tag.clone(), self.pixels.canvas()) else {
+        let Some(tag) = self.pixels.tag.clone() else {
             return Some(Err("no picture is open".to_owned()));
         };
-        let size = [now.width(), now.height()];
         if self.bitmap_preview_waits(&tag) {
             return None;
         }
-        let users = self.bitmap_users(&tag).unwrap_or_default();
+        let (key, job) = match self.skin_job(&tag) {
+            Ok(work) => work,
+            Err(why) => return Some(Err(why)),
+        };
+        if let Some((k, skin)) = &self.bitmap_preview.skin
+            && *k == key
+        {
+            return Some(skin.clone());
+        }
+        let want = (key.1.clone(), key.2);
+        let skin = self.art_read(&want, |art| &mut art.skins, move |_| Ok(job))?;
+        self.bitmap_preview.skin = Some((key, skin.clone()));
+        Some(skin)
+    }
+
+    /// [`App::bitmap_skin`] worked out here and now, for a call that answers
+    /// at once.
+    pub(crate) fn bitmap_skin_now(&mut self) -> Got<Arc<Skin>> {
+        let tag = self.pixels.tag.clone().ok_or("no picture is open")?;
+        let (key, job) = self.skin_job(&tag)?;
+        if let Some((k, skin)) = &self.bitmap_preview.skin
+            && *k == key
+        {
+            return skin.clone();
+        }
+        let skin = job();
+        self.bitmap_preview.skin = Some((key, skin.clone()));
+        skin
+    }
+
+    /// What lays the picture in front on what wears it, and the name of that
+    /// work.
+    fn skin_job(
+        &mut self,
+        tag: &str,
+    ) -> Result<
+        (
+            SkinKey,
+            impl FnOnce() -> Got<Arc<Skin>> + Send + 'static + use<>,
+        ),
+        String,
+    > {
+        let now = self.pixels.canvas().ok_or("no picture is open")?;
+        let size = [now.width(), now.height()];
+        let users = self.bitmap_users(tag).unwrap_or_default();
         let subject = self.bitmap_preview_subject(&users);
         let mut shape = Shape::Plane;
         let mut worn = None;
@@ -376,27 +434,17 @@ impl App {
         let on = worn.as_ref().map_or(shape.id(), |(k, ..)| k);
         let name = format!("{tag} {on}");
         let key = (self.anim_graph_key(map::TagId::NULL), name, size);
-        if let Some((k, skin)) = &self.bitmap_preview.skin
-            && *k == key
-        {
-            return Some(skin.clone());
-        }
-        let want = (key.1.clone(), size);
-        let skin = self.art_read(
-            &want,
-            |art| &mut art.skins,
-            move |_| {
-                Ok(move || {
-                    let skin = match worn {
-                        Some((_, worn, materials)) => Skin::new(&worn.mesh, &materials, size),
-                        None => Skin::new(&shape_mesh(shape), &[], size),
-                    };
-                    skin.map(Arc::new)
-                })
-            },
-        )?;
-        self.bitmap_preview.skin = Some((key, skin.clone()));
-        Some(skin)
+        let job = move || {
+            let skin = match worn {
+                Some((_, worn, materials)) => {
+                    let skin = Skin::new(&worn.mesh, &materials, size)?;
+                    skin.named(&worn.mesh, &worn.bones, &worn.names)
+                }
+                None => Skin::new(&shape_mesh(shape), &[], size)?,
+            };
+            Ok(Arc::new(skin))
+        };
+        Ok((key, job))
     }
 }
 
