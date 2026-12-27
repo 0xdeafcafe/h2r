@@ -85,6 +85,16 @@ fn what_is_set_together_is_one_step() {
     let bad = json!({"op": "set", "flock": 0, "name": "kept_out", "count": [9, 2]});
     assert!(api.call(&mut app, m::CREATURE_EDIT, bad).is_err());
     assert_eq!(app.session.flocks(), was);
+
+    // Nor of the box it would have had, where it stays in none.
+    call(&mut api, &mut app, m::CREATURE_EDIT, json!({"op": "set", "flock": 0, "volume": -1}));
+    let volumes = |app: &App| app.session.volumes().unwrap().triggers.len();
+    let (was, had) = (app.session.flocks().to_vec(), volumes(&app));
+    let place = json!({"at": [0.0, 0.0, 0.0], "size": [9.0, 9.0, 3.0]});
+    assert!(api.call(&mut app, m::CREATURE_EDIT, json!({"op": "set", "flock": 0, "box": place, "count": [9, 2]})).is_err());
+    assert_eq!((app.session.flocks(), volumes(&app)), (&was[..], had));
+    let v = call(&mut api, &mut app, m::CREATURE_EDIT, json!({"op": "set", "flock": 0, "box": place, "count": [2, 5]}));
+    assert_eq!((&v["flock"]["area"]["volume"], &v["flock"]["count"]), (&json!(had), &json!([2, 5])));
 }
 
 #[test]

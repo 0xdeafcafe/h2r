@@ -42,7 +42,7 @@ const SELECT: MethodDef = def(
 
 const EDIT: MethodDef = def(
     m::CREATURE_EDIT,
-    "Edit the flocks as one undo step of the map. op add: a flock that stays in box (at the middle of its floor, its size along, across and up, yaw in radians), of creature (else the tool's), going about as manner (else by whether its creature flies), with one place it comes from in the middle, and an end to go to for one that passes through. The box is a trigger volume of the level, so a full block needs Edit > Allow growing full blocks. op set: what is given of flock: name (what scripts call it), creature (crea:<path>, brought in when it is of another level), manner (all its numbers but the sizes), rules ({rule: boolean}), numbers ({number: value}), count ([least, most]), held (never leaves the box), waits (none come until a script calls flock_start), structure, box (its own volume is made or moved), or volume (an existing trigger volume, -1 for none). op source and op sink: a place it comes from or goes to: a new one at at, or with index the one there changed. op remove: a flock, or its source or sink. op copy: one like it beside it. Answers what was made or edited and the flock as creature.list has it",
+    "Edit the flocks as one undo step of the map. op add: a flock that stays in box (at the middle of its floor, its size along, across and up, yaw in radians), of creature (else the tool's), going about as manner (else by whether its creature flies), with one place it comes from in the middle, and an end to go to for one that passes through. The box is a trigger volume of the level, so a full block needs Edit > Allow growing full blocks. op set: what is given of flock: name (what scripts call it), creature (crea:<path>, brought in when it is of another level), manner (all its numbers but the sizes), rules ({rule: boolean}), numbers ({number: value}), count ([least, most]), held (never leaves the box), waits (none come until a script calls flock_start), structure, box (its volume is moved; for a flock with none one is added, which is a step of its own), or volume (an existing trigger volume, -1 for none). op source and op sink: a place it comes from or goes to: a new one at at, or with index the one there changed. op remove: a flock, or its source or sink. op copy: one like it beside it. Answers what was made or edited and the flock as creature.list has it",
     r#"{"op":"add|set|source|sink|remove|copy","flock?":"integer","name?":"string","creature?":"string","manner?":"string","box?":"{at,size,yaw?}","volume?":"integer","rules?":"object","numbers?":"object","count?":"[integer]","held?":"boolean","waits?":"boolean","structure?":"integer","index?":"integer","at?":"[x,y,z]","yaw?":"number (radians)","radius?":"number","weight?":"number","source?":"integer","sink?":"integer"}"#,
     r#"{"selected":"{flock,source?|sink?}|null","flock":"object|null"}"#,
     r#"{"op":"add","manner":"herd","box":{"at":[0,0,0],"size":[12,10,4]}}"#,
@@ -308,16 +308,26 @@ fn edit(app: &mut App, p: &P) -> Reply {
         "add" => add(app, p)?,
         "set" => {
             let flock = p.usize("flock")?;
-            let changes = changes(p)?;
-            let mut actions: Vec<CreatureAction> = changes.into_iter().map(|change| CreatureAction::Change { flock, change, drag: true }).collect();
-            if let Some(v) = p.get("box") {
-                actions.push(CreatureAction::Area { flock, frame: box_of(v)?, drag: true });
-            }
-            if actions.is_empty() {
+            let mut actions: Vec<CreatureAction> =
+                changes(p)?.into_iter().map(|change| CreatureAction::Change { flock, change, drag: true }).collect();
+            let frame = p.get("box").map(box_of).transpose()?;
+            if actions.is_empty() && frame.is_none() {
                 return Err(bad("nothing to set: name, creature, manner, rules, numbers, count, held, waits, structure, box or volume"));
             }
             app.creature_apply(CreatureAction::Select(Some(Pick::Flock(flock)))).map_err(refusal)?;
-            as_one(app, actions)?;
+            // A volume that is added is a step of its own, so it goes first.
+            let adds = frame.filter(|_| flock_frame(&app.session, flock).is_none());
+            if let Some(frame) = adds {
+                app.creature_apply(CreatureAction::Area { flock, frame, drag: false }).map_err(refusal)?;
+            } else if let Some(frame) = frame {
+                actions.push(CreatureAction::Area { flock, frame, drag: true });
+            }
+            if let Err(why) = as_one(app, actions) {
+                if adds.is_some() {
+                    app.dispatch(crate::app::Action::Undo);
+                }
+                return Err(why);
+            }
             Some(Pick::Flock(flock))
         }
         "source" => Some(source(app, p)?),

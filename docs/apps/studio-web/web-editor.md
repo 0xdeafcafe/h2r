@@ -142,7 +142,7 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | Part | Why not in the browser | Instead |
 |---|---|---|
 | The level's art | the worker's read leaves out the models, textures and light; the sky and the lit objects draw through the game's renderer ([viewport-desk.md](viewport-desk.md#the-picture)) | the level's shape in grey, with its placements, volumes and gizmo |
-| Block-out, cinematics, encounters and lighting in a level | each has a document of its own with files beside the map | placements, areas, collision and paths |
+| Block-out, cinematics, encounters, creatures and lighting in a level | each has a document of its own with files beside the map | placements, areas, collision and paths |
 | HUD editor | its panel is native; `hud-edit` draws its picture on the CPU and builds for wasm32 | the HUD's tags in the fields |
 | Scripts, Variants, Playlists, UI Screens, Textures, Modeling, Animation and Sound tools | their panels are native, and the open map's file has only the bytes the tag and scenario documents read ([studio-crates.md](studio-crates.md#opening-a-map-in-a-document)) | their tags in the fields |
 | Packages and projects | the page has no way to put a package folder in its files | the disc's maps |

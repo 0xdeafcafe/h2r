@@ -40,6 +40,7 @@ click does. Everything else stays put. The frame round it is
 | Tab | Geometry | Geometry | Picks a point, edge, face or whole piece | A box or a lasso; on a handle, moves it |
 | N | Squad | Squad | Puts a squad or a member | Moves it |
 | J | Event | Event | Picks an area, a door, a squad | Draws an area |
+| E | Creature | Flock | Picks a flock or a place of one, or puts a small one | Draws where a new flock stays. On a place, moves it |
 | U D C M | Sound, Decal, Camera, Measure | Properties | Puts one | Sizes it; Measure pulls a tape |
 
 - G, R or S, then X, Y or Z, then a number, then Return, moves without the
@@ -197,14 +198,14 @@ The one in hand is in the right pane, with what is wrong with it in words, and
 goes over the ground as lines until a press puts it down. Its parts:
 [the Building tool](../building-tool.md#the-tool).
 
-### Squads and events
+### Squads, events and creatures
 
 An event reads as a sentence: when, only if, after, how often, do. The list
 is at the bottom and the picked event in the right pane. Drag its **Do** rows
 to order them. **Play** in the options bar tries this event alone. **Script**
 shows the same events as text, and an edit in either shows in the other.
 Each tool's parts and presses: [squads](../encounters.md#the-tool),
-[events](../events.md#the-tool).
+[events](../events.md#the-tool), [creatures](../creatures.md#the-tool).
 
 ## Limits
 
@@ -246,6 +247,7 @@ Xbox, or the level is over it.
 | Building | `building.styles`, `building.offer`, `building.open`, `building.get`, `building.handles`, `building.step`, `building.fits`, `building.checks`, `building.place`, `building.save` |
 | Squads | `encounters.list`, `encounters.edit`, `encounters.check`, `encounters.live` |
 | Events | `events.list`, `events.select`, `events.edit`, `events.try` |
+| Creatures | `creature.list`, `creature.kinds`, `creature.select`, `creature.edit`, `creature.tool` |
 | In the game | `game.play`, `game.possession` |
 
 ## Not verified

@@ -18,7 +18,7 @@ behind it at low priority and is needed for Play. The rule that must hold:
  Studio ──┤                                                           │
    │      └─> level-view   native-render + level-frame                │  no simulation
    │            level.open, level.look, level.place, level.image,     │  no guest, no game crate
-   │            level.dress, level.ground                             │
+   │            level.dress, level.ground, level.life                 │
    │                                                                  │
    └────────> h2           lifted game + native-render  <─────────────┘  needed for Play
 ```
@@ -416,6 +416,7 @@ and answers one JSON-RPC line per request.
 | `level.dress` | what the map wears over it, for the open its `serial` names: `sky`, a file of RGBA pixels twice as wide as high, `fog`, and `water`, a file with a JSON list of bodies. With none of them the level is drawn as the map has it |
 | `level.ground` | blocks of the height sheet under the level, for the open its `serial` names: at most 16 `blocks`, painted with `materials`, and `cells`, every block the sheet has. Answers how many `blocks` it holds |
 | `level.place` | the placements to draw, all of them, for the open its `serial` names |
+| `level.life` | the creatures of the flocks as they are at this moment, all of them, drawn beside the placements, for the open its `serial` names ([creatures.md](creatures.md)) |
 | `render.view`, `render.view.live` | the camera, as the game takes it |
 | `host.window.resize` | the picture's size in pixels |
 | `render.picture.open`, `.close` | the picture, on a surface or a ring. A frame's `tick` is the `serial` of the open it shows |

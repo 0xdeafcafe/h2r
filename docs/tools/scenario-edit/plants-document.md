@@ -67,6 +67,9 @@ Plants items are built after every other item, and after the level document
 (`crates/tools/workspace/src/build.rs`), so a set an earlier item adds can be
 named.
 
+A built or exported map already has the package's plants in it. Opened in Studio
+while that package is on, it has them twice: open the level itself, not its copy.
+
 ## Not verified
 
 - A map built with one of these, in the running game.
