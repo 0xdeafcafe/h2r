@@ -6,7 +6,7 @@
 
 use std::cell::RefCell;
 
-use dear_imgui_rs::{Key, MouseButton, MouseCursor, TextureId, Ui};
+use dear_imgui_rs::{Key, MouseButton, MouseCursor, TextureId, Ui, WindowHoveredFlags, sys};
 
 use super::colour::{Clip, Colour};
 use super::icon::{self, Icon};
@@ -102,7 +102,30 @@ pub(crate) fn carries(of: &str) -> bool {
 
 /// Whether the drop copies instead of moving.
 pub(crate) fn copies(ui: &Ui) -> bool {
-    ui.io().key_alt()
+    ui.io().key_alt() || ui.io().key_ctrl()
+}
+
+/// Escape belongs to the drag before the page, its panes or a drop
+/// target see the press. The button may be released in this very frame.
+pub(super) fn begin(ui: &Ui) {
+    if !ui.is_key_pressed_with_repeat(Key::Escape, false) {
+        return;
+    }
+    let payload = crate::ui::interact::cancel_drag();
+    if !payload && !carrying() {
+        return;
+    }
+    LIVE.with(|l| *l.borrow_mut() = None);
+    ENDED.set(true);
+    // SAFETY: the UI thread's active frame, before drawing any source
+    // or target. Forget the held button so release cannot click the row.
+    unsafe {
+        if payload {
+            sys::igClearDragDrop();
+        }
+        sys::igClearActiveID();
+        sys::igSetKeyOwner(Key::Escape as sys::ImGuiKey, 1, sys::ImGuiInputFlags_LockUntilRelease as sys::ImGuiInputFlags);
+    }
 }
 
 fn say(said: Result<String, String>) {
@@ -204,19 +227,16 @@ pub(crate) fn sprung(ui: &Ui, on: &Touch) -> bool {
 
 /// Scroll the window being drawn while a drag is near its top or its foot.
 pub(crate) fn scroll_near_edge(ui: &Ui) {
-    if !carrying() || !ui.is_mouse_hovering_rect(ui.window_pos(), add(ui.window_pos(), ui.window_size())) {
+    if !carrying() || !ui.is_window_hovered_with_flags(WindowHoveredFlags::ALLOW_WHEN_BLOCKED_BY_ACTIVE_ITEM) {
         return;
     }
     let (top, h) = (ui.window_pos()[1], ui.window_size()[1]);
     let by = edge_speed(ui.io().mouse_pos()[1] - top, h);
-    if by != 0.0 {
-        ui.set_scroll_y((ui.scroll_y() + by).max(0.0));
+    let next = (ui.scroll_y() + by).clamp(0.0, ui.scroll_max_y().max(0.0));
+    if next != ui.scroll_y() {
+        ui.set_scroll_y(next);
         crate::perf::keep_drawing("drag");
     }
-}
-
-fn add(a: [f32; 2], b: [f32; 2]) -> [f32; 2] {
-    [a[0] + b[0], a[1] + b[1]]
 }
 
 fn edge_speed(y: f32, h: f32) -> f32 {
