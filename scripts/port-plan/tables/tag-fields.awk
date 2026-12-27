@@ -85,11 +85,12 @@ END{
     for(i=1;i<=nf;i++){
         split(facts[i],a,FS)
         if(!(a[3] in owner))continue
-        if(a[9]=="block" && a[11] in owner && a[8]==8)splitBlock[owner[a[3]],a[6],a[7]]=1
+        if(a[8]==8 && ((a[9]=="block" && a[11] in owner) || (a[9]=="ref" && a[10]==1)))
+            descriptor[owner[a[3]],a[6],a[7]]=1
     }
     for(i=1;i<=m;i++){
         split(previous[i],a,FS);t=a[1]
-        if((t,a[2],a[3]) in splitBlock && a[4]==8 && a[5]=="[u8; 8]" && a[6]=="" && a[8]=="" && a[9]=="")continue
+        if((t,a[2],a[3]) in descriptor && a[4]==8 && a[5]=="[u8; 8]" && a[6]=="" && a[8]=="" && a[9]=="")continue
         print previous[i] >fields;named[t,a[2]]=1
         if(t in mapped)for(j=a[3];j<a[3]+a[4];j++)used[t,j]=1
     }
@@ -100,6 +101,10 @@ END{
         if(ty=="block" && w==8 && (a[11] in owner)){
             add(t,name "_count",pos,4,"i32","",src)
             add(t,name,pos+4,4,"u32",owner[a[11]],src)
+        }else if(ty=="ref" && w==8 && a[10]==1){
+            # A tag index is a datum, never an address of its payload.
+            add(t,name "_group",pos,4,"u32","",src)
+            add(t,name "_index",pos+4,4,"u32","",src)
         }else{
             if(ty=="datum")ty="u32"
             if(!(ty in width) || width[ty]*a[10]!=w)continue

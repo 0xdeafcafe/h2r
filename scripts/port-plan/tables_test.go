@@ -298,8 +298,9 @@ func TestReachableTagFields(t *testing.T) {
 	put("owners", "type\toriginal\tsize\tcrate\tside\tsource\tstorage\tcapacity\nScenario\tscenario\t8\tsim-tags\tshared\tsymbol\t\t\n")
 	put("fields", "type\tfield\toffset\twidth\trust_type\tpointee\tsource\textension\tparam\nScenario\titems\t0\t8\t[u8; 8]\t\ttag\t\t\n")
 	put("knowledge", "kind\tindex\trecord\tsize\tsource\tfield\toffset\twidth\tstorage\tcount\tof\n"+
-		"tags\t0\ttag_scnr_nested\t2\tdefs\t\t\t\t\t\t\n"+
-		"tags\t0\ttag_scnr_nested\t2\tdefs\ttype\t0\t2\tu16\t1\t\n"+
+		"tags\t0\ttag_scnr_nested\t10\tdefs\t\t\t\t\t\t\n"+
+		"tags\t0\ttag_scnr_nested\t10\tdefs\ttype\t0\t2\tu16\t1\t\n"+
+		"tags\t0\ttag_scnr_nested\t10\tdefs\tshader\t2\t8\tref\t1\t\n"+
 		"tags\t1\ttag_scnr_items\t8\tdefs\t\t\t\t\t\t\n"+
 		"tags\t1\ttag_scnr_items\t8\tdefs\tnested\t0\t8\tblock\t1\ttag_scnr_nested\n"+
 		"tags\t2\ttag_scnr\t8\tdefs\t\t\t\t\t\t\n"+
@@ -313,11 +314,63 @@ func TestReachableTagFields(t *testing.T) {
 	}
 	run()
 	owners, fields := coverageRead(t, file("owners")), coverageRead(t, file("fields"))
+	if !strings.Contains(fields, "TagScnrNested\tshader_group\t2\t4\tu32\t\t") || !strings.Contains(fields, "TagScnrNested\tshader_index\t6\t4\tu32\t\t") {
+		t.Fatal(fields)
+	}
 	if strings.Contains(owners, "tag_unrelated") || strings.Contains(fields, "[u8; 8]") || !strings.Contains(fields, "Scenario\titems\t4\t4\tu32\tTagScnrItems\t") || !strings.Contains(fields, "TagScnrItems\tnested\t4\t4\tu32\tTagScnrNested\t") || !strings.Contains(fields, "TagScnrNested\tkind\t0\t2\tu16\t") {
 		t.Fatal(owners, fields)
 	}
 	run()
 	if owners != coverageRead(t, file("owners")) || fields != coverageRead(t, file("fields")) {
 		t.Fatal("unstable tag generation")
+	}
+}
+
+func TestEmbeddedFieldsAndArrayEvidence(t *testing.T) {
+	dir := t.TempDir()
+	path := func(n string) string { return filepath.Join(dir, n+".tsv") }
+	put := func(n, text string) {
+		t.Helper()
+		if err := os.WriteFile(path(n), []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("owners", "type\toriginal\tsize\tcrate\tside\tsource\tstorage\tcapacity\n"+
+		"GameGlobals\tgame_globals\t4396\tsim-game\tsimulation\tfixture\tglobal\t\n"+
+		"GameOptions\tgame_options\t308\tsim-game\tsimulation\tfixture\t\t\n"+
+		"GameVariant\ts_game_variant\t88\tsim-game\tsimulation\tfixture\t\t\n")
+	put("fields", "type\tfield\toffset\twidth\trust_type\tpointee\tsource\textension\tparam\n"+
+		"GameOptions\tmode\t0\t4\tu32\t\tmode\t\t\nGameVariant\tflags\t72\t4\tu32\t\tflags\t\t\n")
+	put("symbols", "entry\tmodule\tmangled\tsignature\n00000001\tcamera\tm\tf(struct s_observer_command *)\n")
+	catalog := "kind\tindex\trecord\tsize\tsource\tfield\toffset\twidth\tstorage\tcount\tof\n" +
+		"structs\t0\tTrack\t292\tcrates/engine/sim-ai/src/records/track.rs:3\t\t\t\t\t\t\n" +
+		"structs\t0\tTrack\t292\tcrates/engine/sim-ai/src/records/track.rs:3\tobject\t64\t4\tu32\t1\t\n" +
+		"structs\t1\tSquad\t152\tother.rs:1\t\t\t\t\t\t\n"
+	put("knowledge", catalog)
+	run := func() {
+		t.Helper()
+		for _, script := range []string{"records.sh", "datum.sh"} {
+			if b, err := exec.Command("bash", "tables/"+script, dir, path("symbols")).CombinedOutput(); err != nil {
+				t.Fatalf("%v %s", err, b)
+			}
+		}
+	}
+	run()
+	owners, fields := coverageRead(t, path("owners")), coverageRead(t, path("fields"))
+	if strings.Contains(owners, "SquadDatum") || !strings.Contains(owners, "TrackingDatum\tTrackingDatum\t292\tsim-ai\t") || !strings.Contains(owners, "\tdatum_array\t100\n") {
+		t.Fatal(owners)
+	}
+	for _, want := range []string{"GameGlobals\toptions_mode\t8\t4", "GameGlobals\tvariant_flags\t388\t4", "ObserverCommand\tforward_y\t48\t4\tf32", "TrackingDatum\tobject\t64\t4", "TrackingDatum\tsalt\t0\t2"} {
+		if !strings.Contains(fields, want) {
+			t.Fatalf("missing %q in %s", want, fields)
+		}
+	}
+	run()
+	if owners != coverageRead(t, path("owners")) || fields != coverageRead(t, path("fields")) {
+		t.Fatal("unstable projection")
+	}
+	put("knowledge", strings.ReplaceAll(catalog, "\t292\t", "\t288\t"))
+	if exec.Command("bash", "tables/datum.sh", dir).Run() == nil || fields != coverageRead(t, path("fields")) {
+		t.Fatal("stride conflict did not fail atomically")
 	}
 }

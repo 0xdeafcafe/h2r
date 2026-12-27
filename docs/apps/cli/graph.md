@@ -429,8 +429,9 @@ Declared fields take priority over inferred names.
 
 With the knowledge catalog, `tables/tag-fields.awk` follows named block
 elements from mapped tag roots until no new records are reachable. It
-splits eight-byte block descriptors into counts and typed pointers and
-adds scalar and array fields in gaps. Existing runtime fields and extension
+splits eight-byte block descriptors into counts and typed pointers.
+Tag references split into a group word and a datum index. Neither word
+is a pointer to the payload. Existing runtime fields and extension
 parameters take precedence. An ambiguous owner or inconsistent record
 size stops the import. The catalog stays outside the repository.
 
@@ -439,6 +440,18 @@ bytes), GameGlobals (4,608) and PlayerGlobals (304) across all aliases.
 It adds bitstream fields, vectors, matrices, datum array headers, session
 peer indices and the common behaviour layer header. Behaviour-specific
 payloads require a variant discriminator.
+
+The generator projects game options and variant fields into GameGlobals
+at their embedded offsets. It reads observer command offsets from the
+seat validator and expands vector components in storage order. The
+fog fields follow the view block writer and the frame ramp reader.
+
+`tables/datum.awk` binds the knowledge catalog's player, effect and AI
+records by declaration name and source path. It checks each stride,
+preserves the pool salt at offset zero and records the retail capacity.
+An array without a symbol uses its array type as the lookup key. Only
+inferred view fields yield to overlapping declared fields. Conflicting
+declared fields stop generation.
 The D3D namespace is excluded from object types.
 
 The `storage` and `capacity` columns describe existing storage. Unknown
