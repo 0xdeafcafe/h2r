@@ -9,8 +9,10 @@
 //! (the manifest checks `h2 package check` runs over the packages under
 //! `<data>/packages/`, a file that holds bytes of the user's own store, and
 //! the conflict rows of the last `package.diff` of each level: a package
-//! off for it, a field a later package takes) and `build` (what the game's package set refuses
-//! to load, as the boot log says it). Each row names what it opens: a tag
+//! off for it, a field a later package takes), `build` (what the game's package set refuses
+//! to load, as the boot log says it) and `xbox` (what an export for the
+//! original Xbox has room for and leaves out, while that check is on,
+//! `app::xbox`). Each row names what it opens: a tag
 //! (`asset`, with the `field` the finding names), a package or one of its
 //! items, or the tool that holds the screen or the HUD.
 //!
@@ -28,7 +30,7 @@ use super::{App, Doc, ToolKind, rules_edit, tag_api};
 use crate::api::checks::{CHECKS, ContentCheck, Finding, Severity};
 
 /// Every source, in the order the panel lists them.
-pub const SOURCES: [&str; 6] = ["check", "ui", "hud", "package", "build", "ground"];
+pub const SOURCES: [&str; 7] = ["check", "ui", "hud", "package", "build", "ground", super::xbox::AREA];
 
 /// The source a check's findings belong to: the content checks' areas
 /// `ui` and `hud` are their own sources, `models` and `sounds` are `check`.
@@ -39,6 +41,7 @@ pub fn source_of(area: &str) -> &'static str {
         "package" => "package",
         "build" => "build",
         "ground" => "ground",
+        super::xbox::AREA => super::xbox::AREA,
         _ => "check",
     }
 }
@@ -51,6 +54,7 @@ pub fn source_label(source: &str) -> &'static str {
         "hud" => "HUD",
         "package" => "Packages",
         "ground" => "AI ground",
+        super::xbox::AREA => super::xbox::NAME,
         _ => "Build",
     }
 }
@@ -373,6 +377,15 @@ pub fn gather(app: &mut App, source: Option<&str>, checks: &[ContentCheck]) -> P
         out.ran.push(json!({"source": "ground", "check": "ground.build", "findings": rows.len()}));
         out.rows.extend(rows);
     }
+    if wanted(super::xbox::AREA) {
+        let found = app.xbox_problems();
+        out.ran.extend(found.ran);
+        out.skipped.extend(found.skipped);
+        out.rows.extend(found.rows);
+        if source.is_some() && !app.xbox_watched() {
+            out.skipped.push(json!({"source": super::xbox::AREA, "check": "map.check", "why": "the check for the original Xbox is off"}));
+        }
+    }
     if wanted("package") || wanted("build") {
         let set = read_set(&app.data_root());
         if wanted("package") {
@@ -572,7 +585,9 @@ impl App {
             }
             return;
         }
-        let gone = if let Some((line, col)) = p.at {
+        let gone = if p.area == super::xbox::AREA && p.asset.is_none() {
+            self.open_xbox_row(&p)
+        } else if let Some((line, col)) = p.at {
             // A script finding: the editor, with the cursor on the line.
             let gone = self.go(Dest::Key("rules".into()));
             let rows = rules_edit::problems(&self.rules.text, &self.rules.analysis.diagnostics);

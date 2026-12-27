@@ -1,0 +1,147 @@
+//! The export and the check for the original Xbox, on the invented map. No
+//! game data.
+use ::content::package::Kind;
+use scenario_edit::fixture::{fixture, fixture_retail};
+
+use super::super::level_file::tests::Temp;
+use super::super::package_doc;
+use super::*;
+
+/// Package `mine`, which saves of the open level go to, with a file of ours.
+fn with_an_item(t: &Temp, app: &App) {
+    let dir = t.package("mine");
+    std::fs::write(dir.join("notes.txt"), "of this build").unwrap();
+    package_doc::relock(&dir).unwrap();
+    package_doc::ensure_items(&t.data(), "mine", &[(Kind::Data, "notes.txt".into(), None)]).unwrap();
+    package_doc::relock(&dir).unwrap();
+    app.packages_changed();
+}
+
+fn done(app: &App) -> &Made {
+    match app.xbox_state() {
+        State::Done(made) => made,
+        State::Failed(why) => panic!("{why}"),
+        State::Working => panic!("it is still being made"),
+    }
+}
+
+#[test]
+fn a_level_is_written_for_the_original_xbox_with_words_beside_it() {
+    let t = Temp::with("xbox-export", &fixture_retail());
+    let mut app = t.open();
+    with_an_item(&t, &app);
+    app.ask_xbox_export();
+    assert!(app.xbox.asks && app.xbox.exporting(), "{:?}", app.status().map(|s| s.text().to_owned()));
+    assert!(app.activity().iter().any(|t| t.key == "xbox"));
+    app.wait_xbox();
+    let made = done(&app);
+    assert!(made.check.fits(), "{:?}", made.check.rows);
+    assert!(!made.of_disc);
+    let told: Vec<_> = made.check.of(Fate::LeftOut).map(|r| r.place.clone()).collect();
+    assert_eq!(told, [Place::Item { package: "mine".into(), index: 0 }], "{:?}", made.check.rows);
+
+    let out = t.data().join(app.xbox_save_name());
+    assert!(out.ends_with("example_xbox.map"), "{}", out.display());
+    let written = app.write_xbox(&out).unwrap();
+    let bytes = std::fs::read(&written.file).unwrap();
+    assert_eq!(bytes.len(), written.bytes);
+    let survey = ::tags::cache_export::survey_map(&bytes, map::CacheTarget::Xbox).unwrap();
+    assert!(survey.is_clean() && survey.refused.is_empty());
+    let words = std::fs::read_to_string(&written.beside).unwrap();
+    assert!(words.contains("Tag memory: ") && words.contains("notes"), "{words}");
+    assert!(!disc_mark::holds(words.as_bytes()));
+
+    // The file is let go of with the window.
+    app.leave_xbox_export();
+    assert!(app.write_xbox(&out).unwrap_err().contains("not made yet"));
+}
+
+/// A level with the disc in it goes to its maker's own Xbox, and the words
+/// beside the file have the mark.
+#[test]
+fn a_marked_level_says_so_beside_the_file() {
+    let mut level = fixture_retail();
+    let end = level.len() - disc_mark::MARK.len();
+    level[end..].copy_from_slice(&disc_mark::MARK);
+    let t = Temp::with("xbox-marked", &level);
+    let mut app = t.open();
+    assert!(app.open_map_stays(Way::Export).is_some());
+    app.begin_xbox().unwrap();
+    app.wait_xbox();
+    assert!(done(&app).of_disc);
+    let written = app.write_xbox(&t.data().join("own.map")).unwrap();
+    assert!(written.of_disc);
+    assert!(disc_mark::holds(&std::fs::read(&written.beside).unwrap()));
+}
+
+#[test]
+fn the_check_lists_its_rows_in_problems_while_it_is_on() {
+    let t = Temp::with("xbox-check", &fixture_retail());
+    let mut app = t.open();
+    with_an_item(&t, &app);
+    app.refresh_problems_over(Some(AREA), &[]);
+    assert_eq!(app.problems.of(Some(AREA)).count(), 0);
+    assert!(app.problems.skipped.iter().any(|v| v["why"].as_str().unwrap().contains("Xbox is off")));
+
+    app.watch_xbox(true);
+    app.wait_xbox();
+    let rows: Vec<Problem> = app.problems.of(Some(AREA)).cloned().collect();
+    let left = rows.iter().find(|p| p.code == "xbox.left_out").expect("the item");
+    assert_eq!((left.asset.as_deref(), left.severity), (Some("item:mine:0"), Severity::Note));
+    assert!(rows.iter().any(|p| p.code == "xbox.size" && p.message.starts_with("Tag memory: ")));
+    assert!(rows.iter().all(|p| p.severity == Severity::Note), "what is left out is no fault of the level's");
+    assert!(done(&app).bytes.is_none(), "the check keeps no file");
+    // Read again, the list is the same: the level did not change.
+    app.refresh_problems_over(Some(AREA), &[]);
+    assert_eq!(app.problems.of(Some(AREA)).count(), rows.len());
+
+    app.watch_xbox(false);
+    assert_eq!(app.problems.of(Some(AREA)).count(), 0);
+}
+
+#[test]
+fn a_row_says_where_it_opens() {
+    let row = |place: Place| problem("left_out", Severity::Note, "x".into(), "x", &place);
+    assert_eq!(row(Place::Tag("bitm:a\\b".into())).asset.as_deref(), Some("tag:bitm:a\\b"));
+    assert_eq!(row(Place::Sky).field.as_deref(), Some("sky"));
+    assert_eq!(row(Place::Script("day".into())).field.as_deref(), Some("script day"));
+    assert_eq!(row(Place::Placements(Some(11))).field.as_deref(), Some("placements"));
+    assert_eq!(row(Place::Map).field, None);
+}
+
+#[test]
+fn a_level_that_changed_since_is_made_again() {
+    let t = Temp::with("xbox-again", &fixture_retail());
+    let mut app = t.open();
+    app.begin_xbox().unwrap();
+    app.wait_xbox();
+    let out = t.data().join("late.map");
+    app.write_xbox(&out).unwrap();
+    app.session
+        .apply(scenario_edit::Command::set(
+            scenario_edit::BlockKind::NetgameFlags,
+            0,
+            "position",
+            scenario_edit::Value::Vec3([5.0, 3.0, 3.0]),
+        ))
+        .unwrap();
+    assert!(app.write_xbox(&out).unwrap_err().contains("changed since"));
+    app.begin_xbox().unwrap();
+    assert!(app.xbox.exporting());
+    app.wait_xbox();
+    app.write_xbox(&out).unwrap();
+}
+
+#[test]
+fn with_no_level_open_there_is_nothing_to_export() {
+    let mut app = App::new();
+    assert_eq!(app.xbox_export_off(), Some("Open a level first"));
+    app.ask_xbox_export();
+    assert!(!app.xbox.asks);
+    // A map whose index is not laid out as retail's is refused with why.
+    let t = Temp::with("xbox-odd", &fixture());
+    let mut app = t.open();
+    app.begin_xbox().unwrap();
+    app.wait_xbox();
+    assert!(matches!(app.xbox_state(), State::Failed(_)));
+}

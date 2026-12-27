@@ -236,7 +236,27 @@ impl App {
     pub(crate) fn play_package_front(&self) -> Option<&Arc<With>> {
         // The other sandboxes are built by the game out of its own set.
         let native = setup::current(self).sandbox == setup::Sandbox::Native;
-        self.play_package.read.as_ref().filter(|_| native)?.1.as_ref()
+        self.level_package().filter(|_| native)
+    }
+
+    /// The package in front, whatever the level is played as.
+    pub(crate) fn level_package(&self) -> Option<&Arc<With>> {
+        self.play_package.read.as_ref()?.1.as_ref()
+    }
+
+    /// Every item of the package saves of the open level go to and of those it
+    /// needs, with its package and its place there. As
+    /// [`Self::read_play_package`] left it.
+    pub(crate) fn level_items(&self) -> Vec<(String, usize, Item)> {
+        let Some((of, _)) = &self.play_package.read else { return Vec::new() };
+        let set = self.package_set();
+        let Some(ids) = needed(&set, &of.id) else { return Vec::new() };
+        let mut out = Vec::new();
+        for package in set.on.iter().map(|e| &e.loaded.package).filter(|p| ids.contains(p.name())) {
+            let items = package.manifest.items.iter().enumerate();
+            out.extend(items.map(|(n, item)| (package.name().to_owned(), n, item.clone())));
+        }
+        out
     }
 
     fn plays_without(&self, with: &With) -> bool {

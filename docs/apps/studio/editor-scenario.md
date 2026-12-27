@@ -11,7 +11,7 @@ The viewport draws the open map through the game's renderer (`level-frame`, `nat
 
 Opening a map's scenario in the **Browser** (or picking a map on the grid
 shown while no map is open) opens it, unless the open map has unsaved edits
-(the guard asks). **File > Export map...** asks for the path of a whole
+(the guard asks). **File > Export > Export map for this game...** asks for the path of a whole
 `.map` export, a copy (`Action::ExportMap`): Save keeps its destination.
 The base map stays untouched. **Save** writes the edit target's package
 (tag edits, level geometry, and the placements as a level document,
@@ -404,7 +404,7 @@ Saving never writes the installed files:
 
 - **Save** writes the edit target's package over the pack map (its base,
   by hash), as for a disc map. Its **Packages** tooltip names the pack map.
-- **Export map...** writes the patched `.map` (`save::save_as`) anywhere
+- **Export map for this game...** writes the patched `.map` (`save::save_as`) anywhere
   but the installed content: `App::save_refusal` refuses a path inside
   `T:\$c` on the host, or any installed pack map file (whatever the data
   root). A map that holds something

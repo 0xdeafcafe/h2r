@@ -123,7 +123,9 @@ no menu bar of its own: the menus are the system's
 ([native-menu.md](native-menu.md)).*
 
 - **Main menu**: File (open a disc or map, open a folder of maps, **Save**,
-  **Export map...**, **Share map**, open a package, the front editor's file
+  **Export map for this game...**, **Export map for the original Xbox
+  (2004)...** ([xbox-export.md](xbox-export.md)), **Share map**, open a
+  package, the front editor's file
   commands, quit), Edit (**Command pane...**, undo, redo, duplicate,
   delete, allow growing full blocks), View (frame the map, frame the
   selection, **Editors** (start the map, playlist, UI screen

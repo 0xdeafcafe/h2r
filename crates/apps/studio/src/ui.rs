@@ -50,6 +50,7 @@ mod campaign_evolved_scan;
 pub(crate) use screens::camera_track;
 mod new_tag;
 mod new_map_dialog;
+mod xbox_dialog;
 pub mod file_dialog;
 mod dialog_sync;
 pub(crate) mod reference;
@@ -521,6 +522,7 @@ impl Studio {
         app.poll_loads();
         app.poll_new_map();
         app.poll_sharing();
+        app.poll_xbox();
         app.poll_structures();
         app.poll_cards();
         app.poll_live();
@@ -595,6 +597,7 @@ impl Studio {
         app.poll_loads();
         app.poll_new_map();
         app.poll_sharing();
+        app.poll_xbox();
         app.poll_structures();
         app.poll_cards();
         app.poll_live();
@@ -2148,6 +2151,7 @@ impl Studio {
         package_dialogs::picker_dialog(ui, app, actions);
         new_tag::modal(ui, app, actions);
         new_map_dialog::modal(ui, app, actions);
+        xbox_dialog::modal(ui, app, &mut self.problems);
         bring::dialog(ui, app);
         self.tag_action_dialogs(ui, app, actions);
         dialog_sync::close_stale(ui, app);

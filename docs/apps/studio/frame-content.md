@@ -125,6 +125,10 @@ what fills it ([Foot panes](design-standards.md#foot-panes)).
 | Review | the state, with counts; **Accept** and **Discard** for the open item | items as rows; the open item beside them, its note, its picture and the words that go back to the agent |
 | Chat | **History**, **New chat**, what the agent asks | the conversation, or how to sign in; **Ask in the command pane** ([studio-chat.md](studio-chat.md)) |
 
+**Original Xbox** beside **Check** keeps the check for the original console
+on ([xbox-export.md](xbox-export.md)); its rows are listed whatever the
+switches say while it is the source picked.
+
 Problems groups what repeats by source, check and severity. Expand
 a group to open an individual location. The totals and
 `problems.list` include every occurrence.
