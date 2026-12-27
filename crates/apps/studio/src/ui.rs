@@ -1307,14 +1307,9 @@ impl Studio {
                         }
                     }
                 }
-                C::RowUp | C::RowDown => {
-                    let step = if command == C::RowUp { -1 } else { 1 };
-                    if app.surface() == Surface::Scene
-                        && let Some(row) = app.row_step(step)
-                    {
-                        actions.push(Action::Select(Some(row)));
-                    }
-                }
+                // Both placement trees step in the order they draw. A
+                // second step by block index would pick a hidden row.
+                C::RowUp | C::RowDown => {}
             }
         }
         if typing || !map {

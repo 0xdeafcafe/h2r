@@ -170,6 +170,15 @@ mod tests {
     }
 
     #[test]
+    fn outliner_navigation_never_edits_the_scene_or_moves_the_camera() {
+        for (key, tool) in [("Home", Command::FrameAll), ("End", Command::SnapToGround)] {
+            let chord = Chord { key, cmd: false, ctrl: false, alt: false, shift: false };
+            assert_eq!(resolve(Context::Outliner, chord), None);
+            assert_eq!(resolve(Context::Viewport, chord), Some(tool));
+        }
+    }
+
+    #[test]
     fn side_panes_own_their_edit_commands_on_every_page() {
         for page in pages() {
             for (panel, context) in [(Panel::Library, Context::Browser), (Panel::TagData, Context::TagData)] {

@@ -340,13 +340,13 @@ impl Studio {
                 _ if !world => {}
                 // The Fog tool's keys, on the picked mist.
                 Command::Copy | Command::Cut | Command::Paste | Command::Duplicate | Command::Delete
-                    if let Some(fog) = app.fog_key(command, || interact::system_text(ui)) =>
+                    if context != Context::Outliner && let Some(fog) = app.fog_key(command, || interact::system_text(ui)) =>
                 {
                     actions.push(Action::Fog(fog));
                 }
                 // The Sky tool's keys, on what is picked in the sky.
                 Command::Copy | Command::Cut | Command::Paste | Command::Duplicate | Command::Delete
-                    if let Some(sky) = app.sky_key(command, || interact::system_text(ui)) =>
+                    if context != Context::Outliner && let Some(sky) = app.sky_key(command, || interact::system_text(ui)) =>
                 {
                     actions.push(Action::Sky(sky));
                 }
