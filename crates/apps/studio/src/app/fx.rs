@@ -12,8 +12,8 @@
 //! element. A path to a field is written with `+0x` steps
 //! ([`path`]), which `tag.set` takes ([`super::tag_api`]).
 //!
-//! Nothing here draws or writes: the views (`fields::fx`) draw and push
-//! the same `tag.set` and curve writes the field panel does, and
+//! Nothing here draws or writes: the Effect screen
+//! (`ui::screens::effect`) and the sky's view (`fields::fx::sky`) draw it, and
 //! `fx.read` (`api/fx.rs`) answers [`json`].
 
 use map::{FourCC, TagId};

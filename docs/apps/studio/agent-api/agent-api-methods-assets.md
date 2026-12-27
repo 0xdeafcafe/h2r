@@ -337,10 +337,10 @@ code is `api/effect.rs` and `api/shader_graph.rs`, over
 
 ## `fx.render`
 
-- **Effects.** `fx.read {tag}` reads an effects-family tag as its tab
-  shows it ([rich-editors.md](../rich-editors.md#effects-particles-decals-and-sky);
+- **Effects.** `fx.read {tag}` reads an effect, a particle, a decal, a sky,
+  a flare or a light as `app::fx` reads it ([rich-editors.md](../rich-editors.md#effects-particles-decals-and-sky);
   `api/fx.rs`). `fx.render {tag, map?, effect?, time?, size?, yaw?, pitch?, distance?, background?, out?}`
-  draws an `effe` or a `prt3` as the tab's **Rendered** stage draws it, to
+  draws an `effe` or a `prt3` as the [Effect screen](../design/effect.md) draws it, to
   a PNG outside Git (default `fx/<name>_<time>.png` in the output folder;
   `app/fx/render_picture.rs`):
 
