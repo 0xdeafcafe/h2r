@@ -39,7 +39,8 @@ pub struct Listed {
     pub slots: Vec<(u32, u32, u32)>,
 }
 
-/// The tags of a map that have a name, in its own order.
+/// The tags of a map in its own order. The disc index omits unnamed
+/// tags. The open document keeps them, addressed by their place.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MapTags {
     /// Its scenario, by its place in `tags`.
@@ -124,9 +125,18 @@ pub fn read<R: Read + Seek>(map: &mut Map<R>, registry: &Registry) -> map::Resul
         Some(s) => map.read_file_range(s.file_offset, u64::from(s.size))?,
         None => Vec::new(),
     };
-    let meta = Region { address: space.map_or(0, |s| s.virtual_base), bytes: &meta };
-    // A tag with no name of its own is not the same thing in two maps.
-    let named: Vec<_> = map.tags().iter().filter_map(|t| Some((t.id, t.group, t.name.clone()?, t.location))).collect();
+    from_metadata(map, registry, &meta, false)
+}
+
+/// The open document already has the names in map order, so its worker
+/// need only send the positions. The disc index needs full names.
+pub(crate) fn from_metadata<R: Read + Seek>(map: &mut Map<R>, registry: &Registry, bytes: &[u8], local: bool) -> map::Result<MapTags> {
+    let space = map.metadata_space();
+    let meta = Region { address: space.map_or(0, |s| s.virtual_base), bytes };
+    let named: Vec<_> = map.tags().iter().filter_map(|t| {
+        let path = if local { String::new() } else { t.name.clone()? };
+        Some((t.id, t.group, path, t.location))
+    }).collect();
     let places: HashMap<TagId, u32> = (0..).zip(&named).map(|(at, t)| (t.0, at)).collect();
     let scenario = map.scenario().and_then(|t| places.get(&t.id).copied());
     let mut shapes: HashMap<FourCC, Option<Shape>> = HashMap::new();

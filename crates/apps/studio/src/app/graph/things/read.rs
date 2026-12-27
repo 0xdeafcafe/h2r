@@ -57,27 +57,14 @@ impl Live {
         self.links.insert(tag.id, links);
     }
 
-    /// A browser worker has already walked the named tags of this map.
-    /// Seed only untouched rows. The live overlay still supplies edits,
-    /// scenario placements and tags that have no name on the disc.
+    /// The open document's worker sends even unnamed rows in map order.
+    /// Edits and changed placements invalidate only the owners they affect.
     #[cfg(not(feature = "native"))]
-    fn seed(&mut self, doc: &TagDoc, index: &Index, map: &str) {
-        let Some(map) = index.maps.get(map) else { return };
-        let ids: HashMap<_, _> = doc.tags().iter().filter_map(|t| {
-            Some((index.key_id(&TagKey::new(t.group, &t.name))?, t.id))
-        }).collect();
-        for &file in &map.tags {
-            let Some(&id) = ids.get(&file.0) else { continue };
-            if self.links.contains_key(&id) || index.names.keys[file.0 as usize].group.0 == *b"scnr" {
-                continue;
-            }
-            let Some(edges) = index.files.get(&file) else { continue };
-            let Some(targets) = edges.uses.iter().map(|k| ids.get(k).copied()).collect::<Option<Vec<_>>>() else { continue };
-            self.links.insert(id, Links {
-                targets,
-                slots: index.slots.get(&file).cloned().unwrap_or_default(),
-                ..Default::default()
-            });
+    fn seed(&mut self, doc: &TagDoc, list: &h2_web::tag_lists::MapTags) {
+        for (tag, row) in doc.tags().iter().zip(&list.tags) {
+            if tag.group != row.key.group { continue }
+            let Some(targets) = row.uses.iter().map(|&i| doc.tags().get(i as usize).map(|t| t.id)).collect::<Option<Vec<_>>>() else { continue };
+            self.links.insert(tag.id, Links { targets, slots: row.slots.clone(), ..Default::default() });
         }
     }
 
@@ -223,11 +210,10 @@ impl Cache {
         Ok(self.job.is_none())
     }
 
-    // The browser receives the disc lists from its worker. Only the live
-    // document has edits and unnamed tags. As in app/browser/links.rs, do
-    // its local work in slices, and publish only a complete level.
+    // The browser receives both the open map and disc lists from workers.
+    // Patch local drafts in slices and publish only a complete level.
     #[cfg(not(feature = "native"))]
-    fn prepare(&mut self, stamp: Stamp, doc: &TagDoc, scenario: Option<&Scenario>, index: Option<Arc<Index>>, seed: Option<Arc<Index>>) -> Result<bool, String> {
+    fn prepare(&mut self, stamp: Stamp, doc: &TagDoc, scenario: Option<&Scenario>, index: Option<Arc<Index>>, seed: Option<&h2_web::tag_lists::MapTags>) -> Result<bool, String> {
         use timeline::host_clock::Instant;
         if self.state.current(&stamp, index.as_ref()) { return Ok(true); }
         let every = index.is_some();
@@ -235,8 +221,8 @@ impl Cache {
             || index.as_ref().is_some_and(|ix| self.state.index.as_ref().is_none_or(|old| !Arc::ptr_eq(old, ix)))
         {
             self.state.start(&stamp, index);
-            if self.state.live.links.is_empty() && let (Some(ix), Some(name)) = (seed, &stamp.map) {
-                self.state.live.seed(doc, &ix, name);
+            if self.state.live.links.is_empty() && let Some(list) = seed {
+                self.state.live.seed(doc, list);
             }
             self.progress = Some(Progress { stamp: stamp.clone(), at: 0, maps: Vec::new(), rest: None });
         }
@@ -274,17 +260,19 @@ impl App {
         let map = self.loaded_map().map(str::to_owned);
         let title = map.as_ref().map(|m| self.name_of_map(m)).filter(|n| Some(n) != map.as_ref());
         let stamp = Stamp {
-            #[cfg(feature = "native")]
             level: self.tags.for_rev,
-            #[cfg(not(feature = "native"))]
-            level: Some(self.level),
             revision: self.tags.rev(),
             placement: self.session.placement_rev(), map, title,
         };
         let every = index.is_some();
+        #[cfg(feature = "native")]
+        let ready = self.things.prepare(stamp, &self.tags, self.session.scenario(), index, wait)?;
         #[cfg(not(feature = "native"))]
-        let wait = { let _ = wait; self.index_now() };
-        if !self.things.prepare(stamp, &self.tags, self.session.scenario(), index, wait)? {
+        let ready = {
+            let _ = wait;
+            self.things.prepare(stamp, &self.tags, self.session.scenario(), index, self.start.links.as_ref())?
+        };
+        if !ready {
             return Ok(None);
         }
         Ok(if every { self.things.state.all.clone() } else { Some(self.things.state.here.clone()) })
