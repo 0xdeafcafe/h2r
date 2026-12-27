@@ -202,7 +202,13 @@ fn a_thing_of_the_game_is_followed_and_let_go() {
         assert!(h.scene.find("pane-world-physics>##physics-speed").is_ok());
         app.physics_lab.pick(0);
         frames(h, app, 2);
-        press(h, app, "pane-world-physics>###physics-latest");
+        // The list over it is as long as the game answers, so it may move
+        // while it is pressed.
+        for _ in 0..5 {
+            if !app.physics_lab.following() {
+                press(h, app, "pane-world-physics>###physics-latest");
+            }
+        }
         assert!(app.physics_lab.following());
         press(h, app, "pane-world-physics>###physics-stop");
         assert!(app.physics_lab.subject().is_none());
