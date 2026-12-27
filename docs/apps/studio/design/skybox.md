@@ -331,6 +331,15 @@ picture replaced, so it blends, tiles and moves as before. The renderer draws
 only a sky's transparent parts whose shader has a sky pass
 (`crates/extensions/level-objects/src/sky.rs`), and every game sky's does.
 
+A part made here, the painted dome or a mesh of the map's own, is on the
+game's sky template. A sky has its air in its picture, so its shader takes none
+of the level's fog.
+
+| Template | Past a level's fog of density 0.8 | A part made here uses it |
+|---|---|---|
+| `sky_one_alpha_env` | as it was painted | wherever the map has it. Eight of the disc's maps do not (Zanzibar is one), and a sky laid over those brings it from the tag tree (`Prepared::bring_template`) |
+| `one_alpha_env`, for surfaces | a fifth as bright, over black | on such a map, where there is no tag tree. The build says so |
+
 | Limit | Most |
 |---|---|
 | Pieces | 255 |

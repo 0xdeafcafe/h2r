@@ -192,9 +192,9 @@ impl Stage for FogOtherPass {
         ONCE.call_once(|| {
             logging::info!(
                 target: "sky_bodies",
-                "fog other: first draw (ramp {}, depth test {}) lies over the sky",
+                "fog other: first draw (ramp {}) {}",
                 self.ramp.is_some(),
-                self.draw.depth_test
+                if self.draw.depth_test { "is depth tested and leaves the sky" } else { "lies over the sky" }
             );
         });
         let test = self.draw.depth_test.then(|| w_test(view));

@@ -15,8 +15,9 @@ use std::collections::BTreeMap;
 use map::build::{Block, Fixup, FixupKind};
 use map::{FourCC, TagId};
 use sky_edit::Sky;
+use skybox::build::{HAS_TEMPLATE, PAST_ANY_LEVEL, prepare};
 use skybox::files::{Files, Held, named};
-use skybox::{Cutter, LevelLight, Picture, Prepared, build::PAST_ANY_LEVEL, build::prepare, open};
+use skybox::{Cutter, LevelLight, Picture, Prepared, open};
 use tags::repo::TagKey;
 
 use crate::baked_light::{Relit, relight};
@@ -137,13 +138,22 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
     if let Some(by) = cx.state.skyboxes.get(&key).cloned() {
         return Err(cx.refuse(format!("package {by:?} already has a sky for {key}: a sky is one document")).into());
     }
-    let Ready { prepared, reach, was, now } = match ready(cx, &sky, &files, &key) {
+    let Ready { mut prepared, reach, was, now } = match ready(cx, &sky, &files, &key) {
         Ok(ready) => ready,
         Err(why) => return Err(cx.refuse(why).into()),
     };
     for note in &prepared.notes {
         let why = format!("package {:?}: {note}", cx.package);
         cx.note_skipped(why);
+    }
+    if prepared.lacks_template(cx.set) {
+        let brought = cx.another(HAS_TEMPLATE).and_then(|mut src| {
+            prepared.bring_template(src.as_mut()).map_err(|e| e.to_string())
+        });
+        if let Err(why) = brought {
+            let why = format!("package {:?}: the level's fog dims what is painted of its sky: {why}", cx.package);
+            cx.note_skipped(why);
+        }
     }
     cx.touch(id)?;
     let mut tag = cx.read_owned_block(id)?;
