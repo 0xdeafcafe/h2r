@@ -35,6 +35,11 @@ const WELD: f32 = 0.02;
 const ON: f32 = 0.02;
 /// An outline may be this far from closing where nothing says why.
 const GAP: f32 = 0.5;
+/// One may be this far from closing when a straight line in the side of the
+/// cut closes it and crosses no other, no longer than this share of what is
+/// there of it.
+const RUN: f32 = 4.0;
+const ROUND: f32 = 0.9;
 /// How near the ground line a corner is the ground's.
 const FOOT: f32 = 0.1;
 /// How far off its plane a face of a flat side may be.
@@ -747,7 +752,10 @@ fn hanging(nodes: usize, lines: &[Line]) -> Vec<Vec<usize>> {
 }
 
 /// Closes the outlines that end, and takes out those it can't, each with
-/// how far what it ends is from the next end.
+/// how far what it ends is from the next end. All their ends lie in the side
+/// of the cut, so where nothing else says how one goes on it goes straight
+/// along that, if what it then goes round is solid or a way through something
+/// solid.
 fn closing(
     plane: &Plane,
     nodes: &[Vec2],
@@ -758,10 +766,21 @@ fn closing(
     let mut broken = Vec::new();
     loop {
         let mut joined = lines.clone();
-        let Err((loose, far)) = join(plane, nodes, &mut joined, borders, foot) else {
+        let Err(mut stuck) = join(plane, nodes, &mut joined, borders, foot, false) else {
             *lines = joined;
             return broken;
         };
+        let mut joined = lines.clone();
+        match join(plane, nodes, &mut joined, borders, foot, true) {
+            Ok(()) if filled(nodes, &joined).1.is_empty() => {
+                *lines = joined;
+                return broken;
+            }
+            // The two ways round solid and open are at odds.
+            Ok(()) => {}
+            Err(fewer) => stuck = fewer,
+        }
+        let (loose, far) = stuck;
         let mut kept = Vec::new();
         for lot in hanging(nodes.len(), lines) {
             let ends = |i: &usize| lines[*i].ends.iter().any(|n| loose.contains(n));
@@ -806,14 +825,16 @@ fn filled(nodes: &[Vec2], lines: &[Line]) -> (Vec<Slab>, Vec<usize>) {
 }
 
 /// Closes the outlines that end: along another side of the cut, along the
-/// ground, or over a small gap. Where some can't be, the corners they end at
-/// and how near the nearest two are.
+/// ground, or over a small gap; `straight`, also along the side of the cut
+/// they are in. Where some can't be, the corners they end at and how near the
+/// nearest two are.
 fn join(
     plane: &Plane,
     nodes: &[Vec2],
     lines: &mut Vec<Line>,
     borders: &[(Vec3, f32)],
     foot: &Foot,
+    straight: bool,
 ) -> Result<(), (Vec<usize>, f32)> {
     let mut net = vec![0i32; nodes.len()];
     for l in lines.iter() {
@@ -872,22 +893,43 @@ fn join(
         let ground = grounded[&from] && grounded[&to] && along([1.0, 0.0]);
         (border || ground || far <= GAP).then_some(far)
     };
+    let far = |a: usize, b: usize| {
+        let [a, b] = [nodes[a], nodes[b]];
+        (b[0] - a[0]).hypot(b[1] - a[1])
+    };
+    // How long the outline each corner is on is.
+    let mut group = Groups::new(nodes.len());
+    lines.iter().for_each(|l| group.join(l.ends[0], l.ends[1]));
+    let mut long = vec![0.0f32; nodes.len()];
+    for l in lines.iter() {
+        long[group.root(l.ends[0])] += far(l.ends[0], l.ends[1]);
+    }
+    let along = |lines: &[Line], from: usize, to: usize| -> Option<f32> {
+        let run = far(from, to);
+        let (a, b) = (group.root(from), group.root(to));
+        let there = if a == b { long[a] } else { long[a] + long[b] };
+        let is_clear = || !lines.iter().any(|l| crosses(nodes, [from, to], l.ends));
+        (run <= RUN && run <= ROUND * there && is_clear()).then_some(run)
+    };
     while !ends.is_empty() {
-        let mut best: Option<(f32, usize, usize)> = None;
-        for (i, end) in ends.iter().enumerate() {
-            for (j, start) in starts.iter().enumerate() {
-                if let Some(far) = may(*end, *start)
-                    && best.is_none_or(|b| far < b.0)
-                {
-                    best = Some((far, i, j));
+        let nearest = |may: &dyn Fn(usize, usize) -> Option<f32>| {
+            let mut best: Option<(f32, usize, usize)> = None;
+            for (i, end) in ends.iter().enumerate() {
+                for (j, start) in starts.iter().enumerate() {
+                    if let Some(far) = may(*end, *start)
+                        && best.is_none_or(|b| far < b.0)
+                    {
+                        best = Some((far, i, j));
+                    }
                 }
             }
+            best
+        };
+        let mut best = nearest(&may);
+        if best.is_none() && straight {
+            best = nearest(&|from, to| along(&lines[..], from, to));
         }
         let Some((_, i, j)) = best else {
-            let far = |a: usize, b: usize| {
-                let [a, b] = [nodes[a], nodes[b]];
-                (b[0] - a[0]).hypot(b[1] - a[1])
-            };
             let between = ends
                 .iter()
                 .flat_map(|a| starts.iter().map(move |b| far(*a, *b)));
@@ -900,6 +942,15 @@ fn join(
         });
     }
     Ok(())
+}
+
+/// Whether two lines between corners cross. Two that meet at one do not.
+fn crosses(nodes: &[Vec2], [a, b]: [usize; 2], [c, d]: [usize; 2]) -> bool {
+    let turn = |a: usize, b: usize, p: usize| {
+        let [a, b, p] = [a, b, p].map(|n| nodes[n]);
+        (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
+    };
+    turn(a, b, c) * turn(a, b, d) < 0.0 && turn(c, d, a) * turn(c, d, b) < 0.0
 }
 
 fn from_line(p: Vec3, [a, b]: [Vec3; 2]) -> f32 {

@@ -20,8 +20,8 @@ use map::TagId;
 use structure_pack::pieces::{loose, pieces};
 use structure_pack::recipe::{FORMAT, LevelRow};
 use structure_pack::{
-    Found, Level, Proposal, Recipe, Recipes, Settings, Taken, choose, find, number, stand_alone,
-    take,
+    Found, Level, Proposal, Recipe, Recipes, Settings, Taken, Through, choose, find, number,
+    stand_alone, take,
 };
 
 use super::structures_sheet::{self, Drawn, counted};
@@ -30,6 +30,8 @@ use super::structures_sheet::{self, Drawn, counted};
 const MOST: usize = 24;
 /// Levels read at once: each holds a whole level in memory.
 const AT_ONCE: usize = 6;
+/// Places listed where one structure can be walked through.
+const PLACES: usize = 8;
 /// Materials listed a structure BSP.
 const MATERIALS: usize = 40;
 
@@ -74,7 +76,7 @@ pub(crate) static HELP: Help = Help {
         ),
         (
             "--move",
-            "show: move each cut to the level's own edges first, and write the rows to moved.toml",
+            "show: move each cut to the level's own edges where that leaves fewer holes, and write the rows to moved.toml",
         ),
         (
             "--no-pictures",
@@ -105,7 +107,7 @@ struct Opts {
     out: PathBuf,
     most: usize,
     pictures: bool,
-    /// The recipe file's cuts are moved as a proposal's are.
+    /// The recipe file's cuts are moved where that leaves fewer holes.
     moved: bool,
     recipes: Option<PathBuf>,
     disc: Option<PathBuf>,
@@ -334,7 +336,13 @@ fn one(source: &MapSource, row: &LevelRow, recipes: &Recipes, o: &Opts) -> Resul
     }
 
     let found_in = start.elapsed().as_secs_f32();
-    proposals = cut(&levels, row, proposals, o.find || o.moved)?;
+    let drawn: Vec<_> = proposals.iter().map(|p| p.recipe.cut.clone()).collect();
+    let how = match (o.find, o.moved) {
+        (true, _) => Moves::Always,
+        (false, true) => Moves::IfFewer,
+        (false, false) => Moves::Never,
+    };
+    proposals = cut(&levels, row, proposals, how)?;
     if o.find {
         merged = stand_alone(&mut proposals);
         number(&mut proposals, row);
@@ -367,7 +375,7 @@ fn one(source: &MapSource, row: &LevelRow, recipes: &Recipes, o: &Opts) -> Resul
         let p = &proposals[i];
         in_bsp(&levels, p).map(|level| (level, made_of(level, &p.taken)))
     });
-    for (p, split) in proposals.iter().zip(splits) {
+    for (i, (p, split)) in proposals.iter().zip(splits).enumerate() {
         let Some((level, split)) = split else {
             continue;
         };
@@ -379,6 +387,9 @@ fn one(source: &MapSource, row: &LevelRow, recipes: &Recipes, o: &Opts) -> Resul
                 "     left behind, partly inside: objects {:?}",
                 p.taken.straddling
             );
+        }
+        if o.moved && drawn[i] != p.recipe.cut {
+            let _ = writeln!(report, "     its cut is moved: fewer holes stay open");
         }
         for line in brought(level, p).iter().chain(&joined(p)).chain([&split]) {
             let _ = writeln!(report, "     {line}");
@@ -416,13 +427,20 @@ fn in_bsp<'a>(levels: &'a [Level], p: &Proposal) -> Option<&'a Level> {
     levels.iter().find(|l| l.structure.bsp == p.recipe.bsp)
 }
 
-/// Each structure cut and closed, with its cut moved to the level's own edges
-/// first if `moved`.
+/// Whether cuts are moved to the level's own edges.
+#[derive(Copy, Clone, Debug, PartialEq)]
+enum Moves {
+    Never,
+    Always,
+    IfFewer,
+}
+
+/// Each structure cut and closed.
 fn cut(
     levels: &[Level],
     row: &LevelRow,
     proposals: Vec<Proposal>,
-    moved: bool,
+    moves: Moves,
 ) -> Result<Vec<Proposal>> {
     let words = row.words();
     let style = Style::of_level(&row.name);
@@ -441,10 +459,10 @@ fn cut(
         let mut own = levels.iter().zip(&libraries);
         let own = own.find(|(l, _)| l.structure.bsp == p.recipe.bsp);
         if let Some((level, Some(library))) = own {
-            if moved {
-                p.settle(level, &words, library);
-            } else {
-                p.close(level, &words, library);
+            match moves {
+                Moves::Never => p.close(level, &words, library),
+                Moves::Always => p.settle(level, &words, library),
+                Moves::IfFewer => p.settle_if_closer(level, &words, library),
             }
         }
         p
@@ -539,6 +557,7 @@ fn brought(level: &Level, p: &Proposal) -> Vec<String> {
             "collision: {:.0} square units drawn can be walked through, {all:.0}% of it",
             c.open
         ));
+        out.extend(c.through.iter().take(PLACES).map(|t| through(level, t)));
     }
     if !c.open_objects.is_empty() {
         out.push(format!(
@@ -582,6 +601,23 @@ fn brought(level: &Level, p: &Proposal) -> Vec<String> {
         }
     }
     out
+}
+
+/// Where something can be walked through, as Studio's coordinates.
+fn through(level: &Level, t: &Through) -> String {
+    let [low, high] = t.bounds;
+    let [x, y, z] = [0, 1, 2].map(|k| 0.5 * (low[k] + high[k]));
+    let [a, b, c] = [0, 1, 2].map(|k| high[k] - low[k]);
+    let material = level.structure.materials.get(usize::from(t.material));
+    let of = match t.placement {
+        Some(number) => format!(", object {number}"),
+        None => String::new(),
+    };
+    format!(
+        "  {:.1} at {x:.1} {y:.1} {z:.1}, {a:.1} x {b:.1} x {c:.1}, {}{of}",
+        t.area,
+        material.map_or("no material", |m| m.name.as_str())
+    )
 }
 
 /// The pieces a structure splits into, by what each is.

@@ -105,8 +105,10 @@ its own.
 3. Set `capped = true`, which covers the walls and floors the cut goes
    through.
 4. Run `h2 structures show <LEVEL> --move`. It moves each side to the corner,
-   doorway or change of material close by that leaves least open, measures the
-   ground line, and writes the rows to `moved.toml`. Copy the cut from there.
+   doorway or change of material close by that leaves least open, keeps that
+   where fewer holes are left than before, and writes the rows to
+   `moved.toml`. Copy the cut from there. The ground line stays as the row has
+   it.
 5. Look at the picture. For an opening covered with the wrong thing, add
    `close = [{ at = [...], with = [...] }]`.
 
@@ -206,7 +208,7 @@ geometry.
 |---|---|
 | `proposed.toml` | The proposals as recipe rows, to copy into the committed file (`find`) |
 | `parts.toml` | The parts offered only in the whole, as rows to cut by hand from (`find`) |
-| `moved.toml` | The rows shown, with their cuts moved to the level's own edges (`show --move`) |
+| `moved.toml` | The rows shown, their cuts moved to the level's own edges where that leaves fewer holes (`show --move`) |
 | `<level>-<bsp>.png` | The level from above with every volume outlined and numbered, then two pictures of each structure |
 | `each/<key>.png` | The same two pictures, larger |
 | `report.txt` | Each level's proposals with their sizes, holes, collision, pieces and what comes along, and each one left out |
@@ -283,9 +285,19 @@ each flat side of the cut by itself:
 | The flat side at `with` | The recipe's `close` names it |
 
 Outlines that run off at another side of the cut, at the ground or over half
-a unit are closed there. One that still does not close is left out, and the
-rest of the section is covered without it. Where it is over half a unit both
-ways it may be a corridor, so what is solid round it stays open too.
+a unit are closed there. The ends of any other all lie in the flat side of
+the cut, so it is closed straight along that when all of this is so:
+
+| What | Why |
+|---|---|
+| The ends are no more than `RUN` (4 units) apart, and nearer than the outline between them is long | The two belong to one outline |
+| The line between them crosses no other outline | Nothing else stands there |
+| What it goes round then is solid, or a way through something solid | An end closed the wrong way round says that a room is solid |
+
+A corridor closed so stays the way through it is, and what is solid round it
+is covered. An outline that still does not close is left out, and the rest of
+the section is covered without it. Where it is over half a unit both ways it
+may be a corridor, so what is solid round it stays open too.
 
 A hole beside something left behind, and not beside the cut, is covered the
 same way when it lies in one upright or level plane.
@@ -337,6 +349,7 @@ of its own.
 | Problem | What |
 |---|---|
 | `open` | How much of what is drawn has nothing solid behind it |
+| `through` | Where that is, faces within a unit of each other together: how large, the box round it, its material and its object. The report lists the largest eight |
 | `open_objects` | The placed objects that are not solid at all |
 
 ## What comes along
