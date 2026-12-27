@@ -409,7 +409,6 @@ as one page of the strip, never as a window over the frame
 |---|---|---|---|
 | Make | `make` | Tools > Make, `shell.dialog {id: "make"}` | `maker.ui.open` |
 | History | `history` | the inspector's and Tags' **History** | `history.shown` |
-| Clouds | `clouds` | the Sky tool's Clouds band, a double-click on the clouds | `environment.clouds_editor` |
 | Keyboard shortcuts | `shortcuts` | Help > Keyboard shortcuts, Cmd+/ | none |
 | New picture | `new-asset` | File > New > New picture..., File > New, the command pane, `asset.new.open` | `new_asset.form.open` |
 | Generate lightmaps | `generate-lightmaps` | the Light tool's **Bake several levels** | `light_bake.dialog.open` |

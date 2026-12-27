@@ -180,7 +180,7 @@ but boot is written. Size M, needs a game and two machines. Boot has to:
 | [Halo 1 Race](games/h1/multiplayer/race.md) | race on a converted level, on foot and in a vehicle | S | game |
 | [Party lobby](extensions/game/party-lobby.md) | join an Xbox Live lobby in FORGE from a second console and see it named FORGE there | S | game |
 | [Forge Firefight](extensions/forge/forge-firefight.md) | every slice is built; play a variant with its own waves | S | game |
-| [Bytes lens](apps/studio/bytes-lens.md), [fonts](apps/studio/fonts.md), [camera tracks](apps/studio/camera-tracks.md), [clouds editor](apps/studio/clouds-editor.md) | open them in a Studio window | S | window, owner |
+| [Bytes lens](apps/studio/bytes-lens.md), [fonts](apps/studio/fonts.md), [camera tracks](apps/studio/camera-tracks.md), [the clouds' pane](apps/studio/clouds-editor.md) | open them in a Studio window | S | window, owner |
 | [Background light bake](apps/studio/light-bake-background.md) | bake a real level | S | window |
 | [Voice cloning](apps/studio/voice-cloning.md) | run the whisper.cpp sidecar and tag rules against a disc | M | |
 | [Studio in the browser](apps/studio-web/web-editor.md), [web networking](apps/web-runtime/web-network.md) | run them in a browser | M | browser |

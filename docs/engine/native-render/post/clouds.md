@@ -322,7 +322,7 @@ A field left out keeps its default. Two maps that share a layer but not a sky mo
 | 0x114 | `painted_clouds` | block of 8 bytes | `shader`: a `shad` tagref | | empty |
 | 0x11c | `offset` | f32[2] | any | world units | 0, 0 |
 
-`offset` slides the weather across the ground. The march samples the weather at the point plus `offset` plus the wind's drift (`Params::new`'s `wind`). The Clouds editor's volume drag sets it ([clouds-editor.md](../../../apps/studio/clouds-editor.md)). `read_root` and `sky_tag_store::read_clouds` refuse a root shorter than `SIZE` (0x124), one built before `offset`: the map is built again.
+`offset` slides the weather across the ground. The march samples the weather at the point plus `offset` plus the wind's drift (`Params::new`'s `wind`). A drag on the clouds in Studio's picture sets it ([clouds-editor.md](../../../apps/studio/clouds-editor.md)). `read_root` and `sky_tag_store::read_clouds` refuse a root shorter than `SIZE` (0x124), one built before `offset`: the map is built again.
 
 The ranges are `SkyClouds::check`'s; a root that fails it does not go in force. The `wrld` root:
 
@@ -355,7 +355,7 @@ A root that fails its check leaves the last good one in force and adds a line to
 
 **Agent methods.** On the game: `render.clouds` reports the layer in force, `source` (`tag`, `level`, `none`), `tag` (the `clds` datum), `painted_listed` (the painted layers' datums), `world` (`tag`, `in_force`), `live_edits`, `problems`, the overrides and the layer as YAML ([agent-api-render.md](../../../extensions/agent/agent-api-render.md#renderclouds)); `render.param` `clouds.<field>` sets an override. On Studio: `edit.set` and `edit.batch` on `clds:sky\clouds` or `wrld:sky\world` write the tag live. `clouds.save` saves the tag into its source, `env.set {cloud_cover, world}` edits the tags. Studio names the groups `clouds` and `world` (`app::kinds::extension_known`).
 
-**In Studio.** The Sky tool's Clouds and What it stands on, the Clouds editor, the time bar's cover and `env.set` write the map's tags as tag edits (live on a paired game through the path above) and save the fields changed into the item's `tags/<name>.clds.yaml` or `.wrld.yaml`, each line in place; a map with no item gets its own (**Add clouds**, **Give it its own**, `clouds.save {add}`) ([light-lens.md](../../../apps/studio/light-lens.md), "Clouds and the world as tags").
+**In Studio.** The Sky tool's Clouds and What it stands on, a drag on the clouds in the picture, the time bar's cover and `env.set` write the map's tags as tag edits (live on a paired game through the path above) and save the fields changed into the item's `tags/<name>.clds.yaml` or `.wrld.yaml`, each line in place; a map with no item gets its own (**Add clouds**, **Give it its own**, `clouds.save {add}`) ([light-lens.md](../../../apps/studio/light-lens.md), "Clouds and the world as tags").
 
 The fields in words:
 
@@ -526,7 +526,7 @@ h2 agent render.param '{"name":"clouds.coverage","value":0.7}'
 h2 agent render.clouds          # in_force, overrides, yaml, sky (cube numbers, sun)
 ```
 
-Studio's Clouds editor edits every field of the map's `clds` tag, saved into the source ([light-lens.md](../../../apps/studio/light-lens.md), "Clouds and the world as tags"); the `render.param` overrides above stay over the tag until reset. Its API is `env.set {cloud_cover}`, `clouds.save {write?, add?}`, and for the overrides `clouds.params` and `clouds.set {name, value}` ([agent-api-workspace.md](../../../apps/studio/agent-api/agent-api-workspace.md)).
+Studio's clouds pane ([clouds-editor.md](../../../apps/studio/clouds-editor.md)) edits the map's `clds` tag, saved into the source ([light-lens.md](../../../apps/studio/light-lens.md), "Clouds and the world as tags"); the `render.param` overrides above stay over the tag until reset. Its API is `env.set {cloud_cover}`, `clouds.save {write?, add?}`, and for the overrides `clouds.params` and `clouds.set {name, value}` ([agent-api-workspace.md](../../../apps/studio/agent-api/agent-api-workspace.md)).
 
 ## Levels
 

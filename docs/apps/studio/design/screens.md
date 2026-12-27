@@ -155,7 +155,7 @@ and the file of the same name.
 | Command pane | `palette.rs`, `palette/*` |
 | Level: select, place, path | `toolbar.rs`, `tool_options.rs`, `viewport_menus.rs`, `layers.rs`, `inspect.rs`, `place_tools.rs`, `forge_palette.rs`, `forge_thumbnails.rs`, `forge_variant.rs`, `outliner/*`, `frame/level_panel.rs`, `level_editors.rs` |
 | Level: ground, block-out, plan | built: `screens/world/blockout/*`; `blockout.rs` |
-| Level: sky, light | built: `screens/world/sky/*`, `screens/world/light/*`; `sky.rs`, `light_dialog.rs`, `clouds_editor.rs` |
+| Level: sky, light | built: `screens/world/sky/*`, `screens/world/light/*`; `sky.rs`, `light_dialog.rs` |
 | Level: geometry, buildings | built: `screens/world/geometry/*`; `areas.rs`, `bsp_summary.rs` |
 | Level: squads, events, creatures | built: `screens/world/squads/*`, `screens/world/events/*`, `screens/world/creatures/*` |
 | Level: playing | `game_view/*`, `game_window.rs`, `play.rs`, `play/level.rs`, `play/loading.rs`, `play/possession.rs`, `play/recovery.rs`, `play/toasts.rs` |

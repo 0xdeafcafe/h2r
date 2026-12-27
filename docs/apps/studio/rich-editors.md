@@ -51,9 +51,9 @@ tab the selected tag's group lacks shows **Tag data**. A group with no view
 has no bar. The Model tab's row draws nothing: the Model screen does
 (`ui::screens::model`, [model.md](design/model.md)).
 
-The `clds` group's **Clouds** tab draws nothing there either: `ui/tags.rs` calls `ui::clouds_editor::tab`, the
-[Clouds editor](clouds-editor.md), which edits the open map's cloud tag
-through `app::clouds`.
+The `clds` group's **Clouds** tab draws nothing there either: `ui/tags.rs`
+calls `ui::clouds_tab::tab`, whose button opens the World with the clouds
+picked ([clouds-editor.md](clouds-editor.md)).
 
 A view reads and writes through three things only:
 
