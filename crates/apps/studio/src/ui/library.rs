@@ -197,6 +197,10 @@ impl LibraryUi {
             self.level_tags = app.tags.tags().iter().map(|t| (name(t), t.id)).collect();
             self.level_rev = Some(app.session.world_rev());
         }
+        // An edit makes a new set too: both wait for a held mouse.
+        if held && self.changed_rev.is_some() {
+            return self.changed.len();
+        }
         let set = app.package_set();
         if self.package_marks.as_ref().is_none_or(|m| !Arc::ptr_eq(&m.set, &set)) {
             let (own, shipped) = (crate::app::assets::package_tag_marks(&set), crate::app::assets::shipped_tag_marks(&set));
@@ -204,7 +208,7 @@ impl LibraryUi {
             self.changed_rev = None;
         }
         let rev = app.tags.rev();
-        if self.changed_rev != Some(rev) && !(held && self.changed_rev.is_some()) {
+        if self.changed_rev != Some(rev) {
             self.changed_rev = Some(rev);
             let mut found: BTreeSet<String> = self.package_marks.iter().flat_map(|m| m.own.keys().cloned()).collect();
             found.extend(app.tags.tags().iter().filter(|t| app.tags.is_changed(t.id)).map(name));

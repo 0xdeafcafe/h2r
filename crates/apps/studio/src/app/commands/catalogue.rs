@@ -863,7 +863,10 @@ mod tests {
         }
         for (old, new) in RENAMED {
             assert_eq!(get(old).id, *new, "{old}");
-            assert_eq!(off(&app, get(old)), None, "{old}");
+            // The window's own items are off with no window, as below.
+            if !matches!(get(old).run, Run::Window(_)) {
+                assert_eq!(off(&app, get(old)), None, "{old}");
+            }
         }
         assert_eq!(off(&app, get("lightmaps")).as_deref(), Some("Open a scenario first"));
         assert_eq!(action(&app, get("text")), Some(Action::OpenPage("strings".into())));
