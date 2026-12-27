@@ -1077,11 +1077,11 @@ mod manifest {
     fn manifest_is_the_retired_constants() {
         let d = data();
         assert_eq!(d.item, "stage");
-        assert_eq!(d.version, 3);
+        assert_eq!(d.version, 4);
         assert_eq!(d.biped, "objects\\characters\\masterchief\\masterchief_mp");
         assert_eq!(d.floor_material, "hard_terrain_stone");
         assert_eq!(d.salt, 0xe174);
-        assert_eq!(crate::stage::version(), 3);
+        assert_eq!(crate::stage::version(), 4);
 
         let s = &d.sky;
         assert_eq!((s.radius, s.segments, s.rings), (1000.0, 48, 24));

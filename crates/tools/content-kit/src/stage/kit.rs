@@ -961,6 +961,9 @@ pub(super) fn install_with_surfaces(
         Some(b) => b.collision.clone(),
         None => mesh.collision()?.bsp,
     };
+    if let Some(deep) = collision_build::too_deep(&bsp) {
+        return Err(fail("the collision", deep));
+    }
     let bounds = world_box(mesh.bounds(), volume)?;
     let mopp = h1_convert::convert::structure_mopp_in(&bsp, volume.map(|_| bounds))
         .map_err(|e| fail("the collision's MOPP", e))?;

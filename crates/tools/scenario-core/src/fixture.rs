@@ -803,23 +803,39 @@ pub fn collision_room(at: [f32; 3]) -> tags::collision::Bsp {
 /// [`ROOM_AT`]. It has no render geometry and no lightmap, so nothing
 /// drawn covers any of its surfaces.
 pub fn fixture_with_collision() -> Vec<u8> {
+    fixture_with_tree(&collision_room(ROOM_AT))
+}
+
+/// [`fixture_with_collision`] with the collision `bsp`. The metadata grows
+/// to hold one larger than the room's.
+pub fn fixture_with_tree(bsp: &tags::collision::Bsp) -> Vec<u8> {
+    let blocks = META + (SBSP + SBSP_COLLISION_AT) as u32;
+    let encoded = bsp.encode_blocks(blocks);
+    let size = SBSP_SIZE.max(SBSP_COLLISION_AT + encoded.len());
     let mut b = fixture();
+    let held = 0x2000;
+    if SBSP + size > held {
+        let more = (SBSP + size - held).next_multiple_of(0x200);
+        b = at_end(b);
+        b.resize(b.len() + more, 0);
+        let len = b.len() as u32;
+        for (o, v) in [(8, len), (0x18, (held + more) as u32), (0x1c, (held + more) as u32)] {
+            put(&mut b, o, v);
+        }
+    }
     let mut names = NAMES.to_vec();
     names.extend(b"levels\\test\\room\0");
     tag_names(&mut b, &names);
     let mut classes = CLASSES.to_vec();
     classes.push(*b"sbsp");
     let mut payloads = PAYLOADS.to_vec();
-    payloads.push((SBSP, SBSP_SIZE));
+    payloads.push((SBSP, size));
     tag_index(&mut b, &classes, &payloads);
     // The structure BSP: an empty root but for its collision block.
     let root = META_FILE + SBSP;
-    let blocks = META + (SBSP + SBSP_COLLISION_AT) as u32;
     let field = tags::pathfinding::SBSP_COLLISION_FIELD;
     put(&mut b, root + field, 1);
     put(&mut b, root + field + 4, blocks);
-    let encoded = collision_room(ROOM_AT).encode_blocks(blocks);
-    assert!(SBSP_COLLISION_AT + encoded.len() <= SBSP_SIZE);
     let at = root + SBSP_COLLISION_AT;
     b[at..at + encoded.len()].copy_from_slice(&encoded);
     // The scenario names it: tag reference at +0x10, no lightmap.
@@ -830,6 +846,20 @@ pub fn fixture_with_collision() -> Vec<u8> {
     put(&mut b, e + 0x18, u32::MAX);
     put(&mut b, e + 0x1c, u32::MAX);
     b
+}
+
+/// A collision tree `depth` nodes deep with no surface: a chain, each node
+/// with a leaf behind it and the next node in front.
+pub fn collision_chain(depth: usize) -> tags::collision::Bsp {
+    use tags::collision::{Bsp, Child, Leaf, Node3d, Plane};
+    let mut bsp = Bsp::default();
+    for k in 0..depth {
+        bsp.planes.push(Plane([1.0, 0.0, 0.0, k as f32]));
+        let front = if k + 1 < depth { Child::Node(k as u32 + 1) } else { Child::Leaf(depth as u32) };
+        bsp.nodes.push(Node3d { plane: k as u16, front, back: Child::Leaf(k as u32) });
+    }
+    bsp.leaves = vec![Leaf { flags: 0, ref_count: 0, first_ref: 0xffff }; depth + 1];
+    bsp
 }
 
 /// Where [`fixture_with_pathfinding`]'s pathfinding element and its
