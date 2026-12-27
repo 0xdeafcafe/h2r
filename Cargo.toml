@@ -251,7 +251,8 @@ opt-level = 2
 
 # What a New map's build and the Building tool spend their time in: the noise
 # of the ground's picture, the sky's dome (two million directions through the
-# air), a picture packed as DXT5, and hundreds of tries at a building. A
+# air), a picture packed as DXT5, a level's structures cut out and closed
+# (the four crates it goes through) and hundreds of tries at a building. A
 # minute and more each unoptimised.
 [profile.dev.package.forge-shapes]
 opt-level = 2
@@ -260,6 +261,14 @@ opt-level = 2
 [profile.dev.package.h1-assets]
 opt-level = 2
 [profile.dev.package.building-chunks]
+opt-level = 2
+[profile.dev.package.building-kit]
+opt-level = 2
+[profile.dev.package.level-read]
+opt-level = 2
+[profile.dev.package.mesh-edit]
+opt-level = 2
+[profile.dev.package.structure-pack]
 opt-level = 2
 
 # The tracer's proof test walks a million rays through the CPU BVH.
