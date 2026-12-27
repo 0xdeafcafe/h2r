@@ -67,6 +67,12 @@ impl Games {
                 if bar::centred(ui, size::BUTTON, || Button::new("games-look", LOOK.0, LOOK.1).off(off).show(ui)) {
                     ask = Some(Ask::Look);
                 }
+                if cx.app.content_scan_paused() {
+                    bar::next(ui);
+                    if bar::centred(ui, size::BUTTON, || Button::new("games-read-again", "Look again", "Lists the games in the folders already chosen").show(ui)) {
+                        ask = Some(Ask::Rescan);
+                    }
+                }
                 bar::gap(ui);
                 let need = if needs > 0 { format!("Need you {needs}") } else { "Need you".to_owned() };
                 let words = [("All", "Every game"), (need.as_str(), "Those that something went wrong with"), ("Ready", "Those with levels that open")];
@@ -218,8 +224,9 @@ impl Games {
             return feedback::empty(ui, "games-everything", Icon::Search, words, hint, act, room).then_some(Ask::Everything);
         }
         if cx.app.content_scanning() {
-            feedback::empty(ui, "games-looking", Icon::Disc, "Looking for your games", "The folder ick was given, and every place you added", None, room);
-            return None;
+            let act = Some(("Cancel", crate::app::activity::CANCEL_LIST));
+            return feedback::empty(ui, "games-looking", Icon::Disc, "Looking for your games", "The folder ick was given, and every place you added", act, room)
+                .then_some(Ask::CancelScan);
         }
         let act = cx.studio.dialogs.then_some(ADD);
         let hint = "The .iso of the Xbox disc, or the folder its .map files are in. It is read where it is, and not changed";
@@ -264,8 +271,9 @@ fn said(cx: &mut Cx<'_, '_>) -> Option<Ask> {
     let width = cx.room[0];
     if let Some(place) = cx.app.games_adding() {
         let about = format!("ick is finding out what is in {}.", place.display());
-        Banner { level: Meant::Info, words: "Looking at it", amount: "", bar: Some(None), about: &about, note: "", acts: &[] }.show(ui, width);
-        return None;
+        let acts = [Button::new("games-add-cancel", "Cancel", "Stops looking at this disc or folder")];
+        return Banner { level: Meant::Info, words: "Looking at it", amount: "", bar: Some(None), about: &about, note: "", acts: &acts }
+            .show(ui, width).map(|_| Ask::CancelScan);
     }
     if let Some(files) = cx.app.games_copying() {
         let words = format!("Looking for {files}");

@@ -124,7 +124,7 @@ With a level picked, U, S, ⏎ and ⌫ are for that level in Details too.
 | Green | Converted, the disc is not here | Its levels | Open |
 | Ring | Not converted | How many levels, that it is done once | Convert |
 | Amber | Some converted | How many of them | Convert |
-| Blue | Converting | The share, the level in progress, and how long is left | Open, for what is there |
+| Blue | Converting | The share, the level in progress, and how long is left | Cancel, or Open for a level that is ready |
 | Ring | Next | Which game is before it | Open, for what was there before |
 | Amber | From an older ick | How many open | Update |
 | Red | Some failed | Which, why, and what to do | Fix |
@@ -140,9 +140,10 @@ disc that was moved; the game is Ready then.
 
 ## Converting
 
-One conversion runs at a time and it can't stop part way, so another waits its
-turn (`Games::queue`). Every game stands on Halo 2's own files: when they were
-not made yet, they are made first.
+One conversion runs at a time (`Games::queue`). **Cancel** stops it at the
+next level or file boundary and keeps the units that are already complete.
+Each game uses the Halo 2 files prepared by the workspace. The status bar,
+Output and the Games page offer cancellation while there is work to stop.
 
 | Asked for | Converts |
 |---|---|

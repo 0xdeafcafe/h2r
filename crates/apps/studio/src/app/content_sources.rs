@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -110,6 +111,7 @@ pub struct Progress {
     pub starts: Vec<(String, Instant)>,
     /// Set when the job ends: `Ok` with its closing lines, or why it failed.
     pub finished: Option<Result<Vec<String>, String>>,
+    pub cancelled: bool,
 }
 
 enum Ask {
@@ -121,6 +123,13 @@ enum Ask {
 struct Watch {
     found: Receiver<Found>,
     ask: Sender<Ask>,
+    cancelled: Arc<AtomicBool>,
+}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        self.cancelled.store(true, Ordering::Relaxed);
+    }
 }
 
 /// The disc folder's sources (`App::content`).
@@ -146,6 +155,7 @@ pub struct ContentSources {
     open_after: Option<OpenWith>,
     /// A look was asked for ([`App::content_rescan`]) and has not landed.
     rescanning: bool,
+    scan_paused: bool,
 }
 
 /// What was read of the level `map` of the source of `game` at `path`.
@@ -209,23 +219,33 @@ fn holds(s: &Source, map: &str, stem: &str) -> bool {
 
 /// The worker: look now, then every [`RESCAN`], and send a look whose
 /// fingerprint differs from the last one sent (or when asked).
-fn watch(mut folder: PathBuf, mut places: Places, data: PathBuf, ask: Receiver<Ask>, found: Sender<Found>) {
+fn watch(mut folder: PathBuf, mut places: Places, data: PathBuf, ask: Receiver<Ask>, found: Sender<Found>, cancelled: Arc<AtomicBool>) {
     let mut last = None;
     let mut force = true;
-    loop {
+    while !cancelled.load(Ordering::Relaxed) {
         let began = Instant::now();
         let snapshot = Arc::new(Snapshot::gather_with(&folder, None, &places.added, &places.away));
+        if cancelled.load(Ordering::Relaxed) {
+            return;
+        }
         let folder_error = std::fs::read_dir(&folder).err().map(|e| e.kind());
         let gone: Vec<PathBuf> = places.added.iter().filter(|p| !p.exists()).cloned().collect();
         let fp = (snapshot.scan.fingerprint(), folder_error, gone.clone());
         if force || last.as_ref() != Some(&fp) {
             let ark = ark_install::Ark::from_snapshot(snapshot.clone(), data.clone());
-            let states = Kind::ALL.map(|k| (k, ark.state(k))).to_vec();
+            let mut states = Vec::new();
+            for kind in Kind::ALL {
+                if cancelled.load(Ordering::Relaxed) {
+                    return;
+                }
+                states.push((kind, ark.state(kind)));
+            }
             let look = Found { snapshot, states, folder_error, places: places.clone(), gone, began };
             if found.send(look).is_err() {
                 return;
             }
             last = Some(fp);
+            crate::api::server::wake();
         }
         force = false;
         match ask.recv_timeout(RESCAN) {
@@ -255,6 +275,8 @@ impl App {
         self.imports.home_rows = None;
         self.content.found = None;
         self.content.folder = Some(folder.clone());
+        self.content.scan_paused = false;
+        self.content.rescanning = true;
         if let Some(w) = &self.content.watch
             && w.ask.send(Ask::Folder(folder)).is_err()
         {
@@ -264,26 +286,39 @@ impl App {
 
     /// Look in `places` too from now on.
     pub(super) fn set_content_places(&mut self, places: Places) {
-        if let Some(w) = &self.content.watch
-            && w.ask.send(Ask::Places(places)).is_ok()
-        {
-            self.content.rescanning = true;
+        self.content.scan_paused = false;
+        self.content.rescanning = true;
+        if let Some(w) = &self.content.watch {
+            let _ = w.ask.send(Ask::Places(places));
         }
     }
 
     /// Ask the worker to look at the folder again now (Games' **Look
     /// again**); its look replaces the last one when it lands.
     pub fn content_rescan(&mut self) {
-        if let Some(w) = &self.content.watch
-            && w.ask.send(Ask::Rescan).is_ok()
-        {
-            self.content.rescanning = true;
+        self.content.scan_paused = false;
+        self.content.rescanning = self.content_folder().is_some();
+        if let Some(w) = &self.content.watch {
+            let _ = w.ask.send(Ask::Rescan);
         }
+    }
+
+    /// Discard the unread listing and keep the last complete one.
+    pub(crate) fn cancel_content_scan(&mut self) {
+        self.content.watch = None;
+        self.content.rescanning = false;
+        self.content.scan_paused = true;
+        self.cancel_games_add();
+        self.info("Game listing cancelled");
+    }
+
+    pub(crate) fn content_scan_paused(&self) -> bool {
+        self.content.scan_paused
     }
 
     /// A look at the folder is on its way: the first one, or one asked for.
     pub fn content_scanning(&self) -> bool {
-        self.content.rescanning || (self.content.found.is_none() && self.content_folder().is_some())
+        !self.content.scan_paused && (self.content.rescanning || (self.content.found.is_none() && self.content_folder().is_some()))
     }
 
     /// Show `found` as the last look at the folder (tests).
@@ -318,22 +353,25 @@ impl App {
     /// Between frames: start the worker the first time, take its looks, and
     /// look again once an install has ended.
     pub fn poll_content(&mut self) {
-        if self.content.watch.is_none()
+        if !self.content.scan_paused && self.content.watch.is_none()
             && let Some(folder) = self.content_folder()
         {
             let (ask_tx, ask_rx) = mpsc::channel();
             let (found_tx, found_rx) = mpsc::channel();
             let data = self.data_root();
             let places = self.games.places();
+            let cancelled = Arc::new(AtomicBool::new(false));
+            let worker = Arc::clone(&cancelled);
             let started = std::thread::Builder::new()
                 .name("studio-content".into())
-                .spawn(move || watch(folder, places, data, ask_rx, found_tx));
+                .spawn(move || watch(folder, places, data, ask_rx, found_tx, worker));
             match started {
-                Ok(_) => self.content.watch = Some(Watch { found: found_rx, ask: ask_tx }),
+                Ok(_) => self.content.watch = Some(Watch { found: found_rx, ask: ask_tx, cancelled }),
                 Err(e) => {
                     self.error(format!("content: could not start the folder scan: {e}"));
                     // Not again every frame.
-                    self.content.folder = Some(PathBuf::new());
+                    self.content.rescanning = false;
+                    self.content.scan_paused = true;
                 }
             }
         }
@@ -341,7 +379,7 @@ impl App {
         if let Some(w) = &self.content.watch {
             while let Ok(look) = w.found.try_recv() {
                 // A look at the folder before a switch is dropped.
-                if self.content.folder.as_ref().is_none_or(|f| *f == look.folder) {
+                if self.content.folder.as_ref().is_none_or(|f| *f == look.folder) && look.places == self.games.places() {
                     self.content.found = Some(Arc::new(look));
                     landed = true;
                 }
@@ -365,12 +403,17 @@ impl App {
         if let Some((source, result)) = ended {
             self.imports_forget();
             self.content.install = None;
+            let cancelled = result.as_ref().err().is_some_and(|why| why == ark_install::CANCELLED);
             let after = self.content.open_after.take();
             if let Some(open) = after {
                 match &result {
                     Ok(_) => self.run_action(open.action()),
+                    Err(_) if cancelled => {}
                     Err(why) => self.error(format!("{source}: the import failed ({why}), so the level did not open")),
                 }
+            }
+            if cancelled {
+                self.info("Conversion cancelled. Finished levels are kept");
             }
             self.other_games_installed(&source, result.as_ref().err().map(String::as_str));
             self.games_converted(&source, result.is_ok());
@@ -598,7 +641,7 @@ impl App {
         let Some(found) = self.content() else {
             return json!({
                 "folder": self.content_folder(),
-                "scanning": self.content_folder().is_some(),
+                "scanning": self.content_scanning(),
                 "sources": [],
                 "unknown": [],
             });
@@ -633,7 +676,7 @@ impl App {
             .collect();
         json!({
             "folder": found.folder,
-            "scanning": false,
+            "scanning": self.content_scanning(),
             "fingerprint": format!("{:016x}", found.scan.fingerprint()),
             "sources": sources,
             "unknown": unknown,
@@ -715,7 +758,7 @@ impl App {
     pub(crate) fn set_content_for_shot(&mut self, found: Found) {
         let (ask, _) = mpsc::channel();
         let (_, look) = mpsc::channel();
-        self.content.watch = Some(Watch { found: look, ask });
+        self.content.watch = Some(Watch { found: look, ask, cancelled: Arc::default() });
         self.set_content_for_test(found);
     }
 
@@ -724,7 +767,7 @@ impl App {
     pub(crate) fn listen_for_rescan(&mut self) -> impl Fn() -> bool + use<> {
         let (ask, requests) = mpsc::channel();
         let (_, found) = mpsc::channel();
-        self.content.watch = Some(Watch { found, ask });
+        self.content.watch = Some(Watch { found, ask, cancelled: Arc::default() });
         move || matches!(requests.try_recv(), Ok(Ask::Rescan))
     }
 

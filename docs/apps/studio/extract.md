@@ -64,6 +64,8 @@ pick ──► Options ──► App::extract_plan_item ──► files it would
    has a row for the run and how far it is, and the status bar shows it
    (`App::extract_progress`, [activity.md](activity.md)). A press there
    opens this page, and a press on the page's own cell opens Output.
+   **Cancel** clears the remaining queue and discards an unfinished
+   structure result. The files of tags already written stay in place.
    **Written** lists each tag with its files, or why it has none. A file
    pressed is shown in the Finder.
 4. **Paths.** A tag writes under its own path in the output folder:

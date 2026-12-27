@@ -57,7 +57,7 @@ impl Cell {
 }
 
 /// The cells of the work under way: its bar, its name, how much is done
-/// and how many more run; and **Cancel** while a level opens.
+/// and how many more run, with **Cancel** when the first can stop.
 fn work_cells(tasks: &[Task]) -> Vec<Cell> {
     let Some(lead) = tasks.first() else { return Vec::new() };
     let mut words = lead.name.clone();
@@ -76,8 +76,9 @@ fn work_cells(tasks: &[Task]) -> Vec<Cell> {
         })
         .collect();
     let mut cells = vec![Cell { work: Some(lead.amount.share()), ..Cell::new(Does::Work, "status-work", words, tip.join("\n")) }];
-    if lead.key == "open" {
-        cells.push(Cell { icon: Some(Icon::Close), ..Cell::new(Does::Cancel, "world-load-cancel", "Cancel", format!("Stops {}", lead.line())) });
+    if let Some(tip) = lead.cancel {
+        let id = if lead.key == "open" { "world-load-cancel" } else { "status-work-cancel" };
+        cells.push(Cell { icon: Some(Icon::Close), ..Cell::new(Does::Cancel, id, "Cancel", tip) });
     }
     cells
 }
@@ -174,7 +175,11 @@ impl Studio {
                     app.show_work(lead);
                 }
             }
-            Some(Does::Cancel) => app.cancel_load(),
+            Some(Does::Cancel) => {
+                if let Some(lead) = tasks.first() {
+                    app.cancel_work(lead);
+                }
+            }
             Some(Does::Error) => {
                 self.console.open_log();
                 self.show_drawer = Some(Drawer::Console);
@@ -201,7 +206,7 @@ mod tests {
     use crate::headless::{Headless, ONE_CONTEXT};
 
     fn task(key: &str, name: &str, amount: Amount) -> Task {
-        Task { key: key.into(), name: name.into(), step: String::new(), amount, job: None }
+        Task { key: key.into(), name: name.into(), step: String::new(), amount, job: None, cancel: (key == "open").then_some("Stops opening it") }
     }
 
     #[test]

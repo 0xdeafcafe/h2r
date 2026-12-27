@@ -97,6 +97,8 @@ enum Ask {
     Add,
     /// Pick a folder to look in.
     Look,
+    CancelScan,
+    Rescan,
     Pick(String),
     /// Pick a level of the game that is picked, or none.
     Level(Option<String>),
@@ -108,6 +110,7 @@ enum Ask {
     Start(String, String),
     /// Convert this much of it.
     Convert(String, What),
+    CancelConversion(String),
     /// Delete these levels of it, or ask which.
     Delete(String, Vec<String>),
     /// Have back what was deleted of it, or this one level.
@@ -345,6 +348,8 @@ impl Games {
             }
             Ask::Look if picker => look_in(cx.app),
             Ask::Look => {}
+            Ask::CancelScan => cx.app.cancel_content_scan(),
+            Ask::Rescan => cx.app.content_rescan(),
             Ask::Pick(id) => {
                 cx.app.games_pick(&id);
                 self.go = true;
@@ -369,6 +374,11 @@ impl Games {
                 }
                 if let Err(why) = cx.app.games_convert(&id, what) {
                     cx.app.games.said = Some(crate::app::games::Said::Refused(why));
+                }
+            }
+            Ask::CancelConversion(id) => {
+                if let Err(why) = cx.app.games_cancel_conversion(&id) {
+                    cx.app.error(why);
                 }
             }
             Ask::Delete(id, stems) => self.delete(cx, id, stems),

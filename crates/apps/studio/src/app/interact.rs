@@ -2483,3 +2483,26 @@ mod tests {
         assert!(App::placements_layer(&spawn, LayerId::Structure).is_err());
     }
 }
+
+#[cfg(feature = "native")]
+impl App {
+    /// Route every Cancel button to the operation its progress describes.
+    pub(crate) fn cancel_work(&mut self, task: &super::activity::Task) {
+        if task.cancel.is_none() {
+            return;
+        }
+        match task.key.as_str() {
+            "open" => self.cancel_load(),
+            "disc" => self.cancel_workspace_extract(),
+            "games-scan" => self.cancel_content_scan(),
+            "extract" => self.cancel_extract(),
+            _ => {
+                if let Some(job) = task.job
+                    && let Err(why) = self.jobs.stop(job)
+                {
+                    self.error(why);
+                }
+            }
+        }
+    }
+}

@@ -361,6 +361,22 @@ fn a_folder_dropped_on_the_page_is_one_more_game() {
 }
 
 #[test]
+fn cancelling_a_disc_listing_keeps_the_games_already_listed() {
+    page("games-drop-cancel", three(), |h, app, ids| {
+        let folder = crate::app::games::tests::custom_edition(&app.data_root().join("dropped"), &["timberland"]);
+        app.take_file(folder);
+        frames(h, app, 2);
+        assert!(app.content_scanning());
+        assert!(has(h, "###games-add-cancel"));
+        press(h, app, "###games-add-cancel", Button::Left);
+        assert!(!app.content_scanning());
+        assert!(app.games_adding().is_none());
+        assert!(has(h, "###games-read-again"));
+        assert!(has(h, &format!("###games-row-{}", ids[0])));
+    });
+}
+
+#[test]
 fn in_a_narrow_window_the_details_are_under_the_list() {
     let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let mut h = Headless::new([700.0, 780.0], 1.0).unwrap();
