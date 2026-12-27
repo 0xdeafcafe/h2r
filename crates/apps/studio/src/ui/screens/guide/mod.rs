@@ -115,7 +115,7 @@ impl Guide {
             return;
         }
         let once = |key| ui.is_key_pressed_with_repeat(key, false);
-        if once(Key::Escape) {
+        if crate::ui::interact::page_escape(ui) {
             if let Err(why) = cx.app.open_page(LinkPage::Home.key()) {
                 cx.app.error(why);
             }

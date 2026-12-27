@@ -292,8 +292,11 @@ and, for several things, a count.
   the left, the right, below that and the foot, **⌥0** to the document and
   **⌥F6** to the next of them.
 - **Space** switches or selects. **Return** opens or commits. **Escape** backs
-  out one step: the drag, the edit, the popup, the selection. Hiding the
-  keyboard ring lets the same press reach the page.
+  out of the active drag, edit, popup or selection. Hiding the ring and
+  returning the keyboard from a side pane to the document happen on the
+  same press as the page action. Closing a whole page requires the
+  document to have the keyboard (`interact::pane_escape` and
+  `interact::page_escape`).
 - Typing in a list jumps to the name. **F2** edits a focused, editable
   name through `kit::rename`. **Return** keeps the draft and **Escape**
   restores the saved name.
