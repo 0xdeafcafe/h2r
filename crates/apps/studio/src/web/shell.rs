@@ -173,6 +173,7 @@ pub enum Incoming {
     /// which File > Continue opens, or none.
     Remembered(Option<String>),
     DiscStorage(super::start::DiscStorage),
+    DiscNote(String),
     /// A file of the tools' own that the page kept from the last visit.
     Kept { path: String, bytes: Vec<u8> },
     /// Something could not be read or written.
@@ -459,6 +460,7 @@ impl WebStudio {
             Incoming::Dropped { name, bytes } => self.editor.sound_dropped(&name, &bytes),
             Incoming::Remembered(name) => self.editor.start_mut().remembered = name,
             Incoming::DiscStorage(storage) => self.editor.start_mut().disc_storage = storage,
+            Incoming::DiscNote(why) => self.say(Tone::Info, why),
             Incoming::Kept { path, bytes } => match self.kept.put_back(&self.files, &path, &bytes) {
                 Ok(()) => self.editor.files_came_back(),
                 Err(why) => self.say(Tone::Bad, format!("{path} did not come back from the last visit: {why}")),

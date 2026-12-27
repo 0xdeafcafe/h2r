@@ -41,6 +41,7 @@ export type HostEvent =
   | { kind: "dropped"; name: string; bytes: Uint8Array }
   | { kind: "remembered"; name: string | null }
   | { kind: "discStorage"; data: string }
+  | { kind: "discNote"; text: string }
   | { kind: "kept"; path: string; bytes: Uint8Array }
   | { kind: "failed"; why: string };
 

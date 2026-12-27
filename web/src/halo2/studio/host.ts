@@ -17,6 +17,7 @@ import type { DiscFile, DocLaid, DocOpened, DocPatched, DocSaved, DocSummed, Fil
 import { canRemember, pickFolder, pickIso } from "../remember";
 import { browserDisc, readChoice, type DiscChoice } from "../browserDisc";
 import { pick } from "../files";
+import { droppedFiles, gameFolder, hasFolderPaths, missingFromFolder } from "../gameFolder";
 import type { MapReport } from "../report";
 import { buildings, stopCut } from "./buildings";
 import { keep, kept as keptFiles } from "./kept";
@@ -75,11 +76,17 @@ async function openFiles(files: File[], name: string) {
   stopBuild();
   forgetLevels();
   stopXbox();
+  const folder = hasFolderPaths(files) ? gameFolder(files) : null;
+  if (folder?.image) files = [folder.image];
+  else if (folder) files = folder.files;
+  const note = folder && pick(files).kind !== "iso"
+    ? missingFromFolder(folder.missing)
+    : folder ? [missingFromFolder(folder.missing), folder.note].filter(Boolean).join(" ") : "";
   opened = await open(files, (p) => {
     if (p.step === "maps" && p.current) push({ kind: "reading", name: `${name}: ${p.current} (${p.done + 1} of ${p.total})` });
   });
   const source = pick(files);
-  storage.offer(source.kind === "iso" ? source.image : null);
+  storage.offer(source.kind === "iso" && !folder?.missing.length ? source.image : null);
   showStorage();
   maps = opened.report.maps;
   current = null;
@@ -87,6 +94,7 @@ async function openFiles(files: File[], name: string) {
   laid = null;
   made = null;
   queue.push(...hostEvents(name, opened.report));
+  if (note) push({ kind: "discNote", text: note });
 }
 
 /** The package Studio hands over, its files out of `bytes`. */
@@ -341,6 +349,7 @@ function input(accept: string, folder: boolean): Promise<File[]> {
     if (accept) el.accept = accept;
     if (folder) el.webkitdirectory = true;
     el.onchange = () => ok([...(el.files ?? [])]);
+    el.oncancel = () => ok([]);
     el.click();
   });
 }
@@ -502,15 +511,22 @@ function listenForDrops(target: EventTarget) {
   });
   target.addEventListener("drop", (e) => {
     e.preventDefault();
-    const files = [...((e as DragEvent).dataTransfer?.files ?? [])];
-    const own = droppedOwn(files);
-    if (own.length > 0) {
-      dropOwn(own).catch(fail);
-      return;
-    }
-    const r = routeDrop(files);
-    if ("why" in r) push({ kind: "failed", why: r.why });
-    else openFiles(r.files, nameOf(r.files)).catch(fail);
+    const turn = ++discTurn;
+    void droppedFiles((e as DragEvent).dataTransfer).then(async ({ files }) => {
+      if (turn !== discTurn || !files.length) return;
+      if (hasFolderPaths(files)) {
+        await openFiles(files, folderName(files));
+        return;
+      }
+      const own = droppedOwn(files);
+      if (own.length > 0) {
+        await dropOwn(own);
+        return;
+      }
+      const r = routeDrop(files);
+      if ("why" in r) push({ kind: "failed", why: r.why });
+      else await openFiles(r.files, nameOf(r.files));
+    }).catch(fail);
   });
 }
 

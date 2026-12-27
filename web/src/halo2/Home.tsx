@@ -24,7 +24,8 @@ import { IDLE_SECONDS, inRoom, leaveBy, phaseOf, viewSeat, wheelStep, type Phase
 import { BACK_KEYS, listNav } from "./nav";
 import { headOf, identifyIso, open, type Opened, type Progress } from "./disc";
 import { HEAD_LEN, sortFolder, type Found } from "./discFolder";
-import { pathOf, pick } from "./files";
+import { pick } from "./files";
+import { droppedFiles, gameFolder, hasFolderPaths, missingFromFolder } from "./gameFolder";
 import { browserDisc, readChoice, type DiscChoice } from "./browserDisc";
 import { canBoot, check } from "./report";
 import { roomLaunch } from "./liftedRun";
@@ -501,7 +502,7 @@ export function Home(props: { where: Accessor<Where> }) {
 
   /** A folder's other things, offered before Halo 2 boots (discFolder.ts):
    * each one picked or skipped, and what boots once answered. */
-  type Offer = { found: Found<File>[]; picked: Set<string>; boots: File[]; what: string; of: DiscId | null };
+  type Offer = { found: Found<File>[]; picked: Set<string>; boots: File[]; what: string; of: DiscId | null; note: string };
   const [offer, setOffer] = createSignal<Offer | null>(null, { equals: false });
   /** What the remembered folder's last boot took from it, by path; null when never asked. */
   const PICKS_KEY = (of: DiscId) => `h2r-folder-picks:${of.name}`;
@@ -527,7 +528,7 @@ export function Home(props: { where: Accessor<Where> }) {
     const taken = all ? o.found.filter((x) => !x.why && o.picked.has(x.path)) : [];
     if (o.of) keepPicks(o.of, taken.map((x) => x.path));
     takeFound(taken);
-    void take(o.boots, o.what, o.of, true);
+    void take(o.boots, o.what, o.of, true, o.note);
   }
   function offerItems(o: Offer): Item[] {
     const n = o.found.filter((x) => !x.why && o.picked.has(x.path)).length;
@@ -550,17 +551,19 @@ export function Home(props: { where: Accessor<Where> }) {
   /** `files` in, then the game up. `of` is the remembered disc they are,
    * whose record keeps how the boot went (bootMark.ts); null for a disc
    * dropped or opened with the plain input. */
-  async function take(files: File[], what: string, of: DiscId | null = null, sorted = false) {
+  async function take(files: File[], what: string, of: DiscId | null = null, sorted = false, folderNote = "") {
     if (!files.length || busy()) return;
-    discTurn++;
+    const turn = ++discTurn;
     // A folder: sorted first (discFolder.ts). Halo 2 boots; what else it
     // holds is offered, or, for the remembered folder, what was taken before.
-    if (!sorted && files.some((f) => pathOf(f).includes("/"))) {
+    if (!sorted && hasFolderPaths(files)) {
       setBusy("Looking through the folder");
       setFailure(null);
       let s;
+      let folder;
       try {
-        s = await sortFolder(files, identifyIso, (f) => headOf(f, HEAD_LEN));
+        folder = gameFolder(files);
+        s = await sortFolder(folder.files, identifyIso, (f) => headOf(f, HEAD_LEN));
       } catch (e) {
         setBusy(null);
         fail("read", (e as Error).message);
@@ -568,18 +571,20 @@ export function Home(props: { where: Accessor<Where> }) {
       } finally {
         setBusy(null);
       }
+      if (turn !== discTurn || gone) return;
       const h2 = s.halo2;
-      if (!h2) {
-        fail("read", "That folder has no Halo 2 disc image and no Halo 2 game folder (default.xbe with mainmenu.map).");
+      if (h2?.kind !== "iso" && (!folder.image || folder.missing.length)) {
+        fail("read", missingFromFolder(folder.missing) || "That folder has no Halo 2 disc image or game files.");
         return;
       }
-      const boots = h2.kind === "iso" ? [h2.image] : h2.kind === "folder" ? [...(h2.xbe ? [h2.xbe] : []), ...h2.maps, ...h2.fonts] : [];
+      const boots = h2?.kind === "iso" ? [h2.image] : [folder.image!];
+      if (h2?.kind !== "iso") folderNote = folder.note;
       const rest = s.found;
       const before = of ? keptPicks(of) : null;
       if (before) {
         takeFound(rest.filter((x) => !x.why && before.includes(x.path)));
       } else if (rest.length) {
-        setOffer({ found: rest, picked: new Set(rest.filter((x) => !x.why).map((x) => x.path)), boots, what, of });
+        setOffer({ found: rest, picked: new Set(rest.filter((x) => !x.why).map((x) => x.path)), boots, what, of, note: folderNote });
         nav.setSel(0);
         return;
       }
@@ -588,7 +593,7 @@ export function Home(props: { where: Accessor<Where> }) {
     const id = ++readId;
     setIdle(false);
     setFailure(null);
-    setNote("");
+    setNote(folderNote);
     installView.reset();
     setBusy(what);
     setProg(null);
@@ -604,7 +609,7 @@ export function Home(props: { where: Accessor<Where> }) {
     try {
       const disc = await open(files, setProg);
       if (id !== readId) return;
-      setOpened(disc);
+      setOpened(folderNote ? { ...disc, intro: null } : disc);
       const source = pick(files);
       storage.offer(source.kind === "iso" ? source.image : null);
       showStorage();
@@ -1324,11 +1329,16 @@ export function Home(props: { where: Accessor<Where> }) {
         e.preventDefault();
         dragDepth = 0;
         setDrag(false);
-        if (inRoom(phase())) void take([...(e.dataTransfer?.files ?? [])], "Reading what you dropped");
+        if (inRoom(phase())) {
+          const turn = ++discTurn;
+          void droppedFiles(e.dataTransfer).then(({ files }) => {
+            if (turn === discTurn && !gone) return take(files, "Reading what you dropped");
+          }).catch((error: Error) => { if (turn === discTurn) fail("read", error.message); });
+        }
       }}
     >
       <canvas ref={canvas} class="land-room" classList={{ ready: live() }} aria-hidden="true" />
-      <Show when={drag()}><p class="land-drop-message">Drop your Halo 2 ISO</p></Show>
+      <Show when={drag()}><p class="land-drop-message">Drop your Halo 2 ISO or game folder</p></Show>
       <div class="land-shade" aria-hidden="true" />
       <div ref={tvHost} class="land-tv-dialog" />
       <Show when={!report() && shown() !== "full" && !onTube() && DEMO !== "boot" && DEMO !== "launch" && !(DEMO === "quit" && opened()) && !introHolds(intro())}>
@@ -1421,6 +1431,10 @@ export function Home(props: { where: Accessor<Where> }) {
             </button>
           )}
         </Show>
+        <Show when={inRoom(phase()) && !driving()}>
+          <button type="button" class="land-music" onClick={() => void choose(pickIso, isoInput, "Reading the disc image")}>Open disc image</button>
+          <button type="button" class="land-music" onClick={() => void choose(pickFolder, dirInput, "Reading the game folder")}>Open game folder</button>
+        </Show>
         <Show when={discStorage().keep}>
           {(label) => <button type="button" class="land-music" onClick={() => void storage.keep(showStorage)}>{label()}</button>}
         </Show>
@@ -1448,13 +1462,13 @@ export function Home(props: { where: Accessor<Where> }) {
           />
         )}
       </For>
-      <input ref={isoInput} type="file" accept=".iso,.xiso" hidden onChange={(e) => void take([...(e.currentTarget.files ?? [])], "Reading the disc image")} />
+      <input ref={isoInput} type="file" accept=".iso,.xiso" hidden onChange={(e) => { void take([...(e.currentTarget.files ?? [])], "Reading the disc image"); e.currentTarget.value = ""; }} />
       <input
         ref={(el) => { dirInput = el; el.setAttribute("webkitdirectory", ""); }}
         type="file"
         multiple
         hidden
-        onChange={(e) => void take([...(e.currentTarget.files ?? [])], "Reading the game folder")}
+        onChange={(e) => { void take([...(e.currentTarget.files ?? [])], "Reading the game folder"); e.currentTarget.value = ""; }}
       />
     </main>
   );

@@ -5,12 +5,12 @@
 // record also keeps how the disc's last boot went (./bootMark.ts): a disc
 // whose boot broke is not started by itself again.
 
-import { isFont } from "./files";
+import { folderFiles, type DiscHandle } from "./gameFolder";
 import { sameDisc, type DiscId, type Marked } from "./bootMark";
 import type { KeptImage } from "./discCopy";
 import type { ExtraKind } from "./extraDiscs";
 
-type Handle =FileSystemFileHandle | FileSystemDirectoryHandle;
+type Handle = DiscHandle;
 
 interface PickerWindow {
   showOpenFilePicker?(o?: object): Promise<FileSystemFileHandle[]>;
@@ -139,7 +139,7 @@ export async function pickIso(): Promise<File[]> {
 export async function pickFolder(): Promise<File[]> {
   const h = await w.showDirectoryPicker!({ id: "h2r-folder" });
   await keep({ kind: "folder", name: h.name, handle: h });
-  return filesIn(h);
+  return folderFiles(h);
 }
 
 /** Ask the browser to let the page read the remembered disc again; true when
@@ -161,26 +161,7 @@ export async function reopen(r: Remembered, ask: boolean): Promise<File[] | null
     }
   }
   if (r.handle.kind === "file") return [await r.handle.getFile()];
-  return filesIn(r.handle);
-}
-
-/** A folder's disc files (.xbe, .map, .iso, and everything in a fonts
- * folder), with their paths from the folder, a few levels deep. */
-async function filesIn(dir: FileSystemDirectoryHandle, prefix = dir.name, depth = 0): Promise<File[]> {
-  const out: File[] = [];
-  const entries = (dir as unknown as { values(): AsyncIterable<Handle> }).values();
-  for await (const h of entries) {
-    const path = `${prefix}/${h.name}`;
-    if (h.kind === "directory") {
-      if (depth < 3) out.push(...(await filesIn(h, path, depth + 1)));
-    } else if (/\.(xbe|map|iso|xiso)$/i.test(h.name) || isFont({ name: h.name, webkitRelativePath: path })) {
-      const f = await h.getFile();
-      // files.ts reads the path from webkitRelativePath, as a folder input sets it.
-      Object.defineProperty(f, "webkitRelativePath", { value: path });
-      out.push(f);
-    }
-  }
-  return out;
+  return folderFiles(r.handle);
 }
 
 // The other discs (extraDiscs.ts): one remembered record a kind, in their

@@ -216,6 +216,7 @@ fn incoming(e: &JsValue) -> Option<Incoming> {
             }
         }
         "remembered" => Incoming::Remembered(field(e, "name").as_string()),
+        "discNote" => Incoming::DiscNote(string(e, "text")),
         "discStorage" => Incoming::DiscStorage(serde_json::from_str(&string(e, "data")).ok()?),
         "kept" => Incoming::Kept { path: string(e, "path"), bytes: field(e, "bytes").dyn_into::<Uint8Array>().ok()?.to_vec() },
         "failed" => Incoming::Failed(string(e, "why")),
