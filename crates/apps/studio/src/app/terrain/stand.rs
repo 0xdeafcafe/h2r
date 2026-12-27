@@ -229,8 +229,10 @@ brushes:
         let size = |at, blocks| ground_edit::Resize { at, blocks };
         let things = |app: &mut App, to| app.desk_mut().terrain_loses(to).unwrap().things;
         assert_eq!(things(&mut app, size([-1, -1], [3, 2])), 0, "larger, nothing goes");
-        // The weapon is at the corner the four blocks share, which any keeps.
-        assert_eq!(things(&mut app, size([-1, -1], [1, 1])), things(&mut app, size([0, 0], [1, 1])));
+        // Either block keeps the weapon at the shared corner. Only the
+        // north-east block also keeps the fixture's netgame equipment.
+        assert_eq!(things(&mut app, size([-1, -1], [1, 1])), 1);
+        assert_eq!(things(&mut app, size([0, 0], [1, 1])), 0);
         let (field, value) = ("position".to_owned(), Value::Vec3([-3.0, -3.0, 0.05]));
         let before = things(&mut app, size([0, -1], [1, 2]));
         app.dispatch(Action::SetField { block: BlockKind::Weapons, index: 0, field, value, merge: None });

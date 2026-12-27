@@ -659,8 +659,13 @@ fn a_caves_handles_change_it_and_an_older_ones_are_a_step_of_their_own() {
     app.desk_mut().terrain_adjust(Which::Wide, [wall[0] + 0.5, wall[1], wall[2]]).unwrap();
     assert_eq!((caves(&app)[0].width, steps(&app).len()), (4.0, 1), "the same step");
     let end = at(&app, Which::End);
-    app.desk_mut().terrain_adjust(Which::End, [end[0] + 2.0, end[1], end[2]]).unwrap();
-    assert_eq!((caves(&app)[0].path.last().unwrap()[0], steps(&app).len()), (-10.0, 1));
+    let widened = caves(&app);
+    let why = app.desk_mut().terrain_adjust(Which::End, [end[0] + 2.0, end[1], end[2]]).unwrap_err();
+    assert!(why.contains("bends too tightly"), "{why}");
+    assert_eq!((caves(&app), steps(&app).len()), (widened, 1));
+    app.desk_mut().terrain_adjust(Which::End, [end[0], end[1] + 2.0, end[2]]).unwrap();
+    let [x, y, _] = *caves(&app)[0].path.last().unwrap();
+    assert_eq!(([x, y], steps(&app).len()), ([-12.0, 10.0], 1));
 
     drag(&mut app, &way([16.0, -20.0], [16.0, 8.0]), NONE);
     assert_eq!(app.terrain.cave().unwrap().id, "cave-2");
