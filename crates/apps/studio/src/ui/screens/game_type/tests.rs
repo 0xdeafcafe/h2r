@@ -94,3 +94,17 @@ fn where_save_writes_is_said() {
     let said = saves(&mut app);
     assert!(said.starts_with("Saves to") && said.contains("rules/slayer.rules"), "{said}");
 }
+
+#[test]
+fn map_setup_says_what_a_map_has_for_it_or_that_it_needs_nothing() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    for (starter, part) in [("Slayer", "rules-map-none"), ("Firefight", "firefight-off")] {
+        let mut app = opened(starter);
+        frames(&mut h, &mut app, 4);
+        click(&mut h, &mut app, "tools-game-type>###game-type-lens-2");
+        assert_eq!(lens(&app), Lens::MapSetup);
+        assert!(h.scene.items.iter().any(|i| i.label.contains(part)), "{starter}: {part}");
+        assert!(h.scene.find("tools-game-type>##rules-map-show").is_err(), "no level to show it on");
+    }
+}

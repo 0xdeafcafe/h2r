@@ -15,11 +15,9 @@ use crate::app::{Action, App, Doc, Surface};
 use crate::theme;
 use crate::viewport::Gpu;
 
-pub(crate) mod brush_lens;
 pub(crate) mod docking;
 mod sidebar;
 mod level_panel;
-pub(crate) mod plan_lens;
 pub(crate) mod rect;
 pub(crate) mod stage_lens;
 mod tag_actions;
@@ -661,21 +659,6 @@ impl Studio {
             window.build(|| {
                 super::films::draw(ui, app, gpu, &mut self.films, &mut self.map_list, &mut self.play.game_view, &self.fonts, &kind, &rest);
             });
-            return;
-        }
-        if let Bench::Link(link) = &bench
-            && let Address::Other { kind, rest } = &link.address
-            && kind == "brush" && link.lens == "primary"
-        {
-            brush_lens::window(ui, app, r, rest, &self.fonts);
-            return;
-        }
-        if let Bench::Link(link) = &bench
-            && let Address::Other { kind, rest } = &link.address
-            && kind == crate::app::plan_marks::KIND
-            && link.lens == "primary"
-        {
-            plan_lens::window(ui, app, r, rest, &self.fonts, self.dialogs);
             return;
         }
         let head_lines = match &bench {
