@@ -38,8 +38,8 @@ const AT: MethodDef = def(
 
 const NEW: MethodDef = def(
     m::TERRAIN_NEW,
-    "Lay a level ground sheet under the open level, to shape and paint. Without parameters it goes under all of the level, at its lowest. `at` is the lattice cell of its south-west block, `blocks` how many go east and north (a block is 32 world units, 256 at most in all), `z` its height. With `take_plate` it takes the place of the level's floor plate: it lies where that is, the plate goes, and the starts and items on it stand on the ground. It is written at once, to the map's own package for a map made by map.new and else to the package edits go to. REFUSED when the level has a sheet, unless `replace` is true: that throws the old one away and cannot be undone; and with `take_plate` when there is no plate",
-    r#"{"at?":"[integer,integer]","blocks?":"[integer,integer]","z?":"number","replace?":"boolean","take_plate?":"boolean"}"#,
+    "Lay a level ground sheet under the open level, to shape and paint. Without parameters it goes under all of the level, at its lowest. `at` is the lattice cell of its south-west block, `blocks` how many go east and north (a block is 32 world units, 256 at most in all), `z` its height. It wears `look` (grass_and_rock unless given): rock where it is steep, sand at the water and so on, with no paint; `none` leaves it plain. With `take_plate` it takes the place of the level's floor plate: it lies where that is, the plate goes, and the starts and items on it stand on the ground. It is written at once, to the map's own package for a map made by map.new and else to the package edits go to. REFUSED when the level has a sheet, unless `replace` is true: that throws the old one away and cannot be undone; and with `take_plate` when there is no plate",
+    r#"{"at?":"[integer,integer]","blocks?":"[integer,integer]","z?":"number","look?":"grass_and_rock|island|sand|desert|snow|forerunner_floor|none","replace?":"boolean","take_plate?":"boolean"}"#,
     STATE_RESULT,
     r#"{"at":[-2,-2],"blocks":[4,4],"z":0}"#,
 );
@@ -251,6 +251,11 @@ fn new(app: &mut App, p: &P) -> Reply {
     if app.terrain.busy() && app.terrain.opening().is_none() {
         return Err(refused("the ground is still changing"));
     }
+    let look = match p.opt_str("look")? {
+        None => Some(Look::FIRST),
+        Some("none") => None,
+        Some(name) => Some(named(name)?),
+    };
     let take = p.has("take_plate") && p.bool("take_plate")?;
     if take {
         app.terrain_see_plates().map_err(refused)?;
@@ -265,11 +270,21 @@ fn new(app: &mut App, p: &P) -> Reply {
         z: p.opt_f32("z")?.unwrap_or(first.z),
         steps: Vec::new(),
     };
+    let recipe = match look {
+        Some(look) => recipe.dressed(look).map_err(|e| invalid(e.to_string()))?,
+        None => recipe,
+    };
     app.desk_mut().terrain_lay(recipe).map_err(refused)?;
     if take {
         app.terrain_take_plates().map_err(refused)?;
     }
-    app.desk_mut().terrain_tick();
+    // Its one step, the look, may take a frame or two to be there.
+    for _ in 0..4 {
+        app.desk_mut().terrain_tick();
+        if app.terrain.opening().is_none() {
+            break;
+        }
+    }
     Ok(state(app))
 }
 
@@ -311,11 +326,13 @@ fn change(app: &mut App, p: &P) -> Reply {
     Ok(state(app))
 }
 
+fn named(name: &str) -> Result<Look, agent_proto::RpcError> {
+    serde_json::from_value(json!(name))
+        .map_err(|_| invalid(format!("look: grass_and_rock, island, sand, desert, snow or forerunner_floor, not {name:?}")))
+}
+
 fn look(app: &mut App, p: &P) -> Reply {
-    let name = p.str("look")?;
-    let look: Look = serde_json::from_value(json!(name))
-        .map_err(|_| invalid(format!("look: grass_and_rock, island, sand, desert, snow or forerunner_floor, not {name:?}")))?;
-    let missing = app.coat_look(look).map_err(refused)?;
+    let missing = app.coat_look(named(p.str("look")?)?).map_err(refused)?;
     Ok(json!({"missing": missing, "layers": layers(app)}))
 }
 

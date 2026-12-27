@@ -232,6 +232,27 @@ fn weather_runs_a_step_a_frame_and_stops_where_it_is() {
 }
 
 #[test]
+fn new_land_wears_its_own_country_until_a_look_was_chosen() {
+    let t = Temp::new("terrain-country");
+    let mut app = level_app(&t.0);
+    let bare = Recipe { at: [-1, -1], blocks: [2, 2], z: 1.0, steps: Vec::new() };
+    app.desk_mut().terrain_lay(bare.dressed(Look::FIRST).unwrap()).unwrap();
+    opened(&mut app);
+    let bottom = |app: &App| app.coat().unwrap().materials[0].name.clone();
+    let renew = |app: &mut App, style: Style| {
+        app.terrain.ways.style = style;
+        app.desk_mut().terrain_renew().unwrap();
+        app.desk_mut().terrain_tick();
+        assert!(app.desk_mut().terrain_stop());
+    };
+    renew(&mut app, Style::SnowRidges);
+    assert_eq!((bottom(&app).as_str(), steps(&app)), ("ground/sentinel_snow", vec!["Look".to_owned(), "New ground".to_owned()]));
+    app.coat_look(Look::Sand).unwrap();
+    renew(&mut app, Style::SnowRidges);
+    assert_eq!(bottom(&app), "ground/zanzibar_sand", "it was chosen");
+}
+
+#[test]
 fn paint_lays_the_picked_layer_and_option_picks_the_one_under_the_pointer() {
     use ground_edit::{Paint, Repaint};
     let t = Temp::new("terrain-paint");

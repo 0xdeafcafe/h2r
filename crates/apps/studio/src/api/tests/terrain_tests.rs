@@ -11,7 +11,7 @@ const DIRT: &str = "shad:scenarios\\test\\dirt";
 
 /// Four blocks of level ground round the middle, in grass and dirt.
 pub(super) fn setup(api: &mut Api, app: &mut App) {
-    call(api, app, m::TERRAIN_NEW, json!({"at": [-1, -1], "blocks": [2, 2], "z": 1}));
+    call(api, app, m::TERRAIN_NEW, json!({"at": [-1, -1], "blocks": [2, 2], "z": 1, "look": "none"}));
 
     let paint = json!({"materials": [{"name": GRASS}, {"name": DIRT}]});
     call(api, app, m::TERRAIN_DO, json!({"ops": [{"op": "paint", "paint": paint}], "name": "Layers"}));
@@ -57,6 +57,23 @@ fn a_level_has_no_sheet_until_one_is_laid_and_is_not_laid_over() {
     assert_eq!(code_of(api.call(&mut app, m::TERRAIN_NEW, json!({}))), code::REFUSED, "it would throw the ground away");
     let again = call(&mut api, &mut app, m::TERRAIN_NEW, json!({"at": [0, 0], "blocks": [1, 1], "replace": true}));
     assert_eq!(again["ground"]["blocks"], json!([1, 1]));
+}
+
+#[test]
+fn a_new_sheet_wears_ground_until_it_is_told() {
+    let t = Temp::new("terrain-worn");
+    let (mut api, mut app) = (Api::new(), app(&t));
+    let bad = json!({"at": [-1, -1], "blocks": [2, 2], "look": "lava"});
+    assert_eq!(code_of(api.call(&mut app, m::TERRAIN_NEW, bad)), code::INVALID_PARAMS);
+    call(&mut api, &mut app, m::TERRAIN_NEW, json!({"at": [-1, -1], "blocks": [2, 2], "z": 0}));
+    let steep = json!({"op": "stroke", "brush": {"raise": {"by": 8}}, "path": [[0, 0]], "radius": 10, "soft": 0.3});
+    call(&mut api, &mut app, m::TERRAIN_DO, json!({"ops": [steep, {"op": "water", "level": 0.5}]}));
+    let mut layer = |at: [f64; 2]| call(&mut api, &mut app, m::TERRAIN_AT, json!({"at": at}))["layer"].clone();
+    assert_eq!(layer([8.5, 0.0]), json!("ground/coagulation_cliff"), "no one painted it");
+    assert_eq!(layer([0.0, 0.0]), json!("ground/coagulation_grass"));
+    assert_eq!(layer([30.0, 0.0]), json!("ground/beaver_creek_sand"), "under water");
+    let bare = call(&mut api, &mut app, m::TERRAIN_NEW, json!({"at": [-1, -1], "blocks": [2, 2], "look": "none", "replace": true}));
+    assert_eq!(bare["ground"]["layers"].as_array().unwrap().len(), 1);
 }
 
 #[test]

@@ -19,8 +19,8 @@ use content::package::bare_map;
 use ground_edit::brush::{MAX_BY, MAX_RADIUS};
 use ground_edit::sheet::{BlockId, CELLS};
 use ground_edit::{
-    Area, Brush, Climber, Drag, Edit, Erode, Extrude, Falloff, Fill, Level, Mirror, Op, Ramp, Regenerate, Run, Side, Slice, Stamp, Stroke, Style,
-    Symmetry, Weights,
+    Area, Brush, Climber, Drag, Edit, Erode, Extrude, Falloff, Fill, Level, Look, Mirror, Op, Ramp, Regenerate, Run, Side, Slice, Stamp, Stroke,
+    Style, Symmetry, Weights,
 };
 use scenario_edit::geometry::{Ray, Vec3};
 use timeline::host_clock::Instant;
@@ -725,6 +725,16 @@ impl TerrainTool {
         self.on_both(vec![op])
     }
 
+    /// What new land all over the sheet wears: its own country's ground, while
+    /// the sheet has the look it was laid with. One that was chosen stays.
+    fn land_look(&self, op: &Op) -> Option<Op> {
+        let Op::Regenerate(Regenerate { area: Area::All, style, .. }) = op else { return None };
+        let ground = self.sheet.as_ref()?.ground();
+        let laid = |look: Look| look.dress(ground, &look.offers()).ok().map(|d| d.paint);
+        let (first, own) = (laid(Look::FIRST)?, laid(style.look())?);
+        (first.paint == *ground.paint() && own.paint != first.paint).then_some(Op::Paint(own))
+    }
+
     /// Where `ray` meets the ground first.
     pub fn hit(&self, ray: &Ray) -> Option<Vec3> {
         let ground = self.sheet.as_ref()?.ground();
@@ -1018,7 +1028,19 @@ impl DeskMut<'_> {
 
     fn terrain_ran(&mut self, name: &'static str, run: Run) {
         let Some(op) = run.op() else { return };
-        if let Err(why) = self.terrain_keep(Step::new(name, vec![op]), run.finish()) {
+        let (look, mut edit) = (self.terrain.land_look(&op), run.finish());
+        let mut ops = vec![op];
+        if let (Some(look), Some(sheet)) = (look, self.terrain.sheet.as_mut()) {
+            match sheet.attempt(std::slice::from_ref(&look)) {
+                Ok((worn, blocks)) => {
+                    edit = edit.then(&worn);
+                    ops.push(look);
+                    self.terrain.changed(&blocks);
+                }
+                Err(why) => self.error(format!("the ground keeps the look it had: {why}")),
+            }
+        }
+        if let Err(why) = self.terrain_keep(Step::new(name, ops), edit) {
             self.error(why);
         }
     }

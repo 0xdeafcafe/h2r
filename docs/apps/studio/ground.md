@@ -231,6 +231,15 @@ Of two of a kind the first is taken.
 | `snow` | snow | dirt on banks, rock on ridges and where it is steep |
 | `forerunner_floor` | Forerunner floor | dirt in hollows, Forerunner wall where it is steep |
 
+A new sheet wears `grass_and_rock` (`Look::FIRST`), so ground that is only
+shaped has rock on its cliffs and sand at its water (**Test**
+`a_new_sheet_wears_ground_until_it_is_told`). While it has that look, New
+ground lays its style's own with it: hills keep it, a canyon and a mesa are
+`desert`, a coast is `island`, snow ridges are `snow`. A look or a layer
+someone chose stays (**Test**
+`new_land_wears_its_own_country_until_a_look_was_chosen`). New map's Ground
+has the same look from the start.
+
 Without what it needs a look is refused, naming it. `Dress.missing` lists
 what it went without. Hand paint stays, in the new material of its kind or
 else the bottom one.
@@ -337,7 +346,7 @@ sheet, one for each level.
 
 | Part | How it is |
 |---|---|
-| No sheet | A level from the disc has none: its ground is structure, and the pane says so. New ground there lays a level sheet under all of the level, at its lowest place. The structure stays, so the sheet lies with it. A map with a floor plate can give that up for it ([below](#what-stands-on-it)) |
+| No sheet | A level from the disc has none: its ground is structure, and the pane says so. **Lay a ground sheet** puts a level one under all of it, at its lowest place, in the look [new ground wears](#looks). The structure stays, so the sheet lies with it. A map with a floor plate can give that up for it ([below](#what-stands-on-it)) |
 | The file | `sources/<map>/terrain.json`: where the sheet is, and the steps that made it, not the heights. A map made by New map has it in its own package, where a build reads it (**Test** `a_map_made_here_keeps_its_ground_where_a_build_reads_it`); any other level has it in the package edits go to. The same steps give the same ground on every machine. It opens a few milliseconds a frame |
 | A step | One drag, press or setting is one step of Undo. It counts once it is written: one that cannot be written is taken back |
 | The game | Each block is one live patch. The changed ones go up to 16 in a call, one call at a time. Every 2 seconds the game's patches are listed, and what a map load dropped is sent again |
