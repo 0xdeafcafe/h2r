@@ -25,7 +25,7 @@ pub enum Error {
     Busy,
     /// No stroke is in progress.
     NoStroke,
-    /// A PNG that cannot be read or written.
+    /// A picture file that cannot be read or written.
     Png(String),
 }
 

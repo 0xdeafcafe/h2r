@@ -1,4 +1,4 @@
-//! The colour picker and `tag.colours` over the scenario crate's
+//! Picking a tag's colours, and `tag.colours`, over the scenario crate's
 //! invented cache: its weapon tag given one invented colour field of
 //! every form, a three-float field whose name says colour, and a list of
 //! packed colours (no game data).
@@ -12,7 +12,8 @@ use tags::registry::{FieldView, Registry};
 
 use crate::api::Api;
 use crate::app::{Action, tag_api, tag_tests};
-use crate::fields::colour::{self, Colour};
+use crate::fields::colour;
+use crate::ui::kit::colour::Colour as Picked;
 
 /// The weapon's root layout: a colour of each form, a name-matched
 /// colour, a list of packed colours and a speed.
@@ -134,11 +135,17 @@ fn word(b: &[u8]) -> u32 {
     u32::from_le_bytes([b[0], b[1], b[2], b[3]])
 }
 
-/// The dialog of the root field `name`, opened as a click on its swatch
-/// opens it.
-fn dialog(app: &crate::App, name: &str) -> colour::Open {
+/// What the row of the root field `name` does when `c` is picked on it.
+fn pick(app: &mut crate::App, name: &str, c: Picked) {
     let (at, _, f) = tag_api::resolve(&app.tags, weap_id(), name).unwrap();
-    colour::Open::new(&app.tags, weap_id(), at + f.offset, &f, name).unwrap()
+    let form = colour::form(&f).unwrap();
+    let old = app.tags.read(weap_id(), at + f.offset, colour::width(form) as u32).unwrap();
+    let new = colour::stored(form, colour::kept(&f), c, &old);
+    app.dispatch(crate::fields::write_action(weap_id(), at + f.offset, new, &f.name));
+}
+
+fn grey(v: f32) -> Picked {
+    Picked::plain([v; 3])
 }
 
 #[test]
@@ -233,106 +240,23 @@ fn fields_rows_carry_the_colour() {
     assert!(row("speed").get("colour").is_none());
 }
 
-/// Through the dialog, on a field of each form: the picked colour is
-/// written, and the bytes equal it after quantisation (a packed form
-/// without alpha keeping its top byte).
+/// A pick on a field of each form writes it, a packed form without alpha
+/// keeping its top byte.
 #[test]
-fn a_pick_through_the_dialog_writes_each_form() {
+fn a_pick_writes_each_form() {
     let t = Temp::new("pick");
     let (mut app, _) = open(&t);
-    let picked = Colour::new([0.2, 0.4, 0.6, 0.8], None);
-    let cases: [(&str, u32, u32); 6] = [
-        ("tint", 0x0, 12),
-        ("glow", 0xc, 16),
-        ("paint", 0x1c, 4),
-        ("trim", 0x20, 4),
-        ("band", 0x24, 4),
-        ("light", 0x28, 12),
-    ];
-    for (name, offset, n) in cases {
-        let mut open = dialog(&app, name);
-        let c = if name == "light" {
-            Colour::new(picked.rgba, Some(3.0))
-        } else {
-            picked
-        };
-        let action = colour::pick(&app.tags, &mut open, c).expect("a change writes");
-        app.dispatch(action);
-        let mut settings = app.tag_fields.clone();
-        app.dispatch(colour::finish(&mut open, &mut settings).expect("a pick seals"));
-        let b = bytes(&app, offset, n);
-        match name {
-            "tint" => assert_eq!(floats(&b), [0.2, 0.4, 0.6]),
-            "glow" => assert_eq!(floats(&b), [0.8, 0.2, 0.4, 0.6]),
-            "paint" => assert_eq!(word(&b), 0xcc33_6699),
-            "trim" => assert_eq!(word(&b), 0x7f33_6699, "the top byte is kept"),
-            "band" => assert_eq!(word(&b), 0x0033_6699, "the top byte is kept"),
-            "light" => assert_eq!(floats(&b), [0.2f32 * 3.0, 0.4f32 * 3.0, 0.6f32 * 3.0]),
-            _ => unreachable!(),
-        }
-        // The picker shows what the field holds.
-        let form = colour::form(&open.field).unwrap();
-        assert_eq!(colour::encode(form, open.colour, &b), b, "{name}");
-        assert_eq!(
-            settings.recent_colours[0],
-            colour::hex(open.colour),
-            "{name}"
-        );
+    let c = Picked { shown: [0.2, 0.4, 0.6], strength: 1.0, alpha: 0.8 };
+    for name in ["tint", "glow", "paint", "trim", "band"] {
+        pick(&mut app, name, c);
     }
-}
-
-/// A byte form's picker never shows a colour the field cannot hold.
-#[test]
-fn a_byte_form_shows_the_value_after_quantisation() {
-    let t = Temp::new("quantise");
-    let (app, _) = open(&t);
-    let mut open = dialog(&app, "trim");
-    colour::pick(
-        &app.tags,
-        &mut open,
-        Colour::new([0.5, 0.5, 0.5, 0.3], None),
-    );
-    assert_eq!(
-        open.colour.rgba,
-        [128.0 / 255.0, 128.0 / 255.0, 128.0 / 255.0, 1.0]
-    );
-    let mut open = dialog(&app, "tint");
-    colour::pick(
-        &app.tags,
-        &mut open,
-        Colour::new([0.5, 0.5, 0.5, 0.3], None),
-    );
-    assert_eq!(open.colour.rgba, [0.5, 0.5, 0.5, 1.0], "no alpha on rgb");
-}
-
-#[test]
-fn cancelling_a_live_colour_restores_the_opening_edit_and_respects_later_writes() {
-    let t = Temp::new("cancel");
-    let (mut app, _) = open(&t);
-    let mut settings = app.tag_fields.clone();
-    let paint = |x| Colour::new([x, x, x, 1.0], None);
-    let mut earlier = dialog(&app, "paint");
-    app.dispatch(colour::pick(&app.tags, &mut earlier, paint(0.2)).unwrap());
-    app.dispatch(colour::finish(&mut earlier, &mut settings).unwrap());
-    let before = bytes(&app, 0x1c, 4);
-    let mut picker = dialog(&app, "paint");
-    for x in [0.4, 0.8] {
-        app.dispatch(colour::pick(&app.tags, &mut picker, paint(x)).unwrap());
-        app.dispatch(colour::finish(&mut picker, &mut settings).unwrap());
-    }
-    let mut actions = Vec::new();
-    colour::cancel(&app.tags, &picker, &mut actions);
-    for action in actions.drain(..) {
-        app.dispatch(action);
-    }
-    assert_eq!(bytes(&app, 0x1c, 4), before);
-    app.dispatch(colour::pick(&app.tags, &mut picker, paint(0.5)).unwrap());
-    app.dispatch(colour::pick(&app.tags, &mut earlier, paint(0.6)).unwrap());
-    colour::cancel(&app.tags, &picker, &mut actions);
-    for action in actions {
-        app.dispatch(action);
-    }
-    assert_eq!(word(&bytes(&app, 0x1c, 4)), 0xff99_9999);
+    pick(&mut app, "light", Picked { strength: 3.0, ..c });
+    assert_eq!(floats(&bytes(&app, 0x0, 12)), [0.2, 0.4, 0.6]);
+    assert_eq!(floats(&bytes(&app, 0xc, 16)), [0.8, 0.2, 0.4, 0.6]);
+    assert_eq!(word(&bytes(&app, 0x1c, 4)), 0xcc33_6699);
+    assert_eq!(word(&bytes(&app, 0x20, 4)), 0x7f33_6699, "the top byte is kept");
+    assert_eq!(word(&bytes(&app, 0x24, 4)), 0x0033_6699, "the top byte is kept");
+    assert_eq!(floats(&bytes(&app, 0x28, 12)), [0.2f32 * 3.0, 0.4f32 * 3.0, 0.6f32 * 3.0]);
 }
 
 /// A drag (several picks, then the mouse let go) is one undo step.
@@ -341,19 +265,11 @@ fn a_drag_is_one_undo_step() {
     let t = Temp::new("drag");
     let (mut app, _) = open(&t);
     let before = bytes(&app, 0x1c, 4);
-    let mut open = dialog(&app, "paint");
-    for x in [0.1f32, 0.3, 0.8] {
-        let action = colour::pick(&app.tags, &mut open, Colour::new([x, x, x, 1.0], None));
-        app.dispatch(action.unwrap());
+    for v in [0.1, 0.3, 0.8] {
+        pick(&mut app, "paint", grey(v));
     }
-    let mut settings = app.tag_fields.clone();
-    app.dispatch(colour::finish(&mut open, &mut settings).unwrap());
-    assert!(
-        colour::finish(&mut open, &mut settings).is_none(),
-        "sealed once"
-    );
-    assert_eq!(word(&bytes(&app, 0x1c, 4)), 0xffcc_cccc);
-    assert_eq!(settings.recent_colours, ["#ffcccccc"]);
+    app.dispatch(Action::Tag(crate::app::TagAction::Seal));
+    assert_eq!(word(&bytes(&app, 0x1c, 4)) & 0x00ff_ffff, 0x00cc_cccc);
     app.dispatch(Action::Undo);
     assert_eq!(bytes(&app, 0x1c, 4), before);
     assert!(!app.tags.can_undo());

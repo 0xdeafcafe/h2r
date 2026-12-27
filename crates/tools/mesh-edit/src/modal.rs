@@ -68,6 +68,9 @@ pub struct Modal {
     factor: f32,
     /// The number typed so far; while it reads, it sets the amount.
     typed: String,
+    /// What the pointer gives goes in whole steps of this: world units,
+    /// degrees or a share of the size. A typed number does not.
+    pub step: Option<f32>,
 }
 
 fn unit(k: usize) -> Vec3 {
@@ -88,7 +91,23 @@ impl Modal {
             angle: 0.0,
             factor: 1.0,
             typed: String::new(),
+            step: None,
         }
+    }
+
+    /// `v` at the nearest whole step.
+    fn stepped(&self, v: f32) -> f32 {
+        self.step.filter(|s| *s > 0.0).map_or(v, |s| (v / s).round() * s)
+    }
+
+    /// The turn the pointer gives, in radians.
+    fn turned(&self) -> f32 {
+        if self.step.is_some() { self.stepped(self.angle.to_degrees()).to_radians() } else { self.angle }
+    }
+
+    /// Where the pointer has moved it.
+    fn moved(&self) -> Vec3 {
+        self.offset.map(|v| self.stepped(v))
     }
 
     /// X, Y or Z (`k`), with Shift for the plane: that constraint, or free
@@ -183,10 +202,10 @@ impl Modal {
                 let d = match typed {
                     Some(v) => math::scale(unit(self.first_free()), v),
                     None => match self.constraint {
-                        Constraint::Free => self.offset,
-                        Constraint::Axis(k) => math::scale(unit(k), self.offset[k]),
+                        Constraint::Free => self.moved(),
+                        Constraint::Axis(k) => math::scale(unit(k), self.moved()[k]),
                         Constraint::Plane(k) => {
-                            let mut d = self.offset;
+                            let mut d = self.moved();
                             d[k] = 0.0;
                             d
                         }
@@ -195,11 +214,11 @@ impl Modal {
                 Affine::translate(d)
             }
             ModalKind::Rotate => {
-                let angle = typed.map_or(self.angle, f32::to_radians);
+                let angle = typed.map_or_else(|| self.turned(), f32::to_radians);
                 Affine::rotate(self.rotation_axis(), angle)
             }
             ModalKind::Scale => {
-                let f = typed.unwrap_or(self.factor);
+                let f = typed.unwrap_or_else(|| self.stepped(self.factor));
                 let s = match self.constraint {
                     Constraint::Free => [f; 3],
                     Constraint::Axis(k) => {
@@ -246,8 +265,8 @@ impl Modal {
                     let d = self.affine().rows;
                     format!("{:.3}, {:.3}, {:.3}", d[0][3], d[1][3], d[2][3])
                 }
-                ModalKind::Rotate => format!("{:.1} deg", self.angle.to_degrees()),
-                ModalKind::Scale => format!("{:.3}", self.factor),
+                ModalKind::Rotate => format!("{:.1} deg", self.turned().to_degrees()),
+                ModalKind::Scale => format!("{:.3}", self.stepped(self.factor)),
             }
         };
         format!("{}{along}: {amount}", self.kind.name())
@@ -268,6 +287,22 @@ mod tests {
         toward: [0.0, -1.0, 0.0],
         units_per_px: 0.01,
     };
+
+    #[test]
+    fn a_step_rounds_what_the_pointer_gives_and_not_what_is_typed() {
+        let mut m = Modal { step: Some(0.25), ..Modal::new(ModalKind::Move, [0.0; 3], VIEW.toward) };
+        m.pointer(&VIEW, [0.0, 0.0], [0.0, 0.0], [110.0, -40.0]);
+        assert!(close(m.apply([0.0; 3]), [1.0, 0.0, 0.5]));
+        m.axis_key(0, false);
+        for c in "0.3".chars() {
+            m.type_char(c);
+        }
+        assert!(close(m.apply([0.0; 3]), [0.3, 0.0, 0.0]));
+        let mut turn = Modal { step: Some(15.0), ..Modal::new(ModalKind::Rotate, [0.0; 3], [0.0, 0.0, 1.0]) };
+        // Screen y runs down: up from the right is a turn the eye sees as left.
+        turn.pointer(&VIEW, [0.0, 0.0], [100.0, 0.0], [100.0, -90.0]);
+        assert_eq!(turn.label(), "Rotate: 45.0 deg");
+    }
 
     #[test]
     fn a_typed_move_goes_along_the_axis_and_the_pointer_in_the_view() {

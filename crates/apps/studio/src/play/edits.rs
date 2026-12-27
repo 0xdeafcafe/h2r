@@ -617,6 +617,12 @@ impl Play {
             row["target"] = json!({"panel": "pending"});
             pending.push(row);
         }
+        if app.play_creatures_changed() {
+            let why = "a flock changed since the play copy was made, and the game reads them as the level loads";
+            let mut row = tag_sync::row("scenario", tag.clone(), "the level's flocks", Effect::Reload, why);
+            row["target"] = json!({"panel": "pending"});
+            pending.push(row);
+        }
         d.writes.retain(|w| {
             let def = scenario_edit::layout::block(w.block).field(w.field);
             let absent = def.is_some_and(|f| f.ty == scenario_edit::FieldType::TagRef)

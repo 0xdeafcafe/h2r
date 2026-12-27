@@ -5,21 +5,30 @@
 use std::collections::BTreeSet;
 
 use dear_imgui_rs::Ui;
+#[cfg(feature = "native")]
 use scenario_edit::encounters::Target as SquadTarget;
 use scenario_edit::layers::LayerId;
 use scenario_edit::volumes::VolumeKind;
 use scenario_edit::{BlockKind, LabelKind, Scenario, Stood};
+#[cfg(feature = "native")]
 use water_edit::LEVEL;
 
-use super::{parts, water};
+use super::parts;
+#[cfg(feature = "native")]
+use super::water;
+#[cfg(feature = "native")]
 use crate::app::ground::GroundState;
 use crate::app::interact::{Payload, Target};
+#[cfg(feature = "native")]
 use crate::app::pools;
 use crate::app::shell::Page;
 use crate::app::shortcuts::Command;
+#[cfg(feature = "native")]
 use crate::app::standing::{Stage, StandAction};
 use crate::app::world_tool::{self, WorldTool};
-use crate::app::{Action, App, EncounterAction, tag_api};
+#[cfg(feature = "native")]
+use crate::app::EncounterAction;
+use crate::app::{Action, App, tag_api};
 use crate::theme;
 use crate::ui::interact;
 use crate::ui::kit::button::Tool;
@@ -52,7 +61,7 @@ const KINDS: [(BlockKind, Icon, &str, &str); 16] = [
     (BlockKind::Machines, Icon::Door, "Machines", "Doors, lifts and other things that move"),
     (BlockKind::Controls, Icon::Door, "Controls", "Switches that work a machine"),
     (BlockKind::DeviceGroups, Icon::Group, "Machine groups", "Machines and switches that work together"),
-    (BlockKind::Creatures, Icon::Scenery, "Creatures", "Animals and other small life"),
+    (BlockKind::Creatures, Icon::Creature, "Creatures", "Animals and other small life"),
     (BlockKind::LightFixtures, Icon::Light, "Lights", "Lamps and other lights placed by hand"),
     (BlockKind::SoundScenery, Icon::Sound, "Sounds", "Sounds with a place of their own"),
     (BlockKind::Decals, Icon::Decal, "Decals", "Marks on the ground and the walls"),
@@ -76,6 +85,23 @@ fn held_kind(class: &[u8; 4], path: &str) -> Option<BlockKind> {
     }
 }
 
+/// A group's count when the level's Multiplayer items put down `held` of its
+/// things as well as the `placed` ones.
+fn from_items(placed: usize, held: usize) -> String {
+    let held = theme::thousands(held);
+    if placed == 0 { format!("{held} from items") } else { format!("{} + {held} from items", theme::thousands(placed)) }
+}
+
+/// The same in a sentence, after what the group `does`. Each item is for the
+/// game types it names, so a match stands fewer of them.
+fn where_from(does: &str, placed: usize, held: usize) -> String {
+    let (verb, held) = (if held == 1 { "comes" } else { "come" }, theme::thousands(held));
+    match placed {
+        0 => format!("{does}. None is placed by hand: {held} {verb} from Multiplayer items, each in its own game types"),
+        _ => format!("{does}, placed by hand. {held} more {verb} from Multiplayer items, each in its own game types"),
+    }
+}
+
 /// How a placement is carried: `place:<kind>:<index>`.
 fn address((kind, index): Entry) -> String {
     format!("place:{}:{index}", kind.name())
@@ -94,14 +120,20 @@ enum Did {
     Show(Vec<LayerId>, bool),
     Kind(BlockKind, bool),
     /// Work on the structure, or stop.
+    #[cfg(feature = "native")]
     Structure(bool),
     /// Water of the level's own, by its id.
+    #[cfg(feature = "native")]
     Pool(String),
     /// Water `water.add` placed.
+    #[cfg(feature = "native")]
     Water(String),
+    #[cfg(feature = "native")]
     BuiltIn(String),
     Take(WorldTool),
+    #[cfg(feature = "native")]
     Squad(usize),
+    #[cfg(feature = "native")]
     Brush(String),
     Label(LabelKind),
     Copy(BlockKind, Option<usize>),
@@ -142,12 +174,16 @@ struct Group<'a> {
     found: usize,
     /// What stands in place of a count of nothing.
     none: &'a str,
+    /// How many more the level's Multiplayer items put down.
+    held: usize,
     /// Its things show in the picture.
     shown: Option<bool>,
 }
 
 struct Tree<'a> {
     ui: &'a Ui,
+    #[cfg(feature = "native")]
+    ground: GroundState,
     level: &'a mut Level,
     find: &'a str,
     focused: bool,
@@ -165,7 +201,7 @@ impl Tree<'_> {
     /// its own rows follow, and what was done to it. Its eye is in
     /// `RowHit::trail`.
     fn group(&mut self, g: &Group<'_>) -> Option<(bool, RowHit)> {
-        let left_out = if self.finding() { g.found == 0 } else { g.count == 0 && self.level.short };
+        let left_out = if self.finding() { g.found == 0 } else { g.count + g.held == 0 && self.level.short };
         if left_out {
             return None;
         }
@@ -173,11 +209,12 @@ impl Tree<'_> {
         let some = g.found > 0;
         let open = some && (self.finding() || self.level.open.contains(g.key));
         let count = match (g.count, self.finding()) {
+            (n, false) if g.held > 0 => from_items(n, g.held),
             (0, _) => g.none.to_owned(),
             (n, false) => theme::thousands(n),
             (n, true) => format!("{} of {}", g.found, theme::thousands(n)),
         };
-        let row = Row::new(g.key, g.words).icon(g.icon).note(&count).does(g.does).tree(1, some.then_some(open)).dim(!some || g.shown == Some(false));
+        let row = Row::new(g.key, g.words).icon(g.icon).note(&count).does(g.does).tree(1, some.then_some(open)).dim((!some && g.held == 0) || g.shown == Some(false));
         let row = match g.shown.filter(|_| some) {
             Some(true) => row.trail_on_hover(Icon::Show, "Hide", "Leaves these out of the picture"),
             Some(false) => row.trail(Icon::Show, "Show again", "Puts these back in the picture"),
@@ -227,18 +264,19 @@ impl Tree<'_> {
         // A multiplayer level's vehicles and weapons are not placed by hand:
         // its game types put them down.
         let held = |of: BlockKind| (0..scenario.block(BlockKind::NetgameEquipment).len()).filter(|i| holds(scenario, *i) == Some(of)).count();
+        let from = match kind {
+            BlockKind::Vehicles | BlockKind::Weapons | BlockKind::Equipment => held(kind),
+            _ => 0,
+        };
         let does = match kind {
-            BlockKind::Vehicles | BlockKind::Weapons | BlockKind::Equipment => match held(kind) {
-                0 => does.to_owned(),
-                n => format!("{does}, placed by hand. {} more come from Multiplayer items", theme::thousands(n)),
-            },
+            _ if from > 0 => where_from(does, count, from),
             BlockKind::NetgameEquipment if count > 0 => {
                 let [v, w, e] = [BlockKind::Vehicles, BlockKind::Weapons, BlockKind::Equipment].map(held);
                 format!("{does}: {v} of vehicles, {w} of weapons, {e} of grenades, ammunition and power-ups")
             }
             _ => does.to_owned(),
         };
-        let Some((open, hit)) = self.group(&Group { key, icon, words, does: &does, count, found: found_n, none: "none", shown: Some(shown) }) else { return };
+        let Some((open, hit)) = self.group(&Group { key, icon, words, does: &does, count, found: found_n, none: "none", held: from, shown: Some(shown) }) else { return };
         if hit.trail {
             self.did.push(Did::Kind(kind, !shown));
         }
@@ -376,6 +414,7 @@ impl Tree<'_> {
     }
 
     /// The ready-made structures, under the row of the level's own.
+    #[cfg(feature = "native")]
     fn structures(&mut self, app: &App, actions: &mut Vec<Action>) {
         let ui = self.ui;
         let picked = app.session.selected_stood().map(|s| s.id);
@@ -419,6 +458,7 @@ impl Tree<'_> {
             count,
             found: found.len(),
             none: "none",
+            held: 0,
             shown: Some(shown),
         };
         let Some((open, hit)) = self.group(&group) else { return };
@@ -446,6 +486,7 @@ impl Tree<'_> {
         self.rest("volumes", found.len());
     }
 
+    #[cfg(feature = "native")]
     fn waters(&mut self, app: &App) {
         let ui = self.ui;
         let sheets = app.water.shown();
@@ -469,6 +510,7 @@ impl Tree<'_> {
             count,
             found: pools.len() + placed.len() + own.len(),
             none: if short.is_some() { "not read yet" } else { "none" },
+            held: 0,
             shown: None,
         };
         let Some((true, _)) = self.group(&group) else { return };
@@ -502,13 +544,14 @@ impl Tree<'_> {
         }
     }
 
+    #[cfg(feature = "native")]
     fn squads(&mut self, app: &App) {
         let ui = self.ui;
         let Some(state) = app.session.encounters() else { return };
         let names: Vec<String> = state.now.squads.iter().map(|s| s.name()).collect();
         let found: Vec<usize> = (0..names.len()).filter(|i| !self.finding() || outliner::matches(self.find, "Squads", &names[*i], *i)).collect();
         let group =
-            Group { key: "squads", icon: Icon::Squad, words: "Squads", does: "The characters that fight together", count: names.len(), found: found.len(), none: "none", shown: None };
+            Group { key: "squads", icon: Icon::Squad, words: "Squads", does: "The characters that fight together", count: names.len(), found: found.len(), none: "none", held: 0, shown: None };
         let Some((true, _)) = self.group(&group) else { return };
         for &i in self.few("squads", &found) {
             let on = app.encounters.selected == Some(SquadTarget::Squad(i));
@@ -528,6 +571,7 @@ impl Tree<'_> {
         self.rest("squads", found.len());
     }
 
+    #[cfg(feature = "native")]
     fn brushes(&mut self, app: &App) {
         let ui = self.ui;
         let Some(doc) = app.blockout.doc().filter(|_| app.blockout.on) else { return };
@@ -541,6 +585,7 @@ impl Tree<'_> {
             count: doc.brushes.len(),
             found: found.len(),
             none: "none",
+            held: 0,
             shown: Some(shown),
         };
         let Some((open, hit)) = self.group(&group) else { return };
@@ -569,25 +614,10 @@ impl Tree<'_> {
         self.rest("blockout", found.len());
     }
 
-    /// What the bots' ground is built from, and the build of it.
-    fn goals(&mut self, app: &App, actions: &mut Vec<Action>, ground: GroundState) {
-        let ui = self.ui;
-        let Some(scenario) = app.session.scenario() else { return };
-        let labels = scenario.flag_labels();
-        let found: Vec<_> = LabelKind::ALL.into_iter().filter(|k| !self.finding() || outliner::matches(self.find, "Bot ground", k.title(), 0)).collect();
-        // A search finds it by its name alone; there is always the build.
-        let group = Group {
-            key: "bot-ground",
-            icon: Icon::Bot,
-            words: "Bot ground",
-            does: "Where bots walk, hold and attack in the game types with no carrier",
-            count: labels.len() + 1,
-            found: if self.finding() { found.len() } else { labels.len() + 1 },
-            none: "none",
-            shown: None,
-        };
-        let Some((true, _)) = self.group(&group) else { return };
-        let (note, off) = match ground {
+    /// The build of the bots' ground.
+    #[cfg(feature = "native")]
+    fn build_row(&mut self, actions: &mut Vec<Action>) {
+        let (note, off) = match self.ground {
             GroundState::NoMap => ("", Some("Open a level first")),
             GroundState::Never => ("not built", None),
             GroundState::Building => ("building\u{2026}", Some("It is being built")),
@@ -601,11 +631,47 @@ impl Tree<'_> {
             .tree(2, None)
             .off(off)
             .does("Works out where bots can walk in this level")
-            .show(ui)
+            .show(self.ui)
             .clicked
         {
             actions.push(Action::BuildGround);
         }
+    }
+
+    /// What the browser does not list, in the place of their groups.
+    #[cfg(not(feature = "native"))]
+    fn left_out(&mut self) {
+        if self.finding() {
+            return;
+        }
+        let does = "Not in the browser: the tools that read and change them need files the page has not got";
+        Row::new("level-left-out", "Water, squads and block-outs").icon(Icon::Info).note("not in the browser").tree(1, None).dim(true).does(does).show(self.ui);
+    }
+
+    /// What the bots' ground is built from, and the build of it.
+    fn goals(&mut self, app: &App, actions: &mut Vec<Action>) {
+        let ui = self.ui;
+        let Some(scenario) = app.session.scenario() else { return };
+        let labels = scenario.flag_labels();
+        let found: Vec<_> = LabelKind::ALL.into_iter().filter(|k| !self.finding() || outliner::matches(self.find, "Bot ground", k.title(), 0)).collect();
+        // A search finds it by its name alone; there is always the build,
+        // which the browser does not have.
+        let build = usize::from(cfg!(feature = "native"));
+        let group = Group {
+            key: "bot-ground",
+            icon: Icon::Bot,
+            words: "Bot ground",
+            does: "Where bots walk, hold and attack in the game types with no carrier",
+            count: labels.len() + build,
+            // Each goal has its row, with a way to place one.
+            found: found.len().max(if self.finding() { 0 } else { 1 }),
+            none: "none",
+            held: 0,
+            shown: None,
+        };
+        let Some((true, _)) = self.group(&group) else { return };
+        #[cfg(feature = "native")]
+        self.build_row(actions);
         for kind in found {
             let mine: Vec<usize> = labels.iter().filter(|(_, l)| l.kind == kind).map(|(i, _)| *i).collect();
             let key = format!("goal-{}", kind.text());
@@ -649,6 +715,7 @@ impl Tree<'_> {
 }
 
 /// The right-click menu of a ready-made structure.
+#[cfg(feature = "native")]
 fn structure_rows(ui: &Ui, actions: &mut Vec<Action>, id: u32) {
     if MenuRow::new("structure-go", "Go to it").icon(Icon::Target).does("Brings it to the middle of the picture").key(Bound::Shell(Command::Frame)).show(ui) {
         actions.extend([Action::SelectStructure(Some(id)), Action::FocusSelected]);
@@ -760,11 +827,17 @@ impl Level {
 
     /// The level itself, and what it has one of.
     fn heads(ui: &Ui, app: &App, did: &mut Vec<Did>) {
+        #[cfg(not(feature = "native"))]
+        let name: Option<String> = None;
+        #[cfg(feature = "native")]
         let name = app.level_card().map(|c| c.name.clone()).filter(|n| !n.is_empty());
         let map = app.loaded_map().or_else(|| app.session.map_name()).unwrap_or("Level").to_owned();
         let words = name.unwrap_or_else(|| map.clone());
         Row::new("level-root", &words).icon(Icon::Level).note(if words == map { "" } else { &map }).tree(0, None).does("The level that is open").show(ui);
+        // The tools of the sky and of the structure are not in the browser.
+        #[cfg(feature = "native")]
         let sky = app.world_tool() == WorldTool::Sky;
+        #[cfg(feature = "native")]
         if Row::new("level-sky", "Sky and air")
             .icon(Icon::Sky)
             .tree(1, None)
@@ -791,6 +864,9 @@ impl Level {
         let shown = app.layers.visible(LayerId::Structure);
         let faces = format!("{} faces", theme::thousands(app.session.world().0.len()));
         let on = app.world.structure;
+        #[cfg(not(feature = "native"))]
+        let does = "The ground, walls and roofs the level is made of";
+        #[cfg(feature = "native")]
         let does = match on {
             true => "A press on the ground or a wall picks that part of it. Press again to stop",
             false => "The ground, walls and roofs the level is made of. Press to pick parts of it in the picture",
@@ -804,29 +880,50 @@ impl Level {
         let hit = row.show(ui);
         if hit.trail {
             did.push(Did::Show(vec![LayerId::Structure], !shown));
-        } else if hit.clicked {
+            return;
+        }
+        #[cfg(feature = "native")]
+        if hit.clicked {
             did.push(Did::Structure(!on));
         }
     }
 
     fn rows(&mut self, cx: &mut Cx<'_, '_>, did: &mut Vec<Did>) {
         let ui = cx.ui;
+        #[cfg(feature = "native")]
         let ground = cx.app.ground_state();
         let find = cx.app.filter.trim().to_owned();
         if find.is_empty() {
             Self::heads(ui, cx.app, did);
         }
         let app = &*cx.app;
-        let mut tree = Tree { ui, level: &mut *self, find: &find, focused: cx.focused, any: false, did: Vec::new() };
-        tree.structures(app, cx.actions);
-        tree.waters(app);
+        let mut tree = Tree {
+            ui,
+            #[cfg(feature = "native")]
+            ground,
+            level: &mut *self,
+            find: &find,
+            focused: cx.focused,
+            any: false,
+            did: Vec::new(),
+        };
+        #[cfg(feature = "native")]
+        {
+            tree.structures(app, cx.actions);
+            tree.waters(app);
+        }
         for kind in KINDS {
             tree.placements(app, cx.actions, kind);
         }
         tree.volumes(app, cx.actions);
-        tree.squads(app);
-        tree.brushes(app);
-        tree.goals(app, cx.actions, ground);
+        #[cfg(feature = "native")]
+        {
+            tree.squads(app);
+            tree.brushes(app);
+        }
+        tree.goals(app, cx.actions);
+        #[cfg(not(feature = "native"))]
+        tree.left_out();
         let any = tree.any;
         did.append(&mut tree.did);
         // A row that is not drawn cannot be brought into view.
@@ -860,21 +957,25 @@ fn apply(cx: &mut Cx<'_, '_>, did: Did) {
         }
         Did::Kind(kind, true) => app.layers.unhide(kind),
         Did::Kind(kind, false) => app.layers.set(LayerId::Placement(kind), false),
+        #[cfg(feature = "native")]
         Did::Structure(on) => {
             if let Err(why) = app.work_on_structure(on) {
                 app.info(why);
             }
         }
+        #[cfg(feature = "native")]
         Did::Pool(id) => {
             if take(app, WorldTool::Water) {
                 app.pool_pick(Some(id));
             }
         }
+        #[cfg(feature = "native")]
         Did::Water(id) => {
             if take(app, WorldTool::Water) {
                 app.water.select_placed(Some(id));
             }
         }
+        #[cfg(feature = "native")]
         Did::BuiltIn(id) => {
             if take(app, WorldTool::Water)
                 && let Err(why) = app.water_select_builtin(&id)
@@ -885,11 +986,13 @@ fn apply(cx: &mut Cx<'_, '_>, did: Did) {
         Did::Take(tool) => {
             take(app, tool);
         }
+        #[cfg(feature = "native")]
         Did::Squad(i) => {
             if take(app, WorldTool::Squad) {
                 cx.actions.push(Action::Encounter(EncounterAction::Select(Some(SquadTarget::Squad(i)))));
             }
         }
+        #[cfg(feature = "native")]
         Did::Brush(id) => app.blockout_pick(&id),
         // The World takes Place for a copy that is armed (`World::settle`).
         Did::Copy(kind, Some(like)) => cx.studio.viewport.arm_place(kind, Some(like)),
@@ -929,7 +1032,11 @@ impl SharedPane for Level {
         ui.set_cursor_screen_pos([x, y + size::PANE_TOOLS + size::SEARCH]);
         // What stands in the way of a tree: a level being read, one that
         // could not be.
-        if crate::ui::states::panel(ui, cx.app, crate::app::panel_state::Panel::Scene) && cx.app.session.scenario().is_some() {
+        #[cfg(feature = "native")]
+        let ready = crate::ui::states::panel(ui, cx.app, crate::app::panel_state::Panel::Scene);
+        #[cfg(not(feature = "native"))]
+        let ready = true;
+        if ready && cx.app.session.scenario().is_some() {
             self.follow(cx.app);
             let room = [w, (h - size::PANE_TOOLS - size::SEARCH).max(1.0)];
             touch::scroll(ui, "##level-rows", room, || self.rows(cx, &mut did));
@@ -962,6 +1069,15 @@ mod tests {
         ] {
             assert_eq!(held_kind(class, path), kind, "{path}");
         }
+    }
+
+    #[test]
+    fn what_the_items_put_down_is_counted_and_said() {
+        assert_eq!(from_items(0, 8), "8 from items");
+        assert_eq!(from_items(3, 1_200), "3 + 1,200 from items");
+        let vehicles = where_from("Things to drive", 0, 8);
+        assert_eq!(vehicles, "Things to drive. None is placed by hand: 8 come from Multiplayer items, each in its own game types");
+        assert_eq!(where_from("Things to drive", 2, 1), "Things to drive, placed by hand. 1 more comes from Multiplayer items, each in its own game types");
     }
 
     #[test]

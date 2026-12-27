@@ -51,10 +51,16 @@ fn is_the_nights(d: &Dial) -> bool {
     sky_light::night::dial(&d.name).is_some()
 }
 
+/// Whether no pass of the renderer reads `d` yet: the haze of the air far off.
+/// A row for it would change nothing.
+fn is_not_read(d: &Dial) -> bool {
+    matches!(d.name.as_str(), "atmo.scale" | "fog.aerial")
+}
+
 /// The rows of `group`. Whether it has any.
 pub(super) fn rows(cx: &mut Cx<'_, '_>, all: &[Dial], group: Group) -> bool {
     let mut any = false;
-    for d in all.iter().filter(|d| d.group == group && !is_the_nights(d)) {
+    for d in all.iter().filter(|d| d.group == group && !is_the_nights(d) && !is_not_read(d)) {
         if let Some(parts) = triple(d, all) {
             any |= parts[0].name == d.name && colour(cx, parts);
         } else if let Some(value) = d.value.filter(|v| v.is_finite()) {
@@ -134,6 +140,22 @@ mod tests {
         for name in ["coverage", "clouds.blur", "clouds.wind.x", "r", ""] {
             assert_eq!(channel(name), None, "{name}");
         }
+    }
+
+    #[test]
+    fn what_no_pass_reads_has_no_row() {
+        let dial = |name: &str| Dial {
+            name: name.into(),
+            group: Group::Atmosphere,
+            label: name.into(),
+            value: Some(1.0),
+            set: false,
+            about: String::new(),
+            control: Control::Slider { min: 0.0, max: 1.0 },
+        };
+        let names = ["atmo.mie", "atmo.scale", "fog.aerial", "sky.cloud"];
+        let shown: Vec<&str> = names.into_iter().filter(|n| !is_not_read(&dial(n))).collect();
+        assert_eq!(shown, ["atmo.mie", "sky.cloud"]);
     }
 
     #[test]

@@ -16,6 +16,7 @@ mod merge;
 mod quads;
 mod remesh;
 mod sculpt;
+mod shade;
 mod simplify;
 mod slice;
 mod snip;

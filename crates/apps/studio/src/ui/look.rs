@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use dear_imgui_rs::Ui;
 
-use super::image_gen::picture;
+use super::small_picture::picture;
 use super::map_list::MapListUi;
 use crate::app::look::LookAction;
 use crate::app::map_pack::Picture;

@@ -68,7 +68,7 @@ pub use placed::load_placed;
 pub use template::{FlagKind, Kind, Mode, Template, Volume};
 
 /// The starter map's build version: part of every build key.
-pub const VERSION: u32 = 13;
+pub const VERSION: u32 = 14;
 
 /// Test-only features `h2 play --level incursion --incursion-force` can turn on.
 pub const INCURSION_FORCES: [&str; 7] = ["pelican", "warthog", "marine", "island", "causeway", "carrier", "delta"];

@@ -89,6 +89,7 @@ impl Headless {
             view_formats: &[],
         });
         let mut studio = Studio::new(fonts);
+        studio.can_read_picture();
         studio.dialogs = false;
         studio.play.dialogs = false;
         // Nor may a page reach for one itself (`ui::file_dialog`).
@@ -265,6 +266,10 @@ impl Headless {
                 .map_err(|e| anyhow!("imgui draw: {e}"))?;
         }
         self.queue.submit([enc.finish()]);
+        if self.studio.wants_picture() {
+            let read = self.read(&self.target).map(|rgba| (rgba, Self::pixels(self.size, self.scale)));
+            self.studio.read_picture(read.map_err(|e| format!("{e:#}")));
+        }
         // Dear ImGui's recoverable errors fail the frame, each naming its
         // window (docs/apps/studio/ui-quality-gate.md, "Dear ImGui errors").
         let errors = crate::imgui_errors::take();
@@ -649,6 +654,9 @@ mod tag_head_shots;
 
 #[cfg(all(test, unix))]
 mod hud_screen_shots;
+
+#[cfg(all(test, unix))]
+mod training_screen_shots;
 
 #[cfg(all(test, unix))]
 mod tag_fixes_shots;
@@ -1137,10 +1145,8 @@ mod tests {
         app.set_data_root(source.0.join("data"));
         app.live_account = crate::app::live_account::tests::admin();
         let workspaces = [
-            (Surface::Playlists, "playlists", ["playlists-list", "playlists-entries", "playlists-inspector"]),
             (Surface::UiScreens, "ui", ["screens-list", "screens-preview", "screens-inspector"]),
             (Surface::Hud, "hud", ["hud-list", "hud-preview", "hud-inspector"]),
-            (Surface::Textures, "textures", ["textures-list", "textures-canvas", "textures-inspector"]),
         ];
         h.frames(&mut app, 1).unwrap();
         let mut regions = None;
@@ -1158,10 +1164,6 @@ mod tests {
             }
             regions = Some(actual);
         }
-        app.close_front_page().unwrap();
-        h.frames(&mut app, 2).unwrap();
-        assert_eq!(app.surface(), Surface::Hud);
-        h.scene.find("win:###hud-preview").expect("the HUD behind Textures");
     }
 
     /// An item opened for review docks the Review pane under the World: it
@@ -1576,7 +1578,11 @@ mod tests {
             "##log-lines",
             "##map-grid",
             "##variant-list",
+            // The Playlists screen's list, its document and its two panes.
             "##playlist-list",
+            "##playlist-entries",
+            "##playlist-about",
+            "##playlist-live",
             // The command pane's list, and the picked one's side of it.
             "##command-pane-list",
             "##command-pane-well",
@@ -1584,8 +1590,8 @@ mod tests {
             "##command-pane-fields",
             "##empty-card",
             "##browser-rows",
-            // The Playtest lens's readiness report (`ui/playtest.rs`).
-            "##playtest-readiness",
+            // The World's Playtest pane.
+            "##world-playtest",
             // The foot panes' lists, each its own scroll, and the panes
             // themselves.
             "##pane-problems",
@@ -2985,6 +2991,41 @@ mod tests {
         assert!((now[0] - was[0]).hypot(now[1] - was[1]) > 1.0 && now[2] == was[2], "{was:?} {now:?}");
     }
 
+    /// With the Sky tool in hand a drag over the open sky turns what its bar
+    /// says, and Escape puts a drag back.
+    #[cfg(unix)]
+    #[test]
+    fn one_drag_over_the_sky_turns_it_and_escape_puts_it_back() {
+        use dear_imgui_rs::Key;
+        let Some((_turn, mut h)) = headless() else { return };
+        let (mut app, _dir, _world) = over_the_world(&mut h, "world-sky-drag", None);
+        *app.session.camera_mut() =
+            scenario_edit::geometry::Camera { target: [0.0, 0.0, 40.0], yaw: 0.0, pitch: -0.7, distance: 5.0, ..*app.session.camera() };
+        app.level_sky_start(Some("clear day")).unwrap();
+        app.sky_list.turns = crate::app::sky_list::Turns::Sky;
+        app.take_world_tool(crate::app::world_tool::WorldTool::Sky).unwrap();
+        h.frames(&mut app, 6).unwrap();
+        let r = h.studio.viewport.shown().unwrap();
+        let at = |x: f32| Step::Move(format!("{},{}", r[0] + r[2] * x, r[1] + r[3] * 0.4));
+        let turn = |app: &App| app.level_sky().unwrap().turn;
+        let was = turn(&app);
+        for step in [at(0.3), Step::Down, at(0.5), at(0.7)] {
+            h.step(&mut app, &step).unwrap();
+        }
+        assert_ne!(turn(&app), was, "it goes with the pointer");
+        h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
+        h.step(&mut app, &Step::Up).unwrap();
+        assert!((turn(&app) - was).abs() < 0.01 && !app.sky_turning(), "Escape puts it back");
+        app.take_world_tool(crate::app::world_tool::WorldTool::Sky).unwrap();
+        for step in [at(0.3), Step::Down, at(0.5), at(0.7), Step::Up] {
+            h.step(&mut app, &step).unwrap();
+        }
+        let now = turn(&app);
+        assert!((now - was).abs() > 1.0 && !app.sky_turning(), "{was} to {now}");
+        app.dispatch(Action::Undo);
+        assert!((turn(&app) - was).abs() < 0.01, "the whole drag is one step");
+    }
+
     /// "Put down a flat plane of water" is one drag, and its pane is there.
     #[cfg(unix)]
     #[test]
@@ -3202,13 +3243,13 @@ mod tests {
             assert!(app.home_front());
             assert_eq!(app.frame.body_drawn, Some("page:home"));
             h.scene.find("##document-tabs>###page-home").unwrap();
-            h.scene.find("win:##first-start").unwrap();
+            h.scene.find("win:screen-start").unwrap();
             h.scene.find("###get-started-open").unwrap();
-            // The library does not stand beside Home: asked for, it lies over the page.
-            assert!(!h.scene.windows.iter().any(|w| w.name.contains("tag-library")), "the library does not stand beside Home");
+            // The library does not stand beside the Start Page until it is asked for.
+            assert!(!h.scene.windows.iter().any(|w| w.name.contains("pane-start-library")), "the library does not stand beside the Start Page");
             app.show_library(None);
             h.frames(&mut app, 2).unwrap();
-            h.scene.find("tag-library>###tag-library-scope-0").unwrap();
+            h.scene.find("###library-scope").unwrap();
             assert!(app.home_front(), "showing the library changes no page");
             app.frame.library.fold();
             h.frames(&mut app, 1).unwrap();
@@ -3218,13 +3259,12 @@ mod tests {
         }
         // Changing scope alone keeps Home in front. Open an empty editor
         // too, so the state checks above always exercise real panels.
-        app.live_account = crate::app::live_account::tests::admin();
-        app.dispatch(Action::OpenPage("playlists".into()));
+        app.dispatch(Action::Show(crate::app::Surface::UiScreens));
         h.frames(&mut app, 6).unwrap();
         check_panels(&app, &h);
-        for panel in [Panel::PlaylistList, Panel::PlaylistEntries, Panel::PlaylistInspector] {
-            assert!(seen.contains(&(Scope::Engine, panel)), "{panel:?} was never checked");
-            assert_eq!(app.panel_state(panel).kind(), Kind::Empty);
+        for (panel, kind) in [(Panel::ScreenList, Kind::Ready), (Panel::ScreenPreview, Kind::Empty), (Panel::ScreenInspector, Kind::Empty)] {
+            assert!(seen.iter().any(|(_, p)| *p == panel), "{panel:?} was never checked");
+            assert_eq!(app.panel_state(panel).kind(), kind);
         }
     }
 

@@ -37,6 +37,8 @@ pub struct LevelFile {
     pub plants: super::plants::PlantsFile,
     /// Where its fog is kept ([`super::level_fog`]).
     pub fog: super::level_fog::FogFile,
+    /// Where its flocks are kept ([`super::creatures::file`]).
+    pub creatures: super::creatures::file::CreaturesFile,
 }
 
 impl LevelFile {
@@ -75,7 +77,7 @@ impl App {
     /// not.
     pub fn package_holds(&self) -> &'static str {
         if self.level_goes_to_package() {
-            "tag edits, pictures, placements, plants, fog and level geometry only"
+            "tag edits, pictures, placements, plants, creatures, fog and level geometry only"
         } else {
             "tag edits and level geometry only"
         }
@@ -123,6 +125,7 @@ impl App {
         self.lighting_tool.coming.clear();
         self.lighting_tool.in_play = Default::default();
         self.fog = Default::default();
+        self.creatures.forget_copy();
         self.forget_brought();
         // What the packages give the map is without the patches read here.
         self.edits.level_index = None;
@@ -136,6 +139,7 @@ impl App {
         self.open_level_item();
         self.open_plants_item();
         self.open_fog_item();
+        self.open_creatures_item();
         let keep = self.level_file.unread.as_ref().map(|_| "the saved level is not shown");
         self.read_level_patches(keep);
     }

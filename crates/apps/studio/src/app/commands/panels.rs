@@ -127,12 +127,6 @@ impl Panel {
                     _ => scope,
                 };
                 app.set_scope(dest);
-                if dest == Scope::Level
-                    && app.surface() == Surface::Textures
-                    && matches!(self.id, "game" | "live-vr-poses" | "viewport" | "inspector")
-                {
-                    app.dispatch(Action::Show(Surface::Scene));
-                }
                 panel_id(dest, if self.id == "packages" { "browser" } else { self.id })
             }
         };
@@ -181,7 +175,7 @@ pub(crate) const PANELS: &[Panel] = &[
     Panel::new("project-home", "Levels", Location::Scope(Scope::Project)),
     Panel::new("outliner", "Scene outliner", Editor(Surface::Scene)),
     Panel::new("scripts", "Level scripts", Editor(Surface::Scripts)),
-    Panel::new("playtest", "Playtests and Simulations", Location::Scope(Scope::Level)),
+    Panel::new("playtest", "Playtest", Location::Scope(Scope::Level)),
     Panel::new("render-passes", "Render passes", Location::Scope(Scope::Level)),
     Panel::new("bench", "Bench", Location::Scope(Scope::Level)),
     Panel::new("cinematics", "Cinematics", Location::Scope(Scope::Level)),
@@ -220,15 +214,4 @@ pub(crate) const PANELS: &[Panel] = &[
     Panel::new("hud-list", "HUDs", Editor(Surface::Hud)),
     Panel::new("hud-preview", "HUD preview", Editor(Surface::Hud)),
     Panel::new("hud-inspector", "HUD inspector", Editor(Surface::Hud)),
-    Panel::new("textures-list", "Bitmaps", Editor(Surface::Textures)),
-    Panel::new(
-        "textures-canvas",
-        "Bitmap canvas",
-        Editor(Surface::Textures),
-    ),
-    Panel::new(
-        "textures-inspector",
-        "Bitmap inspector",
-        Editor(Surface::Textures),
-    ),
 ];

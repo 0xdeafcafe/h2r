@@ -200,6 +200,7 @@ selected face on one side only), `Vb` the verts on `B`.
 | `Fill` | one face from an ordered vert cycle or a closed chain of selected edges; attributes from the neighbouring corners | F +1, E +missing edges |
 | `Flip` | reverses the selected faces' loop order and negates their corner normals | none |
 | `RecalcNormals` | per connected component, orient faces alike across two-face edges; a closed component faces out (positive volume), an open one agrees with the majority of its source normals. Then every fan is recomputed | none |
+| `SmoothNormals` | the selected faces share a normal at a vert where they meet at no more than `angle` degrees (default 30), going from face to face round it; every other edge of them is sharp, the border with the rest included, and flagged so. Positions stay (`crates/tools/mesh-edit/src/ops/shade.rs`) | none |
 | `TrisToQuads` | pairs of selected triangles sharing a two-face edge join when their normals differ by at most `angle` degrees (default 1), they are of one material and group, continuous in both coordinates across the edge, and the quad is convex; flattest pair first, ties by lowest edge id, a triangle joins once. The lower face id keeps its id and corners; it refuses when nothing joins (`crates/tools/mesh-edit/src/ops/quads.rs`) | F -pairs, E -pairs |
 | `Triangulate` | a convex face as a fan from its first corner, any other by ear clipping from its first corner | F +(n-3) per face |
 | `SetMaterial` | assigns the face material | none |
@@ -767,7 +768,7 @@ so the line says "Sent", not "shown".
 ## Texture editing (`bitmap-edit`)
 
 Status: built (`crates/tools/bitmap-edit`, `crates/platform/assets/src/{encode,write}.rs`,
-`tags::bitmap_grow`, `app/textures.rs`, `ui/textures.rs`, `api/bitmaps.rs`).
+`tags::bitmap_grow`, `app/textures.rs`, `ui/screens/picture/`, `api/bitmaps.rs`).
 Edits live in the
 editor until a save, which encodes what changed and writes it with the map.
 The canvas shows every edit as it is made; the 3D viewport and
@@ -981,7 +982,7 @@ settings form: an operation is applied, then adjusted by dragging
 | Sculpt | A switch; on, the brush as segments, radius, strength and detail as bars, the falloff as tiles of its curve | `ui::modeling::sculpt` |
 
 In the level viewport an extrude or a copy hands the new geometry to the
-move gizmo. In the model editor the operation follows the pointer
+move gizmo. On the Model screen the operation follows the pointer
 ([model-editor.md](../../apps/studio/model-editor.md)).
 
 ### Picking an area
@@ -995,7 +996,7 @@ the list, the hover pick and the outline are
 |---|---|
 | Mode | **Select** picks placements and shows their gizmo. Double-click a BSP surface to open its geometry. **More > Edit area geometry** uses a single click to pick an area for editing. `geometry.open` does the same for a cluster or instanced definition. |
 | Hover | Geometry mode, nothing open: the one area under the cursor (the nearest cluster triangle, either side) gets one thin outline, the convex hull of its projected vertices, and a one-line chip at the cursor: `Cluster 12 · BSP foundation_a` |
-| Selected | A solid outline, and `Selected: Cluster 12 · BSP foundation_a` along the viewport's bottom. Nothing else is boxed |
+| Selected | A solid outline, and `Cluster 12 · BSP foundation_a` with its kind on the World's chip, at the bottom left. Nothing else is boxed |
 | Picker | The viewport's **BSPs** menu groups clusters and instances under each BSP as a grid of cells (`ui/areas.rs`, `controls::size_cell`): the area's number over a bar of its face count against the BSP's biggest. **Switch BSP** frames another section. A click on a cell flies the camera to the area, a double-click opens it for editing, and the cell under the pointer is outlined in the World (`BspAreas::list_hover`). The Inspector's Modeling section and the Geometry tool show the same grid. |
 | Leaving | **Objects** closes the open area (edits stay) and keeps the pick; Tab does the same in edit mode |
 
@@ -1089,20 +1090,10 @@ outline in `geometry-edit/src/areas.rs`.
   and cluster colours, the collision mesh, portals, lightmap-stale and
   out-of-cluster tints, texel density and the status bar's budget line
   are design.
-- **Textures** (`ToolKind::Textures`). The outliner lists the map's
-  bitmaps, filtered by a substring, an edited one marked with an accent
-  dot (listing them by shader use of the selected object is design). The
-  centre is the 2D canvas at mip 0 under one strip of icon groups: the
-  paint tools, the two colours, the channels written, the channel view,
-  tiling, the grid and the mip, zoom (or Ctrl+wheel), and undo; the
-  scrollbars and a drag with the middle button pan, and the image, face
-  and slice are picked above the strip. The inspector shows one tab at a
-  time: the tool's options, **Adjust** (the adjustments as tiles, invert,
-  the flips and quarter turns and **Copy channel**, over the selection or
-  the whole layer), the image's size and format with their save cost,
-  **Add image** and a generated one, the sequences with their sprites,
-  and PNG in and out ("Adding images and sequences" above;
-  [texture-editor.md](../../apps/studio/texture-editor.md#layout)).
+- **Pictures** (`ToolKind::Textures` holds their edits and their undo). A
+  bitmap opens on the [Picture](../../apps/studio/design/picture.md)
+  screen; `bitmap.*` makes the same edits
+  ([texture-editor.md](../../apps/studio/texture-editor.md)).
 - **Keys.** The Blender preset, `mesh_tool::KEYMAP`, has the keyboard
   while a target is in edit mode and no text field has it (Ctrl is Cmd
   on a Mac); the scenario's W, E, R, X, F and Delete stand down.
@@ -1128,9 +1119,9 @@ outline in `geometry-edit/src/areas.rs`.
   | Shift+N, Alt+N | `RecalcNormals`, `Flip` |
 
   Subdivide and Weld are panel buttons. In the level viewport G, R and S
-  pick the gizmo's operation; the model editor's window runs them modal
-  (`mesh_edit::Modal`: X, Y, Z to constrain, a typed amount;
-  [model-editor.md](../../apps/studio/model-editor.md), "Keys"). The
+  pick the gizmo's operation; the Model screen's Shape bench runs them
+  modal (`mesh_edit::Modal`: X, Y, Z to constrain, a typed amount;
+  [design/model.md](../../apps/studio/design/model.md), "Keyboard"). The
   delete and normals menus, H and Alt+H, Z shading, the ring select and
   the *Editor* preset are design. The camera is unchanged (right button to fly; Alt+left
   drag orbits). Textures: B brush, E eraser, S

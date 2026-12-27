@@ -971,6 +971,7 @@ impl App {
     /// or a browsed map's) as one undo step, through the edit gate: what the bar, the table and `tag.block.*` run.
     pub(crate) fn structure(&mut self, cmd: Command) -> Result<Outcome, String> {
         // Forge mode refuses tag edits, whoever asks (`app::forge_mode`).
+        #[cfg(feature = "native")]
         if self.forge_mode.on
             && let Some(why) = super::forge_mode::refusal(&crate::app::Action::Structure(cmd.clone()))
         {

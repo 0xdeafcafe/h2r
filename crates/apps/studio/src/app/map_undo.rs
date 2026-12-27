@@ -2,8 +2,9 @@
 //! save and live apply"): the placement edits of
 //! [`scenario_edit::Session`], the tag edits of the open map's
 //! [`super::TagDoc`], the edits of the level's events
-//! ([`super::events`]) and the moves of its ready-made structures
-//! ([`super::standing`]), newest first wherever each was made. All number
+//! ([`super::events`]), the moves of its ready-made structures
+//! ([`super::standing`]) and the level's colours changed together
+//! ([`super::colours`]), newest first wherever each was made. All number
 //! their steps on one counter ([`super::TagDoc::next_step`],
 //! [`scenario_edit::Session::share_steps`]), so the order is the numbers'
 //! and no stack knows of another.
@@ -21,9 +22,14 @@ enum Stack {
     /// The tag document's.
     Tags,
     /// The level's events, in the open script.
+    #[cfg(feature = "native")]
     Events,
     /// Where the ready-made structures stand ([`super::standing`]).
+    #[cfg(feature = "native")]
     Structures,
+    /// Many colours of the level's sky, water and lights, in the
+    /// Environment tool's history ([`super::environment_undo`]).
+    Colours,
 }
 
 impl App {
@@ -32,8 +38,11 @@ impl App {
         [
             (Stack::Placements, self.session.step_serial()),
             (Stack::Tags, self.tags.newest_step()),
+            #[cfg(feature = "native")]
             (Stack::Events, self.events_newest()),
+            #[cfg(feature = "native")]
             (Stack::Structures, self.structures_newest()),
+            (Stack::Colours, self.level_colours_next(true)),
         ]
         .into_iter()
         .filter_map(|(stack, serial)| Some((stack, serial?)))
@@ -47,8 +56,11 @@ impl App {
         [
             (Stack::Placements, placements),
             (Stack::Tags, self.tags.oldest_undone(floor)),
+            #[cfg(feature = "native")]
             (Stack::Events, self.events_undone(floor)),
+            #[cfg(feature = "native")]
             (Stack::Structures, self.structures_undone(floor)),
+            (Stack::Colours, self.level_colours_next(false).filter(|serial| *serial > floor)),
         ]
         .into_iter()
         .filter_map(|(stack, serial)| Some((stack, serial?)))
@@ -81,6 +93,7 @@ impl App {
                 }
                 done
             }
+            #[cfg(feature = "native")]
             Stack::Events => {
                 let label = self.events_step(undo);
                 if let Some(label) = label {
@@ -88,6 +101,7 @@ impl App {
                 }
                 label.is_some()
             }
+            #[cfg(feature = "native")]
             Stack::Structures => {
                 let label = self.structures_step(undo);
                 if let Some(label) = &label {
@@ -95,6 +109,7 @@ impl App {
                 }
                 label.is_some()
             }
+            Stack::Colours => self.environment_undo_redo(undo),
             Stack::Tags => {
                 let step = if undo { self.tags.undo_step(serial) } else { self.tags.redo_step(serial) };
                 self.push_tag_patches();

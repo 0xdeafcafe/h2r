@@ -17,6 +17,9 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Bound;
 
+/// Where the level is closed.
+pub(super) const CLOSES_LEVEL: &str = if cfg!(feature = "native") { "File > Close scenario" } else { "File > Close map" };
+
 /// What a row of the menu does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Act {
@@ -67,7 +70,7 @@ fn rows(app: &App, doc: Doc, closable: bool, preview: bool) -> Vec<Row> {
         Row {
             icon: Some(Icon::Close),
             key: Bound::Shell(K::ClosePage),
-            why: (!closable).then(|| "The level stays: File > Close scenario closes it".to_owned()),
+            why: (!closable).then(|| format!("The level stays: {CLOSES_LEVEL} closes it")),
             ..row(Act::Close, "close", "Close", "Closes the tab")
         },
         Row {

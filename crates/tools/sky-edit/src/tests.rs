@@ -7,6 +7,7 @@ mod airs;
 mod documents;
 mod fogs;
 mod games;
+mod hands;
 mod moments;
 mod pictures;
 mod pieces;

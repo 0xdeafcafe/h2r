@@ -13,6 +13,7 @@ use crate::App;
 use crate::app::TagDoc;
 use crate::app::tag_api;
 use crate::app::tag_doc::STRUCTURAL;
+#[cfg(feature = "native")]
 use crate::play::LinkState;
 use crate::play::issues::IssueIndex;
 use crate::play::tag_sync::{self, Effect};
@@ -47,11 +48,14 @@ impl Link {
         if app.browsing().is_some() {
             return Self::Off;
         }
+        #[cfg(feature = "native")]
         match app.pairing.link.as_ref().map(|l| &l.state) {
-            Some(LinkState::Viewing { .. }) => Self::Viewing,
-            Some(LinkState::Editing { .. }) => Self::Editing,
-            _ => Self::Off,
+            Some(LinkState::Viewing { .. }) => return Self::Viewing,
+            Some(LinkState::Editing { .. }) => return Self::Editing,
+            _ => {}
         }
+        // No game runs beside the page in the browser.
+        Self::Off
     }
 
     pub fn connected(self) -> bool {

@@ -58,6 +58,7 @@ use tags::repo::TagFormat;
 
 use super::live::{Change, Class};
 
+mod copies;
 pub mod strings;
 
 #[cfg(test)]
@@ -70,6 +71,9 @@ pub const SCENARIO_OWNED: &str = "the scenario tag's bytes belong to the Scenari
      placements there); shown as in the source";
 /// Why a tag has no fields here.
 pub const NO_DATA: &str = "no data in this map: the tag lives in a shared map";
+/// Why the browser shows no fields of a structure's own tags.
+#[cfg(not(feature = "native"))]
+pub const BSP_NOT_SENT: &str = "Not in the browser: it lies in a structure's own bytes, which the page is not sent";
 pub const NO_LAYOUT: &str = "no layout for this group in the registry";
 pub const TOO_SHORT: &str = "shorter than its group's root layout";
 /// Why a block may not grow past the elements it had in the source: the
@@ -280,9 +284,25 @@ pub enum TagAction {
         bytes: Vec<u8>,
         label: String,
     },
+    /// Write fields of one or of several tags as one undo step (see
+    /// [`TagDoc::write_many`]).
+    WriteMany(ManyWrites),
     /// End the current merge run.
     Seal,
 }
+
+/// Writes that belong together: the ticked colours of one drag.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ManyWrites {
+    /// The undo step's name.
+    pub label: String,
+    /// One change, over all its frames. Its later writes join its step.
+    pub run: u64,
+    pub writes: Vec<TagBytes>,
+}
+
+/// Bytes at an address in a tag's own region.
+pub type TagBytes = (TagId, u32, Vec<u8>);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Region {
@@ -326,6 +346,8 @@ struct Step {
     reload: Vec<(String, Vec<(u32, u32)>)>,
     /// String IDs this step added (the last of the document's).
     strings: Vec<String>,
+    /// The copies this step put in the document ([`TagDoc::copy_tag`]).
+    made: Vec<(TagEntry, copies::Copied)>,
     /// The step changed a block's count or a data reference's length.
     shape: bool,
     /// The tag the step edits: its document's undo stack
@@ -366,6 +388,9 @@ impl Step {
 /// in the order they were added).
 fn conflicts(a: &Step, b: &Step) -> bool {
     if !a.strings.is_empty() && !b.strings.is_empty() {
+        return true;
+    }
+    if copies::writes_in(&a.made, b) || copies::writes_in(&b.made, a) {
         return true;
     }
     a.writes.iter().any(|((ra, aa), _, wa)| {
@@ -436,6 +461,8 @@ struct Loaded {
     /// the old address and its length. Nothing reaches the old elements
     /// while a pair points at the new ones.
     left: BTreeMap<u32, (u32, u32)>,
+    /// The tags a package adds: copies of the map's own ([`copies`]).
+    copies: BTreeMap<TagId, copies::Copied>,
 }
 
 /// The elements of a grown list where they lie in `Loaded::ext`.
@@ -851,7 +878,16 @@ impl TagDoc {
         }
         let mut bsp_regions = HashMap::new();
         for (offset, size) in bsp_sizes {
-            bsp_regions.insert(offset, map.read_file_range(offset, u64::from(size))?);
+            let region = map.read_file_range(offset, u64::from(size));
+            // The page is sent the metadata and not each structure's bytes
+            // (docs/apps/studio-web/viewport-desk.md, "What the page is sent").
+            #[cfg(not(feature = "native"))]
+            if region.is_err() {
+                let of = |t: &&mut TagEntry| t.bsp.as_ref().is_some_and(|b| b.space.file_offset == offset);
+                tags.iter_mut().filter(of).for_each(|t| t.access = Access::None(BSP_NOT_SENT));
+                continue;
+            }
+            bsp_regions.insert(offset, region?);
         }
         let by_id = tags.iter().enumerate().map(|(i, t)| (t.id, i)).collect();
         let parents = map
@@ -890,6 +926,7 @@ impl TagDoc {
             grown: BTreeMap::new(),
             allocs: BTreeMap::new(),
             left: BTreeMap::new(),
+            copies: BTreeMap::new(),
         });
         self.rev += 1;
         self.shape_rev += 1;
@@ -964,6 +1001,9 @@ impl TagDoc {
         }
     }
     pub(crate) fn resident(&self, id: TagId) -> bool {
+        if self.copied(id).is_some() {
+            return false;
+        }
         self.live_datums.as_ref().map_or_else(
             || self.tag(id).is_some_and(|t| t.size != 0),
             |loaded| loaded.contains(&id),
@@ -1049,7 +1089,7 @@ impl TagDoc {
 
     /// Whether `address` is a grown block's provisional place in metadata.
     pub fn is_grown_room(&self, address: u32) -> bool {
-        self.loaded.as_ref().is_some_and(|l| address >= l.ext_base)
+        self.loaded.as_ref().is_some_and(|l| address >= l.ext_base && !l.in_copy(address))
     }
 
     fn pair_in(&self, region: Region, pair: u32) -> Option<(u32, u32)> {
@@ -1310,6 +1350,82 @@ impl TagDoc {
         done
     }
 
+    /// The writes that change something, checked before any is made, with
+    /// where each goes and what is there now.
+    fn checked(&mut self, writes: Vec<TagBytes>) -> Result<Vec<(TagId, (Region, u32), Vec<u8>, Vec<u8>)>, String> {
+        let mut out = Vec::new();
+        for (tag, address, bytes) in writes {
+            let len = u32::try_from(bytes.len()).map_err(|_| "too long")?;
+            let region = self.check(tag, address, len)?;
+            let before = self.read_in(region, address, len).expect("checked");
+            if before != bytes {
+                out.push((tag, (region, address), before, bytes));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Writes fields of one or of several tags, all or none, as one undo
+    /// step. More of the same run joins that step while it is the newest.
+    pub fn write_many(&mut self, many: ManyWrites) -> Result<(), String> {
+        let ManyWrites { label, run, writes } = many;
+        let writes = self.checked(writes)?;
+        if writes.is_empty() {
+            return Ok(());
+        }
+        if !self.is_newest_run(run) {
+            let serial = self.next_step();
+            self.undo.push(Step { label: label.clone(), merge: Some(run), tag: Some(writes[0].0), serial, ..Step::default() });
+        }
+        for (tag, at, before, after) in writes {
+            self.put(at, &after);
+            self.changed(Class::Field, Some(tag), vec![(at.1, after.len() as u32)], &label);
+            let step = self.undo.last_mut().expect("pushed");
+            if step.tag != Some(tag) {
+                step.tag = None;
+            }
+            match step.writes.iter_mut().find(|(a, b, _)| *a == at && b.len() == after.len()) {
+                Some((_, _, last)) => *last = after,
+                None => step.writes.push((at, before, after)),
+            }
+        }
+        self.forget_redo_against_last();
+        self.sealed = true;
+        Ok(())
+    }
+
+    /// Whether `run` made the newest step of the map. A field let go of
+    /// elsewhere does not end it.
+    fn is_newest_run(&self, run: u64) -> bool {
+        self.undo.last().is_some_and(|last| last.merge == Some(run) && last.serial == self.steps.load(Ordering::Relaxed))
+    }
+
+    /// Undoes the step of `run` and forgets it. Whether it was the newest:
+    /// one that is not is left.
+    pub fn take_back(&mut self, run: u64) -> bool {
+        let newest = self.is_newest_run(run);
+        if newest {
+            self.undo();
+            self.redo.pop();
+        }
+        newest
+    }
+
+    /// Writes with no undo step here: another history has them in a step of
+    /// its own (`app::environment_undo`). Answers what was there.
+    pub(crate) fn write_unlisted(&mut self, label: &str, writes: Vec<TagBytes>) -> Result<Vec<TagBytes>, String> {
+        let writes = self.checked(writes)?;
+        self.sealed = true;
+        Ok(writes
+            .into_iter()
+            .map(|(tag, at, before, after)| {
+                self.put(at, &after);
+                self.changed(Class::Field, Some(tag), vec![(at.1, after.len() as u32)], label);
+                (tag, at.1, before)
+            })
+            .collect())
+    }
+
     /// Apply disjoint, fixed-size words as a single tag edit.
     pub(crate) fn write_words(
         &mut self,
@@ -1559,7 +1675,8 @@ impl TagDoc {
     fn block_live(&self, tag: TagId, pair: u32, op: &BlockOp, n: u32) -> bool {
         self.tag(tag).is_some_and(|t| {
             t.bsp.is_none() && !matches!(&t.group.0, b"sbsp" | b"ltmp" | b"coll" | b"phmo")
-        }) && !self.is_grown_room(pair)
+        }) && self.copied(tag).is_none()
+            && !self.is_grown_room(pair)
             && match *op {
                 BlockOp::Add => true,
                 BlockOp::Duplicate(i) | BlockOp::Remove(i) => i + 1 == n,
@@ -1678,7 +1795,8 @@ impl TagDoc {
     pub fn growth_refusal(&self, tag: TagId) -> Option<&'static str> {
         if self.tag(tag).is_some_and(|t| t.bsp.is_some()) {
             Some(BSP_GROWTH_REFUSAL)
-        } else if !self.allow_growth {
+        } else if !self.allow_growth && self.copied(tag).is_none() {
+            // A copy is never in the map's file, whose room this is.
             Some(GROWTH_REFUSAL)
         } else {
             None
@@ -1775,7 +1893,7 @@ impl TagDoc {
         if n > 0 && self.read_source(tag, a, n).is_none() {
             return Some("the data is outside the tag's address space");
         }
-        (len > self.capacity(tag, pair) && !self.allow_growth).then_some(DATA_GROWTH_REFUSAL)
+        (len > self.capacity(tag, pair) && self.growth_refusal(tag).is_some()).then_some(DATA_GROWTH_REFUSAL)
     }
 
     /// Give the data reference at `field` of the element at `element`
@@ -1936,8 +2054,11 @@ impl TagDoc {
         if let Some(l) = self.loaded.as_mut() {
             let keep = l.new_strings.len().saturating_sub(step.strings.len());
             l.new_strings.truncate(keep);
+            for (t, _) in step.made.iter().rev() {
+                l.drop_copy(t.id);
+            }
         }
-        if !step.strings.is_empty() {
+        if !step.strings.is_empty() || !step.made.is_empty() {
             self.rev += 1;
         }
         let label = step.label.clone();
@@ -1955,6 +2076,11 @@ impl TagDoc {
     /// undone after it writes the same bytes as ([`Self::redo_tag`]).
     fn redo_at(&mut self, i: usize) -> String {
         let step = self.redo.remove(i);
+        if let Some(l) = self.loaded.as_mut() {
+            for made in &step.made {
+                l.add_copy(made.clone());
+            }
+        }
         for (at, _, after) in &step.writes {
             self.put(*at, after);
         }
@@ -1965,7 +2091,7 @@ impl TagDoc {
         if let Some(l) = self.loaded.as_mut() {
             l.new_strings.extend(step.strings.iter().cloned());
         }
-        if !step.strings.is_empty() {
+        if !step.strings.is_empty() || !step.made.is_empty() {
             self.rev += 1;
         }
         let label = step.label.clone();
@@ -2102,6 +2228,7 @@ impl TagDoc {
             one.writes.extend(s.writes);
             one.origins.extend(s.origins);
             one.strings.extend(s.strings);
+            one.made.extend(s.made);
         }
         self.undo.push(one);
         self.sealed = true;
@@ -2279,7 +2406,8 @@ impl TagDoc {
                 .next()
                 .is_some_and(|(&a, _)| a - t.address < t.size)
         });
-        own || self.shared_writes.get(&id).is_some_and(|ranges| {
+        let unfiled = l.copies.get(&id).is_some_and(|c| !c.filed);
+        own || unfiled || self.shared_writes.get(&id).is_some_and(|ranges| {
             l.overlay.get(&Region::Metadata).is_some_and(|bytes| {
                 ranges.iter().any(|&(at, len)| bytes.range(at..).next().is_some_and(|(&a, _)| a - at < len))
             })
@@ -2365,7 +2493,7 @@ impl TagDoc {
         let (Some(l), Some(t)) = (self.loaded.as_ref(), self.tag(id)) else {
             return false;
         };
-        l.disc.get(&t.region()).is_some_and(|bytes| {
+        l.copies.contains_key(&id) || l.disc.get(&t.region()).is_some_and(|bytes| {
             bytes
                 .range(t.address..)
                 .next()

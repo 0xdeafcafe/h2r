@@ -18,6 +18,8 @@ use crate::app::asset_maker::{MakeKind, MakeRoute, MakerCell, SOURCE, check_code
 use crate::app::assets::{NewTagContext, NewTagScope};
 use crate::app::new_asset::{Made, keep_words};
 use crate::theme;
+use crate::ui::kit::colour::{Colour, ColourField, Kept};
+use crate::ui::kit::tips::Tip;
 
 /// A run finished or an edited script seen, even with the page shut: run
 /// every frame.
@@ -82,7 +84,7 @@ fn body(ui: &Ui, app: &mut App, dialogs: bool) {
     if let Some(source) = cell.source {
         controls::note(ui, &format!("Generates with {source}. Words and measured traits only: no retail picture is sent."), None);
     }
-    let like = app.maker.ui.like.clone();
+    let like = app.maker_like();
     // Every route ends in a control that does its work here, or opens the
     // place that does; the methods behind it are technical help.
     match (kind, route) {
@@ -251,12 +253,12 @@ fn codex_state(ui: &Ui, app: &mut App) -> &'static str {
     off
 }
 
-/// "Make one like this" for the image the Image editor has open: the
+/// "Make one like this" for the picture that was last worked on: the
 /// explicit ask that starts the candidates. `off`: why it cannot run (an
 /// unmet prerequisite).
 fn like_this(ui: &Ui, app: &mut App, like: Option<&(String, usize)>, off: Option<&str>) {
     match like {
-        None => ui.text_disabled("Open an image in the Image editor, then Make one like this. New picture makes one from words alone."),
+        None => ui.text_disabled("Open a picture of the level, then Make one like it. New picture makes one from words alone."),
         Some((bitmap, image)) => {
             controls::readout(ui, &format!("Like {bitmap} image {image}"), None);
             text(ui, "##make-notes", "what it shows (optional)", &mut app.maker.ui.notes);
@@ -322,7 +324,7 @@ fn keep_off(ui: &Ui, app: &mut App, made: Made, recipe: bool) -> Option<String> 
 /// The candidates made like the image the window is on: never another
 /// image's set. Keep waits for the comparison sheet.
 fn like_set(ui: &Ui, app: &mut App) {
-    let Some((bitmap, image)) = app.maker.ui.like.clone() else {
+    let Some((bitmap, image)) = app.maker_like() else {
         return;
     };
     let Some(id) = app.make_like_latest(&bitmap, image) else {
@@ -479,10 +481,12 @@ fn code_run(ui: &Ui, app: &mut App, want: Made) {
             }
             "color" => cur.as_str().and_then(crate::fields::colour::parse_hex).and_then(|[r, g, b, _]| {
                 let mut rgb = [r, g, b];
-                ui.color_edit3(&label, &mut rgb).then(|| {
-                    let [r, g, b] = rgb.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
-                    Value::String(format!("#{r:02x}{g:02x}{b:02x}"))
-                })
+                let words = p["label"].as_str().unwrap_or(&name);
+                let tip = Tip::new(words, "A colour the script is given");
+                let picked = ColourField::new(&label, tip, 220.0, Kept::Screen).show(ui, &mut rgb).changed;
+                ui.same_line();
+                ui.text(words);
+                picked.then(|| Value::String(Colour::plain(rgb).hex().to_lowercase()))
             }),
             _ => {
                 ui.text_colored(theme::ERROR, format!("Unsupported parameter {name}"));

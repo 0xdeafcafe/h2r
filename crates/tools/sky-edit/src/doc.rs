@@ -485,6 +485,13 @@ fn order<T>(all: &mut Vec<T>, from: usize, to: usize) {
     all.insert(to.min(all.len()), one);
 }
 
+/// `like` with nothing in it a layer may not be called by, and short enough to
+/// have a number after it.
+pub(crate) fn plain(like: &str) -> String {
+    let plain = |c: char| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' };
+    like.trim().chars().map(plain).take(56).collect()
+}
+
 /// Which list an id is in, and where.
 enum Found {
     Layer(usize),
@@ -504,8 +511,7 @@ impl Sky {
     /// `like` as a layer may be called: itself when it is free, and with a
     /// number after it when not.
     pub fn free_id(&self, like: &str) -> String {
-        let plain = |c: char| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' };
-        let mut name: String = like.trim().chars().map(plain).take(56).collect();
+        let mut name = plain(like);
         if name.is_empty() {
             name = "piece".into();
         }

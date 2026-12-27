@@ -28,6 +28,7 @@ pub mod pose_thumbs;
 pub mod stage_light;
 pub mod audition;
 pub mod sound_mouth;
+pub mod lips;
 pub mod lipsync;
 pub mod lipsync_face;
 pub mod music;
@@ -58,10 +59,11 @@ pub(crate) mod new_map;
 pub(crate) mod share_map;
 pub mod structure;
 pub mod history;
-mod restore;
+pub(crate) mod restore;
 pub mod hud;
 pub mod hud_doc;
 pub mod pieces;
+pub mod package_hud;
 pub mod kinds;
 pub mod live;
 pub mod live_account;
@@ -69,6 +71,7 @@ pub mod image_gen;
 pub mod asset_maker;
 pub mod dialogs;
 pub mod new_asset;
+mod own_picture;
 pub mod env_tab;
 pub mod lightmaps_view;
 pub mod slot_art;
@@ -91,6 +94,7 @@ pub mod store_levels;
 pub mod map_cards;
 mod map_facts;
 pub use map_facts::MapFacts;
+pub(crate) use map_facts::placed_now;
 pub mod map_pack;
 pub mod map_text;
 pub mod draft_journal;
@@ -143,6 +147,7 @@ pub mod sky_pick;
 pub mod world_pick;
 pub mod sky_presets;
 pub mod sky_library;
+pub mod sky_list;
 pub mod sky_scene;
 pub mod path_tool;
 pub mod brush_tool;
@@ -158,12 +163,15 @@ pub mod model_damage;
 pub mod model_edit;
 pub mod model_view;
 pub mod modeling;
+pub mod playlist_live;
 pub mod playlist_table;
 pub mod playlist_variants;
 pub mod playtest;
+pub mod playtest_ask;
 pub mod playtest_sim;
 pub mod playtest_shown;
 pub mod playtest_static;
+pub mod playtest_words;
 pub mod map_review;
 pub mod simulation;
 pub mod external;
@@ -172,6 +180,8 @@ pub mod rules_view;
 pub mod camera_keys;
 pub mod cinematic_drafts;
 pub mod cinematics;
+pub(crate) mod colours;
+pub mod creatures;
 pub mod encounters;
 pub mod events;
 pub mod game_setup;
@@ -202,11 +212,14 @@ pub mod shortcuts;
 pub mod subject;
 pub mod tag_api;
 pub mod tag_browse;
+pub(crate) mod edited_map;
+pub mod slug;
 pub mod tag_bundle;
 pub mod tag_doc;
 pub mod tag_record;
 pub mod tag_changes;
 pub mod tag_checkpoint;
+pub mod tag_run;
 pub mod tag_shared;
 pub mod tag_structure;
 pub mod index_links;
@@ -222,10 +235,12 @@ pub mod edit_target;
 pub mod level_values;
 pub mod package_stack;
 pub mod patch_store;
+pub mod picture_files;
 pub mod pixels;
 pub mod bitmap_preview;
 pub mod mods;
 pub mod package_doc;
+pub mod package_share;
 pub mod package_journal;
 pub mod package_set;
 pub mod panel_state;
@@ -261,6 +276,7 @@ pub mod tags_side;
 pub mod terrain;
 pub mod textures;
 pub mod texture_editor;
+pub mod training;
 pub mod ui_screens;
 pub mod voice_batch;
 pub mod voice_cast;
@@ -286,6 +302,7 @@ pub mod panes;
 pub mod places;
 pub mod props;
 pub mod world;
+pub(crate) mod word_match;
 pub mod world_tool;
 mod world_show;
 pub mod workspace;
@@ -296,11 +313,13 @@ pub use log::{LOG_LIMIT, Log, LogLine, STATUS_INFO_SECS};
 pub use library::{Compare, block_of, kind_of, markers as library_markers, tris as library_tris};
 pub use hud::HudTool;
 pub use cinematics::{CinematicAction, CinematicsTool};
+pub use creatures::{CreatureAction, CreaturesTool};
 pub use encounters::{EncounterAction, EncountersTool};
 pub use events::{EventAction, EventsTool};
 pub use scripts::{ScriptAction, ScriptsTool};
 pub use shell::{Doc, Surface, Tab};
-pub use navigation::{NavAction, NavHistory, NavLocation};
+pub use navigation::{NavAction, NavHistory, NavLocation, Selection};
+pub(crate) use navigation::SelectionRevision;
 pub use tag_doc::{BlockEdit, BlockOp, TagAction, TagDoc, TagWrite};
 pub use ui_screens::{Pick, UiScreens};
 
@@ -357,22 +376,6 @@ impl ToolKind {
     }
 }
 
-/// The inspected document and subject, including placement changes made by undo.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct SelectionRevision {
-    world: u64,
-    primary: Option<(BlockKind, usize)>,
-    volume: Option<usize>,
-    navigation: u64,
-}
-
-/// The primary subject of the scenario inspector.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Selection {
-    Placement(BlockKind, usize),
-    Tag(map::TagId),
-}
-
 /// Where Save writes the map, or what it asks for first.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SaveTarget {
@@ -417,6 +420,8 @@ pub enum Action {
     Save,
     SaveRules,
     SaveVrGrip(Doc),
+    /// Write a package's own picture back to its item.
+    SavePicture(Doc),
     SaveAnimation { doc: u64, placement: Option<anim::DraftPlacement> },
     SaveVoiceLines(Vec<u64>),
 
@@ -661,8 +666,7 @@ pub enum Action {
     Bsp(bsp_edit::BspAction),
     /// A Textures command: select, paint, fill, import, export, undo.
     Bitmap(textures::BitmapAction),
-    /// Image generation: open the Generate window, generate, apply,
-    /// accept, discard (`app::image_gen`).
+    /// Have a picture made on its own page (`app::image_gen`).
     Image(image_gen::ImageAction),
     /// A Review panel command: open an item, give its verdict, regenerate
     /// its candidate (`app::review`).
@@ -852,6 +856,10 @@ pub enum Action {
     HudPut(hud_edit::WidgetKey, Vec<(&'static str, hud_edit::Value)>, String, Option<u64>),
     /// Put a widget back as its map has it.
     HudPutBack(hud_edit::WidgetKey),
+    /// Work on the HUD of a package, by its name.
+    PackageHud(String, package_hud::PackageHudAction),
+    /// Clanker training (`app::training`).
+    Training(Box<training::TrainingAction>),
     /// The state the HUD is drawn at.
     HudState(Box<hud_edit::HudState>),
     /// Write the map with the HUD edits as a new `.map`.
@@ -899,6 +907,13 @@ pub enum Action {
     /// An Encounters editor command: select, set fields, add or remove a
     /// spawn or firing position, fill an area (docs/apps/studio/encounters.md).
     Encounter(EncounterAction),
+    /// A command of the Creature tool: put down, change or take out a flock
+    /// (docs/apps/studio/creatures.md).
+    Creature(CreatureAction),
+    /// A command of the Sky tool's list: open it, take one of the game's
+    /// skies apart, copy, paste, duplicate, take out
+    /// (docs/apps/studio/design/skybox.md, "The list").
+    Sky(sky_list::SkyAction),
     /// A command of the level's events: pick, add, change, order or try one
     /// (docs/apps/studio/events.md).
     Event(EventAction),
@@ -932,6 +947,8 @@ pub enum Action {
     RefreshPickerVariants,
     /// Edit the open playlist file, as one undo step.
     EditPlaylist(PlaylistEdit),
+    /// The playlists Live serves: open, compare, publish, put back.
+    PlaylistLive(playlist_live::PlaylistLiveAction),
 
     /// Quit the app, and start it again on the same level and chain
     /// (`update::Update`, docs/apps/studio/update.md).
@@ -979,9 +996,10 @@ impl Action {
             {
                 dirty_map()
             }
-            Action::OpenHopper(_) | Action::NewHopper | Action::NewDefaultHopper => {
-                dirty(ToolKind::Playlists)
-            }
+            Action::OpenHopper(_)
+            | Action::NewHopper
+            | Action::NewDefaultHopper
+            | Action::PlaylistLive(playlist_live::PlaylistLiveAction::Open) => dirty(ToolKind::Playlists),
             Action::HudOpenLevel | Action::HudOpenMap(_) | Action::HudOpenPackage(_) => dirty(ToolKind::Hud),
             Action::CloseDoc(Doc::Map) => dirty_map(),
             // A tab that holds its own edits asks through the one unsaved-edits
@@ -1080,6 +1098,8 @@ pub struct App {
     pub hoppers: HopperSession,
     /// A playlist save waiting for the user's word on what it replaces.
     pub playlist_table: playlist_table::PlaylistTable,
+    /// The open playlists against the ones Live serves.
+    pub playlist_live: playlist_live::PlaylistLive,
     /// The playlist shown (0..16).
     pub hopper_selected: usize,
     /// The preset picked for the shown playlist, before it is applied.
@@ -1231,11 +1251,15 @@ pub struct App {
     pub(crate) shader_graphs: shader_edit::ShaderGraphs,
     /// The sounds open on the Sound screen.
     pub(crate) mixes: mixes::Mixes,
+    /// The Lips screen's line and what is in hand on it.
+    pub(crate) lips: lips::Bench,
     /// Pictures and models the art screens are waiting for.
     pub(crate) art_reads: art_reads::ArtReads,
     pub cinematics: CinematicsTool,
     /// The Encounters editor: the open campaign level's squads and zones.
     pub encounters: EncountersTool,
+    /// The level's flocks and herds, and their preview.
+    pub creatures: CreaturesTool,
     pub events: EventsTool,
     /// Skull sets, campaigns and the Firefight and Siege tools
     /// (docs/apps/studio/game-setup.md).
@@ -1272,15 +1296,19 @@ pub struct App {
     pub imports: imports::Imports,
     /// The Extract tool: the picked tags, the options and a run (`extract`).
     pub extract: extract::Extract,
-    /// The playtest result the layers draw and the Playtest panel lists
+    /// The playtest result the layers draw and the pages list
     /// (`app::playtest_shown`).
     pub playtest: playtest_shown::Shown,
+    /// What the next playtest is asked to be (`app::playtest_ask`).
+    pub playtest_ask: playtest_ask::Ask,
     /// The Playtest panel's level check, run after each edit
     /// (`app::playtest_static::Readiness`).
     pub readiness: playtest_static::Readiness,
     pub map_review: map_review::Review,
     /// The superbounce simulation of the same panel (`app::simulation`).
     pub sim: simulation::Sim,
+    /// Clanker training (docs/apps/studio/design/training.md).
+    pub training: training::Training,
     /// Each document's preview target and the Preview in game ask
     /// (`app::preview_switch`).
     pub preview: preview_switch::PreviewSwitch,
@@ -1289,6 +1317,8 @@ pub struct App {
     pub bench_stage: bench_stage::BenchStage,
     /// What the picture of the HUD or menu in front shows.
     pub board: pieces::Board,
+    /// The HUDs of packages that were opened.
+    pub package_huds: package_hud::PackageHuds,
     /// The fan-out of every write to the Preview, the own game and an
     /// attached game (docs/apps/studio/live-editors.md).
     pub live: live::Fanout,
@@ -1310,11 +1340,11 @@ pub struct App {
     pub concepts: concepts::Concepts,
     /// Chosen concept to look: drafts, proposals, swatches (`app::look`).
     pub look: look::LookBench,
-    /// The Textures tool: the open map's bitmaps and their edits.
+    /// The open map's bitmaps and their edits.
     pub textures: textures::Textures,
-    /// The Pixels bench's document (`app::pixels`).
+    /// The picture being painted (`app::pixels`).
     pub pixels: pixels::Pixels,
-    /// The Pixels bench's 3D preview: the bitmap on an object that uses it
+    /// The picture's 3D preview: the bitmap on an object that uses it
     /// (`app::bitmap_preview`).
     pub bitmap_preview: bitmap_preview::BitmapPreview,
     /// Image generation's jobs and source (`crate::imagegen`).
@@ -1333,6 +1363,8 @@ pub struct App {
     /// The 3D sky's preset library: the drafts `sky.*` edits and the root
     /// its local packages live under (`app::sky_library`).
     pub sky_library: sky_library::SkyLibrary,
+    /// What is in the level's sky as a list, and what of it is picked.
+    pub sky_list: sky_list::State,
     /// The game's own skies, for the pieces of a level's (`app::sky_scene`).
     sky_scene: sky_scene::State,
     /// The New map dialog and the popups agents open (`app::dialogs`).
@@ -1349,8 +1381,6 @@ pub struct App {
     /// Studio runs with no window (`--serve`, `--screenshot`): how fast the
     /// picture comes says nothing of the game then.
     pub no_window: bool,
-    /// The Generate window (`app::image_gen`).
-    pub image_panel: image_gen::Panel,
     /// The work agents left for the owner's verdict (`app::review`).
     pub reviews: review::Reviews,
     /// "Make one like this" sets and generator script runs (`crate::asset_maker`).
@@ -1360,6 +1390,9 @@ pub struct App {
     /// How the field panel shows unnamed fields, saved with the layout
     /// (`fields::Settings`).
     pub tag_fields: crate::fields::Settings,
+    /// The sets of colours, and many colours changed together
+    /// (`app::colours`).
+    pub(crate) colours: colours::Colours,
     /// Each tag tab's view: the one in front and the parked ones
     /// (`app::tag_view`).
     pub tag_views: tag_view::TagViews,
@@ -1400,6 +1433,7 @@ pub struct App {
     /// Voices: the clone's datasets, jobs and sidecar (`voices`).
     pub voices: voices::Voices,
     pub(crate) package_document: package_doc::Document,
+    pub(crate) package_share: package_share::Share,
     /// The authoring repository's history (`history`).
     pub history: history::History,
     /// The game type script editor (`rules_edit`).
@@ -1454,6 +1488,7 @@ impl App {
             lightmaps_view: Default::default(),
             env_tab: Default::default(),
             sky_library: Default::default(),
+            sky_list: Default::default(),
             sky_scene: Default::default(),
             dialogs: Default::default(),
             window_menus: Default::default(),
@@ -1473,12 +1508,15 @@ impl App {
             imports: Default::default(),
             extract: Default::default(),
             playtest: Default::default(),
+            playtest_ask: Default::default(),
             readiness: Default::default(),
             map_review: Default::default(),
             sim: Default::default(),
+            training: Default::default(),
             preview: Default::default(),
             bench_stage: Default::default(),
             board: Default::default(),
+            package_huds: Default::default(),
             fly_speed: crate::camera::DEFAULT_SPEED,
             camera_fov: crate::camera::DEFAULT_FOV,
             agent_socket: None,
@@ -1501,6 +1539,7 @@ impl App {
             ground: Default::default(),
             hoppers: HopperSession::new(),
             playlist_table: Default::default(),
+            playlist_live: Default::default(),
             hopper_selected: 0,
             hopper_preset: None,
             log: Log::default(),
@@ -1575,9 +1614,11 @@ impl App {
             effect_made: None,
             shader_graphs: shader_edit::ShaderGraphs::default(),
             mixes: mixes::Mixes::default(),
+            lips: lips::Bench::default(),
             art_reads: art_reads::ArtReads::default(),
             cinematics: CinematicsTool::default(),
             encounters: EncountersTool::default(),
+            creatures: CreaturesTool::default(),
             events: EventsTool::default(),
             game_setup: game_setup::GameSetup::default(),
             // Studio's game starts under the game's own lighting
@@ -1611,11 +1652,11 @@ impl App {
             incursion: Default::default(),
             incursion_door: None,
             no_window: false,
-            image_panel: Default::default(),
             reviews: Default::default(),
             maker: Default::default(),
             reference: Default::default(),
             tag_fields: Default::default(),
+            colours: Default::default(),
             tag_views: Default::default(),
             tag_homes: Default::default(),
             tag_browse: None,
@@ -1634,6 +1675,7 @@ impl App {
             announcer: Default::default(),
             voices: Default::default(),
             package_document: Default::default(),
+            package_share: Default::default(),
             history: Default::default(),
             rules: Default::default(),
             rules_view: Default::default(),
@@ -2112,6 +2154,12 @@ impl App {
                 if !browsed || self.tool_dirty(ToolKind::Scenario) {
                     self.save_map();
                 }
+                // The words of its lines are no part of the map.
+                match self.lips_keep() {
+                    Ok(0) => {}
+                    Ok(n) => self.info(format!("saved the words of {}", frame::plural(n, "line", "lines"))),
+                    Err(why) => self.error(format!("the words of the lines were not saved: {why}")),
+                }
             }
             Action::SaveMapAs(path) => {
                 self.push_bitmap_changes();
@@ -2126,6 +2174,7 @@ impl App {
             Action::SaveRules | Action::SaveAnimation { .. } | Action::SaveVoiceLines(_)
             | Action::KeepNewLine { .. } => self.save_to_target(action),
             Action::SaveVrGrip(doc) => self.save_vr_grip(doc),
+            Action::SavePicture(doc) => self.save_own_picture(doc),
             Action::ChooseEditTarget(choice) => self.choose_edit_target(choice),
             Action::PickEditTarget => self.edits.open_picker(),
             Action::OpenPackageEntry(key) => self.open_package_entry(&key),
@@ -2430,7 +2479,7 @@ impl App {
             // These editors have a page even before a file is picked.
             // Switching the backing tool alone leaves Home in front.
             Action::Show(
-                surface @ (Surface::Playlists | Surface::UiScreens | Surface::Hud | Surface::Textures),
+                surface @ (Surface::Playlists | Surface::UiScreens | Surface::Hud),
             ) => {
                 if let Err(why) = self.go(shell::Dest::Tool(surface.tool())) {
                     self.error(why);
@@ -2509,6 +2558,16 @@ impl App {
                     self.error(why);
                 }
             }
+            Action::PackageHud(name, action) => {
+                if let Err(why) = self.package_act(&name, action) {
+                    self.error(why);
+                }
+            }
+            Action::Training(action) => {
+                if let Err(why) = self.training_act(*action) {
+                    self.error(why);
+                }
+            }
             Action::HudState(st) => {
                 self.hud.state = *st;
                 self.hud.redraw();
@@ -2534,6 +2593,12 @@ impl App {
             Action::Script(a) => self.run_script(a),
             Action::Cinematic(a) => self.run_cinematic(a),
             Action::Encounter(a) => self.run_encounter(a),
+            Action::Creature(a) => self.run_creature(a),
+            Action::Sky(a) => {
+                if let Err(why) = self.sky_act(&a) {
+                    self.error(why);
+                }
+            }
             Action::Event(a) => self.run_event(a),
             Action::GameSetup(a) => self.run_game_setup(a),
             Action::Material(a) => self.run_material(a),
@@ -2744,26 +2809,6 @@ impl App {
         }
     }
 
-    /// Hand the tag editor's changed runs to the session, which saves them
-    /// with the map, and write the draft's recovery file
-    /// (`App::sync_edit_lines`).
-    fn push_tag_patches(&mut self) {
-        if !self.tags.is_open() {
-            return;
-        }
-        let r = self.session.set_tag_patches(self.tags.patches());
-        self.ok_or_log(r);
-        let r = self.session.set_bsp_patches(self.tags.bsp_patches());
-        self.ok_or_log(r);
-        let r = self.session.set_tag_blocks(self.tags.grown(), self.tags.grown_trees());
-        self.ok_or_log(r);
-        let r = self
-            .session
-            .set_tag_strings(self.tags.new_strings().to_vec());
-        self.ok_or_log(r);
-        self.sync_edit_lines();
-    }
-
     fn run_tag(&mut self, action: TagAction) {
         self.sync_tags();
         if let Some(b) = self.tag_browse.as_mut() {
@@ -2784,87 +2829,6 @@ impl App {
             return;
         }
         self.run_map_tag(action);
-    }
-
-    pub(crate) fn run_map_tag(&mut self, action: TagAction) {
-        self.run_tag_on(edit_target::TagsOf::Open, action);
-    }
-
-    /// Run a tag command on document `of`: the open map's tags hand their
-    /// changed runs to the session; a browsed map's stay its draft until
-    /// Save (`App::save_browsed`).
-    pub(crate) fn run_tag_on(&mut self, of: edit_target::TagsOf, action: TagAction) {
-        let Some(action) = self.gate_tag_action(action) else {
-            return;
-        };
-        let open = of == edit_target::TagsOf::Open || self.tag_browse.is_none();
-        // Held for the tab's Edit both when it meets shared data.
-        let held = (!matches!(action, TagAction::Select(_) | TagAction::Seal)).then(|| action.clone());
-        let named = tag_shared::action_tag(&action);
-        let r = match action {
-            TagAction::Select(id) => {
-                if self.tags.tag(id).is_some() {
-                    self.tags.selected = Some(id);
-                    self.remember_tag(id, false);
-                    Ok(())
-                } else {
-                    Err(format!("no tag {:#010x} in this scenario", id.0))
-                }
-            }
-            // The shape tool reads and draws the open level's physics.
-            TagAction::SetPhysicsShape { .. } if !open => Err(
-                "a physics shape is edited on the level the World shows: open the map in the Scenario tool".to_owned(),
-            ),
-            TagAction::SetPhysicsShape { tag, kind, index, edit } => {
-                self.edit_physics_shape(tag, kind, index, &edit)
-            }
-            action => {
-                let doc = self.tags_of_mut(of);
-                let mark = doc.undo_len();
-                // The end of a step moves nothing: where the step before it
-                // put a list's entries stays to be asked, and was followed.
-                let edits = action != TagAction::Seal;
-                if edits {
-                    doc.sorted.clear();
-                }
-                let was = (mark, doc.rev());
-                let done = edit_target::run_on(doc, action).and_then(|()| match string_ids::keep_order(doc, mark) {
-                    Ok(0) => Ok(()),
-                    // The edit and the order it needs are one step, by its name.
-                    Ok(_) => {
-                        let label = doc.step_label_at(mark).unwrap_or_default();
-                        doc.squash(mark, label);
-                        Ok(())
-                    }
-                    Err(e) => {
-                        doc.rollback(mark);
-                        Err(e)
-                    }
-                });
-                if done.is_ok() {
-                    self.note_reach(of, was);
-                    if edits {
-                        self.follow_order(of);
-                    }
-                }
-                done
-            }
-        };
-        match r {
-            Ok(()) => {
-                self.note_tag_edit(named, None);
-                if open {
-                    self.push_tag_patches()
-                }
-            }
-            Err(e) => {
-                if let Some(a) = &held {
-                    self.hold_shared(of, a, &e);
-                }
-                self.note_tag_edit(named, Some(&e));
-                self.error(e)
-            }
-        }
     }
 
     /// The UI Screens tool draws from the open source when it is a disc
@@ -2949,14 +2913,13 @@ impl App {
                 Err(e) => self.error(e.to_string()),
             },
             Action::SetEntryVariant(h, e, v) => match self.hoppers.set_entry_variant(h, e, &v) {
-                Ok(()) => self.info(format!(
-                    "playlist {} entry {}: {}",
-                    h + 1,
-                    e + 1,
-                    hopper_edit::choices::variant_label(&v)
-                )),
+                Ok(()) => {
+                    let title = self.hoppers.hoppers().map(|hs| commands::playlist_title(&hs[h])).unwrap_or_default();
+                    self.info(format!("{title}: entry {} plays {}", e + 1, playlist_live::game_name(&v)));
+                }
                 Err(err) => self.error(format!("entry {}: {err}", e + 1)),
             },
+            Action::PlaylistLive(action) => self.run_playlist_live(action),
             Action::LoadVariantFile(path) => {
                 self.refresh_playlist_sources();
                 match self.hoppers.load_variant_file(&path) {
@@ -3216,10 +3179,10 @@ impl App {
     /// filed as patches in package `id` (`App::save_tags`), the level
     /// geometry goes in as its map patch (docs/apps/studio/bsp-editing.md,
     /// "Saving") and the placements as its level document
-    /// (`App::save_level`), the plants as theirs (`App::save_plants`) and the
-    /// fog as its own (`App::save_fog`). The other edits
-    /// ([`App::edits_beyond_lines`]) are none of these, so Save names them as
-    /// not saved and
+    /// (`App::save_level`), the plants as theirs (`App::save_plants`), the
+    /// flocks as theirs (`App::save_creatures`) and the fog as its own
+    /// (`App::save_fog`). The other edits ([`App::edits_beyond_lines`])
+    /// are none of these, so Save names them as not saved and
     /// asks the window for Export map... The map counts as saved only when
     /// the package holds every edit: the tag edits counted are those the
     /// package's build receipt applies on the map, not the lines asked for;
@@ -3306,6 +3269,14 @@ impl App {
         } else {
             None
         };
+        let creatures = if self.level_goes_to_package() {
+            self.save_creatures(id).unwrap_or_else(|e| {
+                missed.push(e);
+                None
+            })
+        } else {
+            None
+        };
         let beyond = self.edits_beyond_lines();
         let mut said = Vec::new();
         if !held.is_empty() {
@@ -3315,6 +3286,7 @@ impl App {
         said.extend(level);
         said.extend(plants);
         said.extend(fog);
+        said.extend(creatures);
         said.extend(elsewhere);
         if beyond.is_empty() && missed.is_empty() {
             self.session.mark_saved();

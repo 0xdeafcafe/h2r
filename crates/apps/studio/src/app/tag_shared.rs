@@ -28,6 +28,7 @@ pub struct SharedAsk {
 pub(crate) fn action_tag(a: &TagAction) -> Option<TagId> {
     match a {
         TagAction::Write(w) => Some(w.tag),
+        TagAction::WriteMany(many) => many.writes.first().map(|(tag, _, _)| *tag),
         TagAction::SetPhysicsShape { tag, .. }
         | TagAction::Block { tag, .. }
         | TagAction::SetString { tag, .. }
@@ -103,6 +104,7 @@ impl App {
 
     /// Open Export map... for what Save left that no package can hold
     /// (the receipt's **Export map…**).
+    #[cfg(feature = "native")]
     pub fn ask_export(&mut self) {
         self.offer_export();
     }

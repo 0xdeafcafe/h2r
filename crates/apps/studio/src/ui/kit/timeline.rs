@@ -164,7 +164,8 @@ pub(crate) enum Hit {
     Faded { clip: u32, fades: [f32; 2], done: bool },
     /// Keys, their times and their heights.
     KeysMoved { keys: Vec<Key>, done: bool },
-    /// A key for a track, at a time and, on a curve, at a height.
+    /// A key for a track, at a time and, on a curve, at a height: a double
+    /// click on an empty part of its lane, or K.
     AddKey { track: u32, at: f32, value: Option<f32> },
     Folded(u32),
     Muted(u32),
@@ -876,9 +877,11 @@ impl Timeline<'_> {
         let at = across.at(mouse[0]);
         if ui.is_mouse_double_clicked(MouseButton::Left) && mouse[0] > lane {
             let row = rows.iter().find(|r| r.top <= mouse[1] && mouse[1] < r.top + r.high);
-            if let Some(r) = row.filter(|r| !self.tracks[r.track].lines.is_empty()) {
-                let value = (1.0 - (mouse[1] - r.top - 4.0) / (r.high - 8.0).max(1.0)).clamp(0.0, 1.0);
-                hits.push(Hit::AddKey { track: self.tracks[r.track].id, at: self.held(at), value: Some(value) });
+            if let Some(r) = row {
+                let track = &self.tracks[r.track];
+                let up = (1.0 - (mouse[1] - r.top - 4.0) / (r.high - 8.0).max(1.0)).clamp(0.0, 1.0);
+                let value = (!track.lines.is_empty()).then_some(up);
+                hits.push(Hit::AddKey { track: track.id, at: self.held(at), value });
             }
         } else if ground.pressed && span.sweeps && mouse[0] > lane {
             span.hand = self.sweep(span, at, sweep::row_at(rows, mouse[1]), None, across, ui.io().key_shift());

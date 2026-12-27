@@ -6,21 +6,28 @@
 
 mod area;
 mod placed;
+#[cfg(feature = "native")]
 mod seen;
+#[cfg(feature = "native")]
 mod structure;
 mod volume;
 
+#[cfg(feature = "native")]
 use agent_proto_render::{PickKind, PickRecord, short_tag_name};
 use dear_imgui_rs::Ui;
 use map::TagId;
 use scenario_edit::nav_view::NavPick;
 
 use super::{land, parts};
+#[cfg(feature = "native")]
 use crate::app::bsp_areas::{AreaAction, AreaMode};
+#[cfg(feature = "native")]
 use crate::app::environment::SkyPick;
+#[cfg(feature = "native")]
 use crate::app::world_pick::Picked;
 use crate::app::world_tool::WorldTool;
 use crate::app::{Action, App, MapFacts, Selection};
+#[cfg(feature = "native")]
 use crate::play::select::selected_object;
 use crate::theme;
 use crate::ui::interact;
@@ -52,6 +59,7 @@ pub(super) enum About {
     Structure,
     /// Corners and faces of the level's own shape, open to be changed.
     Shape,
+    #[cfg(feature = "native")]
     Sky(SkyPick),
     /// A surface that stops players and shots.
     Surface,
@@ -66,9 +74,11 @@ pub(super) fn about(app: &App) -> About {
     if !app.session.is_open() {
         return About::Nothing;
     }
+    #[cfg(feature = "native")]
     if app.areas.mode == AreaMode::Geometry || app.modeling.session.active.is_some() {
         return About::Shape;
     }
+    #[cfg(feature = "native")]
     if let Some(pick) = app.pairing.environment.picked {
         return About::Sky(pick);
     }
@@ -85,19 +95,26 @@ pub(super) fn about(app: &App) -> About {
     if session.selected_stood().is_some() {
         return About::Structure;
     }
+    #[cfg(feature = "native")]
     if app.world_picked().is_some() {
         return About::Piece;
     }
     let at = app.nav_location().selection();
+    #[cfg(feature = "native")]
     let tag = if let Some(Selection::Tag(tag)) = at { Some(tag) } else { None };
     match at {
         Some(Selection::Placement(..)) if !session.selection().is_empty() => About::Placed,
+        #[cfg(feature = "native")]
         _ if selected_object(app).is_some() => About::Loose(tag),
+        #[cfg(feature = "native")]
         _ => tag.map_or(About::Level, About::Tag),
+        #[cfg(not(feature = "native"))]
+        _ => About::Level,
     }
 }
 
 /// What a picked thing is, in one or two words, and what that means.
+#[cfg(feature = "native")]
 fn kind_words(r: &PickRecord) -> (&str, &'static str) {
     match r.pick_kind() {
         Some(PickKind::Cluster) => ("Structure", "One stretch of the level's ground, walls and roofs. The game calls it a cluster, and draws and lights it as one"),
@@ -112,6 +129,7 @@ fn kind_words(r: &PickRecord) -> (&str, &'static str) {
     }
 }
 
+#[cfg(feature = "native")]
 fn icon_of(r: &PickRecord) -> Icon {
     match r.pick_kind() {
         Some(PickKind::Water) => Icon::Water,
@@ -123,6 +141,7 @@ fn icon_of(r: &PickRecord) -> Icon {
 }
 
 /// `Structure 14`: what it is and its number, where it has one.
+#[cfg(feature = "native")]
 pub(super) fn piece_words(r: &PickRecord) -> String {
     let (kind, _) = kind_words(r);
     match r.cluster.or(r.instance) {
@@ -136,6 +155,7 @@ pub(super) fn piece_words(r: &PickRecord) -> String {
 
 /// The tag behind a picked thing: what the row is called, what it is for,
 /// its whole name and its class.
+#[cfg(feature = "native")]
 fn tag_of(r: &PickRecord) -> Option<(&'static str, &'static str, &str, &'static str)> {
     let own = |name, does, class| r.definition.as_deref().map(|d| (name, does, d, class));
     match r.pick_kind()? {
@@ -151,6 +171,7 @@ fn tag_of(r: &PickRecord) -> Option<(&'static str, &'static str, &str, &'static 
 }
 
 /// Who lit a light, for a person.
+#[cfg(feature = "native")]
 fn made_by(source: &str) -> &str {
     match source {
         "placed" => "Placed in the level",
@@ -202,7 +223,9 @@ pub(super) struct Properties {
     facts: Option<(String, u64, Option<MapFacts>)>,
     placed: placed::Placed,
     volume: volume::Volume,
+    #[cfg(feature = "native")]
     structure: structure::Structure,
+    #[cfg(feature = "native")]
     seen: seen::Seen,
 }
 
@@ -213,7 +236,9 @@ impl Default for Properties {
             facts: None,
             placed: Default::default(),
             volume: Default::default(),
+            #[cfg(feature = "native")]
             structure: Default::default(),
+            #[cfg(feature = "native")]
             seen: Default::default(),
         }
     }
@@ -228,6 +253,11 @@ impl Properties {
                 feedback::empty(ui, "properties-none", Icon::Level, "No level is open", "Open one to work on it", None, room);
             }
             About::Level => scroll(ui, "##world-properties-level", room, || self.level(cx)),
+            #[cfg(not(feature = "native"))]
+            About::Piece | About::Structure | About::Shape | About::Surface | About::Ground(_) | About::Loose(_) | About::Tag(_) => {
+                feedback::empty(ui, "properties-left-out", Icon::Info, "Not in the browser", "What is selected is worked on with a tool the page has not got", None, room);
+            }
+            #[cfg(feature = "native")]
             About::Piece => scroll(ui, "##world-properties-piece", room, || {
                 if let Some(picked) = cx.app.world_picked().cloned() {
                     self.piece(cx, &picked);
@@ -235,7 +265,9 @@ impl Properties {
             }),
             About::Placed => scroll(ui, "##world-properties-placed", room, || self.placed.draw(cx)),
             About::Volume(index) => scroll(ui, "##world-properties-volume", room, || self.volume.draw(cx, index)),
+            #[cfg(feature = "native")]
             About::Structure => scroll(ui, "##world-properties-structure", room, || self.structure.draw(cx)),
+            #[cfg(feature = "native")]
             seen => scroll(ui, "##world-properties-seen", room, || match seen {
                 About::Shape => self.seen.shape(cx),
                 About::Sky(pick) => self.seen.sky(cx, pick),
@@ -248,6 +280,7 @@ impl Properties {
         }
     }
 
+    #[cfg(feature = "native")]
     fn piece(&mut self, cx: &mut Cx<'_, '_>, picked: &Picked) {
         let ui = cx.ui;
         let r = &picked.record;
@@ -282,6 +315,7 @@ impl Properties {
         }
     }
 
+    #[cfg(feature = "native")]
     fn about_piece(&self, cx: &mut Cx<'_, '_>, picked: &Picked) {
         let ui = cx.ui;
         let (r, source) = (&picked.record, &picked.source);
@@ -328,6 +362,7 @@ impl Properties {
         self.piece_acts(cx, picked);
     }
 
+    #[cfg(feature = "native")]
     fn piece_acts(&self, cx: &mut Cx<'_, '_>, picked: &Picked) {
         let ui = cx.ui;
         let (r, area) = (&picked.record, picked.source.area);
@@ -380,6 +415,9 @@ impl Properties {
         if self.facts.as_ref().is_none_or(|(m, r, _)| *m != map || *r != rev) {
             self.facts = Some((map.clone(), rev, cx.app.map_facts()));
         }
+        #[cfg(not(feature = "native"))]
+        let name = land::level(cx.app);
+        #[cfg(feature = "native")]
         let name = cx.app.level_card().map_or_else(|| land::level(cx.app), |card| card.name.clone());
         form::band(ui, "level-itself", &name, if name == map { "" } else { &map }, &mut self.open[2]);
         if self.open[2] {
@@ -393,7 +431,10 @@ impl Properties {
 
     fn level_facts(&self, cx: &mut Cx<'_, '_>) {
         const NO_SHAPE: &str = "The level's shape has not been read yet";
+        const NO_SCRIPTS: &str = if cfg!(feature = "native") { "The level's scripts did not read" } else { "Not in the browser: the scripts have no page there" };
+        const NO_SCENES: &str = if cfg!(feature = "native") { "The level's cinematics did not read" } else { "Not in the browser: the cinematics have no page there" };
         let counts = cx.app.level_counts();
+        #[cfg(feature = "native")]
         if let Some(c) = cx.app.compare() {
             let words = c.origin.sandbox.map_or_else(|| format!("Halo 1's {}", c.origin.map), |s| format!("Halo 1's {}, {} sandbox", c.origin.map, s.short()));
             let why = c.view.as_ref().err().map(|why| format!("Its Halo 1 level cannot be laid over it: {why}"));
@@ -403,9 +444,9 @@ impl Properties {
         fact(cx, "level-size", Tip::new("Reaches", "How far it goes along X, Y and Z, in world units"), counts.size.map(|_| counts.size_words()).ok_or(NO_SHAPE));
         fact(cx, "level-bsps", Tip::new("Parts", "The BSPs the level is cut into. The game holds one at a time"), Ok(counts.bsps.to_string()));
         fact(cx, "level-faces", Tip::new("Faces", "The triangles of its ground, walls and built-in pieces"), Ok(theme::thousands(counts.faces)));
-        let scripts = counts.scripts.map(|_| counts.scripts_words()).ok_or("The level's scripts did not read");
+        let scripts = counts.scripts.map(|_| counts.scripts_words()).ok_or(NO_SCRIPTS);
         fact(cx, "level-scripts", Tip::new("Scripts", "What the level does by itself"), scripts);
-        let scenes = counts.cinematics.map(|_| counts.cinematics_words()).ok_or("The level's cinematics did not read");
+        let scenes = counts.cinematics.map(|_| counts.cinematics_words()).ok_or(NO_SCENES);
         fact(cx, "level-cinematics", Tip::new("Cinematics", "The scenes its scripts play"), scenes);
         let types = self.facts.as_ref().and_then(|(_, _, f)| f.as_ref()).map(|f| match f.game_types.as_slice() {
             [] => "None".to_owned(),
@@ -413,10 +454,12 @@ impl Properties {
         });
         let tip = Tip::new("Game types", "Those whose starts, flags, hills or balls are placed in it");
         fact(cx, "level-game-types", tip, types.ok_or("The map file did not open"));
+        #[cfg(feature = "native")]
         Self::drawn(cx);
     }
 
     /// Which part of a level of several the game draws.
+    #[cfg(feature = "native")]
     fn drawn(cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let list = cx.app.scenario_bsps();

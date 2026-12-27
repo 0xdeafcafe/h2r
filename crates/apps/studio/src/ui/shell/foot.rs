@@ -4,7 +4,7 @@
 
 use dear_imgui_rs::Ui;
 
-use super::chrome::row;
+use super::row;
 use crate::app::App;
 use crate::app::activity::Task;
 use crate::app::frame::Drawer;

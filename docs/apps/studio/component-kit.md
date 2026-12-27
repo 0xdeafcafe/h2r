@@ -46,6 +46,7 @@ Everything sits on 4 points. The only 2 is between two rows of one form.
 | Tool strip | 32 wide |
 | Tile of a pane's grid of tools | 50 high, four across, 20 icon over its name |
 | Layer | 42 high: its eye, a 32 picture, its name over what lays it, its share |
+| Small picture | One of many in a square: a frame, a side, one that was made. The one that is worked on has a blue edge |
 | Tick box | 14, and the whole row takes the click |
 | Key plate, tooltip | 14 high text on 11; 8 inside |
 | Tag form | label 208 less 8 for each rail, value 440 |
@@ -212,6 +213,7 @@ short shows its whole name.
 | Section | Anywhere on its bar folds it. `form::band_with` has a note after its name and tools at its right | Reorders list entries | Left and Right fold |
 | Tile | Takes the tool | | Space |
 | Layer | Selects. The eye only hides it | | Space |
+| Small picture | Works on it | | Left and Right go to the ones beside it |
 | Tree and list row | Selects. The triangle only folds. A name may have dim words after it for whose it is. Its left edge is blue for a change to every level and gold for a change to one (`Row::change`); `row::legend` says which is which under a list | Moves or carries | Arrows, Space, Return, F2 |
 | What a search found | Its cross empties the search. Its rows stand under the name of their group | | Esc closes, Up and Down walk |
 | Table | Selects a row; a heading sorts. `row::table_row_with` has an icon in its first cell | A heading's edge sizes it; a heading moves it | Arrows by cell |
@@ -234,18 +236,19 @@ short shows its whole name.
 | [Timeline](#the-timeline) | Goes there, or picks | Moves, trims, scrubs | Space, K, J, L, `,` and `.` |
 | [Strip of bars](#the-strip-of-bars) | Picks a bar | Picks as it goes | Left and Right a bar, Home, End |
 | Stage: a picture looked round | Answers where, so a screen can pick what is there | Turns it; the wheel goes nearer | Arrows turn, `+` and `-` go nearer and further |
-| Flat picture (`easel::Easel`): one that is painted on | Answers the pixel, for the tool in hand | The tool's; with Space or the middle button it moves the picture | The wheel zooms on the pointer; `+` and `-` zoom, the arrows move it |
+| Flat picture (`easel::Easel`): one that is painted on | Answers the pixel, for the tool in hand | The tool's; with Space or the middle button it moves the picture | The wheel zooms on the pointer; `+` and `-` zoom, the arrows move it. `Mark::Wires` draws lines over it, as a skin's outline |
 | Curve value: its line and its number | On the line opens the curve under it | On the number scales the whole curve; Shift finer | Return opens, Up and Down scale |
 | A day as a line (`day::DayLine`): the sun's height over the hours, on a sky as light as it is then | Sets the hour | Sets the hour, by five minutes | Left and Right a quarter of an hour |
 | Fog as a curve (`haze::HazeLine`): how much is hidden by distance, over its colour, with a line at how far one sees | On a handle, takes it | Moves where a fog starts, or where it is full and how much it hides | The arrows move the handle in hand; Shift is finer |
 | [Over a picture](#over-a-picture) | | | |
 | Small card: a pane's picture, its name and a note | Picks it | | Return |
+| Card to choose by (`Card::choice`): a small picture, a name and what it does, in one row | Chooses it | | Return |
 | Level by its picture (`card::Shot`): the picture cut to 16 by 9 and never stretched, its name as a link, a small dim line; `alone` is the picture by itself | Opens it | | Return |
 | Tabs over a page's picture (`tabs::head_tabs`): 16 point words, the one shown white over a 3 point line | Shows the part | | Left and Right |
 | Link row (`start::Link`): an icon, the words as a link, its keys at the right; with `line`, a dim sentence under it. 24 high, 44 with the sentence | Runs it | | Return |
 | What waits for an answer (`start::wants`): one box, a row each with its button, or two under its words | The button does it | | Tab |
 | Under way (`start::work`): its words, how far, a 4 point bar, and a cross when it can be stopped | The cross stops it | | Tab |
-| Source (`start::source`): how it stands, its cells, and one link | The link does it | | Tab |
+| Source (`start::source`, under `start::sources_head`): how it stands, its cells, and one link | The link does it | | Tab |
 | Steps (`start::steps`), and the splash (`splash::Splash`, 620 by 330) | | | |
 | Key or curve point | Selects | Moves; Shift holds one axis | Arrows; K adds a key |
 | Brush in the World | One dab | One stroke | `[` and `]` size, ⇧ with them strength |
@@ -300,6 +303,9 @@ that was, and `bones_at` and `on_handle` say what is there.
 | `bones`, `points` | `tokens::BONE`, `tokens::POINT`. A point says its name when the pointer is near, or it is picked |
 | `skeleton` | A character's bones, each a long white diamond from the joint that turns it, 1.25 thick. A joint is 7 across and 20 to hit, filled once it has moved. The picked one is in the accent |
 | `handle`, `held` | A diamond 10 across on a line to what turns to it, 20 to hit. A gold square round a hand or a foot that stays |
+| `mesh` | The mesh worked on: its edges in `tokens::MESH_EDGE`, a face picked in `tokens::MESH_FACE`, an edge picked 2 thick and a corner 7 across in the accent, the edge under the pointer in the link's blue |
+| `arms`, `rings` | Three arms or rings in the axes' colours, 2 thick and 14 to hit, the one taken in gold. Arrows move, square ends size. `arm_at` and `ring_at` say which is there |
+| `boxed`, `brush`, `measure`, `lines` | The box being dragged, a brush's edge where it lies, a gold line with its length in a chip, and lines in a colour of their own |
 | `health` | 20 high: a name, a bar 40 by 4, what is left. Green over half, gold under. They never lie on each other |
 | `hint`, `facts`, `count` | Glass chips: what a press does at the top left, what is picked at the foot, how big it is at the right |
 
@@ -424,7 +430,24 @@ One value a frame, the newest at the right, with named lines across. Code:
 | A shade behind it | Some before it are missing |
 
 With more values than there is room for, a bar is the longest of those it stands for,
-and its tooltip says of how many.
+and its tooltip says of how many. Values are in ms (`Chart::show`), or in a unit the
+page names (`Chart::show_in`: the physics pane's speeds).
+
+## The plot
+
+One measure against steps or time, as a line with round values at its left. Code:
+`crates/apps/studio/src/ui/kit/plot.rs`. The page keeps which point is picked;
+Left, Right, Home and End go along it.
+
+| Mark | Means |
+|---|---|
+| The line and its dots | The measure. With no room for a dot a point, only the last has one |
+| The band | How far either way each point may be off |
+| Small grey dots | What else was measured there: a step's tries |
+| A gold dot | The page marked it |
+| A named line | Even, or a goal |
+
+A plot has one scale. Two measures are two plots, or a switch over one.
 
 ## Tag forms
 

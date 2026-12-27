@@ -299,6 +299,10 @@ fn lightmaps(_: &App) -> Action {
     Action::OpenLightmaps
 }
 
+fn skybox(_: &App) -> Action {
+    Action::Sky(crate::app::sky_list::SkyAction::Open)
+}
+
 fn game_content(_: &App) -> Action {
     Action::GameSetup(SetupAction::Hub(true))
 }
@@ -418,18 +422,18 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("save-all", M::File, "Save", i::SAVE, "Save all", "Save every document with unsaved work", R::Act(save_all)).when(unsaved),
     def("close-scenario", M::File, "Save", i::CLOSE, "Close scenario", "Close the open scenario, asking about its edits", R::Window(W::CloseScenario)),
     def("replace-structure", M::File, "Import", i::FOLDER_OPEN, "Replace structure from mesh...", "Swap the level's structure for a mesh", R::Window(W::ReplaceStructure)),
-    def("import-png", M::File, "Import", i::FOLDER_OPEN, "Import PNG...", "Put a PNG into the selected bitmap layer", R::Window(W::ImportPng)),
+    def("import-png", M::File, "Import", i::FOLDER_OPEN, "Bring in a picture...", "Put a picture's file on the one in front", R::Window(W::ImportPng)),
     def("export-map", M::File, "Export", i::SAVE, "Export map...", "Write the open scenario as a .map file", R::Window(W::ExportMap)).key(K::ExportMap),
     def("share-map", M::File, "Export", i::SEND, "Share map", "Make a copy others build from their own disc", R::Window(W::ShareMap)),
     def("export-hud", M::File, "Export", i::SAVE, "Export map with HUD edits...", "Write a .map file with the HUD's edits in it", R::Window(W::ExportHud)),
     def("export-structure", M::File, "Export", i::SAVE, "Export structure as GLB...", "Write the level's structure as a GLB mesh", R::Window(W::ExportStructure)),
-    def("export-png", M::File, "Export", i::SAVE, "Export PNG...", "Write the selected bitmap layer as a PNG", R::Window(W::ExportPng)),
-    // The New picture dialog's Codex rows: agent methods.
+    def("export-png", M::File, "Export", i::SAVE, "Write out the picture...", "Write the picture in front as a PNG", R::Window(W::ExportPng)),
+    // Codex's rows: agent methods.
     def("codex-status", M::File, "New picture", i::SPARKLES, "Codex status", "Whether Codex is signed in and ready", R::Methods(&["codex.status"])),
     def("codex-sign-in", M::File, "New picture", i::SPARKLES, "Codex: Sign in", "Sign Codex in for picture generation", R::Methods(&["codex.sign_in"])),
     def("codex-sign-out", M::File, "New picture", i::SPARKLES, "Codex: Sign out", "Sign Codex out on this Mac", R::Methods(&["codex.sign_out"])),
     def("codex-test", M::File, "New picture", i::SPARKLES, "Codex: Test", "Make one small picture to test Codex", R::Methods(&["codex.test"])),
-    def("codex", M::File, "New picture", i::SPARKLES, "Codex", "The New picture dialog's Codex settings", R::Methods(&["codex.status", "codex.model", "codex.sign_in", "codex.sign_out", "codex.test", "asset.new.open"])),
+    def("codex", M::File, "New picture", i::SPARKLES, "Codex", "Codex's settings, for the pictures it makes", R::Methods(&["codex.status", "codex.model", "codex.sign_in", "codex.sign_out", "codex.test", "asset.new.open"])),
     // Edit: follows the keyboard's focus.
     def("undo", M::Edit, "", i::UNDO, "Undo", "Undo the last edit of the focused document", R::Command(MenuCommand::Undo)).key(K::Undo),
     def("redo", M::Edit, "", i::REDO, "Redo", "Redo the edit undone last", R::Command(MenuCommand::Redo)).key(K::Redo),
@@ -445,7 +449,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     // View: where it looks, and what it shows.
     def("back", M::View, "History", i::SKIP_BACK, "Back", "What the editor showed before", R::Window(W::Back)).key(K::ChainBack),
     def("forward", M::View, "History", i::SKIP_FORWARD, "Forward", "Forward again along the history", R::Window(W::Forward)).key(K::ChainForward),
-    def("home", M::View, "Pages", i::FOLDER_OPEN, "Home", "Your maps, packages and the disc's levels", R::Page("home")).key(K::Home),
+    def("home", M::View, "Pages", i::FOLDER_OPEN, "Start page", "Home: the last level, those before it and what needs you", R::Page("home")).key(K::Home),
     def("world", M::View, "Pages", i::MAP, "World", "The open level's viewport and tools", R::Page("world")).when(world_open),
     def("frame-all", M::View, "Frame", i::MAXIMIZE, "Frame scenario", "Fit the whole level in the viewport", R::Command(MenuCommand::FrameAll)).key(K::FrameAll),
     def("focus-selected", M::View, "Frame", i::FOCUS, "Frame selection", "Fit the selection in the viewport", R::Command(MenuCommand::FocusSelected)).key(K::Frame),
@@ -481,10 +485,12 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("place-water", M::Level, "Land", i::MOUNTAIN, "Water", "Draws a sheet of water, a filled hollow or a stream", R::Tool(WorldTool::Water)).key(K::Take(WorldTool::Water)).when(water),
     def("sky-tool", M::Level, "Land", i::SPARKLES, "Sky", "Sets the time of day, the sky, the clouds and the air", R::Tool(WorldTool::Sky)).key(K::Take(WorldTool::Sky)),
     def("fog-tool", M::Level, "Land", i::SPARKLES, "Fog", "Sets how far one sees, and the mist that lies over the level", R::Tool(WorldTool::Fog)).key(K::Take(WorldTool::Fog)),
+    def("skybox", M::Level, "Land", i::SPARKLES, "Skybox", "Changes what is in the sky: hills, moons, ships and clouds", R::Act(skybox)).when(scenario),
     def("light-tool", M::Level, "Land", i::SPARKLES, "Light", "Picks the level's lights and changes how they shine", R::Tool(WorldTool::Light)).key(K::Take(WorldTool::Light)),
     def("geometry-tool", M::Level, "Land", i::BOXES, "Geometry", "Changes the level's own walls, floors and openings", R::Tool(WorldTool::Geometry)).key(K::Take(WorldTool::Geometry)),
     def("building-tool", M::Level, "Land", i::BOXES, "Building", "Makes whole buildings and stands them in the level", R::Tool(WorldTool::Building)).key(K::Take(WorldTool::Building)),
     def("squad-tool", M::Level, "Match", i::USERS, "Squad", "Puts characters in the level: where they stand and fight", R::Tool(WorldTool::Squad)).key(K::Take(WorldTool::Squad)),
+    def("creature-tool", M::Level, "Match", i::USERS, "Creature", "Puts flocks and herds in the level: how they go about", R::Tool(WorldTool::Creature)).key(K::Take(WorldTool::Creature)),
     def("event-tool", M::Level, "Match", i::ZAP, "Event", "Makes something happen when a player enters an area, say", R::Tool(WorldTool::Event)).key(K::Take(WorldTool::Event)),
     // Tag: the library, and the game's words, fonts and screens.
     def("tags", M::Tag, "Library", i::TREE, "Tag library", "Every tag in the store, across all maps", R::Page("tags")),
@@ -522,6 +528,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("engine-session", M::Game, "Inspect", i::GAMEPAD, "Session", "The running game: its link, state and timing", R::Page("session")),
     def("engine-rendering", M::Game, "Inspect", i::LAYERS, "Rendering", "Render passes, each with Off and Solo", R::Page("rendering")),
     def("engine-objects", M::Game, "Inspect", i::BOXES, "Objects", "The objects alive in the running game", R::Page("objects")),
+    def("engine-physics", M::Game, "Inspect", i::BOX, "Physics", "What moves in the running game, and what it is against", R::Row(Row::EnginePhysics)),
     def("profiler", M::Game, "Inspect", i::GAUGE, "Profiler", "Frame times, what took them, and recordings to compare", R::Page("profiler")).key(K::Row("profiler")),
     def("engine-vr", M::Game, "Inspect", i::GLASSES, "VR", "Hands, grips and test scenes in a headset", R::Page("vr")),
     // Animate: poses, cinematics and films.
@@ -533,6 +540,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("check", M::Tools, "", i::SHIELD_CHECK, "Check", "Check the open documents for problems", R::Command(MenuCommand::Check)),
     def("device-builds", M::Tools, "", i::MONITOR_SMARTPHONE, "Devices", "Build, install and debug for Apple devices, Quest and Xbox", R::Window(W::DeviceBuilds)),
     def("account", M::Tools, "", i::USERS, "Live account", "Your h2 Live account: sign in to put things in it", R::Methods(&["live.status", "live.sign_in", "live.sign_out"])),
+    def("training", M::Tools, "Bots", i::SWORDS, "Bots and training", "Train bots, play test matches, search for superbounces", R::Page("training")),
     def("kit", M::Tools, "Kit", i::PALETTE, "Component kit", "Every part of the window in every state", R::Page("kit")),
     // Window: the tabs, and the window itself.
     def("next-tab", M::Window, "Tabs", i::SKIP_FORWARD, "Next tab", "The tab to the right of the one in front", R::Act(next_tab)).key(K::NextPage).when(tabs),
@@ -770,7 +778,7 @@ mod tests {
         assert_eq!(get("local-axes").shortcut(), "Alt+X");
         assert_eq!(get("export-map").shortcut(), "Shift+Cmd+S");
         assert_eq!(get("play").shortcut(), "F5");
-        assert_eq!(get("home").label, "Home");
+        assert_eq!(get("home").label, "Start page");
         assert_eq!(get("home").shortcut(), "Cmd+1");
         // The strip's keys are Window > Tabs rows.
         assert_eq!(get("close-page").shortcut(), "Cmd+W");
@@ -786,12 +794,12 @@ mod tests {
         let ids = |menu: Menu| -> Vec<&str> { groups(menu).into_iter().flat_map(|(_, ids)| ids).collect() };
         let level: Vec<&str> = groups(Menu::Level).into_iter().map(|(name, _)| name).collect();
         assert_eq!(level, ["Level", "Arrange", "Add", "Land", "Match"]);
-        assert_eq!(ids(Menu::Level)[21..], ["building-tool", "squad-tool", "event-tool"]);
+        assert_eq!(ids(Menu::Level)[21..], ["building-tool", "squad-tool", "creature-tool", "event-tool"]);
         assert_eq!(ids(Menu::Tag), ["tags", "all", "extract", "text", "fonts", "engine-ui", "engine-hud"]);
         assert_eq!(ids(Menu::Animate), ["pose", "new-cinematic", "cinematic-drafts", "films"]);
-        assert_eq!(ids(Menu::Tools), ["check", "device-builds", "account", "kit"]);
+        assert_eq!(ids(Menu::Tools), ["check", "device-builds", "account", "training", "kit"]);
         let group = |menu: Menu, name: &str| groups(menu).into_iter().find(|g| g.0 == name).map(|g| g.1);
-        assert_eq!(group(Menu::Game, "Inspect").unwrap(), ["engine-session", "engine-rendering", "engine-objects", "profiler", "engine-vr"]);
+        assert_eq!(group(Menu::Game, "Inspect").unwrap(), ["engine-session", "engine-rendering", "engine-objects", "engine-physics", "profiler", "engine-vr"]);
         assert_eq!(group(Menu::File, "Sources").unwrap(), ["games", "imports"]);
         assert_eq!(group(Menu::Level, "Level").unwrap(), ["maps", "scripts", "cinematics", "lightmaps", "forge", "block-out"]);
         // Every tool of the strip that has a key is a row with that key, and
@@ -843,12 +851,12 @@ mod tests {
     fn close_page_is_off_on_home_even_with_other_pages_open() {
         let mut app = App::new();
         let close = keyed(K::ClosePage).unwrap();
-        assert_eq!(off(&app, close).as_deref(), Some("Home is pinned and cannot be closed"));
+        assert_eq!(off(&app, close).as_deref(), Some("Start is pinned and cannot be closed"));
         app.open_page("games").unwrap();
         assert!(matches!(action(&app, close), Some(Action::ClosePage)));
         app.open_page("home").unwrap();
         assert!(action(&app, close).is_none());
-        assert_eq!(off(&app, close).as_deref(), Some("Home is pinned and cannot be closed"));
+        assert_eq!(off(&app, close).as_deref(), Some("Start is pinned and cannot be closed"));
     }
 
     /// The rows of the open scenario are off with none open and say why;

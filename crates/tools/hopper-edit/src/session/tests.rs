@@ -200,3 +200,34 @@ fn a_map_variant_is_saved_beside_the_file() {
     assert!(!beside(&path).exists());
     assert_eq!(unread_map_variants(&path), None, "nothing beside it");
 }
+
+#[test]
+fn served_playlists_open_whole_and_go_back_as_they_came() {
+    let mut s = HopperSession::new();
+    s.new_default_set();
+    let map = live_proto::maps::MapId([1; 32]);
+    s.edit(|hs| hs[0].records[0].map_variant = Some(map));
+    let (bytes, table) = s.to_serve().unwrap();
+    assert_eq!(table.get(&(0, 0)), Some(&map));
+
+    let mut other = HopperSession::new();
+    other.open_served(&bytes, &table).unwrap();
+    assert!(!other.is_dirty() && other.path().is_none());
+    assert_eq!(other.hoppers().unwrap()[0].records[0].map_variant, Some(map));
+    assert_eq!(other.to_serve().unwrap(), (bytes.clone(), table));
+
+    // Neither half is taken without the other.
+    let nowhere = [((15, 99), map)].into_iter().collect();
+    assert!(other.open_served(&bytes, &nowhere).is_err());
+    assert!(other.open_served(b"nope", &Table::new()).is_err());
+    assert_eq!(other.hoppers().unwrap()[0].records[0].map_variant, Some(map), "what was open stays");
+}
+
+#[test]
+fn a_map_no_level_list_has_is_not_served() {
+    let mut s = HopperSession::new();
+    s.new_default_set();
+    s.edit(|hs| hs[0].records[0].id = 7);
+    let why = s.to_serve().unwrap_err().to_string();
+    assert!(why.starts_with("Playlist 1: entry 1:") && why.contains('7'), "{why}");
+}

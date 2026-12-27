@@ -331,7 +331,9 @@ fn compare(ui: &Ui, app: &App, b: &mut Bytes, tag: &TagEntry, actions: &mut Vec<
         b.side.others = Some((id, doc.tags().len(), others(doc, tag)));
     }
     // The copies of the tag itself, then the other tags of its class.
+    #[cfg_attr(not(feature = "native"), allow(unused_mut))]
     let mut copies = vec![("The disc", Against::Disc), ("The saved tag", Against::Saved)];
+    #[cfg(feature = "native")]
     copies.extend(app.checkpoints().iter().filter(|c| c.tag == id).map(|c| (c.name.as_str(), Against::Kept(c.name.clone()))));
     let list = b.side.others.as_ref().map_or(&[][..], |(.., list)| list.as_slice());
     let on = match &b.side.against {

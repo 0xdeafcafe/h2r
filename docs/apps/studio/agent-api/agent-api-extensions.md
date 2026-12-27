@@ -166,6 +166,11 @@ the window and the API stay one path.
   panes, presses and handles, and one undo step of the map.
   `check` reads the cached findings of `App::encounter_findings`;
   `live` reads the paired game on its own thread, never the window's.
+- **Creatures.** `api/creatures.rs` registers `Creatures` for
+  `creature.list`, `kinds`, `select`, `edit` and `tool`, over
+  `app/creatures.rs` ([creatures.md](../creatures.md), "Interfaces").
+  Every edit is `CreatureAction` through the same command as the Creature
+  tool's panes, presses and handles, and one undo step of the map.
 - **Events.** `api/events.rs` registers `Events` for `events.list`,
   `select`, `edit` and `try`, over `app/events.rs`
   ([events.md](../events.md), "Interfaces"). The events are a block of the
@@ -376,7 +381,8 @@ the window and the API stay one path.
   element, field, value}` (a dotted path as `at.full` or `why`; the file is
   read as a kit HUD before it is written, so a value the kit refuses is
   `REFUSED` and the file stays; the comment lines at the top of the file are
-  kept, comments between elements are not), `hud.kit.new {hud, id, template,
+  kept, comments between elements are not), `hud.kit.revert {hud, element}` (the
+  element as it was when Studio opened its HUD), `hud.kit.new {hud, id, template,
   kind?, package?}` (an element made from the template `<hud>:<widget>`,
   copying its anchor, offsets and registration; no blank element; a new HUD
   needs `package` and is listed as a `hud` item of its manifest) and
@@ -385,8 +391,10 @@ the window and the API stay one path.
   Each element reports the translated offset for the selected mode,
   anchor, rectangle, text and visibility. A HUD over the score plate
   (`firefight`) is drawn with a stand-in of the plate under it, its second
-  score row and time left faint (`hud_kit_core::plate`). The HUD editor's **Extra HUD
-  fields** selector shows the same named states. Use `base` with
+  score row and time left faint (`hud_kit_core::plate`). The HUD and menu screen
+  ([hud-ui.md](../design/hud-ui.md), "A package's HUD") shows the same named states,
+  and a `set` or a `revert` is a step of its Undo: `doc.undo` takes it back while
+  the HUD is in front. Use `base` with
   `superbounce` for records or `superbounce-all` with `3-primed-targets`
   for the combined fullscreen guide. The synthetic preview translates
   added fields and keeps its reference backdrop. The game supplies its
@@ -406,7 +414,7 @@ the window and the API stay one path.
   step each (`mesh.transform` with a `merge` key joins a drag), and
   `mesh.apply` replays a `mesh.ops` log as one step. `mesh.select`
   takes a `mode` first, then `ids` or a world `box` with `op`, or `grow`
-  (more, less, linked). The model editor's `mesh.open {tag, section?}`,
+  (more, less, linked). `mesh.open {tag, section?}`,
   `mesh.op {op, ...}`, `mesh.stats` and `mesh.save {package?}` open a
   render model by name, apply its ops by name, read the live counts and
   save into the edit target as a `map-patch` item
@@ -617,10 +625,9 @@ the window and the API stay one path.
   `api/geometry/physics.rs` serves the open map’s `model.physics.*`.
 - **Image generation.** `api/image_gen.rs` registers `ImageGenApi`:
   `image.generate`, `image.result`, `image.apply`, `image.accept`,
-  `image.refit` and `image.discard` over the jobs on the app (`App::imagegen`, shared with
-  the window's Generate window). Apply, accept and discard run the
-  commands `Action::Image` runs, which write through the Textures tool's
-  `BitmapAction`s ([Generating images](agent-api-media.md#generating-images)).
+  `image.stop`, `image.refit` and `image.discard` over the jobs on the app (`App::imagegen`, shared with
+  the Picture screen's Make). Apply, accept and discard write through the
+  bitmap's own `BitmapAction`s ([Generating images](agent-api-media.md#generating-images)).
 - **Reviews.** `api/review.rs` registers `ReviewApi`: `review.*` over
   `App::reviews`, the Review panel's list; a verdict runs the command
   `Action::Review` runs ([Reviews](agent-api-media.md#reviews)).
@@ -1008,6 +1015,12 @@ The pieces of a level's sky, and the game's own skies to take them from ([design
 | `skybox.mesh {file}` | puts a `.glb` in the package and answers the `name` a piece calls it by |
 | `skybox.render {azimuth?, up?, across?, eye?, size?, hour?, marked?, out?}` | the sky as a PNG, as the game draws one |
 | `skybox.pick {at, azimuth?, up?, across?, eye?, size?, hour?}` | the pieces at a pixel of such a picture, the nearest first |
+| `skybox.list {}` | all that is in the sky, the nearest first, with what is hidden, picked and left out; the clouds with depth are first and have no `id` |
+| `skybox.select {ids?, depth?, show?}` | picks layers, `depth` the clouds with depth; `show` brings the Sky tool with the list in view |
+| `skybox.arrange {do, ids?, row?, name?}` | nearer, further, to, hide, show, only, show_all, duplicate, remove, rename or other_side, one undo step |
+| `skybox.turn {what, round?, up?, ids?}` | turns the sun, the whole sky or what is picked, as a drag over it does |
+| `skybox.copy {ids?}` | layers as the `text` Copy puts on the clipboard |
+| `skybox.paste {text}` | puts them in this level's sky, before what is picked |
 | `skybox.check {}` | whether it `fits` in a sky the game draws, or `refused` and why, and `notes` of what a build leaves out |
 
 No level open is `NO_DOCUMENT`, but for `skybox.library`, which needs a disc and no level. No disc, no sky of the level's own, and a map, a piece or a file that is not there are `REFUSED`.
@@ -1056,6 +1069,37 @@ h2 studio plan.generate '{"draft":1}'
 Tests: `starter-map/src/tests.rs` (the template, the coverage of every
 mode, each piece's collision, the placements on an invented map, the
 campaign AI) and `studio-proto/src/tests.rs` (the short form).
+
+## Clanker training
+
+`api/training.rs` over `app/training.rs` ([training.md](../design/training.md)).
+The calls and the Bots and training page work on one state. Nothing plays
+before `train.start`, `train.resume` or `train.compare`, and the rounds wait by
+themselves while a game is played on the machine: `state` is then `held` and
+`why` says so.
+
+| Method | Input and result |
+|---|---|
+| `train.setup {maps?, game_type?, minutes?, bots?, side?, learner?, rival?, rewards?, moves?, tries?, rounds?, steps?, at_once?, name?, seed?}` | Reads or sets what the next run is asked to be. Answers the whole of it, `problems` that stop it, `rounds_a_step`, and `choices`: the maps, game types, rewards and numbers there are. All of a call is taken or none of it |
+| `train.start` | Starts a run of it, as a job at the lowest priority. `REFUSED` while another trains |
+| `train.pause`, `train.resume`, `train.stop` | Stops the rounds and keeps those that ended; goes on from them; ends the run at its last finished step |
+| `train.status` | `{state, why, run, name, step, steps, of, rounds: {done, of}, rounds_an_hour, curve: [{step, reward, within, win}], moved, compare, watching}` |
+| `train.step {step?, show?}` | A finished step: the clanker as it began, each try with its numbers and what it came to, the clanker it left, and the rounds to watch. `show` looks at it on the page |
+| `train.runs`, `train.open {run}` | The runs on this machine, and one opened as it was left. `last` is the newest |
+| `train.watch {step?, round?, play?, at?, speed?, kill?, close?}` | A round in the World: opened, played, held, gone to a second or to the `next` or `last` kill, closed |
+| `train.save {name, step?}`, `train.models` | Keeps a step's clanker under `models/`, and lists those kept |
+| `train.compare {a?, b?, rounds?, stop?}` | Two clankers against each other on the maps of the setup, or how that is going |
+| `train.play {clanker, count?, team?}` | Seats a kept clanker in the paired game, by its `bots.add` |
+
+`rewards` is `{reward: weight}` from -10 to 10 and changes only those named.
+`rival` is a skill, a kept clanker or `itself`. A saved clanker is named by its
+folder, `clanker-rusty`.
+
+```sh
+h2 studio train.setup '{"maps":["lockout"],"rival":"heroic","rewards":{"kills":0.5}}'
+h2 studio train.start
+h2 studio train.status
+```
 
 ## Game type markers
 

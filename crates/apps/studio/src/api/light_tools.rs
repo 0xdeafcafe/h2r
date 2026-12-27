@@ -158,7 +158,7 @@ fn view(app: &mut App, p: &P) -> Reply {
     let params = app.pairing.engine.params.as_deref().unwrap_or_default();
     let terms: Vec<Value> = Term::ALL
         .iter()
-        .map(|t| json!({"name": t.name(), "label": t.label(), "off": light_sets::plan_term(*t, params).err()}))
+        .map(|t| json!({"name": t.name(), "off": light_sets::plan_term(*t, params).err()}))
         .collect();
     let term = app.pairing.engine.params.as_deref().and_then(light_sets::term_now);
     let mut v = json!({

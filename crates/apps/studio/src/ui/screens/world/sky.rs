@@ -20,6 +20,7 @@ use crate::app::App;
 use crate::app::environment::level_sky::Built;
 use crate::app::environment::{self as env, CycleKind, PERIOD_MAX};
 use crate::app::level_tab::LevelTab;
+use crate::app::sky_list::{SkyAction, Turns};
 use crate::app::world_tool::WorldTool;
 use crate::ui::file_dialog::FileDialog;
 use crate::ui::kit::bar;
@@ -37,6 +38,7 @@ pub(super) use dials::Dials;
 
 const SCRIPTED: &str = "The level's script moves its sun";
 const TIME_W: f32 = 72.0;
+const TURNS_W: f32 = 112.0;
 /// How many places of the day its line has.
 const PLACES: usize = 96;
 
@@ -98,7 +100,9 @@ impl Part {
 pub(super) struct Sky {
     open: [bool; PARTS],
     skies: skies::Skies,
-    layer: Option<String>,
+    list: layers::List,
+    /// The sun was the one picked in the last frame.
+    on_sun: bool,
     /// Why the last change was not made.
     refused: Option<String>,
     /// The band that was asked for: it opens, and comes into view.
@@ -115,7 +119,7 @@ impl Default for Sky {
         for part in [Part::Sun, Part::Behind, Part::Weather, Part::Wind, Part::Light, Part::Bodies, Part::Clouds, Part::World, Part::Air, Part::Night, Part::Eye] {
             open[part as usize] = false;
         }
-        Self { open, skies: Default::default(), layer: None, refused: None, want: None, held: false, own: Default::default(), air: Default::default() }
+        Self { open, skies: Default::default(), list: Default::default(), on_sun: false, refused: None, want: None, held: false, own: Default::default(), air: Default::default() }
     }
 }
 
@@ -163,6 +167,15 @@ impl Sky {
         if let Some(id) = cx.app.env_tab.take(LevelTab::Environment) {
             self.want = Some(Part::of(id, has));
         }
+        // What is picked in the picture opens the band that has its numbers.
+        if std::mem::take(&mut cx.app.sky_list.show) {
+            self.want = Some(Part::of("clouds", has));
+        }
+        let on_sun = cx.app.pairing.environment.picked == Some(env::SkyPick::Sun);
+        if on_sun && !std::mem::replace(&mut self.on_sun, on_sun) {
+            self.want = Some(Part::Sun);
+        }
+        self.on_sun = on_sun;
         if let Some(why) = cx.app.level_sky_problem().map(str::to_owned) {
             land::say(ui, Level::Error, &why);
         }
@@ -298,8 +311,16 @@ impl Sky {
         if let Some(name) = self.skies.draw(cx, sky) {
             let done = cx.app.level_sky_start(Some(name));
             self.told(done);
-            (self.layer, cx.app.fog.picked) = (None, None);
+            cx.app.fog.picked = None;
+            cx.app.sky_pick(Vec::new());
         }
+        land::acts(ui, |w| {
+            let does = "The sky the level was made with, each part of it a piece to move, hide, tint or take out";
+            if Button::new("sky-take-apart", "Take the level's own apart", does).width(w).show(ui) {
+                let done = cx.app.sky_act(&SkyAction::Take { map: None, path: None });
+                self.told(done);
+            }
+        });
         if sky.is_none() {
             return;
         }
@@ -392,11 +413,11 @@ impl Sky {
         if self.band(ui, Part::Behind, "sky-behind", "Behind it all", kind) {
             self.behind(cx, dials);
         }
-        if self.band(ui, Part::Layers, "sky-layers", "In the sky", &sky.layers.len().to_string()) {
-            let mut layer = self.layer.take();
-            let asked = layers::draw(cx, dials, &mut layer);
-            self.layer = layer;
+        let count = cx.app.sky_items().len().to_string();
+        if self.band(ui, Part::Layers, "sky-layers", "In the sky", &count) {
+            let (asked, done) = self.list.draw(cx, dials, &mut self.own);
             self.edit(cx, &asked);
+            self.heard(done);
         }
         self.fog(cx, Some(sky));
         if self.band(ui, Part::Weather, "sky-weather", "Weather", "") {
@@ -596,6 +617,16 @@ impl Hand for Sky {
             let done = env::set_hour(cx.app, env::PRESETS[n].1).map(drop);
             self.told(done);
         }
+        bar::gap(ui);
+        let now = cx.app.sky_list.turns;
+        let tip = Tip::new("Drag turns", "What a drag over the open sky turns. With Shift it goes round and no higher, and Escape puts it back");
+        let names = Turns::ALL.map(Turns::name);
+        let on = Turns::ALL.iter().position(|t| *t == now).unwrap_or(0);
+        if let Some(n) = Combo::new("sky-turns", tip, now.name(), TURNS_W).bar().icon(Icon::Rotate).choose(ui, &names, on) {
+            cx.app.sky_list.turns = Turns::ALL[n];
+            let off = cx.app.sky_turns_off(Turns::ALL[n]);
+            self.told(off.map_or(Ok(()), |why| Err(why.to_owned())));
+        }
     }
 
     fn panes(&self, _app: &App) -> Vec<Pane> {
@@ -607,8 +638,14 @@ impl Hand for Sky {
         scroll(ui, "##sky-pane", room, || self.draw(cx));
     }
 
-    fn status(&self, _app: &App) -> Status {
-        Status { hint: "Drag the sun along its path to change the hour.".to_owned(), cells: Vec::new() }
+    fn status(&self, app: &App) -> Status {
+        let turns = match app.sky_list.turns {
+            Turns::Sun => "the sun",
+            Turns::Sky => "the whole sky",
+            Turns::Picked => "what is picked",
+        };
+        let hint = format!("Click the sky to pick what is there, and again for what is behind it. Drag it to turn {turns}.");
+        Status { hint, cells: Vec::new() }
     }
 }
 

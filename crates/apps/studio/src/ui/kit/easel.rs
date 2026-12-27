@@ -101,6 +101,8 @@ pub(crate) enum Mark<'a> {
     /// The line round what is selected, by its edges.
     Dashes(&'a [[[f32; 2]; 2]]),
     Line { from: [f32; 2], to: [f32; 2], ink: [f32; 4] },
+    /// Thin lines, as round each piece of a model's skin.
+    Wires { lines: &'a [[[f32; 2]; 2]], ink: [f32; 4] },
     /// Something to take hold of ([`Lies::on_corner`]).
     Corner { at: [f32; 2], held: bool },
     /// Where a copy is read from.
@@ -323,6 +325,14 @@ fn paint_mark(ui: &Ui, dl: &Paint, lies: &Lies, on: &Touch, mark: &Mark<'_>) {
                     for [p, q] in dashes(a, b, on) {
                         dl.add_line(p, q, light).build();
                     }
+                }
+            }
+        }
+        Mark::Wires { lines, ink } => {
+            for [a, b] in lines.iter() {
+                let (a, b) = (lies.screen(*a), lies.screen(*b));
+                if (0..2).all(|i| a[i].max(b[i]) >= on.min[i] && a[i].min(b[i]) <= on.max[i]) {
+                    dl.add_line(a, b, theme::ink(*ink)).build();
                 }
             }
         }

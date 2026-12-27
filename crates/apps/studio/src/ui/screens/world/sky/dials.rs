@@ -4,7 +4,9 @@
 
 use sky_edit::{Dial, Kind, Op, Sky, Worth};
 
+use crate::fields::colour::STRONGEST;
 use crate::ui::kit::button::Tool;
+use crate::ui::kit::colour::{Along, Gradient, Kept};
 use crate::ui::kit::field::Number;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::{Bound, Tip};
@@ -171,7 +173,7 @@ impl<'a> Dials<'a> {
                     let ends = [*lo, said.most.max(*value).min(*hi)];
                     Number::new(&id, tip, w).ends(ends).step(step, decimals).unit(of).off(off).show(ui, value)
                 }
-                Worth::Colour(value) => swatch::colour_in(ui, &id, tip, value, w, off),
+                Worth::Colour(value) => swatch::colour_in(ui, &id, tip, value, w, STRONGEST, off),
             };
             ui.same_line_with_spacing(0.0, space::ICON);
             let (name, does) = match (here, keyed) {
@@ -185,7 +187,24 @@ impl<'a> Dials<'a> {
         if flipped {
             return self.sky.flip_key(&dial.name, self.hour).ok();
         }
-        changed.then(|| self.sky.turn_dial(&dial.name, self.hour, worth).ok()).flatten()
+        if changed {
+            return self.sky.turn_dial(&dial.name, self.hour, worth).ok();
+        }
+        if keyed { self.day_of(cx, &dial.name, &id) } else { None }
+    }
+
+    /// A colour with keys all through its day, each of them a stop to drag.
+    fn day_of(&self, cx: &Cx<'_, '_>, name: &str, id: &str) -> Option<Op> {
+        let ui = cx.ui;
+        let mut value = self.sky.colour(name)?;
+        let id = format!("{id}-day");
+        let tip = Tip::new("Over the day", "Its colour from one midnight to the next. Double click the bar for another stop, and pull one off it to take it out");
+        let mut changed = false;
+        land::property(ui, &id, tip, None, |w| {
+            let bar = Gradient { along: Along::HOURS, kept: Kept::Light, most: STRONGEST, ..Gradient::new(&id, tip, w) };
+            changed = bar.show_as(ui, &mut value, |keyed, hour| sky_edit::day::at(keyed, hour as f32)).changed;
+        });
+        changed.then(|| Op::Colour { name: name.to_owned(), value })
     }
 }
 

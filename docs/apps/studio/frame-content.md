@@ -157,8 +157,8 @@ a heading and a wrapped line from the same corner). With no tag library, or
 one still building, and no tag open, the list stays quiet and the bench
 beside draws the Tags tab's one state ([editor-tags.md](editor-tags.md),
 "Empty and first-run states"); with a tag open the list draws the same
-words from its top left. **Set up tag library** opens Home on Set up tag
-library (`App::frame.home_extract`); **Browse ascension's tags** opens
+words from its top left. **Set up tag library** has the Start Page ask
+for the disc (`App::frame.home_extract`); **Browse ascension's tags** opens
 Scenario tags, which needs no library.
 
 **Tags of chosen levels...** in the filter's menu opens a searchable list of the

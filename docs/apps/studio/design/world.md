@@ -33,13 +33,14 @@ click does. Everything else stays put. The frame round it is
 | T | Ground | Ground | One dab | One stroke |
 | B | Paint | Paint | One dab | One stroke |
 | W | Water | Water | Picks a sheet | A new sheet on the ground |
-| K | Sky | Sky and air | Picks the sun, moon or a cloud layer | Turns what **Drag turns** says |
+| K | Sky | Sky and air | Picks the sun, a moon, clouds or a piece; again, what is behind it | Turns what **Drag turns** says |
 | E | Fog | Fog and mist | | The ring, how far one sees. The arrow, how high the mist lies |
 | L | Light | Light | Picks a light, or puts one where there is none | Moves it |
 | H | Building | Building | Puts it down. On an arrow, shows what else fits there | Moves it. On an arrow, adds bays or storeys, or takes them away |
 | Tab | Geometry | Geometry | Picks a point, edge, face or whole piece | A box or a lasso; on a handle, moves it |
 | N | Squad | Squad | Puts a squad or a member | Moves it |
 | J | Event | Event | Picks an area, a door, a squad | Draws an area |
+| E | Creature | Flock | Picks a flock or a place of one, or puts a small one | Draws where a new flock stays. On a place, moves it |
 | U D C M | Sound, Decal, Camera, Measure | Properties | Puts one | Sizes it; Measure pulls a tape |
 
 - G, R or S, then X, Y or Z, then a number, then Return, moves without the
@@ -83,13 +84,13 @@ arrow shows only that one.
 
 | Part | Does |
 |---|---|
-| A group's row | Its count. A group with none is grey and has no triangle |
+| A group's row | Its count. A group with none is grey, and one with no rows has no triangle |
 | Click, double click | Selects and leaves the camera, goes to it |
 | The eye, on hover | Hides it here. The game still has it |
 | Drag a row | Into a group; onto the World, a copy there |
 | The house | Back out of a building or a group to the whole level |
 | A group of hundreds | The first few, then **Show all 61** |
-| Vehicles, Weapons, Equipment | The tooltip says how many more come from **Multiplayer items**, whose rows are grouped by what they hold |
+| Vehicles, Weapons, Equipment | Its count, with what **Multiplayer items** put down beside it: **3 + 8 from items**, or **8 from items** with none placed by hand. It counts each item once, whatever game types it is for. The tooltip says where they come from. The rows of Multiplayer items are grouped by what they hold |
 | Structure | Makes the ground, walls and built-in pieces what a press picks, until it is pressed again |
 | A row under Structure | A [ready-made structure](../structure-pack.md#moved-by-hand) in the map: selects it. The last row says how far the map is with being built with them |
 
@@ -191,7 +192,7 @@ Its parts: [the Light tool](../lighting-editor.md).
 ### Geometry
 
 Points, edges, faces or whole pieces, then an operation: pull out, inset,
-bevel, cut, divide, slice in half, bridge, fill, mirror, copy a half over,
+bevel, cut, divide, slice in half, bridge, fill, mirror, copy half,
 weld, delete. The pane has the operation's numbers, the surface, the room and
 the limits. The number follows the pointer or is typed; Return keeps it,
 Escape puts it back. An edge that opens the level to the void is red, with
@@ -205,14 +206,30 @@ The one in hand is in the right pane, with what is wrong with it in words, and
 goes over the ground as lines until a press puts it down. Its parts:
 [the Building tool](../building-tool.md#the-tool).
 
-### Squads and events
+### Playtest
+
+Whether the level can be played, game type by game type, with a link that adds
+what is missing; what is wrong in it, each finding where it is; Map Review; and
+the marks the last matches left, a switch each
+([playtest.md](../playtest.md#level-readiness)). It is there while Playtest is in
+front, with **Done** to put it away. Its tools open the matches and the
+superbounces in [Bots and training](training.md). **Physics** opens the
+Physics pane beside it.
+
+### Round
+
+A round of a clanker's training, played back in the picture. It is under the
+picture, so the tool in hand keeps its own pane
+([training.md](training.md#watching-a-round)).
+
+### Squads, events and creatures
 
 An event reads as a sentence: when, only if, after, how often, do. The list
 is at the bottom and the picked event in the right pane. Drag its **Do** rows
 to order them. **Play** in the options bar tries this event alone. **Script**
 shows the same events as text, and an edit in either shows in the other.
 Each tool's parts and presses: [squads](../encounters.md#the-tool),
-[events](../events.md#the-tool).
+[events](../events.md#the-tool), [creatures](../creatures.md#the-tool).
 
 ## Limits
 
@@ -255,6 +272,8 @@ Xbox, or the level is over it.
 | Building | `building.styles`, `building.offer`, `building.open`, `building.get`, `building.handles`, `building.parts`, `building.step`, `building.fits`, `building.checks`, `building.place`, `building.save` |
 | Squads | `encounters.list`, `encounters.edit`, `encounters.check`, `encounters.live` |
 | Events | `events.list`, `events.select`, `events.edit`, `events.try` |
+| Creatures | `creature.list`, `creature.kinds`, `creature.select`, `creature.edit`, `creature.tool` |
+| Playtest, Round | `playtest.static`, `playtest.run`, `playtest.simulation`, `map.review`, `view.layers`; `train.watch` |
 | In the game | `game.play`, `game.possession` |
 
 ## Not verified

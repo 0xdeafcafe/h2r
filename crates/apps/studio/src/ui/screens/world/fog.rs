@@ -17,7 +17,7 @@ use crate::app::world_tool::WorldTool;
 use crate::app::{App, pools, tag_api};
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone, Tool};
-use crate::ui::kit::colour::{Along, Gradient, Kept};
+use crate::ui::kit::colour::{Along, Gradient, Kept, value::display};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Combo, Number};
 use crate::ui::kit::form;
@@ -237,7 +237,7 @@ impl Fog {
             .note("The upright line is how far one sees");
         let first = air.near.or(air.beyond).map_or([0.0; 3], |r| r.colour);
         let given: Vec<Slope> = all.iter().map(|(_, s)| *s).collect();
-        let (hides, colour) = (|far: f32| air.hides(far), |far: f32| air.colour(far).unwrap_or(first).map(swatch::coded));
+        let (hides, colour) = (|far: f32| air.hides(far), |far: f32| air.colour(far).unwrap_or(first).map(display));
         let line = HazeLine {
             id: "fog-curve",
             tip,
@@ -371,7 +371,7 @@ fn lies(ui: &Ui, usual: &LevelMist, mist: &mut LevelMist, plane: bool) {
     let tip = Tip::new("Lies up to", "Everything lower than this is in it. It is the arrow in the picture");
     land::number(ui, "fog-height", tip, usual.height, &mut mist.height, |n| n.step(0.05, 2).unit("units"));
     let mut colour = content::fog_doc::linear(mist.colour);
-    if swatch::colour(ui, "fog-colour", Tip::new("Colour", "What it is seen in. The game has none brighter than white"), &mut colour) {
+    if swatch::colour(ui, "fog-colour", Tip::new("Colour", "What it is seen in. The game has none brighter than white"), &mut colour, 1.0) {
         mist.colour = level_fog::shown(colour);
     }
     let tip = Tip::new("One sees", "How far off a thing is gone, for one who stands in it");

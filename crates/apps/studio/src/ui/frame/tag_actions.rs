@@ -83,6 +83,16 @@ impl Studio {
                 show_map(app);
             }
         }
+        let no_level = (!app.session.is_open()).then_some("Open the level first that this sky is for");
+        if key.group.0 == *b"sky "
+            && MenuRow::new("tag-act-skybox", "Take apart in the level")
+                .does("Gives the open level this sky with each part of it a piece, to move, hide, copy or take out")
+                .icon(Icon::Sky)
+                .off(no_level)
+                .show(ui)
+        {
+            actions.push(Action::Sky(crate::app::sky_list::SkyAction::Take { map: browsing.clone(), path: Some(key.path.clone()) }));
+        }
         // The form has the whole document; only an old editor stands beside
         // the World.
         if world

@@ -34,6 +34,7 @@ pub(crate) mod marks;
 pub(crate) mod menu;
 pub(crate) mod page;
 pub(crate) mod pane;
+pub(crate) mod plot;
 #[cfg(test)]
 mod raw;
 pub(crate) mod row;
@@ -53,10 +54,12 @@ use dear_imgui_rs::Ui;
 /// Before the window's first part draws.
 pub(crate) fn begin_frame(ui: &Ui) {
     keys::begin(ui);
+    colour::begin(ui);
 }
 
 /// After its last: what floats over every window.
 pub(crate) fn end_frame(ui: &Ui) {
+    colour::end(ui);
     drag::draw(ui);
     tips::draw(ui);
     keys::draw(ui);

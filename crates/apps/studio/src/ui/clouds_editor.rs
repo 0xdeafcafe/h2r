@@ -27,6 +27,9 @@ use sky_clouds::SkyClouds;
 
 use super::controls;
 use crate::app::App;
+use crate::fields::colour::STRONGEST;
+use crate::ui::kit::colour::{ColourField, Hit, Kept};
+use crate::ui::kit::tips::Tip;
 use crate::app::clouds;
 use crate::app::clouds_render::{self, CloudPreview, SETTLE};
 use crate::app::clouds_style::{self, STYLES};
@@ -402,7 +405,7 @@ fn picture(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>, l
 /// The colour a drawn piece takes.
 fn ink_colour(ink: Ink) -> [f32; 4] {
     match ink {
-        Ink::Grid => theme::PIXEL_GRID,
+        Ink::Grid => theme::GUIDE_SOFT,
         Ink::Edge => theme::GUIDE_STRONG,
         Ink::Wind(true) | Ink::Handle(true) => theme::ACCENT,
         Ink::Wind(false) => theme::HANDLE_WARM,
@@ -489,31 +492,33 @@ fn bar(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, layer: &SkyClouds, field
     }
 }
 
-/// A swatch of a colour field (`sun_tint`, `ambient`, a tone): a click
-/// opens its picker; each change edits the tag's three parts at once.
+/// The layer's colours that are light; its painted tones are what the
+/// screen shows (`fields::colour::kept` says the same of the tag's).
+const LIGHT: [&str; 2] = ["sun_tint", "ambient"];
+
+/// A colour field (`sun_tint`, `ambient`, a tone): each change edits the
+/// tag's three parts at once.
 fn swatch(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, layer: &SkyClouds, field: &str, label: &str, about: &str) {
     let parts = ["r", "g", "b"].map(|p| format!("{field}.{p}"));
-    let Some(c) = parts.iter().map(|p| layer.field(p)).collect::<Option<Vec<f32>>>() else { return };
+    let [Some(r), Some(g), Some(b)] = parts.each_ref().map(|p| layer.field(p)) else { return };
     let id = format!("clouds-swatch-{field}");
-    let popup = format!("##{id}-pick");
-    let shown = [c[0].clamp(0.0, 1.0), c[1].clamp(0.0, 1.0), c[2].clamp(0.0, 1.0), 1.0];
+    let mut rgb = [r, g, b];
+    let kept = if LIGHT.contains(&field) { Kept::Light } else { Kept::Screen };
+    let most = if LIGHT.contains(&field) { STRONGEST } else { 1.0 };
+    let mut hit = Hit::default();
     ui.group(|| {
-        if ui.color_button_config(format!("##{id}"), shown).size([BAR_H + 4.0, BAR_H + 4.0]).build() {
-            crate::ui::controls::open_popup_below(ui, &popup);
-        }
+        hit = ColourField::new(&id, Tip::new(label, about), 0.0, kept).strong(most.max(r).max(g).max(b)).show(ui, &mut rgb);
         controls::readout(ui, label, None);
     });
-    ui.set_item_tooltip(about);
-    if let Some(_open) = crate::ui::controls::begin_popup_below(ui, &popup) {
-        let mut rgb = [c[0], c[1], c[2]];
-        if ui.color_picker3("##picker", &mut rgb) {
-            let begin = st.begin(&id);
-            let set: Vec<(&str, Option<f32>)> = parts.iter().zip(rgb).map(|(p, v)| (p.as_str(), Some(v))).collect();
-            if let Err(why) = clouds::set_fields(app, &set, &format!("clouds {field}"), begin) {
-                st.said = Some(why);
-            }
+    if hit.changed {
+        let begin = st.begin(&id);
+        let set: Vec<(&str, Option<f32>)> = parts.iter().zip(rgb).map(|(p, v)| (p.as_str(), Some(v))).collect();
+        if let Err(why) = clouds::set_fields(app, &set, &format!("clouds {field}"), begin) {
+            st.said = Some(why);
         }
-        st.end(ui, &id);
+    }
+    if hit.done && st.gesture.as_deref() == Some(&*id) {
+        st.gesture = None;
     }
 }
 

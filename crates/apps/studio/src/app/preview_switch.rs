@@ -141,7 +141,7 @@ impl App {
                     _ => None,
                 },
             }),
-            Doc::Map => Err("a map previews in the Scene tab; Playtests and Simulations runs it in the game".into()),
+            Doc::Map => Err("a map previews in the Scene tab; the World's Playtest pane runs it in the game".into()),
             Doc::Rules => Err(
                 "a script reloads into ick's own game".into(),
             ),
@@ -162,7 +162,7 @@ impl App {
             }
             Doc::SourceAsset(_) => Err("Build the package and open a scenario containing this asset".into()),
             Doc::Playlists => Err(
-                "a playlist file has no preview in the game: Playtests and Simulations runs it".into(),
+                "a playlist file has no preview in the game: the World's Playtest pane runs it".into(),
             ),
         }
     }

@@ -42,6 +42,7 @@ pub enum WorldTool {
     Geometry,
     Building,
     Squad,
+    Creature,
     Event,
     Sound,
     Decal,
@@ -68,6 +69,7 @@ impl WorldTool {
         WorldTool::Geometry,
         WorldTool::Building,
         WorldTool::Squad,
+        WorldTool::Creature,
         WorldTool::Event,
         WorldTool::Sound,
         WorldTool::Decal,
@@ -94,6 +96,7 @@ impl WorldTool {
             WorldTool::Geometry => "geometry",
             WorldTool::Building => "building",
             WorldTool::Squad => "squad",
+            WorldTool::Creature => "creature",
             WorldTool::Event => "event",
             WorldTool::Sound => "sound",
             WorldTool::Decal => "decal",
@@ -113,7 +116,13 @@ impl WorldTool {
             WorldTool::Place | WorldTool::Path | WorldTool::Volume => 1,
             WorldTool::Ground | WorldTool::Paint | WorldTool::Water | WorldTool::Sky | WorldTool::Fog | WorldTool::Light => 2,
             WorldTool::Geometry | WorldTool::Building => 3,
-            WorldTool::Squad | WorldTool::Event | WorldTool::Sound | WorldTool::Decal | WorldTool::Camera | WorldTool::Measure => 4,
+            WorldTool::Squad
+            | WorldTool::Creature
+            | WorldTool::Event
+            | WorldTool::Sound
+            | WorldTool::Decal
+            | WorldTool::Camera
+            | WorldTool::Measure => 4,
         }
     }
 
@@ -198,6 +207,7 @@ impl App {
             WorldTool::Water => self.water_off(),
             WorldTool::Ground | WorldTool::Paint | WorldTool::Building if self.forge_mode_on() => Some(super::forge_mode::USE_PANEL.into()),
             WorldTool::Volume if self.forge_mode_on() => Some(super::forge_mode::VOLUMES.into()),
+            WorldTool::Creature if self.forge_mode_on() => Some("A map variant holds no creatures".into()),
             WorldTool::Geometry if self.forge_mode_on() => Some(super::forge_mode::GEOMETRY.into()),
             WorldTool::Place if self.forge_mode_on() => Some(super::forge_mode::USE_PANEL.into()),
             _ => None,
@@ -241,6 +251,10 @@ impl App {
             }
             WorldTool::Place => self.world.pieces_asked = true,
             _ => {}
+        }
+        let creatures = tool == WorldTool::Creature;
+        if creatures || self.creatures.on {
+            self.creatures_in_hand(creatures);
         }
         self.world.hand = tool;
         self.world.structure &= tool.arranges();
@@ -287,13 +301,18 @@ impl App {
     }
 
     pub fn world_tool_off(&self, tool: WorldTool) -> Option<String> {
-        (!tool.arranges() && tool != WorldTool::Volume).then(|| "This tool is not in the browser yet".into())
+        match tool {
+            tool if tool.arranges() => None,
+            WorldTool::Place | WorldTool::Volume => (!self.session.is_open()).then(|| "Open a level first".into()),
+            _ => Some("This tool is not in the browser yet".into()),
+        }
     }
 
     pub fn take_world_tool(&mut self, tool: WorldTool) -> Result<(), String> {
         if let Some(why) = self.world_tool_off(tool) {
             return Err(why);
         }
+        self.world.pieces_asked |= tool == WorldTool::Place && self.world.hand != tool;
         self.world.hand = tool;
         Ok(())
     }

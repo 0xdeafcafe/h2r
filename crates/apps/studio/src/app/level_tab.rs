@@ -5,6 +5,7 @@
 //! A tag's editor is not among them: a tag opens in the one editor,
 //! whichever home it was found in.
 use super::world_tool::WorldTool;
+#[cfg(feature = "native")]
 use super::{Action, App, Doc};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -54,7 +55,7 @@ impl LevelTab {
             Self::Encounters => "Encounters",
             Self::Firefight => "Firefight",
             Self::Siege => "Siege",
-            Self::Playtest => "Playtests and Simulations",
+            Self::Playtest => "Playtest",
             Self::Scripts => "Scripts",
             Self::Cinematics => "Cinematics",
         }
@@ -114,6 +115,7 @@ impl LevelTab {
     }
 }
 
+#[cfg(feature = "native")]
 impl App {
     pub(super) fn level_tab_key(&self) -> Option<String> {
         if let Some(map) = self.loaded_halo1() {
@@ -198,6 +200,7 @@ impl App {
 
 /// The tool Done and Esc return to from Geometry: the one before it, else
 /// the Outliner.
+#[cfg(feature = "native")]
 pub(crate) fn leave_target(before: Option<LevelTab>) -> LevelTab {
     // The rest go with a tool of the World's, which would come into the
     // hand again in place of the one that was asked for.

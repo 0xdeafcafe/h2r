@@ -256,6 +256,12 @@ impl Own {
         self.made.is_none() && self.tag_power > 0.0
     }
 
+    /// Goes up with every change of the documents, and never down while a
+    /// level is open.
+    pub(crate) fn rev(&self) -> u64 {
+        self.sky.rev + self.water.rev
+    }
+
     /// Something of the documents is still being drawn.
     pub fn drawing(&self) -> bool {
         self.sky_drawn.out.is_some() || self.water_drawn.out.is_some()

@@ -180,6 +180,8 @@ fn key_at<V: key_curves::Value>(value: &Keyed<V>, hour: f32) -> f64 {
     value.curve().and_then(near).unwrap_or(hour)
 }
 
+/// `value` with `to` at an hour: a key there when it has keys, all day when it
+/// has none.
 pub(crate) fn turned<V: key_curves::Value>(name: &str, value: &Keyed<V>, hour: f32, to: V) -> Result<Keyed<V>> {
     let mut value = value.clone();
     value.set(key_at(&value, hour), to).map_err(|_| bad(name, "it is not a number"))?;
@@ -223,6 +225,15 @@ impl Sky {
         match find(&mut sky, name)? {
             Slot::Number { value, .. } => Ok(Op::Number { value: flipped(name, value, hour)?, name: named }),
             Slot::Colour(value) => Ok(Op::Colour { value: flipped(name, value, hour)?, name: named }),
+        }
+    }
+
+    /// The colour a dial holds, with all its keys. `None` for a number and
+    /// for a name the sky does not have.
+    pub fn colour(&self, name: &str) -> Option<crate::Colour> {
+        match find(&mut self.clone(), name).ok()? {
+            Slot::Colour(value) => Some(value.clone()),
+            Slot::Number { .. } => None,
         }
     }
 

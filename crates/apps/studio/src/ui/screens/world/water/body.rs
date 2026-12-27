@@ -263,7 +263,7 @@ pub(super) fn under(cx: &mut Cx<'_, '_>, on: &Target, was: &Under, floats: bool)
     let mut changed = land::tick(cx.ui, "water-floats", "Things", "Float on it", "Whether what can float does", &mut floats);
     let tip = Tip::new("See for", "How far one sees with one's head under it");
     changed |= number(cx, "water-fog", tip, Some(usual.fog), &mut next.fog, [0.1, 100.0], 0.05, "units");
-    changed |= swatch::colour(cx.ui, "water-under", Tip::new("Colour", "What it fades to under water"), &mut next.colour);
+    changed |= swatch::colour(cx.ui, "water-under", Tip::new("Colour", "What it fades to under water"), &mut next.colour, 1.0);
     changed |= land::tick(cx.ui, "water-drown", "A player", "Drowns in it", "Whether one who stays under dies. Otherwise they swim", &mut next.drown);
     if changed {
         on.under(cx, next, floats);

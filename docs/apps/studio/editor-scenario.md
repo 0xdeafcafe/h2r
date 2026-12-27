@@ -272,9 +272,9 @@ official pictures are in the repository.
 **A map with no picture** draws one placeholder wherever a level is
 shown: the designed poster (`theme::welcome::poster`, its tone by game and
 mode from `welcome::poster_of`: a wash, a ring's arc on the horizon and
-the level kind's glyph). Home's hero and recent cards and the Open
-level picker's cards (`theme::map_card` with `MapCardLook::poster`) use
-it. A source card (Import, unsupported) keeps its glyph. The World
+the level kind's glyph). The Games page's cards and the Open
+level picker's (`theme::map_card` with `MapCardLook::poster`) use
+it; the Start Page draws the kit's (`kit::card::Shot`). A source card (Import, unsupported) keeps its glyph. The World
 panel's level card (`App::level_card`) shows a store level's picture
 (`App::store_level_card`) as it shows a disc map's.
 
@@ -426,8 +426,8 @@ and saves one edit.
 
 ### New maps
 
-**File > New scenario…** (also **File > New > New scenario...**, Home's **New
-map** and `shell.dialog {id: "new-map"}`) opens one dialog, built from
+**File > New scenario…** (also **File > New > New scenario...**, the Start Page's
+**New** and `shell.dialog {id: "new-map"}`) opens one dialog, built from
 the shared controls (`ui/new_map_dialog.rs`):
 
 | Part | What it is |
@@ -901,6 +901,8 @@ plant is no placement (`app/plants.rs`).
   Until then, and where the game draws the World, dots say where they are
   while the brush or the eraser is in hand.
 - The plants the level shipped with are not listed, and no eraser takes them.
+- A map built with the package that is on shows the package's plants once, and
+  the eraser takes them ([plants-document.md](../../tools/scenario-edit/plants-document.md#a-built-map-in-studio)).
 - A map saved as a file of its own has no place for them, and Export map
   leaves them out. The brush refuses there, and says so.
 - A document that does not open (a newer version, another scenario) is named,

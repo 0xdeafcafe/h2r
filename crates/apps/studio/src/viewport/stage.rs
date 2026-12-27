@@ -126,8 +126,6 @@ pub(crate) trait Stage {
     /// Looks along the track at `pitch` degrees.
     fn camera_track_scrub(&mut self, _pitch: f32) {}
 
-    /// The Path tool's list of pieces, a dialog over the picture.
-    fn path_pieces(&mut self, _ui: &Ui) {}
     /// The menu of the camera track `asset`'s points, as the popup `id`.
     fn camera_track_menu(&mut self, _ui: &Ui, _asset: &str, _id: &str) {}
     /// The menu of a package cinematic's handles, as the popup `id`.
@@ -203,6 +201,15 @@ pub(crate) trait Sky {
 
     /// What of the sky a click picked.
     fn pick(&mut self, pick: Option<SkyPick>);
+    /// The Sky tool pressed the open sky towards `way`, with Command (`more`)
+    /// or with Shift (`run`).
+    fn click(&mut self, way: [f32; 3], more: bool, run: bool);
+    /// A drag over the open sky, which turns what the Sky tool says: it
+    /// begins towards a way, is at another (`level`: it goes round and no
+    /// higher), and is let go of or put back.
+    fn turn_begin(&mut self, from: [f32; 3]) -> Result<(), String>;
+    fn turn_to(&mut self, to: [f32; 3], level: bool) -> Result<(), String>;
+    fn turn_end(&mut self, put_back: bool) -> Result<(), String>;
     /// Shows why a change did nothing.
     fn say(&mut self, why: String);
     fn open_clouds(&mut self);
