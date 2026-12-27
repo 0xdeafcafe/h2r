@@ -50,6 +50,7 @@ const LAST_CRASH = SESSION_FILE + ".crash";
 const FAILED_RESTORES = SESSION_FILE + ".failed";
 let restoringWorkspace: string | null = null;
 let restoreFailures = 0;
+let restorationStarted: number | undefined;
 let nextWorkspace: Uint8Array | undefined;
 let askBeforeLeaving = false;
 
@@ -546,14 +547,26 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
       if (bytes) nextWorkspace = bytes.slice();
       break;
     case "workspaceRestored":
+      if (restorationStarted !== undefined) {
+        performance.measure("Studio workspace restore", { start: restorationStarted, end: performance.now() });
+        restorationStarted = undefined;
+      }
       restoringWorkspace = null;
       restoreFailures = 0;
-      sessionStorage.removeItem(FAILED_RESTORES);
+      try {
+        sessionStorage.removeItem(FAILED_RESTORES);
+      } catch {
+        // The workspace can still reopen from IndexedDB.
+      }
       break;
     case "workspaceCrashed":
-      sessionStorage.setItem(LAST_CRASH, "true");
-      if (restoringWorkspace) {
-        sessionStorage.setItem(FAILED_RESTORES, JSON.stringify([restoringWorkspace, restoreFailures + 1]));
+      try {
+        sessionStorage.setItem(LAST_CRASH, "true");
+        if (restoringWorkspace) {
+          sessionStorage.setItem(FAILED_RESTORES, JSON.stringify([restoringWorkspace, restoreFailures + 1]));
+        }
+      } catch {
+        // Crash markers need tab storage.
       }
       break;
     case "keep":
@@ -684,6 +697,7 @@ async function restoreStudio(turn: number) {
     restoringWorkspace = null;
     push({ kind: "discNote", text: "The same workspace stopped twice while opening. Started with a clean workspace" });
   } else if (workspace) {
+    restorationStarted = performance.now();
     push({ kind: "kept", path: SESSION_FILE, bytes: workspace });
   }
   try {

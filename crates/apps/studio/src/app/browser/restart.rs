@@ -629,9 +629,10 @@ impl App {
         {
             self.error("Workspace: the History entry is unavailable");
         }
-        self.past.pick(picked);
-        self.past.page.then = then;
         let page = &mut self.past.page;
+        page.picked = picked;
+        page.thing = 0;
+        page.then = then;
         page.filter.find = value["find"].as_str().unwrap_or_default().into();
         page.filter.what = Kind::ALL
             .into_iter()

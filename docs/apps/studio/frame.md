@@ -650,21 +650,23 @@ share.
 
 ### The session and a safe start
 
-The window keeps what a restart and the next start show in
+The window records its open pages, layout and views in
 `<data>/studio/session.json` (`App::restore_snapshot`, `app/restore.rs`).
+It writes on quit, before a relaunch and after changes when the periodic
+checkpoint is due. A bad record is logged and the last readable copy
+backs it up.
 
-| Piece | Behaviour |
-|---|---|
-| Write | At a clean close, to a temporary file in the same folder and then a rename, so a crash never leaves half a file |
-| Last good copy | Each write first copies the readable `session.json` it replaces to `session.last-good.json` |
-| Damaged file | A `session.json` that is not JSON is logged and the last good copy is read in its place |
-| Run marker | `running.marker` (the process id) is written when a window run starts (`App::begin_run`) and removed at its clean close (`App::end_run`). A marker left by a process that is gone means the run did not end; one whose process is alive belongs to another Studio and is left alone |
-| Ordinary start | The session is read and held, not applied: Home shows over the default layout and no game starts. **Carry on** names what it reopens and checks it first (`App::continue_check`, `App::continue_session`); see [Home](home.md#home). With the page turned off (`Frame::start_hidden`) a session that checks out opens at once (`App::open_last_session`) |
-| Safe start | After a run that did not end, Home also warns that the run did not end and offers **Start safe** (keep the defaults, drop the held session). The dropped session is kept as `session.before-safe-start.json`: while no session is held, the page offers **The session before Start safe** with **Reopen** (hold it again for Continue; its file goes, `App::reopen_before_safe_start`) and **Forget**. **Continue** is the restore: it shows what it brings back and is checked like any Continue (`App::restore_after_crash`). An agent reads the offer in `session.status` and answers it with `session.safe_start` ([agent API](agent-api/agent-api.md#sessionsafe_start)) |
-| While held | The session on disk is not rewritten while it is held and the user has opened nothing else, so quitting from the page keeps it. Saving is never off otherwise: once the user opens a level, a package, the repository or a document, that is the session saved, and a safe start with nothing held or one the user moved on from is withdrawn (`App::settle_continue`) |
+A plain launch reopens the workspace unless **Show Home when ick opens**
+is on. An explicit document on the command
+line opens that document. A process that ended unexpectedly leaves
+`running.marker`. Studio reports the interruption and attempts recovery.
+After two failures with the same workspace, Home shows with the default
+layout and holds the record. **Carry on** checks it before opening it.
+**Start safe** leaves Home open and sets the record aside for **Reopen** or
+**Forget**. Until another document opens, the held record stays on disk.
 
-A start that names a document (`--map`, `--tool`, ...) opens in front of Home and
-does not read the session; a `--restore` file (a restart) applies at once.
+See [Updates and restart](update.md#the-workspace) for the records,
+checkpoints and browser behaviour.
 
 ## Controls
 
