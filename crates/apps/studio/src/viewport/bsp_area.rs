@@ -1,9 +1,10 @@
 //! The geometry mode's picture of BSP areas (docs/tools/mesh-edit/modeling.md,
 //! "Picking an area"): the pointer picks the one cluster under it, the
 //! hovered area gets one thin outline and a one-line name chip at the
-//! cursor, the selected one a solid outline and a line at the bottom of
-//! the viewport. Nothing else is boxed. The picking, names and outline
-//! are `geometry_edit::areas`; the state is `app::bsp_areas`.
+//! cursor, the selected one a solid outline. What is picked is said by the
+//! World's own chip (`ui::screens::world::geometry`). Nothing else is boxed.
+//! The picking, names and outline are `geometry_edit::areas`; the state is
+//! `app::bsp_areas`.
 
 use dear_imgui_rs::Ui;
 use geometry_edit::Target;
@@ -25,8 +26,8 @@ pub(crate) fn bsp_tab(desk: &Desk<'_>) -> bool {
 
 /// How much of its kind's colour the hovered area's thin outline keeps.
 const HOVER_ALPHA: f32 = 0.85;
-/// A chip on the picture: the hover and selection chips here, and the
-/// kind labels of edit mode and the sculpt brush.
+/// A chip on the picture: the hover chip here, and the kind labels of edit
+/// mode and the sculpt brush.
 pub(super) const CHIP_TEXT: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 pub(super) const CHIP_FILL: [f32; 4] = [0.05, 0.06, 0.08, 0.82];
 /// The twelve edges of a box, as pairs of corners; corner `i` takes the
@@ -129,19 +130,16 @@ impl ViewportView {
             }
         };
         // A chip leads with its geometry kind's dot (two for both).
-        let chip = |at: [f32; 2], text: &str, kind: Option<GeometryKind>| {
+        let chip = |at: [f32; 2], text: &str, kind: GeometryKind| {
             let [w, h] = ui.calc_text_size(text);
-            let dots = kind.map_or(0.0, |k| if k.second_outline().is_some() { 2.0 } else { 1.0 });
-            let lead = if dots > 0.0 { 6.0 + dots * 10.0 } else { 0.0 };
+            let lead = if kind.second_outline().is_some() { 26.0 } else { 16.0 };
             list.add_rect([at[0] - 5.0, at[1] - 3.0], [at[0] + lead + w + 5.0, at[1] + h + 3.0], CHIP_FILL)
                 .filled(true)
                 .rounding(4.0)
                 .build();
-            if let Some(k) = kind {
-                list.add_circle([at[0] + 5.0, at[1] + h * 0.5], 4.0, k.outline()).filled(true).build();
-                if let Some(second) = k.second_outline() {
-                    list.add_circle([at[0] + 15.0, at[1] + h * 0.5], 4.0, second).filled(true).build();
-                }
+            list.add_circle([at[0] + 5.0, at[1] + h * 0.5], 4.0, kind.outline()).filled(true).build();
+            if let Some(second) = kind.second_outline() {
+                list.add_circle([at[0] + 15.0, at[1] + h * 0.5], 4.0, second).filled(true).build();
             }
             list.add_text([at[0] + lead, at[1]], CHIP_TEXT, text);
         };
@@ -178,79 +176,8 @@ impl ViewportView {
         if let Some((t, text)) = desk.areas.hover.and_then(|t| Some((t, desk.areas.chip(t)?))) {
             let kind = desk.geometry_kind(t);
             let m = ui.io().mouse_pos();
-            chip([m[0] + 14.0, m[1] + 16.0], &kind.hover_label(&text), Some(kind));
+            chip([m[0] + 14.0, m[1] + 16.0], &kind.hover_label(&text), kind);
         }
-        // What is selected, and what to do, along the bottom.
-        let selected = desk.areas.selected.and_then(|t| Some((desk.geometry_kind(t), desk.areas.chip(t)?)));
-        let editor = bsp_tab(desk);
-        let (text, kind) = match (selected, editor) {
-            (Some((kind, chip)), true) => (format!("Editing BSP: {}", kind.hover_label(&chip)), Some(kind)),
-            (Some((kind, chip)), false) => (format!("Selected: {}", kind.hover_label(&chip)), Some(kind)),
-            (None, true) => ("Editing BSP: click an area to pick it".to_owned(), None),
-            (None, false) => ("Edit geometry: click an area to pick it".to_owned(), None),
-        };
-        // One row above the time bar, cut with an ellipsis (the whole text
-        // as its tooltip) before the Done button's room.
-        let room = size[0] - 60.0;
-        let shown = crate::ui::controls::fit_text(ui, &text, room.max(40.0));
-        let h = ui.calc_text_size(&shown)[1];
-        let at = [origin[0] + 10.0, super::status_rows::text_y(origin, size, super::daylight::shown(desk, size), 0, h)];
-        chip(at, &shown, kind);
-        if shown != text {
-            let w = ui.calc_text_size(&shown)[0] + 30.0;
-            if ui.is_mouse_hovering_rect([at[0] - 5.0, at[1] - 3.0], [at[0] + w, at[1] + h + 3.0]) {
-                ui.tooltip_text(&text);
-            }
-        }
-    }
-
-    /// The tool palette of the World's editing mode in play: the BSP
-    /// editor (Geometry) or Block-out ([`super::palette`]). Its exit and
-    /// Esc do the same (`App::step_out`). Returns whether the pointer
-    /// is over it.
-    pub(crate) fn status_done(&mut self, ui: &Ui, desk: &mut DeskMut<'_>, origin: [f32; 2], size: [f32; 2], actions: &mut Vec<StageAction>) -> bool {
-        use super::GizmoOp;
-        use super::palette::{Mode, Tool};
-        let gizmo = |op: GizmoOp, id, label, icon, key, on: GizmoOp| Tool { id, label, icon, key, active: on == op };
-        let op = self.op;
-        let gizmos = [
-            gizmo(GizmoOp::Translate, "move", "Move", crate::theme::icon::MOVE, "W", op),
-            gizmo(GizmoOp::Rotate, "rotate", "Rotate", crate::theme::icon::ROTATE, "E", op),
-            gizmo(GizmoOp::Scale, "scale", "Scale", crate::theme::icon::MAXIMIZE, "Shift+S", op),
-        ];
-        let select = |active| Tool { id: "select", label: "Select", icon: crate::theme::icon::POINTER, key: "", active };
-        let mode = if bsp_tab(&desk.read()) {
-            let mut tools = vec![select(desk.areas.mode == AreaMode::Objects)];
-            tools.extend(gizmos);
-            Mode { name: "BSP", tools }
-        } else if desk.blockout.on {
-            let mut tools = vec![select(false)];
-            tools.extend(gizmos);
-            tools.push(Tool { id: "cut", label: "Cut brush", icon: crate::theme::icon::KNIFE, key: "Shift+C", active: desk.blockout.new_cut });
-            Mode { name: "Block-out", tools }
-        } else {
-            return false;
-        };
-        let answer = self.tools.palette.run(ui, origin, size, &mode);
-        match answer.picked {
-            Some("select") => {
-                self.disarm();
-                actions.push(StageAction::Area(AreaAction::Mode(AreaMode::Objects)));
-            }
-            Some("move") => self.op = GizmoOp::Translate,
-            Some("rotate") => self.op = GizmoOp::Rotate,
-            Some("scale") => self.op = GizmoOp::Scale,
-            Some("cut") => desk.blockout.new_cut = !desk.blockout.new_cut,
-            _ => {}
-        }
-        if answer.exit {
-            if bsp_tab(&desk.read()) {
-                actions.push(StageAction::LeaveGeometry);
-            } else {
-                desk.blockout.turn_off();
-            }
-        }
-        answer.over
     }
 }
 
