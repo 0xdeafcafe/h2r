@@ -259,6 +259,12 @@ const TOWER_BASE: f32 = 0.75;
 const SKY_HUE_COLD: f32 = 0.5;
 const SKY_HUE_WARM: f32 = 0.85;
 const SKY_SHARE: f32 = 0.75;
+// At sunset (`sunset`) more of the hue is kept, and the sky's light is up by
+// SUNSET_SKY and the light from below by SUNSET_GROUND: a low sun lights a
+// cloud so little that the glowing sky all round it is most of what it shows.
+const SUNSET_HUE: f32 = 0.9;
+const SUNSET_SKY: f32 = 4.2;
+const SUNSET_GROUND: f32 = 1.7;
 // The sky's light on a cloud is LOCAL_SKY of the sky cube's own light
 // about the cloud (the cube at LOCAL_LEVEL, 2 texels a face, along the ray
 // lifted LOCAL_UP towards the zenith) and the rest the upper hemisphere's
@@ -509,10 +515,21 @@ fn hour_at(dir: vec3f) -> vec3f {
     return mix(low, cp.now_up.rgb, up);
 }
 
-// The hue the hour gives the sky's light along `dir`, at luma 1. How much
-// light it leaves is in the item's strength already (`lit_clouds`).
+// How much of a sunset the hour is, 0 to 1: how far it warms the low sky
+// towards the sun (`light::sunset`). 0 by day, by night and where nothing
+// moves the sun.
+fn sunset() -> f32 {
+    let c = cp.now_toward.rgb;
+    return smoothstep(0.15, 0.5, (c.r - c.b) / max(c.r, 1e-4));
+}
+
+// The hue the hour gives the sky's light along `dir`, at luma 1: at sunset
+// the square of what it makes of the painted sky, as light is of a display
+// value. How much light it leaves is in the item's strength already
+// (`lit_clouds`).
 fn hour_hue(dir: vec3f) -> vec3f {
-    return hue_of(hour_at(dir));
+    let h = hour_at(dir);
+    return hue_of(mix(h, h * h, sunset()));
 }
 
 // The painted sky along world direction `dir` (a display value) at this
@@ -546,7 +563,7 @@ fn local_light(mean: vec3f, near_sky: vec3f, share: f32) -> vec3f {
 fn whitened(c: vec3f) -> vec3f {
     let l = luma_of(c);
     let warm = smoothstep(0.0, 0.4, (c.r - c.b) / max(l, 1e-4));
-    return mix(vec3f(l), c, mix(SKY_HUE_COLD, SKY_HUE_WARM, warm));
+    return mix(vec3f(l), c, mix(mix(SKY_HUE_COLD, SKY_HUE_WARM, warm), SUNSET_HUE, sunset()));
 }
 
 // The sky's light from above on a cloud seen along `dir`: LOCAL_SKY of it
@@ -562,7 +579,7 @@ fn sky_light_at(dir: vec3f) -> vec3f {
     let at = normalize(vec3f(dir.xy, max(dir.z, 0.0) + LOCAL_UP));
     let near_sky = textureSampleLevel(sky_cube, edge_smp, vec3f(at.xy, -at.z), LOCAL_LEVEL).rgb;
     let light = whitened(local_light(sky.ambient.rgb, near_sky, LOCAL_SKY) * hour_hue(at));
-    return light * cp.light3.x * SKY_SHARE;
+    return light * cp.light3.x * SKY_SHARE * mix(1.0, SUNSET_SKY, sunset());
 }
 
 // The light from below on a cloud seen along `dir` (the bounce's): the sky
@@ -579,7 +596,7 @@ fn ground_light_at(dir: vec3f) -> vec3f {
     let at = normalize(vec3f(dir.xy / max(low, 1e-3), GROUND_UP));
     let near_sky = textureSampleLevel(sky_cube, edge_smp, vec3f(at.xy, -at.z), GROUND_LEVEL).rgb;
     let light = whitened(local_light(sky.bounce.rgb, near_sky, LOCAL_SKY * low) * hour_hue(at));
-    return light * cp.light3.x * SKY_SHARE;
+    return light * cp.light3.x * SKY_SHARE * mix(1.0, SUNSET_GROUND, sunset());
 }
 
 // The haze's colour along `dir` (a display value): the painted sky there,

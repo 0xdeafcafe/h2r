@@ -832,6 +832,12 @@ pub mod light {
         mix(mix(SKY_FLOOR, TOWER_FLOOR, tower), 1.0, (-mix(SKY_ATTEN, TOWER_ATTEN, tower) * d).exp())
     }
 
+    /// How much of a sunset the hour is, 0 to 1, from what it makes of the
+    /// low sky towards the sun (`Now::toward`): how far it warms it.
+    pub fn sunset(toward: [f32; 3]) -> f32 {
+        smoothstep(0.15, 0.5, (toward[0] - toward[2]) / toward[0].max(1e-4))
+    }
+
     /// Light to the stored colour: `1 - e^(-EXPOSURE x)`.
     pub fn tone(x: f32) -> f32 {
         1.0 - (-EXPOSURE * x.max(0.0)).exp()
@@ -3337,6 +3343,19 @@ mod tests {
         let (face, middle, base) = (stored(0.0, 1.0), stored(6.0, 1.0), stored(20.0, 1.0));
         assert!(middle > 0.75 * face && base > 0.5 * face && base < 0.8 * middle, "{face} {middle} {base}");
         assert!(ambient_share(0.0, 0.0, 0.6, 1.0) > ambient_share(0.0, 0.0, 0.6, 0.0));
+    }
+
+    /// Only a low sky warmed by the hour is a sunset: a sky as painted, an
+    /// even dimming and a blue night have none of its light.
+    #[test]
+    fn a_sunset_is_a_low_sky_the_hour_warms() {
+        for hour in [[1.0; 3], [0.4; 3], [0.05, 0.07, 0.12], [0.0; 3], [1.0, 0.97, 0.9]] {
+            assert_eq!(sunset(hour), 0.0, "{hour:?}");
+        }
+        assert_eq!(sunset([0.75, 0.42, 0.26]), 1.0);
+        let source = render_source();
+        assert!(source.contains("return smoothstep(0.15, 0.5, (c.r - c.b) / max(c.r, 1e-4));"));
+        assert!(source.contains("let c = cp.now_toward.rgb;"));
     }
 
     #[test]
