@@ -30,7 +30,6 @@
 2 ui/frame/docking.rs
 17 ui/frame/tag_header.rs
 6 ui/frame/tag_tabs.rs
-14 ui/game_presets.rs
 3 ui/game_view.rs
 9 ui/games_page.rs
 3 ui/history.rs

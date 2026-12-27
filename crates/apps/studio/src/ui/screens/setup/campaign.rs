@@ -10,7 +10,7 @@ use dear_imgui_rs::{FocusedFlags, Key, PopupQueryFlags, Ui};
 use serde_json::{Value, json};
 
 use super::missions::{self, Missions, Source};
-use super::{Destination, Kept, Question, button, many, none_saved, property, saved_row, saves, says, send};
+use super::{Destination, Kept, Question, many, none_saved, property, saved_row, saves, send};
 use crate::app::game_setup::campaign::{CampaignEdit, LevelState, MISSION_SETTINGS_SENT, Pickable, mission_state};
 use crate::app::game_setup::skulls::cards;
 use crate::app::game_setup::{Saved, SetupAction};
@@ -25,7 +25,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::touch::{Touch, scroll};
-use crate::ui::screens::parts::{fact, opens, words_in};
+use crate::ui::screens::parts::{button, fact, opens, says, words_in};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 const PICK_ONE: &str = "Pick a mission first";

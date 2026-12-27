@@ -145,10 +145,10 @@ fn game_content_and_the_presets_lens_draw_on_real_data() {
         app.game_content_open(&id, crate::app::game_setup::game_content::RowAction::Open, Some(Lens::Presets), true).unwrap();
         app.preset_apply(PresetEdit::Select("Long rush".into())).unwrap();
         written.push(shot(&mut h, &mut app, "presets", "screen-game-type", None));
-        // Changed: only the five values Long rush sets.
-        click(&mut h, &mut app, "preset-show-1");
+        // Only the five values Long rush sets.
+        click(&mut h, &mut app, "##preset-changed");
         written.push(shot(&mut h, &mut app, "presets-changed", "screen-game-type", None));
-        click(&mut h, &mut app, "preset-show-0");
+        click(&mut h, &mut app, "##preset-changed");
         // The starting weapon's menu, open: the names the script writes.
         // The form scrolls down to it first.
         h.frames(&mut app, 2).unwrap();
@@ -158,7 +158,7 @@ fn game_content_and_the_presets_lens_draw_on_real_data() {
         // The vehicle and weapon menus, each showing its value by name.
         written.push(shot(&mut h, &mut app, "presets-vehicles", "screen-game-type", None));
         h.frames(&mut app, 2).unwrap();
-        let weapon = item_at(&h, "preset-set-89").expect("the starting weapon is drawn");
+        let weapon = h.scene.items.iter().find(|i| i.label.ends_with("###preset-set-89")).expect("the starting weapon is drawn").rect;
         let at = [(weapon[0] + weapon[2]) * 0.5, (weapon[1] + weapon[3]) * 0.5];
         h.mouse(at, true);
         h.frames(&mut app, 1).unwrap();
@@ -168,7 +168,7 @@ fn game_content_and_the_presets_lens_draw_on_real_data() {
         // Escape closes the picker with nothing picked.
         h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
         h.frames(&mut app, 2).unwrap();
-        assert!(!h.scene.windows.iter().any(|w| w.name.contains("preset-pick")), "Escape closes the picker");
+        assert!(item_at(&h, "preset-set-89-find").is_none(), "Escape closes the list");
         h.mouse([(form[0] + form[2]) * 0.5, (form[1] + form[3]) * 0.5], false);
         h.step(&mut app, &Step::Wheel(30.0)).unwrap();
         h.mouse([-1.0e4, -1.0e4], false);

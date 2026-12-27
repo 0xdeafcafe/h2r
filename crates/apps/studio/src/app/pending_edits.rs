@@ -824,14 +824,12 @@ impl App {
     pub fn discard_pending(&mut self, edit: &PendingEdit) {
         match edit {
             PendingEdit::Tool(tool) => self.close_tool(*tool),
-            // The file goes back to what was last opened or saved, the
-            // numbers being typed with it: closing the game type page keeps
-            // its editors.
+            // The file goes back to what was last opened or saved: closing
+            // the game type page keeps its editors.
             PendingEdit::Draft(Draft { item: Item::Rules { .. }, .. }) => {
                 if self.rules.dirty() {
                     self.rules.revert();
                 }
-                self.presets_discard();
             }
             PendingEdit::Draft(Draft { item: Item::Cinematic { name, .. }, .. }) => {
                 self.cinematic_drop_draft(name);

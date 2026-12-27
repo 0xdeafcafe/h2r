@@ -184,8 +184,7 @@ impl App {
         let result = match action {
             Action::SaveHopper => self.save_playlist_item(&target).map_err(|e| e.to_string()),
             Action::SaveRules => {
-                // The numbers typed in the Presets lens are the file's too.
-                let result = self.presets_flush().and_then(|()| self.save_rules_item(&target).map_err(|e| e.to_string()));
+                let result = self.save_rules_item(&target).map_err(|e| e.to_string());
                 // Game content reads its rows from the files again.
                 self.game_setup.rows = None;
                 if result.is_ok() && self.rules.reload_on_save

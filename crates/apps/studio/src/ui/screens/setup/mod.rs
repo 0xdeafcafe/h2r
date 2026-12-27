@@ -16,7 +16,7 @@ use dear_imgui_rs::Ui;
 pub(super) use campaign::Campaigns;
 pub(super) use skulls::Skulls;
 
-use super::parts::{fact, words_in};
+use super::parts::{button, fact, says, words_in};
 use crate::app::game_setup::{Resolve, SaveAs, Saved, SetupAction};
 use crate::app::patch_store::package_label;
 use crate::app::shell::Page;
@@ -28,8 +28,7 @@ use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::end_at;
+use crate::ui::kit::tokens::{self as t, space};
 use crate::ui::kit::words::paragraph;
 use crate::ui::shell::Cx;
 
@@ -83,25 +82,6 @@ impl Destination {
 /// A property of a pane.
 fn property<'a>(id: &'a str, tip: Tip<'a>) -> Property<'a> {
     Property { id, tip, fixed: true, ..Property::default() }
-}
-
-/// A button on a line of a pane, no wider than the pane.
-fn button(ui: &Ui, button: Button<'_>) -> bool {
-    let [x, y] = ui.cursor_screen_pos();
-    let room = ui.content_region_avail()[0] - 2.0 * space::EDGE;
-    ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-    let hit = button.width(button.natural(ui).min(room.max(1.0))).show(ui);
-    end_at(ui, [x, y + space::ICON + size::BUTTON + space::ICON]);
-    hit
-}
-
-/// A message in a pane, as long as it needs to be.
-fn says(ui: &Ui, level: Level, words: &str) {
-    let [x, y] = ui.cursor_screen_pos();
-    let room = ui.content_region_avail()[0] - 2.0 * space::EDGE;
-    ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-    ui.group(|| feedback::explain(ui, level, words, room.max(40.0)));
-    end_at(ui, [x, ui.item_rect_max()[1] + space::ICON]);
 }
 
 /// A sentence with its first letter large.
