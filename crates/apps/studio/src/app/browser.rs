@@ -29,6 +29,15 @@ pub mod anim;
 pub mod anim_graph;
 pub(crate) mod art_reads;
 pub(crate) mod attach;
+/// The camera tracks of the packages. Every other asset has a page of its
+/// own here.
+pub mod assets {
+    pub mod camera_track;
+    pub use super::into_package::CopyRefusal;
+    use super::into_package::write_tag_item;
+    use super::source_asset::group_ref;
+    pub(crate) use super::source_asset::{SourceView, source_asset};
+}
 pub mod audition;
 pub mod bitmap_preview;
 pub mod blockout;
@@ -1042,6 +1051,9 @@ impl App {
         if self.front_page() == shell::Page::Doc(Doc::Hud) {
             return self.hud_steps();
         }
+        if let Some(track) = self.track_in_front() {
+            return self.camera_track_can(&track);
+        }
         if let Some(doc) = self.picture_in_front() {
             return self.picture_can(doc);
         }
@@ -1056,6 +1068,12 @@ impl App {
         }
         let (undo, redo) = self.map_can();
         (undo || self.tool_steps(true).is_some(), redo || self.tool_steps(false).is_some())
+    }
+
+    /// The camera track in front, by its package's item.
+    fn track_in_front(&self) -> Option<String> {
+        let shell::Page::Doc(doc) = self.front_page() else { return None };
+        self.camera_track_tab(doc)
     }
 
     /// The tag in front when more than its fields has steps: an animation
@@ -1266,6 +1284,11 @@ impl App {
             }
             Action::Undo | Action::Redo if self.playlists_in_front() => self.step_doc(Doc::Playlists, action == Action::Undo),
             Action::Undo | Action::Redo if self.fonts_in_front() => self.font_step(action == Action::Redo),
+            Action::Undo | Action::Redo if self.track_in_front().is_some() => {
+                if self.track_in_front() == self.camera_track_opened() {
+                    self.camera_track_step(action == Action::Undo);
+                }
+            }
             Action::Undo | Action::Redo if self.screens_in_front() => self.step_screens(action == Action::Undo),
             Action::Undo | Action::Redo if self.front_page() == shell::Page::Doc(Doc::Hud) => self.step_hud(action == Action::Undo),
             Action::Undo | Action::Redo if self.front_page() == shell::Page::Cinematics => {
@@ -1594,6 +1617,26 @@ impl App {
 }
 
 impl Stage for App {
+    fn camera_track_opened(&self) -> Option<String> {
+        App::camera_track_opened(self)
+    }
+
+    fn camera_track_gesture(&mut self, index: usize, offset: geometry::Vec3) {
+        App::camera_track_gesture(self, index, offset);
+    }
+
+    fn camera_track_end_gesture(&mut self) {
+        App::camera_track_end_gesture(self);
+    }
+
+    fn camera_track_scrub(&mut self, pitch: f32) {
+        assets::camera_track::look(pitch);
+    }
+
+    fn camera_track_menu(&mut self, ui: &dear_imgui_rs::Ui, asset: &str, id: &str) {
+        crate::ui::screens::camera_track::point_menu(ui, self, asset, id);
+    }
+
     fn authored_menu(&mut self, ui: &dear_imgui_rs::Ui, id: &str) {
         crate::ui::cinematic_menu(ui, self, id);
     }

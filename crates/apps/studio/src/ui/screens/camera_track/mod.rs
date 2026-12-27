@@ -292,7 +292,7 @@ impl CameraTrack {
             cx.app.camera_track_end_gesture();
         }
         if hit.turned != 0.0 {
-            crate::api::camera_track::scrub_at(now.pitch + hit.turned * NOTCH);
+            track::look(now.pitch + hit.turned * NOTCH);
         }
         if hit.key(ui, Key::Delete) {
             run(cx.app, &now.asset, Does::Remove);
@@ -309,7 +309,7 @@ fn pitch(ui: &Ui, now: &Now, width: f32) {
     let tip = Tip::new("Camera's pitch", "Turns the camera from straight down to straight up, here and in the level").note("-90 to 90");
     let mut v = now.pitch;
     if Number::new("track-pitch", tip, width).step(1.0, 1).unit("\u{b0} up").ends([-90.0, 90.0]).show(ui, &mut v) {
-        crate::api::camera_track::scrub_at(v);
+        track::look(v);
     }
 }
 
@@ -406,7 +406,7 @@ impl Screen for CameraTrack {
         }
         bar::next(ui);
         let live = now.live.is_some();
-        if Tool::new("track-live", Icon::Controller, "Follow it on the game", side::LIVE).switch(live).show(ui) {
+        if Tool::new("track-live", Icon::Controller, "Follow it on the game", side::LIVE).switch(live).off(side::NO_GAME).show(ui) {
             side::follow(&now, !live);
         }
     }

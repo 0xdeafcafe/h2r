@@ -141,6 +141,10 @@ impl App {
     fn open_item(&mut self, package: &str, n: usize, map: Option<&str>) -> Result<(), String> {
         let (loaded, dir) = package_doc::loaded_local(&self.data_root(), package).map_err(|e| e.to_string())?;
         let item: Item = loaded.package.manifest.items.get(n).cloned().ok_or_else(|| format!("{package} has no item {n}"))?;
+        // A camera track opens with no level open.
+        if item.kind == Kind::Tag && self.open_source_asset(&format!("item:{package}:{n}"), true) {
+            return Ok(());
+        }
         match (item.kind, &item.source) {
             (Kind::Rules, Some(file)) => {
                 if self.rules_replace(Replacement::Path(dir.join(file)))? {

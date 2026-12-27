@@ -28,7 +28,7 @@ mod areas {
 }
 pub mod kit;
 /// New from this.
-mod bring;
+pub(crate) mod bring;
 /// A cinematic written as a script by hand.
 mod cinematic_drafts;
 /// What can be made and the first steps, for Home.

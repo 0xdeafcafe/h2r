@@ -270,6 +270,10 @@ A HUD of another map is shown once that map is the open one. The page has no map
 
 **Tools > Fonts** is the native page ([fonts.md](../studio/fonts.md#in-the-browser)): the open disc's fonts, or one from a file. Save downloads the edited font.
 
+## Camera tracks
+
+**Tools > New camera track** makes one in the package saves go to, and opens the native page ([camera-tracks.md](../studio/camera-tracks.md#in-the-browser)). It draws in the World round a unit that is picked, and follows no game.
+
 ## Playlists
 
 **Tools > Playlists** is the native page ([playlists.md](../studio/design/playlists.md#in-the-browser)), for anyone who opens it: nothing here reaches Live. The playlists stay open while maps come and go (`crates/apps/studio/src/app/browser/playlists.rs`).
@@ -414,7 +418,7 @@ A visitor's packages are folders under `/data/packages`, read and written by the
 
 | Part | What it has |
 |---|---|
-| Menu bar | File (Open disc image, Open game folder, Open map files, New material, Open material, New sound, New picture, Open a sound, Open game type script, Continue with *name*, Open or Show the level, Save the material, Save the sound, Download the sound, Save the picture, Save the script, Keep the UI screens, Save the skull set, Save the campaign, Save the playlists or Download the font while they are in front, Save into the package, Save patched copy, Export map for the original Xbox, Close map, Open a package, Back to h2r), Edit (Undo, Redo), Window (the panes round the page in front, Reset the panes), Tools (HUD, Game types, Game type script, Skulls, Campaigns, Playlists, Fonts, Skybox, Changes, Scripts, Cinematics, UI Screens, each gated tool with why, and Settings), Help (Keyboard shortcuts, What is not in the browser) |
+| Menu bar | File (Open disc image, Open game folder, Open map files, New material, Open material, New sound, New picture, Open a sound, Open game type script, Continue with *name*, Open or Show the level, Save the material, Save the sound, Download the sound, Save the picture, Save the script, Keep the UI screens, Save the skull set, Save the campaign, Save the playlists or Download the font while they are in front, Save into the package, Save patched copy, Export map for the original Xbox, Close map, Open a package, Back to h2r), Edit (Undo, Redo), Window (the panes round the page in front, Reset the panes), Tools (HUD, Game types, Game type script, Skulls, Campaigns, Playlists, Fonts, Skybox, Changes, Scripts, Cinematics, New camera track, UI Screens, each gated tool with why, and Settings), Help (Keyboard shortcuts, What is not in the browser) |
 | Tabs | Home, Games, the guide, the level, its Skybox, its scripts, its cinematics, Keyboard shortcuts, Settings, and a tab for each open tag, material of your own, sound and picture, the game type script and the package, with the native tabs' menu |
 | Home | what to open, and the open disc's maps: double click, Return or **Open** opens one |
 | Games | the disc or folder that is open, its maps, and what is only in ick for the computer |
@@ -482,7 +486,7 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | Films and pictures of a game | a game on the computer takes them, and keeps them in a folder | none |
 | Tags written out as files | Extract fills a folder with files | a picture, a sound and a screen are downloaded from their own pages |
 | A picture or a sound made by a script | a script runs as a process of its own | the Picture and the Sound pages take a file |
-| A character's bones and a camera's track | their editors are native only (`ui/screens/mod.rs`) | `h2studio` |
+| A character's bones | its editor is native only (`ui/screens/mod.rs`) | `h2studio` |
 | Word of a job that ends while the tab is hidden | a browser stops drawing a hidden tab | a window in view behind another is told, and [Settings](../studio/notices.md) says of which jobs |
 | Agent API socket | a Unix socket server on its own thread | the methods in-process |
 | Console | `portable-pty` | none |

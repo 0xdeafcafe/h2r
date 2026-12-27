@@ -1006,6 +1006,9 @@ impl WebStudio {
             if theme::menu_item(ui, "Cinematics", None, false, no_level) {
                 self.editor.show_cinematics();
             }
+            if theme::menu_item(ui, "New camera track...", None, false, no_level) {
+                self.editor.new_camera_track();
+            }
             if theme::menu_item(ui, "Menus and HUD", None, false, self.editor.screens_off()) {
                 self.editor.show_screens();
             }

@@ -13,7 +13,7 @@ use super::stage::Stage;
 use super::tools::{Pointer, Press};
 use super::world_marks::Marks;
 use super::{
-    GizmoSurface, Gpu, Over, StageAction, ViewportView, blockout, bsp_area, bsp_whole, building_tool, cinematics, creatures, daylight, encounters, event_tool,
+    GizmoSurface, Gpu, Over, StageAction, ViewportView, blockout, bsp_area, bsp_whole, building_tool, camera_track, cinematics, creatures, daylight, encounters, event_tool,
     fog_tool, game_setup, ghost, light_tool, mesh_tool, mist_tool, open_sky, path_tool, picture_marks, pool_tool, sculpt, sky_tool, terrain_tool, water_tool,
 };
 
@@ -46,11 +46,11 @@ pub(crate) struct ToolView {
 
 impl ToolView {
     pub(super) fn ate_right(&self) -> bool {
-        self.whole.ate_right() || cinematics::ate_right()
+        self.whole.ate_right() || camera_track::ate_right() || cinematics::ate_right()
     }
 
     pub(super) fn ate_wheel(&self) -> bool {
-        self.whole.ate_wheel()
+        self.whole.ate_wheel() || camera_track::ate_wheel()
     }
 
     /// A tool drags something, which Escape puts back.
@@ -66,6 +66,7 @@ impl ToolView {
     /// Every tool's marks in world space.
     pub(super) fn world(&self, desk: &Desk<'_>, frame: usize, marks: &mut Marks) {
         cinematics::world(desk, marks);
+        camera_track::world(marks);
         water_tool::world(desk, marks);
         terrain_tool::world(desk, marks);
         self.building.world(desk, marks);
@@ -90,6 +91,7 @@ pub(super) fn begin(_ui: &Ui, _stage: &dyn Stage, _over: &Over<'_>, _actions: &m
 
 pub(super) fn under(ui: &Ui, desk: &Desk<'_>, over: &Over<'_>) {
     cinematics::overlay(ui, desk, over.camera, over.rect(), over.by_game);
+    camera_track::overlay(ui, over.camera, over.rect(), over.by_game);
     encounters::overlay(ui, desk, over.camera, over.rect(), over.by_game);
     creatures::overlay(ui, desk, over.camera, over.rect());
     game_setup::overlay(ui, desk, over.camera, over.rect(), over.by_game);
@@ -231,6 +233,10 @@ impl ViewportView {
         view: &[f32; 16],
         proj: &[f32; 16],
     ) -> Option<(bool, bool)> {
+        // The open camera track's handles, once it rides on a placement.
+        if let Some(used) = self.camera_track_gizmo(ui, stage, camera, origin, size, view, proj) {
+            return Some(used);
+        }
         // A package cinematic's points and flags, when one is shown.
         if let Some(used) = self.authored_gizmo(ui, stage, camera, origin, size, view, proj) {
             return Some(used);

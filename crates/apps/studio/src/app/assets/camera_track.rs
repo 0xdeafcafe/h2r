@@ -11,21 +11,35 @@
 //! control points, then each point's fields), so the package builds it
 //! as any other tag source ([`source_text`], [`parse_source`]).
 //!
+//! The browser has no tag repository and starts no game: a track there is a
+//! package's or the open map's, and nothing follows it. An import and an
+//! assign are the agent API's, which h2studio alone has.
+//!
 //! The editor's state is a thread-local ([`with`]) rather than a field
 //! of `App`: the window and the agent API run on the app's thread, and
 //! the state is the editor's alone.
 
 use std::cell::RefCell;
 
-use ::workspace::{Loaded, SetLine, added_tag};
+#[cfg(feature = "native")]
+use ::workspace::SetLine;
+use ::workspace::{Loaded, added_tag};
 use content::package::{Kind as ItemKind, Maps};
 use jma::camera_track::{self as ct, Finding, Point};
 use serde_json::{Value, json};
-use tags::defs::{Val, fourcc_text};
-use tags::repo::{TagKey, TagRepo, TagSource};
+#[cfg(feature = "native")]
+use tags::defs::Val;
+use tags::defs::fourcc_text;
+use tags::repo::TagKey;
+#[cfg(feature = "native")]
+use tags::repo::{TagRepo, TagSource};
 
-use super::{AssetId, CopyRefusal, group_ref, read_set, tag_id, write_tag_item};
+#[cfg(feature = "native")]
+use super::tag_id;
+use super::{CopyRefusal, group_ref, write_tag_item};
 use crate::app::camera_keys::KeyHistory;
+use crate::app::into_package::package_dir;
+use crate::app::package_set::read_set;
 use crate::app::{App, tag_api};
 
 /// The group.
@@ -311,6 +325,7 @@ pub fn build(parts: &Parts, base: Track) -> Result<Track, String> {
 }
 
 /// A track from a decoded `trak` record.
+#[cfg(feature = "native")]
 fn from_record(r: &tags::defs::Record) -> Result<Track, String> {
     let floats = |v: Option<&Val>| -> Option<Vec<f32>> {
         match v? {
@@ -497,6 +512,11 @@ pub fn with<R>(f: impl FnOnce(&mut Edit) -> R) -> R {
     EDIT.with(|e| f(&mut e.borrow_mut()))
 }
 
+/// Looks along the open track at `pitch` degrees.
+pub fn look(pitch: f32) {
+    with(|e| e.pitch = pitch.clamp(-90.0, 90.0));
+}
+
 /// The open track's points with the anchor, when both are there.
 pub fn shown() -> Option<(Anchor, Vec<Point>, Option<usize>, f32)> {
     with(|e| {
@@ -642,11 +662,12 @@ impl App {
         if depth > 4 {
             return Err(Refused(format!("{name}: its sources name each other in a ring (like)")));
         }
-        if name.trim().starts_with("item:") {
-            let Ok(AssetId::Item(package, index)) = AssetId::parse(name.trim()) else {
+        if let Some(item) = name.trim().strip_prefix("item:") {
+            let named = item.rsplit_once(':').and_then(|(package, n)| Some((package, n.parse().ok()?)));
+            let Some((package, index)) = named else {
                 return Err(Params(format!("{name:?} is not item:<package>:<n>")));
             };
-            return self.package_track(&package, index, depth);
+            return self.package_track(package, index, depth);
         }
         let key = key_of(name).map_err(Params)?;
         let data = self.data_root();
@@ -671,6 +692,13 @@ impl App {
             let track = from_fields(&read["fields"]).map_err(|e| Refused(format!("{text}: {e}")))?;
             return Ok(Found { key, origin: Origin::Map, track });
         }
+        self.repository_track(key, &text)
+    }
+
+    /// The tag repository's track at `key`, `text` in words.
+    #[cfg(feature = "native")]
+    fn repository_track(&self, key: TagKey, text: &str) -> Result<Found, CopyRefusal> {
+        use CopyRefusal::{Params, Refused};
         match repo_track(&self.tags_root(), &key) {
             Ok(Some(track)) => Ok(Found { key, origin: Origin::Repository, track }),
             Ok(None) => Err(Params(format!(
@@ -680,9 +708,15 @@ impl App {
         }
     }
 
+    /// The browser has no tag repository.
+    #[cfg(not(feature = "native"))]
+    fn repository_track(&self, _key: TagKey, text: &str) -> Result<Found, CopyRefusal> {
+        Err(CopyRefusal::Params(format!("No package that is on has {text}, and the open level has not")))
+    }
+
     fn package_track(&mut self, package: &str, index: usize, depth: usize) -> Result<Found, CopyRefusal> {
         use CopyRefusal::{Params, Refused};
-        let dir = crate::app::sound_import::package_dir(&self.data_root(), package)?;
+        let dir = package_dir(&self.data_root(), package)?;
         let loaded = Loaded::from_dir(&dir).map_err(|e| Refused(format!("{package}: {e}")))?;
         let item = loaded
             .package
@@ -718,6 +752,8 @@ impl App {
         let text = source_text(track);
         crate::app::package_doc::put_item_file(&self.data_root(), package, ItemKind::Tag, source, Maps::default(), &text)
             .map_err(|e| CopyRefusal::Refused(e.to_string()))?;
+        #[cfg(not(feature = "native"))]
+        self.packages_changed();
         let id = format!("item:{package}:{index}");
         if let Some(slot) = self.source_assets.iter().position(|s| s.as_ref().is_some_and(|s| s.id == id)) {
             self.source_assets[slot] = super::source_asset(&self.data_root(), package, *index);
@@ -899,8 +935,13 @@ impl App {
         })
     }
 
+    /// The browser starts no game that could follow.
+    #[cfg(not(feature = "native"))]
+    fn camera_track_follow(&mut self) {}
+
     /// With live preview on, the open track written onto the paired
     /// game's loaded track (`camera_track.preview`); what it said is kept.
+    #[cfg(feature = "native")]
     fn camera_track_follow(&mut self) {
         let Some((id, onto)) = with(|e| Some((e.open.as_ref()?.0.clone(), e.live.clone()?))) else {
             return;
@@ -941,9 +982,11 @@ impl App {
     pub fn camera_track_create(&mut self, path: &str, package: Option<&str>, track: &Track) -> Result<Value, CopyRefusal> {
         let package = self.save_package(package).map_err(CopyRefusal::Failed)?;
         let key = self.new_tag_check(Some(&package), TRAK, path)?;
-        let dir = crate::app::sound_import::package_dir(&self.data_root(), &package)?;
+        let dir = package_dir(&self.data_root(), &package)?;
         let text = source_text(track);
         let mut reply = write_tag_item(&dir, &package, &key, Maps::default(), text.as_bytes(), true)?;
+        #[cfg(not(feature = "native"))]
+        self.packages_changed();
         self.refresh_package_document();
         let id = format!("item:{package}:{}", reply["item"]);
         self.open_source_asset(&id, true);
@@ -954,6 +997,7 @@ impl App {
 
     /// `camera_track.import`: a JMA's camera frames as points, written
     /// over the package track `into`, or as a new track at `path`.
+    #[cfg(feature = "native")]
     pub fn camera_track_import(
         &mut self,
         file: &std::path::Path,
@@ -995,6 +1039,7 @@ impl App {
     /// vehicle seat's) at the track. Refused when the track's check finds
     /// an error, or when the open map holds the unit and its block has no
     /// element `slot`.
+    #[cfg(feature = "native")]
     pub fn camera_track_assign(
         &mut self,
         track: &str,
@@ -1045,6 +1090,7 @@ impl App {
 
     /// How many camera tracks the open map's `unit` holds where the line
     /// goes; `None` when the open map does not hold the unit.
+    #[cfg(feature = "native")]
     fn camera_track_slots(&mut self, unit: &TagKey, seat: Option<usize>) -> Result<Option<usize>, CopyRefusal> {
         self.sync_tags();
         let name = format!("{}:{}", fourcc_text(unit.group), unit.path);
@@ -1070,6 +1116,7 @@ impl App {
 
 /// The track at `key` in the tag repository at `root`; `None` when the
 /// repository does not hold it (or there is none).
+#[cfg(feature = "native")]
 fn repo_track(root: &std::path::Path, key: &TagKey) -> Result<Option<Track>, String> {
     let Ok(mut repo) = TagRepo::open(root) else {
         return Ok(None);
@@ -1092,6 +1139,7 @@ pub fn refusal_text(e: &CopyRefusal) -> String {
 /// The text New tag writes for a new camera track: the default unit
 /// track's points (flipped), or the empty source with why when there is
 /// no default to read.
+#[cfg(feature = "native")]
 pub(crate) fn new_tag_text(app: &mut App) -> (Vec<u8>, Option<String>) {
     match app.camera_track_seed(None) {
         Ok((track, _)) => (source_text(&track).into_bytes(), None),

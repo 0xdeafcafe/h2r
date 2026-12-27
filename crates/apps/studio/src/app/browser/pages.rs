@@ -390,7 +390,7 @@ impl App {
                 Some(why) => return self.error(why),
             },
             Doc::Sound(id) if self.mixes.get(id).is_ok() => self.add_tag(doc, false),
-            Doc::SourceAsset(_) if self.own_picture(doc).is_some() => self.add_tag(doc, false),
+            Doc::SourceAsset(_) if self.own_picture(doc).is_some() || self.camera_track_tab(doc).is_some() => self.add_tag(doc, false),
             // One tab, for the package read last.
             Doc::Package if self.package_document.read.is_some() => self.add_tag(doc, false),
             _ => return self.error("that document is not in the browser: open it in h2studio"),
@@ -766,7 +766,7 @@ impl App {
             return Ok(());
         }
         if key.starts_with("item:") {
-            return if self.open_source_asset(key, true) { Ok(()) } else { Err(format!("{key} is no picture of a package here")) };
+            return if self.open_source_asset(key, true) { Ok(()) } else { Err(format!("{key} is no picture and no camera track of a package here")) };
         }
         if let Some(id) = key.strip_prefix("package:") {
             self.open_package_document(id);

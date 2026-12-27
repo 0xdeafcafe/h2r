@@ -229,11 +229,6 @@ pub(super) struct Overlay {
     pub(super) problems: Vec<String>,
 }
 
-pub(super) fn group_ref(text: &str) -> Option<TagKey> {
-    let (g, path) = text.split_once(':')?;
-    Some(TagKey::new(parse_fourcc(g)?, path.replace('/', "\\")))
-}
-
 pub(super) fn overlay(set: &GameSet) -> Overlay {
     let mut out = Overlay::default();
     for e in &set.on {
@@ -1164,5 +1159,6 @@ pub use thumbs::{THUMB_EDGE, has_thumb};
 pub use browse::{Browse, BrowseMode, BrowseRow, BrowseView};
 pub use creation::CreateAsset;
 pub(crate) use creation::{NewTagContext, NewTagDraft, NewTagScope, NewTagWritten, new_tag_offers, new_tag_path};
+pub(super) use super::source_asset::group_ref;
 pub(crate) use super::source_asset::{SourceAsset, SourceView, source_asset};
 pub use super::source_asset::tag_id;
