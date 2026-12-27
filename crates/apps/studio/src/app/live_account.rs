@@ -26,10 +26,11 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use forge_doc::ForgeDoc;
 use live_hle::account_setup::{self, LocalEntry};
 use live_proto::map_variants::{MAX_DOCUMENT, MAX_PREVIEW};
-use live_proto::packages::PackageSummary;
+use live_proto::packages::{PackageAnswer, PackageId, PackageSummary};
 use serde_json::{Value, json};
 
 use super::App;
+use super::package_share::{Says, kept_words};
 
 mod send;
 pub use send::{PLAYLISTS_MOVED, Publish, Published, Replaced, Served};
@@ -75,6 +76,10 @@ pub trait LiveClient: Send + Sync {
     }
     /// Every package on Live.
     fn packages(&self, _: &LocalEntry) -> Result<Vec<PackageSummary>, String> {
+        Err(UNREACHED.into())
+    }
+    /// One package on Live in full; `None` when Live does not have it.
+    fn package(&self, _: &LocalEntry, _: &PackageId) -> Result<Option<PackageAnswer>, String> {
         Err(UNREACHED.into())
     }
     /// The playlists Live serves.
@@ -338,6 +343,10 @@ impl LiveClient for Http {
         send::list(entry)
     }
 
+    fn package(&self, entry: &LocalEntry, id: &PackageId) -> Result<Option<PackageAnswer>, String> {
+        send::one(entry, id)
+    }
+
     fn playlists(&self, entry: &LocalEntry) -> Result<Served, String> {
         send::playlists(entry)
     }
@@ -409,6 +418,54 @@ fn sign_in_with(
     Ok((entry, admin))
 }
 
+/// What Live has of packages.
+#[derive(Clone, Debug, Default)]
+pub struct Listed {
+    /// Every package it lists.
+    pub items: Vec<PackageSummary>,
+    /// The package looked at when the list was read, by its id on Live.
+    looked: Option<PackageId>,
+    /// What Live's own copy of that one says of itself. `None` when the
+    /// account has not shared it.
+    says: Option<Says>,
+}
+
+impl Listed {
+    fn has(&self, id: &PackageId, who: &LocalEntry) -> bool {
+        self.items.iter().any(|p| p.id == *id && p.publisher.xuid == who.xuid)
+    }
+
+    /// What Live's copy of package `id` says of itself, when it was read.
+    pub fn says_of(&self, id: &PackageId) -> Option<&Says> {
+        self.says.as_ref().filter(|_| self.looked.as_ref() == Some(id))
+    }
+}
+
+/// Reads what Live lists, and what its copy of `looked` says of itself when
+/// `entry` shared that. The list leaves out the picture.
+fn listed(client: &dyn LiveClient, entry: &LocalEntry, looked: Option<PackageId>) -> Result<Listed, String> {
+    let mut live = Listed { items: client.packages(entry)?, looked, says: None };
+    if let Some(id) = looked.filter(|id| live.has(id, entry)) {
+        live.says = client.package(entry, &id)?.map(|had| Says::of(&had.manifest, &had.lock));
+    }
+    Ok(live)
+}
+
+/// Publishes `p` unless the account shared the same contents already: then
+/// nothing is sent, and other words here than there are refused, because
+/// Live has no call that changes them.
+fn share(client: &dyn LiveClient, entry: &LocalEntry, p: &Publish, sent: &AtomicUsize) -> Result<Published, String> {
+    let id = p.document.id().map_err(|e| e.to_string())?;
+    let had = client.package(entry, &id)?.filter(|had| had.package.publisher.xuid == entry.xuid);
+    let Some(had) = had else { return client.publish(entry, p, sent) };
+    let newer = Says::of(&p.document.manifest, &p.document.lock).other_than(&Says::of(&had.manifest, &had.lock));
+    if !newer.is_empty() {
+        return Err(kept_words(&newer));
+    }
+    sent.store(p.files.len(), Ordering::Relaxed);
+    Ok(Published { package_id: id.to_string(), name: had.package.name, created: false })
+}
+
 /// The signed-in account, and the one request in flight.
 pub struct LiveAccount {
     vault: Arc<dyn Vault>,
@@ -424,8 +481,8 @@ pub struct LiveAccount {
     pub shared: Option<(String, Result<Published, String>)>,
     /// What Live lists of packages, or why it could not be read. `None`
     /// until asked.
-    pub packages: Option<Result<Vec<PackageSummary>, String>>,
-    listing: Option<mpsc::Receiver<Result<Vec<PackageSummary>, String>>>,
+    pub packages: Option<Result<Listed, String>>,
+    listing: Option<mpsc::Receiver<Result<Listed, String>>>,
     /// What the last request said, for the window's one line.
     pub note: Option<Result<String, String>>,
     /// The bar's Live menu: the sign-in boxes, and a request to open it
@@ -626,7 +683,7 @@ impl LiveAccount {
     /// Publishes package `id` and waits for the answer.
     pub fn publish(&mut self, id: &str, p: &Publish) -> Result<Published, String> {
         let entry = self.free()?;
-        let answer = self.client.publish(&entry, p, &AtomicUsize::new(0));
+        let answer = share(&*self.client, &entry, p, &AtomicUsize::new(0));
         self.published(id.to_owned(), answer.clone());
         answer
     }
@@ -639,7 +696,7 @@ impl LiveAccount {
         self.shared = None;
         let (client, tx, id) = (self.client.clone(), self.spawn(), id.to_owned());
         std::thread::spawn(move || {
-            let _ = tx.send(Done::Published(id, client.publish(&entry, &p, &sent)));
+            let _ = tx.send(Done::Published(id, share(&*client, &entry, &p, &sent)));
         });
         Ok(())
     }
@@ -653,28 +710,39 @@ impl LiveAccount {
         self.shared = Some((id, answer));
     }
 
-    /// Reads what Live lists of packages, waiting for the answer.
-    pub fn read_packages(&mut self) -> Result<&[PackageSummary], String> {
+    /// Reads what Live has of packages, and of `looked` in full, waiting for
+    /// the answer.
+    pub fn read_packages(&mut self, looked: Option<PackageId>) -> Result<(), String> {
         let entry = self.signed_in()?;
         self.listing = None;
-        match self.packages.insert(self.client.packages(&entry)) {
-            Ok(items) => Ok(items),
+        match self.packages.insert(listed(&*self.client, &entry, looked)) {
+            Ok(_) => Ok(()),
             Err(e) => Err(e.clone()),
         }
     }
 
     /// Starts that read on its own thread when a signed-in account has not
-    /// had one yet. It is a look, not a request of the person's: it does not
-    /// keep one from starting, and why it failed stays on the page.
-    pub fn look_at_packages(&mut self) {
-        if self.packages.is_some() || self.listing.is_some() {
+    /// had one yet, or had one that looked at another package than the one
+    /// Live lists as `looked`. It is a look, not a request of the person's:
+    /// it does not keep one from starting, and why it failed stays on the
+    /// page.
+    pub fn look_at_packages(&mut self, looked: Option<PackageId>) {
+        if self.listing.is_some() {
             return;
         }
         let Some(entry) = self.entry().cloned() else { return };
+        let read = match (&self.packages, &looked) {
+            (None, _) => false,
+            (Some(Ok(live)), Some(id)) => live.looked == looked || !live.has(id, &entry),
+            (Some(_), _) => true,
+        };
+        if read {
+            return;
+        }
         let (client, (tx, rx)) = (self.client.clone(), mpsc::channel());
         self.listing = Some(rx);
         std::thread::spawn(move || {
-            let _ = tx.send(client.packages(&entry));
+            let _ = tx.send(listed(&*client, &entry, looked));
         });
     }
 

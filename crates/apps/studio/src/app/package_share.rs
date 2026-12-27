@@ -8,17 +8,23 @@
 //! what Live would refuse is said here first where this machine can know it.
 //! The operator's list of retail files, what an admin took down and which
 //! accounts may share models are Live's alone.
+//!
+//! A `PackageId` leaves out what a package says of itself: its title,
+//! description, picture and credit ([`Says`]). A package with other words
+//! here than on Live is [`OnLive::Words`], not the same one. Live keeps the
+//! words of the first share and has no call that changes them, so nothing is
+//! sent for those alone ([`kept_words`]).
 
 use std::path::Path;
 
 use ::workspace::{Finding, Loaded, check_package, forbidden_files, store_findings};
 use content::disc_mark::{self, Way};
 use live_proto::Xuid;
-use live_proto::packages::{self, FileState, Holdings, MODEL_KINDS, PackageDocument, PackageSummary};
+use live_proto::packages::{self, FileState, Holdings, Lock, MODEL_KINDS, Manifest, PackageDocument, PackageSummary};
 use serde_json::{Value, json};
 
 use super::App;
-use super::live_account::{Publish, Published};
+use super::live_account::{Listed, Publish, Published};
 use super::package_doc::loaded_local;
 use super::patch_store::{SCRATCH, UNSORTED_OFF};
 
@@ -55,6 +61,75 @@ pub struct Said {
     pub fix: Option<Fix>,
 }
 
+/// A part of what a package says of itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    Title,
+    Description,
+    Picture,
+    Credit,
+}
+
+impl Part {
+    fn word(self) -> &'static str {
+        match self {
+            Part::Title => "title",
+            Part::Description => "description",
+            Part::Picture => "picture",
+            Part::Credit => "credit",
+        }
+    }
+}
+
+/// What a package says of itself, which its `PackageId` leaves out.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Says {
+    title: String,
+    description: String,
+    /// The picture's hash: the same picture under another name is the same.
+    picture: Option<content_hash::Sha256>,
+    credit: content::package::Credit,
+}
+
+impl Says {
+    pub fn of(manifest: &Manifest, lock: &Lock) -> Self {
+        let p = &manifest.package;
+        Says {
+            title: p.name.trim().to_owned(),
+            description: p.description.as_deref().unwrap_or_default().trim().to_owned(),
+            picture: p.image.as_ref().and_then(|file| lock.files.get(file)).copied(),
+            credit: manifest.credit.clone(),
+        }
+    }
+
+    /// The parts that are not as `live` has them.
+    pub fn other_than(&self, live: &Says) -> Vec<Part> {
+        [
+            (Part::Title, self.title != live.title),
+            (Part::Description, self.description != live.description),
+            (Part::Picture, self.picture != live.picture),
+            (Part::Credit, self.credit != live.credit),
+        ]
+        .into_iter()
+        .filter_map(|(part, other)| other.then_some(part))
+        .collect()
+    }
+}
+
+/// Why **Share** is off when only a package's words are newer here.
+pub const WORDS_STAY: &str = "Live can't change the words or picture of a shared package yet";
+
+/// `parts` are newer here, why Live keeps its own, and when they do go.
+pub fn kept_words(parts: &[Part]) -> String {
+    let names: Vec<&str> = parts.iter().map(|p| p.word()).collect();
+    let (which, are) = match names.as_slice() {
+        [one] => ((*one).to_owned(), "is"),
+        [first @ .., last] => (format!("{} and {last}", first.join(", ")), "are"),
+        [] => ("words".to_owned(), "are"),
+    };
+    format!("Its {which} {are} newer here. {WORDS_STAY}. The next share that changes what is in it takes them along.")
+}
+
 /// How a package is shared.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Form {
@@ -74,6 +149,8 @@ pub struct Check {
     pub form: Form,
     /// The `PackageId` it has on Live: the same files make the same one.
     pub package_id: Option<String>,
+    /// What it says of itself here.
+    pub says: Says,
     pub files: usize,
     pub bytes: u64,
     pub said: Vec<Said>,
@@ -104,6 +181,11 @@ impl Check {
     pub fn refusal(&self) -> Option<String> {
         let all: Vec<&str> = self.stops().map(|s| s.words.as_str()).collect();
         (!all.is_empty()).then(|| all.join("\n"))
+    }
+
+    /// [`Self::package_id`] as Live's lists have it.
+    pub fn live_id(&self) -> Option<packages::PackageId> {
+        self.package_id.as_deref()?.parse().ok()
     }
 
     /// `package.share.check`'s answer.
@@ -215,6 +297,7 @@ pub fn check(data: &Path, store: &Path, id: &str, who: Option<(&str, Xuid)>, uns
 
     let document =
         PackageDocument { manifest: manifest.clone(), lock: loaded.package.lock.clone(), credit: None };
+    c.says = Says::of(&document.manifest, &document.lock);
     c.files = loaded.files.len();
     c.bytes = loaded.files.values().map(|b| b.len() as u64).sum();
     match document.id() {
@@ -291,22 +374,29 @@ pub enum OnLive {
     Nothing,
     /// The package as it is here, shared at this time.
     Same { at: String },
+    /// What is in it is as it is here, shared at this time, and these parts
+    /// of what it says are newer here.
+    Words { at: String, newer: Vec<Part> },
     /// Only older ones: the last at this time, and how many there are.
     Older { at: String, count: usize },
 }
 
 impl OnLive {
-    /// What `list` has of package `slug` by `who`, when it is
-    /// `package_id` here now.
-    pub fn of(list: &[PackageSummary], who: Xuid, slug: &str, package_id: Option<&str>) -> Self {
-        let mine: Vec<&PackageSummary> = list.iter().filter(|p| p.publisher.xuid == who && p.slug == slug).collect();
-        if let Some(same) = mine.iter().find(|p| package_id == Some(p.id.to_string().as_str())) {
-            return OnLive::Same { at: same.published_at.clone() };
+    /// What `live` has of the package `here` that `who` shares. `None` when
+    /// Live lists the same contents and what it says of them is not read.
+    pub fn of(live: &Listed, who: Xuid, here: &Check) -> Option<Self> {
+        let mine: Vec<&PackageSummary> =
+            live.items.iter().filter(|p| p.publisher.xuid == who && p.slug == here.id).collect();
+        let id = here.live_id();
+        if let Some(same) = mine.iter().find(|p| Some(p.id) == id) {
+            let newer = here.says.other_than(live.says_of(&same.id)?);
+            let at = same.published_at.clone();
+            return Some(if newer.is_empty() { OnLive::Same { at } } else { OnLive::Words { at, newer } });
         }
-        match mine.iter().max_by_key(|p| p.position) {
+        Some(match mine.iter().max_by_key(|p| p.position) {
             Some(last) => OnLive::Older { at: last.published_at.clone(), count: mine.len() },
             None => OnLive::Nothing,
-        }
+        })
     }
 
     pub fn words(&self) -> String {
@@ -314,6 +404,7 @@ impl OnLive {
         match self {
             OnLive::Nothing => "Not on Live.".to_owned(),
             OnLive::Same { at } => format!("On Live as it is here, since {}.", day(at)),
+            OnLive::Words { newer, .. } => kept_words(newer),
             OnLive::Older { at, count: 1 } => {
                 format!("Live has an older one, from {}. Sharing adds this one beside it.", day(at))
             }
@@ -327,6 +418,10 @@ impl OnLive {
         match self {
             OnLive::Nothing => json!({"on_live": "nothing", "words": self.words()}),
             OnLive::Same { at } => json!({"on_live": "same", "at": at, "words": self.words()}),
+            OnLive::Words { at, newer } => {
+                let parts: Vec<_> = newer.iter().map(|p| p.word()).collect();
+                json!({"on_live": "words", "at": at, "newer": parts, "words": self.words()})
+            }
             OnLive::Older { at, count } => {
                 json!({"on_live": "older", "at": at, "count": count, "words": self.words()})
             }
@@ -392,19 +487,19 @@ impl App {
         }
     }
 
-    /// What Live has of package `id`, from a list read already; `None` when
-    /// signed out or before the list is in.
-    pub(crate) fn on_live(&self, id: &str, package_id: Option<&str>) -> Option<OnLive> {
+    /// What Live has of the package `here`, from what was read already;
+    /// `None` when signed out or before the answer is in.
+    pub(crate) fn on_live(&self, here: &Check) -> Option<OnLive> {
         let who = self.live_account.entry_ref()?.xuid;
-        let list = self.live_account.packages.as_ref()?.as_ref().ok()?;
-        Some(OnLive::of(list, who, id, package_id))
+        let live = self.live_account.packages.as_ref()?.as_ref().ok()?;
+        OnLive::of(live, who, here)
     }
 
     /// `package.shared`: reads Live's list again.
     pub fn shared(&mut self, id: &str) -> Result<Value, String> {
         let (c, _) = self.share_check(id);
-        self.live_account.read_packages()?;
-        let on = self.on_live(id, c.package_id.as_deref()).unwrap_or(OnLive::Nothing);
+        self.live_account.read_packages(c.live_id())?;
+        let on = self.on_live(&c).unwrap_or(OnLive::Nothing);
         let mut v = on.json();
         v["id"] = json!(id);
         v["package_id"] = json!(c.package_id);
