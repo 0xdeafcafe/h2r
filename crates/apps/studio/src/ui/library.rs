@@ -1073,16 +1073,61 @@ fn end_of(ui: &Ui, path: &str, room: f32) -> String {
 
 /// The tags in their folders.
 fn tree(ui: &Ui, app: &mut App, st: &mut LibraryUi, home: &TagsHome, height: f32) -> Asked {
+    use super::interact::navigation::{Step, tree_step};
     let Some((_, Ok(View::Tree(tree, _)))) = &st.read else { return Asked::default() };
     let rows = st.folds.rows(tree);
     let by_type = home.by_type && !st.folds.filtering();
     // Folder selection is also available through tags.side.
     let front = app.side_front();
-    let folder_on = app.frame.side.settle(front.as_deref()).map(str::to_owned);
+    let mut folder_on = app.frame.side.settle(front.as_deref()).map(str::to_owned);
     let inside = app.frame.library.inside;
     // Scroll to a tag the chain brought to the front.
-    let target = st.reveal.take().and_then(|address| tree.position(&rows, &address));
+    let mut target = st.reveal.take().and_then(|address| tree.position(&rows, &address));
     let (mut asked, mut toggle) = (Asked::default(), None);
+    let keyed = inside && !keys::steering() && !ui.is_any_item_active() && !super::interact::text_active(ui)
+        && !ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP);
+    if keyed {
+        let at = rows.iter().position(|row| match &tree.nodes[row.node] {
+            Node::Folder { path, .. } => folder_on.as_ref() == Some(path),
+            Node::Tag { address, .. } => folder_on.is_none() && st.selected.as_ref() == Some(address),
+        });
+        let shape = || rows.iter().map(|row| {
+            let open = match &tree.nodes[row.node] {
+                Node::Folder { path, .. } => Some(st.folds.is_open(path)),
+                Node::Tag { .. } => None,
+            };
+            (row.depth, open)
+        }).collect();
+        let names = rows.iter().map(|row| match &tree.nodes[row.node] {
+            Node::Folder { name, .. } | Node::Tag { name, .. } => name.as_str(),
+        });
+        let movement = tree_step(ui, at, rows.len(), (height / size::ROW) as usize, shape)
+            .or_else(|| keys::jump(ui, names, at).map(Step::Move));
+        if let Some(Step::Move(i)) = movement {
+            target = Some(i);
+            match &tree.nodes[rows[i].node] {
+                Node::Folder { path, .. } => {
+                    app.frame.side.pick_folder(path, front.as_deref());
+                    folder_on = Some(path.clone());
+                }
+                Node::Tag { address, .. } => {
+                    app.frame.side.clear_folder();
+                    folder_on = None;
+                    st.selected = Some(address.clone());
+                }
+            }
+        } else if let Some(i) = at {
+            let enter = ui.is_key_pressed_with_repeat(Key::Enter, false) || ui.is_key_pressed_with_repeat(Key::KeypadEnter, false);
+            match &tree.nodes[rows[i].node] {
+                Node::Folder { path, .. } if enter || movement.is_some() => toggle = Some(path.clone()),
+                Node::Tag { address, .. } if enter => asked.opened = Some(address.clone()),
+                _ => {}
+            }
+        }
+        if folder_on.is_none() && (at.is_some() || movement.is_some()) {
+            st.copy_from = st.selected.clone();
+        }
+    }
     scroll(ui, "##library-tree-here", [0.0, height], || {
         if let Some(at) = target {
             tag_explorer::scroll_to(ui, at);
@@ -1106,6 +1151,10 @@ fn tree(ui: &Ui, app: &mut App, st: &mut LibraryUi, home: &TagsHome, height: f32
                     let icon = if open { Icon::FolderOpen } else { Icon::Folder };
                     let on = folder_on.as_deref() == Some(path.as_str());
                     let hit = Row::new(&id, words).icon(icon).note(&count).tree(row.depth, Some(open)).selected(on, inside).does(code).show(ui);
+                    if hit.at.focused && !on {
+                        app.frame.side.pick_folder(path, front.as_deref());
+                        folder_on = Some(path.clone());
+                    }
                     if hit.clicked || hit.fold.is_some() {
                         toggle = Some(path.clone());
                     }
@@ -1116,11 +1165,14 @@ fn tree(ui: &Ui, app: &mut App, st: &mut LibraryUi, home: &TagsHome, height: f32
                     let (id, words) = (format!("lib-here-{address}"), kinds::file_name(name, code));
                     // The folder of a class says it already.
                     let class_code = if by_type { String::new() } else { kinds::group_code_text(code) };
-                    let on = st.selected.as_deref() == Some(address.as_str());
+                    let on = folder_on.is_none() && st.selected.as_deref() == Some(address.as_str());
                     let shipped = st.shipped_by(address).filter(|_| mark.is_none());
                     let shown = Row::new(&id, &words).icon(class::icon(code)).note(shipped.unwrap_or(&class_code)).tree(row.depth, None).selected(on, inside);
                     let hit = shown.changed(mark.is_some()).dim(dim).show(ui);
                     if hit.at.focused || hit.at.asks_menu(ui) || hit.clicked || on && !keys::steering() && folder_on.is_none() {
+                        if folder_on.take().is_some() {
+                            app.frame.side.clear_folder();
+                        }
                         st.copy_from = Some(address.clone());
                         st.selected = st.copy_from.clone();
                     }
@@ -1139,12 +1191,9 @@ fn tree(ui: &Ui, app: &mut App, st: &mut LibraryUi, home: &TagsHome, height: f32
         }
     });
     if let Some(path) = toggle {
+        st.copy_from = None;
         st.folds.toggle(&path);
         app.frame.side.pick_folder(&path, front.as_deref());
-    }
-    let keyed = ui.is_window_focused_with_flags(dear_imgui_rs::FocusedFlags::CHILD_WINDOWS) && !ui.io().want_text_input() && !keys::steering();
-    if keyed && ui.is_key_pressed(Key::Enter) {
-        asked.opened = asked.opened.or_else(|| st.selected.clone());
     }
     asked
 }

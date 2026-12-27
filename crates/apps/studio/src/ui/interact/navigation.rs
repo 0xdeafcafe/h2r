@@ -99,7 +99,8 @@ mod tests {
     use crate::app::shortcuts::{Chord, Command, resolve};
 
     fn pages() -> impl Iterator<Item = Page> {
-        use Doc::*;
+        use crate::app::shell::Doc::{Campaigns, Forge, GameContent, Hud, Map, Material, Package, Playlists,
+            Rules, Skulls, Sound, SourceAsset, Tag, Ui, Voice};
         // The same cases build the fixtures and check exhaustiveness.
         // A new document or kind of page must have a representative here.
         macro_rules! cases {
@@ -211,5 +212,69 @@ mod tests {
         ] {
             assert_eq!(destination(key, from, len, page, typing), expected, "{key:?}");
         }
+    }
+}
+
+/// Fold navigation needs the tree shape only on a press. Paging and
+/// jumping to either end use the same visible order as a flat list.
+pub(crate) fn tree_step(
+    ui: &Ui, at: Option<usize>, len: usize, page: usize, shape: impl FnOnce() -> Vec<(usize, Option<bool>)>,
+) -> Option<Step> {
+    let io = ui.io();
+    if super::text_active(ui) || io.key_ctrl() || io.key_super() || io.key_alt()
+        || ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP)
+    {
+        return None;
+    }
+    for (key, arrow) in [
+        (Key::UpArrow, Arrow::Up), (Key::DownArrow, Arrow::Down),
+        (Key::LeftArrow, Arrow::Left), (Key::RightArrow, Arrow::Right),
+    ] {
+        if ui.is_key_pressed(key) {
+            return step(&shape(), at, arrow);
+        }
+    }
+    list_step(ui, at, len, page).map(Step::Move)
+}
+
+/// An arrow key on the tree.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Arrow {
+    Up,
+    Down,
+    Left,
+    Right,
+}
+
+/// What an arrow does from row `at` of rows shaped `(depth, open)`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Step {
+    Move(usize),
+    Open(usize),
+    Close(usize),
+}
+
+/// Up and Down move a row; Right opens a closed fold or goes into an open
+/// one; Left closes an open fold or goes to the head it is under. With no
+/// row yet, any arrow takes the first.
+pub(crate) fn step(shape: &[(usize, Option<bool>)], at: Option<usize>, arrow: Arrow) -> Option<Step> {
+    let n = shape.len();
+    if n == 0 {
+        return None;
+    }
+    let Some(at) = at.filter(|&i| i < n) else { return Some(Step::Move(0)) };
+    let (depth, open) = shape[at];
+    match arrow {
+        Arrow::Up => at.checked_sub(1).map(Step::Move),
+        Arrow::Down => (at + 1 < n).then_some(Step::Move(at + 1)),
+        Arrow::Right => match open {
+            Some(false) => Some(Step::Open(at)),
+            Some(true) => (at + 1 < n && shape[at + 1].0 > depth).then_some(Step::Move(at + 1)),
+            None => None,
+        },
+        Arrow::Left => match open {
+            Some(true) => Some(Step::Close(at)),
+            _ => (0..at).rev().find(|&i| shape[i].0 < depth).map(Step::Move),
+        },
     }
 }

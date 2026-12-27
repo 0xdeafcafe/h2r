@@ -11,7 +11,7 @@
 //! and the agent API refuse for the same reason.
 mod clip;
 mod keys;
-mod navigation;
+pub(crate) mod navigation;
 
 pub(crate) use navigation::{list_step, pane_context, result_step, tab_focus, tab_step};
 
