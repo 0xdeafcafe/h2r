@@ -262,6 +262,16 @@ fn holds_alpha(format: PixelFormat, alpha: AlphaUse) -> bool {
     }
 }
 
+/// The format a picture of `format` is made again in when it cannot stay
+/// where it is, at another size or in another file: its own, or whole
+/// directions for bumps kept as numbers.
+pub fn made_as(format: PixelFormat) -> PixelFormat {
+    match format {
+        PixelFormat::P8Bump => PixelFormat::Argb8888,
+        other => other,
+    }
+}
+
 /// The format to save a picture in: the one it has when that holds the
 /// picture's alpha, otherwise the smallest the game reads that does.
 ///
@@ -269,6 +279,8 @@ fn holds_alpha(format: PixelFormat, alpha: AlphaUse) -> bool {
 ///   are masks and greys on purpose.
 /// * A side that is not a power of two (or a volume that is not) cannot be
 ///   DXT or swizzled: it gets `X8R8G8B8` when opaque, else `A8R8G8B8`.
+/// * Bumps kept as numbers become whole directions, `A8R8G8B8`: blocks of
+///   four colours show on them.
 /// * Otherwise opaque and cut-out pictures take DXT1 and blended ones
 ///   DXT5.
 ///
@@ -279,6 +291,9 @@ pub fn suggest_format(planes: &Planes, current: PixelFormat) -> PixelFormat {
         PixelFormat::A8 | PixelFormat::Y8 | PixelFormat::Ay8 | PixelFormat::A8Y8
     ) {
         return current;
+    }
+    if current == PixelFormat::P8Bump {
+        return made_as(current);
     }
     let alpha = alpha_use(planes);
     let pow2 = planes.width.is_power_of_two()

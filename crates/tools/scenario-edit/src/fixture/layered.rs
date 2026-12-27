@@ -341,10 +341,28 @@ pub const GLOW_RGBA: [u8; 4] = [64, 64, 64, 255];
 /// page (`id(8)`), as what it glows by, its pass is one that lights a thing
 /// by itself, and its one colour is that glow's. Everything is invented.
 pub fn fixture_with_glow() -> Vec<u8> {
+    let [r, g, b, a] = GLOW_RGBA;
+    // Its bytes are B, G, R, A.
+    second_picture(b"levels\\test\\self_illumination_ok\0", 11, [b, g, r, a])
+}
+
+/// The number every texel of [`fixture_with_bumps`]'s bumps is.
+pub const BUMP_NUMBER: u8 = 3;
+
+/// [`fixture_with_glow`] whose floor has bumps in the place of its glow: the
+/// second picture holds [`BUMP_NUMBER`]s into the executable's table of
+/// directions (`P8Bump`). Everything is invented.
+pub fn fixture_with_bumps() -> Vec<u8> {
+    second_picture(b"test\\bumped_environment_additive\0", 17, [BUMP_NUMBER; 4])
+}
+
+/// [`fixture_with_shader_colour`] whose floor's shader has a second picture,
+/// the lightmap's page in the bitmap format `format` with `texels` all over,
+/// which the pass, named `lit`, reads first.
+fn second_picture(lit: &[u8], format: u16, texels: [u8; 4]) -> Vec<u8> {
     const PASS: &[u8] = b"levels\\test\\shaders\\layered_pass\0";
     // As long, so the names after it stay where they are.
-    const LIT: &[u8] = b"levels\\test\\self_illumination_ok\0";
-    const { assert!(PASS.len() == LIT.len()) };
+    assert_eq!(PASS.len(), lit.len());
     const PICTURES: usize = TEX_SHAD + 0xe8;
     const COLOURS: usize = TEX_SHAD + 0xe0;
     /// Which picture each of the shader's own parameters is.
@@ -355,7 +373,7 @@ pub fn fixture_with_glow() -> Vec<u8> {
     let addr = |at: usize| META + at as u32;
     let half = |b: &mut [u8], at: usize, v: u16| b[at..at + 2].copy_from_slice(&v.to_le_bytes());
     let at = b.windows(PASS.len()).position(|w| w == PASS).expect("the pass's name");
-    b[at..at + LIT.len()].copy_from_slice(LIT);
+    b[at..at + lit.len()].copy_from_slice(lit);
 
     let post = file(TEX_SHAD + 0x60);
     b[file(COLOURS)..file(TEX_SHAD + 0x100)].fill(0);
@@ -371,10 +389,9 @@ pub fn fixture_with_glow() -> Vec<u8> {
     }
     half(&mut b, file(STEM_BINDINGS), SECOND_C0);
 
-    // The page as a plain picture, whose bytes are B, G, R, A.
-    half(&mut b, file(TEX_PAGE) + 0x50 + 0xc, 11);
-    let [r, g, bl, a] = GLOW_RGBA;
-    let texels = [bl, g, r, a].repeat(TEX_LOD_SIZE / 4);
+    // The page as a plain picture.
+    half(&mut b, file(TEX_PAGE) + 0x50 + 0xc, format);
+    let texels = texels.repeat(TEX_LOD_SIZE / 4);
     b[TEX_PAGE_FILE..TEX_PAGE_FILE + TEX_LOD_SIZE].copy_from_slice(&texels);
     b
 }

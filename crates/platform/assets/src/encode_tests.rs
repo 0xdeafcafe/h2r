@@ -965,7 +965,7 @@ fn sizes_a_format_refuses_are_named_and_change_nothing() {
 }
 
 #[test]
-fn a_bump_image_keeps_its_numbers_and_its_mips_look_the_mean_way() {
+fn a_bump_image_is_written_by_the_numbers_of_its_directions() {
     // Straight up, and leaning four ways.
     let mut palette = [[0u8, 0, 0, 0]; 256];
     palette[10] = [128, 128, 255, 255];
@@ -973,20 +973,88 @@ fn a_bump_image_keeps_its_numbers_and_its_mips_look_the_mean_way() {
     palette[30] = [38, 128, 218, 255];
     palette[40] = [128, 128, 255, 0];
     let img = image(PixelFormat::P8Bump, TagKind::D2, [8, 8, 1], 3, SWZ, 1);
-    let px: Vec<u8> = (0..64u32).flat_map(|n| [if n % 8 >= 4 { 40u8 } else if n % 2 == 0 { 20 } else { 30 }; 4]).collect();
-    let with = |palette| Planes { width: 8, height: 8, depth: 1, planes: &[], palette };
+    let which = |n: u32| {
+        if n % 8 >= 4 {
+            40u8
+        } else if n % 2 == 0 {
+            20
+        } else {
+            30
+        }
+    };
+    let px: Vec<u8> = (0..64)
+        .flat_map(|n| palette[usize::from(which(n))])
+        .collect();
+    let stored: Vec<u8> = (0..64).flat_map(|n| [which(n); 4]).collect();
+    let with = |palette| Planes {
+        width: 8,
+        height: 8,
+        depth: 1,
+        planes: &[],
+        palette,
+    };
     let refs: [&[u8]; 1] = [&px];
-    let bytes = encode_lod(&img, 0, &Planes { planes: &refs, ..with(Some(&palette)) }).unwrap();
+    let bytes = encode_lod(
+        &img,
+        0,
+        &Planes {
+            planes: &refs,
+            ..with(Some(&palette))
+        },
+    )
+    .unwrap();
     let levels = decode(&img, 0, &bytes);
-    assert_eq!(levels[0].rgba, px);
+    let first = |rgba: &[u8]| rgba.chunks_exact(4).map(|p| p[0]).collect::<Vec<_>>();
+    assert_eq!(first(&levels[0].rgba), first(&stored));
     assert_eq!(levels[1].rgba[0], 10, "left and right make up");
     assert_eq!(levels[1].rgba[3 * 4], 40, "one that is clear stays clear");
+    // One the table does not have is the nearest of it.
+    let mut painted = px.clone();
+    painted[..4].copy_from_slice(&[205, 130, 225, 255]);
+    let near: [&[u8]; 1] = [&painted];
+    let near = encode_lod(
+        &img,
+        0,
+        &Planes {
+            planes: &near,
+            ..with(Some(&palette))
+        },
+    )
+    .unwrap();
+    assert_eq!(decode(&img, 0, &near)[0].rgba[0], 20);
     // The part that was changed alone is what the whole write has.
-    let dirty = [Dirty { face: 0, slice: 0, rect: PixelRect::new(0, 0, 8, 8) }];
+    let dirty = [Dirty {
+        face: 0,
+        slice: 0,
+        rect: PixelRect::new(0, 0, 8, 8),
+    }];
     let mut parts = vec![0u8; bytes.len()];
-    apply(&mut parts, &encode_tiles(&img, &Planes { planes: &refs, ..with(Some(&palette)) }, &dirty).unwrap(), 0);
+    apply(
+        &mut parts,
+        &encode_tiles(
+            &img,
+            &Planes {
+                planes: &refs,
+                ..with(Some(&palette))
+            },
+            &dirty,
+        )
+        .unwrap(),
+        0,
+    );
     assert_eq!(parts, bytes);
-    assert!(encode_lod(&img, 0, &Planes { planes: &refs, ..with(None) }).is_err(), "no table, no smaller sizes");
+    assert!(
+        encode_lod(
+            &img,
+            0,
+            &Planes {
+                planes: &refs,
+                ..with(None)
+            }
+        )
+        .is_err(),
+        "no table, no numbers"
+    );
 }
 
 #[test]

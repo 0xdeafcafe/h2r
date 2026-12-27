@@ -236,8 +236,8 @@ impl App {
             }
             Want::Bitmap { tag, .. } => {
                 let (source, name) = self.bitmap_source(*tag).ok()?;
-                let tag = *tag;
-                job(format!("Reading {}", tag_name(tag)), move || read_bitmap(&source, tag, name).map(Got::Bitmap))
+                let (tag, table) = (*tag, self.bump_table());
+                job(format!("Reading {}", tag_name(tag)), move || read_bitmap(&source, tag, name, table.as_ref()).map(Got::Bitmap))
             }
             Want::Model { target, .. } => {
                 let source = self.session.source()?.clone();

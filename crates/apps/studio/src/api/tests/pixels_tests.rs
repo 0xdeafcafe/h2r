@@ -3,7 +3,7 @@
 //! them back, the mips are the means of four, and a save writes a `raw`
 //! patch whose source PNG comes back bit for bit.
 
-use bitmap_edit::Change;
+use bitmap_edit::{Change, LayerId, Rect};
 
 use super::*;
 
@@ -567,6 +567,58 @@ fn the_material_says_which_of_its_pictures_is_painted_and_how_it_glows() {
     assert_eq!(code_of(e), code::INVALID_PARAMS, "one colour is its bright one");
     let v = call(&mut api, &mut app, m::PIXELS_MATERIAL, json!({"put": {"slot": 1, "bitmap": FLOOR}}));
     assert_eq!(v["pictures"][1]["bitmap"], FLOOR);
+}
+
+/// A table of directions: flat, but for the one the invented bumps are and
+/// one that leans down.
+pub(super) fn directions() -> [[u8; 4]; 256] {
+    let mut all = [[128, 128, 255, 255]; 256];
+    all[usize::from(fixture::BUMP_NUMBER)] = [218, 128, 218, 255];
+    all[9] = [128, 218, 218, 255];
+    all
+}
+
+/// Has `app` know [`directions`] as the game's.
+pub(crate) fn with_directions(app: &mut App) {
+    let words = directions().map(|[r, g, b, a]| u32::from_le_bytes([b, g, r, a]));
+    app.session.scene_palette = Some(words.into());
+}
+
+/// Bumps kept as numbers are opened as the directions they stand for, and
+/// written as the numbers nearest to what was painted.
+#[test]
+fn bumps_kept_as_numbers_are_painted_as_directions() {
+    const BUMPS: &str = r"levels\test\bitmaps\floor_lightmap";
+    let t = Temp::new("pixels-bumps");
+    let mut api = Api::new();
+    let open = |table: bool| {
+        let mut app = App::new();
+        app.set_data_root(t.path("data"));
+        super::super::models::tests::open_court(&mut app, &t.path("bumps.map"), &fixture::fixture_with_bumps());
+        app.session.scene_palette = None;
+        if table {
+            with_directions(&mut app);
+        }
+        app
+    };
+    let mut app = open(false);
+    let read = call(&mut api, &mut app, m::BITMAP_READ, json!({"bitmap": BUMPS}));
+    assert!(read["images"][0]["locked"].as_str().unwrap().contains("the game's program"), "{read}");
+
+    let mut app = open(true);
+    let read = call(&mut api, &mut app, m::BITMAP_READ, json!({"bitmap": BUMPS}));
+    assert_eq!(read["images"][0]["locked"], Value::Null);
+    let one = json!({"bitmap": BUMPS, "rect": [1, 1, 1, 1]});
+    assert_eq!(call(&mut api, &mut app, m::BITMAP_PIXELS, one.clone())["rgba"], "da80daff");
+    call(&mut api, &mut app, m::BITMAP_FILL, json!({"bitmap": BUMPS, "rect": [1, 1, 1, 1], "color": [130, 214, 220]}));
+    assert_eq!(call(&mut api, &mut app, m::BITMAP_PIXELS, one)["rgba"], "82d6dcff");
+    let tag = app.resolve_bitmap(BUMPS).unwrap();
+    let at = LayerId::default();
+    let spans = app.bitmap_tile_spans(tag, 0, &[(at, Rect::new(1, 1, 1, 1))]).unwrap();
+    assert_eq!(spans[0].bytes, [9], "the number of the nearest");
+    // At another size it is whole directions.
+    call(&mut api, &mut app, m::BITMAP_RESHAPE, json!({"bitmap": BUMPS, "width": 8, "height": 8}));
+    assert_eq!(app.textures.wanted(tag, 0).unwrap().format, ::tags::PixelFormat::Argb8888);
 }
 
 /// With no level open there is nothing to keep a change to.

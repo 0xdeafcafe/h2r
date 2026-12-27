@@ -173,8 +173,7 @@ the picture.
 | where another face lies, and the pixel beside that | nothing: `Carried::kept` counts those a moved face wanted |
 | the old place | nothing |
 
-`Holds` says what the numbers are. `Bumps` turn with the face. A `Table` is a
-picture of numbers into 256 of them, which takes the nearest that is as clear.
+`Holds` says what the numbers are. `Bumps` turn with the face.
 `Bitmap::repaint` puts the result in as one step, in a layer that can't be
 painted too.
 

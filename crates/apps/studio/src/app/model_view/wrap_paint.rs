@@ -120,7 +120,7 @@ fn wants(made: &[Made], split: &Split) -> (Vec<Want>, BTreeSet<String>) {
 
 /// What the pixels of a picture of colours hold, that a material uses as
 /// `name`: bumps by that, or by what the bitmap itself says it is for.
-fn holds(name: &str, role: &Role) -> Result<Holds<'static>, &'static str> {
+fn holds(name: &str, role: &Role) -> Result<Holds, &'static str> {
     match role {
         Role::Bump(NormalAxes::Rg) => Ok(Holds::Bumps),
         Role::Bump(NormalAxes::Gb) => Err("its bumps are kept in a way Studio does not turn"),
@@ -201,11 +201,11 @@ impl App {
         if let Some(why) = &info.error {
             return Err(fail(why));
         }
-        let table = self.bump_table();
-        let holds = if info.source.as_ref().is_some_and(|s| s.format == PixelFormat::P8Bump) {
-            Holds::Table(table.as_ref().ok_or_else(|| fail("what its numbers mean is in the game's program, which is not open"))?)
-        } else if let Some(why) = &info.locked {
+        if let Some(why) = &info.locked {
             return Err(fail(why));
+        }
+        let holds = if info.source.as_ref().is_some_and(|s| s.format == PixelFormat::P8Bump) {
+            Holds::Bumps
         } else {
             holds(&want.name, &role_of(open.usage, &open.name)).map_err(fail)?
         };
