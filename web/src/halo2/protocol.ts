@@ -118,6 +118,10 @@ export interface DocSaved { bytes: number; blob: Blob }
 /** What `doc.lay` answers: the file, a whole map. */
 export interface DocLaid { handle: number; bytes: number }
 
+/** Said when Studio, the page and its Rust module are not of one version: a
+ * browser may have kept one of them from before the site changed. */
+export const TWO_VERSIONS = "this page is part old and part new. Reload the page, then save again. Reloading loses what isn't saved.";
+
 /** What `doc.sum` answers, in hexadecimal. */
 export interface DocSummed { sha256: string }
 

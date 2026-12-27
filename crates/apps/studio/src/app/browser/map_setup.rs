@@ -71,7 +71,7 @@ impl App {
         let same = of.1 == file && self.map_of_disc().as_ref() == Some(&of);
         match sum {
             _ if !same => self.error(format!("{modes} on {} was not saved: another map was opened first", of.1)),
-            Err(why) => self.error(format!("{modes} was not saved: {file} was not read whole: {why}")),
+            Err(why) => self.error(format!("{modes} on {file} was not saved: {why}")),
             Ok(sum) => {
                 self.game_setup.sums.has = Some((of, sum));
                 for what in waits {
