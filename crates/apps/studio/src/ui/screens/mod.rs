@@ -9,6 +9,8 @@ pub(in crate::ui) mod cinematic;
 #[cfg(feature = "native")]
 mod effect;
 #[cfg(feature = "native")]
+pub(in crate::ui) mod game_type;
+#[cfg(feature = "native")]
 mod library;
 #[cfg(feature = "native")]
 mod material;
@@ -44,6 +46,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(effect::EffectScreen::default()),
         Box::new(sound::Sound::default()),
         Box::new(tag::Tag::default()),
+        Box::new(game_type::GameType::default()),
     ]
 }
 

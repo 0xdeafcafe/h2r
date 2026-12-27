@@ -28,7 +28,7 @@ use crate::app::scripts::nav::{self, Asked, Draft, Filter, Key as DraftKey};
 use crate::app::scripts::{Entry, LinkKind, Loaded, Target};
 use crate::app::{Action, App, Doc, ScriptAction};
 use crate::theme::{self, Fonts, icon};
-use crate::ui::game_script::{self, Caret};
+use crate::ui::kit::code::{self as code_text, Caret};
 use crate::ui::{controls, states};
 
 #[path = "script_ai.rs"]
@@ -945,8 +945,8 @@ fn editor(
     let pad = ui.clone_style().frame_padding();
     let lines = d.text.split('\n').count().max(1);
     let widest = d.text.split('\n').map(|x| ui.calc_text_size(x)[0]).fold(0.0f32, f32::max);
-    let gutter = game_script::gutter_width(ui, lines, pad[0]);
-    let width = game_script::code_width(ui, gutter, widest, pad[0]);
+    let gutter = code_text::gutter_width(ui, lines, pad[0]);
+    let width = code_text::code_width(ui, gutter, widest, pad[0]);
     // One line more than the text, so the widget never scrolls itself: the
     // pane scrolls, and the colouring stays where the glyphs are.
     let height = ((lines + 1) as f32 * lh + 2.0 * pad[1]).max(ui.content_region_avail()[1] - 1.0);
@@ -1054,24 +1054,24 @@ fn editor(
         d.caret.menu = source.menu(d.caret.at, typed, d.caret.menu.as_ref());
     }
 
-    game_script::frame(ui, [min[0] - gutter, min[1]], max);
-    game_script::current_line(ui, &d.text, d.caret.at, [min[0] - gutter, origin[1]], max[0], lh);
+    code_text::frame(ui, [min[0] - gutter, min[1]], max);
+    code_text::current_line(ui, &d.text, d.caret.at, [min[0] - gutter, origin[1]], max[0], lh);
     let marked: Vec<(usize, &str)> = analysis
         .problems
         .iter()
         .map(|p| (p.line as usize - 1, p.severity))
         .collect();
-    game_script::line_numbers(ui, &d.text, d.caret.at, &marked, [min[0] - gutter, origin[1]], gutter, pad[0], lh);
-    game_script::paint(ui, &d.text, &analysis.spans, origin, lh);
+    code_text::line_numbers(ui, &d.text, d.caret.at, &marked, [min[0] - gutter, origin[1]], gutter, pad[0], lh);
+    code_text::paint(ui, &d.text, &analysis.spans, origin, lh);
     let under: Vec<(usize, usize, &str)> =
         analysis.problems.iter().map(|p| (p.start, p.end, p.severity)).collect();
-    game_script::underline(ui, &d.text, &under, origin, lh);
+    code_text::underline(ui, &d.text, &under, origin, lh);
     if reveal || (d.caret.typing && d.caret.at != before.1) {
-        game_script::follow_caret(ui, &d.text, d.caret.at, origin, lh, reveal);
+        code_text::follow_caret(ui, &d.text, d.caret.at, origin, lh, reveal);
     }
-    let at = game_script::caret_point(ui, &d.text, d.caret.at, origin, lh);
+    let at = code_text::caret_point(ui, &d.text, d.caret.at, origin, lh);
     let under_mouse = (hovered && !ui.is_mouse_down(MouseButton::Left))
-        .then(|| game_script::byte_under(ui, &d.text, origin, lh, ui.io().mouse_pos()));
+        .then(|| code_text::byte_under(ui, &d.text, origin, lh, ui.io().mouse_pos()));
     drop(code_font);
 
     let mut chosen = None;
@@ -1080,7 +1080,7 @@ fn editor(
             menu.choices.iter().map(|c| (c.label.as_str(), c.detail.as_str())).collect();
         let doc = menu.choices.get(menu.selected).map_or("", |c| c.doc.as_str());
         let follow = hold.is_some() || !menu_was_open;
-        chosen = game_script::caret_menu(ui, fonts, "##script-menu", at, None, &rows, menu.selected, follow, doc)
+        chosen = code_text::caret_menu(ui, fonts, "##script-menu", at, None, &rows, menu.selected, follow, doc)
             .and_then(|i| menu.choices.get(i))
             .map(|c| c.edit.clone());
     } else if let Some(byte) = under_mouse {
@@ -1096,12 +1096,12 @@ fn editor(
             .unwrap_or_default();
         if !said.is_empty() || !blocks.is_empty() {
             ui.tooltip(|| {
-                let width = game_script::popup_width(ui);
+                let width = code_text::popup_width(ui);
                 for (message, severity) in &said {
                     let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
                     ui.text_colored(theme::severity_colour(severity), message);
                 }
-                game_script::doc_blocks(ui, fonts, &blocks, width);
+                code_text::doc_blocks(ui, fonts, &blocks, width);
             });
         }
     }

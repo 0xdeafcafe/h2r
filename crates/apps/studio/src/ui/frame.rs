@@ -1214,7 +1214,6 @@ impl Studio {
                 let key = self.keys.package.clone();
                 super::package::window(ui, app, &key, &mut self.package, self.dialogs, actions);
             }
-            (Some(Doc::Rules), _) => self.rules_window(ui, app, r),
             (Some(Doc::GameContent), _) => self.game_content_window(ui, app, r, actions),
             (Some(doc @ (Doc::Skulls | Doc::Campaigns)), _) => {
                 self.game_setup_windows(ui, app, doc, three, actions);

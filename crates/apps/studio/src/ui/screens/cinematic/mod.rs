@@ -384,7 +384,7 @@ impl Screen for Cinematic {
             TIMELINE => self.tracks.draw(cx),
             DRAFT => {
                 let room = cx.room;
-                super::world::parts::old(cx.ui, "##cine-draft", room, || crate::ui::cinematic_drafts::draw(cx.ui, cx.app, cx.actions));
+                super::parts::old(cx.ui, "##cine-draft", room, || crate::ui::cinematic_drafts::draw(cx.ui, cx.app, cx.actions));
             }
             _ => self.side.draw(cx),
         }

@@ -6,6 +6,7 @@
 
 use dear_imgui_rs::Ui;
 use h2_web::scenario::Session;
+use scenario_edit::{SaveJob, Saved};
 
 use super::shell::Tone;
 use crate::app::shell::{LinkPage, Page};
@@ -16,24 +17,43 @@ use crate::ui::frame::Rect;
 
 pub use crate::viewport::Gpu;
 
-/// The level that is open, and its edits. They stay in the page: the saved
-/// copy has the tag document's patches only.
+/// The level that is open, and its edits.
 pub struct Level {
     app: App,
     /// How much of the level's log the window's has.
     told: u64,
+    /// What the disc worker is writing.
+    saving: Option<SaveJob>,
 }
 
 impl Level {
     pub fn on(session: Session) -> Self {
-        Self { app: App::on(session), told: 0 }
+        Self { app: App::on(session), told: 0, saving: None }
     }
 
     pub fn session(&self) -> &Session {
         &self.app.session
     }
 
-    /// Whether it has edits the browser cannot save.
+    /// What a copy named `name` changes, with the tag document's `tags`
+    /// (`SaveJob::carried`). [`Self::saved`] once it is written.
+    pub fn save(&mut self, name: &str, tags: Vec<(u32, Vec<u8>)>) -> Result<Vec<u8>, String> {
+        let session = &mut self.app.session;
+        session.set_tag_patches(tags).map_err(|e| e.to_string())?;
+        let job = session.file_save(name).map_err(|e| e.to_string())?;
+        let changes = job.carried().map_err(|e| e.to_string())?;
+        self.saving = Some(job);
+        Ok(changes)
+    }
+
+    /// The copy was written, `bytes` long.
+    pub fn saved(&mut self, bytes: u64) {
+        if let Some(job) = self.saving.take() {
+            self.app.session.landed(&job, &Saved::File(bytes));
+        }
+    }
+
+    /// Whether it has edits no copy has.
     pub fn edited(&self) -> bool {
         self.app.session.is_dirty()
     }
