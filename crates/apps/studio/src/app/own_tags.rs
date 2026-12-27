@@ -31,6 +31,7 @@ use super::model_view::named;
 use super::tag_api::{self, UsesIndex};
 use super::tag_doc::TagDoc;
 use super::tag_tree::leaf;
+use super::shell::Doc;
 use crate::App;
 
 /// Between a shared tag's path and the map's name in the path of its copy.
@@ -514,6 +515,15 @@ pub struct OwnTag {
     pub built: bool,
 }
 
+/// What the pages ask for ([`super::Action::Own`]).
+#[derive(Clone, Debug, PartialEq)]
+pub enum OwnAction {
+    /// [`App::make_own`], and the tag it made in front.
+    Make { tag: TagId, here: Option<Vec<Use>> },
+    /// [`App::share_again`], and the shared tag in front where the copy was.
+    Share(TagId),
+}
+
 /// What [`Look`] was last read for, and the use picked in its list.
 #[derive(Default)]
 pub struct OwnState {
@@ -555,6 +565,16 @@ impl App {
         let rows: Vec<Use> = self.session.selection().into_iter().map(|(block, index)| Use::Placed { block, index }).collect();
         if !rows.is_empty() {
             return rows;
+        }
+        // A piece of the level picked in the picture.
+        #[cfg(feature = "native")]
+        if let Some(picked) = self.world_picked() {
+            let of = || {
+                let bsp = usize::from(picked.record.bsp?);
+                let tag = *self.session.scenario()?.structure_bsps().ok()?.get(bsp)?;
+                Some(Use::Structure { tag, list: FACES[0].to_owned(), names: picked.source.tag? })
+            };
+            return of().into_iter().collect();
         }
         let wall = || {
             let surface = self.session.selected_surface_data()?;
@@ -617,7 +637,7 @@ impl App {
                     n => format!("A copy of {} and the {} that lead to it", read.name(tag), plural(n - 1, "tag", "tags")),
                 },
                 size_text(room.needs),
-                size_text(u32::try_from(had.max(0)).unwrap_or(u32::MAX)),
+                if had > 0 { size_text(u32::try_from(had).unwrap_or(u32::MAX)) } else { "none".to_owned() },
                 size_text(room.limit),
             ));
         }
@@ -687,6 +707,54 @@ impl App {
         })?;
         self.edits.own.picked = None;
         Ok(made)
+    }
+
+    /// Do `action` and say what came of it. The tag to open, if one is to
+    /// come in front.
+    pub(super) fn own_action(&mut self, action: OwnAction) -> Option<TagId> {
+        let called = |app: &Self, tag: TagId| app.tags.tag(tag).map_or("the tag", |t| leaf(&t.name)).to_owned();
+        match action {
+            OwnAction::Make { tag, here } => match self.make_own(tag, here.as_deref()) {
+                Ok(made) => {
+                    let name = called(self, made.tag);
+                    self.info(if made.copies.is_empty() {
+                        format!("Nothing else on this map uses {name}: what you change of it stays on this map")
+                    } else {
+                        format!("{name} is for this one alone: what you change of it leaves the others as they are")
+                    });
+                    Some(made.tag)
+                }
+                Err(why) => {
+                    self.error(format!("Only here: {why}"));
+                    None
+                }
+            },
+            OwnAction::Share(tag) => {
+                let front = self.front_doc() == Some(Doc::Tag(tag));
+                match self.share_again(tag) {
+                    Ok(back) => {
+                        let left = match back.stays.len() {
+                            0 => String::new(),
+                            n => format!(". {} in the map's file, and nothing uses {}", plural(n, "copy stays", "copies stay"), if n == 1 { "it" } else { "them" }),
+                        };
+                        self.info(format!("It has the shared {} again{left}", called(self, back.to)));
+                        Some(back.to).filter(|_| front)
+                    }
+                    Err(why) => {
+                        self.error(format!("Back to shared: {why}"));
+                        None
+                    }
+                }
+            }
+        }
+    }
+
+    /// The tag in front, or the one the thing selected on the level is.
+    pub(crate) fn own_target(&self) -> Option<TagId> {
+        self.front_tag_doc().or_else(|| {
+            let (block, index) = *self.session.selection().first()?;
+            self.session.scenario()?.placed_tags(block, index).first().map(|t| t.id)
+        })
     }
 
     /// Every tag the open map has for itself, by path.

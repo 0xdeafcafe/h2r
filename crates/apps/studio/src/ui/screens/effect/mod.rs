@@ -34,10 +34,11 @@ use crate::ui::interact;
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::drag::{self, Cargo};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::tips::Bound;
+use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::end_at;
 use crate::ui::kit::{bar, feedback, menu, tabs};
+use crate::ui::screens::world::land;
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 /// The Timeline's height to start.
@@ -352,6 +353,10 @@ impl Screen for EffectScreen {
 
     fn pane(&mut self, pane: &str, cx: &mut Cx<'_, '_>) {
         let Some(tag) = self.ready(cx).and_then(Front::tag) else { return };
+        if pane == "properties" && self.shown.is_some() {
+            let tip = Tip::new(tag::reach::WORDS, "What an edit of it changes: one thing, all that uses it on this map, or every map");
+            land::property(cx.ui, "effect-reach", tip, None, |w| tag::reach::draw(cx.ui, cx.app, &mut cx.studio.tags, tag, w, Bound::None, cx.actions));
+        }
         match (pane, &self.shown) {
             ("properties", Some(Shown::Effect(open))) => self.side.draw(cx, open, &mut self.line, &self.film),
             ("properties", Some(Shown::Alone(alone))) => self.alone.draw(cx, alone),

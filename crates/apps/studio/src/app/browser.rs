@@ -457,6 +457,9 @@ pub enum Action {
     SetLayers(Layers),
     Tag(TagAction),
     Structure(tag_structure::Command),
+    /// A tag of its own for one use on the level, or the shared one again
+    /// ([`own_tags`]).
+    Own(own_tags::OwnAction),
     Disc(disc::DiscAction),
     Material(material::MaterialAction),
     /// The level's geometry.
@@ -1270,6 +1273,11 @@ impl App {
             Action::SetLayers(layers) => self.layers = layers,
             Action::Tag(action) => self.run_map_tag(action),
             Action::Structure(command) => self.run_structure(command),
+            Action::Own(action) => {
+                if let Some(tag) = self.own_action(action) {
+                    self.open_doc(Doc::Tag(tag));
+                }
+            }
             Action::Clipboard(action) => self.run_clip(action),
             Action::Drop { payload, target } => self.run_drop(payload, target),
             Action::Navigate(action) => {
