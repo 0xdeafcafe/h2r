@@ -438,6 +438,16 @@ pub(super) fn put_sound(
     put_source(data, id, Kind::Sound, Some(&dir.join(&source)), &source, tag.zip(maps), bytes).map(|(path, _)| path)
 }
 
+/// The sound item whose file is `source` is for `maps`.
+pub(super) fn sound_maps(data: &Path, id: &str, source: &str, maps: Maps) -> Res<()> {
+    let k = known(data);
+    let (loaded, dir) = k.local(id)?;
+    let mut manifest = loaded.package.manifest.clone();
+    let item = manifest.items.iter_mut().find(|i| i.kind == Kind::Sound && i.source.as_deref() == Some(source));
+    item.ok_or_else(|| Refused(format!("package {id:?} has no sound item with source {source}")))?.maps = maps;
+    commit(data, &dir, &manifest).map(drop)
+}
+
 fn put_source(
     data: &Path,
     id: &str,
