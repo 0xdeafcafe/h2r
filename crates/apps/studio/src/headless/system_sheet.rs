@@ -67,7 +67,7 @@ fn studio_kit_layout_matches_drawing_at_both_scales() {
         tips::Tip,
     };
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let size = [480.0, 320.0];
+    let size = [800.0, 360.0];
     for scale in [1.0, 2.0] {
         let Some(mut h) = gate::renderer(size, scale) else {
             return;
@@ -113,6 +113,34 @@ fn studio_kit_layout_matches_drawing_at_both_scales() {
                     kit::field::search(ui, "find", Tip::new("Search", "Find tags"), "Search", &mut String::new(), width);
                     assert_eq!(ui.cursor_screen_pos()[1], y + 24.0);
                     assert_quad([x + width - 19.0, y + 5.0], 14.0);
+
+                    let columns = [
+                        kit::row::Column { title: "Name", width: 0.0, right: false },
+                        kit::row::Column { title: "Count", width: 96.0, right: true },
+                    ];
+                    let [x, y] = ui.cursor_screen_pos();
+                    kit::row::table_head(ui, "columns", &columns, None);
+                    let cells = kit::row::table_row(ui, "values", &columns, &["Seat", "4"], false, false, None);
+                    assert_eq!(cells.min, [x, y + 24.0]);
+                    assert_eq!(cells.max, [x + width, y + 44.0]);
+
+                    let [x, y] = ui.cursor_screen_pos();
+                    kit::form::band(ui, "vehicle-section", "Vehicle", "", &mut true);
+                    assert_eq!(extent(), [width, 24.0]);
+                    let prop = kit::form::Property { id: "speed", tip: Tip::new("Speed", "Top speed"), ..Default::default() };
+                    prop.show(ui, |w, _| {
+                        assert_eq!(ui.cursor_screen_pos(), [x + 108.0, y + 25.0]);
+                        Button::new("property-value", "Reset", "Reset speed").width(w).show(ui);
+                    });
+                    assert_eq!(ui.cursor_screen_pos()[1], y + 46.0);
+                    let prop = kit::form::Property { id: "seats", tip: Tip::new("Seats", "Seat count"), ..Default::default() };
+                    prop.form(ui, |w, _| {
+                        assert_eq!(ui.cursor_screen_pos(), [x + 208.0, y + 47.0]);
+                        assert_eq!(w, 440.0);
+                        kit::field::TextField::new("tag-value", Tip::new("Name", "Name of the seat"), "Name", w).show(ui, &mut String::new());
+                        assert_eq!(extent(), [440.0, 20.0]);
+                    });
+                    assert_eq!(ui.cursor_screen_pos()[1], y + 68.0);
                 });
             kit::end_frame(ui);
             let _ = crate::ui::states::end();
