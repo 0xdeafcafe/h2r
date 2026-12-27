@@ -188,7 +188,7 @@ fn rows(cx: &mut Cx<'_, '_>, hour: f32, find: &str, asked: &mut Vec<Op>) -> Resu
         if !name.to_lowercase().contains(&find) {
             continue;
         }
-        let face = row.item.layer().and_then(|id| cx.app.sky_face(id)).and_then(|(key, face)| cx.studio.map_list.picture(cx.gpu, &key, &face));
+        let face = row.item.layer().and_then(|id| cx.app.sky_small_picture(id)).and_then(|(key, face)| cx.studio.map_list.picture(cx.gpu, &key, &face));
         let said = row.kind.as_ref().map_or_else(String::new, |kind| says(kind, hour));
         let (id, icon) = match (&row.item, &row.kind) {
             (Item::Layer(id), Some(kind)) => (format!("sky-layer-{id}"), icon(kind)),

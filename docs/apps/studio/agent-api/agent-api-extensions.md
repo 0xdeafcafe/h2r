@@ -990,12 +990,14 @@ No level open is `NO_DOCUMENT`. A change that does not read, or that the documen
 
 ### Skybox
 
-The pieces of a level's sky, and the game's own skies to take them from ([design/skybox.md](../design/skybox.md)). The document is `level_sky.*`'s: its numbers change with `level_sky.do` and its steps go back with `level_sky.undo`. Provider `api/skybox.rs` (state `app/sky_scene.rs`); tests `api/tests/skybox_tests.rs`.
+The pieces of a level's sky, and the game's own skies to take them from ([design/skybox.md](../design/skybox.md)). The document is `level_sky.*`'s: its numbers change with `level_sky.do` and its steps go back with `level_sky.undo`. Providers `api/skybox.rs`, `api/skybox_list.rs` and `api/skybox_place.rs` (state `app/sky_scene.rs`, `app/sky_list.rs` and `app/sky_place.rs`); tests `api/tests/skybox_tests.rs`.
 
 | Method | Does |
 |---|---|
 | `skybox.library {map?, sort?, find?}` | the disc's `maps`; with one, its `skies` and every piece of them as `{cut, name, sort, triangles, bits, size, at, adds, moves, picture}` |
-| `skybox.open {map?, sky?, wear?}` | one of the game's skies as a document of pieces, and `notes` of what did not come across; `wear` puts it on the open level, one undo step |
+| `skybox.open {map?, sky?}` | one of the game's skies as a document of pieces, and `notes` of what did not come across; nothing changes |
+| `skybox.take {to, map?, sky?, keep?, light?, fog?, name?}` | that sky, or its layers `keep` with or without its light and its fog, for the `level` in place of its own, `over` what is there, or among `mine` as `name` |
+| `skybox.mine {do?, name?}` | the maker's own skies, for any level: list, keep the level's, wear one, remove one; `files` are what each names |
 | `skybox.pieces {hour?}` | the level's pieces in the order they are drawn: where each is seen, how far off, how wide, how strong, or why it is `missing` |
 | `skybox.add {cut? \| mesh?, azimuth?, up?, distance?, order?, id?}` | puts a piece in, one undo step; answers its `id` |
 | `skybox.split {id}` | makes a piece one for each of its separate bits, one undo step; answers their `ids` |
@@ -1008,6 +1010,10 @@ The pieces of a level's sky, and the game's own skies to take them from ([design
 | `skybox.turn {what, round?, up?, ids?}` | turns the sun, the whole sky or what is picked, as a drag over it does |
 | `skybox.copy {ids?}` | layers as the `text` Copy puts on the clipboard |
 | `skybox.paste {text}` | puts them in this level's sky, before what is picked |
+| `skybox.layer {id}` | where one layer is seen (`azimuth`, `up`, `away`), how `wide` and `tall`, and in `in_game` what a built sky does not do of it |
+| `skybox.put {id, azimuth?, up?, away?}` | puts it there; what is left out stays |
+| `skybox.size {id, wide?, tall?, times?}` | makes it so large, or so many times as large; with one of `wide` and `tall` it keeps its shape |
+| `skybox.face {id, on}` | has a piece turn to the eye wherever it is put |
 | `skybox.check {}` | whether it `fits` in a sky the game draws, or `refused` and why, and `notes` of what a build leaves out |
 
 No level open is `NO_DOCUMENT`, but for `skybox.library`, which needs a disc and no level. No disc, no sky of the level's own, and a map, a piece or a file that is not there are `REFUSED`.

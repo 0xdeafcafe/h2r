@@ -17,6 +17,7 @@ use super::environment::level_sky::NONE;
 use super::environment::{self as env, SkyPick};
 use super::level_tab::LevelTab;
 use super::shortcuts::Command;
+use super::sky_place::{Bring, TakeTo};
 use super::world_tool::WorldTool;
 use super::{clouds, sky_pick};
 
@@ -203,7 +204,9 @@ pub struct State {
     picked: Picked,
     pub turns: Turns,
     turning: Option<Turning>,
-    drags: u64,
+    pub(super) drags: u64,
+    /// The layer that is being sized, as it was when that drag began.
+    pub(super) sizing: Option<(u64, Box<sky_edit::Layer>)>,
     /// Asked for from elsewhere: the pane brings the list into view.
     pub show: bool,
 }
@@ -303,10 +306,9 @@ impl App {
         if !self.session.is_open() {
             return Err("Open the level first that this sky is for".to_owned());
         }
-        let opened = self.sky_open(map, path)?;
-        self.level_sky_wear(opened.sky)?;
+        let notes = self.sky_take_part(map, path, &Bring::ALL, TakeTo::InPlace)?;
         self.open_skybox(None)?;
-        Ok(opened.notes)
+        Ok(notes)
     }
 
     /// The layers that are picked, for something that is done to layers.
@@ -319,7 +321,7 @@ impl App {
         }
     }
 
-    fn own_sky(&self) -> Result<Sky, String> {
+    pub(super) fn own_sky(&self) -> Result<Sky, String> {
         self.level_sky().cloned().ok_or_else(|| NONE.to_owned())
     }
 

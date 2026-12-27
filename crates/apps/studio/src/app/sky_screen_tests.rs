@@ -42,7 +42,7 @@ fn the_changes_between_two_skies_make_one_of_the_other_either_way() {
 fn a_piece_goes_nearer_and_stays_as_large_to_the_eye() {
     let mut sky = sky_of(vec![spire([300.0, 400.0, 0.0])]);
     pulled(&mut sky, "spire", Pull::Away(0.5), HOUR).unwrap();
-    let [_, _, away] = seen_at(&sky, "spire", HOUR).unwrap();
+    let [_, _, away] = sky.seen_at("spire", HOUR).unwrap();
     assert!(near(away, 250.0), "{away}");
     assert!(near(number(&sky, "spire", "size", HOUR).unwrap().0, 0.5));
     // What is painted has no distance.
@@ -54,8 +54,8 @@ fn a_piece_goes_nearer_and_stays_as_large_to_the_eye() {
 fn a_piece_stands_where_it_is_said_to_be_whichever_way_the_sky_is_turned() {
     for whole in [0.0, 70.0, -120.0] {
         let mut sky = Sky { turn: whole, ..sky_of(vec![spire([1_000.0, 0.0, 0.0])]) };
-        stand_at(&mut sky, "spire", [182.0, 16.6, 118.0], HOUR, true).unwrap();
-        let [across, up, away] = seen_at(&sky, "spire", HOUR).unwrap();
+        one(sky.put_at("spire", [182.0, 16.6, 118.0], HOUR), &mut sky).unwrap();
+        let [across, up, away] = sky.seen_at("spire", HOUR).unwrap();
         assert!(near(across, 182.0) && near(up, 16.6) && near(away, 118.0), "{whole}: {across} {up} {away}");
         // It turned as far as it went round, so the same side is seen.
         let heading = number(&sky, "spire", "heading", HOUR).unwrap().0;
@@ -79,7 +79,7 @@ fn a_pull_does_to_each_kind_what_that_kind_can_take() {
 #[test]
 fn a_size_keeps_to_what_it_may_be() {
     let mut sky = sky_of(vec![moon(10.0, 20.0, 4.0)]);
-    pulled(&mut sky, "moon", Pull::Size(1e9), HOUR).unwrap();
+    pulled(&mut sky, "moon", Pull::Size(1e3), HOUR).unwrap();
     let (size, [_, most]) = number(&sky, "moon", "size", HOUR).unwrap();
     assert_eq!(size, most);
 }

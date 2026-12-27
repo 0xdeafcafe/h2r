@@ -1,6 +1,7 @@
 //! Every number and colour of a sky by name, for a panel to show and set.
 //!
-//! A name is the part and the field: `sun.strength`, `sky.top`,
+//! A name is the part and the field: `sun.strength`, `sky.top`, `sky.stop1`
+//! and `sky.stop1_up` for the first colour on the way up,
 //! `clouds.cover` for the layer called `clouds`, `mist.starts` for the fog
 //! called `mist`.
 
@@ -9,6 +10,7 @@ use serde::Serialize;
 
 use crate::air::Tint;
 use crate::doc::{Backdrop, Kind, Op, Place, Sky};
+use crate::gradient::STOP_UP;
 use crate::{Colour, Number, Result, bad, day, within};
 
 /// A number or a colour in the document.
@@ -55,8 +57,10 @@ fn all(sky: &mut Sky) -> Vec<(String, Slot<'_>)> {
     match &mut sky.backdrop {
         Backdrop::Gradient(g) => {
             out.extend(colour("sky", "top", &mut g.top));
-            out.extend(colour("sky", "middle", &mut g.middle));
-            out.extend(number("sky", "middle_up", &mut g.middle_up, [2.0, 80.0], "degrees"));
+            for (i, stop) in g.stops.iter_mut().enumerate() {
+                out.extend(colour("sky", &format!("stop{}", i + 1), &mut stop.colour));
+                out.extend(number("sky", &format!("stop{}_up", i + 1), &mut stop.up, STOP_UP, "degrees"));
+            }
             out.extend(colour("sky", "horizon", &mut g.horizon));
             out.extend(colour("sky", "below", &mut g.below));
             out.extend(number("sky", "strength", &mut g.strength, bright, ""));
@@ -73,6 +77,7 @@ fn all(sky: &mut Sky) -> Vec<(String, Slot<'_>)> {
         let id = &*layer.id;
         out.extend(number(id, "strength", &mut layer.strength, bright, ""));
         out.extend(colour(id, "tint", &mut layer.tint));
+        let moon = matches!(layer.kind, Kind::Moon(_));
         match &mut layer.kind {
             Kind::Stars(stars) => out.extend(number(id, "size", &mut stars.size, [0.01, 5.0], "degrees")),
             Kind::Moon(orb) | Kind::Planet(orb) => {
@@ -82,6 +87,13 @@ fn all(sky: &mut Sky) -> Vec<(String, Slot<'_>)> {
                 }
                 out.extend(number(id, "size", &mut orb.size, [0.01, 170.0], "degrees"));
                 out.extend(number(id, "roll", &mut orb.roll, [-360.0, 360.0], "degrees"));
+                out.extend(orb.phase.as_mut().and_then(|n| number(id, "phase", n, share, "")));
+                out.extend(number(id, "edge", &mut orb.edge, [0.0, 60.0], "degrees"));
+                out.extend(orb.dark.as_mut().and_then(|c| colour(id, "dark", c)));
+                if moon {
+                    out.extend(number(id, "on_ground", &mut orb.lights.ground, [0.0, 4.0], ""));
+                    out.extend(number(id, "on_clouds", &mut orb.lights.clouds, [0.0, 4.0], ""));
+                }
                 out.extend(number(id, "glow", &mut orb.halo.strength, [0.0, 4.0], ""));
                 out.extend(number(id, "glow_reach", &mut orb.halo.reach, [0.5, 180.0], "degrees"));
                 out.extend(orb.halo.colour.as_mut().and_then(|c| colour(id, "glow_colour", c)));

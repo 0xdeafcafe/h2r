@@ -41,6 +41,24 @@ fn part_of<'a>(sky: &Sky, part: &'a str) -> &'a str {
     }
 }
 
+/// Which colour on the way up a dial is of, and whether it is how far up.
+fn stop(field: &str) -> Option<(&'static str, bool)> {
+    const NAMES: [&str; sky_edit::gradient::MAX_STOPS] = [
+        "On the way up",
+        "The 2nd",
+        "The 3rd",
+        "The 4th",
+        "The 5th",
+        "The 6th",
+        "The 7th",
+        "The 8th",
+    ];
+    let of = field.strip_prefix("stop")?;
+    let (at, up) = of.strip_suffix("_up").map_or((of, false), |at| (at, true));
+    let at: usize = at.parse().ok()?;
+    Some((*NAMES.get(at.checked_sub(1)?)?, up))
+}
+
 /// `None` for a number no row was written for.
 fn words(part: &str, field: &str) -> Option<Words> {
     let (name, does, most) = match (part, field) {
@@ -50,8 +68,13 @@ fn words(part: &str, field: &str) -> Option<Words> {
         ("sun", "glow") => ("Glow", "How bright the sky round it is", 1.0),
         ("sun", "redden") => ("Reddens", "How much the air reddens and dims it when it is low", 1.0),
         ("sky", "top") => ("Overhead", "The colour straight up", 0.0),
-        ("sky", "middle") => ("Part way up", "The colour between the horizon's and the one overhead", 0.0),
-        ("sky", "middle_up") => ("That is", "How far up it is. Low keeps the horizon's colour in a narrow band", 80.0),
+        ("sky", field) if stop(field).is_some() => {
+            let (name, up) = stop(field)?;
+            match up {
+                false => (name, "A colour between the horizon's and the one overhead", 0.0),
+                true => ("That is", "How far up it is. Low keeps the horizon's colour in a narrow band", 90.0),
+            }
+        }
         ("sky", "horizon") => ("Horizon", "The colour at the horizon. Fog in the sky's colour takes it too", 0.0),
         ("sky", "below") => ("Below", "The colour under the horizon", 0.0),
         ("sky", "colour") => ("Colour", "What is behind everything", 0.0),
@@ -88,6 +111,11 @@ fn words(part: &str, field: &str) -> Option<Words> {
         ("orb", "up") => ("Height", "How far up it is", 90.0),
         ("orb", "roll") => ("Rolled", "How far it is turned over", 360.0),
         ("orb", "size") => ("Size", "How far across it is", 40.0),
+        ("orb", "phase") => ("Phase", "How much of it is lit: 0 is new, 1 full", 1.0),
+        ("orb", "edge") => ("Soft edge", "How far its edge takes to go", 4.0),
+        ("orb", "dark") => ("Dark parts", "The colour of its picture's dark places", 0.0),
+        ("orb", "on_ground") => ("On the ground", "How much of its light the level takes", 1.0),
+        ("orb", "on_clouds") => ("On clouds", "How much of its light clouds take", 1.0),
         ("orb", "glow") => ("Glow", "How bright the air round it is, of itself", 1.0),
         ("orb", "glow_reach") => ("Glow reaches", "How far out from its edge the glow goes", 90.0),
         ("orb", "glow_colour") => ("Glow colour", "The colour of the light round it", 0.0),
@@ -99,6 +127,8 @@ fn words(part: &str, field: &str) -> Option<Words> {
         ("piece", "tip") => ("Tips", "How far its front is tipped down", 180.0),
         ("piece", "roll") => ("Rolls", "How far it leans to a side", 180.0),
         ("piece", "size") => ("Size", "Times its own size", 4.0),
+        ("piece", "haze") => ("Into the haze", "How much of it is lost in the horizon's colour", 1.0),
+        ("piece", "foot") => ("At its foot", "How much more of it is lost at its foot", 1.0),
         ("far", "high") => ("Height", "How high the highest stands over the horizon", 30.0),
         ("far", "haze") => ("Haze", "How much the air takes of them: more is further off", 1.0),
         _ => return None,
@@ -236,10 +266,11 @@ mod tests {
     fn a_glow_and_moonlight_with_colours_of_their_own_have_words() {
         let mut orb = sky_edit::Orb::new(sky_edit::Place::AcrossSun { on: 0.0 }, 2.0);
         orb.halo.colour = Some([1.0; 3].into());
+        (orb.phase, orb.dark) = (Some(0.5.into()), Some([0.1; 3].into()));
         let mut sky = Sky { layers: vec![sky_edit::Layer::new("moon", Kind::Moon(orb))], ..Sky::default() };
         sky.light.moon_colour = Some([1.0; 3].into());
         let names: Vec<String> = sky.dials(12.0).into_iter().map(|d| d.name).collect();
-        for name in ["moon.glow_colour", "light.moon_colour"] {
+        for name in ["moon.glow_colour", "moon.phase", "moon.dark", "light.moon_colour"] {
             assert!(names.iter().any(|n| n == name), "{name}");
             let (part, field) = name.rsplit_once('.').unwrap();
             assert!(words(part_of(&sky, part), field).is_some(), "{name}");

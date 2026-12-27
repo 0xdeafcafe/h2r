@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::air::{Fog, Weather, Wind};
 use crate::day::Day;
 use crate::dial::{self, Slot};
+use crate::gradient::Gradient;
 use crate::piece::{MAX_PIECES, Piece};
 use crate::{Colour, Number, Result, bad, within};
 
@@ -81,39 +82,6 @@ pub enum Backdrop {
     Plain(Colour),
 }
 
-/// Colours from straight up to straight down.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct Gradient {
-    pub top: Colour,
-    /// Part of the way up.
-    pub middle: Colour,
-    /// How far up that is, in degrees. A low one keeps the horizon's colour
-    /// in a narrow band.
-    pub middle_up: Number,
-    pub horizon: Colour,
-    /// Under the horizon.
-    pub below: Colour,
-    pub strength: Number,
-    /// How much of it goes when the sun does, 0 to 1. 0 leaves the night to
-    /// the keys.
-    pub darkens: Number,
-}
-
-impl Default for Gradient {
-    fn default() -> Gradient {
-        Gradient {
-            top: [0.05, 0.14, 0.4].into(),
-            middle: [0.16, 0.32, 0.62].into(),
-            middle_up: 30.0.into(),
-            horizon: [0.5, 0.6, 0.72].into(),
-            below: [0.12, 0.11, 0.1].into(),
-            strength: 1.0.into(),
-            darkens: 1.0.into(),
-        }
-    }
-}
-
 /// A panorama, twice as wide as high ([`crate::Panorama`]).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -140,6 +108,10 @@ impl Picture {
 
 pub(crate) fn one() -> Number {
     1.0.into()
+}
+
+pub(crate) fn none() -> Number {
+    0.0.into()
 }
 
 pub(crate) fn white() -> Colour {
@@ -224,21 +196,72 @@ pub struct Orb {
     /// Degrees it is rolled over, clockwise as seen.
     #[serde(default)]
     pub roll: Number,
-    /// Only the side to the sun is bright.
+    /// Only the side to the light is bright.
     #[serde(default = "yes")]
     pub lit: bool,
+    /// How much of the side one sees is lit, 0 new to 1 full, from the side
+    /// the sun is on. By where the sun is when not given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase: Option<Number>,
+    /// Degrees over which its edge goes from all there to not there; it is
+    /// never harder than a drawn one is.
+    #[serde(default = "none")]
+    pub edge: Number,
     /// A picture of the game's or the map's own; plain when there is none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub art: Option<String>,
+    /// The colour of its picture's dark places, whose light ones have the
+    /// layer's tint. The picture's own colours when not given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dark: Option<Colour>,
     /// The light round it.
     #[serde(default)]
     pub halo: Halo,
+    /// What a moon lights; a planet lights nothing.
+    #[serde(default, skip_serializing_if = "Lights::is_usual")]
+    pub lights: Lights,
+}
+
+/// What a moon's light falls on, each of what it would be alone.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Lights {
+    /// The map, over [`Lit::moon`], which is for all moons.
+    pub ground: Number,
+    /// Clouds, over [`Clouds::moonlit`], which is a sheet's own.
+    pub clouds: Number,
+    /// The low air near it takes its colour, and so do fog and hills far off,
+    /// which have the horizon's.
+    pub haze: bool,
+}
+
+impl Default for Lights {
+    fn default() -> Lights {
+        Lights { ground: one(), clouds: one(), haze: false }
+    }
+}
+
+impl Lights {
+    fn is_usual(&self) -> bool {
+        *self == Lights::default()
+    }
 }
 
 impl Orb {
     /// A plain body with the sun's light on it and none round it.
     pub fn new(place: Place, size: f32) -> Orb {
-        Orb { place, size: size.into(), roll: 0.0.into(), lit: true, art: None, halo: Halo::default() }
+        Orb {
+            place,
+            size: size.into(),
+            roll: none(),
+            lit: true,
+            phase: None,
+            edge: none(),
+            art: None,
+            dark: None,
+            halo: Halo::default(),
+            lights: Lights::default(),
+        }
     }
 }
 
@@ -614,8 +637,10 @@ impl Sky {
         within("sky's turn", self.turn, -360.0, 360.0)?;
         within("how much the sky goes with the eye", self.follows, -1.0, 1.0)?;
         dial::check(self)?;
-        if let Backdrop::Picture(picture) = &self.backdrop {
-            named("sky's picture", &picture.name)?;
+        match &self.backdrop {
+            Backdrop::Picture(picture) => named("sky's picture", &picture.name)?,
+            Backdrop::Gradient(gradient) => gradient.check()?,
+            Backdrop::Plain(_) => {}
         }
         for layer in &self.layers {
             layer.check()?;

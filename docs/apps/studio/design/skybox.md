@@ -3,7 +3,7 @@
 Status: In progress. The document, the pieces, the build, Studio's picture of
 the sky in the level, the list with what is done to it, and the calls are
 written. The Sky tool has the list until the screen is.
-Code: `crates/tools/sky-edit/src/doc.rs` (`Piece`, `Cut`), `crates/tools/skybox/src/` (`Shape`, `Opened`, `Scene`, `edit`), `crates/tools/workspace/src/skybox_item.rs`, `crates/apps/studio/src/app/sky_scene.rs`, `crates/apps/studio/src/api/skybox.rs`; the list `crates/tools/sky-edit/src/arrange.rs` and `turn.rs`, `crates/apps/studio/src/app/sky_list.rs`, `crates/apps/studio/src/ui/screens/world/sky/layers.rs`, `crates/apps/studio/src/viewport/sky_tool.rs`, `crates/apps/studio/src/api/skybox_list.rs`.
+Code: `crates/tools/sky-edit/src/doc.rs` (`Piece`, `Cut`), `crates/tools/skybox/src/` (`Shape`, `Opened`, `Scene`, `edit`), `crates/tools/workspace/src/skybox_item.rs`, `crates/apps/studio/src/app/sky_scene.rs`, `crates/apps/studio/src/api/skybox.rs`; the list `crates/tools/sky-edit/src/arrange.rs` and `turn.rs`, `crates/apps/studio/src/app/sky_list.rs`, `crates/apps/studio/src/ui/screens/world/sky/layers.rs`, `crates/apps/studio/src/viewport/sky_tool.rs`, `crates/apps/studio/src/api/skybox_list.rs`; one layer by its numbers and a sky taken in part `crates/tools/skybox/src/take.rs`, `haze.rs` and `game.rs`, `crates/apps/studio/src/app/sky_place.rs`, `crates/apps/studio/src/api/skybox_place.rs`.
 Tests: `crates/tools/sky-edit/src/tests/pieces.rs`, `crates/tools/skybox/src/tests.rs`, `crates/tools/workspace/src/skybox_item_tests.rs`, `crates/apps/studio/src/app/sky_scene_tests.rs`, `crates/apps/studio/src/api/tests/skybox_tests.rs`.
 Switch: none.
 
@@ -47,6 +47,14 @@ are the same ones: a layer added there is in the list here.
 | Stretch | Times along each of its own sides |
 | Tint, strength | Over its picture. Each may have keys |
 | Picture | Its own, or one of the maker's in its place |
+| Faces | Whether it turns to the eye wherever it is put. A flat one looks straight at the eye |
+| Held | To the eye, or to the level, which one walks about in before it |
+| Haze, foot | How much of it the air takes in the colour that is behind it, all over and at its lower edge. Each may have keys |
+
+A build paints the haze into the piece's own picture, so a game draws it. A
+picture that repeats up a piece cannot be hazed at its foot alone: the build
+says so and leaves the foot out (**Test**
+`a_piece_whose_picture_repeats_up_it_has_no_haze_of_its_own_at_its_foot`).
 
 A cut is written down as its name and never as its shape, so the document of a
 level can be shared: whoever builds it cuts the piece from their own disc. A
@@ -151,7 +159,21 @@ A number drags sideways, takes a sum when clicked, and has a diamond that puts
 a key at the hour shown. A colour is the colour kit's field; with keys it is a
 gradient over the day. With several pieces picked a number is what they share,
 and a drag changes each by as much. **In the game** at the foot says what the
-built sky does not do of this piece, in words.
+built sky does not do of this piece, in words (`App::sky_in_game`).
+
+**Across**, **Up** and **Away** are where its middle is seen from the eye:
+degrees from north by way of west, degrees up, units off. A painted layer has
+no Away, and stars, clouds and hills have none of the three. **Wide** and
+**Tall** are how large it is seen, in units for a piece and in degrees for a
+moon, a planet and hills. All of a drag starts from what the layer was when it
+began, so a corner that is taken too small and back has lost nothing.
+
+| Rule | Test |
+|---|---|
+| A layer goes where its numbers say, with the same side to the eye | `a_layer_goes_where_its_numbers_say_it_is_seen`, `a_layer_is_put_and_sized_by_its_numbers_each_one_step` |
+| A corner keeps the shape and an edge does not | `a_corner_keeps_the_shape_and_an_edge_does_not` |
+| A drag is one step, from what the layer was | `a_corner_that_is_dragged_goes_from_what_the_layer_was` |
+| A piece that faces the eye does so wherever it is put | `a_piece_that_faces_the_eye_keeps_the_same_side_to_it_wherever_it_is` |
 
 With nothing picked the pane has the sky's own: what is behind it all, whether
 it goes with the eye, its turn, and what the hour gives the level: the light's
@@ -160,9 +182,20 @@ way, colour and strength, over a picture of the level lit by it.
 ## Opening one of the game's
 
 **Open** lists every level by its picture. Its sky model comes in as pieces,
-each part one, at their own places, over what colour the level clears to.
-**For this level** puts it in place of the level's sky as one step of undo; **As a new
-sky** saves it to the presets.
+each part one, at their own places, over what colour the level clears to. Any
+of the pieces may be left out, and its light and its fog are each ticked to
+come or not. A sky tag has no sound and no wind: those are its level's.
+
+| Button | Does |
+|---|---|
+| **Use for this level** | Puts it in place of the level's sky, one step of undo. What is not ticked stays the level's |
+| **Add these pieces** | Puts them over what is in the level's sky, each where it was seen, one step of undo |
+| **Add to my skies** | Keeps it under a name for any level. Nothing changes on this one |
+
+**My skies** are the maker's own and not a level's or a package's
+(`<data>/studio/my-skies.json`). One names the pictures and meshes in it, and
+another level's package has to be given those (**Test**
+`a_sky_is_kept_among_your_own_and_worn_again`).
 
 ## In a game
 
@@ -182,7 +215,9 @@ only a sky's transparent parts whose shader has a sky pass
 | Not drawn as the document has it | It needs |
 |---|---|
 | Keys on a piece: a built sky stands at the hour the level is built at | The sky draw taking a place, a tint and a strength for each part each frame, from the sky tag's animations or from the document |
-| A piece that goes slower than the eye while others go with it | A movement for each part; the tag has one for the whole sky |
+| A piece held to the level, or one that goes slower than the eye while others go with it | A movement for each part; the tag has one for the whole sky |
+| A piece that faces the eye, on a level whose sky does not go with it: it faces the level's middle | The same |
+| Fog of the document on a level of the disc | The build writing the sky tag's fog |
 | Light on a piece from the sun of the hour | A lit sky shader. The game's have their light painted in |
 | A brighter alpha piece than its picture | The same: strength over 1 only brightens a glow |
 | Where shadows baked for a level of the disc lie | A bake of its lightmap ("The level's light") |
@@ -221,7 +256,8 @@ A level made here is baked under its own sky and needs none of this.
 `skybox.library`, `skybox.open`, `skybox.pieces`, `skybox.add`,
 `skybox.split`, `skybox.mesh`, `skybox.render`, `skybox.pick`,
 `skybox.check`, `skybox.list`, `skybox.select`, `skybox.arrange`,
-`skybox.turn`, `skybox.copy` and `skybox.paste` ([the agent API](../agent-api/agent-api-extensions.md#skybox)),
+`skybox.turn`, `skybox.copy`, `skybox.paste`, `skybox.layer`, `skybox.put`,
+`skybox.size`, `skybox.face`, `skybox.take` and `skybox.mine` ([the agent API](../agent-api/agent-api-extensions.md#skybox)),
 and `level_sky.do` for each edit.
 
 ## Not verified

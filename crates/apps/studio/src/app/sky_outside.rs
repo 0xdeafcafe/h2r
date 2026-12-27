@@ -201,7 +201,7 @@ impl App {
     /// A small picture of the layer `id` as it is now, and the name it goes
     /// by where the window keeps its pictures. Made again when its look
     /// changes, and not while it is dragged.
-    pub fn sky_face(&mut self, id: &str) -> Option<(String, Arc<Picture>)> {
+    pub fn sky_small_picture(&mut self, id: &str) -> Option<(String, Arc<Picture>)> {
         // The mark after it: no name begins with another's key.
         let key = format!("sky-face-{id}#");
         let layer = self.level_sky()?.layer(id)?.clone();

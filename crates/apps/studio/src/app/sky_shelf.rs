@@ -8,16 +8,14 @@
 //! each piece as it comes. It begins when the Library is first in view and
 //! ends with the window or with the disc.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 
-use sky_edit::{Cut, GameCut, Kind, Layer, Op, Piece, Sky};
+use sky_edit::{Cut, GameCut, Kind, Layer, Piece, Sky};
 use skybox::{Camera, Canvas, Entry, Sort};
 
 use super::App;
 use super::map_pack::Picture;
-use super::sky_list::Item;
 use super::sky_scene::{NO_DISC, Shown, Skies};
 
 /// A piece's picture, twice as large as its card shows it.
@@ -201,59 +199,6 @@ fn look(skies: &Skies, map: &str, path: Option<String>) -> Result<Looked, String
     Ok(Looked { map: map.to_owned(), path, sky: opened.sky, notes, shown: Arc::new(shown), paint: Arc::new(paint), tiles })
 }
 
-/// Where a sky that is opened goes.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Goes {
-    /// In place of the level's.
-    InPlace,
-    /// Its pieces before the level's own.
-    OnTop,
-    /// To the package, under this name. The level's stays as it is.
-    MySkies(String),
-}
-
-/// What of an opened sky comes with it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Bring {
-    /// The ids of the pieces.
-    pub keep: Vec<String>,
-    /// The sun and the light the game's level has under it.
-    pub light: bool,
-}
-
-/// `theirs` with only what is brought. Without its light it keeps `mine`'s
-/// day, sun and light.
-pub fn brought(theirs: &Sky, mine: Option<&Sky>, bring: &Bring) -> Sky {
-    let mut sky = theirs.clone();
-    sky.layers.retain(|l| bring.keep.contains(&l.id));
-    if let (false, Some(mine)) = (bring.light, mine) {
-        (sky.day, sky.sun, sky.light) = (mine.day.clone(), mine.sun.clone(), mine.light.clone());
-    }
-    // The weather and the fog are the level's: the disc has neither in a sky.
-    if let Some(mine) = mine {
-        (sky.fog, sky.weather, sky.wind) = (mine.fog.clone(), mine.weather.clone(), mine.wind.clone());
-    }
-    sky
-}
-
-/// The changes that put `theirs`' pieces before `mine`, each the way it is
-/// seen in its own sky. The names they have here come with them.
-pub fn over(mine: &Sky, theirs: &Sky) -> Result<(Vec<Op>, Vec<String>), String> {
-    let turned: Result<Vec<Layer>, String> = theirs
-        .layers
-        .iter()
-        .map(|l| {
-            // Both skies are turned whole after their pieces are put.
-            match theirs.turned_layer(&l.id, [theirs.turn - mine.turn, 0.0], 0.0) {
-                Ok(Op::PutLayer { layer, .. }) => Ok(layer),
-                Ok(_) => Ok(l.clone()),
-                Err(why) => Err(why.to_string()),
-            }
-        })
-        .collect();
-    mine.pasted(&turned?, mine.layers.len()).map_err(|e| e.to_string())
-}
-
 impl App {
     /// Another disc was opened, or this one was closed.
     pub(super) fn forget_sky_shelf(&mut self) {
@@ -345,72 +290,6 @@ impl App {
             }
         }
         came
-    }
-
-    /// Takes the opened sky, or the ticked pieces of it. One step of Undo.
-    /// Answers what of it did not come across.
-    pub fn sky_bring(&mut self, looked: &Looked, bring: &Bring, goes: &Goes) -> Result<Vec<String>, String> {
-        if !self.session.is_open() {
-            return Err("Open the level first that this sky is for".to_owned());
-        }
-        let mine = self.level_sky().cloned();
-        let sky = brought(&looked.sky, mine.as_ref(), bring);
-        match goes {
-            Goes::InPlace => self.level_sky_wear(sky)?,
-            Goes::OnTop => {
-                let Some(mine) = mine else {
-                    return Err(super::environment::level_sky::NONE.to_owned());
-                };
-                let (ops, made) = over(&mine, &sky)?;
-                self.level_sky_edit_all(&ops)?;
-                self.sky_pick(made.into_iter().rev().map(Item::Layer).collect());
-            }
-            Goes::MySkies(name) => {
-                self.sky_keep_mine(name, &sky)?;
-            }
-        }
-        Ok(looked.notes.clone())
-    }
-
-    fn sky_mine_folder(&mut self) -> Result<PathBuf, String> {
-        let sources = super::environment::level_sky::folder(self)?;
-        // Beside the levels' own folders: every level of the package has it.
-        Ok(sources.parent().map_or_else(|| sources.clone(), |all| all.join("skies")))
-    }
-
-    /// Puts `sky` in the package under `name`, in words that can be a file's.
-    pub fn sky_keep_mine(&mut self, name: &str, sky: &Sky) -> Result<String, String> {
-        let plain: String = name.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ' ')).take(56).collect();
-        let plain = plain.trim().to_owned();
-        if plain.is_empty() {
-            return Err("Give it a name of letters and digits".to_owned());
-        }
-        let at = self.sky_mine_folder()?.join(format!("{plain}.json"));
-        let text = serde_json::to_vec_pretty(sky).map_err(|e| e.to_string())?;
-        if let Some(folder) = at.parent() {
-            std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
-        }
-        content::store::write_atomic(&at, &text).map_err(|e| format!("{}: {e}", at.display()))?;
-        Ok(plain)
-    }
-
-    /// The skies the package keeps, by name.
-    pub fn sky_mine(&mut self) -> Vec<String> {
-        let Ok(folder) = self.sky_mine_folder() else { return Vec::new() };
-        let files = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|f| f.path());
-        let json = files.filter(|p| p.extension().is_some_and(|e| e == "json"));
-        let mut names: Vec<String> = json.filter_map(|p| Some(p.file_stem()?.to_string_lossy().into_owned())).collect();
-        names.sort();
-        names
-    }
-
-    /// Gives the level one of them, in place of its own. One step of Undo.
-    pub fn sky_wear_mine(&mut self, name: &str) -> Result<(), String> {
-        let at = self.sky_mine_folder()?.join(format!("{name}.json"));
-        let said = |e: &dyn std::fmt::Display| format!("{}: {e}", at.display());
-        let sky: Sky = serde_json::from_slice(&std::fs::read(&at).map_err(|e| said(&e))?).map_err(|e| said(&e))?;
-        sky.check().map_err(|e| said(&e))?;
-        self.level_sky_wear(sky)
     }
 
     /// The meshes of the package that a piece can be, by name.

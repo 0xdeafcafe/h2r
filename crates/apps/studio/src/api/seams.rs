@@ -195,6 +195,7 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::level_sky::LevelSkyApi));
     api.register(Box::new(super::skybox::SkyboxApi));
     api.register(Box::new(super::skybox_list::SkyboxListApi));
+    api.register(Box::new(super::skybox_place::SkyboxPlaceApi));
     api.register(Box::new(super::level_water::LevelWaterApi));
     // Ground and Paint: the level's own height sheet (app::terrain).
     api.register(Box::new(super::terrain::TerrainApi));

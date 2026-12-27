@@ -954,7 +954,7 @@ fn facts(app: &App, drag: Option<&Drag>) -> Option<(String, String)> {
     let sky = app.level_sky()?;
     let [round, up] = angles(sky.way_to(id, hour)?);
     let mut said = format!("across {:.0}\u{b0}, up {up:.1}\u{b0}", round.rem_euclid(360.0));
-    if let Some([_, _, away]) = crate::app::sky_screen::seen_at(sky, id, hour) {
+    if let Some([_, _, away]) = sky.seen_at(id, hour).filter(|at| at[2] > 0.0) {
         said.push_str(&format!("   {away:.0} away"));
     }
     if let Some(drag) = drag.filter(|d| d.moves && matches!(d.grip, Grip::Take(_))) {

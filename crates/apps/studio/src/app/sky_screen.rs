@@ -10,7 +10,7 @@
 
 use std::sync::Arc;
 
-use sky_edit::{GameCut, Kind, Layer, Op, Piece, Place, Sky, Worth, angles, day, way};
+use sky_edit::{GameCut, Kind, Layer, Op, Piece, Place, Sky, Worth, angles, day};
 
 use super::App;
 use super::map_pack::Picture;
@@ -259,28 +259,9 @@ fn piece<'a>(sky: &'a Sky, id: &str) -> Option<&'a Piece> {
     }
 }
 
-/// Where a piece is seen: degrees across and up from the eye, and units away.
-/// The whole sky's turn is in it.
-pub fn seen_at(sky: &Sky, id: &str, hour: f32) -> Option<[f32; 3]> {
-    let at = sky.stands(piece(sky, id)?, hour).at;
-    let away = at.iter().map(|v| v * v).sum::<f32>().sqrt();
-    let [round, up] = if away > 1e-3 { angles(at.map(|v| v / away)) } else { [0.0; 2] };
-    Some([round.rem_euclid(360.0), up, away])
-}
-
-/// Stands a piece so far across, up and away at `hour`, turned with it when
-/// it `faces` the eye.
-pub fn stand_at(sky: &mut Sky, id: &str, [round, up, away]: [f32; 3], hour: f32, faces: bool) -> Result<(), String> {
-    let was = seen_at(sky, id, hour).ok_or_else(|| format!("{id} is no piece"))?;
-    let away = away.clamp(OFF[0], OFF[1]);
-    let to = way(round - sky.turn, up.clamp(-89.0, 89.0)).map(|v| v * away);
-    for (field, v) in ["x", "y", "z"].into_iter().zip(to) {
-        turn(sky, id, field, hour, |_| v)?;
-    }
-    if faces {
-        turn(sky, id, "heading", hour, |h| half(h + round - was[0]))?;
-    }
-    Ok(())
+/// Does the one change that `op` is.
+fn one(op: sky_edit::Result<Op>, sky: &mut Sky) -> Result<(), String> {
+    op.and_then(|op| sky.apply(&op).map(drop)).map_err(|e| e.to_string())
 }
 
 /// What `pull` makes of the layer `id`.
@@ -288,41 +269,19 @@ fn pulled(sky: &mut Sky, id: &str, pull: Pull, hour: f32) -> Result<(), String> 
     let round = matches!(sky.layer(id).map(|l| &l.kind), Some(Kind::Moon(_) | Kind::Planet(_)));
     let no = |what: &str| Err(format!("{} {what}", super::pools::words(id)));
     match pull {
-        Pull::Move(by) => {
-            let op = sky.turned_layer(id, by, hour).map_err(|e| e.to_string())?;
-            sky.apply(&op).map_err(|e| e.to_string())
-        }
-        Pull::Size(times) => match sky.layer(id).map(|l| l.kind.clone()) {
-            Some(Kind::Ring(mut ring)) => {
-                ring.width = (ring.width * times).clamp(0.05, 60.0);
-                put(sky, id, Kind::Ring(ring))
-            }
-            Some(Kind::Clouds(mut clouds)) => {
-                clouds.size = (clouds.size * times).clamp(1.0, 4_000.0);
-                put(sky, id, Kind::Clouds(clouds))
-            }
-            Some(Kind::Far(_)) => turn(sky, id, "high", hour, |v| v * times),
-            _ => turn(sky, id, "size", hour, |v| v * times),
-        },
-        Pull::Stretch([wide, tall]) => match piece(sky, id).cloned() {
-            // Its own z is up, whichever way it is turned.
-            Some(mut next) => {
-                next.stretch[0] = (next.stretch[0] * wide).clamp(0.01, 100.0);
-                next.stretch[1] = (next.stretch[1] * wide).clamp(0.01, 100.0);
-                next.stretch[2] = (next.stretch[2] * tall).clamp(0.01, 100.0);
-                put(sky, id, Kind::Piece(next))
-            }
-            None => pulled(sky, id, Pull::Size(wide.max(tall)), hour),
-        },
+        Pull::Move(by) => one(sky.turned_layer(id, by, hour), sky),
+        Pull::Size(times) => one(sky.sized(id, [times; 2], hour), sky),
+        Pull::Stretch(times) if piece(sky, id).is_some() => one(sky.sized(id, times, hour), sky),
+        Pull::Stretch([wide, tall]) => pulled(sky, id, Pull::Size(wide.max(tall)), hour),
         Pull::Turn(by) if round => turn(sky, id, "roll", hour, |v| half(v + by)),
         Pull::Turn(by) if piece(sky, id).is_some() => turn(sky, id, "heading", hour, |v| half(v + by)),
         Pull::Turn(by) => pulled(sky, id, Pull::Move([by, 0.0]), hour),
         Pull::Away(times) => {
-            let Some([across, up, away]) = seen_at(sky, id, hour) else {
+            let Some([across, up, away]) = sky.seen_at(id, hour).filter(|_| piece(sky, id).is_some()) else {
                 return no("is painted, so nothing of it is nearer. Its place in the list says what it is before");
             };
             let to = (away * times).clamp(OFF[0], OFF[1]);
-            stand_at(sky, id, [across, up, to], hour, false)?;
+            one(sky.put_at(id, [across, up, to], hour), sky)?;
             // As large to the eye as it was.
             turn(sky, id, "size", hour, |v| v * to / away.max(1e-3))
         }
@@ -549,9 +508,11 @@ impl App {
         self.sky_run(|sky, hour| ids.iter().try_for_each(|id| pulled(sky, id, Pull::Away(times), hour)))
     }
 
-    /// Stands the piece `id` so far across, up and away.
+    /// Stands `id` so far across, up and away, with the same side of a piece to
+    /// the eye.
     pub fn sky_stand(&mut self, id: &str, to: [f32; 3]) -> Result<(), String> {
-        self.sky_run(|sky, hour| stand_at(sky, id, to, hour, true))
+        let [across, up, away] = to;
+        self.sky_run(|sky, hour| one(sky.put_at(id, [across, up, away.clamp(OFF[0], OFF[1])], hour), sky))
     }
 
     /// Puts a key at this hour on where what is picked is and how large it

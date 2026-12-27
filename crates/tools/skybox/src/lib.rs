@@ -9,10 +9,13 @@
 //! - [`cut`]: [`Cutter`], which finds what a [`sky_edit::Cut`] names.
 //! - [`library`]: the pieces of a map's skies, with what each one is.
 //! - [`open`](mod@open): a sky of the game's as a document.
+//! - [`haze`]: [`Haze`], the air before a piece, worked into its picture.
+//! - [`take`]: [`Bring`], a sky of the game's, or some of it, for a level.
 //! - [`scene`]: [`Scene`], a document's pieces where they stand at an hour,
 //!   and which of them a way hits.
 //! - [`build`](mod@build): [`Prepared`], a scene ready to go into a map, and
 //!   what puts it there.
+//! - [`game`]: what of a layer a built sky does not do, in words.
 //! - [`light`]: [`LevelLight`], a sky's light as a level of the game's has it,
 //!   and what its baked light is multiplied by for another.
 //! - [`draw`]: [`Camera`] and [`Canvas`], a sky drawn with no window.
@@ -30,6 +33,8 @@ pub mod cut;
 pub mod draw;
 pub mod edit;
 pub mod files;
+pub mod game;
+pub mod haze;
 pub mod library;
 pub mod light;
 pub mod look;
@@ -39,11 +44,13 @@ pub mod picture;
 mod record;
 pub mod scene;
 pub mod shape;
+pub mod take;
 
 pub use build::{Installed, Prepared};
 pub use cut::{Cutout, Cutter, Mesh};
 pub use draw::{Camera, Canvas};
 pub use files::{Files, Held};
+pub use haze::Haze;
 pub use library::{Entry, Sort};
 pub use light::LevelLight;
 pub use look::Look;
@@ -52,6 +59,7 @@ pub use open::Opened;
 pub use picture::Picture;
 pub use scene::{Placed, Scene};
 pub use shape::{Point, Shape};
+pub use take::Bring;
 
 use tags::repo::TagSource;
 
