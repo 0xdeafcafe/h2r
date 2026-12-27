@@ -1,9 +1,9 @@
 //! The game's screens about one level, drawn from the disc the other
-//! screens are drawn from (`boot::ui_kit::preview::level_preview`,
+//! screens are drawn from (`ui_kit::preview::level_preview`,
 //! docs/apps/studio/design/level-picture.md, "In the game").
 
-use boot::ui_kit::preview::level_preview::{Kind, Level, Screen, Shape};
-use boot::ui_kit::preview::{Canvas, Image};
+use crate::app::screen_kit::ui_kit::preview::level_preview::{Kind, Level, Screen, Shape};
+use crate::app::screen_kit::ui_kit::preview::{Canvas, Image};
 
 use super::UiScreens;
 

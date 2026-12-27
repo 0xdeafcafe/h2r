@@ -279,7 +279,8 @@ written over (**Test** `a_file_that_does_not_read_is_said_and_not_written_over`)
 | All ground under the ground's water level is under water, with no document too | `all_below_the_ground_s_water_level_is_under_water_with_no_document` |
 | A level with no height sheet takes rectangles and outlines, and names the lakes and rivers left out | `a_level_with_no_height_sheet_has_pools_and_no_lakes_or_rivers` |
 | **Build** of a map made here puts its sky in; `built` says whether the open map wears it | `a_map_made_here_wears_its_sky_and_says_whether_it_is_built_in` |
-
+| A map built under its sky has that light in it, so the environment file sets no sun and no strength over it. The file is written again when the built map is read | `a_build_under_a_sky_puts_the_environment_file_right` |
+| The clouds with depth of a map made here are in its sky (`Sky::depth`, a `clds` tag's fields as text). Each build lays them as the map's `clds` tag (`workspace::lay_clouds`), an edit of that tag in the open map goes back to the sky before a build, and another sky leaves them | `a_look_gives_a_map_made_here_clouds_for_its_build`, `a_sky_s_clouds_with_depth_are_in_what_is_built_and_in_its_key`, `a_map_s_own_clouds_with_depth_are_laid_once` |
 | A level of the disc has its sky as an item of the package, for as long as all of its files are there | `a_level_of_the_disc_has_its_sky_as_an_item_of_the_package` |
 | Its light is in the sky tag, so the environment file leaves it out | `a_level_of_the_disc_has_its_light_once_in_the_tag_or_in_the_file` |
 

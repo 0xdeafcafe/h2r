@@ -229,6 +229,7 @@ impl State<'_> {
             colour: [1.0; 4],
             picture: None,
             two_sided: false,
+            cut_out: false,
         });
         self.material_ids.insert(name.to_owned(), id);
         id

@@ -15,8 +15,15 @@ describe("hostEvents", () => {
       name: "halo2.iso",
       maps: [{ path: "/maps/zanzibar.map", name: "zanzibar", kind: "multiplayer", scenario: "scenarios\\multi\\zanzibar\\zanzibar", bytes: 1000 }],
       executable: 0,
+      fonts: [],
     });
     expect(rest).toEqual([]);
+  });
+
+  test("the disc's fonts go with it by the names its screens look for", () => {
+    const fonts = [{ path: "/maps/fonts/Conduit-9", bytes: 60 }, { path: "/maps/fonts/font_table.txt", bytes: 9 }];
+    const [disc] = hostEvents("halo2.iso", { ...report([map("/maps/zanzibar.map")]), fonts });
+    expect(disc).toMatchObject({ fonts: [{ name: "fonts/conduit-9", bytes: 60 }, { name: "fonts/font_table.txt", bytes: 9 }] });
   });
 
   test("no maps and unread files are said", () => {

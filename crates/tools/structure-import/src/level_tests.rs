@@ -17,6 +17,7 @@ fn material(id: TagId) -> Material {
         colour: [1.0; 4],
         picture: None,
         two_sided: false,
+        cut_out: false,
     }
 }
 
@@ -211,6 +212,7 @@ fn instance_surfaces_are_named_and_wound_like_the_structures() {
         colour: [1.0; 4],
         picture: None,
         two_sided: false,
+        cut_out: false,
     }];
     let mut names = ByName::new(&materials);
     let mut notes = Vec::new();

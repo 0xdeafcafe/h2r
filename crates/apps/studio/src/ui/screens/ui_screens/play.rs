@@ -3,7 +3,7 @@
 
 use dear_imgui_rs::Ui;
 
-use boot::ui_kit::animation::{Phase, TICKS_PER_SECOND, Transition};
+use crate::app::screen_kit::ui_kit::animation::{Phase, TICKS_PER_SECOND, Transition};
 
 use crate::ui::kit::bar;
 use crate::ui::kit::button::Tool;

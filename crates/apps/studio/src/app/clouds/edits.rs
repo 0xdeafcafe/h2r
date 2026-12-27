@@ -99,6 +99,26 @@ pub(in crate::app) fn in_style(app: &mut App, name: &str) -> Option<Layer> {
     Some(clouds_style::styled(&now, clouds_style::style(name)?))
 }
 
+/// The clouds with depth a build gives the open level from its sky
+/// (`Sky::depth`): a map's made here, and no other's.
+pub(in crate::app) fn of_its_sky(app: &App) -> Option<Layer> {
+    let sky = app.level_sky().filter(|sky| !sky.depth.is_empty() && app.pairing.environment.own.made_here())?;
+    sky_clouds::tag::read_source(&sky.depth).ok().map(|(layer, _)| layer)
+}
+
+/// The clouds a look with those of style `name` gives the level: its own in that
+/// style, and in a map made here new ones too, which its next build puts in.
+/// `None` where it can have none.
+pub(in crate::app) fn of_look(app: &mut App, name: &str) -> Option<Layer> {
+    if app.pairing.environment.cloud_removed {
+        return None;
+    }
+    in_style(app, name).or_else(|| {
+        let style = clouds_style::style(name).filter(|_| app.pairing.environment.own.made_here())?;
+        Some(clouds_style::styled(&of_its_sky(app).unwrap_or_default(), style))
+    })
+}
+
 /// Puts a whole layer in force with no step of its own: the caller has it in
 /// one with what else it changes (`app::environment_undo`). Answers the layer
 /// before, `None` when that was the same.
@@ -115,7 +135,7 @@ pub(in crate::app) fn put_unlisted(app: &mut App, layer: Layer) -> Result<Option
 
 /// Shows the map's clouds in style `name` for a moment, or its own again.
 pub(in crate::app) fn try_on(app: &mut App, name: Option<&str>) {
-    match name.map(|name| in_style(app, name)) {
+    match name.map(|name| of_look(app, name)) {
         Some(Some(layer)) => show_now(app, layer),
         Some(None) => {}
         None => show_over(app),
@@ -227,7 +247,8 @@ pub fn hidden(app: &App) -> bool {
 /// The layer the viewport must draw, the one the Clouds panels describe:
 /// the open map's tag (or its source with the draft over it), and none
 /// when the map has none, when no level is open, after a Remove, or while they
-/// are hidden. A layer shown for a moment ([`show_now`]) comes first.
+/// are hidden. A map made here that was not built with them yet has its sky's
+/// ([`of_its_sky`]). A layer shown for a moment ([`show_now`]) comes first.
 /// The only source of what the picture draws ([`sync`] puts it in force).
 pub fn drawn(app: &mut App) -> Option<SkyClouds> {
     if app.pairing.environment.cloud_removed {
@@ -239,7 +260,8 @@ pub fn drawn(app: &mut App) -> Option<SkyClouds> {
     if hidden(app) {
         return None;
     }
-    find(app).ok().filter(CloudTag::found).and_then(|t| now(app, &t))
+    let own = find(app).ok().filter(CloudTag::found).and_then(|t| now(app, &t));
+    own.or_else(|| of_its_sky(app))
 }
 
 /// Makes the state the renderer reads exactly [`drawn`]: the open map's

@@ -10,19 +10,31 @@
 
 use std::collections::BTreeSet;
 
-use level_palettes::{Recipe, Route};
+use level_palettes::{Footing, Recipe, Route};
 use scenario_edit::BlockKind;
-use scenario_edit::geometry::{Camera, Vec3};
+use scenario_edit::geometry::{Camera, Tri, Vec3};
 use starter_map::placed::{Add, Change, Pack};
 
 use super::place_tools::{Item, PlaceTools};
 use super::{App, SaveTarget};
+use crate::viewport::brush;
 use crate::viewport::desk::DeskMut;
 use crate::viewport::scatter::Point;
 
 /// The most rocks that wait at once: each is built into the ground with all
 /// its faces.
 const MOST: usize = 200;
+/// How many places round the foot of a rock the ground is measured at.
+const ROUND: usize = 12;
+/// Of what shows of a rock on level ground, the most a slope sinks. The rest
+/// stays in sight on the steepest bank.
+const SLOPE_MOST: f32 = 0.5;
+/// A rock this near the ground was laid on it; one laid higher or lower was
+/// given its height by hand.
+const ON_GROUND: f32 = 0.05;
+/// Ground further up or down than this, for each unit across from the middle
+/// of a rock, is another floor.
+const STEEPEST: f32 = 2.0;
 /// Why the level takes no edit while it is built.
 const BUILDING: &str = "the rocks are being built into this level: it opens again when they are in";
 
@@ -33,6 +45,40 @@ struct Rock {
     id: String,
     recipe: Recipe,
     radius: f32,
+    /// How it stood in its own level.
+    footing: Option<Footing>,
+}
+
+impl Rock {
+    /// How far from where it is laid its foot reaches.
+    fn reach(&self) -> f32 {
+        let far = |f: &Footing| f.across.iter().map(|p| p[0].hypot(p[1])).fold(0.0, f32::max);
+        1.0 + STEEPEST * self.footing.as_ref().map_or(0.0, far)
+    }
+
+    /// The height it stands at, laid at `p` on the ground of `near`. Its foot
+    /// is as deep in the ground as it was in its own level (its recipe's
+    /// ground), all round: on a slope it goes by the lowest ground under its
+    /// edge, so none of what was buried shows downhill.
+    fn height(&self, p: &Point, near: &[Tri]) -> f32 {
+        let [x, y, z] = p.at;
+        let Some(foot) = &self.footing else { return z };
+        let ground = |xy: [f32; 2]| brush::height(near, xy, z, self.reach());
+        if ground([x, y]).is_none_or(|h| (h - z).abs() > ON_GROUND) {
+            return z;
+        }
+        let [low, high] = foot.across;
+        let middle = [0, 1].map(|k| 0.5 * (low[k] + high[k]));
+        let half = [0, 1].map(|k| 0.5 * (high[k] - low[k]));
+        let edge = (0..ROUND).map(|n| {
+            let (s, c) = (std::f32::consts::TAU * n as f32 / ROUND as f32).sin_cos();
+            [middle[0] + c * half[0], middle[1] + s * half[1]]
+        });
+        let (s, c) = p.ypr[0].sin_cos();
+        let turned = |[u, v]: [f32; 2]| [x + c * u - s * v, y + s * u + c * v];
+        let lowest = edge.chain([middle]).filter_map(|at| ground(turned(at))).reduce(f32::min);
+        lowest.unwrap_or(z).max(z - SLOPE_MOST * foot.shows)
+    }
 }
 
 /// Where one is laid.
@@ -174,12 +220,26 @@ impl PlaceTools {
 }
 
 impl DeskMut<'_> {
-    /// Lay `points`, each with which rock stands there, to be built in.
+    /// Lay `points`, each with which rock stands there, to be built in. Each
+    /// is sunk to stand in the ground there ([`Rock::height`]).
     pub(super) fn rocks_lay(&mut self, points: &[(usize, Point)]) {
         if points.is_empty() {
             return;
         }
-        self.place_tools.rocks.lay(points, self.session.step_serial());
+        let known = &self.place_tools.rocks.known;
+        let reach = points.iter().filter_map(|(rock, _)| known.get(*rock)).map(Rock::reach).fold(0.0, f32::max);
+        let spots: Vec<Vec3> = points.iter().map(|(_, p)| p.at).collect();
+        let world = brush::round(self.session.world().0, &spots, reach);
+        let stood = points.iter().map(|(rock, p)| {
+            let mut p = *p;
+            if let Some(known) = known.get(*rock) {
+                let near = brush::round(&world, &[p.at], known.reach());
+                p.at[2] = known.height(&p, &near);
+            }
+            (*rock, p)
+        });
+        let points: Vec<(usize, Point)> = stood.collect();
+        self.place_tools.rocks.lay(&points, self.session.step_serial());
         let used: BTreeSet<usize> = points.iter().map(|(rock, _)| *rock).collect();
         let ids: Vec<String> = used.into_iter().filter_map(|n| self.place_tools.rocks.id(n).map(str::to_owned)).collect();
         self.place_tools.laid.extend(ids);
@@ -207,7 +267,7 @@ impl App {
             Route::No(why) => return Err(format!("{}: {why}", entry.name)),
             Route::Here { .. } | Route::Bring { .. } => return Err(format!("{} is not a rock", entry.name)),
         };
-        let rock = Rock { id: entry.id(), recipe, radius: entry.footprint() };
+        let rock = Rock { id: entry.id(), recipe, radius: entry.footprint(), footing: entry.footing };
         if let Some(why) = self.rocks_refusal() {
             return Err(why.into());
         }

@@ -66,6 +66,10 @@ fn opened(dir: &Temp) -> (App, Headless) {
 /// `map` open with its picture `name` in front, once it has read.
 fn opened_on(dir: &Temp, map: Vec<u8>, name: &str) -> (App, Headless) {
     let (mut app, ..) = tag_tests::app_with_registry(&dir.0, map, tags::registry::Registry::builtin());
+    // A full block grows, as it does for who opens a level: the tag tests turn
+    // that off.
+    app.session.set_allow_growth(true);
+    app.tags.allow_growth = true;
     let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
     let mut actions = Vec::new();
     open_tag(&mut app, BITM, name, &mut actions);

@@ -121,7 +121,7 @@ jobs:
         run: cargo check --locked -p studio --bin h2studio
       - name: Check Studio with web features
         if: ${{ !cancelled() }}
-        run: cargo check --locked -p studio --no-default-features --features web
+        run: cargo check --locked -p studio --no-default-features --features web,web-screens
 
   studio:
     name: Studio (${{ matrix.group }})

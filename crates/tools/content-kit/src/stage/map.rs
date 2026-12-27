@@ -1260,6 +1260,7 @@ fn lay_out(src: &mut dyn TagSource, base: &Base, project: &Project, tail: Tail) 
     roots.extend([facts.stem.clone(), facts.sky_stem.clone()]);
     // Kept whether or not it is used yet: ground may be laid on the map later.
     roots.extend(facts.blend.clone());
+    roots.extend(facts.cutout.clone());
     roots.extend(facts.fixed.iter().map(|(_, k, _)| k.clone()));
     roots.extend(extra_roots);
     let mut seen = HashSet::new();

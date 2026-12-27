@@ -129,7 +129,7 @@ sequenceDiagram
 | one read's place in the queue | `h2_web::on_demand::Wait`, kept by who reads; dropping it gives its bytes up |
 | the worker's half | `h2w_files_read` (`h2_web::on_demand::read_parts`) |
 
-- The files are the map's, every other map of its disc and its `default.xbe` (`WebStudio::disc_bytes`, `discFiles` in `web/src/halo2/studio/model.ts`). A document reads the shared maps among them; a sky reads any ([skybox.md](../studio/design/skybox.md#in-the-browser)). A loose `.map` opened alone has none beside it, and a picture in one of them says so.
+- The files are the map's, every other map of its disc, its `default.xbe` and its menu fonts, as `fonts/<name>` (`WebStudio::disc_bytes`, `discFiles` in `web/src/halo2/studio/model.ts`). A document reads the shared maps among them; a sky reads any ([skybox.md](../studio/design/skybox.md#in-the-browser)). A loose `.map` opened alone has none beside it, and a picture in one of them says so.
 - A screen calls the native build's own reads (`app::art_reads`): `App::art_image`, `art_mesh`, `art_look`. What runs them differs, on a worker natively and inside `DiscBytes::read` here (`app/browser/disc_reads.rs`). `App::shown_map` opens the map and its shared maps.
 - A read that fills what the app keeps goes through `App::disc().read(what, job)` in the frame that asks. Natively it runs `job`. Here it answers `Err(art_reads::READING)` until the bytes are in: the caller keeps nothing of that answer, drops what `job` filled, and asks again the next frame. `app::model_view` and `ui::tags::preview` read so.
 - The game's own tables, which its materials and objects are drawn with, are read once from `default.xbe` (`app/browser/tables.rs`). A folder without one draws materials without them, the Log says so, and an object is drawn by Studio alone.
@@ -156,6 +156,25 @@ The Building tool makes buildings of the structures of the disc's levels ([the t
 One `AudioContext`, opened by the first play, since a browser starts none before a click or a key (`app/browser/audition_output.rs`). `Editor::frame` tops it up once a frame (`App::feed_sound`): what plays is written to it as blocks of samples that follow each other, 200 ms ahead (`Playback::TARGET_MS`), through the native window's own `Playback` and `Streaming`. A page in the background draws no frames, so its sound stops there and goes on when it is back.
 
 A sound's header, its take and the codec's tables are read on demand like a picture (`app/browser/audition_read.rs`, `App::ensure_sound`). A take in Xbox ADPCM needs no `default.xbe`; one in WMA does, and says so without it.
+
+## UI screens
+
+**Tools > UI Screens** is the native page ([ui-screens.md](../studio/design/ui-screens.md)): our menus and the game's, drawn by the game's own kit (`game_core::ui_kit`).
+
+| Part | Where |
+|---|---|
+| the switch: feature `web-screens` of `studio`, which `studio-web`'s `screens` turns on by default | `crates/apps/studio/Cargo.toml`. Without it the page builds, and the menu item says why it is off (`App::screens_off`) |
+| the crates it adds | `game-core`, and `game-forge` and `game-theater` for the screens they register. Not `boot`, and not the crate `game` |
+| the kit and the disc, by the native names | `app/browser/screen_kit.rs` for `app/screen_kit.rs`. Every call into the kit goes through these two |
+| `design.yaml`, the screens' and settings' files, and our pictures | in the module (`crates/apps/studio-web/build.rs`, `studio::web::bring_ui`). The pictures lie at `/ui/art` of the page's files, which is not kept |
+| the game's fonts and maps | read on demand (`ui_kit::preview::Files`, by `OnPage`) |
+| the page's own commands | `app/browser/ui_page.rs` |
+
+- `mainmenu.map` and the open level, or `shared.map`, are read through `UiScreens::drawn`. While bytes are on their way the picture of before stays, and nothing drawn of zeroes is kept (`Disc::with_lacks`).
+- With no map open, ours are drawn with the kit's stand-ins and the game's are not listed.
+- With a changed screen of ours in front, Ctrl or Cmd S and File > **Keep the UI screens** keep it (`Editor::save_screen`). **Save into the package** saves the open map, whatever is in front.
+- A changed screen of ours is kept at `/data/ui/content/ui/screens/<name>.yaml`, and Export downloads that file beside the picture, for a checkout.
+- 128 small pictures are kept, about 40 MiB.
 
 ## Saving
 
@@ -260,7 +279,7 @@ A visitor's packages are folders under `/data/packages`, read and written by the
 
 | Part | What it has |
 |---|---|
-| Menu bar | File (Open disc image, Open game folder, Open map files, New material, Open material, New sound, New picture, Open a sound, Open game type script, Continue with *name*, Open or Show the level, Save the material, Save the sound, Save the picture, Save the script, Save into the package, Save patched copy, Close map, Open a package, Back to h2r), Edit (Undo, Redo), Window (the panes round the page in front, Reset the panes), Tools (Game type script, Skybox, Scripts, Cinematics, Changes, and each gated tool with why), Help (Keyboard shortcuts, What is not in the browser) |
+| Menu bar | File (Open disc image, Open game folder, Open map files, New material, Open material, New sound, New picture, Open a sound, Open game type script, Continue with *name*, Open or Show the level, Save the material, Save the sound, Save the picture, Save the script, Keep the UI screens, Save into the package, Save patched copy, Close map, Open a package, Back to h2r), Edit (Undo, Redo), Window (the panes round the page in front, Reset the panes), Tools (Game type script, Skybox, Scripts, Cinematics, UI Screens, Changes, and each gated tool with why), Help (Keyboard shortcuts, What is not in the browser) |
 | Tabs | Home, Games, the guide, the level, its Skybox, its scripts, its cinematics, Keyboard shortcuts, and a tab for each open tag, material of your own, sound and picture, the game type script and the package, with the native tabs' menu |
 | Home | what to open, and the open disc's maps: double click, Return or **Open** opens one |
 | Games | the disc or folder that is open, its maps, and what is only in ick for the computer |
@@ -308,8 +327,9 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | A sky and its clouds put in a map, and other clouds for a level the game gives some | both are tags that `h2studio` puts in the map as it builds one | the Skybox makes the sky, with pieces of every level's sky on your disc, and gives a level clouds with depth. This browser keeps them for `h2studio` to build |
 | Painting with things, and building the ground into the map | both read every map of the disc | Place, and Ground's **Download the ground** |
 | A picture made from words, and a painted one as the game draws it | a page cannot start the program that makes pictures, and `native-render` has the disc's pictures alone there (`crates/apps/studio/src/app/bitmap_preview/game_off.rs`) | the Picture page paints, brings a file in and saves into the package, and shows the paint plainly on what wears it |
-| HUD editor | its panel is native; `hud-edit` itself builds for wasm32 | the HUD's tags |
-| Playlists, UI Screens and Modeling tools | their panels are native, and some keep their work in files | their tags |
+| HUD editor | its page, which moves the pieces of a menu too, is native; `hud-edit` itself builds for wasm32 | the HUD's tags, and one of the game's screens as its tag |
+| The scene behind a menu, new screen tags and the sheet of every screen | the scene is the menu's level as the game's renderer draws it, and a new screen is built into the menu's map | [UI Screens](#ui-screens) shows each screen as it moves, and Export downloads the one that is picked |
+| Playlists and Modeling tools | their panels are native, and some keep their work in files | their tags |
 | Skulls and Campaigns | their pages are native ([game-setup.md](../studio/game-setup.md)) | none |
 | Every map's tags at once | the Index is built from the extracted tag library | the open map's tags |
 | A package built, shared or played, and projects | a build reads the whole disc, Live is reached from `h2studio`, and a project is a folder | the package's page and Tools > Changes, whose Export `h2studio` opens ([Packages](#packages)) |

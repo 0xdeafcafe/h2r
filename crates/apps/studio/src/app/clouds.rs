@@ -43,7 +43,7 @@ mod undo_tests;
 mod weather;
 
 pub use edits::*;
-pub(in crate::app) use source::source_text;
+pub(in crate::app) use source::{fields_text, source_text};
 pub use source::yaml_num;
 pub use weather::{Weather, weather};
 
@@ -301,12 +301,24 @@ fn keep_draft(app: &mut App, saved: &SkyClouds, layer: &SkyClouds) {
 fn follow(app: &mut App) {
     let Ok(t) = find(app) else { return };
     let (Some(_), Some(saved)) = (t.doc, t.saved) else { return };
-    let edited = |undo| app.tags.group_steps(undo, 0, |group| group == CLDS.word).next().is_some();
-    if (edited(true) || edited(false))
+    if edited(app)
         && let Some(layer) = now(app, &t)
     {
         keep_draft(app, &saved, &layer);
     }
+}
+
+/// The open map's tag has steps of Undo or Redo.
+fn edited(app: &App) -> bool {
+    [true, false].into_iter().any(|undo| app.tags.group_steps(undo, 0, |group| group == CLDS.word).next().is_some())
+}
+
+/// The clouds of the open map's own tag, once they were edited in it. None of
+/// a tag that a `content/sky` item gives: those are saved there.
+pub(in crate::app) fn edited_in_the_map(app: &mut App) -> Option<SkyClouds> {
+    let t = find(app).ok()?;
+    let own = t.doc.is_some() && t.item.is_none() && edited(app);
+    own.then(|| now(app, &t)).flatten()
 }
 
 /// Whether Studio's own game has [`drawn`]'s layer from its map: the open
@@ -485,6 +497,9 @@ pub fn plan_add(app: &mut App) -> Result<SavePlan, String> {
     let t = find(app)?;
     if let Some(i) = &t.item {
         return Err(format!("{} already takes its clds tag from {}", t.map, i.source));
+    }
+    if of_its_sky(app).is_some() {
+        return Err(format!("{} has clouds with depth in its sky: a build puts them in the map", t.map));
     }
     let dir = sky_tags::sky_dir(app).ok_or("no content/sky package: the game named none and ick runs outside a checkout")?;
     let layer = now(app, &t).unwrap_or_default();

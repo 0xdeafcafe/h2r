@@ -5,6 +5,7 @@
 //! - `Bsp::validate`: indices, unit planes, acyclic trees, closed rings on
 //!   their planes.
 //! - Rings have at most eight vertices.
+//! - No tree is deeper than the game walks ([`crate::too_deep`]).
 //! - Every surface a reference's 2D tree reaches walks back to itself from
 //!   its centroid, projected by the reference's plane and flip.
 //! - Every reference's plane is on its leaf's path, on the side its flip
@@ -33,6 +34,12 @@ pub fn check(bsp: &Bsp, materials: usize) -> Vec<String> {
         if n > MAX_RING {
             out.push(format!("surface {s}: ring of {n} vertices"));
         }
+    }
+    // Nothing below is worth the walk in a tree this deep: the paths to its
+    // leaves are as long as it is.
+    if let Some(deep) = crate::too_deep(bsp) {
+        out.push(deep.to_string());
+        return out;
     }
     let paths = leaf_paths(bsp);
     for (leaf, l) in bsp.leaves.iter().enumerate() {

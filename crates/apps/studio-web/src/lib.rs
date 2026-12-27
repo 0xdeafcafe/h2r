@@ -15,10 +15,18 @@ use wasm_bindgen::prelude::wasm_bindgen;
 #[global_allocator]
 static ALLOCATOR: dear_imgui_rs::sys::WasmProviderAllocator = dear_imgui_rs::sys::WasmProviderAllocator;
 
+/// The files of the `ui` package, by their paths in it (`build.rs`).
+#[cfg(feature = "screens")]
+mod ui {
+    include!(concat!(env!("OUT_DIR"), "/ui_files.rs"));
+}
+
 /// Called by the module's `init`: starts Studio on the page's canvas.
 #[wasm_bindgen(start)]
 pub fn start() {
     // The tag definitions, before the tag document reads one.
     tags::defs::install(tag_defs_data::FILES);
+    #[cfg(feature = "screens")]
+    studio::web::bring_ui(ui::UI);
     studio::web::start();
 }

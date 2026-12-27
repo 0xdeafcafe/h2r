@@ -1,6 +1,6 @@
 //! The "our screens" sink (docs/extensions/game/ui-builder.md "Editing in the
 //! editor"): an edit of one of our screens sets a field of its
-//! `ScreenDoc` (`boot::ui_kit::data`, `content/ui/screens/<name>.yaml`) by
+//! `ScreenDoc` (`ui_kit::data`, `content/ui/screens/<name>.yaml`) by
 //! widget id: a widget's `text`, `at` and `size`, or a row's `text`. On a
 //! settings dialog the header's lines set its `settings:` block and the
 //! help under the rows sets the shown row's `help`
@@ -18,14 +18,17 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, SystemTime};
 
-use boot::ui_kit::data::{self, ScreenDoc};
-use boot::ui_kit::view::{Kind, Widget};
+use hostfs::{self as fs, PathExt};
+use timeline::host_clock::Instant;
+
+use crate::app::screen_kit::ui_kit::data::{self, ScreenDoc};
+use crate::app::screen_kit::ui_kit::view::{Kind, Widget};
 
 use super::Change;
 
-/// Screen docs by screen name ([`boot::ui_kit::screens::NAMES`]).
+/// Screen docs by screen name ([`ui_kit::screens::NAMES`]).
 pub type Docs = BTreeMap<String, ScreenDoc>;
 
 /// Runs `f` with `docs` standing in for the baked screen files, so the
@@ -67,6 +70,7 @@ pub fn file_of(checkout: &Path, screen: &str) -> PathBuf {
 /// The checkout the editor was started from: the first folder at or
 /// above the working directory, then above the executable, that has
 /// [`UI_MANIFEST`].
+#[cfg(feature = "native")]
 pub fn find_checkout() -> Option<PathBuf> {
     let starts = [
         std::env::current_dir().ok(),
@@ -78,6 +82,32 @@ pub fn find_checkout() -> Option<PathBuf> {
             .find(|a| a.join(UI_MANIFEST).is_file())
             .map(Path::to_path_buf)
     })
+}
+
+/// The page has no checkout: what is changed is kept among its files, by the
+/// checkout's names, and Export gives it to the visitor.
+#[cfg(not(feature = "native"))]
+pub fn find_checkout() -> Option<PathBuf> {
+    Some(PathBuf::from("/data/ui"))
+}
+
+/// Whether the checkout's package builds each of `screens` in.
+#[cfg(feature = "native")]
+fn in_manifest(checkout: &Path, screens: &[String]) -> Result<(), String> {
+    let manifest_path = checkout.join(UI_MANIFEST);
+    let manifest = fs::read_to_string(&manifest_path)
+        .map_err(|e| format!("{}: {e}", manifest_path.display()))?;
+    let manifest = content::package::Manifest::from_toml(&manifest)
+        .map_err(|e| format!("{}: {e}", manifest_path.display()))?;
+    for screen in screens {
+        let source = format!("screens/{screen}.yaml");
+        if !manifest.items.iter().any(|item| {
+            item.kind == content::package::Kind::Screens && item.inputs.contains(&source)
+        }) {
+            return Err(format!("{source} is missing from {UI_MANIFEST}'s screens inputs"));
+        }
+    }
+    Ok(())
 }
 
 /// How often the checkout's files are looked at for changes.
@@ -399,16 +429,23 @@ impl Ours {
         self.checkout().map(|root| root.join(ART_DIR))
     }
 
+    #[cfg(feature = "native")]
     fn mtime(path: &Path) -> Option<SystemTime> {
-        std::fs::metadata(path).and_then(|m| m.modified()).ok()
+        fs::metadata(path).and_then(|m| m.modified()).ok()
+    }
+
+    /// The page's files have no times, and nothing else writes them.
+    #[cfg(not(feature = "native"))]
+    fn mtime(_path: &Path) -> Option<SystemTime> {
+        None
     }
 
     /// Screen `screen`'s doc as the checkout has it, else as baked.
     fn read(&mut self, screen: &str) -> Result<ScreenDoc, String> {
         if let Some(c) = self.checkout() {
             let path = file_of(&c, screen);
-            if path.is_file() {
-                let text = std::fs::read_to_string(&path)
+            if path.fs_is_file() {
+                let text = fs::read_to_string(&path)
                     .map_err(|e| format!("{}: {e}", path.display()))?;
                 self.read.insert(screen.to_owned(), Self::mtime(&path));
                 return parse(screen, &text).map_err(|e| format!("{}: {e}", path.display()));
@@ -426,6 +463,14 @@ impl Ours {
             self.docs.insert(screen.to_owned(), doc);
         }
         Ok(&self.docs[screen])
+    }
+
+    /// Screen `screen` as its file is, when that is not how ick comes with it:
+    /// what the page gives the visitor for the checkout.
+    #[cfg(not(feature = "native"))]
+    pub fn changed_file(&self, screen: &str) -> Option<String> {
+        let doc = self.docs.get(screen)?;
+        (baked(screen).as_ref() != Ok(doc)).then(|| to_yaml(doc))
     }
 
     /// The docs the views are drawn with: every screen read so far, as
@@ -626,19 +671,8 @@ impl Ours {
                  live there; the edits stay in memory"
             ));
         };
-        let manifest_path = checkout.join(UI_MANIFEST);
-        let manifest = std::fs::read_to_string(&manifest_path)
-            .map_err(|e| format!("{}: {e}", manifest_path.display()))?;
-        let manifest = content::package::Manifest::from_toml(&manifest)
-            .map_err(|e| format!("{}: {e}", manifest_path.display()))?;
-        for screen in &dirty {
-            let source = format!("screens/{screen}.yaml");
-            if !manifest.items.iter().any(|item| {
-                item.kind == content::package::Kind::Screens && item.inputs.contains(&source)
-            }) {
-                return Err(format!("{source} is missing from {UI_MANIFEST}'s screens inputs"));
-            }
-        }
+        #[cfg(feature = "native")]
+        in_manifest(&checkout, &dirty)?;
 
         let mut written = Vec::new();
         for screen in dirty {

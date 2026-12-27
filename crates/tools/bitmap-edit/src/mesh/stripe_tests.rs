@@ -143,6 +143,25 @@ fn bands_have_soft_edges_and_part_covered_pixels() {
     assert_eq!(cover(&b, 22, 8), 0.0);
 }
 
+/// A tenth of a pixel wide it has a tenth of a pixel, on one or on the two it
+/// is between.
+#[test]
+fn a_band_thinner_than_a_pixel_is_faint_wherever_it_lies() {
+    let on = |place: f32, edge: f32| {
+        let s = Stripe {
+            wide: 0.1 / 32.0,
+            bands: vec![place / 32.0],
+            edge,
+            ..stripe(Around::Flat)
+        };
+        let b = map().stripe(&s, &[]).unwrap();
+        [14, 15, 16, 17].map(|x| (cover(&b, x, 8) * 1000.0).round())
+    };
+    assert_eq!(on(16.5, 0.0), [0.0, 0.0, 100.0, 0.0], "in the middle of one");
+    assert_eq!(on(16.0, 0.0), [0.0, 50.0, 50.0, 0.0], "where two meet");
+    assert_eq!(on(16.5, 1.0), [0.0, 0.0, 50.0, 0.0], "half of it is its soft edges");
+}
+
 #[test]
 fn its_lines_are_the_same_on_both_and_end_with_the_piece() {
     let map = map();

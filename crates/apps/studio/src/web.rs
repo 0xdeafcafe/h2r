@@ -50,6 +50,13 @@ mod run;
 pub use run::start;
 pub use shell::{DiscMap, Incoming, MAX_HELD_BYTES, Request, WebStudio};
 
+/// Takes the files our menus' screens are described and drawn with, before
+/// the page starts: each by its path in the `ui` package.
+#[cfg(all(feature = "web-screens", not(any(feature = "native", test))))]
+pub fn bring_ui(files: &'static [(&'static str, &'static [u8])]) {
+    crate::app::screen_kit::bring(files);
+}
+
 #[cfg(test)]
 mod tests {
     use super::gated::{GATED, TOOLS, TOOLS_ROW, find};
@@ -103,7 +110,7 @@ mod tests {
     #[test]
     fn a_map_opens_from_the_disc_workers_ranges() {
         let mut s = WebStudio::new();
-        s.incoming(Incoming::Disc { name: "halo2.iso".into(), maps: vec![disc_map("/maps/tiny.map")], executable: 0 });
+        s.incoming(Incoming::Disc { name: "halo2.iso".into(), maps: vec![disc_map("/maps/tiny.map")], executable: 0, fonts: vec![] });
         assert_eq!(s.file(), None);
         assert_eq!(s.take_requests(), [open("/maps/tiny.map", None)], "a single map needs no pick");
         s.incoming(Incoming::Opened { file: "tiny.map".into(), ranges: sent(&tiny()), laid: false });
@@ -168,7 +175,7 @@ mod tests {
     fn saved_geometry_opens_with_its_map() {
         let mut s = WebStudio::new();
         let maps = vec![disc_map("/maps/other.map"), disc_map("/maps/tiny.map")];
-        s.incoming(Incoming::Disc { name: "halo2.iso".into(), maps, executable: 0 });
+        s.incoming(Incoming::Disc { name: "halo2.iso".into(), maps, executable: 0, fonts: vec![] });
         assert!(s.take_requests().is_empty(), "two maps wait for a pick");
         s.ask_map("/maps/tiny.map");
         assert_eq!(s.take_requests(), [open("/maps/tiny.map", None)]);
@@ -207,7 +214,7 @@ mod tests {
         let shared: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8).collect();
         let mut s = WebStudio::new();
         let cache = DiscMap { bytes: shared.len() as u64, ..disc_map("/maps/Shared.map") };
-        s.incoming(Incoming::Disc { name: "halo2.iso".into(), maps: vec![disc_map("/maps/tiny.map"), cache], executable: 0 });
+        s.incoming(Incoming::Disc { name: "halo2.iso".into(), maps: vec![disc_map("/maps/tiny.map"), cache], executable: 0, fonts: vec![] });
         assert!(s.bytes().is_none());
         s.incoming(Incoming::Opened { file: "tiny.map".into(), ranges: sent(&tiny()), laid: false });
         s.take_requests();

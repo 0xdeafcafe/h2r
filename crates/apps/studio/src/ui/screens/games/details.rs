@@ -251,7 +251,9 @@ impl Games {
             }
             if row.state != State::Missing && band(ui, &mut self.shut, "games-off-band", "Take it off", "") {
                 words_in(ui, &format!("{OFF}. Add it again to have it back."));
-                let off = Button::new("games-take-off", "Take it off the list\u{2026}", OFF).key(Bound::Own("Backspace")).off(cx.app.games_stays(&row));
+                // With a level picked the key deletes that.
+                let key = if row.deletes() && level.is_some() { Bound::None } else { Bound::Own("Backspace") };
+                let off = Button::new("games-take-off", "Take it off the list\u{2026}", OFF).key(key).off(cx.app.games_stays(&row));
                 if buttons(ui, &[off]).is_some() {
                     ask = Some(Ask::TakeOff(row.id.clone()));
                 }

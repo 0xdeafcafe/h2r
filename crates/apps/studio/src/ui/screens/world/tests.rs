@@ -584,6 +584,9 @@ fn mist_in_one_place_has_its_tools_its_row_and_its_numbers() {
         press(h, app, "pane-world-fog-day>##day-key");
         assert!(app.placed_mist().unwrap().amount.is_keyed(), "all of the picked row has a key");
         app.dispatch(Action::Undo);
+        // The row of the colour's day goes with its keys, and Remove moves up.
+        frames(h, app, 2);
+        assert!(!app.placed_mist().unwrap().colour.is_keyed(), "one press is one step");
         press(h, app, "pane-world-fog>###fog-remove");
         assert!(app.placed_mists().is_empty());
         app.dispatch(Action::Undo);

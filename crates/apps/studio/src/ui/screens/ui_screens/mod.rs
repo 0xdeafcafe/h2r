@@ -12,8 +12,11 @@ mod play;
 use map::FourCC;
 use tags::repo::TagKey;
 
+#[cfg(feature = "native")]
 use crate::app::assets::NewTagScope;
 use crate::app::graph::Address;
+#[cfg(not(feature = "native"))]
+use crate::app::shell::Dest;
 use crate::app::shell::{Doc, Page};
 use crate::app::ui_screens::browse::{Browse, Root};
 use crate::app::ui_screens::gallery::Section;
@@ -80,16 +83,50 @@ fn same(a: &Pick, b: &Pick) -> bool {
     }
 }
 
+/// Why `pick` does not open, if it does not. The browser build has no screen
+/// that moves the pieces of a menu: one of the game's opens as its tag.
+#[cfg(not(feature = "native"))]
+fn open_off(app: &mut App, pick: &Pick) -> Option<&'static str> {
+    let Pick::Retail { tag, .. } = pick else {
+        return Some("Moving the pieces of a screen of ours is not in the browser: open it in h2studio");
+    };
+    let map = app.ui_screens.map_of(tag);
+    let here = app.loaded_map().is_some_and(|open| open.eq_ignore_ascii_case(&map));
+    (!here).then_some("Its map is not the one that is open. Open it on Home, to change this")
+}
+
+#[cfg(feature = "native")]
+fn open_off(_app: &mut App, _pick: &Pick) -> Option<&'static str> {
+    None
+}
+
+/// Whether one of them is open on the screen that changes it.
+#[cfg(feature = "native")]
+fn one_open(app: &App) -> bool {
+    app.flat_front().is_some()
+}
+
+#[cfg(not(feature = "native"))]
+fn one_open(_app: &App) -> bool {
+    false
+}
+
 /// Go to `pick` on the screen that changes it.
 fn open(cx: &mut Cx<'_, '_>, pick: &Pick) {
     if cx.app.ui_screens.pick.as_ref() != Some(pick) {
         cx.actions.push(Action::UiPick(pick.clone()));
     }
+    if let Some(why) = open_off(cx.app, pick) {
+        return cx.app.info(why);
+    }
     let address = match pick {
         Pick::Native { screen, .. } => Address::Other { kind: "screen".into(), rest: format!("ui/{screen}") },
         Pick::Retail { tag, .. } => Address::tag(&TagKey::new(FourCC(*b"wgit"), tag)),
     };
+    #[cfg(feature = "native")]
     crate::ui::frame::open(cx.app, address);
+    #[cfg(not(feature = "native"))]
+    cx.actions.push(Action::Go(Dest::Key(address.to_string())));
 }
 
 /// Whether `words` has every word of `typed`.
@@ -100,6 +137,16 @@ fn fits(words: &str, typed: &str) -> bool {
 
 fn count(n: usize) -> String {
     if n == 1 { "1 screen".to_owned() } else { format!("{n} screens") }
+}
+
+/// Why the game's own screens are not there.
+fn no_disc(app: &App) -> String {
+    let screens = &app.ui_screens;
+    match screens.disc_error() {
+        Some(why) => why.to_owned(),
+        None if screens.reading() => "Reading them from the disc".to_owned(),
+        None => NO_DISC.to_owned(),
+    }
 }
 
 impl UiScreens {
@@ -144,11 +191,17 @@ impl UiScreens {
     /// Why there is no picture, and the way on.
     fn nothing(&mut self, cx: &mut Cx<'_, '_>) {
         let (ui, room) = (cx.ui, cx.room);
-        if self.at.root == Root::Retail && !cx.app.ui_screens.has_disc() {
-            let why = cx.app.ui_screens.disc_error().map(str::to_owned);
-            let words = if why.is_some() { "The disc did not open" } else { "Open your disc to see the game's screens" };
+        if self.at.root == Root::Retail && (!cx.app.ui_screens.has_disc() || cx.app.ui_screens.reading()) {
+            let screens = &cx.app.ui_screens;
+            let words = match screens.disc_error() {
+                Some(_) => "The disc did not open",
+                None if screens.reading() => "The game's screens are on their way",
+                None if cfg!(feature = "native") => "Open your disc to see the game's screens",
+                None => "Open a map of your disc to see the game's screens",
+            };
+            let why = no_disc(cx.app);
             let act = ("Show ours", "Shows the screens that come with ick");
-            if feedback::empty(ui, "ui-no-disc", Icon::Disc, words, why.as_deref().unwrap_or(NO_DISC), Some(act), room) {
+            if feedback::empty(ui, "ui-no-disc", Icon::Disc, words, &why, Some(act), room) {
                 cx.actions.push(Action::UiBrowse(Some(Browse::root(Root::Ours))));
             }
             return;
@@ -180,19 +233,25 @@ impl UiScreens {
 
     fn verbs(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        if Tool::new("ui-new", Icon::New, "New screen tag\u{2026}", "Adds a screen to the main menu, in a package").show(ui) {
+        let off = (!cfg!(feature = "native")).then_some("A new screen is built into the main menu's map, which h2studio does");
+        if Tool::new("ui-new", Icon::New, "New screen tag\u{2026}", "Adds a screen to the main menu, in a package").off(off).show(ui) {
+            #[cfg(feature = "native")]
             crate::ui::new_tag::open(cx.app, NewTagScope::Screens);
         }
         bar::gap(ui);
         let pick = cx.app.ui_screens.pick.clone();
-        let off = pick.is_none().then_some("Pick a screen first");
+        let off = match &pick {
+            Some(pick) => open_off(cx.app, pick),
+            None => Some("Pick a screen first"),
+        };
         if Tool::new("ui-open", Icon::Open, "Open", "Shows its pieces, to move and change them").key(Bound::Own("Return")).off(off).show(ui)
             && let Some(pick) = &pick
         {
             open(cx, pick);
         }
         bar::next(ui);
-        let off = (!cx.app.ui_screens.has_disc()).then_some(NO_DISC);
+        let why = no_disc(cx.app);
+        let off = (!cx.app.ui_screens.has_disc()).then_some(why.as_str());
         if Tool::new("ui-main-menu", Icon::Flag, "Main menu", "Picks the first screen the game shows").off(off).show(ui) {
             cx.actions.push(Action::UiPick(Pick::retail(MAIN_MENU_TAG)));
         }
@@ -213,7 +272,7 @@ impl Screen for UiScreens {
     /// While one of them is open in the same tab, the HUD and menu screen
     /// has the page.
     fn shows(&self, app: &App, page: Page) -> bool {
-        page == Page::Doc(Doc::Ui) && app.flat_front().is_none()
+        page == Page::Doc(Doc::Ui) && !one_open(app)
     }
 
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
@@ -279,6 +338,8 @@ impl Screen for UiScreens {
             cells.push(Cell { id: "unsaved", words: "Can't be saved".to_owned(), does: why, acts: false });
         }
         let hint = match &app.ui_screens.pick {
+            // One of the game's opens in the browser as its tag, with its map.
+            Some(pick @ Pick::Native { .. }) if !cfg!(feature = "native") => format!("{} is at the right, as it moves", name(pick)),
             Some(pick) => format!("Press Return or double click to open {}", name(pick)),
             None => "Pick a screen to see it move".to_owned(),
         };

@@ -1,4 +1,4 @@
-//! **Steer in 3D** (docs/apps/studio/component-kit.md, "Fields"): the rig
+//! **Steer in 3D** (docs/apps/studio/design/tags.md, "Steer in 3D"): the rig
 //! over a [`Stage`](super::stage::Stage) that places a camera or a marker
 //! and turns it. Three rings turn it, a drag on the thing itself moves it
 //! across the view, and with the keyboard on either the arrows do the same.

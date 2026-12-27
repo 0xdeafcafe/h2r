@@ -262,6 +262,11 @@ impl Bounds {
         }
     }
 
+    /// The least and the greatest coordinate on `axis`.
+    pub(crate) fn span(&self, axis: usize) -> [f64; 2] {
+        [self.c[axis] - self.h[axis], self.c[axis] + self.h[axis]]
+    }
+
     /// The side of `n . p - d` every corner is on by more than
     /// `PLANE_EPS`, as [`extent`] computes it: `Some(true)` when every
     /// distance is over `PLANE_EPS`, `Some(false)` when every one is under

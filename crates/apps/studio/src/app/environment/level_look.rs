@@ -57,7 +57,7 @@ pub(super) fn follow(app: &mut App, eye: Option<[f32; 3]>) -> bool {
     };
     crate::perf::keep_drawing("a ready-made look");
     if app.pairing.environment.own.tried.as_ref().is_none_or(|t| t.want.look != look) {
-        let sky = look.sky(clouds::in_style(app, look.clouds).is_some());
+        let sky = look.sky(clouds::of_look(app, look.clouds).is_some());
         let own = &mut app.pairing.environment.own;
         let want = Worn { look, light: level_sky::light_under(own, &sky), sky: Arc::new(sky) };
         match &mut own.tried {

@@ -41,9 +41,16 @@ pub(super) fn yaml_value(layer: &SkyClouds, key: &str) -> Option<String> {
 /// A new source's text: every field of `layer` off its default, coverage
 /// always.
 pub(in crate::app) fn source_text(map: &str, layer: &SkyClouds) -> String {
-    let mut text = format!(
-        "# {map}'s cloud layer: the `clds` tag (docs/engine/native-render/post/clouds.md,\n# \"The cloud tag\"), added in ick. Every field by its definition name, a\n# field left out at its default.\nfields:\n"
-    );
+    format!(
+        "# {map}'s cloud layer: the `clds` tag (docs/engine/native-render/post/clouds.md,\n# \"The cloud tag\"), added in ick. Every field by its definition name, a\n# field left out at its default.\n{}",
+        fields_text(layer)
+    )
+}
+
+/// Those fields with nothing said of them: what a map made here keeps in its
+/// sky (`Sky::depth`).
+pub(in crate::app) fn fields_text(layer: &SkyClouds) -> String {
+    let mut text = String::from("fields:\n");
     let mut keys: Vec<&str> = vec![yaml_key(COVERAGE)];
     for f in changed(&SkyClouds::default(), layer) {
         let k = yaml_key(f);

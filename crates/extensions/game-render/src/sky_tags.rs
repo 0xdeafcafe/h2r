@@ -186,6 +186,8 @@ pub fn ensure(mem: &dyn GuestMemory, map: &str, generation: u64) {
             world
         }
     };
+    let why = found.problems.join("; ");
+    logging::info!(target: "clouds", "{map}: its clouds with depth are from: {}{}{why}", source.kind(), if why.is_empty() { "" } else { ", " });
     game_core::sky_tag_store::install(map, &found, fallback, level_world);
     *INSTALLED.lock().unwrap_or_else(|e| e.into_inner()) =
         Some(Installed { map: map.to_owned(), generation, source, level });

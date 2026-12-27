@@ -281,6 +281,9 @@ pub(super) fn keep_light(app: &mut App, map: &str) -> Result<(), String> {
         return Ok(());
     }
     let doc = EnvDoc { package: Some(package), ..doc };
+    if saved.as_ref() == Some(&doc) {
+        return Ok(());
+    }
     store.save(map, &doc)?;
     if env.map.as_deref() == Some(map) {
         env.saved = Some(doc);
@@ -288,14 +291,21 @@ pub(super) fn keep_light(app: &mut App, map: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The documents of a level were read.
-pub(super) fn opened(app: &mut App, sources: Option<&Path>) {
+/// The documents of the level `map` were read. One that was built under its
+/// sky since the environment file was written has more of the light in it than
+/// that file knew, and the game would set the rest over it a second time: the
+/// file is written again.
+pub(super) fn opened(app: &mut App, sources: Option<&Path>, map: &str) {
     let own = &mut app.pairing.environment.own;
     let Some(sky) = &own.sky.doc else { return };
     if let Some(sources) = sources {
         own.loaded = Arc::new(built::load(sources, sky));
     }
+    let built = own.made.as_ref().is_some_and(|made| made.worn.is_some());
     settle(app, false);
+    if built && let Err(why) = keep_light(app, map) {
+        app.error(format!("{map}: the light of its sky is not in the environment file: {why}"));
+    }
 }
 
 /// The sky is `sky` from here on.
@@ -582,10 +592,13 @@ impl App {
     }
 
     /// Gives the level `sky` as its own, in place of the one it has. One step
-    /// of Undo.
-    pub fn level_sky_wear(&mut self, sky: Sky) -> Result<(), String> {
+    /// of Undo. The clouds with depth of a map made here stay, as any other
+    /// level's do, unless `sky` has some.
+    pub fn level_sky_wear(&mut self, mut sky: Sky) -> Result<(), String> {
         level_docs::follow(self)?;
-        self.pairing.environment.own.sky.open()?;
+        if let Some(had) = self.pairing.environment.own.sky.open()?.filter(|_| sky.depth.is_empty()) {
+            sky.depth.clone_from(&had.depth);
+        }
         note(self, None);
         put(self, Some(sky));
         Ok(())

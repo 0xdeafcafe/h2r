@@ -630,6 +630,7 @@ pub fn build_over_with(
     };
 
     let (bytes, fog_notes) = crate::fog::lay(bytes, template, &req.name, &scenario)?;
+    let bytes = crate::sky::lay_clouds(bytes, template, &req.name)?;
 
     // The pictures of its ground are the disc's, and its mesh may be.
     let of_the_disc = template.land.is_some() || mesh.is_some_and(|m| m.of_the_disc);
@@ -1325,6 +1326,7 @@ fn rebuild(
     let mesh_is = matches!(&own, Own::Mesh(mesh) if mesh.of_the_disc);
     let of_the_disc = !structures.is_empty() || template.land.is_some() || mesh_is;
     let (floor_bytes, fog_notes) = crate::fog::lay(floor.bytes, &template, name, &base.scenario.path)?;
+    let floor_bytes = crate::sky::lay_clouds(floor_bytes, &template, name)?;
     let floor_bytes = if of_the_disc { placed::marked(&floor_bytes)? } else { floor_bytes };
 
     // The package saved in place: the new map its first layer, and what the

@@ -101,12 +101,41 @@ their size agree, so a turned or scaled copy matches.
 
 A loose rock or plant is a structure of one piece. Its entry carries a recipe
 ([structure-pack.md](structure-pack.md)) that names the level, the structure
-and the number of the placement it is read from, and the height its lowest
-point is at. The structure pack builds it from the player's own disc like any
+and the number of the placement it is read from, and the height of the ground
+there. The structure pack builds it from the player's own disc like any
 other structure, so there is one way to put a level's geometry in another
 level. The recipe's key goes by the object's number on the disc
 (`lockout-rock-0-12`) and stays the same when the limits above move. Its
 style is that of the level it is from, as a recipe has no style for nature.
+
+### How it stands
+
+A level's makers sank their rocks and trees into the ground, and what is under
+it is a point, a hole or the cut end of a stem. `footing` finds the height the
+ground came to, which is the recipe's `ground`, so as much of the thing is
+under the ground wherever it is put down.
+
+```text
+ in its level          on level ground       down a slope
+      ____                  ____                 ____
+     /    \                /    \               /    \  ___
+ ___/______\___        ___/______\___       ___/______\/
+    \      /              \      /      ___/   \      /
+     \____/                \____/               \____/
+   ground = here        the same height      by the lowest ground under its edge
+```
+
+| | The height of the ground |
+|---|---|
+| The level's ground goes into it | Nine tenths of that line, by its length, are at or under it. On a slope that is the uphill side. Ground is what faces up, of ground or of something built, in a room or a hillside; another loose rock is not |
+| Ground over 0.8 of a rock's height, or 0.35 of a plant's | A cliff beside it, and left out |
+| No ground meets a rock | Where it is first 0.8 as wide as it is anywhere in its lower half: at least a tenth of its height, at most half |
+| No ground meets a plant | A twentieth of its height |
+
+What the thing is like at that height, and how much of it is above, goes along
+as the entry's `footing`. A tree's is its stem, which need not be under its
+middle. The brush follows a slope with it
+([editor-scenario.md](editor-scenario.md#rocks)).
 
 ## An entry
 
@@ -116,6 +145,7 @@ style is that of the level it is from, as a recipe has no style for nature.
 | `kind` | Scenery, crate, machine, control, vehicle, weapon, equipment, creature, sound, decorator or level geometry |
 | `source` | The tag, or every level, structure and object number |
 | `recipe` | For a level's rock or plant, how the structure pack builds it |
+| `footing` | And how it stands: the height of the ground, how much shows above it, its least and most x and y there from its middle, and whether its level's ground met it (`met`) or it goes by its shape |
 | `extents`, `radius` | The model's own bounds. With no model, only the radius its tag gives |
 | `maps` | Every map that has it. `Catalogue::from` says it for a person: "Waterworks and 3 more" |
 | `moves` | Still, animated, works (a machine), can be pushed, driven or alive |

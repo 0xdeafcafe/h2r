@@ -64,7 +64,9 @@ fn incoming(e: &JsValue) -> Option<Incoming> {
                         .collect()
                 })
                 .unwrap_or_default();
-            Incoming::Disc { name: string(e, "name"), maps, executable: field(e, "executable").as_f64().unwrap_or(0.0) as u64 }
+            let fonts = field(e, "fonts").dyn_into::<Array>();
+            let fonts = fonts.map(|a| a.iter().map(|f| (string(&f, "name"), field(&f, "bytes").as_f64().unwrap_or(0.0) as u64)).collect()).unwrap_or_default();
+            Incoming::Disc { name: string(e, "name"), maps, executable: field(e, "executable").as_f64().unwrap_or(0.0) as u64, fonts }
         }
         "opened" => {
             let file = string(e, "file");

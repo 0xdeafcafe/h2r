@@ -18,7 +18,7 @@ import { canRemember, last, pickFolder, pickIso, reopen, type Remembered } from 
 import type { MapReport } from "../report";
 import { buildings, stopCut } from "./buildings";
 import { keep, kept as keptFiles } from "./kept";
-import { askedFiles, discFiles, droppedOwn, EXECUTABLE, fileName, hostEvents, levelFiles, routeDrop, type BytesAsk, type HostEvent, type MapAsk } from "./model";
+import { askedFiles, discFiles, droppedOwn, EXECUTABLE, fileName, fontName, hostEvents, levelFiles, routeDrop, type BytesAsk, type HostEvent, type MapAsk } from "./model";
 
 let queue: HostEvent[] = [];
 let opened: Opened | null = null;
@@ -111,6 +111,7 @@ async function readBytes(q: BytesAsk) {
     if (!disc || !current) throw new Error("The disc this map came from is not open any more.");
     const files: LevelFile[] = discFiles(maps, current).map(({ name, map }) => ({ name, ...whereIs(disc, map) }));
     if (disc.executable) files.push({ name: EXECUTABLE, handle: disc.executable.handle, inside: disc.executable.inside });
+    for (const { path } of disc.report.fonts ?? []) files.push({ name: fontName(path), ...disc.font(path) });
     const r = await ask<FilesRead>({ op: "files.read", files: askedFiles(files, q) });
     push({ kind: "bytes", id: q.id, files: new Uint8Array(r.files) });
   } catch (e) {

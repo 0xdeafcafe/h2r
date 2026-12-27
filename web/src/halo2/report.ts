@@ -30,7 +30,7 @@ export interface MapReport {
 
 export interface Problem { path: string; error: string }
 
-/** A font file from a game folder's `maps/fonts/`. Set by the page, not the module. */
+/** A font file of `maps/fonts/`. The module lists a disc image's, the page a game folder's. */
 export interface FontFile { path: string; bytes: number }
 
 export interface DiscReport {
@@ -39,7 +39,7 @@ export interface DiscReport {
   files: number;
   xbe: XbeReport | null;
   maps: MapReport[];
-  /** A folder's font files; a disc image's are not listed. */
+  /** The font files. A disc image's are missing when the module is an older one. */
   fonts?: FontFile[];
   problems: Problem[];
 }
@@ -63,8 +63,8 @@ export interface Check { ok: boolean; text: string }
 const fileName = (path: string) => path.split("/").pop()!.toLowerCase();
 
 /** Whether h2r can boot this disc to the main menu: a Halo 2 executable,
- * mainmenu.map and, for a folder, its fonts. A disc image's fonts are not
- * listed, so they count as there. */
+ * mainmenu.map and, for a folder, its fonts. A disc image's fonts count as
+ * there. */
 export function canBoot(r: DiscReport): boolean {
   const fonts = r.source === "iso" || (r.fonts?.length ?? 0) > 0;
   return r.xbe?.title_id === HALO2_TITLE_ID && r.maps.some((m) => fileName(m.path) === BOOT_MAP) && fonts;

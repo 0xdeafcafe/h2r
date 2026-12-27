@@ -139,7 +139,7 @@ steps of rising risk.
    - gather unit planes, one per distinct plane, a surface naming its
      plane with bit 15 for the flipped side;
    - build the 3D tree by recursive partition on a surface's plane
-     (fewest splits, then best balance, ties by lowest plane index),
+     ([fewest splits and even sides](modeling.md#the-depth-of-a-tree)),
      splitting straddling polygons; a side with no polygon left is
      solid when a one-sided polygon on the node's plane faces away from
      it and none faces it, else an open leaf;

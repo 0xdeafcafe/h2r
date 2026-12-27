@@ -20,12 +20,14 @@ fn scene() -> Scene {
                 colour: [1.0, 1.0, 1.0, 1.0],
                 picture: Some(picture()),
                 two_sided: false,
+                cut_out: true,
             },
             Material {
                 name: "glass".into(),
                 colour: [0.25, 0.5, 0.75, 1.0],
                 picture: None,
                 two_sided: true,
+                cut_out: false,
             },
         ],
         meshes: vec![
@@ -85,6 +87,7 @@ fn round_trips_through_the_reader() {
     for (a, b) in original.materials.iter().zip(&back.materials) {
         assert_eq!(a.name, b.name);
         assert_eq!(a.two_sided, b.two_sided);
+        assert_eq!(a.cut_out, b.cut_out);
         for k in 0..4 {
             assert!((a.colour[k] - b.colour[k]).abs() < 1e-6);
         }

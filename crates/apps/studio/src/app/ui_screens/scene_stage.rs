@@ -17,7 +17,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use boot::ui_kit::preview::Image;
+use crate::app::screen_kit::ui_kit::preview::Image;
 use game_render::native_objects_glue::SEAMS;
 use game_render::native_objects_glue::host::{HostObjects, HostPlacement, ObjectLight};
 use hs::cinematic::Timeline;

@@ -1,6 +1,7 @@
 //! The builtin names a whole disc spells: each map's own calls, taken
-//! together (docs/formats/hs/haloscript.md, "Builtin names from every map").
-//! It is read from the owner's disc and kept beside it, never committed.
+//! together (docs/formats/hs/haloscript.md, "Executable builtin and type
+//! tables"). It is read from the owner's disc and kept beside it, never
+//! committed.
 
 use std::collections::BTreeMap;
 

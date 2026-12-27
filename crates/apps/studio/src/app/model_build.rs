@@ -197,7 +197,7 @@ pub(crate) struct Body {
 
 impl Default for Body {
     fn default() -> Self {
-        let plain = Material { name: "drawn".into(), colour: PLAIN, picture: None, two_sided: false };
+        let plain = Material { name: "drawn".into(), colour: PLAIN, picture: None, two_sided: false, cut_out: false };
         Self { open: true, pieces: Vec::new(), picked: None, drawing: None, orbit: Preset::ThreeQuarter.into(), frame: ROOM, plain: Arc::new(vec![plain]), rev: 0 }
     }
 }
@@ -578,7 +578,7 @@ mod tests {
         body.draw_piece(drawn(&SQUARE)).unwrap();
         body.draw_piece(drawn(&BENT)).unwrap();
         let mesh = Arc::new(drawn(&SQUARE).mesh("lid").unwrap());
-        let material = |name: &str| Material { name: name.into(), colour: [1.0; 4], picture: None, two_sided: false };
+        let material = |name: &str| Material { name: name.into(), colour: [1.0; 4], picture: None, two_sided: false, cut_out: false };
         let from = Pieces { name: "crate".into(), parts: Parts { meshes: vec![mesh], materials: Arc::new(vec![material("wood"), material("unused")]) }, of_the_disc: true };
         assert!(!body.of_the_disc());
         body.add(&from, Some(0));

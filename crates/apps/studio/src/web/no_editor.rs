@@ -218,6 +218,20 @@ impl Editor {
 
     pub fn show_cinematics(&mut self) {}
 
+    pub fn show_screens(&mut self) {}
+
+    pub fn screens_off(&self) -> Option<&'static str> {
+        None
+    }
+
+    pub fn screen_in_front(&self) -> bool {
+        false
+    }
+
+    pub fn save_screen(&mut self) -> bool {
+        false
+    }
+
     pub fn takes_camera(&self, _name: &str) -> bool {
         false
     }

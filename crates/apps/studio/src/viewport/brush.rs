@@ -464,6 +464,23 @@ fn ground(near: &[Tri], xy: [f32; 2], (bottom, top): (f32, f32), floor: Option<f
     best
 }
 
+/// The triangles of `world` that may be ground within `reach` of any of
+/// `points`.
+pub(crate) fn round(world: &[Tri], points: &[Vec3], reach: f32) -> Vec<Tri> {
+    let along = |k: usize| {
+        let on = points.iter().map(|p| p[k]);
+        [on.clone().fold(f32::MAX, f32::min), on.fold(f32::MIN, f32::max)]
+    };
+    let [x, y, z] = [0, 1, 2].map(along);
+    within(world, [x[0], y[0]], [x[1], y[1]], reach, [z[0] - reach, z[1] + reach])
+}
+
+/// The height of the ground at `xy` no further than `reach` from `floor`: of
+/// what is nearest that height.
+pub(crate) fn height(near: &[Tri], xy: [f32; 2], floor: f32, reach: f32) -> Option<f32> {
+    ground(near, xy, (floor - reach, floor + reach), Some(floor)).map(|hit| hit.point[2])
+}
+
 /// The nearest of `walls` along `dir` (a unit) from `origin`.
 fn wall_along(walls: &[Tri], origin: Vec3, dir: Vec3) -> Option<f32> {
     let ray = Ray { origin, dir };

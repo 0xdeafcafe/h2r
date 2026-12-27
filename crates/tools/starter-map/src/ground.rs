@@ -267,7 +267,7 @@ fn cloth(name: &str, base: &str, disc: &Disc, shared: &mut Option<SharedBytes>) 
     let shader = match starter.resolve(name).map_err(fail)? {
         Resolved::Base(shader) => shader,
         Resolved::Dev => {
-            let picture = Picture { name: "ground_dev".into(), image: texture::ruler() };
+            let picture = Picture { name: "ground_dev".into(), image: texture::ruler(), cut_out: false };
             return Ok(Cloth { picture: Arc::new(picture), across: 1.0, made_of: made_of(None) });
         }
     };
@@ -305,7 +305,7 @@ fn cloth(name: &str, base: &str, disc: &Disc, shared: &mut Option<SharedBytes>) 
     let tile = found.tile(&laid, &mut decode).ok_or_else(|| why(&"a picture of it does not read"))?;
     let image = Image { width: tile.width, height: tile.height, pixels: tile.rgba };
     let cloth = Cloth {
-        picture: Arc::new(Picture { name: format!("ground_{}", plain(name)), image }),
+        picture: Arc::new(Picture { name: format!("ground_{}", plain(name)), image, cut_out: false }),
         across: disc_ground::TILE,
         made_of: made_of(listed.map(|s| s.kind)),
     };
@@ -361,6 +361,7 @@ impl Ready {
                 colour: [1.0; 4],
                 picture: Some(structure_import::Picture { name, width: 4, height: 4, rgba }),
                 two_sided: false,
+                cut_out: false,
             }
         });
         let drawn = mesh_of("ground", self.faces.iter().map(|(t, pair)| (*t, u32::from(*pair))));

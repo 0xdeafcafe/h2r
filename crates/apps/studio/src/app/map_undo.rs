@@ -111,7 +111,7 @@ impl App {
             (Stack::Environment, self.environment_next(false).filter(over)),
             (Stack::Water, self.sheets_steps(false).next().map(number).filter(over)),
             (Stack::Ground, self.ground_steps(false).next().map(number).filter(over)),
-            (Stack::Tags, self.tags.steps_in_turn(false, made).map(number).filter(over).min()),
+            (Stack::Tags, self.tags_undone(made).map(number).filter(over).min()),
             (Stack::Events, self.events_undone(floor)),
             #[cfg(feature = "native")]
             (Stack::Structures, self.structures_undone(floor)),
@@ -123,6 +123,17 @@ impl App {
         .into_iter()
         .filter_map(|(stack, serial)| Some((stack, serial?)))
         .min_by_key(|(_, serial)| *serial)
+    }
+
+    /// The undone steps of the tags the map's Redo takes while `made` is the
+    /// number of its newest step, each with its number. The map's Redo follows
+    /// the Sky tool's, so with that in hand one that a newer change of the sky
+    /// dropped ([`Self::sky_made`]) is gone here as well.
+    pub(super) fn tags_undone(&self, made: u64) -> impl Iterator<Item = (u64, &str)> {
+        let sky = self.environment_takes_undo().then(|| self.sky_made());
+        let of_sky = move |serial: u64, made: u64| self.tags.group_steps(false, made, of_the_sky).any(|step| step.0 == serial);
+        let gone = move |serial: u64| sky.is_some_and(|made| of_sky(serial, 0) && !of_sky(serial, made));
+        self.tags.steps_in_turn(false, made).filter(move |step| !gone(step.0))
     }
 
     /// Whether the documents of the Water tool are in the timeline: it is in

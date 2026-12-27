@@ -663,6 +663,7 @@ impl Doc<'_> {
                 colour,
                 picture,
                 two_sided: m.get("doubleSided").and_then(Value::as_bool) == Some(true),
+                cut_out: m.get("alphaMode").and_then(Value::as_str) == Some("MASK"),
             });
         }
         out

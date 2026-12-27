@@ -311,7 +311,7 @@ pub fn reshaped(bytes: &[u8], changed: &[(usize, Shape)]) -> Result<Vec<u8>> {
         .iter()
         .map(|p| {
             let picture = Picture { name: p.name.clone(), width: p.picture.width, height: p.picture.height, rgba: p.picture.pixels.clone() };
-            Material { name: p.name.clone(), colour: [1.0; 4], picture: Some(picture), two_sided: false }
+            Material { name: p.name.clone(), colour: [1.0; 4], picture: Some(picture), two_sided: false, cut_out: false }
         })
         .collect();
     let mut scene = Scene { up: Up::Z, metres: Some(metres(1.0)), materials, meshes: Vec::new(), notes: Vec::new() };
@@ -508,7 +508,7 @@ impl Paints {
         let mut names = Names::default();
         let (mut bare, mut cut, mut clear) = (Vec::new(), Vec::new(), Vec::new());
         let all = self.0.iter().map(|m| {
-            let none = Material { name: String::new(), colour: PLAIN, picture: None, two_sided: false };
+            let none = Material { name: String::new(), colour: PLAIN, picture: None, two_sided: false, cut_out: false };
             let m = m.and_then(|m| scene.materials.get(m as usize)).unwrap_or(&none);
             let name = names.give(&m.name, "material");
             let tint = m.colour.map(|c| if c.is_finite() { c.clamp(0.0, 1.0) } else { 1.0 });

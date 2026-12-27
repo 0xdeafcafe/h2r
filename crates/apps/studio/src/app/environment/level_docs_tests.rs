@@ -346,6 +346,37 @@ fn a_map_made_here_wears_its_sky_and_says_whether_it_is_built_in() {
     assert!(app.pairing.environment.draft.strength < 1.0, "Dynamic lighting shows it before a build does");
 }
 
+/// The file the game reads is of the map as it was last built: a sky that is
+/// built in is not set over the map again.
+#[test]
+fn a_build_under_a_sky_puts_the_environment_file_right() {
+    let t = Temp::new("light-once");
+    let mut app = app(&t);
+    let sources = made(&t, &mut app, "mine");
+    let eye = starter_map::own_eye(sources.parent().unwrap().parent().unwrap(), "mine").expect("it was made here");
+    let build = |app: &mut App| {
+        flush(app);
+        let sky = starter_map::sky::read(&sources).unwrap().expect("a sky");
+        let loaded = starter_map::sky::load(&sources, &sky);
+        let dressed = starter_map::sky::dress(&sky, &loaded, eye, level_sky::ROWS_AT_REST).unwrap();
+        std::fs::write(sources.join("sky-worn.json"), serde_json::to_vec(&dressed.worn).unwrap()).unwrap();
+        read_again(app);
+        tick(app, Instant::now());
+    };
+    let file = |app: &App| super::super::store(app).load("example").unwrap().expect("it is written");
+    app.level_sky_start(Some("clear day")).unwrap();
+    build(&mut app);
+    app.level_sky_start(Some("harvest moon")).unwrap();
+    flush(&mut app);
+    let over = file(&app);
+    assert!(over.sun.is_some() && over.strength < 0.9, "a moon over a map lit by day: {over:?}");
+    build(&mut app);
+    let once = file(&app);
+    assert_eq!(once.sun, None);
+    assert!((once.strength - 1.0).abs() < 1e-3, "{once:?}");
+    assert!(once.own_light.is_some() && once.night == over.night, "the rest of the sky's light stays");
+}
+
 #[test]
 fn a_level_of_the_disc_has_its_sky_as_an_item_of_the_package() {
     let t = Temp::new("item");
@@ -395,4 +426,36 @@ fn undo_is_the_sky_s_while_its_pane_is_in_front() {
     assert!(app.level_sky().is_none());
     app.dispatch(Action::Redo);
     assert!(app.level_sky().is_some());
+}
+
+/// A map made here has clouds with depth from its sky, so a look gives it some
+/// where it has none, and they are shown before a build has put them in.
+#[test]
+fn a_look_gives_a_map_made_here_clouds_for_its_build() {
+    let _turn = clouds::CLOUD_STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let t = Temp::new("look-clouds");
+    let mut app = app(&t);
+    let sources = made(&t, &mut app, "mine");
+    tick(&mut app, Instant::now());
+    assert!(app.look_has_clouds() && clouds::drawn(&mut app).is_none());
+    app.look_give("clear noon").unwrap();
+    flush(&mut app);
+    let kept = starter_map::sky::read(&sources).unwrap().expect("a sky");
+    let (layer, painted) = sky_clouds::tag::read_source(&kept.depth).unwrap();
+    assert_eq!(crate::app::clouds_style::matching(&layer), Some("cumulus"));
+    assert!(painted.is_empty(), "a dome of its own has no painted layer to list");
+    let look = sky_edit::looks::named("clear noon").unwrap();
+    assert_eq!(Sky { depth: String::new(), ..kept.clone() }, look.sky(true), "the painted ones are hidden");
+    assert_eq!(clouds::drawn(&mut app), Some(layer));
+    assert_eq!(app.look_now(), Some(look));
+
+    app.level_sky_start(Some("harvest moon")).unwrap();
+    assert_eq!(app.level_sky().unwrap().depth, kept.depth, "another sky leaves them");
+    app.look_give("moonlit graveyard").unwrap();
+    let moonlit = clouds::drawn(&mut app).expect("clouds");
+    assert_eq!(crate::app::clouds_style::matching(&moonlit), Some("moonlit"));
+    for _ in 0..3 {
+        assert!(app.environment_undo_redo(true));
+    }
+    assert!(clouds::drawn(&mut app).is_none() && app.level_sky().is_none());
 }

@@ -251,7 +251,11 @@ impl App {
     fn map_steps(&self, undo: bool, meshes: bool, most: usize) -> Vec<String> {
         let made = self.map_made();
         let mut steps: Vec<Numbered<'_>> = self.session.steps(undo, made).map(|(serial, label)| (serial, spoken(label))).collect();
-        steps.extend(self.tags.steps_in_turn(undo, made).map(|(serial, label)| (serial, label.into())));
+        if undo {
+            steps.extend(self.tags.steps_in_turn(true, made).map(|(serial, label)| (serial, label.into())));
+        } else {
+            steps.extend(self.tags_undone(made).map(|(serial, label)| (serial, label.into())));
+        }
         steps.extend(self.events_steps(undo).map(|(serial, label)| (serial, label.into())));
         steps.extend(self.structures_steps(undo).map(|(serial, label)| (serial, label.into())));
         steps.extend(self.picture_steps(undo).map(|(serial, label)| (serial, label.into())));

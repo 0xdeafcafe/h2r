@@ -370,19 +370,20 @@ struct Pictures {
 }
 
 impl Pictures {
-    fn make(&mut self, base: &str, p: &scene::Picture, colour: [f32; 4], max: u32) -> brushed::Picture {
+    fn make(&mut self, base: &str, p: &scene::Picture, m: &scene::Material, max: u32) -> brushed::Picture {
         let fitted = picture::fit(p, max);
         let image = Image {
             width: fitted.width,
             height: fitted.height,
-            pixels: tint(&fitted.rgba, colour),
+            pixels: tint(&fitted.rgba, m.colour),
         };
         let stem = stem(base);
-        if let Some((_, q)) = self.made.iter().find(|(s, q)| *s == stem && q.image == image) {
+        let is_it = |q: &brushed::Picture| q.image == image && q.cut_out == m.cut_out;
+        if let Some((_, q)) = self.made.iter().find(|(s, q)| *s == stem && is_it(q)) {
             return q.clone();
         }
         let name = self.unique(&stem);
-        let made = brushed::Picture { name, image };
+        let made = brushed::Picture { name, image, cut_out: m.cut_out };
         self.made.push((stem, made.clone()));
         made
     }
@@ -458,7 +459,7 @@ fn resolve(
     } else if let Some(key) = shader(&name.full()).or_else(|| shader(&name.base)) {
         Class::Shader(key)
     } else if let Some(p) = &m.picture {
-        Class::Picture(pictures.make(&name.full(), p, m.colour, opts.max_picture))
+        Class::Picture(pictures.make(&name.full(), p, m, opts.max_picture))
     } else {
         Class::Dev
     };
@@ -1023,6 +1024,9 @@ fn compile_error(e: &collision_build::Error) -> Error {
     let hint = match e {
         collision_build::Error::TooBig { .. } => {
             "; the collision of a structure holds no more: name detail materials with `!` (drawn only) and add simpler faces named with `@` (collision only)"
+        }
+        collision_build::Error::Deep { .. } => {
+            "; break up what lies in one long run, such as hundreds of steps or slats side by side: name them with `!` (drawn only) and add a simpler face named with `@` (collision only)"
         }
         _ => "",
     };

@@ -205,7 +205,8 @@ fn file_names_and_changes_read_plainly() {
 #[test]
 fn the_text_says_its_map_and_only_what_differs_is_compiled() {
     let t = Temp::new("hs-edits");
-    let app = open(&t);
+    let mut app = open(&t);
+    app.sync_scripts();
     let l = app.scripts_loaded().unwrap();
     let text = working_text(l);
     assert_eq!(written_of(&text), Some(l.map.as_str()));
