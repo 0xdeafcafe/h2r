@@ -474,7 +474,11 @@ impl Cx<'_, '_> {
     pub(super) fn tail(&mut self, r: &Row) {
         let ui = self.ui;
         let Some(row) = self.row.take() else { return };
-        let end = ui.cursor_screen_pos();
+        // The field's own line left the form's spacing after it: the row has
+        // the same room under the field as over it.
+        let (foot, cursor) = (ui.item_rect_max()[1], ui.cursor_screen_pos()[1]);
+        let spaced = (cursor - foot - ui.clone_style().item_spacing()[1]).abs() < 0.5;
+        let end = if spaced { foot + size::FORM_FIELD } else { cursor };
         let mut x = row.x + row.place.x + row.place.w + 8.0;
         let right = row.x + row.grid.avail;
         if let Some(chip) = r.chip {
@@ -511,7 +515,7 @@ impl Cx<'_, '_> {
         } else if hit.reset {
             self.reset_row(r, disc);
         }
-        crate::ui::kit::touch::end_at(ui, [row.x, end[1].max(row.control_y - size::FORM_FIELD + size::FORM_ROW)]);
+        crate::ui::kit::touch::end_at(ui, [row.x, end.max(row.control_y - size::FORM_FIELD + size::FORM_ROW)]);
     }
 
     /// Put the row's value back to the disc's, else to the saved one.

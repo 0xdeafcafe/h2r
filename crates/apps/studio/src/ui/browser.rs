@@ -318,8 +318,10 @@ impl Studio {
                 continue;
             }
             if chord.key == "Escape" && !app.shape_has_keys() && interact::page_escape(ui) && self.shell.step_out() {
-                interact::consume_escape();
-                continue;
+                interact::pane_escape(ui);
+                if !(world && self.viewport.hovered()) {
+                    continue;
+                }
             }
             // The right button is held: W, A, S, D, Q and E fly the camera.
             if self.viewport.looking() && shortcuts::flies(chord) {

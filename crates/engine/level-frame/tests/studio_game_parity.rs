@@ -232,6 +232,21 @@ fn one_look() -> std::sync::MutexGuard<'static, ()> {
     ONE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// The box the pixels that differ lie in, and the furthest one is off.
+fn whereabouts(a: &[u8], b: &[u8]) -> String {
+    let (mut from, mut to, mut most) = ([usize::MAX; 2], [0; 2], 0);
+    for (n, (a, b)) in a.chunks_exact(4).zip(b.chunks_exact(4)).enumerate() {
+        let off = (0..3).map(|i| a[i].abs_diff(b[i])).max().unwrap_or(0);
+        if off > 6 {
+            let at = [n % 640, n / 640];
+            from = [from[0].min(at[0]), from[1].min(at[1])];
+            to = [to[0].max(at[0]), to[1].max(at[1])];
+            most = most.max(off);
+        }
+    }
+    format!("from {from:?} to {to:?}, by {most} at most")
+}
+
 fn differing(a: &[u8], b: &[u8]) -> usize {
     a.chunks_exact(4).zip(b.chunks_exact(4)).filter(|(x, y)| x.iter().zip(*y).any(|(p, q)| p.abs_diff(*q) > 6)).count()
 }
@@ -393,7 +408,7 @@ fn dynamic_follows_the_sun_with_the_cascades_shadow() {
     let (low_game, low) = at([0.0, 30.0]);
     for (a, b, which) in [(&high_game, &high, "high"), (&low_game, &low, "low")] {
         let off = differing(a, b);
-        assert!(off <= total / 1000, "{which} sun: Studio's view and the game's frame differ in {off} of {total} pixels");
+        assert!(off <= total / 1000, "{which} sun: Studio's view and the game's frame differ in {off} of {total} pixels, {}", whereabouts(a, b));
     }
     let (shadowed, lit) = (centre_light(&high), centre_light(&low));
     assert!(lit > shadowed + 20, "the roof shadows the floor's centre under the high sun only: {shadowed} under it, {lit} beside it");

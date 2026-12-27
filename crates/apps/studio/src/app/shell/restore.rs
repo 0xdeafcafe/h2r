@@ -1455,6 +1455,7 @@ mod tests {
         original.open_page("history").unwrap();
         original.move_tab(Page::Link(LinkPage::History), 2);
         original.dispatch(Action::FocusDoc(tag));
+        assert_eq!(original.frame.chain.current().unwrap().lens, "bytes", "before the restart");
         let saved = original.restart_documents();
         let wanted = original.strip_pages();
 

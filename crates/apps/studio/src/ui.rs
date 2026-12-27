@@ -1055,16 +1055,19 @@ impl Studio {
                 self.shell.go(go);
                 return;
             }
-            // A focused pane gives the keyboard back to the document
-            // even when the pointer is over the level.
+            // A focused pane gives the keyboard back to the document,
+            // and the page still has the press: what is in hand or picked
+            // there is let go of. Over the level it is the tool's too.
             if interact::page_escape(ui)
                 && !self.popup_was_open
                 && !self.console.keyboard_active()
                 && !context.within(Context::Viewport)
                 && self.shell.step_out()
             {
-                interact::consume_escape();
-                return;
+                interact::pane_escape(ui);
+                if !(self.over_level && app.front_page() == crate::app::shell::Page::World) {
+                    return;
+                }
             }
         }
         // Edit mode has Cmd+R (loop cut): the console's command form

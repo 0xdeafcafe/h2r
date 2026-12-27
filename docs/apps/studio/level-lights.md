@@ -214,7 +214,9 @@ in the one picked.
 | One that was saved | The Rig screen's saved spots |
 | From the World view | What the World view looks at, once it has drawn the level |
 
-Until one is picked the light is the level's own: its first start. When that
+Until one is picked the light is Daylight on the Grid and Plain backdrops, so a
+dark level does not darken a model that is looked at by itself. With the Level
+backdrop it is the level's own: its first start. When that
 start gives an object less than half the light the level's best spot does, the
 best-lit start or camera point is it. How bright a spot is comes from the
 level's `gldf` rules over its floor, with no list by hand (`object_lights::own`).
