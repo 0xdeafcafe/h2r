@@ -161,6 +161,22 @@ mod tests {
     }
 
     #[test]
+    fn a_popup_keeps_its_page_context_and_owns_the_closing_press() {
+        use super::super::{begin_frame, enter_page, focused, with};
+        for page in pages() {
+            enter_page(page);
+            with(|s| s.focus = Some(Panel::Library));
+            begin_frame(false);
+            begin_frame(true);
+            assert_eq!(focused(), Some(Panel::Library), "{page:?}");
+            begin_frame(false);
+            assert!(with(|s| s.popup_held_keys), "{page:?}");
+            begin_frame(false);
+            assert!(!with(|s| s.popup_held_keys), "{page:?}");
+        }
+    }
+
+    #[test]
     fn changing_pages_cannot_paste_into_the_previous_document() {
         for page in pages() {
             let other = if page == Page::World { Page::Scripts } else { Page::World };

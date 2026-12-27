@@ -279,7 +279,8 @@ impl Studio {
             if chord.key == "Escape" && self.tags.panel.block_keys {
                 continue;
             }
-            if chord.key == "Escape" && !app.shape_has_keys() && !(world && self.viewport.hovered()) && self.shell.step_out() {
+            if chord.key == "Escape" && !app.shape_has_keys() && interact::page_escape(ui) && self.shell.step_out() {
+                interact::consume_escape();
                 continue;
             }
             // The right button is held: W, A, S, D, Q and E fly the camera.

@@ -2,7 +2,7 @@
 //! page's (docs/apps/studio/notices.md, "Settings"). A page's own choices stay
 //! on that page.
 
-use dear_imgui_rs::{Key, Ui};
+use dear_imgui_rs::Ui;
 
 use crate::app::App;
 use crate::app::notices::{KINDS, Kind};
@@ -10,7 +10,6 @@ use crate::app::shell::{LinkPage, Page};
 use crate::ui::kit::button::{Button, toggle};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::form::{self, Property};
-use crate::ui::kit::keys;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::end_at;
@@ -107,7 +106,7 @@ impl Screen for Settings {
 
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        if cx.focused && !keys::steering() && ui.is_key_pressed(Key::Escape) {
+        if cx.focused && crate::ui::interact::page_escape(ui) {
             cx.app.close_tool_page(LinkPage::Settings);
         }
         let mut turned = None;

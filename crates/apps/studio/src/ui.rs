@@ -1047,16 +1047,15 @@ impl Studio {
                 self.shell.go(go);
                 return;
             }
-            // Escape gives the keyboard back to the document, unless the
-            // pointer is over the level: there it is the tool's.
-            if ui.is_key_pressed_with_repeat(Key::Escape, false)
+            // A focused pane gives the keyboard back to the document
+            // even when the pointer is over the level.
+            if interact::page_escape(ui)
                 && !self.popup_was_open
-                && !ui.io().want_text_input()
                 && !self.console.keyboard_active()
                 && !context.within(Context::Viewport)
-                && !(self.over_level && app.front_page() == crate::app::shell::Page::World)
                 && self.shell.step_out()
             {
+                interact::consume_escape();
                 return;
             }
         }

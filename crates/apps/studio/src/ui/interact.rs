@@ -117,6 +117,8 @@ pub(crate) struct ReviewAsk {
 
 #[derive(Default)]
 struct State {
+    popup: bool,
+    popup_held_keys: bool,
     tab: Option<(usize, u32, usize)>,
     row_copy: Option<String>,
     page: Option<crate::app::shell::Page>,
@@ -172,6 +174,8 @@ fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
 /// panel's.
 pub(crate) fn begin_frame(popup: bool) {
     with(|s| {
+        s.popup_held_keys = s.popup || popup;
+        s.popup = popup;
         s.row_copy = None;
         if popup {
             s.tab = None;
@@ -239,6 +243,23 @@ pub(crate) fn text_active(ui: &Ui) -> bool {
         let ctx = unsafe { &*sys::igGetCurrentContext() };
         ctx.ActiveId != 0 && ctx.ActiveId == ctx.InputTextState.ID
     })
+}
+
+/// Escape stops at the innermost owner, even if a popup closed during
+/// NewFrame or a field let go of its active ID on this press.
+pub(crate) fn page_escape(ui: &Ui) -> bool {
+    ui.is_key_pressed_with_repeat(Key::Escape, false)
+        && !with(|s| s.popup_held_keys)
+        && !text_active(ui) && !ui.is_any_item_active()
+        && !crate::ui::kit::keys::steering()
+        && !ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP)
+}
+
+pub(crate) fn consume_escape() {
+    // SAFETY: called on the UI thread in the frame that handled Escape.
+    unsafe {
+        sys::igSetKeyOwner(Key::Escape as sys::ImGuiKey, 1, sys::ImGuiInputFlags_LockUntilRelease as sys::ImGuiInputFlags);
+    }
 }
 
 /// A document's last field cannot own keys on the page just opened.
