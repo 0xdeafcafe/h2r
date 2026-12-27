@@ -239,6 +239,8 @@ A converted level (from the store) has its own layer: the Halo 1 import writes a
 
 The renderer reads `sky_clouds::get` every frame: the layer in force with the session's `clouds.*` overrides over it.
 
+**The shaders live.** `clouds.wgsl` and `clouds_make.wgsl` saved in the render overrides folder take the build's place in the running game ([hot-iteration.md](../../../platform/hot-render/hot-iteration.md), "Native shader requests").
+
 **In the package.** `content/sky/package.toml` lists each layer as a `tag` item at `tag = 'sky\clouds'` (the world at `'sky\world'`), its `maps` the maps that take it, so a map is in at most one item of each group (a path the map already has stops the build). Tag items change the map, so they have sim scope and the maps they name are built with them ([tag-workspace.md](../../../tools/workspace/tag-workspace.md)). A source is `tags/<name>.clds.yaml`:
 
 ```yaml

@@ -1,6 +1,6 @@
 # Hot iteration: live tag edits and a hot host renderer
 
-Status: Partly built. The watched directory supports translated WGSL programs. The agent API also provides shader parameters, pass toggles, program dumps and journalled tag edits. See [What is left](#what-is-left).
+Status: Partly built. The watched directory supports translated WGSL programs and the native cloud shaders. The agent API also provides shader parameters, pass toggles, program dumps and journalled tag edits. See [What is left](#what-is-left).
 Code: `crates/extensions/agent/src/hot.rs`, `crates/extensions/agent-proto/src/hot.rs`, `crates/platform/hot-render/src/lib.rs`. Tests: `crates/extensions/agent/src/hot/tests.rs`, `crates/platform/hot-render/src/tests.rs`.
 Switch: none.
 
@@ -38,9 +38,27 @@ reloading host render code as a dylib:
 
 ### Native shader requests
 
-A native pass can register a WGSL filename with `Hub::declare_native_shader`.
-No game pass registers one. The hub tests exercise the request and validation
-cycle with a sample filename.
+A native pass registers a WGSL filename with `Hub::declare_native_shader`,
+through `native_render::native_reload` (`FILES`, `Watched`):
+
+| File in the folder | Replaces | Seen |
+|---|---|---|
+| `clouds.wgsl` | the cloud passes: march, resolve, shafts, composite | next frame, the history dropped |
+| `clouds_make.wgsl` | the passes that make the shape, detail and weather noise | next frame, the noise made again |
+
+```sh
+cp crates/engine/native-render/src/clouds.wgsl ~/Library/Caches/h2recomp/render-overrides/
+# edit the copy; each save draws. Whether it was taken, and why not:
+h2 agent render.overrides
+rm ~/Library/Caches/h2recomp/render-overrides/clouds.wgsl   # the build's own again
+```
+
+The file is the repository's own, whole. `clouds_noise.wgsl` is put ahead of
+it, as in the build. It may bind no more than the pass does, at the same types
+and sizes (`hot_render::iface::check`), and the GPU must take its pipelines.
+A constant with a twin in `clouds.rs` changes in the shader alone, so what the
+host works out from the layer (`fine_step`, `density_of`) stays the build's.
+A file left in the folder is taken at every start until it is removed.
 
 The pass reads the latest request with `Hub::native_candidate` and reports
 validation at a frame boundary with `Hub::report_native`. A newer request

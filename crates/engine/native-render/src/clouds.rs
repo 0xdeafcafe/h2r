@@ -135,12 +135,27 @@ const IDENTITY: Mat4 = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1
 
 /// The render module: the shared noise, then the passes.
 pub fn render_source() -> String {
-    format!("{}\n{}", include_str!("clouds_noise.wgsl"), include_str!("clouds.wgsl"))
+    render_module(None)
+}
+
+/// The files that take the place of the render and the noise-making passes'
+/// own shaders in the running game ([`crate::native_reload`]).
+pub const RENDER_FILE: &str = "clouds.wgsl";
+pub const MAKE_FILE: &str = "clouds_make.wgsl";
+
+/// [`render_source`] with `text` for `clouds.wgsl`, the build's with none.
+fn render_module(text: Option<&str>) -> String {
+    format!("{}\n{}", include_str!("clouds_noise.wgsl"), text.unwrap_or(include_str!("clouds.wgsl")))
+}
+
+/// [`make_source`] with `text` for `clouds_make.wgsl`, the build's with none.
+fn make_module(text: Option<&str>) -> String {
+    format!("{}\n{}", include_str!("clouds_noise.wgsl"), text.unwrap_or(include_str!("clouds_make.wgsl")))
 }
 
 /// The noise-making module: the shared noise, then the compute passes.
 pub fn make_source() -> String {
-    format!("{}\n{}", include_str!("clouds_noise.wgsl"), include_str!("clouds_make.wgsl"))
+    make_module(None)
 }
 
 /// The sky cube's numbers' module ([`SkyCube::finish`]).
@@ -1907,17 +1922,13 @@ pub struct Clouds {
     /// Each level of the shape and the detail volumes alone, as the
     /// compute passes write them.
     levels: [Vec<wgpu::TextureView>; 2],
-    make: [wgpu::ComputePipeline; 3],
-    down: wgpu::ComputePipeline,
+    make: Makers,
     made: bool,
     inputs: wgpu::BindGroupLayout,
     pair: wgpu::BindGroupLayout,
-    march: wgpu::RenderPipeline,
-    resolve: wgpu::RenderPipeline,
-    /// The shafts' source into the march's colour (`fs_shaft_source`).
-    shaft_source: wgpu::RenderPipeline,
-    shafts: wgpu::RenderPipeline,
-    composite: wgpu::RenderPipeline,
+    pipes: Pipes,
+    /// The shaders' files in the running game.
+    watched: [crate::native_reload::Watched; 2],
     tile: wgpu::Sampler,
     edge: wgpu::Sampler,
     sized: Option<Sized>,
@@ -1936,6 +1947,99 @@ pub struct Clouds {
     /// The inputs groups made, by the depth texture and sky cube view
     /// they bind with the depth view made for them; the last few kept.
     inputs_groups: Vec<((wgpu::Texture, wgpu::TextureView, wgpu::TextureView), (wgpu::TextureView, wgpu::BindGroup))>,
+}
+
+/// The passes' pipelines, of one module ([`render_source`]).
+struct Pipes {
+    march: wgpu::RenderPipeline,
+    resolve: wgpu::RenderPipeline,
+    /// The shafts' source into the march's colour (`fs_shaft_source`).
+    shaft_source: wgpu::RenderPipeline,
+    shafts: wgpu::RenderPipeline,
+    composite: wgpu::RenderPipeline,
+}
+
+/// The noise's pipelines, of one module ([`make_source`]): the shape, the
+/// detail and the weather, and a volume's next level.
+struct Makers {
+    first: [wgpu::ComputePipeline; 3],
+    down: wgpu::ComputePipeline,
+}
+
+impl Makers {
+    fn new(device: &wgpu::Device, source: &str) -> Self {
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("Clouds noise"),
+            source: wgpu::ShaderSource::Wgsl(source.into()),
+        });
+        let compute = |entry: &str| {
+            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some(entry),
+                layout: None,
+                module: &module,
+                entry_point: Some(entry),
+                compilation_options: Default::default(),
+                cache: None,
+            })
+        };
+        Self { first: ["cs_shape", "cs_detail", "cs_weather"].map(compute), down: compute("cs_down") }
+    }
+}
+
+impl Pipes {
+    fn new(device: &wgpu::Device, inputs: &wgpu::BindGroupLayout, pair: &wgpu::BindGroupLayout, source: &str) -> Self {
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("Clouds"),
+            source: wgpu::ShaderSource::Wgsl(source.into()),
+        });
+        let layout = |label: &str, groups: &[Option<&wgpu::BindGroupLayout>]| {
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some(label), bind_group_layouts: groups, immediate_size: 0 })
+        };
+        // The march reads the scene's colour (the sky behind the cloud) as
+        // the pair's first texture.
+        let march_layout = layout("Clouds march", &[Some(inputs), Some(pair)]);
+        let pair_layout = layout("Clouds resolve", &[Some(inputs), Some(pair)]);
+        let pipe = |label: &str, layout: &wgpu::PipelineLayout, entry: &str, targets: &[Option<wgpu::ColorTargetState>]| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(layout),
+                vertex: wgpu::VertexState { module: &module, entry_point: Some("vs"), buffers: &[], compilation_options: Default::default() },
+                fragment: Some(wgpu::FragmentState { module: &module, entry_point: Some(entry), compilation_options: Default::default(), targets }),
+                primitive: Default::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let plain = |format| Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL });
+        // Over the scene: scene * transmittance + scattered light; the
+        // scene's alpha is kept.
+        let over = wgpu::BlendState {
+            color: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::One,
+                dst_factor: wgpu::BlendFactor::SrcAlpha,
+                operation: wgpu::BlendOperation::Add,
+            },
+            alpha: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::Zero,
+                dst_factor: wgpu::BlendFactor::One,
+                operation: wgpu::BlendOperation::Add,
+            },
+        };
+        Self {
+            march: pipe("Clouds march", &march_layout, "fs_march", &[plain(CLOUD_FORMAT), plain(FRONT_FORMAT)]),
+            resolve: pipe("Clouds resolve", &pair_layout, "fs_resolve", &[plain(CLOUD_FORMAT)]),
+            shaft_source: pipe("Clouds shaft source", &pair_layout, "fs_shaft_source", &[plain(CLOUD_FORMAT)]),
+            shafts: pipe("Clouds shafts", &pair_layout, "fs_shafts", &[plain(SHAFT_FORMAT)]),
+            composite: pipe(
+                "Clouds composite",
+                &pair_layout,
+                "fs_composite",
+                &[Some(wgpu::ColorTargetState { format: COLOUR_FORMAT, blend: Some(over), write_mask: wgpu::ColorWrites::ALL })],
+            ),
+        }
+    }
 }
 
 /// Inputs groups [`Clouds`] keeps: a view's depth, with and without the
@@ -2080,26 +2184,6 @@ impl Clouds {
                 .collect::<Vec<_>>()
         };
         let levels = [level_views(&noise[0], SHAPE_MIPS), level_views(&noise[1], DETAIL_MIPS)];
-        let make_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("Clouds noise"),
-            source: wgpu::ShaderSource::Wgsl(make_source().into()),
-        });
-        let compute = |entry: &str| {
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some(entry),
-                layout: None,
-                module: &make_module,
-                entry_point: Some(entry),
-                compilation_options: Default::default(),
-                cache: None,
-            })
-        };
-        let make = ["cs_shape", "cs_detail", "cs_weather"].map(compute);
-        let down = compute("cs_down");
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("Clouds"),
-            source: wgpu::ShaderSource::Wgsl(render_source().into()),
-        });
         let filtering = || wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering);
         let inputs = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("Clouds inputs"),
@@ -2167,41 +2251,6 @@ impl Clouds {
                 entry(3, sampled(wgpu::TextureViewDimension::D2, true)),
             ],
         });
-        let layout = |label: &str, groups: &[Option<&wgpu::BindGroupLayout>]| {
-            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some(label), bind_group_layouts: groups, immediate_size: 0 })
-        };
-        // The march reads the scene's colour (the sky behind the cloud) as
-        // the pair's first texture.
-        let march_layout = layout("Clouds march", &[Some(&inputs), Some(&pair)]);
-        let pair_layout = layout("Clouds resolve", &[Some(&inputs), Some(&pair)]);
-        let pipe = |label: &str, layout: &wgpu::PipelineLayout, entry: &str, targets: &[Option<wgpu::ColorTargetState>]| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(layout),
-                vertex: wgpu::VertexState { module: &module, entry_point: Some("vs"), buffers: &[], compilation_options: Default::default() },
-                fragment: Some(wgpu::FragmentState { module: &module, entry_point: Some(entry), compilation_options: Default::default(), targets }),
-                primitive: Default::default(),
-                depth_stencil: None,
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            })
-        };
-        let plain = |format| Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL });
-        // Over the scene: scene * transmittance + scattered light; the
-        // scene's alpha is kept.
-        let over = wgpu::BlendState {
-            color: wgpu::BlendComponent {
-                src_factor: wgpu::BlendFactor::One,
-                dst_factor: wgpu::BlendFactor::SrcAlpha,
-                operation: wgpu::BlendOperation::Add,
-            },
-            alpha: wgpu::BlendComponent {
-                src_factor: wgpu::BlendFactor::Zero,
-                dst_factor: wgpu::BlendFactor::One,
-                operation: wgpu::BlendOperation::Add,
-            },
-        };
         let sampler = |label: &str, mode: wgpu::AddressMode| {
             device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some(label),
@@ -2216,24 +2265,15 @@ impl Clouds {
             })
         };
         Self {
-            march: pipe("Clouds march", &march_layout, "fs_march", &[plain(CLOUD_FORMAT), plain(FRONT_FORMAT)]),
-            resolve: pipe("Clouds resolve", &pair_layout, "fs_resolve", &[plain(CLOUD_FORMAT)]),
-            shaft_source: pipe("Clouds shaft source", &pair_layout, "fs_shaft_source", &[plain(CLOUD_FORMAT)]),
-            shafts: pipe("Clouds shafts", &pair_layout, "fs_shafts", &[plain(SHAFT_FORMAT)]),
-            composite: pipe(
-                "Clouds composite",
-                &pair_layout,
-                "fs_composite",
-                &[Some(wgpu::ColorTargetState { format: COLOUR_FORMAT, blend: Some(over), write_mask: wgpu::ColorWrites::ALL })],
-            ),
             tile: sampler("Clouds tile", wgpu::AddressMode::Repeat),
             edge: sampler("Clouds edge", wgpu::AddressMode::ClampToEdge),
             noise,
             noise_views,
             levels,
-            make,
-            down,
+            make: Makers::new(device, &make_source()),
             made: false,
+            pipes: Pipes::new(device, &inputs, &pair, &render_source()),
+            watched: [RENDER_FILE, MAKE_FILE].map(crate::native_reload::Watched::new),
             inputs,
             pair,
             sized: None,
@@ -2261,7 +2301,7 @@ impl Clouds {
         if self.made {
             return 0;
         }
-        for (i, pipeline) in self.make.iter().enumerate() {
+        for (i, pipeline) in self.make.first.iter().enumerate() {
             // The first level alone: a storage binding is one level.
             let first = if i < 2 { &self.levels[i][0] } else { &self.noise_views[i] };
             let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -2284,14 +2324,14 @@ impl Clouds {
             pass.dispatch_workgroups(gx, gy, gz);
         }
         // Each volume's levels, each the mean of the one above.
-        let layout = self.down.get_bind_group_layout(0);
+        let layout = self.make.down.get_bind_group_layout(0);
         for (volume, levels) in self.levels.iter().enumerate() {
             let size = self.noise[volume].size().width;
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("Clouds noise levels"),
                 timestamp_writes: gfx::timing::pass_stamps("Clouds noise levels").compute(),
             });
-            pass.set_pipeline(&self.down);
+            pass.set_pipeline(&self.make.down);
             for (level, pair) in levels.windows(2).enumerate() {
                 let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("Clouds noise level"),
@@ -2365,6 +2405,32 @@ impl Clouds {
         self.sized.as_mut().expect("sized above")
     }
 
+    /// Takes the shaders saved in the overrides folder since the last frame
+    /// ([`crate::native_reload`]): the passes' and the noise's, which is then
+    /// made again. The history goes, as it holds the last shader's clouds.
+    fn reload(&mut self, device: &wgpu::Device) {
+        let hub = hot_render::global();
+        let [render, make] = &mut self.watched;
+        let (inputs, pair) = (&self.inputs, &self.pair);
+        let pipes = render.take(hub, render_module, |source| {
+            gfx::program::validated_resource(device, || Pipes::new(device, inputs, pair, source))
+        });
+        let makers = make.take(hub, make_module, |source| {
+            gfx::program::validated_resource(device, || Makers::new(device, source))
+        });
+        if pipes.is_none() && makers.is_none() {
+            return;
+        }
+        if let Some(pipes) = pipes {
+            self.pipes = pipes;
+        }
+        if let Some(makers) = makers {
+            self.make = makers;
+            self.made = false;
+        }
+        self.forget();
+    }
+
     /// Forgets the history: the next frame resolves from its own march alone
     /// (a cut, a map load).
     pub fn forget(&mut self) {
@@ -2413,6 +2479,7 @@ impl Clouds {
             return 0;
         }
         let device = uploads.device;
+        self.reload(device);
         let mut passes = self.make_noise(&mut *uploads.encoder, device);
         self.sized(device, scene_size, march_scale(look));
         let sized = self.sized.as_mut().expect("sized above");
@@ -2512,7 +2579,7 @@ impl Clouds {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&self.march);
+            pass.set_pipeline(&self.pipes.march);
             pass.set_bind_group(0, &inputs, &[]);
             pass.set_bind_group(1, group, &[]);
             pass.draw(0..3, 0..1);
@@ -2527,7 +2594,7 @@ impl Clouds {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&self.resolve);
+            pass.set_pipeline(&self.pipes.resolve);
             pass.set_bind_group(0, &inputs, &[]);
             pass.set_bind_group(1, group, &[]);
             pass.draw(0..3, 0..1);
@@ -2545,7 +2612,7 @@ impl Clouds {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&self.shaft_source);
+            pass.set_pipeline(&self.pipes.shaft_source);
             pass.set_bind_group(0, &inputs, &[]);
             pass.set_bind_group(1, group, &[]);
             pass.draw(0..3, 0..1);
@@ -2562,7 +2629,7 @@ impl Clouds {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&self.shafts);
+            pass.set_pipeline(&self.pipes.shafts);
             pass.set_bind_group(0, &inputs, &[]);
             pass.set_bind_group(1, group, &[]);
             pass.draw(0..3, 0..1);
@@ -2577,7 +2644,7 @@ impl Clouds {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&self.composite);
+            pass.set_pipeline(&self.pipes.composite);
             pass.set_bind_group(0, &inputs, &[]);
             pass.set_bind_group(1, group, &[]);
             pass.set_scissor_rect(x0, y0, x1 - x0, y1 - y0);
