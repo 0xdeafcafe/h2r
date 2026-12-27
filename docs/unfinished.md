@@ -156,6 +156,7 @@ tables; this page does not copy them.
 | Wide geometry | store, loader, renderer, twin writer | [wide-geometry.md](engine/wide-geometry.md) |
 | Fast start | opt-in, without direct calls or native floating point | [cranelift-tier.md](recompiler/clif/cranelift-tier.md) |
 | WebAssembly | passes fixtures, no run of the retail image | [wasm-tier.md](recompiler/wasmgen/wasm-tier.md) |
+| Clearing some of the colour channels (`native_render::masked_clear`) | wrong on software Vulkan (Mesa's, on the build machines): `a_clear_of_some_colour_channels_writes_only_those` in `crates/engine/native-render/tests/world_layers_gpu/frame_graph.rs` fails there at "red and green". The ocean's alpha clear (`0x0003c515`) is drawn by it. The cause is not known | [native-renderer.md](engine/native-render/native-renderer.md) |
 
 #### Engine refactor: what is ready and waits on `crates/apps/boot`
 
