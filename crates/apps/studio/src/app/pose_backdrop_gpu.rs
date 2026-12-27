@@ -31,7 +31,7 @@ use std::sync::Mutex;
 use frame_types::RenderCamera;
 use scenario_edit::geometry::Camera;
 
-use super::pose_background::{Background, Kind};
+use super::pose_background::{Background, Kind, grid};
 
 const WGSL: &str = r"
 struct U {
@@ -54,6 +54,10 @@ struct U {
     contact: vec4<f32>,
     // their radius, each one's strength (0: none)
     contact_k: vec4<f32>,
+    // step in world units, width in pixels, strength
+    fine: vec4<f32>, major: vec4<f32>,
+    // floor tint, horizon glow and its falloff
+    tint: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var colour: texture_2d<f32>;
@@ -83,18 +87,18 @@ fn grid(px: vec2<f32>) -> vec3<f32> {
         + u.up.xyz * ((ndc.y + u.shift.y) * u.lens.y));
     let t = (u.eye.z - u.kind.w) / max(-ray.z, 0.00001);
     let p = u.eye.xy + ray.xy * t;
-    let fine = grid_lines(p, 1.0, 0.82);
-    let major = grid_lines(p, 10.0, 1.05);
+    let fine = grid_lines(p, u.fine.x, u.fine.y);
+    let major = grid_lines(p, u.major.x, u.major.y);
     let range = u.contact_k.w;
     let fade = (1.0 - smoothstep(range * 0.18, range, t)) * smoothstep(0.0, 0.10, -ray.z);
-    let glow = exp(-abs(ray.z) * 11.0) * 0.065;
+    let glow = exp(-abs(ray.z) * u.tint.z) * u.tint.y;
     let sky = u.wall.rgb + glow * u.floor.rgb;
     let q = p - u.shadow_at.xy;
     let along = dot(q, u.shadow_dir.xy);
     let across = dot(q, vec2<f32>(-u.shadow_dir.y, u.shadow_dir.x));
     let r = length(vec2<f32>(along, across) / max(u.shadow_at.zw, vec2<f32>(0.0001)));
     let contact = u.kind.z * (1.0 - smoothstep(0.15, 1.2, r));
-    let floor = sky + u.floor.rgb * (0.023 + fade * (fine * 0.19 + major * 0.28));
+    let floor = sky + u.floor.rgb * (u.tint.x + fade * (fine * u.fine.z + major * u.major.z));
     return mix(sky, floor * (1.0 - contact), smoothstep(0.0, 0.045, -ray.z) * select(0.0, 1.0, t > 0.0));
 }
 
@@ -337,7 +341,7 @@ pub struct Scene {
 }
 
 /// The uniform block, as the shader reads it.
-fn uniforms(background: &Background, scene: &Scene, size: [u32; 2]) -> [[f32; 4]; 14] {
+fn uniforms(background: &Background, scene: &Scene, size: [u32; 2]) -> [[f32; 4]; 17] {
     let view = &scene.view;
     // The view's own basis and lens (`RenderCamera::ray`): the ray through
     // NDC (x, y) is forward + right (x + dx) / xs + up (y + dy) / ys.
@@ -377,6 +381,9 @@ fn uniforms(background: &Background, scene: &Scene, size: [u32; 2]) -> [[f32; 4]
         [dx, dy, 0.0, 0.0],
         [sole(0)[0], sole(0)[1], sole(1)[0], sole(1)[1]],
         [contact_radius(scene), sole(0)[2], sole(1)[2], (view.far * 0.25).clamp(135.0, 450.0)],
+        [grid::FINE.step, grid::FINE.width, grid::FINE.strength, 0.0],
+        [grid::MAJOR.step, grid::MAJOR.width, grid::MAJOR.strength, 0.0],
+        [grid::FLOOR, grid::GLOW, grid::FALLOFF, 0.0],
     ]
 }
 
