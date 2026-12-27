@@ -127,7 +127,7 @@ struct State {
     popup: bool,
     popup_held_keys: bool,
     /// The frame a pane gave the keyboard back on Escape.
-    pane_escape: Option<i32>,
+    pane_escape: Option<usize>,
     tab: Option<(usize, u32, usize)>,
     row_copy: Option<String>,
     editor_clip_key: bool,
@@ -263,16 +263,19 @@ pub(crate) fn text_active(ui: &Ui) -> bool {
     })
 }
 
-/// Whether Escape may close the page: it stops at the innermost owner
-/// first, a pane with the keyboard among them, even if a popup closed during
-/// NewFrame or a field let go of its active ID on this press.
-pub(crate) fn page_escape(ui: &Ui) -> bool {
+/// Whether Escape reaches the page's current edit or selection. A pane
+/// giving focus back leaves the same press available here.
+pub(crate) fn edit_escape(ui: &Ui) -> bool {
     ui.is_key_pressed_with_repeat(Key::Escape, false)
         && !with(|s| s.popup_held_keys)
-        && with(|s| s.pane_escape) != Some(ui.frame_count())
         && !text_active(ui) && !ui.is_any_item_active()
         && !crate::ui::kit::keys::steering()
         && !ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP)
+}
+
+/// Closing a document requires the document to have the keyboard.
+pub(crate) fn page_escape(ui: &Ui) -> bool {
+    edit_escape(ui) && with(|s| s.pane_escape) != Some(ui.frame_count())
 }
 
 /// A pane gave the keyboard back on this press.
@@ -866,6 +869,32 @@ mod tests {
         assert!(dragged().is_some(), "the frame it is let go in");
         begin_frame(false);
         assert_eq!(dragged(), None);
+    }
+
+    #[cfg(feature = "native")]
+    #[test]
+    fn returning_from_a_pane_leaves_escape_for_the_edit_but_not_page_close() {
+        use crate::headless::{Headless, ONE_CONTEXT};
+
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([640.0, 360.0], 1.0) else { return };
+        with(|s| *s = State::default());
+        h.draw(|ui| crate::ui::kit::begin_frame(ui)).unwrap();
+        h.hold(Key::Escape, true);
+        h.draw(|ui| {
+            crate::ui::kit::begin_frame(ui);
+            assert!(page_escape(ui));
+            pane_escape(ui);
+            assert!(edit_escape(ui));
+            assert!(!page_escape(ui));
+        }).unwrap();
+        h.hold(Key::Escape, false);
+        h.draw(|ui| crate::ui::kit::begin_frame(ui)).unwrap();
+        h.hold(Key::Escape, true);
+        h.draw(|ui| {
+            crate::ui::kit::begin_frame(ui);
+            assert!(page_escape(ui));
+        }).unwrap();
     }
 
     #[test]

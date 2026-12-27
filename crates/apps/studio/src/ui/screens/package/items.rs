@@ -263,7 +263,7 @@ impl Cards {
                 }
             }
         }
-        if cx.focused && crate::ui::interact::page_escape(ui) {
+        if cx.focused && crate::ui::interact::edit_escape(ui) {
             self.picked.clear();
         }
     }
