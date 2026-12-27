@@ -195,6 +195,7 @@ fn a_raw_patch_and_its_source_round_trip_bit_for_bit() {
         raw: Some(RawOp {
             image: Some(0),
             source: source_path(&name_of(tag)),
+            inputs: vec!["sources/crate_diffuse.copy1.png".into()],
             was: Some("9b1e".into()),
         }),
         new: None,

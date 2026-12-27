@@ -335,6 +335,44 @@ fn a_painted_corner_changes_only_its_blocks_and_their_mips() {
 }
 
 #[test]
+fn a_level_painted_by_hand_is_stored_as_it_is_and_the_others_as_made() {
+    let red = [255, 0, 0, 255];
+    for (format, flags) in [(PixelFormat::Argb8888, SWZ), (PixelFormat::Dxt1, DXT)] {
+        let img = image(format, TagKind::D2, [16, 8, 1], 4, flags, 1);
+        let rgba = [40, 80, 120, 255].repeat(16 * 8);
+        let data = [rgba.as_slice()];
+        let own = red.repeat(4 * 2);
+        let mine = Painted {
+            level: 2,
+            width: 4,
+            height: 2,
+            rgba: &own,
+        };
+        let made = decode(&img, 0, &encode_lod(&img, 0, &planes(&img, &data)).unwrap());
+        let with = encode_lod_painted(&img, 0, &planes(&img, &data), &[mine]).unwrap();
+        let with = decode(&img, 0, &with);
+        for (n, (a, b)) in made.iter().zip(&with).enumerate() {
+            if n == 2 {
+                assert!(b.rgba.chunks_exact(4).all(|p| p == red), "{format:?}");
+            } else {
+                assert_eq!(a, b, "{format:?} level {n}");
+            }
+        }
+        // A chain that begins farther on has the level too.
+        let far = encode_lod_painted(&img, 1, &planes(&img, &data), &[mine]).unwrap();
+        assert_eq!(decode(&img, 1, &far)[1].rgba, with[2].rgba);
+        let wrong = Painted { level: 1, ..mine };
+        let why = encode_lod_painted(&img, 0, &planes(&img, &data), &[wrong]).unwrap_err();
+        assert!(why.to_string().contains("it is 8x4"), "{why}");
+    }
+    let (w, h, px) = made_level(16, 8, &gradient(16, 8), 1);
+    let img = image(PixelFormat::Argb8888, TagKind::D2, [16, 8, 1], 4, SWZ, 1);
+    let whole = gradient(16, 8);
+    let stored = encode_lod(&img, 0, &planes(&img, &[&whole])).unwrap();
+    assert_eq!((w, h, &px), (8, 4, &decode(&img, 0, &stored)[1].rgba));
+}
+
+#[test]
 fn a_painted_texel_of_a_swizzled_image_changes_only_its_texels() {
     let img = image(PixelFormat::Argb8888, TagKind::D2, [16, 16, 1], 4, SWZ, 1);
     let mut px = gradient(16, 16);

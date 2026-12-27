@@ -302,6 +302,7 @@ impl App {
                 raw: Some(RawOp {
                     image: None,
                     source: names[0].clone(),
+                    inputs: Vec::new(),
                     was: None,
                 }),
                 new: None,

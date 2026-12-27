@@ -158,6 +158,7 @@ mod level_item;
 mod creatures_item;
 pub mod colours;
 pub mod stored_colours;
+pub mod stored_picture;
 mod plants_item;
 mod structures;
 pub mod level_sandbox;
@@ -275,7 +276,7 @@ pub use modes::{hopper_fragments, script_registry};
 pub use primitives::primitives;
 pub use layer::Layered;
 pub use load::{
-    Finding, LoadError, MAX_FILE_BYTES, added_tag, check_package, check_set, forbidden_files,
+    Finding, LoadError, MAX_FILE_BYTES, added_tag, check_package, check_set, forbidden_files, painted_tag,
     lock_findings, read_lock, store_findings,
 };
 pub use maps::{

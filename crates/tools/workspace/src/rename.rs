@@ -136,7 +136,7 @@ pub fn rename_picture(dir: &Path, index: usize, to: &str) -> Result<Renamed, Imp
     };
     let text = |bytes: Vec<u8>, file: &str| String::from_utf8(bytes).map_err(|_| Failed(format!("{file} is not text")));
     let mut manifest = Manifest::from_toml(&text(read(MANIFEST_FILE)?, MANIFEST_FILE)?).map_err(|e| Failed(e.to_string()))?;
-    let item = manifest.items.get(index).filter(|i| i.kind == Kind::Bitmap && i.replaces.is_none());
+    let item = manifest.items.get(index).filter(|i| i.kind == Kind::Bitmap && i.replaces.is_none() && i.like.is_none());
     let (item, from, source) = item
         .and_then(|i| Some((i.clone(), i.tag.clone()?, i.source.clone()?)))
         .ok_or_else(|| Refused(format!("item {index} is no picture of the package's own")))?;

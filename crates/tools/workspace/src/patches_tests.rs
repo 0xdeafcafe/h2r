@@ -123,6 +123,7 @@ fn a_patch_is_one_op_with_a_tag_and_a_plain_id() {
         raw: Some(patches::RawOp {
             image: None,
             source: "sources/a.png".into(),
+            inputs: Vec::new(),
             was: None,
         }),
         ..patch("p-0003", Maps::default())
@@ -323,6 +324,7 @@ fn a_raw_scoped_to_some_maps_lowers_to_an_item_for_those_maps_only() {
         raw: Some(patches::RawOp {
             image: Some(0),
             source: "sources/crate_diffuse.png".into(),
+            inputs: vec!["sources/crate_diffuse.copy2.png".into()],
             was: Some("9b".repeat(32)),
         }),
         new: None,
@@ -335,6 +337,9 @@ fn a_raw_scoped_to_some_maps_lowers_to_an_item_for_those_maps_only() {
     assert_eq!(item.tag.as_deref(), Some("objects\\gear\\crate_diffuse"));
     assert_eq!(item.replaces.as_deref(), Some("9b".repeat(32).as_str()));
     assert_eq!(item.source.as_deref(), Some("sources/crate_diffuse.png"));
+    assert_eq!((item.like, item.inputs.len()), (Some(0), 1));
+    assert!(crate::added_tag(item).is_none(), "it is the map's bitmap, painted");
+    assert_eq!(crate::painted_tag(item), Some(bitmap));
     assert!(!is_derived(item), "a raw's source is the author's file");
     assert!(lowered.files.is_empty());
     assert!(receipt.maps.contains_key("lockout"));
