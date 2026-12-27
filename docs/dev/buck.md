@@ -149,15 +149,15 @@ the workflow (`BUCK2_TAG`, `BUCK2_SHA256`, installed by
 nixpkgs commit pinned there (`DEVENV_NIXPKGS`, installed by
 `scripts/ci/install-devenv.sh`). That commit's devenv is the version
 `devenv.yaml` requires and is prebuilt in cache.nixos.org; the install never
-compiles, so a commit without a prebuilt one fails at once. Bump it with
+compiles. It tries the pinned download up to three times. Bump it with
 `require_version`. Two jobs:
 
 - `rules`, on every push to `master`, pull requests and manual dispatches,
   runs `go -C scripts/buck run . update --check` and `git diff
   --exit-code`, so a Cargo change without its regenerated `BUCK` files and
   `build/third-party/rust/` fails.
-- `build`, every six hours on `master`'s head, on pull requests and
-  manual dispatches, runs `buck2 build -c build_mode.mode=release //crates/apps/cli:h2
+- `build` follows a successful rules check on scheduled runs, pull
+  requests and manual dispatches. It runs `buck2 build -c build_mode.mode=release //crates/apps/cli:h2
   //crates/apps/h2-tools:h2-tools`, the Linux and SteamOS desktop binary
   and the tools it runs ([linux.md](../apps/app/linux.md),
   [cli-tools.md](../apps/h2-tools/cli-tools.md)).

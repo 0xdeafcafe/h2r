@@ -285,8 +285,8 @@ VPN & Device Management.
 ## CI
 
 [The iOS workflow](../../../.github/workflows/ios.yml) runs on `macos-latest`
-every six hours on `master`'s head, for pull requests and manual
-dispatches. It builds
+on demand and through [CI](../cli/building.md#ci) for pull requests
+and scheduled checks. It builds
 `libh2host.a` for `aarch64-apple-ios` as `ship/platform/apple/build.sh` does
 (`-Zbuild-std` on the pinned compiler) and type-checks the Swift host
 (`ship/platform/ios/H2iOS` and `ship/platform/apple/*.swift`) against the
