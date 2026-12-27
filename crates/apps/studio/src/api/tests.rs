@@ -786,13 +786,30 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         m::VOICE_NEWLINE_WRITE
         | m::VOICE_NEWLINE_OFFER
         | m::VOICE_NEWLINE_PICK
+        | m::VOICE_NEWLINE_SET
         | m::VOICE_NEWLINE_GENERATE
+        | m::VOICE_NEWLINE_SAY_ALL
         | m::VOICE_NEWLINE_BATCH
         | m::VOICE_NEWLINE_DISCARD => super::voice_newline::test_draft(app, false),
         m::VOICE_NEWLINE_STATUS | m::VOICE_NEWLINE_PLAY | m::VOICE_NEWLINE_KEEP => {
             // A draft of Cortana's with a take, and a package for it.
             super::voice_newline::test_draft(app, true);
         }
+        m::VOICE_READ => {
+            super::voice_clone::test_setup(app, false, false);
+        }
+        m::VOICE_STATE
+        | m::VOICE_LISTEN
+        | m::VOICE_STOP
+        | m::VOICE_LINES
+        | m::VOICE_LINE_PLAY
+        | m::VOICE_COMPARE
+        | m::VOICE_MADE_OPEN
+        | m::VOICE_MADE_REMOVE
+        | m::VOICE_CAST_SET
+        | m::VOICE_CAST_ADD
+        | m::VOICE_VIEW => super::voice_screen::test_voice(app, false),
+        m::VOICE_CAST_REMOVE => super::voice_screen::test_voice(app, true),
         m::VOICE_SAY | m::VOICE_LIST => {
             // The fake voice (never the service), a headless output.
             app.audition.headless = true;
