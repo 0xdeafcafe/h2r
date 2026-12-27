@@ -24,7 +24,7 @@ pub(crate) use quick_open::QuickTags;
 
 use super::assets::{self, Query, Root};
 pub use super::editing::field_name;
-use super::word_match::words_match;
+use super::word_match::{placement_matches, words_match};
 use super::{Action, App, NavAction, Selection, Surface, ToolKind};
 
 /// Commands that the menus and the palette can dispatch directly. Each is
