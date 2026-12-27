@@ -137,7 +137,7 @@ impl Editor {
     /// Whether the open map has something a package may lack: an edit since
     /// the last save, or a change that only a patched copy has.
     pub fn can_save(&self) -> bool {
-        self.level_edited() || self.tags_edited() || self.app.level_changed()
+        self.level_edited() || self.tags_edited() || self.app.cinematics_edited() || self.app.level_changed()
     }
 
     /// Save what is edited of the open map into the package saves go to.
@@ -224,6 +224,7 @@ impl Editor {
         level_docs::read_again(&mut self.app);
         self.app.time_of_day_came_back();
         self.app.package_files_changed();
+        self.app.cinematics_came();
         self.came_back = true;
         if self.app.terrain.sheet().is_none() {
             self.app.desk_mut().terrain_forget();
@@ -287,6 +288,38 @@ impl Editor {
             self.app.dispatch(Action::SaveRules);
         }
         front
+    }
+
+    /// Whether the file `name` is a level's scripts, or a script listing.
+    pub fn takes_text(name: &str) -> bool {
+        crate::app::script_files::takes_text(name)
+    }
+
+    /// Such a file was picked or dropped.
+    pub fn text_came(&mut self, name: &str, bytes: &[u8]) {
+        self.app.text_came(name, bytes);
+    }
+
+    /// The level's scripts, in front.
+    pub fn show_scripts(&mut self) {
+        if let Err(why) = self.app.open_page("scripts") {
+            self.app.error(why);
+        }
+    }
+
+    pub fn show_cinematics(&mut self) {
+        if let Err(why) = self.app.open_page("cinematics") {
+            self.app.error(why);
+        }
+    }
+
+    /// Whether the file `name` is a camera for the cinematic in front.
+    pub fn takes_camera(&self, name: &str) -> bool {
+        self.app.takes_camera(name)
+    }
+
+    pub fn camera_came(&mut self, name: &str, bytes: &[u8]) {
+        self.app.camera_came(name, bytes);
     }
 
     /// A picture was picked, for what asked for one.

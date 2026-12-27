@@ -39,11 +39,14 @@ pub mod bsp_surgery;
 pub mod bsp_whole;
 pub(crate) mod building;
 pub mod byte_place;
+pub mod camera_keys;
 pub mod changes;
 pub mod changes_disc;
 pub mod changes_history;
 pub mod changes_rows;
 pub mod changes_view;
+pub mod cinematic_drafts;
+pub mod cinematics;
 #[path = "browser/clouds.rs"]
 pub mod clouds;
 pub mod clouds_hands;
@@ -65,6 +68,11 @@ pub mod env_tab;
 pub mod environment;
 pub mod environment_undo;
 pub mod events;
+/// A level's scripts as one text, for an editor of the visitor's own.
+pub mod external {
+    mod text;
+    pub use text::{Changes, changes, context, edits, file_stem, working_text, written_of};
+}
 pub mod field_addr;
 pub mod field_clip;
 pub mod field_range;
@@ -193,6 +201,7 @@ pub mod pose {
 }
 pub mod props;
 pub mod rays;
+pub mod recordings;
 pub mod rig;
 /// The structures of the level.
 pub mod rendered_bsp {
@@ -201,6 +210,8 @@ pub mod rendered_bsp {
     pub use list::ScenarioBsp;
 }
 pub mod rules_edit;
+pub mod script_edit;
+pub mod scripts;
 pub mod shader;
 pub mod shader_edit;
 pub(crate) mod shader_users;
@@ -266,6 +277,8 @@ pub(crate) mod tag_browse {
     pub(crate) use super::art::ShownMap;
     pub use super::edited_map::AnyMap;
 }
+#[path = "browser/cinematics.rs"]
+mod cinematic_files;
 #[path = "browser/disc.rs"]
 pub mod disc;
 #[path = "browser/disc_reads.rs"]
@@ -296,10 +309,14 @@ mod sky_parts;
 mod pages;
 #[path = "browser/pending_edits.rs"]
 pub mod pending_edits;
+#[path = "browser/piece_models.rs"]
+pub(crate) mod piece_models;
 #[path = "browser/pictures.rs"]
 mod pictures;
 #[path = "browser/game_type.rs"]
 mod script_page;
+#[path = "browser/scripts.rs"]
+pub(crate) mod script_files;
 #[path = "browser/side_reads.rs"]
 pub mod side_reads;
 #[path = "browser/structures.rs"]
@@ -318,6 +335,7 @@ pub mod map_pack {
     }
 }
 
+pub use cinematics::{CinematicAction, CinematicsTool};
 pub use creatures::{CreatureAction, CreaturesTool};
 pub use encounters::{EncounterAction, EncountersTool};
 pub use events::{EventAction, EventsTool};
@@ -325,6 +343,7 @@ use log::{Log, LogLine};
 pub use map_facts::MapFacts;
 pub use navigation::{NavAction, NavHistory, NavLocation, Selection};
 pub(crate) use navigation::SelectionRevision;
+pub use scripts::{ScriptAction, ScriptsTool};
 pub use shell::Doc;
 pub use tag_doc::{BlockEdit, BlockOp, TagAction, TagDoc, TagWrite};
 pub use working_package::EditChoice;
@@ -390,8 +409,10 @@ pub enum Action {
     Encounter(EncounterAction),
     Creature(CreatureAction),
     Event(EventAction),
+    Cinematic(CinematicAction),
     GameSetup(game_setup::SetupAction),
     SaveRules,
+    Script(ScriptAction),
     /// What is done to the level's own sky.
     Sky(sky_list::SkyAction),
     /// What is done to the picked mist.
@@ -513,6 +534,12 @@ pub struct App {
     pub encounters: EncountersTool,
     /// Creature.
     pub creatures: CreaturesTool,
+    /// The level's scripts, and what is typed of them.
+    pub scripts: ScriptsTool,
+    /// The level's cinematics, its own and those of the package saves go to.
+    pub cinematics: CinematicsTool,
+    pub cinematic_drafts: cinematic_drafts::Drafts,
+    pub(crate) piece_models: piece_models::PieceModels,
     structures: structures::Structures,
     /// How far the level's own surfaces are read for its picture.
     level_art: level_art::LevelArt,
@@ -655,6 +682,10 @@ impl App {
             level_scenery: Default::default(),
             events: Default::default(),
             rules: Default::default(),
+            scripts: Default::default(),
+            cinematics: Default::default(),
+            cinematic_drafts: Default::default(),
+            piece_models: Default::default(),
             game_setup: Default::default(),
             pairing: Default::default(),
             frame: Default::default(),
@@ -749,6 +780,12 @@ impl App {
         }
         if self.script_in_front() {
             return self.rules.form.can(&self.rules.text);
+        }
+        if self.front_page() == shell::Page::Scripts {
+            return self.scripts.edit.as_ref().map_or((false, false), |d| (d.depth().0 > 0, d.depth().1 > 0));
+        }
+        if self.front_page() == shell::Page::Cinematics {
+            return self.cinematic_can();
         }
         if let Some(id) = self.front_sound() {
             return self.mixes.get(id).map_or((false, false), |m| m.can());
@@ -964,6 +1001,12 @@ impl App {
                 }
             }
             Action::Undo | Action::Redo if self.script_in_front() => self.step_rules(action == Action::Undo),
+            Action::Undo | Action::Redo if self.front_page() == shell::Page::Cinematics => {
+                self.run_cinematic(CinematicAction::Undo { redo: action == Action::Redo });
+            }
+            Action::Undo | Action::Redo if self.front_page() == shell::Page::Scripts => {
+                self.run_script(ScriptAction::CompileUndo { redo: action == Action::Redo });
+            }
             Action::Undo | Action::Redo if self.tool_steps(action == Action::Undo).is_some() => {
                 if let Some(steps) = self.tool_steps(action == Action::Undo) {
                     self.tool_step(steps, action == Action::Undo);
@@ -1088,6 +1131,8 @@ impl App {
             Action::Event(action) => self.run_event(action),
             Action::GameSetup(action) => self.run_game_setup(action),
             Action::SaveRules => self.save_rules(),
+            Action::Script(action) => self.run_script(action),
+            Action::Cinematic(action) => self.run_cinematic(action),
             Action::Sky(action) => {
                 if let Err(why) = self.sky_act(&action) {
                     self.error(why);
@@ -1197,6 +1242,7 @@ impl App {
             lighting_tool: &self.lighting_tool,
             path_tool: &self.path_tool,
             encounters: &self.encounters,
+            cinematics: &self.cinematics,
             creatures: &self.creatures,
             level_tab: self.level_tab(),
             tool_options: &self.tool_options,
@@ -1229,6 +1275,7 @@ impl App {
             lighting_tool: &mut self.lighting_tool,
             path_tool: &mut self.path_tool,
             encounters: &self.encounters,
+            cinematics: &self.cinematics,
             creatures: &self.creatures,
             tool_options: &mut self.tool_options,
             level_tab,
@@ -1239,6 +1286,10 @@ impl App {
 }
 
 impl Stage for App {
+    fn authored_menu(&mut self, ui: &dear_imgui_rs::Ui, id: &str) {
+        crate::ui::cinematic_menu(ui, self, id);
+    }
+
     fn desk(&self) -> Desk<'_> {
         App::desk(self)
     }

@@ -41,6 +41,13 @@ fn same(what: &str, got: f32, want: f32) {
 }
 
 #[test]
+fn only_the_sounds_of_the_part_played_are_read_for_it() {
+    let played = plan(vec![part(0.0, 2.0), part(2.0, 4.0), part(3.0, 9.0), part(6.0, 7.0)], 2, 6, true);
+    let from: Vec<f64> = played.heard().map(|p| p.from).collect();
+    assert_eq!(from, [2.0, 3.0]);
+}
+
+#[test]
 fn a_line_is_heard_where_the_timeline_has_it() {
     let line = part(1.0, 3.0);
     let whole = plan(vec![line.clone()], 0, 4, false);

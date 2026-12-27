@@ -22,7 +22,7 @@
 //! step for a whole drag.
 //!
 //! Playing is the paired game's (`cinematic.play`, `cinematic.stop`,
-//! `crate::api::cinematics::game_call`). Scrubbing is Studio's own: the
+//! [`game`]). Scrubbing is Studio's own: the
 //! camera the timeline has at a tick ([`pose_at`]), shown through the Game
 //! panel's free view.
 //!
@@ -43,12 +43,21 @@ pub mod acts;
 pub mod authored;
 pub mod bsp;
 pub mod curves;
+#[cfg(feature = "native")]
+mod game;
+#[cfg(not(feature = "native"))]
+#[path = "cinematics/no_game.rs"]
+mod game;
 pub mod history;
 pub mod lanes;
 pub mod line;
 pub mod markers;
 pub mod mouth;
+mod said;
+#[cfg(feature = "native")]
 pub mod seek;
+#[cfg(not(feature = "native"))]
+pub use game::seek;
 pub mod set_piece;
 pub mod sheet;
 pub mod take;
@@ -65,9 +74,10 @@ use hs::cinematic::{self, Form, Timeline};
 use scenario_edit::geometry::{Camera, Vec3};
 use serde_json::json;
 
+use super::art_reads::is_reading;
 use super::camera_keys::KeyHistory;
+use crate::camera::DEFAULT_FOV;
 pub(crate) use crate::camera::camera_at;
-use crate::play::camera::{Mode, Pose};
 
 /// The panel's sentence for a map none of whose scripts is a cutscene.
 pub const NONE: &str = "None of this scenario's scripts takes the camera.";
@@ -469,6 +479,8 @@ pub struct CinematicsTool {
     /// The world revision the tool was read at: a re-read at the same one
     /// (a compile) keeps the selection, the playhead and the shot edits.
     pub(super) read_rev: Option<u64>,
+    /// The level's scripts were still read from the disc then.
+    reading: bool,
     /// What the timeline has in sight, its snap and range, and the speed.
     pub view: timeline::View,
     /// The item the side panel edits.
@@ -480,7 +492,7 @@ pub struct CinematicsTool {
     pub take: Option<take::Take>,
     /// Studio's own play of the shown cutscene: when it started and from
     /// which tick.
-    pub preview: Option<(std::time::Instant, u32)>,
+    pub preview: Option<(::timeline::host_clock::Instant, u32)>,
     /// The Scene viewport looks through the playhead's camera.
     pub follow: bool,
     /// Studio's own play loops at the end.
@@ -520,6 +532,9 @@ pub struct CinematicsTool {
     pub scripts_why: Option<String>,
     /// What the picture has read of the people in it ([`troupe`]).
     pub(crate) troupe: troupe::Troupe,
+    /// The line or the face a mouth is made for once its sound is read from
+    /// the disc, and the cinematic it is in.
+    mouth_asked: Option<(String, u64)>,
     /// What is heard while it plays here ([`voices`]).
     pub(crate) voices: voices::Voices,
 }
@@ -640,20 +655,6 @@ impl Placed {
             orientation: p.orientation,
         }
     }
-
-    /// The Game panel's free view from here. The view has no roll, and
-    /// its pitch stops short of straight up and down.
-    pub fn pose(&self) -> Pose {
-        let limit = agent_proto_render::ViewParams::PITCH_LIMIT;
-        Pose {
-            eye: self.position,
-            yaw: self.orientation[0],
-            pitch: self.orientation[1].clamp(-limit, limit),
-            // A Halo 2 camera point holds no lens; the script's
-            // camera_set_field_of_view is slice 3.
-            fov: crate::play::camera::DEFAULT_FOV,
-        }
-    }
 }
 
 /// The angle from `a` to `b` the short way round, `t` of the way.
@@ -700,7 +701,7 @@ pub fn pose_at(timeline: &Timeline, points: &[CameraPoint], tick: u32) -> Option
 }
 
 /// The lens `timeline` has at `tick`, in the game's measure (horizontal
-/// degrees across 4:3, [`crate::play::camera::DEFAULT_FOV`]): the angle of the
+/// degrees across 4:3, [`DEFAULT_FOV`]): the angle of the
 /// last `camera_set_field_of_view`, or the straight line to it from the
 /// lens before while its ticks run. Before the first, and past a call
 /// whose angle is not a number (a global, an expression), the lens stays
@@ -716,7 +717,7 @@ pub fn lens_at(timeline: &Timeline, tick: u32) -> f32 {
             from + (to - from) * gone as f32 / ticks as f32
         }
     };
-    let default = crate::play::camera::DEFAULT_FOV;
+    let default = DEFAULT_FOV;
     let mut run = (default, default, 0, 0);
     for e in timeline
         .events
@@ -971,7 +972,11 @@ impl super::App {
     pub fn sync_cinematics(&mut self) {
         self.sync_scripts();
         let rev = self.session.is_open().then(|| self.session.world_rev());
-        if self.cinematics.for_rev == Some(rev) {
+        // The level's scripts are on their way from the disc: what there is
+        // without them is read once, and all of it when they are in.
+        let reading = self.scripts_loaded().err().is_some_and(|why| is_reading(&why));
+        let was_reading = self.cinematics.reading;
+        if self.cinematics.for_rev == Some(rev) || (reading && was_reading && self.cinematics.read_rev == rev) {
             return;
         }
         // A re-read at the revision already read is a compile's: the
@@ -982,10 +987,12 @@ impl super::App {
             self.cinematic_hush();
         }
         let previous_scene = self.cinematics.selected.clone();
+        let asked = self.cinematics.want.clone();
         let kept = same.then(|| {
             let t = &mut self.cinematics;
             (
-                t.selected.take(),
+                // What was shown for want of the scripts gives way to them.
+                t.selected.take().filter(|_| !was_reading),
                 t.playhead,
                 std::mem::take(&mut t.pending),
                 std::mem::take(&mut t.shot_undo),
@@ -1036,8 +1043,9 @@ impl super::App {
         // These see for themselves which map they are of.
         let (troupe, voices) = (std::mem::take(&mut self.cinematics.troupe), std::mem::take(&mut self.cinematics.voices));
         self.cinematics = CinematicsTool {
-            for_rev: Some(rev),
+            for_rev: (!reading).then_some(rev),
             read_rev: rev,
+            reading,
             possessed,
             take,
             follow,
@@ -1107,6 +1115,9 @@ impl super::App {
             .and_then(pick)
             .or_else(|| pick(MENU_SCRIPT))
             .or_else(|| rows.as_ref().ok().and_then(|r| r.first()).map(|r| r.name.clone()));
+        if reading {
+            self.cinematics.want = want;
+        }
         self.cinematics.rows = Some(rows);
         self.cinematics.unread = unread;
         self.cinematics.facts = facts;
@@ -1115,6 +1126,9 @@ impl super::App {
         // looked for among them.
         self.cinematic_authored_read();
         self.cinematic_authored_rows();
+        if let Some(name) = asked.filter(|name| self.cinematic_has_row(name)) {
+            self.cinematics.selected = Some(name);
+        }
         if let Some((selected, playhead, pending, shot_undo, (view, picked, props, preview), (shot_redo, history, level))) =
             kept
         {
@@ -1280,6 +1294,11 @@ impl super::App {
             self.cinematics.view.range = None;
             self.cinematics.skim = None;
         }
+        // What is picked before the level's scripts are in is still shown
+        // once they are.
+        if self.cinematics.reading {
+            self.cinematics.want = Some(row_name.clone());
+        }
         self.cinematics.selected = Some(row_name.clone());
         self.cinematics.playhead = 0;
         self.cinematic_read_piece();
@@ -1316,14 +1335,6 @@ impl super::App {
         picked.or_else(|| tool.camera_at_tick(tick))
     }
 
-    /// Whether Studio's own game is there to look through.
-    pub fn cinematic_can_look(&self) -> bool {
-        self.pairing
-            .link
-            .as_deref()
-            .is_some_and(|l| l.own.as_ref().is_some_and(|own| own.running))
-    }
-
     /// With look-through on, have the Game panel draw from the camera;
     /// with follow on, the Scene viewport too.
     pub(crate) fn cinematic_show(&mut self) {
@@ -1339,7 +1350,7 @@ impl super::App {
             return;
         }
         if let Some(placed) = self.cinematic_view() {
-            self.pairing.view.choose(Mode::Free, Some(placed.pose()));
+            self.cinematic_game_eye(Some(placed));
         }
     }
 
@@ -1354,7 +1365,7 @@ impl super::App {
         if on {
             self.cinematic_show();
         } else if was && self.cinematic_can_look() {
-            self.pairing.view.choose(Mode::Player, None);
+            self.cinematic_game_eye(None);
         }
         Ok(())
     }
@@ -1363,11 +1374,6 @@ impl super::App {
     /// (`cinematic.point.set`), so a cutscene played next uses it. Without
     /// a paired game there is nothing to write and nothing is said.
     pub fn cinematic_push_live(&mut self, index: usize) {
-        let paired = self
-            .pairing
-            .published
-            .as_ref()
-            .is_some_and(|s| s["state"] == "connected");
         let Some(p) = self
             .cinematics
             .level()
@@ -1376,12 +1382,12 @@ impl super::App {
         else {
             return;
         };
-        if !paired {
+        if !self.cinematic_paired() {
             return;
         }
         let params = json!({"name": p.name, "position": p.position, "orientation": p.orientation});
         let said =
-            crate::api::cinematics::game_call(self, agent_proto::cinematic::POINT_SET, params);
+            game::game_call(self, agent_proto::cinematic::POINT_SET, params);
         self.cinematics.game = Some(match said {
             Ok(_) => Ok(format!("{} written to the game", p.name)),
             Err(e) => Err(format!("{} not written to the game: {}", p.name, e.message)),
@@ -1445,7 +1451,7 @@ impl super::App {
                 }
             }),
             CinematicAction::Play(name) => {
-                let said = crate::api::cinematics::play_on(self, &name);
+                let said = game::play_on(self, &name);
                 self.cinematic_say(match said {
                     Ok(_) => Ok(format!("{name}: playing")),
                     Err(e) => Err(format!("{name} not played: {}", e.message)),
@@ -1501,7 +1507,12 @@ impl super::App {
             CinematicAction::Preview(on) => self.cinematic_preview(on),
             CinematicAction::Tick => {
                 self.cinematic_seek_pump();
-                self.cinematic_preview_tick(std::time::Instant::now());
+                self.cinematic_preview_tick(::timeline::host_clock::Instant::now());
+                if let Some((name, clip)) = self.cinematics.mouth_asked.take()
+                    && self.cinematics.selected.as_ref() == Some(&name)
+                {
+                    self.run_cinematic(CinematicAction::Mouth(clip));
+                }
                 Ok(())
             }
             CinematicAction::Dismiss => {
@@ -1556,7 +1567,14 @@ impl super::App {
             }
             CinematicAction::Line(changes) => self.cinematic_line(None, &changes).map(|made| self.cinematic_pick_made(&made)),
             CinematicAction::ShotHere(tick) => self.cinematic_shot_here(None, tick).map(|_| ()),
-            CinematicAction::Mouth(clip) => self.cinematic_mouth(None, clip).map(|made| self.info(made.says())),
+            CinematicAction::Mouth(clip) => match self.cinematic_mouth(None, clip) {
+                // Its sound is on its way: `Tick` asks again.
+                Err(why) if is_reading(why.message()) => {
+                    self.cinematics.mouth_asked = self.cinematics.selected.clone().map(|name| (name, clip));
+                    Ok(())
+                }
+                made => made.map(|made| self.info(made.says())),
+            },
             CinematicAction::Mine => self.cinematic_mine(None).map(|name| {
                 self.info(format!("Copied to {name}: everything in it can change (unsaved until Save)"));
             }),
@@ -1589,7 +1607,7 @@ impl super::App {
                 Ok(())
             }
             CinematicAction::Stop => {
-                let said = crate::api::cinematics::stop_on(self, None);
+                let said = game::stop_on(self, None);
                 self.cinematic_say(match said {
                     Ok(v) => Ok(format!(
                         "stopped {}",

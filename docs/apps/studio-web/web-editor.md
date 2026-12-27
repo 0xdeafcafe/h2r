@@ -101,7 +101,7 @@ Between Studio and the host (`globalThis.h2rStudioHost`):
 | Direction | Form | Kinds |
 |---|---|---|
 | host to Studio, taken each frame (`take()`) | `{kind, ...}` | `reading {name}`, `disc {name, maps: [{path, name, kind, scenario, bytes}]}`, `opened {file, ranges: Uint8Array, laid}` (`laid`: with its saved geometry), `unlaid {file, why}`, `scenario {file, files: Uint8Array}`, `bytes {id, files: Uint8Array}` or `bytes {id, why}`, `saved {name, bytes}`, `patched {file, sha256, patch: Uint8Array}` or `patched {file, why}`, `cutting {level, doing, done, of}`, `cut {level, bytes: Uint8Array, kept, unkept?}` or `cut {level, why}`, `file {name, bytes: Uint8Array}`, `dropped {name, bytes: Uint8Array}`, `remembered {name \| null}`, `kept {path, bytes: Uint8Array}`, `failed {why}` |
-| Studio to host (`request(kind, text, bytes?)`) | a kind, a text, a buffer | `pickDisc`, `pickFolder`, `pickMap`, `continue`, `openMap` (`{path, sha256?}` as JSON, the saved geometry's patch), `openScenario`, `readBytes` (`h2_web::on_demand::Ask` as JSON), `save` (the file name, the patches), `patch` (what it is called, the changes), `pickMaterial`, `pickPicture`, `pickClip`, `pickMesh`, `pickScript`, `pickSound`, `cut` (a level), `stopCut`, `download` (the file name, its bytes), `keep` (a file's path, its bytes), `drop` (a file's path) |
+| Studio to host (`request(kind, text, bytes?)`) | a kind, a text, a buffer | `pickDisc`, `pickFolder`, `pickMap`, `continue`, `openMap` (`{path, sha256?}` as JSON, the saved geometry's patch), `openScenario`, `readBytes` (`h2_web::on_demand::Ask` as JSON), `save` (the file name, the patches), `patch` (what it is called, the changes), `pickMaterial`, `pickPicture`, `pickClip`, `pickMesh`, `pickScript`, `pickSound`, `pickText` (the endings it takes), `cut` (a level), `stopCut`, `download` (the file name, its bytes), `keep` (a file's path, its bytes), `drop` (a file's path) |
 
 A failure in the host, the worker or the module comes back as `failed`; closing a picker says nothing.
 
@@ -169,10 +169,11 @@ Ctrl or Cmd S, or File > **Save into the package**, saves what is edited of the 
 | a clip of a character's graph, and one brought to it | an `animation` item (`App::save_clips` in `crates/apps/studio/src/app/anim/kept.rs`) |
 | the mouth of a line, and its words | `sources/mouths/*.mouth.yaml` with a `raw` patch of the sound, and `lips/*.yaml` (`App::save_lines`; [lips.md](../studio/lips.md)). A patched copy keeps the mouth the sound came with, and says so. A take replaced by a file goes in at once, by **Replace…** on the sound's **Wave** (`App::sound_replace`) |
 | what is painted on a bitmap | the picture with its layers, and the patch that puts it there (`App::save_pictures`). A picture that a package adds is a document of its own: Ctrl or Cmd S on its page saves it there |
+| its cinematics | `cinematics/<map>/<script>.cine.yaml` each (`App::save_cinematics`). **Save** in the list of what is not saved puts them there alone |
 | the level's geometry, and a mesh of a model (Shape, Bumps, Wrap) | one patch of the map, which the disc's worker makes (`App::save_bsp` in `crates/apps/studio/src/app/browser/geometry.rs`), with Edit > **Allow unverified geometry writes** on. Geometry's **Save the geometry** saves it alone. The shape of a model made of a file goes in that file again (`App::own_shapes`) |
 | what no package holds (`App::edits_beyond_lines`) | nothing: it is named as not saved, and File > **Save patched copy** downloads the whole map with it |
 
-- The page has no Scripts or Recordings tool and no Cinematics page. A script, a recording or a camera point changed on the computer is in the level's document, so it is in the level the page opens, saves and downloads.
+- A script is in the level once **Save to the level** on the Scripts page has compiled it. What is typed and not compiled stays in the list of what is not saved, and so do the shots of a cutscene of the level's own whose script does not compile.
 - A level opens with the document the packages that are on have for it, and with the placement patches they hold (`App::open_saved_level`). Files of the last visit that come after the level are laid when they come, unless it is edited already.
 - A level's document has one home. Moved to another package, it is saved there from then on. Taken out, the level is the disc's own when it next opens, and a save while it is still open puts it in the package saves go to (`App::settle_level_home`).
 - A level that places a light or a thing which only a package's build adds is not shown, and the Log says so. Save leaves its document as it is.
@@ -256,8 +257,8 @@ A visitor's packages are folders under `/data/packages`, read and written by the
 
 | Part | What it has |
 |---|---|
-| Menu bar | File (Open disc image, Open game folder, Open map files, New material, Open material, New sound, New picture, Open a sound, Open game type script, Continue with *name*, Open or Show the level, Save the material, Save the sound, Save the picture, Save the script, Save into the package, Save patched copy, Close map, Open a package, Back to h2r), Edit (Undo, Redo), Window (the panes round the page in front, Reset the panes), Tools (Game type script, Skybox, Changes, and each gated tool with why), Help (Keyboard shortcuts, What is not in the browser) |
-| Tabs | Home, Games, the guide, the level, its Skybox, Keyboard shortcuts, and a tab for each open tag, material of your own, sound and picture, the game type script and the package, with the native tabs' menu |
+| Menu bar | File (Open disc image, Open game folder, Open map files, New material, Open material, New sound, New picture, Open a sound, Open game type script, Continue with *name*, Open or Show the level, Save the material, Save the sound, Save the picture, Save the script, Save into the package, Save patched copy, Close map, Open a package, Back to h2r), Edit (Undo, Redo), Window (the panes round the page in front, Reset the panes), Tools (Game type script, Skybox, Scripts, Cinematics, Changes, and each gated tool with why), Help (Keyboard shortcuts, What is not in the browser) |
+| Tabs | Home, Games, the guide, the level, its Skybox, its scripts, its cinematics, Keyboard shortcuts, and a tab for each open tag, material of your own, sound and picture, the game type script and the package, with the native tabs' menu |
 | Home | what to open, and the open disc's maps: double click, Return or **Open** opens one |
 | Games | the disc or folder that is open, its maps, and what is only in ick for the computer |
 | Library | the open map's tags by folder, by words or by class, and the changed ones, beside every page but Home, Games, the guide and Keyboard shortcuts |
@@ -267,6 +268,7 @@ A visitor's packages are folders under `/data/packages`, read and written by the
 | An animation | the native Clip screen ([animation-editor.md](../studio/animation-editor.md#in-a-browser)): one clip on the body that wears it, over its keys |
 | A picture | the native Picture screen ([picture.md](../studio/design/picture.md)): Paint, Wrap and Form for a bitmap of the disc or a picture of your own. What wears it is drawn plainly beside it, and Make says why it is empty |
 | A sound of the level | its **Wave**: every take with its length, its loudness, its peak and its mouth, played and repeated, opened on tracks or replaced by a WAV or a FLAC of your own. A line has **Lips** beside it ([lips.md](../studio/lips.md)): the face of who says it, the words, their shapes and the curve |
+| The level's cinematics | the native Cinematic screen ([cinematic.md](../studio/design/cinematic.md#in-the-browser)): the level's own and the package's on one timeline, made, changed and played in the page's picture with their people and sounds |
 | A sound on tracks | the native Sound screen ([sound.md](../studio/design/sound.md)): a take of the disc or a track of a looping sound, opened by **Edit on tracks** in a tag's Preview pane, or a WAV or a FLAC of your own, with its volume lines and spectrograms |
 | The level | the native World screen: picking, Move, Rotate, Size, Place, Volume, Ground, Paint, Water, Sky, Fog, Light, Squad, Creature, Event, Building and Geometry, the Level pane's rows, and Properties for what is selected ([viewport-desk.md](viewport-desk.md#the-shell)) |
 | Foot | **Log**: each open, write, undo, save, refusal and failure. **Not in the browser**: the table of `gated::GATED` |
@@ -296,7 +298,7 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | Part | Why not in the browser | Instead |
 |---|---|---|
 | The level's art as the game draws it | the live light is the game's world, which the page does not read ([viewport-desk.md](viewport-desk.md#the-levels-art)) | the level's materials in their baked light as far as 128 MiB go, and its base maps for the rest, with its sky, fog, decals and plants, the models of its placements as far as 96 MiB go, and marks for the rest |
-| Block-out, cinematics and baked light in a level | each has a document of its own with files beside the map | placements, areas, collision and paths |
+| Block-out and baked light in a level | each has a document of its own with files beside the map | placements, areas, collision and paths |
 | Standing a building in a level | it stands in a map made in `h2studio`, which builds that map again out of the whole disc | Building makes one, changes it and keeps its file, or downloads it for `h2studio` |
 | Painting a texture on the level, and a part's own tool panel | the page draws the level with the disc's pictures, so paint on it would not show, and the panel is `h2studio`'s older one | the Picture page paints any of its textures; Geometry works on the whole level, or on one part of a large one with the keys, and puts any of the level's materials on a face |
 | A model put together of pieces (**Build it here**) | the pieces are read by Extract, which writes files on the computer | **Bring in a model** takes one from a file, and a thing can start from one in the game |
@@ -304,7 +306,7 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | Painting with things, and building the ground into the map | both read every map of the disc | Place, and Ground's **Download the ground** |
 | A picture made from words, and a painted one as the game draws it | a page cannot start the program that makes pictures, and `native-render` has the disc's pictures alone there (`crates/apps/studio/src/app/bitmap_preview/game_off.rs`) | the Picture page paints, brings a file in and saves into the package, and shows the paint plainly on what wears it |
 | HUD editor | its panel is native; `hud-edit` itself builds for wasm32 | the HUD's tags |
-| Scripts, Playlists, UI Screens and Modeling tools | their panels are native, and some keep their work in files | their tags |
+| Playlists, UI Screens and Modeling tools | their panels are native, and some keep their work in files | their tags |
 | A game type's presets and map setup | the forms are older panels over the native `App`, and a map's places are saved in a map variant ([game-types.md](../studio/design/game-types.md#in-a-browser)) | the presets as text in the script |
 | Every map's tags at once | the Index is built from the extracted tag library | the open map's tags |
 | A package built, shared or played, and projects | a build reads the whole disc, Live is reached from `h2studio`, and a project is a folder | the package's page and Tools > Changes, whose Export `h2studio` opens ([Packages](#packages)) |

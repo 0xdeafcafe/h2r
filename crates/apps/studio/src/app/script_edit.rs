@@ -415,8 +415,7 @@ impl super::App {
         doc.undo.push((doc.stamp, std::mem::replace(l, next).tables));
         doc.redo.clear();
         self.scripts_hold_names();
-        self.cinematics.for_rev = None;
-        self.working_copy_follows();
+        self.scripts_compiled();
         self.scripts_said(said);
         Ok(report)
     }
@@ -482,10 +481,16 @@ impl super::App {
         let stack = if redo { &mut doc.undo } else { &mut doc.redo };
         stack.push((stamp, now));
         self.scripts_hold_names();
-        self.cinematics.for_rev = None;
-        self.working_copy_follows();
+        self.scripts_compiled();
         self.scripts_said(said);
         Ok(true)
+    }
+
+    /// What else is read of the tables is read again.
+    fn scripts_compiled(&mut self) {
+        self.cinematics.for_rev = None;
+        #[cfg(feature = "native")]
+        self.working_copy_follows();
     }
 
     /// Tell the session what the compiled scripts name, so that nothing is
@@ -498,6 +503,7 @@ impl super::App {
         self.session.set_script_uses(&uses);
     }
 
+    #[cfg(feature = "native")]
     /// The working copy's differences from the map, again: the map's
     /// scripts are now the compiler's.
     fn working_copy_follows(&mut self) {
@@ -506,25 +512,20 @@ impl super::App {
         }
     }
 
-    /// The working copy's definitions that differ from the map's (changed
-    /// and added), as source for [`Self::script_compile`]: the ones it
-    /// holds unchanged are left out, so their nodes are not touched.
+    #[cfg(feature = "native")]
+    /// The working copy's definitions that differ from the map's
+    /// ([`super::external::edits`]), as source for [`Self::script_compile`].
     pub fn working_edits(&self) -> Result<String, String> {
         let wc = self
             .scripts
             .external
             .as_ref()
             .ok_or("no working copy is open (script.external writes it)")?;
-        let wanted: Vec<&String> = wc.changes.changed.iter().chain(&wc.changes.added).collect();
-        let text: Vec<String> = hs::ide::definitions(&wc.text, &wc.context)
-            .into_iter()
-            .filter(|d| wanted.contains(&&d.name))
-            .map(|d| d.text)
-            .collect();
+        let text = super::external::edits(&wc.text, &wc.context, &wc.changes);
         if text.is_empty() {
             return Err("the working copy holds no edits".to_owned());
         }
-        Ok(text.join("\n"))
+        Ok(text)
     }
 
     /// The tool's command: compile `source` (and, `apply`, write it).

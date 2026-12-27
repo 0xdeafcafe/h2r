@@ -1,7 +1,7 @@
 # Scripts
 
-Status: Built in the native Studio. The browser has no Scripts page.
-Code: `crates/apps/studio/src/ui/screens/script/mod.rs` (`Scripts`), `crates/apps/studio/src/ui/screens/script/text.rs` (the text), `crates/apps/studio/src/ui/kit/code.rs` (how it is drawn), `crates/apps/studio/src/app/scripts/nav.rs` (search, links, drafts), `crates/apps/studio/src/app/scripts.rs` (`ScriptAction`), `crates/apps/studio/src/app/script_edit.rs` (the compiler).
+Status: Built, in `h2studio` and in the browser ("In the browser").
+Code: `crates/apps/studio/src/ui/screens/script/mod.rs` (`Scripts`), `crates/apps/studio/src/ui/screens/script/text.rs` (the text), `crates/apps/studio/src/ui/kit/code.rs` (how it is drawn), `crates/apps/studio/src/app/scripts/nav.rs` (search, links, drafts), `crates/apps/studio/src/app/scripts.rs` (`ScriptAction`), `crates/apps/studio/src/app/script_edit.rs` (the compiler), `crates/apps/studio/src/app/external/text.rs` (every script as one text), `crates/apps/studio/src/app/browser/scripts.rs` (the browser's files).
 Switch: none.
 
 ```text
@@ -109,3 +109,20 @@ one that finds no disc says so, with **Read the maps again**.
 | The game's executable is not beside the level | Says what is missing and every place it looked, with **Look again** |
 | The level has no scripts | Says so, with **New script** |
 | Nothing has the words searched for | The list says so, with **Clear the search** |
+
+## In the browser
+
+The same page, over the visitor's disc: Tools > Scripts, or
+**Find**. The page asks for the game's executable and the level's script
+tables when it opens, and says it is reading until they are here
+(`App::sync_scripts`).
+
+| Part | In the browser |
+|---|---|
+| Save to the level | Compiles into the open level. File > Save into the package keeps the level with it, and until then closing the level warns |
+| Open in | **Download them** gives every script and global as one `.hsc` file. **Bring a file back**, or a `.hsc` dropped on the window, compiles what the file changes or adds as one step of **Undo**. What it left out stays in the level, and a file of another level's scripts is refused |
+| Names from the other levels, in Functions | Read when the list first shows, part of a level a frame, with how far it is under **Names** (`app/browser/script_names.rs`). Another tab or page in front holds the read. The names stay until another disc is opened, and are read anew at the next visit |
+| A listing, in Functions | Picks a `.txt` listing, or takes one dropped on the window. It is there for this visit |
+| Ask AI | Not there: the Chat is a program on the computer |
+| Put it in the test, In the game, **Play it** in Recordings | Not there: the page has no game |
+| Working copy | Not there: a page cannot follow a file on the computer |

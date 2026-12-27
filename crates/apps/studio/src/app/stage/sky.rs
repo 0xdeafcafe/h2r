@@ -24,11 +24,7 @@ impl Sky for App {
     }
 
     fn scripted_by(&mut self) -> Option<String> {
-        #[cfg(feature = "native")]
-        return env::scripted_by(self);
-        // The browser reads no scripts of a map.
-        #[cfg(not(feature = "native"))]
-        None
+        env::scripted_by(self)
     }
 
     fn speeds(&mut self) -> [(&'static str, f32); 5] {

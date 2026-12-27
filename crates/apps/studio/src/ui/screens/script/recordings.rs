@@ -60,7 +60,9 @@ fn event(ui: &Ui, n: usize, e: &Typed) {
 fn details(cx: &mut Cx<'_, '_>, rows: &[Recording], at: usize, room: [f32; 2]) -> Option<ScriptAction> {
     let (ui, app) = (cx.ui, &*cx.app);
     let r = &rows[at];
-    let off = if !app.game_paired() {
+    let off = if !cfg!(feature = "native") {
+        Some("Not in the browser: it plays in a running game, and a page can't reach one")
+    } else if !app.game_paired() {
         Some("Play the level first: it plays in the running game")
     } else if r.decoded.is_err() {
         Some("It could not be read")
@@ -70,13 +72,11 @@ fn details(cx: &mut Cx<'_, '_>, rows: &[Recording], at: usize, room: [f32; 2]) -
     let play =
         Button::new("recording-play", "Play it", "Moves the first player as it was recorded, and draws the path in the level").icon(Icon::Play).beside_field().off(off);
     let [x, y] = ui.cursor_screen_pos();
-    let mut act = None;
+    let mut pressed = false;
     bar::pane_tools(ui, room[0], play.natural(ui), |end| match end {
         bar::End::Left => bar::word(ui, &format!("{}, {}", players(app, rows, at), ticks(r.recorded.ticks))),
         bar::End::Right => {
-            if bar::centred(ui, size::FIELD, || play.show(ui)) {
-                act = Some(ScriptAction::PlayRecording { name: r.recorded.name.clone(), player: 0 });
-            }
+            pressed = bar::centred(ui, size::FIELD, || play.show(ui));
         }
     });
     let top = y + size::PANE_TOOLS;
@@ -104,6 +104,10 @@ fn details(cx: &mut Cx<'_, '_>, rows: &[Recording], at: usize, room: [f32; 2]) -
             });
         }
     }
+    #[cfg(feature = "native")]
+    let act = pressed.then(|| ScriptAction::PlayRecording { name: r.recorded.name.clone(), player: 0 });
+    #[cfg(not(feature = "native"))]
+    let act = None.filter(|_| pressed);
     act
 }
 

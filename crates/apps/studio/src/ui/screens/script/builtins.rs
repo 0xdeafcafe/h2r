@@ -8,9 +8,14 @@ use dear_imgui_rs::{Key, ListClipper, Ui};
 use hs::{NameFrom, Purpose};
 
 use super::shown;
+#[cfg(feature = "native")]
+use crate::app::films::title_words;
+#[cfg(not(feature = "native"))]
+use crate::app::pools::words as title_words;
 use crate::app::scripts::Loaded;
 use crate::app::scripts::nav::code;
 use crate::app::{Action, App, ScriptAction};
+#[cfg(feature = "native")]
 use crate::ui::file_dialog::FileDialog;
 use crate::ui::kit::button::Button;
 use crate::ui::kit::feedback::{self, Level};
@@ -92,7 +97,7 @@ fn about(l: &Loaded, index: usize) -> String {
     let mut words = match l.naming.from(index) {
         Some(NameFrom::Map) => "Named by a call in this level's scripts.".to_owned(),
         Some(NameFrom::Disc) => {
-            let map = l.learnt.map(index).map_or_else(|| "another level".to_owned(), crate::app::films::title_words);
+            let map = l.learnt.map(index).map_or_else(|| "another level".to_owned(), title_words);
             format!("Named by a call in the scripts of {map}.")
         }
         Some(NameFrom::Host) => "One that ick adds: the game on the disc does not have it.".to_owned(),
@@ -167,7 +172,9 @@ fn listing(ui: &Ui, app: &App, l: &Loaded, dialogs: bool) -> Option<ScriptAction
         None => {}
         Some((_, Err(why))) => say(Level::Error, &format!("The listing could not be read: {why}")),
         Some((path, Ok(doc))) => {
-            words_in(ui, &path.display().to_string());
+            // Where the page keeps it says nothing to its reader.
+            let name = path.file_name().filter(|_| !cfg!(feature = "native"));
+            words_in(ui, &name.map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned()));
             if let Some(r) = &l.naming.report {
                 say(Level::Done, &format!("{} functions got a name from its {} entries", r.named, r.functions));
                 if !r.disagree.is_empty() {
@@ -182,10 +189,15 @@ fn listing(ui: &Ui, app: &App, l: &Loaded, dialogs: bool) -> Option<ScriptAction
     let [x, y] = ui.cursor_screen_pos();
     ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
     let off = (!dialogs).then_some("This window has no file dialogs");
-    if Button::new("builtins-doc", "Choose a listing", "Names more of the functions from a script listing").off(off).show(ui)
-        && let Some(path) = FileDialog::new().set_title("Script listing (hs_doc.txt)").add_filter("Text", &["txt"]).pick_file()
-    {
-        act = Some(ScriptAction::SetDoc(Some(path)));
+    if Button::new("builtins-doc", "Choose a listing", "Names more of the functions from a script listing").off(off).show(ui) {
+        #[cfg(feature = "native")]
+        if let Some(path) = FileDialog::new().set_title("Script listing (hs_doc.txt)").add_filter("Text", &["txt"]).pick_file() {
+            act = Some(ScriptAction::SetDoc(Some(path)));
+        }
+        #[cfg(not(feature = "native"))]
+        {
+            act = Some(ScriptAction::PickDoc);
+        }
     }
     if app.scripts.doc_path.is_some() {
         ui.same_line_with_spacing(0.0, space::WORD);
@@ -238,6 +250,8 @@ impl Builtins {
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
         let (ui, room, focused) = (cx.ui, cx.room, cx.focused);
+        #[cfg(not(feature = "native"))]
+        cx.app.read_script_names();
         let app = &*cx.app;
         let Ok(l) = app.scripts_loaded() else { return };
         let tip = Tip::new("Search the functions", "Looks at their names, what they take and what they answer").key(Bound::Own("Up, Down, Return"));

@@ -42,6 +42,9 @@ pub enum Ask {
     Clip,
     /// The picker for the file of a model (`.glb`, `.gltf`, `.obj`).
     Mesh,
+    /// The picker for a file of text that ends so: a level's scripts
+    /// (`.hsc`), a script listing (`.txt`).
+    Text(&'static str),
     /// The picker for the archive of a package (`.h2pkg`).
     Package,
     /// A copy of the open map with its edits in it, as File > Save patched

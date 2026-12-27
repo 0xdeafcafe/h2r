@@ -24,6 +24,8 @@ use screens::world::arrange;
 pub mod kit;
 /// New from this.
 mod bring;
+/// A cinematic written as a script by hand.
+mod cinematic_drafts;
 /// What can be made and the first steps, for Home.
 mod guide;
 pub(crate) mod interact;
@@ -40,6 +42,8 @@ pub mod outliner {
     pub use rows::{Click, click, folds};
 }
 pub(crate) mod screens;
+/// The menu over a camera point or a mark of a cinematic in the picture.
+pub(crate) use screens::cinematic::world_menu as cinematic_menu;
 pub(crate) mod shell;
 pub mod sky;
 pub(crate) mod sound;
@@ -146,6 +150,9 @@ impl Studio {
         if page != Page::Sky {
             screens::skybox::rest(app, &mut self.viewport.camera);
         }
+        if page != Page::Cinematics {
+            screens::cinematic::away(app, &mut self.viewport.camera);
+        }
         self.page_frame(ui, app, gpu, page, r, &mut actions);
         string_ids::draw(ui, app, &mut self.string_ids, &mut actions);
         bring::dialog(ui, app);
@@ -221,6 +228,7 @@ impl Studio {
             _ if screens::picture::has_keys(app) => Context::Picture,
             _ if screens::clip::has_keys(app) => Context::Clip,
             _ if screens::lips::has_keys(app) => Context::Lips,
+            _ if screens::cinematic::has_keys(app) => Context::Cinematic,
             Page::Doc(_) => Context::TagData,
             // The Changes screen answers its own.
             Page::Link(LinkPage::Packages) => Context::Changes,
@@ -260,10 +268,16 @@ impl Studio {
                 Command::CheatSheet => interact::toggle_sheet(app),
                 Command::Home => app.open_tool_page(LinkPage::Home),
                 Command::Row("guide") => app.open_tool_page(LinkPage::Guide),
+                Command::Row(page @ ("scripts" | "cinematics")) => {
+                    if let Err(why) = app.open_page(page) {
+                        app.error(why);
+                    }
+                }
                 Command::Find => {
-                    let first = match context {
-                        _ if world => interact::Panel::Outliner,
-                        Context::Skybox => interact::Panel::Page,
+                    let first = match app.front_page() {
+                        Page::World => interact::Panel::Outliner,
+                        Page::Scripts => interact::Panel::Scripts,
+                        Page::Sky | Page::Cinematics => interact::Panel::Page,
                         _ => interact::Panel::TagData,
                     };
                     interact::find(interact::find_target(first));
@@ -273,7 +287,7 @@ impl Studio {
                 Command::ClosePage => match app.front_page() {
                     Page::Doc(doc) => actions.push(Action::CloseDoc(doc)),
                     Page::Link(page) => app.close_link_page(page),
-                    Page::Sky => app.close_level_page(Page::Sky),
+                    page @ (Page::Sky | Page::Scripts | Page::Cinematics) => app.close_level_page(page),
                     _ => app.info("The level stays: File > Close map closes it"),
                 },
                 Command::CloseOthers => actions.push(Action::CloseBatch(None, CloseBatch::Others)),
@@ -281,7 +295,7 @@ impl Studio {
                 Command::ToggleAside => app.frame.aside_folded = !app.frame.aside_folded,
                 Command::ChainBack | Command::ChainForward => step(app, command == Command::ChainForward, actions),
                 Command::Row("skybox") => actions.push(Action::Sky(SkyAction::Open)),
-                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if !world && !matches!(context, Context::Sound | Context::Skybox | Context::Package | Context::Picture | Context::Changes) => {
+                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if !world && !matches!(context, Context::Cinematic | Context::Sound | Context::Skybox | Context::Package | Context::Picture | Context::Changes) => {
                     actions.extend(interact::tag_clip(ui, app, command));
                 }
                 _ if !world => {}
@@ -416,6 +430,7 @@ fn answers(place: Context, run: Run) -> bool {
                 | C::Redo
                 | C::CheatSheet
                 | C::Home
+                | C::Row("guide" | "scripts" | "cinematics")
                 | C::Find
                 | C::Document
                 | C::Pane(_)

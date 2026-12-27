@@ -766,6 +766,34 @@ impl CameraKeys for PointKey {
     }
 }
 
+impl ViewportView {
+    /// The gizmo on the camera point picked in the Cinematics panel
+    /// (docs/apps/studio/cinematics.md, slice 2): the shared camera-keys
+    /// gizmo ([`camera_keys`]) moves or turns the point, a whole drag as one
+    /// undo step, written to the paired game when the drag ends.
+    pub(super) fn camera_point_gizmo(
+        &mut self,
+        ui: &Ui,
+        stage: &mut dyn Stage,
+        origin: [f32; 2],
+        size: [f32; 2],
+        view: &[f32; 16],
+        proj: &[f32; 16],
+    ) -> Option<(bool, bool)> {
+        // A package cinematic's own points take the gizmo ([`Self::authored_gizmo`]).
+        if stage.desk().cinematics.shown_authored().is_some() {
+            return None;
+        }
+        let index = stage.desk().cinematics.point?;
+        if stage.desk().cinematics.hide_points {
+            return None;
+        }
+        let before = stage.desk().cinematics.level()?.points.get(index)?.clone();
+        let key = PointKey { index, before, op: self.op };
+        Some(self.camera_key_gizmo(ui, stage, &key, self.op, origin, size, view, proj))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -849,7 +877,7 @@ mod tests {
 
     #[test]
     fn the_frustum_opens_at_the_lens_and_widens_with_the_picture() {
-        let lens = crate::play::camera::DEFAULT_FOV;
+        let lens = crate::camera::DEFAULT_FOV;
         let half = (lens.to_radians() * 0.5).tan();
         // Looking along +x from the origin: left is +y, up is +z.
         let square = Frustum::new([0.0; 3], [0.0; 3], lens, 4.0 / 3.0, 1.0, 2.0);
@@ -888,7 +916,7 @@ mod tests {
         let points = vec![point("a", [0.0; 3], [0.0; 3]), point("b", [10.0, 0.0, 0.0], [1.0, 0.0, 0.0])];
         let first = shot(&timeline, &points, 0);
         assert_eq!(first.path, [[0.0; 3], [10.0, 0.0, 0.0]]);
-        let lens = crate::play::camera::DEFAULT_FOV;
+        let lens = crate::camera::DEFAULT_FOV;
         assert_eq!(first.frustum, Some(Frustum::new([0.0; 3], [0.0; 3], lens, SHOT_ASPECT, NEAR, FAR)));
         let cut = shot(&timeline, &points, 30);
         assert_eq!(cut.path, first.path);
@@ -906,7 +934,7 @@ mod tests {
         let timeline = hs::cinematic::timeline(source, "intro", &|_| false).unwrap();
         let lens = |tick| lens_at(&timeline, tick);
         // From the game's default, 70, towards 50 over 20 ticks.
-        assert_eq!(lens(0), crate::play::camera::DEFAULT_FOV);
+        assert_eq!(lens(0), crate::camera::DEFAULT_FOV);
         assert!((lens(5) - 65.0).abs() < 1e-4, "{}", lens(5));
         // The second call starts from where the first had got to (60).
         assert!((lens(10) - 60.0).abs() < 1e-4, "{}", lens(10));
@@ -914,7 +942,7 @@ mod tests {
         assert_eq!(lens(20), 80.0);
         // An angle that is not a number leaves the lens as it was.
         assert_eq!(lens(32), 80.0);
-        assert_eq!(lens_at(&hs::cinematic::Timeline::default(), 7), crate::play::camera::DEFAULT_FOV);
+        assert_eq!(lens_at(&hs::cinematic::Timeline::default(), 7), crate::camera::DEFAULT_FOV);
     }
 
     /// A frustum is picked by how near the pointer comes to its edges.

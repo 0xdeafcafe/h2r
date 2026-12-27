@@ -8,6 +8,8 @@
 use std::sync::LazyLock;
 
 use super::App;
+#[cfg(not(feature = "native"))]
+use super::cinematics::authored::Template;
 use super::graph::Address;
 use super::shell::{Dest, Doc, LinkPage, Page};
 use super::shortcuts::Context;
@@ -528,7 +530,7 @@ impl App {
     }
 }
 
-/// The browser has no packages, so nothing is practised on: what is tried
+/// No package of its own is made to practise on in the browser: what is tried
 /// is the level that is open, and closing it lets the changes go.
 #[cfg(not(feature = "native"))]
 impl App {
@@ -541,7 +543,7 @@ impl App {
     pub fn try_off(&self, topic: &Topic) -> Option<String> {
         const NOT_HERE: &str = "Not in the browser: it is in ick for your computer";
         match topic.tries {
-            Tries::Voice | Tries::Cinematic | Tries::Hud | Tries::Colours => Some(NOT_HERE.to_owned()),
+            Tries::Voice | Tries::Hud | Tries::Colours => Some(NOT_HERE.to_owned()),
             Tries::Tool(tool) => self.world_tool_off(tool),
             _ if !topic.level.is_empty() && !self.session.is_open() => Some("Open a level on Home first".to_owned()),
             _ => None,
@@ -556,8 +558,14 @@ impl App {
         }
     }
 
-    fn try_more(&mut self, _tries: Tries) -> Result<(), String> {
-        Err("Not in the browser".to_owned())
+    fn try_more(&mut self, tries: Tries) -> Result<(), String> {
+        match tries {
+            Tries::Cinematic => {
+                self.cinematic_new("Practice", Template::TwoShot, None).map_err(|e| e.message().to_owned())?;
+                self.open_page("cinematics")
+            }
+            _ => Err("Not in the browser".to_owned()),
+        }
     }
 }
 

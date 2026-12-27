@@ -27,10 +27,10 @@ use tags::anim_sample::{NodeTransform, Pose};
 use tags::object::Context;
 
 use super::AnimError;
-#[cfg(feature = "native")]
 use super::face;
 use super::loaded::{Loaded, Raw, read_graph};
 use crate::app::App;
+use crate::app::art_reads::is_reading;
 
 /// The most graphs an inheritance chain is followed through.
 const MAX_GRAPHS: usize = 8;
@@ -229,11 +229,15 @@ impl Chain {
     /// from was not all here.
     pub(crate) fn forget(&mut self, entry: usize) {
         if let Some(Clip::Retail { graph, index }) = self.animations.get(entry).map(|a| a.clip) {
-            let loaded = &mut self.graphs[graph];
-            loaded.clips.remove(&index);
-            if let Some(a) = loaded.graph.animations.get(index) {
-                loaded.resources.remove(&a.resource_index);
-            }
+            self.forget_clip(graph, index);
+        }
+    }
+
+    fn forget_clip(&mut self, graph: usize, index: usize) {
+        let loaded = &mut self.graphs[graph];
+        loaded.clips.remove(&index);
+        if let Some(a) = loaded.graph.animations.get(index) {
+            loaded.resources.remove(&a.resource_index);
         }
     }
 
@@ -282,7 +286,6 @@ impl Chain {
 }
 
 /// What a cinematic's people are posed by.
-#[cfg(feature = "native")]
 impl Chain {
     /// `clip` at `frame` as the game plays it. Past the end one that is
     /// `looped` goes on from the frame it loops to, and blends over to it,
@@ -305,12 +308,34 @@ impl Chain {
         };
         let back = back.min(count - 1.0);
         let frame = if looped && frame >= count { back + (frame - count) % (count - back) } else { frame };
-        let mut pose = self.sample_of(app, files, clip, frame as f32, model)?;
+        let mut pose = self.sample_read(app, files, clip, frame as f32, model)?;
         let over = frame - (count - 1.0);
         if looped && over > 0.0 {
-            pose.mix(&self.sample_of(app, files, clip, back as f32, model)?, over as f32);
+            pose.mix(&self.sample_read(app, files, clip, back as f32, model)?, over as f32);
         }
         Ok(pose)
+    }
+
+    /// [`Self::sample_of`], or that its clip is on its way from the disc
+    /// (`art_reads::READING`), which is not kept.
+    fn sample_read(
+        &mut self,
+        app: &App,
+        files: &mut assets::ResourceFiles,
+        clip: Clip,
+        frame: f32,
+        model: &[Option<String>],
+    ) -> Result<Pose, AnimError> {
+        let Clip::Retail { graph, index } = clip else { return self.sample_of(app, files, clip, frame, model) };
+        if self.graphs[graph].clips.contains_key(&index) {
+            return self.sample_of(app, files, clip, frame, model);
+        }
+        let what = ("cast clip", u64::from(self.graphs[graph].key.tag.0) << 32 | index as u64);
+        let read = app.disc().read(what, || self.sample_of(app, files, clip, frame, model).map_err(|e| e.to_string()));
+        if read.as_ref().is_err_and(|why| is_reading(why)) {
+            self.forget_clip(graph, index);
+        }
+        read.map_err(AnimError::Failed)
     }
 
     /// What the game lays over a body whose mouth moves with a sound.

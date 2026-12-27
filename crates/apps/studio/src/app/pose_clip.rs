@@ -24,8 +24,7 @@ use super::pose::PoseStudio;
 /// The length offered: a second at the game's 30 frames a second.
 pub const FRAMES: usize = 30;
 
-/// The longest clip the page saves: ten minutes.
-pub const MAX_FRAMES: usize = 18_000;
+pub use super::anim::MAX_FRAMES;
 
 /// The drafts the page made, by map, graph and clip name: the document,
 /// and its revision as the page left it. Another revision is somebody's

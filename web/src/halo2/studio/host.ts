@@ -237,6 +237,9 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
     case "pickMesh":
       for (const file of (await input(".glb,.gltf,.obj", false)).slice(0, 1)) push({ kind: "file", name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
       break;
+    case "pickText":
+      for (const file of (await input(text, false)).slice(0, 1)) push({ kind: "file", name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
+      break;
     case "pickPackage":
       for (const file of (await input(".h2pkg", false)).slice(0, 1)) push({ kind: "file", name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
       break;

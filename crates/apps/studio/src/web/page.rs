@@ -163,6 +163,7 @@ pub fn ask(request: Request) -> Option<Incoming> {
         Request::PickSound => host_request("pickSound", "", None),
         Request::PickClip => host_request("pickClip", "", None),
         Request::PickMesh => host_request("pickMesh", "", None),
+        Request::PickText(ends) => host_request("pickText", ends, None),
         Request::PickPackage => host_request("pickPackage", "", None),
         Request::Cut(level) => host_request("cut", &level, None),
         Request::StopCut => host_request("stopCut", "", None),

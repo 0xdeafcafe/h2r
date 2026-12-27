@@ -29,10 +29,7 @@ pub mod words;
 const STEPS: usize = 200;
 
 /// Why no cinematic can be played.
-#[cfg(feature = "native")]
 pub const NO_CINEMATIC: &str = "The level has no cinematic a script can play and end";
-#[cfg(not(feature = "native"))]
-pub const NO_CINEMATIC: &str = "Not in the browser: a level's cinematics are in its scripts, which the page does not read";
 
 /// What the Events pane shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -120,6 +117,8 @@ impl EventsNow {
 struct Key {
     /// The map, and how many tags it has.
     level: (u64, usize),
+    /// Whether its scripts were read, which name its cinematics.
+    scripts: bool,
     placed: u64,
     text: Option<String>,
     /// Whether the findings are for this text. A drag leaves them until it
@@ -231,6 +230,7 @@ impl App {
     fn events_key(&self) -> Key {
         Key {
             level: (self.session.world_rev(), self.tags.tags().len()),
+            scripts: self.scripts.for_rev.is_some(),
             placed: self.session.placement_rev(),
             text: self.rules.opened.then(|| self.rules.text.clone()),
             checked: self.events.gesture.is_none(),
@@ -245,12 +245,13 @@ impl App {
             self.events = EventsTool { world: Some(self.session.world_rev()), view, tried, ..EventsTool::default() };
         }
         self.sync_tags();
+        self.sync_scripts();
         let key = self.events_key();
         let old = self.events.cache.take();
         let level = match &old {
-            Some((k, now)) if (k.level, k.placed) == (key.level, key.placed) => now.level.clone(),
+            Some((k, now)) if (k.level, k.scripts, k.placed) == (key.level, key.scripts, key.placed) => now.level.clone(),
             // An object that is dragged about keeps the names there are.
-            Some((k, now)) if k.level == key.level => {
+            Some((k, now)) if (k.level, k.scripts) == (key.level, key.scripts) => {
                 let names = self.session.scenario().map(LevelNames::of).unwrap_or_default();
                 if names == now.level.names {
                     now.level.clone()
@@ -313,9 +314,7 @@ impl App {
     }
 
     /// The level's cinematics a script can play and end.
-    #[cfg(feature = "native")]
-    fn events_cinematics(&mut self) -> Vec<String> {
-        self.sync_scripts();
+    fn events_cinematics(&self) -> Vec<String> {
         match &self.scripts.state {
             Some(Ok(scripts)) => {
                 let can = |name: &str| {
@@ -326,12 +325,6 @@ impl App {
             }
             _ => Vec::new(),
         }
-    }
-
-    /// The page does not read the level's scripts ([`NO_CINEMATIC`]).
-    #[cfg(not(feature = "native"))]
-    fn events_cinematics(&mut self) -> Vec<String> {
-        Vec::new()
     }
 
     /// What the game was last sent to try, while it plays it.

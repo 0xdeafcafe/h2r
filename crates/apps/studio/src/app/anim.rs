@@ -60,8 +60,10 @@ pub mod view;
 pub use document::save::{AnimationPlacement, SavedAnimation};
 pub use face::{Drive, FacePose, FaceWeight, mouth_weight};
 pub use document::transfer::{RetargetOptions, Transfer};
-#[cfg(feature = "native")]
 pub use document::mouth::{MouthShapes, ShapeFrom, ShapeRow, shape_action};
+
+/// The longest clip the page saves: ten minutes.
+pub const MAX_FRAMES: usize = 18_000;
 pub(crate) use loaded::{BACKGROUND, GraphKey, sphere_of};
 pub use loaded::{AnimError, AnimSummary, ModelUser};
 use loaded::{Loaded, Posed, Raw, check_graph, graph_in, id_text, read_graph};

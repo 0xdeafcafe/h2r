@@ -307,7 +307,6 @@ pub const SCRIPT_CALLS: [&str; 9] = [
 /// The first of the map's scripts (as the Scripts tool read them) that
 /// calls one of [`SCRIPT_CALLS`], by name; read again when the map or its
 /// definitions change.
-#[cfg(feature = "native")]
 pub fn scripted_by(app: &mut App) -> Option<String> {
     let (map, count, found) = {
         let Ok(l) = app.scripts_loaded() else { return None };

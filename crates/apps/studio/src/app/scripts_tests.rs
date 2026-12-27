@@ -442,3 +442,13 @@ fn review_shows_the_rows_own_script_draft() {
     assert!(why.contains("open another"), "{why}");
     assert_eq!(app.tool, ToolKind::Scenario, "nothing moved");
 }
+
+#[test]
+fn reading_the_level_again_keeps_the_definition_shown() {
+    let t = Temp::new("scripts-reread");
+    let mut app = open(&t, true);
+    app.dispatch(Action::Script(ScriptAction::Select(Item::Script(1))));
+    app.dispatch(Action::Script(ScriptAction::Reread));
+    loaded(&app);
+    assert_eq!(app.scripts.selected, Some(Item::Script(1)));
+}

@@ -16,7 +16,6 @@ pub(super) mod clip;
 #[cfg(not(feature = "native"))]
 #[path = "kept.rs"]
 pub(super) mod kept;
-#[cfg(feature = "native")]
 #[path = "mouth.rs"]
 pub(super) mod mouth;
 

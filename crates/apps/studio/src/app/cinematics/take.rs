@@ -121,13 +121,8 @@ pub fn samples(capture: &Value) -> Result<Vec<hs::recording_capture::Sample>, St
 }
 
 impl crate::app::App {
-    fn cinematic_paired(&self) -> Result<(), Refusal> {
-        let paired = self
-            .pairing
-            .published
-            .as_ref()
-            .is_some_and(|s| s["state"] == "connected");
-        if paired {
+    fn cinematic_needs_game(&self) -> Result<(), Refusal> {
+        if self.cinematic_paired() {
             Ok(())
         } else {
             Err(Refusal::Refused("possession drives a unit in the paired game: start or pair a game first".into()))
@@ -166,7 +161,7 @@ impl crate::app::App {
     /// cast.
     pub fn cinematic_possess(&mut self, name: &str) -> Result<Value, Refusal> {
         self.sync_cinematics();
-        self.cinematic_paired()?;
+        self.cinematic_needs_game()?;
         if self.cinematics.take.is_some() {
             return Err(Refusal::Refused("a take is recording: stop it first".into()));
         }
@@ -180,7 +175,7 @@ impl crate::app::App {
             Some(a) => a.object,
             None => self.cinematic_scripted_actor(name)?,
         };
-        let answer = crate::api::cinematics::game_call(self, agent_proto::possess::POSSESS, json!({"name": actor}))
+        let answer = super::game::game_call(self, agent_proto::possess::POSSESS, json!({"name": actor}))
             .map_err(game)?;
         self.cinematics.possessed = Some(Possession {
             actor: actor.clone(),
@@ -201,8 +196,8 @@ impl crate::app::App {
         if self.cinematics.possessed.is_none() {
             return Err(Refusal::Params("nothing is possessed".into()));
         }
-        self.cinematic_paired()?;
-        let answer = crate::api::cinematics::game_call(self, agent_proto::possess::RELEASE, json!({}));
+        self.cinematic_needs_game()?;
+        let answer = super::game::game_call(self, agent_proto::possess::RELEASE, json!({}));
         // Released or not, the panel no longer drives it: a refusal is
         // said, and possession can be asked again.
         let was = self.cinematics.possessed.take();
@@ -218,7 +213,7 @@ impl crate::app::App {
     /// Start a take of the possessed actor, cued at the playhead.
     pub fn cinematic_record_start(&mut self) -> Result<Value, Refusal> {
         self.sync_cinematics();
-        self.cinematic_paired()?;
+        self.cinematic_needs_game()?;
         let Some(p) = self.cinematics.possessed.clone() else {
             return Err(Refusal::Refused("possess an actor first: a take records the unit the owner drives".into()));
         };
@@ -236,7 +231,7 @@ impl crate::app::App {
             .piece()
             .map(|piece| take_name(piece, &p.actor, tick, &taken))
             .ok_or_else(|| Refusal::Refused("no cutscene is shown".into()))?;
-        let answer = crate::api::cinematics::game_call(self, agent_proto::possess::CAPTURE_START, json!({}))
+        let answer = super::game::game_call(self, agent_proto::possess::CAPTURE_START, json!({}))
             .map_err(game)?;
         self.cinematics.take = Some(Take { actor: p.actor.clone(), tick, recording: recording.clone() });
         self.cinematics.game = Some(Ok(format!("{}: recording {recording} from {tick}", p.actor)));
@@ -248,7 +243,7 @@ impl crate::app::App {
         let Some(take) = self.cinematics.take.take() else {
             return Err(Refusal::Params("no take is recording".into()));
         };
-        let capture = crate::api::cinematics::game_call(self, agent_proto::possess::CAPTURE_STOP, json!({}))
+        let capture = super::game::game_call(self, agent_proto::possess::CAPTURE_STOP, json!({}))
             .map_err(game)?;
         let landing = self.cinematic_land_take(&take, &capture)?;
         let mut out = json!({

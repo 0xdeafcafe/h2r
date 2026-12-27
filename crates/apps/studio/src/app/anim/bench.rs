@@ -711,16 +711,8 @@ impl App {
         self.anim.bench.graph.as_ref()?.as_ref().ok().cloned()
     }
 
-    #[cfg(feature = "native")]
     fn sound_ticks(&mut self, path: &str) -> f32 {
         self.cinematic_heard(path).map_or(0.0, |h| h.ticks as f32)
-    }
-
-    /// What reads how long a sound goes on is the cinematics', which a page
-    /// does not have: its bar has no length.
-    #[cfg(not(feature = "native"))]
-    fn sound_ticks(&mut self, _: &str) -> f32 {
-        0.0
     }
 
     /// The name and the length in frames of the sound or effect `id`.

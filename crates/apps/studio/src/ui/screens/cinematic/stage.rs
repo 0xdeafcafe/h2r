@@ -11,7 +11,7 @@ use scenario_edit::geometry::{Camera, Vec3};
 use ::workspace::cinematic::Player;
 use ::workspace::cinematic::timeline::Kind;
 
-use super::{act, change, drops, own};
+use super::{act, change, drops, game, own};
 use crate::app::cinematics::acts::{self, Hand};
 use crate::app::cinematics::authored::{self, Edit, Pick};
 use crate::app::cinematics::{See, camera_at, lanes, lens_at, line, sheet, timeline as script};
@@ -97,7 +97,7 @@ pub(super) struct Eye {
 pub(super) fn eye(app: &App, tick: u32) -> Option<Eye> {
     if let Some((doc, _)) = own(app) {
         let view = Player::new(doc).ok()?.at(f64::from(tick)).camera?;
-        let lens = view.fov.map_or(crate::play::camera::DEFAULT_FOV, |f| f as f32);
+        let lens = view.fov.map_or(crate::camera::DEFAULT_FOV, |f| f as f32);
         return Some(Eye { at: view.position.map(|v| v as f32), turn: view.turn.map(|v| v as f32), lens });
     }
     let tool = &app.cinematics;
@@ -264,14 +264,9 @@ impl Stage {
         // The cinematic lights the level: no bar for the time of day.
         cx.studio.viewport.tools.no_daylight = true;
         people(cx, tick);
-        cx.studio.play.prepare_world(cx.app);
-        let shown = cx.studio.take_world_picture(cx.app);
-        cx.studio.draw_world_picture(ui, cx.app, cx.gpu, shown, cx.actions);
+        game::picture(cx);
         cx.studio.viewport.tools.no_daylight = false;
         cx.app.cinematics.in_shot = false;
-        if !cx.app.pairing.input.captured() && cx.studio.viewport.modal.is_none() {
-            cx.studio.hint = None;
-        }
 
         if let Some((eye, aimed)) = through {
             self.steer(cx, eye, &aimed);

@@ -15,10 +15,10 @@ pub struct Gated {
 }
 
 /// The tools of [`TOOLS_ROW`], as the Tools menu lists them.
-pub const TOOLS: [&str; 4] = ["Scripts", "Playlists", "UI Screens", "Modeling"];
+pub const TOOLS: [&str; 3] = ["Playlists", "UI Screens", "Modeling"];
 
 /// The row of [`GATED`] that [`TOOLS`] point at.
-pub const TOOLS_ROW: &str = "Scripts, Playlists, UI Screens and Modeling tools";
+pub const TOOLS_ROW: &str = "Playlists, UI Screens and Modeling tools";
 
 /// The HUD editor and every other part the web build leaves out. The order
 /// is the pane's.
@@ -39,7 +39,7 @@ pub const GATED: &[Gated] = &[
         instead: "Bring in a model takes one from a file, and a thing can start from one in the game",
     },
     Gated {
-        name: "Block-out, cinematics and baked light in a level",
+        name: "Block-out and baked light in a level",
         why: "each has a document of its own that reads and writes files beside the map",
         instead: "the level's placements, areas, collision and paths are drawn and edited",
     },

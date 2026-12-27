@@ -47,8 +47,8 @@ impl App {
     }
 
     /// Save what is edited of the open map into the package saves go to: its
-    /// tags, pictures and clips, and what is placed on its level and changed of the
-    /// meshes once that is open.
+    /// tags, pictures and clips, and what is placed on its level, changed of the
+    /// meshes and made of its cinematics once that is open.
     pub(crate) fn save_open_map(&mut self) -> Result<(), String> {
         if !self.session.is_open() {
             return self.save_map_tags();
@@ -111,7 +111,42 @@ impl App {
             shapes: self.meshes_unsaved(),
             clips: !self.clips_unsaved().is_empty(),
             mouths: self.lines_unsaved(None),
+            cinematics: self.cinematics_unsaved(),
             tags: self.tags.has_edits() || self.pictures_edited(),
+        }
+    }
+
+    /// Whether a cinematic of the level has edits that no package has, or a
+    /// shot of the level's own that did not compile into it.
+    pub(crate) fn cinematics_unsaved(&self) -> bool {
+        self.cinematics_edited() || !self.cinematic_drafts().is_empty()
+    }
+
+    /// Whether Save has a cinematic to put in the package.
+    pub(crate) fn cinematics_edited(&self) -> bool {
+        !self.cinematic_authored_unsaved().is_empty()
+    }
+
+    /// The level goes, or another one is open. The package's cinematics stay
+    /// as they are edited when it is the same map read again.
+    fn forget_cinematics(&mut self) {
+        self.cinematic_hush();
+        self.piece_models = Default::default();
+        let was = std::mem::take(&mut self.cinematics);
+        let same = self.session.is_open() && self.loaded_map().is_some() && was.authored.map.as_deref() == self.loaded_map();
+        if same {
+            self.cinematics.want = was.selected;
+            self.cinematics.authored = was.authored;
+            self.cinematics.authored.rev = Some(self.session.world_rev());
+        }
+    }
+
+    /// The packages of the last visit are in: their cinematics are read,
+    /// unless one is changed already.
+    pub(crate) fn cinematics_came(&mut self) {
+        if !self.cinematics_edited() {
+            self.cinematics.authored.map = None;
+            self.cinematics.for_rev = None;
         }
     }
 
@@ -168,6 +203,19 @@ impl App {
         (kept, left)
     }
 
+    /// Save the cinematics that are changed into the package saves go to.
+    /// What was kept of them, and what was not, with why.
+    pub(super) fn save_cinematics(&mut self) -> (Vec<String>, Vec<String>) {
+        let (mut kept, mut left) = (Vec::new(), Vec::new());
+        for (name, title) in self.cinematic_authored_unsaved() {
+            match self.cinematic_save(Some(&name)) {
+                Ok(_) => kept.push(format!("the cinematic {title}")),
+                Err(why) => left.push(format!("the cinematic {title} was not saved: {}", why.message())),
+            }
+        }
+        (kept, left)
+    }
+
     /// Show the level `session` has open beside the tags already read, with
     /// what was edited of them.
     pub(crate) fn open_level(&mut self, session: scenario_edit::Session) {
@@ -183,6 +231,8 @@ impl App {
         self.encounters = Default::default();
         self.forget_creatures();
         self.events = Default::default();
+        self.scripts.forget_level();
+        self.forget_cinematics();
         self.building_left();
         self.sync_tags();
         self.push_tag_patches();
@@ -204,6 +254,8 @@ impl App {
         self.forget_creatures();
         self.events = Default::default();
         self.level_file = Default::default();
+        self.scripts.forget_level();
+        self.forget_cinematics();
         self.sync_tags();
         self.drop_level();
     }
@@ -256,6 +308,8 @@ impl App {
         self.encounters = Default::default();
         self.forget_creatures();
         self.events = Default::default();
+        self.scripts.forget_level();
+        self.forget_cinematics();
         self.recent.clear();
         // Edits that were not saved stay in the map's draft, which is
         // offered when it opens again.

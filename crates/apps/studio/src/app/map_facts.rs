@@ -130,17 +130,21 @@ impl App {
             bounds.add(geom.max);
         }
         counts.size = (!bounds.is_empty()).then(|| std::array::from_fn(|i| bounds.max[i] - bounds.min[i]));
-        counts.scripts = self.scripts_loaded().ok().map(|l| l.entries.iter().filter(|e| e.kind != "global").count());
-        counts.cinematics = self.cinematics.rows.as_ref().and_then(|r| r.as_ref().ok()).map(Vec::len);
+        counts.scripts = self.scripts_counted();
+        counts.cinematics = self.cinematics_counted();
         counts
     }
 }
 
-/// The browser's: what the level it opened says. Its scripts and scenes are
-/// not read there.
+/// The browser's: what the level it opened says.
 #[cfg(not(feature = "native"))]
 impl App {
-    pub fn level_counts(&self) -> LevelCounts {
+    pub fn level_counts(&mut self) -> LevelCounts {
+        // Without the game's own file they do not read, and the Scripts page
+        // says so.
+        if self.has_executable() {
+            self.sync_cinematics();
+        }
         let (world, _) = self.session.world();
         let mut bounds = scenario_edit::geometry::Bounds::EMPTY;
         for corner in world.iter().flat_map(|t| t.p) {
@@ -148,7 +152,20 @@ impl App {
         }
         let bsps = self.session.scenario().and_then(|s| s.structure_bsps().ok()).map_or(0, |b| b.len());
         let size = (!bounds.is_empty()).then(|| std::array::from_fn(|i| bounds.max[i] - bounds.min[i]));
-        LevelCounts { bsps, faces: world.len(), size, ..LevelCounts::default() }
+        LevelCounts { bsps, faces: world.len(), size, scripts: self.scripts_counted(), cinematics: self.cinematics_counted() }
+    }
+}
+
+impl App {
+    /// How many scripts the level has, once they are read.
+    fn scripts_counted(&self) -> Option<usize> {
+        self.scripts_loaded().ok().map(|l| l.entries.iter().filter(|e| e.kind != "global").count())
+    }
+
+    /// How many scenes it has, once they are read with its scripts.
+    fn cinematics_counted(&self) -> Option<usize> {
+        let rows = self.cinematics.rows.as_ref()?.as_ref().ok()?;
+        (!self.cinematics.reading).then_some(rows.len())
     }
 }
 

@@ -366,6 +366,30 @@ fn without_the_executable_the_points_read_and_the_cutscenes_say_why_not() {
     assert!(app.session.is_dirty());
 }
 
+/// The scripts come off the disc after the page is up: a cinematic made
+/// before they are in is still the one shown once they are.
+#[test]
+fn a_cinematic_picked_while_the_scripts_are_read_stays_shown() {
+    let t = Temp::new("cinematics-reading");
+    let mut app = open(cutscene_source(&t.0, true), &t);
+    let of_the_level = app.cinematics.selected.clone().unwrap();
+    let read = app.scripts.state.replace(Err(crate::app::art_reads::READING.to_owned()));
+    app.cinematics = CinematicsTool::default();
+    app.sync_cinematics();
+    assert!(app.cinematics.reading);
+    assert_eq!(app.cinematics.selected, None);
+    let mine = app.cinematic_new("Mine", authored::Template::Empty, None).unwrap();
+    app.sync_cinematics();
+    assert_eq!(app.cinematics.selected.as_deref(), Some(mine.as_str()));
+
+    app.scripts.state = read;
+    app.sync_cinematics();
+    assert!(!app.cinematics.reading);
+    assert!(app.cinematic_has_row(&of_the_level) && app.cinematic_has_row(&mine));
+    assert_eq!(app.cinematics.selected.as_deref(), Some(mine.as_str()));
+    assert_eq!(app.cinematics.want, None);
+}
+
 #[test]
 fn the_scrubbed_camera_cuts_then_travels_the_straight_line() {
     let source = "(script static void intro\n  (cinematic_start)\n  (camera_set cam_a 0)\n  (sleep 30)\n  \
