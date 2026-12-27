@@ -2401,6 +2401,7 @@ impl Play {
                 self.play_when_ready(app, r, link.start_due);
                 continue;
             }
+            let Some(r) = self.play_after_reload(app, r) else { continue };
             if let Some(why) = r.refusal(&link) {
                 // Stop gives the World back to the map even with no game of
                 // Studio's to stop (docs/apps/studio/game-view.md, "In the viewport").

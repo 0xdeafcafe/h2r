@@ -371,7 +371,7 @@ model or tag that was saved is in the game at the next Play
 | What wins | an unsaved change of the same field. A tag with unsaved changes to a list keeps the document's version of it, and the Log says so |
 | The build | on a thread, over a copy of its own (`build_over_copy`), a few seconds. The finished copy is kept until the document, the packages or the game type change: every start and reload takes it as it is |
 | Play's tooltip | `Play with <package>`. The arrow's list has **Without the package**, kept for the level until it is chosen again (`App::set_play_with`) |
-| Meanwhile | the toolbar says `Building <package> into <level>, <n> s`, and so does the World with no game yet ([game-view.md](game-view.md#the-worlds-loading-and-recovery-screen)). Stop calls it off |
+| Meanwhile | the toolbar says `Building <package> into <level>, <n> s`, and so does the World with no game yet ([game-view.md](game-view.md#the-worlds-loading-and-recovery-screen)). Stop calls it off. Play pressed while the game at rest loads the level again waits until it is up (`Play::play_after_reload`) |
 | It does not build | Play says `<package> can't be built into <level>: <why>`. The game at rest starts without it |
 
 ```text

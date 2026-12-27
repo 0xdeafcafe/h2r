@@ -217,6 +217,8 @@ fn row_words(row: &Row) -> String {
 /// What was taken off the list last, to put back.
 struct Off {
     item: Item,
+    /// It was in the list that is kept, not only in the levels last opened.
+    kept: bool,
     recent: Option<Recent>,
 }
 
@@ -627,11 +629,12 @@ impl App {
     /// Take `id` off the list. Its files stay as they are.
     pub fn work_forget(&mut self, id: &str) -> Result<(), String> {
         let item = self.work_item(id).ok_or("That is not on the list of what you had open")?;
-        let kept = self.work.list.change(|list| list.retain(|i| i.id() != id));
-        self.work_kept(kept.err());
+        let kept = self.work.list.now().iter().any(|i| i.id() == id);
+        let written = self.work.list.change(|list| list.retain(|i| i.id() != id));
+        self.work_kept(written.err());
         let level = (item.kind == Kind::Level).then(|| item.opened()?.identity()).flatten();
         let recent = level.and_then(|level| self.recent_take(&level));
-        self.work.off = Some(Off { item, recent });
+        self.work.off = Some(Off { item, kept, recent });
         Ok(())
     }
 
@@ -642,15 +645,17 @@ impl App {
 
     /// Put it back where it was.
     pub fn work_put_back(&mut self) {
-        let Some(Off { item, recent }) = self.work.off.take() else { return };
+        let Some(Off { item, kept, recent }) = self.work.off.take() else { return };
         if let Some(recent) = recent {
             self.recent_put_back(recent);
         }
-        let kept = self.work.list.change(|list| {
-            list.push(item);
-            list.sort_by_key(|i| std::cmp::Reverse(i.at));
-        });
-        self.work_kept(kept.err());
+        if kept {
+            let written = self.work.list.change(|list| {
+                list.push(item);
+                list.sort_by_key(|i| std::cmp::Reverse(i.at));
+            });
+            self.work_kept(written.err());
+        }
     }
 
     /// The list as `get_started.read` answers it.
