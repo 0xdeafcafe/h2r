@@ -15,7 +15,7 @@ use std::collections::HashSet;
 
 use dear_imgui_rs::{ChildFlags, PopupQueryFlags, Ui, WindowFlags};
 use map::TagId;
-use tags::registry::Kind;
+use ::tags::registry::Kind;
 
 use super::{View, form, show};
 use crate::app::byte_map::{self, ByteMap, NodeKind, Tone};

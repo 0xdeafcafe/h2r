@@ -15,7 +15,7 @@
 //! main region shows, the rail chooses the World's tool, and the side shows
 //! the Inspector when no tool is in front. The panels draw as they always
 //! did, into the rectangle their region gets (`dock_panel`).
-use dear_imgui_rs::MouseCursor;
+use dear_imgui_rs::{MouseButton, MouseCursor, StyleColor};
 
 use super::*;
 use crate::app::frame::LibraryScope;

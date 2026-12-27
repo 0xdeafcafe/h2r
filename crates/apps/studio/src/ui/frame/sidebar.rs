@@ -31,6 +31,8 @@
 //! the open level's tags
 //! ([`SidebarTagsUi`](super::super::sidebar_tags::SidebarTagsUi)). What
 //! stands over every list is [`tag_explorer`](super::super::tag_explorer).
+use dear_imgui_rs::{MouseButton, StyleColor};
+
 use super::*;
 use super::super::kit::menu::{self, MenuRow};
 use super::super::kit::pane::{PaneHit, Splitter, Title};

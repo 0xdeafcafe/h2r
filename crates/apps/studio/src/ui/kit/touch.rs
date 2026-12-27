@@ -175,10 +175,20 @@ pub(crate) fn end_at(ui: &Ui, at: [f32; 2]) {
     ui.dummy([0.0, 0.0]);
 }
 
+/// Neither Tab nor the arrows stop at what is drawn while it is held.
+#[must_use]
+pub(crate) fn passed_by(ui: &Ui) -> impl Sized {
+    let tab = ui.push_item_flag(ItemFlags::NO_TAB_STOP, true);
+    let arrows = ui.push_item_flag(ItemFlags::NO_NAV, true);
+    // A pair lets go of its first half first, and the last flag set has to
+    // be the first one taken back.
+    (arrows, tab)
+}
+
 /// Parts the keyboard does not stop at: the pieces of a larger part that
 /// has its own keys for them, such as a node's dots.
 pub(crate) fn aside<T>(ui: &Ui, body: impl FnOnce() -> T) -> T {
-    let _still = (ui.push_item_flag(ItemFlags::NO_TAB_STOP, true), ui.push_item_flag(ItemFlags::NO_NAV, true));
+    let _still = passed_by(ui);
     let was = ASIDE.replace(true);
     let out = body();
     ASIDE.set(was);
