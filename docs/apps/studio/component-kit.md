@@ -751,8 +751,10 @@ The picker opens beside its field and starts in the search box.
 A tag belongs to every map that uses it. With a level open, an edit can also
 belong to that level alone.
 
-- The tag's header says which: **Everywhere** or **Only <level>**. It opens on
-  the last choice for that level, and the choice is a menu, never a dialog.
+- **Edits apply to** says which: **Everywhere on this map** or **In every map**.
+  It opens on the last choice for that level, and the choice is a menu, never a
+  dialog. **Only here**, first in it, is for one thing on the level
+  ([click-to-edit.md](click-to-edit.md#only-here-everywhere-on-this-map-in-every-map)).
 - A value set for one level has a gold bar and says what it is everywhere else.
   A blue bar is a change everywhere. Clicking the grey value takes the level's
   own value away again.

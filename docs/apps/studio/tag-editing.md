@@ -268,7 +268,7 @@ At its right:
 
 | Part | Does |
 |---|---|
-| **Edits apply to** | **Every level**, or **Only** the open one, which turns the combo gold. It is the last choice made for the level, on every tag of it (`App::set_reach`), and is for the edits that follow (`TagsUi::set_scope` keeps the link in step); the receipt's **Applies to** moves what is saved already. Its words go when the crumbs have under 260 pt |
+| **Edits apply to** | **Only here**, **Everywhere on this map** or **In every map** ([click-to-edit.md](click-to-edit.md#only-here-everywhere-on-this-map-in-every-map)). It is gold while it is not every map. Between the last two it is the last choice made for the level, on every tag of it (`App::set_reach`), and is for the edits that follow (`TagsUi::set_scope` keeps the link in step); the receipt's **Applies to** moves what is saved already. Its words go when the crumbs have under 260 pt |
 | **Find a field** | [Finding a field](tag-fields.md#finding-a-field) |
 | What the form shows | Its menu: changed fields only, fields with no name, what values are set beside, the tag's own fields first, open or fold every list, copy the field's path (`tag.set`'s), jump to a section or field, every key |
 | The view | **Form**, the kind's own editor where it has one, a weapon's **VR poses** and **Bytes** (Shift+Cmd+B goes between Form and Bytes), the one the tag opens on first |
@@ -286,7 +286,7 @@ unit):
 ```text
 blaster  weap                                       [Save] [Tag actions v]
 objects > test > blaster · 1 unsaved
-blaster > Weapon      Edits apply to [Every level v] [Find a field] [v]
+blaster > Weapon      Edits apply to [In every map v] [Find a field] [v]
 ----------------------------------------------------------------
 v Weapon
   Kind             [ Rifle                                  v ]
@@ -338,6 +338,7 @@ number of the row, then the next row.
 | ⌘⌫, ⌥⌘⌫ | Reset to Saved or Disc | |
 | ⌥⌘↑, ⌥⌘↓ | Previous or next section | |
 | ⇧⌘B | Show the form or the bytes | |
+| ⌥⌘E | Open **Edits apply to** | |
 | ⌘J | Filter sections, lists and fields in **Jump to** | |
 | ⌘F, ⌘G, ⇧⌘G | Find a field, next hit, previous hit | |
 | +, ⌫, ⌘D | Add, delete or duplicate on a list or element. On a reference ⌫ clears it | |
