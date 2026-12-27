@@ -69,7 +69,7 @@ settings:
     number: 4616
     feed: store.graphics.clouds
     title: Clouds
-    help: Off draws as the game did. On draws a layer of soft 3D clouds over the open sky of maps that have one, about 2 to 3 ms a frame at 4K. Fast draws them and ground mist a little softer for about a third less. An experiment.
+    help: Off draws as the game did, and Retail lighting draws none. On draws a layer of soft 3D clouds over the open sky of maps that have one, about 2 to 3 ms a frame at 4K. Fast draws them and ground mist a little softer for about a third less. An experiment.
     default: 0
     options:
       - { value: 0, label: "Off" }
