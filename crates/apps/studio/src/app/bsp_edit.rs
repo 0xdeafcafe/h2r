@@ -8,7 +8,7 @@
 //! lightmap no longer fits are counted for the rebake note; and Save puts
 //! the edits in a package as a `map-patch` item.
 //!
-//! The window (`ui::bsp_edit`, the viewport's pointer) and the agent API
+//! The window (`ui::screens::world::geometry`, the viewport's pointer) and the agent API
 //! (`bsp.mesh.*`, `api/bsp_mesh.rs`) both go through [`BspAction`].
 
 use std::io::Cursor;
@@ -41,8 +41,6 @@ pub struct BspEdit {
     pub build: super::bsp_build::BuildTools,
     /// Whether the game takes the whole BSP, as last worked out.
     pub(super) health: Option<super::bsp_build::HealthNow>,
-    /// The material picker's search.
-    pub whole_search: String,
     /// A failed rebuild belongs to one map, geometry revision and BSP.
     rebuild_error: Option<(u64, u64, map::TagId, String)>,
 }
@@ -56,7 +54,6 @@ impl Default for BspEdit {
             whole_tools: Default::default(),
             build: Default::default(),
             health: None,
-            whole_search: String::new(),
             rebuild_error: None,
         }
     }
@@ -428,6 +425,11 @@ impl App {
         if !g.has_changes() && self.modeling.session.collision_boxes().is_empty() {
             return Some(NOTHING_TO_SAVE.into());
         }
+        // A save sets the placed pieces into the level first: whether it
+        // can, and whether it may write geometry at all.
+        if g.placed_pieces() > 0 {
+            return g.settle_refusal().or_else(|| (!self.modeling.allow_unverified).then(|| super::modeling::UNVERIFIED_REFUSAL.into()));
+        }
         self.geometry_changes().refusal
     }
 
@@ -442,6 +444,15 @@ impl App {
             return Err("no scenario is open".into());
         }
         if let Some(why) = self.bsp_save_refusal() {
+            return Err(why);
+        }
+        // What is saved is the level with the placed pieces part of it. One
+        // the format cannot hold leaves them as they were.
+        if self.settle_pieces()? > 0
+            && let Some(why) = self.bsp_save_refusal()
+        {
+            self.modeling.session.take_back();
+            self.push_geometry_changes();
             return Err(why);
         }
         match self.save_target() {

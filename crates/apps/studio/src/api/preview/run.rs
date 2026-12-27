@@ -37,6 +37,9 @@ pub enum Task {
     /// Show the HUD (`hide_hud` off for the capture); `state` names a
     /// `<state>.state` method to read with it (`superbounce`, `pogo`).
     Hud { state: Option<String> },
+    /// `audio.play` the sound at the player, or `distance` in front of them,
+    /// and sample as `Audio` does.
+    Sound { sound: String, seconds: f64, distance: Option<f64> },
     /// Sample `audio.voices`, after `call`.
     Audio {
         seconds: f64,
@@ -187,6 +190,15 @@ impl Game {
             }
             Task::Ui { screen } => self.ui(plan, screen.as_deref()),
             Task::Hud { state } => self.hud(plan, state.as_deref()),
+            Task::Sound { sound, seconds, distance } => {
+                let mut params = json!({"sound": sound});
+                match distance {
+                    None => params["player"] = json!(player),
+                    Some(d) => params["pos"] = json!(self.ahead(&player, *d)?.0),
+                }
+                let call = (agent_proto::sim::method::AUDIO_PLAY.to_owned(), params);
+                self.audio(*seconds, Duration::from_millis(100), Some(&call))
+            }
             Task::Audio {
                 seconds,
                 every,
@@ -306,6 +318,14 @@ impl Game {
         self.capture(plan)
     }
 
+    /// The point `distance` in front of the player, and the turn that faces
+    /// them from it.
+    fn ahead(&mut self, player: &str, distance: f64) -> Result<([f64; 3], Option<f64>), String> {
+        self.need(agent_proto::method::WORLD_OBJECT, "finding the player")?;
+        let me = self.call(agent_proto::method::WORLD_OBJECT, json!({"id": player}))?;
+        in_front(&me["object"], distance).ok_or_else(|| format!("{player} has no position and facing to be in front of"))
+    }
+
     /// `sim.spawn` the tag at `pos`, else `distance` in front of the
     /// player facing them: the game's answer and where it was made.
     fn spawn(
@@ -318,12 +338,7 @@ impl Game {
         self.need(agent_proto::sim::method::SPAWN, "making an object")?;
         let (pos, yaw) = match pos {
             Some(pos) => (pos, None),
-            None => {
-                self.need(agent_proto::method::WORLD_OBJECT, "finding the player")?;
-                let me = self.call(agent_proto::method::WORLD_OBJECT, json!({"id": player}))?;
-                in_front(&me["object"], distance)
-                    .ok_or_else(|| format!("{player} has no position and facing to spawn in front of"))?
-            }
+            None => self.ahead(player, distance)?,
         };
         let mut params = json!({"tag": tag, "pos": pos});
         if let Some(yaw) = yaw {

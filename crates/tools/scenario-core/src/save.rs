@@ -8,6 +8,7 @@
 //! which the writer recomputes. With no edits the output is byte-identical
 //! to the source.
 use hostfs::{File, FileOps, Fs, OpenFlags, PathExt};
+use crate::layout::BlockKind;
 use crate::scenario::play_tags::PlayTags;
 use crate::scenario::{Changes, GeometryChanges, Scenario};
 use crate::{Error, Result};
@@ -16,6 +17,8 @@ use map::build::Block;
 use std::io::{BufReader, BufWriter, Cursor, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use tags::decal_rows::{self, Row, StructureDecals};
+use tags::geometry::TagView;
 use tags::repo::StoreFile;
 
 /// What serves a source in place of the disk: a level's immutable store
@@ -173,6 +176,10 @@ impl MapSource {
     pub fn store_hash(&self) -> Option<&str> {
         self.store_file().map(StoreFile::file_hash)
     }
+    /// The map file this source is, whole and on the disk as it is.
+    fn own_file(&self) -> Option<&Path> {
+        (self.bytes.is_none() && self.store.is_none() && self.region.is_none()).then_some(self.path.as_path())
+    }
     /// This source without its in-memory package layer.
     pub fn base(&self) -> Self {
         Self { bytes: None, ..self.clone() }
@@ -326,6 +333,9 @@ pub struct PreviewSnapshot {
     address: u32,
     size: u32,
     changes: Changes,
+    /// The decals the scenario lost and the ones it gained, which the
+    /// structures they are in list too.
+    decals: (Vec<Row>, Vec<Row>),
     area_record: Option<Vec<u8>>,
     /// Tags the copy adds to the map's ([`Scenario::set_play_tags`]).
     tags: Option<PlayTags>,
@@ -364,6 +374,7 @@ impl PreviewSnapshot {
             address: scenario.address,
             size: scenario.size,
             changes,
+            decals: decals_changed(scenario),
             area_record: scenario.area_record(),
             tags: None,
         }
@@ -387,8 +398,78 @@ impl PreviewSnapshot {
     /// Write the copy to `out` as [`save_preview`] does: the bytes of a
     /// save, renamed into place without waiting for durable storage.
     pub fn write(&self, source: &MapSource, out: &Path) -> Result<u64> {
-        write_file(source, self, out, false)
+        self.write_like(source, out, None)
     }
+
+    /// [`Self::write`], sharing on the disk what the copy has in common with
+    /// `like`, an earlier copy, or with the source when that is a map file
+    /// of its own (`save/over.rs`). The bytes are the same whatever `like`
+    /// holds.
+    pub fn write_like(&self, source: &MapSource, out: &Path, like: Option<&Path>) -> Result<u64> {
+        let like = like.filter(|p| p.fs_is_file()).or_else(|| source.own_file());
+        write_file(source, self, out, like, false)
+    }
+}
+
+/// The decal rows of the source `scenario` lacks, and the ones it adds.
+fn decals_changed(scenario: &Scenario) -> (Vec<Row>, Vec<Row>) {
+    let block = scenario.block(BlockKind::Decals);
+    let row = |b: &[u8]| Row::try_from(b).ok();
+    let was: Vec<Row> = block.source_entries().iter().filter_map(|b| row(b)).collect();
+    let now: Vec<Row> = (0..block.len()).filter_map(|i| row(block.entry(i)?)).collect();
+    decal_rows::changed(&was, &now)
+}
+
+/// What a structure lists of the decals after a change.
+struct DecalWrite {
+    space: map::AddressSpace,
+    /// The address of the rows' `(count, address)` pair.
+    pair: u32,
+    /// Where they are, and how many fit there.
+    home: (u32, usize),
+    rows: Vec<Row>,
+    /// Each cluster's words of them that changed, by address.
+    runs: Vec<(u32, [u8; 4])>,
+}
+
+/// The structures' lists after `(gone, new)`: the game makes a level's
+/// decals from those, not from the scenario's.
+fn decal_writes<R: Read + Seek>(map: &mut Map<R>, (gone, new): &(Vec<Row>, Vec<Row>)) -> Result<Vec<DecalWrite>> {
+    if gone.is_empty() && new.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut laid = vec![false; new.len()];
+    let mut out = Vec::new();
+    let structures: Vec<_> = map
+        .tags()
+        .iter()
+        .filter(|t| t.group.0 == *b"sbsp")
+        .filter_map(|t| Some((t.id, t.location?)))
+        .collect();
+    for (id, at) in structures {
+        let bytes = decal_rows::read_structure(map, id)?;
+        let view = TagView::new(&bytes, at.address);
+        let mut decals = StructureDecals::read(&view)
+            .map_err(|e| Error::Declined(format!("a structure of the level does not take its decals: {e}")))?;
+        if !decals.change(gone, new, &mut laid) {
+            continue;
+        }
+        let word = |field: usize| -> Result<u32> {
+            let bytes = view.at(field, 4)?;
+            Ok(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+        };
+        let clusters = word(decal_rows::CLUSTERS_FIELD + 4)?;
+        let runs = decals.moved_runs(&view)?;
+        let runs = runs.into_iter().map(|(at, run)| (clusters + at as u32, run)).collect();
+        out.push(DecalWrite {
+            space: at.space,
+            pair: at.address + decal_rows::FIELD as u32,
+            home: (word(decal_rows::FIELD + 4)?, word(decal_rows::FIELD)? as usize),
+            rows: decals.rows(),
+            runs,
+        });
+    }
+    Ok(out)
 }
 
 /// Stream `map` with the scenario's patches applied into `out` (at its
@@ -430,6 +511,8 @@ fn write_snapshot<R: Read + Seek>(
     if let Some(reason) = &changes.level_refusal {
         return Err(Error::Declined(reason.clone()));
     }
+    let decals = decal_writes(map, &scenario.decals)?;
+    let metadata = map.metadata_space();
     let first = map.strings().len();
     let mut editor = map.edit();
     // New string IDs first: the patches already hold their values.
@@ -540,6 +623,30 @@ fn write_snapshot<R: Read + Seek>(
             Some(space) => editor.patch_bsp(space, g.pair, &pair)?,
         }
     }
+    // The structures' own lists of the decals. What an earlier save moved
+    // to the ordinary metadata is written there.
+    for d in &decals {
+        let mut put = |at: u32, bytes: &[u8]| match metadata.filter(|m| at >= m.virtual_base) {
+            Some(_) => editor.patch_metadata(at, bytes),
+            None => editor.patch_bsp(d.space, at, bytes),
+        };
+        for (at, run) in &d.runs {
+            put(*at, run)?;
+        }
+        let bytes = d.rows.concat();
+        let (home, room) = d.home;
+        let at = if d.rows.len() <= room {
+            if !bytes.is_empty() {
+                put(home, &bytes)?;
+            }
+            home
+        } else {
+            editor.append_metadata(&bytes, 16)?
+        };
+        let mut pair = (d.rows.len() as u32).to_le_bytes().to_vec();
+        pair.extend_from_slice(&at.to_le_bytes());
+        editor.patch_bsp(d.space, d.pair, &pair)?;
+    }
     // A tag that grew (a bitmap with images or sequences added): its raw
     // blocks first, their pointers written into the copy, then the copy
     // at the end of the metadata with its block pointers rebased to where
@@ -587,7 +694,7 @@ fn write_snapshot<R: Read + Seek>(
 /// file, syncs it and renames it into place, so a failed save leaves `out`
 /// as it was.
 pub fn save_as(source: &MapSource, scenario: &Scenario, out: &Path) -> Result<u64> {
-    write_file(source, &PreviewSnapshot::whole(scenario), out, true)
+    write_file(source, &PreviewSnapshot::whole(scenario), out, None, true)
 }
 
 /// [`save_as`] for a copy that can be written again from the document (a
@@ -599,10 +706,40 @@ pub fn save_preview(source: &MapSource, scenario: &Scenario, out: &Path) -> Resu
     PreviewSnapshot::new(scenario).write(source, out)
 }
 
+/// The temporary file `tmp`, made by the caller as `file`: over a clone of
+/// `like` where the file system has one, else written whole.
+fn write_out(
+    map: &mut Map<MapReader>,
+    scenario: &PreviewSnapshot,
+    new_tags: &[Block],
+    file: File,
+    like: Option<(&Path, &Path)>,
+) -> Result<(File, u64)> {
+    #[cfg(unix)]
+    let file = match like {
+        None => file,
+        Some((like, tmp)) => match over::cloned(like, tmp) {
+            Some(clone) => {
+                let mut w = BufWriter::new(over::Over::new(clone)?);
+                let n = write_snapshot(map, scenario, new_tags, &mut w)?;
+                let over = w.into_inner().map_err(|e| e.into_error())?;
+                return Ok((over.finish(n)?, n));
+            }
+            None => File::create(tmp)?,
+        },
+    };
+    #[cfg(not(unix))]
+    let _ = like;
+    let mut w = BufWriter::new(file);
+    let n = write_snapshot(map, scenario, new_tags, &mut w)?;
+    Ok((w.into_inner().map_err(|e| e.into_error())?, n))
+}
+
 fn write_file(
     source: &MapSource,
     scenario: &PreviewSnapshot,
     out: &Path,
+    like: Option<&Path>,
     sync: bool,
 ) -> Result<u64> {
     let mut name = out
@@ -636,9 +773,8 @@ fn write_file(
         Err(e) => return Err(e.into()),
     };
     let result = (|| {
-        let mut w = BufWriter::new(file);
-        let n = write_snapshot(&mut map, scenario, &new_tags, &mut w)?;
-        let file = w.into_inner().map_err(|e| e.into_error())?;
+        let like = like.map(|like| (like, tmp.as_path()));
+        let (file, n) = write_out(&mut map, scenario, &new_tags, file, like)?;
         if sync {
             file.sync_all()?;
         }
@@ -651,6 +787,10 @@ fn write_file(
     }
     result
 }
+
+pub mod carry;
+#[cfg(unix)]
+mod over;
 
 #[cfg(test)]
 #[path = "save_tests.rs"]

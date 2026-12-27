@@ -1,7 +1,7 @@
 //! The Pose page (docs/apps/studio/pose-studio.md): one rigged character of
 //! the map the Tags tool shows, its bones posed by hand, its mouth opened by
 //! a slider or a sound's lip-sync curve, and the result drawn. The page
-//! (`ui::pose`) and `pose.*` (`api::pose`) both call the functions
+//! (`ui::screens::rig`) and `pose.*` (`api::pose`) both call the functions
 //! here, so they are one path.
 //!
 //! **The pose is a document.** Opening a character starts a one-frame base
@@ -395,9 +395,14 @@ pub struct PoseStudio {
     pub space: Space,
     /// The bones' points and lines hidden on the stage (`H`).
     pub bones_hidden: bool,
-    /// The columns: the tab each shows, the right one folded to its rail,
-    /// the left one's drawer open over the stage on a narrow page.
-    pub panels: Panels,
+    /// Whether he is posed or his bones are changed.
+    pub bench: RigBench,
+    /// The pane to bring in front, until the screen has drawn it.
+    pub asked: Option<RigPane>,
+    /// The pose is to be kept (Cmd+S): its name takes the keys.
+    pub save_asked: bool,
+    /// The character's clips, for their first frames (`app::pose_hand`).
+    pub(super) chain: Option<super::pose_hand::PoseChain>,
     /// Hands and feet held where they are while other bones move.
     pub pins: Vec<Pin>,
     /// Each limb's pole, by the bone ending it: where its elbow or knee
@@ -460,57 +465,49 @@ pub enum Space {
     World,
 }
 
-/// The left column's tabs.
+/// What the Rig screen is set up for (`pose.panel`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum LeftTab {
+pub enum RigBench {
+    /// Posing him.
     #[default]
+    Pose,
+    /// Changing the bones he has. He stands at rest.
     Bones,
+}
+
+impl RigBench {
+    pub const ALL: [Self; 2] = [Self::Pose, Self::Bones];
+
+    pub fn id(self) -> &'static str {
+        ["pose", "bones"][self as usize]
+    }
+}
+
+/// A pane of the Rig screen (`pose.panel`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RigPane {
+    /// The skeleton's tree.
+    Bones,
+    /// What is picked, or the character.
+    Properties,
+    /// The light, and what the character stands against.
+    Setting,
+    /// The poses kept, and the clips' first frames.
     Poses,
 }
 
-impl LeftTab {
-    pub const ALL: [LeftTab; 2] = [LeftTab::Bones, LeftTab::Poses];
+impl RigPane {
+    pub const ALL: [Self; 4] = [Self::Bones, Self::Properties, Self::Setting, Self::Poses];
 
-    pub fn label(self) -> &'static str {
+    /// Its id on the screen and in `pose.panel`.
+    pub fn id(self) -> &'static str {
         match self {
-            LeftTab::Bones => "Bones",
-            LeftTab::Poses => "Poses",
+            Self::Bones => "bones",
+            Self::Properties => "properties",
+            Self::Setting => "setting",
+            Self::Poses => "poses",
         }
     }
-}
-
-/// The right column's tabs.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum RightTab {
-    #[default]
-    Bone,
-    Look,
-}
-
-impl RightTab {
-    pub const ALL: [RightTab; 2] = [RightTab::Bone, RightTab::Look];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            RightTab::Bone => "Bone",
-            RightTab::Look => "Look",
-        }
-    }
-}
-
-/// The page's columns (`pose.panel`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Panels {
-    pub left: LeftTab,
-    pub right: RightTab,
-    /// The right column folded to its rail (Cmd+Alt+0).
-    pub right_folded: bool,
-    /// On a page under 760 wide, the left column's tab open as a drawer
-    /// over the stage.
-    pub drawer: Option<LeftTab>,
-    /// Cmd+S asked for the pose to be saved: the Poses tab's name field
-    /// takes the keys once.
-    pub save_asked: bool,
 }
 
 /// A hand or a foot held in place (`P`): IK keeps it at `at` (model
@@ -679,6 +676,18 @@ impl App {
         let c = self.pose_character()?;
         let (doc, object) = (c.doc, c.object);
         self.anim_doc_pose_mouth(doc, object, self.pose.mouth.weight)
+    }
+
+    /// What the Rig screen draws: the pose, or him at rest while his bones
+    /// are changed.
+    pub(crate) fn pose_drawn(&mut self) -> Result<FacePose, AnimError> {
+        match self.pose.bench {
+            RigBench::Pose => self.pose_picture(),
+            RigBench::Bones => {
+                let c = self.pose_character()?;
+                self.anim_doc_at_rest(c.doc, c.object)
+            }
+        }
     }
 
     /// The skeleton's nodes.
@@ -947,6 +956,12 @@ impl App {
         presets.retain(|p| !p.name.eq_ignore_ascii_case(name));
         presets.push(Preset { name: name.to_owned(), from, nodes });
         presets.sort_by_key(|p| p.name.to_lowercase());
+        self.pose_presets_write(presets)?;
+        let presets = self.pose_presets()?;
+        Ok(presets.iter().find(|p| p.name == name).expect("just saved"))
+    }
+
+    pub(super) fn pose_presets_write(&mut self, presets: Vec<Preset>) -> Result<(), String> {
         let path = self.presets_path();
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -954,8 +969,7 @@ impl App {
         let text = serde_json::to_vec_pretty(&presets).map_err(|e| e.to_string())?;
         std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
         self.pose.presets = Some(Ok(presets));
-        let presets = self.pose_presets()?;
-        Ok(presets.iter().find(|p| p.name == name).expect("just saved"))
+        Ok(())
     }
 
     /// Put preset `name` on the character: every bone back to rest, then
@@ -969,13 +983,11 @@ impl App {
             .find(|p| p.name.eq_ignore_ascii_case(name))
             .cloned()
             .ok_or_else(|| format!("no preset {name:?}"))?;
-        let before = self.pose_serial();
-        let doc = self.pose_character().map_err(|e| e.to_string())?.doc;
-        let clip = self.anim_doc_mut(doc).map_err(|e| e.to_string())?;
+        let nodes = self.pose_nodes().map_err(|e| e.to_string())?;
         let mut values = Vec::new();
         let mut missing = Vec::new();
         for p in &preset.nodes {
-            let Some(i) = clip.nodes().iter().position(|n| n.name.as_deref().is_some_and(|m| m.eq_ignore_ascii_case(&p.node))) else {
+            let Some(i) = nodes.iter().position(|n| n.name.as_deref().is_some_and(|m| m.eq_ignore_ascii_case(&p.node))) else {
                 missing.push(p.node.clone());
                 continue;
             };
@@ -989,21 +1001,8 @@ impl App {
         if values.is_empty() {
             return Err(format!("{}: none of its bones are in this skeleton", preset.name));
         }
-        // One gesture: the clear and the keys undo together.
-        let gesture = clip.begin_gesture();
-        let keyed: Vec<(usize, Kind)> = clip.channels().map(|(n, k, _)| (n, k)).collect();
-        for (n, k) in keyed {
-            clip.replace_keys(n, k, Vec::new(), Some(gesture))?;
-        }
-        let mut bones: Vec<usize> = Vec::new();
-        for &(node, kind, value) in &values {
-            clip.set_key_during_gesture(node, kind, 0, value, None, Some(gesture))?;
-            if !bones.contains(&node) {
-                bones.push(node);
-            }
-        }
-        self.pose_title(before, format!("Apply pose \"{}\"", preset.name));
-        Ok((bones.len(), missing))
+        let bones = self.pose_replace(&values, format!("Apply pose \"{}\"", preset.name))?;
+        Ok((bones, missing))
     }
 }
 

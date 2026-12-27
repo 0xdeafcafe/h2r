@@ -1,0 +1,316 @@
+//! The effects of a clip, a track or the whole sound, one under another:
+//! each can be turned off, changed and taken away, and stays that way until
+//! it is.
+
+use sound_edit::envelope::gain_of;
+use sound_edit::fx::presets::Voice;
+use sound_edit::fx::{Band, BandShape, Chain, Effect, SourceRange};
+
+use super::{EVEN, Held, ask, edit};
+use crate::app::mixes::{Edit, EffectOp, Whose};
+use crate::ui::kit::button::{self, Button};
+use crate::ui::kit::field::Combo;
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::tips::Tip;
+use crate::ui::screens::world::land;
+use crate::ui::shell::Cx;
+
+/// The steepnesses a cut of the lows or the highs has, dB an octave.
+const SLOPES: [u32; 4] = [12, 24, 36, 48];
+const SLOPE_WORDS: [&str; 4] = ["Gentle", "Steeper", "Steep", "Very steep"];
+const REMOVE_W: f32 = 64.0;
+
+/// What an effect is called, and what it does.
+fn words(effect: &Effect) -> (&'static str, &'static str) {
+    match effect {
+        Effect::Gain { .. } => ("Volume", "Louder or quieter"),
+        Effect::NormalisePeak { .. } => ("Even out", "Brings its loudest point to a level"),
+        Effect::NormaliseLoudness { .. } => ("Loudness", "Brings how loud it is on the whole to a level"),
+        Effect::Eq { .. } => ("Tone", "Turns the lows, the middle and the highs up or down"),
+        Effect::HighPass { .. } => ("Cut the lows", "Takes out what is under a pitch: rumble, wind"),
+        Effect::LowPass { .. } => ("Cut the highs", "Takes out what is over a pitch, as a wall does"),
+        Effect::Compressor { .. } => ("Hold it even", "Turns the loud parts down, so the quiet ones stand out"),
+        Effect::Limiter { .. } => ("Hold the loudest", "Lets nothing be louder than a level"),
+        Effect::Echo { .. } => ("Echo", "Says it again, quieter each time"),
+        Effect::Reverb { .. } => ("Room", "Puts it in a room, with the game's own sound of one"),
+        Effect::Drive { .. } => ("Overload", "Rough, as through a small speaker"),
+        Effect::Pitch { .. } => ("Pitch", "Higher or lower, and as long as it was"),
+        Effect::Speed { .. } => ("Longer or shorter", "Faster or slower, at the same pitch"),
+        Effect::Reverse => ("Backwards", "Plays it from its end"),
+        Effect::NoiseRemoval { .. } => ("Take out noise", "Takes out a steady noise, learnt where it is heard alone"),
+    }
+}
+
+/// Each effect as it is added.
+fn starts() -> [Effect; 13] {
+    let band = |shape, hz| Band { shape, hz, gain_db: 0.0, q: 0.7 };
+    [
+        Effect::Eq { bands: vec![band(BandShape::LowShelf, 150.0), band(BandShape::Peak, 1_000.0), band(BandShape::HighShelf, 6_000.0)] },
+        Effect::HighPass { hz: 120.0, slope: 24 },
+        Effect::LowPass { hz: 4_000.0, slope: 24 },
+        Effect::Compressor { threshold_db: -18.0, ratio: 3.0, attack_ms: 10.0, release_ms: 120.0, knee_db: 6.0, makeup_db: 0.0 },
+        Effect::Limiter { ceiling_dbfs: EVEN, release_ms: 80.0 },
+        Effect::NormaliseLoudness { lufs: -18.0, ceiling_dbfs: EVEN },
+        Effect::NormalisePeak { dbfs: EVEN },
+        Effect::Echo { delay_ms: 250.0, feedback: 0.35, mix: 0.35 },
+        Effect::Reverb { decay_s: 1.2, pre_delay_ms: 10.0, damping: 0.5, mix: 0.25 },
+        Effect::Drive { db: 9.0, mix: 0.5 },
+        Effect::Pitch { semitones: 2.0 },
+        Effect::Speed { factor: 1.25 },
+        Effect::Reverse,
+    ]
+}
+
+/// One number of an effect.
+struct Dial<'a> {
+    id: &'static str,
+    name: &'static str,
+    does: &'static str,
+    value: &'a mut f64,
+    ends: [f32; 2],
+    places: usize,
+    unit: &'static str,
+    /// What the field shows for 1 of the document's.
+    times: f64,
+}
+
+fn dial<'a>(id: &'static str, name: &'static str, does: &'static str, value: &'a mut f64, ends: [f32; 2], places: usize, unit: &'static str) -> Dial<'a> {
+    Dial { id, name, does, value, ends, places, unit, times: 1.0 }
+}
+
+fn part<'a>(id: &'static str, name: &'static str, does: &'static str, value: &'a mut f64) -> Dial<'a> {
+    Dial { times: 100.0, ..dial(id, name, does, value, [0.0, 100.0], 0, "%") }
+}
+
+/// The numbers of `effect`, to be changed in place.
+fn dials(effect: &mut Effect) -> Vec<Dial<'_>> {
+    const LEVEL: [f32; 2] = [-60.0, 0.0];
+    match effect {
+        Effect::Gain { db } => vec![dial("by", "By", "How much louder or quieter", db, [-60.0, 24.0], 1, "dB")],
+        Effect::NormalisePeak { dbfs } => vec![dial("to", "To", "0 is the most a file can hold", dbfs, LEVEL, 1, "dB")],
+        Effect::NormaliseLoudness { lufs, ceiling_dbfs } => vec![
+            dial("to", "To", "How loud it is on the whole", lufs, [-70.0, 0.0], 1, "LUFS"),
+            dial("under", "Loudest at most", "No point of it goes over this", ceiling_dbfs, LEVEL, 1, "dB"),
+        ],
+        Effect::Eq { bands } => bands
+            .iter_mut()
+            .enumerate()
+            .flat_map(|(n, b)| {
+                let (name, ids) = match (b.shape, n) {
+                    (BandShape::LowShelf, _) => ("Lows", ["low-by", "low-hz"]),
+                    (BandShape::HighShelf, _) => ("Highs", ["high-by", "high-hz"]),
+                    (BandShape::Peak, 0) => ("Middle", ["peak-by", "peak-hz"]),
+                    (BandShape::Peak, 1) => ("Middle", ["mid-by", "mid-hz"]),
+                    (BandShape::Peak, _) => ("Middle", ["next-by", "next-hz"]),
+                };
+                [dial(ids[0], name, "How much louder or quieter these are", &mut b.gain_db, [-24.0, 24.0], 1, "dB"), dial(ids[1], "At", "The pitch it is from, or round", &mut b.hz, [20.0, 20_000.0], 0, "Hz")]
+            })
+            .collect(),
+        Effect::HighPass { hz, .. } => vec![dial("hz", "Under", "What is lower than this goes", hz, [20.0, 8_000.0], 0, "Hz")],
+        Effect::LowPass { hz, .. } => vec![dial("hz", "Over", "What is higher than this goes", hz, [100.0, 20_000.0], 0, "Hz")],
+        Effect::Compressor { threshold_db, ratio, attack_ms, release_ms, makeup_db, .. } => vec![
+            dial("over", "Over", "What is louder than this is turned down", threshold_db, LEVEL, 1, "dB"),
+            dial("ratio", "To one part in", "How much of what is over is left", ratio, [1.0, 20.0], 1, ""),
+            dial("attack", "Takes hold in", "How soon it turns a loud part down", attack_ms, [0.0, 200.0], 0, "ms"),
+            dial("release", "Lets go in", "How soon it is back as it was", release_ms, [0.0, 1_000.0], 0, "ms"),
+            dial("makeup", "Then louder by", "Makes up for what it took", makeup_db, [0.0, 24.0], 1, "dB"),
+        ],
+        Effect::Limiter { ceiling_dbfs, release_ms } => vec![
+            dial("under", "At most", "0 is the most a file can hold", ceiling_dbfs, LEVEL, 1, "dB"),
+            dial("release", "Lets go in", "How soon it is back as it was", release_ms, [0.0, 1_000.0], 0, "ms"),
+        ],
+        Effect::Echo { delay_ms, feedback, mix } => vec![
+            dial("delay", "Apart", "The time from one to the next", delay_ms, [1.0, 2_000.0], 0, "ms"),
+            Dial { ends: [0.0, 95.0], ..part("feedback", "Each is", "How loud each is to the one before", feedback) },
+            part("mix", "Heard", "How much of the echo is heard", mix),
+        ],
+        Effect::Reverb { decay_s, pre_delay_ms, damping, mix } => vec![
+            dial("decay", "Rings for", "How long it takes to die away", decay_s, [0.1, 10.0], 1, "s"),
+            dial("before", "Begins after", "How far off the walls are", pre_delay_ms, [0.0, 300.0], 0, "ms"),
+            part("damping", "Soft walls", "How much sooner the highs die than the lows", damping),
+            part("mix", "Heard", "How much of the room is heard", mix),
+        ],
+        Effect::Drive { db, mix } => vec![dial("by", "By", "How far it is overloaded", db, [0.0, 40.0], 1, "dB"), part("mix", "Heard", "How much of it is heard", mix)],
+        Effect::Pitch { semitones } => vec![dial("by", "By", "Twelve are an octave", semitones, [-24.0, 24.0], 1, "semitones")],
+        // Shown as its length: longer is slower.
+        Effect::Speed { factor } => vec![dial("times", "Times as fast", "2 is half as long", factor, [0.25, 4.0], 2, "")],
+        Effect::Reverse => Vec::new(),
+        Effect::NoiseRemoval { reduce_db, sensitivity_db, .. } => vec![
+            dial("by", "Down by", "How far the noise is turned down", reduce_db, [0.0, 40.0], 0, "dB"),
+            dial("over", "Keep over", "How far over the noise a sound must be to stay", sensitivity_db, [0.0, 24.0], 0, "dB"),
+        ],
+    }
+}
+
+/// How steep a cut is.
+fn slope(effect: &mut Effect) -> Option<&mut u32> {
+    match effect {
+        Effect::HighPass { slope, .. } | Effect::LowPass { slope, .. } => Some(slope),
+        _ => None,
+    }
+}
+
+/// The effects `chain` of `whose`, as rows, and a button that adds one.
+/// `noise` is where a noise is heard alone, or why there is none.
+pub(super) fn draw(cx: &mut Cx<'_, '_>, id: u64, whose: Whose, chain: &Chain, noise: Result<SourceRange, &str>, held: &mut Held) {
+    let ui = cx.ui;
+    let on = |op: EffectOp| Edit::Effect { on: whose, op };
+    let key = match whose {
+        Whose::Clip(_) => "clip",
+        Whose::Track(_) => "track",
+        Whose::Mix => "mix",
+    };
+    for (n, slot) in chain.slots.iter().enumerate() {
+        let (name, does) = words(&slot.effect);
+        let at = format!("sound-fx-{key}-{n}");
+        let tip = Tip::new(name, does);
+        let mut lit = slot.on;
+        let mut gone = false;
+        land::property(ui, &at, tip, None, |w| {
+            let [x, y] = ui.cursor_screen_pos();
+            if button::toggle(ui, &format!("{at}-on"), &Tip::new(if lit { "On" } else { "Off" }, does), &mut lit, false, None) {
+                ask(cx, id, on(EffectOp::Set { index: n, effect: None, on: Some(lit) }));
+            }
+            ui.set_cursor_screen_pos([x + w - REMOVE_W, y]);
+            gone = Button::new(&format!("{at}-gone"), "Remove", "Takes it away").width(REMOVE_W).beside_field().show(ui);
+        });
+        if gone {
+            ask(cx, id, on(EffectOp::Remove(n)));
+            return;
+        }
+        if !slot.on {
+            continue;
+        }
+        let mut now = slot.effect.clone();
+        let mut changed = false;
+        for d in dials(&mut now) {
+            let mut shown = (*d.value * d.times) as f32;
+            let field = format!("{at}-{}", d.id);
+            let tip = Tip::new(d.name, d.does);
+            if land::number(ui, &field, tip, shown, &mut shown, |f| f.ends(d.ends).step((d.ends[1] - d.ends[0]) / 400.0, d.places).unit(d.unit)) {
+                *d.value = f64::from(shown) / d.times;
+                changed = true;
+            }
+        }
+        if let Some(slope) = slope(&mut now) {
+            let tip = Tip::new("How steep", "How soon past it nothing is left");
+            let was = SLOPES.iter().position(|s| s == slope).unwrap_or(0);
+            let mut picked = None;
+            let field = format!("{at}-slope");
+            land::property(ui, &field, tip, None, |w| picked = Combo::new(&field, tip, SLOPE_WORDS[was], w).choose(ui, &SLOPE_WORDS, was));
+            if let Some(to) = picked {
+                *slope = SLOPES[to];
+                changed = true;
+            }
+        }
+        if changed {
+            let set = EffectOp::Set { index: n, effect: Some(now), on: None };
+            cx.actions.push(edit(id, on(set), Some(held.run())));
+        }
+    }
+    let list = format!("##sound-fx-{key}-list");
+    land::acts(ui, |w| {
+        if Button::new(&format!("sound-fx-{key}-add"), "Add an effect", "Heard after those that are there").icon(Icon::Add).width(w).show(ui) {
+            menu::open_below(ui, &list, false);
+        }
+        if let Some(_list) = menu::popup(ui, &list) {
+            add(cx, id, whose, noise);
+        }
+    });
+}
+
+/// The rows that add an effect.
+fn add(cx: &mut Cx<'_, '_>, id: u64, whose: Whose, noise: Result<SourceRange, &str>) {
+    let ui = cx.ui;
+    let clip = matches!(whose, Whose::Clip(_));
+    let one = |effect| Edit::Effect { on: whose, op: EffectOp::Add { effect, at: None } };
+    for effect in starts() {
+        let (name, does) = words(&effect);
+        // On a track they would play when the picture says otherwise.
+        let moves = matches!(effect, Effect::Speed { .. } | Effect::Reverse);
+        let off = (moves && !clip).then_some("Pick a clip for this one: a track's clips would not be heard where they show");
+        if MenuRow::new(&format!("sound-fx-{}", effect.name()), name).does(does).off(off).show(ui) {
+            ask(cx, id, one(effect));
+        }
+    }
+    let sample = noise.as_ref().ok().cloned();
+    if MenuRow::new("sound-fx-noise", "Take out noise").does("Learns the noise in the stretch that is picked").off(noise.err()).show(ui)
+        && let Some(sample) = sample
+    {
+        ask(cx, id, one(Effect::NoiseRemoval { sample, reduce_db: 18.0, sensitivity_db: 6.0, smooth_bins: 3 }));
+    }
+    menu::rule(ui);
+    for voice in Voice::ALL {
+        let (name, does) = match voice {
+            Voice::Radio => ("Over a radio", "Narrow, squashed and a little rough"),
+            Voice::Helmet => ("From inside a helmet", "Dull, close and ringing"),
+        };
+        if MenuRow::new(&format!("sound-fx-{}", voice.name()), name).does(does).icon(Icon::Headset).show(ui) {
+            ask(cx, id, Edit::Effect { on: whose, op: EffectOp::Lay(voice.chain()) });
+        }
+    }
+}
+
+/// Bring the whole sound's loudest point under what a file can hold.
+pub(super) fn even(cx: &mut Cx<'_, '_>, id: u64) {
+    let Ok(mix) = cx.app.mixes.get(id) else { return };
+    let project = mix.project();
+    // The volume after the effects counts too.
+    let effect = Effect::NormalisePeak { dbfs: (EVEN - project.gain_db).min(0.0) };
+    let last = project.effects.slots.len().checked_sub(1).filter(|n| matches!(project.effects.slots[*n].effect, Effect::NormalisePeak { .. }));
+    let op = match last {
+        Some(index) => EffectOp::Set { index, effect: Some(effect), on: Some(true) },
+        None => EffectOp::Add { effect, at: None },
+    };
+    ask(cx, id, Edit::Effect { on: Whose::Mix, op });
+}
+
+/// How much of a sound is heard at gain `heard`, in words.
+pub(super) fn says_heard(heard: f64) -> String {
+    match heard {
+        h if h <= gain_of(-60.0) => "Not heard".into(),
+        h if h >= 1.0 => "At its loudest".into(),
+        h => format!("{:.0} dB quieter", -20.0 * h.log10()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_effect_starts_as_one_that_plays_and_inside_its_fields() {
+        for mut effect in starts() {
+            effect.check().unwrap();
+            assert!(!words(&effect).0.is_empty());
+            let mut ids = std::collections::BTreeSet::new();
+            for d in dials(&mut effect) {
+                let shown = (*d.value * d.times) as f32;
+                assert!((d.ends[0]..=d.ends[1]).contains(&shown), "{} {shown}", d.name);
+                assert!(ids.insert(d.id), "{} twice", d.id);
+            }
+        }
+    }
+
+    #[test]
+    fn the_ends_of_every_field_are_ones_the_sound_takes() {
+        for effect in starts() {
+            let count = dials(&mut effect.clone()).len();
+            for n in 0..count {
+                for end in 0..2 {
+                    let mut e = effect.clone();
+                    let mut all = dials(&mut e);
+                    *all[n].value = f64::from(all[n].ends[end]) / all[n].times;
+                    drop(all);
+                    e.check().unwrap();
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn how_much_is_heard_is_in_words() {
+        assert_eq!([0.0, 0.5, 1.0].map(says_heard), ["Not heard", "6 dB quieter", "At its loudest"]);
+    }
+}

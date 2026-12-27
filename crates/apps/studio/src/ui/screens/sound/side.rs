@@ -1,0 +1,555 @@
+//! The pane at the right: the clips and the track that are picked, the sound
+//! of the game it goes into, how it is heard there, and the finished sound.
+//!
+//! A number goes to the sound as it is dragged and is one step of Undo once
+//! it is let go of ([`Held`]). Words go once they are typed.
+
+use std::collections::BTreeSet;
+
+use dear_imgui_rs::Ui;
+use sound_edit::envelope::{Fade, Shape};
+use sound_edit::fx::SourceRange;
+use sound_edit::project::{Clip, Selection, Track};
+use sound_edit::{Project, Target};
+
+use super::{Held, ask, chain, edit, says_db, tracks};
+use crate::app::Action;
+use crate::app::mixes::{ClipSet, Edit, TrackSet, Whose, heard_at};
+use crate::app::shell::Doc;
+use crate::ui::kit::button::{self, Button};
+use crate::ui::kit::feedback::Level;
+use crate::ui::kit::field::{Change as Mark, Combo, Number, Shown, TagField, TagHit, TextField};
+use crate::ui::kit::form;
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::tips::Tip;
+use crate::ui::kit::touch::scroll;
+use crate::ui::screens::world::land;
+use crate::ui::shell::Cx;
+
+/// Metres in a world unit.
+const METRES: f64 = 3.048;
+/// How far a distance's field goes, world units.
+const FAR: f32 = 500.0;
+/// Where a sound with nothing to say how far it is heard starts at.
+const REACH: [f64; 2] = [1.0, 20.0];
+
+/// How each fade climbs, in [`Shape::ALL`]'s order.
+const SHAPES: [&str; 5] = ["Straight", "As loud all through", "Soft at both ends", "Slow, then fast", "Fast, then slow"];
+
+/// The words that are typed in a field, and whose they are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Words {
+    Clip(u64),
+    Track(u64),
+    /// The path of a new sound.
+    Path,
+}
+
+struct Typed {
+    mix: u64,
+    whose: Words,
+    words: String,
+    /// Its field was drawn this frame.
+    seen: bool,
+}
+
+/// The edit that puts `words` where `whose` says, or none when they are
+/// what is there, or are none.
+fn wrote(project: &Project, whose: Words, words: &str) -> Option<Edit> {
+    let words = words.trim();
+    if words.is_empty() {
+        return None;
+    }
+    let name = Some(words.to_owned());
+    match whose {
+        Words::Clip(id) => project.clip(id).ok().filter(|c| c.name != words).map(|c| Edit::Clips { clips: vec![c.id], set: ClipSet { name, ..ClipSet::default() } }),
+        Words::Track(id) => project.track(id).ok().filter(|t| t.name != words).map(|t| Edit::Track { track: t.id, set: TrackSet { name, ..TrackSet::default() } }),
+        Words::Path => {
+            let tag = words.replace('/', "\\");
+            let was = project.target.clone();
+            // The take was the other sound's.
+            (was.as_ref().is_none_or(|t| t.tag != tag)).then(|| Edit::Target(Some(Target { tag, range: 0, permutation: 0, ..was.unwrap_or_default() })))
+        }
+    }
+}
+
+/// A number that is 0 until it is changed, of one or of several.
+struct Row<'a> {
+    id: &'a str,
+    name: &'a str,
+    does: &'a str,
+    ends: [f32; 2],
+    places: usize,
+    unit: &'static str,
+    /// What the field shows for 1 of the document's.
+    times: f64,
+}
+
+impl Row<'_> {
+    /// What `values` were all changed to.
+    fn show(&self, ui: &Ui, values: &[f64]) -> Option<f64> {
+        let first = *values.first()?;
+        let differs = values.iter().any(|v| *v != first);
+        let tip = Tip::new(self.name, self.does);
+        let mut shown = (first * self.times) as f32;
+        let mut changed = false;
+        let was = (differs || first != 0.0).then_some("0");
+        let back = land::property(ui, self.id, tip, was, |w| {
+            let field = Number::new(self.id, tip, w).ends(self.ends).step((self.ends[1] - self.ends[0]) / 400.0, self.places).unit(self.unit).differs(differs);
+            changed = field.show(ui, &mut shown);
+        });
+        if back { Some(0.0) } else { (changed && shown.is_finite()).then(|| f64::from(shown) / self.times) }
+    }
+}
+
+fn volume<'a>(id: &'a str, does: &'a str) -> Row<'a> {
+    Row { id, name: "Volume", does, ends: [-60.0, 24.0], places: 1, unit: "dB", times: 1.0 }
+}
+
+fn sideways(id: &str) -> Row<'_> {
+    Row { id, name: "Left or right", does: "-100 is all at the left, 100 all at the right", ends: [-100.0, 100.0], places: 0, unit: "", times: 100.0 }
+}
+
+/// A row with a tick, and `words` beside it. Whether it was pressed.
+fn check(ui: &Ui, id: &str, tip: Tip<'_>, words: &str, on: &mut bool) -> bool {
+    let mut hit = false;
+    land::property(ui, id, tip, None, |_| hit = button::check(ui, id, &Tip { name: words, ..tip }, on, false, None));
+    hit
+}
+
+/// A row that only says something.
+fn said(ui: &Ui, id: &str, tip: Tip<'_>, words: &str) {
+    land::property(ui, id, tip, None, |w| {
+        Shown::new(id, tip, words, w).show(ui);
+    });
+}
+
+/// The clips the pane is of: those that are picked, else those the picked
+/// stretch is over.
+fn clips<'a>(project: &'a Project, picked: &[u64], stretch: Option<&Selection>) -> Vec<&'a Clip> {
+    if !picked.is_empty() {
+        return picked.iter().filter_map(|c| project.clip(*c).ok()).collect();
+    }
+    let Some(s) = stretch else { return Vec::new() };
+    let tracks = project.tracks.iter().filter(|t| s.tracks.contains(&t.id));
+    tracks.flat_map(|t| &t.clips).filter(|c| c.at < s.to && c.end() > s.from).collect()
+}
+
+/// Where in its file the part of `clip` under `stretch` is.
+fn noise(clip: &Clip, stretch: Option<&Selection>) -> Result<SourceRange, &'static str> {
+    const WHY: &str = "Drag over a part of the clip where only the noise is heard first";
+    let s = stretch.ok_or(WHY)?;
+    let (from, to) = (s.from.max(clip.at), s.to.min(clip.end()));
+    if from >= to {
+        return Err(WHY);
+    }
+    if clip.effects.reversed() || clip.frames() != clip.len {
+        return Err("Take its Backwards and its Longer or shorter off first");
+    }
+    Ok(SourceRange { source: clip.source.clone(), from: clip.from + (from - clip.at), len: to - from })
+}
+
+/// Sound class `n` in plain words.
+fn class_words(n: u8) -> &'static str {
+    match n {
+        0 => "A shot that hits",
+        1 => "An explosion",
+        2 => "A shot that flies past",
+        4 => "Firing a weapon",
+        5 => "Drawing a weapon",
+        6 => "Reloading",
+        7 => "Firing with no ammunition",
+        8 => "A weapon charging",
+        9 => "A weapon overheating",
+        10 => "A weapon's hum",
+        11 => "Hitting with a weapon",
+        12 => "A weapon's moving parts",
+        13 => "A thing that is hit or falls",
+        14 => "Small pieces landing",
+        18 => "Footsteps",
+        19 => "Speech in a fight",
+        20 => "A body moving",
+        22 => "A vehicle that hits something",
+        23 => "An engine",
+        24 => "A vehicle's moving parts",
+        26 => "A door",
+        28 => "A machine that moves",
+        29 => "A machine that stands",
+        32 => "Music",
+        33 => "Nature, all round",
+        34 => "Machines, all round",
+        36 => "Huge, heard from anywhere",
+        37 => "A thing that hums",
+        38 => "Music of a cinematic",
+        45 => "Cortana, in a mission",
+        46 => "Cortana, in a cinematic",
+        47 => "Speech of the mission",
+        48 => "Speech in a cinematic",
+        49 => "Noises of a cinematic",
+        50 => "Something the game says",
+        51 => "Menus and the display",
+        52 => "A test",
+        53 => "A test in many languages",
+        _ => "Another kind",
+    }
+}
+
+/// `reach` with its end `i` at `to`, the nearer still the nearer.
+fn reached(mut reach: [f64; 2], i: usize, to: f64) -> [f64; 2] {
+    /// The least there is from one to the other.
+    const APART: f64 = 0.1;
+    reach[i] = to.max(0.0);
+    if i == 0 {
+        reach[1] = reach[1].max(reach[0] + APART);
+    } else {
+        reach[1] = reach[1].max(APART);
+        reach[0] = reach[0].min(reach[1] - APART);
+    }
+    reach
+}
+
+#[derive(Default)]
+pub(super) struct Side {
+    /// The bands that are folded.
+    shut: BTreeSet<&'static str>,
+    typed: Option<Typed>,
+}
+
+impl Side {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, id: u64, held: &mut Held) {
+        let (ui, room) = (cx.ui, cx.room);
+        let Ok(mix) = cx.app.mixes.get(id) else { return };
+        let (project, picked, stretch, lane) = (mix.project().clone(), mix.picked.clone(), mix.stretch.clone(), mix.lane);
+        scroll(ui, "##sound-side", room, || {
+            let clips = clips(&project, &picked, stretch.as_ref());
+            if !clips.is_empty() {
+                self.clips(cx, id, &clips, stretch.as_ref(), held);
+            }
+            // The one that M and S are on.
+            if let Some(track) = lane.and_then(|t| project.track(t).ok()).or(project.tracks.first()) {
+                self.track(cx, id, track, held);
+            }
+            self.goes(cx, id, &project, held);
+            self.heard(cx, id);
+            self.whole(cx, id, &project, held);
+        });
+        let busy = ui.is_any_item_active();
+        if let Some(t) = self.typed.take_if(|t| !(t.seen && busy)) {
+            let one = cx.app.mixes.get(t.mix).ok().and_then(|m| wrote(m.project(), t.whose, &t.words));
+            if let Some(one) = one {
+                ask(cx, t.mix, one);
+            }
+        }
+        if let Some(t) = &mut self.typed {
+            t.seen = false;
+        }
+    }
+
+    /// A band's head. Whether it is open.
+    fn band(&mut self, ui: &Ui, id: &'static str, words: &str, note: &str) -> bool {
+        let mut open = !self.shut.contains(id);
+        form::band(ui, id, words, note, &mut open);
+        if open {
+            self.shut.remove(id);
+        } else {
+            self.shut.insert(id);
+        }
+        open
+    }
+
+    /// A row that is typed in.
+    #[allow(clippy::too_many_arguments)]
+    fn text(&mut self, ui: &Ui, id: &str, tip: Tip<'_>, hint: &str, mix: u64, whose: Words, now: &str) {
+        let mut words = match self.typed.as_mut().filter(|t| t.whose == whose && t.mix == mix) {
+            Some(t) => {
+                t.seen = true;
+                t.words.clone()
+            }
+            None => now.to_owned(),
+        };
+        let mut changed = false;
+        land::property(ui, id, tip, None, |w| changed = TextField::new(id, tip, hint, w).show(ui, &mut words));
+        if changed {
+            self.typed = Some(Typed { mix, whose, words, seen: true });
+        }
+    }
+
+    fn clips(&mut self, cx: &mut Cx<'_, '_>, id: u64, clips: &[&Clip], stretch: Option<&Selection>, held: &mut Held) {
+        let ui = cx.ui;
+        let [first, more @ ..] = clips else { return };
+        let words = if more.is_empty() { "Clip".to_owned() } else { format!("{} clips", clips.len()) };
+        if !self.band(ui, "sound-clips", &words, "") {
+            return;
+        }
+        let rate = cx.app.mixes.get(id).map_or(1, |m| m.rate());
+        let ids: Vec<u64> = clips.iter().map(|c| c.id).collect();
+        let set = |set: ClipSet| Edit::Clips { clips: ids.clone(), set };
+        if more.is_empty() {
+            self.text(ui, "sound-clip-name", Tip::new("Name", "What it is called here"), "Its name", id, Words::Clip(first.id), &first.name);
+        }
+        let gains: Vec<f64> = clips.iter().map(|c| c.gain_db).collect();
+        if let Some(db) = volume("sound-clip-volume", "Louder or quieter than it came").show(ui, &gains) {
+            cx.actions.push(edit(id, set(ClipSet { gain_db: Some(db), ..ClipSet::default() }), Some(held.run())));
+        }
+        let pans: Vec<f64> = clips.iter().map(|c| c.pan).collect();
+        if let Some(pan) = sideways("sound-clip-pan").show(ui, &pans) {
+            cx.actions.push(edit(id, set(ClipSet { pan: Some(pan), ..ClipSet::default() }), Some(held.run())));
+        }
+        // No longer than the shortest of them.
+        let longest = clips.iter().map(|c| tracks::secs(c.frames(), rate)).fold(f32::INFINITY, f32::min).max(0.001);
+        for (key, name, does, up) in [
+            ("sound-clip-rise", "Fade in", "How long it takes to come up from silence", true),
+            ("sound-clip-fall", "Fade out", "How long it takes to go down to silence", false),
+        ] {
+            let of = |c: &Clip| if up { c.fade_in } else { c.fade_out };
+            let to = |fade: Fade| if up { ClipSet { fade_in: Some(fade), ..ClipSet::default() } } else { ClipSet { fade_out: Some(fade), ..ClipSet::default() } };
+            let was = of(first);
+            let lens: Vec<f64> = clips.iter().map(|c| f64::from(tracks::secs(of(c).len, rate))).collect();
+            if let Some(len) = (Row { id: key, name, does, ends: [0.0, longest], places: 3, unit: "s", times: 1.0 }).show(ui, &lens) {
+                let fade = Fade::new(tracks::frames(len as f32, rate), was.shape);
+                cx.actions.push(edit(id, set(to(fade)), Some(held.run())));
+            }
+            if was.len > 0 && clips.iter().all(|c| of(c) == was) {
+                let on = Shape::ALL.iter().position(|s| *s == was.shape).unwrap_or(0);
+                if let Some(n) = land::choice(ui, &format!("{key}-shape"), Tip::new("Goes", "How it gets there"), &SHAPES, on) {
+                    ask(cx, id, set(to(Fade::new(was.len, Shape::ALL[n]))));
+                }
+            }
+        }
+        let mut out = clips.iter().all(|c| c.mute);
+        if check(ui, "sound-clip-out", Tip::new("Heard", "It stays here and is not heard"), "Leave it out", &mut out) {
+            ask(cx, id, set(ClipSet { mute: Some(out), ..ClipSet::default() }));
+        }
+        if more.is_empty() {
+            chain::draw(cx, id, Whose::Clip(first.id), &first.effects, noise(first, stretch), held);
+        }
+    }
+
+    fn track(&mut self, cx: &mut Cx<'_, '_>, id: u64, track: &Track, held: &mut Held) {
+        let ui = cx.ui;
+        if !self.band(ui, "sound-track", "Track", &track.name) {
+            return;
+        }
+        let set = |set: TrackSet| Edit::Track { track: track.id, set };
+        self.text(ui, "sound-track-name", Tip::new("Name", "What it is called here"), "Its name", id, Words::Track(track.id), &track.name);
+        if let Some(db) = volume("sound-track-volume", "Louder or quieter, every clip on it").show(ui, &[track.gain_db]) {
+            cx.actions.push(edit(id, set(TrackSet { gain_db: Some(db), ..TrackSet::default() }), Some(held.run())));
+        }
+        if let Some(pan) = sideways("sound-track-pan").show(ui, &[track.pan]) {
+            cx.actions.push(edit(id, set(TrackSet { pan: Some(pan), ..TrackSet::default() }), Some(held.run())));
+        }
+        let (mut out, mut alone) = (track.mute, track.solo);
+        if check(ui, "sound-track-out", Tip::new("Heard", "It stays here and is not heard"), "Leave it out", &mut out) {
+            ask(cx, id, set(TrackSet { mute: Some(out), ..TrackSet::default() }));
+        }
+        if check(ui, "sound-track-alone", Tip::new("Others", "Leaves out every track that is not alone"), "Play it alone", &mut alone) {
+            ask(cx, id, set(TrackSet { solo: Some(alone), ..TrackSet::default() }));
+        }
+        chain::draw(cx, id, Whose::Track(track.id), &track.effects, Err("Pick a clip for this one: it learns the noise from a part of its file"), held);
+    }
+
+    /// The sound of the game it goes into.
+    fn goes(&mut self, cx: &mut Cx<'_, '_>, id: u64, project: &Project, held: &mut Held) {
+        let ui = cx.ui;
+        if !self.band(ui, "sound-goes", "Goes into", "") {
+            return;
+        }
+        let own = cx.app.mix_own(id);
+        let now = project.target.clone();
+        let path = now.as_ref().map_or("", |t| t.tag.as_str());
+        let to = |target: Target| Edit::Target(Some(target));
+        let tip = Tip::new("Sound", "The game's sound this is saved over, or the path of a new one").note("Drag another onto it from the Library");
+        let mut hit = None;
+        land::property(ui, "sound-into", tip, None, |width| {
+            hit = TagField { id: "sound-into", tip, icon: Icon::Sound, path, class: "snd!", missing: false, takes: &["snd!"], width, change: Mark::None, off: None }.show(ui);
+        });
+        match hit {
+            Some(TagHit::Pick) => cx.show_pane("library"),
+            Some(TagHit::Open) => cx.actions.extend(own.as_ref().map(|o| Action::OpenTagBeside(o.tag))),
+            Some(TagHit::Clear) => ask(cx, id, Edit::Target(None)),
+            // Its kind, distances and pitch are its own again.
+            Some(TagHit::Drop(path)) => ask(cx, id, to(Target::new(&path))),
+            None => {}
+        }
+        let Some(own) = own else {
+            self.text(ui, "sound-into-path", Tip::new("New sound", "The path of a sound that is not in this level: folders, then its name"), "sounds\\my_sound", id, Words::Path, path);
+            let words = if now.is_some() { "Saved as a new sound of the package" } else { "Save makes a new sound of it, called what its tab is" };
+            land::say(ui, Level::Info, words);
+            if let Some(now) = &now {
+                self.kind(cx, id, now, None, held);
+            }
+            return;
+        };
+        let Some(now) = now else { return };
+        let ranges = own.info.ranges.len();
+        if ranges > 1 {
+            said(ui, "sound-into-range", Tip::new("Pitch range", "Some sounds have other takes for other pitches"), &format!("{} of {ranges}", now.range + 1));
+            land::say(ui, Level::Warning, "A sound with more than one pitch range is not saved over");
+        }
+        let takes: Vec<String> = own
+            .info
+            .ranges
+            .get(now.range)
+            .into_iter()
+            .flatten()
+            .enumerate()
+            .map(|(n, p)| match &p.name {
+                Some(name) => format!("{}, {name}", n + 1),
+                None => format!("{}", n + 1),
+            })
+            .collect();
+        if !takes.is_empty() {
+            let words: Vec<&str> = takes.iter().map(String::as_str).collect();
+            let shown = format!("{} of {}", now.permutation + 1, takes.len());
+            let tip = Tip::new("Take", "The game picks one of a sound's takes each time it plays. This one is saved over, the others stay");
+            let mut picked = None;
+            land::property(ui, "sound-into-take", tip, None, |w| picked = Combo::new("sound-into-take", tip, &shown, w).choose(ui, &words, now.permutation));
+            if let Some(permutation) = picked.filter(|n| *n != now.permutation) {
+                ask(cx, id, to(Target { permutation, ..now.clone() }));
+            }
+        }
+        self.kind(cx, id, &now, Some(&own.info), held);
+    }
+
+    /// What kind of sound it is, how far it is heard and how its pitch
+    /// varies. A field left alone keeps what the game's sound has.
+    fn kind(&mut self, cx: &mut Cx<'_, '_>, id: u64, now: &Target, own: Option<&crate::app::audition::SoundInfo>, held: &mut Held) {
+        use ::workspace::import::{DEFAULT_CLASS, class_name, class_of};
+        let ui = cx.ui;
+        let to = |target: Target| Edit::Target(Some(target));
+        let kinds: Vec<u8> = (0..=u8::MAX).filter(|n| class_name(*n).is_some()).collect();
+        let usual = format!("As it is: {}", class_words(own.map_or(DEFAULT_CLASS, |i| i.class)));
+        let words: Vec<&str> = std::iter::once(usual.as_str()).chain(kinds.iter().map(|n| class_words(*n))).collect();
+        let set = now.class.as_deref().and_then(|c| class_of(c).ok());
+        let on = set.and_then(|c| kinds.iter().position(|n| *n == c)).map_or(0, |n| n + 1);
+        let tip = Tip::new("Kind", "The game sets how loud it is, what it turns down and how many play at once by this");
+        if let Some(n) = land::choice(ui, "sound-into-kind", tip, &words, on)
+            && n != on
+        {
+            let class = n.checked_sub(1).and_then(|n| class_name(kinds[n])).map(str::to_owned);
+            ask(cx, id, to(Target { class, ..now.clone() }));
+        }
+        let reach = cx.app.mix_reach(id);
+        let known = reach.unwrap_or(REACH);
+        let was = now.distance.is_some().then_some("As it is");
+        for (i, key, name, does) in [
+            (0, "sound-into-near", "Full to", "How near it is at its loudest"),
+            (1, "sound-into-far", "Gone by", "How far away it is silent"),
+        ] {
+            let tip = Tip::new(name, does);
+            let unit = format!("units, {:.1} m", known[i] * METRES);
+            let mut shown = known[i] as f32;
+            let mut changed = false;
+            let back = land::property(ui, key, tip, was, |w| changed = Number::new(key, tip, w).ends([0.0, FAR]).step(0.05, 1).unit(&unit).show(ui, &mut shown));
+            if back {
+                ask(cx, id, to(Target { distance: None, ..now.clone() }));
+            } else if changed && shown.is_finite() {
+                let distance = Some(reached(known, i, f64::from(shown)));
+                cx.actions.push(edit(id, to(Target { distance, ..now.clone() }), Some(held.run())));
+            }
+        }
+        if reach.is_none() {
+            land::say(ui, Level::Info, "Its kind says how far it is heard. Open a level to see it here");
+        }
+        let bend = now.pitch_cents.or(own.and_then(|i| i.playback).map(|p| p.pitch_cents)).unwrap_or([0, 0]);
+        let was = now.pitch_cents.is_some().then_some("As it is");
+        for (i, key, name, does, sign) in [
+            (0, "sound-into-low", "Lower by up to", "How much lower it may play, so it does not sound the same twice", -1.0),
+            (1, "sound-into-high", "Higher by up to", "How much higher it may play, so it does not sound the same twice", 1.0),
+        ] {
+            let tip = Tip::new(name, does);
+            let mut shown = (f32::from(bend[i]) * sign / 100.0).max(0.0);
+            let mut changed = false;
+            let back = land::property(ui, key, tip, was, |w| changed = Number::new(key, tip, w).ends([0.0, 12.0]).step(0.02, 1).unit("semitones").show(ui, &mut shown));
+            if back {
+                ask(cx, id, to(Target { pitch_cents: None, ..now.clone() }));
+            } else if changed && shown.is_finite() {
+                let mut bend = bend;
+                bend[i] = (shown * sign * 100.0).round() as i16;
+                // One that was all higher or all lower is held at none.
+                let bend = [bend[0].min(bend[1]), bend[1].max(bend[0])];
+                cx.actions.push(edit(id, to(Target { pitch_cents: Some(bend), ..now.clone() }), Some(held.run())));
+            }
+        }
+    }
+
+    /// How it is heard in the game.
+    fn heard(&mut self, cx: &mut Cx<'_, '_>, id: u64) {
+        let ui = cx.ui;
+        if !self.band(ui, "sound-heard", "In the game", "") {
+            return;
+        }
+        let reach = cx.app.mix_reach(id);
+        let Ok(mix) = cx.app.mixes.get_mut(id) else { return };
+        let mut away = mix.away.map(|v| v as f32);
+        let tip = Tip::new("From", "How far off you stand. Play turns it down here as the game does there");
+        if land::optional(ui, "sound-away", tip, "Close up", 10.0, &mut away, |f| f.ends([0.0, FAR]).step(0.05, 1).unit("units")) {
+            mix.away = away.map(f64::from);
+            cx.app.mix_follow(id);
+        }
+        let mix = cx.app.mixes.get(id);
+        let stale = mix.is_ok_and(|m| m.is_changed());
+        if let Some(away) = away {
+            let words = reach.map_or_else(|| "Open a level to know".to_owned(), |reach| chain::says_heard(heard_at(reach, f64::from(away))));
+            said(ui, "sound-away-level", Tip::new("There it is", "How loud the game plays it at that distance"), &words);
+        }
+        let doc = Doc::Sound(id);
+        let off = cx.app.in_game_off(doc);
+        land::acts(ui, |w| {
+            let does = "Plays it in the running game, that far in front of the player";
+            if Button::new("sound-in-game", "Hear it in the game", does).icon(Icon::Headset).width(w).off(off.as_deref()).show(ui) {
+                cx.actions.push(Action::PreviewInGame(Some(doc)));
+            }
+        });
+        if stale {
+            land::say(ui, Level::Info, "The game has it as it was when Play last started. Save it, then press Play");
+        }
+    }
+
+    /// The finished sound: what every track goes through.
+    fn whole(&mut self, cx: &mut Cx<'_, '_>, id: u64, project: &Project, held: &mut Held) {
+        let ui = cx.ui;
+        if !self.band(ui, "sound-whole", "Finished sound", "") {
+            return;
+        }
+        if let Some(db) = volume("sound-whole-volume", "Louder or quieter, all of it").show(ui, &[project.gain_db]) {
+            cx.actions.push(edit(id, Edit::Volume(db), Some(held.run())));
+        }
+        let level = cx.app.mixes.get(id).ok().and_then(|m| m.level());
+        let loudest = match level {
+            Some(l) if l.peak > 0.0 => says_db(20.0 * f64::from(l.peak).log10()),
+            Some(_) => "Silent".to_owned(),
+            None => "Working it out".to_owned(),
+        };
+        said(ui, "sound-whole-peak", Tip::new("Loudest", "0 dB is the most a file can hold. What is over it is cut off"), &loudest);
+        land::acts(ui, |w| {
+            if Button::new("sound-whole-even", "Even out", "Brings its loudest point just under what a file can hold").icon(Icon::Flatten).width(w).show(ui) {
+                chain::even(cx, id);
+            }
+        });
+        chain::draw(cx, id, Whose::Mix, &project.effects, Err("Pick a clip for this one: it learns the noise from a part of its file"), held);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_nearer_distance_stays_the_nearer() {
+        for (i, to) in [(0, 50.0), (0, 0.0), (1, 0.0), (1, 1.0), (1, 90.0)] {
+            let [near, far] = reached([2.0, 30.0], i, to);
+            assert!(near >= 0.0 && near < far, "{i} {to}: {near} {far}");
+        }
+        assert_eq!(reached([2.0, 30.0], 0, 5.0), [5.0, 30.0]);
+    }
+
+    #[test]
+    fn every_kind_of_sound_has_words_of_its_own() {
+        let mut seen = BTreeSet::new();
+        for n in (0..=u8::MAX).filter(|n| ::workspace::import::class_name(*n).is_some()) {
+            let words = class_words(n);
+            assert!(words != class_words(u8::MAX) && seen.insert(words), "{n}: {words}");
+        }
+    }
+}

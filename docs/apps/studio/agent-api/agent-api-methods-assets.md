@@ -24,7 +24,7 @@ Switch: `H2_STUDIO` (the socket path).
 | `reference` | `list {faction?, kind?, state?, use?, dir?}`, `read {id, dir?}`, `check {id?, dir?}`, `capture {id, only?, dir?}`, `sample {path, regions?, palette?, picks?}`, `measure {id, key, value, unit, source, method, capture?, region?, note?, dir?}`, `brief {for, cards?, plan?, budget?, allow_proposed?, faction?, index?, freeze?, dir?}`, `sources {query?, file?}` ([Reference cards](agent-api-media.md#reference-cards)) |
 | `model` | `list {group?}`, `read {tag, variant?}`, `render {tag, view?, variant?, character?, biped?, pose?, hands?, size?, camera?, out?}`, `check {tag, variant?}`, each with `map?` and `pogo?` ([Models and customisation](agent-api-models.md#models-and-customisation)); `setup.read {tag}`, `setup.set {tag, ...}` ([The Model tab](agent-api-models.md#the-model-tab-setup-player-and-port)); `colors`, `emblem` (planned) |
 | `anim` | `list {tag}`, `pose {tag, animation, frame?, overlay?, model?, size?, out?}`, `read`, `new`, `duplicate`, `key`, `nodes {doc, query?, filter?}`, `key_pose {doc, frame, nodes?, channels?, model?}`, `keys {doc, op, from, to?, by?, at?}`, `check`, `save`, `retarget`, `import` ([Model poses](agent-api-models.md#model-poses)); `play {tag, animation?, frame?, ...}`, `sample {tag, ...}`, `port {from, to, animations, map?, labels?, save?}` ([The Model tab](agent-api-models.md#the-model-tab-setup-player-and-port)) |
-| `pose` | `open {character?}`, `get`, `set {node, rotation?, angles?, translation?, select?}`, `reset {node?}`, `mirror {node?}`, `undo {redo?}`, `presets`, `preset.save {name}`, `preset.apply {name}`, `mouth {weight}`, `lipsync {sound, at_ms}`, `render {path?, size?, view?, background?, light?, renderer?}`, `lights`, `light {preset?, ..., save_as?}`, `background {kind?, colour?, floor?, wall?, floor_shown?, shadow?, sky?, reset?}`, `skies {query?}` ([The Pose page](agent-api-pose.md)) |
+| `pose` | `open {character?}`, `get`, `set {node, rotation?, angles?, translation?, select?}`, `reset {node?}`, `mirror {node?}`, `undo {redo?}`, `presets`, `preset.save {name}`, `preset.apply {name}`, `preset.delete {name}`, `clips {query?}`, `clip.apply {name}`, `mouth {weight}`, `lipsync {sound, at_ms}`, `render {path?, size?, view?, background?, light?, renderer?}`, `lights`, `light {preset?, ..., save_as?}`, `background {kind?, colour?, floor?, wall?, floor_shown?, shadow?, sky?, reset?}`, `skies {query?}` ([The Pose page](agent-api-pose.md)) |
 | `custom` (planned) | `list`, `set` |
 
 Notes on some:
@@ -164,6 +164,9 @@ Notes on some:
   nibble), `stops` as `#aarrggbb`, and `gradient`, `samples` (2 to 256,
   default 16) rows of `{at, colour}` over the input 0 to 1. The blob
   does not say it is a colour, so the caller picks the field.
+- **Sounds on tracks.** `mix.*` opens, cuts, mixes, plays, measures and saves
+  the sounds of the Sound screen, each change one step of undo
+  ([the calls](../../../tools/sound-edit/sound-editor.md#the-agent-api)).
 - **Sounds.** `sound.read` lists a `snd!` tag of the map the Tags tool
   shows: its header (`flags`, `class`, `class_name`, and `fields`: the
   playback row's `gain_db`, `gain_range_db`, `pitch_cents` and `distance`,
@@ -337,10 +340,10 @@ code is `api/effect.rs` and `api/shader_graph.rs`, over
 
 ## `fx.render`
 
-- **Effects.** `fx.read {tag}` reads an effects-family tag as its tab
-  shows it ([rich-editors.md](../rich-editors.md#effects-particles-decals-and-sky);
+- **Effects.** `fx.read {tag}` reads an effect, a particle, a decal, a sky,
+  a flare or a light as `app::fx` reads it ([rich-editors.md](../rich-editors.md#effects-particles-decals-and-sky);
   `api/fx.rs`). `fx.render {tag, map?, effect?, time?, size?, yaw?, pitch?, distance?, background?, out?}`
-  draws an `effe` or a `prt3` as the tab's **Rendered** stage draws it, to
+  draws an `effe` or a `prt3` as the [Effect screen](../design/effect.md) draws it, to
   a PNG outside Git (default `fx/<name>_<time>.png` in the output folder;
   `app/fx/render_picture.rs`):
 

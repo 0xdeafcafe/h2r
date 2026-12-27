@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use agent_proto::RpcError;
 use content_kit::stage::timing::{self, Timing};
 use serde_json::{Value, json};
-use starter_map::placed::Change;
+use starter_map::placed::{Change, Placed, Placements};
 use structure_import::level::ExportOptions;
 use structure_import::{Options, Up};
 use studio_proto::{code, method as m};
@@ -62,9 +62,9 @@ impl Provider for Structure {
             ),
             def(
                 m::STRUCTURE_PLACED,
-                "The structures of the pack that stand in package `map` (default the open one): `id` (its number in this map, which never changes), `key`, name, `at` (world units, the middle of it at the height of the ground), `turn` (degrees from +x towards +y its front faces) and how many things it brought. `built` is what the last build said of them, with what was left out and why. The package keeps the recipe and the place in `sources/<map>/placed.toml`, never the geometry. NO_DOCUMENT when no package is open",
+                "The structures of the pack, and the buildings of the Building tool, that stand in package `map` (default the open one): `id` (its number in this map, which never changes), `key`, name, `at` (world units, the middle of it at the height of the ground), `turn` (degrees from +x towards +y its front faces) and how many things it brought. A building has the `file` it is kept in. `waiting` lists where they are to stand when the map is not built with that yet (moved in the window, and not built since), else null. `built` is what the last build said of them, with what was left out and why. The package keeps the recipe and the place in `sources/<map>/placed.toml`, never the geometry. NO_DOCUMENT when no package is open",
                 r#"{"map?":"string (a package; default the open one)"}"#,
-                r#"{"map":"string","path":"string","structures":"[{id,key,name,at,turn,things}]","built":"{structures,triangles,things,left_out}|null"}"#,
+                r#"{"map":"string","path":"string","structures":"[{id,key,name,file,at,turn,things}]","waiting":"[{id,key,name,file,at,turn,things}]|null","built":"{structures,triangles,things,left_out}|null"}"#,
                 "{}",
             ),
             def(
@@ -259,7 +259,7 @@ fn get(app: &mut App, p: &P) -> Reply {
 }
 
 /// `k` as a boolean, none when absent.
-fn opt_bool(p: &P, k: &str) -> Result<Option<bool>, RpcError> {
+pub(super) fn opt_bool(p: &P, k: &str) -> Result<Option<bool>, RpcError> {
     p.get(k)
         .map(|v| v.as_bool().ok_or_else(|| err(code::INVALID_PARAMS, format!("{k} is true or false"))))
         .transpose()
@@ -294,23 +294,30 @@ fn pack(app: &App) -> Reply {
     }))
 }
 
-fn placed(app: &App, p: &P) -> Reply {
-    let (name, dir) = package(app, p.opt_str("map")?)?;
-    let placed = app.structures_placed(&name).map_err(rpc)?;
-    let rows = placed.placed.iter().map(|s| {
+fn placed_rows(placed: &Placements) -> Vec<Value> {
+    let row = |s: &Placed| {
         json!({
             "id": s.id,
             "key": s.key,
-            "name": placed.recipes.iter().find(|r| r.key == s.key).map(|r| &r.name),
+            "name": placed.name(&s.key),
+            "file": placed.building(&s.key).map(|b| &b.file),
             "at": s.at,
             "turn": s.turn,
             "things": s.things.len(),
         })
-    });
+    };
+    placed.placed.iter().map(row).collect()
+}
+
+fn placed(app: &App, p: &P) -> Reply {
+    let (name, dir) = package(app, p.opt_str("map")?)?;
+    let placed = app.structures_placed(&name).map_err(rpc)?;
+    let waiting = starter_map::placed::load_waiting(&dir, &name).map_err(|e| err(code::FAILED, e.to_string()))?;
     Ok(json!({
         "map": name,
         "path": starter_map::placed::file_in(&dir, &name).display().to_string(),
-        "structures": rows.collect::<Vec<Value>>(),
+        "structures": placed_rows(&placed),
+        "waiting": waiting.as_ref().map(placed_rows),
         "built": read_report(&dir)["placed_structures"],
     }))
 }

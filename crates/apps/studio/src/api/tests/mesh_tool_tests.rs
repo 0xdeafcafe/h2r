@@ -80,8 +80,7 @@ fn a_key_is_one_undo_step_and_the_redo_panel_applies_it_again() {
 #[test]
 fn a_lasso_drawn_on_the_picture_selects_what_it_holds() {
     use crate::app::bsp_edit::BspAction;
-    use crate::app::bsp_surgery::SurgeryAction;
-    use crate::app::bsp_whole::SelectTool;
+    use crate::app::bsp_whole::{SelectTool, WholeTools};
     let t = Temp::new("mesh-tool-lasso");
     let (_api, mut app, _) = textured(&t);
     let target = app.modeling.session.active.unwrap();
@@ -97,7 +96,7 @@ fn a_lasso_drawn_on_the_picture_selects_what_it_holds() {
     };
     let mut view = ViewportView::new();
     key(&mut app, &mut view, ToolKey::Face);
-    app.dispatch(Action::Bsp(BspAction::Surgery(SurgeryAction::Drag(SelectTool::Lasso))));
+    app.dispatch(Action::Bsp(BspAction::WholeTools(WholeTools { select: SelectTool::Lasso, ..WholeTools::default() })));
     let stroke = |app: &mut App, view: &mut ViewportView, points: &[[f32; 2]], end: Press| {
         let mut actions = Vec::new();
         for (i, uv) in points.iter().enumerate() {

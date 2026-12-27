@@ -385,6 +385,14 @@ pub(crate) struct CopyTo {
     pub to: std::collections::BTreeSet<TagId>,
 }
 
+/// A name of the level to give another (**Rename it everywhere**), and
+/// what is typed for it.
+#[derive(Clone, Debug)]
+pub(crate) struct RenameName {
+    pub from: String,
+    pub to: String,
+}
+
 /// The panel's UI state (one per place the panel is drawn).
 #[derive(Default)]
 pub struct PanelState {
@@ -407,6 +415,8 @@ pub struct PanelState {
     pub open_bytes: std::cell::Cell<bool>,
     /// **Copy to other tags**, while its dialog is open.
     pub(crate) copy_to: Option<CopyTo>,
+    /// **Rename it everywhere**, while its dialog is open.
+    pub(crate) rename: Option<RenameName>,
     /// **Find who else sets it**: what to look for in every tag.
     pub(crate) find_others: Option<String>,
     /// The settings drawn with ([`PanelState::follow`]); a change waits
@@ -2272,8 +2282,8 @@ group weap 0x10
             h.step(&mut app, &Step::Wait(4)).unwrap();
             app.go(Dest::Key(key(&app, weap))).unwrap();
             h.step(&mut app, &Step::Wait(4)).unwrap();
-            // A weapon opens on its kind tab: Tag data holds the form.
-            h.step(&mut app, &Step::Click("##tag-tab-data".into(), Button::Left)).unwrap();
+            // Its form, whichever view it opens on.
+            h.step(&mut app, &Step::Click("###tag-lens-0".into(), Button::Left)).unwrap();
             h.step(&mut app, &Step::Wait(3)).unwrap();
 
             let form = app.tag_views.live.drawn.form.expect("the form");

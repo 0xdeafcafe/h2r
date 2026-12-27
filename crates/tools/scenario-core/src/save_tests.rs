@@ -66,6 +66,40 @@ fn a_preview_copy_has_the_bytes_of_a_save() {
     assert_eq!(std::fs::read(&path).unwrap(), src);
 }
 
+/// A copy made over a clone of its source, of the copy before it or of
+/// another file altogether is the same copy, and leaves that file alone. A
+/// map that may only be read gives a copy that may be written.
+#[test]
+fn a_copy_has_the_same_bytes_whatever_it_shares_them_with() {
+    let t = Temp::new("like");
+    let (path, source) = t.map("source.map", &fixture_at_end());
+    let (other, _) = t.map("other.map", &[7; 90_000]);
+    let mut s = read(&source);
+    let first = t.0.join("first.map");
+    let mut permissions = std::fs::metadata(&path).unwrap().permissions();
+    permissions.set_readonly(true);
+    std::fs::set_permissions(&path, permissions).unwrap();
+    PreviewSnapshot::new(&s).write(&source, &first).unwrap();
+    assert!(!std::fs::metadata(&first).unwrap().permissions().readonly());
+    let before = std::fs::read(&first).unwrap();
+
+    let e = s
+        .new_entry(BlockKind::NetgameEquipment, Some(0), Some([4.0, 5.0, 6.0]))
+        .unwrap();
+    s.add(BlockKind::NetgameEquipment, e).unwrap();
+    let kept = t.0.join("kept.map");
+    save_as(&source, &s, &kept).unwrap();
+    let kept = std::fs::read(&kept).unwrap();
+    let missing = t.0.join("missing.map");
+    for like in [None, Some(&first), Some(&other), Some(&missing)] {
+        let out = t.0.join("again.map");
+        PreviewSnapshot::new(&s).write_like(&source, &out, like.map(PathBuf::as_path)).unwrap();
+        assert_eq!(std::fs::read(&out).unwrap(), kept, "over {like:?}");
+    }
+    assert_eq!(std::fs::read(&first).unwrap(), before);
+    assert_eq!(std::fs::read(&other).unwrap(), [7; 90_000]);
+}
+
 #[test]
 fn a_preview_copy_never_writes_the_source() {
     let t = Temp::new("source");
@@ -302,4 +336,113 @@ fn a_play_copy_holds_the_new_tags_it_is_given() {
     assert_ne!(PreviewSnapshot::new(&s), snapshot);
     assert!(PreviewSnapshot::new(&s).write(&source, &out).is_err(), "one of the two was not built");
     assert!(save_as(&source, &s, &t.0.join("kept.map")).is_err());
+}
+
+/// What a carried save writes: the bytes of the save itself.
+#[test]
+fn carried_changes_write_the_bytes_of_a_save() {
+    let t = Temp::new("carried");
+    let src = fixture_at_end();
+    let (_, source) = t.map("source.map", &src);
+    let mut s = read(&source);
+    let written = |bytes: &[u8]| {
+        let mut out = Cursor::new(Vec::new());
+        let n = carry::write_carried(&mut source.open().unwrap(), bytes, &mut out).unwrap();
+        assert_eq!(n, out.get_ref().len() as u64);
+        out.into_inner()
+    };
+    assert_eq!(written(&carry::carry(&s).unwrap()), src, "no edits: the source");
+
+    let at = Value::Vec3([10.0, 11.5, 12.0]);
+    s.set(BlockKind::Weapons, 1, "position", at).unwrap();
+    let e = s.new_entry(BlockKind::NetgameEquipment, Some(0), Some([4.0, 5.0, 6.0])).unwrap();
+    s.add(BlockKind::NetgameEquipment, e).unwrap();
+    let kept = t.0.join("kept.map");
+    save_as(&source, &s, &kept).unwrap();
+    let carried = carry::carry(&s).unwrap();
+    assert!(carry::is_carried(&carried));
+    assert_eq!(written(&carried), std::fs::read(&kept).unwrap());
+
+    // Cut short anywhere, or with more after it, it writes nothing.
+    for n in 0..carried.len() {
+        let mut out = Cursor::new(Vec::new());
+        assert!(carry::write_carried(&mut source.open().unwrap(), &carried[..n], &mut out).is_err(), "{n}");
+        assert!(out.get_ref().is_empty());
+    }
+    let more = [carried.as_slice(), &[0]].concat();
+    assert!(carry::write_carried(&mut source.open().unwrap(), &more, &mut Cursor::new(Vec::new())).is_err());
+}
+
+/// The tag editor's changes with no scenario read.
+#[test]
+fn carried_tag_changes_need_no_level() {
+    let t = Temp::new("carried-tags");
+    let (_, source) = t.map("source.map", &fixture_at_end());
+    let mut map = source.open().unwrap();
+    let scenario = map.scenario().unwrap();
+    let (tag, at) = (scenario.id, scenario.location.unwrap());
+    let changes = Changes { patches: vec![(at.address + 8, vec![1, 2, 3, 4])], ..Changes::default() };
+    let carried = carry::carry_changes(tag, at.address, at.size, changes.clone()).unwrap();
+    let mut out = Cursor::new(Vec::new());
+    carry::write_carried(&mut map, &carried, &mut out).unwrap();
+    let mut e = map.edit();
+    e.patch_metadata(at.address + 8, &[1, 2, 3, 4]).unwrap();
+    let mut want = Cursor::new(Vec::new());
+    e.write_to(&mut want).unwrap();
+    assert_eq!(out.into_inner(), want.into_inner());
+
+    let refused = Changes { level_refusal: Some("it names a tag the map has not got".into()), ..changes };
+    let why = carry::carry_changes(tag, at.address, at.size, refused).unwrap_err().to_string();
+    assert!(why.contains("names a tag"), "{why}");
+}
+
+/// The rows a map's structure has, and each cluster's run of them.
+fn structure_decals(path: &Path, bsp: map::TagId) -> (Vec<Row>, Vec<[u8; 4]>) {
+    let mut map = Map::open(path).unwrap();
+    map.validate_checksum().unwrap();
+    let address = map.tag(bsp).unwrap().location.unwrap().address;
+    let bytes = decal_rows::read_structure(&mut map, bsp).unwrap();
+    let decals = StructureDecals::read(&TagView::new(&bytes, address)).unwrap();
+    (decals.rows(), decals.runs().unwrap())
+}
+
+#[test]
+fn a_saves_structure_has_the_decals_its_scenario_has() {
+    let t = Temp::new("decals");
+    let (bytes, bsp) = crate::fixture::fixture_with_decals();
+    let (path, source) = t.map("source.map", &bytes);
+    let (shipped, _) = structure_decals(&path, bsp);
+    let mut s = read(&source);
+    let mark = |s: &mut Scenario, normal: [f32; 3], at: [f32; 3]| {
+        let mut e = s.new_entry(BlockKind::Decals, Some(0), Some(at)).unwrap();
+        e[2..4].copy_from_slice(&decal_rows::turn_onto(normal).map(|b| b as u8));
+        let row = decal_rows::built(e.as_slice().try_into().unwrap()).unwrap();
+        s.add(BlockKind::Decals, e).unwrap();
+        row
+    };
+    // One on a wall of the other cluster, one on the first's ceiling.
+    let wall = mark(&mut s, [-1.0, 0.0, 0.0], [6.0, 0.0, 2.0]);
+    let ceiling = mark(&mut s, [0.0, 0.0, -1.0], [-5.0, 0.0, 4.0]);
+    let grown = t.0.join("grown.map");
+    save_as(&source, &s, &grown).unwrap();
+    let expected = (vec![shipped[0], ceiling, wall], vec![[0, 0, 2, 0], [2, 0, 1, 0]]);
+    assert_eq!(structure_decals(&grown, bsp), expected);
+
+    // Over that save, whose list is out of the structure: one moved, then
+    // all taken off.
+    let source = MapSource::file(&grown);
+    let mut s = read(&source);
+    s.set(BlockKind::Decals, 1, "position", Value::Vec3([-6.0, 0.0, 2.0])).unwrap();
+    let moved = t.0.join("moved.map");
+    save_as(&source, &s, &moved).unwrap();
+    let (rows, runs) = structure_decals(&moved, bsp);
+    assert_eq!((rows.len(), runs), (3, vec![[0, 0, 3, 0], [255, 255, 0, 0]]));
+    assert_eq!(rows[..2], [shipped[0], ceiling]);
+    assert_eq!(rows[2][0xc..], wall[0xc..]);
+    for _ in 0..3 {
+        s.remove(BlockKind::Decals, 0).unwrap();
+    }
+    let bare = t.0.join("bare.map");
+    save_as(&source, &s, &bare).unwrap();
+    assert_eq!(structure_decals(&bare, bsp), (vec![], vec![[255, 255, 0, 0]; 2]));
 }

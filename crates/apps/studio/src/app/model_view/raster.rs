@@ -4,6 +4,7 @@
 //! uploads the same pictures; only Textured needs the GPU.
 
 use scenario_edit::geometry::{self, Camera};
+use scenario_edit::native_view::preview::{Matrix, Piece};
 
 use super::{Posed, project};
 
@@ -67,6 +68,12 @@ impl Canvas {
     /// its distance along the view): a textured face reads its UVs from
     /// them. Corners in pixels with their depth, nearer wins.
     pub fn triangle_with(&mut self, p: [[f32; 3]; 3], mut shade: impl FnMut([f32; 3]) -> [u8; 3]) {
+        self.triangle_cut(p, |weights| Some(shade(weights)));
+    }
+
+    /// [`Self::triangle_with`] with holes: where `shade` gives nothing, what
+    /// is behind the triangle still shows.
+    pub fn triangle_cut(&mut self, p: [[f32; 3]; 3], mut shade: impl FnMut([f32; 3]) -> Option<[u8; 3]>) {
         let edge = |a: [f32; 3], b: [f32; 3], x: f32, y: f32| (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]);
         let area = edge(p[0], p[1], p[2][0], p[2][1]);
         if area.abs() < 1e-6 || !area.is_finite() {
@@ -93,7 +100,6 @@ impl Canvas {
                 if z >= self.depth[at] {
                     continue;
                 }
-                self.depth[at] = z;
                 let weights = if perspective {
                     let q = [w0 * inv[0], w1 * inv[1], w2 * inv[2]];
                     let sum = q[0] + q[1] + q[2];
@@ -101,7 +107,8 @@ impl Canvas {
                 } else {
                     [w0, w1, w2]
                 };
-                let c = shade(weights);
+                let Some(c) = shade(weights) else { continue };
+                self.depth[at] = z;
                 self.blend(x, y, [c[0], c[1], c[2], 255]);
             }
         }
@@ -137,13 +144,13 @@ impl Canvas {
     }
 }
 
-/// The posed model's triangles on `canvas` seen by `camera`: lit grey
-/// faces lit from the eye, or with `wire` their edges alone.
-pub fn surface(canvas: &mut Canvas, posed: &Posed, camera: &Camera, wire: bool) {
-    let model = &posed.piece.model.model;
+/// The triangles of `piece`, posed as `nodes`, on `canvas` seen by
+/// `camera`: grey faces lit from the eye, or with `wire` their edges alone.
+pub fn surface(canvas: &mut Canvas, piece: &Piece, nodes: &[Matrix], camera: &Camera, wire: bool) {
+    let model = &piece.model.model;
     let (w, h) = (canvas.width as f32, canvas.height as f32);
     let aspect = w / h;
-    let world: Vec<[f32; 3]> = model.vertices.iter().map(|v| model.skin(v, &posed.nodes)).collect();
+    let world: Vec<[f32; 3]> = model.vertices.iter().map(|v| model.skin(v, nodes)).collect();
     let screen: Vec<Option<[f32; 3]>> = world
         .iter()
         .map(|&p| project(camera, aspect, p).map(|(uv, d)| [uv[0] * w, uv[1] * h, d]))
@@ -211,6 +218,16 @@ mod tests {
         // The far corner of the square is outside the triangle.
         let last = (8 * 8 - 1) * 4;
         assert_eq!(&c.rgba[last..last + 3], &[0, 0, 0]);
+    }
+
+    #[test]
+    fn what_is_behind_a_hole_shows_through_it() {
+        let mut c = Canvas::new([8, 8], [0.0; 3]);
+        let tri = |z: f32| [[0.0, 0.0, z], [8.0, 0.0, z], [0.0, 8.0, z]];
+        c.triangle_cut(tri(1.0), |w| (w[1] > 0.5).then_some([200, 0, 0]));
+        c.triangle(tri(2.0), [0, 200, 0]);
+        assert_eq!(&c.rgba[..3], &[0, 200, 0], "the hole");
+        assert_eq!(&c.rgba[6 * 4..6 * 4 + 3], &[200, 0, 0], "beside it");
     }
 
     #[test]

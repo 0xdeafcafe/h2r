@@ -29,10 +29,13 @@ case) or index.
 | `pose.mirror` | `{node?}` | `{wrote: [bone]}` |
 | `pose.undo` | `{redo?}` | `{moved, can_undo, can_redo, undo_step, redo_step}`: the newest step of the graph's document, as Cmd+Z takes it; `undo_step` and `redo_step` name a pose step, null for another document's |
 | `pose.camera` | `{view?, frame?, zoom?, orbit?, reset?}` | `{yaw, pitch, zoom, pan}` |
-| `pose.panel` | `{left?, right?, right_folded?, drawer?, picker?, tool?, space?, bones_hidden?}` | `{left, right, right_folded, drawer, picker, tool, space, bones_hidden}` |
+| `pose.panel` | `{bench?, show?, picker?, tool?, space?, bones_hidden?}` | `{bench, show, picker, tool, space, bones_hidden}` |
 | `pose.presets` | `{}` | `{presets: [{name, from, bones}]}` |
 | `pose.preset.save` | `{name}` | `{name, bones, path}` |
 | `pose.preset.apply` | `{name}` | `{bones, missing}` |
+| `pose.preset.delete` | `{name}` | `{deleted}` |
+| `pose.clips` | `{query?}` | `{clips: [{name, frames, graph, inherited}]}` |
+| `pose.clip.apply` | `{name}` | `{bones}` |
 | `pose.animation.save` | `{name, action?, mode?, class?, weapon_type?, frames?, package?}` | `{doc, package, tag, map, source, item, action, frames, bones, mouth_left_out}` |
 | `pose.mouth` | `{weight}` | `{weight, drive, talk}` |
 | `pose.brow` | `{weight?, side?, part?}` | `{brows: [{node, name, side, part, weight}]}` |
@@ -80,9 +83,13 @@ case) or index.
   to `to`, one step; a skeleton with no head bone is `REFUSED`.
 - `pose.select` selects `node` (null for none) or takes a `step` from
   the selection (`parent`, `child`, `previous`, `next`, `opposite`).
-- `pose.camera` and `pose.panel` move the camera and set the page's
-  tabs, rail, drawer, picker, tool, axes and bones as the stage's keys
-  do; none of them is on the undo stack.
+- `pose.camera` and `pose.panel` move the camera and set the screen's
+  tool, axes, bones and character picker as its keys do. `bench` is `pose`,
+  or `bones` to change the bones he has (`rig.bones`): he stands at rest
+  and `doc.undo` with no `doc` is the map's. `show` brings a
+  pane in front: `bones`, `properties`, `setting` (the light and the
+  background) or `poses`; the reply's `show` is the one still to come, null
+  once it is drawn. None of them is on the undo stack.
 - `pose.reset` puts one bone, or with no `node` every bone, back at rest
   in one step.
 - `pose.mirror {node}` copies the bone onto its opposite (the name with
@@ -93,9 +100,13 @@ case) or index.
   the posed bones (`REFUSED` with none); applying starts from rest and
   sets each preset bone by name, one step; `missing` names those the
   skeleton lacks. An unknown preset is `REFUSED`.
+- `pose.clips` lists the clips of the character's graph and of the graphs
+  it inherits from, overlays left out, those with every word of `query`.
+  `pose.clip.apply` puts the character in the first frame of one, one step
+  (`Undo Stand as` and the clip); one that is not listed is `REFUSED`.
 - `pose.animation.save` writes the pose into `package` (else the edit
   target, else Unsorted) as a base clip held for `frames` frames (30), as
-  the Poses tab's card does
+  **As a clip** in the Properties does
   ([pose-studio.md](../pose-studio.md#save-as-animation)). `action`
   defaults to the name in lower case, its words joined by `_`; `mode`,
   `class` and `weapon_type` to `any`. The same `name` updates the same
@@ -152,7 +163,7 @@ case) or index.
   own frame, which holds no character), and what of it does not draw;
   null otherwise; a level
   that does not load is a note. With no renderer `png` is null and a note says why.
-- `pose.lights` and `pose.light` are the Look tab's Lighting card
+- `pose.lights` and `pose.light` are the Light and background pane's Lighting card
   ([pose-studio.md](../pose-studio.md#lighting)). A rig is `{key, fill,
   rim, ambient, follow_camera, exposure}`: each lamp `{yaw, pitch,
   colour, strength}` (degrees; yaw 0 from the right, 90 from behind the
@@ -171,7 +182,7 @@ case) or index.
   `INVALID_PARAMS`. `save_as` keeps the rig in
   `<data root>/studio/pose-lights.json`; a fixed preset's name is
   `REFUSED`. The light is not on the undo stack.
-- `pose.background` is the Look tab's Background card
+- `pose.background` is the Light and background pane's Background card
   ([pose-studio.md](../pose-studio.md#background)). `kind` is `studio`
   (a floor curving into a backdrop, the character's contact shadow on the
   floor, cast away from the key light), `colour`, `sky` (a map's own sky

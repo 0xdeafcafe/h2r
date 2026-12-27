@@ -1,18 +1,19 @@
-//! The Pose page on real characters (the disc's lockout Master Chief, a
+//! The Rig screen on real characters (the disc's lockout Master Chief, a
 //! vehicle, the longest-named object), drawn headless at 1440x900,
-//! 1100x760 and 900x640 (docs/apps/studio/pose-studio.md): the first open
-//! picking Master Chief, the tools (Rotate, the IK handle and its pole,
-//! Look), the empty Bone tab, the folded right column, the left drawer
-//! under 760, the key map, the states (no source, the catalogue reading,
-//! the picker, no match, another map) and Cmd+Z on the page taking back a
-//! turned arm (a step of the graph's document). PNGs in `<temp>/studio-frame-shots/pose/`.
+//! 1100x760, 900x640 and 760x640 (docs/apps/studio/design/rig.md): the
+//! first open picking Master Chief, the tools (Turn, the hand dragged by
+//! itself and its elbow, Look at), nothing picked, the panes, the states
+//! (no source, the catalogue reading, the picker, no match, another map)
+//! and Cmd+Z taking back a turned arm (a step of the graph's document).
+//! PNGs in `<temp>/studio-frame-shots/pose/`.
 use std::path::{Path, PathBuf};
 
 use dear_imgui_rs::Key;
 
 use super::*;
 use crate::ToolKind;
-use crate::app::pose::{LeftTab, RightTab, Tool};
+use crate::app::pose::{RigBench, RigPane, Tool};
+use crate::app::rig::bones::BoneEdit;
 use crate::app::shell::{LinkPage, Page};
 use crate::app::{Action, App};
 
@@ -86,9 +87,15 @@ fn bone(app: &App, words: &[&str]) -> usize {
         .unwrap_or_else(|| panic!("no bone {words:?} among {:?}", nodes.iter().map(named).collect::<Vec<_>>()))
 }
 
-/// The stage's rectangle, `[x0, y0, x1, y1]`.
+/// Where the picture is, `[x0, y0, x1, y1]`.
 fn stage_rect(h: &Headless) -> [f32; 4] {
-    h.scene.windows.iter().find(|w| w.name.contains("##pose-stage")).map(|w| w.rect).expect("the stage is drawn")
+    h.scene.items.iter().find(|i| i.label.contains("rig-picture")).map(|i| i.rect).expect("the picture is drawn")
+}
+
+/// Brings `pane` in front.
+fn show(h: &mut Headless, app: &mut App, pane: RigPane) {
+    app.pose.asked = Some(pane);
+    h.frames(app, 3).unwrap();
 }
 
 /// Write the frame as `pose/<name>.png`.
@@ -99,33 +106,6 @@ fn shot(h: &mut Headless, app: &mut App, name: &str) {
     h.screenshot(app, 8, &path).unwrap();
     assert_eq!(app.front_page(), Page::Link(LinkPage::Pose), "{name}: Pose stays in front");
     eprintln!("pose shot: {}", path.display());
-}
-
-/// The left column holds what it shows: it does not scroll (so no ⌄ cue at
-/// its foot), and when it does, the widgets past its foot are named.
-fn left_column_fits(h: &Headless, name: &str) {
-    // A child window is named `<parent>/<name>_<id>`.
-    let column = h.scene.windows.iter().find(|w| w.name.contains("/##pose-left_")).expect("the left column").clone();
-    let below: Vec<String> = h
-        .scene
-        .items
-        .iter()
-        .filter(|i| (i.window == column.name || i.window.starts_with(&format!("{}/", column.name))) && i.rect[3] > column.inner[3] + 0.5)
-        .map(|i| format!("{} in {} to {}", i.label, i.window, i.rect[3]))
-        .collect();
-    let deeper: Vec<String> = h
-        .scene
-        .windows
-        .iter()
-        .filter(|w| w.name.starts_with(&format!("{}/", column.name)) && w.rect[3] > column.inner[3] + 0.5)
-        .map(|w| format!("{} to {}", w.name, w.rect[3]))
-        .collect();
-    assert!(
-        column.scroll_max[1] <= 1.0,
-        "{name}: the left column scrolls {} past its foot ({}): widgets {below:?}, windows {deeper:?}",
-        column.scroll_max[1],
-        column.inner[3]
-    );
 }
 
 fn close(a: [f32; 3], b: [f32; 3], within: f32) -> bool {
@@ -149,7 +129,6 @@ fn disc_pose_page_tools_layouts_and_cmd_z_on_master_chief() {
         let c = app.pose.character.clone().unwrap();
         assert!(c.name.contains("masterchief"), "the first open picked {}", c.name);
         app.pose_reset(None).unwrap();
-        app.pose.panels = Default::default();
 
         // Rotate on the left forearm.
         let forearm = bone(app, &["l", "forearm"]);
@@ -179,31 +158,12 @@ fn disc_pose_page_tools_layouts_and_cmd_z_on_master_chief() {
         let drawn = app.pose_picture().unwrap().pose.nodes[hand].world.unwrap()[3];
         assert!(close([drawn[0], drawn[1], drawn[2]], now, 0.01), "the picture's hand {drawn:?} is the IK's {now:?}");
         shot(&mut h, app, &format!("pose-chief-ik-{w}"));
-        // The tree brought the hand to view, its top row whole: no row the
-        // list shows starts above the list's top.
+        // The tree brought the hand's row to view, whole.
         {
-            let list = h.scene.windows.iter().find(|l| l.name.contains("##anim-skeleton")).expect("the Skeleton tree").clone();
-            // A row's hit box reaches over the item spacing to the next row
-            // (`theme::row_press_box`), which it draws nothing in: the row
-            // above the top one may keep that much in view, unseen.
-            let reach = crate::theme::Density::Compact.space().item_spacing[1];
-            let shown: Vec<[f32; 4]> = h
-                .scene
-                .items
-                .iter()
-                .filter(|i| i.window == list.name && i.label.contains("anim-node-") && i.rect[3] - reach > list.inner[1] + 0.5)
-                .map(|i| i.rect)
-                .collect();
-            let first = shown.iter().map(|r| r[1]).fold(f32::INFINITY, f32::min);
-            eprintln!(
-                "{w}: the Skeleton list from {} to {}, furthest scroll {}, {} rows shown, the first from {first}",
-                list.inner[1],
-                list.inner[3],
-                list.scroll_max[1],
-                shown.len()
-            );
-            assert!(!shown.is_empty(), "{w}: the tree shows rows");
-            assert!(first >= list.inner[1] - 0.5, "{w}: the tree's top row is cut: it starts at {first}, the list at {}", list.inner[1]);
+            let list = h.scene.windows.iter().find(|l| l.name.contains("##rig-bones")).expect("the tree of bones").clone();
+            let id = format!("rig-bone-{hand}");
+            let row = h.scene.items.iter().find(|i| i.window == list.name && i.label.ends_with(&id)).expect("the hand's row").rect;
+            assert!(row[1] >= list.inner[1] - 0.5 && row[3] <= list.inner[3] + 0.5, "{w}: the hand's row {row:?} is in the list {:?}", list.inner);
         }
 
         // Look: the head and neck turn to a point off to the side.
@@ -214,35 +174,55 @@ fn disc_pose_page_tools_layouts_and_cmd_z_on_master_chief() {
         app.pose_look([from[0], from[1] + 0.3, from[2] + 0.1], None).unwrap();
         shot(&mut h, app, &format!("pose-chief-look-{w}"));
 
-        // Nothing selected: the Bone tab's empty state.
+        // Nothing picked, then the light and what he stands against.
         app.pose.tool = Tool::Rotate;
         app.pose.selected = None;
-        app.pose.panels.right = RightTab::Bone;
+        show(&mut h, app, RigPane::Properties);
         shot(&mut h, app, &format!("pose-no-selection-{w}"));
-
-        // The right column folded to its rail.
-        app.pose.panels.right_folded = true;
-        shot(&mut h, app, &format!("pose-right-rail-{w}"));
-        app.pose.panels.right_folded = false;
+        show(&mut h, app, RigPane::Setting);
+        shot(&mut h, app, &format!("pose-setting-{w}"));
+        show(&mut h, app, RigPane::Properties);
 
         if w == 1440 {
             wide_only(&mut h, app, forearm);
         }
     }
-    // Under 760 the left column is a rail; its tab opens as a drawer.
+    // A small window.
     let app = app.as_mut().unwrap();
     let Some(mut h) = super::gate::renderer([760.0, 640.0], 1.0) else {
         return;
     };
     h.frames(app, 4).unwrap();
-    app.pose.panels.drawer = Some(crate::app::pose::LeftTab::Bones);
+    show(&mut h, app, RigPane::Bones);
     app.pose.selected = Some(bone(app, &["l", "forearm"]));
-    shot(&mut h, app, "pose-left-drawer-760");
+    shot(&mut h, app, "pose-bones-760");
     drop(turn_lock);
 }
 
-/// The 1440 captures of one kind: Cmd+Z, the key map, the renderer's chip,
-/// the picker, a vehicle, the longest name and another map.
+/// His bones, and one added under his forearm that Cmd+Z takes out.
+fn bones_changed(h: &mut Headless, app: &mut App, forearm: usize) {
+    let c = app.pose.character.clone().unwrap();
+    let mode = app.body_of(c.graph, c.object).expect("his body was read");
+    let had = app.rest_bones(mode).unwrap().len();
+    app.pose.bench = RigBench::Bones;
+    show(h, app, RigPane::Properties);
+    shot(h, app, "rig-bones");
+    let parent = anim_edit::Bone::Number(forearm);
+    let new = BoneEdit::Add { name: "l_blade".into(), parent, at: [0.05, 0.0, 0.05], turn: [0.0, 0.0, 0.0, 1.0] };
+    app.edit_bones(mode, &[new], None).unwrap();
+    app.pose.selected = Some(had);
+    app.pose.tool = Tool::Move;
+    shot(h, app, "rig-bone-added");
+    assert_eq!((app.rest_bones(mode).unwrap().len(), app.pose_nodes().unwrap().len()), (had + 1, had + 1));
+    chord(h, app, Key::Z, false);
+    assert_eq!((app.rest_bones(mode).unwrap().len(), app.pose_nodes().unwrap().len()), (had, had), "Cmd+Z took the bone out");
+    app.pose.bench = RigBench::Pose;
+    app.pose.tool = Tool::Rotate;
+    app.pose.selected = Some(forearm);
+    h.frames(app, 3).unwrap();
+}
+
+/// The 1440 captures of one kind: his bones changed, Cmd+Z, the poses, the picker, a vehicle, the longest name and another map.
 fn wide_only(h: &mut Headless, app: &mut App, forearm: usize) {
     // Cmd+Z takes a turned bone back; Shift+Cmd+Z turns it again.
     app.pose_reset(None).unwrap();
@@ -255,26 +235,19 @@ fn wide_only(h: &mut Headless, app: &mut App, forearm: usize) {
     chord(h, app, Key::Z, true);
     assert_eq!(app.pose_keyed(forearm).unwrap(), [true, false], "Shift+Cmd+Z turned it again");
 
-    // The key map: ? with the pointer on the stage.
-    let r = stage_rect(h);
-    h.mouse([(r[0] + r[2]) * 0.5, (r[1] + r[3]) * 0.5], false);
-    h.frames(app, 2).unwrap();
-    h.ctx.io_mut().add_key_event(Key::ModShift, true);
-    h.step(app, &Step::Key(Key::Slash, 1)).unwrap();
-    h.ctx.io_mut().add_key_event(Key::ModShift, false);
-    shot(h, app, "pose-key-map");
+    bones_changed(h, app, forearm);
+
+    // The poses, one of them being named.
+    app.pose.save_asked = true;
+    show(h, app, RigPane::Poses);
+    shot(h, app, "pose-poses");
     h.step(app, &Step::Key(Key::Escape, 1)).unwrap();
 
-    // The Poses tab: the saved poses over the Save as animation card.
-    app.pose.panels.left = LeftTab::Poses;
-    shot(h, app, "pose-poses-tab");
-    left_column_fits(h, "pose-poses-tab");
-    app.pose.panels.left = LeftTab::Bones;
-
-    // The renderer's chip, its tooltip shown.
-    h.mouse([r[0] + 40.0, r[3] - 20.0], false);
-    h.frames(app, 45).unwrap();
-    shot(h, app, "pose-preview-quality-band");
+    // The name of the bone under the pointer.
+    let r = stage_rect(h);
+    h.mouse([(r[0] + r[2]) * 0.5, (r[1] + r[3]) * 0.5], false);
+    h.frames(app, 4).unwrap();
+    shot(h, app, "pose-bone-named");
     h.mouse([r[0] + 4.0, r[1] + 120.0], false);
 
     // The picker, once every map is read; then a search with no match.
@@ -309,7 +282,7 @@ fn wide_only(h: &mut Headless, app: &mut App, forearm: usize) {
     app.pose_pick(&warthog.0, warthog.1.object).unwrap();
     shot(h, app, "pose-warthog");
 
-    // A human face: its brows raised from the Face card's sliders.
+    // A human face: its brows raised from the Face's sliders.
     let marine = rows.iter().find(|(_, r)| r.group == "bipd" && r.name.contains("marine")).cloned().expect("a marine on the disc");
     app.pose_pick(&marine.0, marine.1.object).unwrap();
     let brows: Vec<(usize, f32)> = app.pose_brows().unwrap().iter().map(|(b, _)| (b.node, 1.0)).collect();
@@ -324,11 +297,10 @@ fn wide_only(h: &mut Headless, app: &mut App, forearm: usize) {
     app.pose_undo(false).unwrap();
     assert!(app.pose_brows().unwrap().iter().all(|(_, w)| *w == 0.0), "one undo lowers all four");
 
-    // The longest name: the head's subtitle and the Character card cut it.
+    // The longest name, cut in the Properties.
     app.pose_pick(&longest.0, longest.1.object).unwrap();
     eprintln!("the longest name: {} on {}", longest.1.name, longest.0);
     shot(h, app, "pose-long-name");
-    left_column_fits(h, "pose-long-name");
 
     // Master Chief again, then another map shown in the Tags tool.
     let chief = rows.iter().find(|(m, r)| m == "lockout" && r.group == "bipd" && r.name.contains("masterchief")).cloned().unwrap();
@@ -384,8 +356,8 @@ fn disc_pose_page_no_source_and_the_catalogue_reading() {
         h.scene.items.iter().any(|i| i.window.contains("pose-characters") && i.label.contains(what))
     };
     assert!(in_dialog("pose-character-search"), "the picker draws its search while the catalogue reads");
-    let tree = h.scene.windows.iter().find(|w| w.name.contains("##anim-skeleton")).map(|w| w.inner);
-    assert!(tree.is_some_and(|r| r[3] - r[1] > 40.0), "the left column draws the Skeleton tree under the picker: {tree:?}");
+    let tree = h.scene.windows.iter().find(|w| w.name.contains("##rig-bones")).map(|w| w.inner);
+    assert!(tree.is_some_and(|r| r[3] - r[1] > 40.0), "the bones are drawn under the picker: {tree:?}");
     drop(turn_lock);
 }
 

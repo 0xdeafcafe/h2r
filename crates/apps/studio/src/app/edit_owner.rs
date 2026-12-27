@@ -24,6 +24,7 @@
 //! dirty editor that has no step still shows in [`App::dirty_names`], and
 //! Undo's message names it.
 
+use super::pose::RigBench;
 use super::{App, Doc, ToolKind};
 
 /// One edit stack Undo and Redo can take a step from.
@@ -39,6 +40,9 @@ pub enum EditOwner {
     Rocks,
     /// Ground's and Paint's, on the level's height sheet.
     Terrain,
+    /// The Building tool's, while it is in hand: the steps of the building
+    /// and what was stood in the level (`app::building`).
+    Building,
     /// The Environment tab's history.
     Environment,
     /// The open font's own stack, while the Fonts page is in front: the
@@ -70,7 +74,11 @@ impl App {
         if self.front_page() == super::shell::Page::Link(super::shell::LinkPage::Pose)
             && let Some(c) = &self.pose.character
         {
-            return vec![EditOwner::Doc(Doc::Tag(c.graph))];
+            // A change of his bones is in several tags, a step of the map's.
+            return vec![match self.pose.bench {
+                RigBench::Pose => EditOwner::Doc(Doc::Tag(c.graph)),
+                RigBench::Bones => EditOwner::Tool(ToolKind::Tags),
+            }];
         }
         if self.textures_in_front() {
             return self.textures.selected.map(|id| EditOwner::Doc(Doc::Tag(id))).into_iter().collect();
@@ -96,10 +104,13 @@ impl App {
             chain.push(EditOwner::Rocks);
         }
         if self.water.takes_undo() {
-            chain.push(EditOwner::Water);
+            chain.extend(self.water_owners());
         }
         if self.terrain.takes_undo() {
             chain.push(EditOwner::Terrain);
+        }
+        if self.world_tool() == super::world_tool::WorldTool::Building {
+            chain.push(EditOwner::Building);
         }
         if self.environment_takes_undo() {
             chain.push(EditOwner::Environment);
@@ -140,6 +151,7 @@ impl App {
             EditOwner::Doc(doc) => self.doc_can(doc),
             EditOwner::Water => (self.water.can_undo(), self.water.can_redo()),
             EditOwner::Rocks => self.place_tools.rocks.can(self.session.step_serial()),
+            EditOwner::Building => (self.building.can_undo(), self.building.can_redo()),
             EditOwner::Terrain => (self.terrain.can_undo(), self.terrain.can_redo()),
             EditOwner::Environment => (self.environment_can_undo(true), self.environment_can_undo(false)),
             EditOwner::Font => self.font_edit.open.as_ref().map_or((false, false), |o| (o.can_undo(), o.can_redo())),
@@ -213,10 +225,12 @@ impl App {
         matches!(self.front_page(), super::shell::Page::Link(super::shell::LinkPage::Fonts)) && self.font_edit.open.is_some()
     }
 
-    /// The Pose page is in front with a character on it: Undo and Redo are
-    /// its graph's document's, and a step it lacks is off.
+    /// The Pose page is in front with a character on it to pose: Undo and
+    /// Redo are its graph's document's, and a step it lacks is off.
     pub(crate) fn pose_in_front(&self) -> bool {
-        matches!(self.front_page(), super::shell::Page::Link(super::shell::LinkPage::Pose)) && self.pose.character.is_some()
+        matches!(self.front_page(), super::shell::Page::Link(super::shell::LinkPage::Pose))
+            && self.pose.character.is_some()
+            && self.pose.bench == RigBench::Pose
     }
 
     /// Undo can run: the menu enables it on this, and `Action::Undo` runs
@@ -239,6 +253,7 @@ impl App {
             EditOwner::Doc(doc) => self.doc_title(doc),
             EditOwner::Water => "Water".into(),
             EditOwner::Rocks => "Rocks".into(),
+            EditOwner::Building => "Building".into(),
             EditOwner::Terrain => "Ground".into(),
             EditOwner::Environment => "Environment".into(),
             EditOwner::Font => self.font_edit.open.as_ref().map_or("Fonts", |o| o.name.as_str()).to_owned(),
@@ -268,6 +283,11 @@ impl App {
                 self.desk_mut().water_undo_redo(undo);
             }
             Some(EditOwner::Rocks) => self.place_tools.rocks.step(undo),
+            Some(EditOwner::Building) => {
+                if let Err(why) = self.building_undo_redo(undo) {
+                    self.error(why.to_string());
+                }
+            }
             Some(EditOwner::Terrain) => self.desk_mut().terrain_undo_redo(undo),
             Some(EditOwner::Environment) => {
                 self.environment_undo_redo(undo);
@@ -287,7 +307,7 @@ impl App {
     fn bring_owner_forward(&mut self, owner: EditOwner) {
         match owner {
             EditOwner::Doc(doc) => self.focus_tab(doc),
-            EditOwner::Water | EditOwner::Rocks | EditOwner::Terrain => self.bring_tool_forward(ToolKind::Scenario),
+            EditOwner::Water | EditOwner::Rocks | EditOwner::Terrain | EditOwner::Building => self.bring_tool_forward(ToolKind::Scenario),
             EditOwner::Environment => {
                 self.choose_level_tab(super::level_tab::LevelTab::Environment);
             }

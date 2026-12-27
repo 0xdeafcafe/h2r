@@ -18,6 +18,7 @@ mod texture_editor_tests;
 mod tool_options_tests;
 mod blockout_doc_tests;
 mod structure_tests;
+mod building_tests;
 mod blockout_edit_tests;
 mod plan_tests;
 mod plan_draft_tests;
@@ -47,6 +48,7 @@ mod bench_tests;
 mod world_tests;
 mod encounters_tests;
 mod events_tests;
+mod mix_tests;
 mod names_tests;
 mod light_tools_tests;
 mod lighting_tests;
@@ -526,7 +528,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         n if n.starts_with("bsp.mesh.") => bsp_mesh_tests::setup(api, app, t, n),
         // The same map with its whole BSP open and every face selected.
         n if n.starts_with("bsp.whole.") => bsp_whole_tests::setup(api, app, t, n),
-        m::PIXELS_IMPORT | m::PIXELS_STROKE | m::PIXELS_MIPS | m::PIXELS_SAVE | m::BITMAP_PREVIEW => {
+        m::PIXELS_IMPORT | m::PIXELS_STROKE | m::PIXELS_LAYER | m::PIXELS_MIPS | m::PIXELS_SAVE | m::BITMAP_PREVIEW => {
             // A package `mine`, the invented ramp, and the document open on it.
             pixels_tests::setup(api, app, t, name);
         }
@@ -879,6 +881,13 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         m::CINE_NEW
         | m::CINE_SAVE
         | m::CINE_SHOT_IMPORT
+        | m::CINE_TIMELINE
+        | m::CINE_EDIT
+        | m::CINE_ABOUT
+        | m::CINE_FILL
+        | m::CINE_PICK
+        | m::CINE_MINE
+        | m::CINE_SHOT_HERE
         | m::CINEMATIC_POINT_ADD
         | m::CINEMATIC_POINT_REMOVE
         | m::CINEMATIC_FLAG_ADD
@@ -891,6 +900,16 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             let map = t.path("encounters.map");
             std::fs::write(&map, fixture::fixture_with_encounters()).unwrap();
             c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+        }
+        n if n.starts_with("mix.") => {
+            // A package `mine`, and an invented tone open on a track of its
+            // own with one step to undo.
+            import_tests::package(&t.path("data/packages/mine"), "mine");
+            std::fs::create_dir_all(t.path("out")).unwrap();
+            std::fs::write(t.path("out/clip.wav"), import_tests::tone(1, 22_050, 640)).unwrap();
+            app.audition.headless = true;
+            c(m::MIX_OPEN, json!({"file": t.path("out/clip.wav").display().to_string(), "wait": true}));
+            c(m::MIX_TRACK, json!({"op": "add"}));
         }
         m::EVENTS_LIST | m::EVENTS_SELECT | m::EVENTS_EDIT | m::EVENTS_TRY => {
             // A script of the level's own, with an event.
@@ -1221,6 +1240,9 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::POSE_PRESETS
         | m::POSE_PRESET_SAVE
         | m::POSE_PRESET_APPLY
+        | m::POSE_PRESET_DELETE
+        | m::POSE_CLIPS
+        | m::POSE_CLIP_APPLY
         | m::POSE_MOUTH
         | m::POSE_LIPSYNC
         | m::POSE_CHARACTERS
@@ -1238,10 +1260,10 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             if name != m::POSE_OPEN {
                 call(api, app, m::POSE_OPEN, json!({"character": r"bipd:invented\stickman"}));
             }
-            if matches!(name, m::POSE_PRESET_SAVE | m::POSE_PRESET_APPLY | m::POSE_UNDO | m::POSE_ANIMATION_SAVE) {
+            if matches!(name, m::POSE_PRESET_SAVE | m::POSE_PRESET_APPLY | m::POSE_PRESET_DELETE | m::POSE_UNDO | m::POSE_ANIMATION_SAVE) {
                 call(api, app, m::POSE_SET, json!({"node": "arm", "angles": [45.0, 0.0, 0.0]}));
             }
-            if name == m::POSE_PRESET_APPLY {
+            if matches!(name, m::POSE_PRESET_APPLY | m::POSE_PRESET_DELETE) {
                 call(api, app, m::POSE_PRESET_SAVE, json!({"name": "wave"}));
             }
         }
@@ -1279,12 +1301,12 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             }
         }
         // The same model, one section open in edit mode.
-        m::RIG_READ | m::RIG_BIND | m::RIG_PAINT | m::RIG_WEIGHTS | m::RIG_MARKERS => {
+        m::RIG_READ | m::RIG_BONES | m::RIG_BIND | m::RIG_PAINT | m::RIG_WEIGHTS | m::RIG_MARKERS => {
             let map = t.path("rig.map");
             std::fs::write(&map, super::anim::tests::anim_map(true)).unwrap();
             app.dispatch(Action::OpenSource(map));
             app.dispatch(Action::SetAllowGrowth(true));
-            if name != m::RIG_MARKERS {
+            if !matches!(name, m::RIG_MARKERS | m::RIG_BONES) {
                 call(api, app, m::MESH_OPEN, json!({"tag": "stickman"}));
             }
         }
@@ -2421,6 +2443,9 @@ fn every_method_in_methods_has_a_test() {
                         | m::GAME_PREVIEW
                         | m::GAME_AUDIO
                         | m::GAME_RESULT
+                        // A tag is tried in a game (play/try_it/tests.rs has one).
+                        | m::PREVIEW_TRY
+                        | m::PREVIEW_DO
                         // Live tag edits go to a paired game (api/tune/tests.rs pairs one).
                         | m::TUNE_PLAN
                         | m::TUNE_APPLY
@@ -2656,6 +2681,10 @@ fn every_method_in_methods_has_a_test() {
                         | m::STRUCTURE_PLACE
                 )
                     && matches!(e.code, code::INVALID_PARAMS | code::REFUSED | code::NO_DOCUMENT | code::FAILED) => {}
+            // Buildings need a disc, one in hand, or a map to stand in
+            // (`building_tests`).
+            (None, Err(e))
+                if d.name.starts_with("building.") && matches!(e.code, code::INVALID_PARAMS | code::REFUSED | code::NO_DOCUMENT) => {}
             // A plan needs a package with a block-out document, and Accept
             // and Discard a proposal (`plan_tests` runs them).
             (None, Err(e))

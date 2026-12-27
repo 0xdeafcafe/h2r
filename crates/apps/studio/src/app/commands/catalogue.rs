@@ -338,6 +338,10 @@ fn new_material(_: &App) -> Action {
     Action::Material(crate::app::material::MaterialAction::New(None))
 }
 
+fn new_sound(_: &App) -> Action {
+    Action::Mix(crate::app::mixes::MixAction::New)
+}
+
 fn new_cinematic(_: &App) -> Action {
     Action::OpenCinematicDrafts { create: true }
 }
@@ -404,6 +408,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("import-mesh", M::File, "New", i::FOLDER_OPEN, "New scenario from mesh...", "Build a scenario around a GLB, glTF or OBJ mesh", R::Window(W::ImportMesh)),
     def("new-asset", M::File, "New", i::IMAGE, "New picture...", "Create a texture, icon, decal or sprite", R::Window(W::NewAsset)),
     def("new-material", M::File, "New", i::PALETTE, "New material", "Build a material by joining parts", R::Act(new_material)),
+    def("new-sound", M::File, "New", i::SOUND, "New sound", "Cut and mix a sound on tracks", R::Act(new_sound)),
     def("open-source", M::File, "Open", i::FOLDER_OPEN, "Open disc or map...", "Open a disc image or a .map file", R::Window(W::OpenSource)).key(K::OpenSource),
     def("open-folder", M::File, "Open", i::FOLDER, "Open maps folder...", "Open a folder of .map files", R::Window(W::OpenFolder)),
     def("open-package", M::File, "Open", i::PACKAGE_OPEN, "Open package...", "A local package, or one made for the open scenario", R::Window(W::OpenPackage)),
@@ -471,9 +476,11 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("volume-tool", M::Level, "Add", i::BOXES, "Volume", "Draws a box that knows when something is inside it", R::Tool(WorldTool::Volume)).key(K::Take(WorldTool::Volume)),
     def("ground-tool", M::Level, "Land", i::MOUNTAIN, "Ground", "Raises, digs, smooths and cuts the land", R::Tool(WorldTool::Ground)).key(K::Take(WorldTool::Ground)),
     def("paint-tool", M::Level, "Land", i::PALETTE, "Paint", "Paints the ground, and lays rocks, plants and animals", R::Tool(WorldTool::Paint)).key(K::Take(WorldTool::Paint)),
-    def("place-water", M::Level, "Land", i::MOUNTAIN, "Water", "Draws a sheet of water, and shapes what is there", R::Tool(WorldTool::Water)).key(K::Take(WorldTool::Water)).when(water),
+    def("place-water", M::Level, "Land", i::MOUNTAIN, "Water", "Draws a sheet of water, fills the ground with it, or runs a stream down it", R::Tool(WorldTool::Water)).key(K::Take(WorldTool::Water)).when(water),
     def("sky-tool", M::Level, "Land", i::SPARKLES, "Sky", "Sets the time of day, the sky, the clouds and the air", R::Tool(WorldTool::Sky)).key(K::Take(WorldTool::Sky)),
     def("light-tool", M::Level, "Land", i::SPARKLES, "Light", "Picks the level's lights and changes how they shine", R::Tool(WorldTool::Light)).key(K::Take(WorldTool::Light)),
+    def("geometry-tool", M::Level, "Land", i::BOXES, "Geometry", "Changes the level's own surface: its walls, floors and openings", R::Tool(WorldTool::Geometry)).key(K::Take(WorldTool::Geometry)),
+    def("building-tool", M::Level, "Land", i::BOXES, "Building", "Makes whole buildings, pulls them into shape and stands them in the level", R::Tool(WorldTool::Building)).key(K::Take(WorldTool::Building)),
     def("squad-tool", M::Level, "Match", i::USERS, "Squad", "Puts characters in the level, and says where they stand and fight", R::Tool(WorldTool::Squad)).key(K::Take(WorldTool::Squad)),
     def("event-tool", M::Level, "Match", i::ZAP, "Event", "Makes something happen when something else does, as when a player enters an area", R::Tool(WorldTool::Event)).key(K::Take(WorldTool::Event)),
     // Tag: the library, and the game's words, fonts and screens.
@@ -515,7 +522,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("engine-vr", M::Game, "Inspect", i::GLASSES, "VR", "Hands, grips and test scenes in a headset", R::Page("vr")),
     // Animate: poses, cinematics and films.
     def("pose", M::Animate, "", i::RUN, "Pose", "Pose a character and its face, drawn live", R::Page("pose")),
-    def("new-cinematic", M::Animate, "Cinematics", i::CLAPPERBOARD, "New cinematic", "Start a cinematic draft in the open level", R::Act(new_cinematic)),
+    def("new-cinematic", M::Animate, "Cinematics", i::CLAPPERBOARD, "New cinematic", "Asks how it starts, and makes it in the open level", R::Act(new_cinematic)),
     def("cinematic-drafts", M::Animate, "Cinematics", i::CLAPPERBOARD, "Cinematic drafts", "The open level's cinematic drafts", R::Act(cinematic_drafts)),
     def("films", M::Animate, "Films", i::FILM, "Captures", "Films, screenshots and Theater's clips", R::Page("films")),
     // Tools.
@@ -775,7 +782,7 @@ mod tests {
         let ids = |menu: Menu| -> Vec<&str> { groups(menu).into_iter().flat_map(|(_, ids)| ids).collect() };
         let level: Vec<&str> = groups(Menu::Level).into_iter().map(|(name, _)| name).collect();
         assert_eq!(level, ["Level", "Arrange", "Add", "Land", "Match"]);
-        assert_eq!(ids(Menu::Level)[18..], ["squad-tool", "event-tool"]);
+        assert_eq!(ids(Menu::Level)[19..], ["building-tool", "squad-tool", "event-tool"]);
         assert_eq!(ids(Menu::Tag), ["tags", "all", "extract", "text", "fonts", "engine-ui", "engine-hud"]);
         assert_eq!(ids(Menu::Animate), ["pose", "new-cinematic", "cinematic-drafts", "films"]);
         assert_eq!(ids(Menu::Tools), ["check", "device-builds", "account", "kit"]);

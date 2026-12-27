@@ -689,6 +689,10 @@ pub struct PlayParams {
     /// `player.0`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub player: Option<String>,
+    /// Start it at this point of the world instead, by the game's own start
+    /// for one (`SOUND_START_AT_POINT`). Not with `player`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pos: Option<[f64; 3]>,
 }
 
 /// `world.object.animate`: an animation of an object's own graph, started

@@ -19,7 +19,7 @@ use scenario_edit::save::MapReader;
 
 use crate::layout::{Field, Mode, offset_keys};
 use crate::model::{self, Hud, HudEntry, Value, Widget, WidgetKey};
-use crate::render::{self, Art, Fonts, Picture};
+use crate::render::{self, Answers, Art, Fonts, Picture};
 use crate::state::HudState;
 
 /// One undo step: a widget's bytes before and after.
@@ -56,6 +56,22 @@ pub struct HudSession {
     /// The serial of the top undo step at the last save (0: none).
     saved: u64,
     pub saved_path: Option<PathBuf>,
+    /// The strings of the document last taken ([`HudSession::adopt`]) that
+    /// the map has none of, by string ID.
+    strings: BTreeMap<u32, String>,
+}
+
+/// The texts of strings the map does not have, over what it does.
+struct Added<'a> {
+    strings: &'a BTreeMap<u32, String>,
+    st: &'a HudState,
+}
+
+impl Answers for Added<'_> {
+    fn text(&self, _hud: usize, w: &Widget) -> Option<String> {
+        let name = self.strings.get(&w.string())?;
+        Some(render::widget_text(w, Some(name), self.st))
+    }
 }
 
 impl HudSession {
@@ -88,6 +104,7 @@ impl HudSession {
             serial: 0,
             saved: 0,
             saved_path: None,
+            strings: BTreeMap::new(),
             source,
         })
     }
@@ -285,10 +302,37 @@ impl HudSession {
         Some(l)
     }
 
+    /// Shows HUD `id` as an open document has it, `widgets` with their
+    /// bytes and addresses there: the document keeps the edits and their
+    /// history, so nothing of it is unsaved here. `strings` are the ones
+    /// the document added.
+    pub fn adopt(&mut self, id: TagId, mut widgets: Vec<Widget>, strings: BTreeMap<u32, String>) -> Result<()> {
+        self.load(id)?;
+        self.undo.retain(|e| e.hud != id);
+        self.redo.retain(|e| e.hud != id);
+        for w in &mut widgets {
+            w.original.clone_from(&w.bytes);
+        }
+        if let Some(hud) = self.open.get_mut(&id.0) {
+            hud.widgets = widgets;
+        }
+        self.strings = strings;
+        Ok(())
+    }
+
     /// Draws the current HUD (and those drawn with it) at `st`.
     pub fn draw(&mut self, st: &HudState) -> Option<Picture> {
         let id = self.current?;
         let mut huds = vec![self.open.get(&id.0)?];
+        huds.extend(self.with.iter().filter_map(|w| self.open.get(&w.0)));
+        let added = Added { strings: &self.strings, st };
+        Some(render::draw_answered(&mut self.map, &mut self.art, self.fonts.as_ref(), &huds, st, &added))
+    }
+
+    /// Draws the current HUD as the map has it, with no edit.
+    pub fn draw_before(&mut self, st: &HudState) -> Option<Picture> {
+        let before = model::read(&mut self.map, self.current?).ok()?;
+        let mut huds = vec![&before];
         huds.extend(self.with.iter().filter_map(|w| self.open.get(&w.0)));
         Some(render::draw(&mut self.map, &mut self.art, self.fonts.as_ref(), &huds, st))
     }

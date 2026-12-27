@@ -8,7 +8,7 @@ Switch: none.
 |---|---|---|---|---|---|
 | 1 | [HUD](#1-hud) | `U`, HUD | `nhdt`, `hudg`, a kit HUD (`hud:`) | the HUD tool (`ui/hud.rs`, `hud-edit`), the kit's preview (`hud-kit`) | the game's frame, the HUD at the bench's state |
 | 2 | [Screen](#2-screen) | `U`, Screen | `wgit`, `wgtz`, `wigl`, `skin`, a screen of ours (`screen:`) | UI Screens (`ui/ui_screens/`) | the game on that screen |
-| 3 | [Cutscene](#3-cutscene) | `C`, Plan | `cine:` | the Cinematics panel (`ui/cinematics.rs`), Recordings | the level through the shot's camera |
+| 3 | [Cutscene](#3-cutscene) | `C`, Plan | `cine:` | the Cinematic screen (`ui/screens/cinematic/`), Recordings | the level through the shot's camera |
 | 4 | [Motion](#4-motion) | `A`, Animate; Rig on `mode`, `hlmt` | `jmad` | the Animation window (`ui/anim/`), `ui/modeling/physics.rs`, `ui/vr_grip.rs` | the object in the level, on the bench's frame |
 | 5 | [Lip sync](#5-lip-sync) | `S`, the Mouth lens | `snd!`, `udlg` | the Sound window's mouth track and face (`ui/sound.rs`), Voices (`ui/voices/`) | the speaker in the level, saying the line |
 | 6 | [Effect](#6-effect) | `F`, Effect | `effe`, `prt3`, `PRTM`, `pmov`, `cont`, `deca`, `lens`, `MGS2`, `tdtl`, `egor` | the field panel's groups, the curve and colour editors | the effect where the level fires it |
@@ -500,7 +500,7 @@ refused `prt3` walk by name ([native-particles.md](../../engine/native-render/ob
 
 | API | Methods |
 |---|---|
-| Have | `effect.*` (the effect as a timeline: [effect-documents.md](../../tools/effect-edit/effect-documents.md)), `fx.read` (the Effect, Particle and Decal tabs: [rich-editors.md](rich-editors.md#effects-particles-decals-and-sky)), `tag.open`, `tag.subject`, `tag.set`, `tag.block.*`, `function.read`, `function.set`, `function.sample`, `function.colours`, `tag.colours`, `bitmap.sequence.*`, `bitmap.sprite.*`; the game's `render.particles`, `render.effects`, `render.flares`, `render.view`, `render.capture_clip` |
+| Have | `effect.*` (the effect as a timeline: [effect-documents.md](../../tools/effect-edit/effect-documents.md)), `fx.read` (what an effect, a particle or a decal holds: [rich-editors.md](rich-editors.md#effects-particles-decals-and-sky)), `tag.open`, `tag.subject`, `tag.set`, `tag.block.*`, `function.read`, `function.set`, `function.sample`, `function.colours`, `tag.colours`, `bitmap.sequence.*`, `bitmap.sprite.*`; the game's `render.particles`, `render.effects`, `render.flares`, `render.view`, `render.capture_clip` |
 | Add to Studio | `effect.fire {tag, loop?, at?, surface?}` (planned in the method table), `effect.stats`, `decal.test` |
 | Add to the game | `effect.play`, `effect.stop`, `decal.place`, `decal.clear` |
 

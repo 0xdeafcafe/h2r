@@ -65,6 +65,10 @@ same, so a name is changed everywhere or the match breaks.
 | `string_id.rename` | gives every field that holds a name a new one; `tag` and `path` limit it to one tag's or one field's |
 | `string_id.merge` | gives every field that holds one of several names one the map has |
 
+In Studio, **Rename it everywhere** on a name's right click in a tag's form
+does the last two (`ui/screens/tag/rename.rs`): it lists the fields first,
+and merges when the name typed is one the map has.
+
 The index of uses (`TagDoc::string_uses`) reads every string ID field of
 every tag with data in the map, nested lists included, and is kept until
 the next edit. Tags whose data is in a shared map are not read; `unread`

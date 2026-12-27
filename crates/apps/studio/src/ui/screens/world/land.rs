@@ -8,9 +8,9 @@ use crate::app::terrain::{Bristles, LEAST, a_climber, no_sheet};
 use crate::app::world_tool::WorldTool;
 use crate::app::App;
 use crate::ui::kit::bar;
-use crate::ui::kit::button::Button;
+use crate::ui::kit::button::{self, Button};
 use crate::ui::kit::feedback::{self, Level};
-use crate::ui::kit::field::{Change, Combo, Number};
+use crate::ui::kit::field::{Change, Combo, Number, Vector};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::{Bound, Tip};
@@ -20,13 +20,13 @@ use crate::ui::shell::Cx;
 
 /// A property's row. `was` is its usual value in words while it has another;
 /// answers whether the mark was pressed to put that back.
-pub(super) fn property(ui: &Ui, id: &str, tip: Tip<'_>, was: Option<&str>, field: impl FnOnce(f32)) -> bool {
+pub(in crate::ui::screens) fn property(ui: &Ui, id: &str, tip: Tip<'_>, was: Option<&str>, field: impl FnOnce(f32)) -> bool {
     let change = if was.is_some() { Change::Everywhere } else { Change::None };
     Property { id, tip, change, was: was.unwrap_or_default(), ..Property::default() }.show(ui, |w, _| field(w)).reset
 }
 
 /// A number with a usual value. Whether it changed.
-pub(super) fn number(ui: &Ui, id: &str, tip: Tip<'_>, usual: f32, value: &mut f32, look: impl FnOnce(Number<'_>) -> Number<'_>) -> bool {
+pub(in crate::ui::screens) fn number(ui: &Ui, id: &str, tip: Tip<'_>, usual: f32, value: &mut f32, look: impl FnOnce(Number<'_>) -> Number<'_>) -> bool {
     let was = (*value != usual).then(|| format!("{usual}"));
     let mut changed = false;
     if property(ui, id, tip, was.as_deref(), |w| changed = look(Number::new(id, tip, w)).show(ui, value)) {
@@ -38,7 +38,7 @@ pub(super) fn number(ui: &Ui, id: &str, tip: Tip<'_>, usual: f32, value: &mut f3
 
 /// A number that may be left unset. Unset it is a button that says so in
 /// `unset`, and a press on it starts at `start`; the mark takes it away again.
-pub(super) fn optional(
+pub(in crate::ui::screens) fn optional(
     ui: &Ui,
     id: &str,
     tip: Tip<'_>,
@@ -58,7 +58,7 @@ pub(super) fn optional(
 
 /// The field of [`optional`], `width` wide.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn maybe(
+pub(in crate::ui::screens) fn maybe(
     ui: &Ui,
     id: &str,
     tip: Tip<'_>,
@@ -80,18 +80,18 @@ pub(super) fn maybe(
     }
 }
 
-/// One of a few, with the first the usual. The one that was picked.
-pub(super) fn choice(ui: &Ui, id: &str, tip: Tip<'_>, words: &[&str], on: usize) -> Option<usize> {
+/// One of a few, with the first the usual. The other one that was picked.
+pub(in crate::ui::screens) fn choice(ui: &Ui, id: &str, tip: Tip<'_>, words: &[&str], on: usize) -> Option<usize> {
     let was = (on != 0).then(|| words[0]);
     let mut picked = None;
     if property(ui, id, tip, was, |w| picked = Combo::new(id, tip, words[on], w).choose(ui, words, on)) {
         picked = Some(0);
     }
-    picked
+    picked.filter(|n| *n != on)
 }
 
 /// Buttons under the fields, in their column. `draw` has the column's width.
-pub(super) fn acts(ui: &Ui, draw: impl FnOnce(f32)) {
+pub(in crate::ui::screens) fn acts(ui: &Ui, draw: impl FnOnce(f32)) {
     let [x, y] = ui.cursor_screen_pos();
     let left = size::LABEL_W + space::TAB;
     let w = ui.content_region_avail()[0] - left - size::MARKER - 2.0 * space::FIELD;
@@ -100,13 +100,42 @@ pub(super) fn acts(ui: &Ui, draw: impl FnOnce(f32)) {
     end_at(ui, [x, y + size::BUTTON + 2.0 * space::ICON]);
 }
 
-/// Words across the pane, with its inset.
-pub(super) fn say(ui: &Ui, level: Level, words: &str) {
+/// One of two buttons side by side in `w`, [`space::WORD`] between them.
+pub(in crate::ui::screens) fn half(w: f32) -> f32 {
+    ((w - space::WORD) * 0.5).floor().max(1.0)
+}
+
+/// Words across the pane, with its inset, on as many lines as they need.
+pub(in crate::ui::screens) fn say(ui: &Ui, level: Level, words: &str) {
     let [x, y] = ui.cursor_screen_pos();
-    let w = ui.content_region_avail()[0];
+    let w = ui.content_region_avail()[0] - 2.0 * space::ICON;
     ui.set_cursor_screen_pos([x + space::ICON, y]);
-    feedback::message(ui, level, words, w - 2.0 * space::ICON);
-    end_at(ui, [x, y + size::ROW]);
+    if ui.calc_text_size(words)[0] <= w - size::ICON - space::ICON {
+        feedback::message(ui, level, words, w);
+        end_at(ui, [x, y + size::ROW]);
+        return;
+    }
+    ui.set_cursor_screen_pos([x + space::ICON, y + space::ICON]);
+    ui.group(|| feedback::explain(ui, level, words, w));
+    let foot = ui.item_rect_max()[1].max(y + size::ROW);
+    end_at(ui, [x, foot + space::ICON]);
+}
+
+/// Two numbers side by side: a place, or a size. Whether one changed.
+pub(super) fn pair(ui: &Ui, id: &str, tip: Tip<'_>, value: &mut [f32; 2]) -> bool {
+    let mut changed = false;
+    property(ui, id, tip, None, |width| {
+        let field = Vector { id, tip, width, speed: 0.05, decimals: 2, unit: "", steers: false, change: Change::None, off: None };
+        changed = field.show(ui, value).changed;
+    });
+    changed
+}
+
+/// `words` to tick, in the row of `name`. Whether it was flipped.
+pub(super) fn tick(ui: &Ui, id: &str, name: &str, words: &str, does: &str, on: &mut bool) -> bool {
+    let mut changed = false;
+    property(ui, id, Tip::new(name, does), None, |_| changed = button::check(ui, id, &Tip::new(words, does), on, false, None));
+    changed
 }
 
 /// A line of progress across the pane.
@@ -121,7 +150,7 @@ pub(super) fn progress(ui: &Ui, done: Option<f32>) {
 /// A value on its way to the ground: it shows as it is dragged or typed, and
 /// is laid once it is let go of, so that one drag is one step of Undo.
 #[derive(Debug)]
-pub(super) struct Draft<T>(Option<T>);
+pub(in crate::ui::screens) struct Draft<T>(Option<T>);
 
 impl<T> Default for Draft<T> {
     fn default() -> Self {
@@ -132,7 +161,7 @@ impl<T> Default for Draft<T> {
 impl<T: Clone + PartialEq> Draft<T> {
     /// `edit` changes what is shown, and answers whether it did. Answers the
     /// value to lay, when `now` is no longer it.
-    pub(super) fn show(&mut self, ui: &Ui, now: &T, edit: impl FnOnce(&mut T) -> bool) -> Option<T> {
+    pub(in crate::ui::screens) fn show(&mut self, ui: &Ui, now: &T, edit: impl FnOnce(&mut T) -> bool) -> Option<T> {
         let mut value = self.0.clone().unwrap_or_else(|| now.clone());
         if edit(&mut value) {
             self.0 = Some(value);

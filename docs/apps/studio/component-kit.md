@@ -195,10 +195,12 @@ short shows its whole name.
 | Tool button with more | Runs. Held 300 ms opens its others | Down into them picks one | Down opens |
 | Checkbox and flag row | Anywhere on the row switches it | Down a flag list switches each row passed to the same value | Space; arrows move |
 | Combo | Opens with the current choice under the pointer | Straight into the list picks on release | Arrows change, typing jumps |
+| Web link (`button::web_link`) | Opens the page in the browser; its tooltip is the address | | Return |
 | Menu bar | Opens a menu; the pointer over another title then opens that one | Down into the menu picks on release | F10 opens the first, ⌥ and an underlined letter that one; Left and Right step |
 | Menu row with a menu | Pointing at it opens its menu beside it | Down into the menu picks on release | Right opens, Left closes; a pick closes every menu |
 | Find box | Opens the command pane, and is lit while it is open; the typing happens there | | ⌘K |
 | Status cell | Goes to what it names, when it lights under the pointer. One for running work holds a bar | | |
+| Text of several lines (`field::area`) | Types | Picks words | Return is a new line; ⌘Return and Tab leave it |
 | Number | Selects the value, ready to type sums such as `12*3` | Sideways scrubs. Shift is a tenth, ⌥ ten times | Up and Down step |
 | Vector | As a number | On one axis, or on the label for all | Tab goes x, y, z |
 | Colour | Opens the picker beside it | Onto another colour copies it | Return opens; arrows move in it |
@@ -206,26 +208,32 @@ short shows its whole name.
 | Tag reference | The path opens the picker; the open icon opens the tag | Out of it carries the tag; onto it sets it | Return opens the picker, ⌘Return opens the tag, Delete clears |
 | Number field | Types a value | Left and right changes it, Shift finer, Option coarser; the fill shows where it sits in its range | Arrows step, Return keeps, Escape puts back. For several things that do not agree it says **differ**, and any number typed is a change |
 | List of entries | A row selects; Shift and Command add rows | The dots reorder, with a line where they land; onto another list copies | ⌘C, ⌘V, ⌘D, Insert, Delete, ⌥ with arrows moves |
-| Property row | On the name selects the row | The changed mark onto another row copies the value | Return edits |
+| Property row | On the name selects the row | The changed mark onto another row copies the value. A row nothing changes (`Property::fixed`) has no mark | Return edits |
 | Section | Anywhere on its bar folds it. `form::band_with` has a note after its name and tools at its right | Reorders list entries | Left and Right fold |
 | Tile | Takes the tool | | Space |
 | Layer | Selects. The eye only hides it | | Space |
 | Tree and list row | Selects. The triangle only folds. A name may have dim words after it for whose it is. Its left edge is blue for a change to every level and gold for a change to one (`Row::change`); `row::legend` says which is which under a list | Moves or carries | Arrows, Space, Return, F2 |
 | What a search found | Its cross empties the search. Its rows stand under the name of their group | | Esc closes, Up and Down walk |
 | Table | Selects a row; a heading sorts. `row::table_row_with` has an icon in its first cell | A heading's edge sizes it; a heading moves it | Arrows by cell |
+| Message (`feedback::message`, `feedback::explain`) | An icon for how bad it is and its words: one line, or as many as it needs | | |
 | Finding: what is wrong, where, and the link that puts it right. One for several folds | Selects, a double click goes there; the link puts it right. A heading sorts | | Return goes there, Tab to the link; Left and Right fold |
 | Levels: how many errors, warnings and notes a list has | Lists that level or leaves it out | | Space |
 | Lines of a log | Picks a line, Shift a run of them | Picks a run | Arrows by line; Tab passes them; ⌘C copies those picked, or all; Escape drops the pick |
 | [Grid](#the-grid) | Picks a cell, Shift a box of them; a picked cell opens. A heading wears its column | A number changes; elsewhere it picks a box; a heading's edge sizes it | Arrows by cell, Shift with them, Return or typing opens, F2 names a heading, ⌘C, ⌘V, Delete |
+| [Bytes](#the-bytes) | Picks a byte, Shift a range; a double click opens what is there | Picks a range | Arrows by byte, Shift with them, hex digits type over, Tab by field, Return opens, ⌘C, ⌘V |
 | Document tab | Shows it; middle click closes | Reorders, or splits the view | ⌃Tab |
 | Pane title | Focuses. Double click fills the window and puts it back | Docks at any edge, with the new place shown first | ⌥ and its number |
+| Pane tools (`bar::pane_tools`) | One row under a pane's title: what acts on what is picked at the left, what acts on all of it at the right. `bar::said` puts dim words among them | | Tab |
+| Inset (`pane::inset`) | The pane's 8 points round words and buttons that are not rows | | |
 | Splitter | Double click gives both sides their usual size | Sizes, and catches at usual sizes | Arrows when focused |
 | Graph node | Selects, Shift adds. Double click its title renames it, its picture opens it | Moves the picked ones | Tab goes along the lines, arrows move, F fits, ⇧A adds, Delete |
 | Graph dot | | Joins two nodes; off a joined one, takes the line away; onto nothing, adds a node there | |
 | Graph line | Selects; double click bends it | A bend moves | Delete takes it away |
 | [Timeline](#the-timeline) | Goes there, or picks | Moves, trims, scrubs | Space, K, J, L, `,` and `.` |
+| [Strip of bars](#the-strip-of-bars) | Picks a bar | Picks as it goes | Left and Right a bar, Home, End |
 | Stage: a picture looked round | Answers where, so a screen can pick what is there | Turns it; the wheel goes nearer | Arrows turn, `+` and `-` go nearer and further |
 | Curve value: its line and its number | On the line opens the curve under it | On the number scales the whole curve; Shift finer | Return opens, Up and Down scale |
+| A day as a line (`day::DayLine`): the sun's height over the hours, on a sky as light as it is then | Sets the hour | Sets the hour, by five minutes | Left and Right a quarter of an hour |
 | [Over a picture](#over-a-picture) | | | |
 | Small card: a pane's picture, its name and a note | Picks it | | Return |
 | Key or curve point | Selects | Moves; Shift holds one axis | Arrows; K adds a key |
@@ -251,6 +259,23 @@ changes nothing.
 | Held columns | The first ones stay while the rest go along |
 | Tab | One stop, the cursor's cell. Up from the first row is the headings |
 | Keys | The page leaves its own bare keys alone while `Cells::has_keys` |
+
+## The bytes
+
+The bytes of anything, each in an ink its page gives. Code:
+`crates/apps/studio/src/ui/kit/hex.rs`. The page keeps a `Caret` (the byte it
+is on, the range picked, which digit is next) and gives a `HexGrid` a way to
+read bytes and to say how one looks; the grid answers one `HexHit` and
+writes nothing.
+
+| Part | Rule |
+|---|---|
+| Row | An offset of six digits or more, 16 bytes or 8, then their letters |
+| Ground | Picked, then found (gold), then changed (blue) |
+| Caret | The outlined byte. The line under it is the digit typed next |
+| Tab | Goes by field while there is one, then on to the next part of the window |
+| `hex::width` | How wide it is, for a page that shares its room out |
+| `hex::colours` | What each ink is, two to a row |
 
 ## Over a picture
 
@@ -285,6 +310,7 @@ says what may be dropped. It never draws its own.
 | A curve or a wave opened | 44, drags 20 to 240 |
 | A key | 10, with 20 to hit |
 | Ruler | Lines 8 and 4 high, names at least 40 apart |
+| The name's strip of a clip with a waveform | 14, over the waveform |
 | Fade and trim ends | 6 wide inside the clip |
 
 | Colour | Track |
@@ -300,6 +326,8 @@ says what may be dropped. It never draws its own.
 | `66508c` | The face |
 | `4d5f87` | A part of a model |
 
+A clip with no length is a moment, and its name is beside it. A track's
+curves have one colour, or one each: X, Y and Z of a turn or a place.
 Keys are gold diamonds, a picked one white. The playhead is one white line
 through every track. Picked clips have a white edge.
 
@@ -318,6 +346,18 @@ through every track. Picked clips have a white edge.
 | Hover a name | Mute, only this, lock |
 | Wheel, ⌘ wheel, middle drag | Up and down, zooms on the pointer, pans |
 | Right click | Split, trim to here, copy, paste, delete, close the gap |
+
+A `Span::sweeping` timeline is for sound. A clip there has its waveform
+(`Clip::wave`) under a strip with its name.
+
+| On sound | Does |
+|---|---|
+| Drag over a waveform or an empty lane | Picks a stretch of time (`Span::stretch`) on every track it passes |
+| Click there | Puts the playhead there and picks the clip |
+| Drag an end of the stretch, ⇧ click | Takes that end, or the nearer one |
+| Drag the strip | Moves the clip, and up or down to another track (`Span::rows`) |
+| Left, Right | The playhead or the picked clips by 0.01 s. With ⇧, the end of the stretch |
+| Escape | Puts back what is in hand |
 
 | Key | Does |
 |---|---|
@@ -338,7 +378,24 @@ Drag a point; its handles show when it is picked. Smooth, straight, held and
 eased are in the right click menu.
 
 Time shows as the screen's own: seconds for Effect, Sound and Cinematic, frames for a
-Clip. The game runs 30 a second and everything lands on one of them.
+Clip, milliseconds for one frame in the Profiler. The game runs 30 a second and
+everything lands on one of them but there.
+
+## The strip of bars
+
+One value a frame, the newest at the right, with named lines across. Code:
+`crates/apps/studio/src/ui/kit/chart.rs`. The page keeps which bar is picked.
+
+| Bar | Means |
+|---|---|
+| Its own colour | Under the first line |
+| Gold | Past the first line |
+| Red | The page marked it: a hitch |
+| A red cap | It goes past the top |
+| A shade behind it | Some before it are missing |
+
+With more values than there is room for, a bar is the longest of those it stands for,
+and its tooltip says of how many.
 
 ## Tag forms
 

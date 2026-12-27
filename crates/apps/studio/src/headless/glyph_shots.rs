@@ -189,9 +189,8 @@ fn late(app: &mut App, scene: &str) -> Option<(usize, usize, usize)> {
 }
 
 /// On the disc's 01b_spacestation: a scene with an event at least at its
-/// time, so open-ended items on its timeline (the legend's `~`), its
-/// Script events unfolded on that event (`>`); then a scene with actors,
-/// one possessed (`• live`).
+/// time, so bars on its timeline that say about; then a scene with actors,
+/// one possessed.
 #[test]
 fn a_cutscene_shows_open_ended_items_a_late_event_and_a_live_actor() {
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
@@ -216,20 +215,13 @@ fn a_cutscene_shows_open_ended_items_a_late_event_and_a_live_actor() {
     let late_scene = late_scene.unwrap_or_else(|| panic!("no 01b scene with a late event: {seen:#?}"));
     let cast = cast.unwrap_or_else(|| panic!("no 01b scene with actors: {seen:#?}"));
 
-    // The late event: the playhead on it, Script events unfolded, the row
-    // in view; the legend over the tracks says what open-ended means.
+    // The late event, with the playhead on it.
     app.cinematic_select(&late_scene).unwrap();
     let i = app.cinematics.row().and_then(|r| r.timeline.events.iter().position(|e| e.after_open)).unwrap();
     let tick = app.cinematics.row().map(|r| r.timeline.events[i].tick).unwrap();
     super::cine_shots::call(&mut app, "cinematic.scrub", serde_json::json!({"name": late_scene, "tick": tick}));
     h.frames(&mut app, 6).unwrap();
-    if !drew(&h, "##cine-event-") {
-        h.step(&mut app, &Step::Click("Script events".into(), Button::Left)).unwrap();
-        h.frames(&mut app, 4).unwrap();
-    }
     shot(&mut h, &mut app, "late-event");
-    assert!(drew(&h, "##tl-legend-open"), "{late_scene}: the legend for open-ended items");
-    assert!(drew(&h, &format!("##cine-event-{i}")), "{late_scene}: its late event's row");
 
     // A possessed actor.
     app.cinematic_select(&cast).unwrap();
@@ -238,18 +230,8 @@ fn a_cutscene_shows_open_ended_items_a_late_event_and_a_live_actor() {
     app.cinematics.possessed =
         Some(crate::app::cinematics::take::Possession { actor: actor.clone(), unit: "e1230004".into(), ai: false });
     h.frames(&mut app, 6).unwrap();
-    // The outline's Actors come after the scenes: scroll down to them.
-    for _ in 0..30 {
-        if h.scene.find(&format!("##doc-actor-{actor}")).is_ok_and(|(r, _)| r[3] < 1000.0 - 300.0) {
-            break;
-        }
-        let Ok((r, _)) = h.scene.find("win:##cine-outline") else { break };
-        h.mouse([(r[0] + r[2]) * 0.5, (r[1] + r[3]) * 0.5], false);
-        h.step(&mut app, &Step::Wheel(-3.0)).unwrap();
-        h.frames(&mut app, 1).unwrap();
-    }
     shot(&mut h, &mut app, "live");
-    assert!(drew(&h, &format!("##doc-actor-{actor}")), "{cast}: the actor's row");
+    assert!(drew(&h, &format!("{actor}###cine-row-person-0")), "{cast}: the actor's row");
     app.cinematics.possessed = None;
     let _ = std::fs::remove_dir_all(&dir);
     drop(turn);

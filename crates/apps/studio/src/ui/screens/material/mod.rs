@@ -138,6 +138,7 @@ impl Material {
         }
         match at {
             Front::Graph(id) => {
+                self.preview.settle_ours();
                 let sheet = self.sheets.entry(id).or_insert_with(Sheet::new);
                 sheet.settle(cx.ui);
                 sheet.follow(cx.app, id, cx.ui.time());
@@ -159,6 +160,8 @@ impl Material {
                     cx.studio.tags.panel.close_curve();
                 }
                 self.form.settle(cx.ui);
+                self.disc.open(cx.app, tag);
+                self.preview.settle(cx.app, &mut self.disc, tag);
                 self.disc.follow(cx.app, tag, self.preview.on);
             }
             Front::Missing => {}
@@ -332,7 +335,8 @@ impl Screen for Material {
                 if self.curve {
                     panes.push(Pane::new("curve", "Curve", Icon::Curve, Place::Below));
                 }
-                panes.push(Pane::new("code", "Code", Icon::Text, Place::Foot));
+                // Behind the preview: few read it, so it takes no room.
+                panes.push(Pane::new("code", "Code", Icon::Text, Place::Right).size(PREVIEW_H));
             }
         }
         panes

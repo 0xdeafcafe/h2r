@@ -35,6 +35,10 @@ pub enum Context {
     TagData,
     /// The Browser has the focus.
     Browser,
+    /// The Cinematic screen, its timeline and its picture.
+    Cinematic,
+    /// The Sound screen: a sound's tracks.
+    Sound,
     /// The Textures canvas.
     Textures,
     /// The UI Screens canvas.
@@ -51,7 +55,7 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 13] = [
+    pub const ALL: [Context; 15] = [
         Context::Global,
         Context::Scene,
         Context::Viewport,
@@ -60,6 +64,8 @@ impl Context {
         Context::TagData,
         Context::Browser,
         Context::Form,
+        Context::Cinematic,
+        Context::Sound,
         Context::Textures,
         Context::UiScreens,
         Context::Script,
@@ -75,6 +81,8 @@ impl Context {
             Context::Scene
             | Context::TagData
             | Context::Browser
+            | Context::Cinematic
+            | Context::Sound
             | Context::Textures
             | Context::UiScreens
             | Context::Script
@@ -114,6 +122,8 @@ impl Context {
             Context::MeshEdit => "mesh-edit",
             Context::TagData => "data",
             Context::Browser => "browser",
+            Context::Cinematic => "cinematic",
+            Context::Sound => "sound",
             Context::Textures => "textures",
             Context::UiScreens => "ui-screens",
             Context::Script => "script",
@@ -133,6 +143,8 @@ impl Context {
             Context::MeshEdit => "Edit mode",
             Context::TagData => "Tag data",
             Context::Browser => "Browser",
+            Context::Cinematic => "Cinematic",
+            Context::Sound => "Sound",
             Context::Textures => "Textures",
             Context::UiScreens => "UI Screens",
             Context::Script => "Script editor",
@@ -367,7 +379,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(cmd("W"), X::Global, C::ClosePage, "Close the page in front"),
     shell(alt_cmd("W"), X::Global, C::CloseOthers, "Close the other saved documents"),
     shell(shift_cmd("T"), X::Global, C::ReopenClosed, "Reopen the tag tab closed last"),
-    shell(alt_cmd("0"), X::Global, C::ToggleAside, "Fold the tag page's side panel or Pose's right column to its rail, or show it"),
+    shell(alt_cmd("0"), X::Global, C::ToggleAside, "Fold the tag page's side panel to its rail, or show it"),
     shell(alt_cmd("1"), X::Global, C::TagTab(1), "The tag page's first tab (its kind tab, else Tag data)"),
     shell(alt_cmd("2"), X::Global, C::TagTab(2), "The tag page's second tab"),
     shell(alt_cmd("3"), X::Global, C::TagTab(3), "The tag page's third tab"),
@@ -407,6 +419,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(key("K"), X::Scene, C::Take(T::Sky), "Sky"),
     shell(key("L"), X::Scene, C::Take(T::Light), "Light"),
     shell(key("Tab"), X::Scene, C::Take(T::Geometry), "Geometry: the level's own surface"),
+    shell(key("H"), X::Scene, C::Take(T::Building), "Building: whole buildings, made and pulled into shape"),
     shell(key("N"), X::Scene, C::Take(T::Squad), "Squad"),
     shell(key("J"), X::Scene, C::Take(T::Event), "Event"),
     shell(key("X"), X::Scene, C::Along(0), "After G, R or S: along X"),
@@ -462,6 +475,7 @@ pub const TABLE: &[Shortcut] = &[
     // Edit mode: the keymap's own rows follow in `all`.
     over(panel(key("Tab"), X::MeshEdit, "Leave edit mode")),
     // The Geometry tool's (`viewport::bsp_whole`), in place of the level's.
+    panel(key("4"), X::MeshEdit, "Select whole pieces"),
     over(panel(key("O"), X::MeshEdit, "Soft edit: a move draws along what is near")),
     over(panel(key("B"), X::MeshEdit, "Select with a box")),
     over(panel(key("C"), X::MeshEdit, "Select by painting over it")),
@@ -506,6 +520,69 @@ pub const TABLE: &[Shortcut] = &[
     panel(cmd("V"), X::Form, "Paste text"),
     panel(cmd("A"), X::Form, "Select all the text"),
     over(panel(cmd("Z"), X::Form, "Undo the typing")),
+    // The Cinematic screen (`ui::screens::cinematic`). The kit's timeline
+    // answers its own while it has the focus.
+    over(panel(key("Space"), X::Cinematic, "Play it here, or stop")),
+    over(panel(cmd("Enter"), X::Cinematic, "Play it in the game from here")),
+    panel(key("C"), X::Cinematic, "A shot from here"),
+    panel(key("T"), X::Cinematic, "A title here"),
+    panel(key("1"), X::Cinematic, "See the shot"),
+    panel(key("2"), X::Cinematic, "See the level"),
+    panel(key("3"), X::Cinematic, "See both"),
+    panel(key("PageUp"), X::Cinematic, "The shot before"),
+    panel(key("PageDown"), X::Cinematic, "The shot after"),
+    panel(key("Home"), X::Cinematic, "To the start"),
+    panel(key("End"), X::Cinematic, "To the end"),
+    panel(key("J"), X::Cinematic, "The key or edge before"),
+    panel(key("L"), X::Cinematic, "The key or edge after"),
+    panel(key("K"), X::Cinematic, "A key here on the picked track"),
+    over(panel(cmd("B"), X::Cinematic, "Split what is picked here")),
+    panel(key("M"), X::Cinematic, "Turn the picked track off or on"),
+    panel(shift("M"), X::Cinematic, "A mark here"),
+    panel(key("I"), X::Cinematic, "The part that repeats starts here"),
+    panel(key("O"), X::Cinematic, "The part that repeats ends here"),
+    panel(key("F"), X::Cinematic, "Show what is picked, or all of it"),
+    panel(key("G"), X::Cinematic, "Draw the thirds and the safe areas, or not"),
+    panel(cmd("D"), X::Cinematic, "Duplicate what is picked"),
+    panel(key("Delete"), X::Cinematic, "Delete what is picked"),
+    panel(key("Escape"), X::Cinematic, "Stop it in the game, or playing somebody there"),
+    // The Sound screen (`ui::screens::sound`). The kit's timeline answers
+    // some of these while it has the keyboard, and the page the rest.
+    over(panel(key("Space"), X::Sound, "Play it, or stop")),
+    panel(shift("Space"), X::Sound, "Stop, and leave the playhead there"),
+    panel(key("L"), X::Sound, "Repeat, or not"),
+    panel(key("Left"), X::Sound, "The playhead or the picked clips earlier"),
+    panel(key("Right"), X::Sound, "The playhead or the picked clips later"),
+    panel(shift("Left"), X::Sound, "The end of the stretch earlier"),
+    panel(shift("Right"), X::Sound, "The end of the stretch later"),
+    panel(key("Home"), X::Sound, "To the start"),
+    panel(key("End"), X::Sound, "To the end"),
+    panel(key("I"), X::Sound, "The part that repeats starts here"),
+    panel(key("O"), X::Sound, "The part that repeats ends here"),
+    panel(cmd("A"), X::Sound, "Pick all of it"),
+    panel(cmd("X"), X::Sound, "Cut what is picked"),
+    panel(cmd("C"), X::Sound, "Copy what is picked"),
+    panel(cmd("V"), X::Sound, "Paste at the playhead"),
+    panel(cmd("D"), X::Sound, "Copy it after itself"),
+    over(panel(cmd("B"), X::Sound, "Cut the clips at the playhead")),
+    panel(key("Delete"), X::Sound, "Delete what is picked"),
+    panel(shift("Delete"), X::Sound, "Leave silence there"),
+    panel(key("K"), X::Sound, "Keep only the stretch"),
+    panel(key("["), X::Sound, "Fade in"),
+    panel(key("]"), X::Sound, "Fade out"),
+    panel(key("X"), X::Sound, "Fade across"),
+    panel(key("R"), X::Sound, "Reverse"),
+    panel(key("N"), X::Sound, "Even out"),
+    panel(key("Up"), X::Sound, "One dB louder"),
+    panel(key("Down"), X::Sound, "One dB quieter"),
+    panel(alt("Up"), X::Sound, "The picked clips to the track above"),
+    panel(alt("Down"), X::Sound, "The picked clips to the track below"),
+    panel(key("M"), X::Sound, "Turn the picked track off or on"),
+    panel(key("S"), X::Sound, "Play the picked track alone"),
+    panel(key("T"), X::Sound, "A new track"),
+    panel(cmd("I"), X::Sound, "Import a sound"),
+    panel(key("F"), X::Sound, "Fit what is picked, or all of it"),
+    panel(key("Escape"), X::Sound, "Stop, or pick nothing"),
     // The Textures canvas (`ui::textures`).
     panel(key("B"), X::Textures, "Brush"),
     panel(key("E"), X::Textures, "Eraser"),
@@ -521,13 +598,18 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("Up"), X::UiScreens, "Move the widget up"),
     panel(key("Down"), X::UiScreens, "Move the widget down"),
     panel(key("Escape"), X::UiScreens, "Select no widget"),
-    // The game type script (`ui::game_script`).
+    // The game type script (`ui::screens::game_type`).
     over(panel(cmd("S"), X::Script, "Save the script")),
     panel(ctrl("Space"), X::Script, "Completions"),
     panel(cmd("."), X::Script, "Quick fixes"),
     panel(key("F2"), X::Script, "Rename"),
     panel(key("F12"), X::Script, "Go to the definition"),
     panel(shift_alt("F"), X::Script, "Format"),
+    over(panel(shift_cmd("O"), X::Script, "Find a name the script declares")),
+    over(panel(cmd("Enter"), X::Script, "Reload the script into the game")),
+    panel(key("F8"), X::Script, "The next problem"),
+    panel(shift("F8"), X::Script, "The problem before"),
+    panel(key("F9"), X::Script, "Run the script's scenarios"),
     panel(key("Escape"), X::Script, "Close the menu"),
     // The terminal (`ui::console::terminal`).
     panel(cmd("C"), X::Console, "Copy the selection"),

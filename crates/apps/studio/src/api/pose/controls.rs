@@ -1,6 +1,6 @@
 //! The Pose page's controls as calls (docs/apps/studio/agent-api/
 //! agent-api-pose.md): the picker's list, IK and look, the selection, the
-//! camera and the page's panels, through the `app::pose` functions the
+//! camera and the screen's panes, through the `app::pose` functions the
 //! stage's handles and keys call.
 
 use serde_json::{Value, json};
@@ -10,7 +10,7 @@ use super::{failed, floats, node_of};
 use crate::App;
 use crate::api::{MethodDef, P, Reply, def, err};
 use crate::app::anim::node_label;
-use crate::app::pose::{Angle, LeftTab, RightTab, Space, Step, Tool};
+use crate::app::pose::{Angle, RigBench, RigPane, Space, Step, Tool};
 use crate::app::pose_catalog;
 
 pub(super) const CHARACTERS: MethodDef = def(
@@ -50,10 +50,10 @@ pub(super) const CAMERA: MethodDef = def(
 );
 pub(super) const PANEL: MethodDef = def(
     m::POSE_PANEL,
-    "The page's columns and stage controls: `left` bones or poses, `right` bone or look (the tabs), `right_folded` the right column as its rail (Cmd+Alt+0), `drawer` the left tab open over the stage on a page under 760 wide (null to close), `picker` the character picker, `tool` rotate, move or look (E, W, Q), `space` local or world (X), `bones_hidden` (H). Each is left as it is when not given; the reply is all of them",
-    r#"{"left?":"bones|poses","right?":"bone|look","right_folded?":"boolean","drawer?":"bones|poses|null","picker?":"boolean","tool?":"rotate|move|look","space?":"local|world","bones_hidden?":"boolean"}"#,
-    r#"{"left":"string","right":"string","right_folded":"boolean","drawer":"string|null","picker":"boolean","tool":"string","space":"string","bones_hidden":"boolean"}"#,
-    r#"{"tool":"move","right":"bone"}"#,
+    "The Rig screen's panes and tools: `bench` pose, or bones to change the bones he has (he stands at rest, and Undo is the map's), `show` brings a pane in front (bones, properties, setting for the light and background, or poses), `picker` the character picker, `tool` rotate, move or look (E, W, Q), `space` local (the bone's own axes) or world, `bones_hidden` (H). Each is left as it is when not given. The reply is all of them; `show` is null once the screen has drawn the pane asked for",
+    r#"{"bench?":"pose|bones","show?":"bones|properties|setting|poses","picker?":"boolean","tool?":"rotate|move|look","space?":"local|world","bones_hidden?":"boolean"}"#,
+    r#"{"bench":"string","show":"string|null","picker":"boolean","tool":"string","space":"string","bones_hidden":"boolean"}"#,
+    r#"{"tool":"move","show":"poses"}"#,
 );
 
 pub(super) fn characters(app: &mut App, p: &P) -> Reply {
@@ -169,27 +169,13 @@ pub const BONE_FRAME: f32 = 0.12;
 pub(super) fn panel(app: &mut App, p: &P) -> Reply {
     let word = |key: &str| p.get(key).and_then(Value::as_str);
     let bad = |key: &str, want: &str, v: &str| err(code::INVALID_PARAMS, format!("{key}: {want}, not {v}"));
-    let panels = &mut app.pose.panels;
-    if let Some(v) = word("left") {
-        panels.left = left_tab(v).ok_or_else(|| bad("left", "bones or poses", v))?;
+    if let Some(v) = word("bench") {
+        let bench = RigBench::ALL.into_iter().find(|b| b.id() == v);
+        app.pose.bench = bench.ok_or_else(|| bad("bench", "pose or bones", v))?;
     }
-    if let Some(v) = word("right") {
-        panels.right = match v {
-            "bone" => RightTab::Bone,
-            "look" => RightTab::Look,
-            _ => return Err(bad("right", "bone or look", v)),
-        };
-    }
-    if let Some(on) = p.get("right_folded").and_then(Value::as_bool) {
-        panels.right_folded = on;
-    }
-    match p.get("drawer") {
-        None => {}
-        Some(Value::Null) => panels.drawer = None,
-        Some(v) => {
-            let v = v.as_str().unwrap_or("");
-            panels.drawer = Some(left_tab(v).ok_or_else(|| bad("drawer", "bones, poses or null", v))?);
-        }
+    if let Some(v) = word("show") {
+        let pane = RigPane::ALL.into_iter().find(|pane| pane.id() == v);
+        app.pose.asked = Some(pane.ok_or_else(|| bad("show", "bones, properties, setting or poses", v))?);
     }
     if let Some(open) = p.get("picker").and_then(Value::as_bool) {
         app.pose.characters.open = open;
@@ -210,22 +196,11 @@ pub(super) fn panel(app: &mut App, p: &P) -> Reply {
     Ok(panel_json(app))
 }
 
-fn left_tab(v: &str) -> Option<LeftTab> {
-    match v {
-        "bones" => Some(LeftTab::Bones),
-        "poses" => Some(LeftTab::Poses),
-        _ => None,
-    }
-}
 
 pub(super) fn panel_json(app: &App) -> Value {
-    let p = &app.pose.panels;
-    let tab = |t: LeftTab| t.label().to_ascii_lowercase();
     json!({
-        "left": tab(p.left),
-        "right": p.right.label().to_ascii_lowercase(),
-        "right_folded": p.right_folded,
-        "drawer": p.drawer.map(tab),
+        "bench": app.pose.bench.id(),
+        "show": app.pose.asked.map(RigPane::id),
         "picker": app.pose.characters.open,
         "tool": app.pose.tool.name(),
         "space": if app.pose.space == Space::World { "world" } else { "local" },

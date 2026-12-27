@@ -2139,6 +2139,12 @@ pub struct NativeModel {
 }
 
 impl NativeModel {
+    /// Object `object`'s model with no base map: each material is drawn in
+    /// the preview's grey.
+    pub fn of_model(object: TagId, model: Model) -> Self {
+        Self { object, model, base: HashMap::new() }
+    }
+
     /// The base map material `material` is drawn with (a material with
     /// none decoded has the preview's grey): Studio's CPU pictures read
     /// it (the Pixels bench's 3D preview).

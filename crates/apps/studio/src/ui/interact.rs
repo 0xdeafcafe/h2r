@@ -14,7 +14,7 @@ mod keys;
 use std::cell::RefCell;
 use std::ffi::CStr;
 
-use dear_imgui_rs::{DragDropTargetFlags, FocusedFlags, Ui, sys};
+use dear_imgui_rs::{DragDropTargetFlags, FocusedFlags, Key, PopupQueryFlags, Ui, sys};
 use map::TagId;
 
 use crate::app::Action;
@@ -38,6 +38,8 @@ pub(crate) enum Panel {
     Outliner,
     TagData,
     Scripts,
+    /// The game type script's text.
+    GameType,
     /// The search box of the page in front (Game content's search, UI
     /// Screens' filter): it takes Cmd+F when no focused panel has a search
     /// of its own.
@@ -647,6 +649,38 @@ pub(crate) fn toggle_sheet(app: &mut crate::app::App) {
     }
 }
 
+/// One press of Delete or Backspace over a track of keys. The caller
+/// supplies its exact hit area, which can be smaller than the window.
+pub(super) fn delete_pressed(ui: &Ui, over: bool, captured: bool) -> bool {
+    (ui.is_key_pressed_with_repeat(Key::Delete, false) || ui.is_key_pressed_with_repeat(Key::Backspace, false))
+        && shortcut_allowed(ui, over, captured, false)
+}
+
+/// Whether a track's own keys may act now.
+pub(super) fn shortcut_allowed(ui: &Ui, over: bool, captured: bool, allow_shift: bool) -> bool {
+    let io = ui.io();
+    keyboard_is_ours(
+        io.want_text_input(),
+        over,
+        captured,
+        ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP),
+        ui.is_any_item_active(),
+        io.key_ctrl() || io.key_alt() || io.key_super() || (io.key_shift() && !allow_shift),
+    )
+}
+
+/// A track may itself be the active item during a drag.
+pub(super) fn pointer_allowed(ui: &Ui, captured: bool) -> bool {
+    !captured && !ui.io().want_text_input() && !ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP)
+}
+
+/// Whether a keyboard shortcut of a track may act: the pointer is over it,
+/// and no text field, popup, game capture, drag in progress or modifier has
+/// the key.
+fn keyboard_is_ours(text: bool, hovered: bool, captured: bool, popup: bool, dragging: bool, modifier: bool) -> bool {
+    hovered && !text && !captured && !popup && !dragging && !modifier
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -697,6 +731,23 @@ mod tests {
             begin_frame(false);
         }
         assert_eq!(with(|s| s.find), None, "a panel that is not drawn does not take it later");
+    }
+
+    /// Delete and the other shortcuts of a track act only when the pointer
+    /// is over it and nothing else has the keyboard.
+    #[test]
+    fn the_keyboard_is_a_tracks_only_when_nothing_else_has_it() {
+        assert!(keyboard_is_ours(false, true, false, false, false, false));
+        for (text, hovered, captured, popup, dragging, modifier) in [
+            (true, true, false, false, false, false),
+            (false, false, false, false, false, false),
+            (false, true, true, false, false, false),
+            (false, true, false, true, false, false),
+            (false, true, false, false, true, false),
+            (false, true, false, false, false, true),
+        ] {
+            assert!(!keyboard_is_ours(text, hovered, captured, popup, dragging, modifier));
+        }
     }
 
     #[test]

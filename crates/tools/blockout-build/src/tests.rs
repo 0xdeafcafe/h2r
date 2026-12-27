@@ -14,6 +14,7 @@ use crate::build::build;
 use crate::doc::{Document, Form};
 use crate::gauges::{Gauges, Measured, VehicleMeasure, overlay, verdicts};
 use crate::materials::{Resolved, Starter};
+use surface_materials::Error as Unnamed;
 use crate::solid::{Convex, Placement};
 use crate::Error;
 
@@ -78,13 +79,13 @@ fn the_shipped_starter_set_has_three_sets_and_no_unpicked_name_resolves() {
     );
     for name in s.picks.keys() {
         match s.resolve(&format!("starter/{name}")) {
-            Err(Error::Material(m)) => assert!(m.contains("not picked"), "{m}"),
+            Err(Unnamed::Material(m)) => assert!(m.contains("not picked"), "{m}"),
             Ok(Resolved::Base(_)) => {}
             other => panic!("{name}: {other:?}"),
         }
     }
-    assert!(matches!(s.resolve("starter/granite"), Err(Error::Material(_))));
-    assert!(matches!(s.resolve("granite"), Err(Error::Material(_))));
+    assert!(matches!(s.resolve("starter/granite"), Err(Unnamed::Material(_))));
+    assert!(matches!(s.resolve("granite"), Err(Unnamed::Material(_))));
 }
 
 #[test]
@@ -99,9 +100,9 @@ fn every_role_has_fitting_picks_and_a_fit_outside_the_picks_is_refused() {
     }
     assert!(!s.fitting("floor").iter().any(|n| n.contains("glass")));
     let bad = crate::materials::SOURCE.to_owned() + "  roof: [human_floor]\n";
-    assert!(matches!(Starter::parse(&bad), Err(Error::Material(m)) if m.contains("roof")));
+    assert!(matches!(Starter::parse(&bad), Err(Unnamed::Material(m)) if m.contains("roof")));
     let bad = crate::materials::SOURCE.replace("trim: [human_trim,", "trim: [granite, human_trim,");
-    assert!(matches!(Starter::parse(&bad), Err(Error::Material(m)) if m.contains("granite")));
+    assert!(matches!(Starter::parse(&bad), Err(Unnamed::Material(m)) if m.contains("granite")));
 }
 
 #[test]
@@ -552,9 +553,9 @@ fn a_material_with_a_wider_repeat_tiles_wider_and_never_stretches() {
     assert!(tops > 0, "the block's top is drawn");
 
     let bad = crate::materials::SOURCE.replace("forerunner_floor: 5.12", "forerunner_floor: 0.5");
-    assert!(matches!(Starter::parse(&bad), Err(Error::Material(m)) if m.contains("repeats.forerunner_floor")));
+    assert!(matches!(Starter::parse(&bad), Err(Unnamed::Material(m)) if m.contains("repeats.forerunner_floor")));
     let bad = crate::materials::SOURCE.to_owned() + "  granite: 4.0\n";
-    assert!(matches!(Starter::parse(&bad), Err(Error::Material(m)) if m.contains("granite")));
+    assert!(matches!(Starter::parse(&bad), Err(Unnamed::Material(m)) if m.contains("granite")));
 }
 
 #[test]

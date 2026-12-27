@@ -1,0 +1,236 @@
+//! The Building tool (docs/apps/studio/building-tool.md, "The tool"):
+//! buildings to pick from under the picture ([`offer`]), and the one in hand
+//! at the right ([`form`]). What each press does is `app::building`'s, the
+//! same calls the socket has as `building.*`; the pointer on the picture is
+//! `viewport::building_tool`'s.
+
+mod form;
+mod offer;
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use building_chunks::Judged;
+use building_kit::Style;
+use dear_imgui_rs::TextureId;
+
+use super::hand::Hand;
+use super::parts;
+use super::structures::size;
+use crate::app::App;
+use crate::app::building::Move;
+use crate::app::map_pack::Picture;
+use crate::app::structure::StructureError;
+use crate::app::world_tool::WorldTool;
+use crate::theme;
+use crate::ui::kit::bar;
+use crate::ui::kit::button::Tool;
+use crate::ui::kit::field::Number;
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tokens::size as sizes;
+use crate::ui::shell::{Cell, Cx, Pane, Place, Status};
+use crate::viewport::building_tool::Asked;
+
+const PANE: &str = "building";
+const OFFER: &str = "buildings";
+/// Seconds between two looks at which buildings the map has.
+const LOOK: f64 = 1.0;
+
+#[derive(Default)]
+pub(super) struct Building {
+    offer: offer::Offer,
+    form: form::Form,
+    /// The styles of the disc, and the sources they were read from.
+    styles: Option<(Vec<PathBuf>, Result<Vec<Style>, String>)>,
+    /// The buildings the open map has a file of, and when they were read.
+    files: Vec<String>,
+    looked: Option<f64>,
+}
+
+impl Building {
+    /// The styles, read again only when another disc is at hand.
+    fn styles(&mut self, app: &mut App) -> Result<Vec<Style>, String> {
+        let sources = app.halo2_sources();
+        match &self.styles {
+            Some((of, styles)) if *of == sources => styles.clone(),
+            _ => {
+                let styles = app.building_styles().map_err(|e| e.to_string());
+                self.styles = Some((sources, styles.clone()));
+                styles
+            }
+        }
+    }
+}
+
+/// Says why a call came to nothing, or gives what it answered.
+fn told<T>(app: &mut App, done: Result<T, StructureError>) -> Option<T> {
+    done.map_err(|why| app.info(why.to_string())).ok()
+}
+
+/// Does what a handle was asked for, in the pane or on the picture.
+fn run(app: &mut App, asked: &Asked) {
+    let done = match asked {
+        Asked::Pull(handle, times) => app.building_step(handle, Move::Pull(*times)),
+        Asked::Fits(handle) => app.building_fits(handle),
+    };
+    told(app, done);
+}
+
+/// A building's picture in `slot`, which takes the place of the last there.
+fn picture(cx: &mut Cx<'_, '_>, slot: &str, picture: Option<&Arc<Picture>>) -> Option<TextureId> {
+    cx.studio.map_list.picture(cx.gpu, &format!("building:{slot}"), picture?)
+}
+
+/// How large it is and what it costs.
+fn facts(j: &Judged) -> String {
+    format!("{}, {} triangles", size(j.size), theme::thousands(j.faces))
+}
+
+fn hint(app: &App) -> &'static str {
+    let tool = &app.building;
+    if tool.hand().is_none() {
+        return if tool.offer().cards.is_empty() {
+            "Make buildings in the pane under the picture, then pick one."
+        } else {
+            "Press a building under the picture to take it in hand."
+        };
+    }
+    if tool.progress().is_none() && tool.is_busy() {
+        "The level is being built with the building in it."
+    } else if tool.is_carried() {
+        "Press on the ground to put it down."
+    } else if tool.is_as_it_stands() {
+        "It stands in the level. Drag an arrow to make it longer or taller, or press one for what else fits there."
+    } else if tool.stands().is_some() {
+        "Press Update in the pane to build the change into the level."
+    } else {
+        "Drag it to move it, or an arrow to make it longer or taller. Place in the pane builds it into the level."
+    }
+}
+
+impl Hand for Building {
+    fn tool(&self) -> WorldTool {
+        WorldTool::Building
+    }
+
+    fn icon(&self) -> Icon {
+        Icon::Building
+    }
+
+    fn name(&self) -> &'static str {
+        "Building"
+    }
+
+    fn does(&self) -> &'static str {
+        "Makes whole buildings, pulls them into shape and stands them in the level"
+    }
+
+    fn options(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        let tool = &mut cx.app.building;
+        let off = if tool.hand().is_none() {
+            Some("Take a building in hand first")
+        } else if tool.is_busy() {
+            Some("Wait for the work that runs")
+        } else {
+            None
+        };
+        let does = "The building goes with the pointer until you press on the ground";
+        if Tool::new("building-carry", Icon::Move, "Carry", does).on(tool.is_carried()).off(off).show(ui) {
+            tool.carry(!tool.is_carried());
+        }
+        bar::next(ui);
+        let ghost = tool.ghost();
+        let off = off.or(ghost.is_none().then_some("Put it over the ground first"));
+        let turned = Tool::new("building-quarter", Icon::Rotate, "Turn a quarter", "Turns the building a quarter to the left").off(off).show(ui);
+        bar::next(ui);
+        bar::word(ui, "Faces");
+        let mut turn = ghost.map_or(0.0, |g| g.turn);
+        let tip = Tip::new("Faces", "The way its front faces, in degrees from the level's X").note("0 to 360 degrees");
+        let field = Number::new("building-turn", tip, 72.0).step(0.5, 0).unit("\u{b0}").off(off);
+        let typed = bar::centred(ui, sizes::FIELD, || field.show(ui, &mut turn));
+        if turned {
+            turn += 90.0;
+        }
+        if let Some(at) = ghost.filter(|_| turned || typed) {
+            tool.set_ghost(Some(structure_pack::Stand { turn: turn.rem_euclid(360.0), ..at }));
+        }
+        bar::gap(ui);
+        parts::snap(cx);
+    }
+
+    fn panes(&self, _app: &App) -> Vec<Pane> {
+        vec![
+            Pane::new(PANE, "Building", Icon::Building, Place::Right).size(sizes::RIGHT.0),
+            Pane::new(OFFER, "Buildings", Icon::Building, Place::Foot).size(280.0),
+        ]
+    }
+
+    fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
+        if id == OFFER {
+            let styles = self.styles(cx.app);
+            self.offer.show(cx, &styles);
+        } else {
+            self.form.show(cx, &self.files);
+        }
+    }
+
+    fn facts(&self, app: &App) -> Option<(String, String)> {
+        let hand = app.building.hand()?;
+        Some((app.building.name().to_owned(), facts(&hand.held.judged)))
+    }
+
+    fn status(&self, app: &App) -> Status {
+        let mut cells = Vec::new();
+        if let Some(at) = app.building.progress() {
+            let words = if at.of > 0 { format!("{}, {} of {}", at.doing, at.done, at.of) } else { at.doing };
+            cells.push(Cell { id: "building-work", words, does: "Press to stop it", acts: true });
+        }
+        let wrong = app.building.hand().map_or(0, |hand| hand.checks.iter().filter(|c| !c.ok).count());
+        if wrong > 0 {
+            let words = if wrong == 1 { "1 check fails".into() } else { format!("{wrong} checks fail") };
+            cells.push(Cell { id: "building-wrong", words, does: "Shows what is wrong with the building", acts: true });
+        }
+        Status { hint: hint(app).to_owned(), cells }
+    }
+
+    fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
+        match id {
+            "building-work" => {
+                cx.app.building_stop();
+            }
+            "building-wrong" => cx.show_pane(PANE),
+            _ => {}
+        }
+    }
+
+    fn taken(&mut self, cx: &mut Cx<'_, '_>) {
+        cx.studio.viewport.disarm();
+        cx.show_pane(PANE);
+        cx.show_pane(OFFER);
+        self.looked = None;
+    }
+
+    fn put_away(&mut self, cx: &mut Cx<'_, '_>) {
+        cx.studio.viewport.tools.building.put_away();
+    }
+
+    fn frame(&mut self, cx: &mut Cx<'_, '_>) {
+        let input = &mut cx.studio.viewport.tools.building;
+        input.on = cx.app.session.is_open();
+        if let Some(asked) = input.asked.take() {
+            run(cx.app, &asked);
+        }
+        if cx.app.building.is_busy() {
+            crate::perf::keep_drawing("buildings");
+        }
+        let now = cx.ui.time();
+        if self.looked.is_none_or(|at| now - at > LOOK) {
+            (self.files, self.looked) = (cx.app.building_files(), Some(now));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

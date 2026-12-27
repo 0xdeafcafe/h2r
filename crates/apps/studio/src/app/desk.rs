@@ -143,6 +143,7 @@ impl App {
             forge_mode: self.forge_mode_on(),
             water: &self.water,
             terrain: &self.terrain,
+            building: &self.building,
             place_tools: &self.place_tools,
             blockout: &self.blockout,
             plan: &self.plan,
@@ -157,6 +158,7 @@ impl App {
             tool_options: &self.tool_options,
             physics_lab: &self.physics_lab,
             path_tool: &self.path_tool,
+            standing: &self.standing,
         }
     }
 
@@ -184,6 +186,7 @@ impl App {
             loaded_map: self.loaded.as_deref(),
             water: &mut self.water,
             terrain: &mut self.terrain,
+            building: &mut self.building,
             place_tools: &mut self.place_tools,
             blockout: &mut self.blockout,
             plan: &mut self.plan,
@@ -198,6 +201,7 @@ impl App {
             tool_options: &mut self.tool_options,
             physics_lab: &self.physics_lab,
             path_tool: &mut self.path_tool,
+            standing: &self.standing,
             store: Box::new(store),
             log: &mut self.log,
         }

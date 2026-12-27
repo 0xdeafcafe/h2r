@@ -785,8 +785,18 @@ mod switch {
         // No picture of a sound.
         assert!(r["capture"].is_null(), "{r}");
 
+        // At a distance it plays from a point that far in front: the player
+        // stands at [1, 2, 3] facing +y.
+        let started = api
+            .call(&mut app, m::GAME_PREVIEW, json!({"what": "sound", "target": sound, "seconds": 0.1, "distance": 10}))
+            .unwrap();
+        let r = finish(&mut api, &mut app, started["id"].as_u64().unwrap());
+        assert_eq!(r["state"], "done", "{r}");
+        assert_eq!(game.calls("audio.play")[1], json!({"sound": sound, "pos": [1.0, 12.0, 3.0]}));
+
         for (p, want) in [
             (json!({"what": "sound"}), code::INVALID_PARAMS),
+            (json!({"what": "sound", "target": sound, "distance": -1}), code::INVALID_PARAMS),
             (json!({"what": "sound", "target": sound, "seconds": 0}), code::INVALID_PARAMS),
         ] {
             assert_eq!(refused(api.call(&mut app, m::GAME_PREVIEW, p.clone())), want, "{p}");

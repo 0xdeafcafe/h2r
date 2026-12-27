@@ -180,7 +180,7 @@ Files, sockets, threads and processes here belong to the game's or the lifter's 
 | apps | `h2-web` |
 | engine | `engine`, `frame-scene`, `game-registry`, `hud-kit-core`, `level-geo`, `scene-extract`, `sim-ai`, `sim-anim`, `sim-collision-bridge`, `sim-core`, `sim-effects`, `sim-game`, `sim-havok`, `sim-net`, `sim-objects`, `sim-players`, `sim-script`, `sim-section`, `sim-sound`, `sim-state`, `sim-tags`, `sim-world`, `ui-prim` |
 | extensions | `debug-menu`, `hot-tags`, `lockstep` |
-| formats | `asf`, `campaign-cards`, `content-hash`, `dev-texture`, `firefight`, `font`, `forge-doc`, `forge-shapes`, `game-markers`, `hs`, `key-curves`, `level-packs`, `level-store`, `map`, `mopp`, `pathfind`, `pogo`, `rules`, `shader-program`, `shaders`, `tag-defs-data`, `tag-writers`, `tags-material`, `variants`, `vr-grip`, `xbe`, `xiso`, `zstd-any` |
+| formats | `asf`, `campaign-cards`, `content-hash`, `dev-texture`, `firefight`, `font`, `forge-doc`, `forge-shapes`, `game-markers`, `hs`, `key-curves`, `level-packs`, `level-store`, `map`, `mopp`, `pathfind`, `pogo`, `rules`, `shader-program`, `shaders`, `surface-materials`, `tag-defs-data`, `tag-writers`, `tags-material`, `variants`, `vr-grip`, `xbe`, `xiso`, `zstd-any` |
 | games | `h1-campaign`, `h1-contract`, `h1-convert`, `h1-map`, `h1-objects`, `h1-store`, `h1-tags`, `h3-tags` |
 | hooking | `hooks` |
 | live | `actor-net`, `live-net`, `superbounce` |
@@ -210,7 +210,7 @@ Partly built: the open map is the file `/maps/<name>.map`, and the tag and scena
 | 5 | `h2_web::scenario::record`, `h2w_scenario_open` | the worker opens the scenario document (`scenario_edit::Session`) over the map and the disc's shared caches, and sends the 4 KiB blocks of each file that were read | built |
 | 6 | `WebStudio::open_scenario`, `h2_web::scenario::open` | those files replace the map's, the shared caches beside it, and the same function opens the document from them | built |
 | 7 | `editor_core::MapSource` | opens the same path; `h2-web` needs a recorded load for each document over it | design |
-| 8 | Save | the tag document's patches go to `doc.save`. Another document writes to `hostfs`, and the page downloads the file | built for the tag document |
+| 8 | Save | the level's and the tag document's changes go to `doc.save`. Another document writes to `hostfs`, and the page downloads the file | built for the level and its tags |
 
 The level is read when asked for (Tools > Scenario), because a campaign level's files are many times its tags. It opens without its art (`Session::build_scenes` off): the sky, models and textures are not sent, and a document that reads them gets an error. It is the disc's level: the tag document's edits are not in it. Asking for another map drops it first.
 

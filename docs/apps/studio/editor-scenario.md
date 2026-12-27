@@ -50,7 +50,7 @@ units and titles are `app/props.rs`'s.
 | Mark | Filled when the value is not the map's own. A press puts the map's value back, one undo step for them all; dragged to another row it copies the value. A placement added since has none |
 | Position | An axis to a number. A value goes to that axis of every selected placement |
 | Turn | Roll, pitch, yaw in degrees, as the rings in the picture turn it |
-| Faces, a cone's angle, a decal's yaw and pitch | Degrees. A decal's are kept in steps of about 1.4° |
+| Faces, a cone's angle, a decal's yaw and pitch | Degrees. A decal's say the way into its surface, in steps of about 1.4° and 0.7° |
 | Lists | Type, team, piece, item and machine group. A long one has a search. The folder beside a piece or an item opens its tag. One the level does not have is red |
 | Flags | A tick to each named bit; the bits with no name are folded |
 | Several | A row whose values are not the same says **differ**. A value typed, picked or ticked goes to them all, one undo step; a flag's tick changes that bit alone |
@@ -768,6 +768,22 @@ facing-only placement (a flag) has no tilt.
 Not covered: the Game panel's picture slides too (it shares the gizmo), but an
 encounter spawn's own gizmo moves on its axes; Snap to ground is its command.
 
+### The ghost
+
+Place shows a thing in the level before it is there (`viewport/ghost.rs`): its
+own model, over the game's picture and from the same camera.
+
+| Shown | Where |
+|---|---|
+| The piece in hand | Where a press would put it, turned as the press would turn it: both ask `viewport::placing::resolve` |
+| A piece carried from the Library | Upright, where it would land |
+| A scatter | One at each point, the first 400 |
+| A thing placed from another map ([From another map](#from-another-map)) | Where it stands: its model is not in the open map, so the game does not draw it |
+
+A ring and a line on the ground say where the next one goes and which way it
+faces, also for a thing with no model. The ghost is laid over the picture:
+what is nearer in the level does not hide it.
+
 ### Scatter
 
 **Scatter** (a fold in the World toolbar's **Add placement** list, under the placeable kinds, `ui/place_tools.rs`, `ui/toolbar.rs::place_body`) puts
@@ -800,6 +816,9 @@ the points; `App::scatter_commit` (`app/place_tools.rs`) adds them. Its
 | Snap to ground | Switch | Rest on the first level surface below the area's top; a point with none is left out. Off: the area's floor |
 | Avoid | Switch and a bar, 0.01 to 25 wu | Keep this far from every other placement |
 | Seed | **Re-roll**; the seed is its tooltip | The same seed makes the same points; Re-roll draws the next seed. `place.scatter` takes a `seed` |
+
+Place's **Scatter** ([design/world.md](design/world.md#place)) uses the same
+state and the same points with the piece in hand, a box or a circle.
 
 The level shows the area's outline and each point while the section is
 open. **Place N** adds every point as one undo step and selects them. A
@@ -866,7 +885,7 @@ plant is no placement (`app/plants.rs`).
 ```text
  stroke ─► plants on the open level ─► Save ─► levels/<map>.plants.toml ─► build ─► the game draws them
               │                                 in the package
-              └─ shown as dots while the brush or the eraser is in hand
+              └─ in the World as they are painted (`level.plants`)
 ```
 
 | | How |
@@ -877,12 +896,40 @@ plant is no placement (`app/plants.rs`).
 | Keep | Save writes the [plants document](../../tools/scenario-edit/plants-document.md) in the package that has it, else in the edit target. Opening the level lays it again |
 | Which size and tint | From where the plant stands, over all its set gives. The brush's size makes it bigger or smaller |
 
-- The editor's picture does not draw them: the dots say where they are.
+- The World draws them where they stand, the stroke in hand too, once its
+  renderer says it has their set (`PlaceTools::plants_drawn`,
+  [native-plants-host.md](../../engine/native-render/objects/native-plants-host.md)).
+  Until then, and where the game draws the World, dots say where they are
+  while the brush or the eraser is in hand.
 - The plants the level shipped with are not listed, and no eraser takes them.
 - A map saved as a file of its own has no place for them, and Export map
   leaves them out. The brush refuses there, and says so.
 - A document that does not open (a newer version, another scenario) is named,
   Save leaves it alone, and none are laid over it.
+
+### Decals
+
+A brush of decals alone lies on whatever it is held against: a wall and a
+ceiling as well as a floor (`viewport/brush/marks.rs`).
+
+```text
+ floor ─► ring round the stroke       wall ─► ring on the wall, round the brush
+          darts fall straight down             darts go straight into the wall
+```
+
+| | How |
+|---|---|
+| Which side | The one the camera is on |
+| Which way it faces | Into the surface at its own point (`tags::decal_rows::turn_onto`). A decal dropped or placed at the pointer does the same |
+| Size | Its tag's. Decals keep apart by the largest its tag gives, 10 wu at most |
+| Roll | The game's: a decal has none of its own |
+| Corners | None goes past one: a stroke along the floor stops at the wall |
+| Limits | Slope, height and water hold. Spawns and paths are not kept clear |
+| In a mixed brush, and `place.scatter` | They fall from above with the rest, and so lie on ground only |
+| Keep | Save writes the level's rows and its structures' rows. The game reads the second ([structure-bsp.md](../../formats/tags/structure-bsp.md#decals)) |
+
+A decal in no cluster of the level's structures is not seen. The eraser
+takes plants only: select decals and delete them.
 
 ### From another map
 
@@ -907,7 +954,8 @@ the level is not opened again: it names the tag as one to come
 | The game's own package build | The takes are laid in with the level ([tag-workspace.md](../../tools/workspace/tag-workspace.md), "New from this and Bring into") |
 
 - `brings` in a preview says how many tags and bytes each thing adds.
-- World draws a brought thing as its marker: its model is not in the open map.
+- The game does not draw a brought thing before Play: its model is not in the
+  open map. World shows it with [the ghost](#the-ghost).
 - A map saved as a file of its own takes nothing in, and says so.
 - A thing whose closure holds a sound is refused.
 - A thing of another map takes the room the palettes' catalogue says it is

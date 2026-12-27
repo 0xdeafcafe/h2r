@@ -259,6 +259,29 @@ fn the_groups_are_read_from_the_tags() {
 }
 
 #[test]
+fn the_models_picture_has_what_the_look_carries() {
+    let t = Temp::new("sample");
+    let (mut app, mut api) = open(&t);
+    let out = t.0.join("out").join("s.png").display().to_string();
+    let mut draw = |more: Value| {
+        let mut p = json!({"tag": BIPED, "shading": "shaded", "size": [64, 48], "out": out});
+        p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        api.call(&mut app, m::ANIM_SAMPLE, p).unwrap()
+    };
+    let at = |r: &Value| -> Vec<String> { r["fitted"].as_array().unwrap().iter().map(|f| f["marker"].as_str().unwrap().to_owned()).collect() };
+    let own = draw(json!({}));
+    assert_eq!(at(&own), ["turret"], "{}", own["notes"]);
+    assert_eq!(at(&draw(json!({"variant": 1}))), ["turret"], "the other look's");
+    let bare = draw(json!({"fitted": false}));
+    assert!(at(&bare).is_empty());
+    // It is no part of the model's own count, and it is drawn.
+    assert_eq!(own["triangles"], bare["triangles"]);
+    assert_ne!(own["covered"], bare["covered"]);
+
+    assert!(app.model_view.state.fitted, "one picture's own choice is not kept");
+}
+
+#[test]
 fn a_render_draws_the_option_chosen() {
     let t = Temp::new("render");
     let (mut app, mut api) = open(&t);

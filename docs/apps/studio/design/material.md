@@ -3,8 +3,8 @@
 Status: Built, in the desktop window. One material as a graph of nodes or as a
 form, on the real model beside it. The game draws no graph of ours, so the
 preview is Studio's own.
-Code: `crates/apps/studio/src/ui/screens/material/` (`Material`), `crates/apps/studio/src/ui/kit/graph.rs` (`Canvas`), `crates/tools/shader-edit/src/graph.rs` (`Graph`), `crates/tools/shader-edit/src/instance.rs` (`ShaderTag`).
-Tests: `ui::screens::material`, `ui::kit::graph`, `crates/tools/shader-edit/tests/`.
+Code: `crates/apps/studio/src/ui/screens/material/` (`Material`), `crates/apps/studio/src/ui/kit/graph.rs` (`Canvas`), `crates/tools/shader-edit/src/graph.rs` (`Graph`), `crates/tools/shader-edit/src/instance.rs` (`ShaderTag`), `crates/apps/studio/src/app/object_picture.rs` (`ObjectPicture`).
+Tests: `ui::screens::material`, `ui::kit::graph`, `app::object_picture`, `crates/tools/shader-edit/tests/`.
 Switch: none.
 
 ```text
@@ -22,6 +22,17 @@ Switch: none.
 **Make it a graph** builds the nodes that match it and says what it can't
 match. **Edits apply to** is on a disc material only: one of our own has one
 place to go.
+
+| In the form | Is |
+|---|---|
+| Pictures | One row each: the picture, small, with the large one in its tooltip; the tag it is; its image and its softness |
+| Colours | A colour of the tag, or three of its numbers that are one |
+| Numbers | A field for each number the material reads, by name. A tiling is **Across** and **Down**; where it starts shows when it is not 0, or from the row's **More** |
+| What moves, Settings, Used by | The curves, the material's own settings, the objects that have it |
+| Not known | Folded. The slots nobody knows the use of, by number, and what did not read |
+
+The names come from the passes that read each slot
+([shader-documents.md](../../../tools/shader-edit/shader-documents.md#what-a-slot-is-called)).
 
 | Size | Points |
 |---|---|
@@ -73,15 +84,24 @@ the lines, arrows move the picked ones, **F** fits what is picked.
 
 | Preview | Does |
 |---|---|
-| On | The model, a ball, a flat sheet, or the thing that is picked in the World |
+| On | A disc material starts on the first object that has it, one of this level if there is one, and stays on it for the next material it also has. One that is on no object, and a graph of ours, starts on a ball. Or a flat sheet, or any object of the level |
+| Fit | All of it is in the pane at any width, and keeps its size as it turns |
+| Light, a disc material | This level's sun and sky (`object_picture::level_light`). With no sun: a bright morning |
+| Light, a graph | **Room**, **Sun** or **Night** |
 | Drag, wheel | Turns, zooms |
 | Click a part | A graph goes on that part alone; again, on all of it |
 | Play | Runs the things that move. Off to start, on when a moving node is picked |
 
+| A disc material on | Drawn by |
+|---|---|
+| An object | The game's own renderer, the whole object at rest (`app::object_picture`). An edit reads it again, and the last picture stays until the new one is complete |
+| An object that renderer refuses | Its parts that have the material, alone. **Not known** in the form says why |
+| A ball or a sheet | The material's pass for a level's lit surface, over a lightmap made of the same light (`native_view::preview::ShapeLight`). One with no such pass is drawn unlit |
+
 ## Code
 
-A disc material has a **Code** pane: each pass's vertex and pixel programs as the
-renderer is given them. **Override** opens a pass's linked WGSL to edit. It is
+A disc material has a **Code** pane, a tab behind the Preview: each pass's
+vertex and pixel programs as the renderer is given them. **Override** opens a pass's linked WGSL to edit. It is
 checked, pushed to the paired game (`shader.push`) and taken away again
 (`shader.revert`).
 
@@ -94,7 +114,7 @@ checked, pushed to the paired game (`shader.push`) and taken away again
 | Something is missing | The node's edge is red with what to do beside it. The model and the game keep the last one that worked, and the facts line says how old it is |
 | Two kinds that can't join | The line turns red under the pointer and the status bar says why |
 | At a limit | Add is grey: "A material holds 8 pictures" |
-| A disc material with a part nobody knows | **Not known** lists what did not read, and why |
+| A disc material with a part nobody knows | **Not known**, folded, lists it by its number, and what did not read, and why |
 
 | Limit | Most |
 |---|---|

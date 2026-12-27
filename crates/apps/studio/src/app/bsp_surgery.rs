@@ -5,7 +5,7 @@
 //! the structure sealed or refuse whole; a refusal's edges stay for the
 //! World to draw (`viewport/mesh_tool.rs`).
 //!
-//! The window (`ui::bsp_edit`, Alt-drag on the gizmo) and the agent API
+//! The window (`ui::screens::world::geometry`, Alt-drag on the gizmo) and the agent API
 //! (`bsp.mesh.select_connected`, `snip`, `transform`, `sealed`) both go
 //! through [`SurgeryAction`].
 
@@ -16,39 +16,19 @@ use geometry_edit::whole::Whole;
 use geometry_edit::{Snip, SnipKind, Target, TargetKind};
 
 use super::App;
-use super::bsp_whole::SelectTool;
 use super::modeling::Modeling;
 
 /// The Geometry tool's surgery settings.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Surgery {
     /// Where Select connected stops.
     pub connected: Connected,
-    /// What a left drag in the World draws round the piece: a box or a
-    /// lasso (`viewport/mesh_tool.rs`). The two of the whole BSP's tools
-    /// one area has.
-    pub drag: SelectTool,
-    /// Draw the structure's open and non-manifold edges in the World.
-    pub show_open_edges: bool,
     /// The numeric move and turn (degrees about up) Move and Copy use.
     pub translate: [f32; 3],
     pub rotate: f32,
     /// The snipped instance placement the move fields act on, when one is
     /// picked: (definition, placement).
     pub instance: Option<(usize, usize)>,
-}
-
-impl Default for Surgery {
-    fn default() -> Self {
-        Surgery {
-            connected: Connected::default(),
-            drag: SelectTool::Box,
-            show_open_edges: false,
-            translate: [0.0; 3],
-            rotate: 0.0,
-            instance: None,
-        }
-    }
 }
 
 /// One surgery command.
@@ -71,9 +51,9 @@ pub enum SurgeryAction {
     /// Pick the snipped placement the move fields act on, or none (the
     /// selection).
     PickInstance(Option<(usize, usize)>),
-    ShowOpenEdges(bool),
-    /// What a left drag in the World draws ([`Surgery::drag`]).
-    Drag(SelectTool),
+    /// Set every placed piece into the room it was cut from
+    /// (`GeometrySession::settle_pieces`), as Save does.
+    Settle,
 }
 
 /// The structure's seal for the tool and `bsp.mesh.sealed`.
@@ -100,10 +80,12 @@ impl Modeling {
     /// The open area's structure's seal, when an area is open.
     pub fn seal_status(&self) -> Option<SealStatus> {
         let t = self.session.active.filter(|t| matches!(t.kind, TargetKind::Cluster))?;
-        Some(SealStatus {
-            seal: self.session.sealed(t.tag),
-            refused: self.session.surgery_refusal().cloned(),
-        })
+        Some(self.seal_of(t.tag))
+    }
+
+    /// Structure `tag`'s seal over its open areas.
+    pub fn seal_of(&self, tag: map::TagId) -> SealStatus {
+        SealStatus { seal: self.session.sealed(tag), refused: self.session.surgery_refusal().cloned() }
     }
 }
 
@@ -157,15 +139,26 @@ impl App {
                 self.surgery.instance = pick;
                 Ok(())
             }
-            SurgeryAction::ShowOpenEdges(on) => {
-                self.surgery.show_open_edges = on;
-                Ok(())
-            }
-            SurgeryAction::Drag(tool) => {
-                self.surgery.drag = tool;
-                Ok(())
-            }
+            SurgeryAction::Settle => match self.settle_pieces()? {
+                0 => Err("there is no placed piece to set into the level".into()),
+                _ => Ok(()),
+            },
         }
+    }
+
+    /// Every placed piece set into the room it was cut from, one undo
+    /// step: what a save holds of it. How many there were.
+    pub(super) fn settle_pieces(&mut self) -> Result<usize, String> {
+        let pieces = self.modeling.session.settle_pieces().map_err(|e| e.to_string())?;
+        if pieces > 0 {
+            self.surgery.instance = None;
+            self.info(match pieces {
+                1 => "Set the placed piece into the level: it is part of its room, and Undo takes it out again".to_owned(),
+                n => format!("Set {n} placed pieces into the level: they are part of their rooms, and Undo takes them out again"),
+            });
+            self.push_geometry_changes();
+        }
+        Ok(pieces)
     }
 
     /// The cluster surgery works on: the open one, or with the whole BSP

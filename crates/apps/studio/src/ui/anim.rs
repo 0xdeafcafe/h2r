@@ -565,7 +565,7 @@ fn rig(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut AnimUi, tag: TagId, i
 /// track, which handles it after checking its current selection.
 fn shortcuts(ui: &Ui, st: &mut AnimUi, clip: &mut AnimDoc, cx: &pose::Context, captured: bool) {
     let focused = ui.is_window_focused_with_flags(FocusedFlags::CHILD_WINDOWS);
-    if !super::cinematic_curves::shortcut_allowed(ui, focused, captured, true) {
+    if !super::interact::shortcut_allowed(ui, focused, captured, true) {
         return;
     }
     let node = st.edit.node;
@@ -1158,7 +1158,7 @@ pub(crate) fn parent_local(world: [f32; 16], parent: Option<Mat4>) -> Result<[f3
 
 /// Convert an orthonormal basis using its largest quaternion component,
 /// which remains well-conditioned even for a half-turn or at Euler lock.
-fn matrix_rotation([x, y, z]: [[f32; 3]; 3], scale: f32) -> [f32; 4] {
+pub(crate) fn matrix_rotation([x, y, z]: [[f32; 3]; 3], scale: f32) -> [f32; 4] {
     let [[xx, xy, xz], [yx, yy, yz], [zx, zy, zz]] = [x, y, z].map(|c| c.map(|v| v / scale));
     let candidates = [
         1.0 + xx - yy - zz,

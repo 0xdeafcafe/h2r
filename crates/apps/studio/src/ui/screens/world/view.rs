@@ -19,11 +19,13 @@ use crate::ui::kit::tokens::size;
 use crate::ui::shell::Cx;
 
 const VIEW_W: f32 = 100.0;
-const SHOW_W: f32 = 68.0;
+pub(in crate::ui::screens) const SHOW_W: f32 = 68.0;
 const MODE_W: f32 = 72.0;
 
+/// How wide [`light`] is.
+pub(in crate::ui::screens) const LIGHT_W: f32 = size::TOOL + bar::NEXT + MODE_W;
 /// How wide it all is.
-pub(super) const WIDTH: f32 = VIEW_W + bar::NEXT + SHOW_W + bar::GAP + size::TOOL + bar::NEXT + MODE_W;
+pub(super) const WIDTH: f32 = VIEW_W + bar::NEXT + SHOW_W + bar::GAP + LIGHT_W;
 
 /// The ways to look at the level: the word, `App::look_from`'s axis and the
 /// side it is seen from.
@@ -45,9 +47,22 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>) {
     let tip = Tip::new("View", "Where the level is seen from, and how the camera moves");
     Combo::new("world-view", tip, "Perspective", VIEW_W).bar().list(ui, || view_rows(cx));
     bar::next(ui);
+    show(cx);
+    bar::gap(ui);
+    light(cx);
+}
+
+/// What the picture of the level shows and marks: every page with that
+/// picture has this.
+pub(in crate::ui::screens) fn show(cx: &mut Cx<'_, '_>) {
+    let ui = cx.ui;
     let tip = Tip::new("Show", "What the picture shows of the level, and what it marks");
     Combo::new("world-show", tip, "Show", SHOW_W).bar().list(ui, || show_rows(cx));
-    bar::gap(ui);
+}
+
+/// The lamp, and which light.
+pub(in crate::ui::screens) fn light(cx: &mut Cx<'_, '_>) {
+    let ui = cx.ui;
     let lit = cx.app.lighting == Lighting::Game;
     let does = "The game's light, or the level's plain colours";
     if Tool::new("world-light", Icon::Light, "Light", does).switch(lit).key(Bound::Own("Z")).show(ui) {

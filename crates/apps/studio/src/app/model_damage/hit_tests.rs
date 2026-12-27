@@ -37,7 +37,7 @@ fn one_hit_brings_one_step_however_hard_it_is() {
         "all of its 100 and more, and one step"
     );
     assert_eq!(hurt.left(&plan, 1), 0.75);
-    let hurt = Hurt::replay(&plan, &[hit(1, 25.5); 3]);
+    let hurt = Hurt::replay(&plan, &[hit(1, 25.5), hit(1, 25.5), hit(1, 25.5)]);
     // Major comes before medium in the list, and a part only gets worse.
     assert_eq!(hurt.state("hull"), State::Major);
     assert!(hurt.came.is_empty(), "medium is passed over");
@@ -90,6 +90,18 @@ fn mending_a_part_gives_back_what_its_hits_took() {
     assert_eq!(hurt.state("hull"), State::Minor);
     assert_eq!(hurt.left(&plan, 2), 1.0);
     assert!((hurt.whole - 0.85).abs() < 1e-5);
+}
+
+#[test]
+fn what_a_step_breaks_off_is_gone_until_its_part_is_mended() {
+    let mut plan = cart();
+    plan.sections[2].steps[0].breaks_off = Some("turret".into());
+    let hurt = Hurt::replay(&plan, &[hit(2, 12.5)]);
+    assert!(!hurt.broken_off("turret"), "its step has not come");
+    let hurt = Hurt::replay(&plan, &[hit(2, 30.0)]);
+    assert!(hurt.broken_off("turret") && !hurt.broken_off("seat"));
+    let mend = Blow::Mend { part: "wheel".into() };
+    assert!(!Hurt::replay(&plan, &[hit(2, 30.0), mend]).broken_off("turret"));
 }
 
 #[test]

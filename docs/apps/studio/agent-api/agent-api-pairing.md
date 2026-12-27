@@ -949,6 +949,34 @@ h2 studio game.preview '{}'
 
 The tests are `api/preview/tests.rs` on the invented game.
 
+## Trying a tag in the game
+
+`preview.try` drives a vehicle, fires a weapon or shoots at a thing, on a
+stage over the open level in Studio's own game (`play/try_it.rs`,
+`api/try_it.rs`; what is laid, and what comes back, is in
+[tags.md](../design/tags.md#trying-it-in-the-game)).
+
+| Call | Does |
+|---|---|
+| `preview.try {tag, as?, seat?}` | Starts it. `as` is `drive`, `fire` or `damage`; the default is the first the tag's kind has. Another one being tried is put away first |
+| `preview.do {do, seat?, weapon?}` | `start_over`; for `drive` `upright`, `seat`, `start`, `ramp`, `slope`, `drop`; for the others `hold` with a `weapon` |
+| `preview.stop` | Puts the level back |
+| `preview.state` | `on`, `as`, `tag`, `ready`, `busy`, `stage`, `thing`, `seats`, `seat`, `holds`, `keys`, `why` |
+
+Each answers at once with the state. A call is done when `ready` is true, or
+when `on` is false and `why` says what stopped it. Started by a call, it stays
+until `preview.stop`; started in the pane, or once the pane has shown it, it
+ends when the pane goes. The calls take no keys: `input.pad` on the game's own
+socket drives.
+
+```sh
+h2 studio preview.try '{"tag": "vehi:objects\vehicles\warthog\warthog"}'
+h2 studio preview.do '{"do": "ramp"}'
+h2 studio preview.stop
+```
+
+The tests are `play/try_it/tests.rs` on the invented game.
+
 ## Previewing content in the session's game
 
 `game.preview` puts content into the paired game and reads it back, so a
@@ -965,7 +993,7 @@ are kept.
 | `animation` | an object tag with its group (required: `scen:<name>`, `vehi:`, `mach:`, `bloc:` or `crea:`), and `animation`, a name in the object's own graph (required) | `world.object` for the player, `sim.spawn` as for `object`, `world.object.animate`, `session.wait`, `world.query` near it, `render.scene`, the capture |
 | `ui` | the screen expected (optional) | `ui.audit`, `ui.stack` and `ui.screen` where listed, the capture |
 | `hud` | a `<name>.state` method to read with it (optional: `superbounce`, `pogo`) | `cheat.list`, `cheat.set hide_hud false` when it was on, `session.wait`, the state, `render.scene`, the capture, then `hide_hud` back on |
-| `sound` | a `snd!` tag's name or datum (required) | `audio.play` to `player`, `audio.voices` every 100 ms for `seconds` (0.1 to 30, default 2), `audio.loops` |
+| `sound` | a `snd!` tag's name or datum (required) | `audio.play` to `player`, or with `distance` (0 to 1000 world units) `world.object` for the player and `audio.play` at the point that far in front of them; `audio.voices` every 100 ms for `seconds` (0.1 to 30, default 2), `audio.loops` |
 
 An `animation` preview checks the game lists `world.object.animate`
 before it spawns anything, and fails the job when it does not. `ticks`
@@ -979,8 +1007,8 @@ the answer of `audio.play`, and `audio`, as `game.audio` gives it) the
 result has `editor`: Studio's own `sound.measure` of the tag (levels and
 verdict against the open map's sounds), or `{why}` when the tag is not in
 the map the Tags tool shows. A game that does not list `audio.play` fails
-the job. The sound starts at the player's unit through the game's own sound
-start ([`audio.play`](../../../extensions/agent/agent-api-input.md#audioplay)).
+the job. The sound starts at the player's unit, or at the point, through the
+game's own sound start ([`audio.play`](../../../extensions/agent/agent-api-input.md#audioplay)).
 
 The other params are `ticks` to let run before the reads (0 to 600;
 default 30, and 0 for `ui`), `view` for the picture, `out` to copy the

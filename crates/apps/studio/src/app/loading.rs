@@ -707,7 +707,6 @@ impl App {
         self.tags.allow_growth = self.session.allow_growth();
         self.tags.adopt(tags.read);
         self.tags.for_rev = rev;
-        self.tag_preview = None;
     }
 
     /// Install a landed read; `Err` with what was logged when it opened
@@ -720,6 +719,10 @@ impl App {
         }
         self.forget_library_state();
         self.rocks_left();
+        self.building_left(match open {
+            Open::Derived { key, .. } => Some(key.as_str()),
+            _ => None,
+        });
         self.store_loaded = None;
         self.store_card = None;
         self.saved_path = None;

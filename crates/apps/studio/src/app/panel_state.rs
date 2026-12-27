@@ -449,17 +449,19 @@ impl Panel {
                 | Panel::Viewport
                 | Panel::Inspector
                 | Panel::Game
-                | Panel::Patches
-                | Panel::Log
-                | Panel::Problems
         )
     }
 
     /// The panel's window id in `scope`: a shared panel's carries the
-    /// scope's name outside its home scope (`ui::layout::panel_id`).
+    /// scope's name outside its home scope (`ui::layout::panel_id`), and a
+    /// pane of the window's foot is `pane-window-` and its drawer.
     pub fn window_id(self, scope: Scope) -> String {
-        if !self.shared() {
-            return self.id().to_owned();
+        match self {
+            Panel::Patches => return "pane-window-patches".to_owned(),
+            Panel::Log => return "pane-window-console".to_owned(),
+            Panel::Problems => return "pane-window-problems".to_owned(),
+            _ if !self.shared() => return self.id().to_owned(),
+            _ => {}
         }
         let home = if self == Panel::Browser { Scope::Project } else { Scope::Level };
         if scope == home {
@@ -664,7 +666,7 @@ impl App {
                 {
                     State::Ready
                 } else {
-                    State::empty("No patches yet. Edits you make in a package are listed here.")
+                    State::empty("Nothing waits for the game. An edit is listed here until the game has it")
                 }
             }
             P::Log => {
@@ -789,6 +791,7 @@ impl App {
                     || s.selected_volume().is_some()
                     || s.selected_surface().is_some()
                     || s.selected_nav().is_some()
+                    || s.selected_stood().is_some()
                     || self.nav_location().selection().is_some()
                 {
                     State::Ready

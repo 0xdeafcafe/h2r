@@ -1,12 +1,15 @@
 # Effect
 
-Status: Planned. What an effect does over time, played on its own or from the
-thing that uses it. Drawn with the battle rifle's shot and with nothing in it.
-Code: `crates/apps/studio/src/fields/fx.rs`, `crates/apps/studio/src/app/fx.rs`, `crates/apps/studio/src/app/fx/render.rs`.
+Status: Built, in the desktop window. What an effect does over time, played on
+its own or on the thing that uses it. The game has no call that plays an
+effect, so where the particles are is Studio's own and how each looks is the
+game's particle draw.
+Code: `crates/apps/studio/src/ui/screens/effect/` (`Effect`), `crates/apps/studio/src/app/fx.rs` (`Read`), `crates/apps/studio/src/app/fx/render.rs` (`Stage`), `crates/apps/studio/src/app/effect_edit.rs` (`EffectAction`), `crates/tools/effect-edit/src/tag.rs` (`EffectTag`).
+Tests: `ui::screens::effect`, `api::effect::tests`, `app::fx`, `crates/tools/effect-edit/tests/`.
 Switch: none.
 
 ```text
- add | start play repeat  Speed [0.25x] | Fired from [battle_rifle] again   [Show] | light [Retail] | [Timeline|Form]
+ add | start play repeat  Speed [0.25x] | Fired from [battle_rifle] again   [Show] | behind it [Dark] | [Timeline|Form]
 +---------------------------------------------------------------+  +---------------+
 | the effect, drawn by the game's own code                      |  | what is picked|
 +---------------------------------------------------------------+  | how many      |
@@ -17,8 +20,10 @@ Switch: none.
 +---------------------------------------------------------------+  +---------------+
 ```
 
-One screen for effects, particles, trails, decals, flares and lights. A
-particle opened alone has one track.
+One screen for effects, particles, decals, flares and lights. One of these
+opened alone has one track, with its own curves under it. **Seen in** in the
+bar of a particle plays it in an effect that has it. **Form** is the tag's
+fields by name.
 
 | Size | Points |
 |---|---|
@@ -40,8 +45,12 @@ Clip, Cinematic and Sound.
 | Right click | Duplicate, delete, mute, play only this, copy its curves |
 | Drop from the Library | A particle, light, sound, decal or damage, starting where it lands |
 | Click the ruler, drag it | Goes there, plays under the pointer |
-| K, on a value | Adds a key |
+| K | Adds a key to the picked curve, where the clock is |
 | Space, Home, `,` and `.` | Plays, goes to the start, one frame back and on |
+
+**Start another event here** cuts the effect at the clock: the game plays
+the events of an effect one after another, so what is added after the cut
+starts there.
 
 A tick at the left of a track mutes it on hover. **Curves** shows the picked
 track's curves together, with their numbers at the left.
@@ -65,10 +74,11 @@ curves with the space between them filled.
 
 | Part | Does |
 |---|---|
-| Fired from | A weapon, a vehicle, a thing in the World, or nothing. The effect plays where it would |
+| Fired from | An object of the level, or nothing. Each particle starts at the object's marker of that name; the object shows as its box and its markers |
 | Drag, wheel, F | Turns, zooms, fits |
 | Show | Where each particle starts, its path, its box, the ground, a figure for size |
-| Again | Plays once. With **Fired from** a weapon, fires |
+| Again | Plays it once more from the start |
+| Behind it | Dark or light. No light of the level is on the particles |
 
 ## States
 
@@ -79,7 +89,7 @@ curves with the space between them filled.
 | Building | The last picture stays |
 | A part is missing | Its track is red with **Pick another** |
 | Too many particles | The count is gold over 4,000, the most drawn alone (`MAX_PARTICLES`) |
-| Something this screen can't draw | The track says "Seen in the game only", with **Play it there** |
+| Something this screen can't draw | The track says "Seen in the game only" |
 
 ## Calls
 

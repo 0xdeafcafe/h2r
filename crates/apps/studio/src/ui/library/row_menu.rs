@@ -22,6 +22,7 @@ pub(super) enum Do {
     Uses,
     Copy,
     Take,
+    Put(TagId),
     Export(TagId),
     Favourite(TagId),
     Path,
@@ -58,6 +59,11 @@ pub(super) fn show(ui: &Ui, app: &App, at: &Touch, address: &str, id: Option<Tag
     if MenuRow::new("library-row-take", &words).does("Copies the tag and what it uses into the open level").icon(Icon::Insert).off(why).show(ui) {
         asked = Some(Do::Take);
     }
+    let words = format!("Put in {}", app.package_name(&app.write_target_name()));
+    let why = away.or_else(|| app.browsing().map(|_| "Go back to the open level first")).or_else(|| app.put_refusal(id?));
+    if MenuRow::new("library-row-put", &words).does("Saves this tag's changes there, and no other tag's").icon(Icon::Package).off(why).show(ui) {
+        asked = id.map(Do::Put);
+    }
     if MenuRow::new("library-row-export", "Take out as a file\u{2026}").does("Writes the tag to a file of its own").icon(Icon::Upload).off(away).show(ui) {
         asked = id.map(Do::Export);
     }
@@ -87,6 +93,7 @@ pub(super) fn run(ui: &Ui, app: &mut App, st: &mut LibraryUi, address: &str, ask
         Do::Beside(id) => actions.push(Action::OpenTagBeside(id)),
         Do::Copy => bring::open(app, &tag, true),
         Do::Take => bring::open(app, &tag, false),
+        Do::Put(id) => app.put_in_package(id),
         Do::Export(id) => frame::ask_export(id),
         Do::Favourite(id) => actions.push(Action::Disc(DiscAction::Favourite { tag: id, on: !app.tag_is_favourite(id) })),
         Do::Path => interact::set_system_text(ui, &tag),

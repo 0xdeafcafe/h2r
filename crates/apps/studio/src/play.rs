@@ -92,6 +92,7 @@ mod water;
 mod rendered_bsp;
 mod physics_lab;
 mod rebuild;
+pub mod try_it;
 pub use edits::Apply;
 #[cfg(test)]
 pub(crate) mod testing;
@@ -530,6 +531,8 @@ pub struct Play {
     queue: Vec<Request>,
     /// The object standing for the tag being edited, in the own game.
     subject: subject::State,
+    /// The tag tried in the game (`play::try_it`).
+    trying: try_it::State,
     /// The grip inspector's state (`play::grip`).
     pub grip: grip::State,
     /// The VR section's state (`play::vr`).
@@ -651,6 +654,7 @@ impl Play {
             feedback: feedback::Feedback::default(),
             queue: Vec::new(),
             subject: Default::default(),
+            trying: Default::default(),
             grip: Default::default(),
             vr: Default::default(),
             bench: Default::default(),
@@ -2200,6 +2204,7 @@ impl Play {
         self.poll_rest_copy(app);
         self.poll_vr_scene(app);
         self.send_rules_reload(app);
+        self.ask_rules_state(app, now);
         app.light_bake_auto_tick(crate::app::light_bake_auto::now_ms());
         self.send_lighting_reload(app);
         self.send_water(app);
@@ -2257,6 +2262,7 @@ impl Play {
         }
         // Every write's deliveries (docs/apps/studio/live-editors.md).
         self.fan_out(app);
+        self.try_update(app, now);
         let loaded = self.baseline.as_ref()
             .filter(|_| self.edits.world == Some(app.session.world_rev()))
             .map(|(_, base)| base);
@@ -2428,6 +2434,7 @@ impl Play {
                 }
                 Request::Grip(op) => self.grip_request(app, op),
                 Request::Possession(id) => self.possession_request(app, id),
+                Request::Try(op) => self.try_request(app, op),
                 Request::Vr(op) => self.vr_request(app, op),
                 Request::Bench(op) => self.bench_request(app, op),
                 Request::VrEditor(op) => self.editor_request(app, op),
@@ -2964,6 +2971,9 @@ impl Play {
             (Purpose::Figure(serial), result) => self.figure_answer(app, serial, result),
             (Purpose::Moment(launch), result) => self.moment_answer(app, launch, result),
             (Purpose::Rules, result) => self.rules_answer(app, result),
+            (Purpose::RulesState, result) => app.rules.said.heard(result.map_err(|e| e.message).and_then(|v| {
+                serde_json::from_value(v).map_err(|e| format!("the game's answer did not read: {e}"))
+            })),
             (Purpose::LightingReload, result) => self.lighting_reload_answer(app, result),
             (Purpose::Handover, result) => self.handover_answer(result),
             (Purpose::WaterReload, result) => self.water_reload_answer(app, result),
@@ -2985,6 +2995,7 @@ impl Play {
             (Purpose::Subject(ticket), result) => self.subject_answer(app, ticket, result),
             (Purpose::Grip(id), result) => self.grip_answer(app, id, result),
             (Purpose::Possession(id), result) => self.possession_answer(app, id, result),
+            (Purpose::Try(ticket), result) => self.try_answer(app, ticket, result),
             (Purpose::Vr(what), result) => self.vr_answer(app, what, result),
             (Purpose::Bench(what), result) => self.bench_answer(app, what, result),
             (Purpose::VrEditor, result) => self.editor_answer(app, method, result),
@@ -3102,8 +3113,6 @@ impl Play {
         }
     }
 
-    /// Sends the script editor's queued reload (`app.rules.outbox`) as
-    /// `rules.reload`, or says why it can't go.
     /// Studio wrote a map package: the paired game reads `<data>/maps`
     /// again (`maps.rescan`), so the map is in its Custom Maps at once
     /// (docs/extensions/game/map-select.md, "Custom Maps"). Without a
@@ -3120,6 +3129,18 @@ impl Play {
         }
     }
 
+    /// Asks the paired game what it says of its script, while the game type
+    /// screen reads it (`app.rules.said`).
+    fn ask_rules_state(&mut self, app: &mut App, now: Instant) {
+        if !self.is_paired() {
+            app.rules.said.gone();
+        } else if self.has_method(agent_proto::rules::method::STATE) && app.rules.said.take_due(now) {
+            self.call(agent_proto::rules::method::STATE, Value::Null, Purpose::RulesState);
+        }
+    }
+
+    /// Sends the script editor's queued reload (`app.rules.outbox`) as
+    /// `rules.reload`, or says why it can't go.
     fn send_rules_reload(&mut self, app: &mut App) {
         let Some(params) = app.rules.outbox.take() else {
             return;
@@ -3196,6 +3217,7 @@ impl Play {
             }
         }
         app.rules.reload = state;
+        app.rules.said.stale();
     }
 
     /// Why edits aren't being sent to the game now, if they aren't.

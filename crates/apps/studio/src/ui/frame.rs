@@ -4,7 +4,7 @@
 //! drawn here, in windows of its own over the rectangle it is given: the
 //! dock of the World, the Bench of a document, or the page itself.
 use dear_imgui_rs::{
-    Key, MouseButton, StyleColor, StyleVar, TableColumnFlags, Ui, Window, WindowFlags,
+    Key, StyleVar, TableColumnFlags, Ui, Window, WindowFlags,
 };
 
 use super::{Studio, controls, map_is_visible};
@@ -26,7 +26,7 @@ mod tag_actions;
 pub(in crate::ui) use tag_actions::{ask_export, ask_keep};
 mod tag_header;
 mod tag_tabs;
-pub(crate) use rect::{PANE, Rect, next, pane, pinned, raised};
+pub(crate) use rect::{PANE, Rect, next, pane, pinned};
 pub(crate) use tag_header::{delivery, foreign_game, issue_of, scope_json};
 pub(crate) use tag_tabs::{live_mark, tabs_json};
 
@@ -468,6 +468,11 @@ impl Studio {
             )
             .filled(true)
             .build();
+        // The Cinematic looks through a shot with the level's own camera: it
+        // goes back before anything else is seen with it.
+        if page != Page::Cinematics {
+            super::screens::cinematic::rest(app, &mut self.viewport.camera);
+        }
         app.frame.dock_seen.clear();
         let r = Rect::new(origin[0], origin[1] + top, extent[0], extent[1] - top);
         self.page_frame(ui, app, gpu, page, r, actions);
@@ -588,7 +593,7 @@ impl Studio {
         // Games has two inset panes below its head. They own the page edges.
         let _flush = (page == LinkPage::Games).then(|| ui.push_style_var(StyleVar::WindowPadding([0.0; 2])));
         let window = pinned(ui.window(&title), r, WindowFlags::empty());
-        let (workspace, fonts, dialogs, pose, map_list) = (&mut self.workspace, &self.fonts, self.dialogs, &mut self.pose, &mut self.map_list);
+        let (workspace, fonts, dialogs, map_list) = (&mut self.workspace, &self.fonts, self.dialogs, &mut self.map_list);
         window.build(|| match page {
             // The Engine pages' head is the page's name alone; what the
             // game reads is their body's.
@@ -606,7 +611,7 @@ impl Studio {
                 let _usual = theme::popup_padding(ui);
                 super::games_page::draw(ui, app, &mut workspace.games, dialogs, gpu, map_list);
             }
-            LinkPage::Pose => super::pose::draw(ui, app, gpu, map_list, pose),
+
             LinkPage::Extract => super::extract_page::draw(ui, app, dialogs),
             // The others draw their link on the Bench (`LinkPage::body`).
             _ => {}
@@ -990,10 +995,12 @@ impl Studio {
         match (&l.address, lens) {
             (_, "live") => self.live_window(ui, app, &l.address, r),
             (Address::Other { .. }, "changes") => {
-                // The field sheet's lenses are data: the compact density.
-                let _dense = theme::density(ui, theme::Density::Compact);
-                next(r);
-                self.play.patches_window(ui, app, &self.keys.panels(self.scope).patches.clone());
+                let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
+                pinned(ui.window("Changes###bench-patches"), r, WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE).build(|| {
+                    let _popups = theme::popup_padding(ui);
+                    crate::ui::kit::pane::ground(ui, r.size, true);
+                    self.play.waiting(ui, app, r.size, ui.is_window_focused());
+                });
             }
             // A volume, a surface or a nav pick has no chain link: the
             // level's inspector shows it over the scenario's lens.
@@ -1002,7 +1009,8 @@ impl Studio {
                     && !repository(app)
                     && (app.session.selected_volume().is_some()
                         || app.session.selected_surface().is_some()
-                        || app.session.selected_nav().is_some()) =>
+                        || app.session.selected_nav().is_some()
+                        || app.session.selected_stood().is_some()) =>
             {
                 self.place_window(ui, app, gpu, r, actions)
             }
@@ -1206,7 +1214,6 @@ impl Studio {
                 let key = self.keys.package.clone();
                 super::package::window(ui, app, &key, &mut self.package, self.dialogs, actions);
             }
-            (Some(Doc::Rules), _) => self.rules_window(ui, app, r),
             (Some(Doc::GameContent), _) => self.game_content_window(ui, app, r, actions),
             (Some(doc @ (Doc::Skulls | Doc::Campaigns)), _) => {
                 self.game_setup_windows(ui, app, doc, three, actions);

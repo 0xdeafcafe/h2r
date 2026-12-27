@@ -70,6 +70,14 @@ impl App {
         });
     }
 
+    /// A ready-made structure that stands in the map, by its number.
+    pub(super) fn pick_structure(&mut self, id: Option<u32>) {
+        self.picking(id.is_some(), |s| {
+            s.select_stood(id);
+            Ok(())
+        });
+    }
+
     /// One frame of a drag, or an error line.
     pub(super) fn gesture<T>(&mut self, step: impl FnOnce(&mut Session) -> scenario_edit::Result<T>) {
         let r = step(&mut self.session);
@@ -110,6 +118,10 @@ impl App {
 
     /// Delete what is selected: the placements, else the trigger volume.
     pub(super) fn delete_picked(&mut self) {
+        #[cfg(feature = "native")]
+        if let Some(id) = self.session.selected_stood().map(|s| s.id) {
+            return self.run_stand(super::standing::StandAction::Remove(id));
+        }
         if self.session.selection().len() > 1 {
             return self.delete_selection();
         }
@@ -122,6 +134,10 @@ impl App {
 
     /// Copy what is selected in place.
     pub(super) fn duplicate_picked(&mut self) {
+        #[cfg(feature = "native")]
+        if let Some(id) = self.session.selected_stood().map(|s| s.id) {
+            return self.run_stand(super::standing::StandAction::Duplicate(id));
+        }
         if self.session.selection().len() > 1 {
             return self.duplicate_selection();
         }

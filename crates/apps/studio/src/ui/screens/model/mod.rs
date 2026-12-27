@@ -10,7 +10,7 @@
 mod clips;
 mod damage;
 mod looks;
-mod parts;
+pub(super) mod parts;
 mod picture;
 mod port;
 mod side;
@@ -145,6 +145,12 @@ impl Desk {
         (self.part, self.point) = (part, None);
     }
 
+    /// Picks a point, and what is fitted to it.
+    fn pick_point(&mut self, point: String) {
+        self.go |= self.point.as_ref() != Some(&point);
+        (self.part, self.point) = (None, Some(point));
+    }
+
     fn said(&mut self, app: &mut App, why: &str) {
         app.info(why);
         self.refused = Some(why.to_owned());
@@ -216,7 +222,7 @@ fn front(app: &App, page: Page) -> bool {
 
 /// Its keys are free: nothing is typed, no list is open and no part of the
 /// window has the ring.
-fn free(ui: &Ui) -> bool {
+pub(super) fn free(ui: &Ui) -> bool {
     let popup = ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP);
     !popup && !ui.io().want_text_input() && !keys::steering()
 }
@@ -319,8 +325,8 @@ impl Model {
             cx.actions.push(cx.app.other_light());
         }
         if ui.is_key_pressed(Key::F) {
-            let part = self.desk.part.clone();
-            self.view.frame(cx, f, part.as_deref());
+            let (part, point) = (self.desk.part.clone(), self.desk.point.clone());
+            self.view.frame(cx, f, part.as_deref(), point.as_deref());
         }
         if let Some(part) = self.desk.part.clone().filter(|_| ui.is_key_pressed(Key::H)) {
             let shown = f.setup.regions.iter().any(|r| r.name == part && r.picked.is_some());
@@ -441,6 +447,9 @@ impl Model {
         if MenuRow::new("model-show-tags", "Health").does("How much is left of each part, over it, in Damage").check(self.desk.tags).show(ui) {
             self.desk.tags = !self.desk.tags;
         }
+        if MenuRow::new("model-show-fitted", "Fitted").does("What the look carries: a turret, a pack, a helmet").check(state.fitted).show(ui) {
+            state.fitted = !state.fitted;
+        }
         if MenuRow::new("model-show-points", "Points").does("The named points things are fitted to and effects come from").check(state.markers).show(ui) {
             state.markers = !state.markers;
         }
@@ -464,8 +473,8 @@ impl Model {
             }
         }
         if MenuRow::new("model-show-fit", "Fit it").does("Moves back until all of what is picked is in the picture").icon(Icon::Fit).key(Bound::Own("F")).show(ui) {
-            let part = self.desk.part.clone();
-            self.view.frame(cx, f, part.as_deref());
+            let (part, point) = (self.desk.part.clone(), self.desk.point.clone());
+            self.view.frame(cx, f, part.as_deref(), point.as_deref());
         }
     }
 
@@ -658,5 +667,8 @@ mod tests {
         desk.go = false;
         desk.pick(Some("hull".into()));
         assert!(!desk.go, "it is there already");
+        desk.pick_point("turret".into());
+        assert!(desk.go && desk.part.is_none());
+        assert_eq!(desk.point.as_deref(), Some("turret"));
     }
 }

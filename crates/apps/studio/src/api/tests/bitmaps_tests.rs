@@ -95,6 +95,77 @@ fn bitmaps_list_read_and_name_their_images() {
     assert!(list.as_array().unwrap().iter().any(|b| b["open"] == true));
 }
 
+/// The layers of `pixels.*` and the map's own copy are one picture with one
+/// undo list, whichever is painted.
+#[test]
+fn a_picture_s_layers_and_the_map_s_copy_go_together() {
+    let t = Temp::new("bitmaps-layers");
+    let (mut api, mut app) = bitmaps(&t);
+    let one = json!([0, 0, 1, 1]);
+    let first = pixels(&mut api, &mut app, one.clone());
+    let stroke = |api: &mut Api, app: &mut App, p: Value| call(api, app, m::PIXELS_STROKE, p);
+    let dab = |colour: &str| json!({"op": "brush", "points": [[0.5, 0.5]], "color": colour, "size": 1, "hardness": 1});
+
+    let open = call(&mut api, &mut app, m::PIXELS_IMPORT, json!({"tag": "floor"}));
+    assert_eq!((&open["tag"], &open["live"]), (&json!("bitm:levels\\test\\bitmaps\\floor"), &json!(true)));
+    stroke(&mut api, &mut app, json!({"op": "layer.add", "name": "ink"}));
+    stroke(&mut api, &mut app, dab("#00ff00"));
+    assert_eq!(pixels(&mut api, &mut app, one.clone()), "00ff00ff", "the map's copy shows the layers");
+
+    // The other tool paints the map's copy: the layers take it in.
+    call(
+        &mut api,
+        &mut app,
+        m::BITMAP_PAINT,
+        json!({"bitmap": "floor", "points": [[0.5, 0.5]], "color": [255, 0, 0, 255], "size": 1, "hardness": 1}),
+    );
+    let read = json!({"op": "pick", "at": [0, 0], "read": [[0, 0]]});
+    app.pixels_follow();
+    assert_eq!(stroke(&mut api, &mut app, read.clone())["texels"][0]["rgba"], "#ff0000ff");
+
+    // Three steps back: the other tool's dab, the stroke, the layer.
+    let id = app.resolve_bitmap("floor").unwrap();
+    assert!(app.pixels_undo(false).unwrap());
+    assert_eq!(pixels(&mut api, &mut app, one.clone()), "00ff00ff");
+    app.pixels_follow();
+    assert_eq!(stroke(&mut api, &mut app, read.clone())["texels"][0]["rgba"], "#00ff00ff");
+    assert!(app.pixels_undo(false).unwrap());
+    assert_eq!(pixels(&mut api, &mut app, one.clone()), first);
+    assert_eq!(stroke(&mut api, &mut app, read)["texels"][0]["rgba"], json!(format!("#{first}")));
+    assert!(app.textures.step_serial(id).is_some(), "the layer is still to undo");
+    assert!(app.pixels_undo(true).unwrap());
+    assert_eq!(pixels(&mut api, &mut app, one), "00ff00ff");
+}
+
+/// A stroke shows on the map's copy as it goes and is one step.
+#[test]
+fn a_stroke_shows_in_the_map_as_it_is_painted() {
+    let t = Temp::new("bitmaps-live-stroke");
+    let (mut api, mut app) = bitmaps(&t);
+    app.pixels_open("floor", None).unwrap();
+    let id = app.resolve_bitmap("floor").unwrap();
+    let layer = app.pixels_doc().unwrap().layers()[0].id;
+    let brush = bitmap_edit::PaintBrush { size: 1.0, hardness: 1.0, colour: [0, 0, 255, 255], ..Default::default() };
+    let paint = bitmap_edit::Paint { layer, target: Default::default(), ink: Default::default(), brush };
+    let first = pixels(&mut api, &mut app, json!([0, 0, 1, 1]));
+    app.picture_begin(&paint).unwrap();
+    app.picture_go(|d| d.stroke_to(bitmap_edit::Sample::new(0.5, 0.5, 1.0))).unwrap();
+    assert_eq!(pixels(&mut api, &mut app, json!([0, 0, 1, 1])), "0000ffff");
+    assert!(app.textures.step_serial(id).is_none(), "no step until it ends");
+    assert!(app.picture_end().unwrap() > 0);
+    assert!(app.textures.step_serial(id).is_some());
+    assert!(app.picture_dirty(id));
+    assert!(app.pixels_undo(false).unwrap());
+    assert_eq!(pixels(&mut api, &mut app, json!([0, 0, 1, 1])), first);
+    assert!(!app.picture_dirty(id));
+
+    app.picture_begin(&paint).unwrap();
+    app.picture_go(|d| d.stroke_to(bitmap_edit::Sample::new(0.5, 0.5, 1.0))).unwrap();
+    app.picture_cancel();
+    assert_eq!(pixels(&mut api, &mut app, json!([0, 0, 1, 1])), first);
+    assert!(app.textures.step_serial(id).is_none());
+}
+
 #[test]
 fn bitmap_pixels_follow_paint_fill_adjust_and_undo() {
     let t = Temp::new("bitmaps-paint");

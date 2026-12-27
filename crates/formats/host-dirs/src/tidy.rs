@@ -18,6 +18,7 @@
 //! | data: `cache/` (no current writer)      | at once; of the census and block-out rasters the newest stays; `forge-play` after [`CACHE_AGE`] |
 //! | data: `logs`                            | older than [`CACHE_AGE`]          |
 //! | data: `*.tmp`                           | older than [`TMP_AGE`]            |
+//! | temp: [`STUDIO_TEMP`] + `<pid>`         | its Studio gone ([`studio_temp`], at each Studio's start) |
 //!
 //! [`run_due`] runs it at most once per [`EVERY`] per cache directory, on
 //! a background thread; every failure is skipped, never reported as an
@@ -94,6 +95,49 @@ impl Report {
         self.files += 1;
         self.bytes += bytes;
     }
+}
+
+/// The folders one Studio keeps in the temporary folder, up to its process
+/// id: the maps it plays from, and those its level renderer reads. Nothing
+/// after the id, or a `-` and more.
+pub const STUDIO_TEMP: &[&str] = &["h2studio-play-", "h2studio-level-"];
+
+/// The Studio that made the folder `name` of the temporary folder.
+fn studio_of(name: &str) -> Option<u32> {
+    let rest = STUDIO_TEMP.iter().find_map(|prefix| name.strip_prefix(prefix))?;
+    rest.split('-').next()?.parse().ok()
+}
+
+/// Removes from `temp` the folders of every Studio that no longer runs: one
+/// that is killed leaves its maps there, a few hundred megabytes each time.
+pub fn studio_temp(temp: &Path) -> Report {
+    studio_temp_of(temp, running)
+}
+
+fn studio_temp_of(temp: &Path, running: impl Fn(u32) -> bool) -> Report {
+    let mut r = Report::default();
+    let Ok(entries) = fs::read_dir(temp) else { return r };
+    for e in entries.flatten() {
+        let Some(pid) = e.file_name().to_str().and_then(studio_of) else { continue };
+        if e.file_type().is_ok_and(|t| t.is_dir()) && !running(pid) {
+            whole(&e.path(), &mut r);
+        }
+    }
+    r
+}
+
+/// Removes `dir` and all in it. Links are removed, never followed.
+fn whole(dir: &Path, r: &mut Report) {
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    for e in entries.flatten() {
+        let path = e.path();
+        match fs::symlink_metadata(&path) {
+            Ok(meta) if meta.is_dir() => whole(&path, r),
+            Ok(meta) => remove_file(&path, &meta, r),
+            Err(_) => {}
+        }
+    }
+    let _ = fs::remove_dir(dir);
 }
 
 /// The data roots under the app data dir: each child holding any of

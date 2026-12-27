@@ -15,10 +15,10 @@ use crate::app::events::make::Put;
 use crate::app::events::{EventAction, EventsNow, EventsView, Reading, words};
 use crate::app::world_tool::WorldTool;
 use crate::app::{Action, App};
-use crate::ui::game_script;
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::{bar, feedback};
+use crate::ui::screens::game_type;
 use crate::ui::shell::{Cell, Cx, Pane, Place, Status};
 
 /// The parts of the options bar: what a press puts in.
@@ -227,7 +227,7 @@ fn no_list(cx: &mut Cx<'_, '_>, now: &EventsNow, id: &str, room: [f32; 2]) {
 /// take the place of. The script's own page asks it too.
 fn ask(cx: &mut Cx<'_, '_>) {
     if cx.app.front_doc() == Some(crate::app::Doc::Map) {
-        game_script::replace_dialog(cx.ui, cx.app);
+        game_type::replace_dialog(cx.ui, cx.app);
     }
 }
 

@@ -42,6 +42,8 @@ pub enum Doc {
     SourceAsset(usize),
     /// A material of our own, by its number in `App::shader_graphs`.
     Material(u64),
+    /// A sound on the Sound screen, by its number in `App::mixes`.
+    Sound(u64),
 }
 
 /// A page of the window: what the strip offers and the body shows.

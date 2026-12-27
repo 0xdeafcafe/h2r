@@ -7,7 +7,6 @@ use scenario_edit::BlockKind;
 use crate::app::shell::Doc;
 use crate::app::shortcuts::Command;
 use crate::app::{Action, App, tag_api};
-use crate::theme;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::field::Combo;
@@ -17,6 +16,7 @@ use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::end_at;
 use crate::ui::kit::words::paragraph;
 use crate::ui::outliner;
+pub(super) use crate::ui::screens::parts::old;
 use crate::ui::shell::Cx;
 use crate::viewport::{ANGLE_STEPS, GRID_STEPS};
 
@@ -105,6 +105,9 @@ pub(super) fn selected(app: &App) -> Option<(String, String)> {
         let words = session.volumes().map(|v| v.caption(volume)).unwrap_or_default();
         return Some((words, "Trigger volume".to_owned()));
     }
+    if let Some(s) = session.selected_stood() {
+        return Some((s.name.clone(), "Structure".to_owned()));
+    }
     let all = session.selection();
     let &[(kind, index)] = all.as_slice() else {
         return (!all.is_empty()).then(|| (format!("{} selected", all.len()), String::new()));
@@ -143,15 +146,6 @@ pub(super) fn lines(ui: &Ui, icon: Icon, ink: [f32; 4], words: &str) {
 
 /// How many things are selected.
 pub(super) fn count(app: &App) -> usize {
-    app.session.selection().len().max(usize::from(app.session.selected_volume().is_some()))
-}
-
-/// Controls of the old panels, in a pane of `room` with the inset and the
-/// density they were laid out for.
-pub(super) fn old(ui: &Ui, id: &str, room: [f32; 2], body: impl FnOnce()) {
-    let _dense = theme::density(ui, theme::Density::Compact);
-    theme::inset_pane(ui, id, room, || {
-        let _face = theme::panel_face(ui);
-        body();
-    });
+    let one = app.session.selected_volume().is_some() || app.session.selected_stood().is_some();
+    app.session.selection().len().max(usize::from(one))
 }

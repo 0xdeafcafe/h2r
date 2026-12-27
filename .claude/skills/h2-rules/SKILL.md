@@ -238,6 +238,16 @@ error (`scenario: unknown field ...`) and every field is optional.
   `pickup` or `drop` of an objective sets or clears its carrier. A zone
   that living players of one team alone are inside is held by it, which
   is what `ticks_held(zone, team)` counts.
+- `expect` makes it a test: `{"scores": {"0": 3}, "teams": {"0": 3},
+  "ended": true, "calls": {"spawn_objective": 2}}`, each part optional.
+  A miss prints `FAIL <file>:<line>: player 0 scored 2, not 3` with the
+  line of the handler behind it, and the exit status is 1. With no
+  `expect`, a run with no script error passes (`rules::expect`).
+- Keep a script's scenarios in `scenarios/` beside it, named for it:
+  `my_mode_steal.json` is `my_mode.rules`'s. Studio's Game types screen
+  lists and runs those, the built-in's own for a built-in
+  (`rules::builtin::scenarios`), and compares a `.expected` printout
+  beside one.
 - Output: `tick N: K calls`, the final player rows (team, score, lives,
   alive), team scores, then `result:` one of `the round was still running`,
   `the script ended the round at tick T`, or `script error <kind> at tick
@@ -351,12 +361,13 @@ type>/<preset>` (`slayer/SWAT`). Full reference:
 
 ## Edit it in Studio, reload it into a game
 
-Studio's **Game type script** window (a tab in the bar) edits one `.rules` file with colouring, problems, completion,
-hover and the check report. **Open in ▾ VS Code** and **Zed** save it
+Studio's [Game types screen](../../../docs/apps/studio/design/game-types.md) edits one `.rules` file with colouring, problems, completion,
+hover, its options as fields, the check report, its scenarios (F9) and what the
+running game says of it. **Open in > VS Code** and **Zed** save it
 and open the file there at the cursor; Studio's own edits go to the file a
 second after typing stops. The extension's **H2: Reload Script in Game** and
 **H2: Run Scenario Test...** call Studio over its socket (`rules.reload
-{path}`, `rules.run`). **Open in editor** opens the file
+{path}`, `rules.run`). **Your editor** opens the file
 in VS Code or Zed when one has the rules extension (else `$VISUAL`,
 `$EDITOR`, `code`, `zed`, `open -t`); each save there comes back into
 Studio, and into the paired game while Reload on save is ticked. Agents drive the same state over the editor
@@ -365,10 +376,16 @@ socket (`h2 studio`, [docs/apps/studio/agent-api/agent-api.md](../../../docs/app
 ```sh
 h2 studio rules.open '{"starter":"slayer"}'      # or {"path":...} / {"source":...}
 h2 studio rules.set '{"source":"..."}'
-h2 studio rules.get                               # problems, check, reload state
+h2 studio rules.get                               # problems, check, reload state, what the game says
 h2 studio rules.save '{"path":"/tmp/mine.rules"}' # reloads too while reload on save is on
 h2 studio rules.reload '{"mode":"auto"}'          # answers {queued}; rules.get's reload has the game's answer
 h2 studio rules.run '{"scenario":"case.json"}'    # the open script over a scenario, as h2 rules run prints it
+h2 studio rules.options                           # its options, and the time of day it is played at
+h2 studio rules.option.set '{"name":"kill_points","value":2}'
+h2 studio rules.setting.set '{"name":"time_of_day","value":18}'  # null leaves it to the map
+h2 studio rules.scenarios.run                     # all of its scenarios, each miss with its line
+h2 studio rules.scenarios.keep '{"name":"first_go","seed":3}'    # a generated match, kept as one
+h2 studio rules.at '{"line":9,"col":14}'          # hover, completions, uses and fixes there
 h2 studio rules.external '{"editor":"code","launch":false}'  # its file and the command that opens it
 ```
 

@@ -4,7 +4,7 @@
 //! reload into the paired game (`rules.reload`, docs/formats/rules/rules-engine.md,
 //! "Reloading a running script").
 //!
-//! No toolkit here: `ui::game_script` draws it, the agent API's `rules.*`
+//! No toolkit here: `ui::screens::game_type` draws it, the agent API's `rules.*`
 //! (`api::game_script`) drives it, and tests read the pure helpers
 //! ([`spans`], [`problems`], [`byte_at`], [`position_at`],
 //! [`reload_params`], [`rank`], [`expand_snippet`], [`completion_choices`],
@@ -12,7 +12,9 @@
 //! [`occurrences`], [`hover_blocks`], and for "Open in VS Code", "Open
 //! in Zed" and "Open in editor" [`script_file_name`], [`external_path`],
 //! [`editor_launches_at`], [`launch_step`] and [`disk_change`]; and
-//! [`run_scenario`] for `rules.run`).
+//! [`run_scenario`] for `rules.run`). The script's options as a form are
+//! [`form`]'s, its scenarios [`cases`]'s, and what the game says of the
+//! script it plays [`said`]'s.
 //!
 //! Every change the editor makes to the text (a completion, a quick fix,
 //! a rename, the formatter, an open) is an [`Edit`]: the whole new text
@@ -20,7 +22,10 @@
 //! has the keyboard, so the window hands the edit to the widget's
 //! callback rather than writing `text` under it.
 
+pub mod cases;
+pub mod form;
 pub mod outline;
+pub mod said;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -257,7 +262,7 @@ pub struct RulesEditor {
     /// The uses of the name at the cursor, for their highlight: the text
     /// and cursor they are for, and the spans.
     marks: Option<(String, usize, Vec<Mark>)>,
-    /// The text widget was active last frame (`ui::game_script`).
+    /// The text widget was active last frame (`ui::screens::game_type`).
     pub typing: bool,
     /// Bring the window to the front next frame (set by every open).
     pub show: bool,
@@ -265,7 +270,7 @@ pub struct RulesEditor {
     /// `Doc::Rules`).
     pub opened: bool,
     /// The text area the window last drew: x, y, width and height in
-    /// points (`ui::game_script`). `None` before it is drawn.
+    /// points (`ui::screens::game_type`). `None` before it is drawn.
     pub drawn: Option<[f32; 4]>,
     /// The file "Open in editor" handed to an outside editor, polled for
     /// its changes ([`RulesEditor::poll_disk`]).
@@ -282,28 +287,26 @@ pub struct RulesEditor {
     /// that.
     pending: Option<(String, Instant)>,
     /// The tag paths a string completes with: the open map's, else the
-    /// stock list (`ui::game_script` sets it), and what they were built
+    /// stock list (`ui::screens::game_type` sets it), and what they were built
     /// from.
     pub tags: Option<(u64, Arc<ide::TagCatalog>)>,
-    /// The pane under the text: Problems, Check or Settings.
-    pub pane: Pane,
+    /// The pane of the script's screen to bring in front when it is next
+    /// drawn: "problems", "check".
+    pub ask_pane: Option<&'static str>,
     /// Scroll to the cursor's line when the text is next drawn (a jump).
     pub reveal: bool,
     /// What New, Open or a starter pick would put in place of a script
     /// with unsaved edits, waiting on Save, Discard or Cancel
     /// ([`App::rules_replace`]).
     pub replacing: Option<Replacement>,
+    /// The options and light settings changed from the Options pane, to undo.
+    pub form: form::Form,
+    /// The script's scenarios and their last runs.
+    pub cases: cases::Cases,
+    /// What the paired game says of the script it plays.
+    pub said: said::Said,
     /// Where the cursor was before each jump.
     jumps: Vec<usize>,
-}
-
-/// The pane under the script's text.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Pane {
-    #[default]
-    Problems,
-    Check,
-    Settings,
 }
 
 impl Default for RulesEditor {
@@ -336,10 +339,13 @@ impl Default for RulesEditor {
             sync_to_file: true,
             pending: None,
             tags: None,
-            pane: Pane::Problems,
+            ask_pane: None,
             reveal: false,
             jumps: Vec::new(),
             replacing: None,
+            form: form::Form::default(),
+            said: said::Said::default(),
+            cases: cases::Cases::default(),
         }
     }
 }
@@ -726,7 +732,7 @@ impl RulesEditor {
     }
 
     /// A built-in or example script, opened and not yet saved anywhere:
-    /// its Save writes a copy (`ui/game_script.rs`, **Save a copy**).
+    /// its Save writes a copy ([`App::rules_save_place`]).
     pub fn is_starter(&self) -> bool {
         self.path.is_none() && find_starter(&self.title).is_some()
     }
@@ -815,6 +821,17 @@ impl RulesEditor {
         position_at(&self.text, self.cursor)
     }
 
+    /// Completions at a byte, for one who is not typing there (`rules.at`).
+    pub fn completions_of(&self, byte: usize) -> Vec<ide::CompletionItem> {
+        self.completions_at(byte)
+    }
+
+    /// The quick fixes at a byte.
+    pub fn fixes_at(&self, byte: usize) -> Vec<ide::CodeAction> {
+        let at = position_at(&self.text, byte);
+        ide::actions(&self.text, Range { start: at, end: at })
+    }
+
     /// Completions at the cursor.
     pub fn completions(&self) -> Vec<ide::CompletionItem> {
         self.completions_at(self.cursor)
@@ -831,7 +848,12 @@ impl RulesEditor {
 
     /// The signature of the call around the cursor, as one line.
     pub fn signature(&self) -> Option<String> {
-        let help = ide::signature_help(&self.text, self.cursor_position())?;
+        self.signature_at(self.cursor)
+    }
+
+    /// The signature of the call around a byte, as one line.
+    pub fn signature_at(&self, byte: usize) -> Option<String> {
+        let help = ide::signature_help(&self.text, position_at(&self.text, byte))?;
         let sig = help.signatures.get(help.active_signature as usize)?;
         let param = sig.parameters.get(help.active_parameter as usize);
         Some(match param {
@@ -1759,12 +1781,14 @@ fn run_launches(launches: &[Launch], out: &Launched) {
     ));
 }
 
-/// What `rules.run` answers: whether the run ended without a script
-/// error, how it ended, and the printout `h2 rules run` prints
+/// What `rules.run` answers: whether the run passed (no script error, and
+/// all the scenario's `expect` asks for), how it ended, and the printout `h2 rules run` prints
 /// (`rules::scenario::RunResult::printout`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ScenarioRun {
     pub ok: bool,
+    /// What did not come out as the scenario expects, with its line.
+    pub misses: Vec<rules::expect::Miss>,
     pub outcome: String,
     pub text: String,
     pub ticks: usize,
@@ -1774,12 +1798,15 @@ pub struct ScenarioRun {
 /// Runs `src` over a scenario (`rules::scenario`'s JSON) on the fake
 /// game, as `h2 rules run` does.
 pub fn run_scenario(src: &str, scenario_json: &str, trace: bool) -> Result<ScenarioRun, String> {
-    let (ir, _) = rules::build(src).map_err(|e| format!("the script does not build: {e}"))?;
+    // The script first: a scenario is read against it.
+    rules::build(src).map_err(|e| format!("the script does not build: {e}"))?;
     let scenario: rules::scenario::Scenario =
         serde_json::from_str(scenario_json).map_err(|e| format!("scenario: {e}"))?;
-    let r = rules::scenario::run(ir, &scenario).map_err(|e| format!("the scenario did not run: {e}"))?;
+    let tested = rules::expect::test(src, &scenario)?;
+    let r = tested.run;
     Ok(ScenarioRun {
-        ok: r.script_error.is_none(),
+        ok: tested.misses.is_empty(),
+        misses: tested.misses,
         outcome: r.outcome(),
         text: r.printout(trace),
         ticks: r.ticks.len(),

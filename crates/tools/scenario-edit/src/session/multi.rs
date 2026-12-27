@@ -289,6 +289,21 @@ impl Session {
         self.world().0.iter().filter_map(|t| ray.triangle(&t.p)).min_by(f32::total_cmp)
     }
 
+    /// The way the surface at `at` faces, on the side the camera is.
+    pub fn facing_at(&self, at: Vec3) -> Vec3 {
+        geometry::facing(self.world().0, at, Some(self.camera().eye()))
+    }
+
+    /// Turn a new entry of `kind` onto the surface at `at`: a decal lies on
+    /// one, and nothing else does.
+    pub fn lay_on_surface(&self, kind: BlockKind, entry: &mut [u8], at: Vec3) {
+        if kind == BlockKind::Decals
+            && let Some(turn) = entry.get_mut(2..4)
+        {
+            turn.copy_from_slice(&tags::decal_rows::turn_onto(self.facing_at(at)).map(|b| b as u8));
+        }
+    }
+
     /// Add an entry at `at` (where the cursor met the level), as one undo
     /// step: a copy of `like`, or a new entry with the palette's first
     /// item. Selects and returns its index.
@@ -302,7 +317,8 @@ impl Session {
             return Err(Error::Refused(why));
         }
         let s = self.scenario().ok_or(Error::Save("no map is open"))?;
-        let entry = s.new_entry(kind, like, Some(at))?;
+        let mut entry = s.new_entry(kind, like, Some(at))?;
+        self.lay_on_surface(kind, &mut entry, at);
         let index = s.block(kind).len();
         let mut command = Command::add(kind, entry);
         command.label = format!("place {kind:?}");
@@ -436,6 +452,12 @@ impl Session {
             // A parented volume's frame is relative to an object.
             let volume = self.volumes()?.triggers.get(i).filter(|v| v.in_world())?;
             return Some((volume.frame.center()?, volume.frame.radius()));
+        }
+        if let Some(s) = self.selected_stood() {
+            if s.bounds.is_empty() {
+                return Some((s.position, 0.5));
+            }
+            return Some((s.point(s.bounds.center()), s.bounds.radius().max(0.5)));
         }
         let all = self.selection();
         let mut bounds = Bounds::EMPTY;

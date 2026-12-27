@@ -196,6 +196,9 @@ pub const GUEST_CALLS: &[u32] = &[
     guest_layout::points::VEHICLE_UNLOAD.base,
     addr::PLAYER_PLACE_NEAR,
     addr::SOUND_START_AT_MARKER,
+    placed::PACK_DIRECTION,
+    guest_layout::points::COLLISION_LOCATION.base,
+    guest_layout::points::SOUND_START_AT_POINT.base,
     addr::RECORDING_PLAYER,
     addr::UNIT_ADD_WEAPON,
     guest_layout::points::STRUCTURE_BSP_DEACTIVATE.base,
@@ -460,6 +463,9 @@ pub enum Call {
     /// Start the `snd!` tag `sound` at `unit`'s head marker
     /// (`audio.play`).
     Sound { unit: u32, sound: u32 },
+    /// Start the `snd!` tag `sound` at a point of the world (`audio.play`
+    /// with a `pos`).
+    SoundAt { sound: u32, at: [f32; 3] },
     /// Play recording `index` on `unit` with the player's `flags`
     /// (`recording.play`).
     Recording { unit: u32, index: u16, flags: u32 },
@@ -2022,6 +2028,15 @@ async fn run_call(
             }
             Ok(Ok(json!({ "instance": hex(instance), "unit": hex(unit) })))
         }
+        Call::SoundAt { sound, at } => {
+            let instance = placed::start_at_point(cx, sound, at).await?;
+            if instance == u32::MAX {
+                return Ok(Err(unavailable(format!(
+                    "the game started no sound from tag {sound:#010x} there (sound_start_at_point, 0x1895f0, answered none: too far from every player to hear, a tag with no permutation, or a full sound table)"
+                ))));
+            }
+            Ok(Ok(json!({ "instance": hex(instance) })))
+        }
         Call::Recording { unit, index, flags } => {
             if cx.read(|m| body_of(m, unit)).is_none() {
                 return Ok(Err(unavailable("the unit is gone (it died?)")));
@@ -2554,6 +2569,7 @@ pub(crate) fn variant_name_lookup_faults(m: &dyn GuestMemory) -> bool {
 }
 
 mod activation;
+pub mod placed;
 pub mod wake;
 pub use activation::reload_hook_points;
 pub(crate) use activation::install_reload_recovery;

@@ -6,7 +6,6 @@ use dear_imgui_rs::{Key, Ui};
 use super::{ask, no_list, try_tools};
 use crate::app::events::{EventAction, EventsNow, EventsView, Reading, make, words};
 use crate::app::{Action, Doc};
-use crate::ui::game_script;
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::field::{self, TextField};
 use crate::ui::kit::icon::Icon;
@@ -16,6 +15,7 @@ use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{Touch, end_at, mid, scroll};
 use crate::ui::kit::{bar, feedback, find, tabs};
+use crate::ui::screens::game_type;
 use crate::ui::shell::Cx;
 
 const VIEWS: [(&str, &str); 2] = [("List", "Every event as a row"), ("Script", "The same events as text. An edit in either shows in the other")];
@@ -38,7 +38,7 @@ impl List {
         let room = [w, (h - size::PANE_TOOLS).max(1.0)];
         if cx.app.events.view == EventsView::Script && now.reading != Reading::NoScript {
             let fonts = cx.studio.fonts();
-            game_script::text(cx.ui, cx.app, &fonts, room[1]);
+            game_type::text_alone(cx.ui, cx.app, &fonts, room[1]);
         } else if now.reading == Reading::Ready {
             self.rows(cx, now, room);
         } else {

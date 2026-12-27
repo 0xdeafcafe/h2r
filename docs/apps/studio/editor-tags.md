@@ -307,10 +307,8 @@ inspected map. See `app/disc_search.rs`, `app/disc_values.rs` and
 
 The inspector lists a tag's **data and resources** (`tag_api::resources`):
 every data reference (path, size, address) and raw pointer (path, file,
-offset, size). A bitmap previews its first image, decoded from the map
-and the shared caches as stored in the source (`App::tag_picture`; field
-edits not reflected); `App::tag_media` lists a bitmap's images or a
-sound's pitch ranges, permutations and chunks.
+offset, size). `App::tag_media` lists a bitmap's images or a sound's pitch
+ranges, permutations and chunks.
 
 ### Tag bundles
 
@@ -445,27 +443,20 @@ yet, a Stale band **Behind the draft** stands over the picture
 
 ### The windows and the panel
 
-`ui/tags.rs` draws the selected tag's fields, Export and Import, and the
-Bench's Bytes lens (`tags::hex`), which follows the selected row. `ui/disc.rs`
+`ui/screens/tag/` draws the selected tag's fields and, in their place, its
+bytes, which follow the selected row. `ui/disc.rs`
 reads the map's reference graph for the sheet's **Links** (**Uses** and
 **Used by**, each with its field). There is
 no panel of tags by type: browsing by type is the Library's Type filter
 ([frame.md](frame.md), "Content").
 A click on a row's label (or any of its widgets)
-selects it (`fields::PanelState::selected`). The window has three folding
-headers. **Field details** gives the label, description, type and unit,
-the value in the file with **Reset to file value** when it differs, when
-a change takes effect and why the field is read-only; under **Developer
-details** it gives the path for `tag.set`, the offset, address, bytes and
-evidence text. The bytes themselves are a structured hex editor: the
-field tree, the grid tinted by field and the inspector of typed values,
-sharing the selected row with Tag data ([bytes-lens.md](bytes-lens.md));
-**Field details** and **Data and resources** (the tag's data and
-resources, with a bitmap preview) fold below the inspector. `tag.bytes`
-and `tag.reset` are the window's bytes and its reset
-(`byte_map::bytes_json`, `tag_api::reset`).
+selects it (`fields::PanelState::selected`), and its tooltip says what the
+field is. **Bytes** shows the same field in the bytes the game reads, with
+what they read as and the tag's data and resources beside them
+([bytes-lens.md](bytes-lens.md)). `tag.bytes` and `tag.reset` give an agent
+the bytes and put a field back (`byte_map::bytes_json`, `tag_api::reset`).
 
-The file value, **Reset to file value** and the changed mark compare a
+What a changed field was and its changed mark compare a
 field with its own element's value in the file. `TagDoc` keeps where
 each element of a list changed by an insert, a removal, a copy or a grow
 lay in the file (`TagDoc::element_origin`), and each step's undo and

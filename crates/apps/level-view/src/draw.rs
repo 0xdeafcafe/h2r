@@ -143,7 +143,8 @@ pub fn run(ctx: &gfx::GfxContext, shared: &Arc<Shared>, pictures: &Pictures) {
         }
         // A level being read is about to change its picture.
         let ready = level.is_ready(&wanted);
-        let settled = ready && !level.is_reading() && settling.is_settled();
+        let reading = level.is_reading() || level.is_ground_reading();
+        let settled = ready && !reading && settling.is_settled();
         shared.say(wanted.serial, |s| {
             s.settled = settled;
             s.shown = level.shown();

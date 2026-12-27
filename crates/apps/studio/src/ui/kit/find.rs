@@ -411,7 +411,10 @@ pub(crate) fn window(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) -> 
         sys::igSetNextWindowSize(sys::ImVec2 { x: size[0], y: size[1] }, 1);
     }
     let modal = {
-        let _flat = [StyleVar::WindowPadding([0.0; 2]), StyleVar::WindowRounding(0.0), StyleVar::WindowBorderSize(0.0)].map(|v| ui.push_style_var(v));
+        // Three names, not an array: they are taken back last to first.
+        let _padding = ui.push_style_var(StyleVar::WindowPadding([0.0; 2]));
+        let _rounding = ui.push_style_var(StyleVar::WindowRounding(0.0));
+        let _border = ui.push_style_var(StyleVar::WindowBorderSize(0.0));
         let still = WindowFlags::NO_TITLE_BAR | WindowFlags::NO_RESIZE | WindowFlags::NO_MOVE | WindowFlags::NO_SAVED_SETTINGS;
         ui.begin_modal_popup_config(id).flags(still | WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE).begin()
     };

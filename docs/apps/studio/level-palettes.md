@@ -1,7 +1,7 @@
 # Palettes for filling a level
 
 Status: Partly built. The catalogue, its sorting, `h2 palettes list`, and the editor's calls (finding, favourites, last placed, "more like this", the brush) are built, and the World's Paint lists it ([ground.md](ground.md#paints-two-sides)); the full panel is not.
-Code: `crates/tools/level-palettes/src/sort.rs` (`sort`), `crates/tools/level-palettes/src/loose.rs` (`loose`), `crates/tools/level-palettes/src/catalogue.rs` (`Catalogue`), `crates/tools/level-palettes/src/maker.rs`, `crates/tools/level-palettes/src/browse.rs` (`Filter`, `Route`, `Catalogue::similar`), `crates/tools/level-palettes/src/shelf.rs` (`Shelf`), `crates/apps/studio/src/app/palettes.rs`, `crates/apps/studio/src/api/palettes.rs`, `crates/tools/level-read/src/palettes.rs` (`read`), `crates/apps/h2-tools/src/palettes_cmd.rs`. Tests: each module's own, on invented tags and meshes.
+Code: `crates/tools/level-palettes/src/sort.rs` (`sort`), `crates/tools/level-palettes/src/loose.rs` (`loose`), `crates/tools/level-palettes/src/catalogue.rs` (`Catalogue`), `crates/tools/level-palettes/src/maker.rs`, `crates/tools/level-palettes/src/browse.rs` (`Filter`, `Route`, `Catalogue::similar`), `crates/tools/level-palettes/src/shelf.rs` (`Shelf`), `crates/apps/studio/src/app/palettes.rs`, `crates/apps/studio/src/app/thing_pictures.rs`, `crates/apps/studio/src/api/palettes.rs`, `crates/tools/level-read/src/palettes.rs` (`read`), `crates/apps/h2-tools/src/palettes_cmd.rs`. Tests: each module's own, on invented tags and meshes.
 Switch: none.
 
 A palette holds the things a level is filled with: rocks, trees, animals,
@@ -161,7 +161,7 @@ id. An id the disc's catalogue lacks is named, not dropped.
 | `here` | The level holds the tag |
 | `bring` | Another map holds it: it comes in with everything it reaches |
 | `structure` | A level's own rock: it is built into the ground from its recipe ([editor-scenario.md](editor-scenario.md#rocks)) |
-| `no` | A decal, which has to face out of its surface, or a piece of a level's ground |
+| `no` | A piece of a level's ground |
 
 A decorator set is laid as [plants](editor-scenario.md#plants).
 
@@ -187,6 +187,30 @@ the default disc: the first with the shared map on it. A map on its own, or a
 folder of someone's maps, is not read. What does not decode is named in the
 Console, and the rest is kept.
 
+### Pictures
+
+The Library's Pieces and Place show a thing by the same picture as Paint does.
+Paint shows the things of a palette as tiles: a picture, the name, and the
+level it is from. Its second view is a list of the same words. A thing with no
+picture (a sound, or a tag that does not read) has its palette's icon.
+
+| Thing | Its picture |
+|---|---|
+| An object tag | Its model at rest, from the front and a little above. Parts that are seen through are left out, but for leaves, which are cut out by their alpha |
+| A level's own rock or plant | Its faces where it first stands (`level_read::sight`) |
+| A ground cover or a decal | The bitmap it is drawn with, whole |
+| A material of the ground ([ground.md](ground.md#paints-two-sides)) | A quarter of the square the game repeats |
+
+`App::thing_picture` and `App::material_picture` ask for one
+(`crates/apps/studio/src/app/thing_pictures.rs`). A worker reads it off the
+disc, draws it on the CPU and keeps it in `<cache>/studio/thing-pictures`,
+under a name made from the disc and the thing, so each is made once. Six wait
+at most, and only what is on screen is asked for. The worker keeps the map and
+the level it read last. Tests draw invented triangles
+(`app::thing_pictures`).
+
+### The calls
+
 | Agent call | What it does |
 |---|---|
 | `palettes.list` `{palette?, look?, map?, text?, offset?, limit?}` | A page of entries, and how many every palette has under the same look, map and words. `unsorted` is asked for as a palette |
@@ -196,11 +220,10 @@ Console, and the rest is kept.
 | `palettes.read` | Reads the disc again, for another disc or another version's catalogue |
 
 Each entry has what a tile shows (name, kind, size, who made it, whether it
-moves and collides, its maps) and its `route`. Its `id` is what
-`place.scatter` takes as an item's `tag`
-([editor-scenario.md](editor-scenario.md), "The brush" and "From another
-map"). A level's own rock is refused there by name: it is a structure, and the
-editor has no call that adds one.
+moves and collides, its maps and the level it is from) and its `route`. Its
+`id` is what `place.scatter` takes as an item's `tag`
+([editor-scenario.md](editor-scenario.md), "The brush", "From another map" and
+"Rocks").
 
 Favourites and the last placed belong to the person, for every level, in
 `<data>/studio/palette-shelf.json`. Every scatter, brush stroke and settled
@@ -234,3 +257,5 @@ command then fails after printing the rest.
   its body in place is not told apart.
 - A decorator set is one entry under what most of its shaders are, though its
   variants can differ.
+- No picture has been drawn off a real disc yet: how the things look small, and
+  how long the first tiles of a level take, have not been seen.

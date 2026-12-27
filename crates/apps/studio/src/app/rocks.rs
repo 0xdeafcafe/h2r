@@ -86,6 +86,11 @@ impl Rocks {
     }
 
     /// Where each that waits is, and how far it reaches.
+    /// The build that takes them in was asked for, or runs.
+    pub(super) fn asked_for(&self) -> bool {
+        self.wanted || self.building.is_some()
+    }
+
     pub(crate) fn marks(&self) -> impl Iterator<Item = (Vec3, f32)> {
         let laid = self.strokes.iter().flat_map(|s| &s.laid);
         laid.filter_map(|l| Some((l.at, self.known.get(l.rock)?.radius)))
@@ -262,10 +267,20 @@ impl App {
         })?;
         self.bake_when_built();
         self.session.hold(Some(BUILDING));
-        let seen = Seen { package: name, camera: *self.session.camera(), selected: self.session.selection() };
-        let rocks = &mut self.place_tools.rocks;
-        (rocks.building, rocks.seen) = (Some(strokes), Some(seen));
+        self.keep_view(&name);
+        self.place_tools.rocks.building = Some(strokes);
         Ok(())
+    }
+
+    /// `package` opens again after a build, looked at as now.
+    pub(super) fn keep_view(&mut self, package: &str) {
+        let seen = Seen { package: package.to_owned(), camera: *self.session.camera(), selected: self.session.selection() };
+        self.place_tools.rocks.seen = Some(seen);
+    }
+
+    /// The build came to nothing: the level is still open.
+    pub(super) fn drop_view(&mut self) {
+        self.place_tools.rocks.seen = None;
     }
 
     /// The build is over. The rocks that went in wait no more; with one that

@@ -4,6 +4,7 @@
 //! geometry, and the run tools. The session remembers one choice per level.
 //! A tag's editor is not among them: a tag opens in the one editor,
 //! whichever home it was found in.
+use super::world_tool::WorldTool;
 use super::{Action, App, Doc};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -93,6 +94,18 @@ impl LevelTab {
         })
     }
 
+    /// The tab a World tool stands for, which the picture's overlays still
+    /// ask for.
+    pub fn of_tool(tool: WorldTool) -> Self {
+        match tool {
+            WorldTool::Sky => Self::Environment,
+            WorldTool::Light => Self::Lighting,
+            WorldTool::Squad => Self::Encounters,
+            WorldTool::Geometry => Self::Geometry,
+            _ => Self::Outliner,
+        }
+    }
+
     /// A tab by its id or its label, case aside.
     pub fn parse(text: &str) -> Option<Self> {
         Self::ALL
@@ -148,6 +161,24 @@ impl App {
         true
     }
 
+    /// `tool` was taken after `was`. The Sky's, the Light's, the Squad's and the
+    /// Geometry tool's tabs come and go with them, so nothing that reads the
+    /// tab later takes the tool before it again. A tab of the old panel's
+    /// (Playtest, Siege) stays in front.
+    pub(super) fn tab_with_tool(&mut self, was: WorldTool, tool: WorldTool) {
+        let (Some(key), Some(now)) = (self.level_tab_key(), self.level_tab()) else {
+            return;
+        };
+        let tab = LevelTab::of_tool(tool);
+        if tab == now || (tab == LevelTab::Outliner && now != LevelTab::of_tool(was)) {
+            return;
+        }
+        if tab == LevelTab::Geometry {
+            self.frame.level_tab_before = Some(now);
+        }
+        self.frame.level_tabs.insert(key, tab);
+    }
+
     /// Done and Esc in the BSP editor (the Geometry tool): back to the tool
     /// that was in front before it, else the Outliner. The camera, the
     /// open areas and their edits stay as they are.
@@ -168,7 +199,10 @@ impl App {
 /// The tool Done and Esc return to from Geometry: the one before it, else
 /// the Outliner.
 pub(crate) fn leave_target(before: Option<LevelTab>) -> LevelTab {
-    before.filter(|t| *t != LevelTab::Geometry).unwrap_or(LevelTab::Outliner)
+    // The rest go with a tool of the World's, which would come into the
+    // hand again in place of the one that was asked for.
+    let own = |t: &LevelTab| matches!(t, LevelTab::Geometry | LevelTab::Environment | LevelTab::Lighting | LevelTab::Encounters);
+    before.filter(|t| !own(t)).unwrap_or(LevelTab::Outliner)
 }
 
 #[cfg(test)]
@@ -179,8 +213,10 @@ mod exit_tests {
     /// Done and Esc go back to the tool before Geometry, else the Outliner.
     #[test]
     fn leaving_geometry_returns_to_the_tool_before_it() {
-        assert_eq!(leave_target(Some(LevelTab::Environment)), LevelTab::Environment);
-        assert_eq!(leave_target(Some(LevelTab::Geometry)), LevelTab::Outliner);
+        assert_eq!(leave_target(Some(LevelTab::Firefight)), LevelTab::Firefight);
+        for own in [LevelTab::Geometry, LevelTab::Environment, LevelTab::Lighting, LevelTab::Encounters] {
+            assert_eq!(leave_target(Some(own)), LevelTab::Outliner, "{own:?} is a tool's own");
+        }
         assert_eq!(leave_target(None), LevelTab::Outliner);
     }
 

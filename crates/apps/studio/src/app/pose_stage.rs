@@ -49,7 +49,7 @@ use scenario_edit::render::lock;
 
 use super::App;
 use super::anim::PoseModel;
-use super::pose::Character;
+use super::pose::{Character, RigBench};
 use super::pose_backdrop_gpu::{self as backdrop, Behind, Scene};
 use super::pose_background::{self as bg, Background, Kind};
 use super::pose_level::{LEVEL_FAR, PoseLevel, cut_near, level_load, level_point, level_view};
@@ -333,11 +333,23 @@ pub(crate) struct GameStage {
     spot_light: Option<([f32; 3], [f32; 3])>,
 }
 
+/// Why the game's renderer cannot draw him with bones his file has not.
+fn new_bones(app: &App, c: &Character) -> Option<Route> {
+    let why = "the game's picture is of the bones in the map: these are edited";
+    app.bones_rebuilt(c.graph).then(|| Route::Preview(why.to_owned()))
+}
+
 impl GameStage {
     /// The route for character `c` of `app`'s shown map: its load started
     /// (off the UI thread) when the character or the map changed, then
     /// polled.
     pub(crate) fn route(&mut self, app: &App, c: &Character, ctx: &gfx::GfxContext) -> Route {
+        // At rest he looks the same on any bones.
+        if app.pose.bench == RigBench::Pose
+            && let Some(preview) = new_bones(app, c)
+        {
+            return preview;
+        }
         let key = (c.map.clone(), c.object);
         if self.key.as_ref() != Some(&key) {
             self.key = Some(key);
@@ -354,6 +366,9 @@ impl GameStage {
     /// [`Self::route`] waiting for the load: `pose.render`'s one-shot
     /// picture loads on the calling thread.
     pub(crate) fn route_now(&mut self, app: &App, c: &Character, ctx: &gfx::GfxContext) -> Route {
+        if let Some(preview) = new_bones(app, c) {
+            return preview;
+        }
         let key = (c.map.clone(), c.object);
         if self.key.as_ref() != Some(&key) || !matches!(self.load, Some(Loading::Done(_))) {
             self.key = Some(key);

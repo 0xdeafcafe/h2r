@@ -4,21 +4,26 @@
 //! the tool in hand ([`hand::Hand`]).
 
 mod arrange;
+mod building;
 mod events;
+mod geometry;
 mod ground;
 mod hand;
-mod land;
-mod level;
+pub(super) mod land;
+mod lay;
+pub(super) mod level;
 mod nature;
 mod old;
 mod paint;
-mod parts;
+pub(super) mod parts;
 pub(in crate::ui) mod pieces;
 mod place;
 mod properties;
+mod sky;
 mod squads;
 mod structures;
-mod view;
+mod swatch;
+pub(super) mod view;
 mod water;
 
 use crate::app::interact::{Payload, Target};
@@ -70,6 +75,9 @@ pub(super) struct World {
     bring: Option<&'static str>,
     /// The old tool, or the block-out part, that was in front last frame.
     old: bool,
+    /// The piece carried over the picture last frame: its model stands under
+    /// the pointer.
+    carried: Option<String>,
     properties: Properties,
 }
 
@@ -77,7 +85,7 @@ impl Default for World {
     fn default() -> Self {
         let mut hands = hand::all();
         hands.sort_by_key(|h| h.tool());
-        Self { hands, held: WorldTool::Select, op: GizmoOp::Translate, bring: None, old: false, properties: Properties::default() }
+        Self { hands, held: WorldTool::Select, op: GizmoOp::Translate, bring: None, old: false, carried: None, properties: Properties::default() }
     }
 }
 
@@ -148,7 +156,7 @@ impl World {
             self.hands[now].taken(cx);
             // The Sky's, the Light's and the Squad's tabs go with their tool.
             // One of the old panel's tools stays in front.
-            let (left, tab) = (nature::tab_of(was), nature::tab_of(tool));
+            let (left, tab) = (LevelTab::of_tool(was), LevelTab::of_tool(tool));
             if tab != left && (tab != LevelTab::Outliner || cx.app.level_tab() == Some(left)) {
                 cx.app.choose_level_tab(tab);
             }
@@ -157,6 +165,7 @@ impl World {
             crate::perf::keep_drawing("world tool");
         }
         self.op = cx.studio.viewport.op;
+        place::coming(cx, self.carried.take());
         let now = self.at(tool);
         self.hands[now].frame(cx);
     }
@@ -179,12 +188,15 @@ impl World {
             Some(LevelTab::Environment) => Some(WorldTool::Sky),
             Some(LevelTab::Lighting) => Some(WorldTool::Light),
             Some(LevelTab::Encounters) => Some(WorldTool::Squad),
+            Some(LevelTab::Geometry) => Some(WorldTool::Geometry),
             _ => None,
         };
         if let Some(tool) = tool.filter(|tool| *tool != self.held)
             && let Err(why) = cx.app.take_world_tool(tool)
         {
             cx.app.info(why);
+            // Said once: the tab does not ask for it again.
+            cx.app.choose_level_tab(LevelTab::Outliner);
         }
         let old = old::holds(cx.app);
         if old && !self.old {
@@ -194,23 +206,31 @@ impl World {
     }
 
     /// Something of the window is carried over the picture.
-    fn landing(&self, cx: &mut Cx<'_, '_>, a: [f32; 2], b: [f32; 2]) {
+    fn landing(&mut self, cx: &mut Cx<'_, '_>, a: [f32; 2], b: [f32; 2]) {
         if !drag::carrying() {
             return;
         }
         let app = &*cx.app;
         let at = cx.studio.viewport.under.as_ref().and_then(|ray| app.session.surface_hit_visible(ray, &app.layers));
+        let over = &mut self.carried;
         let dropped = drag::land(cx.ui, a, b, |carried| {
             let load = load(&carried.what)?;
             let Some(at) = at else { return Some(Err("Drop it on the ground or a wall".to_owned())) };
             Some(match load {
-                Load::Tag(payload) => app.drop_check(&payload, &Target::Viewport { at }),
+                Load::Tag(payload) => {
+                    let said = app.drop_check(&payload, &Target::Viewport { at });
+                    if let (Ok(_), Payload::Tag(asset)) = (&said, payload) {
+                        *over = Some(asset);
+                    }
+                    said
+                }
                 Load::Copy(kind, _) => match app.session.add_refusal(kind) {
                     Some(why) => Err(why.to_owned()),
                     None => Ok("Puts a copy here".to_owned()),
                 },
-                Load::Structure(_) => match app.replace_structure_off() {
+                Load::Structure(_) => match app.structures_off() {
                     Some(why) => Err(why.to_owned()),
+                    None if app.structures_unsaved() => Ok("Stands it here. The map is built with it once it is saved".to_owned()),
                     None => Ok("Stands it here and builds the map again".to_owned()),
                 },
             })
@@ -293,7 +313,11 @@ impl Screen for World {
         if let Some((name, facts)) = self.hand(cx.app).facts(cx.app) {
             bar::facts(ui, [x + space::WORD, y + h - space::WORD], w - 2.0 * space::WORD, &name, &facts);
         }
-        self.bake_ask(cx, [x + space::WORD, y + space::WORD]);
+        let corner = [x + space::WORD, y + space::WORD];
+        if !structures::ask(cx, corner) {
+            self.bake_ask(cx, corner);
+        }
+        structures::settle(cx);
         theme::settle_cursor(ui);
     }
 

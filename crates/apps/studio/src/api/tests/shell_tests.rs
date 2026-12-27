@@ -1065,7 +1065,7 @@ fn shell_open_page_opens_each_page_once_and_close_gives_the_front_back() {
 /// `shell.command` is the bar's Enter (docs/apps/studio/studio-chat.md,
 /// "One bar"): a row that names the text runs and says which; anything
 /// else goes to the Chat's session, named first when there is none, and
-/// opens the Agent panel. The Chat's own socket may not use it.
+/// opens the Chat. The Chat's own socket may not use it.
 #[test]
 fn shell_command_runs_a_match_and_sends_anything_else_to_the_agent() {
     use crate::app::chat_session::{ChatLink, SendState};
@@ -1091,7 +1091,7 @@ fn shell_command_runs_a_match_and_sends_anything_else_to_the_agent() {
     assert_eq!(sent["sent"]["panel"], "agent");
     assert!(sent.get("ran").is_none());
     assert_eq!(app.chat_session(), Some(session.as_str()));
-    assert_eq!(app.command_panel.as_deref(), Some("chat"), "the Agent panel opens");
+    assert_eq!(app.command_panel.as_deref(), Some("chat"), "the Chat opens");
     let last = app.chat_sent.clone().unwrap();
     assert_eq!((last.text.as_str(), last.state), (text, SendState::Queued));
     // The next goes to the same session, after the first.

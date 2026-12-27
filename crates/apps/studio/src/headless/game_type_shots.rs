@@ -1,4 +1,4 @@
-//! Game content and the game type page (its head on each lens, the
+//! Game content and the game type screen (each of its lenses, the
 //! Presets lens's form and its long-choice picker open, Firefight's Map
 //! setup), Skulls and Campaigns (fresh and in use, Add mission's picker
 //! open; docs/apps/studio/game-setup.md),
@@ -73,7 +73,6 @@ fn shot(h: &mut Headless, app: &mut App, name: &str, window: &str, mouse: Option
     let mine = |w: &str| w.contains(window);
     let (items, windows) = (h.scene.items.clone(), h.scene.windows.clone());
     let mut found: Vec<String> = crate::ui::controls::check(&items, &h.controls).into_iter().filter(|f| mine(f.as_str())).collect();
-    found.extend(crate::ui::controls::check_chips(&h.chips));
     found.extend(crate::ui::controls::check_id_conflicts(&std::mem::take(&mut h.id_conflicts)));
     let widths = super::gate::text_widths(h, items.iter());
     found.extend(
@@ -145,10 +144,10 @@ fn game_content_and_the_presets_lens_draw_on_real_data() {
         let id = app.game_content_rows().into_iter().find(|r| r.title == "Team Rush").expect("Team Rush is listed").id;
         app.game_content_open(&id, crate::app::game_setup::game_content::RowAction::Open, Some(Lens::Presets), true).unwrap();
         app.preset_apply(PresetEdit::Select("Long rush".into())).unwrap();
-        written.push(shot(&mut h, &mut app, "presets", "rules-script", None));
+        written.push(shot(&mut h, &mut app, "presets", "screen-game-type", None));
         // Changed: only the five values Long rush sets.
         click(&mut h, &mut app, "preset-show-1");
-        written.push(shot(&mut h, &mut app, "presets-changed", "rules-script", None));
+        written.push(shot(&mut h, &mut app, "presets-changed", "screen-game-type", None));
         click(&mut h, &mut app, "preset-show-0");
         // The starting weapon's menu, open: the names the script writes.
         // The form scrolls down to it first.
@@ -157,7 +156,7 @@ fn game_content_and_the_presets_lens_draw_on_real_data() {
         h.mouse([(form[0] + form[2]) * 0.5, (form[1] + form[3]) * 0.5], false);
         h.step(&mut app, &Step::Wheel(-30.0)).unwrap();
         // The vehicle and weapon menus, each showing its value by name.
-        written.push(shot(&mut h, &mut app, "presets-vehicles", "rules-script", None));
+        written.push(shot(&mut h, &mut app, "presets-vehicles", "screen-game-type", None));
         h.frames(&mut app, 2).unwrap();
         let weapon = item_at(&h, "preset-set-89").expect("the starting weapon is drawn");
         let at = [(weapon[0] + weapon[2]) * 0.5, (weapon[1] + weapon[3]) * 0.5];
@@ -165,7 +164,7 @@ fn game_content_and_the_presets_lens_draw_on_real_data() {
         h.frames(&mut app, 1).unwrap();
         h.mouse(at, false);
         h.frames(&mut app, 2).unwrap();
-        written.push(shot(&mut h, &mut app, "presets-menu", "rules-script", None));
+        written.push(shot(&mut h, &mut app, "presets-menu", "screen-game-type", None));
         // Escape closes the picker with nothing picked.
         h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
         h.frames(&mut app, 2).unwrap();
@@ -173,32 +172,32 @@ fn game_content_and_the_presets_lens_draw_on_real_data() {
         h.mouse([(form[0] + form[2]) * 0.5, (form[1] + form[3]) * 0.5], false);
         h.step(&mut app, &Step::Wheel(30.0)).unwrap();
         h.mouse([-1.0e4, -1.0e4], false);
-        // The same game type on its Rules and Map setup lenses: one head.
+        // The same game type on its Rules and Map setup lenses.
         app.game_type_lens(Lens::Rules);
-        written.push(shot(&mut h, &mut app, "rules-head", "rules-script", None));
+        written.push(shot(&mut h, &mut app, "rules-head", "screen-game-type", None));
         app.game_type_lens(Lens::MapSetup);
-        written.push(shot(&mut h, &mut app, "map-setup-head", "rules-script", None));
+        written.push(shot(&mut h, &mut app, "map-setup-head", "screen-game-type", None));
         app.game_type_lens(Lens::Presets);
-        // A preset name at the 31-character cap in the list and the head.
+        // A preset name at the 31-character cap in the list and over the form.
         app.preset_apply(PresetEdit::Rename("Twenty-minute rush, magnum only".into())).unwrap();
-        written.push(shot(&mut h, &mut app, "presets-long-name", "rules-script", None));
+        written.push(shot(&mut h, &mut app, "presets-long-name", "screen-game-type", None));
         // The long-named game type has no presets.
         let id = app.game_content_rows().into_iter().find(|r| r.title == LONG).expect("the long name is listed").id;
         app.game_content_open(&id, crate::app::game_setup::game_content::RowAction::Open, Some(Lens::Presets), true).unwrap();
-        written.push(shot(&mut h, &mut app, "presets-empty", "rules-script", None));
+        written.push(shot(&mut h, &mut app, "presets-empty", "screen-game-type", None));
         // The broken one says why and offers the Rules lens.
         let id = app.game_content_rows().into_iter().find(|r| r.title == "Broken rush").expect("the broken one is listed").id;
         app.game_content_open(&id, crate::app::game_setup::game_content::RowAction::Open, Some(Lens::Presets), true).unwrap();
-        written.push(shot(&mut h, &mut app, "presets-error", "rules-script", None));
+        written.push(shot(&mut h, &mut app, "presets-error", "screen-game-type", None));
         // Slayer, built in, with a preset of its own.
         app.game_type_open("Slayer (built in)", None, Lens::Presets, true).unwrap();
         let text = format!("{}\npreset \"Pro\" {{\n    about \"Fifty kills.\"\n    score_limit = 50\n}}\n", app.rules.text.trim_end());
         app.rules.set_text(text);
-        written.push(shot(&mut h, &mut app, "presets-slayer", "rules-script", None));
+        written.push(shot(&mut h, &mut app, "presets-slayer", "screen-game-type", None));
         // Firefight's Map setup, the lens only a map mode is offered, with
         // no level open.
         app.game_content_open("firefight", crate::app::game_setup::game_content::RowAction::MapSetup, None, true).unwrap();
-        written.push(shot(&mut h, &mut app, "map-setup-firefight", "rules-script", None));
+        written.push(shot(&mut h, &mut app, "map-setup-firefight", "screen-game-type", None));
 
         // Skulls and Campaigns: each fresh, then in use.
         for page in ["skulls", "campaigns"] {

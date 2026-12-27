@@ -64,7 +64,7 @@ fn redraw(ui: &Ui, app: &mut App, tag: TagId, gpu: &mut Gpu<'_>, pictures: &mut 
     let state = app.model_view.state.clone();
     let lit = app.lit();
     let key = format!(
-        "{tag:?}|{}|{}|{lit}|{:?}|{:?}|{:?}|{:?}|{}|{:?}|{:?}|{}|{size:?}",
+        "{tag:?}|{}|{}|{lit}|{:?}|{:?}|{:?}|{:?}|{}|{:?}|{:?}|{}|{}|{size:?}",
         app.shown_tags().rev(),
         app.model_view_revision(),
         state.variant,
@@ -75,6 +75,7 @@ fn redraw(ui: &Ui, app: &mut App, tag: TagId, gpu: &mut Gpu<'_>, pictures: &mut 
         state.shading,
         state.orbit,
         state.root_motion,
+        state.fitted,
     );
     if st.shown.as_ref().map(|(k, _)| k) != Some(&key) {
         st.forget(gpu, pictures);

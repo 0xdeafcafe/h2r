@@ -298,7 +298,9 @@ fn placed_decals_name_their_palette_entry() {
     assert_eq!(placed.len(), 2);
     assert_eq!(placed[0].decal, TagId(0xe600_0006));
     assert_eq!(placed[0].position, [1.0, 2.0, 3.0]);
-    assert_eq!(placed[0].normal(), [1.0, 0.0, 0.0]);
+    assert_eq!(placed[0].normal(), [-1.0, 0.0, 0.0], "it points into the surface");
+    let floor = Placed { pitch: -127, ..placed[0].clone() };
+    assert!((floor.normal()[2] - 1.0).abs() < 1e-6);
     assert_eq!(placed[1].decal, TagId::NULL, "past the palette");
 }
 

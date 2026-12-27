@@ -1,7 +1,7 @@
 # BSP surgery: snip a piece of the level, move it or copy it
 
-Status: Partly built. Saving a snipped instance (slice 6) is not built.
-Code: `crates/tools/mesh-edit/src/seal.rs` (`seal`, `Seal::added_since`), `crates/tools/mesh-edit/src/connected.rs` (`connected_faces`, `lasso_faces`), `crates/tools/mesh-edit/src/ops/snip.rs` (`MeshOp::Snip`, `SnipTo`, `Mesh::piece`, `Mesh::snip_rim`), `crates/tools/geometry-edit/src/surgery.rs` (`GeometrySession::sealed`, `apply_sealed`, `snip`, `place`, `Placement`), `crates/apps/studio/src/app/bsp_surgery.rs` (`SurgeryAction`, `Modeling::seal_status`), `crates/apps/studio/src/ui/bsp_edit.rs` (`surgery_rows`), `crates/apps/studio/src/viewport/mesh_tool.rs` (`mesh_overlay`, `about_pivot`), `crates/apps/studio/src/api/bsp_mesh.rs`. Tests: `mesh_edit::seal::tests`, `mesh_edit::connected::tests`, `mesh_edit::ops::snip::tests`, `geometry_edit::session::surgery::tests`, `app::bsp_surgery::tests`, `api::tests::bsp_mesh_tests`.
+Status: Partly built. A snipped instance saves as part of the room it was cut from; saving it as Halo 2's own instanced geometry (slice 6) is not built.
+Code: `crates/tools/mesh-edit/src/seal.rs` (`seal`, `Seal::added_since`), `crates/tools/mesh-edit/src/connected.rs` (`connected_faces`, `lasso_faces`), `crates/tools/mesh-edit/src/ops/snip.rs` (`MeshOp::Snip`, `SnipTo`, `Mesh::piece`, `Mesh::snip_rim`), `crates/tools/geometry-edit/src/surgery.rs` (`GeometrySession::sealed`, `apply_sealed`, `snip`, `place`, `settle_pieces`, `Placement`), `crates/tools/mesh-edit/src/ops/add.rs` (`MeshOp::AddPiece`, `Mesh::as_piece`), `crates/apps/studio/src/app/bsp_surgery.rs` (`SurgeryAction`, `Modeling::seal_status`), `crates/apps/studio/src/ui/screens/world/geometry/form.rs` (`piece`), `crates/apps/studio/src/viewport/mesh_tool.rs` (`mesh_overlay`, `about_pivot`), `crates/apps/studio/src/api/bsp_mesh.rs`. Tests: `mesh_edit::seal::tests`, `mesh_edit::connected::tests`, `mesh_edit::ops::snip::tests`, `geometry_edit::session::surgery::tests`, `app::bsp_surgery::tests`, `api::tests::bsp_mesh_tests`.
 Switch: none.
 
 Surgery takes a piece of the structure BSP (a tree, a rock, a pillar) off
@@ -33,7 +33,8 @@ every step ─► GeometrySession::apply_sealed
                ─► anything added? REFUSED, edges kept (surgery_refusal)
                ─► GeometrySession::apply: one undo step, collision in step
                   (level BSP, portals, pathfinding rebuilt; a refusal refuses)
-Save ─► the existing geometry patch; refused while a snipped instance is unsaved
+Save ─► settle_pieces ─► every placement as faces of its room
+     ─► the existing geometry patch
 ```
 
 ### Selection
@@ -42,7 +43,7 @@ Save ─► the existing geometry patch; refused while a snipped instance is uns
 |---|---|---|
 | Select connected | from the selected faces over shared edges; stops at a crease whose faces turn more than **stop angle** (default 60 degrees, off: never), by default only a concave one (a valley, where a prop meets the ground; the prop's own convex edges never stop it), and with **Stop at material** where the material changes | `connected::connected_faces` |
 | Box | faces with every corner inside a world box | `bsp_mesh::box_ids` |
-| Lasso | with **Lasso** picked in the Surgery rows (`Surgery::drag`), a left-drag in the World draws a polygon and takes the elements of the select mode drawn inside it, an edge or a face by all its corners; Ctrl adds, Escape drops the stroke. The API takes the polygon's points in a plane in front of an eye | `viewport/mesh_tool.rs` (`mesh_input`), `app::mesh_tool::shape_ids`; `connected::lasso_faces` |
+| Lasso | with **Lasso** in hand (`WholeTools::select`), a left-drag in the World draws a polygon and takes the elements of the select mode drawn inside it, an edge or a face by all its corners; Ctrl adds, Escape drops the stroke. The API takes the polygon's points in a plane in front of an eye | `viewport/mesh_tool.rs` (`mesh_input`), `app::mesh_tool::shape_ids`; `connected::lasso_faces` |
 
 Each ends as one `MeshOp::Select`, so the op log replays it.
 
@@ -119,6 +120,25 @@ piece may have a cap across what used to be a doorway.
 a placement stays rigid with one scale (`Placement::moved` refuses shear,
 stretch and mirror).
 
+### Set into the level
+
+A save writes no instance of its own. `GeometrySession::settle_pieces`
+first puts each placement into the cluster its piece was cut from, as one
+undo step: `Mesh::as_piece` gives the piece's faces where the placement
+stands, `MeshOp::AddPiece` adds them with their materials, draw parts and
+texture coordinates.
+
+| Part | Rule |
+|---|---|
+| Foot | flat in a face, it is stitched into it as a moved piece's is; anywhere else the piece stays a closed shell |
+| Seal, collision | as every surgery step: the level stays sealed and its collision is rebuilt, or nothing changes and the edges are drawn |
+| Room | the one the piece was cut from, wherever it stands: a face stays in its cluster ([bsp-editing.md](bsp-editing.md)) |
+| Reopened | the piece is faces of its room and no placed piece; **Take the rest of the piece** picks it |
+| Copies | each is written out in full, and counts against the room's 65,535 corners |
+
+`bsp.mesh.settle` and **Set them into the level** do it without a save. A
+save the format or the switch refuses leaves the placed pieces as they were.
+
 ### Join two copies
 
 `bsp.mesh.sealed` lists the generated `caps` of each definition in index
@@ -162,8 +182,9 @@ and a wall meeting a floor puts three faces on one edge
 `Seal::added_since(before, allowed)` names every open edge `before` did
 not have (by position), and, when there are more non-manifold edges than
 `before` plus `allowed` (a copied piece's own), the new ones. A step with
-anything added is refused. The tool reads **Sealed** with no open and no
-non-manifold edge, else the counts.
+anything added is refused. The tool says **Sealed** until an edit opens an
+edge ([bsp-editing.md](bsp-editing.md#whether-the-game-takes-it));
+`bsp.mesh.sealed` counts the file's own as well.
 
 ### Undo, save, light, collision
 
@@ -171,7 +192,7 @@ non-manifold edge, else the counts.
 |---|---|
 | Undo | one step per surgery: the cluster's mesh, its rebuilt level and the snipped definitions are in one undo state |
 | Save, in structure | the cluster's grown raw write through the existing geometry patch (`geometry_map`, `put_map_patch`) |
-| Save, to instance | refused by name (`SNIPPED_SAVE_REFUSAL`) until slice 6 grows the definition and placement blocks |
+| Save, to instance | the pieces are [set into the level](#set-into-the-level) first; `GeometrySession::changes` refuses by name (`SNIPPED_SAVE_REFUSAL`) while one is not |
 | Lightmap | caps, rings and moved faces are flagged stale: "Needs rebake" ([bsp-editing.md](bsp-editing.md) "Lightmaps") |
 | Collision | the cluster's level BSP, portals and pathfinding rebuild in step (`stroke_collision`); a rebuild the compiler refuses refuses the surgery |
 
@@ -184,25 +205,26 @@ non-manifold edge, else the counts.
 | `bsp.mesh.snip` | `to?` (`instance`, default, or `structure`), `translate?`, `rotate?` (degrees about up), `copy?`, `role?`, `landmark?` | copy keeps the source in place. The piece must seal |
 | `bsp.mesh.join` | `first`, `first_cap`, `second`, `second_cap` (zero-based indices) | snap and weld two single-placement definitions |
 | `bsp.mesh.transform` | `translate?`, `rotate?`, `copy?`, `instance?` (`{definition, placement}`) | move or copy the selected piece within the structure, or a snipped placement |
+| `bsp.mesh.settle` | | every placed piece set into its room, one step |
 | `bsp.mesh.sealed` | | `{sealed, open, non_manifold, open_edges, non_manifold_edges, refused, instances}` |
 
 Each but `sealed` answers `bsp.mesh.state`, which carries `sealed`
 (`{sealed, open, non_manifold}`) and `instance`.
 
-| Control (Geometry tool, Surgery rows) | Kind | Action |
+| Control (Geometry tool, **Pieces**) | Kind | Action |
 |---|---|---|
-| Sealed / Sealed: N open, M non-manifold edges | Status | `controls::readout` |
-| Show open edges | Toggle | `ShowOpenEdges`: open edges amber, non-manifold violet in the World |
-| Refused: it would open N … (drawn in red) | Status | the last refusal's edges, red in the World |
-| Box, Lasso | Segments | `Drag`: what a left-drag in the World draws |
-| Select connected, Stop at N degrees, Stop at material | Action, checkbox, number | `SelectConnected` |
-| Snip to instance, Snip in structure | Action | `Snip` |
-| Move X Y Z, Rotate | number fields | the matrix Move, Copy and Snip in structure use |
-| Move, Copy | Action | `Snip { structure }` on the piece, or `Place` on the picked instance |
-| Instance N · placement M | list row | `PickInstance` |
+| Stops at, Material | number, checkbox | how far a piece reaches (`Surgery::connected`) |
+| Take the rest of the piece | button | `SelectConnected` |
+| Moved by, Turned by | number fields | the matrix Move and Copy use |
+| Move the piece, Copy the piece | button | `Snip { structure }` on the piece, or `Place` on the picked placement |
+| Make it a placed piece | button | `Snip { instance }` |
+| Set them into the level | button | `Settle` |
+| Placed piece N, copy M | list row | `PickInstance` |
 | Alt-drag on the gizmo | gizmo | a ghost of the copy follows; the release sends `Snip { structure, copy }` about the foot's centre (`about_pivot`) |
 
-Snipped instances draw as cyan wires at each placement.
+Snipped instances draw as cyan wires at each placement, and the edges the
+last refused step would have opened in red (`surgery_lines`), with one area
+open or the whole level.
 
 ## Rules and limits
 
@@ -212,9 +234,9 @@ Snipped instances draw as cyan wires at each placement.
 - A copy in place within the structure coincides with the piece and is refused
   (non-manifold).
 - An instance placement is rigid with a uniform scale.
-- The seal is checked over the open clusters of the structure; the
-  Geometry tool opens one cluster at a time, so a piece on a cluster seam
-  is checked against that cluster.
+- The seal is checked over the open clusters of the structure: all of them
+  with the whole level open. A cut takes faces of one cluster, so a piece
+  over a seam is refused (`TWO_AREAS`).
 - The stitch takes one face; a foot across several faces keeps its cap.
 
 ## Slices
@@ -224,11 +246,14 @@ Snipped instances draw as cyan wires at each placement.
 | 1 | Seal checker, Select connected, lasso (mesh-edit) | built |
 | 2 | `MeshOp::Snip` (remove, move, copy) with capped rims, the stitch, `Mesh::piece` | built |
 | 3 | The session's sealed surgery: snip to instance, in structure, placements, copies, refusals with edges, undo | built |
-| 4 | Studio: `SurgeryAction`, the four methods, the Surgery rows, numeric move and rotate, Copy, Alt-drag copy, the World's edges and instance wires | built |
+| 4 | Studio: `SurgeryAction`, the four methods, the pane's **Pieces**, numeric move and rotate, Copy, Alt-drag copy, the World's edges and instance wires | built |
 | 5 | A lasso drawn in the World | built |
 | 6 | Save of new definitions and placements: the definition block grown (`GrownBlock`), its section appended (`RawAppend`), its collision BSP compiled into the definition's `+0x70` blocks, the placement block grown, the cluster's instance index list, and what "What slice 6 needs" lists | not built |
 
 ### What slice 6 needs
+
+With it a placed piece stays one when it is saved, and its copies share one
+definition.
 
 The game reads a placement through more than its two blocks. A saved
 instance needs each of these, or it is drawn and not solid, or read past

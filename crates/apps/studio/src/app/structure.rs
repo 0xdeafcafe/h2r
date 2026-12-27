@@ -408,8 +408,8 @@ impl App {
 
     /// Refuses while package `name` is open with edits that are not saved:
     /// `what` happens to the saved one.
-    fn saved_before(&self, name: &str, what: &str) -> Result<(), StructureError> {
-        if self.opened_package() == Some(name) && self.session.is_dirty() {
+    pub(super) fn saved_before(&self, name: &str, what: &str) -> Result<(), StructureError> {
+        if self.opened_package() == Some(name) && self.structures_unsaved() {
             return Err(Refused(format!(
                 "{name} has unsaved edits; save it first: {what} in the saved package"
             )));
@@ -445,7 +445,12 @@ impl App {
     ) -> Result<Vec<u32>, StructureError> {
         let (_, kind) = self.made_by_new_map(name, "structure.place builds")?;
         self.saved_before(name, "structures are placed")?;
-        let mut placed = self.structures_placed(name)?;
+        let open = self.open_structures(name);
+        let shown = open.is_some();
+        let mut placed = match open {
+            Some(placed) => placed,
+            None => self.structures_placed(name)?,
+        };
         // The last one can be taken away with no pack there.
         let index = match self.structures_pack() {
             Ok(pack) => pack.index,
@@ -455,7 +460,13 @@ impl App {
         let ids = placed.change(&index, change).map_err(Invalid)?;
         starter_map::placed::in_the_pack(&self.data_root(), &placed)
             .map_err(|e| Refused(e.to_string()))?;
-        self.start_place_structures(name, kind, placed).map_err(Refused)?;
+        if shown {
+            self.open_ground_for(&placed);
+            self.build_standing(name, kind, placed.clone()).map_err(Refused)?;
+            self.set_structures(placed).map_err(Failed)?;
+        } else {
+            self.start_place_structures(name, kind, placed).map_err(Refused)?;
+        }
         Ok(ids)
     }
 

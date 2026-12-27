@@ -1,11 +1,12 @@
 //! Properties: what is selected, or the level itself while nothing is
 //! (docs/apps/studio/design/world.md, "Select"). A piece of the level
 //! picked in the picture says what it is, what it is made of and what can
-//! be done with it. So does a placement, or several, and a volume. What
-//! else has an inspector of its own keeps that one.
+//! be done with it. So does a placement, or several, a volume and a
+//! ready-made structure. What else has an inspector of its own keeps that one.
 
 mod area;
 mod placed;
+mod structure;
 mod volume;
 
 use agent_proto_render::{PickKind, PickRecord, short_tag_name};
@@ -42,6 +43,8 @@ pub(super) enum About {
     Placed,
     /// A trigger volume.
     Volume(usize),
+    /// A ready-made structure that stands in the map.
+    Structure,
     /// What the old inspector is for.
     Old,
 }
@@ -61,6 +64,9 @@ pub(super) fn about(app: &App) -> About {
     }
     if let Some(index) = session.selected_volume() {
         return About::Volume(index);
+    }
+    if session.selected_stood().is_some() {
+        return About::Structure;
     }
     if app.world_picked().is_some() {
         return About::Piece;
@@ -136,7 +142,7 @@ fn made_by(source: &str) -> &str {
     }
 }
 
-fn shown(ui: &Ui, id: &str, tip: Tip<'_>, words: &str) {
+pub(super) fn shown(ui: &Ui, id: &str, tip: Tip<'_>, words: &str) {
     land::property(ui, id, tip, None, |w| {
         Shown::new(id, tip, words, w).show(ui);
     });
@@ -178,11 +184,12 @@ pub(super) struct Properties {
     facts: Option<(String, u64, Option<MapFacts>)>,
     placed: placed::Placed,
     volume: volume::Volume,
+    structure: structure::Structure,
 }
 
 impl Default for Properties {
     fn default() -> Self {
-        Self { open: [true, true, true, false], facts: None, placed: placed::Placed::default(), volume: volume::Volume::default() }
+        Self { open: [true, true, true, false], facts: None, placed: placed::Placed::default(), volume: volume::Volume::default(), structure: structure::Structure::default() }
     }
 }
 
@@ -202,6 +209,7 @@ impl Properties {
             }),
             About::Placed => scroll(ui, "##world-properties-placed", room, || self.placed.draw(cx)),
             About::Volume(index) => scroll(ui, "##world-properties-volume", room, || self.volume.draw(cx, index)),
+            About::Structure => scroll(ui, "##world-properties-structure", room, || self.structure.draw(cx)),
             About::Old => parts::old(ui, "##world-properties", room, || {
                 if let Some(c) = cx.app.compare() {
                     crate::ui::compare_banner(ui, c);
@@ -233,7 +241,8 @@ impl Properties {
         for (n, under) in picked.under.iter().enumerate() {
             let note = under.shader.as_deref().or(under.definition.as_deref()).map(short_tag_name).unwrap_or_default();
             let does = if under.hidden { "Behind what is seen there. Press to select it" } else { "Press to select it" };
-            let row = Row::new(&format!("piece-under-{n}"), &piece_words(under)).icon(icon_of(under)).note(note).list().dim(under.hidden).does(does);
+            let (id, words) = (format!("piece-under-{n}"), piece_words(under));
+            let row = Row::new(&id, &words).icon(icon_of(under)).note(note).list().dim(under.hidden).does(does);
             if row.show(ui).clicked {
                 chosen = Some(n);
             }
@@ -272,7 +281,7 @@ impl Properties {
             let words = if times == 1 { "Once".to_owned() } else { format!("{times} times") };
             let note = format!("Shape {n} of this part of the level");
             shown(
-                cx,
+                cx.ui,
                 "piece-uses",
                 Tip::new("Stands", "How often this piece stands in this part of the level. A change of its shape changes them all").note(&note),
                 &words,

@@ -368,7 +368,7 @@ have no right column and no Game):
   of the Console ([studio-chat.md](studio-chat.md)). **Playtest**
   (`ui/playtest.rs`), the result of the last playtest run
   ([playtest.md](playtest.md#the-layers-and-the-panel)), **Cinematics**
-  (`ui/cinematics.rs`, [cinematics.md](cinematics.md)) and **Pending** are
+  ([cinematics.md](cinematics.md)) and **Pending** are
   tabs beside Game in Level.
 **Command pane.** Cmd/Ctrl+K or Cmd/Ctrl+P searches everything with a name,
 runs any command and sends what nothing names to the agent
@@ -550,7 +550,7 @@ them and go when another document is in front; nothing else moves.
 ```
 
 **Scripts.** A `.rules` file opens in the built script editor
-(`app/rules_edit.rs`, `ui/game_script.rs`: completion, rename, the
+(`app/rules_edit.rs`, `ui/screens/game_type/`: completion, rename, the
 formatter, problems), with its options as a form, its check and
 simulation reports (`rules::workbench`) and the header's **In game**
 (`rules.reload` on Studio's own game). The same file is edited in VS Code or Zed through the
@@ -902,12 +902,14 @@ changes it. After an error the set is partly changed and is dropped.
   class is the default (`ui`, 51) or the `class:` of a sidecar,
   `<source stem>.sound.yaml`, which is a `data` item of the package so the
   package's id covers it. The `snd!` takes its distances from the class
-  and has no cone. A sidecar with `replace: true` writes over the map's
+  unless the sidecar's `distance:` gives them, varies its pitch by the
+  sidecar's `pitch_cents:`, and has no cone. A sidecar with `replace: true` writes over the map's
   `snd!` at the item's `tag` in place instead (`workspace::import::replace`):
   the source WAV is the first permutation, the sidecar's `permutations` the
   others, each with its gain, skip fraction and mouth curve, at one rate and
-  channel count. The tag keeps its datum, flags, class (unless the sidecar
-  names one), playback row and scale. A sound another package already
+  channel count. The tag keeps its datum, flags, class, playback row and
+  scale, except what the sidecar's `class:`, `distance:` and `pitch_cents:`
+  say. A sound another package already
   overrides, or a path the map does not have, is refused. A `raw` patch of a
   `snd!` lowers to such an item (rich-editors.md, "Replace a permutation").
 - **`data`**: any file; no tag is added (a feature reads it, or another
@@ -1482,7 +1484,7 @@ checked on a running game.
 | `anim.key {doc, node, channel, frame, value?, interp?, remove?}` | set or remove a key |
 | `anim.clip.edit {doc, edits, model?}`, `anim.clip.layers {doc, op?, ...}` | change a whole clip's time, loop, sides, feet or joints, and the clips laid over it |
 | `anim.mouth.shapes`, `anim.mouth.auto`, `anim.mouth.keys`, `anim.mouth.clip` | a character's mouth shapes, a line's keys by shape, from its audio or by hand, and the clip they make |
-| `rig.read`, `rig.markers`, `rig.bind`, `rig.paint`, `rig.weights` | a render model's bones and markers, and how much of a section follows each bone |
+| `rig.read`, `rig.bones`, `rig.markers`, `rig.bind`, `rig.paint`, `rig.weights` | a render model's bones and markers, and how much of a section follows each bone |
 | `anim.new {tag, name, frames}`, `anim.duplicate {tag, animation, name}` or `anim.duplicate {doc, name}` | create a new animation document |
 | `anim.save {doc, package?, mode?, class?, weapon_type?, action?}` | save a map-scoped `.anim.yaml` item in the edit target or a specified local package |
 | `anim.check {doc, model?}` | per-node codec quantisation and loop seam, and feet under the model-space ground plane |

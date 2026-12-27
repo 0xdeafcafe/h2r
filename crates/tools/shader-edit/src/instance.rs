@@ -8,6 +8,7 @@
 //! bytes, and an untouched document writes back the tag it read.
 
 mod as_graph;
+mod names;
 mod read;
 mod template;
 mod tree;
@@ -26,6 +27,7 @@ use tags::repo::{Body, LooseTag, TagKey};
 use read::{block, int, named};
 use tree::{BITMAPS, PIXELS, Tree, VERTICES, Write};
 
+pub use names::{Lane, Named, Names};
 pub use template::{Counts, PassAt, SPAS, STEM, Slot, SlotKind, Template, Use};
 pub use view::{Field, NodeId, View, ViewNode, Wire};
 pub use words::curve_words;
@@ -507,15 +509,25 @@ impl ShaderTag {
         })
     }
 
-    /// What a person calls a slot: the picture's own name where the shader
-    /// gives it one, else its kind and number.
+    /// What a person calls every slot: the picture's own name where the
+    /// shader gives it one, else what the template's passes do with it,
+    /// else its kind and number.
+    pub fn names(&self) -> Names {
+        let kinds = [SlotKind::Bitmap, SlotKind::Colour, SlotKind::Vector];
+        let slots = kinds
+            .into_iter()
+            .flat_map(|kind| (0..self.slots(kind)).map(move |n| Slot::new(kind, n)));
+        Names::read(self.template(), slots, |slot| match slot.kind {
+            SlotKind::Bitmap => self.picture_row(slot.index).map(|at| PICTURES[at].0),
+            _ => None,
+        })
+    }
+
+    /// What a person calls one slot.
     pub fn name(&self, slot: Slot) -> String {
-        if slot.kind == SlotKind::Bitmap
-            && let Some(at) = self.picture_row(slot.index)
-        {
-            return PICTURES[at].0.to_owned();
-        }
-        format!("{} {}", slot.kind.label(), slot.index)
+        let names = self.names();
+        let named = names.of(slot).map(|n| n.name.clone());
+        named.unwrap_or_else(|| names::unnamed(slot))
     }
 
     /// The animated values.

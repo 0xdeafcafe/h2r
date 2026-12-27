@@ -111,6 +111,12 @@ impl App {
         self.place_bring.coming.iter().find(|(_, c)| same(&c.key, &key)).map(|(id, _)| *id)
     }
 
+    /// What the palettes call tag `id` of the level, when it is to come from
+    /// another map.
+    pub(crate) fn brought_piece(&self, id: TagId) -> Option<String> {
+        self.place_bring.coming.get(&id).map(|c| format!("tag:{}", key_text(&c.key)))
+    }
+
     /// The tags the level has from other maps.
     pub fn brought(&self) -> impl Iterator<Item = &Coming> {
         self.place_bring.coming.values()
@@ -200,7 +206,7 @@ impl App {
     pub(super) fn drop_brought(&mut self, asset: &str, at: Vec3) -> Result<String, String> {
         let id = self.bring_named(asset)?;
         let item = self.brush_item(id)?;
-        let point = Point { at, ypr: [0.0; 3], scale: 1.0, normal: [0.0, 0.0, 1.0] };
+        let point = Point { at, ypr: [0.0; 3], scale: 1.0, normal: self.session.facing_at(at) };
         self.brush_commit(&[item], &[point], &[0])?;
         let from = self.place_bring.coming.get(&id).map(|c| format!(" from {}", c.from)).unwrap_or_default();
         let name = asset.rsplit(['\\', '/']).next().unwrap_or(asset);

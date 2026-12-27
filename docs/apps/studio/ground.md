@@ -193,7 +193,7 @@ be two or three materials:
 ```
 
 The first picture belongs to where it lies on that one level, so it cannot be
-laid on other ground as it is. `blockout_build::ground` makes a square of
+laid on other ground as it is. `surface_materials::ground` makes a square of
 ground from it, 16 units across, that repeats:
 
 | Step | How |
@@ -203,10 +203,12 @@ ground from it, 16 units across, that repeats:
 | Others in the blend | kept, at three tenths of the square at most |
 | Edges | one end of the stretch runs into the other, and the small pictures repeat a whole number of times, so there is no seam |
 
-The running game does this for a live patch, reading the level the material is
-from and not the one that is running (`game-render` `ground_tile`). As soon as
-one of a set's materials is a level's ground the whole set repeats every 16
-units, and any other material is repeated to fill that (`terrain_draw`).
+The running game does this for a live patch, and the renderer's own process
+for the sheet ([level-view.md](level-view.md#the-ground)), reading the level
+the material is from and not the one that is open
+(`level_objects::ground::picture`). As soon as one of a set's materials is a
+level's ground the whole set repeats every 16 units, and any other material is
+repeated to fill that.
 
 ```sh
 h2 playspace grounds                        # the size of each picture on its own level
@@ -426,8 +428,9 @@ checks: holes, and how much of the ground each vehicle cannot climb.
 | Ground | Up to 4 layers of [the disc's own ground](#what-it-is-made-of). The first is under all the rest; each other lies by its limits (slope, height), by hand, or both. Brush, eraser, fill and pick work on the picked layer. **Start from** lays a look's layers ([Looks](#looks)) |
 | Things | Up to 32 things from the palettes ([level-palettes.md](level-palettes.md)), mixed, with the scatter brush ([editor-scenario.md](editor-scenario.md#the-brush)). A thing the level lacks is listed with who has it. The Eraser takes laid [plants](editor-scenario.md#plants) off |
 
-A layer's row shows an icon: there are no pictures of materials. Layers
-cannot be put in another order.
+A layer's row shows its material, read off the disc once
+([level-palettes.md](level-palettes.md#pictures)). Layers cannot be put in
+another order.
 
 The calls are `terrain.*`
 ([agent-api-extensions.md](agent-api/agent-api-extensions.md#ground-and-paint)).
@@ -435,7 +438,7 @@ The calls are `terrain.*`
 
 ## Not verified
 
-- How the panes, the ring and the marks look on screen. No picture of them has been taken.
+- How the ring and the marks look on screen. No picture of them has been taken.
 - How the materials look on a hill in a game, and that each reads (`h2 playspace grounds` checks all).
 - The looks' limits (how steep is rock, how deep is a hollow) are chosen, not measured from retail levels, and no look has been seen in a game.
 - How erosion and the styles look in a game. The tests count what they move.

@@ -91,6 +91,11 @@ impl App {
         differ(&c.fields, &changed(&self.tags, tag))
     }
 
+    /// What the checkpoint `name` of `tag` holds.
+    pub(crate) fn checkpoint_kept(&self, tag: TagId, name: &str) -> Option<&TagSnapshot> {
+        self.checkpoints().iter().find(|c| c.tag == tag && c.name == name).map(|c| &c.snap)
+    }
+
     /// Take a checkpoint of `tag`'s draft named `name` (a name taken
     /// already is that checkpoint taken again).
     pub fn checkpoint_add(&mut self, tag: TagId, name: &str) -> Result<Checkpoint, String> {

@@ -119,7 +119,7 @@ detail() {
 # The layout's regions, numbered.
 regions=(
   --callout 'win:##MainMenuBar=1' --callout 'win:##studio-bar=2' --callout 'win:###outliner=3'
-  --callout 'win:###viewport=4' --callout 'win:###inspector=5' --callout 'win:###log=6'
+  --callout 'win:###viewport=4' --callout 'win:###inspector=5' --callout 'win:###pane-window-console=6'
   --callout 'win:##status-bar=7'
 )
 # Ascension with a weapon spawn selected and in view.
@@ -186,7 +186,7 @@ shot move-after "${near[@]}" --nudge 2,0,0 --crop 'win:###viewport'
 # Undo in the Edit menu, then the log after it.
 detail undo-menu "${asc[@]}" --nudge 2,0,0 --do 'click Edit; hover Undo' $(menu Edit)
 detail undo-log "${asc[@]}" --nudge 2,0,0 --do 'click Edit; click Undo' \
-  --crop 'win:###log' --crop-height 100
+  --crop 'win:###pane-window-console' --crop-height 100
 # Unsaved changes, asked on quit.
 shot unsaved-prompt "${asc[@]}" --dialog unsaved
 # A weapon spawn selected, with the move gizmo.

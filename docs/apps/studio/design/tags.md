@@ -1,10 +1,9 @@
 # Tags
 
-Status: Partly built. The bytes are drawn by the older panel until their
-slice. The preview has no **Drive**, **Fire** or **Damage**: they need a
-place in the running game to try a tag in. The tag document: a form with one
-value column, its search, its bytes, and the panes beside it.
-Code: `crates/apps/studio/src/ui/screens/tag/`, `crates/apps/studio/src/ui/screens/library.rs`, `crates/apps/studio/src/ui/tags.rs`, `crates/apps/studio/src/ui/controls/sheet.rs`, `crates/apps/studio/src/ui/bytes_view.rs`, `crates/apps/studio/src/app/tag_view.rs`.
+Status: Built. The tag document: a form with one value column, its search, its
+bytes, the panes beside it, and its **Drive**, **Fire** and **Damage** in the
+running game.
+Code: `crates/apps/studio/src/ui/screens/tag/`, `crates/apps/studio/src/play/try_it.rs`, `crates/apps/studio/src/play/try_it/stage.rs`, `crates/apps/studio/src/api/try_it.rs`, `crates/apps/studio/src/ui/screens/library.rs`, `crates/apps/studio/src/ui/tags.rs`, `crates/apps/studio/src/ui/controls/sheet.rs`, `crates/apps/studio/src/app/tag_view.rs`.
 Switch: none.
 
 ```text
@@ -61,7 +60,7 @@ alone, and the grey words after the field say what it is everywhere else.
 | All levels | All levels, this level, changed, favourites. Changed is your own: edits not saved and what your packages change. A tag changed by a package that ships with the game has the package's name on its row |
 | Click, double click | Selects and shows its card, opens it |
 | Drag | To the World, a field, a folder, a package |
-| Right click | Open, open in a new tab, what uses it, make a copy, bring into the open level, take out as a file, favourite, copy its path. What needs a level that has the tag is off and says so |
+| Right click | Open, open in a new tab, what uses it, make a copy, bring into the open level, **Put in** the package, take out as a file, favourite, copy its path. What needs a level that has the tag is off and says so |
 | Search | Names and paths; `h1` and `h3` bring those games' tags |
 
 ## Beside the form
@@ -69,20 +68,69 @@ alone, and the grey words after the field say what it is everywhere else.
 | Pane | Holds |
 |---|---|
 | Preview | A model turned by a drag, a sound, a picture, an effect. Its tabs depend on the kind: **Look**, **Materials**, **Play**, and **Drive**, **Fire**, **Damage** in the running game. **Show in the game** sends the tag there |
-| Changes | What differs, with the old and the new value, blue for every level and gold for the open one. Click goes to the field, the arrow puts it back. Right click: the same, and **On in** the package that holds it |
+| Changes | What differs, with the old and the new value, blue for every level and gold for the open one. Click goes to the field, the arrow puts it back. **Put in** the package saves this tag's changes and no other's (`App::put_in_package`). Right click: the same, **On in** the package that holds it, and **Levels it is for** |
 | Used by, Uses | Tags and levels, grouped, with a count on the tab. Double click opens at the field |
 | History | Kept points; a click compares, **Put back** restores. Under them the saved changes that touched the tag |
 
-**Turret** and the like stand over the preview when the model takes parts. A
-click in the picture drives or fires. Escape gives the pointer back.
+**Turret** and the like stand over the preview when the model takes parts.
+
+**Levels it is for** gives a saved change to the open level, every level with
+the tag, the multiplayer or campaign ones, or those ticked in a list with a
+search. Each choice says how many levels take it, and a level that would keep
+its own value says why.
+
+**Rename it everywhere**, on a name's right click in the form, lists every
+field that changes and what would break before it does anything. A name the
+level has already is merged into ([string-ids.md](../string-ids.md)).
+
+## Trying it in the game
+
+**Try it** puts the tag in the open level, in ick's own game, with you beside
+it. The pane shows the game's picture. A click in it gives the game the keys,
+the mouse and the controller; Escape gives them back.
+
+| Tab | Kinds | Try it | While it is tried |
+|---|---|---|---|
+| Drive | vehicle | You sit in the driver's seat | **Upright**, **Ramp**, **Slope**, **Drop**, the seat |
+| Fire | weapon, projectile, effect | You hold it, or the first weapon that fires it | Boards 5, 10, 20 and 30 units off, the weapon |
+| Damage | model, vehicle, biped, crate | One stands before you | The weapon |
+
+**Start over** makes a new one at the start. **Stop** puts everything back.
+
+Damage starts with ick's own picture and a list of the parts: a click on a
+part hurts it until its next state shows, **Destroy it** leaves nothing, and
+**Mend it** makes it new
+([model.damage.hit](../model-tab.md#hitting-it)). It needs no game.
+
+```text
+ y                 +-----+          a ramp at 30 degrees, open at its end
+ |    start        |ramp>|
+ +--x  o>    | |  | |    | |        boards, when something is fired
+             +---------+-------+
+             | slope > | deck  |    15 degrees up to a drop of 4 units
+             +---------+-------+
+```
+
+| Question | Answer |
+|---|---|
+| Where | On live instances (`world.instance.set`) in clear air over the level, near where the World looks, else over a player start. The [content stage](../content-stage.md) is another map: it has not the edited tag, and loading it would drop the level |
+| No room, or a game whose instances hold nothing up | On the ground where the World looks. **Ramp** and **Slope** are off, and **Drop** lets go from 5 units up |
+| An edit | Reaches the thing as it is typed. A field read only when an object is made makes it again where it is, 0.4 s after the last key, and you get back in |
+| What comes back at the end | The player's place, what they held, Edit or Play, the World's camera and its picture. What was made is deleted |
+| What does not | The level's own time: while a tag is tried the simulation runs, so its actors and vehicles carry on. The tag's edits stay |
+| What ends it | **Stop**, another page or tab for half a second, **Edit**, or the level loading again |
+| The [subject](../live-editors.md#the-subject) | Does not stand meanwhile |
+
+One call is out at a time (`play::try_it::Step`), in the order it lists.
 
 ## Bytes
 
 Fields at the left, bytes in the middle, what they mean at the right. A click
 in either picks the same field in both. Typing overwrites; Tab goes to the
-next field. A changed byte is blue. **Compare with** takes the disc, a kept
-point or another tag, and **Next difference** walks them. Padding is grey. A
-pointer or a count can be read and not typed over.
+next field. A changed byte has a blue ground, as a number's digits are blue.
+**Compare with** takes the disc, the saved tag, a kept point or another tag,
+and **Next difference** walks them. Padding is grey. A pointer or a count can
+be read and not typed over. How it works: [bytes-lens.md](../bytes-lens.md).
 
 ## States
 
@@ -106,5 +154,7 @@ pointer or a count can be read and not typed over.
 | One level | `tag.level.choose`, `tag.level.list`, `tag.level.move`, `tag.level.clear` |
 | Search | `tag.find`, `tag.search`, `library.list` |
 | Names | `string_id.list`, `string_id.uses`, `string_id.rename`, `string_id.merge` |
+| The package | `tag.save`, `patches.picker`, `patches.rescope` |
 | Beside it | `tag.changes`, `tag.uses`, `tag.refs`, `tag.checkpoint.list`, `tag.checkpoint.restore`, `game.preview` |
+| In the game | `preview.try`, `preview.do`, `preview.stop`, `preview.state`, `model.damage.hit` |
 | Bytes | `tag.bytes`, `edit.raw.append` |
