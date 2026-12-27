@@ -23,9 +23,8 @@ const LAMPS: u32 = 16u;
 const MIST_CURVE: f32 = 4.5;
 // How much of last frame's sun share a cell keeps.
 const MIST_KEPT: f32 = 0.9;
-// The mist's scattering, forward for the sun (a glow round it and shafts
-// that show) and nearly even for a lamp.
-const MIST_FORWARD: f32 = 0.55;
+// The mist's scattering of a lamp's light, nearly even. The sun's is each
+// mist's own (`Mist.more.x`).
 const MIST_LAMP: f32 = 0.2;
 // The clouds' exposure (`EXPOSURE` in `clouds.wgsl`), so far mist, haze and
 // cloud store one light alike.
@@ -39,6 +38,7 @@ struct Mist {
     colour: vec4f,  // the share given back, linear; 1 when shafts show in it
     gives: vec4f,   // its own light where it is opaque, linear; torn
     patches: vec4f, // how far the patches have blown x, y; 1 / their size; the seed's turn of the tile
+    more: vec4f,    // how much brighter it is towards the sun (the phase's g); 1 when it keeps the others out; unused
 }
 
 struct Lamp {
@@ -56,7 +56,7 @@ struct MistParams {
     sun: vec4f,     // towards the sun or moon; the stored depth that is sky
     light: vec4f,   // its light, linear; how many mists
     sky: vec4f,     // the sky's mean light from above; how many lamps
-    ground: vec4f,  // the light from below; unused
+    ground: vec4f,  // the light from below; 1 when the sun has cascades
     prev: mat4x4f,  // last frame's world-to-clip
     mists: array<Mist, MISTS>,
     lamps: array<Lamp, LAMPS>,
@@ -150,7 +150,7 @@ fn cascade_lit(k: i32, layer: i32, at: vec4f, scale: f32) -> f32 {
 }
 
 fn sun_share(w: vec3f) -> f32 {
-    if xps_sun.off.w == 0.0 {
+    if mp.ground.w < 0.5 || xps_sun.off.w == 0.0 {
         return 1.0;
     }
     let at = vec4f(w, 1.0);
@@ -210,30 +210,44 @@ fn cs_light(@builtin(global_invocation_id) id: vec3u) {
     let foot = (far - near) * len;
     var takes = 0.0;
     var gives = vec3f(0.0);
-    // The light a unit gives back, for the mists the shafts show in and
-    // the ones they do not.
+    // What a unit gives back of the light about it, and of the sun's: in
+    // the mists the shafts show in, and in the ones they do not.
+    var back = vec3f(0.0);
     var shafted = vec3f(0.0);
     var even = vec3f(0.0);
+    // The share the mists that keep others out leave of them.
+    var kept = 1.0;
+    let to_sun = dot(dir, mp.sun.xyz);
     for (var i = 0u; i < min(u32(mp.light.w), MISTS); i++) {
         let m = mp.mists[i];
         let t = thick_at(m, w, foot);
+        if t <= 0.0 {
+            continue;
+        }
+        if m.more.y > 0.5 {
+            kept *= 1.0 - clamp(t, 0.0, 1.0);
+            continue;
+        }
+        let some = m.colour.rgb * t;
+        let sunward = some * 4.0 * MIST_PI * mist_phase(to_sun, m.more.x);
         takes += t;
         gives += m.gives.rgb * t;
-        shafted += m.colour.rgb * t * m.colour.w;
-        even += m.colour.rgb * t * (1.0 - m.colour.w);
+        back += some;
+        shafted += sunward * m.colour.w;
+        even += sunward * (1.0 - m.colour.w);
     }
+    takes *= kept;
     if takes <= 0.0 {
         textureStore(into, id, vec4f(0.0));
         return;
     }
-    let sun = mp.light.rgb * 4.0 * MIST_PI * mist_phase(dot(dir, mp.sun.xyz), MIST_FORWARD);
     let share = textureLoad(held, id, 0).r;
     // The sky from above and the ground's light from below, each half.
     var around = 0.5 * (mp.sky.rgb + mp.ground.rgb);
     for (var i = 0u; i < min(u32(mp.sky.w), LAMPS); i++) {
         around += lamp_light(mp.lamps[i], w, dir);
     }
-    let light = gives + shafted * (sun * share + around) + even * (sun + around);
+    let light = kept * (gives + back * around + mp.light.rgb * (shafted * share + even));
     textureStore(into, id, vec4f(light, takes));
 }
 

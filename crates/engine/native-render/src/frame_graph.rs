@@ -311,6 +311,8 @@ pub(crate) fn effects_anchors(ops: &[FrameOp], before: impl Fn(Slot) -> bool) ->
 /// The clouds' stage, as `render.frame` lists it and the GPU timing
 /// names it ([`Walk::note_clouds`]).
 pub const CLOUDS_STAGE: &str = "clouds";
+/// The mist's ([`Walk::mist`]).
+pub const MIST_STAGE: &str = "mist";
 
 /// The op each game view's clouds follow, with the view: the view's last
 /// stage before its sorted transparents (the anchor of the air,
@@ -766,28 +768,42 @@ impl<'a, 'g> Walk<'a, 'g> {
     /// noise's passes on its first frame ([`crate::clouds::NOISE_LABEL`])
     /// come first. `scene` is the scene's colour size, `scale` the march's.
     fn note_clouds(&mut self, view: u8, slot: &'static str, scene: (u32, u32), scale: u32, passes: u64) {
-        if !self.watch.recording {
-            return;
-        }
-        self.enter(TargetRef::SceneColour, TargetRef::None);
-        self.watch.stage = Some((CLOUDS_STAGE, None, std::sync::Arc::from([TargetRef::SceneDepth])));
-        if let Some(o) = self.watching() {
-            o.slot(view, slot);
-            o.stage(CLOUDS_STAGE);
-        }
         let colour = self.target(TargetRef::SceneColour).map(|t| (t.size, t.format));
         let frame = crate::clouds::frame_passes(scene, scale);
         let noise = passes.saturating_sub(frame.len() as u64);
         let noise = (0..noise).map(|_| (crate::clouds::NOISE_LABEL, None, "Compute"));
         let drawn = frame.into_iter().map(|(label, at)| (label, at.or(colour), "TriangleList"));
-        for (label, at, topology) in noise.chain(drawn) {
+        self.note_own(view, slot, CLOUDS_STAGE, noise.chain(drawn));
+    }
+
+    /// Tells the observer of the draws the graph itself made for game view
+    /// `view` as a run of their own on the scene's colour, reading its depth:
+    /// each one's label, the texture it draws and its topology. The last
+    /// blends over the scene.
+    fn note_own(
+        &mut self,
+        view: u8,
+        slot: &'static str,
+        stage: &'static str,
+        passes: impl Iterator<Item = (&'static str, Option<((u32, u32), wgpu::TextureFormat)>, &'static str)>,
+    ) {
+        if !self.watch.recording {
+            return;
+        }
+        self.enter(TargetRef::SceneColour, TargetRef::None);
+        self.watch.stage = Some((stage, None, std::sync::Arc::from([TargetRef::SceneDepth])));
+        if let Some(o) = self.watching() {
+            o.slot(view, slot);
+            o.stage(stage);
+        }
+        for (label, at, topology) in passes {
             let target = at.map_or_else(String::new, |((w, h), format)| format!("{w}x{h} {format:?}"));
             let summary = gfx::DrawSummary {
                 shader: label.to_owned(),
                 topology: topology.to_owned(),
                 vertices: if at.is_some() { 3 } else { 0 },
                 instances: 1,
-                blend: label == "Clouds composite",
+                blend: label.ends_with(" composite"),
                 ..Default::default()
             };
             let Some((stage, constants, samples)) = self.watch.stage.clone() else { return };
@@ -796,6 +812,59 @@ impl<'a, 'g> Walk<'a, 'g> {
                 o.draw(&note);
             }
         }
+    }
+
+    /// The mist ([`crate::mist`]) over the scene's colour and its clouds for
+    /// game view `view`'s `camera`: `level`'s volumes under the frame's
+    /// noted light, listed under `slot` as the clouds are.
+    fn mist(&mut self, view: u8, slot: &'static str, camera: &RenderCamera, level: &crate::mist::Level) {
+        let Some(rect) = guest_rect(camera) else { return };
+        let (Some(scene), Some(depth)) = (self.target(TargetRef::SceneColour), self.target(TargetRef::SceneDepth)) else {
+            return;
+        };
+        let rect = texel_viewport(rect, scene.size);
+        let light = crate::mist::Light::noted();
+        let seconds = crate::sun_live::noted_tick() as f32 / crate::sun_live::TICKS_PER_SECOND;
+        let scope = self.open(gfx::timing::StageKey::frame(MIST_STAGE));
+        let mut uploads = gfx::ring::EncoderUploads {
+            arena: &self.arena,
+            device: self.gpu.device,
+            queue: self.gpu.queue,
+            encoder: &mut self.encoder,
+        };
+        let (mist, clouds) = self.targets.mist(self.gpu.device);
+        // The first time only, where no cloud layer has made it.
+        let noise = clouds.make_noise(&mut *uploads.encoder, self.gpu.device);
+        let drawn = mist.apply(
+            &mut uploads,
+            &scene.view,
+            scene.size,
+            &depth.texture,
+            view,
+            rect,
+            camera,
+            level,
+            &light,
+            clouds.shape_view(),
+            seconds,
+        );
+        if let Some(scope) = scope {
+            scope.close(None);
+        }
+        let passes = noise + drawn;
+        if passes == 0 {
+            return;
+        }
+        self.report.stages += 1;
+        self.report.draws += passes;
+        self.report.render_passes += passes;
+        let colour = Some((scene.size, scene.format));
+        let noise = (0..noise).map(|_| (crate::clouds::NOISE_LABEL, None, "Compute"));
+        let own = crate::mist::LABELS.into_iter().take(drawn as usize).map(|label| match label {
+            crate::mist::COMPOSITE => (label, colour, "TriangleList"),
+            _ => (label, None, "Compute"),
+        });
+        self.note_own(view, slot, MIST_STAGE, noise.chain(own));
     }
 
     /// Shade the opaque colour before a particle blends across it. The
@@ -1923,8 +1992,11 @@ struct Stepped<'a, 'g> {
     /// A pending particle view, or a completed opaque contact pass.
     contact_view: Option<u8>,
     contact_drawn: bool,
-    /// The map's cloud layer, and the game views it draws over (by their last op).
+    /// The map's cloud layer, and the game views it and the mist draw over
+    /// (by their last op).
     clouds: Option<sky_clouds::SkyClouds>,
+    /// The level's mist, over the same views ([`crate::mist::drawn_with`]).
+    mist: Option<crate::mist::Level>,
     cloud_views: Vec<(usize, u8)>,
     /// The frame is a cut (a load, a revert, a BSP switch): the clouds'
     /// sky cube is drawn again.
@@ -2025,12 +2097,14 @@ impl<'a, 'g> Stepped<'a, 'g> {
         // draws (`sky_clouds::fade_band_now`, read where the next frame's
         // sky records its parts).
         sky_clouds::note_drawn(clouds.is_some());
-        let cloud_views = if clouds.is_some() { cloud_anchors(ops) } else { Vec::new() };
+        // A level's mist draws over them, at the same place.
+        let mist = crate::mist::drawn_with(&options);
+        let cloud_views = if clouds.is_some() || mist.is_some() { cloud_anchors(ops) } else { Vec::new() };
         // Glamour grades the scene after that, at the same place.
         let grade_after = (options.glamour == Glamour::On)
             .then(|| last_stages(ops, Slot::in_game_view).into_iter().map(|(i, _)| i).max())
             .flatten();
-        Self { walk, extra, smooth_after, grade_after, contact_view, contact_drawn: false, clouds, cloud_views, cut, lakes, lake_clear, probes }
+        Self { walk, extra, smooth_after, grade_after, contact_view, contact_drawn: false, clouds, mist, cloud_views, cut, lakes, lake_clear, probes }
     }
 
     /// Ops `range` of `frame` with `cameras`: each op, then what the graph
@@ -2083,8 +2157,8 @@ impl<'a, 'g> Stepped<'a, 'g> {
             self.walk.probe(ops, p, self.lake_clear, view);
         }
         let mut stages = self.extra.remove(&i).unwrap_or_default();
-        // Where clouds draw, the sky's own stages here (the sun's disc among
-        // them) go first: the disc is behind the clouds, not on them.
+        // Where clouds or mist draw, the sky's own stages here (the sun's disc
+        // among them) go first: the disc is behind them, not on them.
         if self.cloud_views.iter().any(|(at, _)| *at == i) {
             let (sky, rest) = sky_first(stages, |(_, s)| s.name());
             for (slot, mut stage) in sky {
@@ -2096,11 +2170,11 @@ impl<'a, 'g> Stepped<'a, 'g> {
         // which lie over them, and ahead of the guest's screen effects, the
         // cinematic grade, bloom and Glamour, which grade the sky and the
         // clouds alike.
+        let slot = match &ops[i] {
+            FrameOp::Stage { slot, .. } => slot.slot.name(),
+            _ => Slot::AfterLights.name(),
+        };
         if let Some(look) = &self.clouds {
-            let slot = match &ops[i] {
-                FrameOp::Stage { slot, .. } => slot.slot.name(),
-                _ => Slot::AfterLights.name(),
-            };
             for &(_, game_view) in self.cloud_views.iter().filter(|(at, _)| *at == i) {
                 if let Some(camera) = cameras.get(game_view) {
                     // The map's painted sky, which the clouds sit in.
@@ -2111,6 +2185,14 @@ impl<'a, 'g> Stepped<'a, 'g> {
                         self.walk.paint_cube(ops, game_view, &camera, self.cut, view);
                     }
                     self.walk.clouds(game_view, slot, &camera, look);
+                }
+            }
+        }
+        // The mist lies in front of the clouds.
+        if let Some(level) = &self.mist {
+            for &(_, game_view) in self.cloud_views.iter().filter(|(at, _)| *at == i) {
+                if let Some(camera) = cameras.get(game_view) {
+                    self.walk.mist(game_view, slot, &camera, level);
                 }
             }
         }

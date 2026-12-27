@@ -235,7 +235,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [graphics-options.md](engine/native-render/post/graphics-options.md): design for the Graphics page's rows (Lighting: Retail, Dynamic, which sets lightmaps, lights, shadows and contact shade; Reflections, Anti-Aliasing, Texture Filtering, a preset): techniques, stages, costs on an M3 at 4x, slices
 - [glamour.md](engine/native-render/post/glamour.md): the Glamour row: a post layer of bloom, sun glare, a highlight shoulder and a mild grade, per eye, on by default
 - [clouds.md](engine/native-render/post/clouds.md): the Clouds row (an experiment): a raymarched volumetric cloud layer over open skies, per map from its `clds` tag (with the `wrld` world tag), the same in both eyes, with its cost at 4K per eye
-- [mist.md](engine/native-render/post/mist.md): fog as a volume lit by the sun, the lamps and the sky, under Evolve (not built)
+- [mist.md](engine/native-render/post/mist.md): fog as a volume lit by the sun, the lamps and the sky, under Evolve (no level puts one yet)
 - [air-view.md](engine/native-render/post/air-view.md): a bench that runs the clouds' and the mist's WGSL from disk, with pictures and GPU times (not built)
 
 ## Audio and movies (`audio/`)

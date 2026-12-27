@@ -13,7 +13,7 @@ use hot_render::Hub;
 
 /// The passes' files, declared before the folder is first read so that a file
 /// left in it is taken by the pass's first frame.
-pub const FILES: [&str; 2] = [crate::clouds::RENDER_FILE, crate::clouds::MAKE_FILE];
+pub const FILES: [&str; 3] = [crate::clouds::RENDER_FILE, crate::clouds::MAKE_FILE, crate::mist::FILE];
 
 /// Declares [`FILES`] on `hub`. A second call changes nothing.
 pub fn declare(hub: &Hub) {

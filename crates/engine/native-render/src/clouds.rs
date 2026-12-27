@@ -2303,6 +2303,12 @@ impl Clouds {
         &self.noise
     }
 
+    /// The shape volume, every level of it: what tears the mist into patches
+    /// ([`crate::mist`]) too.
+    pub(crate) fn shape_view(&self) -> &wgpu::TextureView {
+        &self.noise_views[0]
+    }
+
     /// Records the compute passes that make the noise and the volumes' mip
     /// levels, the first time only. Returns the passes recorded.
     pub fn make_noise(&mut self, encoder: &mut wgpu::CommandEncoder, device: &wgpu::Device) -> u64 {

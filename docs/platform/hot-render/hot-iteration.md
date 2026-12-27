@@ -45,6 +45,7 @@ through `native_render::native_reload` (`FILES`, `Watched`):
 |---|---|---|
 | `clouds.wgsl` | the cloud passes: march, resolve, shafts, composite | next frame, the history dropped |
 | `clouds_make.wgsl` | the passes that make the shape, detail and weather noise | next frame, the noise made again |
+| `mist.wgsl` | the mist's passes: sun, light, gather, composite | next frame, the history dropped |
 
 ```sh
 cp crates/engine/native-render/src/clouds.wgsl ~/Library/Caches/h2recomp/render-overrides/
