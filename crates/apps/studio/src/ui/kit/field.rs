@@ -156,8 +156,8 @@ const TICK_EDGE: [f32; 4] = [138.0 / 255.0, 138.0 / 255.0, 143.0 / 255.0, 1.0];
 const MIXED_SIDE: f32 = 6.0;
 
 fn tick_colours(state: Tick, hovered: bool, disabled: bool) -> ([f32; 4], [f32; 4]) {
-    let face = if disabled { t::WINDOW } else if state == Tick::On { t::ACCENT } else { t::FIELD };
-    let edge = if disabled { t::BUTTON_LINE } else if hovered { t::LINK } else if state == Tick::On { t::ACCENT_HOVER } else { TICK_EDGE };
+    let face = if disabled { t::WINDOW } else if state == Tick::On { t::TICK_FILL } else { t::FIELD };
+    let edge = if disabled { t::BUTTON_LINE } else if hovered { t::LINK } else if state == Tick::On { t::TICK_LINE } else { TICK_EDGE };
     (face, edge)
 }
 
@@ -1195,7 +1195,7 @@ mod tests {
         assert_eq!(hot.edge(FieldBorder::Invalid, true), t::ERROR);
         assert_eq!(off.edge(FieldBorder::Invalid, true), t::LINE);
         assert_eq!(off.face(), t::WINDOW);
-        assert_eq!(tick_colours(Tick::On, false, false), (t::ACCENT, t::ACCENT_HOVER));
+        assert_eq!(tick_colours(Tick::On, false, false), (t::TICK_FILL, t::TICK_LINE));
         assert_eq!(tick_colours(Tick::On, true, true), (t::WINDOW, t::BUTTON_LINE));
         assert_eq!(tick_colours(Tick::Mixed, false, false), (t::FIELD, TICK_EDGE));
     }

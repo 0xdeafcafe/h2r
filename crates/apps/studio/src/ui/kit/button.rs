@@ -9,7 +9,7 @@ use super::icon::{self, Icon};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
 use super::touch::{Touch, end_at, fill, finish, in_hand, label, line, mid, text, tight, touch};
-use crate::theme::{self, Paint, illustration_ink as rgb};
+use crate::theme::{self, Paint};
 
 const BORDER: f32 = 1.0;
 const BUTTON_ICON: f32 = 14.0;
@@ -67,7 +67,7 @@ impl<'a> Button<'a> {
         self
     }
 
-    /// The one thing a page is there to do: taller, and its words strong.
+    /// The one thing a page is there to do: a taller target with more room around its label.
     pub(crate) fn big(mut self) -> Self {
         (self.big, self.height) = (true, Some(size::DIALOG_BUTTON[1]));
         self
@@ -114,13 +114,11 @@ impl<'a> Button<'a> {
     }
 
     pub(crate) fn natural(&self, ui: &Ui) -> f32 {
-        let _strong = self.big.then(|| theme::push_title(ui)).flatten();
         self.width_for(self.content(ui.calc_text_size(self.words)[0]))
     }
 
     /// Draw it at the cursor. Whether it was pressed.
     pub(crate) fn show(&self, ui: &Ui) -> bool {
-        let _strong = self.big.then(|| theme::push_title(ui)).flatten();
         let words = ui.calc_text_size(self.words)[0];
         let content = self.content(words);
         let w = self.width.unwrap_or_else(|| self.width_for(content));
@@ -169,12 +167,12 @@ fn button_colours(tone: Tone, on: &Touch, off: bool) -> ([f32; 4], [f32; 4], [f3
             (top, bottom, t::BUTTON_LINE, t::TEXT)
         }
         (Tone::Primary, true, _) => flat(t::ACCENT_PRESS, t::ACCENT_PRESS, t::ON_SELECTED),
-        (Tone::Primary, _, true) => flat(t::ACCENT_HOVER, rgb(0x2a95e0), t::ON_SELECTED),
+        (Tone::Primary, _, true) => flat(t::ACCENT_HOVER, t::PRIMARY_LINE, t::ON_SELECTED),
         (Tone::Primary, _, _) => {
             let [top, bottom] = t::PRIMARY_GRADIENT;
-            (top, bottom, rgb(0x2a95e0), t::ON_SELECTED)
+            (top, bottom, t::PRIMARY_LINE, t::ON_SELECTED)
         }
-        (Tone::Danger, _, _) => flat(theme::DANGER_FILL, rgb(0xc9584c), t::ON_SELECTED),
+        (Tone::Danger, _, _) => flat(theme::DANGER_FILL, t::DANGER_LINE, t::ON_SELECTED),
         (Tone::Link, true, _) => flat(theme::FLAT_BUTTON, theme::FLAT_BUTTON, t::ON_SELECTED),
         (Tone::Link, _, _) => flat(theme::FLAT_BUTTON, theme::FLAT_BUTTON, t::LINK),
     }
@@ -318,11 +316,7 @@ impl<'a> Tool<'a> {
         let icon = if self.side < size::TOOL { BUTTON_ICON } else { size::ICON };
         let side = icon.min((self.side - 2.0 * BORDER).max(0.0));
         let at = on.min.map(|v| mid(v, self.side, side));
-        if side == size::ICON {
-            icon::draw_tool(ui, &dl, self.icon, at, off);
-        } else {
-            icon::draw_on(ui, &dl, self.icon, at, side, if off { TOOL_OFF_ALPHA } else { 1.0 });
-        }
+        icon::draw_tool_at(ui, &dl, self.icon, at, side, off);
         if self.more {
             corner(&dl, on.max);
         }
@@ -462,13 +456,8 @@ pub(super) fn box_face(dl: &Paint, a: [f32; 2], mark: Mark, on: bool, changed: b
             }
         }
         Mark::Tick => {
-            let b = [a[0] + side, a[1] + side];
-            fill(dl, a, b, if on { t::ACCENT } else { t::DOCUMENT });
-            line(dl, a, b, if on { t::LINK } else { edge });
-            if on {
-                let p = |x: f32, y: f32| [a[0] + 1.0 + x, a[1] + 1.0 + y];
-                dl.add_polyline(vec![p(2.0, 5.5), p(4.5, 8.0), p(9.0, 3.0)], theme::ink(t::ON_SELECTED)).thickness(1.8).build();
-            }
+            use super::field::{Tick, tick_face};
+            tick_face(dl, a, if on { Tick::On } else { Tick::Off }, edge != t::DIM, theme::off_now().is_some());
         }
         Mark::Switch => {
             let b = [a[0] + 2.0 * side, a[1] + side];
@@ -686,10 +675,10 @@ mod tests {
         let hover = Touch { hovered: true, ..Touch::default() };
         let held = Touch { hovered: true, held: true, ..Touch::default() };
         let (top, bottom, edge, _) = button_colours(Tone::Plain, &Touch::default(), false);
-        assert_eq!((top, bottom, edge), (rgb(0x46464d), rgb(0x3d3d44), rgb(0x555558)));
-        assert_eq!(button_colours(Tone::Plain, &hover, false).2, rgb(0x6a6a70));
-        assert_eq!(button_colours(Tone::Plain, &held, false).2, rgb(0x007acc));
-        assert_eq!(button_colours(Tone::Primary, &held, false).0, rgb(0x0061a3));
+        assert_eq!((top, bottom, edge), (theme::illustration_ink(0x46464d), theme::illustration_ink(0x3d3d44), theme::illustration_ink(0x555558)));
+        assert_eq!(button_colours(Tone::Plain, &hover, false).2, theme::illustration_ink(0x6a6a70));
+        assert_eq!(button_colours(Tone::Plain, &held, false).2, theme::illustration_ink(0x007acc));
+        assert_eq!(button_colours(Tone::Primary, &held, false).0, theme::illustration_ink(0x0061a3));
         assert_eq!(button_colours(Tone::Primary, &held, true), (t::WINDOW, t::WINDOW, t::LINE, t::DISABLED));
     }
 
@@ -699,9 +688,9 @@ mod tests {
         let held = Touch { hovered: true, held: true, ..Touch::default() };
         assert_eq!(size::TOOL, 24.0);
         assert_eq!(size::ICON, 16.0);
-        assert_eq!(tool_face(&rest, true, false, false, false), rgb(0x007acc));
-        assert_eq!(tool_face(&rest, false, true, false, false), rgb(0x252526));
-        assert_eq!(tool_face(&held, false, true, false, false), rgb(0x0061a3));
+        assert_eq!(tool_face(&rest, true, false, false, false), theme::illustration_ink(0x007acc));
+        assert_eq!(tool_face(&rest, false, true, false, false), theme::illustration_ink(0x252526));
+        assert_eq!(tool_face(&held, false, true, false, false), theme::illustration_ink(0x0061a3));
         assert_eq!(tool_face(&held, true, false, false, true), theme::FLAT_BUTTON);
     }
 }

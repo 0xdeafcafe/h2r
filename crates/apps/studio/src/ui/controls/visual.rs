@@ -212,7 +212,14 @@ pub(crate) fn paint_mark(ui: &Ui, dl: &Paint, mark: Mark, centre: [f32; 2], colo
             let [w, h] = ui.calc_text_size(glyph);
             dl.add_text([(centre[0] - w * 0.5).round(), (centre[1] - h * 0.5).round()], colour, glyph);
         }
-        Mark::Drawn(glyph) => theme::tool_glyph::paint(dl, glyph, centre, colour),
+        Mark::Drawn(glyph) => {
+            use crate::ui::kit::icon;
+            if let Some(icon) = icon::tool(glyph) {
+                icon::draw_tool(ui, dl, icon, centre.map(|v| v - 8.0), theme::off_now().is_some());
+            } else {
+                theme::tool_glyph::paint(dl, glyph, centre, colour);
+            }
+        }
     }
 }
 

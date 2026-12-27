@@ -66,11 +66,11 @@ fn bands(scale: [f32; 2], limit: u32) -> Option<(Vec<Band>, [u32; 2])> {
         .saturating_mul(16)
         .max(WIDTH)
         .min(limit);
-    let grey = texels(VIEW, scale);
+    let grey = [14.0, VIEW].map(|side| (texels(side, scale), true));
     for (pixels, grey) in sizes
         .into_iter()
         .map(|pixels| (pixels, false))
-        .chain([(grey, true)])
+        .chain(grey)
     {
         let [w, h] = pixels.map(|side| side.saturating_add(2 * GUTTER));
         if w > limit || h > limit {
@@ -294,10 +294,14 @@ pub(crate) fn draw_at(ui: &Ui, icon: Icon, at: [f32; 2], side: f32, alpha: f32) 
 
 /// Draw the 16 pt SVG. A disabled tool uses the CSS grayscale and 35% opacity.
 pub(crate) fn draw_tool(ui: &Ui, dl: &Paint, icon: Icon, at: [f32; 2], disabled: bool) {
+    draw_tool_at(ui, dl, icon, at, VIEW, disabled);
+}
+
+pub(super) fn draw_tool_at(ui: &Ui, dl: &Paint, icon: Icon, at: [f32; 2], side: f32, disabled: bool) {
     if disabled {
-        paint(ui, dl, icon, at, VIEW, DISABLED_ALPHA, true);
+        paint(ui, dl, icon, at, side, DISABLED_ALPHA, true);
     } else {
-        draw_on(ui, dl, icon, at, VIEW, 1.0);
+        draw_on(ui, dl, icon, at, side, 1.0);
     }
 }
 

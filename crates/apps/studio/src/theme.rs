@@ -3188,7 +3188,7 @@ fn key_tail(text: &str) -> Option<usize> {
 /// The room a menu's chevron takes after its text: the gap and the mark.
 pub(crate) const MENU_MARK: f32 = 12.0;
 
-/// A menu: a ghost button, a dim label and a stroked chevron 6 pt
+/// A menu: a ghost button, a dim label and the 14 pt arrow
 /// after it; pressed while `open`.
 pub(crate) fn menu_button(ui: &Ui, label: &str, open: bool) -> bool {
     menu_button_with_dot(ui, label, open, None)
@@ -3198,7 +3198,7 @@ pub(crate) fn menu_button(ui: &Ui, label: &str, open: bool) -> bool {
 pub(crate) fn menu_button_width(ui: &Ui, text: &str, has_dot: bool) -> f32 {
     if text.is_empty() { return control_h(); }
     let dot = if has_dot { MENU_MARK } else { 0.0 };
-    ui.calc_text_size(text)[0] + 2.0 * space().bar_control_pad + dot + MENU_MARK
+    ui.calc_text_size(text)[0] + 2.0 * space().bar_control_pad + dot + 18.0
 }
 
 pub(crate) fn menu_button_height(ui: &Ui, text: &str) -> f32 {
@@ -3235,8 +3235,8 @@ pub(crate) fn menu_button_with_dot(ui: &Ui, label: &str, open: bool, dot: Option
     let colour = MENU_TINT.with(Cell::take).unwrap_or_else(|| eased_ink(DIM, TEXT, hovered, held || open));
     let ty = y + ((h - ui.calc_text_size(text)[1]) * 0.5).round();
     dl.add_text([tx, ty], ink(colour), text);
-    let cx = if text.is_empty() { x + width * 0.5 } else { x + width - pad - 3.0 };
-    chevron_on(&dl, [cx, y + h * 0.5], Chevron::Down, 6.0, colour);
+    let cx = if text.is_empty() { x + width * 0.5 } else { x + width - pad - 7.0 };
+    dropdown_arrow(ui, &dl, cx, y + h * 0.5);
     nav_ring(ui);
     clicked
 }
@@ -3266,6 +3266,11 @@ pub fn combo<'ui>(ui: &'ui Ui, id: &str, preview: &str, width: f32) -> Option<Co
     combo_face(ui, id, preview, width.max(96.0))
 }
 
+fn dropdown_arrow(ui: &Ui, dl: &Paint, cx: f32, cy: f32) {
+    use crate::ui::kit::icon::{Icon, draw_on};
+    draw_on(ui, dl, Icon::Down, [cx - 7.0, cy - 7.0], 14.0, 1.0);
+}
+
 fn combo_face<'ui>(ui: &'ui Ui, id: &str, preview: &str, w: f32) -> Option<ComboBoxToken<'ui>> {
     let [x, y] = ui.cursor_screen_pos();
     let preview = fit(ui, preview, (w - FIELD_TRAIL_SPACE).max(0.0));
@@ -3278,8 +3283,6 @@ fn combo_face<'ui>(ui: &'ui Ui, id: &str, preview: &str, w: f32) -> Option<Combo
     push_padding(dear_imgui_rs::sys::ImGuiStyleVar_WindowPadding, POPUP_PADDING);
     let dl = paint();
     let options = ComboBoxOptions::new().preview_mode(ComboBoxPreviewMode::PreviewNoArrowButton);
-    // Keyed before the list opens: inside it the ID scope is the list's.
-    let key = ui.get_id(&hidden(id)).raw();
     let token = ui.begin_combo_with_flags(hidden(id), preview, options);
     // Popped inside the list when it is open: Dear ImGui only refuses a
     // pop past the whole stack, and the list's rows take the plain style.
@@ -3298,8 +3301,7 @@ fn combo_face<'ui>(ui: &'ui Ui, id: &str, preview: &str, w: f32) -> Option<Combo
     if hovered {
         ui.set_mouse_cursor(Some(MouseCursor::Hand));
     }
-    let t = motion::hover_key(ui, key, hovered || token.is_some());
-    chevron_on(&dl, [x + w - 12.0, y + h * 0.5], Chevron::Down, 6.0, motion::blend(DIM, TEXT, t));
+    dropdown_arrow(ui, &dl, x + w - 12.0, y + h * 0.5);
     token
 }
 
@@ -3349,8 +3351,7 @@ pub fn field_button(ui: &Ui, id: &str, text: &str, trail: Trail, width: f32) -> 
     match trail {
         Trail::None => {}
         Trail::Chevron => {
-            let ink = if form { FAINT } else { DIM };
-            chevron_on(&dl, [x + w - 12.0, y + control_h() * 0.5], Chevron::Down, 6.0, ink);
+            dropdown_arrow(ui, &dl, x + w - 12.0, y + control_h() * 0.5);
         }
         Trail::Ellipsis => {
             let ew = ui.calc_text_size(ELLIPSIS)[0];
@@ -3372,7 +3373,7 @@ pub fn inset_dots(ui: &Ui, id: &str, tip: &str, size: f32) -> bool {
     })
 }
 
-/// A checkbox: a 16 pt box (the input well and a strong border; the accent
+/// A checkbox: a 14 pt box (the input well and a strong border; the accent
 /// with a white check when on), the label 8 pt after it, the whole of
 /// both the hit area, `control_h` high. `label` may carry a `##` id. Whether it
 /// changed `on`.
@@ -3384,23 +3385,13 @@ pub fn checkbox(ui: &Ui, label: &str, on: &mut bool) -> bool {
         *on = !*on;
     }
     let [x, y] = ui.item_rect_min();
-    let top = y + (control_h() - 16.0) * 0.5;
+    use crate::ui::kit::field::{Tick, tick_face};
     let dl = paint();
-    let (h, p) = motion::item_states(hovered, held);
-    if *on {
-        // Brighter under the pointer, darker while held.
-        let fill = motion::blend(motion::blend(PRIMARY, PRIMARY_HOVER, h), PRIMARY_PRESS, p);
-        dl.add_rect([x, top], [x + 16.0, top + 16.0], ink(fill)).rounding(CONTROL_R).filled(true).build();
-        let tick: Vec<[f32; 2]> = [(4.0, 8.5), (7.0, 11.5), (12.0, 5.0)].iter().map(|&(dx, dy)| [x + dx, top + dy]).collect();
-        dl.add_polyline(tick, ink(PRIMARY_INK)).thickness(1.75).build();
-    } else {
-        let fill = motion::blend(motion::blend(INPUT, WELL_HOVER, h), INPUT, p);
-        let border = motion::blend(BOX_HOVER, DIM, h);
-        dl.add_rect([x, top], [x + 16.0, top + 16.0], ink(fill)).rounding(CONTROL_R).filled(true).build();
-        dl.add_rect([x + 0.5, top + 0.5], [x + 15.5, top + 15.5], ink(border)).rounding(CONTROL_R).build();
-    }
+    let top = y + (control_h() - 14.0) * 0.5;
+    let left = if text.is_empty() { x + (width - 14.0) * 0.5 } else { x };
+    tick_face(&dl, [left, top], if *on { Tick::On } else { Tick::Off }, hovered || held, off_now().is_some());
     if !text.is_empty() {
-        dl.add_text([x + 24.0, text_top(ui, y, control_h())], ink(TEXT), text);
+        dl.add_text([x + 22.0, text_top(ui, y, control_h())], ink(TEXT), text);
     }
     nav_ring(ui);
     clicked
@@ -3410,7 +3401,7 @@ pub fn checkbox(ui: &Ui, label: &str, on: &mut bool) -> bool {
 /// 8 pt after it.
 pub fn checkbox_width(ui: &Ui, label: &str) -> f32 {
     let text = shown(label);
-    if text.is_empty() { 16.0 } else { 24.0 + ui.calc_text_size(text)[0] }
+    if text.is_empty() { control_h() } else { 22.0 + ui.calc_text_size(text)[0] }
 }
 
 /// Draw the focus stroke inside the hit area so it fits tight rows.

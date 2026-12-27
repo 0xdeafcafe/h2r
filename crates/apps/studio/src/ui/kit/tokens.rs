@@ -145,6 +145,10 @@ const fn grey(v: u8) -> [f32; 4] {
 pub(crate) const STATUS_READY: [[f32; 4]; 2] = [rgb(10, 128, 208), rgb(0, 116, 196)];
 pub(crate) const STATUS_PLAY: [[f32; 4]; 2] = [rgb(212, 91, 8), rgb(196, 80, 0)];
 pub(crate) const STATUS_NONE: [[f32; 4]; 2] = [rgb(116, 41, 127), rgb(102, 32, 111)];
+pub(crate) const TICK_FILL: [f32; 4] = rgb(27, 111, 174);
+pub(crate) const TICK_LINE: [f32; 4] = rgb(63, 147, 207);
+pub(crate) const PRIMARY_LINE: [f32; 4] = rgb(42, 149, 224);
+pub(crate) const DANGER_LINE: [f32; 4] = rgb(201, 88, 76);
 pub(crate) const BUTTON_GRADIENT: [[f32; 4]; 2] = [rgb(70, 70, 77), rgb(61, 61, 68)];
 pub(crate) const PRIMARY_GRADIENT: [[f32; 4]; 2] = [rgb(26, 138, 216), rgb(0, 116, 196)];
 
