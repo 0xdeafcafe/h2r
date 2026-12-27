@@ -151,7 +151,8 @@ impl Devices {
             let picked = of.iter().find(|d| is(d));
             let shown = match picked {
                 Some(d) => format!("{}, {} {}", d.name, d.kind, d.os).trim_end().to_owned(),
-                None if typed.is_empty() => "The one that is paired".to_owned(),
+                // Short: at 1100 wide the field is under 100 across.
+                None if typed.is_empty() => "Paired one".to_owned(),
                 None => typed.clone(),
             };
             let tip = Tip::new("Goes to", "The device Install, Run and Debug work on. The ones listed are paired with this Mac");

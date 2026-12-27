@@ -475,6 +475,8 @@ impl Play {
             Request::WalkHere(at) => *at,
             _ => return Some(r),
         };
+        // What was saved in this very frame counts.
+        app.read_play_package();
         if !app.pairing.held || !self.package_due(app) {
             return Some(r);
         }
@@ -500,6 +502,18 @@ impl Play {
         if let Err(why) = started {
             app.error(format!("Play: {why}"));
         }
+        None
+    }
+
+    /// Play while the game at rest loads what nobody asked it to load: it is
+    /// kept until the level is up. The request when nothing is loading so.
+    pub(super) fn play_after_reload(&mut self, app: &mut App, r: Request) -> Option<Request> {
+        let plays = matches!(r, Request::Play | Request::WalkHere(_) | Request::Mode { play: true, .. });
+        if !plays || !self.reload_at_rest || !app.pairing.held || self.waiting == Waiting::Idle {
+            return Some(r);
+        }
+        self.packed.wait = true;
+        app.pairing.play_due = Some((app.session.world_rev(), r));
         None
     }
 

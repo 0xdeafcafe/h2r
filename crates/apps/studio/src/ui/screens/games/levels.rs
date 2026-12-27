@@ -83,24 +83,29 @@ impl Levels {
             self.go = true;
             return Some(Ask::Level(Some(level.stem.clone())));
         }
-        let level = all.get(at?)?;
-        if pressed(ui, K::U) && level.state == (LevelState::Deleted { held: true }) {
-            return Some(Ask::Undelete(row.id.clone(), Some(level.stem.clone())));
-        }
-        // On a level it is the level that goes, never the game.
-        if row.deletes() && (pressed(ui, K::Delete) || pressed(ui, K::Backspace)) {
-            return Some(if level.state.opens() { Ask::Delete(row.id.clone(), vec![level.stem.clone()]) } else { Ask::Level(Some(level.stem.clone())) });
-        }
-        if pressed(ui, K::U)
-            && let Some((_, _, what)) = convert_one(row, level)
-        {
-            return Some(Ask::Convert(row.id.clone(), what));
-        }
-        if pressed(ui, K::S) && cx.app.games_start_off(row, &level.stem).is_none() {
-            return Some(Ask::Start(row.id.clone(), level.stem.clone()));
-        }
-        pressed(ui, K::Enter).then(|| Ask::Open(row.id.clone(), Some(level.stem.clone())))
+        act(cx, row, all.get(at?)?)
     }
+}
+
+/// The keys of the level that is picked, which its buttons in Details show.
+pub(super) fn act(cx: &Cx<'_, '_>, row: &Row, level: &Level) -> Option<Ask> {
+    let ui = cx.ui;
+    if pressed(ui, K::U) && level.state == (LevelState::Deleted { held: true }) {
+        return Some(Ask::Undelete(row.id.clone(), Some(level.stem.clone())));
+    }
+    // On a level it is the level that goes, never the game.
+    if row.deletes() && (pressed(ui, K::Delete) || pressed(ui, K::Backspace)) {
+        return Some(if level.state.opens() { Ask::Delete(row.id.clone(), vec![level.stem.clone()]) } else { Ask::Level(Some(level.stem.clone())) });
+    }
+    if pressed(ui, K::U)
+        && let Some((_, _, what)) = convert_one(row, level)
+    {
+        return Some(Ask::Convert(row.id.clone(), what));
+    }
+    if pressed(ui, K::S) && cx.app.games_start_off(row, &level.stem).is_none() {
+        return Some(Ask::Start(row.id.clone(), level.stem.clone()));
+    }
+    pressed(ui, K::Enter).then(|| Ask::Open(row.id.clone(), Some(level.stem.clone())))
 }
 
 /// The file a level is, for its tip: its name is not always the file's.

@@ -213,7 +213,7 @@ fn a_number_out_of_range_can_be_kept_anyway() -> Result<()> {
         press(&mut h, &mut app, Key::Enter)?;
         h.hold(Key::ModAlt, false);
         h.frames(&mut app, 2)?;
-        h.step(&mut app, &Step::Click("###keep-anyway".into(), Button::Left))?;
+        h.step(&mut app, &Step::Click("###menu-keep-anyway".into(), Button::Left))?;
         h.frames(&mut app, 3)?;
         assert_eq!((word(&app, at), word(&app, 0)), (kept, x), "only that number is written");
         app.dispatch(Action::Undo);

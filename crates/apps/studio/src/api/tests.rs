@@ -284,6 +284,20 @@ fn example(d: &MethodDef, t: &Temp, app: &mut App) -> Value {
     serde_json::from_str(&text).unwrap_or_else(|e| panic!("{}: example {text}: {e}", d.name))
 }
 
+/// The discs the `games.*` examples name, with nothing at their paths: Halo 2
+/// to stand on, and Halo 3 with two levels converted.
+fn converted_halo3(app: &mut App, t: &Temp) {
+    use crate::app::content_sources::Found;
+    use crate::app::games::tests::{source, stored};
+    use cmd_import::{Install, Kind, Scan};
+    let sources = vec![source(Kind::Halo2Xbox, "/discs/halo2.iso", &["lockout"]), source(Kind::Halo3Xbox, "/discs/halo3.iso", &["chill", "guardian"])];
+    let found = Found::for_test(t.path("content"), Scan { sources, unknown: vec![] }, vec![]);
+    app.set_content_for_shot(found.with_state(Kind::Halo2Xbox, Install::UpToDate).with_state(Kind::Halo3Xbox, Install::UpToDate));
+    stored(app, h1_store::key::Game::Halo3, "1", &["chill", "guardian"], &[]);
+    // Room enough that nothing goes for good by itself.
+    app.games.away.disk = Some(100 << 30);
+}
+
 /// What a method's example needs before it runs.
 fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
     if name == m::SHELL_MENU {
@@ -316,6 +330,19 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             let map = if name == m::LIGHTING_BAKE { "example" } else { "ascension" };
             crate::app::light_bake::gate::studio_map(&t.path("data"), map);
             app.package_sets.changed();
+        }
+        // Halo 3 as it was converted. A level of it is deleted first where
+        // the example has it back, or lets its files go.
+        m::GAMES_ROOM | m::GAMES_DELETE | m::GAMES_UNDO_DELETE | m::GAMES_FREE_ROOM => {
+            converted_halo3(app, t);
+            if matches!(name, m::GAMES_UNDO_DELETE | m::GAMES_FREE_ROOM) {
+                call(api, app, m::GAMES_DELETE, json!({"id": "halo3:/discs/halo3.iso", "maps": ["guardian"]}));
+            }
+        }
+        // A tag open in front of the level, which the example puts at a side.
+        m::SHELL_SPLIT => {
+            *app = crate::app::shell_tests::app(&t.0);
+            call(api, app, m::SHELL_OPEN, json!({"tag": "itmc:objects\\test\\kit"}));
         }
         // A look already landed, so the example runs no xcrun.
         m::DEVICES_LIST => app
@@ -2720,6 +2747,15 @@ fn run_examples(tag: &str, methods: &[MethodDef]) -> Vec<&'static str> {
                         // Nor a game in the list (app/games_tests.rs).
                         | m::GAMES_CONVERT
                         | m::GAMES_TAKE_OFF
+                        // Nor a folder at /Volumes/HALO to copy shared files
+                        // out of (app/games_shared_tests.rs invents both).
+                        | m::GAMES_COPY_IN
+                        // Nothing was converted and there is no /Volumes/Big
+                        // to move it to (app/games_keep_tests.rs moves some).
+                        | m::GAMES_KEEP
+                        // A level is copied out of a real Halo 2 disc, and
+                        // none is there (app/games_start_tests.rs starts one).
+                        | m::GAMES_START_LEVEL
                         // Nor a converted thing to take
                         // (api/tests/other_games_tests.rs takes them).
                         | m::OTHER_GAMES_TAKE
