@@ -1183,6 +1183,8 @@ pub mod method {
     pub const BITMAP_MOVE: &str = "bitmap.move";
     pub const BITMAP_ADJUST_PREVIEW: &str = "bitmap.adjust.preview";
     pub const BITMAP_SAVE: &str = "bitmap.save";
+    /// The level's own pictures in other colours (docs/tools/workspace/level-colours.md).
+    pub const BITMAP_RECOLOUR: &str = "bitmap.recolour";
 
     // Image generation (docs/apps/studio/agent-api/agent-api.md, "Generating images").
     pub const IMAGE_GENERATE: &str = "image.generate";

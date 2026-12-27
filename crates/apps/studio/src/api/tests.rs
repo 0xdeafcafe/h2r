@@ -1070,6 +1070,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::BITMAP_TURN
         | m::BITMAP_MOVE
         | m::BITMAP_ADJUST_PREVIEW
+        | m::BITMAP_RECOLOUR
         | m::BITMAP_SAVE => {
             // The invented textured map: its floor bitmap is 4 by 4,
             // one `A8R8G8B8` colour.

@@ -115,9 +115,6 @@ pub struct TagsUi {
     restore: u8,
     /// The Changes accounts read this frame (`changes::records`).
     pub(in crate::ui) changes: changes::Cache,
-    /// What the name typed in **Rename it everywhere** does, and what that
-    /// was worked out from.
-    pub(in crate::ui) renaming: Option<((u64, String), Result<crate::app::string_ids::Plan, String>)>,
     /// What the Changes pane lists.
     pub(in crate::ui) changes_view: super::screens::tag::changes::View,
     /// What the search of the form found (`screens::tag::find`).

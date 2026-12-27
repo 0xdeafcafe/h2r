@@ -54,7 +54,8 @@ pub mod rich;
 pub mod row;
 mod rows;
 pub mod shader;
-mod string_id;
+mod steer;
+pub(crate) mod string_id;
 pub mod table;
 pub mod titles;
 pub mod view_as;
@@ -387,14 +388,6 @@ pub(crate) struct CopyTo {
     pub to: std::collections::BTreeSet<TagId>,
 }
 
-/// A name of the level to give another (**Rename it everywhere**), and
-/// what is typed for it.
-#[derive(Clone, Debug)]
-pub(crate) struct RenameName {
-    pub from: String,
-    pub to: String,
-}
-
 /// The panel's UI state (one per place the panel is drawn).
 #[derive(Default)]
 pub struct PanelState {
@@ -417,10 +410,11 @@ pub struct PanelState {
     pub open_bytes: std::cell::Cell<bool>,
     /// **Copy to other tags**, while its dialog is open.
     pub(crate) copy_to: Option<CopyTo>,
-    /// **Rename it everywhere**, while its dialog is open.
-    pub(crate) rename: Option<RenameName>,
     /// **Find who else sets it**: what to look for in every tag.
     pub(crate) find_others: Option<String>,
+    /// **Steer in 3D**: the tag and the field asked for, until the Tag
+    /// screen opens its dialog.
+    pub(crate) steer: Option<(TagId, String)>,
     /// The settings drawn with ([`PanelState::follow`]); a change waits
     /// for [`PanelState::store`].
     pub settings: Settings,
@@ -428,11 +422,10 @@ pub struct PanelState {
     /// Unnamed fields groups opened for a changed or marked field, by
     /// element address, so a person can fold them again.
     auto_opened: HashSet<(TagId, u32)>,
-    /// Text being typed into string ID and data fields, by address.
+    /// Text being typed into data fields, by address.
     text: HashMap<(TagId, u32), String>,
-    /// The suggestion list under the string ID box being edited
-    /// ([`string_id`]).
-    strings: Option<string_id::Open>,
+    /// The string ID field being typed in, and its list.
+    pub(crate) typing: crate::ui::kit::string_id::Typing,
     /// What each list has picked, searched and scrolled to, by the address
     /// of its `(count, address)`.
     picked: HashMap<(TagId, u32), list::Picked>,
@@ -1122,7 +1115,7 @@ impl Cx<'_, '_> {
             f.kind,
             Kind::Int { .. } | Kind::Float { .. } | Kind::Word | Kind::Unknown { .. } | Kind::Text { .. } | Kind::StringId
         );
-        let off = theme::read_only(ui, r.read_only.is_some() && typed);
+        let off = theme::read_only(ui, r.read_only.is_some() && typed && !matches!(f.kind, Kind::StringId));
         // A line under the field: an integer's refused input, a range
         // whose min is above its max.
         let mut note: Option<(String, [f32; 4])> = None;
@@ -1320,6 +1313,8 @@ impl Cx<'_, '_> {
     fn float(&mut self, r: &Row, b: &[u8], count: u32, hint: Hint, width: f32) -> Option<(String, [f32; 4])> {
         let ui = self.ui;
         let (a, f) = (r.address, r.field);
+        let steer = self.steer_room(r, width, count as f32 * (RUN_MIN + RUN_GAP) - RUN_GAP);
+        let (width, from) = (steer.map_or(width, |s| s.width), ui.cursor_screen_pos());
         let mut v: Vec<f32> = (0..count as usize).map(|i| f32::from_bits(le(b, 4 * i, 4) as u32)).collect();
         let run = view_as::eligible(count as usize);
         let chosen = if run { self.chosen_view(f, count as usize) } else { None };
@@ -1370,6 +1365,9 @@ impl Cx<'_, '_> {
                 refused = refused.or(sheet::checked(ui, verdict));
                 self.after();
             }
+        }
+        if let Some(room) = steer {
+            self.steer_beside(r, from, room);
         }
         if run {
             self.view_as_popover(a, f, &v, chosen, open_math);

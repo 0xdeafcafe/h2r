@@ -3469,11 +3469,11 @@ mod tests {
         app.set_data_root(data);
         app.start_index();
         app.wait_index();
-        // Nothing is open, so Home is in front and the library does not stand
-        // beside it: shown, it lies over the page.
+        // Nothing is open, so the Start Page is in front, and has the library
+        // as a pane once it is asked for.
         app.show_library(None);
         h.frames(&mut app, 4).unwrap();
-        h.scene.find("win:tag-library").unwrap();
+        h.scene.find("win:pane-start-library").unwrap();
         assert_eq!(
             shown(&h),
             [
@@ -3526,9 +3526,9 @@ mod tests {
         assert_eq!(link.scope, crate::app::frame::Scope::Everywhere);
         // A plain click opens the primary editor. Here that editor is the field form.
         assert_eq!(link.lens, "primary");
-        // The tag's screen has the library as a pane; over Home it has the
+        // The tag's screen has the library as a pane; over Games it has the
         // tool that goes to the open tag.
-        app.dispatch(Action::ShowHome);
+        app.open_page("games").unwrap();
         app.show_library(None);
         h.frames(&mut app, 4).unwrap();
         h.step(&mut app, &Step::Click("##tag-explorer-reveal".into(), Button::Left)).unwrap();

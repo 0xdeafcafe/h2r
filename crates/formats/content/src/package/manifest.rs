@@ -240,6 +240,11 @@ pub enum Kind {
     /// its map (docs/tools/scenario-edit/creatures-document.md). The build
     /// writes them into the map's scenario.
     Creatures,
+    /// How a level's own pictures are recoloured: a colours document
+    /// (`levels/<map>.colours.toml`, `workspace::colours`), scoped to its
+    /// map (docs/tools/workspace/level-colours.md). The build gives the map
+    /// recoloured copies of them.
+    Colours,
 }
 
 /// Who needs an item: the builder's choice, not the author's.
@@ -261,8 +266,8 @@ impl Kind {
         match self {
             Tag | Edits | Model | Animation | Rules | Variant | MapVariant | Map | MapPatch
             | Convert | TagDelta | Sandbox | Cinematic | Level | Creatures => ItemScope::Sim,
-            // Nothing in the simulation reads a plant.
-            Plants => ItemScope::Client,
+            // Nothing in the simulation reads a plant, or a colour.
+            Plants | Colours => ItemScope::Client,
             Bitmap | BitmapImages | Sound | Screens | ScreenEdits | Skin | Settings | Hud | Strings | Primitives | VrGrip | VrTuning | SkyLight | MaterialLook | Material | Card | Lightmap | Water | SkyPreset => ItemScope::Client,
             Playlist => ItemScope::Live,
             Data | Kit => ItemScope::PerFeature,

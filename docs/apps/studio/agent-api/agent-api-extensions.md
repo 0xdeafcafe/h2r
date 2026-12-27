@@ -558,7 +558,10 @@ the window and the API stay one path.
   `Action::Bitmap`, one undo step each; `bitmap.adjust.preview` shows an
   adjustment on the window's canvas without editing, and `bitmap.save`
   writes an image into a package as a PNG and a `raw` patch
-  ([texture-editor.md](../texture-editor.md#agent-api)); `bitmap.export
+  ([texture-editor.md](../texture-editor.md#agent-api));
+  `bitmap.recolour` keeps recipes for the level's pictures in other
+  colours, written at once
+  ([level-colours.md](../../../tools/workspace/level-colours.md)); `bitmap.export
   {bitmap, image?, mip?, out}` writes a PNG and is refused inside a Git
   checkout. `bitmap.paint {bitmap, image?, points, color, size, ...}`
   stamps at every point and at most `spacing` apart between them, so two

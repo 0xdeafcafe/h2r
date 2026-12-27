@@ -1,23 +1,32 @@
 //! What wears a picture, to paint on (docs/apps/studio/design/picture.md,
 //! "Wrap"): its faces that show the picture laid on it
-//! ([`bitmap_edit::MeshMap`]), the outline of each piece of it, and where a
-//! point of the drawn preview meets it.
+//! ([`bitmap_edit::MeshMap`]), how they lie there
+//! ([`bitmap_edit::unwrap`]), and where a point of the drawn preview meets
+//! it.
 
-use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use bitmap_edit::unwrap::{self, FaceName, Lay, Line, Lines, Unwrap};
 use bitmap_edit::{MeshFace, MeshHit, MeshMap};
 use scenario_edit::geometry::{self, Camera};
 
-use super::{App, Mesh, Shape, Subject, piece_mesh, shape_mesh};
+use super::{App, Mesh, Shape, Subject, shape_mesh};
 use crate::app::art_reads::Got;
 use crate::app::model_view::{self, Orbit};
 
 /// Rings of pixels round each piece that are painted with it: the game
 /// reads a little past its edge.
 const PAD: u32 = 4;
-/// Two corners of a picture's piece are one within this much of it.
-const SAME: f32 = 4096.0;
+/// A corner farther from the picture than this many copies of it is a fault
+/// of the model's.
+const FAR: f32 = 1024.0;
+/// What does not show the picture, beside the colours of how far it is
+/// stretched.
+const BESIDE: [u8; 3] = [64, 64, 64];
+/// How much more than what is looked at is in sight, a share of it.
+const ROUND: f32 = 0.15;
+/// The one material [`Skin::unwrap`] has: all of it shows this picture.
+const OURS: u32 = 0;
 
 struct Face {
     corners: [[f32; 3]; 3],
@@ -31,8 +40,30 @@ pub(crate) struct Skin {
     faces: Vec<Face>,
     bounds: ([f32; 3], [f32; 3]),
     pub map: MeshMap,
-    /// The edges round each piece of it on the picture, in pixels.
-    pub outline: Vec<[[f32; 2]; 2]>,
+    /// The same faces by the same numbers, laid out.
+    pub unwrap: Unwrap,
+    /// The lines round each face on the picture and round each piece, in
+    /// pixels.
+    pub faces_round: Vec<Line>,
+    pub pieces_round: Vec<Line>,
+    /// Each face on the picture, in pixels, in the colour of how far it
+    /// stretches it.
+    pub stretched: Vec<([[f32; 2]; 3], [u8; 3])>,
+    /// How wide its pixels are where they are narrowest and widest, 1 being
+    /// usual.
+    pub spread: [f32; 2],
+    /// The same colours by the mesh's triangles.
+    pub(super) tints: Vec<[u8; 3]>,
+}
+
+/// The lines round a face, or round the piece it is in.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Marked {
+    pub face: u32,
+    pub piece: bool,
+    /// In pixels.
+    pub on_picture: Vec<Line>,
+    on_model: Vec<[[f32; 3]; 2]>,
 }
 
 /// Where the pointer meets the thing.
@@ -72,58 +103,37 @@ fn mix<const N: usize>(corners: [[f32; N]; 3], share: [f32; 3]) -> [f32; N] {
     std::array::from_fn(|k| (0..3).map(|c| corners[c][k] * share[c]).sum())
 }
 
-/// The edges that only one of the faces `uv` has, on a picture of `size`:
-/// the line round each piece.
-fn outline(uv: impl Iterator<Item = [[f32; 2]; 3]>, size: [f32; 2]) -> Vec<[[f32; 2]; 2]> {
-    let key = |p: [f32; 2]| p.map(|v| (v * SAME).round() as i32);
-    let mut seen: HashMap<[[i32; 2]; 2], (u32, [[f32; 2]; 2])> = HashMap::new();
-    let mut order = Vec::new();
-    let mut laid = HashSet::new();
-    for face in uv {
-        // A repeated picture shows the same pixels wherever a face lies.
-        let mid = mix(face, [1.0 / 3.0; 3]).map(f32::floor);
-        let face = face.map(|p| [p[0] - mid[0], p[1] - mid[1]]);
-        // The halves of a mirrored model lie on the same pixels: once is
-        // enough.
-        let mut same = face.map(key);
-        same.sort_unstable();
-        if !laid.insert(same) {
-            continue;
-        }
-        for k in 0..3 {
-            let (a, b) = (face[k], face[(k + 1) % 3]);
-            let (ka, kb) = (key(a), key(b));
-            let k = if ka <= kb { [ka, kb] } else { [kb, ka] };
-            let e = seen.entry(k).or_insert_with(|| {
-                order.push(k);
-                (0, [a, b])
-            });
-            e.0 += 1;
-        }
-    }
-    let alone = order
-        .iter()
-        .filter_map(|k| seen.get(k).filter(|e| e.0 == 1));
-    alone
-        .map(|(_, e)| e.map(|p| [p[0] * size[0], p[1] * size[1]]))
-        .collect()
-}
-
 impl Skin {
     /// The faces of `mesh` of a material in `painted` (and every face of a
     /// shape) on a picture of `size`.
     pub(crate) fn new(mesh: &Mesh, painted: &[u16], size: [u32; 2]) -> Result<Skin, String> {
         let bounds = mesh.bounds().ok_or("it has no faces")?;
         let mut on_map = Vec::new();
+        let mut laid = Vec::new();
         let mut faces = Vec::new();
-        for (t, material) in &mesh.triangles {
+        // Which triangle of the mesh each face laid on the picture is.
+        let mut triangles = Vec::new();
+        for (n, (t, material)) in mesh.triangles.iter().enumerate() {
             let t = t.map(|i| i as usize);
             let (Some(corners), Some(uv)) = (corners(&mesh.positions, t), corners(&mesh.uvs, t))
             else {
                 continue;
             };
-            let ours = material.is_none_or(|m| painted.contains(&m)).then(|| {
+            let sound = corners.iter().flatten().all(|v| v.is_finite())
+                && uv.iter().flatten().all(|v| v.abs() <= FAR);
+            let ours = sound && material.is_none_or(|m| painted.contains(&m));
+            let ours = ours.then(|| {
                 on_map.push(MeshFace { corners, uv });
+                laid.push(unwrap::Face {
+                    name: FaceName {
+                        section: 0,
+                        face: n as u32,
+                    },
+                    material: OURS,
+                    at: corners,
+                    uv,
+                });
+                triangles.push(n);
                 on_map.len() as u32 - 1
             });
             faces.push(Face { corners, uv, ours });
@@ -132,13 +142,93 @@ impl Skin {
             return Err("none of its faces show this picture".to_owned());
         }
         let map = MeshMap::new(&on_map, size[0], size[1], PAD).map_err(|e| e.to_string())?;
-        let outline = outline(on_map.iter().map(|f| f.uv), size.map(|v| v as f32));
+        let unwrap = Unwrap::new(laid);
+        let round = |lines| unwrap::in_pixels(&unwrap.outline(OURS, lines, Lay::OnPicture), size);
+        let (faces_round, pieces_round) = (round(Lines::Faces), round(Lines::Pieces));
+        let mut tints = vec![BESIDE; mesh.triangles.len()];
+        let mut stretched = Vec::new();
+        let mut spread = [1.0f32; 2];
+        for (face, stretch) in unwrap.stretches(OURS, size) {
+            let colour = unwrap::stretch_colour(stretch);
+            spread = [spread[0].min(stretch), spread[1].max(stretch)];
+            tints[triangles[face]] = colour;
+            if let Some(uv) = unwrap.on_picture(face) {
+                let at = uv.map(|p| [p[0] * size[0] as f32, p[1] * size[1] as f32]);
+                stretched.push((at, colour));
+            }
+        }
         Ok(Skin {
             faces,
             bounds,
             map,
-            outline,
+            unwrap,
+            faces_round,
+            pieces_round,
+            stretched,
+            spread,
+            tints,
         })
+    }
+
+    /// The face at `pixel` of the picture, and with `last` the next one that
+    /// lies there.
+    pub(crate) fn next_at(&self, pixel: [f32; 2], last: Option<u32>) -> Option<u32> {
+        let size = [self.map.width() as f32, self.map.height() as f32];
+        let uv = [pixel[0] / size[0], pixel[1] / size[1]];
+        let last = last.map(|n| n as usize);
+        self.unwrap.next_at(uv, OURS, last).map(|n| n as u32)
+    }
+
+    /// The faces of the piece `n` is in, or `n` alone.
+    fn with(&self, n: u32, piece: bool) -> Vec<usize> {
+        match self.unwrap.piece_of(n as usize).filter(|_| piece) {
+            Some(piece) => self.unwrap.piece(piece).collect(),
+            None => vec![n as usize],
+        }
+    }
+
+    /// The lines round face `n`, or round the piece it is in.
+    pub(crate) fn marked(&self, n: u32, piece: bool) -> Marked {
+        let lines = match self.unwrap.piece_of(n as usize).filter(|_| piece) {
+            Some(piece) => self.unwrap.piece_outline(piece, Lay::OnPicture),
+            None => self.unwrap.face_outline(n as usize, Lay::OnPicture),
+        };
+        Marked {
+            face: n,
+            piece,
+            on_picture: unwrap::in_pixels(&lines, [self.map.width(), self.map.height()]),
+            on_model: self.unwrap.on_model(self.with(n, piece)),
+        }
+    }
+
+    /// The lines of `m` on the thing, in the picture of it that is drawn
+    /// from `orbit` (0 to 1 from the top left).
+    pub(crate) fn seen(&self, m: &Marked, orbit: &Orbit, size: [u32; 2]) -> Vec<Line> {
+        let camera = self.camera(orbit, size);
+        let aspect = size[0].max(1) as f32 / size[1].max(1) as f32;
+        let at = |p| model_view::project(&camera, aspect, p).map(|(uv, _)| uv);
+        let lines = m.on_model.iter();
+        lines
+            .filter_map(|[a, b]| Some([at(*a)?, at(*b)?]))
+            .collect()
+    }
+
+    /// The box round face `n` or its piece, with some room round it: what to
+    /// look at to see it.
+    pub(crate) fn round(&self, n: u32, piece: bool) -> Option<([f32; 3], [f32; 3])> {
+        let all = self.unwrap.faces();
+        let of = self.with(n, piece);
+        let mut points = of.iter().filter_map(|n| all.get(*n)).flat_map(|f| f.at);
+        let first = points.next()?;
+        let (lo, hi) = points.fold((first, first), |(lo, hi), p| {
+            (
+                std::array::from_fn(|k| lo[k].min(p[k])),
+                std::array::from_fn(|k| hi[k].max(p[k])),
+            )
+        });
+        let long = (0..3).map(|k: usize| hi[k] - lo[k]).fold(1e-3, f32::max);
+        let by = long * ROUND;
+        Some((lo.map(|v| v - by), hi.map(|v| v + by)))
     }
 
     /// The camera a picture of it of `size` is drawn with.
@@ -239,13 +329,15 @@ impl App {
             Subject::Shape(s) => shape = *s,
             Subject::User(k) => {
                 if let Some(user) = users.iter().find(|u| u.key() == *k)
-                    && let Ok(piece) = self.bitmap_preview_piece(user)
+                    && let Ok(read) = self.bitmap_worn(user)
                 {
-                    worn = Some((k.clone(), piece, user.materials.clone()));
+                    worn = Some((k.clone(), read, user.materials.clone()));
                 }
             }
         }
-        let name = worn.as_ref().map_or(shape.id(), |(k, ..)| k).to_owned();
+        // Another picture of the same thing is on other faces of it.
+        let on = worn.as_ref().map_or(shape.id(), |(k, ..)| k);
+        let name = format!("{tag} {on}");
         let key = (self.anim_graph_key(map::TagId::NULL), name, size);
         if let Some((k, skin)) = &self.bitmap_preview.skin
             && *k == key
@@ -259,9 +351,7 @@ impl App {
             move |_| {
                 Ok(move || {
                     let skin = match worn {
-                        Some((_, piece, materials)) => {
-                            Skin::new(&piece_mesh(&piece), &materials, size)
-                        }
+                        Some((_, worn, materials)) => Skin::new(&worn.mesh, &materials, size),
                         None => Skin::new(&shape_mesh(shape), &[], size),
                     };
                     skin.map(Arc::new)
@@ -338,21 +428,56 @@ mod tests {
         assert!(Skin::new(&mesh, &[7], [32, 32]).is_err());
     }
 
+    /// Both ways between a place on the picture and the face that lies
+    /// there, and what is drawn of it.
     #[test]
-    fn the_outline_goes_round_a_piece_and_not_through_it() {
-        // Two triangles of one square, moved one whole picture across.
-        let square = [
-            [[1.0, 0.0], [2.0, 0.0], [2.0, 1.0]],
-            [[1.0, 0.0], [2.0, 1.0], [1.0, 1.0]],
-        ];
-        // The other half of a mirrored model lies on it as well.
-        let mirrored = square.map(|[a, b, c]| [c, b, a]);
-        let edges = outline(square.into_iter().chain(mirrored), [8.0, 4.0]);
-        assert_eq!(edges.len(), 4);
-        assert!(
-            edges.iter().flatten().all(|p| p[0] <= 8.0 && p[1] <= 4.0),
-            "{edges:?}"
-        );
-        assert!(!edges.contains(&[[0.0, 0.0], [8.0, 4.0]]));
+    fn a_face_is_found_from_either_side_and_has_its_lines_on_both() {
+        let skin = Skin::new(&shape_mesh(Shape::Plane), &[], [32, 32]).unwrap();
+        let orbit = Orbit {
+            yaw: 0.0,
+            pitch: 1.4,
+            zoom: 1.0,
+            on: None,
+        };
+        // The sheet has the picture twice each way: each of its two faces
+        // shows every place.
+        let first = skin.next_at([8.0, 8.0], None).unwrap();
+        let second = skin.next_at([8.0, 8.0], Some(first)).unwrap();
+        assert_ne!(first, second);
+        assert_eq!(skin.next_at([8.0, 8.0], Some(second)), Some(first));
+        assert_eq!(skin.unwrap.pieces(), 1);
+        let (face, whole) = (skin.marked(first, false), skin.marked(first, true));
+        assert_eq!((face.on_picture.len(), whole.on_picture.len()), (3, 4));
+        assert_eq!(skin.seen(&face, &orbit, SIZE).len(), 3);
+        assert_eq!(skin.seen(&whole, &orbit, SIZE).len(), 4);
+        let met = skin.met(&orbit, SIZE, [0.5, 0.45]).unwrap();
+        assert!([first, second].contains(&met.hit.face), "{met:?}");
+        let (lo, hi) = skin.round(first, true).unwrap();
+        assert!((0..2).all(|k| lo[k] <= -0.5 && hi[k] >= 0.5));
+        assert_eq!(skin.tints.len(), 2);
+        assert_eq!(skin.stretched.len(), 2);
+    }
+
+    #[test]
+    fn a_face_that_lies_nowhere_sound_takes_no_paint_and_stops_no_other() {
+        let mesh = Mesh {
+            positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            uvs: vec![
+                [0.0, 0.0],
+                [1.0, 0.0],
+                [0.0, 1.0],
+                [0.0, 0.0],
+                [f32::NAN, 0.0],
+                [9.0e5, 1.0],
+            ],
+            normals: Vec::new(),
+            triangles: vec![([0, 1, 2], Some(0))],
+        };
+        let mut wrong = mesh.clone();
+        wrong.positions.extend(mesh.positions.clone());
+        wrong.triangles.insert(0, ([3, 4, 5], Some(0)));
+        let skin = Skin::new(&wrong, &[0], [16, 16]).unwrap();
+        assert_eq!((skin.unwrap.faces().len(), skin.tints.len()), (1, 2));
+        assert_eq!(skin.next_at([2.0, 2.0], None), Some(0));
     }
 }

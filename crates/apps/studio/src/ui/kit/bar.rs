@@ -228,17 +228,6 @@ pub(crate) fn glass(ui: &Ui, size: [f32; 2]) {
     fill(&dl, [x + 1.0, y + 1.0], [b[0] - 1.0, y + 2.0], t::GLASS_EDGE);
 }
 
-/// What shows over the 3D view while a field is steered in it.
-pub(crate) fn steer_note(ui: &Ui, field: &str) {
-    let words = format!("Steering {field}: Return keeps it, Escape goes back");
-    let w = ui.calc_text_size(&words)[0] + size::ICON + space::ICON + 2.0 * space::WORD;
-    let [x, y] = ui.cursor_screen_pos();
-    glass(ui, [w, size::BAND]);
-    icon::draw(ui, Icon::Steer, [x + space::WORD, mid(y, size::BAND, size::ICON)]);
-    text(ui, &theme::paint(), x + space::WORD + size::ICON + space::ICON, y, size::BAND, w, t::TEXT, &words);
-    ui.dummy([w, size::BAND]);
-}
-
 /// A word on a bar, before the combo it names. What comes next goes beside
 /// it.
 pub(crate) fn word(ui: &Ui, words: &str) {

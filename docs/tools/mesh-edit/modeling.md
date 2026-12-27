@@ -1223,6 +1223,7 @@ namespace (player models and looks) is separate and unchanged.
 | `bitmap.adjust.preview {...bitmap.adjust's \| clear}` | shows an adjustment on the window's canvas without editing |
 | `bitmap.move {bitmap, image?, rect, by \| to, copy?, fill?}` | the pixels of `rect` moved or copied, one undo step |
 | `bitmap.save {bitmap, image?, package?}` | the image as a PNG and a `raw` patch in a package |
+| `bitmap.recolour {set?}` | the open level's pictures in other colours, by recipes its package keeps ([level-colours.md](../workspace/level-colours.md)) |
 | `bitmap.channel_copy {bitmap, image?, from, to, rect?}` | a channel (`r`, `g`, `b`, `a`, `luma`) into the channels `to` (letters of rgba) over `rect`, the whole layer by default |
 | `bitmap.turn {bitmap, image?, by, rect?}` | `flip_horizontal`, `flip_vertical`, `quarter`, `half` or `three_quarters` of `rect`, the whole layer by default, in place |
 | `bitmap.pixels {bitmap, image?, rect}` | RGBA of a small rectangle, for tests |

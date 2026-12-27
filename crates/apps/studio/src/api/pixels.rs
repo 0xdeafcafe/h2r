@@ -8,6 +8,7 @@
 
 use std::path::Path;
 
+use bitmap_edit::unwrap::Look;
 use bitmap_edit::{BlendMode, Change, LayerId, MaskStart, Place};
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
@@ -63,9 +64,9 @@ const SAVE: MethodDef = def(
 
 const PREVIEW: MethodDef = def(
     m::BITMAP_PREVIEW,
-    "The Pixels bench's 3D preview: the document (edits included, alpha ignored) wrapped on an object of the shown map that draws the bitmap, or on a shape. `users` are the objects whose render model has a material whose shader names the bitmap (bitmap, shader, render model, object), objects first, then render models no object draws; at most 64. `subject` picks what is drawn: a user's tag, `sphere`, `cube` or `plane`, `first` (the first user, else the plane) or `auto` (the default: the user the bitmap was opened from, else the bench's last pick for it, else the first); `why` says how an unpicked subject was chosen. `from` (tags as `group:path`, nearest first) stands in for the frame chain the bitmap was opened along: the object, its render model or one of its shaders picks that user. The pick and the mode are the bench's too. `mode` `mapping` (the default) draws the draft's colour on every face of a material that names it, lit from the eye; `shaded` puts it in the slot it fills (`slot`: base, detail, bump or other, from the bitmap's usage and name), bump maps as tangent-space normals, under a key light. Neither is the game's material program: `rendered` says why that is not offered, `limits` what the mode leaves out. `yaw`, `pitch` (radians) and `zoom` (times the framing distance) turn the camera; `out` writes the picture as a PNG (outside Git). Drawn on the CPU, so it needs no GPU; faces of other materials keep their own base maps. `painted` counts the triangles of the materials that name the bitmap, `covered` the pixels the subject covers. With no map open there are no users and the shapes draw",
-    r#"{"tag?":"string (bitm:<path>; opened in Pixels when it is not the document)","subject?":"auto|first|sphere|cube|plane|<user tag>","mode?":"mapping|shaded","from?":"string|[string] (group:path, nearest first)","yaw?":"number","pitch?":"number","zoom?":"number","size?":"[w, h] (16 to 2048, default [480, 360])","out?":"string (a PNG path outside Git)"}"#,
-    r#"{"tag":"string","subject":"{kind:shape,shape}|{kind:user,tag}","why":"string|null","from":"[string]","mode":"mapping|shaded","renderer":"cpu-mapping|cpu-shaded","slot":"{role:base|detail|bump|other,usage:string|null,applied,how}","rendered":"{available:false,why}","limits":"[string]","users":"[{tag,group,name,model,materials,shaders}]","shapes":"[string]","width":"integer","height":"integer","triangles":"integer","painted":"integer","covered":"integer","notes":"[string]","file?":"string","sha":"string (the picture's FNV-1a hash)"}"#,
+    "The Pixels bench's 3D preview: the document (edits included, alpha ignored) wrapped on an object of the shown map that draws the bitmap, or on a shape. `users` are the objects whose render model has a material whose shader names the bitmap (bitmap, shader, render model, object), objects first, then render models no object draws, then the level's surfaces (`surface`, the BSP's tag with the shader's path behind a `#`); the first 64 of `users_total`. `subject` picks what is drawn: a user's tag, `sphere`, `cube` or `plane`, `first` (the first user, else the plane) or `auto` (the default: the user the bitmap was opened from, else the bench's last pick for it, else the first); `why` says how an unpicked subject was chosen. `from` (tags as `group:path`, nearest first) stands in for the frame chain the bitmap was opened along: the object, its render model or one of its shaders picks that user. The pick and the mode are the bench's too. `mode` `mapping` (the default) draws the draft's colour on every face of a material that names it, lit from the eye; `shaded` puts it in the slot it fills (`slot`: base, detail, bump or other, from the bitmap's usage and name), bump maps as tangent-space normals, under a key light. `look` `checker` draws squares in the bitmap's place and `stretch` colours each face by how wide the bitmap's pixels are on it (red wider than usual, blue narrower), both unlit; `lies` says it in numbers: the faces that show it, the pieces they hang together in, and the widest and narrowest its pixels are against the usual 1. Neither mode is the game's material program: `rendered` says why that is not offered, `limits` what the mode leaves out. `yaw`, `pitch` (radians) and `zoom` (times the framing distance) turn the camera; `out` writes the picture as a PNG (outside Git). Drawn on the CPU, so it needs no GPU; faces of other materials keep their own base maps. `painted` counts the triangles of the materials that name the bitmap, `covered` the pixels the subject covers. With no map open there are no users and the shapes draw",
+    r#"{"tag?":"string (bitm:<path>; opened in Pixels when it is not the document)","subject?":"auto|first|sphere|cube|plane|<user tag>","mode?":"mapping|shaded","look?":"own|checker|stretch","from?":"string|[string] (group:path, nearest first)","yaw?":"number","pitch?":"number","zoom?":"number","size?":"[w, h] (16 to 2048, default [480, 360])","out?":"string (a PNG path outside Git)"}"#,
+    r#"{"tag":"string","subject":"{kind:shape,shape}|{kind:user,tag}","why":"string|null","from":"[string]","mode":"mapping|shaded","look":"own|checker|stretch","lies":"{faces,pieces,widest,narrowest}|{why}|null","renderer":"cpu-mapping|cpu-shaded","slot":"{role:base|detail|bump|other,usage:string|null,applied,how}","rendered":"{available:false,why}","limits":"[string]","users":"[{tag,group,name,model,materials,shaders,surface}]","users_total":"integer","shapes":"[string]","width":"integer","height":"integer","triangles":"integer","painted":"integer","covered":"integer","notes":"[string]","file?":"string","sha":"string (the picture's FNV-1a hash)"}"#,
     r#"{"subject":"cube","mode":"shaded","yaw":0.6,"out":"$OUT/preview.png"}"#,
 );
 
@@ -489,6 +490,22 @@ fn save(app: &mut App, p: &P) -> Reply {
     }))
 }
 
+/// How many of a bitmap's users an answer names.
+const USERS: usize = 64;
+
+/// How the picture in front lies on its subject: the faces that show it, the
+/// pieces they hang together in, and how wide its pixels are where they are
+/// widest and narrowest, 1 being usual. Null while it is worked out.
+fn lies(app: &mut App) -> Value {
+    let skin = match app.bitmap_skin() {
+        Some(Ok(skin)) => skin,
+        Some(Err(why)) => return json!({"why": why}),
+        None => return Value::Null,
+    };
+    let [narrowest, widest] = skin.spread;
+    json!({"faces": skin.unwrap.faces().len(), "pieces": skin.unwrap.pieces(), "widest": widest, "narrowest": narrowest})
+}
+
 fn preview(app: &mut App, p: &P) -> Reply {
     let before = app.pixels.tag.clone();
     open(app, p)?;
@@ -516,7 +533,7 @@ fn preview(app: &mut App, p: &P) -> Reply {
                 None => {
                     let key = tag_text_any(s);
                     if !users.iter().any(|u| u.key() == key) {
-                        let known: Vec<String> = users.iter().map(|u| u.key()).collect();
+                        let known: Vec<String> = users.iter().take(USERS).map(|u| u.key()).collect();
                         return Err(bad(format!(
                             "subject {s:?}: auto, first, sphere, cube, plane or a user of the bitmap ({})",
                             if known.is_empty() { "it has none in the shown map".to_owned() } else { known.join(", ") }
@@ -547,7 +564,11 @@ fn preview(app: &mut App, p: &P) -> Reply {
             }
         }
     };
-    let shown = app.bitmap_preview(size).map_err(bad)?;
+    let look = match p.opt_str("look")? {
+        None => Look::Own,
+        Some(l) => Look::parse(l).ok_or_else(|| bad(format!("look {l:?}: own, checker or stretch")))?,
+    };
+    let shown = app.bitmap_preview_as(size, look).map_err(bad)?;
     let pic = &shown.picture;
     let png = crate::app::plan_draft::encode_png(&pic.rgba, [pic.width, pic.height]).map_err(bad)?;
     let mut out = json!({
@@ -556,11 +577,14 @@ fn preview(app: &mut App, p: &P) -> Reply {
         "why": shown.why,
         "from": app.bitmap_preview_from(),
         "mode": shown.mode.id(),
+        "look": look.id(),
+        "lies": lies(app),
         "renderer": shown.mode.renderer(),
         "slot": role_json(&shown.role, shown.usage),
         "rendered": {"available": false, "why": RENDERED_UNAVAILABLE},
         "limits": shown.mode.limits(),
-        "users": users.iter().map(|u| u.json()).collect::<Vec<_>>(),
+        "users": users.iter().take(USERS).map(|u| u.json()).collect::<Vec<_>>(),
+        "users_total": users.len(),
         "shapes": Shape::ALL.iter().map(|s| s.id()).collect::<Vec<_>>(),
         "width": pic.width,
         "height": pic.height,

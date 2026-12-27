@@ -1047,8 +1047,10 @@ pub fn dialog(ui: &Ui, id: &str, want: &mut bool, min: [f32; 2], max: [f32; 2], 
         *want = false;
         return;
     };
+    // Escape is a list's while one is open over the dialog.
+    let under = ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP_ID);
     let picked = body();
-    let close = ui.is_key_pressed(dear_imgui_rs::Key::Escape) || picked;
+    let close = (ui.is_key_pressed(dear_imgui_rs::Key::Escape) && !under) || picked;
     if close {
         ui.close_current_popup();
     }
