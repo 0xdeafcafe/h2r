@@ -338,6 +338,37 @@ fn builtins_take_a_listings_names_only_where_the_signature_matches() {
     assert_eq!(l.naming.name(4), None);
 }
 
+/// A level names only what its scripts call. What another map calls the rest
+/// comes after that, is said to be from there, and stays when the level is
+/// read or compiled again.
+#[test]
+fn a_function_is_named_by_another_maps_scripts() {
+    let t = Temp::new("scripts-learnt");
+    let mut app = open(&t, true);
+    let mut other = Tables::new();
+    let one = other.value(7, 1);
+    let wait = other.call(4, "invented_wait", 4, &[one]);
+    other.script("elsewhere", 0, 4, wait);
+    let turn = app.scripts.names.turn;
+    app.learn_script_names_for_test(vec![("yard".into(), other.scenario())]);
+    assert_eq!(app.scripts.names.turn, turn + 1);
+    let check = |app: &App| {
+        let l = loaded(app);
+        assert_eq!((l.naming.name(4), l.naming.from(4)), (Some("invented_wait"), Some(hs::NameFrom::Disc)));
+        assert_eq!(l.learnt.map(4), Some("yard"));
+        assert_eq!(l.naming.from(1), Some(hs::NameFrom::Map));
+        assert_eq!(l.naming.label(5), "#builtin:5");
+    };
+    check(&app);
+    // The compiler takes the name, and a compile keeps it.
+    let source = "(script static void helper (invented_wait 2))";
+    app.dispatch(Action::Script(ScriptAction::Compile { source: source.into(), apply: true }));
+    assert!(matches!(&app.scripts.compile, Some(crate::app::script_edit::Outcome::Done(r)) if r.applied), "{:?}", app.scripts.compile);
+    check(&app);
+    app.dispatch(Action::Script(ScriptAction::Reread));
+    check(&app);
+}
+
 /// The unsaved-edits list's Review on a HaloScript draft shows that draft:
 /// the Scripts tool in front with the row's own definition selected, not
 /// whichever was shown last. A draft of a map that is not open says what

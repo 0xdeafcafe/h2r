@@ -56,9 +56,13 @@ size. Halo 2 has no voting: it draws an entry at random by weight, so
   and is `REFUSED` with the same `why` for a link that goes nowhere.
   `script.uses {kind: "recording"}` gives the scripts that name the
   recording (a value of type `cutscene_recording`, by name or index).
-  `script.builtins` gives each builtin's `name` and `from` (`map`,
-  `doc` or `null`), its `label` (the name or `#builtin:<index>`) and its
-  call form. `script.doc {path}` names builtins from the user's script
+  `script.builtins` gives each builtin's `name` and `from` (`map`, `disc`,
+  `host`, `halo1`, `doc`, `code` or `null`:
+  [haloscript.md](../../../formats/hs/haloscript.md#where-a-name-comes-from)),
+  the `map` whose scripts name it when that is another one, the `group` it is
+  for, its `label` (the name or `#builtin:<index>`) and its
+  call form; `reading` says how far the disc's other maps are read for names,
+  or why they were not. `script.doc {path}` names builtins from the user's script
   documentation listing, read from that path now and not stored
   (`null` drops it); its `doc` says how many entries read, agreed with
   the map's names, disagreed and named. `script.external` writes the

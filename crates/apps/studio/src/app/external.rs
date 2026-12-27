@@ -184,10 +184,7 @@ pub fn context(l: &Loaded, scenario: Option<&scenario_edit::Scenario>) -> Contex
                 own_arguments: f.flags() & 2 != 0,
                 usage: f.usage().map(str::to_owned),
                 doc: described.map(|e| e.description.clone()).filter(|d| !d.is_empty()),
-                from: from.map(|f| match f {
-                    NameFrom::Map => "map".to_owned(),
-                    NameFrom::Doc(_) => "doc".to_owned(),
-                }),
+                from: from.map(|f| f.id().to_owned()),
             })
         })
         .collect();

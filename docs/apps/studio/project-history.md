@@ -1,13 +1,13 @@
 # Project history in Git
 
 Status: G1 built (create or open, status, diff, stage, commit, restore, per-asset log) and G2 local branches (list, recent commits, fork, safe switch, stale-view refusal, Studio drafts shown apart). Merge, remotes and LFS hosting are not built.
-Code: `crates/tools/workspace/src/history.rs` (the `git` calls, the rules, the switch checks), `crates/apps/studio/src/api/history.rs` (`history.*`), `app/history.rs` (state, `App::history_drafts`), `ui/history.rs` (the History page, [frame.md](frame.md#tool-pages)).
-Tests: `workspace/src/history_tests.rs`, `studio/src/api/tests/history_tests.rs`, the page's checks in `ui/history.rs`.
+Code: `crates/tools/workspace/src/history.rs` (the `git` calls, the rules, the switch checks), `crates/apps/studio/src/api/history.rs` (`history.*`), `app/history.rs` (state, `App::history_drafts`), `ui/screens/versions/` (the Versions page: `past.rs` branches and commits, `files.rs` the files and the diff, `commit.rs` the next commit, `asks.rs` its two questions).
+Tests: `workspace/src/history_tests.rs`, `studio/src/api/tests/history_tests.rs`, `ui/screens/versions/tests.rs` and `past.rs` (the page).
 Switch: none.
 
 A project's authoring folder can be a Git repository. Studio runs the user's `git`, so the
 history is theirs and works with their terminal, hooks and credential helper. Studio works
-only in the repository opened or started on the History page: it never pushes, fetches,
+only in the repository opened or started on the Versions page: it never pushes, fetches,
 forces, or touches another repository.
 
 | Piece | Rule |
@@ -61,19 +61,49 @@ branch behind. Forking at `HEAD` and switching always goes: that is how pending 
 a new branch. Studio switches only between local branches; a remote-looking or unknown name is
 refused.
 
-## The window
+## The Versions page
 
-Browser, Packages: **History...** opens it.
+**Tools > Versions**, **The project's versions** in a tag's History pane, or
+`shell.open {page: "history"}`. It is named apart from a package's own
+history, which is a view of [Changes](design/changes.md#history): that one
+holds each edit of a package, this one the commits of a folder.
 
-| Pane | Shows | Controls |
+```
++ tools: read | put in, all, take out all, put back | branch, switch | other +
+| Branches and     | what the last call said            | Next commit         |
+| commits          | v In the next commit            2  | Folder, Branch,     |
+|   main     here  |     levels/a.toml       changed    | After, Files        |
+|   try            | v Not in it                     1  | [ What changed    ] |
+| v Commits        |     new.yaml            new        | [ Commit ]          |
+|   Start  1a2b3c4d|------------------------------------+---------------------|
+|                  | What changed | The file's commits                         |
++------------------+----------------------------------------------------------+
+```
+
+| Part | Shows | Controls |
 |---|---|---|
-| Header | branch, `HEAD`'s short id, root; unsaved Studio drafts in amber | Refresh |
-| Left | local branches (current marked `*`), the last 30 commits with their branches | pick a branch or commit; **Fork** a named branch from the pick (or `HEAD`), optionally switching; **Switch to** the picked branch, off with the reason when unsafe |
-| Right | changed paths with a staged and a working mark | a mark opens that side's diff; right-click to stage, unstage, see the asset's history or restore; Stage all, Unstage all; **Commit N staged** with a message |
-| Diff | additions green, removals red, hunks blue; binary named | none |
+| With nothing open | where to keep a project | the folder's path, **Choose...**, **Start here**, **Open it** |
+| The files | those in the next commit, and those not; one changed again after it was put in is in both. Edits ick has not saved are named over them | a press shows what changed; the mark at a row's end puts it in or takes it out; its menu also has **The file's commits** and **Put it back...** |
+| Branches and commits | local branches (the folder's says `here`), the last 30 commits | a press picks where **New branch...** starts; **Switch to it**, or a double press, goes to the branch picked, off with the reason when unsafe |
+| Next commit | the folder, the branch, the commit it comes after, how many files | the message and **Commit** |
+| What changed | additions green, removals red, hunks in the accent; lines pick and copy | none |
+| The file's commits | every commit that changed the file asked for | none |
 
-Restore asks first (it discards work Studio cannot undo). Every control is a `history.*` call
-that carries the state shown.
+| Key | Does |
+|---|---|
+| Up, Down | the file above, below (a branch or commit, with the keyboard at the left) |
+| S | puts the file in the next commit, or takes it out |
+| A | puts every file in |
+| C | writes the message |
+| Cmd+Enter | commits |
+| Delete | puts the file back, after the question |
+| B | makes a branch |
+| R | reads the folder again (it is also read each time the page comes to the front) |
+
+**Put it back** asks first: it discards work ick cannot undo. Every control is
+a `history.*` call that carries the state shown, so one made from a view gone
+stale is refused and says so over the files. A refused commit keeps its
+message.
 
 ## Agent API
 

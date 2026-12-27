@@ -854,9 +854,11 @@ pub enum Action {
     Live(live_account::LiveAction),
     /// Run a package document control through the package API handlers.
     PackageCommand { method: &'static str, params: serde_json::Value },
-    /// Run a History window control through the `history.*` handlers.
+    /// Start something new (`App::make_new`).
+    New(asset_maker::New),
+    /// Run a control of the Versions page through the `history.*` handlers.
     HistoryCommand { method: &'static str, params: serde_json::Value },
-    /// Show or hide the History window.
+    /// Show or hide the Versions page.
     HistoryWindow(bool),
     /// **Fork for this map**: the asset's edit lines for the open map, in
     /// the edit target (`app::mods`).
@@ -2467,6 +2469,7 @@ impl App {
             Action::Forge(action) => self.run_forge(action),
             Action::Live(action) => self.run_live(action),
             Action::PackageCommand { method, params } => self.package_command(method, params),
+            Action::New(what) => self.make_new(what),
             Action::HistoryWindow(shown) => self.history.shown = shown,
             Action::HistoryCommand { method, params } => crate::api::history_command(self, method, params),
             Action::ForkAsset { asset } => self.fork_asset(&asset),

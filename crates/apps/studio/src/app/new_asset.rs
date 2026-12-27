@@ -158,8 +158,9 @@ pub struct Pending {
 }
 
 /// What a made file becomes in a package.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Made {
+    #[default]
     Bitmap,
     Sound,
 }

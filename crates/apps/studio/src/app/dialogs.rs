@@ -5,7 +5,7 @@
 //! app holds (New map, Games, New tag) is switched here at once; a popup
 //! only the window draws (the Scenarios picker, Open package, About) is
 //! queued for its next frame, and the window reports what it shows. A tool
-//! (New picture, Make, History,
+//! (New picture, Make, Versions,
 //! the keyboard shortcuts) is a page, not a dialog: its id opens and closes
 //! its tab ([`App::open_tool_page`]).
 
@@ -33,8 +33,8 @@ pub const DIALOGS: &[DialogInfo] = &[
     DialogInfo { id: "imports", label: "Games", about: "The Games page: every disc and folder of maps, its conversion, what failed and what was left out", window: false },
     DialogInfo { id: "new-tag", label: "New tag", about: "Make a tag in a package", window: false },
     // The tools: each opens its page of the strip (docs/apps/studio/frame.md, "Tool pages").
-    DialogInfo { id: "make", label: "Make", about: "The Make page: each kind's Classic and AI makers", window: false },
-    DialogInfo { id: "history", label: "History", about: "The History page: the project's commits, branches and restores", window: false },
+    DialogInfo { id: "make", label: "Make", about: "The Make page: pictures like one of the game's, and pictures and sounds from code", window: false },
+    DialogInfo { id: "history", label: "Versions", about: "The Versions page: a project's folder in Git, its commits, branches and restores", window: false },
     DialogInfo { id: "shortcuts", label: "Keyboard shortcuts", about: "The keyboard shortcuts page", window: false },
     DialogInfo { id: "training", label: "Bots and training", about: "The Bots and training page: clankers trained over rounds, test matches, and the superbounce search", window: false },
     DialogInfo { id: "kit", label: "Component kit", about: "The component kit page: every part of the window in every state", window: false },

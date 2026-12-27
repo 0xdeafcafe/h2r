@@ -339,7 +339,7 @@ impl LinkPage {
             LinkPage::Strings => "Strings",
             LinkPage::Fonts => "Fonts",
             LinkPage::Make => "Make",
-            LinkPage::History => "History",
+            LinkPage::History => "Versions",
             LinkPage::Shortcuts => "Keyboard shortcuts",
             LinkPage::NewPicture => "New picture",
             LinkPage::GenerateLightmaps => "Generate lightmaps",

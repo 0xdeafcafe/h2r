@@ -512,7 +512,7 @@ impl Studio {
             // Of a level of Halo 2 alone, whose Skybox screen draws it.
             Body::Sky => {}
             Body::Bench => self.bench(ui, app, gpu, r, actions),
-            Body::Page(page) if page.is_tool() => self.tool_page(ui, app, page, r, actions),
+            Body::Page(page) if page.is_tool() => self.tool_page(ui, app, page, r),
             // Every other page is a screen (`ui::screens`), drawn before this.
             Body::Page(_) => {}
             Body::Dock => {

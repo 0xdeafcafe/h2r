@@ -83,7 +83,11 @@ fn builtin_doc(b: &BuiltinInfo) -> String {
     }
     match b.from.as_deref() {
         Some("map") => out.push_str("\n\n*Named by a call in this map's scripts.*"),
+        Some("host") => out.push_str("\n\n*The host's own: the retail game does not have it.*"),
+        Some("disc") => out.push_str("\n\n*Named by a call in another map's scripts.*"),
+        Some("halo1") => out.push_str("\n\n*Named after Halo 1's function: its types and its place in the list match.*"),
         Some("doc") => out.push_str("\n\n*Named by the script documentation: its types match.*"),
+        Some("code") => out.push_str("\n\n*Named after the engine's code behind it: a script may spell it another way.*"),
         _ => out.push_str("\n\n*Unnamed: nothing names this builtin.*"),
     }
     out
@@ -275,7 +279,7 @@ pub fn signature_help(src: &str, pos: Position, ctx: &Context) -> Option<Signatu
         (list, p.index)
     };
     let head = list.items.first()?.atom(src)?;
-    let (_, b) = m.builtin(head)?;
+    let (_, b) = m.called(head, index.max(list.items.len() - 1))?;
     if index == 0 {
         return None;
     }

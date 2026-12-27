@@ -282,7 +282,7 @@ and right edges.
 
 [Home](design/start.md) has a head of its own. The other full-width link
 pages that are not made from the component kit yet (the tool pages
-Make, History, Kit and Generate lightmaps) share the standard `controls::page_head`
+Kit and Generate lightmaps) share the standard `controls::page_head`
 (`ui/controls/page_head.rs`).
 
 The page, sidebar, inspector, outline and

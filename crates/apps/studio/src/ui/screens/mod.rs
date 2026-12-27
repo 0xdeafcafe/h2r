@@ -42,6 +42,9 @@ mod lit_by;
 mod library;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod lips;
+/// The browser build runs no script and asks for no picture.
+#[cfg(feature = "native")]
+pub(in crate::ui) mod maker;
 mod material;
 mod model;
 pub(in crate::ui) mod package;
@@ -75,6 +78,9 @@ mod training;
 /// browser's build leaves out.
 #[cfg(feature = "native")]
 mod ui_screens;
+/// The browser build has no folder to keep in Git.
+#[cfg(feature = "native")]
+pub(in crate::ui) mod versions;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod voice;
 #[cfg(feature = "native")]
@@ -109,6 +115,8 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(sound::Sound::default()),
         Box::new(package::Package::default()),
         Box::new(changes::Changes::default()),
+        Box::new(versions::Versions::default()),
+        Box::new(maker::Maker::default()),
         Box::new(captures::Captures::default()),
         Box::new(playlists::Playlists::default()),
         Box::new(voice::Voice::default()),

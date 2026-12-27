@@ -54,6 +54,10 @@ pub enum Context {
     Package,
     /// The Changes screen: what a package changes, and its history.
     Changes,
+    /// The Versions screen: a project's folder in Git.
+    Versions,
+    /// The Make page: pictures like another, and from code.
+    Maker,
     /// The Captures screen: its library, and a screenshot of it.
     Captures,
     /// A film of the Captures screen: its picture and its timeline.
@@ -86,7 +90,7 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 29] = [
+    pub const ALL: [Context; 32] = [
         Context::Global,
         Context::Home,
         Context::Guide,
@@ -104,6 +108,8 @@ impl Context {
         Context::Sound,
         Context::Package,
         Context::Changes,
+        Context::Versions,
+        Context::Maker,
         Context::Captures,
         Context::Film,
         Context::Playlists,
@@ -136,6 +142,8 @@ impl Context {
             | Context::Sound
             | Context::Package
             | Context::Changes
+            | Context::Versions
+            | Context::Maker
             | Context::Captures
             | Context::Film
             | Context::Playlists
@@ -192,6 +200,8 @@ impl Context {
             Context::Sound => "sound",
             Context::Package => "package",
             Context::Changes => "changes",
+            Context::Versions => "versions",
+            Context::Maker => "make",
             Context::Captures => "captures",
             Context::Film => "film",
             Context::Playlists => "playlists",
@@ -228,6 +238,8 @@ impl Context {
             Context::Sound => "Sound",
             Context::Package => "Package",
             Context::Changes => "Changes",
+            Context::Versions => "Versions",
+            Context::Maker => "Make",
             Context::Captures => "Captures",
             Context::Film => "Film",
             Context::Playlists => "Playlists",
@@ -804,6 +816,25 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("3"), X::Changes, "The levels the package reaches"),
     panel(alt("Up"), X::Changes, "Load the package earlier"),
     panel(alt("Down"), X::Changes, "Load the package later"),
+    // The Versions screen (`ui::screens::versions`).
+    panel(key("Up"), X::Versions, "The file above"),
+    panel(key("Down"), X::Versions, "The file below"),
+    panel(key("S"), X::Versions, "Put the file in the next commit, or take it out"),
+    panel(key("A"), X::Versions, "Put every file in the next commit"),
+    panel(key("C"), X::Versions, "Write the message"),
+    over(panel(cmd("Enter"), X::Versions, "Commit")),
+    panel(key("Delete"), X::Versions, "Put the file back as it was"),
+    panel(key("B"), X::Versions, "Make a branch"),
+    panel(key("R"), X::Versions, "Read the project's folder again"),
+    // The Make page (`ui::screens::maker`).
+    panel(key("1"), X::Maker, "Pictures like another"),
+    panel(key("2"), X::Maker, "A picture or a sound from code"),
+    over(panel(cmd("Enter"), X::Maker, "Make them, or run the script")),
+    panel(key("Left"), X::Maker, "The picture before"),
+    panel(key("Right"), X::Maker, "The picture after"),
+    panel(key("K"), X::Maker, "Keep what was made"),
+    panel(key("O"), X::Maker, "Open what was made"),
+    panel(key("R"), X::Maker, "Compare again, or have Chat write it"),
     // The Captures screen (`ui::screens::captures`): the library, and a
     // screenshot that is open.
     panel(key("Left"), X::Captures, "The capture before"),

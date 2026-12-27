@@ -158,8 +158,7 @@ impl Loaded {
             .into_iter()
             .map(|source| super::scripts::entry(&tables, &next.catalog, source))
             .collect::<Result<_, String>>()?;
-        let doc = next.doc.as_ref().and_then(|(_, d)| d.as_ref().ok());
-        next.naming = hs::Naming::new(&next.catalog, doc);
+        next.name_again();
         next.tables = tables;
         Ok(next)
     }

@@ -1,7 +1,7 @@
 //! `history.*`: the project history in Git (docs/apps/studio/project-history.md,
 //! "Agent API"). The authoring root is a folder of its own, never the data
 //! root; the work is `workspace::history` over the `git` command, and the
-//! History window (`ui::history`) sends the same calls through
+//! Versions page (`ui::screens::versions`) sends the same calls through
 //! `Action::HistoryCommand`. Every call works in the repository opened or
 //! started here; none pushes, forces or touches another repository.
 //! Edits take the `state` the caller read (`expect`) and are refused once
@@ -52,7 +52,7 @@ impl Provider for History {
             ),
             def(
                 m::HISTORY_DIFF,
-                "A path's unified text diff: the working copy against the index, or the index against HEAD with `staged`; a new file shows whole. A bitmap or sound (or its LFS pointer) is `binary` with no text. Selects the path in the History window",
+                "A path's unified text diff: the working copy against the index, or the index against HEAD with `staged`; a new file shows whole. A bitmap or sound (or its LFS pointer) is `binary` with no text. Selects the path in the Versions page",
                 r#"{"path":"string (relative to the root)","staged?":"boolean"}"#,
                 r#"{"path":"string","staged":"boolean","binary":"boolean","text":"string","added":"integer","removed":"integer"}"#,
                 r#"{"path":"notes.yaml"}"#,
@@ -123,19 +123,23 @@ impl Provider for History {
     }
 }
 
-/// The window's controls: the answer lands in `app.history.result`.
+/// The page's controls: the answer lands in `app.history.result`. One that
+/// only shows something says nothing, and leaves what an edit said; reading
+/// the folder again takes that away.
 pub(crate) fn history_command(app: &mut App, method: &'static str, params: Value) {
     let answer = call(app, method, &P(&params));
-    app.history.result = Some(match &answer {
-        Ok(v) => Ok(said(method, v)),
-        Err(e) => Err(e.message.clone()),
-    });
+    match &answer {
+        Ok(_) if matches!(method, m::HISTORY_DIFF | m::HISTORY_LOG | m::HISTORY_BRANCHES) => {}
+        Ok(_) if method == m::HISTORY_STATUS => app.history.result = None,
+        Ok(v) => app.history.result = Some(Ok(said(method, v))),
+        Err(e) => app.history.result = Some(Err(e.message.clone())),
+    }
     if let Err(e) = answer {
         app.error(e.message);
     }
 }
 
-/// What the window says after a control worked.
+/// What the page says after a control worked.
 fn said(method: &str, v: &Value) -> String {
     let s = |k: &str| v[k].as_str().unwrap_or_default().to_owned();
     match method {

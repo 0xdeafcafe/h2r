@@ -70,7 +70,6 @@ mod tag_explorer;
 mod palette;
 mod menu_commands;
 pub(crate) mod native_menu;
-mod history;
 mod package_bar;
 mod package_dialogs;
 mod bring;
@@ -99,7 +98,6 @@ pub(crate) mod sky;
 pub(crate) mod states;
 pub mod tags;
 mod small_picture;
-mod asset_maker;
 mod destination;
 mod vr_grip;
 /// Home's content sections: the disc folder's sources and their maps.
@@ -247,7 +245,6 @@ pub struct Studio {
     pub library: library::LibraryUi,
     /// The Outline lists kinds with no placement too.
     pub(crate) outline_empty: bool,
-    history: history::HistoryUi,
     /// The Problems panel's state.
     pub problems: problems::ProblemsUi,
     /// The Review panel's state.
@@ -431,7 +428,6 @@ impl Studio {
             tags: tags::TagsUi::default(),
             library: library::LibraryUi::default(),
             outline_empty: false,
-            history: history::HistoryUi::default(),
             problems: problems::ProblemsUi::default(),
             review: review::ReviewUi::default(),
             map_list: map_list::MapListUi::default(),
@@ -723,7 +719,7 @@ impl Studio {
         self.previous_scope = Some(scope);
         // Make's script runs tick with its page shut; the tools draw on
         // their pages (`tool_pages`).
-        asset_maker::tick(app);
+        screens::maker::tick(app);
         self.modals(ui, app, &mut actions);
         about::window(ui, app, &self.fonts);
         rebuild::compare(ui, app, &mut self.rebuild, gpu);
@@ -855,6 +851,12 @@ impl Studio {
         }
         if let Some(context) = screens::changes::context(app) {
             return context;
+        }
+        if screens::maker::has_keys(app) {
+            return Context::Maker;
+        }
+        if screens::versions::has_keys(app) {
+            return Context::Versions;
         }
         if screens::playlists::has_keys(app) {
             return Context::Playlists;

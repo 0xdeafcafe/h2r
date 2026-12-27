@@ -1,6 +1,8 @@
 //! The scripts of a level as a person works them, over an invented one: a
 //! global `count`, a script `helper` and `main`, which calls it.
 
+use dear_imgui_rs::Key;
+
 use super::*;
 use crate::app::map_cards_tests::Temp;
 use crate::app::scripts::tests::scripted_source;
@@ -189,6 +191,41 @@ fn the_functions_are_found_and_put_in_at_the_cursor() {
         let text = shown(app, |_, _, d| d.text.clone()).unwrap();
         assert!(text.contains("invented_watch <trigger_volume>"), "{text}");
         assert_eq!(unsaved(app), 1);
+    });
+}
+
+#[test]
+fn the_functions_are_by_what_they_are_for_and_the_unnamed_are_folded() {
+    page("scripts-groups", true, |h, app| {
+        press(h, app, "pane-scripts-about>Functions");
+        // The invented names say nothing of what they are for.
+        for part in ["builtins-other", "builtin-2", "builtins-unnamed"] {
+            let part = format!("pane-scripts-builtins>###{part}");
+            assert!(h.scene.find(&part).is_ok(), "{part}");
+        }
+        assert!(h.scene.find("pane-scripts-builtins>###builtin-5").is_err(), "the unnamed are folded");
+        press(h, app, "pane-scripts-builtins>###builtins-unnamed");
+        assert!(h.scene.find("pane-scripts-builtins>###builtin-5").is_ok());
+        press(h, app, "pane-scripts-builtins>###builtins-other");
+        assert!(h.scene.find("pane-scripts-builtins>###builtin-2").is_err());
+    });
+}
+
+#[test]
+fn a_function_is_put_in_from_the_search_with_the_keys_alone() {
+    page("scripts-functions-keys", true, |h, app| {
+        press(h, app, HELPER);
+        press(h, app, "pane-scripts-about>Functions");
+        press(h, app, "pane-scripts-builtins>##builtins-find");
+        h.step(app, &Step::Type("invented_".into())).unwrap();
+        frames(h, app, 2);
+        // By name: all, select, spawn, watch.
+        for key in [Key::DownArrow, Key::DownArrow, Key::DownArrow, Key::UpArrow, Key::Enter] {
+            h.step(app, &Step::Key(key, 1)).unwrap();
+            frames(h, app, 2);
+        }
+        let text = shown(app, |_, _, d| d.text.clone()).unwrap();
+        assert!(text.contains("invented_select <object_name>"), "{text}");
     });
 }
 

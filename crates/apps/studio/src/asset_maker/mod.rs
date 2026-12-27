@@ -15,7 +15,7 @@ use std::time::{Instant, SystemTime};
 
 use serde_json::{Map, Value, json};
 
-use crate::app::new_asset::TargetCheck;
+use crate::app::new_asset::{Made, TargetCheck};
 
 pub mod code;
 pub mod traits;
@@ -151,8 +151,8 @@ pub fn sheet(original: &(u32, u32, Vec<u8>), candidates: &[(u32, u32, Vec<u8>)],
 #[derive(Clone, Debug)]
 pub struct LikeSet {
     pub id: u64,
-    /// The bitmap as the request named it (the Make window's `like`): the
-    /// window shows only the sets of the image it is on.
+    /// The bitmap as the request named it (the Make page's `like`): the
+    /// page shows only the sets of the image it is on.
     pub key: String,
     pub bitmap: String,
     pub image: usize,
@@ -255,14 +255,29 @@ impl CodeRun {
     }
 }
 
-/// The Make window's fields.
+/// The two makers that have a page of their own (`ui::screens::maker`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum View {
+    /// Pictures in the style of one of the game's.
+    #[default]
+    Like,
+    /// A picture or a sound that a script draws.
+    Code,
+}
+
+/// The Make page's fields.
 #[derive(Default)]
 pub struct MakeUi {
     pub open: bool,
-    /// The maker chosen in the table, kind and route: nothing generates
-    /// before one is (`App::make_choose`).
-    pub chosen: Option<(crate::app::asset_maker::MakeKind, crate::app::asset_maker::MakeRoute)>,
+    pub view: View,
+    /// The picture that was picked to make others like, and which of its
+    /// images. None for the one that was last worked on
+    /// (`App::make_like_of`).
+    pub like: Option<(String, usize)>,
     pub notes: String,
+    /// What a script is to make.
+    pub makes: Made,
+    /// The package picked to keep into. Empty for the one saves go to.
     pub package: String,
     pub tag: String,
     pub script: String,
@@ -271,9 +286,8 @@ pub struct MakeUi {
     pub pending_run: bool,
     /// The slider values of the run shown.
     pub values: Map<String, Value>,
-    /// The last line the window has to say.
-    pub line: String,
-    pub(crate) destination: crate::app::new_asset::PackageDraft,
+    /// How the last thing asked of the page went.
+    pub said: Option<Result<String, String>>,
     /// What Keep would write, for the package and tag in the fields.
     pub check: TargetCheck,
     /// The owner chose to replace a recipe already at the kept asset's

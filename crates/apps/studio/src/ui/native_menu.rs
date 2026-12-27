@@ -277,6 +277,7 @@ pub(super) fn picture(id: &str) -> Option<Icon> {
         "pose" => Icon::Players,
         "new-cinematic" => Icon::Film,
         "device-builds" => Icon::Device,
+        "versions" => Icon::Clock,
         "guide" => Icon::Help,
         "cheat-sheet" => Icon::Key,
         _ => return None,
