@@ -64,6 +64,8 @@ building-kit = { path = "../building-kit" }
 # directory.
 xiso.workspace = true
 tempfile.workspace = true
+# The original's own map loader, for new maps written for the original Xbox.
+lifted = { path = "../../runtime/lifted" }
 # Pictures for a sky's test.
 png.workspace = true
 # The pieces' collision compiled as the kit compiles it, and the invented

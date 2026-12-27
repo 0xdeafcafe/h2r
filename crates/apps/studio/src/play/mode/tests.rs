@@ -36,6 +36,8 @@ pub(in crate::play) fn launch_with(variant_file: Option<PathBuf>) -> Launch {
         mission_file: None,
         audio: false,
         film: None,
+        original: false,
+        stock_variant: None,
     }
 }
 
