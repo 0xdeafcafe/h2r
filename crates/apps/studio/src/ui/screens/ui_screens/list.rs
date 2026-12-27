@@ -98,12 +98,12 @@ impl List {
             (0, Root::Retail) => Icon::Disc,
             _ => Icon::Folder,
         };
-        let id = format!("ui-in-{path}");
+        let (id, count) = (format!("ui-in-{path}"), of.to_string());
         let row = Row::new(&id, words)
             .tree(depth, (of > 0).then_some(is_open))
             .icon(icon)
             .dim(of == 0)
-            .note(&of.to_string())
+            .note(&count)
             .does("Shows its screens")
             .selected(now.folder && *now.at == this, cx.focused);
         let hit = row.show(ui);

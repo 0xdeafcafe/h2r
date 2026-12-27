@@ -293,8 +293,21 @@ impl App {
             Some(LevelTab::Environment) => true,
             Some(LevelTab::Lighting) if env.history.dial_at == Some(self.session.step_serial()) => true,
             _ if self.world_tool() == WorldTool::Fog && env.history.sky_at == Some(self.session.step_serial()) => true,
-            _ => env.own.in_front || self.colours.on_level_docs(),
+            _ => env.own.in_front || self.colours_on_level_docs(),
         }
+    }
+
+    /// Whether many colours of the level's sky or water are being changed
+    /// together.
+    #[cfg(feature = "native")]
+    fn colours_on_level_docs(&self) -> bool {
+        self.colours.on_level_docs()
+    }
+
+    /// The page changes no colours together.
+    #[cfg(not(feature = "native"))]
+    fn colours_on_level_docs(&self) -> bool {
+        false
     }
 
     /// Changes many colours of the level at once: its sky, its water and its
