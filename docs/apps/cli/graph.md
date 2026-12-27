@@ -365,9 +365,13 @@ tag lookup, primitive lists and the transparent queue. Model sections,
 clusters, instance definitions and placements each have a signed block
 count and a pointer to the element type. A render record holds a model
 tag index. Its low 16 bits select a render model payload. A template index
-selects a template payload. Neither lookup tests the tag group. Shader
-lookup checks the group first. For `PRTM` and `prt3` it uses the particle
-interface without reading a payload. Other groups use the shader payload.
+selects a template payload. Neither lookup tests the tag group.
+The LOD lookup uses the particle interface for `PRTM` and `prt3`.
+Submission also reads a word at `+0x3c` before dispatch and a byte at
+`+0x16` on the transparent path. `variants.tsv` lists the concrete
+`TagPayload` types. For `PRTM` these reads take the low word of the
+scale Y function address and a padding byte. For `prt3` they take the
+size input bits and the third byte of the parameter count.
 Shader and template fields lead to packed 10-byte LOD levels.
 The placement definition uses a signed 16-bit index in the image.
 

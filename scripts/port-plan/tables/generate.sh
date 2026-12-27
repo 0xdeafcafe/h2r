@@ -62,6 +62,7 @@ if awk -F '\t' '$1=="00041040" && $2=="render_submit" {found=1} END{exit !found}
         bash "$dir/bindings.sh" "$stage"
     fi
 else
+    printf 'union\tvariant\n' > "$stage/variants.tsv"
     printf "address\tbytes\towner\tfield\tkind\tstride\tcount\trust_type\tsource\n" > "$stage/globals.tsv"
 fi
 if [[ -s $stage/knowledge.tsv ]]; then

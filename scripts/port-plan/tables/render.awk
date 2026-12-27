@@ -165,6 +165,26 @@ END {
     field("data_size",12,4,"u32")
     # The group selects a concrete payload. A tag index is never a pointer.
     owner("TagPayload","","","heap","",proof,"sim-tags","simulation")
+    # Submission reads these bits even for particles. Keep the actual byte
+    # slices, not shader semantics or a second overlapping descriptor.
+    defs="crates/formats/tag-defs-data/defs/"
+    proof=defs "PRTM.txt:3,6,9, effe.txt property, 00041040 and 00041490"
+    o="ParticleModelPayload";owner(o,"tag_PRTM",220,"heap","",proof,"sim-tags","renderer")
+    field("padding_16",22,1,"u8")
+    field("scale_y_function_address_low",60,2,"u16")
+    proof=defs "prt3.txt:5,13,23, effe.txt property, 00041040 and 00041490"
+    o="ParticlePayload";owner(o,"tag_prt3",188,"heap","",proof,"sim-tags","renderer")
+    field("parameters_count_low",20,2,"u16")
+    field("parameters_count_byte_2",22,1,"u8")
+    field("parameters_count_byte_3",23,1,"u8")
+    field("size_input_bits",60,2,"u16")
+    variants=out "/variants.tsv"
+    print "union","variant" > variants
+    print "TagPayload","ShaderPayload" > variants
+    print "TagPayload","TemplatePayload" > variants
+    if("RenderModelDefinition" in oldkey)print "TagPayload","RenderModelDefinition" > variants
+    print "TagPayload","ParticleModelPayload" > variants
+    print "TagPayload","ParticlePayload" > variants
     proof=list "309-331, 0001bf50"
     o="ShaderPayload";owner(o,"","","heap","",proof)
     field("flags",22,1,"u8","","crates/engine/frame-scene/src/layer_sort.rs:102")

@@ -214,7 +214,17 @@ func TestRenderOwners(t *testing.T) {
 		t.Fatalf("%v: %s", err, log)
 	}
 	owners, fields, globals := read("owners"), read("fields"), read("globals")
+	variants := read("variants")
+	if variants != "union\tvariant\nTagPayload\tShaderPayload\nTagPayload\tTemplatePayload\nTagPayload\tRenderModelDefinition\nTagPayload\tParticleModelPayload\nTagPayload\tParticlePayload\n" ||
+		!strings.Contains(owners, "\nParticleModelPayload\ttag_PRTM\t220\t") ||
+		!strings.Contains(owners, "\nParticlePayload\ttag_prt3\t188\t") {
+		t.Fatal("wrong particle roots or tag payload variants")
+	}
 	for _, row := range []string{
+		"ParticleModelPayload\tpadding_16\t22\t1\tu8\t\t",
+		"ParticleModelPayload\tscale_y_function_address_low\t60\t2\tu16\t\t",
+		"ParticlePayload\tparameters_count_byte_2\t22\t1\tu8\t\t",
+		"ParticlePayload\tsize_input_bits\t60\t2\tu16\t\t",
 		"RenderRecord\trender_model\t4\t4\tu32\t\t",
 		"RenderModelDefinition\tsections_count\t36\t4\ti32\t\t",
 		"RenderModelDefinition\tsections\t40\t4\tu32\tRenderModelSection\t",
@@ -239,7 +249,8 @@ func TestRenderOwners(t *testing.T) {
 		!strings.Contains(globals, "004b6288\t4\tTransparentGeometry\tnodes\tpointer\t\t\tRasterizerTransparentNode\t") {
 		t.Fatal("missing or duplicate render bindings")
 	}
-	if log, err := run(); err != nil || owners != read("owners") || fields != read("fields") || globals != read("globals") {
+	if log, err := run(); err != nil || owners != read("owners") || fields != read("fields") ||
+		globals != read("globals") || variants != read("variants") {
 		t.Fatalf("unstable generation %v: %s", err, log)
 	}
 	conflict := fields + "RenderPrimitiveList\tother\t20\t4\tu32\t\tconflict\t\t\n"
