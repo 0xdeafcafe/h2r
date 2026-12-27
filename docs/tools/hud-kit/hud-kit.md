@@ -353,6 +353,7 @@ HUD"). The second is used only offline, by the preview, where
 | Page | What |
 |---|---|
 | [HUD kit: how it works](hud-kit-how-it-works.md) | The mechanism: how the kit builds and draws the HUD. |
+| [HUD parts](hud-parts.md) | A counter, an icon and its number, a line: pieces put in a HUD together, by name. |
 | [HUD kit: preview, checks and the superbounce HUD](hud-kit-preview-superbounce.md) | The preview and the checks, and the superbounce HUD built on the kit. |
 | [HUD kit: readout, objective HUD, interfaces and limits](hud-kit-readout-interfaces.md) | The superbounce readout, the scripted objective HUD, interfaces, rules, evidence and the build plan. |
 

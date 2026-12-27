@@ -1,0 +1,7 @@
+# Meter: a thin strip, 92 by 8, that fills from the left
+name: meter
+elements:
+  - id: meter
+    kind: meter
+    art: {type: strip-meter}
+    at: {anchor: top-left, full: [0, 0], half: [0, 0], quarter: [0, 0]}
