@@ -61,7 +61,7 @@ pub(super) fn ready(app: &mut App, dir: &Path) {
     app.dispatch(Action::OpenSource(map));
     app.dispatch(Action::SetTool(ToolKind::Tags));
     app.sync_tags();
-    let like = tag_api::lookup(&app.tags, &json!(r"weap:invented\pistol")).unwrap().id;
+    let like = tag_api::lookup(&app.tags, &json!(r"weap:invented\pistol")).unwrap();
     let id = app.tags.copy_id();
     app.tags.copy_tag(like, id, r"mine\pistol", false).unwrap();
 }
@@ -163,7 +163,7 @@ fn a_model_brought_in_is_saved_with_its_file_and_opens_again() {
     app.tags.for_rev = None;
     app.sync_tags();
     assert!(!blank(&mut api, &mut app));
-    let model = tag_api::lookup(&app.tags, &json!(MODEL)).unwrap().id;
+    let model = tag_api::lookup(&app.tags, &json!(MODEL)).unwrap();
     assert!(app.tags.brought_as(model).is_some(), "it is the file's again");
 }
 

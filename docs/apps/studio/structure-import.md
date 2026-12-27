@@ -390,7 +390,7 @@ the built map, so neither is published
 **Bring in a model** on the Model page
 ([design/model.md](design/model.md#states)) and `model.file.read` and
 `model.file.take` ([agent-api-models.md](agent-api/agent-api-models.md)) are
-`App::read_mesh`, `App::retake_mesh` and `App::bring_model`
+`App::read_model_file`, `App::retake_mesh` and `App::bring_model`
 (`app/mesh_model.rs`).
 
 ```

@@ -62,7 +62,7 @@ fn reading(app: &App, p: &P) -> Result<Reading, agent_proto::RpcError> {
         n => Ok(n),
     };
     let take = Take { up, scale: above("metres")?.map(file::units), bones: p.opt_str("bones")?.map(str::to_owned), mass: above("mass")? };
-    app.read_mesh(Path::new(p.str("file")?), &take).map_err(|e| err(code::REFUSED, e))
+    app.read_model_file(Path::new(p.str("file")?), &take).map_err(|e| err(code::REFUSED, e))
 }
 
 fn read(app: &mut App, p: &P) -> Reply {

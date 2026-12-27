@@ -42,7 +42,7 @@ fn ask() -> Option<PathBuf> {
 /// Asks for a file, and shows it for `tag`.
 pub(super) fn begin(cx: &mut Cx<'_, '_>, desk: &mut Desk, tag: TagId) {
     let Some(path) = cx.studio.dialogs.then(ask).flatten() else { return };
-    let read = cx.app.read_mesh(&path, &Take::default());
+    let read = cx.app.read_model_file(&path, &Take::default());
     show(cx, desk, tag, read);
 }
 

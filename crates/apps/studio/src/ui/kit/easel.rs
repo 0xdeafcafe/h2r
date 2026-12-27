@@ -115,6 +115,8 @@ pub(crate) enum Mark<'a> {
     Ring { at: [f32; 2], across: f32, whole: f32 },
     /// The line round what is selected, by its edges.
     Dashes(&'a [[[f32; 2]; 2]]),
+    /// The line a drag is drawing, over any picture.
+    Line { from: [f32; 2], to: [f32; 2], ink: [f32; 4] },
     /// Lines one pixel of the screen wide, as round each piece of a model's
     /// skin.
     Wires { lines: &'a [[[f32; 2]; 2]], ink: [f32; 4] },
@@ -384,6 +386,11 @@ fn paint_mark(ui: &Ui, dl: &Paint, lies: &Lies, on: &Touch, mark: &Mark<'_>) {
                     draw.add_triangle(p, q, s, ink).filled(true).build();
                 }
             }
+        }
+        Mark::Line { from, to, ink } => {
+            let (a, b) = (lies.screen(*from), lies.screen(*to));
+            dl.add_line(a, b, dark).thickness(3.0).build();
+            dl.add_line(a, b, theme::ink(*ink)).build();
         }
         Mark::Corner { at, held } => {
             let [x, y] = lies.screen(*at);
