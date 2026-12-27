@@ -49,6 +49,8 @@ mod bitmaps;
 pub mod brushed;
 pub mod data;
 pub mod fits;
+#[cfg(any(test, feature = "fixture"))]
+pub mod fixture;
 pub mod kit;
 pub mod layout;
 pub mod light;

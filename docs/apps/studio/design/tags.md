@@ -151,53 +151,88 @@ level has already is merged into ([string-ids.md](../string-ids.md)).
 
 ## Trying it in the game
 
-**Try it** puts the tag in the open level, in ick's own game, with you beside
-it. The pane shows the game's picture. A click in it gives the game the keys,
-the mouse and the controller; Escape gives them back.
+**Try it** uses **Range** by default. Choose **Open level** beside the
+button to use the level in the editor. Studio remembers the choice in
+`[Studio][TryIt]`. Both use the running game. In the browser the buttons
+are off and the pane explains why.
 
-| Tab | Kinds | Try it | While it is tried |
+| Tab | Kinds | Try it | While playing |
 |---|---|---|---|
-| Drive | vehicle | You sit in the driver's seat | **Upright**, **Ramp**, **Slope**, **Drop**, the seat |
-| Fire | weapon, projectile, effect | You hold it, or the first weapon that fires it | Boards 5, 10, 20 and 30 units off, the weapon |
-| Damage | model, vehicle, biped, crate | One stands before you | The weapon |
+| Drive | Vehicle | You sit in the driver's seat | **Upright**, **Ramp**, **Slope**, **Drop**, the seat |
+| Fire | Weapon, projectile, effect | You hold it or the first weapon that fires it | Boards 5, 10, 20 and 30 units away, the weapon |
+| Damage | Model, vehicle, biped, crate | The object stands in front of you | Shoot it and watch its parts, body and shield. Choose another weapon |
 
-With no game running, a try starts one at rest and begins as soon as the
-level is there: `Starting the game to drive this`, with **Cancel**.
+The still keeps its framing during setup. **Cancel** stops setup. The pane
+switches to the player's view on a fresh game frame after the player takes
+the seat or weapon. A failed start leaves the still and the reason in the
+pane. Click the game picture for keyboard, mouse and controller input.
+**Start over** makes a new subject. Escape or **Get out** ends the trial.
+Leaving the pane for 30 frames also ends it.
 
-The live test uses the paired game's level. It lays temporary collision
-instances for the floor, ramp, slope and deck above the level where there
-is room. The offline backdrop choice applies to the picture before the
-live test. A separate range needs a temporary game session with the edited
-tag and its dependencies remapped into the new map, and a grid material
-the game's world renderer can draw.
+Damage also works offline. Click a part to show its next damage state,
+**Destroy it** to leave nothing or **Mend it** to make it new
+([model.damage.hit](../model-tab.md#hitting-it)). Those hits belong to
+the still. The game supplies its own damage states during a trial.
 
-**Start over** makes a new one at the start. **Stop** puts everything back.
+### Range
 
-Damage starts with ick's own picture and a list of the parts: a click on a
-part hurts it until its next state shows, **Destroy it** leaves nothing, and
-**Mend it** makes it new
-([model.damage.hit](../model-tab.md#hitting-it)). It needs no game.
+`play/try_it/range.rs` takes a play snapshot with the open level's edits.
+A worker builds a private map with the starter template, the subject and
+its dependencies, and the weapons available to the picker. Studio starts
+that map in place of its own game. The level stays open in the editor.
+Ending the trial closes the range game, releases the temporary map and
+restores the editor camera. A previous game session ends when the range
+starts.
 
-```text
- y                 +-----+          a ramp at 30 degrees, open at its end
- |    start        |ramp>|
- +--x  o>    | |  | |    | |        boards, when something is fired
-             +---------+-------+
-             | slope > | deck  |    15 degrees up to a drop of 4 units
-             +---------+-------+
-```
+`play/try_it/course.rs` builds an 80 by 60 floor, ramp, slope, drop, bumps,
+wall and targets. The same brushes supply the visible faces and collision.
+The player starts facing the targets. There are no AI squads to navigate.
+The floor tiles and sky use the grid colours, line spacing and glow from
+`app/pose_background.rs`. The game filters the tiles with distance.
 
-| Question | Answer |
-|---|---|
-| Where | On live instances (`world.instance.set`) in clear air over the level, near where the World looks, else over a player start. The [content stage](../content-stage.md) is another map: it has not the edited tag, and loading it would drop the level |
-| No room, or a game whose instances hold nothing up | On the ground where the World looks. **Ramp** and **Slope** are off, and **Drop** lets go from 5 units up |
-| An edit | Reaches the thing as it is typed. A field read only when an object is made makes it again where it is, 0.4 s after the last key, and you get back in |
-| What comes back at the end | The player's place, what they held, Edit or Play, the World's camera and its picture. What was made is deleted |
-| What does not | The level's own time: while a tag is tried the simulation runs, so its actors and vehicles carry on. The tag's edits stay |
-| What ends it | **Stop**, another page or tab for half a second, **Edit**, or the level loading again |
-| The [subject](../live-editors.md#the-subject) | Does not stand meanwhile |
+**Range options** beside the location picker contains **Ground and Chief
+effects**. It starts on and Studio remembers it. Reduced motion keeps the
+faint contact glow and omits the spreading rings. The range takes both
+settings at launch.
 
-One call is out at a time (`play::try_it::Step`), in the order it lists.
+`play/try_it/effects.rs` adds tags to the temporary map alone. The level,
+saved edits, packages and exports keep their own materials.
+
+* The grid inherits the floor's physical properties. Its material effects
+  add a soft decal and a sequence of widening circles in the grid colour.
+  The last fades about a second after contact. Footsteps, body hits and
+  shots use free effect slots. Landing and large impact entries have a
+  larger circle. The circles cross the lines freely. Their size comes
+  from the contact kind. Rolling tyres leave brief marks and skids are
+  brighter. Marks depend on the game reporting a contact and following
+  the wheel. A stopped wheel gives no continuous contact effect.
+* The player's body and first-person arms use private render models.
+  Thin highlights pick out texture boundaries on dark plates. Where the
+  model's sections are readable, `play/try_it/effects/armour/edges.rs`
+  traces their UV seams and sharp folds into the same pictures.
+  The visor has a soft reflection. The vehicle and weapon keep their
+  materials, even if they share a shader with the player. A damage trial
+  of the player's own biped keeps that biped's original body. Use the
+  game's vehicle exit control to walk beside the vehicle in the range.
+
+`play/try_it/live.rs` finds each changed field by tag and path in the
+range's tag table and translates references for a conditional write.
+A field read at creation makes the subject again after 0.4 seconds of
+quiet and puts the driver back in. The pane says when a change needs a
+restart, including list and resource changes. End the trial and choose
+**Try it** again to rebuild the range. The edits stay in the document.
+
+### Open level
+
+`play/try_it/stage.rs` lays temporary instances above the open level near
+the World camera or a player start. If space or collision is unavailable,
+the player uses the ground. **Ramp** and **Slope** are off and **Drop**
+lets go from 5 units up. Studio removes the stage and restores the player's
+place, weapon, camera and Edit or Play mode. Time passes in the level.
+
+Both places use [the same API](../agent-api/agent-api-pairing.md#trying-a-tag-in-the-game)
+and send one call at a time (`play::try_it::Step`). The normal
+[subject](../live-editors.md#the-subject) stays out of the way.
 
 ## Bytes
 

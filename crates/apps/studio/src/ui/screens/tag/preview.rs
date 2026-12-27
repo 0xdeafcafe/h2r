@@ -57,6 +57,7 @@ fn shows(group: FourCC) -> Option<Shows> {
         peek::PeekKind::Sound { looping } => Shows::Sound { looping },
         peek::PeekKind::Stage => Shows::Effect,
         peek::PeekKind::Texture => Shows::Texture,
+        peek::PeekKind::Info if group.0 == *b"bloc" => Shows::Model,
         peek::PeekKind::Info => return None,
     })
 }
@@ -111,6 +112,7 @@ pub(super) struct Preview {
     texture: Option<((TagKey, u64), Option<TagKey>)>,
     picked: Option<TagId>,
     effect: crate::fields::preview_effect::EffectUi,
+    trial: super::try_it::TrialUi,
 }
 
 impl Preview {
@@ -138,6 +140,17 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut Preview, t: &TagEntry) {
     }
     let key = TagKey::new(t.group, t.name.clone());
     let tabs = tabs_of(what, t.group);
+    #[cfg(feature = "native")]
+    if let Some(kind) = cx.app.pairing.trying.first_tab(t.id)
+        && let Some(n) = tabs.iter().position(|(tab, _)| *tab == Tab::Try(kind))
+        && st.tab != n
+    {
+        st.tab = n;
+        st.trial = Default::default();
+        if what == Shows::Model {
+            cx.app.model_view.state_for(t.id).show_damage = kind == Kind::Damage;
+        }
+    }
     let words: Vec<_> = tabs.iter().map(|(_, words)| *words).collect();
     st.tab = st.tab.min(tabs.len() - 1);
     let tools_w = tools(cx, t.id, what, [x + w - space::ICON, mid(y, size::PANE_TOOLS, size::TOOL)]);
@@ -145,6 +158,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut Preview, t: &TagEntry) {
     ui.with_clip_rect([x, y], [x + w - tools_w, y + size::PANE_TOOLS], true, || {
         if let Some(n) = tabs::strip_tabs(ui, "tag-preview-tab", &words, st.tab) {
             st.tab = n;
+            st.trial = Default::default();
             if what == Shows::Model {
                 // What Damage did to the model is not how it looks.
                 cx.app.model_view.state_for(t.id).show_damage = tabs[n].0 == Tab::Try(Kind::Damage);
@@ -167,7 +181,13 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut Preview, t: &TagEntry) {
         return;
     }
     if let Tab::Try(kind) = tab {
-        super::try_it::draw(cx, kind, t.id, room);
+        super::try_it::draw(cx, kind, t.id, room, &mut st.trial, |cx, room| {
+            if what == Shows::Effect {
+                st.effect.show(cx.ui, cx.app, cx.gpu, t.id, room);
+            } else {
+                model(cx, t.id, room);
+            }
+        });
         return;
     }
     match what {
@@ -480,6 +500,7 @@ mod tests {
         assert_eq!(words(b"vehi"), Some(vec!["Look", "Materials", "Drive", "Damage"]));
         assert_eq!(words(b"weap"), Some(vec!["Look", "Materials", "Fire"]));
         assert_eq!(words(b"hlmt"), Some(vec!["Look", "Materials", "Damage"]));
+        assert_eq!(words(b"bloc"), Some(vec!["Look", "Materials", "Damage"]));
         assert_eq!(words(b"effe"), Some(vec!["Look", "Fire"]));
         assert_eq!(words(b"scen"), Some(vec!["Look", "Materials"]));
         assert_eq!(words(b"bitm"), Some(vec!["Look"]));

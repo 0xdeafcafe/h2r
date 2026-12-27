@@ -1294,13 +1294,16 @@ impl Play {
     /// What waits is asked for again once the game shows the level, and
     /// dropped when the start fails, is stopped or another level opens.
     pub(super) fn drive_play_due(&mut self, app: &mut App, now: Instant) {
-        let Some((world, _)) = &app.pairing.play_due else { return };
+        let Some((world, request)) = &app.pairing.play_due else { return };
         if *world != app.session.world_rev()
             || app.pairing.start_failure.is_some()
             || app.pairing.play_state != PlayState::Idle
             || app.pairing.game_start() == GameStart::Never
             || app.pairing.run.is_stopped(app.session.map_name())
         {
+            if let Some(why) = &app.pairing.start_failure {
+                app.pairing.trying.refused(request, why);
+            }
             app.pairing.play_due = None;
             return;
         }
@@ -1318,7 +1321,9 @@ impl Play {
                 }
             }
             Err(why) => {
-                app.pairing.play_due = None;
+                if let Some((_, request)) = app.pairing.play_due.take() {
+                    app.pairing.trying.refused(&request, &why);
+                }
                 app.error(format!("The game: {why}"));
             }
         }

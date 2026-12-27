@@ -373,7 +373,8 @@ runs, and the line the user reads while the game starts for it.
 |---|---|---|
 | Looking at a level, editing it (`level`) | picture | |
 | Play, Walk here, Simulate (`play`, `walk`, `simulate`) | both | Starting the game to play this level |
-| **Try it** in a tag (`drive`, `fire`, `damage`) | both | Starting the game to drive this |
+| **Try it** in a tag on the [Range](design/tags.md#range) | both, a private map | Building the range |
+| **Try it** in the open level (`drive`, `fire`, `damage`) | both | Starting the game to drive this |
 | **Get in** in the level's list (`get_in`) | both | Starting the game to get in |
 | A rules script's run (`rules`) | both, a game of its own | Starting the game to run these rules |
 | **Ask the game** in Scripts (`script`) | both | Starting the game to ask its scripts |
