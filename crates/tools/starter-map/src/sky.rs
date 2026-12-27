@@ -19,9 +19,15 @@ use std::sync::Arc;
 
 use content_kit::stage::layout::{Dome, DomeFog, Lights, Sun};
 use content_kit::stage::texture::Image;
+use map::{Map, ResourceFile};
 use serde::{Deserialize, Serialize};
-use sky_edit::{Art, Panorama, Pictures, Sky};
+use sky_edit::{Art, Cut, Panorama, Pictures, Sky};
+use skybox::{Cutter, Files, Held};
+use tag_repo_build::extract::{MapSource, SharedFiles};
+use tags::repo::TagSource;
+use tags::schema::Schema;
 
+use crate::build::SHARED;
 use crate::{Error, Result};
 
 /// The document.
@@ -59,7 +65,7 @@ pub struct Lamp {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Worn {
-    /// SHA-256 over the picture, the light and the fog.
+    /// SHA-256 over the picture, the pieces, the light and the fog.
     pub key: String,
     pub hour: f32,
     pub lamp: Lamp,
@@ -69,6 +75,9 @@ pub struct Worn {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Dressed {
     pub dome: Dome,
+    /// The document and its files, of a sky with pieces in it, until they are
+    /// cut from the disc ([`Dressed::cut`]).
+    pub pieces: Option<Arc<(Sky, Files)>>,
     pub worn: Worn,
     /// What of the document the build could not do, for the report.
     pub notes: Vec<String>,
@@ -217,14 +226,99 @@ pub fn dress(sky: &Sky, loaded: &Loaded, eye: [f32; 3], rows: usize) -> Result<D
     let mut text = Vec::with_capacity(picture.pixels.len() + 256);
     text.extend_from_slice(&picture.pixels);
     text.extend_from_slice(format!("{haze:?} {fog:?} {lamp:?}").as_bytes());
+    let stand: Vec<_> = sky.pieces().map(|(layer, _)| layer).collect();
+    if !stand.is_empty() {
+        let of = (&stand, &sky.backdrop, sky.turn, sky.follows);
+        text.extend(serde_json::to_vec(&of).map_err(|e| Error::Sky(e.to_string()))?);
+    }
     let key = tags::repo::hex(&tags::repo::sha256(&text));
-    Ok(Dressed { dome: Dome { picture: Arc::new(picture), haze, fog }, worn: Worn { key, hour, lamp }, notes })
+    let dome = Dome { picture: Arc::new(picture), sky: None, haze, fog };
+    Ok(Dressed { dome, pieces: None, worn: Worn { key, hour, lamp }, notes })
+}
+
+/// The files `sky` names, read from `sources` for its pieces.
+pub fn files(sources: &Path, sky: &Sky) -> Files {
+    let mut out = Files::default();
+    for (name, ending) in skybox::files::named(sky) {
+        let read = || -> std::result::Result<Vec<u8>, String> {
+            let at = file_of(sources, "file", &name, ending).map_err(|e| e.to_string())?;
+            hostfs::read(&at).map_err(|e| format!("{}: {e}", at.display()))
+        };
+        let done = read().and_then(|bytes| {
+            if ending == "glb" {
+                let mesh = structure_import::sky::piece(&bytes).map_err(|e| e.to_string())?;
+                out.meshes.insert(name.clone(), mesh);
+            } else {
+                let p = content_kit::texture::decode(&bytes).map_err(|e| format!("{e:#}"))?;
+                let picture = skybox::Picture { width: p.width, height: p.height, rgba: p.pixels };
+                out.pictures.insert(name.clone(), picture);
+            }
+            Ok(())
+        });
+        if let Err(why) = done {
+            out.missing.push(format!("{name}: {why}"));
+        }
+    }
+    out
+}
+
+/// Opens the maps the pieces of `sky` are cut from and gives them to `with`,
+/// beside the sky's own files. One that is not on the disc says so when it is
+/// asked for.
+pub fn with_sources<T>(
+    sky: &Sky,
+    files: &Files,
+    disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
+    with: impl FnOnce(&mut dyn skybox::Sources) -> T,
+) -> T {
+    let mut names: Vec<&str> = Vec::new();
+    for (_, piece) in sky.pieces() {
+        if let Cut::Game(cut) = &piece.from
+            && !names.contains(&&*cut.map)
+        {
+            names.push(&cut.map);
+        }
+    }
+    let schema = Schema::builtin();
+    let opened = |bytes: Arc<[u8]>| Map::from_reader(std::io::Cursor::new(bytes)).map_err(|e| e.to_string());
+    let caches: Vec<(ResourceFile, Arc<[u8]>)> = if names.is_empty() {
+        Vec::new()
+    } else {
+        SHARED.into_iter().filter_map(|(stem, file)| Some((file, disc(stem).ok()?.into()))).collect()
+    };
+    // Each map has the shared ones for itself: they are read through.
+    let mut shared: Vec<std::result::Result<SharedFiles<_>, String>> = Vec::new();
+    for _ in &names {
+        shared.push(caches.iter().try_fold(SharedFiles::default(), |mut all, (file, bytes)| {
+            all.set(schema, *file, opened(bytes.clone())?).map_err(|e| e.to_string())?;
+            Ok(all)
+        }));
+    }
+    let mut maps: BTreeMap<&str, std::result::Result<MapSource<'_, _>, String>> = BTreeMap::new();
+    for (name, shared) in names.iter().zip(&mut shared) {
+        let source = shared.as_mut().map_err(|e| e.clone()).and_then(|shared| {
+            let map = opened(disc(name)?.into())?;
+            MapSource::new(schema, map, shared).map_err(|e| e.to_string())
+        });
+        maps.insert(name, source);
+    }
+    let mut held = Held::new(files, move |name: &str| {
+        let source = maps.remove(name).unwrap_or_else(|| Err("it was not opened".to_owned()));
+        let source = source.map_err(|why| skybox::Error(format!("{name}: {why}")))?;
+        Ok(Box::new(source) as Box<dyn TagSource + '_>)
+    });
+    with(&mut held)
 }
 
 /// The document in `sources` ready for a build; `None` when there is none.
 pub fn from_package(sources: &Path, eye: [f32; 3]) -> Result<Option<Dressed>> {
     let Some(sky) = read(sources)? else { return Ok(None) };
-    dress(&sky, &load(sources, &sky), eye, ROWS).map(Some)
+    let mut out = dress(&sky, &load(sources, &sky), eye, ROWS)?;
+    if sky.pieces().next().is_some() {
+        let files = files(sources, &sky);
+        out.pieces = Some(Arc::new((sky, files)));
+    }
+    Ok(Some(out))
 }
 
 /// Writes down in `sources` what the map was built with, or that it wore no
@@ -241,6 +335,30 @@ pub(crate) fn keep(sources: &Path, worn: Option<&Worn>) -> std::io::Result<()> {
 }
 
 impl Dressed {
+    /// The sky with its pieces cut from `disc`, ready to go into a map as the
+    /// folder `folder` of tags.
+    pub(crate) fn cut(
+        &mut self,
+        folder: &str,
+        disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
+    ) -> Result<()> {
+        let Some(of) = self.pieces.take() else { return Ok(()) };
+        let (sky, files) = &*of;
+        let hour = self.worn.hour;
+        let painted = sky.is_painted(hour).then(|| {
+            let Image { width, height, pixels } = Image::clone(&self.dome.picture);
+            skybox::Picture { width, height, rgba: pixels }
+        });
+        let made = with_sources(sky, files, disc, |sources| {
+            skybox::build::prepare(sky, hour, painted, folder, &mut Cutter::default(), sources)
+        });
+        let made = made.map_err(|e| Error::Sky(e.to_string()))?;
+        self.notes.extend(made.notes.iter().cloned());
+        // With every piece left out it is the dome that any other is.
+        self.dome.sky = (!made.is_empty()).then(|| Arc::new(made));
+        Ok(())
+    }
+
     /// The sky's light in place of the template's; its greys stay.
     pub(crate) fn light(&self, lights: &mut Lights) {
         let Lamp { azimuth, up, colour, power, fill } = self.worn.lamp;

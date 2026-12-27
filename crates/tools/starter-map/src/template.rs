@@ -731,6 +731,18 @@ impl Template {
         Ok((out, sky))
     }
 
+    /// The pieces of the map's own sky cut from `disc`, for the map `name`.
+    pub(crate) fn cut_sky(
+        &mut self,
+        kind: Kind,
+        name: &str,
+        disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
+    ) -> Result<()> {
+        let scenario = self.common(kind).scenario_path(name);
+        let folder = content_kit::stage::kit::Keys::new(&scenario).sky_pieces();
+        self.worn.as_mut().map_or(Ok(()), |worn| worn.cut(&folder, disc))
+    }
+
     /// The ground to build, when there is one. One whose materials are not
     /// read is refused.
     pub(crate) fn ground_ready(&self) -> Result<Option<&crate::ground::Ready>> {

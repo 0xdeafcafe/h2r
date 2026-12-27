@@ -32,6 +32,8 @@ map.workspace = true
 png.workspace = true
 # The structure BSPs' drawn parts, for the block-out palette survey.
 scenario-edit = { package = "scenario-core", path = "../scenario-core" }
+# A sky with pieces standing in it.
+skybox = { path = "../skybox" }
 pogo = { path = "../../formats/pogo" }
 serde.workspace = true
 serde_json.workspace = true

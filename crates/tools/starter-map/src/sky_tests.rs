@@ -4,7 +4,7 @@ use content_kit::stage::Player;
 
 use super::{Dressed, FILE, Loaded, Worn, dress, from_package, keep, lamp, load, picture_file, read, read_worn, shown};
 use crate::template::{Kind, Template};
-use sky_edit::{Backdrop, Clock, Kind as Layer, Orb, Path, Picture, Place, Sky, presets};
+use sky_edit::{Backdrop, Clock, Cut, GameCut, Kind as Layer, Orb, Path, Picture, Piece, Place, Sky, presets};
 
 const EYE: [f32; 3] = [0.0, 0.0, 1.0];
 
@@ -105,4 +105,34 @@ fn what_a_map_wears_is_written_down_and_taken_away() {
     assert_eq!(small(&Sky::default()).worn.key, worn.key);
     let evening = presets::named("golden evening").expect("a preset");
     assert_ne!(small(&evening).worn.key, worn.key);
+}
+
+#[test]
+fn pieces_are_cut_from_the_disc_and_what_is_not_there_is_said() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let at = dir.path();
+    let cut = GameCut {
+        map: "harbour".into(),
+        model: r"invented\harbour".into(),
+        section: 0,
+        part: 0,
+        bit: None,
+        shader: r"invented\moon".into(),
+    };
+    let mut sky = Sky::default();
+    let stands = |to: [f32; 3]| Layer::Piece(Piece::new(Cut::Game(cut.clone()), to));
+    sky.layers = vec![sky_edit::Layer::new("far-moon", stands([900.0, 0.0, 0.0]))];
+    std::fs::write(at.join(FILE), serde_json::to_vec(&sky).expect("JSON")).expect("written");
+    let mut worn = from_package(at, EYE).expect("read").expect("a sky");
+    assert!(worn.pieces.is_some() && worn.dome.sky.is_none() && worn.notes.is_empty(), "{:?}", worn.notes);
+    let none = |name: &str| Err(format!("{name} is not on the disc"));
+    worn.cut(r"maps\new\sky\own", &none).expect("cut");
+    assert!(worn.notes.iter().any(|n| n.contains("far-moon") && n.contains("not on the disc")), "{:?}", worn.notes);
+    // What is painted still goes in.
+    let own = worn.dome.sky.as_ref().expect("the painted sky");
+    assert!(own.triangles() > 0 && own.clear.is_none());
+    // A piece that moved is another sky, whatever is painted.
+    let here = small(&sky).worn.key;
+    sky.layers = vec![sky_edit::Layer::new("far-moon", stands([900.0, 50.0, 0.0]))];
+    assert_ne!(small(&sky).worn.key, here);
 }
