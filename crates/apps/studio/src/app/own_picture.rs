@@ -9,13 +9,13 @@ use std::path::Path;
 use ::workspace::added_tag;
 use ::workspace::importer::{Options, PngImporter};
 use ::workspace::rename::{names, rename_picture};
+use ::workspace::stored_picture::keep;
 use bitmap_edit::{LayerId, encode_png};
 use content::package::Kind as ItemKind;
 
 use super::assets::{SourceView, source_asset};
 use super::new_asset::{keep_tag, keep_words};
-use super::package_doc::relock;
-use super::pixels::{file_name, tag_text};
+use super::pixels::{file_name, kept, tag_text};
 use super::sound_import::{import_bytes, package_dir};
 use super::{App, Doc};
 
@@ -29,6 +29,14 @@ pub(crate) struct OwnPicture {
     pub source: String,
     /// `item:<package>:<number>`.
     pub item: String,
+}
+
+impl OwnPicture {
+    /// Which of its package's items it is.
+    pub(super) fn index(&self) -> Result<usize, String> {
+        let n = self.item.rsplit(':').next().and_then(|n| n.parse().ok());
+        n.ok_or_else(|| "this picture is no item of a package".to_owned())
+    }
 }
 
 impl App {
@@ -92,7 +100,10 @@ impl App {
     /// Has the picture of document `doc` in front, for its page.
     pub(crate) fn own_picture_show(&mut self, doc: Doc) -> Result<(), String> {
         let own = self.own_picture(doc).ok_or("this picture is closed")?;
-        self.picture_open(&own.tag, LayerId::default(), Some(&own.package))?;
+        // A smaller copy of it stays.
+        if !self.copy_in_front(&own.tag, LayerId::default()) {
+            self.picture_open(&own.tag, LayerId::default(), Some(&own.package))?;
+        }
         if self.pixels.doc.is_none() {
             return Err("its file did not read".into());
         }
@@ -185,12 +196,7 @@ impl App {
         if to == from {
             return Ok(String::new());
         }
-        let index = own
-            .item
-            .rsplit(':')
-            .next()
-            .and_then(|n| n.parse::<usize>().ok())
-            .ok_or("this picture is no item of a package")?;
+        let index = own.index()?;
         let dir = package_dir(&self.data_root(), &own.package).map_err(|e| keep_words(&e))?;
         let done = rename_picture(&dir, index, &to).map_err(|e| e.to_string())?;
         self.pixels.called(&own.tag, &tag_text(&done.tag));
@@ -266,29 +272,32 @@ impl App {
         let Some(own) = self.own_picture(doc) else {
             return;
         };
-        match self.write_own_picture(&own) {
-            Ok(()) => self.info(format!("Saved {} in {}", own.source, own.package)),
+        match self.save_picture(&own.tag, LayerId::default(), Some(&own.package), None) {
+            Ok(_) => self.info(format!("Saved {} in {}", own.source, own.package)),
             Err(why) => self.error(why),
         }
     }
 
-    /// Writes what the layers show to the PNG of `own`, and the layers under
-    /// `sources/`.
+    /// Writes what the layers show to the PNG of `own`, the layers under
+    /// `sources/`, and its smaller copies that are painted.
     pub(super) fn write_own_picture(&mut self, own: &OwnPicture) -> Result<(), String> {
         let at = LayerId::default();
-        let (doc, _) = self.pixels.find(&own.tag, at).ok_or("no picture is open")?;
+        let (doc, _) = self
+            .pixels
+            .find(&own.tag, at, 0)
+            .ok_or("no picture is open")?;
         let mut files = doc.files(&file_name(&own.tag, at.image))?;
+        let flat = kept(doc).ok_or("the picture could not be drawn")?;
         files
             .first_mut()
             .ok_or("no picture to save")?
             .0
             .clone_from(&own.source);
         let dir = package_dir(&self.data_root(), &own.package).map_err(|e| keep_words(&e))?;
-        super::pixels::write_files(&dir, &files)?;
-        relock(&dir).map_err(|e| e.to_string())?;
-        if let Some((doc, _)) = self.pixels.find(&own.tag, at) {
-            doc.mark_saved();
-        }
+        let mut beside = self.own_files(own, &dir, &flat)?;
+        beside.write.extend(files);
+        keep(&dir, own.index()?, beside).map_err(|e| e.to_string())?;
+        self.copies_saved(&own.tag, at);
         self.packages_changed();
         self.refresh_package_document();
         Ok(())

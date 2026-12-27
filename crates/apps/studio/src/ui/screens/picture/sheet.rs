@@ -13,6 +13,7 @@ use dear_imgui_rs::{Key, Ui};
 use super::hand::{Hand, Hold, On, Seen, Source};
 use super::inter::Inter;
 use super::laid::Laid;
+use super::layers::stays;
 use super::see::{See, Shown};
 use crate::app::App;
 use crate::app::texture_editor::Clip;
@@ -770,7 +771,7 @@ pub(super) fn shift_layer(app: &mut App, how: &How<'_>, run: Option<u64>, by: [f
     let first = doc(app).and_then(|d| d.nodes().first()).map(|n| n.id);
     let id = picked(app).ok_or("No picture is open")?;
     if disc && doc(app).is_some_and(|d| d.selection().is_none()) {
-        return Err("The disc's own picture stays where it is. Select a part of it to move that".to_owned());
+        return Err(format!("{}. Select a part of it to move that", stays(app)));
     }
     let warp = Warp::Free { pivot: [0.0; 2], scale: [1.0; 2], rotate: 0.0, skew: [0.0; 2], by };
     let to = app.picture_edit(run, |d| {

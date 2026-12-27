@@ -28,7 +28,7 @@
 //! `scenario_edit::TagMove`, docs/tools/mesh-edit/modeling.md, "Adding images"),
 //! with every image record's writes made in the new copy.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use assets::encode::{Dirty, PixelRect, Planes, Span};
@@ -437,6 +437,9 @@ pub struct Textures {
     /// [`BitmapAction::Revert`] drops it.
     pub reshape: HashMap<(TagId, usize), Reshape>,
     reshape_rev: u64,
+    /// The images whose size or format was asked about since the map was
+    /// opened: one with nothing asked now is to be as it is stored.
+    pub(super) asked: HashSet<(TagId, usize)>,
     /// What each bitmap was when its changes were last handed to the save
     /// ([`Textures::stamp`]): the tool is unsaved while the bitmap differs
     /// from it, or the map holds changes it has not written.
@@ -470,6 +473,7 @@ impl Default for Textures {
             last: None,
             for_rev: None,
             reshape: HashMap::new(),
+            asked: HashSet::new(),
             reshape_rev: 0,
             pushed: HashMap::new(),
             kept: HashMap::new(),
@@ -576,6 +580,7 @@ impl Textures {
         self.generation += 1;
         self.open.clear();
         self.reshape.clear();
+        self.asked.clear();
         self.pushed.clear();
         self.kept.clear();
         self.selected = None;
@@ -1678,6 +1683,7 @@ impl App {
                 format,
             } => {
                 self.ensure_bitmap(tag)?;
+                self.textures.asked.insert((tag, image));
                 let was = self.textures.reshape.get(&(tag, image)).copied();
                 let open = self.open_mut(tag)?;
                 let info = open

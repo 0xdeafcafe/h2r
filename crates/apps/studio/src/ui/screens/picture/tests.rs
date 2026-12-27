@@ -478,16 +478,38 @@ fn a_layers_colours_change_in_one_step() {
 }
 
 #[test]
-fn a_smaller_copy_is_looked_at_and_not_painted() {
+fn a_smaller_copy_is_painted_on_a_layer_of_its_own() {
     let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let dir = Temp::new("copy");
-    let (app, _h) = opened(&dir);
+    let (mut app, mut h) = opened(&dir);
     let tag = app.pixels.live.unwrap().0;
+    assert_eq!(tools::first_see(&app), See::Colour, "none of it is clear");
+    let image = &mut app.textures.open.get_mut(&tag).unwrap().images[0];
+    image.source.as_mut().unwrap().mip_count = 2;
+    // One that an agent opens is what the page shows.
+    app.picture_copy_show(1).unwrap();
+    frames(&mut h, &mut app, 3);
+    assert_eq!((app.pixels.copy, names(&app).len()), (1, 1));
+    click(&mut h, &mut app, SHEET);
+    assert_eq!((app.pixels.copy, names(&app).len()), (1, 2));
+    assert!(app.pixels_undo(false).unwrap());
+    app.picture_copy_show(0).unwrap();
+    frames(&mut h, &mut app, 2);
+    assert_eq!((names(&app).len(), in_map(&app, [1, 1])), (1, WAS), "the full size is as it was");
+}
+
+#[test]
+fn a_smaller_copy_of_a_cube_is_only_looked_at() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("copy-cube");
+    let (mut app, _h) = opened(&dir);
+    let tag = app.pixels.live.unwrap().0;
+    app.textures.open.get_mut(&tag).unwrap().images[0].kind = "Cube".to_owned();
     let screen = Picture { state: State::Open, copy: 1, ..Picture::default() };
     let tag = Front::Picture(tag);
-    assert_eq!(screen.why_not(&app, tag).as_deref(), Some("This is a smaller copy. Paint on the full size"));
+    let why = screen.why_not(&app, tag).unwrap();
+    assert!(why.contains("cube of six sides"), "{why}");
     assert_eq!(Picture { copy: 0, ..screen }.why_not(&app, tag), None);
-    assert_eq!(tools::first_see(&app), See::Colour, "none of it is clear");
 }
 
 #[test]

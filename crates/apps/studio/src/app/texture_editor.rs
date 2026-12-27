@@ -267,9 +267,12 @@ impl App {
             (w, h) = (r.width, r.height);
         }
         let png = encode_png(w, h, &rgba).map_err(|e| e.to_string())?;
+        let flat = bitmap_edit::Canvas::from_rgba(w, h, &rgba).map_err(|e| e.to_string())?;
         let tag_key = tag_text(&open.name);
         let source = px::source_path(&super::pixels::file_name(&tag_key, image as u32));
-        let (pkg, id) = self.put_picture(package, &tag_key, image as u32, None, &[(source.clone(), png)])?;
+        // The smaller copies painted before are made from this picture now.
+        let beside = self.patch_files(package, &tag_key, layer, &source, &flat)?;
+        let (pkg, id) = self.put_picture(package, &tag_key, image as u32, None, &[(source.clone(), png)], beside)?;
         Ok(PackageSave {
             package: pkg,
             patch: id,

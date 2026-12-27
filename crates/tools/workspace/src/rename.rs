@@ -82,14 +82,14 @@ fn is_text(file: &str) -> bool {
 
 /// Everything to be written and taken away.
 #[derive(Default)]
-struct Plan {
-    write: Vec<(String, Vec<u8>)>,
-    gone: Vec<String>,
+pub(crate) struct Plan {
+    pub write: Vec<(String, Vec<u8>)>,
+    pub gone: Vec<String>,
 }
 
 impl Plan {
     /// Writes and takes away, or leaves everything as it was.
-    fn run(&self, dir: &Path) -> Result<(), ImportRefusal> {
+    pub(crate) fn run(&self, dir: &Path) -> Result<(), ImportRefusal> {
         let mut was: Vec<(PathBuf, Option<Vec<u8>>)> = Vec::new();
         let mut each = || -> std::io::Result<()> {
             for (file, bytes) in &self.write {

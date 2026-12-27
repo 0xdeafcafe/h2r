@@ -262,3 +262,65 @@ fn a_picture_painted_over_one_that_is_not_there_is_refused() {
     let past = why(&mut set, 3);
     assert!(past.contains("it has 1 images"), "{past}");
 }
+
+#[test]
+fn what_a_picture_takes_is_known_before_it_is_built() {
+    let auto = Stored {
+        format: None,
+        copies: true,
+    };
+    let is = kept_as([8, 8], auto, &GREY.repeat(64)).unwrap();
+    assert_eq!((is.format, is.copies), (PixelFormat::Dxt1, 3));
+    let half = [90, 100, 110, 128].repeat(64);
+    let soft = kept_as([8, 8], auto, &half).unwrap();
+    assert_eq!(soft.format, PixelFormat::Dxt5);
+    let whole = kept_as([8, 8], Stored::WHOLE, &[]).unwrap();
+    assert_eq!((whole.format, whole.copies), (PixelFormat::Argb8888, 0));
+    assert!(whole.bytes >= 8 * 8 * 4);
+    let why = kept_as([6, 8], auto, &GREY.repeat(48)).unwrap_err();
+    assert!(why.contains("cannot have smaller copies"), "{why}");
+    assert!(Stored::WHOLE.suits([6, 8]).is_ok());
+}
+
+#[test]
+fn what_goes_with_a_picture_is_written_and_named_or_nothing_is() {
+    let dir = std::env::temp_dir().join(format!("h2-stored-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("bitmaps")).unwrap();
+    std::fs::write(dir.join("bitmaps/a.png"), flat(4, 4, GREY)).unwrap();
+    let manifest = "[package]\nformat = 1\nid = \"mine\"\nname = \"mine\"\n\n[[item]]\nkind = \"bitmap\"\nsource = \"bitmaps/a.png\"\ntag = \"walls\\\\a\"\n";
+    std::fs::write(dir.join(MANIFEST_FILE), manifest).unwrap();
+    let inputs = || {
+        let text = std::fs::read_to_string(dir.join(MANIFEST_FILE)).unwrap();
+        Manifest::from_toml(&text).unwrap().items[0].inputs.clone()
+    };
+
+    let file = settings_file("bitmaps/a.png");
+    let files = Files {
+        write: vec![(file.clone(), Stored::WHOLE.to_toml().into_bytes())],
+        inputs: vec![file.clone()],
+        gone: vec!["bitmaps/never.png".to_owned()],
+    };
+    keep(&dir, 0, files).unwrap();
+    assert_eq!(inputs(), [file.clone()]);
+    let loaded = Loaded::from_dir(&dir).unwrap();
+    assert!(loaded.files.contains_key(&file));
+
+    // One that names a file nobody wrote leaves it all as it was.
+    let files = Files {
+        inputs: vec!["bitmaps/never.png".to_owned()],
+        gone: vec![file.clone()],
+        ..Files::default()
+    };
+    assert!(keep(&dir, 0, files).is_err());
+    assert_eq!(inputs(), [file.clone()]);
+    assert!(dir.join(&file).exists());
+
+    let files = Files {
+        gone: vec![file.clone()],
+        ..Files::default()
+    };
+    keep(&dir, 0, files).unwrap();
+    assert!(inputs().is_empty() && !dir.join(&file).exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}

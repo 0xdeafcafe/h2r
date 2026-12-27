@@ -1,4 +1,5 @@
-//! `pixels.import`, `pixels.stroke`, `pixels.layer`, `pixels.mips` and `pixels.save`
+//! `pixels.import`, `pixels.stroke`, `pixels.layer`, `pixels.mips`,
+//! `pixels.save`, `pixels.rename` and `pixels.keep`
 //! ([`super::Provider`], registered in [`super::seams`]): the Pixels bench's
 //! document over `app::pixels` and `workspace::pixels`, the same calls the
 //! bench's pointer makes. `bitmap.preview` draws the document on an object
@@ -8,6 +9,8 @@
 
 use std::path::Path;
 
+use ::workspace::picture_output::{format_name, format_named};
+use ::workspace::stored_picture::Stored;
 use bitmap_edit::unwrap::Look;
 use bitmap_edit::{BlendMode, Change, LayerId, MaskStart, Place};
 use serde_json::{Value, json};
@@ -28,23 +31,23 @@ pub struct Pixels;
 
 const IMPORT: MethodDef = def(
     m::PIXELS_IMPORT,
-    "Open a bitmap tag in the Pixels bench, or put a PNG into it. Without `file` the bitmap opens as the package's saved layers, else as image 0 of the open map's copy; with `file` (a PNG, or anything the PNG reader takes) it becomes the image at its own size (the paint layers are resampled to it), or with `layer` a new paint layer of that name, resampled to the document. Answers the document's shape; `live` says whether strokes reach the paired game (the tag is in the open map at the document's size)",
-    r#"{"tag":"string (bitm:<path> or the path)","file?":"string (a PNG)","layer?":"string (a new paint layer's name)","package?":"string (where saved layers are read from)"}"#,
-    r#"{"tag":"string","width":"integer","height":"integer","format":"string","layer":"integer","layers":"[{index,name,visible}]","live":"boolean","history":"{undo,redo}"}"#,
+    "Open a bitmap tag in the Pixels bench, or put a PNG into it. Without `file` the bitmap opens as the package's saved layers, else as image 0 of the open map's copy; with `file` (a PNG, or anything the PNG reader takes) it becomes the image at its own size (the paint layers are resampled to it), or with `layer` a new paint layer of that name, resampled to the document. Answers the document's shape; `live` says whether strokes reach the paired game (the tag is in the open map at the document's size). `copy` 1 and up opens a smaller copy, which the game draws from farther away: `copies` says how many there are, itself the first. A copy is a document of its own: its layer 0 is made from the full size and is not painted, a stroke without a layer goes into one over it, and a `file` goes on a `layer`. No game shows it before the build. A save of the picture saves its copies",
+    r#"{"tag":"string (bitm:<path> or the path)","copy?":"integer (0, the full size)","file?":"string (a PNG)","layer?":"string (a new paint layer's name)","package?":"string (where saved layers are read from)"}"#,
+    r#"{"tag":"string","copy":"integer","copies":"integer","width":"integer","height":"integer","format":"string","layer":"integer","layers":"[{index,name,visible}]","live":"boolean","history":"{undo,redo}"}"#,
     r#"{"tag":"bitm:ui\\test\\pixels","file":"$OUT/pixels.png"}"#,
 );
 const STROKE: MethodDef = def(
     m::PIXELS_STROKE,
-    "One edit of the document, one undo step. `op` brush or erase: a stroke through `points` ([x, y] in pixels, a pixel's centre at x + 0.5) with `size` (diameter), `hardness` (0 to 1) and `color` ([r,g,b,a] or \"#rrggbb[aa]\"); fill: flood `color` from `at` within `tolerance` (0 to 255); pick: the composite's texel at `at`, which becomes the brush colour; undo, redo; layer.add {name?}, layer.remove, layer.show, layer.hide (of `layer`). Strokes go to `layer` (the active one by default; 0 is the image). Answers the pixels changed, the history, whether the paired game takes the change on its next frame (`live`), and `read` ([[x, y], ...]) as the composite's texels",
-    r#"{"op":"brush|erase|fill|pick|undo|redo|layer.add|layer.remove|layer.show|layer.hide","tag?":"string (opened if it is not the document)","layer?":"integer","points?":"[[x,y]]","at?":"[x,y]","color?":"[r,g,b,a]|string","size?":"number","hardness?":"number","tolerance?":"integer","name?":"string","read?":"[[x,y]]"}"#,
-    r#"{"tag":"string","op":"string","changed":"integer","layer":"integer","layers":"integer","history":"{undo,redo}","live":"boolean","status":"string","color?":"[r,g,b,a]","texels?":"[{x,y,rgba}]"}"#,
+    "One edit of the document, one undo step. `op` brush or erase: a stroke through `points` ([x, y] in pixels, a pixel's centre at x + 0.5) with `size` (diameter), `hardness` (0 to 1) and `color` ([r,g,b,a] or \"#rrggbb[aa]\"); fill: flood `color` from `at` within `tolerance` (0 to 255); pick: the composite's texel at `at`, which becomes the brush colour; undo, redo; layer.add {name?}, layer.remove, layer.show, layer.hide (of `layer`). Strokes go to `layer` (the active one by default; 0 is the image). Answers the pixels changed, the history, whether the paired game takes the change on its next frame (`live`), and `read` ([[x, y], ...]) as the composite's texels. `copy` picks a smaller copy as in pixels.import; `tag` without it is the full size",
+    r#"{"op":"brush|erase|fill|pick|undo|redo|layer.add|layer.remove|layer.show|layer.hide","tag?":"string (opened if it is not the document)","copy?":"integer","layer?":"integer","points?":"[[x,y]]","at?":"[x,y]","color?":"[r,g,b,a]|string","size?":"number","hardness?":"number","tolerance?":"integer","name?":"string","read?":"[[x,y]]"}"#,
+    r#"{"tag":"string","copy":"integer","copies":"integer","op":"string","changed":"integer","layer":"integer","layers":"integer","history":"{undo,redo}","live":"boolean","status":"string","color?":"[r,g,b,a]","texels?":"[{x,y,rgba}]"}"#,
     r##"{"tag":"bitm:ui\\test\\pixels","op":"brush","points":[[1.5,1.5],[4.5,1.5]],"color":"#ff0000","size":1,"hardness":1,"read":[[1,1]]}"##,
 );
 const LAYER: MethodDef = def(
     m::PIXELS_LAYER,
-    "Change how a layer of the document sits in the picture, or read them all. `op` read (the default) changes nothing; set: any of `name`, `opacity` (0 to 1), `mix` (normal, multiply, screen, overlay and the rest `mixes` lists), `lock` (its clear pixels stay clear) and `alpha` (its paint goes into the picture's own alpha, by how light it is, not into its colours), one undo step each; move: to place `to` in the stack (1 is just over the image); duplicate; join: into the layer under it; mask: hide nothing yet (`hide` true: hide it all); unmask; clear: all its pixels. `layer` is the active one by default, 0 is the image, which is not moved or joined. `apart` true or false says whether the picture's alpha is a channel of its own (shine, team colour) or how clear it is. `image` picks another image of the bitmap with `tag`. Edits are steps of the bitmap's undo list and reach the paired game as strokes do",
-    r#"{"op?":"read|set|move|duplicate|join|mask|unmask|clear","tag?":"string (opened if it is not the document)","image?":"integer (with tag)","layer?":"integer","name?":"string","opacity?":"number","mix?":"string","lock?":"boolean","alpha?":"boolean","to?":"integer","hide?":"boolean","apart?":"boolean"}"#,
-    r#"{"tag":"string","image":"integer","layer":"integer","apart":"boolean","layers":"[{index,name,visible,opacity,mix,lock,alpha,mask}]","mixes":"[string]","history":"{undo,redo}","live":"boolean"}"#,
+    "Change how a layer of the document sits in the picture, or read them all. `op` read (the default) changes nothing; set: any of `name`, `opacity` (0 to 1), `mix` (normal, multiply, screen, overlay and the rest `mixes` lists), `lock` (its clear pixels stay clear) and `alpha` (its paint goes into the picture's own alpha, by how light it is, not into its colours), one undo step each; move: to place `to` in the stack (1 is just over the image); duplicate; join: into the layer under it; mask: hide nothing yet (`hide` true: hide it all); unmask; clear: all its pixels. `layer` is the active one by default, 0 is the image, which is not moved or joined. `apart` true or false says whether the picture's alpha is a channel of its own (shine, team colour) or how clear it is. `image` picks another image of the bitmap with `tag`, and `copy` a smaller copy, whose layer 0 is made from the full size. Edits are steps of the bitmap's undo list and reach the paired game as strokes do",
+    r#"{"op?":"read|set|move|duplicate|join|mask|unmask|clear","tag?":"string (opened if it is not the document)","image?":"integer (with tag)","copy?":"integer","layer?":"integer","name?":"string","opacity?":"number","mix?":"string","lock?":"boolean","alpha?":"boolean","to?":"integer","hide?":"boolean","apart?":"boolean"}"#,
+    r#"{"tag":"string","image":"integer","copy":"integer","copies":"integer","layer":"integer","apart":"boolean","layers":"[{index,name,visible,opacity,mix,lock,alpha,mask}]","mixes":"[string]","history":"{undo,redo}","live":"boolean"}"#,
     r#"{"tag":"bitm:ui\\test\\pixels","op":"set","layer":0,"name":"Picture"}"#,
 );
 const MIPS: MethodDef = def(
@@ -56,9 +59,9 @@ const MIPS: MethodDef = def(
 );
 const SAVE: MethodDef = def(
     m::PIXELS_SAVE,
-    "Save the document into a local package: the flattened PNG as `sources/<name>.png`, the layers beside it (`<name>.pixels.json` and a PNG per layer, which pixels.import reads back), and one `raw` patch for the tag (`image` 0, `source` the PNG) in `maps` (the edit strip's scope by default), updating the patch of the same tag and maps. `effect` is live when nothing but texels changed, else reload",
+    "Save the document into a local package: the flattened PNG as `sources/<name>.png`, the layers beside it (`<name>.pixels.json` and a PNG per layer, which pixels.import reads back), and one `raw` patch for the tag (`image` 0, `source` the PNG) in `maps` (the edit strip's scope by default), updating the patch of the same tag and maps. Its smaller copies that have paint are saved with it (`<name>.copy<n>.png`), whichever is in front. `effect` is live when nothing but texels changed, else reload",
     r#"{"package?":"string (the write target by default)","maps?":"all|multiplayer|campaign|[map]"}"#,
-    r#"{"package":"string","patch":"string|null (null when the package adds the bitmap itself: its own PNG is written)","tag":"string","source":"string","files":"[string]","effect":"live|reload","sha":"string (the PNG's FNV-1a hash)"}"#,
+    r#"{"package":"string","patch":"string|null (null when the package adds the bitmap itself: its own PNG is written)","tag":"string","source":"string","files":"[string]","effect":"live|reload","sha":"string (the FNV-1a hash of the PNG of what is in front)"}"#,
     r#"{"package":"mine"}"#,
 );
 
@@ -68,6 +71,13 @@ const RENAME: MethodDef = def(
     r#"{"name":"string","tag?":"string (bitm:<path>; the picture in front)"}"#,
     r#"{"tag":"string","source":"string","said":"string"}"#,
     r#"{"name":"moss_wet"}"#,
+);
+const KEEP: MethodDef = def(
+    m::PIXELS_KEEP,
+    "How a picture that a package adds itself is kept in the game, or keep it another way. With none of `format`, `copies` and `usual` it is only read. `format` auto is the smallest that holds what the picture has; `copies` says whether it has smaller copies, which the game draws from far away; `usual` true goes back to the usual way: compressed with its copies, and whole at one size for the interface's and for a side that is no power of two. Written at once beside the picture (`<stem>.stored.toml`). Answers what that comes to: the format, the smaller copies and the bytes it takes of a level. Without `tag`, the picture in front",
+    r#"{"tag?":"string (bitm:<path>; the picture in front)","format?":"auto|dxt1|dxt3|dxt5|argb8888|xrgb8888|rgb565|argb1555|argb4444|a8|y8|ay8|a8y8","copies?":"boolean","usual?":"boolean"}"#,
+    r#"{"tag":"string","asked":"string (auto, or a format)","format":"string","copies":"integer","bytes":"integer","usual":"boolean"}"#,
+    r#"{"format":"dxt5","copies":true}"#,
 );
 const PREVIEW: MethodDef = def(
     m::BITMAP_PREVIEW,
@@ -79,7 +89,7 @@ const PREVIEW: MethodDef = def(
 
 impl Provider for Pixels {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![IMPORT, STROKE, LAYER, MIPS, SAVE, RENAME, PREVIEW]
+        vec![IMPORT, STROKE, LAYER, MIPS, SAVE, RENAME, KEEP, PREVIEW]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -91,6 +101,7 @@ impl Provider for Pixels {
             m::PIXELS_MIPS => mips(app, &p),
             m::PIXELS_SAVE => save(app, &p),
             m::PIXELS_RENAME => rename(app, &p),
+            m::PIXELS_KEEP => keep(app, &p),
             m::BITMAP_PREVIEW => preview(app, &p),
             _ => return None,
         })
@@ -147,16 +158,22 @@ fn points(p: &P, key: &str) -> Result<Vec<[f32; 2]>, RpcError> {
     list.iter().map(|v| point(v, key)).collect()
 }
 
-/// `tag`, when given, becomes the document.
+/// `tag`, when given, becomes the document, or the smaller copy of it that
+/// `copy` says; `copy` alone is one of the picture in front.
 fn open(app: &mut App, p: &P) -> Result<(), RpcError> {
-    if let Some(tag) = p.opt_str("tag")? {
-        app.pixels_open(tag, p.opt_str("package")?).map_err(bad)?;
+    let image = LayerId::new(p.opt_usize("image")?.unwrap_or(0) as u32, 0, 0);
+    let copy = p.opt_usize("copy")?.map(|n| n as u32);
+    match (p.opt_str("tag")?, copy) {
+        (Some(tag), copy) => app.picture_open_copy(tag, image, copy.unwrap_or(0), p.opt_str("package")?),
+        (None, Some(copy)) => app.picture_copy_show(copy),
+        (None, None) => Ok(()),
     }
-    Ok(())
+    .map_err(bad)
 }
 
 fn shape(app: &mut App) -> Result<Value, RpcError> {
     let live = app.pixels.live.is_some();
+    let (copy, copies) = (app.pixels.copy, app.picture_copies());
     let tag = app.pixels.tag.clone().unwrap_or_default();
     let active = app.pixels.active;
     let d = app.pixels_doc().map_err(no_doc)?;
@@ -168,6 +185,8 @@ fn shape(app: &mut App) -> Result<Value, RpcError> {
         .collect();
     Ok(json!({
         "tag": tag,
+        "copy": copy,
+        "copies": copies,
         "width": d.width(),
         "height": d.height(),
         "format": d.format(),
@@ -183,10 +202,23 @@ fn import(app: &mut App, p: &P) -> Reply {
     match p.opt_str("file")? {
         Some(file) => {
             let bytes = std::fs::read(Path::new(file)).map_err(|e| bad(format!("{file}: {e}")))?;
-            app.pixels_import(tag, &bytes, p.opt_str("layer")?).map_err(bad)?;
+            let layer = p.opt_str("layer")?;
+            if p.opt_usize("copy")?.is_some_and(|n| n > 0) {
+                if layer.is_none() {
+                    return Err(bad("a smaller copy is made from the full size: say which `layer` of it the file goes on"));
+                }
+                open(app, p)?;
+                let tag = app.pixels.tag.clone().unwrap_or_default();
+                app.pixels_import(&tag, &bytes, layer).map_err(bad)?;
+            } else {
+                if app.pixels.copy > 0 {
+                    app.picture_copy_show(0).map_err(bad)?;
+                }
+                app.pixels_import(tag, &bytes, layer).map_err(bad)?;
+            }
         }
         None => {
-            app.pixels_open(tag, p.opt_str("package")?).map_err(bad)?;
+            open(app, p)?;
             if app.pixels.doc.is_none() {
                 return Err(no_doc(format!(
                     "{}: not in the open map and not saved in a package: give a PNG as `file`",
@@ -286,10 +318,7 @@ fn mix_name(m: BlendMode) -> String {
 }
 
 fn layer(app: &mut App, p: &P) -> Reply {
-    if let Some(tag) = p.opt_str("tag")? {
-        let image = p.opt_usize("image")?.unwrap_or(0);
-        app.picture_open(tag, LayerId::new(image as u32, 0, 0), None).map_err(bad)?;
-    }
+    open(app, p)?;
     let count = app.pixels_doc().map_err(no_doc)?.layers().len();
     let at = p.opt_usize("layer")?.unwrap_or(app.pixels.active);
     if at >= count {
@@ -407,6 +436,9 @@ fn mips(app: &mut App, p: &P) -> Reply {
             }
             _ => return Err(bad("size: [w, h]")),
         };
+        if app.pixels.copy > 0 {
+            return Err(bad("size: a smaller copy is as large as the full size makes it: give that one a size (copy 0)"));
+        }
         let d = app.pixels_doc().map_err(no_doc)?;
         reload |= (w, h) != (d.width(), d.height());
         d.resize(w, h).map_err(bad)?;
@@ -472,6 +504,39 @@ fn rename(app: &mut App, p: &P) -> Reply {
     let tag = tag.ok_or_else(|| no_doc("no bitmap is open in Pixels: say which with `tag`".to_owned()))?;
     let (own, said) = app.own_picture_called(&tag, p.str("name")?).map_err(|e| err(code::REFUSED, e))?;
     Ok(json!({"tag": own.tag, "source": own.source, "said": said}))
+}
+
+fn keep(app: &mut App, p: &P) -> Reply {
+    let refused = |e: String| err(code::REFUSED, e);
+    let tag = p.opt_str("tag")?.map(tag_text).or_else(|| app.pixels.tag.clone());
+    let tag = tag.ok_or_else(|| no_doc("no bitmap is open in Pixels: say which with `tag`".to_owned()))?;
+    if app.pixels.tag.as_deref() != Some(&tag) {
+        app.pixels_open(&tag, None).map_err(bad)?;
+    }
+    let usual = opt_bool(p, "usual")?.unwrap_or(false);
+    let (format, copies) = (p.opt_str("format")?, opt_bool(p, "copies")?);
+    let to = if usual {
+        None
+    } else {
+        let (now, _) = app.own_stored().map_err(refused)?;
+        let format = match format {
+            None => now.format,
+            Some("auto") => None,
+            Some(name) => Some(format_named(name).ok_or_else(|| bad(format!("format {name:?} is not one a picture is written in")))?),
+        };
+        Some(Stored { format, copies: copies.unwrap_or(now.copies) })
+    };
+    let kept = if usual || format.is_some() || copies.is_some() { app.own_picture_keep(&tag, to) } else { app.own_kept() };
+    let kept = kept.map_err(refused)?;
+    let (now, said) = app.own_stored().map_err(refused)?;
+    Ok(json!({
+        "tag": tag,
+        "asked": now.format.and_then(format_name).unwrap_or("auto"),
+        "format": format_name(kept.format),
+        "copies": kept.copies,
+        "bytes": kept.bytes,
+        "usual": !said,
+    }))
 }
 
 fn save(app: &mut App, p: &P) -> Reply {

@@ -10,17 +10,23 @@
 //!   halved `n` times. The others are made from the picture.
 //!
 //! [`shape`] is what the game is given, before a pixel is encoded.
+//! [`kept_as`] says what it takes, and [`keep`] writes what is beside it.
 use std::fmt::Write as _;
+use std::path::Path;
 
 use assets::bitmap::texture_desc;
 use assets::encode::{LOD_ALIGN, Planes};
-use assets::write::{Reshape, reshaped, suggest_format};
+use assets::write::{Reshape, compressed, reshaped, suggest_format};
+use content::package::{Kind, MANIFEST_FILE, Manifest};
+use hostfs::PathExt;
 use serde::Deserialize;
 use tags::{Image, PixelFormat};
 
 use crate::bitmap::Picture;
 use crate::bitmap_images::{IMAGE_LEN, image_of};
+use crate::importer::ImportRefusal;
 use crate::picture_output::{format_name, format_named};
+use crate::rename::Plan;
 
 /// What the settings' file name ends in.
 pub const SUFFIX: &str = ".stored.toml";
@@ -83,6 +89,23 @@ impl Stored {
                 copies: true,
             }
         }
+    }
+
+    /// Why a picture of `size` cannot be kept so.
+    pub fn suits(self, size: [u32; 2]) -> Result<(), String> {
+        let packed = self.format.is_some_and(compressed);
+        if is_even(size) || !(packed || self.copies) {
+            return Ok(());
+        }
+        let what = if packed {
+            "cannot be compressed"
+        } else {
+            "cannot have smaller copies"
+        };
+        Err(format!(
+            "{} by {} {what}: its sides have to be 4, 8, 16 and on, or it is kept whole",
+            size[0], size[1]
+        ))
     }
 
     pub fn parse(text: &str) -> Result<Stored, String> {
@@ -184,6 +207,78 @@ pub fn bytes_of(image: &Image) -> Result<u64, String> {
         .and_then(|d| Ok(d.layout()?))
         .map_err(|e| e.to_string())?;
     Ok(layout.total_size.next_multiple_of(LOD_ALIGN) as u64)
+}
+
+/// What a picture is in the game.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Kept {
+    pub format: PixelFormat,
+    /// Its smaller copies.
+    pub copies: u32,
+    /// What all of it takes.
+    pub bytes: u64,
+}
+
+/// What a new bitmap of the picture `rgba` is, kept as `stored`. With a
+/// format in `stored` no pixel is looked at, and `rgba` may be empty.
+pub fn kept_as(size: [u32; 2], stored: Stored, rgba: &[u8]) -> Result<Kept, String> {
+    stored.suits(size)?;
+    let planes = Planes {
+        width: size[0],
+        height: size[1],
+        depth: 1,
+        planes: &[rgba],
+    };
+    let (image, _) = shape(size, stored, &planes)?;
+    Ok(Kept {
+        format: image.format,
+        copies: u32::from(image.mip_count),
+        bytes: bytes_of(&image)?,
+    })
+}
+
+/// The files that go with a picture's own.
+#[derive(Clone, Debug, Default)]
+pub struct Files {
+    pub write: Vec<(String, Vec<u8>)>,
+    /// Those of them that the game is built from beside the picture.
+    pub inputs: Vec<String>,
+    /// The ones that are no longer.
+    pub gone: Vec<String>,
+}
+
+/// Writes `files` for the picture that item `index` of the package at `dir`
+/// adds, and has the item name the ones it is built from. All of it is done
+/// or none of it is.
+pub fn keep(dir: &Path, index: usize, files: Files) -> Result<(), ImportRefusal> {
+    use ImportRefusal::{Failed, Refused};
+    let path = dir.join(MANIFEST_FILE);
+    let failed = |e: std::io::Error| Failed(format!("{}: {e}", path.display()));
+    let text = hostfs::read_to_string(&path).map_err(failed)?;
+    let mut manifest = Manifest::from_toml(&text).map_err(|e| Failed(e.to_string()))?;
+    let item = manifest
+        .items
+        .get_mut(index)
+        .filter(|i| i.kind == Kind::Bitmap && crate::added_tag(i).is_some())
+        .ok_or_else(|| Refused(format!("item {index} is no picture of the package's own")))?;
+    let mut plan = Plan {
+        write: files.write,
+        gone: files.gone,
+    };
+    if item.inputs != files.inputs {
+        item.inputs = files.inputs;
+        manifest.validate().map_err(|e| Refused(e.to_string()))?;
+        plan.write
+            .push((MANIFEST_FILE.to_owned(), manifest.to_toml().into_bytes()));
+    }
+    let written = |file: &String| plan.write.iter().any(|(f, _)| f == file);
+    plan.gone = plan
+        .gone
+        .iter()
+        .filter(|f| !written(f) && dir.join(f).fs_exists())
+        .cloned()
+        .collect();
+    plan.run(dir)
 }
 
 /// `picture` as [`shape`] asks for it.
