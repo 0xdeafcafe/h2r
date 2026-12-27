@@ -17,7 +17,6 @@ mod hud;
 pub(in crate::ui) mod game_type;
 mod library;
 mod material;
-#[cfg(feature = "native")]
 mod model;
 mod parts;
 mod pick;
@@ -63,6 +62,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(browser_start::BrowserStart::default()),
         Box::new(shortcuts::Shortcuts::default()),
         Box::new(material::Material::default()),
+        Box::new(model::Model::default()),
         Box::new(tag::Tag::default()),
     ]
 }

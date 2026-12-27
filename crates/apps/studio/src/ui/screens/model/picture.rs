@@ -504,6 +504,10 @@ fn said_of(f: &Facts, what: &Under) -> Option<(String, String)> {
 
 /// What is said where there is no model to draw.
 pub(super) fn unread(cx: &mut Cx<'_, '_>, why: &str) {
+    if is_reading(why) {
+        feedback::empty(cx.ui, "model-reading", Icon::Volume, "Reading the model", "It comes off your disc", None, cx.room);
+        return;
+    }
     let act = Some(("Open its fields", "Shows every field of the tag by its name"));
     if feedback::empty(cx.ui, "model-unread", Icon::Warning, "The model could not be read", why, act, cx.room) {
         super::super::tag::show(cx.app, "data");

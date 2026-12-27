@@ -7,11 +7,14 @@
 //! What it shows is the app's (`app::model_view`), which `model.setup.*`
 //! and `model.damage.*` work on too. Every edit is one step of Undo.
 
+#[cfg(not(feature = "native"))]
+mod browser;
 mod clips;
 mod damage;
 mod looks;
 pub(super) mod parts;
 mod picture;
+#[cfg(feature = "native")]
 mod port;
 mod side;
 mod tree;
@@ -22,6 +25,8 @@ use std::sync::Arc;
 use dear_imgui_rs::{Key, StyleVar, Ui};
 use map::TagId;
 
+#[cfg(not(feature = "native"))]
+use self::browser::port;
 use self::parts::{Draft, Picking, WEAPONS, candidates, find, short, tidy};
 use super::tag;
 use crate::app::frame;
@@ -32,6 +37,7 @@ use crate::app::model_damage::damage_of;
 use crate::app::model_view::{Preset, Setup, SetupEdit, Shading};
 use crate::app::shell::Page;
 use crate::app::App;
+#[cfg(feature = "native")]
 use crate::theme;
 use crate::ui::interact;
 use crate::ui::kit::button::{Button, Tool};
@@ -42,6 +48,7 @@ use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
 use crate::ui::kit::{bar, keys, tabs};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
+#[cfg(feature = "native")]
 use crate::ui::modeling;
 
 /// The lens of the page, and the tab of a tag it is.
@@ -478,7 +485,13 @@ impl Model {
         }
     }
 
+    #[cfg(not(feature = "native"))]
+    fn shape(&mut self, cx: &mut Cx<'_, '_>, _: &Facts) {
+        browser::shape(cx);
+    }
+
     /// The mesh tools of the render model.
+    #[cfg(feature = "native")]
     fn shape(&mut self, cx: &mut Cx<'_, '_>, f: &Facts) {
         let ui = cx.ui;
         let room = cx.room;

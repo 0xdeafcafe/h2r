@@ -1,6 +1,7 @@
 # Model
 
-Status: Partly built, in the desktop window. One thing's parts, its looks, what
+Status: Partly built, in the desktop window and in the browser, whose build has
+no Shape and no bringing of clips. One thing's parts, its looks, what
 damage does to it, its shape and what it bumps into. Looks, Damage, the clips
 and bringing clips are built. Shape has the mesh tools of
 [the modelling panel](../../../tools/mesh-edit/modeling.md) for a model of the

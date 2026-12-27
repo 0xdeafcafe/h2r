@@ -9,6 +9,7 @@ use super::Facts;
 use super::parts::{short, tools, words_in};
 use crate::app::anim::player::Entry;
 use crate::app::anim::{HZ, Transport};
+use crate::app::art_reads::is_reading;
 use crate::app::frame;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::Tool;
@@ -98,6 +99,10 @@ impl Clips {
                     None => ("It plays nothing", "Its model names no graph of clips"),
                 };
                 feedback::empty(ui, "model-clips-none", Icon::Film, words, hint, None, room);
+                return;
+            }
+            Err(why) if is_reading(&why) => {
+                feedback::empty(ui, "model-clips-reading", Icon::Film, "Reading its clips", "They come off your disc", None, room);
                 return;
             }
             Err(why) => {

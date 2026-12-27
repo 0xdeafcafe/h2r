@@ -163,6 +163,7 @@ A material of the visitor's own is a file, not a part of the map. File > New mat
 | Library | the open map's tags by folder, by words or by class, and the changed ones, beside every page but Home and Keyboard shortcuts |
 | A tag | the native tag screen ([tag-editing.md](../studio/tag-editing.md)). A map opens on its scenario's tag until the level is read |
 | A material | the native Material screen ([material.md](../studio/design/material.md)): one of the disc as a form, as nodes and as code, and one of your own as nodes or a form with its preview |
+| A model | the native Model screen ([model.md](../studio/design/model.md)): Looks, Damage and Clips. A model opens on it; a vehicle, a weapon and a character have it beside their form |
 | The level | the native World screen: picking, Move, Rotate, Size, Place and Volume, the Level pane's rows, and Properties for what is selected ([viewport-desk.md](viewport-desk.md#the-shell)) |
 | Foot | **Log**: each open, write, undo, save, refusal and failure. **Not in the browser**: the table of `gated::GATED` |
 | Status bar | the page's hint, what is being read, the newest error nobody has seen |
@@ -193,7 +194,8 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | The level's art | the worker's read leaves out the models, textures and light; the sky and the lit objects draw through the game's renderer ([viewport-desk.md](viewport-desk.md#the-picture)) | the level's shape in grey, with its placements, volumes and gizmo |
 | Block-out, cinematics, encounters and lighting in a level | each has a document of its own with files beside the map | placements, areas, collision and paths |
 | Water, sky, ground, paint, building and geometry in a level | each works on the level's art or on files beside the map | the World's Select, Move, Rotate, Size, Place and Volume |
-| A picture, a model and a sound on their own pages | their editors are native; what they read can come ("Bytes read on demand") | the form, the bytes and what uses the tag |
+| A sound, a picture and an animation on their own pages | their editors are native; what they read can come ("Bytes read on demand") | the form, the bytes and what uses the tag, with a picture in its Preview pane |
+| A model's Shape and Bring clips | what they make is kept in a package | the Model page's Looks, Damage and Clips |
 | HUD editor | its panel is native; `hud-edit` itself builds for wasm32 | the HUD's tags |
 | Scripts, Variants, Playlists, UI Screens, Textures, Modeling, Animation and Sound tools | their panels are native, and some keep their work in files | their tags |
 | Game types | the script editor reads and watches files ([game-types.md](../studio/design/game-types.md)) | `h2 rules`, the VS Code extension |

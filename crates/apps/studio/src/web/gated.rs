@@ -29,9 +29,14 @@ pub const GATED: &[Gated] = &[
         instead: "the level's shape in grey, with its placements, volumes and gizmo",
     },
     Gated {
-        name: "A picture, a model and a sound on their own pages",
+        name: "A sound, a picture and an animation on their own pages",
         why: "their editors are not built for the page yet",
-        instead: "the tag's form, its bytes and what uses it",
+        instead: "the tag's form, its bytes and what uses it, with a picture in its Preview pane",
+    },
+    Gated {
+        name: "A model's Shape and Bring clips",
+        why: "what they make is kept in a package",
+        instead: "the Model page's Looks, Damage and Clips",
     },
     Gated {
         name: "Block-out, cinematics, encounters and lighting in a level",

@@ -61,7 +61,9 @@ fn views(link: &Link) -> Vec<(&'static str, &'static str, &'static str)> {
     if let Some(k) = kind {
         let at = usize::from(k.lens != "primary");
         out.insert(at, (k.label, "Shows the tag in the editor for its kind", k.lens));
-        for (n, (lens, words)) in k.views.iter().skip(1).enumerate() {
+        // The headset's poses are kept in a package.
+        let more = if cfg!(feature = "native") { k.views } else { &[] };
+        for (n, (lens, words)) in more.iter().skip(1).enumerate() {
             out.insert(at + 1 + n, (*words, "Shows how it is held in a headset", *lens));
         }
     }
@@ -150,10 +152,12 @@ pub(in crate::ui::screens) fn whole(cx: &mut Cx<'_, '_>, link: &Link, id: Option
     let entry = id.and_then(|id| cx.app.shown_tags().tag(id).cloned());
     #[cfg(not(feature = "native"))]
     if let Some(_list) = menu::popup(ui, MORE_LIST) {
+        shown_as(ui, cx.app, link);
         super::browser::whole(ui, cx.app, link, entry.as_ref(), cx.actions);
     }
     #[cfg(feature = "native")]
     if let Some(_list) = menu::popup(ui, MORE_LIST) {
+        shown_as(ui, cx.app, link);
         let maps = cx.app.index().ok().and_then(|ix| ix.reach(&link.address)).map(|m| m.len());
         let unsaved = match &entry {
             Some(t) if t.access == Access::Edit => crate::ui::tags::changes::unsaved(cx.app, &mut cx.studio.tags.changes, t.id),
@@ -161,6 +165,21 @@ pub(in crate::ui::screens) fn whole(cx: &mut Cx<'_, '_>, link: &Link, id: Option
         };
         cx.studio.tag_actions(ui, cx.app, link, entry.as_ref(), unsaved, maps, cx.actions);
     }
+}
+
+/// The views of the tag, on the page of its kind: that page has no switch
+/// back to the form.
+fn shown_as(ui: &Ui, app: &mut App, link: &Link) {
+    if super::view_of(app).is_some() {
+        return;
+    }
+    menu::group(ui, "Shown as");
+    for (words, does, lens) in views(link) {
+        if MenuRow::new(&format!("tag-act-as-{lens}"), words).does(does).radio(lens == link.lens).show(ui) {
+            super::show(app, lens);
+        }
+    }
+    menu::rule(ui);
 }
 
 /// **Find a field**, focused when its key is pressed.

@@ -72,7 +72,7 @@ fn page_off(page: LinkPage) -> Option<String> {
 
 /// Whether the page has the editor of the kind of tag `group` is.
 pub fn kind_here(group: map::FourCC) -> bool {
-    group == super::shader::SHAD
+    group == super::shader::SHAD || matches!(&group.0, b"hlmt" | b"mode" | b"bipd" | b"vehi" | b"weap")
 }
 
 impl App {
