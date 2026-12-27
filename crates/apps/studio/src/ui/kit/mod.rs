@@ -10,6 +10,7 @@ pub(crate) mod card;
 pub(crate) mod chart;
 #[cfg(feature = "native")]
 pub(crate) mod code;
+pub(crate) mod colour;
 pub(crate) mod curve;
 pub(crate) mod day;
 pub(crate) mod drag;

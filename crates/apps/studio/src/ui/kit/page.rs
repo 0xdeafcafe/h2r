@@ -35,11 +35,12 @@ mod boards;
 mod bytes;
 pub(super) mod cells;
 mod choices;
+mod colours;
 mod start;
 
 /// The page's parts, in the order of its tabs.
-pub(crate) const PARTS: [&str; 10] =
-    ["Look", "Buttons", "Fields", "Tag form", "Rows and tabs", "Panes and bars", "Menus and messages", "Graph and timeline", "Command pane", "Start and splash"];
+pub(crate) const PARTS: [&str; 11] =
+    ["Look", "Buttons", "Fields", "Tag form", "Rows and tabs", "Panes and bars", "Menus and messages", "Graph and timeline", "Command pane", "Start and splash", "Colour"];
 
 /// A state a specimen is held in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,6 +108,7 @@ struct Sample {
     angle: f32,
     vector: [f32; 3],
     colour: [f32; 3],
+    colours: colours::Colours,
     slider: f32,
     flags: u32,
     string: String,
@@ -141,6 +143,7 @@ impl Default for Sample {
             angle: 90.0,
             vector: [0.0, -1.8, 0.9],
             colour: [0.0, 0.48, 0.8],
+            colours: colours::Colours::default(),
             slider: 0.6,
             flags: 0b10_0101,
             string: "driver".into(),
@@ -204,7 +207,8 @@ pub(crate) fn draw(ui: &Ui, fonts: &Fonts) {
             6 => floats(ui),
             7 => boards::draw(ui, &mut s.boards),
             8 => command(ui, &mut s),
-            _ => start::draw(ui, fonts, &mut s.head),
+            9 => start::draw(ui, fonts, &mut s.head),
+            _ => colours::draw(ui, &mut s.colours),
         }
     });
 }
