@@ -1,7 +1,7 @@
 # Shared recipes
 
-Status: Partly built. The recipe file, the build from one, the store, the join and the commands are written. No game has joined a lobby on such a map: the composition root installs no builder yet ("What boot needs").
-Code: `crates/formats/content/src/map_recipe.rs` (the file), `content::Manifest::{recipe, travels}`, `crates/tools/starter-map/src/shared.rs` (sharing and building), `crates/live/live-hle/src/maps.rs` (`MapGate`), `crates/live/live-server/src/content.rs`, `crates/apps/cmd-live/src/live_maps.rs`, `crates/apps/h2-tools/src/recipe_cmd.rs`. Tests: named per section.
+Status: Partly built. The recipe file, sharing and building, the service, the join and the commands are written. A game joins no lobby on such a map: the composition root installs no builder ("What boot needs").
+Code: `crates/formats/content/src/map_recipe.rs` (the file), `content::Manifest::{recipe, travels}`, `crates/tools/starter-map/src/shared.rs` (sharing and building), `crates/tools/level-read/src/cutter.rs` (`OffDisc`), `crates/live/live-hle/src/maps.rs` (`MapGate`), `crates/live/live-server/src/content.rs`, `crates/apps/cmd-live/src/live_maps.rs`, `crates/apps/h2-tools/src/recipe_cmd.rs`, `crates/apps/studio/src/app/share_map.rs`. Tests: named per section.
 Switch: none.
 
 A map with ground or structures holds pictures and faces from its maker's
@@ -47,6 +47,8 @@ sha256 = "<the recipe>"
 - `[recipe]` is not in the `MapId`. A recipe that builds to other bytes is
   refused by the first layer's hash.
 
+Test: `content::manifest`'s `a_recipe_travels_in_place_of_the_map_it_builds`.
+
 ## The recipe file
 
 One line of canonical JSON, then the parts it lists, end to end. The same
@@ -58,17 +60,21 @@ content has one spelling, so its SHA-256 names it.
 | `build` | the versions it was built with: `starter_map::VERSION` and the content stage's |
 | `name`, `title`, `kind`, `template` | what New map was asked for |
 | `discs` | every map of the disc the build read, by name and SHA-256 |
-| `texts` | `blockout.yaml`, `terrain.json`, `sky.json`, `water.json`, `placed.toml`, `structure.yaml` |
+| `texts` | `blockout.yaml`, `terrain.json`, `sky.json`, `water.json`, `placed.toml`, `structure.yaml`, and `<name>.building.yaml` for each building of the Building tool that stands in it |
 | `parts` | the player's own mesh (`structure.glb`, `structure.gltf`) and sky pictures (`sky/<name>.png`): name, length, SHA-256 |
 | `level` | what the player changed of the placements, as a level document ([level-document.md](../../tools/scenario-edit/level-document.md)) |
 
 - `MapRecipe::decode` takes no other file name, no path that leaves the
-  folder, nothing over 64 MiB, no second spelling, and nothing with the disc
+  folder, nothing over 32 MiB, no second spelling, and nothing with the disc
   mark in it.
 - Materials go by name, structures by the recipe of their cut, and placements
   by tag path. No picture, face or map byte of the disc is in it.
+- `structure.yaml`'s `origin`, the path the mesh was imported from, is cut to
+  the file's name.
 - Events are a game type script ([events.md](events.md)), which Live shares
   on its own. The recipe does not repeat it.
+
+Tests: `content::map_recipe::tests`.
 
 ## Building it
 
@@ -79,8 +85,11 @@ content has one spelling, so its SHA-256 names it.
    was shared from a newer version of the game. Update to play it.`
 2. New map's build runs over the template, the documents and the disc. Each
    map read is hashed and compared with `discs`.
-3. The structures are cut from the disc into that folder, never into the
-   player's pack: a key of theirs may be another cut.
+3. The structures and the buildings are cut from the disc into that folder,
+   never into the player's pack: a key of theirs may be another cut. A
+   building whose file does not give the key the map names is refused
+   (`building_key`). `structure_pack::Cutter` is what a build asks, and
+   `level_read::cutter::OffDisc` answers from a disc.
 4. The level document is laid on. It counts and hashes the rows it was made
    over, so it cannot land on another map.
 
@@ -89,18 +98,27 @@ gives, since each rebuild starts from the last. So **sharing builds afresh
 too** (`shared::share`): it takes the documents, builds, compares the
 placements with the map as saved, and writes the result as a second package,
 `<data>/maps/live-<first 16 of the MapId>/`. That copy is what the maker
-hosts. The working map is left alone, and names its copy in
-`sources/<map>/shared.json`.
+hosts, and it is listed under Mods, as it is for whoever gets it. The working
+map is left alone, and names its copy in `sources/<map>/shared.json`
+(`shared::copy_of`).
 
 | Refused at the maker | Says |
 |---|---|
-| ground shaped since the last build | build it into the map first |
+| a map New map did not make | that it has no recipe |
+| ground shaped since the last build, structures waiting to be built in | build it first |
+| a package with content packs of its own | that a recipe holds none |
 | a placed thing whose tag the fresh map lacks | names the tag |
-| a mesh, a picture or a document off the disc | names the file |
+| a mesh, a sky picture or a document with the disc mark | names the file |
 
-What the fresh build does not have is listed and does not stop it
-(`Shared::left_out`): light baked in Studio, and scripts, AI and cutscenes
-added to the scenario.
+| Not in the copy | Is it said? |
+|---|---|
+| scripts, AI and cutscenes changed in the scenario | a line each (`Shared::left_out`) |
+| a package picture with the disc mark | a line |
+| light baked in Studio | no: a shared map has New map's own light |
+
+Tests: `starter_map::shared::tests`, `level_read::cutter::tests`, and on a disc
+`a_shared_map_is_the_same_for_whoever_builds_it`
+(`crates/tools/starter-map/tests/disc.rs`).
 
 ## Keeping it
 
@@ -113,15 +131,26 @@ it off, as any download.
 
 | Side | Does | Where |
 |---|---|---|
-| Studio | **Share map** on a map New map made: builds the copy and says where it is, what was left out and how to publish | `App::share_map`, `map.share` |
-| Command line | `h2 recipe share NAME`, `h2 recipe build FILE`, `h2 recipe show FILE` | `recipe_cmd.rs` |
+| Studio | File > **Share map**: builds the copy on a thread of its own and says where it is, what was left out and how to publish. No other map is built meanwhile | `App::share_map`, `map.share` |
+| Command line | `h2 recipe share MAP` makes the copy. `h2 recipe build DIR` builds the map of a package that came with its recipe, or with `--again` one that is there, to compare. `h2 recipe show DIR\|FILE` lists what a recipe holds | `recipe_cmd.rs` |
 | | `h2 live maps publish DIR [--unlisted]` sends what `travels` lists | `live_maps::publish_member` |
 | Service | keeps the recipe as any blob. `PUT /v1/maps` reads it, checks it is one and is for this map, and does not ask for the built layer | `Live::publish_map` |
-| | an unlisted map answers by its `MapId` and is in no list | `MapDocument::unlisted` |
-| Lobby | the session has the copy's `map_id`. A player without it fetches the recipe, builds, and compares, before the join | `MapGate::fetch` |
+| | an unlisted map answers by its `MapId` and is in no list, no pack and no public event. Its author can publish it again to list it | `MapDocument::unlisted` |
+| Website | a map's page shows its file as `Recipe` | `web/src/stats/Mods.tsx` |
+| Lobby | the session has the copy's `map_id`. A player without it fetches the recipe, builds, and compares, before the join. A game with no builder refuses before it downloads | `MapGate::check`, `MapGate::fetch` |
 
 The built map stays refused everywhere it is offered: it keeps the mark, and
-no check of the mark is loosened.
+no check of the mark is loosened. Publishing is the player's own act: Studio
+and `h2 recipe` send nothing.
+
+Tests: `a_map_is_published_by_its_recipe_without_the_map`,
+`a_recipe_is_read_before_it_is_published` and
+`an_unlisted_map_is_found_by_its_id_only`
+(`crates/live/live-server/tests/content.rs`),
+`publish_uploads_layers_and_image_then_lists` (`live_maps.rs`),
+`a_shared_map_is_built_from_its_recipe_and_never_fetched` and
+`a_map_that_comes_out_different_is_not_played` (`live-hle/src/maps.rs`),
+`app::share_map::tests` and `map_share_names_why_it_cannot_start` (Studio).
 
 ## What a player is told
 
@@ -138,7 +167,9 @@ no check of the mark is loosened.
 - Threads hand back in order and no `HashMap` is walked for output
   (`crates/tools/content-kit/tests/stage_disc.rs` builds twice and compares).
 - The versions in `build` change whenever the same documents give other
-  bytes. A change to how structures are cut raises `starter_map::VERSION`.
+  bytes. A change to how structures or buildings are cut raises
+  `starter_map::VERSION`, the Building tool's `building_chunks::stock::CUTTER`
+  as well.
 - Sine, power and the like differ in the last bit between platforms' maths
   libraries. The hash catches it: the map is refused, never played apart.
 
@@ -146,14 +177,16 @@ no check of the mark is loosened.
 
 `crates/apps/boot` is not changed. A game joins such a lobby once it:
 
-1. gives `MapGate::on_recipe` a builder: `starter_map::shared::build` over
-   the mounted disc's maps, with `level_read::pack::add` as the cut
-   (`h2-tools`' `recipe_cmd::cutter` is the same few lines);
+1. gives `MapGate::on_recipe` a builder: `starter_map::shared::build_for` with
+   the manifest, the recipe and the data directory, over a
+   `level_read::cutter::OffDisc` of the mounted disc (`recipe_cmd::with` in
+   `h2-tools` is the same few lines);
 2. shows `MapGate::doing()` on the join's status line, since a build takes
-   longer than a download;
+   longer than a download, and keeps the join waiting that long;
 3. puts the shared copy in the lobby when the host picks a working map that
    has a current one (`starter_map::shared::copy_of`), and otherwise says
-   `Share this map in Studio to host it.`
+   `Share this map in Studio to host it.` Until then the host picks the copy
+   itself, under Mods.
 
 The browser has no `MapGate`, so it joins no such map.
 
@@ -162,7 +195,8 @@ The browser has no `MapGate`, so it joins no such map.
 - Nothing here has built from a disc, on one machine or two.
 - How long a build takes on a player's machine.
 - That macOS, Linux and the browser give the same bytes ("The same bytes").
-- A building made with the Building tool is not sent: its file is not one of
-  `texts`.
+- A mesh that was exported from a level of the disc and imported again has no
+  mark, so the recipe takes it for the player's own.
+- File > Share map in the window.
 - Water is in the recipe, and no game reads it from a package yet
   ([water-and-sky.md](water-and-sky.md)).

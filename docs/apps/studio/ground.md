@@ -378,7 +378,7 @@ template.
 |---|---|
 | Two materials a face | the game's ground shader shows two pictures, blended by the alpha of a third that lies once over the map (`content_kit` `Material::Blend`). Faces go by the two that cover them most |
 | Light | the whole sheet is one chart, lit with what stands on it, so hills and buildings throw shadows on it (**Test** `open_ground_is_lit_as_one_with_what_stands_on_it`) |
-| It stays here | the pictures are the disc's, so the map holds the mark and cannot be published, exported or sent to another machine ([structure-pack.md](structure-pack.md#built-from-your-disc)). The ground's own file has only the player's work in it |
+| It stays here | the pictures are the disc's, so the map holds the mark and cannot be published, exported or sent to another machine ([structure-pack.md](structure-pack.md#built-from-your-disc)). The ground's own file has only the player's work in it, and is what others are sent to build the map from their own disc ([shared-recipes.md](shared-recipes.md)) |
 | What was built | `sources/<map>/terrain-built.json` beside the ground. When the two are the same the game that runs the map needs no patches |
 
 The built ground and the live one are never both there for long. In a game

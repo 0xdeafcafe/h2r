@@ -839,6 +839,16 @@ Use the returned `project` selector with `project.build` to write the
 derived Custom Maps package, then open it with `doc.open {package: "<map name>"}`.
 The project keeps the base scenario and structure BSP.
 
+`map.share {map?}` (`api/new_map.rs`) makes the copy of a `map.new` map that
+others can have ([shared-recipes.md](../shared-recipes.md)), as it is saved,
+and waits for its build. Answers `{map, dir, map_id, recipe, bytes, left_out}`:
+the copy's folder, the recipe's SHA-256 and length, and what the map has that
+the copy does not. Nothing is sent: `h2 live maps publish <dir>` is the
+owner's step. `NO_DOCUMENT` with no package open; `REFUSED` for a map
+`map.new` did not make, unsaved edits, ground or structures that are not built
+in yet, no Halo 2 disc at hand or a build that is running; `FAILED` when the
+build fails.
+
 `scenery.place {project, from, tag, placements, collision?}`
 (`api/scenery.rs`) adds scenery from an extracted map `from` to a named
 local project in `onto` mode. Use `from: "halo3:guardian"` for scenery

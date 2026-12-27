@@ -61,6 +61,7 @@ The commands `h2-tools` runs (`tools::TOOLS`):
 | `building report` | `building_cmd.rs`, `building_sheet.rs` (over `building-kit` and `level-read`; [building-tool.md](../studio/building-tool.md), "The disc report") |
 | `building make` | `building_make.rs` (new buildings from a style's own structures, over `building-chunks` and `level-read`; [building-tool.md](../studio/building-tool.md), "Making from the disc") |
 | `building make` | `building_make.rs` (new buildings from a style's own structures, over `building-chunks`; [building-tool.md](../studio/building-tool.md), "Making from the disc") |
+| `recipe share\|build\|show` | `recipe_cmd.rs` (a map others build from its recipe, over `starter_map::shared`; [shared-recipes.md](../studio/shared-recipes.md)) |
 | `structures find\|show` | `structures_cmd.rs`, `structures_sheet.rs` (over `structure-pack` and `level-read`; [structure-pack.md](../studio/structure-pack.md), "Finding structures") |
 | `playspace slopes` | `playspace_slopes.rs` (each level's outdoor ground by kind and slope, numbers only; [ground.md](../studio/ground.md), "Looks") |
 | `playspace grounds` | `playspace_grounds.rs` (the materials Studio's ground is made of, at the size they have on their own levels; [ground.md](../studio/ground.md), "What it is made of") |

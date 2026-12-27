@@ -553,8 +553,9 @@ and in a PPF or IPS patch that cuts it into records.
 **What a player can share** is the recipe: which structure, and where it
 stands (`sources/<map>/placed.toml`), with the map's own brushes or mesh. They
 are words, numbers and the player's own work. The built map is not: it has the
-geometry in it, so it is refused as the pack is. Whoever is given the recipe
-builds the pack from their own disc and the map from both.
+geometry in it, so it is refused as the pack is. File > Share map makes the
+recipe, and whoever is given it builds the structures and the map from their
+own disc ([shared-recipes.md](shared-recipes.md)).
 
 **What the mark does not stop.** It stops accidents and normal use. It does
 not stop someone who edits the bytes on purpose, packs a file into a zip first
