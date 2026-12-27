@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use dear_imgui_rs::{StyleVar, Ui};
+use dear_imgui_rs::{DrawListMut, StyleVar, Ui};
 
 use super::button::{Tool, fly_out};
 use super::icon::{self, Icon};
@@ -244,12 +244,54 @@ pub(crate) fn find(ui: &Ui, id: &str, hint: &str, tip: &Tip<'_>, width: f32, ope
 /// A panel that floats over the 3D view, `size` big at the cursor: seen
 /// through, with light along its top edge. The cursor stays.
 pub(crate) fn glass(ui: &Ui, size: [f32; 2]) {
-    let [x, y] = ui.cursor_screen_pos();
-    let b = [x + size[0], y + size[1]];
+    let a = ui.cursor_screen_pos();
+    glass_face(ui, a, [a[0] + size[0], a[1] + size[1]]);
+}
+
+/// The kit's glass surface, including the edge, inset light and exterior shadow.
+pub(super) fn glass_face(ui: &Ui, a: [f32; 2], b: [f32; 2]) {
+    let [x, y] = a;
     let dl = theme::paint();
-    fill(&dl, [x, y], b, t::GLASS);
-    line(&dl, [x, y], b, t::GLASS_EDGE);
-    fill(&dl, [x + 1.0, y + 1.0], [b[0] - 1.0, y + 2.0], t::GLASS_EDGE);
+    let top = theme::faded(theme::rgb(0x3c, 0x3c, 0x42), 200.0 / 255.0);
+    let bottom = theme::faded(theme::rgb(0x28, 0x28, 0x2c), 192.0 / 255.0);
+    drop_shadow(&ui.get_window_draw_list(), a, b, 2.0, 8.0, 0.4);
+    dl.add_rect_down(a, b, theme::ink(top), theme::ink(bottom));
+    line(&dl, a, b, [1.0, 1.0, 1.0, 38.0 / 255.0]);
+    fill(&dl, [x + 1.0, y + 1.0], [b[0] - 1.0, y + 2.0], [1.0, 1.0, 1.0, 20.0 / 255.0]);
+}
+
+/// Shadow of the current popup, painted on its list so it fades with the window.
+pub(super) fn window_shadow(ui: &Ui, offset: f32, blur: f32, opacity: f32) {
+    let a = ui.window_pos();
+    let [w, h] = ui.window_size();
+    let dl = ui.get_window_draw_list();
+    let _clip = dl.push_clip_rect_full_screen();
+    drop_shadow(&dl, a, [a[0] + w, a[1] + h], offset, blur, opacity);
+}
+
+/// Approximate a blurred box shadow with feathered bands outside the face.
+/// The cut-out keeps the shadow from darkening translucent faces.
+pub(super) fn drop_shadow(dl: &DrawListMut<'_>, [x, y]: [f32; 2], [r, b]: [f32; 2], offset: f32, blur: f32, opacity: f32) {
+    let left = x - blur;
+    let right = r + blur;
+    let top = y + offset - blur;
+    let bottom = b + offset + blur;
+    let strips = [
+        ([left, top], [right, y]),
+        ([left, y], [x, b]),
+        ([r, y], [right, b]),
+        ([left, b], [right, bottom]),
+    ];
+    for (clip_min, clip_max) in strips {
+        let _clip = dl.push_clip_rect(clip_min, clip_max, true);
+        for (reach, shade) in [(1.0, 0.06), (0.72, 0.12), (0.48, 0.21), (0.24, 0.36)] {
+            let spread = blur * reach;
+            dl.add_rect([x - spread, y + offset - spread], [r + spread, b + offset + spread], [0.0, 0.0, 0.0, opacity * shade])
+                .rounding(spread)
+                .filled(true)
+                .build();
+        }
+    }
 }
 
 /// A word on a bar, before the combo it names. What comes next goes beside
