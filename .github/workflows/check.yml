@@ -80,10 +80,10 @@ jobs:
       commit: ${{ inputs.commit }}
 
   tests:
-    needs: [repo, errors, wasm32]
+    needs: [repo, types]
     if: >-
       !cancelled() && inputs.packages != '-' && needs.repo.result == 'success' &&
-      (!inputs.errors || needs.errors.result == 'success') && (!inputs.wasm || needs.wasm32.result == 'success')
+      (needs.types.result == 'success' || (!inputs.errors && !inputs.wasm))
     uses: ./.github/workflows/tests.yml
     with:
       suite: branch
@@ -95,10 +95,14 @@ jobs:
       docs: ${{ inputs.docs }}
       all: ${{ inputs.all }}
 
-  errors:
+  types:
     needs: repo
-    if: inputs.errors != ''
-    name: All compile errors
+    if: inputs.errors != '' || inputs.wasm
+    name: Types (${{ matrix.check }})
+    strategy:
+      fail-fast: true
+      matrix:
+        check: ${{ fromJSON(inputs.errors && inputs.wasm && '["packages","wasm"]' || inputs.errors && '["packages"]' || '["wasm"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -112,19 +116,16 @@ jobs:
           ref: ${{ inputs.commit || github.sha }}
       - uses: ./.github/actions/setup
         with:
-          platform: linux
-          sccache: 'true'
+          platform: ${{ matrix.check == 'packages' && 'linux' || '' }}
+          rust: ${{ matrix.check == 'wasm' && '--target wasm32-unknown-unknown' || '' }}
+          sccache: ${{ matrix.check == 'packages' }}
+      - uses: ./.github/actions/wasm
+        if: matrix.check == 'wasm'
       - name: Check packages and tests
+        if: matrix.check == 'packages'
         env:
           ERRORS: ${{ inputs.errors }}
         run: scripts/ci/test-packages.sh errors
       - name: Check the slim browser build
-        if: "!cancelled()"
+        if: "!cancelled() && matrix.check == 'packages'"
         run: cargo check --locked --keep-going -p studio --no-default-features --features web
-
-  wasm32:
-    needs: repo
-    if: inputs.wasm
-    uses: ./.github/workflows/wasm.yml
-    with:
-      commit: ${{ inputs.commit }}

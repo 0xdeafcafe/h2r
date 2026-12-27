@@ -64,23 +64,32 @@ env:
   CXX: clang++
 
 jobs:
-  studio:
+  archives:
     needs: check
-    name: Studio and content tools
+    strategy:
+      fail-fast: true
+      matrix: &suites
+        include:
+          - {suite: studio, parts: 4}
+          - {suite: apple, parts: 1}
     uses: ./.github/workflows/tests.yml
     with:
-      suite: studio
-      preflight: ${{ inputs.preflight }}
-      parts: 4
+      stage: build
+      suite: ${{ matrix.suite }}
+      parts: ${{ matrix.parts }}
+      preflight: ${{ inputs.preflight || false }}
       all: ${{ inputs.all || startsWith(github.ref, 'refs/heads/checks/studio/') }}
 
-  apple:
-    needs: check
-    name: Metal, Apple and map loading
+  tests:
+    needs: archives
+    strategy:
+      fail-fast: false
+      matrix: *suites
     uses: ./.github/workflows/tests.yml
     with:
-      suite: apple
-      all: ${{ inputs.all || startsWith(github.ref, 'refs/heads/checks/studio/') }}
+      stage: run
+      suite: ${{ matrix.suite }}
+      parts: ${{ matrix.parts }}
 
   check:
     name: Native launcher and web
