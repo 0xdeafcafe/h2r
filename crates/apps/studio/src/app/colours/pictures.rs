@@ -17,10 +17,12 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+use std::time::Duration;
 
-use bitmap_edit::Recolour;
+use bitmap_edit::{Ramp, Recolour};
 use map::TagId;
 use scenario_edit::{MapSource, scene};
+use timeline::host_clock::Instant;
 
 use crate::app::map_pack::Picture;
 use crate::app::tag_browse::bitmap_picture;
@@ -30,6 +32,9 @@ mod read;
 pub(crate) mod stored;
 
 pub(crate) use read::{Kind, Worn};
+
+/// How long a picture that is asked for is shown in a colour no level has.
+const FLASH: Duration = Duration::from_millis(700);
 
 /// Recipes by picture.
 pub(crate) type Recipes = BTreeMap<u32, Recolour>;
@@ -70,8 +75,11 @@ pub(crate) struct Painted {
 struct Painter {
     /// A picture's recipe, none for as it was, and its number.
     ask: Sender<(u32, Recolour, u64)>,
-    made: Receiver<(u32, Painted)>,
+    made: Receiver<Made>,
 }
+
+/// A picture's tag and number, and it: none when it does not read.
+type Made = (u32, u64, Option<Painted>);
 
 /// One change that was kept.
 #[derive(Clone, Debug, PartialEq)]
@@ -79,6 +87,15 @@ struct Step {
     serial: u64,
     before: Vec<(TagId, Recolour)>,
     after: Vec<(TagId, Recolour)>,
+    /// The step of the level's colours that was made with it: the two are
+    /// one to Undo.
+    with: Option<u64>,
+}
+
+/// A picture that is shown where it is, and since when.
+struct Flash {
+    tag: u32,
+    since: Instant,
 }
 
 #[derive(Default)]
@@ -90,11 +107,18 @@ pub(crate) struct Pictures {
     all: Arc<Vec<Worn>>,
     /// What an open pane does, over what is kept.
     draft: Recipes,
-    /// What the World was last asked to wear.
+    /// The draft waits, and the World wears what is kept.
+    hidden: bool,
+    flash: Option<Flash>,
+    /// What the World is to wear, and what the painter was last asked for,
+    /// which has a flash over it.
+    worn: Recipes,
     asked: Recipes,
     painter: Option<Painter>,
     painted: BTreeMap<u32, Painted>,
     serial: u64,
+    /// The number that is waited for.
+    waits: Option<u64>,
     done: Vec<Step>,
     undone: Vec<Step>,
 }
@@ -111,11 +135,17 @@ impl Pictures {
 
     /// The recipe the World wears of each picture that has one.
     pub(crate) fn worn(&self) -> &Recipes {
-        &self.asked
+        &self.worn
     }
 
-    pub(crate) fn draft(&self) -> &Recipes {
-        &self.draft
+    /// Shows what is kept in the draft's place, or the draft again.
+    pub(super) fn hide(&mut self, hidden: bool) {
+        self.hidden = hidden;
+    }
+
+    /// The World does not wear all it was asked to yet.
+    pub(super) fn behind(&self) -> bool {
+        self.waits.is_some()
     }
 
     /// Every picture that was painted since the level opened. One whose
@@ -132,6 +162,13 @@ fn laid(kept: Vec<(TagId, Recolour)>, over: &Recipes) -> Recipes {
     out.extend(over.iter().map(|(tag, how)| (*tag, how.clone())));
     out.retain(|_, how| !how.is_nothing());
     out
+}
+
+/// What a picture has while it is shown where it is: its light and dark in a
+/// red no level has.
+fn loud() -> Recolour {
+    let stops = vec![(0.0, [0.45, 0.0, 0.3]), (1.0, [1.0, 0.35, 0.8])];
+    Recolour { gradient: Some(Ramp { stops, how_far: 1.0 }), ..Recolour::default() }
 }
 
 /// What the painter has to do for the World to go from `was` to `now`.
@@ -155,16 +192,21 @@ impl Painter {
                 while let Ok(first) = asks.recv() {
                     let mut newest = BTreeMap::from([(first.0, (first.1, first.2))]);
                     newest.extend(asks.try_iter().map(|(tag, how, serial)| (tag, (how, serial))));
-                    for (tag, (how, serial)) in newest {
+                    // By their numbers: the last to come is the newest.
+                    let mut newest: Vec<_> = newest.into_iter().map(|(tag, (how, serial))| (serial, tag, how)).collect();
+                    newest.sort_by_key(|(serial, ..)| *serial);
+                    for (serial, tag, how) in newest {
                         if map.is_none() {
                             map = source.open().ok();
                         }
                         let Some(map) = &mut map else { return };
                         let as_it_was = whole.entry(tag).or_insert_with(|| bitmap_picture(map, &mut files, TagId(tag), 0).ok().map(Arc::new));
-                        let Some(was) = as_it_was else { continue };
-                        let mut picture = (**was).clone();
-                        how.picture(&mut picture.rgba);
-                        if send.send((tag, Painted { serial, picture: Arc::new(picture) })).is_err() {
+                        let painted = as_it_was.as_ref().map(|was| {
+                            let mut picture = (**was).clone();
+                            how.picture(&mut picture.rgba);
+                            Painted { serial, picture: Arc::new(picture) }
+                        });
+                        if send.send((tag, serial, painted)).is_err() {
                             return;
                         }
                     }
@@ -238,12 +280,30 @@ impl App {
     fn pictures_paint(&mut self) {
         let kept = self.recolours_kept();
         let p = &mut self.colours.pictures;
-        while let Some((tag, painted)) = p.painter.as_ref().and_then(|w| w.made.try_recv().ok()) {
-            if p.painted.get(&tag).is_none_or(|was| was.serial < painted.serial) {
-                p.painted.insert(tag, painted);
+        loop {
+            match p.painter.as_ref().map(|w| w.made.try_recv()) {
+                Some(Ok((tag, serial, painted))) => {
+                    p.waits = p.waits.filter(|n| *n > serial);
+                    p.painted.extend(painted.map(|painted| (tag, painted)));
+                }
+                // The painter stopped: nothing more comes.
+                Some(Err(TryRecvError::Disconnected)) => {
+                    p.waits = None;
+                    break;
+                }
+                Some(Err(TryRecvError::Empty)) | None => break,
             }
         }
-        let now = laid(kept, &p.draft);
+        if p.behind() {
+            crate::perf::keep_drawing("recolouring");
+        }
+        p.worn = if p.hidden { laid(kept, &Recipes::new()) } else { laid(kept, &p.draft) };
+        let mut now = p.worn.clone();
+        p.flash = p.flash.take().filter(|f| f.since.elapsed() < FLASH);
+        if let Some(flash) = p.flash.as_ref().filter(|_| !p.hidden) {
+            now.insert(flash.tag, loud());
+            crate::perf::keep_drawing("a picture shown where it is");
+        }
         if now == p.asked {
             return;
         }
@@ -260,8 +320,10 @@ impl App {
         }
         for (tag, how) in changes(&p.asked, &now) {
             p.serial += 1;
-            if let Some(painter) = &p.painter {
-                let _ = painter.ask.send((tag, how, p.serial));
+            if let Some(painter) = &p.painter
+                && painter.ask.send((tag, how, p.serial)).is_ok()
+            {
+                p.waits = Some(p.serial);
             }
         }
         p.asked = now;
@@ -273,24 +335,35 @@ impl App {
         self.colours.pictures.draft = to.into_iter().map(|(tag, how)| (tag.0, how)).collect();
     }
 
-    /// The recipe picture `tag` has, the draft's before the package's.
-    pub(crate) fn pictures_recipe(&self, tag: TagId) -> Option<Recolour> {
+    /// What picture `tag` is to be: the draft's recipe before the package's.
+    pub(crate) fn pictures_recipe(&self, tag: TagId) -> Recolour {
         let draft = self.colours.pictures.draft.get(&tag.0).cloned();
-        draft.or_else(|| self.recolour_kept(tag)).filter(|how| !how.is_nothing())
+        draft.or_else(|| self.recolour_kept(tag)).unwrap_or_default()
+    }
+
+    /// Shows where in the level picture `tag` is, for a moment.
+    pub(super) fn pictures_flash(&mut self, tag: TagId) {
+        self.colours.pictures.flash = Some(Flash { tag: tag.0, since: Instant::now() });
     }
 
     /// Keeps the draft in the package, as one step of Undo. Answers what to
     /// say of it.
-    pub(crate) fn pictures_keep(&mut self) -> Result<Vec<String>, String> {
+    /// `with` is the number of the step of the level's colours made just
+    /// before it, which Undo takes with it.
+    pub(super) fn pictures_keep(&mut self, with: Option<u64>) -> Result<Vec<String>, String> {
         let draft = self.colours.pictures.draft.clone();
         let recipes: Vec<(TagId, Recolour)> = draft.into_iter().map(|(tag, how)| (TagId(tag), how)).collect();
-        let said = self.pictures_change(&recipes)?;
+        let said = self.pictures_put(&recipes, with)?;
         self.colours.pictures.draft.clear();
         Ok(said)
     }
 
     /// [`App::recolour_keep`], as one step of Undo.
     pub(crate) fn pictures_change(&mut self, recipes: &[(TagId, Recolour)]) -> Result<Vec<String>, String> {
+        self.pictures_put(recipes, None)
+    }
+
+    fn pictures_put(&mut self, recipes: &[(TagId, Recolour)], with: Option<u64>) -> Result<Vec<String>, String> {
         let after: Vec<(TagId, Recolour)> = recipes
             .iter()
             .filter(|(tag, how)| self.recolour_kept(*tag).unwrap_or_default() != *how)
@@ -302,7 +375,7 @@ impl App {
             let serial = self.tags.next_step();
             let p = &mut self.colours.pictures;
             p.undone.clear();
-            p.done.push(Step { serial, before, after });
+            p.done.push(Step { serial, before, after, with });
         }
         Ok(said)
     }
@@ -315,6 +388,18 @@ impl App {
     /// And of the one Redo takes, when no step after `floor` came between.
     pub(in crate::app) fn pictures_undone(&self, floor: u64) -> Option<u64> {
         self.colours.pictures.undone.last().map(|s| s.serial).filter(|serial| *serial > floor)
+    }
+
+    /// The step that goes with the one numbered `serial`, which is being
+    /// undone or done again: the colours under a recolour, and the recolour
+    /// over them.
+    pub(in crate::app) fn pictures_go_with(&self, undo: bool, serial: u64) -> Option<u64> {
+        let p = &self.colours.pictures;
+        if undo {
+            p.done.last().filter(|s| s.serial == serial)?.with
+        } else {
+            p.undone.last().filter(|s| s.with == Some(serial)).map(|s| s.serial)
+        }
     }
 
     /// Takes the newest recolour back, or does it again. What it was, in

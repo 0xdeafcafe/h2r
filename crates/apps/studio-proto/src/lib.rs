@@ -484,6 +484,7 @@ pub mod method {
     pub const COLOUR_READ_GAME: &str = "colour.read_game";
     pub const COLOUR_FOUND: &str = "colour.found";
     pub const COLOUR_SHIFT: &str = "colour.shift";
+    pub const COLOUR_PICTURES: &str = "colour.pictures";
 
     // The effects family's tabs (api/fx.rs; docs/apps/studio/rich-editors.md,
     // "Effects, particles, decals and sky").

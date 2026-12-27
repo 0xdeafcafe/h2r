@@ -463,6 +463,10 @@ pub enum Action {
     /// section, each BSP's lightmap and the shading views
     /// (`App::show_lightmaps`, `lighting.view`).
     OpenLightmaps,
+    /// Level > Change colours together: the open level's sky, water, fog,
+    /// lights and pictures (docs/apps/studio/design/colour.md, "Change
+    /// many").
+    LevelColours,
     /// Content > Sky: the open level's Environment tool, where its 3D sky
     /// is chosen (`env.sky`; docs/apps/studio/light-lens.md, "Original sky
     /// or 3D sky").
@@ -2152,6 +2156,11 @@ impl App {
             Action::SetLighting(lighting) => self.lighting = lighting,
             Action::OpenLightmaps => {
                 if let Err(why) = self.show_lightmaps() {
+                    self.error(why);
+                }
+            }
+            Action::LevelColours => {
+                if let Err(why) = self.colours_many(crate::ui::kit::colour::swatches::Source::Level) {
                     self.error(why);
                 }
             }

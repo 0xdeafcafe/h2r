@@ -24,7 +24,7 @@ use crate::ui::kit::touch::{fill, line, text};
 
 /// Its row in the shortcut table.
 pub(crate) const KEYS: &str = "Eyedropper: a colour from anything in the window";
-pub(super) const KEY: Bound = Bound::Panel(KEYS);
+pub(crate) const KEY: Bound = Bound::Panel(KEYS);
 
 /// How old a picture of the window can be before another is taken.
 const FRESH: f64 = 0.3;
@@ -78,7 +78,7 @@ pub(crate) fn can_read() {
 }
 
 /// Why there is no eyedropper here.
-pub(super) fn why_not() -> Option<&'static str> {
+pub(crate) fn why_not() -> Option<&'static str> {
     (!READS.get()).then_some("The window cannot be read back here")
 }
 

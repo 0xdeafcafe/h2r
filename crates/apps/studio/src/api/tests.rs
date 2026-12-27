@@ -760,7 +760,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                 );
             }
         }
-        m::TAG_COLOURS | m::COLOUR_FOUND | m::COLOUR_SHIFT => {
+        m::TAG_COLOURS | m::COLOUR_FOUND | m::COLOUR_SHIFT | m::COLOUR_PICTURES => {
             // A map whose weapon tag has an invented colour field of
             // every form.
             let map = t.path("colour.map");

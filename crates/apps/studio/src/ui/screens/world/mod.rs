@@ -7,6 +7,7 @@ mod arrange;
 mod aside;
 mod blockout;
 mod building;
+mod colours;
 mod events;
 mod geometry;
 mod ground;
@@ -83,13 +84,14 @@ pub(super) struct World {
     /// the pointer.
     carried: Option<String>,
     properties: Properties,
+    colours: colours::Together,
 }
 
 impl Default for World {
     fn default() -> Self {
         let mut hands = hand::all();
         hands.sort_by_key(|h| h.tool());
-        Self { hands, held: WorldTool::Select, op: GizmoOp::Translate, bring: None, asides: Default::default(), beside: Vec::new(), carried: None, properties: Properties::default() }
+        Self { hands, held: WorldTool::Select, op: GizmoOp::Translate, bring: None, asides: Default::default(), beside: Vec::new(), carried: None, properties: Properties::default(), colours: Default::default() }
     }
 }
 
@@ -284,6 +286,7 @@ impl Screen for World {
         let ui = cx.ui;
         let [x, y] = ui.cursor_screen_pos();
         let [w, h] = cx.room;
+        self.colours.follow(cx);
         if let Some(id) = self.bring.take() {
             cx.show_pane(id);
         }
@@ -318,11 +321,14 @@ impl Screen for World {
         if playing(cx.app).is_none() && cx.studio.viewport.modal.is_none() {
             cx.studio.hint = None;
         }
+        let foot = self.colours.over(cx, [x, y], [w, h]);
         self.landing(cx, [x, y], [x + w, y + h]);
-        if let Some((name, facts)) = self.hand(cx.app).facts(cx.app) {
+        if !foot && let Some((name, facts)) = self.hand(cx.app).facts(cx.app) {
             bar::facts(ui, [x + space::WORD, y + h - space::WORD], w - 2.0 * space::WORD, &name, &facts);
         }
-        let corner = [x + space::WORD, y + space::WORD];
+        // Under the word at the top of a level as it was.
+        let under = if cx.app.level_colours_open() { size::TOOL + space::WORD } else { 0.0 };
+        let corner = [x + space::WORD, y + space::WORD + under];
         if !structures::ask(cx, corner) {
             self.bake_ask(cx, corner);
         }
@@ -334,6 +340,7 @@ impl Screen for World {
         let mut panes = self.hand(app).panes(app);
         panes.push(Pane::new(PROPERTIES, "Properties", Icon::Settings, Place::Right).size(size::RIGHT.0));
         panes.extend(aside::here(app).into_iter().map(aside::Aside::pane));
+        panes.extend(colours::panes(app));
         panes
     }
 
@@ -349,7 +356,7 @@ impl Screen for World {
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         match id {
             PROPERTIES => self.properties.draw(cx),
-            _ if self.asides.draw(id, cx) => {}
+            _ if self.asides.draw(id, cx) || self.colours.draw(id, cx) => {}
             _ => {
                 let n = self.at(cx.app.world_tool());
                 self.hands[n].pane(id, cx);
@@ -365,14 +372,18 @@ impl Screen for World {
         let (ui, w) = (cx.ui, cx.room[0]);
         let n = self.at(cx.app.world_tool());
         let _rests = theme::off(ui, playing(cx.app));
-        bar::ends(ui, w, view::WIDTH, |end| match end {
+        let right = view::WIDTH + colours::width(ui, cx.app);
+        bar::ends(ui, w, right, |end| match end {
             bar::End::Left => {
                 let room = cx.room;
-                cx.room[0] = (w - view::WIDTH).max(0.0);
+                cx.room[0] = (w - right).max(0.0);
                 self.hands[n].options(cx);
                 cx.room = room;
             }
-            bar::End::Right => view::draw(cx),
+            bar::End::Right => {
+                colours::tools(ui, cx.app);
+                view::draw(cx);
+            }
         });
         // The World's keys go on after a press here.
         interact::viewport(ui);
@@ -408,6 +419,10 @@ impl Screen for World {
         let hand = self.hand(app).status(app);
         let hint = if app.session.is_open() { hand.hint } else { "Open a level to work on it.".to_owned() };
         let mut cells = hand.cells;
+        let hint = colours::status(app).map_or(hint, |(says, cell)| {
+            cells.push(cell);
+            says
+        });
         if app.world.structure {
             let does = "A press on the ground or a wall picks that part of it. Press to stop";
             cells.push(Cell { id: "world-structure", words: "Working on the structure".to_owned(), does, acts: true });

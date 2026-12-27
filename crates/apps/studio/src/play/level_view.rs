@@ -613,6 +613,11 @@ impl LevelView {
             && (!self.shows(world) || self.sizing.is_some() || self.reading(world) || !self.said.status.settled)
     }
 
+    /// The picture is of the level at `world` with every edit there is.
+    pub fn rests(&self, world: u64) -> bool {
+        self.shows(world) && !self.edits.waiting() && !self.catching_up(world)
+    }
+
     /// Whether the picture is read here. The process draws for a reader
     /// alone, and the World reads only what it shows: with no reader a level
     /// opened behind another tool, or in a run with no window, would never

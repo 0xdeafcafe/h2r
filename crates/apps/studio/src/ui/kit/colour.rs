@@ -16,6 +16,7 @@ mod pane;
 mod picker;
 pub(crate) mod swatches;
 pub(crate) mod value;
+mod wheel;
 
 pub(crate) use field::ColourField;
 pub(crate) use gradient::{Along, Gradient};

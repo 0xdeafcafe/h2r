@@ -5,7 +5,9 @@
 use scenario_edit::{Command, Value as Placed};
 
 use super::*;
-use crate::app::ToolKind;
+use crate::app::{ToolKind, colours};
+use crate::ui::kit::colour::Colour;
+use crate::ui::kit::colour::many::{self, Shift, Told};
 
 /// A set for the calls that change one.
 pub(super) fn setup(api: &mut Api, app: &mut App) {
@@ -100,7 +102,7 @@ fn the_colours_of_a_tag_shift_as_one_step_and_come_back_to_the_bit() {
     call(&mut api, &mut app, m::COLOUR_SHIFT, json!({"tag": "weap"}));
     assert_eq!((bytes(&app), app.tags.undo_len()), (was, steps), "nothing was changed");
 
-    for bad in [json!({"tag": "weap", "warmth": 2}), json!({"tag": "weap", "which": "all"})] {
+    for bad in [json!({"tag": "weap", "warmth": 2}), json!({"tag": "weap", "which": "all"}), json!({"tag": "weap", "recipe": {"hue": 9}}), json!({"tag": "weap", "strength": -1})] {
         assert_eq!(code_of(api.call(&mut app, m::COLOUR_SHIFT, bad)), code::INVALID_PARAMS);
     }
     assert_eq!(code_of(api.call(&mut app, m::COLOUR_SHIFT, json!({"tag": "weap", "which": [999]}))), code::REFUSED);
@@ -132,6 +134,55 @@ fn the_level_s_sky_and_water_shift_together_and_any_undo_of_the_map_takes_it_bac
     assert_eq!(app.level_sky(), Some(&changed));
     call(&mut api, &mut app, m::LEVEL_SKY_UNDO, json!({}));
     assert_eq!(app.level_sky(), Some(&sky), "it is one step of the sky's own list too");
+}
+
+#[test]
+fn colours_are_tinted_as_a_picture_is() {
+    let t = Temp::new("colour-tint");
+    let (mut api, mut app) = weapon(&t);
+    let tint = json!({"tint": {"colour": [0.0, 0.0, 1.0], "how_far": 1.0, "keep_brightness": false}});
+    call(&mut api, &mut app, m::COLOUR_SHIFT, json!({"tag": "weap", "which": [0], "recipe": tint}));
+    assert_eq!(found(&mut api, &mut app, json!({"tag": "weap"}))[0]["hex"], "#0000ff");
+}
+
+/// The bars say the colours and the pictures as they move, and Keep makes
+/// them one step though two histories have it.
+#[test]
+fn the_level_s_colours_and_pictures_kept_together_are_one_step_of_undo() {
+    let t = Temp::new("colour-together");
+    let (mut api, mut app) = (Api::new(), app(&t));
+    let map = t.path("textured.map");
+    std::fs::write(&map, fixture::fixture_with_textured_bsp()).unwrap();
+    call(&mut api, &mut app, m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+    app.edits_to_target();
+    call(&mut api, &mut app, m::LEVEL_SKY_START, json!({"preset": "golden evening"}));
+    let sky = app.level_sky().cloned().unwrap();
+    let floor = app.resolve_bitmap("floor").unwrap();
+    let blue = Colour::plain([0.1, 0.2, 0.9]);
+    let now = || Told::Now { to: vec![("0".into(), blue)], back: Vec::new(), pictures: vec![(format!("p{}", floor.0), Shift { hue: 40.0, ..Shift::default() })] };
+
+    app.dispatch(Action::LevelColours);
+    assert!(app.level_colours_open());
+    many::say(now());
+    colours::serve(&mut app);
+    assert_ne!(app.level_sky(), Some(&sky), "the level follows");
+    assert!(app.recolours_kept().is_empty(), "a picture is a draft until it is kept");
+    many::say(Told::Back);
+    colours::serve(&mut app);
+    assert_eq!(app.level_sky(), Some(&sky));
+
+    app.dispatch(Action::LevelColours);
+    many::say(now());
+    many::say(Told::Keep);
+    colours::serve(&mut app);
+    many::close();
+    let changed = app.level_sky().cloned().unwrap();
+    assert_ne!(changed, sky);
+    assert_eq!(app.recolours_kept().iter().map(|(tag, how)| (*tag, how.hue)).collect::<Vec<_>>(), [(floor, 40.0)]);
+    app.dispatch(Action::UndoIn(ToolKind::Scenario));
+    assert_eq!((app.level_sky(), app.recolours_kept().len()), (Some(&sky), 0), "both at once");
+    app.dispatch(Action::RedoIn(ToolKind::Scenario));
+    assert_eq!((app.level_sky(), app.recolours_kept().len()), (Some(&changed), 1));
 }
 
 #[test]

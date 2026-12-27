@@ -265,6 +265,7 @@ pub(super) fn picture(id: &str) -> Option<Icon> {
         "squad-tool" => Icon::Squad,
         "event-tool" => Icon::Event,
         "lightmaps" => Icon::Sun,
+        "level-colours" => Icon::Colour,
         "text" => Icon::Text,
         "play" => Icon::Play,
         "pause" => Icon::Pause,

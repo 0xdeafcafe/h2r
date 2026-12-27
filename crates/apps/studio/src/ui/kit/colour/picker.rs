@@ -14,6 +14,7 @@ use dear_imgui_rs::{Key, MouseButton, MouseCursor, StyleVar, Ui};
 
 use super::gradient::squares;
 use super::value::{Colour, Kept, WARMTH, from_hsv, kelvin, parse, to_hsv, warmth};
+use super::wheel::{self, spot, whole};
 use super::{dropper, pane, swatches};
 use crate::theme::{self, Paint};
 use crate::ui::kit::button::{Button, Tool};
@@ -327,19 +328,6 @@ fn pressed(on: &Touch) {
     }
 }
 
-/// The mark on a square or a wheel.
-fn spot(dl: &Paint, at: [f32; 2], c: [f32; 3]) {
-    let [r, g, b] = c;
-    dl.add_circle(at, 6.0, theme::HANDLE_SHADOW).build();
-    dl.add_circle(at, 5.0, [1.0; 4]).build();
-    dl.add_circle(at, 3.5, [r, g, b, 1.0]).build();
-}
-
-/// A colour, greyed with the part it is on.
-fn whole([r, g, b]: [f32; 3]) -> [f32; 4] {
-    theme::ink([r, g, b, 1.0])
-}
-
 /// Saturation across and brightness up, for the hue in hand.
 fn square(ui: &Ui, hsv: &mut [f32; 3]) -> bool {
     let tip = Tip::new("Saturation and brightness", "Saturation across, brightness up").key(Bound::Own("Arrows, with Shift finer"));
@@ -369,7 +357,6 @@ fn square(ui: &Ui, hsv: &mut [f32; 3]) -> bool {
 
 /// Hue round and saturation out, as bright as the colour in hand.
 fn wheel(ui: &Ui, hsv: &mut [f32; 3]) -> bool {
-    const ROUND: usize = 72;
     let tip = Tip::new("Hue and saturation", "Hue round, saturation out from the middle").key(Bound::Own("Arrows, with Shift finer"));
     let on = touch(ui, "##colour-wheel-field", [W, FIELD_H], &tip);
     pressed(&on);
@@ -378,32 +365,15 @@ fn wheel(ui: &Ui, hsv: &mut [f32; 3]) -> bool {
     let centre = [on.min[0] + W * 0.5, on.min[1] + FIELD_H * 0.5];
     if on.held && theme::posed().is_none() {
         let [x, y] = ui.io().mouse_pos();
-        [hsv[0], hsv[1]] = on_wheel([x - centre[0], y - centre[1]], r, hsv[0]);
+        [hsv[0], hsv[1]] = wheel::of([x - centre[0], y - centre[1]], r, hsv[0]);
     }
     hsv[0] = (hsv[0] + arrows(ui, &on, Key::RightArrow, Key::LeftArrow)).rem_euclid(1.0);
     hsv[1] = (hsv[1] + arrows(ui, &on, Key::UpArrow, Key::DownArrow)).clamp(0.0, 1.0);
     let dl = theme::paint();
-    let at = |hue: f32, out: f32| {
-        let (s, c) = (hue * std::f32::consts::TAU).sin_cos();
-        [centre[0] + c * r * out, centre[1] - s * r * out]
-    };
-    let v = hsv[2];
-    let rim: Vec<_> = (0..=ROUND).map(|n| n as f32 / ROUND as f32).map(|h| (at(h, 1.0), whole(from_hsv([h, 1.0, v])))).collect();
-    dl.add_fan(centre, whole([v; 3]), &rim);
-    dl.add_arc(centre, r, 0.0, std::f32::consts::TAU, t::FIELD_LINE, 1.0);
-    spot(&dl, at(hsv[0], hsv[1]), from_hsv(*hsv));
+    wheel::face(&dl, centre, r, hsv[2]);
+    spot(&dl, wheel::place(centre, r, [hsv[0], hsv[1]]), from_hsv(*hsv));
     on.ring(ui, &dl, false);
     *hsv != was
-}
-
-/// The hue and saturation at `off` from the middle of a wheel `r` big. The
-/// middle has no hue of its own: it keeps `was`.
-fn on_wheel([x, y]: [f32; 2], r: f32, was: f32) -> [f32; 2] {
-    let out = x.hypot(y);
-    if out < 0.5 {
-        return [was, 0.0];
-    }
-    [((-y).atan2(x) / std::f32::consts::TAU).rem_euclid(1.0), (out / r).min(1.0)]
 }
 
 /// Before and after, side by side. Before is pressed to go back to it.
@@ -679,15 +649,6 @@ mod tests {
         assert!(hand_over(was, Colour { alpha: 0.25, ..was }, &mut c));
         assert_eq!(c, Colour { alpha: 0.25, ..stored });
         assert!(!hand_over(was, was, &mut c));
-    }
-
-    #[test]
-    fn a_wheel_is_red_at_its_right_and_goes_round() {
-        assert_eq!(on_wheel([80.0, 0.0], 80.0, 0.3), [0.0, 1.0]);
-        assert_eq!(on_wheel([0.0, 0.0], 80.0, 0.3), [0.3, 0.0]);
-        let [h, s] = on_wheel([0.0, -40.0], 80.0, 0.0);
-        assert!((h - 0.25).abs() < 1e-6 && (s - 0.5).abs() < 1e-6);
-        assert_eq!(on_wheel([500.0, 0.0], 80.0, 0.0)[1], 1.0, "past the rim is the rim");
     }
 
     #[test]

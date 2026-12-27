@@ -37,6 +37,7 @@ pub(crate) mod pane;
 mod raw;
 pub(crate) mod row;
 pub(crate) mod splash;
+pub(crate) mod split;
 pub(crate) mod stage;
 pub(crate) mod start;
 pub(crate) mod tabs;

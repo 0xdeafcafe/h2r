@@ -65,6 +65,11 @@ impl App {
         .min_by_key(|(_, serial)| *serial)
     }
 
+    /// The number of the step Undo takes next.
+    pub(super) fn map_newest(&self) -> Option<u64> {
+        self.map_top().map(|(_, serial)| serial)
+    }
+
     /// Whether the map can undo, and redo.
     pub(super) fn map_can(&self) -> (bool, bool) {
         (self.map_top().is_some(), self.map_redo().is_some())
@@ -72,13 +77,26 @@ impl App {
 
     /// One step of the map back (`undo`) or again, said in the log.
     /// `false` with none to take. One a compiled script stands on is not
-    /// taken, and the log says why.
+    /// taken, and the log says why. Colours and pictures of the level that
+    /// were changed together are two stacks' and one step.
     pub(super) fn map_step(&mut self, undo: bool) -> bool {
         self.sync_tags();
-        let next = if undo { self.map_top() } else { self.map_redo() };
-        let Some((stack, serial)) = next else {
+        let Some((stack, serial)) = self.map_next(undo) else {
             return false;
         };
+        let with = self.pictures_go_with(undo, serial);
+        let done = self.map_step_of(stack, serial, undo);
+        match self.map_next(undo) {
+            Some((stack, next)) if with == Some(next) => self.map_step_of(stack, next, undo) || done,
+            _ => done,
+        }
+    }
+
+    fn map_next(&self, undo: bool) -> Option<(Stack, u64)> {
+        if undo { self.map_top() } else { self.map_redo() }
+    }
+
+    fn map_step_of(&mut self, stack: Stack, serial: u64, undo: bool) -> bool {
         match stack {
             Stack::Placements => {
                 if let Some(why) = self.session.step_refusal(undo) {
