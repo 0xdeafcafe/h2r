@@ -1,7 +1,7 @@
 # History
 
 Status: Partly built. The page reads what was really done, and goes back.
-Levels, models, menus and skies have no picture yet ([Not built](#not-built)).
+What is not built yet is [listed](#not-built).
 Code: `crates/apps/studio/src/ui/screens/history/` (`History`), `crates/apps/studio/src/app/past.rs` (`Past`, `Book`, `Entry`, `Detail`, `Ask`) and the files under `app/past/`, `crates/tools/workspace/src/journal/back.rs` (`State`, `unwind`), and the kit's `moment.rs`, `compare.rs`, `compare/`, `delta.rs`, `either.rs`, `when.rs` in `crates/apps/studio/src/ui/kit/`.
 Tests: `crates/apps/studio/src/headless/past_shots.rs` (a picture of every state), and in the files above.
 Switch: none.
@@ -309,6 +309,9 @@ holds nothing else but the zoom and what is being typed. Every press is an
 | `app/past/pages.rs` | Reads long journals on a thread, from the newest change back |
 | `app/past/says.rs` | Writes the sentence from the rows |
 | `app/past/detail.rs` | Makes the things and their values from the rows. A field changed twice is one value, from the first to the last |
+| `app/past/level.rs` | Reads what stands in a level and changed, from the two states of its document |
+| `app/past/shots.rs` | Says which pictures are drawn of an entry, in what order, and puts them on the page and in the list |
+| `app/past/shoot.rs` | Draws them and keeps them on disk |
 | `app/past/act.rs` | Does what a press asks for |
 | `app/past/points.rs` | The save points, in `<data>/studio/history/points.json`. They are of this machine |
 | `app/past/waits.rs` | What waits for a verdict |
@@ -324,6 +327,43 @@ What a file was like before and after is in its package's journal
 ([`journal.blobs/`](../../../tools/workspace/package-journal.md)). One file is
 read a frame: the one in front first, then those of the first 12 cards. What
 the last 24 entries changed is held, and 600 small pictures.
+
+### Pictures that are drawn
+
+A texture is its own picture. A level, an object, a model, a sky, a menu and
+a HUD are drawn, before and after, when they are first in sight:
+
+```text
+ an entry in sight --> its package as it was, twice   (journal::back)
+                            |
+                            v
+        a Studio with no window opens the level with it (studio_proto::own)
+                            |
+                            v
+        two pictures, from one camera --> kept on disk --> the page, the list
+```
+
+| What changed | What is drawn |
+|---|---|
+| Things in a level | The level, from where they can be seen. What moved is marked where it stood and where it stands |
+| A level's sky, water or fog | The level, from where it opens |
+| A model or an object | The model, in the open level's light |
+| A weapon, equipment or a projectile | Once, as it is: its numbers do not show |
+| A menu or a HUD | It, on the open level or the main menu |
+
+- The package is drawn alone, on the player's own disc. What other packages
+  do to the level is not in the picture.
+- Both pictures have one camera. A thing that went out of its sight has both
+  drawn again from farther away.
+- The entry that is looked at goes first, then the list, the newest asked for
+  first. The other Studio starts with the first picture and ends when none
+  was wanted for 45 seconds.
+- Pictures are kept in `studio/history/` of the cache directory by the hash
+  of all they were drawn from, up to 512 MB. The ones not seen for longest go
+  first. Deleting the folder loses nothing: they are drawn again.
+- A tag that names no level is drawn in the open one. With none open the page
+  says so.
+- The browser draws none. It has no second Studio.
 
 A step back reads the package as a `State` (its patches and its manifest),
 puts rows back in it, and writes what is different as one change. The files
@@ -348,8 +388,11 @@ this with 20,000 entries: one counts the changes that are read
 
 ## Not built
 
-- A level, an object, a sky, a model, a menu or a HUD has no picture before
-  and after. Its values show.
+- What is not saved, or waits for a verdict, has no picture of the level or
+  the model before and after. Its values show.
+- A menu or a HUD that a package brings as files of its own has no picture.
+- A thing of a level's document can't be put back alone. The whole edit of
+  the level can.
 - **Look at it then** shows what is different. The open level itself stays as
   it is now.
 - An import makes no save point of its own.

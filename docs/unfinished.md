@@ -102,7 +102,7 @@ picking one up. Finished features are in [features.md](features.md).
 
 | Feature | Works | Missing | Size | Needs |
 |---|---|---|---|---|
-| [History](apps/studio/design/history.md) | everything that was done in one list, values, textures, sounds and texts before and after, undo of any part, looking back, save points, commits | pictures of levels, models, menus and skies; the open level itself as it was; the same entries in tag forms, on placed objects and in the assistant's cards; its own API methods; today's Changes page on the package's page | L | window, owner |
+| [History](apps/studio/design/history.md) | everything that was done in one list, values, levels, models, menus, textures, sounds and texts before and after, undo of any part, looking back, save points, commits | pictures of what is not saved; the open level itself as it was; the same entries in tag forms, on placed objects and in the assistant's cards; its own API methods; today's Changes page on the package's page | L | window, owner |
 | [Geometry editing](apps/studio/bsp-editing.md) | selection, the gizmo, shaping, painting, retexturing | re-clustering, the T-junction repair, a shader the BSP lacks; no game has loaded a saved patch | M | game |
 | [Instance snipping](apps/studio/bsp-surgery.md) | cutting, moving and copying, selecting with a lasso | saving a snipped instance (slice 6), with its collision, physics and lightmap tables | L | game |
 | [Mesh modelling](tools/mesh-edit/modeling-targets.md) | render geometry, render models, collision, physics shapes | lightmap rebakes; portals are shown, not edited | L | |

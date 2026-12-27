@@ -13,13 +13,15 @@ use ::workspace::journal::{self, Change};
 use hostfs as fs;
 
 #[cfg(not(feature = "native"))]
-use super::alone::{Coming, Commits};
+use super::alone::{Coming, Commits, Shots};
 #[cfg(feature = "native")]
 use super::commits::Commits;
 use super::kept::{Kept, Listed, Of, Reader, stamp_of};
 #[cfg(feature = "native")]
 use super::pages::Coming;
 use super::points::{Points, SavePoint};
+#[cfg(feature = "native")]
+use super::shots::Shots;
 use super::{Book, Detail, Entry, Kind, Stands, Who, detail, says};
 use crate::App;
 use crate::app::changes_history::{author, ms_of};
@@ -86,6 +88,7 @@ pub(super) struct Reading {
     /// Counts up as they change.
     points_rev: usize,
     pub commits: Commits,
+    pub shots: Shots,
     /// The entries whose small picture was made, or that have none.
     pub tried: std::collections::HashSet<String>,
     /// Where the sound that plays began, a share of it, and its length in
@@ -247,6 +250,7 @@ impl App {
         let root = self.data_root();
         self.past_points_read();
         self.past_heard();
+        self.past_drawn();
         let packages = self.package_sets.rev();
         self.past_journals(packages);
         let fresh = self.past.reading.key.as_ref().is_none_or(|k| k.packages != packages || k.root != root);
@@ -488,6 +492,7 @@ impl App {
             self.past.details.insert(shown.to_owned(), Arc::new(detail));
         }
         self.past_sides(shown);
+        self.past_draw(key, shown);
     }
 
     /// Reads the sides of one file of detail `shown`: of the thing in front,
@@ -500,10 +505,13 @@ impl App {
         let Some(n) = std::iter::once(front).chain(0..detail.things.len().min(CARDS)).find(waits) else { return };
         let (package, file) = (detail.things[n].package.clone(), detail.things[n].file.clone().unwrap_or_default());
         let dir = dir_of(&self.data_root(), &package).ok().flatten();
-        let sides = dir.map_or_else(Default::default, |dir| detail::sides_of_file(&dir, &file));
         if let Some(detail) = self.past.details.get_mut(shown) {
             let thing = &mut Arc::make_mut(detail).things[n];
-            thing.sides = sides;
+            // Of a level's document it is the level that is seen.
+            let level = dir.as_ref().is_some_and(|dir| detail::read_level(dir, thing));
+            if !level {
+                thing.sides = dir.map_or_else(Default::default, |dir| detail::sides_of_file(&dir, &file));
+            }
             thing.file = Some(super::KeptFile { read: true, ..file });
         }
     }

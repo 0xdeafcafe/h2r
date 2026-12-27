@@ -10,7 +10,7 @@ use dear_imgui_rs::Ui;
 use super::{History, KEEP_KEY, LOOK_KEY, OPEN_KEY, POINT_KEY, RENAME_KEY, UNDO_KEY, hour, icon, keep, opens, undo, upload};
 use crate::app::dates::{date_line, day_heading};
 use crate::app::frame::plural;
-use crate::app::past::{Art, Ask, Detail, Entry, Kind, Sides, Stands, Thing, Wave, Way, Who};
+use crate::app::past::{Art, Ask, Detail, Drawing, Entry, Kind, Sides, Stands, Thing, Wave, Way, Who};
 use crate::theme;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{self, Button, Tone, Tool};
@@ -362,12 +362,16 @@ impl History {
         y += size::TOOLBAR;
         ui.set_cursor_screen_pos([x, y]);
         let picture = [room[0], (foot - y - values).max(60.0)];
-        if matches!(thing.sides, Sides::None) {
+        if !has_picture(thing) {
             // Its values are all there is to see.
             self.values(cx, entry, thing, on, [room[0], foot - y]);
             return;
         }
-        self.compare(cx, thing, on, picture);
+        if thing.sides == Sides::None {
+            feedback::empty(ui, "history-drawing", icon(thing.kind), "Drawing it before and after\u{2026}", "The first one takes longest", None, picture);
+        } else {
+            self.compare(cx, thing, on, picture);
+        }
         if values > 0.0 {
             ui.set_cursor_screen_pos([x, y + picture[1]]);
             self.values(cx, entry, thing, on, [room[0], values]);
@@ -387,7 +391,7 @@ impl History {
                 let id = format!("history-thing-{n}");
                 let art = match &thing.sides {
                     Sides::Pictures { before, after, .. } => after.as_ref().or(before.as_ref()),
-                    _ => None,
+                    _ => thing.face.as_ref(),
                 };
                 let picture = art.and_then(|art| upload(&mut self.pictures, cx.gpu, &format!("{}/{n}/card", entry.key), art));
                 let tip = Tip::new(&thing.name, "Shows it before and after");
@@ -449,7 +453,12 @@ impl History {
                         page.way = [Way::Beside, Way::Blink][n];
                     }
                 }
-                Sides::Waves { .. } | Sides::None => bar::said(ui, &thing.name),
+                Sides::None => bar::said(ui, &match &thing.drawing {
+                    Drawing::Same => format!("{} looks the same before and after", thing.name),
+                    Drawing::Failed(why) => format!("{} has no picture. {why}", thing.name),
+                    Drawing::No | Drawing::Coming | Drawing::Done => thing.name.clone(),
+                }),
+                Sides::Waves { .. } => bar::said(ui, &thing.name),
             },
             bar::End::Right => {
                 let Some(words) = one else { return };
@@ -515,7 +524,7 @@ impl History {
 
     /// The room the values under the picture take.
     fn values_height(&self, thing: &Thing, wide: f32, room: f32) -> f32 {
-        if thing.values.is_empty() || matches!(thing.sides, Sides::None) {
+        if thing.values.is_empty() || !has_picture(thing) {
             return 0.0;
         }
         let rows = thing.values.len().div_ceil(if wide >= TWO { 2 } else { 1 });
@@ -612,6 +621,11 @@ impl History {
         }
         end_at(ui, [x, y + WHEN]);
     }
+}
+
+/// Whether `thing` is seen, or will be.
+fn has_picture(thing: &Thing) -> bool {
+    thing.sides != Sides::None || thing.drawing == Drawing::Coming
 }
 
 fn lane<'a>(wave: Option<&'a Wave>, name: &'a str, missing: &'a str) -> Lane<'a> {
