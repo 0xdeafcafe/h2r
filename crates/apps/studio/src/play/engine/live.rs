@@ -571,14 +571,16 @@ impl Worker {
 }
 
 /// The worker's connection: a lab game's through its relay child.
-struct Conn {
+/// A connection of its own to the game: a long call on it holds up nothing
+/// else (`play::profiler` has some too).
+pub(in crate::play) struct Conn {
     client: Client,
     #[cfg(unix)]
     _relay: Option<crate::play::link::LabHold>,
 }
 
 impl Conn {
-    fn open(endpoint: &Endpoint) -> Result<Conn, String> {
+    pub(in crate::play) fn open(endpoint: &Endpoint) -> Result<Conn, String> {
         #[cfg(unix)]
         if matches!(endpoint, Endpoint::Lab { .. }) {
             let (client, relay) = crate::play::link::lab_client(endpoint, Duration::from_secs(10))?;
@@ -595,9 +597,14 @@ impl Conn {
         })
     }
 
+    /// Wait this long for each answer.
+    pub(in crate::play) fn patience(&self, time: Duration) -> Result<(), String> {
+        self.client.set_timeout(Some(time)).map_err(|e| e.to_string())
+    }
+
     /// One call; a failure of the connection itself (not the game's
     /// refusal) sets `broken`, and the next read connects again.
-    fn call(&mut self, method: &str, params: Value, broken: &mut bool) -> Result<Value, Failed> {
+    pub(in crate::play) fn call(&mut self, method: &str, params: Value, broken: &mut bool) -> Result<Value, Failed> {
         self.client.call(method, params).map_err(|e| match e {
             CallError::Rpc(e) => Failed { code: Some(e.code), message: format!("{method}: {}", e.message) },
             e => {

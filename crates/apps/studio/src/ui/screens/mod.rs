@@ -24,6 +24,8 @@ mod parts;
 #[cfg(feature = "native")]
 mod pick;
 #[cfg(feature = "native")]
+mod profiler;
+#[cfg(feature = "native")]
 mod rig;
 mod shortcuts;
 #[cfg(feature = "native")]
@@ -46,6 +48,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(material::Material::default()),
         Box::new(model::Model::default()),
         Box::new(rig::Rig::default()),
+        Box::new(profiler::Profiler::default()),
         Box::new(effect::EffectScreen::default()),
         Box::new(hud::Hud::default()),
         Box::new(sound::Sound::default()),

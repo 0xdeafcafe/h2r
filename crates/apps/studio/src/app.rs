@@ -125,6 +125,7 @@ pub mod lighting;
 pub mod light_probe;
 pub mod new_light;
 pub mod physics_lab;
+pub mod profiler;
 pub mod light_sets;
 pub mod clouds;
 pub mod clouds_render;
@@ -1232,6 +1233,8 @@ pub struct App {
     pub pairing: crate::play::pair::Bridge,
     /// The live physics inspector (docs/apps/studio/physics-lab.md).
     pub physics_lab: physics_lab::PhysicsLab,
+    /// The Profiler: the game's frames, and the recordings kept of them.
+    pub profiler: profiler::Profiler,
     /// Where the Game panel's picture shows: docked or in its own window
     /// (`game_window`, docs/apps/studio/game-view.md, "Pop out").
     pub game_window: game_window::GameWindow,
@@ -1564,6 +1567,7 @@ impl App {
             // Environment change that needs Dynamic (the live sun) chooses it.
             pairing: crate::play::pair::Bridge::default(),
             physics_lab: Default::default(),
+            profiler: Default::default(),
             game_window: Default::default(),
             tags: TagDoc::default(),
             disc: Default::default(),

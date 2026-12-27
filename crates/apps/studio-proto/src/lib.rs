@@ -1421,6 +1421,26 @@ pub mod method {
     pub const MODEL_PHYSICS_SET: &str = "model.physics.set";
     // The live physics inspector (api/physics_lab.rs; docs/apps/studio/physics-lab.md).
     pub const PHYSICS_INSPECT: &str = "physics.inspect";
+    // The Profiler (api/profiler.rs; docs/apps/studio/design/profiler.md).
+    pub const PROFILER_STATUS: &str = "profiler.status";
+    pub const PROFILER_SHOW: &str = "profiler.show";
+    pub const PROFILER_WATCH: &str = "profiler.watch";
+    pub const PROFILER_FRAMES: &str = "profiler.frames";
+    pub const PROFILER_FRAME: &str = "profiler.frame";
+    pub const PROFILER_COSTS: &str = "profiler.costs";
+    pub const PROFILER_HITCHES: &str = "profiler.hitches";
+    pub const PROFILER_DRAWING: &str = "profiler.drawing";
+    pub const PROFILER_MEMORY: &str = "profiler.memory";
+    pub const PROFILER_RECORD: &str = "profiler.record";
+    pub const PROFILER_STOP: &str = "profiler.stop";
+    pub const PROFILER_KEEP: &str = "profiler.keep";
+    pub const PROFILER_RECORDINGS: &str = "profiler.recordings";
+    pub const PROFILER_OPEN: &str = "profiler.open";
+    pub const PROFILER_COMPARE: &str = "profiler.compare";
+    pub const PROFILER_GOOD: &str = "profiler.good";
+    pub const PROFILER_RENAME: &str = "profiler.rename";
+    pub const PROFILER_DELETE: &str = "profiler.delete";
+    pub const PROFILER_GO: &str = "profiler.go";
     pub const MODEL_COLLISION_FROM_RENDER: &str = "model.collision_from_render";
     pub const MODEL_RENDER: &str = "model.render";
     pub const MODEL_GRIP_DRAFT: &str = "model.grip_draft";
