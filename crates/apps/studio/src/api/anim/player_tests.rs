@@ -344,7 +344,7 @@ fn element(path: &str, fields: &[(&str, Val)]) -> Record {
 /// Region `one` drawn as `base` three times in four, `torso` when it is
 /// destroyed, else as `torso`; a hull that breaks in two steps, and a head
 /// that is broken only by the whole object.
-fn random_and_breakable(r: &mut Record) {
+pub(super) fn random_and_breakable(r: &mut Record) {
     let states = "variants.regions.permutations.states";
     let base = element(
         "variants.regions.permutations",

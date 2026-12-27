@@ -276,7 +276,7 @@ pub(super) fn coming(cx: &mut Cx<'_, '_>, carried: Option<String>) {
     ghost.next = None;
     ghost.standing.clear();
     let mut brought: Vec<(TagId, Vec<Stand>)> = Vec::new();
-    if cx.app.brought().next().is_some() {
+    if cx.app.places_brought() {
         let app = &*cx.app;
         for m in app.session.markers().iter().filter(|m| app.layers.placement(m.block)) {
             let Some(tag) = m.object.filter(|tag| app.brought_piece(*tag).is_some()) else { continue };

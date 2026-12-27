@@ -1118,7 +1118,7 @@ pub mod method {
     pub const MESH_OPS: &str = "mesh.ops";
     pub const MESH_APPLY: &str = "mesh.apply";
     pub const MESH_SCULPT: &str = "mesh.sculpt";
-    // The model editor (docs/apps/studio/model-editor.md, "Agent API").
+    // A render model's mesh (docs/apps/studio/model-editor.md, "Agent API").
     pub const MESH_OPEN: &str = "mesh.open";
     pub const MESH_OP: &str = "mesh.op";
     pub const MESH_STATS: &str = "mesh.stats";
@@ -1449,6 +1449,8 @@ pub mod method {
     pub const MODEL_DAMAGE_READ: &str = "model.damage.read";
     pub const MODEL_DAMAGE_SET: &str = "model.damage.set";
     pub const MODEL_DAMAGE_HIT: &str = "model.damage.hit";
+    pub const MODEL_LOOK_OWN_HEALTH: &str = "model.look.own_health";
+    pub const MODEL_LOOK_USERS: &str = "model.look.users";
     pub const ANIM_PLAY: &str = "anim.play";
     pub const ANIM_SAMPLE: &str = "anim.sample";
     pub const ANIM_PORT: &str = "anim.port";

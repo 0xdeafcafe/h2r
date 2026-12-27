@@ -49,7 +49,6 @@
 2 ui/library/converted.rs
 2 ui/mesh_ask.rs
 2 ui/message.rs
-22 ui/model_edit.rs
 2 ui/modeling.rs
 13 ui/music.rs
 3 ui/new_asset.rs

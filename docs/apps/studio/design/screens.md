@@ -58,7 +58,7 @@ Each has its own tab. **Views** are the switch at the right of its bar.
 | Start | Every launch, ⌘1 | | The last level, the levels before it, what needs you, the disc on a first run |
 | Level | A level, a map variant, a sketch | | World, Block-out, Plan, Path, Geometry, Environment, Lighting, Clouds, Encounters, Events, Forge |
 | Tag | Any tag with no editor of its own | Form, Bytes | Tag page, Bytes lens, source item |
-| Model | `hlmt`, `mode`, `coll`, `phmo` | Look, Damage, Mesh, UV, Physics | Model tab, model editor, Modeling, UV, physics shapes |
+| Model | `hlmt`, `mode`, `coll`, `phmo` | Look, Damage, Mesh, UV, Physics | Model tab, Modeling, UV, physics shapes |
 | Material | `shad` and our own shaders | Graph, Form | Shader editor, material look |
 | Effect | `effe`, `PRTM`, `cont`, `deca`, `lens` | Timeline, Form | Effect editor |
 | Picture | `bitm`, a new picture | Paint, Wrap, Make | Bitmaps, Pixels, New picture, image editor |
@@ -162,7 +162,7 @@ and the file of the same name.
 | Play set-up, Pair | `play_setup.rs`, `play/launch_options.rs`, `play/lab.rs` |
 | Tag | `tags/*`, `frame/tag_header.rs`, `frame/tag_tabs.rs`, `frame/tag_actions.rs`, `source_view.rs`, `bring.rs`, `disc.rs` |
 | Library | `library/*`, `sidebar_tags/*`, `tag_explorer.rs`, `tag_tree.rs`, `frame/sidebar.rs`, `tag_preview.rs` |
-| Model | `model_edit.rs`, `level_assets.rs`, `modeling/*`, `uv.rs` |
+| Model | `level_assets.rs`, `modeling/*`, `uv.rs` |
 | Picture | `textures.rs`, `pixels.rs`, `image_gen/*`, `new_asset/*`, `asset_maker.rs` |
 | Rig | `pose/*`, `vr_grip.rs` |
 | Animation graph, Clip | `screens/clip/`, `camera_track.rs` |

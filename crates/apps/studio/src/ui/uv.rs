@@ -62,7 +62,7 @@ pub struct Panel {
 }
 
 /// The diffuse picture of `material` of target `t`, as the UV layout and
-/// the model editor's Textured shading show it.
+/// the Model screen's Wrap show it.
 pub(super) fn picture(app: &App, t: Target, material: u16) -> Option<Arc<Picture>> {
     let mut map = app.open_shown_map_edited().ok()?;
     let shader = match t.kind {

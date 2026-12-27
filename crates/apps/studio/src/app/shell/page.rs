@@ -134,8 +134,6 @@ pub enum LinkPage {
     Make,
     /// The image editor on a bitmap's slot (`tool:image-editor`).
     ImageEditor,
-    /// The model editor on the section in edit mode (`tool:model-editor`).
-    ModelEditor,
     /// The project's history (`tool:history`).
     History,
     /// The Clouds editor (`tool:clouds`).
@@ -179,7 +177,6 @@ impl LinkPage {
             ("tool", "textures") => LinkPage::Textures,
             ("tool", "make") => LinkPage::Make,
             ("tool", "image-editor") => LinkPage::ImageEditor,
-            ("tool", "model-editor") => LinkPage::ModelEditor,
             ("tool", "history") => LinkPage::History,
             ("tool", "clouds") => LinkPage::Clouds,
             ("tool", "shortcuts") => LinkPage::Shortcuts,
@@ -215,7 +212,6 @@ impl LinkPage {
             LinkPage::Make => other("tool", "make"),
             LinkPage::Textures => other("tool", "textures"),
             LinkPage::ImageEditor => other("tool", "image-editor"),
-            LinkPage::ModelEditor => other("tool", "model-editor"),
             LinkPage::History => other("tool", "history"),
             LinkPage::Clouds => other("tool", "clouds"),
             LinkPage::Shortcuts => other("tool", "shortcuts"),
@@ -226,7 +222,7 @@ impl LinkPage {
         }
     }
 
-    pub const ALL: [LinkPage; 26] = [
+    pub const ALL: [LinkPage; 25] = [
         LinkPage::Home,
         LinkPage::Vr,
         LinkPage::Session,
@@ -245,7 +241,6 @@ impl LinkPage {
         LinkPage::Textures,
         LinkPage::Make,
         LinkPage::ImageEditor,
-        LinkPage::ModelEditor,
         LinkPage::History,
         LinkPage::Clouds,
         LinkPage::Shortcuts,
@@ -276,7 +271,6 @@ impl LinkPage {
             LinkPage::Textures => "textures",
             LinkPage::Make => "make",
             LinkPage::ImageEditor => "image-editor",
-            LinkPage::ModelEditor => "model-editor",
             LinkPage::History => "history",
             LinkPage::Clouds => "clouds",
             LinkPage::Shortcuts => "shortcuts",
@@ -317,7 +311,6 @@ impl LinkPage {
             LinkPage::Textures => "Textures",
             LinkPage::Make => "Make",
             LinkPage::ImageEditor => "Image editor",
-            LinkPage::ModelEditor => "Model editor",
             LinkPage::History => "History",
             LinkPage::Clouds => "Clouds",
             LinkPage::Shortcuts => "Keyboard shortcuts",

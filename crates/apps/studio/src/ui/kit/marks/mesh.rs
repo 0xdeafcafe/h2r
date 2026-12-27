@@ -1,0 +1,212 @@
+//! What is drawn over a picture while the mesh in it is worked on: its
+//! edges, what is picked of it, the box being dragged, the arms and rings
+//! that move, turn and size, a brush, and a measure.
+
+use dear_imgui_rs::Ui;
+
+use super::{LINE, Over, off_line};
+use crate::theme;
+use crate::ui::kit::tokens::{self as t, size, space};
+
+const DOT: f32 = 2.0;
+const PICKED_DOT: f32 = 3.5;
+/// The head of an arrow: how long, and how wide to a side. The square end of
+/// an arm that sizes is as wide.
+const HEAD: [f32; 2] = [11.0, 4.5];
+/// How near the pointer takes an arm or a ring.
+const ARM_HIT: f32 = 7.0;
+/// The middle all three arms start from.
+const HUB: f32 = 4.0;
+
+/// A line of a mesh in the picture.
+pub(crate) type Edge = [[f32; 2]; 2];
+
+/// The mesh that is worked on.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Mesh<'a> {
+    pub edges: &'a [Edge],
+    /// Its corners, while they are what is picked.
+    pub points: &'a [[f32; 2]],
+    /// What is picked. A face is by its corners, in order round it.
+    pub picked_faces: &'a [Vec<[f32; 2]>],
+    pub picked_edges: &'a [Edge],
+    pub picked_points: &'a [[f32; 2]],
+    /// The edge under the pointer.
+    pub near: Option<Edge>,
+}
+
+/// Three arms from a middle, each along an axis and in its colour.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Arms {
+    pub at: [f32; 2],
+    /// Where each ends. `None` for one behind the camera.
+    pub ends: [Option<[f32; 2]>; 3],
+    /// They end in squares, and size; else in arrows, and move.
+    pub square: bool,
+}
+
+/// A head at `to` of a line from `from`, in points.
+fn head(from: [f32; 2], to: [f32; 2]) -> [[f32; 2]; 3] {
+    let d = [to[0] - from[0], to[1] - from[1]];
+    let long = d[0].hypot(d[1]).max(0.01);
+    let along = d.map(|v| v / long);
+    let back = [to[0] - along[0] * HEAD[0], to[1] - along[1] * HEAD[0]];
+    let out = [-along[1] * HEAD[1], along[0] * HEAD[1]];
+    [to, [back[0] + out[0], back[1] + out[1]], [back[0] - out[0], back[1] - out[1]]]
+}
+
+fn axis_ink(k: usize, hot: Option<usize>) -> [f32; 4] {
+    if hot == Some(k) { t::KEYFRAME } else { theme::AXES[k.min(2)] }
+}
+
+impl Over {
+    /// A mesh's edges, faint, and what is picked of it.
+    pub(crate) fn mesh(&self, mesh: &Mesh<'_>) {
+        let dl = theme::paint();
+        let _clip = dl.clip(self.min, self.max);
+        for [a, b] in mesh.edges {
+            dl.add_line(self.at(*a), self.at(*b), theme::ink(t::MESH_EDGE)).build();
+        }
+        for face in mesh.picked_faces.iter().filter(|f| f.len() > 2) {
+            let points: Vec<_> = face.iter().map(|p| self.at(*p)).collect();
+            // A face may be hollow; its corners from the first one are not.
+            for k in 1..points.len() - 1 {
+                dl.add_poly(&[points[0], points[k], points[k + 1]], theme::ink(t::MESH_FACE));
+            }
+        }
+        if let Some([a, b]) = mesh.near {
+            dl.add_line(self.at(a), self.at(b), theme::ink(t::LINK)).thickness(LINE).build();
+        }
+        for [a, b] in mesh.picked_edges {
+            dl.add_line(self.at(*a), self.at(*b), theme::ink(t::ACCENT)).thickness(LINE).build();
+        }
+        for p in mesh.points {
+            dl.add_circle(self.at(*p), DOT, theme::ink(t::LABEL)).filled(true).build();
+        }
+        for p in mesh.picked_points {
+            dl.add_circle(self.at(*p), PICKED_DOT, theme::ink(t::ACCENT)).filled(true).build();
+        }
+    }
+
+    /// Lines in one colour: the shapes something bumps into.
+    pub(crate) fn lines(&self, lines: &[Edge], ink: [f32; 4], picked: bool) {
+        let dl = theme::paint();
+        let _clip = dl.clip(self.min, self.max);
+        for [a, b] in lines {
+            dl.add_line(self.at(*a), self.at(*b), theme::ink(ink)).thickness(if picked { LINE } else { 1.0 }).build();
+        }
+    }
+
+    /// The box a drag goes round, by two of its corners.
+    pub(crate) fn boxed(&self, a: [f32; 2], b: [f32; 2]) {
+        let dl = theme::paint();
+        let _clip = dl.clip(self.min, self.max);
+        let (a, b) = (self.at(a), self.at(b));
+        let (lo, hi) = ([a[0].min(b[0]), a[1].min(b[1])], [a[0].max(b[0]), a[1].max(b[1])]);
+        dl.add_rect(lo, hi, theme::ink(t::MESH_FACE)).filled(true).build();
+        dl.add_rect(lo, hi, theme::ink(t::ACCENT)).build();
+    }
+
+    /// The arms, the one `hot` in gold.
+    pub(crate) fn arms(&self, arms: &Arms, hot: Option<usize>) {
+        let dl = theme::paint();
+        let _clip = dl.clip(self.min, self.max);
+        let at = self.at(arms.at);
+        for (k, end) in arms.ends.iter().enumerate() {
+            let Some(end) = end.map(|e| self.at(e)) else { continue };
+            let ink = theme::ink(axis_ink(k, hot));
+            dl.add_line(at, end, ink).thickness(LINE).build();
+            if arms.square {
+                let s = HEAD[1];
+                dl.add_rect([end[0] - s, end[1] - s], [end[0] + s, end[1] + s], ink).filled(true).build();
+            } else {
+                dl.add_poly(&head(at, end), ink);
+            }
+        }
+        dl.add_circle(at, HUB, theme::ink(t::ON_SELECTED)).filled(true).build();
+    }
+
+    /// The arm at `p`, in points: the nearest.
+    pub(crate) fn arm_at(&self, arms: &Arms, p: [f32; 2]) -> Option<usize> {
+        let at = self.at(arms.at);
+        let far = |(k, end): (usize, &Option<[f32; 2]>)| Some((k, off_line(p, at, self.at((*end)?))));
+        // On the middle they are all as near.
+        let apart = |(k, d): (usize, f32)| ((p[0] - at[0]).hypot(p[1] - at[1]) > HUB && d <= ARM_HIT).then_some((k, d));
+        arms.ends.iter().enumerate().filter_map(far).filter_map(apart).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(k, _)| k)
+    }
+
+    /// Three rings that turn, each round an axis and in its colour.
+    pub(crate) fn rings(&self, rings: &[Vec<[f32; 2]>; 3], hot: Option<usize>) {
+        let dl = theme::paint();
+        let _clip = dl.clip(self.min, self.max);
+        for (k, ring) in rings.iter().enumerate().filter(|(_, r)| r.len() > 1) {
+            let points = ring.iter().map(|p| self.at(*p)).collect();
+            dl.add_polyline(points, theme::ink(axis_ink(k, hot))).thickness(LINE).build();
+        }
+    }
+
+    /// The ring at `p`, in points: the nearest.
+    pub(crate) fn ring_at(&self, rings: &[Vec<[f32; 2]>; 3], p: [f32; 2]) -> Option<usize> {
+        let far = |ring: &Vec<[f32; 2]>| ring.windows(2).map(|w| off_line(p, self.at(w[0]), self.at(w[1]))).min_by(f32::total_cmp);
+        let near = rings.iter().enumerate().filter_map(|(k, ring)| Some((k, far(ring)?))).filter(|(_, d)| *d <= ARM_HIT);
+        near.min_by(|a, b| a.1.total_cmp(&b.1)).map(|(k, _)| k)
+    }
+
+    /// The edge of a brush as it lies on what it is over.
+    pub(crate) fn brush(&self, round: &[[f32; 2]]) {
+        let dl = theme::paint();
+        let _clip = dl.clip(self.min, self.max);
+        if round.len() > 2 {
+            dl.add_polyline(round.iter().map(|p| self.at(*p)).collect(), theme::ink(t::LINK)).thickness(LINE).build();
+        }
+    }
+
+    /// How far it is from `a` to `b`, in words beside the line.
+    pub(crate) fn measure(&self, ui: &Ui, a: [f32; 2], b: [f32; 2], words: &str) {
+        let (from, to) = (self.at(a), self.at(b));
+        {
+            let dl = theme::paint();
+            let _clip = dl.clip(self.min, self.max);
+            dl.add_line(from, to, theme::ink(t::GOLD)).thickness(LINE).build();
+            for p in [from, to] {
+                dl.add_circle(p, PICKED_DOT, theme::ink(t::GOLD)).filled(true).build();
+            }
+        }
+        let mid = [(from[0] + to[0]) * 0.5 + space::WORD, (from[1] + to[1]) * 0.5 - size::TOOL - space::ICON];
+        self.chip(ui, mid, words, t::TEXT);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn over() -> Over {
+        Over::new([0.0, 0.0], [100.0, 100.0])
+    }
+
+    #[test]
+    fn the_nearest_arm_is_taken_and_the_middle_is_none_of_them() {
+        let arms = Arms { at: [0.2, 0.5], ends: [Some([0.8, 0.5]), Some([0.2, 0.1]), None], square: false };
+        assert_eq!(over().arm_at(&arms, [60.0, 53.0]), Some(0));
+        assert_eq!(over().arm_at(&arms, [22.0, 20.0]), Some(1));
+        assert_eq!(over().arm_at(&arms, [21.0, 50.0]), None, "on the middle");
+        assert_eq!(over().arm_at(&arms, [60.0, 70.0]), None, "beside them");
+    }
+
+    #[test]
+    fn a_ring_is_taken_on_its_line() {
+        let square = vec![[0.2, 0.2], [0.8, 0.2], [0.8, 0.8], [0.2, 0.8], [0.2, 0.2]];
+        let rings = [square, Vec::new(), vec![[0.0, 0.5], [1.0, 0.5]]];
+        assert_eq!(over().ring_at(&rings, [50.0, 22.0]), Some(0));
+        assert_eq!(over().ring_at(&rings, [50.0, 48.0]), Some(2));
+        assert_eq!(over().ring_at(&rings, [50.0, 35.0]), None);
+    }
+
+    #[test]
+    fn an_arrow_ends_where_it_points() {
+        let [tip, left, right] = head([0.0, 0.0], [100.0, 0.0]);
+        assert_eq!(tip, [100.0, 0.0]);
+        assert_eq!((left, right), ([100.0 - HEAD[0], HEAD[1]], [100.0 - HEAD[0], -HEAD[1]]));
+    }
+}

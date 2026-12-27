@@ -518,6 +518,8 @@ Code: `api/anim/player.rs`.
 | `model.damage.read` | `{tag, variant?}` | `{tag, hlmt, parts, warnings, health, shields, sections, variant, words, notes}` |
 | `model.damage.set` | `{tag, edits, variant?, every_look?}` | `{tag, hlmt, done, parts, warnings}` |
 | `model.damage.hit` | `{tag}` and one of `damage`, `with` (with `part?` or `section?`, `times?`), `mend`, `left` | `{tag, damage, whole, parts, came}` |
+| `model.look.own_health` | `{tag, look, place?}` | `{tag, hlmt, made, placed, on_level}` |
+| `model.look.users` | `{tag, look}` | `{look, uses: [{name, how, times}]}` |
 | `anim.play` | `{tag, animation?, frame?, playing?, looping?, speed?, root_motion?, overlay?, list?, filter?}` | `{tag, animation, frame, frames, playing, looping, speed, root_motion, overlay, count, animations?, notes}` |
 | `anim.sample` | `{tag, animation?, frame?, overlay?, variant?, picks?, shading?, bones?, markers?, fitted?, camera?, root_motion?, size?, out?}` | `{tag, animation, frame, frames, shading, picks, triangles, fitted, png, width, height, covered, notes}` |
 | `anim.port` | `{from, to, animations, map?, labels?, from_model?, to_model?, preview?, save?, package?, frame?, size?, out?}` | `{from, to, nodes, unmatched_source, unmatched_target, clips, png, width, height, covered, notes}` |

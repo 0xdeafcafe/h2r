@@ -63,7 +63,6 @@ mod props;
 mod areas;
 mod layers;
 pub mod map_list;
-mod model_edit;
 mod modeling;
 mod uv;
 pub(crate) mod outliner;
@@ -648,14 +647,14 @@ impl Studio {
         // frame itself never changes shape with it.
         app.sync_tabs();
         app.sync_tool_pages();
-        model_edit::sync(app, &mut self.modeling.model_edit);
+        let shaped = app.sync_shape();
         self.scope = app.scope();
         let scope = self.scope;
         let scope_changed = self.previous_scope != Some(scope);
         if scope_changed && self.previous_scope == Some(Scope::Level) {
             app.pairing.input.request_release();
         }
-        let mut actions = Vec::new();
+        let mut actions: Vec<Action> = shaped.into_iter().collect();
         self.service_window_menu(app, &mut actions);
         // Save left edits a package cannot hold (placements): Export map...
         // for them, once (`App::save_to_edit_target`).
@@ -1050,11 +1049,11 @@ impl Studio {
                     | C::Home
                     | C::PreviewInGame
             );
-            // The model editor has the plain keys while the pointer is
-            // over it or its modal runs (Esc cancels the modal, Backspace
-            // edits its number, Home frames the model): only the rows
-            // live everywhere run.
-            if (popup || self.modeling.model_edit.has_keys()) && !everywhere {
+            // A part's shape has the plain keys while the pointer is over
+            // its picture or something of it is dragged (Esc takes that
+            // back, Backspace edits its number): only the rows live
+            // everywhere run.
+            if (popup || app.shape_has_keys()) && !everywhere {
                 continue;
             }
             match command {
@@ -1253,9 +1252,9 @@ impl Studio {
         if typing || !map {
             return;
         }
-        // The model editor has them while the pointer is over it or its
-        // modal G, R or S runs (docs/apps/studio/model-editor.md, "Keys").
-        if self.modeling.model_edit.has_keys() {
+        // The Model screen has them while a part's shape is worked on
+        // (docs/apps/studio/design/model.md, "Shape").
+        if app.shape_has_keys() {
             return;
         }
         // Edit mode has the keys: the Blender preset on the open mesh

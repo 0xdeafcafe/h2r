@@ -1,11 +1,15 @@
 //! What is drawn over a picture that is looked round ([`super::stage`]): the
 //! line round what is picked, bones, a character's skeleton with the handles
-//! that pose it, points, and how much of each part's health is left
-//! (docs/apps/studio/component-kit.md, "Over a picture").
+//! that pose it, points, how much of each part's health is left, and the
+//! mesh that is worked on ([`mesh`]; docs/apps/studio/component-kit.md,
+//! "Over a picture").
 //! Places are 0 to 1 from the picture's top left.
+
+mod mesh;
 
 use dear_imgui_rs::Ui;
 
+pub(crate) use self::mesh::{Arms, Edge, Mesh};
 use super::bar::{self, glass};
 use super::tokens::{self as t, size, space};
 use super::touch::{fill, mid, text};

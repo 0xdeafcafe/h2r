@@ -12,6 +12,7 @@ use super::parts::{THINGS, candidates, class_of, percent, short, tidy, tools};
 use super::{Desk, Facts};
 use crate::app::model_damage::edit::Edit;
 use crate::app::model_view::looks::Wears;
+use crate::app::model_view::users::{How, LookUse};
 use crate::app::model_view::{Garment, SetupEdit, Variant};
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Tool, check};
@@ -21,9 +22,15 @@ use crate::ui::kit::grid::{Cell, Cells, Grid, GridHit, Heading, Place, Slide, Sp
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::row::Row;
+
+use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::words::paragraph;
+use crate::ui::controls;
 use crate::ui::shell::Cx;
 use crate::ui::tags::class;
+use crate::app::{Action, App, NavAction};
 
 pub(super) const PART_W: f32 = 136.0;
 pub(super) const HEALTH_W: f32 = 88.0;
@@ -61,6 +68,8 @@ enum Ask {
     Usual(usize),
     Name(usize),
     Copied(usize),
+    OwnHealth(usize),
+    Wear(usize),
     Delete(usize),
 }
 
@@ -72,7 +81,23 @@ pub(super) struct Table {
     differs: bool,
     held: Vec<Vec<Held>>,
     things: Option<(u64, Rc<Vec<String>>)>,
+    going: Option<Going>,
 }
+
+/// A look about to be deleted, and what uses it.
+struct Going {
+    index: usize,
+    name: String,
+    /// What starts with it starts with this one instead.
+    next: Option<String>,
+    uses: Vec<LookUse>,
+    /// The question is to open.
+    ask: bool,
+}
+
+const DELETE: &str = "Delete the look###model-look-delete";
+/// The most rows of what uses it before they scroll.
+const USES: usize = 8;
 
 /// A share or points typed in a Health cell: `12.5%`, `31`. A number alone
 /// is a share, unless the table shows `points`.
@@ -172,6 +197,10 @@ impl Table {
         if lines.is_empty() {
             let (words, hint) = if self.differs { ("Every look is the same", "Turn off Only what differs to see its parts") } else { ("It has no parts", "The render model has no regions") };
             feedback::empty(ui, "model-no-parts", Icon::Star, words, hint, None, [room[0], h]);
+            if let Some(ask) = asked {
+                self.answer(cx, f, desk, &lines, ask);
+            }
+            self.deleting(cx, f, desk);
             return;
         }
         let things = self.things(cx);
@@ -180,7 +209,8 @@ impl Table {
         let from_menu = Slot::new(None);
         let cell = |s: Spot| cell(f, &lines, compare, s);
         let choices = |s: Spot| choices(f, &lines, &things, s);
-        let menu = |place: Place| rows(ui, f, &lines, place, &from_menu);
+        let app = &*cx.app;
+        let menu = |place: Place| rows(ui, app, f, &lines, place, &from_menu);
         let grid = Grid {
             id: "model-looks",
             rows: lines.len(),
@@ -246,6 +276,52 @@ impl Table {
         }
         if let Some(ask) = asked {
             self.answer(cx, f, desk, &lines, ask);
+        }
+        self.deleting(cx, f, desk);
+    }
+
+    /// The question before a look that something uses is deleted.
+    fn deleting(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk) {
+        let ui = cx.ui;
+        let Some(going) = &mut self.going else { return };
+        if std::mem::take(&mut going.ask) {
+            ui.open_popup(DELETE);
+        }
+        let mut answer = None;
+        if let Some(_dialog) = controls::auto_dialog(ui, DELETE, None) {
+            let w = controls::dialog_width(ui, size::FORM_W);
+            let gap = |ui: &Ui| {
+                let [x, y] = ui.cursor_screen_pos();
+                end_at(ui, [x, y + space::WORD]);
+            };
+            paragraph(ui, &going.asks(), t::TEXT, w);
+            gap(ui);
+            scroll(ui, "##model-look-uses", [w, going.uses.len().min(USES) as f32 * size::ROW], || {
+                for (n, of) in going.uses.iter().enumerate() {
+                    let note = if of.times > 1 { format!("{}, {} times", of.how.words(), of.times) } else { of.how.words().to_owned() };
+                    let id = format!("model-look-use-{n}");
+                    if Row::new(&id, short(&of.name)).list().note(&note).does("Leaves the look and opens this").show(ui).clicked {
+                        cx.actions.push(Action::Navigate(NavAction::Go { tag: of.tag, path: None, element: None }));
+                        answer = Some(false);
+                    }
+                }
+            });
+            gap(ui);
+            answer = menu::dialog_foot(ui, "model-look-delete", "Delete", true, None).or(answer);
+            if answer.is_some() {
+                ui.close_current_popup();
+            }
+        } else {
+            answer = Some(false);
+        }
+        if let Some(yes) = answer
+            && let Some(going) = self.going.take()
+        {
+            // The looks can have changed while it was asked.
+            let still = f.setup.variants.get(going.index).is_some_and(|v| v.name == going.name);
+            if yes && still {
+                desk.edit(cx.app, f, SetupEdit::Delete { index: going.index });
+            }
         }
     }
 
@@ -401,8 +477,34 @@ impl Table {
                     desk.fresh = Some(name);
                 }
             }
-            Ask::Delete(index) => desk.edit(cx.app, f, SetupEdit::Delete { index }),
+            Ask::OwnHealth(index) => desk.own_health(cx.app, f, index, cx.actions),
+            Ask::Wear(index) => desk.wear_own_health(cx.app, f, index),
+            Ask::Delete(index) => {
+                let Some(look) = looks.get(index) else { return };
+                let uses = cx.app.look_uses(&f.setup, index);
+                if uses.is_empty() {
+                    return desk.edit(cx.app, f, SetupEdit::Delete { index });
+                }
+                let next = looks.iter().find(|v| v.index != index).map(|v| v.name.clone());
+                self.going = Some(Going { index, name: look.name.clone(), next, uses, ask: true });
+            }
         }
+    }
+}
+
+impl Going {
+    /// What is asked, and what becomes of the things that use it.
+    fn asks(&self) -> String {
+        let starts = self.uses.iter().any(|u| u.how == How::Starts);
+        let named = self.uses.iter().any(|u| u.how != How::Starts);
+        let mut out = format!("Delete {}? {} it.", self.name, if self.uses.len() == 1 { "One thing uses".to_owned() } else { format!("{} things use", self.uses.len()) });
+        if let Some(next) = self.next.as_ref().filter(|_| starts) {
+            out.push_str(&format!(" What starts with it starts with {next} instead."));
+        }
+        if named {
+            out.push_str(" What asks for it by name goes on asking, so give that another look first.");
+        }
+        out
     }
 }
 
@@ -554,8 +656,18 @@ fn damage(cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, edits: &[Edit], why: 
     }
 }
 
+/// What the row that gives look `n` a health of its own says, and what it
+/// does.
+pub(super) fn own_health_words(app: &App, f: &Facts, n: usize) -> (&'static str, &'static str) {
+    if app.own_health_of(&f.setup, n).is_some() {
+        ("Open the one with its own health", "The copy whose health and damage are this look's alone")
+    } else {
+        ("Give this look its own health", "Copies the thing and its model for it, so its health and damage can differ from the other looks'")
+    }
+}
+
 /// The right-click menu of a cell or of a look's heading.
-fn rows(ui: &Ui, f: &Facts, lines: &[Line], place: Place, asked: &Slot<Option<Ask>>) {
+fn rows(ui: &Ui, app: &App, f: &Facts, lines: &[Line], place: Place, asked: &Slot<Option<Ask>>) {
     let off = f.off();
     let ask = |a: Ask| asked.set(Some(a));
     let col = match place {
@@ -602,6 +714,21 @@ fn rows(ui: &Ui, f: &Facts, lines: &[Line], place: Place, asked: &Slot<Option<As
     if MenuRow::new("look-duplicate", "Duplicate").does("A copy of the look, with every chance it has").icon(Icon::Duplicate).off(off).show(ui) {
         ask(Ask::Copied(n));
     }
+    menu::rule(ui);
+    let (words, does) = own_health_words(app, f, n);
+    let refusal = app.own_health_refusal(&f.setup, n);
+    if MenuRow::new("look-own-health", words).does(does).icon(Icon::Split).off(refusal.as_deref()).show(ui) {
+        ask(Ask::OwnHealth(n));
+    }
+    if app.own_health_of(&f.setup, n).is_some() {
+        let on = app.placed_in_look(&f.setup, n).len();
+        let words = format!("Give it to {} on the level", if on == 1 { "the one".to_owned() } else { format!("the {on}") });
+        let none = (on == 0).then_some("Nothing on the level wears the look");
+        if MenuRow::new("look-wear", &words).does("What the level has in this look takes the health of its own").icon(Icon::Level).off(none).show(ui) {
+            ask(Ask::Wear(n));
+        }
+    }
+    menu::rule(ui);
     if MenuRow::new("look-delete", "Delete the look").does("Takes it out of the model").icon(Icon::Delete).danger().off(off).show(ui) {
         ask(Ask::Delete(n));
     }
@@ -617,6 +744,16 @@ mod tests {
         assert_eq!(typed_health("hull", " 50 ", false), Some(of_share("hull", 0.5)));
         assert_eq!(typed_health("hull", "31", true), Some(of_points("hull", 31.0)));
         assert_eq!(typed_health("hull", "lots", false), None);
+    }
+
+    #[test]
+    fn a_look_in_use_says_what_becomes_of_its_users() {
+        let of = |how| LookUse { how, tag: map::TagId(1), name: "vehi:cart".into(), times: 1 };
+        let going = |uses| Going { index: 1, name: "wreck".into(), next: Some("new".into()), uses, ask: false };
+        assert_eq!(going(vec![of(How::Starts)]).asks(), "Delete wreck? One thing uses it. What starts with it starts with new instead.");
+        let both = going(vec![of(How::Starts), of(How::Squad)]).asks();
+        assert!(both.starts_with("Delete wreck? 2 things use it.") && both.contains("by name"), "{both}");
+        assert!(!going(vec![of(How::Placed)]).asks().contains("instead"));
     }
 
     #[test]

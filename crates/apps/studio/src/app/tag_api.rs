@@ -666,6 +666,9 @@ pub fn set_field(doc: &TagDoc, tag: TagId, path: &str, v: &Value) -> Result<TagA
                     if !doc.fits(g, groups) {
                         return Err(format!("{}: {s} is not of an allowed group", f.name));
                     }
+                    if let Some(why) = doc.naming_refusal(tag, TagId(id)) {
+                        return Err(format!("{}: {why}", f.name));
+                    }
                     (Some(g), id)
                 }
                 _ => return Err(format!("{}: \"group:name\" or null", f.name)),

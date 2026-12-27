@@ -64,7 +64,7 @@ offer a specialised editor alongside **Tag data**, **Bytes**, **Live** and **Cha
 |---|---|
 | Change values or copy a group of fields | [Tag data](../editor-tags.md). Select rows, copy, then review the changes on a tag of the same type. Use the block toolbar to insert or move list items. |
 | Find an ID or edit displayed text | Use [String ID suggestions](../string-ids.md) in a field. Use **Tag → Strings** for player-facing text and **Tag → Fonts** for [glyphs](../fonts.md). |
-| Inspect a model or change its mesh | Open a model or render model. Use the [Model tab](../model-tab.md) for a preview and the [mesh editor](../model-editor.md) for geometry. |
+| Inspect a model or change its mesh | Open a model or render model. Its [Shape bench](../design/model.md#shape) changes the mesh. |
 | Paint a texture or check a material | Open a bitmap (`bitm`) for [Pixels](../pixels.md), or a shader (`shad`) to see its [material on a model](../rich-editors.md#shaders). |
 | Inspect a burst or sprite | Open an effect (`effe`) or particle (`prt3`). Play it, drag its bars, and press a curve to open it. [Effect](../design/effect.md) |
 | Edit looping audio or voice lines | Open a looping sound (`lsnd`) for [music](../rich-editors.md#music-looping-sounds). Search for a character or `announcer` for **Setup** and **Lines**. [Voices](editor-guide-content.md#announcer-lines) |

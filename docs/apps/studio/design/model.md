@@ -1,13 +1,10 @@
 # Model
 
 Status: Partly built, in the desktop window. One thing's parts, its looks, what
-damage does to it, its shape and what it bumps into. Looks, Damage, the clips
-and bringing clips are built. Shape has the mesh tools of
-[the modelling panel](../../../tools/mesh-edit/modeling.md) for a model of the
-open level. Bumps, a look's own health, the list of what uses a look before it
-is deleted and the empty states are not built.
-Code: `crates/apps/studio/src/ui/screens/model/` (`Model`), `crates/apps/studio/src/app/model_view.rs` (`App::model_setup_edit`), `crates/apps/studio/src/app/model_damage.rs`, `crates/apps/studio/src/ui/modeling.rs`.
-Tests: `ui::screens::model`, `app::model_view`, `app::model_damage`.
+damage does to it, its shape and what it bumps into. Looks, Damage, Shape, the
+clips and bringing clips are built. Bumps and the empty states are not built.
+Code: `crates/apps/studio/src/ui/screens/model/` (`Model`), `crates/apps/studio/src/app/model_view.rs` (`App::model_setup_edit`), `crates/apps/studio/src/app/model_view/own_health.rs`, `crates/apps/studio/src/app/model_view/shape.rs` (`App::sync_shape`), `crates/apps/studio/src/app/model_damage.rs`.
+Tests: `ui::screens::model`, `app::model_view`, `app::model_damage`, `api::anim::own_health_tests`.
 Switch: none.
 
 ```text
@@ -63,6 +60,12 @@ wear, or none, and what to fit.
 What the look carries is drawn on its point, with what it carries itself, and
 goes when damage breaks it off. **Fitted**, in **Show**, leaves it out.
 
+A look that something uses is not deleted at once. ick lists the things that
+start with it, what the level has in it, its squads, and the collections,
+characters and colours that name it. A click opens one. What starts with it
+starts with the first look left; the others keep asking for it by name. Scripts
+are not read.
+
 A cell that is the same as the look you compare with is grey. **Only what
 differs** hides the rows that match. A part with several versions and a chance
 for each shows "3, by chance"; its chances are in the right pane.
@@ -90,8 +93,21 @@ the part is down to so much.
 Gold cells are the steps each part is on now. The first row is the whole:
 what happens when it has none left.
 
+### A look with its own health
+
 Health belongs to the model, so every look has the same. **Give this look its
-own health**, in the look's menu, copies the model for it.
+own health**, in the look's menu and under Health in the right pane, copies the
+thing and its model for it, named after the look. It opens on Damage.
+
+| To | Do |
+|---|---|
+| Go back to it | **Open the one with its own health**, in the same places |
+| Have the level use it | **Give it to the 3 on the level**, in the look's menu, or place it like anything else |
+| Take it back | Undo. Once saved, take it out in Changes |
+
+The copy starts with every edit the model has. What is changed in one after
+that is not changed in the other. The package makes it, for the open level. A
+tag of the level can't name it.
 
 | It warns when | It offers |
 |---|---|
@@ -110,10 +126,29 @@ its clips, and see which bone moves which before they are made
 
 ## Shape
 
-The World's [mesh tools](world.md) on one part. The strip has move, turn,
-size, points, edges and faces, pull out, bevel, bridge, cut, raise, flatten and
-measure. **Seen from** picks which far-away copy you edit. A face's **Wrap**
-opens in [Picture](picture.md).
+One part's points, edges and faces, in the picture itself, for a model of a
+level that is open to edit. The rest of the model stands round it.
+
+| Where | Has |
+|---|---|
+| The strip | Select, move, turn, size. Points, edges, faces. Pull out, bevel, bridge, cut. Raise, flatten, smooth. Measure, take a material |
+| The bar | **Turn about** the middle, its foot or the model. **In steps**. **Both sides**. **Seen from**. A brush's size and strength |
+| Properties | Place, the operation and its numbers, Material, This part, Smooth, Check |
+| **Wrap**, at the foot | Where the faces lie on their picture. A click picks one, a drag moves, turns or sizes |
+
+- A click on another part takes that one in hand.
+- An operation's numbers go on changing what was just done, until something
+  else is done. After its key the first of them follows the pointer.
+- **Both sides** does moves, turns, sizes and brush strokes on the other side of
+  the model too. The other operations are done on one side.
+- **Seen from** picks the copy for further away. It is drawn where the near one
+  is while it is in hand.
+- **Check** says whether the part can be saved. A shape in a file every level
+  shares can be looked at and not saved.
+
+Every edit is one step of the map's Undo, and of the operations
+[modeling.md](../../../tools/mesh-edit/modeling.md) lists
+([model-editor.md](../model-editor.md) has how it is saved).
 
 A part over 65,536 points or 65,535 corners can't be drawn. ick says so and keeps the
 last shape that could.
@@ -136,6 +171,21 @@ the bone it follows. **Make from the shape** builds the skin.
 | H, ⌥H | Hides the part, shows them all |
 | F | Fits the part |
 
+In Shape:
+
+| Key | Does |
+|---|---|
+| ⇧1, ⇧2, ⇧3 | Points, edges, faces |
+| Q | Select |
+| G, R, S | Move, turn, size with the pointer. X, Y, Z keep it to a line, with ⇧ to a plane. A number is typed. Return or a click keeps it, Escape takes it back |
+| E, I, ⌘B, ⌘R, J, M, ⌥J | Pull out, inset, bevel, cut, bridge, merge, join triangles |
+| ⇧D, X, ⌘X, ⌘T | Copy, delete, take the edges out, make triangles |
+| ⌥N, ⇧N | Turn inside out, face outwards |
+| A, ⌥A, ⌘I, L, ⌘=, ⌘- | Everything, nothing, the rest, what hangs together, more, less |
+| Click, ⇧ click, double click | Pick, add, all the way round |
+| Drag, ⇧ drag, ⌘ drag | Pick in a box, add, take away |
+| ⌥ drag, middle drag, ⇧ middle drag, wheel | Turn the picture, turn it, move it, go nearer |
+
 ## States
 
 | State | Shows |
@@ -150,7 +200,7 @@ the bone it follows. **Make from the shape** builds the skin.
 ## Calls
 
 `model.parts`, `model.read`, `model.setup.read`, `model.setup.set`,
-`model.damage.read`, `model.damage.set`, `model.damage.hit`, `model.attachments`, `model.colors`, `model.check`,
+`model.damage.read`, `model.damage.set`, `model.damage.hit`, `model.look.own_health`, `model.look.users`, `model.attachments`, `model.colors`, `model.check`,
 `model.render`, `model.physics.shapes`, `model.physics.set`,
 `model.collision_from_render`, `mesh.open`, `mesh.mode`, `mesh.select`,
 `mesh.op`, `mesh.transform`, `mesh.stats`, `mesh.save`, `tag.set`,
