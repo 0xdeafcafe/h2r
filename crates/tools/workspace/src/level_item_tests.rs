@@ -560,3 +560,47 @@ fn a_squad_of_a_character_the_map_lacks_is_refused() {
     let e = build(&mut on, &[package], &target(), None).unwrap_err();
     assert!(e.why.contains("gone"), "{e}");
 }
+
+/// The areas of two flags follow the map in its file, over a map's own file
+/// as over an invented set, however the build reads it.
+#[test]
+fn the_areas_of_the_flags_are_at_the_end_of_the_built_map() {
+    use content::level_doc::AreaDoc;
+    let mut set = base();
+    set.add_group(cc(b"scnr"), None, None);
+    let mut flags = Block::zeroed(2 * 0x20);
+    flags.put_f32(0x20, 4.5).put_u16(0x30, 11).put_u16(0x34, 2);
+    let mut root = Block::zeroed(0x3e0);
+    root.block(0x118, 2, flags);
+    set.scenario = set.add_tag(cc(b"scnr"), SCENARIO, TagPayload::Built(root)).unwrap();
+    set.globals = set.find(cc(b"matg"), "globals\\globals").unwrap();
+    let original = set.build().unwrap().0;
+
+    let mut doc = LevelDoc::blank("tiny", &format!("scnr:{SCENARIO}"), 1);
+    let area = |flag: &str, area: &str| AreaDoc { flag: flag.into(), area: area.into() };
+    doc.areas = Some(vec![area("1", "radius 3 below 0.5 above 1.5"), area("0", "sphere 2")]);
+    let of = |doc: &LevelDoc| {
+        let text = doc.to_toml().unwrap();
+        pkg("mine", &[], &[("level", &file("tiny"), None, "[\"tiny\"]")], &[(&file("tiny"), text.as_bytes())])
+    };
+    let packages = [of(&doc)];
+    assert!(check_package(&packages[0]).is_empty());
+    let (built, report) = crate::build_map(&original, &packages, &target()).unwrap();
+    assert!(built.ends_with(&report.tail));
+    let rows = record::read_tail(&mut std::io::Cursor::new(&built)).unwrap().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!((rows[0].index, &rows[0].area), (0, &Some(game_markers::Area::sphere(2.0))));
+    assert_eq!((rows[1].flag_type, rows[1].identifier, rows[1].at), (11, 2, [4.5, 0.0, 0.0]));
+
+    let again = crate::build_map(&original, &packages, &target()).unwrap().0;
+    assert!(built == again, "built twice, the same");
+    let streamed = crate::build_map_streamed((&original).into(), &packages, &target(), None, None).unwrap();
+    assert!(streamed.overlay.materialise(original.clone()) == built, "and read by offset");
+
+    // An area of a flag the level lacks, and one that is none.
+    for (flag, text, why) in [("5", "sphere 2", "no netgame_flags:5"), ("0", "cone 2", "not an area")] {
+        doc.areas = Some(vec![area(flag, text)]);
+        let e = crate::build_map(&original, &[of(&doc)], &target()).unwrap_err();
+        assert!(e.contains(why), "{e}");
+    }
+}

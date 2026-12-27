@@ -117,7 +117,8 @@ pub(crate) fn build_sandbox_items(
     let (mut set, report, snapshot) =
         settle(base, packages, target, Some(strict), Some(&mut assets), true)?;
     set.file_size_limit = limit;
-    let (bytes, layout) = lay_over(&set, base, snapshot.as_ref())?;
+    let (mut bytes, layout) = lay_over(&set, base, snapshot.as_ref())?;
+    bytes.write(tail_at(&set, &report, bytes.len())?, &report.tail);
     let raw = placements(&set, &layout);
     Ok(BuiltMap { bytes, layout, raw, report })
 }
@@ -147,7 +148,8 @@ pub fn build_map_streamed(
     assets: Option<&mut dyn Assets>,
 ) -> Result<StreamedMap, String> {
     let (set, report, snapshot) = settle(base, packages, target, strict, assets, true)?;
-    let (overlay, layout) = lay_over(&set, base, snapshot.as_ref())?;
+    let (mut overlay, layout) = lay_over(&set, base, snapshot.as_ref())?;
+    overlay.write(tail_at(&set, &report, overlay.len())?, &report.tail);
     Ok(StreamedMap {
         overlay,
         report,
@@ -196,11 +198,25 @@ pub(crate) fn over(base_len: u64, build: StreamedBuild) -> Overlay {
     overlay
 }
 
+/// Where the report's tail goes in a built map of `len` bytes: its end, when
+/// the file has the room.
+fn tail_at(set: &TagSet, report: &Report, len: u64) -> Result<u64, String> {
+    let whole = len + report.tail.len() as u64;
+    match set.file_size_limit {
+        Some(limit) if set.check_file_size && !report.tail.is_empty() && whole > limit => Err(format!(
+            "the map with its flags' areas is {whole} bytes, over the {limit} its place in the game holds"
+        )),
+        _ => Ok(len),
+    }
+}
+
 /// Lay the set out in memory.
 fn finish(set: TagSet, report: Report) -> Result<BuiltMap, String> {
-    let (bytes, layout) = set
+    let (mut bytes, layout) = set
         .build()
         .map_err(|e| format!("building the map: {e}"))?;
+    tail_at(&set, &report, bytes.len() as u64)?;
+    bytes.extend_from_slice(&report.tail);
     let raw = placements(&set, &layout);
     Ok(BuiltMap {
         bytes,

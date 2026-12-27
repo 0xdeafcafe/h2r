@@ -66,13 +66,15 @@ fn patches_word(n: usize) -> String {
 }
 
 /// What of a level `doc` keeps, for the line a save says.
-fn kept(doc: &LevelDoc) -> &'static str {
+fn kept(doc: &LevelDoc) -> String {
     let placed = doc.names.is_some() || !doc.named.is_empty() || !doc.blocks.is_empty();
-    match (placed, doc.encounters.is_some()) {
-        (false, true) => "squads",
-        (true, true) => "placements and squads",
-        _ => "placements",
-    }
+    let parts = [
+        (placed, "placements"),
+        (doc.areas.is_some(), "areas"),
+        (doc.encounters.is_some(), "squads"),
+    ];
+    let has: Vec<&str> = parts.into_iter().filter(|(has, _)| *has).map(|(_, name)| name).collect();
+    has.join(" and ")
 }
 
 /// What a level save did.
@@ -94,9 +96,9 @@ impl App {
     /// not.
     pub fn package_holds(&self) -> &'static str {
         if cfg!(not(feature = "native")) {
-            "tag edits, placements, squads, creatures and level geometry only"
+            "tag edits, placements, areas, squads, creatures and level geometry only"
         } else if self.level_goes_to_package() {
-            "tag edits, pictures, placements, squads, plants, creatures, fog and level geometry only"
+            "tag edits, pictures, placements, areas, squads, plants, creatures, fog and level geometry only"
         } else {
             "tag edits and level geometry only"
         }
@@ -316,7 +318,7 @@ impl App {
         self.tool_store().level_paths_file(self.session.map_name()?)
     }
 
-    /// Save the open level's placements and squads as a level document: in the package
+    /// Save the open level's placements, areas and squads as a level document: in the package
     /// that has it, else in `target`. The patches read into it leave their
     /// packages then. Answers what to say of it; none when there was
     /// nothing to write.
@@ -398,7 +400,7 @@ impl App {
         } else {
             Did::TookOut
         };
-        let what = doc.as_ref().map_or("placements", kept);
+        let what = doc.as_ref().map(kept).unwrap_or_default();
         let text = doc.map(|d| d.to_toml()).transpose()?.unwrap_or_default();
         let data = self.data_root();
         if pkg == super::patch_store::SCRATCH {

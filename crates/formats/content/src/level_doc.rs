@@ -428,9 +428,23 @@ pub struct LevelDoc {
     pub named: Vec<NameLine>,
     #[serde(default, rename = "block", skip_serializing_if = "Vec::is_empty")]
     pub blocks: Vec<BlockDoc>,
+    /// Every area the level's flags have, when they are not the map's own.
+    #[serde(default, rename = "area", skip_serializing_if = "Option::is_none")]
+    pub areas: Option<Vec<AreaDoc>>,
     /// What changed of the squads and of where they fight.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub encounters: Option<EncountersDoc>,
+}
+
+/// The area of one netgame flag, which has no bytes of its own for it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AreaDoc {
+    /// The flag's row id.
+    pub flag: String,
+    /// The area as `game_markers::Area` writes itself: `radius 3 below 0.5
+    /// above 1.5`.
+    pub area: String,
 }
 
 /// One object name.
@@ -865,7 +879,25 @@ impl LevelDoc {
 
     /// Whether it says nothing of the level.
     pub fn is_empty(&self) -> bool {
-        self.names.is_none() && self.named.is_empty() && self.blocks.is_empty() && self.encounters.is_none()
+        self.names.is_none()
+            && self.named.is_empty()
+            && self.blocks.is_empty()
+            && self.areas.is_none()
+            && self.encounters.is_none()
+    }
+
+    /// The areas by the flag each is of, as its place in `level`, the level
+    /// the document makes. `None` when they are the map's own.
+    pub fn flag_areas(&self, level: &Level) -> Result<Option<Vec<(usize, &str)>>, String> {
+        let Some(areas) = &self.areas else {
+            return Ok(None);
+        };
+        let flags = BlockKind::NetgameFlags.name();
+        let out = areas.iter().map(|a| {
+            let (_, at) = named_row(&level.blocks, &format!("{flags}:{}", a.flag))?;
+            Ok((at, a.area.as_str()))
+        });
+        out.collect::<Result<_, _>>().map(Some)
     }
 
     /// What of `source`, the map's own, `now` changed; `None` when it
@@ -1127,6 +1159,12 @@ impl LevelDoc {
                         return Err(format!("{} {id}: it has no {name:?}", b.kind));
                     }
                 }
+            }
+        }
+        let mut flags = BTreeSet::new();
+        for a in doc.areas.iter().flatten() {
+            if !flags.insert(a.flag.parse::<RowId>()?) {
+                return Err(format!("flag {} has two areas", a.flag));
             }
         }
         if let Some(encounters) = &doc.encounters {

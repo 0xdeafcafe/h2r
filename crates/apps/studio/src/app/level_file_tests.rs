@@ -308,3 +308,22 @@ fn squads_and_their_starts_are_kept_moved_and_taken_out() {
     assert_eq!(there.revert_rows("other", &[level_row()]).unwrap(), 1);
     assert_eq!(squads(&t.open()), was);
 }
+
+#[test]
+fn the_area_of_a_flag_is_kept_with_it() {
+    use scenario_edit::marker_view::game_markers::Area;
+    let t = Temp::new("areas");
+    let mut app = t.open();
+    let area = |app: &App| app.session.scenario().unwrap().area(0).cloned();
+    app.dispatch(Action::SetArea { index: 0, area: Some(Area::radius(3.0)), merge: None });
+    assert!(app.edits_beyond_lines().is_empty(), "nothing needs a copy");
+    app.dispatch(Action::Save);
+    assert!(said(&app).contains("areas in mine"), "{}", said(&app));
+    let mut again = t.open();
+    assert_eq!(area(&again), Some(Area::radius(3.0)));
+    assert!(!again.is_dirty());
+    again.dispatch(Action::SetArea { index: 0, area: None, merge: None });
+    again.dispatch(Action::Save);
+    assert!(again.package_rows("mine").items.is_empty(), "the level is the map's own again");
+    assert_eq!(area(&t.open()), None);
+}

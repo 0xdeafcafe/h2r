@@ -519,7 +519,7 @@ impl App {
             let pictures = self.textures.not_kept().is_empty();
             #[cfg(not(feature = "native"))]
             let pictures = false;
-            beyond.retain(|kind| !matches!(*kind, "placements" | "encounters" | "plants" | "creatures" | "fog") && !(pictures && *kind == "bitmaps"));
+            beyond.retain(|kind| !matches!(*kind, "placements" | "areas" | "encounters" | "plants" | "creatures" | "fog") && !(pictures && *kind == "bitmaps"));
         } else {
             beyond.extend(self.paths_unsaved().then_some("paths"));
         }

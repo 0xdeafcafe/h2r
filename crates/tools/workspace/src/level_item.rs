@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 
 use content::level_doc::encounters::{CHARACTERS, Encounters, List, Palettes, Row as Entry, lists};
 use content::level_doc::{Element, Level, LevelDoc, RowId, Rows, SUFFIX, Shape, shapes};
+use forge_doc::game_markers::{self, record};
 use map::TagId;
 use map::build::{Block, Fixup, FixupKind, TagSet};
 use map::scenario_layout::{BlockKind, FieldType, OBJECT_NAMES};
@@ -83,6 +84,10 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
         Ok(now) => now,
         Err(why) => return Err(cx.refuse(why).into()),
     };
+    let areas = match area_rows(&doc, &now) {
+        Ok(areas) => areas,
+        Err(why) => return Err(cx.refuse(why).into()),
+    };
     let before = decals(&block)?;
     let find = |tag: &str| parse_key(tag).ok().and_then(|k| cx.find(&k));
     let written = write(&mut block, &was, &now, &find).and_then(|()| match &doc.encounters {
@@ -110,9 +115,43 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
         Err(why) => return Err(cx.refuse(why).into()),
     }
     cx.write_block(id, &key, block)?;
+    if !areas.is_empty() {
+        cx.set_tail(record::encode(&areas));
+    }
     let package = cx.package.to_owned();
     cx.state.levels.insert(key, package);
     Ok(())
+}
+
+// -------------------------------------------------------------- areas
+
+/// The rows of the areas record for the flags `doc` gives an area, over the
+/// level it makes. A flag has no bytes for one, so the game finds each by
+/// the flag's type, identifier and position
+/// (docs/formats/game-markers/gametype-markers.md, "Areas saved with a map").
+fn area_rows(doc: &LevelDoc, now: &Level) -> Result<Vec<record::Row>, String> {
+    let kind = BlockKind::NetgameFlags;
+    let Some(areas) = doc.flag_areas(now)? else {
+        return Ok(Vec::new());
+    };
+    let flags = shapes().iter().position(|s| s.kind == Some(kind)).ok_or("a level has no flags")?;
+    let word = |b: &[u8], at: usize| i16::from_le_bytes([b[at], b[at + 1]]);
+    let float = |b: &[u8], at: usize| f32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
+    let mut out = Vec::with_capacity(areas.len());
+    for (index, text) in areas {
+        let area = text.parse::<game_markers::Area>().map_err(|e| format!("the area of flag {index}: {e}"))?;
+        let flag = &now.blocks[flags].elements[index].bytes;
+        out.push(record::Row {
+            index: index as u32,
+            flag_type: word(flag, 0x10),
+            identifier: word(flag, 0x14),
+            at: [float(flag, 0), float(flag, 4), float(flag, 8)],
+            area: Some(area),
+            show: false,
+        });
+    }
+    out.sort_by_key(|r| r.index);
+    Ok(out)
 }
 
 // ------------------------------------------------------------- decals

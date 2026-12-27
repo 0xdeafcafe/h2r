@@ -278,3 +278,47 @@ fn encounters_that_do_not_fit_change_nothing() {
     assert!(why.contains("encounters"), "{why}");
     assert_eq!(other.encounters().now, was);
 }
+
+#[test]
+fn the_areas_of_the_flags_come_back() {
+    use game_markers::Area;
+    let flags = BlockKind::NetgameFlags;
+    let bytes = fixture_at_end();
+    let mut s = read(&bytes);
+    let mut h = History::default();
+    let like = s.new_entry(flags, Some(0), Some([5.0, 6.0, 0.0])).unwrap();
+    run(&mut h, &mut s, vec![Op::Add { block: flags, entry: like }]);
+    let new = s.block(flags).len() - 1;
+    run(&mut h, &mut s, vec![Op::Area { index: new, area: Some(Area::boxed([2.0, 1.5])) }]);
+    let (doc, mut back) = reopened(&bytes, &mut s);
+    let areas = doc.areas.as_ref().unwrap();
+    assert_eq!(areas.len(), 1);
+    assert!(areas[0].flag.starts_with('+'), "{areas:?}");
+    assert_eq!(back.area(new), Some(&Area::boxed([2.0, 1.5])));
+    assert_eq!(back.changes(), s.changes());
+    assert_eq!(back.edits_beyond_lines(), ["placements", "areas"]);
+    assert_eq!(back.level_doc("example").unwrap().unwrap(), doc);
+
+    // An area alone is a level too, and the last one gone is the map's own.
+    let mut s = read(&bytes);
+    run(&mut h, &mut s, vec![Op::Area { index: 0, area: Some(Area::sphere(2.0)) }]);
+    let (doc, _) = reopened(&bytes, &mut s);
+    assert!(doc.blocks.is_empty());
+    run(&mut h, &mut s, vec![Op::Area { index: 0, area: None }]);
+    assert_eq!(s.level_doc("example").unwrap(), None);
+
+    // A map that carries areas of its own: taking one off is said.
+    let mut own = read(&bytes);
+    run(&mut h, &mut own, vec![Op::Area { index: 0, area: Some(Area::sphere(2.0)) }]);
+    let rows = own.area_rows();
+    let mut s = read(&bytes);
+    assert_eq!(s.load_areas(&rows), 0);
+    assert_eq!(s.level_doc("example").unwrap(), None);
+    run(&mut h, &mut s, vec![Op::Area { index: 0, area: None }]);
+    let doc = s.level_doc("example").unwrap().unwrap();
+    assert_eq!(doc.areas.as_deref(), Some(&[][..]));
+    let mut back = read(&bytes);
+    back.load_areas(&rows);
+    back.load_level(&doc).unwrap();
+    assert_eq!(back.area(0), None);
+}

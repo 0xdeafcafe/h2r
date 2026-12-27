@@ -8,7 +8,7 @@
 //! lists by the row of the map whose list it is.
 use std::collections::HashMap;
 
-use content::level_doc::{self, Element, Level, LevelDoc, RowId, Rows, Shape};
+use content::level_doc::{self, AreaDoc, Element, Level, LevelDoc, RowId, Rows, Shape};
 
 use super::*;
 
@@ -235,8 +235,8 @@ impl Scenario {
             .ok_or_else(|| declined("the map's scenario has no path"))
     }
 
-    /// The level document of the scenario's placements, names, volumes and
-    /// encounters for map `map`: none when they are the map's own. An added
+    /// The level document of the scenario's placements, names, volumes,
+    /// areas and encounters for map `map`: none when they are the map's own. An added
     /// row keeps the number the first document gave it.
     pub fn level_doc(&mut self, map: &str) -> Result<Option<LevelDoc>> {
         for b in &self.blocks {
@@ -253,12 +253,48 @@ impl Scenario {
         let (source, now) = (self.level_source()?, self.level_now()?);
         let placed = LevelDoc::of(map, &tag, &source, &now, self.level_next).map_err(declined)?;
         let mut doc = placed.unwrap_or_else(|| LevelDoc::blank(map, &tag, self.level_next));
+        doc.areas = self.areas_doc(&now);
         doc.encounters = self.encounters_doc()?;
         Ok((!doc.is_empty()).then_some(doc))
     }
 
+    /// The areas of the flags of `now`, the level as it is: none when they
+    /// are the ones the map was opened with.
+    fn areas_doc(&self, now: &Level) -> Option<Vec<AreaDoc>> {
+        if !self.areas_modified() {
+            return None;
+        }
+        let at = level_doc::shapes()
+            .iter()
+            .position(|s| s.kind == Some(BlockKind::NetgameFlags))?;
+        let ids = &now.blocks[at].ids;
+        let areas = self.flag_areas().into_iter().map(|(i, area)| AreaDoc {
+            flag: ids[i].to_string(),
+            area: area.to_string(),
+        });
+        Some(areas.collect())
+    }
+
+    /// Whether a flag's area is not the one the map was opened with.
+    pub(super) fn areas_modified(&self) -> bool {
+        self.area_record().unwrap_or_default() != self.areas_loaded
+    }
+
+    /// Give the flags the areas `areas` says, and no others.
+    fn take_areas(&mut self, areas: Vec<(usize, &str)>) -> Result<()> {
+        self.areas.clear();
+        for (index, text) in areas {
+            let area = text
+                .parse::<game_markers::Area>()
+                .map_err(|e| declined(format!("the area of flag {index}: {e}")))?;
+            self.set_area(index, Some(area))?;
+        }
+        Ok(())
+    }
+
     /// Whether the scenario's placements, names or volumes differ from the
-    /// map's own: what a level document holds besides the encounters.
+    /// map's own: what a level document holds besides the flags' areas and
+    /// the encounters.
     pub fn level_modified(&self) -> bool {
         self.blocks
             .iter()
@@ -267,11 +303,11 @@ impl Scenario {
             || self.volume_blocks.iter().any(VolumeBlock::is_modified)
     }
 
-    /// Make the placements and the encounters what `doc` says. For a
-    /// scenario as its map has it: one with edits is refused, and a document
-    /// that does not fit the map changes nothing.
+    /// Make the placements, the areas and the encounters what `doc` says.
+    /// For a scenario as its map has it: one with edits is refused, and a
+    /// document that does not fit the map changes nothing.
     pub fn load_level(&mut self, doc: &LevelDoc) -> Result<()> {
-        if self.level_modified() || self.encounters.is_modified() {
+        if self.level_modified() || self.areas_modified() || self.encounters.is_modified() {
             return Err(declined("the level has edits already"));
         }
         let tag = self.level_tag()?;
@@ -284,6 +320,7 @@ impl Scenario {
         let source = self.level_source()?;
         doc.check_source(&source).map_err(declined)?;
         let level = doc.apply(&source).map_err(declined)?;
+        let areas = doc.flag_areas(&level).map_err(declined)?;
         let mut next = self.clone();
         let by_text = next.tags_by_text();
         let find = |text: &str| {
@@ -294,6 +331,9 @@ impl Scenario {
             })
         };
         next.take_level(&source, level, &find)?;
+        if let Some(areas) = areas {
+            next.take_areas(areas)?;
+        }
         if let Some(encounters) = &doc.encounters {
             next.take_encounters(encounters, &find)?;
         }

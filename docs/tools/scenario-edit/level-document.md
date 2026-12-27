@@ -1,6 +1,6 @@
 # The level document
 
-Status: Partly built. Areas, resized data, recordings, scripts, cinematics, bitmaps and sounds are not in it.
+Status: Partly built. Resized data, recordings, scripts, cinematics, bitmaps and sounds are not in it.
 Code: `crates/formats/content/src/level_doc.rs` (`LevelDoc`), `crates/formats/content/src/level_doc/encounters.rs` (`EncountersDoc`), `crates/tools/scenario-core/src/scenario/level.rs` (`Scenario::level_doc`, `Scenario::load_level`), `crates/tools/scenario-core/src/scenario/level_encounters.rs`, `crates/tools/workspace/src/level_item.rs` (the build), `crates/apps/studio/src/app/level_file.rs` (Save and open). Tests: beside each.
 Switch: none.
 
@@ -64,6 +64,23 @@ identity in the editor, so a volume's id is worked out at each save: a row
 equal to one of the map's is that one, then by place. An added volume's
 number is its place.
 
+### Areas of the flags
+
+A netgame flag's area, the hill or the site round it, has no bytes in the
+scenario, so the document has a list of its own:
+
+```toml
+[[area]]
+flag = "+4"
+area = "radius 3 below 0.5 above 1.5"
+```
+
+`flag` is the flag's row id, and `area` is the area as
+`game_markers::Area` writes itself: `radius r`, `box x,y` (half lengths) or
+`path x,y x,y ...`, each with `below` and `above`, or `sphere r`. The list
+is every area the level has. It is left out when they are the map's own,
+and empty when the last of those was taken off.
+
 ### Squads and where they fight
 
 `[encounters]` says what changed of the squads, in the same words:
@@ -117,6 +134,11 @@ applies the document and writes back the lists that differ. A field the
 document does not name stays the map's own. A package's level is built after
 its other items, wherever the manifest lists it, so it can place a tag the
 package adds.
+
+The areas follow the map in the file the build makes, as the record the game
+reads them from
+([gametype-markers.md](../../formats/game-markers/gametype-markers.md#areas-saved-with-a-map),
+`Report::tail`). A record the base has is not carried over.
 
 A decal the document adds, takes off or moves is changed in the structures
 too, which is where the game reads it

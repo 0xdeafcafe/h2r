@@ -190,6 +190,9 @@ pub struct Report {
     /// Items that did nothing, each with its package, place and why
     /// (`bitmap-images` with no art yet).
     pub skipped: Vec<String>,
+    /// What follows the map in its file: the record of its flags' areas
+    /// (`game_markers::record`), when a `level` item gives them.
+    pub tail: Vec<u8>,
 }
 
 /// An asset a package overrides whole, and its hash as that package leaves
@@ -292,6 +295,11 @@ impl Cx<'_> {
     pub(crate) fn pin_snapshot(&mut self, set: TagSet, unpin: Result<MapUnpin, String>) {
         *self.set = set;
         self.state.snapshot_unpin = Some(unpin);
+    }
+
+    /// Give the built map the record `tail` after its end.
+    pub(crate) fn set_tail(&mut self, tail: Vec<u8>) {
+        self.state.report.tail = tail;
     }
 
     pub fn find(&self, key: &TagKey) -> Option<TagId> {
