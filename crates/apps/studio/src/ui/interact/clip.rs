@@ -18,6 +18,7 @@ pub(crate) fn copy_row(ui: &Ui, cells: &[&str]) {
 /// A list that drives its own cursor can move it without changing
 /// Dear ImGui's navigation ID. Tab hands control back to the ring.
 pub(crate) fn copy_cursor_row(ui: &Ui, cells: &[&str], cursor: Option<bool>) {
+    crate::ui::kit::focus::row(ui);
     let io = ui.io();
     if super::with(|s| s.editor_clip_key)
         || !(io.key_ctrl() || io.key_super()) || io.key_shift() || io.key_alt()

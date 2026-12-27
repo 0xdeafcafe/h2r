@@ -184,8 +184,29 @@ impl Touch {
     /// Its menu is asked for: a right click on it, or the menu key or
     /// Shift+F10 while it has the keyboard.
     pub(crate) fn asks_menu(&self, ui: &Ui) -> bool {
-        let clicked = self.hovered && theme::posed().is_none() && ui.is_mouse_clicked(MouseButton::Right);
-        clicked || self.key(ui, Key::Menu) || (ui.io().key_shift() && self.key(ui, Key::F10))
+        self.right_click(ui) || self.menu_key(ui)
+    }
+
+    pub(crate) fn right_click(&self, ui: &Ui) -> bool {
+        self.hovered && theme::posed().is_none() && ui.is_mouse_clicked(MouseButton::Right)
+    }
+
+    pub(crate) fn rect(&self) -> crate::ui::controls::popup_anchor::Rect {
+        crate::ui::controls::popup_anchor::Rect { min: self.min, max: self.max }
+    }
+
+    pub(crate) fn menu_key(&self, ui: &Ui) -> bool {
+        let io = ui.io();
+        let key = if io.key_shift() { Key::F10 } else { Key::Menu };
+        if theme::posed().is_some() || crate::ui::interact::text_active(ui)
+            || io.key_ctrl() || io.key_super() || io.key_alt()
+            || !ui.is_key_pressed_with_repeat(key, false) || !super::focus::owns(ui, self.id)
+        {
+            return false;
+        }
+        // SAFETY: claims the non-repeating key in the current UI context.
+        unsafe { sys::igSetKeyOwner(key as sys::ImGuiKey, self.id, 0) };
+        true
     }
 
     /// The keyboard's ring inside its edge (white on the accent), and the

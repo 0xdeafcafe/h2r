@@ -23,6 +23,7 @@ pub(crate) mod field;
 pub(crate) mod find;
 pub(crate) mod findings;
 pub(crate) mod flat;
+pub(crate) mod focus;
 pub(crate) mod form;
 pub(crate) mod graph;
 pub(crate) mod grid;
@@ -94,3 +95,4 @@ pub(crate) fn end_frame(ui: &Ui) {
     keys::draw(ui);
     menu::end(ui);
 }
+    focus::end(ui);

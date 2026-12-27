@@ -422,6 +422,7 @@ pub(crate) fn window(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) -> 
         sys::igSetNextWindowSize(sys::ImVec2 { x: size[0], y: size[1] }, 1);
     }
     let still = WindowFlags::NO_TITLE_BAR | WindowFlags::NO_RESIZE | WindowFlags::NO_MOVE | WindowFlags::NO_SAVED_SETTINGS;
+    super::focus::before_popup(ui, id);
     theme::push_flat_window();
     let modal = ui.begin_modal_popup_config(id).flags(still | WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE).begin();
     // Inside it when it is open, so what it opens has the plain style.
