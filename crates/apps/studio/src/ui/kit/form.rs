@@ -12,7 +12,7 @@ use super::field::{self, Change};
 use super::icon::{self, Icon};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, RAILS, size, space};
-use super::touch::{Touch, cut_to, end_at, fill, finish, label, line, mid, scroll, text, tight, touch};
+use super::touch::{Touch, cut_to, end_at, fill, finish, label, line, mid, scroll, text, tight, touch, row_drawn, row_light};
 use crate::theme::{self, Paint};
 use crate::ui::controls::popup_anchor::Rect;
 
@@ -212,6 +212,8 @@ impl Property<'_> {
         let mut hit = RowHit::default();
         let avail = ui.content_region_avail()[0];
         let (label_w, w) = form_columns(avail, depth());
+        let row = ui.get_id(self.id).raw();
+        row_light(ui, row, [x, y], x + avail);
         let name = self.lead(ui, label_w - space::ICON, &mut hit);
         ui.set_cursor_screen_pos([x + label_w, y + size::FORM_FIELD]);
         let room = avail - label_w;
@@ -223,6 +225,7 @@ impl Property<'_> {
             self.trail(ui, note_room, &mut hit);
         }
         self.take_value(ui, [x, y], [x + label_w + w, foot], &mut hit);
+        row_drawn(ui, row, [x, y], [x + avail, foot]);
         end_at(ui, [x, foot]);
         hit
     }
@@ -641,7 +644,7 @@ mod tests {
     fn form_columns_keep_the_same_value_edge_at_each_depth() {
         assert_eq!(size::LABEL_W + space::TAB, 108.0);
         assert_eq!(PROPERTY_TRAIL, 16.0);
-        assert_eq!((size::FORM_ROW, size::FORM_FIELD, BAR_W), (22.0, 1.0, 2.0));
+        assert_eq!((size::FORM_ROW, size::FORM_FIELD, BAR_W), (26.0, 3.0, 2.0));
         for n in 0..4 {
             let inset = n as f32 * RAIL;
             let (label, value) = form_columns(648.0 - inset, n);

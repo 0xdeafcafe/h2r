@@ -27,7 +27,7 @@ use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row as list_row;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::size;
-use crate::ui::kit::touch::finish;
+use crate::ui::kit::touch::{finish, row_drawn, row_light};
 use crate::ui::tags::keys;
 
 const ROW_MENU: &str = "##row-menu";
@@ -279,10 +279,15 @@ impl Cx<'_, '_> {
         self.st.drawn_y.push(ui.cursor_screen_pos()[1]);
         let [x, y] = ui.cursor_screen_pos();
         let right = x + ui.content_region_avail()[0];
-        self.field(at, layout, r);
         let list = matches!(r.field.kind, Kind::Block(_));
+        let row = ui.get_id("row").raw();
+        if !list {
+            row_light(ui, row, [x, y], right);
+        }
+        self.field(at, layout, r);
         if !list {
             let bottom = ui.cursor_screen_pos()[1].max(y + size::FIELD);
+            row_drawn(ui, row, [x, y], [right, bottom]);
             // A click reaches the row while another control is held or being
             // typed in: Dear ImGui's plain window hover is off then.
             let over = ui.is_window_hovered_with_flags(WindowHoveredFlags::ALLOW_WHEN_BLOCKED_BY_ACTIVE_ITEM)

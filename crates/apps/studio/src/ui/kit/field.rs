@@ -39,7 +39,7 @@ impl Change {
     }
 
     pub(super) fn edge(self) -> [f32; 4] {
-        self.colour().unwrap_or(t::FIELD_LINE)
+        self.colour().unwrap_or(t::FIELD)
     }
 }
 
@@ -1214,7 +1214,7 @@ mod tests {
         let hot = Well { hover: true, ..rest };
         let off = Well { disabled: true, ..hot };
         let value = FieldBorder::Value(Change::None);
-        assert_eq!(rest.edge(value, false), t::FIELD_LINE);
+        assert_eq!(rest.edge(value, false), t::FIELD, "no line at rest");
         assert_eq!(hot.edge(value, false), HOVER_EDGE);
         assert_eq!(hot.edge(FieldBorder::Search, false), t::LINE);
         assert_eq!(hot.edge(FieldBorder::Search, true), t::LINK);

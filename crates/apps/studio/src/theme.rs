@@ -887,7 +887,7 @@ pub const CONTROL_H_COMPACT: f32 = CONTROL_H;
 /// A list or tree row in the comfortable density. [`row_h`] is the
 /// current density's.
 pub const ROW_H: f32 = crate::ui::kit::tokens::size::ROW;
-/// A field row has a 20 pt well and 2 of spacing.
+/// A field row has a 20 pt well and 6 of spacing.
 pub const FORM_ROW_H: f32 = crate::ui::kit::tokens::size::FORM_ROW;
 /// A row in the compact density.
 pub const ROW_H_COMPACT: f32 = ROW_H;
