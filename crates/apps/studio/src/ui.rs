@@ -204,6 +204,9 @@ pub struct Studio {
     native_entries: Vec<native_menu::Entry>,
     fonts: Fonts,
     pub viewport: ViewportView,
+    /// The pointer is over the World's picture, whether or not there is one
+    /// to draw.
+    over_level: bool,
     show_open_package: bool,
     palette: palette::PaletteUi,
     /// A shell.panel destination: the window to focus, with the frames
@@ -414,6 +417,7 @@ impl Studio {
             native_entries: Vec::new(),
             fonts,
             viewport: ViewportView::new(),
+            over_level: false,
             show_open_package: false,
             palette: Default::default(),
             want_panel: None,
@@ -972,6 +976,7 @@ impl Studio {
                 && !ui.io().want_text_input()
                 && !self.console.keyboard_active()
                 && context != Context::Viewport
+                && !(self.over_level && app.front_page() == crate::app::shell::Page::World)
                 && self.shell.step_out()
             {
                 return;
@@ -1837,6 +1842,7 @@ impl Studio {
     /// "Who draws"); with neither, how the launch stands or why there is no
     /// picture (`PlayUi::overlay`).
     pub(super) fn draw_world_picture(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, shown: WorldPicture, actions: &mut Vec<Action>) {
+        self.over_level = ui.is_window_hovered_with_flags(WindowHoveredFlags::CHILD_WINDOWS);
         let play = &mut self.play;
         play.size_world(ui, app);
         let cancel = !self.popup_was_open

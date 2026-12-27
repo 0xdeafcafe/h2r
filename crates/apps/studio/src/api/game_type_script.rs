@@ -91,7 +91,7 @@ const METHODS: &[MethodDef] = &[
         "Make a quick fix at a place: number fix of rules.at's fixes (the first by default). REFUSED with none there",
         r#"{"line":"integer","col":"integer","fix?":"integer"}"#,
         r#"{"fixed":"string","dirty":"boolean"}"#,
-        "null",
+        r#"{"line":8,"col":24}"#,
     ),
 ];
 

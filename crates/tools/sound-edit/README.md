@@ -13,7 +13,7 @@ by dropping it from the list and reordered by moving it.
 
 - `wave`: [`Wave`], 16-bit interleaved samples; WAV read and write; peaks and levels.
 - `edit`: [`Edit`] (`trim`, `fade_in`, `fade_out`, `gain`, `normalise`, `silence`, `loop_crossfade`), [`render`], and the list operations.
-- `doc`: [`SoundDoc`] (`class`, `edits`, `permutations`, `replace`, `mouth`) and [`Permutation`] (a WAV file with weight, gain, skip fraction, edits and mouth). [`Mouth`] is the game's bytes or keys by shape.
+- `doc`: [`SoundDoc`] (`class`, `edits`, `permutations`, `replace`, `mouth`, `subtitle`) and [`Permutation`] (a WAV file with weight, gain, skip fraction, edits and mouth). [`Mouth`] is the game's bytes or keys by shape.
 - `flac`: a FLAC decoder (RFC 9639, ours): one or two channels, 16-bit or narrower, CRCs checked. [`Wave::from_audio`] takes WAV or FLAC by its first bytes.
 - `tempo`: a beat finder (onset autocorrelation, ours) and snapping to its beats.
 - `loops`: a loop's tail crossfaded over its head (equal power), and repeats for a preview.
