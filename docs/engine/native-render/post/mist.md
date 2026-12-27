@@ -1,6 +1,6 @@
 # Mist: fog as a volume the light falls into
 
-Status: Partial. The frame graph draws the mist of a map made here from its fog document. Not seen in a running game.
+Status: Partial. The frame graph draws the mist of a map made here from its fog document.
 Code: `crates/engine/native-render/src/mist.rs` (`Level`, `Volume`, `shine`, `Mists::apply`), `mist.wgsl` (`cs_shade`, `cs_light`, `cs_gather`, `fs_mist`), `frame_graph.rs` (`Walk::mist`); `crates/extensions/game-render/src/level_mist.rs`; `crates/extensions/level-mist/src/lib.rs` (`LevelMists`, `Shown`).
 Switch: none.
 
@@ -74,7 +74,9 @@ light the mist as they light the level.
 |---|---|
 | Which | the lights the view's ranking drew and the host's own (`FrameScene::lights_of`), and those the renderer makes (`native_glow_lights`). A level's lamp that is not baked is one of them, and is left out of the document's lamps so it does not count twice |
 | Shape | a sphere, or a cone round a projected light's wider side. Its pattern does not show in the mist |
-| Headlights | go as far and as bright as their beams do (`native_lights_glue::drawn_over_tag`) |
+| Headlights | go as far as their beams do, and are brighter than their tags say by the root of what the beams are (`native_lights_glue::drawn_over_tag`): a beam is raised for a road it meets at a graze, and mist is lit the same from any side |
+| How it falls | from 2.5 times its colour at the lamp, by the square of the distance outside a core of a fifth of its reach, to nothing at the reach, and by the mist it came through: `e^(-0.5 x thickness x distance)`, half of what a view through it loses (`lamp_left`, `LAMP_NEAR`, `LAMP_CORE`, `LAMP_LOST`). A beam is bright at its lamp and dies along its way |
+| Ceiling | all the lamps at a place come to at most one and a half times a white light, `L / (1 + brightest / 1.5)`, with their hue kept (`lamps_held`, `LAMP_MOST`). Headlights at the eye do not white out a dark level |
 | In dark mist | a mist's colour is how it looks in its level's light, dark under a moon. A lamp shows in it as in mist half as bright as white, at most five times its colour, and with half of the lamp's own colour (`LAMP_PALE`, `LAMP_GAIN`, `LAMP_WHITE`). The level's baked lamps do the same |
 | Which sixteen | the ones that matter most at the eye, of the level's and the game's together (`Lamp::weight`) |
 | Between two ticks | they stand where the frame had them, as the light they throw on walls does |
