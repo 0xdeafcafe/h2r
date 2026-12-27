@@ -972,7 +972,7 @@ pub const METHODS: &[MethodDef] = &[
         m::SHELL_TABS,
         "The document tabs in order and the one in front (null, with home true, when Home is in front): each tab's id (what doc.* takes), kind, title, the tool it shows in, its editor and `tab` (the tab it opens on: `data` as Tag data, else its kind tab) for a tag, dirty, and its own undo and redo. A tag's tab says whether it is the preview tab (`preview`) and where its edits go (`scope`: `map` for this map only, `all` for every map that uses the tag, null when the map may not write it). A pure read: it syncs nothing and starts nothing (the window's own frame keeps the tabs). `body` is the body the last frame drew under the bar (`page:home`, `scripts`, `cinematics`, `bench` or `dock`; null before any frame). `frame` is the frame's description: the front page's `key` and the `body` it draws, the last frame's body (`drawn`) and whether they `agree`, the `strip` (Home pinned first, World pinned next with a level open), the focus `history` (tab keys, least recent first) and the `mismatches` kept. Each tab answers its stable `key`",
         "{}",
-        r#"{"front":"string|null","home":"boolean","library":"{open,width,scope}","body":"string|null","tool":"string","scope":"string","tabs":"[{doc,key,kind,title,tool,dirty,can_undo,can_redo,front,editor?,tab?,id?,group?,map?,preview?,scope?}]","frame":"{front,body,drawn,agrees,strip:[{key,title,pinned,front}],history,mismatches:{count,kept}}"}"#,
+        r#"{"front":"string|null","home":"boolean","library":"{open,width,scope}","body":"string|null","tool":"string","scope":"string","tabs":"[{doc,key,kind,title,tool,dirty,can_undo,can_redo,front,editor?,tab?,id?,group?,map?,preview?,scope?}]","frame":"{front,body,drawn,agrees,strip:[{key,title,pinned,front}],split,history,mismatches:{count,kept}}"}"#,
         "null",
     ),
     def(
@@ -1009,6 +1009,13 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"doc?":"string (a tab id from shell.tabs)","tab?":"string (the same as doc)","at?":"integer"}"#,
         r#"{"tab":"{doc,...}","front":"string|null","log":"[string]"}"#,
         r#"{"doc":"map"}"#,
+    ),
+    def(
+        m::SHELL_SPLIT,
+        "Two documents at once: stand a page at a side of the document with the page in front beside it, as dragging its tab there does. The front stays: naming the page in front stands the document used last at the other side. With `end`, the page in front has all the room again and the other stays open in its tab. A tag shown as its fields and a Halo 2 level can stand beside another page; the level is its picture as it was last drawn. `split.why` says why the page in front has all the room, once a frame has drawn",
+        r#"{"page?":"string (a key of shell.tabs frame.strip)","side?":"string (left, right, top or foot; right)","end?":"boolean"}"#,
+        r#"{"split":"{page,side,share,why}|null","front":"string"}"#,
+        r#"{"page":"world","side":"left"}"#,
     ),
     def(
         m::SHELL_CLOSE,

@@ -183,6 +183,7 @@ pub(crate) mod shader_users;
 pub mod shared_refs;
 pub mod shortcuts;
 pub mod slug;
+pub mod split;
 pub mod string_ids;
 /// Why a building's call came to nothing.
 pub mod structure {

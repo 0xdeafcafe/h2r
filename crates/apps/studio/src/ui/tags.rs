@@ -15,6 +15,7 @@ use map::FourCC;
 use tags::repo::TagKey;
 
 use crate::app::tag_doc::{Access, TagDoc, TagEntry};
+use crate::app::tag_view::TagView;
 use crate::app::frame::Scope;
 use crate::app::graph::Address;
 use crate::app::tag_tree;
@@ -127,7 +128,7 @@ impl TagsUi {
     /// tag keeps it for the package while the map is open.
     pub(in crate::ui) fn set_scope(&mut self, app: &mut App, key: &TagKey, scope: Scope) {
         let address = Address::tag(key);
-        if let Some(link) = app.frame.chain.cursor.and_then(|i| app.frame.chain.links.get_mut(i))
+        if let Some(link) = app.drawn_link_mut()
             && link.address == address
         {
             link.scope = scope.clone();
@@ -146,7 +147,7 @@ impl TagsUi {
             return;
         };
         let address = Address::tag(key);
-        if let Some(link) = app.frame.chain.cursor.and_then(|i| app.frame.chain.links.get_mut(i))
+        if let Some(link) = app.drawn_link_mut()
             && link.address == address
             && link.scope != *scope
         {
@@ -164,6 +165,49 @@ fn group_text(g: FourCC) -> String {
 /// a pane's scroll is clamped to the last frame's content, which was the
 /// other tab's.
 const RESTORE_FRAMES: u8 = 3;
+
+/// The form of the tag that rests beside the page in front (`app::split`):
+/// what it was left at, and what it draws with. It trades places with the
+/// window's own while that half draws, and for good when it comes to the
+/// front. What the panes, the exports and the scopes keep is the window's.
+#[derive(Default)]
+pub(in crate::ui) struct Resting {
+    form: TagsUi,
+    live: TagView,
+    settings: fields::ViewSettings,
+}
+
+impl Resting {
+    pub(in crate::ui) fn trade(&mut self, st: &mut TagsUi, app: &mut App) {
+        use std::mem::swap;
+        let of = &mut self.form;
+        swap(&mut of.panel, &mut st.panel);
+        swap(&mut of.data_active, &mut st.data_active);
+        swap(&mut of.jump, &mut st.jump);
+        swap(&mut of.beside, &mut st.beside);
+        swap(&mut of.focus, &mut st.focus);
+        swap(&mut of.header, &mut st.header);
+        swap(&mut of.drawn, &mut st.drawn);
+        swap(&mut of.restore, &mut st.restore);
+        swap(&mut of.changes, &mut st.changes);
+        swap(&mut of.found, &mut st.found);
+        #[cfg(feature = "native")]
+        swap(&mut of.bands, &mut st.bands);
+        swap(&mut self.live, &mut app.tag_views.live);
+        let mine = app.tag_fields.take_view();
+        app.tag_fields.put_view(std::mem::replace(&mut self.settings, mine));
+    }
+
+    /// Park its view with the tabs', for when the tag comes to the front.
+    pub(in crate::ui) fn park(&mut self, st: &mut TagsUi, app: &mut App) {
+        self.trade(st, app);
+        st.show_view(app, "");
+        self.trade(st, app);
+        *self = Self::default();
+        // The form in front may go back to a window of another name.
+        st.restore = RESTORE_FRAMES;
+    }
+}
 
 impl TagsUi {
     /// The tag `t` is in front of a page: its view comes back with it, the
@@ -401,7 +445,8 @@ pub(in crate::ui) fn form(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, di
         app.shown_map_name().or_else(|| app.session.map_name()).unwrap_or_default().to_owned(),
         *tag, path.clone(),
     ));
-    if st.focus != focus {
+    // The form that rests goes nowhere: what is asked for is the front's.
+    if st.focus != focus && !app.rests() {
         st.panel.clear_field_focus();
         if let Some((tag, path)) = &want
             && let Ok(field) = tag_api::field_focus(doc, *tag, path)

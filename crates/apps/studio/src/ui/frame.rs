@@ -449,6 +449,7 @@ impl Studio {
         top: f32,
         actions: &mut Vec<Action>,
     ) {
+        self.turn_to_half(ui, app);
         app.sync_bench();
         self.library.follow(app);
         self.frame_keys(ui, app);

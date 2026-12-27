@@ -73,8 +73,10 @@ use crate::ui::kit::drag::{self, Cargo};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::{size, space};
+#[cfg(feature = "native")]
+use crate::ui::kit::card;
 use crate::ui::kit::{bar, feedback, keys};
-use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status, level_drag};
+use crate::ui::shell::{Bars, Cell, Cx, NOT_BESIDE, Pane, Place, Screen, Status, level_drag};
 use crate::ui::{Studio, interact};
 use crate::viewport::GizmoOp;
 #[cfg(not(feature = "native"))]
@@ -392,6 +394,38 @@ impl Screen for World {
 
     fn shows(&self, app: &App, page: Page) -> bool {
         page == Page::World && shows(app)
+    }
+
+    /// Its picture as it was last drawn: the World's camera, its keys and
+    /// the tool in hand are one, and are the page's in front.
+    #[cfg(feature = "native")]
+    fn beside(&self, app: &App, page: Page) -> Result<(), String> {
+        if page != Page::World {
+            return Err(NOT_BESIDE.to_owned());
+        }
+        let front = app.front_page() == Page::World;
+        if app.loaded_halo1().is_some() || app.campaign_evolved_view().is_some() || front && !Studio::world_has(app) {
+            return Err("Only a Halo 2 level can stand beside another page yet".to_owned());
+        }
+        Ok(())
+    }
+
+    #[cfg(not(feature = "native"))]
+    fn beside(&self, _app: &App, page: Page) -> Result<(), String> {
+        Err(if page == Page::World { "The level cannot stand beside another page in the browser yet" } else { NOT_BESIDE }.to_owned())
+    }
+
+    #[cfg(feature = "native")]
+    fn rest(&mut self, cx: &mut Cx<'_, '_>) {
+        let ([x, y], [w, h]) = (cx.ui.cursor_screen_pos(), cx.room);
+        let Some(picture) = cx.studio.play.last_picture(cx.app) else {
+            feedback::empty(cx.ui, "world-rests", Icon::Level, "The level has not been drawn yet", "Press here to go to it", None, cx.room);
+            return;
+        };
+        card::cover(cx.ui, picture, [x, y], [x + w, y + h], [0.5; 2]);
+        let at = [x + space::WORD, y + h - space::WORD];
+        bar::facts(cx.ui, at, w - 2.0 * space::WORD, "As it was last drawn", "");
+        crate::ui::kit::touch::end_at(cx.ui, [x, y + h]);
     }
 
     fn document(&mut self, cx: &mut Cx<'_, '_>) {

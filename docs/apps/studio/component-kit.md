@@ -272,6 +272,7 @@ and shows while Option is held. An empty state's button takes one through
 | Tools of a bar (`bar::tools`) | What does not stand whole in the left end is left out, and an arrow after the rest opens all of it under the bar | | Tab |
 | Strip of tools (`bar::strip`) | What does not stand whole in its height is left out, and an arrow under the rest opens the others beside it. The arrow is lit while one of them is in hand | | Tab |
 | Inset (`pane::inset`) | The pane's 8 points round words and buttons that are not rows | | |
+| Two documents side by side (`Pin::Half`) | A title over each: its cross, or a double click, shows one alone. A part that is only seen is drawn in `keys::seen`, where no key and no button reaches it; it still scrolls | | |
 | Splitter | Double click gives both sides their usual size | Sizes, and catches at usual sizes | Arrows when focused |
 | Graph node | Selects, Shift adds. Double click its title renames it, its picture opens it | Moves the picked ones | Tab goes along the lines, arrows move, F fits, ⇧A adds, Delete |
 | Graph dot | | Joins two nodes; off a joined one, takes the line away; onto nothing, adds a node there | |

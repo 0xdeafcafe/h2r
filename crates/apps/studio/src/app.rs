@@ -246,6 +246,7 @@ pub(crate) mod tag_raw;
 pub mod tag_browse;
 pub(crate) mod edited_map;
 pub mod slug;
+pub mod split;
 pub mod tag_bundle;
 pub mod tag_doc;
 pub mod tag_record;

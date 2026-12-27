@@ -116,6 +116,7 @@ impl Studio {
         self.tags.panel.block_keys = std::mem::replace(&mut self.popup, popup) || self.viewport.modal_active();
         let mut actions = Vec::new();
         self.keys(ui, app, &mut actions);
+        self.turn_to_half(ui, app);
         let page = app.front_page();
         // The Skybox stands in the level to look at its sky.
         if page != Page::Sky {

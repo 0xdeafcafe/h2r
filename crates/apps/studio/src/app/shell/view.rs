@@ -1047,6 +1047,7 @@ impl App {
             "drawn": self.frame.body_drawn,
             "agrees": self.frame.body_drawn.map(|drawn| drawn == body.id()),
             "strip": strip,
+            "split": self.split().map(|s| json!({"page": self.page_key(s.page), "side": s.side.id(), "share": s.share, "why": s.why})),
             "history": history,
             "mismatches": {"count": check.count(), "kept": kept},
         })

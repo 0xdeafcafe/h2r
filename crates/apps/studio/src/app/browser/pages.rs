@@ -53,6 +53,11 @@ pub struct Tabs {
 }
 
 impl Tabs {
+    /// The open tabs that have been in front, least recently first.
+    pub(in crate::app) fn history(&self) -> &[Doc] {
+        &self.history
+    }
+
     pub fn has(&self, doc: Doc) -> bool {
         self.open.iter().any(|t| t.doc == doc)
     }
@@ -114,6 +119,11 @@ impl App {
     /// The open tabs, in order.
     pub fn tabs(&self) -> &[Tab] {
         &self.tabs.open
+    }
+
+    /// The link this tab was left on.
+    pub(in crate::app) fn tab_bench(&self, doc: Doc) -> Option<&Link> {
+        self.tabs.open.iter().find(|t| t.doc == doc)?.link.as_ref()
     }
 
     /// The tab in front.

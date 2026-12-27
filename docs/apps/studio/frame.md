@@ -206,7 +206,8 @@ joins.
 
 ### Pages and focus
 
-The window shows one page at a time. One description names it
+One page is in front at a time, alone or with another at rest beside it
+([Two documents at once](#two-documents-at-once)). One description names it
 (`app/shell/view.rs`): `ui/frame.rs` draws the body it names,
 `ui/shell/doc_tabs.rs` lights its tab, and `shell.tabs` answers it under
 `frame`.
@@ -398,9 +399,51 @@ the newest 32.
 `shell.tabs` answers the description under `frame`: `front` (the page's
 key), `body`, `drawn` (the last frame's), `agrees`, `strip` (each page's
 `key`, `title`, `pinned` and `front`; the Cinematics page also its history's
-`can_undo` and `can_redo`), `history` (tab keys, least recent
+`can_undo` and `can_redo`), `split` (the page that rests, or null), `history` (tab keys, least recent
 first) and `mismatches` (`count` since the start, `kept`). Each tab also
 answers its `key`.
+
+### Two documents at once
+
+A tab dropped at a side of the document splits it (`app/split.rs`,
+`ui/shell/halves.rs`). One half has the page in front, as it is alone. The
+page in the other *rests*: it is drawn, and nothing else.
+
+```
++-- kit.itmc --------------- x +-+-- battle_rifle.weap ------ x +
+| its bar                      | | Press here to work in it     |
+| its form, with the keyboard  | | its form, only seen          |
++------------------------------+-+------------------------------+
+  front: panes, tools, status     rests: scrolls, shows its tips
+```
+
+| Gesture | Does |
+|---|---|
+| Drag a tab to a side, or its menu's **Show at the left**, **right**, **top**, **bottom** | stands it there. The page in front keeps the front: moved itself, the document used last rests at the other side |
+| Press in the half that rests, or its title | its page comes to the front and the other rests where it stood. The press is the page's own: a field pressed is picked |
+| Hold a thing over it for 600 ms | the same, so the drop can go inside |
+| Drag the gap, or the arrows on it | sizes the two; a double click makes them even |
+| The cross over a half | the other page alone. Both tabs stay |
+| **Show alone** on a tab's menu | that page alone |
+
+| Page | In front | At rest |
+|---|---|---|
+| A tag shown as its fields | yes | its form, with its own search, open lists and scroll |
+| A Halo 2 level | yes | the picture as it was last drawn: its camera, keys and tool are one for the window |
+| A level in the browser, a tag's bytes or its kind's page, every other page | has all the room, and the split waits behind it | no; the drop and the menu say why |
+
+The front is the front. `App::front_page`, the chain, the tabs, their history
+and the documents visited are never those of the page that rests. While its
+half draws, `App::drawing` holds its link, and a screen that can rest asks
+`App::drawn_link` for what it draws
+(`Screen::beside`, `Screen::rest`, [screens.md](screens.md#the-trait)). Keys
+and buttons do not reach it (`kit::keys::seen`), the commands it asks for are
+dropped, and its form is a second one that trades places with the window's
+while it draws (`ui::tags::Resting`).
+
+A split ends when a page of it closes. Its pages are kept tabs, so a preview
+does not take one. It is not kept over a restart. `shell.split` is the same
+from the API.
 
 ### Tool pages
 
@@ -987,6 +1030,7 @@ A document tab's right-click menu opens under the tab
 | Tag | **Copy path** (`path.group`), **Show in the Library** |
 | Keep | **Pin** keeps a preview tab; **Unpin** lets the next preview replace it (`App::unpin_doc`) |
 | Place | **Move left**, **Move right**: as a drag along the strip does (`App::move_tab`). Start and the level stay first. A tab opened later goes last |
+| Beside | **Show at the left**, **right**, **top**, **bottom**, **Show alone**: [Two documents at once](#two-documents-at-once). A row that cannot run says why |
 
 The Window menu has **Close others** and **Reopen closed tab** with the same
 keys.

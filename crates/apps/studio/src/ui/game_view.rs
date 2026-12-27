@@ -57,6 +57,8 @@ pub struct GameViewUi {
     pub line: String,
     /// The frame (`rev`, size) the texture holds.
     pub uploaded: Option<(u64, [u32; 2])>,
+    /// The texture that frame is in.
+    last: Option<TextureId>,
     /// The VR section's eye capture (`play::vr::Shot`).
     vr: Option<Texture>,
 }
@@ -422,7 +424,8 @@ impl GameViewUi {
             t.serial = picture.serial();
         }
         self.uploaded = Some((t.rev, [size.0, size.1]));
-        Some(t.id.texture_id())
+        self.last = Some(t.id.texture_id());
+        self.last
     }
 
     /// A surface frame's texture: its pair opened as two textures once
@@ -477,7 +480,14 @@ impl GameViewUi {
         }
         let s = self.surface.as_ref()?;
         self.uploaded = Some((frame.rev, [frame.width, frame.height]));
-        Some(s.ids[surface.slot].texture_id())
+        self.last = Some(s.ids[surface.slot].texture_id());
+        self.last
+    }
+
+    /// The frame it drew last and its size, while its texture is there: for
+    /// a page that shows the picture as it was and asks for no more.
+    pub(super) fn last_picture(&self) -> Option<(TextureId, [u32; 2])> {
+        self.last.zip(self.uploaded.map(|(_, size)| size))
     }
 }
 

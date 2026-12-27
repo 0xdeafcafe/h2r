@@ -78,6 +78,18 @@ pub(crate) fn carry(ui: &Ui, on: &Touch, make: impl FnOnce() -> Carried) {
     }
 }
 
+/// What is carried, out of the way of parts that are only seen
+/// ([`super::keys::seen`]), until [`pick_up`].
+pub(super) struct Down(Option<Live>);
+
+pub(super) fn set_down() -> Down {
+    Down(LIVE.with(|l| l.borrow_mut().take()))
+}
+
+pub(super) fn pick_up(down: Down) {
+    LIVE.with(|l| *l.borrow_mut() = down.0);
+}
+
 /// Whether something is carried.
 pub(crate) fn carrying() -> bool {
     LIVE.with(|l| l.borrow().is_some())

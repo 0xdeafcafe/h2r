@@ -175,6 +175,7 @@ pub mod method {
     pub const SHELL_TABS: &str = "shell.tabs";
     pub const SHELL_OPEN: &str = "shell.open";
     pub const SHELL_FOCUS: &str = "shell.focus";
+    pub const SHELL_SPLIT: &str = "shell.split";
     pub const SHELL_CLOSE: &str = "shell.close";
     pub const SHELL_FRONT: &str = "shell.front";
     // What each panel shows before its content
