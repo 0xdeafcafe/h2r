@@ -218,8 +218,8 @@ fn a_settled_window_asks_for_no_redraw() {
     let mut app = App::new();
     h.frames(&mut app, 30).unwrap();
     assert_eq!(h.studio.busy(), None, "a still window idles");
-    // Onto a menu's title: its hover fill eases in.
-    let (button, at) = h.scene.find("##menu-row>###menus-head-3").unwrap();
+    // Onto a tool of the bar: its hover fill eases in.
+    let (button, at) = h.scene.find("##bar-new").unwrap();
     assert!(button[2] > button[0]);
     h.mouse(at, false);
     h.frames(&mut app, 1).unwrap();

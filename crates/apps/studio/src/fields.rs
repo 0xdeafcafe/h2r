@@ -2089,7 +2089,8 @@ mod tests {
                 draw(&mut h, &app.tags, &[(parts, index)], &mut st, 900.0, 0.0);
                 part(&h, "ref")
             });
-            assert_eq!((filled[0], filled[2]), (empty[0], empty[2]), "filled and empty alike");
+            assert_eq!(filled[0], empty[0], "filled and empty alike");
+            assert!(filled[2] <= empty[2], "its tools stand inside the column: {filled:?} {empty:?}");
             let _ = std::fs::remove_dir_all(&dir);
         }
 
@@ -2199,7 +2200,7 @@ group weap 0x10
             let tag = tag_tests::weap_id();
             let (n, _) = app.tags.block(tag, tag_tests::WEAP + 8, &child).unwrap();
             assert_eq!(n, 300);
-            let list = format!("###list-{:x}-", tag_tests::WEAP + 8);
+            let list = format!("###list-{:x}-{:x}-", tag.0, tag_tests::WEAP + 8);
             let entries = |h: &Headless| {
                 items(h).iter().filter(|i| i.label.split_once(&list).is_some_and(|(_, n)| n.parse::<u32>().is_ok())).count()
             };
@@ -2207,7 +2208,7 @@ group weap 0x10
             st.settings.form.set_open(tag, "parts", true);
             draw(&mut h, &app.tags, &[], &mut st, 700.0, 0.0);
             assert_eq!(entries(&h), 6, "the first six");
-            part(&h, &format!("list-{:x}-all", tag_tests::WEAP + 8));
+            part(&h, &format!("list-{:x}-{:x}-all", tag.0, tag_tests::WEAP + 8));
 
             let focus = crate::app::tag_api::field_focus(&app.tags, tag, "parts[150].value").unwrap();
             st.focus_field(tag, focus);

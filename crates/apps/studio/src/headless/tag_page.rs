@@ -609,13 +609,17 @@ fn a_controller_flies_the_preview() {
     assert_eq!(app.model_view.state.orbit, was);
 
     give(Has::Studio);
+    h.frames(&mut app, 3).unwrap();
+    let turned = app.model_view.state.orbit;
+    assert!(turned.yaw < was.yaw, "the right stick looks to the right");
+    let from = turned.held.expect("a stick holds the view");
     h.stick(Key::GamepadLStickUp, 1.0);
     h.stick(Key::GamepadR2, 1.0);
     h.frames(&mut app, 6).unwrap();
     let now = app.model_view.state.orbit;
-    assert!(now.yaw < was.yaw, "the right stick looks to the right");
-    assert!(now.zoom < was.zoom, "the left goes nearer");
-    assert!(now.moved[2] > was.moved[2], "the right trigger slides the view upwards");
+    let to = now.held.expect("and goes on holding it");
+    assert!(to.distance < from.distance, "the left goes nearer");
+    assert!(to.target[2] > from.target[2], "the right trigger slides the view upwards");
     assert_eq!(now.on, was.on, "sliding keeps the box the view frames");
     let shots = super::frame_shots::out_dir();
     let _ = std::fs::create_dir_all(&shots);

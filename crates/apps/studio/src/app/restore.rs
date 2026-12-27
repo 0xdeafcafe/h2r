@@ -1134,7 +1134,7 @@ mod tests {
 
         std::fs::write(data.path().join("studio").join(SESSION), b"[1, 2]").unwrap();
         let app = ordinary_start(data.path());
-        assert!(!app.continue_check().unwrap().ok(), "a session that is not an object");
+        assert!(app.continue_check().is_none(), "one that cannot be read is nothing to carry on with");
     }
 
     #[test]

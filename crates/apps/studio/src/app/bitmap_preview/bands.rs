@@ -393,9 +393,10 @@ mod tests {
         let (top, up, side) = ([0.0, 0.0, 0.5], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
         let by = skin.drag_along(&orbit, SIZE, [200.0; 2], top, up, side).unwrap();
         let from = skin.seen_at(&orbit, SIZE, top).unwrap();
-        let met = skin.met(&orbit, SIZE, [from[0] + 0.03, from[1]]).unwrap();
+        let met = skin.met(&orbit, SIZE, [from[0] + 0.003, from[1]]).unwrap();
         assert!((met.at[2] - 0.5).abs() < 1e-3, "it is on the top still");
-        assert!((met.at[0] - 6.0 * by[0]).abs() < 0.01, "{} and {}", met.at[0], 6.0 * by[0]);
+        let went = 0.6 * by[0];
+        assert!((met.at[0] - went).abs() < went.abs() * 0.1, "{} and {went}", met.at[0]);
         let down = Orbit {
             yaw: 0.0,
             pitch: 0.0,

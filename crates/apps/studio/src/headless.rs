@@ -2350,7 +2350,7 @@ mod tests {
         let drawn = |h: &Headless| -> Vec<String> {
             h.studio.tags.panel.drawn.iter().map(|d| d.path.clone()).collect()
         };
-        let list = format!("list-{:x}", tag_tests::WEAP + 8);
+        let list = format!("list-{:x}-{:x}", tag_tests::weap_id().0, tag_tests::WEAP + 8);
         let part = |id: &str| format!("###{list}{id}");
         let tool = |n: u32| format!("##{list}-tool-{n}");
         assert!(!drawn(&h).iter().any(|p| p.starts_with("parts[")), "folded at first");
@@ -2472,7 +2472,7 @@ mod tests {
         };
         let original = values(&app);
         assert!(original.is_array(), "{original:?}");
-        h.step(&mut app, &click(&format!("list-{:x}-tool-6", tag_tests::WEAP + 8))).unwrap();
+        h.step(&mut app, &click(&format!("list-{:x}-{:x}-tool-6", tag_tests::weap_id().0, tag_tests::WEAP + 8))).unwrap();
         assert_eq!(values(&app).as_array().unwrap().len(), 1);
         app.dispatch(Action::Undo);
         h.frames(&mut app, 2).unwrap();

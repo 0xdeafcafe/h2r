@@ -413,8 +413,11 @@ pub(super) fn seen(shape: Shape, bounds: ([f32; 3], [f32; 3]), turn: [f32; 2], n
     } else {
         turn
     };
-    let mut camera = framing::fit(bounds, &[], angle, size, 0.10);
+    // Fitted as it first stands, so turning it does not bring it nearer.
+    let first = if shape == Shape::Quad { angle } else { <[f32; 2]>::from(shape.view()) };
+    let mut camera = framing::fit(bounds, &[], first, size, 0.10);
     camera.exact = None;
+    [camera.yaw, camera.pitch] = angle;
     let minimum = framing::corners(bounds).into_iter().map(|p| {
         (0..3).map(|i| (camera.target[i] - p[i]) * camera.forward()[i]).sum::<f32>()
     }).fold(0.0, f32::max);
