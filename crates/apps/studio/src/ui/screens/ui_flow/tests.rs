@@ -23,7 +23,8 @@ fn it_starts_at_the_main_menu_with_the_rest_folded() {
     assert!(flow.sheet.node(node(&flow, "game:6")).is_some_and(|n| n.ports.len() > 4));
     assert!(flow.sheet.node(node(&flow, "game:12")).is_none(), "in an area that is folded");
     assert!(flow.sheet.nodes.iter().any(|n| n.name == "Campaign" && matches!(what(n.id), What::Area(_))));
-    assert!(flow.sheet.nodes.iter().any(|n| n.name == "Nothing opens these"));
+    let unopened = flow.sheet.groups.iter().find(|(a, _)| AREAS[*a].1 == "Nothing opens these").unwrap();
+    assert!(unopened.1.iter().all(|n| flow.sheet.node(*n).is_some_and(|n| n.picture)) && unopened.1.len() > 10, "a group of its own, each with its picture");
     // Every line ends on a node that is there.
     for w in flow.sheet.wires() {
         assert!(flow.sheet.node(w.to.node).is_some() && flow.sheet.port(w.from).is_some());
@@ -52,9 +53,13 @@ fn a_line_goes_only_where_the_button_can_be_sent() {
         let link = flow.graph.out(at).find(|(_, l)| l.port() == port).unwrap().0;
         flow.sheet.end(link).unwrap()
     };
-    let ours = out("forge.object-actions", "action.3");
+    let ours = out("forge.menu", "waves");
     assert!(may(&flow.graph, &flow.sheet, ours, into("forge.settings")).is_ok_and(|(_, to)| to == "forge.settings"));
     assert!(may(&flow.graph, &flow.sheet, ours, into("game:6")).is_err_and(|why| why.contains("the game's")));
+    assert!(may(&flow.graph, &flow.sheet, ours, into("mods")).is_err_and(|why| why.contains("a page of Forge")));
+    // A row of ours on a screen of the game, and each branch of it.
+    assert!(may(&flow.graph, &flow.sheet, out("game:186", "coop:guest"), into("coop")).is_ok());
+    assert!(may(&flow.graph, &flow.sheet, out("game:6", "theater"), into("video")).is_ok());
     let game = out("game:6", "row.0");
     assert!(may(&flow.graph, &flow.sheet, game, into("account")).is_err_and(|why| why.contains("No tag holds it")));
 }

@@ -13,6 +13,10 @@
 //! file changed on disk shows: taken when its screen has no unsaved
 //! edits, else named, and what Revert puts back from then on.
 //!
+//! `content/ui/links.yaml`, where the buttons go that are on a screen with
+//! no file, is kept as a doc of its own by the name [`SHARED`]: it is
+//! edited, undone, saved and read again as a screen's is.
+//!
 //! Everything this module needs of `ui_kit::data` is in the few calls at
 //! the top ([`with_docs`], [`baked`], [`parse`], [`to_yaml`]).
 
@@ -23,6 +27,7 @@ use std::time::{Duration, SystemTime};
 use hostfs::{self as fs, PathExt};
 use timeline::host_clock::Instant;
 
+pub use crate::app::screen_kit::ui_kit::data::links::SHARED;
 use crate::app::screen_kit::ui_kit::data::{self, ScreenDoc};
 use crate::app::screen_kit::ui_kit::view::{Kind, Widget};
 
@@ -39,6 +44,9 @@ pub fn with_docs<R>(docs: &Docs, f: impl FnOnce() -> R) -> R {
 
 /// Screen `screen`'s doc as the build baked it.
 fn baked(screen: &str) -> Result<ScreenDoc, String> {
+    if screen == SHARED {
+        return parse(screen, &data::docs::installed().links);
+    }
     data::baked(screen)
         .map(|d| (*d).clone())
         .ok_or_else(|| format!("{screen}: the screen has no doc"))
@@ -46,15 +54,29 @@ fn baked(screen: &str) -> Result<ScreenDoc, String> {
 
 /// Screen `screen`'s doc from its file's text.
 fn parse(screen: &str, text: &str) -> Result<ScreenDoc, String> {
+    if screen == SHARED {
+        return data::links::parse_shared(text).map(|all| data::links::doc_of(&all)).map_err(|e| e.to_string());
+    }
     ScreenDoc::parse(screen, text, data::design()).map_err(|e| e.to_string())
 }
 
 fn to_yaml(doc: &ScreenDoc) -> String {
+    if doc.screen == SHARED {
+        return data::links::shared_to_yaml(&data::links::shared_of(doc));
+    }
     data::to_yaml(doc)
 }
 
 /// Where the checkout keeps our screens' files.
 pub const SCREENS_DIR: &str = "content/ui/screens";
+
+/// Where the buttons go that are on a screen with no file.
+pub const LINKS_FILE: &str = "content/ui/links.yaml";
+
+/// Screen `screen`'s file as the checkout names it.
+pub fn path_of(screen: &str) -> String {
+    if screen == SHARED { LINKS_FILE.to_owned() } else { format!("{SCREENS_DIR}/{screen}.yaml") }
+}
 
 /// The package's appended images, beside the screen sources.
 pub const ART_DIR: &str = "content/ui/art";
@@ -64,7 +86,7 @@ pub const UI_MANIFEST: &str = "content/ui/package.toml";
 
 /// Screen `screen`'s file in `checkout`.
 pub fn file_of(checkout: &Path, screen: &str) -> PathBuf {
-    checkout.join(SCREENS_DIR).join(format!("{screen}.yaml"))
+    checkout.join(path_of(screen))
 }
 
 /// The checkout the editor was started from: the first folder at or
@@ -102,7 +124,7 @@ fn in_manifest(checkout: &Path, screens: &[String]) -> Result<(), String> {
     let manifest = content::package::Manifest::from_toml(&manifest)
         .map_err(|e| format!("{}: {e}", manifest_path.display()))?;
     for screen in screens {
-        let source = format!("screens/{screen}.yaml");
+        let source = path_of(screen).trim_start_matches("content/ui/").to_owned();
         if !manifest.items.iter().any(|item| {
             item.kind == content::package::Kind::Screens && item.inputs.contains(&source)
         }) {

@@ -1,7 +1,7 @@
 # Menu flow
 
 Status: Built.
-Code: `crates/apps/studio/src/app/ui_flow.rs` (the graph), `crates/apps/studio/src/app/ui_flow/game.flow` and `crates/apps/studio/src/app/ui_flow/ours.flow` (the links that were read), `crates/apps/studio/src/app/ui_flow/sites.rs` (the links in a screen's file), `crates/apps/studio/src/app/ui_flow/paths.rs`, `crates/apps/studio/src/app/ui_flow/check.rs`, `crates/apps/studio/src/app/ui_flow/layout.rs`, `crates/apps/studio/src/ui/screens/ui_flow/mod.rs` (`FlowView`), `crates/apps/studio/src/api/ui_flow.rs` (`flow.*`).
+Code: `crates/apps/studio/src/app/ui_flow.rs` (the graph), `crates/apps/studio/src/app/ui_flow/game.flow` and `crates/apps/studio/src/app/ui_flow/ours.flow` (the links that were read), `crates/apps/studio/src/app/ui_flow/sites.rs` (the links in the files), `crates/apps/studio/src/app/ui_flow/paths.rs`, `crates/apps/studio/src/app/ui_flow/check.rs`, `crates/apps/studio/src/app/ui_flow/layout.rs`, `crates/apps/studio/src/ui/screens/ui_flow/mod.rs` (`FlowView`), `crates/apps/studio/src/api/ui_flow.rs` (`flow.*`).
 Switch: none.
 
 Flow is the first view of the menus' workspace: every screen of the game and
@@ -28,7 +28,7 @@ has read is an open end, drawn as a hollow red dot and counted.
 | Game's code | Grey | `game.flow`, with the instruction's address |
 | Tag | Green | `game.flow`, with the tag's field |
 | Our Rust | Gold | `ours.flow`, with the file and a line of it |
-| Screen's file | Blue | The `open:` of the screen's own file, as it is edited |
+| Screen's file | Blue | The `links:` and `open:` of the screen's own file, and `content/ui/links.yaml` for a button of ours on a screen with none, as they are edited |
 | Assumed | Grey, broken | `game.flow`, with why it is assumed |
 
 How the game's own were read is in
@@ -36,6 +36,9 @@ How the game's own were read is in
 the code, not pressed in a running game. A test holds every line of
 `ours.flow` against the file it names, so a link whose code moved fails the
 test until it is read again.
+
+A button that opens one screen or another by a condition has a line for each:
+**Co-op Campaign** and **Co-op Campaign (guest)**.
 
 A button that does something where it is, and one that only goes back, has no
 line. A screen where B goes back has a dim **B Back** dot; its line would go to
@@ -45,12 +48,15 @@ whatever opened it.
 
 - An area is a frame round its screens. Areas lie from left to right by how
   many presses they are from the start of the game, and so do the screens in
-  one. The map starts with Start and Main menu open and every other area
-  folded into one node.
+  one. The map starts with Start, Main menu and Nothing opens these open and
+  every other area folded into one node.
 - A double press on a folded area unfolds it, and one on a frame's title folds
   it. **Unfold** opens the whole map.
 - **Nothing opens these** holds the screens no start, press or moment of the
-  game leads to. Samples have an area of their own: they show the kit's parts.
+  game leads to, each with its picture, under the start. Samples have an area
+  of their own: they show the kit's parts.
+- A page that Rust draws with no file (Video, Voice, the pause menu's Game
+  Setup) is a node with no picture, and says so.
 - A node's picture is the screen's real one, asked for while the node is in
   sight. The pointer over it shows it large.
 - A node can be dragged. **Tidy** puts it back.
@@ -70,26 +76,35 @@ Pick one screen, then another with Shift. The way with the fewest presses is
 lit and its names stand over the map; Properties lists the others, the
 shortest first, with every press of the one that is on. **Walk it** plays the
 way in the workspace's preview, each screen with its own opening and closing.
+
 A way goes through a screen once. B back to a screen that opened it is a step
 too, when no button goes there. A search that finds more than it lists says so
 (`paths::between`).
 
 ## Sending a button elsewhere
 
-A line that a screen's file holds can be dragged from its dot to another
-screen of ours. Let go over nothing, or press **Send it elsewhere** in
-Properties, and a list of the screens it can go to opens; its first row makes a
-new screen by the title that is typed. The edit is a step of Undo and is saved
-in `content/ui/screens/<name>.yaml` (`EditAction::SetOpen`). A new screen is
-written at once (`made::make`), and Undo takes back the link to it, not the
-file.
+A line that a file holds can be dragged from its dot to another screen of
+ours. Let go over nothing, or press **Send it elsewhere** in Properties, and a
+list of the screens it can go to opens. The edit is a step of Undo and is saved
+in the screen's file, or in `content/ui/links.yaml` (`EditAction::SetOpen`).
+Undo and Save are of the link while it was the last edit, whichever screen is
+shown (`App::ui_sink`).
 
 | Link | Can it be sent elsewhere |
 |---|---|
-| A row's, card's, floating action's or Forge property's `open:` | Yes. A Forge property goes to a Forge page only |
+| An entry of `links:`, and each condition of it | Yes, to a screen the game can open from there ([ui-screens.md](../../../extensions/game/ui-screens.md#links)). Another says what it needs |
+| A settings row's `open:` | Yes, to a menu with a file |
+| The object menu's `open:` | Yes, between its two pages |
+| A sample's, or a made screen's | Yes, to any screen of ours |
+| A Forge property's | No: its page shows that property alone |
 | `picker`, `keyboard` and `act` | No: Rust does them by those names |
-| What our Rust opens | No: Properties names the file |
-| The game's | No: the game's code names the screen, and no tag holds it |
+| What our Rust opens | No: Properties says why, and names the file |
+| The game's | No: the game's code names the screen, and no tag holds it. [ui-game-buttons.md](../../../extensions/game/ui-game-buttons.md) is a design for it |
+
+The list's first row makes a new screen by the title that is typed. The game
+has no code for one, so only samples and other made screens can open it. It is
+written at once (`made::make`), and Undo takes back the link to it, not the
+file.
 
 ## Checks
 

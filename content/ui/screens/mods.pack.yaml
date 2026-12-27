@@ -20,6 +20,8 @@ states:
     focus: 1
   empty-pack:
     focus: 0
+links:
+  map: { text: "A map", open: mods.detail }
 widgets:
   title:
     component: title

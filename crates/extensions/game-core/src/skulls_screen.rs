@@ -65,6 +65,7 @@ use crate::skulls;
 use crate::skulls_menu::{self, SkullsScreen};
 use crate::ui_kit::input::OpenerGuard;
 use crate::ui_kit::lifecycle;
+use crate::ui_kit::links::Link;
 use crate::ui_watch;
 use guest_layout::entry::{Cx, EntryError, EntryFuture, GuestCall, Ret};
 use guest_layout::memory::MemFault;
@@ -79,6 +80,8 @@ pub const GUEST_CALLS: &[u32] = &[
 
 /// The screen id `Open` rows and the loader registry know it by.
 pub const SCREEN: &str = "skulls";
+/// Select Difficulty's difficulties.
+pub const DIFFICULTY_LINK: Link = Link::new("game:12", "difficulty");
 /// The difficulty list handler's vtable (`0x2c9c12` stores it): the kept
 /// list is checked against it before its press is run.
 pub const DIFFICULTY_LIST_VTABLE: u32 = 0x0045_d688;
@@ -841,7 +844,7 @@ fn row_chosen(c: &mut Call, page: &DifficultyPage, seen: &AtomicBool) -> Result<
     if !seen.swap(true, Ordering::Relaxed) {
         logging::info!(target: "skulls_page", "difficulty chosen; the Skulls page comes first");
     }
-    let Some(loader) = list_class::loader_of(SCREEN) else {
+    let Some(loader) = DIFFICULTY_LINK.loader() else {
         logging::info!(target: "skulls_page", "its list class is off; starting as retail");
         page.flow.done();
         return Ok(Flow::Continue);

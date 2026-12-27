@@ -66,6 +66,7 @@ use crate::skull_sets::{Choice, Sets};
 use crate::skulls::{self, ABOUT, COUNT, SKULLS, State, TOTAL};
 use crate::ui::{Chosen, LABEL_SLOT};
 use crate::ui_kit::input::Prompt;
+use crate::ui_kit::links::Link;
 use crate::ui_kit::picker::Pick;
 
 /// The difficulty list's array name (`0x45d6e0`, "difficulty list").
@@ -123,6 +124,9 @@ pub const PLAY_FOOTER_ID: u32 = SKULLS_ID_BASE + 0x20;
 pub const PLAY_PROMPT: &str = "\u{e100} PLAY  \u{e101} BACK";
 pub const START_TITLE: &str = "REVIEW MISSION";
 pub const REVIEW: &str = "Review Mission";
+/// The page's two buttons that lead on.
+pub const REVIEW_LINK: Link = Link::new(crate::skulls_screen::SCREEN, "review");
+pub const SANDBOX_LINK: Link = Link::new(crate::skulls_screen::SCREEN, "sandbox");
 pub const REVIEW_PROMPT: &str = "\u{e100} SELECT  \u{e101} BACK";
 pub const REVIEW_DESCRIPTION: &str = "Check your mission, rally point, difficulty, skulls and sandbox before you play.";
 pub const START: &str = "Start Level";
@@ -942,8 +946,8 @@ impl Rows for SkullsScreen {
     fn press(&self, row: i16) -> Chosen {
         if self.mode() == Mode::Campaign {
             match self.page_row(row) {
-                Some(PageRow::Review) => return Chosen::Push(crate::skulls_screen::start::SCREEN),
-                Some(PageRow::Sandbox) => return Chosen::Push(crate::h1_options::CAMPAIGN_SCREEN),
+                Some(PageRow::Review) => return Chosen::Push(REVIEW_LINK.to()),
+                Some(PageRow::Sandbox) => return Chosen::Push(SANDBOX_LINK.to()),
                 Some(PageRow::Start) => return Chosen::Act,
                 // However many sets there are, a list to pick from.
                 Some(PageRow::Set) => {

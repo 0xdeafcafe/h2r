@@ -34,6 +34,7 @@ use super::game_setup::game_type::Lens;
 use super::scripts::nav::Key as ScriptKey;
 use super::shader_override::Key as ShaderKey;
 use super::string_drafts::{DraftFilter, DraftGroup};
+use super::ui_screens::edit::ours::SHARED;
 use super::{Action, Answer, App, Doc, SaveTarget, ToolKind, Unsaved};
 
 /// Why the list cannot save a shader override's draft, and what does: it
@@ -429,7 +430,7 @@ impl App {
             .into_iter()
             .map(|screen| {
                 PendingEdit::Draft(Draft {
-                    label: format!("UI screen · {screen}.yaml"),
+                    label: if screen == SHARED { "Where buttons go · links.yaml".to_owned() } else { format!("UI screen · {screen}.yaml") },
                     page: Some(self.doc_key(Doc::Ui)),
                     item: Item::UiScreen { screen },
                 })
@@ -974,6 +975,11 @@ impl App {
             Item::Tab(_) | Item::Vr => {}
             // The UI Screens tab on the screen, its first state unless it
             // is shown already.
+            Item::UiScreen { screen } if screen == SHARED => {
+                self.dispatch(super::Action::Menus(super::menus::MenusAction::View(super::menus::View::Flow)));
+                self.bring_tool_forward(ToolKind::UiScreens);
+                return Ok(());
+            }
             Item::UiScreen { screen } => {
                 let shown = matches!(&self.ui_screens.pick, Some(super::Pick::Native { screen: s, .. }) if s == screen);
                 if !shown {

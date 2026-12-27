@@ -50,6 +50,7 @@ use runtime::guest::Permissions;
 use crate::coop_probe::{self, Arm, Want};
 use crate::list_class::{Action, ListClass, Rows};
 use crate::ui::Chosen;
+use crate::ui_kit::links::Link;
 
 pub const GUEST_CALLS: &[u32] = &[
     points::LOBBY_START_STATE.base,
@@ -65,6 +66,11 @@ pub const GUEST_CALLS: &[u32] = &[
 pub const SCREEN: &str = "coop";
 pub const FRIENDS: &str = "coop.friends";
 pub const JOIN: &str = "coop.join";
+/// The Live menu's Co-op Campaign: another screen for a [`GUEST`].
+pub const COOP_LINK: Link = Link::new("game:186", "coop").when(&[GUEST]);
+/// In someone else's co-op party.
+pub const GUEST: &str = "guest";
+pub const INVITE_LINK: Link = Link::new(SCREEN, "invite");
 /// The feature id of the screens and texts (`H2_FEATURES=-coop-screens`).
 pub const FEATURE: &str = "coop-screens";
 
@@ -947,7 +953,7 @@ impl Lobby {
         {
             let mut i = self.lock();
             if matches!(i.role, Role::Guest(_)) {
-                return JOIN;
+                return COOP_LINK.to_when(Some(GUEST));
             }
             if i.role != Role::Host {
                 i.role = Role::Host;
@@ -955,7 +961,7 @@ impl Lobby {
             }
         }
         self.publish();
-        SCREEN
+        COOP_LINK.to()
     }
     /// Another Live menu row: no longer hosting a co-op campaign.
     pub fn leave(&self) {
@@ -1761,7 +1767,7 @@ impl Rows for HostRows {
         match row {
             ROW_LEVEL => Chosen::Stepped(l.step_level()),
             ROW_DIFFICULTY => Chosen::Stepped(l.step_difficulty()),
-            ROW_INVITE => Chosen::Open(FRIENDS),
+            ROW_INVITE => Chosen::Open(INVITE_LINK.to()),
             ROW_START => match l.checks().blocker() {
                 None => Chosen::Act,
                 Some(b) => Chosen::Stepped(format!("coop-live: not ready: {b}")),

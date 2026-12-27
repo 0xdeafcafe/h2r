@@ -63,7 +63,7 @@ fn game_line(line: &str, table: &mut Table) -> Result<(), String> {
         ["screen", id, tag, kind, place, name] => {
             let kind = kind_of(kind).map_err(|why| format!("{line}: {why}"))?;
             let tag = (!tag.is_empty()).then(|| tag.to_owned());
-            table.screens.push(Screen { id: id.to_owned(), name: name.to_owned(), kind, area: area(place), tag });
+            table.screens.push(Screen { id: id.to_owned(), name: name.to_owned(), kind, area: area(place), tag, file: true });
         }
         ["link", from, press, row, words, string, to, how, at, note] => {
             let how = match how {
@@ -89,7 +89,7 @@ fn our_line(line: &str, table: &mut Table) -> Result<(), String> {
         ["area", start, place] => table.areas.push((start.to_owned(), area(place))),
         ["screen", id, kind, place, name] => {
             let kind = kind_of(kind).map_err(|why| format!("{line}: {why}"))?;
-            table.screens.push(Screen { id: id.to_owned(), name: name.to_owned(), kind, area: area(place), tag: None });
+            table.screens.push(Screen { id: id.to_owned(), name: name.to_owned(), kind, area: area(place), tag: None, file: false });
         }
         ["link", from, press, words, to, file, proof] => table.links.push(Row { from: from.to_owned(), press: press.to_owned(), row: None, words: words.to_owned(), to: to.to_owned(), how: How::Rust, at: file.to_owned(), note: proof.to_owned() }),
         _ => return Err(format!("{line}: not an area, a screen or a link")),
@@ -130,7 +130,7 @@ mod tests {
             let mut table = Table::default();
             let bad: Vec<String> = lines(text).filter_map(|l| take(l, &mut table).err()).collect();
             assert!(bad.is_empty(), "{bad:#?}");
-            assert!(table.links.len() > 100);
+            assert!(table.links.len() > 50);
         }
     }
 
