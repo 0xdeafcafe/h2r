@@ -1,8 +1,8 @@
 # The World
 
 Status: Partly built. The frame, the Level pane, Select, Move, Rotate, Scale,
-Place, Path, Volume, Ground, Paint, Water, Sky, Light and Geometry are in; Water has no
-pane yet, and those of Sky and Light show the older lists. [What each tool adds](../screens.md#the-worlds-tools)
+Place, Path, Volume, Ground, Paint, Water, Sky, Light and Geometry are in; the panes
+of Sky and Light show the older lists. [What each tool adds](../screens.md#the-worlds-tools)
 is where the next one goes.
 Code: `crates/apps/studio/src/ui/screens/world/` (`World`, `hand::Hand`), `crates/apps/studio/src/app/world_tool.rs` (`WorldTool`), `crates/apps/studio/src/viewport.rs` (`ViewportView`).
 Switch: none.
@@ -158,10 +158,11 @@ The facts line says what is under the pointer.
 
 ### Water
 
-**Sheet** draws a flat sheet; **Fill the ground** fills every low place to a
-height; **Stream** follows a path. Corners drag, a double click on an edge
+**Sheet** draws a flat sheet; **Fill the ground** fills the hollow that is
+pressed; **Stream** follows a path. Corners drag, a double click on an edge
 adds one, Delete takes it away. The arrow in the middle is the height. Looks
-are pictures.
+are pictures. **All low ground** in the pane is one height for the whole map.
+Its parts: [the Water tool](../water-and-sky.md#the-water-tool).
 
 ### Sky and air
 
@@ -234,7 +235,7 @@ Xbox, or the level is over it.
 | Picking, moving | `world.pick`, `world.move`, `scenario.select`, `scenario.set`, `scenario.group` |
 | Placing | `palettes.list`, `place.scatter`, `path.tool`, `path.add`, `volume.add` |
 | Ground, paint | `terrain.state`, `terrain.do`, `terrain.look`, `terrain.tool`; `palettes.list` and `place.scatter` for things |
-| Water | `water.tool`, `water.add`, `water.set`, `water.looks` |
+| Water | `level_water.state`, `level_water.do`; `water.tool`, `water.add`, `water.set`, `water.looks` for water placed on a level of the disc |
 | Sky | `sky.list`, `sky.set`, `env.set`, `env.sun`, `clouds.set` |
 | Light | `light.list`, `light.edit`, `light.place`, `lighting.bake`, `world.lighting` |
 | Geometry | `bsp.whole.build`, `bsp.whole.op`, `bsp.whole.shape`, `bsp.whole.drag`, `bsp.whole.paint`, `bsp.whole.check`, `bsp.mesh.snip`, `bsp.mesh.save` |

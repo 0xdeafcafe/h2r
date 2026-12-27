@@ -20,6 +20,7 @@ mod place;
 mod properties;
 mod squads;
 mod structures;
+mod swatch;
 pub(super) mod view;
 mod water;
 

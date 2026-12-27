@@ -1,0 +1,137 @@
+//! The Water tool on the invented map with ground of its own
+//! (docs/apps/studio/water-and-sky.md, "The Water tool").
+
+use ground_edit::Op as GroundOp;
+use ground_edit::brush::{Brush, Stroke};
+
+use super::*;
+use crate::app::Action;
+use crate::app::shell_tests::{Temp, level_app};
+use crate::app::terrain::sheet::Recipe;
+
+/// Level ground at 1, from -32 to 32 each way, with the Water tool in hand.
+fn app(t: &Temp) -> App {
+    let mut app = level_app(&t.0);
+    app.desk_mut().terrain_lay(Recipe { at: [-1, -1], blocks: [2, 2], z: 1.0, steps: Vec::new() }).unwrap();
+    for _ in 0..200 {
+        app.desk_mut().terrain_tick();
+        if app.terrain.opening().is_none() {
+            app.desk_mut().water_set_tool(true).unwrap();
+            return app;
+        }
+    }
+    panic!("it is still opening");
+}
+
+fn hollow(app: &mut App) {
+    let stroke = Stroke::new(Brush::Raise { by: -2.0 }, vec![[0.0, 0.0]], 6.0);
+    app.desk_mut().terrain_do("Dig", vec![GroundOp::Stroke(stroke)]).unwrap();
+}
+
+fn bodies(app: &App) -> Vec<Body> {
+    app.level_water().map_or_else(Vec::new, |w| w.bodies.clone())
+}
+
+fn above(at: [f32; 2]) -> Ray {
+    Ray { origin: [at[0], at[1], 40.0], dir: [0.0, 0.0, -1.0] }
+}
+
+#[test]
+fn one_drag_on_level_ground_is_water_one_can_see() {
+    let t = Temp::new("pools-sheet");
+    let mut app = app(&t);
+    let shape = sheet([-4.0, -2.0, 1.0], [4.0, 6.0, 1.0]).expect("it is large enough");
+    let id = app.pool_new(shape).unwrap();
+    let laid = app.level_water_laid().unwrap();
+    let sheet = laid.pools.get(&id).unwrap();
+    assert_eq!(sheet.z, Some(1.0 + LIFT));
+    assert!(sheet.notes.is_empty() && sheet.extent(&laid.ground).area > 40.0, "it is wet all over, not a sheet on the ground");
+    assert_eq!(app.pool().map(|b| b.id.as_str()), Some("water-1"), "it is picked");
+    app.dispatch(Action::Undo);
+    assert!(bodies(&app).is_empty() && app.pool().is_none());
+    assert_eq!(sheet_of([0.0; 3], [0.1, 9.0, 0.0]), None, "too thin to be meant");
+}
+
+fn sheet_of(from: Vec3, to: Vec3) -> Option<Shape> {
+    sheet(from, to)
+}
+
+#[test]
+fn water_fills_a_hollow_to_its_brim_and_a_press_on_it_picks_it() {
+    let t = Temp::new("pools-fill");
+    let mut app = app(&t);
+    hollow(&mut app);
+    let id = app.pool_fill([0.0, 0.0, -1.0]).unwrap();
+    let Shape::Lake { z, .. } = bodies(&app)[0].shape else { panic!("it fills the ground") };
+    assert!((z - 1.0).abs() < 0.05, "up to the ground round it: {z}");
+    app.pool_pick(None);
+    let ground = app.terrain.on_ground([0.0, 0.0]);
+    assert_eq!(app.pool_at(&above([0.0, 0.0]), ground), Some(id));
+    let dry = app.terrain.on_ground([20.0, 0.0]);
+    assert_eq!(app.pool_at(&above([20.0, 0.0]), dry), None);
+    let hill = Some([0.0, 0.0, 9.0]);
+    assert_eq!(app.pool_at(&above([0.0, 0.0]), hill), None, "it is behind what is over it");
+}
+
+#[test]
+fn a_stream_takes_its_points_and_its_bed_is_the_ground_s_step() {
+    let t = Temp::new("pools-stream");
+    let mut app = app(&t);
+    app.water.pools.stream = vec![[-20.0, 0.0, 1.0], [-20.0, 0.0, 1.0], [0.0, 4.0, 1.0], [20.0, 0.0, 1.0]];
+    let id = app.pool_run().unwrap().expect("it is laid");
+    assert!(matches!(&bodies(&app)[0].shape, Shape::River { path, .. } if path.len() == 3), "a place pressed twice is one bend");
+    let before = app.terrain.on_ground([0.0, 4.0]).unwrap()[2];
+    app.pool_dig().unwrap();
+    assert!(app.terrain.on_ground([0.0, 4.0]).unwrap()[2] < before);
+    app.dispatch(Action::Undo);
+    assert_eq!(app.terrain.on_ground([0.0, 4.0]).unwrap()[2], before, "Undo is the bed's first");
+    assert_eq!(app.pool().map(|b| b.id.clone()), Some(id), "and the stream stays");
+    app.water.pools.stream = vec![[0.0; 3]];
+    assert_eq!(app.pool_run(), Ok(None), "one point is no stream");
+}
+
+#[test]
+fn a_name_keeps_its_place_in_the_list_and_no_two_are_the_same() {
+    let t = Temp::new("pools-name");
+    let mut app = app(&t);
+    for x in [0.0, 10.0] {
+        app.pool_new(sheet([x, 0.0, 1.0], [x + 4.0, 4.0, 1.0]).unwrap()).unwrap();
+    }
+    app.pool_pick(Some("water-1".into()));
+    app.pool_rename("The old Harbour ").unwrap();
+    assert_eq!(bodies(&app).iter().map(|b| b.id.as_str()).collect::<Vec<_>>(), ["the-old-harbour", "water-2"]);
+    assert_eq!((words("the-old-harbour").as_str(), app.pool().is_some()), ("The old harbour", true));
+    assert!(app.pool_rename("Water 2").unwrap_err().contains("Water 2"));
+    assert!(app.pool_rename("!").is_err());
+    app.dispatch(Action::Undo);
+    assert_eq!(bodies(&app)[0].id, "water-1", "one step");
+}
+
+#[test]
+fn a_rectangle_keeps_the_corner_across_and_its_turn() {
+    let shape = Shape::Rectangle { at: [2.0, 1.0], size: [4.0, 2.0], turn: 30.0, z: 1.0 };
+    let kept = corners(&shape)[0];
+    let to = [9.0, 8.0];
+    let next = with_corner(&shape, 2, to);
+    let near = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).abs() < 1e-4 && (a[1] - b[1]).abs() < 1e-4;
+    assert!(near(corners(&next)[0], kept) && near(corners(&next)[2], to));
+    assert!(matches!(next, Shape::Rectangle { turn, .. } if turn == 30.0));
+    let Shape::Rectangle { size, .. } = with_corner(&shape, 2, [-50.0, -50.0]) else { panic!() };
+    assert_eq!(size, [LEAST; 2], "it does not turn inside out");
+    assert_eq!(middle(&Shape::Rectangle { at: [2.0, 1.0], size: [4.0, 2.0], turn: 0.0, z: 0.0 }), [2.0, 1.0]);
+}
+
+#[test]
+fn a_corner_more_is_an_outline_and_the_last_three_stay() {
+    let shape = Shape::Rectangle { at: [0.0; 2], size: [2.0; 2], turn: 0.0, z: 3.0 };
+    let more = with_more(&shape, 3, [-2.0, 0.0]);
+    assert_eq!(corners(&more).len(), 5);
+    assert_eq!((corners(&more)[4], more.z()), ([-2.0, 0.0], Some(3.0)));
+    let four = without(&more, 0).unwrap();
+    let three = without(&four, 0).unwrap();
+    assert_eq!(without(&three, 0), None);
+    let path = |n: usize| (0..n).map(|k| Bend { at: [k as f32, 0.0], width: 3.0 }).collect();
+    let stream = Shape::River { path: path(2), deep: 0.4, speed: 1.0 };
+    assert_eq!(without(&stream, 0), None);
+    assert!(matches!(with_more(&stream, 0, [0.5, 1.0]), Shape::River { path, .. } if path[1] == Bend { at: [0.5, 1.0], width: 3.0 }));
+}

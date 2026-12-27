@@ -100,6 +100,11 @@ pub(in crate::ui::screens) fn acts(ui: &Ui, draw: impl FnOnce(f32)) {
     end_at(ui, [x, y + size::BUTTON + 2.0 * space::ICON]);
 }
 
+/// One of two buttons side by side in `w`, [`space::WORD`] between them.
+pub(in crate::ui::screens) fn half(w: f32) -> f32 {
+    ((w - space::WORD) * 0.5).floor().max(1.0)
+}
+
 /// Words across the pane, with its inset.
 pub(in crate::ui::screens) fn say(ui: &Ui, level: Level, words: &str) {
     let [x, y] = ui.cursor_screen_pos();

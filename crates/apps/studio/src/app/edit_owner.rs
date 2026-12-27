@@ -99,7 +99,7 @@ impl App {
             chain.push(EditOwner::Rocks);
         }
         if self.water.takes_undo() {
-            chain.push(EditOwner::Water);
+            chain.extend(self.water_owners());
         }
         if self.terrain.takes_undo() {
             chain.push(EditOwner::Terrain);

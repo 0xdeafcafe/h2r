@@ -139,6 +139,7 @@ pub mod path_tool;
 pub mod brush_tool;
 pub mod place_bring;
 pub(crate) mod place_piece;
+pub mod pools;
 pub mod place_tools;
 pub mod plants;
 pub mod rocks;

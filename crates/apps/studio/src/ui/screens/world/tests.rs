@@ -34,8 +34,12 @@ pub(super) fn window(app: &mut App, tool: WorldTool) -> Headless {
 
 /// `test` in a window with the invented level open.
 fn world(name: &str, test: impl FnOnce(&mut Headless, &mut App)) {
+    world_of([1440.0, 900.0], name, test);
+}
+
+fn world_of(size: [f32; 2], name: &str, test: impl FnOnce(&mut Headless, &mut App)) {
     let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    let mut h = Headless::new(size, 1.0).unwrap();
     let dir = Temp::new(name);
     let mut app = App::new();
     app.set_data_root(dir.0.join("data"));
@@ -255,13 +259,13 @@ fn water_and_a_path_have_a_pane_and_no_window_over_the_picture() {
     world("world-water", |h, app| {
         press(h, app, "strip-world>##water");
         assert!(h.scene.find("win:pane-world-water").is_ok());
-        assert!(h.scene.find("tools-world>###water-new-style").is_ok());
-        assert!(h.scene.find("pane-world-water>###water-look").is_ok(), "the next sheet's look");
+        for part in ["tools-world>##water-sheet", "tools-world>###water-own-style", "pane-world-water>###water-look-sea"] {
+            assert!(h.scene.find(part).is_ok(), "{part}");
+        }
         app.desk_mut().water_add(None, [0.0, 0.0, 4.0, 2.0], 1.5, None, None).unwrap();
         frames(h, app, 2);
-        press(h, app, "pane-world-water>###waters-water-1");
-        assert_eq!(app.water.selected.as_deref(), Some("water-1"));
-        for part in ["###water-height", "###water-go", "###water-remove"] {
+        assert_eq!(app.water.selected.as_deref(), Some("water-1"), "what water.add placed can be changed here too");
+        for part in ["###water-height", "###water-go", "###water-remove", "###waters-placed-water-1"] {
             assert!(h.scene.find(&format!("pane-world-water>{part}")).is_ok(), "{part}");
         }
         press(h, app, "pane-world-water>###water-remove");
@@ -269,6 +273,29 @@ fn water_and_a_path_have_a_pane_and_no_window_over_the_picture() {
         press(h, app, "strip-world>##path");
         assert!(h.scene.find("win:pane-world-path").is_ok());
         assert!(h.scene.find("win:pane-world-water").is_err(), "the pane goes with its tool");
+    });
+}
+
+#[test]
+fn a_sheet_of_water_has_its_numbers_and_takes_a_look_from_its_picture() {
+    // High enough for the whole pane to be there without scrolling.
+    world_of([1440.0, 1800.0], "world-pool", |h, app| {
+        press(h, app, "strip-world>##water");
+        assert!(h.scene.find("pane-world-water>###water-height").is_err(), "nothing is picked");
+        let shape = crate::app::pools::sheet([-4.0, -4.0, 0.0], [4.0, 4.0, 0.0]).unwrap();
+        app.pool_new(shape).unwrap();
+        frames(h, app, 3);
+        for part in ["###water-name", "###water-height", "###water-size", "###water-look-sea", "###water-colour", "###water-flow", "###waters-water-1"] {
+            assert!(h.scene.find(&format!("pane-world-water>{part}")).is_ok(), "{part}");
+        }
+        press(h, app, "pane-world-water>###water-look-sea");
+        assert_eq!(app.pool().map(|b| b.look.as_str()), Some("sea"));
+        press(h, app, "pane-world-water>###water-look-new");
+        assert_eq!(app.pool().map(|b| b.look.as_str()), Some("sea 2"), "its own, to change alone");
+        press(h, app, "pane-world-water>###water-remove");
+        assert!(app.pool().is_none());
+        app.dispatch(Action::Undo);
+        assert!(app.level_water().is_some_and(|w| w.bodies.len() == 1));
     });
 }
 
