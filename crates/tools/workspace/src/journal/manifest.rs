@@ -38,7 +38,7 @@ pub struct ItemRow {
 }
 
 /// Whether two manifest entries are the same item, whatever their fields.
-fn same_item(a: &Item, b: &Item) -> bool {
+pub(super) fn same_item(a: &Item, b: &Item) -> bool {
     a.kind == b.kind && a.source == b.source && (a.source.is_some() || a.tag == b.tag)
 }
 
@@ -79,7 +79,7 @@ impl ItemRow {
 
 /// The `[package]` and `[credit]` fields a manifest has, by the name
 /// `package.set` gives them.
-fn header(m: &Manifest) -> Result<BTreeMap<String, Value>, String> {
+pub(super) fn header(m: &Manifest) -> Result<BTreeMap<String, Value>, String> {
     let v = serde_yaml_ng::to_value(m).map_err(|e| e.to_string())?;
     let mut out = BTreeMap::new();
     for (table, prefix) in [("package", ""), ("credit", "credit.")] {
@@ -94,7 +94,7 @@ fn header(m: &Manifest) -> Result<BTreeMap<String, Value>, String> {
 }
 
 /// `m` with header `field` set to `value`, or taken out.
-fn with_header(m: &Manifest, field: &str, value: Option<&Value>) -> Result<Manifest, String> {
+pub(super) fn with_header(m: &Manifest, field: &str, value: Option<&Value>) -> Result<Manifest, String> {
     let (table, key) = field.strip_prefix("credit.").map_or(("package", field), |k| ("credit", k));
     let mut v = serde_yaml_ng::to_value(m).map_err(|e| e.to_string())?;
     let fields = v

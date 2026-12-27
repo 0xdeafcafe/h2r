@@ -39,6 +39,7 @@ use serde_yaml_ng::Value;
 
 use crate::patches::{self, Patch};
 
+pub mod back;
 mod manifest;
 pub use manifest::{HeaderRow, ItemRow, diff_manifest, undo_manifest};
 
