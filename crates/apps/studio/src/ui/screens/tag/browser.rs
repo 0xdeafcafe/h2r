@@ -6,6 +6,7 @@ use dear_imgui_rs::Ui;
 
 use crate::app::frame::{self, Link};
 use crate::app::graph::Address;
+use crate::app::shell::kind_here;
 use crate::app::tag_doc::TagEntry;
 use crate::app::{Action, App};
 use crate::ui::interact;
@@ -17,7 +18,7 @@ use crate::ui::tags::{facts, keys};
 
 /// Over the fields of a tag whose kind has an editor of its own.
 pub(super) fn no_editor(ui: &Ui, t: &TagEntry) {
-    let Some(kind) = frame::kind_tab(t.group) else { return };
+    let Some(kind) = frame::kind_tab(t.group).filter(|_| !kind_here(t.group)) else { return };
     let words = format!("Not in the browser: the {} editor. These are the fields it changes", kind.label.to_lowercase());
     feedback::message(ui, Level::Info, &words, ui.content_region_avail()[0]);
 }

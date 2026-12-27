@@ -12,6 +12,7 @@ use crate::app::shell::{CloseBatch, LinkPage, Page};
 use crate::app::shortcuts::{self, Command, Context};
 use crate::app::world_tool::WorldTool;
 use crate::app::{Action, App, NavAction};
+use crate::theme;
 use crate::viewport::edit_picture::EditPicture;
 use crate::viewport::modal::{Axis, Kind};
 use crate::viewport::{Gpu, ViewportView};
@@ -110,6 +111,11 @@ impl Studio {
         for action in actions {
             app.dispatch(action);
         }
+    }
+
+    /// The fonts the page's context was made with.
+    pub(crate) fn fonts(&self) -> theme::Fonts {
+        theme::fonts().expect("the context loads the fonts before a frame")
     }
 
     /// The panes round the page in front for the page's own Window menu

@@ -99,8 +99,8 @@ Between Studio and the host (`globalThis.h2rStudioHost`):
 
 | Direction | Form | Kinds |
 |---|---|---|
-| host to Studio, taken each frame (`take()`) | `{kind, ...}` | `reading {name}`, `disc {name, maps: [{path, name, kind, scenario, bytes}]}`, `opened {file, ranges: Uint8Array}`, `scenario {file, files: Uint8Array}`, `saved {name, bytes}`, `remembered {name \| null}`, `failed {why}` |
-| Studio to host (`request(kind, text, bytes?)`) | a kind, a text, a buffer | `pickDisc`, `pickFolder`, `pickMap`, `continue`, `openMap` (the map's path), `openScenario`, `save` (the file name, the patches) |
+| host to Studio, taken each frame (`take()`) | `{kind, ...}` | `reading {name}`, `disc {name, maps: [{path, name, kind, scenario, bytes}]}`, `opened {file, ranges: Uint8Array}`, `scenario {file, files: Uint8Array}`, `saved {name, bytes}`, `file {name, bytes: Uint8Array}`, `remembered {name \| null}`, `failed {why}` |
+| Studio to host (`request(kind, text, bytes?)`) | a kind, a text, a buffer | `pickDisc`, `pickFolder`, `pickMap`, `continue`, `openMap` (the map's path), `openScenario`, `save` (the file name, the patches), `pickMaterial`, `download` (the file name, its bytes) |
 
 A failure in the host, the worker or the module comes back as `failed`; closing a picker says nothing.
 
@@ -117,20 +117,23 @@ File > Save patched copy (Ctrl or Cmd S) sends the changes to the disc worker, w
 - The level's edits count as saved when the copy is written (`Session::landed`).
 - A map with no edits is not saved. A change the native save refuses is refused before anything is sent, and a buffer of another version is refused by the worker.
 
+A material of the visitor's own is a file, not a part of the map. File > New material and Open material (`.h2shader`) put one in a tab, Ctrl or Cmd S with it in front downloads it under its own name (`App::save_material` in `crates/apps/studio/src/app/browser/materials.rs`), and it stays open while maps come and go. Closing one with unsaved changes warns; closing it again drops them.
+
 ## The window
 
 | Part | What it has |
 |---|---|
-| Menu bar | File (Open disc image, Open game folder, Open map files, Continue with *name*, Open or Show the level, Save patched copy, Close map, Open package or project (gated), Back to h2r), Edit (Undo, Redo), Window (the panes round the page in front, Reset the panes), Tools (each gated tool, with why), Help (Keyboard shortcuts, What is not in the browser) |
-| Tabs | Home, the level, Keyboard shortcuts, and a tab for each open tag, with the native tabs' menu |
+| Menu bar | File (Open disc image, Open game folder, Open map files, New material, Open material, Continue with *name*, Open or Show the level, Save the material, Save patched copy, Close map, Open package or project (gated), Back to h2r), Edit (Undo, Redo), Window (the panes round the page in front, Reset the panes), Tools (each gated tool, with why), Help (Keyboard shortcuts, What is not in the browser) |
+| Tabs | Home, the level, Keyboard shortcuts, and a tab for each open tag and each material of your own, with the native tabs' menu |
 | Home | what to open, and the open disc's maps: double click, Return or **Open** opens one |
 | Library | the open map's tags by folder, by words or by class, and the changed ones, beside every page but Home and Keyboard shortcuts |
 | A tag | the native tag screen ([tag-editing.md](../studio/tag-editing.md)). A map opens on its scenario's tag until the level is read |
+| A material | the native Material screen ([material.md](../studio/design/material.md)): one of the disc as a form, as nodes and as code, and one of your own as nodes or a form with its preview |
 | The level | the native World screen: picking, Move, Rotate, Size, Place and Volume, the Level pane's rows, and Properties for what is selected ([viewport-desk.md](viewport-desk.md#the-shell)) |
 | Foot | **Log**: each open, write, undo, save, refusal and failure. **Not in the browser**: the table of `gated::GATED` |
 | Status bar | the page's hint, what is being read, the newest error nobody has seen |
 
-Undo is Ctrl or Cmd Z, redo Shift+Z or Y, except while a text field has focus. They step the map's one timeline, its placements and its tags together, as in `h2studio`. The panes start in the same places every visit.
+Undo is Ctrl or Cmd Z, redo Shift+Z or Y, except while a text field has focus. They step the map's one timeline, its placements and its tags together, as in `h2studio`; a material of your own in front has a timeline of its own. The panes start in the same places every visit.
 
 ## One command set
 
@@ -157,6 +160,7 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | Block-out, cinematics, encounters and lighting in a level | each has a document of its own with files beside the map | placements, areas, collision and paths |
 | Water, sky, ground, paint, building and geometry in a level | each works on the level's art or on files beside the map | the World's Select, Move, Rotate, Size, Place and Volume |
 | Pictures and sounds of a tag | the page is not sent the raw data they are made of ([viewport-desk.md](viewport-desk.md#what-the-page-is-sent)) | the form, the bytes and what uses the tag |
+| A material of the disc drawn on something | its pictures and the models are not sent | its form, nodes and code; a material of your own is drawn, its pictures grey |
 | HUD editor | its picture needs the game's textures, which the page is not sent; `hud-edit` itself builds for wasm32 | the HUD's tags |
 | Scripts, Variants, Playlists, UI Screens, Textures, Modeling, Animation and Sound tools | their panels are native, and the open map's file has only the bytes the tag and scenario documents read ([studio-crates.md](studio-crates.md#opening-a-map-in-a-document)) | their tags |
 | Game types | the script editor reads and watches files ([game-types.md](../studio/design/game-types.md)) | `h2 rules`, the VS Code extension |

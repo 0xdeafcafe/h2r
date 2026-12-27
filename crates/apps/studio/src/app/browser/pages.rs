@@ -39,6 +39,9 @@ pub struct Tabs {
     links: Vec<LinkPage>,
     /// The tag tabs closed, the latest last.
     closed: Vec<TagId>,
+    /// The tab whose document would go with changes nobody saved: a second
+    /// Close in a row lets them go.
+    asked: Option<Doc>,
 }
 
 impl Tabs {
@@ -67,7 +70,30 @@ fn page_off(page: LinkPage) -> Option<String> {
     }
 }
 
+/// Whether the page has the editor of the kind of tag `group` is.
+pub fn kind_here(group: map::FourCC) -> bool {
+    group == super::shader::SHAD
+}
+
 impl App {
+    /// The Textures tool has no page here.
+    pub(crate) fn textures_in_front(&self) -> bool {
+        false
+    }
+
+    /// Every open material of our own has its tab.
+    pub(super) fn sync_tabs(&mut self) {
+        let own: Vec<Doc> = self.shader_graphs.all().iter().map(|g| Doc::Material(g.id)).collect();
+        for doc in own.into_iter().filter(|&d| !self.tabs.has(d)).collect::<Vec<_>>() {
+            self.add_tag(doc, false);
+        }
+    }
+
+    /// [`Self::open_doc`], by the native build's name.
+    pub(super) fn open_tab(&mut self, doc: Doc) {
+        self.open_doc(doc);
+    }
+
     /// The open tabs, in order.
     pub fn tabs(&self) -> &[Tab] {
         &self.tabs.open
@@ -118,6 +144,7 @@ impl App {
                 Some(t) => format!("{}.{}", tag_api::display_name(&self.tags, id), kinds::group_id(t.group)),
                 None => "Missing tag".to_owned(),
             },
+            Doc::Material(id) => self.shader_graphs.get(id).map(|g| g.title()).unwrap_or_default(),
             // No other document opens here.
             _ => String::new(),
         }
@@ -143,6 +170,7 @@ impl App {
                 Some(t) => Address::tag(&TagKey::new(t.group, &t.name)).to_string(),
                 None => format!("tag:{:#010x}", id.0),
             },
+            Page::Doc(Doc::Material(id)) => format!("material:{id}"),
             other => format!("{other:?}"),
         }
     }
@@ -152,6 +180,7 @@ impl App {
         match doc {
             Doc::Tag(id) => self.tags.is_changed(id),
             Doc::Map => self.session.is_dirty(),
+            Doc::Material(id) => self.shader_graphs.get(id).is_ok_and(|g| g.is_changed()),
             _ => false,
         }
     }
@@ -197,15 +226,17 @@ impl App {
         }
     }
 
-    /// No map is open: every tab goes with it.
+    /// No map is open: its tabs go with it, and the materials of our own
+    /// stay.
     pub(super) fn close_tabs(&mut self) {
-        self.tabs = Tabs::default();
+        let mut open = std::mem::take(&mut self.tabs.open);
+        open.retain(|t| matches!(t.doc, Doc::Material(_)));
+        self.tabs = Tabs { open, ..Tabs::default() };
         self.frame.chain = Default::default();
     }
 
     /// The link of tag `id`: the one its tab was left on, else its fields.
-    /// A kind's own page (a material, a model) is a lens of it that the
-    /// browser opens as its fields until that page is here.
+    /// A kind whose page is here opens on it, and any other on its fields.
     fn tag_link(&self, id: TagId) -> Option<Link> {
         if let Some(link) = self.tabs.open.iter().find(|t| t.doc == Doc::Tag(id)).and_then(|t| t.link.clone()) {
             return Some(link);
@@ -213,7 +244,7 @@ impl App {
         let t = self.tags.tag(id)?;
         Some(Link {
             address: Address::tag(&TagKey::new(t.group, &t.name)),
-            lens: "data".to_owned(),
+            lens: if kind_here(t.group) { "primary" } else { "data" }.to_owned(),
             selection: None,
             scope: self.tab_scope(Doc::Tag(id)).unwrap_or(Scope::Everywhere),
         })
@@ -230,6 +261,7 @@ impl App {
                 return self.error(format!("no tag {:#010x} in the open map", id.0));
             }
             Doc::Tag(_) => self.add_tag(doc, preview),
+            Doc::Material(id) if self.shader_graphs.get(id).is_ok() => self.add_tag(doc, false),
             _ => return self.error("that document is not in the browser: open it in h2studio"),
         }
         self.focus_doc(doc);
@@ -325,7 +357,22 @@ impl App {
         self.doc_trail.visit(doc);
     }
 
+    /// Something else was asked for since a Close was held back.
+    pub(super) fn closes_after_all(&mut self) {
+        self.tabs.asked = None;
+    }
+
+    /// A material of our own goes with its tab, so one with changes nobody
+    /// saved is closed on the second ask in a row.
     pub(super) fn close_doc(&mut self, doc: Doc) {
+        if let Doc::Material(id) = doc {
+            if self.doc_dirty(doc) && self.tabs.asked.replace(doc) != Some(doc) {
+                let name = self.doc_title(doc);
+                return self.error(format!("{name} has changes that are not saved. Close it again to drop them, or File > Save the material first"));
+            }
+            let _ = self.shader_graphs.close(id, true);
+        }
+        self.tabs.asked = None;
         // The level closes with its map (File > Close map).
         let Some(at) = self.tabs.open.iter().position(|t| t.doc == doc).filter(|_| doc != Doc::Map) else { return };
         if let Doc::Tag(id) = doc {
@@ -356,7 +403,7 @@ impl App {
     }
 
     pub fn unpin_doc(&mut self, doc: Doc) {
-        if let Some(tab) = self.tabs.open.iter_mut().find(|t| t.doc == doc && t.doc != Doc::Map) {
+        if let Some(tab) = self.tabs.open.iter_mut().find(|t| t.doc == doc && matches!(t.doc, Doc::Tag(_))) {
             tab.preview = true;
         }
     }
@@ -433,6 +480,10 @@ impl App {
     pub fn open_page(&mut self, key: &str) -> Result<(), String> {
         if key == "world" {
             return self.open_world();
+        }
+        if let Some(id) = key.strip_prefix("material:").and_then(|id| id.parse().ok()) {
+            self.open_doc(Doc::Material(id));
+            return Ok(());
         }
         if let Some(page) = LinkPage::from_key(key) {
             if let Some(why) = page_off(page) {
@@ -524,11 +575,20 @@ impl App {
 
     /// A tag navigation, with the tag it lands on in front.
     pub(super) fn go_to_tag(&mut self, action: NavAction) -> Result<(), String> {
+        // One field of a tag is shown among all of them.
+        let field = matches!(action, NavAction::Go { path: Some(_), .. });
         self.navigate(action)?;
         if let Some(id) = self.tags.selected
             && self.front_page() != Page::Doc(Doc::Tag(id))
         {
             self.open_doc(Doc::Tag(id));
+        }
+        let at = self.frame.chain.cursor.filter(|_| field);
+        if let Some(link) = at.and_then(|at| self.frame.chain.links.get_mut(at))
+            && matches!(&link.address, Address::Tag { key, .. } if kind_here(key.group))
+            && link.lens == "primary"
+        {
+            link.lens = "data".to_owned();
         }
         Ok(())
     }

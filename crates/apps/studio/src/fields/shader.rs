@@ -6,16 +6,21 @@
 
 use std::collections::HashMap;
 
-use dear_imgui_rs::{InputTextMultilineFlags, Ui};
+#[cfg(feature = "native")]
+use dear_imgui_rs::InputTextMultilineFlags;
+use dear_imgui_rs::Ui;
 use map::TagId;
 use scenario_edit::native_view::code::{PassCode, ProgramCode};
 
+#[cfg(feature = "native")]
 use super::rich::ViewCx;
 use crate::App;
 use crate::app::shader::ShaderRead;
-use crate::app::shader_override as ovr;
-use crate::app::{Action, NavAction};
+use crate::app::Action;
+#[cfg(feature = "native")]
+use crate::app::{NavAction, shader_override as ovr};
 use crate::theme::{self, icon};
+#[cfg(feature = "native")]
 use crate::ui::controls;
 
 /// What the passes read so far are of.
@@ -32,11 +37,13 @@ pub(crate) struct CodeUi {
     /// document revision.
     code: Option<(Key, HashMap<usize, Result<PassCode, String>>)>,
     /// The game's program id typed into the Override box (16 hex digits).
+    #[cfg(feature = "native")]
     program: String,
 }
 
 /// The `shader` view where only a panel shows the tag: the Material screen
 /// has the whole of it.
+#[cfg(feature = "native")]
 pub fn placeholder(ui: &Ui, _app: &App, tag: TagId, _cx: &mut ViewCx<'_, '_>, actions: &mut Vec<Action>) {
     ui.text_disabled("A material opens in a tab of its own.");
     if controls::ghost(ui, "Open", "shader-open") {
@@ -44,7 +51,14 @@ pub fn placeholder(ui: &Ui, _app: &App, tag: TagId, _cx: &mut ViewCx<'_, '_>, ac
     }
 }
 
+/// What the code is, over the passes.
+#[cfg(feature = "native")]
+const ABOUT: &str = "What the renderer is given. The listings are read only and nothing here is written into the map; an Override edits the linked program for the game's renderer.";
+#[cfg(not(feature = "native"))]
+const ABOUT: &str = "What the renderer is given, to read. Not in the browser: an Override, which is sent to a running game.";
+
 /// A node for each pass, read when it is opened.
+#[cfg_attr(not(feature = "native"), allow(unused_variables))]
 pub(crate) fn code(ui: &Ui, app: &App, read: &ShaderRead, st: &mut CodeUi, actions: &mut Vec<Action>) {
     let total: usize = read.passes.values().sum();
     if total == 0 {
@@ -52,9 +66,7 @@ pub(crate) fn code(ui: &Ui, app: &App, read: &ShaderRead, st: &mut CodeUi, actio
         return;
     }
     let key = Key { tag: read.tag, rev: app.shown_tags().rev(), map: app.shown_map_name().map(str::to_owned) };
-    ui.text_disabled(
-        "What the renderer is given. The listings are read only and nothing here is written into the map; an Override edits the linked program for the game's renderer.",
-    );
+    ui.text_disabled(ABOUT);
     if st.code.as_ref().is_none_or(|(k, _)| *k != key) {
         st.code = Some((key, HashMap::new()));
     }
@@ -85,17 +97,21 @@ pub(crate) fn code(ui: &Ui, app: &App, read: &ShaderRead, st: &mut CodeUi, actio
                 }
                 program(ui, &format!("{pass}-vertex"), "Vertex program", &c.vertex);
                 program(ui, &format!("{pass}-pixel"), "Pixel program", &c.pixel);
-                let ok = OverrideKey {
-                    key: ovr::Key { tag: read.tag, pass, implementation: 0 },
-                    linked: &c.linked,
-                };
-                override_box(ui, app, &ok, &mut st.program, actions);
+                #[cfg(feature = "native")]
+                {
+                    let ok = OverrideKey {
+                        key: ovr::Key { tag: read.tag, pass, implementation: 0 },
+                        linked: &c.linked,
+                    };
+                    override_box(ui, app, &ok, &mut st.program, actions);
+                }
             }
         }
     }
 }
 
 /// The pass an override box is for and the text it starts from.
+#[cfg(feature = "native")]
 struct OverrideKey<'a> {
     key: ovr::Key,
     linked: &'a Result<String, String>,
@@ -104,6 +120,7 @@ struct OverrideKey<'a> {
 /// The **Override** node of a pass: the linked program as editable text,
 /// its check under it, and Push, Revert and Discard. The override changes
 /// the game's renderer only; the map is not touched.
+#[cfg(feature = "native")]
 fn override_box(
     ui: &Ui,
     app: &App,
@@ -198,6 +215,7 @@ fn override_box(
     }
 }
 
+#[cfg(feature = "native")]
 fn push_reason(edited: bool, valid: bool, program: bool, conflict: bool, paired: bool) -> Option<&'static str> {
     if !edited {
         Some("Edit the WGSL to create a draft")

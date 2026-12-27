@@ -54,9 +54,11 @@ fn views(link: &Link) -> Vec<(&'static str, &'static str, &'static str)> {
         ("Form", "Every field of the tag, by its name. \u{21e7}\u{2318}B", View::Form.id()),
         ("Bytes", "The same field in the bytes the game reads. \u{21e7}\u{2318}B", View::Bytes.id()),
     ];
-    // The editors of the kinds are not in the browser (`form` says so).
-    #[cfg(feature = "native")]
-    if let Some(k) = frame::kind_tab_of(&link.address) {
+    let kind = frame::kind_tab_of(&link.address);
+    // Few of the kinds' editors are in the browser (`form` says so).
+    #[cfg(not(feature = "native"))]
+    let kind = kind.filter(|_| matches!(&link.address, Address::Tag { key, .. } if crate::app::shell::kind_here(key.group)));
+    if let Some(k) = kind {
         let at = usize::from(k.lens != "primary");
         out.insert(at, (k.label, "Shows the tag in the editor for its kind", k.lens));
         for (n, (lens, words)) in k.views.iter().skip(1).enumerate() {

@@ -12,7 +12,7 @@ pub struct Disc {
     pub maps: Vec<DiscMap>,
 }
 
-/// What Home was asked for.
+/// What a page asked for, Home's the most of them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Ask {
     /// The picker for a disc image.
@@ -25,6 +25,8 @@ pub enum Ask {
     Last,
     /// The map at this [`DiscMap::path`].
     Map(String),
+    /// Give the visitor a file of this name.
+    Download { name: String, bytes: Vec<u8> },
 }
 
 #[derive(Debug, Default)]

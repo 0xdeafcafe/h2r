@@ -99,6 +99,18 @@ impl Editor {
         }
     }
 
+    pub fn material_in_front(&self) -> bool {
+        false
+    }
+
+    pub fn new_material(&mut self) {}
+
+    pub fn open_material(&mut self, _name: &str, _bytes: &[u8]) {}
+
+    pub fn save_material(&mut self) -> bool {
+        false
+    }
+
     pub fn can_undo(&self) -> bool {
         self.level.as_ref().is_some_and(Session::can_undo)
     }

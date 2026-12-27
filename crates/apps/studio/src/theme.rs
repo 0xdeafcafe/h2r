@@ -290,7 +290,7 @@ pub fn load_fonts(ctx: &mut Context) -> Fonts {
     CODE_FONT.with(|f| f.set(Some(code)));
     TITLE_FONT.with(|f| f.set(Some(title)));
     ICON_FONT.with(|f| f.set(Some(icons)));
-    Fonts {
+    let fonts = Fonts {
         terminal,
         regular,
         medium,
@@ -303,10 +303,21 @@ pub fn load_fonts(ctx: &mut Context) -> Fonts {
         device_marks,
         icons,
         code,
-    }
+    };
+    #[cfg(not(feature = "native"))]
+    FONTS.with(|f| f.set(Some(fonts)));
+    fonts
+}
+
+/// The fonts [`load_fonts`] put in this thread's context.
+#[cfg(not(feature = "native"))]
+pub(crate) fn fonts() -> Option<Fonts> {
+    FONTS.get()
 }
 
 thread_local! {
+    #[cfg(not(feature = "native"))]
+    static FONTS: Cell<Option<Fonts>> = const { Cell::new(None) };
     /// The Medium font button labels, the selected tab and row and form
     /// section labels draw in, set by [`load_fonts`].
     static MEDIUM_FONT: Cell<Option<FontId>> = const { Cell::new(None) };

@@ -44,6 +44,11 @@ pub const GATED: &[Gated] = &[
         instead: "the World's Select, Move, Rotate, Size, Place and Volume",
     },
     Gated {
+        name: "A material of the disc drawn on something",
+        why: "the page has neither its pictures nor the models it is on",
+        instead: "its form, its nodes and its code; a material of your own is drawn, its pictures grey",
+    },
+    Gated {
         name: "HUD editor",
         why: "it draws the HUD with the game's textures, which the page does not read",
         instead: "the HUD's tags open from the Library",

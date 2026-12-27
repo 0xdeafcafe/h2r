@@ -201,6 +201,8 @@ pub mod shortcuts;
 pub mod subject;
 pub mod tag_api;
 pub mod tag_browse;
+pub(crate) mod edited_map;
+pub mod slug;
 pub mod tag_bundle;
 pub mod tag_doc;
 pub mod tag_record;

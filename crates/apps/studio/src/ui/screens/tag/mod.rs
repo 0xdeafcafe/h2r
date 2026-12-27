@@ -150,10 +150,14 @@ fn view_of(app: &App) -> Option<View> {
     }
 }
 
-/// The browser draws every kind of tag as its fields or its bytes.
+/// The browser draws a tag as its fields or its bytes, but on the page of
+/// its kind where that is here.
 #[cfg(not(feature = "native"))]
 fn view_of(app: &App) -> Option<View> {
-    let (link, _) = front(app)?;
+    let (link, key) = front(app)?;
+    if crate::app::shell::kind_here(key.group) && frame::kind_tab(key.group).is_some_and(|k| k.lens == link.lens) {
+        return None;
+    }
     Some(if link.lens == "bytes" { View::Bytes } else { View::Form })
 }
 

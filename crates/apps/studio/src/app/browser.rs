@@ -25,10 +25,12 @@ use crate::viewport::desk::{Desk, DeskMut};
 use crate::viewport::placing::ToolOptions;
 use crate::viewport::stage::Stage;
 
+pub(crate) mod art_reads;
 pub mod byte_map;
 pub mod byte_place;
 pub mod crumbs;
 mod editing;
+pub(crate) mod edited_map;
 pub mod edit_lines;
 pub mod field_addr;
 pub mod field_clip;
@@ -36,6 +38,7 @@ pub mod field_range;
 pub mod field_units;
 pub mod frame;
 pub mod graph;
+pub mod graph_picture;
 pub mod index_links;
 pub mod interact;
 pub mod kinds;
@@ -49,13 +52,18 @@ pub mod log;
 mod map_facts;
 pub mod map_tags;
 mod map_undo;
+pub mod material;
 pub mod mesh_tool;
 pub mod navigation;
 pub mod package_journal;
 pub mod panes;
 pub mod props;
+pub mod shader;
+pub mod shader_edit;
+pub(crate) mod shader_users;
 pub mod shared_refs;
 pub mod shortcuts;
+pub mod slug;
 pub mod string_ids;
 pub mod tag_api;
 pub mod tag_changes;
@@ -82,16 +90,22 @@ pub mod edit_target {
 /// The window's pages, by the native build's names.
 pub mod shell {
     pub(crate) mod page;
-    pub use super::pages::{Tab, Tabs};
+    pub use super::pages::{Tab, Tabs, kind_here};
     pub use page::{CloseBatch, Dest, Doc, LinkPage, Page, told_apart};
 }
 
+#[path = "browser/art.rs"]
+pub(crate) mod art;
 #[path = "browser/disc.rs"]
 pub mod disc;
 #[path = "browser/documents.rs"]
 mod documents;
 #[path = "browser/links.rs"]
 pub mod links;
+#[path = "browser/materials.rs"]
+mod materials;
+#[path = "browser/object_picture.rs"]
+pub(crate) mod object_picture;
 #[path = "browser/pages.rs"]
 mod pages;
 #[path = "browser/patch_lines.rs"]
@@ -161,6 +175,7 @@ pub enum Action {
     Tag(TagAction),
     Structure(tag_structure::Command),
     Disc(disc::DiscAction),
+    Material(material::MaterialAction),
     Clipboard(interact::ClipAction),
     Drop { payload: interact::Payload, target: interact::Target },
     Navigate(NavAction),
@@ -231,6 +246,9 @@ pub struct App {
     pub(crate) edits: documents::Edits,
     pub(crate) interact: interact::Interact,
     pub(crate) tag_run: Option<tag_record::Run>,
+    /// The materials of our own that are open.
+    pub(crate) shader_graphs: shader_edit::ShaderGraphs,
+    pub(crate) art_reads: art_reads::ArtReads,
     tag_homes: std::cell::RefCell<Option<(map::TagId, u64, Option<String>, Option<String>)>>,
     pub nav: NavHistory,
     doc_trail: navigation::DocTrail,
@@ -264,6 +282,8 @@ impl App {
             edits: Default::default(),
             interact: Default::default(),
             tag_run: None,
+            shader_graphs: Default::default(),
+            art_reads: Default::default(),
             tag_homes: Default::default(),
             nav: Default::default(),
             doc_trail: Default::default(),
@@ -298,8 +318,12 @@ impl App {
         self.log.error_seen();
     }
 
-    /// Whether the map, its level or its tags, can undo and redo.
+    /// Whether the material of our own in front, or else the map, its level
+    /// or its tags, can undo and redo.
     pub(crate) fn can_step(&self) -> (bool, bool) {
+        if let Some(id) = self.front_material() {
+            return self.shader_graphs.get(id).map_or((false, false), |g| (g.doc.can_undo(), g.doc.can_redo()));
+        }
         self.map_can()
     }
 
@@ -340,6 +364,11 @@ impl App {
         }
     }
 
+    /// The page's pictures are drawn in light: nothing turns it off.
+    pub(crate) fn lit(&self) -> bool {
+        true
+    }
+
     /// The camera's lens: horizontal degrees across 4:3.
     pub fn camera_fov(&self) -> f32 {
         self.camera_fov
@@ -359,7 +388,15 @@ impl App {
 
     /// Runs one command. A failure is the log's.
     pub fn dispatch(&mut self, action: Action) {
+        if !matches!(action, Action::CloseDoc(_)) {
+            self.closes_after_all();
+        }
         match action {
+            Action::Undo | Action::Redo if self.front_material().is_some() => {
+                if let Some(id) = self.front_material() {
+                    self.step_material(id, action == Action::Undo);
+                }
+            }
             Action::Undo => {
                 if !self.map_step(true) {
                     self.edit_nothing(true);
@@ -442,6 +479,7 @@ impl App {
                     self.error(why);
                 }
             }
+            Action::Material(action) => self.run_material(action),
             Action::Disc(action) => {
                 if let Err(why) = self.run_disc(action) {
                     self.error(why);
@@ -465,6 +503,9 @@ impl App {
 
     /// One step of `doc`'s own edits: a tag's, else the map's.
     fn step_doc(&mut self, doc: Doc, undo: bool) {
+        if let Doc::Material(id) = doc {
+            return self.step_material(id, undo);
+        }
         let Doc::Tag(id) = doc else {
             return self.dispatch(if undo { Action::Undo } else { Action::Redo });
         };

@@ -53,7 +53,6 @@ pub mod reference;
 pub mod rich;
 pub mod row;
 mod rows;
-#[cfg(feature = "native")]
 pub mod shader;
 mod string_id;
 pub mod table;

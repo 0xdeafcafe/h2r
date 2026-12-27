@@ -87,6 +87,8 @@ pub enum Incoming {
     Scenario { file: String, files: Vec<u8> },
     /// The disc worker wrote the patched map and the browser downloads it.
     Saved { name: String, bytes: u64 },
+    /// A file of the visitor's own that was picked: a material.
+    File { name: String, bytes: Vec<u8> },
     /// The disc or folder the site remembers (`web/src/halo2/remember.ts`),
     /// which File > Continue opens, or none.
     Remembered(Option<String>),
@@ -114,6 +116,10 @@ pub enum Request {
     /// `h2_web::ranges::encode_patches`) from the disc and download it as
     /// `name`.
     Save { name: String, patches: Vec<u8> },
+    /// Show the picker for a material saved before (`.h2shader`).
+    PickMaterial,
+    /// Download `bytes` as the file `name`.
+    Download { name: String, bytes: Vec<u8> },
     /// Go to another page of the site.
     Navigate(String),
 }
@@ -196,6 +202,7 @@ impl WebStudio {
                 self.editor.saved(bytes);
                 self.say(Tone::Info, format!("Saved {name}: {bytes} bytes. Your browser downloads it"));
             }
+            Incoming::File { name, bytes } => self.editor.open_material(&name, &bytes),
             Incoming::Remembered(name) => self.editor.start_mut().remembered = name,
             Incoming::Failed(why) => {
                 self.read();
@@ -406,6 +413,7 @@ impl WebStudio {
                 Ask::Files => self.requests.push(Request::PickMap),
                 Ask::Last => self.requests.push(Request::ContinueLast),
                 Ask::Map(path) => self.ask_map(&path),
+                Ask::Download { name, bytes } => self.requests.push(Request::Download { name, bytes }),
             }
         }
     }
@@ -422,7 +430,7 @@ impl WebStudio {
         if ui.is_key_pressed(Key::O) {
             self.requests.push(if shift { Request::PickFolder } else { Request::PickDisc });
         }
-        if ui.is_key_pressed(Key::S) {
+        if ui.is_key_pressed(Key::S) && !self.editor.save_material() {
             self.save();
         }
         // A text field keeps its own undo while it has the keyboard.
@@ -452,6 +460,12 @@ impl WebStudio {
             if theme::MenuEntry::new("Open map files...").icon(icon::MAP).show(ui) {
                 self.requests.push(Request::PickMap);
             }
+            if theme::MenuEntry::new("New material").icon(icon::PALETTE).show(ui) {
+                self.editor.new_material();
+            }
+            if theme::MenuEntry::new("Open material...").show(ui) {
+                self.requests.push(Request::PickMaterial);
+            }
             if let Some(name) = self.editor.start().remembered.clone()
                 && theme::MenuEntry::new(&format!("Continue with {name}")).show(ui)
             {
@@ -465,7 +479,13 @@ impl WebStudio {
             if theme::MenuEntry::new(words).why(off).show(ui) {
                 self.show_level();
             }
-            if theme::menu_item(ui, format!("{} Save patched copy", icon::SAVE), Some("Ctrl+S"), false, no_map) {
+            // The key saves what is in front.
+            let material = self.editor.material_in_front();
+            let no_material = (!material).then_some("Open one of your own materials first");
+            if theme::menu_item(ui, "Save the material", material.then_some("Ctrl+S"), false, no_material) {
+                self.editor.save_material();
+            }
+            if theme::menu_item(ui, format!("{} Save patched copy", icon::SAVE), (!material).then_some("Ctrl+S"), false, no_map) {
                 self.save();
             }
             if theme::menu_item(ui, "Close map", None, false, no_map) {

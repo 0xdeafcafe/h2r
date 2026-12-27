@@ -11,6 +11,7 @@ use native_render::gpu::Image;
 use scenario_edit::native_view::preview::{self, MaterialPreview, Matrix, Setting, Shape};
 use tags_material::ShaderLibrary;
 
+#[cfg(feature = "native")]
 use super::fx::render;
 use super::graph_picture::{self, Mesh};
 use super::shader::{self, ShaderRead};
@@ -82,7 +83,7 @@ impl<K: Clone + PartialEq, V: Send + 'static> Reads<K, V> {
             .spawn(move || {
                 let _ = tx.send(job());
                 // The window takes it on its next turn.
-                #[cfg(any(unix, windows))]
+                #[cfg(all(feature = "native", any(unix, windows)))]
                 crate::api::server::wake();
             });
         match spawned {
@@ -107,6 +108,7 @@ pub(crate) struct DiscLook {
 }
 
 /// An object an effect is fired from: where its markers are, and its box.
+#[cfg(feature = "native")]
 pub(crate) struct Thing {
     pub markers: Vec<(String, Matrix)>,
     pub bounds: Option<([f32; 3], [f32; 3])>,
@@ -122,13 +124,16 @@ pub(crate) struct ArtReads {
     images: Reads<String, Image>,
     meshes: Reads<TagId, Mesh>,
     looks: Reads<LookKey, DiscLook>,
+    #[cfg(feature = "native")]
     systems: Reads<(TagId, u64), render::System>,
+    #[cfg(feature = "native")]
     things: Reads<TagId, Thing>,
     pub(super) users: Reads<(), shader_users::Graph>,
 }
 
 impl App {
     /// The map the art screens read from: what one keeps is of this map.
+    #[cfg(feature = "native")]
     pub(crate) fn art_map(&self) -> MapKey {
         (self.session.world_rev(), self.browsing().map(str::to_owned))
     }
@@ -160,6 +165,11 @@ impl App {
         got
     }
 
+}
+
+/// The browser's are `app/browser/art.rs`'s.
+#[cfg(feature = "native")]
+impl App {
     /// The bitmap at `path`, its first image, once it is read.
     pub(crate) fn art_image(&mut self, path: &str) -> Option<Got<Image>> {
         self.art_read(

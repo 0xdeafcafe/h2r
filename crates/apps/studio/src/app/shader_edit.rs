@@ -10,7 +10,7 @@ use shader_edit::graph::{Applied, Document, Graph, Op, Template as GraphTemplate
 use shader_edit::instance::{Edit, SHAD, SPAS, STEM, ShaderTag, Template};
 use tags::repo::{LooseTag, TagKey};
 
-use super::effect_edit::batch_label;
+use super::tag_record::batch_label;
 use super::{App, tag_api};
 
 /// The ending of a saved graph.
@@ -128,7 +128,16 @@ impl ShaderGraphs {
         Ok(id)
     }
 
+    /// Opens the graph whose file is `name` and holds `text`: the page hands
+    /// in a file's text, not a place it lies at.
+    #[cfg(not(feature = "native"))]
+    pub(crate) fn open_text(&mut self, name: &str, text: &str) -> Result<u64, String> {
+        let doc = Document::open(parse(name, text)?).map_err(|e| format!("{name}: {e}"))?;
+        Ok(self.take(doc, Some(PathBuf::from(name))))
+    }
+
     /// Opens a saved graph; one that is open already is the same number.
+    #[cfg(feature = "native")]
     pub(crate) fn load(&mut self, path: &Path) -> Result<u64, String> {
         if let Some(g) = self.open.iter().find(|g| g.path.as_deref() == Some(path)) {
             return Ok(g.id);
@@ -161,6 +170,7 @@ impl ShaderGraphs {
     }
 
     /// Writes a graph to its file, or to `to`, which becomes its file.
+    #[cfg(feature = "native")]
     pub(crate) fn save(&mut self, id: u64, to: Option<&Path>) -> Result<PathBuf, String> {
         let g = self.get_mut(id)?;
         let path = match (to, &g.path) {
@@ -208,10 +218,15 @@ impl ShaderGraphs {
     }
 }
 
+#[cfg(feature = "native")]
 fn read(path: &Path) -> Result<Graph, String> {
-    let named = |e: String| format!("{}: {e}", path.display());
-    let text = std::fs::read_to_string(path).map_err(|e| named(e.to_string()))?;
-    serde_json::from_str(&text).map_err(|e| named(format!("this is not a shader graph: {e}")))
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    parse(&path.display().to_string(), &text)
+}
+
+/// The graph of the file `name`, which holds `text`.
+fn parse(name: &str, text: &str) -> Result<Graph, String> {
+    serde_json::from_str(text).map_err(|e| format!("{name}: this is not a shader graph: {e}"))
 }
 
 impl App {

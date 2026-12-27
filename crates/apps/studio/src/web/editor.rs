@@ -14,6 +14,7 @@ use scenario_edit::{SaveJob, Saved};
 use super::files::Files;
 use super::shell::Tone;
 use super::start::Start;
+use crate::app::material::MaterialAction;
 use crate::app::shell::{Doc, LinkPage, Page};
 use crate::app::{Action, App};
 use crate::theme;
@@ -160,6 +161,30 @@ impl Editor {
             Some(Saving::Tags(rev)) => self.saved = Some(rev),
             None => {}
         }
+    }
+
+    /// Whether a material of the visitor's own is in front.
+    pub fn material_in_front(&self) -> bool {
+        self.app.front_material().is_some()
+    }
+
+    /// A new material, in front.
+    pub fn new_material(&mut self) {
+        self.app.dispatch(Action::Material(MaterialAction::New(None)));
+    }
+
+    /// Open the material whose file is `name` and holds `bytes`.
+    pub fn open_material(&mut self, name: &str, bytes: &[u8]) {
+        self.app.open_material(name, bytes);
+    }
+
+    /// Save the material in front. Whether there is one.
+    pub fn save_material(&mut self) -> bool {
+        let front = self.app.front_material();
+        if let Some(id) = front {
+            self.app.dispatch(Action::Material(MaterialAction::Save(id)));
+        }
+        front.is_some()
     }
 
     pub fn can_undo(&self) -> bool {

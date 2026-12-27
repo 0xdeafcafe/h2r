@@ -559,6 +559,7 @@ impl PreviewPasses {
 pub const BACKGROUND: [f64; 3] = [0.08, 0.08, 0.09];
 
 /// A drawn preview: its pixels and what of the material they hold.
+#[cfg(feature = "native")]
 pub struct Picture {
     pub rgba: Vec<u8>,
     pub width: u32,
@@ -609,6 +610,10 @@ impl App {
         code::pass_code(&mut map, shader, pass, implementation)
     }
 
+}
+
+#[cfg(feature = "native")]
+impl App {
     /// `shader` drawn alone on `shape` at preview-clock time `time` seconds
     /// from the shown map with its edits, ready to draw ([`preview::render_material`]),
     /// lit as the 3D views are ([`Self::lit`]).

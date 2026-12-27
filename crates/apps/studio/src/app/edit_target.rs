@@ -43,6 +43,7 @@ use tags::registry::Kind;
 
 use super::edit_lines::{self, LineKind, Lines};
 use super::level_values::Reach;
+pub use super::slug::slug_of;
 pub(super) use super::tag_run::run_on;
 pub use super::tag_run::TagsOf;
 use super::package_doc;
@@ -199,25 +200,6 @@ impl EditState {
         self.picker.get_or_insert_with(|| Picker { focus: true, ..Picker::default() });
     }
 }
-
-/// A package id from a display name: lowercase letters, digits and `-`.
-pub fn slug_of(name: &str) -> String {
-    let mut slug = String::new();
-    for c in name.chars() {
-        if c.is_ascii_alphanumeric() {
-            slug.push(c.to_ascii_lowercase());
-        } else if !slug.ends_with('-') && !slug.is_empty() {
-            slug.push('-');
-        }
-    }
-    let slug = slug.trim_matches('-');
-    if slug.is_empty() {
-        "my-edits".to_owned()
-    } else {
-        slug.chars().take(40).collect::<String>().trim_end_matches('-').to_owned()
-    }
-}
-
 
 /// The recovery file of map `map`'s draft: `<data>/drafts/<map>.yaml`.
 pub fn draft_file(data: &Path, map: &str) -> PathBuf {
