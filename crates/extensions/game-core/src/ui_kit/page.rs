@@ -492,6 +492,77 @@ impl<P: Page> Live for Driven<P> {
     }
 }
 
+/// A list screen whose named states are samples of their own, each a page
+/// with its own rows, and the row it has the focus on.
+pub struct Samples {
+    states: Vec<(String, Arc<ListPage>, Focus)>,
+    at: usize,
+    focus: Focus,
+}
+
+impl Samples {
+    /// `states` in order, the first the one it opens in.
+    pub fn new(states: impl IntoIterator<Item = (&'static str, ListPage, usize)>) -> Samples {
+        Samples::of(
+            states
+                .into_iter()
+                .map(|(n, p, f)| (n.to_string(), Arc::new(p), Focus(f)))
+                .collect(),
+        )
+    }
+
+    /// `page`'s own states, then [`crate::ui_kit::views::FULL`]: `full`
+    /// with the focus on row `focus`, as much as the screen ever holds.
+    pub fn with_full(page: ListPage, full: ListPage, focus: usize) -> Samples {
+        let page = Arc::new(page);
+        let mut states: Vec<_> = page
+            .states()
+            .into_iter()
+            .map(|(n, f)| (n, Arc::clone(&page), f))
+            .collect();
+        states.push((crate::ui_kit::views::FULL.into(), Arc::new(full), Focus(focus)));
+        Samples::of(states)
+    }
+
+    fn of(states: Vec<(String, Arc<ListPage>, Focus)>) -> Samples {
+        let focus = states.first().expect("a page has a state").2;
+        Samples { states, at: 0, focus }
+    }
+
+    fn page(&self) -> &ListPage {
+        &self.states[self.at].1
+    }
+}
+
+impl Live for Samples {
+    fn press(&mut self, input: Input) -> String {
+        format!("{:?}", self.states[self.at].1.step(&mut self.focus, input))
+    }
+    fn audit_press(&mut self, input: Input) -> Option<bool> {
+        Some(ListPage::handled(&self.states[self.at].1.step(&mut self.focus, input)))
+    }
+    fn spec(&self) -> ScreenSpec {
+        self.page().spec(&self.focus)
+    }
+    fn summary(&self) -> String {
+        focus_line(&self.spec())
+    }
+    fn state_names(&self) -> Vec<String> {
+        self.states.iter().map(|(n, ..)| n.clone()).collect()
+    }
+    fn specs(&self) -> Vec<(String, ScreenSpec)> {
+        self.states.iter().map(|(n, p, f)| (n.clone(), p.spec(f))).collect()
+    }
+    fn go(&mut self, name: &str) -> bool {
+        let Some(i) = self.states.iter().position(|(n, ..)| n == name) else {
+            return false;
+        };
+        self.at = i;
+        self.focus = self.states[i].2;
+        true
+    }
+}
+
 /// Every state's spec of `page`, by name: what the preview sheet draws.
 pub fn specs<P: Page>(page: &P) -> Vec<(String, ScreenSpec)> {
     page.states()

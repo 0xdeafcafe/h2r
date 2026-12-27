@@ -13,6 +13,8 @@ states:
     focus: 11
   focus-21:
     focus: 21
+  full:
+    focus: 12
 widgets:
   title:
     text: "SKULLS"

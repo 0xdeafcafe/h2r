@@ -611,7 +611,7 @@ impl Checks {
             return Some("no lobby yet".into());
         }
         if self.max == 1 {
-            return Some("the campaign makes this level single player".into());
+            return Some("this level is for one player".into());
         }
         if self.peers < 2 {
             return Some("waiting for a second console".into());
@@ -623,7 +623,7 @@ impl Checks {
             format!("co-op takes up to {max}")
         };
         if self.peers > max {
-            return Some(format!("{} consoles in the lobby; {takes}", self.peers));
+            return Some(format!("{} consoles; {takes}", self.peers));
         }
         if self.players > max {
             return Some(format!("{} players; {takes}", self.players));
@@ -802,6 +802,37 @@ impl Lobby {
             fingerprints: Mutex::new(None),
             named: Mutex::default(),
         }
+    }
+    /// A host's lobby with every line at its longest, for the preview's
+    /// `full` state: the longest level name, a 15-letter gamertag in it and
+    /// a slow ping.
+    pub fn full_sample() -> Arc<Lobby> {
+        let level = Level {
+            stem: "b30".into(),
+            campaign: 2,
+            map: 3,
+            name: Some("Assault on the Control Room".into()),
+            campaign_key: Some("halo1".into()),
+            setup: Default::default(),
+            settings: None,
+        };
+        let lobby = Arc::new(Lobby::new(vec![level], None, None, Box::new(|_| Vec::new())));
+        lobby.open_from_menu();
+        {
+            let mut i = lobby.lock();
+            i.difficulty = DIFFICULTIES.len() as u8 - 1;
+            i.invited.push("MasterChief1170".into());
+            i.ping = Some(1000);
+        }
+        lobby.observe(Some(coop_probe::Session {
+            state: 5,
+            peers: 2,
+            players: 2,
+            max_peers: 2,
+            max_players: 2,
+            ..Default::default()
+        }));
+        lobby
     }
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
@@ -1044,14 +1075,14 @@ impl Lobby {
             },
         }
     }
-    /// The host's status line.
+    /// The host's status line. It has the list's value column, 244 units,
+    /// with the longest gamertag in it.
     pub fn status(&self) -> String {
         let c = self.checks();
         let invited = self.lock().invited.last().cloned();
         if c.peers >= 2 {
             let who = invited.unwrap_or_else(|| "A friend".into());
             return match c.blocker() {
-                None if c.holds => format!("{who} is in; the lobby holds the level"),
                 None => format!("{who} is in; ready"),
                 Some(b) => b,
             };

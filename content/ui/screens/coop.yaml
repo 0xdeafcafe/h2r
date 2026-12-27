@@ -8,6 +8,8 @@ states:
     focus: 3
   focus-5:
     focus: 5
+  full:
+    focus: 3
 widgets:
   title:
     text: "Co-op Campaign"

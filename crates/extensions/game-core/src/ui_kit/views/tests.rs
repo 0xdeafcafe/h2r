@@ -282,3 +282,34 @@ fn every_view_has_a_sample_with_nothing_wrong() {
         }
     }
 }
+
+/// The `full` state of a screen whose code makes its rows is a real sample:
+/// the most rows, each with its longest words.
+#[test]
+fn a_screens_full_state_has_all_it_can_hold() {
+    let full = |name: &str| {
+        let mut s = crate::ui_kit::screens::states(name).unwrap();
+        let at = s.iter().position(|(n, _)| n == FULL).unwrap_or_else(|| panic!("{name} has no {FULL} state"));
+        s.swap_remove(at).1
+    };
+    let home = full("campaign-home");
+    let labels: Vec<&str> = home.rows.iter().map(|r| r.label.as_str()).collect();
+    assert_eq!(labels, ["Resume Halo CE", "Resume Halo 2", "Resume Halo 3", "New Campaign", "Co-op"]);
+    let cells = home.texts.iter().filter(|t| t.id.starts_with("panel.") && !t.text.is_empty()).count();
+    assert_eq!(cells, 16, "eight lines of a label and a value");
+    let coop = full("coop");
+    let value = |i: usize| coop.rows[i].cells(ValueStyle::Column).1.unwrap_or_default();
+    assert_eq!(
+        [value(0), value(1), value(3), value(4), value(5)],
+        ["Assault on the Control Room", "Legendary", "MasterChief1170 is in; ready", "1000 ms", "Ready"]
+    );
+    for name in ["skulls", "skulls.h1"] {
+        let s = full(name);
+        let longest = s.rows.iter().filter_map(|r| r.description.as_ref()).map(String::len).max();
+        assert_eq!(s.rows[s.focus].description.as_ref().map(String::len), longest, "{name}: the longest help has the focus");
+    }
+    let bots = full("clankers");
+    let rows = &bots.dialog.as_ref().unwrap().rows;
+    let longest = rows.iter().filter_map(|r| r.description.as_ref()).map(String::len).max();
+    assert_eq!(rows[bots.focus].description.as_ref().map(String::len), longest);
+}

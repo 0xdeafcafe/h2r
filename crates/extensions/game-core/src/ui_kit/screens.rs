@@ -16,7 +16,7 @@ use crate::skulls_menu::{self, Mode, SkullsScreen};
 use crate::ui_kit::input::{Glyph, Input, Prompt};
 pub use crate::ui_kit::screen_registry::{Hooks, register, register_variant_detail};
 use crate::ui_kit::screen_registry;
-use crate::ui_kit::page::{AccountPage, Driven, ListPage, Live, described};
+use crate::ui_kit::page::{AccountPage, Driven, ListPage, Live, Samples, described};
 use crate::ui_kit::spec::{Describe, ListPlace, Press, RowSpec, ScreenSpec, ValueStyle};
 
 /// The skulls pages' own art: the level select's bracket for the list
@@ -455,9 +455,105 @@ pub fn live(name: &str) -> Option<Box<dyn Live>> {
         }
         // Quick Options for a script variant: Superbounce's rows, fewer
         // marks, a refusal (`crate::variant_quick::page::samples`).
-        crate::variant_quick::page::SCREEN => Some(Box::new(crate::variant_quick::page::Samples::new())),
-        _ => Some(Box::new(Driven::new(list_page(name)?))),
+        crate::variant_quick::page::SCREEN => Some(Box::new(crate::variant_quick::page::live())),
+        _ => {
+            let page = list_page(name)?;
+            Some(match full_page(name) {
+                Some((full, focus)) => Box::new(Samples::with_full(page, full, focus)),
+                None => Box::new(Driven::new(page)),
+            })
+        }
     }
+}
+
+/// A saved run in every campaign `state` lists, each on its longest named
+/// level, with settings that fill every line the page tells it in.
+fn fullest_runs(state: &crate::campaigns::State) {
+    let mut mix = vfs::level_map::Mix::uniform("halo2");
+    mix.characters = "halo3".into();
+    mix.campaign_overrides.hud = Some("halo3".into());
+    mix.campaign_overrides.gameplay = Some("halo1".into());
+    mix.campaign_overrides.bipeds = Some("native".into());
+    mix.campaign_overrides.weapons = Some("halo1".into());
+    let settings = crate::campaigns::RunSettings {
+        skulls: Some(skulls::by_tier().iter().map(|&i| SKULLS[i].key.to_string()).collect()),
+        sandbox: Some(mix.for_campaign().id()),
+    };
+    for built in &state.built {
+        if let Some(level) = built.levels.iter().max_by_key(|l| l.names[0].trim().len()) {
+            state.progress.record_launch("Chief", &built.key, level, 3, false, &settings);
+            state.progress.checkpoint_saved("Chief", &built.key);
+        }
+    }
+    state.set_retail_run(
+        "Chief",
+        crate::campaigns::SavedRun {
+            map: 0,
+            level: "Quarantine Zone".into(),
+            difficulty: Some(3),
+            checkpoint: true,
+            skulls: settings.skulls.clone(),
+            sandbox: settings.sandbox.clone(),
+        },
+    );
+}
+
+/// The sample behind screen `name`'s `full` state, for a screen whose doc
+/// has one: the most rows it lists, each with its longest words, and the
+/// row whose words are longest.
+fn full_page(name: &str) -> Option<(ListPage, usize)> {
+    Some(match name {
+        "coop" => {
+            let lobby = Lobby::full_sample();
+            let [host, ..] = coop_live::classes(&lobby);
+            let spec = described(&Arc::new(HostRows(lobby)));
+            (ListPage::new(host, spec), usize::from(coop_live::ROW_STATUS.unsigned_abs()))
+        }
+        "campaign-home" => {
+            let state = campaign_picker_sample().state;
+            fullest_runs(&state);
+            let rows = Arc::new(crate::campaign_menu::Home::new(state));
+            (ListPage::new(rows.clone().class(), described(&rows)), 0)
+        }
+        "skulls" | "skulls.h1" => {
+            let store = Arc::new(settings::Store::defaults(crate::setting_defs::ALL));
+            for i in 0..SKULLS.len() {
+                skulls::record_pickup(&store, &["Chief".to_string()], i);
+                if i % 2 == 1 {
+                    let _ = skulls::toggle(&store, "Chief", SKULLS[i].key);
+                }
+            }
+            let s = SkullsScreen::new(store);
+            let mission = crate::skulls_screen::start::Mission::sample();
+            s.open_for("Chief".into(), crate::h1_options::CAMPAIGN, Some(mission));
+            let s = Arc::new(s);
+            // IWHBYD has the longest help, its full name in it.
+            let at = SKULLS.iter().position(|d| d.key == "skulls.iwhbyd").and_then(|i| s.row_of_skull(i));
+            let class = crate::skulls_screen::class(Arc::clone(&s), Arc::new(crate::skulls_screen::PageFlow::default()));
+            (ListPage::new(class, described(&s)), usize::from(at.unwrap_or(0).unsigned_abs()))
+        }
+        "clankers" => {
+            let store = Arc::new(settings::Store::defaults(&crate::clankers::DEFS));
+            let s = Arc::new(crate::clankers::page(store));
+            let class = s.class();
+            // Difficulty has the longest help.
+            (ListPage::new(class, move || longest_values(s.spec())), 2)
+        }
+        _ => return None,
+    })
+}
+
+/// `s` with every setting on its longest value.
+fn longest_values(mut s: ScreenSpec) -> ScreenSpec {
+    let own = s.rows.iter_mut();
+    for r in own.chain(s.dialog.iter_mut().flat_map(|d| d.rows.iter_mut())) {
+        if let crate::ui_kit::spec::RowKind::Value { values, current } = &mut r.kind
+            && let Some(longest) = (0..values.len()).max_by_key(|&i| crate::ui_kit::text_fit::width(&values[i]))
+        {
+            *current = longest;
+        }
+    }
+    s
 }
 
 /// The kit's choice rows as a dialog (docs/extensions/game/ui-builder.md "The Dialog

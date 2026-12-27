@@ -14,6 +14,8 @@ states:
     focus: 1
   focus-2:
     focus: 2
+  full:
+    focus: 0
 widgets:
   title:
     text: "Campaign"

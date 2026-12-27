@@ -111,6 +111,11 @@ A screen whose rows the code makes reads its places from the same doc:
 `views::of(name)` gives `list()`, `description()`, `block(id)` and
 `width(id)` for its class.
 
+A screen on a view has a state named `full`: the most rows it lists, each
+with its longest words, the focus on the row that says the most. A page whose
+words are all its doc's is filled by its view (`views::spec_of`); one whose
+code makes its rows gives a sample (`screens::full_page`).
+
 ## What our screens repeat
 
 Our 84 screens, the `design.*` specimens left out, by what each is.
