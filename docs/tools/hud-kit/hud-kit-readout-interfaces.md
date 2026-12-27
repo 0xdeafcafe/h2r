@@ -328,10 +328,13 @@ gauge and navpoints appear in fullscreen only. The kit previews `idle`,
 `phase`, `capturing`, `defending`, `last-30` and `widest`
 (`script_objective::views`) through `hud.kit.render`.
 
-The CTF, King of the Hill and Oddball readouts use 21-pixel rows beside
-the tracker. The bottom row starts 68 pixels above the frame's bottom,
-leaving seven pixels above the timed banner even at full line height
-(`crates/engine/hud-kit-core/src/views/objective.rs`).
+The CTF, Assault, Oddball, King of the Hill and Territories readouts use
+21-pixel rows beside the tracker. The bottom row starts 68 pixels above the
+frame's bottom, leaving seven pixels above the timed banner at full line height.
+The Halo 3 layout is seven pixels lower and uses them all. A row can be long
+enough to reach under the banner, so none goes lower
+(`no_row_at_the_bottom_left_reaches_into_a_banner` in
+`crates/tools/hud-kit/src/tests.rs`).
 
 ## Interfaces
 
