@@ -154,6 +154,7 @@ impl Studio {
             interact::set_system_text(ui, &text);
         }
         interact::begin_frame(popup);
+        interact::enter_page(app.front_page());
         // A popup can have closed on Escape before the frame starts.
         self.tags.panel.block_keys = std::mem::replace(&mut self.popup, popup) || self.viewport.modal_active();
         let mut actions = Vec::from_iter(shaped);
@@ -234,7 +235,7 @@ impl Studio {
         let in_fog = world && app.world_tool() == WorldTool::Fog;
         let day = world && app.fog.placing.day_has_keys(ui.frame_count());
         let mist = in_fog && (day || self.viewport.hovered() && app.mist_off().is_none());
-        let context = match app.front_page() {
+        let context = interact::pane_context(app.front_page(), interact::focused()).unwrap_or_else(|| match app.front_page() {
             Page::World if mist => Context::Fog,
             // The day of the Sky tool answers its own, as on its page.
             Page::World if day => Context::Skybox,
@@ -250,12 +251,12 @@ impl Studio {
             _ if screens::cinematic::has_keys(app) => Context::Cinematic,
             _ if screens::playlists::has_keys(app) => Context::Playlists,
             _ if screens::fonts::has_keys(app) => Context::Fonts,
-            Page::Doc(_) => Context::TagData,
+            Page::Tag | Page::Doc(Doc::Tag(_)) if self.tags.data_active => Context::TagData,
             // The Changes screen answers its own.
             Page::Link(LinkPage::Packages) => Context::Changes,
             Page::Link(LinkPage::History) => Context::History,
             _ => Context::Global,
-        };
+        });
         interact::set_context(context);
         interact::offer_keys(ui, context, answers);
         for chord in interact::pressed(ui) {
@@ -325,7 +326,8 @@ impl Studio {
                 Command::ToggleAside => app.frame.aside_folded = !app.frame.aside_folded,
                 Command::ChainBack | Command::ChainForward => step(app, command == Command::ChainForward, actions),
                 Command::Row("skybox") => actions.push(Action::Sky(SkyAction::Open)),
-                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if !world && !app.strings_in_front() && !matches!(context, Context::Cinematic | Context::Sound | Context::Skybox | Context::Package | Context::Picture | Context::Playlists | Context::Changes | Context::Fonts) => {
+                Command::Copy if context == Context::Browser => actions.extend(self.library.copy_tag()),
+                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if context == Context::TagData => {
                     actions.extend(interact::tag_clip(ui, app, command));
                 }
                 _ if !world => {}

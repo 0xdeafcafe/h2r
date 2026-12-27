@@ -11,6 +11,9 @@
 //! and the agent API refuse for the same reason.
 mod clip;
 mod keys;
+mod navigation;
+
+pub(crate) use navigation::{list_step, pane_context, result_step};
 
 use std::cell::RefCell;
 use std::ffi::CStr;
@@ -114,6 +117,7 @@ pub(crate) struct ReviewAsk {
 
 #[derive(Default)]
 struct State {
+    page: Option<crate::app::shell::Page>,
     /// The rows picked in a field panel ([`RowPick`]).
     rows: RowPick,
     /// The field group the clipboard holds, for the row menu's Paste.
@@ -220,6 +224,21 @@ pub(crate) fn viewport(ui: &Ui) {
 /// The panel that had the focus last frame.
 pub(crate) fn focused() -> Option<Panel> {
     with(|s| s.focused)
+}
+
+/// A document's last field cannot own keys on the page just opened.
+/// The Library is shared and stays in place while it previews a tag.
+pub(crate) fn enter_page(page: crate::app::shell::Page) {
+    with(|s| {
+        if s.page.replace(page).is_some_and(|old| old != page) {
+            if s.focused != Some(Panel::Library) {
+                s.focused = None;
+            }
+            s.field = None;
+            s.rows = RowPick::default();
+            s.elements = ElementPick::default();
+        }
+    });
 }
 
 /// The context the keys go to this frame, for the menus.

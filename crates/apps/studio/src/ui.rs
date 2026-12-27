@@ -682,6 +682,7 @@ impl Studio {
         interact::begin_frame(
             ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP),
         );
+        interact::enter_page(app.front_page());
         let docked = matches!(app.frame.drawer, Some(crate::app::frame::Drawer::Console | crate::app::frame::Drawer::Jobs));
         if !docked && !["console", "jobs"].iter().any(|id| self.shell.slid_out(id)) {
             self.console.hidden();
@@ -850,6 +851,9 @@ impl Studio {
         if app.frame.assistant.keys {
             return Context::Assistant;
         }
+        if let Some(context) = interact::pane_context(app.front_page(), interact::focused()) {
+            return context;
+        }
         if screens::home::has_keys(app) {
             return Context::Home;
         }
@@ -921,10 +925,8 @@ impl Studio {
         }
         match interact::focused() {
             Some(interact::Panel::Viewport) if map => Context::Viewport,
-            Some(interact::Panel::TagData) => Context::TagData,
             // The web editor under trial has its own keys (`rules_web`).
             Some(interact::Panel::GameType) if !app.rules_view.enabled => Context::Script,
-            Some(interact::Panel::Outliner) if map => Context::Outliner,
             _ if map => Context::Scene,
             _ => Context::Global,
         }
@@ -960,6 +962,7 @@ impl Studio {
             return Some(Action::Sky(sky));
         }
         match context {
+            Context::Browser if command == C::Copy => self.library.copy_tag(),
             Context::TagData => interact::tag_clip(ui, app, command),
             Context::Scene | Context::Viewport | Context::Outliner
                 if app.surface() == Surface::Scene && app.session.is_open() =>

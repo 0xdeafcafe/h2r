@@ -153,10 +153,7 @@ impl History {
         if io.key_super() || io.key_ctrl() || io.key_alt() || io.key_shift() {
             return;
         }
-        let by = isize::from(ui.is_key_pressed(Key::DownArrow)) - isize::from(ui.is_key_pressed(Key::UpArrow));
-        if by != 0 {
-            self.step(cx, by);
-        }
+        self.step(cx);
         let along = i8::from(ui.is_key_pressed(Key::RightArrow)) - i8::from(ui.is_key_pressed(Key::LeftArrow));
         if along != 0 {
             self.front.nudge(f32::from(along));
@@ -194,13 +191,19 @@ impl History {
         }
     }
 
-    /// The entry `by` rows on from the one picked.
-    fn step(&mut self, cx: &mut Cx<'_, '_>, by: isize) {
+    /// Step over entries in the filtered book, skipping headings.
+    fn step(&mut self, cx: &mut Cx<'_, '_>) {
+        if ![Key::UpArrow, Key::DownArrow, Key::Home, Key::End, Key::PageUp, Key::PageDown]
+            .into_iter().any(|key| cx.ui.is_key_pressed(key))
+        {
+            return;
+        }
         let listed: Vec<usize> = self.rows.iter().filter_map(Row::entry).collect();
-        let Some(last) = listed.len().checked_sub(1) else { return };
         let picked = cx.app.past.page.picked.as_deref().and_then(|key| self.book.place(key));
-        let on = listed.iter().position(|n| Some(*n) == picked).unwrap_or(0);
-        let to = listed[on.saturating_add_signed(by).min(last)];
+        let on = listed.iter().position(|n| Some(*n) == picked);
+        let page = (cx.room[1] / crate::ui::kit::moment::MOMENT) as usize;
+        let Some(i) = interact::list_step(cx.ui, on, listed.len(), page) else { return };
+        let to = listed[i];
         cx.app.past.pick(Some(self.book.entries()[to].key.clone()));
     }
 

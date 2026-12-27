@@ -1,0 +1,121 @@
+//! Navigation is in visible order. The caller maps the result back to its
+//! stable key, so a filter or sort never changes what a key refers to.
+use dear_imgui_rs::{Key, Ui};
+
+use super::Panel;
+use crate::app::shell::Page;
+use crate::app::shortcuts::Context;
+
+/// Explicit pane focus wins over a picture under the pointer. The Library
+/// can stand beside every page, including a document without a level.
+pub(crate) fn pane_context(page: Page, panel: Option<Panel>) -> Option<Context> {
+    match panel? {
+        Panel::Library => Some(Context::Browser),
+        Panel::TagData => Some(Context::TagData),
+        Panel::Outliner if page == Page::World => Some(Context::Outliner),
+        Panel::Scripts => Some(Context::Global),
+        _ => None,
+    }
+}
+
+/// Move within a list that owns the keys. A search box may lend Up and
+/// Down to its results, keeping Home and End for the text.
+pub(crate) fn list_step(ui: &Ui, current: Option<usize>, len: usize, page: usize) -> Option<usize> {
+    if ui.io().want_text_input() {
+        return None;
+    }
+    result_step(ui, current, len, page)
+}
+
+pub(crate) fn result_step(ui: &Ui, current: Option<usize>, len: usize, page: usize) -> Option<usize> {
+    let io = ui.io();
+    if io.key_ctrl() || io.key_super() || io.key_alt() || (io.want_text_input() && io.key_shift()) {
+        return None;
+    }
+    let key = [Key::UpArrow, Key::DownArrow, Key::PageUp, Key::PageDown, Key::Home, Key::End]
+        .into_iter()
+        .find(|&key| ui.is_key_pressed(key))?;
+    destination(key, current, len, page, io.want_text_input())
+}
+
+fn destination(key: Key, current: Option<usize>, len: usize, page: usize, typing: bool) -> Option<usize> {
+    let last = len.checked_sub(1)?;
+    let at = current.unwrap_or(0).min(last);
+    match key {
+        Key::Home if !typing => Some(0),
+        Key::End if !typing => Some(last),
+        Key::UpArrow => Some(at.saturating_sub(1)),
+        Key::DownArrow => Some(if current.is_none() { 0 } else { (at + 1).min(last) }),
+        Key::PageUp => Some(at.saturating_sub(page.max(1))),
+        Key::PageDown => Some(at.saturating_add(page.max(1)).min(last)),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::shell::{Doc, LinkPage};
+    use crate::app::shortcuts::{Chord, Command, resolve};
+
+    fn pages() -> impl Iterator<Item = Page> {
+        use Doc::*;
+        let docs = [Map, Playlists, Ui, Hud, Rules, Voice, Forge, Skulls, Campaigns, GameContent,
+            Package, Tag(map::TagId(1)), SourceAsset(0), Material(0), Sound(0)];
+        [Page::World, Page::Tag, Page::Scripts, Page::Cinematics, Page::Sky].into_iter()
+            .chain(LinkPage::ALL.into_iter().map(Page::Link))
+            .chain(docs.into_iter().map(Page::Doc))
+    }
+
+    #[test]
+    fn side_panes_own_their_edit_commands_on_every_page() {
+        for page in pages() {
+            for (panel, context) in [(Panel::Library, Context::Browser), (Panel::TagData, Context::TagData)] {
+                assert_eq!(pane_context(page, Some(panel)), Some(context), "{page:?}");
+                for (key, command) in [("C", Command::Copy), ("X", Command::Cut), ("V", Command::Paste), ("D", Command::Duplicate)] {
+                    let chord = Chord { key, cmd: true, ctrl: false, alt: false, shift: false };
+                    let allowed = panel == Panel::TagData || command == Command::Copy;
+                    assert_eq!(resolve(context, chord), allowed.then_some(command), "{page:?} {panel:?} {key}");
+                }
+            }
+            assert_eq!(pane_context(page, Some(Panel::Outliner)), (page == Page::World).then_some(Context::Outliner));
+        }
+    }
+
+    #[test]
+    fn changing_pages_cannot_paste_into_the_previous_document() {
+        for page in pages() {
+            let other = if page == Page::World { Page::Scripts } else { Page::World };
+            super::super::enter_page(other);
+            super::super::pick_field(map::TagId(1), "health", false);
+            super::super::with(|s| s.focused = Some(Panel::TagData));
+            super::super::enter_page(page);
+            assert_eq!(super::super::focused(), None, "{page:?}");
+            assert_eq!(super::super::picked_field(), None, "{page:?}");
+            super::super::with(|s| s.focused = Some(Panel::Library));
+            super::super::enter_page(other);
+            assert_eq!(super::super::focused(), Some(Panel::Library), "{page:?}");
+        }
+    }
+
+    #[test]
+    fn list_keys_stay_in_visible_order_and_leave_the_caret_alone() {
+        for (key, from, len, page, typing, expected) in [
+            (Key::UpArrow, None, 3, 4, false, Some(0)),
+            (Key::DownArrow, None, 3, 4, true, Some(0)),
+            (Key::DownArrow, Some(0), 3, 4, false, Some(1)),
+            (Key::DownArrow, Some(2), 3, 4, false, Some(2)),
+            (Key::UpArrow, Some(0), 3, 4, false, Some(0)),
+            (Key::PageDown, Some(5), 12, 4, false, Some(9)),
+            (Key::PageUp, Some(1), 12, 4, false, Some(0)),
+            (Key::PageDown, Some(11), 3, 4, false, Some(2)),
+            (Key::Home, Some(11), 12, 0, false, Some(0)),
+            (Key::End, None, 12, 0, false, Some(11)),
+            (Key::End, None, 0, 0, false, None),
+            (Key::Home, Some(5), 12, 4, true, None),
+            (Key::End, Some(5), 12, 4, true, None),
+        ] {
+            assert_eq!(destination(key, from, len, page, typing), expected, "{key:?}");
+        }
+    }
+}
