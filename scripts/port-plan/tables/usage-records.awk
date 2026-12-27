@@ -5,6 +5,7 @@ function catalogRecord(r,path,bytes){
     catalogBytes[r]=bytes
 }
 function catalogSetup(){
+    assignLayout("RealOrientation",32,"sim-objects","simulation","crates/engine/sim-objects/src/biped/facing_update.rs:137-139,745-753")
     locationSrc="docs/engine/sim-collision/collision-queries.md:42, crates/engine/sim-collision-bridge/src/queries/query.rs:54-58"
     assignLayout("Location",8,"sim-collision","simulation",locationSrc)
     assignLayout("HavokComponent",160,"sim-havok","simulation","crates/engine/sim-objects/src/machine_slots.rs:93-102, arrays.tsv 0051e9b8")
@@ -29,6 +30,27 @@ function catalogField(    r,path){
     field(r,$6,$7,$9,"",$5 ", h2-knowledge.json:structs[" $2 "]")
 }
 function usageRecords(    s,t){
+    if("ObjectDatum" in known){
+        s="crates/engine/sim-objects/src/biped/facing_update.rs:137-139,745-753"
+        field("ObjectDatum","orientation_offset",270,"i16","",s)
+        field("ObjectDatum","other_orientation_offset",274,"i16","",s)
+        s="crates/hooking/guest-layout/src/object.rs:197-199, crates/engine/engine/src/tick_poses.rs:295-301"
+        owner("ObjectAnimationManager","","","sim-anim","simulation","embedded",s)
+        field("ObjectAnimationManager","graph",104,"u32","",s)
+    }
+    if("UnitDatum" in known){
+        s="crates/engine/engine/src/tick_poses.rs:295-301, crates/engine/engine/src/game_seam/queries.rs:106-121"
+        field("UnitDatum","animation_state_offset",830,"i16","",s)
+        owner("UnitAnimationState","","","sim-objects","simulation","embedded",s)
+        field("UnitAnimationState","flags",0,"u8","",s)
+        field("UnitDatum","state_offset",838,"i16","",s)
+        owner("UnitState","","","sim-objects","simulation","embedded",s)
+        field("UnitState","flags",4,"u32","",s)
+        s="crates/engine/engine/src/ai_update/dialogue_queues.rs:22-35"
+        field("UnitDatum","dialogue_offset",834,"i16","",s)
+        owner("UnitDialogueState","","","sim-objects","simulation","embedded",s)
+        field("UnitDialogueState","priority",12,"i16","",s)
+    }
     if("Location" in known){
         field("Location","leaf",0,"u32","",locationSrc)
         field("Location","cluster",4,"i16","",locationSrc)
@@ -93,6 +115,8 @@ function usageRecords(    s,t){
     field("HkProperty","value",4,"u32","",s)
     field("HkEntity","properties",48,"u32","HkProperty",s)
     if("HkShape" in known)field("HkEntity","shape",12,"u32","HkShape",hk ":54-57")
+    if(("HkRigidBody" in known) && ("HkMotion" in known))
+        field("HkRigidBody","motion",60,"u32","HkMotion","crates/engine/sim-havok/src/halo/callback.rs:524-530, crates/engine/sim-havok/src/deactivation.rs:38")
     if("HavokComponent" in known){
         s="crates/engine/sim-objects/src/machine_slots.rs:93-102,299-325, " hk ":26-27,50-53"
         t="HavokComponent"
@@ -104,6 +128,18 @@ function usageRecords(    s,t){
         owner("HavokRigidBodyRecord","",96,"sim-havok","simulation","embedded",s)
         field("HavokRigidBodyRecord","body",64,"u32","HkRigidBody",s)
         field("HavokRigidBodyRecord","node_count",76,"i32","",s)
+        s="crates/engine/sim-havok/src/halo/object_contacts.rs:38-72,380-411"
+        field(t,"contacts",136,"u32","HavokContact",s)
+        field(t,"contact_count",140,"i32","",s)
+        field(t,"contact_capacity_flags",144,"u32","",s)
+        t="HavokContact"
+        owner(t,"",72,"sim-havok","simulation","embedded",s)
+        field(t,"handle",4,"u32","",s)
+        field(t,"activity_handle",8,"u32","",s)
+        field(t,"property_2001",20,"u32","",s)
+        field(t,"body",24,"u32","",s)
+        field(t,"flags",68,"u8","",s)
+        field(t,"index",69,"i8","",s)
     }
 }
 

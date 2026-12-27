@@ -77,6 +77,13 @@ FILENAME==ARGV[1]{
     if(NF!=8)fail("owner schema")
     if(FNR>1){
         applyLayout($1)
+        # guest-layout::Unit describes only a prefix. UnitPart spans
+        # body +0x12c through +0x348, before biped and vehicle diverge.
+        if($1=="UnitDatum"){
+            if($3!="" && $3!=712 && $3!=840)fail("unit prefix changed")
+            $3=840
+            $6=$6 ", crates/engine/sim-objects/src/unit_part.rs:1-24"
+        }
         if($1=="NewHudPersistentDashlightState"){
             if($7!="" && $7!="embedded")fail("dashlight storage conflict")
             $7="embedded"
