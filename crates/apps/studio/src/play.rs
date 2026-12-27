@@ -1242,6 +1242,9 @@ impl Play {
                     (level, from_store)
                 }
             };
+            if !from_store {
+                app.light_play_copy(&data, &launch::launch_copy(&map_dir, &level));
+            }
             (data, map_dir, level, from_store)
         };
         // A Map Pack map plays from the editor's bytes (the map override) on

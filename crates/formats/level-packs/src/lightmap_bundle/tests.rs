@@ -922,6 +922,37 @@ fn an_import_and_our_bake_of_the_level_live_side_by_side() {
 }
 
 #[test]
+fn a_play_copy_takes_the_levels_own_bake_else_its_last() {
+    let dir = tmp("last-bake");
+    let bake = |map: &str, checksum: u32, structure: u32, bsp: u16, transfer: Option<Transfer>| {
+        let state = Sha256::of(format!("{map} {checksum} {structure}").as_bytes());
+        let mut m = Manifest::new(map, checksum, structure, bsp, state, "draft", 1, Vec::new());
+        m.transfer = transfer;
+        let path = path_for(&dir, map, bsp, &state);
+        Bundle::halo2(m, Vec::new()).write(&path).unwrap();
+        path
+    };
+    let linear = Some(Transfer::Linear);
+    let structures = BTreeMap::from([(0, 70), (1, 71)]);
+    let last = |own: u32| last_bake(&dir, "mistbox", own, &structures);
+    assert_eq!(last(1), None);
+    // None of these lights the level as it is built.
+    bake("mistbox", 2, 69, 0, linear);
+    bake("mistbox", 3, 70, 1, linear);
+    bake("mistbox", 4, 70, 0, None);
+    bake("other", 5, 70, 0, linear);
+    assert_eq!(last(1), None);
+
+    let first = bake("mistbox", 6, 70, 0, linear);
+    fs::File::options().write(true).open(first).unwrap().set_modified(std::time::UNIX_EPOCH).unwrap();
+    assert_eq!(last(1), Some(6));
+    bake("mistbox", 7, 71, 1, linear);
+    assert_eq!(last(1), Some(7), "the newest, of whichever BSP");
+    assert_eq!(last(6), Some(6), "the level as it is saved has one");
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn a_bake_of_some_pages_takes_the_rest_from_the_bundle_before() {
     let before = halo2_sample();
     // The new bake made page 3 only, 3 by 3, and kept the order it was asked in.

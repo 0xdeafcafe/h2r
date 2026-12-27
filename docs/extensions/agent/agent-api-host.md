@@ -439,7 +439,7 @@ The recorder and `host.memory.gpu` report `native.display_target_bytes`
 for the latest display targets of each live renderer, summed across
 renderers. The `native.display_scene_bytes` and `native.display_game_bytes`
 subsets match the scene and game rows of
-[`render.stats`](agent-api-render.md#renderstats). Private captures, old
+[`render.stats`](agent-api-render.md#renderstats). Private draws, old
 views retained by bindings and driver memory fall outside this total.
 
 `native.display_submits_pending` and `native.private_submits_pending` count

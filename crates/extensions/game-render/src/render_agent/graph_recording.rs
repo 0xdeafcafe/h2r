@@ -1,38 +1,28 @@
-//! The recorder's producer side: one walk of the native frame graph, the
-//! displayed frame's or a private capture's, records into it, and the
-//! report is published when the whole walk succeeded. The two sources have
-//! independent armings.
+//! The recorder's producer side: one walk of the displayed frame's native
+//! frame graph records into it, and the report is published when the whole
+//! walk succeeded.
 
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::Ordering;
 use timeline::host_clock::Instant;
 
-use agent_proto_render::frame_graph::{DisplayStats, FrameGraphStats, PassSlot, Source};
+use agent_proto_render::frame_graph::{DisplayStats, FrameGraphStats, PassSlot};
 use agent_proto_render::{FrameRecord, OpRecord, PassRecord, SnapRecord};
 
-use super::private_capture::Written;
 use super::{DrawInfo, FrameProbe, Recording, Stage};
 use agent_proto_render::compare::{Rgba, write_png};
 
-pub(super) static PROBE: FrameProbe = FrameProbe::new();
-
 struct State {
     epoch: u64,
-    last: Option<FrameGraphStats>,
     display: Option<DisplayStats>,
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
     epoch: 0,
-    last: None,
     display: None,
 });
-
-pub fn last_stats() -> Option<FrameGraphStats> {
-    STATE.lock().unwrap_or_else(|e| e.into_inner()).last.clone()
-}
 
 pub fn display_stats() -> Option<DisplayStats> {
     STATE
@@ -61,9 +51,11 @@ impl DisplayEpoch {
 }
 
 /// The displayed renderer stopped (a map or renderer reset): a walk still
-/// recording is abandoned and its arming waits for the next frame.
+/// recording is abandoned, its arming waits for the next frame, and nothing
+/// the old renderer finishes late is published.
 pub fn display_stopped() {
     let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    state.epoch = state.epoch.wrapping_add(1);
     state.display = None;
     let mut p = super::PROBE.lock();
     if let Stage::Graph(arming) = &p.stage {
@@ -71,46 +63,43 @@ pub fn display_stopped() {
     }
 }
 
-/// Forget pending requests, reports and in-flight results from the old renderer.
-pub(super) fn reset() {
-    display_stopped();
-    let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
-    state.epoch = state.epoch.wrapping_add(1);
-    state.last = None;
-    state.display = None;
-    let mut p = PROBE.lock();
-    p.stage = Stage::Idle;
-    p.last = None;
-    PROBE.presents.store(0, Ordering::Relaxed);
-    PROBE.armed.store(false, Ordering::Relaxed);
+/// A snapshot's file, deleted unless the report that names it is published
+/// ([`Self::retain`]).
+pub(super) struct Written(Option<PathBuf>);
+
+impl Written {
+    fn new(path: PathBuf) -> Self {
+        Self(Some(path))
+    }
+
+    fn path(&self) -> &Path {
+        self.0.as_deref().expect("unclaimed snapshot path")
+    }
+
+    fn retain(mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for Written {
+    fn drop(&mut self) {
+        if let Some(path) = self.0.take() {
+            let _ = std::fs::remove_file(path);
+        }
+    }
 }
 
 /// A single graph execution. Its report is published after successful
-/// completion. A rejected private draw releases its arming for a retry.
+/// completion. A walk dropped before that releases its arming for a retry.
 pub struct GraphRecording {
     probe: &'static FrameProbe,
     epoch: u64,
-    source: Source,
     stats: FrameGraphStats,
     recording: Option<Recording>,
     snaps: Vec<(usize, Result<Rgba, String>)>,
 }
 
 impl GraphRecording {
-    pub fn begin(stats: FrameGraphStats) -> Self {
-        let state = STATE.lock().unwrap_or_else(|e| e.into_inner());
-        let mut p = PROBE.lock();
-        let arming = if let Stage::Waiting(arming) = &p.stage {
-            let arming = arming.clone();
-            p.stage = Stage::Graph(arming.clone());
-            Some(arming)
-        } else {
-            None
-        };
-        let from_present = stats.present.saturating_sub(1);
-        Self::new(&PROBE, state.epoch, Source::Private, stats, arming, from_present)
-    }
-
     /// The walk of the displayed frame `stats` describes: it records when
     /// the display recorder is armed and no walk is recording already.
     pub fn begin_display(epoch: DisplayEpoch, stats: impl FnOnce() -> FrameGraphStats) -> Option<Self> {
@@ -140,22 +129,10 @@ impl GraphRecording {
             return None;
         }
         p.stage = Stage::Graph(arming.clone());
-        let from_present = stats.present.saturating_sub(1);
-        Some(Self::new(probe, state.epoch, Source::Display, stats, Some(arming), from_present))
-    }
-
-    fn new(
-        probe: &'static FrameProbe,
-        epoch: u64,
-        source: Source,
-        stats: FrameGraphStats,
-        arming: Option<super::Arming>,
-        from_present: u64,
-    ) -> Self {
-        let recording = arming.map(|arming| Recording {
+        let recording = Recording {
             rec: FrameRecord {
                 seq: arming.seq,
-                from_present,
+                from_present: stats.present.saturating_sub(1),
                 present: stats.present,
                 ..Default::default()
             },
@@ -163,15 +140,14 @@ impl GraphRecording {
             began: Instant::now(),
             targets: BTreeSet::new(),
             files: Vec::new(),
-        });
-        Self {
+        };
+        Some(Self {
             probe,
-            epoch,
-            source,
+            epoch: state.epoch,
             stats,
-            recording,
+            recording: Some(recording),
             snaps: Vec::new(),
-        }
+        })
     }
 
     /// The graph explicitly ended one run of work on these attachments.
@@ -298,23 +274,14 @@ impl GraphRecording {
         r.rec.ms = r.began.elapsed().as_secs_f64() * 1000.0;
         r.rec.totals.passes = r.rec.passes.len();
         r.rec.totals.targets = r.targets.len();
-        let prefix = match self.source {
-            Source::Private => {
-                r.rec.private_frame = Some(self.stats.clone());
-                "private"
-            }
-            Source::Display => {
-                r.rec.display_frame = Some(self.stats.clone());
-                "display"
-            }
-        };
+        r.rec.display_frame = Some(self.stats.clone());
         for (pass, result) in std::mem::take(&mut self.snaps) {
             if !self.active(r.arming.seq) {
                 break;
             }
             let result = result.and_then(|rgba| {
                 let name = format!(
-                    "{prefix}-{}-{}-frame-{}-pass-{pass}.png",
+                    "display-{}-{}-frame-{}-pass-{pass}.png",
                     timeline::process_id(),
                     r.arming.seq,
                     self.stats.present
@@ -351,16 +318,12 @@ impl GraphRecording {
     /// Files remain unclaimed until the owning probe accepts this report.
     /// The guards outlive both locks, including on the discard paths.
     fn publish(&self, report: Option<Recording>) {
-        let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
+        let state = STATE.lock().unwrap_or_else(|e| e.into_inner());
         if state.epoch != self.epoch {
             return;
         }
         let probe = self.probe();
         let mut p = probe.lock();
-        if self.source == Source::Private {
-            state.last = Some(self.stats.clone());
-            probe.presents.store(self.stats.present, Ordering::Relaxed);
-        }
         if report
             .as_ref()
             .is_some_and(|r| !self.owns(&p.stage, r.arming.seq))
@@ -376,7 +339,7 @@ impl GraphRecording {
             }
             drop(p);
             drop(state);
-            // The original display recording can own rejected snapshots.
+            // The arming it replaces drops outside both locks.
             drop(previous);
         }
     }
@@ -395,7 +358,7 @@ impl Drop for GraphRecording {
 
 /// Tests share the recorder's global state (its epoch): each takes this.
 #[cfg(test)]
-pub(super) static TEST_LOCK: Mutex<()> = Mutex::new(());
+pub(crate) static TEST_LOCK: Mutex<()> = Mutex::new(());
 
 /// Tests: one walk of present `present`'s frame over `probe`, which `f`
 /// fills in. Whether the probe took the walk.
@@ -428,9 +391,11 @@ pub(super) fn test_walk(probe: &'static FrameProbe, present: u64, f: impl FnOnce
 
 #[cfg(test)]
 mod tests {
-    use super::TEST_LOCK as PRIVATE_TEST;
     use super::*;
     use agent_proto_render::{CaptureLighting, FrameParams};
+
+    /// These tests' own recorder; the game's is shared with other tests.
+    static WALK: FrameProbe = FrameProbe::new();
 
     fn stats() -> FrameGraphStats {
         FrameGraphStats {
@@ -453,13 +418,13 @@ mod tests {
     }
 
     fn begin() -> GraphRecording {
-        GraphRecording::begin(stats())
+        GraphRecording::begin_display_on(&WALK, DisplayEpoch::current(), stats).expect("armed")
     }
 
     #[test]
-    fn an_armed_private_graph_reports_only_the_completed_draw_and_requested_snapshots() {
-        let _guard = PRIVATE_TEST.lock().unwrap_or_else(|e| e.into_inner());
-        reset();
+    fn an_armed_walk_reports_only_the_completed_draw_and_requested_snapshots() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        display_stopped();
         let p = FrameParams {
             arm: true,
             draws: true,
@@ -467,20 +432,20 @@ mod tests {
             snap: vec![1, 4],
             ..FrameParams::default()
         };
-        let old = PROBE.arm(&p).unwrap().seq.unwrap();
+        let old = WALK.arm(&p).unwrap().seq.unwrap();
         let mut interrupted = begin();
         interrupted.pass(|| "SceneColour".into(), || None);
-        let current = PROBE.arm(&p).unwrap().seq.unwrap();
+        let current = WALK.arm(&p).unwrap().seq.unwrap();
         assert_ne!(old, current);
         interrupted.snapshot(1, || panic!("superseded graph read the GPU"));
         interrupted.complete(10, 1, 0, 1);
-        assert_eq!(PROBE.reply().seq, Some(current));
-        assert!(PROBE.reply().frame.is_none());
+        assert_eq!(WALK.reply().seq, Some(current));
+        assert!(WALK.reply().frame.is_none());
 
         // A refusal partway through the graph also leaves the request pending.
         let aborted = begin();
         drop(aborted);
-        assert_eq!(PROBE.reply().seq, Some(current));
+        assert_eq!(WALK.reply().seq, Some(current));
         let mut graph = begin();
         let target = || "SceneColour".to_owned();
         graph.pass(target, || None);
@@ -505,7 +470,7 @@ mod tests {
         graph.snapshot(1, || Err("test readback failed".into()));
         graph.complete(11, 3, 2, 1);
 
-        let frame = PROBE.reply().frame.unwrap();
+        let frame = WALK.reply().frame.unwrap();
         assert_eq!(
             (frame.seq, frame.from_present, frame.present),
             (current, 8, 9)
@@ -536,24 +501,24 @@ mod tests {
         );
         assert_eq!(frame.snaps[1].error.as_deref(), Some("no such graph pass"));
         assert_eq!(frame.ops[0].after_draws, 0);
-        assert_eq!(frame.private_frame, last_stats());
-        let stats = last_stats().unwrap();
+        let stats = frame.display_frame.unwrap();
         assert_eq!(stats.scene_hash, "000000000000000b");
         assert_eq!(
             (stats.render_passes, stats.backend_draws, stats.submits),
             (3, 2, 1)
         );
 
+        WALK.arm(&p).unwrap();
         let before_reset = begin();
-        reset();
+        display_stopped();
         before_reset.complete(12, 1, 1, 1);
-        assert!(last_stats().is_none(), "a retired renderer cannot publish");
+        assert!(WALK.reply().frame.is_none(), "a retired renderer cannot publish");
     }
 
     #[test]
     fn graph_snapshots_live_only_when_the_owning_report_is_published() {
-        let _guard = PRIVATE_TEST.lock().unwrap_or_else(|e| e.into_inner());
-        reset();
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        display_stopped();
         let dir = std::env::temp_dir().join(format!("h2-graph-snapshot-{}", std::process::id()));
         let arm = FrameParams {
             arm: true,
@@ -567,19 +532,19 @@ mod tests {
                 pixels: vec![1, 2, 3, 255],
             })
         };
-        PROBE.arm(&arm).unwrap();
+        WALK.arm(&arm).unwrap();
         let mut interrupted = begin();
         interrupted.pass(|| "SceneColour".into(), || None);
         interrupted.snapshot(0, || {
             // An external arming can arrive while the GPU read is in progress.
-            PROBE.arm(&arm).unwrap();
+            WALK.arm(&arm).unwrap();
             image()
         });
         assert!(interrupted.snaps.is_empty());
         interrupted.complete(10, 1, 0, 1);
 
         for cancellation in ["replace", "reset", "publish"] {
-            PROBE.arm(&arm).unwrap();
+            WALK.arm(&arm).unwrap();
             let mut graph = begin();
             graph.pass(|| "SceneColour".into(), || None);
             graph.snapshot(0, image);
@@ -590,19 +555,19 @@ mod tests {
             assert_eq!(report.rec.snaps[0].file.as_deref(), path.to_str());
             match cancellation {
                 "replace" => {
-                    PROBE.arm(&arm).unwrap();
+                    WALK.arm(&arm).unwrap();
                 }
-                "reset" => reset(),
+                "reset" => display_stopped(),
                 _ => {}
             }
             graph.publish(Some(report));
             if cancellation == "publish" {
-                let published = PROBE.reply().frame.unwrap();
+                let published = WALK.reply().frame.unwrap();
                 assert_eq!(published.snaps[0].file.as_deref(), path.to_str());
                 assert!(path.is_file());
                 std::fs::remove_file(path).unwrap();
             } else {
-                assert!(PROBE.reply().frame.is_none());
+                assert!(WALK.reply().frame.is_none());
                 assert!(
                     !path.exists(),
                     "unpublished snapshot survived {cancellation}"
@@ -614,8 +579,8 @@ mod tests {
 
     #[test]
     fn the_display_recorder_records_the_next_walk_and_waits_again_when_a_walk_is_lost() {
-        let _guard = PRIVATE_TEST.lock().unwrap_or_else(|e| e.into_inner());
-        reset();
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        display_stopped();
         let p = &super::super::PROBE;
         let arm = FrameParams {
             arm: true,
@@ -655,7 +620,6 @@ mod tests {
         assert_eq!(frame.draws[0].constants[&1], [1.0, 2.0, 3.0, 4.0]);
         assert_eq!(frame.snaps[0].error.as_deref(), Some("no gpu in this test"));
         assert_eq!(frame.display_frame.unwrap().scene_hash, "000000000000004d");
-        assert!(frame.private_frame.is_none());
         assert!(!p.reply().armed, "one frame, then disarmed");
 
         // A walk dropped before it completes hands its arming back.
@@ -664,7 +628,7 @@ mod tests {
         assert!(p.reply().armed);
         // A reset while a walk records abandons it; the arming waits.
         let retired = GraphRecording::begin_display(DisplayEpoch::current(), stats).unwrap();
-        reset();
+        display_stopped();
         retired.complete(1, 1, 0, 1);
         assert!(p.reply().armed);
         assert!(p.reply().frame.is_none(), "a retired renderer cannot publish");
@@ -681,7 +645,7 @@ mod tests {
             submits: 0,
         };
         let old = DisplayEpoch::current();
-        reset();
+        display_stopped();
         DisplayEpoch::current().presented(replacement.clone());
         old.presented(DisplayStats { tick: 7, ..replacement.clone() });
         assert_eq!(display_stats(), Some(replacement));

@@ -186,7 +186,7 @@ tool's):
 |---|---|---|---|
 | `stage.status` | read | none | the package (`absent`, `building`, `ready`, its key and report), the game link, whether the stage is the loaded map, the last run |
 | `stage.open` | act | `{content?: [{kit, source?}], bay?, rules?}` | builds if the key changed, starts the own game if needed, loads, waits for gameplay, places the player in `bay` (`flat` by default). `{map_id, activation, bay, placed: [{item, pad, tag, point}], costs, took_ms}` |
-| `stage.shoot` | act | `{shots?, bay?, out?, frames?, every?, camera?, object?, node?}` | pauses at a fixed tick, takes each named shot (every camera and `first` when none is named). `{shots: [{name, path, size, tick, camera}]}`; PNGs under `<cache>/stage/runs/<run>/`, refused in a Git checkout |
+| `stage.shoot` | act | `{shots?, bay?, out?, frames?, every?, camera?, object?, node?}` | takes each named shot (every camera and `first` when none is named) of the running game from a settled tick on, in both lightings, and puts the game's own Lighting back. `{shots: [{name, path, size, tick, camera}]}`; PNGs under `<cache>/stage/runs/<run>/`, refused in a Git checkout |
 | `stage.listen` | act | `{cue}` | starts one of our host cues and meters it through the mixer (`audio.meter {play}`). `{levels: [{cue, at, peak_db, rms_db, lufs, clipped}], reference, loud}`; `at` is null, as host cues play unplaced. `tag` and `at` (a sound tag at 1, 5 and 20 units) are refused until the game has a method that plays a sound tag at a point |
 | `stage.run` | act | `{content?, bays?, golden?}` | `open`, `shoot` in each bay (`first` in the first), `listen` for each host cue under the content's kit names (`pogo/...`), the checks. `{ok, checks: [{name, ok, value, bar, shot?, over, failed, advisory?}], shots, levels, reference, fits, skipped, content, key, tier}` |
 | `stage.act` | act | `{action, object?, ...}` | acts on the standing object ("Looking at one object") |
@@ -204,9 +204,9 @@ own game cannot start (no disc, no current image, no GPU) it reports
 `skipped` with the reason, and `check.run` still gives the first
 layer's results.
 
-The shots, and how each is taken. Every shot is taken twice from the
-same sealed scene, in `retail` and in `dynamic` lighting
-(`render.capture {lighting}`), and the checks run on both:
+The shots, and how each is taken. Every shot is taken twice, in `retail`
+and in `dynamic` lighting (`settings.set` on `graphics.lighting`, 30 ticks
+to settle, then every camera), and the checks run on both:
 
 - `ground`, `front`, `side`, `orbit-N`, `ruler`, `third`: a private
   world view at the layout's eye (`render.view {eye, yaw, pitch, fov}`,
@@ -258,9 +258,14 @@ file, `loud` measures against a stand-in of -20 LUFS, 6 dB above and
 ### Determinism and references
 
 - The stage has no AI, no moving scenery and no weather. The lighting
-  is baked. `stage.shoot` pauses the game at map tick 90 and captures
-  that tick's sealed scene (`render.capture {tick, lighting}`) once per
-  lighting, so two runs draw the same two pictures.
+  is baked. `stage.shoot` lets the game run to map tick 90 and captures
+  the frames it shows from then on: a held game draws none. Two runs draw
+  the world's shots alike but for what the game animates by itself (the
+  held weapon and the hands in `first`), as each is of its own tick. Each
+  shot gives the `tick` it is of.
+- `stage.shoot` reads the game's Lighting before it changes it and puts it
+  back after, whatever failed. A game whose Lighting is fixed for the run
+  (`H2_LIGHTING`) is not shot, and says so.
 - Cameras come from the layout, never from the player's aim. The field
   of view and the capture size (1280 by 720) are fixed.
 - References are local. `stage.golden {accept}` copies the last run's shots to
@@ -286,8 +291,13 @@ way in. Nothing here is a second stage:
 | Time | `inspect.time {speed, step}`, or `stage.act {action: "time", scale}` | the game's speed (1, 0.5, 0.25, 0.1) |
 | Camera | `stage.camera {preset \| at, look?, fov?}` | `render.view`: one of the bay's cameras, or an eye and the point it looks at |
 | Act | `stage.act {action, ...}` | `animation {name}` (`world.object.animate`), `fire {trigger}` (`probe.weapon`); `device`, `function`, `seat` and `drive` are checked and refused naming the game method they wait for |
-| Watch | `stage.shoot {frames, every, camera?, object?, node?}` | a PNG a frame, a contact sheet and each frame's `world.object` state (position, velocity, functions, animation, the node asked for) |
+| Watch | `stage.shoot {frames, every, camera?, object?, node?}` | a PNG every `every` ticks of the running game, in the light it shows, a contact sheet and each frame's `world.object` state, read just after the frame (its `tick`, position, velocity, functions, animation, the node asked for) |
 | Pick | `inspect.pick`, `render.pick`, `model.render`, `shader.preview` | what is under a pixel, and the Draft of the same tag |
+
+The film asks for each frame ahead of its tick, so frames are never closer
+than 3 ticks: a smaller `every` gives the soonest the game answers. Each
+frame's `tick` is the one it shows. To see a fast motion finely, slow the
+game first (`inspect.time {speed}`).
 
 The code is `play::stage_act` (parsing, refusals, the camera, the film and
 its contact sheet) with `api/stage_act.rs`, tested over the invented game
@@ -376,7 +386,7 @@ does not hold them, so `tag.open` of one is the level's route.
   first variants and is not the game's. `agrees` is loose on purpose
   and never replaces the game's shot.
 - **The fast tier's floats.** Whether clang's module and the fast tier
-  draw the same pixels at a paused tick is not known; references record
+  draw the same pixels at one tick is not known; references record
   the tier and compare only within it.
 - **Headless sound.** A run with no audio device renders the mixer
   into a null sink and `audio.meter` meters it; a clock-only run (a
@@ -450,8 +460,10 @@ takes S4 when it is there. S7 needs S5, S6 and W4.
   by hand, and what it reads from them that the converter fills from a
   real level.
 - That objects in the flat and dark bays are lit as the lightmap says.
-- That a paused tick draws the same pixels twice on one machine, and
+- That two shots of one camera are the same pixels on one machine, and
   across the two tiers.
+- That 30 ticks settle the light after `graphics.lighting` changes, on a
+  real game.
 - That `maps.load` replaces a running game's map, and finds a package
   written after the game started.
 - The time of each step in the budget table.

@@ -89,8 +89,9 @@ impl StageKey {
     }
 }
 
-/// Which walk a frame came from: the display's, or a private capture
-/// (`render.capture`, screenshots), kept apart from the display's numbers.
+/// Which walk a frame came from: the display's, or another (a stereo
+/// frame's first eye, a draw hosted by Studio), kept apart from the
+/// display's numbers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Source {
     Display,
