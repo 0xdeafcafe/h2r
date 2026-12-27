@@ -3,6 +3,9 @@
 //! says what you are inside: the crumbs over it, the header that stays at
 //! its top, and a coloured rail down the left of each level.
 
+pub(crate) mod layout;
+pub(crate) mod sheet;
+
 use std::cell::RefCell;
 
 use dear_imgui_rs::{Key, MouseButton, Ui};
@@ -14,7 +17,7 @@ use super::tips::{Bound, Tip};
 use super::tokens::{self as t, RAILS, size, space};
 use super::touch::{Touch, cut_to, end_at, fill, finish, label, line, mid, scroll, text, row_drawn, row_light, tight, touch};
 use crate::theme::{self, Paint};
-use crate::ui::controls::popup_anchor::Rect;
+use crate::ui::kit::popup_anchor::Rect;
 
 /// What was done to a property's row, beside its field.
 #[derive(Clone, Debug, Default, PartialEq)]

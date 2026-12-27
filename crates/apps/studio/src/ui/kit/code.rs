@@ -20,7 +20,6 @@ use dear_imgui_rs::{InputTextCallback, InputTextCallbackHandler, InputTextMultil
 
 use crate::app::rules_edit::{self, Edit, HoverBlock, Mark, Span};
 use crate::theme::{self, Fonts};
-use crate::ui::controls;
 
 /// The most rows the list at the caret shows before it scrolls.
 const MENU_ROWS: usize = 10;
@@ -439,7 +438,7 @@ pub(crate) fn caret_menu(
         | WindowFlags::NO_NAV
         | WindowFlags::ALWAYS_AUTO_RESIZE;
     let mut chosen = None;
-    controls::anchored_window(ui, id, controls::Host::point(at), controls::Anchor::TopLeft, [0.0, 0.0], flags)
+    crate::ui::kit::anchored::anchored_window(ui, id, crate::ui::kit::anchored::Host::point(at), crate::ui::kit::anchored::Anchor::TopLeft, [0.0, 0.0], flags)
         .build(|| {
             // In front of the script's window, which a click on the text
             // brings forward.

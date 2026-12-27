@@ -1,0 +1,87 @@
+//! Compact buttons that keep the complete item label used by their row.
+
+use dear_imgui_rs::Ui;
+
+use super::{Mark, Tool, ToolHit, box_face};
+use crate::theme::{self, Chevron, Face, Press};
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::touch::{finish, mid, touch};
+
+/// A document link with a type glyph and caption.
+pub fn chip(ui: &Ui, (shape, colour): (&str, [f32; 4]), text: &str, id: &str) -> bool {
+    let h = theme::pill_h();
+    let glyph_width = ui.calc_text_size(shape)[0] + space::ICON;
+    let width = theme::caption_width(ui, text) + 2.0 * space::WORD + glyph_width;
+    let label = format!("   {text}###{id}");
+    let name = if text.is_empty() { "Document" } else { text };
+    let on = touch(ui, &label, [width, h], &Tip::new(name, "Opens this document"));
+    if on.id == 0 {
+        return false;
+    }
+    let [x, y] = on.min;
+    let dl = theme::paint();
+    let press = Press { selected: false, hovered: on.hovered, held: on.held };
+    theme::paint_pill_face(&dl, on.min, on.max, Face::Well, press);
+    dl.add_text([x + space::WORD, theme::text_top(ui, y, h)], theme::ink(colour), shape);
+    theme::caption_text(ui, &dl, [x + space::WORD + glyph_width, y + (h - theme::CAPTION_SIZE) * 0.5], theme::ink(t::TEXT), text);
+    if on.focused {
+        theme::focus_ring_ink(ui, t::ACCENT);
+    }
+    finish(ui, &dl, on.min, on.max, false, false);
+    on.clicked
+}
+
+/// A checkbox in a tight row. The provided label carries the complete ID,
+/// so a suffix of either kind (two or three hashes) works as before.
+pub fn checkbox(ui: &Ui, label: &str, value: &mut bool) -> bool {
+    let words = label.split("##").next().unwrap_or(label);
+    let name = if words.is_empty() { "Setting" } else { words };
+    let h = theme::control_h();
+    let lead = size::CHECK + space::TAB;
+    let width = if words.is_empty() { h } else { lead + ui.calc_text_size(words)[0] };
+    let on = touch(ui, label, [width, h], &Tip::new(name, "Turns this setting on or off"));
+    if on.id == 0 {
+        return false;
+    }
+    *value ^= on.clicked;
+    let dl = theme::paint();
+    let [x, y] = on.min;
+    let left = if words.is_empty() { mid(x, width, size::CHECK) } else { x };
+    let edge = if on.hovered || on.held { t::TEXT } else { t::DIM };
+    box_face(&dl, [left, mid(y, h, size::CHECK)], Mark::Tick, *value, false, edge);
+    if !words.is_empty() {
+        dl.add_text([x + lead, theme::text_top(ui, y, h)], theme::ink(t::TEXT), words);
+    }
+    on.ring(ui, &dl, false);
+    on.clicked
+}
+
+/// A step to the item beside this one, using a stroked chevron.
+pub fn chevron_button(ui: &Ui, id: &str, tip: &str, dir: Chevron) -> bool {
+    let name = match dir {
+        Chevron::Left => "Back",
+        Chevron::Right => "Forward",
+        Chevron::Up => "Up",
+        Chevron::Down => "Down",
+    };
+    let label = theme::hidden(id);
+    Tool::new(id, Icon::Down, name, tip).side(theme::control_h()).answer_with(
+        ui,
+        &label,
+        |dl, at, side, off| {
+            let colour = if off {
+                t::DISABLED
+            } else {
+                let (hovered, held) = match theme::posed() {
+                    Some(pose) => (matches!(pose, theme::Pose::Hovered | theme::Pose::Pressed), pose == theme::Pose::Pressed),
+                    None => (ui.is_item_hovered(), ui.is_item_active()),
+                };
+                theme::eased_ink(t::DIM, t::TEXT, hovered, held)
+            };
+            let centre = at.map(|p| p + side * 0.5);
+            theme::chevron_on(dl, centre, dir, space::CHEVRON_MARK, colour);
+        },
+    ) == Some(ToolHit::Run)
+}

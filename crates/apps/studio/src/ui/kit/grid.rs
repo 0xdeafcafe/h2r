@@ -17,7 +17,7 @@ use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
 use super::touch::{Touch, aside, end_at, fill, label, line, mid, scroll, text, tight, touch};
 use crate::theme;
-use crate::ui::controls::popup_anchor::{self, Rect};
+use crate::ui::kit::popup_anchor::{self, Rect};
 
 /// How far a press moves before it is a drag.
 const SLOP: f32 = 3.0;

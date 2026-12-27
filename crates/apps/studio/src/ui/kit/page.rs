@@ -33,18 +33,25 @@ use super::touch::{busy, end_at, fill, line, passed_by, scroll, text};
 use super::words::{Words, paragraph};
 use crate::app::shortcuts::Command;
 use crate::theme::{self, Fonts, Pose};
-use crate::ui::controls::popup_anchor;
+use crate::ui::kit::popup_anchor;
 
 mod boards;
+#[cfg(feature = "native")]
+pub(crate) mod catalogue;
 mod bytes;
 pub(super) mod cells;
 mod choices;
 mod colours;
 mod dialog;
+mod form_layout;
 mod live;
 mod past;
+mod pane_cards;
 mod speech;
 mod start;
+mod thumbnail;
+mod visual;
+mod rich_menu;
 mod steer;
 
 #[cfg(test)]
@@ -125,6 +132,12 @@ struct Sample {
     text: String,
     area: String,
     dialog_marker: Option<&'static str>,
+    form_entry: String,
+    form_whole: i64,
+    thumb_picked: bool,
+    section_card_open: bool,
+    section_card_exposure: f32,
+    visual: visual::Visual,
     search: String,
     number: f32,
     angle: f32,
@@ -166,6 +179,12 @@ impl Default for Sample {
             text: "warthog_d".into(),
             area: "A line of text.\nA second line.".into(),
             dialog_marker: None,
+            form_entry: "pelican".into(),
+            form_whole: 4,
+            thumb_picked: false,
+            section_card_open: true,
+            section_card_exposure: 0.5,
+            visual: visual::Visual::default(),
             search: String::new(),
             number: 2.4,
             angle: 90.0,
@@ -237,12 +256,20 @@ pub(crate) fn draw(ui: &Ui, fonts: &Fonts) {
         match s.part {
             0 => look(ui, fonts),
             1 => buttons(ui, &mut s),
-            2 => fields(ui, &mut s),
-            3 => tag_form(ui, &mut s),
+            2 => {
+                fields(ui, &mut s);
+                visual::draw(ui, &mut s.visual);
+            }
+            3 => {
+                tag_form(ui, &mut s);
+                let Sample { form_entry, form_whole, .. } = &mut *s;
+                form_layout::draw(ui, form_entry, form_whole);
+            }
             4 => rows(ui, fonts, &mut s),
             5 => panes(ui, &mut s),
             6 => {
                 floats(ui);
+                rich_menu::draw(ui);
                 dialog::draw(ui, &mut s.dialog_marker);
             }
             7 => boards::draw(ui, &mut s.boards),
@@ -355,7 +382,7 @@ fn look(ui: &Ui, fonts: &Fonts) {
 
 fn buttons(ui: &Ui, s: &mut Sample) {
     states(ui, "##kit-buttons", |row| {
-        for (name, tone) in [("Button", Tone::Plain), ("Primary", Tone::Primary), ("Danger", Tone::Danger), ("Link", Tone::Link)] {
+        for (name, tone) in [("Button", Tone::Plain), ("Primary", Tone::Primary), ("Danger", Tone::Danger), ("Ghost", Tone::Ghost), ("Link", Tone::Link)] {
             row(name, &mut |state| {
                 Button::new("press", "Build level", "Builds the level and says what is wrong with it").tone(tone).off(state.off()).show(ui);
             });
@@ -691,6 +718,7 @@ const DOCS: [(&str, Icon, bool); 3] = [("coagulation", Icon::Level, true), ("war
 
 fn rows(ui: &Ui, fonts: &Fonts, s: &mut Sample) {
     states(ui, "##kit-rows", |row| {
+        row("Thumbnail row", &mut |state| thumbnail::draw(ui, state, &mut s.thumb_picked));
         row("Tree row", &mut |state| {
             let live = state == State::Live;
             let hit = Row::new("tree", "vehicles")
@@ -903,6 +931,7 @@ fn panes(ui: &Ui, s: &mut Sample) {
     ui.set_cursor_screen_pos([px + s.split, py]);
     Splitter { id: "kit-splitter", upright: true, length: 100.0 + size::PANE_TITLE, after: false, usual: &[200.0, 260.0], ends: [120.0, 400.0] }.show(ui, &mut s.split);
     end_at(ui, [px, py + 100.0 + size::PANE_TITLE + space::EDGE]);
+    pane_cards::draw(ui, &mut s.section_card_open, &mut s.section_card_exposure);
     heading(ui, "Over the 3D view");
     let [gx, gy] = ui.cursor_screen_pos();
     theme::paint().add_rect_down([gx, gy], [gx + 700.0, gy + 120.0], t::SAMPLE_VIEW[0], t::SAMPLE_VIEW[1]);

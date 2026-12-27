@@ -4,13 +4,19 @@
 
 use dear_imgui_rs::{TextureId, Ui};
 
+use super::audit::{Kind, record};
 use super::card::{CAPTION_LINE, CAPTION_PAD, NAME_LINE, THUMB, thumb_edge};
 use super::icon::{self, Icon};
 use super::row::row_fill;
-use super::tips::Tip;
+use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{Touch, end_at, fill, label, line, mid, text, tight, touch};
-use crate::theme;
+use super::touch::{Touch, cut_to, end_at, fill, label, line, mid, text, tight, touch};
+use crate::theme::{self, Paint};
+use crate::ui::kit::audit::Kind;
+use crate::ui::kit::audit::record;
+
+mod thumbnail;
+pub(crate) use thumbnail::{RowThumb, THUMB_PICTURE, THUMB_ROW_H, ThumbHit, ThumbRow, media_image, thumb_row};
 
 /// How tall a tile is.
 pub(crate) const TILE: f32 = 52.0;
@@ -124,24 +130,46 @@ impl Plate<'_> {
 
     /// Draw it `width` wide.
     pub(crate) fn show(&self, ui: &Ui, width: f32) -> Touch {
-        let on = touch(ui, &label(self.tip.name, self.id), [width, Self::height(width)], &self.tip);
+        let picture = Self::height(width) - size::ROW;
+        self.show_with(ui, [width, picture], size::ROW, |dl, min, max| match self.picture {
+            Some(picture) => {
+                ui.get_window_draw_list().add_image(picture, min, max, [0.0; 2], [1.0; 2], theme::ink([1.0; 4]));
+            }
+            None => {
+                let words = theme::fit(ui, self.nothing, width - 2.0 * space::ICON);
+                let x = min[0] + ((width - ui.calc_text_size(&words)[0]) * 0.5).floor();
+                text(ui, dl, x, min[1], max[1] - min[1], width, t::DIM, &words);
+            }
+        })
+    }
+
+    /// The same plate with an image supplied by a drawing, such as a
+    /// small preview of a light rig or a brush profile.
+    fn show_with(
+        &self,
+        ui: &Ui,
+        [width, picture_h]: [f32; 2],
+        caption_h: f32,
+        paint: impl FnOnce(&theme::Paint, [f32; 2], [f32; 2]),
+    ) -> Touch {
+        let on = touch(ui, &label(self.tip.name, self.id), [width, picture_h + caption_h], &self.tip);
         let dl = theme::paint();
         if self.selected {
             fill(&dl, on.min, on.max, t::SELECTED_CARD);
         }
-        let foot = [on.max[0], on.max[1] - size::ROW];
+        let foot = [on.max[0], on.min[1] + picture_h];
         fill(&dl, on.min, foot, THUMB);
-        match self.picture {
-            Some(picture) => {
-                ui.get_window_draw_list().add_image(picture, on.min, foot, [0.0; 2], [1.0; 2], theme::ink([1.0; 4]));
-            }
-            None => {
-                let words = theme::fit(ui, self.nothing, width - 2.0 * space::ICON);
-                let x = on.min[0] + ((width - ui.calc_text_size(&words)[0]) * 0.5).floor();
-                text(ui, &dl, x, on.min[1], foot[1] - on.min[1], width, t::DIM, &words);
-            }
+        {
+            let _clip = dl.clip(on.min, foot);
+            paint(&dl, on.min, foot);
+        }
+        if on.held {
+            fill(&dl, on.min, foot, theme::SCRIM);
         }
         thumb_edge(&dl, on.min, foot, self.selected);
+        if on.hovered && !self.selected {
+            line(&dl, on.min, foot, t::BUTTON_LINE);
+        }
         let mut end = on.max[0] - space::ICON;
         if let Some((icon, words)) = self.mark {
             let w = ui.calc_text_size(words)[0].ceil();
@@ -152,7 +180,9 @@ impl Plate<'_> {
             end -= space::ICON;
         }
         let x = on.min[0] + CAPTION_PAD;
-        text(ui, &dl, x, foot[1] + CAPTION_PAD, NAME_LINE, end - x, t::TEXT, self.tip.name);
+        let shown = theme::fit(ui, self.tip.name, end - x);
+        text(ui, &dl, x, foot[1] + CAPTION_PAD, NAME_LINE, end - x, t::TEXT, &shown);
+        cut_to(self.tip.name, &shown);
         on.ring(ui, &dl, false);
         on
     }
@@ -300,5 +330,119 @@ impl Layer<'_> {
         hit.clicked = on.clicked;
         hit.touch = on;
         hit
+    }
+}
+
+/// One tile of a [`thumbnail_grid`].
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Thumb {
+    pub id: String,
+    /// The short name under the picture.
+    pub label: String,
+    pub tip: String,
+}
+
+impl Thumb {
+    pub(crate) fn new(id: impl Into<String>, label: impl Into<String>, tip: impl Into<String>) -> Self {
+        Thumb { id: id.into(), label: label.into(), tip: tip.into() }
+    }
+}
+
+/// Choices that change the look, as tiles showing it: `picture` paints
+/// tile `i` into its rectangle. The current one has the accent outline.
+/// Tiles wrap to the width left. The index clicked.
+pub(crate) fn thumbnail_grid(
+    ui: &Ui,
+    tiles: &[Thumb],
+    selected: Option<usize>,
+    size: [f32; 2],
+    mut picture: impl FnMut(&Paint, usize, [f32; 2], [f32; 2]),
+) -> Option<usize> {
+    let _spacing = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([space::EDGE; 2]));
+    let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
+    let mut picked = None;
+    for (i, tile) in tiles.iter().enumerate() {
+        if i > 0 && ui.item_rect_max()[0] + space::EDGE + size[0] <= right {
+            ui.same_line();
+        }
+        let plate = Plate {
+            id: &tile.id,
+            tip: Tip::new(&tile.label, &tile.tip).key(Bound::Focused("Return")),
+            picture: None,
+            nothing: "",
+            mark: None,
+            selected: selected == Some(i),
+        };
+        let on = plate.show_with(ui, size, CAPTION_PAD + NAME_LINE, |dl, min, max| picture(dl, i, min, max));
+        record(Kind::Tool, &label(&tile.label, &tile.id));
+        if on.clicked {
+            picked = Some(i);
+        }
+    }
+    picked
+}
+
+/// A [`size_cell`]'s width and height.
+pub(crate) use super::tokens::size::SIZE_CELL;
+
+/// What the pointer did to a [`size_cell`] this frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct CellPress {
+    pub clicked: bool,
+    pub hovered: bool,
+}
+
+/// How much of a size bar `part` of `most` fills: never less than a
+/// sliver for something that is there, never more than all of it.
+pub(crate) fn size_share(part: usize, most: usize) -> f32 {
+    if part == 0 || most == 0 {
+        return 0.0;
+    }
+    (part as f32 / most as f32).clamp(0.06, 1.0)
+}
+
+/// One of many like things as a small cell (a cluster of a BSP): its
+/// short `text` over a bar whose fill is its size against the biggest
+/// (`share`, 0 to 1). The selected one wears the accent; `faint` draws
+/// one that is shown but not edited. Cells are laid out by the caller.
+pub(crate) fn size_cell(ui: &Ui, id: &str, text: &str, share: f32, selected: bool, faint: bool) -> CellPress {
+    let [w, h] = SIZE_CELL;
+    let label = format!("{text}###{id}");
+    let tip = Tip::new(text, "Select this cluster. The bar shows its size relative to the largest");
+    let on = touch(ui, &label, [w, h], &tip);
+    let [x, y] = on.min;
+    let dl = theme::paint();
+    let rest = if selected { t::SELECTED_CARD } else { theme::FLAT_BUTTON };
+    fill(&dl, on.min, on.max, on.ease(rest, t::FIELD_HOVER, t::ACCENT_PRESS));
+    let colour = match (selected || on.hovered || on.held, faint) {
+        (true, _) => theme::TEXT,
+        (_, true) => theme::FAINT,
+        _ => theme::DIM,
+    };
+    let tw = theme::caption_width(ui, text);
+    theme::caption_text(ui, &dl, [(x + (w - tw) * 0.5).round(), y + 4.0], theme::ink(colour), text);
+    let (bx, by) = (x + 5.0, y + h - 9.0);
+    let span = w - 10.0;
+    dl.add_rect([bx, by], [bx + span, by + 4.0], theme::ink(theme::RULE)).rounding(theme::pill_r(4.0)).filled(true).build();
+    let fill = span * share.clamp(0.0, 1.0);
+    if fill > 0.0 {
+        let bar = if selected { theme::ACCENT } else if faint { theme::FAINT } else { theme::DIM };
+        dl.add_rect([bx, by], [bx + fill.max(2.0), by + 4.0], theme::ink(bar)).rounding(theme::pill_r(4.0)).filled(true).build();
+    }
+    on.ring(ui, &dl, false);
+    record(Kind::Tool, &label);
+    CellPress { clicked: on.clicked, hovered: on.hovered }
+}
+
+#[cfg(test)]
+mod size_tests {
+    use super::*;
+
+    #[test]
+    fn a_size_bar_shows_a_sliver_for_anything_there() {
+        assert_eq!(size_share(0, 10), 0.0);
+        assert_eq!(size_share(10, 10), 1.0);
+        assert_eq!(size_share(1, 1000), 0.06);
+        assert_eq!(size_share(5, 0), 0.0);
     }
 }

@@ -1,6 +1,9 @@
 //! Panes: the title with its grip and buttons, the frame of its content,
 //! the splitter between two, and where a pane that is carried would go.
 
+pub(crate) mod section_card;
+pub(crate) mod value_row;
+
 use dear_imgui_rs::{Key, MouseButton, MouseCursor, Ui};
 
 use super::button::Tool;

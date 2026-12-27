@@ -2,6 +2,8 @@
 //! colour, a slider and a reference to a tag. Each is [`size::FIELD`] tall
 //! and fills the width it is given.
 
+pub(crate) mod launcher;
+
 use std::cell::Cell;
 
 use dear_imgui_rs::{InputTextCallback, InputTextCallbackHandler, InputTextMultilineFlags, Key, MouseButton, MouseCursor, StyleColor, StyleVar, TextCallbackData, Ui};
@@ -15,7 +17,6 @@ use super::tips::{self, Bound, Tip};
 use super::tokens::{self as t, size, space};
 use super::touch::{Touch, end_at, fill, finish, label, left_out, line, mid, over, scroll, text, touch};
 use crate::theme::{self, Paint, Pose};
-use crate::ui::controls;
 
 /// How a value stands against what the game shipped.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -280,6 +281,13 @@ pub(crate) struct Combo<'a> {
     off: Option<&'a str>,
 }
 
+/// An editable choice with the caller's own popup contents and a full ID.
+pub fn combo<'ui>(ui: &'ui Ui, id: &str, preview: &str, width: f32) -> Option<crate::ui::kit::popup_anchor::AnchoredPopup<'ui>> {
+    let label = theme::hidden(id);
+    let name = id.trim_start_matches('#').split("##").next().filter(|name| !name.is_empty()).unwrap_or("Choice");
+    Combo::from_label(&label, Tip::new(name, "Opens the available choices"), preview, width.max(size::COMBO_MIN)).begin_list(ui)
+}
+
 /// A list longer than this has a search at its top.
 const LONG: usize = 12;
 
@@ -376,15 +384,19 @@ impl<'a> Combo<'a> {
     /// Its list drawn by the caller, as [`MenuRow`]s: groups, rules and
     /// menus of their own.
     pub(crate) fn list(&self, ui: &Ui, rows: impl FnOnce()) {
+        if let Some(_list) = self.begin_list(ui) {
+            rows();
+        }
+    }
+
+    fn begin_list<'ui>(&self, ui: &'ui Ui) -> Option<crate::ui::kit::popup_anchor::AnchoredPopup<'ui>> {
         let at = self.face(ui);
         let list = format!("##{}-list", self.id);
         let asked = at.pressed || self.open || (at.clicked && at.focused) || at.key(ui, Key::DownArrow);
         if self.off.is_none() && asked && !ui.is_popup_open(&list) {
             menu::open_below(ui, &list, at.pressed);
         }
-        if let Some(_list) = menu::popup(ui, &list) {
-            rows();
-        }
+        menu::popup(ui, &list)
     }
 
     /// Pick one of `options`. The list opens with the choice in effect
@@ -395,7 +407,7 @@ impl<'a> Combo<'a> {
     pub(crate) fn choose(&self, ui: &Ui, options: &[&str], on: usize) -> Option<usize> {
         let at = self.face(ui);
         let list = format!("##{}-list", self.id);
-        let field = controls::popup_anchor::Rect { min: at.min, max: at.max };
+        let field = crate::ui::kit::popup_anchor::Rect { min: at.min, max: at.max };
         let long = options.len() > LONG;
         if self.off.is_none() && (at.pressed || self.open || (at.clicked && at.focused)) {
             if self.open && !at.pressed {
@@ -712,7 +724,7 @@ impl Search<'_> {
             text(ui, &dl, count_x, a[1], size::SEARCH, count_w + 1.0, t::DIM, self.count);
         }
         let mut action_focus = false;
-        controls::popup_anchor::keep_last_item(|| {
+        crate::ui::kit::popup_anchor::keep_last_item(|| {
             if icon_x >= a[0] {
                 if value.is_empty() || well.disabled {
                     icon::draw_at(ui, if value.is_empty() { Icon::Search } else { Icon::Close },
@@ -858,7 +870,7 @@ impl<'a> Number<'a> {
         if let Some(ink) = self.axis.filter(|_| !well.disabled && !focused) {
             fill(&dl, [x, y], [x + theme::AXIS_EDGE, max[1]], ink);
         }
-        controls::popup_anchor::keep_last_item(|| {
+        crate::ui::kit::popup_anchor::keep_last_item(|| {
             ui.set_cursor_screen_pos([x, y]);
             ui.dummy([self.width, size::FIELD]);
         });
@@ -1114,7 +1126,7 @@ impl TagField<'_> {
         }
         let gone = if none { Some("It refers to no tag") } else { self.missing.then_some("The level has no such tag") };
         let mut focused = on.focused || on.held;
-        controls::popup_anchor::keep_last_item(|| {
+        crate::ui::kit::popup_anchor::keep_last_item(|| {
             let mut at = tools;
             for (icon, part, tip, why, answer) in [
                 (Icon::Open, "open", Tip::new("Open", "Opens the tag in a tab").key(Bound::Focused("Cmd+Return")), gone, TagHit::Open),

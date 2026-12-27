@@ -1,0 +1,163 @@
+//! Picture rows with a caption, chips and a trailing action.
+
+use dear_imgui_rs::{StyleVar, Ui};
+
+use crate::theme;
+use crate::ui::kit::button;
+use crate::ui::kit::card::{CAPTION_LINE, NAME_LINE, thumb_edge};
+use crate::ui::kit::row::row_fill;
+use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::touch::{cut_to, end_at, fill, label, mid, text, tight, touch};
+
+/// A picture in the editor. Scope its corners to this item so tiled textures
+/// and the game view keep all their pixels.
+pub(crate) fn media_image(ui: &Ui, texture: dear_imgui_rs::TextureId, size: [f32; 2]) {
+    let _image = ui.push_style_var(StyleVar::ImageRounding(theme::CONTAINER_R));
+    ui.image(texture, size);
+}
+
+/// A [`thumb_row`]'s picture: a texture, or a glyph in its colour on the
+/// well where there is none yet.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum RowThumb<'a> {
+    // The pictures of lines, captures and the picker come with their rows.
+    #[allow(dead_code)]
+    Image(dear_imgui_rs::TextureId),
+    Glyph(&'a str, [f32; 4]),
+}
+
+/// A two-line row: an optional 32 pt picture at the left, the title and a
+/// dim meta line under it, chips after the meta, and an optional trailing
+/// ghost icon (its glyph and tooltip).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ThumbRow<'a> {
+    pub thumb: Option<RowThumb<'a>>,
+    pub title: &'a str,
+    pub meta: &'a str,
+    pub chips: &'a [&'a str],
+    pub trailing: Option<(&'a str, &'a str)>,
+    pub selected: bool,
+}
+
+/// What a press on a [`thumb_row`] hit.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ThumbHit {
+    pub row: bool,
+    pub trailing: bool,
+}
+
+/// A thumb row's height.
+pub(crate) const THUMB_ROW_H: f32 = super::LAYER;
+pub(crate) const THUMB_PICTURE: f32 = super::LAYER_PICTURE;
+
+/// A picture row across the width left at the cursor. The trailing tool
+/// has its own pointer and keyboard target.
+pub(crate) fn thumb_row(ui: &Ui, id: &str, r: ThumbRow<'_>) -> ThumbHit {
+    let [x, y] = ui.cursor_screen_pos();
+    let width = ui.content_region_avail()[0].max(1.0);
+    let b = [x + width, y + THUMB_ROW_H];
+    let trailing = r
+        .trailing
+        .filter(|_| width > size::TOOL + 2.0 * space::EDGE);
+    let trail_x = b[0] - space::EDGE - size::TOOL;
+    let hit_w = trailing.map_or(width, |_| trail_x - x);
+    let tip = Tip::new(
+        if r.title.is_empty() { "Picture" } else { r.title },
+        if r.selected {
+            "It is picked"
+        } else {
+            "Picks it"
+        },
+    )
+    .note(r.meta)
+    .key(Bound::Focused("Return"));
+    let on = tight(ui, || {
+        touch(ui, &label(r.title, id), [hit_w, THUMB_ROW_H], &tip)
+    });
+    let dl = theme::paint();
+    let face = if r.selected {
+        t::SELECTED_CARD
+    } else {
+        row_fill(&on, false, false)
+    };
+    fill(&dl, on.min, b, face);
+    fill(&dl, [x, b[1] - 1.0], b, t::ROW_LINE);
+
+    let right = trailing.map_or(b[0], |_| trail_x) - space::EDGE;
+    let mut left = x + space::EDGE;
+    if let Some(thumb) = r.thumb.filter(|_| left + THUMB_PICTURE <= right) {
+        let top = mid(y, THUMB_ROW_H, THUMB_PICTURE);
+        let (a, end) = ([left, top], [left + THUMB_PICTURE, top + THUMB_PICTURE]);
+        fill(&dl, a, end, t::WELL);
+        match thumb {
+            RowThumb::Image(tex) => ui.get_window_draw_list().add_image(
+                tex,
+                a,
+                end,
+                [0.0; 2],
+                [1.0; 2],
+                theme::ink(theme::IMAGE),
+            ),
+            RowThumb::Glyph(glyph, colour) => {
+                let _icon = theme::icon_size(ui, size::ICON);
+                let centre = mid(left, THUMB_PICTURE, ui.calc_text_size(glyph)[0]);
+                dl.add_text(
+                    [centre, theme::text_top(ui, top, THUMB_PICTURE)],
+                    theme::ink(colour),
+                    glyph,
+                );
+            }
+        }
+        thumb_edge(&dl, a, end, false);
+        left += THUMB_PICTURE + space::EDGE;
+    }
+
+    let room = (right - left).max(0.0);
+    let top = mid(y, THUMB_ROW_H, NAME_LINE + CAPTION_LINE);
+    let title = theme::fit_key(ui, r.title, room);
+    dl.add_text(
+        [left, theme::text_top(ui, top, NAME_LINE)],
+        theme::ink(t::TEXT),
+        &title,
+    );
+    cut_to(r.title, &title);
+    {
+        let _caption = theme::push_caption(ui);
+        let cy = top + NAME_LINE;
+        let meta_w = text(ui, &dl, left, cy, CAPTION_LINE, room, t::DIM, r.meta);
+        let mut cx = left + meta_w + space::EDGE;
+        for chip in r.chips {
+            let cw = ui.calc_text_size(chip)[0] + 2.0 * space::ICON;
+            if cx + cw > right {
+                break;
+            }
+            fill(&dl, [cx, cy], [cx + cw, cy + CAPTION_LINE], t::WELL);
+            text(
+                ui,
+                &dl,
+                cx + space::ICON,
+                cy,
+                CAPTION_LINE,
+                cw,
+                t::LABEL,
+                chip,
+            );
+            cx += cw + space::ICON;
+        }
+    }
+
+    on.ring(ui, &dl, false);
+    let mut hit = ThumbHit {
+        row: on.clicked,
+        trailing: false,
+    };
+    if let Some((glyph, tip)) = trailing {
+        ui.set_cursor_screen_pos([trail_x, mid(y, THUMB_ROW_H, size::TOOL)]);
+        hit.trailing =
+            button::icon_button_sized(ui, glyph, &format!("{id}-trailing"), tip, false, size::TOOL);
+        end_at(ui, [x, b[1]]);
+    }
+    hit.row &= !hit.trailing;
+    hit
+}

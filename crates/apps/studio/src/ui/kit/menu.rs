@@ -3,6 +3,8 @@
 
 use std::cell::Cell;
 
+pub(crate) mod rich;
+
 use dear_imgui_rs::{Key, MouseButton, PopupQueryFlags, StyleColor, Ui, WindowHoveredFlags, sys};
 
 use super::button::{Button, Tone};
@@ -137,10 +139,14 @@ pub(crate) fn popup<'ui>(ui: &'ui Ui, id: &str) -> Option<AnchoredPopup<'ui>> {
 }
 
 fn begin_popup<'ui>(ui: &'ui Ui, id: &str) -> Option<AnchoredPopup<'ui>> {
+    begin_popup_inset(ui, id, POPUP_INSET)
+}
+
+fn begin_popup_inset<'ui>(ui: &'ui Ui, id: &str, inset: [f32; 2]) -> Option<AnchoredPopup<'ui>> {
     let _look = theme::Around::default()
         .colour(StyleColor::PopupBg, t::POPUP)
         .colour(StyleColor::Border, t::LINE)
-        .pair(sys::ImGuiStyleVar_WindowPadding, POPUP_INSET)
+        .pair(sys::ImGuiStyleVar_WindowPadding, inset)
         .one(sys::ImGuiStyleVar_PopupRounding, 0.0)
         .one(sys::ImGuiStyleVar_PopupBorderSize, 1.0);
     popup_anchor::begin_placed(ui, id)

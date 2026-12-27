@@ -196,27 +196,88 @@ pub(crate) fn word_tabs(ui: &Ui, id: &str, words: &[&str], on: usize) -> Option<
     hit
 }
 
+/// A tool of the map's rail. The glyph is part of the probe label.
+#[cfg(feature = "native")]
+pub(crate) fn level_tab(ui: &Ui, tab: crate::app::level_tab::LevelTab, selected: bool, tip: &str) -> bool {
+    let (glyph, ink) = theme::type_glyph::level_tab(tab);
+    let name = tab.label();
+    let id = format!("level-tab-{name}");
+    let item = label(glyph, &id);
+    let does = if tip == name { "Shows this tool" } else { tip };
+    let answer = Tool::new(&id, Icon::Label, name, does).on(selected).side(theme::RAIL_ICON)
+        .answer_with(ui, &item, |dl, at, side, off| {
+            let _font = theme::icon_size(ui, side);
+            let x = mid(at[0], side, ui.calc_text_size(glyph)[0]);
+            let ink = if off { t::DISABLED } else { ink };
+            dl.add_text([x, theme::text_top(ui, at[1], side)], theme::ink(ink), glyph);
+        });
+    super::audit::record(super::audit::Kind::Tab, &item);
+    answer == Some(super::button::ToolHit::Run)
+}
+
 /// A segmented switch, centred in a toolbar's 24-point slot.
 pub(crate) fn switch(ui: &Ui, id: &str, words: &[(&str, &str)], on: usize) -> Option<usize> {
+    switch_with(ui, id, words.len(), on, false, |n| (words[n].0, words[n].1, None))
+}
+
+/// A choice between views named by their labels.
+pub(crate) fn segmented(ui: &Ui, options: &[&str], id: &str, selected: usize) -> Option<usize> {
+    segmented_tips(ui, options, &[], id, selected)
+}
+
+/// A choice between views with a tip for each. The last tip also describes
+/// any options beyond it.
+pub(crate) fn segmented_tips(ui: &Ui, options: &[&str], tips: &[&str], id: &str, selected: usize) -> Option<usize> {
+    segmented_all(ui, options, tips, &[], id, selected)
+}
+
+/// A segmented choice with a reason for each unavailable option.
+pub(crate) fn segmented_all(ui: &Ui, options: &[&str], tips: &[&str], off: &[Option<&str>], id: &str, selected: usize) -> Option<usize> {
+    if options.len() <= 1 {
+        return None;
+    }
+    switch_with(ui, id, options.len(), selected, true, |n| {
+        (options[n], choice_tip(tips, n), off.get(n).copied().flatten())
+    })
+}
+
+fn choice_tip<'a>(tips: &[&'a str], n: usize) -> &'a str {
+    tips.get(n).or(tips.last()).copied().unwrap_or("Shows this view")
+}
+
+fn switch_with<'a>(
+    ui: &Ui, id: &str, count: usize, on: usize, audit: bool,
+    choice: impl Fn(usize) -> (&'a str, &'a str, Option<&'a str>),
+) -> Option<usize> {
     let mut hit = None;
-    for (n, (word, tip)) in words.iter().enumerate() {
+    for n in 0..count {
+        let (word, tip, why) = choice(n);
         let first = n == 0;
-        let last = n + 1 == words.len();
+        let last = n + 1 == count;
         if !first {
             ui.same_line_with_spacing(0.0, 0.0);
         }
         let w = segment_width(ui, word) + if last { 1.0 } else { 0.0 };
-        tab_focus(ui, id, n);
-        let at = touch(ui, &label(word, &format!("{id}-{n}")), [w, size::TOOL], &Tip::new(word, tip));
+        let item = label(word, &format!("{id}-{n}"));
+        let off = theme::off(ui, why);
+        let disabled = theme::off_now().is_some();
+        if !disabled {
+            tab_focus(ui, id, n);
+        }
+        let at = touch(ui, &item, [w, size::TOOL], &Tip::new(word, tip));
+        drop(off);
+        if audit && at.id != 0 {
+            super::audit::record(super::audit::Kind::Tab, &item);
+        }
         let dl = theme::paint();
         let top = mid(at.min[1], size::TOOL, size::FIELD);
         let a = [at.min[0], top];
         let b = [at.max[0], top + size::FIELD];
         let selected = n == on;
-        let face = if selected { t::PANE } else { at.ease(t::FIELD, t::FIELD_HOVER, t::ACCENT_PRESS) };
+        let face = if selected { t::PANE } else if disabled { t::FIELD } else { at.ease(t::FIELD, t::FIELD_HOVER, t::ACCENT_PRESS) };
         fill(&dl, a, b, face);
         if selected {
-            line(&dl, a, b, t::LINK);
+            line(&dl, a, b, if disabled { t::FIELD_LINE } else { t::LINK });
         } else {
             fill(&dl, a, [b[0], top + 1.0], t::FIELD_LINE);
             fill(&dl, [a[0], b[1] - 1.0], b, t::FIELD_LINE);
@@ -227,10 +288,13 @@ pub(crate) fn switch(ui: &Ui, id: &str, words: &[(&str, &str)], on: usize) -> Op
                 fill(&dl, [b[0] - 1.0, top], b, t::FIELD_LINE);
             }
         }
-        let ink = if selected { t::ON_SELECTED } else { t::LABEL };
+        let ink = if disabled { t::DISABLED } else if selected { t::ON_SELECTED } else { t::LABEL };
         text(ui, &dl, a[0] + space::WORD, top, size::FIELD, w - 2.0 * space::WORD, ink, word);
         finish(ui, &dl, a, b, at.focused, false);
-        hit = at.clicked.then_some(n).or(tab_step(ui, id, at.focused, n, words.len(), |_| true)).or(hit);
+        if !disabled {
+            let step = tab_step(ui, id, at.focused, n, count, |to| choice(to).2.is_none());
+            hit = at.clicked.then_some(n).or(step).or(hit);
+        }
     }
     hit
 }
@@ -240,7 +304,43 @@ fn segment_width(ui: &Ui, word: &str) -> f32 {
 }
 
 pub(crate) fn switch_width(ui: &Ui, words: &[(&str, &str)]) -> f32 {
-    words.iter().map(|(w, _)| segment_width(ui, w)).sum::<f32>() + f32::from(u8::from(!words.is_empty()))
+    width_of(ui, words.iter().map(|(word, _)| *word))
+}
+
+pub(crate) fn segmented_width(ui: &Ui, words: &[String]) -> f32 {
+    width_of(ui, words.iter().map(String::as_str))
+}
+
+fn width_of<'a>(ui: &Ui, words: impl ExactSizeIterator<Item = &'a str>) -> f32 {
+    let edge = if words.len() == 0 { 0.0 } else { 1.0 };
+    words.map(|w| segment_width(ui, w)).sum::<f32>() + edge
+}
+
+/// A choice shown as segments when there is room, or a combo when narrow.
+/// Both modes identify each option by the same label and stable ID.
+pub(crate) fn choice(ui: &Ui, name: &str, options: &[&str], does: &[&str], id: &str, selected: usize, width: f32) -> Option<usize> {
+    if options.len() <= 1 {
+        return None;
+    }
+    if width_of(ui, options.iter().copied()) <= width {
+        return segmented_tips(ui, options, does, id, selected);
+    }
+    let current = options.get(selected).copied().unwrap_or("\u{2014}");
+    let shown = format!("{name}: {current}");
+    let tip = Tip::new(name, "Lists the choices").note(current);
+    let combo = super::field::Combo::new(id, tip, &shown, width);
+    let mut picked = None;
+    combo.list(ui, || {
+        for (n, word) in options.iter().enumerate() {
+            let item = label(word, &format!("{id}-{n}"));
+            if super::menu::MenuRow::from_label(&item).does(choice_tip(does, n)).radio(n == selected).show(ui) {
+                picked = Some(n);
+            }
+        }
+    });
+    let item = label(&shown, id);
+    super::audit::record_shown(super::audit::Kind::Menu, &item, &format!("{shown} \u{25be}"));
+    picked
 }
 
 /// The panes that share a place, at its foot. The one shown joins it.

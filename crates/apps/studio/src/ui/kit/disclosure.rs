@@ -1,19 +1,19 @@
-//! Folds, nested tree nodes and pop-up lists with their own contents.
+//! Folds and nested tree nodes.
 
 use std::cell::Cell;
 
 use dear_imgui_rs::{
-    ComboBoxOptions, ComboBoxPreviewMode, ComboBoxToken, MouseCursor, StyleColor, TreeNodeFlags,
+    StyleColor, TreeNodeFlags,
     TreeNodeToken, Ui,
 };
 
 use super::icon::{self, Icon};
 use super::tips::{self, Tip};
-use super::tokens::{DIM, FIELD, FIELD_HOVER, TEXT, size, space};
+use super::tokens::{DIM, TEXT, size, space};
 use super::touch::{finish, row_press_box};
 use crate::theme::{
-    self, Around, CAPTION_SIZE, CONTROL_R, FAINT, FIELD_TRAIL_SPACE, FLAT_BUTTON, Face,
-    POPUP_PADDING, ROW_R, chevron_on, Chevron, eased_face, fit, hidden, ink, motion, on_select,
+    self, Around, CAPTION_SIZE, CONTROL_R, FAINT, FLAT_BUTTON, Face,
+    ROW_R, chevron_on, Chevron, eased_face, fit, hidden, ink, motion, on_select,
     paint, push_bold, push_medium, row_h, text_top, thousands,
 };
 
@@ -300,43 +300,3 @@ fn fold_with(ui: &Ui, label: &str, count: Option<usize>, default_open: bool) -> 
     }
     open
 }
-
-/// A combo: the lined well, the preview left at x 8, a stroked
-/// chevron at the right edge less 12, no arrow square; at least 96 wide.
-/// `id` is its `##` id (a label is never drawn after the box: what it
-/// filters goes in the preview, `All types`). The list's body is drawn
-/// while the token lives.
-pub fn combo<'ui>(ui: &'ui Ui, id: &str, preview: &str, width: f32) -> Option<ComboBoxToken<'ui>> {
-    combo_face(ui, id, preview, width.max(size::COMBO_MIN))
-}
-
-fn combo_face<'ui>(ui: &'ui Ui, id: &str, preview: &str, w: f32) -> Option<ComboBoxToken<'ui>> {
-    let [x, y] = ui.cursor_screen_pos();
-    let preview = fit(ui, preview, (w - FIELD_TRAIL_SPACE).max(0.0));
-    ui.set_next_item_width(w);
-    let look = Around::default()
-        .colour(StyleColor::FrameBg, FIELD)
-        .colour(StyleColor::FrameBgHovered, FIELD_HOVER)
-        .colour(StyleColor::FrameBgActive, FIELD)
-        .pair(dear_imgui_rs::sys::ImGuiStyleVar_WindowPadding, POPUP_PADDING);
-    let dl = paint();
-    let options = ComboBoxOptions::new().preview_mode(ComboBoxPreviewMode::PreviewNoArrowButton);
-    let token = ui.begin_combo_with_flags(hidden(id), preview, options);
-    drop(look);
-    // Escape closes the open list: Dear ImGui's own cancel does not reach a
-    // popup in Studio (as every anchored menu has found), so the list
-    // would stay open and eat the click meant for what lies under it. A
-    // text field in the list (its filter) keeps the key for itself.
-    if token.is_some() && ui.is_key_pressed(dear_imgui_rs::Key::Escape) && !ui.io().want_text_input() {
-        ui.close_current_popup();
-    }
-    let h = ui.frame_height();
-    // The box's own item is the last one only while its list is shut.
-    let hovered = token.is_none() && ui.is_item_hovered();
-    if hovered {
-        ui.set_mouse_cursor(Some(MouseCursor::Hand));
-    }
-    icon::draw_on(ui, &dl, Icon::Down, [x + w - 19.0, y + (h - 14.0) * 0.5], 14.0, 1.0);
-    token
-}
-

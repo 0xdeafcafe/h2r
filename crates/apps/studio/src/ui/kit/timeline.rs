@@ -5,6 +5,7 @@
 //! answers ([`Hit`]); the timeline changes nothing itself. Times are in
 //! seconds.
 
+pub(crate) mod scrub;
 mod sweep;
 
 use std::collections::BTreeSet;

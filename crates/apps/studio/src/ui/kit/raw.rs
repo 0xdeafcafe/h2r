@@ -40,11 +40,10 @@ const RAW: [&str; 24] = [
 const COUNTS: &str = "src/ui/kit/raw_counts.txt";
 
 /// Whether the file at `path` (from `src`) is a screen's: not the kit, the
-/// theme and the controls it replaces, the 3D view's overlays, or a test.
+/// theme, the 3D view's overlays, or a test.
 pub(super) fn screen(path: &str) -> bool {
     let screen = path.starts_with("ui/") || path.starts_with("fields/") || matches!(path, "ui.rs" | "fields.rs");
-    let own = ["ui/kit/", "ui/controls/", "ui/controls.rs"];
-    screen && !own.iter().any(|p| path.starts_with(p)) && !path.contains("test")
+    screen && !path.starts_with("ui/kit/") && !path.contains("test")
 }
 
 /// The line of each raw call in `text`, from 1, but for its comments and

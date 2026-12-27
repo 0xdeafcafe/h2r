@@ -22,7 +22,7 @@ use super::strip::{Laid, Strip};
 use super::value::{Colour, Kept, from_hsv, to_hsv};
 use super::pane;
 use crate::theme;
-use crate::ui::controls::popup_anchor;
+use crate::ui::kit::popup_anchor;
 use crate::ui::kit::pane::{PaneHit, Pin};
 use crate::ui::kit::tokens::space;
 use crate::ui::kit::touch::Touch;

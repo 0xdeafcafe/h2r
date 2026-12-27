@@ -82,3 +82,16 @@ pub(crate) fn paragraph(ui: &Ui, text: &str, colour: [f32; 4], width: f32) {
     let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
     ui.text_colored(colour, crate::plain::shown(text));
 }
+
+/// A status read-out: text with no frame. `colour` None is the dim text.
+pub fn readout(ui: &Ui, text: &str, colour: Option<[f32; 4]>) {
+    ui.text_colored(colour.unwrap_or(theme::DIM), text);
+    super::audit::record(super::audit::Kind::Readout, text);
+}
+
+/// [`readout`] that wraps at the panel's edge instead of clipping there: for
+/// a sentence of a side panel.
+pub fn note(ui: &Ui, text: &str, colour: Option<[f32; 4]>) {
+    let _wrap = ui.push_text_wrap_pos(0.0);
+    readout(ui, text, colour);
+}

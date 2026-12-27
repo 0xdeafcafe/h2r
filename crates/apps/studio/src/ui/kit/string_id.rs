@@ -24,7 +24,8 @@ use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
 use super::touch::{end_at, text};
 use crate::theme;
-use crate::ui::controls::{self, Anchor, Host};
+use crate::ui::kit::anchored::Anchor;
+use crate::ui::kit::anchored::Host;
 
 /// A string the level knows.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -241,7 +242,7 @@ impl StringField<'_> {
             text(ui, &theme::paint(), tools - used_w - space::ICON * 0.5, y, size::FIELD, used_w + 1.0, ink, used);
         }
         let (mut hit, mut picks, mut picking) = (None, false, false);
-        controls::popup_anchor::keep_last_item(|| {
+        crate::ui::kit::popup_anchor::keep_last_item(|| {
             let does = match self.used {
                 Some(1) => "Shows the string and the one place that uses it".to_owned(),
                 Some(n) => format!("Shows the string and the {n} places that use it"),
@@ -349,7 +350,7 @@ impl StringField<'_> {
         let mut hit = None;
         let mut rect = typing.rect;
         let name = format!("##string-list-{me:x}");
-        controls::anchored_window(ui, &name, Host::point(at), Anchor::TopLeft, [0.0, 0.0], flags).build(|| {
+        crate::ui::kit::anchored::anchored_window(ui, &name, Host::point(at), Anchor::TopLeft, [0.0, 0.0], flags).build(|| {
             // SAFETY: orders the window just begun, on the UI thread's context.
             unsafe { sys::igBringWindowToDisplayFront(sys::igGetCurrentWindow()) };
             hit = self.list(ui, typing);

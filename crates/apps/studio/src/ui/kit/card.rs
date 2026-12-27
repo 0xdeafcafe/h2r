@@ -3,6 +3,8 @@
 //! picture that is never stretched with its name under it, as the Start
 //! Page lists levels.
 
+pub(crate) mod level;
+
 use dear_imgui_rs::{TextureId, Ui};
 
 use super::button::{Mark, box_face};

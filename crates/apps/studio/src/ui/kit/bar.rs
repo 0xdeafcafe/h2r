@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use dear_imgui_rs::{StyleVar, Ui};
 
-use super::button::{Tool, fly_out};
+use super::button::{self, Button, Tool, fly_out};
 use super::icon::{self, Icon};
 use super::tips::Tip;
 use super::tokens::{self as t, size, space};
@@ -60,6 +60,66 @@ pub(crate) fn centred<T>(ui: &Ui, height: f32, draw: impl FnOnce() -> T) -> T {
         ui.set_cursor_screen_pos([x, mid(y, size::TOOL, height)]);
         draw()
     })
+}
+
+/// A horizontal action row that wraps its controls at the pane edge.
+pub(crate) struct ActionGroup<'ui> {
+    ui: &'ui Ui,
+    edge: f32,
+    end: Option<f32>,
+}
+
+/// Lay out the items in `body`, wrapping those that would cross the pane's
+/// edge. The next widget starts on its own line.
+pub(crate) fn action_group<R>(ui: &Ui, body: impl FnOnce(&mut ActionGroup<'_>) -> R) -> R {
+    let edge = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
+    body(&mut ActionGroup { ui, edge, end: None })
+}
+
+/// The width a command, including an exact-label command, takes in a group.
+pub(crate) fn action_width(ui: &Ui, label: &str, kind: theme::ButtonKind) -> f32 {
+    Button::from_label(label, kind).natural(ui)
+}
+
+impl<'ui> ActionGroup<'ui> {
+    pub(crate) fn ui(&self) -> &'ui Ui {
+        self.ui
+    }
+
+    /// Place an item of a known width. The closure must draw an item.
+    pub(crate) fn item<R>(&mut self, width: f32, draw: impl FnOnce(&Ui) -> R) -> R {
+        let gap = self.ui.clone_style().item_spacing()[0];
+        if self.end.is_some_and(|end| fits(end, gap, width, self.edge)) {
+            self.ui.same_line();
+        }
+        let out = draw(self.ui);
+        self.end = Some(self.ui.item_rect_max()[0]);
+        out
+    }
+
+    pub(crate) fn button(&mut self, label: &str, kind: theme::ButtonKind) -> bool {
+        let button = Button::from_label(label, kind);
+        self.item(button.natural(self.ui), |ui| button.show(ui))
+    }
+
+    pub(crate) fn action_off(&mut self, words: &str, id: &str, off: Option<&str>) -> bool {
+        let width = action_width(self.ui, words, theme::ButtonKind::Secondary);
+        self.item(width, |ui| button::action_off(ui, words, id, off))
+    }
+
+    pub(crate) fn primary_action_off(&mut self, words: &str, id: &str, off: Option<&str>) -> bool {
+        let width = action_width(self.ui, words, theme::ButtonKind::Primary);
+        self.item(width, |ui| button::primary_action_off(ui, words, id, off))
+    }
+
+    pub(crate) fn ghost(&mut self, words: &str, id: &str) -> bool {
+        let width = action_width(self.ui, words, theme::ButtonKind::Ghost);
+        self.item(width, |ui| button::ghost(ui, words, id))
+    }
+}
+
+fn fits(end: f32, gap: f32, width: f32, edge: f32) -> bool {
+    end + gap + width <= edge
 }
 
 /// The ground of an upright strip of tools, [`size::STRIP`] wide, with
@@ -143,12 +203,25 @@ pub(crate) fn next(ui: &Ui) {
 
 /// A line between two groups of a bar, beside the last tool.
 pub(crate) fn gap(ui: &Ui) {
-    let margin = TOOL_GAP.get() + RULE_MARGIN;
+    divide(ui, TOOL_GAP.get() + RULE_MARGIN, size::TOOL);
+}
+
+/// The room a divider and its margins take on a row of compact controls.
+pub(crate) const fn strip_rule_width() -> f32 {
+    2.0 * RULE_MARGIN + 1.0
+}
+
+/// A divider in a row whose height follows the current density.
+pub(crate) fn strip_rule(ui: &Ui) {
+    divide(ui, RULE_MARGIN, theme::control_h());
+}
+
+fn divide(ui: &Ui, margin: f32, height: f32) {
     ui.same_line_with_spacing(0.0, margin);
     let [x, y] = ui.cursor_screen_pos();
-    let top = mid(y, size::TOOL, RULE_LENGTH);
+    let top = mid(y, height, RULE_LENGTH);
     fill(&theme::paint(), [x, top], [x + 1.0, top + RULE_LENGTH], RULE);
-    ui.dummy([1.0, size::TOOL]);
+    ui.dummy([1.0, height]);
     ui.same_line_with_spacing(0.0, margin);
 }
 
@@ -537,5 +610,76 @@ mod tests {
         })
         .unwrap();
         assert!(seen.is_some());
+    }
+}
+
+#[cfg(test)]
+mod action_tests {
+    use super::*;
+    use crate::theme::ButtonKind;
+
+    #[test]
+    fn an_item_fits_up_to_the_edge_and_wraps_past_it() {
+        assert!(fits(50.0, 6.0, 44.0, 100.0));
+        assert!(!fits(50.0, 6.0, 44.5, 100.0));
+    }
+
+    /// Skipped without a wgpu adapter.
+    #[cfg(feature = "native")]
+    #[test]
+    fn a_group_wraps_and_leaves_no_line_after_it() {
+        let _turn = crate::headless::ONE_CONTEXT
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = crate::headless::Headless::new([800.0, 700.0], 1.0) else {
+            return;
+        };
+        h.draw(|ui| {
+            let window = ui
+                .window("Actions###actions-test")
+                .size([220.0, 400.0], dear_imgui_rs::Condition::Always);
+            window.build(|| {
+                let gap = ui.clone_style().item_spacing();
+                let primary = "Key node###key-measure";
+                let width = action_width(ui, primary, ButtonKind::Primary);
+                action_group(ui, |row| {
+                    row.button(primary, ButtonKind::Primary);
+                    assert_eq!(ui.item_rect_size()[0], width);
+                    row.item(320.0, |ui| {
+                        ui.invisible_button("oversize", [320., 20.]);
+                        assert_eq!(
+                            ui.item_rect_min()[0],
+                            ui.window_pos()[0] + ui.clone_style().window_padding()[0]
+                        );
+                    });
+                });
+                let rects = action_group(ui, |row| {
+                    ["a", "b", "c"].map(|id| {
+                        row.item(80.0, |ui| {
+                            ui.invisible_button(id, [80.0, 20.0]);
+                            (ui.item_rect_min(), ui.item_rect_max())
+                        })
+                    })
+                });
+                let [a, b, c] = rects;
+                assert_eq!(b.0[1], a.0[1], "the second shares the line");
+                assert_eq!(b.0[0], a.1[0] + gap[0]);
+                assert_eq!(c.0[0], a.0[0], "the third wraps to the left edge");
+                assert_eq!(c.0[1], a.1[1] + gap[1]);
+                assert_eq!(ui.cursor_screen_pos(), [a.0[0], c.1[1] + gap[1]]);
+            });
+        })
+        .unwrap();
+    }
+}
+
+pub(crate) fn same_line_if_fits(ui: &Ui, label: &str) {
+    same_line_with_room(ui, crate::ui::kit::menu::rich::menu_width(ui, label));
+}
+
+pub(crate) fn same_line_with_room(ui: &Ui, width: f32) {
+    let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
+    if ui.item_rect_max()[0] + width <= right {
+        ui.same_line();
     }
 }

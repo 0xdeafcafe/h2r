@@ -3,7 +3,10 @@
 //! (`raw::screens_draw_through_the_kit`). Tools > Component kit shows each
 //! in every state ([`page`]).
 
+pub(crate) mod adjust;
+pub(crate) mod anchored;
 pub(crate) mod art;
+pub(crate) mod audit;
 pub(crate) mod bar;
 pub(crate) mod button;
 pub(crate) mod card;
@@ -18,6 +21,7 @@ pub(crate) mod device;
 pub(crate) mod dialog;
 pub(crate) mod disclosure;
 pub(crate) mod drag;
+pub(crate) mod drawer;
 pub(crate) mod easel;
 pub(crate) mod either;
 pub(crate) mod feedback;
@@ -42,13 +46,17 @@ pub(crate) mod marks;
 pub(crate) mod menu;
 pub(crate) mod moment;
 pub(crate) mod number;
+pub(crate) mod overlay;
 pub(crate) mod pad;
 pub(crate) mod pads;
 pub(crate) mod page;
+pub(crate) mod page_head;
+pub(crate) use page_head::page_head;
 pub(crate) mod pane;
 pub(crate) mod piece;
 pub(crate) mod plot;
 
+pub(crate) mod popup_anchor;
 pub(crate) mod prose;
 #[cfg(test)]
 mod never;
@@ -73,8 +81,10 @@ pub(crate) mod tile;
 pub(crate) mod tips;
 pub(crate) mod tokens;
 pub(crate) mod timeline;
+pub(crate) mod tools;
 pub(crate) mod touch;
 pub(crate) mod unwrap;
+pub(crate) mod view_head;
 pub(crate) mod when;
 pub(crate) mod words;
 pub(crate) mod works;

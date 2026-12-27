@@ -34,6 +34,9 @@ pub(crate) const ROW_LIT: [f32; 4] = rgb(40, 40, 43);
 /// The ground of a list inside a form.
 pub(crate) const LIST: [f32; 4] = [0.169, 0.169, 0.184, 1.0];
 /// How far a number with known ends goes, behind its digits.
+pub(crate) const DIRECTION_SHADE: [f32; 4] = crate::theme::sky::BALL_SHADE;
+pub(crate) const DIRECTION_LIT: [f32; 4] = crate::theme::sky::BALL_LIT;
+pub(crate) const DIRECTION_MARK: [f32; 4] = crate::theme::sky::SUN;
 pub(crate) const VALUE: [f32; 4] = [0.122, 0.29, 0.42, 1.0];
 /// The entries picked in a list.
 pub(crate) const PICKED: [f32; 4] = [0.145, 0.322, 0.502, 1.0];
@@ -174,7 +177,13 @@ pub(crate) const GLASS_TOP: [f32; 4] = [60.0 / 255.0, 60.0 / 255.0, 66.0 / 255.0
 pub(crate) const GLASS_EDGE: [f32; 4] = crate::theme::white(38.0 / 255.0);
 
 /// Sizes, in points.
+pub(crate) mod rich_menu;
+
 pub(crate) mod size {
+    pub(crate) const FACT_LABEL: [f32; 2] = [84.0, 124.0];
+    pub(crate) const LEVEL_CARD: f32 = 168.0;
+    pub(crate) const LEVEL_PICTURE: f32 = 84.0;
+
     /// A tree's or a list's row, and a level of its indent.
     pub(crate) const ROW: f32 = 20.0;
     pub(crate) const INDENT: f32 = 16.0;
@@ -200,6 +209,13 @@ pub(crate) mod size {
     /// comes after it) and the marker at its right.
     pub(crate) const PROPERTY: f32 = 22.0;
     pub(crate) const FIELD: f32 = 20.0;
+    /// Dial face and its exact value box.
+    pub(crate) const DIAL: f32 = 40.0;
+    pub(crate) const DIAL_ENTRY: f32 = 96.0;
+    /// Widest line in an empty preview.
+    pub(crate) const EMPTY_WIDTH: f32 = 360.0;
+    /// A cluster's size marker.
+    pub(crate) const SIZE_CELL: [f32; 2] = [40.0, 30.0];
     pub(crate) const COMBO_MIN: f32 = 96.0;
     pub(crate) const LABEL_W: f32 = 100.0;
     pub(crate) const MARKER: f32 = 8.0;
@@ -214,6 +230,14 @@ pub(crate) mod size {
     pub(crate) const FORM_FIELD: f32 = (FORM_ROW - FIELD) * 0.5;
     pub(crate) const FORM_LABEL_W: f32 = 208.0;
     pub(crate) const FORM_W: f32 = 440.0;
+    pub(crate) const VALUE_ROW_NUMBER: f32 = 72.0;
+    pub(crate) const VALUE_ROW_INLINE: f32 = 60.0;
+    pub(crate) const VALUE_ROW_BAR: f32 = 40.0;
+    /// The minimum room before a tag field has to stack under its label.
+    pub(crate) const FORM_LABEL_MIN: f32 = 72.0;
+    pub(crate) const FORM_VALUE_MIN: f32 = 96.0;
+    /// Minimum value width beside a measured label in a property group.
+    pub(crate) const FORM_INLINE_MIN: f32 = 120.0;
     /// A button, a dialog's, a tool.
     pub(crate) const BUTTON: f32 = 20.0;
     pub(crate) const DIALOG_BUTTON: [f32; 2] = [80.0, 24.0];
@@ -242,6 +266,12 @@ pub(crate) mod size {
 
 /// The space between things, in points.
 pub(crate) mod space {
+    pub(crate) const CHEVRON_MARK: f32 = 6.0;
+    pub(crate) const FIELD_LAUNCHER_TRAIL: f32 = 32.0;
+    pub(crate) const FIELD_LAUNCHER_ARROW: f32 = 19.0;
+    pub(crate) const FACT_ROW: f32 = 2.5;
+    pub(crate) const LEVEL_CARD_INSET: f32 = 12.0;
+
     /// Between an icon and its word.
     pub(crate) const ICON: f32 = 4.0;
     /// Inside a field.

@@ -545,7 +545,7 @@ pub fn number_i64(ui: &Ui, id: &str, v: &mut i64, width: f32, speed: f32, lo: i6
 /// A whole-number field that keeps what is typed as typed: `2.75` stays
 /// `2.75` (an integer field would cut it to `2`), so the caller refuses a
 /// fraction or a value outside `lo` to `hi` with its reason
-/// (`ui::controls::sheet::integer`). Steps and scrubs move in whole
+/// (`crate::ui::kit::form::sheet::integer`). Steps and scrubs move in whole
 /// numbers inside the range. `letter` names a run's component inside the
 /// box.
 #[allow(clippy::too_many_arguments)]
@@ -750,6 +750,8 @@ fn bar_input(ui: &Ui, id: &str, v: &mut f32, width: f32, bar: ValueBar<'_>) -> (
 /// a scale (a distance dragged as its power of ten, shown in km).
 pub fn value_bar_shown(ui: &Ui, id: &str, v: &mut f32, width: f32, bar: ValueBar<'_>, shown: Option<&str>) -> bool {
     let (changed, typing) = bar_input(ui, id, v, width, bar);
+    let name = if bar.label.is_empty() { "Value" } else { bar.label };
+    tips::last(ui, &tips::Tip::new(name, "Drag to adjust it. Double-click to type an exact value"));
     if typing {
         return changed;
     }

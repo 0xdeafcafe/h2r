@@ -23,7 +23,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{Touch, end_at, fill, line, mid, over, scroll, text, tight, touch};
+use crate::ui::kit::touch::{Touch, end_at, fill, line, mid, scroll, text, tight, touch};
 
 /// A swatch, the gap between two, a set's row and the names before them.
 const CHIP: f32 = 20.0;
@@ -422,15 +422,8 @@ fn chip(ui: &Ui, set: &Set, n: usize, s: &Swatch, now: Colour) -> bool {
     let does = format!("{}. Click uses it, a drag puts it on any colour", s.colour.words());
     let tip = Tip::new(&name, &does).beside();
     let on = tight(ui, || touch(ui, &format!("##colour-chip-{}-{n}", set.key), [CHIP; 2], &tip));
-    let dl = theme::paint();
-    fill(&dl, on.min, on.max, s.colour.ink());
-    if s.colour.strength > 1.0 {
-        // A light over white has a white corner.
-        dl.add_poly(&[[on.max[0] - 6.0, on.min[1]], [on.max[0], on.min[1]], [on.max[0], on.min[1] + 6.0]], theme::ink([1.0; 4]));
-    }
     let same = s.colour.bytes() == now.bytes() && (s.colour.strength - now.strength).abs() < 0.01;
-    line(&dl, on.min, on.max, if same || over(ui, on.min, on.max) { t::TEXT } else { t::FIELD_LINE });
-    on.ring(ui, &dl, false);
+    paint_chip(ui, &on, s.colour, same);
     carry(ui, &on, s.colour);
     let list = format!("##colour-chip-menu-{}-{n}", set.key);
     if on.asks_menu(ui) {
@@ -525,6 +518,30 @@ fn gradient(ui: &Ui, g: &KeptGradient, wide: f32, off: Option<&'static str>) -> 
     };
     end_at(ui, [x, y + ROW]);
     clicked
+}
+
+/// A colour preset in a panel. A press takes the colour as it is.
+pub(crate) fn colour_chip(ui: &Ui, id: &str, colour: [f32; 3], selected: bool, words: &str) -> bool {
+    let [r, g, b] = colour;
+    let colour = super::Kept::Screen.read([r, g, b, 1.0]);
+    let tip = Tip::new(words, "Use this colour");
+    let on = touch(ui, &format!("##{id}"), [theme::control_h(); 2], &tip);
+    paint_chip(ui, &on, colour, selected);
+    on.clicked
+}
+
+fn paint_chip(ui: &Ui, on: &Touch, colour: Colour, selected: bool) {
+    let dl = theme::paint();
+    fill(&dl, on.min, on.max, colour.ink());
+    if colour.strength > 1.0 {
+        // A light over white has a white corner.
+        dl.add_poly(&[[on.max[0] - 6.0, on.min[1]], [on.max[0], on.min[1]], [on.max[0], on.min[1] + 6.0]], theme::ink([1.0; 4]));
+    }
+    line(&dl, on.min, on.max, if selected || on.hovered || on.held { t::TEXT } else { t::FIELD_LINE });
+    if selected {
+        line(&dl, on.min.map(|v| v + 1.0), on.max.map(|v| v - 1.0), t::LINK);
+    }
+    on.ring(ui, &dl, false);
 }
 
 #[cfg(test)]

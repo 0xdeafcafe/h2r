@@ -178,3 +178,10 @@ impl<'a> ColourField<'a> {
         Number::new(&id, tip, NUMBER).ends(ends).step(0.01, 2).unit(unit).change(self.change).show(ui, value)
     }
 }
+
+/// A colour the screen shows, as the kit's swatch: a press opens the kit's
+/// picker, and another colour can be let go on it. Whether it changed.
+pub(crate) fn swatch(ui: &Ui, id: &str, colour: &mut [f32; 3], tip: &str) -> bool {
+    let (name, does) = tip.split_once(": ").unwrap_or((tip, ""));
+    ColourField::new(id, Tip::new(name, does), 0.0, Kept::Screen).show(ui, colour).changed
+}

@@ -1,10 +1,14 @@
 //! What is pressed: a button, a tool (an icon alone), a split button, a
 //! checkbox, a radio, a switch and a list of flags.
 
+pub(crate) mod inline;
+
+use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 
 use dear_imgui_rs::{Key, MouseButton, Ui};
 
+use super::audit::{self, Kind};
 use super::icon::{self, Icon};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
@@ -28,16 +32,22 @@ pub(crate) enum Tone {
     Danger,
     /// A word that is pressed: a link.
     Link,
+    /// A toolbar verb with no fill at rest.
+    Ghost,
 }
 
 /// A button with a word, and an icon before it if it has one.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Button<'a> {
     id: &'a str,
+    item_label: Option<&'a str>,
     words: &'a str,
     does: &'a str,
     icon: Option<Icon>,
+    glyph: Option<(&'a str, [f32; 4])>,
     tone: Tone,
+    kind: Option<theme::ButtonKind>,
+    switched: bool,
     width: Option<f32>,
     key: Bound,
     height: Option<f32>,
@@ -49,6 +59,25 @@ impl<'a> Button<'a> {
     /// `does` is what it does, in one sentence.
     pub(crate) fn new(id: &'a str, words: &'a str, does: &'a str) -> Self {
         Self { id, words, does, ..Self::default() }
+    }
+
+    /// A labelled command that keeps its exact ImGui hash, including names
+    /// with either a `##` or `###` suffix.
+    pub(crate) fn from_label(item_label: &'a str, kind: theme::ButtonKind) -> Self {
+        let words = item_label.split("##").next().unwrap_or(item_label);
+        let tone = match kind {
+            theme::ButtonKind::Secondary => Tone::Plain,
+            theme::ButtonKind::Primary => Tone::Primary,
+            theme::ButtonKind::Ghost => Tone::Ghost,
+            theme::ButtonKind::Danger => Tone::Danger,
+        };
+        Self { item_label: Some(item_label), words, tone, kind: Some(kind), height: Some(theme::control_h()), ..Self::default() }
+    }
+
+    /// Explain what the command does when constructed from an exact label.
+    pub(crate) fn does(mut self, does: &'a str) -> Self {
+        self.does = does;
+        self
     }
 
     pub(crate) fn icon(mut self, icon: Icon) -> Self {
@@ -97,6 +126,10 @@ impl<'a> Button<'a> {
     }
 
     fn inset(&self) -> f32 {
+        if let Some(kind) = self.kind {
+            let space = theme::space();
+            return if kind == theme::ButtonKind::Secondary { space.raised_button_pad } else { space.bar_control_pad };
+        }
         match self.tone {
             Tone::Link => 0.0,
             _ if self.big => BORDER + LARGE_PAD,
@@ -108,31 +141,56 @@ impl<'a> Button<'a> {
         words + self.icon.map_or(0.0, |_| BUTTON_ICON + space::ICON)
     }
 
+    fn glyph_width(&self, ui: &Ui) -> f32 {
+        self.glyph.map_or(0.0, |(glyph, _)| ui.calc_text_size(glyph)[0] + space::ICON)
+    }
+
     fn width_for(&self, content: f32) -> f32 {
+        let width = content + 2.0 * self.inset();
+        if self.kind.is_some() {
+            return width;
+        }
         let min = if self.big && self.tone != Tone::Link { size::DIALOG_BUTTON[0] } else { 0.0 };
-        (content + 2.0 * self.inset()).ceil().max(min)
+        width.ceil().max(min)
     }
 
     pub(crate) fn natural(&self, ui: &Ui) -> f32 {
-        self.width_for(self.content(ui.calc_text_size(self.words)[0]))
+        let _font = self.font(ui);
+        self.width_for(self.content(ui.calc_text_size(self.words)[0]) + self.glyph_width(ui))
+    }
+
+    fn font<'ui>(&self, ui: &'ui Ui) -> Option<dear_imgui_rs::FontStackToken<'ui>> {
+        if self.kind == Some(theme::ButtonKind::Primary) { theme::push_medium(ui) } else { None }
     }
 
     /// Draw it at the cursor. Whether it was pressed.
     pub(crate) fn show(&self, ui: &Ui) -> bool {
+        let _font = self.font(ui);
         let words = ui.calc_text_size(self.words)[0];
-        let content = self.content(words);
+        let glyph_width = self.glyph_width(ui);
+        let content = self.content(words) + glyph_width;
         let w = self.width.unwrap_or_else(|| self.width_for(content));
         let h = self.height.unwrap_or(size::BUTTON);
-        let on = {
+        let item_label: Cow<'_, str> = self.item_label.map_or_else(|| Cow::Owned(label(self.words, self.id)), Cow::Borrowed);
+        let name = if self.words.is_empty() { item_label.trim_start_matches('#') } else { self.words };
+        let name = if name.is_empty() { "Button" } else { name };
+        let (on, off) = {
             let _off = theme::off(ui, self.off);
-            touch(ui, &label(self.words, self.id), [w, h], &Tip::new(self.words, self.does).key(self.key))
+            let off = self.off.is_some() || ui.clone_style().alpha() < 1.0;
+            let on = touch(ui, &item_label, [w, h], &Tip::new(name, self.does).key(self.key));
+            (on, off)
         };
         if on.id == 0 {
             return false;
         }
         let dl = theme::paint();
-        let off = self.off.is_some();
         let (top, bottom, edge, ink) = button_colours(self.tone, &on, off);
+        let (top, bottom, edge, ink) = if self.switched && !off && !on.held {
+            let face = if on.hovered { t::FIELD_HOVER } else { t::PANE };
+            (face, face, t::LINK, t::TEXT)
+        } else {
+            (top, bottom, edge, ink)
+        };
         if self.tone != Tone::Link {
             dl.add_rect_down(on.min, on.max, theme::ink(top), theme::ink(bottom));
             line(&dl, on.min, on.max, edge);
@@ -142,6 +200,10 @@ impl<'a> Button<'a> {
         if let Some(icon) = self.icon {
             icon::draw_at(ui, icon, [x, mid(on.min[1], h, BUTTON_ICON)], BUTTON_ICON, if off { TOOL_OFF_ALPHA } else { 1.0 });
             x += BUTTON_ICON + space::ICON;
+        }
+        if let Some((glyph, colour)) = self.glyph {
+            dl.add_text([x, theme::text_top(ui, on.min[1], h)], theme::ink(if off { t::DISABLED } else { colour }), glyph);
+            x += glyph_width;
         }
         let room = on.max[0] - x - pad;
         text(ui, &dl, x, on.min[1], h, room, ink, self.words);
@@ -157,7 +219,11 @@ impl<'a> Button<'a> {
 fn button_colours(tone: Tone, on: &Touch, off: bool) -> ([f32; 4], [f32; 4], [f32; 4], [f32; 4]) {
     let flat = |face, edge, ink| (face, face, edge, ink);
     if off {
-        return flat(t::WINDOW, t::LINE, t::DISABLED);
+        return if matches!(tone, Tone::Ghost | Tone::Link) {
+            flat(theme::FLAT_BUTTON, theme::FLAT_BUTTON, t::DISABLED)
+        } else {
+            flat(t::WINDOW, t::LINE, t::DISABLED)
+        };
     }
     match (tone, on.held, on.hovered) {
         (Tone::Plain, true, _) => flat(t::ACCENT, t::ACCENT, t::TEXT),
@@ -173,9 +239,78 @@ fn button_colours(tone: Tone, on: &Touch, off: bool) -> ([f32; 4], [f32; 4], [f3
             (top, bottom, t::PRIMARY_LINE, t::ON_SELECTED)
         }
         (Tone::Danger, _, _) => flat(theme::DANGER_FILL, t::DANGER_LINE, t::ON_SELECTED),
+        (Tone::Ghost, true, _) => flat(t::ACCENT_PRESS, theme::FLAT_BUTTON, t::TEXT),
+        (Tone::Ghost, _, true) => flat(t::FIELD_HOVER, theme::FLAT_BUTTON, t::TEXT),
+        (Tone::Ghost, _, _) => flat(theme::FLAT_BUTTON, theme::FLAT_BUTTON, t::DIM),
         (Tone::Link, true, _) => flat(theme::FLAT_BUTTON, theme::FLAT_BUTTON, t::ON_SELECTED),
         (Tone::Link, _, _) => flat(theme::FLAT_BUTTON, theme::FLAT_BUTTON, t::LINK),
     }
+}
+
+/// Draw a command whose label already carries its stable item ID.
+pub(crate) fn label_action(ui: &Ui, item_label: &str, off: Option<&str>) -> bool {
+    command(ui, item_label, theme::ButtonKind::Secondary, off)
+}
+
+/// A verb on a raised button, with its disabled reason if it has one.
+pub(crate) fn action_off(ui: &Ui, words: &str, id: &str, off: Option<&str>) -> bool {
+    label_action(ui, &label(words, id), off)
+}
+
+pub(crate) fn action(ui: &Ui, words: &str, id: &str) -> bool {
+    action_off(ui, words, id, None)
+}
+
+/// A primary verb, with its disabled reason if it has one.
+pub(crate) fn primary_action_off(ui: &Ui, words: &str, id: &str, off: Option<&str>) -> bool {
+    command(ui, &label(words, id), theme::ButtonKind::Primary, off)
+}
+
+/// A toolbar verb with a bare face at rest.
+pub(crate) fn ghost(ui: &Ui, words: &str, id: &str) -> bool {
+    command(ui, &label(words, id), theme::ButtonKind::Ghost, None)
+}
+
+/// A button that opens a picker. Its label ends with the picker mark.
+pub(crate) fn picker(ui: &Ui, words: &str, id: &str) -> bool {
+    ghost(ui, &format!("{words}{}", theme::ELLIPSIS), id)
+}
+
+fn command(ui: &Ui, item_label: &str, kind: theme::ButtonKind, off: Option<&str>) -> bool {
+    let button = Button::from_label(item_label, kind).off(off);
+    let clicked = button.show(ui);
+    let kind = if button.words.trim_end().ends_with(theme::ELLIPSIS) { Kind::Picker } else { Kind::Action };
+    audit::record(kind, item_label);
+    clicked
+}
+
+/// The width of a toolbar command or picker, including the following gap.
+pub(crate) fn button_width(ui: &Ui, words: &str) -> f32 {
+    Button::from_label(words, theme::ButtonKind::Ghost).natural(ui) + ui.clone_style().item_spacing()[0]
+}
+
+/// A named tool, with its label inside the face and an edge when on.
+pub(crate) fn named_tool(ui: &Ui, words: &str, id: &str, on: bool) -> bool {
+    let item_label = label(words, id);
+    let button = Button { switched: on, ..Button::from_label(&item_label, theme::ButtonKind::Ghost) };
+    let clicked = button.show(ui);
+    audit::record(Kind::Tool, &item_label);
+    clicked
+}
+
+fn filter_button<'a>(words: &'a str, id: &'a str, glyph: Option<(&'a str, [f32; 4])>, on: bool) -> Button<'a> {
+    Button { glyph, switched: on, ..Button::new(id, words, "Shows the items matching this filter").tone(Tone::Ghost) }
+}
+
+pub(crate) fn filter_chip_width(ui: &Ui, glyph: Option<&str>, words: &str) -> f32 {
+    filter_button(words, "", glyph.map(|g| (g, t::TEXT)), false).natural(ui)
+}
+
+/// A button that includes or excludes matching items.
+pub(crate) fn filter_chip(ui: &Ui, glyph: Option<(&str, [f32; 4])>, words: &str, id: &str, on: bool) -> bool {
+    let clicked = filter_button(words, id, glyph, on).show(ui);
+    audit::record(Kind::Toggle, &label(words, id));
+    clicked
 }
 
 /// A point on either side of the control's edge, as in the state sheet.
@@ -294,10 +429,23 @@ impl<'a> Tool<'a> {
     }
 
     pub(crate) fn answer(&self, ui: &Ui) -> Option<ToolHit> {
+        self.answer_with(ui, &format!("##{}", self.id), |dl, at, size, off| {
+            icon::draw_tool_at(ui, dl, self.icon, at, size, off);
+        })
+    }
+
+    /// A tool whose icon has a custom drawing, keeping its exact item label.
+    pub(in crate::ui::kit) fn answer_with(
+        &self,
+        ui: &Ui,
+        item_label: &str,
+        paint_icon: impl FnOnce(&Paint, [f32; 2], f32, bool),
+    ) -> Option<ToolHit> {
         let tip = Tip::new(self.name, self.does).key(self.key);
-        let on = {
+        let (on, off) = {
             let _off = theme::off(ui, self.off);
-            touch(ui, &format!("##{}", self.id), [self.side; 2], &tip)
+            let off = self.off.is_some() || ui.clone_style().alpha() < 1.0;
+            (touch(ui, item_label, [self.side; 2], &tip), off)
         };
         if on.id == 0 {
             // Its bar has no room for it.
@@ -307,7 +455,6 @@ impl<'a> Tool<'a> {
             return None;
         }
         let dl = theme::paint();
-        let off = self.off.is_some();
         let face = tool_face(&on, self.on, self.lit, self.accent, off);
         fill(&dl, on.min, on.max, face);
         if self.lit && !off {
@@ -316,7 +463,7 @@ impl<'a> Tool<'a> {
         let icon = if self.side < size::TOOL { BUTTON_ICON } else { size::ICON };
         let side = icon.min((self.side - 2.0 * BORDER).max(0.0));
         let at = on.min.map(|v| mid(v, self.side, side));
-        icon::draw_tool_at(ui, &dl, self.icon, at, side, off);
+        paint_icon(&dl, at, side, off);
         if self.more {
             corner(&dl, on.max);
         }
@@ -346,6 +493,45 @@ impl<'a> Tool<'a> {
         }
         false
     }
+}
+
+/// A strip tool using the icon font, with an optional menu mark.
+/// The font glyph is part of the stable item label.
+pub(crate) fn tool(ui: &Ui, glyph: &str, id: &str, on: bool, opens: bool) -> bool {
+    let item_label = format!("{glyph}##{id}");
+    let button = Tool::new(id, Icon::Label, id, "").side(theme::control_h()).switch(on);
+    let hit = glyph_tool(ui, &item_label, glyph, &button, opens);
+    if opens {
+        audit::record_shown(Kind::Menu, &item_label, &format!("{glyph} {}", audit::CHEVRON));
+    } else {
+        audit::record(Kind::Tool, &item_label);
+    }
+    hit == Some(ToolHit::Run)
+}
+
+/// Draw a tool using a font glyph, in a square of the caller's size.
+pub(crate) fn icon_button_sized(ui: &Ui, glyph: &str, id: &str, tip: &str, on: bool, side: f32) -> bool {
+    let item_label = format!("{glyph}##{id}");
+    let button = Tool::new(id, Icon::Label, id, tip).side(side).switch(on);
+    let hit = glyph_tool(ui, &item_label, glyph, &button, false);
+    if !tip.is_empty() {
+        super::tips::says(ui, tip);
+    }
+    hit == Some(ToolHit::Run)
+}
+
+fn glyph_tool(ui: &Ui, item_label: &str, glyph: &str, button: &Tool<'_>, marked: bool) -> Option<ToolHit> {
+    button.answer_with(ui, item_label, |dl, at, size, off| {
+        let _font = theme::icon_size(ui, size);
+        let [w, _] = ui.calc_text_size(glyph);
+        let hot = button.lit || ui.is_item_hovered() || ui.is_item_active();
+        let ink = if off { t::DISABLED } else if hot { t::TEXT } else { t::DIM };
+        let y = at[1] - (button.side - size) * 0.5;
+        dl.add_text([at[0] + (size - w) * 0.5, theme::text_top(ui, y, button.side)], theme::ink(ink), glyph);
+        if marked {
+            corner(dl, ui.item_rect_max());
+        }
+    })
 }
 
 fn tool_face(on: &Touch, selected: bool, switched: bool, over_accent: bool, off: bool) -> [f32; 4] {
@@ -461,10 +647,11 @@ pub(super) fn box_face(dl: &Paint, a: [f32; 2], mark: Mark, on: bool, changed: b
         }
         Mark::Switch => {
             let b = [a[0] + 2.0 * side, a[1] + side];
-            fill(dl, a, b, if on { t::ACCENT } else { t::DOCUMENT });
-            line(dl, a, b, if on { t::LINK } else { edge });
+            let off = theme::off_now().is_some();
+            fill(dl, a, b, if on && !off { t::ACCENT } else { t::DOCUMENT });
+            line(dl, a, b, if on && !off { t::LINK } else { edge });
             let x = if on { b[0] - side } else { a[0] };
-            fill(dl, [x + 3.0, a[1] + 3.0], [x + side - 3.0, b[1] - 3.0], t::TEXT);
+            fill(dl, [x + 3.0, a[1] + 3.0], [x + side - 3.0, b[1] - 3.0], if off { t::DISABLED } else { t::TEXT });
         }
     }
 }
@@ -476,14 +663,25 @@ pub(super) fn tick_face(dl: &Paint, a: [f32; 2], on: bool, edge: [f32; 4]) {
 }
 
 fn boxed(ui: &Ui, id: &str, tip: &Tip<'_>, on: bool, changed: bool, off: Option<&str>, mark: Mark) -> bool {
-    let box_w = if mark == Mark::Switch { 2.0 * size::CHECK } else { size::CHECK };
-    let w = (box_w + space::TAB + ui.calc_text_size(tip.name)[0]).ceil();
+    let (box_w, w) = if mark == Mark::Switch {
+        (2.0 * size::CHECK, switch_width(ui, tip.name))
+    } else {
+        (size::CHECK, (size::CHECK + space::TAB + ui.calc_text_size(tip.name)[0]).ceil())
+    };
     let _off = theme::off(ui, off);
-    let at = touch(ui, &label(tip.name, id), [w, size::BUTTON], tip);
+    let label = label(tip.name, id);
+    let tip = if tip.name.is_empty() { Tip { name: id, ..*tip } } else { *tip };
+    let at = touch(ui, &label, [w, size::BUTTON], &tip);
+    if at.id == 0 {
+        return false;
+    }
     let dl = theme::paint();
     let a = [at.min[0], mid(at.min[1], size::BUTTON, size::CHECK)];
-    box_face(&dl, a, mark, on, changed, at.ease(t::DIM, t::TEXT, t::ACCENT));
-    text(ui, &dl, a[0] + box_w + space::TAB, at.min[1], size::BUTTON, f32::MAX, t::TEXT, tip.name);
+    let disabled = theme::off_now().is_some();
+    let edge = if disabled { t::DISABLED } else { at.ease(t::DIM, t::TEXT, t::ACCENT) };
+    box_face(&dl, a, mark, on, changed, edge);
+    let words = label.split("##").next().unwrap_or(&label);
+    text(ui, &dl, a[0] + box_w + space::TAB, at.min[1], size::BUTTON, f32::MAX, if disabled { t::DISABLED } else { t::TEXT }, words);
     at.ring(ui, &dl, false);
     at.clicked
 }
@@ -532,6 +730,26 @@ pub(crate) fn toggle(ui: &Ui, id: &str, tip: &Tip<'_>, on: &mut bool, changed: b
     let hit = boxed(ui, id, tip, *on, changed, off, Mark::Switch);
     *on ^= hit;
     hit
+}
+
+/// The width of a switch and its label, including the trailing space.
+pub(crate) fn switch_width(ui: &Ui, words: &str) -> f32 {
+    let label = if words.is_empty() { 0.0 } else { space::TAB + ui.calc_text_size(words)[0] + space::WORD };
+    (2.0 * size::CHECK + label).ceil()
+}
+
+/// A setting switch whose caller applies the change.
+pub(crate) fn switch(ui: &Ui, words: &str, id: &str, on: bool) -> bool {
+    let clicked = boxed(ui, id, &Tip::new(words, "Turns this setting on or off"), on, false, None, Mark::Switch);
+    audit::record(Kind::Toggle, &label(words, id));
+    clicked
+}
+
+/// A setting switch that applies its change to `on`.
+pub(crate) fn flip_setting(ui: &Ui, words: &str, id: &str, on: &mut bool) -> bool {
+    let clicked = switch(ui, words, id, *on);
+    *on ^= clicked;
+    clicked
 }
 
 /// One flag of a [`flags`] list: its bit, its name ("" for a bit with
