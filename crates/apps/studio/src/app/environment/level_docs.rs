@@ -226,6 +226,8 @@ pub struct Own {
     /// The clouds the game has in the level itself, which are shown in place
     /// of those.
     pub(super) clouds_given: Option<SkyClouds>,
+    /// They stand in for clouds its sky has painted.
+    pub(super) clouds_in_the_painting: bool,
     /// The files the sky names.
     pub(super) loaded: Arc<starter_map::sky::Loaded>,
     /// The sky tags of a level of the disc, by path, the one it opens under

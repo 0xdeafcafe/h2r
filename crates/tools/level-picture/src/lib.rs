@@ -238,6 +238,7 @@ impl LevelPicture {
                 sun_scale: look.sun_scale,
                 tag_sun: look.tag_sun,
                 clouds: look.clouds,
+                painted: look.painted.clone(),
                 fog: look.fog.then_some(fog),
                 sky: Viewport::background(),
                 lighting: look.lighting(),

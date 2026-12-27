@@ -280,6 +280,10 @@ pub fn sync(app: &mut App) {
     if sky_clouds::loaded() != layer {
         publish(layer);
     }
+    let listed = listed(app);
+    if sky_clouds::painted() != listed {
+        sky_clouds::set_painted(listed);
+    }
 }
 
 /// The cloud cover now and whether it differs from the source's (the

@@ -80,6 +80,10 @@ pub struct CloudTag {
     pub item: Option<Item>,
     /// The item's source's layer, as saved.
     pub saved: Option<SkyClouds>,
+    /// The sky's painted clouds they stand in for, by the datums of their
+    /// shaders in the open map: the tag's list, else the source's. None: every
+    /// one the sky has.
+    pub painted: Vec<u32>,
     /// The open map's tag as the map was built (the tag document's source
     /// bytes, no edit applied): the layer the map's lighting was baked
     /// under.
@@ -111,6 +115,19 @@ impl CloudTag {
     /// They are given to the level, and not in the map that is open.
     pub fn waits_for_a_build(&self) -> bool {
         self.item.is_some()
+    }
+
+    /// Whether they stand in for clouds the level's sky paints. A layer that
+    /// lists none stands in for whichever the sky has, which the last picture
+    /// drawn says.
+    pub fn over_painted(&self) -> bool {
+        !self.painted.is_empty() || sky_clouds::over_painted()
+    }
+
+    /// Whether those say where `layer`'s are: it does not place its own
+    /// (`SkyClouds::own_place`).
+    pub fn painting_places(&self, layer: &SkyClouds) -> bool {
+        !layer.own_place && self.over_painted()
     }
 
     /// Why they cannot be changed: nothing stops it here.
@@ -181,13 +198,17 @@ pub fn find(app: &mut App) -> Result<CloudTag, String> {
         }),
         None => None,
     };
+    let mut listed = Vec::new();
     let saved = item.as_ref().and_then(|i| {
         let file = i.file();
         match std::fs::read_to_string(&file)
             .map_err(|e| format!("{}: {e}", file.display()))
             .and_then(|t| sky_clouds::tag::read_source(&t).map_err(|e| format!("{}: {e}", i.source)))
         {
-            Ok((layer, _)) => Some(layer),
+            Ok((layer, names)) => {
+                listed = names;
+                Some(layer)
+            }
             Err(why) => {
                 problem = Some(why);
                 None
@@ -195,9 +216,29 @@ pub fn find(app: &mut App) -> Result<CloudTag, String> {
         }
     });
     let stamp = stamp_of(item.as_ref());
-    let t = CloudTag { map, doc, item, saved, built, problem, key, stamp };
+    let painted = match doc {
+        Some(id) => painted_in(app, id),
+        None => app.tags.tags().iter().filter(|t| t.group.0 == *b"shad" && listed.contains(&t.name)).map(|t| t.id.0).collect(),
+    };
+    let t = CloudTag { map, doc, item, saved, painted, built, problem, key, stamp };
     app.pairing.environment.clouds_tag = Some(t.clone());
     Ok(t)
+}
+
+/// The shaders the open map's `clds` tag `id` lists, by their datums: each
+/// element is a `shad` reference, its group word and then its datum.
+fn painted_in(app: &App, id: TagId) -> Vec<u32> {
+    use sky_clouds::tag::{PAINTED_ELEMENT, painted_block};
+    let block = sky_tags::root_upto(&app.tags, id, SIZE).and_then(|root| painted_block(&root));
+    let (count, address) = block.unwrap_or_default();
+    let bytes = app.tags.read(id, address, count.min(64) * PAINTED_ELEMENT as u32).unwrap_or_default();
+    let datum = |e: &[u8]| u32::from_le_bytes([e[4], e[5], e[6], e[7]]);
+    bytes.chunks_exact(PAINTED_ELEMENT).map(datum).filter(|d| *d != u32::MAX).collect()
+}
+
+/// The painted clouds the map's clouds stand in for ([`CloudTag::painted`]).
+fn listed(app: &mut App) -> Vec<u32> {
+    find(app).map(|t| t.painted).unwrap_or_default()
 }
 
 /// Forgets what [`find`] read, so the next call reads the package again.

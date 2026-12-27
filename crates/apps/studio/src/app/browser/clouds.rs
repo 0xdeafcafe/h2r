@@ -57,6 +57,16 @@ impl CloudTag {
         false
     }
 
+    /// The page keeps a level's painted clouds whole ([`listed`]), so what is
+    /// changed here never stands in for them.
+    pub fn over_painted(&self) -> bool {
+        false
+    }
+
+    pub fn painting_places(&self, _layer: &SkyClouds) -> bool {
+        false
+    }
+
     /// Why they are shown and cannot be changed.
     pub fn stays(&self) -> Option<&'static str> {
         self.given.then_some(level_clouds::GIVEN)
@@ -107,6 +117,13 @@ fn note(app: &mut App, _tag: &CloudTag, before: SkyClouds) {
 
 fn before_drag(app: &App) -> Option<SkyClouds> {
     environment_undo::last_level_clouds(app).flatten()
+}
+
+/// The page draws no painted clouds of a map's part by part: where the
+/// clouds stand in for some it draws those whole and these not at all
+/// ([`level_clouds::in_the_painting`]).
+fn listed(_app: &mut App) -> Vec<u32> {
+    Vec::new()
 }
 
 /// The page's document is the only place they are.

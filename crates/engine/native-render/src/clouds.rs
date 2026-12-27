@@ -21,28 +21,26 @@
 //! it, then upsampled over the scene with the W-buffer's depth hiding what
 //! a surface stands in front of.
 //!
-//! The shipped layers are each game's own painted clouds with depth
-//! (clouds.md, "The styles by game"): Halo 1's thin sheet of small puffs,
-//! Halo 2's painted cloud made full, Halo 3's heaped cumulus. A
-//! layer's opacity is set by its fullest column (`opacity`,
-//! [`light::density_of`]) and its colour is the sun's and the sky's light
-//! alone. An item can still squeeze the contrast and grade to three painted
-//! tones (`contrast`, `paint`, [`light::ramp`]); no shipped one does. Over
-//! a sky with painted cloud layers the cover fades in over the item's blend
-//! band as the painted layer fades out (`sky_clouds::painted_share`).
+//! A sky has one kind of cloud (clouds.md, "One kind at a time"). Under
+//! Lighting Retail, and with the Clouds row Off, it is the map's painted
+//! one, whole. Else it is this layer: the sky's stage leaves the painted
+//! clouds the item lists out of the view
+//! ([`crate::stage::Stage::gives_clouds`]). A sky that holds none of the
+//! listed parts keeps what it paints, and this layer draws nothing in it; an
+//! item that lists none (a level with no painted clouds) has the layer over
+//! every sky, its colour the sun's and the sky's light.
 //!
-//! With the item's `paint_shape` the painted layer is the sheet's mask:
-//! the sky's painted cloud layers alone, drawn over black into a cube
-//! ([`PaintCube`], `Walk::paint_cube`, the sky stages replayed under
-//! [`paint_scope`]), are read along the direction from the map's origin,
-//! each texel's value (with its fine texture) ranked in the painting's own
-//! histogram and mapped to a cover ([`light::paint_rank`],
-//! [`light::paint_opacity`]) that stands in for the weather's broad field
-//! ([`light::masked_weather`]): the painting places the cloud and the
-//! shape noise is its pattern, as a painted layer's mask and tile. The
-//! sheet is deepest where the painting is full ([`light::paint_top`]) and
-//! its density follows the elevation's sine by the item's slant
-//! ([`light::paint_slant`]).
+//! Where it stands in for painted clouds it is those clouds with depth
+//! (clouds.md, "In the painting's place"). The sky is drawn whole and
+//! without them into a cube's face ([`PaintCube`], `Walk::paint_cube`, the
+//! sky's stages replayed under [`replay_scope`]) and the painted clouds
+//! alone are what lies between the two ([`light::painted_alone`]): what they
+//! add in every direction, and how much of the sky they hide. The sheet has
+//! a body wherever they are ([`light::paint_cover`], [`light::paint_top`]),
+//! read along the direction from the map's origin; what it adds and hides is
+//! the painting's own, with the cloud's form as a relief of light on it
+//! (`followed` in `clouds.wgsl`). So the clouds keep their places, cover,
+//! colour and thinness, and gain depth, parallax and light.
 //!
 //! The clouds sit in the map's painted sky rather than replace it: the
 //! sky's model is drawn once per level into a small cube ([`SkyCube`],
@@ -117,8 +115,8 @@ pub fn frame_passes(scene: (u32, u32), scale: u32) -> [(&'static str, Option<((u
 
 /// Whether a frame drawn with `options` has the volumetric layer: the Clouds
 /// row On or Fast, and never under Retail, whose sky is the map's painted one alone.
-/// All that goes with the layer (the painted clouds' fade, the sky and paint
-/// cubes) follows this one answer.
+/// All that goes with the layer (the painted clouds left out, the sky and
+/// paint cubes) follows this one answer.
 pub fn drawn_with(options: &crate::RenderOptions) -> bool {
     options.clouds != crate::options::Clouds::Off && options.lighting != crate::lighting::Lighting::Retail
 }
@@ -201,7 +199,7 @@ pub const SKY_PASSES: u64 = 2;
 /// Bytes of the sky cube's numbers (`SkyStats`: four vectors).
 pub const SKY_STATS_BYTES: u64 = 64;
 
-/// The paint cube's numbers' module ([`PaintCube::finish`]).
+/// The paint cube's split of a drawn sky ([`PaintCube::split`]).
 pub fn paint_source() -> &'static str {
     include_str!("clouds_paint.wgsl")
 }
@@ -215,42 +213,76 @@ pub const PAINT_LEVELS: u32 = PAINT_SIZE.ilog2() + 1;
 /// ([`PaintCube::due`]); after that one a frame in turn, so the painted
 /// tile's scroll is followed a face at a time with no step.
 pub static PAINT_FACES: [u8; 6] = [0, 1, 2, 3, 4, 5];
-/// Compute passes a paint cube's draw records after its faces: the levels
-/// and the numbers.
-pub const PAINT_PASSES: u64 = 2;
-/// The paint cube's numbers' bytes (`PaintStats`: one vector, and the
-/// histogram's 32 cumulative shares in eight).
-pub const PAINT_STATS_BYTES: u64 = 16 + 4 * light::PAINT_BINS as u64;
-/// The band a painted cloud layer's draw takes in the paint cube
-/// ([`paint_scope`]): sines past the zenith, so its painted share is 1 at
-/// every elevation (`sky_clouds::painted_share`) and it draws whole.
-pub const PAINT_BAND: [f32; 2] = [2.0, 3.0];
 
-thread_local! {
-    static PAINTING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+/// What of the sky its stages draw while they are replayed
+/// ([`replay_scope`]). The painted clouds here are those the clouds with
+/// depth stand in for this frame; a sky that gives none draws alike in all.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Replay {
+    /// The sky as painted: a mirror's, a probe's, and every other draw.
+    #[default]
+    Whole,
+    /// The sky without them, for the light the clouds take from it
+    /// ([`SkyCube`]).
+    Bare,
+    /// The sky's own parts, whole, the target's alpha the share of the
+    /// picture that is painted cloud ([`PaintCube`]).
+    Painted,
+    /// The same parts without the painted clouds ([`PaintCube`]).
+    Clear,
 }
 
-/// Whether the sky stages are being replayed into the paint cube
-/// ([`paint_scope`]): a sky stage then draws only its painted cloud
-/// layers' draws (those with a sky fade band, `PlannedDraw::sky_fade`),
-/// each whole ([`PAINT_BAND`]), and nothing else.
-pub fn painting() -> bool {
-    PAINTING.with(std::cell::Cell::get)
-}
+impl Replay {
+    /// Whether the painted clouds draw in it.
+    pub fn painted(self) -> bool {
+        matches!(self, Self::Whole | Self::Painted)
+    }
 
-/// Holds [`painting`] on until dropped.
-pub struct PaintScope(bool);
+    /// Whether the sky's model alone draws in it: the paint cube's two.
+    pub fn parts_alone(self) -> bool {
+        matches!(self, Self::Painted | Self::Clear)
+    }
 
-impl Drop for PaintScope {
-    fn drop(&mut self) {
-        let was = self.0;
-        PAINTING.with(|p| p.set(was));
+    /// The blend and the writes a sky part draws with in it, from its own:
+    /// its colour as it is, and in [`Self::Painted`] an alpha that keeps the
+    /// painted clouds' cover. A painted cloud (`cloud`) lays its cover over
+    /// what is there; any other part leaves the share its colour blend
+    /// leaves of what is behind it.
+    pub fn state(self, cloud: bool, blend: Option<wgpu::BlendState>, writes: wgpu::ColorWrites) -> (Option<wgpu::BlendState>, wgpu::ColorWrites) {
+        if self != Self::Painted {
+            return (blend, writes);
+        }
+        let (mut blend, writes) = crate::sky_compose::survive_state(blend, writes);
+        if let Some(b) = blend.as_mut().filter(|b| cloud && writes.contains(wgpu::ColorWrites::COLOR) && b.alpha.dst_factor != wgpu::BlendFactor::One) {
+            b.alpha.src_factor = wgpu::BlendFactor::One;
+        }
+        (blend, writes)
     }
 }
 
-/// [`painting`] on for the scope's life (`Walk::paint_cube`).
-pub fn paint_scope() -> PaintScope {
-    PaintScope(PAINTING.with(|p| p.replace(true)))
+thread_local! {
+    static REPLAY: std::cell::Cell<Replay> = const { std::cell::Cell::new(Replay::Whole) };
+}
+
+/// What of the sky its stages draw now ([`replay_scope`]).
+pub fn replay() -> Replay {
+    REPLAY.with(std::cell::Cell::get)
+}
+
+/// Holds [`replay`] until dropped.
+pub struct ReplayScope(Replay);
+
+impl Drop for ReplayScope {
+    fn drop(&mut self) {
+        let was = self.0;
+        REPLAY.with(|p| p.set(was));
+    }
+}
+
+/// [`replay`] as `replay` for the scope's life (`Walk::sky_cube`,
+/// `Walk::paint_cube`).
+pub fn replay_scope(replay: Replay) -> ReplayScope {
+    ReplayScope(REPLAY.with(|p| p.replace(replay)))
 }
 
 /// The CPU twin of `clouds_noise.wgsl`, function for function: the GPU test
@@ -596,121 +628,43 @@ pub mod light {
     pub const GROUND_LEVEL: f32 = 3.0;
     pub const GROUND_UP: f32 = 0.2;
     /// The painted mask (`clouds.wgsl`'s constants of the same names): a
-    /// painted value at or under `PAINT_CLEAR` of the typical cloud is
-    /// clear sky; where the painting is thin the sheet's top at
-    /// `paint_height` 1 is `PAINT_LOW_TOP` of its own; the fullest painted
-    /// cover is `PAINT_MAX`; the painting's blurred twin is `PAINT_BLUR`
-    /// levels down; the cover ramps over `PAINT_EDGE` of the painting's
-    /// ranks at its clear and full ends and its plateau runs
-    /// `PAINT_PLATEAU_LOW` to `PAINT_PLATEAU_HIGH` times the mean at
-    /// `paint_spread` 1; the histogram's `PAINT_BINS` bins span 0 to
-    /// `PAINT_BIN_TOP` times the typical cloud; the elevation's sine the
-    /// density follows is at least `PAINT_MIN_SINE`.
-    pub const PAINT_CLEAR: f32 = 0.01;
-    pub const PAINT_LOW_TOP: f32 = 0.3;
-    pub const PAINT_MAX: f32 = 0.985;
-    pub const PAINT_BLUR: f32 = 2.0;
-    pub const PAINT_EDGE: f32 = 0.1;
-    pub const PAINT_PLATEAU_LOW: f32 = 0.6;
-    pub const PAINT_PLATEAU_HIGH: f32 = 1.5;
-    pub const PAINT_BINS: usize = 32;
-    pub const PAINT_BIN_TOP: f32 = 3.0;
+    /// painted cover at or under `PAINT_CLEAR` is clear sky and one of
+    /// `PAINT_WHOLE` or more is whole cloud; where the painting is thin the
+    /// sheet's top is `PAINT_LOW_TOP` of its own; the elevation's sine the
+    /// density follows is at least `PAINT_MIN_SINE`; the body under the
+    /// noise is `PAINT_BODY`.
+    pub const PAINT_CLEAR: f32 = 0.004;
+    pub const PAINT_WHOLE: f32 = 0.08;
+    pub const PAINT_LOW_TOP: f32 = 0.5;
     pub const PAINT_MIN_SINE: f32 = 0.05;
-    /// The painting's grain at the composite (`grained`): the value over
-    /// its blurred twin, each offset by `PAINT_GRAIN_FLOOR`, held within
-    /// `1 / PAINT_GRAIN_SPAN` to `PAINT_GRAIN_SPAN`.
-    pub const PAINT_GRAIN_FLOOR: f32 = 0.02;
-    pub const PAINT_GRAIN_SPAN: f32 = 4.0;
-    /// The paint cube's numbers (`clouds_paint.wgsl`): the directions read
-    /// over the sky above `PAINT_LOW` of elevation sine, the level the
-    /// typical cloud is read at and the level the histogram is, and the
-    /// value over which a direction holds painted cloud.
-    pub const PAINT_DIRS: u32 = 4096;
-    pub const PAINT_STATS_LEVEL: f32 = 2.0;
-    pub const PAINT_HIST_LEVEL: f32 = 0.0;
-    pub const PAINT_LOW: f32 = 0.2;
-    pub const PAINT_CLOUDY: f32 = 0.02;
+    pub const PAINT_BODY: f32 = 0.6;
+    /// How much of the painted cloud's light the darkest and the brightest
+    /// parts of the cloud in its place have (`followed`), and the share of
+    /// that relief which is the dents of the cloud's face, not its light.
+    pub const RELIEF_LOW: f32 = 0.8;
+    pub const RELIEF_HIGH: f32 = 1.22;
+    pub const RELIEF_DENTS: f32 = 0.8;
 
-    /// The painted value at a point over the painting's `typical` cloud (1
-    /// at a typical cloud, `paint_value`): the painting's light `m`
-    /// (premultiplied luma) plus `detail` of its fine texture (`m` over its
-    /// `blurred` value), times `gain`.
-    pub fn paint_value(m: f32, blurred: f32, typical: f32, gain: f32, detail: f32) -> f32 {
-        let v = m + detail * (m - blurred);
-        (gain * v / typical.max(1e-3)).max(0.0)
+    /// The painted clouds alone (`cs_paint`), from the sky drawn whole, its
+    /// alpha their cover, and the sky without them, `bare`: what they add,
+    /// premultiplied, and their cover.
+    pub fn painted_alone(whole: [f32; 4], bare: [f32; 3]) -> [f32; 4] {
+        let add = |i: usize| (whole[i] - bare[i] * (1.0 - whole[3])).max(0.0);
+        [add(0), add(1), add(2), whole[3]]
     }
 
-    /// The bin of a value `r` over the typical cloud (`bin_of` in
-    /// `clouds_paint.wgsl`).
-    pub fn paint_bin(r: f32) -> usize {
-        ((r.max(0.0) * PAINT_BINS as f32 / PAINT_BIN_TOP) as usize).min(PAINT_BINS - 1)
+    /// The body the sheet has where the painted cloud covers `m` of the sky
+    /// (`paint_cover`): whole but where there is next to none. Its thinness
+    /// is in what it takes from the painting.
+    pub fn paint_cover(m: f32) -> f32 {
+        smoothstep(PAINT_CLEAR, PAINT_WHOLE, m)
     }
 
-    /// The rank of a painted value `r` (over the typical cloud) in the
-    /// painting whose cumulative histogram is `cdf` (`paint_rank`): the
-    /// cumulative share, linear within a bin.
-    pub fn paint_rank(r: f32, cdf: &[f32; PAINT_BINS]) -> f32 {
-        let x = r.clamp(0.0, PAINT_BIN_TOP) * PAINT_BINS as f32 / PAINT_BIN_TOP;
-        let b = (x as usize).min(PAINT_BINS - 1);
-        let below = if b > 0 { cdf[b - 1] } else { 0.0 };
-        mix(below, cdf[b], (x - b as f32).clamp(0.0, 1.0))
-    }
-
-    /// The painted cover at rank `rank` in its painting
-    /// (`paint_opacity`): clear below the `clear` share (times `spread`),
-    /// ramping over `PAINT_EDGE` of the ranks to the plateau, `mean` at the
-    /// median, `PAINT_MAX` over the top `opaque` share (times `spread`). The
-    /// plateau runs `PAINT_PLATEAU_LOW` to `PAINT_PLATEAU_HIGH` times the
-    /// mean at `spread` 1 and is the mean alone at 0.
-    pub fn paint_opacity(rank: f32, mean: f32, spread: f32, clear: f32, opaque: f32) -> f32 {
-        let s = spread.clamp(0.0, 1.0);
-        let m = mean.clamp(0.02, 0.95);
-        let c = clear.clamp(0.0, 0.3) * s;
-        let o = opaque.clamp(0.0, 0.3) * s;
-        let lo = m * mix(1.0, PAINT_PLATEAU_LOW, s);
-        let hi = (m * mix(1.0, PAINT_PLATEAU_HIGH, s)).min(PAINT_MAX);
-        let top = mix(hi, PAINT_MAX, s);
-        let f = rank.clamp(0.0, 1.0);
-        if f <= c {
-            return 0.0;
-        }
-        if f >= 1.0 - o {
-            return top;
-        }
-        if f < c + PAINT_EDGE {
-            return lo * smoothstep(c, c + PAINT_EDGE, f);
-        }
-        if f < 0.5 {
-            return mix(lo, m, (f - c - PAINT_EDGE) / (0.5 - c - PAINT_EDGE).max(1e-4));
-        }
-        let knee = 1.0 - o - PAINT_EDGE;
-        if f < knee {
-            return mix(m, hi, (f - 0.5) / (knee - 0.5).max(1e-4));
-        }
-        mix(hi, top, smoothstep(knee, 1.0 - o, f))
-    }
-
-    /// A painted value's cover in the painting `cdf` for the item's dials
-    /// (`paint_alpha`): none at or under `PAINT_CLEAR`.
-    pub fn paint_alpha(r: f32, cdf: &[f32; PAINT_BINS], look: &SkyClouds) -> f32 {
-        if r <= PAINT_CLEAR {
-            return 0.0;
-        }
-        paint_opacity(paint_rank(r, cdf), look.paint_mean, look.paint_spread, look.paint_clear_share, look.paint_opaque_share)
-    }
-
-    /// The density's scale at elevation sine `up` from the map's origin
-    /// for the item's `slant` (`paint_slant`).
-    pub fn paint_slant(up: f32, slant: f32) -> f32 {
-        mix(1.0, up.max(PAINT_MIN_SINE), slant.clamp(0.0, 1.0))
-    }
-
-    /// The share of its own top the sheet keeps under the painted mask, by
-    /// the blurred painting's cover `alpha` (`paint_top`): at `height` 1,
-    /// `PAINT_LOW_TOP` where the painting is thin and all of it where it is
-    /// full (0.6 and over); at 0 all of it everywhere.
-    pub fn paint_top(alpha: f32, height: f32) -> f32 {
-        mix(1.0, mix(PAINT_LOW_TOP, 1.0, smoothstep(0.0, 0.6, alpha)), height)
+    /// The share of its own top the sheet keeps where `m` of the painted sky
+    /// is cloud (`paint_top`): `PAINT_LOW_TOP` where the painting is thin,
+    /// all of it where it is full (0.6 and over).
+    pub fn paint_top(m: f32) -> f32 {
+        mix(PAINT_LOW_TOP, 1.0, smoothstep(0.0, 0.6, m))
     }
 
     /// A light that is `share` the sky cube's own about a cloud (`local`,
@@ -722,53 +676,6 @@ pub mod light {
     pub fn local_light(mean: [f32; 3], local: [f32; 3], share: f32) -> [f32; 3] {
         let k = share.clamp(0.0, 1.0);
         std::array::from_fn(|i| mix(mean[i], local[i] * local[i], k))
-    }
-
-    /// Direction `i` of `PAINT_DIRS` (`paint_dir`): even steps of z from 1
-    /// down to `PAINT_LOW`, each turned the golden angle on.
-    pub fn paint_dir(i: u32) -> [f32; 3] {
-        let z = 1.0 - (1.0 - PAINT_LOW) * (i as f32 + 0.5) / PAINT_DIRS as f32;
-        let r = (1.0 - z * z).max(0.0).sqrt();
-        let a = i as f32 * 2.399_963_2;
-        [r * a.cos(), r * a.sin(), z]
-    }
-
-    /// The paint cube's numbers from `paint`, the painted light along a
-    /// world direction (`cs_paint_stats`): the mean painted value over the
-    /// cloudy directions, their share, the peak, and 1 when any is cloudy.
-    pub fn paint_stats(paint: impl Fn([f32; 3]) -> [f32; 3]) -> [f32; 4] {
-        let (mut sum, mut n, mut peak) = (0.0, 0.0, 0.0f32);
-        for i in 0..PAINT_DIRS {
-            let m = luma(paint(paint_dir(i)));
-            if m > PAINT_CLOUDY {
-                sum += m;
-                n += 1.0;
-            }
-            peak = peak.max(m);
-        }
-        [sum / f32::max(n, 1.0), n / PAINT_DIRS as f32, peak, if n > 0.0 { 1.0 } else { 0.0 }]
-    }
-
-    /// The painting's cumulative histogram (`cs_paint_stats`'s `cdf`): the
-    /// share of the cloudy directions whose value in `full` (the painting
-    /// at `PAINT_HIST_LEVEL`) over the typical cloud of `stats` (the
-    /// painting at `PAINT_STATS_LEVEL`, [`paint_stats`]) is under each
-    /// bin's top; with no cloud an even ramp.
-    pub fn paint_cdf(stats: impl Fn([f32; 3]) -> [f32; 3], full: impl Fn([f32; 3]) -> [f32; 3]) -> [f32; PAINT_BINS] {
-        let typical = paint_stats(stats)[0].max(1e-3);
-        let mut bins = [0u32; PAINT_BINS];
-        for i in 0..PAINT_DIRS {
-            let m = luma(full(paint_dir(i)));
-            if m > PAINT_CLOUDY {
-                bins[paint_bin(m / typical)] += 1;
-            }
-        }
-        let total: u32 = bins.iter().sum();
-        let mut run = 0;
-        std::array::from_fn(|b| {
-            run += bins[b];
-            if total > 0 { run as f32 / total as f32 } else { (b + 1) as f32 / PAINT_BINS as f32 }
-        })
     }
 
     pub fn henyey_greenstein(c: f32, g: f32) -> f32 {
@@ -1270,8 +1177,8 @@ pub mod light {
     /// weather's cells (r), decks from its broad field (a), at full
     /// strength from `deck` 0.5; where a deck covers the point it is a
     /// deck, and towers stand in its gaps. `mask` is the sky's painted
-    /// cloud layer there, its cover and its weight (`paint_shape` where the
-    /// paint cube holds a painting): by that weight the painted cover
+    /// cloud there, its cover and its weight (1 where the paint cube holds
+    /// the sky's painted clouds): by that weight the painted cover
     /// stands in for the broad field and the towers go, so the painting
     /// places the cloud and the shape noise is its pattern
     /// (`masked_weather`).
@@ -1608,13 +1515,9 @@ pub struct Params {
     pub light2: [f32; 4],
     pub light3: [f32; 4],
     pub cirrus: [f32; 4],
-    pub blend: [f32; 4],
     pub shadow_tone: [f32; 4],
     pub mid_tone: [f32; 4],
     pub lit_tone: [f32; 4],
-    pub paint_map: [f32; 4],
-    pub paint_form: [f32; 4],
-    pub paint_look: [f32; 4],
     pub prev: [[f32; 4]; 4],
     pub shade: shade::Shade,
     pub now: now::Now,
@@ -1629,9 +1532,8 @@ impl Params {
     /// a `scene`-sized target, marched at `march`, the sun towards `to_sun`
     /// (`Sun::Fixed`: the Dynamic lighting's; `Sun::Fallback`: the
     /// item's); `history` is this eye's last world-to-clip when its history
-    /// holds; `crossfade`: the cover fades in over the item's blend band, as
-    /// the sky's painted cloud layers fade out (`sky_clouds::fading`). It has
-    /// no shadow and the sky as painted: [`Clouds::apply`] puts the frame's in.
+    /// holds. It has no shadow, the sky as painted and no painted clouds to
+    /// follow (`shadow_tone.w`): [`Clouds::apply`] puts the frame's in.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         look: &SkyClouds,
@@ -1642,7 +1544,6 @@ impl Params {
         sun: Sun,
         clock: Clock,
         history: Option<Mat4>,
-        crossfade: bool,
     ) -> Self {
         let (to_sun, fixed) = match sun {
             Sun::Fixed(d) => (d, 1.0),
@@ -1652,7 +1553,6 @@ impl Params {
         let t = f64::from(clock.seconds);
         let tint = look.sun_tint.map(|c| c * look.sun_strength);
         let wind = light::wind_dir(look.wind);
-        let band = sky_clouds::band_sines(look);
         Self {
             eye: v4(camera.position, look.curl),
             ray0: v4(r0, look.stretch),
@@ -1684,13 +1584,9 @@ impl Params {
             light2: [look.powder, look.multi, look.bounce, look.silver],
             light3: [look.sky_strength, look.softness, look.contrast, look.paint],
             cirrus: [look.cirrus, look.cirrus_altitude, 1.0 / look.cirrus_size, look.cirrus_stretch],
-            blend: [band[0], band[1], if crossfade { 1.0 } else { 0.0 }, 0.0],
             shadow_tone: v4(look.shadow_tone, 0.0),
             mid_tone: v4(look.mid_tone, 0.0),
             lit_tone: v4(look.lit_tone, 0.0),
-            paint_map: [look.paint_shape, look.paint_gain, look.paint_detail, look.paint_height],
-            paint_form: [look.paint_mean, look.paint_spread, std::f32::consts::FRAC_PI_2 / PAINT_SIZE as f32, look.paint_slant],
-            paint_look: [look.paint_clear_share, look.paint_opaque_share, look.paint_grain, 0.0],
             prev: history.unwrap_or(IDENTITY),
             shade: shade::Shade::default(),
             now: now::Now::default(),
@@ -2015,32 +1911,29 @@ impl SkyCube {
     }
 }
 
-/// The sky's painted cloud layers for the painted shape: the sky stages
-/// replayed into a cube under [`paint_scope`] (`Walk::paint_cube`, through
-/// `frame_graph::probe`'s face cameras), so only the draws of the layers
-/// the map's item lists draw, whole, over black: each texel holds what the
-/// painting adds to the sky there (its colour times its alpha, the mask
-/// times the scrolled tile at full resolution), mipped, and the numbers
-/// the march takes its typical cloud and its histogram from
-/// (`clouds_paint.wgsl`). All six faces are drawn on the first frame and on
-/// a cut, then one face a frame in turn ([`PAINT_FACES`]), its levels and
-/// the numbers after it, so the tile's scroll is followed with no step.
-/// The groups the levels and the numbers bind are made with the cube, so a
-/// frame's draw makes nothing. A cube whose faces hold no painted cloud (no
-/// listed layer drew: the crossfade off, or a sky with none) leaves the
-/// procedural weather in force.
+/// The painted clouds the layer stands in for, alone: the sky's model drawn
+/// into a face twice from the eye, whole and without them ([`Replay`],
+/// `Walk::paint_cube`, through `frame_graph::probe`'s face cameras), then
+/// the clouds taken out from between the two ([`Self::split`],
+/// `clouds_paint.wgsl`): each texel holds what they add to the picture
+/// there, premultiplied, and how much of it they hide, mipped. All six faces
+/// are drawn on the first frame and on a cut, then one face a frame in turn
+/// ([`PAINT_FACES`]), so the painted tile's scroll is followed with no step.
+/// The groups the split and the levels bind are made with the cube, so a
+/// frame's draw makes nothing.
 pub struct PaintCube {
     cube: wgpu::Texture,
     view: wgpu::TextureView,
-    stats: wgpu::Buffer,
-    stats_pipe: wgpu::ComputePipeline,
-    /// The numbers' group (the cube, its sampler, the numbers).
-    stats_group: wgpu::BindGroup,
+    split_pipe: wgpu::ComputePipeline,
+    /// Each face's split's group: the two drawn skies and the face.
+    splits: Vec<wgpu::BindGroup>,
     mips: crate::frame_graph::probe::Mips,
     /// Each face's levels' groups ([`crate::frame_graph::probe::Mips::kept_groups`]).
     levels: Vec<Vec<wgpu::BindGroup>>,
-    /// A face's colour and depth, drawn and then copied into the cube.
-    pub(crate) colour: crate::frame_graph::Target,
+    /// A face's colour with the painted clouds and without, and the depth
+    /// both draw with.
+    pub(crate) whole: crate::frame_graph::Target,
+    pub(crate) bare: crate::frame_graph::Target,
     pub(crate) depth: crate::frame_graph::Target,
     drawn: bool,
     /// The face the next frame draws.
@@ -2070,52 +1963,55 @@ impl PaintCube {
             dimension: Some(wgpu::TextureViewDimension::Cube),
             ..Default::default()
         });
-        let stats = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("clouds paint stats"),
-            size: PAINT_STATS_BYTES,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("Clouds paint stats"),
+            label: Some("Clouds paint"),
             source: wgpu::ShaderSource::Wgsl(paint_source().into()),
         });
-        let stats_pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some("cs_paint_stats"),
+        let split_pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("cs_paint"),
             layout: None,
             module: &module,
-            entry_point: Some("cs_paint_stats"),
+            entry_point: Some("cs_paint"),
             compilation_options: Default::default(),
             cache: None,
         });
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("clouds paint cube"),
-            min_filter: wgpu::FilterMode::Linear,
-            mag_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::MipmapFilterMode::Linear,
-            ..Default::default()
-        });
-        let stats_group = gfx::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
-            label: Some("Clouds paint stats"),
-            layout: &stats_pipe.get_bind_group_layout(0),
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
-                wgpu::BindGroupEntry { binding: 2, resource: stats.as_entire_binding() },
-            ],
-        });
+        let face = |label, format| crate::frame_graph::Target::new(device, label, (PAINT_SIZE, PAINT_SIZE), format, 1);
+        let whole = face("clouds paint whole", COLOUR_FORMAT);
+        let bare = face("clouds paint bare", COLOUR_FORMAT);
+        let layout = split_pipe.get_bind_group_layout(0);
+        let splits = (0..6)
+            .map(|layer| {
+                let out = cube.create_view(&wgpu::TextureViewDescriptor {
+                    label: Some("clouds paint face"),
+                    dimension: Some(wgpu::TextureViewDimension::D2),
+                    mip_level_count: Some(1),
+                    base_array_layer: layer,
+                    array_layer_count: Some(1),
+                    ..Default::default()
+                });
+                gfx::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
+                    label: Some("Clouds paint"),
+                    layout: &layout,
+                    entries: &[
+                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&whole.view) },
+                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&bare.view) },
+                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&out) },
+                    ],
+                })
+            })
+            .collect();
         let mips = crate::frame_graph::probe::Mips::new(device);
         let levels = mips.kept_groups(device, &cube);
         Self {
             cube,
             view,
-            stats,
-            stats_pipe,
-            stats_group,
+            split_pipe,
+            splits,
             mips,
             levels,
-            colour: crate::frame_graph::Target::new(device, "clouds paint face", (PAINT_SIZE, PAINT_SIZE), COLOUR_FORMAT, 1),
-            depth: crate::frame_graph::Target::new(device, "clouds paint depth", (PAINT_SIZE, PAINT_SIZE), DEPTH_FORMAT, 1),
+            whole,
+            bare,
+            depth: face("clouds paint depth", DEPTH_FORMAT),
             drawn: false,
             next: 0,
         }
@@ -2126,12 +2022,7 @@ impl PaintCube {
         &self.cube
     }
 
-    /// The numbers (`PaintStats`, [`PAINT_STATS_BYTES`]).
-    pub fn stats(&self) -> &wgpu::Buffer {
-        &self.stats
-    }
-
-    /// Whether the faces are drawn (and the numbers made).
+    /// Whether the faces are drawn.
     pub fn drawn(&self) -> bool {
         self.drawn
     }
@@ -2165,31 +2056,33 @@ impl PaintCube {
         );
     }
 
-    /// After `faces`' first levels are written: the levels below them and
-    /// the numbers (over the whole cube), through the kept groups. Returns
-    /// the passes recorded ([`PAINT_PASSES`]).
+    /// Takes the painted clouds of face `face` out from between its two
+    /// drawn skies ([`Self::whole`], [`Self::bare`]) into the cube: one pass.
+    pub fn split(&self, encoder: &mut wgpu::CommandEncoder, face: u8) -> u64 {
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("Clouds paint"),
+            timestamp_writes: gfx::timing::pass_stamps("Clouds paint").compute(),
+        });
+        pass.set_pipeline(&self.split_pipe);
+        pass.set_bind_group(0, &self.splits[usize::from(face)], &[]);
+        pass.dispatch_workgroups(PAINT_SIZE.div_ceil(8), PAINT_SIZE.div_ceil(8), 1);
+        1
+    }
+
+    /// After `faces`' first levels are written: the levels below them,
+    /// through the kept groups. Returns the passes recorded.
     pub fn finish(&mut self, encoder: &mut wgpu::CommandEncoder, faces: &[u8]) -> u64 {
         self.mips.encode_kept(encoder, PAINT_SIZE, &self.levels, faces);
-        {
-            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("Clouds paint stats"),
-                timestamp_writes: gfx::timing::pass_stamps("Clouds paint stats").compute(),
-            });
-            pass.set_pipeline(&self.stats_pipe);
-            pass.set_bind_group(0, &self.stats_group, &[]);
-            pass.dispatch_workgroups(1, 1, 1);
-        }
         self.drawn = true;
-        PAINT_PASSES
+        1
     }
 
     pub(crate) fn bytes(&self) -> u64 {
         use crate::target_stats::texture_bytes;
         use crate::frame_graph::targets::DEPTH_FORMAT;
         texture_bytes(COLOUR_FORMAT, (PAINT_SIZE, PAINT_SIZE), PAINT_LEVELS, 6)
-            + texture_bytes(COLOUR_FORMAT, (PAINT_SIZE, PAINT_SIZE), 1, 1)
+            + 2 * texture_bytes(COLOUR_FORMAT, (PAINT_SIZE, PAINT_SIZE), 1, 1)
             + texture_bytes(DEPTH_FORMAT, (PAINT_SIZE, PAINT_SIZE), 1, 1)
-            + PAINT_STATS_BYTES
     }
 }
 
@@ -2214,12 +2107,12 @@ pub struct Clouds {
     sized: Option<Sized>,
     /// The map's painted sky ([`SkyCube`]), made at its first use.
     sky: Option<SkyCube>,
-    /// The sky's painted cloud layers ([`PaintCube`]), made at their first
-    /// use.
+    /// The painted clouds the layer stands in for ([`PaintCube`]), made at
+    /// their first use.
     paint: Option<PaintCube>,
     /// What the march binds before the sky cube (or the paint cube) is
-    /// drawn: a black cube and zero numbers (no sky: the item's own
-    /// `ambient` and sun; no painting: the procedural weather).
+    /// drawn: a black cube, and zero numbers (no sky: the item's own
+    /// `ambient` and sun).
     no_sky: (wgpu::TextureView, wgpu::Buffer),
     /// The passes' [`Params`], written in place ahead of each view's
     /// passes ([`Self::apply`]).
@@ -2230,6 +2123,8 @@ pub struct Clouds {
     casting: fn() -> bool,
     /// Drawn the cheaper way ([`Self::fast`]).
     fast: bool,
+    /// In the painted clouds' place ([`Self::standing_in`]).
+    standing_in: bool,
     /// The painted sky at this hour ([`Self::under`]).
     now: now::Now,
     /// The inputs groups made, by the depth texture and sky cube view
@@ -2501,10 +2396,6 @@ impl Clouds {
                 ),
                 entry(8, sampled(wgpu::TextureViewDimension::Cube, true)),
                 entry(9, sampled(wgpu::TextureViewDimension::Cube, true)),
-                entry(
-                    10,
-                    wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
-                ),
             ],
         });
         let no_sky_cube = device.create_texture(&wgpu::TextureDescriptor {
@@ -2523,11 +2414,10 @@ impl Clouds {
                 dimension: Some(wgpu::TextureViewDimension::Cube),
                 ..Default::default()
             }),
-            // Zero: `bounce.w` 0, no sky; `v.w` 0, no painting. Sized for
-            // both blocks.
+            // Zero: `bounce.w` 0, no sky.
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("clouds no sky stats"),
-                size: SKY_STATS_BYTES.max(PAINT_STATS_BYTES),
+                size: SKY_STATS_BYTES,
                 usage: wgpu::BufferUsages::UNIFORM,
                 mapped_at_creation: false,
             }),
@@ -2567,6 +2457,7 @@ impl Clouds {
             cast,
             casting: || false,
             fast: false,
+            standing_in: false,
             now: now::Now::default(),
             watched: [RENDER_FILE, MAKE_FILE].map(crate::native_reload::Watched::new),
             inputs,
@@ -2686,6 +2577,14 @@ impl Clouds {
         self
     }
 
+    /// Draws the clouds in the place of the sky's painted ones
+    /// ([`Self::paint_cube`]) from the next draw while `on`, and with a shape
+    /// and a colour of their own while not.
+    pub fn standing_in(&mut self, on: bool) -> &mut Self {
+        self.standing_in = on;
+        self
+    }
+
     /// The shadow the clouds cast in this frame, and its map; none in a frame
     /// that draws no clouds.
     pub fn shade(&self) -> (shade::Shade, &wgpu::TextureView) {
@@ -2698,8 +2597,8 @@ impl Clouds {
         self.sky.get_or_insert_with(|| SkyCube::new(device))
     }
 
-    /// The sky's painted cloud layers ([`PaintCube`]), made at their first
-    /// use.
+    /// The painted clouds the layer stands in for ([`PaintCube`]), made at
+    /// their first use.
     pub fn paint_cube(&mut self, device: &wgpu::Device) -> &mut PaintCube {
         self.paint.get_or_insert_with(|| PaintCube::new(device))
     }
@@ -2816,12 +2715,14 @@ impl Clouds {
             sized.prev = None;
             sized.view = Some(view);
         }
-        // Where the sky faded a painted cloud layer this frame, the cover
-        // fades in over the blend band as it fades out.
-        let crossfade = sky_clouds::fading();
-        let mut params = Params::new(look, camera, rect, sized.march, scene_size, sun, clock, sized.prev, crossfade);
+        // The painted clouds the layer stands in for, once drawn.
+        let painting = self.paint.as_ref().filter(|p| self.standing_in && p.drawn);
+        let mut params = Params::new(look, camera, rect, sized.march, scene_size, sun, clock, sized.prev);
         params.march[0] = sized.scale as f32;
-        if (self.casting)() {
+        params.shadow_tone[3] = if painting.is_some() { 1.0 } else { 0.0 };
+        // The level's own light was made under its painted clouds: in their
+        // place these cast nothing more on it.
+        if painting.is_none() && (self.casting)() {
             params.shade = shade::Shade::of(look, camera.position, sun);
         }
         params.now = self.now;
@@ -2834,12 +2735,7 @@ impl Clouds {
             Some(s) => (&s.view, &s.stats),
             None => (&self.no_sky.0, &self.no_sky.1),
         };
-        // The painted layers once drawn, else none (zero numbers: the
-        // procedural weather).
-        let (paint_view, paint_stats) = match self.paint.as_ref().filter(|p| p.drawn) {
-            Some(p) => (&p.view, &p.stats),
-            None => (&self.no_sky.0, &self.no_sky.1),
-        };
+        let paint_view = painting.map_or(&self.no_sky.0, |p| &p.view);
         let key = (depth.clone(), sky_view.clone(), paint_view.clone());
         let inputs = match self.inputs_groups.iter().find(|(k, _)| *k == key) {
             Some((_, (_, group))) => group.clone(),
@@ -2863,7 +2759,6 @@ impl Clouds {
                         wgpu::BindGroupEntry { binding: 7, resource: sky_stats.as_entire_binding() },
                         wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::TextureView(sky_view) },
                         wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::TextureView(paint_view) },
-                        wgpu::BindGroupEntry { binding: 10, resource: paint_stats.as_entire_binding() },
                     ],
                 });
                 if self.inputs_groups.len() == INPUTS_GROUPS {
@@ -3138,23 +3033,19 @@ mod tests {
             ("GROUND_LEVEL", GROUND_LEVEL),
             ("GROUND_UP", GROUND_UP),
             ("PAINT_CLEAR", PAINT_CLEAR),
+            ("PAINT_WHOLE", PAINT_WHOLE),
             ("PAINT_LOW_TOP", PAINT_LOW_TOP),
-            ("PAINT_MAX", PAINT_MAX),
-            ("PAINT_BLUR", PAINT_BLUR),
-            ("PAINT_EDGE", PAINT_EDGE),
-            ("PAINT_PLATEAU_LOW", PAINT_PLATEAU_LOW),
-            ("PAINT_PLATEAU_HIGH", PAINT_PLATEAU_HIGH),
-            ("PAINT_BIN_TOP", PAINT_BIN_TOP),
             ("PAINT_MIN_SINE", PAINT_MIN_SINE),
-            ("PAINT_GRAIN_FLOOR", PAINT_GRAIN_FLOOR),
-            ("PAINT_GRAIN_SPAN", PAINT_GRAIN_SPAN),
+            ("PAINT_BODY", PAINT_BODY),
+            ("RELIEF_LOW", RELIEF_LOW),
+            ("RELIEF_HIGH", RELIEF_HIGH),
+            ("RELIEF_DENTS", RELIEF_DENTS),
         ] {
             has(format!("const {name}: f32 = {v:?};"));
         }
         has(format!("const LIGHT_STEPS: i32 = {LIGHT_STEPS};"));
         has(format!("const FINE_LIGHT: i32 = {FINE_LIGHT};"));
         has(format!("const OWN_WEATHER: i32 = {OWN_WEATHER};"));
-        has(format!("const PAINT_BINS: u32 = {PAINT_BINS}u;"));
         let [x, y, z] = DITHER;
         has(format!("const DITHER: vec3f = vec3f({x:?}, {y:?}, {z:?});"));
         let [x, y, z] = LARGE_OFFSET;
@@ -3169,28 +3060,11 @@ mod tests {
             has(format!("const {name}: f32 = {v:?};"));
         }
         assert_eq!(super::SKY_STATS_BYTES, 4 * 16, "four vectors");
-        // The paint cube's numbers.
-        let paint = paint_source();
-        let has = |line: String| assert!(paint.contains(&line), "clouds_paint.wgsl lacks `{line}`");
-        has(format!("const PAINT_DIRS: u32 = {PAINT_DIRS}u;"));
-        for (name, v) in [
-            ("PAINT_STATS_LEVEL", PAINT_STATS_LEVEL),
-            ("PAINT_HIST_LEVEL", PAINT_HIST_LEVEL),
-            ("PAINT_BIN_TOP", PAINT_BIN_TOP),
-            ("PAINT_LOW", PAINT_LOW),
-            ("PAINT_CLOUDY", PAINT_CLOUDY),
-        ] {
-            has(format!("const {name}: f32 = {v:?};"));
-        }
-        has(format!("const PAINT_BINS: u32 = {PAINT_BINS}u;"));
-        assert!(paint.contains("cdf: array<vec4f, 8>,") && render_source().contains("cdf: array<vec4f, 8>,"), "the histogram's eight vectors");
-        assert_eq!(super::PAINT_STATS_BYTES, 9 * 16, "nine vectors");
-        assert!(paint.contains("const GOLDEN_ANGLE: f32 = 2.39996323;"), "paint_dir's turn");
     }
 
     #[test]
     fn the_block_is_the_shaders_vectors() {
-        assert_eq!(std::mem::size_of::<Params>(), 35 * 16);
+        assert_eq!(std::mem::size_of::<Params>(), 31 * 16);
     }
 
     /// A fine step through a full cloud takes at most `STEP_OD` of optical
@@ -3214,7 +3088,7 @@ mod tests {
             assert!(dt * density <= STEP_OD + 1e-6, "{}: {dt} at density {density}", path.display());
             assert!(dt <= look.thickness / FINE_STEPS_ACROSS + 1e-6, "{}", path.display());
         }
-        assert!(n >= 8, "{n} sources");
+        assert!(n >= 7, "{n} sources");
         let thin = SkyClouds { thickness: 28.0, density: 0.01, ..Default::default() };
         assert!((fine_step(&thin) - 1.0).abs() < 1e-6);
     }
@@ -3606,27 +3480,27 @@ mod tests {
         }
     }
 
-    /// Delta Halo's bellies are a soft grey-blue a little darker than its
-    /// lit tops, never heavy: at the layer's base and its own a cloud keeps
-    /// between a quarter and a half of the sky's light, the bounce lifts it
-    /// further, a full cloud above leaves over 40% of it, and the top takes
-    /// between two and four times the belly's share (fair-weather
-    /// cumulus's contrast).
+    /// A cloud's belly is a soft grey a little darker than its lit top, never
+    /// heavy: at the layer's base and its own a cloud keeps between a quarter
+    /// and a half of the sky's light, the bounce lifts it further, a full cloud
+    /// above leaves some of it, and the top takes between two and four times the
+    /// belly's share (fair-weather cumulus's contrast).
     #[test]
     fn a_belly_is_a_soft_grey_not_heavy() {
-        let delta = sky_clouds::tag::read_source(include_str!("../../../../content/sky/tags/delta.clds.yaml")).unwrap().0;
-        let belly = ambient_share(0.0, 0.0, delta.ambient_bottom, 0.0);
-        assert!((0.25..=0.5).contains(&belly), "{belly}");
-        assert!(bounce(0.0, delta.bounce) > 0.2 && bounce(1.0, delta.bounce) == 0.0);
+        for (name, look, _) in shipped() {
+            let belly = ambient_share(0.0, 0.0, look.ambient_bottom, 0.0);
+            assert!((0.25..=0.5).contains(&belly), "{name}: {belly}");
+            assert!(bounce(0.0, look.bounce) > 0.2 && bounce(1.0, look.bounce) == 0.0, "{name}");
+            let full = density_of(&look) * look.thickness * FULL_COLUMN;
+            assert!(sky_occlusion(full, 0.0) < 0.3, "{name}: {full}: {}", sky_occlusion(full, 0.0));
+            let top = ambient_share(1.0, 1.0, look.ambient_bottom, 0.0);
+            assert!(top > 2.0 * belly && top < 4.0 * belly, "{name}: {top} {belly}");
+        }
         // Under a thin cloud most of the sky's light is left; under a full
         // one most of it is gone, never all.
         assert!(sky_occlusion(1.2, 0.0) > 0.75, "{}", sky_occlusion(1.2, 0.0));
-        let full = density_of(&delta) * delta.thickness * FULL_COLUMN;
-        assert!(sky_occlusion(full, 0.0) < 0.3, "{full}: {}", sky_occlusion(full, 0.0));
         assert!(sky_occlusion(20.0, 0.0) < 0.25 && sky_occlusion(1e3, 0.0) >= SKY_FLOOR);
         assert_eq!(sky_occlusion(0.0, 0.0), 1.0);
-        let top = ambient_share(1.0, 1.0, delta.ambient_bottom, 0.0);
-        assert!(top > 2.0 * belly && top < 4.0 * belly, "{top} {belly}");
     }
 
     /// `look`'s columns over a weather tile, `n` a side: the share with no
@@ -3645,53 +3519,28 @@ mod tests {
         (clear as f32 / all, depth / all)
     }
 
-    /// The items over skies with painted cloud layers: Coagulation's,
-    /// Zanzibar's, Headlong's, Burial Mounds' and Containment's.
-    fn masked() -> [(&'static str, SkyClouds); 5] {
-        let parse = |text: &str| sky_clouds::tag::read_source(text).unwrap().0;
+    /// The layers of `content/sky`, each of which stands in a painting's place.
+    fn shipped() -> [(&'static str, SkyClouds, Vec<String>); 7] {
+        let read = |name, text| {
+            let (look, painted) = sky_clouds::tag::read_source(text).unwrap();
+            (name, look, painted)
+        };
         [
-            ("multiplayer", parse(include_str!("../../../../content/sky/tags/multiplayer.clds.yaml"))),
-            ("zanzibar", parse(include_str!("../../../../content/sky/tags/zanzibar.clds.yaml"))),
-            ("headlong", parse(include_str!("../../../../content/sky/tags/headlong.clds.yaml"))),
-            ("burial_mounds", parse(include_str!("../../../../content/sky/tags/burial_mounds.clds.yaml"))),
-            ("containment", parse(include_str!("../../../../content/sky/tags/containment.clds.yaml"))),
+            read("coagulation", include_str!("../../../../content/sky/tags/coagulation.clds.yaml")),
+            read("ascension", include_str!("../../../../content/sky/tags/ascension.clds.yaml")),
+            read("sentinelwalls", include_str!("../../../../content/sky/tags/sentinelwalls.clds.yaml")),
+            read("floodzone", include_str!("../../../../content/sky/tags/floodzone.clds.yaml")),
+            read("deltacliffs", include_str!("../../../../content/sky/tags/deltacliffs.clds.yaml")),
+            read("deltacontrol", include_str!("../../../../content/sky/tags/deltacontrol.clds.yaml")),
+            read("containment", include_str!("../../../../content/sky/tags/containment.clds.yaml")),
         ]
     }
 
-    /// Halo 3's item: Valhalla's.
-    fn valhalla() -> SkyClouds {
-        sky_clouds::tag::read_source(include_str!("../../../../content/sky/tags/valhalla.clds.yaml")).unwrap().0
-    }
-
-    /// Every Halo 2 item over a play space: the five over painted layers, Delta Halo's
-    /// and Outskirts'.
-    fn sheets() -> Vec<(&'static str, SkyClouds)> {
-        let parse = |text: &str| sky_clouds::tag::read_source(text).unwrap().0;
-        let mut all = masked().to_vec();
-        all.push(("delta", parse(include_str!("../../../../content/sky/tags/delta.clds.yaml"))));
-        all.push(("earth", parse(include_str!("../../../../content/sky/tags/earth.clds.yaml"))));
-        all
-    }
-
-    /// Every Halo 2 item's weather, and Valhalla's cumulus, leave gaps: over
-    /// 30% of the columns have no cloud (the GPU test holds the same on the
-    /// GPU's textures), and a cloudy column's mean optical depth is under
-    /// the fullest column's. They are read at 48 columns a side, as there: at
-    /// 24 a share is good to 0.02 only, and Outskirts' is 0.31. A deep slab of
-    /// heaped bodies covers about half the sky whatever its share of deck.
+    /// Heaped bodies in a deep slab cover about half the sky whatever its share
+    /// of deck (the GPU test holds the same on the GPU's textures), and a cloudy
+    /// column's mean optical depth is under the fullest column's.
     #[test]
     fn decks_and_towers_leave_gaps() {
-        let mut all = sheets();
-        all.push(("valhalla", valhalla()));
-        for (name, look) in all {
-            let (clear, depth) = sky(&look, 48);
-            assert!(clear > 0.3 && clear < 0.97, "{name}: clear share {clear}");
-            assert!(depth > 0.0, "{name}");
-            let cloudy = depth / (1.0 - clear);
-            let full = density_of(&look) * look.thickness * FULL_COLUMN;
-            assert!(cloudy < full, "{name}: a cloudy column's mean {cloudy} under the full column's {full}");
-        }
-        // Heaped bodies in a deep slab, from towers to a deck.
         let deck = SkyClouds {
             coverage: 0.65,
             deck: 0.5,
@@ -3711,10 +3560,12 @@ mod tests {
             thin: 0.6,
             ..Default::default()
         };
+        let full = density_of(&deck) * deck.thickness * FULL_COLUMN;
         for share in [0.0, 0.5, 1.0] {
             let (clear, depth) = sky(&SkyClouds { deck: share, ..deck }, 24);
             assert!(clear > 0.4 && clear < 0.7, "deck {share}: clear share {clear}");
             assert!(depth > 3.0 && depth < 6.0, "deck {share}: mean depth {depth}");
+            assert!(depth / (1.0 - clear) < full, "deck {share}: under the full column's {full}");
         }
     }
 
@@ -3730,7 +3581,7 @@ mod tests {
         let tau = density_of(&look) * look.thickness * FULL_COLUMN;
         assert!((1.0 - (-tau).exp() - 0.6).abs() < 1e-4, "{tau}");
         assert_eq!(density_of(&SkyClouds::default()), SkyClouds::default().density, "no opacity: the density");
-        let p = Params::new(&look, &camera(), [0.0; 4], (1, 1), (2, 2), Sun::Fallback([0.0, 0.0, 1.0]), Clock::default(), None, false);
+        let p = Params::new(&look, &camera(), [0.0; 4], (1, 1), (2, 2), Sun::Fallback([0.0, 0.0, 1.0]), Clock::default(), None);
         assert_eq!(p.layer[3], density_of(&look), "the march runs at it");
     }
 
@@ -3739,8 +3590,7 @@ mod tests {
     /// warms the lit tone and the far side cools the shadow tone.
     #[test]
     fn the_grade_ramps_the_painted_tones_and_squeezes_the_light() {
-        let coag = sky_clouds::tag::read_source(include_str!("../../../../content/sky/tags/multiplayer.clds.yaml")).unwrap().0;
-        let (shadow, mid, lit) = (coag.shadow_tone, coag.mid_tone, coag.lit_tone);
+        let (shadow, mid, lit) = ([0.5, 0.55, 0.65], [0.7, 0.72, 0.76], [0.85, 0.86, 0.85]);
         assert_eq!(ramp(0.0, shadow, mid, lit), shadow);
         assert_eq!(ramp(0.5, shadow, mid, lit), mid);
         assert_eq!(ramp(1.0, shadow, mid, lit), lit);
@@ -3769,53 +3619,37 @@ mod tests {
         }
     }
 
-    /// Halo 2's items are full clouds in its painted layers' place
-    /// (clouds.md, "The Halo 2 clouds"): a base above the play space; a
-    /// shape of their own and no painted mask; solid through a full column;
-    /// a shape tile 1 to 5 times the slab's depth and a detail under a
-    /// quarter of it; lit by the sun and the sky alone (no grade, no
-    /// squeeze), and from below by the horizon; reaching down to the haze
-    /// (the coverage's end under 12 degrees of elevation); a sheet of cirrus
-    /// above; marched at half size. The ones over painted layers keep the
-    /// measured tones, darkest to brightest; Headlong alone keeps its
-    /// painted mist, low in the sky.
+    /// Each shipped layer is a body for its sky's painting (clouds.md, "In the
+    /// painting's place"): it names the painted clouds it stands in for, and has
+    /// cloud everywhere so that the painting alone says where there is any; a
+    /// base above the play space; solid through a full column; lumps no wider
+    /// than the slab is deep and a detail a quarter of them; no grade, no
+    /// cirrus the painting has not, and no end short of the horizon.
     #[test]
-    fn the_halo_2_items_are_full_clouds_of_their_own_shape() {
-        for (name, look) in sheets() {
-            assert!(look.altitude >= 800.0 && look.thickness >= 0.2 * look.altitude, "{name}");
-            assert_eq!((look.paint_shape, look.opacity), (0.0, 0.0), "{name}: its own shape and density");
+    fn the_shipped_layers_are_bodies_for_their_paintings() {
+        for (name, look, painted) in shipped() {
+            assert!(!painted.is_empty() && painted.iter().all(|p| p.contains("cloud")), "{name}: {painted:?}");
+            assert_eq!((look.coverage, look.deck, look.opacity), (1.0, 1.0, 0.0), "{name}");
+            let own = SkyClouds { wind: look.wind, sun_azimuth_deg: look.sun_azimuth_deg, sun_elevation_deg: look.sun_elevation_deg, ..SkyClouds::sheet(sky_clouds::SHEET_HEIGHT) };
+            assert_eq!(look, own, "{name}: one body for every sky, its own wind and sun");
+            assert!(look.altitude >= 500.0 && look.thickness >= 0.5 * look.altitude, "{name}");
             let full = density_of(&look) * look.thickness * FULL_COLUMN;
             assert!(full > 4.0, "{name}: solid at the core, {full}");
-            let body = look.shape_size / look.thickness;
-            assert!((1.0..=5.0).contains(&body), "{name}: {body}");
-            assert!(look.detail_size <= 0.25 * look.shape_size, "{name}");
-            assert!((0.3..=0.7).contains(&look.softness), "{name}");
-            assert_eq!((look.paint, look.contrast, look.side), (0.0, 1.0, 0.0), "{name}: the light's colour, no grade");
-            assert!((0.5..=0.8).contains(&look.multi) && look.silver >= 0.3 && look.powder == 0.0, "{name}");
-            assert!(look.bounce >= 0.6 && look.sky_strength <= 2.5 && look.sun_strength >= 0.6, "{name}");
-            assert!(!look.full_res, "{name}");
-            // The coverage ends `COVER_FADE_END` of the reach across the
-            // ground: its elevation from under the base.
+            assert!(look.shape_size <= look.thickness && look.detail_size <= 0.25 * look.shape_size, "{name}");
+            assert_eq!((look.paint, look.contrast, look.side), (0.0, 1.0, 0.0), "{name}: no grade");
+            assert_eq!((look.cirrus, look.full_res), (0.0, false), "{name}");
             let end = (look.altitude / (COVER_FADE_END * look.max_distance)).atan().to_degrees();
-            assert!(end < 12.0 && look.horizon_fade_deg <= 6.0, "{name}: down to the haze, {end}");
-            assert!(look.cirrus > 0.0 && look.cirrus_altitude > look.altitude + look.thickness, "{name}: a second layer");
-            assert_eq!(look.keep_painted, name == "headlong", "{name}");
-        }
-        for (name, look) in masked() {
-            assert!(!look.keep_painted || look.blend_high_deg <= 12.0, "{name}: low in the sky");
-            assert!(luma3(look.shadow_tone) < luma3(look.mid_tone) && luma3(look.mid_tone) < luma3(look.lit_tone), "{name}");
+            assert!(end < 3.0 && look.horizon_fade_deg <= 2.0, "{name}: down to the horizon, {end}");
         }
     }
 
     /// A towering layer has the whole upward factor and a low, long or flat
-    /// one none, and the shader works it out alike. Coagulation's layer
-    /// (`multiplayer`) is the one shipped layer of towers; the rest, and a
-    /// shallow bank, are read as they lie.
+    /// one none, and the shader works it out alike. The shipped layers are
+    /// sheets for a painting, read as they lie.
     #[test]
     fn towers_go_by_faster_upwards_and_banks_do_not() {
-        for (name, look) in sheets() {
-            let want = if name == "multiplayer" { UPRIGHT } else { 1.0 };
-            assert_eq!(upright(&look), want, "{name}");
+        for (name, look, _) in shipped() {
+            assert_eq!(upright(&look), 1.0, "{name}");
         }
         let tower = SkyClouds { thickness: 1400.0, shape_size: 3000.0, cloud_type: 0.55, stretch: 1.2, ..Default::default() };
         assert_eq!((towering(&tower), upright(&tower)), (1.0, UPRIGHT));
@@ -3847,28 +3681,6 @@ mod tests {
         }
     }
 
-    /// Halo 3's item is its sky's cumulus with depth (clouds.md, "The Halo
-    /// 3 cumulus"): mostly towers of heaped cloud types, not a deck; a slab
-    /// over half its base's height deep; bodies about the slab's depth
-    /// across; a core that is solid; modelled
-    /// by the sun (a shaded core and crevices, a lit rim) with the sky's
-    /// light for the rest and no grade; a reach short enough for the haze
-    /// to take the far bodies; hazy wisps above; no painted mask.
-    #[test]
-    fn the_halo_3_item_is_heaped_cumulus_in_the_haze() {
-        let look = valhalla();
-        assert!(look.deck <= 0.3 && look.cloud_type >= 0.5 && look.style <= 0.3, "towers of billows");
-        assert!(look.thickness >= 0.5 * look.altitude && look.thickness <= 1.5 * look.altitude);
-        let body = look.shape_size / look.thickness;
-        assert!((1.0..=3.0).contains(&body), "{body}");
-        assert!(look.opacity >= 0.9 && (0.3..=0.6).contains(&look.softness));
-        assert!(look.multi <= 0.6 && look.powder > 0.0 && look.silver >= 0.4 && look.sun_strength >= 0.8);
-        assert_eq!((look.paint, look.contrast, look.paint_shape), (0.0, 1.0, 0.0));
-        assert!(look.max_distance <= 20.0 * look.altitude && look.horizon_fade_deg <= 6.0, "in the haze");
-        assert!(look.cirrus > 0.0 && look.cirrus_altitude > look.altitude + look.thickness);
-        assert!(!look.full_res);
-    }
-
     /// The painted mask: with no weight the weather is the procedural
     /// one's; at full weight the painted cover is the coverage whatever the
     /// weather's fields, the towers are gone and the cloud is a deck by the
@@ -3892,10 +3704,13 @@ mod tests {
             }
         }
         // The sheet's top under the mask: all of its own where the
-        // painting is full, lower where it is thin, by the item's height.
-        assert!(paint_top(0.05, 1.0) < 0.5 && paint_top(0.8, 1.0) == 1.0);
-        assert_eq!(paint_top(0.05, 0.0), 1.0, "no follow");
-        assert!(paint_top(0.1, 0.6) < paint_top(0.3, 0.6));
+        // painting is full, lower where it is thin.
+        assert!(paint_top(0.05) < 0.6 && paint_top(0.8) == 1.0);
+        assert!(paint_top(0.1) < paint_top(0.3));
+        // A thin painted cloud is a whole body: what it hides is the
+        // painting's to say. Next to no painting is clear sky.
+        assert_eq!((paint_cover(0.0), paint_cover(PAINT_CLEAR), paint_cover(0.25)), (0.0, 0.0, 1.0));
+        assert!(paint_cover(0.03) > 0.0 && paint_cover(0.03) < 0.5);
     }
 
     /// The sky's own light about a cloud: no share is the mean, a full
@@ -3921,133 +3736,69 @@ mod tests {
         assert_eq!(local_light(mean, glow, 2.0), all, "the share is held to 1");
     }
 
-    /// The painted cover by rank in its painting: the median is the item's
-    /// mean; most of the ranks sit on the plateau near it; the faintest
-    /// clear share is clear and the brightest share full; it rises with
-    /// the rank; with no spread every cloud is the mean but its faint rim.
-    /// The painting's fine texture carves the value; a typical cloud's
-    /// value is 1.
+    /// The painted clouds alone are what the whole sky has over the bare one, so
+    /// laying them over the bare sky is the painted sky again; a part laid in
+    /// front of them has taken its share out already.
     #[test]
-    fn the_painted_value_maps_to_mostly_translucent_patches() {
-        let (mean, spread, clear, opaque) = (0.3, 1.0, 0.1, 0.05);
-        let opacity = |f: f32| paint_opacity(f, mean, spread, clear, opaque);
-        assert!((opacity(0.5) - mean).abs() < 1e-5, "the median is the mean: {}", opacity(0.5));
-        assert_eq!(opacity(0.05), 0.0, "the clear share");
-        assert_eq!(opacity(0.99), PAINT_MAX, "the opaque share");
-        let mut last = 0.0;
-        let mut near = 0;
-        for i in 0..=1000 {
-            let a = opacity(i as f32 / 1000.0);
-            assert!(a >= last - 1e-6, "rises with the rank at {i}");
-            last = a;
-            if (0.15..=0.45).contains(&a) {
-                near += 1;
-            }
+    fn the_painted_clouds_alone_put_the_sky_together_again() {
+        let bare = [0.2, 0.4, 0.8];
+        let (cloud, cover) = ([0.9, 0.8, 0.7], 0.25);
+        let sky: [f32; 3] = std::array::from_fn(|i| bare[i] * (1.0 - cover) + cloud[i] * cover);
+        let alone = painted_alone([sky[0], sky[1], sky[2], cover], bare);
+        assert_eq!(alone[3], cover);
+        for i in 0..3 {
+            assert!((alone[i] - cloud[i] * cover).abs() < 1e-6, "{alone:?}");
+            assert!((bare[i] * (1.0 - alone[3]) + alone[i] - sky[i]).abs() < 1e-6);
         }
-        assert!(near > 600, "mostly about 70% see-through: {near} of 1001");
-        for f in [0.3, 0.5, 0.95] {
-            assert!((paint_opacity(f, mean, 0.0, clear, opaque) - mean).abs() < 1e-5, "no spread: the mean at {f}");
-        }
-        // A painting whose values sit evenly over 0 to PAINT_BIN_TOP of
-        // the typical cloud ranks a value by its share of the range.
-        let even: [f32; PAINT_BINS] = std::array::from_fn(|b| (b + 1) as f32 / PAINT_BINS as f32);
-        assert!((paint_rank(0.5 * PAINT_BIN_TOP, &even) - 0.5).abs() < 1e-5);
-        assert_eq!(paint_rank(0.0, &even), 0.0);
-        assert_eq!(paint_rank(9.0, &even), 1.0);
-        // A painting whose every cloud is one value: the rank leaps there.
-        let one: [f32; PAINT_BINS] = std::array::from_fn(|b| if b >= paint_bin(1.0) { 1.0 } else { 0.0 });
-        assert!(paint_rank(0.5, &one) == 0.0 && paint_rank(2.0, &one) == 1.0);
-        let look = SkyClouds { paint_mean: mean, paint_spread: spread, ..Default::default() };
-        assert_eq!(paint_alpha(PAINT_CLEAR, &even, &look), 0.0, "clear sky stays clear");
-        assert!((paint_alpha(0.5 * PAINT_BIN_TOP, &even, &look) - mean).abs() < 1e-4);
-        assert!((paint_value(0.2, 0.2, 0.2, 1.0, 0.5) - 1.0).abs() < 1e-6, "a typical cloud is 1");
-        assert!(paint_value(0.2, 0.3, 0.2, 1.0, 0.5) < 1.0, "a texel darker than round it is carved");
-        assert!(paint_value(0.2, 0.1, 0.2, 1.0, 0.5) > 1.0);
-        assert_eq!(paint_value(0.0, 0.1, 0.2, 1.0, 0.5), 0.0);
-        assert!((paint_value(0.2, 0.2, 0.2, 2.0, 0.5) - 2.0).abs() < 1e-6, "the gain");
+        assert_eq!(painted_alone([0.2, 0.4, 0.8, 0.0], bare), [0.0; 4], "no cloud, nothing");
+        assert_eq!(painted_alone([0.1, 0.3, 0.7, 0.0], bare), [0.0; 4], "and never less than nothing");
+        assert!(paint_source().contains("max(sky.rgb - behind * (1.0 - sky.a), vec3f(0.0)), sky.a)"), "cs_paint is its twin");
     }
 
-    /// The mask's density scale: a ray from the map's origin at elevation
-    /// sine `up` crosses `1 / up` of the slab, so at slant 1 its optical
-    /// depth is the column's at every elevation; at slant 0 the slab's
-    /// own; floored near the horizon.
+    /// The replay scope nests and ends, and only the picture and a mirror's or
+    /// a probe's sky have the painted clouds with all the rest.
     #[test]
-    fn the_slant_holds_the_sheets_opacity_at_every_elevation() {
-        for up in [1.0f32, 0.7, 0.4, 0.2, 0.1] {
-            assert!((paint_slant(up, 1.0) / up - 1.0).abs() < 1e-6, "{up}");
-            assert_eq!(paint_slant(up, 0.0), 1.0);
-        }
-        assert_eq!(paint_slant(0.0, 1.0), PAINT_MIN_SINE);
-    }
-
-    /// The paint cube's numbers: a painting over half the sky at 0.2 and
-    /// clear sky elsewhere has its typical cloud at 0.2 over about half the
-    /// sky; a sky with no painting holds none (the procedural weather
-    /// stays).
-    #[test]
-    fn the_paint_cubes_numbers_find_the_typical_cloud() {
-        let half = paint_stats(|d| if d[0] > 0.0 { [0.2; 3] } else { [0.0; 3] });
-        assert!((half[0] - 0.2).abs() < 1e-4 && (half[1] - 0.5).abs() < 0.02 && half[3] == 1.0, "{half:?}");
-        assert!((half[2] - 0.2).abs() < 1e-4);
-        assert_eq!(paint_stats(|_| [0.0; 3]), [0.0, 0.0, 0.0, 0.0]);
-        for i in [0, PAINT_DIRS / 2, PAINT_DIRS - 1] {
-            let d = paint_dir(i);
-            assert!(d[2] >= PAINT_LOW && ((d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) - 1.0).abs() < 1e-5, "{d:?}");
-        }
-    }
-
-    /// The painting's histogram: a painting whose cloud is 0.1 over a
-    /// quarter of the sky and 0.3 over another quarter ranks its faint
-    /// half under the typical cloud and its bright half over it; the
-    /// cumulative shares rise to 1; no painting is an even ramp.
-    #[test]
-    fn the_paint_cubes_histogram_ranks_the_painting() {
-        let paint = |d: [f32; 3]| match (d[0] > 0.0, d[1] > 0.0) {
-            (true, true) => [0.1; 3],
-            (true, false) => [0.3; 3],
-            _ => [0.0; 3],
-        };
-        let cdf = paint_cdf(paint, paint);
-        let typical = paint_stats(paint)[0];
-        assert!((typical - 0.2).abs() < 0.01, "{typical}");
-        assert!((cdf[PAINT_BINS - 1] - 1.0).abs() < 1e-6);
-        assert!(cdf.windows(2).all(|w| w[1] >= w[0]), "{cdf:?}");
-        // Between the two values' bins: half the cloud is under.
-        let faint = paint_rank(0.1 / typical + 0.12, &cdf);
-        let bright = paint_rank(0.3 / typical - 0.15, &cdf);
-        assert!((faint - 0.5).abs() < 0.05 && (bright - 0.5).abs() < 0.05, "{faint} {bright}");
-        assert!(paint_rank(0.1 / typical - 0.12, &cdf) < 0.01, "under the faint half: none");
-        assert!(paint_rank(0.3 / typical + 0.1, &cdf) > 0.99);
-        let none = paint_cdf(|_| [0.0; 3], |_| [0.0; 3]);
-        assert!((none[PAINT_BINS / 2 - 1] - 0.5).abs() < 1e-6, "an even ramp");
-    }
-
-    /// The paint scope nests and ends; a painted draw in the paint cube
-    /// takes a band whose painted share is whole at every elevation; the
-    /// block carries the painted mask's dials and the cube's texel angle.
-    #[test]
-    fn the_paint_scope_draws_the_painted_layers_whole() {
-        assert!(!painting());
+    fn a_replay_scope_nests_and_ends() {
+        assert_eq!(replay(), Replay::Whole);
         {
-            let _a = paint_scope();
-            assert!(painting());
+            let _bare = replay_scope(Replay::Bare);
+            assert_eq!(replay(), Replay::Bare);
             {
-                let _b = paint_scope();
-                assert!(painting());
+                let _painted = replay_scope(Replay::Painted);
+                assert_eq!(replay(), Replay::Painted);
             }
-            assert!(painting(), "the inner scope leaves the outer's");
+            assert_eq!(replay(), Replay::Bare, "the inner scope leaves the outer's");
         }
-        assert!(!painting());
-        for up in [-1.0, 0.0, 0.5, 1.0] {
-            assert_eq!(sky_clouds::painted_share(PAINT_BAND, up), 1.0, "{up}");
+        assert_eq!(replay(), Replay::Whole);
+        assert_eq!([Replay::Whole, Replay::Bare, Replay::Painted, Replay::Clear].map(Replay::painted), [true, false, true, false]);
+        assert_eq!([Replay::Whole, Replay::Bare, Replay::Painted, Replay::Clear].map(Replay::parts_alone), [false, false, true, true]);
+    }
+
+    /// In the painted sky's draw the target's alpha gathers the clouds' cover: a
+    /// cloud lays its own over what is there, a part in front of it takes its
+    /// share of it away, one that adds light takes none, and a solid one takes it
+    /// all. Every other draw has the part's own state.
+    #[test]
+    fn the_painted_draw_keeps_the_clouds_cover_in_its_alpha() {
+        use wgpu::{BlendFactor as F, BlendOperation::Add, ColorWrites as W};
+        let part = |src_factor, dst_factor| wgpu::BlendComponent { src_factor, dst_factor, operation: Add };
+        let over = wgpu::BlendState { color: part(F::SrcAlpha, F::OneMinusSrcAlpha), alpha: part(F::One, F::Zero) };
+        let glow = wgpu::BlendState { color: part(F::SrcAlpha, F::One), ..over };
+        for replay in [Replay::Whole, Replay::Bare, Replay::Clear] {
+            assert_eq!(replay.state(true, Some(over), W::COLOR), (Some(over), W::COLOR), "{replay:?}");
         }
-        let look = SkyClouds { paint_shape: 1.0, paint_gain: 1.5, paint_detail: 0.7, paint_height: 0.4, paint_mean: 0.3, paint_spread: 0.9, ..Default::default() };
-        let p = Params::new(&look, &camera(), [0.0; 4], (1, 1), (2, 2), Sun::Fallback([0.0, 0.0, 1.0]), Clock::default(), None, false);
-        assert_eq!(p.paint_map, [1.0, 1.5, 0.7, 0.4]);
-        assert_eq!(p.paint_form[..2], [0.3, 0.9]);
-        assert!((p.paint_form[2] - std::f32::consts::FRAC_PI_2 / PAINT_SIZE as f32).abs() < 1e-9);
-        assert_eq!(p.paint_form[3], look.paint_slant);
-        assert_eq!(p.paint_look, [look.paint_clear_share, look.paint_opaque_share, look.paint_grain, 0.0]);
+        let alpha = |cloud, blend| {
+            let (state, writes) = Replay::Painted.state(cloud, blend, W::COLOR);
+            assert_eq!(writes, W::ALL);
+            let state = state.expect("a blend");
+            assert_eq!(state.color, blend.map_or(part(F::One, F::Zero), |b| b.color), "its colour as it is");
+            (state.alpha.src_factor, state.alpha.dst_factor)
+        };
+        assert_eq!(alpha(true, Some(over)), (F::One, F::OneMinusSrcAlpha));
+        assert_eq!(alpha(false, Some(over)), (F::Zero, F::OneMinusSrcAlpha));
+        assert_eq!(alpha(true, Some(glow)), (F::Zero, F::One));
+        assert_eq!(alpha(false, None), (F::Zero, F::Zero));
+        assert_eq!(Replay::Painted.state(true, None, W::empty()), (None, W::empty()), "a part that draws no colour");
     }
 
     /// A dusk sky: a dark indigo dome, a warm glow round azimuth `glow`
@@ -4228,7 +3979,7 @@ mod tests {
     fn the_block_carries_the_layer_and_the_history() {
         let look = SkyClouds::default();
         let clock = Clock { seconds: 10.0, frame: 5 };
-        let p = Params::new(&look, &camera(), [0.0, 0.0, 640.0, 480.0], (320, 240), (640, 480), Sun::Fallback([0.0, 0.0, 2.0]), clock, None, true);
+        let p = Params::new(&look, &camera(), [0.0, 0.0, 640.0, 480.0], (320, 240), (640, 480), Sun::Fallback([0.0, 0.0, 2.0]), clock, None);
         assert_eq!(p.layer, [look.altitude, look.altitude + look.thickness, look.coverage, look.density]);
         assert_eq!(p.wind, [look.wind[0] * 10.0, look.wind[1] * 10.0, HISTORY_WEIGHT, 0.0]);
         assert_eq!(p.sun, [0.0, 0.0, 1.0, look.horizon_fade_deg.to_radians().sin()], "the sun is a unit vector");
@@ -4247,12 +3998,9 @@ mod tests {
         assert_eq!(p.light2, [look.powder, look.multi, look.bounce, look.silver]);
         assert_eq!(p.light3, [look.sky_strength, look.softness, look.contrast, look.paint]);
         assert_eq!(p.cirrus, [look.cirrus, look.cirrus_altitude, 1.0 / look.cirrus_size, look.cirrus_stretch]);
-        let band = sky_clouds::band_sines(&look);
-        assert_eq!(p.blend, [band[0], band[1], 1.0, 0.0], "the crossfade's band, on");
         assert_eq!((p.shadow_tone, p.mid_tone, p.lit_tone), (v4(look.shadow_tone, 0.0), v4(look.mid_tone, 0.0), v4(look.lit_tone, 0.0)));
         let vp = camera().view_projection();
-        let held = Params::new(&look, &camera(), [0.0; 4], (1, 1), (2, 2), Sun::Fixed([1.0, 0.0, 0.0]), clock, Some(vp), false);
-        assert_eq!(held.blend[2], 0.0, "no crossfade: the cover at every elevation");
+        let held = Params::new(&look, &camera(), [0.0; 4], (1, 1), (2, 2), Sun::Fixed([1.0, 0.0, 0.0]), clock, Some(vp));
         assert_eq!((held.wind[3], held.prev), (1.0, vp));
         assert_eq!((held.sun, held.extra[2]), ([1.0, 0.0, 0.0, look.horizon_fade_deg.to_radians().sin()], 1.0), "the Dynamic sun is kept");
     }

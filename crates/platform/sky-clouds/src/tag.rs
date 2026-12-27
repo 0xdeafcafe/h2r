@@ -21,11 +21,14 @@ pub const SIZE: usize = 0x124;
 /// The offset of `offset` (x, y), after the painted block.
 pub const OFFSET: usize = 0x11c;
 
+/// Where the bytes no field has begin; they run up to [`PAINTED_BLOCK`].
+pub const SPARE: usize = 0xe4;
+
 /// The offset of the flags word.
 pub const FLAGS: usize = 0x30;
 
 /// The flags by [`SkyClouds::field`]'s name, from bit 0 up.
-pub const FLAG_NAMES: [&str; 2] = ["full_res", "keep_painted"];
+pub const FLAG_NAMES: [&str; 2] = ["full_res", "own_place"];
 
 /// The flags word of `clouds`.
 pub fn flags_of(clouds: &SkyClouds) -> u32 {
@@ -104,18 +107,6 @@ pub const LAYOUT: &[(&str, usize)] = &[
     ("lit_tone.r", 0xd8),
     ("lit_tone.g", 0xdc),
     ("lit_tone.b", 0xe0),
-    ("blend_low_deg", 0xe4),
-    ("blend_high_deg", 0xe8),
-    ("paint_shape", 0xec),
-    ("paint_mean", 0xf0),
-    ("paint_spread", 0xf4),
-    ("paint_gain", 0xf8),
-    ("paint_detail", 0xfc),
-    ("paint_height", 0x100),
-    ("paint_slant", 0x104),
-    ("paint_clear_share", 0x108),
-    ("paint_opaque_share", 0x10c),
-    ("paint_grain", 0x110),
     ("offset.x", 0x11c),
     ("offset.y", 0x120),
 ];
@@ -230,14 +221,14 @@ mod tests {
         let floats: Vec<&str> = crate::FIELDS.iter().map(|f| f.0).filter(|n| !FLAG_NAMES.contains(n)).collect();
         let laid: Vec<&str> = LAYOUT.iter().map(|f| f.0).collect();
         assert_eq!(laid, floats, "LAYOUT is FIELDS' floats in order");
-        // The floats and the flags tile the root up to the painted block;
-        // `offset` follows the block to the root's end.
+        // The floats and the flags tile the root up to the spare span before
+        // the painted block; `offset` follows the block to the root's end.
         let mut offsets: Vec<usize> = LAYOUT.iter().map(|f| f.1).filter(|at| *at < PAINTED_BLOCK).chain([FLAGS]).collect();
         offsets.sort_unstable();
         for (i, at) in offsets.iter().enumerate() {
             assert_eq!(*at, i * 4, "no gap or overlap at {at:#x}");
         }
-        assert_eq!(offsets.len() * 4, PAINTED_BLOCK);
+        assert_eq!(offsets.len() * 4, SPARE);
         assert_eq!(PAINTED_BLOCK + PAINTED_ELEMENT, OFFSET);
         let after: Vec<usize> = LAYOUT.iter().map(|f| f.1).filter(|at| *at > PAINTED_BLOCK).collect();
         assert_eq!(after, [OFFSET, OFFSET + 4]);
@@ -254,6 +245,7 @@ mod tests {
             assert_ne!(c.field(name), SkyClouds::default().field(name), "{name} moved");
         }
         c.full_res = true;
+        c.own_place = true;
         assert_eq!(c.check(), Ok(()));
         let root = write_root(&c);
         assert_eq!(root.len(), SIZE);
@@ -293,6 +285,7 @@ mod tests {
                     assert_eq!((f.name.as_str(), f.offset as usize, element.size as usize), ("painted_clouds", PAINTED_BLOCK, PAINTED_ELEMENT));
                     assert!(matches!(&element.fields[0].kind, Kind::TagRef { groups } if groups.len() == 1 && groups[0] == parse_fourcc("shad").unwrap()));
                 }
+                Kind::Pad { len } => assert_eq!((f.offset as usize, (f.offset + len) as usize), (SPARE, PAINTED_BLOCK)),
                 other => panic!("{}: a clds field is a float, the flags or the painted block, not {other:?}", f.name),
             }
         }
@@ -315,8 +308,9 @@ mod tests {
             assert!(c.set_field(name, 1.0), "{name}");
             assert_eq!((flags_of(&c), read_root(&write_root(&c))), (1 << n, Ok(c)), "{name}");
         }
-        let (c, _) = read_source("fields:\n  flags: [keep_painted]\n").unwrap();
-        assert!(c.keep_painted && !c.full_res);
+        let (c, _) = read_source("fields:\n  flags: [full_res]\n").unwrap();
+        assert!(c.full_res);
+        assert!(read_source("fields:\n  flags: [keep_painted]\n").unwrap_err().contains("keep_painted"));
     }
 
     #[test]

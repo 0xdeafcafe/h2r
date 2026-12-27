@@ -23,7 +23,7 @@ fn a_levels_clouds_are_a_tag_of_the_package_that_a_build_puts_in_its_map() {
     let data = t.0.join("data");
     assert_eq!(read(&data, "scratch", "example"), Ok(None), "there is no package yet");
 
-    let layer = SkyClouds { coverage: 0.7, wind: [3.0, -1.5], keep_painted: true, ..SkyClouds::default() };
+    let layer = SkyClouds { coverage: 0.7, wind: [3.0, -1.5], own_place: true, ..SkyClouds::default() };
     swap(&mut app, Some(layer));
     level_docs::flush(&mut app);
     assert_eq!(app.pairing.environment.own.problem(), None);

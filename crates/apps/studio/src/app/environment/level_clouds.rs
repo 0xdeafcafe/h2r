@@ -71,13 +71,15 @@ pub(super) fn keep(data: &Path, package: &str, map: &str, layer: Option<&SkyClou
     package_doc::keep_item(data, package, Kind::Tag, &file, Some(item)).map(drop).map_err(|e| e.to_string())
 }
 
-/// The clouds in the open map's own tag.
+/// The clouds in the open map's own tag, and whether they stand in for
+/// painted ones.
 #[cfg(not(feature = "native"))]
-fn in_the_map(app: &App) -> Result<Option<SkyClouds>, String> {
-    use sky_clouds::tag::{GROUP, SIZE, read_root};
+fn in_the_map(app: &App) -> Result<Option<(SkyClouds, bool)>, String> {
+    use sky_clouds::tag::{GROUP, SIZE, painted_block, read_root};
     let Some(tag) = app.tags.tags().iter().find(|t| t.group.0 == GROUP && t.size > 0) else { return Ok(None) };
     let root = app.tags.read(tag.id, tag.address, tag.size.min(SIZE as u32)).ok_or("the map's clouds could not be read")?;
-    read_root(&root).map(Some)
+    let painted = painted_block(&root).is_some_and(|(count, _)| count > 0);
+    read_root(&root).map(|layer| Some((layer, painted)))
 }
 
 /// A map made here was just opened, with its sky.
@@ -90,7 +92,7 @@ pub(super) fn opened_made(app: &mut App) {
 #[cfg(not(feature = "native"))]
 pub(super) fn opened(app: &mut App, package: &str, map: &str) {
     let given = match in_the_map(app) {
-        Ok(None) => crate::app::clouds::shipped::of(map),
+        Ok(None) => crate::app::clouds::shipped::of(map).map(|given| given.map(|(layer, painted)| (layer, !painted.is_empty()))),
         there => there,
     };
     let kept = match &given {
@@ -107,7 +109,8 @@ pub(super) fn opened(app: &mut App, package: &str, map: &str) {
     }
     let own = &mut app.pairing.environment.own;
     own.clouds_were = kept.doc;
-    (own.clouds, own.clouds_given) = (kept, given.ok().flatten());
+    own.clouds = kept;
+    (own.clouds_given, own.clouds_in_the_painting) = given.ok().flatten().map_or((None, false), |(layer, painted)| (Some(layer), painted));
 }
 
 /// The clouds the level has now, the game's or its own.
@@ -129,6 +132,13 @@ pub(in crate::app) fn were(app: &App) -> Option<SkyClouds> {
 /// The game has the level's clouds, so they are shown and not changed.
 pub(in crate::app) fn given(app: &App) -> bool {
     app.pairing.environment.own.clouds_given.is_some()
+}
+
+/// They stand in for clouds the level's sky has painted. The page's picture
+/// draws that sky whole, so it leaves these out: a sky has one kind of cloud.
+#[cfg(not(feature = "native"))]
+pub(crate) fn in_the_painting(app: &App) -> bool {
+    app.pairing.environment.own.clouds_in_the_painting
 }
 
 /// Why the clouds that are kept for the level are not shown.
