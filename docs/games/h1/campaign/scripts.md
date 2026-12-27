@@ -82,7 +82,9 @@ for other aliases, the equipment adapter and converted-campaign hooks.
 
 `translate::Target::from_catalog` also names builtins when the installed
 scenarios omit their calls. The importer checks the descriptor index and
-signature in `h1_campaign::scripts::identified::IDENTIFIED`. For `a10`,
+signature in `hs::identified::IDENTIFIED`, the table
+[Studio's names](../../../formats/hs/haloscript.md#where-a-name-comes-from)
+come from too. For `a10`,
 `c10` and `d20`, it identifies `cs_grenade` at slot 407 only when the
 evaluator is `0x002a7850` and the signature is `void(point reference, short)`.
 An existing scenario name takes precedence.
@@ -235,5 +237,5 @@ cargo xtask test -p h1-campaign
 | String literal fixup | Halo 2 fixes string literals up at load from `+0xc`; compiled string atoms put the same offset in the data word; untested in the engine | `compile.rs` |
 | Salt sequence | `0x8000 \| slot`; the engine rebuilds occupancy from salts; whether it needs a particular sequence isn't established | `compile.rs` |
 | Halo 2's 521 unnamed builtins | may cover some "missing" Halo 1 names; aligning the tables by signature between named anchors isn't attempted | `translate.rs` |
-| Unnamed sound descriptor 600 | positional evidence only | `identified.rs` |
+| Unnamed sound descriptor 600 | positional evidence only | `hs::identified` |
 | Missing builtins stubbed per level | counts in the table above; waits left are tutorials | [campaign-levels.md](campaign-levels.md), "Waits on stubs" |

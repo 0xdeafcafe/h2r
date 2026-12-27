@@ -322,8 +322,9 @@ struct Cx<'a> {
     catalog: &'a Catalog,
     resolve: Option<Resolve<'a>>,
     node_limit: Option<usize>,
-    /// Name to builtin index; `None` where two builtins share it.
-    builtins: HashMap<String, Option<u16>>,
+    /// Name to the builtins with it: some share one and differ in how many
+    /// arguments they take (`cs_go_to`).
+    builtins: HashMap<String, Vec<u16>>,
     /// Each builtin's name, if it has one.
     named: Vec<Option<String>>,
     begin: Option<u16>,
@@ -364,13 +365,16 @@ impl<'a> Cx<'a> {
                 }
             }
         }
-        let mut builtins = HashMap::new();
+        let mut builtins: HashMap<String, Vec<u16>> = HashMap::new();
         for (i, name) in named.iter().enumerate() {
             if let Some(name) = name {
-                merge(&mut builtins, name.clone(), i as u16);
+                builtins.entry(name.clone()).or_default().push(i as u16);
             }
         }
-        let begin = builtins.get("begin").copied().flatten();
+        let begin = match builtins.get("begin").map(Vec::as_slice) {
+            Some(&[one]) => Some(one),
+            _ => None,
+        };
         let mut cx = Cx {
             src,
             scenario,
@@ -717,11 +721,12 @@ impl<'a> Cx<'a> {
             let ty = self.check(expected, returns, span, &name)?;
             return Some(self.call(index, SCRIPT_CALL, ty, &token, Vec::new()));
         }
-        let index = self.builtin(&name, head.span())?;
+        let index = self.builtin(&name, head.span(), args.len())?;
         self.builtin_call(index, &token, span, args, expected, depth)
     }
 
-    fn builtin(&mut self, name: &str, span: (usize, usize)) -> Option<u16> {
+    /// The builtin called `name`; of several, the one that takes `args`.
+    fn builtin(&mut self, name: &str, span: (usize, usize), args: usize) -> Option<u16> {
         let count = self.catalog.functions().len();
         if let Some(rest) = name.strip_prefix("#builtin:") {
             return match rest.parse::<u16>() {
@@ -732,17 +737,29 @@ impl<'a> Cx<'a> {
                 }
             };
         }
-        match self.builtins.get(name) {
-            Some(Some(i)) => Some(*i),
-            Some(None) => {
-                self.err(span, "call.ambiguous", format!("`{name}` names more than one builtin"));
-                None
-            }
-            None => {
-                self.err(span, "call.unknown", format!("nothing is named `{name}`: no script of this map and no named builtin has that name"));
-                None
-            }
+        let Some(all) = self.builtins.get(name) else {
+            self.err(span, "call.unknown", format!("nothing is named `{name}`: no script of this map and no named builtin has that name"));
+            return None;
+        };
+        if let [one] = all.as_slice() {
+            return Some(*one);
         }
+        let takes = |i: &u16| self.catalog.function(*i).map_or(0, |f| f.parameters().len());
+        let fits: Vec<u16> = all.iter().copied().filter(|i| takes(i) == args).collect();
+        if let [one] = fits.as_slice() {
+            return Some(*one);
+        }
+        let mut counts: Vec<usize> = all.iter().map(takes).collect();
+        counts.sort_unstable();
+        counts.dedup();
+        if fits.is_empty() && counts.len() > 1 {
+            let counts: Vec<String> = counts.iter().map(usize::to_string).collect();
+            self.err(span, "call.arity", format!("`{name}` takes {} arguments, not {args}", counts.join(" or ")));
+        } else {
+            let calls: Vec<String> = all.iter().map(|i| format!("`#builtin:{i}`")).collect();
+            self.err(span, "call.ambiguous", format!("`{name}` names more than one builtin: {}", calls.join(", ")));
+        }
+        None
     }
 
     fn builtin_call(

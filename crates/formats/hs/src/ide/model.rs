@@ -121,7 +121,7 @@ impl<'a> Model<'a> {
         for (i, b) in ctx.builtins.iter().enumerate() {
             builtins.insert(format!("#builtin:{}", b.index), i);
             if let Some(n) = &b.name {
-                builtins.insert(n.clone(), i);
+                builtins.entry(n.clone()).or_insert(i);
             }
         }
         let externals = ctx
@@ -169,8 +169,19 @@ impl<'a> Model<'a> {
         m
     }
 
+    /// The builtin called `name`, the first of several.
     pub fn builtin(&self, name: &str) -> Option<(usize, &'a BuiltinInfo)> {
         self.builtins.get(name).map(|&i| (i, &self.ctx.builtins[i]))
+    }
+
+    /// The builtin called `name` that takes `args`: some share a name and
+    /// differ in how many they take. None takes that many: the one that
+    /// takes the fewest more, else the first.
+    pub fn called(&self, name: &str, args: usize) -> Option<(usize, &'a BuiltinInfo)> {
+        let first = self.builtin(name)?;
+        let all = self.ctx.builtins.iter().enumerate().skip(first.0);
+        let same = all.filter(|(_, b)| b.name.as_deref() == Some(name) && !b.own_arguments && b.parameters.len() >= args);
+        Some(same.min_by_key(|(_, b)| b.parameters.len()).unwrap_or(first))
     }
 
     pub fn script(&self, name: &str) -> Option<usize> {
@@ -454,7 +465,7 @@ impl<'a> Model<'a> {
             return;
         };
         let args = &l.items[1..];
-        if let Some((bi, b)) = self.builtin(name) {
+        if let Some((bi, b)) = self.called(name, args.len()) {
             self.occ(head, Role::CallBuiltin(bi));
             let clause = name == "cond";
             if b.own_arguments {
