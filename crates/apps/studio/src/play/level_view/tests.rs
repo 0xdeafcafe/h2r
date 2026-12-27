@@ -27,11 +27,12 @@ fn job(name: &str) -> Job {
 fn the_newest_of_each_thing_waits_and_an_open_drops_the_last_levels() {
     let mut wanted = Wanted::default();
     assert!(!wanted.any());
-    wanted.merge(Wanted { size: Some([640, 480]), pose: Some(json!(1)), place: Some((1, Vec::new())), ..Default::default() });
+    let ground = Some((1, Laid::default()));
+    wanted.merge(Wanted { size: Some([640, 480]), pose: Some(json!(1)), place: Some((1, Vec::new())), ground, ..Default::default() });
     wanted.merge(Wanted { size: Some([800, 600]), ..Default::default() });
     assert_eq!((wanted.size, &wanted.pose), (Some([800, 600]), &Some(json!(1))));
     wanted.merge(Wanted { open: Some((2, job("lockout"))), ..Default::default() });
-    assert!(wanted.place.is_none() && wanted.pose.is_none());
+    assert!(wanted.place.is_none() && wanted.pose.is_none() && wanted.ground.is_none());
     assert_eq!(wanted.size, Some([800, 600]), "the pane is the same");
     wanted.merge(Wanted { pose: Some(json!(2)), ..Default::default() });
     assert!(wanted.open.as_ref().is_some_and(|(world, _)| *world == 2), "a pose leaves the open");

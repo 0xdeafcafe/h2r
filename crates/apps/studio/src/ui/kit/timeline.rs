@@ -48,6 +48,8 @@ pub(crate) enum Clock {
     Seconds,
     /// Frames, this many a second.
     Frames(f32),
+    /// Thousandths of a second, for what happens inside a frame.
+    Millis,
 }
 
 /// A bar.
@@ -318,8 +320,24 @@ fn steps(clock: Clock, per: f32) -> (f32, usize) {
         (600.0, 5),
     ];
     const FRAMES: [(f32, usize); 11] = [(1.0, 1), (2.0, 2), (5.0, 5), (10.0, 5), (30.0, 3), (60.0, 6), (150.0, 5), (300.0, 5), (900.0, 3), (1800.0, 6), (9000.0, 5)];
+    const MILLIS: [(f32, usize); 13] = [
+        (0.01, 5),
+        (0.05, 5),
+        (0.1, 5),
+        (0.2, 4),
+        (0.5, 5),
+        (1.0, 5),
+        (2.0, 4),
+        (5.0, 5),
+        (10.0, 5),
+        (20.0, 4),
+        (50.0, 5),
+        (100.0, 5),
+        (500.0, 5),
+    ];
     let (list, each): (&[(f32, usize)], f32) = match clock {
         Clock::Seconds => (&SECONDS, 1.0),
+        Clock::Millis => (&MILLIS, 0.001),
         Clock::Frames(rate) => (&FRAMES, 1.0 / rate.max(1.0)),
     };
     let fits = list.iter().find(|(s, _)| s * each * per >= APART).or(list.last());
@@ -330,6 +348,9 @@ fn steps(clock: Clock, per: f32) -> (f32, usize) {
 fn said(clock: Clock, at: f32, step: f32) -> String {
     match clock {
         Clock::Frames(rate) => format!("{}", (at * rate).round()),
+        Clock::Millis if step < 0.000_1 => format!("{:.2} ms", at * 1000.0),
+        Clock::Millis if step < 0.001 => format!("{:.1} ms", at * 1000.0),
+        Clock::Millis => format!("{:.0} ms", at * 1000.0),
         Clock::Seconds if step < 0.1 => format!("{at:.2} s"),
         Clock::Seconds if step < 1.0 || at < 60.0 => format!("{at:.1} s"),
         Clock::Seconds => format!("{}:{:02}", (at / 60.0) as u32, (at % 60.0).round() as u32),
@@ -477,6 +498,7 @@ impl Timeline<'_> {
         let now = match self.clock {
             Clock::Seconds => format!("{:.3} of {:.2} s", span.head, self.length),
             Clock::Frames(rate) => format!("{} of {} frames", (span.head * rate).round(), (self.length * rate).round()),
+            Clock::Millis => format!("{:.2} of {:.2} ms", span.head * 1000.0, self.length * 1000.0),
         };
         if names > 0.0 {
             text(ui, &dl, x + space::EDGE, y, size::RULER, names - 2.0 * space::EDGE, t::DIM, &now);
@@ -1309,6 +1331,9 @@ mod tests {
         assert_eq!(steps(Clock::Seconds, 600.0).0, 0.1);
         assert_eq!([(0.5, 0.1), (0.25, 0.05), (90.0, 30.0)].map(|(at, step)| said(Clock::Seconds, at, step)), ["0.5 s", "0.25 s", "1:30"]);
         assert_eq!(said(Clock::Frames(30.0), 0.5, 0.1), "15");
+        // A 60th of a second across 800 points.
+        assert_eq!(steps(Clock::Millis, 48_000.0).0, 0.002);
+        assert_eq!([(0.012, 0.002), (0.0125, 0.000_5), (0.000_25, 0.000_05)].map(|(at, step)| said(Clock::Millis, at, step)), ["12 ms", "12.5 ms", "0.25 ms"]);
     }
 
     #[test]

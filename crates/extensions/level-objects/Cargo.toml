@@ -10,6 +10,8 @@ publish = false
 # running game answers comes in as `Seams` (src/seams.rs), so a process with
 # no game draws the same objects.
 [dependencies]
+# The live ground's materials by the names the socket gives them (src/ground).
+agent-proto = { path = "../agent-proto" }
 assets.workspace = true
 background.workspace = true
 # The object lighting's and the object functions' kernels.
@@ -28,8 +30,13 @@ mem-watch.workspace = true
 native-render = { path = "../../engine/native-render" }
 scene-extract = { path = "../../engine/scene-extract" }
 shaders = { path = "../../formats/shaders" }
+# The live ground's grids and sections, and its materials' names (src/ground).
+sim-collision.workspace = true
+# The decal builder, for a level's own decals (src/decals/placed.rs).
+sim-effects.workspace = true
 sky-clouds = { path = "../../platform/sky-clouds" }
 sky-light = { path = "../../platform/sky-light" }
+surface-materials = { path = "../../formats/surface-materials" }
 tags.workspace = true
 tags-material.workspace = true
 timeline = { path = "../../runtime/timeline" }

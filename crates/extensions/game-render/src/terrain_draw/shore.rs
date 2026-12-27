@@ -1,9 +1,10 @@
 //! An island can see the underside of the mainland heightfield, including
 //! other slots along the horizon. Close the exposed cuts in the draw only.
 //! The collision grid, shore crossing and the patch's index prefix stay intact.
-use super::{Aabb, CELLS, Grid, ModelSectionInput, Patch, instance_draw};
+use super::{Aabb, CELLS, Grid, Patch, instance_draw};
 use agent_proto::hot::{BEACH_SAND, COAST_BOUNDS, SEA_LEVEL, SHOAL_Z};
 use native_render::level_world::sky_view::Occluders;
+use native_render::model::ModelSectionInput;
 use sim_collision::patches::SIZE;
 use std::sync::Arc;
 

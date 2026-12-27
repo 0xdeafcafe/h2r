@@ -151,6 +151,7 @@ impl Server {
                 self.shared.dress(&read(params)?)?;
                 plain(json!({}))
             }
+            method::GROUND => plain(json!({"blocks": self.shared.ground(&read(params)?)?})),
             agent_proto_render::method::RENDER_VIEW
             | agent_proto_render::method::RENDER_VIEW_LIVE => {
                 let params: ViewParams = read(params)?;

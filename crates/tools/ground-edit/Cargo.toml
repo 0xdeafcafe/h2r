@@ -18,6 +18,8 @@ collision-build = { path = "../collision-build" }
 forge-shapes = { path = "../../formats/forge-shapes" }
 # `Falloff`, the brush edge the mesh sculpt tools use.
 mesh-edit = { path = "../mesh-edit" }
+# What a ground can be made of (`materials`).
+surface-materials = { path = "../../formats/surface-materials" }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

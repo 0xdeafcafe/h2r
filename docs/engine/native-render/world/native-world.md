@@ -416,7 +416,7 @@ Why those two:
 - **Screen passes.** No upload of the screen, bloom, menu or HUD draws writes `c[0..17]`: of `0x003f7330`'s 29 calls only `0x000132bb` (`c[0..11]`), `0x00025c75` (`c[12..17]`) and the depth toggle's `0x00012f88` start below `c[18]`, and the screen draw `0x00016610` calls none of them. Retail's registers there are whatever the last view setup left, which is no input of the pass, so a screen program reading one panics at load by name rather than reading the stale view.
 - **Shadow casters.** Layer 10 (`0x00031170`) calls neither `0x00012fa0` nor an upload, so retail's casters read the game view's `c[10]`, `c[11]`. The caster view keeps those lanes whole (depth scale, half pixel) for the map's viewport on target 9.
 
-The decals stage checks engine vertex shader 3 against `GAME_VIEW_GIVEN` itself (`native_decals_glue`). The particle stage draws with its own WGSL, so no engine program reads the view there.
+The decals stage checks engine vertex shader 3 against `GAME_VIEW_GIVEN` itself (`level_objects::decals::MapData`). The particle stage draws with its own WGSL, so no engine program reads the view there.
 
 **Where `v5` and `v6` come from** depends on the render record (`0x004ba138 + 0x20·i`). `0x0002cbf0` packs its `+0xc` as bits 0..3 an argument, 4..8 an index into the `0x24`-byte table at `0x004c152c` (`0x1f` none), 9..17 the cluster index, 18..28 a placement index. Record `+0` bit 12 says which (the structure draw's choice at `0x0004d18b`). The cluster records (`0x00133390`) pass `-1` for the placement, so bits 18..28 are `0x7ff`. The structure draw's layer-3 part (`0x0004d285`..`0x0004d420`) then reads:
 

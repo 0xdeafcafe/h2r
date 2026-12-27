@@ -230,6 +230,7 @@ short shows its whole name.
 | Graph dot | | Joins two nodes; off a joined one, takes the line away; onto nothing, adds a node there | |
 | Graph line | Selects; double click bends it | A bend moves | Delete takes it away |
 | [Timeline](#the-timeline) | Goes there, or picks | Moves, trims, scrubs | Space, K, J, L, `,` and `.` |
+| [Strip of bars](#the-strip-of-bars) | Picks a bar | Picks as it goes | Left and Right a bar, Home, End |
 | Stage: a picture looked round | Answers where, so a screen can pick what is there | Turns it; the wheel goes nearer | Arrows turn, `+` and `-` go nearer and further |
 | Curve value: its line and its number | On the line opens the curve under it | On the number scales the whole curve; Shift finer | Return opens, Up and Down scale |
 | A day as a line (`day::DayLine`): the sun's height over the hours, on a sky as light as it is then | Sets the hour | Sets the hour, by five minutes | Left and Right a quarter of an hour |
@@ -362,7 +363,24 @@ Drag a point; its handles show when it is picked. Smooth, straight, held and
 eased are in the right click menu.
 
 Time shows as the screen's own: seconds for Effect, Sound and Cinematic, frames for a
-Clip. The game runs 30 a second and everything lands on one of them.
+Clip, milliseconds for one frame in the Profiler. The game runs 30 a second and
+everything lands on one of them but there.
+
+## The strip of bars
+
+One value a frame, the newest at the right, with named lines across. Code:
+`crates/apps/studio/src/ui/kit/chart.rs`. The page keeps which bar is picked.
+
+| Bar | Means |
+|---|---|
+| Its own colour | Under the first line |
+| Gold | Past the first line |
+| Red | The page marked it: a hitch |
+| A red cap | It goes past the top |
+| A shade behind it | Some before it are missing |
+
+With more values than there is room for, a bar is the longest of those it stands for,
+and its tooltip says of how many.
 
 ## Tag forms
 

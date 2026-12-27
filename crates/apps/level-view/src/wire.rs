@@ -22,6 +22,8 @@ pub mod method {
     /// What the map wears over its own picture: a sky, a fog and water, all
     /// of it each call ([`level_picture::dress`]).
     pub const DRESS: &str = "level.dress";
+    /// Blocks of the height sheet under the level, and which it has.
+    pub const GROUND: &str = "level.ground";
 
     /// Every method the process answers.
     pub const ALL: &[&str] = &[
@@ -31,6 +33,7 @@ pub mod method {
         PLACE,
         IMAGE,
         DRESS,
+        GROUND,
         agent_proto::method::STATUS,
         agent_proto::method::METHODS,
         agent_proto::picture::OPEN,
@@ -217,6 +220,48 @@ pub struct DressParams {
     /// answered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub water: Option<PathBuf>,
+}
+
+/// Blocks in one `level.ground`: a request line holds
+/// `agent_proto::MAX_REQUEST_LINE` bytes.
+pub const GROUND_AT_ONCE: usize = 16;
+
+/// `level.ground`'s params. A block sent before stays until it is sent
+/// again or `cells` lacks it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GroundParams {
+    /// The open the ground is of; refused for another.
+    pub serial: u64,
+    /// What `blocks` are painted with: 1 to 4 names, as a live patch has
+    /// them (`world.patch.set`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub materials: Vec<String>,
+    /// The blocks that changed, at most [`GROUND_AT_ONCE`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub blocks: Vec<GroundBlock>,
+    /// Every block the ground has. With none the level has no ground.
+    pub cells: Vec<[i32; 2]>,
+}
+
+/// One block: 64 by 64 cells of half a world unit.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GroundBlock {
+    /// World x from `32 * at[0]`, y from `32 * at[1]`.
+    pub at: [i32; 2],
+    /// Added to every height, in 1/512 of a world unit as they are.
+    pub z0: i32,
+    /// Base64 of 65 by 65 little-endian 16-bit heights, `c` along +x first.
+    pub heights: String,
+    /// Base64 of 64 little-endian 64-bit rows: row `r`, bit `c` is a cell
+    /// with no ground.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub holes: Option<String>,
+    /// Base64 of four bytes a cell, how much of it each material is; all the
+    /// first without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weights: Option<String>,
 }
 
 impl Placement {
