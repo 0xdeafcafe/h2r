@@ -115,7 +115,6 @@ impl HudTool {
     }
 
     /// The number of the next step: the last one's while it `joins` that.
-    #[cfg(feature = "native")]
     fn step(&mut self, joins: bool) -> Option<u64> {
         self.steps += u64::from(!joins);
         Some(STEPS + self.steps)
