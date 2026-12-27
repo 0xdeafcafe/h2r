@@ -253,6 +253,13 @@ Disabled commands keep their explanation and cannot take the highlight.
 The pointer's shape says what a press would do: arrow, hand, text, move,
 resize, scrub, brush or not allowed.
 
+Extract tags, Changes to commit in Versions, and convertible level cards
+in Games support a selection box and actions on the picked items. Start
+a box in the spacing around level cards so the cards can still be carried
+to the tab strip. Open and recent-document pickers, branch and commit
+pickers, reference and tag fields, and audition lists pick one item at a
+time.
+
 ## Drag and drop
 
 Anything with a name can be dragged from any list, tree, picker, tab or tag

@@ -23,6 +23,10 @@ Switch: none.
 match. **Edits apply to** is on a disc material only: one of our own has one
 place to go.
 
+In Properties, F2 edits the material name or the picked node's name.
+Return keeps it and Escape restores the saved name. A refused name stays
+in the field with the reason beside it. Reset gives a node its kind's name.
+
 | In the form | Is |
 |---|---|
 | Pictures | One row each: the picture, small, with the large one in its tooltip; the tag it is; its image and its softness |
