@@ -17,7 +17,7 @@ type Goes = (Map, [f32; 2]);
 
 /// The turn, size and move that lays the first of each of `pairs` nearest to
 /// the second, turned over as well when it is `mirrored`.
-fn fit(pairs: &[([f32; 2], [f32; 2])], mirrored: bool) -> Option<Map> {
+pub(in crate::app::model_view) fn fit(pairs: &[([f32; 2], [f32; 2])], mirrored: bool) -> Option<Map> {
     let over = if mirrored { -1.0 } else { 1.0 };
     let pairs: Vec<[[f64; 2]; 2]> = pairs.iter().map(|(a, b)| [[f64::from(a[0]) * over, f64::from(a[1])], b.map(f64::from)]).collect();
     let mean = |n: usize| [0, 1].map(|i| pairs.iter().map(|p| p[n][i]).sum::<f64>() / pairs.len().max(1) as f64);
@@ -129,12 +129,18 @@ impl Laid {
             let cut = sides.iter().flat_map(|s| all.faces_of(*s)).any(|(n, side)| self.is_cut(n, side));
             return if cut { Ok(Vec::new()) } else { Err("There is nothing else on that edge of the model to join it with".to_owned()) };
         }
+        // One with pinned points is the one that stays.
+        let pinned: BTreeSet<u32> = self.pins.iter().filter_map(|(n, _)| self.piece_of(*n)).collect();
+        let has_pins = |p: u32| pinned.contains(&p);
         let mut goes: BTreeMap<u32, Goes> = BTreeMap::new();
         let mut order: Vec<u32> = Vec::new();
         loop {
             let one = pairs.iter().find(|(of, _)| goes.contains_key(&of[0]) != goes.contains_key(&of[1]));
             if let Some((of, _)) = one {
                 let comes = if goes.contains_key(&of[0]) { of[1] } else { of[0] };
+                if has_pins(comes) {
+                    return Err("Both have pinned points, so neither can come to the other. Unpin one first".to_owned());
+                }
                 let place = self.comes(&pairs, comes, &goes).ok_or("The edge has no length on the picture, so nothing can be laid along it")?;
                 goes.insert(comes, place);
                 order.push(comes);
@@ -142,7 +148,7 @@ impl Laid {
             }
             // The largest of those left stays where it is.
             let left = pairs.iter().flat_map(|(of, side)| [(of[0], side[0]), (of[1], side[1])]).filter(|(p, _)| !goes.contains_key(p));
-            let Some((stays, side)) = left.max_by_key(|(p, _)| (self.faces_in(*p).len(), std::cmp::Reverse(*p))) else { break };
+            let Some((stays, side)) = left.max_by_key(|(p, _)| (has_pins(*p), self.faces_in(*p).len(), std::cmp::Reverse(*p))) else { break };
             goes.insert(stays, (Map::NONE, all.piece_copy(side)));
             order.push(stays);
         }

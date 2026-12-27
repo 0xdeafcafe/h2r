@@ -38,6 +38,23 @@ impl Mesh {
         Ok(())
     }
 
+    /// The corner `corner` of `face`.
+    fn named_loop(&self, face: u32, corner: u32) -> Result<LoopId, MeshError> {
+        if !self.is_face(FaceId(face)) {
+            return Err(MeshError::Dead);
+        }
+        let loops = self.face_loops(FaceId(face));
+        loops.get(corner as usize).copied().ok_or(MeshError::Dead)
+    }
+
+    pub(crate) fn pin_corners(&mut self, corners: &[(u32, u32)], pinned: bool) -> Result<(), MeshError> {
+        let named: Vec<LoopId> = corners.iter().map(|&(f, k)| self.named_loop(f, k)).collect::<Result<_, _>>()?;
+        for l in named {
+            self.l_mut(l).uv_pinned = pinned;
+        }
+        Ok(())
+    }
+
     pub(crate) fn select_uv_island(&mut self) -> Result<(), MeshError> {
         let mut pending: Vec<_> = self
             .face_ids()
@@ -126,13 +143,7 @@ impl Mesh {
     pub(crate) fn seam_uv(&mut self, sides: &[(u32, u32)], seam: bool) -> Result<(), MeshError> {
         let mut edges = Vec::with_capacity(sides.len());
         for &(face, corner) in sides {
-            let loops = if self.is_face(FaceId(face)) {
-                self.face_loops(FaceId(face))
-            } else {
-                Vec::new()
-            };
-            let l = loops.get(corner as usize).ok_or(MeshError::Dead)?;
-            edges.push(self.loop_edge(*l));
+            edges.push(self.loop_edge(self.named_loop(face, corner)?));
         }
         for e in edges {
             let flags = &mut self.e_mut(e).flags;
@@ -281,6 +292,18 @@ mod tests {
         assert!(m.apply(&place(vec![(9, 0, [0., 0.])])).is_err());
         assert!(m.apply(&place(vec![(0, 0, [f32::NAN, 0.])])).is_err());
         assert_eq!(m.face_corners(FaceId(0)), after, "one that fails changes nothing");
+    }
+
+    #[test]
+    fn a_corner_is_pinned_by_its_name() {
+        let mut m = fixtures::grid(2, 1, 1.);
+        let pin = |k, pinned| MeshOp::UvPinCorners { corners: vec![(0, k)], pinned };
+        m.apply(&pin(2, true)).unwrap();
+        let pinned = |m: &Mesh| m.loop_ids().filter(|&l| m.uv_pinned(l)).count();
+        assert_eq!(pinned(&m), 1, "the faces beside it have corners of their own there");
+        assert!(m.apply(&pin(4, true)).is_err(), "a face of four corners");
+        m.apply(&pin(2, false)).unwrap();
+        assert_eq!(pinned(&m), 0);
     }
 
     #[test]

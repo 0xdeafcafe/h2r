@@ -17,15 +17,18 @@ use scenario_edit::geometry::RawFiles;
 use scenario_edit::native_view::preview::Piece;
 
 use super::laid::held::{self, Map};
-use super::laid::points::Corner as Goes;
+use super::laid::points::project::Seen;
+use super::laid::points::{Corner as Goes, Mode};
 use super::laid::{Cuts, Laid, triangles};
 use super::wrap_paint::{Paint, Rest};
+use super::wrap_pins;
 use crate::app::App;
 
 /// Why nothing of it can be changed.
 const NO_LEVEL: &str = "Open a level that has it. How its pictures lie is changed in a level that is open to edit";
 const SHARED: &str = "Its shape is in a file every level shares, so it can be looked at and not saved. Make the model your own to change it";
 const NOWHERE: &str = "These faces are not in a part that can be changed";
+pub(crate) const PINNED: &str = "It has pinned points, which stay where they are. Unpin them first";
 /// Why nothing is cut or joined.
 pub(crate) const NO_EDGE: &str = "Pick an edge first, with Edge at the top or Shift+2";
 /// Faces that bend further than this from each other are cut apart when
@@ -62,6 +65,11 @@ pub(crate) enum WrapOp {
     /// Along sides of it ([`App::wrap_cut`], [`App::wrap_join`]).
     Cut,
     Join,
+    /// Points of it stay where they are, or may move again
+    /// ([`App::wrap_pin`]).
+    Pin,
+    /// Laid out as it is seen ([`App::wrap_seen`]).
+    Lay(Seen),
 }
 
 impl WrapOp {
@@ -87,9 +95,9 @@ pub(crate) struct Wraps {
     pub(super) shared: BTreeSet<usize>,
     /// What of the model is not shown.
     pub(super) rest: Rest,
-    /// Where it is cut, with the meshes, the model as it is drawn and the
-    /// parts that was found for.
-    cuts: Option<(u64, Arc<Piece>, Vec<MeshTarget>, Cuts)>,
+    /// Where it is cut and pinned, with the meshes, the model as it is drawn
+    /// and the parts that was found for.
+    cuts: Option<(u64, Arc<Piece>, Vec<MeshTarget>, [Cuts; 2])>,
 }
 
 impl Wraps {
@@ -170,9 +178,16 @@ impl Names {
 /// What is done to each mesh.
 type Steps = Vec<(MeshTarget, Vec<MeshOp>)>;
 
-/// The step that lays corners of `meshes` where `to` says: each by its face
-/// as it is drawn, where it is on the model, and where it goes.
+/// The step that lays corners of `meshes` where `to` says.
 fn laid_at(names: &Names, meshes: &[(MeshTarget, Arc<Mesh>)], to: &[Goes]) -> Steps {
+    let of = corners_of(names, meshes, to).into_iter();
+    of.map(|(target, corners)| (target, vec![MeshOp::UvPlace { corners }])).collect()
+}
+
+/// The corners of `meshes` that `to` names, by their face and their number
+/// round it: each by its face as it is drawn, where it is on the model, and
+/// where it goes.
+fn corners_of(names: &Names, meshes: &[(MeshTarget, Arc<Mesh>)], to: &[Goes]) -> Vec<(MeshTarget, Vec<(u32, u32, [f32; 2])>)> {
     let bits = |p: [f32; 3]| p.map(|v| (v + 0.0).to_bits());
     let mut all: BTreeMap<(usize, u32, u32), [f32; 2]> = BTreeMap::new();
     for (face, at, uv) in to {
@@ -190,7 +205,7 @@ fn laid_at(names: &Names, meshes: &[(MeshTarget, Arc<Mesh>)], to: &[Goes]) -> St
     for ((n, face, corner), uv) in all {
         out.entry(n).or_default().push((face, corner, uv));
     }
-    out.into_iter().map(|(n, corners)| (meshes[n].0, vec![MeshOp::UvPlace { corners }])).collect()
+    out.into_iter().map(|(n, corners)| (meshes[n].0, corners)).collect()
 }
 
 /// The step that makes sides of `meshes` a seam, or none any more: each by
@@ -227,12 +242,15 @@ fn and(steps: &mut Steps, more: Steps) {
     }
 }
 
-/// Where `meshes` are cut and both sides still lie in one place, by the
-/// faces of `piece`.
-fn cuts_of(piece: &Piece, meshes: &[(MeshTarget, Arc<Mesh>)]) -> Cuts {
+/// Where `meshes` are cut and both sides still lie in one place, and their
+/// corners that are pinned, by the faces of `piece`.
+fn cuts_of(piece: &Piece, meshes: &[(MeshTarget, Arc<Mesh>)]) -> [Cuts; 2] {
     let bits = |p: [f32; 3]| p.map(|v| (v + 0.0).to_bits());
     let mut sides: Vec<(Named, [[u32; 3]; 2])> = Vec::new();
+    let mut pinned: Vec<(Named, [u32; 3])> = Vec::new();
     for (target, mesh) in meshes {
+        let held = mesh.loop_ids().filter(|l| mesh.uv_pinned(*l));
+        pinned.extend(held.map(|l| ((*target, mesh.loop_face(l)), bits(mesh.position(mesh.loop_vert(l))))));
         for e in mesh.edge_ids().filter(|e| mesh.edge_flags(*e) & edge_flags::SEAM != 0) {
             let [a, b] = mesh.edge_verts(e);
             let loops = mesh.edge_loops(e);
@@ -249,16 +267,24 @@ fn cuts_of(piece: &Piece, meshes: &[(MeshTarget, Arc<Mesh>)]) -> Cuts {
             }
         }
     }
-    if sides.is_empty() {
-        return Cuts::default();
+    if sides.is_empty() && pinned.is_empty() {
+        return [Cuts::default(), Cuts::default()];
     }
     let names = Names::new(piece, meshes);
     let vertices = &piece.model.model.vertices;
     let corners: HashMap<u32, [u32; 3]> = triangles(piece).into_iter().map(|(n, c, _)| (n, c)).collect();
+    let places = |n: u32| Some(corners.get(&n)?.map(|i| vertices.get(i as usize).map(|v| bits(v.position))));
+    let mut pins = BTreeSet::new();
+    for (name, at) in pinned {
+        for n in names.drawn(&[name]) {
+            let Some(there) = places(n) else { continue };
+            pins.extend((0..3u8).filter(|k| there[usize::from(*k)] == Some(at)).map(|k| (n, k)));
+        }
+    }
     let mut out = BTreeSet::new();
     for (name, ends) in sides {
         for n in names.drawn(&[name]) {
-            let Some(at) = corners.get(&n).map(|c| c.map(|i| vertices.get(i as usize).map(|v| bits(v.position)))) else { continue };
+            let Some(at) = places(n) else { continue };
             for k in 0..3 {
                 let side = [at[k], at[(k + 1) % 3]];
                 if side == ends.map(Some) || side == [Some(ends[1]), Some(ends[0])] {
@@ -267,7 +293,7 @@ fn cuts_of(piece: &Piece, meshes: &[(MeshTarget, Arc<Mesh>)]) -> Cuts {
             }
         }
     }
-    Arc::new(out)
+    [out, pins].map(Arc::new)
 }
 
 /// Faces, and what is done to them once they alone are picked.
@@ -281,6 +307,9 @@ fn plan(laid: &Laid, faces: &[u32], op: WrapOp) -> Result<Vec<Doing>, String> {
         Ok::<Vec<Doing>, String>(each.collect())
     };
     if matches!(op, WrapOp::Pack | WrapOp::Even) {
+        if !laid.pins.is_empty() {
+            return Err("Some pieces have pinned points, which stay where they are. Unpin them first".to_owned());
+        }
         let mut out = Vec::new();
         let all = if op == WrapOp::Pack { laid.packed() } else { laid.evened(faces) };
         for (held, map) in all? {
@@ -293,6 +322,9 @@ fn plan(laid: &Laid, faces: &[u32], op: WrapOp) -> Result<Vec<Doing>, String> {
         return moved(&held, map);
     }
     let middle = held.middle();
+    if op != WrapOp::Flat && laid.pins.iter().any(|(n, _)| faces.contains(n)) {
+        return Err(PINNED.to_owned());
+    }
     let map = match op {
         WrapOp::Mirror => Map::size(middle, [-1.0, 1.0]),
         WrapOp::Straighten => match held.leans() {
@@ -307,6 +339,7 @@ fn plan(laid: &Laid, faces: &[u32], op: WrapOp) -> Result<Vec<Doing>, String> {
             return Ok(vec![(faces.to_vec(), vec![lay, to])]);
         }
         WrapOp::Cut | WrapOp::Join => return Err(NO_EDGE.to_owned()),
+        WrapOp::Pin | WrapOp::Lay(_) => return Err("Pick something first".to_owned()),
         _ => unreachable!("done above"),
     };
     moved(&held, map)
@@ -423,7 +456,15 @@ impl App {
     /// step of Undo with what `paint` says becomes of its pictures, and with
     /// the copies of its parts that are drawn from further away.
     pub(crate) fn wrap_edit(&mut self, tag: TagId, laid: &Laid, faces: &[u32], op: WrapOp, paint: Paint) -> Result<Done, String> {
+        // Pinned points stay, and the rest of it stretches after what moves.
+        let pinned = laid.pins.iter().any(|(n, _)| faces.contains(n));
+        if let Some(map) = op.map(laid.hold(faces).map_or([[0.0; 2]; 2], |h| h.ends)).filter(|_| pinned) {
+            let of = laid.picks(Mode::Face, faces.iter().copied());
+            let points: Vec<u32> = laid.points_of(&of).into_iter().collect();
+            return self.wrap_points(tag, laid, &points, map, paint);
+        }
         let names = self.wrap_names(tag)?;
+        let meshes = self.wrap_meshes(tag)?;
         let mut steps: Steps = Vec::new();
         for (faces, ops) in plan(laid, faces, op)? {
             let mut by: Vec<(MeshTarget, Vec<u32>)> = Vec::new();
@@ -442,6 +483,15 @@ impl App {
             for (target, mut ids) in by {
                 ids.sort_unstable();
                 ids.dedup();
+                // What is laid out again comes to its pins.
+                if pinned
+                    && op == WrapOp::Flat
+                    && let Some((_, mesh)) = meshes.iter().find(|(t, _)| *t == target)
+                    && let Some(corners) = wrap_pins::round_pins(laid, mesh, &ids, &ops)?
+                {
+                    and(&mut steps, vec![(target, vec![MeshOp::UvPlace { corners }])]);
+                    continue;
+                }
                 let pick = [MeshOp::Mode { mode: SelectMode::Face }, MeshOp::Select { ids, how: SelectHow::Set }];
                 let ops = pick.into_iter().chain(ops.iter().cloned());
                 match steps.iter_mut().find(|(t, _)| *t == target) {
@@ -457,7 +507,12 @@ impl App {
     /// The same for points: `points` of [`Laid::points`] go where `map` puts
     /// them, with the corners alone that are there.
     pub(crate) fn wrap_points(&mut self, tag: TagId, laid: &Laid, points: &[u32], map: Map, paint: Paint) -> Result<Done, String> {
-        let to = laid.corners_at(points, &held::sound(map)?)?;
+        let pinned = laid.pinned();
+        let points: Vec<u32> = points.iter().copied().filter(|p| !pinned.contains(p)).collect();
+        if points.is_empty() {
+            return Err("It is all pinned, so it stays where it is. Unpin it first".to_owned());
+        }
+        let to = laid.corners_at(&points, &held::sound(map)?)?;
         let names = self.wrap_names(tag)?;
         let steps = laid_at(&names, &self.wrap_meshes(tag)?, &to);
         if steps.is_empty() {
@@ -469,10 +524,10 @@ impl App {
     }
 
     /// Where the model `tag` shows as `piece` is cut and nothing was moved
-    /// apart yet. The tags have no place for that, so it is known while its
-    /// meshes are open.
-    pub(crate) fn wrap_cuts(&mut self, tag: TagId, piece: &Arc<Piece>) -> Cuts {
-        let Ok(targets) = self.wrap_targets(tag) else { return Cuts::default() };
+    /// apart yet, and its corners that are pinned. The tags have no place for
+    /// that, so it is known while its meshes are open.
+    pub(crate) fn wrap_cuts(&mut self, tag: TagId, piece: &Arc<Piece>) -> [Cuts; 2] {
+        let Ok(targets) = self.wrap_targets(tag) else { return [Cuts::default(), Cuts::default()] };
         let session = &self.modeling.session;
         let rev = session.rev();
         if let Some((at, of, targets_were, cuts)) = &self.model_view.wraps.cuts
@@ -486,6 +541,49 @@ impl App {
         let cuts = cuts_of(piece, &open);
         self.model_view.wraps.cuts = Some((rev, piece.clone(), targets, cuts.clone()));
         cuts
+    }
+
+    /// Pins `points` of `laid`, or unpins them when all of them are.
+    pub(crate) fn wrap_pin(&mut self, tag: TagId, laid: &Laid, points: &BTreeSet<u32>) -> Result<Done, String> {
+        if points.is_empty() {
+            return Err("Pick something to pin first".to_owned());
+        }
+        let pinned = !points.is_subset(&laid.pinned());
+        let at = laid.corners_at(&points.iter().copied().collect::<Vec<_>>(), &Map::NONE)?;
+        let names = self.wrap_names(tag)?;
+        let corners = corners_of(&names, &self.wrap_meshes(tag)?, &at).into_iter();
+        let pin = |of: Vec<(u32, u32, [f32; 2])>| MeshOp::UvPinCorners { corners: of.into_iter().map(|(f, k, _)| (f, k)).collect(), pinned };
+        let steps: Steps = corners.map(|(target, of)| (target, vec![pin(of)])).collect();
+        if steps.is_empty() {
+            return Err(NOWHERE.to_owned());
+        }
+        self.modeling.session.seal();
+        self.modeling.session.apply_many(&steps, None).map_err(|e| e.to_string())?;
+        self.push_geometry_changes();
+        let faces: BTreeSet<u32> = at.iter().map(|(n, ..)| *n).collect();
+        Ok(Done { names: names.of(&faces.into_iter().collect::<Vec<_>>()), said: Vec::new() })
+    }
+
+    /// Lays `faces` out as they are `seen`.
+    pub(crate) fn wrap_seen(&mut self, tag: TagId, laid: &Laid, faces: &[u32], seen: Seen, paint: Paint) -> Result<Done, String> {
+        if laid.pins.iter().any(|(n, _)| faces.contains(n)) {
+            return Err(PINNED.to_owned());
+        }
+        let names = self.wrap_names(tag)?;
+        let mut whole: HashMap<Named, u32> = HashMap::new();
+        for n in faces {
+            for name in names.of(&[*n]) {
+                whole.entry(name).or_insert(*n);
+            }
+        }
+        // The triangles of a face go by the first of them.
+        let to = laid.projected(faces, seen, |n| names.of(&[n]).first().and_then(|name| whole.get(name)).copied().unwrap_or(n))?;
+        let steps = laid_at(&names, &self.wrap_meshes(tag)?, &to);
+        if steps.is_empty() {
+            return Err(NOWHERE.to_owned());
+        }
+        let said = self.wrap_do(tag, steps, paint)?;
+        Ok(Done { names: names.of(faces), said })
     }
 
     /// Cuts what `laid` shows along `sides` of its points, as one step of
@@ -612,16 +710,33 @@ mod tests {
         let steps = seams_at(&names, &meshes, &along, true);
         let MeshOp::UvSeam { sides, seam: true } = &steps[0].1[0] else { panic!("sides are cut") };
         assert_eq!(sides.len(), 2, "the side between, by both squares");
-        assert!(cuts_of(&drawn(&mesh), &meshes).is_empty());
+        assert!(cuts_of(&drawn(&mesh), &meshes).iter().all(|c| c.is_empty()));
         mesh.apply(&steps[0].1[0]).unwrap();
         let (piece, meshes) = (drawn(&mesh), [(target, Arc::new(mesh.clone()))]);
-        let cuts = cuts_of(&piece, &meshes);
-        assert_eq!(cuts.len(), 2, "one for each face beside it");
+        let [cuts, pins] = cuts_of(&piece, &meshes);
+        assert_eq!((cuts.len(), pins.len()), (2, 0), "one for each face beside it");
         let cut = Laid::cut(&piece, laid.material, Tile::default(), [128, 128], cuts);
         assert_eq!((laid.pieces(), cut.pieces()), (1, 2));
         let steps = seams_at(&names, &meshes, &along, false);
         mesh.apply(&steps[0].1[0]).unwrap();
-        assert!(cuts_of(&piece, &[(target, Arc::new(mesh))]).is_empty());
+        assert!(cuts_of(&piece, &[(target, Arc::new(mesh))])[0].is_empty());
+    }
+
+    #[test]
+    fn a_point_is_pinned_in_every_face_it_is_of() {
+        let (names, laid, target, mut mesh) = hand(fixtures::grid(2, 1, 1.0));
+        let point = laid.points().near([64.0, 0.0], 0.5);
+        let at = laid.corners_at(&point, &Map::NONE).unwrap();
+        let [(_, corners)] = &corners_of(&names, &[(target, Arc::new(mesh.clone()))], &at)[..] else { panic!("one mesh") };
+        assert_eq!(corners.len(), 2, "a corner of both squares");
+        mesh.apply(&MeshOp::UvPinCorners { corners: corners.iter().map(|(f, k, _)| (*f, *k)).collect(), pinned: true }).unwrap();
+        let piece = drawn(&mesh);
+        let [_, pins] = cuts_of(&piece, &[(target, Arc::new(mesh))]);
+        let laid = Laid::new(&piece, laid.material, Tile::default(), [128, 128]).with_pins(pins);
+        assert_eq!(laid.pinned().into_iter().collect::<Vec<_>>(), laid.points().near([64.0, 0.0], 0.5));
+        let faces: Vec<u32> = (0..laid.faces() as u32).collect();
+        assert!(plan(&laid, &faces, WrapOp::Mirror).is_err() && plan(&laid, &faces, WrapOp::Pack).is_err(), "they would leave it behind");
+        assert!(plan(&laid, &faces, WrapOp::Flat).is_ok());
     }
 
     #[test]

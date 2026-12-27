@@ -5,7 +5,6 @@
 //! (docs/apps/studio/design/model.md, "Wrap"). [`page`] is where they stand,
 //! [`side`] what is said of what is picked, [`pick`] what a press picks and
 //! [`hand`] what a drag of it does.
-//! The Shape bench has a pane of its own, `shape::wrap`, which moves corners.
 
 mod hand;
 mod page;
@@ -34,7 +33,7 @@ use crate::app::model_view::laid::held::{Held, Map};
 use crate::app::model_view::laid::points::{Loose, Mode, Spot};
 use crate::app::model_view::laid::{Laid, Made, Met, Sheet, Shown, Skinned, Survey, Tile};
 use crate::app::model_view::wearers::Wearers;
-use crate::app::model_view::wrap_edit::{Done, Named, WrapOp};
+use crate::app::model_view::wrap_edit::{Done, Named, PINNED, WrapOp};
 use crate::app::model_view::wrap_paint::Paint;
 use crate::app::art_reads::{Got, MapKey};
 use crate::app::frame::plural;
@@ -293,9 +292,13 @@ impl Shows {
 
     /// The points that `what` is moved by, when it is not whole pieces.
     fn loose(&self, what: What) -> Option<Loose> {
-        let picks = &self.several.picks;
-        let some = matches!(what, What::Several(_)) && picks.mode != Mode::Piece;
-        (some && picks.faces.len() < self.whole(what).len()).then(|| self.laid.loose(&self.laid.points_of(picks)))?
+        let (picks, whole) = (&self.several.picks, self.whole(what));
+        if matches!(what, What::Several(_)) && picks.mode != Mode::Piece && picks.faces.len() < whole.len() {
+            return self.laid.loose(&self.laid.points_of(picks));
+        }
+        // Pinned points stay, so the rest of it goes without them.
+        let pinned = self.laid.pins.iter().any(|(n, _)| whole.contains(n));
+        pinned.then(|| self.laid.loose(&self.laid.points_of(&self.laid.picks(Mode::Face, whole))))?
     }
 
     /// The piece `what` is of, when it is of one.
@@ -324,6 +327,8 @@ pub(super) struct Lay {
     /// The part the material was last taken from.
     part: Option<String>,
     material: Option<u16>,
+    /// The material another bench asked for, once.
+    pub goes_to: Option<u16>,
     /// What the material uses the picture for.
     sheet: Option<String>,
     /// Another one shows under a line, where that stands, and whether it is
@@ -402,6 +407,7 @@ impl Default for Lay {
             read: None,
             part: None,
             material: None,
+            goes_to: None,
             sheet: None,
             compares: false,
             line: 0.68,
@@ -611,7 +617,7 @@ impl Lay {
         let why = match Hold::of(&self.loose, &self.held) {
             _ if self.off.is_some() => self.off.clone(),
             None => Some("Pick something to take hold of first".to_owned()),
-            Some(held) if !held.moves() => Some("It has no place on the picture yet. Lay it flat first".to_owned()),
+            Some(held) if !held.moves() => held.stays().map(str::to_owned),
             Some(held) if kind != ModalKind::Move && !held.spreads() => Some(ONE_POINT.to_owned()),
             Some(held) => {
                 (self.press, self.drag, self.grab) = (None, None, Some(Grab::new(kind, held.ends())));
@@ -689,6 +695,26 @@ impl Lay {
         if picks.mode == Mode::Face { shows.laid.round(&picks.faces) } else { picks.sides.clone() }
     }
 
+    /// The points of what is picked, or with nothing picked those that are
+    /// pinned: what is pinned and unpinned.
+    fn pins(&self) -> BTreeSet<u32> {
+        let Some(shows) = &self.shows else { return BTreeSet::new() };
+        let laid = &shows.laid;
+        match self.picked {
+            None => laid.pinned(),
+            Some(What::Point(p)) => BTreeSet::from([p]),
+            Some(What::Edge(side)) => BTreeSet::from(side),
+            Some(What::Several(_)) => laid.points_of(&shows.several.picks),
+            Some(what) => laid.points_of(&laid.picks(Mode::Face, shows.faces(what))),
+        }
+    }
+
+    /// All of those are pinned.
+    fn all_pinned(&self) -> bool {
+        let pinned = self.shows.as_ref().filter(|s| !s.laid.pins.is_empty()).map(|s| s.laid.pinned());
+        pinned.is_some_and(|all| self.pins().is_subset(&all))
+    }
+
     /// Where Even out would lay every piece, to look at first.
     fn plan(&self) -> Result<(Vec<Line>, String), String> {
         let shows = self.shows.as_ref().ok_or("Nothing it shows has a material")?;
@@ -732,17 +758,22 @@ impl Lay {
         let map = loose.map(|l| l.ends).or(self.held.as_ref().map(|h| h.ends)).and_then(|ends| op.map(ends));
         let alone = loose.zip(map).map(|(l, map)| (l.points.clone(), map));
         // Some of a piece can be laid out again without the rest of it.
-        let faces = if op == WrapOp::Flat { picked.or(whole) } else { whole }.unwrap_or_default();
+        let faces = if matches!(op, WrapOp::Flat | WrapOp::Lay(_)) { picked.or(whole) } else { whole }.unwrap_or_default();
         let several = matches!(self.picked, Some(What::Several(_)));
-        let along = matches!(op, WrapOp::Cut | WrapOp::Join);
+        let along = matches!(op, WrapOp::Cut | WrapOp::Join | WrapOp::Pin);
         let spots = map.or(along.then_some(Map::NONE)).filter(|_| several).map(|map| (shows.several.picks.mode, laid.spots(&shows.several.picks, &map)));
         let done = match (self.off.clone(), alone) {
             (Some(off), _) => Err(off),
             _ if straightens.is_some_and(|by| by.abs() < 0.05) => Err("The edge is straight already".to_owned()),
+            _ if straightens.is_some() && laid.pins.iter().any(|(n, _)| faces.contains(n)) => Err(PINNED.to_owned()),
+            (None, _) if op == WrapOp::Pin => cx.app.wrap_pin(tag, &laid, &self.pins()),
             (None, _) if op == WrapOp::Cut => cx.app.wrap_cut(tag, &laid, &self.edges()),
             (None, _) if op == WrapOp::Join => cx.app.wrap_join(tag, &laid, &self.edges(), self.paint),
             (None, Some((points, map))) => cx.app.wrap_points(tag, &laid, &points, map, self.paint),
-            (None, None) => cx.app.wrap_edit(tag, &laid, &faces, op, self.paint),
+            (None, None) => match op {
+                WrapOp::Lay(seen) => cx.app.wrap_seen(tag, &laid, &faces, seen, self.paint),
+                _ => cx.app.wrap_edit(tag, &laid, &faces, op, self.paint),
+            },
         };
         match done {
             Ok(Done { names, said }) => {
@@ -893,6 +924,7 @@ impl Lay {
                 }
             }
         }
+        self.material = self.goes_to.take().or(self.material);
         (self.tag, self.off) = (Some(f.tag), cx.app.wrap_off(f.tag));
         let Some(read) = &self.read else { return };
         let Some(made) = settled(self.material, &read.made).map(|n| &read.made[n]) else {
@@ -922,13 +954,21 @@ impl Lay {
             held.unwrap_or_else(|| (s.name.clone(), Flat::read(cx.app, Some(s))))
         });
         // Another picture of the same size lies the same way.
-        let cuts = cx.app.wrap_cuts(f.tag, piece);
+        let [cuts, pins] = cx.app.wrap_cuts(f.tag, piece);
         let old = old.filter(|(laid, ..)| laid.size == flat.size() && laid.cuts == cuts);
         if let Some((laid, survey, cards)) = old {
+            let laid = if laid.pins == pins {
+                laid
+            } else {
+                // It lies as it did, so what is picked stays, and is taken
+                // hold of anew.
+                self.of[PICKED] = None;
+                Arc::new(Laid::clone(&laid).with_pins(pins))
+            };
             let several = several.map(|(_, s)| s).unwrap_or_default();
             self.shows = Some(Shows { material: made.material, tile, flat, under: below, laid, survey, cards, several });
         } else {
-            let laid = Arc::new(Laid::cut(piece, made.material, tile, flat.size(), cuts));
+            let laid = Arc::new(Laid::cut(piece, made.material, tile, flat.size(), cuts).with_pins(pins));
             // The pieces and the points are numbered anew.
             (self.picked, self.lit, self.next) = (None, None, None);
             let now = several.filter(|_| one_by_one).map(|(old, Several { picks, .. })| {
@@ -961,18 +1001,6 @@ impl Lay {
         } else if self.kept.as_ref().is_some_and(|k| self.picked != Some(k.was)) {
             self.kept = None;
         }
-    }
-
-    /// The Shape bench's own pane is in sight, on `material`: the model
-    /// shows how that one's picture lies.
-    pub(super) fn beside(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &Desk, piece: Option<Arc<Piece>>, material: Option<u16>) {
-        let (Some(piece), Some(material)) = (piece, material) else { return };
-        if self.ways.look == Look::Own {
-            return;
-        }
-        self.part.clone_from(&desk.part);
-        self.material = Some(material);
-        self.follow(cx, f, desk, &piece);
     }
 
     /// The picture that is flat, for what is cut out of it too.
@@ -1131,6 +1159,7 @@ impl Lay {
         let (done, back) = grab.as_mut().map_or((false, false), |g| Self::grab_keys(ui, g));
         let grabbed = grab.is_some();
         let (moved, boxed) = (OnceCell::new(), OnceCell::new());
+        let pinned: Vec<[f32; 2]> = laid.pinned().iter().map(|p| laid.points().at[*p as usize]).collect();
         // Every point there is, to see what can be picked.
         let points = (mode == Mode::Point).then(|| Mark::Dots { at: &laid.points().at, ink: t::MESH_EDGE, picked: false });
         let lit_dots = |picked| [Mark::Dots { at: picked, ink: t::MARK, picked: true }, Mark::Dots { at: dots[1], ink: t::KEYFRAME, picked: true }];
@@ -1154,6 +1183,7 @@ impl Lay {
             } else {
                 marks.extend(lies.marks(&ways).into_iter().chain(points).chain(lit_dots(dots[0])));
             }
+            marks.extend(pinned.iter().map(|at| Mark::Corner { at: *at, held: true }));
             if let Some((lines, _)) = &self.plan {
                 marks.push(Mark::Rim { lines, ink: t::KEYFRAME, dashed: true });
             }
@@ -1324,6 +1354,9 @@ impl Lay {
         }
         if ui.is_key_pressed_with_repeat(Key::C, false) {
             self.change(cx, if back { WrapOp::Join } else { WrapOp::Cut });
+        }
+        if back && ui.is_key_pressed_with_repeat(Key::P, false) {
+            self.change(cx, WrapOp::Pin);
         }
         if self.plan.is_some() && [Key::Enter, Key::KeypadEnter].iter().any(|k| ui.is_key_pressed_with_repeat(*k, false)) {
             self.change(cx, WrapOp::Even);

@@ -187,7 +187,7 @@ const NEARLY: f32 = 0.02;
 pub const GAP: f32 = 4.0;
 
 impl Laid {
-    fn pixels(&self) -> [f32; 2] {
+    pub(super) fn pixels(&self) -> [f32; 2] {
         self.size.map(|v| v as f32)
     }
 
