@@ -536,6 +536,8 @@ pub struct Document {
     /// did.
     pub(crate) keeps: bool,
     pub(crate) covered: Option<Mask>,
+    /// What the next stroke stays inside.
+    pub(crate) within: Option<Mask>,
     pub(crate) active: Option<Box<Painting>>,
 }
 
@@ -562,6 +564,7 @@ impl Document {
             reliefs: false,
             keeps: false,
             covered: None,
+            within: None,
             active: None,
         })
     }
@@ -588,6 +591,7 @@ impl Document {
             reliefs: false,
             keeps: false,
             covered: None,
+            within: None,
             active: None,
         }
     }

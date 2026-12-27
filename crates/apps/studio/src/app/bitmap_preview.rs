@@ -74,6 +74,8 @@ mod worn_by;
 pub(crate) use bands::{CM, Striped};
 pub(crate) use far::FarPaint;
 pub use shading::{Mode, NormalAxes, Role, role_json, role_of};
+#[cfg(test)]
+pub(crate) use skin::tests::wear_halves;
 pub(crate) use skin::{Marked, Met, Skin};
 pub(crate) use ways::{NONE, Sight, Ways, looks};
 

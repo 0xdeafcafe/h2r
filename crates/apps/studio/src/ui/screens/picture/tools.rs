@@ -86,6 +86,9 @@ pub(super) fn options(ui: &Ui, app: &mut App, hand: &mut Hand, press: Option<Opt
                 bar::next(ui);
                 share(ui, "picture-soft", "Soft edge", "How much of the brush fades out. Shift and [ or ] step it", &mut hand.soft);
             }
+            bar::gap(ui);
+            let tip = Tip::new("The piece", "A stroke stays inside the piece of the wrap it begins in. One that begins beside every piece goes anywhere");
+            bar::centred(ui, size::BUTTON, || button::check(ui, "picture-piece", &tip, &mut app.pixels.one_piece, false, None));
             if let Some(why) = press.filter(|_| matches!(hold, Hold::Brush | Hold::Line)) {
                 bar::gap(ui);
                 let tip = Tip::new("Press into Bumps too", "The same stroke sinks into the metal. Undo takes both off");

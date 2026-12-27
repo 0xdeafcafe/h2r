@@ -38,6 +38,7 @@ use crate::brush::{Walker, round_cover};
 use crate::document::{Document, NodeId};
 use crate::engine::{Build, PaintBrush};
 use crate::error::Error;
+use crate::mask::Mask;
 use crate::pad::{MAX_PAD, NONE, apart, homes};
 use crate::painting::Paint;
 use crate::rect::Rect;
@@ -375,6 +376,33 @@ impl MeshMap {
         }
         let home = self.home[(y * self.width + x) as usize];
         (home != NONE).then(|| (home % self.width, home / self.width))
+    }
+
+    /// The pixels `faces` lie on and the padding that stands for them:
+    /// where paint on those faces can go. One that is left out has none.
+    pub fn cover_of(&self, faces: impl IntoIterator<Item = u32>) -> Result<Mask, Error> {
+        let (w, h) = (self.width, self.height);
+        let mut on = vec![0u8; self.home.len()];
+        for n in faces {
+            let Some(Some(f)) = self.faces.get(n as usize) else {
+                continue;
+            };
+            let ([x0, y0], [x1, y1]) = f.pixels();
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    if f.holds(x, y) {
+                        on[pixel(w, h, x, y) as usize] = 255;
+                    }
+                }
+            }
+        }
+        // A pixel on a face stands for itself.
+        for (i, home) in self.home.iter().enumerate() {
+            if *home != NONE {
+                on[i] = on[*home as usize];
+            }
+        }
+        Mask::from_bytes(w, h, &on)
     }
 
     fn spot(&self, hit: &MeshHit) -> Result<Spot, Error> {

@@ -702,6 +702,30 @@ fn a_stroke_sinks_into_the_bumps_when_asked_to() {
     }
 }
 
+/// Held to the piece, a stroke across the whole picture paints the half its
+/// first point is in, and rubs out no more than that.
+#[test]
+fn a_stroke_is_held_to_the_piece_it_begins_in() {
+    let (_t, mut app, mut api) = opened("pixels-piece");
+    let red = |app: &App| {
+        let c = app.pixels.canvas().unwrap();
+        (0..4).map(|x| c.pixel(x, 1) == [255, 0, 0, 255]).collect::<Vec<_>>()
+    };
+    let across = |op: &str, piece: bool| json!({"op": op, "layer": 1, "points": [[0.5, 1.5], [3.5, 1.5]], "size": 1, "hardness": 1, "color": "#ff0000", "piece": piece});
+    call(&mut api, &mut app, m::PIXELS_STROKE, json!({"op": "layer.add"}));
+    call(&mut api, &mut app, m::PIXELS_STROKE, across("brush", false));
+    assert_eq!(red(&app), [true; 4]);
+    crate::app::bitmap_preview::wear_halves(&mut app);
+    call(&mut api, &mut app, m::PIXELS_STROKE, across("erase", true));
+    assert_eq!(red(&app), [false, false, true, true]);
+    call(&mut api, &mut app, m::PIXELS_STROKE, json!({"op": "undo"}));
+    call(&mut api, &mut app, m::PIXELS_STROKE, json!({"op": "undo"}));
+    assert_eq!(red(&app), [false; 4]);
+    crate::app::bitmap_preview::wear_halves(&mut app);
+    call(&mut api, &mut app, m::PIXELS_STROKE, across("brush", true));
+    assert_eq!(red(&app), [true, true, false, false]);
+}
+
 /// With no level open there is nothing to keep a change to.
 #[test]
 fn a_change_for_one_level_needs_a_level() {

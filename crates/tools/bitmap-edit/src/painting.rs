@@ -20,7 +20,7 @@ use crate::engine::{BrushStroke, PaintBrush, Sample};
 use crate::error::Error;
 use crate::gradient::Gradient;
 use crate::heal::{Cell, membrane};
-use crate::mask::Mask;
+use crate::mask::{Combine, Mask};
 use crate::masking::{kept, locked};
 use crate::mesh::{Carry, MeshHit, MeshMap, Taken};
 use crate::rect::Rect;
@@ -440,8 +440,16 @@ impl Painting {
 impl Document {
     // ---- strokes ---------------------------------------------------------------
 
+    /// Has the next stroke stay inside `within`, a mask of the picture's
+    /// size, as well as inside what is selected. It holds for that one
+    /// stroke, whether or not it can begin; `None` takes it back.
+    pub fn hold_stroke(&mut self, within: Option<Mask>) {
+        self.within = within;
+    }
+
     /// Starts a stroke, for a drag.
     pub fn begin_stroke(&mut self, paint: &Paint) -> Result<(), Error> {
+        let within = self.within.take();
         if self.active.is_some() {
             return Err(Error::Busy);
         }
@@ -463,6 +471,19 @@ impl Document {
             Ink::CloneOn { from, at } => self.copy_along(paint, from, at)?,
             Ink::Soften { from, radius } => self.softer(paint, from, radius)?,
         };
+        let selected = self.state.selection.clone();
+        let selection = match (within, selected) {
+            (None, selected) => selected,
+            (Some(w), Some(s)) => Some(Arc::new(s.combined(&w, Combine::Intersect)?)),
+            (Some(w), None) if (w.width(), w.height()) == (self.width(), self.height()) => {
+                Some(Arc::new(w))
+            }
+            (Some(_), None) => {
+                return Err(Error::Size(
+                    "the mask is not of the picture's size".to_owned(),
+                ));
+            }
+        };
         self.active = Some(Box::new(Painting {
             layer: id,
             before: self.state.clone(),
@@ -471,7 +492,7 @@ impl Document {
             stroke,
             brush: paint.brush.clone(),
             lock: node.lock_alpha,
-            selection: self.state.selection.clone(),
+            selection,
             dirty: Rect::default(),
         }));
         Ok(())

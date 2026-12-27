@@ -12,7 +12,7 @@ use dear_imgui_rs::{Key, TextureId, Ui};
 
 use super::chip::Chip;
 use super::hand::{Hand, Hold, Source};
-use super::sheet::{How, STILL, Sheet, begin_on, ink, level};
+use super::sheet::{How, STILL, Sheet, Within, begin_on, ink, level};
 use super::stripe::{Bands, Pointer, Way};
 use crate::app::App;
 use crate::app::art_reads::Got;
@@ -108,6 +108,8 @@ pub(super) struct Wrap {
     /// The ring the picture has while the pointer is on the thing.
     ring: Option<[f32; 2]>,
     skin: Option<Arc<Skin>>,
+    /// What wears it now is not read yet: `skin` is what did before.
+    reading: bool,
     ways: Ways,
     /// Something else that wears the picture, for how that lies on it.
     pub other: Option<Arc<Skin>>,
@@ -292,9 +294,21 @@ impl Wrap {
     /// Has the faces of what wears the picture while the thing itself is not
     /// drawn.
     pub(super) fn wears(&mut self, cx: &mut Cx<'_, '_>) {
-        match cx.app.bitmap_skin() {
+        let got = cx.app.bitmap_skin();
+        self.reading = got.is_none();
+        match got {
             None => crate::perf::keep_drawing(KEY),
             Some(got) => self.wear(got.ok()),
+        }
+    }
+
+    /// What a stroke that begins on the picture stays inside, for one that
+    /// is held to a piece. Nothing holds it where nothing wears the picture.
+    pub(super) fn within(&self) -> Within {
+        match &self.skin {
+            _ if self.reading => Within::Reading,
+            Some(skin) => Within::Piece(skin.clone()),
+            None => Within::Anywhere,
         }
     }
 
@@ -636,7 +650,8 @@ impl Wrap {
         } else {
             None
         };
-        begin_on(app, hand, how, &skin.map, from)?;
+        let within = if app.pixels.one_piece { skin.cover(&[on.face])? } else { None };
+        begin_on(app, hand, how, &skin.map, from, within)?;
         if let Err(why) = app.picture_go(|d| d.stroke_on(&skin.map, on)) {
             app.picture_cancel();
             return Err(why);

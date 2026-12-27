@@ -338,6 +338,8 @@ pub struct Pixels {
     /// A stroke of paint sinks into the bumps of the material it is on too
     /// ([`super::picture_press`]).
     pub press: bool,
+    /// A stroke stays inside the piece of the wrap it began in.
+    pub one_piece: bool,
 }
 
 impl Default for Pixels {
@@ -370,6 +372,7 @@ impl Default for Pixels {
             levels: BTreeMap::new(),
             levels_seen: None,
             press: false,
+            one_piece: false,
         }
     }
 }
@@ -1012,6 +1015,11 @@ impl App {
     /// Starts a stroke of `paint` in the picture in front. It is one step
     /// when it ends ([`App::picture_end`]).
     pub fn picture_begin(&mut self, paint: &Paint) -> Result<(), String> {
+        self.picture_begin_in(paint, None)
+    }
+
+    /// [`App::picture_begin`] for a stroke that stays inside `within`.
+    pub fn picture_begin_in(&mut self, paint: &Paint, within: Option<Mask>) -> Result<(), String> {
         let base = self.pixels_doc()?.layers().first().map(|n| n.id);
         if self.textures.stroke.is_some() {
             return Err("a stroke is being painted: finish it first".into());
@@ -1026,6 +1034,7 @@ impl App {
         let at = self.pixels.at;
         let sinks = paint.target == Target::Pixels && paint.ink == Ink::Colour && self.picture_sinks();
         let doc = self.pixels_doc()?.picture_mut();
+        doc.hold_stroke(within);
         doc.begin_stroke(paint).map_err(|e| e.to_string())?;
         if sinks {
             doc.keep_cover();
@@ -1127,6 +1136,11 @@ impl App {
     /// layer. Answers the pixels changed (the picker answers 0 and sets the
     /// brush colour).
     pub fn pixels_pen(&mut self, pen: Pen, points: &[[f32; 2]]) -> Result<usize, String> {
+        self.pixels_pen_in(pen, points, None)
+    }
+
+    /// [`App::pixels_pen`], a stroke of which stays inside `within`.
+    pub fn pixels_pen_in(&mut self, pen: Pen, points: &[[f32; 2]], within: Option<Mask>) -> Result<usize, String> {
         self.pixels_follow();
         let (active, brush, tol) = (self.pixels.active, self.pixels.brush, self.pixels.tolerance);
         let of_copy = self.pixels.copy > 0;
@@ -1139,21 +1153,24 @@ impl App {
             _ => active,
         };
         let texel = |p: [f32; 2]| [p[0].max(0.0) as u32, p[1].max(0.0) as u32];
-        let n = match pen {
+        d.picture_mut().hold_stroke(within);
+        let done = match pen {
             Pen::Brush => {
                 if sinks {
                     d.picture_mut().keep_cover();
                 }
-                d.stroke(active, Tool::Brush, &brush, points)?
+                d.stroke(active, Tool::Brush, &brush, points)
             }
-            Pen::Erase => d.stroke(active, Tool::Erase, &brush, points)?,
-            Pen::Fill => d.fill(active, texel(first), brush.color, tol)?,
-            Pen::Picker => {
-                let c = d.pick(texel(first))?;
+            Pen::Erase => d.stroke(active, Tool::Erase, &brush, points),
+            Pen::Fill => d.fill(active, texel(first), brush.color, tol),
+            Pen::Picker => d.pick(texel(first)).map(|c| {
                 self.pixels.brush.color = c;
                 0
-            }
+            }),
         };
+        // One that never began leaves nothing for the next to stay inside.
+        self.pixels_doc()?.picture_mut().hold_stroke(None);
+        let n = done?;
         if pen != Pen::Picker {
             self.pixels.active = active;
         }
