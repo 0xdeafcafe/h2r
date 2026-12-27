@@ -119,6 +119,7 @@ pub(crate) use map_facts::placed_now;
 pub mod map_pack;
 pub mod map_text;
 pub mod draft_journal;
+pub(crate) mod localized_strings;
 pub mod string_drafts;
 pub mod pending_edits;
 pub mod changes;

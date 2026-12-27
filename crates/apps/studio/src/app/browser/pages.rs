@@ -82,20 +82,17 @@ impl Tabs {
 
 /// Why the browser does not open link page `page`, if it does not.
 fn page_off(page: LinkPage) -> Option<String> {
-    match page {
-        LinkPage::Home | LinkPage::Guide | LinkPage::Games | LinkPage::Shortcuts | LinkPage::Settings | LinkPage::Packages | LinkPage::History | LinkPage::NewPicture | LinkPage::Fonts | LinkPage::Pose => None,
-        other => Some(match gated::of_page(other) {
-            Some(row) => format!("{} is not in the browser: {}", other.title(), row.why),
-            None => format!("{} is not in the browser: open it in h2studio", other.title()),
-        }),
+    if let Some(row) = gated::of_page(page) {
+        return Some(format!("{} is not in the browser: {}", page.title(), row.why));
     }
+    (page == LinkPage::Kit).then(|| format!("{} is not in the browser: open it in h2studio", page.title()))
 }
 
 /// Whether the page has the editor of the kind of tag `group` is.
 pub fn kind_here(group: map::FourCC) -> bool {
     let effect = matches!(&group.0, b"effe" | b"prt3" | b"deca" | b"lens" | b"ligh");
     let flat = cfg!(feature = "web-screens") && matches!(&group.0, b"nhdt" | b"hudg" | b"wgit" | b"wgtz" | b"wigl" | b"skin");
-    effect || flat || group == super::shader::SHAD || matches!(&group.0, b"hlmt" | b"mode" | b"bipd" | b"vehi" | b"weap" | b"bitm" | b"jmad" | b"snd!")
+    effect || flat || group == super::shader::SHAD || matches!(&group.0, b"hlmt" | b"mode" | b"bipd" | b"vehi" | b"weap" | b"bitm" | b"jmad" | b"snd!" | b"unic")
 }
 
 /// The tab a link that is no tag of the open map shows in: a screen of ours,

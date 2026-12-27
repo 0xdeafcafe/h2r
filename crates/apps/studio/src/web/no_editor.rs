@@ -334,6 +334,20 @@ impl Editor {
 
     pub fn match_came(&mut self, _name: &str, _bytes: &[u8]) {}
 
+    pub fn show_strings(&mut self) {}
+
+    pub fn strings_in_front(&self) -> bool {
+        false
+    }
+
+    pub fn strings_can_save(&self) -> bool {
+        false
+    }
+
+    pub fn save_strings(&mut self) -> bool {
+        false
+    }
+
     pub fn show_fonts(&mut self) {}
 
     pub fn font_in_front(&self) -> bool {

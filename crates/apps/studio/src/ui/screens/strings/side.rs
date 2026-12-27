@@ -142,7 +142,7 @@ impl Strings {
                 self.field.said = glyph_set::from_tokens(&self.field.typed);
                 let said = Some(self.field.said.clone()).filter(|said| *said != picked.text);
                 cx.app.string_drafts.typed(&key, said, &picked.text, &picked.name);
-                cx.app.menus.words_last = true;
+                super::draft_changed(cx.app);
             }
             if let Some(why) = over {
                 says(ui, Level::Error, &why);
@@ -221,7 +221,7 @@ impl Strings {
                     let hit = row.selected(on, cx.focused).show(ui);
                     if hit.trail {
                         cx.app.string_drafts.put_back(&key, line.map(|l| l.text.as_str()), name);
-                        cx.app.menus.words_last = true;
+                        super::draft_changed(cx.app);
                     } else if here && (hit.clicked || hit.opened) {
                         go = Some(key);
                     }
@@ -236,7 +236,7 @@ impl Strings {
                     Some(0) => save = Some(group.filter()),
                     Some(_) => {
                         cx.app.string_drafts.discard(&group.filter());
-                        cx.app.menus.words_last = true;
+                        super::draft_changed(cx.app);
                     }
                     None => {}
                 }
