@@ -135,8 +135,8 @@ Without `--act` only these are made (`proto::studio_refusal`):
 `profile.counters`, `host.memory` (without `report`), `settings.list`, `render.head.current`,
 `vr.headset`, `vr.grip`, `vr.hands`, `vr.body`, `vr.rig`,
 `vr.record.status`, `vr.recordings`, `vr.cull_snapshot`, `vr.scale`,
-`vr.tuning`, `vr.projection`, `vr.stream.status`, `vr.stream.metrics` and
-`vr.capture`. Anything else gets an error response and the session goes on.
+`vr.tuning`, `vr.projection`, `vr.stream.status`, `vr.stream.metrics`,
+`vr.stream.frames` and `vr.capture`. Anything else gets an error response and the session goes on.
 `session.subscribe`, `live.subscribe` and `render.picture.open` are streams
 and are refused with `--act` too. `session.methods` lists only what the
 session makes. Params are an object or absent.

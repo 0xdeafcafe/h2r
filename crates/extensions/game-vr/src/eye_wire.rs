@@ -314,6 +314,11 @@ pub fn ping(id: u32, server_ns: u64) -> Vec<u8> {
     out
 }
 
+/// A ping's id and the Mac's time in it.
+pub fn parse_ping(p: &[u8]) -> Option<(u32, u64)> {
+    (p.len() >= 16).then(|| (u32_at(p, 0), u64_at(p, 8)))
+}
+
 /// A message from the headset.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum FromApp {

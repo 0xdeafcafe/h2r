@@ -23,6 +23,8 @@ pub mod vr_grip;
 pub mod vr_tuning;
 pub mod head_audio;
 pub mod head_eyes;
+pub mod stand_in;
+pub mod stream_frames;
 pub mod stream_perf;
 pub mod render_record;
 pub mod eye_wire;

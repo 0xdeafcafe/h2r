@@ -40,6 +40,7 @@ mod vt;
 pub mod qoi;
 
 use crate::render_record::Codec;
+use agent_proto_vr::VrFrameEnd;
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -372,9 +373,15 @@ pub fn default_mbps_at(percent: u32) -> u32 {
     (DEFAULT_IMMERSIVE_MBPS * percent * percent / (frame_types::vr_resolution::DEFAULT * frame_types::vr_resolution::DEFAULT)).clamp(MIN_DEFAULT_MBPS, MAX_DEFAULT_MBPS)
 }
 
-/// The default rate for the VR Resolution in force.
-pub fn default_mbps() -> u32 {
+/// The rate the VR Resolution in force asks for.
+pub fn rate_by_resolution() -> u32 {
     default_mbps_at(frame_types::vr_resolution::get())
+}
+
+/// The rate a stream starts at: the tuning's highest (`pacing.max_mbps`), or
+/// [`rate_by_resolution`] where it names none.
+pub fn default_mbps() -> u32 {
+    vr_tuning::get().pacing.target_mbps(rate_by_resolution())
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1000,7 +1007,14 @@ pub fn pose_received(entry: &Entry) -> Option<Instant> {
 
 pub fn sent(entry: &Entry) {
     crate::stream_perf::sent(entry.payload_len(), entry.key_picture);
+    crate::stream_frames::sent(entry.frame_id, entry.payload_len() as u64, entry.key_picture, entry.refresh);
     latency::sent(entry.frame_id);
+}
+
+/// `at` in milliseconds on the clock the stream's figures are told on.
+pub fn clock_ms(at: Instant) -> f64 {
+    let now = Instant::now();
+    START.elapsed().as_secs_f64() * 1e3 - now.saturating_duration_since(at).as_secs_f64() * 1e3
 }
 
 /// Where the time goes between the headset's pose and the first byte of
@@ -1175,6 +1189,7 @@ mod latency {
         if drawn.is_some_and(|drawn| pose_is_stale(pose, drawn)) {
             return;
         }
+        crate::stream_frames::begin(frame, pose_id, pose, drawn, read, fed);
         let mut stages = STAGES.lock().unwrap_or_else(|e| e.into_inner());
         if stages.len() >= IN_FLIGHT {
             stages.pop_front();
@@ -1193,6 +1208,8 @@ mod latency {
         if let Some(stage) = stages.iter_mut().rev().find(|s| s.frame == frame) {
             stage.submitted = Some(now);
         }
+        drop(stages);
+        crate::stream_frames::encoder_in(frame, now);
     }
 
     /// The frame's unit left the encoder.
@@ -1202,6 +1219,8 @@ mod latency {
         if let Some(stage) = stages.iter_mut().rev().find(|s| s.frame == frame) {
             stage.encoded = Some(now);
         }
+        drop(stages);
+        crate::stream_frames::encoded(frame, now);
     }
 
     /// The frame's unit is on the socket: the frame is done.
@@ -1567,6 +1586,7 @@ fn push_unit(bytes: Vec<u8>, codec: Codec, encoder_epoch: u64, meta: UnitMeta) {
         for entry in skipped {
             ring.bytes -= entry.payload_len();
             SKIPPED.fetch_add(1, Ordering::Relaxed);
+            crate::stream_frames::gone(entry.frame_id, VrFrameEnd::TooOld);
         }
     }
     while ring.bytes > CAP
@@ -1574,6 +1594,7 @@ fn push_unit(bytes: Vec<u8>, codec: Codec, encoder_epoch: u64, meta: UnitMeta) {
     {
         ring.bytes -= front.payload_len();
         DROPPED_RING.fetch_add(1, Ordering::Relaxed);
+        crate::stream_frames::gone(front.frame_id, VrFrameEnd::TooOld);
     }
     drop(ring);
     RING_ADDED.notify_one();
@@ -1876,8 +1897,9 @@ mod encoder {
             let replaced = slot.replace(job);
             super::INBOX_BYTES.store(bytes, Ordering::Relaxed);
             drop(slot);
-            if replaced.is_some() {
+            if let Some(old) = replaced {
                 super::REPLACED.fetch_add(1, Ordering::Relaxed);
+                crate::stream_frames::gone(old.record.frame_id, super::VrFrameEnd::Replaced);
             }
             self.arrived.notify_one();
         }

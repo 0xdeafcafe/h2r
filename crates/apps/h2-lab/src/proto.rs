@@ -968,6 +968,7 @@ const STUDIO_READS: &[&str] = &[
     agent_proto_vr::method::VR_TUNING,
     agent_proto_vr::method::VR_STREAM_STATUS,
     agent_proto_vr::method::VR_STREAM_METRICS,
+    agent_proto_vr::method::VR_STREAM_FRAMES,
     agent_proto_vr::method::VR_PROJECTION,
     agent_proto_vr::method::VR_CAPTURE,
     "render.head.current",
