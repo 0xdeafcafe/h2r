@@ -513,8 +513,8 @@ pub struct LaunchImage {
 }
 
 impl LaunchImage {
-    fn prepare(program: &Path, expect: &Identity) -> io::Result<Self> {
-        let lock = publication::check(program, expect, false)?;
+    fn prepare(program: &Path, expect: &Identity, wait: bool) -> io::Result<Self> {
+        let lock = publication::check(program, expect, wait)?;
         let launch = crate::play::running_copy::of(program)?;
         let verified = if launch == program {
             expect.clone()
@@ -562,7 +562,7 @@ pub fn run_from_build_copy() -> io::Result<bool> {
     }
     let meta = program.metadata()?;
     let expect = Identity::of(&meta).ok_or(io::ErrorKind::InvalidData)?;
-    LaunchImage::prepare(&program, &expect)?.start(std::env::args_os().skip(1))?;
+    LaunchImage::prepare(&program, &expect, false)?.start(std::env::args_os().skip(1))?;
     Ok(true)
 }
 
@@ -570,13 +570,7 @@ pub fn run_from_build_copy() -> io::Result<bool> {
 pub fn relaunch(restore: &Path) -> io::Result<()> {
     let program = program_path()?;
     let expect = Identity::read(&program).ok_or(io::ErrorKind::NotFound)?;
-    let lock = publication::check(&program, &expect, true)?;
-    let program = crate::play::running_copy::of(&program)?;
-    LaunchImage {
-        program,
-        _lock: lock,
-    }
-    .relaunch(restore)
+    LaunchImage::prepare(&program, &expect, true)?.relaunch(restore)
 }
 
 #[cfg(test)]

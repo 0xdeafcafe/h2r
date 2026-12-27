@@ -393,6 +393,7 @@ mod tests {
             zoom: 2.5,
             on: Some(([-4.0, -2.0, -1.0], [4.0, 6.0, 1.0])),
             moved: [0.8, 1.4, -0.3],
+            held: Some(Camera { target: [1.0, 2.0, 3.0], distance: 7.5, ..Camera::default() }),
         };
         let record = Record {
             model: Some(orbit.into()),
