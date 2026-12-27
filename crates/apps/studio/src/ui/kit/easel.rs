@@ -124,7 +124,7 @@ pub(crate) enum Mark<'a> {
     Ring { at: [f32; 2], across: f32, whole: f32 },
     /// The line round what is selected, by its edges.
     Dashes(&'a [[[f32; 2]; 2]]),
-    /// One line that is being drawn, over any picture.
+    /// The line a drag is drawing, over any picture.
     Line { from: [f32; 2], to: [f32; 2], ink: [f32; 4] },
     /// Lines one pixel of the screen wide, as round each piece of a model's
     /// skin.

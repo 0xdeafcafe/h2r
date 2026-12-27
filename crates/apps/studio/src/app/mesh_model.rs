@@ -1,6 +1,6 @@
 //! **Bring in a model** (docs/apps/studio/structure-import.md, "In Studio"):
 //! a mesh file as the model of a thing a package makes. The file is read and
-//! looked at first ([`App::read_mesh`]: its size, its up axis, what is
+//! looked at first ([`App::read_model_file`]: its size, its up axis, what is
 //! changed to make it a model), and then taken ([`App::bring_model`]) as one
 //! undo step.
 //!
@@ -27,7 +27,7 @@ use super::tag_doc::{Brought, BroughtMap, TagDoc};
 use super::{App, tag_api};
 
 /// The files a model is brought in from.
-pub(crate) const ENDINGS: &[&str] = structure_import::EXTENSIONS;
+pub(crate) const ENDINGS: &[&str] = &structure_import::EXTENSIONS;
 
 /// A map's bytes in the file or disc image that holds it.
 struct MapBytes {
@@ -155,7 +155,7 @@ impl App {
 
     /// The mesh file at `path` and the model it would be, taken as `take`
     /// says. An error is a file that does not read.
-    pub(crate) fn read_mesh(&self, path: &Path, take: &Take) -> Result<Reading, String> {
+    pub(crate) fn read_model_file(&self, path: &Path, take: &Take) -> Result<Reading, String> {
         let name = path.file_name().map_or_else(|| "model".into(), |n| n.to_string_lossy().into_owned());
         self.reading(&name, file::keep(path, take).map_err(|e| e.to_string())?)
     }
