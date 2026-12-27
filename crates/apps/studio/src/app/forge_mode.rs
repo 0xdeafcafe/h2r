@@ -166,6 +166,9 @@ pub fn method_refusal(method: &str) -> Option<&'static str> {
     if matches!(method, "volume.set" | "volume.add" | "volume.link_bsp" | "volume.remove") {
         return Some(HIDDEN[6].1);
     }
+    if method == "model.bumps.make" {
+        return Some(GEOMETRY);
+    }
     if matches!(method, "ground.build" | "ground.save") {
         return Some(HIDDEN[4].1);
     }

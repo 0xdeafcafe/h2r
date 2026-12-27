@@ -1,13 +1,15 @@
 //! One thing's parts, its looks and what damage does to it
 //! (docs/apps/studio/design/model.md): a vehicle, a weapon, a character, or
 //! a model by itself. The picture ([`picture`]) with a table under it, of
-//! the looks ([`looks`]) or of the damage ([`damage`]), or with a part's
-//! shape in hand ([`shape`]); what is picked at its right ([`side`]) and
-//! what it is made of at its left ([`tree`]).
+//! the looks ([`looks`]), of the damage ([`damage`]) or of what it bumps
+//! into things with ([`bumps`]), or with a part's shape in hand
+//! ([`shape`]); what is picked at its right ([`side`]) and what it is made
+//! of at its left ([`tree`]).
 //!
 //! What it shows is the app's (`app::model_view`), which `model.setup.*`
 //! and `model.damage.*` work on too. Every edit is one step of Undo.
 
+mod bumps;
 mod clips;
 mod damage;
 mod looks;
@@ -61,24 +63,26 @@ enum Bench {
     Looks,
     Damage,
     Shape,
+    Bumps,
 }
 
-const BENCHES: [(&str, &str); 3] = [
+const BENCHES: [(&str, &str); 4] = [
     ("Looks", "Which version of each part it wears, and what it carries. 1"),
     ("Damage", "How much each part holds, and what happens as it wears down. 2"),
     ("Shape", "The points, edges and faces of its parts. 3"),
+    ("Bumps", "What other things hit when they meet it, and what shots hit. 4"),
 ];
 
-/// A render model by itself has neither looks nor damage.
+/// A render model by itself has no looks or damage, and bumps into nothing.
 const PLAIN: [(&str, &str); 2] = [("Model", "The model as it is. 1"), BENCHES[2]];
 const PLAIN_BENCHES: [Bench; 2] = [Bench::Looks, Bench::Shape];
 
 impl Bench {
-    const ALL: [Self; 3] = [Self::Looks, Self::Damage, Self::Shape];
+    const ALL: [Self; 4] = [Self::Looks, Self::Damage, Self::Shape, Self::Bumps];
 
     /// The pane it works in.
     fn pane(self) -> &'static str {
-        ["looks", "damage", "wrap"][self as usize]
+        ["looks", "damage", "wrap", "bumps"][self as usize]
     }
 }
 
@@ -235,6 +239,7 @@ pub(in crate::ui) struct Model {
     looks: looks::Table,
     damage: damage::Table,
     shape: shape::Shape,
+    bumps: bumps::Bench,
     side: side::Side,
     tree: tree::Tree,
     clips: clips::Clips,
@@ -258,16 +263,18 @@ pub(super) fn free(ui: &Ui) -> bool {
 
 impl Model {
     fn bench(&self, app: &App) -> Bench {
-        match (app.model_view.state.shape, app.model_view.state.show_damage) {
-            (true, _) => Bench::Shape,
-            (_, true) => Bench::Damage,
+        let state = &app.model_view.state;
+        match (state.shape, state.bumps, state.show_damage) {
+            (true, ..) => Bench::Shape,
+            (_, true, _) => Bench::Bumps,
+            (.., true) => Bench::Damage,
             _ => Bench::Looks,
         }
     }
 
     fn go_to(&mut self, app: &mut App, bench: Bench) {
         let state = &mut app.model_view.state;
-        (state.shape, state.show_damage) = (bench == Bench::Shape, bench == Bench::Damage);
+        (state.shape, state.bumps, state.show_damage) = (bench == Bench::Shape, bench == Bench::Bumps, bench == Bench::Damage);
     }
 
     /// What is in front, read once a frame before any part draws.
@@ -305,6 +312,10 @@ impl Model {
             match bench {
                 Bench::Shape => self.shape.look(cx, f, &mut self.desk),
                 _ => self.shape.leave(cx.app),
+            }
+            match bench {
+                Bench::Bumps => self.bumps.look(cx, f),
+                _ => self.bumps.leave(),
             }
         }
         self.facts = Some((frame, facts.clone()));
@@ -345,8 +356,8 @@ impl Model {
         if shaping && io.key_shift() {
             return;
         }
-        for (key, bench) in [Key::Key1, Key::Key2, Key::Key3].into_iter().zip(Bench::ALL) {
-            if ui.is_key_pressed(key) && (bench != Bench::Damage || f.setup.target.hlmt.is_some()) {
+        for (key, bench) in [Key::Key1, Key::Key2, Key::Key3, Key::Key4].into_iter().zip(Bench::ALL) {
+            if ui.is_key_pressed(key) && (f.setup.target.hlmt.is_some() || PLAIN_BENCHES.contains(&bench)) {
                 self.go_to(cx.app, bench);
             }
         }
@@ -393,8 +404,10 @@ impl Model {
         if let Some(n) = Combo::new("model-look", tip, names.get(on).copied().unwrap_or("None"), LOOK_W).bar().off(none).choose(ui, &names, on) {
             self.desk.edit(cx.app, f, SetupEdit::Select(Some(n)));
         }
-        if bench == Bench::Damage {
-            return self.damage_tools(cx, f);
+        match bench {
+            Bench::Damage => return self.damage_tools(cx, f),
+            Bench::Bumps => return self.bumps.tools(cx, f, &mut self.desk),
+            _ => {}
         }
         bar::next(ui);
         let new = Button::new("model-new-look", "New from this", "Makes a look of what the picture shows, and waits for its name")
@@ -528,10 +541,10 @@ impl Screen for Model {
     fn panes(&self, app: &App) -> Vec<Pane> {
         let foot = |id, words, icon| Pane::new(id, words, icon, Place::Foot).size(TABLE_H);
         let mut panes = vec![Pane::new("model", "Model", Icon::Volume, Place::Left)];
-        // A render model alone has neither looks nor damage.
+        // A render model alone has none of them.
         let whole = tag::front(app).is_some_and(|(_, key)| key.group.0 != *b"mode");
         if whole {
-            panes.extend([foot("looks", "Looks", Icon::Star), foot("damage", "Damage", Icon::Effect)]);
+            panes.extend([foot("looks", "Looks", Icon::Star), foot("damage", "Damage", Icon::Effect), foot("bumps", "Bumps", Icon::Collide)]);
         }
         panes.extend([foot("wrap", "Wrap", Icon::Picture), foot("clips", "Clips", Icon::Film), foot("port", "Bring clips", Icon::Download)]);
         panes.push(Pane::new("properties", "Properties", Icon::Settings, Place::Right));
@@ -575,13 +588,22 @@ impl Screen for Model {
             "model" => self.tree.draw(cx, f, &mut self.desk, &mut self.view),
             "looks" => self.looks.draw(cx, f, &mut self.desk),
             "damage" => self.damage.draw(cx, f, &mut self.desk),
+            "bumps" => {
+                // Its table can stay open over another bench.
+                if self.bench(cx.app) != Bench::Bumps {
+                    self.bumps.look(cx, f);
+                }
+                self.bumps.table(cx, f, &mut self.desk);
+            }
             "wrap" => self.shape.wrapped(cx),
             "clips" => self.clips.draw(cx, f),
             "port" => self.port.draw(cx, f),
             _ => {
                 let bench = self.bench(cx.app);
-                if bench == Bench::Shape {
-                    return self.shape.side(cx, f, &mut self.desk);
+                match bench {
+                    Bench::Shape => return self.shape.side(cx, f, &mut self.desk),
+                    Bench::Bumps => return self.bumps.side(cx, &mut self.desk),
+                    _ => {}
                 }
                 if let Some(bench) = self.side.draw(cx, f, &mut self.desk, &mut self.view, bench) {
                     self.go_to(cx.app, bench);
@@ -637,7 +659,7 @@ impl Screen for Model {
             Ok(f) => {
                 self.keys(cx, f);
                 let bench = self.bench(cx.app);
-                self.view.draw(cx, f, &mut self.desk, &mut self.shape, bench);
+                self.view.draw(cx, f, &mut self.desk, &mut self.shape, &mut self.bumps, bench);
             }
             Err(why) => picture::unread(cx, why),
         }
@@ -650,6 +672,7 @@ impl Screen for Model {
         let bench = self.bench(app);
         match (&f.plan, &f.hurt, f.look()) {
             _ if bench == Bench::Shape => self.shape.cells(f, &mut cells),
+            _ if bench == Bench::Bumps => self.bumps.cells(&mut cells),
             (Some(plan), Some(hurt), _) if bench == Bench::Damage && plan.health > 0.0 => {
                 let words = format!("{} of {} left", tidy(plan.health * hurt.whole), tidy(plan.health));
                 cells.push(Cell { id: "left", words, does: "What the thing in the picture has left of its health", acts: false });
@@ -668,6 +691,7 @@ impl Screen for Model {
             Bench::Damage => self.damage.hint(part),
             Bench::Looks => "Click a cell to pick what the look wears there. Drag over several to change them together.".to_owned(),
             Bench::Shape => self.shape.hint(),
+            Bench::Bumps => self.bumps.hint(),
         };
         Status { hint, cells }
     }
@@ -687,7 +711,7 @@ mod tests {
 
     #[test]
     fn each_bench_has_its_words_and_its_pane() {
-        assert_eq!(Bench::ALL.map(Bench::pane), ["looks", "damage", "wrap"]);
+        assert_eq!(Bench::ALL.map(Bench::pane), ["looks", "damage", "wrap", "bumps"]);
         for (n, bench) in Bench::ALL.into_iter().enumerate() {
             assert_eq!(bench as usize, n);
         }

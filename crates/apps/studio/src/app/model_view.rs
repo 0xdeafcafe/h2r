@@ -51,6 +51,7 @@ use super::tag_doc::{BlockOp, TagDoc};
 use super::tag_structure::{self, Command, Op};
 use super::{App, tag_api};
 
+pub(crate) mod bumps;
 pub mod fitted;
 pub mod looks;
 pub mod own_health;
@@ -228,6 +229,9 @@ pub struct ViewState {
     pub trying: Option<(String, Option<String>)>,
     /// The shape of its parts is worked on ([`shape`]): it stands at rest.
     pub shape: bool,
+    /// What it bumps into things with is worked on ([`bumps`]): it stands
+    /// at rest.
+    pub bumps: bool,
     /// The section drawn in place of another: a copy that is seen from
     /// further away, where the near one is (near, far).
     pub far: Option<(usize, usize)>,
@@ -255,6 +259,7 @@ impl Default for ViewState {
             show_damage: false,
             trying: None,
             shape: false,
+            bumps: false,
             far: None,
         }
     }
@@ -529,6 +534,7 @@ pub struct ModelView {
     /// The blows played on that plan.
     hurt: Option<(Arc<Plan>, Vec<Blow>, Arc<Hurt>)>,
     shaping: shape::Shaping,
+    bumps: bumps::Kept,
 }
 
 /// What the picture says while it shows geometry that is not saved.
@@ -1014,7 +1020,7 @@ impl App {
         let setup = self.model_setup(tag)?;
         let piece = self.model_view_piece(&setup.picks())?;
         let mut state = self.model_view.state.clone();
-        if state.shape {
+        if state.shape || state.bumps {
             // Its points are where they are at rest.
             (state.animation, state.overlay) = (None, None);
         }

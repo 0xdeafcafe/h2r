@@ -12,6 +12,7 @@ use map::TagId;
 use scenario_edit::geometry::Camera;
 
 use super::parts::{short, thousands, tidy};
+use super::bumps;
 use super::shape::{Eye, Shape};
 use super::{Bench, Desk, Facts};
 use crate::app::map_pack::Picture;
@@ -176,7 +177,7 @@ fn made_of(cx: &Cx<'_, '_>, f: &Facts, state: &ViewState, size: [u32; 2]) -> Str
         state.shading,
         state.orbit,
         state.root_motion,
-    ) + &format!("|{}|{:?}", state.shape, state.far)
+    ) + &format!("|{}|{}|{:?}", state.shape, state.bumps, state.far)
 }
 
 impl View {
@@ -237,7 +238,7 @@ impl View {
         }));
     }
 
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, shape: &mut Shape, bench: Bench) {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, shape: &mut Shape, bumps: &mut bumps::Bench, bench: Bench) {
         let ui = cx.ui;
         let room = cx.room;
         let corner = ui.cursor_screen_pos();
@@ -255,14 +256,16 @@ impl View {
         let does = match bench {
             Bench::Shape => "Click to pick, drag round what to pick. Alt and drag turns the picture, scroll goes nearer",
             Bench::Damage => "Click a part to hit it, Shift and click to mend it. Drag to turn it, scroll to go nearer",
+            Bench::Bumps => "Click a line to pick what it is of. Drag to turn it, scroll to go nearer",
             _ => "Click a part to pick it. Drag to turn it, scroll to go nearer",
         };
         let tip = Tip::new("The model", does);
         let hit = Stage { id: "model-picture", tip, picture, icon: Icon::Volume, words: &why, busy: false }.show(ui, room);
         if hit.moved() {
-            let orbit = &mut cx.app.model_view.state.orbit;
             // A drag is the tool's while there is one in hand.
-            if !shaping || shape.turns() {
+            let turns = if shaping { shape.turns() } else { !bumps.holds() };
+            let orbit = &mut cx.app.model_view.state.orbit;
+            if turns {
                 orbit.yaw -= hit.turn[0];
                 orbit.pitch = (orbit.pitch + hit.turn[1]).clamp(-1.5, 1.5);
             }
@@ -297,6 +300,15 @@ impl View {
                 }
                 count(ui, &over, &drawn.posed);
             }
+            return end_at(ui, [corner[0], corner[1] + room[1]]);
+        }
+        if bench == Bench::Bumps {
+            if cx.app.model_view.state.bones {
+                let (camera, aspect) = (&drawn.camera, drawn.aspect);
+                over.bones(&model_view::bones(&drawn.posed, camera, aspect), &model_view::joints(&drawn.posed, camera, aspect));
+            }
+            let eye = Eye { camera: drawn.camera, aspect: drawn.aspect, corner, room, bounds: drawn.posed.bounds };
+            bumps.draw(cx, desk, &eye, &drawn.posed.nodes, &hit, &over);
             return end_at(ui, [corner[0], corner[1] + room[1]]);
         }
         if let Some(at) = hit.at {

@@ -238,7 +238,9 @@ fn plus(a: Point, b: Point) -> Point {
     std::array::from_fn(|i| a[i] + b[i])
 }
 
-fn used_by_mopp(model: &PhysicsModel, kind: ShapeType, index: usize) -> bool {
+/// Shape `index` of `kind` is under a MOPP, which is compiled against its
+/// children: it can't be edited in place.
+pub fn used_by_mopp(model: &PhysicsModel, kind: ShapeType, index: usize) -> bool {
     let mut pending: Vec<_> = model.mopps.iter().map(|mopp| mopp.child).collect();
     let mut seen = std::collections::HashSet::new();
     while let Some(shape) = pending.pop() {

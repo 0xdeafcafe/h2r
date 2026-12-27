@@ -25,7 +25,7 @@ use crate::viewport::mesh_tool::imgui_key;
 /// A drag shorter than this, in points, is a click.
 const SLACK: f32 = 4.0;
 /// How long the arms are and how wide the rings, in points.
-const ARM: f32 = 70.0;
+pub(in crate::ui::screens::model) const ARM: f32 = 70.0;
 const RING: f32 = 60.0;
 const ROUND: usize = 48;
 /// A point nearer to the pointer than this is measured from exactly.
@@ -74,7 +74,7 @@ pub(in crate::ui::screens::model) struct Eye {
 
 impl Eye {
     /// Where `p` is in the picture, 0 to 1 from the top left.
-    fn at(&self, p: Vec3) -> Option<[f32; 2]> {
+    pub(in crate::ui::screens::model) fn at(&self, p: Vec3) -> Option<[f32; 2]> {
         self.camera.project(p, self.aspect)
     }
 
@@ -93,7 +93,7 @@ impl Eye {
     }
 
     /// The plane a drag goes in, as far away as `pivot`.
-    fn view(&self, pivot: Vec3) -> ModalView {
+    pub(in crate::ui::screens::model) fn view(&self, pivot: Vec3) -> ModalView {
         let [f, right, up] = self.camera.basis();
         let depth = math::dot(math::sub(pivot, self.camera.eye()), f).max(0.01);
         let units_per_px = 2.0 * depth * (self.camera.fov_y * 0.5).tan() / self.room[1].max(1.0);
@@ -103,15 +103,20 @@ impl Eye {
     /// The same for a drag that goes along axis `k` only, however it lies in
     /// the picture. `None` for one that points at the eye.
     fn along(&self, pivot: Vec3, k: usize) -> Option<ModalView> {
+        self.along_line(pivot, axis(k))
+    }
+
+    /// The same along `line`, one unit long.
+    pub(in crate::ui::screens::model) fn along_line(&self, pivot: Vec3, line: Vec3) -> Option<ModalView> {
         let view = self.view(pivot);
         let long = view.units_per_px * ARM;
-        let (a, b) = (self.point(pivot)?, self.point(math::add(pivot, math::scale(axis(k), long)))?);
+        let (a, b) = (self.point(pivot)?, self.point(math::add(pivot, math::scale(line, long)))?);
         let d = [0, 1].map(|i| (b[i] - a[i]) / long);
         let l2 = d[0] * d[0] + d[1] * d[1];
         // An arm shorter than a few points can't be drawn along.
         (l2.sqrt() * long > 4.0).then(|| ModalView {
-            right: math::scale(axis(k), d[0] / l2),
-            up: math::scale(axis(k), -d[1] / l2),
+            right: math::scale(line, d[0] / l2),
+            up: math::scale(line, -d[1] / l2),
             toward: view.toward,
             units_per_px: 1.0,
         })

@@ -1,10 +1,10 @@
 # Model
 
 Status: Partly built, in the desktop window. One thing's parts, its looks, what
-damage does to it, its shape and what it bumps into. Looks, Damage, Shape, the
-clips and bringing clips are built. Bumps and the empty states are not built.
-Code: `crates/apps/studio/src/ui/screens/model/` (`Model`), `crates/apps/studio/src/app/model_view.rs` (`App::model_setup_edit`), `crates/apps/studio/src/app/model_view/own_health.rs`, `crates/apps/studio/src/app/model_view/shape.rs` (`App::sync_shape`), `crates/apps/studio/src/app/model_damage.rs`.
-Tests: `ui::screens::model`, `app::model_view`, `app::model_damage`, `api::anim::own_health_tests`.
+damage does to it, its shape and what it bumps into. Looks, Damage, Shape,
+Bumps, the clips and bringing clips are built. The empty states are not built.
+Code: `crates/apps/studio/src/ui/screens/model/` (`Model`), `crates/apps/studio/src/app/model_view.rs` (`App::model_setup_edit`), `crates/apps/studio/src/app/model_view/own_health.rs`, `crates/apps/studio/src/app/model_view/shape.rs` (`App::sync_shape`), `crates/apps/studio/src/app/model_view/bumps.rs` (`App::model_bumps`), `crates/apps/studio/src/app/model_damage.rs`.
+Tests: `ui::screens::model`, `app::model_view`, `app::model_damage`, `api::anim::own_health_tests`, `api::anim::bumps_tests`.
 Switch: none.
 
 ```text
@@ -155,9 +155,31 @@ last shape that could.
 
 ## Bumps
 
-What other things hit, drawn over the model in its own colour: boxes, balls,
-pills and shapes for how it moves, and a skin for shots. Each has a material and
-the bone it follows. **Make from the shape** builds the skin.
+What other things hit, drawn over the model at rest: balls, pills, boxes and
+shapes for how it moves in one colour, and a skin for shots in another. Each
+has a material and the bone it follows. It is what the look in the picture has,
+so a version that is not worn is not there.
+
+| To | Do |
+|---|---|
+| Pick one | Click its lines, or its row in **Bumps** at the foot |
+| Move one it moves by | Drag an arm. Escape puts it back |
+| Size one | **Across**, **Size**, **From**, **To** or **Bigger** in Properties |
+| Say what it is made of | **Made of** in Properties. A skin's goes on all of it |
+| Hang it on another bone | **Follows**. Every shape of the same body goes with it |
+| Hide either kind | **How it moves** and **What shots hit** in the bar |
+| Make the skin again | **Make from the shape**. **Faces** is the most each part has |
+
+**Make from the shape** fills the skins the model has. What is drawn on a bone
+without one goes to the nearest bone over it that has one, and a skin with
+nothing drawn on it stays as it was. What each is made of stays. It is one step
+of Undo.
+
+| Stays as it was made | Why |
+|---|---|
+| The size and place of a packed shape | It is found through a table that is not made again |
+| What a body weighs, and how it tips | They are not worked out from its shapes |
+| How many shapes and skins there are | None is added or taken away |
 
 ## Keyboard
 
@@ -200,7 +222,7 @@ In Shape:
 ## Calls
 
 `model.parts`, `model.read`, `model.setup.read`, `model.setup.set`,
-`model.damage.read`, `model.damage.set`, `model.damage.hit`, `model.look.own_health`, `model.look.users`, `model.attachments`, `model.colors`, `model.check`,
+`model.damage.read`, `model.damage.set`, `model.damage.hit`, `model.look.own_health`, `model.look.users`, `model.bumps.read`, `model.bumps.make`, `model.attachments`, `model.colors`, `model.check`,
 `model.render`, `model.physics.shapes`, `model.physics.set`,
 `model.collision_from_render`, `mesh.open`, `mesh.mode`, `mesh.select`,
 `mesh.op`, `mesh.transform`, `mesh.stats`, `mesh.save`, `tag.set`,
