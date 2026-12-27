@@ -569,8 +569,8 @@ team: the colours a team gives it are worked out by its material.
 | Up, Down in the list | Picks the next, with Shift one more, with Option moves the picked |
 | S, O | Snap, Outlines |
 | M, L | Measure, Layers apart |
-| 1 to 4 | How many players |
-| A, G, I | All sizes, Safe area, String IDs |
+| 1 to 4 | How many players, in its panes too |
+| A, G, I | All sizes, Safe area, String IDs, in its panes too |
 | P, Space | Plays the menu, plays the moment |
 | B, held | Shows it as it was before |
 | F, 0 | Fits the picture, its own size |

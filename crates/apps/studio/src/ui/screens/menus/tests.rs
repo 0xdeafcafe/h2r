@@ -111,7 +111,7 @@ fn a_search_with_nothing_offers_the_way_back() {
 fn the_size_and_the_words_are_kept_from_one_screen_to_the_next() {
     page(|h, app| {
         press(h, app, "screen-menus>##menus-size", Button::Left);
-        press(h, app, "###menus-size-21:9", Button::Left);
+        press(h, app, "###menu-menus-size-21:9", Button::Left);
         assert_eq!(app.menus.size, Size::Wide);
         press(h, app, "screen-menus>##menus-ids-1", Button::Left);
         assert!(app.menus.ids);

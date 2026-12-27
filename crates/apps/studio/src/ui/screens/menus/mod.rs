@@ -387,7 +387,7 @@ impl Screen for Menus {
         if cx.app.menus.walk.on {
             walk::presses(cx, free);
         } else if free {
-            preview::keys(ui, cx);
+            preview::keys(ui, cx, true);
             timeline::keys(ui, cx, front.as_ref());
         }
         match cx.app.menus_view() {
@@ -445,6 +445,11 @@ impl Screen for Menus {
 
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         self.ready(cx);
+        // The tables at the foot have keys of their own.
+        let looks = !matches!(id, STRINGS | MOVING | "string" | "unsaved");
+        if looks && cx.focused && !cx.app.menus.walk.on && model::free(cx.ui) {
+            preview::keys(cx.ui, cx, false);
+        }
         match id {
             TREE => {
                 let alone = hud::alone(cx.app, cx.page);

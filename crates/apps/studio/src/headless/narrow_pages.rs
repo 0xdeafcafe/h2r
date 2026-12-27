@@ -148,7 +148,12 @@ fn every_open_page_is_named_on_the_strip_or_in_its_list() {
         }
         // The running game's pages are one tab, on the last one opened.
         let open = |link: &LinkPage| !link.of_the_game() || *link == LinkPage::Objects;
-        let names: Vec<_> = LinkPage::ALL.into_iter().filter(open).map(|link| (link, app.page_title(crate::app::shell::Page::Link(link)))).collect();
+        // The menus, the HUDs and their words are one tab, by one name.
+        let name = |link: LinkPage| {
+            let page = crate::app::shell::Page::Link(link);
+            if app.of_menus(page) { "Menus and HUD".to_owned() } else { app.page_title(page) }
+        };
+        let names: Vec<_> = LinkPage::ALL.into_iter().filter(open).map(|link| (link, name(link))).collect();
         checked(&mut h, &mut app, "strip", &["##document-tabs"], |h| {
             for (link, name) in &names {
                 let id = format!("###page-{}", link.key());

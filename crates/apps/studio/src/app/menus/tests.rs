@@ -103,3 +103,26 @@ fn every_screen_of_ours_is_in_one_place() {
     assert_eq!(names.len(), count);
     assert!(all.windows(2).all(|two| two[0].0 < two[1].0), "in the order a player comes to them");
 }
+
+/// The first screen drawn beside the table of strings opens the menus'
+/// document, and what is typed in the table is taken back on either page.
+#[cfg(feature = "native")]
+#[test]
+fn the_strings_stay_the_page_when_a_screen_is_picked_and_undo_has_their_words() {
+    use crate::app::string_drafts::DraftKey;
+    let mut app = App::new();
+    app.ui_screens.edit.ours.set_checkout(None);
+    app.open_page("strings").unwrap();
+    app.dispatch(Action::Menus(MenusAction::Pick(Front::Ours(OURS.to_owned()))));
+    assert_eq!(app.front_page(), Page::Link(LinkPage::Strings));
+    let typed = |app: &mut App| {
+        let key = DraftKey { map: "tiny".into(), language: "en".into(), id: "0x01".into(), package: "mine".into() };
+        app.string_drafts.set(key, "Hi".into());
+        app.dispatch(Action::Undo);
+        assert!(app.string_drafts.is_empty(), "{:?}", app.front_page());
+    };
+    typed(&mut app);
+    app.open_page("ui").unwrap();
+    assert_eq!(app.front_page(), Page::Doc(Doc::Ui));
+    typed(&mut app);
+}
