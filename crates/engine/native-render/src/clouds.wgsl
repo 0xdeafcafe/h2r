@@ -278,11 +278,23 @@ const PAINT_GRAIN_SPAN: f32 = 4.0;
 // The edge noise (the detail again, `cp.shape2.w` of its size) at
 // EDGE_OFFSET of a tile, so its strands are not the detail's.
 const EDGE_OFFSET: vec3f = vec3f(0.29, 0.53, 0.81);
-// The cirrus: the broad field that places its sheets is the weather map at
-// CIRRUS_BROAD of the cirrus's frequency; its streaks are the detail's
-// fibres; the most of the sky a full cirrus hides is CIRRUS_ALPHA.
+// The cirrus: its sheets are the weather map's broad field at CIRRUS_BROAD
+// of the cirrus's frequency. The map's two smooth fields bend its streaks by
+// CIRRUS_BEND of a tile and the shape's billows hook them by CIRRUS_HOOK.
+// Bands of the shape from CIRRUS_LOW up to CIRRUS_HIGH hold the strands,
+// two sets of the detail's fibres that cross at a slant, up to
+// CIRRUS_STRANDS deep, over a veil CIRRUS_VEIL deep. It hides at most
+// CIRRUS_ALPHA of the sky, and gives back CIRRUS_SUN of the sun's light
+// whichever way it is seen: ice is white.
 const CIRRUS_BROAD: f32 = 0.25;
-const CIRRUS_ALPHA: f32 = 0.7;
+const CIRRUS_BEND: f32 = 0.2;
+const CIRRUS_HOOK: f32 = 0.1;
+const CIRRUS_LOW: f32 = 0.24;
+const CIRRUS_HIGH: f32 = 0.7;
+const CIRRUS_VEIL: f32 = 0.2;
+const CIRRUS_STRANDS: f32 = 7.0;
+const CIRRUS_ALPHA: f32 = 0.85;
+const CIRRUS_SUN: f32 = 1.3;
 // The shafts: SHAFT_TAPS taps from the texel SHAFT_SPAN of the way to the
 // sun, each SHAFT_DECAY of the last; a clear sky texel's light falls off
 // from the sun as `cos^SHAFT_FOCUS`; SHAFT_GAIN of the mean is the result.
@@ -1407,10 +1419,11 @@ struct Cirrus {
 // before `stop` (the scene's surface). Its sheets are the weather map's
 // broad field at CIRRUS_BROAD of its frequency, about the item's `cirrus`
 // share of the sky; its streaks are the detail's fibres drawn out
-// `cirrus_stretch` times along the wind. Lit as a thin cloud: the sun
-// through the phase (bright towards the sun) and the sky's light about it
-// (`sky_light_at`), hazed and faded at the horizon as the layer is. It reaches twice the march's
-// reach, being higher.
+// `cirrus_stretch` times along the wind, bent and hooked by the broader
+// noises. Lit as a thin cloud: the sun evenly and through the phase (bright
+// towards the sun) and the sky's light about it (`sky_light_at`), hazed and
+// faded at the horizon as the layer is. It reaches twice the march's reach,
+// being higher.
 fn cirrus(d: vec3f, stop: f32) -> Cirrus {
     let none = Cirrus(vec3f(0.0), 0.0, FAR);
     let amount = cp.cirrus.x;
@@ -1433,28 +1446,30 @@ fn cirrus(d: vec3f, stop: f32) -> Cirrus {
         return none;
     }
     let q = along_wind(w.xy + cp.wind.xy * 3.0, cp.cirrus.w) * cp.cirrus.z;
-    let broad = textureSampleLevel(weather_tex, tile_smp, q * CIRRUS_BROAD + vec2f(0.61, 0.27), 0.0).a;
-    let sheet = smoothstep(1.0 - amount, min(1.0 - amount + 0.4, 1.0), broad);
+    let broad = textureSampleLevel(weather_tex, tile_smp, q * CIRRUS_BROAD + vec2f(0.61, 0.27), 0.0);
+    let sheet = smoothstep(1.0 - amount, min(1.0 - amount + 0.45, 1.0), broad.a);
     if sheet <= 0.0 {
         return none;
     }
-    // Bands: the shape's Perlin-Worley in one slice, drawn out further
-    // along the wind; fibres in them: the detail's finer octaves, curled
-    // by the bands.
     let foot = dist * cone();
-    let band_at = q;
-    let a = textureSampleLevel(shape_tex, tile_smp, vec3f(band_at, 0.37), lod_of(foot, cp.cirrus.z * 2.0, f32(textureDimensions(shape_tex).x)));
-    let fibre_at = vec2f(q.x * 2.0, q.y * 6.0) + vec2f(a.g - 0.5, a.b - 0.5) * 0.6;
-    let b = textureSampleLevel(detail_tex, tile_smp, vec3f(fibre_at, 0.71), lod_of(foot, cp.cirrus.z * 10.0, f32(textureDimensions(detail_tex).x)));
-    let bands = smoothstep(0.35, 0.75, a.r);
-    let streak = bands * mix(0.5, 1.0, smoothstep(0.3, 0.8, b.g * 0.5 + b.a * 0.5));
-    var alpha = CIRRUS_ALPHA * sheet * streak * fade;
+    let bent = vec2f(q.x, q.y + (broad.b + broad.g - 1.0) * CIRRUS_BEND);
+    let a = textureSampleLevel(shape_tex, tile_smp, vec3f(bent * vec2f(1.7, 1.3), 0.37), lod_of(foot, cp.cirrus.z * 2.0, f32(textureDimensions(shape_tex).x)));
+    let hook = vec2f(0.0, (a.g - 0.5 + (a.b - 0.5) * 0.4) * CIRRUS_HOOK);
+    // The broad strands, then the fine ones across them.
+    let fine_lod = lod_of(foot, cp.cirrus.z * 11.0, f32(textureDimensions(detail_tex).x));
+    let wide = textureSampleLevel(detail_tex, tile_smp, vec3f(bent * vec2f(1.3, 3.0) + hook * 3.0, 0.71), max(fine_lod - 1.5, 0.0));
+    let slant = vec2f(bent.x * 1.1 + bent.y * 0.5, bent.y * 11.0 - bent.x * 0.9);
+    let fine = textureSampleLevel(detail_tex, tile_smp, vec3f(slant + hook * 11.0, 0.23), fine_lod);
+    let bands = smoothstep(CIRRUS_LOW, CIRRUS_HIGH, a.r * 0.6 + wide.r * 0.4);
+    let strands = smoothstep(0.25, 0.85, wide.b * 0.4 + fine.g * 0.25 + fine.a * 0.35);
+    let deep = sheet * (CIRRUS_VEIL * sheet + bands * (0.25 + CIRRUS_STRANDS * strands * strands));
+    var alpha = CIRRUS_ALPHA * (1.0 - exp(-deep)) * fade;
     if alpha <= 1e-4 {
         return none;
     }
     let cos_sun = dot(dir, to_sun());
     let sky_lit = sky_light_at(dir);
-    let light = sun_colour() * phase_k(cos_sun, 0.7, cp.light2.w) + sky_lit + ground_light_at(dir) * 0.2;
+    let light = sun_colour() * (CIRRUS_SUN + phase_k(cos_sun, 0.7, cp.light2.w)) + sky_lit + ground_light_at(dir) * 0.2;
     // One octave: a thin sheet scatters the sun's light once.
     let white = white_of(luma_of(sun_colour()), luma_of(sky_lit), 0.0);
     let h = haze(dist, reach);

@@ -147,16 +147,26 @@ No shipped layer grades (`paint` 0, `contrast` 1): a constant tone does not foll
 ### The cirrus
 
 ```
- cirrus_altitude ─ ─ ─ ─ ─ ─ ═══ ══  ═════ ═══  ─ ─   streaks: one plane, 3 fetches
+ cirrus_altitude ─ ─ ─ ─ ─ ─ ═══ ══  ═════ ═══  ─ ─   streaks: one plane, 4 fetches
  layer top       ──────────────────────────────────
                      ▒▒▒░    ▒▒▒▒▒▒░      ▒▒░        the volumetric layer, marched
  altitude        ──────────────────────────────────
  eye ●
 ```
 
-A thin sheet of ice cloud above the layer, where the ray crosses the plane at `cirrus_altitude` before the scene's surface (`cirrus`, then composited behind what the layer lets by in `march`). Its sheets are the weather map's broad field (a) at a quarter of the cirrus's frequency (`CIRRUS_BROAD`), about the tag's `cirrus` share of the sky; its bands are the shape's Perlin-Worley in one slice and its fibres the detail's finer octaves curled by the bands, all in the wind's frame squeezed `cirrus_stretch` times along it over a tile of `cirrus_size`, so the streaks run downwind and converge on the horizon. A full sheet hides at most 0.7 of the sky (`CIRRUS_ALPHA`).
+A thin sheet of ice cloud above the layer, where the ray crosses the plane at `cirrus_altitude` before the scene's surface (`cirrus`, then composited behind what the layer lets by in `march`). Its sheets are the weather map's broad field (a) at a quarter of the cirrus's frequency (`CIRRUS_BROAD`), about the tag's `cirrus` share of the sky. All of it lies in the wind's frame, squeezed `cirrus_stretch` times along it over a tile of `cirrus_size`, so the streaks run downwind and converge on the horizon.
 
-It is lit as a thin cloud: the sun through the single-scattering phase (bright towards the sun) plus the sky's light, through the same exposure, cap and haze as the layer, reaching twice the march's reach and fading below `horizon_fade_deg`. It costs three fetches a ray where it is, none where `cirrus` is 0.
+| Part | From |
+|---|---|
+| Bend | the weather map's two smooth fields push the streaks sideways, so none is straight (`CIRRUS_BEND`) |
+| Hooks | the shape's Worley octaves curl their ends (`CIRRUS_HOOK`) |
+| Bands | the shape's Perlin-Worley and the detail's broad octave: where the strands are thick (`CIRRUS_LOW`, `CIRRUS_HIGH`) |
+| Strands | the detail twice: broad ones, and hair-fine ones that cross them at a slant (`CIRRUS_STRANDS`) |
+| Veil | a thin even sheet between them (`CIRRUS_VEIL`) |
+
+These add up to a depth, and the sheet hides `1 - e^-depth` of the sky, at most 0.85 (`CIRRUS_ALPHA`).
+
+It is lit as a thin cloud: 1.3 of the sun whichever way it is seen (`CIRRUS_SUN`; ice is white), the sun through the single-scattering phase (bright towards the sun), and the sky's light, through the same exposure, cap and haze as the layer, reaching twice the march's reach and fading below `horizon_fade_deg`. It costs four fetches a ray where it is, none where `cirrus` is 0.
 
 The sun (`clouds::Sun`, `Walk::clouds`, `to_sun`, `sun_colour`) is, on a Halo 3 level, the sun its sky names under every Lighting value (`glamour::sky_sun`, [dynamic-lighting.md](../../../games/h3/dynamic-lighting.md#the-sun)); else the frame's noted sun (`glamour::sun`: the sky tag's through the live override that Studio's Environment, `sun.time` and `render.sun` write, so the Dynamic lighting's under that row and the world's under any other); the item's `sun_azimuth_deg` and `sun_elevation_deg` only when the world has no sun. Each is lit `sun_tint * sun_strength`, from one direction over every cloud whatever the painted sky behind it, so a cloud has a lit side and a shadowed side. The sky cube never sets the sun: a painted sky with no warm patch has no lobe to find, and its brightest patch can be a painted cloud. The shafts use the same sun, the one the Sun Glare and the sky's lens flares stand at (`one_frame/lights.rs` turns the sky lights that are the tag's sun to the live sun's angles for the flares' submit `0x0003eec0`, then back). `render.clouds` reports the sun in force (`sky.sun`, `source` `sky`, `dynamic`, `world` or `item`), the frame's noted sun (`sky.noted`) and the cube's lobe (`sky.cube.lobe`), so a tag's azimuth can be set to the painted glow's heading.
 

@@ -81,3 +81,14 @@ the resolved one; it stays.
 To reproduce: `air-view` with a run file for each shader, every pass each
 frame, reading the march's line alone. The run files are not in the
 repository. The game's frame has not been timed.
+
+## Cirrus
+
+The same bench and size, the march's least GPU ms over 24 frames, the two
+shaders in turn, twice each. The fourth fetch costs nothing that shows.
+
+| View | Three fetches | Four fetches, bent strands |
+|---|---|---|
+| Cirrus alone | 0.31, 0.31 | 0.29, 0.28 |
+| Towers overhead | 1.21, 1.21 | 1.21, 1.19 |
+| Wide | 1.38, 1.39 | 1.33, 1.35 |
