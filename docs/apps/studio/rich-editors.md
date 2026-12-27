@@ -815,6 +815,10 @@ until **Stop** (`App::sound_play_region`; `sound.play` with `loop`).
 
 #### Replace a permutation
 
+**Edit on tracks** opens the permutation on the
+[Sound screen](design/sound.md), which cuts and mixes it and saves it back in
+its place.
+
 **Replace…** (`App::sound_replace`, `app/sound_replace.rs`;
 `sound.replace`) puts a WAV or FLAC file in a permutation's place. The
 open map is not written: the change is a package patch, and the package

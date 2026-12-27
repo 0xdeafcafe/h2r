@@ -169,6 +169,10 @@ impl Tools {
         if let Some(_list) = menu::popup(ui, CHANGES) {
             self.changes(cx, id);
         }
+        bar::next(ui);
+        if Tool::new("sound-new-track", Icon::Add, "New track", "Under the others").key(Bound::Panel("A new track")).show(ui) {
+            ask(cx, id, Edit::AddTrack { name: None });
+        }
         bar::gap(ui);
         if Tool::new("sound-snap", Icon::Snap, "Snap", "What is dragged catches on the ends of clips and the playhead").switch(!*free).show(ui) {
             *free = !*free;
