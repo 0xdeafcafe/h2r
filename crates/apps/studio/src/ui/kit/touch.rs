@@ -199,7 +199,7 @@ impl Touch {
 pub(crate) fn finish(ui: &Ui, dl: &Paint, a: [f32; 2], b: [f32; 2], focused: bool, on_accent: bool) {
     if focused {
         let colour = if on_accent { t::ON_SELECTED } else { t::LINK };
-        dl.add_rect([a[0] + 1.0, a[1] + 1.0], [b[0] - 1.0, b[1] - 1.0], theme::ink(colour)).thickness(2.0).build();
+        line(dl, a, b, colour);
     }
     if BUSY.get() {
         let along = (ui.time() % 1.4 / 1.4) as f32;
@@ -253,15 +253,22 @@ pub(crate) fn fill(dl: &Paint, a: [f32; 2], b: [f32; 2], colour: [f32; 4]) {
 
 /// A one point line just inside `a`..`b`.
 pub(crate) fn line(dl: &Paint, a: [f32; 2], b: [f32; 2], colour: [f32; 4]) {
-    if colour[3] > 0.0 {
-        dl.add_rect([a[0] + 0.5, a[1] + 0.5], [b[0] - 0.5, b[1] - 0.5], theme::ink(colour)).build();
-    }
+    dl.outline(a, b, theme::ink(colour));
+}
+
+/// A translucent panel over a picture, with a second light rule along the top.
+pub(crate) fn glass(dl: &Paint, a: [f32; 2], b: [f32; 2]) {
+    let [x, y] = a.map(f32::round);
+    let [r, foot] = b.map(f32::round);
+    dl.add_rect_down([x, y], [r, foot], theme::ink(t::GLASS_TOP), theme::ink(t::GLASS));
+    line(dl, a, b, t::GLASS_EDGE);
+    fill(dl, [x + 1.0, y + 1.0], [r - 1.0, y + 2.0], theme::white(20.0 / 255.0));
 }
 
 /// A bar's gradient over `a`..`b` ([`t::wash`]).
 pub(crate) fn wash(dl: &Paint, a: [f32; 2], b: [f32; 2], colour: [f32; 4]) {
     let (top, foot) = t::wash(colour);
-    dl.add_rect_down(a, b, theme::ink(top), theme::ink(foot));
+    dl.add_rect_down(a.map(f32::round), b.map(f32::round), theme::ink(top), theme::ink(foot));
 }
 
 /// One line of text, centred down a row `h` tall from `y`, cut to `room`

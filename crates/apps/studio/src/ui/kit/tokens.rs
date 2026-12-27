@@ -5,6 +5,8 @@
 //! Sizes stand on 4 points, and the only 2 is between two rows of a form
 //! (docs/apps/studio/component-kit.md, "Sizes").
 
+use crate::theme::rgb;
+
 pub(crate) use crate::theme::{
     ACCENT, ACCENT_BRIGHT as LINK, CANVAS as DOCUMENT, CARD_HEAD as BAND, CHROME as WINDOW, CONTROL_BORDER as FIELD_LINE,
     CONTROL_BORDER_RAISED as BUTTON_LINE, DIM, DISABLED, ERROR, INFO, INPUT as FIELD, OK, PANE, POPUP, POPUP_HOVER, PRIMARY_HOVER as ACCENT_HOVER,
@@ -138,20 +140,30 @@ const fn grey(v: u8) -> [f32; 4] {
     [v, v, v, 1.0]
 }
 
-/// The strength of a bar's gradient, top to foot, as a share of white.
-const WASH: f32 = 0.035;
+/// Drawn endpoints, top to bottom. Blue is a different ramp on the
+/// status bar, the selected tab or pane, and the default action.
+pub(crate) const STATUS_READY: [[f32; 4]; 2] = [rgb(10, 128, 208), rgb(0, 116, 196)];
+pub(crate) const STATUS_PLAY: [[f32; 4]; 2] = [rgb(212, 91, 8), rgb(196, 80, 0)];
+pub(crate) const STATUS_NONE: [[f32; 4]; 2] = [rgb(116, 41, 127), rgb(102, 32, 111)];
+pub(crate) const BUTTON_GRADIENT: [[f32; 4]; 2] = [rgb(70, 70, 77), rgb(61, 61, 68)];
+pub(crate) const PRIMARY_GRADIENT: [[f32; 4]; 2] = [rgb(26, 138, 216), rgb(0, 116, 196)];
 
-/// `fill` at a bar's top and at its foot: a light gradient on the title
-/// bar, the toolbars and a focused title or tab, and nothing else.
 pub(crate) fn wash(fill: [f32; 4]) -> ([f32; 4], [f32; 4]) {
-    let by = |d: f32| [0, 1, 2, 3].map(|i| if i == 3 { fill[3] } else { (fill[i] + d).clamp(0.0, 1.0) });
-    (by(WASH * 0.5), by(-WASH * 0.5))
+    if fill == ACCENT {
+        (rgb(20, 136, 216), rgb(0, 116, 196))
+    } else if fill == WINDOW {
+        (FIELD, WINDOW)
+    } else if fill == BAND {
+        (rgb(62, 62, 67), rgb(56, 56, 60))
+    } else {
+        (fill, fill)
+    }
 }
 
-/// What floats over the 3D picture: [`WINDOW`], seen through.
-pub(crate) const GLASS: [f32; 4] = [WINDOW[0], WINDOW[1], WINDOW[2], 0.86];
-/// The light along a glass panel's top edge.
-pub(crate) const GLASS_EDGE: [f32; 4] = [1.0, 1.0, 1.0, 0.10];
+/// Glass over the picture. Small badges take its dark end alone.
+pub(crate) const GLASS: [f32; 4] = [40.0 / 255.0, 40.0 / 255.0, 44.0 / 255.0, 192.0 / 255.0];
+pub(crate) const GLASS_TOP: [f32; 4] = [60.0 / 255.0, 60.0 / 255.0, 66.0 / 255.0, 200.0 / 255.0];
+pub(crate) const GLASS_EDGE: [f32; 4] = crate::theme::white(38.0 / 255.0);
 
 /// Sizes, in points.
 pub(crate) mod size {
@@ -161,6 +173,7 @@ pub(crate) mod size {
     /// The room a row's arrow takes.
     pub(crate) const ARROW: f32 = 20.0;
     pub(crate) const ICON: f32 = 16.0;
+    pub(crate) const CHIP: f32 = 24.0;
     /// A document tab, and the line under the strip.
     pub(crate) const TAB: f32 = 22.0;
     pub(crate) const TAB_LINE: f32 = 2.0;
@@ -210,7 +223,7 @@ pub(crate) mod size {
     /// The timeline: its ruler, a track and a track with a waveform.
     pub(crate) const RULER: f32 = 20.0;
     pub(crate) const TRACK: f32 = 20.0;
-    pub(crate) const WAVE_TRACK: f32 = 28.0;
+    pub(crate) const WAVE_TRACK: f32 = 40.0;
 }
 
 /// The space between things, in points.
