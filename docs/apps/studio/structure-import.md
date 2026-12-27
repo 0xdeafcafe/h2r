@@ -336,7 +336,7 @@ structure.export {file: level.glb}  -> edit in Blender -> export .glb or .gltf (
 structure.import {file, map, placements: keep}  <------------+
 ```
 
-A `.glb` taken from the disc marks the map it is imported into, which then stays on the player's machine. Blender leaves the mark out of the file it writes. A mesh with no mark is taken as the player's own work, on their word ([structure-pack.md](structure-pack.md#built-from-your-disc)).
+A `.glb` or an `.obj` taken from the disc marks the map it is imported into, which then stays on the player's machine. Blender leaves the mark out of the file it writes. A mesh with no mark is taken as the player's own work, on their word ([structure-pack.md](structure-pack.md#built-from-your-disc)).
 
 Material names are shader tag paths, so a material left alone matches its shader on import. In a keep rebuild the hidden import shaders do not match, so a renamed or repainted material takes its picture. Blender's `.001` duplicate suffix, the collection prefix and the symbols above are read from the name.
 
@@ -381,7 +381,7 @@ plans it, `content_kit::brought` writes its tags, and a package holds it as a
 
 Every change is a line of `Plan::notes`, and what can't be taken is an error
 that says why. The package's file is the source of the build: a rebuild makes
-the same tags. A `.glb` taken from the disc keeps its mark in the package and in
+the same tags. A file taken from the disc keeps its mark in the package and in
 the built map, so neither is published
 ([structure-pack.md](structure-pack.md#built-from-your-disc)).
 

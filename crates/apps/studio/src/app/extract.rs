@@ -693,13 +693,16 @@ impl App {
     }
 }
 
-/// `files` with the mark in each glb when its geometry is the disc's
+/// `files` with the mark in each glb and OBJ when its geometry is the disc's
 /// ([`super::disc_mark`]).
 fn marked(files: Vec<Out>, of_the_disc: bool) -> Result<Vec<Out>, String> {
     let mark = |f: Out| -> Result<Out, String> {
         match f {
             Out::File(path, glb) if of_the_disc && path.extension().is_some_and(|e| e == "glb") => {
                 Ok(Out::File(path, super::disc_mark::marked_glb(&glb)?))
+            }
+            Out::File(path, obj) if of_the_disc && path.extension().is_some_and(|e| e == "obj") => {
+                Ok(Out::File(path, ::content::disc_mark::seal_obj(&obj)))
             }
             other => Ok(other),
         }

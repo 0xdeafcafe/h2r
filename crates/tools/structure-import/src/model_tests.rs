@@ -43,6 +43,17 @@ fn a_file_from_the_disc_keeps_its_mark() {
     assert!(!disc_mark::holds(&own));
 }
 
+#[test]
+fn an_obj_from_the_disc_keeps_its_mark() {
+    let obj = b"o lid\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
+    let marked = keep_bytes(&disc_mark::seal_obj(obj), "obj", None, &Take::default()).unwrap();
+    let own = keep_bytes(obj, "obj", None, &Take::default()).unwrap();
+    assert!(disc_mark::holds(&marked) && !disc_mark::holds(&own));
+    let (marked, own) = (read(&marked).unwrap().scene, read(&own).unwrap().scene);
+    assert_eq!(marked.meshes, own.meshes, "the mark is no part of the mesh");
+    assert!(marked.notes.iter().any(|n| n.contains("from your disc")), "{:?}", marked.notes);
+}
+
 fn material(name: &str, picture: Option<[u32; 2]>) -> Material {
     let picture = picture.map(|[width, height]| Picture { name: name.to_owned(), width, height, rgba: vec![128; (width * height * 4) as usize] });
     Material { name: name.to_owned(), colour: [1.0; 4], picture, two_sided: false }
