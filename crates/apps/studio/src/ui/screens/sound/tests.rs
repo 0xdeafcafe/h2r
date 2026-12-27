@@ -262,6 +262,20 @@ fn a_new_sound_is_offered_one_more_take_once_it_is_saved() {
         assert_eq!(app.mix_takes(id).count, 1);
         assert_eq!(app.mixes.get(id).unwrap().package(), Some("scratch"));
         assert!(h.scene.find("pane-sound-properties>###sound-in-level").is_ok());
+
+        // Its first take stays, and one that is added is taken out again.
+        let out = "pane-sound-properties>###sound-into-take-out";
+        assert!(h.scene.find(out).is_err());
+        let target = app.mixes.get(id).unwrap().project().target.clone().unwrap();
+        app.mix_edit(id, Edit::Target(Some(Target { permutation: 1, ..target.clone() })), None).unwrap();
+        frames(h, app, 3);
+        assert!(h.scene.find(out).is_err(), "it is not saved yet");
+        app.mix_save(id, None).unwrap();
+        frames(h, app, 3);
+        press(h, app, out);
+        assert!(app.mixes.get(id).unwrap().project().target.is_none());
+        app.mix_edit(id, Edit::Target(Some(target)), None).unwrap();
+        assert_eq!(app.mix_takes(id).count, 1);
     });
 }
 

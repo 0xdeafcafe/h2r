@@ -401,6 +401,10 @@ fn head(ui: &Ui, s: &Screen<'_>, compact: bool, width: f32) {
     }
     match s.recovery {
         Recovery::None => {}
+        Recovery::Building(b) => {
+            title(ui, theme::TEXT, &format!("Building {} into {}\u{2026}", b.package, b.level));
+            ui.text_disabled(format!("{} so far. The game starts with it.", rec::seconds(b.elapsed)));
+        }
         Recovery::Starting(st) => {
             starting(ui, st, compact);
             if let Some(after) = &st.after {
@@ -718,7 +722,7 @@ pub(super) fn crash_reason(why: &str) -> &str {
 /// log's last lines, the crash report's frames and where the log is.
 fn technical(ui: &Ui, s: &Screen<'_>) {
     // A start under way has nothing gone wrong to explain.
-    if matches!(s.recovery, Recovery::Starting(_)) {
+    if matches!(s.recovery, Recovery::Building(_) | Recovery::Starting(_)) {
         return;
     }
     let reason = s.recovery.reason();

@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 use super::assets::read_set;
 
 mod files;
-pub(super) use files::relock;
+pub(super) use files::{Moved, move_files, relock};
 pub(super) use files::keep_item;
 pub use files::{Refusal, ensure_unsorted, item_file, loaded, loaded_local, local_dir, new, package_dir, put_item_file};
 use files::Refusal::{Failed, Params, Refused};

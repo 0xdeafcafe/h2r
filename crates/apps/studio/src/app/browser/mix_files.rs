@@ -129,6 +129,10 @@ impl App {
         Err(NO_PACKAGES.to_owned())
     }
 
+    pub fn mix_take_out(&mut self, _id: u64) -> Result<(), String> {
+        Err(NO_PACKAGES.to_owned())
+    }
+
     pub(super) fn loop_saved(&self, _target: &Target) -> Option<PathBuf> {
         None
     }
