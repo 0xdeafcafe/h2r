@@ -9,8 +9,8 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use bitmap_edit::{Ramp, Recolour, Tint};
-use map::build::{Fixup, FixupKind, RawRef};
-use map::{FourCC, ResourceFile, TagId};
+use map::build::{Block, FixupKind, RawRef};
+use map::{FourCC, RawPointer, ResourceFile, TagId};
 use serde::Deserialize;
 use tags::repo::TagKey;
 
@@ -256,11 +256,15 @@ fn picture(cx: &mut Cx<'_>, id: TagId, key: &TagKey, how: &Recolour, far: &mut F
     cx.touch(id)?;
     let mut root = cx.read_owned_block(id)?;
     cx.keep_base(id, &root);
+    // The builder places all blocks with one share key once: these are no
+    // longer what another tag has.
+    root.share = None;
     let images = root.fixups.iter_mut().find_map(|f| match &mut f.kind {
         FixupKind::Block { child, .. } if f.offset == IMAGES => Some(child),
         _ => None,
     });
     let images = images.ok_or("it has no images")?;
+    images.share = None;
     let word = |b: &[u8], at: usize| u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
     let mut made: Vec<(RawRef, u32, RawRef)> = Vec::new();
     for n in 0..images.bytes.len() / IMAGE_LEN {
@@ -272,23 +276,24 @@ fn picture(cx: &mut Cx<'_>, id: TagId, key: &TagKey, how: &Recolour, far: &mut F
             return Err(why.to_owned());
         }
         for (lod, size) in sizes.into_iter().enumerate().filter(|(_, s)| *s > 0) {
-            let at = (from + LOD_POINTERS + 4 * lod) as u32;
-            let Some(Fixup { kind: FixupKind::Raw(raw), .. }) = images.fixups.iter_mut().find(|f| f.offset == at) else {
-                continue;
-            };
+            let at = from + LOD_POINTERS + 4 * lod;
+            let raw = raw_at(images, at)?;
             if matches!(raw, RawRef::Null) {
                 continue;
             }
             // Two images may have the same pixels: they do still.
-            if let Some((.., new)) = made.iter().find(|(old, len, _)| *old == *raw && *len == size) {
-                *raw = *new;
-                continue;
-            }
-            let mut bytes = pixels(cx, key, *raw, size)?;
-            stored_colours::recolour(image.format, &mut bytes, how)?;
-            let new = RawRef::Local(cx.set.add_raw(bytes, tags::rebuild::BITMAP_RAW_ALIGN));
-            made.push((*raw, size, new));
-            *raw = new;
+            let known = made.iter().find(|(old, len, _)| *old == raw && *len == size).map(|(.., new)| *new);
+            let new = match known {
+                Some(new) => new,
+                None => {
+                    let mut bytes = pixels(cx, key, raw, size)?;
+                    stored_colours::recolour(image.format, &mut bytes, how)?;
+                    let new = RawRef::Local(cx.set.add_raw(bytes, tags::rebuild::BITMAP_RAW_ALIGN));
+                    made.push((raw, size, new));
+                    new
+                }
+            };
+            set_raw(images, at, new);
         }
         if far_len > 0 {
             let mut copy = far.copy(cx, far_at, far_len)?;
@@ -297,7 +302,31 @@ fn picture(cx: &mut Cx<'_>, id: TagId, key: &TagKey, how: &Recolour, far: &mut F
             images.bytes[from + FAR..from + FAR + 4].copy_from_slice(&at.to_le_bytes());
         }
     }
+    if made.is_empty() {
+        return Err("it has no pixels".to_owned());
+    }
     cx.write_block(id, key, root)
+}
+
+/// The pixels the pointer at `at` names: its fixup's, or the word in the
+/// bytes, which is how the tree of a decomposed map's own tag has it.
+fn raw_at(block: &Block, at: usize) -> Result<RawRef, String> {
+    match block.fixups.iter().find(|f| f.offset == at as u32).map(|f| &f.kind) {
+        Some(FixupKind::Raw(raw)) => Ok(*raw),
+        Some(_) => Err("its pointer to its pixels is not one".to_owned()),
+        None => {
+            let word = u32::from_le_bytes([0, 1, 2, 3].map(|i| block.bytes[at + i]));
+            let named = RawPointer::decode(word).filter(|_| word != 0);
+            Ok(named.map_or(RawRef::Null, |p| RawRef::External { file: p.file, offset: p.offset }))
+        }
+    }
+}
+
+/// Has the pointer at `at` name `raw`.
+fn set_raw(block: &mut Block, at: usize, raw: RawRef) {
+    block.fixups.retain(|f| f.offset != at as u32);
+    block.bytes[at..at + 4].fill(0);
+    block.raw(at as u32, raw);
 }
 
 /// The `len` bytes `raw` names, wherever they are kept.
