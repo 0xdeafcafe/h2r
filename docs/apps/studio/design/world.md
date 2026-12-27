@@ -37,7 +37,7 @@ click does. Everything else stays put. The frame round it is
 | K | Sky | Sky and air | Picks the sun, moon or a cloud layer | Turns what **Drag turns** says |
 | L | Light | Light | Picks a light, or puts one where there is none | Moves it |
 | Tab | Geometry | Geometry | Picks a point, edge or face | On the arrow, the operation in hand |
-| H | Building | Building | Picks a room or an open edge | A room's wall |
+| H | Building | Building | Puts it down. On an arrow, shows what else fits there | Moves it. On an arrow, adds bays or storeys, or takes them away |
 | N | Squad | Squad | Puts a squad or a member | Moves it |
 | J | Event | Event | Picks an area, a door, a squad | Draws an area |
 | U D C M | Sound, Decal, Camera, Measure | Properties | Puts one | Sizes it; Measure pulls a tape |

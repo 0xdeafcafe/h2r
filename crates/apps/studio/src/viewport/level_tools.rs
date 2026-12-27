@@ -16,7 +16,7 @@ use super::stage::Stage;
 use super::tools::{Pointer, Press};
 use super::world_marks::{Marks, physics_trail};
 use super::{
-    GizmoAt, GizmoOp, GizmoSurface, Gpu, Over, Snap, StageAction, ViewportView, blockout, bsp_area, bsp_whole, camera_track,
+    GizmoAt, GizmoOp, GizmoSurface, Gpu, Over, Snap, StageAction, ViewportView, blockout, bsp_area, bsp_whole, building_tool, camera_track,
     cinematics, daylight, decals, encounters, event_tool, game_setup, gizmo_look, gizmo_snap, mesh_tool, open_sky, palette, path_tool,
     picture_marks, place_tools, readiness, sculpt, spots_overlay, terrain_tool, volume_gizmo_operation, water_tool, world_pick,
 };
@@ -57,6 +57,8 @@ pub(crate) struct ToolView {
     pub(crate) no_daylight: bool,
     /// The Event tool's press ([`event_tool`]).
     pub(crate) event: event_tool::EventInput,
+    /// The Building tool's press ([`building_tool`]).
+    pub(crate) building: building_tool::BuildingInput,
     /// The Squad tool's press ([`encounters`]).
     pub(crate) squad: encounters::SquadInput,
 }
@@ -74,7 +76,7 @@ impl ToolView {
 
     /// A tool drags something, which Escape puts back.
     pub(crate) fn under_way(&self) -> bool {
-        self.event.drawing() || self.squad.dragging() || self.whole.under_way()
+        self.event.drawing() || self.building.dragging() || self.squad.dragging() || self.whole.under_way()
     }
 
     /// The tool in hand works on the trigger volumes: none is left out.
@@ -95,6 +97,7 @@ impl ToolView {
         place_tools::world(desk, marks);
         water_tool::world(desk, marks);
         terrain_tool::world(desk, marks);
+        self.building.world(desk, marks);
         path_tool::world(desk, marks);
         blockout::world(desk, marks);
         bsp_area::world(desk, frame, marks);
@@ -263,6 +266,8 @@ impl ViewportView {
         water_tool::overlay(ui, &mut stage.desk_mut(), camera, origin, size, by_game);
         // Ground's and Paint's ring, and the last hill's arrow.
         terrain_tool::overlay(ui, &stage.desk(), camera, origin, size, by_game);
+        // The building in hand, and the arrows it is pulled by.
+        self.tools.building.overlay(ui, &stage.desk(), camera, origin, size, by_game);
         // The Path tool's curves and points, and its piece picker.
         path_tool::overlay(ui, &mut stage.desk_mut(), camera, origin, size, by_game);
         stage.path_pieces(ui);
@@ -343,6 +348,10 @@ impl ViewportView {
         // Ground and Paint draw on the level's height sheet
         // (viewport/terrain_tool.rs).
         if terrain_tool::input(ui, &mut stage.desk_mut(), pointer, press, free, size) {
+            return true;
+        }
+        // (viewport/building_tool.rs)
+        if self.building_input(stage, pointer, press, free, size) {
             return true;
         }
         // Block-out's tools place, pick and resize brushes

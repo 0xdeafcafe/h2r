@@ -49,11 +49,18 @@ fn dist(a: [f32; 2], b: [f32; 2]) -> f32 {
 }
 
 /// How far `p` is from the line between `a` and `b`.
-fn off(p: [f32; 2], a: [f32; 2], b: [f32; 2]) -> f32 {
+pub(super) fn off(p: [f32; 2], a: [f32; 2], b: [f32; 2]) -> f32 {
     let d = [b[0] - a[0], b[1] - a[1]];
     let len = d[0] * d[0] + d[1] * d[1];
     let t = if len > 0.0 { (((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / len).clamp(0.0, 1.0) } else { 0.0 };
     dist(p, [a[0] + d[0] * t, a[1] + d[1] * t])
+}
+
+/// The two ends of the head of an arrow from `a` to `b`, as it shows.
+pub(super) fn head(a: [f32; 2], b: [f32; 2]) -> [[f32; 2]; 2] {
+    let long = dist(a, b).max(1.0);
+    let (x, y) = ((b[0] - a[0]) / long, (b[1] - a[1]) / long);
+    [-1.0, 1.0].map(|s| [b[0] - x * 10.0 + y * 6.0 * s, b[1] - y * 10.0 - x * 6.0 * s])
 }
 
 /// Whether the ground has the pointer: another tool of the World that was
@@ -292,12 +299,8 @@ pub(crate) fn overlay(ui: &Ui, desk: &Desk<'_>, camera: &Camera, origin: [f32; 2
         && let (Some(a), Some(b)) = (place(foot), place(tip))
     {
         list.add_line(a, b, ARROW).thickness(3.0).build();
-        // The head, along the arrow as it shows.
-        let long = dist(a, b).max(1.0);
-        let (x, y) = ((b[0] - a[0]) / long, (b[1] - a[1]) / long);
-        let side = |s: f32| [b[0] - x * 10.0 + y * 6.0 * s, b[1] - y * 10.0 - x * 6.0 * s];
-        for s in [-1.0, 1.0] {
-            list.add_line(b, side(s), ARROW).thickness(3.0).build();
+        for side in head(a, b) {
+            list.add_line(b, side, ARROW).thickness(3.0).build();
         }
         controls::record_overlay_block("hill arrow", [b[0] - 8.0, b[1] - 8.0], [16.0, 16.0]);
     }

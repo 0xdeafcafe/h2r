@@ -65,12 +65,12 @@ fn done(app: &mut App) {
 }
 
 /// A hall of three bays in hand.
-fn with_one(app: &mut App) {
+pub(crate) fn with_one(app: &mut App) {
     with_halls(app);
     let ready = app.building.ready.as_ref().unwrap().1.clone();
     app.building_work(Of::Ready(ready), "Opening", |ready, _| {
         let held = ready.styled.hold(0, &[]).unwrap();
-        Ok(Done::Opened { hand: Box::new(InHand::new(ready, held)), name: "hall".into(), file: None })
+        Ok(Done::Opened { hand: Box::new(InHand::new(ready, held)), name: "hall".into(), file: None, standing: None })
     })
     .unwrap();
     done(app);
@@ -95,7 +95,9 @@ fn an_offer_gives_cards_that_open_and_others_like_them() {
     app.building_open_card(cards[0]).unwrap();
     done(&mut app);
     assert_eq!(app.building.name(), "invented-1");
-    app.building_offer(None, Ask { like: Some(cards[0]), ..ask }).unwrap();
+    app.building_offer(None, Ask { like: Some(Like::Card(cards[0])), ..ask.clone() }).unwrap();
+    done(&mut app);
+    app.building_offer(None, Ask { like: Some(Like::Hand), ..ask }).unwrap();
     done(&mut app);
     // The last offer's cards are gone.
     assert!(matches!(app.building_open_card(cards[0]), Err(Invalid(_))));
@@ -160,6 +162,35 @@ fn the_ghost_keeps_its_other_end_where_it_is() {
         app.building_undo_redo(true).unwrap();
         assert_eq!(app.building.ghost().unwrap().at.map(|x| (x * 100.0).round()), [1000.0, 2000.0, 100.0]);
     }
+}
+
+#[test]
+fn another_takes_the_place_of_one_that_was_put_down() {
+    let mut app = App::new();
+    with_one(&mut app);
+    assert!(app.building.is_carried(), "it goes with the pointer");
+    let at = Stand { at: [4.0, 5.0, 0.0], turn: 90.0 };
+    app.building.set_ghost(Some(at));
+    app.building.carry(false);
+    with_one(&mut app);
+    assert_eq!((app.building.ghost(), app.building.is_carried()), (Some(at), false));
+    app.building.stand_another();
+    assert!(app.building.is_carried());
+    assert!(!app.building.is_as_it_stands());
+}
+
+#[test]
+fn a_pull_is_said_as_a_person_would() {
+    let mut app = App::new();
+    with_one(&mut app);
+    let hand = app.building.hand().unwrap();
+    let end = hand.handles.iter().find(|h| h.id == "x-high").unwrap();
+    assert_eq!([2, 1, 0, -1].map(|n| pulled(end, n)), ["2 more bays", "1 more bay", "As it is", "1 bay less"]);
+    let up = hand.handles.iter().find(|h| h.id == "up").unwrap();
+    assert_eq!(hand.called(up), "Top");
+    // The hall's front is its long side: its ends are to the right and left.
+    let sides = ["x-low", "x-high"].map(|id| hand.called(hand.handles.iter().find(|h| h.id == id).unwrap()));
+    assert!(sides.contains(&"Left".to_owned()) && sides.contains(&"Right".to_owned()), "{sides:?}");
 }
 
 #[test]

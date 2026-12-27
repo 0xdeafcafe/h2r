@@ -17,7 +17,7 @@ use crate::ui::shell::Cx;
 const KEY: &str = "structures";
 const NAME: &str = "Structures";
 /// Metres to a world unit.
-const METRES: f32 = 3.048;
+pub(super) const METRES: f32 = 3.048;
 
 /// Draw the structures that fit `find`, under a group of their own.
 pub(super) fn draw(cx: &mut Cx<'_, '_>, state: &mut Pieces, find: &str) {
@@ -88,7 +88,7 @@ fn picture(cx: &mut Cx<'_, '_>, pack: &Pack, key: &str, read: &mut bool) -> Opti
 }
 
 /// Its width, depth and height, in metres.
-fn size([x, y, z]: [f32; 3]) -> String {
+pub(super) fn size([x, y, z]: [f32; 3]) -> String {
     let [x, y, z] = [x, y, z].map(|v| (v * METRES).round());
     format!("{x} \u{d7} {y} \u{d7} {z} m")
 }
