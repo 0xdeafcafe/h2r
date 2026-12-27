@@ -12,20 +12,7 @@ use crate::app::App;
 use crate::app::pieces::Front;
 use crate::app::ui_screens::{Typed, over_words};
 
-/// What a language is called in English.
-pub fn language_name(language: Language) -> &'static str {
-    match language {
-        Language::English => "English",
-        Language::Japanese => "Japanese",
-        Language::German => "German",
-        Language::French => "French",
-        Language::Spanish => "Spanish",
-        Language::Italian => "Italian",
-        Language::Korean => "Korean",
-        Language::Chinese => "Chinese",
-        Language::Portuguese => "Portuguese",
-    }
-}
+pub use crate::app::localized_strings::language_name;
 
 /// What the words of `say` are called in a list of languages.
 pub fn say_name(say: Say) -> &'static str {
@@ -56,8 +43,7 @@ pub struct Text {
 #[derive(Debug, Default)]
 pub struct Kept {
     /// What `saved` was read of: the package, its writes and the maps.
-    #[cfg(feature = "native")]
-    of: Option<(String, u64, Vec<String>)>,
+    of: Option<(String, u64, (u64, u64), Vec<String>)>,
     /// Those a package has.
     saved: Typed,
     /// Those with the drafts over them.
@@ -126,7 +112,6 @@ impl App {
     }
 }
 
-#[cfg(feature = "native")]
 impl App {
     /// Reads what the package has, and what is typed over it.
     fn menus_read_words(&mut self) {
@@ -135,11 +120,11 @@ impl App {
         maps.extend(self.hud.opened.clone());
         maps.sort();
         maps.dedup();
-        let of = (package, self.string_drafts.revision(), maps);
+        let of = (package, self.string_drafts.revision(), self.strings_source_revision(), maps);
         if self.menus.typed.of.as_ref() != Some(&of) {
             let mut saved = Typed::new();
-            for map in &of.2 {
-                for o in crate::api::strings::saved(&self.data_root(), &of.0, map) {
+            for map in &of.3 {
+                for o in crate::app::localized_strings::saved(&self.data_root(), &of.0, map) {
                     saved.entry((map.clone(), o.id.0)).or_default()[o.language as usize] = Some(o.text);
                 }
             }
@@ -155,6 +140,14 @@ impl App {
         self.menus.typed.now = now;
     }
 
+    /// Another number once words are saved or put back.
+    pub fn menus_words_rev(&self) -> u64 {
+        self.string_drafts.revision()
+    }
+}
+
+#[cfg(feature = "native")]
+impl App {
     /// Makes `text` say `words` in `language`. What is typed until the
     /// keyboard leaves it is one step.
     pub(crate) fn menus_type(&mut self, text: &Text, language: Language, words: &str) {
@@ -181,11 +174,6 @@ impl App {
         }
     }
 
-    /// Another number once words are saved or put back.
-    pub fn menus_words_rev(&self) -> u64 {
-        self.string_drafts.revision()
-    }
-
     /// How many words are typed and not saved.
     pub fn menus_unsaved_words(&self) -> usize {
         self.string_drafts.len()
@@ -195,15 +183,5 @@ impl App {
     pub(crate) fn menus_save_words(&mut self) {
         self.string_drafts.seal();
         self.dispatch(crate::app::Action::SaveAllStrings);
-    }
-}
-
-/// The browser has no Strings screen, which writes them (`web/gated.rs`).
-#[cfg(not(feature = "native"))]
-impl App {
-    fn menus_read_words(&mut self) {}
-
-    pub fn menus_words_rev(&self) -> u64 {
-        0
     }
 }

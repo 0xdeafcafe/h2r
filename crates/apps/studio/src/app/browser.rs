@@ -278,7 +278,11 @@ pub mod sound_mouth;
 pub mod sound_replace;
 pub mod stage_light;
 pub mod step_order;
+pub(crate) mod localized_strings;
+pub mod string_drafts;
 pub mod string_ids;
+#[path = "browser/strings.rs"]
+mod strings;
 /// Why a building's call came to nothing.
 pub mod structure {
     mod error;
@@ -468,6 +472,7 @@ pub use working_package::EditChoice;
 pub enum Action {
     Undo,
     Redo,
+    SaveAllStrings,
     Select(Option<(BlockKind, usize)>),
     ToggleSelect((BlockKind, usize)),
     SelectMany(Vec<(BlockKind, usize)>),
@@ -747,6 +752,7 @@ pub struct App {
     pub hopper_preset: Option<usize>,
     playlists: playlists::Held,
     pub font_edit: font_edit::FontEdit,
+    pub string_drafts: string_drafts::StringDrafts,
     #[cfg(feature = "web-screens")]
     pub ui_screens: ui_screens::UiScreens,
     #[cfg(feature = "web-screens")]
@@ -925,6 +931,7 @@ impl App {
             hopper_preset: None,
             playlists: Default::default(),
             font_edit: Default::default(),
+            string_drafts: Default::default(),
             pairing: Default::default(),
             frame: Default::default(),
             highlighted: BTreeSet::new(),
@@ -1049,6 +1056,9 @@ impl App {
         }
         if self.playlists_in_front() {
             return (self.hoppers.can_undo(), self.hoppers.can_redo());
+        }
+        if self.strings_in_front() {
+            return (self.can_step_strings(true), self.can_step_strings(false));
         }
         if self.fonts_in_front() {
             return self.font_edit.open.as_ref().map_or((false, false), |o| (o.can_undo(), o.can_redo()));
@@ -1330,6 +1340,7 @@ impl App {
                 }
             }
             Action::Undo | Action::Redo if self.playlists_in_front() => self.step_doc(Doc::Playlists, action == Action::Undo),
+            Action::Undo | Action::Redo if self.strings_in_front() => self.step_strings(action == Action::Undo),
             Action::Undo | Action::Redo if self.fonts_in_front() => self.font_step(action == Action::Redo),
             Action::Undo | Action::Redo if self.rig_in_front() => self.step_rig(action == Action::Undo),
             Action::Undo | Action::Redo if self.track_in_front().is_some() => {
@@ -1516,6 +1527,12 @@ impl App {
                 }
             }
             Action::SaveAll => self.save_all(),
+            Action::SaveAllStrings => {
+                let left = self.save_string_drafts(&string_drafts::DraftFilter::default());
+                for why in left {
+                    self.error(why);
+                }
+            }
             Action::Past(ask) => self.run_past(ask),
             Action::ChooseEditTarget(choice) => self.choose_edit_target(choice),
             Action::OpenAsset { asset, map } => {

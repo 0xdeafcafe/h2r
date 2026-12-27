@@ -59,7 +59,7 @@ pub(super) struct StringIds {
 }
 
 struct List {
-    field: Field,
+    field: Option<Field>,
     find: String,
     which: usize,
     /// The column it is sorted by, and whether from the top down; the best
@@ -107,7 +107,7 @@ impl Change {
 }
 
 impl List {
-    fn new(name: String, field: Field) -> Self {
+    fn new(name: String, field: Option<Field>) -> Self {
         Self {
             field,
             find: String::new(),
@@ -245,7 +245,9 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut StringIds, actions: &mut Vec
         }
     }
     match app.string_ids_asked.take() {
-        Some(Ask::Show { name, field }) => *st = StringIds { list: Some(List::new(name, field)), change: None },
+        Some(Ask::Show { name, field }) => *st = StringIds { list: Some(List::new(name, Some(field))), change: None },
+        #[cfg(not(feature = "native"))]
+        Some(Ask::Browse) => *st = StringIds { list: Some(List::new(String::new(), None)), change: None },
         Some(Ask::Rename(name)) => *st = StringIds { list: None, change: Some(Change::new(vec![name.clone()], name)) },
         None => {}
     }
@@ -342,14 +344,19 @@ fn body(ui: &Ui, app: &mut App, uses: &Kept, list: &mut List, change: &mut Optio
     let count = format!("{} strings from the game, {} of yours", grouped(names::count(doc).saturating_sub(yours)), grouped(yours));
     text(ui, &theme::paint(), foot[0], foot[1], size::DIALOG_BUTTON[1], w * 0.5, t::DIM, &count);
     ui.set_cursor_screen_pos(foot);
-    let off = none.or((many > 1).then_some("Pick one string to use")).or(list.field.off.as_deref());
+    let Some(field) = &list.field else {
+        let close = Button::new("string-ids-close", "Close", "Closes the list");
+        ui.set_cursor_screen_pos([x + w - close.natural(ui), foot[1]]);
+        return close.show(ui) || change.is_some();
+    };
+    let off = none.or((many > 1).then_some("Pick one string to use")).or(field.off.as_deref());
     let off = off.or(doc.string_id(&list.on).is_none().then_some("The level has no such string"));
     let off = off.or(boxed.then_some("Make the new string first, or leave its box"));
     let does = if none.is_some() { "Use it".to_owned() } else { format!("Use {}", list.on) };
     let answer = menu::dialog_foot(ui, "string-ids", &does, false, off);
     let done = answer.or((use_it && off.is_none()).then_some(true)).filter(|_| change.is_none());
     if done == Some(true) {
-        let Field { tag, address, label, .. } = list.field.clone();
+        let Field { tag, address, label, .. } = field.clone();
         actions.push(Action::Tag(TagAction::SetString { tag, address, text: list.on.clone(), label }));
         actions.push(Action::Tag(TagAction::Seal));
     }
@@ -612,7 +619,7 @@ mod tests {
     fn list(names: &[(&str, usize)]) -> List {
         let field = Field { tag: TagId(1), address: 0, label: "label".into(), off: None };
         let name = |(i, (text, uses)): (usize, &(&str, usize))| Name { text: (*text).into(), value: i as u32, from: Origin::Game, uses: *uses };
-        List { names: names.iter().enumerate().map(name).collect(), ..List::new(String::new(), field) }
+        List { names: names.iter().enumerate().map(name).collect(), ..List::new(String::new(), Some(field)) }
     }
 
     #[test]

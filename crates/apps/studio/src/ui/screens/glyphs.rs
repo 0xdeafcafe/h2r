@@ -22,7 +22,7 @@ use crate::ui::shell::Cx;
 type Of = Option<Origin>;
 /// The fonts the disc's table names.
 #[cfg(not(feature = "native"))]
-type Of = Vec<String>;
+type Of = (u32, Vec<String>);
 
 /// The icons of the game's font, read once for each disc or folder.
 #[derive(Default)]
@@ -32,14 +32,21 @@ pub(super) struct Icons {
 
 impl Icons {
     /// Read them, once the page has the disc's fonts.
-    #[cfg(not(feature = "native"))]
+    #[cfg(all(not(feature = "native"), feature = "web-screens"))]
     pub(super) fn sync(&mut self, app: &mut App) {
-        let Some(fonts) = app.ui_screens.fonts() else { return };
-        if self.read.as_ref().is_none_or(|(of, _)| *of != fonts.table) {
+        let disc = app.start.discs;
+        let Some(fonts) = app.ui_screens.fonts() else {
+            self.read = None;
+            return;
+        };
+        if self.read.as_ref().is_none_or(|((was, table), _)| *was != disc || *table != fonts.table) {
             let best = GameGlyphs::best(fonts.files().map(|(name, bytes)| GameGlyphs::of(name, bytes)));
-            self.read = Some((fonts.table.clone(), best));
+            self.read = Some(((disc, fonts.table.clone()), best));
         }
     }
+
+    #[cfg(not(any(feature = "native", feature = "web-screens")))]
+    pub(super) fn sync(&mut self, _app: &mut App) {}
 
     #[cfg(feature = "native")]
     pub(super) fn sync(&mut self, app: &App) {
@@ -72,7 +79,6 @@ impl Icons {
     }
 
     /// Why there are none.
-    #[cfg(feature = "native")]
     pub(super) fn why(&self) -> &str {
         match &self.read {
             Some((_, Err(why))) => why,

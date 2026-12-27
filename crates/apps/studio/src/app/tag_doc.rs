@@ -2051,6 +2051,14 @@ impl TagDoc {
         self.stack(undo, 0).filter(move |s| tag.is_none() || s.tag == tag).map(|s| (s.serial, s.label.as_str()))
     }
 
+    /// The next name-only edit. Strings can take it without changing fields.
+    #[cfg(not(feature = "native"))]
+    pub(crate) fn string_name_step(&self, undo: bool) -> Option<u64> {
+        let step = self.stack(undo, 0).next()?;
+        (!step.strings.is_empty() && step.writes.is_empty() && !step.shape && step.made.is_empty() && step.gone.is_empty())
+            .then_some(step.serial)
+    }
+
     /// Those of any tag that are good while `made` is the number of the map's
     /// newest step: an undone one that was undone before it was made is gone
     /// (`App::map_made`).

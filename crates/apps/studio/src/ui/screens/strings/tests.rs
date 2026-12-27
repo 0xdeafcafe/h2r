@@ -2,6 +2,7 @@
 //! a level's (no game data).
 
 use super::*;
+use crate::app::string_drafts::DraftKey;
 use crate::app::edit_owner::EditOwner;
 use crate::app::map_text::Label;
 use crate::headless::{Headless, ONE_CONTEXT};

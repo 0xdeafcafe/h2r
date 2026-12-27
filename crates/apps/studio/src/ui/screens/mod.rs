@@ -31,7 +31,6 @@ pub(in crate::ui) mod games;
 #[path = "games/browser.rs"]
 mod games;
 /// Words with the game's own button pictures.
-#[cfg(any(feature = "native", feature = "web-screens"))]
 mod glyphs;
 mod guide;
 pub(in crate::ui) mod history;
@@ -66,8 +65,6 @@ pub(in crate::ui) mod setup;
 mod shortcuts;
 pub(in crate::ui) mod skybox;
 pub(in crate::ui) mod sound;
-/// Not made for the page yet (`web/gated.rs`).
-#[cfg(feature = "native")]
 mod strings;
 pub(in crate::ui) mod tag;
 #[cfg(feature = "native")]
@@ -160,6 +157,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         #[cfg(feature = "web-screens")]
         Box::new(menus::Menus::default()),
         Box::new(fonts::Fonts::default()),
+        Box::new(strings::Strings::default()),
         Box::new(tag::Tag::default()),
         Box::new(game_content::GameContent::default()),
         Box::new(game_type::GameType::default()),

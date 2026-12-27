@@ -822,7 +822,7 @@ impl WebStudio {
         if ui.is_key_pressed(Key::O) && !(shift && self.editor.script_in_front()) {
             self.requests.push(if shift { Request::PickFolder } else { Request::PickDisc });
         }
-        if ui.is_key_pressed(Key::S) && !self.editor.save_material() && !self.editor.save_script() && !self.editor.save_sound() && !self.editor.save_picture() && !self.editor.save_screen() && !self.editor.save_setup() && !self.editor.save_playlists() && !self.editor.save_font() && !self.editor.save_pose() {
+        if ui.is_key_pressed(Key::S) && !self.editor.save_material() && !self.editor.save_script() && !self.editor.save_sound() && !self.editor.save_picture() && !self.editor.save_screen() && !self.editor.save_setup() && !self.editor.save_playlists() && !self.editor.save_font() && !self.editor.save_pose() && !self.editor.save_strings() {
             self.save_map();
         }
         // A text field keeps its own undo while it has the keyboard.
@@ -933,7 +933,12 @@ impl WebStudio {
             if pose && theme::menu_item(ui, "Keep the pose...", Some("Ctrl+S"), false, None) {
                 self.editor.save_pose();
             }
-            let map_key = (!material && !script && !sound && !picture && !screen && !playlists && !font && !pose && setup.is_none()).then_some("Ctrl+S");
+            let strings = self.editor.strings_in_front();
+            let strings_off = (!self.editor.strings_can_save()).then_some("The displayed language has no unsaved strings");
+            if strings && theme::menu_item(ui, "Save the strings", Some("Ctrl+S"), false, strings_off) {
+                self.editor.save_strings();
+            }
+            let map_key = (!strings && !material && !script && !sound && !picture && !screen && !playlists && !font && !pose && setup.is_none()).then_some("Ctrl+S");
             let no_edits = no_map.or((!self.editor.can_save()).then_some("The map has no change to save"));
             if theme::menu_item(ui, format!("{} Save into the package", icon::SAVE), map_key, false, no_edits) {
                 self.save_map();
@@ -991,6 +996,9 @@ impl WebStudio {
             }
             if theme::MenuEntry::new("Playlists").show(ui) {
                 self.editor.show_playlists();
+            }
+            if theme::MenuEntry::new("Strings").show(ui) {
+                self.editor.show_strings();
             }
             if theme::MenuEntry::new("Fonts").show(ui) {
                 self.editor.show_fonts();

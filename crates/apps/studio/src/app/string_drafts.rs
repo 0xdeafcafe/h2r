@@ -14,6 +14,7 @@
 //! the words that were there before back as a draft.
 
 use std::collections::BTreeMap;
+#[cfg(feature = "native")]
 use std::path::PathBuf;
 
 /// One drafted string: the map and language it is for, the id in the
@@ -107,9 +108,11 @@ pub struct StringDrafts {
     stamps: BTreeMap<DraftKey, u64>,
     /// The journal every change is written to, while one is set
     /// (`draft_journal::JOURNAL`).
+    #[cfg(feature = "native")]
     pub(crate) journal: Option<PathBuf>,
     /// Drafts a run that did not end left in its journal, not yet put back
     /// or dropped: Home's recovery list (`draft_journal`).
+    #[cfg(feature = "native")]
     pub(crate) recovered: Vec<super::draft_journal::Recovered>,
     /// Bumped by each string write (`strings.set`, `strings.reset`,
     /// `strings.draft.save`): the Strings page lists again when it moves,
@@ -190,7 +193,7 @@ impl StringDrafts {
 
     fn put(&mut self, key: &DraftKey, text: Option<String>) {
         match text {
-            Some(text) => self.set_at(key.clone(), text, super::tags_side::now()),
+            Some(text) => self.set_at(key.clone(), text, super::dates::now()),
             None => {
                 self.remove(key);
             }
@@ -271,6 +274,7 @@ impl StringDrafts {
 
     /// Write the drafts to the journal, when one is set.
     fn persist(&self) {
+        #[cfg(feature = "native")]
         if let Some(path) = &self.journal
             && let Err(why) = super::draft_journal::write(path, self)
         {

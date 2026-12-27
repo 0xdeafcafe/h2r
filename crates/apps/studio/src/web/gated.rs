@@ -114,11 +114,6 @@ pub const GATED: &[Gated] = &[
         instead: "Menus and HUD shows each screen as it moves, and Export downloads the one that is picked",
     },
     Gated {
-        name: "Words typed over a menu or a HUD of the game",
-        why: "Strings, which keeps them in a package, is not made for the page yet",
-        instead: "Menus and HUD shows each text's words in every language, and where else it is drawn",
-    },
-    Gated {
         name: "A HUD beside the game's own picture of it",
         why: "both the picture and the state are taken from a game that h2studio is paired with",
         instead: "Menus and HUD draws it at any state you set, and Before shows it without the edits",
@@ -264,12 +259,11 @@ pub fn of_page(page: LinkPage) -> Option<&'static Gated> {
         LinkPage::Devices => "The game on a phone, a television, a headset or an Xbox",
         LinkPage::Extract => "Tags written out as files",
         LinkPage::Films => "Films and pictures of a game",
-        LinkPage::Strings => "Words typed over a menu or a HUD of the game",
         LinkPage::Make => "A picture or a sound made by a script",
         LinkPage::Git => "A package shared or played, and projects",
         LinkPage::GenerateLightmaps => "New baked light in a level",
         LinkPage::Training => "Matches and missions run with no picture, and bots that are trained",
-        LinkPage::Home | LinkPage::Guide | LinkPage::Games | LinkPage::Packages | LinkPage::History | LinkPage::Shortcuts | LinkPage::NewPicture | LinkPage::Pose | LinkPage::Fonts | LinkPage::Settings | LinkPage::Kit => return None,
+        LinkPage::Home | LinkPage::Guide | LinkPage::Games | LinkPage::Packages | LinkPage::History | LinkPage::Shortcuts | LinkPage::NewPicture | LinkPage::Pose | LinkPage::Fonts | LinkPage::Strings | LinkPage::Settings | LinkPage::Kit => return None,
     })
 }
 

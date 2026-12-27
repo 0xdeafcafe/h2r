@@ -296,6 +296,7 @@ impl Studio {
                         Page::World => interact::Panel::Outliner,
                         Page::Scripts => interact::Panel::Scripts,
                         Page::Sky | Page::Cinematics => interact::Panel::Page,
+                        _ if app.strings_in_front() => interact::Panel::Page,
                         _ => interact::Panel::TagData,
                     };
                     interact::find(interact::find_target(first));
@@ -313,7 +314,7 @@ impl Studio {
                 Command::ToggleAside => app.frame.aside_folded = !app.frame.aside_folded,
                 Command::ChainBack | Command::ChainForward => step(app, command == Command::ChainForward, actions),
                 Command::Row("skybox") => actions.push(Action::Sky(SkyAction::Open)),
-                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if !world && !matches!(context, Context::Cinematic | Context::Sound | Context::Skybox | Context::Package | Context::Picture | Context::Playlists | Context::Changes | Context::Fonts) => {
+                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if !world && !app.strings_in_front() && !matches!(context, Context::Cinematic | Context::Sound | Context::Skybox | Context::Package | Context::Picture | Context::Playlists | Context::Changes | Context::Fonts) => {
                     actions.extend(interact::tag_clip(ui, app, command));
                 }
                 _ if !world => {}

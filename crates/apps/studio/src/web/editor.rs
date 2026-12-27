@@ -507,6 +507,32 @@ impl Editor {
         self.app.match_came(name, bytes);
     }
 
+    /// The Strings page, in front.
+    pub fn show_strings(&mut self) {
+        self.app.open_tool_page(LinkPage::Strings);
+    }
+
+    pub fn strings_in_front(&self) -> bool {
+        self.app.strings_in_front()
+    }
+
+    pub fn strings_can_save(&self) -> bool {
+        self.app.strings_save_filter().is_some()
+    }
+
+    /// Spend the shortcut on the visible Strings page, as on the desktop.
+    pub fn save_strings(&mut self) -> bool {
+        if !self.strings_in_front() {
+            return false;
+        }
+        if let Some(filter) = self.app.strings_save_filter() {
+            for why in self.app.save_string_drafts(&filter) {
+                self.app.error(why);
+            }
+        }
+        true
+    }
+
     /// The Fonts page, in front.
     pub fn show_fonts(&mut self) {
         self.app.open_tool_page(LinkPage::Fonts);
