@@ -85,11 +85,18 @@ impl Default for Palettes {
 /// What tells one disc from another, wherever it is and whether it is an
 /// image or a folder: every map's name, size and header.
 fn disc_key(source: &MapSource) -> Result<String, String> {
-    let mut names = source.map_names();
+    maps_key(source.map_names(), |name| source.location(name))
+}
+
+/// [`disc_key`] of the maps `names`, each `at` a file or a part of one.
+pub(super) fn maps_key<E: std::fmt::Display>(
+    mut names: Vec<String>,
+    at: impl Fn(&str) -> Result<(PathBuf, Option<(u64, u64)>), E>,
+) -> Result<String, String> {
     names.sort_unstable_by_key(|n| n.to_ascii_lowercase());
     let mut all = Hasher::default();
     for name in names {
-        let (path, region) = source.location(&name).map_err(|e| format!("{e:#}"))?;
+        let (path, region) = at(&name).map_err(|e| format!("{e:#}"))?;
         let said = |e: io::Error| format!("{}: {e}", path.display());
         let mut file = File::open(&path).map_err(said)?;
         let (base, size) = match region {

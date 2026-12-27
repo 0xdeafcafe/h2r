@@ -75,11 +75,32 @@ over the text asks: **Keep mine** or **Take the level's**.
 | Pane | Has |
 |---|---|
 | Properties | What it is and when it runs, the nodes it takes, what it **refers to** (a name that goes nowhere has a warning that says why) and what it is **used by**. A press follows either |
-| Functions | Every function of the game: what it takes and answers, and where its name comes from. A press puts it in at the cursor. **Names** picks a script listing that names more of them |
+| Functions | Every function of the game, by what it is for: what it takes and answers, and in its tooltip where its name comes from. A press puts it in at the cursor; **Up**, **Down** and **Return** do the same from the search. The last group, folded, is those with [no name](#the-names-of-the-functions) |
 | Problems | The compiler's words about the text as it was checked; else the language's as it is typed, with names that go nowhere. A press goes to the place. A check that finds nothing says what saving takes |
 | In the game | An expression for the running game, and its answer |
 | Recordings | The level's recorded movements: which scripts play it, its length and each event. **Play it** moves the first player in the running game. It is there when the level has any |
 | Working copy | What an outside editor changed, its problems, and **Save to the level**. It is there while a working copy of this level is open |
+
+## The names of the functions
+
+The game's executable lists its functions without names. A level's scripts name
+the ones they call, and a multiplayer level calls next to none, so the names
+come from several places, the surest first. **Names**, at the top of the pane,
+says how many each gives.
+
+| From | Read |
+|---|---|
+| This level's scripts | With the level |
+| Every other level of the disc, and the Map Pack's | Once, in the background, when the first level with scripts opens (`app/scripts/names.rs`). Kept in Studio's cache under `studio/script-names`, by the disc and the pack |
+| ick's own additions | Built in |
+| Halo 1's list | A table checked against the executable |
+| A script listing (`hs_doc.txt`) | When one is picked under **Names**, from the owner's copy, and never kept |
+| The game's code | A table checked against the executable. A script may spell it another way |
+
+Which names there are, how many, and how they are checked is in
+[haloscript.md](../../../formats/hs/haloscript.md#where-a-name-comes-from).
+A read that misses a level is used and not kept, so the next start tries again;
+one that finds no disc says so, with **Read the maps again**.
 
 ## With nothing to show
 

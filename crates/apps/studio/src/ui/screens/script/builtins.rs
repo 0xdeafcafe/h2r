@@ -1,10 +1,11 @@
-//! The game's functions, at the right: what each takes and answers, and
-//! where its name comes from. A press puts one in at the cursor.
+//! The game's functions, at the right, by what they are for: what each takes
+//! and answers, and where its name comes from. A press puts one in at the
+//! cursor. Those with no name are the last group, folded.
 
 use std::path::PathBuf;
 
-use dear_imgui_rs::{ListClipper, Ui};
-use hs::NameFrom;
+use dear_imgui_rs::{Key, ListClipper, Ui};
+use hs::{NameFrom, Purpose};
 
 use super::shown;
 use crate::app::scripts::Loaded;
@@ -14,13 +15,16 @@ use crate::ui::file_dialog::FileDialog;
 use crate::ui::kit::button::Button;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::search;
-use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::Row;
-use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{end_at, scroll};
-use crate::ui::screens::parts::{opens, words_in};
+use crate::ui::screens::parts::{fact, opens, words_in};
 use crate::ui::shell::Cx;
+
+/// The groups: what the named ones are for, then those with no name.
+const GROUPS: usize = Purpose::ALL.len() + 1;
+const UNNAMED: usize = GROUPS - 1;
 
 /// A function: its index, how it is called and what it answers.
 struct Line {
@@ -29,19 +33,41 @@ struct Line {
     returns: String,
 }
 
-/// What the rows were made for: the level, the compiles, the listing and
-/// what is searched for.
-type Of = (String, u64, Option<PathBuf>, String);
+/// A row: a group with how many it has and whether they show, or one of
+/// its functions.
+enum At {
+    Group(usize, usize, bool),
+    Of(usize),
+}
 
-#[derive(Default)]
+/// What the rows were made for: the level, the compiles, the listing, the
+/// names learnt and what is searched for.
+type Of = (String, u64, Option<PathBuf>, u64, String);
+
 pub(super) struct Builtins {
     find: String,
     names: bool,
     of: Option<Of>,
-    rows: Vec<Line>,
+    /// The functions found, by group and in a group by name.
+    lines: [Vec<Line>; GROUPS],
+    open: [bool; GROUPS],
+    /// The function the keys are at.
+    at: Option<usize>,
 }
 
-fn lines(l: &Loaded, find: &str) -> Vec<Line> {
+impl Default for Builtins {
+    fn default() -> Self {
+        let open = std::array::from_fn(|group| group != UNNAMED);
+        Self { find: String::new(), names: false, of: None, lines: Default::default(), open, at: None }
+    }
+}
+
+fn group_of(l: &Loaded, index: usize) -> usize {
+    let of = l.naming.name(index).map(Purpose::of);
+    of.and_then(|of| Purpose::ALL.iter().position(|p| *p == of)).unwrap_or(UNNAMED)
+}
+
+fn lines(l: &Loaded, find: &str) -> [Vec<Line>; GROUPS] {
     let want = find.trim().to_lowercase();
     let line = |index: usize| {
         let call = l.naming.call_form(&l.catalog, index).ok()?;
@@ -50,7 +76,14 @@ fn lines(l: &Loaded, find: &str) -> Vec<Line> {
         let hit = want.is_empty() || call.to_lowercase().contains(&want) || returns.to_lowercase().contains(&want);
         hit.then_some(Line { index, call, returns })
     };
-    (0..l.naming.len()).filter_map(line).collect()
+    let mut groups: [Vec<Line>; GROUPS] = Default::default();
+    for line in (0..l.naming.len()).filter_map(line) {
+        groups[group_of(l, line.index)].push(line);
+    }
+    for named in &mut groups[..UNNAMED] {
+        named.sort_by(|a, b| a.call.cmp(&b.call));
+    }
+    groups
 }
 
 /// Where the name of the function `index` comes from, and what is known
@@ -58,6 +91,13 @@ fn lines(l: &Loaded, find: &str) -> Vec<Line> {
 fn about(l: &Loaded, index: usize) -> String {
     let mut words = match l.naming.from(index) {
         Some(NameFrom::Map) => "Named by a call in this level's scripts.".to_owned(),
+        Some(NameFrom::Disc) => {
+            let map = l.learnt.map(index).map_or_else(|| "another level".to_owned(), crate::app::films::title_words);
+            format!("Named by a call in the scripts of {map}.")
+        }
+        Some(NameFrom::Host) => "One that ick adds: the game on the disc does not have it.".to_owned(),
+        Some(NameFrom::Halo1) => "Halo 1's name for it: what it takes and answers and its place in the list are the same there.".to_owned(),
+        Some(NameFrom::Code) => "The name of the code that runs it. No script on the disc calls it, so the game may spell it another way.".to_owned(),
         Some(NameFrom::Doc(d)) => {
             let mut words = "Named by the listing: what it takes and answers match.".to_owned();
             if let Some(Ok(doc)) = l.doc.as_ref().map(|(_, doc)| doc)
@@ -68,9 +108,12 @@ fn about(l: &Loaded, index: usize) -> String {
             }
             words
         }
-        None => "No script calls it and no listing fits it, so it has only its number.".to_owned(),
+        None => "No script calls it and nothing else says what it is called, so it has only its number.".to_owned(),
     };
     if let Ok(f) = l.catalog.function(index as u16) {
+        if f.evaluate() == hs::identified::DISCARDED {
+            words.push_str("\nThe game keeps it and does nothing with it.");
+        }
         if f.flags() & 2 != 0 {
             words.push_str("\nIt reads its own arguments: it can take more than is shown.");
         }
@@ -81,20 +124,45 @@ fn about(l: &Loaded, index: usize) -> String {
     words
 }
 
-/// The listing names come from: which, what it gave, and the way to
-/// another.
+/// Where names come from, surest first: `NameFrom::id`, the line's name and
+/// what it means.
+const FROM: [(Option<&str>, &str, &str); 7] = [
+    (Some("map"), "This level", "Its scripts call them by name"),
+    (Some("disc"), "Other levels", "The scripts of another level on the disc or in the Map Pack call them by name"),
+    (Some("host"), "Added by ick", "The game on the disc does not have them"),
+    (Some("halo1"), "Halo 1", "Halo 1 has the same function at the same place in its list, with a name"),
+    (Some("doc"), "The listing", "The script listing you chose has one that takes and answers the same"),
+    (Some("code"), "The game's code", "The name of the code that runs them: the game may spell it another way"),
+    (None, "No name", "Nothing says what they are called: they are the last group of the list"),
+];
+
+/// What named how many, how the other maps are read, and the listing: which,
+/// what it gave, and the way to another.
 fn listing(ui: &Ui, app: &App, l: &Loaded, dialogs: bool) -> Option<ScriptAction> {
     let w = ui.content_region_avail()[0] - 2.0 * space::EDGE;
-    words_in(
-        ui,
-        "A level names only the functions it calls. A script listing (hs_doc.txt) of the Halo 2 editing kit names more. It is read from your copy and never kept.",
-    );
+    let count = |id: Option<&str>| (0..l.naming.len()).filter(|&i| l.naming.from(i).map(NameFrom::id) == id).count();
+    for (id, name, does) in FROM {
+        fact(ui, &format!("builtins-from-{}", id.unwrap_or("none")), name, does, &count(id).to_string());
+    }
+    words_in(ui, "A script listing (hs_doc.txt) of the Halo 2 editing kit can name more. It is read from your copy and never kept.");
     let say = |level, words: &str| {
         let [x, y] = ui.cursor_screen_pos();
         ui.set_cursor_screen_pos([x + space::EDGE, y]);
         feedback::explain(ui, level, words, w);
         end_at(ui, [x, ui.item_rect_max()[1] + space::ICON]);
     };
+    let mut act = None;
+    if let Some(words) = app.scripts.names.reading() {
+        say(Level::Info, &words);
+    } else if let Some(why) = app.scripts.names.failed() {
+        say(Level::Warning, why);
+        let [x, y] = ui.cursor_screen_pos();
+        ui.set_cursor_screen_pos([x + space::EDGE, y]);
+        if Button::new("builtins-learn", "Read the maps again", "Looks for the disc and the Map Pack, and reads the names their scripts use").show(ui) {
+            act = Some(ScriptAction::LearnNames);
+        }
+        end_at(ui, [x, y + size::BUTTON + space::ICON]);
+    }
     match &l.doc {
         None => {}
         Some((_, Err(why))) => say(Level::Error, &format!("The listing could not be read: {why}")),
@@ -113,7 +181,6 @@ fn listing(ui: &Ui, app: &App, l: &Loaded, dialogs: bool) -> Option<ScriptAction
     }
     let [x, y] = ui.cursor_screen_pos();
     ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-    let mut act = None;
     let off = (!dialogs).then_some("This window has no file dialogs");
     if Button::new("builtins-doc", "Choose a listing", "Names more of the functions from a script listing").off(off).show(ui)
         && let Some(path) = FileDialog::new().set_title("Script listing (hs_doc.txt)").add_filter("Text", &["txt"]).pick_file()
@@ -122,7 +189,7 @@ fn listing(ui: &Ui, app: &App, l: &Loaded, dialogs: bool) -> Option<ScriptAction
     }
     if app.scripts.doc_path.is_some() {
         ui.same_line_with_spacing(0.0, space::WORD);
-        if Button::new("builtins-doc-clear", "Clear", "Goes back to the names in the level").show(ui) {
+        if Button::new("builtins-doc-clear", "Clear", "Goes back to the names known without it").show(ui) {
             act = Some(ScriptAction::SetDoc(None));
         }
     }
@@ -131,42 +198,114 @@ fn listing(ui: &Ui, app: &App, l: &Loaded, dialogs: bool) -> Option<ScriptAction
 }
 
 impl Builtins {
+    /// The rows: each group that has any, with its functions when it is
+    /// open. A search opens them all.
+    fn rows(&self) -> Vec<At> {
+        let finding = !self.find.trim().is_empty();
+        let mut rows = Vec::new();
+        for (group, lines) in self.lines.iter().enumerate().filter(|(_, lines)| !lines.is_empty()) {
+            let open = finding || self.open[group];
+            rows.push(At::Group(group, lines.len(), open));
+            if open {
+                rows.extend(lines.iter().map(|line| At::Of(line.index)));
+            }
+        }
+        rows
+    }
+
+    fn line(&self, index: usize) -> Option<&Line> {
+        self.lines.iter().flatten().find(|line| line.index == index)
+    }
+
+    /// Up and Down from the search: the function that shows next. Whether
+    /// Return was pressed on one.
+    fn keyed(&mut self, ui: &Ui, focused: bool) -> (bool, bool) {
+        if !focused || !ui.io().want_text_input() {
+            return (false, false);
+        }
+        let shown: Vec<usize> = self.rows().iter().filter_map(|row| if let At::Of(index) = row { Some(*index) } else { None }).collect();
+        let now = shown.iter().position(|index| Some(*index) == self.at);
+        let to = if ui.is_key_pressed(Key::DownArrow) {
+            now.map_or(0, |at| at + 1)
+        } else if ui.is_key_pressed(Key::UpArrow) {
+            now.unwrap_or(shown.len()).saturating_sub(1)
+        } else {
+            return (false, ui.is_key_pressed(Key::Enter) && now.is_some());
+        };
+        self.at = shown.get(to.min(shown.len().saturating_sub(1))).copied();
+        (self.at.is_some(), false)
+    }
+
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
-        let (ui, room) = (cx.ui, cx.room);
+        let (ui, room, focused) = (cx.ui, cx.room, cx.focused);
         let app = &*cx.app;
         let Ok(l) = app.scripts_loaded() else { return };
-        let tip = Tip::new("Search the functions", "Looks at their names, what they take and what they answer");
-        search(ui, "builtins-find", tip, "Search functions", &mut self.find, room[0]);
-        let of = (l.map.clone(), app.scripts.compiles, app.scripts.doc_path.clone(), self.find.clone());
+        let tip = Tip::new("Search the functions", "Looks at their names, what they take and what they answer").key(Bound::Own("Up, Down, Return"));
+        if search(ui, "builtins-find", tip, "Search functions", &mut self.find, room[0]) {
+            self.at = None;
+        }
+        let of = (l.map.clone(), app.scripts.compiles, app.scripts.doc_path.clone(), app.scripts.names.turn, self.find.clone());
         if self.of.as_ref() != Some(&of) {
-            self.rows = lines(l, &self.find);
+            self.lines = lines(l, &self.find);
             self.of = Some(of);
         }
+        let editing = shown(app, |_, _, _| ()).is_some();
+        let (moved, entered) = self.keyed(ui, focused);
+        let mut put = self.at.filter(|_| entered);
         let [x, y] = ui.cursor_screen_pos();
         let h = (room[1] - size::SEARCH).max(size::ROW);
-        let editing = shown(app, |_, _, _| ()).is_some();
-        let (mut put, mut act) = (None, None);
+        let rows = self.rows();
+        let (mut fold, mut act) = (None, None);
         scroll(ui, "##builtins-rows", [room[0], h], || {
             let named = (0..l.naming.len()).filter(|&i| l.naming.from(i).is_some()).count();
             if opens(ui, "builtins-names", "Names", &format!("{named} of {}", l.naming.len()), &mut self.names) {
                 act = listing(ui, app, l, cx.studio.dialogs);
             }
-            if self.rows.is_empty() {
+            if rows.is_empty() {
                 words_in(ui, "No function has that in it");
             }
-            let seen = ListClipper::new(self.rows.len()).items_height(size::ROW).begin(ui);
-            for line in seen.iter().filter_map(|n| self.rows.get(n)) {
-                let id = format!("builtin-{}", line.index);
-                let does = about(l, line.index);
-                let row = Row::new(&id, &line.call).list().icon(Icon::Reference).note(&line.returns).dim(l.naming.from(line.index).is_none()).does(&does);
-                if row.show(ui).clicked && editing {
-                    put = Some(line.call.clone());
+            if moved && let Some(at) = rows.iter().position(|row| matches!(row, At::Of(index) if Some(*index) == self.at)) {
+                let row = ui.cursor_pos()[1] + at as f32 * size::ROW;
+                let top = ui.scroll_y();
+                if row < top || row + size::ROW > top + h {
+                    ui.set_scroll_y((row - h * 0.5).max(0.0));
+                }
+            }
+            let seen = ListClipper::new(rows.len()).items_height(size::ROW).begin(ui);
+            for row in seen.iter().filter_map(|n| rows.get(n)) {
+                match row {
+                    At::Group(group, many, open) => {
+                        let (id, words, does) = match Purpose::ALL.get(*group) {
+                            Some(of) => (of.id(), of.label(), of.does()),
+                            None => ("unnamed", "No name", "No script on the disc calls them and nothing else names them: they go by their numbers"),
+                        };
+                        let id = format!("builtins-{id}");
+                        let hit = Row::new(&id, words).tree(0, Some(*open)).note(&many.to_string()).does(does).show(ui);
+                        if hit.clicked || hit.fold.is_some() {
+                            fold = Some((*group, hit.fold.unwrap_or(!open)));
+                        }
+                    }
+                    At::Of(index) => {
+                        let Some(line) = self.line(*index) else { continue };
+                        let id = format!("builtin-{index}");
+                        let does = about(l, *index);
+                        let row = Row::new(&id, &line.call).tree(1, None).note(&line.returns).dim(l.naming.from(*index).is_none()).does(&does);
+                        if row.selected(self.at == Some(*index), focused).show(ui).clicked {
+                            put = Some(*index);
+                        }
+                    }
                 }
             }
         });
         end_at(ui, [x, y + h]);
-        if let Some(call) = put {
-            shown(app, |_, _, d| d.apply(code::insert(&d.text, d.caret.at, &call)));
+        if let Some((group, open)) = fold {
+            self.open[group] = open;
+        }
+        if let Some(index) = put {
+            self.at = Some(index);
+            if editing && let Some(line) = self.line(index) {
+                shown(app, |_, _, d| d.apply(code::insert(&d.text, d.caret.at, &line.call)));
+            }
         }
         cx.actions.extend(act.map(Action::Script));
     }

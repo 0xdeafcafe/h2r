@@ -499,8 +499,10 @@ names (AI, cutscene flags and camera points, starting profiles) are not
 links.
 
 **Builtin names** (`hs::Naming`). A builtin is named by the calls in
-the open map's scripts (`Catalog::observe`). For the others, the user
-may point the tab at a script documentation listing: the `hs_doc` text
+the open map's scripts (`Catalog::observe`), then by those of every other
+map of the disc and the Map Pack (`app::scripts::names`), by Halo 1's list
+and by the engine's code ([haloscript.md](../../formats/hs/haloscript.md#where-a-name-comes-from)).
+For the others, the user may point the tab at a script documentation listing: the `hs_doc` text
 of the retail editing kit for Halo 2 on MCC, read from the user's own
 copy each time it is chosen or the map opens, never stored, logged or
 committed. An entry names a builtin only when the builtin's return type
@@ -524,7 +526,7 @@ code (`syntax.open`, `def.kind`, `call.arity`, `type.cast`,
 | Part | How |
 |---|---|
 | Parser | the working copy's tree (`ide::syntax`), with byte spans for messages; several body expressions are joined by the map's `begin` |
-| Function names | the names the map's own calls spell, then `hs::Naming` (or the catalogue's). A builtin nothing names is called as `(#builtin:<index> ...)`; nothing guesses a name |
+| Function names | the names the map's own calls spell, then `hs::Naming` (or the catalogue's). Of builtins that share a name, the one that takes as many arguments as the call has. A builtin nothing names is called as `(#builtin:<index> ...)`; nothing guesses a name |
 | Game globals | names only as the map's scripts already use them |
 | Types and casts | a node takes its parent's type: a fixed builtin's parameter, a script's return type, a global's type. Arguments of a builtin that reads its own (flags bit 1) take the types this map's calls of it give that position, else their own. A value of another type needs `cast::castable` |
 | Literals | numbers, booleans, `none`, strings and `#real-bits:` by their form; a script by its index; other names (objects, volumes, AI, enums, tags) through the caller's `Options::resolve`, then as this map's scripts already use them; otherwise an error naming the type |
@@ -1238,7 +1240,7 @@ already a namespace there (player models and looks), so poses use `anim.*`.
 | `script.undo` | `{redo?}` | `{changed, free_nodes, depth}` |
 | `script.eval` | `{expression, type?}` | the paired game's `hs.eval`: `{ok, type, type_index, value, bits}`, or `{ok: false, errors, error}`; `REFUSED` without a paired, running game that lists it |
 | `script.uses` | `{kind, name}` | `{uses: [{name, item, count}]}`: the definitions that name a script, global, object name, volume, tag or recording |
-| `script.builtins` | `{filter?, unnamed?}` | `{builtins: [{index, name, label, from, returns, parameters, own_arguments, call, usage}], named_by_map, named_by_doc, unnamed, doc}` |
+| `script.builtins` | `{filter?, unnamed?}` | `{builtins: [{index, name, label, from, map, group, returns, parameters, own_arguments, call, usage}], named_by_map, named_by_disc, named_by_host, named_by_halo1, named_by_doc, named_by_code, reading, unnamed, doc}` |
 | `script.doc` | `{path}` | `{path, doc, log}`: names builtins from the listing at `path` (`null`: none) |
 | `script.external` | `{name?, editor?, launch?}` | `{path, context, line, editor, commands, launched, working}`: writes the working copy and opens it in `code`, `zed` or any editor (`auto`) at the definition |
 | `script.working` | `{}` | `{open, map, path, edited, changed, added, removed, problems, stale, summary}`: the working copy read and checked now; `{open: false}` with none |

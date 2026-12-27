@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use agent_proto::RpcError;
-use hs::{Item, NameFrom};
+use hs::{Item, NameFrom, Purpose};
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
@@ -25,6 +25,7 @@ use super::scenario::refused;
 use super::{MethodDef, P, Provider, Reply, err};
 use crate::App;
 use crate::app::script_edit::{Refusal, Report};
+use crate::app::scripts::names::Names;
 use crate::app::scripts::{Entry, Link, LinkKind, Loaded, Target};
 use crate::app::{Action, ScriptAction};
 
@@ -80,14 +81,14 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SCRIPT_BUILTINS,
-        "Every builtin of the executable: its name and where it comes from (map: a call in this map's scripts; doc: the script documentation listing, by matching return and parameter types), or #builtin:<index>. `filter` matches the call form; `unnamed` keeps the unnamed",
+        "Every builtin of the executable: its name and where it comes from (map: a call in this map's scripts; disc: one in the scripts of another map of the disc or the Map Pack, `map`; host: ick adds it; halo1: Halo 1's builtin with the same types and place; doc: the script documentation listing, by matching return and parameter types; code: the engine's function behind it, which a script may spell another way), or #builtin:<index>. `group` is what a named one is for. `reading` says how far the other maps are read, or why they were not. `filter` matches the call form; `unnamed` keeps the unnamed",
         r#"{"filter?":"string","unnamed?":"boolean"}"#,
-        r#"{"builtins":"[{index,name,label,from,returns,parameters,own_arguments,call,usage}]","named_by_map":"integer","named_by_doc":"integer","unnamed":"integer","doc":"object|null"}"#,
+        r#"{"builtins":"[{index,name,label,from,map,group,returns,parameters,own_arguments,call,usage}]","named_by_map":"integer","named_by_disc":"integer","named_by_host":"integer","named_by_halo1":"integer","named_by_doc":"integer","named_by_code":"integer","reading":"string|null","unnamed":"integer","doc":"object|null"}"#,
         r#"{"filter":"select"}"#,
     ),
     def(
         m::SCRIPT_DOC,
-        "Name builtins from a script documentation listing (the user's own hs_doc text, read now and never stored), or (null) from scenarios only; what it named",
+        "Name builtins from a script documentation listing (the user's own hs_doc text, read now and never stored) too, or (null) without one; what it named",
         r#"{"path":"string|null"}"#,
         r#"{"path":"string|null","doc":"object|null","log":"[string]"}"#,
         r#"{"path":null}"#,
@@ -304,6 +305,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
         }
         m::SCRIPT_BUILTINS => builtins(
             loaded(app)?,
+            &app.scripts.names,
             p.opt_str("filter")?.unwrap_or(""),
             p.bool("unnamed")?,
         ),
@@ -585,17 +587,12 @@ fn doc_json(l: &Loaded) -> Option<Value> {
     })
 }
 
-fn builtins(l: &Loaded, filter: &str, unnamed_only: bool) -> Reply {
+fn builtins(l: &Loaded, names: &Names, filter: &str, unnamed_only: bool) -> Reply {
     let want = filter.to_lowercase();
-    let (mut by_map, mut by_doc, mut unnamed) = (0, 0, 0);
+    let count = |id: Option<&str>| (0..l.naming.len()).filter(|&i| l.naming.from(i).map(NameFrom::id) == id).count();
     let mut rows = Vec::new();
     for i in 0..l.naming.len() {
         let from = l.naming.from(i);
-        match from {
-            Some(NameFrom::Map) => by_map += 1,
-            Some(NameFrom::Doc(_)) => by_doc += 1,
-            None => unnamed += 1,
-        }
         let f = l
             .catalog
             .function(i as u16)
@@ -614,11 +611,9 @@ fn builtins(l: &Loaded, filter: &str, unnamed_only: bool) -> Reply {
             "index": i,
             "name": l.naming.name(i),
             "label": l.naming.label(i),
-            "from": match from {
-                Some(NameFrom::Map) => json!("map"),
-                Some(NameFrom::Doc(_)) => json!("doc"),
-                None => Value::Null,
-            },
+            "from": from.map(NameFrom::id),
+            "map": l.learnt.map(i).filter(|_| from == Some(NameFrom::Disc)),
+            "group": l.naming.name(i).map(|name| Purpose::of(name).id()),
             "returns": ty(f.return_type()),
             "parameters": f.parameters().iter().map(|&p| ty(p)).collect::<Vec<_>>(),
             "own_arguments": f.flags() & 2 != 0,
@@ -628,9 +623,14 @@ fn builtins(l: &Loaded, filter: &str, unnamed_only: bool) -> Reply {
     }
     Ok(json!({
         "builtins": rows,
-        "named_by_map": by_map,
-        "named_by_doc": by_doc,
-        "unnamed": unnamed,
+        "named_by_map": count(Some("map")),
+        "named_by_disc": count(Some("disc")),
+        "named_by_host": count(Some("host")),
+        "named_by_halo1": count(Some("halo1")),
+        "named_by_doc": count(Some("doc")),
+        "named_by_code": count(Some("code")),
+        "reading": names.reading().or_else(|| names.failed().map(str::to_owned)),
+        "unnamed": count(None),
         "doc": doc_json(l),
     }))
 }
