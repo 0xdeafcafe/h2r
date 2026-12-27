@@ -1,6 +1,5 @@
 screen: layout.dialog.over-screen
-kind: dialog
-layout: large
+view: message
 backing: screen
 opener: layout.list
 states:
@@ -10,11 +9,7 @@ states:
     focus: 1
 widgets:
   title:
-    component: title
     text: "TITLE"
-  legend:
-    component: legend
-    prompts: [[A, "SELECT"], [B, "BACK"]]
 rows:
   row.0:
     kind: action

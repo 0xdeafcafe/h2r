@@ -1,0 +1,4807 @@
+# Every icon a menu or a HUD of ours can use, by the name a screen gives it
+# (docs/extensions/game/ui-icons.md). `picture` is one of the disc's own, named
+# by its bitmap and image; `ours` is a picture of `art/`; `glyph` is a character
+# of the game's fonts. Nothing here is cut from the disc: names, sizes and places.
+groups:
+  people:
+    words: "People and players"
+    use: "A person, a party or a bot beside a name or a count."
+    avoid: "Not for a game type: use the game types' own."
+  live:
+    words: "Xbox Live and voice"
+    use: "What is happening with a friend, a message or a voice, beside the name it is about."
+    avoid: "Not as a button prompt, and not for a game type."
+  game-types:
+    words: "Game types"
+    use: "What is being played: a game type's row, a lobby's header, a settings dialog's picture."
+    avoid: "One a screen, for its subject. Not as a mark in a row of other things: they are 40 units tall."
+  settings:
+    words: "Settings"
+    use: "A settings page's subject, beside its header."
+    avoid: "One a page. Not beside each of its rows."
+  marks:
+    words: "Marks in a row or a line"
+    use: "One mark at the start or the end of a row, or in a line of text, saying a thing about it."
+    avoid: "One a row; put the rest in words."
+  arrows:
+    words: "Arrows"
+    use: "A way something goes, or more of a list."
+    avoid: "A list draws its own; don't add a second pair."
+  waypoints:
+    words: "Waypoints"
+    use: "A place in the world, over it on the HUD."
+    avoid: "They have a dark edge for bright ground; in a menu use the game types' icons."
+  difficulty:
+    words: "Difficulty"
+    use: "How hard it is, beside the word."
+    avoid: "Not for a rank or a score."
+  weapons:
+    words: "Weapons"
+    use: "Which weapon: a kill, a pickup, a load-out. White outlines, so they take the line's colour."
+    avoid: "Wide: up to 100 units. Leave a column for the widest, the shotgun."
+  medals:
+    words: "Medals"
+    use: "A medal won: its line on the HUD, a row of statistics. White outlines, so they take the line's colour."
+    avoid: "Not as decoration: a player reads one as won."
+  buttons:
+    words: "Button prompts"
+    use: "What to press, before the word for what it does. The game swaps each for the device in use: a pad's button, a key, a remote's."
+    avoid: "In a menu the legend writes them: never type one into a title or a row. Not for an icon that means anything else."
+  teams:
+    words: "Colours of players and teams"
+    use: "A player's or a team's colour, as a chip."
+    avoid: "Not to show a state: use a tick or a word, which nobody has to see in colour."
+  ranks:
+    words: "Ranks"
+    use: "A player's level, in the shape and colour everyone knows."
+    avoid: "Not a number of anything else, and not a difficulty."
+  emblems:
+    words: "Emblem shapes"
+    use: "A player's or a clan's emblem: the front shape, over a back, in the player's colours."
+    avoid: "Only as somebody's emblem. The disc keeps them as masks the game colours: as a plain picture they are blue."
+  vr:
+    words: "VR controllers"
+    use: "What to press in a headset, on the picture of the hand's own controller."
+    avoid: "Only in a headset: elsewhere the button prompts follow the device."
+  pictures:
+    words: "Large pictures"
+    use: "A panel's picture, beside a list."
+    avoid: "One a screen. Never in a row, and never made smaller: the lines go soft."
+icons:
+  person:
+    group: people
+    words: "Person"
+    means: "One player."
+    used: "Friends lists, beside a friend who is online"
+    find: [player, friend, user, gamertag]
+    picture: { tag: 'ui\global_bitmaps\live_icons', image: 0 }
+    small: { tag: 'ui\global_bitmaps\live_icons_sm', image: 0 }
+    size: [28, 28]
+    ink: [12, 18]
+    sizes: [28, 21]
+    tint: one
+    where: anywhere
+  person-ring:
+    group: people
+    words: "Person in a ring"
+    means: "A player, as a badge."
+    use: "Where a row's other icons are ring badges too."
+    used: "Friends lists"
+    find: [player, friend, online]
+    picture: { tag: 'ui\global_bitmaps\live_icons', image: 1 }
+    small: { tag: 'ui\global_bitmaps\live_icons_sm', image: 1 }
+    size: [28, 28]
+    ink: [26, 26]
+    sizes: [28, 21]
+    tint: one
+    where: anywhere
+    instead: person
+  person-invite:
+    group: people
+    words: "Person in a ring, held out"
+    means: "A friend request."
+    used: "Friends lists, a friend request"
+    find: [friend, request, invite, add]
+    picture: { tag: 'ui\global_bitmaps\live_icons', image: 2 }
+    small: { tag: 'ui\global_bitmaps\live_icons_sm', image: 2 }
+    size: [28, 28]
+    ink: [25, 26]
+    sizes: [28, 21]
+    tint: one
+    where: anywhere
+    unsure: true
+  party:
+    group: people
+    words: "Two people"
+    means: "More than one player together."
+    used: "Friends lists, a player in a party"
+    find: [party, group, squad, co-op, friends, players]
+    picture: { tag: 'ui\global_bitmaps\live_icons', image: 19 }
+    small: { tag: 'ui\global_bitmaps\live_icons_sm', image: 19 }
+    size: [28, 29]
+    ink: [22, 24]
+    sizes: [29, 21]
+    tint: one
+    where: anywhere
+  party-leader:
+    group: people
+    words: "Two people and a crown"
+    means: "The one who leads the party."
+    avoid: "Not for the winner: use a medal or a place."
+    used: "The lobby's player list"
+    find: [host, leader, party, crown]
+    picture: { tag: 'ui\global_bitmaps\live_icons', image: 29 }
+    small: { tag: 'ui\global_bitmaps\live_icons_sm', image: 29 }
+    size: [28, 29]
+    ink: [20, 29]
+    sizes: [29, 21]
+    tint: one
+    where: anywhere
+  people-text:
+    group: people
+    words: "Two people, in a line of text"
+    means: "Guests of a player, or how many players."
+    used: "A guest's name, before the player's"
+    find: [party, guests, players, count]
+    glyph: "E006"
+    size: [21, 20]
+    ink: [19, 12]
+    sizes: [12]
+    tint: white
+    where: anywhere
+  bot:
+    group: people
+    words: "Gear"
+    means: "A bot, before its name."
+    avoid: "Not for settings: use quick-options."
+    used: "Before every bot's name"
+    find: [bot, ai, clanker, computer, gear, cog, settings]
+    glyph: "2699"
+    size: [11, 11]
+    ink: [11, 11]
+    sizes: [11]
+    tint: white
+    where: anywhere
+  clankers:
+    group: people
+    words: "Spartan and a gear"
+    means: "Bots: how many and how good."
+    used: "The Clankers screen"
+    find: [bots, ai, computer, clankers]
+    ours: icon-clankers
+    size: [40, 40]
+    ink: [40, 39]
+    sizes: [40]
+    tint: white
+    where: menu
+  clankermatch:
+    group: people
+    words: "Spartan over a row of bots"
+    means: "One player against bots."
+    used: "Clankermatch in the lobby"
+    find: [bots, ai, solo, clankermatch]
+    ours: icon-clankermatch
+    size: [40, 40]
+    ink: [40, 39]
+    sizes: [40]
+    tint: white
+    where: menu
+  spartan-helm-unknown:
+    group: people
+    words: "Spartan with a question mark"
+    means: "A player whose looks are not known."
+    use: "A whole panel's picture where a player's model would be."
+    avoid: "Too big for a row."
+    used: "The profile picker's empty slot"
+    find: [empty, nobody, unknown, profile]
+    picture: { tag: 'ui\screens\game_shell\profile_picker\unknown', image: 0 }
+    size: [256, 512]
+    ink: [177, 307]
+    sizes: [512, 256]
+    tint: one
+    where: menu
+  message:
+    group: live
+    words: "Envelope in a ring"
+    means: "One message."
+    used: "Friends lists, a voice message"
+    find: [mail, envelope, inbox, message]
+    picture: { tag: 'ui\global_bitmaps\live_icons', image: 6 }
+    small: { tag: 'ui\global_bitmaps\live_icons_sm', image: 6 }
+    size: [28, 28]
+    ink: [26, 26]
+    sizes: [28, 21]
+    tint: one
+    where: anywhere
+  messages:
+    group: live
+    words: "Envelope with a number"
+    means: "From two to nine messages."
+    used: "Friends lists"
+    find: [mail, envelope, count, inbox]
+    picture: { tag: 'ui\global_bitmaps\live_icons', image: 9 }
+    small: { tag: 'ui\global_bitmaps\live_icons_sm', image: 9 }
+    count: 8
+    from: 2
+    size: [28, 28]
+    ink: [26, 27]
+    sizes: [28, 21]
+    tint: one
+    where: anywhere
+  messages-many:
+    group: live
+    words: "Envelope with 9+"
+    means: "Ten messages or more."
+    used: "Friends lists"
+    find: [mail, envelope, count, inbox]
+    picture: { tag: 'ui\global_bitmaps\live_icons', image: 17 }
+    small: { tag: 'ui\global_bitmaps\live_icons_sm', image: 17 }
+    size: [29, 29]
+    ink: [28, 26]
+    sizes: [29, 21]
+    tint: one
+    where: anywhere
+  invite:
+    group: live
+    words: "Controller in a ring"
+    means: "A game invitation."
+    used: "Friends lists, an invitation"
+    find: [game, invite, controller, join]
+    picture: { tag: 'ui\global_bitmaps\live_icons', image: 18 }
+    small: { tag: 'ui\global_bitmaps\live_icons_sm', image: 18 }
+    size: [28, 29]
+    ink: [26, 26]
+    sizes: [29, 21]
+    tint: one
+    where: anywhere
+  invites:
+    group: live
+    words: "Controller with a number"
+    means: "From two to nine invitations."
+    used: "Friends lists"
+    find: [game, invite, controller, count]
+    picture: { tag: 'ui\global_bitmaps\live_icons', image: 20 }
+    small: { tag: 'ui\global_bitmaps\live_icons_sm', image: 20 }
+    count: 8
+    from: 2
+    size: [28, 28]
+    ink: [26, 27]
+    sizes: [28, 21]
+    tint: one
+    where: anywhere
+  invites-many:
+    group: live
+    words: "Controller with 9+"
+    means: "Ten invitations or more."
+    used: "Friends lists"
+    find: [game, invite, controller, count]
+    picture: { tag: 'ui\global_bitmaps\live_icons', image: 28 }
+    small: { tag: 'ui\global_bitmaps\live_icons_sm', image: 28 }
+    size: [29, 29]
+    ink: [28, 26]
+    sizes: [29, 21]
+    tint: one
+    where: anywhere
+  invite-sent:
+    group: live
+    words: "Controller held out"
+    means: "An invitation on its way."
+    used: "Friends lists, an invitation sent"
+    find: [game, invite, sent, controller]
+    picture: { tag: 'ui\global_bitmaps\live_icons', image: 7 }
+    small: { tag: 'ui\global_bitmaps\live_icons_sm', image: 7 }
+    size: [28, 29]
+    ink: [25, 26]
+    sizes: [29, 21]
+    tint: one
+    where: anywhere
+    unsure: true
+  invite-sent-2:
+    group: live
+    words: "Controller held out, again"
+    means: "As invite-sent."
+    find: [game, invite, sent, controller]
+    picture: { tag: 'ui\global_bitmaps\live_icons', image: 31 }
+    small: { tag: 'ui\global_bitmaps\live_icons_sm', image: 31 }
+    size: [28, 29]
+    ink: [25, 26]
+    sizes: [29, 21]
+    tint: one
+    where: anywhere
+    instead: invite-sent
+    unsure: true
+  received:
+    group: live
+    words: "Arrow curling down in a ring"
+    means: "Something came in."
+    avoid: "Not for a download's progress: use downloading."
+    find: [download, received, arrow]
+    picture: { tag: 'ui\global_bitmaps\live_icons', image: 8 }
+    small: { tag: 'ui\global_bitmaps\live_icons_sm', image: 8 }
+    size: [28, 28]
+    ink: [26, 26]
+    sizes: [28, 21]
+    tint: one
+    where: anywhere
+    unsure: true
+  voice-muted:
+    group: live
+    words: "Speaker struck out"
+    means: "This player is muted."
+    used: "Player lists, a muted player"
+    find: [mute, voice, quiet, silent, speaker]
+    picture: { tag: 'ui\global_bitmaps\live_icons', image: 3 }
+    small: { tag: 'ui\global_bitmaps\live_icons_sm', image: 3 }
+    size: [28, 28]
+    ink: [27, 27]
+    sizes: [28, 21]
+    tint: one
+    where: anywhere
+  voice-quiet:
+    group: live
+    words: "Speaker"
+    means: "Has a voice, and is not talking."
+    used: "Player lists"
+    find: [voice, speaker, sound, headset, mic]
+    picture: { tag: 'ui\global_bitmaps\live_icons', image: 4 }
+    small: { tag: 'ui\global_bitmaps\live_icons_sm', image: 4 }
+    size: [28, 28]
+    ink: [17, 24]
+    sizes: [28, 21]
+    tint: one
+    where: anywhere
+  voice-talking:
+    group: live
+    words: "Speaker with waves"
+    means: "Talking right now."
+    used: "Player lists"
+    find: [voice, speaker, talk, sound, loud]
+    picture: { tag: 'ui\global_bitmaps\live_icons', image: 30 }
+    small: { tag: 'ui\global_bitmaps\live_icons_sm', image: 30 }
+    size: [28, 29]
+    ink: [24, 24]
+    sizes: [29, 21]
+    tint: one
+    where: anywhere
+  voice-tv:
+    group: live
+    words: "Speaker in a television"
+    means: "The voice comes from the television."
+    used: "Player lists"
+    find: [voice, speaker, tv, television]
+    picture: { tag: 'ui\global_bitmaps\live_icons', image: 5 }
+    small: { tag: 'ui\global_bitmaps\live_icons_sm', image: 5 }
+    size: [28, 28]
+    ink: [26, 20]
+    sizes: [28, 21]
+    tint: one
+    where: anywhere
+  speaker-talking:
+    group: live
+    words: "Small speaker, glowing"
+    means: "Talking right now, in the lobby's list."
+    used: "The lobby's player list"
+    find: [voice, talk, speaker]
+    picture: { tag: 'ui\screens\game_shell\pregame_lobby\speaker', image: 0 }
+    size: [21, 21]
+    ink: [18, 16]
+    sizes: [21]
+    tint: one
+    where: anywhere
+    instead: voice-talking
+  speaker-quiet:
+    group: live
+    words: "Small speaker"
+    means: "Has a voice, in the lobby's list."
+    used: "The lobby's player list"
+    find: [voice, speaker]
+    picture: { tag: 'ui\screens\game_shell\pregame_lobby\speaker', image: 1 }
+    size: [21, 21]
+    ink: [13, 13]
+    sizes: [21]
+    tint: one
+    where: anywhere
+    instead: voice-quiet
+  speaker-tv:
+    group: live
+    words: "Small speaker in a box"
+    means: "The voice comes from the television, in the lobby's list."
+    used: "The lobby's player list"
+    find: [voice, speaker, tv]
+    picture: { tag: 'ui\screens\game_shell\pregame_lobby\speaker', image: 2 }
+    size: [21, 21]
+    ink: [15, 14]
+    sizes: [21]
+    tint: one
+    where: anywhere
+    instead: voice-tv
+  score-speaker:
+    group: live
+    words: "White speaker"
+    means: "Talking right now, on the scoreboard."
+    use: "On a HUD, where the lobby's blue speakers would sink in."
+    used: "The scoreboard"
+    find: [voice, speaker, scoreboard]
+    picture: { tag: 'ui\hud\bitmaps\new_hud\scoreboard\speaker', image: 0 }
+    size: [19, 19]
+    ink: [13, 13]
+    sizes: [19]
+    tint: white
+    where: match
+  voice:
+    group: live
+    words: "Headset"
+    means: "Voice settings."
+    used: "The Voice page"
+    find: [voice, headset, mic, chat, settings]
+    ours: icon-voice
+    size: [40, 40]
+    ink: [36, 35]
+    sizes: [40]
+    tint: white
+    where: menu
+  in-game:
+    group: live
+    words: "Empty box, blue"
+    means: "A place nobody has taken."
+    use: "A row of places that fill as players come."
+    avoid: "Not a choice the player ticks: use tick-off."
+    used: "Matchmaking's row of players"
+    find: [empty, slot, box, waiting]
+    picture: { tag: 'ui\list_skins\matchmaking\player_in', image: 0 }
+    size: [32, 32]
+    ink: [19, 19]
+    sizes: [32]
+    tint: colour
+    where: anywhere
+  in-game-filled:
+    group: live
+    words: "Filled box, orange"
+    means: "A place that is taken."
+    use: "A row of places that fill as players come."
+    avoid: "Not a choice the player ticks: use tick-on."
+    used: "Matchmaking's row of players"
+    find: [full, slot, box, ready]
+    picture: { tag: 'ui\list_skins\matchmaking\player_in', image: 1 }
+    size: [32, 32]
+    ink: [19, 19]
+    sizes: [32]
+    tint: colour
+    where: anywhere
+  matched:
+    group: live
+    words: "Ring"
+    means: "The search is over."
+    used: "Matchmaking's last step"
+    find: [done, finished, matchmaking, ring]
+    picture: { tag: 'ui\screens\game_shell\xbox_live\matchmaking_progress_dialog\done', image: 0 }
+    size: [64, 64]
+    ink: [63, 62]
+    sizes: [64]
+    tint: one
+    where: menu
+  menu-person:
+    group: live
+    words: "Person on a blue square"
+    means: "You, at the top of the Live menu."
+    used: "The Live menu's first row"
+    find: [you, player, self]
+    picture: { tag: 'ui\list_skins\y_menu_list\top_item', image: 0 }
+    size: [38, 38]
+    ink: [38, 38]
+    sizes: [38]
+    tint: colour
+    where: anywhere
+    instead: person
+  menu-clan:
+    group: live
+    words: "Shield on a blue square"
+    means: "Your clan."
+    used: "The Live menu's clan row"
+    find: [clan, team, shield]
+    picture: { tag: 'ui\list_skins\y_menu_list\top_item', image: 1 }
+    size: [38, 38]
+    ink: [38, 38]
+    sizes: [38]
+    tint: colour
+    where: anywhere
+  spartan:
+    group: game-types
+    words: "Spartan standing"
+    means: "Slayer, or a player's own body."
+    used: "Slayer in the lobby and in Quick options"
+    find: [slayer, player, master, chief, body, spartan]
+    picture: { tag: 'ui\screens\game_shell\pregame_lobby\mp_games2', image: 0 }
+    size: [40, 40]
+    ink: [21, 40]
+    sizes: [40]
+    tint: one
+    where: menu
+  crown:
+    group: game-types
+    words: "Crown on a hill"
+    means: "King of the Hill."
+    avoid: "Not for the party's leader: use party-leader."
+    used: "King of the Hill"
+    find: [king, hill, koth, crown, winner]
+    picture: { tag: 'ui\screens\game_shell\pregame_lobby\mp_games2', image: 1 }
+    size: [40, 40]
+    ink: [39, 36]
+    sizes: [40]
+    tint: one
+    where: menu
+  lightning:
+    group: game-types
+    words: "Lightning bolt"
+    means: "Fast, or powered."
+    used: "Race, a game type of the disc's that never shipped"
+    find: [speed, power, rush, bolt]
+    picture: { tag: 'ui\screens\game_shell\pregame_lobby\mp_games2', image: 2 }
+    size: [40, 40]
+    ink: [39, 32]
+    sizes: [40]
+    tint: one
+    where: menu
+  skull:
+    group: game-types
+    words: "Skull in a ring"
+    means: "Oddball."
+    avoid: "Not for the campaign's skulls: use firefight's or the skull's own picture."
+    used: "Oddball"
+    find: [oddball, ball, skull]
+    picture: { tag: 'ui\screens\game_shell\pregame_lobby\mp_games2', image: 3 }
+    size: [40, 40]
+    ink: [39, 39]
+    sizes: [40]
+    tint: one
+    where: menu
+  helmet:
+    group: game-types
+    words: "Helmet in a sunburst"
+    means: "Juggernaut."
+    used: "Juggernaut"
+    find: [juggernaut, helmet, power]
+    picture: { tag: 'ui\screens\game_shell\pregame_lobby\mp_games2', image: 4 }
+    size: [40, 40]
+    ink: [37, 37]
+    sizes: [40]
+    tint: one
+    where: menu
+  sack:
+    group: game-types
+    words: "Hanging sack"
+    means: "Something to carry off."
+    used: "Headhunter, a game type of the disc's that never shipped"
+    find: [bag, loot, headhunter, sack]
+    picture: { tag: 'ui\screens\game_shell\pregame_lobby\mp_games2', image: 5 }
+    size: [40, 40]
+    ink: [28, 40]
+    sizes: [40]
+    tint: one
+    where: menu
+  flag:
+    group: game-types
+    words: "Flag"
+    means: "Capture the Flag."
+    used: "Capture the Flag"
+    find: [ctf, capture, flag]
+    picture: { tag: 'ui\screens\game_shell\pregame_lobby\mp_games2', image: 6 }
+    size: [40, 40]
+    ink: [39, 40]
+    sizes: [40]
+    tint: one
+    where: menu
+  bomb:
+    group: game-types
+    words: "Bomb, lit"
+    means: "Assault."
+    used: "Assault"
+    find: [assault, bomb, plant]
+    picture: { tag: 'ui\screens\game_shell\pregame_lobby\mp_games2', image: 7 }
+    size: [40, 40]
+    ink: [39, 39]
+    sizes: [40]
+    tint: one
+    where: menu
+  squares:
+    group: game-types
+    words: "Four squares in a diamond"
+    means: "Territories."
+    used: "Territories"
+    find: [territories, zones, land, squares]
+    picture: { tag: 'ui\screens\game_shell\pregame_lobby\mp_games2', image: 8 }
+    size: [40, 40]
+    ink: [38, 30]
+    sizes: [40]
+    tint: one
+    where: menu
+  banner:
+    group: game-types
+    words: "Banner of three stars"
+    means: "A game type of your own."
+    used: "A game type of the disc's that never shipped"
+    find: [custom, variant, stars, banner, rank]
+    picture: { tag: 'ui\screens\game_shell\pregame_lobby\mp_games2', image: 9 }
+    size: [41, 40]
+    ink: [33, 38]
+    sizes: [40]
+    tint: one
+    where: menu
+  question:
+    group: game-types
+    words: "Question mark"
+    means: "Not known, or anything."
+    avoid: "Not for help: put it in words."
+    used: "A game type the console does not know"
+    find: [unknown, random, any, help]
+    picture: { tag: 'ui\screens\game_shell\pregame_lobby\mp_games2', image: 10 }
+    size: [40, 40]
+    ink: [24, 40]
+    sizes: [40]
+    tint: one
+    where: menu
+  firefight:
+    group: game-types
+    words: "Skull in a ring"
+    means: "Firefight."
+    used: "Firefight in the lobby"
+    find: [firefight, waves, survival, skull, odst]
+    ours: icon-firefight
+    size: [40, 40]
+    ink: [38, 37]
+    sizes: [40]
+    tint: white
+    where: menu
+  incursion:
+    group: game-types
+    words: "Doorway with places beyond"
+    means: "Incursion."
+    used: "Incursion in the lobby"
+    find: [incursion, run, roguelike, door]
+    ours: icon-incursion
+    size: [40, 40]
+    ink: [34, 38]
+    sizes: [40]
+    tint: white
+    where: menu
+  siege:
+    group: game-types
+    words: "Arrows down on a trench"
+    means: "Siege."
+    used: "Siege in the lobby"
+    find: [siege, defend, trench, base]
+    ours: icon-siege
+    size: [40, 40]
+    ink: [38, 31]
+    sizes: [40]
+    tint: one
+    where: menu
+  party-games:
+    group: game-types
+    words: "Balloons and a star"
+    means: "Party games."
+    used: "Party games in the lobby"
+    find: [party, fun, balloons, minigames]
+    ours: icon-party-games
+    size: [40, 40]
+    ink: [34, 29]
+    sizes: [40]
+    tint: white
+    where: menu
+  forge:
+    group: game-types
+    words: "Hammer over a cube"
+    means: "Forge."
+    used: "Forge"
+    find: [forge, build, hammer, edit, map]
+    ours: icon-forge
+    size: [40, 40]
+    ink: [36, 38]
+    sizes: [40]
+    tint: white
+    where: menu
+  halo1:
+    group: game-types
+    words: "Ring"
+    means: "Halo 1."
+    used: "The Halo 1 options"
+    find: [halo, 1, ce, ring, combat, evolved]
+    ours: icon-halo1
+    size: [40, 40]
+    ink: [38, 27]
+    sizes: [40]
+    tint: white
+    where: menu
+  weapon-set:
+    group: game-types
+    words: "Weapons"
+    means: "Weapons and what lies about a map."
+    use: "A settings list's picture, beside it."
+    avoid: "Too big for a row."
+    used: "A game variant's list"
+    find: [weapons, equipment, pickups]
+    picture: { tag: 'ui\screens\game_shell\settings_screen\variant_settings\edit_variant', image: 5 }
+    size: [256, 256]
+    ink: [188, 135]
+    sizes: [256, 128]
+    tint: one
+    where: menu
+  vehicle-set:
+    group: game-types
+    words: "Vehicles"
+    means: "Vehicles on the map."
+    use: "A settings list's picture, beside it."
+    avoid: "Too big for a row."
+    used: "A game variant's list"
+    find: [vehicles, warthog, banshee]
+    picture: { tag: 'ui\screens\game_shell\settings_screen\variant_settings\edit_variant', image: 4 }
+    size: [256, 256]
+    ink: [201, 143]
+    sizes: [256, 128]
+    tint: one
+    where: menu
+  type-set:
+    group: game-types
+    words: "The seven game types"
+    means: "Which game type it is."
+    use: "A settings list's picture, beside it."
+    avoid: "Too big for a row."
+    used: "A game variant's list"
+    find: [game, type, variant, kind]
+    picture: { tag: 'ui\screens\game_shell\settings_screen\variant_settings\edit_variant', image: 3 }
+    size: [256, 256]
+    ink: [208, 127]
+    sizes: [256, 128]
+    tint: one
+    where: menu
+  team-set:
+    group: game-types
+    words: "Two sides and a flag"
+    means: "Teams."
+    use: "A settings list's picture, beside it."
+    avoid: "Too big for a row."
+    used: "A game variant's list"
+    find: [teams, sides, red, blue]
+    picture: { tag: 'ui\screens\game_shell\settings_screen\variant_settings\edit_variant', image: 2 }
+    size: [256, 256]
+    ink: [138, 148]
+    sizes: [256, 128]
+    tint: one
+    where: menu
+  player-set:
+    group: game-types
+    words: "Three Spartans"
+    means: "Players."
+    use: "A settings list's picture, beside it."
+    avoid: "Too big for a row."
+    used: "A game variant's list"
+    find: [players, people, lives]
+    picture: { tag: 'ui\screens\game_shell\settings_screen\variant_settings\edit_variant', image: 1 }
+    size: [256, 256]
+    ink: [201, 129]
+    sizes: [256, 128]
+    tint: one
+    where: menu
+  match-set:
+    group: game-types
+    words: "Ring and an arrow"
+    means: "The match: rounds, score and time."
+    use: "A settings list's picture, beside it."
+    avoid: "Too big for a row."
+    used: "A game variant's list"
+    find: [match, rounds, score, time]
+    picture: { tag: 'ui\screens\game_shell\settings_screen\variant_settings\edit_variant', image: 0 }
+    size: [256, 256]
+    ink: [175, 111]
+    sizes: [256, 128]
+    tint: one
+    where: menu
+  filters:
+    group: settings
+    words: "Funnel"
+    means: "Narrow a list down."
+    used: "The game browser's filters"
+    find: [filter, search, narrow, funnel]
+    ours: icon-filters
+    size: [40, 40]
+    ink: [32, 36]
+    sizes: [40]
+    tint: white
+    where: menu
+  quick-options:
+    group: settings
+    words: "Three sliders"
+    means: "Settings, any."
+    used: "Quick options and settings dialogs"
+    find: [settings, options, sliders, tune, adjust]
+    ours: icon-quick-options
+    size: [40, 40]
+    ink: [38, 26]
+    sizes: [40]
+    tint: white
+    where: menu
+  video:
+    group: settings
+    words: "Monitor"
+    means: "Picture settings."
+    used: "The Video page"
+    find: [video, graphics, display, screen, monitor]
+    ours: icon-video
+    size: [40, 40]
+    ink: [34, 29]
+    sizes: [40]
+    tint: white
+    where: menu
+  profile-controller:
+    group: settings
+    words: "Controller"
+    means: "The controls."
+    use: "A settings list's picture, beside it."
+    avoid: "Too big for a row."
+    used: "A player profile's list"
+    find: [controls, buttons, controller, sticks]
+    picture: { tag: 'ui\screens\game_shell\settings_screen\player_profile\edit_profile', image: 0 }
+    size: [256, 256]
+    ink: [169, 147]
+    sizes: [256, 128]
+    tint: one
+    where: menu
+  profile-looks:
+    group: settings
+    words: "Helmet"
+    means: "How the player looks."
+    use: "A settings list's picture, beside it."
+    avoid: "Too big for a row."
+    used: "A player profile's list"
+    find: [appearance, armour, colour, helmet]
+    picture: { tag: 'ui\screens\game_shell\settings_screen\player_profile\edit_profile', image: 1 }
+    size: [256, 256]
+    ink: [136, 146]
+    sizes: [256, 128]
+    tint: one
+    where: menu
+  profile-sound:
+    group: settings
+    words: "Two loudspeakers"
+    means: "Sound."
+    use: "A settings list's picture, beside it."
+    avoid: "Too big for a row."
+    used: "A player profile's list"
+    find: [sound, audio, volume, music]
+    picture: { tag: 'ui\screens\game_shell\settings_screen\player_profile\edit_profile', image: 2 }
+    size: [256, 256]
+    ink: [191, 108]
+    sizes: [256, 128]
+    tint: one
+    where: menu
+  profile-voice:
+    group: settings
+    words: "Headset"
+    means: "Voice."
+    use: "A settings list's picture, beside it."
+    avoid: "Too big for a row."
+    used: "A player profile's list"
+    find: [voice, headset, mic, chat]
+    picture: { tag: 'ui\screens\game_shell\settings_screen\player_profile\edit_profile', image: 3 }
+    size: [256, 256]
+    ink: [200, 145]
+    sizes: [256, 128]
+    tint: one
+    where: menu
+  profile-network:
+    group: settings
+    words: "Person in a ring"
+    means: "Online."
+    use: "A settings list's picture, beside it."
+    avoid: "Too big for a row."
+    used: "A player profile's list"
+    find: [online, network, live, person]
+    picture: { tag: 'ui\screens\game_shell\settings_screen\player_profile\edit_profile', image: 4 }
+    size: [256, 256]
+    ink: [134, 148]
+    sizes: [256, 128]
+    tint: one
+    where: menu
+    unsure: true
+  profile-display:
+    group: settings
+    words: "Television"
+    means: "The picture."
+    use: "A settings list's picture, beside it."
+    avoid: "Too big for a row."
+    used: "A player profile's list"
+    find: [display, video, television, subtitles]
+    picture: { tag: 'ui\screens\game_shell\settings_screen\player_profile\edit_profile', image: 5 }
+    size: [256, 256]
+    ink: [136, 129]
+    sizes: [256, 128]
+    tint: one
+    where: menu
+  button-layout:
+    group: settings
+    words: "Controller with lines to its buttons"
+    means: "What each button does."
+    use: "The picture of a controls page, with a label at each line's end."
+    avoid: "Means nothing without its labels."
+    used: "Button Configuration"
+    find: [controls, buttons, layout, map]
+    picture: { tag: 'ui\screens\game_shell\settings_screen\player_profile\button_config', image: 0 }
+    size: [256, 256]
+    ink: [248, 191]
+    sizes: [256, 128]
+    tint: one
+    where: anywhere
+  stick-layout:
+    group: settings
+    words: "Two sticks and their arrows"
+    means: "What each stick does."
+    use: "The picture of a sticks page."
+    avoid: "Means nothing without its page."
+    used: "Thumbstick Configuration"
+    find: [sticks, move, look, layout, southpaw]
+    picture: { tag: 'ui\screens\game_shell\settings_screen\player_profile\thumbstick_arrows', image: 0 }
+    count: 4
+    from: 1
+    size: [128, 128]
+    ink: [94, 122]
+    sizes: [128, 64]
+    tint: one
+    where: anywhere
+  tick-on:
+    group: marks
+    words: "Box, ticked"
+    means: "This choice is on."
+    use: "At the end of a row the player can switch."
+    avoid: "Not for something done: use installed."
+    used: "A mod's checks, picked skulls"
+    find: [tick, check, on, yes, selected, box]
+    glyph: "2611"
+    size: [17, 20]
+    ink: [17, 15]
+    sizes: [15]
+    tint: colour
+    where: anywhere
+  tick-off:
+    group: marks
+    words: "Box, empty"
+    means: "This choice is off."
+    use: "At the end of a row the player can switch."
+    used: "A mod's checks, skulls not picked"
+    find: [tick, check, off, no, box, empty]
+    glyph: "2610"
+    size: [17, 20]
+    ink: [13, 13]
+    sizes: [13]
+    tint: colour
+    where: anywhere
+  installed:
+    group: marks
+    words: "Tick"
+    means: "It is here, or done."
+    used: "An installed mod"
+    find: [tick, check, done, installed, yes, ok]
+    glyph: "2713"
+    size: [11, 11]
+    ink: [11, 11]
+    sizes: [11]
+    tint: white
+    where: anywhere
+  new:
+    group: marks
+    words: "Star"
+    means: "New since you last looked."
+    avoid: "Not a score: medals and ranks say that."
+    used: "A new mod"
+    find: [star, new, favourite]
+    glyph: "2605"
+    size: [11, 11]
+    ink: [11, 11]
+    sizes: [11]
+    tint: white
+    where: anywhere
+  downloading:
+    group: marks
+    words: "Down arrow"
+    means: "Coming down; its percentage follows."
+    avoid: "Not for moving a list: its own arrows do that."
+    used: "A mod on its way"
+    find: [download, arrow, progress]
+    glyph: "2193"
+    size: [11, 11]
+    ink: [11, 11]
+    sizes: [11]
+    tint: white
+    where: anywhere
+  locked:
+    group: marks
+    words: "Padlock, in a line of text"
+    means: "Not open to you yet."
+    used: "A locked party"
+    find: [lock, locked, private, password]
+    glyph: "E008"
+    size: [8, 20]
+    ink: [8, 11]
+    sizes: [11]
+    tint: white
+    where: anywhere
+  locked-row:
+    group: marks
+    words: "Small padlock"
+    means: "It cannot be changed."
+    use: "In a list's row; in a line of text use locked."
+    used: "The variants' list, the disc's own"
+    find: [lock, locked, read-only, built-in]
+    picture: { tag: 'ui\list_skins\variants\lock', image: 0 }
+    size: [8, 11]
+    ink: [8, 11]
+    sizes: [11]
+    tint: one
+    where: anywhere
+  password-empty:
+    group: marks
+    words: "Empty hexagon"
+    means: "A password's place still to fill."
+    use: "One a letter of a password or a code."
+    used: "The Live password"
+    find: [password, code, pin, empty]
+    picture: { tag: 'ui\screens\game_shell\dialog_live_password\password', image: 0 }
+    size: [55, 49]
+    ink: [52, 47]
+    sizes: [49]
+    tint: one
+    where: menu
+  password-filled:
+    group: marks
+    words: "Hexagon with a dot"
+    means: "A password's place that is filled."
+    use: "One a letter of a password or a code."
+    used: "The Live password"
+    find: [password, code, pin]
+    picture: { tag: 'ui\screens\game_shell\dialog_live_password\password', image: 1 }
+    size: [55, 49]
+    ink: [52, 47]
+    sizes: [49]
+    tint: one
+    where: menu
+  saved:
+    group: marks
+    words: "Down arrow in a blue circle"
+    means: "Saved here."
+    find: [download, saved, arrow]
+    glyph: "E007"
+    size: [18, 20]
+    ink: [18, 18]
+    sizes: [18]
+    tint: colour
+    where: anywhere
+    instead: downloading
+    unsure: true
+  camera:
+    group: marks
+    words: "Camera"
+    means: "A film, or watching."
+    used: "A film's name"
+    find: [camera, film, theater, watch, replay]
+    glyph: "E005"
+    size: [16, 20]
+    ink: [14, 9]
+    sizes: [9]
+    tint: white
+    where: anywhere
+  smile:
+    group: marks
+    words: "Smile"
+    means: "Enjoyed it."
+    used: "Feedback on a player"
+    find: [face, smile, happy, feedback]
+    glyph: "E001"
+    size: [17, 20]
+    ink: [15, 15]
+    sizes: [15]
+    tint: white
+    where: anywhere
+    unsure: true
+  smile-wink:
+    group: marks
+    words: "Smile with a wink"
+    means: "Enjoyed it, a joke."
+    find: [face, wink, happy]
+    glyph: "E000"
+    size: [17, 20]
+    ink: [15, 15]
+    sizes: [15]
+    tint: white
+    where: anywhere
+    instead: smile
+    unsure: true
+  face-neutral:
+    group: marks
+    words: "Straight face"
+    means: "No feeling either way."
+    used: "Feedback on a player"
+    find: [face, neutral]
+    glyph: "E002"
+    size: [17, 20]
+    ink: [15, 15]
+    sizes: [15]
+    tint: white
+    where: anywhere
+    unsure: true
+  face-angry:
+    group: marks
+    words: "Angry face"
+    means: "Did not enjoy it."
+    used: "Feedback on a player"
+    find: [face, angry, bad, betrayal]
+    glyph: "E004"
+    size: [17, 20]
+    ink: [15, 15]
+    sizes: [15]
+    tint: white
+    where: anywhere
+    unsure: true
+  record:
+    group: marks
+    words: "Red dot"
+    means: "Record."
+    use: "The controls of a recording, all three together."
+    avoid: "Full-size buttons, not marks."
+    used: "The voice message's box"
+    find: [record, voice, red, dot]
+    picture: { tag: 'ui\screens\game_shell\xbox_live\voice_mail_record\record', image: 0 }
+    size: [61, 31]
+    ink: [47, 24]
+    sizes: [31]
+    tint: colour
+    where: anywhere
+  play:
+    group: marks
+    words: "Green triangle"
+    means: "Play."
+    use: "The controls of a recording, all three together."
+    avoid: "Full-size buttons, not marks."
+    used: "The voice message's box"
+    find: [play, start, triangle]
+    picture: { tag: 'ui\screens\game_shell\xbox_live\voice_mail_record\play', image: 0 }
+    size: [61, 31]
+    ink: [47, 24]
+    sizes: [31]
+    tint: colour
+    where: anywhere
+  stop:
+    group: marks
+    words: "Blue square"
+    means: "Stop."
+    use: "The controls of a recording, all three together."
+    avoid: "Full-size buttons, not marks."
+    used: "The voice message's box"
+    find: [stop, square]
+    picture: { tag: 'ui\screens\game_shell\xbox_live\voice_mail_record\stop', image: 0 }
+    size: [61, 31]
+    ink: [47, 24]
+    sizes: [31]
+    tint: colour
+    where: anywhere
+  list-more-up:
+    group: arrows
+    words: "List arrow up"
+    means: "More rows above."
+    used: "Every list that scrolls"
+    find: [scroll, up, more, arrow]
+    picture: { tag: 'ui\list_skins\default\arrows', image: 0 }
+    size: [27, 17]
+    ink: [24, 15]
+    sizes: [17]
+    tint: one
+    where: anywhere
+  list-more-down:
+    group: arrows
+    words: "List arrow down"
+    means: "More rows below."
+    used: "Every list that scrolls"
+    find: [scroll, down, more, arrow]
+    picture: { tag: 'ui\list_skins\default\arrows', image: 1 }
+    size: [27, 17]
+    ink: [24, 15]
+    sizes: [17]
+    tint: one
+    where: anywhere
+  list-more-up-large:
+    group: arrows
+    words: "Large list arrow up"
+    means: "More rows above, in a settings list."
+    used: "The settings lists"
+    find: [scroll, up, more, arrow]
+    picture: { tag: 'ui\list_skins\setting_lists\arrows', image: 0 }
+    size: [37, 23]
+    ink: [33, 20]
+    sizes: [23]
+    tint: one
+    where: anywhere
+    instead: list-more-up
+  list-more-down-large:
+    group: arrows
+    words: "Large list arrow down"
+    means: "More rows below, in a settings list."
+    used: "The settings lists"
+    find: [scroll, down, more, arrow]
+    picture: { tag: 'ui\list_skins\setting_lists\arrows', image: 1 }
+    size: [37, 23]
+    ink: [33, 20]
+    sizes: [23]
+    tint: one
+    where: anywhere
+    instead: list-more-down
+  value-left:
+    group: arrows
+    words: "Arrow left"
+    means: "The value before."
+    used: "The statistics' pages"
+    find: [previous, left, value, arrow]
+    picture: { tag: 'ui\screens\game_shell\postgame_statistics\spinners', image: 0 }
+    size: [16, 32]
+    ink: [13, 19]
+    sizes: [32]
+    tint: one
+    where: menu
+  value-right:
+    group: arrows
+    words: "Arrow right"
+    means: "The value after."
+    used: "The statistics' pages"
+    find: [next, right, value, arrow]
+    picture: { tag: 'ui\screens\game_shell\postgame_statistics\spinners', image: 1 }
+    size: [16, 32]
+    ink: [13, 19]
+    sizes: [32]
+    tint: one
+    where: menu
+  callout-down:
+    group: arrows
+    words: "Small triangle down"
+    means: "The panel belongs to what is below it."
+    used: "The Live menu's callout"
+    find: [pointer, callout, triangle]
+    picture: { tag: 'ui\screens\game_shell\xbox_live\xbox_live_main_menu\y_callout', image: 0 }
+    size: [19, 10]
+    ink: [19, 10]
+    sizes: [10]
+    tint: one
+    where: menu
+  you-marker:
+    group: arrows
+    words: "Small triangle"
+    means: "This row is you."
+    used: "The scoreboard"
+    find: [you, marker, pointer, self, scoreboard]
+    picture: { tag: 'ui\hud\bitmaps\new_hud\scoreboard\player_locator_arrow', image: 0 }
+    size: [5, 16]
+    ink: [5, 9]
+    sizes: [16]
+    tint: one
+    where: match
+  compass:
+    group: arrows
+    words: "Arrow, one of eight ways"
+    means: "Which way something is."
+    use: "On a HUD, 1 pointing up and each next 45 degrees clockwise."
+    used: "The superbounce readout"
+    find: [direction, compass, arrow, way]
+    glyph: "E2B0"
+    count: 8
+    from: 1
+    size: [11, 11]
+    ink: [11, 11]
+    sizes: [11]
+    tint: white
+    where: anywhere
+  waypoint:
+    group: waypoints
+    words: "Pointer down"
+    means: "Here."
+    used: "A place to reach"
+    find: [waypoint, goal, marker, here]
+    picture: { tag: 'ui\hud\bitmaps\new_hud\hud_waypoints', image: 0 }
+    size: [32, 32]
+    ink: [15, 24]
+    sizes: [32]
+    tint: one
+    where: anywhere
+  waypoint-double:
+    group: waypoints
+    words: "Two pointers"
+    means: "Here, and it matters more."
+    find: [waypoint, goal, marker]
+    picture: { tag: 'ui\hud\bitmaps\new_hud\hud_waypoints', image: 1 }
+    size: [32, 32]
+    ink: [29, 25]
+    sizes: [32]
+    tint: one
+    where: anywhere
+    unsure: true
+  waypoint-flag:
+    group: waypoints
+    words: "Flag"
+    means: "The flag."
+    used: "Capture the Flag"
+    find: [flag, ctf]
+    picture: { tag: 'ui\hud\bitmaps\new_hud\hud_waypoints', image: 2 }
+    size: [32, 32]
+    ink: [31, 29]
+    sizes: [32]
+    tint: one
+    where: anywhere
+  waypoint-target:
+    group: waypoints
+    words: "Rings"
+    means: "Where to bring it."
+    used: "Where the flag or the bomb goes"
+    find: [target, goal, base, rings]
+    picture: { tag: 'ui\hud\bitmaps\new_hud\hud_waypoints', image: 3 }
+    size: [32, 32]
+    ink: [28, 26]
+    sizes: [32]
+    tint: one
+    where: anywhere
+  waypoint-skull:
+    group: waypoints
+    words: "Skull"
+    means: "The ball, or its carrier."
+    used: "Oddball"
+    find: [oddball, skull]
+    picture: { tag: 'ui\hud\bitmaps\new_hud\hud_waypoints', image: 4 }
+    size: [32, 32]
+    ink: [28, 24]
+    sizes: [32]
+    tint: one
+    where: anywhere
+  waypoint-crown:
+    group: waypoints
+    words: "Crown"
+    means: "The hill, or the juggernaut."
+    used: "King of the Hill"
+    find: [king, hill, crown]
+    picture: { tag: 'ui\hud\bitmaps\new_hud\hud_waypoints', image: 5 }
+    size: [32, 32]
+    ink: [29, 23]
+    sizes: [32]
+    tint: one
+    where: anywhere
+  waypoint-diamond:
+    group: waypoints
+    words: "Diamond"
+    means: "A place, plain."
+    find: [diamond, place]
+    picture: { tag: 'ui\hud\bitmaps\new_hud\hud_waypoints', image: 6 }
+    size: [32, 32]
+    ink: [24, 24]
+    sizes: [32]
+    tint: one
+    where: anywhere
+    unsure: true
+  waypoint-squares:
+    group: waypoints
+    words: "Four squares"
+    means: "A territory."
+    used: "Territories"
+    find: [territories, zone]
+    picture: { tag: 'ui\hud\bitmaps\new_hud\hud_waypoints', image: 7 }
+    size: [32, 32]
+    ink: [32, 25]
+    sizes: [32]
+    tint: one
+    where: anywhere
+  waypoint-bomb:
+    group: waypoints
+    words: "Bomb"
+    means: "The bomb."
+    used: "Assault"
+    find: [assault, bomb]
+    picture: { tag: 'ui\hud\bitmaps\new_hud\hud_waypoints', image: 8 }
+    size: [32, 32]
+    ink: [31, 30]
+    sizes: [32]
+    tint: one
+    where: anywhere
+  ally:
+    group: waypoints
+    words: "Green arrow"
+    means: "A friend."
+    use: "Over a team mate, or over something of the player's own side."
+    used: "Over a team mate"
+    find: [friend, ally, team, arrow]
+    picture: { tag: 'ui\hud\bitmaps\new_hud\friendly_arrow', image: 0 }
+    size: [32, 18]
+    ink: [32, 18]
+    sizes: [18]
+    tint: colour
+    where: anywhere
+  ally-dead:
+    group: waypoints
+    words: "Black cross"
+    means: "A friend who died here."
+    used: "Where a team mate fell"
+    find: [dead, ally, cross]
+    picture: { tag: 'ui\hud\bitmaps\new_hud\dead_friendly_arrow', image: 0 }
+    size: [32, 32]
+    ink: [28, 28]
+    sizes: [32]
+    tint: one
+    where: anywhere
+  easy:
+    group: difficulty
+    words: "Shield"
+    means: "Easy."
+    used: "The campaign's lobby"
+    find: [easy, difficulty, shield]
+    picture: { tag: 'ui\screens\game_shell\pregame_lobby\difficulty_options2', image: 0 }
+    size: [35, 40]
+    ink: [27, 36]
+    sizes: [40]
+    tint: one
+    where: menu
+  normal:
+    group: difficulty
+    words: "Shield and a sword"
+    means: "Normal."
+    used: "The campaign's lobby"
+    find: [normal, difficulty, shield]
+    picture: { tag: 'ui\screens\game_shell\pregame_lobby\difficulty_options2', image: 1 }
+    size: [38, 40]
+    ink: [35, 36]
+    sizes: [40]
+    tint: one
+    where: menu
+  heroic:
+    group: difficulty
+    words: "Shield and two swords"
+    means: "Heroic."
+    used: "The campaign's lobby"
+    find: [heroic, hard, difficulty]
+    picture: { tag: 'ui\screens\game_shell\pregame_lobby\difficulty_options2', image: 2 }
+    size: [38, 40]
+    ink: [34, 36]
+    sizes: [40]
+    tint: one
+    where: menu
+  legendary:
+    group: difficulty
+    words: "Skull and swords"
+    means: "Legendary."
+    used: "The campaign's lobby"
+    find: [legendary, hardest, difficulty, skull]
+    picture: { tag: 'ui\screens\game_shell\pregame_lobby\difficulty_options2', image: 3 }
+    size: [38, 40]
+    ink: [34, 36]
+    sizes: [40]
+    tint: one
+    where: menu
+  easy-large:
+    group: difficulty
+    words: "Large shield"
+    means: "Easy, as a panel's picture."
+    use: "The picture beside the difficulties."
+    avoid: "In a row use easy."
+    used: "Select Difficulty"
+    find: [easy, difficulty, shield]
+    picture: { tag: 'ui\screens\game_shell\difficulty\difficulty_options', image: 0 }
+    size: [256, 256]
+    ink: [154, 203]
+    sizes: [256, 128]
+    tint: one
+    where: menu
+  normal-large:
+    group: difficulty
+    words: "Large shield and a sword"
+    means: "Normal, as a panel's picture."
+    use: "The picture beside the difficulties."
+    avoid: "In a row use normal."
+    used: "Select Difficulty"
+    find: [normal, difficulty]
+    picture: { tag: 'ui\screens\game_shell\difficulty\difficulty_options', image: 1 }
+    size: [256, 256]
+    ink: [191, 203]
+    sizes: [256, 128]
+    tint: one
+    where: menu
+  heroic-large:
+    group: difficulty
+    words: "Large shield and two swords"
+    means: "Heroic, as a panel's picture."
+    use: "The picture beside the difficulties."
+    avoid: "In a row use heroic."
+    used: "Select Difficulty"
+    find: [heroic, difficulty]
+    picture: { tag: 'ui\screens\game_shell\difficulty\difficulty_options', image: 2 }
+    size: [256, 256]
+    ink: [192, 203]
+    sizes: [256, 128]
+    tint: one
+    where: menu
+  legendary-large:
+    group: difficulty
+    words: "Large skull and swords"
+    means: "Legendary, as a panel's picture."
+    use: "The picture beside the difficulties."
+    avoid: "In a row use legendary."
+    used: "Select Difficulty"
+    find: [legendary, difficulty]
+    picture: { tag: 'ui\screens\game_shell\difficulty\difficulty_options', image: 3 }
+    size: [256, 256]
+    ink: [192, 205]
+    sizes: [256, 128]
+    tint: one
+    where: menu
+  skull-silver:
+    group: difficulty
+    words: "Silver skull"
+    means: "A skull, not picked."
+    use: "Under a skull's own mark, in the picture beside the skulls."
+    avoid: "In a row use tick-off."
+    used: "The Skulls screens"
+    find: [skull, campaign, base]
+    ours: skull-base-silver
+    size: [256, 256]
+    ink: [210, 229]
+    sizes: [256, 128]
+    tint: colour
+    where: menu
+  skull-gold:
+    group: difficulty
+    words: "Gold skull"
+    means: "A skull, picked."
+    use: "Under a skull's own mark, in the picture beside the skulls."
+    avoid: "In a row use tick-on."
+    used: "The Skulls screens"
+    find: [skull, campaign, base, picked]
+    ours: skull-base-gold
+    size: [256, 256]
+    ink: [219, 246]
+    sizes: [256, 128]
+    tint: colour
+    where: menu
+  battle-rifle:
+    group: weapons
+    words: "Battle rifle"
+    means: "Battle rifle."
+    used: "Pickup messages"
+    find: [br, weapon, human, rifle]
+    glyph: "E112"
+    size: [57, 22]
+    ink: [57, 20]
+    sizes: [20]
+    tint: white
+    where: anywhere
+  smg:
+    group: weapons
+    words: "SMG"
+    means: "SMG."
+    used: "Pickup messages"
+    find: [weapon, human, smg, automatic]
+    glyph: "E122"
+    size: [58, 21]
+    ink: [58, 20]
+    sizes: [20]
+    tint: white
+    where: anywhere
+  silenced-smg:
+    group: weapons
+    words: "Silenced SMG"
+    means: "Silenced SMG."
+    used: "Pickup messages"
+    find: [weapon, human, smg, silencer]
+    glyph: "E12B"
+    size: [65, 21]
+    ink: [65, 20]
+    sizes: [20]
+    tint: white
+    where: anywhere
+  magnum:
+    group: weapons
+    words: "Magnum"
+    means: "Magnum."
+    used: "Pickup messages"
+    find: [weapon, human, pistol, magnum]
+    glyph: "E11A"
+    size: [27, 22]
+    ink: [27, 22]
+    sizes: [22]
+    tint: white
+    where: anywhere
+  shotgun:
+    group: weapons
+    words: "Shotgun"
+    means: "Shotgun."
+    used: "Pickup messages"
+    find: [weapon, human, shotgun]
+    glyph: "E121"
+    size: [100, 21]
+    ink: [100, 21]
+    sizes: [21]
+    tint: white
+    where: anywhere
+  sniper-rifle:
+    group: weapons
+    words: "Sniper rifle"
+    means: "Sniper rifle."
+    used: "Pickup messages"
+    find: [weapon, human, sniper, scope]
+    glyph: "E123"
+    size: [80, 20]
+    ink: [80, 16]
+    sizes: [16]
+    tint: white
+    where: anywhere
+  rocket-launcher:
+    group: weapons
+    words: "Rocket launcher"
+    means: "Rocket launcher."
+    used: "Pickup messages"
+    find: [weapon, human, rockets]
+    glyph: "E120"
+    size: [74, 23]
+    ink: [74, 23]
+    sizes: [23]
+    tint: white
+    where: anywhere
+  plasma-pistol:
+    group: weapons
+    words: "Plasma pistol"
+    means: "Plasma pistol."
+    used: "Pickup messages"
+    find: [weapon, covenant, pistol]
+    glyph: "E11D"
+    size: [28, 23]
+    ink: [28, 23]
+    sizes: [23]
+    tint: white
+    where: anywhere
+  plasma-rifle:
+    group: weapons
+    words: "Plasma rifle"
+    means: "Plasma rifle."
+    used: "Pickup messages"
+    find: [weapon, covenant, rifle]
+    glyph: "E11E"
+    size: [38, 23]
+    ink: [38, 22]
+    sizes: [22]
+    tint: white
+    where: anywhere
+  brute-plasma-rifle:
+    group: weapons
+    words: "Brute plasma rifle"
+    means: "Brute plasma rifle."
+    used: "Pickup messages"
+    find: [weapon, covenant, brute, rifle]
+    glyph: "E12A"
+    size: [38, 23]
+    ink: [38, 22]
+    sizes: [22]
+    tint: white
+    where: anywhere
+  needler:
+    group: weapons
+    words: "Needler"
+    means: "Needler."
+    used: "Pickup messages"
+    find: [weapon, covenant, needles]
+    glyph: "E11B"
+    size: [26, 23]
+    ink: [26, 23]
+    sizes: [23]
+    tint: white
+    where: anywhere
+  carbine:
+    group: weapons
+    words: "Covenant carbine"
+    means: "Covenant carbine."
+    used: "Pickup messages"
+    find: [weapon, covenant, carbine]
+    glyph: "E115"
+    size: [65, 22]
+    ink: [65, 22]
+    sizes: [22]
+    tint: white
+    where: anywhere
+  beam-rifle:
+    group: weapons
+    words: "Beam rifle"
+    means: "Beam rifle."
+    used: "Pickup messages"
+    find: [weapon, covenant, sniper, beam]
+    glyph: "E124"
+    size: [86, 20]
+    ink: [86, 20]
+    sizes: [20]
+    tint: white
+    where: anywhere
+  brute-shot:
+    group: weapons
+    words: "Brute shot"
+    means: "Brute shot."
+    used: "Pickup messages"
+    find: [weapon, covenant, brute, grenade]
+    glyph: "E114"
+    size: [67, 23]
+    ink: [67, 23]
+    sizes: [23]
+    tint: white
+    where: anywhere
+  fuel-rod:
+    group: weapons
+    words: "Fuel rod cannon"
+    means: "Fuel rod cannon."
+    used: "Pickup messages"
+    find: [weapon, covenant, fuel, rod]
+    glyph: "E117"
+    size: [47, 23]
+    ink: [47, 23]
+    sizes: [23]
+    tint: white
+    where: anywhere
+  energy-sword:
+    group: weapons
+    words: "Energy sword"
+    means: "Energy sword."
+    used: "Pickup messages"
+    find: [weapon, covenant, sword]
+    glyph: "E11F"
+    size: [51, 21]
+    ink: [51, 21]
+    sizes: [21]
+    tint: white
+    where: anywhere
+  sentinel-beam:
+    group: weapons
+    words: "Sentinel beam"
+    means: "Sentinel beam."
+    used: "Pickup messages"
+    find: [weapon, forerunner, sentinel]
+    glyph: "E126"
+    size: [38, 22]
+    ink: [38, 22]
+    sizes: [22]
+    tint: white
+    where: anywhere
+  sentinel-launcher:
+    group: weapons
+    words: "Sentinel grenade launcher"
+    means: "Sentinel grenade launcher."
+    used: "Pickup messages"
+    find: [weapon, forerunner, sentinel, grenade]
+    glyph: "E128"
+    size: [52, 22]
+    ink: [52, 22]
+    sizes: [22]
+    tint: white
+    where: anywhere
+  sentinel-arm:
+    group: weapons
+    words: "Sentinel arm, lined"
+    means: "A sentinel's weapon."
+    find: [weapon, forerunner, sentinel]
+    glyph: "E127"
+    size: [52, 22]
+    ink: [51, 22]
+    sizes: [22]
+    tint: white
+    where: anywhere
+    instead: sentinel-beam
+    unsure: true
+  sentinel-arm-2:
+    group: weapons
+    words: "Sentinel arm, sparking"
+    means: "A sentinel's weapon."
+    find: [weapon, forerunner, sentinel]
+    glyph: "E129"
+    size: [52, 22]
+    ink: [52, 22]
+    sizes: [22]
+    tint: white
+    where: anywhere
+    instead: sentinel-beam
+    unsure: true
+  disintegrator:
+    group: weapons
+    words: "Disintegrator"
+    means: "Disintegrator."
+    used: "A weapon of the disc's that never shipped"
+    find: [weapon, covenant, disintegrator]
+    glyph: "E125"
+    size: [35, 22]
+    ink: [35, 22]
+    sizes: [22]
+    tint: white
+    where: anywhere
+  turret:
+    group: weapons
+    words: "Heavy gun"
+    means: "A gun on a stand."
+    find: [weapon, turret, mounted]
+    glyph: "E118"
+    size: [59, 23]
+    ink: [59, 23]
+    sizes: [23]
+    tint: white
+    where: anywhere
+    unsure: true
+  turret-2:
+    group: weapons
+    words: "Heavy gun, small"
+    means: "A gun on a stand."
+    find: [weapon, turret, mounted]
+    glyph: "E119"
+    size: [40, 23]
+    ink: [40, 23]
+    sizes: [23]
+    tint: white
+    where: anywhere
+    unsure: true
+  flag-held:
+    group: weapons
+    words: "Flag, in a line of text"
+    means: "The flag, picked up."
+    used: "Pickup messages"
+    find: [flag, ctf, pickup]
+    glyph: "E116"
+    size: [24, 23]
+    ink: [24, 23]
+    sizes: [23]
+    tint: white
+    where: anywhere
+  bomb-held:
+    group: weapons
+    words: "Bomb, in a line of text"
+    means: "The bomb, picked up."
+    used: "Pickup messages"
+    find: [bomb, assault, pickup]
+    glyph: "E113"
+    size: [22, 22]
+    ink: [22, 22]
+    sizes: [22]
+    tint: white
+    where: anywhere
+  skull-held:
+    group: weapons
+    words: "Skull, in a line of text"
+    means: "The ball, picked up."
+    used: "Pickup messages"
+    find: [oddball, skull, pickup]
+    glyph: "E11C"
+    size: [29, 23]
+    ink: [28, 23]
+    sizes: [23]
+    tint: white
+    where: anywhere
+  held-battle-rifle:
+    group: weapons
+    words: "Small battle rifle"
+    means: "The weapon on your back."
+    used: "The HUD's second weapon"
+    find: [weapon, backpack, second]
+    picture: { tag: 'ui\hud\bitmaps\new_hud\backpack_weapons', image: 0 }
+    size: [31, 15]
+    ink: [25, 9]
+    sizes: [15]
+    tint: one
+    where: match
+    instead: battle-rifle
+  held-smg:
+    group: weapons
+    words: "Small SMG"
+    means: "The weapon on your back."
+    used: "The HUD's second weapon"
+    find: [weapon, backpack, second]
+    picture: { tag: 'ui\hud\bitmaps\new_hud\backpack_weapons', image: 1 }
+    size: [31, 15]
+    ink: [22, 7]
+    sizes: [15]
+    tint: one
+    where: match
+    instead: smg
+  held-plasma-rifle:
+    group: weapons
+    words: "Small plasma rifle"
+    means: "The weapon on your back."
+    used: "The HUD's second weapon"
+    find: [weapon, backpack, second]
+    picture: { tag: 'ui\hud\bitmaps\new_hud\backpack_weapons', image: 2 }
+    size: [31, 15]
+    ink: [22, 13]
+    sizes: [15]
+    tint: one
+    where: match
+    instead: plasma-rifle
+  held-plasma-pistol:
+    group: weapons
+    words: "Small plasma pistol"
+    means: "The weapon on your back."
+    used: "The HUD's second weapon"
+    find: [weapon, backpack, second]
+    picture: { tag: 'ui\hud\bitmaps\new_hud\backpack_weapons', image: 3 }
+    size: [31, 15]
+    ink: [15, 11]
+    sizes: [15]
+    tint: one
+    where: match
+    instead: plasma-pistol
+  held-needler:
+    group: weapons
+    words: "Small needler"
+    means: "The weapon on your back."
+    used: "The HUD's second weapon"
+    find: [weapon, backpack, second]
+    picture: { tag: 'ui\hud\bitmaps\new_hud\backpack_weapons', image: 4 }
+    size: [31, 15]
+    ink: [17, 15]
+    sizes: [15]
+    tint: one
+    where: match
+    instead: needler
+  held-sniper-rifle:
+    group: weapons
+    words: "Small sniper rifle"
+    means: "The weapon on your back."
+    used: "The HUD's second weapon"
+    find: [weapon, backpack, second]
+    picture: { tag: 'ui\hud\bitmaps\new_hud\backpack_weapons', image: 5 }
+    size: [31, 15]
+    ink: [30, 5]
+    sizes: [15]
+    tint: one
+    where: match
+    instead: sniper-rifle
+  held-rocket-launcher:
+    group: weapons
+    words: "Small rocket launcher"
+    means: "The weapon on your back."
+    used: "The HUD's second weapon"
+    find: [weapon, backpack, second]
+    picture: { tag: 'ui\hud\bitmaps\new_hud\backpack_weapons', image: 6 }
+    size: [31, 15]
+    ink: [29, 9]
+    sizes: [15]
+    tint: one
+    where: match
+    instead: rocket-launcher
+  held-shotgun:
+    group: weapons
+    words: "Small shotgun"
+    means: "The weapon on your back."
+    used: "The HUD's second weapon"
+    find: [weapon, backpack, second]
+    picture: { tag: 'ui\hud\bitmaps\new_hud\backpack_weapons', image: 7 }
+    size: [31, 15]
+    ink: [26, 5]
+    sizes: [15]
+    tint: one
+    where: match
+    instead: shotgun
+  held-magnum:
+    group: weapons
+    words: "Small magnum"
+    means: "The weapon on your back."
+    used: "The HUD's second weapon"
+    find: [weapon, backpack, second]
+    picture: { tag: 'ui\hud\bitmaps\new_hud\backpack_weapons', image: 8 }
+    size: [31, 15]
+    ink: [16, 13]
+    sizes: [15]
+    tint: one
+    where: match
+    instead: magnum
+  held-beam-rifle:
+    group: weapons
+    words: "Small beam rifle"
+    means: "The weapon on your back."
+    used: "The HUD's second weapon"
+    find: [weapon, backpack, second]
+    picture: { tag: 'ui\hud\bitmaps\new_hud\backpack_weapons', image: 9 }
+    size: [31, 15]
+    ink: [30, 7]
+    sizes: [15]
+    tint: one
+    where: match
+    instead: beam-rifle
+  held-carbine:
+    group: weapons
+    words: "Small carbine"
+    means: "The weapon on your back."
+    used: "The HUD's second weapon"
+    find: [weapon, backpack, second]
+    picture: { tag: 'ui\hud\bitmaps\new_hud\backpack_weapons', image: 10 }
+    size: [31, 15]
+    ink: [24, 9]
+    sizes: [15]
+    tint: one
+    where: match
+    instead: carbine
+  held-brute-shot:
+    group: weapons
+    words: "Small brute shot"
+    means: "The weapon on your back."
+    used: "The HUD's second weapon"
+    find: [weapon, backpack, second]
+    picture: { tag: 'ui\hud\bitmaps\new_hud\backpack_weapons', image: 11 }
+    size: [31, 15]
+    ink: [29, 9]
+    sizes: [15]
+    tint: one
+    where: match
+    instead: brute-shot
+  held-energy-sword:
+    group: weapons
+    words: "Small energy sword"
+    means: "The weapon on your back."
+    used: "The HUD's second weapon"
+    find: [weapon, backpack, second]
+    picture: { tag: 'ui\hud\bitmaps\new_hud\backpack_weapons', image: 12 }
+    size: [31, 15]
+    ink: [25, 11]
+    sizes: [15]
+    tint: one
+    where: match
+    instead: energy-sword
+  held-sentinel:
+    group: weapons
+    words: "Small sentinel weapon"
+    means: "The weapon on your back."
+    used: "The HUD's second weapon"
+    find: [weapon, backpack, second]
+    picture: { tag: 'ui\hud\bitmaps\new_hud\backpack_weapons', image: 13 }
+    size: [31, 15]
+    ink: [20, 11]
+    sizes: [15]
+    tint: one
+    where: match
+    instead: sentinel-beam
+    unsure: true
+  held-fuel-rod:
+    group: weapons
+    words: "Small fuel rod cannon"
+    means: "The weapon on your back."
+    used: "The HUD's second weapon"
+    find: [weapon, backpack, second]
+    picture: { tag: 'ui\hud\bitmaps\new_hud\backpack_weapons', image: 14 }
+    size: [31, 15]
+    ink: [25, 11]
+    sizes: [15]
+    tint: one
+    where: match
+    instead: fuel-rod
+    unsure: true
+  held-sentinel-arm:
+    group: weapons
+    words: "Small sentinel arm"
+    means: "The weapon on your back."
+    used: "The HUD's second weapon"
+    find: [weapon, backpack, second]
+    picture: { tag: 'ui\hud\bitmaps\new_hud\backpack_weapons', image: 15 }
+    count: 3
+    from: 1
+    size: [31, 15]
+    ink: [25, 10]
+    sizes: [15]
+    tint: one
+    where: match
+    instead: sentinel-beam
+    unsure: true
+  held-silenced-smg:
+    group: weapons
+    words: "Small silenced SMG"
+    means: "The weapon on your back."
+    used: "The HUD's second weapon"
+    find: [weapon, backpack, second]
+    picture: { tag: 'ui\hud\bitmaps\new_hud\backpack_weapons', image: 18 }
+    size: [31, 15]
+    ink: [25, 7]
+    sizes: [15]
+    tint: one
+    where: match
+    instead: silenced-smg
+  killing-spree:
+    group: medals
+    words: "Killing Spree medal, outline"
+    means: "Five kills in one life."
+    used: "A kill's line on the HUD, the statistics"
+    find: [medal, spree, 5]
+    glyph: "E065"
+    size: [17, 20]
+    ink: [17, 17]
+    sizes: [17]
+    tint: white
+    where: anywhere
+  killing-spree-colour:
+    group: medals
+    words: "Killing Spree medal"
+    means: "Five kills in one life."
+    avoid: "In a row of white icons use the outline."
+    used: "The medal's line on the HUD"
+    find: [medal, spree, 5]
+    glyph: "E033"
+    size: [24, 24]
+    ink: [24, 24]
+    sizes: [24]
+    tint: colour
+    where: anywhere
+  running-riot:
+    group: medals
+    words: "Running Riot medal, outline"
+    means: "Ten kills in one life."
+    used: "A kill's line on the HUD, the statistics"
+    find: [medal, spree, 10]
+    glyph: "E066"
+    size: [17, 20]
+    ink: [17, 16]
+    sizes: [16]
+    tint: white
+    where: anywhere
+  running-riot-colour:
+    group: medals
+    words: "Running Riot medal"
+    means: "Ten kills in one life."
+    avoid: "In a row of white icons use the outline."
+    used: "The medal's line on the HUD"
+    find: [medal, spree, 10]
+    glyph: "E034"
+    size: [24, 24]
+    ink: [24, 23]
+    sizes: [23]
+    tint: colour
+    where: anywhere
+  rampage:
+    group: medals
+    words: "Rampage medal, outline"
+    means: "Fifteen kills in one life."
+    used: "A kill's line on the HUD, the statistics"
+    find: [medal, spree, 15]
+    glyph: "E067"
+    size: [15, 20]
+    ink: [15, 17]
+    sizes: [17]
+    tint: white
+    where: anywhere
+  rampage-colour:
+    group: medals
+    words: "Rampage medal"
+    means: "Fifteen kills in one life."
+    avoid: "In a row of white icons use the outline."
+    used: "The medal's line on the HUD"
+    find: [medal, spree, 15]
+    glyph: "E035"
+    size: [24, 24]
+    ink: [21, 24]
+    sizes: [24]
+    tint: colour
+    where: anywhere
+  berserker:
+    group: medals
+    words: "Berserker medal, outline"
+    means: "Twenty kills in one life."
+    used: "A kill's line on the HUD, the statistics"
+    find: [medal, spree, 20]
+    glyph: "E068"
+    size: [17, 20]
+    ink: [17, 17]
+    sizes: [17]
+    tint: white
+    where: anywhere
+  berserker-colour:
+    group: medals
+    words: "Berserker medal"
+    means: "Twenty kills in one life."
+    avoid: "In a row of white icons use the outline."
+    used: "The medal's line on the HUD"
+    find: [medal, spree, 20]
+    glyph: "E036"
+    size: [24, 24]
+    ink: [24, 24]
+    sizes: [24]
+    tint: colour
+    where: anywhere
+  overkill:
+    group: medals
+    words: "Overkill medal, outline"
+    means: "Twenty-five kills in one life."
+    used: "A kill's line on the HUD, the statistics"
+    find: [medal, spree, 25]
+    glyph: "E069"
+    size: [17, 20]
+    ink: [17, 17]
+    sizes: [17]
+    tint: white
+    where: anywhere
+  overkill-colour:
+    group: medals
+    words: "Overkill medal"
+    means: "Twenty-five kills in one life."
+    avoid: "In a row of white icons use the outline."
+    used: "The medal's line on the HUD"
+    find: [medal, spree, 25]
+    glyph: "E037"
+    size: [24, 24]
+    ink: [24, 24]
+    sizes: [24]
+    tint: colour
+    where: anywhere
+  double-kill:
+    group: medals
+    words: "Double Kill medal, outline"
+    means: "Two kills at once."
+    used: "A kill's line on the HUD, the statistics"
+    find: [medal, multi, 2]
+    glyph: "E070"
+    size: [18, 20]
+    ink: [18, 17]
+    sizes: [17]
+    tint: white
+    where: anywhere
+  double-kill-colour:
+    group: medals
+    words: "Double Kill medal"
+    means: "Two kills at once."
+    avoid: "In a row of white icons use the outline."
+    used: "The medal's line on the HUD"
+    find: [medal, multi, 2]
+    glyph: "E038"
+    size: [24, 24]
+    ink: [24, 24]
+    sizes: [24]
+    tint: colour
+    where: anywhere
+  triple-kill:
+    group: medals
+    words: "Triple Kill medal, outline"
+    means: "Three kills at once."
+    used: "A kill's line on the HUD, the statistics"
+    find: [medal, multi, 3]
+    glyph: "E071"
+    size: [20, 20]
+    ink: [20, 17]
+    sizes: [17]
+    tint: white
+    where: anywhere
+  triple-kill-colour:
+    group: medals
+    words: "Triple Kill medal"
+    means: "Three kills at once."
+    avoid: "In a row of white icons use the outline."
+    used: "The medal's line on the HUD"
+    find: [medal, multi, 3]
+    glyph: "E039"
+    size: [24, 24]
+    ink: [24, 24]
+    sizes: [24]
+    tint: colour
+    where: anywhere
+  killtacular:
+    group: medals
+    words: "Killtacular medal, outline"
+    means: "Four kills at once."
+    used: "A kill's line on the HUD, the statistics"
+    find: [medal, multi, 4]
+    glyph: "E072"
+    size: [19, 20]
+    ink: [19, 17]
+    sizes: [17]
+    tint: white
+    where: anywhere
+  killtacular-colour:
+    group: medals
+    words: "Killtacular medal"
+    means: "Four kills at once."
+    avoid: "In a row of white icons use the outline."
+    used: "The medal's line on the HUD"
+    find: [medal, multi, 4]
+    glyph: "E040"
+    size: [24, 24]
+    ink: [24, 24]
+    sizes: [24]
+    tint: colour
+    where: anywhere
+  kill-frenzy:
+    group: medals
+    words: "Kill Frenzy medal, outline"
+    means: "Five kills at once."
+    used: "A kill's line on the HUD, the statistics"
+    find: [medal, multi, 5]
+    glyph: "E073"
+    size: [17, 20]
+    ink: [17, 17]
+    sizes: [17]
+    tint: white
+    where: anywhere
+  kill-frenzy-colour:
+    group: medals
+    words: "Kill Frenzy medal"
+    means: "Five kills at once."
+    avoid: "In a row of white icons use the outline."
+    used: "The medal's line on the HUD"
+    find: [medal, multi, 5]
+    glyph: "E041"
+    size: [24, 24]
+    ink: [24, 24]
+    sizes: [24]
+    tint: colour
+    where: anywhere
+  killtrocity:
+    group: medals
+    words: "Killtrocity medal, outline"
+    means: "Six kills at once."
+    used: "A kill's line on the HUD, the statistics"
+    find: [medal, multi, 6]
+    glyph: "E074"
+    size: [17, 20]
+    ink: [17, 17]
+    sizes: [17]
+    tint: white
+    where: anywhere
+  killtrocity-colour:
+    group: medals
+    words: "Killtrocity medal"
+    means: "Six kills at once."
+    avoid: "In a row of white icons use the outline."
+    used: "The medal's line on the HUD"
+    find: [medal, multi, 6]
+    glyph: "E042"
+    size: [24, 24]
+    ink: [24, 24]
+    sizes: [24]
+    tint: colour
+    where: anywhere
+  killimanjaro:
+    group: medals
+    words: "Killimanjaro medal, outline"
+    means: "Seven kills at once."
+    used: "A kill's line on the HUD, the statistics"
+    find: [medal, multi, 7]
+    glyph: "E075"
+    size: [16, 20]
+    ink: [16, 17]
+    sizes: [17]
+    tint: white
+    where: anywhere
+  killimanjaro-colour:
+    group: medals
+    words: "Killimanjaro medal"
+    means: "Seven kills at once."
+    avoid: "In a row of white icons use the outline."
+    used: "The medal's line on the HUD"
+    find: [medal, multi, 7]
+    glyph: "E043"
+    size: [24, 24]
+    ink: [24, 24]
+    sizes: [24]
+    tint: colour
+    where: anywhere
+  sniper-kill:
+    group: medals
+    words: "Sniper Kill medal, outline"
+    means: "A kill with a sniper's weapon."
+    used: "A kill's line on the HUD, the statistics"
+    find: [medal, sniper]
+    glyph: "E076"
+    size: [17, 20]
+    ink: [17, 17]
+    sizes: [17]
+    tint: white
+    where: anywhere
+  sniper-kill-colour:
+    group: medals
+    words: "Sniper Kill medal"
+    means: "A kill with a sniper's weapon."
+    avoid: "In a row of white icons use the outline."
+    used: "The medal's line on the HUD"
+    find: [medal, sniper]
+    glyph: "E044"
+    size: [24, 24]
+    ink: [22, 24]
+    sizes: [24]
+    tint: colour
+    where: anywhere
+  roadkill:
+    group: medals
+    words: "Roadkill medal, outline"
+    means: "A kill with a vehicle."
+    used: "A kill's line on the HUD, the statistics"
+    find: [medal, splatter, vehicle]
+    glyph: "E077"
+    size: [17, 20]
+    ink: [17, 17]
+    sizes: [17]
+    tint: white
+    where: anywhere
+  roadkill-colour:
+    group: medals
+    words: "Roadkill medal"
+    means: "A kill with a vehicle."
+    avoid: "In a row of white icons use the outline."
+    used: "The medal's line on the HUD"
+    find: [medal, splatter, vehicle]
+    glyph: "E045"
+    size: [24, 24]
+    ink: [24, 23]
+    sizes: [23]
+    tint: colour
+    where: anywhere
+  bone-cracker:
+    group: medals
+    words: "Bone Cracker medal, outline"
+    means: "A kill by hand."
+    used: "A kill's line on the HUD, the statistics"
+    find: [medal, melee, beatdown]
+    glyph: "E078"
+    size: [14, 20]
+    ink: [14, 17]
+    sizes: [17]
+    tint: white
+    where: anywhere
+  bone-cracker-colour:
+    group: medals
+    words: "Bone Cracker medal"
+    means: "A kill by hand."
+    avoid: "In a row of white icons use the outline."
+    used: "The medal's line on the HUD"
+    find: [medal, melee, beatdown]
+    glyph: "E046"
+    size: [24, 24]
+    ink: [24, 23]
+    sizes: [23]
+    tint: colour
+    where: anywhere
+  stealth-kill:
+    group: medals
+    words: "Stealth Kill medal, outline"
+    means: "A kill from behind."
+    used: "A kill's line on the HUD, the statistics"
+    find: [medal, assassin, sneak]
+    glyph: "E079"
+    size: [12, 20]
+    ink: [12, 17]
+    sizes: [17]
+    tint: white
+    where: anywhere
+  stealth-kill-colour:
+    group: medals
+    words: "Stealth Kill medal"
+    means: "A kill from behind."
+    avoid: "In a row of white icons use the outline."
+    used: "The medal's line on the HUD"
+    find: [medal, assassin, sneak]
+    glyph: "E047"
+    size: [24, 24]
+    ink: [24, 24]
+    sizes: [24]
+    tint: colour
+    where: anywhere
+  stick-it:
+    group: medals
+    words: "Stick It medal, outline"
+    means: "A kill with a stuck grenade."
+    used: "A kill's line on the HUD, the statistics"
+    find: [medal, plasma, grenade]
+    glyph: "E080"
+    size: [17, 20]
+    ink: [17, 17]
+    sizes: [17]
+    tint: white
+    where: anywhere
+  stick-it-colour:
+    group: medals
+    words: "Stick It medal"
+    means: "A kill with a stuck grenade."
+    avoid: "In a row of white icons use the outline."
+    used: "The medal's line on the HUD"
+    find: [medal, plasma, grenade]
+    glyph: "E048"
+    size: [24, 24]
+    ink: [24, 24]
+    sizes: [24]
+    tint: colour
+    where: anywhere
+  flag-save:
+    group: medals
+    words: "Flag Save medal, outline"
+    means: "Killed the one with the flag."
+    used: "A kill's line on the HUD, the statistics"
+    find: [medal, ctf, carrier]
+    glyph: "E081"
+    size: [17, 20]
+    ink: [17, 17]
+    sizes: [17]
+    tint: white
+    where: anywhere
+  flag-save-colour:
+    group: medals
+    words: "Flag Save medal"
+    means: "Killed the one with the flag."
+    avoid: "In a row of white icons use the outline."
+    used: "The medal's line on the HUD"
+    find: [medal, ctf, carrier]
+    glyph: "E049"
+    size: [24, 24]
+    ink: [24, 24]
+    sizes: [24]
+    tint: colour
+    where: anywhere
+  ball-save:
+    group: medals
+    words: "Ball Save medal, outline"
+    means: "Killed the one with the ball."
+    used: "A kill's line on the HUD, the statistics"
+    find: [medal, oddball, carrier]
+    glyph: "E082"
+    size: [17, 20]
+    ink: [17, 17]
+    sizes: [17]
+    tint: white
+    where: anywhere
+  ball-save-colour:
+    group: medals
+    words: "Ball Save medal"
+    means: "Killed the one with the ball."
+    avoid: "In a row of white icons use the outline."
+    used: "The medal's line on the HUD"
+    find: [medal, oddball, carrier]
+    glyph: "E050"
+    size: [24, 24]
+    ink: [24, 24]
+    sizes: [24]
+    tint: colour
+    where: anywhere
+  bomb-save:
+    group: medals
+    words: "Bomb Save medal, outline"
+    means: "Killed the one with the bomb."
+    used: "A kill's line on the HUD, the statistics"
+    find: [medal, assault, carrier]
+    glyph: "E083"
+    size: [19, 20]
+    ink: [19, 17]
+    sizes: [17]
+    tint: white
+    where: anywhere
+  bomb-save-colour:
+    group: medals
+    words: "Bomb Save medal"
+    means: "Killed the one with the bomb."
+    avoid: "In a row of white icons use the outline."
+    used: "The medal's line on the HUD"
+    find: [medal, assault, carrier]
+    glyph: "E051"
+    size: [24, 24]
+    ink: [24, 24]
+    sizes: [24]
+    tint: colour
+    where: anywhere
+  vehicle-kill:
+    group: medals
+    words: "Vehicle Kill medal, outline"
+    means: "Destroyed a vehicle."
+    used: "A kill's line on the HUD, the statistics"
+    find: [medal, destroy]
+    glyph: "E084"
+    size: [20, 20]
+    ink: [20, 17]
+    sizes: [17]
+    tint: white
+    where: anywhere
+  vehicle-kill-colour:
+    group: medals
+    words: "Vehicle Kill medal"
+    means: "Destroyed a vehicle."
+    avoid: "In a row of white icons use the outline."
+    used: "The medal's line on the HUD"
+    find: [medal, destroy]
+    glyph: "E052"
+    size: [24, 24]
+    ink: [24, 24]
+    sizes: [24]
+    tint: colour
+    where: anywhere
+  carjack:
+    group: medals
+    words: "Carjack medal, outline"
+    means: "Took a vehicle from its driver."
+    used: "A kill's line on the HUD, the statistics"
+    find: [medal, board, vehicle]
+    glyph: "E085"
+    size: [17, 20]
+    ink: [17, 17]
+    sizes: [17]
+    tint: white
+    where: anywhere
+  carjack-colour:
+    group: medals
+    words: "Carjack medal"
+    means: "Took a vehicle from its driver."
+    avoid: "In a row of white icons use the outline."
+    used: "The medal's line on the HUD"
+    find: [medal, board, vehicle]
+    glyph: "E053"
+    size: [24, 24]
+    ink: [24, 24]
+    sizes: [24]
+    tint: colour
+    where: anywhere
+  flag-taken:
+    group: medals
+    words: "Flag Taken medal, outline"
+    means: "Took their flag."
+    used: "A kill's line on the HUD, the statistics"
+    find: [medal, ctf]
+    glyph: "E086"
+    size: [22, 20]
+    ink: [22, 17]
+    sizes: [17]
+    tint: white
+    where: anywhere
+  flag-taken-colour:
+    group: medals
+    words: "Flag Taken medal"
+    means: "Took their flag."
+    avoid: "In a row of white icons use the outline."
+    used: "The medal's line on the HUD"
+    find: [medal, ctf]
+    glyph: "E054"
+    size: [32, 24]
+    ink: [32, 24]
+    sizes: [24]
+    tint: colour
+    where: anywhere
+  bomb-taken:
+    group: medals
+    words: "Bomb Taken medal, outline"
+    means: "Took the bomb."
+    used: "A kill's line on the HUD, the statistics"
+    find: [medal, assault]
+    glyph: "E087"
+    size: [22, 20]
+    ink: [22, 17]
+    sizes: [17]
+    tint: white
+    where: anywhere
+    unsure: true
+  bomb-taken-colour:
+    group: medals
+    words: "Bomb Taken medal"
+    means: "Took the bomb."
+    avoid: "In a row of white icons use the outline."
+    used: "The medal's line on the HUD"
+    find: [medal, assault]
+    glyph: "E055"
+    size: [32, 24]
+    ink: [32, 24]
+    sizes: [24]
+    tint: colour
+    where: anywhere
+    unsure: true
+  flag-scored:
+    group: medals
+    words: "Flag Scored medal, outline"
+    means: "Brought their flag home."
+    used: "A kill's line on the HUD, the statistics"
+    find: [medal, ctf, score, capture]
+    glyph: "E088"
+    size: [22, 20]
+    ink: [22, 17]
+    sizes: [17]
+    tint: white
+    where: anywhere
+  flag-scored-colour:
+    group: medals
+    words: "Flag Scored medal"
+    means: "Brought their flag home."
+    avoid: "In a row of white icons use the outline."
+    used: "The medal's line on the HUD"
+    find: [medal, ctf, score, capture]
+    glyph: "E056"
+    size: [32, 24]
+    ink: [32, 24]
+    sizes: [24]
+    tint: colour
+    where: anywhere
+  bomb-planted:
+    group: medals
+    words: "Bomb Planted medal, outline"
+    means: "Planted the bomb."
+    used: "A kill's line on the HUD, the statistics"
+    find: [medal, assault, plant]
+    glyph: "E089"
+    size: [22, 20]
+    ink: [22, 17]
+    sizes: [17]
+    tint: white
+    where: anywhere
+  bomb-planted-colour:
+    group: medals
+    words: "Bomb Planted medal"
+    means: "Planted the bomb."
+    avoid: "In a row of white icons use the outline."
+    used: "The medal's line on the HUD"
+    find: [medal, assault, plant]
+    glyph: "E057"
+    size: [32, 24]
+    ink: [32, 24]
+    sizes: [24]
+    tint: colour
+    where: anywhere
+  flag-returned:
+    group: medals
+    words: "Flag Returned medal, outline"
+    means: "Brought your flag back."
+    used: "A kill's line on the HUD, the statistics"
+    find: [medal, ctf]
+    glyph: "E090"
+    size: [17, 20]
+    ink: [17, 17]
+    sizes: [17]
+    tint: white
+    where: anywhere
+  flag-returned-colour:
+    group: medals
+    words: "Flag Returned medal"
+    means: "Brought your flag back."
+    avoid: "In a row of white icons use the outline."
+    used: "The medal's line on the HUD"
+    find: [medal, ctf]
+    glyph: "E058"
+    size: [24, 24]
+    ink: [24, 24]
+    sizes: [24]
+    tint: colour
+    where: anywhere
+  bomb-defused:
+    group: medals
+    words: "Bomb Defused medal, outline"
+    means: "Stopped the bomb."
+    used: "A kill's line on the HUD, the statistics"
+    find: [medal, assault, defuse, diffuse]
+    glyph: "E091"
+    size: [17, 20]
+    ink: [17, 17]
+    sizes: [17]
+    tint: white
+    where: anywhere
+  bomb-defused-colour:
+    group: medals
+    words: "Bomb Defused medal"
+    means: "Stopped the bomb."
+    avoid: "In a row of white icons use the outline."
+    used: "The medal's line on the HUD"
+    find: [medal, assault, defuse, diffuse]
+    glyph: "E059"
+    size: [24, 24]
+    ink: [24, 24]
+    sizes: [24]
+    tint: colour
+    where: anywhere
+  superbounce:
+    group: medals
+    words: "Superbounce medal"
+    means: "A superbounce."
+    used: "Its line on the HUD"
+    find: [bounce, jump, medal]
+    glyph: "E2A0"
+    size: [24, 24]
+    ink: [24, 24]
+    sizes: [24]
+    tint: colour
+    where: anywhere
+  double-bounce:
+    group: medals
+    words: "Double Bounce medal"
+    means: "Two bounces on end."
+    used: "Its line on the HUD"
+    find: [bounce, medal]
+    glyph: "E2A1"
+    size: [24, 24]
+    ink: [24, 24]
+    sizes: [24]
+    tint: colour
+    where: anywhere
+  triple-bounce:
+    group: medals
+    words: "Triple Bounce medal"
+    means: "Three bounces on end."
+    used: "Its line on the HUD"
+    find: [bounce, medal]
+    glyph: "E2A2"
+    size: [24, 24]
+    ink: [24, 24]
+    sizes: [24]
+    tint: colour
+    where: anywhere
+  quad-bounce:
+    group: medals
+    words: "Quad Bounce medal"
+    means: "Four bounces on end."
+    used: "Its line on the HUD"
+    find: [bounce, medal]
+    glyph: "E2A3"
+    size: [24, 24]
+    ink: [24, 24]
+    sizes: [24]
+    tint: colour
+    where: anywhere
+  chain-bounce:
+    group: medals
+    words: "Chain Bounce medal"
+    means: "Five bounces on end."
+    used: "Its line on the HUD"
+    find: [bounce, medal]
+    glyph: "E2A4"
+    size: [24, 24]
+    ink: [24, 24]
+    sizes: [24]
+    tint: colour
+    where: anywhere
+  bouncetacular:
+    group: medals
+    words: "Bouncetacular medal"
+    means: "Six bounces on end."
+    used: "Its line on the HUD"
+    find: [bounce, medal]
+    glyph: "E2A5"
+    size: [24, 24]
+    ink: [24, 24]
+    sizes: [24]
+    tint: colour
+    where: anywhere
+  bounced:
+    group: medals
+    words: "Bounced medal"
+    means: "Bounced out of the map."
+    used: "Its line on the HUD"
+    find: [bounce, fall, medal]
+    glyph: "E2A6"
+    size: [24, 24]
+    ink: [24, 24]
+    sizes: [24]
+    tint: colour
+    where: anywhere
+  incel:
+    group: medals
+    words: "Incel medal"
+    means: "A game with no teabag given or taken."
+    used: "The statistics"
+    find: [teabag, medal]
+    glyph: "E2A7"
+    size: [24, 24]
+    ink: [24, 24]
+    sizes: [24]
+    tint: colour
+    where: anywhere
+  monster-bounce:
+    group: medals
+    words: "Monster Bounce medal"
+    means: "A bounce far above the rest."
+    used: "Its line on the HUD"
+    find: [bounce, medal, high]
+    glyph: "E2A8"
+    size: [24, 24]
+    ink: [24, 24]
+    sizes: [24]
+    tint: colour
+    where: anywhere
+  button-a:
+    group: buttons
+    words: "A button"
+    means: "Choose."
+    used: "Every menu's legend"
+    find: [a, accept, select, press]
+    glyph: "E100"
+    size: [16, 20]
+    ink: [16, 16]
+    sizes: [16]
+    tint: colour
+    where: anywhere
+  button-b:
+    group: buttons
+    words: "B button"
+    means: "Back."
+    used: "Every menu's legend"
+    find: [b, back, cancel, press]
+    glyph: "E101"
+    size: [16, 20]
+    ink: [16, 16]
+    sizes: [16]
+    tint: colour
+    where: anywhere
+  button-x:
+    group: buttons
+    words: "X button"
+    means: "The row's second action."
+    used: "Legends and pickup messages"
+    find: [x, action, press]
+    glyph: "E102"
+    size: [16, 20]
+    ink: [16, 16]
+    sizes: [16]
+    tint: colour
+    where: anywhere
+  button-y:
+    group: buttons
+    words: "Y button"
+    means: "The screen's extra action."
+    used: "Legends"
+    find: [y, action, friends, press]
+    glyph: "E103"
+    size: [16, 20]
+    ink: [16, 16]
+    sizes: [16]
+    tint: colour
+    where: anywhere
+  button-black:
+    group: buttons
+    words: "Black button"
+    means: "Swap grenades."
+    used: "In a game"
+    find: [black, grenades, press]
+    glyph: "E104"
+    size: [16, 20]
+    ink: [16, 16]
+    sizes: [16]
+    tint: colour
+    where: anywhere
+  button-white:
+    group: buttons
+    words: "White button"
+    means: "Flashlight."
+    used: "In a game"
+    find: [white, flashlight, press]
+    glyph: "E105"
+    size: [16, 20]
+    ink: [16, 16]
+    sizes: [16]
+    tint: colour
+    where: anywhere
+  trigger-left:
+    group: buttons
+    words: "Left trigger"
+    means: "The page before; throw a grenade."
+    used: "Legends that turn a page"
+    find: [lt, left, trigger, page]
+    glyph: "E106"
+    size: [45, 20]
+    ink: [45, 18]
+    sizes: [18]
+    tint: white
+    where: anywhere
+  trigger-right:
+    group: buttons
+    words: "Right trigger"
+    means: "The page after; fire."
+    used: "Legends that turn a page"
+    find: [rt, right, trigger, page]
+    glyph: "E107"
+    size: [45, 20]
+    ink: [45, 18]
+    sizes: [18]
+    tint: white
+    where: anywhere
+  pad-up:
+    group: buttons
+    words: "Pad, up"
+    means: "Up."
+    used: "Training messages"
+    find: [dpad, up]
+    glyph: "E108"
+    size: [16, 20]
+    ink: [16, 9]
+    sizes: [9]
+    tint: white
+    where: anywhere
+  pad-down:
+    group: buttons
+    words: "Pad, down"
+    means: "Down."
+    used: "Training messages"
+    find: [dpad, down]
+    glyph: "E109"
+    size: [16, 20]
+    ink: [16, 9]
+    sizes: [9]
+    tint: white
+    where: anywhere
+  pad-left:
+    group: buttons
+    words: "Pad, left"
+    means: "The value or the tab before."
+    used: "The Live menu's tabs"
+    find: [dpad, left, previous]
+    glyph: "E10A"
+    size: [9, 20]
+    ink: [9, 16]
+    sizes: [16]
+    tint: white
+    where: anywhere
+  pad-right:
+    group: buttons
+    words: "Pad, right"
+    means: "The value or the tab after."
+    used: "The Live menu's tabs"
+    find: [dpad, right, next]
+    glyph: "E10B"
+    size: [9, 20]
+    ink: [9, 16]
+    sizes: [16]
+    tint: white
+    where: anywhere
+  button-start:
+    group: buttons
+    words: "Start button"
+    means: "The pause menu."
+    used: "Legends"
+    find: [start, pause, menu]
+    glyph: "E10C"
+    size: [16, 20]
+    ink: [16, 16]
+    sizes: [16]
+    tint: colour
+    where: anywhere
+  button-back:
+    group: buttons
+    words: "Back button"
+    means: "The scoreboard."
+    avoid: "Not for going back: that is button-b."
+    used: "Legends"
+    find: [back, select, score]
+    glyph: "E10D"
+    size: [16, 20]
+    ink: [16, 16]
+    sizes: [16]
+    tint: colour
+    where: anywhere
+  stick-left:
+    group: buttons
+    words: "Left stick"
+    means: "Move."
+    used: "Training messages"
+    find: [ls, left, stick, move]
+    glyph: "E10E"
+    size: [38, 20]
+    ink: [38, 18]
+    sizes: [18]
+    tint: white
+    where: anywhere
+  stick-right:
+    group: buttons
+    words: "Right stick"
+    means: "Look."
+    used: "Training messages"
+    find: [rs, right, stick, look]
+    glyph: "E10F"
+    size: [38, 20]
+    ink: [38, 18]
+    sizes: [18]
+    tint: white
+    where: anywhere
+  stick-left-click:
+    group: buttons
+    words: "Left stick, pressed"
+    means: "Crouch."
+    used: "In a game"
+    find: [ls3, left, stick, click, press]
+    glyph: "E110"
+    size: [38, 20]
+    ink: [38, 18]
+    sizes: [18]
+    tint: white
+    where: anywhere
+  stick-right-click:
+    group: buttons
+    words: "Right stick, pressed"
+    means: "Zoom."
+    used: "In a game"
+    find: [rs3, right, stick, click, press]
+    glyph: "E111"
+    size: [38, 20]
+    ink: [38, 18]
+    sizes: [18]
+    tint: white
+    where: anywhere
+  key-escape:
+    group: buttons
+    words: "Escape key"
+    means: "Back, on a keyboard."
+    avoid: "The game puts it in button-b's place on a keyboard: name that one."
+    find: [esc, escape, back, key]
+    glyph: "E292"
+    size: [26, 18]
+    ink: [26, 18]
+    sizes: [18]
+    tint: white
+    where: anywhere
+    instead: button-b
+  chip-white:
+    group: teams
+    words: "White chip"
+    means: "The player or the team is white."
+    used: "The scoreboard"
+    find: [colour, team, player, chip, white]
+    glyph: "E010"
+    size: [43, 22]
+    ink: [43, 21]
+    sizes: [21]
+    tint: colour
+    where: anywhere
+  chip-grey:
+    group: teams
+    words: "Grey chip"
+    means: "The player or the team is grey."
+    used: "The scoreboard"
+    find: [colour, team, player, chip, grey]
+    glyph: "E011"
+    size: [43, 22]
+    ink: [43, 21]
+    sizes: [21]
+    tint: colour
+    where: anywhere
+  chip-red:
+    group: teams
+    words: "Red chip"
+    means: "The player or the team is red."
+    used: "The scoreboard"
+    find: [colour, team, player, chip, red]
+    glyph: "E012"
+    size: [43, 22]
+    ink: [43, 21]
+    sizes: [21]
+    tint: colour
+    where: anywhere
+  chip-orange:
+    group: teams
+    words: "Orange chip"
+    means: "The player or the team is orange."
+    used: "The scoreboard"
+    find: [colour, team, player, chip, orange]
+    glyph: "E013"
+    size: [43, 22]
+    ink: [43, 21]
+    sizes: [21]
+    tint: colour
+    where: anywhere
+  chip-gold:
+    group: teams
+    words: "Gold chip"
+    means: "The player or the team is gold."
+    used: "The scoreboard"
+    find: [colour, team, player, chip, gold]
+    glyph: "E014"
+    size: [43, 22]
+    ink: [43, 21]
+    sizes: [21]
+    tint: colour
+    where: anywhere
+  chip-lime:
+    group: teams
+    words: "Lime chip"
+    means: "The player or the team is lime."
+    used: "The scoreboard"
+    find: [colour, team, player, chip, lime]
+    glyph: "E015"
+    size: [43, 22]
+    ink: [43, 21]
+    sizes: [21]
+    tint: colour
+    where: anywhere
+  chip-green:
+    group: teams
+    words: "Green chip"
+    means: "The player or the team is green."
+    used: "The scoreboard"
+    find: [colour, team, player, chip, green]
+    glyph: "E016"
+    size: [43, 22]
+    ink: [43, 21]
+    sizes: [21]
+    tint: colour
+    where: anywhere
+  chip-dark-green:
+    group: teams
+    words: "Dark green chip"
+    means: "The player or the team is dark green."
+    used: "The scoreboard"
+    find: [colour, team, player, chip, dark, green]
+    glyph: "E017"
+    size: [43, 22]
+    ink: [43, 21]
+    sizes: [21]
+    tint: colour
+    where: anywhere
+  chip-cyan:
+    group: teams
+    words: "Cyan chip"
+    means: "The player or the team is cyan."
+    used: "The scoreboard"
+    find: [colour, team, player, chip, cyan]
+    glyph: "E018"
+    size: [43, 22]
+    ink: [43, 21]
+    sizes: [21]
+    tint: colour
+    where: anywhere
+  chip-blue:
+    group: teams
+    words: "Blue chip"
+    means: "The player or the team is blue."
+    used: "The scoreboard"
+    find: [colour, team, player, chip, blue]
+    glyph: "E019"
+    size: [43, 22]
+    ink: [43, 21]
+    sizes: [21]
+    tint: colour
+    where: anywhere
+  chip-royal-blue:
+    group: teams
+    words: "Royal blue chip"
+    means: "The player or the team is royal blue."
+    used: "The scoreboard"
+    find: [colour, team, player, chip, royal, blue]
+    glyph: "E020"
+    size: [43, 22]
+    ink: [43, 21]
+    sizes: [21]
+    tint: colour
+    where: anywhere
+  chip-indigo:
+    group: teams
+    words: "Indigo chip"
+    means: "The player or the team is indigo."
+    used: "The scoreboard"
+    find: [colour, team, player, chip, indigo]
+    glyph: "E021"
+    size: [43, 22]
+    ink: [43, 21]
+    sizes: [21]
+    tint: colour
+    where: anywhere
+  chip-purple:
+    group: teams
+    words: "Purple chip"
+    means: "The player or the team is purple."
+    used: "The scoreboard"
+    find: [colour, team, player, chip, purple]
+    glyph: "E022"
+    size: [43, 22]
+    ink: [43, 21]
+    sizes: [21]
+    tint: colour
+    where: anywhere
+  chip-pink:
+    group: teams
+    words: "Pink chip"
+    means: "The player or the team is pink."
+    used: "The scoreboard"
+    find: [colour, team, player, chip, pink]
+    glyph: "E023"
+    size: [43, 22]
+    ink: [43, 21]
+    sizes: [21]
+    tint: colour
+    where: anywhere
+  chip-crimson:
+    group: teams
+    words: "Crimson chip"
+    means: "The player or the team is crimson."
+    used: "The scoreboard"
+    find: [colour, team, player, chip, crimson]
+    glyph: "E024"
+    size: [43, 22]
+    ink: [43, 21]
+    sizes: [21]
+    tint: colour
+    where: anywhere
+  chip-brown:
+    group: teams
+    words: "Brown chip"
+    means: "The player or the team is brown."
+    used: "The scoreboard"
+    find: [colour, team, player, chip, brown]
+    glyph: "E025"
+    size: [43, 22]
+    ink: [43, 21]
+    sizes: [21]
+    tint: colour
+    where: anywhere
+  chip-tan:
+    group: teams
+    words: "Tan chip"
+    means: "The player or the team is tan."
+    used: "The scoreboard"
+    find: [colour, team, player, chip, tan]
+    glyph: "E026"
+    size: [43, 22]
+    ink: [43, 21]
+    sizes: [21]
+    tint: colour
+    where: anywhere
+  chip-sage:
+    group: teams
+    words: "Sage chip"
+    means: "The player or the team is sage."
+    used: "The scoreboard"
+    find: [colour, team, player, chip, sage]
+    glyph: "E027"
+    size: [43, 22]
+    ink: [43, 21]
+    sizes: [21]
+    tint: colour
+    where: anywhere
+  level:
+    group: ranks
+    words: "Level in a coloured ring"
+    means: "A level from 1 to 43."
+    used: "Player lists on Live"
+    find: [rank, level, skill, number]
+    picture: { tag: 'ui\global_bitmaps\rank_icons', image: 0 }
+    small: { tag: 'ui\global_bitmaps\rank_icons_sm', image: 0 }
+    count: 43
+    from: 1
+    size: [28, 26]
+    ink: [24, 24]
+    sizes: [26, 17]
+    tint: colour
+    where: anywhere
+  level-moon:
+    group: ranks
+    words: "Crescent moon"
+    means: "Level 44."
+    used: "Player lists on Live"
+    find: [rank, level, moon]
+    picture: { tag: 'ui\global_bitmaps\rank_icons', image: 43 }
+    small: { tag: 'ui\global_bitmaps\rank_icons_sm', image: 43 }
+    size: [28, 26]
+    ink: [24, 24]
+    sizes: [26, 17]
+    tint: colour
+    where: anywhere
+  level-half-moon:
+    group: ranks
+    words: "Half moon"
+    means: "Level 45."
+    used: "Player lists on Live"
+    find: [rank, level, moon]
+    picture: { tag: 'ui\global_bitmaps\rank_icons', image: 44 }
+    small: { tag: 'ui\global_bitmaps\rank_icons_sm', image: 44 }
+    size: [28, 26]
+    ink: [24, 24]
+    sizes: [26, 17]
+    tint: colour
+    where: anywhere
+  level-full-moon:
+    group: ranks
+    words: "Full moon"
+    means: "Level 46."
+    used: "Player lists on Live"
+    find: [rank, level, moon]
+    picture: { tag: 'ui\global_bitmaps\rank_icons', image: 45 }
+    small: { tag: 'ui\global_bitmaps\rank_icons_sm', image: 45 }
+    size: [28, 26]
+    ink: [24, 24]
+    sizes: [26, 17]
+    tint: colour
+    where: anywhere
+  level-eclipse:
+    group: ranks
+    words: "Eclipse"
+    means: "Level 47."
+    used: "Player lists on Live"
+    find: [rank, level, eclipse]
+    picture: { tag: 'ui\global_bitmaps\rank_icons', image: 46 }
+    small: { tag: 'ui\global_bitmaps\rank_icons_sm', image: 46 }
+    size: [28, 26]
+    ink: [25, 24]
+    sizes: [26, 17]
+    tint: colour
+    where: anywhere
+  level-sun:
+    group: ranks
+    words: "Sun"
+    means: "Level 48."
+    used: "Player lists on Live"
+    find: [rank, level, sun]
+    picture: { tag: 'ui\global_bitmaps\rank_icons', image: 47 }
+    small: { tag: 'ui\global_bitmaps\rank_icons_sm', image: 47 }
+    size: [28, 26]
+    ink: [25, 24]
+    sizes: [26, 17]
+    tint: colour
+    where: anywhere
+  level-comet:
+    group: ranks
+    words: "Comet"
+    means: "Level 49."
+    used: "Player lists on Live"
+    find: [rank, level, comet]
+    picture: { tag: 'ui\global_bitmaps\rank_icons', image: 48 }
+    small: { tag: 'ui\global_bitmaps\rank_icons_sm', image: 48 }
+    size: [28, 26]
+    ink: [26, 25]
+    sizes: [26, 17]
+    tint: colour
+    where: anywhere
+  level-ring:
+    group: ranks
+    words: "Halo"
+    means: "Level 50, the top."
+    used: "Player lists on Live"
+    find: [rank, level, halo, ring]
+    picture: { tag: 'ui\global_bitmaps\rank_icons', image: 49 }
+    small: { tag: 'ui\global_bitmaps\rank_icons_sm', image: 49 }
+    size: [28, 26]
+    ink: [20, 24]
+    sizes: [26, 17]
+    tint: colour
+    where: anywhere
+  emblem-ring:
+    group: emblems
+    words: "Ring emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, ring]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 1 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 1 }
+    size: [128, 128]
+    ink: [117, 117]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+  emblem-swirl:
+    group: emblems
+    words: "Swirl emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, swirl]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 2 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 2 }
+    size: [128, 128]
+    ink: [101, 102]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+  emblem-hand:
+    group: emblems
+    words: "Hand emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, hand]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 3 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 3 }
+    size: [128, 128]
+    ink: [71, 91]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+  emblem-helmet:
+    group: emblems
+    words: "Helmet emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, helmet]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 4 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 4 }
+    size: [128, 128]
+    ink: [71, 85]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+  emblem-bullet:
+    group: emblems
+    words: "Bullet emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, bullet]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 5 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 5 }
+    size: [128, 128]
+    ink: [115, 115]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+  emblem-hexagons:
+    group: emblems
+    words: "Hexagons emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, hexagons]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 6 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 6 }
+    size: [128, 128]
+    ink: [114, 116]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+  emblem-chevron:
+    group: emblems
+    words: "Chevron emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, chevron]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 7 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 7 }
+    size: [128, 128]
+    ink: [117, 79]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+  emblem-gear:
+    group: emblems
+    words: "Gear emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, gear]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 8 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 8 }
+    size: [128, 128]
+    ink: [116, 114]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+  emblem-chevrons:
+    group: emblems
+    words: "Chevrons emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, chevrons]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 9 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 9 }
+    size: [128, 128]
+    ink: [94, 66]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+  emblem-beast:
+    group: emblems
+    words: "Beast emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, beast]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 10 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 10 }
+    size: [128, 128]
+    ink: [76, 82]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+  emblem-star:
+    group: emblems
+    words: "Star emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, star]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 11 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 11 }
+    size: [128, 128]
+    ink: [108, 101]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+  emblem-skull:
+    group: emblems
+    words: "Skull emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, skull]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 12 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 12 }
+    size: [128, 128]
+    ink: [64, 81]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+  emblem-disc:
+    group: emblems
+    words: "Disc emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, disc]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 13 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 13 }
+    size: [128, 128]
+    ink: [64, 62]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+  emblem-book:
+    group: emblems
+    words: "Book emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, book]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 14 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 14 }
+    size: [128, 128]
+    ink: [99, 81]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+  emblem-radiation:
+    group: emblems
+    words: "Radiation emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, radiation]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 15 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 15 }
+    size: [128, 128]
+    ink: [100, 93]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+  emblem-smile:
+    group: emblems
+    words: "Smile emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, smile]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 16 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 16 }
+    size: [128, 128]
+    ink: [100, 71]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+  emblem-frown:
+    group: emblems
+    words: "Frown emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, frown]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 17 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 17 }
+    size: [128, 128]
+    ink: [84, 70]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+  emblem-propeller:
+    group: emblems
+    words: "Propeller emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, propeller]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 18 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 18 }
+    size: [128, 128]
+    ink: [112, 96]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+  emblem-sun:
+    group: emblems
+    words: "Sun emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, sun]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 19 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 19 }
+    size: [128, 128]
+    ink: [116, 117]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+  emblem-heart-chevron:
+    group: emblems
+    words: "Heart chevron emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, heart, chevron]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 20 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 20 }
+    size: [128, 128]
+    ink: [111, 80]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+    unsure: true
+  emblem-yin-yang:
+    group: emblems
+    words: "Yin yang emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, yin, yang]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 21 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 21 }
+    size: [128, 128]
+    ink: [117, 117]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+  emblem-spartan:
+    group: emblems
+    words: "Spartan emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, spartan]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 22 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 22 }
+    size: [128, 128]
+    ink: [76, 95]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+  emblem-triangles:
+    group: emblems
+    words: "Triangles emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, triangles]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 23 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 23 }
+    size: [128, 128]
+    ink: [118, 49]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+  emblem-spiral:
+    group: emblems
+    words: "Spiral emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, spiral]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 24 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 24 }
+    size: [128, 128]
+    ink: [102, 102]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+  emblem-triangle:
+    group: emblems
+    words: "Triangle emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, triangle]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 25 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 25 }
+    size: [128, 128]
+    ink: [83, 84]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+  emblem-lightning:
+    group: emblems
+    words: "Lightning emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, lightning]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 26 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 26 }
+    size: [128, 128]
+    ink: [71, 101]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+  emblem-crown:
+    group: emblems
+    words: "Crown emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, crown]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 27 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 27 }
+    size: [128, 128]
+    ink: [96, 75]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+  emblem-rays:
+    group: emblems
+    words: "Rays emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, rays]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 28 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 28 }
+    size: [128, 128]
+    ink: [117, 80]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+    unsure: true
+  emblem-eye:
+    group: emblems
+    words: "Eye emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, eye]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 29 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 29 }
+    size: [128, 128]
+    ink: [115, 78]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+    unsure: true
+  emblem-helmet-small:
+    group: emblems
+    words: "Helmet small emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, helmet, small]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 30 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 30 }
+    size: [128, 128]
+    ink: [54, 74]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+  emblem-moon:
+    group: emblems
+    words: "Moon emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, moon]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 31 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 31 }
+    size: [128, 128]
+    ink: [110, 117]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+  emblem-spade:
+    group: emblems
+    words: "Spade emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, spade]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 32 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 32 }
+    size: [128, 128]
+    ink: [76, 99]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+  emblem-club:
+    group: emblems
+    words: "Club emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, club]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 33 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 33 }
+    size: [128, 128]
+    ink: [87, 97]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+  emblem-diamond:
+    group: emblems
+    words: "Diamond emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, diamond]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 34 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 34 }
+    size: [128, 128]
+    ink: [77, 106]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+  emblem-heart:
+    group: emblems
+    words: "Heart emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, heart]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 35 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 35 }
+    size: [128, 128]
+    ink: [82, 93]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+  emblem-bee:
+    group: emblems
+    words: "Bee emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, bee]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 36 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 36 }
+    size: [128, 128]
+    ink: [121, 97]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+  emblem-web:
+    group: emblems
+    words: "Web emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, web]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 37 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 37 }
+    size: [128, 128]
+    ink: [111, 121]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+    unsure: true
+  emblem-snake:
+    group: emblems
+    words: "Snake emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, snake]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 38 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 38 }
+    size: [128, 128]
+    ink: [92, 101]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+  emblem-wings:
+    group: emblems
+    words: "Wings emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, wings]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 39 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 39 }
+    size: [128, 128]
+    ink: [123, 63]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+  emblem-lips:
+    group: emblems
+    words: "Lips emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, lips]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 40 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 40 }
+    size: [128, 128]
+    ink: [96, 54]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+  emblem-pill:
+    group: emblems
+    words: "Pill emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, pill]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 41 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 41 }
+    size: [128, 128]
+    ink: [117, 60]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+  emblem-no-sign:
+    group: emblems
+    words: "No sign emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, no, sign]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 42 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 42 }
+    size: [128, 128]
+    ink: [117, 117]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+  emblem-skull-king:
+    group: emblems
+    words: "Skull king emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, skull, king]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 43 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 43 }
+    size: [128, 128]
+    ink: [58, 89]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+  emblem-grenade:
+    group: emblems
+    words: "Grenade emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, grenade]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 44 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 44 }
+    size: [128, 128]
+    ink: [85, 105]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+  emblem-sack:
+    group: emblems
+    words: "Sack emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, sack]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 45 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 45 }
+    size: [128, 128]
+    ink: [78, 116]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+  emblem-lobes:
+    group: emblems
+    words: "Lobes emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, lobes]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 46 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 46 }
+    size: [128, 128]
+    ink: [116, 95]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+    unsure: true
+  emblem-sword:
+    group: emblems
+    words: "Sword emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, sword]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 47 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 47 }
+    size: [128, 128]
+    ink: [44, 117]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+  emblem-spike:
+    group: emblems
+    words: "Spike emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, spike]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 48 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 48 }
+    size: [128, 128]
+    ink: [117, 106]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+    unsure: true
+  emblem-insect:
+    group: emblems
+    words: "Insect emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, insect]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 49 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 49 }
+    size: [128, 128]
+    ink: [108, 117]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+  emblem-gas-mask:
+    group: emblems
+    words: "Gas mask emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, gas, mask]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 50 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 50 }
+    size: [128, 128]
+    ink: [117, 97]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+  emblem-blade-beast:
+    group: emblems
+    words: "Blade beast emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, blade, beast]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 51 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 51 }
+    size: [128, 128]
+    ink: [116, 107]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+    unsure: true
+  emblem-thorn:
+    group: emblems
+    words: "Thorn emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, thorn]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 52 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 52 }
+    size: [128, 128]
+    ink: [101, 113]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+    unsure: true
+  emblem-spear:
+    group: emblems
+    words: "Spear emblem"
+    means: "An emblem's front shape."
+    used: "Emblems"
+    find: [emblem, spear]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 53 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 53 }
+    size: [128, 128]
+    ink: [24, 117]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+  emblem-digit:
+    group: emblems
+    words: "Digit emblem"
+    means: "An emblem's front shape, 0 to 9."
+    used: "Emblems"
+    find: [emblem, number, digit]
+    picture: { tag: 'ui\global_bitmaps\emblems\foreground', image: 54 }
+    small: { tag: 'ui\global_bitmaps\emblems\foreground_small', image: 54 }
+    count: 10
+    from: 0
+    size: [128, 128]
+    ink: [55, 97]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+  emblem-back:
+    group: emblems
+    words: "Emblem's back"
+    means: "A shape behind an emblem."
+    used: "Emblems"
+    find: [emblem, background, shape, stripes]
+    picture: { tag: 'ui\global_bitmaps\emblems\background', image: 0 }
+    small: { tag: 'ui\global_bitmaps\emblems\background_small', image: 0 }
+    count: 32
+    from: 1
+    size: [128, 128]
+    ink: [128, 128]
+    sizes: [128, 32]
+    tint: one
+    where: anywhere
+  vr-button-a:
+    group: vr
+    words: "A button"
+    means: "Press or move this."
+    used: "A headset's prompts"
+    find: [vr, headset, touch, controller, button, a]
+    ours: vr-controls/button-a
+    pressed: vr-controls/button-a-pressed
+    size: [128, 128]
+    ink: [100, 100]
+    sizes: [128, 64]
+    tint: white
+    where: anywhere
+  vr-button-b:
+    group: vr
+    words: "B button"
+    means: "Press or move this."
+    used: "A headset's prompts"
+    find: [vr, headset, touch, controller, button, b]
+    ours: vr-controls/button-b
+    pressed: vr-controls/button-b-pressed
+    size: [128, 128]
+    ink: [100, 100]
+    sizes: [128, 64]
+    tint: white
+    where: anywhere
+  vr-button-x:
+    group: vr
+    words: "X button"
+    means: "Press or move this."
+    used: "A headset's prompts"
+    find: [vr, headset, touch, controller, button, x]
+    ours: vr-controls/button-x
+    pressed: vr-controls/button-x-pressed
+    size: [128, 128]
+    ink: [100, 100]
+    sizes: [128, 64]
+    tint: white
+    where: anywhere
+  vr-button-y:
+    group: vr
+    words: "Y button"
+    means: "Press or move this."
+    used: "A headset's prompts"
+    find: [vr, headset, touch, controller, button, y]
+    ours: vr-controls/button-y
+    pressed: vr-controls/button-y-pressed
+    size: [128, 128]
+    ink: [100, 100]
+    sizes: [128, 64]
+    tint: white
+    where: anywhere
+  vr-controller-left:
+    group: vr
+    words: "Left controller"
+    means: "Which hand's controller."
+    used: "A headset's prompts"
+    find: [vr, headset, touch, controller, left]
+    ours: vr-controls/controller-left
+    size: [128, 128]
+    ink: [83, 113]
+    sizes: [128, 64]
+    tint: white
+    where: anywhere
+  vr-controller-left-button-x:
+    group: vr
+    words: "Left controller, X button"
+    means: "Press or move this."
+    used: "A headset's prompts"
+    find: [vr, headset, touch, controller, button, x]
+    ours: vr-controls/controller-left-button-x
+    pressed: vr-controls/controller-left-button-x-pressed
+    size: [128, 128]
+    ink: [83, 113]
+    sizes: [128, 64]
+    tint: white
+    where: anywhere
+  vr-controller-left-button-y:
+    group: vr
+    words: "Left controller, Y button"
+    means: "Press or move this."
+    used: "A headset's prompts"
+    find: [vr, headset, touch, controller, button, y]
+    ours: vr-controls/controller-left-button-y
+    pressed: vr-controls/controller-left-button-y-pressed
+    size: [128, 128]
+    ink: [83, 113]
+    sizes: [128, 64]
+    tint: white
+    where: anywhere
+  vr-controller-left-grip:
+    group: vr
+    words: "Left controller, left grip"
+    means: "Press or move this."
+    used: "A headset's prompts"
+    find: [vr, headset, touch, controller, grip]
+    ours: vr-controls/controller-left-grip
+    pressed: vr-controls/controller-left-grip-pressed
+    size: [128, 128]
+    ink: [83, 113]
+    sizes: [128, 64]
+    tint: white
+    where: anywhere
+  vr-controller-left-menu:
+    group: vr
+    words: "Left controller, menu button"
+    means: "Press or move this."
+    used: "A headset's prompts"
+    find: [vr, headset, touch, controller, menu]
+    ours: vr-controls/controller-left-menu
+    pressed: vr-controls/controller-left-menu-pressed
+    size: [128, 128]
+    ink: [83, 113]
+    sizes: [128, 64]
+    tint: white
+    where: anywhere
+  vr-controller-left-stick-click:
+    group: vr
+    words: "Left controller, stick pressed"
+    means: "Press or move this."
+    used: "A headset's prompts"
+    find: [vr, headset, touch, controller, stick, click]
+    ours: vr-controls/controller-left-stick-click
+    pressed: vr-controls/controller-left-stick-click-pressed
+    size: [128, 128]
+    ink: [83, 113]
+    sizes: [128, 64]
+    tint: white
+    where: anywhere
+  vr-controller-left-stick-move:
+    group: vr
+    words: "Left controller, stick moved"
+    means: "Press or move this."
+    used: "A headset's prompts"
+    find: [vr, headset, touch, controller, stick, move]
+    ours: vr-controls/controller-left-stick-move
+    pressed: vr-controls/controller-left-stick-move-pressed
+    size: [128, 128]
+    ink: [83, 113]
+    sizes: [128, 64]
+    tint: white
+    where: anywhere
+  vr-controller-left-trigger:
+    group: vr
+    words: "Left controller, left trigger"
+    means: "Press or move this."
+    used: "A headset's prompts"
+    find: [vr, headset, touch, controller, trigger]
+    ours: vr-controls/controller-left-trigger
+    pressed: vr-controls/controller-left-trigger-pressed
+    size: [128, 128]
+    ink: [83, 113]
+    sizes: [128, 64]
+    tint: white
+    where: anywhere
+  vr-controller-right:
+    group: vr
+    words: "Right controller"
+    means: "Which hand's controller."
+    used: "A headset's prompts"
+    find: [vr, headset, touch, controller, right]
+    picture: { tag: 'ui\vr_controls', image: 0 }
+    size: [128, 128]
+    ink: [82, 113]
+    sizes: [128, 64]
+    tint: white
+    where: anywhere
+  vr-controller-right-button-a:
+    group: vr
+    words: "Right controller, A button"
+    means: "Press or move this."
+    used: "A headset's prompts"
+    find: [vr, headset, touch, controller, button, a]
+    ours: vr-controls/controller-right-button-a
+    pressed: vr-controls/controller-right-button-a-pressed
+    size: [128, 128]
+    ink: [82, 113]
+    sizes: [128, 64]
+    tint: white
+    where: anywhere
+  vr-controller-right-button-b:
+    group: vr
+    words: "Right controller, B button"
+    means: "Press or move this."
+    used: "A headset's prompts"
+    find: [vr, headset, touch, controller, button, b]
+    ours: vr-controls/controller-right-button-b
+    pressed: vr-controls/controller-right-button-b-pressed
+    size: [128, 128]
+    ink: [82, 113]
+    sizes: [128, 64]
+    tint: white
+    where: anywhere
+  vr-controller-right-grip:
+    group: vr
+    words: "Right controller, right grip"
+    means: "Press or move this."
+    used: "A headset's prompts"
+    find: [vr, headset, touch, controller, grip]
+    ours: vr-controls/controller-right-grip
+    pressed: vr-controls/controller-right-grip-pressed
+    size: [128, 128]
+    ink: [82, 113]
+    sizes: [128, 64]
+    tint: white
+    where: anywhere
+  vr-controller-right-stick-click:
+    group: vr
+    words: "Right controller, stick pressed"
+    means: "Press or move this."
+    used: "A headset's prompts"
+    find: [vr, headset, touch, controller, stick, click]
+    ours: vr-controls/controller-right-stick-click
+    pressed: vr-controls/controller-right-stick-click-pressed
+    size: [128, 128]
+    ink: [82, 113]
+    sizes: [128, 64]
+    tint: white
+    where: anywhere
+  vr-controller-right-stick-turn:
+    group: vr
+    words: "Right controller, stick turned"
+    means: "Press or move this."
+    used: "A headset's prompts"
+    find: [vr, headset, touch, controller, stick, turn]
+    ours: vr-controls/controller-right-stick-turn
+    pressed: vr-controls/controller-right-stick-turn-pressed
+    size: [128, 128]
+    ink: [82, 113]
+    sizes: [128, 64]
+    tint: white
+    where: anywhere
+  vr-controller-right-trigger:
+    group: vr
+    words: "Right controller, right trigger"
+    means: "Press or move this."
+    used: "A headset's prompts"
+    find: [vr, headset, touch, controller, trigger]
+    ours: vr-controls/controller-right-trigger
+    pressed: vr-controls/controller-right-trigger-pressed
+    size: [128, 128]
+    ink: [82, 113]
+    sizes: [128, 64]
+    tint: white
+    where: anywhere
+  vr-left-grip:
+    group: vr
+    words: "Left grip"
+    means: "Press or move this."
+    used: "A headset's prompts"
+    find: [vr, headset, touch, controller, left, grip]
+    ours: vr-controls/left-grip
+    pressed: vr-controls/left-grip-pressed
+    size: [128, 128]
+    ink: [68, 104]
+    sizes: [128, 64]
+    tint: white
+    where: anywhere
+  vr-left-stick-click:
+    group: vr
+    words: "Left stick, pressed"
+    means: "Press or move this."
+    used: "A headset's prompts"
+    find: [vr, headset, touch, controller, left, stick, click]
+    ours: vr-controls/left-stick-click
+    pressed: vr-controls/left-stick-click-pressed
+    size: [128, 128]
+    ink: [73, 97]
+    sizes: [128, 64]
+    tint: white
+    where: anywhere
+  vr-left-stick-move:
+    group: vr
+    words: "Left stick, moved"
+    means: "Press or move this."
+    used: "A headset's prompts"
+    find: [vr, headset, touch, controller, left, stick, move]
+    ours: vr-controls/left-stick-move
+    pressed: vr-controls/left-stick-move-pressed
+    size: [128, 128]
+    ink: [110, 110]
+    sizes: [128, 64]
+    tint: white
+    where: anywhere
+  vr-left-trigger:
+    group: vr
+    words: "Left trigger"
+    means: "Press or move this."
+    used: "A headset's prompts"
+    find: [vr, headset, touch, controller, left, trigger]
+    ours: vr-controls/left-trigger
+    pressed: vr-controls/left-trigger-pressed
+    size: [128, 128]
+    ink: [112, 62]
+    sizes: [128, 64]
+    tint: white
+    where: anywhere
+  vr-menu:
+    group: vr
+    words: "Menu button"
+    means: "Press or move this."
+    used: "A headset's prompts"
+    find: [vr, headset, touch, controller, menu]
+    ours: vr-controls/menu
+    pressed: vr-controls/menu-pressed
+    size: [128, 128]
+    ink: [106, 80]
+    sizes: [128, 64]
+    tint: white
+    where: anywhere
+  vr-right-grip:
+    group: vr
+    words: "Right grip"
+    means: "Press or move this."
+    used: "A headset's prompts"
+    find: [vr, headset, touch, controller, right, grip]
+    ours: vr-controls/right-grip
+    pressed: vr-controls/right-grip-pressed
+    size: [128, 128]
+    ink: [69, 103]
+    sizes: [128, 64]
+    tint: white
+    where: anywhere
+  vr-right-stick-click:
+    group: vr
+    words: "Right stick, pressed"
+    means: "Press or move this."
+    used: "A headset's prompts"
+    find: [vr, headset, touch, controller, right, stick, click]
+    ours: vr-controls/right-stick-click
+    pressed: vr-controls/right-stick-click-pressed
+    size: [128, 128]
+    ink: [73, 97]
+    sizes: [128, 64]
+    tint: white
+    where: anywhere
+  vr-right-stick-turn:
+    group: vr
+    words: "Right stick, turned"
+    means: "Press or move this."
+    used: "A headset's prompts"
+    find: [vr, headset, touch, controller, right, stick, turn]
+    ours: vr-controls/right-stick-turn
+    pressed: vr-controls/right-stick-turn-pressed
+    size: [128, 128]
+    ink: [93, 87]
+    sizes: [128, 64]
+    tint: white
+    where: anywhere
+  vr-right-trigger:
+    group: vr
+    words: "Right trigger"
+    means: "Press or move this."
+    used: "A headset's prompts"
+    find: [vr, headset, touch, controller, right, trigger]
+    ours: vr-controls/right-trigger
+    pressed: vr-controls/right-trigger-pressed
+    size: [128, 128]
+    ink: [112, 62]
+    sizes: [128, 64]
+    tint: white
+    where: anywhere
+  live-browser:
+    group: pictures
+    words: "Large picture: Game browser"
+    means: "Finding a game."
+    used: "The Xbox Live menu"
+    find: [picture, browser, servers, search]
+    ours: live-browser
+    size: [256, 256]
+    ink: [214, 145]
+    sizes: [256, 128]
+    tint: colour
+    where: menu
+  live-clankermatch:
+    group: pictures
+    words: "Large picture: Clankermatch"
+    means: "One player against bots."
+    used: "The Xbox Live menu"
+    find: [picture, bots, solo]
+    ours: live-clankermatch
+    size: [256, 256]
+    ink: [188, 163]
+    sizes: [256, 128]
+    tint: colour
+    where: menu
+  live-coop:
+    group: pictures
+    words: "Large picture: Campaign co-op"
+    means: "The campaign, with friends."
+    used: "The Xbox Live menu"
+    find: [picture, co-op, campaign, friends]
+    ours: live-coop
+    size: [256, 256]
+    ink: [97, 165]
+    sizes: [256, 128]
+    tint: colour
+    where: menu
+  live-custom-games:
+    group: pictures
+    words: "Large picture: Custom games"
+    means: "A match set up by hand."
+    used: "The Xbox Live menu"
+    find: [picture, custom, match, lobby]
+    ours: live-custom-games
+    size: [256, 256]
+    ink: [217, 141]
+    sizes: [256, 128]
+    tint: colour
+    where: menu
+  live-firefight:
+    group: pictures
+    words: "Large picture: Firefight"
+    means: "Firefight."
+    used: "The Xbox Live menu"
+    find: [picture, waves, survival]
+    ours: live-firefight
+    size: [256, 256]
+    ink: [236, 139]
+    sizes: [256, 128]
+    tint: colour
+    where: menu
+  live-forge:
+    group: pictures
+    words: "Large picture: Forge"
+    means: "Forge."
+    used: "The Xbox Live menu"
+    find: [picture, build, edit]
+    ours: live-forge
+    size: [256, 256]
+    ink: [190, 171]
+    sizes: [256, 128]
+    tint: colour
+    where: menu
+  live-mods:
+    group: pictures
+    words: "Large picture: Downloads"
+    means: "Maps and game types to get."
+    used: "The Xbox Live menu"
+    find: [picture, mods, maps, download]
+    ours: live-mods
+    size: [256, 256]
+    ink: [217, 141]
+    sizes: [256, 128]
+    tint: colour
+    where: menu
+  picture-firefight:
+    group: pictures
+    words: "Large picture: Firefight"
+    means: "Firefight."
+    used: "Select Game"
+    find: [picture, waves, skull]
+    ours: picture-firefight
+    size: [256, 128]
+    ink: [121, 122]
+    sizes: [128, 64]
+    tint: one
+    where: menu
+  picture-firefight-2:
+    group: pictures
+    words: "Large picture: Firefight, second"
+    means: "Firefight."
+    used: "Select Game"
+    find: [picture, waves, skull]
+    ours: picture-firefight-2
+    size: [256, 128]
+    ink: [65, 125]
+    sizes: [128, 64]
+    tint: one
+    where: menu
+    instead: picture-firefight
+  picture-incursion:
+    group: pictures
+    words: "Large picture: Incursion"
+    means: "Incursion."
+    used: "Select Game"
+    find: [picture, run, door]
+    ours: picture-incursion
+    size: [256, 128]
+    ink: [167, 107]
+    sizes: [128, 64]
+    tint: one
+    where: menu
+  picture-party-games:
+    group: pictures
+    words: "Large picture: Party games"
+    means: "Party games."
+    used: "Select Game"
+    find: [picture, fun, balloons]
+    ours: picture-party-games
+    size: [256, 128]
+    ink: [114, 121]
+    sizes: [128, 64]
+    tint: one
+    where: menu
+  picture-party-games-2:
+    group: pictures
+    words: "Large picture: Party games, second"
+    means: "Party games."
+    used: "Select Game"
+    find: [picture, fun, balloons]
+    ours: picture-party-games-2
+    size: [256, 128]
+    ink: [192, 76]
+    sizes: [128, 64]
+    tint: one
+    where: menu
+    instead: picture-party-games
+  picture-siege:
+    group: pictures
+    words: "Large picture: Siege"
+    means: "Siege."
+    used: "Select Game"
+    find: [picture, trench]
+    ours: picture-siege
+    size: [256, 128]
+    ink: [98, 122]
+    sizes: [128, 64]
+    tint: one
+    where: menu
+  picture-siege-2:
+    group: pictures
+    words: "Large picture: Siege, second"
+    means: "Siege."
+    used: "Select Game"
+    find: [picture, trench]
+    ours: picture-siege-2
+    size: [256, 128]
+    ink: [164, 114]
+    sizes: [128, 64]
+    tint: one
+    where: menu
+    instead: picture-siege
+  picture-video:
+    group: pictures
+    words: "Large picture: Video"
+    means: "Picture settings."
+    used: "The Settings list"
+    find: [picture, graphics, display]
+    ours: picture-video
+    size: [256, 512]
+    ink: [247, 227]
+    sizes: [512, 256]
+    tint: one
+    where: menu
+  picture-voice:
+    group: pictures
+    words: "Large picture: Voice"
+    means: "Voice settings."
+    used: "The Settings list"
+    find: [picture, headset, chat]
+    ours: picture-voice
+    size: [256, 512]
+    ink: [234, 239]
+    sizes: [512, 256]
+    tint: one
+    where: menu
+  picture-slayer:
+    group: pictures
+    words: "Large picture: Slayer"
+    means: "Slayer."
+    used: "Select Game"
+    find: [picture, slayer]
+    picture: { tag: 'ui\screens\game_shell\mp_game_select\mp_games', image: 0 }
+    size: [256, 128]
+    ink: [65, 125]
+    sizes: [128, 64]
+    tint: one
+    where: menu
+  picture-koth:
+    group: pictures
+    words: "Large picture: King of the Hill"
+    means: "King of the Hill."
+    used: "Select Game"
+    find: [picture, king, of, the, hill]
+    picture: { tag: 'ui\screens\game_shell\mp_game_select\mp_games', image: 1 }
+    size: [256, 128]
+    ink: [121, 111]
+    sizes: [128, 64]
+    tint: one
+    where: menu
+  picture-oddball:
+    group: pictures
+    words: "Large picture: Oddball"
+    means: "Oddball."
+    used: "Select Game"
+    find: [picture, oddball]
+    picture: { tag: 'ui\screens\game_shell\mp_game_select\mp_games', image: 3 }
+    size: [256, 128]
+    ink: [121, 121]
+    sizes: [128, 64]
+    tint: one
+    where: menu
+  picture-juggernaut:
+    group: pictures
+    words: "Large picture: Juggernaut"
+    means: "Juggernaut."
+    used: "Select Game"
+    find: [picture, juggernaut]
+    picture: { tag: 'ui\screens\game_shell\mp_game_select\mp_games', image: 4 }
+    size: [256, 128]
+    ink: [118, 117]
+    sizes: [128, 64]
+    tint: one
+    where: menu
+  picture-ctf:
+    group: pictures
+    words: "Large picture: Capture the Flag"
+    means: "Capture the Flag."
+    used: "Select Game"
+    find: [picture, capture, the, flag]
+    picture: { tag: 'ui\screens\game_shell\mp_game_select\mp_games', image: 6 }
+    size: [256, 128]
+    ink: [121, 121]
+    sizes: [128, 64]
+    tint: one
+    where: menu
+  picture-assault:
+    group: pictures
+    words: "Large picture: Assault"
+    means: "Assault."
+    used: "Select Game"
+    find: [picture, assault]
+    picture: { tag: 'ui\screens\game_shell\mp_game_select\mp_games', image: 7 }
+    size: [256, 128]
+    ink: [122, 120]
+    sizes: [128, 64]
+    tint: one
+    where: menu
+  picture-territories:
+    group: pictures
+    words: "Large picture: Territories"
+    means: "Territories."
+    used: "Select Game"
+    find: [picture, territories]
+    picture: { tag: 'ui\screens\game_shell\mp_game_select\mp_games', image: 8 }
+    size: [256, 128]
+    ink: [122, 98]
+    sizes: [128, 64]
+    tint: one
+    where: menu

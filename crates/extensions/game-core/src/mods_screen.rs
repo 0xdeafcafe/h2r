@@ -325,16 +325,18 @@ pub fn facts(e: &ModEntry) -> Vec<(&'static str, String)> {
     v.push(("From", disc.to_string()));
     v.push(("Joiners", "Auto-install".to_string()));
     v.truncate(page_layout::FACT_ROWS);
-    v.into_iter()
-        .map(|(label, value)| {
-            let room = i32::from(page_layout::TABLE_RIGHT - page_layout::VALUE_LEFT);
-            (label, text_fit::line(&value, room))
-        })
-        .collect()
+    let room = page_layout::value_width();
+    v.into_iter().map(|(label, value)| (label, text_fit::line(&value, room))).collect()
 }
 
+/// The boxes of the checklist, which every menu font draws in colour: a box
+/// with a tick, and an empty one (`content/ui/icons.yaml`, `tick-on` and
+/// `tick-off`).
+pub const TICKED: char = '\u{2611}';
+pub const UNTICKED: char = '\u{2610}';
+
 /// The checklist of what `e` changes, in [`FEATURES`] order: a tick and
-/// a name each (`[x] Vehicles`, `[ ] AI`); one line saying so when the
+/// a name each (`☑ Vehicles`, `☐ AI`); one line saying so when the
 /// server lists none.
 pub fn checklist(e: &ModEntry) -> Vec<String> {
     if e.features.is_empty() {
@@ -344,9 +346,9 @@ pub fn checklist(e: &ModEntry) -> Vec<String> {
         .iter()
         .map(|id| {
             let tick = if e.features.iter().any(|f| f == id) {
-                "[x]"
+                TICKED
             } else {
-                "[ ]"
+                UNTICKED
             };
             format!("{tick} {}", feature_text(id).0)
         })
@@ -1364,7 +1366,7 @@ impl Repo {
         };
         Some(text_fit::line(
             &line,
-            i32::from(page_layout::STATUS.rect[3] - page_layout::STATUS.rect[1]),
+            page_layout::status_width(),
         ))
     }
 
@@ -1723,7 +1725,7 @@ pub fn about(e: &ModEntry) -> String {
 fn body(words: &str) -> String {
     text_fit::paragraph(
         words,
-        i32::from(page_layout::BODY.rect[3] - page_layout::BODY.rect[1]),
+        page_layout::body_width(),
         3,
     )
 }
@@ -2295,9 +2297,9 @@ pub fn classes(repo: &Arc<Repo>) -> [ListClass; 3] {
             DETAIL,
             Arc::new(DetailRows::new(Arc::clone(repo))),
         )
-        .layout(page_layout::LIST)
-        .description(page_layout::STATUS)
-        .picture(page_layout::PICTURE)
+        .layout(page_layout::list())
+        .description(page_layout::status())
+        .picture(page_layout::picture())
         .panel(page_layout::panel())
         .action_buttons(&X_ONLY)
         .action(page_action(repo))

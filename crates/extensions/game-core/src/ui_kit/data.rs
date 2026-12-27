@@ -24,6 +24,8 @@ pub mod baked;
 pub mod docs;
 mod emit;
 pub mod export;
+mod lines;
+pub(crate) use lines::{line_of as line_in, written_twice as key_twice};
 mod present;
 
 pub use emit::to_yaml;
@@ -36,6 +38,8 @@ pub struct DataError {
     pub file: String,
     /// Where in it (`widgets.title.component`), empty for the whole file.
     pub at: String,
+    /// Its line, when the doc was read from a file.
+    pub line: Option<usize>,
     pub what: String,
 }
 
@@ -44,18 +48,29 @@ impl DataError {
         DataError {
             file: file.into(),
             at: at.into(),
+            line: None,
             what: what.into(),
         }
+    }
+
+    /// The error with the line of `text` that `at` names, or the nearest
+    /// line above it that is written.
+    fn on_line_of(mut self, text: &str) -> Self {
+        self.line = self.line.or_else(|| lines::line_of(text, &self.at));
+        self
     }
 }
 
 impl fmt::Display for DataError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.at.is_empty() {
-            write!(f, "assets/ui/{}: {}", self.file, self.what)
-        } else {
-            write!(f, "assets/ui/{} {}: {}", self.file, self.at, self.what)
+        write!(f, "assets/ui/{}", self.file)?;
+        if let Some(line) = self.line {
+            write!(f, ":{line}")?;
         }
+        if !self.at.is_empty() {
+            write!(f, " {}", self.at)?;
+        }
+        write!(f, ": {}", self.what)
     }
 }
 
@@ -239,7 +254,18 @@ impl DesignDoc {
 pub struct ScreenDoc {
     /// Its name in `crate::ui_kit::screens::NAMES`; the file's stem.
     pub screen: String,
-    /// `list`, `dialog`, `code_entry` or `picker`.
+    /// The view it is ([`crate::ui_kit::views`]), which gives its kind, its
+    /// layout and the place of everything on it.
+    pub view: Option<String>,
+    /// The view's options.
+    #[serde(default)]
+    pub options: crate::ui_kit::views::Options,
+    /// The view laid out: what it gave the doc when the doc was read.
+    #[serde(skip)]
+    pub placed: Option<crate::ui_kit::views::Placed>,
+    /// `list`, `dialog`, `code_entry` or `picker`; the view's, when the doc
+    /// names one.
+    #[serde(default)]
     pub kind: String,
     /// The list's place or the dialog's base, by name ([`LAYOUTS`]).
     pub layout: Option<String>,
@@ -410,8 +436,8 @@ pub struct SettingsDoc {
     /// `menu` (Quick Options' tag, the main menu's) or `game` (the large
     /// dialog, in the game maps too).
     pub host: String,
-    /// The header's icon of `mp_games2` by name
-    /// ([`crate::ui_kit::dialog::icon::NAMES`]), or `image-N` for an
+    /// The header's icon by its name in `icons.yaml`, one of `mp_games2`'s
+    /// ([`crate::ui_kit::dialog::icon::check`]), or `image-N` for an
     /// image added to it in Studio; the menu host only.
     pub icon: Option<String>,
     /// The header's white line: what the window changes. The menu host
@@ -608,16 +634,27 @@ impl ScreenDoc {
     /// Parses and validates `screens/<file>.yaml` against `design`.
     pub fn parse(file: &str, text: &str, design: &DesignDoc) -> Result<ScreenDoc, DataError> {
         let path = format!("screens/{file}.yaml");
-        let d: ScreenDoc =
-            serde_yaml_ng::from_str(text).map_err(|e| DataError::new(&path, "", e.to_string()))?;
+        if let Some((at, line, first)) = lines::written_twice(text) {
+            return Err(DataError {
+                line: Some(line),
+                ..DataError::new(&path, &at, format!("it is written twice: keep line {first}'s or this one's"))
+            });
+        }
+        let mut d: ScreenDoc = serde_yaml_ng::from_str(text).map_err(|e| DataError {
+            line: e.location().map(|l| l.line()),
+            ..DataError::new(&path, "", e.to_string())
+        })?;
         if d.screen != file {
             return Err(DataError::new(
                 &path,
                 "screen",
                 format!("{:?} is not the file's name", d.screen),
-            ));
+            )
+            .on_line_of(text));
         }
-        d.validate(design)?;
+        d.expand(design)
+            .and_then(|()| d.validate(design))
+            .map_err(|e| e.on_line_of(text))?;
         Ok(d)
     }
 
@@ -636,6 +673,9 @@ impl ScreenDoc {
             {
                 return err(field.into(), format!("{v:?}: lower case, digits, '.', '-', '_'"));
             }
+        }
+        if let Err((at, what)) = self.validate_view() {
+            return err(at, what);
         }
         if !KINDS.contains(&self.kind.as_str()) {
             return err("kind".into(), format!("{:?} is not one of {KINDS:?}", self.kind));
@@ -903,14 +943,10 @@ impl ScreenDoc {
         }
         let menu = st.host == "menu";
         match (&st.icon, menu) {
-            (Some(i), true) if crate::ui_kit::dialog::icon::named(i).is_none() => {
-                return err(
-                    "settings.icon".into(),
-                    format!(
-                        "no icon {i:?}: one of {:?}, one of ours (ui_art::MP_GAMES2, such as firefight), or image-N for an image added to mp_games2",
-                        crate::ui_kit::dialog::icon::NAMES
-                    ),
-                );
+            (Some(i), true) => {
+                if let Err(what) = crate::ui_kit::dialog::icon::check(i) {
+                    return err("settings.icon".into(), what);
+                }
             }
             (None, true) => {
                 return err("settings.icon".into(), "the menu host's header has an icon".into());

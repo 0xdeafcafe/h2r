@@ -2461,6 +2461,7 @@ pub fn classes(lobby: &Arc<Lobby>) -> [ListClass; 3] {
     };
     [
         ListClass::with_rows("coop-screen", SCREEN, Arc::new(HostRows(Arc::clone(lobby))))
+            .layout(crate::ui_kit::views::of(SCREEN).list())
             .action(host)
             .footer(footer_id(&lobby.texts, SCREEN)),
         ListClass::with_rows(

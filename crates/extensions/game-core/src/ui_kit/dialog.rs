@@ -262,10 +262,10 @@ const LARGE_FOOTER: Rect = rect(-83, -243, -103, 240);
 /// over the legend: the focused row's help, two lines at most
 /// (`design.yaml` `components.settings.help`, `crate::ui_kit::settings`).
 /// Its left and right are the rows' label left (-254 + 10) and value
-/// right (-254 + 500); its bottom is Game Setup's `change_map_help`
-/// bottom on the same header layout. Eight rows end at y -95, clear of
-/// it.
-pub const SETTINGS_HELP: Rect = rect(-133, -244, -173, 246);
+/// right (-254 + 500). Eight rows end at y -95 and their cap at -99: it
+/// starts `gap_medium` under that, so it reads with the rows and stays
+/// well clear of the legend (top -178).
+pub const SETTINGS_HELP: Rect = rect(-111, -244, -151, 246);
 /// [`SETTINGS_HELP`]'s text block: font 1, the pale blue, the pane's
 /// animation, as Quick Options' own help line.
 pub const SETTINGS_HELP_TEXT: crate::list_class::TextBlock = crate::list_class::TextBlock {
@@ -384,7 +384,7 @@ pub fn quick_icon(image: u16) -> PaneArt {
 }
 /// `mp_games2.bitm`'s icons (read off `mainmenu.map`, 2026-11-19, and
 /// looked at with `h2 bitmap`), by what each shows. A settings dialog's
-/// doc names one ([`icon::NAMES`], `settings.icon`), shown in Quick
+/// doc names one ([`icon::names`], `settings.icon`), shown in Quick
 /// Options' game type picture beside its header.
 pub mod icon {
     /// A Spartan standing: Slayer's.
@@ -430,6 +430,35 @@ pub mod icon {
             .map(|i| i as u16)
             .or_else(|| ours(name))
             .or_else(|| name.strip_prefix("image-")?.parse().ok())
+    }
+
+    /// Every icon a header shows, by its name in `icons.yaml`, in image
+    /// order.
+    pub fn names() -> impl Iterator<Item = &'static str> {
+        let ours = crate::ui_art::MP_GAMES2.ids.iter();
+        NAMES.into_iter().chain(ours.map(|id| id.strip_prefix("icon-").unwrap_or(id)))
+    }
+
+    /// Whether a doc may write `name` for its header's icon, and if not,
+    /// what to write: an icon has one name, and `image-N` is for a picture
+    /// added to `mp_games2` that has none.
+    pub fn check(name: &str) -> Result<(), String> {
+        if names().any(|n| n == name) {
+            return Ok(());
+        }
+        if let Some(n) = name.strip_prefix("icon-").and_then(|bare| names().find(|n| *n == bare)) {
+            return Err(format!("write icon: {n}"));
+        }
+        match name.strip_prefix("image-").and_then(|n| n.parse::<u16>().ok()) {
+            Some(image) => match names().nth(usize::from(image)) {
+                Some(n) => Err(format!("{name} is the icon {n}: write icon: {n}")),
+                None => Ok(()),
+            },
+            None => Err(format!(
+                "no icon {name:?} for a header: one of {}, or image-N for a picture added to mp_games2",
+                names().collect::<Vec<_>>().join(", ")
+            )),
+        }
     }
 
     /// One of our icons by id, with or without the `icon-` prefix.
@@ -1017,6 +1046,13 @@ mod tests {
         assert_eq!(icon::for_mode("siege"), Some(19));
         assert_eq!(icon::for_mode("party"), Some(21));
         assert_eq!(icon::for_mode("slayer"), None);
+        // A doc writes an icon's one name.
+        for ok in ["crown", "firefight", "siege", "image-200"] {
+            assert_eq!(icon::check(ok), Ok(()), "{ok}");
+        }
+        assert_eq!(icon::check("image-3").unwrap_err(), "image-3 is the icon skull: write icon: skull");
+        assert_eq!(icon::check("icon-siege").unwrap_err(), "write icon: siege");
+        assert!(icon::check("moon").unwrap_err().starts_with("no icon \"moon\" for a header: one of spartan, crown"));
         for bad in ["moon", "image-", "image-x", "11", "image--1"] {
             assert_eq!(icon::named(bad), None, "{bad}");
         }

@@ -1,6 +1,5 @@
 screen: clankers
-kind: dialog
-layout: settings
+view: settings
 backing: over
 opener: game-setup.clankers
 states:
@@ -19,7 +18,6 @@ settings:
     help: "Add bots: how many, how well they play and which team."
 widgets:
   title:
-    component: title
     text: "CLANKERS"
 rows:
   row.0:

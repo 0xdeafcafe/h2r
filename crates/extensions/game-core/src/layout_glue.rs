@@ -1887,13 +1887,7 @@ pub fn install(
             .add(&sandbox.class())
             .map_err(|e| anyhow::anyhow!("campaign sandbox: {e}"))?;
         let flow = Arc::new(crate::skulls_screen::PageFlow::with_sandbox(sandbox_on));
-        let class = crate::skulls_screen::class(
-            Arc::clone(&screen),
-            skulls_menu::DESCRIPTION_TEXT,
-            skulls_menu::LIST_LAYOUT,
-            skulls_menu::PICTURE,
-            Arc::clone(&flow),
-        );
+        let class = crate::skulls_screen::class(Arc::clone(&screen), Arc::clone(&flow));
         match registry.add(&class) {
             Ok(true) => {}
             Ok(false) => {
