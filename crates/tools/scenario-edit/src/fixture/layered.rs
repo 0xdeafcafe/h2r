@@ -351,10 +351,32 @@ pub const BUMP_NUMBER: u8 = 3;
 
 /// [`fixture_with_glow`] whose floor has bumps in the place of its glow: the
 /// second picture holds [`BUMP_NUMBER`]s into the executable's table of
-/// directions (`P8Bump`). Everything is invented.
+/// directions (`P8Bump`). As in a real shader no parameter of its own names
+/// them: the template hands them to the first stage of the pass, which reads
+/// bumps there. Everything is invented.
 pub fn fixture_with_bumps() -> Vec<u8> {
-    second_picture(b"test\\bumped_environment_additive\0", 17, [BUMP_NUMBER; 4])
+    let mut b = second_picture(b"test\\bumped_environment_additive\0", 17, [BUMP_NUMBER; 4]);
+    let file = |at: usize| META_FILE + at;
+    let half = |b: &mut [u8], at: usize, v: u16| b[at..at + 2].copy_from_slice(&v.to_le_bytes());
+    let range = |start: u16, count: u16| start | count << 9;
+    // What it glows by is none.
+    half(&mut b, file(PARAMETERS) + 4, u16::MAX);
+    // The template's second binding: picture 1 goes to texture slot 0.
+    put(&mut b, file(LAYERED_STEM + 0x60) + 0x20, 2);
+    b[file(STEM_BINDINGS) + 4..file(STEM_BINDINGS) + 8].copy_from_slice(&[0, 0, 0, 1]);
+    half(&mut b, file(LAYERED_STEM + 0xc0), range(1, 1));
+    // The pass reads slot 0 at stage 0.
+    const TEXTURES: usize = LAYERED_SPAS + 0x1c8;
+    let post = file(LAYERED_SPAS + 0x30);
+    put(&mut b, post + 8, 1);
+    put(&mut b, post + 0xc, META + TEXTURES as u32);
+    b[file(TEXTURES)..file(TEXTURES) + 4].fill(0);
+    half(&mut b, file(LAYERED_SPAS + 0x90), range(0, 1));
+    b
 }
+
+/// Which picture each parameter of a shader with a second picture is.
+const PARAMETERS: usize = TEX_SHAD + 0x54;
 
 /// [`fixture_with_shader_colour`] whose floor's shader has a second picture,
 /// the lightmap's page in the bitmap format `format` with `texels` all over,
@@ -365,8 +387,6 @@ fn second_picture(lit: &[u8], format: u16, texels: [u8; 4]) -> Vec<u8> {
     assert_eq!(PASS.len(), lit.len());
     const PICTURES: usize = TEX_SHAD + 0xe8;
     const COLOURS: usize = TEX_SHAD + 0xe0;
-    /// Which picture each of the shader's own parameters is.
-    const PARAMETERS: usize = TEX_SHAD + 0x54;
 
     let mut b = fixture_with_shader_colour(LAYERED_LAYER);
     let file = |at: usize| META_FILE + at;

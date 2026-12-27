@@ -181,6 +181,7 @@ fn a_number_out_of_range_can_be_kept_anyway() -> Result<()> {
         defs.parse_into("ranges", "group weap 0x40
   0x0 f32[3] place axes=x|y|z min=0 max=1
   0xc u32 count min=0 max=10
+  0x10 unknown 0x30
 ").unwrap();
         Registry::build(&schema, &defs)
     });

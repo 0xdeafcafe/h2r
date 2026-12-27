@@ -267,7 +267,8 @@ mod tests {
         assert!(shown.chunks_exact(4).any(|p| p == INK));
         app.pixels_undo(false).unwrap();
         let shown = app.pixels.canvas().unwrap().to_rgba();
-        assert!(shown.chunks_exact(4).all(|p| p[..3] == [128; 3]));
+        // The kit's grey of 128, as a block of the map's DXT5 has it.
+        assert!(shown.chunks_exact(4).all(|p| p[..3] == [132, 130, 132]));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -68,7 +68,7 @@ use crate::ui::kit::pane::Splitter;
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::scroll;
-use crate::ui::kit::{bar, tabs};
+use crate::ui::kit::{bar, keys, tabs};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 const BITM: FourCC = FourCC(*b"bitm");
@@ -238,6 +238,8 @@ fn tabbed(ui: &Ui, id: u32) -> bool {
     if io.key_ctrl() || io.key_super() || io.want_text_input() {
         return false;
     }
+    // Else the kit begins to steer by it and sends it again.
+    keys::hold_tab();
     // SAFETY: names the key's owner on the UI thread's context.
     unsafe { sys::igSetKeyOwner(Key::Tab as sys::ImGuiKey, id, 0) };
     ui.is_key_pressed_with_repeat(Key::Tab, false)

@@ -68,7 +68,7 @@ over the text asks: **Keep mine** or **Take the level's**.
 | Ask AI | Sends the script and what to change to the Chat ([studio-chat.md](../studio-chat.md#ask-ai)) | Nothing is shown |
 | Open in | Writes every script to a working copy and opens it in VS Code or Zed | The scripts do not read |
 | Put it in the test | Saves, and loads the level again in the running test | No test of this level runs |
-| Save to the level | Compiles it into the open level as one step of **Undo**. Saving the level writes the file | There are no changes |
+| Save to the level | Compiles it into the open level as one step of **Undo**, which on this page takes back what was compiled last. Saving the level writes the file | There are no changes |
 
 ## The panes
 

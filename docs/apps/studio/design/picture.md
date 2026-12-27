@@ -236,7 +236,7 @@ go. Each is cut and turned to fit every piece of the picture it meets
 | Does | How |
 |---|---|
 | Puts a band on | A press on the picture or on the model. With a stripe picked it is one more of that stripe's bands, else a new layer |
-| Slides it | A drag of the band, on either side |
+| Slides it | A drag of the band, on either side. It stays under the pointer |
 | Makes it wider | A drag of its edge, or `[` and `]`. The band that was touched last has a grip on each edge |
 | Moves it a centimetre | ← and →, ten with ⇧ |
 | Takes it off | Delete. The last band goes with the layer |
