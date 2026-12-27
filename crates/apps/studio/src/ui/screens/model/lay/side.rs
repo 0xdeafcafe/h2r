@@ -7,10 +7,11 @@ use dear_imgui_rs::Ui;
 
 use super::super::parts::{property, thousands, tidy, words_in};
 use super::super::side::Side;
-use super::{Lay, What, Wrong, repeats, sheet_of};
+use super::hand::Hold;
+use super::{Lay, ONE_POINT, What, Wrong, repeats, sheet_of};
 use crate::app::frame::plural;
 use crate::app::model_view::laid::{EVEN, Laid, Row as Piece, Survey};
-use crate::app::model_view::wrap_edit::WrapOp;
+use crate::app::model_view::wrap_edit::{NO_EDGE, WrapOp};
 use crate::app::model_view::wrap_paint::{MOST_ROOM, Paint};
 use crate::theme;
 use crate::ui::kit::button::{self, Button};
@@ -159,20 +160,40 @@ impl Lay {
     /// Where what is held lies, and what moves it.
     fn place(&mut self, cx: &mut Cx<'_, '_>, bands: &mut Side) {
         let ui = cx.ui;
-        let (Some(held), Some(shows)) = (&self.held, &self.shows) else { return };
-        if !bands.band(ui, "lay-place", "Place", "", true) {
+        let others = self.also.as_ref().and_then(|(_, a)| a.many()).filter(|_| self.paint != Paint::Stays);
+        let pack = format!("{PACK}{}", others.map_or_else(String::new, |many| format!(". Its pictures are painted anew, and {many} wear them too")));
+        let even = if self.plan.is_some() { "Keep it" } else { "Even out" };
+        let (Some(held), Some(shows)) = (Hold::of(&self.loose, &self.held), &self.shows) else {
+            // With nothing picked they are all moved at once.
+            if !bands.band(ui, "lay-place", "Place", "every piece", true) {
+                return;
+            }
+            let [x, y] = ui.cursor_screen_pos();
+            ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
+            let off = self.off.as_deref();
+            let packs = Button::new("lay-pack", "Pack", &pack).key(Bound::Own("P")).off(off).show(ui);
+            ui.same_line_with_spacing(0.0, space::WORD);
+            let evens = Button::new("lay-even", even, "Makes every piece as sharp as the others, and packs them again. The new places show as outlines first").key(Bound::Own("E")).off(off).show(ui);
+            end_at(ui, [x, y + 2.0 * space::ICON + size::BUTTON]);
+            if packs || evens {
+                self.change(cx, if packs { WrapOp::Pack } else { WrapOp::Even });
+            }
+            return;
+        };
+        let what = self.loose.as_ref().map_or_else(String::new, |_| shows.several.words());
+        if !bands.band(ui, "lay-place", "Place", &what, true) {
             return;
         }
         let off = self.off.as_deref();
-        let others = self.also.as_ref().and_then(|(_, a)| a.many()).filter(|_| self.paint != Paint::Stays);
-        let pack = format!("{PACK}{}", others.map_or_else(String::new, |many| format!(". Its pictures are painted anew, and {many} wear them too")));
+        let one = off.or((!held.spreads()).then_some(ONE_POINT));
+        let ends = held.ends();
         let size = shows.laid.size.map(|v| v.max(1) as f32);
         let mut asked = None;
         for (i, id, name, does) in [
             (0, "lay-across", "Across", "Where its left edge is, 0 to 1 from the picture's own"),
             (1, "lay-down", "Down", "Where its top is, 0 to 1 from the picture's own"),
         ] {
-            let (tip, now) = (Tip::new(name, does), held.ends[0][i] / size[i]);
+            let (tip, now) = (Tip::new(name, does), ends[0][i] / size[i]);
             property(ui, &format!("{id}-row"), tip, "", off, |w| {
                 if let Some(to) = self.draft.number(ui, id, tip, now, w, |n| n.step(0.001, 3).off(off)) {
                     let mut by = [0.0; 2];
@@ -182,22 +203,30 @@ impl Lay {
             });
         }
         let tip = Tip::new("Turn", "Turns it by this much about its middle, clockwise");
-        property(ui, "lay-turn-row", tip, "", off, |w| {
-            let to = self.draft.number(ui, "lay-turn", tip, 0.0, w, |n| n.step(0.5, 1).unit("\u{b0}").off(off));
+        property(ui, "lay-turn-row", tip, "", one, |w| {
+            let to = self.draft.number(ui, "lay-turn", tip, 0.0, w, |n| n.step(0.5, 1).unit("\u{b0}").off(one));
             asked = to.map(WrapOp::Turn).or(asked);
         });
         let tip = Tip::new("Size", "Makes it this many times as large about its middle, for more pixels or fewer");
-        property(ui, "lay-size-row", tip, "", off, |w| {
-            let to = self.draft.number(ui, "lay-size", tip, 1.0, w, |n| n.step(0.005, 3).unit("\u{d7}").ends([0.01, 100.0]).off(off));
+        property(ui, "lay-size-row", tip, "", one, |w| {
+            let to = self.draft.number(ui, "lay-size", tip, 1.0, w, |n| n.step(0.005, 3).unit("\u{d7}").ends([0.01, 100.0]).off(one));
             asked = to.map(|v| WrapOp::Size([v; 2])).or(asked);
         });
-        let rows: [&[(&str, &str, &str, Option<&str>, WrapOp)]; 2] = [
+        let seam = off.or(self.edges().is_empty().then_some(NO_EDGE));
+        let rows: [&[(&str, &str, &str, Option<&str>, WrapOp)]; 3] = [
             &[
-                ("lay-mirror", "Mirror", "Turns it over, left to right", None, WrapOp::Mirror),
-                ("lay-straighten", "Straighten", "The least turn that lines its longest side up with the picture", None, WrapOp::Straighten),
+                ("lay-mirror", "Mirror", "Turns the whole piece over, left to right", None, WrapOp::Mirror),
+                ("lay-straighten", "Straighten", "The least turn of the whole piece that lines the edge that is picked up with the picture, or else its longest side", None, WrapOp::Straighten),
                 ("lay-pack", "Pack", &pack, Some("P"), WrapOp::Pack),
             ],
-            &[("lay-flat", "Lay flat", "Lays the picked faces out again from the model, as sharp as the rest, cut where they bend", Some("U"), WrapOp::Flat)],
+            &[
+                ("lay-flat", "Lay flat", "Lays the picked faces out again from the model, as sharp as the rest, cut where they bend and where you cut", Some("U"), WrapOp::Flat),
+                ("lay-even", even, "Makes what is picked as sharp as usual here, or every piece when nothing is, and packs them all again. The new places show as outlines first", Some("E"), WrapOp::Even),
+            ],
+            &[
+                ("lay-cut", "Cut here", "Cuts the piece along the edges that are picked, or round the faces. Nothing moves yet: what is cut off is a piece of its own", Some("C"), WrapOp::Cut),
+                ("lay-join", "Join", "Lays the smaller piece along the larger where they are one edge of the model, with its paint. The edge it goes to is lit, dashed", Some("Shift+C"), WrapOp::Join),
+            ],
         ];
         for row in rows {
             let [x, y] = ui.cursor_screen_pos();
@@ -206,6 +235,7 @@ impl Lay {
                 if n > 0 {
                     ui.same_line_with_spacing(0.0, space::WORD);
                 }
+                let off = if matches!(op, WrapOp::Cut | WrapOp::Join) { seam } else { off };
                 let button = Button::new(id, words, does).key(key.map_or(Bound::None, Bound::Own)).off(off);
                 if button.show(ui) {
                     asked = Some(*op);
@@ -215,7 +245,7 @@ impl Lay {
         }
         let [x, y] = ui.cursor_screen_pos();
         end_at(ui, [x, y + space::ICON]);
-        words_in(ui, "It moves on every picture of the material.");
+        words_in(ui, if self.loose.is_some() { "It moves on every picture of the material, and the faces round it stretch after it." } else { "It moves on every picture of the material." });
         if let Some(op) = asked {
             self.change(cx, op);
         }
@@ -267,7 +297,8 @@ impl Lay {
         let survey = shows.survey();
         let Some((n, row)) = self.picked.and_then(|w| shows.piece(w)).and_then(|p| survey.row(p)) else {
             if bands.band(ui, "lay-piece", "This piece", "none picked", true) {
-                words_in(ui, "Press a face on the picture or on the model. Press it again for the whole piece it is in.");
+                let several = self.picked.is_some() && shows.several.pieces.len() > 1;
+                words_in(ui, if several { "What is picked is of more pieces than one." } else { "Press the picture or the model. The switch at the top says whether that picks a point, an edge, a face or a whole piece." });
                 let made = self.read.as_ref().and_then(|r| r.made.iter().find(|m| m.material == shows.material));
                 if let Some(sheet) = made.and_then(|m| sheet_of(&m.sheets, self.sheet.as_deref())) {
                     words_in(ui, &format!("{}.", repeats(sheet.tile)));
@@ -365,6 +396,7 @@ impl Lay {
         let (view, view_h) = (ui.window_pos()[1], ui.window_size()[1]);
         let on = |c: &Cut| match self.picked {
             Some(What::Place(p)) => shows.survey().there(p).contains(&c.piece),
+            Some(What::Several(_)) => shows.several.pieces.contains(&c.piece),
             Some(what) => shows.piece(what) == Some(c.piece),
             None => false,
         };
@@ -379,6 +411,7 @@ impl Lay {
             }
         }
         let some = if self.all { shown.len() } else { shown.len().min(across * ROWS) };
+        let mut taken = None;
         for (at, (n, card)) in shown.iter().enumerate().take(some) {
             let y = top + (at / across) as f32 * high;
             // One row past the edge is drawn too, for the arrows to go to.
@@ -388,8 +421,8 @@ impl Lay {
             ui.set_cursor_screen_pos([(x + space::EDGE + (at % across) as f32 * (PIECE[0] + gap)).round(), y]);
             let name = format!("Piece {}", n + 1);
             let does = match card.there {
-                0 | 1 => format!("{}. A press picks it", plural(card.faces.len(), "face", "faces")),
-                there => format!("{}. {there} pieces wear its place. A press picks it", plural(card.faces.len(), "face", "faces")),
+                0 | 1 => format!("{}. A press picks it, with Shift beside what is picked", plural(card.faces.len(), "face", "faces")),
+                there => format!("{}. {there} pieces wear its place. A press picks it, with Shift beside what is picked", plural(card.faces.len(), "face", "faces")),
             };
             let id = format!("lay-piece-{}", card.piece);
             let small = PieceCard { id: &id, tip: Tip::new(&name, &does), picture, size: shows.laid.size, faces: &card.faces, ends: card.ends, words: &card.words, ink: card.ink, times: card.there, on: picked[at] };
@@ -398,7 +431,7 @@ impl Lay {
                 self.next = Some(if card.there > 1 { What::Place(card.piece) } else { What::Piece(card.piece) });
             }
             if hit.clicked {
-                self.picked = Some(What::Piece(card.piece));
+                taken = Some(What::Piece(card.piece));
             }
         }
         let foot = top + some.div_ceil(across) as f32 * high;
@@ -418,6 +451,9 @@ impl Lay {
             }
         }
         end_at(ui, [x, foot + size::BUTTON + space::ICON]);
+        if taken.is_some() {
+            self.pick(taken, ui.io().key_shift());
+        }
     }
 }
 

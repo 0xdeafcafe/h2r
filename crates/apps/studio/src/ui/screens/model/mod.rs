@@ -388,7 +388,8 @@ impl Model {
         if shaping && io.key_shift() {
             return;
         }
-        for (key, bench) in KEYS.into_iter().zip(Bench::ALL) {
+        // With Shift they are what a press picks of a wrap.
+        for (key, bench) in KEYS.into_iter().zip(Bench::ALL).filter(|_| !wrapping || !io.key_shift()) {
             if ui.is_key_pressed(key) && Bench::of(f.setup.target.hlmt.is_none()).contains(&bench) {
                 self.go_to(cx.app, bench);
             }

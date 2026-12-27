@@ -15,6 +15,7 @@ use super::{P, Reply, err};
 use crate::App;
 use crate::app::map_cards::MapEntry;
 use crate::app::edit_owner::EditOwner;
+use crate::app::step_names::LISTED;
 use crate::app::{Action, Doc, SaveTarget, ToolKind};
 
 /// A `doc` param as a tool (default: the tool shown).
@@ -256,16 +257,22 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
             let front = p.opt_str("doc")?.is_none();
             let now = |app: &App| if front { (app.can_undo(), app.can_redo()) } else { can(app, t) };
             let before = now(app);
-            let action = match (front, undo) {
+            let many = p.opt_usize("steps")?.filter(|_| front).map(|count| Action::Steps { undo, count: count.max(1) });
+            let action = many.unwrap_or(match (front, undo) {
                 (true, true) => Action::Undo,
                 (true, false) => Action::Redo,
                 (false, true) => Action::UndoIn(t),
                 (false, false) => Action::RedoIn(t),
-            };
+            });
             let log = run(app, action, false)?;
             let done = if undo { before.0 } else { before.1 };
             let (u, r) = now(app);
-            Ok(json!({ "done": done, "can_undo": u, "can_redo": r, "log": log }))
+            let mut said = json!({ "done": done, "can_undo": u, "can_redo": r, "log": log });
+            if front {
+                said["undo"] = json!(app.edit_steps(true, LISTED));
+                said["redo"] = json!(app.edit_steps(false, LISTED));
+            }
+            Ok(said)
         }
         m::DOC_CLOSE => {
             if let Some(doc) = tag_tab(app, p)? {

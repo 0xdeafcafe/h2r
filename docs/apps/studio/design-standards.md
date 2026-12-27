@@ -281,8 +281,8 @@ and right edges.
 ## Page head
 
 [Home](design/start.md) has a head of its own. The other full-width link
-pages that are not made from the component kit yet (Games, Imports, Pose
-and the tool pages) share the standard `controls::page_head`
+pages that are not made from the component kit yet (Make, Clouds and
+Generate lightmaps) share the standard `controls::page_head`
 (`ui/controls/page_head.rs`).
 
 The page, sidebar, inspector, outline and
@@ -307,8 +307,8 @@ row below the first.
 | Rule | under the band, then an 8 pt gap before the body |
 
 The head holds only what stays put while the page is open: its title,
-subtitle and actions. A count, a share or a state that changes (Imports'
-converted counts, Pose's last result) is the body's stat line (`controls::stat_line`) at the top of
+subtitle and actions. A count, a share or a state that changes (Pose's last
+result) is the body's stat line (`controls::stat_line`) at the top of
 the body, so nothing in the head moves when a number does. A filter's
 segments carry their words, not their counts.
 
@@ -320,14 +320,14 @@ same height on each page.
 ## Drawer panels
 
 Pages that are not made from the [component kit](component-kit.md) yet
-(Imports, Games) use `ui/controls/drawer.rs`
+(the Campaign Evolved scan is one) use `ui/controls/drawer.rs`
 under the title the [frame](frame.md#docking) gives every pane.
 Each pane has the [pane bevel](#colour) and the pane in front
 has a lighter face.
 
 Start each title 12 pt in and centre it in a 56 pt head. Align the rules
-under neighbouring heads and leave 8 pt before the body. The Imports
-page and [Level pane](frame.md#the-level-pane) share these rows.
+under neighbouring heads and leave 8 pt before the body. The
+[Level pane](frame.md#the-level-pane) has these rows.
 
 ```text
 ⚠ Changes (3)  3 errors           [All 4|Checks 1|UI 3|HUD 0]          Notes ◯  [↻ Check]
@@ -362,11 +362,11 @@ the title. A running job fills a 2 pt bar along the foot of the row or
 
 | Pattern | Rule | Examples |
 |---|---|---|
-| Two panes side by side | Both heads share a height, so their rules line up | Imports |
-| A list and its item | The list's rows on the left and the item beside them where the item is a glance, a hairline between (`drawer::beside`) so the list's scrollbar stands against it. A full page gives the list a column of its own (a third of the page, 300 to 480 pt) and the item the rest, the list's first row standing for the whole (the game's sources) while no item is picked | Imports |
-| Words, not ids | A row names its thing as a person would: a patch by its tag, the field's label path and the change, its id in the tooltip. The row's meta (where it applies, a map's code) sits in the faint slot at its right, by its controls | the Changes page, Imports |
+| Two panes side by side | Both heads share a height, so their rules line up | Extract |
+| A list and its item | The list's rows on the left and the item beside them where the item is a glance, a hairline between (`drawer::beside`) so the list's scrollbar stands against it. A full page gives the list a column of its own (a third of the page, 300 to 480 pt) and the item the rest, the list's first row standing for the whole (the game's sources) while no item is picked | Extract |
+| Words, not ids | A row names its thing as a person would: a patch by its tag, the field's label path and the change, its id in the tooltip. The row's meta (where it applies, a map's code) sits in the faint slot at its right, by its controls | the Changes page |
 
-Code: `ui/controls/drawer.rs`, `ui/imports_page.rs`, `ui/screens/changes/`.
+Code: `ui/controls/drawer.rs`, `ui/screens/changes/`.
 
 ## Foot panes
 

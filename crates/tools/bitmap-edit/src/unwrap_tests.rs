@@ -102,6 +102,20 @@ fn a_picture_that_repeats_is_the_same_place_on_every_copy() {
 }
 
 #[test]
+fn a_cut_parts_faces_that_lie_side_by_side() {
+    let at = |[x, y]: [f32; 2]| [x, y, 0.0];
+    let face = |n: u32, c: [[f32; 2]; 3]| Face { name: FaceName { section: 0, face: n }, material: 0, at: c.map(at), uv: c };
+    let faces = vec![face(0, [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]]), face(1, [[0.0, 0.0], [1.0, 1.0], [0.0, 1.0]])];
+    let whole = Unwrap::new(faces.clone());
+    assert_eq!((whole.pieces(), whole.outline(0, Lines::Pieces, Lay::AsItIs).len()), (1, 4));
+    let name = |face| FaceName { section: 0, face };
+    let cut = Unwrap::cut(faces, &[(name(0), 2), (name(1), 0)].into_iter().collect());
+    assert_eq!(cut.pieces(), 2);
+    assert_eq!(cut.outline(0, Lines::Pieces, Lay::AsItIs).len(), 5, "the cut is drawn once");
+    assert_eq!(cut.ends(), [[true; 3]; 2]);
+}
+
+#[test]
 fn a_piece_over_more_copies_than_one_has_no_lines_inside_it() {
     // The picture twice each way: each half lies on a copy of its own.
     let u = Unwrap::new(square([0, 1], 0.0, 1.0, [0.0, 0.0], 2.0).to_vec());

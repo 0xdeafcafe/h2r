@@ -201,7 +201,7 @@ impl Campaigns {
         }
         play_button(cx, n, &m.map, why.as_deref());
         let from = match state {
-            LevelState::NeedsImport => Some(Source::Imports),
+            LevelState::NeedsImport => Some(Source::Games),
             LevelState::Missing => Some(Source::Disc),
             // Importing ends on its own, and there is nothing to do for a
             // source that can't be opened.
@@ -418,7 +418,8 @@ impl Screen for Campaigns {
             edit(cx, CampaignEdit::Remove(n));
         }
         bar::next(ui);
-        let back = removed.as_ref().map_or_else(|| "Puts the mission taken out last back".to_owned(), |(name, at)| format!("Puts {name} back as mission {at}, as it was"));
+        let back =
+            removed.as_ref().map_or_else(|| "Puts the mission taken out last back".to_owned(), |(name, at)| format!("Puts {name} back as mission {at}, as it was"));
         let undo = Tool::new("campaign-undo-remove", Icon::Undo, "Put it back", &back);
         if undo.off(removed.is_none().then_some("No mission was taken out")).show(ui) {
             edit(cx, CampaignEdit::UndoRemove);

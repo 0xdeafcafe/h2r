@@ -1271,6 +1271,11 @@ impl Session {
     pub fn redo_serial(&self) -> Option<u64> {
         self.doc.as_ref()?.history.redo_serial()
     }
+    /// The number and the label of each step [`Self::undo`] (`undo`), or
+    /// [`Self::redo`], takes, the next one first.
+    pub fn steps(&self, undo: bool) -> impl Iterator<Item = (u64, &str)> {
+        self.doc.iter().flat_map(move |doc| doc.history.steps(undo))
+    }
     pub fn undo(&mut self) -> bool {
         self.step(true)
     }

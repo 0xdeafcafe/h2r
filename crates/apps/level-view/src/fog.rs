@@ -176,7 +176,7 @@ impl Stage for Pass {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "process"))]
 mod tests {
     use super::*;
     use frame_scene::SkyFog;

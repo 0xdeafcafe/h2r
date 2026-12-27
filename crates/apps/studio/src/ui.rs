@@ -35,8 +35,6 @@ mod layout;
 mod mesh_ask;
 mod playlist_table;
 mod string_ids;
-mod games_page;
-mod imports_page;
 mod tool_pages;
 
 mod light_dialog;
@@ -108,7 +106,6 @@ mod destination;
 mod vr_grip;
 /// Home's content sections: the disc folder's sources and their maps.
 /// What the Games page keeps.
-mod workspace;
 #[cfg(all(target_os = "macos", feature = "rules-web"))]
 pub mod rules_slot;
 
@@ -273,8 +270,6 @@ pub struct Studio {
     /// The Forge map variant document (`Doc::Forge`).
     forge_variant: forge_variant::ForgeVariantUi,
     forge_palette: forge_palette::Palette,
-    /// What the Games page keeps.
-    pub(crate) workspace: workspace::WorkspaceUi,
     /// The names of the level, and what uses each (`ui::string_ids`).
     string_ids: string_ids::StringIds,
     /// The frame round the screens, and the screens (`ui::screens`).
@@ -451,7 +446,6 @@ impl Studio {
             pose: pose::PoseUi::default(),
             forge_variant: Default::default(),
             forge_palette: Default::default(),
-            workspace: workspace::WorkspaceUi::default(),
             shell: shell::Shell::new(),
             chrome: Default::default(),
             busy: None,
@@ -809,7 +803,7 @@ impl Studio {
         match bare.as_str() {
             "generate" => app.new_asset.form.open = true,
             "browser" | "library" => frame::show_repository(app),
-            // Imports is a page of the strip, not a drawer tab.
+            // The conversions are on the Games page, not in a drawer tab.
             "imports" => app.imports_show(true, None),
             "chat" => self.open_chat(),
             "game" | "viewport" => {
@@ -840,6 +834,9 @@ impl Studio {
         }
         if app.front_page() == Page::Link(LinkPage::Guide) {
             return Context::Guide;
+        }
+        if screens::games::has_keys(app) {
+            return Context::Games;
         }
         if screens::cinematic::has_keys(app) {
             return Context::Cinematic;

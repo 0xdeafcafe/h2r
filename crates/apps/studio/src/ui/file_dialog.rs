@@ -10,6 +10,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 static ON: AtomicBool = AtomicBool::new(true);
 
+/// Why a command that asks for a file is off where no dialog can open.
+pub(super) const NO_WINDOW: &str = "File pickers open in the window only";
+
 /// Whether a picker opens a dialog. A run sets it once, before its first
 /// frame.
 pub fn set(on: bool) {

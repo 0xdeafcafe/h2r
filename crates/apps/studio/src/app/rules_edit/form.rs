@@ -62,6 +62,12 @@ impl Form {
         }
         (self.steps.can_undo(), self.steps.can_redo())
     }
+
+    /// The script before and after each step from `text`, the next one first.
+    pub fn changes<'a>(&'a self, text: &'a String, undo: bool) -> impl Iterator<Item = (&'a String, &'a String)> {
+        let held = self.stepped.as_ref() == Some(text);
+        self.steps.changes(text, undo).filter(move |_| held)
+    }
 }
 
 fn read(text: &str) -> Read {

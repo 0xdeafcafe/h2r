@@ -1,6 +1,6 @@
-//! The Games page's content library (docs/apps/studio/home.md, "Games"):
-//! everything ick can open, as cards in three sections. No UI here:
-//! `ui::games_page` draws it and `content.list` (`api::content`) reads it.
+//! The content library of `content.list`:
+//! everything ick can open, as cards in three sections. No page shows
+//! it: `content.list` (`api::content`) reads it.
 //!
 //! | Section | Holds | Decided by |
 //! |---|---|---|

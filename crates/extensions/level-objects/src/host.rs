@@ -13,9 +13,12 @@
 //!        v
 //!  the frame's AfterLights slot, as the game's ViewSlot::Late
 //! ```
+mod loader;
+
 use super::*;
 use scene_extract::layout::sky_rows::{self, Matrix, TagPose};
 pub use scene_extract::layout::sky_rows::SkyConstants;
+pub use loader::{HostLoader, HostRead};
 pub use map::{MapReader, NativeMap};
 pub use engine::render::level_light::ObjectLight;
 pub use crate::casters::ShadowGround;
@@ -1655,150 +1658,6 @@ impl HostObjects {
     ) -> Result<Self, String> {
         let (map, files) = again()?;
         Self::load_with(map, files, palettes, formats, definitions, device, queue, seams, Some(again), false)
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn load_with(
-        map: NativeMap, files: assets::ResourceFiles, palettes: StagePalettes, formats: Option<StreamFormats>,
-        definitions: &[TagId], device: &wgpu::Device, queue: &wgpu::Queue, seams: Seams, again: Option<Reopen<'_>>, keep: bool,
-    ) -> Result<Self, String> {
-        let mut o = opened(map, files, palettes, formats, false, seams).map_err(|e| e.to_string())?;
-        let mut loaded = Loaded::default();
-        loaded.casters.rest = Some(HashMap::new());
-        let mut index = HashMap::new();
-        let mut gaps = Vec::new();
-        let mut seen = HashSet::new();
-        let mut shadow = HashMap::new();
-        let mut drawless = HashSet::new();
-        let mut colours = HashMap::new();
-        let mut exported = HashMap::new();
-        let group = |o: &Opened, tag: TagId| o.map.tag(tag).map(|t| t.group).ok();
-        let object = |o: &Opened, tag: TagId| group(o, tag).is_none_or(tags::object::is_object_group);
-        let (bare, whole): (Vec<TagId>, Vec<TagId>) =
-            definitions.iter().copied().filter(|d| seen.insert(*d)).partition(|&d| group(&o, d) == Some(MODE));
-        let resolved: Vec<_> = whole.into_iter()
-            .map(|definition| (definition, super::resolve_shown(&o, definition))).collect();
-        let mut modes = HashSet::new();
-        let modes = resolved.iter().filter_map(|(_, found)| Some(found.as_ref().ok()?.as_ref()?.mode))
-            .filter(|&mode| modes.insert(mode)).collect();
-        let shared = again.and_then(|_| read_ahead::Shared::new(modes, device));
-        let used = std::thread::scope(|threads| {
-            let mut ahead = again.zip(shared.as_ref())
-                .map(|(again, shared)| read_ahead::ReadAhead::start(threads, shared, again, &o, (device, queue)));
-            for (definition, mut resolved) in resolved {
-                let mut read = None;
-                if let Ok(Some(found)) = &mut resolved {
-                    let variant = variant_value(found.model.variant.index(), found.model.variant_count);
-                    if object(&o, definition) {
-                        exported.insert(definition.0, exports_at_rest(&o, definition, variant));
-                    }
-                    if let Some((model, cutouts)) = ahead.as_mut().and_then(|ahead| ahead.take(found.mode)) {
-                        read = Some(model);
-                        found.cutouts = cutouts;
-                    }
-                }
-                match load_definition(&mut o, &mut loaded, (device, queue), definition, resolved, &mut |_| read.take()) {
-                    Ok(Some((mode, _))) if !object(&o, definition) => {
-                        index.insert(definition.0, mode);
-                        shadow.insert(definition.0, ShadowTags::ALONE);
-                    }
-                    Ok(Some((mode, _))) => {
-                        index.insert(definition.0, mode);
-                        if let Some(c) = change_colours_of(&o, definition) {
-                            colours.insert(definition.0, c);
-                        }
-                        match ShadowTags::read(&o, definition) {
-                            Ok(tags) => {
-                                shadow.insert(definition.0, tags);
-                            }
-                            Err(why) => gaps.push(format!("object {:#010x}: its shadow's tags ({why})", definition.0)),
-                        }
-                    }
-                    Ok(None) => {
-                        drawless.insert(definition.0);
-                    }
-                    Err(why) => {
-                        let name = o.map.tag(definition).ok().and_then(|t| t.name.clone()).unwrap_or_else(|| format!("{:#010x}", definition.0));
-                        gaps.push(format!("object {name}: {why}"));
-                    }
-                }
-            }
-            for mode in bare {
-                match load_bare(&mut o, &mut loaded, (device, queue), mode) {
-                    Ok(()) => {
-                        index.insert(mode.0, mode);
-                        shadow.insert(mode.0, ShadowTags::ALONE);
-                    }
-                    Err(why) => gaps.push(format!("render model {:#010x}: {why}", mode.0)),
-                }
-            }
-            let used = o.decoder.used().clone();
-            match ahead {
-                Some(ahead) => ahead.finish(used),
-                None => used,
-            }
-        });
-        // Flush queued texture writes before the models draw.
-        queue.submit([]);
-        let mut geometry = HashMap::new();
-        for &mode in index.values().filter(|_| keep) {
-            if !geometry.contains_key(&mode) {
-                match RenderModelGeometry::read_in(&mut o.map, mode, &mut o.raw, Some(&o.ctx.meta)) {
-                    Ok(read) => {
-                        geometry.insert(mode, read);
-                    }
-                    Err(why) => gaps.push(format!("render model {:#010x}: its geometry again ({why})", mode.0)),
-                }
-            }
-        }
-        let Loaded { coverage, lit, h1, h3, mut casters, .. } = loaded;
-        let kept = casters.rest.take().unwrap_or_default();
-        let rest = index.iter().filter_map(|(&d, &mode)| Some((d, (mode, Arc::clone(kept.get(&d)?))))).collect();
-        let mut models = Models::default();
-        models.seams = seams;
-        models.lit = lit;
-        models.h1 = h1;
-        models.h3 = h3;
-        models.coverage = coverage;
-        models.index = index.iter().map(|(&d, &mode)| (d as u16, mode.0)).collect();
-        models.palettes = used;
-        let casters = Arc::new(casters.finish());
-        models.sun_models = Some(Arc::clone(&casters) as _);
-        // The names each definition's shaders read, from the shaders its
-        // drawn parts name (every layer alike), and the names it exports;
-        // and how long those that follow the clock take.
-        let mut swings = HashMap::new();
-        let names = {
-            let coverage = models.coverage.read().unwrap_or_else(|e| e.into_inner());
-            index
-                .iter()
-                .map(|(&d, mode)| {
-                    let mut read = Vec::new();
-                    if let Some(cover) = coverage.get(mode) {
-                        let shaders = cover.part_shaders.values().flatten().map(|&(_, s)| s);
-                        let sorted = cover.view_sections.values().flat_map(|v| &v.sorted).map(|&(_, s, _)| s);
-                        let mut seen = HashSet::new();
-                        for shader in shaders.chain(sorted).filter(|s| seen.insert(*s)) {
-                            shader_function_names(&o, shader, &mut read);
-                            for period in shader_properties(&o, shader).iter().filter_map(clock_period) {
-                                let longest = swings.entry(d).or_insert(period);
-                                *longest = longest.max(period);
-                            }
-                        }
-                    }
-                    (d, (read, if object(&o, TagId(d)) { export_names(&o, TagId(d)) } else { Vec::new() }))
-                })
-                .collect()
-        };
-        let lights = LightRules::read(&mut o).unwrap_or_else(|why| {
-            gaps.push(why);
-            LightRules::default()
-        });
-        let multiplayer = o.map.scenario().map(|s| s.id).is_some_and(|s| tag_word(&o, s, 0x10).is_ok_and(|w| w & 0xffff != 0));
-        Ok(Self {
-            models: Arc::new(models), rest, shadow, colours, names, exported, swings, multiplayer, emblem: None, ranking: Mutex::default(), drawless, lights, ground: None, gaps,
-            geometry, own: HashMap::new(), casters,
-        })
     }
 
     /// Answers the objects' emblem names with `emblem` (the executable's

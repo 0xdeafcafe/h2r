@@ -268,16 +268,11 @@ fn put_back(app: &mut App, line: &Line, actions: &mut Vec<Action>) {
 }
 
 /// Take the patch that holds a change in its package, or leave it out.
-#[cfg(feature = "native")]
 fn turn(app: &mut App, (package, id, on): &(String, String, bool)) {
     if let Err(why) = app.patches_edit(package, |list| ::workspace::patches::toggle(list, id, !on)) {
         app.error(why);
     }
 }
-
-/// No package holds a change in the browser.
-#[cfg(not(feature = "native"))]
-fn turn(_app: &mut App, _patch: &(String, String, bool)) {}
 
 /// What a row's menu was asked for.
 enum Did {
@@ -359,10 +354,8 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, id: TagId) {
 
     ui.set_cursor_screen_pos([x + space::ICON, mid(y, size::PANE_TOOLS, size::TOOL)]);
     tools(ui, cx.app, view, id, &mine, &shown, &counts, cx.actions);
-    #[cfg_attr(not(feature = "native"), allow(unused_mut))]
     let mut top = y + size::PANE_TOOLS;
     end_at(ui, [x, top]);
-    #[cfg(feature = "native")]
     if view.copied.is_some() {
         copied(ui, cx.app, view, w);
         top = ui.cursor_screen_pos()[1];
@@ -486,12 +479,9 @@ fn tools(ui: &Ui, app: &mut App, view: &mut View, id: TagId, mine: &[Record], sh
     ui.same_line_with_spacing(0.0, 0.0);
     let from = holders(mine);
     let off = from.is_empty().then_some("No package holds a change of this tag");
-    #[cfg(not(feature = "native"))]
-    let off = off.map(|_| "Not in the browser: changes are saved into packages by h2studio");
     if Tool::new("tag-changes-copy", Icon::Copy, "Copy to another package", "Writes this tag's saved changes there as well").off(off).show(ui) {
         menu::open_below(ui, COPY, false);
     }
-    #[cfg(feature = "native")]
     if let Some(_list) = menu::popup(ui, COPY) {
         copy_rows(ui, app, view, id, &from);
     }
@@ -524,7 +514,6 @@ fn tools(ui: &Ui, app: &mut App, view: &mut View, id: TagId, mine: &[Record], sh
 }
 
 /// The packages this tag's saved changes can be copied to.
-#[cfg(feature = "native")]
 fn copy_rows(ui: &Ui, app: &mut App, view: &mut View, id: TagId, from: &[String]) {
     let packages = app.local_packages();
     let Some(tag) = edit_lines::tag_ref(app.shown_tags(), id) else { return };
@@ -548,12 +537,11 @@ fn copy_rows(ui: &Ui, app: &mut App, view: &mut View, id: TagId, from: &[String]
 }
 
 /// What the last copy did, and the way to make it a move.
-#[cfg(feature = "native")]
 fn copied(ui: &Ui, app: &mut App, view: &mut View, w: f32) {
     let Some((receipt, from, tag)) = view.copied.clone() else { return };
     let clean = receipt.clean();
     let [x, _] = ui.cursor_screen_pos();
-    feedback::message(ui, if clean { Level::Done } else { Level::Warning }, &format!("Copied: {}", receipt.line()), w);
+    feedback::message(ui, if clean { Level::Done } else { Level::Warning }, &format!("Copied: {}", receipt.line_to(&app.package_name(&receipt.package))), w);
     ui.set_cursor_screen_pos([x + space::EDGE, ui.cursor_screen_pos()[1]]);
     let mut done = false;
     if clean {

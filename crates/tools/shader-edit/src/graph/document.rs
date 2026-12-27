@@ -248,6 +248,12 @@ impl Document {
         }
     }
 
+    /// The graph before and after each step [`Self::undo`] (`undo`), or
+    /// [`Self::redo`], takes, the next one first.
+    pub fn changes(&self, undo: bool) -> impl Iterator<Item = (&Graph, &Graph)> {
+        self.undo.changes(&self.graph, undo)
+    }
+
     pub fn undo(&mut self) -> bool {
         self.undo.undo(&mut self.graph)
     }

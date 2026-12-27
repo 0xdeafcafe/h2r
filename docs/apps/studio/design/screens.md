@@ -90,7 +90,7 @@ Each has its own tab. **Views** are the switch at the right of its bar.
 | [Profiler](profiler.md) | The running game's frames | Frames, Drawing, Memory | Performance |
 | [Running game](running-game.md) | The running game | Objects, Rendering | Session, Rendering, Objects, render passes |
 | Pictures | Pictures and films | Library, Develop, Film | Films and screenshots |
-| Games | A disc, a folder or `.map` files | Games, Take out | Games, Imports, Campaign Evolved scan |
+| Games | A disc, a folder or `.map` files | Games, Take out | Games, Campaign Evolved scan |
 | [Extract](../extract.md) | The tags of a map, written as files | Picked, Written | Extract |
 | Settings | ⌘, | | Shortcuts, accounts, Codex, updates, write rules |
 
@@ -198,7 +198,7 @@ and the file of the same name.
 | Profiler | `screens/profiler/` |
 | Running game | `screens/running/`; the Bench window is `bench.rs`, `engine.rs` and `render_passes.rs` |
 | Pictures | `screens/captures/` |
-| Games and imports | `games_page.rs`, `imports_page.rs`, `campaign_evolved.rs`, `campaign_evolved_scan.rs` |
+| Games | `screens/games/`, `campaign_evolved.rs`, `campaign_evolved_scan.rs` |
 | Extract | `screens/extract/` |
 | Settings | `tool_pages.rs` |
 | Reading, Art bible | `reference/*` |

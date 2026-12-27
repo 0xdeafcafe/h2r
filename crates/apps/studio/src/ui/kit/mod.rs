@@ -52,6 +52,7 @@ pub(crate) mod steer;
 pub(crate) mod string_id;
 pub(crate) mod sweep;
 pub(crate) mod tabs;
+pub(crate) mod things;
 pub(crate) mod tile;
 pub(crate) mod tips;
 pub(crate) mod tokens;

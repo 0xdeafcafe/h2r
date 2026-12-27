@@ -36,6 +36,18 @@ fn a_maps_log_is_the_lines_under_its_heading() {
 }
 
 #[test]
+fn a_log_knows_its_levels_and_the_lines_that_went_wrong() {
+    let (errors, _) = parse_errors(ERRORS);
+    let text = "started\n== alpha ==\nalpha: 3 s; level NOT listed (2 error(s))\n  bitm:halo3\\a\\b: no Halo 2 form\n  hud 0 errors\n== beta ==\n  error scnr:x: why\n  row 4\n";
+    let lines = log_all(text, &errors);
+    let bad: Vec<usize> = (0..lines.len()).filter(|n| lines[*n].bad).collect();
+    assert_eq!(bad, [2, 3, 6], "what the store says went wrong, not every line with the word in it");
+    assert_eq!(lines[0].level, None);
+    assert!(lines[1].head && lines[1].words == "alpha");
+    assert_eq!(lines[7].level.as_deref(), Some("beta"));
+}
+
+#[test]
 fn a_time_reads_in_the_local_zone_with_no_zone_suffix() {
     // The zone of the machine the test runs on: only the shape is certain.
     let at = stamp(1_796_997_780_000);

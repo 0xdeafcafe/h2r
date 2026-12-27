@@ -23,7 +23,7 @@
 //! `App::bitmap_in_game`'s.
 use std::collections::HashMap;
 
-use scenario_edit::geometry::{self, Vec3};
+use scenario_edit::geometry::{self, Camera, Vec3};
 use serde_json::{Value, json};
 
 use super::{BACKGROUND, Drawn, Mesh, Texels};
@@ -386,6 +386,7 @@ pub fn render_shaded(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::model_view::Orbit;
 
     #[test]
     fn the_slot_comes_from_the_usage_then_the_name() {

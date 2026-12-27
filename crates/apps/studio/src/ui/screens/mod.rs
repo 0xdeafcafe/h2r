@@ -26,6 +26,12 @@ mod hud;
 #[cfg(feature = "native")]
 mod game_content;
 pub(in crate::ui) mod game_type;
+#[cfg(feature = "native")]
+pub(in crate::ui) mod games;
+/// The browser reads one disc and converts none.
+#[cfg(not(feature = "native"))]
+#[path = "games/browser.rs"]
+mod games;
 mod guide;
 pub(in crate::ui) mod home;
 mod colour;
@@ -78,6 +84,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
     vec![
         Box::new(home::Home::default()),
         Box::new(guide::Guide::default()),
+        Box::new(games::Games::default()),
         Box::new(world::World::default()),
         Box::new(cinematic::Cinematic::default()),
         Box::new(shortcuts::Shortcuts::default()),
@@ -121,6 +128,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(world::World::default()),
         Box::new(home::Home::default()),
         Box::new(guide::Guide::default()),
+        Box::new(games::Games::default()),
         Box::new(shortcuts::Shortcuts::default()),
         Box::new(material::Material::default()),
         Box::new(model::Model::default()),

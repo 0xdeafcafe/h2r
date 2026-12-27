@@ -426,12 +426,27 @@ struct State {
     /// The number of the step that made this state
     /// ([`GeometrySession::step_serial`]).
     step: u64,
+    /// What that step did.
+    what: &'static str,
 }
 
 impl State {
     fn get(&self, t: Target) -> Option<&(Target, Arc<Mesh>, Arc<Vec<MeshOp>>)> {
         self.edits.iter().find(|e| e.0 == t)
     }
+}
+
+/// What the first of `ops` that changes a mesh does to it: a selection
+/// that leads an edit is not the edit.
+fn did<'a>(ops: impl Iterator<Item = &'a MeshOp>) -> &'static str {
+    let mut last = "change the mesh";
+    for op in ops {
+        last = op.does();
+        if !op.only_selects() {
+            break;
+        }
+    }
+    last
 }
 
 /// The open targets of one map, with undo.
@@ -872,7 +887,7 @@ impl GeometrySession {
             return Ok(false);
         }
         let before = self.state.clone();
-        self.record(before, None);
+        self.record(before, None, "use for lower LODs");
         if on {
             self.state.lower_lods.push(t);
         } else {
@@ -1135,7 +1150,7 @@ impl GeometrySession {
             return Ok(());
         }
         let before = self.state.clone();
-        self.record(before, None);
+        self.record(before, None, "replace the collision");
         for (t, ops, mesh) in staged {
             self.put_mesh(t, &ops, mesh);
         }
@@ -1146,7 +1161,7 @@ impl GeometrySession {
     /// `ops` run on a copy of an open target's mesh: the result and what
     /// the last op did, with the refusals that hold before any write.
     fn stage(&self, t: Target, ops: &[MeshOp]) -> Result<(Mesh, OpResult), Error> {
-        if ops.iter().any(|op| matches!(op, MeshOp::UvProject { .. } | MeshOp::UvPlace { .. } | MeshOp::UvTransform { .. } | MeshOp::UvPin { .. } | MeshOp::UvSelectIsland | MeshOp::UvUnwrap { .. })) {
+        if ops.iter().any(|op| matches!(op, MeshOp::UvProject { .. } | MeshOp::UvPlace { .. } | MeshOp::UvSeam { .. } | MeshOp::UvTransform { .. } | MeshOp::UvPin { .. } | MeshOp::UvSelectIsland | MeshOp::UvUnwrap { .. })) {
             let opened = self.find(t).ok_or_else(|| Error::NotOpen(t.id()))?;
             let section = match &opened.source {
                 Source::Structure { section, .. } => Some(section),
@@ -1247,7 +1262,7 @@ impl GeometrySession {
             })?
         };
         let before = self.state.clone();
-        self.record(before, merge);
+        self.record(before, merge, did(ops.iter()));
         self.put_mesh(t, ops, mesh);
         if let Some(change) = level {
             self.put_level(t.tag, change);
@@ -1318,7 +1333,7 @@ impl GeometrySession {
             }
         }
         let before = self.state.clone();
-        self.record(before, merge);
+        self.record(before, merge, did(staged.iter().flat_map(|(_, ops, ..)| ops.iter())));
         let mut out = Vec::with_capacity(staged.len());
         for (t, ops, mesh, last) in staged {
             self.put_mesh(t, ops, mesh);
@@ -1451,7 +1466,7 @@ impl GeometrySession {
             return false;
         }
         self.seal();
-        self.record(self.state.clone(), None);
+        self.record(self.state.clone(), None, if edit.is_some() { "add collision boxes" } else { "remove the collision boxes" });
         if let Some(edit) = edit {
             self.state.boxes.insert(tag, Arc::new(edit));
         } else {
@@ -1479,12 +1494,19 @@ impl GeometrySession {
 
     /// `before` as an undo step, or with `merge` as part of the last one
     /// that had it. The change itself follows.
-    fn record(&mut self, before: State, merge: Option<u64>) {
+    fn record(&mut self, before: State, merge: Option<u64>, what: &'static str) {
         match merge {
             Some(key) => self.undo.record_coalesced(before, key),
             None => self.undo.record(before),
         }
         self.state.step = self.steps.fetch_add(1, Ordering::Relaxed) + 1;
+        self.state.what = what;
+    }
+
+    /// The number of each step [`Self::undo`] (`undo`), or [`Self::redo`],
+    /// takes, the next one first, and what it did.
+    pub fn steps(&self, undo: bool) -> impl Iterator<Item = (u64, &'static str)> {
+        self.undo.changes(&self.state, undo).map(|(_, after)| (after.step, after.what))
     }
 
     /// End a run of merged steps. A drag on a cluster in step has its

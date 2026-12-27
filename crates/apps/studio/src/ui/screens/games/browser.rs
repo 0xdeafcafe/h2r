@@ -1,0 +1,184 @@
+//! Games in the browser (docs/apps/studio/design/games.md, "In the
+//! browser"): the one disc or folder that is open, its levels, and what is
+//! only in ick for the computer. A page reads the disc where it is and can
+//! keep no list of others.
+
+use super::home::{Maps, Pen, busy, reading};
+use crate::app::App;
+use crate::app::frame::plural;
+use crate::app::shell::{LinkPage, Page};
+use crate::app::shortcuts::Command;
+use crate::ui::kit::bar;
+use crate::ui::kit::button::{Button, Tone};
+use crate::ui::kit::feedback;
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::start::{self, INSET};
+use crate::ui::kit::things::{self, Columns, Dot, Thing};
+use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::shell::{Bars, Cx, Pane, Place, Screen, Status};
+use crate::web::start::Ask;
+
+/// Where ick for the computer is, and how it is built.
+const GET: &str = "github.com/0xdeafcafe/h2r";
+const DISC: (&str, &str) = ("Open a disc\u{2026}", "Picks a disc image of Halo 2: an .iso or .xiso");
+const FOLDER: (&str, &str) = ("Open a folder\u{2026}", "Picks a folder with the game's maps in it");
+
+const STAYS: [&str; 2] =
+    ["It is read where it is, a few kilobytes at a time. Nothing is uploaded.", "The browser asks again for the disc each time you come back. What you made stays."];
+
+/// What is done here, and what only ick for the computer does.
+const HERE: [(bool, &str); 4] =
+    [(true, "Open and change every Halo 2 level"), (true, "Save a changed copy of the level"), (false, "Play it"), (false, "Convert Halo and Halo 3")];
+
+#[derive(Default)]
+pub(in crate::ui::screens) struct Games {
+    maps: Maps,
+}
+
+impl Games {
+    /// The disc in the row of the list, and what the browser does not read.
+    fn list(&mut self, cx: &mut Cx<'_, '_>, pen: &mut Pen) {
+        let ui = cx.ui;
+        let name = cx.app.start.disc.as_ref().map(|d| d.name.clone());
+        let levels = cx.app.start.disc.as_ref().map_or(0, |d| d.maps.len());
+        let holds = format!("{}, ready", plural(levels, "level", "levels"));
+        let disc = name.as_deref().map(|name| Thing {
+            id: "games-disc",
+            icon: Icon::Disc,
+            tip: Tip::new(name, "The disc or folder that is open. Its levels are under it"),
+            place: "On this computer",
+            has: "",
+            dot: Dot::Good,
+            state: &holds,
+            size: "",
+            act: Some(("Open another", "Picks another disc image")),
+            off: busy(cx.app),
+        });
+        let other = Thing {
+            id: "games-others",
+            icon: Icon::Disc,
+            tip: Tip::new("A disc of Halo or Halo 3", "Its levels are converted once, which the browser can't do"),
+            place: "",
+            has: "",
+            dot: Dot::Waits,
+            state: "Needs ick on your computer to convert it",
+            size: "",
+            act: None,
+            off: None,
+        };
+        let rows: Vec<Thing<'_>> = disc.into_iter().chain([other]).collect();
+        let columns = Columns::of(ui, &rows, pen.w);
+        let mut another = false;
+        if rows.len() == 2 {
+            pen.put(ui, |w| things::group(ui, "Halo 2", "Opens as it is, straight from the disc", w));
+            another = pen.put(ui, |w| rows[0].show(ui, &columns, w, false, false).act);
+        }
+        pen.put(ui, |w| things::group(ui, "Halo and Halo 3", "", w));
+        pen.put(ui, |w| rows[rows.len() - 1].show(ui, &columns, w, false, false));
+        if another {
+            cx.app.start.ask(Ask::Disc);
+        }
+    }
+}
+
+impl Screen for Games {
+    fn id(&self) -> &'static str {
+        "games"
+    }
+
+    fn shows(&self, _app: &App, page: Page) -> bool {
+        page == Page::Link(LinkPage::Games)
+    }
+
+    fn document(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        let focused = cx.focused;
+        scroll(ui, "##games-list", cx.room, || {
+            let mut pen = Pen::here(ui);
+            let left = pen.x;
+            reading(ui, cx.app, &mut pen);
+            if cx.app.start.disc.is_some() {
+                self.list(cx, &mut pen);
+                self.maps.draw(ui, cx.app, &mut pen, focused);
+            } else {
+                const TALL: f32 = 220.0;
+                let foot = pen.y + TALL;
+                let words = ("No disc is open", "Open your Halo 2 disc or its folder, or drop it on the window. It stays on this computer.");
+                if pen.put(ui, |w| feedback::empty(ui, "games-none", Icon::Disc, words.0, words.1, Some(DISC), [w, TALL])) && busy(cx.app).is_none() {
+                    cx.app.start.ask(Ask::Disc);
+                }
+                pen.y = foot;
+                self.list(cx, &mut pen);
+            }
+            end_at(ui, [left, pen.y]);
+        });
+    }
+
+    fn panes(&self, _app: &App) -> Vec<Pane> {
+        vec![Pane::new("here", "In the browser", Icon::Info, Place::Right).size(size::RIGHT.0)]
+    }
+
+    fn starts_on(&self, place: Place) -> Option<&'static str> {
+        (place == Place::Right).then_some("here")
+    }
+
+    fn pane(&mut self, _id: &str, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        scroll(ui, "##games-here", cx.room, || {
+            let mut pen = Pen::here(ui);
+            let left = pen.x;
+            pen.put(ui, |w| start::section_note(ui, "Your disc stays here", "", w));
+            let mut inner = pen.inside(INSET);
+            inner.gap(space::EDGE);
+            for words in STAYS {
+                inner.tell(ui, t::TEXT, words);
+                inner.gap(space::WORD);
+            }
+            pen.y = inner.y;
+            pen.put(ui, |w| start::section_note(ui, "Here and in the app", "", w));
+            let mut inner = pen.inside(INSET);
+            inner.gap(space::ICON);
+            for (here, words) in HERE {
+                let words = if here { words.to_owned() } else { format!("{words}: in ick for the computer") };
+                inner.put(ui, |w| start::fact(ui, if here { Icon::Done } else { Icon::Remove }, &words, w));
+            }
+            inner.gap(space::WORD);
+            inner.tell(ui, t::DIM, &format!("ick for the computer, and how to build it, is at {GET}."));
+            end_at(ui, [left, inner.y + INSET]);
+        });
+    }
+
+    fn bars(&self, _app: &App) -> Bars {
+        Bars { tools: true, strip: false }
+    }
+
+    fn tools(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        let off = busy(cx.app);
+        let mut ask = None;
+        bar::tools(ui, "games-more", cx.room[0], 0.0, |end, _| {
+            if end != bar::End::Left {
+                return;
+            }
+            let disc = Button::new("games-disc-open", DISC.0, DISC.1).tone(Tone::Primary).key(Bound::Shell(Command::OpenSource)).off(off);
+            if bar::centred(ui, size::BUTTON, || disc.show(ui)) {
+                ask = Some(Ask::Disc);
+            }
+            bar::next(ui);
+            if bar::centred(ui, size::BUTTON, || Button::new("games-folder-open", FOLDER.0, FOLDER.1).off(off).show(ui)) {
+                ask = Some(Ask::Folder);
+            }
+        });
+        if let Some(ask) = ask {
+            cx.app.start.ask(ask);
+        }
+    }
+
+    fn status(&self, app: &App) -> Status {
+        let hint =
+            if app.start.disc.is_some() { "Pick a level, then press Return to open it." } else { "Open your Halo 2 disc or its folder, or drop it on the window." };
+        Status { hint: hint.to_owned(), cells: Vec::new() }
+    }
+}

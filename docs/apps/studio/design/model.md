@@ -140,7 +140,7 @@ picked or under the pointer in one of the three views is lit in all of them.
 
 ```
 +------------------------------------------------------------------------------+
-| Material  Wearing [Its pictures|Squares|Stretch]  Sheet [Colour|Bumps] [ ]   |
+| [Point|Edge|Face|Piece]  Material  Wearing [Its pictures|Squares|Stretch] .. |
 |                                     outline, every face, open, light (right) |
 +---------------------------+--------------------------------+-----------------+
 | the model, as it is worn  | the picture, solid, with the   | This piece      |
@@ -153,7 +153,10 @@ picked or under the pointer in one of the three views is lit in all of them.
 
 | To | Do |
 |---|---|
-| Pick a face, then its piece | Click it in any view, and again. Again goes to the next one there |
+| Say what a press picks | **Point**, **Edge**, **Face** or **Piece** on the bar, `Shift` with `1` to `4`. What is picked goes along |
+| Pick it | Click it in any view. Again goes to the next one there, and on **Face** to the whole piece first |
+| Pick more, or less | `Shift` and click, on a card too |
+| Pick what is in a box | Drag from beside it all, or `Shift` and drag from anywhere |
 | See who else wears a place | Point at it: the others are lit at half, dashed. **Pick both** picks them |
 | See how evenly it lies | Drag the line between **Stretch** and **Squares** |
 | Go through the pieces | `Tab`, or **Pieces**, a card for each |
@@ -164,14 +167,30 @@ picked or under the pointer in one of the three views is lit in all of them.
 
 | To change how it lies | Do |
 |---|---|
-| Move a piece | Drag it, or type **Across** and **Down**. Its edges come to whole pixels. `Shift` goes straight |
+| Move what is picked | Drag it, or type **Across** and **Down**. Its edges come to whole pixels. `Shift` goes straight. What is not picked yet is taken up by the drag |
 | Size it | Drag a corner of its box, or a side for one way. `Alt` lets a corner stretch |
 | Turn it | Drag beside a corner. `Shift` goes by 15 degrees |
-| **Mirror**, **Straighten** | Left to right; the least turn that lines its longest side up |
+| **Mirror**, **Straighten** | The whole piece, left to right; the least turn that lines the edge that is picked up, or else its longest side |
 | **Lay flat**, `U` | The picked faces again from the model, as sharp as the rest, cut where they bend past 66 degrees |
+| **Cut here**, `C` | Cuts the piece along the edges that are picked, or round the faces. Nothing moves: what is cut off is a piece of its own, and **Lay flat** opens a cut that goes only part of the way |
+| **Join**, `Shift+C` | The smaller piece comes to lie along the larger where they are one edge of the model, turned, sized and turned over as that needs. The edge it goes to is lit, dashed |
 | **Pack**, `P` | Every piece beside the others with 4 pixels between, smaller only when they must be. Those that share a place still do |
+| **Even out**, `E` | Gives what is picked, or every piece with nothing picked, the sharpness that is usual here, and packs them again. The new places show as outlines first: `E` or Return keeps them, Escape leaves them |
 | **Give this its own** | One of several on a place goes to where nothing lies. The pane says how much it needs and how much is free |
 
+- Points, edges and faces go alone, and the faces beside them stretch after
+  them (`app/model_view/laid/points.rs`). Corners in one place of the model and
+  of the picture are one point while they are of one piece, so a seam stays
+  one. One point is moved, and not turned or sized. **Mirror**,
+  **Straighten**, **Pack** and **Give this its own** take the whole piece.
+- A cut nothing was moved at has no place in the tags. The mesh flags it
+  (`edge_flags::SEAM`), so it is kept while the level is open and is gone once
+  the level is read again. One whose sides lie apart needs no flag.
+- An edge both sides of which are in one piece is joined halfway between them.
+  What a piece comes to lie on is not moved out of the way: **Pack** makes
+  room.
+- What is picked is found again by where it is once the model is drawn anew,
+  and on another picture of the material.
 - `G`, `R` and `S` move, turn and size what is picked with the pointer and no
   button held (`ui/screens/model/lay/hand.rs`, `Grab`). `X` or `Y` keeps it to
   a line and the same key frees it, a number is in dots, degrees clockwise or
@@ -237,7 +256,8 @@ picked or under the pointer in one of the three views is lit in all of them.
 
 The reading is `crates/apps/studio/src/app/model_view/laid.rs`, what is said
 of the pieces `app/model_view/laid/pieces.rs`, what a move is to their corners
-and where there is room `app/model_view/laid/held.rs`, the change of the
+and where there is room `app/model_view/laid/held.rs`, cuts and joins
+`app/model_view/laid/points/seams.rs`, the change of the
 meshes `app/model_view/wrap_edit.rs`, the bench
 `crates/apps/studio/src/ui/screens/model/lay.rs`.
 
@@ -312,6 +332,18 @@ of Undo.
 | T, ⇧T | What moves in its materials runs or stops, an eighth further. In Shape T alone |
 | F | Fits the part |
 | Z | The game's light, or plain colours |
+
+In Wrap:
+
+| Key | Does |
+|---|---|
+| ⇧1, ⇧2, ⇧3, ⇧4 | A press picks points, edges, faces, pieces |
+| Click, ⇧ click, drag, ⇧ drag | Pick, add or take away, pick in a box, add what is in it |
+| G, R, S | Move, turn, size with the pointer. X, Y keep it to a line |
+| U, P, E | Lay flat, pack, even out |
+| C, ⇧C | Cut along the edges that are picked, join them |
+| Tab, N, with ⇧ back | The next piece, the next thing wrong |
+| Q, V, ⇧V | The next look, the next picture, two at once |
 
 In Shape:
 

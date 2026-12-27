@@ -85,6 +85,29 @@ fn a_read_runs_again_when_its_bytes_are_here() {
     assert_eq!(read(), Some(Ok(bytes(4 * MIB)[4000..154_000].to_vec())), "what is kept is not asked for again");
 }
 
+/// A reader can tell zeroes from the disc's bytes while it runs.
+#[test]
+fn a_run_knows_that_it_lacks_bytes() {
+    let (worker, disc) = disc(4 * MIB, 4096, MIB);
+    let fs = fs(&disc);
+    let mut wait = Wait::default();
+    let lacked = std::cell::Cell::new(false);
+    let mut read = || {
+        disc.read(&mut wait, || {
+            part(&fs, "own.map", 0, 8).unwrap();
+            assert!(!disc.lacks(), "what was sent is here");
+            part(&fs, "own.map", MIB, 8).unwrap();
+            lacked.set(disc.lacks());
+        })
+    };
+    assert_eq!(read(), None);
+    assert!(lacked.get());
+    assert!(!disc.lacks(), "no read runs");
+    worker.serve(&disc);
+    assert_eq!(read(), Some(Ok(())));
+    assert!(!lacked.get());
+}
+
 /// Bytes that are not here give zeroes to the first run alone, so it goes on
 /// to the reader's other files and both come at once.
 #[test]

@@ -134,6 +134,7 @@ fn worked_on(ui: &Ui, over: &Over) {
     over.lines(&shape([0.7, 0.86], [0.07, 0.11]), t::BUMP_SKIN, false);
     over.boxed([0.02, 0.82], [0.1, 0.94]);
     over.dashed(&[[[0.02, 0.76], [0.1, 0.76]], [[0.1, 0.76], [0.1, 0.8]]], t::MARK);
+    over.dots(&[[0.02, 0.76], [0.1, 0.8]], t::MARK);
     over.measure(ui, [0.16, 0.92], [0.28, 0.9], "0.42 units");
 }
 
@@ -308,10 +309,12 @@ impl Boards {
     fn flat(&mut self, ui: &Ui, size: [f32; 2]) {
         let tip = Tip::new("Flat picture", "The wheel zooms on the pointer");
         let edges = [[[8.0, 8.0], [40.0, 8.0]], [[40.0, 8.0], [40.0, 24.0]], [[40.0, 24.0], [8.0, 24.0]], [[8.0, 24.0], [8.0, 8.0]]];
+        let (dots, one) = ([[48.0, 4.0], [58.0, 4.0], [58.0, 10.0]], [[48.0, 10.0]]);
         let sheet = Easel { id: "kit-flat", tip, picture: None, size: [64, 32], around: false, grid: Some(16.0) };
         let hit = sheet.show(ui, size, &mut self.flat, |hit| {
             let brush = Mark::Ring { at: if hit.touch.hovered { hit.at } else { [48.0, 16.0] }, across: 12.0, whole: 0.5 };
-            vec![Mark::Dashes(&edges), Mark::Corner { at: [8.0, 8.0], held: false }, brush]
+            let dots = [Mark::Dots { at: &dots, ink: t::LABEL, picked: false }, Mark::Dots { at: &one, ink: t::MARK, picked: true }];
+            [Mark::Dashes(&edges), Mark::Corner { at: [8.0, 8.0], held: false }, brush].into_iter().chain(dots).collect()
         });
         if hit.touch.pressed && !hit.moving {
             self.pixel = Some(hit.at);

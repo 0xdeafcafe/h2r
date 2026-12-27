@@ -63,7 +63,7 @@ Each kind of item has one place, and none is listed in two (a test in
 | Item | Place |
 |---|---|
 | Commands | the menus; the ones used all the time are on the toolbar too, as the same command |
-| Open maps and documents (a tag, a script, a package), and the link pages (Session, Rendering, Objects, Devices, Imports, VR, Captures, Packages, Strings, Fonts) | the document tabs: the link pages first, then the documents, each in open order |
+| Open maps and documents (a tag, a script, a package), and the link pages (Session, Rendering, Objects, Devices, Games, VR, Captures, Packages, Strings, Fonts) | the document tabs: the link pages first, then the documents, each in open order, until a tab is dragged to another place |
 | Documents that do not fit | the list at the end of the tabs, which names every open one; no tab is drawn past the window's edge |
 | Where you have been | the list beside **Back** ([The chain](#the-chain)) |
 | Work running, a device build among it | the status bar |
@@ -167,7 +167,7 @@ catalogue ──► the window's menus, and the system's on macOS
 | Menu | Holds |
 |---|---|
 | The product's (macOS only) | About, Hide, Hide Others, Show All, Quit. In the window About is in Help and Quit in File |
-| File | New ▸ (scenario, scenario from mesh, picture), Open ▸ (disc or map, maps folder, package), Games, Imports..., Save, Save all, Close scenario, Import ▸, Export ▸ |
+| File | New ▸ (scenario, scenario from mesh, picture), Open ▸ (disc or map, maps folder, package), Games, Save, Save all, Close scenario, Import ▸, Export ▸ |
 | Edit | Undo, Redo, Cut, Copy, Paste, Duplicate, Delete, Snap to ground, Command pane..., the two write rules. Edit follows the panel with the keys |
 | View | Back, Forward, Home (Cmd+1), World, Frame scenario, Frame selection, Snapping ▸, Halo 1 overlay, Sky and air, Review, Chat, Layout ▸ (Fold the panes away (F11), Lock layout, Side panel, Side panel on the other edge, Reset layout), Panels ▸ (the side panel's) |
 | Level | Scenarios (⇧⌘O), Scripts (⌥⌘S), Cinematics (⌥⌘C), Lightmaps (⌥⌘L), Forge (⇧F), Block-out (⇧B), then the World's tools as its strip has them: Select (Q), Move (G), Rotate (R), Size (S), Along its own axes (⌥X); Place (A), Path (P), Volume (V); Ground (T), Paint (B), Water (W), Sky and air (K), Light (L). A tool's row takes it in hand and brings World forward. Then Change colours together (⌥⌘R), Level picture (⌥⌘I), the level's colours and pictures ([colour.md](design/colour.md#change-many)) |
@@ -241,8 +241,7 @@ package or a file brings it in front of Home.
 | Scripts, Cinematics | `scripts:<map>`, `cinematics:<map>` (`scripts`, `cinematics` for the open level) | their own screens (`ui::screens::script`, `ui::screens::cinematic`). They are the open level's: another level's key is refused. Each has a tab from the first time it is opened until it is closed or its level is (`Tabs::level`, `App::close_level_page`) |
 | Session, Rendering, Objects | `session`, `rendering`, `objects` | one screen and one tab, opened at that part: [the running game](design/running-game.md) |
 | Devices | `devices` | its own screen (`page:devices`): [Devices](design/devices.md) |
-| Games | `games` | its own page (`page:games`): the disc folder's sources by game and the package lists, a source list beside the picked source ([home.md](home.md#the-games-page)) |
-| Imports | `imports` | its own page (`page:imports`): the Halo 1, Halo 3 and Campaign Evolved conversions, the maps on the left and the picked map beside them ([imports.md](imports.md)) |
+| Games | `games` | its own screen (`page:games`): every disc and folder of maps, what is converted, and what failed ([Games](design/games.md)). `imports` names it too |
 | Bots and training | `training` | its own page (`page:training`): [a clanker's training](design/training.md), and the open level's matches and superbounces |
 | Pose | `pose` | its own page (`page:pose`): the [Rig](design/rig.md) screen |
 | Make, History, Clouds, Keyboard shortcuts, New picture, Generate lightmaps, Component kit | `make`, `history`, `clouds`, `shortcuts`, `new-asset`, `generate-lightmaps`, `kit` | its own page (`page:<key>`): the tool, under its page header ([Tool pages](#tool-pages)) |
@@ -257,7 +256,7 @@ package or a file brings it in front of Home.
 
 **Link pages.** A link page is a page a chain link opens with no document
 tab of its own (`LinkPage`): `game:vr`, `game:session`, `game:rendering`,
-`game:objects`, `devices:builds`, `imports:Imports`, `films:`/`film:`/`shot:`,
+`game:objects`, `devices:builds`, `films:`/`film:`/`shot:`,
 `pkg:`, `text:`, `font:`, `pose:`, which the menus, `pose.open` and
 `shell.open` open, and the tools' `tool:<key>`. The inspector shows a game face
 (`game:face/...`) on the Bench of the page in front.
@@ -271,7 +270,7 @@ was in front, Studio shows the front document, then the newest remaining
 link page, then Home (`App::close_link_page`). Closing the last tag or
 tool tab with no level open also returns to Home.
 
-Link pages draw outside the dock. The Inspect pages, Devices, Imports,
+Link pages draw outside the dock. The Inspect pages, Devices, Games,
 Pose, Extract and the tool pages draw their own page. The others use
 the full-width Bench.
 
@@ -287,7 +286,7 @@ of each page; opening one that is open brings it forward.
 | Tag > UI screens | `ui` | no screen: the tab shows all of them ([design/ui-screens.md](design/ui-screens.md)) and stays until it is closed |
 | Tag > HUD | `hud` | no HUD: the tab opens empty (`Tabs::hold`) and stays until it is closed |
 | Tools > Devices | `devices` | no device: the page says what is missing |
-| File > Imports... | `imports` | no disc folder or store: its list says the folder and the store hold no maps |
+| File > Sources > Games | `games` | no disc folder or store: it asks for the Halo 2 disc |
 | Animate > Pose | `pose` | with no map the page offers **Open Home**, with no character the list of them (`ui::screens::rig`) |
 | Tag > Extract | `extract` | no map in front: the page says so and has the button that goes to Home |
 | Tag > Library | `tags` | shows the [Library](#the-library) beside the page in front and focuses its search. Indexing or empty, the Library says so |
@@ -987,6 +986,7 @@ A document tab's right-click menu opens under the tab
 | History | **Reopen closed tab** ⇧⌘T: the tag tab closed last (`App::reopen_closed`) |
 | Tag | **Copy path** (`path.group`), **Show in the Library** |
 | Keep | **Pin** keeps a preview tab; **Unpin** lets the next preview replace it (`App::unpin_doc`) |
+| Place | **Move left**, **Move right**: as a drag along the strip does (`App::move_tab`). Start and the level stay first. A tab opened later goes last |
 
 The Window menu has **Close others** and **Reopen closed tab** with the same
 keys.

@@ -6,11 +6,11 @@ use content::campaign_list::{GAMES, LevelInfo, MAX_LEVELS};
 use dear_imgui_rs::{Key, MouseButton, TextureId, Ui};
 
 use super::{many, send};
-use crate::app::game_setup::campaign::{CampaignEdit, LevelState, Pickable, mission_state, mission_taken};
+use crate::app::Action;
 use crate::app::game_setup::SetupAction;
+use crate::app::game_setup::campaign::{CampaignEdit, LevelState, Pickable, mission_state, mission_taken};
 use crate::app::panel_state::Fix;
 use crate::app::shell::LinkPage;
-use crate::app::Action;
 use crate::ui::kit::card::{CARD, Card, PICTURE_ROW};
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::feedback::{self, Level};
@@ -62,11 +62,11 @@ pub(super) fn state_word(state: &LevelState) -> Option<&'static str> {
 pub(super) enum Source {
     Disc,
     Folder,
-    Imports,
+    Games,
 }
 
 impl Source {
-    const ALL: [Source; 3] = [Source::Disc, Source::Folder, Source::Imports];
+    const ALL: [Source; 3] = [Source::Disc, Source::Folder, Source::Games];
 
     /// Its key, its words, the line under them, what a press does and its
     /// icon.
@@ -74,19 +74,19 @@ impl Source {
         match self {
             Source::Disc => ("disc", "A disc or a map\u{2026}", "Halo 2's own", "Opens a file dialog for a disc image or a map", Icon::Disc),
             Source::Folder => ("folder", "A folder\u{2026}", "of maps", "Opens a file dialog for a folder of maps", Icon::FolderOpen),
-            Source::Imports => ("imports", "Imports", "Halo 1 and Halo 3", "Opens the page that brings in the maps of other games", Icon::Download),
+            Source::Games => ("games", "Games", "Halo and Halo 3", "Opens the page that converts the levels of other games", Icon::Download),
         }
     }
 
     pub(super) fn off(self, dialogs: bool) -> Option<&'static str> {
-        (self != Source::Imports && !dialogs).then_some("File pickers open in the window only")
+        (self != Source::Games && !dialogs).then_some(crate::ui::file_dialog::NO_WINDOW)
     }
 
     pub(super) fn go(self, cx: &mut Cx<'_, '_>) {
         match self {
             Source::Disc => crate::ui::states::press_fix(Fix::OpenSource),
             Source::Folder => crate::ui::states::press_fix(Fix::OpenFolder),
-            Source::Imports => cx.actions.push(Action::OpenPage(LinkPage::Imports.key().into())),
+            Source::Games => cx.actions.push(Action::OpenPage(LinkPage::Games.key().into())),
         }
     }
 }
@@ -217,13 +217,7 @@ impl Missions {
         if on.hovered && ui.is_mouse_double_clicked(MouseButton::Left) && word.is_none() && !cx.app.campaign_mission_open(&m.map) {
             send(cx, SetupAction::PlayMission(n));
         }
-        drag::carry(ui, &on, || Carried {
-            what: Cargo::Entry { of: ROWS.into(), key: n.to_string() },
-            name: m.name.clone(),
-            icon: Icon::Level,
-            picture,
-            count: 1,
-        });
+        drag::carry(ui, &on, || Carried { what: Cargo::Entry { of: ROWS.into(), key: n.to_string() }, name: m.name.clone(), icon: Icon::Level, picture, count: 1 });
         if let Some(_menu) = menu::context(ui, &id, &on) {
             self.menu(cx, n);
         }
@@ -284,11 +278,8 @@ pub(super) fn add_list(cx: &mut Cx<'_, '_>, levels: &[Pickable], typed: &mut Str
         return;
     }
     let enter = find(ui, typed);
-    let found: Vec<(&str, Vec<&Pickable>)> = GAMES
-        .iter()
-        .map(|game| (*game, levels.iter().filter(|l| l.game == *game && has(l, typed)).collect::<Vec<_>>()))
-        .filter(|(_, of)| !of.is_empty())
-        .collect();
+    let found: Vec<(&str, Vec<&Pickable>)> =
+        GAMES.iter().map(|game| (*game, levels.iter().filter(|l| l.game == *game && has(l, typed)).collect::<Vec<_>>())).filter(|(_, of)| !of.is_empty()).collect();
     let count: usize = found.iter().map(|(_, of)| of.len()).sum();
     let free = |l: &Pickable| !mission_taken(&missions, &l.map);
     let first = found.iter().flat_map(|(_, of)| of).find(|l| free(l)).map(|l| (l.game.clone(), l.map.clone()));

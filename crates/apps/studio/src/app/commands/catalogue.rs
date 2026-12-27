@@ -437,8 +437,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("open-source", M::File, "Open", i::FOLDER_OPEN, "Open disc or map...", "Open a disc image or a .map file", R::Window(W::OpenSource)).key(K::OpenSource),
     def("open-folder", M::File, "Open", i::FOLDER, "Open maps folder...", "Open a folder of .map files", R::Window(W::OpenFolder)),
     def("open-package", M::File, "Open", i::PACKAGE_OPEN, "Open package...", "A local package, or one made for the open scenario", R::Window(W::OpenPackage)),
-    def("games", M::File, "Sources", i::DISC, "Games", "The discs and games in your disc folder", R::Row(Row::Games)),
-    def("imports", M::File, "Sources", i::DRIVE, "Imports...", "Halo 1, 3 and Evolved conversions and gaps", R::Page("imports")),
+    def("games", M::File, "Sources", i::DISC, "Games", "Your discs and folders of maps, and what opens from them", R::Row(Row::Games)),
     def("save", M::File, "Save", i::SAVE, "Save", "Save the document in front", R::Command(MenuCommand::Save)).key(K::Save),
     def("save-all", M::File, "Save", i::SAVE, "Save all", "Save every document with unsaved work", R::Act(save_all)).key(K::Row("save-all")).when(unsaved),
     def("close-scenario", M::File, "Save", i::CLOSE, "Close scenario", "Close the open scenario, asking about its edits", R::Window(W::CloseScenario)),
@@ -588,6 +587,8 @@ pub(crate) const RENAMED: &[(&str, &str)] = &[
     // Game variants and Clips only led into Game types and Captures.
     ("game-variants", "game-content"),
     ("clips", "films"),
+    // The conversions are on the page of the games they are of.
+    ("imports", "games"),
     // One pane goes to things and runs commands.
     ("quick-open", "command-bar"),
 ];
@@ -829,7 +830,7 @@ mod tests {
         assert_eq!(ids(Menu::Tools), ["check", "device-builds", "account", "training", "kit"]);
         let group = |menu: Menu, name: &str| groups(menu).into_iter().find(|g| g.0 == name).map(|g| g.1);
         assert_eq!(group(Menu::Game, "Inspect").unwrap(), ["engine-session", "engine-rendering", "engine-objects", "engine-physics", "profiler", "engine-vr"]);
-        assert_eq!(group(Menu::File, "Sources").unwrap(), ["games", "imports"]);
+        assert_eq!(group(Menu::File, "Sources").unwrap(), ["games"]);
         assert_eq!(group(Menu::Level, "Level").unwrap(), ["maps", "scripts", "cinematics", "lightmaps", "level-colours", "level-picture", "forge", "block-out"]);
         // Every tool of the strip that has a key is a row with that key, and
         // every row of the menu has one.

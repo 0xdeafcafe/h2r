@@ -25,8 +25,8 @@ pub const TOOLS_ROW: &str = "Scripts, Playlists, UI Screens, Textures, Modeling 
 pub const GATED: &[Gated] = &[
     Gated {
         name: "The level's art as the game draws it",
-        why: "its materials are programs the page does not compile, and its own sky, objects, decals and plants are drawn by the game's renderer",
-        instead: "the level's surfaces by their textures and their baked light, with its placements as marks",
+        why: "the live light is the game's world, which the page does not read",
+        instead: "the level's materials in their baked light as far as 128 MiB go, and its base maps for the rest, with its sky, fog, decals and plants, the models of its placements as far as 96 MiB go, and marks for the rest",
     },
     Gated {
         name: "A picture and an animation on their own pages",
@@ -87,11 +87,6 @@ pub const GATED: &[Gated] = &[
         name: "A package built, shared or played, and projects",
         why: "a build reads the whole disc, Live is reached from h2studio, and a project is a folder on the computer",
         instead: "the package's page and Tools > Changes make it and export it, and h2studio opens the file",
-    },
-    Gated {
-        name: "A value for one level alone",
-        why: "it is kept in a package, and a tag's edits here go into the copy of the map",
-        instead: "an edit changes the tag wherever the map uses it",
     },
     Gated {
         name: "Saving over the source",

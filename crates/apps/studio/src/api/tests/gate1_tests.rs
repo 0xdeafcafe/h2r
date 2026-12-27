@@ -273,7 +273,7 @@ fn home_reports_the_actions_shown_for_current_problems() {
     let read = call(&mut api, &mut app, m::GET_STARTED_READ, json!({}));
     assert_eq!(read["attention"], json!([{
         "message": "Halo 3 disc: 3 maps could not be converted",
-        "action": "Open Imports",
+        "action": "Show it",
     }]));
     assert!(app.home_front(), "reading the repairs opens no page");
 }

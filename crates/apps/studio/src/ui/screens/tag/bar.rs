@@ -154,7 +154,11 @@ pub(in crate::ui::screens) fn whole(cx: &mut Cx<'_, '_>, link: &Link, id: Option
     #[cfg(not(feature = "native"))]
     if let Some(_list) = menu::popup(ui, MORE_LIST) {
         shown_as(ui, cx.app, link);
-        super::browser::whole(ui, cx.app, link, entry.as_ref(), cx.actions);
+        let unsaved = match &entry {
+            Some(t) if t.access == Access::Edit => Some(crate::ui::tags::changes::unsaved(cx.app, &mut cx.studio.tags.changes, t.id)),
+            _ => None,
+        };
+        super::browser::whole(ui, cx.app, link, entry.as_ref(), unsaved, cx.actions);
     }
     #[cfg(feature = "native")]
     if let Some(_list) = menu::popup(ui, MORE_LIST) {
@@ -231,8 +235,6 @@ pub(in crate::ui::screens) fn reach(ui: &Ui, app: &mut App, st: &mut TagsUi, id:
         Access::Edit if level.is_none() => Some("Open a level to keep an edit to it alone"),
         Access::Edit => None,
     };
-    #[cfg(not(feature = "native"))]
-    let off = off.or(Some("Not in the browser: an edit for one level alone is kept in a package. The copy you save here is the open map with every edit in it"));
     let tip = Tip::new(REACH_WORDS, "Which levels the edits you save to this tag change");
     let picked = Combo::new("tag-reach", tip, options[on], width)
         .bar()
@@ -240,7 +242,6 @@ pub(in crate::ui::screens) fn reach(ui: &Ui, app: &mut App, st: &mut TagsUi, id:
         .change(if only { Change::Level } else { Change::None })
         .off(off)
         .choose(ui, &options, on);
-    #[cfg_attr(not(feature = "native"), allow(unused_variables))]
     let (reach, to) = match (picked, level) {
         (Some(0), _) => (Reach::Everywhere, Scope::Everywhere),
         (Some(_), Some(map)) => (Reach::Level, Scope::Level(map)),
@@ -249,7 +250,6 @@ pub(in crate::ui::screens) fn reach(ui: &Ui, app: &mut App, st: &mut TagsUi, id:
     if let Err(why) = app.set_reach(reach) {
         st.panel.problem = Some(why);
     }
-    #[cfg(feature = "native")]
     if to != scope {
         st.set_scope(app, &key, to);
     }

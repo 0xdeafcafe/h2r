@@ -79,7 +79,7 @@ there is a tree and none yet; a finished extraction starts it again.
 
 ## The disc folder
 
-What the Games page shows ([home.md](../home.md)): the disc folder's
+What the [Games](../design/games.md) page reads: the disc folder's
 sources by content, using the [shared import snapshot](../../cli/import.md#discovery-and-execution).
 The code is `api/content.rs` over `app/content_sources.rs` and `app/content_library.rs`; the tests are
 `api/tests/content_tests.rs`.
@@ -87,7 +87,7 @@ The code is `api/content.rs` over `app/content_sources.rs` and `app/content_libr
 | Method | Params | Answers |
 |---|---|---|
 | `content.sources` | `{folder?, wait?}` | `folder`, `scanning` (true until the first look lands), `fingerprint` (`Scan::fingerprint`, 16 hex), `sources` and `unknown` (`{path, reason}` for each `.iso` and `.map` no kind matched), and `last_install` (`{source, ok, error}`). Each source: `id`, `kind` (`halo2`, `mappack`, `dlc`, `halo2-vista`, `halo1-xbox`, `halo1-pc`, `ce`, `halo3`, `halo3-dlc`), `label`, `game`, `path`, `bytes`, `maps` (lower-case stems), `state` (`new`, `stale`, `probe_failed`, `installed`, `installing`, `unsupported`), `opens` and `why_not` (whether Studio opens its maps), and while it installs `job` and `progress` (`{done, total, line}`). `folder` looks in another folder from now on; `wait` holds the call up to 10 s for the first look |
-| `content.list` | `{section?, query?, wait?}` | The Games page's package lists ([home.md](../home.md#the-games-page), `app/content_library.rs`): `sections` (`{section, label, count}` for `my`, `official` and `downloaded`, each counting the cards `query` keeps) and `items`, the cards of `section` (every tab's when absent). Each card: `id`, `section`, `title`, `kind` (`Map`, `Package`, `Content package`, `Game type script`, `Converted Halo 1 map`), `game`, `mode`, `source` (the chip: `Halo 2 disc`, `ick`, `Edit target`, `Converted`, `Mod package`, `Opened file`), `detail`, `description`, `picture` (whether it has one), `modified` (Unix seconds or `null`), `opens` and `why_not`. `query` keeps the cards holding every word of it; `wait` holds the call up to 10 s for the first look at the disc folder. A `section` that is none of the three is `INVALID_PARAMS` |
+| `content.list` | `{section?, query?, wait?}` | The package lists (`app/content_library.rs`): `sections` (`{section, label, count}` for `my`, `official` and `downloaded`, each counting the cards `query` keeps) and `items`, the cards of `section` (every tab's when absent). Each card: `id`, `section`, `title`, `kind` (`Map`, `Package`, `Content package`, `Game type script`, `Converted Halo 1 map`), `game`, `mode`, `source` (the chip: `Halo 2 disc`, `ick`, `Edit target`, `Converted`, `Mod package`, `Opened file`), `detail`, `description`, `picture` (whether it has one), `modified` (Unix seconds or `null`), `opens` and `why_not`. `query` keeps the cards holding every word of it; `wait` holds the call up to 10 s for the first look at the disc folder. A `section` that is none of the three is `INVALID_PARAMS` |
 | `content.install` | `{source}` | `{job, source}`: the background job `install-content` started (`job.log` has its lines). `source` is an `id`, or a kind when the folder holds one source of it. `REFUSED` while another install runs, for an unsupported source, for one installed and up to date, or for one the folder does not hold |
 
 The folder is the one `H2_DISC` names (its folder when it names a file),
@@ -252,20 +252,34 @@ Status reports `id` (zero before the first job), `target`, `action`,
 States are `idle`, `running`, `cancelling`, `succeeded`, `failed` and
 `cancelled`. Closing the panel keeps the job running.
 
+## Games
+
+What the [Games](../design/games.md) page lists, and what it does with one. The
+code is `api/games.rs` over `app/games.rs`. Each answers the list as it is after
+the call.
+
+| Method | Params | Does |
+|---|---|---|
+| `games.list` | none | `{games, picked, adding, waiting, taken_off, said}`. Each game: `id`, `game`, `kind`, `name`, `path`, `bytes`, `state` (`ready`, `in_game`, `new`, `part`, `converting`, `next`, `older`, `failed`, `stopped`, `unchecked`, `gone`, `kept`, `unread` or `missing`), what it `says`, what it needs `next`, `needs_you`, and `levels` (`{map, title, group, state, left_out, why}`). `waiting` are those converted after the one that runs, `adding` is the place being looked in, `said` is what came of the last thing asked |
+| `games.add` | `{path?, put_back?}` | Adds the disc image, the folder or the map file at `path`, or lists again what was taken off. Nothing is copied. It is looked at in the background. `REFUSED` for a path with nothing at it |
+| `games.take_off` | `{id}` | Takes a game off the list. Its disc, its converted levels and the packages stay. `REFUSED` while it is converted, and for one that is only open or only kept. |
+| `games.convert` | `{id, force?}` | Converts a game, or with `force` all of it again. While another is converted it waits its turn. `REFUSED` for a game that needs no conversion |
+| `games.leave_alone` | `{game, map, back?}` | Leaves a level that failed out of what needs somebody, or counts it again |
+
 ## Imports
 
-What File > Imports shows ([imports.md](../imports.md)): the Halo 1 and
+What was converted ([imports.md](../imports.md)): the Halo 1 and
 Halo 3 maps of the disc folder and the tag store, each with its conversion
 state and gaps, read from the store's files. The code is `api/imports.rs`
 over `app/imports.rs`; the tests are `api/tests/imports_tests.rs`.
 
 | Method | Params | Answers |
 |---|---|---|
-| `imports.list` | `{game?, state?, query?, all?, refresh?}` | `open`, `folder`, `converting` (`{source, job, done, total, line}` while an install runs), `last_install` and `games`: each `{game: halo1\|halo3\|campaign-evolved, label, converter, last_import_ms, log, counts: {converted, converting, failed, stale, not_converted, with_gaps, gaps: {errors, refused, left_out}}, sources: [{id, kind, label, state, install, maps, converted, job, progress}], maps: [{game, map, title, group, state, source, kind, gaps, errors, error_count, losses, loss_count, refused, error, gap_groups: [{kind, severity, count}]}]}`. A map's `state` is `converted`, `converting`, `failed`, `stale` or `not_converted`; as a filter it also takes `problem` (not converted, failed, out of date, or with errors or refused tags: a map that only left things out is not one). `title` is the game's name of the map, `group` is `campaign`, `multiplayer` or `other`. One source per kind: its `state` is from what the store holds (`converted` all of its `maps`, `partial`, `stale`, `converting`, `not_converted`; `converted` counts them), `install` is the installer's own state (`new`, `stale`, `probe_failed`, `installed`, `installing`). `open` is whether the Imports page is in front. `errors` and `losses` list the first 8, all with `all`; `gap_groups` counts them by tag kind (`severity`: `error` or `left_out`). `refresh` reads the files again at once (otherwise a read within 2 s stands) |
+| `imports.list` | `{game?, state?, query?, all?, refresh?}` | `open`, `folder`, `converting` (`{source, job, done, total, line}` while an install runs), `last_install` and `games`: each `{game: halo1\|halo3\|campaign-evolved, label, converter, last_import_ms, log, counts: {converted, converting, failed, stale, not_converted, with_gaps, gaps: {errors, refused, left_out}}, sources: [{id, kind, label, state, install, maps, converted, job, progress}], maps: [{game, map, title, group, state, source, kind, gaps, errors, error_count, losses, loss_count, refused, error, gap_groups: [{kind, severity, count}]}]}`. A map's `state` is `converted`, `converting`, `failed`, `stale` or `not_converted`; as a filter it also takes `problem` (not converted, failed, out of date, or with errors or refused tags: a map that only left things out is not one). `title` is the game's name of the map, `group` is `campaign`, `multiplayer` or `other`. One source per kind: its `state` is from what the store holds (`converted` all of its `maps`, `partial`, `stale`, `converting`, `not_converted`; `converted` counts them), `install` is the installer's own state (`new`, `stale`, `probe_failed`, `installed`, `installing`). `open` is whether the Games page is in front. `errors` and `losses` list the first 8, all with `all`; `gap_groups` counts them by tag kind (`severity`: `error` or `left_out`). `refresh` reads the files again at once (otherwise a read within 2 s stands) |
 | `imports.log` | `{game, map?, lines?}` | `{game, path, exists, map, lines, total}`: the last `lines` (default 200) of `<data>/tags/<game>/import.log`, or the lines under the map's `== <stem> ==`; `exists: false` when no conversion has run |
 | `imports.convert` | `{game, map?, source?, force?}` | `{job, source, game, force}`: the background job `install-content` over the source that holds `map`, or `source` (an id or a kind), else the game's first source not up to date; `force` converts every unit again. `REFUSED` while another install runs, for a source up to date without `force`, for a game the folder holds no source of |
 | `imports.open` | `{game, map}` | `{opened, game}`: opens a converted map from the tag store. Only conversion needs the original source. `REFUSED` for a map not converted, failed or unknown |
-| `imports.view` | `{open?, game?, problems?, query?, map?, log?}` | the Imports page's state `{open, game, problems, query, map, mode}` (`open`: it is the page in front; `mode`: `overview`, `map` or `log`, what the pane beside the list shows): `open: true` brings the page to the front, opening it in the strip the first time (Home gives way), `open: false` closes it; `log: true` opens the selected map's last conversion log beside the list, in place of its gaps. The page is `shell.open {page: "imports"}` too (body `page:imports`) |
+| `imports.view` | `{open?, game?, problems?, query?, map?, log?}` | the Games page's state `{open, game, problems, query, map, mode}` (`open`: it is the page in front; `mode`: `overview`, `map` or `log`, a game, one of its levels or the log): `open: true` brings the page to the front, opening it in the strip the first time, `open: false` closes it; `game` picks the first of that game's discs and folders, `problems: true` lists only the games that need something, and `log: true` brings the last conversion's log to the front. The page is `shell.open {page: "games"}` too (body `page:games`) |
 
 ## The graph
 
@@ -368,7 +382,7 @@ opens, closes, sizes or scopes the Library, docks a pane at the foot or puts it 
 |---|---|
 | `library` | `{open?, width?, scope?}`: `open` opens or closes the pane on the page in front, `width` is a positive number of points (`null` gives its usual one), `scope` is `scenario` (`REFUSED` with no level open), `all`, `changed` (the tags edited here or supplied by a package) or `favourites`. `home` is refused: the Library is a pane |
 | `level_tab` | The tool's id or its label: `outliner`, `environment`, `geometry`, `playtest`, `scripts`, `cinematics`. `tags` is refused: the scenario's tags are `library.scope`. Choosing a tool requires an open level and brings its page forward. A tag type is not a tool: a bitmap, model, animation or HUD tag opens with `chain.open` or `shell.open` |
-| `drawer` | `console`, `problems`, `jobs`, `patches` (Changes) or `review` docks that pane at the foot of the page in front. An empty string puts them away. `imports` is refused: Imports is a page (`imports.view`) |
+| `drawer` | `console`, `problems`, `jobs`, `patches` (Changes) or `review` docks that pane at the foot of the page in front. An empty string puts them away. `imports` is refused: the conversions are on the Games page (`imports.view`) |
 
 Game types are not a tool: their editors open from the bar's **Game
 types** menu. `chain.open` of the scenario with the lens `light`,
@@ -458,7 +472,7 @@ no presets. Both methods are `api/layout.rs`.
 
 The panel ids are `world`, `library` (the Library pane; `tags-home`, `repository`, `scenario-tags` and `map-tags` name it too), `inspector`, `outliner`,
 `environment`, `geometry`, `encounters`, `firefight`,
-`siege`, `playtest`, `scripts`, `cinematics`, `console`, `problems`, `jobs`, `patches` and `review`. Imports is a page of the strip, not a panel ([imports.md](../imports.md)).
+`siege`, `playtest`, `scripts`, `cinematics`, `console`, `problems`, `jobs`, `patches` and `review`. The conversions are on the [Games](../design/games.md) page, not in a panel.
 
 `layout.set {panes?, pane_sizes?, put_away?, library_open?, library_width?, side?, side_open?, side_width?, drawer?, drawer_height?, world_mode?, world_beside?}`
 changes the layout and answers `layout.get`:

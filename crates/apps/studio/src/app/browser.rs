@@ -63,6 +63,7 @@ mod desk;
 mod editing;
 pub(crate) mod edited_map;
 pub mod edit_lines;
+pub mod edit_target;
 pub mod effect_edit;
 pub mod encounters;
 pub mod encounters_live;
@@ -94,10 +95,7 @@ pub mod interact;
 pub mod kinds;
 pub mod level_fog;
 pub mod level_tab;
-pub mod level_values {
-    mod words;
-    pub use words::{FieldValues, ListLevel, Reach, Stamp, from_word, label, word};
-}
+pub mod level_values;
 /// Which map a level's light is kept for.
 pub mod light_sets {
     mod of_map;
@@ -108,6 +106,7 @@ pub mod light_inspect;
 pub mod lighting;
 pub mod live;
 pub mod log;
+mod kept_geometry;
 mod map_facts;
 /// A package's own picture.
 pub mod map_cards {
@@ -142,7 +141,7 @@ pub mod package_doc {
     pub use load_set::{TARGET_FILE, edit_target, enable, order, target};
     pub use manifest::{item_add, item_remove, item_set, picture, picture_of, restore_file, set};
     pub(super) use manifest::{item_add_as, item_remove_as, manifest_of, restore_manifest};
-    pub use map_patch::{kept_map_patch, put_map_patch};
+    pub use map_patch::{kept_map_patches, put_map_patch};
     pub use patches_file::{put_patches, read_patches};
     pub(super) use read::edits_of;
     pub use read::{check, check_with, list, read, read_with};
@@ -181,6 +180,7 @@ pub mod structure {
 }
 pub mod tag_api;
 pub mod tag_changes;
+pub mod tag_checkpoint;
 pub mod tag_doc;
 pub(crate) mod tag_raw;
 pub mod tag_record;
@@ -208,14 +208,6 @@ pub(crate) mod word_match;
 pub mod working_package;
 pub mod world_tool;
 
-/// Which of the open map's documents an edit is of, and the package saves go
-/// to.
-pub mod edit_target {
-    pub use super::slug::slug_of;
-    pub use super::tag_run::TagsOf;
-    pub use super::working_package::{EditChoice, NewPackage, Picker, new_package};
-}
-
 /// The window's pages, by the native build's names.
 pub mod shell {
     pub(crate) mod page;
@@ -237,6 +229,10 @@ mod flocks;
 mod geometry_page;
 #[path = "browser/level_art.rs"]
 mod level_art;
+#[path = "browser/level_objects.rs"]
+mod level_objects;
+#[path = "browser/level_scenery.rs"]
+pub(crate) mod level_scenery;
 #[path = "browser/links.rs"]
 pub mod links;
 #[path = "browser/materials.rs"]
@@ -251,8 +247,6 @@ mod pages;
 pub mod pending_edits;
 #[path = "browser/game_type.rs"]
 mod script_page;
-#[path = "browser/patch_lines.rs"]
-mod patch_lines;
 #[path = "browser/played.rs"]
 mod played;
 #[path = "browser/side_reads.rs"]
@@ -368,6 +362,8 @@ pub enum Action {
     PinDoc(Doc, bool),
     CloseBatch(Option<Doc>, shell::CloseBatch),
     ReopenClosed,
+    /// Save what is changed of the tags into the package saves go to.
+    Save,
     /// Save every open edit.
     SaveAll,
     /// The answer to the package picker.
@@ -457,6 +453,10 @@ pub struct App {
     structures: structures::Structures,
     /// How far the level's own surfaces are read for its picture.
     level_art: level_art::LevelArt,
+    /// How far its objects are.
+    level_objects: level_objects::LevelObjects,
+    /// How far its sky, fog, decals and plants are.
+    level_scenery: level_scenery::LevelScenery,
     /// Event.
     pub events: EventsTool,
     /// The game type script, which holds the events.
@@ -481,8 +481,8 @@ pub struct App {
     pub tag_views: tag_view::TagViews,
     /// The tag form's settings.
     pub tag_fields: crate::fields::Settings,
-    /// What the edits of the tags left to say.
-    pub(crate) edits: documents::Edits,
+    /// The tags' draft: which package it goes to, and what a save of it said.
+    pub(crate) edits: edit_target::EditState,
     pub(crate) interact: interact::Interact,
     pub(crate) tag_run: Option<tag_record::Run>,
     /// A window of the strings asked for, until it opens.
@@ -512,6 +512,10 @@ pub struct App {
     tabs: shell::Tabs,
     /// The open map's name.
     map: Option<String>,
+    /// Whether it is a multiplayer or a campaign map, from its header.
+    map_class: Option<content::package::MapScope>,
+    /// The package the geometry asked for with the map is from.
+    laid_from: Option<String>,
     /// The tags opened of late, the latest first.
     recent: Vec<map::TagId>,
     /// What the page has to open, which Home shows.
@@ -520,7 +524,7 @@ pub struct App {
     /// The time of day that could not be kept, so it is not tried each frame.
     unkept: Option<environment::EnvDoc>,
     /// The packages of the page's files, read when they change.
-    package_sets: package_set::Cache,
+    pub(crate) package_sets: package_set::Cache,
     /// The package saves go to, as read last.
     edit_target_seen: working_package::Seen,
     pub(crate) patch_state: patch_store::PatchState,
@@ -528,14 +532,12 @@ pub struct App {
     pub(crate) changes_page: changes_view::ChangesPage,
     /// The package on the Package page.
     pub(crate) package_document: package_doc::Document,
-    /// The revision of the tags a copy saved without the level has.
-    pub(crate) tags_saved: Option<u64>,
 }
 
 impl App {
     /// The window with no map open.
     pub fn new() -> Self {
-        Self {
+        let mut app = Self {
             level: next_level(),
             session: Session::new(),
             layers: Layers::default(),
@@ -560,6 +562,8 @@ impl App {
             flocks_kept: Default::default(),
             structures: Default::default(),
             level_art: Default::default(),
+            level_objects: Default::default(),
+            level_scenery: Default::default(),
             events: Default::default(),
             rules: Default::default(),
             game_setup: Default::default(),
@@ -587,7 +591,7 @@ impl App {
             patch_state: Default::default(),
             changes_page: Default::default(),
             package_document: Default::default(),
-            tags_saved: None,
+
             mixes: Default::default(),
             audition: Default::default(),
             effect_clip: None,
@@ -602,9 +606,13 @@ impl App {
             doc_trail: Default::default(),
             tabs: Default::default(),
             map: None,
+            map_class: None,
+            laid_from: None,
             recent: Vec::new(),
             start: Default::default(),
-        }
+        };
+        app.edits_to_target();
+        app
     }
 
     pub fn log(&self) -> &[LogLine] {
@@ -707,6 +715,11 @@ impl App {
 
     pub fn error(&mut self, msg: impl Into<String>) {
         self.log_mut().error(msg);
+    }
+
+    /// Reports a change that was made, and what of it is not as asked.
+    pub fn notice(&mut self, msg: impl Into<String>) {
+        self.log_mut().notice(msg);
     }
 
     /// The document a line is logged for: the tag in front, else the level.
@@ -900,6 +913,11 @@ impl App {
             Action::Effect(action) => self.run_effect(action),
             Action::Disc(action) => {
                 if let Err(why) = self.run_disc(action) {
+                    self.error(why);
+                }
+            }
+            Action::Save => {
+                if let Err(why) = self.save_map_tags() {
                     self.error(why);
                 }
             }

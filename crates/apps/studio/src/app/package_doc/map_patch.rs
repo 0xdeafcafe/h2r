@@ -19,12 +19,12 @@ pub fn mesh_patch_files(map: &str) -> (String, String) {
 /// The geometry edits of `map` that the local package `id` keeps: the
 /// SHA-256 of the disc map they were made for, and the patch. None when it
 /// keeps none.
+#[cfg(feature = "native")]
 pub fn kept_map_patch(data: &Path, id: &str, map: &str) -> Res<Option<(Sha256, Vec<u8>)>> {
     kept_in(&known(data), id, map)
 }
 
 /// [`kept_map_patch`] of each of `ids` that keeps some, in their order.
-#[cfg(feature = "native")]
 pub fn kept_map_patches(data: &Path, ids: &[String], map: &str) -> Vec<(String, Res<(Sha256, Vec<u8>)>)> {
     let k = known(data);
     ids.iter().filter_map(|id| Some((id.clone(), kept_in(&k, id, map).transpose()?))).collect()
