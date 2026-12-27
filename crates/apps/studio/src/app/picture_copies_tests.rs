@@ -391,3 +391,43 @@ fn a_larger_picture_is_painted_as_fine_and_the_map_s_copy_follows() {
     assert_eq!(app.picture_whole(), Some((8, 8)));
     assert!(app.textures.wanted(id, 0).is_some());
 }
+
+/// What is painted is for the open level until every level is asked for. What
+/// the package holds already goes with the choice.
+#[test]
+fn a_picture_is_changed_in_one_level_or_in_every_one() {
+    use content::package::{MapScope, Maps};
+    let t = Temp::new("levels");
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.packages_changed();
+    crate::app::package_doc::edit_target(&app.data_root(), Some("mine"), false).unwrap();
+    app.show_level_for_test("lockout");
+    let png = bitmap_edit::encode_png(4, 4, &GREY.repeat(16)).unwrap();
+    app.pixels_import(FLOOR, &png, None).unwrap();
+    let held = |app: &mut App| {
+        let (package, _) = app.pixels_save(None, None).unwrap();
+        assert_eq!(package, "mine");
+        let list = app.patches_read(&package).unwrap();
+        list.into_iter().map(|p| p.maps).collect::<Vec<_>>()
+    };
+    let only = Maps::Names(vec!["lockout".to_owned()]);
+    let every = Maps::Scope(MapScope::All);
+    let is = app.picture_changes(FLOOR).unwrap();
+    assert_eq!(
+        (is.everywhere, is.level.as_deref()),
+        (false, Some("lockout"))
+    );
+    assert_eq!(held(&mut app), [only.clone()]);
+
+    app.picture_change_in(FLOOR, true).unwrap();
+    let now = app.patches_read("mine").unwrap();
+    assert_eq!((now.len(), &now[0].maps), (1, &every));
+    assert_eq!(held(&mut app), [every.clone()]);
+    // With nothing chosen it goes on as the package has it.
+    app.pixels.levels.clear();
+    assert!(app.picture_changes(FLOOR).unwrap().everywhere);
+    assert_eq!(held(&mut app), [every]);
+    app.picture_change_in(FLOOR, false).unwrap();
+    assert_eq!(held(&mut app), [only]);
+}

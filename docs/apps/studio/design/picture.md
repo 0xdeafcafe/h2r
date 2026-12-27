@@ -95,7 +95,7 @@ Under the page while an object wears the picture. A weapon has four cards;
 another object has the last two, **As it stands** and **From far**.
 
 ```text
- 1 weapon, 2 models, 2 pictures                                   Hands [Spartan]
+ 1 weapon, 2 models, 2 pictures          [x] Only in this level   Hands [Spartan]
 +------------------+ +------------------+ +------------------+ +------------------+
 |                  | |                  | |                  | |                  |
 +------------------+ +------------------+ +------------------+ +------------------+
@@ -123,6 +123,22 @@ picture's name. That picture is then unsaved like any other that was painted,
 and Save keeps both. `app::bitmap_preview::ways`
 draws them on the CPU, so paint that no map has yet is on them. What only the
 level wears has no such cards.
+
+## Who sees it
+
+**Changes** says which levels have what is painted, in the side bar and as
+**Only in this level** over the cards.
+
+| | Does |
+|---|---|
+| This level only | The open level gets its own copy. Every other level keeps the game's |
+| Every level | Every level that has the picture changes |
+
+It holds for the saves after it. What the package has of the picture already
+goes with the choice at once, and so does the small picture from far that was
+painted too. Until something is chosen it is what the package's change is for,
+else where edits of the tag go. It is the `maps` of the picture's patch
+(`app::picture_levels`). A picture that a package adds has no such choice.
 
 ## A stripe
 
@@ -202,6 +218,7 @@ paint.
 | A stripe | `pixels.stripe` |
 | Everywhere it is seen | `pixels.seen`, and `way` of `pixels.view` and `bitmap.preview` |
 | Paint it too | `paint_far` of `pixels.seen` |
+| Who sees it | `pixels.levels` |
 | Painting | `bitmap.paint`, `bitmap.fill`, `bitmap.move`, `bitmap.turn`, `bitmap.adjust` |
 | Its size | `size` of `pixels.mips` |
 | Its size when it is saved alone, and its kind | `bitmap.image.resize`, `bitmap.reshape`, `bitmap.read` |

@@ -100,9 +100,33 @@ const PREVIEW: MethodDef = def(
     r#"{"subject":"cube","mode":"shaded","yaw":0.6,"out":"$OUT/preview.png"}"#,
 );
 
+const LEVELS: MethodDef = def(
+    m::PIXELS_LEVELS,
+    "Which levels what is painted on the picture in front changes: with `everywhere` false the open one alone, which then has a copy of its own, and with true every level that has the picture. It holds for the saves after it, and what the package that takes the edits has of the picture already moves with it at once, the small picture from far that was painted too (`paint_far` of pixels.seen) as well. With no `everywhere` it is only read. `level` is the open level, `levels` how many have the picture (null while the maps are being read). `maps` of pixels.save says it for one save. Refused for a picture that a package adds, which has no `everywhere`, and while no level is open",
+    r#"{"tag?":"string (bitm:<path>; opened when it is not the document)","everywhere?":"boolean"}"#,
+    r#"{"tag":"string","everywhere":"boolean|null","level":"string|null","levels":"integer|null"}"#,
+    r#"{}"#,
+);
+
+fn levels(app: &mut App, p: &P) -> Reply {
+    open(app, p)?;
+    app.pixels_doc().map_err(no_doc)?;
+    let tag = app.pixels.tag.clone().unwrap_or_default();
+    if p.has("everywhere") {
+        app.picture_change_in(&tag, p.bool("everywhere")?).map_err(bad)?;
+    }
+    let is = app.picture_changes(&tag);
+    Ok(json!({
+        "tag": tag,
+        "everywhere": is.as_ref().map(|c| c.everywhere),
+        "level": is.as_ref().and_then(|c| c.level.clone()),
+        "levels": is.and_then(|c| c.levels),
+    }))
+}
+
 impl Provider for Pixels {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![IMPORT, STROKE, LAYER, MIPS, SAVE, RENAME, KEEP, VIEW, stripe::STRIPE, seen::SEEN, PREVIEW]
+        vec![IMPORT, STROKE, LAYER, MIPS, SAVE, RENAME, KEEP, VIEW, stripe::STRIPE, seen::SEEN, LEVELS, PREVIEW]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -118,6 +142,7 @@ impl Provider for Pixels {
             m::PIXELS_VIEW => view(app, &p),
             m::PIXELS_STRIPE => stripe::stripe(app, &p),
             m::PIXELS_SEEN => seen::seen(app, &p),
+            m::PIXELS_LEVELS => levels(app, &p),
             m::BITMAP_PREVIEW => preview(app, &p),
             _ => return None,
         })

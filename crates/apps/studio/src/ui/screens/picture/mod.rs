@@ -19,6 +19,7 @@ mod side;
 mod start;
 mod stripe;
 mod tools;
+mod who;
 mod worn;
 mod wrap;
 
@@ -173,6 +174,8 @@ pub(in crate::ui) struct Picture {
     off: Option<String>,
     /// The Picture band is folded.
     folded: bool,
+    /// Who sees it is.
+    who_folded: bool,
     /// The frame files were dropped in: the brush in the strip takes them
     /// before the page does.
     dropped: Option<usize>,
@@ -637,11 +640,13 @@ impl Screen for Picture {
             "layers" if self.state == State::Open => {
                 let off = self.off.clone();
                 let (mut open, copy, mut from) = (!self.folded, self.only_seen(cx.app), None);
+                let mut who = !self.who_folded;
                 self.layers.draw(cx, &mut self.run, off.as_deref(), |cx, run| {
                     self.bands.fields(cx.ui, cx.app, run, off.as_deref());
+                    who::draw(cx.ui, cx.app, &mut who);
                     from = side::draw(cx, at, copy, &mut open, &mut self.named, off.as_deref());
                 });
-                self.folded = !open;
+                (self.folded, self.who_folded) = (!open, !who);
                 if let Some(path) = from {
                     self.bring(cx.app, &path);
                 }

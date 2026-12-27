@@ -23,6 +23,8 @@ use crate::ui::screens::model::free;
 use crate::ui::screens::parts::{texels, words_in};
 use crate::ui::shell::Cx;
 
+use super::who;
+
 const KEY: &str = "picture-seen";
 /// The least a card is wide, before they go under one another.
 const CARD_W: f32 = 150.0;
@@ -237,11 +239,16 @@ fn head(cx: &mut Cx<'_, '_>, ways: &Arc<Ways>) {
     let [models, pictures] = ways.counts;
     let words = format!("1 {}, {}, {}", if ways.weapon { "weapon" } else { "object" }, many(models, "model"), many(pictures, "picture"));
     let who = ways.players.len() > 1;
-    let right = if who { ui.calc_text_size("Hands")[0].ceil() + 2.0 * space::ICON + PLAYER_W } else { 0.0 };
+    let hands = if who { bar::GAP + ui.calc_text_size("Hands")[0].ceil() + 2.0 * space::ICON + PLAYER_W } else { 0.0 };
     let mut to = None;
-    bar::pane_tools(ui, cx.room[0], right, |end| match end {
+    bar::pane_tools(ui, cx.room[0], who::only_wide(ui) + hands, |end| match end {
         End::Left => bar::said(ui, &words),
-        End::Right if who => {
+        End::Right => {
+            who::only(ui, cx.app);
+            if !who {
+                return;
+            }
+            bar::gap(ui);
             let names: Vec<&str> = ways.players.iter().map(|(_, name)| name.as_str()).collect();
             let on = ways.players.iter().position(|(p, _)| Some(*p) == ways.player).unwrap_or(names.len());
             bar::word(ui, "Hands");
@@ -249,7 +256,6 @@ fn head(cx: &mut Cx<'_, '_>, ways: &Arc<Ways>) {
             let combo = Combo::new("picture-seen-hands", tip, names.get(on).copied().unwrap_or(""), PLAYER_W).bar();
             to = combo.choose(ui, &names, on).map(|n| ways.players[n].0);
         }
-        End::Right => {}
     });
     if let Some(player) = to {
         cx.app.bitmap_held_by(player);

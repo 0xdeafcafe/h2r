@@ -35,6 +35,14 @@ pub(super) struct Over {
     was: Canvas,
 }
 
+impl super::BitmapPreview {
+    /// The pictures that have what is painted on picture `tag` too.
+    pub(crate) fn taken_to(&self, tag: &str) -> Vec<String> {
+        let each = self.far.iter().filter(|o| o.from == tag);
+        each.map(|o| o.to.clone()).collect()
+    }
+}
+
 /// The faces of `mesh` of a material in `on`.
 fn faces(mesh: &Mesh, on: &[u16]) -> Vec<MeshFace> {
     let of = mesh
@@ -168,6 +176,7 @@ impl App {
             });
         self.picture_open(&tag, LayerId::default(), None)?;
         done?;
+        self.picture_changes_with(&tag, &to);
         let kept = &mut self.bitmap_preview.far;
         kept.retain(|o| (&o.from, &o.to) != (&tag, &to));
         kept.push(Over {

@@ -504,6 +504,15 @@ fn what_wears_the_picture_is_seen_every_way_with_the_paint_on_it() {
     }
 }
 
+/// With no level open there is nothing to keep a change to.
+#[test]
+fn a_change_for_one_level_needs_a_level() {
+    let (_t, mut app, mut api) = opened("pixels-levels");
+    let v = call(&mut api, &mut app, m::PIXELS_LEVELS, json!({}));
+    assert_eq!((&v["everywhere"], &v["level"]), (&json!(true), &Value::Null));
+    assert_eq!(code_of(api.call(&mut app, m::PIXELS_LEVELS, json!({"everywhere": false}))), code::INVALID_PARAMS);
+}
+
 #[test]
 fn switching_pixels_tags_preserves_off_map_layers_size_and_undo() {
     let (t, mut app, mut api) = opened("pixels-switch");

@@ -330,6 +330,10 @@ pub struct Pixels {
     takes: [bool; 2],
     /// The system pasteboard's count after the last copy made here.
     pub(super) pasteboard: Option<isize>,
+    /// Whether each picture that was said it of changes every level
+    /// ([`super::picture_levels`]).
+    pub(super) levels: BTreeMap<String, bool>,
+    pub(super) levels_seen: Option<super::picture_levels::Seen>,
 }
 
 impl Default for Pixels {
@@ -359,6 +363,8 @@ impl Default for Pixels {
             page: Page::default(),
             takes: [false; 2],
             pasteboard: None,
+            levels: BTreeMap::new(),
+            levels_seen: None,
         }
     }
 }
@@ -1275,7 +1281,7 @@ impl App {
             }
         }
         let inputs = beside.inputs;
-        let maps = maps.unwrap_or_else(|| self.default_maps(tag));
+        let maps = maps.unwrap_or_else(|| self.picture_maps(tag, &pkg));
         let name = px::name_of(tag);
         let label = if image == 0 { format!("{name} painted") } else { format!("{name} image {image} painted") };
         let mut id = String::new();

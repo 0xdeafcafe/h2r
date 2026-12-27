@@ -819,6 +819,13 @@ fn a_weapon_is_under_the_page_everywhere_it_is_seen_and_a_press_paints_on_it_the
     click(&mut h, &mut app, &card("hands"));
     assert_eq!((way(&mut app), app.pixels.page.sides()), (Some(Way::Hands), Sides::Both));
     assert!(h.scene.find(WORN).is_ok());
+    // It says it changes this level alone, until its box is off.
+    let tag = format!("bitm:{name}");
+    assert!(app.loaded_map().is_none() || !app.picture_changes(&tag).unwrap().everywhere);
+    if app.loaded_map().is_some() {
+        click(&mut h, &mut app, "pane-picture-seen>###picture-seen-only");
+        assert!(app.picture_changes(&tag).unwrap().everywhere);
+    }
     // Nobody is there to hold it.
     click(&mut h, &mut app, &card("held"));
     assert_eq!(way(&mut app), Some(Way::Hands));
