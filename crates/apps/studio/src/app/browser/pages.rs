@@ -65,7 +65,7 @@ impl Tabs {
 /// Why the browser does not open link page `page`, if it does not.
 fn page_off(page: LinkPage) -> Option<String> {
     match page {
-        LinkPage::Home | LinkPage::Shortcuts => None,
+        LinkPage::Home | LinkPage::Guide | LinkPage::Shortcuts => None,
         other => Some(format!("{} is not in the browser: open it in h2studio", other.title())),
     }
 }
@@ -164,6 +164,7 @@ impl App {
     pub fn page_title(&self, page: Page) -> String {
         match page {
             Page::World => "World".to_owned(),
+            Page::Link(LinkPage::Guide) => crate::app::guide::title(self.guide_page()).to_owned(),
             Page::Link(link) => link.title().to_owned(),
             Page::Doc(doc) => self.doc_title(doc),
             Page::Tag => "Tag".to_owned(),
@@ -556,6 +557,9 @@ impl App {
             return Ok(());
         }
         let address = Address::parse(key)?;
+        if LinkPage::of(&address) == Some(LinkPage::Guide) {
+            return self.go(Dest::Hop { address, lens: "primary".to_owned() });
+        }
         let id = self.tag_at(&address).ok_or_else(|| format!("the open map has no {key}"))?;
         self.open_doc(Doc::Tag(id));
         Ok(())
@@ -570,7 +574,9 @@ impl App {
         if page != LinkPage::Home && !self.tabs.links.contains(&page) {
             self.tabs.links.push(page);
         }
-        let link = Link { address: page.address(""), lens: "primary".to_owned(), selection: None, scope: Scope::Everywhere };
+        // The guide comes back on the page it was left on.
+        let address = if page == LinkPage::Guide { crate::app::guide::address(&format!("guide:{}", self.guide_page())) } else { None };
+        let link = Link { address: address.unwrap_or_else(|| page.address("")), lens: "primary".to_owned(), selection: None, scope: Scope::Everywhere };
         self.frame.chain.open(link);
     }
 
@@ -628,6 +634,9 @@ impl App {
                     return Err(format!("the open map has no {address}"));
                 }
                 self.keep_link();
+                if let Some(page) = LinkPage::of(&address).filter(|p| *p != LinkPage::Home && !self.tabs.links.contains(p)) {
+                    self.tabs.links.push(page);
+                }
                 let scope = frame::scope_for(&self.frame.chain, self.loaded_map(), None);
                 self.frame.chain.hop(Link { address, lens, selection: None, scope });
                 self.sync_chain();

@@ -6,6 +6,7 @@ use dear_imgui_rs::{Key, MouseButton, Ui};
 
 use super::parts::{self, LEFT, Pen, RIGHT, WIDE};
 use crate::app::App;
+use crate::app::guide::START;
 use crate::app::shell::{LinkPage, Page};
 use crate::app::shortcuts::Command;
 use crate::theme;
@@ -42,7 +43,7 @@ const STEPS: [(&str, &str); 4] = [
 ];
 
 const FACTS: [&str; 3] =
-    ["Your disc stays on this computer. Nothing is uploaded.", "Nothing you change goes into it.", "Sounds, packages and playing the game are in ick for the computer."];
+    ["Your disc stays on this computer. Nothing is uploaded.", "Nothing you change goes into it.", "Packages and playing the game are in ick for the computer."];
 
 #[derive(Default)]
 pub(in crate::ui::screens) struct Home {
@@ -148,8 +149,15 @@ fn ways(ui: &Ui, app: &mut App) {
     pen.put(ui, |w| start::section_note(ui, "Read", "", w));
     let mut list = pen.inside(INSET);
     list.gap(space::ICON);
-    if list.put(ui, |w| Link::new("home-guide", Icon::Help, Tip::new("The guide", "Opens it in another tab")).show(ui, w)) {
-        guide::read(ui, guide::GUIDE);
+    if list.put(ui, |w| {
+        Link::new(
+            "home-guide",
+            Icon::Help,
+            Tip::new("The guide", "The first steps, what can be made, and how each editor works").key(Bound::Shell(Command::Row("guide"))),
+        )
+        .show(ui, w)
+    }) {
+        guide::show(app, START);
     }
     let tip = Tip::new("Every key", "Every key, and where it works").key(Bound::Shell(Command::CheatSheet));
     if list.put(ui, |w| Link::new("start-keys", Icon::Key, tip).show(ui, w)) {
@@ -195,7 +203,7 @@ fn first(ui: &Ui, app: &mut App, pen: &mut Pen) {
     }
     pen.put(ui, |w| start::section_note(ui, "What can be made", "", w));
     if let Some(topic) = parts::topics(ui, pen, |_| None) {
-        guide::read(ui, topic.page);
+        guide::show_topic(app, topic);
     }
 }
 

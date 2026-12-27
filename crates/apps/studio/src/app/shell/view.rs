@@ -32,6 +32,7 @@ impl LinkPage {
     pub fn body(self) -> Body {
         match self {
             LinkPage::Home
+            | LinkPage::Guide
             | LinkPage::Session
             | LinkPage::Rendering
             | LinkPage::Objects
@@ -83,6 +84,7 @@ impl Body {
             Body::Bench => "bench",
             Body::Dock => "dock",
             Body::Page(LinkPage::Home) => "page:home",
+            Body::Page(LinkPage::Guide) => "page:guide",
             Body::Page(LinkPage::Session) => "page:session",
             Body::Page(LinkPage::Rendering) => "page:rendering",
             Body::Page(LinkPage::Objects) => "page:objects",
@@ -266,6 +268,7 @@ impl App {
             Page::Tag => self.frame.chain.current().map_or_else(|| "Tag".to_owned(), |l| frame::short_name(&l.address)),
             Page::Scripts => "Scripts".to_owned(),
             Page::Cinematics => "Cinematics".to_owned(),
+            Page::Link(LinkPage::Guide) => crate::app::guide::title(self.guide_page()).to_owned(),
             Page::Link(link) => link.title().to_owned(),
             Page::Doc(doc) => self.doc_title(doc),
         }
@@ -441,6 +444,9 @@ impl App {
                 self.open_link_page(page);
             }
             return Ok(());
+        }
+        if let Some(address) = crate::app::guide::address(key) {
+            return self.go(Dest::Hop { address, lens: "primary".to_owned() });
         }
         match key {
             "tags" => {

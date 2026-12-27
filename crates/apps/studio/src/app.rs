@@ -312,6 +312,8 @@ pub mod forge_mode;
 pub mod forge_palette;
 pub mod forge_variants;
 pub mod graph;
+pub mod guide;
+pub mod practice;
 pub mod bench_share;
 pub mod crumbs;
 pub mod dock;
@@ -783,6 +785,14 @@ pub enum Action {
     /// its level, then its page, with the camera and what was picked as
     /// they were left. `landed` is the second half, once that level is in.
     OpenWork { id: String, landed: bool },
+    /// **Try it** of the guide, by the id of what is made (`app::guide`):
+    /// saves go to Practice from then on (`app::practice`), and the level
+    /// it is tried in opens, then its editor. `landed` as for
+    /// [`Self::OpenWork`].
+    TryIt { id: String, landed: bool },
+    /// Begin the Practice package again, throw it away, or have saves go
+    /// where they went before.
+    Practice(practice::PracticeAct),
     /// **Open as Tag data**: open a tag's tab in the field panel, whatever
     /// editor its group gets (`app::assets`). Open puts it back.
     OpenFields { asset: String, map: Option<String> },
@@ -1033,6 +1043,7 @@ impl Action {
             }
             Action::SelectHalo1Map(_) | Action::SelectEvolvedMap { .. } => dirty_map(),
             Action::OpenWork { id, landed: false } => app.work_opens(id)?.discards(app),
+            Action::TryIt { id, landed: false } => app.try_opens(id)?.discards(app),
             Action::OpenAsset { asset, map: Some(name) } | Action::OpenFields { asset, map: Some(name) }
                 if !asset.starts_with("package:")
                     && (app.loaded.as_deref() != Some(name.as_str())
@@ -2156,6 +2167,7 @@ impl App {
         let again = match &action {
             Action::OpenAsset { .. } | Action::OpenFields { .. } => Some(action.clone()),
             Action::OpenWork { id, landed: false } => Some(Action::OpenWork { id: id.clone(), landed: true }),
+            Action::TryIt { id, landed: false } => Some(Action::TryIt { id: id.clone(), landed: true }),
             _ => None,
         };
         let started = self.loads.generation();
@@ -2386,6 +2398,12 @@ impl App {
             Action::Redo => self.edit_run(false),
             Action::OpenAsset { asset, map } => self.open_asset(&asset, map.as_deref()),
             Action::OpenWork { id, landed } => self.open_work(&id, landed),
+            Action::TryIt { id, landed } => self.try_it(&id, landed),
+            Action::Practice(act) => {
+                if let Err(why) = self.practice_do(act) {
+                    self.error(why);
+                }
+            }
             Action::OpenFields { asset, map } => self.open_fields(&asset, map.as_deref()),
             Action::CreateAsset(request) => self.create_in_target(request),
             Action::DropFile { file, package } => self.drop_file(file, package),

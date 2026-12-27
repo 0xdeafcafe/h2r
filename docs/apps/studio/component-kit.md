@@ -270,6 +270,11 @@ draw.
 | Something that was open (`start::Was`): a small picture or an icon, its name and kind, what was changed, its package and when | Picks it | | Return, Up and Down |
 | A step (`start::step_open`): its number or a tick, its words, and what it asks for under them | | | |
 | What is new (`start::news`): its name, a line, one link and a dot until it was looked at | The link does it | | Tab |
+| Words that tell how (`prose::say`, `head`, `step`, `notes`, `names`): a paragraph with names in bold and keys in caps, a heading, a numbered step, notes in a box, names with what they are | | | |
+| A table of keys (`prose::keys`): the keys that do it, and what they do | | | |
+| A first step (`prose::step_cards`): a picture, its number or tick, what is done and one button; the next one stands out | The button goes there | | Tab |
+| Something to make (`prose::make_cards`): a picture, its name and a line, **Read** and **Try it** | Picks it; the links open its page and its editor | | Tab |
+| What opens, or is needed (`prose::thing`): an icon, a name and a note, under it where there is no room beside it | | | |
 | The splash (`splash::Splash`, 620 by 330) | | | |
 | Key or curve point | Selects | Moves; Shift holds one axis | Arrows; K adds a key |
 | Brush in the World | One dab | One stroke | `[` and `]` size, ⇧ with them strength |

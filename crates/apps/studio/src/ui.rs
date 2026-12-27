@@ -837,12 +837,15 @@ impl Studio {
     /// document, Home or the Tags home): its selection waits there for the
     /// return to World.
     fn key_context(&self, app: &App) -> Context {
-        use crate::app::shell::Page;
+        use crate::app::shell::{LinkPage, Page};
         let level_shown = app.surface() != Surface::Scene
             || matches!(app.front_page(), Page::World | Page::Scripts | Page::Cinematics);
         let map = app.surface().is_map() && level_shown;
         if screens::home::has_keys(app) {
             return Context::Home;
+        }
+        if app.front_page() == Page::Link(LinkPage::Guide) {
+            return Context::Guide;
         }
         if screens::cinematic::has_keys(app) {
             return Context::Cinematic;

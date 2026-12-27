@@ -1432,7 +1432,7 @@ fn the_window_title_names_the_tab_in_front() {
     for link in LinkPage::ALL {
         app.open_page(link.key()).unwrap();
         assert_eq!(app.front_page(), Page::Link(link));
-        titled(&app, link.title());
+        titled(&app, &app.page_title(Page::Link(link)));
     }
     for (page, name) in [(Page::Scripts, "Scripts"), (Page::Cinematics, "Cinematics")] {
         let key = app.page_key(page);

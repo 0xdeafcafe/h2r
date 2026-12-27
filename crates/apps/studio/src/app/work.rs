@@ -227,6 +227,8 @@ struct Begun {
     changed: bool,
     played: bool,
     news: Vec<String>,
+    /// The package saves went to before they went to Practice.
+    saved_to: Option<String>,
 }
 
 pub struct Work {
@@ -251,6 +253,10 @@ impl Default for Work {
 impl Work {
     pub(super) fn at(root: &Path) -> Self {
         Self { list: Kept::at(root, FILE), begun: Kept::at(root, BEGUN), ..Self::default() }
+    }
+
+    pub(super) fn saved_to(&self) -> Option<String> {
+        self.begun.now().saved_to.clone()
     }
 }
 
@@ -290,6 +296,11 @@ impl App {
             let kept = self.work.begun.change(|b| b.news.push(id.to_owned()));
             self.work_kept(kept.err());
         }
+    }
+
+    pub(super) fn keep_saved_to(&mut self, package: Option<String>) {
+        let kept = self.work.begun.change(|b| b.saved_to = package);
+        self.work_kept(kept.err());
     }
 
     /// The same at once, before ick closes.

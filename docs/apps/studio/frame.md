@@ -175,7 +175,7 @@ catalogue ──► the window's menus, and the system's on macOS
 | Animate | Pose, New cinematic, Cinematic drafts, Captures (Theater's clips are inside it) |
 | Tools | Check, Devices, Live account, Component kit |
 | Window | Next and Previous tab, Close page, Close others, Reopen closed tab, Minimize, Zoom, Bring All to Front, then the panes of the page in front, each with its key (⌥1 to ⌥4). A row shows its pane and goes to it, or closes one that shows |
-| Help | Keyboard shortcuts |
+| Help | The guide (F1), Keyboard shortcuts |
 
 F10 opens the first menu. With one open, the pointer over another title or
 Left and Right move to that one, and a title's underlined letter picks it.
@@ -235,6 +235,7 @@ package or a file brings it in front of Home.
 | Page | Key | Body it draws |
 |---|---|---|
 | Home | `home` | its own page (`page:home`, `ui::screens::home`): where you were, the ways in, and [what needs an answer](home.md#needs-attention) |
+| Guide | `guide` | its own page (`page:guide`, `ui::screens::guide`): [the guide](design/guide.md). `guide:<page>` opens one page of it, and the tab has that page's name |
 | World | `world` | the dock. Pinned after Home while a level is open. The map's tab is this page |
 | Scripts, Cinematics | `scripts:<map>`, `cinematics:<map>` (`scripts`, `cinematics` for the open level) | their own screens (`ui::screens::script`, `ui::screens::cinematic`). They are the open level's: another level's key is refused. Each has a tab from the first time it is opened until it is closed or its level is (`Tabs::level`, `App::close_level_page`) |
 | Session, Rendering, Objects | `session`, `rendering`, `objects` | its own page (`page:<key>`): `ui::engine_session`, `ui::engine_rendering`, `ui::engine_objects` |

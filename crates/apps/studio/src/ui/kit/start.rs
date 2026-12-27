@@ -134,7 +134,7 @@ impl<'a> Link<'a> {
 }
 
 /// A picture, or while there is none the icon of its kind, in a frame.
-fn picture(ui: &Ui, dl: &Paint, a: [f32; 2], size: [f32; 2], shown: Option<Shown>, icon: Icon) {
+pub(super) fn picture(ui: &Ui, dl: &Paint, a: [f32; 2], size: [f32; 2], shown: Option<Shown>, icon: Icon) {
     let b = [a[0] + size[0], a[1] + size[1]];
     fill(dl, a, b, t::WELL);
     match shown {
@@ -390,9 +390,9 @@ pub(crate) fn stage(done: &[bool], n: usize) -> Stage {
 }
 
 /// A step's number in its circle, or its tick.
-const MARK: f32 = 20.0;
+pub(super) const MARK: f32 = 20.0;
 
-fn mark(ui: &Ui, dl: &Paint, at: [f32; 2], n: usize, stage: Stage) {
+pub(super) fn mark(ui: &Ui, dl: &Paint, at: [f32; 2], n: usize, stage: Stage) {
     let (face, ink) = match stage {
         Stage::Done => return icon::draw_at(ui, Icon::Done, at, MARK, 1.0),
         Stage::Next => (t::ACCENT, t::ON_SELECTED),
