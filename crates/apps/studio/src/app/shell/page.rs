@@ -72,7 +72,7 @@ pub enum Page {
     /// scenario does). The map's tab is this page.
     World,
     /// A tag of the library shown on its own: with no level open, the one
-    /// tag the sidebar opened, in the Bench. It has no tab of its own and
+    /// tag the Library opened, in the Bench. It has no tab of its own and
     /// leaves with the chain's link.
     Tag,
     /// The open level's scripts.
@@ -167,7 +167,7 @@ impl LinkPage {
             ("games", _) => LinkPage::Games,
             ("pose", _) => LinkPage::Pose,
             ("extract", _) => LinkPage::Extract,
-            ("pkg", _) => LinkPage::Packages,
+            ("pkg" | "patch", _) => LinkPage::Packages,
             ("text", _) => LinkPage::Strings,
             ("font", _) => LinkPage::Fonts,
             ("tool", "make") => LinkPage::Make,
@@ -239,6 +239,13 @@ impl LinkPage {
         LinkPage::Training,
         LinkPage::Kit,
     ];
+
+    /// Whether this page starts with the Library beside it: the tools that
+    /// open and edit tags. Every other link page has it only while it is
+    /// asked for (`App::show_library`).
+    pub fn library_beside(self) -> bool {
+        matches!(self, LinkPage::Make | LinkPage::Clouds | LinkPage::Strings | LinkPage::Fonts)
+    }
 
     /// Its key in `shell.tabs` and [`App::open_page`].
     pub fn key(self) -> &'static str {

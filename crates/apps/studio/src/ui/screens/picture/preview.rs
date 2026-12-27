@@ -101,6 +101,9 @@ impl Preview {
             orbit.pitch = (orbit.pitch + hit.turn[1]).clamp(-1.5, 1.5);
             orbit.zoom = (orbit.zoom / hit.nearer.max(0.01)).clamp(1.0 / NEAR[1], 1.0 / NEAR[0]);
         }
+        if hit.picked {
+            cx.app.bitmap_preview.orbit = Default::default();
+        }
     }
 
     /// What it is on, and its light.

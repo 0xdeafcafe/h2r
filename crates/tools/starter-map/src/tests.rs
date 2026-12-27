@@ -365,6 +365,7 @@ fn the_package_is_refused_inside_a_git_checkout() {
         mesh: None,
         worn: None,
         sky: None,
+        fog: None,
         land: None,
     };
     let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));

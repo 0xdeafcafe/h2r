@@ -1,7 +1,7 @@
 # Structure import and export
 
 Status: Built. The disc tests build, replace and export ([notes/2026-12-14-structure-import-disc-run.md](notes/2026-12-14-structure-import-disc-run.md)) and write rooms and portals ([notes/2026-12-14-structure-import-rooms-run.md](notes/2026-12-14-structure-import-rooms-run.md)); not opened in a window or a game. One structure an import: no second BSP, no instanced geometry ("Not built").
-Code: `crates/tools/structure-import/src/` (`lib.rs`, `scene.rs`, `gltf.rs`, `obj.rs`, `picture.rs`, `names.rs`, `build.rs`, `glb.rs`, `level.rs`, `doc.rs`), `crates/apps/studio/src/api/structure.rs` (`structure.*`), `crates/apps/studio/src/app/structure.rs` (what the API and the File menu share), `crates/apps/studio/src/ui/menu_commands.rs` (the File items), `crates/apps/studio/src/app/new_map.rs` (`start_new_map_mesh`, `start_restructure`), `crates/tools/starter-map/src/build.rs` (`Mesh`, `build_with`, `restructure`). Tests: `crates/tools/structure-import/src/*_tests.rs`, `crates/apps/studio/src/api/tests/structure_tests.rs`.
+Code: `crates/tools/structure-import/src/` (`lib.rs`, `scene.rs`, `gltf.rs`, `obj.rs`, `picture.rs`, `names.rs`, `build.rs`, `glb.rs`, `level.rs`, `doc.rs`, `model.rs`, `gltf/pack.rs`, `gltf/skin.rs`), `crates/apps/studio/src/api/structure.rs` (`structure.*`), `crates/apps/studio/src/app/structure.rs` (what the API and the File menu share), `crates/apps/studio/src/ui/menu_commands.rs` (the File items), `crates/apps/studio/src/app/new_map.rs` (`start_new_map_mesh`, `start_restructure`), `crates/tools/starter-map/src/build.rs` (`Mesh`, `build_with`, `restructure`). Tests: `crates/tools/structure-import/src/*_tests.rs`, `crates/apps/studio/src/api/tests/structure_tests.rs`.
 Switch: none.
 
 A mesh file becomes the structure of a map, and a map's structure becomes a mesh file. A mesh is imported once: from then the level lives in Studio and is edited there. Importing a mesh over a map made by New map (Replace) overwrites the structure and every edit made to the level in Studio, and the window says so before it runs. The importer sits between a modelling tool and the same `Brushed` structure the block-out build produces, so the stage installs it as the level's structure BSP. The rule that must hold: the build is deterministic, so the same scene and options give the same structure and report.
@@ -345,6 +345,79 @@ The file holds three kinds of mesh: the drawn ones, `collision` and `portals`. E
 The disc test sends a level out and back this way: every material finds its shader again and the triangle count is unchanged ([the run](notes/2026-12-14-structure-import-disc-run.md)). It also checks that the rooms that come back are the cluster meshes sent out, and that the portal faces read back are at most twice the portals exported.
 
 A level's rooms come back by name; a portal whose links join no two of them is a problem row. The sky a cluster shows, breakable surfaces and conveyors are not carried ([the rooms run](notes/2026-12-14-structure-import-rooms-run.md)).
+
+## A model of its own
+
+A mesh file can also become a model: something an object is drawn as, hit and
+bumped into by, rather than a level. `structure_import::model` reads and
+plans it, `content_kit::brought` writes its tags, and a package holds it as a
+`model` item whose source is a `.glb`.
+
+```
+.glb .gltf .obj  + Take { up, scale, bones, mass }
+      |  model::keep      (gltf/pack.rs: one .glb that names no other file, the Take inside it)
+      v
+ models/<name>.glb        the package's file
+      |  model::read, model::plan   (gltf/skin.rs reads its bones)
+      v
+    Plan             the model, its size, and every change made to it in words
+      |  brought::install
+      v
+ mode  coll  phmo  hlmt   at the tag's path
+ bitm  shad               one of each a material, under it
+```
+
+| Item | Rule |
+|---|---|
+| Parts | An object of the file is a part (a region with one version, `base`). Past 16 the smallest are put together as one |
+| Triangles | 21,845 a part: a part with more is split into several of the same name with a number. A file that needs more than 16 is refused |
+| Normals | Its own, or made from its faces |
+| Wrap (UVs) | Its own, or the pictures laid flat on from its six sides |
+| Materials | A `bitm` and a `shad` each, on a shader template the map has. The base picture and colour are kept; the other pictures of a glTF material are not. Sides are cut to a power of two up to 1,024. See-through is drawn solid, and both-sided faces are doubled |
+| Bones | Its own, up to 255, or those of a game model (`Take::bones`, `hlmt:<path>`), matched by name without the prefixes tools add. A bone the game model lacks passes what follows it to its parent. The game model's animation graph comes with its bones |
+| Damage | `coll`: a BSP a bone a part from its triangles. Where they make no solid shape, a plain one round them |
+| Bumps | `phmo`: a solid part's own cells, else the convex shape round it, up to 64 pieces |
+| Weight | `Take::mass`, or from its volume |
+
+Every change is a line of `Plan::notes`, and what can't be taken is an error
+that says why. The package's file is the source of the build: a rebuild makes
+the same tags. A `.glb` taken from the disc keeps its mark in the package and in
+the built map, so neither is published
+([structure-pack.md](structure-pack.md#built-from-your-disc)).
+
+### In Studio
+
+**Bring in a model** on the Model page
+([design/model.md](design/model.md#states)) and `model.file.read` and
+`model.file.take` ([agent-api-models.md](agent-api/agent-api-models.md)) are
+`App::read_model_file`, `App::retake_mesh` and `App::bring_model`
+(`app/mesh_model.rs`).
+
+```
+file -> Reading { glb, take, plan }      looked at, nothing changed
+            |  bring_model               one undo step
+            v
+ workspace::brought::build               the open map with the model built in
+            |                 \
+            v                  v
+ TagDoc::lay_brought        BroughtMap   what the picture reads: the model's
+ its tags in the document                meshes and pictures are in no tag tree
+            |  Save
+            v
+ models/<name>.glb + a `new` patch with it as `source`, the edits after it
+```
+
+| Item | Rule |
+|---|---|
+| What can take one | An object a package adds (`tag.new_from`). A map file can't name a package's model, so one of the level's own is refused |
+| What is set on it | `model`, `bounding_radius`, `bounding_offset`, and no look by name |
+| Path | The object's own, or that with a number when something of a model has it |
+| Ids | By the order the models came in. One that is undone keeps its place, so the ids after it stay |
+| Opening the level again | `App::open_brought` builds the packages' models in before their edits are read |
+| Playing | The play copy is built with the file and the edits after it (`app/place_bring/play.rs`) |
+| Later edits | The model's tags are edited as any others. The picture on the Model page is of the file as it came in |
+| On the level | A placed object draws as what it was copied from until the package is built |
+| File size | 64 MB, a package's limit for one file |
 
 ## Package files
 

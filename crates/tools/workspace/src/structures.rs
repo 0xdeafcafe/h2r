@@ -1,5 +1,5 @@
 //! A map's structure BSPs as a build finds them, for the items that write
-//! over parts of them (the plants and the level item). A decomposed map's
+//! over parts of them (the plants, fog and level items). A decomposed map's
 //! BSPs stay where they are in its file; a build lays out its own.
 use map::TagId;
 use map::build::{Block, BspArray, FixupKind, TagPayload};
@@ -14,6 +14,8 @@ pub const DESCRIPTORS: u32 = 0x210;
 pub const DESCRIPTOR: usize = 0x44;
 /// A descriptor's reference to its BSP.
 pub const STRUCTURE: usize = 0x10;
+/// `sbsp`: the planes its planar fogs end at.
+pub const FOG_PLANES: usize = 0x64;
 
 /// Where a BSP is.
 #[derive(Clone)]
@@ -175,8 +177,10 @@ fn flatten(block: &Block, out: &mut Vec<u8>) -> u32 {
 fn with_metadata(cx: &Cx<'_>, own: &[u8], base: u32) -> Result<Vec<u8>, String> {
     let mut out = own.to_vec();
     let end = u64::from(base) + own.len() as u64;
-    let cache = word(own, CACHE_BLOCK)? > 0 && u64::from(word(own, CACHE_BLOCK + 4)?) >= end;
-    let past = cache || first_moved(own, base).is_some();
+    let past = |field: usize| -> Result<bool, String> {
+        Ok(word(own, field)? > 0 && u64::from(word(own, field + 4)?) >= end)
+    };
+    let past = past(CACHE_BLOCK)? || past(FOG_PLANES)? || first_moved(own, base).is_some();
     let pin = cx.set.pinned.as_ref().filter(|_| past);
     for (at, bytes) in pin.iter().flat_map(|p| &p.unowned) {
         let Some(from) = at.checked_sub(base).map(|n| n as usize).filter(|n| *n >= own.len()) else {

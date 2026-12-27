@@ -7,10 +7,13 @@ use std::sync::Arc;
 use dear_imgui_rs::TextureId;
 use hud_edit::place::Frame;
 
-use super::{Desk, Facts};
+use super::{COPIES, DELETES, Desk, Facts, shape};
+use crate::app::image_gen::ImageAction;
 use crate::app::map_pack::Picture;
 use crate::app::pieces::{Front, Piece, SIZE, Show, key_of};
+use crate::app::shapes::Sheet;
 use crate::app::ui_screens::edit::EditAction;
+use crate::app::ui_screens::scene::Step;
 use crate::app::{Action, App, Pick};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::flat::{self, Flat, Hit, Part};
@@ -24,15 +27,24 @@ use crate::ui::shell::Cx;
 
 /// What the GPU has the picture as.
 const KEY: &str = "hud-picture";
+const SHEET: &str = "hud-shapes";
 const MENU: &str = "##hud-piece-menu";
 
 #[derive(Default)]
 pub(super) struct Canvas {
     pub view: flat::View,
+    /// What was looked at of every shape, while one is shown, or of the one
+    /// while every shape is.
+    other: flat::View,
+    every: bool,
+    /// The shape of the window the piece picked was last pressed in.
+    window: usize,
     /// The drawing on the GPU, by what it is of and its number.
     shown: Option<((Front, Show, u64), Arc<Picture>)>,
     /// A drag has sent its first step.
     dragging: bool,
+    /// Parts of the menu's 3D scene are still to come.
+    waits: bool,
 }
 
 /// What stands in the document, or why nothing does.
@@ -44,18 +56,110 @@ struct Drawn {
 
 fn frame_of(app: &mut App, front: &Front) -> (&'static str, [f32; 4]) {
     if front.is_hud() {
-        let mode = if let Front::Package(name) = front { app.package_mode(name) } else { app.hud.state.mode };
-        let r = Frame::for_mode(mode).rect();
+        let r = Frame::for_mode(app.flat_mode(front)).rect();
         return ("Where the HUD is held", [r.x0, r.y0, r.x1, r.y1]);
     }
-    let half = SIZE.map(|v| v * 0.5);
-    let safe = app.ui_screens.shot().map(|s| s.rules.safe).unwrap_or_default();
-    let [left, right] = [safe.left, safe.right].map(|v| half[0] + f32::from(v));
-    let [top, bottom] = [safe.top, safe.bottom].map(|v| half[1] - f32::from(v));
-    ("Every television shows this much", [left, top, right, bottom])
+    ("Every television shows this much", app.menu_safe())
+}
+
+/// What kind of thing `p` is, and the words it draws.
+fn does(p: &Piece) -> String {
+    match (&p.text, p.sort.words().0) {
+        (Some(text), kind) => format!("{kind}. {}", text.split_whitespace().collect::<Vec<_>>().join(" ")),
+        (None, kind) => kind.to_owned(),
+    }
+}
+
+/// A part of the sheet of every shape: which cell, which of its pieces, and
+/// what the picture calls it and says of it.
+struct InCell {
+    cell: usize,
+    spot: usize,
+    id: String,
+    does: String,
+}
+
+/// `hit` on the sheet as one on the picture of one shape. Nothing for a
+/// drag in a cell that is not of the shape shown yet.
+fn in_one(sheet: &Sheet, all: &[InCell], pieces: &[Piece], now: hud_edit::Mode, hit: Hit) -> Option<Hit> {
+    let of = |n: usize| {
+        let part = all.get(n)?;
+        let cell = &sheet.cells[part.cell];
+        let spot = &cell.spots[part.spot];
+        Some((cell, spot, pieces.iter().position(|p| p.id == spot.piece.id)?))
+    };
+    Some(match hit {
+        Hit::Pick(Some(n)) => Hit::Pick(Some(of(n)?.2)),
+        Hit::Menu(Some(n)) => Hit::Menu(Some(of(n)?.2)),
+        Hit::Open(n) => Hit::Open(of(n)?.2),
+        Hit::Nudge { part, by, sizes, again } => Hit::Nudge { part: of(part)?.2, by, sizes, again },
+        Hit::Put { part, at, done } => {
+            let (cell, spot, part) = of(part)?;
+            if cell.mode != now {
+                return None;
+            }
+            Hit::Put { part, at: spot.back(at), done }
+        }
+        Hit::Pick(None) | Hit::Menu(None) => hit,
+    })
 }
 
 impl Canvas {
+    /// Keep a place to look from for one shape and another for them all.
+    fn turn(&mut self, every: bool) {
+        if self.every != every {
+            self.every = every;
+            std::mem::swap(&mut self.view, &mut self.other);
+            self.view.snaps = self.other.snaps;
+        }
+    }
+
+    /// Every shape at once. The piece picked is taken hold of in the cell
+    /// it was pressed in, whose shape is then the one shown.
+    fn sheet(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, sheet: &Sheet) {
+        let now = cx.app.flat_mode(&f.front);
+        let home = sheet.cell(self.window, now).unwrap_or(0);
+        let named = |cell: usize, spot: usize| {
+            let p = &sheet.cells[cell].spots[spot].piece;
+            InCell { cell, spot, id: format!("{cell}-{}", p.id), does: format!("{}, {}", does(p), sheet.cells[cell].name) }
+        };
+        let all: Vec<InCell> = sheet.cells.iter().enumerate().flat_map(|(c, cell)| (0..cell.spots.len()).map(move |s| (c, s))).map(|(c, s)| named(c, s)).collect();
+        let spot = |part: &InCell| &sheet.cells[part.cell].spots[part.spot];
+        let parts: Vec<Part<'_>> = all
+            .iter()
+            .map(|part| {
+                let (at, p) = (spot(part).at(), &spot(part).piece);
+                Part { id: &part.id, name: &p.name, does: &part.does, at, stays: f.off().or(p.stays), keeps: f.off().or(p.keeps) }
+            })
+            .collect();
+        let frames: Vec<flat::Frame<'_>> = sheet.cells.iter().map(|c| flat::Frame { name: &c.name, at: c.frame }).collect();
+        let picked = f.piece().and_then(|p| all.iter().position(|part| part.cell == home && spot(part).piece.id == p.id));
+        let flat = Flat {
+            id: SHEET,
+            picture: cx.studio.map_list.picture(cx.gpu, SHEET, &sheet.picture),
+            words: "It could not be drawn",
+            size: sheet.size(),
+            parts: &parts,
+            picked,
+            frames: &frames,
+            outlines: desk.outlines,
+            held: picked.and_then(|n| spot(&all[n]).held()),
+        };
+        for hit in flat.show(cx.ui, cx.room, &mut self.view) {
+            if let Hit::Pick(Some(n)) | Hit::Menu(Some(n)) = hit
+                && let Some(cell) = all.get(n).map(|part| &sheet.cells[part.cell])
+            {
+                self.window = cell.window;
+                if f.shapes() {
+                    shape(cx, cell.mode);
+                }
+            }
+            if let Some(hit) = in_one(sheet, &all, &f.pieces, now, hit) {
+                self.answer(cx, f, desk, hit);
+            }
+        }
+    }
+
     /// Our own drawing `show`, on the GPU.
     fn ours(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, show: Show) -> Option<TextureId> {
         let before = show == Show::Before;
@@ -101,13 +205,23 @@ impl Canvas {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk) {
         let ui = cx.ui;
         let corner = ui.cursor_screen_pos();
+        // One part of a menu's 3D scene a frame, so the window keeps moving.
+        self.waits = f.front.is_menu() && cx.app.menu_scene_step() != Step::Done;
+        if self.waits {
+            crate::perf::keep_drawing("menu scene");
+        }
         let show = if desk.peek { Show::Before } else { cx.app.board.show };
+        let every = !desk.peek && cx.app.shapes_shown();
+        let sheet = if every { cx.app.flat_shapes(&f.front) } else { None };
+        self.turn(sheet.is_some());
+        if let Some(sheet) = sheet {
+            self.sheet(cx, f, desk, &sheet);
+            self.context(cx, f, desk);
+            self.says(cx, f, corner, show);
+            return crate::ui::kit::touch::end_at(ui, corner);
+        }
         let drawn = self.drawn(cx, f, show);
         let live = show == Show::Now;
-        let does = |p: &Piece| match (&p.text, p.sort.words().0) {
-            (Some(text), kind) => format!("{kind}. {}", text.split_whitespace().collect::<Vec<_>>().join(" ")),
-            (None, kind) => kind.to_owned(),
-        };
         let words: Vec<String> = f.pieces.iter().map(does).collect();
         let parts: Vec<Part<'_>> = f
             .pieces
@@ -139,6 +253,8 @@ impl Canvas {
 
     fn answer(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, hit: Hit) {
         match hit {
+            // One of a package's is always picked, as in its list.
+            Hit::Pick(None) if matches!(f.front, Front::Package(_)) => {}
             Hit::Pick(to) => {
                 desk.pick(cx, f, to);
             }
@@ -189,7 +305,7 @@ impl Canvas {
             }
             return;
         };
-        if MenuRow::new("hud-menu-copy", "Copy it").does("Adds another piece like it").icon(Icon::Duplicate).key(Bound::Own("Cmd+D")).off(f.fixed()).show(ui) {
+        if MenuRow::new("hud-menu-copy", "Copy it").does(COPIES).icon(Icon::Duplicate).key(Bound::Own("Cmd+D")).off(f.fixed()).show(ui) {
             desk.copy(cx, f, false);
         }
         if let (Front::Hud(_), Some(key)) = (&f.front, key_of(&p.id)) {
@@ -207,15 +323,26 @@ impl Canvas {
                 }
             });
         }
+        let off = f.off().or((!p.changed).then_some("It is as it was"));
         if let Front::Package(name) = &f.front {
             super::package::holds(cx, name, p, f.off());
-        }
-        let off = f.off().or((!p.changed).then_some("It is as it was"));
-        if MenuRow::new("hud-menu-back", "Put it back").does("Makes the piece as it was before any edit").icon(Icon::Undo).off(off).show(ui) {
+            super::package::back(cx, name, p, f.off());
+        } else if MenuRow::new("hud-menu-back", "Put it back").does("Makes the piece as it was before any edit").icon(Icon::Undo).off(off).show(ui) {
             cx.actions.extend(App::piece_put_back(&f.front, p));
         }
+        if let Some((bitmap, image)) = image_of(cx.app, &f.front, p) {
+            menu::rule(ui);
+            let does = "Opens the bitmap at the picture it draws, to have another made there";
+            if MenuRow::new("hud-menu-make", "Make its picture again").does(does).icon(Icon::Picture).show(ui) {
+                cx.actions.push(Action::Image(ImageAction::Open { bitmap: bitmap.clone(), image }));
+            }
+            let does = "Adds a picture of the same size to the bitmap, and opens it to be made. The piece keeps the one it has";
+            if MenuRow::new("hud-menu-make-new", "Add a picture to its bitmap").does(does).icon(Icon::Add).show(ui) {
+                cx.actions.push(Action::Image(ImageAction::NewSlot { bitmap, like: image }));
+            }
+        }
         menu::rule(ui);
-        if MenuRow::new("hud-menu-delete", "Delete").does("Takes the piece out of the tag").icon(Icon::Delete).key(Bound::Own("Delete")).danger().off(f.fixed()).show(ui) {
+        if MenuRow::new("hud-menu-delete", "Delete").does(DELETES).icon(Icon::Delete).key(Bound::Own("Delete")).danger().off(f.fixed()).show(ui) {
             desk.copy(cx, f, true);
         }
     }
@@ -227,11 +354,16 @@ impl Canvas {
         let hud = f.front.is_hud();
         match show {
             Show::Before => say(None, "Before any edit"),
+            Show::Now if self.every && matches!(f.front, Front::Menu(_)) => {
+                say(None, "The game draws the background out to the edges. It is not drawn here");
+            }
             Show::Now => {
                 let no_fonts = if matches!(f.front, Front::Package(_)) {
                     cx.app.source().is_none()
                 } else if hud { cx.app.hud.shot().is_some_and(|s| !s.picture.fonts_found) } else { cx.app.ui_screens.shot().is_some_and(|s| !s.from_disc) };
-                if no_fonts {
+                if self.waits {
+                    say(None, "Its 3D scene is loading");
+                } else if no_fonts {
                     say(Some(Level::Warning), if hud { "The disc's fonts were not found: texts are boxes" } else { "Drawn without the disc: its pictures and fonts are stand-ins" });
                 }
             }
@@ -252,14 +384,20 @@ impl Canvas {
 
 /// The bitmap `p` draws, by its tag's name.
 pub(super) fn bitmap_of(app: &mut App, front: &Front, p: &Piece) -> Option<String> {
+    image_of(app, front, p).map(|(path, _)| path)
+}
+
+/// The bitmap `p` draws and which image of it. A HUD's piece has one for each
+/// shape of the screen, so it answers the first.
+fn image_of(app: &mut App, front: &Front, p: &Piece) -> Option<(String, usize)> {
     if matches!(front, Front::Package(_)) {
         return None;
     }
     if front.is_menu() {
-        return app.ui_screens.widget_bitmap(&p.id).map(|(path, _)| path);
+        return app.ui_screens.widget_bitmap(&p.id);
     }
     let bitmap = app.hud.session.as_ref()?.hud()?.widget(key_of(&p.id)?)?.bitmap()?;
-    app.shown_tags().tag(bitmap).map(|t| t.name.clone())
+    app.shown_tags().tag(bitmap).map(|t| (t.name.clone(), 0))
 }
 
 /// The state a menu is shown in, and what else it can be shown in.

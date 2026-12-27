@@ -333,7 +333,10 @@ impl EnvState {
     /// and the package it names is the save's, not an edit).
     pub fn dirty(&self) -> bool {
         let timed = |d: &EnvDoc| EnvDoc { clouds: Default::default(), package: None, ..d.clone() };
-        self.saved.as_ref().map_or(!timed(&self.draft).same_file(&EnvDoc::default()), |s| !timed(s).same_file(&timed(&self.draft)))
+        // The file is as the game reads it, which leaves out what the level's
+        // own sky puts in its tag.
+        let draft = level_sky::for_game(&self.own, timed(&self.draft));
+        self.saved.as_ref().map_or(!draft.same_file(&EnvDoc::default()), |s| !timed(s).same_file(&draft))
     }
 
     /// The cloud layer's draft over its source while the open map holds no
@@ -582,7 +585,8 @@ pub(crate) fn level_inputs(app: &mut App, now: Instant) -> Inputs {
         (sun, 1.0)
     };
     let dressing = app.pairing.environment.own.dressing();
-    Inputs { sun, sun_scale, tag_sun, clouds, lighting, look: app.lighting, dressing }
+    let air = app.level_veils();
+    Inputs { sun, sun_scale, tag_sun, clouds, lighting, look: app.lighting, dressing, air }
 }
 
 /// The sun's direction for `at` on `world` with the tag's sun `tag`.
@@ -1267,7 +1271,8 @@ pub fn save_for_target(app: &mut App) -> Result<Saved, String> {
         super::sky3d::acquire_for_save(app)?;
     }
     let s = store(app);
-    let doc = EnvDoc { package: Some(package.clone()), ..app.pairing.environment.draft.clone() };
+    let env = &app.pairing.environment;
+    let doc = EnvDoc { package: Some(package.clone()), ..level_sky::for_game(&env.own, env.draft.clone()) };
     s.save(&map, &doc)?;
     app.pairing.environment.draft.package = Some(package.clone());
     app.pairing.environment.saved = Some(doc);
@@ -1324,6 +1329,8 @@ pub fn revert(app: &mut App) {
     env.take(doc);
     #[cfg(feature = "native")]
     let _ = super::sky3d::materialize(app);
+    // The level's own sky is saved by itself, and its light is still this.
+    level_sky::settle(app, false);
 }
 
 /// Change only the renderer selection. Reapplying the draft would restart

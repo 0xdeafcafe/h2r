@@ -33,9 +33,12 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::fill;
+#[cfg(feature = "native")]
+use crate::ui::screens::world::other_games;
 use crate::ui::screens::world::{land, parts};
 use crate::ui::shell::Cx;
 use crate::ui::tags::class;
+use crate::viewport::modal::Kind as Run;
 
 /// The fields of the four slots that name a thing's game types.
 const SLOTS: [&str; 4] = ["game type 1", "game type 2", "game type 3", "game type 4"];
@@ -176,6 +179,8 @@ struct Asked {
     #[cfg(feature = "native")]
     fix: Option<Apply>,
     say: Option<String>,
+    /// **Steer in 3D** was pressed.
+    steer: bool,
 }
 
 struct Sheet<'a> {
@@ -606,6 +611,11 @@ impl Sheet<'_> {
                 self.asked.actions.push(Action::FacePoint(None));
             }
         });
+        land::acts(ui, |w| {
+            let off = self.app.session.selected_transform().is_none().then_some("It has no place of its own");
+            let steer = Button::new("placed-steer", "Steer in 3D", "Goes to it, and you fly it through the level: W A S D, Q and E, or a controller. Return keeps it, Escape goes back");
+            self.asked.steer |= steer.icon(Icon::Steer).width(w).off(off).show(ui);
+        });
     }
 
     fn acts(&mut self) {
@@ -659,13 +669,13 @@ fn head(scenario: &Scenario, all: &[(BlockKind, usize)]) -> (String, String) {
 }
 
 pub(super) struct Placed {
-    open: [bool; 6],
+    open: [bool; 7],
     steps: Steps,
 }
 
 impl Default for Placed {
     fn default() -> Self {
-        Self { open: [true; 6], steps: Steps::default() }
+        Self { open: [true; 7], steps: Steps::default() }
     }
 }
 
@@ -685,6 +695,20 @@ impl Placed {
         if let [(BlockKind::NetgameFlags, index)] = all.as_slice() {
             edited |= area::draw(cx, *index, &mut self.open[4]);
         }
+        // One vehicle of another game, or several of it.
+        #[cfg(feature = "native")]
+        let brought = {
+            let of = |&(kind, index): &(BlockKind, usize)| cx.app.session.scenario()?.object_tag(kind, index).map(|t| t.id);
+            let first = of(&all[0]);
+            first.filter(|_| all.iter().all(|one| of(one) == first)).and_then(|tag| cx.app.brought_piece(tag))
+        };
+        #[cfg(feature = "native")]
+        if let Some(id) = brought.filter(|id| cx.app.physics_of(id).is_some()) {
+            form::band(ui, "placed-physics", "How it moves", "", &mut self.open[6]);
+            if self.open[6] {
+                other_games::physics(cx, &id);
+            }
+        }
         #[cfg(feature = "native")]
         self.in_the_game(cx);
         if let Some(why) = asked.say {
@@ -698,6 +722,10 @@ impl Placed {
             cx.actions.push(Action::EditSelection { field: field.to_owned(), edit, merge: merge_key(&all, step) });
         }
         cx.actions.extend(asked.actions);
+        if asked.steer {
+            cx.actions.push(Action::FocusSelected);
+            cx.studio.viewport.begin_modal(ui, cx.app, Run::Steer, None);
+        }
         self.steps.settle(cx, edited);
     }
 

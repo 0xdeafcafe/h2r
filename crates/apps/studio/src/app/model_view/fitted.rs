@@ -24,6 +24,8 @@ pub struct Thing {
     /// The point of the model it is fitted to.
     pub marker: String,
     pub piece: Arc<Piece>,
+    /// Where it stands, at rest.
+    pub place: Matrix,
     pub nodes: Vec<Matrix>,
     pub sphere: ([f32; 3], f32),
 }
@@ -73,7 +75,7 @@ impl App {
                     out.bounds = around(out.bounds, b);
                 }
                 let sphere = sphere_of(preview::posed_bounds(&piece, &nodes));
-                out.things.push(Thing { marker: o.marker.clone(), piece, nodes, sphere });
+                out.things.push(Thing { marker: o.marker.clone(), piece, place: stands, nodes, sphere });
             }
         }
         Ok(out)

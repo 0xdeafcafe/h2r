@@ -142,7 +142,7 @@ the refusal's text):
 | Tags with no data in the map (shared-map tags) | Nothing to show here; the tree names the shared cache that has their data (`[in shared]`), and **Show it in ...** browses it there. |
 | Tags of a browsed map | Editable as the open map's are: a draft of its own, saved as patches over that map ([Browsing other maps](#browsing-other-maps-and-where-tags-live)). Its physics shapes, sky, variants, mouth curves and bundle imports are the open level's tools and refuse it, saying so. |
 | A group with no layout, a tag shorter than its layout | Read-only (hex only without a layout). |
-| String IDs | Any string the map's string table has, picked from a searched list, or new text added on **Add as new string ID** ([string-ids.md](string-ids.md)). |
+| String IDs | Any string the map's string table has, picked from a searched list, or new text added on **New string** ([string-ids.md](string-ids.md)). |
 | Data references | Their bytes, in place (same length) or resized (a curve), up to 4 KiB shown and edited. |
 
 **Blocks** (`BlockOp`, each one undo step; a move is `TagDoc::move_element`):
@@ -186,7 +186,7 @@ Elsewhere in the map, indices into a block are not updated when its elements
 move.
 
 **String IDs** are picked from a searched list or added as new text on
-**Add as new string ID**, then saved into the map's string tables: see
+**New string**, then saved into the map's string tables: see
 [string-ids.md](string-ids.md).
 
 ### Everywhere, or one level
@@ -382,14 +382,14 @@ is picked, as a tag field that opens it
 
 ### The side
 
-The tag library is a sidebar. In **All tags**, a click on a folder
+In the [Library](frame.md#the-library), a click on a folder
 expands or folds its branch. Click a tag to preview it in the editor,
 or double-click to keep its tab. The fields and links belong to that tab.
 
 The tree names every tag type from `app/kinds.rs` `GROUP_WORDS`
 through `kinds::group_label`: one word per group, whatever case the stored
 code arrived in, with the code in the tooltip of a class's folder
-and a lower-case code for a group with no word ([The tag library sidebar](frame.md#the-tag-library-sidebar),
+and a lower-case code for a group with no word ([The Library](frame.md#the-library),
 [Tag browser](frame-content.md#tag-browser)).
 
 [`tags.side`](agent-api/agent-api-workspace.md) reads the selection
@@ -410,11 +410,10 @@ card's click dispatch the same action as the picker.
 
 #### Empty and first-run states
 
-The sidebar shows library setup and indexing messages in **All tags**
+The Library says when the tags are not set up or still being read
 (`ui/library.rs`, `app/tags_side.rs`). **No tag library yet** offers
 **Set up tag library**, which has the Start Page ask for the disc.
-With a level open, the level's scope
-can list the level's tags while the library builds.
+With a level open, **This level** lists its tags while the library builds.
 
 Over and in place of a tag's form:
 

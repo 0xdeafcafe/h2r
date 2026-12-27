@@ -12,6 +12,8 @@ use super::*;
 /// What a copy is a copy of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Copied {
+    /// Itself, for a tag that is a copy of none: one a package makes from a
+    /// mesh file ([`super::brought`]).
     pub like: TagId,
     /// A package makes it: it is there again when the map is opened.
     pub filed: bool,
@@ -136,10 +138,11 @@ impl TagDoc {
         self.loaded.as_ref()?.copies.get(&id).copied()
     }
 
-    /// The map's own tag that `id` is, or is a copy of.
+    /// The map's own tag that `id` is, or is a copy of, or the tag a mesh
+    /// file made it.
     pub(crate) fn root_like(&self, id: TagId) -> TagId {
         let mut at = id;
-        while let Some(c) = self.copied(at) {
+        while let Some(c) = self.copied(at).filter(|c| c.like != at) {
             at = c.like;
         }
         at
@@ -160,6 +163,10 @@ impl TagDoc {
             c.filed = true;
         }
         for step in self.undo.iter_mut().chain(&mut self.redo) {
+            // The names in a tag made of a file are its own to keep.
+            if step.made.iter().any(|(t, c)| t.id == id && c.like == id) {
+                step.strings.clear();
+            }
             step.made.retain(|(t, _)| t.id != id);
         }
     }

@@ -160,17 +160,15 @@ fn the_frame_screens_render_with_one_shape() {
             LevelTab::Firefight => "pane-world-firefight",
             LevelTab::Siege => "pane-world-siege",
             LevelTab::Playtest => "pane-world-playtest",
-            LevelTab::Scripts => "scripts",
+            LevelTab::Scripts => "screen-scripts",
             LevelTab::Cinematics => "screen-cinematic",
         };
         let pane = rect(&h, body).unwrap_or_else(|| panic!("missing tool body for {name}"));
         assert!(pane[2] > pane[0], "{name} has room to draw");
         match job {
-            LevelTab::Scripts => {
-                let source = rect(&h, "bench-script").expect("the source beside the definitions");
-                assert!(world(&h).is_none(), "Scripts takes the whole workspace");
-                assert!(pane[2] <= source[0] && source[2] - source[0] >= 520.0, "{pane:?} {source:?}");
-            }
+            // Its list stands beside it once the level's scripts read
+            // (`ui/screens/script/tests.rs`); this level has no executable.
+            LevelTab::Scripts => assert!(world(&h).is_none(), "Scripts takes the whole workspace"),
             LevelTab::Cinematics => {
                 let region = |id: &str| h.scene.windows.iter()
                     .find(|w| w.name.contains(id)).unwrap_or_else(|| panic!("missing {id}")).rect;
@@ -367,7 +365,7 @@ fn the_frame_screens_render_with_one_shape() {
     let kept = app.frame.chain.cursor;
     app.show_library(Some(crate::app::frame::LibraryScope::Everything));
     shot(&mut h, &mut app, &dir, "6-tags-home");
-    assert!(rect(&h, "tag-library").is_some());
+    assert!(h.scene.find("##library-text-here").is_ok());
     assert!(!h.studio.library.shown().is_empty(), "the Tags home lists the tree");
     assert_eq!(app.loaded_map(), Some("example"));
     let foot: Vec<_> = h.scene.items.iter()
@@ -380,15 +378,14 @@ fn the_frame_screens_render_with_one_shape() {
     );
     app.frame.chain.restore(kept);
 
-    // The Changes page: the [K] bench.
+    // The Changes screen.
     app.frame.drawer = Some(Drawer::Patches);
     app.frame.chain.restore(None);
     hop(&mut app, Address::Other { kind: "pkg".into(), rest: "kit-test".into() }, "primary", Scope::Everywhere);
     shot(&mut h, &mut app, &dir, "7-packages");
-    assert!(rect(&h, "bench-packages").is_some());
-    // Its header is the page's one title, with its commands.
-    assert!(h.scene.find("Import\u{2026}###changes-import").is_ok());
-    assert!(h.scene.find("New package\u{2026}###changes-new").is_ok());
+    assert!(rect(&h, "screen-changes").is_some());
+    assert!(h.scene.find("pane-changes-packages>##changes-import").is_ok());
+    assert!(h.scene.find("pane-changes-packages>##changes-new").is_ok());
 
     // Game types are global: the Game menu opens their workspace
     // over whatever level is open (the menu also shows the floating
@@ -768,7 +765,7 @@ fn the_repository_is_a_tree_with_the_tags_fields_and_links() {
 /// class, reveal a placement's tag, ask what uses one, and show and keep
 /// tags with the Library beside them.
 #[test]
-fn the_map_home_lists_the_maps_tags_by_type() {
+fn the_library_lists_the_levels_tags_and_a_click_previews_one() {
     use scenario_edit::BlockKind;
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
@@ -776,7 +773,7 @@ fn the_map_home_lists_the_maps_tags_by_type() {
     };
     let dir = out_dir();
     let _ = std::fs::create_dir_all(&dir);
-    let t = crate::app::shell_tests::Temp::new("frame-shots-sidebar-tags");
+    let t = crate::app::shell_tests::Temp::new("frame-shots-level-tags");
     super::tests::browser_tree(&t.0.join("data"));
     let (mut app, _, _) = crate::app::tag_tests::opened_with_registry(
         &t.0,
@@ -787,7 +784,13 @@ fn the_map_home_lists_the_maps_tags_by_type() {
     app.wait_index();
     h.frames(&mut app, 4).unwrap();
     let click = |target: &str| Step::Click(target.into(), Button::Left);
-    // The tags listed: the matches of a search, or those of the open folders.
+    // The classes of what the list holds.
+    let shown = |h: &Headless| -> Vec<String> {
+        let mut classes: Vec<String> = h.studio.library.shown().iter().filter_map(|a| a.split(':').nth(1).map(str::to_owned)).collect();
+        classes.sort();
+        classes
+    };
+    // The tags drawn: the matches of a search, or those of the open folders.
     let rows = |h: &Headless| -> Vec<String> {
         let mut rows: Vec<String> = h
             .scene
@@ -803,34 +806,42 @@ fn the_map_home_lists_the_maps_tags_by_type() {
     // The level's tags are in the Library, apart from what is placed in it.
     app.show_library(Some(crate::app::frame::LibraryScope::Scenario));
     h.frames(&mut app, 3).unwrap();
-    shot(&mut h, &mut app, &dir, "0g-map-tags-tool");
+    shot(&mut h, &mut app, &dir, "0g-level-tags");
     assert!(rect(&h, "pane-world-library").is_some());
     h.scene.find("###library-scope").expect("it says whose tags they are");
+    assert_eq!(shown(&h), ["itmc", "matg", "scnr", "weap"]);
 
     // The search has the keyboard.
     h.step(&mut app, &Step::Type("test".into())).unwrap();
     h.frames(&mut app, 3).unwrap();
-    assert_eq!(rows(&h), ["blaster.weapon", "fixture.scenario", "kit.item_collection"]);
-    // A class's name narrows to it. One the map has none of lists nothing.
+    assert_eq!(shown(&h), ["itmc", "scnr", "weap"]);
+    // The filter's menu narrows to a class; All types lists every match again.
+    h.step(&mut app, &click("##library-filter")).unwrap();
+    h.frames(&mut app, 2).unwrap();
+    shot(&mut h, &mut app, &dir, "0g-level-tags-filter");
+    h.step(&mut app, &click("###menu-library-type-4")).unwrap();
+    h.frames(&mut app, 3).unwrap();
+    assert!(shown(&h).is_empty(), "the level has no bitmap");
+    h.step(&mut app, &click("##library-filter")).unwrap();
+    h.frames(&mut app, 2).unwrap();
+    h.step(&mut app, &click("###menu-library-type-0")).unwrap();
+    h.frames(&mut app, 3).unwrap();
+    assert_eq!(shown(&h).len(), 3);
+
+    // A class's name narrows to it too.
+    h.step(&mut app, &click("##library-text-here")).unwrap();
     h.step(&mut app, &Step::Type(" weapon".into())).unwrap();
     h.frames(&mut app, 2).unwrap();
-    shot(&mut h, &mut app, &dir, "0g-map-tags-filter");
     assert_eq!(rows(&h), ["blaster.weapon"]);
-    h.step(&mut app, &click("##library-text-here-clear")).unwrap();
-    h.step(&mut app, &click("##library-text-here")).unwrap();
-    h.step(&mut app, &Step::Type("vehicle".into())).unwrap();
-    h.frames(&mut app, 2).unwrap();
-    assert!(rows(&h).is_empty(), "the map has no vehicle: {:?}", rows(&h));
     h.step(&mut app, &click("##library-text-here-clear")).unwrap();
     h.frames(&mut app, 2).unwrap();
 
     // A placement selected in the view opens the folders of its tag.
     assert!(!rows(&h).iter().any(|r| r == "blaster.weapon"), "its folder is shut: {:?}", rows(&h));
     app.dispatch(Action::Select(Some((BlockKind::Weapons, 0))));
-    shot(&mut h, &mut app, &dir, "0h-map-tags-selected");
+    shot(&mut h, &mut app, &dir, "0h-level-tags-selected");
     assert!(rows(&h).iter().any(|r| r == "blaster.weapon"), "{:?}", rows(&h));
     app.dispatch(Action::Select(None));
-    h.frames(&mut app, 3).unwrap();
 
     // A click shows the tag in a tab for looking, the Library still beside it.
     let weap = crate::app::Doc::Tag(crate::app::tag_tests::weap_id());
@@ -857,11 +868,25 @@ fn the_map_home_lists_the_maps_tags_by_type() {
     assert!(app.tabs().iter().any(|t| t.doc == weap && !t.preview), "the tab is kept");
     let link = app.frame.chain.current().expect("the tag's link");
     assert!(matches!(&link.address, Address::Tag { key, .. } if key.group.0 == *b"weap"), "{}", link.address);
-    assert!(rect(&h, "bench-map-tags").is_none(), "a tag page has no Scenario tags column");
     let words = super::package_shots::label_of(&h, "###bar-writes");
     assert!(words.starts_with("Unsorted"), "the toolbar says where edits go: {words}");
     h.scene.find("###tag-reach").expect("the tag's bar says which levels they change");
     shot(&mut h, &mut app, &dir, "0j-level-tag-tab");
+
+    // Its placements have a frame in the picture. The pane stops them, and
+    // outlines them again with the level in front; the status bar stops them.
+    assert_eq!(app.highlighted.len(), 2);
+    h.step(&mut app, &click("###tag-links-outline")).unwrap();
+    assert!(app.highlighted.is_empty());
+    h.frames(&mut app, 2).unwrap();
+    h.step(&mut app, &click("###tag-links-outline")).unwrap();
+    h.frames(&mut app, 4).unwrap();
+    assert_eq!(app.highlighted.len(), 2);
+    assert_eq!(app.front_page(), crate::app::shell::Page::World);
+    shot(&mut h, &mut app, &dir, "0j-level-uses-outlined");
+    h.step(&mut app, &click("##status-row>###world-uses")).unwrap();
+    h.frames(&mut app, 2).unwrap();
+    assert!(app.highlighted.is_empty());
 
     // The next preview leaves the kept tag in the strip.
     app.open_page("world").unwrap();
@@ -877,7 +902,7 @@ fn the_map_home_lists_the_maps_tags_by_type() {
     assert_eq!(app.front_doc(), Some(crate::app::Doc::Tag(kit)));
     assert!(app.tabs().iter().any(|t| t.doc == crate::app::Doc::Tag(kit) && t.preview));
     assert!(app.tabs().iter().any(|t| t.doc == weap && !t.preview));
-    shot(&mut h, &mut app, &dir, "0k-level-tag-edit-replaced");
+    shot(&mut h, &mut app, &dir, "0k-level-tag-preview-replaced");
 }
 
 /// The World through a level's life: a source open with no level picked
@@ -1008,7 +1033,7 @@ fn scene_rgba(w: u32, h: u32, seed: f32) -> Vec<u8> {
     out
 }
 
-/// Films & Screenshots (docs/apps/studio/films.md): the browser, the film
+/// Captures (docs/apps/studio/design/captures.md): the library, the film
 /// player on an injected picture and state, and the screenshot viewer, at
 /// 1600x1000, each one large picture or grid with the inspector at the right.
 #[test]
@@ -1078,9 +1103,11 @@ fn films_and_screenshots_render_the_browser_player_and_viewer() {
 
     // 1. The browser, a film selected.
     app.dispatch(Action::OpenFilms);
-    app.films.selected = Some(film.clone());
+    app.films.pick(Some(film.clone().into()));
     shot(&mut h, &mut app, &dir, "films-1-browser");
-    assert!(rect(&h, "bench-films").is_some(), "the browser is the bench");
+    for part in ["screen-captures", "pane-captures-show", "pane-captures-properties"] {
+        assert!(rect(&h, part).is_some(), "{part}");
+    }
 
     // 2. The player: its session's picture and state injected, as the
     // theater player would publish them.
@@ -1128,7 +1155,7 @@ fn films_and_screenshots_render_the_browser_player_and_viewer() {
     drop(turn);
 }
 
-// ---- The VR workspace (game-view.md, "Enable VR") ----
+// ---- The VR page (docs/apps/studio/design/vr.md) ----
 
 /// A colour of the invented scene at a ray: the sky, a sandy ground in two
 /// metre tiles fading into haze, and a few pillars.
@@ -1335,18 +1362,19 @@ fn vr_status(i: usize) -> agent_proto_vr::VrStreamStatus {
     s
 }
 
-/// The VR workspace at 1600x1000: no game, then a paired game with the
-/// headset on USB, one shot per view and per inspector tab, the test pose
-/// open, and the status pill's and Rec's lists. The eyes come through the
-/// real `vr.capture` path; the body and wide pictures are invented frames.
+/// The VR page at 1600x1000: no game, then a paired game with the headset
+/// on USB, one shot for each view and for the panes beside it. The eyes come
+/// through the real `vr.capture` path and the frames through
+/// `vr.stream.frames`; the body and wide pictures are invented.
 #[test]
-fn the_vr_workspace_shots() {
+fn the_vr_page_shots() {
     use std::sync::{Arc, Mutex};
 
+    use crate::app::vr_desk::{See, View};
     use crate::play::vr_bench::{Class, Hold, Pair, Slot, Weapon};
-    use crate::ui::vr_shots::{Tab, View, open_test_pose, show};
     use agent::Access;
     use agent_proto_vr::method;
+    use dear_imgui_rs::Key;
     use serde_json::json;
 
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
@@ -1362,19 +1390,9 @@ fn the_vr_workspace_shots() {
     app.start_index();
     app.wait_index();
     h.frames(&mut app, 4).unwrap();
-    // Game → VR's bench, opened as the Engine shot opens its own.
-    let open_vr = |app: &mut App| {
-        app.frame.drawer = None;
-        app.frame.chain.restore(None);
-        hop(app, Address::Other { kind: "game".into(), rest: "vr".into() }, "primary", Scope::Everywhere);
-    };
-    open_vr(&mut app);
-
-    show(View::Headset, Tab::Performance);
+    app.dispatch(Action::OpenEngineVr);
     shot(&mut h, &mut app, &dir, "vr-0-no-game");
-    let on_vr = |h: &Headless| h.scene.find("###vr-status").is_ok() && h.scene.find("###vr-test-scene").is_ok();
-    assert!(h.scene.find("###start-vr-test").is_ok(), "the idle canvas offers a VR test");
-    assert!(on_vr(&h), "the VR workspace is the bench: {:?}", h.scene.windows.iter().map(|w| &w.name).collect::<Vec<_>>());
+    assert!(h.scene.find("win:screen-vr").is_ok(), "the VR page is drawn");
 
     // A game with VR on and a headset on USB.
     let (eye_w, eye_h) = (640u32, 672u32);
@@ -1395,6 +1413,11 @@ fn the_vr_workspace_shots() {
             Ok(json!({"path": out, "size": [eye_w * 2, eye_h], "view": "eyes", "present": 1, "epoch": 1, "pose_id": 1}))
         });
     }
+    game.agent.add_method(method::VR_STREAM_FRAMES, Access::Read, |_| {
+        let frames = crate::app::vr_desk::runs::sample_rows(300);
+        let said = agent_proto_vr::VrStreamFramesReply { active: true, refresh_hz: Some(72.0), clock_rtt_ms: Some(0.6), frames, next: 300, ..Default::default() };
+        Ok(serde_json::to_value(said).unwrap())
+    });
     game.agent.add_method(method::VR_HANDS, Access::Read, |_| Ok(json!({"live": true})));
     game.agent.add_method("settings.list", Access::Read, |_| {
         Ok(json!({"settings": [
@@ -1414,7 +1437,7 @@ fn the_vr_workspace_shots() {
     }
     fake::pair_for_view(&mut h.studio.play.play, &mut app, &game);
     // Pairing may move the frame to the game's level: come back to VR.
-    open_vr(&mut app);
+    app.dispatch(Action::OpenEngineVr);
     {
         let play = &mut h.studio.play.play;
         let history: Vec<_> = (0..121).map(vr_status).collect();
@@ -1448,35 +1471,36 @@ fn the_vr_workspace_shots() {
         })
     };
 
-    // Headset: the workspace turns the eye stream on; the left eye at the
-    // lens's centre, with Performance.
+    // The page turns the eye stream on, and shows the left eye beside the
+    // controllers.
     h.frames(&mut app, 4).unwrap();
     fake::until(&mut h.studio.play.play, &mut app, "the eyes", |p, _| p.vr.shot.is_some());
-    shot(&mut h, &mut app, &dir, "vr-1-headset-performance");
-    assert!(on_vr(&h), "still on the VR workspace after pairing");
-    assert!(h.scene.find("###start-vr-test").is_err(), "a paired game keeps its own scene");
-    show(View::LeftEye, Tab::Hold);
-    shot(&mut h, &mut app, &dir, "vr-2-left-eye-hold");
+    app.vr_desk.view = View::Picture;
+    app.vr_desk.see = See::Eye;
+    shot(&mut h, &mut app, &dir, "vr-1-eye-and-controls");
     app.pairing.picture = Some(still(&body));
-    show(View::Body, Tab::Body);
-    shot(&mut h, &mut app, &dir, "vr-3-body-body");
+    app.vr_desk.see = See::Body;
+    shot(&mut h, &mut app, &dir, "vr-2-body");
     app.pairing.picture = Some(still(&wide));
+    app.vr_desk.see = See::Wide;
     h.studio.play.play.editor.keys.listening = Some(crate::play::vr_keys::SLOTS[1].id.to_owned());
-    show(View::Wide, Tab::Controls);
-    shot(&mut h, &mut app, &dir, "vr-4-wide-controls");
+    shot(&mut h, &mut app, &dir, "vr-3-wide-and-a-button-waited-for");
     h.studio.play.play.editor.keys.listening = None;
-    show(View::Headset, Tab::Settings);
-    shot(&mut h, &mut app, &dir, "vr-5-headset-settings");
-    open_test_pose(true);
-    show(View::Headset, Tab::Performance);
-    shot(&mut h, &mut app, &dir, "vr-6-test-pose");
-    open_test_pose(false);
-    h.step(&mut app, &Step::Click("###vr-status".into(), Button::Left)).unwrap();
-    shot(&mut h, &mut app, &dir, "vr-7-connection");
-    h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
-    h.step(&mut app, &Step::Click("###vr-rec".into(), Button::Left)).unwrap();
-    shot(&mut h, &mut app, &dir, "vr-8-rec");
-    h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
+
+    // The keyboard in the document, then its views by their keys.
+    h.step(&mut app, &Step::Click("win:screen-vr@300,300".into(), Button::Left)).unwrap();
+    let press = |h: &mut Headless, app: &mut App, key: Key| {
+        h.step(app, &Step::Key(key, 1)).unwrap();
+        h.frames(app, 3).unwrap();
+    };
+    press(&mut h, &mut app, Key::Key2);
+    assert_eq!(app.vr_desk.view, View::Hold);
+    shot(&mut h, &mut app, &dir, "vr-4-hold");
+    press(&mut h, &mut app, Key::Key3);
+    fake::until(&mut h.studio.play.play, &mut app, "the eye frames", |_, app| !app.vr_desk.frames.live().rows.is_empty());
+    press(&mut h, &mut app, Key::Period);
+    assert_eq!(app.vr_desk.frames.picked, Some(10));
+    shot(&mut h, &mut app, &dir, "vr-5-frames-and-a-late-one");
 
     drop(game);
     drop(turn);

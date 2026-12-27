@@ -32,6 +32,7 @@ use content_hash::Sha256;
 use map::build::{Block, TagPayload, TagSet};
 use map::{FourCC, TagId};
 use serde_json::json;
+use tag_writers::sounds::gestalt::{DEFAULT_NAME, SoundGestalt, UGH};
 use tags::repo::TagKey;
 
 use crate::assets::Assets;
@@ -239,6 +240,10 @@ pub(crate) struct State {
     overridden: BTreeMap<TagKey, (String, Sha256)>,
     /// Each asset hash asked of [`Cx::assets`], by key.
     asset_hashes: BTreeMap<TagKey, Sha256>,
+    /// What takes brought from converted levels.
+    brought: crate::take::Brought,
+    /// The taken vehicles on another's physics, and on whose.
+    driven: BTreeMap<TagKey, TagKey>,
     /// Set just before an item fails in a way that is a refusal.
     refusal: Option<()>,
     report: Report,
@@ -258,9 +263,14 @@ pub(crate) struct State {
     /// The package whose plants document each scenario has
     /// ([`crate::plants_item`]).
     pub(crate) plants: BTreeMap<TagKey, String>,
+    /// The package whose fog document each scenario has
+    /// ([`crate::fog_item`]).
+    pub(crate) fogs: BTreeMap<TagKey, String>,
     /// The package whose creatures document each scenario has
     /// ([`crate::creatures_item`]).
     pub(crate) creatures: BTreeMap<TagKey, String>,
+    /// The package whose sky each `sky ` tag has ([`crate::skybox_item`]).
+    pub(crate) skyboxes: BTreeMap<TagKey, String>,
 }
 
 impl State {
@@ -318,29 +328,64 @@ impl Cx<'_> {
     }
 
     /// Add `key` as the map `from` holds it, and what it names that the map
-    /// lacks (`crate::take`). A tag an earlier take brought is there
-    /// already. One this machine cannot read, or the map cannot take, is a
+    /// lacks (`crate::take`), a vehicle on the physics of `drive`. A tag an
+    /// earlier take brought is there already, on the physics it was brought
+    /// with. One this machine cannot read, or the map cannot take, is a
     /// refusal.
-    pub(crate) fn take(&mut self, key: &TagKey, from: &str) -> Result<(), String> {
+    pub(crate) fn take(&mut self, key: &TagKey, from: &str, drive: Option<&TagKey>) -> Result<(), String> {
         if self.find(key).is_some() {
-            return Ok(());
+            return match self.state.driven.get(key) == drive {
+                true => Ok(()),
+                false => Err(format!("taking {key} from {from}: the map has it already, on other physics, and holds one of it")),
+            };
         }
         let map = self.map;
+        // Its sounds' rows join the map's gestalt.
+        let gestalt = SoundGestalt::slot(self.set).and_then(|slot| {
+            let slot = &self.set.slots[slot];
+            Some((slot.tag.as_ref()?.id, slot.name.clone()?))
+        });
+        if let Some((id, _)) = &gestalt {
+            self.touch(*id)?;
+        }
         let taken = match self.assets.as_deref_mut() {
-            Some(assets) => assets.take(self.set, key, from, map),
+            Some(assets) => assets.take(self.set, key, from, drive, map, &mut self.state.brought),
             None => Err(crate::take::Why::Refused(format!("taking {key} from {from}: this build has no tag tree to read it from"))),
         };
         match taken {
-            Ok(keys) => {
-                for k in keys {
+            Ok(taken) => {
+                if let Some(drive) = drive {
+                    self.state.driven.insert(key.clone(), drive.clone());
+                }
+                for k in taken.keys {
                     if let Some(id) = self.find(&k) {
                         self.note_added(&k, id);
+                    }
+                }
+                if taken.sounds > 0 {
+                    match gestalt {
+                        Some((_, name)) => self.note_changed(&TagKey::new(UGH, name)),
+                        None => {
+                            let ugh = TagKey::new(UGH, DEFAULT_NAME);
+                            if let Some(id) = self.find(&ugh) {
+                                self.note_added(&ugh, id);
+                            }
+                        }
                     }
                 }
                 Ok(())
             }
             Err(crate::take::Why::Refused(why)) => Err(self.refuse(why)),
             Err(crate::take::Why::Broke(why)) => Err(why),
+        }
+    }
+
+    /// The tags of another of the game's maps, or of this one as the disc
+    /// has it.
+    pub(crate) fn another(&mut self, map: &str) -> Result<Box<dyn tags::repo::TagSource>, String> {
+        match self.assets.as_deref_mut() {
+            Some(assets) => assets.another(map),
+            None => Err(format!("this build has no tag tree to read {map} from")),
         }
     }
 
@@ -844,12 +889,14 @@ fn run(
         let held = crate::pogo_kit::Held::for_package(set, loaded);
         let mut ran = 0;
         // A level places the tags its package adds, wherever they are in the
-        // manifest: it runs after them, and its plants and its creatures
-        // after it. A cinematic is last: it copies sounds, takes poses from
-        // animations and adds to the level's scripts, as the rest left them.
+        // manifest: it runs after them, and its plants, its fog and its
+        // creatures after it. A level's pictures are recoloured as the
+        // package leaves them. A cinematic is last: it copies sounds, takes
+        // poses from animations and adds to the level's scripts, as the rest
+        // left them.
         let order = |(_, item): &(usize, &Item)| match item.kind {
             Kind::Level => 1,
-            Kind::Plants | Kind::Creatures => 2,
+            Kind::Plants | Kind::Fog | Kind::Creatures | Kind::Colours => 2,
             Kind::Cinematic => 3,
             _ => 0,
         };

@@ -40,7 +40,7 @@ use crate::{Error, Result, picture};
 pub const VERSION: u32 = 1;
 
 /// Metres in a world unit.
-const METRES_PER_UNIT: f32 = 3.048;
+pub(crate) const METRES_PER_UNIT: f32 = 3.048;
 /// Triangles of less area than this, after scaling, are dropped.
 const MIN_AREA: f32 = 1e-8;
 /// Texture tile, in world units, for coordinates the file does not give.
@@ -261,6 +261,11 @@ impl Space {
         }
         let y_up = opts.up.unwrap_or(scene.up) == Up::Y;
         Ok(Self { y_up, scale })
+    }
+
+    /// World units to the file's.
+    pub(crate) fn scale(&self) -> f32 {
+        self.scale
     }
 
     /// A direction in the game's axes.

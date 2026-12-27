@@ -244,6 +244,12 @@ fn documents(sources: &Path) -> Result<Documents> {
                 out.parts.insert(format!("{}/{name}.png", crate::sky::PICTURES), png);
             }
         }
+        // Pieces of the game's go by name in the document itself.
+        for name in sky.meshes() {
+            if let Some(glb) = found(&crate::sky::mesh_file(sources, name)?)? {
+                out.parts.insert(format!("{}/{name}.glb", crate::sky::PICTURES), glb);
+            }
+        }
     }
     if let Some(toml) = out.texts.remove(structure_pack::placed::FILE) {
         let mut placed = Placements::parse(&toml).map_err(refused)?;

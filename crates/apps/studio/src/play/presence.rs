@@ -390,13 +390,18 @@ impl Play {
             };
             let text = app.pairing.link.as_ref().and_then(|link| link.issue_summary())
                 .or_else(|| app.pairing.selection.enabled.then(|| "Aim select".into()));
-            let params = json!(editor::LinkParams {
-                editor: Some("h2studio".into()),
-                mode: Some(mode),
-                text,
-                ttl_ms: Some(editor::LINK_TTL_MS),
-                clear: None,
-            });
+            // A level's picture has none of it (`app::map_picture`).
+            let params = if app.map_picture.framing() {
+                json!(editor::LinkParams { clear: Some(true), ..Default::default() })
+            } else {
+                json!(editor::LinkParams {
+                    editor: Some("h2studio".into()),
+                    mode: Some(mode),
+                    text,
+                    ttl_ms: Some(editor::LINK_TTL_MS),
+                    clear: None,
+                })
+            };
             self.call(editor::method::LINK, params, Purpose::Indicator);
             self.presence.link_sent = Some(now);
             self.presence.link_pending = true;
@@ -439,7 +444,7 @@ impl Play {
             matching,
             live: select::selected_object(app),
             candidate: app.pairing.selection.candidate.map(|h| h.object),
-            shown: app.pairing.overlays.selection(),
+            shown: app.pairing.overlays.selection() && !app.map_picture.framing(),
             gizmo: app.pairing.gizmo.current(now).filter(|_| !self.presence.gizmo_off),
         };
         let renew = self.presence.clear_required && due(self.presence.marks_sent, now);

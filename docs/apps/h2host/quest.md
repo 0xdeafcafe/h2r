@@ -85,9 +85,9 @@ Use `device=SERIAL` to select one of several headsets.
 Open **H2 Standalone**. The app reads the installation from the headset.
 It needs no stream, reverse route or paired computer.
 
-In Studio, **Check Quest apps** checks both packages and basic file
+In Studio, **Look on USB** checks both packages and basic file
 presence over USB
-([VR editor](../studio/vr-editor.md)). Only the host verifies the stamp
+([VR](../studio/vr-editor.md#quest-apps-on-usb)). Only the host verifies the stamp
 and boots the guest.
 
 The default build packs all maps. Append `--maps demo` after the ISO for

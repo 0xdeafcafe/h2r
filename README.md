@@ -247,7 +247,7 @@ h2 vr disc/halo2.iso --level ascension
 
 Already in a game? Open the app on the Quest and press a button on either Touch controller. Halo 2 will ask if you want to switch to VR.
 
-Look and aim independently, point at [menus](docs/extensions/game/vr-menu-panel.md) and use [tracked hands](docs/extensions/game/vr-head-look.md#hand-interactions) to pick things up. In [Studio's VR editor](docs/apps/studio/vr-editor.md), switch between the headset and body cameras, adjust grips, remap controls and replay recorded motion.
+Look and aim independently, point at [menus](docs/extensions/game/vr-menu-panel.md) and use [tracked hands](docs/extensions/game/vr-head-look.md#hand-interactions) to pick things up. In [Studio's VR page](docs/apps/studio/design/vr.md), see what the headset gets, move the hands and the scope on a weapon, remap controls, replay recorded motion and find which frames came late and why.
 
 ## How static recompilation works
 

@@ -234,6 +234,9 @@ impl App {
             self.modeling.level_collision_rev += 1;
             self.modeling.for_rev = rev;
         }
+        // The meshes, the tags and what is placed number their steps
+        // together (`app::map_undo`).
+        self.modeling.session.share_steps(self.tags.step_clock());
     }
 
     /// Set (or, with `None`, drop) structure `tag`'s level collision edit.
@@ -460,6 +463,7 @@ impl App {
     }
 
     fn open_model_target(&mut self, t: Target) -> Result<(), String> {
+        self.shape_opened(t);
         let source = self.session.source().cloned().ok_or("no scenario is open")?;
         let read = self.take_model(&Want::Model { rev: self.session.world_rev(), target: t });
         let info = if let Some(read) = read {
@@ -607,6 +611,25 @@ impl App {
             }));
         }
         c
+    }
+
+    /// The unsaved shapes of the open map's render models, as a save would
+    /// write them, or why it would not; none with no shape edited, or while
+    /// the session is over a map no longer shown.
+    pub(crate) fn model_shape_changes(&self) -> Option<Result<GeometryChanges, String>> {
+        let g = &self.modeling.session;
+        let edited = |t: &Target| t.kind == TargetKind::ModeSection && g.class(*t).is_some_and(|c| c != WriteClass::Unchanged);
+        if self.browsing().is_some()
+            || self.modeling.for_rev != Some(self.session.world_rev())
+            || !g.open_targets().iter().any(edited)
+        {
+            return None;
+        }
+        let mut changes = self.geometry_writes();
+        Some(match changes.refusal.take() {
+            Some(why) => Err(why),
+            None => Ok(changes),
+        })
     }
 
     /// The meshes of render model `mode`'s open sections, of its `sections`:

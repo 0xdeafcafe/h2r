@@ -1,0 +1,343 @@
+//! Smaller copies of a package's own picture and of the invented textured
+//! map's floor (no game data).
+use std::path::PathBuf;
+
+use ::workspace::pixels::Brush;
+use bitmap_edit::{Document, Place};
+use content::package::{MANIFEST_FILE, Manifest};
+use scenario_edit::fixture;
+use tags::PixelFormat;
+
+use super::*;
+use crate::app::pixels::Pen;
+use crate::app::{Doc as Shown, tag_api, tag_tests};
+
+const MOSS: &str = r"bitm:textures\moss";
+const FLOOR: &str = r"bitm:levels\test\bitmaps\floor";
+const GREY: [u8; 4] = [90, 100, 110, 255];
+const RED: [u8; 4] = [255, 0, 0, 255];
+const GREEN: [u8; 4] = [0, 255, 0, 255];
+
+struct Temp(PathBuf);
+
+impl Drop for Temp {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+impl Temp {
+    fn new(name: &str) -> Temp {
+        let id = std::process::id();
+        let t = Temp(std::env::temp_dir().join(format!("h2s-picture-copies-{name}-{id}")));
+        let _ = std::fs::remove_dir_all(&t.0);
+        let dir = t.mine();
+        std::fs::create_dir_all(&dir).unwrap();
+        let manifest = "[package]\nformat = 1\nid = \"mine\"\nname = \"mine\"\n";
+        std::fs::write(dir.join(MANIFEST_FILE), manifest).unwrap();
+        t
+    }
+
+    fn mine(&self) -> PathBuf {
+        self.0.join("data/packages/mine")
+    }
+
+    fn has(&self, file: &str) -> bool {
+        self.mine().join(file).exists()
+    }
+
+    fn pixel(&self, file: &str, [x, y]: [usize; 2]) -> [u8; 4] {
+        let png = std::fs::read(self.mine().join(file)).unwrap();
+        let p = ::workspace::decode_png(&png).unwrap();
+        let at = (y * usize::from(p.width) + x) * 4;
+        p.rgba[at..at + 4].try_into().unwrap()
+    }
+
+    /// What the package's only item is built from beside its picture.
+    fn inputs(&self) -> Vec<String> {
+        let text = std::fs::read_to_string(self.mine().join(MANIFEST_FILE)).unwrap();
+        let manifest = Manifest::from_toml(&text).unwrap();
+        manifest.items[0].inputs.clone()
+    }
+}
+
+/// A picture of one grey that the package adds, in front.
+fn moss(name: &str, (w, h): (u32, u32)) -> (Temp, App, Shown) {
+    let t = Temp::new(name);
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    let rgba = GREY.repeat((w * h) as usize);
+    let doc = app
+        .own_picture_new("mine", r"textures\moss", (w, h), &rgba)
+        .unwrap();
+    app.own_picture_show(doc).unwrap();
+    app.pixels.brush = Brush {
+        size: 1.0,
+        hardness: 1.0,
+        color: RED,
+    };
+    (t, app, doc)
+}
+
+fn seen(app: &App, x: u32, y: u32) -> [u8; 4] {
+    app.pixels.canvas().unwrap().pixel(x, y)
+}
+
+fn layers(app: &App) -> usize {
+    app.pixels.doc.as_ref().unwrap().layers().len()
+}
+
+/// Covers the picture in front with `c`.
+fn cover(app: &mut App, c: [u8; 4]) {
+    app.picture_edit(None, |d: &mut Document| {
+        let (w, h) = (d.width(), d.height());
+        d.add_pixels("Cover", w, h, &c.repeat((w * h) as usize), Place::Top)
+    })
+    .unwrap();
+}
+
+#[test]
+fn a_copy_is_painted_over_what_the_full_size_makes() {
+    let (_t, mut app, doc) = moss("paints", (8, 8));
+    assert_eq!(app.picture_copies(), 4);
+    app.picture_copy_show(1).unwrap();
+    let d = app.pixels.doc.as_ref().unwrap();
+    assert_eq!((d.width(), d.height(), app.pixels.copy), (4, 4, 1));
+    assert_eq!(
+        (app.picture_whole(), app.picture_copies()),
+        (Some((8, 8)), 4)
+    );
+
+    // What is made stays, whatever is done to it.
+    let spoil = app.picture_edit(None, |d| {
+        let id = d.nodes()[0].id;
+        d.write_pixels(id, d.bounds(), &RED.repeat(16)).map(drop)
+    });
+    assert_eq!(spoil.unwrap_err(), STAYS);
+    assert!(app.picture_edit(None, |d| d.resize(8, 8)).is_err());
+    assert_eq!((seen(&app, 0, 0), layers(&app)), (GREY, 1));
+    assert!(!app.doc_dirty(doc));
+
+    // A stroke with no layer picked makes one.
+    app.pixels_pen(Pen::Brush, &[[1.5, 1.5]]).unwrap();
+    assert_eq!(
+        (seen(&app, 1, 1), seen(&app, 2, 2), layers(&app)),
+        (RED, GREY, 2)
+    );
+    assert!(app.doc_dirty(doc));
+    app.undo_redo_doc(doc, true);
+    assert_eq!(seen(&app, 1, 1), GREY);
+    app.undo_redo_doc(doc, false);
+    assert_eq!(seen(&app, 1, 1), RED);
+
+    // The page asks for its picture each frame, and the copy stays.
+    app.own_picture_show(doc).unwrap();
+    assert_eq!(app.pixels.copy, 1);
+
+    // It follows the full size, with its paint over that.
+    app.picture_copy_show(0).unwrap();
+    assert_eq!(
+        seen(&app, 1, 1),
+        GREY,
+        "the full size has no paint of a copy"
+    );
+    cover(&mut app, GREEN);
+    app.picture_copy_show(1).unwrap();
+    assert_eq!((seen(&app, 1, 1), seen(&app, 2, 2)), (RED, GREEN));
+
+    assert!(
+        app.picture_copy_show(4)
+            .unwrap_err()
+            .contains("3 smaller copies")
+    );
+    assert_eq!(
+        app.pixels.copy, 0,
+        "the full size is in front after a wrong one"
+    );
+}
+
+#[test]
+fn a_save_writes_the_copies_that_have_paint() {
+    let (t, mut app, doc) = moss("saves", (8, 8));
+    app.picture_copy_show(2).unwrap();
+    app.save_own_picture(doc);
+    assert_eq!(t.inputs(), [""; 0], "nothing is painted on it");
+
+    app.pixels_pen(Pen::Brush, &[[0.5, 1.5]]).unwrap();
+    app.save_own_picture(doc);
+    assert_eq!(t.inputs(), ["bitmaps/moss.copy2.png"]);
+    assert_eq!(t.pixel("bitmaps/moss.copy2.png", [0, 1]), RED);
+    assert_eq!(t.pixel("bitmaps/moss.png", [0, 1]), GREY);
+    assert!(!app.doc_dirty(doc));
+    assert_eq!(
+        (app.pixels.copy, seen(&app, 0, 1)),
+        (2, RED),
+        "it is in front still"
+    );
+
+    // Read again, its paint is a layer over what is made.
+    app.pixels.forget(MOSS);
+    app.own_picture_show(doc).unwrap();
+    app.picture_copy_show(2).unwrap();
+    assert_eq!((seen(&app, 0, 1), layers(&app)), (RED, 2));
+    assert!(!app.doc_dirty(doc));
+
+    // A save of the full size makes it again under the paint.
+    app.picture_copy_show(0).unwrap();
+    cover(&mut app, GREEN);
+    app.save_own_picture(doc);
+    assert_eq!(t.pixel("bitmaps/moss.copy2.png", [0, 1]), RED);
+    assert_eq!(t.pixel("bitmaps/moss.copy2.png", [1, 1]), GREEN);
+
+    // With no paint it is made by the game's own rule again.
+    app.picture_copy_show(2).unwrap();
+    app.picture_edit(None, |d| d.remove(d.nodes()[1].id))
+        .unwrap();
+    app.save_own_picture(doc);
+    assert_eq!(t.inputs(), [""; 0]);
+    assert!(!t.has("bitmaps/moss.copy2.png") && !t.has("sources/moss.copy2.pixels.json"));
+}
+
+#[test]
+fn a_picture_is_kept_another_way_and_the_usual_way_again() {
+    let (t, mut app, _) = moss("keeps", (8, 8));
+    let kept = app.own_kept().unwrap();
+    assert_eq!((kept.format, kept.copies), (PixelFormat::Dxt1, 3));
+    app.picture_copy_show(1).unwrap();
+    app.pixels_pen(Pen::Brush, &[[1.5, 1.5]]).unwrap();
+
+    let way = Stored {
+        format: Some(PixelFormat::Argb8888),
+        copies: false,
+    };
+    let kept = app.own_picture_keep(MOSS, Some(way)).unwrap();
+    assert_eq!(
+        (kept.format, kept.copies, kept.bytes >= 8 * 8 * 4),
+        (PixelFormat::Argb8888, 0, true)
+    );
+    assert_eq!(t.inputs(), ["bitmaps/moss.stored.toml"]);
+    assert_eq!((app.picture_copies(), app.pixels.copy), (1, 0));
+    assert_eq!(app.own_stored().unwrap(), (way, true));
+    // What was painted on a copy is there when they are kept again.
+    app.own_picture_keep(MOSS, None).unwrap();
+    assert!(!t.has("bitmaps/moss.stored.toml"));
+    assert_eq!(app.picture_copies(), 4);
+    app.picture_copy_show(1).unwrap();
+    assert_eq!(seen(&app, 1, 1), RED);
+}
+
+#[test]
+fn a_side_that_is_no_power_of_two_is_kept_whole() {
+    let (t, mut app, _) = moss("uneven", (6, 4));
+    assert_eq!(app.own_stored().unwrap(), (Stored::WHOLE, false));
+    assert_eq!(app.picture_copies(), 1);
+    assert_eq!(
+        app.picture_copy_show(1).unwrap_err(),
+        "this picture has no smaller copies"
+    );
+    let way = Stored {
+        format: Some(PixelFormat::Dxt1),
+        copies: false,
+    };
+    let why = app.own_picture_keep(MOSS, Some(way)).unwrap_err();
+    assert!(why.contains("cannot be compressed"), "{why}");
+    assert_eq!(t.inputs(), [""; 0]);
+}
+
+#[test]
+fn a_copy_of_a_level_s_picture_goes_into_its_patch() {
+    let t = Temp::new("level");
+    let src = fixture::fixture_with_textured_bsp();
+    let (mut app, ..) =
+        tag_tests::app_with_registry(&t.0, src, tags::registry::Registry::builtin());
+    app.packages_changed();
+    let at = LayerId::default();
+    app.picture_open(FLOOR, at, None).unwrap();
+    let id = tag_api::find_tag(app.shown_tags(), FLOOR).unwrap();
+    assert_eq!(app.picture_copies(), 1, "the invented one has none");
+    let image = &mut app.textures.open.get_mut(&id).unwrap().images[0];
+    image.source.as_mut().unwrap().mip_count = 2;
+    assert_eq!(app.picture_copies(), 3);
+
+    app.picture_copy_show(1).unwrap();
+    assert!(app.pixels.live.is_none() && app.copy_of_bitmap(id));
+    let was = seen(&app, 0, 0);
+    app.pixels.brush = Brush {
+        size: 1.0,
+        hardness: 1.0,
+        color: RED,
+    };
+    app.pixels_pen(Pen::Brush, &[[0.5, 0.5]]).unwrap();
+    assert!(app.picture_show(id, FLOOR, at) && app.picture_dirty(id));
+    assert_eq!((app.pixels.copy, seen(&app, 0, 0)), (1, RED));
+    // The tab's undo is the copy's.
+    assert_eq!(app.doc_can(Shown::Tag(id)), (true, false));
+    app.undo_redo_doc(Shown::Tag(id), true);
+    assert_eq!(seen(&app, 0, 0), was);
+    app.undo_redo_doc(Shown::Tag(id), false);
+
+    let (package, patch) = app.pixels_save(Some("mine"), None).unwrap();
+    let list = app.patches_read(&package).unwrap();
+    let raw = list
+        .iter()
+        .find(|p| p.id == patch)
+        .and_then(|p| p.raw.as_ref())
+        .unwrap();
+    assert_eq!(
+        (raw.source.as_str(), raw.image),
+        ("sources/floor.png", Some(0))
+    );
+    assert_eq!(raw.inputs, ["sources/floor.copy1.png"]);
+    assert_eq!(t.pixel("sources/floor.copy1.png", [0, 0]), RED);
+    assert_eq!(t.pixel("sources/floor.png", [0, 0]), was);
+    assert_eq!(app.pixels.copy, 1);
+    assert!(!app.pixels.is_edited(FLOOR));
+
+    // A cube's are made, and nobody paints on them.
+    app.picture_copy_show(0).unwrap();
+    app.textures.open.get_mut(&id).unwrap().images[0].kind = "Cube".to_owned();
+    assert!(
+        app.picture_copy_show(1)
+            .unwrap_err()
+            .contains("a cube of six sides")
+    );
+}
+
+#[test]
+fn a_format_that_was_asked_for_goes_into_the_patch_and_stays() {
+    let t = Temp::new("format");
+    let src = fixture::fixture_with_textured_bsp();
+    let (mut app, ..) =
+        tag_tests::app_with_registry(&t.0, src, tags::registry::Registry::builtin());
+    app.packages_changed();
+    app.picture_open(FLOOR, LayerId::default(), None).unwrap();
+    let id = tag_api::find_tag(app.shown_tags(), FLOOR).unwrap();
+    let format = PixelFormat::Dxt1;
+    let ask = assets::write::Reshape {
+        width: 4,
+        height: 4,
+        format,
+    };
+    app.textures.reshape.insert((id, 0), ask);
+    cover(&mut app, GREEN);
+    let inputs = |app: &mut App| {
+        let (package, patch) = app.pixels_save(Some("mine"), None).unwrap();
+        let list = app.patches_read(&package).unwrap();
+        list.iter()
+            .find(|p| p.id == patch)
+            .unwrap()
+            .raw
+            .as_ref()
+            .unwrap()
+            .inputs
+            .clone()
+    };
+    assert_eq!(inputs(&mut app), ["sources/floor.stored.toml"]);
+    // Nothing asked in another session leaves what the package says.
+    app.textures.reshape.clear();
+    assert_eq!(inputs(&mut app), ["sources/floor.stored.toml"]);
+    // Asked for and taken back, it is as the level has it.
+    app.textures.asked.insert((id, 0));
+    assert_eq!(inputs(&mut app), [""; 0]);
+    assert!(!t.has("sources/floor.stored.toml"));
+}

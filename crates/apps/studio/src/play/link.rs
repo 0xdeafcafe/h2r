@@ -113,6 +113,8 @@ pub enum Purpose {
     Bench(&'static str),
     /// One call of the VR editor (`play::vr_editor`); the method names it.
     VrEditor,
+    /// One call of the VR page (`play::vr_desk`): the frames or the stand-in.
+    VrDesk(&'static str),
     /// The Render Passes panel's calls (`play::render_passes`).
     RenderPasses,
     /// The Engine bench's reads (`play::engine`).

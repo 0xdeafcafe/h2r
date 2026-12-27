@@ -34,8 +34,8 @@ pub const GATED: &[Gated] = &[
         instead: "the tag's form, its bytes and what uses it, with a picture in its Preview pane",
     },
     Gated {
-        name: "A model's Shape and Bring clips",
-        why: "what they make is kept in a package",
+        name: "A model's Shape, Bumps, Wrap and Bring clips",
+        why: "what they make is kept in a package, or its pane is not built for the page yet",
         instead: "the Model page's Looks, Damage and Clips",
     },
     Gated {

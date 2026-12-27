@@ -78,24 +78,7 @@ impl PartShape {
 
     /// How far away the nearest face of it under `at` is.
     fn depth_at(&self, camera: &Camera, aspect: f32, at: [f32; 2]) -> Option<f32> {
-        let seen: Vec<_> = self
-            .points
-            .iter()
-            .map(|&p| project(camera, aspect, p))
-            .collect();
-        let face = |f: &[u32; 3]| {
-            let [a, b, c] = f.map(|i| seen.get(i as usize).copied().flatten());
-            let (a, b, c) = (a?, b?, c?);
-            let cross = |p: [f32; 2], q: [f32; 2]| {
-                (q[0] - p[0]) * (at[1] - p[1]) - (q[1] - p[1]) * (at[0] - p[0])
-            };
-            let (w0, w1, w2) = (cross(b.0, c.0), cross(c.0, a.0), cross(a.0, b.0));
-            let area = w0 + w1 + w2;
-            let inside =
-                (w0 >= 0.0 && w1 >= 0.0 && w2 >= 0.0) || (w0 <= 0.0 && w1 <= 0.0 && w2 <= 0.0);
-            (inside && area.abs() > 1e-9).then(|| (w0 * a.1 + w1 * b.1 + w2 * c.1) / area)
-        };
-        self.faces.iter().filter_map(face).min_by(f32::total_cmp)
+        nearest(&self.points, &self.faces, camera, aspect, at).map(|(_, far)| far)
     }
 
     /// The lines around it as `camera` sees it, 0..1 from the top left, each
@@ -125,6 +108,32 @@ impl PartShape {
             })
             .collect()
     }
+}
+
+/// Which of `faces` is nearest the eye under `at` (0..1 from the picture's
+/// top left), and how far away it is there.
+pub(super) fn nearest(
+    points: &[[f32; 3]],
+    faces: &[[u32; 3]],
+    camera: &Camera,
+    aspect: f32,
+    at: [f32; 2],
+) -> Option<(usize, f32)> {
+    let seen: Vec<_> = points.iter().map(|&p| project(camera, aspect, p)).collect();
+    let face = |(n, f): (usize, &[u32; 3])| {
+        let [a, b, c] = f.map(|i| seen.get(i as usize).copied().flatten());
+        let (a, b, c) = (a?, b?, c?);
+        let cross = |p: [f32; 2], q: [f32; 2]| {
+            (q[0] - p[0]) * (at[1] - p[1]) - (q[1] - p[1]) * (at[0] - p[0])
+        };
+        let (w0, w1, w2) = (cross(b.0, c.0), cross(c.0, a.0), cross(a.0, b.0));
+        let area = w0 + w1 + w2;
+        let inside =
+            (w0 >= 0.0 && w1 >= 0.0 && w2 >= 0.0) || (w0 <= 0.0 && w1 <= 0.0 && w2 <= 0.0);
+        (inside && area.abs() > 1e-9).then(|| (n, (w0 * a.1 + w1 * b.1 + w2 * c.1) / area))
+    };
+    let under = faces.iter().enumerate().filter_map(face);
+    under.min_by(|a, b| a.1.total_cmp(&b.1))
 }
 
 /// The part nearest the eye under `at` (0..1 from the picture's top left),

@@ -2485,6 +2485,7 @@ dependencies = [
  "content-hash",
  "host-dirs",
  "hostfs",
+ "key-curves",
  "map",
  "png 0.18.1",
  "serde",
@@ -2529,6 +2530,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml_ng",
+ "skybox",
  "tag-defs-data",
  "tag-repo-build",
  "tag-writers",
@@ -6904,6 +6906,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "assets",
+ "canvas-fit",
  "font",
  "frame-scene",
  "hostfs",
@@ -7796,12 +7799,14 @@ dependencies = [
  "frame-scene",
  "frame-types",
  "gfx",
+ "key-curves",
  "level-frame",
  "native-render",
  "scenario-edit",
  "serde",
  "serde_json",
  "sky-clouds",
+ "sky-edit",
  "wgpu 30.0.2",
 ]
 
@@ -7875,6 +7880,7 @@ dependencies = [
  "scene-extract",
  "serde",
  "serde_json",
+ "sky-edit",
  "tags",
  "wgpu 30.0.2",
  "xbe",
@@ -12596,6 +12602,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "skybox"
+version = "0.1.0"
+dependencies = [
+ "assets",
+ "h1-assets",
+ "h1-convert",
+ "h1-map",
+ "map",
+ "serde",
+ "sky-edit",
+ "tag-defs-data",
+ "tag-repo-build",
+ "tag-writers",
+ "tags",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "slab"
 version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -13017,6 +13041,7 @@ dependencies = [
  "serde_json",
  "serde_yaml_ng",
  "sky-edit",
+ "skybox",
  "starter-templates",
  "structure-import",
  "structure-pack",
@@ -13026,6 +13051,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "timeline",
+ "workspace",
  "xiso",
 ]
 
@@ -13189,6 +13215,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml_ng",
+ "skybox",
  "tags",
  "thiserror 2.0.21",
  "timeline",
@@ -13306,6 +13333,7 @@ dependencies = [
  "input",
  "jma",
  "js-sys",
+ "key-curves",
  "level-frame",
  "level-light",
  "level-objects",
@@ -13346,6 +13374,7 @@ dependencies = [
  "sky-clouds",
  "sky-edit",
  "sky-light",
+ "skybox",
  "sound-clips",
  "sound-edit",
  "starter-map",
@@ -16541,8 +16570,11 @@ dependencies = [
  "serde_json",
  "serde_yaml_ng",
  "shader-edit",
+ "sky-edit",
  "sky-light",
+ "skybox",
  "sound-edit",
+ "structure-import",
  "tag-defs-data",
  "tag-repo-build",
  "tag-writers",

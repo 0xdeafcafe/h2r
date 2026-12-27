@@ -516,7 +516,7 @@ impl App {
         if self.level_goes_to_package() {
             // A package was given the pictures as they are.
             let pictures = self.textures.not_kept().is_empty();
-            beyond.retain(|kind| !matches!(*kind, "placements" | "plants" | "creatures") && !(pictures && *kind == "bitmaps"));
+            beyond.retain(|kind| !matches!(*kind, "placements" | "plants" | "creatures" | "fog") && !(pictures && *kind == "bitmaps"));
         } else {
             beyond.extend(self.paths_unsaved().then_some("paths"));
         }

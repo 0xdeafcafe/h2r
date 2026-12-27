@@ -65,7 +65,7 @@ fn a_pool_on_a_level_with_no_sheet_is_laid_kept_and_given_to_the_game() {
     assert!(doc.sheets[0].corners.iter().all(|c| c[2] == 1.5) && doc.sky.is_none());
     assert!(app.water.reload_outbox, "a paired game loads its world again");
     let worn = app.pairing.environment.own.dressing().0.expect("Studio's picture has it");
-    assert!(worn.sky.is_none() && worn.fog.is_none() && worn.water.len() == 1);
+    assert!(worn.sky.is_none() && worn.water.len() == 1);
     assert_eq!(worn.check(), Ok(()));
 
     // Taken back, there is no file for the game.

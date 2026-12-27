@@ -135,8 +135,14 @@ fn the_png_importer_makes_a_bitmap_item_of_the_pictures_size() {
     assert_eq!(made.bytes, png);
     assert_eq!(made.summary["width"], 8);
     assert_eq!(made.summary["height"], 4);
-    assert_eq!(made.summary["bytes"], 8 * 4 * 4);
+    // A row is padded to 64 bytes.
+    assert_eq!(made.summary["bytes"], 64 * 4);
     assert_eq!(made.summary["format"], "argb8888");
+    assert_eq!(made.summary["mips"], 1);
+
+    let wall = PngImporter.import(Path::new("pic.png"), &png, &options("walls/pic", None)).unwrap();
+    assert_eq!(wall.summary["mips"], 4);
+    assert!(wall.summary["format"].as_str().unwrap().starts_with("dxt"));
 }
 
 #[test]

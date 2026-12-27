@@ -12,7 +12,7 @@ use scenario_edit::geometry::SHARED_CACHES;
 use tags::repo::TagKey;
 
 use super::{App, tag_api};
-use super::art_reads::MapKey;
+use super::art_reads::{LightKey, MapKey};
 use super::edited_map::{AnyMap, Reader, edited_reader, open_reader};
 use super::model_view::{OwnHealth, Setup};
 
@@ -84,6 +84,11 @@ impl App {
         Ok(map.open()?.0)
     }
 
+    /// The sky's light is the only one here ([`super::object_light`]).
+    pub(crate) fn light_key(&self) -> LightKey {
+        LightKey::default()
+    }
+
     /// The files its raw pointers select.
     pub fn shown_raw_files(&self) -> Result<assets::ResourceFiles, String> {
         self.shown_map()?.files()
@@ -95,6 +100,11 @@ impl App {
         let id = tag_api::find_tag(&self.tags, &tag).ok_or("This level does not have it")?;
         let (map, files) = self.shown_map()?.open()?;
         Ok((map, files, id))
+    }
+
+    /// Why a mesh file can't be brought in as a model on a page.
+    pub(crate) fn mesh_refusal(&self, _: TagId) -> Option<String> {
+        Some("A model made of a file is kept in a package, and the page has none".to_owned())
     }
 
     /// Why a look can't have a health of its own on a page.

@@ -12,18 +12,25 @@
 //! last change joins the step before it. A typed value commits as one
 //! change, so it is a step of its own, and Cmd+Z right after it takes it
 //! back: nothing waits for the field to let go.
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use ::content::fog_doc::LevelFog;
 use map::TagId;
 use sky_light::world::SkyWorld;
 use timeline::host_clock::Instant;
 
 use super::App;
 use super::environment::{self as env, CycleKind, EnvDoc};
+use super::tag_doc::TagBytes;
+use super::world_tool::WorldTool;
 
 /// How long a pause ends a drag: changes of one control closer together
 /// than this are one step.
 pub const MERGE: Duration = Duration::from_millis(500);
+
+/// What a change of many colours is called where the tags list their edits.
+const COLOURS: &str = "change colours";
 
 /// What a step puts back.
 #[derive(Clone, Debug, PartialEq)]
@@ -43,6 +50,39 @@ pub enum Step {
     LevelSky(env::level_sky::Before),
     /// The level's own water.
     LevelWater(env::level_water::Before),
+    /// Many of the level's colours, changed together.
+    LevelColours(ManyBefore),
+}
+
+/// What a change of many colours puts back.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ManyBefore {
+    /// Every frame of one change has the same.
+    run: u64,
+    /// When it was made beside the map's other steps
+    /// ([`super::TagDoc::next_step`]): Undo in any of the map's tools takes
+    /// it in its turn (`app::map_undo`).
+    serial: u64,
+    sky: Option<env::level_sky::Before>,
+    water: Option<env::level_water::Before>,
+    /// The mist of a map made here ([`crate::app::level_fog`]).
+    fog: Option<LevelFog>,
+    tags: Vec<TagBytes>,
+}
+
+impl ManyBefore {
+    /// Takes in what a later frame of the run changed first.
+    fn join(&mut self, later: ManyBefore) {
+        self.sky = self.sky.take().or(later.sky);
+        self.water = self.water.take().or(later.water);
+        self.fog = self.fog.take().or(later.fog);
+        for write in later.tags {
+            let same = |b: &TagBytes| (b.0, b.1, b.2.len()) == (write.0, write.1, write.2.len());
+            if !self.tags.iter().any(same) {
+                self.tags.push(write);
+            }
+        }
+    }
 }
 
 impl Step {
@@ -66,6 +106,8 @@ impl Step {
             Step::Clouds => "the clouds".into(),
             Step::LevelSky(_) => "the level's sky".into(),
             Step::LevelWater(_) => "the level's water".into(),
+            Step::LevelColours(many) if many.fog.is_some() => "the level's fog".into(),
+            Step::LevelColours(_) => "the level's colours".into(),
         }
     }
 }
@@ -120,6 +162,8 @@ pub struct History {
     undone: Vec<Step>,
     /// The last of the level's own steps when a dial was last set.
     dial_at: Option<Option<u64>>,
+    /// The same when the level's own sky last changed.
+    sky_at: Option<Option<u64>>,
 }
 
 impl History {
@@ -135,6 +179,40 @@ impl History {
             return;
         }
         self.done.push((step, now));
+    }
+
+    /// [`Self::note`] for a step of the level's own sky, made when `last` was
+    /// the last of the level's own steps.
+    pub fn note_sky(&mut self, step: Step, now: Instant, last: Option<u64>) {
+        self.note(step, now);
+        self.sky_at = Some(last);
+    }
+
+    /// Notes a frame of a change of many colours: one step, however long
+    /// the change takes. `clock` numbers the steps of the map.
+    fn note_many(&mut self, before: ManyBefore, clock: &AtomicU64, now: Instant) {
+        self.undone.clear();
+        match self.done.last_mut() {
+            Some((Step::LevelColours(first), at)) if first.run == before.run && first.serial == clock.load(Ordering::Relaxed) => {
+                first.join(before);
+                *at = now;
+            }
+            _ => self.done.push((Step::LevelColours(ManyBefore { serial: clock.fetch_add(1, Ordering::Relaxed) + 1, ..before }), now)),
+        }
+    }
+
+    /// The number of the change of colours Undo would take next, or Redo.
+    fn many_next(&self, undo: bool) -> Option<u64> {
+        let step = if undo { self.done.last().map(|(step, _)| step) } else { self.undone.last() };
+        match step? {
+            Step::LevelColours(many) => Some(many.serial),
+            _ => None,
+        }
+    }
+
+    /// Whether the newest step is the change of colours `run`.
+    fn is_many(&self, run: u64) -> bool {
+        matches!(self.done.last(), Some((Step::LevelColours(many), _)) if many.run == run)
     }
 
     pub fn can_undo(&self) -> bool {
@@ -153,7 +231,7 @@ impl History {
     /// Drops the steps of a sky and a water that are no longer the ones held:
     /// another package's are.
     pub(super) fn forget_level_docs(&mut self) {
-        let other = |step: &Step| !matches!(step, Step::LevelSky(_) | Step::LevelWater(_));
+        let other = |step: &Step| !matches!(step, Step::LevelSky(_) | Step::LevelWater(_) | Step::LevelColours(_));
         self.done.retain(|(step, _)| other(step));
         self.undone.retain(other);
     }
@@ -204,16 +282,110 @@ pub fn note_clouds(app: &mut App) {
 impl App {
     /// Whether Undo and Redo are the Sky tool's: it is the level's
     /// tab in front, a pane of the level's own sky or water is
-    /// (`App::level_docs_in_front`), or the Light tool's is and a dial was
-    /// the last thing changed.
+    /// (`App::level_docs_in_front`), many of their colours are being changed
+    /// together (`app::colours`), the Light tool's is and a dial was the
+    /// last thing changed, or the Fog tool's is and the sky, which has the air
+    /// of a map made here, was.
     pub(super) fn environment_takes_undo(&self) -> bool {
         use super::level_tab::LevelTab;
         let env = &self.pairing.environment;
         match self.level_tab() {
             Some(LevelTab::Environment) => true,
             Some(LevelTab::Lighting) if env.history.dial_at == Some(self.session.step_serial()) => true,
-            _ => env.own.in_front,
+            _ if self.world_tool() == WorldTool::Fog && env.history.sky_at == Some(self.session.step_serial()) => true,
+            _ => env.own.in_front || self.colours_on_level_docs(),
         }
+    }
+
+    /// Whether many colours of the level's sky or water are being changed
+    /// together.
+    #[cfg(feature = "native")]
+    fn colours_on_level_docs(&self) -> bool {
+        self.colours.on_level_docs()
+    }
+
+    /// The page changes no colours together.
+    #[cfg(not(feature = "native"))]
+    fn colours_on_level_docs(&self) -> bool {
+        false
+    }
+
+    /// Changes many colours of the level at once: its sky, its water and its
+    /// tags. Every call with the same `run` is one step of Undo. All of it
+    /// is done, or none.
+    pub(super) fn level_colours_change(&mut self, run: u64, sky: &[sky_edit::Op], water: &[water_edit::Op], tags: Vec<TagBytes>) -> Result<(), String> {
+        let sky_was = env::level_sky::unlisted(self, sky)?;
+        let water_was = match env::level_water::unlisted(self, water) {
+            Ok(was) => was,
+            Err(why) => {
+                if let Some(was) = sky_was {
+                    was.put_back(self)?;
+                }
+                return Err(why);
+            }
+        };
+        let tags_were = match self.tags.write_unlisted(COLOURS, tags) {
+            Ok(were) => were,
+            Err(why) => {
+                if let Some(was) = water_was {
+                    was.put_back(self);
+                }
+                if let Some(was) = sky_was {
+                    was.put_back(self)?;
+                }
+                return Err(why);
+            }
+        };
+        if !tags_were.is_empty() {
+            self.push_tag_patches();
+        }
+        let before = ManyBefore { run, serial: 0, sky: sky_was, water: water_was, fog: None, tags: tags_were };
+        if before.sky.is_some() || before.water.is_some() || !before.tags.is_empty() {
+            let clock = self.tags.step_clock();
+            self.pairing.environment.history.note_many(before, &clock, Instant::now());
+        }
+        Ok(())
+    }
+
+    /// Changes the air of a map made here, which is its sky's, and its mist as
+    /// one step of Undo. Both are done, or neither.
+    pub(super) fn level_fog_change(&mut self, sky: &[sky_edit::Op], fog: LevelFog) -> Result<(), String> {
+        let sky_was = env::level_sky::unlisted(self, sky)?;
+        let fog_was = match self.session.swap_fog(fog) {
+            Ok(was) => Some(was).filter(|was| self.session.fog() != Some(was)),
+            Err(why) => {
+                if let Some(was) = sky_was {
+                    was.put_back(self)?;
+                }
+                return Err(why.to_string());
+            }
+        };
+        if sky_was.is_some() || fog_was.is_some() {
+            let clock = self.tags.step_clock();
+            // No other change has this number, so none joins it.
+            let run = clock.load(Ordering::Relaxed);
+            let before = ManyBefore { run, serial: 0, sky: sky_was, water: None, fog: fog_was, tags: Vec::new() };
+            self.pairing.environment.history.note_many(before, &clock, Instant::now());
+        }
+        Ok(())
+    }
+
+    /// The number of the change of many colours the map's Undo, or Redo,
+    /// takes in its turn: one another of the sky's edits lies over waits.
+    pub(super) fn level_colours_next(&self, undo: bool) -> Option<u64> {
+        self.pairing.environment.history.many_next(undo)
+    }
+
+    /// Takes the change `run` back and forgets it. Whether it was the newest
+    /// step: one that is not is left.
+    pub(super) fn level_colours_take_back(&mut self, run: u64) -> Result<bool, String> {
+        if !self.pairing.environment.history.is_many(run) {
+            return Ok(false);
+        }
+        let Some((step, _)) = self.pairing.environment.history.done.pop() else { return Ok(false) };
+        self.take_step(step, true)?;
+        self.pairing.environment.history.undone.pop();
+        Ok(true)
     }
 
     pub(super) fn environment_can_undo(&self, undo: bool) -> bool {
@@ -294,6 +466,22 @@ impl App {
             Step::WorldTag(_) | Step::Clouds => return Err("Not in the browser: the page edits no cloud tag and no world tag".into()),
             Step::LevelSky(before) => Step::LevelSky(before.put_back(self)?),
             Step::LevelWater(before) => Step::LevelWater(before.put_back(self)),
+            Step::LevelColours(ManyBefore { run, serial, sky, water, fog, tags }) => {
+                // The parts that can be refused go first. No step has both.
+                let tags = self.tags.write_unlisted(COLOURS, tags)?;
+                if !tags.is_empty() {
+                    self.push_tag_patches();
+                }
+                let fog = fog.map(|before| self.session.swap_fog(before)).transpose().map_err(|e| e.to_string())?;
+                Step::LevelColours(ManyBefore {
+                    run,
+                    serial,
+                    sky: sky.map(|before| before.put_back(self)).transpose()?,
+                    water: water.map(|before| before.put_back(self)),
+                    fog,
+                    tags,
+                })
+            }
         };
         let h = &mut self.pairing.environment.history;
         if undo { h.undone.push(inverse) } else { h.done.push((inverse, Instant::now().checked_sub(MERGE).unwrap_or_else(Instant::now))) }

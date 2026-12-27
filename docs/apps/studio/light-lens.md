@@ -331,7 +331,7 @@ game draws the tag's fields with no shader of its own changed.
 
 The game's `clouds.<field>` `render.param` overrides (`clouds.set`) stay
 over the tag's values until reset; the Sky tool's Clouds band counts them and
-**Let go of them** resets them. The tag library lists both groups under "Sky, fog,
+**Let go of them** resets them. The Library lists both groups under "Sky, fog,
 clouds and world" (`app::kinds`), each field with its label from the
 definitions (`tag-defs-data/defs/clds.txt`, `wrld.txt`), so `edit.set` on
 `clds:sky\clouds` or `wrld:sky\world` is the same edit.

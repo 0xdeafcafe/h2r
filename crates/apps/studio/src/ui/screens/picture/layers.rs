@@ -31,10 +31,20 @@ const SMALL: u32 = 64;
 const MIX_W: f32 = 118.0;
 const OWN: &str = "picture-layers";
 const DISCS: &str = "The disc's own picture stays as it is";
+const MADE: &str = "What is made from the full size stays as it is";
 
-/// Whether the lowest layer is the disc's: the open map's own copy of a
-/// picture that was not made here.
+/// Why nothing paints the lowest layer ([`is_disc`]).
+pub(super) fn stays(app: &App) -> &'static str {
+    if app.pixels.copy > 0 { MADE } else { DISCS }
+}
+
+/// Whether the lowest layer is not to be painted: it is the disc's, the open
+/// map's own copy of a picture that was not made here, or a smaller copy as
+/// it is made.
 pub(super) fn is_disc(app: &App) -> bool {
+    if app.pixels.copy > 0 {
+        return true;
+    }
     let Some((id, _)) = app.pixels.live else { return false };
     let image = app.textures.open.get(&id).and_then(|o| o.images.get(app.pixels.at.image as usize));
     image.is_none_or(|i| i.added.is_none())
@@ -55,6 +65,8 @@ pub(super) struct Layers {
     naming: Option<(NodeId, String, bool)>,
     /// The picked layer's mask is what is painted.
     pub mask: bool,
+    /// Why nothing paints the lowest layer.
+    stays: &'static str,
 }
 
 /// What a layer's menu, a tool or a drop asks of the layers.
@@ -92,6 +104,7 @@ impl Layers {
             self.mask = false;
         }
         let disc = is_disc(cx.app);
+        self.stays = stays(cx.app);
         let mut ask = self.tools(cx.ui, &nodes, now, disc, off);
         let y = cx.ui.cursor_screen_pos()[1];
         self.laid(cx, &nodes, now, run, disc, off);
@@ -114,7 +127,7 @@ impl Layers {
         let node = nodes.iter().find(|n| Some(n.id) == now);
         let base = nodes.first().map(|n| n.id);
         let only = now.is_some() && now == base && self.more.is_empty();
-        let stays = only.then_some(if disc { DISCS } else { "The lowest layer stays" });
+        let stays = only.then_some(if disc { self.stays } else { "The lowest layer stays" });
         bar::pane_tools(ui, width, size::TOOL, |end| match end {
             End::Left => {
                 if Tool::new("layers-add", Icon::Add, "New layer", "Puts an empty layer over the picked one").key(Bound::None).off(off).show(ui) {
@@ -151,7 +164,7 @@ impl Layers {
     fn laid(&self, cx: &mut Cx<'_, '_>, nodes: &[Arc<Node>], now: Option<NodeId>, run: &mut Run, disc: bool, off: Option<&str>) {
         let ui = cx.ui;
         let Some(node) = nodes.iter().find(|n| Some(n.id) == now) else { return };
-        let fixed = (disc && nodes.first().is_some_and(|n| n.id == node.id)).then_some(DISCS);
+        let fixed = (disc && nodes.first().is_some_and(|n| n.id == node.id)).then_some(self.stays);
         let off = off.or(fixed);
         let [x, y] = ui.cursor_screen_pos();
         let w = ui.content_region_avail()[0];
@@ -198,10 +211,16 @@ impl Layers {
                 ask = self.name(ui, w).or(ask);
                 continue;
             }
-            let (id, name) = (format!("layer-{}", node.id.0), if fixed { "As on the disc" } else { node.name.as_str() });
+            let made = fixed && cx.app.pixels.copy > 0;
+            let name = match fixed {
+                true if made => "As it is made",
+                true => "As on the disc",
+                false => node.name.as_str(),
+            };
+            let id = format!("layer-{}", node.id.0);
             let note = note(node, fixed, cx.app.pixels.alpha());
             let share = if node.opacity < 1.0 { format!("{:.0}%", node.opacity * 100.0) } else { String::new() };
-            let does = if fixed { "What the game has. Nothing paints it, and it shows wherever nothing is over it" } else { "Press to paint on it, drag to move it in the order, press twice to rename it" };
+            let does = if made { "What is made from the full size. Nothing paints it, and it follows what is painted there" } else if fixed { "What the game has. Nothing paints it, and it shows wherever nothing is over it" } else { "Press to paint on it, drag to move it in the order, press twice to rename it" };
             let picked = Some(node.id) == now || self.more.contains(&node.id);
             let row = Layer {
                 id: &id,
@@ -307,7 +326,7 @@ impl Layers {
 
     fn menu(&mut self, ui: &Ui, node: &Node, n: usize, disc: bool, alpha: Alpha, off: Option<&str>) -> Option<Ask> {
         let mut ask = None;
-        let fixed = off.or((disc && n == 0).then_some(DISCS));
+        let fixed = off.or((disc && n == 0).then_some(self.stays));
         let lowest = off.or((n == 0).then_some("It is the lowest layer"));
         let mut row = |row: MenuRow<'_>, off: Option<&str>, what: Ask| {
             if row.off(off).show(ui) {
@@ -320,7 +339,7 @@ impl Layers {
         }
         row(MenuRow::new("layer-rename", "Rename").key(Bound::Own("F2")), fixed, Ask::Name(node.id));
         row(MenuRow::new("layer-double", "Duplicate").icon(Icon::Duplicate), off, Ask::Double);
-        let join = lowest.or((disc && n == 1 && self.more.is_empty()).then_some(DISCS));
+        let join = lowest.or((disc && n == 1 && self.more.is_empty()).then_some(self.stays));
         let words = if self.more.len() > 1 { "Join the picked ones" } else { "Join with the one below" };
         row(MenuRow::new("layer-join", words).does("Makes one layer of them that looks the same"), join, Ask::Join);
         menu::rule(ui);

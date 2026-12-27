@@ -9,6 +9,8 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod sight;
+
 /// The first and only `vr-grip` format.
 pub const VR_GRIP_FORMAT: u32 = 1;
 

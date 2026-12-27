@@ -32,6 +32,7 @@ pub mod outliner {
 pub(crate) mod screens;
 pub(crate) mod shell;
 pub mod sky;
+mod string_ids;
 mod tag_explorer;
 pub mod tag_tree;
 pub mod tags;
@@ -58,6 +59,8 @@ pub(crate) struct Studio {
     chrome: shell::chrome::Chrome,
     /// The tags' form and its panes.
     pub(crate) tags: tags::TagsUi,
+    /// The names of the level, and what uses each.
+    string_ids: string_ids::StringIds,
     /// The page has pickers of its own, so a button that opens one is live.
     pub(crate) dialogs: bool,
     /// The card of the tag under the pointer.
@@ -76,6 +79,7 @@ impl Studio {
             shell: shell::Shell::new(),
             chrome: Default::default(),
             tags: Default::default(),
+            string_ids: Default::default(),
             dialogs: true,
             card: Default::default(),
             popup: false,
@@ -103,6 +107,7 @@ impl Studio {
         self.keys(ui, app, &mut actions);
         let page = app.front_page();
         self.page_frame(ui, app, gpu, page, r, &mut actions);
+        string_ids::draw(ui, app, &mut self.string_ids, &mut actions);
         self.card.draw(ui, app, gpu, &mut self.map_list);
         shell::doc_tabs::answer(&mut self.shell, app, &mut actions);
         if let Some(address) = shell::tab_menu::take_reveal() {
@@ -207,6 +212,12 @@ impl Studio {
                     actions.extend(interact::tag_clip(ui, app, command));
                 }
                 _ if !world => {}
+                // The Sky tool's keys, on what is picked in the sky.
+                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate | Command::Delete
+                    if let Some(sky) = app.sky_key(command, || interact::system_text(ui)) =>
+                {
+                    actions.push(Action::Sky(sky));
+                }
                 Command::NavBack => actions.push(Action::Navigate(NavAction::Back)),
                 Command::NavForward => actions.push(Action::Navigate(NavAction::Forward)),
                 Command::Copy | Command::Cut if !app.session.selection().is_empty() => {
@@ -269,6 +280,8 @@ impl Studio {
                         actions.push(Action::Encounter(EncounterAction::Select(None)));
                     } else if !app.world_tool().arranges() {
                         let _ = app.take_world_tool(WorldTool::Select);
+                    } else if app.session.selection().is_empty() && app.session.selected_volume().is_none() && app.stop_outlines() {
+                        // Nothing was picked: the outlines of a tag's uses went.
                     } else {
                         actions.push(Action::Select(None));
                     }

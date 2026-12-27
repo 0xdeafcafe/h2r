@@ -16,11 +16,11 @@ use crate::app::environment::level_sky::Built;
 /// The most changes one call makes.
 pub(super) const MOST_OPS: usize = 64;
 
-const STATE_RESULT: &str = r#"{"map":"string","sky":"object|null","built":"never|yes|no|drawing","drawing":"boolean","light":"{hour,sun,moon,above,below,horizon}|null","dials?":"[{name,worth,keys}]","notes":"[string]","missing":"[string]","shows":"[{part,shows,how,needs}]","presets":"[string]","problem":"string|null","can_undo":"boolean","can_redo":"boolean"}"#;
+const STATE_RESULT: &str = r#"{"map":"string","sky":"object|null","built":"never|given|yes|no|drawing","drawing":"boolean","light":"{hour,sun,moon,above,below,horizon}|null","dials?":"[{name,worth,keys}]","notes":"[string]","missing":"[string]","shows":"[{part,shows,how,needs}]","presets":"[string]","problem":"string|null","can_undo":"boolean","can_redo":"boolean"}"#;
 
 const STATE: MethodDef = def(
     m::LEVEL_SKY_STATE,
-    "The sky the open level has of its own, the light it gives and what of it the map was built with. `sky` is the document (docs/apps/studio/water-and-sky.md, \"The sky\"), null on a level with none: its sky is then the level's own, and level_sky.start gives it one. `built` is never on a level not made here (its sky model stays; the sun, the clock, the night and the water's reflections follow the document), yes when the open map wears this sky, no when a build would change it, drawing while that is worked out. `light` is what it gives at `hour` (the hour it stands at with none), in linear light. With `dials`, every number and colour by the name level_sky.do takes. `notes` says what a build could not do of it, `missing` which pictures it names are not in the package, `shows` how far the game draws each part. NO_DOCUMENT with no level open",
+    "The sky the open level has of its own, the light it gives and what of it the map was built with. `sky` is the document (docs/apps/studio/water-and-sky.md, \"The sky\"), null on a level with none: its sky is then the level's own, and level_sky.start gives it one. `built` is given on a level of the disc (the package has the sky, and the game puts it in the next time it loads the level), never on one with no sky tag to change, yes when the open map wears this sky, no when a build would change it, drawing while that is worked out. `light` is what it gives at `hour` (the hour it stands at with none), in linear light. With `dials`, every number and colour by the name level_sky.do takes. `notes` says what a build could not do of it, `missing` which pictures it names are not in the package, `shows` how far the game draws each part. NO_DOCUMENT with no level open",
     r#"{"hour?":"number","dials?":"boolean"}"#,
     STATE_RESULT,
     r#"{"dials":true}"#,
@@ -129,6 +129,7 @@ fn state(app: &mut App, p: &P) -> Reply {
     });
     let built = match app.level_sky_built() {
         Built::Never => "never",
+        Built::Given => "given",
         Built::Yes => "yes",
         Built::No => "no",
         Built::Drawing => "drawing",

@@ -1,5 +1,5 @@
 //! A fixed-size picture's framing in its pane (docs/apps/studio/design-standards.md,
-//! "Picture framing"): the UI Screens and HUD previews. **Fit** shows the
+//! "Picture framing"): the HUD preview. **Fit** shows the
 //! picture whole, as large as the room under the toolbar allows; **100%**
 //! and the zoom bar show it at a pixel scale. Either way it is centred
 //! while it is smaller than the room and scrolls when it is larger. The

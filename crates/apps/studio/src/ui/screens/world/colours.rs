@@ -1,0 +1,267 @@
+//! The level's colours and pictures changed together: the sheet under the
+//! picture, what is done to the ticked ones at its right, and the level as
+//! it was beside the level as it is to be
+//! (docs/apps/studio/design/colour.md, "Change many").
+
+use std::sync::Arc;
+
+use bitmap_edit::Recolour;
+use dear_imgui_rs::Ui;
+
+use super::swatch::Made;
+use crate::app::App;
+use crate::app::colours::together::picture_of;
+use crate::app::map_pack::Picture;
+use crate::play::pane_size;
+use crate::theme;
+use crate::ui::kit::bar;
+use crate::ui::kit::button::Tool;
+use crate::ui::kit::colour::dropper;
+use crate::ui::kit::colour::many::{self, Face, Shows, in_corner};
+use crate::ui::kit::icon::{self, Icon};
+use crate::ui::kit::split::split;
+use crate::ui::kit::tabs::{switch, switch_width};
+use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::touch::text;
+use crate::ui::shell::{Cell, Cx, Pane, Place};
+
+const SHEET: &str = "colours-sheet";
+const CHANGES: &str = "colours-change";
+/// Before the names of the pictures the window keeps for this.
+const PREFIX: &str = "level-colours-";
+
+const SHOWS: [(&str, &str); 3] = [
+    ("Before", "The level as it was when the colours were opened"),
+    ("Now", "The level as it is to be"),
+    ("Both", "Before at the left of a line, now at its right. Drag the line"),
+];
+
+pub(super) struct Together {
+    open: bool,
+    /// The pictures of the sheet, each with the recipe it had in its corner
+    /// and the one it is to have on the rest. All of it is the same twice.
+    faces: Made<[Recolour; 2]>,
+    /// Where the line is, a share of the picture from its left.
+    line: f32,
+}
+
+impl Default for Together {
+    fn default() -> Self {
+        Self { open: false, faces: Made::new(PREFIX), line: 0.5 }
+    }
+}
+
+/// The two panes, for as long as the level's colours are being changed.
+pub(super) fn panes(app: &App) -> Vec<Pane> {
+    if !app.level_colours_open() {
+        return Vec::new();
+    }
+    vec![
+        Pane::new(SHEET, "Colours", Icon::Colour, Place::Foot).size(240.0),
+        Pane::new(CHANGES, "Change many", Icon::Colour, Place::Right).size(304.0),
+    ]
+}
+
+/// What the status bar says meanwhile.
+pub(super) fn status(app: &App) -> Option<(String, Cell)> {
+    if !app.level_colours_open() {
+        return None;
+    }
+    let [changed, all] = many::count();
+    let does = "How many of the level's colours and pictures are changed. Other levels keep theirs";
+    let cell = Cell { id: "world-colours", words: format!("{changed} of {all} colours, this level only"), does, acts: false };
+    Some(("The level follows as you drag. Keep makes it one undo step.".to_owned(), cell))
+}
+
+/// How wide [`Together::tools`] is, none while it is put away.
+pub(super) fn width(ui: &Ui, app: &App) -> f32 {
+    if !app.level_colours_open() {
+        return 0.0;
+    }
+    let word = ui.calc_text_size("Shows")[0].ceil() + 2.0 * space::ICON;
+    size::TOOL + bar::GAP + word + switch_width(ui, &SHOWS) + bar::GAP
+}
+
+/// The eyedropper, and which level the picture shows.
+pub(super) fn tools(ui: &Ui, app: &App) {
+    if !app.level_colours_open() {
+        return;
+    }
+    let does = "Takes a colour from anything in the window, the level's picture included";
+    if Tool::new("world-dropper", Icon::Dropper, "Eyedropper", does).key(dropper::KEY).off(dropper::why_not()).show(ui) {
+        dropper::start();
+    }
+    bar::gap(ui);
+    bar::word(ui, "Shows");
+    let on = Shows::ALL.iter().position(|s| *s == many::shows()).unwrap_or(1);
+    let off = app.colours_no_picture();
+    {
+        let _off = theme::off(ui, off);
+        if let Some(n) = switch(ui, "world-colours-shows", &SHOWS, on).filter(|_| off.is_none()) {
+            many::show(Shows::ALL[n]);
+        }
+    }
+    bar::gap(ui);
+}
+
+impl Together {
+    /// Once a frame, before the picture. The panes come with the first.
+    pub(super) fn follow(&mut self, cx: &mut Cx<'_, '_>) {
+        let open = cx.app.level_colours_open();
+        if open {
+            many::hold(cx.ui);
+            many::copies(cx.app.pictures_copies());
+        }
+        if open == self.open {
+            return;
+        }
+        if open {
+            cx.show_pane(SHEET);
+            cx.show_pane(CHANGES);
+        } else {
+            cx.studio.map_list.forget(cx.gpu, PREFIX);
+            self.faces = Made::new(PREFIX);
+        }
+        self.open = open;
+    }
+
+    /// Draws the pane `id`, when it is one of these.
+    pub(super) fn draw(&mut self, id: &str, cx: &mut Cx<'_, '_>) -> bool {
+        let (ui, room) = (cx.ui, cx.room);
+        match id {
+            SHEET => many::sheet(ui, room, &mut |key| self.faces_of(cx, key)),
+            CHANGES => many::changes(ui, room),
+            _ => return false,
+        }
+        true
+    }
+
+    /// The picture `key` as its card shows it.
+    fn faces_of(&mut self, cx: &mut Cx<'_, '_>, key: &str) -> Face {
+        let Some(tag) = picture_of(key) else { return Face::default() };
+        let all = cx.app.colours.pictures.all();
+        let Some(worn) = all.iter().find(|w| w.tag == tag) else { return Face::default() };
+        let elsewhere = cx.app.colours.pictures.elsewhere(tag);
+        let before = cx.app.recolour_kept(tag).unwrap_or_default();
+        let now = cx.app.pictures_recipe(tag);
+        let same = now == before;
+        let whole = self.faces.show(cx, &format!("{}-now", tag.0), &[now.clone(), now.clone()], |[_, how]| recoloured(&worn.small, how));
+        let card = if same {
+            whole
+        } else {
+            self.faces.show(cx, &format!("{}-card", tag.0), &[before, now], |[before, now]| cornered(&worn.small, before, now, worn.size))
+        };
+        Face { card, now: whole, elsewhere }
+    }
+
+    /// The level as it was over the World's picture, whose room is `size`
+    /// from `at`, and the line between the two. Whether it has the picture's
+    /// foot.
+    pub(super) fn over(&mut self, cx: &mut Cx<'_, '_>, [x, y]: [f32; 2], room: [f32; 2]) -> bool {
+        if !cx.app.level_colours_open() || cx.app.colours_no_picture().is_some() {
+            return false;
+        }
+        let ui = cx.ui;
+        let scale = ui.io().display_framebuffer_scale();
+        // The picture leaves a line under it for what the game says.
+        let drawn = cx.app.frame.world.drawn.map_or(room, |d| [0, 1].map(|i| (d.pane[i] as f32 / scale[i].max(0.1)).min(room[i])));
+        let [w, h] = drawn;
+        let shows = many::shows();
+        let over = cx.app.colours_over();
+        let foot = [x + space::WORD, y + h - space::WORD];
+        let wide = w - 2.0 * space::WORD;
+        // A still of now hides the level while it is as it was.
+        if let Some(now) = &over.now {
+            lay(cx, "now-still", now, [x, y], drawn, 1.0);
+        }
+        if shows == Shows::Now {
+            return false;
+        }
+        let Some(before) = &over.before else {
+            // With nothing changed the two are the same.
+            let words = cx.app.colours_compare_why().filter(|_| many::changed());
+            bar::facts(ui, foot, wide, "Before", words.unwrap_or("Nothing is changed yet"));
+            return true;
+        };
+        let to = if shows == Shows::Before { 1.0 } else { self.line };
+        lay(cx, "before-still", before, [x, y], drawn, to);
+        chip(ui, "Before", x + space::WORD, y + space::WORD, false);
+        if shows == Shows::Both {
+            chip(ui, "Now", x + w - space::WORD, y + space::WORD, true);
+            let tip = Tip::new("Before and now", "Drag it over the picture. The arrows move it too");
+            split(ui, "world-colours-line", &tip, [x, y], drawn, &mut self.line);
+            bar::facts(ui, foot, wide, "Before and now", "Drag the line");
+        }
+        shows == Shows::Both
+    }
+}
+
+fn recoloured(small: &Picture, how: &Recolour) -> Picture {
+    let mut picture = small.clone();
+    how.picture(&mut picture.rgba);
+    picture
+}
+
+/// `small` as `now` makes it, but for the corner a card of a picture `size`
+/// big has as it was.
+fn cornered(small: &Picture, before: &Recolour, now: &Recolour, size: [u32; 2]) -> Picture {
+    let (was, mut out) = (recoloured(small, before), recoloured(small, now));
+    let [w, h] = [small.width.max(1), small.height.max(1)];
+    for (n, (to, from)) in out.rgba.as_chunks_mut::<4>().0.iter_mut().zip(was.rgba.as_chunks::<4>().0).enumerate() {
+        let (x, y) = (n as u32 % w, n as u32 / w);
+        if in_corner([(x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32], size) {
+            *to = *from;
+        }
+    }
+    out
+}
+
+/// `still` over the picture at `at`, `size` big, as far as `to` of its
+/// width, cut to the pane's shape as the picture itself is.
+fn lay(cx: &mut Cx<'_, '_>, name: &str, picture: &Arc<Picture>, at: [f32; 2], [w, h]: [f32; 2], to: f32) {
+    let key = format!("{PREFIX}{name}#");
+    let Some(texture) = cx.studio.map_list.picture(cx.gpu, &key, picture) else { return };
+    let [u0, v0, u1, v1] = pane_size::crop([w, h], [picture.width, picture.height], 1.0);
+    let right = (w * to).round();
+    let u = if w > 0.0 { u0 + (u1 - u0) * right / w } else { u0 };
+    icon::part(cx.ui, texture, at, [at[0] + right, at[1] + h], [u0, v0], [u, v1]);
+}
+
+/// A word on glass, its left end at `x`, or its right (`ends`).
+fn chip(ui: &Ui, words: &str, x: f32, y: f32, ends: bool) {
+    let room = ui.calc_text_size(words)[0].ceil() + 1.0;
+    let w = room + 2.0 * space::WORD;
+    let x = if ends { x - w } else { x };
+    ui.set_cursor_screen_pos([x, y]);
+    bar::glass(ui, [w, size::TOOL]);
+    text(ui, &theme::paint(), x + space::WORD, y, size::TOOL, room, t::TEXT, words);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn with_no_level_there_is_nothing_of_it() {
+        let app = App::new();
+        assert!(panes(&app).is_empty() && status(&app).is_none());
+    }
+
+    #[test]
+    fn a_card_s_corner_is_as_it_was() {
+        let small = Picture { width: 16, height: 10, rgba: [200, 40, 40, 255].repeat(160) };
+        let now = Recolour { hue: 120.0, ..Recolour::default() };
+        let card = cornered(&small, &Recolour::default(), &now, [16, 10]);
+        assert_eq!(card.rgba[..4], small.rgba[..4]);
+        let end = card.rgba.len() - 4;
+        assert_eq!(card.rgba[end..], recoloured(&small, &now).rgba[end..]);
+        assert_ne!(card.rgba[end..], small.rgba[end..]);
+    }
+
+    #[test]
+    fn the_switch_has_a_word_for_each_way() {
+        assert_eq!(SHOWS.map(|s| s.0).len(), Shows::ALL.len());
+        assert_eq!(SHOWS[Shows::ALL.iter().position(|s| *s == Shows::Both).unwrap()].0, "Both");
+    }
+}

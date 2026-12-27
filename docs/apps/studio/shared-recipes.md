@@ -60,7 +60,7 @@ content has one spelling, so its SHA-256 names it.
 | `build` | the versions it was built with: `starter_map::VERSION` and the content stage's |
 | `name`, `title`, `kind`, `template` | what New map was asked for |
 | `discs` | every map of the disc the build read, by name and SHA-256 |
-| `texts` | `blockout.yaml`, `terrain.json`, `sky.json`, `water.json`, `placed.toml`, `structure.yaml`, and `<name>.building.yaml` for each building of the Building tool that stands in it |
+| `texts` | `blockout.yaml`, `terrain.json`, `sky.json`, `fog.toml`, `water.json`, `placed.toml`, `structure.yaml`, and `<name>.building.yaml` for each building of the Building tool that stands in it |
 | `parts` | the player's own mesh (`structure.glb`, `structure.gltf`) and sky pictures (`sky/<name>.png`): name, length, SHA-256 |
 | `level` | what the player changed of the placements, as a level document ([level-document.md](../../tools/scenario-edit/level-document.md)) |
 

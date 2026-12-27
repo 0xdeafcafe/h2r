@@ -13,6 +13,8 @@ use crate::app::pose::Angle;
 
 /// A picture's size: a pane's card at a scale of 2.
 pub(super) const SIZE: [u32; 2] = [176, 104];
+/// The size of one that is looked at alone: the command pane's.
+pub(super) const LARGE: [u32; 2] = [336, 199];
 /// A ground material's side.
 pub(super) const SQUARE: u32 = 64;
 /// Drawn this many times larger each way, and averaged down.
@@ -93,15 +95,15 @@ pub(super) struct Tri {
     pub(super) skin: usize,
 }
 
-/// The things' picture of `tris`.
-pub(super) fn thing(tris: &[Tri], skins: &[Option<Skin>]) -> Result<Picture, String> {
+/// The things' picture of `tris`, `out` large.
+pub(super) fn thing(tris: &[Tri], skins: &[Option<Skin>], out: [u32; 2]) -> Result<Picture, String> {
     let corners = || tris.iter().flat_map(|t| t.at).filter(|p| p.iter().all(|v| v.is_finite()));
     let end = |start: f32, pick: fn(f32, f32) -> f32| corners().fold([start; 3], |a, p| std::array::from_fn(|k| pick(a[k], p[k])));
     let (low, high) = (end(f32::INFINITY, f32::min), end(f32::NEG_INFINITY, f32::max));
     if low[0] > high[0] {
         return Err("it has no triangles".into());
     }
-    let size = SIZE.map(|s| s * FINER);
+    let size = out.map(|s| s * FINER);
     let [w, h] = size.map(|s| s as f32);
     let (yaw, pitch) = Angle::ThreeQuarter.yaw_pitch();
     let camera = preview::framing_fill((low, high), yaw, pitch, size, FILL);
@@ -137,7 +139,7 @@ pub(super) fn thing(tris: &[Tri], skins: &[Option<Skin>]) -> Result<Picture, Str
         return Err("nothing of it draws".into());
     }
     let large = Picture { width: canvas.width, height: canvas.height, rgba: canvas.rgba };
-    Ok(resized(&large, SIZE))
+    Ok(resized(&large, out))
 }
 
 /// The texel at `uv`, the picture repeating.
@@ -149,21 +151,21 @@ fn texel(image: &Image, uv: [f32; 2]) -> [u8; 4] {
 }
 
 /// What has no model but a picture of its own, whole: a decal, or the sheet
-/// a ground cover's sprites are cut from.
-pub(super) fn sheet(width: u32, height: u32, rgba: Vec<u8>) -> Result<Picture, String> {
+/// a ground cover's sprites are cut from. `room` large.
+pub(super) fn sheet(width: u32, height: u32, rgba: Vec<u8>, room: [u32; 2]) -> Result<Picture, String> {
     let skin = Skin::new(width, height, rgba, true).ok_or("its picture does not read")?;
     let holes = skin.holes;
     let Some(Image { width, height, mut rgba }) = skin.sizes.into_iter().next() else { return Err("its picture is empty".into()) };
     if !holes {
         opaque(&mut rgba);
     }
-    let by = (SIZE[0] as f32 / width as f32).min(SIZE[1] as f32 / height as f32);
+    let by = (room[0] as f32 / width as f32).min(room[1] as f32 / height as f32);
     let fits = [width, height].map(|s| ((s as f32 * by).round() as u32).max(1));
     let small = resized(&Picture { width, height, rgba }, fits);
-    let mut out = Picture { width: SIZE[0], height: SIZE[1], rgba: vec![0; (SIZE[0] * SIZE[1] * 4) as usize] };
-    let [x, y] = [0, 1].map(|k| (SIZE[k] - fits[k].min(SIZE[k])) / 2);
-    for (row, line) in small.rgba.chunks_exact((fits[0] * 4) as usize).take(SIZE[1] as usize).enumerate() {
-        let at = (((y + row as u32) * SIZE[0] + x) * 4) as usize;
+    let mut out = Picture { width: room[0], height: room[1], rgba: vec![0; (room[0] * room[1] * 4) as usize] };
+    let [x, y] = [0, 1].map(|k| (room[k] - fits[k].min(room[k])) / 2);
+    for (row, line) in small.rgba.chunks_exact((fits[0] * 4) as usize).take(room[1] as usize).enumerate() {
+        let at = (((y + row as u32) * room[0] + x) * 4) as usize;
         out.rgba[at..at + line.len()].copy_from_slice(line);
     }
     Ok(out)
@@ -238,12 +240,14 @@ mod tests {
 
     #[test]
     fn a_thing_stands_in_the_middle_of_nothing() {
-        let p = thing(&wall(0.0, 0), &[]).unwrap();
+        let p = thing(&wall(0.0, 0), &[], LARGE).unwrap();
+        assert_eq!(([p.width, p.height], pixel(&p, LARGE[0] / 2, LARGE[1] / 2)[3]), (LARGE, 255));
+        let p = thing(&wall(0.0, 0), &[], SIZE).unwrap();
         assert_eq!([p.width, p.height], SIZE);
         assert_eq!(pixel(&p, 0, 0), [0; 4], "the ground of the picture is clear");
         let [r, g, b, a] = pixel(&p, SIZE[0] / 2, SIZE[1] / 2);
         assert_eq!((r == g && g == b, a), (true, 255), "and it is plain with no picture of its own");
-        assert!(thing(&[], &[]).is_err());
+        assert!(thing(&[], &[], SIZE).is_err());
     }
 
     #[test]
@@ -254,7 +258,7 @@ mod tests {
         let crate_ = Skin::new(32, 32, picture(), false).unwrap();
         assert_eq!((leaves.holes, crate_.holes), (true, false));
         let drawn = |skin| {
-            let p = thing(&wall(0.0, 0), &[Some(skin)]).unwrap();
+            let p = thing(&wall(0.0, 0), &[Some(skin)], SIZE).unwrap();
             p.rgba.as_chunks::<4>().0.iter().filter(|p| p[3] > 0).count() as f32
         };
         let (some, all) = (drawn(leaves), drawn(crate_));
@@ -266,13 +270,13 @@ mod tests {
     #[test]
     fn a_sheet_fits_whole_and_ground_fills_its_square() {
         let red = dots(8, 32, |_, _| [220, 60, 60, 255]);
-        let p = sheet(8, 32, red.clone()).unwrap();
+        let p = sheet(8, 32, red.clone(), SIZE).unwrap();
         assert_eq!([p.width, p.height], SIZE);
         assert_eq!((pixel(&p, 4, 50)[3], pixel(&p, SIZE[0] / 2, 1)[3]), (0, 255), "tall, so clear at its sides");
         let p = ground(8, 32, &red).unwrap();
         assert_eq!([p.width, p.height], [SQUARE; 2]);
         assert!(p.rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
-        assert!(sheet(8, 32, vec![0; 3]).is_err() && ground(0, 0, &[]).is_err());
+        assert!(sheet(8, 32, vec![0; 3], SIZE).is_err() && ground(0, 0, &[]).is_err());
     }
 
     #[test]

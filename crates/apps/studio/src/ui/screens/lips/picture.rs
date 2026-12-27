@@ -72,7 +72,7 @@ fn face(cx: &mut Cx<'_, '_>, s: &Showing, actor: TagId) -> Option<&'static str> 
         view.pitch = (view.pitch + hit.turn[1]).clamp(-1.4, 1.4);
         view.zoom = (view.zoom / hit.nearer).clamp(0.2, 8.0);
     }
-    if hit.touch.hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
+    if hit.picked || (hit.touch.hovered && ui.is_mouse_double_clicked(MouseButton::Left)) {
         *view = Default::default();
     }
     note

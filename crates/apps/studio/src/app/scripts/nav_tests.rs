@@ -3,7 +3,7 @@
 use super::*;
 use crate::app::map_cards_tests::Temp;
 use crate::app::scripts::{Loaded, tests::scripted_source};
-use crate::app::{Action, App, ToolKind};
+use crate::app::{Action, App, ScriptAction, ToolKind};
 
 fn open(t: &Temp) -> App {
     let map = scripted_source(&t.0, true);
@@ -64,6 +64,52 @@ fn the_keys_step_through_the_hits_and_stop_at_the_ends() {
     assert_eq!(step(&hits, Some(items[0]), -1), Some(items[0]));
     assert_eq!(step(&hits, Some(items[2]), 1), Some(items[2]));
     assert_eq!(step(&[], Some(items[0]), 1), None);
+}
+
+#[test]
+fn a_name_goes_where_its_link_does_in_the_maps_text_and_in_a_draft() {
+    let t = Temp::new("scripts-nav-goes");
+    let app = open(&t);
+    let l = loaded(&app);
+    let main = l.entry(Item::Script(1)).unwrap();
+    let text = &main.source.source;
+    let at = |text: &str, name: &str| text.find(name).unwrap() + 1;
+    let link = |name: &str| main.links.iter().position(|k| k.name == name).map(Goes::Link);
+    for name in ["helper", "zone", "count"] {
+        assert_eq!(goes(l, main, text, at(text, name)), link(name), "{name}");
+    }
+    assert_eq!(goes(l, main, text, at(text, "startup")), None);
+    // Typed over, the offsets are gone and the word is what counts.
+    let draft = "(script startup main\n  (begin (helper) (other \"zone\")))";
+    assert_eq!(goes(l, main, draft, at(draft, "helper")), link("helper"));
+    assert_eq!(goes(l, main, draft, at(draft, "zone")), link("zone"));
+    assert_eq!(goes(l, main, draft, at(draft, "other")), None);
+    assert_eq!(goes(l, main, draft, draft.find(' ').unwrap()), None);
+    assert_eq!(goes(l, main, draft, draft.len() + 4), None);
+    // A script the map's text of the entry does not name.
+    let helper = l.entry(Item::Script(0)).unwrap();
+    assert_eq!(goes(l, helper, "(script static void helper (main))", 29), Some(Goes::Item(Item::Script(1))));
+}
+
+#[test]
+fn a_new_definition_compiles_and_is_the_one_shown() {
+    let t = Temp::new("scripts-nav-new");
+    let mut app = open(&t);
+    for (kind, name) in [(GLOBAL, "lit"), ("static", "extra"), ("startup", "opening")] {
+        let l = loaded(&app);
+        assert_eq!(name_refusal(l, kind == GLOBAL, name), None);
+        let source = starter(l, kind, name);
+        app.dispatch(Action::Script(ScriptAction::Add { source }));
+        let l = loaded(&app);
+        let on = app.scripts.selected.and_then(|i| l.entry(i)).expect("the new one is shown");
+        assert_eq!((on.source.name.as_str(), on.kind.as_str()), (name, kind));
+        assert!(name_refusal(l, kind == GLOBAL, name).is_some(), "it is taken");
+    }
+    let l = loaded(&app);
+    for bad in ["", "two words", "a(b", &"x".repeat(32)] {
+        assert!(name_refusal(l, false, bad).is_some(), "{bad}");
+    }
+    assert_eq!(name_refusal(l, true, "helper"), None, "a script has it, no global does");
 }
 
 #[test]

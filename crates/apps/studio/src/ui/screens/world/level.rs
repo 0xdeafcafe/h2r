@@ -121,6 +121,9 @@ enum Did {
     /// Water `water.add` placed.
     Water(String),
     BuiltIn(String),
+    /// The level's pictures, to recolour.
+    #[cfg(feature = "native")]
+    Textures,
     Take(WorldTool),
     Squad(usize),
     #[cfg(feature = "native")]
@@ -474,6 +477,22 @@ impl Tree<'_> {
             }
         }
         self.rest("volumes", found.len());
+    }
+
+    /// One row: the sheet they are changed on has them all.
+    #[cfg(feature = "native")]
+    fn textures(&mut self, app: &App) {
+        if !app.session.is_open() || (self.finding() && !outliner::matches(self.find, "Textures", "pictures colours", 0)) {
+            return;
+        }
+        self.any = true;
+        let count = app.colours.pictures.all().len();
+        let note = if count == 0 { String::new() } else { theme::thousands(count) };
+        let does = "The pictures its ground, rocks, trees and buildings wear, to recolour together. Other levels keep theirs";
+        let row = Row::new("level-textures", "Textures").icon(Icon::Picture).note(&note).does(does).tree(1, None).selected(app.level_colours_open(), self.focused);
+        if row.show(self.ui).clicked && !app.level_colours_open() {
+            self.did.push(Did::Textures);
+        }
     }
 
     fn waters(&mut self, app: &App) {
@@ -836,6 +855,20 @@ impl Level {
         {
             did.push(Did::Take(WorldTool::Sky));
         }
+        #[cfg(feature = "native")]
+        let (fog, far) = (app.world_tool() == WorldTool::Fog, super::fog::sight_words(app));
+        #[cfg(feature = "native")]
+        if Row::new("level-fog", "Fog and mist")
+            .icon(Icon::Fog)
+            .note(&far)
+            .tree(1, None)
+            .selected(fog, false)
+            .does("How far one sees, and mist on the ground: takes the Fog tool")
+            .show(ui)
+            .clicked
+        {
+            did.push(Did::Take(WorldTool::Fog));
+        }
         let shown = app.layers.visible(LayerId::Structure);
         let faces = format!("{} faces", theme::thousands(app.session.world().0.len()));
         let on = app.world.structure;
@@ -884,6 +917,8 @@ impl Level {
         };
         #[cfg(feature = "native")]
         tree.structures(app, cx.actions);
+        #[cfg(feature = "native")]
+        tree.textures(app);
         tree.waters(app);
         for kind in KINDS {
             tree.placements(app, cx.actions, kind);
@@ -948,6 +983,12 @@ fn apply(cx: &mut Cx<'_, '_>, did: Did) {
             if take(app, WorldTool::Water)
                 && let Err(why) = app.water_select_builtin(&id)
             {
+                app.info(why);
+            }
+        }
+        #[cfg(feature = "native")]
+        Did::Textures => {
+            if let Err(why) = app.level_textures() {
                 app.info(why);
             }
         }

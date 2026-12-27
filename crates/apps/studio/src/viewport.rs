@@ -34,6 +34,7 @@ mod pool_tool;
 pub(crate) mod stage;
 pub(crate) mod terrain_tool;
 pub(crate) mod tools;
+mod used_marks;
 #[cfg(any(test, not(feature = "native")))]
 mod water_picture;
 pub(crate) mod water_tool;
@@ -68,6 +69,9 @@ pub(crate) mod creatures;
 mod decals;
 pub(crate) mod encounters;
 pub(crate) mod event_tool;
+pub(crate) mod fog_tool;
+#[cfg(feature = "native")]
+pub(crate) mod framing;
 #[cfg(feature = "native")]
 mod game_setup;
 #[cfg(feature = "native")]
@@ -93,6 +97,7 @@ mod round_marks;
 pub(crate) mod scatter;
 #[cfg(feature = "native")]
 pub(crate) mod sculpt;
+mod sky_tool;
 #[cfg(feature = "native")]
 mod spots_overlay;
 #[cfg(feature = "native")]
@@ -114,6 +119,7 @@ use scenario_edit::volumes::Frame;
 use scenario_edit::{BlockKind, Session, geometry};
 
 use crate::camera;
+use crate::ui::kit::pad::{self, Does, Fly};
 use stage::{Live, Stage};
 
 /// Draws the Textures tool's painted bitmaps in `vp`'s native level, as the
@@ -380,7 +386,7 @@ pub(crate) fn pick_click(
 
 /// Where the pointer is for [`ViewportView::camera_input`]: over the
 /// picture or not, Alt held, a gizmo in use, the mouse in points, the ray
-/// under it and the picture's height in points.
+/// under it, and where the picture lies.
 #[derive(Clone, Copy)]
 pub(crate) struct CameraPointer {
     pub hovered: bool,
@@ -388,7 +394,8 @@ pub(crate) struct CameraPointer {
     pub using_gizmo: bool,
     pub mouse: [f32; 2],
     pub ray: scenario_edit::geometry::Ray,
-    pub height: f32,
+    pub origin: [f32; 2],
+    pub size: [f32; 2],
 }
 
 /// A group row of the Outliner that has marks in the World.
@@ -465,6 +472,8 @@ pub struct ViewportView {
     /// Alt + left drag orbits.
     orbiting: bool,
     panning: bool,
+    /// A controller moves the camera.
+    piloted: bool,
     /// The next left click in the viewport places a new entry of this
     /// block there (a copy of the entry, when given).
     pub placing: Option<(BlockKind, Option<usize>)>,
@@ -536,6 +545,9 @@ pub struct ViewportView {
     listed: [Option<(ListRow, usize)>; 2],
     /// What the overlays' world marks keep between frames.
     world_marks: world_marks::State,
+    /// The frame a level's picture is taken in, while one is up.
+    #[cfg(feature = "native")]
+    pub(crate) framing: Option<framing::Framing>,
 }
 
 impl Default for ViewportView {
@@ -557,6 +569,7 @@ impl ViewportView {
             flying: false,
             orbiting: false,
             panning: false,
+            piloted: false,
             placing: None,
             placing_label: None,
             placing_tag: None,
@@ -587,6 +600,8 @@ impl ViewportView {
             picture_marks: Default::default(),
             listed: [None; 2],
             world_marks: Default::default(),
+            #[cfg(feature = "native")]
+            framing: None,
         }
     }
 
@@ -645,6 +660,7 @@ impl ViewportView {
         self.flying = false;
         self.orbiting = false;
         self.panning = false;
+        self.piloted = false;
         self.shown = None;
     }
 
@@ -665,6 +681,15 @@ impl ViewportView {
         self.shown = Some(rect);
         let aspect = size[0] / size[1].max(1.0);
         stage.begin_world(aspect);
+        #[cfg(feature = "native")]
+        if self.frame_picture(ui, stage, world) {
+            self.under = None;
+            self.hover = None;
+            if let Some(live) = stage.live_mut() {
+                live.point_ray(None);
+            }
+            return;
+        }
         // The game draws every placement itself: no live object stands
         // for one in Studio's place.
         let linked = BTreeSet::new();
@@ -687,6 +712,7 @@ impl ViewportView {
             self.picture_marks.set_extras(extras);
             live.overlay(ui, &drawn_by, rect, by_game);
             level_tools::under(ui, &desk, &over);
+            used_marks::overlay(ui, &desk, &drawn_by, rect);
             self.picture_marks.draw(ui, &desk, &drawn_by, rect, labelled)
         };
         let over_setup = level_tools::setup_pick(ui, &stage.desk(), &over, hovered && !self.flying, actions);
@@ -757,7 +783,7 @@ impl ViewportView {
         // live view sends the moved eye after drawing. A Placed camera
         // stays where it was put.
         if steer {
-            self.camera_input(ui, stage, CameraPointer { hovered, alt, using_gizmo, mouse: m, ray, height: size[1] });
+            self.camera_input(ui, stage, CameraPointer { hovered, alt, using_gizmo, mouse: m, ray, origin, size });
         }
 
         // The pointer from the camera the picture was drawn from, as the
@@ -933,8 +959,9 @@ impl ViewportView {
     /// The camera's mouse and keys, over the World's picture whichever
     /// draws it (Studio's own drawing or the game's picture): right button
     /// looks and flies, Alt + left orbits, middle pans, the wheel dollies
-    /// (or sets the fly speed while flying). The game's picture follows the
-    /// moved camera through `render.view` (`play::camera`).
+    /// (or sets the fly speed while flying). A controller flies it with no
+    /// button held (`ui::kit::pad`). The game's picture follows the moved
+    /// camera through `render.view` (`play::camera`).
     pub(crate) fn camera_input(&mut self, ui: &Ui, stage: &mut dyn Stage, at: CameraPointer) {
         let io = ui.io();
         // A modal transform's right click cancels it, not flies.
@@ -983,6 +1010,9 @@ impl ViewportView {
             self.camera.reset();
             self.camera_world = Some(stage.desk().session.world_rev());
         }
+        let mode = stage.live().map_or_else(Default::default, |live| live.camera_mode());
+        let pad = self.pad(ui, stage, at, mode);
+        self.piloted = pad.moves();
         let input = camera::Input {
             dt: io.delta_time(),
             mouse: io.mouse_delta(),
@@ -996,23 +1026,27 @@ impl ViewportView {
             pan: self.panning,
             keys,
             fast: io.key_shift(),
-            height: at.height,
+            pad_go: pad.go,
+            pad_look: pad.look,
+            pad_faster: pad.faster,
+            height: at.size[1],
         };
         self.camera.speed = stage.fly_speed();
         // The flight out of the Spartan's head (`play::fly_out`), stepped by
         // `Play::drive_fly_out`: any input of the user's own ends it.
         if stage.live().is_some_and(|live| live.in_flight()) {
-            let user = input.fly || input.orbit || input.pan || input.wheel != 0.0 || input.keys.iter().any(|&k| k != 0.0);
-            if user && let Some(camera) = stage.live_mut().and_then(|live| live.leave_flight()) {
+            if input.moves() && let Some(camera) = stage.live_mut().and_then(|live| live.leave_flight()) {
                 *stage.desk_mut().session.camera_mut() = camera;
             }
             // The flight is not a change from outside to glide to.
             self.camera.reset();
             crate::perf::keep_drawing("camera");
         }
-        let mode = stage.live().map_or_else(Default::default, |live| live.camera_mode());
         self.camera.update_shared(stage.desk_mut().session.camera_mut(), &input, mode);
         stage.set_fly_speed(self.camera.speed);
+        if pad.picked {
+            stage.dispatch(StageAction::FocusSelected);
+        }
         // A glide or a fly easing out moves with no input: keep drawing
         // (crate::perf::Redraw).
         if self.camera.moving() {
@@ -1020,10 +1054,29 @@ impl ViewportView {
         }
     }
 
+    /// What a controller asks of the camera. A player's own eyes and the
+    /// game's camera are not Studio's to move, and a shot of a cinematic has
+    /// nowhere to go but where it is put.
+    fn pad(&self, ui: &Ui, stage: &dyn Stage, at: CameraPointer, mode: camera::CameraMode) -> Fly {
+        // What is steered has it (`viewport::modal`), and takes the camera along.
+        if self.modal.as_ref().is_some_and(|run| run.kind == modal::Kind::Steer) {
+            return Fly::default();
+        }
+        let picked = (!stage.desk().in_shot()).then_some("Goes to what is picked");
+        let does = match mode {
+            camera::CameraMode::Free => Does { slides: true, picked },
+            camera::CameraMode::Follow => Does { slides: false, picked: None },
+            camera::CameraMode::Eyes | camera::CameraMode::Game => return Fly::default(),
+        };
+        let max = [0, 1].map(|i| at.origin[i] + at.size[i]);
+        let fly = pad::fly(ui, "world", [at.origin, max], does);
+        Fly { picked: fly.picked && does.picked.is_some(), ..fly }
+    }
+
     /// Direct manipulation only. A focus glide can also change the camera
     /// here, but its destination has already been sent this frame.
     pub(crate) fn steering(&self) -> bool {
-        self.flying || self.orbiting || self.panning
+        self.flying || self.orbiting || self.panning || self.piloted
     }
 
     /// The Bot superbounce spots layer alone over the Spartan's view, where
@@ -1645,7 +1698,9 @@ fn upload_collision(vp: &mut Viewport, device: &wgpu::Device, desk: &desk::Desk<
     vp.set_layer_overlay(device, LayerId::ObjectCollision, &[], &lines);
 }
 
-/// `halo1` is a converted map's own source, laid over it.
+/// What a picture made without the World's overlays has of them. `halo1` is
+/// a converted map's own source, laid over it.
+#[cfg(feature = "native")]
 pub(crate) fn upload_overlays(vp: &mut Viewport, device: &wgpu::Device, desk: &desk::Desk<'_>, halo1: &[render::Vertex]) {
     vp.set_layer_overlay(device, LayerId::Halo1, halo1, &[]);
     // `tag.uses highlight`: a square on the ground around each placement

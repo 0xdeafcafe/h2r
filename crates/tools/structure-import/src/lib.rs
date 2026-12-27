@@ -7,6 +7,8 @@
 //! - [`gltf`], [`obj`]: the readers. [`read`] picks one by the file's
 //!   extension.
 //! - [`picture`]: a material's picture, decoded from and encoded to PNG.
+//! - [`model`]: a scene and its bones to a model of its own, which
+//!   `content_kit::brought` writes as its tags.
 //! - [`names`]: what a material's name says: the special materials and the
 //!   suffix symbols of the Halo 2 Editing Kit.
 //! - [`build`]: a scene to a structure of faces, materials and collision
@@ -15,6 +17,7 @@
 //! - [`join`]: one scene stood in another, and brushes as a scene.
 //! - [`glb`]: a scene written as a GLB, materials and pictures included.
 //! - [`level`]: one structure BSP of a Halo 2 map read into a scene.
+//! - [`sky`](mod@sky): a scene as one piece of a sky.
 #![forbid(unsafe_code)]
 
 pub mod build;
@@ -23,10 +26,12 @@ pub mod glb;
 pub mod gltf;
 pub mod join;
 pub mod level;
+pub mod model;
 pub mod names;
 pub mod obj;
 pub mod picture;
 pub mod scene;
+pub mod sky;
 
 use std::path::Path;
 

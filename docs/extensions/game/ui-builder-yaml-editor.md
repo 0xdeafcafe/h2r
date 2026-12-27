@@ -180,14 +180,14 @@ findings as `ui.consistency {screen?}`.
 
 ## In the editor
 
-The editor's fourth tool is **UI Screens**
-(docs/apps/studio/editor.md "UI Screens", editor-guide.md §7). It shows every
-native screen in every state and the disc's retail screens, drawn from the
-editor's disc (synthetic without one) with zoom; widget rectangles with
-the hovered widget's JSON; the checks' findings with their widgets
-outlined; the title-safe and reserved areas, each togglable; a pad that
-steps the `Page` live; and export of the PNG, the JSON and the sheet into
-a folder outside any Git checkout. The studio takes `boot` as a library
+The **UI screens** page
+([ui-screens.md](../../apps/studio/design/ui-screens.md)) shows every native
+screen in every state and the disc's retail screens, drawn from the editor's
+disc (synthetic without one), with the checks' findings, how each opens and
+closes, and export of the PNG, the JSON and the sheet into a folder outside any
+Git checkout. Opening one goes to the HUD and menu screen
+([hud-ui.md](../../apps/studio/design/hud-ui.md)): its pieces outlined, their
+values, the safe area, and a pad that steps the `Page` live. The studio takes `boot` as a library
 for it: the pages step the screens' real classes, which can't leave
 `boot`.
 
@@ -198,8 +198,8 @@ Status: Partly built. The code uses `ui_kit::data` (`ScreenDoc`, `load`,
 and it has not been compiled or run in the editor yet.
 Code: `crates/apps/studio/src/app/ui_screens/edit.rs` (`edit/ours.rs`,
 `edit/retail.rs`, `edit/retail_tag.rs`),
-`crates/apps/studio/src/ui/ui_screens/edit.rs`,
-`crates/apps/studio/src/ui/ui_screens/transport.rs`,
+`crates/apps/studio/src/ui/screens/hud/` (the picture and the values),
+`crates/apps/studio/src/ui/screens/ui_screens/play.rs`,
 `crates/apps/studio/src/api/ui_edit.rs`,
 `crates/apps/studio/src/api/ui_retail.rs`,
 `crates/extensions/game-core/src/ui_kit/preview.rs` (`Disc::retail_view`,
@@ -212,14 +212,14 @@ Tests: `app::ui_screens::edit::tests`,
 `ui_retail` tests in `crates/apps/studio/src/api/tests.rs`,
 `ui_kit::preview::edit_tests`, `ui_kit::preview::retail_edit::tests`.
 
-The UI Screens tool edits the picture it shows: click a widget to select
-it, drag it, resize it, or double-click a text to retype it. The agent
+The HUD and menu screen edits the picture it shows: click a widget to select
+it, drag it or resize it, and retype a text in Properties. The agent
 API does the same with `ui.move`, `ui.set_rect` and `ui.set_text`. Every edit
 changes the data the game reads. It is never a change to the preview
 alone. Where that data lives depends on the screen.
 
 ```text
-            canvas drag / handle / inline text / inspector / ui.* call
+              canvas drag / handle / arrow keys / Properties / ui.* call
                                    │
                           edit::EditAction
                                    │
@@ -320,7 +320,7 @@ the map (`doc.save`, File > Save).
 
 **Closing and quitting.** Each edited screen of ours is its own row of
 the unsaved-edits list (`pending_edits::Item::UiScreen`), named by its
-file, at Quit and as the UI Screens tab closes: a row's Save writes that
+file, at Quit and as the UI screens tab closes: a row's Save writes that
 file alone, Save all writes each and keeps any that fail, and Discard
 drops the screens listed ("Discard changes to 2 screens"). The tab's
 title names the edited screens other than the one shown
@@ -339,28 +339,18 @@ inside `with_screens`, so `layout::check` and `content::check` run on the
 edited rects and texts. A drag past the title-safe area shows its finding
 on the next frame.
 
-**Canvas interaction** (`ui/ui_screens/edit.rs`). Click selects the
-topmost visible widget. A selection draws an outline and, on a resizable
-widget, eight handles. A drag moves it, and a handle resizes it. Moves snap
-to the 640 by 480 unit grid and to other widgets' edges and centres within
-4 units. Hold Shift to place freely. Arrow keys nudge by 1 unit, with
-Shift by 10. A double-click on a text opens an input over its rect: Enter
-or clicking away commits and Esc cancels. The inspector's **Selected** section shows the
-id, the rect as numbers you can type, the text, the font and the
-justification. Tint, alpha and layer are shown read-only. It also has
-**Copy JSON**, **Revert widget** and **Revert screen**. The widget list
-lights a widget in the picture while you hover its row.
+**Canvas interaction** (`ui/screens/hud/`). The gestures, the snapping and the
+values are in [hud-ui.md](../../apps/studio/design/hud-ui.md#the-picture).
 
-**Animation preview** (`ui/ui_screens/transport.rs`, `animation::Transition`).
+**Animation preview** (`ui/screens/ui_screens/play.rs`, `UiScreens::posed`, `animation::Transition`).
 The kit defines two transitions, **Open** (`Phase::In`) and **Close**
 (`Phase::Out`). Focus moves and page changes play the skin's native
-tracks in game, and the builder does not sample them. The transport plays,
-pauses and loops one transition, and you can scrub its timeline by tick.
+tracks in game, and the builder does not sample them. The page plays, pauses
+and repeats one transition, and **Moment** goes through it by tick.
 The speed runs from 0.25 to 2 times, at the builder's 30 ticks a second
 (`animation::TICKS_PER_SECOND`); at 1 times an open plays its 333 ms
 and a close its 200 ms, the lengths the game holds a screen of ours to
-("Transitions"). An optional onion skin
-outlines the widgets two ticks before and after. `ui.animate {phase,
+("Transitions"). `ui.animate {phase,
 frames?, out?}` writes a filmstrip PNG, the frames side by side at half
 size, each labelled with its time (`preview::filmstrip`), and returns
 `{path, frames: [{t, tick, x, w}]}`.
@@ -468,7 +458,7 @@ with a square for every unit.
 So the picture is drawn in a **sample state**: a file in
 `content/ui/retail-samples/` that stands in for the game's code on one
 screen. `render_retail` and `retail_view` look the sample up by the
-screen tag's path; every caller gets it (the UI Screens tool's picture,
+screen tag's path; every caller gets it (the UI screens page's picture,
 its thumbnails, `ui.render`).
 
 ```yaml
@@ -577,6 +567,15 @@ images 0 to 7, so the tag alone draws nothing there. The tag preloads
 `difficulty_options` and `mp_games`, and the code that picks the
 panel's picture per focused row is not read, so the sample's `level`
 stands in for it.
+
+### Screens about one level
+
+`Disc::render_level` (`ui_kit::preview::level_preview`) draws Select Map or Select
+Level, and the lobby, with a level that is not on the disc: its name, its
+description, its picture as the slot holds it, and the list it stands in. It
+takes 4:3 or 16:9, where `ui_kit::preview::wide` puts the pieces at the edges as
+the renderer does. Studio shows a [level's picture](../../apps/studio/design/level-picture.md#in-the-game)
+with it.
 
 ## The fidelity loop
 

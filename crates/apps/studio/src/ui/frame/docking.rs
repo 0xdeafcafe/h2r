@@ -1,5 +1,5 @@
 //! The World's dock (docs/apps/studio/frame.md, "The World's dock"): the
-//! three fixed regions of `app::dock` in the page's room, and the dividers
+//! two fixed regions of `app::dock` in the page's room, and the divider
 //! between them.
 //!
 //! ```text
@@ -18,7 +18,6 @@
 use dear_imgui_rs::{MouseButton, MouseCursor, StyleColor};
 
 use super::*;
-use crate::app::frame::LibraryScope;
 use crate::app::dock::{Area, Cut, Divider, GAP, Leaf, Panel, Region, Side};
 use crate::app::level_tab::LevelTab;
 
@@ -46,8 +45,8 @@ fn area_of(r: Rect) -> Area {
 pub(super) fn available(app: &App, panel: Panel) -> bool {
     match panel {
         Panel::World => (map_is_visible(app) || app.loaded_halo1().is_some()) && !home_parked(app),
-        Panel::Library => true,
-        Panel::Console | Panel::Problems | Panel::Jobs | Panel::Patches | Panel::Review => false,
+        // Panes the shell places.
+        Panel::Library | Panel::Console | Panel::Problems | Panel::Jobs | Panel::Patches | Panel::Review => false,
         Panel::Bench => !level_panel::tools_front(app),
         _ => app.level_tab().is_some(),
     }
@@ -58,19 +57,18 @@ pub(super) fn available(app: &App, panel: Panel) -> bool {
 /// tools are in front and else the Inspector.
 pub(super) fn front_of(app: &App, region: Region) -> Option<Panel> {
     match region {
-        Region::Library => Some(Panel::Library),
         Region::Main => Some(Panel::World),
         Region::Side => Some(match app.level_tab() {
             Some(tab) if level_panel::tools_front(app) => Panel::of_tool(tab),
             _ => Panel::Bench,
         }),
-        Region::Drawer => None,
+        Region::Library | Region::Drawer => None,
     }
 }
 
 /// The rail of tool icons at the side panel's outer edge, and one icon in it.
-/// A rail's numbers are the theme's (`theme::RAIL_W`), shared with the tag
-/// library's strip and the Pose page's tools.
+/// A rail's numbers are the theme's (`theme::RAIL_W`), shared with the Pose
+/// page's tools.
 pub(crate) const RAIL_W: f32 = theme::RAIL_W;
 const RAIL_ICON: f32 = theme::RAIL_ICON;
 /// From one icon's top to the next's, and the list's inset at each end.
@@ -161,8 +159,7 @@ impl Studio {
             let vis = |p: Panel| available(app, p);
             let front = |r: Region| front_of(app, r);
             let share = main_share(app, area.size[0]);
-            let library_w = sidebar::width(app);
-            app.frame.dock.place(area_of(area), &vis, &front, share, library_w)
+            app.frame.dock.place(area_of(area), &vis, &front, share)
         };
         let locked = app.frame.panel.locked;
         app.frame.dock_seen = placed.leaves.iter().map(|l| (l.active, l.rect)).collect();
@@ -173,10 +170,6 @@ impl Studio {
         // After the regions, so a divider's hit area is over their edges.
         for divider in &placed.dividers {
             self.dock_divider(ui, app, divider, locked);
-        }
-        // The Scenario tags list's outlines in the viewport go with the list.
-        if !(app.frame.library.showing() && app.frame.library.scope == LibraryScope::Scenario) {
-            self.sidebar_tags.release(app);
         }
     }
 
@@ -322,9 +315,6 @@ impl Studio {
                 let _t = crate::perf::span("ui.viewport");
                 self.viewport_window(ui, app, gpu, r, actions);
             }
-            Panel::Library => {
-                self.sidebar(ui, app, r, actions);
-            }
             Panel::Bench => {
                 let _t = crate::perf::span("ui.bench");
                 self.bench(ui, app, gpu, r, actions);
@@ -338,8 +328,8 @@ impl Studio {
         }
     }
 
-    /// A divider between two regions: a drag sizes the side panel or the
-    /// library, a double click gives the size back to the window.
+    /// The divider between the two regions: a drag sizes the side panel, a
+    /// double click gives the size back to the window.
     fn dock_divider(&mut self, ui: &Ui, app: &mut App, d: &Divider, locked: bool) {
         let r = rect_of(d.rect);
         let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
@@ -348,7 +338,6 @@ impl Studio {
         let _min = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
         let _bg = ui.push_style_color(StyleColor::WindowBg, [0.0; 4]);
         let name = format!("##dock-divider-{}", d.cut.id());
-        // A newly opened sidebar adds its divider after its search box.
         // Appearing must not move keyboard focus to the resize handle.
         let flags = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE | WindowFlags::NO_FOCUS_ON_APPEARING;
         let window = pinned(ui.window(&name), r, flags);
@@ -363,13 +352,11 @@ impl Studio {
             let p = d.parent;
             if ui.is_item_hovered() && ui.is_mouse_double_clicked(MouseButton::Left) {
                 match d.cut {
-                    Cut::Library => app.frame.library.width = None,
                     Cut::Side => app.frame.dock.follow_window(),
                 }
             } else if ui.is_item_active() && ui.is_mouse_dragging(MouseButton::Left) {
                 let m = ui.io().mouse_pos();
                 match d.cut {
-                    Cut::Library => app.frame.library.set_width(m[0] - p.x),
                     Cut::Side => {
                         let dock = &mut app.frame.dock;
                         let width = match dock.side {
@@ -400,12 +387,11 @@ mod tests {
     fn place_of(dock: &Dock) -> (crate::app::dock::Placed, Area) {
         let area = Area::new(0.0, 0.0, 1600.0, 900.0);
         let front = |r: Region| match r {
-            Region::Library => Some(Panel::Library),
             Region::Main => Some(Panel::World),
             Region::Side => Some(Panel::Outliner),
-            Region::Drawer => None,
+            Region::Library | Region::Drawer => None,
         };
-        (dock.place(area, &|_| true, &front, 0.7, 0.0), area)
+        (dock.place(area, &|_| true, &front, 0.7), area)
     }
 
     #[test]

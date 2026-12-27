@@ -94,6 +94,7 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
         m::CHANGE_RENAME => rename(app, p),
         m::CHANGE_REVERT => revert(app, p),
         m::CHANGE_ROWS | m::CHANGE_MOVE => super::change_rows::call(app, method, p),
+        m::CHANGE_PAGE | m::CHANGE_DISC => super::change_page::call(app, method, p),
         _ => Err(err(code::METHOD_NOT_FOUND, format!("no method {method}"))),
     }
 }

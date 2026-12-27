@@ -53,7 +53,17 @@ use super::tag_structure::{self, Command, Op};
 use super::{App, tag_api};
 use crate::fields::reference::datum;
 
+pub mod bench;
+pub(crate) mod blank;
+#[cfg(feature = "native")]
+pub mod bright;
+/// The browser has no Bumps bench and no Wrap pane.
+#[cfg(feature = "native")]
+pub(crate) mod bumps;
+pub mod depth;
 pub mod fitted;
+#[cfg(feature = "native")]
+pub(crate) mod laid;
 pub mod looks;
 #[cfg(feature = "native")]
 pub mod own_health;
@@ -147,6 +157,11 @@ impl Preset {
         Self::ALL.into_iter().find(|p| p.id() == id)
     }
 
+    /// The one an orbit looks from, when it is one.
+    pub fn of(orbit: &Orbit) -> Option<Self> {
+        Self::ALL.into_iter().find(|p| p.angles() == (orbit.yaw, orbit.pitch))
+    }
+
     /// Yaw and pitch, radians: yaw 0 looks along -x (at the model's
     /// front), a positive pitch looks down.
     pub fn angles(self) -> (f32, f32) {
@@ -188,6 +203,27 @@ impl From<Preset> for Orbit {
 }
 
 impl Orbit {
+    /// Look from `by` further round and up, `nearer` times as near.
+    pub(crate) fn turn(&mut self, by: [f32; 2], nearer: f32) {
+        self.yaw -= by[0];
+        self.pitch = (self.pitch + by[1]).clamp(-1.5, 1.5);
+        self.zoom = (self.zoom / nearer.max(0.01)).clamp(0.05, 20.0);
+    }
+
+    /// Slide the picture of `bounds`, `view` points wide and high, by `by`
+    /// points as a drag would: what is looked at goes the other way.
+    pub(crate) fn slide(&mut self, bounds: ([f32; 3], [f32; 3]), view: [f32; 2], by: [f32; 2]) {
+        if by == [0.0; 2] {
+            return;
+        }
+        let camera = self.camera(bounds, view.map(|v| v.max(1.0) as u32));
+        let [_, right, up] = camera.basis();
+        let point = 2.0 * camera.distance * (camera.fov_y * 0.5).tan() / view[1].max(1.0);
+        let (lo, hi) = self.on.unwrap_or(bounds);
+        let to = |p: [f32; 3]| std::array::from_fn(|i| p[i] + (up[i] * by[1] - right[i] * by[0]) * point);
+        self.on = Some((to(lo), to(hi)));
+    }
+
     /// The camera for a picture of `size` framing `bounds` (the model's
     /// rest bounds, so a playing animation does not move the camera).
     pub fn camera(&self, bounds: ([f32; 3], [f32; 3]), size: [u32; 2]) -> Camera {
@@ -231,6 +267,9 @@ pub struct ViewState {
     pub trying: Option<(String, Option<String>)>,
     /// The shape of its parts is worked on ([`shape`]): it stands at rest.
     pub shape: bool,
+    /// What it bumps into things with is worked on ([`bumps`]): it stands
+    /// at rest.
+    pub bumps: bool,
     /// The section drawn in place of another: a copy that is seen from
     /// further away, where the near one is (near, far).
     pub far: Option<(usize, usize)>,
@@ -258,6 +297,7 @@ impl Default for ViewState {
             show_damage: false,
             trying: None,
             shape: false,
+            bumps: false,
             far: None,
         }
     }
@@ -533,6 +573,15 @@ pub struct ModelView {
     hurt: Option<(Arc<Plan>, Vec<Blow>, Arc<Hurt>)>,
     #[cfg(feature = "native")]
     shaping: shape::Shaping,
+    /// How the way a picture lies is looked at.
+    #[cfg(feature = "native")]
+    pub wearing: bench::Wearing,
+    #[cfg(feature = "native")]
+    bumps: bumps::Kept,
+    /// The mesh file that is looked at, and the thing it is for
+    /// (`app::mesh_model`).
+    #[cfg(feature = "native")]
+    pub(crate) mesh: Option<(TagId, crate::app::mesh_model::Reading)>,
 }
 
 /// What the picture says while it shows geometry that is not saved.
@@ -664,15 +713,30 @@ pub struct OwnHealth {
 }
 
 /// [`resolve`] for a tag of `doc`: a copy a package adds, which the map does
-/// not hold, has the shape and the animations of the model it names.
+/// not hold, and a thing given another model than the map file has for it,
+/// have the shape and the animations of the model they name.
 pub(crate) fn resolve_in(doc: &TagDoc, ctx: &Context, tag: TagId) -> Result<Target, String> {
-    if doc.copied(tag).is_none() {
-        return resolve(ctx, tag);
-    }
-    let group = doc.tag(tag).ok_or("no such tag")?.group;
+    let copied = doc.copied(tag).is_some();
+    let group = match doc.tag(tag) {
+        Some(t) => t.group,
+        None if copied => return Err("no such tag".into()),
+        None => return resolve(ctx, tag),
+    };
+    const NONE: &str = "the object names no model (obje.model is null)";
     let hlmt = match &group.0 {
+        // The map read has a model brought in, under the id it has here.
+        b"hlmt" | b"mode" if !copied || doc.root_like(tag) == tag => return resolve(ctx, tag),
         b"hlmt" => tag,
-        _ => named(doc, tag, "model").ok_or("the object names no model (obje.model is null)")?,
+        _ if copied => named(doc, tag, "model").ok_or(NONE)?,
+        _ => {
+            let of = resolve(ctx, tag);
+            match blank::reference(doc, tag, "model") {
+                None => return of,
+                Some(None) => return Err(NONE.into()),
+                Some(Some(hlmt)) if of.as_ref().is_ok_and(|of| of.hlmt == Some(hlmt)) => return of,
+                Some(Some(hlmt)) => hlmt,
+            }
+        }
     };
     let of = resolve(ctx, doc.root_like(hlmt))?;
     Ok(Target { tag, group, hlmt: Some(hlmt), ..of })
@@ -692,6 +756,20 @@ fn defaults(piece: &Piece) -> Vec<NodeDefault> {
 }
 
 impl App {
+    /// Whether `page` shows the tag in front as a model: its own tab, or an
+    /// object's Model lens.
+    pub fn shows_model(&self, page: super::shell::Page) -> bool {
+        use super::graph::Address;
+        use super::shell::Page;
+        if matches!(page, Page::Link(_) | Page::Scripts | Page::Cinematics) {
+            return false;
+        }
+        let Some(link) = self.frame.chain.current() else { return false };
+        let Address::Tag { key, .. } = &link.address else { return false };
+        let model = crate::fields::model_view::ID;
+        super::frame::kind_tab(key.group).is_some_and(|k| k.rich == Some(model) && (link.lens == k.lens || link.lens == model))
+    }
+
     /// Reads `tag`'s model once per map: the render model, its regions and
     /// markers.
     fn model_view_source(&mut self, tag: TagId) -> Result<(), String> {
@@ -886,6 +964,12 @@ impl App {
         })
     }
 
+    /// The section the picture draws where the near one is, once it is open
+    /// (near, far).
+    pub(crate) fn model_view_far(&self) -> Option<(usize, usize)> {
+        self.model_view.source.as_ref()?.built.as_ref()?.far
+    }
+
     /// The model drawn with `picks` and the unsaved geometry of its open
     /// sections, built again only when either changes.
     fn model_view_piece(&mut self, picks: &[(String, Option<String>)]) -> Result<Arc<Piece>, String> {
@@ -1050,7 +1134,7 @@ impl App {
         let setup = self.model_setup(tag)?;
         let piece = self.model_view_piece(&setup.picks())?;
         let mut state = self.model_view.state.clone();
-        if state.shape {
+        if state.shape || state.bumps {
             // Its points are where they are at rest.
             (state.animation, state.overlay) = (None, None);
         }
@@ -1840,6 +1924,15 @@ mod tests {
         assert_eq!(pick("leftshoulder", &["extra", "base"]).as_deref(), Some("base"));
         assert_eq!(pick("chest", &["extra"]), None);
         assert_eq!(pick("body", &["base", "other"]).as_deref(), Some("base"));
+    }
+
+    #[test]
+    fn a_slide_takes_the_model_with_it() {
+        let bounds = ([-0.5; 3], [0.5; 3]);
+        let mut orbit = Orbit::default();
+        orbit.slide(bounds, [400.0, 300.0], [40.0, -30.0]);
+        let [x, y] = orbit.camera(bounds, [400, 300]).project([0.0; 3], 400.0 / 300.0).unwrap();
+        assert!((x - 0.6).abs() < 1e-3 && (y - 0.4).abs() < 1e-3, "a tenth to the right and up: {x} {y}");
     }
 
     #[test]

@@ -184,6 +184,8 @@ fn install_with_clock(
 ) {
     // The game's thread answers these; a map load holds it, so they are
     // refused at once then (`code::LOADING`) and the editor asks again.
+    // `editor.controller` is not one of them: it asks nothing of the guest,
+    // and a load must not keep a controller from who it went to.
     for name in [method::LINK, method::FOCUS, method::MARKS, method::PAUSE_MENU] {
         agent.refuse_while_loading(name);
     }
@@ -211,6 +213,14 @@ fn install_with_clock(
         }
         agent_proto::editor::pause_menu::ask();
         Ok(serde_json::json!({"asked": true}))
+    });
+    agent.add_method(method::CONTROLLER, Access::Act, move |params| {
+        let asked = params.as_object().filter(|p| p.len() == 1).and_then(|p| p.get("editor")).and_then(|v| v.as_bool());
+        let Some(editor) = asked else {
+            return Err(invalid("editor.controller takes {editor: true} or {editor: false}"));
+        };
+        agent_proto::editor::controller::take(editor);
+        Ok(serde_json::json!({"editor": editor}))
     });
     agent.add_method(method::FOCUS, Access::Act, move |params| {
         if !params.is_null() && !params.as_object().is_some_and(|p| p.is_empty()) {

@@ -13,6 +13,7 @@ use super::view::Gpu;
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
 use crate::app::anim::{AnimError, AnimInfo, AnimRead, HZ, PoseAnswer};
+use crate::app::object_picture::{ASKED_PLAIN, Floor, Shot, Stood, told};
 use tags::anim_keys::{Kind, Tolerance};
 
 #[path = "anim/edit.rs"]
@@ -44,8 +45,8 @@ const LIST: MethodDef = def(
 const POSE: MethodDef = def(
     m::ANIM_POSE,
     "Sample an animation from a jmad tag or an open document, compose it on the selected model, and draw it to a PNG outside Git. The nodes include local transforms, the driven channels and composed world matrices. An optional overlay uses the engine's scaled-add rule. When no model or renderer is available the transforms still answer",
-    r#"{"tag?":"string (with animation)","animation?":"string|integer (its name or index)","doc?":"integer (instead of tag and animation)","frame?":"number (default 0)","base?":"string|integer (base animation for an overlay document)","overlay?":{"animation":"string|integer","weight":"number (0 to 1)"},"model?":"string (an object that uses the graph, by name or 0x... id; default its only one)","size?":"[w,h] (default [640,480])","out?":"string"}"#,
-    r#"{"animation":"{index,name,type,frames,codecs,aim_grid,error}","frame":"number","frames":"integer","model":"{object,name,triangles,untextured}|null","nodes":"[{index,name,parent,rotation,translation,scale,has:{rotation,translation,scale},world:[[f,f,f,f];4]|null}]","png":"string|null","width":"integer","height":"integer","covered":"integer","notes":"[string]"}"#,
+    r#"{"tag?":"string (with animation)","animation?":"string|integer (its name or index)","doc?":"integer (instead of tag and animation)","frame?":"number (default 0)","base?":"string|integer (base animation for an overlay document)","overlay?":{"animation":"string|integer","weight":"number (0 to 1)"},"model?":"string (an object that uses the graph, by name or 0x... id; default its only one)","plain?":"boolean (default false: the game's renderer in the light of view.object_light; true: the quick preview)","size?":"[w,h] (default [640,480])","out?":"string"}"#,
+    r#"{"animation":"{index,name,type,frames,codecs,aim_grid,error}","frame":"number","frames":"integer","model":"{object,name,triangles,untextured}|null","nodes":"[{index,name,parent,rotation,translation,scale,has:{rotation,translation,scale},world:[[f,f,f,f];4]|null}]","png":"string|null","width":"integer","height":"integer","covered":"integer","notes":"[string]","light":"string|null (the light it stands in)","plain":"string|null (why it is the quick preview)","left_out":"[string]"}"#,
     r#"{"tag":"jmad:invented\\stickman","animation":"combat:idle","frame":2,"out":"$OUT/pose.png"}"#,
 );
 
@@ -59,8 +60,8 @@ const READ: MethodDef = def(
 const FACE: MethodDef = def(
     m::SOUND_FACE,
     "The face preview: an object (a biped) posed with its graph's talk overlay at the weight a sound's mouth curve gives at one instant, drawn to a PNG outside Git. The weight is the byte of the 30 Hz tick `at_ms` falls in over 255 (0 past the curve's end), from `tag`'s permutation, or `weight` given directly. The overlay is found as the game finds it, mode combat, class any, type any, each exact then any; `overlay` names another of the graph's animations instead. Its frame 0 blends over the idle action's frame 0, else the rest pose. Without `on` only the weight answers",
-    r#"{"tag?":"string (a snd!)","range?":"integer","permutation?":"integer","at_ms?":"integer (default: the playhead while that permutation plays, else 0)","weight?":"number (0 to 1, instead of tag)","on?":"string (the object to pose, a tag)","overlay?":"string|integer (an animation of its graph, instead of talk)","size?":"[w,h] (default [640,480])","out?":"string"}"#,
-    r#"{"weight":"number","at_ms":"integer|null","tick":"integer|null","ticks":"integer|null","byte":"integer|null","voiced":"boolean","talk?":"string","base?":"string|null","animation?":"{index,name,type,frames,codecs,aim_grid,error}","model?":"{object,name,triangles,untextured}|null","nodes?":"[...] (as anim.pose)","png?":"string|null","width?":"integer","height?":"integer","covered?":"integer","notes?":"[string]"}"#,
+    r#"{"tag?":"string (a snd!)","range?":"integer","permutation?":"integer","at_ms?":"integer (default: the playhead while that permutation plays, else 0)","weight?":"number (0 to 1, instead of tag)","on?":"string (the object to pose, a tag)","overlay?":"string|integer (an animation of its graph, instead of talk)","plain?":"boolean (as anim.pose)","size?":"[w,h] (default [640,480])","out?":"string"}"#,
+    r#"{"weight":"number","at_ms":"integer|null","tick":"integer|null","ticks":"integer|null","byte":"integer|null","voiced":"boolean","talk?":"string","base?":"string|null","animation?":"{index,name,type,frames,codecs,aim_grid,error}","model?":"{object,name,triangles,untextured}|null","nodes?":"[...] (as anim.pose)","png?":"string|null","width?":"integer","height?":"integer","covered?":"integer","notes?":"[string]","light?":"string|null","plain?":"string|null","left_out?":"[string]"}"#,
     r#"{"on":"bipd:invented\\stickman","weight":1,"overlay":"combat:arm_over","out":"$OUT/face.png"}"#,
 );
 
@@ -470,9 +471,11 @@ impl Anim {
         // Everything but the picture answers on any machine; the picture
         // says why it is not there.
         let mut notes = answer.notes.clone();
+        let mut said = told(None);
         let picture = match &answer.model {
-            Some(m) => match self.picture(m, &out, size, app.lit()) {
-                Ok((width, height, covered)) => {
+            Some(m) => match self.picture(app, m, &out, size, p.bool("plain")?) {
+                Ok((width, height, covered, told)) => {
+                    said = told;
                     (json!(out.display().to_string()), width, height, covered)
                 }
                 Err(e) => {
@@ -484,7 +487,11 @@ impl Anim {
         };
         answer.notes = notes;
         let (png, w, h, covered) = picture;
-        Ok(answer_json(&answer, (&png, w, h, covered)))
+        let mut out = answer_json(&answer, (&png, w, h, covered));
+        for (name, value) in said {
+            out[name] = value;
+        }
+        Ok(out)
     }
 
     /// `sound.face`: the weight from a sound's curve (or given), and the
@@ -559,9 +566,13 @@ impl Anim {
             }
         };
         let mut answer = face.pose;
+        let mut said = told(None);
         let picture = match &answer.model {
-            Some(m) => match self.picture(m, &png, size, app.lit()) {
-                Ok((w, h, covered)) => (json!(png.display().to_string()), w, h, covered),
+            Some(m) => match self.picture(app, m, &png, size, p.bool("plain")?) {
+                Ok((w, h, covered, told)) => {
+                    said = told;
+                    (json!(png.display().to_string()), w, h, covered)
+                }
                 Err(e) => {
                     answer.notes.push(e);
                     (Value::Null, 0, 0, 0)
@@ -576,18 +587,23 @@ impl Anim {
             o.insert("talk".into(), json!(face.talk));
             o.insert("base".into(), json!(face.base));
         }
+        for (name, value) in said {
+            out[name] = value;
+        }
         Ok(out)
     }
 
-    /// The posed model drawn to `out`: the picture's size and how many
-    /// pixels it covers; an error names why there is none.
+    /// The posed model drawn to `out`, by the game's renderer unless it is to
+    /// be `plain`: the picture's size, how many pixels it covers and what the
+    /// answer says of it; an error names why there is none.
     fn picture(
         &mut self,
+        app: &mut App,
         model: &crate::app::anim::PoseModel,
         out: &std::path::Path,
         size: [u32; 2],
-        lit: bool,
-    ) -> Result<(u32, u32, usize), String> {
+        plain: bool,
+    ) -> Result<(u32, u32, usize, [(&'static str, Value); 3]), String> {
         let gpu = self
             .gpu
             .get_or_insert_with(|| Gpu::new().map_err(|e| format!("{e:#}")));
@@ -596,15 +612,27 @@ impl Anim {
             Err(e) => return Err(format!("no renderer here: {e}")),
         };
         super::docs::outside_git(out).map_err(|e| e.to_string())?;
+        let lit = app.lit();
         let (rgba, width, height) = crate::app::anim::draw(&gpu.device, &gpu.queue, model, size, lit)?;
+        let still = if plain {
+            Err(ASKED_PLAIN.to_owned())
+        } else {
+            let stood = Stood { nodes: Some(model.nodes.clone()), ..Stood::of(&model.piece) };
+            let background = crate::app::anim::BACKGROUND;
+            // His floor is where his feet are at rest, so that he can leave it.
+            let shot = Shot { camera: model.camera, size: [width, height], seconds: 0.0, flat: !lit, background, floor: Floor::Under };
+            app.object_still(None, &[stood], &shot)
+        };
         if let Some(dir) = out.parent().filter(|d| !d.as_os_str().is_empty()) {
             std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         }
-        crate::headless::write_png(out, &rgba, width, height)
+        let picture = still.as_ref().map_or(&rgba, |still| &still.rgba);
+        crate::headless::write_png(out, picture, width, height)
             .map_err(|e| format!("{}: {e:#}", out.display()))?;
+        // Counted on the plain one, which has no floor.
         let covered =
             scenario_edit::native_view::preview::covered(&rgba, crate::app::anim::BACKGROUND);
-        Ok((width, height, covered))
+        Ok((width, height, covered, told(Some(&still))))
     }
 }
 
@@ -633,6 +661,18 @@ mod face_tests;
 #[cfg(test)]
 #[path = "anim/player_tests.rs"]
 mod player_tests;
+#[cfg(test)]
+#[path = "anim/bumps_tests.rs"]
+mod bumps_tests;
+#[cfg(test)]
+#[path = "anim/start_tests.rs"]
+mod start_tests;
+#[cfg(test)]
+#[path = "anim/wrap_tests.rs"]
+mod wrap_tests;
+#[cfg(test)]
+#[path = "anim/bench_tests.rs"]
+mod bench_tests;
 #[cfg(test)]
 #[path = "anim/own_health_tests.rs"]
 mod own_health_tests;

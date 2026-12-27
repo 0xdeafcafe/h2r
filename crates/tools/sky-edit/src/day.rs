@@ -1,6 +1,6 @@
 //! The day: the hour it is, and where that puts the sun.
 
-use key_curves::{Curve, Key, Keyed, Value};
+use key_curves::{Keyed, Value};
 use serde::{Deserialize, Serialize};
 
 use crate::{Result, Vec3, angles, apart, bad, cross, plus, scaled, unit, way, within};
@@ -177,22 +177,36 @@ impl Day {
 /// A keyed value at an hour. After the day's last key it goes on to the first
 /// of the next, so midnight is no jump.
 pub fn at<V: Value>(keyed: &Keyed<V>, hour: f32) -> V {
-    let hour = f64::from(hour);
-    let Keyed::Curve(curve) = keyed else { return keyed.at(hour) };
-    let day = f64::from(HOURS);
-    let (first, last) = curve.span();
-    if (hour >= first && hour <= last) || curve.keys().len() < 2 {
-        return curve.at(hour);
+    keyed.at_round(f64::from(hour), f64::from(HOURS))
+}
+
+/// A key this near to an hour is the one of that hour.
+const NEAR: f64 = 0.02;
+
+/// The hour of the key `value` has at `hour`.
+pub fn key_at<V: Value>(value: &Keyed<V>, hour: f32) -> Option<f64> {
+    let keys = value.curve()?.keys().iter();
+    keys.map(|k| k.at).find(|at| (at - f64::from(hour)).abs() < NEAR)
+}
+
+/// `value` with `to` at an hour: a key there when it has keys, all day when it
+/// has none. `None` when `to` is no number.
+pub fn turned<V: Value>(value: &Keyed<V>, hour: f32, to: V) -> Option<Keyed<V>> {
+    let mut next = value.clone();
+    next.set(key_at(value, hour).unwrap_or(f64::from(hour)), to).ok()?;
+    Some(next)
+}
+
+/// `value` with a key at an hour, or without the one it has there. Without its
+/// last key it is the same all day. `None` when the hour is no number.
+pub fn flipped<V: Value>(value: &Keyed<V>, hour: f32) -> Option<Keyed<V>> {
+    let mut next = value.clone();
+    if let Some(there) = key_at(value, hour) {
+        next.unkey(there);
+        return Some(next);
     }
-    let days =
-        [-day, 0.0, day].into_iter().flat_map(|by| curve.keys().iter().map(move |k| Key { at: k.at + by, ..*k }));
-    // Keys at 0 and at 24 are one time of the next day; the first of them is
-    // dropped, so the last of a day leads into it.
-    let mut keys: Vec<Key<V>> = Vec::new();
-    for key in days {
-        if keys.last().is_none_or(|was| key.at > was.at) {
-            keys.push(key);
-        }
-    }
-    Curve::new(keys).map_or_else(|_| curve.at(hour), |c| c.at(hour))
+    // What it is there over the whole day, past midnight too.
+    let (here, now) = (f64::from(hour), at(value, hour));
+    next.key(here).and_then(|()| next.set(here, now)).ok()?;
+    Some(next)
 }

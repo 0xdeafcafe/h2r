@@ -21,6 +21,7 @@ use dear_imgui_rs::{FocusedFlags, Key, Ui};
 
 #[cfg(feature = "native")]
 pub(in crate::ui) use self::files::poll;
+pub(in crate::ui::screens) use self::pick::New;
 pub(in crate::ui) use self::pick::replace_dialog;
 pub(in crate::ui) use self::text::text_alone;
 
@@ -53,7 +54,7 @@ const OPEN_IN: &str = "##rules-open-in-list";
 
 #[derive(Default)]
 pub(in crate::ui) struct GameType {
-    new: pick::New,
+    new: New,
     names: pick::Names,
     options: options::Side,
     check: check::Side,

@@ -84,17 +84,12 @@ pub(super) struct Whole {
     parts: Option<(Loop, f64, Arc<LoopParts>)>,
 }
 
-/// `project` but for what no sample of it goes by.
-fn heard(project: &Project) -> Project {
-    Project { loop_points: None, seam_ms: 0.0, target: None, marks: Vec::new(), ..project.clone() }
-}
-
 impl Mix {
     /// Whether the sound that was worked out is still that of the document.
     /// Keeps it only while there is a loop to cut out of it.
     pub(super) fn still_whole(&mut self) -> bool {
         let project = self.history.project();
-        let same = self.whole.as_ref().is_some_and(|w| w.of == heard(project));
+        let same = self.whole.as_ref().is_some_and(|w| w.of == project.as_heard());
         if !same || project.loop_points.is_none() {
             self.whole = None;
         }
@@ -104,7 +99,7 @@ impl Mix {
     /// Keeps `samples`, all of the finished sound.
     pub(super) fn keep_whole(&mut self, samples: Vec<f32>) {
         let mix = LoopMix::new(samples, self.rate(), &self.output());
-        self.whole = mix.ok().map(|mix| Whole { of: heard(self.project()), mix, parts: None });
+        self.whole = mix.ok().map(|mix| Whole { of: self.project().as_heard(), mix, parts: None });
     }
 
     /// The start, the loop and the end as they are saved; none with no loop
@@ -192,7 +187,8 @@ impl App {
             return Ok(wave.clone());
         }
         let there = self.loop_take(part, sound, take)?;
-        let wave = Arc::new(wave_of(&self.sound_clip(sound, 0, there).map_err(|e| e.to_string())?));
+        let clip = self.sound_clip(sound, 0, there).map_err(|e| e.to_string())?;
+        let wave = Arc::new(wave_of(&clip));
         self.mixes.pieces.push((key, wave.clone()));
         Ok(wave)
     }

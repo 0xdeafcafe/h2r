@@ -22,7 +22,7 @@ use std::path::Path;
 
 use ::workspace::edits::scoped_tag;
 use ::workspace::{
-    GameSet, Loaded, SetLine, TagEdit, Target, added_tag, build_map_settled, changes_map,
+    GameSet, Loaded, SetLine, TagEdit, Target, added_tag, build_map_settled, changes_map, painted_tag,
     edits_text, group_of_source, parse_edits,
 };
 use content::package::{Item, Kind, MapScope, Maps};
@@ -560,7 +560,8 @@ fn items_for_map(
 /// `package.diff`: what package `id` does, per asset, for `map` or every
 /// map. Rows are `{asset, item, change, maps, forked, ...}`; `change` is
 /// `edit` (with `fields` `{path, from?, to}` and `blocks`), `patch` (a
-/// `tag-delta`, with `was`), `override` (a `replaces`, with its hash) or
+/// `tag-delta`, with `was`, or a picture painted over one of a bitmap's,
+/// with its `image`), `override` (a `replaces`, with its hash) or
 /// `added`. `levels` are the maps the package changes: with the source's
 /// `bases` read for their class and matching tag keys. With `map`
 /// and its base, the whole set is built over that map and `conflicts` holds
@@ -682,6 +683,14 @@ pub fn diff(
                 }
                 None => problems.push(format!("item {i}: a tag-delta item names no tag")),
             },
+            Kind::Bitmap if item.like.is_some() => {
+                if let Some(key) = painted_tag(item) {
+                    let mut r = common(tag_id(&key), "patch");
+                    r["forked"] = json!(matches!(item.maps, Maps::Names(_)));
+                    r["image"] = json!(item.like);
+                    rows.push(r);
+                }
+            }
             Kind::Tag | Kind::Bitmap | Kind::Model | Kind::Sound => {
                 if let Some(key) = added_tag(item) {
                     let mut r = match &item.replaces {

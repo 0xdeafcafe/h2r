@@ -82,6 +82,7 @@ pub mod graph_picture;
 pub mod index_links;
 pub mod interact;
 pub mod kinds;
+pub mod level_fog;
 pub mod level_tab;
 pub mod level_values {
     mod words;
@@ -111,12 +112,12 @@ pub mod new_light;
 /// The packages the World's tools keep their documents in.
 pub mod package_doc {
     mod files;
+    pub(super) use files::keep_item;
     mod map_patch;
     pub use map_patch::{kept_map_patch, put_map_patch};
     pub use files::{Refusal, ensure_unsorted, item_file, loaded, loaded_local, local_dir, package_dir, put_item_file};
 }
 pub(crate) mod object_light;
-pub(crate) mod object_picture;
 pub mod package_journal;
 pub mod panes;
 pub mod path_tool;
@@ -161,7 +162,10 @@ pub mod tags_side {
 mod stage {
     mod sky;
 }
+pub mod sky_list;
 pub mod sky_pick;
+pub mod sky_place;
+pub mod sky_scene;
 pub mod terrain;
 pub mod water;
 pub(crate) mod word_match;
@@ -193,6 +197,8 @@ mod geometry_page;
 pub mod links;
 #[path = "browser/materials.rs"]
 mod materials;
+#[path = "browser/object_picture.rs"]
+pub(crate) mod object_picture;
 #[path = "browser/pages.rs"]
 mod pages;
 #[path = "browser/game_type.rs"]
@@ -288,10 +294,14 @@ pub enum Action {
     Event(EventAction),
     GameSetup(game_setup::SetupAction),
     SaveRules,
+    /// What is done to the level's own sky.
+    Sky(sky_list::SkyAction),
     Mix(mixes::MixAction),
     Clipboard(interact::ClipAction),
     Drop { payload: interact::Payload, target: interact::Target },
     Navigate(NavAction),
+    /// The window of every string, or the rename of one.
+    StringIds(string_ids::Ask),
     Go(shell::Dest),
     /// Bring a tag's tab to the front, opening it.
     OpenDoc(Doc),
@@ -360,6 +370,11 @@ pub struct App {
     pub water: water::Water,
     /// Light.
     pub lighting_tool: lighting::Editor,
+    /// Fog.
+    pub fog: level_fog::FogTool,
+    /// What is in the level's sky, and which of it is picked.
+    pub sky_list: sky_list::State,
+    sky_scene: sky_scene::State,
     /// Path.
     pub path_tool: path_tool::PathTool,
     /// Geometry: the areas of the level, what is open of them and its edits.
@@ -383,6 +398,8 @@ pub struct App {
     /// Where the panes round the level are.
     pub frame: frame::Frame,
     pub(crate) highlighted: BTreeSet<(BlockKind, usize)>,
+    /// The tag they are the uses of, when a person asked for them.
+    pub(crate) outlined: Option<editing::Outlined>,
     log: Log,
     fly_speed: f32,
     camera_fov: f32,
@@ -399,6 +416,8 @@ pub struct App {
     pub(crate) edits: documents::Edits,
     pub(crate) interact: interact::Interact,
     pub(crate) tag_run: Option<tag_record::Run>,
+    /// A window of the strings asked for, until it opens.
+    pub(crate) string_ids_asked: Option<string_ids::Ask>,
     /// The materials of our own that are open.
     pub(crate) shader_graphs: shader_edit::ShaderGraphs,
     /// The sounds that are open on the Sound screen.
@@ -440,6 +459,9 @@ impl App {
             building: Default::default(),
             water: Default::default(),
             lighting_tool: Default::default(),
+            fog: Default::default(),
+            sky_list: Default::default(),
+            sky_scene: Default::default(),
             path_tool: Default::default(),
             areas: Default::default(),
             bsp: Default::default(),
@@ -454,6 +476,7 @@ impl App {
             pairing: Default::default(),
             frame: Default::default(),
             highlighted: BTreeSet::new(),
+            outlined: None,
             log: Log::default(),
             fly_speed: crate::camera::DEFAULT_SPEED,
             camera_fov: crate::camera::DEFAULT_FOV,
@@ -465,6 +488,7 @@ impl App {
             edits: Default::default(),
             interact: Default::default(),
             tag_run: None,
+            string_ids_asked: None,
             shader_graphs: Default::default(),
             pictures: Default::default(),
             unkept: None,
@@ -602,6 +626,7 @@ impl App {
     }
 
     fn set_highlighted_uses(&mut self, placements: Vec<(BlockKind, usize)>) {
+        self.outlined = None;
         self.highlighted = placements.into_iter().collect();
     }
 
@@ -756,6 +781,7 @@ impl App {
                     self.error(why);
                 }
             }
+            Action::StringIds(ask) => self.string_ids_asked = Some(ask),
             Action::Material(action) => self.run_material(action),
             Action::Bsp(action) => self.run_bsp(action),
             Action::Model(action) => self.run_model(action),
@@ -765,6 +791,11 @@ impl App {
             Action::Event(action) => self.run_event(action),
             Action::GameSetup(action) => self.run_game_setup(action),
             Action::SaveRules => self.save_rules(),
+            Action::Sky(action) => {
+                if let Err(why) = self.sky_act(&action) {
+                    self.error(why);
+                }
+            }
             Action::Mix(action) => self.run_mix(action),
             Action::Disc(action) => {
                 if let Err(why) = self.run_disc(action) {
@@ -916,6 +947,10 @@ impl Stage for App {
 
     fn pools(&mut self) -> Option<&mut dyn crate::viewport::stage::Pools> {
         Some(self)
+    }
+
+    fn fogs(&mut self) -> Option<&mut dyn crate::viewport::stage::Fogs> {
+        (self.world_tool() == world_tool::WorldTool::Fog).then_some(self as &mut dyn crate::viewport::stage::Fogs)
     }
 
     fn light_position(&mut self, id: &str) -> Option<geometry::Vec3> {

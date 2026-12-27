@@ -502,6 +502,11 @@ impl Interact {
         *self = Self::default();
     }
 
+    /// Text that is no clip of this clipboard goes to the system's.
+    pub(crate) fn hand_over(&mut self, text: String) {
+        self.outgoing = Some(text);
+    }
+
     /// The text to put on the system clipboard, once.
     pub fn take_outgoing(&mut self) -> Option<String> {
         self.outgoing.take()
@@ -786,8 +791,8 @@ impl App {
     /// A file dropped on the window, or picked on the Start Page. A disc is
     /// the Start Page's answer while it asks for one. A film opens in the
     /// player and a screenshot in the viewer (docs/apps/studio/films.md); a
-    /// PNG over the Bitmaps canvas replaces its image, or the selection
-    /// (docs/apps/studio/texture-editor.md); a sound goes on a track of the
+    /// picture goes on the one in front as a layer
+    /// (docs/apps/studio/design/picture.md); a sound goes on a track of the
     /// one in front, a clip into the graph in front, a camera animation into
     /// the cinematic in front. Any
     /// other source file (a WAV, a PNG, a model YAML) goes into the package
@@ -1651,6 +1656,11 @@ impl App {
         let (group, path) = rest.split_once(':')?;
         let group = tags::defs::parse_fourcc(group)?;
         let key = tags::repo::TagKey::new(group, path.replace('/', "\\"));
+        // A Halo 1 or Halo 3 thing is in the store, not in the Index.
+        if super::cross_game::is_converted(&key) {
+            let maps: Vec<String> = self.converted_tags().clean(&key).map(super::cross_game::Provenance::map_name).collect();
+            return (!maps.is_empty()).then_some((key, maps));
+        }
         let maps = self.index_now()?.reach(&super::graph::Address::tag(&key))?;
         (!maps.is_empty()).then_some((key, maps))
     }
@@ -1671,7 +1681,7 @@ impl App {
     /// Copy a tag another map holds into the open map: one take patch in
     /// the write target, as **Bring into** writes it.
     #[cfg(feature = "native")]
-    fn bring_dropped(&mut self, key: &tags::repo::TagKey) -> Result<String, String> {
+    pub(super) fn bring_dropped(&mut self, key: &tags::repo::TagKey) -> Result<String, String> {
         let map = self.loaded_map().ok_or("no level is open")?.to_owned();
         let pkg = self.patch_package(None);
         let maps = self.bring_default_maps()?;
@@ -2000,11 +2010,17 @@ impl App {
 
     // --- Stepping out, and the Scene list's rows ---
 
-    /// [`Action::StepOut`]: leave the innermost thing. Edit mode first,
+    /// [`Action::StepOut`]: leave the innermost thing. The frame of the
+    /// level's picture first, then edit mode,
     /// then the selection (placements, a volume), then the picked BSP
     /// area, then the tool in hand: Select is under them all.
     #[cfg(feature = "native")]
     pub(super) fn step_out(&mut self) {
+        // The frame of the level's picture is over all the tools.
+        if self.map_picture.framing() {
+            let _ = self.frame_picture(false);
+            return;
+        }
         if self.path_tool.on {
             return self.desk_mut().path_step_out();
         }
@@ -2071,6 +2087,10 @@ impl App {
         if std::mem::take(&mut self.world.structure) {
             return;
         }
+        // Fog: the handle that is held is let go of.
+        if self.fog.drag.take().is_some() {
+            return self.fog_let_go();
+        }
         // Building: an opening being added first, then the work that runs.
         if self.world_tool() == WorldTool::Building {
             if self.building.adding().is_some() {
@@ -2079,6 +2099,9 @@ impl App {
             if self.building_stop() {
                 return;
             }
+        }
+        if self.stop_outlines() {
+            return;
         }
         // Nothing picked and nothing open: the tool itself goes.
         let _ = self.take_world_tool(WorldTool::Select);

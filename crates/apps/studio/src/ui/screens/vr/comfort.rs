@@ -1,0 +1,171 @@
+//! The game's own VR and Video settings, as it lists them. A change goes to
+//! the running game, which keeps it.
+
+use dear_imgui_rs::Ui;
+use serde_json::{Value, json};
+
+use super::{Request, buttons, note, part, why_not};
+use crate::play::vr_editor::{EditorOp, Row, RowKind, SettingGroup};
+use crate::ui::kit::button::{Button, toggle};
+use crate::ui::kit::field::{Combo, Number, Shown};
+use crate::ui::kit::form::Property;
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tokens as t;
+use crate::ui::kit::{feedback, touch};
+use crate::ui::shell::Cx;
+
+pub(super) struct Comfort {
+    open: [bool; 4],
+    /// A number being dragged: its setting and where it is. It is sent when
+    /// it is let go.
+    held: Option<(String, f32)>,
+}
+
+impl Default for Comfort {
+    fn default() -> Self {
+        Self { open: [true, true, true, false], held: None }
+    }
+}
+
+/// The groups, comfort first: this is what the pane is for.
+const GROUPS: [SettingGroup; 4] = [SettingGroup::Comfort, SettingGroup::Input, SettingGroup::Picture, SettingGroup::Video];
+
+/// The name without the word that every row here starts with.
+fn name_of(row: &Row) -> &str {
+    row.label.strip_prefix("VR ").unwrap_or(&row.label)
+}
+
+/// When a change shows, where that is not at once.
+fn when(row: &Row) -> &'static str {
+    match (row.pending, row.apply.as_str()) {
+        (true, "next_map") => "Waits for the next level",
+        (true, _) => "Waits for the game to start again",
+        (false, "next_map") => "Shows from the next level",
+        (false, "restart") => "Shows when the game starts again",
+        _ => "",
+    }
+}
+
+impl Comfort {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
+        let (ui, room) = (cx.ui, cx.room);
+        let rows = cx.app.vr_desk.settings.clone();
+        if rows.is_empty() {
+            let reading = cx.studio.play.play.editor.graphics.reading;
+            let (words, hint) = if reading {
+                ("Reading the game's settings", "They show in a moment")
+            } else if cx.studio.play.play.is_paired() {
+                ("No VR settings", "This game build lists none")
+            } else {
+                ("No game is running", "The settings are the game's own. Start a VR test to see them")
+            };
+            feedback::empty(ui, "vr-no-settings", Icon::Settings, words, hint, None, room);
+            return;
+        }
+        let pause = Request::VrEditor(EditorOp::PauseMenu);
+        let off = why_not(cx, &pause);
+        touch::scroll(ui, "##vr-comfort", room, || {
+            for (n, group) in GROUPS.into_iter().enumerate() {
+                let here: Vec<&Row> = rows.iter().filter(|r| SettingGroup::of(&r.key) == group).collect();
+                if here.is_empty() {
+                    continue;
+                }
+                let held = &mut self.held;
+                part(ui, &format!("vr-group-{n}"), group.label(), "", &mut self.open[n], || {
+                    for row in here {
+                        if let Some(to) = setting(ui, row, held) {
+                            let desk = &mut cx.app.vr_desk;
+                            desk.settle();
+                            desk.edit_setting(name_of(row), &row.key, row.value.clone(), to);
+                        }
+                        if row.pending {
+                            note(ui, when(row));
+                        }
+                    }
+                });
+            }
+            note(ui, "The game keeps these itself, as its own menu does.");
+            let mut open = false;
+            buttons(ui, || open = Button::new("vr-pause-menu", "Open the game's menu", "Opens the pause menu in the headset").off(off.as_deref()).show(ui));
+            if open {
+                super::ask(cx, pause);
+            }
+        });
+    }
+}
+
+/// One setting. What it is set to.
+fn setting(ui: &Ui, row: &Row, held: &mut Option<(String, f32)>) -> Option<Value> {
+    let id = format!("vr-set-{}", row.key);
+    let locked = row.locked.as_ref().map(|by| format!("Set by {by} for this run"));
+    let off = locked.as_deref();
+    let tip = Tip::new(name_of(row), if row.help.is_empty() { "One of the game's own settings" } else { &row.help }).note(when(row));
+    let property = Property { id: &id, tip, fixed: true, off, ..Property::default() };
+    let mut to = None;
+    property.show(ui, |w, _| match &row.kind {
+        RowKind::Bool => {
+            let mut on = row.value.as_bool().unwrap_or(false);
+            if toggle(ui, &id, &tip, &mut on, false, off) {
+                to = Some(json!(on));
+            }
+        }
+        RowKind::Choice(choices) => {
+            let words: Vec<&str> = choices.iter().map(|(.., label)| label.as_str()).collect();
+            let on = choices.iter().position(|(n, ..)| row.value.as_i64() == Some(*n)).unwrap_or(usize::MAX);
+            if let Some(n) = Combo::new(&id, tip, &row.shown(), w).off(off).choose(ui, &words, on) {
+                to = Some(json!(choices[n].0));
+            }
+        }
+        RowKind::Int { steps, .. } if !steps.is_empty() && steps.len() <= 8 => {
+            let words: Vec<&str> = steps.iter().map(|(_, label)| label.as_str()).collect();
+            let on = steps.iter().position(|(n, _)| row.value.as_i64() == Some(*n)).unwrap_or(usize::MAX);
+            if let Some(n) = Combo::new(&id, tip, &row.shown(), w).off(off).choose(ui, &words, on) {
+                to = Some(json!(steps[n].0));
+            }
+        }
+        RowKind::Int { min, max, .. } => {
+            let now = row.value.as_i64().unwrap_or(*min);
+
+            let mut v = held.as_ref().filter(|(k, _)| *k == row.key).map_or(now as f32, |(_, v)| *v);
+            if Number::new(&id, tip, w).step(1.0, 0).ends([*min as f32, *max as f32]).off(off).show(ui, &mut v) {
+                *held = Some((row.key.clone(), v.round()));
+            }
+            // It is sent once, when nothing holds it.
+            if !super::holding(ui)
+                && let Some((_, v)) = held.take_if(|(k, _)| *k == row.key)
+                && v as i64 != now
+            {
+                to = Some(json!(v as i64));
+            }
+        }
+        RowKind::Resolution => {
+            Shown { ink: t::DIM, ..Shown::new(&id, tip, &row.shown(), w) }.show(ui);
+        }
+    });
+    to
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(key: &str, label: &str, apply: &str, pending: bool) -> Row {
+        Row { key: key.into(), label: label.into(), help: String::new(), kind: RowKind::Bool, value: json!(true), apply: apply.into(), pending, locked: None }
+    }
+
+    #[test]
+    fn a_row_says_its_own_name_and_when_a_change_shows() {
+        let r = row("vr.world_scale", "VR World Scale", "live", false);
+        assert_eq!((name_of(&r), when(&r)), ("World Scale", ""));
+        assert_eq!(when(&row("a", "a", "next_map", false)), "Shows from the next level");
+        assert_eq!(when(&row("a", "a", "restart", true)), "Waits for the game to start again");
+    }
+
+    #[test]
+    fn every_group_has_its_place_once() {
+        for g in SettingGroup::ALL {
+            assert_eq!(GROUPS.iter().filter(|x| **x == g).count(), 1);
+        }
+    }
+}

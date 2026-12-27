@@ -18,7 +18,7 @@ use crate::app::{App, edit_lines, tag_api};
 use ::workspace::TagEdit;
 
 /// A look's name as the end of a path.
-fn end_of(look: &str) -> String {
+pub(super) fn end_of(look: &str) -> String {
     look.trim().to_ascii_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect()
 }
 
@@ -46,6 +46,9 @@ impl App {
         }
         if !self.kept_in_package() {
             return Some("The copy goes in a package, and this map is saved as a file of its own".into());
+        }
+        if setup.target.hlmt.is_some_and(|h| doc.brought_as(h).is_some()) {
+            return Some("Its model was brought in from a file, and one file is one model: bring the file in again for a thing of its own".into());
         }
         let own = doc.copied(setup.target.tag).is_some() && setup.target.hlmt.is_some_and(|h| doc.copied(h).is_some());
         let usual = super::looks::usual_name(doc, &setup.target).is_some_and(|n| n == look.name);
@@ -120,7 +123,7 @@ impl App {
     /// and `end`. Its package makes it from the tag as the packages before
     /// have it, and what is of this package or not saved yet is its own
     /// edits.
-    fn copy_as_it_stands(&mut self, like: TagId, end: &str) -> Result<TagId, String> {
+    pub(super) fn copy_as_it_stands(&mut self, like: TagId, end: &str) -> Result<TagId, String> {
         let map = self.session.map_name().ok_or("open a map first")?.to_owned();
         let name = edit_lines::tag_ref(&self.tags, like).ok_or("the map gives the tag no path, so it can't be copied")?;
         let from = self.tags.tag(like).ok_or("no such tag")?;

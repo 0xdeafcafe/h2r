@@ -27,7 +27,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::UNIX_EPOCH;
 
-use ::workspace::{GameSet, Loaded, added_tag, group_of_source, parse_edits, scope_of};
+use ::workspace::{GameSet, Loaded, added_tag, group_of_source, painted_tag, parse_edits, scope_of};
 use content::package::{
     Item, Kind as ItemKind, LOCK_FILE, MANIFEST_FILE, Manifest, MapScope, Maps,
 };
@@ -126,14 +126,16 @@ pub fn item_kind(item: &Item) -> &'static str {
         ItemKind::Playlist => "Playlists",
         ItemKind::VrGrip => "VR poses",
         ItemKind::VrTuning => "VR tuning",
-        ItemKind::SkyLight | ItemKind::SkyPreset => "Sky",
+        ItemKind::SkyLight | ItemKind::SkyPreset | ItemKind::Skybox => "Sky",
         ItemKind::Material | ItemKind::MaterialLook => "Materials",
         ItemKind::Lightmap => "Lighting",
         ItemKind::Water => "Water",
         ItemKind::Cinematic => "Cinematics",
         ItemKind::Level => "Levels",
         ItemKind::Plants => "Plants",
+        ItemKind::Fog => "Fog",
         ItemKind::Creatures => "Creatures",
+        ItemKind::Colours => "Colours",
         ItemKind::MapVariant => super::forge_variants::VARIANTS_KIND,
         _ => "Other",
     }
@@ -1249,7 +1251,7 @@ impl App {
                     )),
                 }
             }
-            _ => match added_tag(item) {
+            _ => match added_tag(item).or_else(|| painted_tag(item)) {
                 Some(key) => self.open_tag(key, map),
                 None => {
                     let kind = serde_json::to_value(item.kind)

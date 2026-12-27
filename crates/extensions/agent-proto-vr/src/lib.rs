@@ -12,12 +12,16 @@
 //! - [`vr_record`]: the headset sample ring and its replays.
 //! - [`wide`]: the wide shot's projections, cube and head axes.
 
+mod frames;
+mod measure;
 mod perf;
 mod vr;
 mod vr_body;
 pub mod vr_record;
 pub mod wide;
 
+pub use frames::*;
+pub use measure::*;
 pub use perf::*;
 pub use vr::*;
 pub use vr_body::*;
@@ -76,6 +80,11 @@ pub mod method {
     pub const VR_STREAM_STATUS: &str = "vr.stream.status";
     /// Recent completed pose-to-picture timing windows ([`crate::VrStreamMetricsParams`], [`crate::VrStreamMetricsReply`]).
     pub const VR_STREAM_METRICS: &str = "vr.stream.metrics";
+    /// Each eye frame by itself, pose to panel ([`crate::VrStreamFramesParams`], [`crate::VrStreamFramesReply`]).
+    pub const VR_STREAM_FRAMES: &str = "vr.stream.frames";
+    /// Run the whole stream into a stand-in for the headset, for some
+    /// seconds ([`crate::VrStreamMeasureParams`], [`crate::VrStreamMeasureReply`]).
+    pub const VR_STREAM_MEASURE: &str = "vr.stream.measure";
     /// Close the headset service, release the headset's input and end its streams.
     pub const VR_STREAM_STOP: &str = "vr.stream.stop";
     /// The Quest app's own controls on the game: pause and resume the game,

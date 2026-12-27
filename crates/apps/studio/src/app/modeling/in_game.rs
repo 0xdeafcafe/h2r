@@ -31,7 +31,7 @@ impl App {
 
     /// Why Play sends no edit now, as Play last published it
     /// (`Play::edits_blocked`): "not paired" before Play has published.
-    fn play_edits_blocked(&self) -> Option<String> {
+    pub(in crate::app) fn play_edits_blocked(&self) -> Option<String> {
         match &self.pairing.published {
             None => Some(NOT_PAIRED.to_owned()),
             Some(p) => p["edits_blocked"].as_str().map(str::to_owned),

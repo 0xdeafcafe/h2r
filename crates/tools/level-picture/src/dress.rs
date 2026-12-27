@@ -1,10 +1,10 @@
 //! What a map wears over the level's own picture
-//! (docs/apps/studio/water-and-sky.md, "What the game draws"): the sky, fog
-//! and water of the documents Studio edits, before a build puts them in the
-//! map.
+//! (docs/apps/studio/water-and-sky.md, "What the game draws"): the sky and
+//! water of the documents Studio edits, before a build puts them in the map.
+//! Its fog and mist are [`crate::air`]'s, drawn over all of it.
 //!
 //! ```text
-//!  worlds, objects ─> fog, by the depth ─> sky, where nothing stands ─> water
+//!  worlds, objects ─> sky, where nothing stands ─> water ─> air and mist
 //! ```
 //!
 //! The water is this module's own: the game's water stage reads the game's
@@ -38,23 +38,6 @@ impl std::fmt::Debug for Dome {
     }
 }
 
-/// The one fog a view has, by view depth.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Haze {
-    /// Display levels.
-    pub colour: [f32; 3],
-    /// World units from the eye.
-    pub starts: f32,
-    pub full: f32,
-    /// How much it hides at the most, 0 to 1; 0 is clear air.
-    pub thickest: f32,
-}
-
-impl Haze {
-    pub const CLEAR: Haze = Haze { colour: [0.0; 3], starts: 0.0, full: 1.0, thickest: 0.0 };
-}
-
 /// One body of water.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -77,14 +60,13 @@ pub struct Pool {
 pub struct Dressing {
     /// Drawn in place of the level's own sky.
     pub sky: Option<Dome>,
-    /// In place of the level's own fog; `None` leaves that.
-    pub fog: Option<Haze>,
+
     pub water: Vec<Pool>,
 }
 
 impl Dressing {
     pub fn is_empty(&self) -> bool {
-        self.sky.is_none() && self.fog.is_none() && self.water.is_empty()
+        self.sky.is_none() && self.water.is_empty()
     }
 
     /// Refuses what the stage cannot draw.
@@ -100,12 +82,7 @@ impl Dressing {
                 ));
             }
         }
-        if let Some(fog) = &self.fog {
-            let numbers = fog.colour.iter().chain([&fog.starts, &fog.full, &fog.thickest]);
-            if !numbers.copied().all(f32::is_finite) || fog.full <= fog.starts || !(0.0..=1.0).contains(&fog.thickest) {
-                return Err(format!("no fog is drawn by {fog:?}"));
-            }
-        }
+
         let corners: usize = self.water.iter().map(|p| p.corners.len()).sum();
         if corners > MAX_CORNERS {
             return Err(format!("water of {corners} corners; it draws {MAX_CORNERS}"));
@@ -126,11 +103,9 @@ impl Dressing {
 /// What every dressing is drawn with, made once.
 struct Pipes {
     layout: wgpu::BindGroupLayout,
-    depth: wgpu::BindGroupLayout,
     uniform: wgpu::Buffer,
     sampler: wgpu::Sampler,
     sky: wgpu::RenderPipeline,
-    fog: wgpu::RenderPipeline,
     water: wgpu::RenderPipeline,
     formats: (wgpu::TextureFormat, wgpu::TextureFormat),
 }
@@ -147,16 +122,15 @@ struct Worn {
 #[derive(Default)]
 pub struct DressStage {
     dressing: Arc<Dressing>,
-    fog: bool,
     sky: bool,
     pipes: Option<Pipes>,
     worn: Option<Worn>,
 }
 
 impl DressStage {
-    /// Draws `dressing` from here on, its fog and its sky only when asked.
-    pub fn wear(&mut self, dressing: &Arc<Dressing>, fog: bool, sky: bool) {
-        (self.fog, self.sky) = (fog, sky);
+    /// Draws `dressing` from here on, its sky only when asked.
+    pub fn wear(&mut self, dressing: &Arc<Dressing>, sky: bool) {
+        self.sky = sky;
         if !Arc::ptr_eq(&self.dressing, dressing) {
             self.dressing = Arc::clone(dressing);
             self.worn = None;
@@ -176,43 +150,20 @@ impl DressStage {
         let pipes = self.pipes.get_or_insert_with(|| Pipes::new(on));
         let worn = self.worn.get_or_insert_with(|| pipes.worn(on, &dressing));
         // One view a frame draws this, so the queue's write is this frame's.
-        on.queue.write_buffer(&pipes.uniform, 0, &bytes(&uniform(&dressing, self.fog, camera)));
-        let colour = [Some(wgpu::RenderPassColorAttachment {
-            view: &on.color,
-            depth_slice: None,
-            resolve_target: None,
-            ops: kept(),
-        })];
+        on.queue.write_buffer(&pipes.uniform, 0, &bytes(&uniform(&dressing, camera)));
         let mut draws = 0;
-        if self.fog && dressing.fog.is_some_and(|f| f.thickest > 0.0) {
-            let depth = on.depth.texture().create_view(&wgpu::TextureViewDescriptor {
-                label: Some("dressing depth"),
-                aspect: wgpu::TextureAspect::DepthOnly,
-                ..Default::default()
-            });
-            let scene = on.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("dressing depth"),
-                layout: &pipes.depth,
-                entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&depth) }],
-            });
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("dressing fog"),
-                color_attachments: &colour,
-                ..Default::default()
-            });
-            pass.set_pipeline(&pipes.fog);
-            pass.set_bind_group(0, &worn.group, &[]);
-            pass.set_bind_group(1, &scene, &[]);
-            pass.draw(0..3, 0..1);
-            draws += 1;
-        }
         let sky = self.sky && dressing.sky.is_some();
         if !sky && worn.water.is_none() {
             return draws;
         }
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("dressing sky and water"),
-            color_attachments: &colour,
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &on.color,
+                depth_slice: None,
+                resolve_target: None,
+                ops: kept(),
+            })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: &on.depth,
                 depth_ops: Some(kept()),
@@ -237,16 +188,17 @@ impl DressStage {
     }
 }
 
-const UNIFORM: usize = 44;
+const UNIFORM: usize = 36;
 /// Floats a corner of the water has in its buffer.
 const CORNER: usize = 11;
 
-fn bytes(floats: &[f32]) -> Vec<u8> {
+pub(crate) fn bytes(floats: &[f32]) -> Vec<u8> {
     floats.iter().flat_map(|v| v.to_ne_bytes()).collect()
 }
 
-fn uniform(dressing: &Dressing, fog: bool, camera: &RenderCamera) -> [f32; UNIFORM] {
-    // The way at view depth 1: what the picture's rays are steps between.
+/// The way at view depth 1 through the picture's middle, and what a step to
+/// its right and to its top edge adds: the picture's rays are steps between.
+pub(crate) fn rays(camera: &RenderCamera) -> [[f32; 3]; 3] {
     let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     let long = dot(camera.forward, camera.forward).sqrt().max(1e-6);
     let at = |ndc| {
@@ -256,8 +208,11 @@ fn uniform(dressing: &Dressing, fog: bool, camera: &RenderCamera) -> [f32; UNIFO
     };
     let middle = at([0.0, 0.0]);
     let step = |to: [f32; 3]| -> [f32; 3] { std::array::from_fn(|i| to[i] - middle[i]) };
-    let (right, top) = (step(at([1.0, 0.0])), step(at([0.0, 1.0])));
-    let fog = dressing.fog.filter(|_| fog).unwrap_or(Haze::CLEAR);
+    [middle, step(at([1.0, 0.0])), step(at([0.0, 1.0]))]
+}
+
+fn uniform(dressing: &Dressing, camera: &RenderCamera) -> [f32; UNIFORM] {
+    let [middle, right, top] = rays(camera);
     let mut out = [0.0; UNIFORM];
     for (i, v) in camera.view_projection().into_iter().flatten().enumerate() {
         out[i] = v;
@@ -271,8 +226,7 @@ fn uniform(dressing: &Dressing, fog: bool, camera: &RenderCamera) -> [f32; UNIFO
     row(2, right, 0.0);
     row(3, top, 0.0);
     row(4, [frame_types::D24_SCALE, f32::from(u8::from(dressing.sky.is_some())), 0.0], 0.0);
-    row(5, fog.colour, fog.thickest);
-    row(6, [fog.starts, fog.full, 0.0], 0.0);
+
     out
 }
 
@@ -296,17 +250,17 @@ impl Pipes {
             source: wgpu::ShaderSource::Wgsl(include_str!("dress.wgsl").into()),
         });
         let entry = |binding, visibility, ty| wgpu::BindGroupLayoutEntry { binding, visibility, ty, count: None };
-        let texture = |sample_type| wgpu::BindingType::Texture {
-            sample_type,
-            view_dimension: wgpu::TextureViewDimension::D2,
-            multisampled: false,
-        };
+
         let block = wgpu::BindingType::Buffer {
             ty: wgpu::BufferBindingType::Uniform,
             has_dynamic_offset: false,
             min_binding_size: None,
         };
-        let colours = texture(wgpu::TextureSampleType::Float { filterable: true });
+        let colours = wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        };
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("dressing"),
             entries: &[
@@ -315,24 +269,20 @@ impl Pipes {
                 entry(2, wgpu::ShaderStages::FRAGMENT, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
             ],
         });
-        let depth = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("dressing depth"),
-            entries: &[entry(0, wgpu::ShaderStages::FRAGMENT, texture(wgpu::TextureSampleType::Depth))],
-        });
+
         let corner = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32x4, 3 => Float32x2];
         let corners = [Some(wgpu::VertexBufferLayout {
             array_stride: (CORNER * 4) as u64,
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &corner,
         })];
-        let groups = [Some(&layout), Some(&depth)];
+        let bound = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("dressing"),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
         let pipeline = |name: &str, fragment: &str| {
-            let (fog, water) = (fragment == "fs_fog", fragment == "fs_water");
-            let bound = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some(name),
-                bind_group_layouts: &groups[..if fog { 2 } else { 1 }],
-                immediate_size: 0,
-            });
+            let water = fragment == "fs_water";
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(name),
                 layout: Some(&bound),
@@ -343,8 +293,7 @@ impl Pipes {
                     buffers: &corners[..usize::from(water)],
                 },
                 primitive: wgpu::PrimitiveState::default(),
-                // The fog reads the depth, so it has none of its own.
-                depth_stencil: (!fog).then(|| wgpu::DepthStencilState {
+                depth_stencil: Some(wgpu::DepthStencilState {
                     format: on.depth_format,
                     depth_write_enabled: Some(water),
                     depth_compare: Some(wgpu::CompareFunction::LessEqual),
@@ -367,14 +316,11 @@ impl Pipes {
                 cache: None,
             })
         };
-        let (sky, fog) = (pipeline("dressing sky", "fs_sky"), pipeline("dressing fog", "fs_fog"));
-        let water = pipeline("dressing water", "fs_water");
+        let (sky, water) = (pipeline("dressing sky", "fs_sky"), pipeline("dressing water", "fs_water"));
         Pipes {
             sky,
-            fog,
             water,
             layout,
-            depth,
             uniform: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("dressing"),
                 size: (UNIFORM * 4) as u64,
@@ -456,13 +402,13 @@ fn water(pools: &[Pool]) -> (Vec<f32>, Vec<u32>) {
     (corners, indices)
 }
 
-fn kept<V>() -> wgpu::Operations<V> {
+pub(crate) fn kept<V>() -> wgpu::Operations<V> {
     wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }
 }
 
 impl LevelLayer for DressStage {
     fn name(&self) -> &'static str {
-        "the map's own sky, fog and water"
+        "the map's own sky and water"
     }
 
     fn draw(

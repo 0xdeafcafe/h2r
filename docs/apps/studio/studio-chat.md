@@ -199,7 +199,7 @@ sequenceDiagram
 
 ## Ask AI
 
-Studio has no text model of its own. The script editor's **Ask AI** (`ui/script_ai.rs`) sends the Chat a message and opens the Console on the Chat, signing in or starting it as any open does.
+Studio has no text model of its own. The script editor's **Ask AI** (`ui/screens/script/ask.rs`) sends the Chat a message and opens the Console on the Chat, signing in or starting it as any open does.
 
 | Step | Where |
 |---|---|

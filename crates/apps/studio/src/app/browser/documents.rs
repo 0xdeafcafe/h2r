@@ -8,6 +8,7 @@ use std::sync::Arc;
 use map::{Map, TagId};
 
 use super::App;
+use super::environment::level_docs;
 use crate::app::frame::LibraryScope;
 use crate::app::graph::Index;
 use crate::app::level_values::{FieldValues, Reach, Stamp};
@@ -58,9 +59,12 @@ impl App {
     /// Show the level `session` has open beside the tags already read, with
     /// what was edited of them.
     pub(crate) fn open_level(&mut self, session: scenario_edit::Session) {
+        // The new session has none of the documents laid over it, even when
+        // it is the same level again.
+        level_docs::read_again(self);
         self.session = session;
         self.level = super::next_level();
-        self.highlighted.clear();
+        self.set_highlighted_uses(Vec::new());
         self.lighting_tool = Default::default();
         self.path_tool = Default::default();
         self.forget_geometry();
@@ -75,9 +79,10 @@ impl App {
     /// Close the level. The tags stay open, with their edits.
     pub(crate) fn close_level(&mut self) {
         self.put_tool_away();
+        level_docs::read_again(self);
         self.session = scenario_edit::Session::new();
         self.level = super::next_level();
-        self.highlighted.clear();
+        self.set_highlighted_uses(Vec::new());
         self.lighting_tool = Default::default();
         self.path_tool = Default::default();
         self.forget_geometry();
@@ -108,11 +113,12 @@ impl App {
     /// Close the map: its tags, its level and their tabs.
     pub(crate) fn close_map(&mut self) {
         self.put_tool_away();
+        level_docs::read_again(self);
         self.tags.close();
         self.session = scenario_edit::Session::new();
         self.level = super::next_level();
         self.map = None;
-        self.highlighted.clear();
+        self.set_highlighted_uses(Vec::new());
         self.lighting_tool = Default::default();
         self.path_tool = Default::default();
         self.forget_geometry();

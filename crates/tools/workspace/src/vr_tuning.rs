@@ -5,6 +5,9 @@
 //! a [`vr_tuning::VrTuning`] (every field known, by YAML path)
 //! and pass its checks; the game installs it at a map load.
 use ::vr_tuning::VrTuning;
+/// The stream's pacing, its rows for a form, and the whole tuning's reader:
+/// what Studio's VR page edits.
+pub use ::vr_tuning::pacing::{Pacing, Row as PacingRow};
 
 use crate::build::{Cx, Failure};
 use crate::builders::Job;
@@ -68,6 +71,31 @@ pub fn set_fields(text: &str, edits: &[(&str, &str, String)]) -> Result<String, 
     Ok(out)
 }
 
+/// A tuning file's text as the game's `vr.tuning` gives it.
+pub fn json(text: &str) -> Result<serde_json::Value, String> {
+    VrTuning::parse(text).and_then(|t| serde_json::to_value(t).map_err(|e| e.to_string()))
+}
+
+/// The `pacing` section of a tuning file's text.
+pub fn pacing(text: &str) -> Result<Pacing, String> {
+    VrTuning::parse(text).map(|t| t.pacing)
+}
+
+/// `text` with the rows of `to` that differ from the file's own, the rest and
+/// every comment kept.
+pub fn set_pacing(text: &str, to: &Pacing) -> Result<String, String> {
+    to.check()?;
+    let was = pacing(text)?;
+    let edits: Vec<(&str, &str, String)> = Pacing::ROWS
+        .iter()
+        .filter_map(|r| {
+            let v = to.value(r.key).filter(|v| was.value(r.key) != Some(*v))?;
+            Some(("pacing", r.key, if r.whole { format!("{v:.0}") } else { format!("{v:?}") }))
+        })
+        .collect();
+    if edits.is_empty() { Ok(text.to_owned()) } else { set_fields(text, &edits) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -93,6 +121,20 @@ mod tests {
         let comments = |s: &str| s.lines().filter(|l| l.trim_start().starts_with('#')).count();
         assert_eq!(comments(&out), comments(ITEM));
         assert_eq!(out.lines().count(), ITEM.lines().count());
+    }
+
+    #[test]
+    fn pacing_is_read_and_only_what_changed_is_written() {
+        let was = pacing(ITEM).unwrap();
+        assert_eq!(set_pacing(ITEM, &was).unwrap(), ITEM);
+        let to = was.with("window", 3.0).unwrap().with("calm_s", 2.0).unwrap();
+        let out = set_pacing(ITEM, &to).unwrap();
+        assert_eq!(pacing(&out).unwrap(), to);
+        assert_eq!(out.lines().count(), ITEM.lines().count());
+        assert!(out.lines().any(|l| l.starts_with("  calm_s: 2.0")), "a number that is not whole keeps its point");
+        // A file with no section gets one.
+        let out = set_pacing("format: 1\n", &to).unwrap();
+        assert_eq!(pacing(&out).unwrap(), to);
     }
 
     #[test]

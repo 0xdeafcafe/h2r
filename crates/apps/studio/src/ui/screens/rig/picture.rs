@@ -22,7 +22,8 @@ use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::marks::{Joint, Over};
 use crate::ui::kit::menu::{self, MenuRow};
-use crate::ui::kit::stage::{Stage, StageHit};
+use crate::ui::kit::pad::Does;
+use crate::ui::kit::stage::{self, Stage, StageHit};
 use crate::ui::kit::tips::{self, Bound, Tip};
 use crate::ui::kit::tokens as t;
 use crate::ui::kit::touch::{Touch, end_at};
@@ -38,6 +39,8 @@ const LIGHT_TURN: f32 = 0.5;
 const WHEEL: f32 = 1.12;
 /// Where a bone's name stands from the pointer.
 const NAME_OFF: f32 = 14.0;
+/// What a controller does to it.
+const DOES: Does = Does { slides: true, picked: Some("Goes to the bone picked") };
 
 /// What is dragged by itself, over the picture.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -255,10 +258,12 @@ impl View {
         if self.on_gizmo {
             ui.image(shot.texture, room);
             let wheel = if ui.is_item_hovered() { ui.io().mouse_wheel() } else { 0.0 };
-            return StageHit { nearer: WHEEL.powf(wheel), ..StageHit::default() };
+            let pad = stage::flown(ui, "rig-picture", [ui.item_rect_min(), ui.item_rect_max()], DOES);
+            return StageHit { nearer: WHEEL.powf(wheel) * pad.nearer, ..pad };
         }
         let does = "Click a bone to pick it, and again with Option for the one behind it. Drag to turn him, with Shift to slide him, scroll to go nearer";
-        Stage { id: "rig-picture", tip: Tip::new("The character", does), picture: Some(shot.texture), icon: Icon::Players, words: "", busy: waits.is_some() }.show(ui, room)
+        let stage = Stage { id: "rig-picture", tip: Tip::new("The character", does), picture: Some(shot.texture), icon: Icon::Players, words: "", busy: waits.is_some() };
+        stage.show_as(ui, room, &[], Some(DOES))
     }
 
     /// A drag, and the wheel.
@@ -267,14 +272,20 @@ impl View {
         let by = io.mouse_delta();
         let height = seen.size[1];
         if hit.nearer != 1.0 {
-            // The keys go nearer to the middle, the wheel to the pointer.
+            // The keys and a stick go nearer to the middle, the wheel to
+            // the pointer.
             let mouse = io.mouse_pos();
-            let on = hit.touch.hovered || self.on_gizmo;
+            let on = (hit.touch.hovered || self.on_gizmo) && io.mouse_wheel() != 0.0;
             let off = if on { [0, 1].map(|i| mouse[i] - corner[i] - seen.size[i] * 0.5) } else { [0.0; 2] };
             app.pose.view.zoom_toward(&seen.camera, 1.0 / hit.nearer, off, height);
         }
         if hit.touch.hovered && ui.is_mouse_down(MouseButton::Middle) && by != [0.0; 2] {
             app.pose.view.pan_by(&seen.camera, by[0], by[1], height);
+        }
+        app.pose.view.fly(&seen.camera, hit.slid, hit.flown, height);
+        if hit.picked {
+            self.fit(app);
+            return;
         }
         // A turn that is not held is the arrows': they walk the bones.
         if !hit.touch.held || hit.turn == [0.0; 2] {

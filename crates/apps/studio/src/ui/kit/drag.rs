@@ -8,6 +8,7 @@ use std::cell::RefCell;
 
 use dear_imgui_rs::{Key, MouseButton, MouseCursor, TextureId, Ui};
 
+use super::colour::{Clip, Colour};
 use super::icon::{self, Icon};
 use super::tokens::{self as t, size, space};
 use super::touch::{Touch, fill, line};
@@ -30,7 +31,9 @@ pub(crate) enum Cargo {
     Thing(String),
     /// A structure of the player's own pack, by its key.
     Structure(String),
-    Colour([f32; 3]),
+    Colour(Colour),
+    /// A gradient, for another's field.
+    Gradient(Clip),
     /// A property's value: which property, and the value as text.
     Value { field: String, text: String },
     /// A document's tab, a pane, a list's entry: `of` says which strip,

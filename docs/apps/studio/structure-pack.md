@@ -528,7 +528,8 @@ manifest says `built_from_disc = true`. The mark is in the bytes, so a copy, a n
 another package keeps it: a package with one marked file in it is refused as
 the pack itself is. A map built with a structure in it holds the mark too, and
 so does one built with ground: its pictures are made from the levels' own
-([ground.md](ground.md#in-the-built-map)).
+([ground.md](ground.md#in-the-built-map)). So does one with a thing taken
+from a converted Halo 1 or Halo 3 level ([other-games.md](other-games.md)).
 
 A `.glb` that Studio writes of a level or a model of the disc
 (`structure.export`, Extract) has the mark in a chunk of its own at the end,

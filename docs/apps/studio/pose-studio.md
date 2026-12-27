@@ -93,6 +93,7 @@ work in the picture.
 | Left drag beside the handles | orbit; with Space or Shift, pan; with Option, turn the key light |
 | Middle drag | pan |
 | Wheel, pinch | zoom toward the pointer (`View::zoom_toward`) |
+| [Controller](component-kit.md#a-controller) | flies (`View::fly`); A frames the bone, or the character |
 | Click | pick the bone under the pointer (its joint within 10 points, else its line); on nothing, let go |
 | Option + click | the next bone under the pointer |
 | Double-click | frame the bone, or on nothing the character |

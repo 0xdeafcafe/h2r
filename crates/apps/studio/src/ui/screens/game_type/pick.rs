@@ -6,8 +6,8 @@ use std::collections::HashSet;
 
 use dear_imgui_rs::{Key, Ui};
 
-use crate::app::App;
 use crate::app::rules_edit::{self, Replacement, Resolve, outline};
+use crate::app::{App, Doc};
 use crate::theme;
 use crate::ui::controls;
 use crate::ui::kit::button::{Button, Tone};
@@ -72,7 +72,7 @@ pub(in crate::ui) fn replace_dialog(ui: &Ui, app: &mut App) {
 /// New's dialog: a search over the blank script, the built-in game types
 /// and the examples, with the picked one's text beside it.
 #[derive(Default)]
-pub(super) struct New {
+pub(in crate::ui::screens) struct New {
     want: bool,
     find: String,
     /// The picked one's label; `None` is the blank script.
@@ -98,11 +98,11 @@ fn starters() -> Vec<(String, &'static str)> {
 }
 
 impl New {
-    pub(super) fn open(&mut self) {
+    pub(in crate::ui::screens) fn open(&mut self) {
         (self.want, self.find) = (true, String::new());
     }
 
-    pub(super) fn show(&mut self, cx: &mut Cx<'_, '_>) {
+    pub(in crate::ui::screens) fn show(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         if !self.want && !ui.is_popup_open(NEW) {
             return;
@@ -173,7 +173,10 @@ impl New {
         // Discard or Cancel ([`replace_dialog`]).
         if create {
             let next = self.pick.clone().map_or(Replacement::Blank, Replacement::Starter);
-            if let Err(why) = cx.app.rules_replace(next) {
+            let made = cx.app.rules_replace(next);
+            // Asked for on Game content, the new script is on a page of its own.
+            let away = made == Ok(true) && cx.app.front_doc() != Some(Doc::Rules);
+            if let Err(why) = if away { cx.app.open_page("rules") } else { made.map(|_| ()) } {
                 cx.app.error(why);
             }
         }

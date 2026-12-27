@@ -37,10 +37,8 @@ use std::collections::BTreeMap;
 use h1_convert::health_hud::{BAND_GAP, BAND_LONG, BAND_MIN, BAND_ROWS, METER_SUFFIX, SEGMENTS, SHOWN_ALPHA};
 use map::FourCC;
 use tags::defs::{Record, Target, Val, decode, default_record, encode};
-use tags::records::BitmapImage;
 use tags::repo::{LooseTag, Origin, RawRes, Region, TagKey, sha256};
 use tags::rgba_bitmap::{FORMAT_ARGB8888, argb8888_linear};
-use tags::wire::{BinaryRecord, Flags16};
 
 use crate::edit::def_of;
 use crate::sandbox_health_band::{Band, Cell, wrap};
@@ -385,42 +383,7 @@ pub(crate) fn put(rec: &mut Record, field: &str, n: i64) -> Result<(), String> {
     rec.set(field, v).map_err(|e| format!("{field}: {e}"))
 }
 
-/// The RGBA of image `index` of a `bitm` record, `fetch` giving the bytes
-/// of a resource.
-pub fn image_rgba(
-    bitm: &Record,
-    index: usize,
-    fetch: &mut dyn FnMut(&RawRes) -> Result<Vec<u8>, String>,
-) -> Result<(usize, usize, Vec<u8>), String> {
-    let Some(Val::Block(images)) = bitm.get("images") else {
-        return Err("the bitmap has no images".into());
-    };
-    let img = images.get(index).ok_or_else(|| format!("the bitmap has {} images, not {}", images.len(), index + 1))?;
-    let n = |f: &str| int(img, f).ok_or_else(|| format!("image {index}: no {f}"));
-    let Some(Val::Raw(tags::defs::RawVal::Res(res))) = img.get("lod_0") else {
-        return Err(format!("image {index} has no pixels of its own"));
-    };
-    let mut wire = BitmapImage::decode(&[0u8; BitmapImage::SIZE]).map_err(|e| e.to_string())?;
-    wire.flags = Flags16(n("flags")? as u16);
-    let (w, h) = (n("width")? as u16, n("height")? as u16);
-    let image = tags::Image {
-        format: tags::PixelFormat::from(n("format")? as u16),
-        kind: match n("kind")? {
-            0 => tags::TextureKind::D2,
-            k => return Err(format!("image {index} is of type {k}, not a 2D picture")),
-        },
-        dimensions: [w, h, 1],
-        mip_count: n("mip_count")? as _,
-        lods: [None; 3],
-        low_detail: None,
-        wire,
-    };
-    let desc = assets::texture_desc(&image, 0).map_err(|e| format!("image {index}: {e}"))?;
-    let bytes = fetch(res)?;
-    let levels = assets::bitmap::decode_bytes(&desc, &bytes).map_err(|e| format!("image {index}: {e}"))?;
-    let top = levels.first().ok_or_else(|| format!("image {index} decodes to nothing"))?;
-    Ok((top.width as usize, top.height as usize, top.rgba.clone()))
-}
+pub use assets::loose::image_rgba;
 
 /// The images of a `bitm` record, decoded once each.
 struct Sheets<'a> {

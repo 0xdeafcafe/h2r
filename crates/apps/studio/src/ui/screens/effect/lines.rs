@@ -32,6 +32,8 @@ pub(super) struct Seg {
 #[derive(Clone, Copy, Debug)]
 pub(super) struct View {
     pub turn: [f32; 2],
+    /// What it is looked round.
+    pub centre: [f32; 3],
     pub away: f32,
     pub aspect: f32,
 }
@@ -39,8 +41,19 @@ pub(super) struct View {
 impl View {
     /// Where a point is on the picture, 0 to 1 from the top left.
     fn at(&self, p: [f32; 3]) -> Option<[f32; 2]> {
+        let p = std::array::from_fn(|i| p[i] - self.centre[i]);
         let ([x, y], _) = project(p, self.turn[0], self.turn[1], self.away)?;
         Some([0.5 + (x - 0.5) / self.aspect.max(1e-3), y])
+    }
+
+    /// What it is looked round once the picture is slid by `by`, a share of
+    /// its height, as a drag would.
+    pub(super) fn slid(&self, by: [f32; 2]) -> [f32; 3] {
+        let ((sy, cy), (sp, cp)) = (self.turn[0].sin_cos(), self.turn[1].sin_cos());
+        let (right, up) = ([sy, -cy, 0.0], [-sp * cy, -sp * sy, cp]);
+        // `project`'s view is 60 degrees high.
+        let tall = 2.0 * self.away * std::f32::consts::FRAC_PI_6.tan();
+        std::array::from_fn(|i| self.centre[i] + (up[i] * by[1] - right[i] * by[0]) * tall)
     }
 
     /// A line that is all in front of the eye.
@@ -138,7 +151,7 @@ pub(super) fn strip_at(age: f32, spacing: f32, aspect: f32) -> Over {
     let camera = render::strip_camera(picture::ALONE, spacing, size);
     let away = camera.position.iter().map(|v| v * v).sum::<f32>().sqrt();
     let y = render::strip_y(age.clamp(0.0, 1.0) * (picture::ALONE - 1) as f32, picture::ALONE, spacing);
-    let x = View { turn: [0.0; 2], away, aspect }.at([0.0, y, 0.0]).map_or(0.5, |[x, _]| x);
+    let x = View { turn: [0.0; 2], centre: [0.0; 3], away, aspect }.at([0.0, y, 0.0]).map_or(0.5, |[x, _]| x);
     Over::Line { from: [x, 0.0], to: [x, 1.0], ink: t::TEXT }
 }
 
@@ -228,7 +241,15 @@ pub(super) fn light(l: &Light) -> Vec<Seg> {
 mod tests {
     use super::*;
 
-    const VIEW: View = View { turn: [0.6, 0.35], away: 4.0, aspect: 2.0 };
+    const VIEW: View = View { turn: [0.6, 0.35], centre: [0.0; 3], away: 4.0, aspect: 2.0 };
+
+    #[test]
+    fn a_slide_takes_what_is_seen_with_it() {
+        let view = View { centre: VIEW.slid([0.2, -0.1]), ..VIEW };
+        // A tenth of the width at this shape, and a tenth of the height up.
+        let [x, y] = view.at([0.0; 3]).unwrap();
+        assert!((x - 0.6).abs() < 1e-3 && (y - 0.4).abs() < 1e-3, "{x} {y}");
+    }
 
     #[test]
     fn the_middle_of_the_world_is_the_middle_of_the_picture() {

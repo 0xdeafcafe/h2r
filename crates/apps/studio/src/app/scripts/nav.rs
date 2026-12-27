@@ -2,13 +2,13 @@
 //! (docs/apps/studio/rich-editors.md, "Scripts"): the search over names and
 //! source, the steps back through the definitions shown, a definition's
 //! outline, and what a draft becomes when the map changes under it. All
-//! plain data; `ui::scripts` draws it.
+//! plain data; `ui::screens::script` draws it.
 
 use std::collections::BTreeMap;
 
 use hs::Item;
 
-use super::{Entry, Link, LinkKind};
+use super::{Entry, Link, LinkKind, Loaded};
 use crate::app::rules_edit::Edit;
 
 #[path = "nav_code.rs"]
@@ -126,6 +126,68 @@ pub fn references(links: &[Link]) -> Vec<Reference> {
     }
     out.sort_by_key(|r| LinkKind::ALL.iter().position(|k| *k == r.kind));
     out
+}
+
+/// Where a name in a definition's text goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Goes {
+    /// The entry's link with this index.
+    Link(usize),
+    /// A definition the map's text of the entry does not name.
+    Item(Item),
+}
+
+/// Where the name at byte `at` of `text` goes: `text` is `e`'s source, or a
+/// draft of it.
+pub fn goes(l: &Loaded, e: &Entry, text: &str, at: usize) -> Option<Goes> {
+    if text == e.source.source {
+        let link = e.links.iter().position(|k| (k.start..k.end).contains(&at));
+        return link.map(Goes::Link);
+    }
+    let word = word_at(text, at)?;
+    let link = e.links.iter().position(|k| k.name == word);
+    link.map(Goes::Link).or_else(|| l.find(word).filter(|i| *i != e.source.item).map(Goes::Item))
+}
+
+/// The atom byte `at` of `text` is in, without its quotes.
+fn word_at(text: &str, at: usize) -> Option<&str> {
+    let ends = |c: char| c.is_whitespace() || matches!(c, '(' | ')' | '"' | ';');
+    if text.get(at..)?.starts_with(ends) {
+        return None;
+    }
+    let from = text[..at].rfind(ends).map_or(0, |i| i + text[i..].chars().next().map_or(1, char::len_utf8));
+    let to = text[at..].find(ends).map_or(text.len(), |i| at + i);
+    (from < to).then(|| &text[from..to])
+}
+
+/// What **New** calls a global among the kinds of script.
+pub const GLOBAL: &str = "global";
+
+/// A definition with nothing in it yet, for **New**: a global that is
+/// false, or a script of `kind` that does nothing.
+pub fn starter(l: &Loaded, kind: &str, name: &str) -> String {
+    if kind == GLOBAL {
+        return format!("(global boolean {name} false)");
+    }
+    let index = l.catalog.script_kinds().iter().position(|k| k == kind);
+    let gives = if index.is_some_and(|k| hs::script_kind_has_type(k as u16)) { "void " } else { "" };
+    format!("(script {kind} {gives}{name}\n  none)")
+}
+
+/// Why `name` cannot be that of a new global, or (not `global`) script.
+pub fn name_refusal(l: &Loaded, global: bool, name: &str) -> Option<&'static str> {
+    let taken = |e: &Entry| matches!(e.source.item, Item::Global(_)) == global && e.source.name == name;
+    if name.is_empty() {
+        Some("Give it a name first")
+    } else if name.len() > 31 {
+        Some("A name is at most 31 letters")
+    } else if name.contains(|c: char| c.is_whitespace() || matches!(c, '(' | ')' | '"' | ';')) {
+        Some("A name has no spaces, brackets, quotes or semicolons")
+    } else if l.entries.iter().any(taken) {
+        Some(if global { "The level has a global by that name" } else { "The level has a script by that name" })
+    } else {
+        None
+    }
 }
 
 /// The definitions shown before the one showing, for **Back**.

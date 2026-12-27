@@ -20,6 +20,8 @@ use serde_json::{Value, json};
 use tags::repo::TagKey;
 
 use crate::import::{DEFAULT_CLASS, class_of, encode, heard, read_wav, sidecar_path, speaks};
+use crate::picture_output::format_name;
+use crate::stored_picture::{Stored, bytes_of, shape, with_planes};
 
 /// Why an importer or the write into a package stopped, by what is at fault.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -225,6 +227,10 @@ impl Importer for PngImporter {
         let tag = clean_tag(&options.tag)?;
         let pic = crate::bitmap::decode(bytes)
             .map_err(|e| ImportRefusal::Refused(format!("{}: {e}", file.display())))?;
+        let size = [u32::from(pic.width), u32::from(pic.height)];
+        let stored = Stored::usual(&tag, size);
+        let image = with_planes(&pic, |p| shape(size, stored, p)).map_err(ImportRefusal::Refused)?.0;
+        let bytes_kept = bytes_of(&image).map_err(ImportRefusal::Refused)?;
         Ok(Imported {
             key: TagKey::new(FourCC(*b"bitm"), tag.clone()),
             kind: ItemKind::Bitmap,
@@ -235,9 +241,9 @@ impl Importer for PngImporter {
                 "tag": format!("tag:bitm:{tag}"),
                 "width": pic.width,
                 "height": pic.height,
-                "format": "argb8888",
-                "mips": 1,
-                "bytes": u64::from(pic.width) * u64::from(pic.height) * 4,
+                "format": format_name(image.format),
+                "mips": image.mip_count + 1,
+                "bytes": bytes_kept,
                 "class": "shape",
             }),
         })

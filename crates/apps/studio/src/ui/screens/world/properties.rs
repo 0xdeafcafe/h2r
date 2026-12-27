@@ -465,7 +465,16 @@ impl Properties {
         let tip = Tip::new("Game types", "Those whose starts, flags, hills or balls are placed in it");
         fact(cx, "level-game-types", tip, types.ok_or("The map file did not open"));
         #[cfg(feature = "native")]
-        Self::drawn(cx);
+        {
+            Self::drawn(cx);
+            let off = cx.app.picture_off();
+            land::acts(cx.ui, |w| {
+                let does = "The picture, the name and the description the game lists the level by";
+                if Button::new("level-picture", "Set its picture\u{2026}", does).width(w).off(off).show(cx.ui) {
+                    cx.actions.push(Action::LevelPicture);
+                }
+            });
+        }
     }
 
     /// Which part of a level of several the game draws.

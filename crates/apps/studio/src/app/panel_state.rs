@@ -752,8 +752,8 @@ impl App {
             }
             Surface::Scripts => match self.scripts_loaded() {
                 Ok(l) if self.scripts.selected.and_then(|i| l.entry(i)).is_some() => State::Ready,
-                Ok(_) => State::empty("Pick a script or a global in the Scripts tab"),
-                // The Scripts tab says why.
+                Ok(_) => State::empty("Pick a script or a global in the list"),
+                // The Scripts page says why.
                 Err(_) => State::empty("No script to show"),
             },
             _ => {

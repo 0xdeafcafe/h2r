@@ -69,9 +69,8 @@ which keeps its own scroll and search from one document to the next.
 | `note` | what its tab says after its name |
 | `draw` | its content, under its title |
 
-They come before the screen's own panes of the same place. A page with a
-screen has neither the old dock nor the old tag library beside it. The
-window's own panes (Problems, Output, Changes, Review, Console, Chat) come
+They come before the screen's own panes of the same place, and stand beside a
+page with no screen too. The window's own panes (Problems, Output, Changes, Review, Console, Chat) come
 last at the foot of every page ([Docking](frame.md#docking)).
 
 A pane's `place` and size are where it starts. The user can move, size, close
