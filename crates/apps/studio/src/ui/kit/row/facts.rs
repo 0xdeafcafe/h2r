@@ -24,7 +24,7 @@ fn draw(ui: &Ui, id: Option<&str>, label: &str, value: &str) -> bool {
     let col = (w * 0.34).clamp(min, max).min(w * 0.5);
     let lines = theme::wrap_lines(ui, value, (w - col).max(size::FIELD));
     let line = ui.text_line_height();
-    let h = (lines.len().max(1) as f32 * line + 2.0 * space::FACT_ROW).max(theme::pill_h());
+    let h = (lines.len().max(1) as f32 * line + 2.0 * space::FACT_ROW).max(crate::ui::kit::tokens::size::BADGE);
     let on = id.map(|id| {
         let name = if value.is_empty() { "Source" } else { value };
         let tip = Tip::new(name, "Opens it").note(label);
@@ -70,4 +70,38 @@ pub(crate) fn eye_button(ui: &Ui, key: &str, width: f32, on: bool, row_hovered: 
     }
     hit.ring(ui, &theme::paint(), false);
     hit.clicked
+}
+
+/// `cells` as a grid: labels dim, values in the text colour cut to their
+/// cell, row by row across as many columns as fit. A hover on a cell
+/// shows its tooltip, or a cut value whole.
+pub(crate) fn grid(ui: &Ui, cells: &[(&str, String, Option<String>)]) {
+    const FACT_W: f32 = 240.0;
+    let gap = crate::ui::kit::tokens::space::EDGE;
+    let row_gap = 6.0;
+    let avail = ui.content_region_avail()[0].max(FACT_W);
+    let columns = ((avail / FACT_W).floor() as usize).clamp(1, cells.len().max(1));
+    let label_w = cells.iter().map(|(l, ..)| ui.calc_text_size(l)[0]).fold(0.0, f32::max).ceil() + 2.0 * gap;
+    let line = ui.text_line_height();
+    let [x0, y0] = ui.cursor_screen_pos();
+    for (i, (label, value, tip)) in cells.iter().enumerate() {
+        let (column, row) = (i % columns, i / columns);
+        let at = [x0 + column as f32 * FACT_W, y0 + row as f32 * (line + row_gap)];
+        let room = FACT_W - label_w - gap;
+        let shown = crate::ui::kit::overlay::fit_text(ui, value, room);
+        let dl = theme::paint();
+        dl.add_text(at, theme::DIM, label);
+        dl.add_text([at[0] + label_w, at[1]], theme::TEXT, &shown);
+        drop(dl);
+        if ui.is_mouse_hovering_rect(at, [at[0] + FACT_W, at[1] + line]) {
+            match (tip, shown != *value) {
+                (Some(t), true) => crate::ui::kit::tips::tooltip_data_now(ui, &[value.as_str(), t.as_str()]),
+                (Some(t), false) => ui.tooltip_text(t),
+                (None, true) => ui.tooltip_text(value),
+                (None, false) => {}
+            }
+        }
+    }
+    let rows = cells.len().div_ceil(columns);
+    ui.dummy([(columns as f32 * FACT_W).min(avail), rows as f32 * (line + row_gap) - row_gap]);
 }

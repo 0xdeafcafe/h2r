@@ -332,7 +332,7 @@ fn held(ui: &Ui, app: &mut App, st: &mut SoundUi, key: &TagKey) {
             Ok(clip) => {
                 let playing = state.playing && st.held_playing == Some((text.clone(), i));
                 let (glyph, tip) = if playing { (icon::STOP, "Stop") } else { (icon::PLAY, "Play this permutation") };
-                if theme::icon_button(ui, glyph, "held-play", tip, playing) {
+                if crate::ui::kit::button::icon_button_sized(ui, glyph, "held-play", tip, playing, crate::theme::control_h()) {
                     if playing {
                         app.sound_stop();
                         st.held_playing = None;
@@ -405,11 +405,6 @@ pub(super) fn source(ui: &Ui, app: &mut App, doc: Doc) {
     }
 }
 
-/// A fact grid's cell: its label column holds the widest label, and the
-/// cells stand in as many columns of [`FACT_W`] as fit.
-const FACT_W: f32 = 240.0;
-/// The gap between two rows of facts.
-const FACT_ROW_GAP: f32 = 6.0;
 
 /// A fact: its label, its value, and what a hover on it says (the value
 /// whole when it is cut, or its tooltip).
@@ -447,40 +442,7 @@ fn facts(ui: &Ui, info: &SoundInfo, take: Option<&SoundRow>) {
             cells.push(("Mouth", t, None));
         }
     }
-    fact_grid(ui, &cells);
-}
-
-/// `cells` as a grid: labels dim, values in the text colour cut to their
-/// cell, row by row across as many columns as fit. A hover on a cell
-/// shows its tooltip, or a cut value whole.
-fn fact_grid(ui: &Ui, cells: &[Fact]) {
-    let gap = crate::ui::tags::grid::GAP;
-    let row_gap = FACT_ROW_GAP;
-    let avail = ui.content_region_avail()[0].max(FACT_W);
-    let columns = ((avail / FACT_W).floor() as usize).clamp(1, cells.len().max(1));
-    let label_w = cells.iter().map(|(l, ..)| ui.calc_text_size(l)[0]).fold(0.0, f32::max).ceil() + 2.0 * gap;
-    let line = ui.text_line_height();
-    let [x0, y0] = ui.cursor_screen_pos();
-    for (i, (label, value, tip)) in cells.iter().enumerate() {
-        let (column, row) = (i % columns, i / columns);
-        let at = [x0 + column as f32 * FACT_W, y0 + row as f32 * (line + row_gap)];
-        let room = FACT_W - label_w - gap;
-        let shown = crate::ui::kit::overlay::fit_text(ui, value, room);
-        let dl = theme::paint();
-        dl.add_text(at, theme::DIM, label);
-        dl.add_text([at[0] + label_w, at[1]], theme::TEXT, &shown);
-        drop(dl);
-        if ui.is_mouse_hovering_rect(at, [at[0] + FACT_W, at[1] + line]) {
-            match (tip, shown != *value) {
-                (Some(t), true) => crate::ui::kit::tips::tooltip_data_now(ui, &[value.as_str(), t.as_str()]),
-                (Some(t), false) => ui.tooltip_text(t),
-                (None, true) => ui.tooltip_text(value),
-                (None, false) => {}
-            }
-        }
-    }
-    let rows = cells.len().div_ceil(columns);
-    ui.dummy([(columns as f32 * FACT_W).min(avail), rows as f32 * (line + row_gap) - row_gap]);
+    crate::ui::kit::row::facts::grid(ui, &cells);
 }
 
 /// Play the picked permutation from `from` ms, looping the selection (or

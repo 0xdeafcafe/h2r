@@ -28,7 +28,7 @@
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 
-use dear_imgui_rs::{ChildFlags, StyleColor, StyleVar, Ui, WindowFlags};
+use dear_imgui_rs::Ui;
 
 use crate::play::recovery::{self as rec, Crashed, Phase, Recovery, Starting, Step};
 use crate::play::run::Record;
@@ -37,16 +37,15 @@ use crate::theme::{self, icon};
 use crate::ui::kit::menu::rich::MenuItem;
 use crate::ui::kit::menu::rich::MenuRow;
 use crate::ui::kit::bar::action_group;
+use crate::ui::kit::feedback::{self, PictureNotice, status_title as title};
+#[cfg(test)]
+use crate::ui::kit::feedback::{card_column as column, card_pad, card_top};
 use crate::ui::kit::tips::{self, Bound};
 
 /// How many of the log's last lines the screen shows.
 const TAIL_SHOWN: usize = 10;
 /// How many of the crash report's frames the screen shows.
 const FRAMES_SHOWN: usize = 8;
-/// Below this height the screen is compact: the reason on one line before
-/// the actions, and a start shows only its step under way.
-const COMPACT_H: f32 = 260.0;
-
 /// What the screen asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Act {
@@ -251,90 +250,24 @@ pub(super) fn details_text(s: &Screen<'_>) -> String {
     out.join("\n")
 }
 
-/// The screen's text column: `[left inset, width]` inside a `w`-wide
-/// World. Narrow panes keep small insets.
-pub(super) fn column(w: f32) -> [f32; 2] {
-    let margin = (w * 0.06).clamp(6.0, 24.0);
-    let width = (w - 2.0 * margin).clamp(1.0, 620.0);
-    let left = ((w - width) * 0.5).max(0.0).round();
-    [left, width]
-}
-
 /// Draw the screen over `[x, y, w, h]`, inside a pane of exactly that
 /// rectangle that scrolls when it holds more than fits. Answers what was
 /// clicked. Draws nothing for `Recovery::None`. The cursor ends where it
 /// began: the caller settles the window.
-pub(super) fn draw(ui: &Ui, [x, y, w, h]: [f32; 4], s: &Screen<'_>) -> Option<Act> {
-    let r = s.recovery;
-    if matches!(r, Recovery::None) || w < 8.0 || h < 8.0 {
+pub(super) fn draw(ui: &Ui, rect: [f32; 4], s: &Screen<'_>) -> Option<Act> {
+    if matches!(s.recovery, Recovery::None) || rect[2] < 8.0 || rect[3] < 8.0 {
         return None;
     }
-    let back = ui.cursor_screen_pos();
-    let mut act = None;
-    let flags = WindowFlags::NO_BACKGROUND | WindowFlags::NO_SAVED_SETTINGS;
-    theme::placed_pane(ui, "world-recovery", [x, y], [w, h], flags, ChildFlags::NONE, || {
-        act = body(ui, w, h, s);
-    });
-    ui.set_cursor_screen_pos(back);
-    act
+    CARD_H.with(|height| {
+        feedback::status_card(ui, "world-recovery", CARD_ID, rect, height, |compact, width| {
+            card(ui, s, compact, width)
+        }).flatten()
+    })
 }
 
 thread_local! {
-    /// The height the card's rows asked for last frame, to centre it this
-    /// frame.
+    /// The height the card's rows asked for last frame.
     static CARD_H: Cell<f32> = const { Cell::new(0.0) };
-}
-
-/// The card's inset: a dialog body's, smaller in a short pane.
-pub(super) fn card_pad(compact: bool) -> [f32; 2] {
-    if compact { [theme::GAP; 2] } else { theme::WINDOW_PADDING }
-}
-
-/// The card's top inside a pane `h` tall for a card `card_h` tall: a
-/// little above the middle, and near the top in a short pane or for a card
-/// taller than the pane, which then scrolls.
-pub(super) fn card_top(h: f32, card_h: f32, compact: bool) -> f32 {
-    if compact {
-        return 8.0;
-    }
-    ((h - card_h) * 0.45).round().max(8.0)
-}
-
-/// The one card, centred in the World: everything the screen says, drawn
-/// once.
-fn body(ui: &Ui, w: f32, h: f32, s: &Screen<'_>) -> Option<Act> {
-    let compact = h < COMPACT_H;
-    let [left, width] = column(w);
-    let top = card_top(h, CARD_H.with(Cell::get), compact);
-    let [ox, oy] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([ox + left, oy + top]);
-    let pad = card_pad(compact);
-    let mut act = None;
-    // The card's face and inset, pushed in the World's window and popped
-    // there once the card ends (last pushed first): ImGui refuses a style
-    // popped inside a child window it was not pushed in.
-    let (bg, edge, round, inset) = (
-        ui.push_style_color(StyleColor::ChildBg, theme::POPUP),
-        ui.push_style_color(StyleColor::Border, theme::RULE_STRONG),
-        ui.push_style_var(StyleVar::ChildRounding(theme::CONTAINER_R)),
-        ui.push_style_var(StyleVar::WindowPadding(pad)),
-    );
-    let flags = ChildFlags::BORDERS | ChildFlags::AUTO_RESIZE_Y | ChildFlags::ALWAYS_USE_WINDOW_PADDING;
-    crate::theme::scroll_region(ui, CARD_ID, [width, 0.0], dear_imgui_rs::WindowFlags::empty(), flags, "the recovery card", || {
-        let _face = theme::panel_face(ui);
-        act = card(ui, s, compact, (width - 2.0 * pad[0]).max(1.0));
-        // The height the card asks for, measured this frame as AUTO_RESIZE_Y
-        // will size it next frame: its rows and the inset below them. The
-        // child's own rect lags a frame behind its rows, and centring on
-        // it would slide the card for two frames.
-        let rows_end = ui.cursor_pos()[1] - ui.clone_style().item_spacing()[1];
-        CARD_H.with(|c| c.set(rows_end + pad[1]));
-    });
-    drop(inset);
-    drop(round);
-    drop(edge);
-    drop(bg);
-    act
 }
 
 /// The card's id: one per screen.
@@ -357,12 +290,6 @@ fn card(ui: &Ui, s: &Screen<'_>, compact: bool, width: f32) -> Option<Act> {
     }
     technical(ui, s);
     act
-}
-
-/// The card's title, a size up as a dialog's.
-fn title(ui: &Ui, colour: [f32; 4], text: &str) {
-    let _font = ui.push_font_with_size(None, ui.text_line_height() + 3.0);
-    ui.text_colored(colour, text);
 }
 
 /// How long a reason the card shows; the whole of it is under
@@ -508,7 +435,6 @@ fn starting(ui: &Ui, s: &Starting, compact: bool) {
         ui.text_disabled(format!("{} \u{b7} {}", load(s.step), rec::seconds(s.elapsed)));
     } else {
         ui.text_disabled(format!("{} so far", rec::seconds(s.elapsed)));
-        let line = ui.text_line_height();
         for step in Step::ALL {
             let state = rec::step_state(step, s.step);
             let colour = match state {
@@ -516,14 +442,7 @@ fn starting(ui: &Ui, s: &Starting, compact: bool) {
                 "active" => theme::ACCENT,
                 _ => theme::DIM,
             };
-            let [cx, cy] = ui.cursor_screen_pos();
-            let radius = 4.0;
-            ui.get_window_draw_list()
-                .add_circle([cx + radius, cy + line * 0.5], radius, colour)
-                .filled(state != "pending")
-                .build();
-            ui.set_cursor_screen_pos([cx + 3.0 * radius + 6.0, cy]);
-            ui.text_colored(if state == "pending" { theme::DIM } else { theme::TEXT }, load(step));
+            feedback::step(ui, colour, state == "pending", &load(step));
         }
     }
     if let Some(slow) = &s.slow {
@@ -545,23 +464,10 @@ pub(super) fn starting_title(s: &Starting) -> String {
 /// The game has stopped answering while its picture shows: one line along
 /// the top of the World, over the picture, saying for how long and why
 /// (`play::recovery::busy`), so a still frame is never silent.
-pub(crate) fn busy(ui: &Ui, [x, y, w, _h]: [f32; 4], line: &str) {
-    let pad = theme::WINDOW_PADDING;
-    let text = theme::fit(ui, line, (w - 2.0 * pad[0] - 16.0).max(1.0));
-    let [tw, th] = ui.calc_text_size(&text);
-    let size = [tw + 2.0 * pad[0], th + 2.0 * pad[1]];
-    let at = [(x + (w - size[0]).max(0.0) * 0.5).round(), (y + 8.0).round()];
-    let draw = ui.get_window_draw_list();
-    draw.add_rect(at, [at[0] + size[0], at[1] + size[1]], theme::faded(theme::BG, 0.88))
-        .filled(true)
-        .rounding(theme::CONTAINER_R)
-        .build();
-    // Calm: a busy game is waited for, so the line is no warning.
-    draw.add_rect(at, [at[0] + size[0], at[1] + size[1]], theme::LINE).rounding(theme::CONTAINER_R).build();
-    let text_at = [at[0] + pad[0], at[1] + pad[1]];
-    draw.add_text(text_at, theme::DIM, &text);
-    crate::ui::kit::overlay::record_overlay(&text, text_at, [tw, th]);
+pub(crate) fn busy(ui: &Ui, rect: [f32; 4], line: &str) {
+    feedback::picture_notice(ui, rect, line, PictureNotice::Busy);
 }
+
 /// What **More** holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum More {
@@ -693,7 +599,7 @@ fn open_failed(ui: &Ui, shown: &[Option<&Path>]) {
     if !shown.iter().flatten().any(|p| *p == f.path.as_path()) {
         return;
     }
-    crate::ui::message::line(ui, "world-recovery-open-failed", &open_failed_line(&f.path, &f.why), theme::ERROR);
+    crate::ui::kit::feedback::copy_line(ui, "world-recovery-open-failed", &open_failed_line(&f.path, &f.why), theme::ERROR);
     let (copy, dismiss) = action_group(ui, |g| {
         (tips::told(g.ui(), g.action_off("Copy file path", "world-recovery-copy-path", None), "Copies where the file is, to open it another way"),
          tips::told(g.ui(), g.ghost("Dismiss", "world-recovery-open-dismiss"), "Puts this message away"))
@@ -760,7 +666,7 @@ fn technical(ui: &Ui, s: &Screen<'_>) {
     if whole.is_none() && first_line.is_none() && tail.is_empty() && report.is_none() && log.is_none() {
         return;
     }
-    if !theme::fold(ui, "Technical details##world-recovery-details", false) {
+    if !crate::ui::kit::disclosure::fold(ui, "Technical details##world-recovery-details", false) {
         return;
     }
     if let Some(r) = whole {

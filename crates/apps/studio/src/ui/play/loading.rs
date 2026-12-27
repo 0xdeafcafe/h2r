@@ -2,19 +2,12 @@
 //! the scenario read (docs/apps/studio/loading.md, "The World while a
 //! level loads").
 
-use crate::theme;
 use dear_imgui_rs::Ui;
 
-pub(crate) fn draw(ui: &Ui, [x, y, w, h]: [f32; 4], text: &str) {
-    let line = ui.text_line_height();
-    let text = theme::fit(ui, text, (w - 32.0).max(1.0));
-    let [tw, _] = ui.calc_text_size(&text);
-    let at = [
-        (x + (w - tw).max(0.0) * 0.5).round(),
-        (y + (h - line).max(0.0) * 0.45).round(),
-    ];
-    ui.get_window_draw_list().add_text(at, theme::DIM, &text);
-    crate::ui::kit::overlay::record_overlay(&text, at, [tw, line]);
+use crate::ui::kit::feedback::{self, PictureNotice};
+
+pub(crate) fn draw(ui: &Ui, rect: [f32; 4], text: &str) {
+    feedback::picture_notice(ui, rect, text, PictureNotice::Waiting);
 }
 
 #[cfg(test)]

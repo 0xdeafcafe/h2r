@@ -161,6 +161,31 @@ fn taken() -> Option<Carried> {
     LIVE.with(|l| l.borrow_mut().take()).map(|live| live.carried)
 }
 
+/// The answer under a native drag target. The ring is over any child
+/// windows and uses the same item bounds as Dear ImGui's target.
+pub(crate) fn target_feedback(ui: &Ui, answer: &Result<String, String>) {
+    let (colour, words) = match answer {
+        Ok(words) => (t::OK, std::borrow::Cow::Borrowed(words.as_str())),
+        Err(why) => (t::ERROR, std::borrow::Cow::Owned(format!("{} {why}", theme::icon::ALERT))),
+    };
+    {
+        let dl = ui.get_foreground_draw_list();
+        dl.add_rect(ui.item_rect_min(), ui.item_rect_max(), colour).thickness(2.0).build();
+    }
+    ui.tooltip_text(words);
+}
+
+/// The window's drop area while the host is carrying files over it.
+pub(crate) fn files_feedback(ui: &Ui, words: &str) {
+    let size = ui.io().display_size();
+    let w = ui.calc_text_size(words)[0];
+    let at = [(size[0] - w) * 0.5, size[1] - 48.0];
+    let dl = ui.get_foreground_draw_list();
+    dl.add_rect([3.0; 2], size.map(|p| p - 3.0), t::ACCENT).thickness(3.0).build();
+    dl.add_rect([at[0] - 10.0, at[1] - 6.0], [at[0] + w + 10.0, at[1] + 24.0], t::WINDOW).filled(true).build();
+    dl.add_text(at, t::TEXT, words);
+}
+
 /// Rows from `a` to `b`, each `row` tall: a line shows between two of them
 /// where a drop lands. The place it was dropped at, counting from 0.
 pub(crate) fn land_between(ui: &Ui, a: [f32; 2], b: [f32; 2], row: f32, takes: impl FnOnce(&Carried) -> Option<Result<String, String>>) -> Option<(usize, Carried)> {

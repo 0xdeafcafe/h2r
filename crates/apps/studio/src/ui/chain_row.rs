@@ -13,7 +13,7 @@ use crate::viewport::Gpu;
 use crate::theme;
 
 /// The picker's width, points: four cards and a scrollbar.
-const PICKER_WIDTH: f32 = 4.0 * theme::MAP_CARD_W + 3.0 * theme::MAP_CARD_GAP + 2.0 * theme::POPUP_PADDING[0] + 16.0;
+const PICKER_WIDTH: f32 = 4.0 * crate::ui::kit::tokens::size::LEVEL_CARD + 3.0 * crate::ui::kit::tokens::space::LEVEL_CARD_GAP + 2.0 * theme::POPUP_PADDING[0] + 16.0;
 
 /// The list the toolbar's Open tool opens (`shell::toolbar`).
 pub(super) const MAPS_POPUP: &str = "##bar-maps-list";
@@ -271,7 +271,7 @@ fn picker_body(ui: &Ui, app: &App, state: &mut LevelPicker, pictures: &mut MapLi
     if ui.is_window_appearing() && (scene || !state.query.trim().is_empty() || !app.level_catalog("").tabs.is_empty()) {
         ui.set_keyboard_focus_here();
     }
-    theme::search(ui, "here-search", "Search levels", &mut state.query, 220.0);
+    crate::ui::kit::field::Search::new("here-search", "Search levels", 220.0).show(ui, &mut state.query, &mut false).0;
     let entered = ui.is_item_deactivated() && ui.is_key_pressed(dear_imgui_rs::Key::Enter);
     let query = state.query.trim().to_lowercase();
     let mut catalog = app.level_catalog(&query);
@@ -314,14 +314,14 @@ fn picker_body(ui: &Ui, app: &App, state: &mut LevelPicker, pictures: &mut MapLi
     let Some(tab) = catalog.tabs.get(at) else {
         ui.dummy([0.0, 8.0]);
         if query.is_empty() {
-            theme::empty_state(ui, theme::icon::DISC, "No levels yet", "Open a disc image, a map or a folder of maps, or put them in the disc folder");
+            crate::ui::kit::feedback::empty_state(ui, theme::icon::DISC, "No levels yet", "Open a disc image, a map or a folder of maps, or put them in the disc folder");
             if !scene {
                 if let Some(p) = source_setup(ui, app, state) {
                     pick = Some(p);
                 }
             }
         } else {
-            theme::empty_state(ui, theme::icon::SEARCH, "No level matches", "Try another name or file name");
+            crate::ui::kit::feedback::empty_state(ui, theme::icon::SEARCH, "No level matches", "Try another name or file name");
         }
         // A source closes the picker only once it opens (`maps_popup`).
         if pick.is_some() && !matches!(pick, Some(Pick::Source(_))) {
@@ -330,8 +330,8 @@ fn picker_body(ui: &Ui, app: &App, state: &mut LevelPicker, pictures: &mut MapLi
         return pick;
     };
     let width = ui.content_region_avail()[0];
-    let columns = (((width + theme::MAP_CARD_GAP) / (theme::MAP_CARD_W + theme::MAP_CARD_GAP)).floor() as usize).max(1);
-    let _spacing = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([theme::MAP_CARD_GAP, theme::MAP_CARD_GAP]));
+    let columns = (((width + crate::ui::kit::tokens::space::LEVEL_CARD_GAP) / (crate::ui::kit::tokens::size::LEVEL_CARD + crate::ui::kit::tokens::space::LEVEL_CARD_GAP)).floor() as usize).max(1);
+    let _spacing = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([crate::ui::kit::tokens::space::LEVEL_CARD_GAP, crate::ui::kit::tokens::space::LEVEL_CARD_GAP]));
     let mut first = None;
     for group in &tab.groups {
         // A scene is a level: a source to import is not one.
@@ -418,7 +418,7 @@ fn card(ui: &Ui, game: &str, e: &Entry<'_>, current: bool, scene: bool, pictures
     let _off = theme::off(ui, why);
     // A source card (import it, or why not) keeps its glyph.
     let level = !matches!(e.what, What::Import { .. } | What::Unsupported(_));
-    let look = theme::MapCardLook {
+    let look = crate::ui::kit::card::level::MapCardLook {
         picture: picture.map(|(t, (uv0, uv1))| (t, uv0, uv1)),
         poster: level.then(|| theme::welcome::poster_of(game, e.mode)),
         glyph: (glyph, tint),
@@ -426,7 +426,7 @@ fn card(ui: &Ui, game: &str, e: &Entry<'_>, current: bool, scene: bool, pictures
         line: &e.line,
         current,
     };
-    let clicked = theme::map_card(ui, &format!("{}###{}", e.title, e.id), &look);
+    let clicked = crate::ui::kit::card::level::map_card(ui, &format!("{}###{}", e.title, e.id), &look);
     if let Some(tip) = e.tooltip() {
         tips::says(ui, crate::ui::kit::tips::tooltip(&tip));
     }
@@ -436,7 +436,7 @@ fn card(ui: &Ui, game: &str, e: &Entry<'_>, current: bool, scene: bool, pictures
 /// The UVs that crop a `w` by `h` picture to the card's thumbnail,
 /// centred.
 pub(super) fn crop(w: u32, h: u32) -> ([f32; 2], [f32; 2]) {
-    let want = (theme::MAP_CARD_W - 8.0) / (theme::MAP_CARD_THUMB_H - 4.0);
+    let want = (crate::ui::kit::tokens::size::LEVEL_CARD - 8.0) / (crate::ui::kit::tokens::size::LEVEL_PICTURE - 4.0);
     let have = w.max(1) as f32 / h.max(1) as f32;
     if have > want {
         let keep = want / have;

@@ -125,7 +125,7 @@ impl Terminal {
                 paint::draw(ui, &view, origin, cell, self.focused);
                 if session.exit.is_none() && blank(&view) {
                     let _regular = ui.push_font(fonts.regular);
-                    blank_hint(ui, "Shell", "Click here and type a command; h2 commands complete with Tab.");
+                    crate::ui::kit::feedback::empty_overlay(ui, theme::icon::TERMINAL, "Shell", "Click here and type a command; h2 commands complete with Tab.");
                 }
                 let application_cursor = view.application_cursor;
                 let bracketed_paste = view.bracketed_paste;
@@ -151,25 +151,4 @@ fn blank(view: &backend::View<'_>) -> bool {
     (0..view.rows).all(|row| {
         (0..view.cols).all(|col| view.cell(row, col).is_none_or(|c| c.text.as_str().trim().is_empty()))
     })
-}
-
-/// The blank pane's state, painted over it so the grid keeps its clicks:
-/// the terminal glyph, its name in bold and the dim `hint`,
-/// centred in the pane.
-fn blank_hint(ui: &Ui, title: &str, hint: &str) {
-    let ([x, y], [w, h]) = (ui.window_pos(), ui.window_size());
-    let line = ui.text_line_height();
-    let centre = |width: f32| (x + (w - width) * 0.5).round();
-    let dl = theme::paint();
-    let mut at = (y + h * 0.5 - line * 2.0).round();
-    let glyph = theme::icon::TERMINAL;
-    dl.add_text([centre(ui.calc_text_size(glyph)[0]), at], theme::DIM, glyph);
-    at += line + 6.0;
-    {
-        let _bold = theme::push_bold(ui);
-        dl.add_text([centre(ui.calc_text_size(title)[0]), at], theme::TEXT, title);
-    }
-    at += line + 2.0;
-    let hint = theme::fit(ui, hint, (w - 24.0).max(0.0));
-    dl.add_text([centre(ui.calc_text_size(&hint)[0]), at], theme::DIM, &hint);
 }

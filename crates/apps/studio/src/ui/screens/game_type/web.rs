@@ -13,7 +13,7 @@ use crate::ui::kit::tips;
 pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &Fonts) {
     let save = {
         let _disabled = theme::off_if(ui, !app.rules_view.model_ready(), "The script model is not ready yet");
-        crate::theme::ButtonKind::Primary.draw(ui, "Save")
+        crate::ui::kit::button::Button::from_label("Save", crate::ui::kit::button::ButtonKind::Primary).show(ui)
     };
     if save {
         app.dispatch(Action::SaveRules);
@@ -25,8 +25,8 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &Fonts) {
     ui.text_disabled("Disposable Rules script");
     let view = &mut app.rules_view;
     if let Some(error) = &view.error {
-        crate::ui::message::line(ui, "rules-web-error", error, theme::ERROR);
-        if tips::told(ui, crate::theme::ButtonKind::Ghost.draw(ui, "Retry editor"), "Loads the script editor again") {
+        crate::ui::kit::feedback::copy_line(ui, "rules-web-error", error, theme::ERROR);
+        if tips::told(ui, crate::ui::kit::button::Button::from_label("Retry editor", crate::ui::kit::button::ButtonKind::Ghost).show(ui), "Loads the script editor again") {
             view.retry_requested = true;
         }
     }

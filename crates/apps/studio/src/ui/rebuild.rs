@@ -9,14 +9,14 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use dear_imgui_rs::{Key, MouseButton, Ui};
+use dear_imgui_rs::Ui;
 
 use super::map_list::MapListUi;
 use crate::app::App;
 use crate::app::map_pack::Picture;
 use crate::app::rebuild::{Part, Phase};
 use crate::theme;
-use crate::ui::kit::{tips, touch};
+use crate::ui::kit::{card::Shown, compare};
 use crate::viewport::Gpu;
 
 const POPUP: &str = "Before and after###rebuild-compare";
@@ -103,43 +103,12 @@ pub(super) fn compare(ui: &Ui, app: &mut App, st: &mut RebuildUi, gpu: &mut Gpu<
     crate::ui::kit::dialog::dialog(ui, POPUP, &mut want, [max[0], 200.0], max, || {
         ui.text_wrapped(&line);
         match (st.texture(gpu, &before), st.texture(gpu, &after)) {
-            (Some(before), Some(after)) => wipe(ui, &mut st.wipe, width, before, after),
+            (Some(before), Some(after)) => compare::wipe(ui, "##rebuild-wipe", &mut st.wipe, width, before, after),
             _ => ui.text_colored(theme::ERROR, "The pictures do not read"),
         }
         false
     });
     st.open = want;
-}
-
-type Shown = (dear_imgui_rs::TextureId, [f32; 2]);
-
-/// `after` over the whole frame and `before` over its left part, up to the
-/// pointer while the button is held.
-fn wipe(ui: &Ui, at: &mut Option<f32>, width: f32, before: Shown, after: Shown) {
-    let height = width * after.1[1] / after.1[0].max(1.0);
-    let [x, y] = ui.cursor_screen_pos();
-    let tip = tips::Tip::new("Before and after", "Drag to wipe between before and after. Left and Right move the divide").key(tips::Bound::Focused("Left, Right"));
-    let on = touch::touch(ui, "##rebuild-wipe", [width, height], &tip);
-    if on.held && ui.is_mouse_down(MouseButton::Left) {
-        *at = Some(((ui.io().mouse_pos()[0] - x) / width).clamp(0.0, 1.0));
-    }
-    let step = i32::from(on.key(ui, Key::RightArrow)) - i32::from(on.key(ui, Key::LeftArrow));
-    if step != 0 {
-        *at = Some((at.unwrap_or(0.5) + step as f32 * 0.02).clamp(0.0, 1.0));
-    }
-    let share = at.unwrap_or(0.5);
-    let split = x + width * share;
-    let dl = ui.get_window_draw_list();
-    dl.add_image(after.0, [x, y], [x + width, y + height], [0.0; 2], [1.0; 2], theme::IMAGE);
-    dl.add_image(before.0, [x, y], [split, y + height], [0.0; 2], [share, 1.0], theme::IMAGE);
-    dl.add_line([split, y], [split, y + height], theme::TEXT).build();
-    on.ring(ui, &theme::paint(), false);
-    ui.text_disabled("Before");
-    ui.same_line();
-    let word = ui.calc_text_size("After")[0];
-    let [_, row] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x + width - word, row]);
-    ui.text_disabled("After");
 }
 
 impl RebuildUi {
@@ -161,6 +130,6 @@ impl RebuildUi {
             }
         }?;
         let id = self.pictures.picture(gpu, &format!("rebuild/{}", path.display()), &pic)?;
-        Some((id, [pic.width as f32, pic.height as f32]))
+        Some((id, [pic.width, pic.height]))
     }
 }

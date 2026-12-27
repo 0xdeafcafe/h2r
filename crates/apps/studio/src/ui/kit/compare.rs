@@ -337,6 +337,38 @@ impl Compare<'_> {
     }
 }
 
+/// A fixed-size comparison with the first picture to the left of the
+/// pointer-controlled divider. Either side fills the second picture's
+/// frame. The item takes the caller's full label, including its ID marks.
+pub(crate) fn wipe(ui: &Ui, label: &str, at: &mut Option<f32>, width: f32, before: Shown, after: Shown) {
+    let width = width.max(1.0);
+    let height = width * after.1[1] as f32 / after.1[0].max(1) as f32;
+    let [x, y] = ui.cursor_screen_pos();
+    let tip = Tip::new("Before and after", "Drag to wipe between before and after. Left and Right move the divide")
+        .key(tips::Bound::Focused("Left, Right"));
+    let on = touch(ui, label, [width, height], &tip);
+    if on.held && ui.is_mouse_down(MouseButton::Left) {
+        *at = Some(((ui.io().mouse_pos()[0] - x) / width).clamp(0.0, 1.0));
+    }
+    let step = i32::from(on.key(ui, Key::RightArrow)) - i32::from(on.key(ui, Key::LeftArrow));
+    if step != 0 {
+        *at = Some((at.unwrap_or(0.5) + step as f32 * 0.02).clamp(0.0, 1.0));
+    }
+    let share = at.unwrap_or(0.5);
+    let split = x + width * share;
+    super::icon::part(ui, after.0, [x, y], [x + width, y + height], [0.0; 2], [1.0; 2]);
+    super::icon::part(ui, before.0, [x, y], [split, y + height], [0.0; 2], [share, 1.0]);
+    let dl = theme::paint();
+    dl.add_line([split, y], [split, y + height], theme::ink(t::TEXT)).build();
+    on.ring(ui, &dl, false);
+    ui.text_disabled("Before");
+    ui.same_line();
+    let word = ui.calc_text_size("After")[0];
+    let [_, row] = ui.cursor_screen_pos();
+    ui.set_cursor_screen_pos([x + width - word, row]);
+    ui.text_disabled("After");
+}
+
 /// A line in short pieces, so that it can be drawn in dashes.
 fn cut(a: [f32; 2], b: [f32; 2]) -> Vec<Option<[f32; 2]>> {
     const PIECES: usize = 48;

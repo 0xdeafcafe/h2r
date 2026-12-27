@@ -1,7 +1,7 @@
 //! The native editor for a weapon's authored first-person VR pose.
 use std::cell::Cell;
 
-use crate::theme::{self, ValueBar, icon};
+use crate::{theme::{self, icon}, ui::kit::number::ValueBar};
 use crate::ui::kit::tips;
 use vr_grip::{VrGripArm, VrGripDoc};
 use dear_imgui_rs::Ui;
@@ -73,7 +73,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, doc: Doc, actions: &mut Vec<Action>, 
             grip.edit(draft.clone(), active);
         }
         if let Some(why) = &invalid {
-            crate::ui::message::line(ui, "vr_grip-1", why, theme::ERROR);
+            crate::ui::kit::feedback::copy_line(ui, "vr_grip-1", why, theme::ERROR);
         }
         if preview_blocked.is_none() {
             match play.grip.outcome() {

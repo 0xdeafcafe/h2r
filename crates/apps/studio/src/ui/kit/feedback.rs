@@ -1,7 +1,25 @@
 //! What a page says back: progress, a message, a toast, and a place with
 //! nothing in it.
 
+pub(crate) mod badge;
+
+mod panel;
+
+pub(crate) use panel::{
+    empty_heading, empty_inline, empty_state, empty_state_action, empty_state_actions,
+    empty_state_in, empty_state_keyed, loading_line, status_card, status_title, step,
+};
+#[cfg(feature = "native")]
+pub(crate) use panel::banner;
+#[cfg(test)]
+pub(crate) use panel::{card_column, card_pad, card_top};
+
 use dear_imgui_rs::Ui;
+
+#[cfg(feature = "native")]
+mod copy;
+#[cfg(feature = "native")]
+pub(crate) use copy::{MESSAGE_W, copy_line};
 
 use super::button::{Button, Tone, Tool};
 use super::icon::{self, Icon};
@@ -115,6 +133,86 @@ pub(crate) fn state(ui: &Ui, id: &str, level: Option<Level>, tip: &Tip<'_>) {
     text(ui, &dl, x, on.min[1], size::FIELD, on.max[0] - x, level.map_or(t::DIM, Level::colour), tip.name);
 }
 
+/// The place a status line takes over a picture.
+#[derive(Clone, Copy)]
+pub(crate) enum PictureNotice {
+    /// A quiet line in the middle while the picture is prepared.
+    Waiting,
+    /// A framed line at the top while the game is busy.
+    Busy,
+}
+
+/// A status line on a picture without taking any of its layout space.
+pub(crate) fn picture_notice(ui: &Ui, [x, y, w, h]: [f32; 4], words: &str, notice: PictureNotice) {
+    let pad = match notice {
+        PictureNotice::Waiting => [2.0 * space::EDGE, 0.0],
+        PictureNotice::Busy => space::DIALOG_INSET,
+    };
+    let inset = if matches!(notice, PictureNotice::Busy) { 2.0 * space::EDGE } else { 0.0 };
+    let words = theme::fit(ui, words, (w - 2.0 * pad[0] - inset).max(1.0));
+    let measured = ui.calc_text_size(&words);
+    let text_h = if matches!(notice, PictureNotice::Waiting) { ui.text_line_height() } else { measured[1] };
+    let size = [measured[0] + 2.0 * pad[0], text_h + 2.0 * pad[1]];
+    let left = (x + (w - size[0]).max(0.0) * 0.5).round();
+    let top = match notice {
+        PictureNotice::Waiting => (y + (h - text_h).max(0.0) * 0.45).round(),
+        PictureNotice::Busy => (y + space::EDGE).round(),
+    };
+    let dl = theme::paint();
+    if matches!(notice, PictureNotice::Busy) {
+        let end = [left + size[0], top + size[1]];
+        fill(&dl, [left, top], end, theme::faded(theme::BG, 0.88));
+        line(&dl, [left, top], end, t::LINE);
+    }
+    let at = if matches!(notice, PictureNotice::Waiting) {
+        [(x + (w - measured[0]).max(0.0) * 0.5).round(), top]
+    } else {
+        [left + pad[0], top + pad[1]]
+    };
+    dl.add_text(at, theme::ink(t::DIM), &words);
+    super::overlay::record_overlay(&words, at, [measured[0], text_h]);
+}
+
+/// Notices over the top right of a picture, outside its layout and hit areas.
+pub(crate) fn picture_toasts<'a>(
+    ui: &Ui,
+    [x, y, width, height]: [f32; 4],
+    notices: impl IntoIterator<Item = (&'a str, Level)>,
+) {
+    const MAX_WIDTH: f32 = 390.0;
+    let [px, py] = space::DIALOG_INSET;
+    let width_of_text = (width - 2.0 * (space::EDGE + px)).min(MAX_WIDTH);
+    if width_of_text < 4.0 * space::EDGE {
+        return;
+    }
+    let dl = theme::paint();
+    let _clip = dl.clip([x, y], [x + width, y + height]);
+    let right = x + width - space::EDGE;
+    let mut top = y + space::EDGE;
+    for (words, level) in notices {
+        if top >= y + height - space::EDGE {
+            break;
+        }
+        let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
+        let words = theme::wrap_lines(ui, &words, width_of_text).join("\n");
+        let [tw, th] = ui.calc_text_size(&words);
+        let left = right - tw.min(width_of_text) - 2.0 * px;
+        let bottom = top + th + 2.0 * py;
+        toast_face(&dl, [left, top], [right, bottom], level);
+        let _text_clip = dl.clip([left + px, top], [right - px, bottom]);
+        dl.add_text([left + px, top + py], theme::ink(t::TEXT), &words);
+        top = bottom + space::ICON;
+    }
+}
+
+const TOAST_RULE: f32 = 3.0;
+
+fn toast_face(dl: &theme::Paint, a: [f32; 2], b: [f32; 2], level: Level) {
+    fill(dl, a, b, t::POPUP);
+    line(dl, a, b, t::BUTTON_LINE);
+    fill(dl, a, [a[0] + TOAST_RULE, b[1]], level.colour());
+}
+
 /// What was pressed of a [`toast`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ToastHit {
@@ -133,13 +231,11 @@ pub(crate) fn toast(ui: &Ui, id: &str, level: Level, words: &str, act: &str, doe
     let button = Button::new(&act_id, act, does).tone(Tone::Link);
     let act_w = if act.is_empty() { 0.0 } else { button.natural(ui) + space::WORD };
     let words_w = ui.calc_text_size(words)[0];
-    let w = 3.0 + space::WORD + size::ICON + space::ICON + words_w + space::WORD + act_w + size::FIELD + space::ICON;
+    let w = TOAST_RULE + space::WORD + size::ICON + space::ICON + words_w + space::WORD + act_w + size::FIELD + space::ICON;
     let b = [x + w, y + H];
     let dl = theme::paint();
-    fill(&dl, [x, y], b, t::POPUP);
-    line(&dl, [x, y], b, t::BUTTON_LINE);
-    fill(&dl, [x, y], [x + 3.0, b[1]], level.colour());
-    let mut at = x + 3.0 + space::WORD;
+    toast_face(&dl, [x, y], b, level);
+    let mut at = x + TOAST_RULE + space::WORD;
     icon::draw(ui, level.icon(), [at, mid(y, H, size::ICON)]);
     at += size::ICON + space::ICON;
     text(ui, &dl, at, y, H, words_w + 1.0, t::TEXT, words);
@@ -179,6 +275,25 @@ pub(crate) struct EmptyAction<'a> {
     pub id: &'a str,
     pub does: &'a str,
     pub off: Option<&'a str>,
+}
+
+/// An empty pane painted over a live input surface, such as a terminal
+/// waiting for its first output. Its original hit areas stay in place.
+pub(crate) fn empty_overlay(ui: &Ui, glyph: &str, title: &str, hint: &str) {
+    let ([x, y], [w, h]) = (ui.window_pos(), ui.window_size());
+    let line = ui.text_line_height();
+    let centre = |words| mid(x, w, ui.calc_text_size(words)[0]);
+    let dl = theme::paint();
+    let mut at = (y + h * 0.5 - line * 2.0).round();
+    dl.add_text([centre(glyph), at], t::DIM, glyph);
+    at += line + 6.0;
+    {
+        let _bold = theme::push_bold(ui);
+        dl.add_text([centre(title), at], t::TEXT, title);
+    }
+    at += line + 2.0;
+    let hint = theme::fit(ui, hint, (w - 2.0 * space::DIALOG_INSET[0]).max(0.0));
+    dl.add_text([centre(hint.as_str()), at], t::DIM, &hint);
 }
 
 /// An empty preview over a picture or its marks, on an opaque card.

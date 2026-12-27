@@ -375,7 +375,7 @@ pub(crate) fn find_here(ui: &Ui, panel: Panel) {
 
 /// `panel`'s search box is drawn this frame: whether Cmd+F asked for it
 /// (the request is then taken). For a box that draws more than its input
-/// (`theme::search_focus`), which focuses the input itself.
+/// (`kit::field::Search::input`), which focuses the input itself.
 pub(crate) fn find_asked(panel: Panel) -> bool {
     with(|s| {
         if !s.searches.contains(&panel) {
@@ -624,15 +624,6 @@ pub(crate) fn drag_source(ui: &Ui, label: &str, payload: impl FnOnce() -> Payloa
     });
 }
 
-fn outline(ui: &Ui, colour: [f32; 4]) {
-    let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
-    ui.get_foreground_draw_list()
-        .add_rect(min, max, colour)
-        .rounding(theme::CONTROL_R)
-        .thickness(2.0)
-        .build();
-}
-
 /// After an item: it takes a drop. `target` says what the item is for
 /// the payload dragged (none: not for this kind of payload, and the item
 /// shows nothing); `check` is what the drop would do or why it is
@@ -661,16 +652,7 @@ pub(crate) fn dropped(
     if let Some(target) = target(&payload) {
         let flags = DragDropTargetFlags::BEFORE_DELIVERY | DragDropTargetFlags::NO_DRAW_DEFAULT_RECT;
         if let Some(hit) = slot.accept_payload_empty(DRAG, flags) {
-            match check(&payload, &target) {
-                Ok(does) => {
-                    outline(ui, theme::OK);
-                    ui.tooltip_text(does);
-                }
-                Err(why) => {
-                    outline(ui, theme::ERROR);
-                    ui.tooltip_text(format!("{} {why}", theme::icon::ALERT));
-                }
-            }
+            crate::ui::kit::drag::target_feedback(ui, &check(&payload, &target));
             if hit.delivery {
                 out = Some((payload, target));
             }
@@ -739,23 +721,12 @@ pub(crate) fn files_overlay(ui: &Ui, assistant: bool) {
     }
     #[cfg(all(target_os = "macos", feature = "rules-web"))]
     super::rules_slot::obstruct("file drop");
-    let size = ui.io().display_size();
-    let list = ui.get_foreground_draw_list();
-    list.add_rect([3.0, 3.0], [size[0] - 3.0, size[1] - 3.0], theme::ACCENT)
-        .rounding(theme::CONTAINER_R)
-        .thickness(3.0)
-        .build();
-    let text = match assistant {
-        true => "Drop to send it along with your message",
-        false => "Drop to import: .wav, .png, a model .yaml, or a map, disc image or folder to open",
+    let words = if assistant {
+        "Drop to send it along with your message"
+    } else {
+        "Drop to import: .wav, .png, a model .yaml, or a map, disc image or folder to open"
     };
-    let w = ui.calc_text_size(text)[0];
-    let at = [(size[0] - w) / 2.0, size[1] - 48.0];
-    list.add_rect([at[0] - 10.0, at[1] - 6.0], [at[0] + w + 10.0, at[1] + 24.0], theme::CHROME)
-        .filled(true)
-        .rounding(theme::CONTAINER_R)
-        .build();
-    list.add_text(at, theme::TEXT, text);
+    crate::ui::kit::drag::files_feedback(ui, words);
 }
 
 // --- The system clipboard ---

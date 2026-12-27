@@ -12,7 +12,7 @@ use super::overlay::fit_text;
 use super::tips::{self, Bound, Tip};
 use super::tokens::{self as t, size, space};
 use super::touch::label;
-use crate::theme::{self, ButtonKind, icon, type_glyph::Glyph};
+use crate::{theme::{self, icon, type_glyph::Glyph}, ui::kit::button::ButtonKind};
 
 /// `colour` at the style's alpha (a disabled block greys it).
 fn ink(ui: &Ui, colour: [f32; 4]) -> [f32; 4] {
@@ -240,7 +240,7 @@ fn write_chip(ui: &Ui, w: &WriteChip<'_>, width: f32) {
     let ty = y + ((h - ui.text_line_height()) * 0.5).round();
     let dot = [x + CHIP_PAD + 4.0, y + h * 0.5];
     let dl = theme::paint();
-    theme::paint_pill_face(&dl, [x, y], [x + width, y + h], theme::Face::Well, theme::Press { selected: false, hovered: false, held: false });
+    crate::theme::paint_face(&dl, [x, y], [x + width, y + h], theme::Face::Well, theme::Press { selected: false, hovered: false, held: false });
     let text = match *w {
         WriteChip::ReadOnly(_) => {
             dl.add_text([x + CHIP_PAD, ty], ink(ui, theme::INFO), icon::EYE);
@@ -268,7 +268,7 @@ fn write_chip(ui: &Ui, w: &WriteChip<'_>, width: f32) {
 fn meta_line(ui: &Ui, kind: &str, path: &str, gap: f32) {
     let full = ui.content_region_avail()[0].max(1.0);
     if !kind.is_empty() {
-        theme::badge(ui, t::DIM, kind);
+        crate::ui::kit::feedback::badge::badge(ui, t::DIM, kind);
     }
     if path.is_empty() {
         return;
@@ -279,7 +279,7 @@ fn meta_line(ui: &Ui, kind: &str, path: &str, gap: f32) {
     }
     let [x, y] = ui.cursor_screen_pos();
     let shown = theme::fit_middle(ui, path, ui.content_region_avail()[0].max(1.0));
-    let h = theme::pill_h();
+    let h = crate::ui::kit::tokens::size::BADGE;
     let ty = y + ((h - ui.text_line_height()) * 0.5).round();
     theme::paint().add_text([x, ty], ink(ui, t::DIM), &shown);
     ui.dummy([ui.calc_text_size(&shown)[0].max(1.0), h]);
@@ -391,7 +391,7 @@ pub(crate) fn view_state(ui: &Ui, state: ViewState, title: &str, detail: &str, a
 fn view_state_marked(ui: &Ui, state: ViewState, mark: &str, title: &str, detail: &str, action: Option<(&str, &str)>) -> bool {
     let label = action.map(|(text, id)| format!("{text}###{id}"));
     match state.look() {
-        Look::Centred => theme::empty_inline(ui, mark, title, detail, label.as_deref()),
+        Look::Centred => super::feedback::empty_inline(ui, mark, title, detail, label.as_deref()),
         Look::Band(tone, soft) => band(ui, state.glyph(), (tone, soft), title, detail, label.as_deref()),
     }
 }
