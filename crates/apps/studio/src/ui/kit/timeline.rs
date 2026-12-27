@@ -1116,6 +1116,11 @@ impl Timeline<'_> {
                 hits.push(Hit::KeysMoved { keys: all.map(|k| Key { at: (k.at + by).max(0.0), ..*k }).collect(), done: true });
             }
         }
+        if span.sweeps {
+            // The screen's, and not the keyboard's ring's.
+            pressed(Press::UpArrow);
+            pressed(Press::DownArrow);
+        }
         let up = if shift { 0.1 } else { 0.01 };
         for (key, by) in [(Press::UpArrow, up), (Press::DownArrow, -up)] {
             if !keys.is_empty() && pressed(key) {
@@ -1127,6 +1132,9 @@ impl Timeline<'_> {
 
     /// Look at the picked bars and keys, or at all of it.
     fn show_picked(&self, span: &mut Span) {
+        if span.near() {
+            return;
+        }
         let (clips, keys) = (span.clips(), span.keys());
         let bars = self.tracks.iter().flat_map(|t| &t.clips).filter(|c| clips.contains(&c.id)).flat_map(|c| [c.from, c.to]);
         let points = self.tracks.iter().flat_map(|t| &t.keys).filter(|k| keys.contains(&k.id)).map(|k| k.at);

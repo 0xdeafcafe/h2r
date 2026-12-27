@@ -862,6 +862,9 @@ impl Studio {
         if screens::cinematic::has_keys(app) {
             return Context::Cinematic;
         }
+        if screens::sound::has_keys(app) {
+            return Context::Sound;
+        }
         if map && (crate::viewport::mesh_tool::mesh_target(&app.modeling).is_some() || app.bsp.whole.is_some()) {
             return Context::MeshEdit;
         }
@@ -1338,7 +1341,7 @@ impl Studio {
             && !self.viewport.looking()
             && !io.key_alt()
             && app.surface() == Surface::Scene
-            && context != Context::Cinematic
+            && !matches!(context, Context::Cinematic | Context::Sound)
             && self.viewport.hovered()
         {
             tool_options::nudge_keys(ui, app, self.viewport.local, actions);

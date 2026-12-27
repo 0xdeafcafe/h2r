@@ -67,6 +67,19 @@ impl Span {
         }
     }
 
+    /// Look at the stretch. Whether there is one.
+    pub(crate) fn near(&mut self) -> bool {
+        let Some(s) = &self.stretch else { return false };
+        let edge = (s.to - s.from) * 0.2;
+        self.look(Some([s.from - edge, s.to + edge]));
+        true
+    }
+
+    /// Something is dragged.
+    pub(crate) fn held(&self) -> bool {
+        self.hand != Hand::None
+    }
+
     /// The tracks that are picked by their names.
     pub(crate) fn tracks(&self) -> Vec<u32> {
         self.picked.iter().filter_map(|i| if let Item::Track(t) = i { Some(*t) } else { None }).collect()

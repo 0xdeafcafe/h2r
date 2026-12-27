@@ -82,6 +82,8 @@ pub enum EffectOp {
     Set { index: usize, effect: Option<Effect>, on: Option<bool> },
     Move { from: usize, to: usize },
     Remove(usize),
+    /// A ready made chain, after what is there.
+    Lay(Chain),
 }
 
 fn put<T>(to: &mut T, from: Option<T>) {
@@ -311,7 +313,7 @@ impl Mix {
             }
             Edit::Effect { on, op } => {
                 let name = match &op {
-                    EffectOp::Add { .. } => "Add an effect",
+                    EffectOp::Add { .. } | EffectOp::Lay(_) => "Add an effect",
                     EffectOp::Remove(_) => "Remove an effect",
                     _ => "Effect",
                 };
@@ -327,6 +329,10 @@ impl Mix {
                         }
                         EffectOp::Move { from, to } => chain.reorder(from, to),
                         EffectOp::Remove(index) => chain.remove(index).map(drop),
+                        EffectOp::Lay(made) => {
+                            chain.slots.extend(made.slots);
+                            Ok(())
+                        }
                     }
                 })?;
                 Ok(if let Whose::Clip(id) = on { vec![id] } else { Vec::new() })
