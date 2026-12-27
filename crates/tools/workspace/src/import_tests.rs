@@ -426,6 +426,32 @@ fn a_replace_sidecar_writes_over_the_maps_sound_in_place() {
     assert!(back.len() >= 900 * 2);
 }
 
+/// A sidecar's `distance` and `pitch_cents` are the sound's own, over the
+/// base's row or its class's, for a sound written over and for a new one.
+#[test]
+fn a_sidecar_says_how_far_a_sound_is_heard_and_how_its_pitch_varies() {
+    let wav = wav_of(&sines(1, 22_050, 640));
+    for (path, replace) in [("invented\\snd\\boom", true), ("invented\\snd\\new", false)] {
+        let yaml = format!("replace: {replace}\ndistance: [2, 30]\npitch_cents: [-100, 50]\n");
+        let pkg = pkg(
+            "s",
+            &[],
+            &[("sound", "sounds/a.wav", Some(path), "all"), ("data", "sounds/a.sound.yaml", None, "all")],
+            &[("sounds/a.wav", wav.as_slice()), ("sounds/a.sound.yaml", yaml.as_bytes())],
+        );
+        let mut set = base_with_gestalt();
+        build(&mut set, &[pkg], &target(), None).unwrap();
+        let h = header_of(&set, path);
+        assert_eq!(h.flags & 0x0c00, 0, "its distances are not its class's");
+        let g = SoundGestalt::from_set(&set).unwrap();
+        let row = g.element(blocks::PLAYBACKS, h.playback_index as usize);
+        let float = |at: usize| f32::from_le_bytes(row[at..at + 4].try_into().unwrap());
+        assert_eq!([float(0), float(4)], [2.0, 30.0]);
+        assert_eq!(row[0x18..0x1c], [0x9c, 0xff, 50, 0], "-100 and 50 cents");
+    }
+    assert!(sound_edit::SoundDoc::from_yaml("distance: [30, 2]\n").is_err());
+}
+
 /// A sidecar's mouth keys are the added sound's curve, at its length.
 #[test]
 fn an_added_sound_is_voiced_by_its_mouth_keys() {

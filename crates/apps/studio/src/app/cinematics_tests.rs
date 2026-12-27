@@ -1194,27 +1194,46 @@ fn a_skim_shows_a_tick_and_leaves_the_playhead() {
     assert_eq!(app.cinematics.skim, None);
 }
 
-/// `cinematic.view` sets the timeline's zoom and pan as the panel does; a
-/// pan before the panel has fitted the view needs a zoom, and the panel's
-/// clamp holds `"end"` to the cutscene.
+/// `cinematic.view` sets what the timeline has in sight, its range, its snap
+/// and Studio's speed, each by itself.
 #[test]
-fn the_timeline_view_pans_to_either_end_for_an_agent() {
+fn the_timeline_shows_a_part_or_all_of_it_for_an_agent() {
     let t = Temp::new("cinematics-view");
     let mut app = open(cutscene_source(&t.0, true), &t);
     let mut api = Api::new();
     call(&mut api, &mut app, m::CINEMATIC_SCRUB, json!({"name": "intro", "tick": 0}));
-    let e = api.call(&mut app, m::CINEMATIC_VIEW, json!({"pan": "end"})).unwrap_err();
-    assert_eq!(e.code, code::REFUSED, "{}", e.message);
-    let v = call(&mut api, &mut app, m::CINEMATIC_VIEW, json!({"zoom": 4.0, "pan": "end"}));
-    assert_eq!((v["zoom"].as_f64(), v["pan"].as_f64(), v["ticks"].as_u64()), (Some(4.0), Some(120.0), Some(120)));
-    // The panel's next frame, 200 points wide, puts the last tick at the right edge.
-    let held = app.cinematics.view.clamped(120, 200.0);
-    assert_eq!(held.pan, 70.0);
-    let v = call(&mut api, &mut app, m::CINEMATIC_VIEW, json!({"pan": "start"}));
-    assert_eq!(v["pan"].as_f64(), Some(0.0));
-    let e = api.call(&mut app, m::CINEMATIC_VIEW, json!({"zoom": -1})).unwrap_err();
-    assert_eq!(e.code, code::INVALID_PARAMS);
-    assert_eq!(call(&mut api, &mut app, m::CINEMATIC_VIEW, json!({"zoom": 99.0}))["zoom"].as_f64(), Some(40.0));
+    let v = call(&mut api, &mut app, m::CINEMATIC_VIEW, json!({}));
+    assert_eq!((v["from"].as_f64(), v["to"].as_f64(), v["all"].as_bool()), (Some(0.0), Some(120.0), Some(true)));
+    let v = call(&mut api, &mut app, m::CINEMATIC_VIEW, json!({"from": 30, "to": 60, "range": [90, 30], "snap": false, "speed": 0.5, "guides": true}));
+    assert_eq!(app.cinematics.view.sight, Some([30.0, 60.0]));
+    assert_eq!((v["range"].clone(), v["snap"].as_bool(), v["speed"].as_f64()), (json!([30, 90]), Some(false), Some(0.5)));
+    assert_eq!((v["guides"].as_bool(), v["curves"].as_bool()), (Some(true), Some(false)));
+    for bad in [json!({"from": 60, "to": 60}), json!({"speed": 0}), json!({"range": [400, 500]}), json!({"to": -1})] {
+        let e = api.call(&mut app, m::CINEMATIC_VIEW, bad.clone()).unwrap_err();
+        assert_eq!(e.code, code::INVALID_PARAMS, "{bad}: {}", e.message);
+    }
+    assert_eq!(app.cinematics.view.sight, Some([30.0, 60.0]), "a refused call changes nothing");
+    let v = call(&mut api, &mut app, m::CINEMATIC_VIEW, json!({"all": true, "range": null}));
+    assert_eq!((v["all"].as_bool(), v["range"].is_null()), (Some(true), true));
+}
+
+/// At half speed play covers half the ticks, and a change of speed goes on
+/// from where play is.
+#[test]
+fn play_runs_at_the_speed_it_is_given() {
+    let t = Temp::new("cinematics-speed");
+    let mut app = open(cutscene_source(&t.0, true), &t);
+    assert!(app.cinematic_scrub(0).is_ok());
+    app.cinematic_speed(0.5);
+    assert!(app.cinematic_preview(true).is_ok());
+    let (started, _) = app.cinematics.preview.unwrap();
+    app.cinematic_preview_tick(started + std::time::Duration::from_secs(1));
+    assert_eq!(app.cinematics.playhead, 15);
+    app.cinematic_speed(2.0);
+    let (started, from) = app.cinematics.preview.unwrap();
+    assert_eq!(from, 15);
+    app.cinematic_preview_tick(started + std::time::Duration::from_secs(1));
+    assert_eq!(app.cinematics.playhead, 75);
 }
 
 /// A skim is Studio's alone until **Skim the game** is on: off (the
@@ -1299,18 +1318,20 @@ fn markers_are_added_moved_renamed_and_removed() {
 }
 
 #[test]
-fn the_stage_steps_out_and_lists_the_camera_setups() {
+fn the_stage_shows_the_shot_or_the_level_and_lists_the_cameras() {
     let t = Temp::new("cinematics-stage");
     let mut app = open(cutscene_source(&t.0, true), &t);
     let mut api = Api::new();
     call(&mut api, &mut app, m::CINEMATIC_SCRUB, json!({"name": "intro", "tick": 0}));
     let v = call(&mut api, &mut app, m::CINEMATIC_STAGE, json!({}));
-    assert_eq!((v["step_out"].as_bool(), v["time"].as_str()), (Some(false), Some("timecode")));
+    assert_eq!((v["see"].as_str(), v["steer"].as_bool(), v["time"].as_str()), (Some("shot"), Some(true), Some("seconds")));
     assert_eq!(v["setups"][0]["point"], "cam_a");
     assert_eq!(v["active"], 0);
-    let v = call(&mut api, &mut app, m::CINEMATIC_STAGE, json!({"step_out": true, "time": "frames"}));
-    assert_eq!((v["step_out"].as_bool(), v["time"].as_str()), (Some(true), Some("frames")));
-    assert!(app.cinematics.step_out);
+    let v = call(&mut api, &mut app, m::CINEMATIC_STAGE, json!({"see": "level", "steer": false, "time": "frames"}));
+    assert_eq!((v["see"].as_str(), v["steer"].as_bool(), v["time"].as_str()), (Some("level"), Some(false), Some("frames")));
+    assert_eq!(app.cinematics.see, See::Level);
+    let e = api.call(&mut app, m::CINEMATIC_STAGE, json!({"see": "nothing"})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS);
     assert_eq!(app.cinematics.view.time, timeline::TimeDisplay::Frames);
     let e = api.call(&mut app, m::CINEMATIC_STAGE, json!({"time": "beats"})).unwrap_err();
     assert_eq!(e.code, code::INVALID_PARAMS);

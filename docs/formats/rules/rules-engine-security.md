@@ -67,7 +67,10 @@ Tooling:
   - `h2 rules run <file.rules> --scenario <scenario.json> [--trace]`
     steps the script over a scenario on the fake game, printing the calls
     made each tick (with `--trace`, each event and call), the final
-    scores and the result; a script error exits 1.
+    scores and the result. A scenario's `expect` (`rules::expect`) says
+    what the scores, the teams' scores, the number of calls and the
+    round's end must be; each miss prints as `FAIL file:line: ...`, the
+    line of the handler behind it. A miss or a script error exits 1.
   - `h2 rules sim <file.rules> [--players N] [--teams N] [--seed S]
     [--matches N] [--length SECONDS] [--score-limit N] [--json]
     [-o <scenario.json>]` plays generated matches (`rules::sim`,

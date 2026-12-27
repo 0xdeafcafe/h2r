@@ -47,7 +47,7 @@ use ::rules::ir::{Ir, Op, TagGroup};
 use ::rules::labels::ANNOUNCER;
 use ::rules::show::{self as cue, Audience, Cue, PlacedCue, SoundCue, To};
 use ::rules::vm::{Arg, Call as VmCall};
-use agent::sim::calls::addr;
+use agent::sim::calls::{addr, placed};
 use guest_layout::entry::{Cx, EntryError, GuestCall};
 use guest_layout::{DatumHandle, GuestMemory, MemFault, points};
 
@@ -60,7 +60,7 @@ pub type Resolver = Box<dyn Fn(TagGroup, &str) -> Option<u32> + Send + Sync>;
 
 pub const GUEST_CALLS: &[u32] = &[
     addr::SOUND_START_AT_MARKER,
-    PACK_DIRECTION,
+    placed::PACK_DIRECTION,
     points::COLLISION_LOCATION.base,
     points::SOUND_START_AT_POINT.base,
     LOOP_START,
@@ -73,14 +73,6 @@ pub const GUEST_CALLS: &[u32] = &[
 const LOOP_START: u32 = 0x0018_a430;
 /// Stops the looping sound of the tag in EDI.
 const LOOP_STOP: u32 = 0x0018_a4d0;
-
-/// Packs a direction vector (EAX its address) into the word a sound's
-/// record holds.
-const PACK_DIRECTION: u32 = 0x0018_8dd0;
-/// Pointers to the direction and the velocity the game gives a sound that
-/// has none of its own, as a breaking pane's start reads them.
-const NO_DIRECTION: u32 = 0x0046_87a8;
-const NO_VELOCITY: u32 = 0x0046_87a4;
 
 static RESOLVER: Mutex<Option<Resolver>> = Mutex::new(None);
 
@@ -329,58 +321,8 @@ fn plan_placed(ir: &Ir, placed: Vec<([i32; 3], String)>) -> (Vec<Cue>, Vec<Call>
 /// game starts none for a place nobody on this machine can hear, which is no
 /// error.
 pub async fn play_placed(cx: &Cx, at: [i32; 3], path: &str) -> anyhow::Result<()> {
-    // The point, its packed direction, a velocity and the point's place in
-    // the structure BSP (a leaf, then a cluster and BSP), below the tick's
-    // frame and above every callee's.
-    const RECORD: u32 = 0x24;
-    const DIRECTION: u32 = 0x0c;
-    const LOCATION: u32 = 0x1c;
     let sound = resolve(TagGroup::Sound, path)?;
-    let record = cx
-        .entry()
-        .esp
-        .checked_sub(RECORD)
-        .ok_or_else(|| anyhow::anyhow!("no stack space for a placed sound"))?;
-    let (direction, velocity) = cx
-        .read(|m| {
-            let still = m.u32(NO_VELOCITY)?;
-            let velocity = [m.u32(still)?, m.u32(still + 4)?, m.u32(still + 8)?];
-            Ok::<_, MemFault>((m.u32(NO_DIRECTION)?, velocity))
-        })
-        .map_err(guest)?;
-    let packed = cx
-        .call(GuestCall::new(PACK_DIRECTION).eax(direction).reserve(RECORD))
-        .await
-        .map_err(guest)?
-        .eax;
-    cx.write(|m| {
-        for (k, v) in at.into_iter().enumerate() {
-            m.set_f32(record + 4 * k as u32, super::objects::from_fixed(v))?;
-        }
-        m.set_u32(record + DIRECTION, packed)?;
-        for (k, v) in velocity.into_iter().enumerate() {
-            m.set_u32(record + DIRECTION + 4 + 4 * k as u32, v)?;
-        }
-        Ok::<_, MemFault>(())
-    })
-    .map_err(guest)?;
-    cx.call(
-        GuestCall::new(points::COLLISION_LOCATION.base)
-            .edx(record)
-            .esi(record + LOCATION)
-            .reserve(RECORD),
-    )
-    .await
-    .map_err(guest)?;
-    cx.call(
-        GuestCall::new(points::SOUND_START_AT_POINT.base)
-            .edx(record)
-            .xmm0(u128::from(1.0f32.to_bits()))
-            .args([sound])
-            .reserve(RECORD),
-    )
-    .await
-    .map_err(guest)?;
+    placed::start_at_point(cx, sound, at.map(super::objects::from_fixed)).await.map_err(guest)?;
     Ok(())
 }
 
@@ -512,6 +454,7 @@ pub static SERIAL: Mutex<()> = Mutex::new(());
 mod tests {
     use super::*;
     use ::rules::caps;
+    use agent::sim::calls::placed::{NO_DIRECTION, NO_VELOCITY, PACK_DIRECTION};
     use map::build::{Block, TagPayload, TagSet};
     use map::FourCC;
 

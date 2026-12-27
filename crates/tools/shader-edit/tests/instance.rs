@@ -2,8 +2,8 @@
 
 use map::FourCC;
 use shader_edit::instance::{
-    Driver, Edit, NodeId, Part, PassAt, Plain, SHAD, SPAS, STEM, ShaderTag, Slot, SlotKind, SlotValue,
-    Template, Wire, choices,
+    Driver, Edit, NodeId, Part, PassAt, Plain, SHAD, SPAS, STEM, ShaderTag, Slot, SlotKind,
+    SlotValue, Template, Wire, choices,
 };
 use tags::defs::{self, Defs, Record, Str, StructDef, Target, Val};
 use tags::effects::function::{Function, FunctionType};
@@ -69,6 +69,11 @@ const TINT: i64 = 4 << 5 | 10;
 
 /// Two passes, in layers 1 and 3 of four.
 fn stem() -> LooseTag {
+    stem_of("passes\\lit")
+}
+
+/// The same, whose first pass is `lit`.
+fn stem_of(lit: &str) -> LooseTag {
     let binding = |target: i64, lanes: i64, source: i64| {
         row(
             STEM,
@@ -123,7 +128,7 @@ fn stem() -> LooseTag {
             (
                 "passes",
                 Val::Block(vec![
-                    pass("passes\\lit", range(0, 1)),
+                    pass(lit, range(0, 1)),
                     pass("passes\\glow", range(1, 1)),
                 ]),
             ),
@@ -158,6 +163,11 @@ fn stem() -> LooseTag {
 
 /// A pass whose slot 0 is at stage 2 and slot 1 at stage 3.
 fn spas(key: &TagKey) -> Option<LooseTag> {
+    spas_of(key, &[("textures", range(0, 2))])
+}
+
+/// The same, with the fields of its one implementation.
+fn spas_of(key: &TagKey, implementation: &[(&str, Val)]) -> Option<LooseTag> {
     let texture = |slot: i64, stage: i64| {
         row(
             SPAS,
@@ -174,7 +184,7 @@ fn spas(key: &TagKey) -> Option<LooseTag> {
                 Val::Block(vec![row(
                     SPAS,
                     "postprocess.implementations",
-                    &[("textures", range(0, 2))],
+                    implementation,
                 )]),
             ),
             (
@@ -626,6 +636,32 @@ fn slots_are_named_and_wired_to_what_reads_them() {
         .unwrap();
     assert_eq!(base.detail, "plate dif");
     assert_eq!(base.fields[0].path, "postprocess[0].bitmaps[0].bitmap");
+}
+
+#[test]
+fn a_slot_is_named_by_what_its_passes_do_with_it() {
+    let shine = "passes\\default_environment_map_tangent_space";
+    let program = "programs\\stencil_env_bumped_tangentspace";
+    let mut read = |key: &TagKey| {
+        let vertex = ("vertex_shader", reference(FourCC(*b"vrtx"), program));
+        spas_of(key, &[("textures", range(0, 2)), vertex])
+    };
+    let template = Template::read(&stem_of(shine), &mut read).expect("a template");
+    let doc = ShaderTag::open(shad(&[]), Some(template)).expect("a shader");
+    let names = doc.names();
+    let of = |kind, index| names.of(Slot::new(kind, index)).expect("a slot");
+    // The shader's own name for a picture comes first.
+    assert_eq!(of(SlotKind::Bitmap, 0).name, "Base map");
+    assert_eq!(of(SlotKind::Bitmap, 1).name, "Reflection map");
+    // Numbers that are a colour say so.
+    let tint = of(SlotKind::Vector, 1);
+    assert_eq!(tint.name, "Reflection tint, head on");
+    assert!(tint.known && tint.colour && tint.lanes.is_empty());
+    // What no table knows keeps its number.
+    let other = of(SlotKind::Vector, 0);
+    assert_eq!(other.name, "Vector 0");
+    assert!(!other.known && other.lanes.is_empty());
+    assert_eq!(doc.name(Slot::new(SlotKind::Vector, 1)), tint.name);
 }
 
 #[test]

@@ -116,16 +116,12 @@ pub struct Mixdown {
     pub clipped: usize,
 }
 
-/// The mix from its start up to `to`, silence where it has ended.
-fn play(
-    project: &Project,
-    pool: &Pool,
-    to: impl FnOnce(&Mixer) -> u64,
-) -> Result<Vec<f32>, String> {
-    let mut mixer = Mixer::new(project, pool)?;
+/// The mix of a fresh `mixer` from its start up to `to`, silence where it
+/// has ended.
+fn play(mut mixer: Mixer, to: impl FnOnce(&Mixer) -> u64) -> Vec<f32> {
     let mut mix = vec![0.0; to(&mixer) as usize * BUS];
     mixer.render(&mut mix);
-    Ok(mix)
+    mix
 }
 
 /// All of `project`, tails and all, or the part of it from `range.0` up to
@@ -137,13 +133,28 @@ pub fn mixdown(
     output: &Output,
 ) -> Result<Mixdown, String> {
     output.check()?;
+    mixed(Mixer::new(project, pool)?, range, output)
+}
+
+/// [`mixdown`] of the project `mixer` plays, which goes on as it was. What
+/// it has worked out already is not worked out again.
+pub fn mixdown_of(mixer: &Mixer, range: Option<(u64, u64)>, output: &Output) -> Result<Mixdown, String> {
+    output.check()?;
+    let mut fresh = mixer.clone();
+    fresh.work(|| true)?;
+    fresh.seek(0)?;
+    mixed(fresh, range, output)
+}
+
+fn mixed(mixer: Mixer, range: Option<(u64, u64)>, output: &Output) -> Result<Mixdown, String> {
+    let rate = mixer.project().rate;
     // Played from the start whatever the range, so a part of a mix is the
     // same as that part of the whole.
-    let mut mix = play(project, pool, |m| range.map_or(m.frames(), |(_, to)| to))?;
+    let mut mix = play(mixer, |m| range.map_or(m.frames(), |(_, to)| to));
     if let Some((from, _)) = range {
         mix.drain(..(from as usize * BUS).min(mix.len()));
     }
-    let samples = output.conform(mix, project.rate);
+    let samples = output.conform(mix, rate);
     if samples.is_empty() {
         return Err("there is nothing to mix down".into());
     }
@@ -186,7 +197,7 @@ pub fn loop_parts(
     if !(0.0..=10_000.0).contains(&seam_ms) {
         return Err(format!("seam_ms: {seam_ms} is not from 0 to 10000"));
     }
-    let mix = play(project, pool, |m| m.frames().max(points.to))?;
+    let mix = play(Mixer::new(project, pool)?, |m| m.frames().max(points.to));
     let ch = usize::from(output.channels);
     let mut all = output.conform(mix, project.rate);
 

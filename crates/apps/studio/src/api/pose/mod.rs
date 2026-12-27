@@ -36,7 +36,7 @@ const GET: MethodDef = def(
     m::POSE_GET,
     "The pose on the page: each bone's local rotation ([x,y,z,w] and `angles` [yaw,pitch,roll] degrees), translation, whether each is posed (keyed) or at the model's rest, its depth, its opposite on the other side, and its posed model-space matrix; the selected bone, the mouth (its weight, what drives it: talk, jaw or none, and the sound it was read from), undo and redo (`undo_step` names the step, as Edit > Undo does), the page's panels and tool (as pose.panel answers), the stage's view, and what drew the stage last (`stage.quality` game or preview, null before the page drew it; `gaps` the parts not as in the game; `why` the preview's reason)",
     "{}",
-    r#"{"character":"{tag,name,group,graph,bones}","bones":"[{index,name,parent,depth,opposite,posed:{rotation,translation},rotation,angles,translation,world}]","selected":"integer|null","mouth":"{weight,drive,talk,sound,at_ms,ticks,byte}","can_undo":"boolean","can_redo":"boolean","undo_step":"string|null","panels":"{left,right,right_folded,drawer,picker,tool,space,bones_hidden}","view":"{yaw,pitch,zoom,background,light} (background as pose.background answers)","stage":"{quality,gaps,why}","notes":"[string]"}"#,
+    r#"{"character":"{tag,name,group,graph,bones}","bones":"[{index,name,parent,depth,opposite,posed:{rotation,translation},rotation,angles,translation,world}]","selected":"integer|null","mouth":"{weight,drive,talk,sound,at_ms,ticks,byte}","can_undo":"boolean","can_redo":"boolean","undo_step":"string|null","panels":"{show,picker,tool,space,bones_hidden}","view":"{yaw,pitch,zoom,background,light} (background as pose.background answers)","stage":"{quality,gaps,why}","notes":"[string]"}"#,
     "{}",
 );
 const SET: MethodDef = def(
@@ -87,6 +87,27 @@ const PRESET_APPLY: MethodDef = def(
     r#"{"name":"string"}"#,
     r#"{"bones":"integer","missing":"[string]"}"#,
     r#"{"name":"wave"}"#,
+);
+const PRESET_DELETE: MethodDef = def(
+    m::POSE_PRESET_DELETE,
+    "Forget the saved pose `name` (any case). REFUSED with none of that name. The file is written at once, and it is no undo step",
+    r#"{"name":"string"}"#,
+    r#"{"deleted":"string"}"#,
+    r#"{"name":"wave"}"#,
+);
+const CLIPS: MethodDef = def(
+    m::POSE_CLIPS,
+    "The clips whose first frame the character can stand as: the base clips of its graph and of those it inherits from. `query` keeps the names that hold its words",
+    r#"{"query?":"string"}"#,
+    r#"{"clips":"[{name,frames,graph,inherited}]"}"#,
+    "{}",
+);
+const CLIP_APPLY: MethodDef = def(
+    m::POSE_CLIP_APPLY,
+    "Stand as clip `name` (one of pose.clips) does in its first frame: every bone back to rest, then each bone the clip holds; one undo step",
+    r#"{"name":"string"}"#,
+    r#"{"bones":"integer"}"#,
+    r#"{"name":"combat:idle"}"#,
 );
 const MOUTH: MethodDef = def(
     m::POSE_MOUTH,
@@ -143,6 +164,9 @@ impl Provider for PoseApi {
             PRESETS,
             PRESET_SAVE,
             PRESET_APPLY,
+            PRESET_DELETE,
+            CLIPS,
+            CLIP_APPLY,
             animation::SAVE,
             MOUTH,
             brow::BROW,
@@ -163,6 +187,9 @@ impl Provider for PoseApi {
             m::POSE_PRESETS => presets(app),
             m::POSE_PRESET_SAVE => preset_save(app, &p),
             m::POSE_PRESET_APPLY => preset_apply(app, &p),
+            m::POSE_PRESET_DELETE => preset_delete(app, &p),
+            m::POSE_CLIPS => clips(app, &p),
+            m::POSE_CLIP_APPLY => clip_apply(app, &p),
             m::POSE_ANIMATION_SAVE => animation::save(app, &p),
             m::POSE_MOUTH => mouth(app, &p),
             m::POSE_BROW => brow::brow(app, &p),
@@ -391,6 +418,26 @@ fn preset_save(app: &mut App, p: &P) -> Reply {
 fn preset_apply(app: &mut App, p: &P) -> Reply {
     let (bones, missing) = app.pose_preset_apply(p.str("name")?).map_err(refused)?;
     Ok(json!({"bones": bones, "missing": missing}))
+}
+
+fn preset_delete(app: &mut App, p: &P) -> Reply {
+    let name = p.str("name")?;
+    app.pose_preset_delete(name).map_err(refused)?;
+    Ok(json!({"deleted": name}))
+}
+
+fn clips(app: &mut App, p: &P) -> Reply {
+    let query = p.get("query").and_then(Value::as_str).unwrap_or_default().to_lowercase();
+    let words: Vec<&str> = query.split_whitespace().collect();
+    let clips = app.pose_clips().map_err(refused)?;
+    let fits = clips.iter().filter(|c| words.iter().all(|w| c.name.to_lowercase().contains(w)));
+    let rows: Vec<Value> = fits.map(|c| json!({"name": c.name, "frames": c.frames, "graph": c.graph_name, "inherited": c.inherited})).collect();
+    Ok(json!({"clips": rows}))
+}
+
+fn clip_apply(app: &mut App, p: &P) -> Reply {
+    let bones = app.pose_from_clip(p.str("name")?).map_err(refused)?;
+    Ok(json!({"bones": bones}))
 }
 
 fn mouth(app: &mut App, p: &P) -> Reply {

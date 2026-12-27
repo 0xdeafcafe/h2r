@@ -6,7 +6,7 @@
 //! [`Panel::draw`] only lays it out and turns a click into a call on the
 //! run's `Handle` or `director.rate`'s own function.
 
-use dear_imgui_rs::{TableColumnFlags, TableColumnWidth, Ui, WindowFlags};
+use dear_imgui_rs::Ui;
 use serde_json::{Value, json};
 
 use crate::app::App;
@@ -16,8 +16,17 @@ use crate::director::obs::{Obs, PlayerObs, ZoneObs};
 use crate::director::run::{Mode, Snapshot, StartOpts, State};
 use crate::director::trace::{self, Feel};
 use crate::theme;
-use crate::ui::controls;
+use crate::ui::kit::button::{self, Button};
+use crate::ui::kit::feedback::{self, Level};
+use crate::ui::kit::field::Combo;
+use crate::ui::kit::row::{self, Column};
+use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::touch::{end_at, fill, scroll, tight};
+use crate::ui::kit::words::paragraph;
+use crate::ui::kit::{form, pane};
 
+const AGENT_W: f32 = 120.0;
 /// Seconds of the pace line.
 const PACE_SPAN: f32 = 120.0;
 /// Decisions listed.
@@ -447,6 +456,11 @@ impl Model {
         ))
     }
 
+    /// Nothing was read of a run and nothing decided.
+    fn nothing_yet(&self) -> bool {
+        self.obs.is_none() && self.decisions.is_empty()
+    }
+
     pub fn zones(&self) -> &[ZoneObs] {
         self.obs.as_ref().map_or(&[], |o| o.zones.as_slice())
     }
@@ -492,6 +506,15 @@ impl Source {
         }
     }
 
+    /// What starting it does.
+    fn does(self) -> &'static str {
+        match self {
+            Source::Watch => "Follows the run and changes nothing",
+            Source::Policy => "The plan's rules nudge the run",
+            Source::Rush => "An agent directs the run, through Rush",
+        }
+    }
+
     fn mode(self) -> Mode {
         match self {
             Source::Watch => Mode::Off,
@@ -532,8 +555,12 @@ pub(super) struct Panel {
     /// The agent picked when both are signed in (an index into
     /// [`AccountView::agents`]).
     agent: usize,
-    /// **Sign in** was pressed: the Console shows its Agent tab.
+    /// **Sign in** was pressed: the Chat comes in front.
     sign_in: bool,
+    /// The parts folded, in their order.
+    shut: [bool; 7],
+    /// The column the zones are sorted by, and whether from the top down.
+    sorted: Option<(usize, bool)>,
 }
 
 fn runs_dir(app: &App) -> std::path::PathBuf {
@@ -573,77 +600,100 @@ fn incursion_off(m: &Model, blockout: bool) -> Option<&'static str> {
     m.account.off().or_else(|| (!m.account.codex).then_some("Sign in to Codex in Rush"))
 }
 
-fn incursion(ui: &Ui, status: &Value, off: Option<&str>) -> Option<Intent> {
-    theme::group_header(ui, "Incursion · Manual Rush pilot");
+/// Buttons side by side, on another line where `w` ends. The one pressed.
+fn buttons(ui: &Ui, w: f32, all: &[Button<'_>]) -> Option<usize> {
+    let [x, y] = ui.cursor_screen_pos();
+    let mut at = [x, y];
+    let mut hit = None;
+    for (n, button) in all.iter().enumerate() {
+        let wide = button.natural(ui);
+        if at[0] > x && at[0] + wide > x + w {
+            at = [x, at[1] + size::BUTTON + space::ICON];
+        }
+        ui.set_cursor_screen_pos(at);
+        if button.show(ui) {
+            hit = Some(n);
+        }
+        at[0] += wide + space::ICON;
+    }
+    end_at(ui, [x, at[1] + size::BUTTON + space::ICON]);
+    hit
+}
+
+fn says(ui: &Ui, w: f32, words: &str) {
+    paragraph(ui, words, t::TEXT, w);
+}
+
+fn quiet(ui: &Ui, w: f32, words: &str) {
+    paragraph(ui, words, t::DIM, w);
+}
+
+fn wrong(ui: &Ui, w: f32, words: Option<&str>) {
+    if let Some(words) = words {
+        feedback::explain(ui, Level::Error, words, w);
+    }
+}
+
+fn incursion(ui: &Ui, status: &Value, off: Option<&str>, w: f32) -> Option<Intent> {
     let state = status["state"].as_str().unwrap_or("idle");
     let mut intent = None;
     if matches!(state, "starting" | "observing" | "playing" | "stopping") {
-        if controls::action_off(ui, "Stop Incursion", "incursion-stop",
-            (state == "stopping").then_some("Closing the run")) {
+        let closing = (state == "stopping").then_some("The run is closing");
+        if buttons(ui, w, &[Button::new("incursion-stop", "Stop", "Ends the pilot's run").off(closing)]).is_some() {
             intent = Some(Intent::Incursion(json!({"action":"stop"})));
         }
     } else {
-        ui.text_wrapped("The game starts its own neural Director automatically. You can play Incursion without pairing or starting anything here.");
-        ui.text_wrapped("For a separate test, pair a fresh Incursion pad. Both options use Codex through Rush. Observe leaves the game unchanged.");
-        controls::action_group(ui, |row| {
-            for (label, id, observe) in [("Start Rush pilot", "incursion-start", false), ("Observe", "incursion-watch", true)] {
-                if row.action_off(label, id, off) {
-                    intent = Some(Intent::Incursion(json!({"action":"start","source":"rush","observe_only":observe})));
-                }
-            }
-        });
+        quiet(ui, w, "The game starts its own Director: Incursion plays without anything here. This is a separate test on a fresh Incursion pad, with Codex through Rush.");
+        let start = Button::new("incursion-start", "Start", "Lets Codex direct the run").off(off);
+        let watch = Button::new("incursion-watch", "Only watch", "Follows the run and changes nothing in the game").off(off);
+        if let Some(n) = buttons(ui, w, &[start, watch]) {
+            intent = Some(Intent::Incursion(json!({"action":"start","source":"rush","observe_only":n == 1})));
+        }
     }
     if state != "idle" {
         let source = status["source"].as_str().unwrap_or("unknown");
         let session = status["session"].as_str().unwrap_or("no session");
-        ui.text_disabled(format!("{state} · {source} · {session}"));
+        quiet(ui, w, &format!("{state} · {source} · {session}"));
         if let Some(revision) = status["revision"].as_u64() {
             let place = status["place"].as_str().or_else(|| status["place"]["kind"].as_str()).unwrap_or("Incursion");
-            ui.text_wrapped(format!("{place} · revision {revision}"));
+            says(ui, w, &format!("{place} · revision {revision}"));
         }
         if let Some(reason) = status["recent"].as_array().and_then(|r| r.last()).and_then(|d| d["reason"].as_str()) {
-            ui.text_wrapped(reason);
+            says(ui, w, reason);
         }
         for name in ["error", "brain_error", "trace_error"] {
-            if let Some(error) = status[name].as_str() {
-                ui.text_colored(theme::ERROR, error);
-            }
+            wrong(ui, w, status[name].as_str());
         }
     }
     intent
 }
 
-fn falls_road(ui: &Ui, status: &Value, paired: bool, live: bool) -> Option<Intent> {
-    theme::group_header(ui, "Incursion · Falls Road blockout");
+fn falls_road(ui: &Ui, status: &Value, paired: bool, live: bool, w: f32) -> Option<Intent> {
     let state = status["state"].as_str().unwrap_or("idle");
     let active = matches!(state, "building" | "driving");
-    let (label, action, off) = if active {
-        ("Stop Falls Road", "stop", None)
-    } else if live {
-        ("Start Falls Road", "start", Some("Stop Incursion before starting Falls Road"))
-    } else {
-        ("Start Falls Road", "start", (!paired).then_some("Pair with a game on Incursion first"))
-    };
-    let clicked = controls::action_off(ui, label, "director-expedition", off);
     if state == "idle" {
-        ui.text_wrapped("Drive all five places with placeholder scenery and no combat. Pair with Incursion and start on the pad.");
+        quiet(ui, w, "Drive all five places with placeholder scenery and no combat. It starts on the Incursion pad.");
+    }
+    let (button, action) = if active {
+        (Button::new("director-expedition", "Stop", "Takes the places out of the game"), "stop")
     } else {
-        ui.text_disabled(format!(
-            "{} · {} patches · {} instances",
-            state, status["patches"], status["instances"]
-        ));
+        let off = if live { Some("Stop the Incursion pilot first") } else { (!paired).then_some("Pair with a game on Incursion first") };
+        (Button::new("director-expedition", "Start", "Builds the places in the paired game").off(off), "start")
+    };
+    let clicked = buttons(ui, w, &[button]).is_some();
+    if state != "idle" {
+        quiet(ui, w, &format!("{state} · {} patches · {} instances", status["patches"], status["instances"]));
         if active && let Some(order) = order_line(&status["journey"]) {
-            ui.text_wrapped(order);
+            says(ui, w, &order);
         }
-        if let Some(error) = status["error"].as_str() {
-            ui.text_colored(theme::ERROR, error);
-        }
+        wrong(ui, w, status["error"].as_str());
     }
     clicked.then_some(Intent::Expedition(action))
 }
 
 impl Panel {
-    pub fn draw(&mut self, ui: &Ui, app: &mut App) {
+    /// Draw the view over `[w, h]`.
+    pub fn draw(&mut self, ui: &Ui, app: &mut App, room: [f32; 2]) {
         let paired = app
             .pairing
             .published
@@ -658,18 +708,28 @@ impl Panel {
         let expedition = app.expedition.status();
         let live = app.incursion.status();
         let blockout = matches!(expedition["state"].as_str(), Some("building" | "driving"));
+        let running = app.incursion.running();
         let mut intent = None;
-        theme::panel_pane(ui, "##console-director", 0.0, WindowFlags::empty(), || {
-            let adaptive = incursion(ui, &live, incursion_off(&model, blockout));
-            if let Some(note) = &self.incursion_note {
-                ui.text_colored(theme::ERROR, note);
+        scroll(ui, "##director", room, || {
+            let w = ui.content_region_avail()[0];
+            if self.band(ui, 0, "director-firefight", "Firefight", &model.header()) {
+                pane::inset(ui, w, |w| intent = self.firefight(ui, &model, w));
+                self.run(ui, &model, w);
             }
-            let drive = falls_road(ui, &expedition, paired, app.incursion.running());
-            if let Some(note) = &self.expedition_note {
-                ui.text_colored(theme::ERROR, note);
+            if self.band(ui, 1, "director-pilot", "Incursion, a test run", "") {
+                pane::inset(ui, w, |w| {
+                    let hit = incursion(ui, &live, incursion_off(&model, blockout), w);
+                    wrong(ui, w, self.incursion_note.as_deref());
+                    intent = hit.or(intent.take());
+                });
             }
-            theme::group_header(ui, "Firefight");
-            intent = self.body(ui, &model).or(drive).or(adaptive);
+            if self.band(ui, 2, "director-falls-road", "Incursion, Falls Road", "") {
+                pane::inset(ui, w, |w| {
+                    let hit = falls_road(ui, &expedition, paired, running, w);
+                    wrong(ui, w, self.expedition_note.as_deref());
+                    intent = hit.or(intent.take());
+                });
+            }
         });
         match intent {
             Some(Intent::Incursion(params)) => {
@@ -698,7 +758,7 @@ impl Panel {
     }
 
     /// **Sign in** was pressed since the last call: the Console answers it by
-    /// showing its Agent tab, where Rush's sign-in lives.
+    /// showing the Chat, where Rush's sign-in lives.
     pub fn take_sign_in(&mut self) -> bool {
         std::mem::take(&mut self.sign_in)
     }
@@ -720,132 +780,152 @@ impl Panel {
         };
     }
 
-    fn body(&mut self, ui: &Ui, m: &Model) -> Option<Intent> {
-        let mut intent = None;
-        ui.text(m.header());
-        ui.text_disabled(m.link_line());
-        self.account_row(ui, &m.account, &mut intent);
+    /// A part of the view, the `n`th, under a band that folds it. Whether
+    /// it is open.
+    fn band(&mut self, ui: &Ui, n: usize, id: &str, words: &str, note: &str) -> bool {
+        let mut open = !self.shut[n];
+        form::band(ui, id, words, note, &mut open);
+        self.shut[n] = !open;
+        open
+    }
+
+    /// The run's account, its commands and, once it is over, its rating.
+    fn firefight(&mut self, ui: &Ui, m: &Model, w: f32) -> Option<Intent> {
+        let mut intent = self.account_row(ui, &m.account, w);
+        quiet(ui, w, &m.link_line());
         if let Some(why) = &m.ended {
-            ui.text_colored(theme::WARN, format!("Ended: {why}"));
+            feedback::explain(ui, Level::Warning, &format!("Ended: {why}"), w);
         }
-        if let Some(note) = &self.note {
-            ui.text_colored(theme::ERROR, note);
-        }
+        wrong(ui, w, self.note.as_deref());
 
-        controls::action_group(ui, |row| {
-            for source in Source::ALL {
-                let off = m.start_off(source);
-                if row.action_off(
-                    &format!("Start {}", source.label()),
-                    &format!("director-start-{}", source.label()),
-                    off,
-                ) {
-                    intent = Some(Intent::Start(source));
-                }
-            }
-            let agents = m.account.agents();
-            if m.snap.state == State::Idle && agents.len() > 1 {
-                let labels = ["Codex", "Claude"];
-                if let Some(i) = controls::segmented(ui, &labels, "director-agent", self.agent.min(1)) {
-                    self.agent = i;
-                }
-            }
-            let off = (m.snap.state == State::Idle).then_some("No run is on");
-            if row.action_off("Stop", "director-stop", off) {
-                intent = Some(Intent::Stop);
-            }
-        });
-
-        if m.snap.state == State::Idle {
-            self.rating(ui, m, &mut intent);
-            if m.obs.is_none() && m.decisions.is_empty() {
-                ui.text_disabled(
-                    "Start Watch to follow a run, or Policy to let the plan's rules nudge it.",
-                );
-                return intent;
+        let idle = m.snap.state == State::Idle;
+        if idle && m.account.agents().len() > 1 {
+            let labels = ["Codex", "Claude"];
+            let on = self.agent.min(1);
+            let tip = Tip::new("Agent", "Who directs the run that Director starts");
+            if let Some(i) = Combo::new("director-agent", tip, labels[on], AGENT_W).choose(ui, &labels, on) {
+                self.agent = i;
             }
         }
-
-        theme::group_header(ui, "Pace");
-        ui.text(m.pace_line());
-        pace_line(ui, &m.pace_span());
-
-        theme::group_header(ui, "Players and zones");
-        match m.player_line() {
-            Some(line) => ui.text(line),
-            None => ui.text_disabled("No player read yet"),
+        let ids = Source::ALL.map(|s| format!("director-start-{}", s.label()));
+        let mut all: Vec<Button<'_>> = Source::ALL.iter().zip(&ids).map(|(s, id)| Button::new(id, s.label(), s.does()).off(m.start_off(*s))).collect();
+        all.push(Button::new("director-stop", "Stop", "Ends the run").off(idle.then_some("No run is on")));
+        match buttons(ui, w, &all) {
+            Some(n) if n < Source::ALL.len() => intent = Some(Intent::Start(Source::ALL[n])),
+            Some(_) => intent = Some(Intent::Stop),
+            None => {}
         }
-        zone_table(ui, m.zones());
-
-        theme::group_header(ui, "Decisions");
-        decision_table(ui, &m.decisions);
-
-        theme::group_header(ui, "Meter");
-        let meter = &m.meter;
-        let colour = if meter.out_of_turns() {
-            theme::ERROR
-        } else {
-            theme::TEXT
-        };
-        ui.text_colored(colour, meter.turns_line());
-        if let Some(line) = meter.out_of_turns_line() {
-            ui.text_colored(theme::ERROR, line);
+        if idle {
+            intent = self.rating(ui, m, w).or(intent);
+            if m.nothing_yet() {
+                quiet(ui, w, "Watch follows a run. Policy lets the plan's rules nudge it.");
+            }
         }
-        if let Some(line) = meter.slow_line() {
-            ui.text_colored(theme::WARN, line);
-        }
-        ui.text_disabled(meter.acts_line());
-        ui.text_disabled(meter.pushes_line());
-        ui.text_disabled(meter.latency_line());
-        ui.text_disabled(meter.cadence_line());
         intent
     }
 
-    /// The account row, by state. It draws no card of its own and runs no
-    /// `rush`: the check runs on a thread (`Handle::check_account`).
-    fn account_row(&mut self, ui: &Ui, a: &AccountView, intent: &mut Option<Intent>) {
-        let colour = match a.state {
-            AccountState::Ready => theme::DIM,
-            AccountState::Checking => theme::DIM,
-            _ => theme::WARN,
-        };
-        ui.text_colored(colour, a.line());
-        match a.state {
-            AccountState::NoRush => {
-                ui.text_link_open_url("Install Rush", INSTALL_URL);
-                ui.same_line();
-                ui.text_disabled("or brew install 0xdeafcafe/tap/rush");
-            }
-            AccountState::SignedOut if controls::ghost(ui, "Sign in", "director-sign-in") => {
-                *intent = Some(Intent::SignIn);
-            }
-            _ => {}
+    /// What the run did: its pace, who plays, what was decided and what it
+    /// cost in calls.
+    fn run(&mut self, ui: &Ui, m: &Model, w: f32) {
+        if m.snap.state == State::Idle && m.nothing_yet() {
+            return;
+        }
+        if self.band(ui, 3, "director-pace", "Pace", &m.pace_line()) {
+            pane::inset(ui, w, |w| pace_line(ui, &m.pace_span(), w));
+        }
+        if self.band(ui, 4, "director-players", "Players and zones", "") {
+            pane::inset(ui, w, |w| match m.player_line() {
+                Some(line) => says(ui, w, &line),
+                None => quiet(ui, w, "No player read yet"),
+            });
+            self.zones(ui, m.zones());
+        }
+        if self.band(ui, 5, "director-decisions", "Decisions", "") {
+            pane::inset(ui, w, |w| decisions(ui, &m.decisions, w));
+        }
+        if self.band(ui, 6, "director-meter", "Calls", "") {
+            pane::inset(ui, w, |w| meter(ui, &m.meter, w));
         }
     }
 
-    fn rating(&mut self, ui: &Ui, m: &Model, intent: &mut Option<Intent>) {
-        let Some(run) = m.rate_target() else { return };
-        theme::group_header(ui, &format!("Rate {run}"));
-        if self.rated.as_deref() == Some(run) {
-            ui.text_disabled("Rated. Rate again to replace it.");
+    /// The account, by state. It runs no `rush`: the check runs on a
+    /// thread (`Handle::check_account`).
+    fn account_row(&self, ui: &Ui, a: &AccountView, w: f32) -> Option<Intent> {
+        match a.state {
+            AccountState::Ready | AccountState::Checking => quiet(ui, w, &a.line()),
+            _ => feedback::explain(ui, Level::Warning, &a.line(), w),
         }
-        let labels: Vec<&str> = FEELS.iter().map(|f| f.0).collect();
-        if let Some(i) = controls::segmented(
-            ui,
-            &labels,
-            "director-feel",
-            self.feel.unwrap_or(usize::MAX),
-        ) {
-            self.feel = Some(i);
-        }
-        controls::action_group(ui, |row| {
-            if row.action_off("Good", "director-good", None) {
-                *intent = Some(Intent::Rate(true));
+        match a.state {
+            AccountState::NoRush => {
+                button::web_link(ui, "director-install", "Install Rush", INSTALL_URL);
+                quiet(ui, w, "or brew install 0xdeafcafe/tap/rush");
+                None
             }
-            if row.action_off("Not good", "director-not-good", None) {
-                *intent = Some(Intent::Rate(false));
+            AccountState::SignedOut => {
+                let sign_in = Button::new("director-sign-in", "Sign in", "Signs in to Claude or Codex, in the Chat");
+                buttons(ui, w, &[sign_in]).map(|_| Intent::SignIn)
+            }
+            _ => None,
+        }
+    }
+
+    fn rating(&mut self, ui: &Ui, m: &Model, w: f32) -> Option<Intent> {
+        let run = m.rate_target()?;
+        says(ui, w, &format!("How was {run}?"));
+        if self.rated.as_deref() == Some(run) {
+            quiet(ui, w, "Rated. Rate it again to replace that");
+        }
+        for (i, (name, _)) in FEELS.iter().enumerate() {
+            if i > 0 {
+                ui.same_line_with_spacing(0.0, space::EDGE);
+            }
+            if button::radio(ui, &format!("director-feel-{i}"), &Tip::new(name, "How hard the run was"), self.feel == Some(i), false, None) {
+                self.feel = Some(i);
+            }
+        }
+        let good = Button::new("director-good", "Good", "Keeps the run as a good one, with how hard it was");
+        let bad = Button::new("director-not-good", "Not good", "Keeps the run as a bad one, with how hard it was");
+        buttons(ui, w, &[good, bad]).map(|n| Intent::Rate(n == 0))
+    }
+
+    /// The zones, by the column pressed.
+    fn zones(&mut self, ui: &Ui, zones: &[ZoneObs]) {
+        if zones.is_empty() {
+            return;
+        }
+        let number = |title| Column { title, width: 0.0, right: true };
+        let columns = [Column { title: "Zone", width: 0.0, right: false }, number("Distance"), number("Reach, s"), number("Actors"), Column { title: "Seen", width: 0.0, right: false }];
+        if let Some(by) = row::table_head(ui, "director-zones", &columns, self.sorted) {
+            self.sorted = Some((by, self.sorted != Some((by, true))));
+        }
+        let mut rows: Vec<&ZoneObs> = zones.iter().collect();
+        if let Some((by, down)) = self.sorted {
+            rows.sort_by(|a, b| {
+                let order = match by {
+                    1 => a.player_wu.total_cmp(&b.player_wu),
+                    2 => a.reach_s.total_cmp(&b.reach_s),
+                    3 => a.actors.cmp(&b.actors),
+                    4 => seen(b).0.cmp(&seen(a).0),
+                    _ => a.id.cmp(&b.id),
+                };
+                if down { order } else { order.reverse() }
+            });
+        }
+        tight(ui, || {
+            for z in rows {
+                let cells = [z.id.to_string(), format!("{:.0}", z.player_wu), format!("{:.0}", z.reach_s), z.actors.to_string(), seen(z).1.to_owned()];
+                row::table_row(ui, &format!("director-zone-{}", z.id), &columns, &cells.each_ref().map(String::as_str), false, false, None);
             }
         });
+    }
+}
+
+/// How much of a zone the player saw, to sort by and in words.
+fn seen(z: &ZoneObs) -> (u8, &'static str) {
+    match (z.looked_30s, z.visited) {
+        (true, _) => (2, "looked"),
+        (_, true) => (1, "visited"),
+        _ => (0, ""),
     }
 }
 
@@ -873,15 +953,12 @@ fn start(app: &mut App, source: Source, agent: Option<&str>) -> Result<(), Strin
 }
 
 /// The pace line over its target, [`PACE_SPAN`] seconds wide.
-fn pace_line(ui: &Ui, points: &[[f32; 3]]) {
-    let width = ui.content_region_avail()[0].max(1.0);
+fn pace_line(ui: &Ui, points: &[[f32; 3]], width: f32) {
     let height = 56.0;
     let [x, y] = ui.cursor_screen_pos();
     ui.dummy([width, height]);
-    let dl = ui.get_window_draw_list();
-    dl.add_rect([x, y], [x + width, y + height], theme::WELL)
-        .filled(true)
-        .build();
+    let dl = theme::paint();
+    fill(&dl, [x, y], [x + width, y + height], t::DOCUMENT);
     let (Some(first), Some(last)) = (points.first(), points.last()) else {
         return;
     };
@@ -893,103 +970,40 @@ fn pace_line(ui: &Ui, points: &[[f32; 3]]) {
             y + height - 3.0 - (height - 6.0) * (v / top),
         ]
     };
-    dl.add_polyline(points.iter().map(|p| at(p[0], p[2])).collect(), theme::DIM)
-        .thickness(1.0)
-        .build();
-    dl.add_polyline(
-        points.iter().map(|p| at(p[0], p[1])).collect(),
-        theme::ACCENT,
-    )
-    .thickness(1.5)
-    .build();
-}
-
-fn zone_table(ui: &Ui, zones: &[ZoneObs]) {
-    if zones.is_empty() {
-        return;
-    }
-    if let Some(_t) = ui.begin_table_with_flags("##director-zones", 5, theme::table_flags()) {
-        ui.table_setup_column(
-            "Zone",
-            TableColumnFlags::NONE,
-            Some(TableColumnWidth::Stretch(1.0)),
-        );
-        for head in ["Distance wu", "Reach s", "Actors", "Seen"] {
-            ui.table_setup_column(
-                head,
-                TableColumnFlags::NONE,
-                Some(TableColumnWidth::Stretch(1.0)),
-            );
-        }
-        theme::table_head(ui, &[1, 2, 3]);
-        for z in zones {
-            ui.table_next_row();
-            ui.table_next_column();
-            ui.text(z.id.to_string());
-            for v in [
-                format!("{:.0}", z.player_wu),
-                format!("{:.0}", z.reach_s),
-                z.actors.to_string(),
-            ] {
-                ui.table_next_column();
-                theme::cell_right(ui, &v);
-            }
-            ui.table_next_column();
-            ui.text(if z.looked_30s {
-                "looked"
-            } else if z.visited {
-                "visited"
-            } else {
-                "-"
-            });
-        }
+    for (n, ink, thick) in [(2, t::DIM, 1.0), (1, t::ACCENT, 1.5)] {
+        dl.add_polyline(points.iter().map(|p| at(p[0], p[n])).collect(), theme::ink(ink)).thickness(thick).build();
     }
 }
 
-fn decision_table(ui: &Ui, rows: &[DecisionView]) {
-    if rows.is_empty() {
-        ui.text_disabled("No decisions yet");
-        return;
+/// Each decision: what it did, what the gate said and why.
+fn decisions(ui: &Ui, all: &[DecisionView], w: f32) {
+    if all.is_empty() {
+        quiet(ui, w, "No decisions yet");
     }
-    if let Some(_t) = ui.begin_table_with_flags("##director-decisions", 4, theme::table_flags()) {
-        ui.table_setup_column(
-            "Verb",
-            TableColumnFlags::NONE,
-            Some(TableColumnWidth::Stretch(1.2)),
-        );
-        ui.table_setup_column(
-            "Verdict",
-            TableColumnFlags::NONE,
-            Some(TableColumnWidth::Stretch(1.0)),
-        );
-        ui.table_setup_column(
-            "Reason",
-            TableColumnFlags::NONE,
-            Some(TableColumnWidth::Stretch(2.0)),
-        );
-        ui.table_setup_column(
-            "Why",
-            TableColumnFlags::NONE,
-            Some(TableColumnWidth::Stretch(3.0)),
-        );
-        theme::table_head(ui, &[]);
-        for r in rows {
-            ui.table_next_row();
-            ui.table_next_column();
-            ui.text(&r.verb);
-            ui.table_next_column();
-            let colour = match r.verdict.split(' ').next() {
-                Some("ok") => theme::OK,
-                Some("refused") => theme::ERROR,
-                Some("stale" | "clipped") => theme::WARN,
-                _ => theme::DIM,
-            };
-            ui.text_colored(colour, &r.verdict);
-            ui.table_next_column();
-            ui.text_disabled(&r.reason);
-            ui.table_next_column();
-            ui.text(&r.why);
+    for d in all {
+        let level = match d.verdict.split(' ').next() {
+            Some("ok") => Level::Done,
+            Some("refused") => Level::Error,
+            Some("stale" | "clipped") => Level::Warning,
+            _ => Level::Info,
+        };
+        let said: Vec<&str> = [d.verdict.as_str(), d.reason.as_str()].into_iter().filter(|s| !s.is_empty()).collect();
+        let mut words = format!("{}: {}", d.verb, said.join(", "));
+        if !d.why.is_empty() {
+            words.push_str(&format!(". {}", d.why));
         }
+        feedback::explain(ui, level, &words, w);
+    }
+}
+
+fn meter(ui: &Ui, meter: &MeterView, w: f32) {
+    says(ui, w, &meter.turns_line());
+    wrong(ui, w, meter.out_of_turns_line());
+    if let Some(line) = meter.slow_line() {
+        feedback::explain(ui, Level::Warning, line, w);
+    }
+    for line in [meter.acts_line(), meter.pushes_line(), meter.latency_line(), meter.cadence_line()] {
+        quiet(ui, w, &line);
     }
 }
 

@@ -565,7 +565,7 @@ fn rig(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut AnimUi, tag: TagId, i
 /// track, which handles it after checking its current selection.
 fn shortcuts(ui: &Ui, st: &mut AnimUi, clip: &mut AnimDoc, cx: &pose::Context, captured: bool) {
     let focused = ui.is_window_focused_with_flags(FocusedFlags::CHILD_WINDOWS);
-    if !super::cinematic_curves::shortcut_allowed(ui, focused, captured, true) {
+    if !super::interact::shortcut_allowed(ui, focused, captured, true) {
         return;
     }
     let node = st.edit.node;

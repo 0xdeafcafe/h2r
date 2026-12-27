@@ -145,6 +145,31 @@ fn pose_presets_save_list_and_apply_by_bone_name() {
     assert!((bone(&got, "arm")["angles"][1].as_f64().unwrap() - 60.0).abs() < 1e-2, "{got}");
     let e = api.call(&mut app, m::POSE_PRESET_APPLY, json!({"name": "no such"})).unwrap_err();
     assert_eq!(e.code, code::REFUSED, "{e}");
+    assert_eq!(call(&mut api, &mut app, m::POSE_PRESET_DELETE, json!({"name": "wave"})), json!({"deleted": "wave"}));
+    assert_eq!(call(&mut api, &mut app, m::POSE_PRESETS, json!({}))["presets"], json!([]));
+    let e = api.call(&mut app, m::POSE_PRESET_DELETE, json!({"name": "wave"})).unwrap_err();
+    assert_eq!(e.code, code::REFUSED, "{e}");
+}
+
+#[test]
+fn pose_panel_asks_for_a_pane_and_sets_the_tools() {
+    let (_t, mut app, mut api) = open("pose-panel");
+    let got = call(&mut api, &mut app, m::POSE_PANEL, json!({"show": "poses", "tool": "move", "space": "world", "bones_hidden": true}));
+    assert_eq!(got, json!({"show": "poses", "picker": false, "tool": "move", "space": "world", "bones_hidden": true}));
+    let e = api.call(&mut app, m::POSE_PANEL, json!({"show": "drawer"})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS, "{e}");
+}
+
+#[test]
+fn a_clips_first_frame_is_a_pose() {
+    let (_t, mut app, mut api) = open("pose-clips");
+    call(&mut api, &mut app, m::POSE_OPEN, json!({"character": BIPED}));
+    let clips = call(&mut api, &mut app, m::POSE_CLIPS, json!({"query": "idle"}));
+    assert_eq!(clips["clips"][0]["name"], "combat:idle", "{clips}");
+    let got = call(&mut api, &mut app, m::POSE_CLIP_APPLY, json!({"name": "combat:idle"}));
+    assert!(got["bones"].as_u64().unwrap() > 0, "{got}");
+    let e = api.call(&mut app, m::POSE_CLIP_APPLY, json!({"name": "swim"})).unwrap_err();
+    assert_eq!(e.code, code::REFUSED, "{e}");
 }
 
 /// The `.anim.yaml` a save's reply names, in the package under `dir`.

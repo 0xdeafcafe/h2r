@@ -1,6 +1,6 @@
-//! What the Model screen's panes share: words for numbers, a number that is
-//! stored once it is let go of, a tag picked in its own field, and a row of
-//! tools at a pane's top.
+//! What the panes of the Model and Rig screens share: words for numbers, a
+//! number that is stored once it is let go of, a tag picked in its own field,
+//! and a row of tools at a pane's top.
 
 use dear_imgui_rs::Ui;
 use map::FourCC;
@@ -20,26 +20,27 @@ use crate::ui::tags::class;
 
 /// The classes a step may play, one that goes on playing, what a step hurts
 /// with, what a part is made of, what hits it and what a look may carry.
-pub(super) const EFFECTS: [&str; 2] = ["effe", "snd!"];
-pub(super) const LASTING: [&str; 1] = ["effe"];
-pub(super) const HURTS: [&str; 1] = ["jpt!"];
-pub(super) const SHADERS: [&str; 1] = ["shad"];
-pub(super) const WEAPONS: [&str; 1] = ["weap"];
-pub(super) const THINGS: [&str; 9] = ["bipd", "vehi", "weap", "eqip", "scen", "bloc", "mach", "ctrl", "crea"];
+pub(in crate::ui::screens) const EFFECTS: [&str; 2] = ["effe", "snd!"];
+pub(in crate::ui::screens) const LASTING: [&str; 1] = ["effe"];
+pub(in crate::ui::screens) const HURTS: [&str; 1] = ["jpt!"];
+pub(in crate::ui::screens) const SHADERS: [&str; 1] = ["shad"];
+pub(in crate::ui::screens) const WEAPONS: [&str; 1] = ["weap"];
+pub(in crate::ui::screens) const THINGS: [&str; 9] = ["bipd", "vehi", "weap", "eqip", "scen", "bloc", "mach", "ctrl", "crea"];
 
 /// A share with no more places than it needs: `12.5%`.
-pub(super) fn percent(share: f32) -> String {
+pub(in crate::ui::screens) fn percent(share: f32) -> String {
     format!("{}%", tidy(share * 100.0))
 }
 
 /// `31.3`, `250`: one place at most.
-pub(super) fn tidy(v: f32) -> String {
-    let v = (v * 10.0).round() / 10.0;
+pub(in crate::ui::screens) fn tidy(v: f32) -> String {
+    // The sum makes a nought of a minus nought.
+    let v = (v * 10.0).round() / 10.0 + 0.0;
     if v.fract() == 0.0 { format!("{v:.0}") } else { format!("{v:.1}") }
 }
 
 /// `2,785`.
-pub(super) fn thousands(n: usize) -> String {
+pub(in crate::ui::screens) fn thousands(n: usize) -> String {
     let s = n.to_string();
     let mut out = String::new();
     for (i, c) in s.chars().enumerate() {
@@ -52,12 +53,12 @@ pub(super) fn thousands(n: usize) -> String {
 }
 
 /// The end of a tag's path: what it is called.
-pub(super) fn short(tag: &str) -> &str {
+pub(in crate::ui::screens) fn short(tag: &str) -> &str {
     tag.rsplit(['\\', ':']).next().unwrap_or(tag)
 }
 
 /// Words over as many lines as they need, dim, in the pane's edges.
-pub(super) fn words_in(ui: &Ui, words: &str) {
+pub(in crate::ui::screens) fn words_in(ui: &Ui, words: &str) {
     let [x, y] = ui.cursor_screen_pos();
     let room = ui.content_region_avail()[0] - 2.0 * space::EDGE;
     ui.set_cursor_screen_pos([x + space::EDGE, y + 2.0]);
@@ -69,12 +70,12 @@ pub(super) fn words_in(ui: &Ui, words: &str) {
 }
 
 /// A row of a pane with a field in it.
-pub(super) fn property(ui: &Ui, id: &str, tip: Tip<'_>, note: &str, off: Option<&str>, field: impl FnOnce(f32)) {
+pub(in crate::ui::screens) fn property(ui: &Ui, id: &str, tip: Tip<'_>, note: &str, off: Option<&str>, field: impl FnOnce(f32)) {
     Property { id, tip, note, off, ..Property::default() }.show(ui, |w, _| field(w));
 }
 
 /// `draw` in a row of a pane's tools, at the pane's top.
-pub(super) fn tools(ui: &Ui, draw: impl FnOnce()) {
+pub(in crate::ui::screens) fn tools(ui: &Ui, draw: impl FnOnce()) {
     let [x, y] = ui.cursor_screen_pos();
     ui.set_cursor_screen_pos([x + space::ICON, y + (size::PANE_TOOLS - size::TOOL) * 0.5]);
     draw();
@@ -85,12 +86,12 @@ pub(super) fn tools(ui: &Ui, draw: impl FnOnce()) {
 /// was last drawn in. It is answered once, when it is let go of, so one drag
 /// is one step of Undo.
 #[derive(Debug, Default)]
-pub(super) struct Draft(Option<(String, f32, usize)>);
+pub(in crate::ui::screens) struct Draft(Option<(String, f32, usize)>);
 
 impl Draft {
     /// Draw number `id`, which is `now`, as `look` has it. The value it was
     /// let go of at.
-    pub(super) fn number<'a>(&mut self, ui: &Ui, id: &'a str, tip: Tip<'a>, now: f32, w: f32, look: impl FnOnce(Number<'a>) -> Number<'a>) -> Option<f32> {
+    pub(in crate::ui::screens) fn number<'a>(&mut self, ui: &Ui, id: &'a str, tip: Tip<'a>, now: f32, w: f32, look: impl FnOnce(Number<'a>) -> Number<'a>) -> Option<f32> {
         let frame = ui.frame_count();
         // One whose field went away while it was held is let go.
         self.0.take_if(|d| frame - d.2 > 1);
@@ -108,7 +109,7 @@ impl Draft {
 
 /// A field that names a tag.
 #[derive(Clone, Copy)]
-pub(super) struct Names<'a> {
+pub(in crate::ui::screens) struct Names<'a> {
     pub id: &'a str,
     pub tip: Tip<'a>,
     /// As `group:name`; "" for none.
@@ -118,14 +119,14 @@ pub(super) struct Names<'a> {
 }
 
 /// The class `code` is.
-pub(super) fn class_of(code: &str) -> FourCC {
+pub(in crate::ui::screens) fn class_of(code: &str) -> FourCC {
     let mut out = [b' '; 4];
     out.iter_mut().zip(code.bytes()).for_each(|(o, b)| *o = b);
     FourCC(out)
 }
 
 /// The tag `named` as `group:name`.
-pub(super) fn find<'a>(doc: &'a TagDoc, named: &str) -> Option<&'a TagEntry> {
+pub(in crate::ui::screens) fn find<'a>(doc: &'a TagDoc, named: &str) -> Option<&'a TagEntry> {
     let (group, name) = named.split_once(':')?;
     let group = class_of(group);
     doc.tags().iter().find(|t| t.group == group && t.name == name)
@@ -133,7 +134,7 @@ pub(super) fn find<'a>(doc: &'a TagDoc, named: &str) -> Option<&'a TagEntry> {
 
 /// The level's tags of these classes, as `group:name`, by what they are
 /// called.
-pub(super) fn candidates(doc: &TagDoc, takes: &[&str]) -> Vec<String> {
+pub(in crate::ui::screens) fn candidates(doc: &TagDoc, takes: &[&str]) -> Vec<String> {
     let groups: Vec<FourCC> = takes.iter().map(|c| class_of(c)).collect();
     let fits = doc.tags().iter().filter(|t| groups.contains(&t.group));
     let mut out: Vec<String> = fits.map(|t| format!("{}:{}", fourcc_text(t.group), t.name)).collect();
@@ -143,14 +144,14 @@ pub(super) fn candidates(doc: &TagDoc, takes: &[&str]) -> Vec<String> {
 
 /// The fields that name a tag, with the list one of them has open.
 #[derive(Default)]
-pub(super) struct Picking {
+pub(in crate::ui::screens) struct Picking {
     pick: Pick,
 }
 
 impl Picking {
     /// Draw the field, `width` wide. The tag to name in it, `Some(None)`
     /// for none.
-    pub(super) fn field(&mut self, cx: &mut Cx<'_, '_>, f: Names<'_>, width: f32) -> Option<Option<String>> {
+    pub(in crate::ui::screens) fn field(&mut self, cx: &mut Cx<'_, '_>, f: Names<'_>, width: f32) -> Option<Option<String>> {
         let ui = cx.ui;
         let list = format!("##{}-list", f.id);
         let doc = cx.app.shown_tags();
@@ -196,7 +197,7 @@ mod tests {
     #[test]
     fn a_number_has_no_more_places_than_it_needs() {
         assert_eq!([0.125, 0.5, 0.33333].map(percent), ["12.5%", "50%", "33.3%"]);
-        assert_eq!([31.25, 250.0, 0.04].map(tidy), ["31.3", "250", "0"]);
+        assert_eq!([31.25, 250.0, 0.04, -0.04].map(tidy), ["31.3", "250", "0", "0"]);
         assert_eq!([7, 2785, 1_234_567].map(thousands), ["7", "2,785", "1,234,567"]);
         assert_eq!(short(r"vehi:objects\vehicles\warthog\warthog"), "warthog");
     }

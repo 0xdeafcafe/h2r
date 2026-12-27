@@ -50,6 +50,19 @@ impl Placed {
     }
 }
 
+/// A building of the Building tool that stands in a level. Its file beside
+/// this one says how it is made, and its geometry is in the player's own
+/// folder: it is in no pack.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Building {
+    /// Its name and what it is made of: another one when either changes.
+    pub key: String,
+    pub name: String,
+    /// The file, beside the level's other sources.
+    pub file: String,
+}
+
 /// A structure to put in a level.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -93,6 +106,9 @@ pub struct Placements {
     /// be built to have it.
     #[serde(default, rename = "structure")]
     pub recipes: Vec<Recipe>,
+    /// The buildings among them, in place of a recipe.
+    #[serde(default, rename = "building")]
+    pub buildings: Vec<Building>,
 }
 
 impl Default for Placements {
@@ -101,6 +117,7 @@ impl Default for Placements {
             format: FORMAT,
             placed: Vec::new(),
             recipes: Vec::new(),
+            buildings: Vec::new(),
         }
     }
 }
@@ -122,7 +139,7 @@ impl Placements {
             if !p.at.iter().chain([&p.turn]).all(|x| x.is_finite()) {
                 return bad("at and turn are numbers");
             }
-            if !read.recipes.iter().any(|r| r.key == p.key) {
+            if !read.recipes.iter().any(|r| r.key == p.key) && read.building(&p.key).is_none() {
                 return bad(&format!("there is no recipe for {}", p.key));
             }
         }
@@ -134,8 +151,62 @@ impl Placements {
         Ok(read)
     }
 
+    /// The building `key` that stands in the level.
+    pub fn building(&self, key: &str) -> Option<&Building> {
+        self.buildings.iter().find(|b| b.key == key)
+    }
+
     /// Stands a structure in the level, and gives it its number.
     pub fn add(&mut self, recipe: &Recipe, stand: Stand) -> u32 {
+        let id = self.stand(&recipe.key, stand);
+        match self.recipes.iter_mut().find(|r| r.key == recipe.key) {
+            Some(had) => had.clone_from(recipe),
+            None => self.recipes.push(recipe.clone()),
+        }
+        id
+    }
+
+    /// Stands a building in the level, in place of the building `over` when
+    /// it is given, and gives it its number. A file is one building: others
+    /// that stand by the same file become this one where they are.
+    pub fn add_building(
+        &mut self,
+        building: &Building,
+        stand: Stand,
+        over: Option<u32>,
+    ) -> Result<u32, String> {
+        if !stand.at.iter().chain([&stand.turn]).all(|x| x.is_finite()) {
+            return Err("at and turn are numbers".into());
+        }
+        let id = match over {
+            None => self.stand(&building.key, stand),
+            Some(id) => {
+                let is_one = |p: &&Placed| p.id == id && self.building(&p.key).is_some();
+                if !self.placed.iter().any(|p| is_one(&p)) {
+                    return Err(format!("no building {id} stands in the map"));
+                }
+                if let Some(p) = self.get_mut(id) {
+                    p.key.clone_from(&building.key);
+                    (p.at, p.turn) = (stand.at, stand.turn);
+                }
+                id
+            }
+        };
+        let older = |b: &&Building| b.file == building.file && b.key != building.key;
+        for b in self.buildings.iter().filter(older) {
+            for p in self.placed.iter_mut().filter(|p| p.key == b.key) {
+                p.key.clone_from(&building.key);
+            }
+        }
+        match self.buildings.iter_mut().find(|b| b.key == building.key) {
+            Some(had) => had.clone_from(building),
+            None => self.buildings.push(building.clone()),
+        }
+        self.tidy();
+        Ok(id)
+    }
+
+    fn stand(&mut self, key: &str, stand: Stand) -> u32 {
         let id = self
             .placed
             .iter()
@@ -144,15 +215,11 @@ impl Placements {
             .map_or(1, |id| id + 1);
         self.placed.push(Placed {
             id,
-            key: recipe.key.clone(),
+            key: key.into(),
             at: stand.at,
             turn: stand.turn,
             things: Vec::new(),
         });
-        match self.recipes.iter_mut().find(|r| r.key == recipe.key) {
-            Some(had) => had.clone_from(recipe),
-            None => self.recipes.push(recipe.clone()),
-        }
         id
     }
 
@@ -197,6 +264,27 @@ impl Placements {
         Ok(ids)
     }
 
+    pub fn get(&self, id: u32) -> Option<&Placed> {
+        self.placed.iter().find(|p| p.id == id)
+    }
+
+    /// What the level says of structure `key`.
+    pub fn recipe(&self, key: &str) -> Option<&Recipe> {
+        self.recipes.iter().find(|r| r.key == key)
+    }
+
+    /// Whether the two stand the same structures in the same places, so that
+    /// a level built with one needs no building for the other. What the
+    /// structures brought along is not looked at.
+    pub fn stands_as(&self, other: &Placements) -> bool {
+        self.placed.len() == other.placed.len()
+            && self.placed.iter().all(|p| {
+                let same = |q: &Placed| q.key == p.key && q.stand() == p.stand();
+                let cut = self.recipe(&p.key).zip(other.recipe(&p.key));
+                other.get(p.id).is_some_and(same) && cut.is_some_and(|(a, b)| a.cuts_as(b))
+            })
+    }
+
     pub fn get_mut(&mut self, id: u32) -> Option<&mut Placed> {
         self.placed.iter_mut().find(|p| p.id == id)
     }
@@ -205,10 +293,16 @@ impl Placements {
     pub fn remove(&mut self, id: u32) -> Option<Placed> {
         let at = self.placed.iter().position(|p| p.id == id)?;
         let gone = self.placed.remove(at);
-        let placed = &self.placed;
-        self.recipes
-            .retain(|r| placed.iter().any(|p| p.key == r.key));
+        self.tidy();
         Some(gone)
+    }
+
+    /// Lets go of the recipes and buildings nothing stands by.
+    fn tidy(&mut self) {
+        let placed = &self.placed;
+        let stands = |key: &str| placed.iter().any(|p| p.key == key);
+        self.recipes.retain(|r| stands(&r.key));
+        self.buildings.retain(|b| stands(&b.key));
     }
 
     pub fn to_toml(&self) -> String {
@@ -229,6 +323,15 @@ impl Placements {
             }
         }
         self.recipes.iter().for_each(|r| r.write(&mut out));
+        // A name in quotes is written the same in both.
+        let quoted = |text: &str| serde_json::to_string(text).unwrap_or_default();
+        for b in &self.buildings {
+            let [key, name, file] = [&b.key, &b.name, &b.file].map(|t| quoted(t));
+            let _ = write!(
+                out,
+                "\n[[building]]\nkey = {key}\nname = {name}\nfile = {file}\n"
+            );
+        }
         out
     }
 }
@@ -276,6 +379,45 @@ mod tests {
         assert_eq!(Placements::parse(&text), Ok(p.clone()), "{text}");
         assert_eq!(p.recipes.len(), 1);
         assert_eq!(p.placed[0].stand(), stand);
+    }
+
+    #[test]
+    fn a_building_stands_by_its_own_name_and_file() {
+        let temple = |key: &str| Building {
+            key: key.into(),
+            name: "The \"old\" temple".into(),
+            file: "temple.building.yaml".into(),
+        };
+        let stand = |x: f32| Stand {
+            at: [x, 0.0, 0.0],
+            turn: 90.0,
+        };
+        let mut p = Placements::default();
+        let tower = p.add(&tower("tower"), stand(0.0));
+        let id = p.add_building(&temple("temple-1"), stand(9.0), None);
+        assert_eq!(id, Ok(2));
+        let text = p.to_toml();
+        assert_eq!(Placements::parse(&text), Ok(p.clone()), "{text}");
+        // Built again, it is the same one of the level's, and so is the other.
+        assert_eq!(p.add_building(&temple("temple-1"), stand(5.0), None), Ok(3));
+        let id = p.add_building(&temple("temple-2"), stand(8.0), Some(2));
+        assert_eq!((id, p.placed.len(), p.buildings.len()), (Ok(2), 3, 1));
+        assert_eq!(
+            (p.placed[2].key.as_str(), p.placed[2].at[0]),
+            ("temple-2", 5.0)
+        );
+        assert_eq!(
+            (p.placed[1].key.as_str(), p.placed[1].at[0]),
+            ("temple-2", 8.0)
+        );
+        assert!(
+            p.add_building(&temple("a"), stand(0.0), Some(tower))
+                .is_err()
+        );
+        assert!(p.add_building(&temple("a"), stand(f32::NAN), None).is_err());
+        p.remove(2).unwrap();
+        p.remove(3).unwrap();
+        assert!(p.buildings.is_empty() && p.recipes.len() == 1);
     }
 
     #[test]
@@ -348,6 +490,34 @@ mod tests {
             p.change(&nothing, &renew).is_err(),
             "the pack has none to take"
         );
+    }
+
+    #[test]
+    fn two_that_stand_alike_need_no_building() {
+        let stand = Stand {
+            at: [1.0, 2.0, 0.0],
+            turn: 90.0,
+        };
+        let mut one = Placements::default();
+        let ids = ["tower", "bridge"].map(|key| one.add(&tower(key), stand));
+        let mut other = one.clone();
+        other.placed.reverse();
+        other.placed[0].things.push(Brought {
+            kind: ThingKind::Machine,
+            index: 4,
+            at: [1.0, 0.0, 3.0],
+        });
+        other.recipes[0].name = "Gate".into();
+        assert!(one.stands_as(&other) && other.stands_as(&one));
+        other.get_mut(ids[1]).unwrap().turn = 180.0;
+        assert!(!one.stands_as(&other));
+        let mut cut = one.clone();
+        cut.recipes[0].ground += 1.0;
+        assert!(!one.stands_as(&cut));
+        let mut fewer = one.clone();
+        fewer.remove(ids[0]).unwrap();
+        assert!(!one.stands_as(&fewer) && !fewer.stands_as(&one));
+        assert!(Placements::default().stands_as(&Placements::default()));
     }
 
     #[test]

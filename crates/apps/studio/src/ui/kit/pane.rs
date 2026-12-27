@@ -122,6 +122,14 @@ pub(crate) fn ground(ui: &Ui, size: [f32; 2], document: bool) {
     line(&dl, [x, y], b, t::LINE);
 }
 
+/// `body` with the pane's inset round it, in the `width` it is given.
+pub(crate) fn inset(ui: &Ui, width: f32, body: impl FnOnce(f32)) {
+    let [x, y] = ui.cursor_screen_pos();
+    ui.set_cursor_screen_pos([x + space::EDGE, y + space::EDGE]);
+    ui.group(|| body((width - 2.0 * space::EDGE).max(1.0)));
+    end_at(ui, [x, ui.item_rect_max()[1] + space::EDGE]);
+}
+
 /// How near a usual size a splitter catches, and what an arrow moves it.
 const CATCH: f32 = 6.0;
 const STEP: f32 = 8.0;

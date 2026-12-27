@@ -66,6 +66,40 @@ fn a_preview_copy_has_the_bytes_of_a_save() {
     assert_eq!(std::fs::read(&path).unwrap(), src);
 }
 
+/// A copy made over a clone of its source, of the copy before it or of
+/// another file altogether is the same copy, and leaves that file alone. A
+/// map that may only be read gives a copy that may be written.
+#[test]
+fn a_copy_has_the_same_bytes_whatever_it_shares_them_with() {
+    let t = Temp::new("like");
+    let (path, source) = t.map("source.map", &fixture_at_end());
+    let (other, _) = t.map("other.map", &[7; 90_000]);
+    let mut s = read(&source);
+    let first = t.0.join("first.map");
+    let mut permissions = std::fs::metadata(&path).unwrap().permissions();
+    permissions.set_readonly(true);
+    std::fs::set_permissions(&path, permissions).unwrap();
+    PreviewSnapshot::new(&s).write(&source, &first).unwrap();
+    assert!(!std::fs::metadata(&first).unwrap().permissions().readonly());
+    let before = std::fs::read(&first).unwrap();
+
+    let e = s
+        .new_entry(BlockKind::NetgameEquipment, Some(0), Some([4.0, 5.0, 6.0]))
+        .unwrap();
+    s.add(BlockKind::NetgameEquipment, e).unwrap();
+    let kept = t.0.join("kept.map");
+    save_as(&source, &s, &kept).unwrap();
+    let kept = std::fs::read(&kept).unwrap();
+    let missing = t.0.join("missing.map");
+    for like in [None, Some(&first), Some(&other), Some(&missing)] {
+        let out = t.0.join("again.map");
+        PreviewSnapshot::new(&s).write_like(&source, &out, like.map(PathBuf::as_path)).unwrap();
+        assert_eq!(std::fs::read(&out).unwrap(), kept, "over {like:?}");
+    }
+    assert_eq!(std::fs::read(&first).unwrap(), before);
+    assert_eq!(std::fs::read(&other).unwrap(), [7; 90_000]);
+}
+
 #[test]
 fn a_preview_copy_never_writes_the_source() {
     let t = Temp::new("source");

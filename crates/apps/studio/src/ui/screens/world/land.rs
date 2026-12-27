@@ -20,13 +20,13 @@ use crate::ui::shell::Cx;
 
 /// A property's row. `was` is its usual value in words while it has another;
 /// answers whether the mark was pressed to put that back.
-pub(super) fn property(ui: &Ui, id: &str, tip: Tip<'_>, was: Option<&str>, field: impl FnOnce(f32)) -> bool {
+pub(in crate::ui::screens) fn property(ui: &Ui, id: &str, tip: Tip<'_>, was: Option<&str>, field: impl FnOnce(f32)) -> bool {
     let change = if was.is_some() { Change::Everywhere } else { Change::None };
     Property { id, tip, change, was: was.unwrap_or_default(), ..Property::default() }.show(ui, |w, _| field(w)).reset
 }
 
 /// A number with a usual value. Whether it changed.
-pub(super) fn number(ui: &Ui, id: &str, tip: Tip<'_>, usual: f32, value: &mut f32, look: impl FnOnce(Number<'_>) -> Number<'_>) -> bool {
+pub(in crate::ui::screens) fn number(ui: &Ui, id: &str, tip: Tip<'_>, usual: f32, value: &mut f32, look: impl FnOnce(Number<'_>) -> Number<'_>) -> bool {
     let was = (*value != usual).then(|| format!("{usual}"));
     let mut changed = false;
     if property(ui, id, tip, was.as_deref(), |w| changed = look(Number::new(id, tip, w)).show(ui, value)) {
@@ -38,7 +38,7 @@ pub(super) fn number(ui: &Ui, id: &str, tip: Tip<'_>, usual: f32, value: &mut f3
 
 /// A number that may be left unset. Unset it is a button that says so in
 /// `unset`, and a press on it starts at `start`; the mark takes it away again.
-pub(super) fn optional(
+pub(in crate::ui::screens) fn optional(
     ui: &Ui,
     id: &str,
     tip: Tip<'_>,
@@ -58,7 +58,7 @@ pub(super) fn optional(
 
 /// The field of [`optional`], `width` wide.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn maybe(
+pub(in crate::ui::screens) fn maybe(
     ui: &Ui,
     id: &str,
     tip: Tip<'_>,
@@ -81,7 +81,7 @@ pub(super) fn maybe(
 }
 
 /// One of a few, with the first the usual. The one that was picked.
-pub(super) fn choice(ui: &Ui, id: &str, tip: Tip<'_>, words: &[&str], on: usize) -> Option<usize> {
+pub(in crate::ui::screens) fn choice(ui: &Ui, id: &str, tip: Tip<'_>, words: &[&str], on: usize) -> Option<usize> {
     let was = (on != 0).then(|| words[0]);
     let mut picked = None;
     if property(ui, id, tip, was, |w| picked = Combo::new(id, tip, words[on], w).choose(ui, words, on)) {
@@ -91,7 +91,7 @@ pub(super) fn choice(ui: &Ui, id: &str, tip: Tip<'_>, words: &[&str], on: usize)
 }
 
 /// Buttons under the fields, in their column. `draw` has the column's width.
-pub(super) fn acts(ui: &Ui, draw: impl FnOnce(f32)) {
+pub(in crate::ui::screens) fn acts(ui: &Ui, draw: impl FnOnce(f32)) {
     let [x, y] = ui.cursor_screen_pos();
     let left = size::LABEL_W + space::TAB;
     let w = ui.content_region_avail()[0] - left - size::MARKER - 2.0 * space::FIELD;
@@ -101,7 +101,7 @@ pub(super) fn acts(ui: &Ui, draw: impl FnOnce(f32)) {
 }
 
 /// Words across the pane, with its inset.
-pub(super) fn say(ui: &Ui, level: Level, words: &str) {
+pub(in crate::ui::screens) fn say(ui: &Ui, level: Level, words: &str) {
     let [x, y] = ui.cursor_screen_pos();
     let w = ui.content_region_avail()[0];
     ui.set_cursor_screen_pos([x + space::ICON, y]);
@@ -121,7 +121,7 @@ pub(super) fn progress(ui: &Ui, done: Option<f32>) {
 /// A value on its way to the ground: it shows as it is dragged or typed, and
 /// is laid once it is let go of, so that one drag is one step of Undo.
 #[derive(Debug)]
-pub(super) struct Draft<T>(Option<T>);
+pub(in crate::ui::screens) struct Draft<T>(Option<T>);
 
 impl<T> Default for Draft<T> {
     fn default() -> Self {
@@ -132,7 +132,7 @@ impl<T> Default for Draft<T> {
 impl<T: Clone + PartialEq> Draft<T> {
     /// `edit` changes what is shown, and answers whether it did. Answers the
     /// value to lay, when `now` is no longer it.
-    pub(super) fn show(&mut self, ui: &Ui, now: &T, edit: impl FnOnce(&mut T) -> bool) -> Option<T> {
+    pub(in crate::ui::screens) fn show(&mut self, ui: &Ui, now: &T, edit: impl FnOnce(&mut T) -> bool) -> Option<T> {
         let mut value = self.0.clone().unwrap_or_else(|| now.clone());
         if edit(&mut value) {
             self.0 = Some(value);
