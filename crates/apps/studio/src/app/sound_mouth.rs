@@ -460,6 +460,14 @@ impl App {
             .map(|s| s.serial)
     }
 
+    /// The number of each of those steps, the next one first.
+    pub(super) fn sound_mouth_steps(&self, id: TagId, undo: bool) -> impl Iterator<Item = u64> {
+        let (key, ..) = self.sound_key(id);
+        let mouth = &self.audition.mouth;
+        let stack = if undo { &mouth.undo } else { &mouth.redo };
+        stack.iter().rev().filter(move |s| s.slot.0 == key && s.slot.1 == id).map(|s| s.serial)
+    }
+
     /// Undo (or redo) a step of sound `id`'s curve: the newest not undone,
     /// or the oldest undone. Whether one moved.
     pub(super) fn sound_mouth_step_in(&mut self, id: TagId, undo: bool) -> bool {
@@ -799,6 +807,31 @@ impl App {
             self.audition.mouth.forget_given(&key, id);
         }
         Ok(())
+    }
+
+    /// The file of the mouths `package` gives the sound at `path`, once take
+    /// `permutation` of pitch range `range` is out of the sound: those after
+    /// it are one less. None when it gives none.
+    pub(super) fn mouths_without(&mut self, package: &str, path: &str, range: usize, permutation: usize) -> Result<Option<package_doc::Moved>, String> {
+        let tag = format!("snd!:{}", path.replace('/', "\\"));
+        let source = self.patches_read(package)?.iter().find(|p| gives(p, &tag)).and_then(|p| Some(p.raw.as_ref()?.source.clone()));
+        let Some(source) = source else { return Ok(None) };
+        let file = self.data_root().join(::workspace::PACKAGES_DIR).join(package).join(&source);
+        let said = |e: String| format!("{}: {e}", file.display());
+        let mut mouths = Mouths::from_yaml(&std::fs::read_to_string(&file).map_err(|e| said(e.to_string()))?).map_err(said)?;
+        mouths.takes.retain(|t| (t.range, t.permutation) != (range, permutation));
+        for take in mouths.takes.iter_mut().filter(|t| t.range == range && t.permutation > permutation) {
+            take.permutation -= 1;
+        }
+        if mouths.takes.is_empty() {
+            self.mouths_leave(package, path)?;
+            return Ok(None);
+        }
+        if let Some(id) = super::audition::sound_named(self.shown_tags(), &tag) {
+            let (key, ..) = self.sound_key(id);
+            self.audition.mouth.forget_given(&key, id);
+        }
+        Ok(Some(package_doc::Moved::written(source, mouths.to_yaml())))
     }
 
     /// [`Self::sound_mouth_write`], with the line's words when the change is

@@ -1175,6 +1175,22 @@ impl App {
         }
     }
 
+    /// Another level is in: a link page its open was started from gives way
+    /// to it, and one that came to the front since stays, as in
+    /// [`Self::sync_tool_tabs`].
+    pub(in crate::app) fn level_landed(&mut self) {
+        let front = self.front_page();
+        let late = self.tabs.opening.is_some_and(|(_, page)| page != front);
+        if late || self.frame.chain.current().is_none_or(|l| LinkPage::of(&l.address).is_none()) {
+            return;
+        }
+        self.frame.chain.restore(None);
+        let front = self.front_page();
+        if let Some((_, page)) = &mut self.tabs.opening {
+            *page = front;
+        }
+    }
+
     /// The layout shown.
     pub fn scope(&self) -> Scope {
         self.tabs.scopes.shown
@@ -1585,8 +1601,7 @@ impl App {
     }
 
     /// The number of the step Undo (`undo`) or Redo of tag `id`'s document
-    /// takes next, whichever stack holds it: for a stack that names its
-    /// own steps (the pose's) to tell whether the step is its.
+    /// takes next, whichever stack holds it.
     pub(super) fn doc_next_serial(&self, id: TagId, undo: bool) -> Option<u64> {
         let top = self.doc_top(id).map(|(_, serial)| serial);
         if undo {

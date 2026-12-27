@@ -54,6 +54,7 @@ mod bitmap;
 mod blend;
 mod brush;
 mod canvas;
+pub mod carry;
 mod color;
 pub mod develop;
 mod document;

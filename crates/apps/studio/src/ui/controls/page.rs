@@ -8,6 +8,7 @@ use dear_imgui_rs::Ui;
 
 use super::form::wrap_value;
 use crate::theme::{self, ButtonKind, icon, type_glyph::Glyph};
+use crate::ui::kit::tips;
 
 /// `colour` at the style's alpha (a disabled block greys it).
 fn ink(ui: &Ui, colour: [f32; 4]) -> [f32; 4] {
@@ -105,7 +106,7 @@ pub fn page_header(ui: &Ui, head: &PageHead<'_>) -> Option<usize> {
         let title = super::fit_text(ui, head.title, room.max(1.0));
         ui.text(&title);
         if title != head.title {
-            ui.set_item_tooltip(head.title);
+            tips::says(ui, head.title);
         }
     }
     let mut clicked = None;
@@ -244,7 +245,7 @@ pub fn write_chip(ui: &Ui, w: &WriteChip<'_>, width: f32) {
         dl.add_text([x + width - CHIP_PAD - count_w, ty], ink(ui, theme::WARN), c);
     }
     ui.dummy([width, h]);
-    ui.set_item_tooltip(chip_tip(w));
+    tips::says(ui, chip_tip(w));
 }
 
 /// The type chip and the path under a header's title: the path beside the
@@ -268,7 +269,7 @@ fn meta_line(ui: &Ui, kind: &str, path: &str, gap: f32) {
     theme::paint().add_text([x, ty], ink(ui, theme::DIM), &shown);
     ui.dummy([ui.calc_text_size(&shown)[0].max(1.0), h]);
     if shown != path {
-        ui.set_item_tooltip(path);
+        tips::says(ui, path);
     }
 }
 

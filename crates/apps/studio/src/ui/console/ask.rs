@@ -16,6 +16,7 @@ use crate::app::review::{ReviewAction, State as Verdict};
 use crate::app::{Action, App, ScriptAction};
 use crate::theme;
 use crate::ui::controls;
+use crate::ui::kit::tips;
 
 const MAX_REQUEST_BYTES: usize = 4096;
 
@@ -82,9 +83,7 @@ pub(super) fn button(
     let popup = format!("Ask Agent###{id}-box");
     let why = subject.is_none().then_some(off);
     let mut open = controls::action_off(ui, label, id, why);
-    if !open && why.is_none() && ui.is_item_hovered() {
-        ui.tooltip_text("Ask the Chat for a change to this. It runs on your Rush account");
-    }
+    tips::says(ui, "Asks the Chat for a change to this. It runs on your Rush account");
     if let Some(view) = &view
         && chip_width.is_none_or(|w| w >= ui.calc_text_size("…")[0])
     {
@@ -103,9 +102,7 @@ pub(super) fn button(
         if ui.is_item_clicked() {
             open = true;
         }
-        if ui.is_item_hovered() {
-            ui.tooltip_text(format!("{full} · Click to compare and review"));
-        }
+        tips::says(ui, format!("{full} · Click to compare and review"));
     }
     if open {
         DRAFT.with_borrow_mut(|draft| {
@@ -144,20 +141,16 @@ pub(super) fn button(
                 },
             );
             if let Some(now) = &subject
-                && controls::action_off(ui, "Ask about it instead", &format!("{id}-retarget"), None)
+                && tips::told(ui, controls::action_off(ui, "Ask about it instead", &format!("{id}-retarget"), None), "Asks about what is in front instead, and empties the request")
             {
                 draft.subject = Some(now.clone());
                 draft.request.clear();
             }
         }
         ui.set_next_item_width(420.0);
-        let entered = ui
-            .input_text(format!("##{id}-request"), &mut draft.request)
-            .hint("Describe the change")
-            .enter_returns_true(true)
-            .build();
+        let entered = tips::told(ui, ui.input_text(format!("##{id}-request"), &mut draft.request).hint("Describe the change").enter_returns_true(true).build(), "Request: what Chat is to change here, in your own words. Enter sends it");
         let sent_ask = ask(&opened, subject.as_ref(), &draft.request);
-        let sent = controls::action_off(ui, "Send to Chat", &format!("{id}-send"), sent_ask.as_ref().err().copied());
+        let sent = tips::told(ui, controls::action_off(ui, "Send to Chat", &format!("{id}-send"), sent_ask.as_ref().err().copied()), "Asks Chat to make the change to what is named above");
         ui.same_line();
         ui.text_colored(theme::DIM, "It stages the change here and leaves it for your review");
         if (sent || entered)
@@ -213,23 +206,21 @@ fn card(ui: &Ui, id: &str, view: &RequestView, actions: &mut Vec<Action>) {
         if controls::action_off(ui, "Open review", &format!("{id}-review"), None) {
             actions.push(Action::Review(ReviewAction::Open(review)));
         }
-        if ui.is_item_hovered() {
-            ui.tooltip_text("Accept, ask for changes or discard it in the Review panel");
-        }
+        tips::says(ui, "Accept, ask for changes or discard it in the Review panel");
         ui.same_line();
     }
     let agent = |a: AgentAction| Action::Script(ScriptAction::Agent(a));
     let off = |r: &Result<(), String>| r.as_ref().err().cloned();
-    if controls::action_off(ui, "Roll back all", &format!("{id}-rollback"), off(&view.roll_back).as_deref()) {
+    if tips::told(ui, controls::action_off(ui, "Roll back all", &format!("{id}-rollback"), off(&view.roll_back).as_deref()), "Undoes every edit Chat made for this request") {
         actions.push(agent(AgentAction::RollBack(view.id)));
     }
     ui.same_line();
-    if controls::action_off(ui, "One undo step", &format!("{id}-group"), off(&view.group).as_deref()) {
+    if tips::told(ui, controls::action_off(ui, "One undo step", &format!("{id}-group"), off(&view.group).as_deref()), "Joins Chat's edits for this request, so one Undo takes them all back") {
         actions.push(agent(AgentAction::Group(view.id)));
     }
     ui.same_line();
     let end = (!view.phase.open()).then_some("The request is closed");
-    if controls::action_off(ui, "End request", &format!("{id}-end"), end) {
+    if tips::told(ui, controls::action_off(ui, "End request", &format!("{id}-end"), end), "Stops Chat from editing for this request. What it changed stays") {
         actions.push(agent(AgentAction::End(view.id)));
     }
 }

@@ -79,6 +79,15 @@ One game session per Studio instance, launched or connected locally or through a
   Superbounce game type), default the last chosen, else Slayer. Both reply `{mode, requested}`, walk with `at` and launch with
   the mode id in `variant` ([editor-play.md](../editor-play.md), "Walk here
   and Launch").
+- **With the package.** `game.play` (walk, launch and F5 alike) and
+  `game.start` build what the package in front has for the level into the
+  play copy first ([editor-play.md](../editor-play.md#with-the-package)).
+  `package: false` starts without it and `true` with it again, kept for the
+  level; `true` is `REFUSED` when no package that is on changes the level.
+  The reply's `package` is the name of the one that goes in, or null.
+  `game.status`' `package {id, name, on, in_game, due, building_ms, failed}`
+  follows it: `in_game` once the running game has it as it is, `failed` why
+  it cannot be built in.
 - **Playtest.** `game.play {}` queues F5 and reports the step for the
   window's published state: `launch`, `pair` (use the game running),
   `resume`, `reload` or `ask`. With a connected or reconnecting session F5

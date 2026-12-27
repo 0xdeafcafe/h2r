@@ -156,6 +156,7 @@ mod scenery;
 mod game;
 mod game_wait;
 mod ground;
+mod guide;
 mod jobs;
 mod siege;
 mod nav_mesh;
@@ -193,7 +194,7 @@ mod shell;
 mod shell_capture;
 pub mod server;
 pub(crate) mod sound;
-mod lsnd;
+pub(crate) mod lsnd;
 mod lips;
 mod lipsync;
 mod string_ids;
@@ -221,7 +222,7 @@ mod ui_setting;
 mod ui_screens;
 mod menu;
 mod view;
-pub(crate) use view::{preview_picture, still};
+pub(crate) use view::{Gpu as PageGpu, preview_picture, still};
 mod voice;
 mod voice_clone;
 #[cfg(test)]
@@ -404,6 +405,27 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"id":"string"}"#,
         r#"{"forgotten":"string (its title)"}"#,
         r#"{"id":"world||lockout"}"#,
+    ),
+    def(
+        m::GUIDE_READ,
+        "The guide. Without page, every page there is, with its folder. With one, its words: what is done there, the ways to open the editor, and each section with its lines (*a name* in stars, `a key` in backticks). A page of something to make has its steps and what a try opens (tries), with why it cannot be tried now (off). shell.open {page:\"guide:sound\"} shows one",
+        r#"{"page?":"string"}"#,
+        r#"{"pages?":[{"id":"string","title":"string","folder":"string"}],"id?":"string","title?":"string","lead?":"string","opens?":["string"],"sections?":[{"title":"string","lines":["string"]}],"next?":["string"],"tries?":"null|{id,steps:[string],level,needs,off}"}"#,
+        r#"{"page":"sound"}"#,
+    ),
+    def(
+        m::GUIDE_TRY,
+        "Try it, as the guide's button does: make the Practice package if there is none, have saves go to it, open the level the topic is tried in, then its editor. id is a topic's (guide.read tries.id: level, building, sky, model, colour, sound, voice, cinematic, hud or game-type). A level that loads in the background lands after the answer (source.status). REFUSED without the level's disc, while a level is opening, or with unsaved changes while saves go to another package",
+        r#"{"id":"string"}"#,
+        r#"{"trying":"string (its name)","saves_to":"string (a package id)"}"#,
+        r#"{"id":"level"}"#,
+    ),
+    def(
+        m::GUIDE_PRACTICE,
+        "The Practice package, where what the guide's Try it changes is kept: how many things are in it (null while there is none), whether saves go to it, where they went before, and whether one that was thrown away can be put back. act does what the guide's buttons do: again puts an empty one in its place, throw takes it away, leave has saves go where they went before, back puts the last one taken away in its place. REFUSED with unsaved changes, or with nothing to act on",
+        r#"{"act?":"again|throw|leave|back"}"#,
+        r#"{"package":"string","things":"integer|null","saves":"boolean","before":"string|null","put_back":"boolean"}"#,
+        r#"{"act":"again"}"#,
     ),
     def(
         m::SOURCE_OPEN,
@@ -1559,7 +1581,9 @@ pub struct Api {
     providers: Vec<Box<dyn Provider>>,
     /// Only the providers installed by `new` have fixed definitions.
     builtin_count: usize,
-    /// The offscreen renderer, made on the first render.
+    /// The offscreen renderer, made on the first render. The serve loop's
+    /// captures draw on it too: each is a window of its own over the one
+    /// App, and what the App keeps for its pictures goes from one to the next.
     gpu: Option<Result<view::Gpu, String>>,
     /// Whether a window shows the edits (`session.status`).
     pub window: bool,
@@ -1747,6 +1771,7 @@ impl Api {
         match method.split('.').next().unwrap_or("") {
             "session" => self.session(app, method, &p),
             "get_started" => get_started(app, method, &p),
+            "guide" => guide::call(app, method, &p),
             "rules" if method == m::RULES_VIEW => Ok(app.rules_view.report(self.window)),
             "source" | "doc" => docs::call(app, method, &p),
             "command" => self.command(app, method, &p, &methods.ordered),
@@ -1755,7 +1780,7 @@ impl Api {
             "shell" if method == m::SHELL_COMMAND => self.shell_command(app, &p),
             "shell" if method == m::SHELL_DIALOGS => shell::dialogs(app),
             "shell" if method == m::SHELL_DIALOG => shell::dialog(app, self.window, &p),
-            "shell" if method == m::SHELL_CAPTURE => shell_capture::call(app, self.window, self.lent.as_mut(), &p),
+            "shell" if method == m::SHELL_CAPTURE => shell_capture::call(app, self.window, self.lent.as_mut(), &mut self.gpu, &p),
             "shell" => shell::call(app, method, &p),
             "asset" | "assets" => assets::call(app, method, &p),
             "package" => packages::call(app, method, &p),

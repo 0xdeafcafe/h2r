@@ -322,23 +322,23 @@ fn put(data: &Path, package: &str, map: &str, o: Override) -> Result<bool, RpcEr
     Ok(true)
 }
 
-/// Take the override of a string out of `package`; whether it had one.
+/// Take the override of a string out of `package`; its text, if it had one.
 fn take(
     data: &Path,
     package: &str,
     map: &str,
     id: StringId,
     language: Language,
-) -> Result<bool, RpcError> {
+) -> Result<Option<String>, RpcError> {
     check_map(map)?;
     let mut list = read_strict(data, package, map)?;
-    let held = list.len();
+    let Some(at) = list.iter().position(|x| x.id == id && x.language == language) else {
+        return Ok(None);
+    };
+    let own = list.remove(at);
     list.retain(|x| !(x.id == id && x.language == language));
-    if list.len() == held {
-        return Ok(false);
-    }
     write_list(data, package, map, &list)?;
-    Ok(true)
+    Ok(Some(own.text))
 }
 
 fn id_param(p: &P) -> Result<StringId, RpcError> {
@@ -447,8 +447,7 @@ fn write_one(
             text: text.to_owned(),
         },
     )?;
-    app.string_drafts.remove(&draft_key(map, package, id, language));
-    app.string_drafts.wrote();
+    app.string_drafts.saved(&draft_key(map, package, id, language));
     if changed {
         app.packages_changed();
         app.note_reload(
@@ -508,10 +507,17 @@ fn reset(app: &mut App, p: &P) -> Reply {
         .opt_str("package")?
         .map(str::to_owned)
         .unwrap_or_else(|| app.patch_package(None));
-    let removed = take(&app.data_root(), &package, &map, id, language)?;
+    let own = take(&app.data_root(), &package, &map, id, language)?;
+    let removed = own.is_some();
     // The game's own text shows again: a draft over the line is not wanted.
-    app.string_drafts.remove(&draft_key(&map, &package, id, language));
-    app.string_drafts.wrote();
+    let key = draft_key(&map, &package, id, language);
+    match own {
+        Some(own) => app.string_drafts.taken_out(&key, own),
+        None => {
+            app.string_drafts.remove(&key);
+            app.string_drafts.wrote();
+        }
+    }
     if removed {
         app.packages_changed();
         app.note_reload(
@@ -1020,7 +1026,7 @@ mod tests {
             .join("tiny.yaml");
         // Nothing is written until the first override; scratch is made then.
         assert!(read_lenient(&data, SCRATCH, "tiny").is_empty());
-        assert!(!take(&data, SCRATCH, "tiny", StringId(GREETING), Language::English).unwrap());
+        assert!(take(&data, SCRATCH, "tiny", StringId(GREETING), Language::English).unwrap().is_none());
         assert!(!file.exists());
         assert!(put(&data, SCRATCH, "tiny", over(Language::English, "Hi \u{e100}")).unwrap());
         assert!(file.is_file());
@@ -1042,10 +1048,10 @@ mod tests {
         assert_eq!(items[0].maps, Maps::Names(vec!["tiny".into()]));
         assert!(::workspace::check_package(&loaded).is_empty());
         // A reset takes one line, then the last takes the file and the item.
-        assert!(take(&data, SCRATCH, "tiny", StringId(GREETING), Language::English).unwrap());
-        assert!(!take(&data, SCRATCH, "tiny", StringId(GREETING), Language::English).unwrap());
+        assert!(take(&data, SCRATCH, "tiny", StringId(GREETING), Language::English).unwrap().is_some());
+        assert!(take(&data, SCRATCH, "tiny", StringId(GREETING), Language::English).unwrap().is_none());
         assert_eq!(read_lenient(&data, SCRATCH, "tiny").len(), 1);
-        assert!(take(&data, SCRATCH, "tiny", StringId(GREETING), Language::German).unwrap());
+        assert!(take(&data, SCRATCH, "tiny", StringId(GREETING), Language::German).unwrap().is_some());
         assert!(!file.exists());
         assert!(doc::loaded(&data, SCRATCH).unwrap().package.manifest.items.is_empty());
         // A map name that is not a file name is refused.

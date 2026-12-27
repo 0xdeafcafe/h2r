@@ -125,6 +125,101 @@ fn a_tag_edit_ends_a_drag() {
     assert_eq!((flag_x(&app), speed(&app)), (was, json!(2.5)));
 }
 
+/// The page of the crate's model, in front.
+fn on_a_model(t: &Temp) -> App {
+    use scenario_edit::fixture;
+    let path = t.0.join("objects.map");
+    std::fs::write(&path, fixture::fixture_with_object_collision()).unwrap();
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.session.build_scenes = false;
+    app.inline(|app| app.dispatch(Action::OpenSource(path)));
+    let key = tags::repo::TagKey::new(map::FourCC(*b"hlmt"), "objects\\test\\crate_model");
+    app.frame.chain.hop(super::super::frame::Link {
+        address: super::super::graph::Address::tag(&key),
+        lens: "primary".into(),
+        selection: None,
+        scope: super::super::frame::Scope::Everywhere,
+    });
+    app.dispatch(Action::OpenDoc(Doc::Tag(fixture::id(5))));
+    assert_eq!(app.front_tag_doc(), Some(fixture::id(5)));
+    app
+}
+
+/// What was repainted with a mesh's step goes back and again with it, from
+/// the model's page and from the picture's, and what was painted on it since
+/// goes back before it.
+#[test]
+fn a_repainted_picture_goes_with_the_step_of_its_mesh() {
+    use super::super::modeling::ModelAction;
+    use super::super::textures::{BitmapAction, OpenBitmap};
+    use bitmap_edit::{Bitmap, BitmapOp, Canvas, LayerId};
+    use geometry_edit::mesh_edit::{MeshOp, SelectMode};
+    use geometry_edit::{Target, TargetKind};
+    use scenario_edit::fixture;
+
+    let t = Temp::new("map-undo-paint");
+    let mut app = on_a_model(&t);
+    let (target, tag, layer) = (Target::new(TargetKind::Coll, fixture::id(6), 0), map::TagId(0x7001_0001), LayerId::new(0, 0, 0));
+    let mut bitmap = Bitmap::new();
+    bitmap.add_layer(layer, Canvas::from_rgba(2, 1, &[0; 8]).unwrap(), Some("numbers".into()));
+    app.sync_textures();
+    app.textures.open.insert(tag, OpenBitmap {
+        tag,
+        name: "test\\skin".into(),
+        images: Vec::new(),
+        bitmap,
+        images_at: 0,
+        parts: Err("not read".into()),
+        new_sequences: Vec::new(),
+        stored_sequences: Vec::new(),
+        usage: None,
+    });
+    let pixels = |app: &App| app.textures.open[&tag].bitmap.layer(layer).unwrap().canvas.to_rgba();
+    let lifted = |app: &App| !app.modeling.session.ops(target).is_empty();
+    let up = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 1.0]];
+    let ops = vec![MeshOp::Mode { mode: SelectMode::Face }, MeshOp::SelectAll, MeshOp::Transform { matrix: up, pivot: None }];
+    app.inline(|app| {
+        app.dispatch(Action::Model(ModelAction::Open(target)));
+        app.dispatch(Action::Model(ModelAction::Apply { target, ops, merge: None }));
+    });
+    let serial = app.modeling.session.step_serial().unwrap();
+    app.repaint_with(serial, vec![(tag, layer, vec![9; 8])]).unwrap();
+    assert_eq!((pixels(&app), app.textures.step_serial(tag)), (vec![9; 8], Some(serial)));
+
+    app.dispatch(Action::Undo);
+    assert_eq!((pixels(&app), lifted(&app)), (vec![0; 8], false), "one step, though the picture can't be painted by hand");
+    app.dispatch(Action::Redo);
+    assert_eq!((pixels(&app), lifted(&app)), (vec![9; 8], true));
+
+    assert!(app.textures_undo_in(tag, true));
+    assert_eq!((pixels(&app), lifted(&app)), (vec![0; 8], false), "from the picture it is the same step");
+    assert!(app.textures_undo_in(tag, false));
+    assert_eq!((pixels(&app), lifted(&app)), (vec![9; 8], true));
+
+    // Something is painted on it since.
+    app.textures.open.get_mut(&tag).unwrap().bitmap = {
+        let mut open = Bitmap::new();
+        open.add_layer(layer, Canvas::from_rgba(2, 1, &[0; 8]).unwrap(), None);
+        open.repaint(layer, &[9; 8]).unwrap();
+        open
+    };
+    let fill = BitmapOp::Fill { layer, at: None, rect: None, color: [5; 4], tolerance: 0.0, channels: Default::default() };
+    app.dispatch(Action::Bitmap(BitmapAction::Apply { tag, op: fill }));
+    assert_eq!(pixels(&app), [5; 8]);
+    app.dispatch(Action::Model(ModelAction::Undo));
+    assert!(lifted(&app), "the mesh alone would leave its picture behind");
+    assert_eq!(app.edit_steps(true, 9), ["Paint the picture", "Move part of the mesh"]);
+    app.dispatch(Action::Undo);
+    assert_eq!((pixels(&app), lifted(&app)), (vec![9; 8], true));
+    app.dispatch(Action::Undo);
+    assert_eq!((pixels(&app), lifted(&app)), (vec![0; 8], false));
+    assert_eq!(app.edit_steps(false, 9), ["Move part of the mesh", "Paint the picture"]);
+    app.dispatch(Action::Redo);
+    app.dispatch(Action::Redo);
+    assert_eq!((pixels(&app), lifted(&app)), (vec![5; 8], true));
+}
+
 /// On a model's page a mesh's step and a tag's are one order, and neither
 /// brings another page forward.
 #[test]
@@ -138,23 +233,8 @@ fn a_models_page_steps_its_meshes_and_its_tags_in_the_order_made() {
     use tags::collision::shape_edit::ShapeEdit;
 
     let t = Temp::new("map-undo-model");
-    let path = t.0.join("objects.map");
-    std::fs::write(&path, fixture::fixture_with_object_collision()).unwrap();
-    let mut app = App::new();
-    app.set_data_root(t.0.join("data"));
-    app.session.build_scenes = false;
-    app.inline(|app| app.dispatch(Action::OpenSource(path)));
+    let mut app = on_a_model(&t);
     let (model, coll, phmo) = (fixture::id(5), fixture::id(6), fixture::id(7));
-    let key = tags::repo::TagKey::new(map::FourCC(*b"hlmt"), "objects\\test\\crate_model");
-    app.frame.chain.hop(super::super::frame::Link {
-        address: super::super::graph::Address::tag(&key),
-        lens: "primary".into(),
-        selection: None,
-        scope: super::super::frame::Scope::Everywhere,
-    });
-    app.dispatch(Action::OpenDoc(Doc::Tag(model)));
-    assert_eq!(app.front_tag_doc(), Some(model));
-
     let target = Target::new(TargetKind::Coll, coll, 0);
     let radius = |app: &App| app.physics_model(phmo).unwrap().spheres[0].radius;
     let lifted = |app: &App| !app.modeling.session.ops(target).is_empty();

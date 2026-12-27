@@ -402,6 +402,13 @@ impl App {
             .min()
     }
 
+    /// The number of each step of `tag`'s documents an undo (`undo`), or a
+    /// redo, can take, with its name where it has one, in no order.
+    pub(crate) fn anim_steps(&self, tag: TagId, undo: bool) -> impl Iterator<Item = (u64, Option<&str>)> {
+        let graph = self.anim_graph_place(tag);
+        self.anim.docs.iter().filter(move |doc| doc.graph == graph).flat_map(move |doc| doc.clip.steps(undo))
+    }
+
     /// Undo the newest step of `tag`'s documents; whether one moved.
     pub(crate) fn anim_undo_in(&mut self, tag: TagId) -> bool {
         let graph = self.anim_graph_place(tag);

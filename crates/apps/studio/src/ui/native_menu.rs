@@ -277,7 +277,8 @@ pub(super) fn picture(id: &str) -> Option<Icon> {
         "pose" => Icon::Players,
         "new-cinematic" => Icon::Film,
         "device-builds" => Icon::Device,
-        "cheat-sheet" => Icon::Help,
+        "guide" => Icon::Help,
+        "cheat-sheet" => Icon::Key,
         _ => return None,
     })
 }
@@ -900,10 +901,10 @@ mod tests {
             .apply(Command::set(BlockKind::NetgameFlags, 0, "position", Value::Vec3([9.0, 3.0, 3.0])))
             .unwrap();
         follows(&app);
-        assert_eq!(titles(&app), ("Undo in example".to_owned(), "Redo".to_owned()));
+        assert_eq!(titles(&app), ("Undo Set position".to_owned(), "Redo".to_owned()));
         app.dispatch(Action::Undo);
         follows(&app);
-        assert_eq!(titles(&app), ("Undo".to_owned(), "Redo in example".to_owned()));
+        assert_eq!(titles(&app), ("Undo".to_owned(), "Redo Set position".to_owned()));
     }
 
     #[test]

@@ -21,6 +21,7 @@ use agent_proto::RpcError;
 use serde_json::{Value, json};
 use studio_proto::code;
 
+use super::view::Gpu;
 use super::{P, Reply, err};
 use crate::headless::{Headless, ONE_CONTEXT};
 use crate::{App, layout_check};
@@ -97,6 +98,7 @@ pub(super) fn call(
     app: &mut App,
     window: bool,
     mut lent: Option<&mut crate::play::Play>,
+    gpu: &mut Option<Result<Gpu, String>>,
     p: &P,
 ) -> Reply {
     let components = match p.opt_str("components")? {
@@ -151,8 +153,10 @@ pub(super) fn call(
             .map_err(|e| err(code::FAILED, format!("{}: {e}", dir.display())))?;
     }
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let mut h = Headless::new(size, scale)
-        .map_err(|e| err(code::NO_GPU, format!("no renderer here: {e:#}")))?;
+    let none = |why: String| err(code::NO_GPU, format!("no renderer here: {why}"));
+    let made = gpu.get_or_insert_with(|| Gpu::new().map_err(|e| format!("{e:#}")));
+    let ctx = made.as_ref().map(|gpu| gpu.ctx.clone()).map_err(|why| none(why.clone()))?;
+    let mut h = Headless::on(ctx, size, scale).map_err(|e| none(format!("{e:#}")))?;
     // The capture never starts a game of its own. With the serve loop's
     // game link lent it draws that one (pill and status match the real
     // link); with none, it draws a link that is off.

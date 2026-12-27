@@ -7,7 +7,8 @@
 //! with an error fails (`Headless::build`), and the test names the page,
 //! the control opened and the window ImGui was in. Each page's parts, and
 //! those of what it opens, also have a name for their tooltip
-//! (docs/apps/studio/component-kit.md, "Tooltips").
+//! (docs/apps/studio/component-kit.md, "Tooltips"), and each control of
+//! the old panels says what it does ([`told`]).
 //!
 //! `every_page_menu_and_popup_draws_with_no_imgui_error` runs on the
 //! invented map; `disc_every_tag_kind_and_tab_draws_with_no_imgui_error`
@@ -47,6 +48,23 @@ const DOCS: [Doc; 10] = [
     Doc::Package,
 ];
 
+/// The pages, by a word of their name here, that `ui/kit/untold_counts.txt`
+/// still lets draw a control with no tooltip.
+const UNTOLD: [&str; 5] = ["Home", "Games", "Imports", "Text", "Cinematics"];
+
+thread_local! {
+    /// The controls that did not say what they do, and the first page each
+    /// was drawn on.
+    static LEFT: std::cell::RefCell<std::collections::BTreeMap<String, String>> = const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
+}
+
+/// Every control of the walk said what it does; else the test fails with
+/// them all, at the end, so one run names every one.
+fn told() {
+    let left = LEFT.with(|l| std::mem::take(&mut *l.borrow_mut()));
+    assert!(left.is_empty(), "controls with no tooltip, each with its page: {left:#?}");
+}
+
 fn is_imgui(e: &anyhow::Error) -> bool {
     e.to_string().starts_with("Dear ImGui error")
 }
@@ -74,10 +92,20 @@ fn close_all(h: &mut Headless, app: &mut App, page: &str, what: &str) {
     frames(h, app, page, 2);
 }
 
-/// Every part of the kit drawn on `page` has a name for its tooltip.
+/// Every part of the kit drawn on `page` has a name for its tooltip. The
+/// controls of the old panels with none are kept for [`told`].
 fn named(h: &mut Headless, app: &mut App, page: &str) {
     crate::ui::kit::tips::nameless();
+    crate::ui::kit::tips::untold();
     frames(h, app, page, 1);
+    let untold = crate::ui::kit::tips::untold();
+    if !UNTOLD.iter().any(|word| page.contains(word)) {
+        LEFT.with(|l| {
+            for control in untold {
+                l.borrow_mut().entry(control).or_insert_with(|| page.to_owned());
+            }
+        });
+    }
     let nameless = crate::ui::kit::tips::nameless();
     assert!(nameless.is_empty(), "{page}: parts whose tooltip has no name, at {nameless:?}");
 }
@@ -188,6 +216,7 @@ fn every_page_menu_and_popup_draws_with_no_imgui_error() {
         tag_tabs(&mut h, &mut app, &mut opened, b"weap", "objects\\test\\blaster", weapon);
     }
     drop(turn);
+    told();
 }
 
 /// The disc image the disc tests read.
@@ -249,4 +278,5 @@ fn disc_every_tag_kind_and_tab_draws_with_no_imgui_error() {
         }
     }
     drop(turn);
+    told();
 }

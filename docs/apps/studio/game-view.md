@@ -432,7 +432,8 @@ in the map override folder, and the game resolves that name from the copy's
 header (`level_boot::tags_request`, which also resolves a map of the tag
 store by its manifest).
 
-No package is made and no build step is asked for;
+The package in front is built into the copy first, on its own
+([editor-play.md](editor-play.md#with-the-package)), and nothing is asked;
 the panel shows "Preparing the live view of <level>…" while the level loads, and never again once the live picture is up on that level (`play::world_cut`). The level boots
 straight in (no main menu, attract or sign-in, above). The game's agent
 `game.load` resolves names the same way.
@@ -761,6 +762,7 @@ start failed, own game still up ─> load_failed (the level fell back to the men
 start failed, no game           ─> failed
 link retried                    ─> reconnecting
 link given up                   ─> lost
+the package built, no game yet  ─> building
 retry asked, no game spawned    ─> retrying
 own game up, no picture yet     ─> starting
 otherwise                       ─> none (the picture, or the idle card)
@@ -768,6 +770,7 @@ otherwise                       ─> none (the picture, or the idle card)
 
 | State | The screen |
 |---|---|
+| building | `Building <package> into <level>` and the time so far ([With the package](editor-play.md#with-the-package)) |
 | starting | `Starting the live view of <level>`, the time so far and the steps (Start the game, Connect to the game, Load the level with the game's load line, First picture), done, under way or to come. After 8 s (`recovery::SLOW`): `This is taking longer than usual: waiting for <what the step waits on>`. A reload Studio asked for (`Play::reload_why`) is titled `Reloading because you changed <what>…` (`Reloading the level…` with nothing pending), counts from the ask, and carries the not-answering line when the game holds a request ([A slow game is waited for](#a-slow-game-is-waited-for)) |
 | restarting | `The game stopped. Restarting…`, why it ended, `Restart <n> of <exit::MAX_RESTARTS>, <exit::BACKOFF> after the exit; starting in <t>` |
 | reconnecting | `The link to the game dropped`, why (`Broken pipe`), what is known of the game (`Studio's game is still running` with its own process up and its game not stopped, else `The game may still be running`; the process is asked on the loss itself, [below](#a-link-lost-to-a-game-that-ended)), how long the link has been retried and when Studio gives up (30 s with no answer, `link_watch::gives_up`) |

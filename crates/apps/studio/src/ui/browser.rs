@@ -25,6 +25,7 @@ mod guide;
 pub(crate) mod interact;
 pub mod library;
 pub mod map_list;
+mod package_dialogs;
 /// How a level's rows are named, found and picked.
 pub mod outliner {
     mod rows;
@@ -39,6 +40,7 @@ mod string_ids;
 mod tag_explorer;
 pub mod tag_tree;
 pub mod tags;
+pub mod toast;
 
 /// What the kit and the viewport use of the native controls.
 pub mod controls;
@@ -116,7 +118,11 @@ impl Studio {
         let page = app.front_page();
         self.page_frame(ui, app, gpu, page, r, &mut actions);
         string_ids::draw(ui, app, &mut self.string_ids, &mut actions);
+        package_dialogs::import_dialog(ui, app);
+        package_dialogs::picker_dialog(ui, app, &mut actions);
+        tags::keep::draw(ui, app);
         self.card.draw(ui, app, gpu, &mut self.map_list);
+        toast::draw(ui);
         shell::doc_tabs::answer(&mut self.shell, app, &mut actions);
         if let Some(address) = shell::tab_menu::take_reveal() {
             self.library.select(&address);
@@ -171,7 +177,11 @@ impl Studio {
             Page::World => Context::Viewport,
             // The Sound screen answers its own keys.
             Page::Doc(Doc::Sound(_)) => Context::Sound,
+            // And the Package screen its own.
+            Page::Doc(Doc::Package) => Context::Package,
             Page::Doc(_) => Context::TagData,
+            // The Changes screen answers its own.
+            Page::Link(LinkPage::Packages) => Context::Changes,
             _ => Context::Global,
         };
         interact::set_context(context);
@@ -202,6 +212,7 @@ impl Studio {
             match command {
                 Command::CheatSheet => interact::toggle_sheet(app),
                 Command::Home => app.open_tool_page(LinkPage::Home),
+                Command::Row("guide") => app.open_tool_page(LinkPage::Guide),
                 Command::Find => {
                     let first = if world { interact::Panel::Outliner } else { interact::Panel::TagData };
                     interact::find(interact::find_target(first));
@@ -217,7 +228,7 @@ impl Studio {
                 Command::ReopenClosed => actions.push(Action::ReopenClosed),
                 Command::ToggleAside => app.frame.aside_folded = !app.frame.aside_folded,
                 Command::ChainBack | Command::ChainForward => step(app, command == Command::ChainForward, actions),
-                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if !world && context != Context::Sound => {
+                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if !world && !matches!(context, Context::Sound | Context::Package | Context::Changes) => {
                     actions.extend(interact::tag_clip(ui, app, command));
                 }
                 _ if !world => {}

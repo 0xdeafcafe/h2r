@@ -32,6 +32,7 @@ impl LinkPage {
     pub fn body(self) -> Body {
         match self {
             LinkPage::Home
+            | LinkPage::Guide
             | LinkPage::Session
             | LinkPage::Rendering
             | LinkPage::Objects
@@ -55,7 +56,8 @@ impl LinkPage {
             | LinkPage::GenerateLightmaps
             | LinkPage::Training
             | LinkPage::Kit => Body::Page(self),
-            LinkPage::Strings | LinkPage::Fonts => Body::Bench,
+            LinkPage::Strings => Body::Page(self),
+            LinkPage::Fonts => Body::Bench,
         }
     }
 }
@@ -83,6 +85,7 @@ impl Body {
             Body::Bench => "bench",
             Body::Dock => "dock",
             Body::Page(LinkPage::Home) => "page:home",
+            Body::Page(LinkPage::Guide) => "page:guide",
             Body::Page(LinkPage::Session) => "page:session",
             Body::Page(LinkPage::Rendering) => "page:rendering",
             Body::Page(LinkPage::Objects) => "page:objects",
@@ -97,6 +100,7 @@ impl Body {
             Body::Page(LinkPage::Shortcuts) => "page:shortcuts",
             Body::Page(LinkPage::Training) => "page:training",
             Body::Page(LinkPage::Kit) => "page:kit",
+            Body::Page(LinkPage::Strings) => "page:strings",
             Body::Page(LinkPage::NewPicture) => "page:new-asset",
             Body::Page(LinkPage::GenerateLightmaps) => "page:generate-lightmaps",
             Body::Page(LinkPage::Pose) => "page:pose",
@@ -266,6 +270,7 @@ impl App {
             Page::Tag => self.frame.chain.current().map_or_else(|| "Tag".to_owned(), |l| frame::short_name(&l.address)),
             Page::Scripts => "Scripts".to_owned(),
             Page::Cinematics => "Cinematics".to_owned(),
+            Page::Link(LinkPage::Guide) => crate::app::guide::title(self.guide_page()).to_owned(),
             Page::Link(link) => link.title().to_owned(),
             Page::Doc(doc) => self.doc_title(doc),
         }
@@ -442,6 +447,9 @@ impl App {
             }
             return Ok(());
         }
+        if let Some(address) = crate::app::guide::address(key) {
+            return self.go(Dest::Hop { address, lens: "primary".to_owned() });
+        }
         match key {
             "tags" => {
                 self.show_library(None);
@@ -570,7 +578,10 @@ impl App {
     /// Fonts page (`Action::SaveFont`), and nothing on a page
     /// that edits no document (Home, Tags, Session, Devices, ...).
     pub fn save_action(&self) -> Result<Action, &'static str> {
+        let listed = || self.string_drafts.listed.as_ref().is_some_and(|group| self.string_drafts.count(&group.filter()) > 0);
         match self.front_page() {
+            // A string table's tab lists the same strings.
+            Page::Tag | Page::Doc(_) if self.strings_in_front() && listed() => Ok(Action::SaveStrings),
             Page::Link(LinkPage::Strings) if self.string_drafts.is_empty() => Err("Strings has no unsaved edits"),
             Page::Link(LinkPage::Strings) => match &self.string_drafts.listed {
                 Some(group) if self.string_drafts.count(&group.filter()) > 0 => Ok(Action::SaveStrings),

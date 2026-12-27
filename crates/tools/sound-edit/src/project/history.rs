@@ -28,6 +28,13 @@ impl History {
         &self.project
     }
 
+    /// The name of each step Undo (`undo`), or Redo, takes, the next one
+    /// first.
+    pub fn names(&self, undo: bool) -> impl Iterator<Item = &str> {
+        let stack = if undo { &self.past } else { &self.future };
+        stack.iter().rev().map(|(name, _)| name.as_str())
+    }
+
     /// `f`'s changes checked, or why they were not made.
     fn changed<T>(
         &self,
@@ -117,6 +124,13 @@ impl History {
         let before = std::mem::replace(&mut self.project, after);
         self.past.push((name, before));
         self.past.last().map(|(name, _)| name.as_str())
+    }
+
+    /// `f` on the document as it is and at every step: what changed around
+    /// it, which no step of it did and none takes back.
+    pub fn each(&mut self, mut f: impl FnMut(&mut Project)) {
+        f(&mut self.project);
+        self.past.iter_mut().chain(&mut self.future).for_each(|(_, project)| f(project));
     }
 
     /// Whether there is a step to undo, and one to make again.

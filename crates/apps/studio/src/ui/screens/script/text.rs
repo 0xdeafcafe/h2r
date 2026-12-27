@@ -200,7 +200,7 @@ impl Text {
             let caret = Caret { want: &mut want, edit: &mut d.caret.edit, cursor: &mut d.caret.at, accept, accepted: &mut accepted, hold, swallow, typed: &mut typed };
             ui.set_cursor_pos([x + gutter, y]);
             let id = format!("##script-text-{}-{}-{}", key.global, key.name, d.widget);
-            ui.input_text_multiline(id, &mut d.text, [width, height])
+            ui.input_text_multiline(id, &mut d.text, [width, height]) // tip: the word under the pointer has its own
                 .flags(InputTextMultilineFlags::ALLOW_TAB_INPUT | InputTextMultilineFlags::NO_HORIZONTAL_SCROLL)
                 .callback(InputTextCallback::ALWAYS | InputTextCallback::CHAR_FILTER, caret)
                 .build();

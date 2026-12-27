@@ -4,6 +4,7 @@
 use dear_imgui_rs::{Ui, WindowFlags};
 
 use super::frame::{Rect, pinned};
+use crate::ui::kit::tips;
 use crate::viewport::Gpu;
 
 use super::kit::feedback;
@@ -28,12 +29,12 @@ pub(super) fn reference_tags(ui: &Ui, app: &App, label: &str, groups: &[&[u8; 4]
         ui.same_line();
         ui.text(name);
     }
-    controls::action_off(
+    tips::told(ui, controls::action_off(
         ui,
         "Open full editor",
         "level-reference-full",
         Some("The original Halo 1 map is read-only"),
-    );
+    ), "Opens the tag with every field it has");
     true
 }
 

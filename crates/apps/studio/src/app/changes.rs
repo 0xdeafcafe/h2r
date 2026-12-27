@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use ::workspace::GameSet;
+use hostfs as fs;
 use ::workspace::patches::{self, Patch};
 use content::package::{Manifest, MapScope, Maps};
 
@@ -77,11 +78,11 @@ pub struct Summaries(std::cell::RefCell<Option<(Arc<GameSet>, Arc<Vec<Summary>>)
 
 /// Package `dir`'s patches and manifest; an unreadable file reads as none.
 pub fn read_dir(dir: &Path) -> (Vec<Patch>, Option<Manifest>) {
-    let list = std::fs::read_to_string(dir.join(patches::FILE))
+    let list = fs::read_to_string(dir.join(patches::FILE))
         .ok()
         .and_then(|t| patches::parse(&t).ok())
         .unwrap_or_default();
-    let manifest = std::fs::read_to_string(dir.join(content::package::MANIFEST_FILE))
+    let manifest = fs::read_to_string(dir.join(content::package::MANIFEST_FILE))
         .ok()
         .and_then(|t| Manifest::from_toml(&t).ok());
     (list, manifest)
@@ -97,7 +98,7 @@ pub fn count(list: &[Patch], manifest: Option<&Manifest>) -> usize {
 fn written(dir: &Path) -> Option<SystemTime> {
     [content::package::MANIFEST_FILE, patches::FILE]
         .iter()
-        .filter_map(|f| std::fs::metadata(dir.join(f)).ok()?.modified().ok())
+        .filter_map(|f| fs::metadata(dir.join(f)).ok()?.modified().ok())
         .max()
 }
 
@@ -217,7 +218,7 @@ impl App {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests {
     use super::*;
 

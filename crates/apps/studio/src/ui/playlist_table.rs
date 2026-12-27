@@ -6,6 +6,7 @@ use dear_imgui_rs::{Key, Ui};
 use super::controls;
 use crate::app::App;
 use crate::theme::{self, ButtonKind};
+use crate::ui::kit::tips;
 
 const POPUP: &str = "Replace the map variants?###playlist-table";
 
@@ -26,8 +27,8 @@ pub fn draw(ui: &Ui, app: &mut App) {
     drop(wrap);
     ui.spacing();
     let (cancel, replace) = controls::action_group(ui, |row| {
-        let cancel = row.ghost("Cancel", "playlist-table-cancel") || ui.is_key_pressed(Key::Escape);
-        (cancel, row.button("Replace and save", ButtonKind::Danger))
+        let cancel = tips::told(row.ui(), row.ghost("Cancel", "playlist-table-cancel"), "Leaves the file as it is") || ui.is_key_pressed(Key::Escape);
+        (cancel, tips::told(row.ui(), row.button("Replace and save", ButtonKind::Danger), "Writes these map variants over the ones in the file"))
     });
     if cancel || replace {
         app.playlist_table_answer(replace && !cancel);

@@ -349,7 +349,15 @@ impl Hub {
             return;
         }
         {
+            // Cancelled since it was let through: it is finished, and stays
+            // that ([`Hub::cancel`] writes both under this lock).
             let mut i = lock(&job.info);
+            if job.cancel.load(Ordering::SeqCst) {
+                drop(i);
+                cancelled(job.as_ref());
+                self.release(provider.as_ref());
+                return;
+            }
             i.state = JobState::Running;
             i.note = "running".to_owned();
         }

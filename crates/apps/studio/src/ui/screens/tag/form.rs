@@ -213,10 +213,10 @@ fn problem(ui: &Ui, st: &mut TagsUi) {
 fn from_elsewhere(ui: &Ui, app: &mut App, t: &TagEntry) {
     let Some((from, open)) = app.browsing().zip(app.loaded_map()).filter(|(from, open)| from != open) else { return };
     let Some((_, key)) = front(app) else { return };
-    let tag = key.to_string();
-    if t.name.starts_with('#') || tag_api::find_tag(&app.tags, &tag).is_some() {
+    if t.name.starts_with('#') || tag_api::find_key(&app.tags, key).is_some() {
         return;
     }
+    let tag = ::workspace::edits::key_text(key);
     let name = |map: &str| app.name_of_map(map);
     let words = format!("From {}. Not in {}.", name(from), name(open));
     if line(ui, "tag-bring-in", Level::Info, &words, "Bring it in", "Copies the tag and what it uses into the open level") {

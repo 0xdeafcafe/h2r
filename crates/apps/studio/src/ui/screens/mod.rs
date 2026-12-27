@@ -4,9 +4,10 @@
 /// The browser build has no files of films and screenshots.
 #[cfg(feature = "native")]
 pub(in crate::ui) mod captures;
-/// The browser build has no packages to change.
-#[cfg(feature = "native")]
 pub(in crate::ui) mod changes;
+/// The browser build has no camera tracks of a package.
+#[cfg(feature = "native")]
+pub(crate) mod camera_track;
 /// The browser build has no cinematics of a package.
 #[cfg(feature = "native")]
 pub(in crate::ui) mod cinematic;
@@ -22,6 +23,7 @@ mod hud;
 #[cfg(feature = "native")]
 mod game_content;
 pub(in crate::ui) mod game_type;
+mod guide;
 pub(in crate::ui) mod home;
 mod colour;
 mod lit_by;
@@ -30,7 +32,6 @@ mod library;
 pub(in crate::ui) mod lips;
 mod material;
 mod model;
-#[cfg(feature = "native")]
 pub(in crate::ui) mod package;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod playlists;
@@ -48,6 +49,9 @@ mod script;
 pub(in crate::ui) mod setup;
 mod shortcuts;
 pub(in crate::ui) mod sound;
+/// The browser build has no packages to write a string to.
+#[cfg(feature = "native")]
+mod strings;
 pub(in crate::ui) mod tag;
 #[cfg(feature = "native")]
 mod training;
@@ -67,6 +71,7 @@ use super::shell::{Screen, SharedPane};
 pub(super) fn all() -> Vec<Box<dyn Screen>> {
     vec![
         Box::new(home::Home::default()),
+        Box::new(guide::Guide::default()),
         Box::new(world::World::default()),
         Box::new(cinematic::Cinematic::default()),
         Box::new(shortcuts::Shortcuts::default()),
@@ -89,6 +94,8 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(voice::Voice::default()),
         Box::new(clip::Clip::default()),
         Box::new(lips::Lips::default()),
+        Box::new(camera_track::CameraTrack::default()),
+        Box::new(strings::Strings::default()),
         Box::new(tag::Tag::default()),
         Box::new(game_content::GameContent::default()),
         Box::new(game_type::GameType::default()),
@@ -105,11 +112,14 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
     vec![
         Box::new(world::World::default()),
         Box::new(home::Home::default()),
+        Box::new(guide::Guide::default()),
         Box::new(shortcuts::Shortcuts::default()),
         Box::new(material::Material::default()),
         Box::new(model::Model::default()),
         Box::new(effect::EffectScreen::default()),
         Box::new(sound::Sound::default()),
+        Box::new(package::Package::default()),
+        Box::new(changes::Changes::default()),
         Box::new(tag::Tag::default()),
         Box::new(game_type::GameType::default()),
     ]

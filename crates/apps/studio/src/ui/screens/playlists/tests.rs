@@ -71,7 +71,7 @@ fn with_nothing_open_the_page_says_where_playlists_come_from() {
         press(h, app, "screen-playlists>###playlist-from-live", Button::Left);
         assert!(app.hoppers.is_open() && has_keys(app));
         assert_eq!(playlist(app).title, "Rumble Pit");
-        for part in ["win:pane-playlists-list", "win:pane-playlists-about", "tools-playlists>###playlist-add", "pane-playlists-list>###playlist-15"] {
+        for part in ["win:pane-playlists-list", "win:pane-playlists-about", "tools-playlists>##playlist-add", "pane-playlists-list>###playlist-15"] {
             assert!(h.scene.find(part).is_ok(), "{part}");
         }
     });
@@ -81,7 +81,7 @@ fn with_nothing_open_the_page_says_where_playlists_come_from() {
 fn several_maps_are_added_from_one_list() {
     page("playlists-add", true, |h, app, _| {
         let was = playlist(app).records.len();
-        press(h, app, "tools-playlists>###playlist-add", Button::Left);
+        press(h, app, "tools-playlists>##playlist-add", Button::Left);
         let (map, _) = levels().next().unwrap();
         for n in 1..=2 {
             press(h, app, &format!("###playlist-add-level-{map}"), Button::Left);
@@ -148,20 +148,27 @@ fn sizes_that_would_not_fit_take_the_others_with_them() {
 }
 
 #[test]
-fn an_unused_slot_becomes_a_playlist_and_one_taken_off_comes_back() {
+fn a_playlist_taken_off_comes_back() {
     page("playlists-kinds", true, |h, app, _| {
         press(h, app, "pane-playlists-list>###playlist-0", Button::Right);
         press(h, app, "###menu-playlist-off", Button::Left);
         assert!(playlist(app).clear);
         press(h, app, "screen-playlists>###playlist-restore", Button::Left);
         assert!(!playlist(app).clear && playlist(app).title == "Rumble Pit");
+    });
+}
 
-        let unused = app.hoppers.hoppers().unwrap().iter().position(model::is_unused).expect("the lineup leaves room");
-        press(h, app, &format!("pane-playlists-list>###playlist-{unused}"), Button::Left);
+#[test]
+fn an_unused_slot_becomes_a_playlist() {
+    // The built-in lineup fills every slot; a blank set has them all free.
+    page("playlists-blank", false, |h, app, _| {
+        press(h, app, "screen-playlists>###playlist-from-blank", Button::Left);
+        press(h, app, "pane-playlists-list>###playlist-3", Button::Left);
+        assert!(model::is_unused(&playlist(app)));
         let kind = &live_proto::hopper::defaults::templates()[0];
         press(h, app, &format!("screen-playlists>###playlist-kind-{}", kind.playlist_id), Button::Left);
         let made = playlist(app);
-        assert_eq!((made.index, made.title.as_str(), made.records.len()), (unused, kind.title, 1));
+        assert_eq!((made.index, made.title.as_str(), made.records.len()), (3, kind.title, 1));
     });
 }
 
@@ -170,7 +177,9 @@ fn nothing_is_published_before_it_was_compared() {
     page("playlists-live", true, |h, app, fake| {
         let first = fake.playlists.lock().unwrap().clone();
         app.dispatch(Action::EditPlaylist(PlaylistEdit::Weight { playlist: 0, entry: 0, weight: 77 }));
-        press(h, app, "###live", Button::Left);
+        // The status line has no way to it until they are compared.
+        assert!(h.scene.find("###live").is_err());
+        press(h, app, "Live###playlists-right-", Button::Left);
         press(h, app, "pane-playlists-live>###playlist-publish", Button::Left);
         assert_eq!(fake.playlists.lock().unwrap().bytes, first.bytes, "it is off until they are compared");
         press(h, app, "pane-playlists-live>###playlist-compare", Button::Left);

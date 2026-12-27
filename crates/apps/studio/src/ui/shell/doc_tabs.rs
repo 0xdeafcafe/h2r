@@ -42,7 +42,7 @@ fn entries(app: &App) -> Vec<Entry> {
         .into_iter()
         .map(|page| {
             let (id, words, icon, tip) = match page {
-                Page::Link(link) => (format!("page-{}", link.key()), link.title().to_owned(), link_icon(link), link_tip(link).to_owned()),
+                Page::Link(link) => (format!("page-{}", link.key()), app.page_title(page), link_icon(link), link_tip(link).to_owned()),
                 Page::World => (format!("document-{:?}", Doc::Map), app.doc_title(Doc::Map), Icon::Level, format!("The open level. {} closes it", tab_menu::CLOSES_LEVEL)),
                 Page::Scripts => ("document-scripts".to_owned(), "Scripts".to_owned(), Icon::Script, "The level's HaloScript".to_owned()),
                 Page::Cinematics => ("document-cinematics".to_owned(), "Cinematics".to_owned(), Icon::Film, "The level's shots, camera and timeline".to_owned()),
@@ -244,6 +244,8 @@ fn doc_icon(app: &App, doc: Doc) -> Icon {
         Doc::Sound(_) => Icon::Sound,
         #[cfg(feature = "native")]
         Doc::SourceAsset(_) if app.own_picture(doc).is_some() => Icon::Picture,
+        #[cfg(feature = "native")]
+        Doc::SourceAsset(_) if app.camera_track_tab(doc).is_some() => Icon::Camera,
         Doc::Forge | Doc::SourceAsset(_) => Icon::Crate,
         Doc::Material(_) => Icon::Paint,
         Doc::Package => Icon::Package,
@@ -260,6 +262,7 @@ pub(in crate::ui) fn link_icon(link: LinkPage) -> Icon {
         LinkPage::Objects => Icon::Crate,
         LinkPage::Profiler => Icon::Profile,
         LinkPage::Devices => Icon::Device,
+        LinkPage::Guide => Icon::Help,
         LinkPage::Imports | LinkPage::Games => Icon::Disc,
         LinkPage::Pose => Icon::Players,
         LinkPage::Extract => Icon::FolderOpen,
@@ -280,6 +283,7 @@ pub(in crate::ui) fn link_icon(link: LinkPage) -> Icon {
 fn link_tip(link: LinkPage) -> &'static str {
     match link {
         LinkPage::Home => "Where you were, the ways in and what needs you",
+        LinkPage::Guide => "The first steps, what can be made, and how each editor works",
         LinkPage::Vr => "Poses and the headset view of the running game",
         LinkPage::Session => "The running game's level, process, code and players",
         LinkPage::Rendering => "The running game's passes, frame timing and GPU memory",

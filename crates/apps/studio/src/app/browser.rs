@@ -46,6 +46,11 @@ pub mod bsp_surgery;
 pub mod bsp_whole;
 pub(crate) mod building;
 pub mod byte_place;
+pub mod changes;
+pub mod changes_disc;
+pub mod changes_history;
+pub mod changes_rows;
+pub mod changes_view;
 /// What a cloud cover does to the light.
 pub mod clouds {
     mod weather;
@@ -53,10 +58,12 @@ pub mod clouds {
 }
 pub mod creatures;
 pub mod crumbs;
+pub mod dates;
 mod desk;
 mod editing;
 pub(crate) mod edited_map;
 pub mod edit_lines;
+pub mod edit_target;
 pub mod effect_edit;
 pub mod encounters;
 pub mod encounters_live;
@@ -81,16 +88,14 @@ pub mod game_setup {
 }
 pub mod geometry_kind;
 pub mod graph;
+pub mod guide;
 pub mod graph_picture;
 pub mod index_links;
 pub mod interact;
 pub mod kinds;
 pub mod level_fog;
 pub mod level_tab;
-pub mod level_values {
-    mod words;
-    pub use words::{FieldValues, ListLevel, Reach, Stamp, from_word, label, word};
-}
+pub mod level_values;
 /// Which map a level's light is kept for.
 pub mod light_sets {
     mod of_map;
@@ -101,7 +106,13 @@ pub mod light_inspect;
 pub mod lighting;
 pub mod live;
 pub mod log;
+mod kept_geometry;
 mod map_facts;
+/// A package's own picture.
+pub mod map_cards {
+    mod file_picture;
+    pub use file_picture::package_picture;
+}
 pub mod map_tags;
 mod map_undo;
 pub mod material;
@@ -112,23 +123,37 @@ pub mod model_view;
 pub mod modeling;
 pub mod navigation;
 pub mod new_light;
-/// The packages the World's tools keep their documents in.
+/// The packages in the page's files. What reads every map of the disc, or
+/// the tag store, is h2studio's.
 pub mod package_doc {
+    pub(crate) mod archive;
+    mod document;
     mod files;
-    pub(super) use files::keep_item;
+    mod load_set;
+    mod manifest;
     mod map_patch;
-    pub use map_patch::{kept_map_patch, put_map_patch};
-    pub use files::{Refusal, ensure_unsorted, item_file, loaded, loaded_local, local_dir, package_dir, put_item_file};
+    pub mod method;
+    mod patches_file;
+    mod read;
+    pub(crate) use document::Document;
+    pub(super) use files::keep_item;
+    pub use files::{Refusal, ensure_unsorted, item_file, loaded, loaded_local, local_dir, new, package_dir, put_item_file};
+    pub use load_set::{TARGET_FILE, edit_target, enable, order, target};
+    pub use manifest::{item_add, item_remove, item_set, picture, picture_of, restore_file, set};
+    pub(super) use manifest::{item_add_as, item_remove_as, manifest_of, restore_manifest};
+    pub use map_patch::{kept_map_patches, put_map_patch};
+    pub use patches_file::{put_patches, read_patches};
+    pub(super) use read::edits_of;
+    pub use read::{check, check_with, list, read, read_with};
 }
 pub(crate) mod object_clock;
 pub(crate) mod object_light;
 pub mod package_journal;
+pub mod package_set;
+pub mod package_stack;
 pub mod panes;
 pub mod path_tool;
-pub mod patch_store {
-    mod unsorted;
-    pub use unsorted::{SCRATCH, SCRATCH_LABEL, UNSORTED_OFF, package_label};
-}
+pub mod patch_store;
 pub mod pools;
 pub mod pose_backdrop_gpu;
 pub mod pose_background;
@@ -155,6 +180,7 @@ pub mod structure {
 }
 pub mod tag_api;
 pub mod tag_changes;
+pub mod tag_checkpoint;
 pub mod tag_doc;
 pub(crate) mod tag_raw;
 pub mod tag_record;
@@ -179,12 +205,8 @@ pub mod sky_scene;
 pub mod terrain;
 pub mod water;
 pub(crate) mod word_match;
+pub mod working_package;
 pub mod world_tool;
-
-/// Which of the open map's documents an edit is of.
-pub mod edit_target {
-    pub use super::tag_run::TagsOf;
-}
 
 /// The window's pages, by the native build's names.
 pub mod shell {
@@ -217,12 +239,14 @@ pub mod links;
 mod materials;
 #[path = "browser/object_picture.rs"]
 pub(crate) mod object_picture;
+#[path = "browser/packages.rs"]
+pub(crate) mod packages;
 #[path = "browser/pages.rs"]
 mod pages;
+#[path = "browser/pending_edits.rs"]
+pub mod pending_edits;
 #[path = "browser/game_type.rs"]
 mod script_page;
-#[path = "browser/patch_lines.rs"]
-mod patch_lines;
 #[path = "browser/played.rs"]
 mod played;
 #[path = "browser/side_reads.rs"]
@@ -252,6 +276,7 @@ pub use navigation::{NavAction, NavHistory, NavLocation, Selection};
 pub(crate) use navigation::SelectionRevision;
 pub use shell::Doc;
 pub use tag_doc::{BlockEdit, BlockOp, TagAction, TagDoc, TagWrite};
+pub use working_package::EditChoice;
 
 /// One command. Each does what the native build's of its name does.
 #[derive(Clone, Debug, PartialEq)]
@@ -337,6 +362,16 @@ pub enum Action {
     PinDoc(Doc, bool),
     CloseBatch(Option<Doc>, shell::CloseBatch),
     ReopenClosed,
+    /// Save what is changed of the tags into the package saves go to.
+    Save,
+    /// Save every open edit.
+    SaveAll,
+    /// The answer to the package picker.
+    ChooseEditTarget(EditChoice),
+    /// Open a tag, a package or an item of one where it is edited, on `map`.
+    OpenAsset { asset: String, map: Option<String> },
+    /// A `package.*` call of the Package page.
+    PackageCommand { method: &'static str, params: serde_json::Value },
     /// A step of one document's own edits.
     UndoDoc(Doc),
     RedoDoc(Doc),
@@ -446,8 +481,8 @@ pub struct App {
     pub tag_views: tag_view::TagViews,
     /// The tag form's settings.
     pub tag_fields: crate::fields::Settings,
-    /// What the edits of the tags left to say.
-    pub(crate) edits: documents::Edits,
+    /// The tags' draft: which package it goes to, and what a save of it said.
+    pub(crate) edits: edit_target::EditState,
     pub(crate) interact: interact::Interact,
     pub(crate) tag_run: Option<tag_record::Run>,
     /// A window of the strings asked for, until it opens.
@@ -477,6 +512,10 @@ pub struct App {
     tabs: shell::Tabs,
     /// The open map's name.
     map: Option<String>,
+    /// Whether it is a multiplayer or a campaign map, from its header.
+    map_class: Option<content::package::MapScope>,
+    /// The package the geometry asked for with the map is from.
+    laid_from: Option<String>,
     /// The tags opened of late, the latest first.
     recent: Vec<map::TagId>,
     /// What the page has to open, which Home shows.
@@ -484,12 +523,21 @@ pub struct App {
     pub(crate) pictures: documents::Pictures,
     /// The time of day that could not be kept, so it is not tried each frame.
     unkept: Option<environment::EnvDoc>,
+    /// The packages of the page's files, read when they change.
+    pub(crate) package_sets: package_set::Cache,
+    /// The package saves go to, as read last.
+    edit_target_seen: working_package::Seen,
+    pub(crate) patch_state: patch_store::PatchState,
+    /// What the Changes page shows and has picked.
+    pub(crate) changes_page: changes_view::ChangesPage,
+    /// The package on the Package page.
+    pub(crate) package_document: package_doc::Document,
 }
 
 impl App {
     /// The window with no map open.
     pub fn new() -> Self {
-        Self {
+        let mut app = Self {
             level: next_level(),
             session: Session::new(),
             layers: Layers::default(),
@@ -538,6 +586,12 @@ impl App {
             shader_graphs: Default::default(),
             pictures: Default::default(),
             unkept: None,
+            package_sets: Default::default(),
+            edit_target_seen: Default::default(),
+            patch_state: Default::default(),
+            changes_page: Default::default(),
+            package_document: Default::default(),
+
             mixes: Default::default(),
             audition: Default::default(),
             effect_clip: None,
@@ -552,9 +606,13 @@ impl App {
             doc_trail: Default::default(),
             tabs: Default::default(),
             map: None,
+            map_class: None,
+            laid_from: None,
             recent: Vec::new(),
             start: Default::default(),
-        }
+        };
+        app.edits_to_target();
+        app
     }
 
     pub fn log(&self) -> &[LogLine] {
@@ -657,6 +715,11 @@ impl App {
 
     pub fn error(&mut self, msg: impl Into<String>) {
         self.log_mut().error(msg);
+    }
+
+    /// Reports a change that was made, and what of it is not as asked.
+    pub fn notice(&mut self, msg: impl Into<String>) {
+        self.log_mut().notice(msg);
     }
 
     /// The document a line is logged for: the tag in front, else the level.
@@ -853,6 +916,19 @@ impl App {
                     self.error(why);
                 }
             }
+            Action::Save => {
+                if let Err(why) = self.save_map_tags() {
+                    self.error(why);
+                }
+            }
+            Action::SaveAll => self.save_all(),
+            Action::ChooseEditTarget(choice) => self.choose_edit_target(choice),
+            Action::OpenAsset { asset, map } => {
+                if let Err(why) = self.open_asset(&asset, map.as_deref()) {
+                    self.error(why);
+                }
+            }
+            Action::PackageCommand { method, params } => self.package_command(method, params),
             Action::UndoDoc(doc) => self.step_doc(doc, true),
             Action::RedoDoc(doc) => self.step_doc(doc, false),
             tab => self.dispatch_tab(tab),

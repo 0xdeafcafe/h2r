@@ -3,6 +3,7 @@
 use dear_imgui_rs::{StyleColor, StyleVar, Ui};
 
 use crate::theme;
+use crate::ui::kit::tips;
 
 /// A full-width, single-line choice. Keeps the last item available for
 /// hover, context menus, scrolling and drag sources.
@@ -14,16 +15,7 @@ pub fn list_row(ui: &Ui, label: &str, selected: bool) -> bool {
 /// natural width while using the same pitch and alignment as a list.
 /// Unlike truncated label text, the submitted ID never depends on width.
 pub fn option_row(ui: &Ui, label: impl AsRef<str>, selected: bool) -> bool {
-    let text = label.as_ref();
-    let clicked = ListRow::new(text, selected).draw_with_width(ui, 0.0);
-    if ui.is_item_hovered() {
-        let name = super::visible(text);
-        let width = ui.item_rect_max()[0] - ui.item_rect_min()[0] - 2.0 * row_inset();
-        if ui.calc_text_size(name)[0] > width {
-            ui.set_item_tooltip(name);
-        }
-    }
-    clicked
+    ListRow::new(label.as_ref(), selected).draw_with_width(ui, 0.0)
 }
 
 pub struct ListRow<'a> {
@@ -97,6 +89,10 @@ impl<'a> ListRow<'a> {
             let top = y + ((self.height - ui.text_line_height()) * 0.5).round();
             ui.get_window_draw_list().add_text([x + inset, top], theme::faded(ink, ui.clone_style().alpha()), &*text);
         }
+        // Its whole name, which the row may have cut. A caller that has
+        // more to say of it says it after.
+        tips::drawn(self.label);
+        tips::says(ui, if self.selected { "It is picked" } else { "Picks it" });
         clicked
     }
 }

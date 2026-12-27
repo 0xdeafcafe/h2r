@@ -119,7 +119,8 @@ impl Levels {
             Ok(view) => {
                 out.extend(view.errors.iter().map(|why| (Level::Error, why.clone())));
                 if !view.tree {
-                    out.push((Level::Info, "The game's tags are not read yet, so only the levels that are known are listed".into()));
+                    let known = if cfg!(feature = "native") { "The game's tags are not read yet" } else { "A page does not read what every level holds" };
+                    out.push((Level::Info, format!("{known}, so only the levels that are known are listed")));
                 }
                 if view.off > 0 {
                     let are = if view.off == 1 { "is off and does" } else { "are off and do" };

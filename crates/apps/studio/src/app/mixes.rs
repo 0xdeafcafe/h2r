@@ -24,6 +24,8 @@ mod play;
 mod record;
 #[cfg(feature = "native")]
 mod save;
+#[cfg(feature = "native")]
+mod take_out;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -79,9 +81,10 @@ pub enum MixAction {
     /// A sound of a package, in front.
     Item { package: String, source: String },
     Save(u64),
-    /// Takes the detail or the way out that the sound goes into out of its
-    /// looping sound.
+    /// Takes the part that the sound goes into out of its looping sound.
     LoopOut(u64),
+    /// Takes the take that the sound goes into out of it.
+    TakeOut(u64),
     /// A change of the document. `run` names a drag, which is one step.
     Edit { mix: u64, edit: Box<Edit>, run: Option<u64> },
     /// The drag is let go of with Escape.
@@ -136,6 +139,9 @@ pub struct Takes {
     /// How many there are, in the pitch range it goes into, or of the loop of
     /// a looping sound.
     pub count: usize,
+    /// How many of them are the sound's own: the ones after were added to it,
+    /// and can be taken out.
+    pub own: usize,
     /// Whether a save can add one.
     pub adds: bool,
     /// The document the take it goes into was last saved with.
@@ -144,6 +150,8 @@ pub struct Takes {
     /// tracks, their alternates and the ways out of them, its details, and
     /// one more of each.
     pub places: Vec<(Looping, String)>,
+    /// Whether the part of one it goes into can be taken out.
+    pub part: bool,
     /// How often a detail of one is heard, seconds, and when.
     pub every: [f64; 2],
     pub when: When,
@@ -306,6 +314,12 @@ impl Mix {
 
     pub fn can(&self) -> (bool, bool) {
         self.history.can()
+    }
+
+    /// The name of each step Undo (`undo`), or Redo, takes, the next one
+    /// first.
+    pub fn step_names(&self, undo: bool) -> impl Iterator<Item = &str> {
+        self.history.names(undo)
     }
 
     /// The steps that can be undone, the last one last.
@@ -627,6 +641,7 @@ impl App {
             MixAction::Item { package, source } => self.mix_open_item(&package, &source).map(drop),
             MixAction::Save(id) => self.mix_save(id, None).map(|saved| self.info(saved.line())),
             MixAction::LoopOut(id) => self.mix_loop_out(id),
+            MixAction::TakeOut(id) => self.mix_take_out(id),
             MixAction::Edit { mix, edit, run } => self.mix_edit(mix, *edit, run).map(drop),
             MixAction::PutBack { mix, run } => self.mixes.get_mut(mix).map(|m| m.put_back(run)),
             MixAction::Import { mix, file, track, at } => self.mix_import(mix, &file, track, at),

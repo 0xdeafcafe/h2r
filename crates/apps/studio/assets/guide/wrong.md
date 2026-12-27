@@ -1,0 +1,23 @@
+# When something is wrong
+Find what you see below and do what it says. Your disc is never written to, so you cannot break the game you own. A change of yours can be undone or turned off.
+
+opens: *Tools > Check*; *Details* beside the game's message on a level
+keys: global
+next: packages = undo a save; playing = start the game again; keys = every key
+
+## Saving and packages
+- *A window says Unsaved changes*: Choose *Save*, *Discard* or *Cancel*.
+- *The open map has unsaved edits*: Save or undo them before opening a package.
+- *Refusing to overwrite the source map*: Save under a new file name.
+- *Your package is not used in the game*: Check that it is turned on. A package loaded later may set the same thing.
+- *It says to open a disc that has that map*: Open your Halo 2 disc first.
+- *A playlist file is too big to download*: Remove some entries.
+
+## The level and the game
+- *Duplicate or Add new is grey*: Hold the pointer over it to read why. Usually that kind is full.
+- *Parts of a level are plain, or a thing is only a marker*: ick cannot draw them. You can still edit them.
+- *A level looks flat*: Some levels have no baked lighting. The main menu's is one.
+- *The game stopped*: Press *Restart game*, or *Details* to see why.
+- *The panels are in a mess*: Use *View > Layout > Reset layout*.
+- *Variants can be edited but not created*: Open the full disc image, not only a folder of maps.
+- *The save's signature does not match*: Save it again and it is signed for this program.

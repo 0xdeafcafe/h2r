@@ -32,6 +32,7 @@ use scenario_edit::render::lock;
 use tags::model::RenderModelGeometry;
 use tags::object::Context;
 
+use super::painted::Painted;
 use super::{Floor, Shot, Stood, Worn};
 use crate::app::App;
 use crate::app::art_reads::MapKey;
@@ -131,8 +132,14 @@ impl<T> BySize<T> {
     }
 }
 
-/// The renderers and the reads the pictures of one device share.
+/// The renderers and the reads the pictures of one device share. The App
+/// keeps them, and a capture is a window of its own over the App: at a
+/// window on another device all of it is let go, since nothing made on one
+/// device can be used with another ([`Self::on`]). A picture, its texture
+/// and the read it shows ([`Whole`], its looks with it) are the window's.
 pub(crate) struct Shared {
+    /// What all of it was made on; none before the first.
+    device: Option<wgpu::Device>,
     renderers: BySize<Box<Renderer>>,
     /// Counts the frames of all the pictures.
     tick: u32,
@@ -178,7 +185,22 @@ impl Missed {
 impl Shared {
     /// For pictures of `sizes` sizes at once.
     pub(super) fn of_sizes(sizes: usize) -> Self {
-        Self { renderers: BySize::new(sizes.max(1)), tick: 0, reads: Vec::new() }
+        Self { device: None, renderers: BySize::new(sizes.max(1)), tick: 0, reads: Vec::new() }
+    }
+
+    /// The pictures from here on are on `device`.
+    fn on(&mut self, device: &wgpu::Device) {
+        if self.device.as_ref() != Some(device) {
+            self.renderers.kept.clear();
+            self.reads.clear();
+            self.device = Some(device.clone());
+        }
+    }
+
+    /// How many frames were drawn.
+    #[cfg(test)]
+    pub(super) fn frames(&self) -> u32 {
+        self.tick
     }
 
     /// The read of `objects` of the map as it is in `of`, when a picture
@@ -202,6 +224,7 @@ impl Shared {
         shot: &Shot,
         floor: &FloorTexels,
     ) -> Result<Taken, Missed> {
+        self.on(&ctx.device);
         let (w, h) = (shot.size[0].max(1), shot.size[1].max(1));
         let mut left_out = {
             let mut whole = lock(whole);
@@ -248,6 +271,7 @@ impl Shared {
             return Err(Missed::Stage(why.clone()));
         }
         left_out.extend(whole.left_out.iter().cloned());
+        left_out.extend(whole.painted.left_out());
         let scene = Scene { view, bounds: None, key: [0.0, 0.0, 1.0], soles: [None, None], floor: on_floor };
         Ok(Taken { frame, size: [w, h], background, scene, warming: whole.warming, left_out })
     }
@@ -273,6 +297,7 @@ impl App {
     pub(super) fn read_objects(&mut self, of: Of, objects: Vec<TagId>, ctx: Option<&gfx::GfxContext>) -> Arc<Read> {
         let refused = |of, objects, why: String| Read::new(of, objects, Loading::Done(Err(why)));
         let Some(ctx) = ctx else { return refused(of, objects, "there is no renderer".to_owned()) };
+        self.object_pictures.shared.on(&ctx.device);
         if let Some(read) = self.object_pictures.shared.read_of(&of, &objects) {
             return read;
         }
@@ -369,7 +394,9 @@ impl<D> Looks<D> {
 pub(super) struct Whole {
     /// Another for each read.
     pub number: u32,
-    objects: HostObjects,
+    pub(super) objects: HostObjects,
+    /// What its textures hold of the level's paint.
+    pub(super) painted: Painted,
     /// The definition each object asked for is drawn as, or why it is not.
     drawn_as: HashMap<TagId, Result<TagId, String>>,
     /// The box round each definition at rest in its own look.
@@ -576,6 +603,7 @@ fn load(
         Ok(Whole {
             number: DRESSED.fetch_add(1, Ordering::Relaxed),
             objects: read,
+            painted: Painted::default(),
             drawn_as,
             bounds,
             looks: HashMap::new(),
@@ -659,6 +687,26 @@ mod tests {
             assert_eq!((of(big), of(small)), (1, 2));
         }
         assert_eq!(made, 3);
+    }
+
+    /// What was made on one device is not used with another, and a window
+    /// and what is drawn beside it are never taken for one device.
+    #[test]
+    fn what_the_pictures_share_is_of_one_device() {
+        let window = pollster::block_on(gfx::GfxContext::new(gfx::GfxContext::shared_instance(), None));
+        let (Ok(window), Ok(beside)) = (window, gfx::GfxContext::headless()) else { return };
+        assert_ne!(window.device, beside.device);
+        let mut shared = Shared::default();
+        shared.on(&window.device);
+        let read = shared.keep(Read::new(Of::Own(1), vec![TagId(1)], Loading::Done(Err("not read".to_owned()))));
+        let options = Look::noon().options();
+        shared.renderers.of([64, 48], || Box::new(Renderer::with_options(window.clone(), (64, 48), options)));
+        shared.on(&window.device);
+        assert!(shared.read_of(&read.of, &read.objects).is_some());
+        assert_eq!(shared.renderers.kept.len(), 1, "it is kept on its own device");
+        shared.on(&beside.device);
+        assert!(shared.read_of(&read.of, &read.objects).is_none());
+        assert!(shared.renderers.kept.is_empty());
     }
 
     /// Pictures of one object in different looks that run at once make each

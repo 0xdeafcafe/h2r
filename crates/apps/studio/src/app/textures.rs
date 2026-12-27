@@ -43,6 +43,7 @@ use tags::bitmap_grow::{self, IMAGE_LEN, Parts, Sequence, SpriteView};
 use tags::{PixelFormat, TagData};
 
 use super::App;
+use super::modeling::ModelAction;
 use super::side_reads::{Kind, Then, Want};
 use super::texture_editor::Clip;
 
@@ -52,6 +53,8 @@ struct OwnSize {
     /// It is not in a package as it is.
     made: bool,
 }
+/// The 256 ways a `P8Bump` picture's numbers stand for ([`App::bump_table`]).
+pub(crate) type BumpTable = [[u8; 4]; 256];
 
 /// Why an export is refused inside a Git checkout.
 const GIT_REFUSAL: &str =
@@ -436,6 +439,9 @@ pub struct Textures {
     /// for redo.
     history: Vec<Step>,
     redo: Vec<Step>,
+    /// The bitmaps that were repainted with a step of a model's meshes, by
+    /// its number, which their steps have too: the two are one step.
+    carried: HashMap<u64, Vec<TagId>>,
     /// The last edit's outcome, for the API.
     pub last: Option<(TagId, Applied)>,
     for_rev: Option<u64>,
@@ -479,6 +485,7 @@ impl Default for Textures {
             stroke: None,
             history: Vec::new(),
             redo: Vec::new(),
+            carried: HashMap::new(),
             last: None,
             for_rev: None,
             reshape: HashMap::new(),
@@ -618,6 +625,56 @@ impl Textures {
         Some(self.redo[i].serial)
     }
 
+    /// The bitmap's newest step (`undo`) or oldest undone one that was
+    /// painted on it alone since a mesh's step repainted it: that has to go
+    /// before the mesh's can. The number of the first there is, and its
+    /// bitmap.
+    pub(super) fn painted_since(&self, undo: bool) -> Option<(TagId, u64)> {
+        let mut tags: Vec<TagId> = self.carried.values().flatten().copied().collect();
+        tags.sort_unstable_by_key(|t| t.0);
+        tags.dedup();
+        let found = tags.into_iter().filter_map(|tag| {
+            let next = if undo { self.step_serial(tag) } else { self.redo_serial(tag) }?;
+            let along = self.history.iter().any(|s| s.tag() == tag && s.serial < next && self.carried.contains_key(&s.serial));
+            (along && !self.carried.contains_key(&next)).then_some((tag, next))
+        });
+        if undo { found.max_by_key(|f| f.1) } else { found.min_by_key(|f| f.1) }
+    }
+
+    /// Of [`Self::steps`], those painted on a picture alone since a mesh's
+    /// step repainted it: what [`Self::painted_since`] gives one after
+    /// another.
+    pub(super) fn painted_steps(&self, undo: bool) -> impl Iterator<Item = (u64, &'static str)> {
+        let tag_of = move |serial: u64| self.history.iter().chain(&self.redo).find(|s| s.serial == serial).map(|s| s.tag());
+        self.steps(undo, None).filter(move |(serial, _)| {
+            let after = |along: &u64, tags: &[TagId]| along < serial && tag_of(*serial).is_some_and(|tag| tags.contains(&tag));
+            !self.carried.contains_key(serial) && self.carried.iter().any(|(along, tags)| after(along, tags))
+        })
+    }
+
+    /// The pixels of each edited bitmap, by a number that changes with them.
+    pub(crate) fn painted(&self) -> Vec<(TagId, u64)> {
+        let mut out: Vec<(TagId, u64)> = self.open.values().filter(|o| o.bitmap.is_edited()).map(|o| (o.tag, o.bitmap.rev())).collect();
+        out.sort_unstable_by_key(|(t, _)| t.0);
+        out
+    }
+
+    /// The number of each step Undo (`undo`), or Redo, takes, the next one
+    /// first, and what it did: of bitmap `tag`, or of any.
+    pub fn steps(&self, undo: bool, tag: Option<TagId>) -> impl Iterator<Item = (u64, &'static str)> {
+        let stack = if undo { &self.history } else { &self.redo };
+        let steps = stack.iter().rev().filter(move |s| self.stroke.is_none() && tag.is_none_or(|t| s.tag() == t));
+        steps.map(|s| {
+            let does = match &s.kind {
+                EditKind::Pixels(_) => "paint the picture",
+                EditKind::Shape(..) => "change the picture's shape",
+                EditKind::Picture { painted: true, .. } => "paint a layer",
+                EditKind::Picture { .. } => "change the layers",
+            };
+            (s.serial, does)
+        })
+    }
+
     /// The brush a stroke paints with: the settings, the foreground colour
     /// and the eraser when that tool is active.
     pub fn paint_brush(&self) -> Brush {
@@ -659,6 +716,7 @@ impl Textures {
         self.stroke = None;
         self.history.clear();
         self.redo.clear();
+        self.carried.clear();
         self.last = None;
     }
 }
@@ -954,6 +1012,7 @@ impl App {
             return c;
         }
         tags.sort_by_key(|t| t.0);
+        let table = self.bump_table();
         let mut files = match self.shown_raw_files() {
             Ok(f) => f,
             Err(e) => {
@@ -964,7 +1023,7 @@ impl App {
         for tag in tags {
             let open = &self.textures.open[&tag];
             if open.grown() {
-                match self.moved_bitmap(open, &mut files) {
+                match self.moved_bitmap(open, table.as_ref(), &mut files) {
                     Ok((moved, raw)) => {
                         c.raw_patches.extend(raw);
                         c.moved.push(moved);
@@ -980,7 +1039,7 @@ impl App {
                 let reshape = self.textures.wanted(tag, info.index);
                 let full = self.textures.at_its_size(tag, info.index);
                 let image_at = open.images_at + IMAGE_LEN as u32 * info.index as u32;
-                match plan_for(open, info, full, reshape, image_at, &mut files) {
+                match plan_for(open, info, full, reshape, image_at, table.as_ref(), &mut files) {
                     Ok(None) => {}
                     Ok(Some(plan)) => {
                         c.raw_patches.extend(plan.raw.into_iter().map(|w| RawPatch {
@@ -1015,6 +1074,7 @@ impl App {
     fn moved_bitmap(
         &self,
         open: &OpenBitmap,
+        table: Option<&BumpTable>,
         files: &mut assets::ResourceFiles,
     ) -> Result<(TagMove, Vec<RawPatch>), String> {
         let mut parts = open.parts.clone()?;
@@ -1032,7 +1092,7 @@ impl App {
             let reshape = self.textures.wanted(open.tag, info.index);
             let full = self.textures.at_its_size(open.tag, info.index);
             let image_at = layout.images_at + IMAGE_LEN as u32 * info.index as u32;
-            let Some(plan) = plan_for(open, info, full, reshape, image_at, files)? else {
+            let Some(plan) = plan_for(open, info, full, reshape, image_at, table, files)? else {
                 continue;
             };
             patches.extend(plan.raw.into_iter().map(|w| RawPatch {
@@ -1100,6 +1160,7 @@ impl App {
             height: u32::from(src.dimensions[1]),
             depth,
             planes: &refs,
+            palette: None,
         };
         let dirty: Vec<Dirty> = dirty
             .iter()
@@ -1153,6 +1214,7 @@ impl App {
                 height: h,
                 depth,
                 planes: &refs,
+                palette: None,
             },
             current,
         ))
@@ -1250,6 +1312,65 @@ impl App {
         if self.textures.clone_source.is_some_and(|(l, _)| l != shown) {
             self.textures.clone_source = None;
         }
+    }
+
+    /// What the numbers of a `P8Bump` picture stand for, from the game's
+    /// executable. `None` with no disc to read it from.
+    pub(crate) fn bump_table(&self) -> Option<BumpTable> {
+        let words = self.session.scene_palette.as_ref()?.words();
+        Some(std::array::from_fn(|n| tags::lighting::palette_rgba(words, n as u8)))
+    }
+
+    /// Puts pictures repainted with step `serial` of a model's meshes into
+    /// their bitmaps, which are open: a part of that step.
+    pub(super) fn repaint_with(&mut self, serial: u64, pictures: Vec<(TagId, LayerId, Vec<u8>)>) -> Result<(), String> {
+        for (tag, layer, rgba) in pictures {
+            let applied = self.open_mut(tag)?.bitmap.repaint(layer, &rgba).map_err(|e| e.to_string())?;
+            if !applied.dirty.is_empty() {
+                self.textures.history.push(Step { serial, kind: EditKind::Pixels(tag) });
+                self.textures.redo.clear();
+                let with = self.textures.carried.entry(serial).or_default();
+                if !with.contains(&tag) {
+                    with.push(tag);
+                }
+                self.textures.last = Some((tag, applied));
+                self.textures.preview.take_if(|(t, _)| *t == tag);
+            }
+        }
+        Ok(())
+    }
+
+    /// Why step `serial` of the meshes can't be taken back (`undo`) or made
+    /// again: a bitmap that goes with it was painted since.
+    pub(super) fn carried_refusal(&self, serial: u64, undo: bool) -> Option<String> {
+        let next = |tag: TagId| if undo { self.textures.step_serial(tag) } else { self.textures.redo_serial(tag) };
+        let tag = self.textures.carried.get(&serial)?.iter().find(|t| next(**t) != Some(serial))?;
+        let name = self.textures.open.get(tag).map_or("Its picture", |o| o.name.rsplit('\\').next().unwrap_or(&o.name));
+        Some(if undo { format!("{name} was painted since its faces were moved. Undo that first") } else { format!("{name} was painted since") })
+    }
+
+    /// The bitmaps' part of step `serial` of the meshes, back or again.
+    pub(super) fn carried_follow(&mut self, serial: u64, undo: bool) {
+        loop {
+            let list = if undo { &mut self.textures.history } else { &mut self.textures.redo };
+            let Some(i) = list.iter().rposition(|s| s.serial == serial) else { return };
+            let step = list.remove(i);
+            if !self.textures_take(step, undo) {
+                return;
+            }
+        }
+    }
+
+    /// Step `serial` of the meshes, asked for from one of its bitmaps.
+    fn carried_step(&mut self, serial: u64, undo: bool) -> bool {
+        let mesh = &self.modeling.session;
+        let next = if undo { mesh.step_serial() } else { mesh.redo_serial() };
+        if next != Some(serial) {
+            self.error("This was painted when its faces were moved, and the model was changed since. Take it back on the model's page");
+            return false;
+        }
+        self.run_model(if undo { ModelAction::Undo } else { ModelAction::Redo });
+        true
     }
 
     /// Records a change to a bitmap's shape as an undo step. The redo
@@ -1890,6 +2011,7 @@ impl App {
                 }
                 self.textures.history.retain(|s| s.tag() != tag);
                 self.textures.redo.retain(|s| s.tag() != tag);
+                self.textures.carried.values_mut().for_each(|with| with.retain(|t| *t != tag));
                 self.textures.reshape_rev += 1;
                 if selected {
                     self.textures.selected = None;
@@ -1953,12 +2075,21 @@ impl App {
         if self.textures.stroke.is_some() {
             return false;
         }
-        let step = if undo {
-            self.textures.history.pop()
+        let list = if undo {
+            &mut self.textures.history
         } else {
-            self.textures.redo.pop()
+            &mut self.textures.redo
         };
-        step.is_some_and(|step| self.textures_take(step, undo))
+        let Some(step) = list.pop() else {
+            return false;
+        };
+        if self.textures.carried.contains_key(&step.serial) {
+            let serial = step.serial;
+            let list = if undo { &mut self.textures.history } else { &mut self.textures.redo };
+            list.push(step);
+            return self.carried_step(serial, undo);
+        }
+        self.textures_take(step, undo)
     }
 
     /// Undo (or redo) the last Textures edit of bitmap `tag`, a step of its
@@ -1978,6 +2109,11 @@ impl App {
         let Some(i) = list.iter().rposition(|s| s.tag() == tag) else {
             return false;
         };
+        let serial = list[i].serial;
+        if self.textures.carried.contains_key(&serial) {
+            return self.carried_step(serial, undo);
+        }
+        let list = if undo { &mut self.textures.history } else { &mut self.textures.redo };
         let step = list.remove(i);
         self.textures_take(step, undo)
     }
@@ -2066,7 +2202,7 @@ pub(crate) fn tight_changes(l: &bitmap_edit::Layer) -> Vec<Rect> {
 /// An image's layers as RGBA planes in `(face, slice)` order, resampled to
 /// the new size when `reshape` has one, and the volume depth. `full` is a
 /// flat image as it is painted, at a size of its own.
-fn plane_data(
+pub(super) fn plane_data(
     open: &OpenBitmap,
     info: &ImageInfo,
     full: Option<&bitmap_edit::Canvas>,
@@ -2110,6 +2246,7 @@ fn plan_for(
     full: Option<&bitmap_edit::Canvas>,
     reshape: Option<Reshape>,
     image_at: u32,
+    table: Option<&BumpTable>,
     files: &mut assets::ResourceFiles,
 ) -> Result<Option<assets::write::Plan>, String> {
     let layers: Vec<&bitmap_edit::Layer> = info
@@ -2129,7 +2266,9 @@ fn plan_for(
     if reshape.is_none() && !layers.iter().any(|l| l.is_edited()) {
         return Ok(None);
     }
-    if let Some(why) = info.locked.as_ref().or(info.error.as_ref()) {
+    // No tool paints one of numbers, but its own can be moved in it.
+    let numbers = src.format == PixelFormat::P8Bump && reshape.is_none();
+    if let Some(why) = info.locked.as_ref().filter(|_| !numbers).or(info.error.as_ref()) {
         return Err(format!("image {}: not written: {why}", info.index));
     }
     let (data, depth) = plane_data(open, info, full, reshape)?;
@@ -2156,6 +2295,7 @@ fn plan_for(
             height,
             depth,
             planes: &refs,
+            palette: table,
         },
         dirty: &dirty,
         reshape,

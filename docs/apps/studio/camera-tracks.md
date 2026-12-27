@@ -4,7 +4,7 @@ Status: Partly built. Not seen in a window yet; the JMA layout and
 the live preview are unconfirmed (see [Not verified](#not-verified)).
 Code: `crates/formats/jma/src/` (`parse`, `camera_track::{check, import}`),
 `crates/apps/studio/src/app/assets/camera_track.rs` (`App::camera_track_*`),
-`crates/apps/studio/src/ui/camera_track.rs` (the editor),
+`crates/apps/studio/src/ui/screens/camera_track/` (the editor),
 `crates/apps/studio/src/viewport/camera_track.rs` (World),
 `crates/apps/studio/src/app/camera_keys.rs` and `crates/apps/studio/src/viewport/camera_keys.rs` (the shared camera keys),
 `crates/apps/studio/src/api/camera_track.rs` (`camera_track.*`).
@@ -60,18 +60,18 @@ camera reads the track every frame it places itself (`0x0023cbb0`,
    nothing.
 4. **Drag.** `camera_track_gesture` moves one point's offset each frame
    and keeps the points from before the drag; `camera_track_end_gesture`
-   writes once and pushes one undo step. The side view and the World
-   gizmo both drag this way. A side view press (`side_press`) selects the
-   handle under the pointer and holds that point, the pointer's offset
-   from it and the view's fit; only past 4 points of travel
-   (`DRAG_START`, `side_hold`) does the held point follow, in that fit
-   until release (`side_release`). A click alone writes nothing.
-5. **Undo.** The editor's **Undo** and **Redo** buttons and the Edit
+   writes once and pushes one undo step. The picture and the World gizmo
+   both drag this way. A press in the picture picks the point under the
+   pointer and holds it with the fit of that moment; only past 4 points of
+   travel does it follow, in that fit until release (`kit::sweep`). A
+   press alone writes nothing. A value that is dragged or typed goes the
+   same way, through `camera_track_hold`.
+5. **Undo.** The toolbar's **Undo** and **Redo** and the Edit
    menu's (Cmd+Z, Shift+Cmd+Z, `doc.undo`) while the track's tab is in
    front take the same step (`Action::UndoDoc` on the tab, which runs
    `App::camera_track_step`; the tab's
-   `doc_can` is the open track's history), and the menu names the track
-   ("Undo in camera\test"). Each is off when the track's history has no
+   `doc_can` is the open track's history), and the menu names the step
+   ("Undo Move point 3"). Each is off when the track's history has no
    step. Undo and Redo look at the step without taking it
    (`KeyHistory::peek`) and move it between the stacks only once its write
    lands (`KeyHistory::stepped`), so a refused write can be tried again. Each
@@ -115,53 +115,62 @@ scale. `camera_track::import` takes one point a frame:
 
 ## The editor
 
-A package `trak` source tab opens in the editor (`ui/source_view.rs` hands
-it to `ui/camera_track::draw`); the YAML stays under **Source**.
+A package `trak` source tab is a screen (`ui/screens/camera_track/`):
+where the camera stands for every way it can look, seen from the side.
 
+```text
++-----------------------------------------------------------------------------------+
+| [+ after][before][remove] | [flip] | [show in the level][follow on the game]      |
++----------------------------------------------------------+------------------------+
+| Forward is right, up is up                               | Point | Track          |
+|     0 .                                                  | Point   6 of 13        |
+|           1 .                                            | Pitch   [   0.0 ° up]  |
+|               2 .                                        | Forward [-2.100 units] |
+|   + camera      3 . 4 . 5 . 6--o 7                       | Left    [ 0.000 units] |
+|     marker                         8 . 9                 | Up      [ 0.650 units] |
+|                                          10 . 11 . 12    | v The camera now       |
+| [========= Camera's pitch 12.0 ° up ===                ] |   Pitch  12.0 ° up     |
++----------------------------------------------------------+------------------------+
+| Points 13 | Check | Source                                                        |
+| Point          Pitch    Forward     Left       Up                                 |
+| 0             -90.0°      0.556    0.000    2.052                                 |
++-----------------------------------------------------------------------------------+
+| Press a point to pick it...            12° up | Written to Unsorted               |
++-----------------------------------------------------------------------------------+
 ```
-+-- trak:camera\warthog_driver · 13 points   check passes ----------------+
-| [Undo] [Redo] [Flip] [Deselect] [Ride on the selected placement]       |
-| [Hide in World]  [x] Live on the paired game (camera\warthog_driver)   |
-| Pitch                                                                  |
-|   |------------------------o-----------------------|  [ 12.0 ]         |
-| Side view          forward to the right, up is up                      |
-|   .                                                                    |
-|   0 .  \                                                               |
-|        1 .                                                            |
-|            2 .                                                        |
-|   +marker      3 . 4 . 5 . 6--o 7                                     |
-|                                    8 . 9                              |
-|                                          10 . 11 . 12                 |
-| Points                                                                 |
-|   #   Pitch °   Forward   Left    Up                                   |
-|   0   -90.0     0.556     0.000   2.052                                |
-|  >6<    0.0    -2.100     0.000   0.650     (selected)                 |
-|   ...                                                                  |
-| Check                                                                  |
-|   (findings, red errors and amber warnings)                            |
-+------------------------------------------------------------------------+
-```
+
+| Part | What it does |
+|---|---|
+| Picture | Each point with the way it looks, in world units from the camera marker. White is picked, red has an error, green is the camera at the pitch under it ([the sweep](component-kit.md#the-sweep)) |
+| Camera's pitch | Turns the camera, here and in World (`camera_track.scrub`) |
+| Point | The values of the point that is picked, and where the camera is now |
+| Track | Its path and package, what the last edit or preview said, where it shows in World, and the game's track it is followed on, which can be another path |
+| Points | Every point in a table. A column sorts it |
+| Check | What is wrong. **Flip every point** puts a track that falls right, **Keep its pitch alone** a point that turns about more than the left axis |
+| Source | The YAML the track is written as |
 
 | Gesture | Where | Does |
 |---|---|---|
-| drag the bar, type the value | Pitch | scrub (`camera_track.scrub`) |
-| wheel | Pitch bar, side view, a World handle, the inset | scrub 5 degrees a notch |
-| click a handle | side view, World | select the point (and its row) |
-| click a row | Points | select the point (and its handles) |
-| drag a handle past 4 points | side view | that point's forward and up offset, one undo step (a click only selects) |
-| type a value, leave the field | Points | that point's pitch or offset, one undo step |
-| right-click a handle or row | anywhere | add before, add after, remove, trade offsets with a neighbour |
+| press a point | picture, Points, World | picks it everywhere |
+| drag a point past 4 points | picture | its forward and up offset, one undo step (a press only picks) |
+| Left, Right, Home, End | picture | goes from point to point |
+| Shift and an arrow | picture | moves the point a tenth of the step between two lines |
+| wheel, Up, Down | picture; the wheel on a World handle and the inset too | turns the camera 5 degrees |
+| drag or type a value | Point | seen at once, one undo step when it is let go (`App::camera_track_hold`) |
+| right click, or the menu key | a point, a row | add after, add before, remove, trade places with a neighbour, flip |
+| Delete | picture, Points | removes the point |
 
-Add and remove keep 9 to 13 points (refused past them) and keep the pitch
-rising (a new point's pitch is halfway between its neighbours'; none goes
-past straight up or down). Trading offsets keeps each place's pitch. A
-typed pitch can break the order: the check turns red in the editor and
-under the marker in World.
+Every edit is written to the package as it is made. Add and remove keep 9
+to 13 points (off past them, with why) and keep the pitch rising: a new
+point's pitch is halfway between its neighbours', and none goes past
+straight up or down. Trading places keeps each place's pitch. A typed
+pitch can break the order: the point turns red, Check lists it, and World
+says so under the marker.
 
 ## In World
 
-**Ride on the selected placement** anchors the track at the selected
-placement's origin and yaw (`App::camera_track_anchor_from_selection`);
+**Show it in the level** anchors the track at the picked placement's
+origin and yaw (`App::camera_track_anchor_from_selection`);
 World then draws it (`viewport/camera_track.rs`): the marks go to the game
 with the other overlays (`world_marks::collect`), the handles, labels and
 inset stay Studio's.
@@ -191,8 +200,8 @@ inset stay Studio's.
 A handle under the pointer takes the left click (no placement pick), the
 right click (no fly) and the wheel (no dolly). With a point selected the
 track's gizmo takes precedence over the placement gizmo, as a picked
-cinematic camera point's does. **Hide in World** drops the anchor. With
-live preview on, each committed edit (a drag's end, a typed value, a menu
+cinematic camera point's does. **Show it in the level** pressed again drops
+the anchor. With **Follow it on the game** on, each committed edit (a drag's end, a typed value, a menu
 edit, undo and redo) is written onto the paired game's loaded track, so
 its third-person camera follows. Live preview, the anchor and the undo
 history belong to the open track: opening another (another tab,
@@ -200,8 +209,8 @@ history belong to the open track: opening another (another tab,
 other with its own (none until set for it), and drops what the editor
 last said
 (`App::camera_track_open`, `Edit::kept`). Previewing onto a game track
-other than the open track's own path takes `camera_track.select {live}`
-naming it.
+other than the open track's own path takes its path in **Game's track** on
+the Track pane, or `camera_track.select {live}`.
 
 ## Camera keys
 

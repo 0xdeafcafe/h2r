@@ -389,17 +389,31 @@ pub(super) fn input(ui: &Ui, look: &Input<'_>, value: &mut String) -> bool {
 
 /// A box for more than one line of text. Whether the text changed.
 pub(crate) fn area(ui: &Ui, id: &str, tip: Tip<'_>, value: &mut String, size: [f32; 2]) -> bool {
+    area_at(ui, id, tip, value, size, &mut 0)
+}
+
+/// [`area`] that keeps where its caret is, in bytes from the start, for a
+/// page that puts something in there.
+pub(crate) fn area_at(ui: &Ui, id: &str, tip: Tip<'_>, value: &mut String, size: [f32; 2], caret: &mut usize) -> bool {
     let [x, y] = ui.cursor_screen_pos();
     let max = [x + size[0], y + size[1]];
     let dl = theme::paint();
     fill(&dl, [x, y], max, if over(ui, [x, y], max) { t::FIELD_HOVER } else { t::FIELD });
     theme::push_padding(dear_imgui_rs::sys::ImGuiStyleVar_FramePadding, [space::FIELD, space::FIELD]);
-    let typed = bare(|| ui.input_text_multiline(format!("##{id}"), value, size).build());
+    let typed = bare(|| ui.input_text_multiline(format!("##{id}"), value, size).callback(InputTextCallback::ALWAYS, CaretAt(caret)).build());
     theme::pop_vars(1);
     tips::offer(ui, &tip, [x, y], max);
     line(&dl, [x, y], max, t::FIELD_LINE);
     finish(ui, &dl, [x, y], max, item_focused(ui), false);
     typed
+}
+
+struct CaretAt<'a>(&'a mut usize);
+
+impl InputTextCallbackHandler for CaretAt<'_> {
+    fn on_always(&mut self, data: TextCallbackData<'_>) {
+        *self.0 = data.cursor_pos();
+    }
 }
 
 /// Puts the caret at the end, unselected, the first frame a field is typed

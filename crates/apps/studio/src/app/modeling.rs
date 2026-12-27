@@ -317,11 +317,19 @@ impl App {
             }
             ModelAction::Undo | ModelAction::Redo => {
                 let undo = action == ModelAction::Undo;
+                let step = if undo { self.modeling.session.step_serial() } else { self.modeling.session.redo_serial() };
+                // The pictures that were repainted with it go with it.
+                if let Some(why) = step.and_then(|step| self.carried_refusal(step, undo)) {
+                    return self.error(why);
+                }
                 let done = if undo {
                     self.modeling.session.undo()
                 } else {
                     self.modeling.session.redo()
                 };
+                if let Some(step) = step.filter(|_| done) {
+                    self.carried_follow(step, undo);
+                }
                 self.surgery.instance = self.surgery.instance.filter(|&(i, p)| {
                     self.modeling.session.snipped().get(i).is_some_and(|d| p < d.placements.len())
                 });

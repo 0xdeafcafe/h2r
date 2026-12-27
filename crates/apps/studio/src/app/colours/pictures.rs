@@ -460,6 +460,14 @@ impl App {
         }
     }
 
+    /// The number of each of those steps, the next one first, how many
+    /// pictures it recoloured, and the step of the colours that goes with it.
+    pub(in crate::app) fn pictures_steps(&self, undo: bool) -> impl Iterator<Item = (u64, usize, Option<u64>)> {
+        let p = &self.colours.pictures;
+        let stack = if undo { &p.done } else { &p.undone };
+        stack.iter().rev().map(|s| (s.serial, s.after.len(), s.with))
+    }
+
     /// Takes the newest recolour back, or does it again. What it was, in
     /// words.
     pub(in crate::app) fn pictures_step(&mut self, undo: bool) -> Result<String, String> {

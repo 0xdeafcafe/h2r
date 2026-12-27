@@ -1,19 +1,10 @@
 //! The words and the shapes of a tag's values for one level
-//! (`app/level_values.rs`), for the form that shows them. A level in the
-//! browser has none of its own: there are no packages there to keep them in.
+//! (`app/level_values.rs`), for the form that shows them.
 use map::TagId;
 use serde_json::Value;
 
-#[cfg(feature = "native")]
-pub use ::workspace::patch_layers::Layer as Reach;
-
 /// Which maps a value is for.
-#[cfg(not(feature = "native"))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Reach {
-    Everywhere,
-    Level,
-}
+pub use ::workspace::patch_layers::Layer as Reach;
 
 /// The word the API and the packages' notes use.
 pub fn word(r: Reach) -> &'static str {
@@ -102,12 +93,4 @@ pub struct Stamp {
     pub(super) reach: Option<Reach>,
     /// The document's edits, the packages' and the values moved.
     pub(super) revs: [u64; 3],
-}
-
-#[cfg(not(feature = "native"))]
-impl Stamp {
-    /// The stamp of map `map`'s level, the `load`th opened.
-    pub(in crate::app) fn of_map(map: Option<String>, load: u64) -> Self {
-        Self { map, load: Some(load), ..Self::default() }
-    }
 }

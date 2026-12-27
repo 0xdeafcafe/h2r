@@ -5,6 +5,7 @@ use crate::App;
 use crate::play::possession::{Op, request};
 use crate::theme::{self, icon};
 use crate::ui::controls::{self, MenuItem};
+use crate::ui::kit::tips;
 
 const KEYS: [Key; 4] = [Key::F6, Key::F7, Key::F8, Key::F9];
 
@@ -63,7 +64,7 @@ pub(super) fn menu(ui: &Ui, app: &mut App, playing: bool) {
     let mut choice = None;
     if let Some(why) = &state.error {
         ui.text_colored(theme::WARN, theme::fit_middle(ui, why, width));
-        ui.set_item_tooltip(why);
+        tips::says(ui, why);
     }
     if let Some(name) = state.label() {
         theme::section(ui, theme::fit_middle(ui, &format!("Controlling {name}"), width - 10.0));
@@ -90,7 +91,7 @@ pub(super) fn menu(ui: &Ui, app: &mut App, playing: bool) {
         }
         ui.separator();
     }
-    if controls::action_off(ui, "Refresh", "refresh-actors", busy.then_some("Reading live actors")) {
+    if tips::told(ui, controls::action_off(ui, "Refresh", "refresh-actors", busy.then_some("Reading live actors")), "Reads which units the running game has again") {
         choice = Some(Op::Refresh);
     }
     ui.same_line();

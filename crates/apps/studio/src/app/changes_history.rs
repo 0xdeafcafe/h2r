@@ -12,7 +12,7 @@ use content::package::{Item, MapScope, Maps};
 
 use super::changes_rows::kind_word;
 use super::field_addr::FieldPath;
-use super::films;
+use super::dates;
 use super::patch_store::{block_words, tag_words, value_words};
 use crate::App;
 
@@ -67,14 +67,14 @@ pub fn ms_of(at: &str) -> Option<u64> {
     if at.len() != 20 || !at.ends_with('Z') {
         return None;
     }
-    let days = films::civil_days(i64::from(part(0, 4)?), part(5, 7)?, part(8, 10)?);
+    let days = dates::civil_days(i64::from(part(0, 4)?), part(5, 7)?, part(8, 10)?);
     let secs = part(11, 13)? * 3600 + part(14, 16)? * 60 + part(17, 19)?;
     u64::try_from(days).ok().map(|d| (d * 86_400 + u64::from(secs)) * 1000)
 }
 
 /// When a change was made, on this machine's clock.
 pub fn when(at: &str) -> String {
-    ms_of(at).map_or_else(|| at.to_owned(), films::date_line)
+    ms_of(at).map_or_else(|| at.to_owned(), dates::date_line)
 }
 
 /// The time of day a change was made at.
@@ -82,7 +82,7 @@ pub fn time_of_day(ms: u64) -> String {
     if ms == 0 {
         return String::new();
     }
-    let (.., h, m) = films::local_time(ms);
+    let (.., h, m) = dates::local_time(ms);
     format!("{h:02}:{m:02}")
 }
 
@@ -229,7 +229,7 @@ fn diff_row(row: &Row, dir: Option<&Path>, items: &[Item], name: &impl Fn(&str) 
                 None if ext.is_empty() => "file".into(),
                 None => ext.clone(),
             };
-            let size = |bytes: Option<u64>| bytes.map_or_else(|| MISSING.into(), films::size_line);
+            let size = |bytes: Option<u64>| bytes.map_or_else(|| MISSING.into(), dates::size_line);
             DiffRow {
                 thing: f.file.clone(),
                 what: format!("{kind} {}", op_words(f.op)),
@@ -313,7 +313,7 @@ impl App {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests {
     use super::*;
     use journal::FieldRow;

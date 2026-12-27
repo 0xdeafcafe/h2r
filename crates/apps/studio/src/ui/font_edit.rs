@@ -21,6 +21,7 @@ use super::map_list::MapListUi;
 use crate::app::font_edit::{self, FontEdit, Origin, PAGE, label, parse_units, search_units};
 use crate::app::{Action, App};
 use crate::theme::{self, ButtonKind, ValueBar, icon};
+use crate::ui::kit::tips;
 use crate::viewport::Gpu;
 
 /// A grid cell's side and the gap between cells, in points; the most and
@@ -243,7 +244,7 @@ fn font_list(ui: &Ui, app: &mut App) {
         }
         if ui.is_item_hovered() {
             let table = if f.slots.is_empty() { " \u{b7} no font_table.txt line" } else { "" };
-            ui.set_item_tooltip(format!("{} \u{b7} {} bytes{table}", f.name, f.bytes));
+            tips::says(ui, format!("{} \u{b7} {} bytes{table}", f.name, f.bytes));
         }
     }
     if let Some(name) = pick {
@@ -390,9 +391,7 @@ fn glyphs(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, w
         if selected {
             dl.add_rect(p, q, theme::ACCENT).build();
         }
-        if ui.is_item_hovered() {
-            ui.tooltip_text(label(*u));
-        }
+        tips::says(ui, label(*u));
     }
     if let Some(u) = clicked {
         app.font_edit.unit = Some(u);
@@ -417,9 +416,9 @@ fn canvas_zoom(room: f32, box_w: u32) -> f32 {
 
 /// A canvas handle: a strip over a guide line that is dragged along one
 /// axis. The whole pixels moved so far, and whether the drag just ended.
-fn grip(ui: &Ui, id: &str, at: [f32; 2], size: [f32; 2], across_x: bool, zoom: f32) -> (i32, bool) {
+fn grip(ui: &Ui, id: &str, at: [f32; 2], size: [f32; 2], across_x: bool, zoom: f32, does: &str) -> (i32, bool) {
     ui.set_cursor_screen_pos(at);
-    ui.invisible_button(id, size);
+    tips::told(ui, ui.invisible_button(id, size), does);
     let (active, ended) = (ui.is_item_active(), ui.is_item_deactivated());
     if active || ui.is_item_hovered() {
         ui.set_mouse_cursor(Some(if across_x { MouseCursor::ResizeEW } else { MouseCursor::ResizeNS }));
@@ -466,7 +465,7 @@ fn glyph(ui: &Ui, app: &mut App, room: f32) {
     let zoom = canvas_zoom(room, box_w);
     let size = [box_w as f32 * zoom, box_h as f32 * zoom];
     let origin = ui.cursor_screen_pos();
-    ui.invisible_button("##font-glyph-well", size);
+    tips::told(ui, ui.invisible_button("##font-glyph-well", size), "Glyph: draw with the left button, rub out with the right. Drag a line to move it");
     let (hovered, active) = (ui.is_item_hovered(), ui.is_item_active());
     let mouse = ui.io().mouse_pos();
     let at = [(mouse[0] - origin[0]) / zoom, (mouse[1] - origin[1]) / zoom];
@@ -488,9 +487,9 @@ fn glyph(ui: &Ui, app: &mut App, room: f32) {
     let base = origin[1] + (-bx_top) as f32 * zoom;
     let home = origin[0] + (-bx_left) as f32 * zoom;
     let pen = origin[0] + (bx_pen - bx_left) as f32 * zoom;
-    let (d_base, base_done) = grip(ui, "##font-grip-base", [origin[0], base - GRIP * 0.5], [size[0], GRIP], false, zoom);
-    let (d_home, home_done) = grip(ui, "##font-grip-origin", [home - GRIP * 0.5, origin[1]], [GRIP, size[1]], true, zoom);
-    let (d_pen, pen_done) = grip(ui, "##font-grip-pen", [pen - GRIP * 0.5, origin[1]], [GRIP, size[1]], true, zoom);
+    let (d_base, base_done) = grip(ui, "##font-grip-base", [origin[0], base - GRIP * 0.5], [size[0], GRIP], false, zoom, "Baseline: the line letters stand on. Drag it to move the glyph up or down");
+    let (d_home, home_done) = grip(ui, "##font-grip-origin", [home - GRIP * 0.5, origin[1]], [GRIP, size[1]], true, zoom, "Origin: where the pen is before the glyph. Drag it to change Bearing X");
+    let (d_pen, pen_done) = grip(ui, "##font-grip-pen", [pen - GRIP * 0.5, origin[1]], [GRIP, size[1]], true, zoom, "Pen: where the next glyph starts. Drag it to change Advance");
     ui.set_cursor_screen_pos([origin[0], origin[1] + size[1]]);
     let dragging = d_base != 0 || d_home != 0 || d_pen != 0;
     if let Some(p) = app.font_edit.painting.as_ref() {
@@ -550,7 +549,7 @@ fn glyph(ui: &Ui, app: &mut App, room: f32) {
     let column = controls::section_column(ui, &[("Brush", "")]);
     let mut brush_size = app.font_edit.brush.size;
     let bar = ValueBar { label: "", lo: 0.5, hi: 32.0, decimals: 1, unit: "px" };
-    if controls::value_row(ui, "font-brush", "Brush", &mut brush_size, bar, column) && brush_size.is_finite() {
+    if tips::told(ui, controls::value_row(ui, "font-brush", "Brush", &mut brush_size, bar, column), "How wide the brush draws, in pixels of the glyph") && brush_size.is_finite() {
         app.font_edit.brush.size = brush_size.clamp(0.5, 32.0);
     }
     controls::note(ui, "Left paints, right erases. Drag the blue baseline, or a grey line (origin, pen), to set the metrics.", None);
@@ -571,6 +570,13 @@ fn moved_metrics(advance: i32, x: i32, y: i32, pen: i32, home: i32, base: i32) -
 fn entered_metrics(now: [i64; 3], typed: [i64; 3]) -> [Option<i16>; 3] {
     std::array::from_fn(|i| if typed[i] == now[i] { None } else { i16::try_from(typed[i]).ok() })
 }
+
+/// What each number of [`metrics`] sets.
+const METRIC_DOES: [&str; 3] = [
+    "Advance: how far the pen moves on after the glyph, in pixels",
+    "Bearing X: how far right of the pen the glyph starts, in pixels",
+    "Bearing Y: how far the glyph's top is above the line, in pixels",
+];
 
 /// The selected glyph's metrics form: advance, bearing X and bearing Y as
 /// fields (one undo step when a field is entered), its size and record.
@@ -601,7 +607,7 @@ fn metrics(ui: &Ui, app: &mut App) {
             let _off = theme::off_if(ui, shared, "This unit shares record 0: paint it first");
             let lo = i64::from(i16::MIN);
             let hi = i64::from(i16::MAX);
-            changed |= theme::number_i64(ui, &format!("font-metric-{i}"), &mut typed[i], width.min(140.0), 0.1, lo, hi);
+            changed |= tips::told(ui, theme::number_i64(ui, &format!("font-metric-{i}"), &mut typed[i], width.min(140.0), 0.1, lo, hi), METRIC_DOES[i]);
             entered |= ui.is_item_deactivated_after_edit();
         });
     }
@@ -675,7 +681,7 @@ fn kerning(ui: &Ui, app: &mut App) {
         ui.same_line_with_spacing(0.0, 6.0);
         let mut amount = f32::from(k.amount);
         let bar = ValueBar { label: "", lo: -16.0, hi: 16.0, decimals: 0, unit: " px" };
-        if controls::value_bar(ui, &format!("kern-{i}"), &mut amount, 110.0, bar) {
+        if tips::told(ui, controls::value_bar(ui, &format!("kern-{i}"), &mut amount, 110.0, bar), "Kerning: how far this pair's second letter moves, in pixels. Below 0 is closer") {
             k.amount = amount.round().clamp(-32768.0, 32767.0) as i16;
             changed = true;
         }
@@ -693,7 +699,7 @@ fn kerning(ui: &Ui, app: &mut App) {
     if let Some(u) = app.font_edit.unit
         && let Ok(first) = u8::try_from(u)
         && first != 0
-        && controls::action_off(ui, "Add pair after this glyph", "kern-add", (pairs.len() >= 96).then_some("The table holds 96 pairs"))
+        && tips::told(ui, controls::action_off(ui, "Add pair after this glyph", "kern-add", (pairs.len() >= 96).then_some("The table holds 96 pairs")), "Adds a kerning pair of this glyph and an A, to change below")
         && !pairs.iter().any(|k| k.first == first && k.second == b'A')
     {
         pairs.push(KernPair { first, second: b'A', amount: -1 });
@@ -713,9 +719,9 @@ fn sample(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
         return;
     }
     ui.set_next_item_width(-1.0);
-    ui.input_text("##font-sample", &mut app.font_edit.sample).hint("Text to lay out").build();
+    tips::told(ui, ui.input_text("##font-sample", &mut app.font_edit.sample).hint("Text to lay out").build(), "Sample: any words, drawn below in this font as the game spaces them");
     let scale = app.font_edit.sample_scale.clamp(1, 2);
-    if let Some(i) = controls::segmented(ui, &["1x", "2x"], "font-sample-scale", scale as usize - 1) {
+    if let Some(i) = controls::segmented_tips(ui, &["1x", "2x"], &["Draws a pixel of the font as one here", "Draws the sample at twice its size"], "font-sample-scale", scale as usize - 1) {
         app.font_edit.sample_scale = i as u32 + 1;
     }
     let Some(open) = &app.font_edit.open else { return };
@@ -756,24 +762,24 @@ fn import(ui: &Ui, app: &mut App) {
     let column = controls::section_column(ui, &names);
     controls::field_row(ui, names[0].0, names[0].1, column, |width| {
         ui.set_next_item_width(width);
-        ui.input_text("##font-ttf", &mut fe.import_path).hint("A font file to rasterise").build();
+        tips::told(ui, ui.input_text("##font-ttf", &mut fe.import_path).hint("A font file to rasterise").build(), "Font file: the path of a TTF or OTF on this Mac to make glyphs from");
     });
     let bar = ValueBar { label: "", lo: 4.0, hi: 64.0, decimals: 0, unit: "px" };
-    controls::value_row(ui, "font-size", names[1].0, &mut fe.import_size, bar, column);
+    tips::told(ui, controls::value_row(ui, "font-size", names[1].0, &mut fe.import_size, bar, column), "How tall a line of the new glyphs is, in pixels");
     controls::field_row(ui, names[2].0, names[2].1, column, |width| {
         ui.set_next_item_width(width);
-        ui.input_text("##font-range", &mut fe.range).build();
+        tips::told(ui, ui.input_text("##font-range", &mut fe.range).build(), "Units: which characters to take from the file");
     });
     controls::field_note(ui, "all, or A-Z, 0-9, U+0020-U+007E, 0xE000; commas between", column, None);
     let bar = ValueBar { label: "", lo: 0.0, hi: 1.0, decimals: 2, unit: "" };
-    controls::value_row(ui, "font-slant", names[3].0, &mut fe.slant, bar, column);
+    tips::told(ui, controls::value_row(ui, "font-slant", names[3].0, &mut fe.slant, bar, column), "How far the glyphs lean right, in pixels for each pixel up. 0 is upright");
     let slant_note = format!("Pixels right per pixel up; {} leans as Halo 1's HUD digits do. 0 is upright.", font_edit::SLANT);
     controls::field_note(ui, &slant_note, column, None);
     let path = fe.import_path.trim().to_owned();
     let (size, slant, range) = (fe.import_size, fe.slant, fe.range.clone());
     let (import, italic) = controls::action_row(ui, column, |row| {
-        (row.action_off("Import", "font-import", path.is_empty().then_some("Name a TTF or OTF file")),
-         row.action_off("Slant these units", "font-italic", None))
+        (tips::told(row.ui(), row.action_off("Import", "font-import", path.is_empty().then_some("Name a TTF or OTF file")), "Draws these units from the font file, over the glyphs that are here"),
+         tips::told(row.ui(), row.action_off("Slant these units", "font-italic", None), "Leans the glyphs of the units above, as far as Slant says"))
     });
     if import {
         let r = (|| {
@@ -806,7 +812,7 @@ fn output(ui: &Ui, app: &mut App) {
     let fe = &mut app.font_edit;
     controls::field_row(ui, names[0].0, names[0].1, column, |width| {
         ui.set_next_item_width(width);
-        ui.input_text("##font-save", &mut fe.save_path).hint("Where Save writes the font").build();
+        tips::told(ui, ui.input_text("##font-save", &mut fe.save_path).hint("Where Save writes the font").build(), "Font file: where Save writes this font on this Mac");
     });
     controls::field_note(
         ui,

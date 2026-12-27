@@ -525,6 +525,13 @@ impl HopperSession {
         self.doc.as_ref().is_some_and(|d| d.undo.can_redo())
     }
 
+    /// The playlists before and after each step [`Self::undo`] (`undo`), or
+    /// [`Self::redo`], takes, the next one first.
+    pub fn changes(&self, undo: bool) -> impl Iterator<Item = (&[EditHopper], &[EditHopper])> {
+        let changes = self.doc.iter().flat_map(move |d| d.undo.changes(&d.state, undo));
+        changes.map(|(before, after)| (&before.hoppers[..], &after.hoppers[..]))
+    }
+
     pub fn undo(&mut self) -> bool {
         self.doc.as_mut().is_some_and(|d| d.undo.undo(&mut d.state))
     }

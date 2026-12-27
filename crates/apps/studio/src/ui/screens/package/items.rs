@@ -7,12 +7,13 @@ use std::sync::Arc;
 
 use dear_imgui_rs::{Key, TextureId};
 use serde_json::{Value, json};
-use studio_proto::method as m;
 
 use super::command;
+use super::kinds::{GROUPS, is};
 use crate::app::{Action, App};
 use crate::app::map_cards::package_picture;
 use crate::app::map_pack::Picture;
+use crate::app::package_doc::method as m;
 use crate::ui::kit::card::{CARD, Card};
 use crate::ui::kit::feedback;
 use crate::ui::kit::form;
@@ -26,68 +27,6 @@ use crate::ui::shell::Cx;
 const GAP: f32 = space::WORD;
 /// Before the key of an uploaded picture.
 const PICTURES: &str = "package:";
-
-/// What an item is: the group it is shown in, the words under its name and
-/// the icon it has with no picture.
-struct Is {
-    group: &'static str,
-    words: &'static str,
-    icon: Icon,
-}
-
-/// The groups, in the page's order.
-const GROUPS: [&str; 8] =
-    ["Levels", "Models and animation", "Pictures and materials", "Sounds", "Tags", "Menus and HUD", "Game types", "Other"];
-
-fn is(kind: &str) -> Is {
-    let (group, words, icon) = match kind {
-        "map" => (0, "Level", Icon::Level),
-        "map-patch" => (0, "Changes to a level", Icon::Level),
-        "map-variant" => (0, "Forge map", Icon::Level),
-        "convert" => (0, "Converted level", Icon::Level),
-        "level" => (0, "What is placed", Icon::Level),
-        "plants" => (0, "Plants", Icon::Scenery),
-        "lightmap" => (0, "Baked light", Icon::Sun),
-        "sky-light" => (0, "Light and air", Icon::Sun),
-        "sky-preset" => (0, "Sky", Icon::Sky),
-        "water" => (0, "Water", Icon::Water),
-        "card" => (0, "Menu picture's camera", Icon::Camera),
-        "cinematic" => (0, "Cinematic", Icon::Film),
-        "model" => (1, "Model", Icon::Mesh),
-        "animation" => (1, "Animation", Icon::Bone),
-        "bitmap" => (2, "Picture", Icon::Picture),
-        "bitmap-images" => (2, "Pictures", Icon::Picture),
-        "material" => (2, "Material", Icon::Material),
-        "material-look" => (2, "How materials look", Icon::Material),
-        "sound" => (3, "Sound", Icon::Sound),
-        "tag" => (4, "New tag", Icon::New),
-        "edits" => (4, "Changed values", Icon::Settings),
-        "tag-delta" => (4, "Changed tag", Icon::Settings),
-        "sandbox" => (4, "Which tags a game uses", Icon::List),
-        "screens" => (5, "Menu screen", Icon::Layers),
-        "screen-edits" => (5, "Changes to a menu", Icon::Layers),
-        "skin" => (5, "How a list looks", Icon::List),
-        "settings" => (5, "Settings page", Icon::Settings),
-        "hud" => (5, "HUD", Icon::Target),
-        "strings" => (5, "Words", Icon::Text),
-        "primitives" => (5, "Menu part", Icon::Layers),
-        "rules" => (6, "Game type script", Icon::Rules),
-        "variant" => (6, "Game variant", Icon::Rules),
-        "playlist" => (6, "Playlist", Icon::Playlist),
-        "vr-grip" => (7, "How a weapon is held in VR", Icon::Headset),
-        "vr-tuning" => (7, "VR numbers", Icon::Headset),
-        "kit" => (7, "Kit", Icon::Package),
-        "data" => (7, "File", Icon::Bytes),
-        _ => (7, "Something newer than this Studio", Icon::Help),
-    };
-    Is { group: GROUPS[group], words, icon }
-}
-
-/// What an item of `kind` is, in words, and its icon.
-pub(in crate::ui::screens) fn words_of(kind: &str) -> (&'static str, Icon) {
-    let is = is(kind);
-    (is.words, is.icon)
-}
 
 /// `edits/kit.weap.yaml` as `kit`.
 fn stem(path: &str) -> &str {
@@ -144,8 +83,27 @@ fn opens_in(app: &App, item: &Value) -> Option<String> {
     {
         return Some(open.to_owned());
     }
-    let pack = app.mappack_maps();
-    names.iter().find(|n| app.maps().iter().chain(&pack).any(|map| map.eq_ignore_ascii_case(n))).map(|n| (*n).to_owned())
+    #[cfg(feature = "native")]
+    let first = {
+        let pack = app.mappack_maps();
+        names.iter().find(|n| app.maps().iter().chain(&pack).any(|map| map.eq_ignore_ascii_case(n)))
+    };
+    // The page opens no level by itself: it says which one to open.
+    #[cfg(not(feature = "native"))]
+    let first = names.first();
+    first.map(|n| (*n).to_owned())
+}
+
+/// The picture the game lists level `map` by.
+#[cfg(feature = "native")]
+fn level_card(app: &App, map: &str) -> Option<Arc<Picture>> {
+    app.halo2_card(map)?.picture.clone()
+}
+
+/// The browser does not read the main menu's pictures.
+#[cfg(not(feature = "native"))]
+fn level_card(_app: &App, _map: &str) -> Option<Arc<Picture>> {
+    None
 }
 
 /// The file of an item that is a picture.
@@ -203,7 +161,7 @@ impl Pictures {
         }
         let [map] = item["maps"].as_array()?.as_slice() else { return None };
         let map = map.as_str()?;
-        let picture = cx.app.halo2_card(map)?.picture.clone()?;
+        let picture = level_card(cx.app, map)?;
         cx.studio.map_list.picture(cx.gpu, &format!("{PICTURES}level:{map}"), &picture)
     }
 }

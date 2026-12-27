@@ -577,6 +577,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("zoom", M::Window, "", i::MAXIMIZE, "Zoom", "Fill the screen with the window", R::System(System::Zoom)),
     def("bring-all-to-front", M::Window, "Front", i::LAYERS, "Bring All to Front", "Every ick window in front", R::System(System::BringAllToFront)),
     // Help.
+    def("guide", M::Help, "", i::INFO, "The guide", "The first steps, what can be made, and how each editor works", R::Page("guide")).key(K::Row("guide")),
     def("cheat-sheet", M::Help, "", i::COMMAND, "Keyboard shortcuts", "Every key, from the one shortcut table", R::Window(W::CheatSheet)).key(K::CheatSheet),
 ];
 

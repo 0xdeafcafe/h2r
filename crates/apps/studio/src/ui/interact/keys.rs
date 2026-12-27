@@ -59,6 +59,7 @@ pub(crate) fn key_of(name: &str) -> Option<Key> {
         "Down" => Key::DownArrow,
         "PageUp" => Key::PageUp,
         "PageDown" => Key::PageDown,
+        "F1" => Key::F1,
         "F2" => Key::F2,
         "F5" => Key::F5,
         "F6" => Key::F6,

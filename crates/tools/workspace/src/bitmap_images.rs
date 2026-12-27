@@ -348,6 +348,7 @@ fn append(
             height: h,
             depth: 1,
             planes: &[plane],
+            palette: None,
         };
         let at = (have + n) * IMAGE_LEN;
         let mut new = record.clone();

@@ -55,6 +55,7 @@ use crate::app::App;
 use crate::app::map_pack::Picture;
 use crate::app::shortcuts::{self, Command};
 use crate::theme::{self, ButtonKind, Fonts};
+use crate::ui::kit::tips;
 use crate::viewport::Gpu;
 
 /// The popup's title and id.
@@ -134,22 +135,27 @@ fn mark() -> &'static Arc<Picture> {
 
 /// Upload the photo and the mark when a widget drew one last frame
 /// (`Studio::frame`, which has the GPU). The pictures cache keeps the
-/// textures.
+/// textures, and what is drawn is always what it holds: a texture's number
+/// means nothing to another renderer than the one that gave it.
 pub(super) fn upload(gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
     const SIDE: u32 = 60;
     static PICTURE: OnceLock<Arc<Picture>> = OnceLock::new();
     let small = PICTURE.get_or_init(|| Arc::new(Picture { width: SIDE, height: SIDE, rgba: app_icon::ick::icon(SIDE) }));
     TITLE_MARK.with(|t| t.set(pictures.picture(gpu, "title:ick", small)));
     if DRAWER_WANTED.with(|w| w.replace(false)) {
-        let id = photo().and_then(|p| pictures.picture(gpu, "about:ass", p));
-        TEXTURE.with(|t| t.set(id));
+        if let Some(p) = photo() {
+            pictures.picture(gpu, "about:ass", p);
+        }
     }
     if ABOUT_WANTED.with(|w| w.replace(false)) {
-        let id = about_photo().and_then(|p| pictures.picture(gpu, "about:photo", p));
-        ABOUT_TEXTURE.with(|t| t.set(id));
-        let id = pictures.picture(gpu, "about:ick", mark());
-        MARK.with(|t| t.set(id));
+        if let Some(p) = about_photo() {
+            pictures.picture(gpu, "about:photo", p);
+        }
+        pictures.picture(gpu, "about:ick", mark());
     }
+    TEXTURE.with(|t| t.set(pictures.held("about:ass")));
+    ABOUT_TEXTURE.with(|t| t.set(pictures.held("about:photo")));
+    MARK.with(|t| t.set(pictures.held("about:ick")));
 }
 
 /// The part of a `w` x `h` picture that covers a 1:2 frame, centred:
@@ -314,12 +320,12 @@ fn footer_row(ui: &Ui, width: f32) -> bool {
     let copied = ui.time() - COPIED_AT.with(Cell::get) < COPIED_FOR;
     let label = if copied { "Copied###about-copy" } else { "Copy version info###about-copy" };
     let copy_w = theme::action_width(ui, "Copy version info", ButtonKind::Secondary);
-    if ButtonKind::Secondary.draw_sized(ui, label, copy_w) {
+    if tips::told(ui, ButtonKind::Secondary.draw_sized(ui, label, copy_w), "Copies the version, the commit and this Mac's details, to paste in a report") {
         interact::set_system_text(ui, &version_text());
         COPIED_AT.with(|t| t.set(ui.time()));
     }
     ui.same_line_with_spacing(0.0, (width - copy_w - OK_W).max(theme::space().item_spacing[0]));
-    let ok = ButtonKind::Primary.draw_sized(ui, "OK###about-ok", OK_W);
+    let ok = tips::told(ui, ButtonKind::Primary.draw_sized(ui, "OK###about-ok", OK_W), "Closes this window");
     theme::enter_ring(ui);
     ok || controls::enter_pressed(ui)
 }

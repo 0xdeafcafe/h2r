@@ -228,6 +228,7 @@ pub fn kept_as(size: [u32; 2], stored: Stored, rgba: &[u8]) -> Result<Kept, Stri
         height: size[1],
         depth: 1,
         planes: &[rgba],
+        palette: None,
     };
     let (image, _) = shape(size, stored, &planes)?;
     Ok(Kept {
@@ -288,6 +289,7 @@ pub(crate) fn with_planes<T>(picture: &Picture, f: impl FnOnce(&Planes) -> T) ->
         height: u32::from(picture.height),
         depth: 1,
         planes: &[&picture.rgba],
+        palette: None,
     })
 }
 

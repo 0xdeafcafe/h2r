@@ -1,5 +1,6 @@
 //! Click a palette row, then a surface in the editor or the paired Forge game.
 use crate::ui::controls;
+use crate::ui::kit::tips;
 use dear_imgui_rs::{Key, ListClipper, Ui};
 use forge_doc::TagKey;
 use std::path::PathBuf;
@@ -150,7 +151,7 @@ impl Palette {
             for (key, label) in std::iter::once(("", "All")).chain(categories()) {
                 let w = controls::filter_chip_width(ui, None, label);
                 if group.item(w, |ui| {
-                    controls::filter_chip(ui, None, label, &format!("forge-palette-{label}"), self.category == key)
+                    tips::told(ui, controls::filter_chip(ui, None, label, &format!("forge-palette-{label}"), self.category == key), "Shows the palette's pieces of this kind only")
                 }) {
                     self.category = key.into();
                     changed = true;
@@ -233,13 +234,13 @@ impl Palette {
                     continue;
                 }
                 if blocked {
-                    ui.set_item_tooltip(format!("{name} (controls have no placement block)"));
+                    tips::says(ui, format!("{name} (controls have no placement block)"));
                 } else {
-                    ui.set_item_tooltip(row["path"].as_str().unwrap_or(name));
+                    tips::says(ui, row["path"].as_str().unwrap_or(name));
                 }
             }
         });
-        if controls::ghost(ui, "Refresh palette", "forge-palette-refresh") {
+        if tips::told(ui, controls::ghost(ui, "Refresh palette", "forge-palette-refresh"), "Reads the pieces and the saved prefabs again") {
             self.library = None;
         }
         if controls::ghost(ui, "Save selection as prefab", "forge-prefab-save") {
@@ -247,18 +248,18 @@ impl Palette {
             self.error = None;
             ui.open_popup(save);
         }
-        ui.set_item_tooltip("Keep the selected things as a prefab of the palette");
+        tips::says(ui, "Keep the selected things as a prefab of the palette");
         let mut shown = true;
         if let Some(_modal) = controls::auto_dialog(ui, save, Some(&mut shown)) {
             theme::section(ui, "Name");
             ui.set_next_item_width(controls::dialog_width(ui, 320.0));
-            ui.input_text("##prefab-name", &mut self.prefab_name).build();
+            tips::told(ui, ui.input_text("##prefab-name", &mut self.prefab_name).build(), "Prefab name: what the group is called in the palette");
             if let Some(e) = &self.error {
                 crate::ui::states::failed(ui, "The prefab was not saved", e)
             }
-            let cancel = controls::ghost(ui, "Cancel", "forge-prefab-cancel") || ui.is_key_pressed(Key::Escape);
+            let cancel = tips::told(ui, controls::ghost(ui, "Cancel", "forge-prefab-cancel"), "Closes this without saving a prefab") || ui.is_key_pressed(Key::Escape);
             ui.same_line();
-            let save = controls::primary_action_off(ui, "Save", "forge-prefab-ok", None);
+            let save = tips::told(ui, controls::primary_action_off(ui, "Save", "forge-prefab-ok", None), "Saves the picked pieces as one prefab to place again");
             if cancel {
                 ui.close_current_popup();
             } else if save {
