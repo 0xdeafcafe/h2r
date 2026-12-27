@@ -126,16 +126,17 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
         }
         None => Ok(()),
     });
+    // Before the scripts, which name them.
+    let written = written.and_then(|()| match &doc.recordings {
+        Some(recordings) => level_recordings::write(&base, &mut block, recordings),
+        None => Ok(()),
+    });
     let written = written.and_then(|()| match &doc.scripts {
         Some(scripts) => write_scripts(cx, &mut block, &now, scripts),
         None => Ok(()),
     });
     let written = written.and_then(|()| match &doc.cameras {
         Some(cameras) => write_cameras(&base, &mut block, cameras),
-        None => Ok(()),
-    });
-    let written = written.and_then(|()| match &doc.recordings {
-        Some(recordings) => level_recordings::write(&base, &mut block, recordings),
         None => Ok(()),
     });
     if let Err(why) = written {
@@ -536,7 +537,8 @@ fn write_encounters(
 /// them compile, or `root` stays as it is.
 fn write_scripts(cx: &Cx<'_>, root: &mut Block, now: &Level, said: &ScriptsDoc) -> Result<(), String> {
     let encounters = encounters_of(cx.set, root)?;
-    let names = ScriptNames::of(now, &encounters);
+    let recordings = level_recordings::names(root)?;
+    let names = ScriptNames::of(now, &encounters, &recordings);
     let scripts = Scripts::read(root)?;
     let after = level_scripts::compile(&scripts.all, said, &|ty, token| names.value(ty, token))?;
     scripts.write(&after, &|t, path| cx.find(&Cx::key(group_of(t)?, path)), root)

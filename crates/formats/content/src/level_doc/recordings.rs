@@ -21,6 +21,9 @@ use std::ops::Range;
 
 use super::*;
 
+/// The block of the scenario that has the recordings, and the bytes of an
+/// element. An element starts with its name.
+pub const BLOCK: (u32, u32) = (0x110, 0x34);
 /// The bytes a name has in the map, one of them its end.
 const NAME: usize = 32;
 /// How many bytes in a row are the same where two streams meet again.
@@ -234,15 +237,32 @@ impl RecordingsDoc {
                 .ok_or_else(|| format!("the map has no recording {} at {}", r.name, r.at))?;
             *row = r.apply(row)?;
         }
-        let order = match &self.order {
-            Some(order) => order_ids(order, now.len() as u32)?,
-            None => (0..now.len() as u32).map(RowId::Source).collect(),
+        let places = self.places(now.len() as u32)?;
+        Ok(places.into_iter().map(|at| (at, now[at as usize].clone())).collect())
+    }
+
+    /// What the level calls its recordings, over the names `was` of the
+    /// map's own.
+    pub fn names<'n>(&'n self, was: Vec<&'n str>) -> Result<Vec<&'n str>, String> {
+        let mut now = was;
+        for r in &self.changed {
+            let name = now.get_mut(r.at as usize).ok_or_else(|| format!("the map has no recording {}", r.at))?;
+            *name = r.renamed.as_deref().unwrap_or(*name);
+        }
+        let places = self.places(now.len() as u32)?;
+        Ok(places.into_iter().map(|at| now[at as usize]).collect())
+    }
+
+    /// Where the map has each of the level's recordings, of its `rows`.
+    fn places(&self, rows: u32) -> Result<Vec<u32>, String> {
+        let Some(order) = &self.order else {
+            return Ok((0..rows).collect());
         };
-        let row = |id| match id {
-            RowId::Source(at) => Ok((at, now[at as usize].clone())),
+        let place = |id| match id {
+            RowId::Source(at) => Ok(at),
             RowId::Added(_) => Err("a level adds no recording: a take is recorded over one of the map's".to_owned()),
         };
-        order.into_iter().map(row).collect()
+        order_ids(order, rows)?.into_iter().map(place).collect()
     }
 
     pub(super) fn check(&self) -> Result<(), String> {

@@ -596,8 +596,9 @@ globals `+0x1c0`, tag references `+0x1c8`):
   (`script_edit::Doc`) is the tables before each compile, and the writes
   are always the diff of the map's tables against the current ones, so
   undoing to the start clears them.
-- Objects, trigger volumes, squads and squad groups resolve by the names
-  they have in the open level (`Scenario::script_value`,
+- Objects, trigger volumes, squads, squad groups, device groups and
+  recordings resolve by the names they have in the open level
+  (`Scenario::script_value`,
   [scenario-editor.md](../../tools/scenario-edit/scenario-editor.md),
   "Names"), so one named since the map was opened compiles. An enum or a
   squad's starting location resolves only as the map's scripts already
@@ -1021,7 +1022,12 @@ converted map has already been rewritten to Halo 2's widths.
 
 **Scripts that play them.** A script names a recording with a value of
 type `cutscene_recording`: by its spelling, matched without case, or by
-a number, the recording's index. `Entry::recordings` collects them from
+a number, the recording's index. A compile finds the spelling among the
+recordings as they are, takes too, and the script holds the index
+([scenario-editor.md](../../tools/scenario-edit/scenario-editor.md#names)).
+So a change of the recordings that would put another one where a script looks
+is refused (`Loaded::recordings_refusal`), as is a script's undo that would
+name one that is not there. `Entry::recordings` collects them from
 each script's source, `Loaded::recording_uses` matches them to a row, and
 `script.uses {kind: "recording"}` and the `played_by` of `recording.list`
 give the result.
@@ -1085,9 +1091,9 @@ which **Save** writes. **Export map...** writes the diff with the map. A
 refused diff changes nothing.
 
 **Remove** moves the later elements down and lowers the count. It is
-refused when a script plays the recording, when a script plays a later
-one by its number (which would then name another), and when the scripts do
-not read (without the executable, who plays it cannot be known).
+refused when a script plays the recording or a later one (the script would
+then play another), and when the scripts do not read (without the
+executable, who plays it cannot be known).
 Recordings are not added: the block keeps the element room it has. A
 Cinematics take (`App::recording_take`,
 [cinematics.md](cinematics.md#possess-and-record)) replaces a recording's

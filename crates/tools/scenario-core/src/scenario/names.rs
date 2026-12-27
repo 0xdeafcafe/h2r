@@ -545,6 +545,7 @@ impl Scenario {
             squads: now.squads.iter().map(|s| s.name().into()).collect(),
             squad_groups: now.groups.iter().map(|g| crate::encounters::name32(g, 0).into()).collect(),
             device_groups: groups.map(|i| self.device_group_name(i).unwrap_or_default().into()).collect(),
+            recordings: self.recording_names().into_iter().map(Cow::from).collect(),
         }
     }
 

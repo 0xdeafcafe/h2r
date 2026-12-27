@@ -446,6 +446,56 @@ fn a_changed_recording_is_kept_moved_and_taken_out() {
     assert_eq!(rows(&mut t.open()), was);
 }
 
+/// A script can play a take, and is kept with it. The take stays where the
+/// script looks for it.
+#[test]
+fn a_script_that_plays_a_new_take_is_kept_with_it() {
+    use crate::app::scripts::tests as scripts;
+    const PLAYS: &str = "(script static void cut (invented_play fresh))";
+    let t = Temp::new("scripts-take");
+    scripts::playing_source(&t.0);
+    let mut app = t.open();
+    let why = format!("{:?}", app.script_compile(PLAYS, None, false).unwrap_err());
+    assert!(why.contains("fresh"), "no such recording yet: {why}");
+    // No script plays `broken`, so the take is recorded over it.
+    let arrive = scripts::recordings().remove(0);
+    let slot = app.recording_take("fresh", |_| Ok((arrive.stream.clone(), 5))).unwrap();
+    assert_eq!((slot.index, slot.replaced.as_deref()), (1, Some("broken")));
+    app.script_compile(PLAYS, None, true).unwrap();
+    // The place `cut` has for the recording it says.
+    let plays = |app: &mut App| -> (String, Vec<u32>) {
+        let source = script(app, "cut");
+        let tables = &app.scripts_loaded().unwrap().tables;
+        let says = |n: &&hs::Node| n.live() && n.atom() && tables.string(n.string_offset()).is_ok_and(|t| t == "fresh");
+        let at = tables.nodes().iter().filter(says).map(hs::Node::data).collect();
+        (source, at)
+    };
+    let now = plays(&mut app);
+    assert!(now.0.contains("fresh"), "{}", now.0);
+    assert_eq!(now.1, [1]);
+    // Neither half is undone from under the other.
+    let why = format!("{:?}", app.recording_step(false).unwrap_err());
+    assert!(why.contains("cut plays recording fresh"), "{why}");
+    assert!(app.script_step(false).unwrap());
+    assert!(app.recording_step(false).unwrap());
+    let why = format!("{:?}", app.script_step(true).unwrap_err());
+    assert!(why.contains("the script names fresh"), "{why}");
+    assert!(app.recording_step(true).unwrap());
+    assert!(app.script_step(true).unwrap());
+    assert_eq!(plays(&mut app), now);
+
+    assert!(app.edits_beyond_lines().is_empty(), "nothing needs a copy");
+    app.dispatch(Action::Save);
+    assert!(!app.is_dirty(), "{}", said(&app));
+    let mut again = t.open();
+    assert_eq!(plays(&mut again), now);
+    assert!(!again.is_dirty(), "what was opened is saved");
+    // `arrive` is played by none, but `fresh` would move into its place.
+    let why = format!("{:?}", again.recording_remove(0).unwrap_err());
+    assert!(why.contains("cut plays recording fresh"), "{why}");
+    again.recording_remove(2).unwrap();
+}
+
 /// Lines of the map's own script stay on this machine, as its geometry does.
 #[test]
 fn a_package_with_lines_of_the_maps_own_script_is_built_from_the_disc() {

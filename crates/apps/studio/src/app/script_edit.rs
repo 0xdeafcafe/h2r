@@ -209,10 +209,50 @@ impl Loaded {
             .collect()
     }
 
+    /// The recordings the scripts name: the place each literal holds, the
+    /// name it says and the definition it is in.
+    fn recordings_used(&self) -> Vec<(usize, &str, &str)> {
+        let mut used = Vec::new();
+        for e in &self.entries {
+            for t in &e.source.tokens {
+                if let Ok(Expression::Atom {
+                    source_type,
+                    literal: Literal::Symbol { bits, spelling, .. },
+                    ..
+                }) = self.tables.expression(t.datum)
+                    && bits != u32::MAX
+                    && self.catalog.type_name(source_type).is_ok_and(|t| t == "cutscene_recording")
+                {
+                    used.push(((bits & 0xffff) as usize, spelling, e.source.name.as_str()));
+                }
+            }
+        }
+        used
+    }
+
+    /// Why the level's recordings cannot go from `was` to `now`, names by
+    /// place: a script names one that is no longer where the script looks
+    /// for it.
+    pub(super) fn recordings_refusal(&self, was: &[String], now: &[String]) -> Option<String> {
+        let has = |names: &[String], at: usize, name: &str| names.get(at).is_some_and(|n| n.eq_ignore_ascii_case(name));
+        let mut used = self.recordings_used().into_iter();
+        let (_, name, script) = used.find(|(at, name, _)| has(was, *at, name) && !has(now, *at, name))?;
+        Some(format!(
+            "{script} plays recording {name}, which would not be where the script looks for it: change the script first"
+        ))
+    }
+
     /// Why these tables cannot take the place of `now`'s in `level`: they
     /// name a thing `now`'s do not, and it is gone or its name is another's.
     fn step_refusal(&self, now: &Loaded, level: &scenario_edit::Scenario) -> Option<String> {
         let held = now.names_used();
+        let recordings = level.names_for_scripts().recordings;
+        let played = now.recordings_used();
+        let gone = |(at, name, _): &(usize, &str, &str)| {
+            !played.iter().any(|(p, n, _)| (p, n) == (at, name))
+                && recordings.get(*at).is_none_or(|n| !n.eq_ignore_ascii_case(name))
+        };
+        let recording = self.recordings_used().into_iter().find(gone);
         self.names_used()
             .into_iter()
             .filter(|u| !held.iter().any(|h| (h.kind, h.index) == (u.kind, u.index)))
@@ -229,11 +269,12 @@ impl Loaded {
                         .script_value(&u.type_name, &u.spelling)
                         .is_some_and(|bits| bits != u.bits)
             })
-            .map(|u| {
+            .map(|u| u.spelling)
+            .or_else(|| recording.map(|(_, name, _)| name.to_owned()))
+            .map(|name| {
                 format!(
-                    "refused: the script names {}, which the level no longer has where the script looks for it. \
-                     Compile the script again, or undo the level's change first",
-                    u.spelling
+                    "refused: the script names {name}, which the level no longer has where the script looks for it. \
+                     Compile the script again, or undo the level's change first"
                 )
             })
     }

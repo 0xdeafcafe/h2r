@@ -12,6 +12,10 @@ fn recorded(name: &str, stream: &[u8]) -> Recorded {
 
 /// A map with three recordings, one of them empty.
 fn original() -> Vec<u8> {
+    map_of(root())
+}
+
+fn root() -> build::Block {
     let rows = [recorded("arrive", &[1, 2, 3, 4, 5, 6, 7, 8]), recorded("empty", &[]), recorded("leave", &[9; 12])];
     let mut block = build::Block::zeroed(rows.len() * ELEMENT);
     for (i, r) in rows.iter().enumerate() {
@@ -22,6 +26,10 @@ fn original() -> Vec<u8> {
     }
     let mut root = build::Block::zeroed(0x3e0);
     root.block(ROOT, rows.len() as u32, block);
+    root
+}
+
+fn map_of(root: build::Block) -> Vec<u8> {
     let mut set = base();
     set.add_group(cc(b"scnr"), None, None);
     set.scenario = set.add_tag(cc(b"scnr"), SCENARIO, TagPayload::Built(root)).unwrap();
@@ -71,6 +79,66 @@ fn the_levels_recordings_are_in_the_built_map() {
     assert!(laid(&read(&built), &doc).is_err());
     let e = build(&built).unwrap_err();
     assert!(e.contains("the recordings are not those"), "{e}");
+}
+
+/// A script that plays a take has the take's place in the built map, which
+/// is not where the map had the recording it was made over.
+#[test]
+fn a_script_finds_a_take_in_the_built_map() {
+    use crate::cinematic::install::Scripts;
+    let place = |of: &'static str, at: u32| {
+        move |ty: &str, name: &str| (ty == "cutscene_recording" && name == of).then_some(at)
+    };
+    let compile = |on: &hs::Scenario, source: &str, find: &dyn Fn(&str, &str) -> Option<u32>| {
+        let resolve = |_: u16, ty: &str, token: &[u8]| find(ty, std::str::from_utf8(token).ok()?);
+        let options = hs::Options { resolve: Some(&resolve), ..hs::Options::default() };
+        hs::compile(on, &hs::Catalog::of_map(on).unwrap(), source, &options).unwrap().scenario
+    };
+    let plays = |name: &str| {
+        format!("(script static void opening (begin (recording_play (unit (list_get (players) 0)) {name}) (sleep 30)))")
+    };
+    let mut root = root();
+    let scripts = Scripts::read(&root).unwrap();
+    let after = compile(&scripts.all, &plays("arrive"), &place("arrive", 0));
+    scripts.write(&after, &|_, _| None, &mut root).unwrap();
+    let original = map_of(root);
+    let tables = |bytes: &[u8]| {
+        let mut map = map::Map::from_reader(std::io::Cursor::new(bytes.to_vec())).unwrap();
+        hs::Scenario::read(&mut map).unwrap()
+    };
+    let words = |s: &hs::Scenario, token: &str| -> Vec<u32> {
+        let says = |n: &&hs::Node| n.live() && n.atom() && s.string(n.string_offset()).is_ok_and(|t| t == token);
+        s.nodes().iter().filter(says).map(hs::Node::data).collect()
+    };
+    let was = tables(&original);
+    assert_eq!(words(&was, "arrive"), [0]);
+
+    // `arrive` goes, and `leave` is the take: the second of two.
+    let source = read(&original);
+    let mut now = entries(&source);
+    now.remove(0);
+    now[1].element[..NAME].fill(0);
+    now[1].element[..5].copy_from_slice(b"fresh");
+    let find = place("fresh", 1);
+    let edited = compile(&was, &plays("fresh"), &find);
+    let catalog = hs::Catalog::of_map(&edited).unwrap();
+    let mut level = LevelDoc::blank("tiny", &format!("scnr:{SCENARIO}"), 1);
+    level.recordings = said(&source, &now).unwrap();
+    level.scripts = crate::level_scripts::said(&was, &edited, &catalog, &find).unwrap().0;
+    let of = |level: &LevelDoc| {
+        let text = level.to_toml().unwrap();
+        pkg("mine", &[], &[("level", &file("tiny"), None, "[\"tiny\"]")], &[(&file("tiny"), text.as_bytes())])
+    };
+    let build = |level: &LevelDoc| crate::build_map(&original, &[of(level)], &target());
+    let built = build(&level).unwrap().0;
+    assert_eq!(words(&tables(&built), "fresh"), [1]);
+    let there: Vec<_> = read(&built).rows.into_iter().map(|r| r.name).collect();
+    assert_eq!(there, ["empty", "fresh"]);
+    assert!(built == build(&level).unwrap().0, "built twice, the same");
+
+    level.recordings = None;
+    let e = build(&level).unwrap_err();
+    assert!(e.contains("the script opening does not compile") && e.contains("fresh"), "{e}");
 }
 
 #[test]

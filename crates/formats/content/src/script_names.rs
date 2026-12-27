@@ -22,7 +22,7 @@ pub const fn object(index: usize) -> u32 {
     0xffff_0000 | (index as u32 & 0xffff)
 }
 
-/// The word for trigger volume or squad `index`.
+/// The word for trigger volume, squad or recording `index`.
 pub const fn place(index: usize) -> u32 {
     index as u32 & 0xffff
 }
@@ -56,6 +56,7 @@ pub struct ScriptNames<'a> {
     pub squads: Vec<Cow<'a, str>>,
     pub squad_groups: Vec<Cow<'a, str>>,
     pub device_groups: Vec<Cow<'a, str>>,
+    pub recordings: Vec<Cow<'a, str>>,
 }
 
 /// The place of the one name that is `token`.
@@ -72,7 +73,7 @@ fn texts<'n>(names: &'n [Cow<'_, str>]) -> impl Iterator<Item = &'n str> {
 }
 
 /// The 32 bytes of text at the start of `row`.
-fn text32(row: &[u8]) -> &str {
+pub fn text32(row: &[u8]) -> &str {
     let text = row.get(..0x20).unwrap_or_default();
     let end = text.iter().position(|b| *b == 0).unwrap_or(text.len());
     std::str::from_utf8(&text[..end]).unwrap_or_default()
@@ -85,8 +86,9 @@ fn label(e: &Element) -> &str {
 }
 
 impl<'a> ScriptNames<'a> {
-    /// Those of `level`, with its `encounters`.
-    pub fn of(level: &'a Level, encounters: &'a Encounters) -> Self {
+    /// Those of `level`, with its `encounters` and the names of its
+    /// `recordings`.
+    pub fn of(level: &'a Level, encounters: &'a Encounters, recordings: &'a [String]) -> Self {
         let rows = |name: &str| {
             let at = shapes().iter().position(|s| s.name == name);
             at.and_then(|i| level.blocks.get(i))
@@ -115,6 +117,7 @@ impl<'a> ScriptNames<'a> {
             squads: entries("squads"),
             squad_groups: entries("groups"),
             device_groups: groups.map(|e| text32(&e.bytes).into()).collect(),
+            recordings: recordings.iter().map(|name| name.as_str().into()).collect(),
         }
     }
 
@@ -140,6 +143,7 @@ impl<'a> ScriptNames<'a> {
                 });
             }
             "device_group" => return only(texts(&self.device_groups), token).map(device_group),
+            "cutscene_recording" => return only(texts(&self.recordings), token).map(place),
             "object_name" => &[],
             "unit_name" => &[0, 1],
             "vehicle_name" => &[1],
@@ -175,6 +179,7 @@ mod tests {
             squads: vec!["grunts".into(), "both".into()],
             squad_groups: vec!["covenant".into(), "both".into()],
             device_groups: vec!["lift".into(), "gate".into()],
+            recordings: vec!["arrive".into(), "same".into(), "Same".into(), "fresh".into()],
         }
     }
 
@@ -186,6 +191,7 @@ mod tests {
         is("ai", "grunts", Some(0));
         is("ai", "covenant", Some(0x4000_0000));
         is("device_group", "gate", Some(0xe565_0001));
+        is("cutscene_recording", "Fresh", Some(3));
         is("object_name", "crate", Some(0xffff_0001));
         // An entry that names nothing is not looked at.
         is("vehicle_name", "ghost", Some(0xffff_0000));
@@ -198,6 +204,7 @@ mod tests {
             ("trigger_volume", ""),
             ("trigger_volume", "none"),
             ("ai", "both"),
+            ("cutscene_recording", "same"),
             ("object_name", "twice"),
             ("scenery_name", "crate"),
             ("sound", "ghost"),

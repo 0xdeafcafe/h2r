@@ -32,6 +32,7 @@ pub mod object_ids;
 pub mod palette;
 pub mod plants;
 pub mod play_tags;
+mod recordings;
 #[cfg(test)]
 mod palette_tests;
 
@@ -555,6 +556,8 @@ pub struct Scenario {
     recording_grown: Vec<TagGrown>,
     /// The same as a level document says it. See [`Self::keep_recordings`].
     recording_doc: Option<content::level_doc::RecordingsDoc>,
+    /// What the map calls its own recordings.
+    recording_names: Vec<String>,
     /// The script tables' writes. See [`Self::set_script_changes`].
     script_patches: Vec<(u32, Vec<u8>)>,
     script_grown: Vec<TagGrown>,
@@ -786,6 +789,7 @@ impl Scenario {
         let spawn_zones = crate::spawn_zones::SpawnZones::decode(bytes, &mut nested);
         let flocks = flocks::FlockState::decode(bytes, &tags, &mut nested);
         let cameras = cameras::Cameras::decode(bytes, &mut nested);
+        let recording_names = recordings::decode(bytes, &mut nested);
         encounters.scripted = scripted;
         // Blocks this editor writes must not overlap each other, or one
         // patch would change another block's element.
@@ -845,6 +849,7 @@ impl Scenario {
             recording_patches: Vec::new(),
             recording_grown: Vec::new(),
             recording_doc: None,
+            recording_names,
             script_patches: Vec::new(),
             script_grown: Vec::new(),
             script_doc: None,

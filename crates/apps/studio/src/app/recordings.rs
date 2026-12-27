@@ -239,8 +239,9 @@ impl super::App {
     }
 
     /// Replace the entries with `new` and hand the session the diff; on a
-    /// refusal nothing changes. `record` pushes the old entries on the undo
-    /// stack.
+    /// refusal nothing changes. A script holds a recording's place, so one a
+    /// script names stays where it is. `record` pushes the old entries on the
+    /// undo stack.
     fn recording_apply(&mut self, new: Vec<Entry>, record: bool) -> Result<(), Refusal> {
         self.sync_scripts();
         let doc = self
@@ -248,6 +249,12 @@ impl super::App {
             .recording_doc
             .as_mut()
             .ok_or_else(|| Refusal::refused("open a scenario to edit its recordings"))?;
+        let names = |rows: &[Entry]| rows.iter().map(Entry::name).collect::<Vec<_>>();
+        if let Some(Ok(l)) = &self.scripts.state
+            && let Some(why) = l.recordings_refusal(&names(&doc.entries), &names(&new))
+        {
+            return Err(Refusal::refused(why));
+        }
         let before = std::mem::replace(&mut doc.entries, new);
         if let Err(why) = push(&mut self.session, doc) {
             doc.entries = before;
@@ -297,9 +304,8 @@ impl super::App {
     }
 
     /// Remove recording `index`: the ones after it move down. Refused when
-    /// a script plays it, or plays a later one by its number (which would
-    /// then name another), or when who plays them cannot be known (the
-    /// scripts do not read).
+    /// a script plays it or a later one (the script would then play another),
+    /// or when who plays them cannot be known (the scripts do not read).
     pub fn recording_remove(&mut self, index: usize) -> Result<(), Refusal> {
         let doc = self.recording_doc()?;
         let mut entries = doc.entries.clone();

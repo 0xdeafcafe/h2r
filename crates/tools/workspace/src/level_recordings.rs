@@ -7,7 +7,8 @@
 //! same ones into the map ([`write`]).
 use std::io::{Read, Seek};
 
-use content::level_doc::recordings::{Recording, RecordingsDoc};
+use content::level_doc::recordings::{BLOCK, Recording, RecordingsDoc};
+use content::script_names::text32;
 use hs::recording::{Block, ELEMENT, MAX_STREAM, Recorded};
 pub use hs::recording_edit::BlockChanges;
 use hs::recording_edit::{Entry, PAIR, TICKS, changes, entries};
@@ -21,7 +22,7 @@ const CONTROL: usize = 0x22;
 /// The bytes of an element's name.
 const NAME: usize = 32;
 /// Where the scenario's root has the block.
-const ROOT: u32 = 0x110;
+const ROOT: u32 = BLOCK.0;
 
 fn recording(r: &Recorded) -> Recording {
     Recording {
@@ -107,6 +108,12 @@ fn of(root: &build::Block) -> Result<Vec<(Vec<u8>, Recording)>, String> {
         Ok((bytes, r))
     };
     elements(root, ROOT, ELEMENT as u32)?.into_iter().map(row).collect()
+}
+
+/// What the scenario `root` calls its recordings, by their place.
+pub(crate) fn names(root: &build::Block) -> Result<Vec<String>, String> {
+    let rows = elements(root, ROOT, ELEMENT as u32)?;
+    Ok(rows.iter().map(|(bytes, _)| text32(bytes).to_owned()).collect())
 }
 
 /// Make the recordings of `root` those `doc` says; `base` is the map as

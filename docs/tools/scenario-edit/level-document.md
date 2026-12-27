@@ -195,9 +195,10 @@ A script written over from end to end, or a new one, has none.
 `workspace::level_scripts` is the one reader and writer. `said` compiles what
 it says before it gives it out, and the editor goes on with the tables that
 makes, so the map in the editor has the scripts the build makes. What a script
-names (an object, a volume, a squad, a device group) is found by name in the
-level as the document leaves it (`content::script_names`), and a tag or a
-string as the map's own scripts name it.
+names (an object, a volume, a squad, a device group, a recording) is found by
+name in the level as the document leaves it (`content::script_names`), and a
+tag or a string as the map's own scripts name it. So a script can play a take:
+the build writes the recordings first.
 
 ### The camera points
 

@@ -29,6 +29,8 @@ fn round(was: &[Recording], now: &[(u32, Recording)]) -> RecordingsDoc {
     let said = read.recordings.unwrap();
     said.check_source(was).unwrap();
     assert_eq!(said.apply(was).unwrap(), now, "{text}");
+    let names: Vec<_> = now.iter().map(|(_, r)| r.name.as_str()).collect();
+    assert_eq!(said.names(was.iter().map(|r| r.name.as_str()).collect()).unwrap(), names);
     said
 }
 
