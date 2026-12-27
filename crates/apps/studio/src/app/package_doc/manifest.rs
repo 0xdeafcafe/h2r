@@ -3,71 +3,43 @@
 
 use std::path::Path;
 
-use ::workspace::Loaded;
-use ::workspace::journal::Note;
-use content::package::{Item, LOCK_FILE, Manifest};
+use ::workspace::journal::{self, Note};
+use content::package::{Item, Manifest};
 use hostfs as fs;
 use serde_json::{Value, json};
 
 use super::files::Refusal::{Failed, Params, Refused};
-use super::files::{Res, Wrote, changed, commit, known, local_dir, safe_path};
+use super::files::{Res, Sides, Wrote, changed, commit, known, put_files, safe_path};
 
 /// The manifest of local package `id`.
 pub(in crate::app) fn manifest_of(data: &Path, id: &str) -> Res<Manifest> {
     Ok(known(data).local(id)?.0.package.manifest.clone())
 }
 
-/// A revert's manifest (`App::change_revert`), locked. The journal records
-/// the revert, not this write.
-pub(in crate::app) fn restore_manifest(data: &Path, id: &str, manifest: &Manifest) -> Res<()> {
-    let dir = local_dir(data, id)?;
-    commit(data, &dir, manifest).map(drop)
-}
-
-/// A revert's file (`App::change_revert`): put `bytes` in `rel` and add the
-/// manifest entry `item` when the package has none for it, or with no
-/// bytes take the file and `item` out; then lock. The journal records the
-/// revert, not this write.
-pub fn restore_file(data: &Path, id: &str, rel: &str, item: Option<&Item>, bytes: Option<&[u8]>) -> Res<()> {
-    if !safe_path(rel) {
-        return Err(Refused(format!("{rel:?} is not a path inside the package")));
-    }
+/// A revert's files and manifest (`App::change_revert`), as one change: each
+/// file has the bytes it comes with, or goes when it comes with none, and so
+/// does the item its row names. `manifest` is the package's own when the
+/// revert has none. The journal records the revert, not this write.
+pub(in crate::app) fn restore(data: &Path, id: &str, files: &[(&journal::FileUndo, Option<Vec<u8>>)], manifest: Option<&Manifest>) -> Res<()> {
     let k = known(data);
     let (loaded, dir) = k.local(id)?;
-    let mut manifest = loaded.package.manifest.clone();
+    let mut manifest = manifest.unwrap_or(&loaded.package.manifest).clone();
     let names = |i: &Item, it: &Item| i.kind == it.kind && i.source == it.source;
-    let path = dir.join(rel);
-    let fail = |e: std::io::Error| Failed(format!("{}: {e}", path.display()));
-    match bytes {
-        Some(b) => {
-            if let Some(it) = item
-                && !manifest.items.iter().any(|i| names(i, it))
-            {
+    let mut sides = Sides::new();
+    for (f, bytes) in files {
+        if !safe_path(&f.file) {
+            return Err(Refused(format!("{:?} is not a path inside the package", f.file)));
+        }
+        if let Some(it) = &f.item {
+            if bytes.is_none() {
+                manifest.items.retain(|i| !names(i, it));
+            } else if !manifest.items.iter().any(|i| names(i, it)) {
                 manifest.items.push(it.clone());
             }
-            if let Some(parent) = path.parent() {
-                fs::create_dir_all(parent).map_err(fail)?;
-            }
-            content::store::write_atomic(&path, b).map_err(fail)?;
-            commit(data, &dir, &manifest)?;
         }
-        None => {
-            if let Some(it) = item {
-                manifest.items.retain(|i| !names(i, it));
-            }
-            commit(data, &dir, &manifest)?;
-            match fs::remove_file(&path) {
-                Ok(()) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => return Err(fail(e)),
-            }
-            let lock = dir.join(LOCK_FILE);
-            let l = Loaded::from_dir(&dir).map_err(|e| Refused(e.to_string()))?;
-            content::store::write_atomic(&lock, l.package.lock.to_toml().as_bytes())
-                .map_err(|e| Failed(format!("{}: {e}", lock.display())))?;
-        }
+        sides.insert(&f.file, [fs::read(dir.join(&f.file)).ok(), bytes.clone()]);
     }
-    Ok(())
+    put_files(data, &dir, &sides, &manifest)
 }
 
 /// The manifest with `path` set in its `[package]` table (`name`,

@@ -846,6 +846,12 @@ impl App {
         Ok(())
     }
 
+    /// The mouths that a package gives sound `id` of map `map` were put back,
+    /// or taken away again: they are read again.
+    pub(super) fn mouths_changed(&mut self, (map, id): &(String, TagId)) {
+        self.audition.mouth.forget_given(map, *id);
+    }
+
     /// The file of the mouths `package` gives the sound at `path`, once take
     /// `permutation` of pitch range `range` is out of the sound: those after
     /// it are one less. None when it gives none.

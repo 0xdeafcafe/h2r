@@ -4,6 +4,7 @@
 //! packages by the same code (docs/apps/studio-web/web-editor.md, "What is
 //! kept").
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use ::workspace::journal::{self, Note, Row};
@@ -213,14 +214,54 @@ impl Moved {
     }
 }
 
+/// Files of a package by their paths, each before and after; `None` is no
+/// file.
+pub(super) type Sides<'a> = BTreeMap<&'a str, [Option<Vec<u8>>; 2]>;
+
+/// Puts `files` of the package in `dir` as they are after, and `manifest`, as
+/// one change. All are as they were when it is refused.
+pub(super) fn put_files(data: &Path, dir: &Path, files: &Sides<'_>, manifest: &Manifest) -> Res<()> {
+    let put = |after: bool| -> std::io::Result<()> {
+        for (rel, states) in files {
+            let path = dir.join(rel);
+            match &states[usize::from(after)] {
+                Some(bytes) => {
+                    if let Some(folder) = path.parent() {
+                        fs::create_dir_all(folder)?;
+                    }
+                    content::store::write_atomic(&path, bytes)?;
+                }
+                None => match fs::remove_file(&path) {
+                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+                    _ => {}
+                },
+            }
+        }
+        Ok(())
+    };
+    let done = put(true).map_err(|e| Failed(format!("{}: {e}", dir.display()))).and_then(|()| commit(data, dir, manifest));
+    if let Err(why) = done {
+        return Err(match put(false) {
+            Ok(()) => why,
+            Err(e) => Failed(format!("{why}. Could not put the files back: {e}")),
+        });
+    }
+    for rel in files.iter().filter(|(_, states)| states[1].is_none()).map(|(rel, _)| rel) {
+        // A folder goes with the last file in it.
+        if let Some(folder) = dir.join(rel).parent() {
+            let _ = fs::remove_dir(folder);
+        }
+    }
+    Ok(())
+}
+
 /// Moves files of local package `id`, and the items they are of, as one
 /// change. All are as they were when it is refused.
 pub(in crate::app) fn move_files(data: &Path, id: &str, moves: &[Moved]) -> Res<()> {
     let k = known(data);
     let (loaded, dir) = k.local(id)?;
     let was = &loaded.package.manifest;
-    // Each file before and after.
-    let mut files = std::collections::BTreeMap::<&str, [Option<Vec<u8>>; 2]>::new();
+    let mut files = Sides::new();
     for m in moves {
         if let Some(bad) = [Some(&m.from), m.to.as_ref()].into_iter().flatten().find(|p| !safe_path(p)) {
             return Err(Refused(format!("{bad:?} is not a path inside the package")));
@@ -254,37 +295,7 @@ pub(in crate::app) fn move_files(data: &Path, id: &str, moves: &[Moved]) -> Res<
             None => !files.contains_key(source.as_str()),
         }
     });
-    let put = |after: bool| -> std::io::Result<()> {
-        for (rel, states) in &files {
-            let path = dir.join(rel);
-            match &states[usize::from(after)] {
-                Some(bytes) => {
-                    if let Some(folder) = path.parent() {
-                        fs::create_dir_all(folder)?;
-                    }
-                    content::store::write_atomic(&path, bytes)?;
-                }
-                None => match fs::remove_file(&path) {
-                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
-                    _ => {}
-                },
-            }
-        }
-        Ok(())
-    };
-    let done = put(true).map_err(|e| Failed(format!("{}: {e}", dir.display()))).and_then(|()| commit(data, &dir, &manifest));
-    if let Err(why) = done {
-        return Err(match put(false) {
-            Ok(()) => why,
-            Err(e) => Failed(format!("{why}. Could not put the files back: {e}")),
-        });
-    }
-    for rel in files.iter().filter(|(_, states)| states[1].is_none()).map(|(rel, _)| rel) {
-        // A folder goes with the last file in it.
-        if let Some(folder) = dir.join(rel).parent() {
-            let _ = fs::remove_dir(folder);
-        }
-    }
+    put_files(data, &dir, &files, &manifest)?;
     let changed = files.iter().filter(|(_, [before, after])| before != after);
     let files = changed.map(|(rel, [before, after])| (*rel, before.as_deref(), after.as_deref())).collect();
     Wrote { files, ..Wrote::manifest(was, &manifest) }.record(id, &dir, Vec::new())
