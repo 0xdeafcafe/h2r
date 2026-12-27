@@ -333,6 +333,48 @@ impl Ground {
         (lo, hi)
     }
 
+    /// For [`crate::Resize`]: sample `(c, r)` of a sheet being laid, and
+    /// whether it is locked.
+    pub(crate) fn lay(&mut self, c: usize, r: usize, height: i32, locked: bool) {
+        let i = self.sample_index(c, r);
+        self.heights[i] = height;
+        self.locked.set(i, locked);
+    }
+
+    /// The water, the materials and the rules of `other`, and for each cell
+    /// its hand paint and whether it is a hole.
+    pub(crate) fn coat_as(&mut self, other: &Ground, cells: Vec<(Weights, bool)>) {
+        self.water = other.water;
+        self.coat.paint = other.coat.paint.clone();
+        for (i, (hand, hole)) in cells.into_iter().enumerate() {
+            self.coat.hand[i] = hand;
+            self.holes.set(i, hole);
+        }
+    }
+
+    pub(crate) fn join_as(&mut self, joins: Vec<Join>, caves: Vec<Dug>) {
+        self.covered = join::covered(self, &joins);
+        (self.joins, self.caves) = (joins, caves);
+    }
+
+    /// Whether every block fits the game's patch.
+    pub(crate) fn check(&self) -> Result<()> {
+        self.block_ids().try_for_each(|b| self.check_rise(b))
+    }
+
+    /// Whether `other` is the same but for what follows from the rest: its
+    /// pools and the paint worked out from the rules.
+    pub(crate) fn same(&self, other: &Ground) -> bool {
+        (self.at, self.blocks, self.water) == (other.at, other.blocks, other.water)
+            && self.heights == other.heights
+            && self.holes == other.holes
+            && self.locked == other.locked
+            && self.joins == other.joins
+            && self.caves == other.caves
+            && self.coat.paint == other.coat.paint
+            && self.coat.hand == other.coat.hand
+    }
+
     fn check_rise(&self, block: BlockId) -> Result<()> {
         let (lo, hi) = self.range(block);
         if hi - lo > MAX_RISE {
@@ -400,7 +442,8 @@ impl Ground {
     /// when the ground is not in the state the edit began from.
     pub fn replay(&mut self, edit: &Edit) -> Result<Change> {
         let (samples, cells) = (self.heights.len(), self.cells()[0] * self.cells()[1]);
-        let fits = edit.heights.iter().all(|h| (h.at as usize) < samples && self.heights[h.at as usize] == h.before)
+        let fits = edit.whole.as_ref().is_none_or(|(before, _)| self.same(before))
+            && edit.heights.iter().all(|h| (h.at as usize) < samples && self.heights[h.at as usize] == h.before)
             && edit.holes.iter().all(|&(i, on)| (i as usize) < cells && self.holes.get(i as usize) != on)
             && edit.locks.iter().all(|&(i, on)| (i as usize) < samples && self.locked.get(i as usize) != on)
             && edit.joins.as_ref().is_none_or(|(before, _)| *before == self.joins)
@@ -416,8 +459,14 @@ impl Ground {
     }
 
     /// Writes an edit. Gives the blocks whose patch it changes, row by row,
-    /// and how many cells it looked at to paint.
-    fn write(&mut self, edit: &Edit) -> (Vec<BlockId>, usize) {
+    /// and how many cells it looked at to paint. All of them are another
+    /// when the sheet has another size.
+    pub(crate) fn write(&mut self, edit: &Edit) -> (Vec<BlockId>, usize) {
+        if let Some((_, after)) = &edit.whole {
+            let pools = self.pools_on(after);
+            *self = Ground { pools, ..Ground::clone(after) };
+            return self.repaint(Stale::all(), vec![true; self.blocks[0] * self.blocks[1]]);
+        }
         let stale = Stale::before(self, edit);
         let [bw, bh] = self.blocks;
         let (cols, wide) = (self.columns(), self.cells()[0]);

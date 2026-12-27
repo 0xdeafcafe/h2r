@@ -3,7 +3,7 @@
 //! (`app::terrain`). A change is a `ground_edit::Op`, one step of Undo.
 
 use ground_edit::sheet::MAX_BLOCKS;
-use ground_edit::{Kind, Look, Op};
+use ground_edit::{Kind, Look, Op, Resize};
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
@@ -11,6 +11,7 @@ use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
 use crate::app::terrain::caves::{self, CaveWays, End};
 use crate::app::terrain::coat::{LAYERS, THINGS, material_words};
+use crate::app::terrain::edges;
 use crate::app::terrain::grips::Which;
 use crate::app::terrain::sheet::Recipe;
 use crate::app::terrain::{CoatTool, ShapeTool, no_sheet};
@@ -64,7 +65,7 @@ const BUILD: MethodDef = def(
 
 const DO: MethodDef = def(
     m::TERRAIN_DO,
-    "Change the ground: raise, dig, smooth, cut, paint or weather it, as one step of Undo. Each of `ops` is a change to a ground (docs/apps/studio/ground.md, \"Operations\"): stroke, ramp, stamp, mirror, slice, extrude, lock, water, paint, fill, erode, regenerate, join, unjoin, cave, uncave. All of them go in or none does. `name` is what Undo calls the step. With `things`, a mirror stands what is on the half it keeps on the other half too, in place of what stands there: placements, starts, goals and plants, with red and blue changed over unless `swap_teams` is false. `things` in the reply counts them. terrain.cave plans a cave from a path. An erode or a regenerate goes alone and runs a step a frame: terrain.state says how far it is, terrain.stop ends it there. INVALID_PARAMS for a change that does not read or that the ground cannot take, REFUSED with no sheet or while something else is under way",
+    "Change the ground: raise, dig, smooth, cut, paint or weather it, as one step of Undo. Each of `ops` is a change to a ground (docs/apps/studio/ground.md, \"Operations\"): stroke, ramp, stamp, mirror, slice, extrude, lock, water, paint, fill, erode, regenerate, join, unjoin, cave, uncave, resize. All of them go in or none does. `name` is what Undo calls the step. With `things`, a mirror stands what is on the half it keeps on the other half too, in place of what stands there: placements, starts, goals and plants, with red and blue changed over unless `swap_teams` is false. `things` in the reply counts them. terrain.cave plans a cave from a path, and terrain.resize makes the land that goes with another size. An erode or a regenerate goes alone and runs a step a frame: terrain.state says how far it is, terrain.stop ends it there. INVALID_PARAMS for a change that does not read or that the ground cannot take, REFUSED with no sheet or while something else is under way",
     r#"{"ops":"[{op,...}] (1 to 64)","name?":"string","things?":"boolean","swap_teams?":"boolean"}"#,
     STATE_RESULT,
     r#"{"ops":[{"op":"stroke","brush":{"raise":{"by":3}},"path":[[0,0],[8,0]],"radius":6}],"name":"Hill"}"#,
@@ -76,6 +77,14 @@ const CAVE: MethodDef = def(
     r#"{"path?":"[[x,y]] (2 to 256, left out only to fill in all of `id`)","width?":"number","height?":"number","end?":"chamber|wall|opening","room?":"number","deeper?":"number","rough?":"number","id?":"string","fill?":"boolean"}"#,
     STATE_RESULT,
     r#"{"path":[[0,-20],[0,8]],"width":3,"height":2,"end":"chamber","room":4}"#,
+);
+
+const RESIZE: MethodDef = def(
+    m::TERRAIN_RESIZE,
+    "Make the ground larger or smaller, as the Edge tool does. `west`, `east`, `south` and `north` are how many blocks of 32 world units to add there, and below 0 how many to take away; 256 blocks is the most a ground has. The ground there is stays as it is and where it is, and so does what stands on it. New land goes on from the edge, and where the whole ground was made from a style and a seed it is more of the same country: that runs a step a frame, terrain.state says how far it is and terrain.stop ends it. `loses` is what goes: blocks of ground, caves and building openings that were not all on what is left, by name, and how many placements would stand over nothing (they stay). With `dry_run` it only says so. One step of Undo. INVALID_PARAMS when nothing would be left or it would be too large, REFUSED with no sheet or while something is under way",
+    r#"{"west?":"integer","east?":"integer","south?":"integer","north?":"integer","dry_run?":"boolean"}"#,
+    r#"{"at":"[x,y]","blocks":"[integer,integer]","size":"[number,number]","loses":"{blocks,caves,openings,things}","running":"{name,done,of}|null"}"#,
+    r#"{"east":1,"north":1}"#,
 );
 
 const ADJUST: MethodDef = def(
@@ -120,7 +129,7 @@ const STOP: MethodDef = def(
 
 const TOOL: MethodDef = def(
     m::TERRAIN_TOOL,
-    "Take Ground or Paint in hand and set its brush, as the strip and the panes do. `hand` is ground, paint or none. `tool` is one of Ground's (raise, dig, cut_out, cliff, hole, cave, smooth, flatten, ramp, roughen, erode, new_land, copy, pull_up, slice, mirror, water, lock) or, with Paint, brush, eraser, fill or pick. `size` is in world units, `strength` and `soft` go from 0 to 1, `layer` counts from 0 at the bottom. With `things` Paint lays things from the palettes: `picked` names all of them (palettes.list ids, 32 at most) and only what the open level holds can be laid. Fields not given stay. NO_DOCUMENT with no level open, INVALID_PARAMS for a tool, a layer or a thing there is not",
+    "Take Ground or Paint in hand and set its brush, as the strip and the panes do. `hand` is ground, paint or none. `tool` is one of Ground's (raise, dig, cut_out, cliff, hole, cave, smooth, flatten, ramp, roughen, erode, new_land, copy, pull_up, slice, mirror, water, edge, lock) or, with Paint, brush, eraser, fill or pick. `size` is in world units, `strength` and `soft` go from 0 to 1, `layer` counts from 0 at the bottom. With `things` Paint lays things from the palettes: `picked` names all of them (palettes.list ids, 32 at most) and only what the open level holds can be laid. Fields not given stay. NO_DOCUMENT with no level open, INVALID_PARAMS for a tool, a layer or a thing there is not",
     r#"{"hand?":"ground|paint|none","tool?":"string","size?":"number","strength?":"number","soft?":"number","layer?":"integer","things?":"boolean","picked?":"[string]"}"#,
     STATE_RESULT,
     r#"{"hand":"paint","tool":"brush","layer":1,"size":4}"#,
@@ -130,7 +139,7 @@ pub struct TerrainApi;
 
 impl Provider for TerrainApi {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![STATE, AT, NEW, TAKE_PLATE, BUILD, DO, CAVE, ADJUST, AGAIN, LOOK, UNDO, STOP, TOOL]
+        vec![STATE, AT, NEW, TAKE_PLATE, BUILD, DO, CAVE, RESIZE, ADJUST, AGAIN, LOOK, UNDO, STOP, TOOL]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -143,6 +152,7 @@ impl Provider for TerrainApi {
             m::TERRAIN_BUILD => build,
             m::TERRAIN_DO => change,
             m::TERRAIN_CAVE => cave,
+            m::TERRAIN_RESIZE => resize,
             m::TERRAIN_ADJUST => adjust,
             m::TERRAIN_AGAIN => again,
             m::TERRAIN_LOOK => look,
@@ -211,13 +221,18 @@ fn dug(app: &App) -> Vec<Value> {
     ground.caves().iter().map(of).collect()
 }
 
+/// The weather or new land under way.
+fn running(app: &App) -> Value {
+    app.terrain.running().map_or(Value::Null, |(name, done, of)| json!({"name": name, "done": done, "of": of}))
+}
+
 fn state(app: &App) -> Value {
     let g = &app.terrain;
     let ground = g.sheet().map(|sheet| {
         let (ground, recipe, tally) = (sheet.ground(), sheet.recipe(), g.tally());
         let climbs: serde_json::Map<String, Value> = tally.steep.iter().map(|(who, part)| (who.clone(), json!(part))).collect();
         json!({
-            "at": recipe.at.map(|c| f64::from(c) * ground_edit::sheet::SIZE),
+            "at": ground.at().map(|c| f64::from(c) * ground_edit::sheet::SIZE),
             "blocks": ground.blocks(),
             "size": ground.size(),
             "of": MAX_BLOCKS,
@@ -245,7 +260,7 @@ fn state(app: &App) -> Value {
         "ground": ground,
         "plate": app.terrain_plates().iter().map(|b| b.id.as_str()).collect::<Vec<_>>(),
         "opening": g.opening().map(|(done, of)| json!({"done": done, "of": of})),
-        "running": g.running().map(|(name, done, of)| json!({"name": name, "done": done, "of": of})),
+        "running": running(app),
         "problem": g.problem(),
         "game_refused": g.game_refused,
         "built_stays": g.built_stays,
@@ -438,6 +453,33 @@ fn cave(app: &mut App, p: &P) -> Reply {
     app.desk_mut().terrain_ready().map_err(refused)?;
     app.desk_mut().terrain_cave(&path, ways, id).map_err(invalid)?;
     Ok(state(app))
+}
+
+fn resize(app: &mut App, p: &P) -> Reply {
+    let side = |k: &str| match p.get(k) {
+        None => Ok(0),
+        Some(v) => v.as_i64().and_then(|n| i32::try_from(n).ok()).ok_or_else(|| invalid(format!("{k}: a whole number of blocks, not {v}"))),
+    };
+    let added = [[side("west")?, side("east")?], [side("south")?, side("north")?]];
+    if added == [[0; 2]; 2] {
+        return Err(invalid("say how many blocks to add to the west, the east, the south or the north, or below 0 to take away"));
+    }
+    let dry_run = p.has("dry_run") && p.bool("dry_run")?;
+    app.desk_mut().terrain_ready().map_err(refused)?;
+    let Some(now) = app.terrain.sheet().map(|s| Resize::of(s.ground())) else { return Err(refused("this level has no ground sheet")) };
+    let to = edges::with(now, added).ok_or_else(|| invalid("nothing would be left of the ground there is"))?;
+    let loses = app.desk_mut().terrain_loses(to).map_err(invalid)?;
+    if !dry_run {
+        app.desk_mut().terrain_resize(to).map_err(refused)?;
+    }
+    let [lo, hi] = to.corners();
+    Ok(json!({
+        "at": lo,
+        "blocks": to.blocks,
+        "size": [hi[0] - lo[0], hi[1] - lo[1]],
+        "loses": {"blocks": loses.ground.blocks, "caves": loses.ground.caves, "openings": loses.ground.joins, "things": loses.things},
+        "running": running(app),
+    }))
 }
 
 fn adjust(app: &mut App, p: &P) -> Reply {

@@ -23,6 +23,10 @@ next: level = place things on it; geometry = walls and floors; sky = the light i
 8. *Do the other half*: Take *Mirror* and drag a line through the middle. Weapons, starts and goals go along, and red and blue change over.
 9. *Plant it*: Press `B`, open *Things*, pick a few and drag. *Slope* and *Height* say where they may stand.
 
+## Can I have more room?
+- Take *Edge* and drag a side or a corner of the ground outwards. The new land goes on as the rest does.
+- Drag it inwards for less. What would go is said beside the pointer, and `Cmd+Z` gives it back.
+
 ## Do I have to paint it?
 - No. The ground has rock where it is steep, grass where it is flat, and sand where it meets water, and it follows as you shape it.
 - Pick another look in *Paint*: an island, a desert, snow. What you paint by hand stays over it.
@@ -36,5 +40,4 @@ The ground is kept as you go. Save keeps the things on it. *Build it in* in the 
 - Ground is at most 256 blocks of 32 by 32 units.
 
 ## What ick can't do yet
-- Make the ground larger once it is laid.
 - Mirror lakes, buildings and trigger volumes with the ground.

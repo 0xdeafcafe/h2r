@@ -8,12 +8,13 @@
 //! own lines are drawn here.
 
 use dear_imgui_rs::{Key, MouseButton, Ui};
-use ground_edit::{Dug, Op};
+use ground_edit::{Dug, Ground, Op, Resize};
 use scenario_edit::geometry::{Camera, Vec3};
 
 use super::desk::{Desk, DeskMut};
 use super::{Pointer, Press};
 use crate::app::rays::{axis_param, ground_hit};
+use crate::app::terrain::edges::{Edge, Ends};
 use crate::app::terrain::grips::{Grip, Which};
 use crate::app::terrain::{Held, Holding, ShapeTool, TerrainTool};
 use crate::theme;
@@ -22,7 +23,7 @@ use crate::ui::controls;
 const SHAPE: [f32; 4] = [1.0, 1.0, 1.0, 0.95];
 const COAT: [f32; 4] = [1.0, 0.62, 0.20, 0.95];
 const FROM: [f32; 4] = theme::ACCENT;
-/// The caves that are not in hand.
+/// The caves that are not in hand, and an edge where it was.
 const CAVES: [f32; 4] = [1.0, 1.0, 1.0, 0.45];
 const ARROW: [f32; 4] = theme::MARK_GREEN;
 const SHEET: [f32; 4] = [0.75, 0.80, 0.85, 0.35];
@@ -148,6 +149,38 @@ fn burrow(tool: &TerrainTool, dug: &Dug, colour: [f32; 4]) -> Vec<Line> {
     above.into_iter().chain(sides.map(|side| line(side, false))).chain(arches).collect()
 }
 
+/// The way from `a` to `b` along an edge of the sheet, as it is or as it
+/// would be: past the ground it is as high as the nearest of it.
+fn rim(ground: &Ground, a: [f32; 2], b: [f32; 2]) -> Vec<Vec3> {
+    let [lo, hi] = Resize::of(ground).corners();
+    let n = (dist(a, b) / 2.0).ceil().clamp(1.0, 256.0) as usize;
+    let at = |k: usize| {
+        let t = k as f32 / n as f32;
+        let p = [0, 1].map(|i| a[i] + (b[i] - a[i]) * t);
+        let z = ground.sheet_at([0, 1].map(|i| p[i].clamp(lo[i], hi[i])))?.z;
+        Some([p[0], p[1], z + OVER])
+    };
+    (0..=n).filter_map(at).collect()
+}
+
+/// The four sides of the sheet, the ones in hand in another colour; and while
+/// they are dragged where they were, dashed.
+fn border(ground: &Ground, edge: &Edge) -> Vec<Line> {
+    let sides = |of: Resize| {
+        let [[w, s], [e, n]] = of.corners();
+        [([-1, 0], [w, s], [w, n]), ([1, 0], [e, s], [e, n]), ([0, -1], [w, s], [e, s]), ([0, 1], [w, n], [e, n])]
+    };
+    let held = |side: Ends| (0..2).any(|a| side[a] != 0 && side[a] == edge.ends[a]);
+    let mut out: Vec<Line> = sides(edge.to)
+        .into_iter()
+        .map(|(side, a, b)| Line { points: rim(ground, a, b), closed: false, dashed: false, colour: if held(side) { COAT } else { SHAPE } })
+        .collect();
+    if edge.to != edge.now {
+        out.extend(sides(edge.now).map(|(_, a, b)| Line { points: rim(ground, a, b), closed: false, dashed: true, colour: CAVES }));
+    }
+    out
+}
+
 /// What the pointer shows on the ground.
 fn lines(tool: &TerrainTool) -> Vec<Line> {
     let mut out = Vec::new();
@@ -173,6 +206,9 @@ fn lines(tool: &TerrainTool) -> Vec<Line> {
         for dug in tool.caves() {
             out.extend(burrow(tool, dug, if own.as_ref() == Some(&dug.cave.id) { COAT } else { CAVES }));
         }
+    }
+    if let (Some(edge), Some(sheet)) = (tool.edge(), tool.sheet()) {
+        out.extend(border(sheet.ground(), &edge));
     }
     if let (Holding::Shape, ShapeTool::Copy, Some(from)) = (tool.holding, tool.tool, tool.source) {
         out.push(Line { points: ring(tool, from, b.size), closed: true, dashed: true, colour: FROM });
@@ -418,7 +454,7 @@ pub(crate) fn overlay(ui: &Ui, desk: &Desk<'_>, camera: &Camera, origin: [f32; 2
         }
         return;
     }
-    if let (Some((words, warns)), Some(p)) = (tool.cave_says(), tool.cursor.and_then(place)) {
+    if let (Some((words, warns)), Some(p)) = (tool.cave_says().or_else(|| tool.edge_says()), tool.cursor.and_then(place)) {
         chip([p[0] + 18.0, p[1] + 10.0], if warns { theme::WARN } else { CHIP_TEXT }, &words);
         return;
     }
@@ -449,6 +485,19 @@ mod tests {
         assert_eq!(pieces(&line(true, true)).count(), 4);
         assert_eq!(pieces(&line(true, false)).last(), Some([points[7], points[0]]));
         assert_eq!(pieces(&Line { points: Vec::new(), ..line(true, true) }).count(), 0);
+    }
+
+    #[test]
+    fn the_sides_in_hand_stand_out_and_the_old_edge_is_dashed() {
+        let ground = Ground::flat([0, 0], [2, 1], 3.0).unwrap();
+        let now = Resize::of(&ground);
+        let still = border(&ground, &Edge { now, to: now, ends: [1, 0] });
+        assert_eq!(still.iter().filter(|l| l.colour == COAT).count(), 1);
+        assert!(still.len() == 4 && still.iter().all(|l| !l.dashed));
+        let out = border(&ground, &Edge { now, to: Resize { at: [0, 0], blocks: [3, 2] }, ends: [1, 1] });
+        assert_eq!((out.len(), out.iter().filter(|l| l.dashed).count(), out.iter().filter(|l| l.colour == COAT).count()), (8, 4, 2));
+        let ends = &out[1].points;
+        assert_eq!((ends[0], ends[ends.len() - 1]), ([96.0, 0.0, 3.0 + OVER], [96.0, 64.0, 3.0 + OVER]), "past the ground, as high as its edge");
     }
 
     #[test]

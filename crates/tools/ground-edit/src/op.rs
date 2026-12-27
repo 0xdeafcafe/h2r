@@ -12,10 +12,11 @@ use crate::erode::Erode;
 use crate::join::{self, Join};
 use crate::paint::{Fill, Repaint};
 use crate::regenerate::Regenerate;
+use crate::resize::Resize;
 use crate::run::Run;
 use crate::sheet::{Draft, Ground, units};
 use crate::stamp::{Mirror, Stamp};
-use crate::{Result, within};
+use crate::{Result, bad, within};
 
 /// One change to a ground.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -57,6 +58,8 @@ pub enum Op {
     Erode(Erode),
     /// Makes new ground from a seed and a style.
     Regenerate(Regenerate),
+    /// Makes the sheet larger or smaller.
+    Resize(Resize),
 }
 
 impl Op {
@@ -80,6 +83,8 @@ impl Op {
             Op::Paint(p) => p.draft(ground),
             Op::Fill(f) => f.draft(ground),
             Op::Erode(_) | Op::Regenerate(_) => Run::new(ground, self)?.whole(ground),
+            // Not a change to samples there are.
+            Op::Resize(_) => Err(bad("sheet", "its size is no change to part of it")),
         }
     }
 }
@@ -88,7 +93,12 @@ impl Ground {
     /// Does an op. The same op on the same ground always gives the same
     /// ground; when it is refused, nothing has changed.
     pub fn apply(&mut self, op: &Op) -> Result<Change> {
-        let draft = op.draft(self)?;
-        self.commit(draft)
+        match op {
+            Op::Resize(r) => r.apply(self),
+            _ => {
+                let draft = op.draft(self)?;
+                self.commit(draft)
+            }
+        }
     }
 }

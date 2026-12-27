@@ -215,6 +215,30 @@ fn a_cave_is_dug_changed_and_filled_in() {
 }
 
 #[test]
+fn the_ground_is_made_larger_and_smaller() {
+    let t = Temp::new("terrain-resize");
+    let (mut api, mut app) = (Api::new(), app(&t));
+    setup(&mut api, &mut app);
+    let out = call(&mut api, &mut app, m::TERRAIN_RESIZE, json!({"west": 1, "north": 2, "dry_run": true}));
+    assert_eq!((&out["at"], &out["blocks"], &out["size"]), (&json!([-64.0, -32.0]), &json!([3, 4]), &json!([96.0, 128.0])));
+    assert_eq!(out["loses"], json!({"blocks": 0, "caves": [], "openings": [], "things": 0}));
+    let ground = |api: &mut Api, app: &mut App| call(api, app, m::TERRAIN_STATE, json!({}))["ground"].clone();
+    assert_eq!(ground(&mut api, &mut app)["blocks"], json!([2, 2]), "it was only asked");
+
+    call(&mut api, &mut app, m::TERRAIN_RESIZE, json!({"west": 1, "north": 2}));
+    let larger = ground(&mut api, &mut app);
+    assert_eq!((&larger["at"], &larger["blocks"], &larger["last"]), (&json!([-64.0, -32.0]), &json!([3, 4]), &json!("Larger ground")));
+    let out = call(&mut api, &mut app, m::TERRAIN_RESIZE, json!({"west": -2}));
+    assert_eq!((&out["blocks"], &out["loses"]["blocks"], &out["running"]), (&json!([1, 4]), &json!(8), &Value::Null));
+    call(&mut api, &mut app, m::TERRAIN_UNDO, json!({}));
+    assert_eq!(ground(&mut api, &mut app)["blocks"], json!([3, 4]));
+
+    for bad in [json!({}), json!({"west": 0}), json!({"west": -3}), json!({"east": 0.5}), json!({"north": 200}), json!({"west": -3, "east": 9})] {
+        assert_eq!(code_of(api.call(&mut app, m::TERRAIN_RESIZE, bad.clone())), code::INVALID_PARAMS, "{bad}");
+    }
+}
+
+#[test]
 fn another_one_is_in_the_last_ones_place() {
     let t = Temp::new("terrain-another");
     let (mut api, mut app) = (Api::new(), app(&t));

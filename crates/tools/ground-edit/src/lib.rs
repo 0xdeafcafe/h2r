@@ -28,6 +28,7 @@
 //! - [`triangles`]: the whole ground as few triangles as its shape allows,
 //!   the same for drawing and collision. [`join`]: where it meets a building
 //!   corner for corner. [`cave`]: tunnels and chambers under it.
+//! - [`resize`]: the sheet itself, larger or smaller.
 //! - [`query`]: what the brush says: the height, the slope, and who can walk
 //!   or drive up it.
 //! - [`recipe`]: a ground as a package keeps it. [`blend`] and [`seen`]: its
@@ -59,6 +60,7 @@ pub mod query;
 mod rain;
 pub mod recipe;
 pub mod regenerate;
+pub mod resize;
 mod ridges;
 pub mod rules;
 pub mod run;
@@ -89,6 +91,7 @@ pub use pools::Stretch;
 pub use query::{Climb, Climber, Point, Relief};
 pub use recipe::{Recipe, Step};
 pub use regenerate::{Regenerate, Style};
+pub use resize::{Lost, Resize};
 pub use rules::{By, Rule, When};
 pub use run::Run;
 pub use sheet::{BlockId, Ground};

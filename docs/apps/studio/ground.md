@@ -59,6 +59,7 @@ operation gives the same bits on every machine.
 | `fill` | paints an area by hand, or gives it back to the rules |
 | `erode` | rain cuts channels and lays down what it carries; loose slopes settle to their rest. Strength of each, and time in steps |
 | `regenerate` | new ground from a seed and a style: `hills`, `canyon`, `coast`, `mesa`, `snow_ridges` |
+| `resize` | another number of blocks, on any side ([Larger and smaller](#larger-and-smaller)). What stays is the same to the bit |
 
 A stroke's weight comes from the distance to its path, so it does not
 depend on how often the mouse was read. `Drag` uses that: each step works
@@ -451,6 +452,7 @@ The renderer's own process does the same without being told the parts
 | Slice | a line: the ground on its left moves | |
 | Mirror | a line: what is on its left is copied over the rest, with what stands on it ([Mirror](#mirror)) | |
 | Water | sets the ground's water level: at the ground one presses, then up and down with the drag. In the water it goes on from the height it has | Ctrl takes the water away |
+| Edge | a side or a corner of the sheet: outwards for more ground, inwards for less ([below](#larger-and-smaller)) | |
 | Lock | keeps ground as it is | Ctrl lets it go |
 
 `[` and `]` change the brush's size, with Shift its strength, and how wide the
@@ -495,6 +497,40 @@ things to where it then is (**Test**
 the ground is the same on both halves already, the things still go, and are a
 step alone. When something else in the level was changed since, they stay at
 Undo, and the editor says so.
+
+### Larger and smaller
+
+Edge drags the sheet's own edge by whole blocks (`app/terrain/edges.rs`,
+`ground_edit::resize`). A press takes the nearest side, or the corner when a
+second side is near, also from off the sheet. Nothing changes until the button
+comes up: the new edge is drawn, the old one dashed, and beside the pointer is
+how large it would be and what would go (**Test**
+`a_side_dragged_out_is_one_step_and_nothing_changes_before_it_lets_go`).
+
+```
+ drag ─► Recipe::resized ─► Op::Resize {at, blocks}
+                              │ the old ground where it was, to the bit
+                              │ new land: on from the edge, evening out over 12 units
+                              └► Op::Regenerate {area: outside the old sheet, laid_on}
+                                 when the whole ground was made anew: the same
+                                 style, seed and layout, a step a frame
+```
+
+| Part | Is |
+|---|---|
+| New land | hills go on as those hills, a coast as that coast, for the shape is laid out on the ground it was first made on (`Regenerate::laid_on`, **Test** `hills_go_on_as_hills`). Ground that was never made anew goes on as its edge is: level ground stays level. It wears the ground's rules, and paint by hand only where the whole edge had the same |
+| `.`, Another one | other land past the edge, in the same step |
+| What stands there | stays where it is, on a smaller sheet too. What would stand over nothing is counted |
+| Cut off with the ground | a cave or a building's opening that is not all on what is left, by name. Undo gives it back (**Test** `undo_gives_back_the_ground_a_smaller_sheet_cut_off`) |
+| Mirror as I go | the side across moves as far, so the middle of the map stays. Without it the middle moves by half of what is added |
+| Limits | 1 block to 256, and some of the old ground stays |
+
+`Edit` keeps the whole ground from before and after such a step, for each
+sample and cell has another number. The level's lakes and rivers stay where
+they are, and their shores are counted again on the new sheet
+(`Ground::stands`). The running game's patches go by their place in the world,
+so it is sent every block, and those that are gone are taken away at the next
+list.
 
 ### Caves
 
@@ -591,6 +627,7 @@ The calls are `terrain.*`
 
 - How the ring, the marks and the handles look on screen. No picture of them has been taken.
 - A cave in a game: how its rock and its mouths look, how dark it is inside, whether a player and a Warthog go over the mouth without a catch, and whether the AI's paths go in. The tests check that ground and rock close, face inwards and build.
+- Live ground past the bounds of the map a game runs: whether it is drawn and solid there before the map is built with it.
 - How the materials look on a hill in a game, and that each reads (`h2 playspace grounds` checks all).
 - The looks' limits (how steep is rock, how deep is a hollow) are chosen, not measured from retail levels, and no look has been seen in a game.
 - How erosion and the styles look in a game. The tests count what they move.

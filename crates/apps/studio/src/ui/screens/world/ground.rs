@@ -60,6 +60,7 @@ const fn icon(tool: ShapeTool) -> Icon {
         ShapeTool::Slice => Icon::Slice,
         ShapeTool::Mirror => Icon::Mirror,
         ShapeTool::Water => Icon::Water,
+        ShapeTool::Edge => Icon::Borders,
         ShapeTool::Lock => Icon::Lock,
     }
 }
@@ -83,6 +84,7 @@ const fn does(tool: ShapeTool) -> &'static str {
         ShapeTool::Slice => "Cuts the ground along a line and moves one side of the cut",
         ShapeTool::Mirror => "Copies one half of the map onto the other",
         ShapeTool::Water => "Fills all low ground with still water, as high as you drag it",
+        ShapeTool::Edge => "Makes the ground larger, with new land like the rest, or smaller",
         ShapeTool::Lock => "Keeps ground as it is, whatever the other tools do",
     }
 }
@@ -118,6 +120,7 @@ fn hint(tool: &TerrainTool) -> String {
             "Press anywhere and drag up or down to raise or lower the water. Hold Ctrl and press to take it away.".into()
         }
         ShapeTool::Water => "Press where the shore should be. Drag up or down to change how high the water is.".into(),
+        ShapeTool::Edge => "Drag a side or a corner outwards for more ground, or inwards for less. What stands on the ground stays where it is.".into(),
         ShapeTool::Lock => format!("Drag over ground to keep. Hold Ctrl to let it go again. {SIZE}"),
     }
 }
@@ -264,6 +267,7 @@ fn options(ui: &Ui, tool: ShapeTool, w: &mut Ways, here: f32) {
         ShapeTool::Water => land::say(ui, Level::Info, "The ground at the shore turns to sand by itself, where the ground has a look"),
         ShapeTool::Hole => land::say(ui, Level::Info, "Whoever falls through a hole leaves the level: build something under it. Cave digs one with its rock"),
         ShapeTool::Cave => cave(ui, &mut w.cave),
+        ShapeTool::Edge => land::say(ui, Level::Info, "The middle of the map moves with one side of it: Mirror as I go keeps it, and moves the other side as far"),
         ShapeTool::Smooth | ShapeTool::Lock => {}
     }
     if !matches!(tool, ShapeTool::Mirror | ShapeTool::Slice | ShapeTool::Erode | ShapeTool::Land | ShapeTool::Water) {
@@ -573,7 +577,7 @@ impl Hand for Ground {
 
     fn options(&mut self, cx: &mut Cx<'_, '_>) {
         let tool = cx.app.terrain.tool;
-        if matches!(tool, ShapeTool::Slice | ShapeTool::Mirror | ShapeTool::Water | ShapeTool::Cave) {
+        if matches!(tool, ShapeTool::Slice | ShapeTool::Mirror | ShapeTool::Water | ShapeTool::Cave | ShapeTool::Edge) {
             return;
         }
         let strength = (tool.brushes() || tool == ShapeTool::Erode).then_some("Strength");

@@ -6,7 +6,7 @@ use crate::{Brush, Budget, Cave, Climber, Error, Ground, Join, Op, Recipe, Step,
 
 /// Three blocks by three, level at 0 but for a ridge 8 high across the middle
 /// of it, along x: its sides go up 8 over 8 units, its top is 24 wide.
-fn ridge() -> Ground {
+pub(super) fn ridge() -> Ground {
     let side = 3 * 64 + 1;
     let z = |i: usize| {
         let y = (i / side) as f32 * 0.5;
@@ -15,9 +15,9 @@ fn ridge() -> Ground {
     Ground::from_samples([0, 0], [3, 3], &(0..side * side).map(z).collect::<Vec<_>>()).expect("a ridge")
 }
 
-const PLAN: Plan = Plan { width: 3.0, height: 2.2, room: 0.0, rough: 0.25, seed: 3, depth: 0.0, out: false };
+pub(super) const PLAN: Plan = Plan { width: 3.0, height: 2.2, room: 0.0, rough: 0.25, seed: 3, depth: 0.0, out: false };
 
-fn planned(g: &Ground, plan: Plan, points: &[[f32; 2]]) -> Cave {
+pub(super) fn planned(g: &Ground, plan: Plan, points: &[[f32; 2]]) -> Cave {
     plan.cave("den", g, points).unwrap_or_else(|e| panic!("{points:?}: {e}"))
 }
 

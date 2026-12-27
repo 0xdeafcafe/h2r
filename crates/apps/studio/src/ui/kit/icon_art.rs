@@ -243,6 +243,8 @@ icons! {
         r##"<path fill='#7cc36e' fill-rule='evenodd' d='M0 5h16v9H0zM8 6.500c-3.500 0-5.500 1.300-5.500 3s2 3 5.500 3 5.500-1.300 5.500-3-2-3-5.500-3z'/><path fill='#2d2d30' d='M8 6.500c-3.500 0-5.500 1.300-5.500 3s2 3 5.500 3 5.500-1.300 5.500-3-2-3-5.500-3z'/><path fill='#d0d0d0' d='M8 10.500L5.500 7.500H7V1h2v6.500h1.500z'/>"##
     Cave "A cave in a hillside."
         r##"<path fill='#7cc36e' d='M0 14L6 3l3 1 7 10z'/><path fill='#8a8a8f' d='M4 14V9.500C4 7 5.800 5.500 8 5.500S12 7 12 9.500V14z'/><path fill='#2d2d30' d='M5.500 14V10c0-1.800 1-3 2.500-3s2.500 1.200 2.500 3v4z'/>"##
+    Borders "The edge of the ground, dragged out."
+        r##"<path fill='#7cc36e' d='M0 3h9v10H0z'/><path fill='none' stroke='#d0d0d0' stroke-width='1.200' stroke-dasharray='2 1.500' d='M9 1.500h6.300v13H9'/><path fill='#4ea6ea' d='M14 8l-3.500 3V9H5V7h5.500V5z'/>"##
     Smooth "Smooth."
         r##"<path fill='#7cc36e' d='M0 14V9c5-4 11-4 16 0v5z'/><path fill='#d0d0d0' d='M2 5c4-3 8-3 12 0l-1 1.300C10 4 6 4 3 6.300z'/>"##
     Flatten "Flatten."

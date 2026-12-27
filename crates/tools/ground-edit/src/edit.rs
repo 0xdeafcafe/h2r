@@ -5,6 +5,8 @@
 //! turned round, so undo gives back the exact ground, and two edits in a row
 //! join into one ([`Edit::then`]).
 
+use std::sync::Arc;
+
 use crate::Result;
 use crate::cave::Dug;
 use crate::join::Join;
@@ -37,6 +39,9 @@ pub struct Edit {
     pub(crate) water: Option<(Option<i32>, Option<i32>)>,
     /// The materials and rules before and after.
     pub(crate) paint: Option<(Paint, Paint)>,
+    /// All of the ground before and after, when the sheet was given another
+    /// size: no sample or cell has the place it had. The rest is empty then.
+    pub(crate) whole: Option<(Arc<Ground>, Arc<Ground>)>,
 }
 
 impl Edit {
@@ -49,11 +54,17 @@ impl Edit {
             && self.caves.is_none()
             && self.water.is_none()
             && self.paint.is_none()
+            && self.whole.is_none()
+    }
+
+    /// Whether the sheet has another size after it.
+    pub fn resizes(&self) -> bool {
+        self.whole.is_some()
     }
 
     /// Whether any of the ground goes up or down.
     pub fn moves_ground(&self) -> bool {
-        !self.heights.is_empty()
+        !self.heights.is_empty() || self.whole.is_some()
     }
 
     /// The edit that takes this one back.
@@ -68,11 +79,32 @@ impl Edit {
             caves: self.caves.clone().map(|(before, after)| (after, before)),
             water: self.water.map(|(before, after)| (after, before)),
             paint: self.paint.clone().map(|(before, after)| (after, before)),
+            whole: self.whole.clone().map(|(before, after)| (after, before)),
         }
+    }
+
+    /// `ground` with this edit written on it.
+    fn on(&self, ground: &Arc<Ground>) -> Arc<Ground> {
+        if self.is_empty() {
+            return Arc::clone(ground);
+        }
+        let mut out = Ground::clone(ground);
+        out.write(self);
+        Arc::new(out)
     }
 
     /// This edit and then `next`, as one. What `next` puts back drops out.
     pub fn then(&self, next: &Edit) -> Edit {
+        let ends = match (&self.whole, &next.whole) {
+            (None, None) => None,
+            (Some((before, _)), Some((_, after))) => Some((Arc::clone(before), Arc::clone(after))),
+            (Some((before, between)), None) => Some((Arc::clone(before), next.on(between))),
+            (None, Some((between, after))) => Some((self.inverse().on(between), Arc::clone(after))),
+        };
+        if let Some((before, after)) = ends {
+            let whole = (!before.same(&after)).then_some((before, after));
+            return Edit { whole, ..Edit::default() };
+        }
         // A bit flipped twice is where it was.
         let flips = |a: &[(u32, bool)], b: &[(u32, bool)]| merge(a, b, |v| v.0, |_, _| None);
         Edit {
@@ -84,6 +116,7 @@ impl Edit {
             caves: chain(&self.caves, &next.caves),
             water: chain(&self.water, &next.water),
             paint: chain(&self.paint, &next.paint),
+            whole: None,
         }
     }
 }

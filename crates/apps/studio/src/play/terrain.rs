@@ -190,6 +190,8 @@ impl Play {
         if blocks.is_empty() {
             return;
         }
+        // At another size the blocks have other numbers, and all are to go.
+        self.terrain.first.retain(|block| app.terrain.outbox.contains(block));
         let Some(sheet) = app.terrain.sheet() else { return };
         let there = app.terrain.built_caves();
         let patches: Vec<Value> = sheet.ground().patches_with(blocks.iter().copied(), &there).iter().map(entry).collect();
