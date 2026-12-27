@@ -8,12 +8,12 @@ use std::sync::Arc;
 use dear_imgui_rs::{Key, MouseButton, TextureId};
 
 use super::pictures::{Pictures, Small};
-use super::preview::say_words;
 use super::{Rows, full_name, no_disc, walk};
 use crate::app::Action;
 use crate::app::map_pack::Picture;
 use crate::app::menus::MenusAction;
 use crate::app::menus::places::{Place, name_of};
+use crate::app::menus::texts::say_name;
 use crate::app::pieces::Front;
 use crate::app::ui_screens::scene::Step;
 use crate::ui::kit::flat::{Flat, Hit, View};
@@ -168,7 +168,7 @@ impl Shelf {
         let mut marked: Vec<flat::Frame<'_>> = frames.iter().filter(|_| cx.app.menus.safe).map(|(name, at)| flat::Frame { name, at: *at }).collect();
         marked.extend(lit.iter().map(|(name, at)| flat::Frame { name, at: *at }));
         self.view.edge = !cx.app.shapes.on && picture.is_some();
-        let flat = Flat { id: "menus-large", picture, words: &why, size: wide, parts: &[], picked: None, frames: &marked, outlines: false, beside: &[], held: None };
+        let flat = Flat { id: "menus-large", picture, words: &why, size: wide, parts: &[], frames: &marked, ..Flat::default() };
         let mut act = None;
         for hit in flat.show(ui, area, &mut self.view) {
             match hit {
@@ -205,7 +205,7 @@ impl Shelf {
         let name = name_of(front);
         let window = cx.app.menus.window();
         let mut said = vec![(name.as_str(), t::TEXT)];
-        let words = say_words(cx.app.menus.said());
+        let words = say_name(cx.app.menus.said());
         if cx.app.shapes.on {
             said.push(("All sizes", t::LABEL));
         } else {

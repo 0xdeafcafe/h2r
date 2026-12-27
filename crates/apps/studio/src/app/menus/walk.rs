@@ -286,7 +286,10 @@ impl App {
             0 => match ways.first() {
                 Some((_, To::Stays)) => self.walk_said(Sound::Go, "It does something in the game, and stays"),
                 Some((_, To::Back)) => self.walk_back(),
-                Some((_, To::Screen(_))) => self.walk_said(Sound::Go, "It leads into a level"),
+                Some((_, To::Screen(n))) => {
+                    let why = graph.screens[*n].shut().unwrap_or("It leads into a level");
+                    self.walk_said(Sound::Go, why);
+                }
                 Some((_, To::Missing(name))) => self.walk_said(Sound::Refused, &format!("It opens {name}, which isn't there")),
                 Some((_, To::Unread)) => self.walk_said(Sound::Refused, "Where it goes is not known"),
                 // Any screen without a B of its own goes back with it.

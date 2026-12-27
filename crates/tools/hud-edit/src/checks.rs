@@ -277,6 +277,45 @@ pub fn check(p: &Picture) -> Vec<Finding> {
     out
 }
 
+/// What meets on a window that is not 4:3 and does not at 640 by 480, where
+/// `by` says how far each widget is moved there. The places are those of the
+/// first widget each names.
+pub fn meets(p: &Picture, by: &dyn Fn(&Placed) -> [i32; 2]) -> Vec<Finding> {
+    let mut out = Vec::new();
+    let drawn: Vec<_> = p.placed.iter().filter(|w| w.drawn && w.rect.is_some()).collect();
+    for (i, a) in drawn.iter().enumerate() {
+        for b in &drawn[i + 1..] {
+            let (to_a, to_b) = (by(a), by(b));
+            let off = [to_b[0] - to_a[0], to_b[1] - to_a[1]];
+            let (Some(over), Some(under)) = (&a.cover, &b.cover) else { continue };
+            if off == [0, 0] || over.overlap(under) > 0 {
+                continue;
+            }
+            let ra = a.rect.unwrap();
+            let r = b.rect.unwrap();
+            let [x, y] = off.map(|v| v as f32);
+            let rb = Rect { x0: r.x0 + x, y0: r.y0 + y, x1: r.x1 + x, y1: r.y1 + y };
+            // Of two that lie one in the other, one is a layer of the other.
+            if ra.intersect(&rb).is_none() || ra.contains(&rb) || rb.contains(&ra) {
+                continue;
+            }
+            let (n, both) = over.meets(under, off);
+            if n >= OVERLAP_MIN {
+                out.push(Finding {
+                    severity: Severity::Warning,
+                    code: "wide_overlap",
+                    text: format!("{} and {} meet on this window ({n} opaque pixels)", a.name, b.name),
+                    widgets: vec![(a.hud, a.key), (b.hud, b.key)],
+                    at: both,
+                    past: into(&ra, &rb),
+                    mends: Vec::new(),
+                });
+            }
+        }
+    }
+    out
+}
+
 fn show(r: &Rect) -> String {
     let [x0, y0, x1, y1] = r.pixels();
     format!("x {x0}..{x1}, y {y0}..{y1}")
@@ -293,6 +332,32 @@ mod tests {
         assert_eq!(past(&HOME, &HOME), None);
         let r = Rect { x0: 90.0, y0: 110.0, x1: 195.0, y1: 163.0 };
         assert_eq!(past(&r, &HOME), Some(Past { side: Side::Bottom, by: 13.0 }));
+    }
+
+    #[test]
+    fn what_the_window_moves_together_is_found_there() {
+        use crate::place::Frame;
+        use crate::render::Canvas;
+        let placed = |index: usize, r: Rect| Placed {
+            hud: 0,
+            key: WidgetKey { kind: WidgetKind::Bitmap, index },
+            name: format!("part {index}"),
+            held: crate::shapes::Anchor::Centre,
+            point: None,
+            rect: Some(r),
+            shown: true,
+            drawn: true,
+            text: None,
+            cover: Some(Cover::rect(&r)),
+            notes: Vec::new(),
+        };
+        let right = Rect { x0: 210.0, x1: 260.0, ..HOME };
+        let p = Picture { canvas: Canvas::backdrop(), placed: vec![placed(0, HOME), placed(1, right)], frame: Frame::for_mode(crate::layout::Mode::Full), fonts_found: true };
+        assert!(check(&p).is_empty() && meets(&p, &|_| [30, 0]).is_empty(), "they move alike");
+        let found = meets(&p, &|w| [if w.key.index == 0 { 30 } else { 0 }, 0]);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].at, Some(Rect { x0: 180.0, x1: 200.0, ..HOME }), "as the first one has it");
+        assert_eq!(found[0].past, Some(Past { side: Side::Right, by: 20.0 }));
     }
 
     #[test]

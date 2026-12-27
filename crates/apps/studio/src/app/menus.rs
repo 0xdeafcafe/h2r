@@ -5,6 +5,9 @@
 //! that is changed are views of one page, so all of this stays from one to
 //! the next.
 
+use std::sync::Arc;
+
+use elsewhere::Where;
 use hud_edit::Mode;
 use hud_edit::shapes::{WINDOWS, Window};
 use map::FourCC;
@@ -15,13 +18,16 @@ use tags::say::Say;
 #[cfg(feature = "native")]
 use super::frame;
 use super::graph::Address;
-use super::pieces::{Front, Show};
+use super::pieces::{Fix, Front, Show};
 use super::screen_kit::ui_kit::input::Input;
 use super::shell::{Doc, LinkPage, Page};
 use super::ui_screens::browse;
 use super::{Action, App, Pick};
 
+pub mod elsewhere;
 pub mod huds;
+pub mod layers;
+pub mod measure;
 pub mod moments;
 pub mod places;
 pub mod seen;
@@ -149,6 +155,17 @@ pub struct Menus {
     pub huds: huds::Small,
     /// The large picture of the one picked.
     pub(super) seen: seen::Kept,
+    /// The rulers, the guides and the gaps stay up, and not only while a
+    /// piece is dragged.
+    pub measure: bool,
+    /// The layers stand apart, and the pieces are listed from the front one
+    /// back.
+    pub apart: bool,
+    pub by_layer: bool,
+    /// The faults there are where nobody looks now.
+    pub elsewhere: elsewhere::Elsewhere,
+    inks: Option<((Front, u64), Arc<measure::Inks>)>,
+    layers: layers::Kept,
 }
 
 impl Default for Menus {
@@ -171,6 +188,12 @@ impl Default for Menus {
             typed: texts::Kept::default(),
             huds: huds::Small::default(),
             seen: seen::Kept::default(),
+            measure: false,
+            apart: false,
+            by_layer: false,
+            elsewhere: elsewhere::Elsewhere::default(),
+            inks: None,
+            layers: layers::Kept::default(),
         }
     }
 }
@@ -210,6 +233,16 @@ pub enum MenusAction {
     Safe(bool),
     /// Every size side by side, or the one picked.
     AllSizes(bool),
+    /// The rulers, the guides and the gaps.
+    Measure(bool),
+    /// The layers stand apart.
+    Apart(bool),
+    /// The pieces are listed by layer, not by kind.
+    ByLayer(bool),
+    /// Look at it where a fault was found.
+    GoTo(Where),
+    /// Put a fault right, as one step of Undo.
+    Mend(Front, Fix),
     /// Keep what was typed over the words, and the edits of what is open.
     #[cfg(feature = "native")]
     Save,
@@ -423,6 +456,32 @@ impl App {
                 }
                 Ok(())
             }
+            MenusAction::Measure(on) => {
+                self.menus.measure = on;
+                Ok(())
+            }
+            MenusAction::Apart(on) => {
+                self.menus.apart = on;
+                // What covers what is read beside them.
+                self.menus.by_layer |= on;
+                self.board.show = Show::Now;
+                Ok(())
+            }
+            MenusAction::ByLayer(on) => {
+                self.menus.by_layer = on;
+                Ok(())
+            }
+            MenusAction::GoTo(there) => {
+                self.menus_go_to(there);
+                Ok(())
+            }
+            MenusAction::Mend(front, fix) => match self.piece_fix(&front, &fix, None) {
+                Some(action) => {
+                    self.dispatch(action);
+                    Ok(())
+                }
+                None => Err("It could not be put right by itself".into()),
+            },
         };
         if let Err(why) = done {
             self.error(why);

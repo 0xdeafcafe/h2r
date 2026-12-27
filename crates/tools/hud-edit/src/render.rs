@@ -606,6 +606,40 @@ impl Cover {
             })
         })
     }
+    /// [`Cover::overlap`] with `o` moved by `by`, and the box they share, in
+    /// this one's pixels: left, top, right, bottom.
+    pub fn meets(&self, o: &Cover, by: [i32; 2]) -> (u32, Option<Rect>) {
+        let mut count = 0;
+        let mut both: Option<[i32; 4]> = None;
+        for n in o.pixels() {
+            let [x, y] = [(n % W as usize) as i32 + by[0], (n / W as usize) as i32 + by[1]];
+            if !self.has(x, y) {
+                continue;
+            }
+            count += 1;
+            let b = both.get_or_insert([x, y, x + 1, y + 1]);
+            *b = [b[0].min(x), b[1].min(y), b[2].max(x + 1), b[3].max(y + 1)];
+        }
+        (count, both.map(whole))
+    }
+    /// Whether it has the pixel at `(x, y)`.
+    pub fn has(&self, x: i32, y: i32) -> bool {
+        if x < 0 || y < 0 || x as u32 >= W || y as u32 >= H {
+            return false;
+        }
+        let i = y as usize * W as usize + x as usize;
+        self.0[i / 64] >> (i % 64) & 1 != 0
+    }
+    /// The box round its pixels.
+    pub fn bounds(&self) -> Option<Rect> {
+        let mut out: Option<[i32; 4]> = None;
+        for n in self.pixels() {
+            let [x, y] = [(n % W as usize) as i32, (n / W as usize) as i32];
+            let b = out.get_or_insert([x, y, x + 1, y + 1]);
+            *b = [b[0].min(x), b[1].min(y), b[2].max(x + 1), b[3].max(y + 1)];
+        }
+        out.map(whole)
+    }
     /// Adds `o`'s pixels.
     pub fn add(&mut self, o: &Cover) {
         for (a, b) in self.0.iter_mut().zip(&o.0) {
@@ -626,6 +660,11 @@ impl Cover {
         }
         c
     }
+}
+
+fn whole([x0, y0, x1, y1]: [i32; 4]) -> Rect {
+    let [x0, y0, x1, y1] = [x0, y0, x1, y1].map(|v| v as f32);
+    Rect { x0, y0, x1, y1 }
 }
 
 impl Default for Cover {
@@ -969,6 +1008,16 @@ mod tests {
             pixels: vec![(alpha << 12) | 0x0fff; usize::from(wide) * usize::from(high)],
         };
         font::patch::apply(&base, &[glyph]).unwrap()
+    }
+
+    #[test]
+    fn covers_meet_where_one_is_moved_onto_the_other() {
+        let at = |x0: f32| Cover::rect(&Rect { x0, y0: 10.0, x1: x0 + 20.0, y1: 20.0 });
+        let (a, b) = (at(0.0), at(100.0));
+        assert_eq!(a.bounds(), Some(Rect { x0: 0.0, y0: 10.0, x1: 20.0, y1: 20.0 }));
+        assert_eq!(a.meets(&b, [0, 0]), (0, None));
+        assert_eq!(a.meets(&b, [-85, 0]), (50, Some(Rect { x0: 15.0, y0: 10.0, x1: 20.0, y1: 20.0 })));
+        assert_eq!(Cover::new().bounds(), None);
     }
 
     /// Fonts as a game serves them are found by their table line: parsed,

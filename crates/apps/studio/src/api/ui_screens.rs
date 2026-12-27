@@ -183,7 +183,7 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
             let shot = shot.ok_or_else(|| err(code::FAILED, "it could not be drawn without the edits"))?;
             Ok(json!({
                 "widgets": shot.view.as_ref().map(|v| v.json()["widgets"].clone()).unwrap_or(json!([])),
-                "findings": shot.findings.iter().map(|f| json!({"text": f.text, "ids": f.ids})).collect::<Vec<_>>(),
+                "findings": shot.findings.iter().map(|f| json!({"text": f.text, "ids": f.pieces})).collect::<Vec<_>>(),
                 "from_disc": shot.from_disc,
             }))
         }
