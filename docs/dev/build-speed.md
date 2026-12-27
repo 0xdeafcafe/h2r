@@ -506,7 +506,8 @@ checkout's target directory.
 kache is local. Jobs check out the source before
 [setup](../../.github/actions/setup/action.yml) installs the Rust version
 from `rust-toolchain.toml`, platform libraries, nextest and Go as needed.
-Linux preflight supplies its xtask binary to Linux planners.
+[Preflight](ci.md) supplies its xtask binary to Linux planners. Test
+suites start alongside type checks and device builds.
 `scripts/ci/install-rust.sh` sets `RUSTUP_TOOLCHAIN` and prints the versions.
 
 Only master saves shared caches. Git LFS uses the same object set across

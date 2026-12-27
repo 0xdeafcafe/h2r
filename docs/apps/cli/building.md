@@ -420,14 +420,11 @@ fail. Only `Pages / build` from that same push can supply the browser
 modules. Both jobs remain eligible on a push if another check fails.
 See [deploy from CI](../../live/live-worker/live-worker-deploy.md#deploy-from-ci).
 
-Pull requests, manual runs and the six-hour schedule share this order.
-
-| Stage | Work | On failure |
-|---|---|---|
-| Repository | Preflight, including strict docs | Stop before type checks |
-| Types | CLI desktop and host, Studio launcher and web, Clippy, features, wasm32, Windows and Swift | Stop the type matrix |
-| Test builds | [Plan](../../dev/build-speed.md#4-the-test-ledger) and compile each suite once | Stop the compiler matrix and dependent builds |
-| Tests and builds | Run all test parts alongside Buck, [Windows](../app/windows.md#windows-ci), [iOS](../h2host/ios.md#ci) and [Xbox](../uwp-host/xbox.md#building) | Each failing part reports names and messages in its own summary. Its siblings finish |
+On pull requests, manual runs and scheduled runs, [type checks, test
+builds and device builds](../../dev/ci.md#what-runs-together) start
+together after preflight. Each suite uses its own [plan](../../dev/build-speed.md#4-the-test-ledger).
+A failed compiler stops the work that depends on it. A failed test
+part reports names and messages immediately while the other parts finish.
 
 The 00:40 UTC run checks every package. The other three schedules skip a
 master commit with successful scheduled or manual CI. A push alone

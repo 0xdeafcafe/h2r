@@ -288,7 +288,7 @@ VPN & Device Management.
 on demand and through [CI](../cli/building.md#ci) for pull requests
 and scheduled checks. It builds
 `libh2host.a` for `aarch64-apple-ios` as `ship/platform/apple/build.sh` does
-(`-Zbuild-std` on the pinned compiler) and type-checks the Swift host
+(`-Zbuild-std` on the pinned compiler). A second runner type-checks the Swift host
 (`ship/platform/ios/H2iOS` and `ship/platform/apple/*.swift`) against the
 iOS SDK and `h2host.h`. It does not build the app: `h2game.framework`,
 `disc/` and `bootcache/` come from the disc, which CI never has, and

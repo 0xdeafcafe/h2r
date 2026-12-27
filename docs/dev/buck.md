@@ -156,8 +156,8 @@ compiles. It tries the pinned download up to three times. Bump it with
   runs `go -C scripts/buck run . update --check` and `git diff
   --exit-code`, so a Cargo change without its regenerated `BUCK` files and
   `build/third-party/rust/` fails.
-- `build` follows a successful rules check on scheduled runs, pull
-  requests and manual dispatches. It runs `buck2 build -c build_mode.mode=release //crates/apps/cli:h2
+- `build` starts alongside `rules` on scheduled runs, pull requests
+  and manual dispatches. A failure cancels its partner. It runs `buck2 build -c build_mode.mode=release //crates/apps/cli:h2
   //crates/apps/h2-tools:h2-tools`, the Linux and SteamOS desktop binary
   and the tools it runs ([linux.md](../apps/app/linux.md),
   [cli-tools.md](../apps/h2-tools/cli-tools.md)).
