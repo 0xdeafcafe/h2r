@@ -1,0 +1,6 @@
+# Message: a line in the pickup list, top left, that fades
+name: message
+elements:
+  - id: message
+    kind: message
+    longest: "Something was done"

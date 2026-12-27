@@ -1,0 +1,6 @@
+# Prompt: the line that says which button does what, top left
+name: prompt
+elements:
+  - id: prompt
+    kind: prompt
+    longest: "Press \uE100 to do it"
