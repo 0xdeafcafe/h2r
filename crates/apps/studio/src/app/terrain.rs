@@ -62,6 +62,7 @@ pub enum ShapeTool {
     Dig,
     CutOut,
     Cliff,
+    Hole,
     Smooth,
     Flatten,
     Ramp,
@@ -77,11 +78,12 @@ pub enum ShapeTool {
 }
 
 impl ShapeTool {
-    pub const ALL: [ShapeTool; 16] = [
+    pub const ALL: [ShapeTool; 17] = [
         ShapeTool::Raise,
         ShapeTool::Dig,
         ShapeTool::CutOut,
         ShapeTool::Cliff,
+        ShapeTool::Hole,
         ShapeTool::Smooth,
         ShapeTool::Flatten,
         ShapeTool::Ramp,
@@ -102,6 +104,7 @@ impl ShapeTool {
             ShapeTool::Dig => "dig",
             ShapeTool::CutOut => "cut_out",
             ShapeTool::Cliff => "cliff",
+            ShapeTool::Hole => "hole",
             ShapeTool::Smooth => "smooth",
             ShapeTool::Flatten => "flatten",
             ShapeTool::Ramp => "ramp",
@@ -127,6 +130,7 @@ impl ShapeTool {
             ShapeTool::Dig => "Dig",
             ShapeTool::CutOut => "Cut out",
             ShapeTool::Cliff => "Cliff",
+            ShapeTool::Hole => "Hole",
             ShapeTool::Smooth => "Smooth",
             ShapeTool::Flatten => "Flatten",
             ShapeTool::Ramp => "Ramp",
@@ -658,7 +662,15 @@ impl TerrainTool {
 
     /// `at` on the ground; `None` off the sheet.
     pub fn on_ground(&self, at: [f32; 2]) -> Option<Vec3> {
-        Some([at[0], at[1], self.sheet.as_ref()?.ground().at_place(at)?.z])
+        Some([at[0], at[1], self.height(at)?])
+    }
+
+    /// The height of the ground at `at`. Hole goes over holes, or it could
+    /// not close one.
+    fn height(&self, at: [f32; 2]) -> Option<f32> {
+        let ground = self.sheet.as_ref()?.ground();
+        let over = self.holding == Holding::Shape && self.tool == ShapeTool::Hole;
+        (if over { ground.sheet_at(at) } else { ground.at_place(at) }).map(|p| p.z)
     }
 
     /// Whether Undo and Redo are this tool's.
@@ -814,6 +826,7 @@ impl TerrainTool {
                     let by = if down { -w.cliff } else { w.cliff };
                     ("Cliff", Brush::Cliff { by, wall: w.wall, rough: w.ragged, seed: w.seed, facing: None })
                 }
+                (ShapeTool::Hole, fill) => (if fill { "Close a hole" } else { "Hole" }, Brush::Hole { fill }),
                 (ShapeTool::Smooth, _) => ("Smooth", Brush::Smooth { amount: b.strength }),
                 (ShapeTool::Flatten, _) => {
                     let w = &self.ways;
@@ -900,7 +913,6 @@ impl TerrainTool {
 
     /// Where `ray` meets the ground first.
     pub fn hit(&self, ray: &Ray) -> Option<Vec3> {
-        let ground = self.sheet.as_ref()?.ground();
         let len = (0..3).map(|a| ray.dir[a] * ray.dir[a]).sum::<f32>().sqrt();
         if !(len > 0.0) {
             return None;
@@ -910,7 +922,7 @@ impl TerrainTool {
         // How far the ray is above the ground there; none off the sheet.
         let over = |t: f32| {
             let p = at(t);
-            Some(p[2] - ground.at_place([p[0], p[1]])?.z)
+            Some(p[2] - self.height([p[0], p[1]])?)
         };
         let mut last: Option<(f32, f32)> = None;
         let mut t = 0.0;
@@ -925,7 +937,7 @@ impl TerrainTool {
                     if over(mid).is_some_and(|m| (m > 0.0) == (was > 0.0)) { lo = mid } else { hi = mid }
                 }
                 let p = at(hi);
-                return Some([p[0], p[1], ground.at_place([p[0], p[1]])?.z]);
+                return self.on_ground([p[0], p[1]]);
             }
             last = now;
             // Far above the ground a longer step still cannot pass a hill.

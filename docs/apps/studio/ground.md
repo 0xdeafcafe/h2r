@@ -435,6 +435,7 @@ The renderer's own process does the same without being told the parts
 | Raise, Dig | shapes along the drag | Ctrl does the other, Shift smooths |
 | Cut out | a trench along the drag, or a pit where one presses: walls and a level floor, or one as deep under the ground all along | |
 | Cliff | the ground on the left of the drag goes up on a ragged wall and eases back over the soft edge | Ctrl drops it |
+| Hole | takes the ground away along the drag: the mouth of a cave, or of a lift. What is under it is the block-out's ([below](#caves)) | Ctrl closes it, also from inside it (**Test** `a_hole_is_opened_and_closed_by_a_pointer_that_is_over_it`) |
 | Smooth, Roughen | evens out, or makes bumpy | Shift smooths |
 | Flatten | brings to the height of the press, or the one in the pane, level or at an angle | Shift smooths, Option takes the height and slope under the pointer |
 | Ramp | from its foot to its top | |
@@ -487,6 +488,18 @@ things to where it then is (**Test**
 the ground is the same on both halves already, the things still go, and are a
 step alone. When something else in the level was changed since, they stay at
 Undo, and the editor says so.
+
+### Caves
+
+The sheet has one height at a place, so no tool of Ground makes a roof over
+its own floor. A cave, a tunnel or an overhang is a piece under the ground or
+on it, with **Hole** where one goes in:
+
+| Step | With |
+|---|---|
+| 1. The way in | Cut out for the approach, Cliff for the face, Hole for the mouth |
+| 2. The cave | the block-out's floor, wall and roof pieces under the hill, or a `tunnel` or `cave` of a plan ([blockout.md](blockout.md)); Geometry to give it rock's shape |
+| 3. The mouth | rocks from Paint's Things over the edge of the hole, or for a structure with a measured rim `Op::Join` by `terrain.do` ([Joins](#joins)) |
 
 ### Handles
 

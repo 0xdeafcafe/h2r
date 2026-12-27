@@ -266,6 +266,31 @@ fn a_trench_has_a_level_floor_and_its_arrow_makes_it_deeper() {
 }
 
 #[test]
+fn a_hole_is_opened_and_closed_by_a_pointer_that_is_over_it() {
+    let t = Temp::new("terrain-hole");
+    let mut app = on_ground(&t);
+    app.take_world_tool(WorldTool::Ground).unwrap();
+    app.terrain.tool = ShapeTool::Hole;
+    app.terrain.shape.size = 3.0;
+    drag(&mut app, &[[0.0, 0.0, 1.0], [6.0, 0.0, 1.0]], NONE);
+    let open = |app: &App| app.terrain.sheet().unwrap().ground().at_place([3.0, 0.0]).is_none();
+    assert!(open(&app));
+    assert_eq!(steps(&app), ["Hole"]);
+
+    let down = Ray { origin: [3.0, 0.0, 9.0], dir: [0.0, 0.0, -1.0] };
+    app.terrain.tool = ShapeTool::Raise;
+    assert_eq!(app.terrain.hit(&down), None, "there is no ground to raise");
+    app.terrain.tool = ShapeTool::Hole;
+    let at = app.terrain.hit(&down).unwrap();
+    assert_eq!(at, [3.0, 0.0, 1.0]);
+    app.terrain.shape.size = 8.0;
+    drag(&mut app, &[at], Held { other: true, ..NONE });
+    assert!(!open(&app));
+    assert_eq!(height(&app, [3.0, 0.0]), 1.0);
+    assert_eq!(steps(&app), ["Hole", "Close a hole"]);
+}
+
+#[test]
 fn a_cliff_is_on_the_left_on_both_halves() {
     let t = Temp::new("terrain-cliff");
     let mut app = on_ground(&t);

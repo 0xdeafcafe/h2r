@@ -45,6 +45,7 @@ const fn icon(tool: ShapeTool) -> Icon {
         ShapeTool::Dig => Icon::Dig,
         ShapeTool::CutOut => Icon::Trench,
         ShapeTool::Cliff => Icon::Cliff,
+        ShapeTool::Hole => Icon::Hole,
         ShapeTool::Smooth => Icon::Smooth,
         ShapeTool::Flatten => Icon::Flatten,
         ShapeTool::Ramp => Icon::Ramp,
@@ -66,6 +67,7 @@ const fn does(tool: ShapeTool) -> &'static str {
         ShapeTool::Dig => "Digs the ground along a drag",
         ShapeTool::CutOut => "Cuts a trench along a drag, or a pit where you press, with walls and a level floor",
         ShapeTool::Cliff => "Raises a cliff along a drag, on its left",
+        ShapeTool::Hole => "Opens the ground, for a cave, a cellar or a lift to come up through",
         ShapeTool::Smooth => "Evens out what is bumpy",
         ShapeTool::Flatten => "Brings the ground to one height, or to one slope",
         ShapeTool::Ramp => "Lays an even slope from where a drag starts to where it ends",
@@ -92,6 +94,7 @@ fn hint(tool: &TerrainTool) -> String {
         ShapeTool::Smooth => format!("Drag smooths. {SIZE}"),
         ShapeTool::Flatten if tool.ways.level.is_some() => format!("Drag brings the ground to the height in the pane. {SIZE}"),
         ShapeTool::Flatten => format!("Drag brings the ground to the height where you press. Option and a press takes the height and slope there. {SIZE}"),
+        ShapeTool::Hole => format!("Drag opens the ground. Hold Ctrl to close it again. {SIZE}"),
         ShapeTool::Roughen => format!("Drag makes the ground bumpy. Hold Shift to smooth. {SIZE}"),
         ShapeTool::Ramp => "Drag from the foot of the ramp to its top.".into(),
         ShapeTool::Erode => format!("Press to wear down what is under the brush. Escape stops it. {SIZE}"),
@@ -233,6 +236,7 @@ fn options(ui: &Ui, tool: ShapeTool, w: &mut Ways, here: f32) {
             land::optional(ui, "ground-taller", tip, "As it is larger", 1.0, &mut w.taller, |n| n.step(0.02, 2).ends([-4.0, 4.0]).unit("x"));
         }
         ShapeTool::Water => land::say(ui, Level::Info, "The ground at the shore turns to sand by itself, where the ground has a look"),
+        ShapeTool::Hole => land::say(ui, Level::Info, "Build the floor, the walls and the roof of a cave under it with the block-out: whoever falls through a hole leaves the level"),
         ShapeTool::Smooth | ShapeTool::Lock => {}
     }
     if !matches!(tool, ShapeTool::Mirror | ShapeTool::Slice | ShapeTool::Erode | ShapeTool::Land | ShapeTool::Water) {
@@ -500,7 +504,7 @@ impl Hand for Ground {
             return;
         }
         let strength = (tool.brushes() || tool == ShapeTool::Erode).then_some("Strength");
-        land::bristles(cx, strength, !matches!(tool, ShapeTool::PullUp | ShapeTool::Lock | ShapeTool::CutOut));
+        land::bristles(cx, strength, !matches!(tool, ShapeTool::PullUp | ShapeTool::Lock | ShapeTool::CutOut | ShapeTool::Hole));
     }
 
     fn panes(&self, _app: &App) -> Vec<Pane> {
