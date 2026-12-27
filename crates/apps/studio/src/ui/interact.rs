@@ -125,6 +125,8 @@ pub(crate) struct ReviewAsk {
 struct State {
     popup: bool,
     popup_held_keys: bool,
+    /// The frame a pane gave the keyboard back on Escape.
+    pane_escape: Option<i32>,
     tab: Option<(usize, u32, usize)>,
     row_copy: Option<String>,
     page: Option<(crate::app::shell::Page, u64)>,
@@ -251,14 +253,21 @@ pub(crate) fn text_active(ui: &Ui) -> bool {
     })
 }
 
-/// Escape stops at the innermost owner, even if a popup closed during
+/// Whether Escape may close the page: it stops at the innermost owner
+/// first, a pane with the keyboard among them, even if a popup closed during
 /// NewFrame or a field let go of its active ID on this press.
 pub(crate) fn page_escape(ui: &Ui) -> bool {
     ui.is_key_pressed_with_repeat(Key::Escape, false)
         && !with(|s| s.popup_held_keys)
+        && with(|s| s.pane_escape) != Some(ui.frame_count())
         && !text_active(ui) && !ui.is_any_item_active()
         && !crate::ui::kit::keys::steering()
         && !ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP)
+}
+
+/// A pane gave the keyboard back on this press.
+pub(crate) fn pane_escape(ui: &Ui) {
+    with(|s| s.pane_escape = Some(ui.frame_count()));
 }
 
 pub(crate) fn consume_escape() {
