@@ -119,21 +119,26 @@ mod tests {
         app.flow_open_off(&graph.screens[graph.at(id).unwrap()])
     }
 
-    /// A screen of ours comes with its file, one of the game's with none.
+    /// A screen defined in YAML comes with its file. Rust screens and the
+    /// game's own screens ask to open without one.
     #[test]
     fn a_screen_is_asked_for_with_its_file() {
         let mut app = at("menu");
-        app.flow_open("video").unwrap();
+        app.flow_open("firefight").unwrap();
         assert_eq!(app.ui_screens.in_game.json()["state"], "asked");
         let ask = app.ui_screens.in_game.take().unwrap();
-        assert_eq!(ask.screen, "video");
-        assert!(ask.files["video"].starts_with("screen: video\n"), "{}", ask.files["video"]);
+        assert_eq!(ask.screen, "firefight");
+        assert!(ask.files["firefight"].starts_with("screen: firefight\n"), "{:?}", ask.files);
         assert_eq!(app.ui_screens.in_game.take(), None, "once");
         app.flow_opened(Ok(()));
-        assert_eq!(app.ui_screens.in_game.json(), json!({"screen": "video", "state": "open", "why": null}));
+        assert_eq!(app.ui_screens.in_game.json(), json!({"screen": "firefight", "state": "open", "why": null}));
 
-        app.flow_open("game:19").unwrap();
-        assert!(app.ui_screens.in_game.take().unwrap().files.is_empty());
+        for screen in ["video", "game:19"] {
+            app.flow_open(screen).unwrap();
+            let ask = app.ui_screens.in_game.take().unwrap();
+            assert_eq!(ask.screen, screen);
+            assert!(ask.files.is_empty(), "{screen}: {:?}", ask.files);
+        }
         app.flow_opened(Err("a game is running".to_owned()));
         assert_eq!(app.ui_screens.in_game.json()["why"], "a game is running");
     }
