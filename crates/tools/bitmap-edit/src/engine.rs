@@ -383,6 +383,22 @@ impl BrushStroke {
     /// Extends the stroke to a place on a model, whose map is of a picture of
     /// this size. Returns what [`BrushStroke::to`] does.
     pub fn to_model(&mut self, map: &MeshMap, hit: &MeshHit) -> Result<Vec<Rect>, Error> {
+        self.over_model(map, hit, &mut |_| {})
+    }
+
+    /// Has the next place on a model begin anew.
+    pub(crate) fn lift(&mut self) {
+        self.trail.lift();
+    }
+
+    /// [`BrushStroke::to_model`], with each stamp for `see` before it is
+    /// laid.
+    pub(crate) fn over_model(
+        &mut self,
+        map: &MeshMap,
+        hit: &MeshHit,
+        see: &mut dyn FnMut(&MeshStamp),
+    ) -> Result<Vec<Rect>, Error> {
         if (map.width(), map.height()) != (self.bounds.w, self.bounds.h) {
             return Err(Error::Params(format!(
                 "the model is laid on {}x{}, the picture is {}x{}",
@@ -395,6 +411,7 @@ impl BrushStroke {
         let stamps = self.trail.go(&mut self.walker, &self.brush, map, hit)?;
         let mut touched = BTreeMap::new();
         for s in &stamps {
+            see(s);
             self.lay(s, &mut touched);
         }
         Ok(touched.into_values().collect())

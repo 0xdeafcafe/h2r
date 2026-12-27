@@ -129,7 +129,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::BITMAP_SAVE,
-        "Save image `image` (default 0; its first face and slice, a 2D image) as painted into `package` (default the edit target, else `scratch`): its pixels as `sources/<name>.png` (`sources/<name>.image<n>.png` for another image) and one `raw` patch for the tag in the edit strip's scope; a second save rewrites the PNG and keeps the patch. The package's `bitmap` builder writes the picture as one ARGB8888 image without mips. The map's own save (doc.save) is apart",
+        "Save image `image` (default 0; its first face and slice, a 2D image) as painted into `package` (default the edit target, else `scratch`): its pixels as `sources/<name>.png` (`sources/<name>.image<n>.png` for another image) and one `raw` patch for the tag in the edit strip's scope; a second save rewrites the PNG and keeps the patch. The package's `bitmap` builder puts the picture in that image's place, in its format while that holds the picture's alpha, with the mips it had. The map's own save (doc.save) is apart",
         r#"{"bitmap":"string","image?":"integer","package?":"string"}"#,
         r#"{"bitmap":"string","image":"integer","package":"string","patch":"string","source":"string","width":"integer","height":"integer"}"#,
         r#"{"bitmap":"floor"}"#,

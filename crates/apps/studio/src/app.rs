@@ -243,6 +243,7 @@ pub mod level_values;
 pub mod package_stack;
 pub mod patch_store;
 pub mod picture_files;
+mod picture_copies;
 pub mod pixels;
 pub mod bitmap_preview;
 pub mod recolour;

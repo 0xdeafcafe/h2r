@@ -47,7 +47,9 @@ Switch: none.
 
 `[` and `]` change the size, ⇧ with them the soft edge, 1 to 0 the flow, X
 swaps the two colours. The eight brushes and any picture dropped on the brush
-are in its list. A tablet's pressure sets the flow.
+are in its list. A pen on a tablet paints as a mouse does, at the flow that is
+set: the window library (winit 0.30) says how hard a trackpad is pressed and
+nothing of a pen.
 
 | Gesture | Does |
 |---|---|
@@ -87,6 +89,8 @@ name: see-through, shine, or team colour.
 |---|---|
 | Says where the pointer is | The face under it is lit on the other side |
 | Picks a face | **Pick faces**, then a press on either. Again on the picture goes to the next face there: many can share a place. A press on nothing lets go |
+| Paints | The brush, eraser, smooth and copy brush along a drag, the line and the fill. ⇧ goes straight, as it looks from here: only on what is seen, over a gap and not in it |
+| Copies | ⌥ press says where from, on either side. It goes on along the surface: over the seams of the picture, turned as the thing turns, and stops where the thing ends. A second ring says where it reads |
 | Takes the whole piece | **The whole piece**: all that hangs together with the face |
 | Goes there | **Look at it** brings what is picked near on both sides, and back |
 | Shows how it lies | **Squares** in the picture's place; **Stretch** colours a face red where pixels are wider than usual and blue where narrower. Neither is painted on |
@@ -103,7 +107,9 @@ paint.
 | New | Paint it, start from one in the game, bring one in, have one made |
 | Loading | The smallest copy at once, sharper as it comes |
 | Many in one | A row of small pictures under the options bar: one for each frame, side or slice |
-| A smaller copy on show | "This is a smaller copy. Paint on the full size." The tools are grey |
+| Paint on its way to a paired game | "Sending 300 KB to the game" in the status bar, in the place of how the game takes edits |
+| A smaller copy in front | "Copy 3 of 10" in the status bar. Its lowest layer is **As it is made**, and paint goes over it |
+| A smaller copy of a cube, or of a picture that was added | "The smaller copies of a cube of six sides are made from it. Paint on the full size". The tools are grey |
 | Not a size the game takes | The size is red: "The game needs 256, 512 or 1024" and **Fit it** |
 | The model can't be drawn, or nothing wears it | It is on a flat sheet, repeated |
 | Making | Each of the four has its own bar, and Stop. What failed says why and **Try again** |
@@ -116,8 +122,10 @@ paint.
 | Its size and kind | `bitmap.image.resize`, `bitmap.reshape`, `bitmap.read` |
 | In and out | `bitmap.import`, `bitmap.export`, `clipboard.copy`, `clipboard.paste` |
 | On the model | `bitmap.preview`, `mesh.uv.get` |
+| Which view is in front, and which side of what wears it | `pixels.view`, then `shell.capture` |
 | Make | `image.generate`, `image.result`, `image.stop`, `image.accept` |
-| A new one | `asset.new.open`, `import.bitmap` |
+| A new one | `asset.new.open`, `import.bitmap`, `pixels.rename`, `pixels.keep` |
+| A smaller copy | `copy` of `pixels.import`, `pixels.stroke` and `pixels.layer` |
 
 ## A picture of a package
 
@@ -126,9 +134,47 @@ paint.
 | Opened from | A tag, a list, the World | The package's list, the New page. No level has to be open |
 | Kept | A layer over the disc's own | Whole, as `sources/<name>.png` and its layers |
 | Its size | One the game takes, resampled at Save | Any, up to what the game takes |
-| Smaller copies, kind | The kind it has | None: one plain picture of 32 bits a pixel |
+| Smaller copies, kind | The kind it has, or the one asked for | What suits it, and every smaller copy its size allows ([How it is kept](#how-it-is-kept)) |
 | In the game | As it is painted, when it runs beside Studio | Once a level is built with the package |
 
 The New page makes the second kind. **Start from one in the game** takes that
 picture's size and use, never its pixels, so nothing of the disc goes into a
 package.
+
+## How it is kept
+
+The game draws a picture from a smaller copy the farther away it is: each
+copy is half as large as the one before. **See**, then **A smaller copy**, has
+one in front.
+
+```
+full size  ── made ──▶  copy 2  ── what is painted on it goes over ──▶  the game's copy 2
+           ── made ──▶  copy 3  ── nothing is painted on it ─────────▶  the game's copy 3
+```
+
+| | |
+|---|---|
+| As it is made | The lowest layer of a copy. Nothing paints it, and it is made again when the full size changes |
+| Undo | A copy's steps are its own. They are gone once the full size was changed, for they were over another picture |
+| Save | Writes the picture and every copy that has paint, whichever is in front |
+| In the game | A copy's paint is there once the level is built. The running game shows the full size's alone |
+| Written out | What is in front, a copy as it is painted |
+
+A picture that a package adds says how it is kept, in the Picture band:
+
+| Row | Is |
+|---|---|
+| Kept as | **What suits it**, the smallest kind that holds all it has, or one that is picked |
+| Smaller copies | On or off. What was painted on them is there when they are on again |
+| Takes | What all of it takes of a level's memory |
+
+It is said at once, with no Save. Usually that is **What suits it** with its
+smaller copies; the interface's (`ui`, `hud`, `font`) and a picture with a side
+that is no power of two are kept whole, at one size. The files are
+`workspace::stored_picture`'s: `<stem>.stored.toml` for what is not usual and
+`<stem>.copy<n>.png` for each painted copy, both in the item's `inputs`.
+
+**Name**, in the Picture band, calls it something else. Its files move with
+it, and every place its own package names it follows: a shader's slot, an
+edit, a patch. What is painted and not saved stays so. When another package
+still uses the old name, Studio says which.

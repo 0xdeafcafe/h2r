@@ -5,6 +5,7 @@ use bitmap_edit::{Adjustment, Document, Error, NodeId};
 use dear_imgui_rs::Ui;
 
 use super::hand::Hand;
+use super::layers::stays;
 use super::sheet::{doc, ink, pick_layer, picked};
 use crate::app::App;
 use crate::theme;
@@ -112,7 +113,7 @@ impl Colour {
         }
         end_at(ui, [x, y + size::BUTTON + 2.0 * space::ICON]);
         if disc && app.pixels.active == 0 {
-            words_in(ui, "The disc's own picture stays as it is. A change goes on a copy of it, over it.");
+            words_in(ui, &format!("{}. A change goes on a copy of it, over it.", stays(app)));
         }
     }
 

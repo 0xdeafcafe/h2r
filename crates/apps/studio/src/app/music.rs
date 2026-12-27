@@ -989,6 +989,7 @@ impl App {
                     raw: Some(RawOp {
                         image: None,
                         source: wav.clone(),
+                        inputs: Vec::new(),
                         was: None,
                     }),
                     new: None,

@@ -37,7 +37,7 @@ use self::wrap::Wrap;
 use super::parts::Run;
 use super::tag;
 pub(in crate::ui) use self::start::NewPicture;
-use crate::app::pixels::tag_text;
+use crate::app::pixels::{View, tag_text};
 use crate::app::shell::Page;
 use crate::app::textures::BitmapAction;
 use crate::app::{App, Doc, frame, picture_files};
@@ -137,20 +137,22 @@ pub(in crate::ui) struct Picture {
     colour: Colour,
     frames: Frames,
     preview: Preview,
+    /// The view that is drawn. The one that is asked for is the app's.
     view: View,
     wrap: Wrap,
     make: Make,
     said: Said,
     run: Run,
     see: See,
-    /// Which of its copies is shown: 0 is the picture.
+    /// Which of its copies is shown: 0 is the picture. The app has it in
+    /// front, but for one that nobody paints on.
     copy: u32,
     grid: bool,
     /// What was in front, and the level it was in.
     of: Option<(Front, u64)>,
     at: LayerId,
-    /// The picture `see` was chosen for.
-    seen: Option<(Front, LayerId)>,
+    /// The picture `see` was chosen for, and the copy of it in front.
+    seen: Option<(Front, LayerId, u32)>,
     state: State,
     /// Why it cannot be painted.
     off: Option<String>,
@@ -161,18 +163,12 @@ pub(in crate::ui) struct Picture {
     dropped: Option<usize>,
     /// Its changes, its links and its history, as every tag has them.
     beside: tag::side::Panes,
+    /// A name that is being typed.
+    named: Option<String>,
     ready: Option<(usize, Front)>,
 }
 
-/// How the picture is worked on.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum View {
-    #[default]
-    Paint,
-    Wrap,
-    Make,
-}
-
+/// The views as [`View::ALL`] has them, and the tag's fields.
 const VIEWS: [(&str, &str); 4] = [
     ("Paint", "The picture, flat"),
     ("Wrap", "What wears it beside it, to paint on both"),
@@ -207,19 +203,38 @@ impl Picture {
             self.at = self.frames.follow(cx.app, tag, self.at);
         }
         if let Some(make) = &cx.app.pixels.make_from {
-            self.view = View::Make;
             self.at = make.at.unwrap_or(self.at);
+            cx.app.pixels.page.view = View::Make;
         }
+        let page = &mut cx.app.pixels.page;
+        page.draws();
+        let (view, look) = (page.view, page.look);
+        if self.view != view {
+            self.wrap.leave(cx);
+            self.view = view;
+        }
+        self.wrap.shows(look);
         self.state = self.open(cx.app, at);
-        if self.state == State::Open && self.seen != Some((at, self.at)) {
-            self.seen = Some((at, self.at));
+        if self.state == State::Open {
+            self.which_copy(cx.app, at);
+        }
+        let seen = (at, self.at, cx.app.pixels.copy);
+        if self.state == State::Open && self.seen != Some(seen) {
+            let was = self.seen.replace(seen);
+            let other = was.is_none_or(|(a, b, _)| (a, b) != (at, self.at));
+            if seen.2 > 0 || was.is_some_and(|s| s.2 > 0) {
+                // A place on one copy is another place on the next.
+                self.hand.from = None;
+            }
             self.wrap.leave(cx);
             self.sheet.other(cx.app);
             self.run.dragged(true);
             self.layers.other();
             self.colour = Colour::default();
             Layers::forget(cx);
-            (self.see, self.copy) = (tools::first_see(cx.app), 0);
+            if other {
+                self.see = tools::first_see(cx.app);
+            }
         }
         self.off = self.why_not(cx.app, at);
         if self.state == State::Open && self.off.is_none() {
@@ -242,6 +257,7 @@ impl Picture {
     fn go(&mut self, cx: &mut Cx<'_, '_>, view: View) {
         self.wrap.leave(cx);
         self.view = view;
+        cx.app.pixels.page.view = view;
     }
 
     /// Has the picture's document in front.
@@ -264,6 +280,26 @@ impl Picture {
         State::Shut(app.pixels.refusal(tag).unwrap_or("It did not read.").to_owned())
     }
 
+    /// Has the copy that was asked for in front. Another picture has the one
+    /// it had, and one that somebody else chose is shown.
+    fn which_copy(&mut self, app: &mut App, at: Front) {
+        let now = app.pixels.copy;
+        if self.seen != Some((at, self.at, now)) {
+            self.copy = now;
+        } else if self.copy != now
+            && app.picture_copies_stay().is_none()
+            && let Err(why) = app.picture_copy_show(self.copy)
+        {
+            app.info(why);
+            self.copy = now;
+        }
+    }
+
+    /// The copy that is shown and is not in front: it is made from what is.
+    fn only_seen(&self, app: &App) -> u32 {
+        if app.pixels.copy == self.copy { 0 } else { self.copy }
+    }
+
     /// What holds the tools back.
     fn why_not(&self, app: &App, at: Front) -> Option<String> {
         if self.state != State::Open {
@@ -272,7 +308,7 @@ impl Picture {
         if let Some(why) = at.tag().and_then(|tag| side::locked(app, tag)) {
             return Some(why);
         }
-        (self.copy > 0).then(|| "This is a smaller copy. Paint on the full size".to_owned())
+        (self.only_seen(app) > 0).then(|| app.picture_copies_stay().unwrap_or_else(|| "This is a smaller copy. Paint on the full size".to_owned()))
     }
 
     /// Puts the picture at `path` on, with its corners to drag.
@@ -328,7 +364,7 @@ impl Picture {
         let wraps = self.view == View::Wrap;
         let mut how = How {
             see: self.see,
-            copy: self.copy,
+            copy: self.only_seen(cx.app),
             around: self.hand.across.repeat,
             grid: self.grid,
             mask: self.layers.mask,
@@ -370,6 +406,16 @@ impl Picture {
             cx.actions.extend(self.frames.cut_to(cx.app, tag, self.at, to));
         }
     }
+}
+
+/// A tag's cells, with how much of the paint is on its way to the game in the
+/// place of how the game takes edits.
+fn sent_cells(app: &App, mut cells: Vec<Cell>) -> Vec<Cell> {
+    if let (Some(left), Some(live)) = (app.picture_sending(), cells.iter_mut().find(|c| c.id == "live")) {
+        live.words = format!("Sending {} to the game", side::bytes(left));
+        live.does = "The paint goes in parts, and the game shows each as it comes. One undo still takes the whole stroke back";
+    }
+    cells
 }
 
 /// Where a package's own picture is kept, and when the game has it.
@@ -429,8 +475,8 @@ impl Screen for Picture {
         match pane {
             "layers" if self.state == State::Open => {
                 let off = self.off.clone();
-                let (mut open, copy, mut from) = (!self.folded, self.copy, None);
-                self.layers.draw(cx, &mut self.run, off.as_deref(), |cx| from = side::draw(cx, at.tag(), copy, &mut open, off.as_deref()));
+                let (mut open, copy, mut from) = (!self.folded, self.only_seen(cx.app), None);
+                self.layers.draw(cx, &mut self.run, off.as_deref(), |cx| from = side::draw(cx, at, copy, &mut open, &mut self.named, off.as_deref()));
                 self.folded = !open;
                 if let Some(path) = from {
                     self.bring(cx.app, &path);
@@ -485,12 +531,11 @@ impl Screen for Picture {
                     }
                     bar::gap(ui);
                 }
-                match tabs::switch(ui, "picture-view", views, self.view as usize) {
-                    Some(0) => self.go(cx, View::Paint),
-                    Some(1) => self.go(cx, View::Wrap),
-                    Some(2) => self.go(cx, View::Make),
-                    Some(_) => tag::show(cx.app, "data"),
-                    None => {}
+                if let Some(to) = tabs::switch(ui, "picture-view", views, self.view as usize) {
+                    match View::ALL.get(to) {
+                        Some(&view) => self.go(cx, view),
+                        None => tag::show(cx.app, "data"),
+                    }
                 }
             }
         });
@@ -532,7 +577,7 @@ impl Screen for Picture {
 
     fn status(&self, app: &App) -> Status {
         let mut cells = match front(app, app.front_page()) {
-            Some(Front::Picture(tag)) => tag::cells(app, tag),
+            Some(Front::Picture(tag)) => sent_cells(app, tag::cells(app, tag)),
             Some(Front::Own(n)) => own_cells(app, n),
             _ => return Status::default(),
         };
@@ -546,6 +591,10 @@ impl Screen for Picture {
                 cells.insert(0, Cell { id: "frame", words, does: "Which of the tag's pictures is in front", acts: false });
             }
             cells.insert(0, Cell { id: "size", words, does: "How large the picture is, in pixels", acts: false });
+            if self.copy > 0 {
+                let words = format!("Copy {} of {}", self.copy + 1, app.picture_copies());
+                cells.insert(0, Cell { id: "copy", words, does: "Which of its smaller copies is in front. The game draws them from farther away", acts: false });
+            }
         }
         let hint = match &self.off {
             Some(why) => format!("{why}."),

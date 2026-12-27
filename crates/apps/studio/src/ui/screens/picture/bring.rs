@@ -20,10 +20,11 @@ pub(super) fn ask() -> Option<PathBuf> {
 }
 
 /// Asks where the picture in front goes, and writes it there as a PNG: what
-/// its layers show, or a smaller copy of it.
+/// its layers show, or copy `copy` as it is made from that. The smaller copy
+/// that is in front is written as it is painted.
 pub(super) fn write_out(app: &mut App, tag: Option<TagId>, copy: u32) -> Option<BitmapAction> {
-    let Some(tag) = tag else {
-        write_own(app);
+    let Some(tag) = tag.filter(|_| app.pixels.copy == 0) else {
+        write_front(app);
         return None;
     };
     let name = app.textures.open.get(&tag).map_or("picture", |o| o.name.rsplit('\\').next().unwrap_or(&o.name));
@@ -31,9 +32,12 @@ pub(super) fn write_out(app: &mut App, tag: Option<TagId>, copy: u32) -> Option<
     Some(BitmapAction::Export { tag, layer: app.pixels.at, mip: copy, path })
 }
 
-/// As [`write_out`], for a picture that no level has.
-fn write_own(app: &mut App) {
-    let name = app.pixels.tag.as_deref().map_or_else(|| "picture".to_owned(), ::workspace::pixels::name_of);
+/// As [`write_out`], for what no level has: the document in front.
+fn write_front(app: &mut App) {
+    let mut name = app.pixels.tag.as_deref().map_or_else(|| "picture".to_owned(), ::workspace::pixels::name_of);
+    if app.pixels.copy > 0 {
+        name += &format!("_copy{}", app.pixels.copy + 1);
+    }
     let Some(path) = FileDialog::new().set_title("Write out the picture").set_file_name(format!("{name}.png")).add_filter("PNG", &["png"]).save_file() else { return };
     let png = app.pixels.doc.as_ref().ok_or_else(|| "No picture is open".to_owned()).and_then(|d| d.png());
     match png.and_then(|png| std::fs::write(&path, png).map_err(|e| format!("{}: {e}", path.display()))) {

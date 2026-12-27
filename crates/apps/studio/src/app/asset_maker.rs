@@ -328,7 +328,7 @@ impl App {
             "sent_prompt": sent,
             "revised_prompt": revised,
             "candidate": candidate,
-            "stored": "the build writes one linear ARGB8888 image with no mips (workspace::bitmap)",
+            "stored": "as its package says, else the usual way for where it is (workspace::stored_picture)",
         });
         let written = sidecar(&out, "provenance.json", record.to_string().as_bytes());
         out["provenance"] = json!(written);

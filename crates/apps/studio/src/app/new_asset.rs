@@ -553,7 +553,7 @@ impl App {
             "prompt": made.prompt,
             "sent_prompt": sent,
             "revised_prompt": revised,
-            "stored": "the build writes one linear ARGB8888 image with no mips (workspace::bitmap)",
+            "stored": "as its package says, else the usual way for where it is (workspace::stored_picture)",
         });
         out["provenance"] = json!(sidecar(&out, "provenance.json", record.to_string().as_bytes()));
         out["cite"] = json!(made.cite);

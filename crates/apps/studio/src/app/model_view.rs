@@ -153,6 +153,11 @@ impl Preset {
         Self::ALL.into_iter().find(|p| p.id() == id)
     }
 
+    /// The one an orbit looks from, when it is one.
+    pub fn of(orbit: &Orbit) -> Option<Self> {
+        Self::ALL.into_iter().find(|p| p.angles() == (orbit.yaw, orbit.pitch))
+    }
+
     /// Yaw and pitch, radians: yaw 0 looks along -x (at the model's
     /// front), a positive pitch looks down.
     pub fn angles(self) -> (f32, f32) {

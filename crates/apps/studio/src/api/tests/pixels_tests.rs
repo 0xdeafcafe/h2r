@@ -36,7 +36,11 @@ pub(super) fn files(t: &Temp) {
 /// the import the document opened from it.
 pub(super) fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
     files(t);
-    if name != m::PIXELS_IMPORT {
+    if name == m::PIXELS_RENAME || name == m::PIXELS_KEEP {
+        // A picture that the package adds itself.
+        let doc = app.own_picture_new("mine", r"textures\moss", (4, 4), &[9; 64]).unwrap();
+        app.own_picture_show(doc).unwrap();
+    } else if name != m::PIXELS_IMPORT {
         call(api, app, m::PIXELS_IMPORT, json!({"tag": TAG, "file": t.path("out/pixels.png").display().to_string()}));
     }
 }
@@ -276,6 +280,35 @@ fn a_saved_raw_patch_and_its_png_round_trip_bit_for_bit() {
     assert_eq!(v["layers"].as_array().unwrap().len(), 2);
     assert_eq!(app2.pixels_doc().unwrap().composite(), composite);
     assert_eq!(app2.pixels_doc().unwrap().png().unwrap(), png);
+}
+
+#[test]
+fn what_the_page_shows_is_picked_and_read_back() {
+    let (_t, mut app, mut api) = opened("pixels-view");
+    let usual = call(&mut api, &mut app, m::PIXELS_VIEW, json!({}));
+    assert_eq!((&usual["tag"], &usual["view"], &usual["look"], &usual["side"]), (&json!(TAG), &json!("paint"), &json!("own"), &json!("three_quarter")));
+    assert_eq!(usual["in_front"], false, "no window draws it here");
+
+    let v = call(&mut api, &mut app, m::PIXELS_VIEW, json!({"view": "wrap", "look": "stretch", "subject": "cube", "side": "left", "zoom": 0.5}));
+    assert_eq!((&v["view"], &v["look"], &v["side"], &v["zoom"]), (&json!("wrap"), &json!("stretch"), &json!("left"), &json!(0.5)));
+    assert_eq!(v["subject"], json!({"kind": "shape", "shape": "cube"}));
+    assert_eq!(call(&mut api, &mut app, m::PIXELS_VIEW, json!({})), v, "and it stays so");
+    let turned = call(&mut api, &mut app, m::PIXELS_VIEW, json!({"yaw": 2.0, "pitch": 9.0}));
+    assert_eq!((&turned["side"], &turned["yaw"], &turned["pitch"], &turned["zoom"]), (&Value::Null, &json!(2.0), &json!(1.5), &json!(0.5)));
+
+    // One that is not known is refused, and changes nothing beside it.
+    for (bad, says) in [
+        (json!({"view": "make", "look": "squares"}), "checker"),
+        (json!({"view": "form"}), "paint, wrap or make"),
+        (json!({"view": "make", "side": "inside"}), "three_quarter"),
+        (json!({"tag": "bitm:not\\here", "view": "make"}), "not in the open map"),
+        (json!({"subject": "weap:not\\here", "view": "make"}), "a user of the bitmap"),
+    ] {
+        let e = api.call(&mut app, m::PIXELS_VIEW, bad.clone()).unwrap_err();
+        assert_eq!(e.code, code::INVALID_PARAMS, "{bad}");
+        assert!(e.message.contains(says), "{bad}: {}", e.message);
+    }
+    assert_eq!(call(&mut api, &mut app, m::PIXELS_VIEW, json!({})), turned);
 }
 
 #[test]

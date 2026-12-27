@@ -9,6 +9,9 @@
 //!   of every mip chain it stores.
 //! * [`changed`] is what a stroke changed, as byte spans to write in place
 //!   or send to a running game.
+//! * [`write_flat`] is [`write`] for the pixels of one 2D picture, with the
+//!   smaller copies of it that were painted by hand ([`Painted`]);
+//!   [`smaller`] is a copy as it is made when it was not.
 //! * [`shown`] reads the bytes back, so a preview has the format's own
 //!   losses and the mips the game will use.
 //!
@@ -26,9 +29,12 @@
 //! is for a picture whose alpha is what shows of it.
 
 use assets::bitmap::{LOD_COUNT, Level, decode_bytes, texture_desc};
-use assets::encode::{Dirty, PixelRect, Planes, Span, encode_lod, encode_tiles};
+pub use assets::encode::Painted;
+use assets::encode::{
+    Dirty, PixelRect, Planes, Span, encode_lod_painted, encode_tiles, made_level,
+};
 use assets::write::{Reshape, reshaped, suggest_format};
-use bitmap_edit::{Document, Rect, spread_colour};
+use bitmap_edit::{Canvas, Document, Rect, spread_colour};
 use tags::{Image, PixelFormat, TextureKind};
 
 /// How many rings of clear pixels [`Clear::Spread`] colours: past the four
@@ -60,22 +66,28 @@ pub struct Output {
 /// The format a document's name for it means ([`crate::pixels::FORMATS`]
 /// and the rest the encoder writes).
 pub fn format_named(name: &str) -> Option<PixelFormat> {
-    Some(match name {
-        "a8" => PixelFormat::A8,
-        "y8" => PixelFormat::Y8,
-        "ay8" => PixelFormat::Ay8,
-        "a8y8" => PixelFormat::A8Y8,
-        "rgb565" => PixelFormat::Rgb565,
-        "argb1555" => PixelFormat::Argb1555,
-        "argb4444" => PixelFormat::Argb4444,
-        "xrgb8888" => PixelFormat::Xrgb8888,
-        "argb8888" => PixelFormat::Argb8888,
-        "dxt1" => PixelFormat::Dxt1,
-        "dxt3" => PixelFormat::Dxt3,
-        "dxt5" => PixelFormat::Dxt5,
-        _ => return None,
-    })
+    NAMES.iter().find(|(n, _)| *n == name).map(|(_, f)| *f)
 }
+
+/// The name of a format the encoder writes ([`format_named`]).
+pub fn format_name(format: PixelFormat) -> Option<&'static str> {
+    NAMES.iter().find(|(_, f)| *f == format).map(|(n, _)| *n)
+}
+
+const NAMES: [(&str, PixelFormat); 12] = [
+    ("a8", PixelFormat::A8),
+    ("y8", PixelFormat::Y8),
+    ("ay8", PixelFormat::Ay8),
+    ("a8y8", PixelFormat::A8Y8),
+    ("rgb565", PixelFormat::Rgb565),
+    ("argb1555", PixelFormat::Argb1555),
+    ("argb4444", PixelFormat::Argb4444),
+    ("xrgb8888", PixelFormat::Xrgb8888),
+    ("argb8888", PixelFormat::Argb8888),
+    ("dxt1", PixelFormat::Dxt1),
+    ("dxt3", PixelFormat::Dxt3),
+    ("dxt5", PixelFormat::Dxt5),
+];
 
 /// The pictures flattened, one after another, all of one size.
 struct Flat {
@@ -129,6 +141,12 @@ impl Flat {
     }
 }
 
+/// Copy `level` of `picture` as the game's is made: its size and pixels. 0
+/// is the picture.
+pub fn smaller(picture: &Canvas, level: u32) -> (u32, u32, Vec<u8>) {
+    made_level(picture.width(), picture.height(), &picture.to_rgba(), level)
+}
+
 /// The format to store `pictures` in when nobody says: `image`'s own when it
 /// holds their alpha, or the smallest that does.
 pub fn suggested(image: &Image, pictures: &[&Document]) -> Result<PixelFormat, String> {
@@ -145,44 +163,78 @@ pub fn write(
     format: Option<PixelFormat>,
     clear: Clear,
 ) -> Result<Output, String> {
-    let flat = Flat::new(image, pictures, clear)?;
-    let format = match format {
-        Some(f) => f,
-        // By the pictures as they are: spreading changes no alpha.
-        None => flat.with(|p| suggest_format(p, image.format)),
+    Flat::new(image, pictures, clear)?.write(image, format, &[])
+}
+
+/// As [`write`], for the 2D picture `rgba` (`width` by `height`) and those
+/// of its smaller copies that were `painted` by hand. One for a level the
+/// image does not store is not written.
+pub fn write_flat(
+    image: &Image,
+    (width, height): (u32, u32),
+    rgba: Vec<u8>,
+    format: Option<PixelFormat>,
+    painted: &[Painted],
+) -> Result<Output, String> {
+    if image.kind != TextureKind::D2 {
+        return Err("it is not one flat picture".into());
+    }
+    let flat = Flat {
+        width,
+        height,
+        depth: 1,
+        planes: vec![rgba],
     };
-    let same = format == image.format
-        && [flat.width, flat.height] == [image.dimensions[0], image.dimensions[1]].map(u32::from);
-    let (image, record) = if same {
-        (image.clone(), Vec::new())
-    } else {
-        reshaped(
+    flat.write(image, format, painted)
+}
+
+impl Flat {
+    fn write(
+        &self,
+        image: &Image,
+        format: Option<PixelFormat>,
+        painted: &[Painted],
+    ) -> Result<Output, String> {
+        let flat = self;
+        let format = match format {
+            Some(f) => f,
+            // By the pictures as they are: spreading changes no alpha.
+            None => flat.with(|p| suggest_format(p, image.format)),
+        };
+        let same = format == image.format
+            && [flat.width, flat.height]
+                == [image.dimensions[0], image.dimensions[1]].map(u32::from);
+        let (image, record) = if same {
+            (image.clone(), Vec::new())
+        } else {
+            reshaped(
+                image,
+                Reshape {
+                    width: flat.width,
+                    height: flat.height,
+                    format,
+                },
+            )
+            .map_err(|e| e.to_string())?
+        };
+        let stored = |lod: u32| {
+            let i = lod as usize;
+            let had = image.lods[i].is_some() || image.wire.lod_sizes[i] != 0;
+            lod == 0 || (had && lod <= u32::from(image.mip_count))
+        };
+        let lods = (0..LOD_COUNT)
+            .filter(|lod| stored(*lod))
+            .map(|lod| {
+                let bytes = flat.with(|p| encode_lod_painted(&image, lod, p, painted));
+                bytes.map(|b| (lod, b)).map_err(|e| e.to_string())
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        Ok(Output {
             image,
-            Reshape {
-                width: flat.width,
-                height: flat.height,
-                format,
-            },
-        )
-        .map_err(|e| e.to_string())?
-    };
-    let stored = |lod: u32| {
-        let i = lod as usize;
-        let had = image.lods[i].is_some() || image.wire.lod_sizes[i] != 0;
-        lod == 0 || (had && lod <= u32::from(image.mip_count))
-    };
-    let lods = (0..LOD_COUNT)
-        .filter(|lod| stored(*lod))
-        .map(|lod| {
-            let bytes = flat.with(|p| encode_lod(&image, lod, p));
-            bytes.map(|b| (lod, b)).map_err(|e| e.to_string())
+            record,
+            lods,
         })
-        .collect::<Result<Vec<_>, String>>()?;
-    Ok(Output {
-        image,
-        record,
-        lods,
-    })
+    }
 }
 
 /// The stored bytes that the rectangles of `dirty` change (each with the

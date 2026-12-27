@@ -98,7 +98,9 @@ pub struct Item {
     pub was: Option<String>,
     /// `like = 3`, on a `bitmap-images` item: the retail image of its
     /// bitmap that the appended images are shaped like (format and size).
-    /// Omitted is image 0.
+    /// Omitted is image 0. On a `bitmap` item: the image of the map's own
+    /// bitmap at `tag` that the picture takes the place of. Omitted, the
+    /// item adds the bitmap.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub like: Option<u32>,
     /// `preset = "<game type>/<preset name>"`, on a `variant` or `rules`
