@@ -196,7 +196,7 @@ fn range(name: &str) -> Option<(f64, f64)> {
 /// and `max` win) and its value now.
 pub fn control_of(name: &str, row: &Value, value: Option<f64>) -> Control {
     match name {
-        "clouds.full_res" | "moon.on" | "glow.lights" | "emitted.lights" | "flashlight.spot" | "headlights.beam" => return Control::Switch,
+        "clouds.full_res" | "clouds.keep_painted" | "moon.on" | "glow.lights" | "emitted.lights" | "flashlight.spot" | "headlights.beam" => return Control::Switch,
         "lightmap.view" => return Control::Choice(LIGHTMAP_VIEWS),
         "lightmap.source" => return Control::Choice(LIGHTMAP_SOURCES),
         "shadows.source" => return Control::Choice(SHADOWS_SOURCES),

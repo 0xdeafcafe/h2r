@@ -67,6 +67,22 @@ clock overlaps it: 0.04, 0.05, 0.07 and 0.10. The shaft source could go into
 another pass for 0.05 at most, with the clear sky from the march in place of
 the resolved one; it stays.
 
+## Thin layers, and the shipped ones
+
+On top of `a39e4f83bb`, the same bench. Fine steps of 3.5% of the distance
+cross a thin slab at a low angle in two or three samples, which shows as
+hatching. With the step held to a share of the ray's way through the slab
+(`ACROSS`) the hatching is gone; 14 looks like 24. The march, least, ms:
+
+| View | no limit | 24 steps | 14 steps (adopted) |
+|---|---|---|---|
+| Burial Mounds' layer, 450 deep | 1.20 | 2.63 | 1.61 |
+| Outskirts' layer, 450 deep | 0.85 | 2.51 | 1.78 |
+
+The thick layers cost the same with and without it. The shipped tags at 14:
+Coagulation 1.63, Zanzibar 1.58, Containment 1.53, Headlong 1.65, Burial Mounds
+1.64, Delta Halo 1.52, Outskirts 1.76.
+
 ## Tried and left out
 
 | Idea | Why |

@@ -2,8 +2,8 @@
 //! (docs/engine/native-render/post/clouds.md, "The cloud tag").
 //!
 //! `clds` is our own group: every field of [`SkyClouds`] by the same name,
-//! as little-endian floats at [`LAYOUT`]'s offsets, `full_res` as bit 0 of
-//! a flags word, then a block of the sky model's painted cloud layers
+//! as little-endian floats at [`LAYOUT`]'s offsets, the flags ([`FLAG_NAMES`]) in
+//! a word of their own, then a block of the sky model's painted cloud layers
 //! (`shad` references). The definition file
 //! (`tag-defs-data/defs/clds.txt`) states the same layout for the tools
 //! and Studio's field panel; `the_definition_is_the_layout` holds the two
@@ -21,8 +21,24 @@ pub const SIZE: usize = 0x124;
 /// The offset of `offset` (x, y), after the painted block.
 pub const OFFSET: usize = 0x11c;
 
-/// The offset of the flags word; bit 0 is `full_res`.
+/// The offset of the flags word.
 pub const FLAGS: usize = 0x30;
+
+/// The flags by [`SkyClouds::field`]'s name, from bit 0 up.
+pub const FLAG_NAMES: [&str; 2] = ["full_res", "keep_painted"];
+
+/// The flags word of `clouds`.
+pub fn flags_of(clouds: &SkyClouds) -> u32 {
+    let on = |name: &str| clouds.field(name).is_some_and(|v| v > 0.5);
+    FLAG_NAMES.iter().enumerate().filter(|(_, name)| on(name)).fold(0, |bits, (n, _)| bits | 1 << n)
+}
+
+/// Sets the flags of `clouds` from its word.
+pub fn set_flags(clouds: &mut SkyClouds, bits: u32) {
+    for (n, name) in FLAG_NAMES.iter().enumerate() {
+        clouds.set_field(name, if bits >> n & 1 != 0 { 1.0 } else { 0.0 });
+    }
+}
 
 /// The offset of the `painted_clouds` block (count, address), each element
 /// [`PAINTED_ELEMENT`] bytes, a `shad` reference (group word, datum).
@@ -119,8 +135,7 @@ pub fn read_root(root: &[u8]) -> Result<SkyClouds, String> {
         let v = f32::from_le_bytes(root[at..at + 4].try_into().expect("four bytes"));
         c.set_field(name, v);
     }
-    let flags = u32::from_le_bytes(root[FLAGS..FLAGS + 4].try_into().expect("four bytes"));
-    c.full_res = flags & 1 != 0;
+    set_flags(&mut c, u32::from_le_bytes(root[FLAGS..FLAGS + 4].try_into().expect("four bytes")));
     c.check().map_err(|e| format!("clds: {e}"))?;
     Ok(c)
 }
@@ -133,7 +148,7 @@ pub fn write_root(clouds: &SkyClouds) -> Vec<u8> {
         let v = clouds.field(name).expect("every LAYOUT name is a field");
         root[at..at + 4].copy_from_slice(&v.to_le_bytes());
     }
-    root[FLAGS..FLAGS + 4].copy_from_slice(&u32::from(clouds.full_res).to_le_bytes());
+    root[FLAGS..FLAGS + 4].copy_from_slice(&flags_of(clouds).to_le_bytes());
     root
 }
 
@@ -145,7 +160,7 @@ pub fn painted_block(root: &[u8]) -> Option<(u32, u32)> {
 
 /// A `clds` tag source's text (a package `tag` item's `<name>.clds.yaml`,
 /// docs/tools/workspace/tag-workspace.md): its `fields` as the layer, each
-/// field by its definition name (`flags: [full_res]` for `full_res`), a
+/// field by its definition name (`flags: [full_res]`, by [`FLAG_NAMES`]), a
 /// field left out at its default, and the painted layers its
 /// `painted_clouds[<i>].shader` fields name (`shad:<path>`), in index
 /// order. Its `block` lines (`{path: painted_clouds, op: add}`) are the
@@ -178,12 +193,14 @@ pub fn read_source(text: &str) -> Result<(SkyClouds, Vec<String>), String> {
         match key {
             "flags" => {
                 let bits: Vec<String> = serde_yaml_ng::from_value(v.clone()).map_err(|e| format!("flags: {e}"))?;
-                if let Some(bad) = bits.iter().find(|b| *b != "full_res") {
-                    return Err(format!("flags: no bit {bad:?} (full_res only)"));
+                if let Some(bad) = bits.iter().find(|b| !FLAG_NAMES.contains(&b.as_str())) {
+                    return Err(format!("flags: no bit {bad:?} ({})", FLAG_NAMES.join(", ")));
                 }
-                layer.insert(Value::from("full_res"), Value::from(bits.iter().any(|b| b == "full_res")));
+                for name in FLAG_NAMES {
+                    layer.insert(Value::from(name), Value::from(bits.iter().any(|b| b == name)));
+                }
             }
-            "format" | "full_res" => return Err(format!("{key} is not a clds field")),
+            _ if key == "format" || FLAG_NAMES.contains(&key) => return Err(format!("{key} is not a clds field")),
             _ => {
                 layer.insert(k.clone(), v.clone());
             }
@@ -210,7 +227,7 @@ mod tests {
     /// root round-trips every value.
     #[test]
     fn the_layout_covers_every_field_once_and_round_trips() {
-        let floats: Vec<&str> = crate::FIELDS.iter().map(|f| f.0).filter(|n| *n != "full_res").collect();
+        let floats: Vec<&str> = crate::FIELDS.iter().map(|f| f.0).filter(|n| !FLAG_NAMES.contains(n)).collect();
         let laid: Vec<&str> = LAYOUT.iter().map(|f| f.0).collect();
         assert_eq!(laid, floats, "LAYOUT is FIELDS' floats in order");
         // The floats and the flags tile the root up to the painted block;
@@ -250,7 +267,7 @@ mod tests {
     /// The definition file (`tag-defs-data/defs/clds.txt`), which the tools
     /// and Studio's field panel read, states this layout: each float field
     /// at its offset (a vector's parts after it), the flags word with its
-    /// one bit, the painted block of `shad` references, the root's size.
+    /// bits, the painted block of `shad` references, the root's size.
     #[test]
     fn the_definition_is_the_layout() {
         use tags::defs::{Defs, Kind, parse_fourcc};
@@ -268,7 +285,7 @@ mod tests {
                     }
                 }
                 Kind::Flags { bits, .. } => {
-                    assert_eq!((f.name.as_str(), f.offset as usize, bits.as_slice()), ("flags", FLAGS, &["full_res".to_owned()][..]));
+                    assert_eq!((f.name.as_str(), f.offset as usize, bits.as_slice()), ("flags", FLAGS, &FLAG_NAMES.map(str::to_owned)[..]));
                 }
                 Kind::Block(element) => {
                     assert_eq!((f.name.as_str(), f.offset as usize, element.size as usize), ("painted_clouds", PAINTED_BLOCK, PAINTED_ELEMENT));
@@ -286,6 +303,17 @@ mod tests {
                 assert_eq!(text.parse::<f32>().ok(), d.field(&f.name), "{} default", f.name);
             }
         }
+    }
+
+    #[test]
+    fn each_flag_has_a_bit_of_its_own() {
+        for (n, name) in FLAG_NAMES.iter().enumerate() {
+            let mut c = SkyClouds::default();
+            assert!(c.set_field(name, 1.0), "{name}");
+            assert_eq!((flags_of(&c), read_root(&write_root(&c))), (1 << n, Ok(c)), "{name}");
+        }
+        let (c, _) = read_source("fields:\n  flags: [keep_painted]\n").unwrap();
+        assert!(c.keep_painted && !c.full_res);
     }
 
     #[test]

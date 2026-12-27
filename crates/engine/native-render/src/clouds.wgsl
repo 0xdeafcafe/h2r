@@ -124,7 +124,7 @@ struct PaintStats {
 // fine step is the item's shortest (`cp.march.z`: a share of the layer's
 // thickness, and short enough that a full cloud's optical depth over it
 // stays at 0.5) or DT_GROWTH of the distance, whichever is longer, so far
-// cloud takes longer steps. EMPTY_RUN fine steps without cloud, each
+// cloud takes longer steps, up to ACROSS of them through the layer. EMPTY_RUN fine steps without cloud, each
 // EMPTY_STEP long, go back to coarse ones. A fine step that finds cloud has
 // passed its face: FACE_HALVINGS halvings of what it stepped over find it, and
 // the steps grow from there, FACE_STEP of a fine one and each FACE_GROWTH times
@@ -133,6 +133,9 @@ struct PaintStats {
 const COARSE: f32 = 3.0;
 const MAX_STEPS: i32 = 128;
 const DT_GROWTH: f32 = 0.035;
+// The growth stops where the ray would cross the whole layer in fewer steps
+// than ACROSS: a thin sheet high up is a volume and not one sample of it.
+const ACROSS: f32 = 14.0;
 const EMPTY_RUN: i32 = 9;
 const EMPTY_STEP: f32 = 1.3;
 const FACE_HALVINGS: i32 = 2;
@@ -1280,7 +1283,8 @@ fn march_layer(px: vec2f, stored: f32) -> Marched {
     // Fine steps where there is cloud, COARSE times longer in clear sky:
     // a coarse step that lands in cloud backs up one and goes on fine, and
     // EMPTY_RUN fine steps without cloud go back to coarse. A step is the
-    // item's shortest or DT_GROWTH of the distance, whichever is longer.
+    // item's shortest or DT_GROWTH of the distance, whichever is longer, and
+    // the growth stops at an ACROSS'th of the ray's way through the layer.
     // Nothing goes back over ground searched already (`done`).
     let dt0 = cp.march.z / len;
     let spread = cone();
@@ -1302,7 +1306,8 @@ fn march_layer(px: vec2f, stored: f32) -> Marched {
     let overcast = closed();
     let sun_hue = sqrt(hue_of(sun_light));
     let detail_reach = DETAIL_REACH * reach;
-    var t = r.x + max(dt0, r.x * DT_GROWTH) * COARSE * dither(dir);
+    let widest = (r.y - r.x) / ACROSS;
+    var t = r.x + max(dt0, min(r.x * DT_GROWTH, widest)) * COARSE * dither(dir);
     var coarse = true;
     var empty = 0;
     var trans = 1.0;
@@ -1320,7 +1325,7 @@ fn march_layer(px: vec2f, stored: f32) -> Marched {
         if trans <= cp.march.y * 1.001 || t >= r.y {
             break;
         }
-        let dt = max(dt0, t * DT_GROWTH);
+        let dt = max(dt0, min(t * DT_GROWTH, widest));
         let w = cp.eye.xyz + d * t;
         let dist = t * len;
         let foot = max(dist * spread, FOOT_STEP * dt * len);

@@ -123,8 +123,12 @@ Some rows stand for more than one field:
 | Solid | `opacity` where the layer has one, else `density`: the march goes by the first |
 
 While the painted sky places the clouds (`paint_shape` over 0.5), Cover and
-Size are off and say why, and the rows of The painted sky are on. **Give them
+Size are off and say why, and the rows on the painting's shape are on. **Give them
 their own shape** sets `paint_shape` to 0.
+
+The sky's painted clouds give way while these draw. **Keep them too**, first
+in The painted sky, sets `keep_painted`: they stay low in the sky, and the two
+rows under it say up to where.
 
 A line over the bands says what keeps a change from being seen: the game's
 lighting at Retail, clouds that are hidden, or numbers a running game holds

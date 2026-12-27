@@ -23,7 +23,7 @@
 //!
 //! The shipped layers are each game's own painted clouds with depth
 //! (clouds.md, "The styles by game"): Halo 1's thin sheet of small puffs,
-//! Halo 2's thin, soft, see-through veil, Halo 3's heaped cumulus. A
+//! Halo 2's painted cloud made full, Halo 3's heaped cumulus. A
 //! layer's opacity is set by its fullest column (`opacity`,
 //! [`light::density_of`]) and its colour is the sun's and the sky's light
 //! alone. An item can still squeeze the contrast and grade to three painted
@@ -3431,10 +3431,11 @@ mod tests {
         let belly = ambient_share(0.0, 0.0, delta.ambient_bottom);
         assert!((0.25..=0.5).contains(&belly), "{belly}");
         assert!(bounce(0.0, delta.bounce) > 0.2 && bounce(1.0, delta.bounce) == 0.0);
-        // Under the whole of its fullest column a veil keeps most of the
-        // sky's light; under a towering cloud most of it is gone, never all.
-        let veil = density_of(&delta) * delta.thickness * FULL_COLUMN;
-        assert!(sky_occlusion(veil) > 0.75, "{veil}: {}", sky_occlusion(veil));
+        // Under a thin cloud most of the sky's light is left; under a full
+        // one most of it is gone, never all.
+        assert!(sky_occlusion(1.2) > 0.75, "{}", sky_occlusion(1.2));
+        let full = density_of(&delta) * delta.thickness * FULL_COLUMN;
+        assert!(sky_occlusion(full) < 0.3, "{full}: {}", sky_occlusion(full));
         assert!(sky_occlusion(20.0) < 0.25 && sky_occlusion(1e3) >= SKY_FLOOR);
         assert_eq!(sky_occlusion(0.0), 1.0);
         let top = ambient_share(1.0, 1.0, delta.ambient_bottom);
@@ -3475,7 +3476,7 @@ mod tests {
         sky_clouds::tag::read_source(include_str!("../../../../content/sky/tags/valhalla.clds.yaml")).unwrap().0
     }
 
-    /// Every Halo 2 veil item: the five over painted layers, Delta Halo's
+    /// Every Halo 2 item over a play space: the five over painted layers, Delta Halo's
     /// and Outskirts'.
     fn sheets() -> Vec<(&'static str, SkyClouds)> {
         let parse = |text: &str| sky_clouds::tag::read_source(text).unwrap().0;
@@ -3485,23 +3486,21 @@ mod tests {
         all
     }
 
-    /// Every veil item's procedural weather, and Valhalla's cumulus, leave
-    /// gaps: over 30% of the columns have no cloud (the GPU test holds the
-    /// same on the GPU's textures), and a cloudy column is see-through, its
-    /// mean optical depth under the fullest column's. A deep slab of
+    /// Every Halo 2 item's weather, and Valhalla's cumulus, leave gaps: over
+    /// 30% of the columns have no cloud (the GPU test holds the same on the
+    /// GPU's textures), and a cloudy column's mean optical depth is under
+    /// the fullest column's. A deep slab of
     /// heaped bodies covers about half the sky whatever its share of deck.
     #[test]
     fn decks_and_towers_leave_gaps() {
         let mut all = sheets();
         all.push(("valhalla", valhalla()));
         for (name, look) in all {
-            let look = SkyClouds { opacity: look.opacity.min(0.95), ..look };
-            assert!(look.opacity > 0.0, "{name}");
             let (clear, depth) = sky(&look, 24);
             assert!(clear > 0.3 && clear < 0.97, "{name}: clear share {clear}");
             assert!(depth > 0.0, "{name}");
             let cloudy = depth / (1.0 - clear);
-            let full = -(1.0 - look.opacity).ln();
+            let full = density_of(&look) * look.thickness * FULL_COLUMN;
             assert!(cloudy < full, "{name}: a cloudy column's mean {cloudy} under the full column's {full}");
         }
         // Heaped bodies in a deep slab, from towers to a deck.
@@ -3582,43 +3581,40 @@ mod tests {
         }
     }
 
-    /// Halo 2's items are its painted layer with depth (clouds.md, "The
-    /// Halo 2 veil"): all deck; thin (a slab under a fifth of its base's
-    /// height) and high; mottled at Halo 2's tile (the shape's tile between
-    /// 0.3 and 0.75 of the base's height, the detail under a quarter of
-    /// it); soft and see-through (a fullest column 60 to 80% opaque, so a
-    /// typical one is about a quarter, the painted layers' mean alpha); lit
-    /// by the sun and the sky alone (no grade, no squeeze), gently shaded
-    /// (`multi` 0.5 to 0.8) and lit from below by the horizon; reaching
-    /// down to the haze (the coverage's end under 12 degrees of
-    /// elevation); with a second layer of cirrus above. The ones over
-    /// painted layers take them as their mask (a typical painted cloud
-    /// nearly full cover: a veil, not puffs), crossfade with them low in
-    /// the sky, and keep the measured tones, darkest to brightest.
+    /// Halo 2's items are full clouds in its painted layers' place
+    /// (clouds.md, "The Halo 2 clouds"): a base above the play space; a
+    /// shape of their own and no painted mask; solid through a full column;
+    /// a shape tile 1 to 5 times the slab's depth and a detail under a
+    /// quarter of it; lit by the sun and the sky alone (no grade, no
+    /// squeeze), and from below by the horizon; reaching down to the haze
+    /// (the coverage's end under 12 degrees of elevation); a sheet of cirrus
+    /// above; marched at half size. The ones over painted layers keep the
+    /// measured tones, darkest to brightest; Headlong alone keeps its
+    /// painted mist, low in the sky.
     #[test]
-    fn the_halo_2_items_are_thin_soft_veils_lit_by_the_sky() {
+    fn the_halo_2_items_are_full_clouds_of_their_own_shape() {
         for (name, look) in sheets() {
-            assert_eq!(look.deck, 1.0, "{name}");
-            assert!(look.altitude >= 1000.0 && look.thickness <= 0.2 * look.altitude, "{name}: thin and high");
-            let tile = look.shape_size / look.altitude;
-            assert!((0.3..=0.75).contains(&tile), "{name}: the tile over the base's height, {tile}");
+            assert!(look.altitude >= 800.0 && look.thickness >= 0.2 * look.altitude, "{name}");
+            assert_eq!((look.paint_shape, look.opacity), (0.0, 0.0), "{name}: its own shape and density");
+            let full = density_of(&look) * look.thickness * FULL_COLUMN;
+            assert!(full > 4.0, "{name}: solid at the core, {full}");
+            let body = look.shape_size / look.thickness;
+            assert!((1.0..=5.0).contains(&body), "{name}: {body}");
             assert!(look.detail_size <= 0.25 * look.shape_size, "{name}");
-            assert!((0.6..=0.8).contains(&look.opacity), "{name}: {}", look.opacity);
-            assert!((0.7..=0.9).contains(&look.softness), "{name}");
+            assert!((0.3..=0.7).contains(&look.softness), "{name}");
             assert_eq!((look.paint, look.contrast, look.side), (0.0, 1.0, 0.0), "{name}: the light's colour, no grade");
             assert!((0.5..=0.8).contains(&look.multi) && look.silver >= 0.3 && look.powder == 0.0, "{name}");
-            assert!(look.bounce >= 0.6 && look.sky_strength <= 2.5 && look.sun_strength >= 0.25, "{name}");
-            assert!(!look.full_res, "{name}: a soft sheet marches at half size");
+            assert!(look.bounce >= 0.6 && look.sky_strength <= 2.5 && look.sun_strength >= 0.6, "{name}");
+            assert!(!look.full_res, "{name}");
             // The coverage ends `COVER_FADE_END` of the reach across the
             // ground: its elevation from under the base.
             let end = (look.altitude / (COVER_FADE_END * look.max_distance)).atan().to_degrees();
             assert!(end < 12.0 && look.horizon_fade_deg <= 6.0, "{name}: down to the haze, {end}");
             assert!(look.cirrus > 0.0 && look.cirrus_altitude > look.altitude + look.thickness, "{name}: a second layer");
+            assert_eq!(look.keep_painted, name == "headlong", "{name}");
         }
         for (name, look) in masked() {
-            assert_eq!(look.paint_shape, 1.0, "{name}: placed by the painted layer");
-            assert!((0.75..=0.95).contains(&look.paint_mean) && look.paint_spread >= 0.8, "{name}");
-            assert!(look.blend_low_deg < look.blend_high_deg && look.blend_high_deg <= 20.0, "{name}");
+            assert!(!look.keep_painted || look.blend_high_deg <= 12.0, "{name}: low in the sky");
             assert!(luma3(look.shadow_tone) < luma3(look.mid_tone) && luma3(look.mid_tone) < luma3(look.lit_tone), "{name}");
         }
     }
@@ -3626,7 +3622,7 @@ mod tests {
     /// Halo 3's item is its sky's cumulus with depth (clouds.md, "The Halo
     /// 3 cumulus"): mostly towers of heaped cloud types, not a deck; a slab
     /// over half its base's height deep; bodies about the slab's depth
-    /// across; a core that is solid and rims firmer than a veil's; modelled
+    /// across; a core that is solid; modelled
     /// by the sun (a shaded core and crevices, a lit rim) with the sky's
     /// light for the rest and no grade; a reach short enough for the haze
     /// to take the far bodies; hazy wisps above; no painted mask.
@@ -3643,10 +3639,6 @@ mod tests {
         assert!(look.max_distance <= 20.0 * look.altitude && look.horizon_fade_deg <= 6.0, "in the haze");
         assert!(look.cirrus > 0.0 && look.cirrus_altitude > look.altitude + look.thickness);
         assert!(!look.full_res);
-        // Against a veil: deeper, firmer, more opaque.
-        for (name, veil) in sheets() {
-            assert!(look.thickness > 1.5 * veil.thickness && look.opacity > veil.opacity && look.softness < veil.softness, "{name}");
-        }
     }
 
     /// The painted mask: with no weight the weather is the procedural

@@ -73,6 +73,10 @@ pub struct SkyClouds {
     /// whose fine strands the half-size march and its upsample blur (about
     /// four times the march's cost).
     pub full_res: bool,
+    /// Keep the sky's painted cloud layers ([`painted`]) while this layer
+    /// draws: they have the low sky, by the blend band, and this layer the
+    /// rest. Off, they give way to it at every elevation.
+    pub keep_painted: bool,
     /// The world units one tile of the shape noise, the detail noise and the
     /// weather map spans.
     pub shape_size: f32,
@@ -177,7 +181,8 @@ pub struct SkyClouds {
     /// The crossfade with the sky's painted cloud layers ([`painted`]),
     /// degrees of elevation: below `blend_low_deg` the painted layer alone,
     /// above `blend_high_deg` the volumetric layer alone, a blend between.
-    /// Read only for a tag that lists painted layers.
+    /// Read only with [`Self::keep_painted`], for a tag that lists painted
+    /// layers.
     pub blend_low_deg: f32,
     pub blend_high_deg: f32,
     /// The painted mask, 0 to 1: how much the sky's painted cloud layers
@@ -245,6 +250,7 @@ impl Default for SkyClouds {
             stretch: 1.0,
             curl: 0.0,
             full_res: false,
+            keep_painted: false,
             shape_size: 700.0,
             detail_size: 70.0,
             weather_size: 12000.0,
@@ -411,22 +417,31 @@ impl SkyClouds {
         Ok(())
     }
 
+    /// The flag `name` names.
+    fn flag(&mut self, name: &str) -> Option<&mut bool> {
+        match name {
+            "full_res" => Some(&mut self.full_res),
+            "keep_painted" => Some(&mut self.keep_painted),
+            _ => None,
+        }
+    }
+
     /// The value of the field `name` names ([`FIELDS`]): a scalar field by
     /// its name, a vector's part as `wind.x`, `sun_tint.r` and the like,
-    /// `full_res` as 0 or 1. `None` for a name no field has.
+    /// a flag ([`tag::FLAG_NAMES`]) as 0 or 1. `None` for a name no field has.
     pub fn field(&self, name: &str) -> Option<f32> {
-        if name == "full_res" {
-            return Some(if self.full_res { 1.0 } else { 0.0 });
-        }
         let mut c = *self;
+        if let Some(on) = c.flag(name) {
+            return Some(if *on { 1.0 } else { 0.0 });
+        }
         c.slot(name).map(|v| *v)
     }
 
-    /// Sets the field `name` names to `value` (`full_res`: on at 0.5 and
+    /// Sets the field `name` names to `value` (a flag: on at 0.5 and
     /// over). False for a name no field has; the value is not checked.
     pub fn set_field(&mut self, name: &str, value: f32) -> bool {
-        if name == "full_res" {
-            self.full_res = value >= 0.5;
+        if let Some(on) = self.flag(name) {
+            *on = value >= 0.5;
             return true;
         }
         match self.slot(name) {
@@ -545,6 +560,7 @@ pub const FIELDS: &[(&str, &str)] = &[
     ("stretch", "drawn out along the wind, 1 to 16"),
     ("curl", "how far the detail and the shape curl, 0 to 2"),
     ("full_res", "march every pixel: 1 on, 0 off"),
+    ("keep_painted", "keep the sky's painted clouds low in it: 1 on, 0 off"),
     ("shape_size", "world units a tile of the shape noise"),
     ("detail_size", "world units a tile of the detail noise"),
     ("weather_size", "world units a tile of the weather map"),
@@ -695,8 +711,8 @@ static PAINTED: RwLock<Vec<u32>> = RwLock::new(Vec::new());
 static DRAWN: AtomicBool = AtomicBool::new(false);
 
 /// The `clouds.crossfade` toggle: on (the default), the painted cloud
-/// layers fade out over the blend band as the volumetric layer fades in;
-/// off, both draw whole.
+/// layers give way to the volumetric layer, wholly or over the blend band
+/// ([`SkyClouds::keep_painted`]); off, both draw whole.
 static CROSSFADE: AtomicBool = AtomicBool::new(true);
 
 /// Makes `painted` (shader datums) the map's painted cloud layers; none is
@@ -756,13 +772,17 @@ pub fn crossfades(drawn: bool, toggle: bool, painted: &[u32]) -> bool {
     drawn && toggle && !painted.is_empty()
 }
 
+/// A band under every direction: [`painted_share`] is 0 all over the sky.
+const NOWHERE: [f32; 2] = [-3.0, -2.0];
+
 /// The band a sky part drawn with the shader tag `shader` (its datum)
-/// fades over ([`band_sines`] of `layer`), or `None` for a part drawn
-/// whole: the layers crossfade ([`crossfades`]) and the tag lists the
-/// shader as a painted cloud layer.
+/// fades over, or `None` for a part drawn whole. It has one when the layers
+/// crossfade ([`crossfades`]) and the tag lists the shader as a painted cloud
+/// layer: `layer`'s own ([`band_sines`]) when it keeps the painted clouds
+/// low in the sky, else [`NOWHERE`].
 pub fn fade_band(drawn: bool, toggle: bool, painted: &[u32], layer: Option<&SkyClouds>, shader: u32) -> Option<[f32; 2]> {
     let layer = layer?;
-    (crossfades(drawn, toggle, painted) && lists_painted(painted, shader)).then(|| band_sines(layer))
+    (crossfades(drawn, toggle, painted) && lists_painted(painted, shader)).then(|| if layer.keep_painted { band_sines(layer) } else { NOWHERE })
 }
 
 /// Whether the sky drew a painted cloud layer faded this frame: the sky
@@ -775,12 +795,17 @@ pub fn note_fading(fading: bool) {
     FADING.store(fading, Ordering::Relaxed);
 }
 
-/// Whether the sky faded a painted cloud layer this frame: the volumetric
-/// layer's cover then fades in over the band (`1 -` [`painted_share`]).
-/// A tag whose painted list names no part of this map's sky leaves the
-/// cover at every elevation.
+/// Whether the sky keeps a painted cloud layer low in it this frame: the
+/// volumetric layer's cover then fades in over the band (`1 -`
+/// [`painted_share`]). Otherwise the cover is at every elevation.
 pub fn fading() -> bool {
-    FADING.load(Ordering::Relaxed)
+    FADING.load(Ordering::Relaxed) && get().is_some_and(|layer| layer.keep_painted)
+}
+
+/// Whether the painted cloud layers gave way wholly this frame: the sky has
+/// one the tag lists, and the layer does not keep it.
+pub fn gave_way() -> bool {
+    FADING.load(Ordering::Relaxed) && !fading()
 }
 
 /// [`fade_band`] for this frame: the last frame's [`drawn`], the toggle,
@@ -838,7 +863,7 @@ mod tests {
         for (name, _) in FIELDS {
             let mut c = base;
             let was = c.field(name).unwrap_or_else(|| panic!("{name} reads"));
-            let to = if *name == "full_res" { 1.0 } else { was + 0.25 };
+            let to = if tag::FLAG_NAMES.contains(name) { 1.0 } else { was + 0.25 };
             assert!(c.set_field(name, to), "{name} writes");
             assert_eq!(c.field(name), Some(to), "{name}");
             assert_ne!(c, base, "{name} changes the document");
@@ -868,16 +893,18 @@ mod tests {
         assert!(SkyClouds::parse("painted_clouds: []\ncoverage: 0.5\n").is_err());
     }
 
-    /// A painted layer fades over the band only while the volumetric layer
-    /// draws and the toggle is on, matched by its tag index (the datum's
-    /// low half); the painted share runs from whole below the band to none
-    /// above it.
+    /// A painted layer gives way only while the volumetric layer draws and
+    /// the toggle is on, matched by its tag index (the datum's low half):
+    /// all over the sky, or over the band where the layer keeps it. The
+    /// painted share runs from whole below the band to none above it.
     #[test]
     fn a_painted_layer_fades_only_under_the_volumetric_layer_with_the_toggle_on() {
         let painted = vec![0xe1a4_0123];
         let cover = 0xe1a4_0123;
-        let layer = SkyClouds::default();
+        let layer = SkyClouds { keep_painted: true, ..SkyClouds::default() };
         let band = band_sines(&layer);
+        let gone = fade_band(true, true, &painted, Some(&SkyClouds::default()), cover).expect("it gives way");
+        assert!([-1.0, 0.0, 0.1, 1.0].iter().all(|up| painted_share(gone, *up) == 0.0), "none of it is left");
         let at = |drawn, toggle, painted: &[u32], shader| fade_band(drawn, toggle, painted, Some(&layer), shader);
         assert_eq!(at(true, true, &painted, cover), Some(band));
         assert_eq!(at(true, true, &painted, 0x0000_0123), Some(band), "the tag index decides");

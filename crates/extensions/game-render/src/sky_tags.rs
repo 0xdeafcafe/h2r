@@ -262,12 +262,12 @@ pub fn report(installed: Option<&Installed>, in_force: Option<SkyClouds>, tags: 
     let yaml = in_force.map(|c| c.to_yaml());
     let overrides: serde_json::Map<String, Value> =
         sky_clouds::overrides().into_iter().map(|(name, v)| (name.to_owned(), json!(v))).collect();
-    // The painted cloud layers: whether one crossfades with the volumetric
-    // layer this frame (the last frame drew it, `clouds.crossfade` is on
-    // and a part of the sky is one the tag lists), over which band, and
-    // the toggle.
+    // The painted cloud layers the tag lists: whether the sky left them out
+    // for the volumetric layer this frame, or kept them low in the sky
+    // (`keep_painted`), over which band, and the toggle.
     let crossfading = sky_clouds::fading();
     let painted = json!({
+        "hidden": sky_clouds::gave_way(),
         "crossfading": crossfading,
         "band_deg": in_force.filter(|_| crossfading).map(|c| [c.blend_low_deg, c.blend_high_deg]),
         "drawn_volumetric": sky_clouds::drawn(),
@@ -479,29 +479,26 @@ mod tests {
         }
     }
 
-    /// Halo 2's open maps' layers are its painted veils with depth
-    /// (clouds.md, "The Halo 2 veil"): a base well above the play space, a
-    /// thin slab, all deck, low cloud types, soft-edged and see-through,
-    /// coloured by the light alone, crossfading with the painted layer,
-    /// which places them (clouds.md, "The painted mask"). Halo 3's Valhalla
-    /// takes its own game's layer, heaped cumulus (clouds.md, "The Halo 3
-    /// cumulus"), not a Halo 2 veil.
+    /// Halo 2's open maps' layers are full clouds in the painted layers'
+    /// place (clouds.md, "The Halo 2 clouds"): a base above the play space,
+    /// a shape and a density of their own, coloured by the light alone.
+    /// Halo 3's Valhalla takes its own game's layer, heaped cumulus
+    /// (clouds.md, "The Halo 3 cumulus"), not a Halo 2 one.
     #[test]
     fn each_open_maps_layer_is_its_games() {
         let p = package();
         for map in ["coagulation", "beavercreek", "zanzibar", "dune", "headlong", "burial_mounds", "containment"] {
             let (c, _) = p.clouds_of(map).unwrap();
-            assert!(c.altitude >= 1500.0 && c.thickness <= c.altitude / 4.0 && c.deck >= 0.6, "{map}: {c:?}");
-            assert!(c.paint_shape == 1.0 && c.paint_mean >= 0.75, "{map}: placed by the painted layer, a veil with few gaps");
+            assert!(c.altitude >= 800.0 && c.thickness >= c.altitude / 4.0, "{map}: {c:?}");
+            assert!(c.paint_shape == 0.0 && c.opacity == 0.0, "{map}: its own shape and density");
             assert!(c.cloud_type <= 0.6, "{map}: stratus to low cumulus, not towers");
-            assert!(c.softness >= 0.7 && c.opacity > 0.0 && c.opacity <= 0.8, "{map}: a soft veil");
             assert!(c.paint == 0.0 && c.contrast == 1.0 && !c.full_res, "{map}: the light's colour, marched at half size");
-            assert!(c.blend_low_deg < c.blend_high_deg, "{map}");
+            assert_eq!(c.keep_painted, map == "headlong", "{map}: only the mist on Headlong's horizon stays");
         }
-        let (veil, _) = p.clouds_of("triplicate").unwrap();
+        assert_eq!(p.clouds_of("triplicate").unwrap().0, p.clouds_of("coagulation").unwrap().0);
         let (h3, painted) = p.clouds_of("riverworld").unwrap();
         assert!(painted.is_empty());
-        assert!(h3.deck <= 0.3 && h3.cloud_type >= 0.5 && h3.thickness > veil.thickness && h3.opacity > veil.opacity, "{h3:?}");
+        assert!(h3.deck <= 0.3 && h3.cloud_type >= 0.5 && h3.opacity >= 0.9, "{h3:?}");
         assert_eq!(h3.paint_shape, 0.0);
     }
 
@@ -586,7 +583,7 @@ mod tests {
         assert_eq!(r["painted_listed"], json!(["0xe1a40010"]));
         assert_eq!(r["world"]["tag"], "0xe1000003");
         assert_eq!(r["world"]["in_force"]["kind"], "ring");
-        assert!(r["painted"]["crossfade"].is_boolean() && r["painted"]["crossfading"].is_boolean());
+        assert!(r["painted"]["crossfade"].is_boolean() && r["painted"]["crossfading"].is_boolean() && r["painted"]["hidden"].is_boolean());
         assert_eq!(r["world"]["source"], "tag");
         let r = report(Some(&installed), None, &tags);
         assert_eq!(r["in_force"], Value::Null, "a map whose layer did not install reads none in force");

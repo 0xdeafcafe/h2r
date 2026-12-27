@@ -10,7 +10,7 @@ use dear_imgui_rs::Ui;
 use sky_clouds::SkyClouds;
 use timeline::host_clock::Instant;
 
-use self::dials::{BANDS, Band, DENSITY, Dial, Line, OPACITY, Of, Tint, When};
+use self::dials::{BANDS, Band, DENSITY, Dial, Line, OPACITY, Of, Tick, Tint, When};
 use self::pictures::Pictures;
 use crate::app::clouds::{self, CloudTag};
 use crate::app::clouds_render::Daylight;
@@ -274,6 +274,7 @@ impl Volume {
             let result = match line {
                 Line::Dial(dial) if dial.there(&seen.now) => self.dial(cx, dial, seen),
                 Line::Tint(tint) => self.tint(cx, tint, seen),
+                Line::Tick(tick) => tick.show(cx, seen),
                 Line::Dial(_) => Ok(()),
             };
             if result.is_err() {
@@ -352,8 +353,24 @@ impl Dial {
         match (self.when, now.paint_shape > 0.5) {
             (When::Own, true) => Some(clouds_hands::PAINTED),
             (When::Painted, false) => Some("These clouds have a shape of their own"),
+            (When::Kept, _) if !now.keep_painted => Some("The painted clouds are not kept"),
             _ => None,
         }
+    }
+}
+
+impl Tick {
+    fn read(&self, layer: &SkyClouds) -> bool {
+        layer.field(self.field) == Some(1.0)
+    }
+
+    fn show(&self, cx: &mut Cx<'_, '_>, seen: &Seen) -> Result<(), String> {
+        let mut on = self.read(&seen.now);
+        if !land::tick(cx.ui, self.id, self.name, self.words, self.does, &mut on) {
+            return Ok(());
+        }
+        let to = if on { 1.0 } else { 0.0 };
+        clouds::set_fields(cx.app, &[(self.field, Some(to))], &format!("clouds {}", self.name), true).map(drop)
     }
 }
 
@@ -368,6 +385,7 @@ impl Line {
         match self {
             Line::Dial(dial) => dial.there(&seen.now) && dial.changed(seen),
             Line::Tint(tint) => tint.read(&seen.now) != tint.read(&seen.saved),
+            Line::Tick(tick) => tick.read(&seen.now) != tick.read(&seen.saved),
         }
     }
 }
@@ -414,7 +432,7 @@ fn notices(cx: &mut Cx<'_, '_>, now: &SkyClouds) -> Result<(), String> {
     }
     if now.paint_shape > 0.5 {
         land::say(ui, Level::Info, "The painted sky says where these are. The pictures here have a plain sky, so they are not in the same places");
-        let does = "They go by their own cover and size, and you can drag them in the sky. The painted clouds stay behind them";
+        let does = "They go by their own cover and size, and you can drag them in the sky.";
         if ask("clouds-own-shape", "Give them their own shape", does) {
             return clouds::set_fields(cx.app, &[("paint_shape", Some(0.0))], "clouds with their own shape", true).map(drop);
         }
@@ -500,5 +518,7 @@ mod tests {
         assert_eq!((off(dials::COVER, &own), off(dials::COVER, &painted)), (false, true));
         assert_eq!((off("clouds-paint-gain", &own), off("clouds-paint-gain", &painted)), (true, false));
         assert!(!off("clouds-height", &painted), "their height is theirs whoever places them");
+        let both = SkyClouds { keep_painted: true, ..own };
+        assert_eq!((off("clouds-paint-low", &own), off("clouds-paint-low", &both)), (true, false), "no line to meet at with nothing kept");
     }
 }
