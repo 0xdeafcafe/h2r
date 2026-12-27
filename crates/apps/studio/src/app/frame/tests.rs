@@ -345,7 +345,7 @@ fn the_drawer_height_round_trips_with_the_widths() {
     assert_eq!(Widths::restore(&Widths::default().snapshot()).drawer, None);
 }
 
-/// The side panel's fold and the Start Page's tick are the user's: they
+/// The side panel's fold and Home's tick are the user's: they
 /// round-trip through the layout's file in a section of their own, and a
 /// file without them leaves both showing.
 #[test]

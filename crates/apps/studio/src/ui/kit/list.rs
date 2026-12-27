@@ -256,7 +256,7 @@ impl<'a> BlockList<'a> {
         for n in [ADD, BELOW, COPY, PASTE, DUPLICATE, DELETE] {
             let (words, does, icon, keys, _) = COMMANDS[n];
             let id = format!("{}-tool-{n}", self.id);
-            let tool = Tool::new(&id, icon, words, does).key(Bound::Own(keys)).side(size::FIELD).off(self.why(n));
+            let tool = Tool::new(&id, icon, words, does).key(Bound::Focused(keys)).side(size::FIELD).off(self.why(n));
             if tool.show(ui) {
                 hit = Some(answer(n, picked, self.count));
             }
@@ -477,7 +477,7 @@ impl<'a> BlockList<'a> {
             picked.full |= !picked.find.trim().is_empty();
         }
         ui.set_cursor_screen_pos([x + w - NUMBER - space::ICON, y + size::FORM_FIELD]);
-        let tip = Tip::new("Go to a number", "Picks the entry with this number and shows it").key(Bound::Own("Return"));
+        let tip = Tip::new("Go to a number", "Picks the entry with this number and shows it").key(Bound::Focused("Return"));
         TextField::new(&format!("{}-number", self.id), tip, "Go to #", NUMBER).show(ui, &mut picked.number);
         if ui.is_item_deactivated() && ui.is_key_pressed(Key::Enter) {
             if let Ok(n) = picked.number.trim().parse::<usize>() {

@@ -679,7 +679,6 @@ fn the_tab_names_the_edited_screen_when_another_shows() {
 /// Goes to `screen` by its link, as a press on it anywhere does.
 fn open_link(app: &mut App, screen: &str) {
     use crate::app::frame::{Link, NodeType, Scope};
-    use crate::app::ui_screens::{Browse, Root};
     let address = crate::app::graph::Address::Other { kind: "screen".into(), rest: format!("ui/{screen}") };
     app.frame.chain.hop(Link { address, lens: "primary".into(), selection: None, scope: Scope::Everywhere });
     app.sync_bench();
@@ -690,6 +689,7 @@ fn open_link(app: &mut App, screen: &str) {
 /// another, or asking for a folder, gives the tab back to all of them.
 #[test]
 fn a_link_keeps_the_state_picked_and_gives_way_to_another_pick() {
+    use crate::app::ui_screens::{Browse, Root};
     let t = Temp::new("leave-screen");
     let mut app = app(&t);
     let states = app.ui_screens.states().0;

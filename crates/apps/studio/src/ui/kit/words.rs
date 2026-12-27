@@ -8,7 +8,7 @@ use crate::theme;
 /// What a line of words is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Words {
-    /// The product's name on the splash and the Start Page.
+    /// The product's name on the splash and Home.
     Hero,
     /// A page's or a dialog's heading.
     Title,

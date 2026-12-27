@@ -53,9 +53,10 @@ impl Cx<'_, '_> {
     /// item drawn last.
     pub(super) fn steer_beside(&mut self, r: &Row, start: [f32; 2], room: Beside) {
         let ui = self.ui;
+        let at = [start[0] + room.width + RUN_GAP, start[1]];
         let pressed = keep_last_item(|| {
             let end = ui.cursor_screen_pos();
-            ui.set_cursor_screen_pos([start[0] + room.width + RUN_GAP, start[1]]);
+            ui.set_cursor_screen_pos(at);
             let pressed = if room.words {
                 steer_button("steer", r.read_only).show(ui)
             } else {
@@ -64,7 +65,10 @@ impl Cx<'_, '_> {
             end_at(ui, end);
             pressed
         });
-        if pressed {
+        // It is the row's last part.
+        let last = self.st.cursor.last_part();
+        self.part(r, last, at, if room.words { steer_button("steer", None).natural(ui) } else { size::FIELD });
+        if pressed || (r.read_only.is_none() && last > 0 && self.part_pressed(r) == Some(last)) {
             self.ask_steer(r);
         }
     }

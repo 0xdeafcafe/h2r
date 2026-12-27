@@ -251,7 +251,7 @@ impl StringField<'_> {
             }
             ui.set_cursor_screen_pos([tools + size::FIELD, y]);
             let id = format!("{}-pick", self.id);
-            let pick = Tool::new(&id, Icon::Down, "Pick", "Lists the level's strings").key(Bound::Own("Return"));
+            let pick = Tool::new(&id, Icon::Down, "Pick", "Lists the level's strings").key(Bound::Focused("Return"));
             picks = pick.side(size::FIELD).off(self.off).show(ui) && !mine;
             end_at(ui, [x, max[1]]);
         });

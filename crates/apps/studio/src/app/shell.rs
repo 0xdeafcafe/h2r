@@ -47,7 +47,7 @@ mod tool_pages;
 mod view;
 pub use page::{CloseBatch, Doc, told_apart};
 pub use tool_pages::TOOL_PAGES;
-pub use view::{Body, Dest, LinkPage, Mismatch, Page, level_page};
+pub use view::{Body, Dest, LinkPage, Mismatch, Page, item_key, level_page};
 
 /// The stacks a tag document's steps are kept in: the map's tag document
 /// (writes of the tag's bytes), and the editor of the tag's kind whose
@@ -798,13 +798,10 @@ impl App {
                 }
                 None => setup.campaign = Default::default(),
             },
-            // The typed numbers go too: the closed tab leaves nothing
-            // unsaved behind.
             Doc::Rules => {
                 if self.rules.dirty() {
                     self.rules.revert();
                 }
-                self.presets_discard();
             }
             Doc::Material(id) => {
                 let _ = self.shader_graphs.discard(id);

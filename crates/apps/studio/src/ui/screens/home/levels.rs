@@ -1,0 +1,100 @@
+//! The levels there are, with their pictures, read once a frame.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use cmd_import::Game;
+use level_sources::Mode;
+
+use crate::app::App;
+use crate::app::level_catalog::{Entry, OpenWith, What};
+use crate::app::map_pack::Picture;
+use crate::ui::kit::card::Shown;
+use crate::ui::shell::Cx;
+
+/// What there is to start with when nothing was open before: these first,
+/// then any other.
+const FIRST: [&str; 6] = ["beavercreek", "coagulation", "zanzibar", "ascension", "lockout", "midship"];
+
+/// A level a source holds.
+#[derive(Clone)]
+pub(super) struct Level {
+    pub id: String,
+    pub title: String,
+    pub open: OpenWith,
+    mode: Mode,
+    picture: Option<Arc<Picture>>,
+}
+
+impl Level {
+    fn of(e: &Entry<'_>, open: &OpenWith) -> Self {
+        Self { id: e.id.clone(), title: e.title.clone(), open: open.clone(), mode: e.mode, picture: e.picture.cloned() }
+    }
+
+    /// The file or folder it is read from.
+    pub(super) fn file(&self, app: &App) -> Option<PathBuf> {
+        match &self.open {
+            OpenWith::Content { path, .. } | OpenWith::Evolved { path, .. } => Some(path.clone()),
+            OpenWith::Select(_) => app.source().map(|s| s.path().to_owned()),
+            OpenWith::SelectHalo1(_) => app.halo1_source().map(|s| s.path().to_owned()),
+        }
+    }
+
+    pub(super) fn shown(&self, cx: &mut Cx<'_, '_>) -> Option<Shown> {
+        let pic = self.picture.as_ref()?;
+        let texture = cx.studio.map_list.picture(cx.gpu, &format!("home-{}", self.id), pic)?;
+        Some((texture, [pic.width, pic.height]))
+    }
+
+    /// Open it alone, with nothing it had open.
+    pub(super) fn go(&self, cx: &mut Cx<'_, '_>) {
+        cx.app.leave_home();
+        cx.app.frame.chain.restore(None);
+        cx.actions.push(self.open.clone().action());
+    }
+}
+
+/// Every level that opens.
+pub(super) struct Levels {
+    all: Vec<Level>,
+}
+
+impl Levels {
+    pub(super) fn read(app: &App) -> Self {
+        let catalog = app.level_catalog("");
+        let entries = catalog.tabs.iter().flat_map(|t| &t.groups).flat_map(|g| &g.entries);
+        let all = entries.filter_map(|e| if let What::Open(with) = &e.what { Some(Level::of(e, with)) } else { None });
+        Self { all: all.collect() }
+    }
+
+    /// How many Halo 2 levels there are to play.
+    pub(super) fn halo2(&self) -> usize {
+        self.all.iter().filter(|l| l.mode != Mode::Shared && l.open.identity().0 == Game::Halo2).count()
+    }
+
+    /// Those to start with, the best first.
+    pub(super) fn first(&self) -> Vec<&Level> {
+        let mut first: Vec<&Level> = self.all.iter().filter(|l| l.mode != Mode::Shared).collect();
+        first.sort_by_key(|l| {
+            let (game, stem) = l.open.identity();
+            let named = FIRST.iter().position(|f| *f == stem).filter(|_| game == Game::Halo2);
+            (named.unwrap_or(FIRST.len()), game != Game::Halo2, l.mode != Mode::Multiplayer, l.picture.is_none())
+        });
+        first
+    }
+
+    /// The level the editor calls `map`: `halo1_bloodgulch` is Halo 1's
+    /// `bloodgulch`. One with a picture before one without.
+    pub(super) fn named(&self, map: &str) -> Option<&Level> {
+        let map = map.strip_suffix(".map").unwrap_or(map).to_ascii_lowercase();
+        let (halo2, bare) = match h1_store::key::split_map_name(&map) {
+            Some((_, bare)) => (false, bare.to_ascii_lowercase()),
+            None => (true, map.clone()),
+        };
+        let is = |l: &&Level| {
+            let (game, stem) = l.open.identity();
+            stem == bare && (game == Game::Halo2) == halo2
+        };
+        self.all.iter().filter(is).min_by_key(|l| l.picture.is_none())
+    }
+}

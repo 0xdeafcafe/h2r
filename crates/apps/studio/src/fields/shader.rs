@@ -22,6 +22,10 @@ use crate::app::{NavAction, shader_override as ovr};
 use crate::theme::{self, icon};
 #[cfg(feature = "native")]
 use crate::ui::controls;
+#[cfg(feature = "native")]
+use crate::ui::kit::button::{Button, Tone};
+#[cfg(feature = "native")]
+use crate::ui::kit::tips::Bound;
 
 /// What the passes read so far are of.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,7 +50,7 @@ pub(crate) struct CodeUi {
 #[cfg(feature = "native")]
 pub fn placeholder(ui: &Ui, _app: &App, tag: TagId, _cx: &mut ViewCx<'_, '_>, actions: &mut Vec<Action>) {
     ui.text_disabled("A material opens in a tab of its own.");
-    if controls::ghost(ui, "Open", "shader-open") {
+    if Button::new("shader-open", "Open", "Opens the material in a tab of its own").show(ui) {
         actions.push(Action::Navigate(NavAction::Go { tag, path: None, element: None }));
     }
 }
@@ -179,15 +183,21 @@ fn override_box(
     }
     let confirm = format!("Discard shader edits?###discard-{}-{}", o.key.tag.0, o.key.pass);
     controls::action_group(ui, |row| {
-        if row.primary_action_off("Push", &format!("{id}-push"), push_off)
+        let push_id = format!("{id}-push");
+        let push = Button::new(&push_id, "Push", "Sends this WGSL to the connected game, in place of the pass's own").tone(Tone::Primary).off(push_off);
+        if row.item(push.natural(ui), |ui| push.show(ui))
             && let Some(p) = parsed
         {
             actions.push(Action::ShaderOverride(ovr::OverrideAction::Push(o.key, p)));
         }
-        if row.action_off("Revert", &format!("{id}-revert"), revert_off) {
+        let revert_id = format!("{id}-revert");
+        let revert = Button::new(&revert_id, "Revert", "Gives the game the pass's own code back").off(revert_off);
+        if row.item(revert.natural(ui), |ui| revert.show(ui)) {
             actions.push(Action::ShaderOverride(ovr::OverrideAction::Revert(o.key)));
         }
-        if row.action_off("Discard edits…", &format!("{id}-discard"), (!edited).then_some("No draft to discard")) {
+        let discard_id = format!("{id}-discard");
+        let discard = Button::new(&discard_id, "Discard edits…", "Throws the draft away, once you say so").off((!edited).then_some("No draft to discard"));
+        if row.item(discard.natural(ui), |ui| discard.show(ui)) {
             ui.open_popup(&confirm);
         }
     });
@@ -197,7 +207,9 @@ fn override_box(
         ui.text_disabled("This cannot be undone. Any override already pushed stays in the game.");
         drop(wrap);
         let (cancel, discard) = controls::action_group(ui, |row| {
-            (row.ghost("Cancel", "shader-discard-cancel"), row.button("Discard draft", theme::ButtonKind::Danger))
+            let cancel = Button::new("shader-discard-cancel", "Cancel", "Keeps the draft").key(Bound::Own("Escape"));
+            let discard = Button::new("shader-discard-ok", "Discard draft", "Throws away what was typed for this pass").tone(Tone::Danger);
+            (row.item(cancel.natural(ui), |ui| cancel.show(ui)), row.item(discard.natural(ui), |ui| discard.show(ui)))
         });
         if cancel || ui.is_key_pressed(dear_imgui_rs::Key::Escape) {
             ui.close_current_popup();

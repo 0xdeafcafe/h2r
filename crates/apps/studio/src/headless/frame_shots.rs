@@ -105,8 +105,8 @@ fn the_frame_screens_render_with_one_shape() {
     app.set_data_root(t.0.join("empty"));
     app.load_session_snapshot();
     shot(&mut h, &mut app, &dir, "1-first-start");
-    assert!(rect(&h, "screen-start").is_some());
-    assert!(rect(&h, "bench-head").is_none(), "the Start Page is a document");
+    assert!(rect(&h, "screen-home").is_some());
+    assert!(rect(&h, "bench-head").is_none(), "Home is a document");
 
     // The invented tree with its Index, and its map `example` open as Here.
     super::tests::browser_tree(&t.0.join("data"));
@@ -687,7 +687,6 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
 #[test]
 fn the_repository_is_a_tree_with_the_tags_fields_and_links() {
     use crate::script::{Button, Step};
-    use scenario_edit::BlockKind;
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
         return;
@@ -730,7 +729,7 @@ fn the_repository_is_a_tree_with_the_tags_fields_and_links() {
     assert!(app.home_front(), "opening the sidebar leaves Home in front");
     shot(&mut h, &mut app, &dir, "12-repository-empty");
     assert!(world(&h).is_none(), "the Repository has no World");
-    assert!(rect(&h, "pane-start-library").is_some(), "the tree stands beside Home");
+    assert!(rect(&h, "pane-home-library").is_some(), "the tree stands beside Home");
     assert!(
         h.scene.items.iter().any(|i| i.label.contains("##lib-here-dir-objects")),
         "the folders are rows: {:?}",
@@ -767,6 +766,7 @@ fn the_repository_is_a_tree_with_the_tags_fields_and_links() {
 /// tags with the Library beside them.
 #[test]
 fn the_library_lists_the_levels_tags_and_a_click_previews_one() {
+    use scenario_edit::BlockKind;
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
         return;

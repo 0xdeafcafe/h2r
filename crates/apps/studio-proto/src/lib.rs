@@ -88,6 +88,10 @@ pub mod method {
     pub const GET_STARTED_READ: &str = "get_started.read";
     /// Home's Continue: check the held session, then reopen it.
     pub const GET_STARTED_CONTINUE: &str = "get_started.continue";
+    /// Open a row of Home's **Where you were** as it was left.
+    pub const GET_STARTED_OPEN: &str = "get_started.open";
+    /// Take a row off that list. Its files stay.
+    pub const GET_STARTED_FORGET: &str = "get_started.forget";
     /// Frame timing: frame ms, p95, max, the costliest stages, the
     /// allocations per frame and the redraw mode (studio's `perf`).
     pub const STUDIO_PERF: &str = "studio.perf";
@@ -983,6 +987,7 @@ pub mod method {
     pub const VIEW_LAYERS: &str = "view.layers";
     pub const VIEW_LIGHTING: &str = "view.lighting";
     pub const VIEW_OBJECT_LIGHT: &str = "view.object_light";
+    pub const VIEW_OBJECT_TIME: &str = "view.object_time";
     pub const VIEW_PICK: &str = "view.pick";
     pub const VIEW_SNAPSHOT: &str = "view.snapshot";
     // The renderer alone against the game (docs/apps/studio/level-view.md).

@@ -5,8 +5,6 @@
 #[cfg(feature = "native")]
 use bitmap_edit::unwrap::Look;
 
-#[cfg(feature = "native")]
-use super::ModelView;
 use super::ViewState;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -15,16 +13,17 @@ pub enum Bench {
     Looks,
     Damage,
     Shape,
+    Wrap,
     Bumps,
 }
 
 impl Bench {
-    pub const ALL: [Self; 4] = [Self::Looks, Self::Damage, Self::Shape, Self::Bumps];
+    pub const ALL: [Self; 5] = [Self::Looks, Self::Damage, Self::Shape, Self::Wrap, Self::Bumps];
     /// Those of a render model by itself.
-    pub const PLAIN: [Self; 2] = [Self::Looks, Self::Shape];
+    pub const PLAIN: [Self; 3] = [Self::Looks, Self::Shape, Self::Wrap];
 
     pub fn id(self) -> &'static str {
-        ["looks", "damage", "shape", "bumps"][self as usize]
+        ["looks", "damage", "shape", "wrap", "bumps"][self as usize]
     }
 
     pub fn parse(id: &str) -> Option<Self> {
@@ -39,16 +38,18 @@ impl Bench {
 
 impl ViewState {
     pub fn bench(&self) -> Bench {
-        match (self.shape, self.bumps, self.show_damage) {
+        match (self.shape, self.wrap, self.bumps, self.show_damage) {
             (true, ..) => Bench::Shape,
-            (_, true, _) => Bench::Bumps,
+            (_, true, ..) => Bench::Wrap,
+            (_, _, true, _) => Bench::Bumps,
             (.., true) => Bench::Damage,
             _ => Bench::Looks,
         }
     }
 
     pub fn set_bench(&mut self, bench: Bench) {
-        (self.shape, self.bumps, self.show_damage) = (bench == Bench::Shape, bench == Bench::Bumps, bench == Bench::Damage);
+        let is = |b| bench == b;
+        (self.shape, self.wrap, self.bumps, self.show_damage) = (is(Bench::Shape), is(Bench::Wrap), is(Bench::Bumps), is(Bench::Damage));
     }
 }
 
@@ -60,8 +61,6 @@ pub struct Wearing {
     pub look: Look,
     /// How much brighter the flat picture is shown, once that was said.
     pub bright: Option<f32>,
-    /// Its pane is to come to the front.
-    pub asked: bool,
 }
 
 /// The looks by the names the page has for them.
@@ -79,13 +78,6 @@ impl Wearing {
     }
 }
 
-#[cfg(feature = "native")]
-impl ModelView {
-    /// The pane that shows how a picture lies was asked for, once.
-    pub(crate) fn wrap_asked(&mut self) -> bool {
-        std::mem::take(&mut self.wearing.asked)
-    }
-}
 
 #[cfg(test)]
 mod tests {
@@ -100,7 +92,7 @@ mod tests {
             assert_eq!(Bench::parse(bench.id()), Some(bench));
         }
         assert_eq!(Bench::parse("paint"), None);
-        assert_eq!(Bench::of(true), [Bench::Looks, Bench::Shape]);
+        assert_eq!(Bench::of(true), [Bench::Looks, Bench::Shape, Bench::Wrap]);
     }
 
     #[test]

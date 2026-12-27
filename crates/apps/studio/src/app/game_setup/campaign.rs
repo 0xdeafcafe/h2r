@@ -389,6 +389,18 @@ impl App {
             || self.loaded_halo1().is_some_and(|m| m.eq_ignore_ascii_case(map))
     }
 
+    /// The picture of level `map` of `game`, once it is read: from its
+    /// source's own files, else the open Halo 2 source's card.
+    pub fn campaign_level_picture(&self, game: &str, map: &str) -> Option<std::sync::Arc<super::super::map_pack::Picture>> {
+        let found: &[level_sources::Found] = self.content().map_or(&[], |f| &f.levels);
+        found
+            .iter()
+            .filter(|f| f.game == game)
+            .find_map(|f| self.level_picture(&f.path, map))
+            .or_else(|| self.halo2_card(map).filter(|_| game == "halo2")?.picture.as_ref())
+            .cloned()
+    }
+
     /// The levels a mission may be: every campaign level of Halo 1, 2 or
     /// 3 in the catalogue a level opens from (`level_catalog`, what Open
     /// level and [`Self::campaign_play`] use: the scanned folder and the

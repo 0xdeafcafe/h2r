@@ -372,24 +372,38 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SESSION_SAFE_START,
-        "Answer the safe start ick offers after a run that did not end, as the Start page's buttons do: safe keeps the default layout and starts no game (the held session is dropped and the next clean close writes over it), restore applies the session the crashed run left. REFUSED when no safe start is on offer (session.status safe_start is null)",
+        "Answer the safe start ick offers after a run that did not end, as Home's buttons do: safe keeps the default layout and starts no game (the held session is dropped and the next clean close writes over it), restore applies the session the crashed run left. REFUSED when no safe start is on offer (session.status safe_start is null)",
         r#"{"choice":"safe|restore"}"#,
         r#"{"choice":"safe|restore","restored":"boolean (a held session was applied)","tool":"string","home":"boolean"}"#,
         r#"{"choice":"safe"}"#,
     ),
     def(
         m::GET_STARTED_READ,
-        "Home as the window shows it: whether it is showing (home), what needs attention (message and repair action per row), where the install stands (looking, empty, installing, missing_content or ready, with the counts), the safe start on offer, and the held session Continue would reopen with its check: ok, the blockers that keep Continue off, the parts left out, and level_check: found (the level is in the saved source's list of maps, the Map Pack or the tag store), unchecked (only its source was found; the level is checked when it opens) or none (no level). continue is null when no session is held",
+        "Home as the window shows it: whether it is showing (home), what needs attention (message and repair action per row), where the install stands (looking, empty, installing, missing_content or ready, with the counts), the safe start on offer, and the held session Continue would reopen with its check: ok, the blockers that keep Continue off, the parts left out, and level_check: found (the level is in the saved source's list of maps, the Map Pack or the tag store), unchecked (only its source was found; the level is checked when it opens) or none (no level). continue is null when no session is held. work is Where you were: every document that was in front, the newest first, with what was changed in it",
         "{}",
-        r#"{"home":"boolean","attention":[{"message":"string","action":"string"}],"content":{"state":"looking|empty|installing|missing_content|ready","scanned":"boolean","levels":"integer","to_import":"integer","installing":"null|{source,line}","source_open":"boolean"},"safe_start":"null|{held:boolean}","continue":"null|{title,line,source,level,package,repository,tool,tabs,interrupted,ok,blockers:[string],left_out:[string],level_check:none|found|unchecked}","continue_failed":"string|null"}"#,
+        r#"{"home":"boolean","attention":[{"message":"string","action":"string"}],"content":{"state":"looking|empty|installing|missing_content|ready","scanned":"boolean","levels":"integer","to_import":"integer","installing":"null|{source,line}","source_open":"boolean"},"safe_start":"null|{held:boolean}","continue":"null|{title,line,source,level,package,repository,tool,tabs,interrupted,ok,blockers:[string],left_out:[string],level_check:none|found|unchecked}","continue_failed":"string|null","work":[{"id":"string","title":"string","kind":"level|scripts|cinematics|tag|package|thing|game_type|hud|menu|playlists|voice|variant|film|screenshot","map":"string","package":"string","at":"integer (seconds since 1970)","near":"string","unsaved":"boolean","changes":["string"]}]}"#,
         "{}",
     ),
     def(
         m::GET_STARTED_CONTINUE,
-        "The Start page's Carry on: check the held session and reopen it (App::continue_session). The game is never started and its own window never reopened. REFUSED with the blockers when it does not check out, or when no session is held; the session stays held until its level lands",
+        "Home's Carry on: check the held session and reopen it (App::continue_session). The game is never started and its own window never reopened. REFUSED with the blockers when it does not check out, or when no session is held; the session stays held until its level lands",
         "{}",
         r#"{"continue":"the plan it applied, as get_started.read words it","home":"boolean","tool":"string"}"#,
         "{}",
+    ),
+    def(
+        m::GET_STARTED_OPEN,
+        "Open a row of Home's Where you were (get_started.read work) as a double click does: its level, then its page, with the camera and what was picked as they were left. A level that loads in the background lands after the answer (source.status). REFUSED for an id that is not on the list, or whose level no open disc has",
+        r#"{"id":"string"}"#,
+        r#"{"opening":"string (its title)"}"#,
+        r#"{"id":"world||lockout"}"#,
+    ),
+    def(
+        m::GET_STARTED_FORGET,
+        "Take a row of Home's Where you were off the list. Its files stay as they are. REFUSED for an id that is not on the list",
+        r#"{"id":"string"}"#,
+        r#"{"forgotten":"string (its title)"}"#,
+        r#"{"id":"world||lockout"}"#,
     ),
     def(
         m::SOURCE_OPEN,
@@ -1234,14 +1248,14 @@ pub const METHODS: &[MethodDef] = &[
     def(
         m::COMMAND_LIST,
         "What ick's command pane lists for `query`, best first: the open tag's fields, then tags, levels, packages, objects of the open level, commands, settings, keys and the API's methods. The first character narrows it to one kind: # tags, @ objects, : fields of the open tag, = its fields by value alone, > commands, / settings, ? keys. `in` is a tag of the level shown (`group:path`, an id or a name) to search inside: its fields are all there is, every one with no text. A setting's `on` says which way it stands",
-        r#"{"query":"string","in?":"string","limit?":"integer"}"#,
+        r#"{"query":"string","in?":"string","users_of?":"string","limit?":"integer"}"#,
         r#"{"entries":"[{id,kind,label,detail,shortcut,enabled,fields,field?,on?}]"}"#,
         r#"{"query":">level"}"#,
     ),
     def(
         m::COMMAND_RUN,
-        "Run a command.list entry by id, with the query (and `in`) it was listed for. Pass the form fields in params.",
-        r#"{"id":"string","query":"string","in?":"string","params?":"object"}"#,
+        "Run a command.list entry by id, with the query (and `in` or `users_of`) it was listed for. Pass the form fields in params.",
+        r#"{"id":"string","query":"string","in?":"string","users_of?":"string","params?":"object"}"#,
         r#"{"result":"the target method's reply or the action log"}"#,
         r#"{"id":"method:shell.front","query":">shell.front","params":{"tab":"home"}}"#,
     ),
@@ -1385,6 +1399,13 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"name?":"string (of lights, any case)|null"}"#,
         r#"{"light":"string (the one they are in)","lights":"[{name, kind: daylight|start|camera|world|saved, page, base, way}]","waiting":"string|null (why the level gives none)"}"#,
         r#"{"name":"Daylight"}"#,
+    ),
+    def(
+        m::VIEW_OBJECT_TIME,
+        "The clock of what moves by itself in the pictures of an object (a glow that swings, a texture that slides), one for the Model, Material, Clip and Preview panes and the card over a tag. With nothing it reads. seconds stands it there, stopped; running runs it on from where it is, or stops it, and with both it runs from there. model.render, anim.pose, anim.sample and anim.port take their own seconds and do not go by it",
+        r#"{"seconds?":"number (0 or more)","running?":"bool"}"#,
+        r#"{"seconds":"number","running":"bool"}"#,
+        r#"{"seconds":2.0}"#,
     ),
     def(
         m::VIEW_SNAPSHOT,
@@ -1725,7 +1746,7 @@ impl Api {
         let p = P(&params);
         match method.split('.').next().unwrap_or("") {
             "session" => self.session(app, method, &p),
-            "get_started" => get_started(app, method),
+            "get_started" => get_started(app, method, &p),
             "rules" if method == m::RULES_VIEW => Ok(app.rules_view.report(self.window)),
             "source" | "doc" => docs::call(app, method, &p),
             "command" => self.command(app, method, &p, &methods.ordered),
@@ -1879,6 +1900,7 @@ impl Api {
             m::VIEW_STATS => view::stats(app, p),
             m::VIEW_LIGHTING => view::lighting(app, p),
             m::VIEW_OBJECT_LIGHT => view::object_light(app, p),
+            m::VIEW_OBJECT_TIME => view::object_time(app, p),
             m::VIEW_PICK => view::pick(app, p),
             m::VIEW_SNAPSHOT => {
                 let gpu = self
@@ -2194,9 +2216,9 @@ impl Api {
     }
 }
 
-/// `get_started.read` and `get_started.continue`: the Start Page's state and
-/// its Carry on (`ui/screens/start/`, `app/restore.rs`).
-fn get_started(app: &mut App, method: &str) -> Reply {
+/// `get_started.*`: Home's state, its Carry on and its **Where you were**
+/// (`ui/screens/home/`, `app/restore.rs`, `app/work.rs`).
+fn get_started(app: &mut App, method: &str, p: &P) -> Reply {
     match method {
         m::GET_STARTED_READ => Ok(json!({
             "home": app.home_front(),
@@ -2207,7 +2229,20 @@ fn get_started(app: &mut App, method: &str) -> Reply {
             "safe_start": app.frame.safe_start.as_ref().map(|offer| offer.json()),
             "continue": app.continue_check().map(|plan| plan.json()),
             "continue_failed": app.continue_failed(),
+            "work": app.work_json(),
         })),
+        m::GET_STARTED_OPEN => {
+            let id = p.str("id")?;
+            let title = app.work_title(id).map_err(|why| err(code::REFUSED, why))?;
+            app.dispatch(crate::app::Action::OpenWork { id: id.to_owned(), landed: false });
+            Ok(json!({"opening": title}))
+        }
+        m::GET_STARTED_FORGET => {
+            let id = p.str("id")?;
+            let title = app.work_title(id).map_err(|why| err(code::REFUSED, why))?;
+            app.work_forget(id).map_err(|why| err(code::REFUSED, why))?;
+            Ok(json!({"forgotten": title}))
+        }
         m::GET_STARTED_CONTINUE => {
             let plan = app.continue_session().map_err(|why| err(code::REFUSED, why))?;
             Ok(json!({"continue": plan.json(), "home": app.home_front(), "tool": tool_name(app.tool)}))
@@ -2216,7 +2251,7 @@ fn get_started(app: &mut App, method: &str) -> Reply {
     }
 }
 
-/// `session.safe_start`: The Start Page's Start safe ([`App::keep_safe_start`]) or
+/// `session.safe_start`: Home's Start safe ([`App::keep_safe_start`]) or
 /// Restore last session ([`App::restore_after_crash`]).
 fn safe_start(app: &mut App, p: &P) -> Reply {
     let choice = p.str("choice")?;

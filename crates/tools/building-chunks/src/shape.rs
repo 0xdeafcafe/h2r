@@ -3,7 +3,7 @@
 
 use building_kit::geom::{QUARTERS, Vec2};
 
-use crate::grow::{Made, Styled};
+use crate::grow::{EACH, Made, Styled, by_score, is_alike};
 use crate::mass::Mass;
 use crate::wing::Plots;
 
@@ -66,13 +66,31 @@ impl Shape {
 }
 
 impl Styled {
-    /// The best `count` of what was tried that are most like `shape`, each
-    /// with the quarter turn that takes `shape` to it.
+    /// The `count` of what was tried that are most like `shape`, each with
+    /// the quarter turn that takes `shape` to it. No more than [`EACH`] begin
+    /// as one structure while there are others: all are meant to be alike.
     pub fn nearest(&self, mut made: Vec<Made>, shape: &Shape, count: usize) -> Vec<(Made, Vec2)> {
         for m in &mut made {
             m.score += UNLIKE * shape.off(&Shape::new(&m.mass)).0;
         }
-        let best = self.best(made, count).into_iter();
+        made.sort_by(by_score);
+        let mut best: Vec<Made> = Vec::new();
+        for most in [EACH, count] {
+            let mut left = Vec::new();
+            for m in made {
+                if best.len() >= count || best.iter().any(|o| is_alike(&m, o)) {
+                    continue;
+                }
+                if best.iter().filter(|o| o.base == m.base).count() < most {
+                    best.push(m);
+                } else {
+                    left.push(m);
+                }
+            }
+            made = left;
+        }
+        best.sort_by(by_score);
+        let best = best.into_iter();
         best.map(|m| {
             let (_, turn) = shape.off(&Shape::new(&m.mass));
             (m, turn)

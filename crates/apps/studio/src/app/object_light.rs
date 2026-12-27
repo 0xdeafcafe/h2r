@@ -27,13 +27,20 @@ pub(crate) fn level_light(app: &App) -> ObjectLight {
         .and_then(|s| s.atmosphere.sun);
     let light = host::floor_light(None, Some(sun.map_or(SUN, |s| s.light())));
     // A sun always gives one: this is its base map as it is.
-    light.unwrap_or(ObjectLight {
+    light.unwrap_or(by_its_colours())
+}
+
+/// The light that shows an object by its colours: as much from everywhere as
+/// draws a base map whole, and none from anywhere.
+pub(crate) fn by_its_colours() -> ObjectLight {
+    let down = [0.0, 0.0, -1.0];
+    ObjectLight {
         ambient: [0.5; 3],
         primary: [0.0; 3],
-        primary_direction: [0.0, 0.0, -1.0],
+        primary_direction: down,
         secondary: [0.0; 3],
-        secondary_direction: [0.0, 0.0, -1.0],
-    })
+        secondary_direction: down,
+    }
 }
 
 /// The same on a shape that is not an object.
@@ -54,6 +61,14 @@ pub(crate) fn shape_light(light: &ObjectLight) -> ShapeLight {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// By its colours alone an object has the same light on every side.
+    #[test]
+    fn an_object_by_its_colours_has_no_lamp() {
+        let light = by_its_colours();
+        assert_eq!((light.primary, light.secondary), ([0.0; 3], [0.0; 3]));
+        assert_eq!(light.ambient, [0.5; 3], "half range is a base map whole");
+    }
 
     /// With no level open an object is lit as by day, from above, and a
     /// shape takes the very same light.

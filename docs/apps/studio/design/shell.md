@@ -58,7 +58,7 @@ A part that can't run is grey and its tooltip says why: "Open a level first".
 | Gesture | Does |
 |---|---|
 | Click, middle click | Shows it, closes it |
-| Double click | Fills the window with it, and puts the panes back |
+| Double click | Keeps a preview's tab. On any other it fills the window with the document, and puts the panes back |
 | Right click | Close, close others, close saved, copy its path, show in Library, open to the side |
 | Drag along the row | Reorders |
 | Drag to a side of the document | Splits the view there, shown first |
@@ -110,12 +110,13 @@ wrong with the value under the pointer. The right has facts, each a click:
 |---|---|
 | ⌘K | Command pane |
 | ⌃Tab, ⌃⇧Tab | Next and last document, by last used |
-| ⌘1 | Start page |
+| ⌘1 | Home |
 | ⌘N, ⌘O, ⌘S, ⇧⌘S, ⌘W | New, open, save, save all, close |
 | ⌘Z, ⇧⌘Z | Undo, redo |
-| F5, ⌘F5, F6, ⇧F5 | Play, play from here, pause, stop |
+| F5, F6, ⇧F5 | Play, or walk from here while the level's game is up; pause; stop |
 | ⌘B | Rebuild |
-| ⌘F, ⌘; | Search the right pane, search the left pane |
+| ⌘F, ⌘; | Search the pane that has the keyboard, or the page; search the left pane |
+| F11 | Every pane away, and back |
 | ⌥ held | Shows the key of every control in sight |
 | Escape | One step back: the drag, the edit, the popup, the tool, the selection |
 
@@ -126,11 +127,11 @@ of its control.
 
 | State | Shows |
 |---|---|
-| Nothing open | Five lines in the middle: find, open, new, start page, shortcuts. Library stays usable |
+| Nothing open | Five lines in the middle: find, open, new, Home, shortcuts. Library stays usable |
 | A document loading | Its tab at once, then its picture as soon as the renderer has it. A line says what is loading and how far, after 300 ms |
 | The game starting | Everything works. Play is grey with "The game is starting" |
 | The game stopped by itself | The picture stays, dimmed, with what happened, **Start it again** and **Show the log**. Edits are kept |
-| No disc folder | Start shows the one step: choose the folder |
+| No disc folder | Home shows the one step: choose the folder |
 | A wide window | The document takes the room. The panes keep their width |
 | Under 1200 wide | The right pane folds to its edge |
 

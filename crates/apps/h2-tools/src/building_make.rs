@@ -14,7 +14,7 @@ use building_chunks::card::Card;
 use building_chunks::chunk::faces;
 use building_chunks::grow::Miss;
 use building_chunks::step::unmet;
-use building_chunks::{Axis, Chunk, Judged, Made, Mass, Styled, Wish};
+use building_chunks::{Axis, Chunk, Class, Judged, Made, Mass, Picked, Styled, Wish};
 use building_kit::geom::Vec3;
 use building_kit::picture::{Pane, Rgb};
 use building_kit::{Plan, Style};
@@ -56,12 +56,31 @@ struct Opts {
     fresh: bool,
     /// Try what is changed by hand as well.
     by_hand: bool,
+    /// Make these, and not the other.
+    class: Class,
+}
+
+impl Opts {
+    /// What the files of a run are called.
+    fn stem(&self, style: &Style) -> String {
+        match self.class {
+            Class::Building => style.key.clone(),
+            Class::Spire => format!("{}-spires", style.key),
+        }
+    }
+}
+
+fn many(class: Class) -> &'static str {
+    match class {
+        Class::Building => "buildings",
+        Class::Spire => "spires",
+    }
 }
 
 fn parse(args: Vec<String>) -> Result<Opts> {
     let (mut style, mut out, mut disc, mut plan) = (None, None, None, None);
     let (mut count, mut tries, mut pictures) = (COUNT, TRIES, true);
-    let (mut fresh, mut by_hand) = (false, false);
+    let (mut fresh, mut by_hand, mut class) = (false, false, Class::Building);
     let mut args = args.into_iter();
     while let Some(a) = args.next() {
         let mut next = |what: &str| args.next().with_context(|| format!("{a} needs {what}"));
@@ -80,6 +99,7 @@ fn parse(args: Vec<String>) -> Result<Opts> {
             "--no-pictures" => pictures = false,
             "--fresh" => fresh = true,
             "--by-hand" => by_hand = true,
+            "--spires" => class = Class::Spire,
             s if s.starts_with('-') => return Err(HELP.unknown(s)),
             s => return Err(HELP.error(format!("make takes no {s:?}; name a --style"))),
         }
@@ -94,6 +114,7 @@ fn parse(args: Vec<String>) -> Result<Opts> {
         pictures,
         fresh,
         by_hand,
+        class,
     })
 }
 
@@ -120,7 +141,7 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
     let styled = &ready.styled;
     let opened = start.elapsed().as_secs_f32();
 
-    let tried = ready.attempts(1, o.tries, &wish, usize::MAX);
+    let tried = ready.attempts_of(o.class, 1, o.tries, &wish, usize::MAX);
     let mut misses: BTreeMap<Miss, usize> = BTreeMap::new();
     let mut good = Vec::new();
     for t in tried {
@@ -130,7 +151,9 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
         }
     }
     let kept = good.len();
-    let best = styled.best(good, o.count);
+    let joined = good.iter().filter(|m| styled.is_joined(m)).count();
+    let picked = styled.pick(good, o.count);
+    let short = short(&picked, o.count, o.class);
     let built = start.elapsed().as_secs_f32();
 
     let mut report = format!("{}\n", style.name);
@@ -144,10 +167,26 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
         built - opened
     );
     report += &of_the_game(styled);
-    let _ = writeln!(report, "\n{} tried, {kept} closed and new", o.tries);
+    let _ = writeln!(
+        report,
+        "\n{} tried, {kept} closed and new, {joined} of them of different structures joined",
+        o.tries
+    );
     for (miss, n) in &misses {
         let _ = writeln!(report, "  {n:>5}  {}", miss.says());
     }
+    let _ = writeln!(
+        report,
+        "\n{} {} shown; {} left out as near twins of one shown or of the game's own, {} since two that began as that structure are shown",
+        picked.best.len(),
+        many(o.class),
+        picked.twins,
+        picked.over
+    );
+    if let Some(says) = &short {
+        let _ = writeln!(report, "{says}");
+    }
+    let best = picked.best;
     report += &made_here(styled, &best);
     if o.by_hand {
         let start = Instant::now();
@@ -155,7 +194,8 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
         report += &tried;
         let _ = writeln!(report, "in {:.1} s", start.elapsed().as_secs_f32());
     }
-    std::fs::write(o.out.join(format!("{}-made.txt", style.key)), &report)?;
+    let stem = o.stem(style);
+    std::fs::write(o.out.join(format!("{stem}-made.txt")), &report)?;
     print!("{report}");
 
     for m in &best {
@@ -163,16 +203,27 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
         let file = o
             .out
             .join("each")
-            .join(format!("{}-{}.yaml", style.key, m.seed));
+            .join(format!("{stem}-{}.yaml", m.seed));
         std::fs::write(file, form)?;
     }
     if o.pictures {
         let start = Instant::now();
-        draw(&o.out, style, styled, &best, &ready.colours)?;
+        let title = short.map_or(String::new(), |s| format!(". {s}"));
+        let names = [stem.as_str(), title.as_str()];
+        draw(&o.out, style, o.class, names, styled, &best, &ready.colours)?;
         println!("Drawn in {:.1} s", start.elapsed().as_secs_f32());
     }
     println!("Written to {}", o.out.display());
     Ok(())
+}
+
+/// What a run says when it shows fewer than it was asked for.
+fn short(picked: &Picked, count: usize, class: Class) -> Option<String> {
+    let (is, many) = (picked.best.len(), many(class));
+    (is < count).then(|| match is {
+        0 => format!("No {many} worth showing, of {count} asked for"),
+        _ => format!("Only {is} of the {count} {many} asked for: the rest are too alike"),
+    })
 }
 
 fn metres([x, y, z]: Vec3) -> String {
@@ -260,9 +311,14 @@ fn of_the_game(styled: &Styled) -> String {
             let names: Vec<&str> = s.joints.iter().map(|j| j.name.as_str()).collect();
             why.push(format!("open at {}", names.join(", ")));
         }
-        let used = match styled.weight(i) {
-            w if w >= 1.0 => "yes",
-            w if w <= 0.0 => "no",
+        let used = match (styled.weight(i), styled.class(i)) {
+            (_, Err(says)) => {
+                why.insert(0, says.into());
+                "no"
+            }
+            (w, _) if w <= 0.0 => "no",
+            (_, Ok(Class::Spire)) => "spires",
+            (w, _) if w >= 1.0 => "yes",
             _ => "seldom",
         };
         why.extend(study.judged.parted(styled.band.apart));
@@ -309,7 +365,7 @@ fn of_the_game(styled: &Styled) -> String {
 /// What was made, each under the structure it began as.
 fn made_here(styled: &Styled, best: &[Made]) -> String {
     if best.is_empty() {
-        return "\nNothing worth showing came of it\n".into();
+        return String::new();
     }
     let mut out = "\n".to_string() + &heads("Made") + "\n";
     for m in best {
@@ -398,6 +454,8 @@ pub(super) fn told(j: &Judged) -> [String; 2] {
 fn draw(
     out: &Path,
     style: &Style,
+    class: Class,
+    [stem, short]: [&str; 2],
     styled: &Styled,
     best: &[Made],
     colours: &[Option<Rgb>],
@@ -406,9 +464,10 @@ fn draw(
     // What buildings are begun from first, then the largest.
     own.sort_by(|a, b| {
         let area = |i: usize| styled.sources[i].mass.area();
-        let good = |i: usize| styled.weight(i) >= 1.0;
-        good(*b)
-            .cmp(&good(*a))
+        let good = |i: usize| styled.class(i) == Ok(class) && styled.weight(i) > 0.0;
+        let begun = |i: usize| (good(i), good(i) && styled.weight(i) >= 1.0);
+        begun(*b)
+            .cmp(&begun(*a))
             .then_with(|| area(*b).total_cmp(&area(*a)))
     });
     let of_game: Vec<Shown> = own
@@ -431,7 +490,7 @@ fn draw(
         })
         .collect();
     let title = format!("{}: the game's own structures on level ground", style.name);
-    sheet(&title, &of_game, colours).write(&out.join(format!("{}-game.png", style.key)))?;
+    sheet(&title, &of_game, colours).write(&out.join(format!("{stem}-game.png")))?;
     if best.is_empty() {
         return Ok(());
     }
@@ -460,10 +519,11 @@ fn draw(
         })
         .collect();
     let title = format!(
-        "{}: made from the game's own chunks. Yellow: where two cuts meet. Red: open",
-        style.name
+        "{}: {} made from the game's own chunks. Yellow: where two cuts meet. Red: open{short}",
+        style.name,
+        many(class)
     );
-    sheet(&title, &made, colours).write(&out.join(format!("{}-made.png", style.key)))?;
+    sheet(&title, &made, colours).write(&out.join(format!("{stem}-made.png")))?;
     let written = side_by_side(usize::MAX, made.len(), |i| -> Result<()> {
         let [front, above] = LARGE;
         let mut one = Sheet::new(front[0], front[1] + above[1] + LABEL);
@@ -471,7 +531,7 @@ fn draw(
         one.paste([0, 0], &before);
         one.paste([0, front[1]], &higher);
         made[i].label(&mut one, [8, front[1] + above[1] + 4], front[0] - 16);
-        let file = format!("{}-{}.png", style.key, best[i].seed);
+        let file = format!("{stem}-{}.png", best[i].seed);
         one.write(&out.join("each").join(file))
     });
     written.into_iter().collect()
@@ -501,6 +561,11 @@ mod tests {
             ("delta-stone", COUNT, 9)
         );
         assert!(o.pictures && o.plan.is_none() && !o.fresh);
+        assert_eq!(o.class, Class::Building);
+        let style = Style::new("invented", "Invented", &["invented"], &[]);
+        assert_eq!(o.stem(&style), "invented");
+        let o = parse(words(&["--style", "x", "--out", "x", "--spires"])).unwrap();
+        assert_eq!(o.stem(&style), "invented-spires");
         for bad in [
             &["--out", "x"][..],
             &["--style", "delta-stone"],
@@ -509,6 +574,14 @@ mod tests {
         ] {
             assert!(parse(words(bad)).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn a_run_with_too_few_says_so() {
+        let none = Picked::default();
+        let says = short(&none, 12, Class::Building).unwrap();
+        assert!(says.starts_with("No buildings"), "{says}");
+        assert_eq!(short(&none, 0, Class::Spire), None);
     }
 
     #[test]

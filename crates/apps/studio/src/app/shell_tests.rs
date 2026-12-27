@@ -1066,7 +1066,7 @@ fn the_frame_description_names_the_front_page_its_body_and_the_strip() {
     assert_eq!(app.page_body(Page::Link(crate::app::shell::LinkPage::Home)), Body::Page(crate::app::shell::LinkPage::Home));
     let view = app.frame_view();
     assert_eq!(view["front"], "home");
-    assert_eq!(view["strip"][0], json!({"key": "home", "title": "Start", "pinned": true, "front": true}));
+    assert_eq!(view["strip"][0], json!({"key": "home", "title": "Home", "pinned": true, "front": true}));
     assert_eq!(view["strip"][1], json!({"key": "world", "title": "World", "pinned": true, "front": false}));
 }
 
@@ -1425,7 +1425,7 @@ fn the_window_title_names_the_tab_in_front() {
     app.open_page("world").unwrap();
     titled(&app, &app.doc_title(Doc::Map));
     app.open_page("home").unwrap();
-    titled(&app, "Start");
+    titled(&app, "Home");
 }
 
 /// The level's Scripts and Cinematics are keyed by the level: the open
@@ -1539,7 +1539,8 @@ fn deep_links_write_no_focus_of_their_own() {
         "ui/level_assets.rs",
         "ui/frame.rs",
         "ui/content_rows.rs",
-        "ui/game_setup.rs",
+        "ui/screens/setup/mod.rs",
+        "ui/screens/setup/campaign.rs",
         "app/game_setup.rs",
         "app/game_setup/game_content.rs",
         "app/game_setup/game_type.rs",
