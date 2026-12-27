@@ -293,7 +293,7 @@ fn lift(cx: &mut Cx<'_>, id: TagId, key: &TagKey) -> Result<(), Failure> {
         lay |= take_off(cx, &mut level, place).map_err(|e| format!("structure {i}: {e}"))?;
     }
     if lay {
-        cx.note_changed(key.clone());
+        cx.note_changed(key);
     }
     Ok(())
 }
